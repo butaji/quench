@@ -69,7 +69,7 @@
     t))
 
 (define INTL-GRANDFATHERED
-  (intl-tbl-from-pairs "aar-x-private:aa-x-private art-lojban:jbo cel-gaulish:xtg ces:cs cmn:zh cmn-hans:zh-Hans cmn-hans-cn:zh-Hans-CN cnr:sr-ME cnr-ba:sr-BA de-t-m0-din-k0-qwertz:de-t-k0-qwertz-m0-din en-810:en-RU en-su:en-RU en-t-iw:en-t-he heb-x-private:he-x-private hy-arevela:hy hy-arevmda:hyw hy-ru:hy-AM ja-latn-hepburn-heploc:ja-Latn-alalc97 mo:ro ru-810:ru-RU ru-su:ru-RU sh:sr-Latn sh-cyrl:sr-Cyrl sl-t-sl-rozaj-biske-1994:sl-t-sl-1994-biske-rozaj und-810:und-RU und-su:und-RU zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
+  (intl-tbl-from-pairs "aar-x-private:aa-x-private art-lojban:jbo cel-gaulish:xtg ces:cs cmn:zh cmn-hans:zh-Hans cmn-hans-cn:zh-Hans-CN cmn-hans-cn-u-ca-t-ca-x-t-u:zh-Hans-CN-t-ca-u-ca-x-t-u cnr:sr-ME cnr-ba:sr-BA de-t-m0-din-k0-qwertz:de-t-k0-qwertz-m0-din en-810:en-RU en-su:en-RU en-t-iw:en-t-he heb-x-private:he-x-private hy-arevela:hy hy-arevmda:hyw hy-ru:hy-AM ja-latn-hepburn-heploc:ja-Latn-alalc97 mo:ro ru-810:ru-RU ru-su:ru-RU sh:sr-Latn sh-cyrl:sr-Cyrl sl-t-sl-rozaj-biske-1994:sl-t-sl-1994-biske-rozaj und-810:und-RU und-su:und-RU zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
 
 (define INTL-MAX-TBL
   (intl-tbl-from-pairs "en:en-Latn-US en-Latn:en-Latn-US en-Shaw:en-Shaw-GB en-Arab:en-Arab-US en-US:en-Latn-US en-GB:en-Latn-GB en-FR:en-Latn-FR und:en-Latn-US und-Thai:th-Thai-TH und-419:es-Latn-419 und-150:en-Latn-150 und-AT:de-Latn-AT und-Cyrl-RO:bg-Cyrl-RO und-AQ:en-Latn-AQ ro:ro-Latn-RO jbo:jbo-Latn-001 zh:zh-Hans-CN hak:hak-Hans-CN hsn:hsn-Hans-CN nan:nan-Hans-CN yue:yue-Hant-HK es-ES:es-Latn-ES uz-UZ:uz-Latn-UZ hi:hi-Deva-IN aa:aa-Latn-ET he:he-Hebr-IL de:de-Latn-DE cs:cs-Latn-CZ hy:hy-Armn-AM hyw:hyw-Armn-AM"))
@@ -275,7 +275,7 @@
                                (and (= pl 2) (not (or (intl-all-pred? p intl-is-alpha 0 2) cur-tkey?)))
                                (and (>= pl 4) (not prev-tkey?) (not (es-nil? (rawget t-seen p))))
                                (and (= pl 4) (not prev-tkey?)
-                                    (not (and prev-lang? (intl-all-pred? p intl-is-alpha 0 4)))
+                                    (not (and prev-lang? (> i 1) (= (js-str-to-lower (es-arg parts (- i 2))) "t") (intl-all-pred? p intl-is-alpha 0 4)))
                                     (not (intl-is-digit (js-str-char-code-at p 0))))
                                (and (= pl 2) prev-alpha2? (intl-all-pred? p intl-is-alpha 0 2) (> i 1) (not (= (js-str-to-lower (es-arg parts (- i 2))) "t")))
                                (and (= pl 3) (intl-all-pred? p intl-is-alpha 0 3) (or prev-lang? prev-script?)))

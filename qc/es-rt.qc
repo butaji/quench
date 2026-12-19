@@ -3299,6 +3299,11 @@
       (es-def-method J "rawJSON"
         (fn (this args)
           (let ((s (es-to-str (es-arg args 0))))
+            (let ((n (ES-STR-LEN s)))
+              (if (or (= n 0)
+                      (es-json-ws-byte? (ES-STR-BYTE s 1))
+                      (es-json-ws-byte? (ES-STR-BYTE s n)))
+                  (es-throw-syntax-error "Invalid JSON text for JSON.rawJSON")))
             (let-values ((ok res) (pcall (fn () (js-json-parse s))))
               (if (or (not ok) (es-object-or-fn? res))
                   (es-throw-syntax-error "Invalid JSON text for JSON.rawJSON")
@@ -4688,10 +4693,14 @@
         (rawset out k (es-json-snap (rawget a k)))
         (es-json-snap-arr a (+ i 1) n out))))
 
+(define (es-json-ws-byte? b)
+  (or (= b 9) (= b 10) (= b 13) (= b 32)))
+
 (define (es-json-snap-obj o ks i n out)
   (js-tick)
   (if (< i n)
       (let ((k (es-arg ks i)))
+        (es-track-key o k)
         (rawset out k (es-json-snap (rawget o k)))
         (es-json-snap-obj o ks (+ i 1) n out))))
 
