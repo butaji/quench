@@ -14,13 +14,13 @@
     (if (and (not mut) (get NUMBER-KINDS (kind c)))
         (sx (get e 4) (assoc env (get e 2) (list "cell" c)) st)
         (let ((v (fresh-named st mut (sv (get e 5) env st))))
-          (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))))
+          (code2 "let" (code0 (code v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))))
 
 ; ("CELLD" slot init body) and ("STEALD" slot param body): a cell some residual value holds is a
 ; run-time box, (list c).
 (define (sd-box c slot body env st)
   (let ((v (fresh st #f)))
-    (code2 "let" (tuple1 (tuple2 v (code1 "list" c))) (sx body (assoc env slot v) st))))
+    (code2 "let" (code0 (code v (code1 "list" c))) (sx body (assoc env slot v) st))))
 
 ; A cell its interpreter declared immutable is never assigned: its facts were kept on that word.
 (define (sd-cset v c st)
@@ -45,7 +45,8 @@
   (if (> i (len slots))
       (list params env)
       (let ((v (fresh st (get assigned i))))
-        (sd-fn-from slots assigned (+ i 1) (conj params v) (assoc env (get slots i) v) st))))
+        (push params v)
+        (sd-fn-from slots assigned (+ i 1) params (assoc env (get slots i) v) st))))
 
 ; The residual fn of `params` and body node `body`: a function of its own, in no loop.
 (define (fn-residual params body env st)
@@ -74,4 +75,6 @@
   (if (not p)
       (list vs cells)
       (let ((v (fresh-named st (get p 2) (get p 1))))
-        (cell-vars-from (get p 3) (conj vs v) (conj cells (list "cell" v)) st))))
+        (push vs v)
+        (push cells (list "cell" v))
+        (cell-vars-from (get p 3) vs cells st))))
