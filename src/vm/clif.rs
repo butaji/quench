@@ -309,6 +309,9 @@ fn place(t: &mut Tiers, func: usize, code: Option<Code>, printed: &[usize]) {
             continue;
         }
         let (Some(e), Some(&w)) = (entry, printed.get(i)) else { continue };
+        if !code.as_ref().is_some_and(|c| c.enters_at(addr)) {
+            continue;
+        }
         // SAFETY: as above; an aligned word the running thread writes only whole.
         let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
         placed |= word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed).is_ok();

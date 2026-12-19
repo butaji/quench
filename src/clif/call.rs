@@ -3,7 +3,7 @@
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 
-use crate::clif::cx::{Arm, Choice, Cx, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
+use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
 use crate::clif::model::Kind;
@@ -407,9 +407,26 @@ impl Cx<'_, '_> {
             return Some((b, fix));
         }
         if made >= MAX_VERSIONS {
+            // Past the cap, the most specific version made that the path's facts entail: every
+            // kind it assumes the path proves, every register it holds as an f64 a proven float.
+            let float = Reg::Kind(crate::clif::cx::Kind::Float);
+            let entails = |(e, f): &Entry| {
+                f.cached == frame.cached
+                    && e.iter().all(|(k, kind)| self.known.env.get(k) == Some(kind))
+                    && f.floats.iter().all(|k| self.known.env.get(k) == Some(&float))
+            };
+            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.floats).cmp(&(y.0.len(), &y.0, &y.1.floats)));
+            if let Some(((_, (_, f)), &b)) = best {
+                return Some((b, Fix { floats: f.floats.clone(), ..fix }));
+            }
+            // None made yet: the cell's own Block, assuming no kinds (a cell not entered from
+            // outside gets it only here).
             let own = Frame { floats: Default::default(), ..frame };
-            let fix = Fix { floats: Default::default(), held: own.cached.clone(), ..fix };
-            return v.blocks.get(&(addr, (Env::new(), own))).map(|&b| (b, fix));
+            let fix = Fix { floats: Default::default(), ..fix };
+            let b = self.b.create_block();
+            v.blocks.insert((addr, (Env::new(), own.clone())), b);
+            v.pending.push((addr, (Env::new(), own), b));
+            return Some((b, fix));
         }
         let b = self.b.create_block();
         v.blocks.insert((addr, entry.clone()), b);
