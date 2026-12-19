@@ -2237,13 +2237,15 @@
       (fn (this args)
         (es-require-coercible this)
         (let ((len (es-to-len (es-obj-get this "length"))))
-          (if (> len 4294967295) (es-throw-range-error "Invalid array length"))
           (let ((st (es-norm-idx (es-arg args 0) len 0))
                 (argc (es-arg-len args)))
             (let ((del (cond ((= argc 0) 0)
                              ((= argc 1) (- len st))
                              (else (let ((dc (es-to-int-or-inf (es-arg args 1))))
                                      (if (< dc 0) 0 (if (> dc (- len st)) (- len st) dc)))))))
+              (let ((ins-len (if (> argc 2) (- argc 2) 0)))
+                (if (> (+ (- len del) ins-len) 4294967295)
+                    (es-throw-range-error "Invalid array length")))
               (let ((head (es-arr-slice-from-obj this 0 st (es-arr-new)))
                     (tail (es-arr-slice-from-obj this (+ st del) len (es-arr-new)))
                     (ins (if (> argc 2) (es-arr-slice-from args 2 argc) (es-arr-new))))
@@ -3001,7 +3003,7 @@
                         (es-json-revive root "" reviver))
                       res)
                   (es-throw-syntax-error (if (es-str? res) res "Invalid JSON")))))) 2)
-      (rawset global "JSON" J))
+      (es-def-non-enum global "JSON" J))
 
 
     ; ---- Proxy & Reflect ----
@@ -3019,7 +3021,7 @@
                 (rawset p ES-PROXY-HANDLER nil)
                 ES-UNDEF) 0)
             o)) 2)
-      (rawset global "Proxy" ProxyCtor))
+      (es-def-non-enum global "Proxy" ProxyCtor))
     (let ((R (es-obj-new)))
       (es-def-method R "get"
         (fn (this args)
@@ -3038,8 +3040,9 @@
       (es-def-method R "apply"
         (fn (this args)
           (let ((f (es-arg args 0)))
-            (if (not (es-fn? f)) (es-throw-type-error "Function.prototype.apply called on non-function"))
-            (es-fn-call f (es-arg args 1) (es-to-iterable-arr (es-arg args 2))))) 3)
+            (if (not (es-fn? f)) (es-throw-type-error "Reflect.apply called on non-function"))
+            (let ((alist (es-require-obj (es-arg args 2) "Reflect.apply")))
+              (es-fn-call f (es-arg args 1) (es-array-from-raw alist))))) 3)
       (es-def-method R "construct"
         (fn (this args)
           (let ((c (es-arg args 0))
@@ -3048,19 +3051,24 @@
                 (es-throw-type-error "Reflect.construct called on non-constructor"))
             (if (or (not (es-fn? nt)) (and (es-tbl? nt) (rawequal (rawget nt ES-IS-CTOR) #f)))
                 (es-throw-type-error "Reflect.construct: newTarget is not a constructor"))
-            (es-new-with-target c (es-to-iterable-arr (es-arg args 1)) nt))) 2)
+            (let ((alist (es-require-obj (es-arg args 1) "Reflect.construct")))
+              (es-new-with-target c (es-array-from-raw alist) nt)))) 2)
       (es-def-method R "ownKeys"
         (fn (this args) (es-own-keys (es-require-obj (es-arg args 0) "Reflect.ownKeys") #t #t)) 1)
       (es-def-method R "getPrototypeOf"
         (fn (this args) (es-get-proto (es-require-obj (es-arg args 0) "Reflect.getPrototypeOf"))) 1)
       (es-def-method R "setPrototypeOf"
         (fn (this args)
-          (let ((o (es-require-obj (es-arg args 0) "Reflect.setPrototypeOf")))
-            (let-values ((ok res) (pcall (fn () (es-set-proto o (es-arg args 1))))) ok))) 2)
+          (let ((o (es-require-obj (es-arg args 0) "Reflect.setPrototypeOf"))
+                (p (es-arg args 1)))
+            (if (and (not (es-object-or-fn? p)) (not (es-null? p)))
+                (es-throw-type-error "Object prototype may only be an Object or null"))
+            (let-values ((ok res) (pcall (fn () (es-set-proto o p)))) ok))) 2)
       (es-def-method R "defineProperty"
         (fn (this args)
-          (let ((o (es-require-obj (es-arg args 0) "Reflect.defineProperty")))
-            (let-values ((ok res) (pcall (fn () (es-define-prop o (es-arg args 1) (es-arg args 2))))) ok))) 3)
+          (let ((o (es-require-obj (es-arg args 0) "Reflect.defineProperty"))
+                (desc (es-require-obj (es-arg args 2) "Reflect.defineProperty")))
+            (let-values ((ok res) (pcall (fn () (es-define-prop o (es-arg args 1) desc)))) ok))) 3)
       (es-def-method R "getOwnPropertyDescriptor"
         (fn (this args) (es-desc-obj (es-get-own-desc (es-require-obj (es-arg args 0) "Reflect.getOwnPropertyDescriptor") (es-arg args 1)))) 2)
       (es-def-method R "isExtensible"

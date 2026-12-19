@@ -43,7 +43,7 @@
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
     (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg roman romanlow saur segment shrd sind sinh sora sund sunu takr talu taml tamldec telu thai tibt tirh tnsa tols traditio vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Etc/GMT+1 Europe/London Europe/Paris UTC")
-    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
+    (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gigabit gigabyte gram hectare hour inch kilobit kilobyte kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
 
 (define INTL-GRANDFATHERED
@@ -146,7 +146,7 @@
       (es-throw-type-error (.. "Method called on incompatible receiver; expected " ctor-name))))
 
 (define (intl-is-ctor-call? this intl global)
-  (and (es-obj? this) (not (rawequal this intl)) (not (rawequal this global))))
+  (and (es-obj? this) (not (rawequal this intl)) (not (rawequal this global)) (es-nil? (rawget this "[[Brand]]"))))
 
 ; ---- BCP-47 & Unicode extension helpers ----
 
@@ -559,7 +559,7 @@
                               (if (and (= style "currency") (not (es-undef? cur)) (not is-de))
                                   (do (es-arr-push out (intl-make-part "currency" (intl-currency-symbol cur cur-disp loc)))
                                       (if (or (= cur-disp "code") (= cur-disp "name")) (es-arr-push out (intl-make-part "literal" " ")))))
-                              (intl-push-grouped-int-loc out int-s "," (cond ((or (= use-grp #f) is-sci is-cmp) #f) ((= use-grp "min2") (>= (js-str-len int-s) 5)) (else #t)) loc)
+                              (intl-push-grouped-int-loc out int-s (if is-de "." ",") (cond ((or (= use-grp #f) is-sci is-cmp) #f) ((= use-grp "min2") (>= (js-str-len int-s) 5)) (else #t)) loc)
                               (if (> (js-str-len fs) 0)
                                   (do (es-arr-push out (intl-make-part "decimal" (if is-de "," "."))) (es-arr-push out (intl-make-part "fraction" fs))))
                               (if (and is-cmp (not (= cmp-suf "")))
@@ -1042,7 +1042,7 @@
           (intl-require-slot this "[[Locale]]" "Intl.NumberFormat")
           (let ((o (es-obj-new)))
             (intl-copy-slots o this (intl-words "locale:[[Locale]] numberingSystem:[[NumberingSystem]] style:[[Style]]") 0 3)
-            (if (not (es-undef? (rawget this "[[Currency]]")))
+            (if (and (= (rawget this "[[Style]]") "currency") (not (es-undef? (rawget this "[[Currency]]"))))
                 (intl-copy-slots o this (intl-words "currency:[[Currency]] currencyDisplay:[[CurrencyDisplay]] currencySign:[[CurrencySign]]") 0 3))
             (if (not (es-undef? (rawget this "[[Unit]]")))
                 (intl-copy-slots o this (intl-words "unit:[[Unit]] unitDisplay:[[UnitDisplay]]") 0 2))
