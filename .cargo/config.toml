@@ -28,3 +28,6 @@ RUSTC_BOOTSTRAP = "1"
 # aarch64 Linux musl binaries are linked by the cross gcc (the host `cc` cannot link aarch64).
 [target.aarch64-unknown-linux-musl]
 linker = "aarch64-linux-gnu-gcc"
+
+[target.'cfg(target_os = "linux")']
+rustflags = ["-Z", "plt=yes"]
