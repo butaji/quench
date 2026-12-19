@@ -183,6 +183,10 @@
         tok
         (let ((nt (table)))
           (rawset pmap key nt)
+          (let ((ks (rawget pmap "%keys")))
+            (if (es-nil? ks)
+                (let ((a (es-arr-new))) (es-arr-push a key) (rawset pmap "%keys" a))
+                (es-arr-push ks key)))
           nt))))
 
 (define (ji-priv-def obj tok kind-tag val)
@@ -1824,12 +1828,75 @@
               (if c (cell-set! c (ji-make-func s env)))))
         (ji-eval-strict-init-fns stmts (+ i 1) env))))
 
+(define (ji-priv-decls-arr ks i n seen acc)
+  (if (>= i n) acc
+      (do (js-tick)
+          (let ((k (es-arg ks i)))
+            (if (and (= (kind k) "string") (es-nil? (rawget seen k)))
+                (do (rawset seen k #t)
+                    (ji-priv-decls-arr ks (+ i 1) n seen (.. acc k ";")))
+                (ji-priv-decls-arr ks (+ i 1) n seen acc))))))
+
+(define (ji-priv-decls pmap seen acc)
+  (if (not (es-tbl? pmap)) acc
+      (let ((ks (rawget pmap "%keys")))
+        (let ((acc2 (if (es-tbl? ks) (ji-priv-decls-arr ks 0 (es-arr-len ks) seen acc) acc)))
+          (let ((par (rawget pmap "%parent")))
+            (if (es-tbl? par)
+                (do (js-tick) (ji-priv-decls par seen acc2))
+                acc2))))))
+
+(define (ji-cases-has-ret? cases i)
+  (if (> i (len cases)) #f
+      (or (ji-stmts-has-ret? (get (get cases i) 3) 1)
+          (ji-cases-has-ret? cases (+ i 1)))))
+
+(define (ji-stmt-has-ret? s)
+  (if (not (= (kind s) "table")) #f
+      (let ((tag (get s 1)))
+        (cond ((= tag "Return") #t)
+              ((= tag "Block") (ji-stmts-has-ret? (get s 2) 1))
+              ((= tag "If") (or (ji-stmt-has-ret? (get s 3)) (and (get s 4) (ji-stmt-has-ret? (get s 4)))))
+              ((or (= tag "While") (= tag "DoWhile") (= tag "With") (= tag "Labeled")) (ji-stmt-has-ret? (get s 3)))
+              ((= tag "For") (ji-stmt-has-ret? (get s 5)))
+              ((or (= tag "ForIn") (= tag "ForOf")) (ji-stmt-has-ret? (get s 4)))
+              ((= tag "Switch") (ji-cases-has-ret? (get s 3) 1))
+              ((= tag "Try") (or (ji-stmts-has-ret? (get s 2) 1) (and (get s 4) (ji-stmts-has-ret? (get s 4) 1)) (and (get s 5) (ji-stmts-has-ret? (get s 5) 1))))
+              (else #f)))))
+
+(define (ji-stmts-has-ret? stmts i)
+  (if (> i (len stmts)) #f
+      (do (js-tick)
+          (or (ji-stmt-has-ret? (get stmts i))
+              (ji-stmts-has-ret? stmts (+ i 1))))))
+
+(define (ji-eval-parse v is-strict env)
+  (let ((inf (ic-lookup env JI-IN-FIELD))
+        (in-derived (not (not (ic-lookup env JI-SUPER-DONE))))
+        (in-home (not (not (ic-lookup env "%js-home"))))
+        (pc (ic-lookup env JI-PRIV-MAP)))
+    (let ((in-field (and inf (cell-get inf)))
+          (privs (if pc (ji-priv-decls (cell-get pc) (table) "") "")))
+      (let ((need-cls (or (not (= privs "")) in-field in-derived (and is-strict in-home))))
+        (if (not need-cls)
+            (get (js-parse (if is-strict (.. "\"use strict\";\n" v) v) #f) 2)
+            (let ((hdr (if in-derived "constructor() {\n" "m() {\n")))
+              (let ((src (.. "class _ extends _ {\n" privs hdr v "\n}\n}")))
+                (let ((pstmts (get (js-parse src #f) 2)))
+                  (let ((cls (get (get pstmts 1) 2)))
+                    (let ((body (if in-derived
+                                    (get (get cls 4) 4)
+                                    (let ((ms (get cls 5))) (get (get (get ms (len ms)) 4) 4)))))
+                      (if (ji-stmts-has-ret? body 1)
+                          (es-throw-syntax-error "Illegal return statement"))
+                      body))))))))))
+
 (define (ji-direct-eval a env)
   (if (= (es-arg-len a) 0) ES-UNDEF
       (let ((v (es-arg a 0)))
         (if (not (es-str? v)) v
             (let ((is-strict (not (not (ic-lookup env JI-STRICT)))))
-              (let ((stmts (get (js-parse (if is-strict (.. "\"use strict\";\n" v) v) #f) 2)))
+              (let ((stmts (ji-eval-parse v is-strict env)))
                 (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1)))
                       (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (ipc (ic-lookup env JI-IN-PARAM)))
                   (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
