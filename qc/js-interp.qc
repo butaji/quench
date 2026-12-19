@@ -1455,7 +1455,9 @@
 (define (ji-delete-prop obj key env)
   (let ((pk (ji-prop-key key))
         (ok (if (and (= obj (es-global))
-                     (let ((sv (rawget obj "[[JiVars]]"))) (and (es-tbl? sv) (rawget sv (ji-prop-key key)))))
+                     (let ((sv (rawget obj "[[JiVars]]")) (ds (es-get-descs obj)))
+                       (and (es-tbl? sv) (rawget sv pk)
+                            (or (es-nil? ds) (es-nil? (rawget ds pk))))))
                 #f
                 (es-obj-delete obj key))))
     (if (and (not ok) (ic-has? env JI-STRICT))
