@@ -72,7 +72,9 @@ fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[
     let mut flags = settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
-        ("preserve_frame_pointers", if cfg!(feature = "prof") { "true" } else { "false" }),
+        // Cranelift's x64 tail calls (every handler and region dispatch) need frame pointers: without
+        // them it panics in emit ("the current implementation relies on them being present").
+        ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_verifier", "false"),
     ] {
