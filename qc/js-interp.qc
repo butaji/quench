@@ -115,7 +115,11 @@
       nil
       (let ((obj (get wstack 1)))
         (if (ji-has-prop obj name)
-            obj
+            (let ((unscop (es-obj-get obj (es-well-known-sym "unscopables"))))
+              (if (and (es-object-or-fn? unscop)
+                       (es-to-bool (es-obj-get unscop name)))
+                  (do (js-tick) (ji-with-find (get wstack 2) name))
+                  obj))
             (do (js-tick) (ji-with-find (get wstack 2) name))))))
 
 (define (ji-prop-key k)
