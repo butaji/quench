@@ -63,11 +63,12 @@ pub fn table(vm: &mut Vm) -> Value {
 }
 
 /// A table of `items` from 1 (raw sets on a fresh table cannot fail). An item that extends the
-/// array part the table was made with is appended; a nil, or any other, is a set.
+/// array part the table was made with is appended; a nil, or any other, is a set, so a hole stays a
+/// hole ({nil, 2} has 2 at key 2).
 pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     let t = vm.table_with(items.len(), 0);
     for (i, &v) in items.iter().enumerate() {
-        // SAFETY: `t` is the table made above, and nothing collects until the list is returned.
+        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
         let table = unsafe { &mut *t.as_ptr::<Table>() };
         if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
             let _ = vm.set(t, Value::int(FIRST + i as i64), v);
@@ -118,9 +119,13 @@ pub fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
 /// A flat closure: function `id` with its captured cells and values, callable through `meta`.
 pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
     let t = vm.table_with(caps.len() + 1, 0);
-    let _ = vm.set(t, Value::int(CLOSURE_ID), Value::int(id as i64));
-    for (i, &c) in caps.iter().enumerate() {
-        let _ = vm.set(t, Value::int(CLOSURE_ID + 1 + i as i64), c);
+    let items = std::iter::once(Value::int(id as i64)).chain(caps.iter().copied());
+    for (i, v) in items.enumerate() {
+        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
+        let table = unsafe { &mut *t.as_ptr::<Table>() };
+        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
+            let _ = vm.set(t, Value::int(CLOSURE_ID + i as i64), v);
+        }
     }
     vm.set_metatable(t, meta);
     t
