@@ -1545,7 +1545,9 @@
           (if (not (rawget rec "done"))
               (if ok
                   (ji-iter-close rec is-a)
-                  (do (pcall (fn () (ji-iter-close rec is-a))) (fail res))))
+                  (if (ji-is-control-unwind? res)
+                      (do (ji-iter-close rec is-a) (fail res))
+                      (do (pcall (fn () (ji-iter-close rec is-a))) (fail res)))))
           (if (not ok) (fail res)))))
     (cell-get last)))
 
@@ -3307,6 +3309,14 @@
                       (if is-priv (ji-priv-def ctor (ji-priv-tok-def pmap key) "field" sv) (es-obj-set ctor key sv)))))))
           (ji-init-static-fields ctor fields (+ i 1) n pmap))))
 
+(define (ji-is-ctor? v)
+  (cond ((not (es-fn? v)) #f)
+        ((not (es-nil? (rawget v ES-BOUND-TARGET)))
+         (do (js-tick) (ji-is-ctor? (rawget v ES-BOUND-TARGET))))
+        ((and (es-proxy? v) (not (es-nil? (rawget v ES-PROXY-TARGET))))
+         (do (js-tick) (ji-is-ctor? (rawget v ES-PROXY-TARGET))))
+        (else (not (rawequal (rawget v ES-IS-CTOR) #f)))))
+
 (define (ji-class-named cls-node env def-name)
   (let ((name (get cls-node 2)) (super-expr (get cls-node 3)) (ctor-node (get cls-node 4))
         (members (get cls-node 5)) (inst-fields (es-arr-new)) (static-fields (es-arr-new)) (pmap (table))
@@ -3319,7 +3329,7 @@
         (let ((ctor-cenv (if name (list (.. "%js-const:" name) cc (list name cc cenv)) cenv)))
           (let ((super-cls (if super-expr (ji-expr super-expr ctor-cenv) nil))
                 (cname (if name name (if def-name def-name ""))))
-            (if (and super-expr (not (es-null? super-cls)) (not (es-fn? super-cls)))
+            (if (and super-expr (not (es-null? super-cls)) (not (ji-is-ctor? super-cls)))
                 (es-throw-type-error "Class extends value is not a constructor or null"))
             (let ((is-derived (and super-cls (not (es-null? super-cls))))
                   (super-proto (if (and super-cls (not (es-null? super-cls)))
