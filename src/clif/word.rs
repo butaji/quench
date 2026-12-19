@@ -183,7 +183,7 @@ impl Cx<'_, '_> {
     }
 
     /// A load the path decides (region mode, shapes on): the shape word of a table whose shape the
-    /// path knows, or a word of the cell's site, read now (`Cx::site_word`).
+    /// path knows, or a word of the cell's site as its image holds it (`Cx::site_word`).
     fn fold_load(&mut self, head: &str, vals: &[Value]) -> Option<Value> {
         let [addr] = *vals else { return None };
         if !self.shapes_on() {
