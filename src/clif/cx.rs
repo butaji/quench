@@ -220,6 +220,8 @@ pub struct Temp {
 pub struct Region<'a> {
     pub versions: &'a RefCell<Versions>,
     pub addr: u64,
+    /// The cell's words when the region was asked for (`RegionCell::image`).
+    pub image: &'a [u64],
     /// The region's function: its address is the handler word of each cell still in the region.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
@@ -387,7 +389,7 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 
     /// The word of the cell's inline-cache site at the constant address `addr` (`width` bytes),
-    /// read now, when the site's first way caches a shape (not empty, not a dictionary entry).
+    /// as the cell's image holds it (`RegionCell::image`), when the site's first way caches a shape (not empty, not a dictionary entry).
     /// The site's words of a shape are fixed by it (a way's slot, the shape a key's addition
     /// makes), so a test or read on one stays right when the site changes: the run-time test
     /// then misses and takes the op's miss path. An empty site is left to the run time.
@@ -400,19 +402,20 @@ impl<'a, 'b> Cx<'a, 'b> {
             return None;
         }
         let first = site + self.host.konst("offset-of crate::vm::site::Site ways")? + self.host.konst("offset-of crate::vm::site::Way shape")?;
-        // SAFETY: the site lies inside the cell, which lives as long as its `Fun`; the words read are
-        // the site's, unaligned reads being the safe form for its `u32`s.
-        let (shape, dict) = unsafe { ((first as usize as *const u64).read_unaligned(), self.host.konst("crate::vm::site::DICT_ENTRY")?) };
+        let read = |at: u64, width: u64| -> Option<i64> {
+            let bytes: Vec<u8> = r.image.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let from = usize::try_from(at.checked_sub(r.addr)?).ok()?;
+            let b = bytes.get(from..from + width as usize)?;
+            Some(match width {
+                8 => u64::from_le_bytes(b.try_into().ok()?) as i64,
+                _ => i64::from(u32::from_le_bytes(b.try_into().ok()?)),
+            })
+        };
+        let (shape, dict) = (read(first, 8)? as u64, self.host.konst("crate::vm::site::DICT_ENTRY")?);
         if shape == 0 || shape == dict {
             return None;
         }
-        // SAFETY: as above; `at..at + width` lies inside the site.
-        let v = unsafe {
-            match width {
-                8 => (at as usize as *const u64).read_unaligned() as i64,
-                _ => (at as usize as *const u32).read_unaligned() as i64,
-            }
-        };
+        let v = read(at, width)?;
         Some(v)
     }
 

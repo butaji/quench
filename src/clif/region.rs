@@ -30,6 +30,9 @@ pub struct RegionCell {
     pub addr: usize,
     pub op: String,
     pub words: usize,
+    /// The cell's words when the region was asked for: its site is read from here, since the
+    /// running program refills sites while the region compiles.
+    pub image: Box<[u64]>,
 }
 
 /// What every region shares: the module their code lives in (for the process's lifetime, since
@@ -170,7 +173,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             tail: true,
             frozen_ways: false,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr, entry, live: &live }),
+            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
