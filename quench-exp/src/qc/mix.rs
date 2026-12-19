@@ -16,7 +16,7 @@ use crate::vm::{N, Vm};
 /// program), the resolution of subject programs to core terms, and the binding-time analysis with the `mix` entry.
 /// Read from disk when used (`algebra::sources`), so an edit needs no rebuild.
 pub const MIX: [&[&str]; 3] = [
-    &["qc/mix-spec.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
+    &["qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
 ];

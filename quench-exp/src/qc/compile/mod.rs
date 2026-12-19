@@ -82,7 +82,7 @@ pub struct Compiler<'h> {
 /// of messages from its code.
 pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &str) -> R<Proto> {
     let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
-    let forms = crate::qc::expand::expand_all(src, &forms)?;
+    let forms = crate::qc::expand::expand_all(src, &forms);
     let forms = src.node_of(&forms);
     let src: &Blocks = src;
     let forms = src.list(forms).unwrap_or_default();
