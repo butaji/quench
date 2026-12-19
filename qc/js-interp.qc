@@ -159,6 +159,19 @@
 
 ; ---- entry ----
 
+(define (ji-hoist-lex stmts i env)
+  (if (> i (len stmts))
+      env
+      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
+        (cond ((and (= tag "VarDecl") (not (= (get s 2) "var")))
+               (ji-hoist-lex stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t)))
+              ((= tag "ClassDecl")
+               (let ((name (get (get s 2) 2)))
+                 (if (and name (not (ic-lookup env name)))
+                     (ji-hoist-lex stmts (+ i 1) (list name (cell ES-UNDEF name #t) env))
+                     (ji-hoist-lex stmts (+ i 1) env))))
+              (else (ji-hoist-lex stmts (+ i 1) env))))))
+
 (define (ji-run script)
   (let ((stmts (get script 2)))
     (let ((this-cell (cell (es-global) JI-THIS #t))
@@ -167,9 +180,87 @@
                      (list JI-STRICT (cell #t JI-STRICT #t) (list JI-THIS this-cell base-env))
                      (list JI-THIS this-cell base-env))))
         (with-return (fn (ret)
-          (ji-hoist stmts 1 env ret #f)))))))
+          (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env) ret #f)))))))
 
 ; ---- hoisting: FuncDecl and var bindings (CPS so `env` stays static in mix) ----
+
+(define (ji-hoist-pat pat env is-fn)
+  (cond ((not pat) env)
+        ((= (kind pat) "string")
+         (if (and (not is-fn) (not (es-global-has pat)))
+             (es-global-set pat ES-UNDEF))
+         (if (ic-lookup env pat)
+             env
+             (list pat (cell ES-UNDEF pat #t) env)))
+        ((= (get pat 1) "DefaultPat")
+         (ji-hoist-pat (get pat 2) env is-fn))
+        ((= (get pat 1) "ArrPat")
+         (ji-hoist-arr-pat (get pat 2) 1 (get pat 3) env is-fn))
+        ((= (get pat 1) "ObjPat")
+         (ji-hoist-obj-pat (get pat 2) 1 (get pat 3) env is-fn))
+        (else env)))
+
+(define (ji-hoist-arr-pat elems i rest env is-fn)
+  (if (> i (len elems))
+      (if rest (ji-hoist-pat rest env is-fn) env)
+      (ji-hoist-arr-pat elems (+ i 1) rest (ji-hoist-pat (get elems i) env is-fn) is-fn)))
+
+(define (ji-hoist-obj-pat props i rest env is-fn)
+  (if (> i (len props))
+      (if rest (ji-hoist-pat rest env is-fn) env)
+      (ji-hoist-obj-pat props (+ i 1) rest (ji-hoist-pat (get (get props i) 3) env is-fn) is-fn)))
+
+(define (ji-hoist-decls-direct decls j env is-fn)
+  (if (> j (len decls))
+      env
+      (ji-hoist-decls-direct decls (+ j 1) (ji-hoist-pat (get (get decls j) 2) env is-fn) is-fn)))
+
+(define (ji-hoist-stmts stmts i env is-fn)
+  (if (or (not stmts) (> i (len stmts)))
+      env
+      (do (js-tick)
+          (ji-hoist-stmts stmts (+ i 1) (ji-hoist-stmt (get stmts i) env is-fn) is-fn))))
+
+(define (ji-hoist-cases cases i env is-fn)
+  (if (> i (len cases))
+      env
+      (ji-hoist-cases cases (+ i 1) (ji-hoist-stmts (get (get cases i) 3) 1 env is-fn) is-fn)))
+
+(define (ji-hoist-stmt s env is-fn)
+  (if (not s)
+      env
+      (let ((tag (get s 1)))
+        (cond ((and (= tag "VarDecl") (= (get s 2) "var"))
+               (ji-hoist-decls-direct (get s 3) 1 env is-fn))
+              ((= tag "Block")
+               (ji-hoist-stmts (get s 2) 1 env is-fn))
+              ((= tag "If")
+               (ji-hoist-stmt (get s 4) (ji-hoist-stmt (get s 3) env is-fn) is-fn))
+              ((= tag "While")
+               (ji-hoist-stmt (get s 3) env is-fn))
+              ((= tag "DoWhile")
+               (ji-hoist-stmt (get s 2) env is-fn))
+              ((= tag "For")
+               (let ((init (get s 2)))
+                 (let ((env2 (if (and init (= (get init 1) "VarDecl") (= (get init 2) "var"))
+                                 (ji-hoist-decls-direct (get init 3) 1 env is-fn)
+                                 env)))
+                   (ji-hoist-stmt (get s 5) env2 is-fn))))
+              ((or (= tag "ForIn") (= tag "ForOf"))
+               (let ((left (get s 2)))
+                 (let ((env2 (if (and left (= (get left 1) "VarDecl") (= (get left 2) "var"))
+                                 (ji-hoist-decls-direct (get left 3) 1 env is-fn)
+                                 env)))
+                   (ji-hoist-stmt (get s 4) env2 is-fn))))
+              ((= tag "Switch")
+               (ji-hoist-cases (get s 3) 1 env is-fn))
+              ((or (= tag "Labeled") (= tag "With"))
+               (ji-hoist-stmt (get s 3) env is-fn))
+              ((= tag "Try")
+               (ji-hoist-stmts (get s 5) 1
+                 (ji-hoist-stmts (get s 4) 1
+                   (ji-hoist-stmts (get s 2) 1 env is-fn) is-fn) is-fn))
+              (else env)))))
 
 (define (ji-hoist stmts i env ret is-fn)
   (if (> i (len stmts))
@@ -189,9 +280,8 @@
                      (cell-set! c f)
                      (if (not is-fn) (es-global-set name f))
                      (ji-hoist stmts (+ i 1) inner ret is-fn)))))
-              ((and (= tag "VarDecl") (= (get s 2) "var"))
-               (ji-hoist-decls (get s 3) 1 stmts i env ret is-fn))
-              (else (ji-hoist stmts (+ i 1) env ret is-fn))))))
+              (else
+               (ji-hoist stmts (+ i 1) (ji-hoist-stmt s env is-fn) ret is-fn))))))
 
 (define (ji-hoist-decls decls j stmts i env ret is-fn)
   (if (> j (len decls))
@@ -223,9 +313,14 @@
                (let ((cls-node (get s 2)))
                  (let ((name (get cls-node 2)))
                    (let ((cls (ji-class cls-node env)))
-                     (let ((c (cell cls name #t)))
-                       (if (and is-top name) (es-global-set name cls))
-                       (ji-stmts stmts (+ i 1) (list name c env) ret brk cont last is-top))))))
+                     (let ((ec (if (and is-top name) (ic-lookup env name) nil)))
+                       (if ec
+                           (do (cell-set! ec cls)
+                               (es-global-set name cls)
+                               (ji-stmts stmts (+ i 1) env ret brk cont last is-top))
+                           (let ((c (cell cls name #t)))
+                             (if (and is-top name) (es-global-set name cls))
+                             (ji-stmts stmts (+ i 1) (list name c env) ret brk cont last is-top))))))))
               ((= tag "Empty")
                (ji-stmts stmts (+ i 1) env ret brk cont last is-top))
               (else
@@ -239,11 +334,17 @@
         (let ((pat (get d 2)) (init (get d 3)))
           (let ((val (if init (ji-expr init env) ES-UNDEF)))
             (if (= (kind pat) "string")
-                (let ((c (cell val pat #t)))
+                (let ((ec (if is-top (ic-lookup env pat) nil)))
                   (if init (ji-set-fn-name val init pat))
-                  (if is-top (es-global-set pat val))
-                  (let ((env2 (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env))))
-                    (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top is-const)))
+                  (if ec
+                      (do (cell-set! ec val)
+                          (es-global-set pat val)
+                          (let ((env2 (if is-const (list (.. "%js-const:" pat) ec env) env)))
+                            (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top is-const)))
+                      (let ((c (cell val pat #t)))
+                        (if is-top (es-global-set pat val))
+                        (let ((env2 (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env))))
+                          (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top is-const)))))
                 (ji-bind-pat pat val env
                   (fn (env2) (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top is-const)))))))))
 
@@ -945,10 +1046,11 @@
                     env)))
       (let ((f (es-fn-wrap
                  (fn (this-val args)
-                   (let ((tc (cell this-val JI-THIS #t))
-                         (ac (cell args "arguments" #t)))
-                     (ji-bind-params params 1 args (list "arguments" ac (list JI-THIS tc fenv))
-                       (fn (env2) (ic-body body env2)))))
+                   (let ((eff-this (if (and (not is-strict) (es-nullish? this-val)) (es-global) this-val)))
+                     (let ((tc (cell eff-this JI-THIS #t))
+                           (ac (cell args "arguments" #t)))
+                       (ji-bind-params params 1 args (list "arguments" ac (list JI-THIS tc fenv))
+                         (fn (env2) (ic-body body env2))))))
                  (if name name "")
                  (ji-fn-length params 1))))
         (if is-strict (rawset f "[[Strict]]" #t))

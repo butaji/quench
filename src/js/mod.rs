@@ -10,7 +10,7 @@ use oxc_ast::ast::{
     ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement, UnaryOperator,
     UpdateOperator, VariableDeclarationKind,
 };
-use oxc_parser::Parser;
+use oxc_parser::{ParseOptions, Parser};
 use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 
@@ -79,8 +79,13 @@ pub fn parse(b: &mut Blocks, src: &str, filename: &str) -> Result<Ref, String> {
 /// syntax and semantic early errors via `oxc_semantic`, and lowers the AST into `Blocks`.
 pub fn parse_with_mode(b: &mut Blocks, src: &str, filename: &str, is_module: bool) -> Result<Ref, String> {
     let allocator = Allocator::default();
-    let source_type = if is_module { SourceType::mjs() } else { SourceType::cjs().with_script(true) };
-    let ret = Parser::new(&allocator, src, source_type).parse();
+    let source_type = if is_module { SourceType::mjs() } else { SourceType::script() };
+    let ret = Parser::new(&allocator, src, source_type)
+        .with_options(ParseOptions {
+            parse_regular_expression: true,
+            ..ParseOptions::default()
+        })
+        .parse();
     if !ret.diagnostics.is_empty() {
         let msgs: Vec<String> = ret.diagnostics.iter().map(|e| format!("{filename}: {e}")).collect();
         return Err(msgs.join("\n"));
@@ -296,7 +301,7 @@ impl Lower<'_> {
                     };
                     let params = self.params(&f.params.items, f.params.rest.as_deref())?;
                     let body = match &f.body {
-                        Some(fb) => self.stmts(&fb.statements)?,
+                        Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements)?,
                         None => self.list(Vec::new()),
                     };
                     let is_gen = self.b.int(i64::from(f.generator));
@@ -793,6 +798,48 @@ impl Lower<'_> {
                 let parts_ref = self.list(parts);
                 Ok(self.node("Template", &[parts_ref]))
             }
+            Expression::TaggedTemplateExpression(tt) => {
+                let callee = self.expr(&tt.tag)?;
+                let mut cooked = Vec::with_capacity(tt.quasi.quasis.len());
+                let mut raw = Vec::with_capacity(tt.quasi.quasis.len());
+                for q in &tt.quasi.quasis {
+                    match &q.value.cooked {
+                        Some(c) => {
+                            let sr = self.tag(c.as_str());
+                            cooked.push(self.node("Str", &[sr]));
+                        }
+                        None => {
+                            let u = self.tag("undefined");
+                            cooked.push(self.node("Ident", &[u]));
+                        }
+                    }
+                    let rr = self.tag(q.value.raw.as_str());
+                    raw.push(self.node("Str", &[rr]));
+                }
+                let cooked_list = self.list(cooked);
+                let cooked_arr = self.node("Array", &[cooked_list]);
+                let raw_list = self.list(raw);
+                let raw_arr = self.node("Array", &[raw_list]);
+                let obj_id = self.tag("Object");
+                let assign_key = self.tag("assign");
+                let zero = self.b.int(0);
+                let obj_node = self.node("Ident", &[obj_id]);
+                let obj_assign = self.node("Member", &[obj_node, assign_key, zero]);
+                let raw_key = self.tag("raw");
+                let init_kind = self.tag("init");
+                let raw_prop = self.node("Prop", &[raw_key, raw_arr, zero, init_kind]);
+                let raw_props = self.list(vec![raw_prop]);
+                let raw_obj = self.node("Object", &[raw_props]);
+                let tmpl_args = self.list(vec![cooked_arr, raw_obj]);
+                let tmpl_obj = self.node("Call", &[obj_assign, tmpl_args]);
+                let mut args = Vec::with_capacity(1 + tt.quasi.expressions.len());
+                args.push(tmpl_obj);
+                for ex in &tt.quasi.expressions {
+                    args.push(self.expr(ex)?);
+                }
+                let args_ref = self.list(args);
+                Ok(self.node("Call", &[callee, args_ref]))
+            }
             Expression::SequenceExpression(seq) => {
                 let mut exprs = Vec::with_capacity(seq.expressions.len());
                 for ex in &seq.expressions {
@@ -806,8 +853,15 @@ impl Lower<'_> {
                     let callee = self.expr(&c.callee)?;
                     let mut args = Vec::with_capacity(c.arguments.len());
                     for a in &c.arguments {
-                        if let Some(ex) = a.as_expression() {
-                            args.push(self.expr(ex)?);
+                        match a {
+                            oxc_ast::ast::Argument::SpreadElement(sp) => {
+                                let inner = self.expr(&sp.argument)?;
+                                args.push(self.node("Spread", &[inner]));
+                            }
+                            other => match other.as_expression() {
+                                Some(ex) => args.push(self.expr(ex)?),
+                                None => return Err("js: unsupported call argument".into()),
+                            },
                         }
                     }
                     let args_ref = self.list(args);
@@ -824,6 +878,13 @@ impl Lower<'_> {
                     let prop = self.expr(&m.expression)?;
                     let one = self.b.int(1);
                     Ok(self.node("Member", &[obj, prop, one]))
+                }
+                oxc_ast::ast::ChainElement::PrivateFieldExpression(pf) => {
+                    let obj = self.expr(&pf.object)?;
+                    let key_name = format!("#{}", pf.field.name.as_str());
+                    let prop = self.tag(&key_name);
+                    let zero = self.b.int(0);
+                    Ok(self.node("Member", &[obj, prop, zero]))
                 }
                 _ => Err("js: unsupported chain expression".into()),
             },
