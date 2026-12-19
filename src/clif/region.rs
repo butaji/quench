@@ -9,7 +9,7 @@
 //! the module all regions share.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use crate::hash::{FastMap, FastSet};
 use std::sync::Mutex;
 
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -40,7 +40,7 @@ pub struct RegionCell {
 /// the cells that call it do), the cold functions defined in it, and the regions made.
 struct Shared {
     jit: Jit,
-    defined: HashSet<String>,
+    defined: FastSet<String>,
     regions: usize,
 }
 
@@ -67,7 +67,7 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<us
         // One reserved range for all region code: the regions and cold handlers refer to each other
         // pc-relative (32-bit), so they must stay within 2 GB of each other.
         let arena = cranelift_jit::ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
-        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
+        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: FastSet::default(), regions: 0 });
     }
     let shared = guard.as_mut().ok_or("no region module")?;
     let made = compile_in(shared, host, prog, cells);
@@ -145,7 +145,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // index; a pc outside the table, or not a cell's start, traps.
     let first = cells.iter().map(|c| c.addr).min().ok_or("a region without cells")?;
     let last = cells.iter().map(|c| c.addr).max().ok_or("a region without cells")?;
-    let own: HashMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
+    let own: FastMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
@@ -180,9 +180,9 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }
-    let by_addr: HashMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
+    let by_addr: FastMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
     let mut work = Vec::new();
-    let mut shim_refs = HashMap::new();
+    let mut shim_refs = FastMap::default();
     loop {
         let Some((addr, known, block)) = versions.borrow_mut().pending.pop() else { break };
         let c = by_addr[&addr];
@@ -204,7 +204,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             pc: static_pc,
             base,
             slot: None,
-            temps: HashMap::new(),
+            temps: FastMap::default(),
             vars: Vec::new(),
             proved: Vec::new(),
             module: &mut jit.module,

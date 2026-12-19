@@ -1,6 +1,7 @@
 //! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use ql::hash::{FastMap, FastSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -231,7 +232,7 @@ fn extract_module_specifiers(src: &str) -> Vec<String> {
     specs
 }
 
-fn check_module_resolution(path: &Path, src: &str, visited: &mut HashSet<PathBuf>) -> Result<(), String> {
+fn check_module_resolution(path: &Path, src: &str, visited: &mut FastSet<PathBuf>) -> Result<(), String> {
     if !visited.insert(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())) {
         return Ok(());
     }
@@ -254,7 +255,7 @@ struct Stats {
     passed: usize,
     failed: usize,
     by_dir: BTreeMap<String, (usize, usize)>,
-    errors: HashMap<String, usize>,
+    errors: FastMap<String, usize>,
 }
 
 impl Stats {
@@ -270,7 +271,7 @@ fn run_one(
     vm: &mut Vm,
     harness_dir: &Path,
     core_harness: &[Value],
-    harness_cache: &mut HashMap<String, Result<String, String>>,
+    harness_cache: &mut FastMap<String, Result<String, String>>,
     timeout_ms: u64,
     rel: &str,
     path: &Path,
@@ -297,7 +298,7 @@ fn run_one(
         return (false, Some(format!("expected {neg_phase:?} error ({:?}), but parsed ok", meta.neg_type)));
     }
     if is_res_neg {
-        if meta.module && check_module_resolution(path, &full_src, &mut HashSet::new()).is_err() {
+        if meta.module && check_module_resolution(path, &full_src, &mut FastSet::default()).is_err() {
             return (true, None);
         }
         return (false, Some("expected resolution error".into()));
@@ -413,7 +414,7 @@ fn main() {
                 };
                 let mut vm = make_vm(&js_sources);
                 let mut core_harness = parse_core(&mut vm);
-                let mut harness_cache = HashMap::new();
+                let mut harness_cache = FastMap::default();
                 let mut local = Stats::default();
                 loop {
                     let idx = next_idx.fetch_add(1, Ordering::Relaxed);
