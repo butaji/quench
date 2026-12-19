@@ -18,6 +18,7 @@ mod fixed;
 mod form;
 mod host;
 mod jit;
+pub mod region;
 mod word;
 
 pub use host::{Field, Host, HostShim, Layout};
@@ -93,10 +94,11 @@ pub fn map_image(base: usize, image: &[u8]) -> R<()> {
     Ok(())
 }
 
-/// Compiles the cross-platform `enter` (C ABI -> tail handler) and `stub` (tail -> C translate ->
-/// tail handler) trampolines, replacing hand-written x86-64 `global_asm!`.
-pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
-    jit::trampolines(stub_translate)
+/// Compiles the cross-platform `enter` (C ABI -> tail handler), `stub` (tail -> C translate ->
+/// tail handler) and `tier` (tail -> C tier-up -> tail handler) trampolines, replacing hand-written
+/// x86-64 `global_asm!`.
+pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, usize)> {
+    jit::trampolines(stub_translate, tier_up)
 }
 
 /// The handler offsets of the image mapped at `base`, checked to hold `n` handlers.

@@ -167,22 +167,6 @@
         ((= kind "S") (not (re-is-ws c)))
         (else #f)))
 
-(define (re-is-ascii-punct c)
-  (or (and (>= c 33) (<= c 35))
-      (and (>= c 37) (<= c 42))
-      (and (>= c 44) (<= c 47))
-      (= c 58) (= c 59) (= c 63) (= c 64)
-      (and (>= c 91) (<= c 93))
-      (= c 95) (= c 123) (= c 125)))
-
-(define (re-is-ascii-sym c)
-  (or (= c 36) (= c 43) (and (>= c 60) (<= c 62)) (= c 94) (= c 96) (= c 124) (= c 126)))
-
-(define (re-is-space-sep c)
-  (or (= c 32) (= c 160) (= c 5760)
-      (and (>= c 8192) (<= c 8202))
-      (= c 8239) (= c 8287) (= c 12288)))
-
 (define (re-is-upper-basic c)
   (or (and (>= c 65) (<= c 90))
       (and (>= c 192) (<= c 214))
@@ -192,16 +176,6 @@
   (or (and (>= c 97) (<= c 122))
       (and (>= c 223) (<= c 246))
       (and (>= c 248) (<= c 255))))
-
-(define (re-is-letter-basic c)
-  (or (re-is-upper-basic c)
-      (re-is-lower-basic c)
-      (and (>= c 256) (<= c 591))))
-
-(define (re-is-ahd c)
-  (or (and (>= c 48) (<= c 57))
-      (and (>= c 65) (<= c 70))
-      (and (>= c 97) (<= c 102))))
 
 (define (re-prop-match name val c)
   (js-re-prop-match name val c))
@@ -625,19 +599,6 @@
           ((= tag "Look")
            (re-match node subj slen pos fl caps cont))
           (else nil))))
-
-(define (re-lb-try body subj slen target-pos start fl caps)
-  (js-tick)
-  (if (< start 0)
-      nil
-      (let ((r (re-match body subj slen start fl caps
-                 (fn (p c)
-                   (if (= p target-pos)
-                       (let ((box (table))) (rawset box "c" c) box)
-                       nil)))))
-        (if (not (es-nil? r))
-            r
-            (re-lb-try body subj slen target-pos (- start 1) fl caps)))))
 
 (define (re-find-named-cap name gnames caps i n)
   (js-tick)

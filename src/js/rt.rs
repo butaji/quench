@@ -1272,13 +1272,19 @@ impl ReLower<'_> {
                 self.node("Anchor", &[kr])
             }
             Term::CharacterClass(cc) => {
+                use oxc_regular_expression::ast::CharacterClassContentsKind as K;
                 let mut ranges = Vec::with_capacity(cc.body.len());
                 for el in &cc.body {
                     ranges.push(self.class_el(el));
                 }
                 let neg = self.b.int(i64::from(cc.negative));
                 let rr = self.list(ranges);
-                self.node("Class", &[neg, rr])
+                if cc.kind == K::Union {
+                    self.node("Class", &[neg, rr])
+                } else {
+                    let kr = self.tag(if cc.kind == K::Intersection { "i" } else { "s" });
+                    self.node("ClassOp", &[neg, kr, rr])
+                }
             }
             Term::CharacterClassEscape(ce) => {
                 use oxc_regular_expression::ast::CharacterClassEscapeKind;
@@ -1389,10 +1395,21 @@ impl ReLower<'_> {
                 let val = self.tag(pe.value.as_deref().unwrap_or(""));
                 self.node("Prop", &[neg, name, val])
             }
-            _ => {
-                let z = self.b.int(-1);
-                let z2 = self.b.int(-1);
-                self.node("Range", &[z, z2])
+            CharacterClassContents::NestedCharacterClass(nc) => {
+                use oxc_regular_expression::ast::CharacterClassContentsKind as K;
+                let ranges: Vec<_> = nc.body.iter().map(|e| self.class_el(e)).collect();
+                let neg = self.b.int(i64::from(nc.negative));
+                let kr = self.tag(match nc.kind { K::Union => "u", K::Intersection => "i", K::Subtraction => "s" });
+                let rr = self.list(ranges);
+                self.node("NestedClass", &[neg, kr, rr])
+            }
+            CharacterClassContents::ClassStringDisjunction(sd) => {
+                let strs: Vec<_> = sd.body.iter().map(|cs| {
+                    let s: String = cs.body.iter().filter_map(|c| char::from_u32(c.value)).collect();
+                    self.tag(&s)
+                }).collect();
+                let sr = self.list(strs);
+                self.node("StrDisj", &[sr])
             }
         }
     }

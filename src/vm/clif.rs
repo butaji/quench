@@ -4,13 +4,15 @@
 //! Cranelift's tail convention. One entry gate of a few instructions moves `execute`'s arguments
 //! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
+use crate::clif::region::RegionCell;
 use crate::clif::{Field, Host, HostShim, Layout, Program};
 
 use super::Vm;
-use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, SITE, SITE_WORDS, words};
+use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
 use super::frame::Ci;
 use super::ops::{shims, specialized};
 use super::run::Status;
@@ -26,6 +28,10 @@ type Resolver<'a> = Option<&'a dyn Fn(&str) -> Option<usize>>;
 /// 0 where the op has none).
 static BODIES: OnceLock<Vec<usize>> = OnceLock::new();
 
+/// What regions are printed from: the host and the program the handlers were compiled from, and
+/// each compiled handler's address by the handler's name (`Op`, or `Op:Fact` for a variant).
+static SOURCE: OnceLock<(Host, Program, HashMap<usize, String>)> = OnceLock::new();
+
 fn slot(op: Op, fact: Fact) -> usize {
     op as usize * Fact::ALL.len() + fact as usize
 }
@@ -38,17 +44,44 @@ fn table(compiled: impl Iterator<Item = usize>) -> Vec<usize> {
     t
 }
 
-/// The cross-platform `(enter_fn, stub_addr)` trampolines compiled by Cranelift (zero inline asm).
-static TRAMPOLINES: OnceLock<(EnterFn, usize)> = OnceLock::new();
+/// The cross-platform `(enter_fn, stub_addr, tier_addr)` trampolines compiled by Cranelift (zero
+/// inline asm).
+static TRAMPOLINES: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
+
+/// The entries a tier-up stub counts before its function is compiled into a region.
+const HOT: u32 = 1000;
+
+/// A tier-up stub: the handler word its cell held, its entry count, and its function (the address of
+/// the function's code).
+struct Stub {
+    saved: usize,
+    count: u32,
+    func: usize,
+}
+
+/// A function with stubs: its cells' word offsets, and the addresses of its stubs.
+struct Func {
+    starts: Box<[u32]>,
+    stubs: Vec<usize>,
+}
+
+/// The tier-up side table: each stub's cell by its address, and each function by its code's.
+#[derive(Default)]
+struct Tiers {
+    stubs: HashMap<usize, Stub>,
+    funcs: HashMap<usize, Func>,
+}
+
+static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
 
 pub type EnterFn = extern "C" fn(&mut Vm, *const u64, *mut Value) -> Status;
 
-fn trampolines() -> &'static (EnterFn, usize) {
+fn trampolines() -> &'static (EnterFn, usize, usize) {
     TRAMPOLINES.get_or_init(|| {
-        let (enter, stub) = crate::clif::trampolines(ql_stub_translate as *const () as usize).expect("clif trampolines");
+        let (enter, stub, tier) = crate::clif::trampolines(ql_stub_translate as *const () as usize, ql_tier_up as *const () as usize).expect("clif trampolines");
         // SAFETY: `enter` is `ql_enter_c`, compiled with the C ABI `(I64, I64, I64) -> I8`.
         let enter_fn: EnterFn = unsafe { std::mem::transmute::<usize, EnterFn>(enter) };
-        (enter_fn, stub)
+        (enter_fn, stub, tier)
     })
 }
 
@@ -56,6 +89,55 @@ fn trampolines() -> &'static (EnterFn, usize) {
 extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
     // SAFETY: `ql_stub_c` runs only as a stub cell's handler, for the call being made.
     unsafe { super::fun::translated(vm, pc) }
+}
+
+/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc`. Below `HOT` it returns the
+/// handler the cell replaced, so the cell runs as it did; at `HOT` its function is compiled into a
+/// region, and the region's handler (which continues at `pc` in it) is returned.
+extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
+    let at = pc as usize;
+    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+    let t = guard.get_or_insert_with(Tiers::default);
+    let stub = t.stubs.get_mut(&at).expect("a tier-up stub's cell");
+    stub.count += 1;
+    if stub.count < HOT {
+        return stub.saved;
+    }
+    let (saved, func) = (stub.saved, stub.func);
+    tier(t, func).unwrap_or(saved)
+}
+
+/// Compiles the region of the function at `func` and points every cell at it, or, if it does not
+/// print, puts the cells' handlers back. Either way its stubs and record go, so it is not tried
+/// again. Returns the region's entry.
+fn tier(t: &mut Tiers, func: usize) -> Option<usize> {
+    let f = t.funcs.remove(&func)?;
+    let entry = (|| {
+        let (host, prog, names) = SOURCE.get()?;
+        let cells = f
+            .starts
+            .windows(2)
+            .map(|w| {
+                let addr = func + w[0] as usize * size_of::<u64>();
+                // SAFETY: a cell of the function's code, which lives as long as its `Fun`.
+                let word = t.stubs.get(&addr).map_or_else(|| unsafe { *(addr as *const u64) } as usize, |s| s.saved);
+                Some(RegionCell { addr, op: names.get(&word)?.clone(), words: (w[1] - w[0]) as usize })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        crate::clif::region::compile_region(host, prog, &cells).ok()
+    })();
+    for addr in &f.stubs {
+        let stub = t.stubs.remove(addr).expect("a stub of the function");
+        // SAFETY: as above; the stub's cell is a word of the function's code.
+        unsafe { *(*addr as *mut u64) = entry.unwrap_or(stub.saved) as u64 };
+    }
+    if let Some(e) = entry {
+        for w in f.starts.iter().take(f.starts.len() - 1) {
+            // SAFETY: as above; a cell's first word.
+            unsafe { *((func + *w as usize * size_of::<u64>()) as *mut u64) = e as u64 };
+        }
+    }
+    entry
 }
 
 /// The handler word of a function's stub cell: `ql_stub_c` once compiled handlers run, else `release`.
@@ -126,11 +208,45 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let image = crate::clif::compile(&host(None)?, &unfolded(sources)?)?;
+    let (host, prog) = (host(None)?, unfolded(sources)?);
+    let image = crate::clif::compile(&host, &prog)?;
     let n = image.bodies.len();
+    let names = image.bodies.iter().copied().zip(host.handlers.iter().map(|(name, _)| name.clone())).collect();
     BODIES.set(table(image.bodies.iter().copied())).map_err(|_| "handlers already installed")?;
     std::mem::forget(image);
+    SOURCE.set((host, prog, names)).map_err(|_| "handlers already installed")?;
     Ok(n)
+}
+
+/// Marks a function's entry cell and each loop header (a jump's target at or before the jump) with a
+/// tier-up stub, at translation: the cell's handler word moves to the side table and the stub's
+/// goes in its place. Runs once the handlers are installed; nothing is compiled until the function
+/// is hot (`ql_tier_up`).
+pub fn mark_function(code: &mut [u64], starts: &[u32]) {
+    if SOURCE.get().is_none() {
+        return;
+    }
+    let base = code.as_ptr() as usize;
+    let mut heads = vec![base];
+    for w in starts.windows(2) {
+        let at = w[0] as usize;
+        let cell = I(code[at..].as_ptr());
+        let op = Op::from_u8(cell.ins().code()).expect("a translated cell's op");
+        if jumps(op) && cell.target() as usize <= base + at * size_of::<u64>() {
+            heads.push(cell.target() as usize);
+        }
+    }
+    heads.sort_unstable();
+    heads.dedup();
+    let stub = trampolines().2;
+    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+    let t = guard.get_or_insert_with(Tiers::default);
+    for &h in &heads {
+        let slot = &mut code[(h - base) / size_of::<u64>()];
+        t.stubs.insert(h, Stub { saved: *slot as usize, count: 0, func: base });
+        *slot = stub as u64;
+    }
+    t.funcs.insert(base, Func { starts: starts.to_vec().into_boxed_slice(), stubs: heads });
 }
 
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
