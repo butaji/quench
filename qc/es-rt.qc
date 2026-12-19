@@ -630,7 +630,10 @@
 
 (define (es-has-own o k)
   (let ((pk (es-prop-key k)))
-    (cond ((es-str? o)
+    (cond ((es-proxy? o) (not (es-nil? (es-get-own-desc o pk))))
+          ((and (es-ta-obj? o) (not (es-nil? (es-canon-num-idx pk))))
+           (es-ta-valid-idx? o (es-canon-num-idx pk)))
+          ((es-str? o)
            (if (= pk "length")
                #t
                (let ((idx (es-str-to-num pk)))
@@ -3187,12 +3190,13 @@
           (let ((p (es-proxy-new (es-arg args 0) (es-arg args 1)))
                 (o (es-obj-new)))
             (rawset o "proxy" p)
-            (es-def-method o "revoke"
-              (fn (t a)
-                (rawset p ES-PROXY-REVOKED #t)
-                (rawset p ES-PROXY-TARGET nil)
-                (rawset p ES-PROXY-HANDLER nil)
-                ES-UNDEF) 0)
+            (es-def-data-desc o "revoke"
+              (es-fn-wrap-native
+                (fn (t a)
+                  (rawset p ES-PROXY-REVOKED #t)
+                  (rawset p ES-PROXY-TARGET nil)
+                  (rawset p ES-PROXY-HANDLER nil)
+                  ES-UNDEF) "" 0) #t #t #t)
             o)) 2)
       (es-def-non-enum global "Proxy" ProxyCtor))
     (let ((R (es-obj-new)))
