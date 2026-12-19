@@ -778,7 +778,7 @@
                (let ((l (es-arg parts 0)) (np (es-arr-len parts)))
                  (let ((ll (js-str-len l)))
                    (and (>= ll 2) (<= ll 8) (intl-all-pred? l intl-is-alpha 0 ll)
-                        (not (and (= np 2) (= (js-str-len (es-arg parts 1)) 1))))))))
+                        (not (and (>= np 2) (= (js-str-len (es-arg parts 1)) 1) (or (= np 2) (= (js-str-len (es-arg parts (- np 1))) 1)))))))))
             (else #t))))
 
 (define (intl-seg-iter-new s idx)
@@ -930,10 +930,17 @@
               (rawset o "[[Region]]" (let ((mn (es-arr-len mp))) (if (= mn 3) (es-arg mp 2) (if (and (= mn 2) (not (= (js-str-len (es-arg mp 1)) 4))) (es-arg mp 1) ES-UNDEF))))
               (rawset o "[[Variants]]" v) (rawset o "[[Numeric]]" (rawget this "[[Numeric]]")) o))))))
 
+(define (intl-dur-from-arr arr r i has-neg)
+  (js-tick)
+  (if (>= i 10) (do (rawset r "neg" has-neg) r)
+      (let ((k (es-arg INTL-DUR-FIELDS i)) (v (es-arg arr i)))
+        (rawset r k v)
+        (intl-dur-from-arr arr r (+ i 1) (or has-neg (< v 0))))))
+
 (define (intl-dur-validate-record raw)
-  (if (es-str? raw) (es-throw-range-error "Invalid duration string"))
-  (if (not (es-object-or-fn? raw)) (es-throw-type-error "Duration must be an object"))
-  (intl-dur-read-loop raw (table) 0 #f #f #f))
+  (if (es-str? raw) (intl-dur-from-arr (tm-parse-dur-str raw) (table) 0 #f)
+      (do (if (not (es-object-or-fn? raw)) (es-throw-type-error "Duration must be an object"))
+          (intl-dur-read-loop raw (table) 0 #f #f #f))))
 
 (define (intl-dur-read-loop raw r i has-pos has-neg any-def)
   (js-tick)
@@ -1383,6 +1390,7 @@
             (intl-get-int-opt opts "minimumSignificantDigits" 1 21 ES-UNDEF)
             (intl-get-int-opt opts "maximumSignificantDigits" 1 21 ES-UNDEF)
             (intl-get-int-opt opts "roundingIncrement" 1 5000 1)
+            (intl-get-str-opt opts "roundingMode" nil "halfExpand")
             this)) 0))
 
     ; ---- Intl.ListFormat ----

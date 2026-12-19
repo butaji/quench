@@ -903,7 +903,8 @@
         (ab-proto (rawget ES-R "ArrayBuffer.prototype")))
     (let ((bl (* len bpe)))
       (let ((buf (es-ta-make-buf ab-proto "[[ArrayBufferData]]" bl nil)))
-        (es-ta-new-instance (rawget (rawget ES-R name) "prototype") name bpe buf 0 bl len)))))
+        (let ((o (es-ta-new-instance (rawget (rawget ES-R name) "prototype") name bpe buf 0 bl len)))
+          (rawset buf "[[LastTA]]" o) o)))))
 
 (define (es-ta-species-create ta len)
   (let ((name (rawget ta "[[TypedArrayName]]"))
@@ -1625,10 +1626,9 @@
               (es-ta-require (or (es-undef? cmp) (es-fn? cmp)) "Comparator must be a function or undefined")
               (es-ta-check-not-detached this)
               (let ((len (es-ta-get-len this)) (name (rawget this "[[TypedArrayName]]")))
-                (let ((o (es-ta-make-copy-ta this len))
-                      (tmp (es-arr-slice-from-obj this 0 len (es-arr-new))))
-                  (es-ta-sort-ins tmp name len cmp 1)
-                  (es-ta-copy-mapped-at o name tmp 0 0 len) o)))) 1)
+                (let ((o (es-ta-make-copy-ta this len)))
+                  (es-ta-copy-mapped-at o name this 0 0 len)
+                  (es-ta-sort-ins o name len cmp 1) o)))) 1)
         (es-def-method-nc ta-proto "with"
           (fn (this args)
             (es-ta-require-ta this "with") (es-ta-check-not-detached this)
