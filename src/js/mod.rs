@@ -22,8 +22,16 @@ pub mod rt;
 pub use rt::open;
 
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
-pub const RUNTIME: [(&str, &str); 4] =
-    [("qc/es-rt.qc", "es-rt"), ("qc/es-re.qc", "es-re"), ("qc/es-temporal.qc", "es-temporal"), ("qc/es-intl.qc", "es-intl")];
+pub const RUNTIME: [(&str, &str); 8] = [
+    ("qc/es-rt.qc", "es-rt"),
+    ("qc/es-date.qc", "es-date"),
+    ("qc/es-promise.qc", "es-promise"),
+    ("qc/es-collections.qc", "es-collections"),
+    ("qc/es-typedarray.qc", "es-typedarray"),
+    ("qc/es-re.qc", "es-re"),
+    ("qc/es-temporal.qc", "es-temporal"),
+    ("qc/es-intl.qc", "es-intl"),
+];
 
 /// The runtime's sources as they are on disk (each checked pure on read), then the interpreter's,
 /// with the chunk name of each, in load order.
@@ -34,9 +42,10 @@ pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
     Ok(out)
 }
 
-/// Loads `sources` (from `sources()`) into `vm`, in order.
+/// Loads `sources` (from `sources()`) into `vm`, in order, then resets the realm so all modules install.
 pub fn load(vm: &mut Vm, sources: &[(String, &str)]) -> Result<(), String> {
-    sources.iter().try_for_each(|(text, name)| crate::qc::mix::load_source(vm, text, name).map(drop))
+    sources.iter().try_for_each(|(text, name)| crate::qc::mix::load_source(vm, text, name).map(drop))?;
+    crate::qc::mix::call(vm, "es-realm-reset", &[]).map(drop)
 }
 
 /// The node `(tag kids...)` in `b`: the shape every lowering here builds.
