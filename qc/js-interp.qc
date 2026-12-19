@@ -928,6 +928,7 @@
       (let ((benv (ji-loop-env env cbox)))
         (let-values ((ok res)
                      (pcall (fn ()
+                       (rawset JI-LAST-BOX "has" #f)
                        (with-break (fn (k)
                          (while (not (rawget rec "done"))
                            (js-tick)
@@ -946,7 +947,10 @@
                                                               (fn (env2) (cell-set! last (ji-stmt body env2 ret k c)))))))
                                                (ji-dispose-all items (- (es-arr-len items) 1) (not iok) ires)))))
                                        (ji-assign-loop-var left val benv
-                                         (fn (env2) (cell-set! last (ji-stmt body env2 ret k c)))))))))))))))
+                                         (fn (env2) (cell-set! last (ji-stmt body env2 ret k c))))))))))))
+                       (if (rawget JI-LAST-BOX "has")
+                           (do (cell-set! last (rawget JI-LAST-BOX "v"))
+                               (rawset JI-LAST-BOX "has" #f))))))
           (if (not (rawget rec "done"))
               (if ok
                   (ji-iter-close rec is-a)
