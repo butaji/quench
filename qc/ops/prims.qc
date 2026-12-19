@@ -96,6 +96,10 @@
     (Arith::BAnd (some (band x y)))
     (Arith::BOr (some (bor x y)))
     (Arith::BXor (some (box-int (bxor x y))))
+    (Arith::AShr (some (box-int (sshr (sshr (ishl (as-int x) 32) 32) (band (as-int y) 31)))))
+    (Arith::UShr (some (box-int (ushr (band (as-int x) 4294967295) (band (as-int y) 31)))))
+    (Arith::Shl (if (ult (as-int y) 48) (fitting (ishl (as-int x) (as-int y))) (none)))
+    (Arith::Shr (if (ult (as-int y) 64) (fitting (ushr (as-int x) (as-int y))) (none)))
     (Arith::Div (some (box-float (fdiv (sitof (as-int x)) (sitof (as-int y))))))
     (Arith::Unm (fitting (isub 0 (as-int x))))
     (Arith::BNot (some (bxor x crate::value::PAYLOAD_MASK)))
@@ -194,6 +198,17 @@
 (defprim move val (prim::id value value) 2 (fn (x) x))
 (defprim bool val (prim::boolean usize value) 2 (fn (f) (boolean (flag f))))
 (defprim truthy val (Value::truthy value bool) 3 (fn (x) (word (truth x))))
+(defprim js-truthy val (prim::js_truthy value value bool) 10
+  (fn (x k)
+    (if (or (or (eq x crate::value::NIL_BITS) (eq x crate::value::FALSE_BITS)) (eq x k)) 0
+        (if (is-int x) (word (ne (as-int x) 0))
+            (if (is-float x)
+                (let (a (ushr (ishl x 1) 1)) (word (and (ne a 0) (ult a (iadd (ishl 2047 52) 1)))))
+                (if (is-tag x crate::value::TAG_STR)
+                    (word (ne (load32 (iadd (band x crate::value::PAYLOAD_MASK) (offset-of crate::heap::str::Str len))) 0))
+                    1))))))
+(defprim js-new-ret val (prim::js_new_ret value value value) 4
+  (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
 (defprim not val (prim::not value value) 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt (prim::arith arith value value opt-value) 13
   (fn (op x y)

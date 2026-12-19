@@ -55,6 +55,7 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     js::open(&mut vm);
     let global = vm.globals();
     vm.set_global("_G", global);
+    load_qc(&mut vm, "qc/es-prim.qc", "es-prim")?;
     load_qc(&mut vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
     for (g, f) in [("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)), ("JS-STR-META", Vm::set_string_metatable), ("JS-NUM-META", Vm::set_num_metatable)] {
         let m = vm.get_global(g);
