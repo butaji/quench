@@ -4,10 +4,10 @@
 
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
-use crate::call::SOME;
-use crate::cx::Cx;
-use crate::model::Kind;
-use crate::R;
+use crate::clif::call::SOME;
+use crate::clif::cx::Cx;
+use crate::clif::model::Kind;
+use crate::clif::R;
 use crate::block::Ref;
 
 /// What a Block leaves behind on its path.

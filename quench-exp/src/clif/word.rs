@@ -5,9 +5,9 @@
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, MemFlagsData, Value, types};
 
-use crate::cx::Cx;
-use crate::model::{OFFSET_OF, SIZE_OF};
-use crate::R;
+use crate::clif::cx::Cx;
+use crate::clif::model::{OFFSET_OF, SIZE_OF};
+use crate::clif::R;
 use crate::block::{Atom, Ref};
 
 /// Words loaded and stored by a body are aligned and live.

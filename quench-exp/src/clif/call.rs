@@ -4,10 +4,10 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, InstBuilder, SigRef, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::cx::{Cx, SLOT_W1};
-use crate::jit::{HANDLER_PARAMS, handler_sig};
-use crate::model::Kind;
-use crate::R;
+use crate::clif::cx::{Cx, SLOT_W1};
+use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
+use crate::clif::model::Kind;
+use crate::clif::R;
 use crate::block::Ref;
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.

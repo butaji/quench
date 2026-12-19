@@ -8,7 +8,7 @@ use std::process::Command;
 use super::session::root;
 
 /// The package of the engine: the root package of the workspace.
-const PACKAGE: &str = "quench-exp";
+const PACKAGE: &str = "qx";
 /// The binary the programs under measurement run on.
 pub const ENGINE: &str = "quench-exp";
 

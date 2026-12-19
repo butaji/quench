@@ -9,6 +9,8 @@
 use std::path::Path;
 
 pub mod asm;
+#[cfg(feature = "clif")]
+pub mod clif;
 pub mod block;
 pub mod hash;
 pub mod heap;
