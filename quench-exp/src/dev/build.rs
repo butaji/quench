@@ -1,5 +1,6 @@
 //! Building the crate's own binaries with cargo: the one place `qx` runs rustc, for the counting
-//! build of `qx prof` and the rebuilds of `qx watch`.
+//! build of `qx prof` and the rebuilds of `qx watch`. `CARGO` names the cargo to run, as cargo
+//! itself sets it for the programs it starts.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,7 +28,7 @@ pub fn engine_in(dir: &Path, profile: &str) -> Result<PathBuf, String> {
 /// Builds `ENGINE` (and `qx` with `with_qx`) under `profile` into `dir`, with `features`.
 /// Returns the build's output so a caller can show errors.
 pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Command {
-    let mut c = Command::new("cargo");
+    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
     c.current_dir(root()).env("RUSTC_BOOTSTRAP", "1").args(["build", "--profile", profile, "--target-dir"]).arg(dir).args(["--bin", ENGINE]);
     if with_qx {
         c.args(["--bin", "qx"]);
@@ -36,6 +37,14 @@ pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Com
         c.arg("--features").arg(features.join(","));
     }
     c
+}
+
+/// Rebuilds this `qx` and its bootstrap where they are: the profile and target directory it runs from.
+pub fn rebuild_self() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let profile = exe.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
+    let (target, _) = target_of_self()?;
+    run(cargo(&profile, &target, &[], true))
 }
 
 /// Runs a build to completion, showing its errors.

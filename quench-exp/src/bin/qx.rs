@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! qx build [-o OUT]               the runtime binary: the bootstrap and its image
-//! qx watch [-o OUT]               rebuild OUT on each qc/**/*.qc change, then run its laws
+//! qx watch [-o OUT]               the dev loop: each edit (.qc .lua .rs) runs the laws it affects
 //! qx run FILE.qc|FILE.lua [args]   run a program
 //! qx cost FILE [NAME]              static cost of each function; listing of NAME
 //! qx laws [FILTER]                 run the laws, in parallel

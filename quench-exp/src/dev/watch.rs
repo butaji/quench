@@ -1,80 +1,180 @@
-//! `qx watch [-o OUT]`: rebuilds OUT whenever a QuenchCode source changes, prints one line for the
-//! build (`built OUT in T ms`, or the compile error and `(not built)`), then runs the laws the
-//! change can affect, Lua programs under the binary just built.
+//! `qx watch [-o OUT]`: the dev loop. Each edit gives its laws' results, one line each, as they
+//! finish. A Lua program of `tests/lua` (or its `.expected`) runs alone under OUT. A QuenchCode
+//! source read from disk rebuilds OUT (only its image, when it is the Lua compiler's) and runs the
+//! laws it can affect. A Rust source, or a QuenchCode source rustc compiles in (the bootstrap's
+//! dep-info lists it), first rebuilds this `qx` and the bootstrap incrementally, then the new `qx`
+//! takes the round over.
 
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::quench::{build, out_path};
+use super::build::rebuild_self;
 use super::laws::report_matching;
-use super::session::root;
+use super::quench::{bootstrap, build, out_path};
+use super::session::{LUA_SOURCES, root};
 
-/// The tree watched, under the crate root, and the extension of its sources.
-const WATCHED: &str = "qc";
-const SOURCE_EXT: &str = "qc";
+/// The trees watched under the crate root, and the extensions of their sources.
+const TREES: &[&str] = &["qc", "src", "qc-macro/src", "tests"];
+const EXTENSIONS: &[&str] = &["qc", "rs", "lua", "expected"];
+/// Where the Lua programs whose output is a law live, and those laws' name prefix.
+const PROGRAMS: &str = "tests/lua/";
+const PROGRAM_LAWS: &str = "lua/";
 /// How often the sources' modification times are read.
 const POLL: Duration = Duration::from_millis(100);
+/// What the new `qx` is told after a rebuild: the round's changes, rustc already run.
+const BUILT: &str = "--built";
 
-/// Which laws a changed source can affect: its file name's prefix, and the laws' name prefix.
-/// A source matching no row affects every law.
-const AFFECTS: &[(&str, &str)] = &[("lua-interp", "mix/"), ("lua", "lua/"), ("mix", "mix/"), ("qc-interp", "mix/"), ("interp", "mix/")];
+/// The laws every Rust law module names.
+const RUST_LAWS: &[&str] = &["mix/", "algebra/", "state/", "axioms/"];
+/// Which laws a change can affect, by its path's prefix under the crate root (the first row that
+/// matches); a path matching no row affects every law.
+const AFFECTS: &[(&str, &[&str])] = &[
+    ("qc/lua-interp", &["mix/"]),
+    ("qc/lua", &[PROGRAM_LAWS]),
+    ("qc/qc-interp", &["mix/", "axioms/"]),
+    ("qc/interp-core", &["mix/", "axioms/"]),
+    ("qc/mix", RUST_LAWS),
+    ("qc/block", RUST_LAWS),
+    ("qc/fold", RUST_LAWS),
+    ("src/qc/mix", &["mix/"]),
+    ("src/qc/algebra", &["algebra/", "state/", "axioms/"]),
+    ("src/lib/", &[PROGRAM_LAWS]),
+    ("src/lua/", &[PROGRAM_LAWS]),
+    ("src/dev/", &[]),
+];
 
-/// Every source under the watched tree with its modification time, in path order.
-fn sources(dir: &Path, out: &mut Vec<(PathBuf, SystemTime)>) {
+/// What a change needs before its laws run.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    /// A Lua program: its own law, under OUT as it is.
+    Nothing,
+    /// A source read from disk: OUT rebuilt (up to date unless the Lua compiler changed).
+    Image,
+    /// A rustc input: `qx` and the bootstrap rebuilt, then OUT.
+    Rustc,
+}
+
+type Snapshot = Vec<(PathBuf, SystemTime)>;
+
+/// Every source under `dir` with its modification time.
+fn sources(dir: &Path, out: &mut Snapshot) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
         if meta.is_dir() {
             sources(&path, out);
-        } else if path.extension().is_some_and(|x| x == SOURCE_EXT) {
+        } else if path.extension().is_some_and(|x| EXTENSIONS.iter().any(|e| x == *e)) {
             out.push((path, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
         }
     }
 }
 
-fn snapshot() -> Vec<(PathBuf, SystemTime)> {
+fn snapshot() -> Snapshot {
     let mut all = Vec::new();
-    sources(&root().join(WATCHED), &mut all);
+    TREES.iter().for_each(|t| sources(&root().join(t), &mut all));
     all.sort();
     all
 }
 
-/// The law-name prefix a changed source affects ("" for all).
-fn affected(path: &Path) -> &'static str {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    AFFECTS.iter().find(|(file, _)| name.starts_with(file)).map_or("", |&(_, laws)| laws)
-}
-
-/// The sources that differ between two snapshots.
-fn changed(old: &[(PathBuf, SystemTime)], new: &[(PathBuf, SystemTime)]) -> Vec<PathBuf> {
+/// The sources that differ between two snapshots, relative to the crate root.
+fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     let differs = |(p, t): &(PathBuf, SystemTime)| !old.iter().any(|(q, u)| q == p && u == t);
     let removed = old.iter().filter(|(p, _)| !new.iter().any(|(q, _)| q == p));
-    new.iter().filter(|e| differs(e)).chain(removed).map(|(p, _)| p.clone()).collect()
+    let rel = |p: &PathBuf| p.strip_prefix(root()).unwrap_or(p).to_string_lossy().into_owned();
+    new.iter().filter(|e| differs(e)).chain(removed).map(|(p, _)| rel(p)).collect()
 }
 
-/// One round: the build line, then the affected laws when it built.
-fn round(out: &Path, changes: &[PathBuf]) {
+/// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the Lua compiler's
+/// sources, which OUT's image is built from on disk.
+fn compiled_in() -> Vec<String> {
+    let deps = bootstrap().and_then(|b| std::fs::read_to_string(b.with_extension("d")).map_err(|e| e.to_string()));
+    let prefix = format!("{}/", root().display());
+    let rel = |d: &str| d.strip_prefix(&prefix).map(str::to_string);
+    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| !LUA_SOURCES.contains(&d.as_str())).collect()
+}
+
+fn need(path: &str, compiled_in: &[String]) -> Need {
+    match () {
+        _ if path.starts_with(PROGRAMS) => Need::Nothing,
+        _ if path.ends_with(".rs") || compiled_in.iter().any(|d| d == path) => Need::Rustc,
+        _ => Need::Image,
+    }
+}
+
+/// The law names (a prefix ending in `/`, or a whole name) a change affects.
+fn affected(path: &str) -> Vec<String> {
+    if let Some(program) = path.strip_prefix(PROGRAMS) {
+        let stem = Path::new(program).file_stem().unwrap_or_default().to_string_lossy();
+        return vec![format!("{PROGRAM_LAWS}{stem}")];
+    }
+    let row = AFFECTS.iter().find(|(p, _)| path.starts_with(p));
+    row.map_or(vec![String::new()], |(_, laws)| laws.iter().map(|l| l.to_string()).collect())
+}
+
+fn selects(pattern: &str, law: &str) -> bool {
+    if pattern.is_empty() || pattern.ends_with('/') { law.starts_with(pattern) } else { law == pattern }
+}
+
+/// Rebuilds `qx` and the bootstrap, then replaces this process with the new `qx`, which runs the
+/// rest of the round. Returns only when the rebuild failed (after its line).
+fn rustc(args: &[String], changes: &[String], exe: &Path) {
+    let start = Instant::now();
+    if let Err(e) = rebuild_self() {
+        let first = e.lines().find(|l| l.starts_with("error")).unwrap_or("rustc failed");
+        return println!("rustc failed in {} ms: {first}", start.elapsed().as_millis());
+    }
+    println!("rustc {} ms", start.elapsed().as_millis());
+    let e = std::process::Command::new(exe).arg("watch").args(args).arg(BUILT).args(changes).exec();
+    println!("qx: {e}");
+}
+
+/// The image step: OUT rebuilt when its inputs changed; false when it did not build.
+fn image(out: &Path) -> bool {
     let start = Instant::now();
     match build(out) {
-        Ok(_) => println!("built {} in {} ms", out.display(), start.elapsed().as_millis()),
-        Err(e) => return println!("compile error {e} (not built)"),
+        Ok(true) => println!("built {} in {} ms", out.display(), start.elapsed().as_millis()),
+        Ok(false) => {}
+        Err(e) => println!("compile error {} (not built)", e.lines().next().unwrap_or_default()),
     }
-    let prefixes: Vec<&str> = changes.iter().map(|p| affected(p)).collect();
-    let select = |n: &str| prefixes.iter().any(|p| n.starts_with(p));
+    out.exists()
+}
+
+/// One round over `changes` (rustc already run when `built`): the steps they need, then the
+/// laws they affect.
+fn round(args: &[String], out: &Path, exe: &Path, changes: &[String], built: bool) {
+    let deps = compiled_in();
+    let need = changes.iter().map(|p| need(p, &deps)).max().unwrap_or(Need::Nothing);
+    if need == Need::Rustc && !built {
+        return rustc(args, changes, exe);
+    }
+    if need >= Need::Image && !image(out) {
+        return;
+    }
+    let patterns: Vec<String> = changes.iter().flat_map(|p| affected(p)).collect();
+    if patterns.is_empty() {
+        return println!("no laws affected");
+    }
     // A failing law is reported in the output; the watch goes on.
-    let _ = report_matching(&select, out);
+    let _ = report_matching(&|law| patterns.iter().any(|p| selects(p, law)), out);
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {
+    let (args, built) = match args.iter().position(|a| a == BUILT) {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (args, None),
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let out = out_path(args);
     let mut seen = snapshot();
-    round(&out, &seen.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>());
+    let all: Vec<String> = changed(&Vec::new(), &seen);
+    round(args, &out, &exe, built.unwrap_or(&all), built.is_some());
     loop {
         std::thread::sleep(POLL);
         let now = snapshot();
         let changes = changed(&seen, &now);
         if !changes.is_empty() {
-            round(&out, &changes);
+            round(args, &out, &exe, &changes, false);
             seen = now;
         }
     }
