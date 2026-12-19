@@ -48,7 +48,10 @@
   (let ((sn (es-to-num (if (es-bigint? s) (es-to-str s) s)))
         (en (es-to-num (if (es-bigint? e) (es-to-str e) e))))
     (if (or (es-nan? sn) (es-nan? en)) (es-throw-range-error "Invalid number value"))
-    (let ((p (table))) (rawset p "s" sn) (rawset p "e" en) p)))
+    (let ((p (table)))
+      (rawset p "s" (if (and (es-str? s) (> (js-str-len s) 15)) s sn))
+      (rawset p "e" (if (and (es-str? e) (> (js-str-len e) 15)) e en))
+      p)))
 
 (define (intl-get-or tbl key def)
   (let ((v (rawget tbl key)))
@@ -855,6 +858,32 @@
               (rawset p "value" (intl-map-ns-digits ns (rawget p "value"))))
           (intl-map-parts-ns parts ns (+ i 1) n)))))
 
+(define (intl-is-dec-str? s i n dot?)
+  (js-tick)
+  (if (>= i n) #t
+      (let ((c (js-str-char-code-at s i)))
+        (cond ((intl-is-digit c) (intl-is-dec-str? s (+ i 1) n dot?))
+              ((and (= c 46) (not dot?) (> i 0) (< (+ i 1) n)) (intl-is-dec-str? s (+ i 1) n #t))
+              (else #f)))))
+
+(define (intl-nf-dec-str-parts s style notation sign-disp use-grp min-int min-frac max-frac min-sig max-sig loc out)
+  (if (and (es-str? s) (> (js-str-len s) 15) (= style "decimal") (= notation "standard") (es-undef? min-sig) (es-undef? max-sig))
+      (let ((n (js-str-len s)) (neg? (= (js-str-char-code-at s 0) 45)))
+        (let ((body (if neg? (js-str-slice s 1 n) s)))
+          (if (and (> (js-str-len body) 0) (intl-is-dec-str? body 0 (js-str-len body) #f))
+              (let ((sp (intl-split-num-str body)) (is-de (js-str-starts-with loc "de")))
+                (let ((int-s (es-pad-zero (rawget sp "int") min-int)) (raw-f (rawget sp "frac")))
+                  (let ((f1 (if (> (js-str-len raw-f) max-frac) (js-str-slice raw-f 0 max-frac) raw-f)))
+                    (let ((fs (if (< (js-str-len f1) min-frac) (intl-pad-right f1 min-frac "0") f1))
+                          (show-sign (intl-nf-should-show-sign sign-disp neg? #f)))
+                      (if show-sign (es-arr-push out (intl-make-part (if neg? "minusSign" "plusSign") (if neg? "-" "+"))))
+                      (intl-push-grouped-int-loc out int-s (if is-de "." ",") (cond ((= use-grp #f) #f) ((= use-grp "min2") (>= (js-str-len int-s) 5)) (else #t)) loc)
+                      (if (> (js-str-len fs) 0)
+                          (do (es-arr-push out (intl-make-part "decimal" (if is-de "," "."))) (es-arr-push out (intl-make-part "fraction" fs))))
+                      out))))
+              ES-NIL)))
+      ES-NIL))
+
 (define INTL-KPH-LONG (intl-tbl-from-pairs "zh-TW:每小時/公里 ja-JP:時速/キロメートル ko-KR:시속/킬로미터"))
 
 (define (intl-nf-format-parts nf raw-x)
@@ -864,6 +893,8 @@
         (min-sig (rawget nf "[[MinSig]]")) (max-sig (rawget nf "[[MaxSig]]")) (mode (rawget nf "[[RoundingMode]]"))
         (rinc (rawget nf "[[RoundingIncrement]]")) (loc (rawget nf "[[Locale]]")) (cur (rawget nf "[[Currency]]"))
         (cur-disp (rawget nf "[[CurrencyDisplay]]")) (cur-sign (rawget nf "[[CurrencySign]]")) (out (es-arr-new)))
+    (let ((ds (intl-nf-dec-str-parts raw-x style notation sign-disp use-grp min-int min-frac max-frac min-sig max-sig loc out)))
+      (if (not (es-nil? ds)) ds
     (if (es-nan? x)
         (do (if (= sign-disp "always") (es-arr-push out (intl-make-part "plusSign" "+")))
             (es-arr-push out (intl-make-part "nan" (if (= loc "zh-TW") "非數值" "NaN"))) out)
@@ -952,7 +983,7 @@
                                                                                   ((and is-de (= u "kilometer-per-hour") (= ud "long")) "Kilometer pro Stunde")
                                                                                   (else (intl-unit-symbol u ud (intl-abs x))))))))
                               (if (and show-sign acct?) (es-arr-push out (intl-make-part "literal" ")")))
-                              (intl-map-parts-ns out (rawget nf "[[NumberingSystem]]") 0 (es-arr-len out)))))))))))))))
+                              (intl-map-parts-ns out (rawget nf "[[NumberingSystem]]") 0 (es-arr-len out)))))))))))))))))
 
 ; ---- List, RelativeTime, Segmenter, DisplayNames helpers ----
 
