@@ -805,7 +805,7 @@
           (es-def-method-nc re-proto "compile" (fn (this args) (re-proto-compile re-proto this args)) 2)
           (re-mark-non-ctor re-proto "toString")
           (when (es-tbl? ctor)
-            (re-def-desc! (es-def-getter-ne ctor (es-well-known-sym "species") (fn (this args) this)) "name" "get [Symbol.species]" #f #f #t)
+            (es-def-species ctor)
             (re-mark-non-ctor ctor "escape")
             (re-install-legacy ctor)))))))
 (rawset ES-R "re-new" es-re-new)

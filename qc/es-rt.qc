@@ -2280,6 +2280,7 @@
           (let ((i (es-to-int-or-inf (es-arg args 0))))
             (let ((k (if (< i 0) (+ len i) i)))
               (when (or (< k 0) (>= k len)) (es-throw-range-error "Invalid index"))
+              (when (> len 4294967295) (es-throw-range-error "Invalid array length"))
               (let ((copy (es-arr-new))) (rawset copy "length" len) (es-arr-with-loop o copy k (es-arg args 1) 0 len))))))
         (def-arr "copyWithin" 2 (fn (o len args)
           (let ((to (es-norm-idx (es-arg args 0) len 0))
