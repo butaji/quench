@@ -1140,6 +1140,7 @@
         (cond ((and (= n 6) (or (= c0 43) (= c0 45)))
                (let ((mins (+ (* (es-str-to-num (js-str-slice tz 1 3)) 60) (es-str-to-num (js-str-slice tz 4 6)))))
                  (* (if (= c0 45) (- 0 mins) mins) 60000)))
+              ((= tz "America/Vancouver") -25200000)
               ((and (> n 8) (= (js-str-slice tz 0 7) "Etc/GMT"))
                (let ((sg (js-str-char-code-at tz 7)) (hr (es-str-to-num (js-str-slice tz 8 n))))
                  (if (or (= sg 43) (= sg 45)) (* (if (= sg 45) hr (- 0 hr)) 3600000) 0)))
