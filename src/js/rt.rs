@@ -95,12 +95,30 @@ fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::float(ms))
 }
 
+fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value {
+    let clean = msg.strip_prefix("SyntaxError: ").unwrap_or(msg);
+    let make = vm.get_global("es-make-error");
+    let wrap = vm.get_global("es-err-wrap");
+    if make.is(crate::value::TAG_FUNC) && wrap.is(crate::value::TAG_FUNC) {
+        let kind = vm.string(b"SyntaxError");
+        let m = vm.string(clean.as_bytes());
+        if let Ok(r1) = vm.call(make, &[kind, m])
+            && let Some(&obj) = r1.first()
+            && let Ok(r2) = vm.call(wrap, &[obj])
+            && let Some(&boxed) = r2.first()
+        {
+            return boxed;
+        }
+    }
+    vm.string(format!("SyntaxError: {clean}").as_bytes())
+}
+
 fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let src = sarg(vm, a, 0);
     let is_module = vm.arg(a, 1) == Value::TRUE;
     match super::source_with_mode(vm, &src, "<eval>", is_module) {
         Ok(ast) => ret1(vm, a, ast),
-        Err(msg) => Err(vm.string(format!("SyntaxError: {msg}").as_bytes())),
+        Err(msg) => Err(js_syntax_err(vm, &msg)),
     }
 }
 
@@ -871,11 +889,11 @@ fn js_json_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         Ok(v) => {
             p.skip_ws();
             if p.pos != p.bytes.len() {
-                return Err(vm.string(b"SyntaxError: unexpected trailing characters in JSON"));
+                return Err(js_syntax_err(vm, "unexpected trailing characters in JSON"));
             }
             ret1(vm, a, v)
         }
-        Err(msg) => Err(vm.string(msg.as_bytes())),
+        Err(msg) => Err(js_syntax_err(vm, msg)),
     }
 }
 
@@ -1074,7 +1092,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let pat = sarg(vm, a, 0);
     let flags = sarg(vm, a, 1);
     if let Err(msg) = validate_re_flags(&flags) {
-        return Err(vm.string(msg.as_bytes()));
+        return Err(js_syntax_err(vm, msg));
     }
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(
@@ -1084,7 +1102,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         oxc_regular_expression::Options::default(),
     )
     .parse()
-    .map_err(|e| vm.string(format!("SyntaxError: {e}").as_bytes()))?;
+    .map_err(|e| js_syntax_err(vm, &e.to_string()))?;
     let mut lower = ReLower { b: &mut vm.blocks, caps: 0 };
     let body = lower.disj(&parsed.body);
     let caps_r = lower.b.int(lower.caps);
