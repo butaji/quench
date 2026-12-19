@@ -11,6 +11,7 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("mix-prelude", &[PRELUDE]),
     ("mix-spec", &["qc/mix-spec.qc"]),
     ("mix-memo", &["qc/mix-memo.qc"]),
+    ("mix-inline", &["qc/mix-inline.qc"]),
     ("mix-arity", &["qc/mix-arity.qc"]),
     ("mix-fold", &["qc/mix-fold.qc"]),
     ("mix-values", &["qc/mix-values.qc"]),
