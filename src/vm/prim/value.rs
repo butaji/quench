@@ -61,6 +61,10 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
                 let r = a % b;
                 if r != 0 && (r ^ b) < 0 { r + b } else { r }
             }
+            IDiv if b != 0 => {
+                let q = a / b;
+                if a % b != 0 && (a ^ b) < 0 { q - 1 } else { q }
+            }
             BAnd => a & b,
             BOr => a | b,
             BXor => a ^ b,
@@ -72,12 +76,30 @@ pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
         };
         return Value::int_fits(r).then(|| Value::int(r));
     }
-    // Float `%`, `^` and `//` call libm (no SSE4.1 `floor` in the baseline target): they stay off
-    // the frameless fast path.
-    if x.is_float() && y.is_float() && matches!(op, Add | Sub | Mul | Div | Unm) {
-        return Some(Value::computed(float_arith(op, x.as_float(), y.as_float())));
+    // Float `%` and `^` call libm (no SSE4.1 `floor` in the baseline target): they stay off the
+    // frameless fast path.
+    if x.is_float() && y.is_float() {
+        let (a, b) = (x.as_float(), y.as_float());
+        return match op {
+            Add | Sub | Mul | Div | Unm => Some(Value::computed(float_arith(op, a, b))),
+            IDiv => floor_quotient(a / b).map(Value::computed),
+            _ => None,
+        };
     }
     None
+}
+
+/// The floor of a float quotient, bit for bit what `(a / b).floor()` gives, for a quotient below
+/// 2^52 in magnitude; nan, inf and the larger quotients (None) take the runtime. Truncation, then
+/// one step down for a negative fraction; a zero keeps the quotient's sign.
+#[inline(always)]
+pub(crate) fn floor_quotient(q: f64) -> Option<f64> {
+    if q.is_nan() || q.abs() >= 4503599627370496.0 {
+        return None;
+    }
+    let t = q as i64;
+    let n = t - i64::from((t as f64) > q);
+    Some(if n == 0 { q * 0.0 } else { n as f64 })
 }
 
 /// `x op k` for a float constant `k` and a number `x` (an unboxed integer converts exactly).

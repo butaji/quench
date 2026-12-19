@@ -60,6 +60,7 @@ fn binary(name: &str) -> Option<fn(&mut Cx, Value, Value) -> Value> {
         "sshr" => |c, x, y| c.b.ins().sshr(x, y),
         "ushr" => |c, x, y| c.b.ins().ushr(x, y),
         "udiv" => |c, x, y| c.b.ins().udiv(x, y),
+        "sdiv" => |c, x, y| c.b.ins().sdiv(x, y),
         "srem" => |c, x, y| c.b.ins().srem(x, y),
         "fadd" => |c, x, y| c.b.ins().fadd(x, y),
         "fsub" => |c, x, y| c.b.ins().fsub(x, y),
@@ -91,6 +92,8 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
         "sitof" => |c, x| c.b.ins().fcvt_from_sint(types::F64, x),
         "fneg" => |c, x| c.b.ins().fneg(x),
         "ffloor" => |c, x| c.b.ins().floor(x),
+        // Truncation toward zero; in range by the caller (a guard before it), so it never traps.
+        "ftoi" => |c, x| c.b.ins().fcvt_to_sint(types::I64, x),
         "load" => |c, x| c.b.ins().load(types::I64, flags(), x, 0),
         "load32" => |c, x| c.b.ins().uload32(flags(), x, 0),
         // A word its object keeps for life: the load is pure, merged and placed at its use.
