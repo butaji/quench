@@ -81,20 +81,38 @@ pub fn cell(vm: &mut Vm, v: Value) -> Value {
     list(vm, &[v])
 }
 
+/// Raw `t[i]` of a cell or environment (a table of the array part, `i` from 1): the item in place
+/// when the array part holds it, else the generic read.
 #[inline(always)]
-pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
-    vm.get(c, Value::int(FIRST))
+fn raw_item(vm: &mut Vm, t: Value, i: i64) -> Value {
+    if t.is(TAG_TABLE) {
+        // SAFETY: a table value references a live table.
+        if let Some(&v) = unsafe { &*t.as_ptr::<Table>() }.arr().get((i as usize).wrapping_sub(1)) {
+            return v;
+        }
+    }
+    vm.get(t, Value::int(i))
 }
 
 #[inline(always)]
+pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
+    raw_item(vm, c, FIRST)
+}
+
+/// Stores into a cell: a non-nil value into the array part in place, else a raw set (a nil may end
+/// the array part, which only the set does).
+#[inline(always)]
 pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
+    if !v.is_nil() && c.is(TAG_TABLE) && unsafe { &mut *c.as_ptr::<Table>() }.set_arr((FIRST - 1) as usize, v) {
+        return;
+    }
     let _ = vm.set(c, Value::int(FIRST), v);
 }
 
 /// Slot `slot` of a closure's environment.
 #[inline(always)]
 pub fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
-    vm.get(env, Value::int(slot as i64))
+    raw_item(vm, env, slot as i64)
 }
 
 /// A flat closure: function `id` with its captured cells and values, callable through `meta`.
