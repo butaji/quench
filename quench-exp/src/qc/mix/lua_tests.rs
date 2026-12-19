@@ -96,25 +96,64 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
     r.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
 }
 
-/// Every tests/lua program run through a projection: those printing their expected output.
-fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
+/// tests/lua and bench/awfy, by file stem, sorted.
+const CORPUS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
+const AWFY_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
+
+fn stems(dir: &str) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| e.unwrap().path().file_stem().map(|s| s.to_string_lossy().into_owned()))
         .collect();
     names.sort();
     names.dedup();
-    let results = crate::parallel::map(&names, |name| {
-        let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
-        let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
-        let mut vm = lua_vm(b"1");
-        match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
-            Ok((_, got, _)) if got == want => Ok(name.clone()),
-            Ok((_, got, _)) => Err(format!("{name}: got {got:?}")),
-            Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
-        }
-    });
+    names
+}
+
+/// The corpus's programs, and the AWFY programs (those QL_AWFY names, or all).
+fn corpus_names() -> Vec<String> {
+    stems(CORPUS_DIR)
+}
+
+fn awfy_names() -> Vec<String> {
+    let only = std::env::var("QL_AWFY").ok();
+    stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).collect()
+}
+
+/// One program of a report: a tests/lua program's check, or an AWFY program's report line.
+enum Program {
+    Corpus(String),
+    Awfy(String),
+}
+
+/// What a program's check or report came to.
+enum Outcome {
+    Corpus(Result<String, String>),
+    Awfy(String),
+}
+
+fn run_program(by: Projection, p: &Program) -> Outcome {
+    match p {
+        Program::Corpus(name) => Outcome::Corpus(check_corpus(by, name)),
+        Program::Awfy(name) => Outcome::Awfy(report_awfy(by, name)),
+    }
+}
+
+/// A tests/lua program through a projection: its name when it prints its expected output.
+fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
+    let want = std::fs::read_to_string(format!("{CORPUS_DIR}/{name}.expected")).unwrap_or_default();
+    let src = std::fs::read(format!("{CORPUS_DIR}/{name}.lua")).unwrap();
+    let mut vm = lua_vm(b"1");
+    match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
+        Ok((_, got, _)) if got == want => Ok(name.to_string()),
+        Ok((_, got, _)) => Err(format!("{name}: got {got:?}")),
+        Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
+    }
+}
+
+/// Every tests/lua program run through a projection: those printing their expected output.
+fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
+    let results = crate::parallel::map(&corpus_names(), |name| check_corpus(by, name));
     let (mut pass, mut fail) = (Vec::new(), Vec::new());
     results.into_iter().for_each(|r| match r {
         Ok(name) => pass.push(name),
@@ -180,42 +219,59 @@ fn probe_qc() {
     }
 }
 
-/// The hand-written compiler's (lua.qc's) instruction count for `src`.
-fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
+/// The hand-written compiler's (lua.qc's) instruction count for each AWFY program, compiled once
+/// per process: the report that asks for it and any other that does share the one compile.
+static HAND: std::sync::Mutex<Vec<(String, std::sync::Arc<std::sync::OnceLock<usize>>)>> = std::sync::Mutex::new(Vec::new());
+
+fn lua_qc_instructions(name: &str) -> usize {
+    let slot = {
+        let mut memo = HAND.lock().unwrap_or_else(|e| e.into_inner());
+        match memo.iter().find(|(n, _)| n == name) {
+            Some((_, s)) => s.clone(),
+            None => {
+                let s = std::sync::Arc::new(std::sync::OnceLock::new());
+                memo.push((name.to_string(), s.clone()));
+                s
+            }
+        }
+    };
+    *slot.get_or_init(|| compile_with_lua_qc(name))
+}
+
+fn compile_with_lua_qc(name: &str) -> usize {
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = Vm::new();
     crate::lua::load::install(&mut vm).unwrap();
-    let tree = crate::lua::load::source(&mut vm, src, name).unwrap();
+    let tree = crate::lua::load::source(&mut vm, &src, name).unwrap();
     let name = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));
     instructions(&take_proto(&mut vm, h[0]).unwrap())
 }
 
-/// Each AWFY program through a projection: whether it prints its expected output, and its
+/// One AWFY program through a projection: whether it prints its expected output, and its
 /// instruction count against lua.qc's (T6).
-fn awfy(by: Projection, label: &str) -> Vec<String> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .unwrap()
-        .filter_map(|e| e.unwrap().path().file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    names.sort();
-    names.dedup();
-    let only = std::env::var("QL_AWFY").ok();
-    names.retain(|n| only.as_ref().is_none_or(|o| o == n));
-    let report = crate::parallel::map(&names, |name| {
-        let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap();
-        let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
-        let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
-        let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
-        // After the projection: a second VM resets this thread's cells (stdout, programs).
-        let hand = lua_qc_instructions(&src, name);
-        match got {
-            Ok((_, got, n)) => format!("{name}: {} {label} {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" }),
-            Err(e) => format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")),
-        }
-    });
-    report
+fn report_awfy(by: Projection, name: &str) -> String {
+    let want = std::fs::read_to_string(format!("{AWFY_DIR}/{name}.expected")).unwrap();
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
+    let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
+    let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
+    match got {
+        Ok((_, got, n)) => format!("{name}: {} {} {n} lua.qc {}", if got == want { "ok" } else { "WRONG" }, label(by), lua_qc_instructions(name)),
+        Err(e) => format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")),
+    }
+}
+
+fn label(by: Projection) -> &'static str {
+    match by {
+        Projection::First => "P1",
+        Projection::Second(_) => "P2",
+    }
+}
+
+/// Each AWFY program through a projection, one report line each.
+fn awfy(by: Projection) -> Vec<String> {
+    crate::parallel::map(&awfy_names(), |name| report_awfy(by, name))
 }
 
 /// T1 on AWFY by the first projection, with T6, on request (QL_P1).
@@ -224,10 +280,11 @@ fn first_projection_on_awfy() {
     if std::env::var("QL_P1").is_err() {
         return;
     }
-    eprintln!("P1 on AWFY:\n{}", awfy(Projection::First, "P1").join("\n"));
+    eprintln!("P1 on AWFY:\n{}", awfy(Projection::First).join("\n"));
 }
 
-/// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY.
+/// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY. The
+/// AWFY programs go first (the longest), and both kinds run as one parallel batch.
 #[test]
 fn second_projection_of_lua_interp() {
     let g = match super::project::compiler(&super::project::LUA_INTERP) {
@@ -235,7 +292,16 @@ fn second_projection_of_lua_interp() {
         Err(e) => return eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
     };
     eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len());
-    let (pass, fail) = tests_lua(Projection::Second(&g.blocks));
+    let by = Projection::Second(&g.blocks);
+    let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
+    let (mut pass, mut fail, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
+        match o {
+            Outcome::Corpus(Ok(name)) => pass.push(name),
+            Outcome::Corpus(Err(why)) => fail.push(why),
+            Outcome::Awfy(line) => lines.push(line),
+        }
+    }
     eprintln!("P2 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
-    eprintln!("P2 on AWFY:\n{}", awfy(Projection::Second(&g.blocks), "P2").join("\n"));
+    eprintln!("P2 on AWFY:\n{}", lines.join("\n"));
 }
