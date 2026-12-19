@@ -46,3 +46,10 @@ fn cond_and_let_values_results_are_unique() {
     let run = lowered(src);
     assert!(run.contains("(run%u (step%u t)") && !run.contains("(conj"), "{run}");
 }
+
+/// `letrec*` names shadow an outer unique value in their inits and body: no in-place update.
+#[test]
+fn letrec_names_shadow_unique_values() {
+    let out = lowered("(define (f t) (letrec* ((t (list 1))) (assoc t 1 2)))");
+    assert!(out.contains("(assoc t 1 2)"), "{out}");
+}

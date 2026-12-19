@@ -36,6 +36,12 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (g (va-from 1))) (f 1 2 3)", "12"),
     ("(define (h ...) (va-from 2)) (define (k ...) (nargs)) (call* k (h 1 2 3 4))", "2"),
     ("(define (h ...) (return* 7 (va-from 9))) (define (k ...) (nargs)) (call* k (h 1 2))", "1"),
+    // letrec*: inits in order, every name visible in each init (mutual recursion), an unset name is nil.
+    ("(letrec* ((ev? (fn (n) (if (= n 0) #t (od? (- n 1))))) (od? (fn (n) (if (= n 0) #f (ev? (- n 1)))))) (ev? 10))", "true"),
+    ("(letrec* ((a 1) (b (+ a 1)) (c (fn () (+ a b)))) (c))", "3"),
+    ("(letrec* ((a (fn () b)) (b 2)) (a))", "2"),
+    ("(letrec* ((a b) (b 2)) a)", "nil"),
+    ("(letrec* ((f (fn (n) (if (= n 0) 1 (* n (f (- n 1))))))) (f 5))", "120"),
     ("(let ((o (table))) (put! o \"k\" 5) (put! o \"m\" (fn (self x) (+ (get self \"k\") x))) (send o \"m\" 3))", "8"),
 ];
 
