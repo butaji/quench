@@ -219,6 +219,19 @@ std::arch::global_asm!(
     "jmp qword ptr [rsi]",
 );
 
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn ql_bridge() {
+    // Cranelift `tail` passes (vm, pc, base) in (x2, x3, x4); `rust-preserve-none` uses (x20, x21, x22).
+    std::arch::naked_asm!(
+        "mov x20, x2",
+        "mov x21, x3",
+        "mov x22, x4",
+        "ldr x16, [x21]",
+        "br x16",
+    );
+}
+
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     fn ql_bridge();
@@ -226,9 +239,9 @@ unsafe extern "C" {
 
 /// Runs the interpreter's own handlers with tier-up stubs: hot functions become regions entered
 /// through gates and left through `ql_bridge`. Call before the first `Vm::new`, when no compiled
-/// handlers are installed. False where there is no bridge (not x86-64).
+/// handlers are installed. False where there is no bridge (not x86-64 or aarch64).
 pub fn tier_native() -> bool {
-    if !cfg!(target_arch = "x86_64") || BODIES.get().is_some() {
+    if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) || BODIES.get().is_some() {
         return false;
     }
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
@@ -238,7 +251,7 @@ pub fn tier_native() -> bool {
 
 /// The bridge's address when the cells run the interpreter's own handlers.
 fn bridge() -> Option<usize> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if BODIES.get().is_none() {
         return Some(ql_bridge as *const () as usize);
     }
