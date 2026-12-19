@@ -112,20 +112,27 @@ fn second_projection_of_qc_interp_is_a_compiler() {
 /// projection's compiler, and cogen of the specializer is cogen again.
 #[law]
 fn third_projection_is_cogen() {
+    // The two routes to the second projection's compiler are independent: they run beside the
+    // checks of cogen on this thread.
+    let by_cogen = std::thread::spawn(|| project::compiler(&QC));
+    let mixed = std::thread::spawn(|| project::mixed_compiler(&QC));
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
-    assert_eq!(project::compiler(&QC).unwrap().blocks, project::mixed_compiler(&QC).unwrap().blocks, "cogen(qc-interp) is the second projection's compiler");
     let cogen_f = project::load_blocks(&mut vm, &cogen, "cogen").unwrap();
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
     let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
-    assert!(cogen.ends_with(&text(&mut vm, again)), "cogen(spec) is cogen");
-    for (name, r) in [("compiler", p2), ("cogen", again)] {
+    let again_text = text(&mut vm, again);
+    assert!(cogen.ends_with(&again_text), "cogen(spec) is cogen");
+    for (name, r, t) in [("compiler", p2, text(&mut vm, p2)), ("cogen", again, again_text)] {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
-        assert!(!text(&mut vm, r).contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
+        assert!(!t.contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
+    let by_cogen = by_cogen.join().unwrap();
+    let by_mix = mixed.join().unwrap();
+    assert_eq!(by_cogen.unwrap().blocks, by_mix.unwrap().blocks, "cogen(qc-interp) is the second projection's compiler");
 }
 
 fn is_block_program(vm: &mut Vm, prog: Value) -> bool {

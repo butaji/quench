@@ -135,10 +135,45 @@
       (if (written? g (- i 2)) (force (get e i) fi))
       (raise g (- i 2) (an (get e i) fi dl))
       (set! i (+ i 1)))
-    (let ((memo (and (> dl 0) (same-scc? fi g) (not (get STRUCT (get g "name"))))))
+    (let ((memo (and (not (get STRUCT (get g "name")))
+                     (or (and (> dl 0) (same-scc? fi g)) (shared-helper? g)))))
       (put! MEMO e memo)
       (if memo (generalize e fi g))
       (or memo (get g "res") (any-dyn-param g)))))
+
+; A shared helper: a function with a loop, every parameter dynamic, and no effect outside its own
+; frame a residual function could not have (globals, escapes). Its call is memoized: one residual
+; function serves every site, instead of its loop unfolded at each (it has no static argument to
+; specialize, so unfolding only copies it).
+(define (shared-helper? g)
+  (and (get g "helper") (> (get g "nparams") 0) (all-dyn-params g)))
+
+(define (all-dyn-params g)
+  (let ((d #t) (i 1))
+    (while (<= i (get g "nparams"))
+      (if (not (dyn? g i)) (set! d #f))
+      (set! i (+ i 1)))
+    d))
+
+(define LOOPS (tag-set '("while" "for" "loop" "forin")))
+(define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn")))
+
+; Whether core term e has a loop (into #t at "loop") and no non-local effect (into #t at
+; "nonlocal"), recorded in `seen`.
+(define (scan-helper e seen)
+  (if (pair? e)
+      (let ((t (get e 1)) (i 2))
+        (if (get LOOPS t) (put! seen "loop" #t))
+        (if (get NONLOCAL t) (put! seen "nonlocal" #t))
+        (if (not (= t "const"))
+            (while (<= i (len e))
+              (scan-helper (get e i) seen)
+              (set! i (+ i 1)))))))
+
+(define (helper? g)
+  (let ((seen (table)))
+    (scan-helper (get g "core") seen)
+    (and (get seen "loop") (not (get seen "nonlocal")))))
 
 (define (bounded-arg? a fi g i)
   (let ((t (get a 1)))
@@ -379,6 +414,7 @@
   (set! MEMO-TARGETS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
     (purity names)
+    (each-fn names (fn (g) (put! g "helper" (helper? g))))
     (while (<= i (len division))
       (raise fi i (get division i))
       (set! i (+ i 1)))

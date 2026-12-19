@@ -99,20 +99,35 @@ fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
     (pass, fail)
 }
 
-#[test]
-fn first_projection_of_lua_interp_runs_lua() {
-    let mut vm = lua_vm(b"1");
-    let src = b"local function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end
+const SAMPLE: &[u8] = b"local function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end
 local t = {} for i = 1, 10 do t[i] = fib(i) end
 local s = 0 local i = 1 while i <= #t do s = s + t[i] i = i + 1 end
 local o = {v = 3} function o:get(k) return self.v + k end
 print(s, o:get(4), 'a' .. 1)";
-    let (text, out) = first_projection(&mut vm, src, "t").unwrap_or_else(|e| panic!("{e}"));
+
+#[test]
+fn first_projection_of_lua_interp_runs_lua() {
+    let mut vm = lua_vm(b"1");
+    let (text, out) = first_projection(&mut vm, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(out, "143\t7\ta1\n", "{text}");
 }
 
+/// The second projection's Lua compiler makes what the first projection makes: so the whole
+/// corpus needs running through one of them only (the second, `second_projection_of_lua_interp`).
+#[test]
+fn second_projection_of_lua_interp_is_the_first() {
+    let g = super::project::compiler(&super::project::LUA_INTERP).unwrap();
+    let by = |p: Projection| projection_counted(&mut lua_vm(b"1"), p, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(by(Projection::Second(&g.blocks)), by(Projection::First));
+}
+
+/// The corpus by the first projection, a report on request (QL_P1): the second projection makes
+/// the same residuals (`second_projection_of_lua_interp_is_the_first`) and runs the corpus.
 #[test]
 fn first_projection_on_tests_lua() {
+    if std::env::var("QL_P1").is_err() {
+        return;
+    }
     let (pass, fail) = tests_lua(Projection::First);
     eprintln!("P1 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
 }
@@ -179,9 +194,12 @@ fn awfy(by: Projection, label: &str) -> Vec<String> {
     report
 }
 
-/// T1 on AWFY by the first projection, with T6.
+/// T1 on AWFY by the first projection, with T6, on request (QL_P1).
 #[test]
 fn first_projection_on_awfy() {
+    if std::env::var("QL_P1").is_err() {
+        return;
+    }
     eprintln!("P1 on AWFY:\n{}", awfy(Projection::First, "P1").join("\n"));
 }
 

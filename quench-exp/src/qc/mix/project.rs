@@ -164,47 +164,53 @@ pub fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Result<Valu
 
 /// Residual Blocks compiled by the bootstrap compiler and run: their entry function, rooted.
 pub fn load_blocks(vm: &mut Vm, blocks: &str, name: &str) -> Result<Value, String> {
-    let program = data(vm, blocks)?;
-    let proto = compile_residual(vm, program, name)?;
+    let proto = boot::bootstrap(vm, blocks.as_bytes(), name)?;
     let f = boot::run(vm, proto)?[0];
     vm.registry.push(f);
     Ok(f)
 }
 
 /// The name a top-level definition defines.
-fn defined(b: &Blocks, form: Ref) -> Option<&str> {
+fn defined(b: &Blocks, form: Ref) -> Option<Ref> {
     let ("define", [target, ..]) = b.form(form)? else { return None };
-    b.sym(*target).or_else(|| b.list(*target)?.first().and_then(|&n| b.sym(n)))
+    let name = b.list(*target).and_then(|t| t.first().copied()).unwrap_or(*target);
+    b.sym(name).map(|_| name)
 }
 
-fn symbols<'a>(b: &'a Blocks, r: Ref, out: &mut Vec<&'a str>) {
+/// The symbols `r` reads (outside quoted data), as symbol ids.
+fn symbols(b: &Blocks, r: Ref, out: &mut Vec<u32>) {
     match (b.sym(r), b.list(r)) {
-        (Some(s), _) => out.push(s),
+        (Some(_), _) => out.push(r.payload()),
         (_, Some(items)) if b.quoted(r).is_none() => items.iter().for_each(|&x| symbols(b, x, out)),
         _ => {}
     }
 }
 
 /// The static environment of a residual program: the subject's definitions of the globals it
-/// reads but does not define, with what they read in turn, as text in source order.
+/// reads but does not define, with what they read in turn, as text in source order. Linear: each
+/// symbol is resolved once, through its definers indexed by symbol id.
 pub fn statics(residual: &str, sources: &[&str]) -> String {
     let mut b = Blocks::default();
     let lists: Vec<Ref> = sources.iter().map(|s| read_all(&mut b, s.as_bytes()).unwrap()).collect();
     let own_list = read_all(&mut b, residual.as_bytes()).unwrap();
     let forms: Vec<Ref> = lists.iter().flat_map(|&l| b.list(l).unwrap().to_vec()).collect();
     let own = b.list(own_list).unwrap();
+    let n = b.syms.len();
+    // Resolved: defined by the residual itself, or already looked up.
+    let mut resolved = vec![false; n];
+    own.iter().filter_map(|&f| defined(&b, f)).for_each(|s| resolved[s.payload() as usize] = true);
+    let mut definers: Vec<Vec<usize>> = vec![Vec::new(); n];
+    forms.iter().enumerate().filter_map(|(i, &f)| Some((defined(&b, f)?, i))).for_each(|(s, i)| definers[s.payload() as usize].push(i));
     let mut wanted = Vec::new();
     own.iter().for_each(|&f| symbols(&b, f, &mut wanted));
     let mut taken = vec![false; forms.len()];
     while let Some(name) = wanted.pop() {
-        if own.iter().any(|&f| defined(&b, f) == Some(name)) {
+        if std::mem::replace(&mut resolved[name as usize], true) {
             continue;
         }
-        for (i, &f) in forms.iter().enumerate() {
-            if !taken[i] && defined(&b, f) == Some(name) {
-                taken[i] = true;
-                symbols(&b, f, &mut wanted);
-            }
+        for &i in &definers[name as usize] {
+            taken[i] = true;
+            symbols(&b, forms[i], &mut wanted);
         }
     }
     let mut out = String::new();
