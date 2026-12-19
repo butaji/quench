@@ -230,8 +230,7 @@ pub struct Region<'a> {
     pub addr: u64,
     /// The cell's words when the region was asked for (`RegionCell::image`).
     pub image: &'a [u64],
-    /// The function whose address is the handler word of each cell still in the region: the region,
-    /// or its gate when the cells run the interpreter's handlers.
+    /// The function whose address is the handler word of each cell still in the region: the region.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a Liveness,

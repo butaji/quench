@@ -240,32 +240,8 @@ impl Cx<'_, '_> {
 
     /// The tail call of the handler at `pc`: the cell's first word, which a region's switch takes.
     fn tail_call(&mut self, pc: Value, base: Value) {
-        if self.bridged(pc, base) {
-            return;
-        }
         let handler = self.load(pc, 0);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
-    }
-
-    /// Enters the cell `pc` through the host's bridge when the cells run the interpreter's own
-    /// handlers (`Host::bridge`): it moves the arguments into their registers and jumps to the
-    /// cell's first word. False, printing nothing, when the cells run compiled handlers.
-    fn bridged(&mut self, pc: Value, base: Value) -> bool {
-        if self.host.bridge.is_none() {
-            return false;
-        }
-        let f = match self.shim_refs.get("#bridge") {
-            Some(&f) => f,
-            None => {
-                let sig = handler_sig(self.module, HANDLER_PARAMS);
-                let Ok(id) = self.module.declare_function("ql_bridge", Linkage::Import, &sig) else { return false };
-                let f = self.module.declare_func_in_func(id, self.b.func);
-                self.shim_refs.insert("#bridge".to_string(), f);
-                f
-            }
-        };
-        self.b.ins().return_call(f, &[self.vm, pc, base]);
-        true
     }
 
     /// A dispatch to a choice (region mode): a branch on its condition to the chosen arm's version.
@@ -341,9 +317,6 @@ impl Cx<'_, '_> {
             }
         }
         let next = self.cell_addr(self.words);
-        if self.bridged(next, self.base) {
-            return;
-        }
         let handler = self.word_at(self.words);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
     }
@@ -378,9 +351,7 @@ impl Cx<'_, '_> {
         let away = self.b.create_block();
         self.b.ins().brif(held, own, &[], away, &[]);
         self.b.switch_to_block(away);
-        if !self.bridged(pc, base) {
-            self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
-        }
+        self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
         true
     }
 
@@ -433,6 +404,7 @@ impl Cx<'_, '_> {
             return Ok(f);
         }
         let mut sig = self.module.make_signature();
+        sig.call_conv = cranelift_codegen::isa::CallConv::PreserveNone;
         sig.params = vec![AbiParam::new(types::I64); n];
         sig.returns = vec![AbiParam::new(types::I64)];
         let id = self.module.declare_function(&format!("ql_shim_{name}"), Linkage::Import, &sig).map_err(|e| e.to_string())?;
