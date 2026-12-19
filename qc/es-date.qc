@@ -176,8 +176,8 @@
         (let ((ym (+ yi (ES-MATH-FLOOR (/ mi0 12))))
               (mm (let ((r (es-mod mi0 12))) (if (< r 0) (+ r 12) r))))
           (let ((day (+ (es-days-from-civil ym (+ mm 1) 1) (- di 1))))
-            (let ((time (+ (+ (+ (* hi 3600000) (* mii 60000)) (* si 1000)) msi)))
-              (es-date-time-clip (+ (* day 86400000) time))))))))
+            (let ((time (+ (+ (+ (* hi 3600000.0) (* mii 60000.0)) (* si 1000.0)) (+ msi 0.0))))
+              (es-date-time-clip (+ (* day 86400000.0) time))))))))
 
 (define (es-date-set-parts obj y m0 d h mi s ms)
   (let ((nt (es-date-ms-from-parts y m0 d h mi s ms)))

@@ -1594,9 +1594,7 @@
               (cb (es-require-fn (es-arg args 0) "Array.prototype.reduce")))
           (if (>= (es-arg-len args) 2)
               (es-arr-reduce this cb 0 len (es-arg args 1))
-              (if (= len 0)
-                  (es-throw-type-error "Reduce of empty array with no initial value")
-                  (es-arr-reduce this cb 1 len (es-obj-get this 0)))))) 1)
+              (es-arr-reduce-find-init this cb 0 len)))) 1)
     (es-def-method arr-proto "every"
       (fn (this args)
         (es-require-coercible this)
@@ -1681,9 +1679,7 @@
               (cb (es-require-fn (es-arg args 0) "Array.prototype.reduceRight")))
           (if (>= (es-arg-len args) 2)
               (es-arr-reduce-right this cb (- len 1) (es-arg args 1))
-              (if (= len 0)
-                  (es-throw-type-error "Reduce of empty array with no initial value")
-                  (es-arr-reduce-right this cb (- len 2) (es-obj-get this (- len 1))))))) 1)
+              (es-arr-reduce-right-find-init this cb (- len 1))))) 1)
     (es-def-method arr-proto "findIndex"
       (fn (this args)
         (es-require-coercible this)
@@ -1958,11 +1954,19 @@
           (es-make-arr-iter (es-str-to-arr s 0 (js-str-len s) (es-arr-new))))) 0)
     (es-def-method str-proto "split"
       (fn (this args)
-        (let ((s (es-str-this this)) (sep (es-arg args 0)))
-          (cond ((es-undef? sep) (es-args-1 s))
-                ((and (es-obj? sep) (rawequal (rawget sep ES-PROTO-KEY) (rawget ES-R "RegExp.prototype")))
-                 (es-re-split sep s))
-                (else (es-arr-from-raw-tbl (js-str-split s (es-to-str sep))))))) 2)
+        (let ((s (es-str-this this))
+              (sep (es-arg args 0))
+              (lim-arg (es-arg args 1)))
+          (let ((lim (if (es-undef? lim-arg) nil (es-to-uint32 lim-arg))))
+            (cond ((and (not (es-nil? lim)) (= lim 0)) (es-arr-new))
+                  ((es-undef? sep) (es-args-1 s))
+                  (else
+                   (let ((res (if (and (es-obj? sep) (rawequal (rawget sep ES-PROTO-KEY) (rawget ES-R "RegExp.prototype")))
+                                  (es-re-split sep s)
+                                  (es-arr-from-raw-tbl (js-str-split s (es-to-str sep))))))
+                     (if (and (not (es-nil? lim)) (> (es-arr-len res) lim))
+                         (es-arr-slice-from res 0 lim)
+                         res))))))) 2)
 
     (let ((StringCtor (es-def-ctor global "String" str-proto
             (fn (this args)
@@ -2175,6 +2179,10 @@
               (if (not (es-nil? ef))
                   (ef (es-arg args 0))
                   (es-to-str (es-arg args 0))))) 1)))
+
+    ; ---- RegExp full install hook (qc/es-re.qc) ----
+    (if (not (es-nil? (rawget ES-R "install-regexp")))
+        ((rawget ES-R "install-regexp") global obj-proto))
 
     ; ---- Date (qc/es-date.qc) ----
     (if (not (es-nil? (rawget ES-R "install-date")))
@@ -2530,11 +2538,18 @@
                     (es-arr-push out v))))
           (es-arr-filter a cb ta (+ i 1) len out))))
 
+(define (es-arr-reduce-find-init a cb i len)
+  (js-tick)
+  (cond ((>= i len) (es-throw-type-error "Reduce of empty array with no initial value"))
+        ((es-arr-has a (es-num-to-str i))
+         (es-arr-reduce a cb (+ i 1) len (es-obj-get a i)))
+        (else (es-arr-reduce-find-init a cb (+ i 1) len))))
+
 (define (es-arr-reduce a cb i len acc)
   (js-tick)
   (if (>= i len) acc
       (if (es-arr-has a (es-num-to-str i))
-          (es-arr-reduce a cb (+ i 1) len (es-fn-call cb ES-UNDEF (es-args-3 acc (es-obj-get a i) i)))
+          (es-arr-reduce a cb (+ i 1) len (es-fn-call cb ES-UNDEF (es-args-4 acc (es-obj-get a i) i a)))
           (es-arr-reduce a cb (+ i 1) len acc))))
 
 (define (es-arr-every a cb ta i len)
@@ -2945,11 +2960,18 @@
         ((and (es-arr-has a (es-num-to-str i)) (es-strict-eq (es-obj-get a i) target)) i)
         (else (es-arr-last-index-of a target (- i 1)))))
 
+(define (es-arr-reduce-right-find-init a cb i)
+  (js-tick)
+  (cond ((< i 0) (es-throw-type-error "Reduce of empty array with no initial value"))
+        ((es-arr-has a (es-num-to-str i))
+         (es-arr-reduce-right a cb (- i 1) (es-obj-get a i)))
+        (else (es-arr-reduce-right-find-init a cb (- i 1)))))
+
 (define (es-arr-reduce-right a cb i acc)
   (js-tick)
   (if (< i 0) acc
       (if (es-arr-has a (es-num-to-str i))
-          (es-arr-reduce-right a cb (- i 1) (es-fn-call cb ES-UNDEF (es-args-3 acc (es-obj-get a i) i)))
+          (es-arr-reduce-right a cb (- i 1) (es-fn-call cb ES-UNDEF (es-args-4 acc (es-obj-get a i) i a)))
           (es-arr-reduce-right a cb (- i 1) acc))))
 
 (define (es-arr-find-idx a cb ta i len)
