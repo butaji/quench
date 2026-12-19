@@ -1155,12 +1155,14 @@
         ((es-object-or-fn? v)
          (let ((tz (es-obj-get v "timeZone")))
            (if (es-undef? tz) (es-throw-type-error "Missing required timeZone field")
-               (let ((pdt (tm-to-pdt (es-obj-new) v)))
-                 (tm-with-cal (tm-make-zdt proto
-                   (tm-datetime-to-epoch-ns (rawget pdt "[[Y]]") (rawget pdt "[[M]]") (rawget pdt "[[D]]")
-                     (rawget pdt "[[H]]") (rawget pdt "[[MI]]") (rawget pdt "[[S]]")
-                     (rawget pdt "[[MS]]") (rawget pdt "[[US]]") (rawget pdt "[[NS]]"))
-                   (tm-check-tz tz)) (rawget pdt "[[CAL]]"))))))
+               (let ((pdt (tm-to-pdt (es-obj-new) v)) (tz-s (tm-check-tz tz)))
+                 (let ((off (if (and (> (ES-STR-LEN tz-s) 0) (tm-sign? (ES-STR-BYTE tz-s 1)))
+                                (es-arg (tm-parse-offset tz-s 1 (ES-STR-LEN tz-s)) 0) 0)))
+                   (tm-with-cal (tm-make-zdt proto
+                     (- (tm-datetime-to-epoch-ns (rawget pdt "[[Y]]") (rawget pdt "[[M]]") (rawget pdt "[[D]]")
+                          (rawget pdt "[[H]]") (rawget pdt "[[MI]]") (rawget pdt "[[S]]")
+                          (rawget pdt "[[MS]]") (rawget pdt "[[US]]") (rawget pdt "[[NS]]")) off)
+                     tz-s) (rawget pdt "[[CAL]]")))))))
         (else (es-throw-type-error "Cannot convert to Temporal.ZonedDateTime"))))
 
 (define (tm-validate-relativeto rel pdt-proto)

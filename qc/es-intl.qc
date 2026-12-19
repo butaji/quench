@@ -1173,7 +1173,14 @@
     ; ---- Intl.PluralRules ----
     (let ((pr-proto (es-obj-new-proto obj-proto))
           (pr-pairs (intl-words "locale:[[Locale]] type:[[Type]] notation:[[Notation]] minimumIntegerDigits:[[MinInt]] minimumFractionDigits:[[MinFrac]] maximumFractionDigits:[[MaxFrac]]")))
-      (es-def-method pr-proto "select" (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.PluralRules") (if (= (es-to-num (es-arg args 0)) 1) "one" "other")) 1)
+      (es-def-method pr-proto "select"
+        (fn (this args)
+          (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
+          (let ((n (es-to-num (es-arg args 0))) (loc (rawget this "[[Locale]]")) (t (rawget this "[[Type]]")))
+            (cond ((= n 1) "one")
+                  ((and (= t "cardinal") (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "es")
+                        (>= n 1000000) (= (es-mod n 1000000) 0)) "many")
+                  (else "other")))) 1)
       (es-def-method pr-proto "selectRange"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
@@ -1188,7 +1195,11 @@
           (let ((o (intl-copy-slots (es-obj-new) this pr-pairs 0 6)) (loc (rawget this "[[Locale]]")))
             (if (= (rawget this "[[Notation]]") "compact")
                 (rawset o "compactDisplay" (rawget this "[[CompactDisplay]]")))
-            (rawset o "pluralCategories" (intl-words (if (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "ar")) "zero one two few many other" "one other")))
+            (rawset o "pluralCategories"
+              (intl-words (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
+                            (cond ((= l2 "ar") "zero one two few many other")
+                                  ((and (= l2 "es") (= (rawget this "[[Type]]") "cardinal")) "one many other")
+                                  (else "one other")))))
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
@@ -1202,6 +1213,8 @@
             (rawset this "[[MinInt]]" (intl-get-int-opt opts "minimumIntegerDigits" 1 21 1))
             (rawset this "[[MinFrac]]" (intl-get-int-opt opts "minimumFractionDigits" 0 100 0))
             (rawset this "[[MaxFrac]]" (intl-get-int-opt opts "maximumFractionDigits" 0 100 3))
+            (intl-get-int-opt opts "minimumSignificantDigits" 1 21 ES-UNDEF)
+            (intl-get-int-opt opts "maximumSignificantDigits" 1 21 ES-UNDEF)
             this)) 0))
 
     ; ---- Intl.ListFormat ----
@@ -1254,8 +1267,12 @@
                       ((and (= numeric "auto") (= sing "day") (= v 1)) "tomorrow")
                       ((and (= numeric "auto") (= sing "day") (= v -1)) "yesterday")
                       (else
-                       (let ((neg? (< v 0)) (av (intl-abs v))
-                             (uw (if (and pl? (= sing "second")) (if (= st "long") "sekund" "s") (intl-rtf-unit-word u (intl-abs v))))
+                       (let ((neg? (or (< v 0) (intl-is-neg-zero? v))) (av (intl-abs v))
+                             (uw (if (and pl? (= sing "second"))
+                                     (cond ((= st "long") (let ((m10 (es-mod av 10)) (m100 (es-mod av 100)))
+                                                            (cond ((= av 1) "sekundę") ((and (>= m10 2) (<= m10 4) (or (< m100 12) (> m100 14))) "sekundy") (else "sekund"))))
+                                           ((= st "short") "sek.") (else "s"))
+                                     (intl-rtf-unit-word u (intl-abs v))))
                              (num-s (if (and pl? (< av 10000)) (es-num-to-str av) (intl-group-int (es-num-to-str av) ","))))
                          (if neg? (.. num-s " " uw (if pl? " temu" " ago"))
                              (.. (if pl? "za " "in ") num-s " " uw)))))))) 2)
@@ -1267,11 +1284,15 @@
                       ((and (= numeric "auto") (= sing "day") (= v 1)) (do (es-arr-push out (intl-make-part "literal" "tomorrow")) out))
                       ((and (= numeric "auto") (= sing "day") (= v -1)) (do (es-arr-push out (intl-make-part "literal" "yesterday")) out))
                       (else
-                       (let ((neg? (< v 0)) (av (intl-abs v)) (loc (rawget this "[[Locale]]")) (st (rawget this "[[Style]]")) (num-parts (es-arr-new)))
+                       (let ((neg? (or (< v 0) (intl-is-neg-zero? v))) (av (intl-abs v)) (loc (rawget this "[[Locale]]")) (st (rawget this "[[Style]]")) (num-parts (es-arr-new)))
                          (let ((pl? (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "pl")))
                                (skip-grp (and (< av 10000) (>= (js-str-len loc) 2) (or (= (js-str-slice loc 0 2) "pl") (= (js-str-slice loc 0 2) "es"))))
                                (sp (intl-split-num-str (es-num-to-str av))))
-                           (let ((uw (if (and pl? (= sing "second")) (if (= st "long") "sekund" "s") (intl-rtf-unit-word u av))))
+                           (let ((uw (if (and pl? (= sing "second"))
+                                         (cond ((= st "long") (let ((m10 (es-mod av 10)) (m100 (es-mod av 100)))
+                                                                (cond ((= av 1) "sekundę") ((and (>= m10 2) (<= m10 4) (or (< m100 12) (> m100 14))) "sekundy") (else "sekund"))))
+                                               ((= st "short") "sek.") (else "s"))
+                                         (intl-rtf-unit-word u av))))
                              (if (not neg?) (es-arr-push out (intl-make-part "literal" (if pl? "za " "in "))))
                              (intl-push-grouped-int num-parts (rawget sp "int") "," (not skip-grp))
                              (intl-copy-parts-with-unit num-parts 0 (es-arr-len num-parts) sing out)
@@ -1333,7 +1354,10 @@
           (let ((code (es-to-str (es-arg args 0))) (t (rawget this "[[Type]]")))
             (if (not (intl-valid-dn-code? t code)) (es-throw-range-error (.. "Invalid value for " t ": " code))) code)) 1)
       (es-def-method dn-proto "resolvedOptions"
-        (fn (this args) (intl-require-slot this "[[Locale]]" "Intl.DisplayNames") (intl-copy-slots (es-obj-new) this dn-pairs 0 4)) 0)
+        (fn (this args)
+          (intl-require-slot this "[[Locale]]" "Intl.DisplayNames")
+          (let ((o (intl-copy-slots (es-obj-new) this dn-pairs 0 4)))
+            (if (= (rawget this "[[Type]]") "language") (rawset o "languageDisplay" (rawget this "[[LanguageDisplay]]"))) o)) 0)
       (intl-def-svc intl "DisplayNames" dn-proto
         (fn (this args)
           (es-require-new this "Intl.DisplayNames")
