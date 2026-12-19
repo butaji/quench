@@ -219,6 +219,13 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
     }
 }
 
+/// The residual text of an AWFY program through a projection: its typed-residue count's input.
+pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
+    let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
+    projection_counted(&mut vm, by, &src, &format!("{name}.lua")).map(|(text, _, _)| text)
+}
+
 fn label(by: Projection) -> &'static str {
     match by {
         Projection::First => "P1",
