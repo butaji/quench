@@ -246,6 +246,11 @@ impl Results {
         unsafe { &mut *self.vals.get() }
     }
 
+    /// All the values of the call that returned `first`.
+    pub fn all(&self, first: Value) -> &[Value] {
+        self.fill_with(&[], first)
+    }
+
     /// Fills the buffer with `fixed` followed by the current values (`first` when single).
     fn fill_with(&self, fixed: &[Value], first: Value) -> &mut Vec<Value> {
         let n = self.n.get();

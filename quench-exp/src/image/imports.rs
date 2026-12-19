@@ -14,6 +14,7 @@ const SIGNATURE: &str = "native(&mut Vm, Args) -> Result<usize, Value>";
 /// The imports by group: each group's functions by name, in table order.
 const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("stdlib", crate::qc::native::stdlib::NATIVES),
+    ("stdlib.prims", crate::qc::native::stdlib::PRIMS),
     ("math", crate::lib::math::FUNCS),
     ("os", crate::lib::os::FUNCS),
     ("io", crate::lib::io::FUNCS),
@@ -21,6 +22,7 @@ const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("lua", &[("load", crate::lua::load::load_native)]),
     ("qc", crate::qc::primitives::PRIMITIVES),
     ("qc.va", crate::qc::varargs::NATIVES),
+    ("qc.lib", crate::qc::library::ENTRIES),
 ];
 
 const fn count() -> usize {

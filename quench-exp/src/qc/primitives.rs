@@ -16,7 +16,7 @@ use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::vm_heap::kind as kind_name;
 use crate::value::{TAG_TABLE, Value};
-use crate::vm::{Args, NativeFn, Vm};
+use crate::vm::Vm;
 
 pub type Result1 = Result<Value, Value>;
 
@@ -50,19 +50,40 @@ macro_rules! for_primitives {
 }
 pub(crate) use for_primitives;
 
+/// `pub const $table`: each primitive's QuenchCode name with its native. The arguments are read
+/// in place on the VM stack, never copied; a `one` primitive returns its value, an `all` one
+/// every value it filled.
+macro_rules! prim_natives {
+    ($table:ident ; $($kind:ident $name:literal $f:path),* $(,)?) => {
+        pub const $table: &[(&str, $crate::vm::NativeFn)] = &[$(($name, $crate::qc::primitives::prim_native!($kind $f))),*];
+    };
+}
+pub(crate) use prim_natives;
+
+macro_rules! prim_native {
+    ($kind:ident $f:path) => {{
+        fn native(vm: &mut $crate::vm::Vm, a: $crate::vm::Args) -> Result<usize, $crate::value::Value> {
+            // SAFETY: the arguments stay on the stack below anything the primitive calls.
+            let args = unsafe { &*(vm.args(a) as *const [$crate::value::Value]) };
+            $crate::qc::primitives::prim_native!(@ret $kind vm a args $f)
+        }
+        native
+    }};
+    (@ret one $vm:ident $a:ident $args:ident $f:path) => {{
+        let r = $f($vm, $args)?;
+        Ok($vm.ret($a, &[r]))
+    }};
+    (@ret all $vm:ident $a:ident $args:ident $f:path) => {{
+        let res = $crate::qc::rt::Results::new();
+        let first = $f($vm, $args, &res)?;
+        Ok($vm.ret($a, res.all(first)))
+    }};
+}
+pub(crate) use prim_native;
+
 macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
-        /// Each primitive's QuenchCode name with its native: the arguments are read in place on
-        /// the VM stack, never copied.
-        pub(crate) const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
-            fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-                // SAFETY: the arguments stay on the stack below anything the primitive calls.
-                let args = unsafe { &*(vm.args(a) as *const [Value]) };
-                let r = $f(vm, args)?;
-                Ok(vm.ret(a, &[r]))
-            }
-            native
-        })),*];
+        prim_natives!(PRIMITIVES ; $(one $name $f),*);
     };
 }
 

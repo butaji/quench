@@ -42,16 +42,40 @@ pub mod lua {
     super::lua_sources!(for_primitives, qc_program);
 }
 
-/// The Lua standard library: QuenchCode over the primitives of `lib::prim`, whose natives
-/// `install` registers into the globals.
+/// Invokes `$m!($($extra,)* sources...)` with the standard library's sources in load order,
+/// relative to the crate root: its primitives' declarations first.
+#[macro_export]
+macro_rules! stdlib_sources {
+    ($m:path $(, $extra:tt)*) => {
+        $m! { $($extra,)* "qc/lib/prims.qc", "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc", "qc/lib/sort.qc" }
+    };
+}
+pub(crate) use stdlib_sources;
+
+/// `const $name: &[&str]`: the sources named, relative to the crate root.
+macro_rules! source_paths {
+    ($name:ident, $($path:literal),*) => {
+        pub const $name: &[&str] = &[$($path),*];
+    };
+}
+
+// The standard library's sources, and the text `stdlib` was compiled from.
+stdlib_sources!(source_paths, STDLIB_PATHS);
+stdlib_sources!(source_text, STDLIB_TEXT);
+
+/// The Lua standard library: QuenchCode over the primitives `qc/lib/prims.qc` declares, whose
+/// natives `install` registers into the globals.
 pub mod stdlib {
     const SLOT: usize = super::Program::Stdlib as usize;
-    use crate::lib::prim::for_prims;
     use qc_macro::qc_program;
-    for_prims!(qc_program, "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc", "qc/lib/sort.qc");
+    super::stdlib_sources!(qc_program);
 
-    /// Registers the library's natives and runs its top-level forms.
+    /// Registers the library's natives and runs its top-level forms: the native library, or
+    /// the bytecode of the sources a dev session adopted from disk (`disk`).
     pub fn open(vm: &mut crate::vm::Vm) {
+        if let Some(text) = crate::qc::disk::stdlib() {
+            return crate::qc::library::open(vm, text).unwrap_or_else(|e| panic!("qc/lib: {e}"));
+        }
         crate::lib::register(vm, NATIVES);
         install(vm).expect("the standard library installs");
     }
