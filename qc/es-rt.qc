@@ -779,8 +779,9 @@
         (else ES-UNDEF)))
 
 (define (es-str-index? pk s)
-  (let ((idx (es-str-to-num pk)))
-    (and (es-int? idx) (>= idx 0) (< idx (js-str-len s)) (= (es-num-to-str idx) pk))))
+  (and (es-str? pk)
+       (let ((idx (es-str-to-num pk)))
+         (and (es-int? idx) (>= idx 0) (< idx (js-str-len s)) (= (es-num-to-str idx) pk)))))
 
 (define (es-proto-get cur pk recv)
   (js-tick)
