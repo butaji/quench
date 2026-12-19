@@ -2227,7 +2227,7 @@
 
     ; Instant
     (tm-def-bgetter inst-proto "INST" "Instant" "epochMilliseconds" (fn (t) (es-idiv (rawget t "[[NS]]") 1000000)))
-    (tm-def-bgetter inst-proto "INST" "Instant" "epochNanoseconds" (fn (t) (es-bigint-new (rawget t "[[NS]]"))))
+    (tm-def-bgetter inst-proto "INST" "Instant" "epochNanoseconds" (fn (t) (let ((bi (rawget t "[[NS-BI]]"))) (if (not (es-nil? bi)) bi (es-bigint-new (rawget t "[[NS]]"))))))
     (tm-def-common inst-proto "INST" "Instant" tm-inst-fmt)
     (tm-def-bmethod inst-proto "INST" "Instant" "toString" (fn (t a)
       (let ((opts (tm-validate-tostring-opts (es-arg a 0))))
@@ -2413,7 +2413,9 @@
                       (let ((ms (rawget t ES-PRIM-VAL)))
                         (cond ((not (es-num? ms)) (es-throw-type-error "Date.prototype.toTemporalInstant requires a Date object"))
                               ((es-nan? ms) (es-throw-range-error "Invalid time value"))
-                              (else (tm-make-inst inst-proto (* ms 1000000))))))) 0)))))
+                              (else (let ((o (tm-make-inst inst-proto (* ms 1000000))))
+                                      (rawset o "[[NS-BI]]" (es-bigint-new (if (= ms 0) "0" (.. (es-bigint-from-num ms) "000000"))))
+                                      o)))))) 0)))))
 
     ; Temporal.Now
     (es-def-method now-obj "timeZoneId" (fn (t a) "UTC") 0)
