@@ -154,20 +154,27 @@ fn handler_word(op: Op) -> u64 {
 }
 
 /// Points cell `c` at its op's generic handler.
-pub fn generic(c: *mut u64) {
+///
+/// # Safety
+/// `c` must point to a live, translated cell whose first word is writable.
+pub unsafe fn generic(c: *mut u64) {
+    // SAFETY: `c` is a translated cell, per this function's contract.
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     // SAFETY: a cell starts with its handler word.
     unsafe { *c = handler_word(op) };
 }
 
 /// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
-pub fn specialize(c: *mut u64, fact: Fact) {
+///
+/// # Safety
+/// As [`generic`].
+pub unsafe fn specialize(c: *mut u64, fact: Fact) {
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
     if let Some(h) = specialized(op, fact) {
         #[cfg(feature = "clif")]
         let h = super::clif::variant_word(op, fact, h as usize);
         // SAFETY: as `generic`.
-        unsafe { *c = h as usize as u64 };
+        unsafe { *c = h as u64 };
     }
 }
 
@@ -195,7 +202,8 @@ pub fn translate(ins: &[Ins], consts: &[Value], name: &str) -> (Box<[u64]>, Box<
             cell[TARGET] = unsafe { base.add(starts[to as usize] as usize) } as u64;
         }
         if ins.b() == 0 {
-            specialize(cell.as_mut_ptr(), Fact::Open);
+            // SAFETY: the cell is a live translated cell.
+            unsafe { specialize(cell.as_mut_ptr(), Fact::Open) };
         }
         if let Some(f) = konst_field(op) {
             let k = match f {
@@ -205,7 +213,8 @@ pub fn translate(ins: &[Ins], consts: &[Value], name: &str) -> (Box<[u64]>, Box<
             let kv = *consts.get(k).unwrap_or_else(|| panic!("{name}: no constant {k}"));
             cell[konst_at(op)] = kv.0;
             if let Some(fact) = Fact::of_constant(kv) {
-                specialize(cell.as_mut_ptr(), fact);
+                // SAFETY: the cell is a live translated cell.
+                unsafe { specialize(cell.as_mut_ptr(), fact) };
             }
         }
     }

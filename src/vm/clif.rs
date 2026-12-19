@@ -19,6 +19,9 @@ use super::wire::{Shape, Shim};
 use crate::op::{COUNT, NAMES, Op};
 use crate::value::Value;
 
+/// A symbol resolver: a symbol's address in the loaded binary, if it has one.
+type Resolver<'a> = Option<&'a dyn Fn(&str) -> Option<usize>>;
+
 /// The compiled handler of each op (by opcode), then of each variant (at `COUNT + slot(op, fact)`;
 /// 0 where the op has none).
 static BODIES: OnceLock<Vec<usize>> = OnceLock::new();
@@ -93,10 +96,10 @@ fn handlers() -> Vec<(String, usize)> {
 
 /// The host's description for the printer. With a `resolve` over a binary's symbols (the
 /// bootstrap's), the shims are the addresses it has them at; without, this process's.
-fn host(resolve: Option<&dyn Fn(&str) -> Option<usize>>) -> Result<Host, String> {
+fn host(resolve: Resolver<'_>) -> Result<Host, String> {
     let at = |symbol: &str, here: usize| match resolve {
         None => Ok(here),
-        Some(r) => r(symbol).ok_or(format!("the binary has no symbol {symbol}")),
+        Some(r) => r(symbol).ok_or_else(|| format!("the binary has no symbol {symbol}")),
     };
     let shims = shims::table().into_iter().map(|s: Shim| Ok(HostShim { name: s.name, addr: at(s.symbol, s.addr)?, nargs: s.nargs, coded: s.shape == Shape::Coded })).collect::<Result<Vec<_>, String>>()?;
     let half = size_of::<u16>();
@@ -132,7 +135,7 @@ pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
 
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
-pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Option<&dyn Fn(&str) -> Option<usize>>) -> Result<Vec<u8>, String> {
+pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {
     crate::clif::emit(&host(resolve)?, &unfolded(sources)?, base)
 }
 

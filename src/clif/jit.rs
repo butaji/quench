@@ -94,7 +94,7 @@ impl Jit {
     pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, JITModule)> {
         let mut ids = Vec::new();
         for (name, words) in &host.handlers {
-            let body = prog.op(name).ok_or(format!("no Block for handler {name}"))?;
+            let body = prog.op(name).ok_or_else(|| format!("no Block for handler {name}"))?;
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
         self.module.finalize_definitions().map_err(|e| e.to_string())?;

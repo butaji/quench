@@ -49,9 +49,8 @@ fn self_costs(text: &str) -> HashMap<String, u64> {
             skip = true;
         } else if line.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | '*')) {
             let cost = line.split_whitespace().nth(1).and_then(|c| c.parse::<u64>().ok());
-            match (std::mem::take(&mut skip), cost) {
-                (false, Some(c)) => *costs.entry(current.clone()).or_insert(0) += c,
-                _ => {}
+            if let (false, Some(c)) = (std::mem::take(&mut skip), cost) {
+                *costs.entry(current.clone()).or_insert(0) += c
             }
         }
     }

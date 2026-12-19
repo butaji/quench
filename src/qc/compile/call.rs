@@ -131,7 +131,7 @@ impl<'h> Compiler<'h> {
         self.send_to(obj, name, args, Out::Dst(dst), false).map(drop)
     }
 
-    /// `(send obj "name" args...)`: `SelfOp` puts the method at the base and the object above
+    /// `(send obj "name" args...)`: `SelfMethod` (`SelfOp`) puts the method at the base and the object above
     /// it, the arguments follow; the results go to `out`.
     pub(super) fn send_to(&mut self, obj: Ref, name: Ref, args: &[Ref], out: Out, open: bool) -> R<u8> {
         let name = self.string_literal(name).ok_or("qc: (send obj \"name\" args...) needs a constant name")?;
@@ -140,7 +140,7 @@ impl<'h> Compiler<'h> {
         let o = self.operand(obj)?;
         let k = self.string_const(name)?;
         let site = self.b().site()?;
-        self.emit(Op::SelfOp, base, o as u16, k, site);
+        self.emit(Op::SelfMethod, base, o as u16, k, site);
         self.note_operands(obj, None)?;
         self.restore(base + 1);
         self.temp()?;

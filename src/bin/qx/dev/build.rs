@@ -40,7 +40,7 @@ pub fn loop_qx() -> Result<PathBuf, String> {
 /// Builds `ENGINE` (and `qx` with `with_qx`) under `profile` into `dir`, with `features`.
 /// Returns the build's output so a caller can show errors.
 pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Command {
-    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
+    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     c.current_dir(root()).env("RUSTC_BOOTSTRAP", "1").args(["build", "--profile", profile, "--target-dir"]).arg(dir);
     c.args(["-p", PACKAGE, "--bin", ENGINE]);
     if with_qx {

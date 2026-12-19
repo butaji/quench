@@ -111,7 +111,7 @@ fn affected(path: &str) -> Vec<String> {
         return vec![format!("{PROGRAM_LAWS}{stem}")];
     }
     let row = AFFECTS.iter().find(|(p, _)| path.starts_with(p));
-    row.map_or(vec![String::new()], |(_, laws)| laws.iter().map(|l| l.to_string()).collect())
+    row.map_or_else(|| vec![String::new()], |(_, laws)| laws.iter().map(|l| l.to_string()).collect())
 }
 
 fn selects(pattern: &str, law: &str) -> bool {

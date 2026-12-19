@@ -31,10 +31,10 @@ struct Release;
 
 impl Drop for Release {
     fn drop(&mut self) {
-        for c in 0..CLASSES {
+        for (c, count) in COUNTS.iter().enumerate() {
             // SAFETY: the list holds blocks of class `c` from `System`, linked through their first word.
             unsafe { drain(c) };
-            COUNTS[c].set(KEEP);
+            count.set(KEEP);
         }
     }
 }
