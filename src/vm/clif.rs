@@ -13,7 +13,7 @@ use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, SITE, SITE_WORDS, words};
 use super::frame::Ci;
 use super::ops::{shims, specialized};
-use super::run::{Handler, Status};
+use super::run::Status;
 use super::site::Fact;
 use super::wire::{Shape, Shim};
 use crate::op::{COUNT, NAMES, Op};
@@ -35,54 +35,34 @@ fn table(compiled: impl Iterator<Item = usize>) -> Vec<usize> {
     t
 }
 
-unsafe extern "rust-preserve-none" {
-    safe fn ql_enter(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status;
+/// The cross-platform `(enter_fn, stub_addr)` trampolines compiled by Cranelift (zero inline asm).
+static TRAMPOLINES: OnceLock<(EnterFn, usize)> = OnceLock::new();
+
+pub type EnterFn = extern "C" fn(&mut Vm, *const u64, *mut Value) -> Status;
+
+fn trampolines() -> &'static (EnterFn, usize) {
+    TRAMPOLINES.get_or_init(|| {
+        let (enter, stub) = crate::clif::trampolines(ql_stub_translate as *const () as usize).expect("clif trampolines");
+        // SAFETY: `enter` is `ql_enter_c`, compiled with the C ABI `(I64, I64, I64) -> I8`.
+        let enter_fn: EnterFn = unsafe { std::mem::transmute::<usize, EnterFn>(enter) };
+        (enter_fn, stub)
+    })
 }
 
-// From `execute` into the compiled chain: the arguments move from the release convention to the
-// tail convention, then the jump to the cell's handler.
-std::arch::global_asm!(
-    ".text",
-    ".globl ql_enter",
-    "ql_enter:",
-    "mov rdi, r12",
-    "mov rsi, r13",
-    "mov rdx, r14",
-    "jmp qword ptr [r13]",
-);
-
-// A function's stub cell in the compiled convention (vm, pc, base in rdi, rsi, rdx): translates
-// the function (`ql_stub_translate`, the C convention, `vm` and `base` kept across it on the
-// stack, which stays 16-byte aligned for the call) and jumps to its first cell's handler.
-std::arch::global_asm!(
-    ".text",
-    ".globl ql_stub",
-    "ql_stub:",
-    "push rdi",
-    "push rdx",
-    "sub rsp, 8",
-    "call {translate}",
-    "add rsp, 8",
-    "pop rdx",
-    "pop rdi",
-    "mov rsi, rax",
-    "jmp qword ptr [rax]",
-    translate = sym ql_stub_translate,
-);
-
-unsafe extern "C" {
-    safe fn ql_stub();
-}
-
-/// The C side of `ql_stub`.
+/// The C side of `ql_stub_c`.
 extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
-    // SAFETY: `ql_stub` runs only as a stub cell's handler, for the call being made.
+    // SAFETY: `ql_stub_c` runs only as a stub cell's handler, for the call being made.
     unsafe { super::fun::translated(vm, pc) }
 }
 
-/// The handler word of a function's stub cell: `ql_stub` once compiled handlers run, else `release`.
+/// The handler word of a function's stub cell: `ql_stub_c` once compiled handlers run, else `release`.
 pub fn stub_word(release: usize) -> usize {
-    if BODIES.get().is_some() { ql_stub as *const () as usize } else { release }
+    if BODIES.get().is_some() { trampolines().1 } else { release }
+}
+
+/// The compiled entry trampoline once compiled handlers are installed.
+pub fn enter_fn() -> Option<EnterFn> {
+    BODIES.get().map(|_| trampolines().0)
 }
 
 /// Every (op, fact) with a variant handler, in a fixed order.
@@ -99,11 +79,6 @@ pub fn handler_word(op: usize, release: usize) -> usize {
 /// The handler word of `op`'s variant for `fact`: the compiled one, else `release`.
 pub fn variant_word(op: Op, fact: Fact, release: usize) -> usize {
     BODIES.get().map_or(release, |b| b[COUNT + slot(op, fact)])
-}
-
-/// What `execute` calls: the entry gate once compiled code runs, else the cell's handler.
-pub fn entry(release: Handler) -> Handler {
-    if BODIES.get().is_some() { ql_enter } else { release }
 }
 
 fn field(offset: usize, bytes: u8) -> Field {
@@ -228,4 +203,37 @@ fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
         return Ok(prog.b.node_of(&items));
     }
     Err(format!("unfold: not Block data: {}", crate::qc::mix::shown(vm, v)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "installs process-global Cranelift handler table; run with --ignored"]
+    fn clif_handlers_and_trampolines_run() {
+        let dir = crate::root().join("qc/ops");
+        let mut paths: Vec<_> = std::fs::read_dir(&dir)
+            .expect("qc/ops")
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "qc"))
+            .collect();
+        paths.sort();
+        let sources: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).expect("read op")).collect();
+        if BODIES.get().is_none() {
+            let n = install(&sources).expect("install clif handlers");
+            assert!(n > 0);
+        }
+        assert!(enter_fn().is_some());
+        let (mut vm, _) = crate::qc::mix::vm_with_mix().expect("vm_with_mix");
+        crate::lib::open_all(&mut vm);
+        crate::js::open(&mut vm);
+        let js_srcs = crate::js::sources().expect("js sources");
+        crate::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
+        let ast = crate::js::source(&mut vm, "1 + 2 * 3;", "clif.js").expect("parse");
+        vm.registry.push(ast);
+        let res = crate::qc::mix::call(&mut vm, crate::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers");
+        assert_eq!(res, Value::int(7));
+    }
 }

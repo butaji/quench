@@ -16,7 +16,6 @@ mod call;
 mod cx;
 mod fixed;
 mod form;
-mod frame;
 mod host;
 mod jit;
 mod word;
@@ -45,7 +44,7 @@ pub fn read(sources: &[Vec<u8>]) -> R<Program> {
 }
 
 pub fn compile(host: &Host, prog: &Program) -> R<Image> {
-    let (bodies, module) = jit::Jit::new(None)?.compile(host, prog)?;
+    let (bodies, module) = jit::Jit::new(None, &host.shims)?.compile(host, prog)?;
     Ok(Image { bodies, _module: module })
 }
 
@@ -69,7 +68,7 @@ pub fn emit(host: &Host, prog: &Program, base: usize) -> R<Vec<u8>> {
     let n = host.handlers.len();
     let header = (IMAGE_HEAD + OFFSET_BYTES * n).next_multiple_of(CODE_ALIGN);
     let (region, used) = fixed::Fixed::map(base, IMAGE_CAPACITY, header).map_err(|e| e.to_string())?;
-    let (bodies, module) = jit::Jit::new(Some(Box::new(region)))?.compile(host, prog)?;
+    let (bodies, module) = jit::Jit::new(Some(Box::new(region)), &host.shims)?.compile(host, prog)?;
     let mut bytes = vec![0u8; used.load(std::sync::atomic::Ordering::Relaxed)];
     // SAFETY: the region is mapped at `base` for at least `bytes.len()` bytes, until freed below.
     unsafe { std::ptr::copy_nonoverlapping(base as *const u8, bytes.as_mut_ptr(), bytes.len()) };
@@ -92,6 +91,12 @@ pub fn map_image(base: usize, image: &[u8]) -> R<()> {
     unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), base as *mut u8, image.len()) };
     std::mem::forget(region);
     Ok(())
+}
+
+/// Compiles the cross-platform `enter` (C ABI -> tail handler) and `stub` (tail -> C translate ->
+/// tail handler) trampolines, replacing hand-written x86-64 `global_asm!`.
+pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
+    jit::trampolines(stub_translate)
 }
 
 /// The handler offsets of the image mapped at `base`, checked to hold `n` handlers.

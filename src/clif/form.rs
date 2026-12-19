@@ -108,6 +108,9 @@ impl Cx<'_, '_> {
         }
         let g = p.list(guard)?;
         let (then_b, else_b, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        if other.is_some_and(|b| p.head(b) == Some("rt")) {
+            self.b.set_cold_block(else_b);
+        }
         if p.sym(g[0])? == "prim" {
             self.test(g, then_b, else_b)?;
         } else {

@@ -9,14 +9,12 @@ use crate::vm::{Args, N, NativeFn, Vm};
 
 thread_local! {
     static TICK_REMAINING: Cell<u64> = const { Cell::new(u64::MAX) };
-    static TICK_COUNT: Cell<u64> = const { Cell::new(0) };
     static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// Resets the per-test loop tick budget on the current thread.
 pub fn set_tick_budget(budget: u64) {
     TICK_REMAINING.with(|c| c.set(budget));
-    TICK_COUNT.with(|c| c.set(0));
 }
 
 /// Sets a per-test wall-clock deadline in milliseconds from now (`0` disables).
@@ -99,25 +97,21 @@ fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_tick(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let ok = TICK_REMAINING.with(|c| {
+    let (ok, check_time) = TICK_REMAINING.with(|c| {
         let r = c.get();
         if r == u64::MAX {
-            true
+            (true, false)
         } else if r == 0 {
-            false
+            (false, false)
         } else {
-            c.set(r - 1);
-            true
+            let next = r - 1;
+            c.set(next);
+            (true, (next & 0x3FF) == 0)
         }
     });
     if !ok {
         return Err(vm.string(b"RangeError: execution tick budget exceeded"));
     }
-    let check_time = TICK_COUNT.with(|tc| {
-        let n = tc.get().wrapping_add(1);
-        tc.set(n);
-        (n & 0xFF) == 0
-    });
     if check_time {
         let expired = DEADLINE.with(|d| d.get().is_some_and(|dl| Instant::now() >= dl));
         if expired {

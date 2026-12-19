@@ -6,16 +6,16 @@
 use std::collections::HashMap;
 
 use cranelift_codegen::Context;
-use cranelift_codegen::ir::{self, AbiParam, types};
+use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
-use cranelift_module::{FuncId, Linkage, Module, ModuleReloc};
+use cranelift_module::{FuncId, Linkage, Module};
 
-use crate::clif::{R, frame};
+use crate::clif::R;
 use crate::clif::cx::{Cx, Path};
-use crate::clif::host::Host;
+use crate::clif::host::{Host, HostShim};
 use crate::block::Ref;
 use crate::clif::model::Program;
 
@@ -49,25 +49,44 @@ pub fn handler_sig(module: &JITModule, params: usize) -> ir::Signature {
 
 pub struct Jit {
     module: JITModule,
-    /// Where each function defined so far is entered, past its frame setup when it has none.
-    entries: HashMap<FuncId, u32>,
+    ctx: Context,
+    fctx: FunctionBuilderContext,
 }
 
 pub type Declared = Vec<(String, FuncId)>;
 
+fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[(&str, usize)]) -> R<JITModule> {
+    let mut flags = settings::builder();
+    for (k, v) in [
+        ("opt_level", "speed"),
+        ("preserve_frame_pointers", "false"),
+        ("enable_alias_analysis", "true"),
+        ("enable_verifier", "false"),
+    ] {
+        flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
+    }
+    let isa = cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())?;
+    let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+    for &(name, addr) in syms {
+        builder.symbol(name, addr as *const u8);
+    }
+    if let Some(p) = provider {
+        builder.memory_provider(p);
+    }
+    Ok(JITModule::new(builder))
+}
+
 impl Jit {
-    /// A module in memory of the system's choosing, or of `provider`'s.
-    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>) -> R<Jit> {
-        let mut flags = settings::builder();
-        for (k, v) in [("opt_level", "speed"), ("preserve_frame_pointers", "true"), ("enable_verifier", "false")] {
-            flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
-        }
-        let isa = cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())?;
-        let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-        if let Some(p) = provider {
-            builder.memory_provider(p);
-        }
-        Ok(Jit { module: JITModule::new(builder), entries: HashMap::new() })
+    /// A module in memory of the system's choosing, or of `provider`'s, with host shims bound as
+    /// direct symbols.
+    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, shims: &[HostShim]) -> R<Jit> {
+        let owned: Vec<(String, usize)> = shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
+        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).collect();
+        Ok(Jit {
+            module: make_jit_module(provider, &refs)?,
+            ctx: Context::new(),
+            fctx: FunctionBuilderContext::new(),
+        })
     }
 
     /// Prints and compiles the handler of every op and variant the host lists, in its order: the
@@ -79,7 +98,7 @@ impl Jit {
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
         self.module.finalize_definitions().map_err(|e| e.to_string())?;
-        let entry = |id| self.module.get_finalized_function(id) as usize + self.entries.get(&id).map_or(0, |&o| o as usize);
+        let entry = |id| self.module.get_finalized_function(id) as usize;
         Ok((ids.into_iter().map(entry).collect(), self.module))
     }
 
@@ -98,18 +117,6 @@ impl Jit {
         Ok(entry)
     }
 
-    /// Compiles `ctx` as `id`, without its frame when it needs none (`frame::elide`).
-    fn define(&mut self, id: FuncId, ctx: &mut Context) -> R<()> {
-        let isa = self.module.isa();
-        ctx.compile(isa, &mut Default::default()).map_err(|e| format!("{:?}", e.inner))?;
-        let code = ctx.compiled_code().ok_or("no code")?;
-        let mut relocs: Vec<ModuleReloc> = code.buffer.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &ctx.func, id)).collect();
-        let align = u64::from(code.buffer.min_alignment);
-        let (bytes, entry) = frame::elide(&ctx.func, code, &mut relocs).unwrap_or_else(|| (code.code_buffer().to_vec(), 0));
-        self.entries.insert(id, entry);
-        self.module.define_function_bytes(id, align, &bytes, &relocs).map_err(|e| e.to_string())
-    }
-
     fn declare(&mut self, name: &str) -> R<FuncId> {
         let sig = handler_sig(&self.module, HANDLER_PARAMS);
         self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())
@@ -119,16 +126,14 @@ impl Jit {
     #[allow(clippy::too_many_arguments)]
     fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
         let id = declared.iter().find(|(n, _)| n == name).map(|(_, id)| *id).ok_or("undeclared function")?;
-        let mut ctx = Context::new();
-        ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
-        let mut fctx = FunctionBuilderContext::new();
-        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        self.ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
+        let mut b = FunctionBuilder::new(&mut self.ctx.func, &mut self.fctx);
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
         let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
-        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, sigs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true };
+        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true };
         let flow = cx.seq(body, false)?;
         if !flow.ends {
             cx.dispatch_next();
@@ -138,12 +143,75 @@ impl Jit {
         let target = cx.module.target_config();
         cx.b.finalize(target);
         let shown = std::env::var("QX_CLIF_ASM").is_ok_and(|n| n == name);
-        ctx.set_disasm(shown);
-        self.define(id, &mut ctx).map_err(|e| format!("{name}: {e}"))?;
-        if let Some(code) = ctx.compiled_code().and_then(|c| c.vcode.as_ref()).filter(|_| shown) {
+        self.ctx.set_disasm(shown);
+        self.module.define_function(id, &mut self.ctx).map_err(|e| format!("{name}: {e}"))?;
+        if let Some(code) = self.ctx.compiled_code().and_then(|c| c.vcode.as_ref()).filter(|_| shown) {
             eprintln!("{name}:\n{code}");
         }
-        self.module.clear_context(&mut ctx);
+        self.module.clear_context(&mut self.ctx);
         Ok(colds.into_iter().map(|c| (c.name, c.body)).collect())
     }
+}
+
+/// Builds the C-to-tail `ql_enter_c` and tail-to-C `ql_stub_c` trampolines via Cranelift, keeping
+/// their JIT module mapped for the process lifetime.
+pub fn trampolines(stub_translate: usize) -> R<(usize, usize)> {
+    let mut module = make_jit_module(None, &[("ql_stub_translate", stub_translate)])?;
+    let mut ctx = Context::new();
+    let mut fctx = FunctionBuilderContext::new();
+    let tail_sig_def = handler_sig(&module, HANDLER_PARAMS);
+
+    // ql_enter_c(vm, pc, base) -> Status (C ABI -> tail handler call)
+    let mut enter_sig = module.make_signature();
+    enter_sig.params = vec![AbiParam::new(types::I64); HANDLER_PARAMS];
+    enter_sig.returns = vec![AbiParam::new(types::I8)];
+    let enter_id = module.declare_function("ql_enter_c", Linkage::Export, &enter_sig).map_err(|e| e.to_string())?;
+    ctx.func.signature = enter_sig;
+    {
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("enter params".into()) };
+        let h = b.ins().load(types::I64, MemFlagsData::trusted(), pc, 0);
+        let tsig = b.import_signature(tail_sig_def.clone());
+        let call = b.ins().call_indirect(tsig, h, &[vm, pc, base]);
+        let status = b.inst_results(call)[0];
+        b.ins().return_(&[status]);
+        b.seal_all_blocks();
+        b.finalize(module.target_config());
+    }
+    module.define_function(enter_id, &mut ctx).map_err(|e| e.to_string())?;
+    module.clear_context(&mut ctx);
+
+    // ql_stub_c(vm, pc, base) -> Status (tail -> C translate -> tail handler)
+    let mut tr_sig = module.make_signature();
+    tr_sig.params = vec![AbiParam::new(types::I64), AbiParam::new(types::I64)];
+    tr_sig.returns = vec![AbiParam::new(types::I64)];
+    let tr_id = module.declare_function("ql_stub_translate", Linkage::Import, &tr_sig).map_err(|e| e.to_string())?;
+    let stub_id = module.declare_function("ql_stub_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
+    ctx.func.signature = tail_sig_def.clone();
+    {
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let [vm, pc, base] = b.block_params(entry)[..] else { return Err("stub params".into()) };
+        let tr_ref = module.declare_func_in_func(tr_id, b.func);
+        let call = b.ins().call(tr_ref, &[vm, pc]);
+        let new_pc = b.inst_results(call)[0];
+        let h = b.ins().load(types::I64, MemFlagsData::trusted(), new_pc, 0);
+        let tsig = b.import_signature(tail_sig_def);
+        b.ins().return_call_indirect(tsig, h, &[vm, new_pc, base]);
+        b.seal_all_blocks();
+        b.finalize(module.target_config());
+    }
+    module.define_function(stub_id, &mut ctx).map_err(|e| e.to_string())?;
+    module.clear_context(&mut ctx);
+
+    module.finalize_definitions().map_err(|e| e.to_string())?;
+    let enter_addr = module.get_finalized_function(enter_id) as usize;
+    let stub_addr = module.get_finalized_function(stub_id) as usize;
+    std::mem::forget(module);
+    Ok((enter_addr, stub_addr))
 }

@@ -20,7 +20,10 @@ impl Fixed {
     /// Maps `capacity` bytes at `base` (failing if the range is taken) with the first `reserved`
     /// bytes left for the caller's header.
     pub fn map(base: usize, capacity: usize, reserved: usize) -> io::Result<(Fixed, Arc<AtomicUsize>)> {
+        #[cfg(target_os = "linux")]
         let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED_NOREPLACE;
+        #[cfg(not(target_os = "linux"))]
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED;
         let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
         // SAFETY: an anonymous mapping at an address the kernel refuses to take over.
         let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };

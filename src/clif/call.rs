@@ -1,7 +1,7 @@
 //! Primitive uses: a call through the shim's address, and what each kind does with the result.
 
 use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{AbiParam, InstBuilder, SigRef, Value, types};
+use cranelift_codegen::ir::{AbiParam, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
 use crate::clif::cx::{Cx, SLOT_W1};
@@ -42,10 +42,10 @@ impl Cx<'_, '_> {
         Ok(self.call(&name, &items[2..])?.word)
     }
 
-    /// `name(args...)` through its shim; a coded result's payload is read from the slot.
+    /// `name(args...)` through its direct shim symbol; a coded result's payload is read from the slot.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
         let shim = self.host.shim(name).ok_or(format!("{}: prim {name} has no shim", self.op))?;
-        let (addr, coded) = (shim.addr, shim.coded);
+        let coded = shim.coded;
         self.restart()?;
         if self.path.dead {
             let zero = self.iconst(0);
@@ -57,9 +57,8 @@ impl Cx<'_, '_> {
         for &a in args {
             vals.push(self.operand(a)?);
         }
-        let sig = self.shim_sig(vals.len());
-        let callee = self.iconst(addr as i64);
-        let call = self.b.ins().call_indirect(sig, callee, &vals);
+        let fref = self.shim_ref(name, vals.len())?;
+        let call = self.b.ins().call(fref, &vals);
         let word = self.b.inst_results(call)[0];
         let coded = coded.then(|| {
             let slot = self.slot_addr();
@@ -84,6 +83,7 @@ impl Cx<'_, '_> {
     /// Ends the handler with `Status::Error` when the call's code is `ERR`, else continues.
     pub fn check_err(&mut self, code: Value) {
         let (fail, go) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(fail);
         self.branch_eq(code, ERR, fail, go);
         self.b.switch_to_block(fail);
         let status = self.b.ins().iconst(types::I8, self.host.error);
@@ -192,17 +192,18 @@ impl Cx<'_, '_> {
 }
 
 impl Cx<'_, '_> {
-    /// The signature of a shim taking `n` words (the result slot first) and returning one.
-    pub fn shim_sig(&mut self, n: usize) -> SigRef {
-        if let Some(s) = self.sigs.get(&n) {
-            return *s;
+    /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
+    pub fn shim_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
+        if let Some(&f) = self.shim_refs.get(name) {
+            return Ok(f);
         }
         let mut sig = self.module.make_signature();
         sig.params = vec![AbiParam::new(types::I64); n];
         sig.returns = vec![AbiParam::new(types::I64)];
-        let s = self.b.import_signature(sig);
-        self.sigs.insert(n, s);
-        s
+        let id = self.module.declare_function(&format!("ql_shim_{name}"), Linkage::Import, &sig).map_err(|e| e.to_string())?;
+        let f = self.module.declare_func_in_func(id, self.b.func);
+        self.shim_refs.insert(name.to_string(), f);
+        Ok(f)
     }
 
     /// Off the hot path and before any write, restarts the op in its `_full` copy: the code after

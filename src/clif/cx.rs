@@ -69,7 +69,8 @@ pub struct Cx<'a, 'b> {
     /// The cold handlers this one named, and the functions declared for the op so far.
     pub colds: Vec<Cold>,
     pub declared: &'a mut Vec<(String, FuncId)>,
-    pub sigs: HashMap<usize, ir::SigRef>,
+    /// Direct references to host shim symbols declared in this function.
+    pub shim_refs: HashMap<String, ir::FuncRef>,
     /// The handlers' signature, for a dispatch.
     pub handler_sig: ir::SigRef,
     /// The path being printed, for keeping a hot handler free of calls.
