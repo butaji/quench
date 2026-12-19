@@ -358,6 +358,7 @@ fn variants() -> Vec<(Op, Fact)> {
 }
 
 /// The handler word of `op`'s cell: the compiled one, else `release`.
+#[inline]
 pub fn handler_word(op: usize, release: usize) -> usize {
     BODIES.get().map_or(release, |b| b[op])
 }

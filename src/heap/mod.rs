@@ -120,11 +120,13 @@ impl Heap {
         #[cfg(not(feature = "clif"))]
         return self.arena.bytes;
     }
+    #[inline]
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
         let (s, new) = self.strs.intern(&mut self.arena, b);
         self.allocs += new as u64;
         s
     }
+    #[inline]
     pub fn str_value(&mut self, b: &[u8]) -> Value {
         Value::ptr(TAG_STR, self.str(b))
     }
@@ -135,6 +137,7 @@ impl Heap {
         unsafe { (*s).fixed = true };
         s
     }
+    #[inline]
     pub fn table(&mut self, narr: usize, nrec: usize) -> *mut Table {
         let t = Table::make(self, narr, nrec);
         self.allocs += 1;

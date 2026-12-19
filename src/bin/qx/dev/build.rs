@@ -11,10 +11,9 @@ use super::session::root;
 const PACKAGE: &str = "qx";
 /// The binary the programs under measurement run on.
 pub const ENGINE: &str = "quench-exp";
-/// The profile of every loop build (`qx prim`, `qx watch`, `bench/*.sh`): no LTO, incremental, so a
-/// one-line Rust edit rebuilds in seconds. The fat-LTO `release` profile (80-100 s per edit) is for
-/// distribution and official numbers only.
-pub const LOOP_PROFILE: &str = "release-thin";
+/// The profile of every build: the one optimized profile (`[profile.release]` in Cargo.toml), no LTO
+/// and incremental, so a one-line Rust edit rebuilds in about 15 s.
+pub const LOOP_PROFILE: &str = "release";
 
 /// The target directory of the running `qx`, `target/<profile>/qx` under it: the one directory every
 /// build of the crate writes to (the host target; cargo puts no triple in its path).

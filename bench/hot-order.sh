@@ -4,14 +4,13 @@
 #   - functions the AWFY and empty runs execute (callgrind: self Ir > 0), in first-run order;
 #   - named read-only and data symbols the empty run reads (lackey: loads and stores, inside a
 #     symbol's range; the interpreter's dispatch table and the lexer's class table among them).
-# Names carry the crate's build hash, so the profile must be the build that ships: the default is
-# the fat `release` profile (QX_PROFILE overrides it; QX overrides the binary). Names the binary
-# does not define are dropped, so a stale profile is harmless. Regenerate after a change to the
-# code the profile runs: `bench/hot-order.sh`, then rebuild.
+# Names carry the crate's build hash, so the profile must be the build that ships: the `release`
+# profile, the one every build uses (QX overrides the binary). Names the binary does not define are
+# dropped, so a stale profile is harmless. Regenerate after a change to the code the profile runs:
+# `bench/hot-order.sh`, then rebuild.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-export QX_PROFILE=${QX_PROFILE:-release}
 source "$here/lib.sh"
 qx=${QX:-$(bench_bin quench-exp)} || exit 2
 empty=$(mktemp --suffix=.lua)
@@ -56,12 +55,15 @@ awk '$1 == "L" || $1 == "S" || $1 == "M" { split($2, a, ","); print a[1] }' "$tr
        { printf "%016x\n", hex2num(tolower($1)) }' | sort -u > "$accesses"
 # The named data symbols (sized, in the image, not thread-local) that contain an access: a merge of
 # the two sorted lists, in address order.
-awk '$3 ~ /^[rR]$/ && NF == 4 && $1 >= "0000000000200000" { print $1, $2, $4 }' "$syms" > "$sized"
-awk -v accesses="$accesses" '
+awk '$3 ~ /^[rRdD]$/ && NF == 4 && $1 >= "0000000000200000" { print $1, $2, $4 }' "$syms" > "$sized"
+# A position-independent image is loaded by valgrind at 0x108000: its symbols are offsets from there.
+base=0
+readelf -h "$qx" | grep -q 'Type:.*DYN' && base=$((0x108000))
+awk -v accesses="$accesses" -v base="$base" '
   function hex2num(s,  n, i) { n = 0; for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1; return n }
   BEGIN { have = (getline acc < accesses) > 0; acc = have ? hex2num(acc) : 0 }
   {
-    start = hex2num($1); size = hex2num($2)
+    start = hex2num($1) + base; size = hex2num($2)
     while (have && acc < start) { have = (getline a < accesses) > 0; if (have) acc = hex2num(a) }
     if (have && acc < start + size) print $3
   }' "$sized" > "$data"

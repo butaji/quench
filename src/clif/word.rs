@@ -144,7 +144,7 @@ impl Cx<'_, '_> {
                 }
                 // A float is stored as its own f64: its bits are the word.
                 let v = match (head, self.known.unboxed.get(&v)) {
-                    ("store", Some(&f)) => f,
+                    ("store", Some(&f)) if self.b.func.dfg.value_type(f) == types::F64 => f,
                     _ => v,
                 };
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
@@ -215,17 +215,55 @@ impl Cx<'_, '_> {
         if let Some(v) = self.fold_load(head, &vals) {
             return Ok(v);
         }
-        // A float stays an f64: its word's consumers that take the f64 back get it.
+        // A float stays an f64 and an int its i64 payload: their words' consumers that take the
+        // representation back get it (`Known::unboxed`).
+        let raw = |cx: &Self, w: Value, ty| cx.known.unboxed.get(&w).copied().filter(|&v| cx.b.func.dfg.value_type(v) == ty);
+        let shift = 64 - PAYLOAD_BITS as i64;
+        let lift = Some(shift);
         match (head, &vals[..]) {
             ("bits", &[f]) => return Ok(self.boxed(f)),
             ("f64", &[w]) => {
-                if let Some(&f) = self.known.unboxed.get(&w) {
+                if let Some(f) = raw(self, w, types::F64) {
                     return Ok(f);
+                }
+            }
+            // `box-int i`: the box of the payload `as-int` gives back.
+            ("bor", &[p, t]) if self.region.is_some() && self.constant(t) == Some((TAG_INT << PAYLOAD_BITS) as i64) => {
+                if let Some(&i) = self.known.masked.get(&p) {
+                    let i = if self.known.payloads.contains(&i) { i } else { self.payload(i) };
+                    return Ok(self.boxed(i));
+                }
+            }
+            // `as-int w` of a boxed payload: the payload.
+            ("ishl", &[w, s]) if self.constant(s) == lift => {
+                if let Some(i) = raw(self, w, types::I64) {
+                    let t = self.b.ins().ishl_imm_s(i, shift);
+                    self.known.lifted.insert(t, i);
+                    return Ok(t);
+                }
+            }
+            // The payload bits of a boxed payload: the payload's own.
+            ("band", &[w, m]) if self.constant(m) == Some(crate::value::PAYLOAD_MASK as i64) => {
+                if let Some(i) = raw(self, w, types::I64) {
+                    let p = self.b.ins().band_imm_s(i, crate::value::PAYLOAD_MASK as i64);
+                    self.known.masked.insert(p, i);
+                    return Ok(p);
+                }
+            }
+            ("sshr", &[t, s]) if self.constant(s) == lift => {
+                if let Some(&i) = self.known.lifted.get(&t) {
+                    return Ok(i);
                 }
             }
             _ => {}
         }
         let v = self.emit(head, &vals)?;
+        if let ("band", &[i, m]) = (head, &vals[..]) && self.region.is_some() && self.constant(m) == Some(crate::value::PAYLOAD_MASK as i64) {
+            self.known.masked.insert(v, i);
+        }
+        if head == "sshr" && self.constant(vals[1]) == lift {
+            self.known.payloads.insert(v);
+        }
         self.note(head, &vals, v);
         self.note_ptr(head, &vals, v);
         Ok(v)
@@ -361,11 +399,9 @@ impl Cx<'_, '_> {
         }
         // A word of a proven kind carried in its boxed form: the move into the representation its
         // kind gives (an f64, an i64 payload) or back out of it.
-        let int_bits = (TAG_INT << PAYLOAD_BITS) as i64;
         let rep = match (head, vals) {
             ("f64", &[x]) => self.fact(x).and_then(Fact::kind) == Some(Kind::Float),
             ("ishl", &[x, s]) => self.constant(s) == Some(64 - PAYLOAD_BITS as i64) && self.fact(x) == Some(Fact::INT),
-            ("bor", &[_, y]) => self.constant(y) == Some(int_bits),
             _ => false,
         };
         if rep && !vals.iter().any(|v| self.known.tested.contains(v)) {

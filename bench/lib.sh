@@ -1,9 +1,8 @@
 # Sourced by the bench scripts (not run): the one build they share, and the path of what it built.
-#   Profile: QX_PROFILE, default release-thin (no LTO: a one-line Rust edit rebuilds in ~2 s). The
-#     fat-LTO `release` profile takes 80-100 s per edit; set QX_PROFILE=release only for official numbers.
+#   Profile: the one optimized profile, `release` (no LTO: a one-line Rust edit rebuilds in ~15 s).
 #   Paths: cargo's own, from its JSON report of the build, so a script never names a stale file.
 bench_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-bench_profile=${QX_PROFILE:-release-thin}
+bench_profile=release
 
 # bench_built KIND NAME [CARGO ARGS...]: builds the bin or example NAME under the profile (quiet on
 # success, errors shown) and prints the path cargo built.

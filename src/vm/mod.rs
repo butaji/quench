@@ -214,6 +214,7 @@ impl Vm {
         // SAFETY: callers name slots inside the reservation.
         unsafe { self.stack.add(i) }
     }
+    #[inline]
     pub(crate) fn note_written(&mut self, end: *mut Value) {
         self.hwm = self.hwm.max(end);
     }
