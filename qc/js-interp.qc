@@ -289,7 +289,8 @@
         (finally-body (get s 5)))
     (let-values ((ok res) (pcall (fn () (ji-stmts body 1 env ret brk cont ES-UNDEF #f))))
       (if (and (not ok) (es-tbl? res) (not (es-err? res)) (es-nil? (rawget res ES-TAG-KEY)) (not (es-nil? (rawget res "n"))))
-          (fail res))
+          (do (if finally-body (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+              (fail res)))
       (let ((out (if ok
                      res
                      (if catch-body
@@ -423,7 +424,14 @@
           (else (ji-expr-3 tag e env))))
 
 (define (ji-expr-3 tag e env)
-  (cond ((= tag "Yield")
+  (cond ((= tag "Await")
+         (let ((v (ji-expr (get e 2) env)))
+           (if (and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]"))))
+               (cond ((= (rawget v "[[PromiseState]]") "fulfilled") (rawget v "[[PromiseResult]]"))
+                     ((= (rawget v "[[PromiseState]]") "rejected") (fail (es-err-wrap (rawget v "[[PromiseResult]]"))))
+                     (else v))
+               v)))
+        ((= tag "Yield")
            (let ((v (ji-expr (get e 2) env))
                  (gc (ic-lookup env JI-GEN)))
              (if gc
