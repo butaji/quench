@@ -1,13 +1,15 @@
 //! Typed Jones optimality of the default tier: the regions printed for AWFY's hot functions keep
 //! no interpretive residue beyond what the program's own code does (`ql::clif::region::Census`:
-//! compares of tags, nil and shapes, and stores of registers to the frame). The count only shrinks:
+//! compares of tags, nil and shapes, stores of registers to the frame, and representation moves on
+//! words of a proven kind: a proven Float kept as a word, a proven Int's payload taken out or its tag
+//! put back). The count only shrinks:
 //! `RESIDUE` is the most it may be, lowered with each change that removes some, down to 0.
 
 use ql::Vm;
 use ql::clif::region::{Census, census};
 
 /// The most residue the AWFY regions may keep, in total.
-const RESIDUE: usize = 28_580;
+const RESIDUE: usize = 33_399;
 
 const BENCHES: &[&str] = &[
     "bounce", "cd", "deltablue", "havlak", "json", "list", "mandelbrot", "nbody", "permute", "queens", "richards", "sieve", "storage", "towers",
@@ -27,7 +29,7 @@ fn awfy_regions_keep_no_interpretive_residue() {
         ql::vm::clif::settle();
         let now = census();
         let d = now - before;
-        rows.push(format!("{b:<11} tag {:>6} nil {:>6} shape {:>6} store {:>6} total {:>7} | edge {:>6}", d.tag, d.nil, d.shape, d.store, d.total(), d.edge));
+        rows.push(format!("{b:<11} tag {:>6} nil {:>6} shape {:>6} store {:>6} rep {:>6} total {:>7} | edge {:>6}", d.tag, d.nil, d.shape, d.store, d.rep, d.total(), d.edge));
         before = now;
         std::mem::forget(vm);
     }

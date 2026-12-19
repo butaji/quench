@@ -299,12 +299,20 @@
   (cond ((= t "UNF") (sd-unfold e env st))
         ((= t "MEMO") (sd-memo e env st))
         ((= t "PD") (fold (get e 2) (sx-list e 3 env st) st))
-        ((= t "DCALL") (prepend (head (sx (get e 2) env st)) (sx-list e 3 env st)))
+        ((= t "DCALL") (typed-call (head (sx (get e 2) env st)) (sx-list e 3 env st)))
         ((= t "FN") (sd-fn e env st))
         ((= t "FNC") (sd-fnc e env st))
         ((= t "GGET") (sd-gget e env st))
         ((= t "GSET") (code2 "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
+
+; A call of a generic function whose argument has a static kind is its typed function: a JS
+; conversion of a number constant to a string is the number's own (the string dispatch is then
+; never taken).
+(define (typed-call f args)
+  (if (and (= f "es-to-str") (= (len args) 1) (or (= (kind (get args 1)) "int") (= (kind (get args 1)) "float")))
+      (prepend "es-num-to-str" args)
+      (prepend f args)))
 
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
