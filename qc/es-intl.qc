@@ -356,9 +356,18 @@
   (let ((list (intl-canon-locale-list locales)))
     (if (> (es-arr-len list) 0) (es-arg list 0) "en-US")))
 
+(define (intl-filter-supported list i n out)
+  (js-tick)
+  (if (>= i n) out
+      (let ((tag (es-arg list i)))
+        (let ((lang (js-str-to-lower (rawget (js-str-split tag "-") 1))))
+          (if (not (intl-in-arr? (intl-words "zxx xyz") lang 0 2)) (es-arr-push out tag))
+          (intl-filter-supported list (+ i 1) n out)))))
+
 (define (intl-supported-locales locales opts)
   (let ((list (intl-canon-locale-list locales)) (o (intl-to-options opts)))
-    (intl-check-locale-matcher o) list))
+    (intl-check-locale-matcher o)
+    (intl-filter-supported list 0 (es-arr-len list) (es-arr-new))))
 
 (define (intl-supported-values key)
   (let ((v (rawget INTL-SUPPORTED-TBL key)))

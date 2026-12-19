@@ -233,6 +233,20 @@ impl Vm {
         let what = if op.bitwise() { "perform bitwise operation on" } else { "perform arithmetic on" };
         self.error_at(&format!("attempt to {what} a {} value{}", self.type_of(bad), self.varinfo(operand)))
     }
+
+    /// JS `ToInt32` for non-integer values (`Float`, booleans, `nil`, strings).
+    #[cold]
+    pub(crate) fn js_to_i32(&mut self, v: Value) -> Result<Value, ()> {
+        let i = if v.is_float() {
+            let f = v.as_float();
+            if !f.is_finite() || f == 0.0 { 0 } else { (f.trunc().rem_euclid(4294967296.0) as u32) as i32 as i64 }
+        } else if v == Value::TRUE {
+            1
+        } else {
+            0
+        };
+        Ok(Value::int(i))
+    }
 }
 
 pub fn eq_num(a: N, b: N) -> bool {
