@@ -194,6 +194,7 @@ impl<'a, 'b> Cx<'a, 'b> {
             "k" => self.fixed_word(self.konst_at),
             "i" => self.immediate(items)?,
             "n" => self.field(items, false)?,
+            "z" => self.field(items, true)?,
             "s" => self.cell_addr(self.host.layout.site),
             "j" => self.fixed_word(self.host.layout.head),
             "t" => {

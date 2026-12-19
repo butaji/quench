@@ -27,16 +27,19 @@
 
 ; (defprim NAME KIND PATH COST BODY) and (defword (NAME PARAM...) EXPR), the latter as
 ; (fn (PARAM...) EXPR): a record of "prims" (bodies), "kinds" and "words" by name.
-(define (defs-of forms) (defs-from forms 1 (table) (table) (table)))
-(define (defs-from forms i prims kinds words)
+(define (defs-of forms) (defs-from forms 1 (table) (table) (table) (table)))
+(define (defs-from forms i prims kinds words laws)
   (if (> i (len forms))
-      (assoc (assoc (assoc (table) "prims" prims) "kinds" kinds) "words" words)
+      (assoc (assoc (assoc (assoc (table) "prims" prims) "kinds" kinds) "words" words) "laws" laws)
       (let ((f (get forms i)) (next (+ i 1)))
         (cond ((and (= (head f) "defprim") (= (len f) 6))
-               (defs-from forms next (assoc prims (get f 2) (get f 6)) (assoc kinds (get f 2) (get f 3)) words))
+               (defs-from forms next (assoc prims (get f 2) (get f 6)) (assoc kinds (get f 2) (get f 3)) words laws))
               ((= (head f) "defword")
-               (defs-from forms next prims kinds (assoc words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3)))))
-              (else (defs-from forms next prims kinds words))))))
+               (defs-from forms next prims kinds (assoc words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3))) laws))
+              ((= (head f) "deflaw")
+               (let ((name (get (get f 2) 1)))
+                 (defs-from forms next prims kinds words (assoc laws name (conj (or (get laws name) (list)) (list (tail-from (get f 2) 2) (get f 3)))))))
+              (else (defs-from forms next prims kinds words laws))))))
 
 (define (body-of d name) (get (get d "prims") name))
 (define (kind-of d name) (get (get d "kinds") name))
@@ -101,7 +104,9 @@
   (cond ((not (pair? e)) e)
         ((= (head e) "case") (expand d (case-arm e 3)))
         ((= (head e) "bind") (graft (expand d (get (get e 2) 2)) (get (get e 2) 1) (expand d (get e 3))))
-        ((word? d (head e)) (apply-fn d (get (get d "words") (head e)) (map-list (fn (x) (expand d x)) (tail-from e 2))))
+        ((word? d (head e))
+         (let ((args (map-list (fn (x) (expand d x)) (tail-from e 2))))
+           (or (lawful d (head e) args) (apply-fn d (get (get d "words") (head e)) args))))
         (else (fold (map-list (fn (x) (expand d x)) e)))))
 ; An opt expression E with each answer `(some V)` in tail position replaced by BODY with NAME
 ; bound to V: `(bind (NAME E) BODY)`, the composition of two guards.
@@ -117,6 +122,28 @@
 (define (case-arm e i)
   (let ((arm (get e i)))
     (if (or (= (get arm 1) "else") (= (get arm 1) (get e 2))) (get arm 2) (case-arm e (+ i 1)))))
+
+; ---- laws: what a word is of operands whose form is known ----
+
+; (deflaw (WORD PATTERN...) RESULT): WORD of operands matching the PATTERNs (a symbol matches any
+; operand, a leaf `(KIND X)` a leaf of that kind) is RESULT, expanded, its symbols bound.
+(define (lawful d name args) (law-from d (or (get (get d "laws") name) (list)) args 1))
+(define (law-from d laws args i)
+  (if (> i (len laws)) nil
+      (let ((env (match-all (get (get laws i) 1) args 1 (table))))
+        (if env (expand d (instantiate (get (get laws i) 2) env)) (law-from d laws args (+ i 1))))))
+(define (match-all pats args i env)
+  (cond ((not env) nil)
+        ((> i (len pats)) env)
+        (else (match-all pats args (+ i 1) (match (get pats i) (get args i) env)))))
+(define (match pat arg env)
+  (cond ((not (pair? pat)) (assoc env pat arg))
+        ((and (pair? arg) (= (len pat) (len arg)) (= (head pat) (head arg))) (match-all pat arg 2 env))
+        (else nil)))
+(define (instantiate e env)
+  (cond ((pair? e) (map-list (fn (x) (instantiate x env)) e))
+        ((and (= (kind e) "string") (not (= (get env e) nil))) (get env e))
+        (else e)))
 
 ; ---- constants fold: a machine form of integers is its value ----
 
@@ -145,6 +172,9 @@
 (define (fold e)
   (let ((h (head e)) (f (get folds (head e))))
     (cond ((and (= h "if") (int? (get e 2))) (if (= (get e 2) 0) (get e 4) (get e 3)))
+          ; One constant named twice: equal.
+          ((and (or (= h "eq") (= h "ne")) (= (kind (get e 2)) "string") (= (get e 2) (get e 3)))
+           (if (= h "eq") 1 0))
           ((and f (int? (get e 2)) (or (= (len e) 2) (int? (get e 3)))) (or (f (get e 2) (get e 3)) e))
           (else (or (decided e (get e 2) (get e 3)) (decided e (get e 3) (get e 2)) e)))))
 
