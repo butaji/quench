@@ -1778,6 +1778,10 @@
 
 (define (es-global-set name val)
   (let ((g (rawget ES-R "global")))
+    (let ((descs (rawget g ES-DESCS-KEY)))
+      (let ((d (if (es-nil? descs) nil (rawget descs name))))
+        (when (and (not (es-nil? d)) (not (es-desc-is-accessor? d)))
+          (rawset d "value" val))))
     (rawset g name val)
     val))
 
@@ -2526,7 +2530,8 @@
       (es-def-method SymbolCtor "keyFor"
         (fn (this args)
           (let ((sym (es-arg args 0)) (reg (rawget ES-R "sym-reg")))
-            (if (or (not (es-sym? sym)) (es-nil? reg)) ES-UNDEF (es-sym-key-for reg sym nil)))) 1))
+            (unless (es-sym? sym) (es-throw-type-error "Symbol.keyFor requires a symbol"))
+            (if (es-nil? reg) ES-UNDEF (es-sym-key-for reg sym nil)))) 1))
 
     ; ---- Error & subclasses ----
     (es-def-non-enum err-proto "name" "Error")
@@ -2604,7 +2609,7 @@
       (es-def-method M "round"
         (fn (this args)
           (let ((x (es-to-num (es-arg args 0))))
-            (cond ((or (es-nan? x) (not (js-float-is-finite x)) (= x 0)) x)
+            (cond ((or (es-nan? x) (not (js-float-is-finite x)) (= x 0) (= (ES-MATH-FLOOR x) x)) x)
                   ((and (< x 0) (>= x -0.5)) (* 0.0 -1.0))
                   ((and (> x 0) (< x 0.5)) 0.0)
                   (else (ES-MATH-FLOOR (+ x 0.5)))))) 1)

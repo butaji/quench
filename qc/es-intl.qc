@@ -2022,16 +2022,16 @@
             (rawset segs "[[Granularity]]" (rawget this "[[Granularity]]"))
             (es-def-method segs "containing"
               (fn (t a)
-                (let ((str (rawget t "[[SegmenterString]]")) (raw-i (es-arg a 0)))
-                  (if (es-undef? raw-i) ES-UNDEF
-                      (let ((idx (es-to-int-or-inf raw-i)))
-                        (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
-                            (let ((r (es-obj-new)) (g (rawget t "[[Granularity]]")))
-                              (rawset r "segment" (if (= g "sentence") str (js-str-slice str idx (+ idx 1))))
-                              (rawset r "index" (if (= g "sentence") 0 idx)) (rawset r "input" str)
-                              (if (= g "word")
-                                  (rawset r "isWordLike" (intl-is-alnum (js-str-char-code-at str idx))))
-                              r)))))) 1)
+                (when (or (not (es-obj? t)) (es-nil? (rawget t "[[SegmenterString]]")))
+                  (es-throw-type-error "Method called on incompatible receiver; expected Segments"))
+                (let ((str (rawget t "[[SegmenterString]]")) (idx (es-to-int-or-inf (es-arg a 0))))
+                  (if (or (< idx 0) (>= idx (js-str-len str))) ES-UNDEF
+                      (let ((r (es-obj-new)) (g (rawget t "[[Granularity]]")))
+                        (rawset r "segment" (if (= g "sentence") str (js-str-slice str idx (+ idx 1))))
+                        (rawset r "index" (if (= g "sentence") 0 idx)) (rawset r "input" str)
+                        (when (= g "word")
+                          (rawset r "isWordLike" (intl-is-alnum (js-str-char-code-at str idx))))
+                        r)))) 1)
             (intl-def-data-desc segs (es-well-known-sym "iterator")
               (es-fn-wrap-native (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0 (rawget t "[[Granularity]]"))) "[Symbol.iterator]" 0)
               #t #f #t)

@@ -1558,7 +1558,7 @@
                   (js-tick)
                   (let ((key (es-arg keys (cell-get i))))
                     (cell-set! i (+ (cell-get i) 1))
-                    (if (ji-has-prop obj key)
+                    (if (if (es-object-or-fn? obj) (ji-has-prop obj key) #t)
                         (with-break (fn (c)
                           (rawset cbox "c" c)
                           (ji-last-reset)
@@ -1715,10 +1715,15 @@
 
 (define (ji-try-fin finally-body env ret brk cont is-unwind)
   (if finally-body
-      (let-values ((fok fres) (pcall (fn () (ji-last-reset) (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))))
-        (if (and (or is-unwind (and (not fok) (ji-is-control-unwind? fres))) (not (rawget JI-LAST-BOX "has")))
-            (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
-        (if (not fok) (fail fres)))
+      (let ((ph (rawget JI-LAST-BOX "has")) (pv (rawget JI-LAST-BOX "v")))
+        (let-values ((fok fres) (pcall (fn () (ji-last-reset) (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))))
+          (if fok
+              (if (and is-unwind (not ph))
+                  (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF))
+                  (do (rawset JI-LAST-BOX "has" ph) (rawset JI-LAST-BOX "v" pv)))
+              (if (and (ji-is-control-unwind? fres) (not (rawget JI-LAST-BOX "has")))
+                  (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF))))
+          (if (not fok) (fail fres))))
       (if (and is-unwind (not (rawget JI-LAST-BOX "has")))
           (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))))
 
