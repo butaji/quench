@@ -195,6 +195,14 @@ impl Table {
     pub fn die(&mut self) {
         self.take_watchers().into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(Dep::invalidate);
     }
+    /// Drops the dependents that point into the code of prototypes being freed (`dead`: sorted
+    /// address ranges, see `Dep::in_code`): their cells never run again.
+    pub fn forget_code(&mut self, dead: &[(usize, usize)]) {
+        if self.watched() {
+            // SAFETY: a watcher list is a live box of this table's.
+            unsafe { (*self.watchers).retain(|d| !d.in_code(dead)) };
+        }
+    }
     pub fn watch(&mut self, d: Dep) {
         if !self.watched() {
             self.watchers = Box::into_raw(Box::default());

@@ -3,7 +3,6 @@
 //! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
 use super::arith::{self, N, Order};
-use super::fun::Fun;
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
@@ -13,9 +12,7 @@ use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 impl Vm {
     /// The main chunk of `proto`: a closure (any upvalues it declares start closed, nil).
     pub fn load(&mut self, proto: Box<Proto>) -> Value {
-        let funs = &mut self.funs;
-        let f = Fun::load(proto, &mut |f| funs.push(f));
-        // SAFETY: just loaded.
+        let f = self.heap.load_fun(proto);
         // SAFETY: just loaded.
         let upvals = unsafe { &(*f).upvals };
         let n = upvals.len();

@@ -1,5 +1,6 @@
 //! Mark and sweep. The VM marks its roots (`Vm::collect`) with `Marker::value`, `drain` traces
-//! everything reachable, and `Heap::sweep` frees the rest.
+//! everything reachable, and `Heap::sweep` frees the rest. A closure reaches its prototype (`Fun`),
+//! which reaches its constants and nested prototypes.
 
 use super::Heap;
 use super::arena::Arena;
@@ -7,12 +8,15 @@ use super::func::{BigInt, Func, UpVal};
 use super::str::Str;
 use super::table::Table;
 use crate::vm::depend::Dep;
+use crate::vm::fun::Fun;
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 /// The gray objects: marked, their references not yet traced.
 #[derive(Default)]
 pub struct Marker {
     gray: Vec<Value>,
+    /// Marked prototypes whose constants and nested prototypes are not yet traced.
+    funs: Vec<*const Fun>,
 }
 
 impl Marker {
@@ -49,17 +53,40 @@ impl Marker {
             self.value(*(*u).v);
         }
     }
+    /// Marks prototype `f` (null for a native) and, the first time, queues it for `drain` to trace.
+    fn fun(&mut self, f: *const Fun) {
+        if f.is_null() {
+            return;
+        }
+        // SAFETY: a closure's prototype is live: it is freed only when unmarked, and the sweep
+        // clears the marks of the live ones.
+        let m = unsafe { &mut *f.cast_mut() };
+        if !m.marked {
+            m.marked = true;
+            self.funs.push(f);
+        }
+    }
     /// Traces until nothing gray is left.
     pub fn drain(&mut self) {
-        while let Some(v) = self.gray.pop() {
-            // SAFETY: gray objects are live.
-            unsafe {
-                if v.is(TAG_TABLE) {
-                    self.table(&*v.as_ptr::<Table>());
-                } else {
-                    let f = &*v.as_ptr::<Func>();
-                    f.upvals().iter().for_each(|&u| self.upval(u));
+        loop {
+            if let Some(f) = self.funs.pop() {
+                // SAFETY: a marked prototype is live.
+                let f = unsafe { &*f };
+                self.values(&f.consts);
+                f.protos.iter().for_each(|&p| self.fun(p));
+            } else if let Some(v) = self.gray.pop() {
+                // SAFETY: gray objects are live.
+                unsafe {
+                    if v.is(TAG_TABLE) {
+                        self.table(&*v.as_ptr::<Table>());
+                    } else {
+                        let f = &*v.as_ptr::<Func>();
+                        self.fun(f.fun);
+                        f.upvals().iter().for_each(|&u| self.upval(u));
+                    }
                 }
+            } else {
+                break;
             }
         }
     }
@@ -87,12 +114,25 @@ impl Heap {
     /// Frees every unmarked object, clears the marks and sets the next threshold.
     pub fn sweep(&mut self) {
         let a = &mut self.arena;
+        // The code of the prototypes about to be freed, by address: no table may keep a dependent
+        // in it once it is freed. Tables are swept before the prototypes for this reason.
+        // SAFETY: the marks are as `Marker` left them; the prototypes are live.
+        let mut dead: Vec<(usize, usize)> = self.funs.iter().filter(|&&f| unsafe { !(*f).marked }).map(|&f| unsafe { (*f).code_range() }).collect();
+        dead.sort_unstable();
         self.strs.sweep(a);
         // SAFETY: the lists hold live objects; each freed object leaves its list.
         unsafe {
-            self.tables.retain(|t| std::mem::take(&mut (*t).marked) || {
+            self.tables.retain(|t| {
+                if std::mem::take(&mut (*t).marked) {
+                    (*t).forget_code(&dead);
+                    return true;
+                }
                 (*t).die();
                 Table::free(t, a);
+                false
+            });
+            self.funs.retain(|&f| std::mem::take(&mut (*f).marked) || {
+                drop(Box::from_raw(f));
                 false
             });
             self.funcs.retain(|f| std::mem::take(&mut (*f).marked) || {

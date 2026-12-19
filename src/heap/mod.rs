@@ -1,5 +1,6 @@
 //! The heap: non-moving objects carved from one arena (`arena`), each kind in its own list,
-//! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`).
+//! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`). The loaded
+//! prototypes (`Fun`) are the heap's too, boxed, and live while something reaches them.
 
 pub mod arena;
 pub mod func;
@@ -21,6 +22,7 @@ use table::Table;
 
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 use crate::vm::NativeFn;
+use crate::proto::Proto;
 use crate::vm::fun::Fun;
 
 pub struct Heap {
@@ -32,6 +34,8 @@ pub struct Heap {
     pub funcs: ObjList<Func>,
     pub upvals: ObjList<UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
+    /// Every loaded prototype, nested ones too: each is freed by the sweep once unmarked.
+    pub funs: Vec<*mut Fun>,
     /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
     pub allocs: u64,
     /// A collection is due when the arena's bytes pass this.
@@ -59,6 +63,7 @@ impl Heap {
             funcs: ObjList::new(),
             upvals: ObjList::new(),
             bigints: HashMap::new(),
+            funs: Vec::new(),
             allocs: 0,
             threshold: GC_MIN,
         }
@@ -111,6 +116,10 @@ impl Heap {
     pub fn func_value(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Value {
         Value::ptr(TAG_FUNC, self.func(fun, native, nup))
     }
+    /// Loads prototype `p` and its nested ones; the heap owns the made `Fun`s.
+    pub fn load_fun(&mut self, p: Box<Proto>) -> *mut Fun {
+        Fun::load(p, &mut self.funs)
+    }
     pub fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
         let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
         self.allocs += 1;
@@ -143,6 +152,7 @@ impl Drop for Heap {
             self.funcs.iter().for_each(|p| a.free(p.cast(), Func::size((*p).nup())));
             self.upvals.iter().for_each(|p| a.unbox(p));
             self.bigints.values().for_each(|&p| a.unbox(p));
+            self.funs.iter().for_each(|&f| drop(Box::from_raw(f)));
         }
         self.strs.free_all(a);
     }
