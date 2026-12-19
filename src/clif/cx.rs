@@ -220,6 +220,8 @@ pub struct Temp {
 pub struct Region<'a> {
     pub versions: &'a RefCell<Versions>,
     pub addr: u64,
+    /// The region's function: its address is the handler word of each cell still in the region.
+    pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a HashMap<u64, Regs>,
 }

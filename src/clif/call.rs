@@ -198,6 +198,9 @@ impl Cx<'_, '_> {
             self.b.ins().jump(to, &[]);
             return;
         }
+        if base == self.base && let Some(addr) = self.constant(pc) && self.enter_held(addr as u64, base) {
+            return;
+        }
         if self.region.is_some()
             && base == self.base
             && let Some(ch) = self.known.choices.get(&pc).copied()
@@ -229,8 +232,10 @@ impl Cx<'_, '_> {
                     self.b.ins().brif(cond, then, &[], other, &[]);
                 }
                 Route::Tail(addr) => {
-                    let pc = self.iconst(addr as i64);
-                    self.tail_call(pc, base);
+                    if !self.enter_held(addr, base) {
+                        let pc = self.iconst(addr as i64);
+                        self.tail_call(pc, base);
+                    }
                 }
                 Route::Dyn(pc) => self.tail_call(pc, base),
             }
@@ -272,9 +277,46 @@ impl Cx<'_, '_> {
             self.b.ins().jump(to, &[]);
             return;
         }
+        if self.region.is_some() && self.enter_held(self.region_addr(self.words), self.base) {
+            return;
+        }
         let handler = self.word_at(self.words);
         let next = self.cell_addr(self.words);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
+    }
+
+    /// Continues at the region's revertible cell `addr` (region mode, the region's base): its own
+    /// Block while its handler word is still the region's (no revert or variant since), else its
+    /// handler. False when `addr` is no such cell; nothing is printed then.
+    fn enter_held(&mut self, addr: u64, base: Value) -> bool {
+        let Some(r) = self.region else { return false };
+        let own = {
+            let v = r.versions.borrow();
+            if v.made.contains_key(&addr) {
+                return false;
+            }
+            match v.blocks.get(&(addr, Env::new())) {
+                Some(&b) => b,
+                None => return false,
+            }
+        };
+        let fref = match self.shim_refs.get("#region") {
+            Some(&f) => f,
+            None => {
+                let f = self.module.declare_func_in_func(r.entry, self.b.func);
+                self.shim_refs.insert("#region".to_string(), f);
+                f
+            }
+        };
+        let pc = self.iconst(addr as i64);
+        let handler = self.load(pc, 0);
+        let region = self.b.ins().func_addr(types::I64, fref);
+        let held = self.b.ins().icmp(IntCC::Equal, handler, region);
+        let away = self.b.create_block();
+        self.b.ins().brif(held, own, &[], away, &[]);
+        self.b.switch_to_block(away);
+        self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
+        true
     }
 
     /// The address of the cell `words` on from this one (region mode).
