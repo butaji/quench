@@ -132,7 +132,13 @@ impl<'f> Emit<'f> {
             let Some(("kind", &[e])) = self.src.form(k) else { continue };
             let Some(name) = self.string_literal(s).and_then(|s| KIND_NAMES.iter().find(|(lit, _)| lit.as_bytes() == s)) else { continue };
             let v = self.expr(e, false)?;
-            return Ok(Some(call(&["crate", "qc", "vm_heap", "kind_is"], [v, t().path(&["crate", "vm", "Name", name.1])])));
+            let (stmts, n) = self.anf(vec![v]);
+            let x = n[0].clone();
+            let test = match kind_tags(name.0, &x) {
+                Some(test) => test,
+                None => call(&["crate", "qc", "vm_heap", "kind_is"], [x, t().path(&["crate", "vm", "Name", name.1])]),
+            };
+            return Ok(Some(block(stmts, test)));
         }
         Ok(None)
     }
@@ -278,6 +284,23 @@ impl<'f> Emit<'f> {
         }
         block(crate::tokens::let_("r_", call_code).add(call(&["rt", "one"], [res()])).p(";"), ident("r_"))
     }
+}
+
+/// The test that value `x` is of kind `kind` as its tags say (`vm_heap::kind`), with no call: a
+/// table is a Block too. `None` for a kind with no tags of its own.
+fn kind_tags(kind: &str, x: &T) -> Option<T> {
+    let tag = |name: &str| x.clone().p(".").id("is").paren(t().path(&["crate", "value", name]));
+    let int = x.clone().p(".").id("is_int").paren(t());
+    Some(match kind {
+        "int" => t().paren(int.p("||").add(tag("TAG_BIGINT"))),
+        "float" => x.clone().p(".").id("is_float").paren(t()),
+        "string" => tag("TAG_STR"),
+        "table" => t().paren(tag("TAG_TABLE").p("||").add(tag("TAG_BLOCK"))),
+        "function" => tag("TAG_FUNC"),
+        "nil" => x.clone().p(".").id("is_nil").paren(t()),
+        "boolean" => t().paren(x.clone().p("==").add(value("TRUE")).p("||").add(x.clone().p("==").add(value("FALSE")))),
+        _ => return None,
+    })
 }
 
 /// `&k.res`: the program's multiple values.
