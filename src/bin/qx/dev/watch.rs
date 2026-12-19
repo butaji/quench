@@ -9,7 +9,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::build::rebuild_self;
+use super::build::{loop_qx, rebuild_self};
 use super::laws::report_matching;
 use super::quench::{bootstrap, build, out_path};
 use super::session::{LUA_SOURCES, root};
@@ -120,14 +120,18 @@ fn selects(pattern: &str, law: &str) -> bool {
 
 /// Rebuilds `qx` and the bootstrap, then replaces this process with the new `qx`, which runs the
 /// rest of the round. Returns only when the rebuild failed (after its line).
-fn rustc(args: &[String], changes: &[String], exe: &Path) {
+fn rustc(args: &[String], changes: &[String]) {
     let start = Instant::now();
     if let Err(e) = rebuild_self() {
         let first = e.lines().find(|l| l.starts_with("error")).unwrap_or("rustc failed");
         return println!("rustc failed in {} ms: {first}", start.elapsed().as_millis());
     }
     println!("rustc {} ms", start.elapsed().as_millis());
-    let e = std::process::Command::new(exe).arg("watch").args(args).arg(BUILT).args(changes).exec();
+    let next = match loop_qx() {
+        Ok(p) => p,
+        Err(e) => return println!("qx: {e}"),
+    };
+    let e = std::process::Command::new(next).arg("watch").args(args).arg(BUILT).args(changes).exec();
     println!("qx: {e}");
 }
 
@@ -144,11 +148,11 @@ fn image(out: &Path) -> bool {
 
 /// One round over `changes` (rustc already run when `built`): the steps they need, then the
 /// laws they affect.
-fn round(args: &[String], out: &Path, exe: &Path, changes: &[String], built: bool) {
+fn round(args: &[String], out: &Path, changes: &[String], built: bool) {
     let deps = compiled_in();
     let need = changes.iter().map(|p| need(p, &deps)).max().unwrap_or(Need::Nothing);
     if need == Need::Rustc && !built {
-        return rustc(args, changes, exe);
+        return rustc(args, changes);
     }
     if need >= Need::Image && !image(out) {
         return;
@@ -166,17 +170,16 @@ pub fn command(args: &[String]) -> Result<(), String> {
         Some(i) => (&args[..i], Some(&args[i + 1..])),
         None => (args, None),
     };
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let out = out_path(args);
     let mut seen = snapshot();
     let all: Vec<String> = changed(&Vec::new(), &seen);
-    round(args, &out, &exe, built.unwrap_or(&all), built.is_some());
+    round(args, &out, built.unwrap_or(&all), built.is_some());
     loop {
         std::thread::sleep(POLL);
         let now = snapshot();
         let changes = changed(&seen, &now);
         if !changes.is_empty() {
-            round(args, &out, &exe, &changes, false);
+            round(args, &out, &changes, false);
             seen = now;
         }
     }

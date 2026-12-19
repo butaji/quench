@@ -7,10 +7,12 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-qx=${QX:-$root/target/x86_64-unknown-linux-musl/release/quench-exp}
+source "$here/lib.sh"
+if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
+qx=${QX:-$(bench_bin quench-exp)}
 
 if [[ ! -x $qx ]]; then
-  echo "no quench-exp binary at $qx (build: RUSTC_BOOTSTRAP=1 cargo build --release)"
+  echo "no quench-exp binary at $qx (QX overrides it; the default is built by bench/lib.sh)"
   exit 2
 fi
 

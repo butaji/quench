@@ -132,6 +132,14 @@ impl Vm {
     pub fn set_string_metatable(&mut self, m: Value) {
         self.string_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
+    /// The metatable of every function (optional; used by JS for function properties).
+    pub fn set_func_metatable(&mut self, m: Value) {
+        self.func_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
+    }
+    /// The metatable of every number (optional; used by JS for Number.prototype methods).
+    pub fn set_num_metatable(&mut self, m: Value) {
+        self.num_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
+    }
     /// Metafield `name` of `v`'s metatable (nil if none).
     pub fn metafield(&mut self, v: Value, name: &str) -> Value {
         let m = self.metatable(v);
