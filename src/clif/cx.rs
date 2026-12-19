@@ -84,11 +84,9 @@ impl Known {
         self.holds.clear();
     }
 
-    /// A store into a table's slots array: no register or header changes, so the shapes stand;
-    /// the kinds are cleared as any store clears them.
-    pub fn wrote_slot(&mut self) {
-        self.env.retain(|_, r| matches!(r, Reg::Table(_)));
-    }
+    /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
+    /// (`base[r]`) and table headers (`shape`), so proven kinds, shapes, and held words stand.
+    pub fn wrote_slot(&mut self) {}
 }
 
 /// The path state of a join: what both paths agree on, over `base`'s facts.

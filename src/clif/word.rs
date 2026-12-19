@@ -341,6 +341,7 @@ impl Cx<'_, '_> {
     fn note_shapes(&mut self, head: &str, vals: &[Value], v: Value) {
         let shape_at = self.host.konst("crate::heap::table::layout::SHAPE");
         let slots_at = self.host.konst("crate::heap::table::layout::SLOTS");
+        let arr_at = self.host.konst("crate::heap::table::layout::ARR");
         let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
         let k = &mut self.known;
         match (head, vals) {
@@ -348,7 +349,7 @@ impl Cx<'_, '_> {
                 if let (Some(off), Some(t)) = (consts[1], k.ands.get(&x).map(|a| a[0])) {
                     if Some(off as u64) == shape_at {
                         k.shape_addr.insert(v, t);
-                    } else if Some(off as u64) == slots_at {
+                    } else if Some(off as u64) == slots_at || Some(off as u64) == arr_at {
                         k.slots_addr.insert(v);
                     }
                 }
