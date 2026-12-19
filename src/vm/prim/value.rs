@@ -1,6 +1,6 @@
 //! Value prims: arithmetic, comparison, truth, and the control choices a Block ends in.
 
-use crate::value::{CANON_NAN, TAG_STR, Value};
+use crate::value::{CANON_NAN, TAG_STR, TAG_TABLE, Value};
 use crate::vm::arith::{Arith, Order, float_arith};
 
 /// A value as it is (a register or constant moved).
@@ -92,12 +92,13 @@ pub(crate) fn arith_float(op: Arith, x: Value, k: Value) -> Option<Value> {
     Some(Value::float(float_arith(op, a, k.as_float())))
 }
 
-/// Equality decided without metamethods or number conversion, when it can be.
+/// Equality decided without metamethods or number conversion, when it can be: unequal words are
+/// unequal values but for two numbers or two tables.
 #[inline(always)]
 pub(crate) fn eq(x: Value, y: Value) -> Option<bool> {
     if x.0 == y.0 {
         Some(x.0 != CANON_NAN)
-    } else if Value::both_int(x, y) || x.is(TAG_STR) || y.is(TAG_STR) {
+    } else if Value::both_int(x, y) || x.is(TAG_STR) || y.is(TAG_STR) || x.is(TAG_TABLE) != y.is(TAG_TABLE) {
         Some(false)
     } else {
         None

@@ -24,8 +24,10 @@
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
 ;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
-;   fill (address, count >= 1, word: the word stored to count words from the address)
-;   let if case some none; constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
+;   fill (address, count, word: the word stored to count words from the address)
+;   copy (to, from, count: count words copied forward)
+;   let if case some none, (bind (NAME OPT) BODY): BODY with NAME bound to OPT's some, else none
+;   constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
 ; It mirrors the Rust function exactly, a None being the op's slow path.
 
 ; ---- the value layout (value.rs names every bit) ----
@@ -141,7 +143,12 @@
 (defprim eq opt prim::eq 12
   (fn (x y)
     (if (eq x y) (some (word (ne x crate::value::CANON_NAN)))
-        (if (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR))) (some 0) (none)))))
+        ; Unequal words are unequal values but for two numbers (an integer and a float, -0 and 0)
+        ; or two tables (__eq): decided when both are integers, either is a string, or one only
+        ; is a table.
+        (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
+                (ne (is-table x) (is-table y)))
+            (some 0) (none)))))
 (defprim raw-eq val raw_eq 12)
 (defprim same? test prim::same 1 (fn (x y) (eq x y)))
 (defprim order opt prim::order 11
@@ -242,8 +249,14 @@
 
 ; Frame data: upvalues, closures, varargs.
 (defprim nil-fill act prim::nil_fill 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
-(defprim upval-get val prim::upval_get 5)
-(defprim upval-set act prim::upval_set 5)
+; ---- upvalues: the running closure sits just below the frame's base (vm/frame.rs), its upvalue
+; pointers just after its header (heap/func.rs) ----
+(defword (closure-of base) (address (load (isub base (size-of crate::value::Value)))))
+(defword (upval-var base n)
+  (load (iadd (load (iadd (iadd (closure-of base) (size-of crate::heap::func::Func)) (imul n (size-of usize))))
+              (offset-of crate::heap::func::UpVal v))))
+(defprim upval-get val prim::upval_get 5 (fn (base n) (load (upval-var base n))))
+(defprim upval-set act prim::upval_set 5 (fn (base n v) (store (upval-var base n) v)))
 (defprim closure val Vm::make_closure 60)
 (defprim vararg try-act Vm::vararg 20)
 (defprim close act Vm::close_upvals 12)
@@ -256,16 +269,19 @@
 (defword (ci-ret ci) (iadd ci (offset-of crate::vm::frame::Ci ret)))
 (defword (ci-want ci) (iadd ci (offset-of crate::vm::frame::Ci want)))
 (defword (ci-nvar ci) (iadd ci (offset-of crate::vm::frame::Ci nvar)))
+(defword (vm-open-top vm) (load (iadd vm (offset-of crate::vm::Vm open_top))))
+(defword (vm-hwm vm) (load (iadd vm (offset-of crate::vm::Vm hwm))))
 (defword (fun-params fun) (load (iadd fun (offset-of crate::vm::fun::Fun params))))
 (defword (fun-fixed fun) (load (iadd fun (offset-of crate::vm::fun::Fun fixed))))
 (defword (fun-regs fun) (load (iadd fun (offset-of crate::vm::fun::Fun regs))))
 (defword (fun-entry fun) (load (iadd fun (offset-of crate::vm::fun::Fun entry))))
-(defprim lua-callee opt prim::lua_callee 4
-  (fn (f)
-    (if (is-tag f crate::value::TAG_FUNC)
-        (let (fp (address f))
-          (if (eq (load (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
-        (none))))
+; A Lua closure (not a native function): its object.
+(defword (lua-closure f)
+  (if (is-tag f crate::value::TAG_FUNC)
+      (let (fp (address f))
+        (if (eq (load (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
+      (none)))
+(defprim lua-callee opt prim::lua_callee 4 (fn (f) (lua-closure f)))
 (defprim count val prim::count 1 (fn (b) (isub b 1)))
 (defprim open-count val Vm::open_count 4)
 (defprim want val prim::want 1 (fn (c) (isub c 1)))
@@ -275,7 +291,7 @@
     (let (fun (load (iadd fp (offset-of crate::heap::func::Func fun))))
       (let (base (item func 1))
         (if (or (or (ult nargs (fun-params fun)) (ugt nargs (fun-fixed fun)))
-                (ugt (item base (fun-regs fun)) (load (iadd vm (offset-of crate::vm::Vm hwm)))))
+                (ugt (item base (fun-regs fun)) (vm-hwm vm)))
             (none)
             (let (ci (load (vm-ci vm)))
               (let (up (iadd ci (size-of crate::vm::frame::Ci)))
@@ -291,7 +307,22 @@
 (defprim push-lua frame Vm::call_lua 60)
 (defprim func-of val prim::func_of 1 (fn (f) (address f)))
 (defprim invoke frame Vm::invoke 30)
-(defprim tail-lua opt Vm::tail_lua 50)
+; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
+; or variable arguments, that fits: the callee and its arguments move down over the frame (a
+; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.
+(defprim tail-lua opt Vm::tail_lua 50
+  (fn (vm base func nargs)
+    (bind (fp (lua-closure (load func)))
+      (let (ci (load (vm-ci vm)))
+        (if (or (not (ult (vm-open-top vm) base)) (ne (load32 (ci-nvar ci)) 0)) (none)
+            (let (fun (load (iadd fp (offset-of crate::heap::func::Func fun))))
+              (if (or (or (ne (fun-fixed fun) usize::MAX) (ugt nargs (fun-params fun)))
+                      (ugt (item base (fun-regs fun)) (vm-hwm vm)))
+                  (none)
+                  (seq (copy (isub base (size-of crate::value::Value)) func (iadd nargs 1))
+                       (fill (item base nargs) (isub (fun-params fun) nargs) crate::value::NIL_BITS)
+                       (store (ci-base ci) base)
+                       (some (fun-entry fun) base)))))))))
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
 (defprim ret-frame opt Vm::ret_frame 12)
@@ -300,7 +331,7 @@
 (defprim ret-fast opt Vm::ret_fast 10
   (fn (vm base src n)
     (let (ci (load (vm-ci vm)))
-      (if (or (or (ugt n 1) (not (ult (load (iadd vm (offset-of crate::vm::Vm open_top))) base)))
+      (if (or (or (ugt n 1) (not (ult (vm-open-top vm) base)))
               (ne (load32 (ci-want ci)) n))
           (none)
           (let (dst (load (ci-ret ci)))

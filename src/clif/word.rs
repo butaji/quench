@@ -3,7 +3,7 @@
 //! `i64`, a compare's outcome is the `i8` Cranelift gives it, floats are `f64`.
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{InstBuilder, MemFlagsData, Value, types};
+use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Value, types};
 
 use crate::clif::cx::{Cx, WORD, WORD_SHIFT};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
@@ -19,7 +19,11 @@ fn flags() -> MemFlagsData {
 fn binary(name: &str) -> Option<fn(&mut Cx, Value, Value) -> Value> {
     Some(match name {
         "iadd" => |c, x, y| c.b.ins().iadd(x, y),
-        "isub" => |c, x, y| c.b.ins().isub(x, y),
+        // Less a constant is plus its negation, which folds into an address.
+        "isub" => |c, x, y| match c.constant(y) {
+            Some(k) => c.b.ins().iadd_imm_s(x, k.wrapping_neg()),
+            None => c.b.ins().isub(x, y),
+        },
         "imul" => |c, x, y| c.b.ins().imul(x, y),
         "band" | "and" => |c, x, y| c.b.ins().band(x, y),
         "bor" | "or" => |c, x, y| c.b.ins().bor(x, y),
@@ -93,9 +97,22 @@ impl Cx<'_, '_> {
             }
             "fill" => {
                 let (at, n, w) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
-                self.fill(at, n, w);
+                self.words(n, |c, off| {
+                    let to = c.b.ins().iadd(at, off);
+                    c.b.ins().store(flags(), w, to, 0);
+                });
                 self.path.wrote = true;
                 Ok(w)
+            }
+            "copy" => {
+                let (to, from, n) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
+                self.words(n, |c, off| {
+                    let (src, dst) = (c.b.ins().iadd(from, off), c.b.ins().iadd(to, off));
+                    let v = c.b.ins().load(types::I64, flags(), src, 0);
+                    c.b.ins().store(flags(), v, dst, 0);
+                });
+                self.path.wrote = true;
+                Ok(n)
             }
             OFFSET_OF | SIZE_OF => self.konst_of(e),
             h if h.len() == 1 => self.leaf(items),
@@ -120,18 +137,29 @@ impl Cx<'_, '_> {
         Err(format!("{}: unknown machine form {head}", self.op))
     }
 
-    /// `(fill AT N W)`: W stored to the N (at least one) words from AT, a loop over the address.
-    fn fill(&mut self, at: Value, n: Value, w: Value) {
-        let bytes = self.b.ins().ishl_imm_s(n, WORD_SHIFT);
-        let end = self.b.ins().iadd(at, bytes);
-        let (step, done) = (self.b.create_block(), self.b.create_block());
-        let p = self.b.append_block_param(step, types::I64);
-        self.b.ins().jump(step, &[at.into()]);
-        self.b.switch_to_block(step);
-        self.b.ins().store(flags(), w, p, 0);
-        let q = self.b.ins().iadd_imm_s(p, WORD);
-        let more = self.b.ins().icmp(IntCC::UnsignedLessThan, q, end);
-        self.b.ins().brif(more, step, &[q.into()], done, &[]);
+    /// The integer `v` is, when an `iconst` defines it.
+    fn constant(&self, v: Value) -> Option<i64> {
+        let inst = self.b.func.dfg.value_def(v).inst()?;
+        match self.b.func.dfg.insts[inst] {
+            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits()),
+            _ => None,
+        }
+    }
+
+    /// `step` for each of `n` words in order, at its byte offset: a loop that runs zero or more times.
+    fn words(&mut self, n: Value, step: impl FnOnce(&mut Self, Value)) {
+        let end = self.b.ins().ishl_imm_s(n, WORD_SHIFT);
+        let (head, body, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let off = self.b.append_block_param(head, types::I64);
+        let zero = self.iconst(0);
+        self.b.ins().jump(head, &[zero.into()]);
+        self.b.switch_to_block(head);
+        let more = self.b.ins().icmp(IntCC::UnsignedLessThan, off, end);
+        self.b.ins().brif(more, body, &[], done, &[]);
+        self.b.switch_to_block(body);
+        step(self, off);
+        let next = self.b.ins().iadd_imm_s(off, WORD);
+        self.b.ins().jump(head, &[next.into()]);
         self.b.switch_to_block(done);
     }
 
