@@ -12,7 +12,7 @@ const LOG10_BASE: f64 = 10.0;
 /// The 0-based index of `fmod`'s divisor, where its `zero` error points.
 const FMOD_DIVISOR: usize = 1;
 
-const FUNCS: &[(&str, NativeFn)] = &[
+pub(crate) const FUNCS: &[(&str, NativeFn)] = &[
     ("abs", abs),
     ("ceil", ceil),
     ("floor", floor),

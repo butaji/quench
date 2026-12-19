@@ -167,10 +167,6 @@ impl<'f> Emit<'f> {
             Some((params, body)) => {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
-                if self.native_names.iter().any(|n| n == name) {
-                    let (fixed, vararg) = crate::emit::params_of(self.src, params);
-                    self.natives.push(crate::emit::Native { name: name.to_string(), lambda: l, params: fixed.len(), vararg });
-                }
                 self.closure(l)?
             }
             None => self.expr(rest[0], false)?,

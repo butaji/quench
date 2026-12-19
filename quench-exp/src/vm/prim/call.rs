@@ -28,19 +28,18 @@ pub(crate) fn want(c: usize) -> i32 {
     c as i32 - 1
 }
 
-impl Vm {
-    /// The argument count of a call at `func`: b - 1, or up to `mtop` when b = 0.
-    #[inline(always)]
-    pub(crate) fn arg_count(&self, func: *mut Value, b: usize) -> usize {
-        // SAFETY: with b = 0 the arguments end at `mtop`, above `func`.
-        if b != 0 { b - 1 } else { unsafe { self.mtop.offset_from(func) as usize - 1 } }
-    }
+/// The count of a cell's fixed values (arguments, results): b - 1.
+#[inline(always)]
+pub(crate) fn count(b: usize) -> usize {
+    b - 1
+}
 
-    /// The result count of a return of the values from `src`: b - 1, or up to `mtop` when b = 0.
+impl Vm {
+    /// The count of the values from `from` up to the top (a cell's b = 0), less `skip`.
     #[inline(always)]
-    pub(crate) fn ret_count(&self, src: *mut Value, b: usize) -> usize {
-        // SAFETY: with b = 0 the results end at `mtop`, above `src`.
-        if b != 0 { b - 1 } else { unsafe { self.mtop.offset_from(src) as usize } }
+    pub(crate) fn open_count(&self, from: *mut Value, skip: usize) -> usize {
+        // SAFETY: an open list ends at `mtop`, at or above `from` + `skip`.
+        unsafe { self.mtop.offset_from(from) as usize - skip }
     }
 
     /// Calls Lua closure `fp` at `func` when its frame needs no moving (no variable arguments
@@ -52,16 +51,15 @@ impl Vm {
         // frame reservation before it is written.
         unsafe {
             let fun = &*(*fp).fun;
-            let (base, ci, params) = (func.add(1), self.ci.add(1), fun.params);
-            let (top, pc) = (base.add(fun.regs), fun.entry());
-            if (fun.vararg && nargs > params) || top >= self.stack_end || ci >= self.ci_end {
+            let base = func.add(1);
+            if nargs > fun.fixed || base.add(fun.regs) > self.hwm {
                 return None;
             }
             self.save(next);
-            for i in nargs..params {
+            for i in nargs..fun.params {
                 *base.add(i) = Value::NIL;
             }
-            Some(self.enter_frame(ci, pc, base, top, func, want, 0))
+            Some(self.enter_frame(fun.entry(), base, func, want, 0))
         }
     }
 
@@ -150,7 +148,6 @@ impl Vm {
             let (nb, nvar) = self.lay_frame(fun, dst, nargs)?;
             (*ci).base = nb;
             (*ci).nvar = nvar as u32;
-            self.hwm = self.hwm.max(nb.add(fun.regs));
             Ok(Some((fun.entry(), nb)))
         }
     }
@@ -168,7 +165,7 @@ impl Vm {
             }
             let fun = &*(*fp).fun;
             let dst = base.sub(1);
-            if fun.vararg || nargs > fun.params || dst.add(1 + fun.regs) >= self.stack_end {
+            if fun.vararg() || nargs > fun.params || base.add(fun.regs) > self.hwm {
                 return None;
             }
             for k in 0..=nargs {
@@ -178,7 +175,6 @@ impl Vm {
                 *base.add(k) = Value::NIL;
             }
             (*self.ci).base = base;
-            self.hwm = self.hwm.max(base.add(fun.regs));
             Some((fun.entry(), base))
         }
     }

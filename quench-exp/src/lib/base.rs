@@ -8,7 +8,7 @@ use crate::value::{Value, TAG_STR, TAG_TABLE};
 use crate::vm::{Args, N, NativeFn, Vm, type_name};
 use std::ops::RangeInclusive;
 
-const FUNCTIONS: &[(&str, NativeFn)] = &[
+pub(crate) const FUNCTIONS: &[(&str, NativeFn)] = &[
     ("print", print),
     ("tostring", tostring),
     ("tonumber", tonumber),

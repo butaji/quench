@@ -34,6 +34,8 @@ pub enum Fact {
     Float,
     /// The receiver's shape has the key's slot: set, it answers; unset (nil), the metatable does.
     ProtoUnset,
+    /// The cell's count (b) is 0: its values run to the top. A load-time fact (`Fact::of_ins`).
+    Open,
 }
 
 /// The `shape` of a site caching a dictionary entry: an address no shape has.
