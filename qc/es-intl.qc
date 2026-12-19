@@ -254,6 +254,7 @@
                          (intl-valid-exts? parts (+ i 1) n seen p (table)))))
                 ((= cur-ext "")
                  (if (or (and (>= pl 4) (not (es-nil? (rawget t-seen p))))
+                         (and (>= i 2) (= pl 4) (intl-all-pred? p intl-is-alpha 0 4))
                          (and (>= i 2) (= pl 2) (intl-all-pred? p intl-is-alpha 0 2)
                               (or (>= i 3) (not (intl-is-script? (es-arg parts 1))))))
                      #f
@@ -1091,10 +1092,13 @@
 (define (intl-tz-offset-ms tz)
   (if (not (es-str? tz)) 0
       (let ((c0 (js-str-char-code-at tz 0)) (n (js-str-len tz)))
-        (if (and (= n 6) (or (= c0 43) (= c0 45)))
-            (let ((mins (+ (* (es-str-to-num (js-str-slice tz 1 3)) 60) (es-str-to-num (js-str-slice tz 4 6)))))
-              (* (if (= c0 45) (- 0 mins) mins) 60000))
-            0))))
+        (cond ((and (= n 6) (or (= c0 43) (= c0 45)))
+               (let ((mins (+ (* (es-str-to-num (js-str-slice tz 1 3)) 60) (es-str-to-num (js-str-slice tz 4 6)))))
+                 (* (if (= c0 45) (- 0 mins) mins) 60000)))
+              ((and (> n 8) (= (js-str-slice tz 0 7) "Etc/GMT"))
+               (let ((sg (js-str-char-code-at tz 7)) (hr (es-str-to-num (js-str-slice tz 8 n))))
+                 (if (or (= sg 43) (= sg 45)) (* (if (= sg 45) hr (- 0 hr)) 3600000) 0)))
+              (else 0)))))
 
 (define (intl-dtf-extract-fields dtf raw-val)
   (let ((off (intl-tz-offset-ms (rawget dtf "[[TimeZone]]"))))
@@ -1155,6 +1159,8 @@
         (opt-s (rawget dtf "[[Second]]")) (opt-fsd (rawget dtf "[[FractionalSecondDigits]]")))
     (let ((has-date-opt (or (not (es-undef? (rawget dtf "[[Weekday]]"))) (not (es-undef? (rawget dtf "[[Era]]"))) (not (es-undef? opt-yr)) (not (es-undef? opt-mo)) (not (es-undef? opt-dy))))
           (has-time-opt (or (not (es-undef? opt-h)) (not (es-undef? opt-mi)) (not (es-undef? opt-s)) (not (es-undef? opt-fsd)))))
+      (if (and (= tm "PT") (es-undef? ts) (es-undef? ds) (not has-time-opt) has-date-opt (es-undef? (rawget dtf "[[Era]]")))
+          (es-throw-type-error "No overlapping options for Temporal.PlainTime"))
       (if (and (not (es-undef? opt-dp)) (es-undef? ds) (es-undef? ts) (not has-date-opt) (not has-time-opt) (es-undef? tzn))
           (do (es-arr-push out (intl-make-part "dayPeriod" (intl-dtf-day-period (rawget f "h") (rawget f "mi") opt-dp))) out)
           (do
