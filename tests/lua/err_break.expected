@@ -1,0 +1,7 @@
+nil	b1:1: break outside loop at line 1
+nil	b2:1: break outside loop at line 1
+nil	b3:1: break outside loop at line 1
+true
+true
+true
+nil	b7:1: break outside loop at line 1

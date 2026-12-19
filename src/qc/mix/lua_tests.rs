@@ -1,5 +1,5 @@
 //! The projections on lua-interp: Lua programs run as mix(lua-interp, chunk), residual QuenchCode
-//! compiled by the bootstrap compiler.
+//! compiled by the QuenchCode emitter.
 
 use super::*;
 use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
@@ -167,7 +167,7 @@ fn probe_residual() {
     }
 }
 
-/// Runs the QuenchCode QC_PROBE holds through the bootstrap compiler, for debugging.
+/// Runs the QuenchCode QC_PROBE holds through the QuenchCode emitter, for debugging.
 #[test]
 fn probe_qc() {
     if let Ok(src) = std::env::var("QC_PROBE") {
@@ -217,6 +217,13 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
         }
         Err(e) => (format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")), false),
     }
+}
+
+/// The residual text of an AWFY program through a projection: its typed-residue count's input.
+pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
+    let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
+    projection_counted(&mut vm, by, &src, &format!("{name}.lua")).map(|(text, _, _)| text)
 }
 
 fn label(by: Projection) -> &'static str {

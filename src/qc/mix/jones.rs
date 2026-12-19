@@ -13,16 +13,233 @@ use crate::qc::primitives;
 
 laws! {
 
-/// The JS interpreter's first projection on one program: its value and the instruction count of
-/// the residual (its chunk and nested functions).
-pub(crate) fn eval_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize), String> {
+/// A residual's text as s-expressions: a list, a symbol or literal (strings keep their quote).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Sx {
+    Atom(String),
+    List(Vec<Sx>),
+}
+
+/// Parses QuenchCode text into its top-level forms: `(`, `)`, `"strings"` with escapes, `;`
+/// comments, quote marks (dropped) and atoms.
+pub(crate) fn sexps(text: &str) -> Vec<Sx> {
+    fn parse(cs: &[char], i: &mut usize, out: &mut Vec<Sx>, depth: usize) {
+        while *i < cs.len() {
+            match cs[*i] {
+                c if c.is_whitespace() || c == '\'' => *i += 1,
+                ';' => {
+                    while *i < cs.len() && cs[*i] != '\n' {
+                        *i += 1;
+                    }
+                }
+                ')' => {
+                    *i += 1;
+                    if depth > 0 {
+                        return;
+                    }
+                }
+                '(' => {
+                    *i += 1;
+                    let mut kids = Vec::new();
+                    parse(cs, i, &mut kids, depth + 1);
+                    out.push(Sx::List(kids));
+                }
+                '"' => {
+                    let mut s = String::from("\"");
+                    *i += 1;
+                    while *i < cs.len() && cs[*i] != '"' {
+                        if cs[*i] == '\\' && *i + 1 < cs.len() {
+                            *i += 1;
+                        }
+                        s.push(cs[*i]);
+                        *i += 1;
+                    }
+                    *i += 1;
+                    out.push(Sx::Atom(s));
+                }
+                _ => {
+                    let mut s = String::new();
+                    while *i < cs.len() && !cs[*i].is_whitespace() && !matches!(cs[*i], '(' | ')' | '"' | ';') {
+                        s.push(cs[*i]);
+                        *i += 1;
+                    }
+                    out.push(Sx::Atom(s));
+                }
+            }
+        }
+    }
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let mut out = Vec::new();
+    parse(&cs, &mut i, &mut out, 0);
+    out
+}
+
+/// What the typed-residue count found in one residual: the residues, by the generic operation.
+#[derive(Debug, Default)]
+pub(crate) struct Residues {
+    pub total: usize,
+    pub by_op: std::collections::BTreeMap<String, usize>,
+}
+
+/// The generic operations of a residual: the universal value representation's dispatch. An
+/// operation in this list is a residue when every one of its operands has a statically known type.
+const GENERIC_OPS: &[&str] = &[
+    "+", "-", "*", "/", "//", "%", "^", "<", ">", "<=", ">=", "=", "!=", "..", "kind", "es-add", "es-sub", "es-mul",
+    "es-to-num", "es-to-str", "es-to-bool", "es-typeof", "jf-to-num", "jf-to-str", "jf-to-bool",
+];
+
+/// Operations whose result is a boolean whatever their operands: comparisons and `not`. (`kind`
+/// is not one: its result is a tag, but it is itself the dispatch on a value of unknown type.)
+const TYPED_RESULT_OPS: &[&str] = &["<", ">", "<=", ">=", "=", "!=", "not"];
+
+fn is_literal(a: &str) -> bool {
+    a.starts_with('"') || a == "#t" || a == "#f" || a == "nil" || a.parse::<f64>().is_ok()
+}
+
+fn is_int_literal(a: &str) -> bool {
+    a.parse::<i64>().is_ok()
+}
+
+/// Whether a binding's type is statically known in the scope it is walked in: `known` names
+/// are literal-typed or typed-result bindings never assigned by `set!`.
+#[derive(Default)]
+struct Scope {
+    known: std::collections::HashSet<String>,
+    assigned: std::collections::HashSet<String>,
+}
+
+impl Scope {
+    /// The static type of `e`: a literal, a known binding, or a typed-result operation whose
+    /// operands make the result static (`+`, `-`, `*` need every operand known).
+    fn is_known(&self, e: &Sx) -> bool {
+        match e {
+            Sx::Atom(a) => is_literal(a) || (self.known.contains(a) && !self.assigned.contains(a)),
+            Sx::List(items) => match items.first() {
+                Some(Sx::Atom(h)) if h == "at" || h == "do" => items.last().is_some_and(|x| self.is_known(x)),
+                Some(Sx::Atom(h)) if TYPED_RESULT_OPS.contains(&h.as_str()) => true,
+                Some(Sx::Atom(h)) if matches!(h.as_str(), "+" | "-" | "*") => items.len() > 1 && items[1..].iter().all(|x| self.is_known(x)),
+                _ => false,
+            },
+        }
+    }
+
+    /// Walks `e` (under the bindings it has), counting the residues in it.
+    fn walk(&mut self, e: &Sx, out: &mut Residues) {
+        let Sx::List(items) = e else { return };
+        let head = match items.first() {
+            Some(Sx::Atom(h)) => h.as_str(),
+            _ => "",
+        };
+        match head {
+            "quote" => {}
+            "let" => {
+                let bindings = match items.get(1) {
+                    Some(Sx::List(b)) => b.as_slice(),
+                    _ => &[],
+                };
+                let mut bound = Vec::new();
+                for b in bindings {
+                    if let Sx::List(pair) = b
+                        && let [Sx::Atom(name), init] = pair.as_slice()
+                    {
+                        self.walk(init, out);
+                        bound.push((name.clone(), self.is_known(init)));
+                    }
+                }
+                let saved = self.known.clone();
+                for (name, k) in bound {
+                    if k {
+                        self.known.insert(name.clone());
+                    } else {
+                        self.known.remove(&name);
+                    }
+                }
+                items[2..].iter().for_each(|x| self.walk(x, out));
+                self.known = saved;
+            }
+            "for" => {
+                let Some(Sx::List(spec)) = items.get(1) else { return };
+                spec.iter().skip(1).for_each(|p| self.walk(p, out));
+                let (Some(var), Some(start)) = (spec.first().and_then(as_atom), spec.get(1).and_then(as_atom)) else { return };
+                let step = spec.get(3).and_then(as_atom).unwrap_or("1");
+                let saved = self.known.clone();
+                if is_int_literal(start) && is_int_literal(step) {
+                    self.known.insert(var.to_string());
+                } else {
+                    self.known.remove(var);
+                }
+                items[2..].iter().for_each(|x| self.walk(x, out));
+                self.known = saved;
+            }
+            "fn" | "define" => {
+                let saved = self.known.clone();
+                let (params, body) = match items.get(1) {
+                    Some(Sx::List(sig)) => (sig.iter().skip(if head == "define" { 1 } else { 0 }).collect::<Vec<_>>(), &items[2..]),
+                    _ => (Vec::new(), items.get(2..).unwrap_or(&[])),
+                };
+                for p in params {
+                    if let Sx::Atom(name) = p {
+                        self.known.remove(name);
+                    }
+                }
+                body.iter().for_each(|x| self.walk(x, out));
+                self.known = saved;
+            }
+            _ => {
+                if GENERIC_OPS.contains(&head) && items.len() > 1 && items[1..].iter().all(|x| self.is_known(x)) {
+                    out.total += 1;
+                    *out.by_op.entry(head.to_string()).or_default() += 1;
+                }
+                items.iter().for_each(|x| self.walk(x, out));
+            }
+        }
+    }
+}
+
+fn as_atom(s: &Sx) -> Option<&str> {
+    match s {
+        Sx::Atom(a) => Some(a.as_str()),
+        Sx::List(_) => None,
+    }
+}
+
+/// Every symbol a `set!` in the residual assigns: such a binding's type is not static.
+fn assigned_names(e: &Sx, out: &mut std::collections::HashSet<String>) {
+    if let Sx::List(items) = e {
+        if let [Sx::Atom(h), Sx::Atom(name), ..] = items.as_slice()
+            && h == "set!"
+        {
+            out.insert(name.clone());
+        }
+        items.iter().for_each(|x| assigned_names(x, out));
+    }
+}
+
+/// The typed residues of a residual: each generic operation (`GENERIC_OPS`) whose operands all
+/// have a statically known type, that is, a literal, a binding of a literal or of a typed-result
+/// operation (never assigned with `set!`), or a typed-result operation itself. Such an operation
+/// should be the typed operation the interpreter's facts give, not the universal one.
+pub(crate) fn residues(text: &str) -> Residues {
+    let forms = sexps(text);
+    let mut assigned = std::collections::HashSet::new();
+    forms.iter().for_each(|f| assigned_names(f, &mut assigned));
+    let mut scope = Scope { known: Default::default(), assigned };
+    let mut out = Residues::default();
+    forms.iter().for_each(|f| scope.walk(f, &mut out));
+    out
+}
+
+/// The JS interpreter's first projection on one program: its value, the instruction count of the
+/// residual (its chunk and nested functions) and the residual's text.
+pub(crate) fn eval_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
     use super::project::JS_INTERP;
     use crate::qc::algebra::sources;
     let ast = js::source(vm, src, "test.js")?;
     vm.root_forever(ast);
     let interp = sources(JS_INTERP.source)?;
     let prog = data(vm, &interp)?;
-    let entry = vm.string(JS_INTERP.entry.as_bytes());
+    let entry = vm.string(JS_INTERP.program.as_bytes());
     let division = list(vm, &[Value::FALSE]);
     let svals = list(vm, &[ast]);
     let prefix = vm.string(b"js");
@@ -32,8 +249,10 @@ pub(crate) fn eval_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize), 
     let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let count = instructions(&proto);
     let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
+    let install = vm.get_global("ji-install-caller");
+    vm.call(install, &[]).map_err(|e| shown(vm, e))?;
     let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
-    Ok((res.first().copied().unwrap_or(Value::NIL), count))
+    Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
 }
 
 pub(crate) fn js_vm() -> Vm {
@@ -135,7 +354,7 @@ fn js_first_projection() {
             continue;
         }
         let p1 = match eval_p1_counted(&mut vm, src) {
-            Ok((v, n)) => (val_str(&mut vm, v), n),
+            Ok((v, n, _)) => (val_str(&mut vm, v), n),
             Err(e) => {
                 bad.push(format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or("")));
                 continue;
@@ -276,4 +495,63 @@ fn lua_second_projection() {
     assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
 }
 
+/// Typed Jones: the first projection keeps every type the interpreter's facts give, so the
+/// residual never falls back to the universal value representation for a statically typed value.
+/// A typed residue is a generic operation (`GENERIC_OPS`: arithmetic, comparison, `kind`, a generic
+/// conversion) whose operands all have a statically known type: a literal; a binding of a literal,
+/// of a comparison or `not`, or of arithmetic on known operands, never assigned by `set!`; a
+/// `for` control variable with integer literal start and step; or a comparison or `not` itself.
+/// `kind` is counted as a residue when its argument is known, but its result is not a known type,
+/// so the test on it is not counted twice. Counted over QC P1 (`QC_PROGRAMS`), JS P1 (`JS_CORPUS`),
+/// and Lua P1 and P2 on AWFY, and printed per program. The law asserts 0 over all of them.
+/// Not yet counted: cells that never need boxing (no capture analysis), and tag dispatch on a
+/// static tag beyond these operations.
+#[law]
+fn typed_residues() {
+    use super::lua_tests::awfy_residual_text;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
+    let mut rows: Vec<(String, Residues)> = Vec::new();
+    for &(src, _) in QC_PROGRAMS {
+        let prog = data(&mut vm, src).unwrap();
+        let (text, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
+        rows.push((format!("QC P1  {src}"), residues(&text)));
+    }
+    for &(src, _) in JS_CORPUS {
+        let mut vm = js_vm();
+        let (_, _, text) = eval_p1_counted(&mut vm, src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
+        rows.push((format!("JS P1  {src}"), residues(&text)));
+    }
+    for (by, label) in [(Projection::First, "Lua P1"), (Projection::Second, "Lua P2")] {
+        let texts = crate::parallel::map(&awfy_names(), |name| (name.clone(), awfy_residual_text(by, name)));
+        for (name, text) in texts {
+            match text {
+                Ok(t) => rows.push((format!("{label}  {name}"), residues(&t))),
+                Err(e) => panic!("{label} on {name}: {}", e.lines().next().unwrap_or("")),
+            }
+        }
+    }
+    let lines: Vec<String> = rows.iter().map(|(label, r)| format!("{label}: {} typed residues {:?}", r.total, r.by_op)).collect();
+    eprintln!("typed residues per program (generic operations on statically typed operands):\n{}", lines.join("\n"));
+    let total: usize = rows.iter().map(|(_, r)| r.total).sum();
+    assert_eq!(total, 0, "the residuals keep {total} typed residues (generic operations on statically typed operands)");
+}
+
+}
+
+#[cfg(test)]
+mod typed_residue_tests {
+    use super::residues;
+
+    #[test]
+    fn counts_generic_operations_on_statically_typed_operands() {
+        assert_eq!(residues("(+ 1 2)").total, 1);
+        assert_eq!(residues("(let ((x 1)) (+ x 2))").total, 1);
+        assert_eq!(residues("(let ((x 1)) (set! x 2) (+ x 2))").total, 0);
+        assert_eq!(residues("(define (f n) (+ n 1))").total, 0);
+        assert_eq!(residues("(kind 3)").total, 1);
+        assert_eq!(residues("(= (kind \"s\") \"string\")").total, 1);
+        assert_eq!(residues("(for (i 1 n) (+ i 1))").total, 1);
+        assert_eq!(residues("(for (i 1 n) (+ i n))").total, 0);
+    }
 }

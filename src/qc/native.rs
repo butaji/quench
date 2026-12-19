@@ -16,10 +16,34 @@ pub enum Program {
     Stdlib,
     Forms,
     Values,
+    Emit,
 }
 
 /// The number of `Program`s.
-pub const PROGRAMS: usize = Program::Values as usize + 1;
+pub const PROGRAMS: usize = Program::Emit as usize + 1;
+
+/// Installs a natively compiled program on `vm` once: `build` (its generated `install_fresh`) runs
+/// the first time, and every later install returns the entry that first one made.
+pub(crate) fn install_once(
+    vm: &mut crate::vm::Vm,
+    slot: usize,
+    build: fn(&mut crate::vm::Vm) -> Result<crate::value::Value, crate::value::Value>,
+) -> Result<crate::value::Value, crate::value::Value> {
+    if !vm.host.programs[slot].is_null() {
+        return Ok(vm.host.program_entries[slot]);
+    }
+    match build(vm) {
+        Ok(entry) => {
+            vm.root_forever(entry);
+            vm.host.program_entries[slot] = entry;
+            Ok(entry)
+        }
+        Err(e) => {
+            vm.host.programs[slot] = std::ptr::null();
+            Err(e)
+        }
+    }
+}
 
 /// Invokes `$m!($($extra,)* source)` with the generated Lua compiler's source (cogen of lua-interp,
 /// qc/gen/lua-compiler.qc), relative to the crate root.
@@ -51,6 +75,15 @@ pub mod luagen {
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     super::lua_gen_source!(for_primitives, qc_program);
+}
+
+/// qc-emit.qc, the QuenchCode compiler: `install` yields `qe-compile`, the entry that takes a
+/// chunk's expanded forms to its prototype's handle.
+pub mod emit {
+    const SLOT: usize = super::Program::Emit as usize;
+    use crate::qc::primitives::for_primitives;
+    use qc_macro::qc_program;
+    for_primitives!(qc_program, "qc/qc-emit.qc");
 }
 
 /// Invokes `$m!($($extra,)* sources...)` with the standard library's sources in load order,
@@ -96,7 +129,7 @@ pub mod stdlib {
             return crate::qc::library::open(vm, &files).unwrap_or_else(|e| panic!("qc/lib: {e}"));
         }
         crate::lib::register(vm, NATIVES);
-        install(vm).expect("the standard library installs");
+        install_fresh(vm).expect("the standard library installs");
     }
 }
 

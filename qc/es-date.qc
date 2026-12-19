@@ -18,18 +18,18 @@
 
 (define (es-days-from-civil y m d)
   (let ((y1 (if (<= m 2) (- y 1) y)) (mp (+ m (if (> m 2) -3 9))))
-    (let ((era (es-idiv y1 400)) (doy (+ (+ (es-idiv (+ (* 153 mp) 2) 5) d) -1)))
+    (let ((era (es-idiv y1 400)) (doy (+ (es-idiv (+ (* 153 mp) 2) 5) d -1)))
       (let ((yoe (- y1 (* era 400))))
-        (+ (+ (* era 146097) (+ (+ (+ (* yoe 365) (es-idiv yoe 4)) (- (es-idiv yoe 100))) doy)) -719468)))))
+        (+ (* era 146097) (* yoe 365) (es-idiv yoe 4) (- (es-idiv yoe 100)) doy -719468)))))
 
 (define (es-civil-from-days z)
   (let ((z1 (+ z 719468)))
     (let ((era (es-idiv z1 146097)))
       (let ((doe (- z1 (* era 146097))))
-        (let ((yoe (es-idiv (+ (+ (+ doe (- (es-idiv doe 1460))) (es-idiv doe 36524)) (- (es-idiv doe 146096))) 365)))
-          (let ((y (+ yoe (* era 400))) (doy (- doe (+ (+ (* 365 yoe) (es-idiv yoe 4)) (- (es-idiv yoe 100))))))
+        (let ((yoe (es-idiv (+ doe (- (es-idiv doe 1460)) (es-idiv doe 36524) (- (es-idiv doe 146096))) 365)))
+          (let ((y (+ yoe (* era 400))) (doy (- doe (+ (* 365 yoe) (es-idiv yoe 4) (- (es-idiv yoe 100))))))
             (let ((mp (es-idiv (+ (* 5 doy) 2) 153)))
-              (let ((d (+ (+ doy (- (es-idiv (+ (* 153 mp) 2) 5))) 1)) (m (+ mp (if (< mp 10) 3 -9))))
+              (let ((d (+ doy (- (es-idiv (+ (* 153 mp) 2) 5)) 1)) (m (+ mp (if (< mp 10) 3 -9))))
                 (es-args-3 (if (<= m 2) (+ y 1) y) m d)))))))))
 
 (define (es-date-parts ms)
@@ -85,7 +85,7 @@
             (si (es-trunc (es-arg p 6))) (msi (es-trunc (es-arg p 7))))
         (let ((ym (+ yi (ES-MATH-FLOOR (/ mi0 12)))) (mm (let ((r (es-mod mi0 12))) (if (< r 0) (+ r 12) r))))
           (let ((day (+ (es-days-from-civil ym (+ mm 1) 1) (- di 1)))
-                (time (+ (+ (+ (* hi 3600000.0) (* mii 60000.0)) (* si 1000.0)) (+ msi 0.0))))
+                (time (+ (* hi 3600000.0) (* mii 60000.0) (* si 1000.0) (+ msi 0.0))))
             (es-date-time-clip (+ (* day 86400000.0) time)))))))
 
 (define (es-date-ms-from-parts y m0 d h mi s ms)
@@ -105,7 +105,7 @@
 
 (define (es-date-apply-set p vals i idx n)
   (js-tick)
-  (if (< i n) (do (es-arr-set p idx (es-arg vals i)) (es-date-apply-set p vals (+ i 1) (+ idx 1) n))))
+  (when (< i n) (es-arr-set p idx (es-arg vals i)) (es-date-apply-set p vals (+ i 1) (+ idx 1) n)))
 
 (define (es-date-set-field obj args start-idx max-args allow-invalid)
   (let ((v (es-date-require obj)) (argc (es-arg-len args)))
@@ -264,14 +264,13 @@
                 (es-throw-type-error "Cannot convert object to primitive value")))))))
 
 (define (es-date-set-desc obj key val writable enumerable configurable)
-  (let ((descs (es-ensure-descs obj)) (d (table)))
-    (rawset d "value" val) (rawset d "writable" writable)
-    (rawset d "enumerable" enumerable) (rawset d "configurable" configurable)
+  (let ((descs (es-ensure-descs obj))
+        (d (record "value" val "writable" writable "enumerable" enumerable "configurable" configurable)))
     (rawset descs key d) (rawset obj key val) val))
 
 (define (es-date-each xs i f)
   (js-tick)
-  (if (<= i (len xs)) (do (f (get xs i) (- i 1)) (es-date-each xs (+ i 1) f))))
+  (when (<= i (len xs)) (f (get xs i) (- i 1)) (es-date-each xs (+ i 1) f)))
 
 (define (es-date-reg-fmt proto name fmt-fn)
   (es-def-method-nc proto name
@@ -304,7 +303,7 @@
       (list (list "FullYear" 0 3 #t) (list "Month" 1 2 #f) (list "Date" 2 1 #f)
             (list "Hours" 4 4 #f) (list "Minutes" 5 3 #f) (list "Seconds" 6 2 #f) (list "Milliseconds" 7 1 #f)) 1
       (fn (sp _)
-        (let ((base (get sp 1)) (sidx (get sp 2)) (arity (get sp 3)) (allow-inv (get sp 4)))
+        (let (((base sidx arity allow-inv) sp))
           (es-def-method-nc date-proto (.. "set" base) (fn (this args) (es-date-set-field this args sidx arity allow-inv)) arity)
           (es-def-method-nc date-proto (.. "setUTC" base) (fn (this args) (es-date-set-field this args sidx arity allow-inv)) arity))))
     (es-def-method-nc date-proto "toISOString"
@@ -322,7 +321,7 @@
       (list (list "toString" es-date-fmt-str) (list "toDateString" es-date-fmt-date)
             (list "toTimeString" es-date-fmt-time) (list "toLocaleString" es-date-fmt-str)
             (list "toLocaleDateString" es-date-fmt-date) (list "toLocaleTimeString" es-date-fmt-time)) 1
-      (fn (sp _) (es-date-reg-fmt date-proto (get sp 1) (get sp 2))))
+      (fn (sp _) (let (((name fmt) sp)) (es-date-reg-fmt date-proto name fmt))))
     (let ((utc-fn (es-date-reg-fmt date-proto "toUTCString" es-date-fmt-utc)))
       (es-date-set-desc date-proto "toGMTString" utc-fn #t #f #t))
     (let ((tp-fn (es-def-method-nc date-proto (es-well-known-sym "toPrimitive")

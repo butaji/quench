@@ -2,7 +2,7 @@
 //! such binding of a name is that name's value for every call through it, so a call of the name
 //! inside the lambda is the lambda itself (`call.rs` jumps to its start), and the uniqueness pass
 //! (`expand/unique.rs`) knows its parameters at every call; a name never so bound keeps the value
-//! its `let` or parameter gave it (`compile/forms.rs` shares its register). A name bound in quoted
+//! its `let` or parameter gave it (the emitter shares its register). A name bound in quoted
 //! data counts as bound: that only costs the jump, the in-place updates and a register.
 
 use crate::hash::FastMap;

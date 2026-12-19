@@ -12,6 +12,8 @@ pub struct Host {
     pub prim_roots: Value,
     /// Each natively compiled program's constants (`qc::native::Program`), null until installed.
     pub programs: [*const (); PROGRAMS],
+    /// Each installed program's entry (the generating function `install` returns), rooted; nil until installed.
+    pub program_entries: [Value; PROGRAMS],
     /// The top-level definitions the VM loaded, for `par-map`'s workers.
     pub defs: Defs,
     /// The nodes of the store at or above this were made as residual code by the generated
@@ -27,6 +29,6 @@ impl Default for Host {
 
 impl Host {
     pub const fn new() -> Host {
-        Host { output: Value::NIL, prim_roots: Value::NIL, programs: [std::ptr::null(); PROGRAMS], defs: Defs::new(), code_from: 0 }
+        Host { output: Value::NIL, prim_roots: Value::NIL, programs: [std::ptr::null(); PROGRAMS], program_entries: [Value::NIL; PROGRAMS], defs: Defs::new(), code_from: 0 }
     }
 }
