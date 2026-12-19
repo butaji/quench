@@ -733,6 +733,105 @@
       (f (get FNS (get names i)))
       (set! i (+ i 1)))))
 
+; ---- binding-time declarations (BT-SIGS, mix-resolve.qc) ----
+; Checked, not enforced: after the fixpoint, a parameter declared S that is dynamic is a violation.
+; Each violation is a line "function.param <- caller: argument" (the function and caller by name,
+; the argument term as text), or "function.param <- (its body)" when no call passes it dynamic (a
+; set! under dynamic control, a cell, an escape). BT-VIOLATIONS lists them in analysis order, one per
+; function, parameter, caller and argument: the first variant's line stands for the rest.
+(define BT-VIOLATIONS nil)
+(define BT-SEEN nil)
+(define BT-HIT nil)
+
+; Records a violation: `key` names it across variants, `line` shows its first variant.
+(define (bt-note key line)
+  (if (not (get BT-SEEN key))
+      (do (put! BT-SEEN key #t)
+          (push BT-VIOLATIONS line))))
+
+(define (bt-declared-s? g k)
+  (let ((sig (get SIGS (get g "base"))))
+    (and sig (= (get sig (+ k 1)) "S"))))
+
+; A term as text, abbreviated to `depth` levels of operations.
+(define (bt-show a depth)
+  (let ((t (get a 1)))
+    (cond ((= t "const") (let ((v (get a 2)))
+                           (cond ((= v nil) "nil") ((= v #t) "#t") ((= v #f) "#f")
+                                 ((= (kind v) "table") "<table>") (else (.. "" v)))))
+          ((= t "var") (or (get a "name") (.. "#" (get a 2))))
+          ((or (= t "glob") (= t "ext")) (get a 2))
+          ((or (= t "prim") (= t "call"))
+           (if (<= depth 0) (.. "(" (get a 2) " ...)") (.. "(" (get a 2) (bt-args a 3 (- depth 1)) ")")))
+          (else (.. "<" t ">")))))
+
+(define (bt-args a i depth)
+  (if (> i (len a))
+      ""
+      (.. " " (bt-show (get a i) depth) (bt-args a (+ i 1) depth))))
+
+; A call's arguments that make its callee's declared-S parameter dynamic: a dynamic argument, or
+; (in a memoized call) one that is not bounded and so is generalized.
+(define (bt-call e fi)
+  (let ((h (get SITE e)) (k 1))
+    (while (<= k (get h "nparams"))
+      (if (and (bt-declared-s? h k) (dyn? h k))
+          (let ((a (get e (+ k 2))))
+            (if (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi))))
+                (do (put! BT-HIT (.. (get h "name") "#" k) #t)
+                    (bt-note (.. (get h "base") "." (get (get h "params") (+ k 1)) " <- " (get fi "base") ": " (bt-show a 2))
+                             (.. (get h "name") "." (get (get h "params") (+ k 1)) " <- " (get fi "name") ": " (bt-show a 2)))))))
+      (set! k (+ k 1)))))
+
+(define (bt-calls e fi)
+  (if (pair? e)
+      (do (if (and (= (get e 1) "call") (get SITE e)) (bt-call e fi))
+          (if (not (= (get e 1) "const"))
+              (let ((i 2))
+                (while (<= i (len e))
+                  (bt-calls (get e i) fi)
+                  (set! i (+ i 1))))))))
+
+(define (bt-body g entry)
+  (let ((k 1))
+    (while (<= k (get g "nparams"))
+      (if (and (bt-declared-s? g k) (dyn? g k) (not (get BT-HIT (.. (get g "name") "#" k))))
+          (let ((cause (if (= g entry) "(the division)" "(its body)")))
+            (bt-note (.. (get g "base") "." (get (get g "params") (+ k 1)) " <- " cause)
+                     (.. (get g "name") "." (get (get g "params") (+ k 1)) " <- " cause))))
+      (set! k (+ k 1)))))
+
+; A declaration names a function of the program, with one S or D per parameter.
+(define (bt-sig-shape sig)
+  (let ((f (get FNS (get sig 1))) (k 2))
+    (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m)))
+          ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
+           (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
+             (bt-note m m))))
+    (while (<= k (len sig))
+      (if (not (or (= (get sig k) "S") (= (get sig k) "D")))
+          (let ((m (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))) (bt-note m m)))
+      (set! k (+ k 1)))))
+
+(define (bt-check entry)
+  (set! BT-VIOLATIONS (list))
+  (set! BT-SEEN (table))
+  (set! BT-HIT (table))
+  (each-fn LIVE (fn (g) (bt-calls (get g "core") g)))
+  (each-fn LIVE (fn (g) (bt-body g entry)))
+  (let ((i 1))
+    (while (<= i (len SIG-LIST))
+      (bt-sig-shape (get SIG-LIST i))
+      (set! i (+ i 1)))))
+
+; The violations as text, one a line (what the laws print).
+(define (bt-violations-text)
+  (let ((s "") (i 1))
+    (while (<= i (len BT-VIOLATIONS))
+      (set! s (.. s (get BT-VIOLATIONS i) "\n"))
+      (set! i (+ i 1)))
+    s))
+
 ; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
 ; each dynamic parameter): (entry record, memoized records).
 (define (bta prog entry division)
@@ -762,6 +861,7 @@
       (set! CHANGED #f)
       (each-fn LIVE an-fn-body)
       (each-fn LIVE fn-cell-flow))
+    (bt-check fi)
     (set! NODES 0)
     (set! NODE-PREFIX (.. entry "#"))
     (let ((final (table)))
