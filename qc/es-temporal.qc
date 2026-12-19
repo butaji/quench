@@ -164,7 +164,7 @@
 
 (define (tm-days-from-civil y m d)
   (let ((yr (if (<= m 2) (- y 1) y)))
-    (let ((era (es-idiv (if (>= yr 0) yr (- yr 399)) 400)))
+    (let ((era (ES-MATH-FLOOR (/ yr 400))))
       (let ((yoe (- yr (* era 400))) (mp (if (> m 2) (- m 3) (+ m 9))))
         (let ((doy (+ (es-idiv (+ (* 153 mp) 2) 5) (- d 1))))
           (let ((doe (+ (+ (+ (* yoe 365) (es-idiv yoe 4)) (- (es-idiv yoe 100))) doy)))
@@ -172,7 +172,7 @@
 
 (define (tm-civil-from-days z)
   (let ((z2 (+ z 719468)))
-    (let ((era (es-idiv (if (>= z2 0) z2 (- z2 146096)) 146097)))
+    (let ((era (ES-MATH-FLOOR (/ z2 146097))))
       (let ((doe (- z2 (* era 146097))))
         (let ((yoe (es-idiv (+ (+ (+ doe (- (es-idiv doe 1460))) (es-idiv doe 36524)) (- (es-idiv doe 146096))) 365)))
           (let ((y (+ yoe (* era 400)))
