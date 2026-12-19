@@ -2131,7 +2131,7 @@
         (if (not (es-fn? this))
             (es-throw-type-error "Function.prototype.apply called on non-function"))
         (let ((a (es-arg args 1)))
-          (let ((arr (if (es-nullish? a) (es-arr-new) (es-to-iterable-arr a))))
+          (let ((arr (if (es-nullish? a) (es-arr-new) (es-create-list-from-array-like a))))
             (es-fn-call this (es-arg args 0) arr)))) 2)
     (es-def-method fn-proto "bind"
       (fn (this args)
@@ -3650,6 +3650,19 @@
                    (cond ((es-nullish? sc) (make-plain))
                          ((es-is-ctor? sc) (es-new sc (es-args-1 len)))
                          (else (es-throw-type-error "Array species is not a constructor"))))))))))
+
+(define (es-create-list-loop obj i n out)
+  (js-tick)
+  (if (>= i n)
+      out
+      (do (es-arr-push out (es-obj-get obj (es-num-to-str i)))
+          (es-create-list-loop obj (+ i 1) n out))))
+
+(define (es-create-list-from-array-like obj)
+  (if (not (es-object-or-fn? obj))
+      (es-throw-type-error "CreateListFromArrayLike called on non-object"))
+  (let ((n (es-to-len (es-obj-get obj "length"))))
+    (es-create-list-loop obj 0 n (es-arr-new))))
 
 (define (es-arr-slice-from-obj o i n out)
   (es-arr-slice-from-obj-k o i n out 0))

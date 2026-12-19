@@ -364,6 +364,17 @@
       (if (tm-obj-has-any-loop o keys 0 (es-arr-len keys)) #t
           (tm-has-any-key (rawget o ES-PROTO-KEY) keys))))
 
+(define (tm-check-round-inc u inc)
+  (let ((mx (cond ((or (= u "hour") (= u "hours")) 24)
+                  ((or (= u "minute") (= u "minutes") (= u "second") (= u "seconds")) 60)
+                  ((or (= u "millisecond") (= u "milliseconds") (= u "microsecond") (= u "microseconds")
+                       (= u "nanosecond") (= u "nanoseconds")) 1000)
+                  (else 0))))
+    (if (= mx 0) #t
+        (if (or (>= inc mx) (not (= (es-mod mx inc) 0)))
+            (es-throw-range-error (.. "Invalid roundingIncrement for " u))
+            #t))))
+
 (define (tm-check-with-obj l tname keys)
   (cond ((not (es-object-or-fn? l)) (es-throw-type-error (.. "Temporal." tname ".prototype.with requires a plain object")))
         ((not (es-nil? (rawget l "[[TM]]"))) (es-throw-type-error (.. "Temporal." tname ".prototype.with rejects Temporal instances")))
@@ -1785,6 +1796,7 @@
                     (let ((nopts (if (es-object-or-fn? opts) (tm-validate-rounding-opts opts) opts)))
                       (let ((cfg (tm-get-round-step-mode nopts "halfExpand")))
                         (let ((uns (tm-unit-ns (es-arg cfg 0) allow-day)))
+                          (if (not (= tname "Instant")) (tm-check-round-inc (es-arg cfg 0) (es-arg cfg 1)) #t)
                           (make-res t (tm-round-ns (get-ns t) (* uns (es-arg cfg 1)) (es-arg cfg 2))))))))) 1)))
         (tm-cal-days-between (fn (self cal cy cm cd ey em ed acc)
           (js-tick)
@@ -2107,6 +2119,7 @@
               (let ((nopts (if (es-object-or-fn? opts) (tm-validate-rounding-opts opts) opts)))
                 (let ((cfg (tm-get-round-step-mode nopts "halfExpand")))
                   (let ((uns (tm-unit-ns (es-arg cfg 0) #t)))
+                    (tm-check-round-inc (es-arg cfg 0) (es-arg cfg 1))
                     (let ((rns (tm-round-ns (tm-pt-ns t) (* uns (es-arg cfg 1)) (es-arg cfg 2))))
                       (let ((cd (tm-civil-from-days (+ (tm-days-from-civil (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]")) (es-idiv rns 86400000000000))))
                             (tm (tm-ns-to-time (es-mod rns 86400000000000))))
