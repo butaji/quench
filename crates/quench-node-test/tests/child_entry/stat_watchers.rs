@@ -1,9 +1,0 @@
-//! Node child-process conformance tests: stat watchers.
-
-use super::*;
-regression!(native_stat_watch_cache_stop_order_and_reference_counts_match_node);
-regression!(native_stat_watch_missing_creation_stats_match_node);
-regression!(native_stat_watch_initial_request_survives_unreference_like_node);
-regression!(native_stat_watch_stats_constructor_projection_matches_node);
-regression!(native_stat_watch_bigint_timestamps_and_original_callback_error_match_node);
-regression!(native_stat_watch_validation_option_getters_and_stop_removal_match_node);

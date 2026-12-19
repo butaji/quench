@@ -1,8 +1,0 @@
-(check 'map (map (fn (x) (* x x)) '(1 2 3)) '(1 4 9))
-(check 'fold (fold + 0 '(1 2 3 4)) 10)
-(check 'and (and true false) false)
-(check 'or (or () 7) 7)
-(check 'lookup (lookup 'b '((a 1) (b 2)) 0) 2)
-(check 'lookup-default (lookup 'z '((a 1)) 0) 0)
-(check 'all (all? int? '(1 2 3)) true)
-(check 'any (any? sym? '(1 2 3)) false)

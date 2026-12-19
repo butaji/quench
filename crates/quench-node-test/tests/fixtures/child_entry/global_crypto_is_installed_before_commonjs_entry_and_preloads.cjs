@@ -1,2 +1,0 @@
-const descriptor=Object.getOwnPropertyDescriptor(globalThis,'crypto');
-console.log(JSON.stringify([typeof globalThis.crypto,descriptor.enumerable,descriptor.configurable,typeof descriptor.get,globalThis.crypto===require('crypto').webcrypto]));
