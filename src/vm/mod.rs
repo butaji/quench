@@ -56,7 +56,8 @@ pub type NativeFn = fn(&mut Vm, Args) -> Result<usize, Value>;
 
 macro_rules! names {
     ($($id:ident = $s:literal),* $(,)?) => {
-        /// Names the VM looks up by: the metamethod events and metafields.
+        /// Names the VM holds for good: the metamethod events and metafields it looks up by, and
+        /// QuenchCode's kinds of values (`(kind v)` answers one, never interning it again).
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub enum Name { $($id),* }
@@ -70,6 +71,8 @@ names! {
     IDiv = "__idiv", BAnd = "__band", BOr = "__bor", BXor = "__bxor", Shl = "__shl", Shr = "__shr",
     Unm = "__unm", BNot = "__bnot", Concat = "__concat", Len = "__len", ToString = "__tostring",
     TypeName = "__name", Metatable = "__metatable",
+    KindInt = "int", KindFloat = "float", KindString = "string", KindTable = "table",
+    KindFunction = "function", KindNil = "nil", KindBoolean = "boolean", KindOther = "other",
 }
 
 /// Slots of the VM stack (Lua's LUAI_MAXSTACK). The stack is reserved once and never moves; the
@@ -177,6 +180,10 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn name(&self, n: Name) -> *mut Str {
         self.names[n as usize]
+    }
+    /// The name `n` as a string value.
+    pub fn name_value(&self, n: Name) -> Value {
+        Value::ptr(crate::value::TAG_STR, self.name(n))
     }
     /// The stack index of slot `p`.
     #[inline]

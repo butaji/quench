@@ -318,7 +318,7 @@ pub fn qc_read(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 pub fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {
-    Ok(vm.string(kind_name(arg(a, 0)).as_bytes()))
+    Ok(vm.name_value(kind_name(arg(a, 0))))
 }
 
 pub fn fail(_vm: &mut Vm, a: &[Value]) -> Result1 {

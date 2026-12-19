@@ -1,0 +1,81 @@
+//! The functions the uniqueness pass types: each a name bound exactly once (`once.rs`), and never
+//! by a parameter or a local, to a `fn` of plain parameters. Written by hand it is a
+//! `(define (f params...) body...)`; the generated compilers emit `(set! f (fn (params...)
+//! body...))` in their entry's body; a `letrec*` binds `(f (fn ...))`. All three are one function
+//! to the pass, so the generated compilers' output updates in place where the code they were made
+//! from does. A global's two entries are set side by side, so a rerun of the code that sets them
+//! replaces both.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::block::{Blocks, Head, Kind, Ref};
+use super::once::assigned_once;
+
+/// How a function's name is bound to it.
+#[derive(Clone, Copy)]
+pub enum Binder {
+    Define,
+    Set,
+    Letrec,
+}
+
+pub struct Function {
+    pub binder: Binder,
+    pub params: Vec<Ref>,
+    pub body: Vec<Ref>,
+}
+
+fn made(binder: Binder, name: Ref, params: &[Ref], body: &[Ref]) -> Option<(Ref, Function)> {
+    let plain = |p: &Ref| p.kind() == Kind::Sym && *p != Ref::head(Head::Ellipsis);
+    (name.kind() == Kind::Sym && params.iter().all(plain)).then(|| (name, Function { binder, params: params.to_vec(), body: body.to_vec() }))
+}
+
+/// The function a binding of `name` to `value` makes, when `value` is `(fn (params...) body...)`.
+pub fn bound(b: &Blocks, binder: Binder, name: Ref, value: Ref) -> Option<(Ref, Function)> {
+    let ("fn", [ps, body @ ..]) = b.form(value)? else { return None };
+    made(binder, name, b.list(*ps)?, body)
+}
+
+/// The function a `(define (f params...) body...)` or a `(set! f (fn ...))` makes.
+pub fn defined(b: &Blocks, f: Ref) -> Option<(Ref, Function)> {
+    match b.form(f)? {
+        ("define", [sig, body @ ..]) => {
+            let (&name, params) = b.list(*sig)?.split_first()?;
+            made(Binder::Define, name, params, body)
+        }
+        ("set!", [name, value]) => bound(b, Binder::Set, *name, *value),
+        _ => None,
+    }
+}
+
+/// The program's functions, by name.
+pub fn functions(b: &Blocks, forms: &[Ref]) -> HashMap<Ref, Function> {
+    let once = assigned_once(b, forms);
+    let (mut found, mut locals) = (Vec::new(), HashSet::new());
+    forms.iter().for_each(|&f| walk(b, f, &mut found, &mut locals));
+    let named_once = |n: &Ref| b.sym(*n).is_some_and(|s| once.contains(s)) && !locals.contains(n);
+    found.into_iter().filter(|(n, _)| named_once(n)).collect()
+}
+
+/// The functions bound within `e`, and the names its parameters and locals bind.
+fn walk(b: &Blocks, e: Ref, out: &mut Vec<(Ref, Function)>, locals: &mut HashSet<Ref>) {
+    let Some(items) = b.list(e) else { return };
+    if b.quoted(e).is_some() {
+        return;
+    }
+    let names = |r: Ref| b.list(r).unwrap_or_default().to_vec();
+    let firsts = |r: Ref| names(r).into_iter().filter_map(|x| b.list(x)?.first().copied()).collect::<Vec<_>>();
+    match b.form(e) {
+        Some(("letrec*", [bs, ..])) => out.extend(names(*bs).into_iter().filter_map(|x| match b.list(x)? {
+            &[n, v] => bound(b, Binder::Letrec, n, v),
+            _ => None,
+        })),
+        Some(("fn" | "forin", [ps, ..])) => locals.extend(names(*ps)),
+        Some(("define", [sig, ..])) => locals.extend(names(*sig).into_iter().skip(1)),
+        Some(("let", [bs, ..])) => locals.extend(firsts(*bs)),
+        Some(("let-values" | "for", [binding, ..])) => locals.extend(b.list(*binding).and_then(|x| x.first().copied()).map_or_else(Vec::new, |n| b.list(n).map_or(vec![n], <[Ref]>::to_vec))),
+        _ => {}
+    }
+    out.extend(defined(b, e));
+    items.iter().for_each(|&i| walk(b, i, out, locals));
+}
