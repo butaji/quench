@@ -15,8 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::head;
-use crate::tree::Tree;
+use crate::block::{Blocks, Head, Kind, Ref};
 
 const ASSOC: &str = "assoc";
 const CONJ: &str = "conj";
@@ -29,7 +28,7 @@ const FRESH: &[&str] = &["table", "list", "list*", ASSOC, CONJ, COPY];
 const BORROW: &[&str] = &["get", "len", "kind", "next", "=", "<", "<=", ">", ">=", "not"];
 const LOOPS: &[&str] = &["while", "for", "forin"];
 
-/// How a variable is used along the worst path: its consuming uses, and whether it is used
+/// How a variable is used along the worst path: whether it was consumed, and whether it is used
 /// non-linearly (a second consumption, a read after one, a capture, a use in a loop).
 #[derive(Clone, Copy, Default)]
 struct Use {
@@ -47,77 +46,78 @@ impl Use {
     fn join(self, o: Use) -> Use {
         Use { consumed: self.consumed || o.consumed, shared: self.shared || o.shared }
     }
-    fn shared() -> Use {
-        Use { consumed: true, shared: true }
+    const SHARED: Use = Use { consumed: true, shared: true };
+}
+
+/// `(name args...)` of `e`, its items owned (the store grows while they are used).
+fn form(b: &Blocks, e: Ref) -> Option<(String, Vec<Ref>)> {
+    b.form(e).map(|(h, args)| (h.to_string(), args.to_vec()))
+}
+
+fn occurs(b: &Blocks, e: Ref, x: Ref) -> bool {
+    match b.list(e) {
+        _ if e == x => true,
+        Some(items) => b.quoted(e).is_none() && items.iter().any(|&i| occurs(b, i, x)),
+        None => false,
     }
 }
 
-fn is(e: &Tree, x: &str) -> bool {
-    matches!(e, Tree::Sym(s) if s == x)
-}
-
-fn occurs(e: &Tree, x: &str) -> bool {
-    match e {
-        Tree::Sym(s) => s == x,
-        Tree::List(items) => !matches!(head(e), Some(("quote", _))) && items.iter().any(|i| occurs(i, x)),
-        _ => false,
-    }
-}
-
-fn seq(forms: &[Tree], x: &str, u: Use) -> Use {
-    forms.iter().fold(u, |u, e| uses(e, x, u))
+fn seq(b: &Blocks, forms: &[Ref], x: Ref, u: Use) -> Use {
+    forms.iter().fold(u, |u, &e| uses(b, e, x, u))
 }
 
 /// `x`'s use state after evaluating `e` from state `u`, on the worst path.
-fn uses(e: &Tree, x: &str, u: Use) -> Use {
-    let Tree::List(items) = e else { return if is(e, x) { u.consume() } else { u } };
-    match head(e) {
+fn uses(b: &Blocks, e: Ref, x: Ref, u: Use) -> Use {
+    if e == x {
+        return u.consume();
+    }
+    let Some(items) = b.list(e) else { return u };
+    match b.form(e) {
         Some(("quote", _)) => u,
         Some(("if", [c, arms @ ..])) => {
-            let u = uses(c, x, u);
-            arms.iter().map(|a| uses(a, x, u)).chain((arms.len() < 2).then_some(u)).fold(u, Use::join)
+            let u = uses(b, *c, x, u);
+            arms.iter().map(|&a| uses(b, a, x, u)).chain((arms.len() < 2).then_some(u)).fold(u, Use::join)
         }
-        Some(("cond", clauses)) => cond_uses(clauses, x, u),
-        Some(("let", [Tree::List(bs), body @ ..])) => let_uses(bs, body, x, u),
+        Some(("cond", clauses)) => cond_uses(b, clauses, x, u),
+        Some(("let", [bs, body @ ..])) => let_uses(b, *bs, body, x, u),
         Some((h, rest)) if h == "fn" || LOOPS.contains(&h) => {
-            if rest.iter().any(|r| occurs(r, x)) { Use::shared() } else { u }
+            if rest.iter().any(|&r| occurs(b, r, x)) { Use::SHARED } else { u }
         }
-        Some((h, args)) if BORROW.contains(&h) => args.iter().fold(u, |u, a| if is(a, x) { u.read() } else { uses(a, x, u) }),
+        Some((h, args)) if BORROW.contains(&h) => args.iter().fold(u, |u, &a| if a == x { u.read() } else { uses(b, a, x, u) }),
         // A call: its arguments are evaluated first, then the callee consumes the ones it is given.
         _ => {
-            let after = items.iter().fold(u, |u, a| if is(a, x) { u } else { uses(a, x, u) });
-            items.iter().filter(|a| is(a, x)).fold(after, |u, _| u.consume())
+            let after = items.iter().fold(u, |u, &a| if a == x { u } else { uses(b, a, x, u) });
+            items.iter().filter(|&&a| a == x).fold(after, |u, _| u.consume())
         }
     }
 }
 
-fn cond_uses(clauses: &[Tree], x: &str, u: Use) -> Use {
+fn cond_uses(b: &Blocks, clauses: &[Ref], x: Ref, u: Use) -> Use {
     let (mut tested, mut out, mut exhaustive) = (u, u, false);
-    for c in clauses {
-        let Tree::List(cl) = c else { continue };
-        let Some((test, body)) = cl.split_first() else { continue };
-        exhaustive = is(test, "else");
+    for &c in clauses {
+        let Some((&test, body)) = b.list(c).and_then(|cl| cl.split_first()) else { continue };
+        exhaustive = test == Ref::head(Head::Else);
         if !exhaustive {
-            tested = uses(test, x, tested);
+            tested = uses(b, test, x, tested);
         }
-        out = out.join(seq(body, x, tested));
+        out = out.join(seq(b, body, x, tested));
     }
     if exhaustive { out } else { out.join(tested) }
 }
 
-fn let_uses(bs: &[Tree], body: &[Tree], x: &str, mut u: Use) -> Use {
-    for b in bs {
-        let Tree::List(p) = b else { continue };
-        u = p.get(1).map_or(u, |init| uses(init, x, u));
-        if p.first().is_some_and(|n| is(n, x)) {
+fn let_uses(b: &Blocks, bs: Ref, body: &[Ref], x: Ref, mut u: Use) -> Use {
+    for &binding in b.list(bs).unwrap_or_default() {
+        let Some(&[name, init]) = b.list(binding) else { continue };
+        u = uses(b, init, x, u);
+        if name == x {
             return u;
         }
     }
-    seq(body, x, u)
+    seq(b, body, x, u)
 }
 
-fn linear(forms: &[Tree], x: &str) -> bool {
-    !seq(forms, x, Use::default()).shared
+fn linear(b: &Blocks, forms: &[Ref], x: Ref) -> bool {
+    !seq(b, forms, x, Use::default()).shared
 }
 
 /// A program function's uniqueness type.
@@ -127,113 +127,121 @@ struct Sig {
     unique_result: bool,
 }
 
-struct Function<'a> {
-    params: Vec<&'a str>,
-    body: &'a [Tree],
+struct Function {
+    params: Vec<Ref>,
+    body: Vec<Ref>,
 }
 
-/// A `(define (f params...) body...)` whose parameters are all names.
-fn function(f: &Tree) -> Option<(&str, Function<'_>)> {
-    let ("define", [Tree::List(sig), body @ ..]) = head(f)? else { return None };
-    let (Tree::Sym(name), params) = sig.split_first()? else { return None };
-    let params = params.iter().map(|p| if let Tree::Sym(s) = p { (s != "...").then_some(s.as_str()) } else { None }).collect::<Option<Vec<_>>>()?;
-    Some((name, Function { params, body }))
+/// A `(define (f params...) body...)` whose parameters are all names: its name and function.
+fn function(b: &Blocks, f: Ref) -> Option<(Ref, Function)> {
+    let ("define", [sig, body @ ..]) = b.form(f)? else { return None };
+    let (&name, params) = b.list(*sig)?.split_first()?;
+    let plain = |p: &&Ref| p.kind() == Kind::Sym && **p != Ref::head(Head::Ellipsis);
+    (name.kind() == Kind::Sym && params.iter().all(|p| plain(&p))).then(|| (name, Function { params: params.to_vec(), body: body.to_vec() }))
 }
 
-struct Program<'a> {
-    fns: HashMap<&'a str, Function<'a>>,
-    sigs: HashMap<&'a str, Sig>,
+struct Program {
+    fns: HashMap<Ref, Function>,
+    sigs: HashMap<Ref, Sig>,
+    /// Each function's unique entry, `f%u`, by the function's name and by its own.
+    entries: HashMap<Ref, Ref>,
 }
 
-impl<'a> Program<'a> {
-    fn new(forms: &'a [Tree]) -> Program<'a> {
-        let fns: HashMap<_, _> = forms.iter().filter_map(function).collect();
+impl Program {
+    fn new(b: &mut Blocks, forms: &[Ref]) -> Program {
+        let fns: HashMap<Ref, Function> = forms.iter().filter_map(|&f| function(b, f)).collect();
         let sigs = fns.iter().map(|(n, f)| (*n, Sig { consumed: vec![false; f.params.len()], unique_result: true })).collect();
-        let mut p = Program { fns, sigs };
-        p.infer_consumed();
-        p.infer_results();
+        let entries = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
+        let mut p = Program { fns, sigs, entries };
+        p.infer_consumed(b);
+        p.infer_results(b);
         p
     }
 
-    fn sig(&self, callee: &str) -> Option<&Sig> {
-        self.sigs.get(callee.strip_suffix(UNIQUE_ENTRY).unwrap_or(callee))
+    fn sig(&self, callee: Ref) -> Option<&Sig> {
+        self.sigs.get(&callee).or_else(|| self.sigs.get(self.entries.iter().find(|(_, e)| **e == callee)?.0))
     }
 
     /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is consumed).
-    fn infer_consumed(&mut self) {
+    fn infer_consumed(&mut self, b: &Blocks) {
         loop {
-            let found: Vec<(&str, usize)> = self.fns.iter().flat_map(|(n, f)| f.params.iter().enumerate().filter(|(i, p)| !self.sigs[n].consumed[*i] && linear(f.body, p) && f.body.iter().any(|b| self.updates(b, p))).map(move |(i, _)| (*n, i))).collect();
+            let found: Vec<(Ref, usize)> = self
+                .fns
+                .iter()
+                .flat_map(|(n, f)| f.params.iter().enumerate().map(move |(i, p)| (*n, f, i, *p)))
+                .filter(|&(n, f, i, p)| !self.sigs[&n].consumed[i] && linear(b, &f.body, p) && f.body.iter().any(|&e| self.updates(b, e, p)))
+                .map(|(n, _, i, _)| (n, i))
+                .collect();
             if found.is_empty() {
                 return;
             }
             for (n, i) in found {
-                self.sigs.get_mut(n).expect("a program function").consumed[i] = true;
+                self.sigs.get_mut(&n).expect("a program function").consumed[i] = true;
             }
         }
     }
 
     /// Whether `e` updates `x` or passes it to a consumed parameter.
-    fn updates(&self, e: &Tree, x: &str) -> bool {
-        let Tree::List(items) = e else { return false };
-        match head(e) {
+    fn updates(&self, b: &Blocks, e: Ref, x: Ref) -> bool {
+        let Some(items) = b.list(e) else { return false };
+        match b.form(e) {
             Some(("quote", _)) => false,
-            Some((ASSOC | CONJ, [t, ..])) if is(t, x) => true,
-            Some((g, args)) if self.sig(g).is_some_and(|s| args.iter().zip(&s.consumed).any(|(a, c)| *c && is(a, x))) => true,
-            _ => items.iter().any(|i| self.updates(i, x)),
+            Some((ASSOC | CONJ, [t, ..])) if *t == x => true,
+            _ if items.first().and_then(|&h| self.sig(h)).is_some_and(|s| items[1..].iter().zip(&s.consumed).any(|(a, c)| *c && *a == x)) => true,
+            _ => items.iter().any(|&i| self.updates(b, i, x)),
         }
     }
 
     /// Unique results: the greatest fixpoint (a recursive call's result is unique if its base is).
-    fn infer_results(&mut self) {
+    fn infer_results(&mut self, b: &Blocks) {
         loop {
-            let lost: Vec<&str> = self.fns.iter().filter(|(n, f)| self.sigs[*n].unique_result && !self.unique_body(n, f)).map(|(n, _)| *n).collect();
+            let lost: Vec<Ref> = self.fns.iter().filter(|(n, f)| self.sigs[*n].unique_result && !self.unique_body(b, **n, f)).map(|(n, _)| *n).collect();
             if lost.is_empty() {
                 return;
             }
             for n in lost {
-                self.sigs.get_mut(n).expect("a program function").unique_result = false;
+                self.sigs.get_mut(&n).expect("a program function").unique_result = false;
             }
         }
     }
 
-    fn unique_body(&self, name: &str, f: &Function) -> bool {
+    fn unique_body(&self, b: &Blocks, name: Ref, f: &Function) -> bool {
         let env = self.entry_env(name, f);
-        f.body.last().is_some_and(|last| self.unique(last, &env))
+        f.body.last().is_some_and(|&last| self.unique(b, last, &env))
     }
 
     /// The unique variables at a function's entry: its consumed parameters.
-    fn entry_env(&self, name: &str, f: &Function) -> HashSet<String> {
-        let consumed = &self.sigs[name].consumed;
-        f.params.iter().zip(consumed).filter(|(_, c)| **c).map(|(p, _)| p.to_string()).collect()
+    fn entry_env(&self, name: Ref, f: &Function) -> HashSet<Ref> {
+        f.params.iter().zip(&self.sigs[&name].consumed).filter(|(_, c)| **c).map(|(p, _)| *p).collect()
     }
 
-    fn unique(&self, e: &Tree, env: &HashSet<String>) -> bool {
-        match e {
-            Tree::Sym(s) => env.contains(s),
-            _ => match head(e) {
-                Some((h, _)) if FRESH.contains(&h) => true,
-                Some(("if", [_, a, b])) => self.unique(a, env) && self.unique(b, env),
-                Some(("do", [.., last])) => self.unique(last, env),
-                Some(("let", [Tree::List(bs), body @ .., last])) => self.unique(last, &self.let_env(bs, body, last, env)),
-                Some((g, _)) => self.sig(g).is_some_and(|s| s.unique_result),
-                None => false,
-            },
+    fn unique(&self, b: &Blocks, e: Ref, env: &HashSet<Ref>) -> bool {
+        if e.kind() == Kind::Sym {
+            return env.contains(&e);
+        }
+        match b.form(e) {
+            Some((h, _)) if FRESH.contains(&h) => true,
+            Some(("if", [_, a, c])) => self.unique(b, *a, env) && self.unique(b, *c, env),
+            Some(("do", [.., last])) => self.unique(b, *last, env),
+            Some(("let", [bs, body @ ..])) if !body.is_empty() => self.unique(b, body[body.len() - 1], &self.let_env(b, *bs, body, env)),
+            Some(_) => b.list(e).and_then(|i| self.sig(i[0])).is_some_and(|s| s.unique_result),
+            None => false,
         }
     }
 
     /// The unique variables in a `let`'s body: `env` without the names it binds, with those bound
     /// to a unique value and used linearly in the rest of the `let`.
-    fn let_env(&self, bs: &[Tree], body: &[Tree], last: &Tree, env: &HashSet<String>) -> HashSet<String> {
+    fn let_env(&self, b: &Blocks, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> HashSet<Ref> {
         let mut inner = env.clone();
-        let rest: Vec<Tree> = body.iter().chain(std::iter::once(last)).cloned().collect();
-        for (i, b) in bs.iter().enumerate() {
-            let Tree::List(p) = b else { continue };
-            let (Some(Tree::Sym(n)), Some(init)) = (p.first(), p.get(1)) else { continue };
-            let scope: Vec<Tree> = bs[i + 1..].iter().filter_map(|b| if let Tree::List(p) = b { p.get(1).cloned() } else { None }).chain(rest.iter().cloned()).collect();
-            let unique = self.unique(init, &inner) && linear(&scope, n);
-            inner.remove(n);
+        let bindings = b.list(bs).unwrap_or_default();
+        for (i, &binding) in bindings.iter().enumerate() {
+            let Some(&[name, init]) = b.list(binding) else { continue };
+            let later = bindings[i + 1..].iter().filter_map(|&l| b.list(l).and_then(|p| p.get(1).copied()));
+            let scope: Vec<Ref> = later.chain(body.iter().copied()).collect();
+            let unique = self.unique(b, init, &inner) && linear(b, &scope, name);
+            inner.remove(&name);
             if unique {
-                inner.insert(n.clone());
+                inner.insert(name);
             }
         }
         inner
@@ -241,90 +249,120 @@ impl<'a> Program<'a> {
 }
 
 /// The program with its table updates lowered: in place where the value is unique.
-pub fn lower(forms: Vec<Tree>) -> Vec<Tree> {
-    let program = Program::new(&forms);
-    let mut rw = Rewrite { p: &program, fresh: 0 };
-    let out = forms.iter().flat_map(|f| rw.top(f)).collect();
-    out
+pub fn lower(b: &mut Blocks, forms: &[Ref]) -> Vec<Ref> {
+    let p = Program::new(b, forms);
+    let mut rw = Rewrite { p: &p, b, fresh: 0 };
+    forms.iter().flat_map(|&f| rw.top(f)).collect()
 }
 
-struct Rewrite<'p, 'a> {
-    p: &'p Program<'a>,
+struct Rewrite<'p, 'b> {
+    p: &'p Program,
+    b: &'b mut Blocks,
     fresh: usize,
 }
 
 impl Rewrite<'_, '_> {
-    fn top(&mut self, f: &Tree) -> Vec<Tree> {
-        let Some((name, func)) = function(f) else { return vec![self.expr(f, &HashSet::new())] };
-        let sig = &self.p.sigs[name];
-        let body = |rw: &mut Self, env| func.body.iter().map(|b| rw.expr(b, &env)).collect::<Vec<_>>();
-        if !sig.consumed.contains(&true) {
-            return vec![define(name, &func.params, body(self, HashSet::new()))];
-        }
-        let entry = format!("{name}{UNIQUE_ENTRY}");
-        let copies = func.params.iter().zip(&sig.consumed).map(|(p, c)| if *c { form(COPY, [sym(p)]) } else { sym(p) });
-        let env = self.p.entry_env(name, &func);
-        vec![define(&entry, &func.params, body(self, env)), define(name, &func.params, vec![form(&entry, copies)])]
+    fn sym(&mut self, s: &str) -> Ref {
+        self.b.symbol(s.as_bytes())
     }
 
-    fn expr(&mut self, e: &Tree, env: &HashSet<String>) -> Tree {
-        let Tree::List(items) = e else { return e.clone() };
-        match head(e) {
-            Some(("quote", _)) => e.clone(),
-            Some(("let", [Tree::List(bs), body @ .., last])) => {
-                let inner = self.p.let_env(bs, body, last, env);
-                let bs = bs.iter().map(|b| self.expr(b, env)).collect();
-                let body = body.iter().chain(std::iter::once(last)).map(|b| self.expr(b, &inner));
-                form("let", std::iter::once(Tree::List(bs)).chain(body))
-            }
-            Some(("fn", [ps, body @ ..])) => {
-                let inner: HashSet<String> = env.iter().filter(|v| !occurs(ps, v)).cloned().collect();
-                form("fn", std::iter::once(ps.clone()).chain(body.iter().map(|b| self.expr(b, &inner))))
-            }
-            Some((op @ (ASSOC | CONJ), [t, rest @ ..])) if rest.len() == if op == ASSOC { 2 } else { 1 } => self.update(op, t, rest, env),
-            Some((g, args)) => self.call(g, args, env),
-            None => Tree::List(items.iter().map(|i| self.expr(i, env)).collect()),
+    fn node(&mut self, items: impl IntoIterator<Item = Ref>) -> Ref {
+        let items: Vec<Ref> = items.into_iter().collect();
+        self.b.node_of(&items)
+    }
+
+    fn top(&mut self, f: Ref) -> Vec<Ref> {
+        let Some((name, func)) = function(self.b, f) else { return vec![self.expr(f, &HashSet::new())] };
+        let consumed = self.p.sigs[&name].consumed.clone();
+        if !consumed.contains(&true) {
+            return vec![self.define(name, &func, &HashSet::new())];
         }
+        let entry = self.p.entries[&name];
+        let env = self.p.entry_env(name, &func);
+        let unique = self.define(entry, &func, &env);
+        let copy = self.sym(COPY);
+        let args: Vec<Ref> = func.params.iter().zip(&consumed).map(|(&p, &c)| if c { self.node([copy, p]) } else { p }).collect();
+        let call = self.node(std::iter::once(entry).chain(args));
+        let sig = self.node(std::iter::once(name).chain(func.params.iter().copied()));
+        vec![unique, self.node([Ref::head(Head::Define), sig, call])]
+    }
+
+    fn define(&mut self, name: Ref, func: &Function, env: &HashSet<Ref>) -> Ref {
+        let body: Vec<Ref> = func.body.iter().map(|&e| self.expr(e, env)).collect();
+        let sig = self.node(std::iter::once(name).chain(func.params.iter().copied()));
+        self.node([Ref::head(Head::Define), sig].into_iter().chain(body))
+    }
+
+    fn expr(&mut self, e: Ref, env: &HashSet<Ref>) -> Ref {
+        let Some((h, args)) = form(self.b, e) else {
+            let Some(items) = self.b.list(e).map(<[Ref]>::to_vec) else { return e };
+            let out: Vec<Ref> = items.iter().map(|&i| self.expr(i, env)).collect();
+            return self.node(out);
+        };
+        match (h.as_str(), args.as_slice()) {
+            ("quote", _) => e,
+            ("let", [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
+            ("fn", [ps, body @ ..]) => {
+                let inner: HashSet<Ref> = env.iter().copied().filter(|&v| !occurs(self.b, *ps, v)).collect();
+                let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
+                self.node([Ref::head(Head::Fn), *ps].into_iter().chain(body))
+            }
+            (ASSOC, [t, k, v]) => self.update(ASSOC, *t, &[*k, *v], env),
+            (CONJ, [t, v]) => self.update(CONJ, *t, &[*v], env),
+            _ => self.call(e, &args, env),
+        }
+    }
+
+    fn let_(&mut self, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> Ref {
+        let inner = self.p.let_env(self.b, bs, body, env);
+        let bindings = self.b.list(bs).unwrap_or_default().to_vec();
+        let bindings: Vec<Ref> = bindings.iter().map(|&x| self.expr(x, env)).collect();
+        let bs = self.node(bindings);
+        let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
+        self.node([Ref::head(Head::Let), bs].into_iter().chain(body))
     }
 
     /// An update of `t`: in place if `t` is unique, else the copying primitive itself.
-    fn update(&mut self, op: &str, t: &Tree, rest: &[Tree], env: &HashSet<String>) -> Tree {
+    fn update(&mut self, op: &str, t: Ref, rest: &[Ref], env: &HashSet<Ref>) -> Ref {
         let target = self.expr(t, env);
-        let rest: Vec<Tree> = rest.iter().map(|x| self.expr(x, env)).collect();
-        if !self.p.unique(t, env) {
-            return form(op, std::iter::once(target).chain(rest));
+        let rest: Vec<Ref> = rest.iter().map(|&x| self.expr(x, env)).collect();
+        if !self.p.unique(self.b, t, env) {
+            let op = self.sym(op);
+            return self.node([op, target].into_iter().chain(rest));
         }
-        let place = |u: &Tree| {
-            let key = if op == CONJ { vec![form("+", [form("len", [u.clone()]), Tree::Int(1)])] } else { Vec::new() };
-            form("put!", std::iter::once(u.clone()).chain(key).chain(rest.iter().cloned()))
-        };
-        if let Tree::Sym(_) = t {
-            return form("do", [place(&target), target]);
+        if t.kind() == Kind::Sym {
+            let put = self.place(op, target, &rest);
+            return self.node([Ref::head(Head::Do), put, target]);
         }
         self.fresh += 1;
-        let u = sym(&format!("u%{}", self.fresh));
-        form("let", [Tree::List(vec![Tree::List(vec![u.clone(), target])]), place(&u), u])
+        let u = self.sym(&format!("u%{}", self.fresh));
+        let binding = self.node([u, target]);
+        let bs = self.node([binding]);
+        let put = self.place(op, u, &rest);
+        self.node([Ref::head(Head::Let), bs, put, u])
     }
 
-    fn call(&mut self, g: &str, args: &[Tree], env: &HashSet<String>) -> Tree {
-        let entry = match self.p.sig(g) {
-            Some(s) if s.consumed.contains(&true) && args.iter().zip(&s.consumed).all(|(a, c)| !c || self.p.unique(a, env)) => format!("{g}{UNIQUE_ENTRY}"),
-            _ => g.to_string(),
+    /// `(put! u k v)` for `(assoc u k v)`, `(put! u (+ (len u) 1) v)` for `(conj u v)`.
+    fn place(&mut self, op: &str, u: Ref, rest: &[Ref]) -> Ref {
+        let key = if op == CONJ {
+            let len = self.node([Ref::head(Head::Len), u]);
+            let one = self.b.int(1);
+            vec![self.node([Ref::head(Head::Add), len, one])]
+        } else {
+            Vec::new()
         };
-        form(&entry, args.iter().map(|a| self.expr(a, env)))
+        self.node([Ref::head(Head::Put), u].into_iter().chain(key).chain(rest.iter().copied()))
     }
-}
 
-/// `(head args...)`.
-fn form(head: &str, args: impl IntoIterator<Item = Tree>) -> Tree {
-    Tree::List(std::iter::once(sym(head)).chain(args).collect())
-}
-
-fn sym(s: &str) -> Tree {
-    Tree::Sym(s.into())
-}
-
-fn define(name: &str, params: &[&str], body: Vec<Tree>) -> Tree {
-    let sig = std::iter::once(name).chain(params.iter().copied()).map(sym).collect();
-    form("define", std::iter::once(Tree::List(sig)).chain(body))
+    /// A call (or any other form) with its parts rewritten; a call of a function consuming
+    /// parameters goes to its unique entry when the arguments it consumes are unique.
+    fn call(&mut self, e: Ref, args: &[Ref], env: &HashSet<Ref>) -> Ref {
+        let head = self.b.list(e).map_or(e, |i| i[0]);
+        let entry = match self.p.sigs.get(&head) {
+            Some(s) if s.consumed.contains(&true) && args.iter().zip(&s.consumed).all(|(&a, c)| !c || self.p.unique(self.b, a, env)) => self.p.entries[&head],
+            _ => head,
+        };
+        let args: Vec<Ref> = args.iter().map(|&a| self.expr(a, env)).collect();
+        self.node(std::iter::once(entry).chain(args))
+    }
 }

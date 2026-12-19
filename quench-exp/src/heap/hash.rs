@@ -4,7 +4,8 @@
 //! one keeps its key with a nil value (so `next` can continue past it) until a rehash.
 
 use super::arena::Arena;
-use super::str::{GOLDEN, Str};
+use super::str::Str;
+use crate::hash::{GOLDEN, HALF_BITS};
 use crate::value::{TAG_STR, Value};
 
 pub type Entry = (Value, Value);
@@ -22,10 +23,6 @@ pub struct Hash(*mut Block);
 
 /// Smallest capacity once the part holds anything (a power of two).
 const HASH_MIN: usize = 4;
-const HALF_BITS: u32 = 32;
-/// The part rehashes when a new key would fill more than LOAD_NUM / LOAD_DEN of it.
-const LOAD_NUM: usize = 3;
-const LOAD_DEN: usize = 4;
 
 #[inline]
 fn key_hash(k: Value) -> usize {
@@ -104,7 +101,7 @@ impl Hash {
         if v.is_nil() {
             return;
         }
-        if (self.used() + 1) * LOAD_DEN > self.ents().len() * LOAD_NUM {
+        if crate::hash::overloaded(self.used() + 1, self.ents().len()) {
             self.rehash(arena);
         }
         self.insert(k, v);

@@ -26,7 +26,7 @@
 ; makes each operation a direct call: the residual is the traversal for that domain, with no
 ; algebra left in it (P1 on the fold).
 
-(pure)
+(pure
 
 (define STRUCTURAL '("alg1" "alg2" "alg3" "alg4" "obs1" "obs2" "list-unit" "list-cat" "list-end"))
 
@@ -50,13 +50,13 @@
         (seq (if (get alg "seq-end") (alg2 alg "seq-end" acc ctx) acc))
         (else (if (get alg "call-end") (alg2 alg "call-end" acc ctx) acc))))
 
-;A control algebra threads its context instead of reading it: each node's fold is the context
+; A control algebra threads its context instead of reading it: each node's fold is the context
 ; after it (a Prim's "prim" makes the next one, a Seq passes it along its kids), "test" reads the
 ; context its condition left, and a Loop folds its body while the test holds. The register file it
 ; threads is unique, so each update is in place.
 ;
-; Every recursive call is hylo's own (kids are walked by hylo itself, at index i with accumulator
-; acc), passing alg and co on: mix's BTA keeps them static at the memoized program point (JGS
+; Every recursive call is hylo-at's own (kids are walked at index i with accumulator acc; a
+; cross-function memoized call would generalize alg and co), passing alg and co on: mix's BTA keeps them static at the memoized program point (JGS
 ; generalization), so one residual traversal serves every Block. Static tests (the algebra's)
 ; come before dynamic ones, so only one arm is residual.
 (define (hylo alg co x ctx) (hylo-at alg co x ctx 0 nil))
@@ -64,7 +64,16 @@
 (define (hylo-at alg co x ctx i acc)
   (let ((h (obs1 co "shape" x)))
     (cond ((= h "prim") (alg2 alg "prim" (obs1 co "leaf" x) ctx))
-          ((get alg "test") (hylo-control alg co x ctx h i))
+          ((get alg "test")
+           (cond ((or (= h "seq") (= h "call"))
+                  (if (> (+ i 1) (obs1 co "arity" x)) ctx
+                      (hylo-at alg co x (hylo-at alg co (obs2 co "kid" x (+ i 1)) ctx 0 nil) (+ i 1) nil)))
+                 ((= h "if")
+                  (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
+                    (hylo-at alg co (obs2 co "kid" x (if (alg1 alg "test" after) 2 3)) after 0 nil)))
+                 (else
+                  (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
+                    (if (alg1 alg "test" after) (hylo-at alg co x (hylo-at alg co (obs2 co "kid" x 2) after 0 nil) 0 nil) after)))))
           ((or (= h "seq") (= h "call"))
            (let ((seq (= h "seq")))
              (cond ((= i 0) (hylo-at alg co x ctx 1 (list-unit alg seq ctx)))
@@ -74,19 +83,6 @@
            (alg4 alg "if" (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil) (hylo-at alg co (obs2 co "kid" x 2) ctx 0 nil)
                  (hylo-at alg co (obs2 co "kid" x 3) ctx 0 nil) ctx))
           (else (alg3 alg "loop" (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil) (hylo-at alg co (obs2 co "kid" x 2) ctx 0 nil) ctx)))))
-
-; A control algebra's fold of node x (shape h) from context ctx: the context after it. A Seq's
-; kids from i on; an If's arm the test picks; a Loop's body, then the Loop again, while it holds.
-(define (hylo-control alg co x ctx h i)
-  (cond ((or (= h "seq") (= h "call"))
-         (if (> (+ i 1) (obs1 co "arity" x)) ctx
-             (hylo-control alg co x (hylo-at alg co (obs2 co "kid" x (+ i 1)) ctx 0 nil) h (+ i 1))))
-        ((= h "if")
-         (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
-           (hylo-at alg co (obs2 co "kid" x (if (alg1 alg "test" after) 2 3)) after 0 nil)))
-        (else
-         (let ((after (hylo-at alg co (obs2 co "kid" x 1) ctx 0 nil)))
-           (if (alg1 alg "test" after) (hylo-at alg co x (hylo-at alg co (obs2 co "kid" x 2) after 0 nil) 0 nil) after)))))
 
 ; ---- the Block: its observations (OUT) and its constructors (IN) ----
 ;
@@ -114,4 +110,4 @@
                         "call-cat" "in-cat" "if" "in-if" "loop" "in-loop")))
 
 (define (cata alg b ctx) (hylo alg OUT b ctx))
-(define (ana co seed) (hylo IN co seed nil))
+(define (ana co seed) (hylo IN co seed nil)))

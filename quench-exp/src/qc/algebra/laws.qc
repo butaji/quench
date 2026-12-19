@@ -2,7 +2,7 @@
 ; n cases from seed s and gives nil, or the first counterexample as text. A law is (l a b s): a
 ; and b the generated Blocks, s a seed for its own randomness.
 
-(pure)
+(pure
 
 (define DEPTH 3)
 
@@ -118,4 +118,4 @@
 (define (fib-int-leaf n) n)
 (define FIB-SIZE (record-of '("shape" "fib-shape" "arity" "fib-arity" "kid" "fib-kid" "leaf" "fib-int-leaf")))
 (define (size-leaf leaf ctx) 1)
-(define SIZE (record-of '("prim" "size-leaf" "seq-unit" "cost-unit" "seq-cat" "cost-add")))
+(define SIZE (record-of '("prim" "size-leaf" "seq-unit" "cost-unit" "seq-cat" "cost-add"))))

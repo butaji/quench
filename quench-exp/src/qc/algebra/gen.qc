@@ -5,7 +5,7 @@
 ; its tests write; "calls" allows Call nodes (the algebras that do not run code). A loop counts a
 ; register its body may not write, so every generated Block ends.
 
-(pure)
+(pure
 
 (define MINSTD-A 48271)
 (define MINSTD-M 2147483647)
@@ -120,4 +120,4 @@
 (define WHOLE (pool '(1 2 3 4 5 6) 0 #f))
 (define WHOLE-CALLS (pool '(1 2 3 4 5 6) 0 #t))
 (define LEFT (pool '(1 2 3) 0 #f))
-(define RIGHT (pool '(4 5 6) 1 #f))
+(define RIGHT (pool '(4 5 6) 1 #f)))

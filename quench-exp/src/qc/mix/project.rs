@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
-use crate::heap::str::hash_bytes;
+use crate::hash::hash_bytes;
 
 /// A language's definition: its interpreter over the shared core, and the entry that runs a
 /// program (the program static).

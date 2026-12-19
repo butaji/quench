@@ -9,7 +9,7 @@
 ; - FACTS: the binding-time and kind lattice (L3, L4);
 ; - EVAL: the value, threading a register file (the control algebra: If and Loop run).
 
-(pure)
+(pure
 
 ; ---- operands ----
 ;
@@ -218,4 +218,4 @@
         ((not (= (| (or (get regs k) 0) (get w k)) (or (get regs k) 0))) #t)
         (else (fa-moves? regs w (next w k)))))
 
-(define (fact-copy regs) (copy regs))
+(define (fact-copy regs) (copy regs)))

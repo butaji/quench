@@ -7,9 +7,7 @@ use std::time::Instant;
 
 use crate::dev::session::root;
 use crate::qc::mix::{call, data, load_source};
-use crate::qc::vm_heap::source_data;
 use crate::qc::{mixrt, primitives};
-use crate::tree::Tree;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -87,16 +85,25 @@ impl Algebras {
         self.int("cost-of", &[n]).map(|c| c as u32)
     }
 
-    /// The fast-path cost of a cell-level Block (source form, as qc/ops/*.qc writes it).
-    pub fn block_cost(&mut self, block: &Tree) -> Result<u32, String> {
-        let b = self.vm.from_tree(&source_data(block));
+    /// Block `text` (source form, as qc/ops/*.qc writes it) read into the VM's store, as the
+    /// algebras take it.
+    fn block(&mut self, text: &str) -> Result<Value, String> {
+        let forms = crate::qc::reader::read_all(&mut self.vm.blocks, text.as_bytes())?;
+        self.vm.adopt_syms();
+        let first = self.vm.blocks.list(forms).and_then(|items| items.first().copied()).ok_or("algebra: no Block")?;
+        Ok(self.vm.block_value(first))
+    }
+
+    /// The fast-path cost of a cell-level Block.
+    pub fn block_cost(&mut self, block: &str) -> Result<u32, String> {
+        let b = self.block(block)?;
         self.int("block-cost", &[b]).map(|c| c as u32)
     }
 
     /// What a Block's algebras read beyond the Block itself: the prims it applies and the
     /// defblocks it calls, transitively (its cache key's inputs, with the algebra sources).
-    pub fn block_deps(&mut self, block: &Tree) -> Result<Vec<String>, String> {
-        let b = self.vm.from_tree(&source_data(block));
+    pub fn block_deps(&mut self, block: &str) -> Result<Vec<String>, String> {
+        let b = self.block(block)?;
         let r = call(&mut self.vm, "block-deps", &[b])?;
         Ok(self.vm.items(r).into_iter().map(|v| crate::qc::mix::shown(&mut self.vm, v)).collect())
     }

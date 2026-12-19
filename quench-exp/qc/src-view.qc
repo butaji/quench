@@ -8,7 +8,7 @@
 ; (its inits, then its body) Seq; if, and, and cond If (a test dominates the rest); while Loop;
 ; a guard (= (kind x) "k") a leaf; any other form Call. Virtual nodes (a cond's rest, a while's body) are built as the view needs them.
 
-(pure)
+(pure
 
 (define (src-form? x h) (and (= (kind x) "table") (= (get x 1) h)))
 (define (guard-form? x)
@@ -111,4 +111,4 @@
     (guards (get r "all") (+ (get r "dup") (+ (gd-again c t) (gd-again c e))) (get r "stable"))))
 (define (gd-loop c b ctx) (gd-cat c b))
 (define GUARDS (record-of '("prim" "gd-leaf" "seq-unit" "gd-unit" "seq-cat" "gd-cat" "call-unit" "gd-unit"
-                            "call-cat" "gd-cat" "if" "gd-if" "loop" "gd-loop")))
+                            "call-cat" "gd-cat" "if" "gd-if" "loop" "gd-loop"))))

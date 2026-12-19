@@ -19,9 +19,11 @@ mod op;
 #[path = "../../src/qc/reader.rs"]
 #[allow(dead_code)]
 mod reader;
-#[path = "../../src/tree.rs"]
+#[path = "../../src/hash.rs"]
+mod hash;
+#[path = "../../src/block/mod.rs"]
 #[allow(dead_code)]
-mod tree;
+mod block;
 
 mod defop;
 mod emit;

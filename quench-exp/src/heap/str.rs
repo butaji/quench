@@ -26,22 +26,7 @@ impl Str {
     }
 }
 
-/// Multiplier of the word hash (the 64-bit golden ratio).
-pub const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
-const WORD: usize = 8;
-const HALF_BITS: u32 = 32;
-
-pub fn hash_bytes(b: &[u8]) -> u32 {
-    let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
-    let mut chunks = b.chunks_exact(WORD);
-    for c in &mut chunks {
-        h = (h ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1);
-    }
-    let mut tail = [0u8; WORD];
-    tail[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
-    h = (h ^ u64::from_le_bytes(tail)).wrapping_mul(GOLDEN);
-    (h ^ (h >> HALF_BITS)) as u32
-}
+use crate::hash::hash_bytes;
 
 /// The set of live strings: open addressing over a power-of-two array of pointers, null empty.
 /// Rebuilt by the sweep, so it needs no tombstones.
@@ -52,10 +37,8 @@ pub struct Interner {
 
 /// Starting capacity of the interner (a power of two).
 const INTERN_MIN: usize = 256;
-/// The set grows when a string would fill more than LOAD_NUM / LOAD_DEN of it; a sweep sizes it
+/// The set grows when overloaded (`crate::hash::overloaded`); a sweep sizes it
 /// to at most half full.
-const LOAD_NUM: usize = 3;
-const LOAD_DEN: usize = 4;
 const SWEPT_ROOM: usize = 2;
 
 impl Interner {
@@ -81,7 +64,7 @@ impl Interner {
         let s = Self::make(arena, b, h);
         self.slots[i] = s;
         self.count += 1;
-        if self.count * LOAD_DEN > self.slots.len() * LOAD_NUM {
+        if crate::hash::overloaded(self.count, self.slots.len()) {
             self.rehash(self.slots.len() * 2);
         }
         (s, true)

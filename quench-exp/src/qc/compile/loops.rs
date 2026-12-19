@@ -1,9 +1,9 @@
 //! Loops and the forms that leave them: `while`, `for`, `break` and `return`.
 
 use super::forms::arity;
-use super::{Compiler, Dst, Loop, R, list, sym};
+use super::{Compiler, Dst, Loop, R};
+use crate::block::Ref;
 use crate::op::Op;
-use crate::tree::Tree;
 
 /// The registers of a numeric `for` below its control variable: index, count and step.
 const FOR_STATE: u8 = 3;
@@ -13,7 +13,7 @@ const FORIN_STATE: u8 = 4;
 /// The closing value's offset in a generic `for`: below it, the parts `(f s ctl)` names.
 const CLOSING: usize = 3;
 
-impl Compiler<'_> {
+impl<'h> Compiler<'h> {
     /// Compiles `body` as the loop whose locals start at `base`; the `break` jumps it emitted.
     fn looped(&mut self, base: u8, body: impl FnOnce(&mut Self) -> R<()>) -> R<Vec<usize>> {
         self.f().loops.push(Loop { base, breaks: Vec::new() });
@@ -24,10 +24,10 @@ impl Compiler<'_> {
     }
 
     /// `(while c body...)`: nil.
-    pub(super) fn while_(&mut self, args: &[Tree], dst: Dst) -> R<()> {
-        let (c, body) = args.split_first().ok_or("qc: (while) needs a condition")?;
+    pub(super) fn while_(&mut self, args: &'h [Ref], dst: Dst) -> R<()> {
+        let (&c, body) = args.split_first().ok_or("qc: (while) needs a condition")?;
         let start = self.b().pc();
-        let exits = if matches!(c, Tree::Bool(true)) { Vec::new() } else { self.test(c, false)? };
+        let exits = if c == Ref::TRUE { Vec::new() } else { self.test(c, false)? };
         let base = self.mark();
         let breaks = self.looped(base, |c| c.body(body, Dst::Effect))?;
         let back = self.emit_pc(Op::Jmp, 0, 0, 0, 0);
@@ -40,14 +40,14 @@ impl Compiler<'_> {
 
     /// `(for (i start limit [step]) body...)`: nil. `ForPrep` and `ForLoop` keep the loop state
     /// at R[a..a+3] and `i` at R[a+3].
-    pub(super) fn for_(&mut self, args: &[Tree], dst: Dst) -> R<()> {
-        let (head, body) = args.split_first().ok_or("qc: (for) needs (i start limit [step])")?;
-        let (name, bounds) = list(head)?.split_first().ok_or("qc: (for) needs a control variable")?;
+    pub(super) fn for_(&mut self, args: &'h [Ref], dst: Dst) -> R<()> {
+        let (&head, body) = args.split_first().ok_or("qc: (for) needs (i start limit [step])")?;
+        let (&name, bounds) = self.list(head)?.split_first().ok_or("qc: (for) needs a control variable")?;
         arity("for", bounds, 2, 3)?;
         let (kept, m) = (self.f().locals.len(), self.mark());
         let a = self.temp()?;
-        self.expr(&bounds[0], Dst::Reg(a))?;
-        for b in &bounds[1..] {
+        self.expr(bounds[0], Dst::Reg(a))?;
+        for &b in &bounds[1..] {
             let r = self.temp()?;
             self.expr(b, Dst::Reg(r))?;
         }
@@ -58,7 +58,7 @@ impl Compiler<'_> {
         let prep = self.emit_pc(Op::ForPrep, a, 0, 0, 0);
         let i = self.temp()?;
         debug_assert_eq!(i, a + FOR_STATE);
-        self.declare(sym(name)?, i);
+        self.declare(self.sym(name)?, i);
         let start = self.b().pc();
         let breaks = self.looped(i, |c| c.body(body, Dst::Effect))?;
         self.end_scope(kept, i, Dst::Effect);
@@ -73,9 +73,9 @@ impl Compiler<'_> {
 
     /// `(forin (names...) (f [s [ctl]]) body...)`: nil. Lua 5.4's generic for: f, s and ctl
     /// at R[a..a+2], the names from R[a+4]; each step is one `TForCall` and one `TForLoop`.
-    pub(super) fn forin(&mut self, args: &[Tree], dst: Dst) -> R<()> {
-        let [names, triple, body @ ..] = args else { return Err("qc: (forin (names...) (f s ctl) body...)".into()) };
-        let (names, triple) = (list(names)?, list(triple)?);
+    pub(super) fn forin(&mut self, args: &'h [Ref], dst: Dst) -> R<()> {
+        let &[names, triple, ref body @ ..] = args else { return Err("qc: (forin (names...) (f s ctl) body...)".into()) };
+        let (names, triple) = (self.list(names)?, self.list(triple)?);
         arity("forin", triple, 1, 3)?;
         let nvars = u16::try_from(names.len()).ok().filter(|&n| n > 0).ok_or("qc: (forin) needs names")?;
         let (kept, m) = (self.f().locals.len(), self.mark());
@@ -83,16 +83,16 @@ impl Compiler<'_> {
         for i in 0..FORIN_STATE as usize {
             let r = if i == 0 { a } else { self.temp()? };
             match triple.get(i) {
-                Some(e) => self.expr(e, Dst::Reg(r))?,
+                Some(&e) => self.expr(e, Dst::Reg(r))?,
                 None if i < CLOSING => self.emit(Op::LoadNil, r, 0, 0, 0),
                 None => {}
             }
         }
         let prep = self.emit_pc(Op::TForPrep, a, 0, 0, 0);
         let first = a + FORIN_STATE;
-        for n in names {
+        for &n in names {
             let r = self.temp()?;
-            self.declare(sym(n)?, r);
+            self.declare(self.sym(n)?, r);
         }
         let start = self.b().pc();
         let breaks = self.looped(first, |c| c.body(body, Dst::Effect))?;

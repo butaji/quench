@@ -5,28 +5,29 @@ use std::collections::HashMap;
 
 use proc_macro::{Literal, TokenStream};
 
+use crate::block::Blocks;
 use crate::emit::{Emit, R, allow, entry_name};
 use crate::facts::analyze;
 use crate::reader::read_all;
 use crate::tokens::{T, call, ident, rt, t, tried};
-use crate::tree::Tree;
 
 pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_program!: CARGO_MANIFEST_DIR is not set")?;
-    let (mut forms, mut fulls) = (Vec::new(), Vec::new());
+    let (mut b, mut forms, mut fulls) = (Blocks::default(), Vec::new(), Vec::new());
     for path in paths {
         let full = std::path::Path::new(&root).join(path);
         let src = std::fs::read(&full).map_err(|e| format!("qc_program!: {}: {e}", full.display()))?;
-        forms.extend(read_all(&src)?);
+        let file = read_all(&mut b, &src)?;
+        forms.extend_from_slice(b.items(file.payload()));
         fulls.push(full.display().to_string());
     }
-    let native_names = defnatives(&forms);
-    let forms = crate::expand::expand_all(&forms)?;
-    let facts = analyze(&forms);
+    let native_names = defnatives(&b, &forms);
+    let forms = crate::expand::expand_all(&mut b, &forms)?;
+    let facts = analyze(&b, &forms);
     let (ops, ops_track) = crate::defop::load("_")?;
-    let mut e = Emit::new(&facts, &ops, prims.into_iter().collect::<HashMap<_, _>>());
+    let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().collect::<HashMap<_, _>>());
     e.native_names = native_names;
-    e.single = crate::single::single_valued(&forms, &e.prims);
+    e.single = crate::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
     Ok(ops_track.add(assemble(&mut e, body, &fulls)).into())
 }
@@ -156,38 +157,25 @@ fn native_name(name: &str) -> String {
 }
 
 /// The top-level `defnative` names of `forms`.
-fn defnatives(forms: &[Tree]) -> Vec<String> {
-    let name = |f: &Tree| match f {
-        Tree::List(items) => match items.as_slice() {
-            [Tree::Sym(d), Tree::List(sig), ..] if d == "defnative" => match sig.first() {
-                Some(Tree::Sym(n)) => Some(n.clone()),
-                _ => None,
-            },
-            _ => None,
-        },
+fn defnatives(b: &Blocks, forms: &[crate::block::Ref]) -> Vec<String> {
+    let name = |&f: &crate::block::Ref| match b.form(f)? {
+        ("defnative", &[sig, ..]) => b.sym(*b.list(sig)?.first()?).map(str::to_string),
         _ => None,
     };
     forms.iter().filter_map(name).collect()
 }
 
 
-/// `crate::tree::Tree` building `d` (symbols as strings: the data form).
-fn tree(d: &Tree) -> T {
-    let ctor = |name: &str, arg: T| call(&["crate", "tree", "Tree", name], [arg]);
-    match d {
-        Tree::List(items) => ctor("List", t().id("vec").p("!").bracket(t().commas(items.iter().map(tree)))),
-        Tree::Str(s) => ctor("Str", t().lit(Literal::byte_string(s)).p(".").id("to_vec").paren(t())),
-        Tree::Sym(s) => ctor("Str", t().lit(Literal::byte_string(s.as_bytes())).p(".").id("to_vec").paren(t())),
-        Tree::Int(i) => ctor("Int", t().int(*i)),
-        Tree::Float(f) => ctor("Float", call(&["f64", "from_bits"], [t().lit(Literal::u64_suffixed(f.to_bits()))])),
-        Tree::Bool(b) => ctor("Bool", t().id(if *b { "true" } else { "false" })),
-        Tree::Nil | Tree::Node(..) => t().path(&["crate", "tree", "Tree", "Nil"]),
-    }
+/// Quoted datum `d` made at install: read back from its text.
+fn datum(e: &Emit, d: crate::block::Ref) -> T {
+    let mut text = String::new();
+    e.src.write(d, 0, &mut text);
+    call(&["crate", "qc", "boot", "datum"], [ident("vm"), t().lit(Literal::byte_string(text.as_bytes()))])
 }
 
 fn install(e: &Emit) -> T {
     let strings = e.strings.iter().map(|s| t().id("vm").p(".").id("string").paren(t().lit(Literal::byte_string(s))));
-    let data = e.data.iter().map(|d| t().id("vm").p(".").id("from_tree").paren(t().p("&").add(tree(d))));
+    let data = e.data.iter().map(|&d| datum(e, d));
     let array = |n: usize| t().bracket(t().id("Value").p(";").usize(n));
     let mut body = t()
         .id("let")

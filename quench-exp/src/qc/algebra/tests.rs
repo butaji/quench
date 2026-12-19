@@ -163,12 +163,12 @@ fn the_builder_queries_are_fast() {
     let (costs, took) = a.op_costs().unwrap();
     eprintln!("algebras loaded in {loaded:?}; {} op costs in {took:?}", costs.len());
     assert!(took < std::time::Duration::from_millis(100), "{took:?}");
-    let jeq = crate::qc::reader::read_all(b"(seq (or (prim eq (t 0) (r a) (r b)) (prim raw-eq (t 0) (r a) (r b))) (call branch (t 0)))").unwrap();
+    let jeq = "(seq (or (prim eq (t 0) (r a) (r b)) (prim raw-eq (t 0) (r a) (r b))) (call branch (t 0)))";
     let t = std::time::Instant::now();
-    let c = a.block_cost(&jeq[0]).unwrap();
+    let c = a.block_cost(jeq).unwrap();
     eprintln!("one Block's cost in {:?}", t.elapsed());
     assert_eq!(c, a.op_cost("JeqK").unwrap(), "its one goto is the op's dispatch");
-    assert_eq!(a.block_deps(&jeq[0]).unwrap(), ["branch", "differs", "eq", "goto", "pick", "raw-eq"]);
+    assert_eq!(a.block_deps(jeq).unwrap(), ["branch", "differs", "eq", "goto", "pick", "raw-eq"]);
 }
 
 }

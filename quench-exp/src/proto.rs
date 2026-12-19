@@ -29,6 +29,8 @@ pub struct Proto {
     pub lines: Vec<u32>,
     /// The operand descriptions of instructions, in pc order.
     pub notes: Vec<VarNote>,
+    /// The notes' names, one after another (`VarNote::name`).
+    pub names: String,
     pub name: String,
     /// The chunk's display name (`chunk_id`), the prefix of messages from its code.
     pub source: String,
@@ -76,10 +78,18 @@ pub mod slot {
 
 /// The description of one operand of the instruction at `pc`, recorded by the compiler from the
 /// expression it came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VarNote {
     pub pc: u32,
     pub slot: u8,
     pub kind: VarKind,
-    pub name: String,
+    /// The name's start and end in its prototype's `names`.
+    pub name: (u32, u32),
+}
+
+impl VarNote {
+    /// The name, in `names` (the prototype's note names, one after another).
+    pub fn name<'n>(&self, names: &'n str) -> &'n str {
+        &names[self.name.0 as usize..self.name.1 as usize]
+    }
 }

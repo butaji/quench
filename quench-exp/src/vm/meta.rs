@@ -9,7 +9,7 @@ use super::{Name, Vm};
 use crate::heap::shape::{NO_SLOT, Shape};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
-use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_BLOCK, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 /// `__index`/`__newindex` steps followed before giving up (Lua's MAXTAGLOOP).
 const MAX_CHAIN: usize = 2000;
@@ -97,6 +97,8 @@ impl Vm {
                     return Ok(Value::NIL);
                 }
                 h
+            } else if t.is(TAG_BLOCK) {
+                return Ok(self.block_get(t, k));
             } else {
                 let h = self.metamethod(t, Name::Index);
                 if h.is_nil() {
@@ -127,6 +129,8 @@ impl Vm {
                     return self.raw_set(t, k, v, grow);
                 }
                 h
+            } else if t.is(TAG_BLOCK) {
+                return self.block_put(t, k, v).map_err(|e| self.err = e);
             } else {
                 let h = self.metamethod(t, Name::NewIndex);
                 if h.is_nil() {

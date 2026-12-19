@@ -7,131 +7,128 @@
 
 use std::collections::HashMap;
 
-use super::{Expander, R, rename_free};
-use crate::tree::Tree;
+use super::{Expander, R};
+use crate::block::{Blocks, Head, Kind, Ref};
 
-const ELLIPSIS: &str = "...";
+const ELLIPSIS: Ref = Ref::head(Head::Ellipsis);
 
 pub struct Rule {
-    pattern: Vec<Tree>,
-    template: Tree,
+    pattern: Vec<Ref>,
+    template: Ref,
 }
 
 /// What a pattern variable matched: one form, or the forms an ellipsis took.
 #[derive(Clone)]
 enum Bound {
-    One(Tree),
-    Many(Vec<Tree>),
+    One(Ref),
+    Many(Vec<Ref>),
 }
 
-type Bindings = HashMap<String, Bound>;
+/// Pattern variables by symbol.
+type Bindings = HashMap<Ref, Bound>;
 
-impl Expander {
-    pub(super) fn defmacro(&mut self, name: &str, rules: &[Tree]) -> R<()> {
+impl Expander<'_> {
+    pub(super) fn defmacro(&mut self, name: Ref, rules: &[Ref]) -> R<()> {
+        let bad = || format!("qc: macro {}: a rule is ((_ pattern...) template)", self.text(name));
         let mut out = Vec::new();
-        for r in rules {
-            let Tree::List(r) = r else { return Err(format!("qc: macro {name}: a rule is ((_ pattern...) template)")) };
-            let [Tree::List(pattern), template] = r.as_slice() else { return Err(format!("qc: macro {name}: a rule is ((_ pattern...) template)")) };
-            out.push(Rule { pattern: pattern.get(1..).unwrap_or_default().to_vec(), template: template.clone() });
+        for &r in rules {
+            let Some(&[pattern, template]) = self.b.list(r) else { return Err(bad()) };
+            let pattern = self.b.list(pattern).ok_or_else(bad)?;
+            out.push(Rule { pattern: pattern.get(1..).unwrap_or_default().to_vec(), template });
         }
-        self.macros.insert(name.into(), out);
+        self.macros.insert(name, out);
         Ok(())
     }
 
-    /// The use `items` (head included) rewritten by the first matching rule.
-    pub(super) fn use_macro(&mut self, name: &str, items: &[Tree]) -> R<Tree> {
-        let rules = &self.macros[name];
-        let found = rules.iter().find_map(|r| {
-            let mut b = Bindings::new();
-            matches(&r.pattern, &items[1..], &mut b).then(|| (r.template.clone(), b))
+    /// The use `items` (head included) of macro `name` rewritten by the first matching rule.
+    pub(super) fn use_macro(&mut self, name: Ref, items: &[Ref]) -> R<Ref> {
+        let b: &Blocks = self.b;
+        let found = self.macros[&name].iter().find_map(|r| {
+            let mut bound = Bindings::new();
+            matches(b, &r.pattern, &items[1..], &mut bound).then(|| (r.template, bound))
         });
-        let (template, b) = found.ok_or_else(|| format!("qc: no rule of macro {name} matches {items:?}"))?;
+        let Some((template, bound)) = found else {
+            let use_ = self.list(items.iter().copied());
+            return Err(format!("qc: no rule of macro {} matches {}", self.text(name), self.text(use_)));
+        };
         let mut binders = Vec::new();
-        introduced_binders(&template, &b, &mut binders);
-        let renames: HashMap<String, String> = binders.into_iter().map(|n| (n.clone(), self.fresh(&n))).collect();
-        let hygienic = rename_free(&template, &|s| renames.get(s).cloned());
-        substitute(&hygienic, &b)
+        introduced_binders(self.b, template, &bound, &mut binders);
+        let renames: HashMap<Ref, Ref> = binders.into_iter().map(|n| (n, self.fresh(&self.text(n)))).collect();
+        let hygienic = self.rename_free(template, &|s| renames.get(&s).copied());
+        self.substitute(hygienic, &bound)
+    }
+
+    /// The template with each pattern variable replaced; `v ...` splices what `v` took.
+    fn substitute(&mut self, t: Ref, bound: &Bindings) -> R<Ref> {
+        if t.kind() == Kind::Sym {
+            return match bound.get(&t) {
+                Some(&Bound::One(f)) => Ok(f),
+                Some(Bound::Many(_)) => Err(format!("qc: macro variable {} needs `...`", self.text(t))),
+                None => Ok(t),
+            };
+        }
+        let Some(items) = self.items(t) else { return Ok(t) };
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < items.len() {
+            match (bound.get(&items[i]), items.get(i + 1)) {
+                (Some(Bound::Many(fs)), Some(&ELLIPSIS)) => {
+                    out.extend_from_slice(fs);
+                    i += 2;
+                }
+                _ => {
+                    out.push(self.substitute(items[i], bound)?);
+                    i += 1;
+                }
+            }
+        }
+        Ok(self.list(out))
     }
 }
 
-fn matches(pattern: &[Tree], forms: &[Tree], b: &mut Bindings) -> bool {
-    if let [Tree::Sym(v), Tree::Sym(e)] = pattern
-        && e == ELLIPSIS
+fn matches(b: &Blocks, pattern: &[Ref], forms: &[Ref], bound: &mut Bindings) -> bool {
+    if let &[v, ELLIPSIS] = pattern
+        && v.kind() == Kind::Sym
     {
-        b.insert(v.clone(), Bound::Many(forms.to_vec()));
+        bound.insert(v, Bound::Many(forms.to_vec()));
         return true;
     }
     match (pattern.split_first(), forms.split_first()) {
         (None, None) => true,
-        (Some((p, ps)), Some((f, fs))) => one(p, f, b) && matches(ps, fs, b),
+        (Some((&p, ps)), Some((&f, fs))) => one(b, p, f, bound) && matches(b, ps, fs, bound),
         _ => false,
     }
 }
 
-fn one(p: &Tree, f: &Tree, b: &mut Bindings) -> bool {
-    match (p, f) {
-        (Tree::Sym(s), _) if s == "_" => true,
-        (Tree::Sym(v), _) => {
-            b.insert(v.clone(), Bound::One(f.clone()));
-            true
-        }
-        (Tree::List(ps), Tree::List(fs)) => matches(ps, fs, b),
-        _ => p == f,
+fn one(b: &Blocks, p: Ref, f: Ref, bound: &mut Bindings) -> bool {
+    if p == Ref::head(Head::Wildcard) {
+        return true;
+    }
+    if p.kind() == Kind::Sym {
+        bound.insert(p, Bound::One(f));
+        return true;
+    }
+    match (b.list(p), b.list(f)) {
+        (Some(ps), Some(fs)) => matches(b, ps, fs, bound),
+        _ => b.same(p, f),
     }
 }
 
 /// The names `t` binds that are not pattern variables.
-fn introduced_binders(t: &Tree, b: &Bindings, out: &mut Vec<String>) {
-    let Tree::List(items) = t else { return };
-    let mut add = |n: &Tree| {
-        if let Tree::Sym(s) = n
-            && !b.contains_key(s)
-            && s != ELLIPSIS
-            && !out.contains(s)
-        {
-            out.push(s.clone());
+fn introduced_binders(b: &Blocks, t: Ref, bound: &Bindings, out: &mut Vec<Ref>) {
+    let Some(items) = b.list(t) else { return };
+    let mut add = |n: Ref| {
+        if n.kind() == Kind::Sym && !bound.contains_key(&n) && n != ELLIPSIS && !out.contains(&n) {
+            out.push(n);
         }
     };
-    match items.as_slice() {
-        [Tree::Sym(h), Tree::List(bs), ..] if h == "let" => bs.iter().for_each(|x| if let Tree::List(p) = x { p.first().into_iter().for_each(&mut add) }),
-        [Tree::Sym(h), Tree::List(ps), ..] if h == "fn" || h == "forin" => ps.iter().for_each(&mut add),
-        [Tree::Sym(h), Tree::List(hd), ..] if h == "for" => hd.first().into_iter().for_each(&mut add),
-        [Tree::Sym(h), Tree::List(bs), ..] if h == "let-values" => match bs.first() {
-            Some(Tree::List(ns)) => ns.iter().for_each(&mut add),
-            _ => {}
-        },
+    let second = items.get(1).and_then(|&x| b.list(x)).unwrap_or_default();
+    match items.first().and_then(|&h| Head::of(h)) {
+        Some(Head::Let) => second.iter().filter_map(|&x| b.list(x)?.first().copied()).for_each(&mut add),
+        Some(Head::Fn | Head::ForIn) => second.iter().copied().for_each(&mut add),
+        Some(Head::For) => second.first().copied().into_iter().for_each(&mut add),
+        Some(Head::LetValues) => second.first().and_then(|&ns| b.list(ns)).unwrap_or_default().iter().copied().for_each(&mut add),
         _ => {}
     }
-    items.iter().for_each(|i| introduced_binders(i, b, out));
-}
-
-/// The template with each pattern variable replaced; `v ...` splices what `v` took.
-fn substitute(t: &Tree, b: &Bindings) -> R<Tree> {
-    match t {
-        Tree::Sym(s) => match b.get(s) {
-            Some(Bound::One(f)) => Ok(f.clone()),
-            Some(Bound::Many(_)) => Err(format!("qc: macro variable {s} needs `...`")),
-            None => Ok(t.clone()),
-        },
-        Tree::List(items) => {
-            let mut out = Vec::new();
-            let mut i = 0;
-            while i < items.len() {
-                match (&items[i], items.get(i + 1)) {
-                    (Tree::Sym(v), Some(Tree::Sym(e))) if e == ELLIPSIS && matches!(b.get(v), Some(Bound::Many(_))) => {
-                        if let Some(Bound::Many(fs)) = b.get(v) {
-                            out.extend(fs.iter().cloned());
-                        }
-                        i += 2;
-                    }
-                    (x, _) => {
-                        out.push(substitute(x, b)?);
-                        i += 1;
-                    }
-                }
-            }
-            Ok(Tree::List(out))
-        }
-        _ => Ok(t.clone()),
-    }
+    items.iter().for_each(|&i| introduced_binders(b, i, bound, out));
 }
