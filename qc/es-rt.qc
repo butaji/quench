@@ -693,12 +693,14 @@
               o)))
       (if (not (es-object-or-fn? o))
           o
-          (if (and (es-object-or-fn? p) (or (rawequal o p) (es-proto-has p o)))
-              (es-throw-type-error "Cyclic __proto__ value")
-              (if (and (rawequal (rawget o ES-EXT-KEY) #f)
-                       (not (es-same-value p (es-get-proto o))))
-                  (es-throw-type-error "Cannot set prototype of non-extensible object")
-                  (do (rawset o ES-PROTO-KEY (if (es-null? p) ES-NULL p)) o))))))
+          (if (and (rawequal o (rawget ES-R "Object.prototype")) (not (es-null? p)))
+              (es-throw-type-error "Cannot set prototype of immutable Object.prototype")
+              (if (and (es-object-or-fn? p) (or (rawequal o p) (es-proto-has p o)))
+                  (es-throw-type-error "Cyclic __proto__ value")
+                  (if (and (rawequal (rawget o ES-EXT-KEY) #f)
+                           (not (es-same-value p (es-get-proto o))))
+                      (es-throw-type-error "Cannot set prototype of non-extensible object")
+                      (do (rawset o ES-PROTO-KEY (if (es-null? p) ES-NULL p)) o)))))))
 
 (define (es-obj-new-proto proto)
   (let ((o (table)))
@@ -2007,7 +2009,7 @@
         (cond ((rawequal this ES-UNDEF) "[object Undefined]")
               ((rawequal this ES-NULL) "[object Null]")
               (else
-               (let ((builtin (cond ((es-arr? this) "Array")
+               (let ((builtin (cond ((es-is-array? this) "Array")
                                     ((es-fn? this) "Function")
                                     ((es-str? this) "String")
                                     ((es-num? this) "Number")
@@ -2030,17 +2032,19 @@
                  (let ((tag (es-obj-get this (es-well-known-sym "toStringTag"))))
                    (.. "[object " (if (es-str? tag) tag builtin) "]")))))) 0)
 
-    (es-def-getter obj-proto "__proto__"
-      (es-fn-wrap-native (fn (this args)
+    (let ((pd (table)))
+      (rawset pd "get" (es-fn-wrap-native (fn (this args)
         (if (es-nullish? this) (es-throw-type-error "Cannot convert undefined or null to object"))
         (es-get-proto this)) "get __proto__" 0))
-    (es-def-setter obj-proto "__proto__"
-      (es-fn-wrap-native (fn (this args)
+      (rawset pd "set" (es-fn-wrap-native (fn (this args)
         (if (es-nullish? this) (es-throw-type-error "Cannot convert undefined or null to object"))
         (let ((p (es-arg args 0)))
           (if (or (es-object-or-fn? p) (es-null? p))
               (es-set-proto this p))
           ES-UNDEF)) "set __proto__" 1))
+      (rawset pd "enumerable" #f)
+      (rawset pd "configurable" #t)
+      (es-define-prop obj-proto "__proto__" pd))
 
     ; ---- Object constructor ----
     (let ((ObjectCtor (es-def-ctor global "Object" obj-proto
