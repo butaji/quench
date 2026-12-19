@@ -471,13 +471,16 @@
     (put! st "fnd" 0)
     (put! st "wd" 0)
     (put! st "facts" (table))
-    (put! st "names" (table))
-    (let ((d (code2 "define" (prepend name params) (sx (get f F-BODY) env st))))
-      (put! d "names" (get st "names"))
-      d)))
+    (put! st "names" (code-open "names"))
+    (let ((body (sx (get f F-BODY) env st)) (names (get st "names")))
+      (if (> (len names) 1)
+          (code3 "define" (prepend name params) body names)
+          (code2 "define" (prepend name params) body)))))
 
 ; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
-; the source calls x. The definition carries the names as data ("names"), which the printer
-; (residual.rs) applies as it reads the definition: no rename walk.
+; the source calls x. The definition's fourth item (names v x%7 ...) renames its variables as
+; residual.rs reads it, and the printer leaves it out.
 (define (name-var v name st)
-  (if name (put! (get st "names") v (.. name v))))
+  (if name
+      (do (code-add! (get st "names") v)
+          (code-add! (get st "names") (.. name v)))))

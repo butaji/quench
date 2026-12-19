@@ -30,6 +30,11 @@ impl Default for Syms {
 }
 
 impl Syms {
+    /// No symbols and no buffers: what a store lent out leaves behind (`Blocks::lent`).
+    pub const fn lent() -> Syms {
+        Syms { bytes: Vec::new(), ends: Vec::new(), hashes: Vec::new(), slots: Vec::new(), text: Vec::new() }
+    }
+
     pub fn len(&self) -> usize {
         self.ends.len()
     }

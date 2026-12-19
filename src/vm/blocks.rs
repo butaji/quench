@@ -19,7 +19,7 @@ impl Vm {
     /// Runs `f` with the store out of the VM, so `f` reads the store while it uses the VM (a
     /// compiler reading source and making constants); the store's nodes stay the VM's.
     pub fn with_blocks<T>(&mut self, f: impl FnOnce(&mut Vm, &mut Blocks) -> T) -> T {
-        let mut b = std::mem::take(&mut self.blocks);
+        let mut b = std::mem::replace(&mut self.blocks, Blocks::lent());
         let r = f(self, &mut b);
         self.blocks = b;
         self.adopt_syms();

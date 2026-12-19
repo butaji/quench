@@ -131,11 +131,11 @@
 
 (define (unfold-def d triv)
   (if (= (get d 1) "define")
-      (let ((b (unfold-code (get d 3) triv))) (if (= b (get d 3)) d (renaming (code2 "define" (get d 2) b) (get d "names"))))
+      (let ((b (unfold-code (get d 3) triv)))
+        (cond ((= b (get d 3)) d)
+              ((get d 4) (code3 "define" (get d 2) b (get d 4)))
+              (else (code2 "define" (get d 2) b))))
       (unfold-code d triv)))
-
-; Definition d carrying `names`, the names of its variables (spec-def).
-(define (renaming d names) (put! d "names" names) d)
 
 ; Code c with its calls of trivial functions unfolded, its arguments first; c itself, unbuilt,
 ; while nothing in it changes.

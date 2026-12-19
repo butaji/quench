@@ -186,14 +186,25 @@ fn write_atomically(path: &Path, bytes: &[u8]) {
     }
 }
 
-/// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype.
+/// Runs generated compiler `f` on `args`: its residual program, whose nodes are code (the store
+/// as it is now is source data, which the residual keeps as it is).
+pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
+    vm.host.code_from = vm.blocks.nodes();
+    let r = vm.call(f, args).map_err(|e| error(vm, e))?;
+    r.first().copied().ok_or_else(|| "qc: no residual program".into())
+}
+
+/// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype. Its residual's
+/// nodes are dropped from the store once compiled.
 pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
     let svals = vm.table();
     vm.set(svals, Value::int(1), program).map_err(|e| error(vm, e))?;
     let prefix = vm.string(b"qc%");
-    let r = vm.call(qc, &[svals, prefix]).map_err(|e| error(vm, e))?;
-    let r = r.first().copied().ok_or("qc: no residual program")?;
-    residual(vm, r, name)
+    let mark = vm.blocks.mark();
+    let r = generate(vm, qc, &[svals, prefix])?;
+    let proto = residual(vm, r, name);
+    vm.blocks.truncate(mark);
+    proto
 }
 
 /// The residual program `r` a generated compiler returned, compiled by the bootstrap compiler.

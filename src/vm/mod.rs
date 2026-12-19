@@ -38,6 +38,7 @@ use crate::heap::table::Table;
 use crate::value::Value;
 use frame::Ci;
 
+pub use api::str_bytes_of;
 pub use arith::{Arith, N};
 pub use roots::Roots;
 pub(crate) use arith::{Order, raw_eq};

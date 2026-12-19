@@ -47,6 +47,7 @@ macro_rules! for_primitives {
             "conj" conj,
             "copy" copy,
             "hash36" hash36,
+            "code" code,
         }
     };
 }
@@ -90,6 +91,15 @@ macro_rules! natives {
 }
 
 for_primitives!(natives);
+
+/// `(code head x...)`: the residual form of head and items x..., as a Block node of the store (its
+/// items converted as residual.rs converts them).
+pub fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let code_from = vm.host.code_from;
+    let r = crate::qc::residual::node(code_from, &mut vm.blocks, a, crate::qc::residual::Mode::Code);
+    vm.adopt_syms();
+    Ok(vm.block_value(r))
+}
 
 /// The builders of the VM that registered the primitives last on this thread.
 struct Builders {

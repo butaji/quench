@@ -8,7 +8,7 @@ use crate::block::write::write_str;
 use crate::proto::Proto;
 use crate::qc::primitives;
 use crate::qc::algebra::{FOLD, source, sources};
-use crate::qc::{boot, mixrt};
+use crate::qc::{boot, mixrt, residual};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Roots, Vm};
 
@@ -104,7 +104,10 @@ pub(crate) fn write(vm: &mut Vm, v: Value, out: &mut String) {
         return out.push_str(&String::from_utf8_lossy(s));
     }
     match (v.tag(), Vm::number(v)) {
-        (TAG_BLOCK, _) => vm.blocks.write(Ref::node(v.payload() as u32), 0, out),
+        (TAG_BLOCK, _) => {
+            let r = vm.with_blocks(|_, b| residual::unnamed(b, Ref::node(v.payload() as u32)));
+            vm.blocks.write(r, 0, out)
+        }
         (TAG_TABLE, _) => write_table(vm, v, out),
         (_, Some(N::I(i))) => out.push_str(&i.to_string()),
         (_, Some(N::F(f))) => out.push_str(&format!("{f:?}")),
