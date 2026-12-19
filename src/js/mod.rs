@@ -290,9 +290,31 @@ impl Lower<'_> {
             Statement::ImportDeclaration(_) | Statement::ExportAllDeclaration(_) => {
                 Ok(self.node("Empty", &[]))
             }
-            Statement::ExportNamedDeclaration(_) => {
+            Statement::ExportNamedDeclaration(_) | Statement::ExportFromDeclaration(_) => {
                 Ok(self.node("Empty", &[]))
             }
+            Statement::ExportDeclaration(e) => match &e.declaration {
+                Declaration::VariableDeclaration(d) => self.var_decl(d),
+                Declaration::FunctionDeclaration(f) => {
+                    let name = match &f.id {
+                        Some(id) => self.tag(id.name.as_str()),
+                        None => Ref::NIL,
+                    };
+                    let params = self.params(&f.params.items, f.params.rest.as_deref())?;
+                    let body = match &f.body {
+                        Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements)?,
+                        None => self.list(Vec::new()),
+                    };
+                    let is_gen = self.b.int(i64::from(f.generator));
+                    let is_async = self.b.int(i64::from(f.r#async));
+                    Ok(self.node("FuncDecl", &[name, params, body, is_gen, is_async]))
+                }
+                Declaration::ClassDeclaration(c) => {
+                    let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                    Ok(self.node("ClassDecl", &[cls]))
+                }
+                _ => Ok(self.node("Empty", &[])),
+            },
             Statement::ExportDefaultDeclaration(e) => match &e.declaration {
                 oxc_ast::ast::ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
                     let name = match &f.id {
@@ -821,17 +843,25 @@ impl Lower<'_> {
                 let raw_list = self.list(raw);
                 let raw_arr = self.node("Array", &[raw_list]);
                 let obj_id = self.tag("Object");
-                let assign_key = self.tag("assign");
                 let zero = self.b.int(0);
                 let obj_node = self.node("Ident", &[obj_id]);
-                let obj_assign = self.node("Member", &[obj_node, assign_key, zero]);
+                let freeze_key = self.tag("freeze");
+                let obj_freeze = self.node("Member", &[obj_node, freeze_key, zero]);
+                let freeze_raw_args = self.list(vec![raw_arr]);
+                let frozen_raw = self.node("Call", &[obj_freeze, freeze_raw_args]);
+                let def_prop_key = self.tag("defineProperty");
+                let obj_def_prop = self.node("Member", &[obj_node, def_prop_key, zero]);
                 let raw_key = self.tag("raw");
+                let raw_key_str = self.node("Str", &[raw_key]);
+                let val_key = self.tag("value");
                 let init_kind = self.tag("init");
-                let raw_prop = self.node("Prop", &[raw_key, raw_arr, zero, init_kind]);
-                let raw_props = self.list(vec![raw_prop]);
-                let raw_obj = self.node("Object", &[raw_props]);
-                let tmpl_args = self.list(vec![cooked_arr, raw_obj]);
-                let tmpl_obj = self.node("Call", &[obj_assign, tmpl_args]);
+                let val_prop = self.node("Prop", &[val_key, frozen_raw, zero, init_kind]);
+                let desc_props = self.list(vec![val_prop]);
+                let desc_obj = self.node("Object", &[desc_props]);
+                let def_prop_args = self.list(vec![cooked_arr, raw_key_str, desc_obj]);
+                let with_raw = self.node("Call", &[obj_def_prop, def_prop_args]);
+                let freeze_tmpl_args = self.list(vec![with_raw]);
+                let tmpl_obj = self.node("Call", &[obj_freeze, freeze_tmpl_args]);
                 let mut args = Vec::with_capacity(1 + tt.quasi.expressions.len());
                 args.push(tmpl_obj);
                 for ex in &tt.quasi.expressions {

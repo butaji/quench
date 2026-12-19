@@ -60,6 +60,11 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-float-bits-neg-zero", js_float_is_neg_zero),
     ("js-json-parse", js_json_parse),
     ("js-re-parse", js_re_parse),
+    ("js-str-to-num", js_str_to_num),
+    ("js-f64-byte", js_f64_byte),
+    ("js-bytes-f64", js_bytes_f64),
+    ("js-f32-byte", js_f32_byte),
+    ("js-bytes-f32", js_bytes_f32),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -87,14 +92,15 @@ fn ret1(vm: &mut Vm, a: Args, v: Value) -> Result<usize, Value> {
     Ok(vm.ret(a, &[v]))
 }
 
-fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value {
-    let clean = msg.strip_prefix("SyntaxError: ").unwrap_or(msg);
+fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
+    let prefix = format!("{kind}: ");
+    let clean = msg.strip_prefix(&prefix).unwrap_or(msg);
     let make = vm.get_global("es-make-error");
     let wrap = vm.get_global("es-err-wrap");
     if make.is(crate::value::TAG_FUNC) && wrap.is(crate::value::TAG_FUNC) {
-        let kind = vm.string(b"SyntaxError");
-        let m = vm.string(clean.as_bytes());
-        if let Ok(r1) = vm.call(make, &[kind, m])
+        let kv = vm.string(kind.as_bytes());
+        let mv = vm.string(clean.as_bytes());
+        if let Ok(r1) = vm.call(make, &[kv, mv])
             && let Some(&obj) = r1.first()
             && let Ok(r2) = vm.call(wrap, &[obj])
             && let Some(&boxed) = r2.first()
@@ -102,7 +108,11 @@ fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value {
             return boxed;
         }
     }
-    vm.string(format!("SyntaxError: {clean}").as_bytes())
+    vm.string(format!("{kind}: {clean}").as_bytes())
+}
+
+fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value {
+    js_err(vm, "SyntaxError", msg)
 }
 
 fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -176,7 +186,7 @@ fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
     let radix = farg(vm, a, 1) as i64;
     if !(2..=36).contains(&radix) {
-        return Err(vm.string(b"RangeError: toString() radix argument must be between 2 and 36"));
+        return Err(js_err(vm, "RangeError", "toString() radix argument must be between 2 and 36"));
     }
     if n.is_nan() || n.is_infinite() || n == 0.0 || radix == 10 {
         let s = format_js_num(n);
@@ -208,7 +218,7 @@ fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let d = farg(vm, a, 1);
     let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
     if !(0..=100).contains(&d) {
-        return Err(vm.string(b"RangeError: toFixed() digits argument must be between 0 and 100"));
+        return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
     }
     let s = if n.is_nan() || n.is_infinite() {
         format_js_num(n)
@@ -406,7 +416,7 @@ fn js_str_from_code_point(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     for i in 0..a.n {
         let n = farg(vm, a, i);
         if !n.is_finite() || n.fract() != 0.0 || n < 0.0 || n > 0x10FFFF as f64 {
-            return Err(vm.string(b"RangeError: Invalid code point"));
+            return Err(js_err(vm, "RangeError", "Invalid code point"));
         }
         let cp = n as u32;
         match char::from_u32(cp) {
@@ -580,11 +590,11 @@ fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let n = farg(vm, a, 1);
     if n < 0.0 || n.is_infinite() {
-        return Err(vm.string(b"RangeError: Invalid count value"));
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
     let count = if n.is_nan() { 0 } else { n.trunc() as usize };
     if count > 10_000_000 {
-        return Err(vm.string(b"RangeError: Invalid count value"));
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
     let out = s.repeat(count);
     let sv = vm.string(out.as_bytes());
@@ -665,7 +675,7 @@ fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
             let sv = vm.string(out.as_bytes());
             ret1(vm, a, sv)
         }
-        Err(msg) => Err(vm.string(msg.as_bytes())),
+        Err(msg) => Err(js_err(vm, "URIError", msg)),
     }
 }
 
@@ -1002,8 +1012,23 @@ impl ReLower<'_> {
             }
             Term::IgnoreGroup(g) => {
                 let body = self.disj(&g.body);
-                let ir = self.b.int(0);
-                self.node("Group", &[ir, body])
+                if let Some(ref m) = g.modifiers {
+                    use oxc_regular_expression::ast::Modifier;
+                    let mut add = String::new();
+                    if m.enabling.contains(Modifier::I) { add.push('i'); }
+                    if m.enabling.contains(Modifier::M) { add.push('m'); }
+                    if m.enabling.contains(Modifier::S) { add.push('s'); }
+                    let mut rem = String::new();
+                    if m.disabling.contains(Modifier::I) { rem.push('i'); }
+                    if m.disabling.contains(Modifier::M) { rem.push('m'); }
+                    if m.disabling.contains(Modifier::S) { rem.push('s'); }
+                    let add_r = self.tag(&add);
+                    let rem_r = self.tag(&rem);
+                    self.node("ModGroup", &[add_r, rem_r, body])
+                } else {
+                    let ir = self.b.int(0);
+                    self.node("Group", &[ir, body])
+                }
             }
             Term::Quantifier(q) => {
                 let body = self.term(&q.body);
@@ -1102,4 +1127,123 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     vm.adopt_syms();
     let val = vm.block_value(root);
     ret1(vm, a, val)
+}
+
+fn js_str_to_num(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let raw = sarg(vm, a, 0);
+    let s = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if s.is_empty() {
+        let z = vm.int(0);
+        return ret1(vm, a, z);
+    }
+    match s {
+        "Infinity" | "+Infinity" => return ret1(vm, a, Value::float(f64::INFINITY)),
+        "-Infinity" => return ret1(vm, a, Value::float(f64::NEG_INFINITY)),
+        _ => {}
+    }
+    if let Some(bin) = s.strip_prefix("0b").or_else(|| s.strip_prefix("0B")) {
+        if bin.is_empty() || !bin.bytes().all(|b| b == b'0' || b == b'1') {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in bin.bytes() {
+            val = val * 2.0 + f64::from(b - b'0');
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    if let Some(oct) = s.strip_prefix("0o").or_else(|| s.strip_prefix("0O")) {
+        if oct.is_empty() || !oct.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in oct.bytes() {
+            val = val * 8.0 + f64::from(b - b'0');
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return ret1(vm, a, Value::float(f64::NAN));
+        }
+        let mut val: f64 = 0.0;
+        for b in hex.bytes() {
+            let d = match b {
+                b'0'..=b'9' => b - b'0',
+                b'a'..=b'f' => b - b'a' + 10,
+                b'A'..=b'F' => b - b'A' + 10,
+                _ => return ret1(vm, a, Value::float(f64::NAN)),
+            };
+            val = val * 16.0 + f64::from(d);
+        }
+        return if val <= (i64::MAX as f64) && val.fract() == 0.0 {
+            let v = vm.int(val as i64);
+            ret1(vm, a, v)
+        } else {
+            ret1(vm, a, Value::float(val))
+        };
+    }
+    let b = s.as_bytes();
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("inf") || lower.contains("nan") || b.contains(&b'_') {
+        return ret1(vm, a, Value::float(f64::NAN));
+    }
+    match s.parse::<f64>() {
+        Ok(f) => {
+            if f.is_finite() && f.fract() == 0.0 && f.abs() <= (i64::MAX as f64) && !(f == 0.0 && f.is_sign_negative()) {
+                let v = vm.int(f as i64);
+                ret1(vm, a, v)
+            } else {
+                ret1(vm, a, Value::float(f))
+            }
+        }
+        Err(_) => ret1(vm, a, Value::float(f64::NAN)),
+    }
+}
+
+fn js_f64_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0);
+    let idx = (farg(vm, a, 1) as usize).min(7);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { f.to_le_bytes() } else { f.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f64(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let le = vm.arg(a, 8) == Value::TRUE;
+    let mut bytes = [0u8; 8];
+    for (i, slot) in bytes.iter_mut().enumerate() {
+        *slot = (farg(vm, a, i) as i64 & 0xFF) as u8;
+    }
+    let f = if le { f64::from_le_bytes(bytes) } else { f64::from_be_bytes(bytes) };
+    ret1(vm, a, Value::float(f))
+}
+
+fn js_f32_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let f = farg(vm, a, 0) as f32;
+    let idx = (farg(vm, a, 1) as usize).min(3);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { f.to_le_bytes() } else { f.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let le = vm.arg(a, 4) == Value::TRUE;
+    let mut bytes = [0u8; 4];
+    for (i, slot) in bytes.iter_mut().enumerate() {
+        *slot = (farg(vm, a, i) as i64 & 0xFF) as u8;
+    }
+    let f = if le { f32::from_le_bytes(bytes) } else { f32::from_be_bytes(bytes) };
+    ret1(vm, a, Value::float(f as f64))
 }
