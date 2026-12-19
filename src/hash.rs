@@ -15,6 +15,7 @@ pub fn overloaded(count: usize, cap: usize) -> bool {
 }
 
 /// Word `x` mixed into hash `h`: a structure hashed item by item.
+#[inline(always)]
 pub fn mix(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1)
 }

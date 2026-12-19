@@ -2,7 +2,9 @@
 ; js-scope.qc: Function, register, jump, local, upvalue, and hoisting state for qc/js-compile.qc.
 
 (define JC-GLOBAL -1)
+(define JC-SPILLED -2)
 (define JC-UPVAL 256)
+(define JC-MAX-LOCALS 180)
 (define JC-MAX-REGS 255)
 (define JC-IMM-MIN -32768)
 (define JC-IMM-MAX 32767)
@@ -17,12 +19,13 @@
 (define JC-F-REGS 8)
 (define JC-F-SITES 9)
 (define JC-F-LOOP 10)
+(define JC-F-ENV 11)
 
 (define jc-f #f)
 (define jc-p nil)
 
 (define (jc-open name nparams)
-  (let ((f (list (proto-new name nparams #t "<js>") jc-f (table) 0 (table) 0 0 0 0 #f)))
+  (let ((f (list (proto-new name nparams #t "<js>") jc-f (table) 0 (table) 0 0 0 0 #f #f)))
     (set! jc-f f)
     (set! jc-p (get f JC-F-P))
     f))
@@ -52,8 +55,20 @@
     (while (<= i n) (jc-patch (get js i) target) (set! i (+ i 1)))))
 (define (jc-push js pc) (put! js (+ (len js) 1) pc) js)
 
+(define (jc-ensure-env)
+  (let ((e (get jc-f JC-F-ENV)))
+    (if e e
+        (let ((r (jc-temp)))
+          (emit jc-p "GetGlobal" r (jc-const "jf-obj0") 0 (jc-site))
+          (emit jc-p "Call" r 1 2 0)
+          (put! jc-f JC-F-ENV r)
+          r))))
+
 (define (jc-declare name)
-  (let ((r (jc-temp)) (n (+ (get jc-f JC-F-NVARS) 1)))
+  (let ((r (if (>= (get jc-f JC-F-FREE) JC-MAX-LOCALS)
+               (do (jc-ensure-env) JC-SPILLED)
+               (jc-temp)))
+        (n (+ (get jc-f JC-F-NVARS) 1)))
     (put! (get jc-f JC-F-VARS) n (list name r))
     (put! jc-f JC-F-NVARS n)
     r))
@@ -97,12 +112,14 @@
   (if (= name "undefined") (emit jc-p "LoadNil" dst 0 0 0)
       (let ((v (jc-resolve-in jc-f name)))
         (cond ((= v JC-GLOBAL) (emit jc-p "GetGlobal" dst (jc-const name) 0 (jc-site)))
+              ((= v JC-SPILLED) (emit jc-p "GetField" dst (get jc-f JC-F-ENV) (jc-const name) (jc-site)))
               ((>= v JC-UPVAL) (emit jc-p "GetUpval" dst (- v JC-UPVAL) 0 0))
               ((not (= v dst)) (emit jc-p "Move" dst v 0 0))))))
 
 (define (jc-store-name name src)
   (let ((v (jc-resolve-in jc-f name)))
     (cond ((= v JC-GLOBAL) (emit jc-p "SetGlobal" src (jc-const name) 0 (jc-site)))
+          ((= v JC-SPILLED) (emit jc-p "SetField" (get jc-f JC-F-ENV) (jc-const name) src (jc-site)))
           ((>= v JC-UPVAL) (emit jc-p "SetUpval" src (- v JC-UPVAL) 0 0))
           ((not (= v src)) (emit jc-p "Move" v src 0 0)))))
 
@@ -122,7 +139,8 @@
 
 (define (jc-declare-var name is-top)
   (if (and (not is-top) (not (jc-local-of jc-f name)))
-      (emit jc-p "LoadNil" (jc-declare name) 0 0 0)))
+      (let ((r (jc-declare name)))
+        (if (not (= r JC-SPILLED)) (emit jc-p "LoadNil" r 0 0 0)))))
 
 (define (jc-hoist-decls decls is-top)
   (let ((i 1) (n (len decls)))

@@ -9,11 +9,14 @@
 
 (define JC-BINOPS (jc-table (list
   (list "+" "Add") (list "-" "Sub") (list "*" "Mul") (list "/" "Div") (list "%" "Mod")
-  (list "&" "BAnd") (list "|" "BOr") (list "^" "BXor") (list "<<" "Shl") (list ">>" "Shr"))))
+  (list "&" "BAnd") (list "|" "BOr") (list "^" "BXor") (list "<<" "Shl") (list ">>" "AShr"))))
+
+(define JC-KOPS (jc-table (list
+  (list "+" "AddK") (list "-" "SubK") (list "*" "MulK") (list "%" "ModK"))))
 
 (define JC-ASSIGN-OPS (jc-table (list
   (list "+=" "Add") (list "-=" "Sub") (list "*=" "Mul") (list "/=" "Div") (list "%=" "Mod")
-  (list "&=" "BAnd") (list "|=" "BOr") (list "^=" "BXor") (list "<<=" "Shl") (list ">>=" "Shr"))))
+  (list "&=" "BAnd") (list "|=" "BOr") (list "^=" "BXor") (list "<<=" "Shl") (list ">>=" "AShr"))))
 
 (define JC-BIN-HELPERS (jc-table (list
   (list ">>>" "jf-ushr") (list "instanceof" "jf-instanceof") (list "in" "jf-in"))))
@@ -132,7 +135,7 @@
     (emit jc-p "Move" keys base 0 0)
     (emit jc-p "LoadI" idx 0 0 0)
     (emit jc-p "GetField" lr keys (jc-const "length") (jc-site))
-    (let ((cond-pc (jc-pc)) (je (emit jc-p "Jlt" idx lr 0 0)) (left (get s 2)))
+    (let ((cond-pc (jc-pc)) (je (emit jc-p "Jlt" idx lr 1 0)) (left (get s 2)))
       (emit jc-p "GetIndex" kr keys idx 0)
       (cond ((and (= (get left 1) "VarDecl") (= (kind (get (get (get left 3) 1) 2)) "string")) (jc-store-name (get (get (get left 3) 1) 2) kr))
             ((= (get left 1) "Ident") (jc-store-name (get left 2) kr)))
@@ -223,6 +226,9 @@
           ((and (or (= op "+") (= op "-")) (jc-small-int? r) (jc-likely-num? l))
            (jc-expr l dst)
            (emit jc-p "AddI" dst dst (if (= op "+") (get r 2) (- (get r 2))) 0))
+          ((and (= (get r 1) "Num") (rawget JC-KOPS op))
+           (jc-expr l dst)
+           (emit jc-p (rawget JC-KOPS op) dst dst (jc-const (get r 2)) 0))
           (else
            (jc-expr l dst)
            (let ((b (jc-temp)) (vop (rawget JC-BINOPS op)))
@@ -305,7 +311,7 @@
   (list "Seq" (fn (e dst) (let ((es (get e 2)) (i 1) (n (len es))) (while (<= i n) (jc-expr (get es i) (if (= i n) dst (jc-temp))) (set! i (+ i 1))))))
   (list "Array" (fn (e dst)
     (let ((els (get e 2)) (n (len els)) (arr (jc-temp)))
-      (emit jc-p "GetGlobal" arr (jc-const "jf-arr-new") 0 (jc-site)) (emit jc-p "Call" arr 1 2 0)
+      (emit jc-p "GetGlobal" arr (jc-const "jf-arr0") 0 (jc-site)) (emit jc-p "Call" arr 1 2 0)
       (let ((i 1) (vr (jc-temp)) (kr (jc-temp)))
         (while (<= i n)
           (let ((el (get els i))) (if (not (= (get el 1) "Hole")) (do (jc-expr el vr) (jc-load-num kr (- i 1)) (emit jc-p "SetIndex" arr kr vr 0))))
@@ -314,7 +320,7 @@
       (if (not (= arr dst)) (emit jc-p "Move" dst arr 0 0)))))
   (list "Object" (fn (e dst)
     (let ((ps (get e 2)) (n (len ps)) (obj (jc-temp)))
-      (emit jc-p "GetGlobal" obj (jc-const "jf-obj-new") 0 (jc-site)) (emit jc-p "Call" obj 1 2 0)
+      (emit jc-p "GetGlobal" obj (jc-const "jf-obj0") 0 (jc-site)) (emit jc-p "Call" obj 1 2 0)
       (let ((i 1) (vr (jc-temp)) (kr (jc-temp)))
         (while (<= i n)
           (let ((p (get ps i))) (if (= (get p 1) "Prop") (do (jc-expr (get p 3) vr) (if (= (get p 4) 1) (do (jc-expr (get p 2) kr) (emit jc-p "SetIndex" obj kr vr 0)) (emit jc-p "SetField" obj (jc-const (get p 2)) vr (jc-site))))))
@@ -351,12 +357,23 @@
   (list "Update" jc-update)
   (list "Call" jc-call)
   (list "New" (fn (e dst)
-    (let ((args (get e 3)) (n (len args)) (base (jc-reserve (+ 2 (len args)))) (i 1))
-      (emit jc-p "GetGlobal" base (jc-const "jf-new") 0 (jc-site))
-      (jc-expr (get e 2) (+ base 1))
+    (let ((args (get e 3)) (n (len args)) (obj (jc-temp)) (base (jc-reserve (+ 2 (len args)))) (i 1))
+      (jc-expr (get e 2) base)
+      (let ((m (jc-mark)) (ar (jc-reserve 2)))
+        (emit jc-p "GetGlobal" ar (jc-const "jf-alloc") 0 (jc-site))
+        (emit jc-p "Move" (+ ar 1) base 0 0)
+        (emit jc-p "Call" ar 2 2 0)
+        (emit jc-p "Move" obj ar 0 0)
+        (jc-restore m))
+      (emit jc-p "Move" (+ base 1) obj 0 0)
       (while (<= i n) (jc-expr (get args i) (+ base (+ 1 i))) (set! i (+ i 1)))
       (emit jc-p "Call" base (+ 2 n) 2 0)
-      (if (not (= base dst)) (emit jc-p "Move" dst base 0 0)))))
+      (let ((rv (jc-reserve 3)))
+        (emit jc-p "GetGlobal" rv (jc-const "jf-new-ret") 0 (jc-site))
+        (emit jc-p "Move" (+ rv 1) obj 0 0)
+        (emit jc-p "Move" (+ rv 2) base 0 0)
+        (emit jc-p "Call" rv 3 2 0)
+        (if (not (= rv dst)) (emit jc-p "Move" dst rv 0 0))))))
   (list "FuncExpr" (fn (e dst) (jc-compile-fn (get e 2) (get e 3) (get e 4) dst)))
   (list "Arrow" (fn (e dst) (let ((b (get e 3))) (jc-compile-fn "<arrow>" (get e 2) (if (= (get e 4) 1) (list (list "Return" b)) b) dst)))))))
 

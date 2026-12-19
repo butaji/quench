@@ -1346,6 +1346,29 @@
                                                   (rawset rev pk nil))))))))
                           o))))))))))
 
+(define (es-def-legacy-acc this p fn-val kind)
+  (let ((o (es-to-object this)))
+    (if (not (es-fn? fn-val))
+        (es-throw-type-error (.. "Object.prototype.__define" (if (= kind "get") "Getter__" "Setter__") ": expecting a function")))
+    (let ((pk (es-prop-key p))
+          (desc (table)))
+      (rawset desc kind fn-val)
+      (rawset desc "enumerable" #t)
+      (rawset desc "configurable" #t)
+      (es-define-prop o pk desc)
+      ES-UNDEF)))
+
+(define (es-lookup-legacy-acc o pk kind)
+  (js-tick)
+  (if (or (es-nullish? o) (es-nil? o) (not (es-object-or-fn? o)))
+      ES-UNDEF
+      (let ((d (es-get-own-desc o pk)))
+        (if (not (es-nil? d))
+            (if (es-desc-is-accessor? d)
+                (let ((f (rawget d kind))) (if (es-nil? f) ES-UNDEF f))
+                ES-UNDEF)
+            (es-lookup-legacy-acc (es-get-proto o) pk kind)))))
+
 (define (es-def-getter o k getter)
   (if (es-js-fn? getter) (rawset getter ES-IS-CTOR #f))
   (let ((desc (table)))
@@ -1957,7 +1980,9 @@
 
     ; ---- Object.prototype ----
     (es-def-method obj-proto "hasOwnProperty"
-      (fn (this args) (es-has-own this (es-arg args 0))) 1)
+      (fn (this args)
+        (let ((pk (es-prop-key (es-arg args 0))))
+          (es-has-own (es-to-object this) pk))) 1)
     (es-def-method obj-proto "isPrototypeOf"
       (fn (this args)
         (let ((v (es-arg args 0)))
@@ -1967,9 +1992,14 @@
                   (es-proto-has (es-get-proto v) this))))) 1)
     (es-def-method obj-proto "propertyIsEnumerable"
       (fn (this args)
-        (let ((d (es-get-own-desc this (es-arg args 0))))
-          (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f))))) 1)
-    (es-def-method obj-proto "valueOf" (fn (this args) this) 0)
+        (let ((pk (es-prop-key (es-arg args 0))))
+          (let ((d (es-get-own-desc (es-to-object this) pk)))
+            (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))))) 1)
+    (es-def-method obj-proto "valueOf" (fn (this args) (es-to-object this)) 0)
+    (es-def-method obj-proto "__defineGetter__" (fn (this args) (es-def-legacy-acc this (es-arg args 0) (es-arg args 1) "get")) 2)
+    (es-def-method obj-proto "__defineSetter__" (fn (this args) (es-def-legacy-acc this (es-arg args 0) (es-arg args 1) "set")) 2)
+    (es-def-method obj-proto "__lookupGetter__" (fn (this args) (es-lookup-legacy-acc (es-to-object this) (es-prop-key (es-arg args 0)) "get")) 1)
+    (es-def-method obj-proto "__lookupSetter__" (fn (this args) (es-lookup-legacy-acc (es-to-object this) (es-prop-key (es-arg args 0)) "set")) 1)
     (es-def-method obj-proto "toLocaleString" (fn (this args) (let ((f (es-obj-get this "toString"))) (if (es-fn? f) (es-fn-call f this (es-args-0)) (es-to-str this)))) 0)
     (es-def-method obj-proto "toString"
       (fn (this args)
@@ -2040,19 +2070,17 @@
       (es-def-method ObjectCtor "getOwnPropertyNames" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object")) (es-own-keys o #f #t))) 1)
       (es-def-method ObjectCtor "getOwnPropertySymbols"
         (fn (this args)
-          (let ((all (es-own-keys (es-arg args 0) #t #t)) (out (es-arr-new)))
+          (let ((all (es-own-keys (es-to-object (es-arg args 0)) #t #t)) (out (es-arr-new)))
             (es-filter-syms all 0 (es-arr-len all) out))) 1)
       (es-def-method ObjectCtor "values"
         (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object"))
-            (let ((ks (es-own-keys o #f #f)) (out (es-arr-new)))
+          (let ((o (es-to-object (es-arg args 0))))
+            (let ((ks (es-own-keys o #f #t)) (out (es-arr-new)))
               (es-map-vals o ks 0 (es-arr-len ks) out)))) 1)
       (es-def-method ObjectCtor "entries"
         (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object"))
-            (let ((ks (es-own-keys o #f #f)) (out (es-arr-new)))
+          (let ((o (es-to-object (es-arg args 0))))
+            (let ((ks (es-own-keys o #f #t)) (out (es-arr-new)))
               (es-map-entries o ks 0 (es-arr-len ks) out)))) 1)
       (es-def-method ObjectCtor "hasOwn" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object")) (es-has-own o (es-arg args 1)))) 2)
       (es-def-method ObjectCtor "is" (fn (this args) (es-same-value (es-arg args 0) (es-arg args 1))) 2)
@@ -3567,17 +3595,24 @@
         (es-filter-syms all (+ i 1) n out))))
 
 (define (es-map-vals o ks i n out)
-  (if (>= i n) out
-      (do (es-arr-push out (es-obj-get o (es-arg ks i)))
-          (es-map-vals o ks (+ i 1) n out))))
-
-(define (es-map-entries o ks i n out)
+  (js-tick)
   (if (>= i n) out
       (let ((k (es-arg ks i)))
-        (let ((pair (es-arr-new)))
-          (es-arr-push pair k)
-          (es-arr-push pair (es-obj-get o k))
-          (es-arr-push out pair)
+        (let ((d (es-get-own-desc o k)))
+          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+              (es-arr-push out (es-obj-get o k)))
+          (es-map-vals o ks (+ i 1) n out)))))
+
+(define (es-map-entries o ks i n out)
+  (js-tick)
+  (if (>= i n) out
+      (let ((k (es-arg ks i)))
+        (let ((d (es-get-own-desc o k)))
+          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+              (let ((pair (es-arr-new)))
+                (es-arr-push pair k)
+                (es-arr-push pair (es-obj-get o k))
+                (es-arr-push out pair)))
           (es-map-entries o ks (+ i 1) n out)))))
 
 (define (es-set-integrity-loop o ks i n is-freeze)

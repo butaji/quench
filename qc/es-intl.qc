@@ -832,18 +832,33 @@
                         (not (and (>= np 2) (= (js-str-len (es-arg parts 1)) 1) (or (= np 2) (= (js-str-len (es-arg parts (- np 1))) 1)))))))))
             (else #t))))
 
-(define (intl-seg-iter-new s idx)
+(define (intl-seg-word-end str i n)
+  (js-tick)
+  (cond ((>= i n) i)
+        ((let ((c (js-str-char-code-at str i)))
+           (or (intl-is-alnum c)
+               (and (= c 46) (> i 0) (< (+ i 1) n)
+                    (intl-is-digit (js-str-char-code-at str (- i 1)))
+                    (intl-is-digit (js-str-char-code-at str (+ i 1))))))
+         (intl-seg-word-end str (+ i 1) n))
+        (else i)))
+
+(define (intl-seg-iter-new s idx gran)
   (let ((it (es-obj-new)))
-    (rawset it "[[String]]" s) (rawset it "[[Index]]" idx)
+    (rawset it "[[String]]" s) (rawset it "[[Index]]" idx) (rawset it "[[Granularity]]" gran)
     (es-def-method it "next"
       (fn (this args)
-        (let ((str (rawget this "[[String]]")) (i (rawget this "[[Index]]")) (res (es-obj-new)))
-          (if (>= i (js-str-len str)) (do (rawset res "value" ES-UNDEF) (rawset res "done" #t) res)
-              (let ((seg (es-obj-new)))
-                (rawset this "[[Index]]" (+ i 1))
-                (rawset seg "segment" (js-str-slice str i (+ i 1)))
-                (rawset seg "index" i) (rawset seg "input" str)
-                (rawset res "value" seg) (rawset res "done" #f) res)))) 0)
+        (let ((str (rawget this "[[String]]")) (i (rawget this "[[Index]]")) (g (rawget this "[[Granularity]]")) (res (es-obj-new)))
+          (let ((n (js-str-len str)))
+            (if (>= i n) (do (rawset res "value" ES-UNDEF) (rawset res "done" #t) res)
+                (let ((word? (and (= g "word") (intl-is-alnum (js-str-char-code-at str i)))))
+                  (let ((end (if word? (intl-seg-word-end str (+ i 1) n) (+ i 1)))
+                        (seg (es-obj-new)))
+                    (rawset this "[[Index]]" end)
+                    (rawset seg "segment" (js-str-slice str i end))
+                    (rawset seg "index" i) (rawset seg "input" str)
+                    (if (= g "word") (rawset seg "isWordLike" word?))
+                    (rawset res "value" seg) (rawset res "done" #f) res)))))) 0)
     it))
 
 ; ---- DateTimeFormat & DurationFormat helpers ----
@@ -1502,15 +1517,18 @@
 
     ; ---- Intl.PluralRules ----
     (let ((pr-proto (es-obj-new-proto obj-proto))
+          (pr-cats (intl-tbl-from-pairs "ar:zero_one_two_few_many_other es:one_many_other fr:one_many_other gv:one_two_few_many_other ko:other sl:one_two_few_other"))
           (pr-pairs (intl-words "locale:[[Locale]] type:[[Type]] notation:[[Notation]] minimumIntegerDigits:[[MinInt]] minimumFractionDigits:[[MinFrac]] maximumFractionDigits:[[MaxFrac]]")))
       (es-def-method pr-proto "select"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
-          (let ((n (es-to-num (es-arg args 0))) (loc (rawget this "[[Locale]]")) (t (rawget this "[[Type]]")))
-            (cond ((= n 1) "one")
-                  ((and (= t "cardinal") (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "es")
-                        (>= n 1000000) (= (es-mod n 1000000) 0)) "many")
-                  (else "other")))) 1)
+          (let ((n (es-to-num (es-arg args 0))) (loc (rawget this "[[Locale]]")) (t (rawget this "[[Type]]")) (notat (rawget this "[[Notation]]")))
+            (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
+              (cond ((= n 1) "one")
+                    ((and (= t "cardinal") (= l2 "fr") (>= n 0) (< n 2)) "one")
+                    ((and (= t "cardinal") (or (= l2 "es") (= l2 "fr")) (>= n 1000000)
+                          (or (= notat "compact") (= (es-mod n 1000000) 0))) "many")
+                    (else "other"))))) 1)
       (es-def-method pr-proto "selectRange"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
@@ -1526,10 +1544,9 @@
             (if (= (rawget this "[[Notation]]") "compact")
                 (rawset o "compactDisplay" (rawget this "[[CompactDisplay]]")))
             (rawset o "pluralCategories"
-              (intl-words (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
-                            (cond ((= l2 "ar") "zero one two few many other")
-                                  ((and (= l2 "es") (= (rawget this "[[Type]]") "cardinal")) "one many other")
-                                  (else "one other")))))
+              (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
+                (let ((cs (if (= (rawget this "[[Type]]") "cardinal") (rawget pr-cats l2) ES-NIL)))
+                  (if (es-nil? cs) (intl-words "one other") (es-arr-from-raw-tbl (js-str-split cs "_"))))))
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
@@ -1548,6 +1565,7 @@
             (intl-get-int-opt opts "roundingIncrement" 1 5000 1)
             (intl-get-str-opt opts "roundingMode" nil "halfExpand")
             (intl-get-str-opt opts "roundingPriority" (intl-words "auto morePrecision lessPrecision") "auto")
+            (intl-get-str-opt opts "trailingZeroDisplay" (intl-words "auto stripIfInteger") "auto")
             this)) 0))
 
     ; ---- Intl.ListFormat ----
@@ -1674,7 +1692,7 @@
                                   (rawset r "isWordLike" (intl-is-alnum (js-str-char-code-at str idx))))
                               r)))))) 1)
             (intl-def-data-desc segs (es-well-known-sym "iterator")
-              (es-fn-wrap-native (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0)) "" 0)
+              (es-fn-wrap-native (fn (t a) (intl-seg-iter-new (rawget t "[[SegmenterString]]") 0 (rawget t "[[Granularity]]"))) "" 0)
               #t #f #t)
             segs)) 1)
       (es-def-method seg-proto "resolvedOptions"

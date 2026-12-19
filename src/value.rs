@@ -33,6 +33,7 @@ pub const TAG_BIGINT: u64 = 0xFFFE;
 /// The integer tag is all ones, so two words AND to it exactly when both are integers.
 pub const TAG_INT: u64 = 0xFFFF;
 
+#[inline(always)]
 const fn boxed(tag: u64, payload: u64) -> u64 {
     (tag << PAYLOAD_BITS) | (payload & PAYLOAD_MASK)
 }
