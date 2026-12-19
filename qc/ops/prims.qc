@@ -394,6 +394,26 @@
     (seq (store (reg base a (loop-count)) (isub (load (reg base a (loop-count))) 1))
          (let (v (box-int (iadd (as-int (load (reg base a (loop-index)))) (as-int (load (reg base a (loop-step)))))))
            (seq (store (reg base a (loop-index)) v) (store (reg base a (loop-control)) v))))))
+; The integer prep fast path (prim/loops.rs): all three ints, a nonzero step, at least one step.
+(defprim for-fast? test prim::for_fast 12
+  (fn (base a)
+    (let (i (load (reg base a 0)))
+      (let (l (load (reg base a 1)))
+        (let (s (load (reg base a 2)))
+          (if (is-int (band (band i l) s))
+              (let (ii (as-int i))
+                (let (li (as-int l))
+                  (let (si (as-int s))
+                    (and (ne si 0)
+                         (flag (select (slt si 0) (word (sle li ii)) (word (sle ii li))))))))
+              (eq 0 1)))))))
+(defprim for-int-prep act prim::for_int_prep 20
+  (fn (base a)
+    (let (ii (as-int (load (reg base a 0))))
+      (let (li (as-int (load (reg base a 1))))
+        (let (si (as-int (load (reg base a 2))))
+          (seq (store (reg base a 1) (udiv (select (slt si 0) (isub ii li) (isub li ii)) (select (slt si 0) (isub 0 si) si)))
+               (store (reg base a 3) (load (reg base a 0)))))))))
 (defprim for-step val Vm::for_step 20)
 (defprim for-prep try Vm::for_prep 40)
 
