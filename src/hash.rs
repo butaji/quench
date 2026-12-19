@@ -30,3 +30,23 @@ pub fn hash_bytes(b: &[u8]) -> u32 {
     h = (h ^ u64::from_le_bytes(tail)).wrapping_mul(GOLDEN);
     (h ^ (h >> HALF_BITS)) as u32
 }
+
+/// Hashes words by one multiplication each (Fibonacci hashing), for maps keyed by the program's
+/// own words (constants, symbols, values), where no flooding defense is needed.
+#[derive(Default)]
+pub struct WordHasher(u64);
+
+impl std::hash::Hasher for WordHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u64(u64::from(b)));
+    }
+    fn write_u32(&mut self, w: u32) {
+        self.write_u64(u64::from(w));
+    }
+    fn write_u64(&mut self, w: u64) {
+        self.0 = (self.0 ^ w).wrapping_mul(GOLDEN);
+    }
+}

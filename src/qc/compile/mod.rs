@@ -15,7 +15,6 @@ mod notes;
 mod values;
 mod operators;
 
-use std::collections::HashMap;
 
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
@@ -86,7 +85,7 @@ pub struct Compiler<'h> {
     debug: bool,
     /// How often the chunk assigns each name (`once.rs`): once makes a lambda its name's value;
     /// never lets a `let` of a variable name the variable's register.
-    bound: HashMap<String, usize>,
+    bound: crate::qc::expand::once::Bound,
     /// The name the next lambda is the value of, set by a `set!` of a once-assigned name.
     pending_me: Option<String>,
 }

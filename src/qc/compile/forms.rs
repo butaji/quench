@@ -45,7 +45,7 @@ impl<'h> Compiler<'h> {
             "cond" => self.cond(args, dst),
             "and" | "or" => self.logic(s == "and", args, dst),
             "do" => self.body(args, dst),
-            "set!" => arity(s, args, 2, 2).and_then(|_| self.set(self.sym(args[0])?, args[1], dst)),
+            "set!" => arity(s, args, 2, 2).and_then(|_| self.set(args[0], args[1], dst)),
             "while" => self.while_(args, dst),
             "for" => self.for_(args, dst),
             "forin" => self.forin(args, dst),
@@ -132,11 +132,12 @@ impl<'h> Compiler<'h> {
         let result = self.edge_form(body, true).and_then(|e| self.var_name(e)).filter(|_| matches!(dst, Dst::Reg(d) if d + 1 == m));
         for &binding in self.list(bindings)? {
             let &[name, e] = self.list(binding)? else { return Err("qc: a let binding is (name expr)".into()) };
-            let name = self.sym(name)?;
             if let Some(r) = self.alias_of(name, e)? {
+                let name = self.sym(name)?;
                 self.f().locals.push(Local { name: name.into(), reg: r, captured: false, alias: true });
                 continue;
             }
+            let name = self.sym(name)?;
             let r = match dst {
                 Dst::Reg(d) if result == Some(name) => d,
                 _ => self.temp()?,
@@ -182,8 +183,11 @@ impl<'h> Compiler<'h> {
 
     /// The register `name` may share: `e`'s, when `e` is a local variable of this function and
     /// nothing assigns either name, so the two always hold one value.
-    fn alias_of(&mut self, name: &str, e: Ref) -> R<Option<u8>> {
-        let Some(v) = self.src.sym(e).filter(|v| !self.bound.contains_key(*v) && !self.bound.contains_key(name)) else { return Ok(None) };
+    fn alias_of(&mut self, name: Ref, e: Ref) -> R<Option<u8>> {
+        if self.bound.contains_key(&e) || self.bound.contains_key(&name) {
+            return Ok(None);
+        }
+        let Some(v) = self.src.sym(e) else { return Ok(None) };
         Ok(match self.resolve(v)? {
             Var::Local(r) => Some(r),
             _ => None,
@@ -222,11 +226,12 @@ impl<'h> Compiler<'h> {
         }
     }
 
-    fn set(&mut self, name: &str, e: Ref, dst: Dst) -> R<()> {
+    fn set(&mut self, target: Ref, e: Ref, dst: Dst) -> R<()> {
+        let name = self.sym(target)?;
         let m = self.mark();
         let var = self.resolve(name)?;
         let lambda = self.src.form(e).is_some_and(|(h, _)| h == "fn");
-        if lambda && !matches!(var, Var::Global) && self.bound.get(name) == Some(&1) {
+        if lambda && !matches!(var, Var::Global) && self.bound.get(&target) == Some(&1) {
             self.pending_me = Some(name.into());
         }
         match var {
