@@ -51,6 +51,12 @@ impl Syms {
         &self.bytes[start..self.ends[s] as usize]
     }
 
+    /// The hash of symbol `s`'s bytes (`hash_bytes`, kept as it was interned).
+    #[inline]
+    pub fn hash(&self, s: u32) -> u32 {
+        self.hashes[s as usize]
+    }
+
     /// Symbol `s` as text, when it is UTF-8.
     #[inline]
     pub fn str(&self, s: u32) -> Option<&str> {

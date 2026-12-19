@@ -10,8 +10,9 @@
 //! when it becomes an item of a node.
 
 use crate::block::{Atom, Blocks, Head, Kind, Ref};
+use crate::heap::str::{NO_SYM, Str};
 use crate::heap::table::Table;
-use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
+use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
 use crate::vm::{N, Vm, str_bytes_of};
 
 /// Whether a datum is code, where a string literal is `(quote "s")`, or quoted data.
@@ -23,11 +24,23 @@ pub enum Mode {
 
 const QUOTE: &[u8] = b"quote";
 
+/// The symbol of heap string `s` in `b`, the store of its VM: interned at the first conversion,
+/// read from the string after (`Str::sym`). Equal bytes are one string, so one symbol.
+pub fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
+    // SAFETY: a string value references a live string.
+    unsafe {
+        if (*s).sym == NO_SYM {
+            (*s).sym = b.syms.intern(Str::bytes(s));
+        }
+        (*s).sym
+    }
+}
+
 /// `v` as a form of `b`: a string a symbol, a node as `block` makes it, a table as `node` makes
 /// its items.
 pub fn form(code_from: u32, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
-    if let Some(s) = str_bytes_of(v) {
-        return b.symbol(s);
+    if v.is(TAG_STR) {
+        return Ref::of(Kind::Sym, sym(b, v.as_ptr()));
     }
     match (v.tag(), Vm::number(v)) {
         (TAG_BLOCK, _) => block(code_from, b, Ref::node(v.payload() as u32), mode),
@@ -52,8 +65,8 @@ pub fn node(code_from: u32, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
     let n = all.iter().position(|v| v.is_nil()).unwrap_or(all.len());
     match all[..n] {
         [q, x] if str_bytes_of(q) == Some(QUOTE) => {
-            let quoted = match str_bytes_of(x) {
-                Some(s) if mode == Mode::Code => b.string(s),
+            let quoted = match x.is(TAG_STR) {
+                true if mode == Mode::Code => Ref::of(Kind::Str, sym(b, x.as_ptr())),
                 _ => form(code_from, b, x, Mode::Data),
             };
             b.node_of(&[Ref::head(Head::Quote), quoted])
