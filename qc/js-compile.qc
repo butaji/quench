@@ -350,6 +350,7 @@
 (define JC-EXPR (jc-table (list
   (list "Num" (fn (e dst) (jc-load-num dst (get e 2))))
   (list "Str" (fn (e dst) (emit jc-p "LoadK" dst (jc-const (get e 2)) 0 0)))
+  (list "RegExp" (fn (e dst) (jc-call-global "jf-re-new" dst (list (list "Str" (get e 2)) (list "Str" (get e 3))))))
   (list "Bool" (fn (e dst) (emit jc-p "LoadBool" dst (if (or (= (get e 2) 1) (= (get e 2) #t)) 1 0) 0 0)))
   (list "Null" (fn (e dst) (emit jc-p "GetGlobal" dst (jc-const "JS-NULL") 0 (jc-site))))
   (list "This" (fn (e dst) (if (not (= dst 0)) (emit jc-p "Move" dst 0 0 0))))
