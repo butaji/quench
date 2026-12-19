@@ -513,23 +513,24 @@
           (es-define-prop r "lastIndex" ld) r)))))
 
 (define (es-re-exec re subj)
-  (let ((s (es-to-str subj)) (pat (es-to-str (es-obj-get re "source"))) (fl (es-to-str (es-obj-get re "flags")))
-        (g (es-to-bool (es-obj-get re "global"))) (y (es-to-bool (es-obj-get re "sticky"))))
-    (let ((ast (let ((c (rawget re ES-RE-AST))) (if (es-nil? c) (let ((na (js-re-parse pat fl))) (rawset re ES-RE-AST na) na) c)))
-          (ft (let ((cf (rawget re ES-RE-FLAGS)) (cfs (rawget re ES-RE-FLAGS-STR)))
-                (if (and (not (es-nil? cf)) (= cfs fl)) cf
-                    (let ((nf (re-flags-tbl fl))) (rawset re ES-RE-FLAGS nf) (rawset re ES-RE-FLAGS-STR fl) nf))))
-          (raw-last (es-to-len (es-obj-get re "lastIndex"))))
-      (let ((start (if (or g y) raw-last 0))
-            (gnames (let ((cg (rawget re ES-RE-GNAMES)) (cp (rawget re ES-RE-GNAMES-PAT)))
-                      (if (and (not (es-nil? cg)) (= cp pat)) cg
-                          (let ((ng (re-parse-group-names pat))) (rawset re ES-RE-GNAMES ng) (rawset re ES-RE-GNAMES-PAT pat) ng)))))
-        (rawset ft "_gn" gnames)
-        (let ((res (re-search-from (get ast 3) (get ast 2) s (js-str-len s) start ft y)))
-          (if (es-nil? res)
-              (do (if (or g y) (es-obj-set-with re "lastIndex" 0 #t)) ES-NULL)
-              (do (if (or g y) (es-obj-set-with re "lastIndex" (rawget res "end") #t))
-                  (es-re-build-result s res (get ast 2) (rawget ft "d") gnames))))))))
+  (let ((s (es-to-str subj)) (cached-ast (rawget re ES-RE-AST)) (cached-ft (rawget re ES-RE-FLAGS)))
+    (let ((has-slots (and (not (es-nil? cached-ast)) (not (es-nil? cached-ft)) (not (es-nil? (rawget re ES-RE-SRC))))))
+      (let ((pat (if has-slots (rawget re ES-RE-SRC) (es-to-str (es-obj-get re "source"))))
+            (fl (if has-slots (rawget re ES-RE-FLAGS-STR) (es-to-str (es-obj-get re "flags")))))
+        (let ((ast (if has-slots cached-ast (let ((na (js-re-parse pat fl))) (rawset re ES-RE-AST na) na)))
+              (ft (if has-slots cached-ft (let ((nf (re-flags-tbl fl))) (rawset re ES-RE-FLAGS nf) (rawset re ES-RE-FLAGS-STR fl) nf))))
+          (let ((g (rawget ft "g")) (y (rawget ft "y"))
+                (raw-last (es-to-len (es-obj-get re "lastIndex"))))
+            (let ((start (if (or g y) raw-last 0))
+                  (gnames (let ((cg (rawget re ES-RE-GNAMES)) (cp (rawget re ES-RE-GNAMES-PAT)))
+                            (if (and (not (es-nil? cg)) (= cp pat)) cg
+                                (let ((ng (re-parse-group-names pat))) (rawset re ES-RE-GNAMES ng) (rawset re ES-RE-GNAMES-PAT pat) ng)))))
+              (rawset ft "_gn" gnames)
+              (let ((res (re-search-from (get ast 3) (get ast 2) s (js-str-len s) start ft y)))
+                (if (es-nil? res)
+                    (do (if (or g y) (es-obj-set-with re "lastIndex" 0 #t)) ES-NULL)
+                    (do (if (or g y) (es-obj-set-with re "lastIndex" (rawget res "end") #t))
+                        (es-re-build-result s res (get ast 2) (rawget ft "d") gnames)))))))))))
 
 ; ---- ES2025 RegExp.escape ----
 

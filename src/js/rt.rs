@@ -277,7 +277,7 @@ fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = raw.trim_start_matches(is_es_ws);
     let (neg, s) = if let Some(r) = s.strip_prefix('-') { (true, r) } else if let Some(r) = s.strip_prefix('+') { (false, r) } else { (false, s) };
     let r_arg = farg(vm, a, 1);
-    let mut radix = if r_arg.is_nan() || r_arg.is_infinite() { 0 } else { r_arg.trunc() as i32 };
+    let mut radix = if !r_arg.is_finite() || r_arg == 0.0 { 0 } else { (r_arg.trunc().rem_euclid(4294967296.0) as u32) as i32 };
     let strip = if radix != 0 {
         if !(2..=36).contains(&radix) { return ret1(vm, a, Value::float(f64::NAN)); }
         radix == 16

@@ -5,6 +5,7 @@
 (define ES-WS-KEY (table))
 (define ES-WRAP-ITER-KEY (table))
 (define ES-WRAP-NEXT-KEY (table))
+(define ES-CURSORS-KEY (table))
 
 ; ---- Branding, descriptor & validation helpers ----
 
@@ -336,12 +337,35 @@
     (if (>= idx 0) (es-arg (es-arg items idx) 1)
         (let ((v (val-fn))) (es-map-set-in items k v) v))))
 
-(define (es-coll-foreach-loop this items cb ta i to-args)
+(define (es-cursors-adjust-loop cs idx i n)
   (js-tick)
-  (if (< i (es-arr-len items))
-      (do (es-fn-call cb ta (to-args (es-arg items i) this))
-          (es-coll-foreach-loop this items cb ta (+ i 1) to-args))
-      ES-UNDEF))
+  (if (< i n)
+      (let ((c (es-arg cs i)))
+        (if (< idx (rawget c "i")) (rawset c "i" (- (rawget c "i") 1)))
+        (es-cursors-adjust-loop cs idx (+ i 1) n))))
+
+(define (es-cursors-adjust owner idx)
+  (let ((cs (rawget owner ES-CURSORS-KEY)))
+    (if (es-tbl? cs) (es-cursors-adjust-loop cs idx 0 (es-arr-len cs)))))
+
+(define (es-coll-foreach-loop this items cb ta cur to-args)
+  (js-tick)
+  (let ((i (rawget cur "i")))
+    (if (< i (es-arr-len items))
+        (do (rawset cur "i" (+ i 1))
+            (es-fn-call cb ta (to-args (es-arg items i) this))
+            (es-coll-foreach-loop this items cb ta cur to-args))
+        ES-UNDEF)))
+
+(define (es-coll-foreach owner items cb ta to-args)
+  (let ((cs (let ((ex (rawget owner ES-CURSORS-KEY)))
+              (if (es-tbl? ex) ex (let ((nc (es-arr-new))) (rawset owner ES-CURSORS-KEY nc) nc))))
+        (cur (table)))
+    (rawset cur "i" 0)
+    (es-arr-push cs cur)
+    (let-values ((ok res) (pcall (fn () (es-coll-foreach-loop owner items cb ta cur to-args))))
+      (es-set-remove-val cs cur)
+      (if ok res (fail res)))))
 
 (define (es-set-init-iter-loop this adder it nf)
   (js-tick)
@@ -838,12 +862,20 @@
       (es-def-coll-method set-proto "entries" (fn (this args) (es-make-indexed-iter (es-require-set this) (fn (v) (es-args-2 v v)))) 0)
       (es-def-coll-method set-proto "add" (fn (this args) (es-set-add-val (es-require-set this) (es-arg args 0)) this) 1)
       (es-def-coll-method set-proto "has" (fn (this args) (let ((items (es-require-set this))) (es-arr-includes items (es-arg args 0) 0 (es-arr-len items)))) 1)
-      (es-def-coll-method set-proto "delete" (fn (this args) (es-set-remove-val (es-require-set this) (es-arg args 0))) 1)
+      (es-def-coll-method set-proto "delete"
+        (fn (this args)
+          (let ((items (es-require-set this)))
+            (let ((idx (es-arr-index-of items (es-arg args 0) 0 (es-arr-len items))))
+              (if (< idx 0) #f
+                  (do (es-arr-shift-loop items (+ idx 1) (es-arr-len items))
+                      (rawset items "length" (- (es-arr-len items) 1))
+                      (es-cursors-adjust this idx)
+                      #t))))) 1)
       (es-def-coll-method set-proto "clear" (fn (this args) (es-require-set this) (rawset this ES-SET-KEY (es-arr-new)) ES-UNDEF) 0)
       (es-def-coll-method set-proto "forEach"
         (fn (this args)
           (let ((items (es-require-set this)) (cb (es-require-fn (es-arg args 0) "callback is not a function")))
-            (es-coll-foreach-loop this items cb (es-arg args 1) 0 (fn (v s) (es-args-3 v v s))))) 1)
+            (es-coll-foreach this items cb (es-arg args 1) (fn (v s) (es-args-3 v v s))))) 1)
       (es-def-coll-method set-proto "union" (fn (this args) (es-set-union set-proto this (es-arg args 0))) 1)
       (es-def-coll-method set-proto "intersection" (fn (this args) (es-set-intersection set-proto this (es-arg args 0))) 1)
       (es-def-coll-method set-proto "difference" (fn (this args) (es-set-difference set-proto this (es-arg args 0))) 1)
@@ -864,12 +896,20 @@
       (es-def-coll-method map-proto "set" (fn (this args) (es-map-set-in (es-require-map this) (es-arg args 0) (es-arg args 1)) this) 2)
       (es-def-coll-method map-proto "get" (fn (this args) (es-map-get-in (es-require-map this) (es-arg args 0))) 1)
       (es-def-coll-method map-proto "has" (fn (this args) (let ((items (es-require-map this))) (>= (es-map-find-idx items (es-arg args 0) 0 (es-arr-len items)) 0))) 1)
-      (es-def-coll-method map-proto "delete" (fn (this args) (es-map-delete-in (es-require-map this) (es-arg args 0))) 1)
+      (es-def-coll-method map-proto "delete"
+        (fn (this args)
+          (let ((items (es-require-map this)))
+            (let ((idx (es-map-find-idx items (es-arg args 0) 0 (es-arr-len items))))
+              (if (< idx 0) #f
+                  (do (es-arr-shift-loop items (+ idx 1) (es-arr-len items))
+                      (rawset items "length" (- (es-arr-len items) 1))
+                      (es-cursors-adjust this idx)
+                      #t))))) 1)
       (es-def-coll-method map-proto "clear" (fn (this args) (es-require-map this) (rawset this ES-MAP-KEY (es-arr-new)) ES-UNDEF) 0)
       (es-def-coll-method map-proto "forEach"
         (fn (this args)
           (let ((items (es-require-map this)) (cb (es-require-fn (es-arg args 0) "callback is not a function")))
-            (es-coll-foreach-loop this items cb (es-arg args 1) 0 (fn (p s) (es-args-3 (es-arg p 1) (es-arg p 0) s))))) 1)
+            (es-coll-foreach this items cb (es-arg args 1) (fn (p s) (es-args-3 (es-arg p 1) (es-arg p 0) s))))) 1)
       (es-def-coll-method map-proto "getOrInsert"
         (fn (this args) (es-map-get-or-insert (es-require-map this) (es-arg args 0) (fn () (es-arg args 1)))) 2)
       (es-def-coll-method map-proto "getOrInsertComputed"
