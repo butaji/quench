@@ -954,6 +954,7 @@
   (js-tick)
   (cond ((or (es-nullish? cur) (es-nil? cur) (not (es-tbl? cur))) nil)
         ((es-proxy? cur) cur)
+        ((and (es-ta-obj? cur) (es-str? pk) (not (es-nil? (es-canon-num-idx pk)))) cur)
         ((not (es-nil? (rawget cur pk))) nil)
         (else
          (let ((descs (rawget cur ES-DESCS-KEY)))
