@@ -4731,7 +4731,9 @@
     (rawset d "writable" #t)
     (rawset d "enumerable" #t)
     (rawset d "configurable" #t)
-    (pcall (fn () (es-define-prop o k d)))))
+    (if (es-proxy? o)
+        (es-define-prop o k d)
+        (pcall (fn () (es-define-prop o k d))))))
 
 (define (es-json-revive-arr arr i n reviver snap src)
   (js-tick)

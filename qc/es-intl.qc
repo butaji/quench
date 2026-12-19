@@ -242,11 +242,12 @@
 
 (define (intl-valid-exts? parts i n seen cur-ext t-seen)
   (js-tick)
-  (if (>= i n) #t
+  (if (>= i n)
+      (not (and (> i 1) (= (js-str-len (es-arg parts (- i 1))) 1)))
       (let ((p (js-str-to-lower (es-arg parts i))))
         (let ((pl (js-str-len p)))
           (cond ((and (= pl 1) (= p "x"))
-                 (not (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1))))
+                 (and (< (+ i 1) n) (not (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1)))))
                 ((= pl 1)
                  (if (or (not (es-nil? (rawget seen p))) (and (not (= cur-ext "")) (> i 0) (= (js-str-len (es-arg parts (- i 1))) 1)))
                      #f
@@ -289,9 +290,8 @@
       (let ((parts (es-arr-from-raw-tbl (js-str-split tag "-"))))
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
-              (let ((lang (es-arg parts 0)) (last (es-arg parts (- np 1))) (ll (js-str-len (es-arg parts 0))))
-                (if (or (< ll 2) (> ll 8) (= ll 4) (not (intl-all-pred? lang intl-is-alpha 0 ll))
-                        (and (> np 1) (= (js-str-len last) 1)))
+              (let ((lang (es-arg parts 0)) (ll (js-str-len (es-arg parts 0))))
+                (if (or (< ll 2) (> ll 8) (= ll 4) (not (intl-all-pred? lang intl-is-alpha 0 ll)))
                     #f
                     (and (intl-valid-subtags? parts 1 np)
                          (intl-valid-exts? parts 1 np (table) "" (table))))))))))
@@ -308,6 +308,7 @@
                                (s1 (if (> i 1) (js-str-to-lower (es-arg parts 1)) "")))
                            (cond ((or (= up "SU") (= up "810")) (if (or (= l0 "hy") (= s1 "armn")) "AM" "RU"))
                                  ((= up "CS") "RS")
+                                 ((= up "NT") "SA")
                                  (else up))))
                         (else (js-str-to-lower p)))))
           (intl-canon-subtags-ext parts (+ i 1) n (if (= acc "") cp (.. acc "-" cp)) (or in-ext? (= pl 1)))))))
