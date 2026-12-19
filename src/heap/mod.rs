@@ -100,6 +100,14 @@ impl Heap {
         self.tables.push(t);
         t
     }
+    /// A copy of live table `src` (`Table::duplicate`).
+    pub fn table_copy(&mut self, src: *const Table) -> *mut Table {
+        // SAFETY: callers pass live tables of this heap.
+        let t = unsafe { Table::duplicate(self, src) };
+        self.allocs += 1;
+        self.tables.push(t);
+        t
+    }
     #[inline]
     pub fn table_value(&mut self, narr: usize, nrec: usize) -> Value {
         Value::ptr(TAG_TABLE, self.table(narr, nrec))

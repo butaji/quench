@@ -24,6 +24,7 @@ pub enum Arith {
     Shl,
     Shr,
     AShr,
+    UShr,
     Unm,
     BNot,
 }
@@ -43,13 +44,13 @@ impl Arith {
             BOr => Name::BOr,
             BXor => Name::BXor,
             Shl => Name::Shl,
-            Shr | AShr => Name::Shr,
+            Shr | AShr | UShr => Name::Shr,
             Unm => Name::Unm,
             BNot => Name::BNot,
         }
     }
     fn bitwise(self) -> bool {
-        matches!(self, Arith::BAnd | Arith::BOr | Arith::BXor | Arith::Shl | Arith::Shr | Arith::AShr | Arith::BNot)
+        matches!(self, Arith::BAnd | Arith::BOr | Arith::BXor | Arith::Shl | Arith::Shr | Arith::AShr | Arith::UShr | Arith::BNot)
     }
     /// Whether two integers give a float (`/` and `^`).
     fn float_only(self) -> bool {
@@ -157,6 +158,7 @@ pub fn int_arith(op: Arith, a: i64, b: i64) -> Result<i64, &'static str> {
         Shl => shift_left(a, b),
         Shr => shift_left(a, b.wrapping_neg()),
         AShr => ((a as i32) >> ((b as u32) & 31)) as i64,
+        UShr => ((a as u32) >> ((b as u32) & 31)) as i64,
         Unm => a.wrapping_neg(),
         BNot => !a,
         Div | Pow => unreachable!("float operations"),

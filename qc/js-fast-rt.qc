@@ -139,7 +139,6 @@
            (= (jf-to-num a) (jf-to-num b)))
           (else (rawequal a b)))))
 
-(define (jf-ushr a b) (>> (jf-to-u32 a) (& (jf-to-u32 b) JS-SHIFT-MASK)))
 
 (define (jf-typeof v)
   (cond ((= v nil) "undefined")
@@ -166,22 +165,19 @@
     (if (not (= m nil)) m (do (jf-fn-proto f) (rawget JS-FN-MTS f)))))
 
 (define (jf-alloc ctor)
-  (let ((obj (table)))
+  (let ((obj (table-new 0 4)))
     (setmetatable obj (jf-fn-mt ctor))
     obj))
 
-(define (jf-new-ret obj rv)
-  (if (or (jf-tbl? rv) (jf-fn? rv)) rv obj))
-
 (define (jf-new ctor ...)
-  (let ((obj (jf-alloc ctor)))
-    (jf-new-ret obj (call* ctor obj (...)))))
+  (let ((obj (jf-alloc ctor)) (rv (call* ctor obj (...))))
+    (if (or (jf-tbl? rv) (jf-fn? rv)) rv obj)))
 
 (define (jf-arr0)
-  (let ((a (table))) (setmetatable a JS-ARR-MT) (rawset a "length" 0) a))
+  (let ((a (table-new 4 0))) (setmetatable a JS-ARR-MT) (rawset a "length" 0) a))
 
 (define (jf-obj0)
-  (let ((o (table))) (setmetatable o JS-OBJ-MT) o))
+  (let ((o (table-new 0 4))) (setmetatable o JS-OBJ-MT) o))
 
 (define (jf-instanceof obj ctor)
   (if (or (not (jf-tbl? obj)) (not (jf-fn? ctor))) #f

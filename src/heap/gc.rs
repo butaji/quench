@@ -142,7 +142,9 @@ impl Heap {
             self.upvals.retain(|u| keep(a, u, &mut (*u).marked));
             self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
-        self.threshold = (self.arena.bytes * super::GC_GROWTH).max(super::GC_MIN);
+        let live = self.arena.bytes;
+        let slack = (live.isqrt() * 1024).max(super::GC_MIN).min(live);
+        self.threshold = live.saturating_add(slack);
     }
 }
 

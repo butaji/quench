@@ -1,35 +1,9 @@
-; prims.qc: the primitive blocks every instruction Block is composed of, one row each:
-;   (defprim NAME KIND RUST-FUNCTION COST)
-; RUST-FUNCTION is a function of src/vm/prim (or a Vm runtime method) as the ops module names it;
-; COST is its fast path's Ir on x86-64, the number a composition's cost is summed from: measured
-; (callgrind, per execution over AWFY) as the Ir of an op built on it less the Move op's operand
-; decode, store and dispatch (7 Ir), or read off the printed handler for prims no hot op isolates.
-; KIND says how a use reads (first argument the destination where the kind produces a value):
-;   val      DST = f(...)                      a value; nested, an expression
-;   act      f(...)                            an effect that needs no resume point
-;   opt      guard: Some(v) => DST = v, then   None => else
-;   refine   an opt guard over an Option a temporary already holds (no call in the lowered code)
-;   test     guard: true => then               false => else
-;   try      DST = f(...)?                     may raise or reenter: the resume point is saved first
-;   try-act  f(...)?                           as try, without a value
-;   sync     f(...)                            may collect: the resume point is saved first
-;   frame    DST = f(next, ...)?               moves frames and records the resume point itself
-;   end      ends the chain: goto PC, enter (PC, BASE), done
-; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
-; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
-; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
-;   iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem  word arithmetic
-;   eq ne slt sle ult ugt                                    compares, to a bool
-;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
-;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
-;   fadd fsub fmul fdiv fneg ffloor fsqrt ftoi  flt fle fne  floats
-;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
-;   frozen (an address's word its object keeps for life: a pure load)
-;   fill (address, count, word: the word stored to count words from the address)
-;   copy (to, from, count: count words copied forward)
-;   let if case some none, (bind (NAME OPT) BODY): BODY with NAME bound to OPT's some, else none
-;   constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
-; It mirrors the Rust function exactly, a None being the op's slow path.
+; prims.qc: primitive blocks for instruction Blocks: (defprim NAME KIND RUST-FUNCTION COST [BODY]).
+; KIND: val (DST=f), act (f), opt (Some->DST/None->else), refine, test, try, try-act, sync, frame, end.
+; BODY: (fn (PARAM...) EXPR); `case` params are static; None is the slow path.
+; Machine forms: iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem | eq ne slt sle ult ugt
+;   and or not select word | f64 bits sitof | fadd fsub fmul fdiv fneg ffloor fsqrt ftoi flt fle fne
+;   load load32 store store32 seq frozen fill copy | let if case some none bind | (offset-of/size-of T F)
 
 ; ---- the value layout (value.rs names every bit) ----
 (defword (tag x) (ushr x crate::value::PAYLOAD_BITS))
@@ -94,6 +68,10 @@
     (Arith::BAnd (some (band x y)))
     (Arith::BOr (some (bor x y)))
     (Arith::BXor (some (box-int (bxor x y))))
+    (Arith::AShr (some (box-int (sshr (sshr (ishl (as-int x) 32) 32) (band (as-int y) 31)))))
+    (Arith::UShr (some (box-int (ushr (band (as-int x) 4294967295) (band (as-int y) 31)))))
+    (Arith::Shl (if (ult (as-int y) 48) (fitting (ishl (as-int x) (as-int y))) (none)))
+    (Arith::Shr (if (ult (as-int y) 64) (fitting (ushr (as-int x) (as-int y))) (none)))
     (Arith::Div (some (box-float (fdiv (sitof (as-int x)) (sitof (as-int y))))))
     (Arith::Unm (fitting (isub 0 (as-int x))))
     (Arith::BNot (some (bxor x crate::value::PAYLOAD_MASK)))
@@ -192,6 +170,17 @@
 (defprim move val prim::id 2 (fn (x) x))
 (defprim bool val prim::boolean 2 (fn (f) (boolean (flag f))))
 (defprim truthy val Value::truthy 3 (fn (x) (word (truth x))))
+(defprim js-truthy val prim::js_truthy 10
+  (fn (x k)
+    (if (or (or (eq x crate::value::NIL_BITS) (eq x crate::value::FALSE_BITS)) (eq x k)) 0
+        (if (is-int x) (word (ne (as-int x) 0))
+            (if (is-float x)
+                (let (a (ushr (ishl x 1) 1)) (word (and (ne a 0) (ult a (iadd (ishl 2047 52) 1)))))
+                (if (is-tag x crate::value::TAG_STR)
+                    (word (ne (load32 (iadd (band x crate::value::PAYLOAD_MASK) (offset-of crate::heap::str::Str len))) 0))
+                    1))))))
+(defprim js-new-ret val prim::js_new_ret 4
+  (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
 (defprim not val prim::not 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt prim::arith 13
   (fn (op x y)
