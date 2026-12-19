@@ -1,5 +1,9 @@
 //! The heap: non-moving objects carved from one arena (`arena`), each kind in its own list,
-//! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`).
+//! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`). The loaded
+//! prototypes (`Fun`) are the heap's too, boxed, and live while something reaches them.
+//! Every store into a heap object goes through its typed methods here (`Table::set*`, `Func::set_upval`,
+//! `UpVal::set`), never through a raw pointer taken outside this module; the handlers' raw stores
+//! are the `store-*` words of `qc/ops/prims.qc`, so a write barrier goes in those and these.
 
 pub mod arena;
 pub mod func;
@@ -21,6 +25,7 @@ use table::Table;
 
 use crate::value::{TAG_BIGINT, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 use crate::vm::NativeFn;
+use crate::proto::Proto;
 use crate::vm::fun::Fun;
 
 pub struct Heap {
@@ -32,6 +37,10 @@ pub struct Heap {
     pub funcs: ObjList<Func>,
     pub upvals: ObjList<UpVal>,
     pub bigints: HashMap<i64, *mut BigInt>,
+    /// Every loaded prototype, nested ones too: each is freed by the sweep once unmarked.
+    pub funs: Vec<*mut Fun>,
+    /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
+    pub allocs: u64,
     /// A collection is due when the arena's bytes pass this.
     pub threshold: usize,
 }
@@ -57,6 +66,8 @@ impl Heap {
             funcs: ObjList::new(),
             upvals: ObjList::new(),
             bigints: HashMap::new(),
+            funs: Vec::new(),
+            allocs: 0,
             threshold: GC_MIN,
         }
     }
@@ -69,7 +80,9 @@ impl Heap {
         self.arena.bytes > self.threshold
     }
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
-        self.strs.intern(&mut self.arena, b).0
+        let (s, new) = self.strs.intern(&mut self.arena, b);
+        self.allocs += new as u64;
+        s
     }
     pub fn str_value(&mut self, b: &[u8]) -> Value {
         Value::ptr(TAG_STR, self.str(b))
@@ -83,6 +96,7 @@ impl Heap {
     }
     pub fn table(&mut self, narr: usize, nrec: usize) -> *mut Table {
         let t = Table::make(self, narr, nrec);
+        self.allocs += 1;
         self.tables.push(t);
         t
     }
@@ -93,6 +107,7 @@ impl Heap {
     /// anything can collect).
     pub fn func(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> *mut Func {
         let p = self.arena.alloc(Func::size(nup)).cast::<Func>();
+        self.allocs += 1;
         // SAFETY: a fresh block sized for the header and `nup` upvalues.
         unsafe {
             p.write(Func::header(fun, native, nup));
@@ -104,9 +119,24 @@ impl Heap {
     pub fn func_value(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Value {
         Value::ptr(TAG_FUNC, self.func(fun, native, nup))
     }
+    /// Loads prototype `p` and its nested ones; the heap owns the made `Fun`s.
+    pub fn load_fun(&mut self, p: Box<Proto>) -> *mut Fun {
+        Fun::load(p, &mut self.funs)
+    }
     pub fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
         let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
+        self.allocs += 1;
         self.upvals.push(p);
+        p
+    }
+    /// A closed upvalue holding `v` (its variable is its own field).
+    pub fn upval_closed(&mut self, v: Value) -> *mut UpVal {
+        let p = self.upval(std::ptr::null_mut());
+        // SAFETY: just made; its variable is its own field.
+        unsafe {
+            (*p).closed = v;
+            (*p).v = &raw mut (*p).closed;
+        }
         p
     }
     /// The integer `i`: unboxed when it fits, else the interned big integer.
@@ -117,7 +147,11 @@ impl Heap {
     #[cold]
     pub fn bigint(&mut self, i: i64) -> Value {
         let arena = &mut self.arena;
-        let p = *self.bigints.entry(i).or_insert_with(|| arena.boxed(BigInt { marked: false, v: i }));
+        let allocs = &mut self.allocs;
+        let p = *self.bigints.entry(i).or_insert_with(|| {
+            *allocs += 1;
+            arena.boxed(BigInt { marked: false, v: i })
+        });
         Value::ptr(TAG_BIGINT, p)
     }
 }
@@ -131,6 +165,7 @@ impl Drop for Heap {
             self.funcs.iter().for_each(|p| a.free(p.cast(), Func::size((*p).nup())));
             self.upvals.iter().for_each(|p| a.unbox(p));
             self.bigints.values().for_each(|&p| a.unbox(p));
+            self.funs.iter().for_each(|&f| drop(Box::from_raw(f)));
         }
         self.strs.free_all(a);
     }

@@ -3,63 +3,44 @@
 
 use super::branch::is_comparison;
 use super::{Compiler, Dst, R};
-use crate::block::Ref;
-use crate::op::Op;
+use crate::block::{Head, Ref};
+use crate::op::{BINARY, Op, UNARY, lookup};
 
-const BINARY: &[(&str, Op)] = &[
-    ("+", Op::Add),
-    ("-", Op::Sub),
-    ("*", Op::Mul),
-    ("/", Op::Div),
-    ("//", Op::IDiv),
-    ("%", Op::Mod),
-    ("^", Op::Pow),
-    ("&", Op::BAnd),
-    ("|", Op::BOr),
-    ("~", Op::BXor),
-    ("<<", Op::Shl),
-    (">>", Op::Shr),
-];
-const UNARY: &[(&str, Op)] = &[("-", Op::Unm), ("~", Op::BNot), ("not", Op::Not), ("len", Op::Len)];
 /// Arithmetic with a constant right operand.
 const WITH_CONSTANT: &[(Op, Op)] = &[(Op::Add, Op::AddK), (Op::Sub, Op::SubK), (Op::Mul, Op::MulK), (Op::Mod, Op::ModK)];
 /// Arithmetic whose operands may change places (as Lua's compiler takes a left constant).
 const COMMUTATIVE: &[Op] = &[Op::Add, Op::Mul];
 /// Operators that read every operand before writing their destination.
-const READ_THEN_WRITE: &[&str] = &["get", "..", "table", "quote"];
+const READ_THEN_WRITE: &[Head] = &[Head::Get, Head::Concat, Head::Table, Head::Quote];
 
-fn lookup<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
-    table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
+/// Whether `(h ...)` is an operator that writes its destination only after reading its operands.
+pub(super) fn is_single_op(h: Head) -> bool {
+    lookup(BINARY, h).or_else(|| lookup(UNARY, h)).is_some() || is_comparison(h) || READ_THEN_WRITE.contains(&h)
 }
 
-/// Whether `(s ...)` is an operator that writes its destination only after reading its operands.
-pub(super) fn is_single_op(s: &str) -> bool {
-    lookup(BINARY, s).or_else(|| lookup(UNARY, s)).is_some() || is_comparison(s) || READ_THEN_WRITE.contains(&s)
-}
-
-/// Whether `(s ...)` is an operator form rather than a call.
-pub(super) fn is_operator(s: &str) -> bool {
-    is_single_op(s) || ["put!", "list", "list*"].contains(&s)
+/// Whether `(h ...)` is an operator form rather than a call.
+pub(super) fn is_operator(h: Head) -> bool {
+    is_single_op(h) || [Head::Put, Head::List, Head::ListStar].contains(&h)
 }
 
 impl<'h> Compiler<'h> {
-    pub(super) fn operator(&mut self, s: &str, args: &'h [Ref], dst: Dst) -> Option<R<()>> {
-        Some(match (s, args) {
-            (_, &[x]) if lookup(UNARY, s).is_some() => {
-                let op = lookup(UNARY, s)?;
+    pub(super) fn operator(&mut self, h: Head, args: &'h [Ref], dst: Dst) -> Option<R<()>> {
+        Some(match (h, args) {
+            (_, &[x]) if lookup(UNARY, h).is_some() => {
+                let op = lookup(UNARY, h)?;
                 self.value(dst, |c, r| c.unary(op, x, r))
             }
-            (_, &[l, rr]) if lookup(BINARY, s).is_some() => {
-                let op = lookup(BINARY, s)?;
+            (_, &[l, rr]) if lookup(BINARY, h).is_some() => {
+                let op = lookup(BINARY, h)?;
                 self.value(dst, |c, r| c.binary(op, l, rr, r))
             }
-            (_, &[l, rr]) if is_comparison(s) => self.value(dst, |c, r| c.boolean(s, l, rr, r)),
-            ("get", &[t, k]) => self.value(dst, |c, r| c.get(t, k, r)),
-            ("put!", &[t, k, v]) => self.put(t, k, v).and_then(|_| self.nil(dst)),
-            ("..", [_, _, ..]) => self.value(dst, |c, r| c.concat(args, r)),
-            ("table", []) => self.value(dst, |c, r| { c.emit(Op::NewTable, r, 0, 0, 0); Ok(()) }),
-            ("list", _) => self.list_of(args, false, dst),
-            ("list*", _) => self.list_of(args, true, dst),
+            (_, &[l, rr]) if is_comparison(h) => self.value(dst, |c, r| c.boolean(h, l, rr, r)),
+            (Head::Get, &[t, k]) => self.value(dst, |c, r| c.get(t, k, r)),
+            (Head::Put, &[t, k, v]) => self.put(t, k, v).and_then(|_| self.nil(dst)),
+            (Head::Concat, [_, _, ..]) => self.value(dst, |c, r| c.concat(args, r)),
+            (Head::Table, []) => self.value(dst, |c, r| { c.emit(Op::NewTable, r, 0, 0, 0); Ok(()) }),
+            (Head::List, _) => self.list_of(args, false, dst),
+            (Head::ListStar, _) => self.list_of(args, true, dst),
             _ => return None,
         })
     }

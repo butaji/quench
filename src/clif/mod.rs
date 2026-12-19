@@ -18,10 +18,12 @@ mod fixed;
 mod form;
 mod host;
 mod jit;
+pub mod live;
 pub mod region;
 mod word;
 
 pub use host::{Field, Host, HostShim, Layout};
+pub use jit::TRAMPOLINES;
 pub use model::Program;
 
 pub type R<T> = Result<T, String>;
@@ -31,6 +33,8 @@ pub type R<T> = Result<T, String>;
 pub struct Image {
     /// The address of each handler, in the host's order.
     pub bodies: Vec<usize>,
+    /// The trampolines' addresses: `enter`, `stub`, `tier` (`jit::TRAMPOLINES`).
+    pub trampolines: [usize; TRAMPOLINES],
     _module: cranelift_jit::JITModule,
 }
 
@@ -45,13 +49,14 @@ pub fn read(sources: &[Vec<u8>]) -> R<Program> {
 }
 
 pub fn compile(host: &Host, prog: &Program) -> R<Image> {
-    let (bodies, module) = jit::Jit::new(None, &host.shims)?.compile(host, prog)?;
-    Ok(Image { bodies, _module: module })
+    let (bodies, trampolines, module) = jit::Jit::new(None, host)?.compile(host, prog)?;
+    Ok(Image { bodies, trampolines, _module: module })
 }
 
 /// The magic a code image starts with, then the number of handlers and one `u32` offset per
-/// handler from the image's base, in the host's order; the code follows.
-pub const IMAGE_MAGIC: &[u8; 8] = b"QLCODE01";
+/// handler from the image's base, in the host's order, then one per trampoline (`enter`, `stub`,
+/// `tier`); the code follows.
+pub const IMAGE_MAGIC: &[u8; 8] = b"QLCODE02";
 /// Bytes of the header's fixed part: the magic and the count.
 pub const IMAGE_HEAD: usize = IMAGE_MAGIC.len() + size_of::<u32>();
 /// Bytes of a handler's offset in the header.
@@ -61,27 +66,33 @@ const CODE_ALIGN: usize = 16;
 /// Room the compiled code may take.
 const IMAGE_CAPACITY: usize = 1 << 24;
 
-/// The code image for `sources` laid out for address `base`: its header and the bytes of every
-/// compiled handler, final for that address (nothing is relocated when it is mapped there).
-/// `host` carries the addresses the code calls (the bootstrap's shims). The range must be
-/// free in this process while it compiles.
+/// The code image of `prog` laid out for address `base`: its header and the bytes of every compiled
+/// handler and trampoline, final for that address (nothing is relocated when it is mapped there).
+/// `host` carries the addresses the code calls (the shims, the callbacks). The range must be free
+/// in this process while it compiles.
 pub fn emit(host: &Host, prog: &Program, base: usize) -> R<Vec<u8>> {
     let n = host.handlers.len();
-    let header = (IMAGE_HEAD + OFFSET_BYTES * n).next_multiple_of(CODE_ALIGN);
+    let header = (IMAGE_HEAD + OFFSET_BYTES * (n + TRAMPOLINES)).next_multiple_of(CODE_ALIGN);
     let (region, used) = fixed::Fixed::map(base, IMAGE_CAPACITY, header).map_err(|e| e.to_string())?;
-    let (bodies, module) = jit::Jit::new(Some(Box::new(region)), &host.shims)?.compile(host, prog)?;
+    let image = compile_at(host, prog, Box::new(region))?;
     let mut bytes = vec![0u8; used.load(std::sync::atomic::Ordering::Relaxed)];
     // SAFETY: the region is mapped at `base` for at least `bytes.len()` bytes, until freed below.
     unsafe { std::ptr::copy_nonoverlapping(base as *const u8, bytes.as_mut_ptr(), bytes.len()) };
     bytes[..IMAGE_MAGIC.len()].copy_from_slice(IMAGE_MAGIC);
     bytes[IMAGE_MAGIC.len()..IMAGE_HEAD].copy_from_slice(&(n as u32).to_le_bytes());
-    for (i, addr) in bodies.into_iter().enumerate() {
+    for (i, addr) in image.bodies.iter().chain(&image.trampolines).enumerate() {
         let at = IMAGE_HEAD + OFFSET_BYTES * i;
         bytes[at..at + OFFSET_BYTES].copy_from_slice(&((addr - base) as u32).to_le_bytes());
     }
     // SAFETY: nothing runs the compiled code.
-    unsafe { module.free_memory() };
+    unsafe { image._module.free_memory() };
     Ok(bytes)
+}
+
+/// `compile`, with the module's code in `region` (a fixed address range).
+fn compile_at(host: &Host, prog: &Program, region: Box<dyn cranelift_jit::JITMemoryProvider + Send>) -> R<Image> {
+    let (bodies, trampolines, module) = jit::Jit::new(Some(region), host)?.compile(host, prog)?;
+    Ok(Image { bodies, trampolines, _module: module })
 }
 
 /// Maps `image` (an emitted image) at `base`, readable, writable and executable, as the host's
@@ -94,18 +105,12 @@ pub fn map_image(base: usize, image: &[u8]) -> R<()> {
     Ok(())
 }
 
-/// Compiles the cross-platform `enter` (C ABI -> tail handler), `stub` (tail -> C translate ->
-/// tail handler) and `tier` (tail -> C tier-up -> tail handler) trampolines, replacing hand-written
-/// x86-64 `global_asm!`.
-pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, usize)> {
-    jit::trampolines(stub_translate, tier_up)
-}
-
-/// The handler offsets of the image mapped at `base`, checked to hold `n` handlers.
+/// The handler offsets and the trampolines' (`enter`, `stub`, `tier`) of the image mapped at `base`,
+/// checked to hold `n` handlers.
 ///
 /// # Safety
 /// `base` holds an image `emit` made, mapped readable.
-pub unsafe fn image_offsets(base: usize, n: usize) -> R<Vec<usize>> {
+pub unsafe fn image_offsets(base: usize, n: usize) -> R<(Vec<usize>, [usize; TRAMPOLINES])> {
     let head = base as *const u8;
     // SAFETY: the caller maps an image at `base`; its header is `IMAGE_HEAD` bytes, then offsets.
     let word = |at: usize| unsafe { head.add(at).cast::<u32>().read_unaligned() } as usize;
@@ -114,5 +119,6 @@ pub unsafe fn image_offsets(base: usize, n: usize) -> R<Vec<usize>> {
     if magic != IMAGE_MAGIC || word(IMAGE_MAGIC.len()) != n {
         return Err("not a code image for this interpreter".into());
     }
-    Ok((0..n).map(|i| word(IMAGE_HEAD + OFFSET_BYTES * i)).collect())
+    let at = |i: usize| word(IMAGE_HEAD + OFFSET_BYTES * i);
+    Ok(((0..n).map(at).collect(), std::array::from_fn(|t| at(n + t))))
 }

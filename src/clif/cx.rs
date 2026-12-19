@@ -1,7 +1,8 @@
 //! One handler being printed: the Cranelift function under construction and the leaves of a Block
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -9,12 +10,178 @@ use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 
 use crate::clif::form::Cold;
+use crate::clif::live::Regs;
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
 use crate::clif::R;
 use crate::block::{Atom, Ref};
-use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT};
+use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT, TAG_MIN};
+
+/// A word's kind on a path: an integer word (its tag is `TAG_INT`) or a float word (its bits are
+/// below `FLOAT_BELOW`: every tag below `TAG_MIN`, the float's own).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Kind {
+    Int,
+    Float,
+}
+
+/// The bits of every float word are below this: a tag below `TAG_MIN` (value.rs).
+pub const FLOAT_BELOW: u64 = TAG_MIN << PAYLOAD_BITS;
+
+impl Kind {
+    pub fn fact(self) -> Fact {
+        match self {
+            Kind::Int => Fact::Int,
+            Kind::Float => Fact::Below(FLOAT_BELOW),
+        }
+    }
+}
+
+/// What a path knows of a register's word (region mode): its kind, or that it holds a table of
+/// the shape at this address (a shape is a constant of the compile: its pointer's value).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Reg {
+    Kind(Kind),
+    Table(usize),
+}
+
+/// The registers' facts on a path, by register index.
+pub type Env = BTreeMap<usize, Reg>;
+
+/// The facts a compare's taken branch proves (region mode): the fact of some words, and that a
+/// table word is a table of a shape.
+#[derive(Clone, Debug)]
+pub struct Learn {
+    pub words: Vec<Value>,
+    pub fact: Option<Fact>,
+    pub table: Option<(Value, usize)>,
+}
+
+/// The kinds of registers in `env` (its shapes and table facts cleared).
+pub fn kinds_of(env: Env) -> Env {
+    env.into_iter().filter(|(_, r)| matches!(r, Reg::Kind(_))).collect()
+}
+
+/// The kinds and shapes both of two paths agree on.
+pub fn meet(a: &Env, b: &Env) -> Env {
+    a.iter().filter(|(r, k)| b.get(r) == Some(k)).map(|(&r, &k)| (r, k)).collect()
+}
+
+/// What a path knows of a value's bits (region mode): an integer word, or unsigned bits below a bound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fact {
+    Int,
+    Below(u64),
+}
+
+impl Known {
+    /// A write that may hit a register or a table's header: no kind, shape or register word stands.
+    pub fn wrote(&mut self) {
+        self.env.clear();
+        self.shapes.clear();
+        self.holds.clear();
+    }
+
+    /// A store into a table's slots array: no register or header changes, so the shapes stand;
+    /// the kinds are cleared as any store clears them.
+    pub fn wrote_slot(&mut self) {
+        self.env.retain(|_, r| matches!(r, Reg::Table(_)));
+    }
+}
+
+/// The path state of a join: what both paths agree on, over `base`'s facts.
+pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
+    let shapes = a.shapes.iter().filter(|(v, s)| b.shapes.get(v) == Some(s)).map(|(&v, &s)| (v, s)).collect();
+    let holds = a.holds.iter().filter(|(r, v)| b.holds.get(r) == Some(v)).map(|(&r, &v)| (r, v)).collect();
+    Known { env: meet(&a.env, &b.env), temps: meet_temps(&a.temps, &b.temps), shapes, holds, ..base }
+}
+
+impl Fact {
+    /// The kind of a word with this fact, if it has one.
+    pub fn kind(self) -> Option<Kind> {
+        match self {
+            Fact::Int => Some(Kind::Int),
+            Fact::Below(b) if b <= FLOAT_BELOW => Some(Kind::Float),
+            Fact::Below(_) => None,
+        }
+    }
+
+    /// The fact of the word `bits`, a constant.
+    pub fn of_bits(bits: u64) -> Option<Fact> {
+        if bits >> PAYLOAD_BITS == TAG_INT {
+            Some(Fact::Int)
+        } else if bits < FLOAT_BELOW {
+            Some(Fact::Below(bits + 1))
+        } else {
+            None
+        }
+    }
+}
+
+/// What a path knows of one word of a temporary: its fact and its constant bits (region mode).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct WordFact {
+    pub fact: Option<Fact>,
+    pub konst: Option<i64>,
+}
+
+/// The temporaries' words on a path, by temporary number: (code, w0, w1).
+pub type Temps = HashMap<i64, [WordFact; 3]>;
+
+/// The temporaries whose words both of two paths know alike.
+pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
+    a.iter().filter(|(n, w)| b.get(n) == Some(w)).map(|(&n, &w)| (n, w)).collect()
+}
+
+/// The registers' kinds on a path, the facts of its values and the tags and guards they came from
+/// (region mode only; a handler outside a region knows nothing).
+#[derive(Clone, Default)]
+pub struct Known {
+    /// The kind each register holds, by index.
+    pub env: Env,
+    pub facts: HashMap<Value, Fact>,
+    /// A tag (`ushr x 48`) and the words its bits are the AND of.
+    pub tags: HashMap<Value, Vec<Value>>,
+    /// A `band` and the words it ANDs.
+    pub ands: HashMap<Value, Vec<Value>>,
+    /// A compare's outcome, and what its taken branch proves.
+    pub learn: HashMap<Value, Learn>,
+    /// The table shapes the words hold on this path (region mode, cleared by writes that may
+    /// change a table's shape: `Known::wrote`).
+    pub shapes: HashMap<Value, usize>,
+    /// The word each register holds on this path, while nothing wrote it (region mode).
+    pub holds: BTreeMap<usize, Value>,
+    /// A table word's shape address `tp + SHAPE` (`tp` a `band` of the table word), by the table
+    /// word; the shape load, by the table word; and a table's slots: its field's address, its
+    /// array, and the slot addresses built on it (a store to one changes no shape).
+    pub shape_addr: HashMap<Value, Value>,
+    pub shape_word: HashMap<Value, Value>,
+    pub slots_addr: HashSet<Value>,
+    pub slots_base: HashSet<Value>,
+    pub slot_addr: HashSet<Value>,
+    /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
+    pub choices: HashMap<Value, Choice>,
+    /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
+    /// with it, not with the Value a read returns.
+    pub temps: Temps,
+}
+
+/// One arm of a `Choice`: a constant continuation address, or a nested `Choice` (its value).
+#[derive(Clone, Copy, Debug)]
+pub enum Arm {
+    Addr(u64),
+    Choice(Value),
+}
+
+/// `cond ? then : other` on continuation addresses (region mode): a dispatch to the chosen one is a
+/// branch to its version, not a tail call through the switch.
+#[derive(Clone, Copy, Debug)]
+pub struct Choice {
+    pub cond: Value,
+    pub then: Arm,
+    pub other: Arm,
+}
 
 /// Bytes of a cell word and of a register: one machine word.
 pub const WORD: i64 = 8;
@@ -48,12 +215,40 @@ pub struct Temp {
 
 /// Region mode (`region.rs`): the cells of one function printed together. Cell `addr` is the one
 /// being printed, so its pc is a constant and its fixed words and fields are read at compile time;
-/// `blocks` holds each cell's block, a dispatch to one of them is a jump.
+/// `versions` holds the cells' Blocks, a dispatch to one of them is a jump.
 #[derive(Clone, Copy)]
 pub struct Region<'a> {
-    pub blocks: &'a HashMap<u64, Block>,
+    pub versions: &'a RefCell<Versions>,
     pub addr: u64,
+    /// The cell's words when the region was asked for (`RegionCell::image`).
+    pub image: &'a [u64],
+    /// The function whose address is the handler word of each cell still in the region: the region,
+    /// or its gate when the cells run the interpreter's handlers.
+    pub entry: cranelift_module::FuncId,
+    /// The registers live at each region cell's entry (`live.rs`).
+    pub live: &'a HashMap<u64, Regs>,
 }
+
+/// The versions of a region's cells: each cell's Block per facts it is entered with. The version
+/// with no kinds is the cell's own Block, the one the region's switch enters.
+#[derive(Default)]
+pub struct Versions {
+    pub blocks: HashMap<(u64, Env), Block>,
+    /// The versions made of each cell.
+    pub made: HashMap<u64, usize>,
+    /// The versions not printed yet: cell address, kinds and Block.
+    pub pending: Vec<(u64, Env, Block)>,
+}
+
+/// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
+/// `Fact::ProtoUnset`, vm/depend.rs): a revert rewrites the cell's handler word, so the cell is
+/// entered through that word only, never by a jump to its Block.
+pub fn revertible(op: &str) -> bool {
+    matches!(op.rsplit_once(':'), Some((_, "Proto" | "ProtoUnset")))
+}
+
+/// The versions a cell may have: a dispatch past them enters the cell with no kinds assumed.
+pub const MAX_VERSIONS: usize = 8;
 
 pub struct Cx<'a, 'b> {
     pub b: FunctionBuilder<'b>,
@@ -87,10 +282,16 @@ pub struct Cx<'a, 'b> {
     /// The Block being printed is the handler's last: falling off its end dispatches the next
     /// cell, so each arm that does dispatches itself rather than jumping to a shared join.
     pub tail: bool,
+    /// A region's cold handler: the region printed its cells' way-0 tests with the site's shape of
+    /// then, so the site's ways keep their order (`promote` would swap a hit into a way-0 slot the
+    /// region no longer reads, and every later run would miss).
+    pub frozen_ways: bool,
     /// The cell fields read in the entry block: (offset, signed, value).
     pub fields: Vec<(i32, bool, Value)>,
     /// Region mode: the cell is one of a region's (`None` for a handler of its own).
     pub region: Option<Region<'a>>,
+    /// What the path knows (region mode).
+    pub known: Known,
 }
 
 /// What the path being printed has done, so a hot handler stays a leaf: a call off the path on
@@ -124,6 +325,48 @@ impl Path {
 }
 
 impl<'a, 'b> Cx<'a, 'b> {
+    /// What the path knows of the word `v`: a constant's bits, else its recorded fact (region mode).
+    pub fn fact(&self, v: Value) -> Option<Fact> {
+        self.region?;
+        match self.constant(v) {
+            Some(c) => Fact::of_bits(c as u64),
+            None => self.known.facts.get(&v).copied(),
+        }
+    }
+
+    /// The arm a select or choice operand `x` is: a constant address, or a recorded choice.
+    fn arm_of(&self, x: Value) -> Option<Arm> {
+        match self.constant(x) {
+            Some(c) => Some(Arm::Addr(c as u64)),
+            None => self.known.choices.contains_key(&x).then_some(Arm::Choice(x)),
+        }
+    }
+
+    /// Records that the word `v` is `then` when `cond` holds, else `other` (region mode), when both
+    /// arms are continuations.
+    pub fn note_choice(&mut self, v: Value, cond: Value, then: Value, other: Value) {
+        if self.region.is_none() {
+            return;
+        }
+        if let (Some(then), Some(other)) = (self.arm_of(then), self.arm_of(other)) {
+            self.note_choice_arms(v, cond, then, other);
+        }
+    }
+
+    /// Records the word `v` as `cond ? then : other` over arms already known (region mode).
+    pub fn note_choice_arms(&mut self, v: Value, cond: Value, then: Arm, other: Arm) {
+        if self.region.is_some() {
+            self.known.choices.insert(v, Choice { cond, then, other });
+        }
+    }
+
+    /// The register index of `(r X [OFF])` when it is a constant (region mode).
+    pub fn reg_index(&mut self, items: &[Ref]) -> Option<usize> {
+        self.region?;
+        let idx = self.field(items, false).ok()?;
+        self.constant(idx).map(|c| c as usize)
+    }
+
     pub fn iconst(&mut self, n: i64) -> Value {
         self.b.ins().iconst(types::I64, n)
     }
@@ -138,6 +381,43 @@ impl<'a, 'b> Cx<'a, 'b> {
 
     pub fn word_at(&mut self, cell_word: usize) -> Value {
         self.load(self.pc, (cell_word as i64 * WORD) as i32)
+    }
+
+    /// Whether the path's shape facts and site reads apply: region mode, and the cell is not
+    /// revertible (`revertible`): its tests stay as they are.
+    pub fn shapes_on(&self) -> bool {
+        self.region.is_some() && !revertible(self.op)
+    }
+
+    /// The word of the cell's inline-cache site at the constant address `addr` (`width` bytes),
+    /// as the cell's image holds it (`RegionCell::image`), when the site's first way caches a shape (not empty, not a dictionary entry).
+    /// The site's words of a shape are fixed by it (a way's slot, the shape a key's addition
+    /// makes), so a test or read on one stays right when the site changes: the run-time test
+    /// then misses and takes the op's miss path. An empty site is left to the run time.
+    pub fn site_word(&self, addr: Value, width: u64) -> Option<i64> {
+        let r = self.region?;
+        let at = self.constant(addr)? as u64;
+        let site = r.addr + self.host.layout.site as u64 * WORD as u64;
+        let end = site + self.host.layout.site_words as u64 * WORD as u64;
+        if at < site || at + width > end {
+            return None;
+        }
+        let first = site + self.host.konst("offset-of crate::vm::site::Site ways")? + self.host.konst("offset-of crate::vm::site::Way shape")?;
+        let read = |at: u64, width: u64| -> Option<i64> {
+            let bytes: Vec<u8> = r.image.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let from = usize::try_from(at.checked_sub(r.addr)?).ok()?;
+            let b = bytes.get(from..from + width as usize)?;
+            Some(match width {
+                8 => u64::from_le_bytes(b.try_into().ok()?) as i64,
+                _ => i64::from(u32::from_le_bytes(b.try_into().ok()?)),
+            })
+        };
+        let (shape, dict) = (read(first, 8)? as u64, self.host.konst("crate::vm::site::DICT_ENTRY")?);
+        if shape == 0 || shape == dict {
+            return None;
+        }
+        let v = read(at, width)?;
+        Some(v)
     }
 
     fn fixed_word(&mut self, cell_word: usize) -> Value {
@@ -172,6 +452,24 @@ impl<'a, 'b> Cx<'a, 'b> {
         t
     }
 
+    /// Word `i` of the temporary `n` (0 code, 1 w0, 2 w1): its value, carrying the facts and the
+    /// constant the path knows of it (region mode).
+    pub fn temp_read(&mut self, n: i64, i: usize) -> Value {
+        let t = self.temp(n);
+        let var = [t.code, t.w0, t.w1][i];
+        match self.known.temps.get(&n).map(|w| w[i]) {
+            Some(WordFact { konst: Some(c), .. }) => self.iconst(c),
+            Some(WordFact { fact, .. }) => {
+                let v = self.b.use_var(var);
+                if let Some(f) = fact {
+                    self.known.facts.insert(v, f);
+                }
+                v
+            }
+            None => self.b.use_var(var),
+        }
+    }
+
     /// `i.F()` of a field leaf `(_ F [OFF])`, as an index (unsigned) or signed.
     fn field(&mut self, items: &[Ref], signed: bool) -> R<Value> {
         let p = self.prog;
@@ -192,7 +490,10 @@ impl<'a, 'b> Cx<'a, 'b> {
             }
         };
         Ok(match items.get(2).map(|&o| p.b.atom(o)) {
-            Some(Atom::Int(off)) => self.b.ins().iadd_imm_s(v, off),
+            Some(Atom::Int(off)) => match self.constant(v) {
+                Some(c) => self.iconst(c.wrapping_add(off)),
+                None => self.b.ins().iadd_imm_s(v, off),
+            },
             _ => v,
         })
     }
@@ -230,6 +531,9 @@ impl<'a, 'b> Cx<'a, 'b> {
     /// The Value of the immediate `(i X)`: the integer tag over the payload bits of the signed field.
     fn immediate(&mut self, items: &[Ref]) -> R<Value> {
         let v = self.field(items, true)?;
+        if let Some(c) = self.constant(v) {
+            return Ok(self.iconst(((c as u64 & PAYLOAD_MASK) | (TAG_INT << PAYLOAD_BITS)) as i64));
+        }
         let payload = self.b.ins().band_imm_s(v, PAYLOAD_MASK as i64);
         Ok(self.b.ins().bor_imm_s(payload, (TAG_INT << PAYLOAD_BITS) as i64))
     }
@@ -242,6 +546,18 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let a = self.reg_addr(items)?;
                 let v = self.load(a, 0);
                 self.path.reads.push((items.to_vec(), v));
+                if let Some(r) = self.reg_index(items) {
+                    match self.known.env.get(&r).copied() {
+                        Some(Reg::Kind(k)) => {
+                            self.known.facts.insert(v, k.fact());
+                        }
+                        Some(Reg::Table(s)) => {
+                            self.known.shapes.insert(v, s);
+                        }
+                        None => {}
+                    }
+                    self.known.holds.insert(r, v);
+                }
                 v
             }
             "p" => self.reg_addr(items)?,
@@ -251,10 +567,7 @@ impl<'a, 'b> Cx<'a, 'b> {
             "z" => self.field(items, true)?,
             "s" => self.cell_addr(self.host.layout.site),
             "j" => self.fixed_word(self.host.layout.head),
-            "t" => {
-                let t = self.temp(p.int(items[1])?);
-                self.b.use_var(t.w0)
-            }
+            "t" => self.temp_read(p.int(items[1])?, 1),
             other => return Err(format!("{}: unknown leaf {other}", self.op)),
         })
     }
@@ -282,15 +595,37 @@ impl<'a, 'b> Cx<'a, 'b> {
         let items = p.list(dst)?;
         match p.sym(items[0])? {
             "t" => {
-                let t = self.temp(p.int(items[1])?);
+                let n = p.int(items[1])?;
+                let t = self.temp(n);
                 self.b.def_var(t.code, code);
                 self.b.def_var(t.w0, w0);
                 self.b.def_var(t.w1, w1);
+                if self.region.is_some() {
+                    let words = [code, w0, w1].map(|v| WordFact { fact: self.fact(v), konst: self.constant(v) });
+                    self.known.temps.insert(n, words);
+                }
             }
             "r" => {
+                let index = self.reg_index(items);
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
+                if self.region.is_some() {
+                    match index {
+                        Some(r) => {
+                            let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
+                            self.known.env.remove(&r);
+                            if let Some(reg) = reg {
+                                self.known.env.insert(r, reg);
+                            }
+                            self.known.holds.insert(r, w0);
+                        }
+                        None => {
+                            self.known.env.clear();
+                            self.known.holds.clear();
+                        }
+                    }
+                }
             }
             other => return Err(format!("{}: {other} is not a destination", self.op)),
         }

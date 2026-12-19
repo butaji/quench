@@ -1,0 +1,422 @@
+//! Liveness of a region's registers at each cell's entry (region mode). A version of a cell is keyed
+//! by the kinds of the registers live there (`Cx::version`): a register the cell's code never reads
+//! before writing is dead at entry, so entries that differ only on it share one version.
+//!
+//! Also here: `may_point`, what a call's arguments say about the registers it may write (`Cx::call`
+//! keeps the kinds of registers no pointer reaches).
+
+use std::cell::Cell as Flag;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::block::{Atom, Ref};
+use crate::clif::R;
+use crate::clif::cx::revertible;
+use crate::clif::host::Host;
+use crate::clif::jit::cell;
+use crate::clif::model::{Kind, OFFSET_OF, SIZE_OF, Program};
+use crate::clif::region::RegionCell;
+
+/// A set of registers: those named, and every register from `first` on that is not excluded.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Regs {
+    set: BTreeSet<usize>,
+    tail: Option<(usize, BTreeSet<usize>)>,
+}
+
+impl Regs {
+    /// Every register: a dynamic exit reads them all.
+    pub fn all() -> Regs {
+        Regs { set: BTreeSet::new(), tail: Some((0, BTreeSet::new())) }
+    }
+
+    fn one(r: usize) -> Regs {
+        Regs { set: BTreeSet::from([r]), tail: None }
+    }
+
+    fn from(first: usize) -> Regs {
+        Regs { set: BTreeSet::new(), tail: Some((first, BTreeSet::new())) }
+    }
+
+    pub fn contains(&self, r: usize) -> bool {
+        self.set.contains(&r) || self.tail.as_ref().is_some_and(|(f, ex)| r >= *f && !ex.contains(&r))
+    }
+
+    fn union_with(&mut self, o: &Regs) {
+        self.set.extend(o.set.iter().copied());
+        self.tail = match (self.tail.take(), o.tail.clone()) {
+            (None, t) | (t, None) => t,
+            (Some((fa, ea)), Some((fb, eb))) => {
+                // A register of the tail is in the union unless both tails exclude it (or it lies
+                // below the other tail's start, where only one tail reaches).
+                let (f, ea, fb, eb) = if fa <= fb { (fa, ea, fb, eb) } else { (fb, eb, fa, ea) };
+                Some((f, ea.into_iter().filter(|r| *r < fb || eb.contains(r)).collect()))
+            }
+        };
+    }
+
+    /// The registers of `self` that are not in `killed`.
+    fn minus(&self, killed: &BTreeSet<usize>) -> Regs {
+        let set = self.set.difference(killed).copied().collect();
+        let tail = self.tail.as_ref().map(|(f, ex)| {
+            let mut ex = ex.clone();
+            ex.extend(killed.iter().copied().filter(|r| r >= f));
+            (*f, ex)
+        });
+        Regs { set, tail }
+    }
+}
+
+/// Where a path leaves a block: on to the next cell of the sequence, to a region cell, or to a
+/// dynamic continuation (a tail call, which reads every register).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Exit {
+    Fall,
+    Cell(u64),
+    Dynamic,
+}
+
+/// What a Block does: the registers it reads before writing them (over its paths), and for each
+/// exit the registers written on every path to it.
+#[derive(Clone, Default)]
+struct Sum {
+    up: Regs,
+    outs: BTreeMap<Exit, BTreeSet<usize>>,
+}
+
+/// Records a path to `e` written `d`: two paths to one exit keep what both write.
+fn put(outs: &mut BTreeMap<Exit, BTreeSet<usize>>, e: Exit, d: BTreeSet<usize>) {
+    outs.entry(e).and_modify(|old| *old = old.intersection(&d).copied().collect()).or_insert(d);
+}
+
+impl Sum {
+    fn fall() -> Sum {
+        Sum::exit(Exit::Fall)
+    }
+
+    fn exit(e: Exit) -> Sum {
+        Sum { up: Regs::default(), outs: BTreeMap::from([(e, BTreeSet::new())]) }
+    }
+
+    fn reads(up: Regs) -> Sum {
+        Sum { up, ..Sum::fall() }
+    }
+
+    /// The continuation of `a` then `b`: `b` runs on the paths `a` falls through, after what they wrote.
+    fn then(mut a: Sum, b: Sum) -> Sum {
+        // `a` ends every path when it does not fall through: `b` is never reached.
+        let Some(m) = a.outs.remove(&Exit::Fall) else { return a };
+        // Writes common to every falling path are written before `b` reads: a sound under-approximation.
+        a.up.union_with(&b.up.minus(&m));
+        for (e, d) in b.outs {
+            put(&mut a.outs, e, m.union(&d).copied().collect());
+        }
+        a
+    }
+
+    fn join(mut a: Sum, b: Sum) -> Sum {
+        a.up.union_with(&b.up);
+        for (e, d) in b.outs {
+            put(&mut a.outs, e, d);
+        }
+        a
+    }
+}
+
+/// Whether a value may be a pointer into the registers' frame: the frame's base or VM, a register
+/// pointer, a temporary (it may hold one a call returned), a let-bound name or a load. Any other
+/// value is a word of a register, a field or a constant.
+pub fn may_point(host: &Host, prog: &Program, e: Ref) -> bool {
+    if let Atom::Int(_) = prog.b.atom(e) {
+        return false;
+    }
+    if let Some(s) = prog.b.sym(e) {
+        return match s {
+            "vm" | "base" => true,
+            "cell" | "next" => false,
+            _ => host.konst(s).is_none(),
+        };
+    }
+    let Some(items) = prog.b.list(e) else { return true };
+    let Some(head) = items.first().and_then(|&h| prog.b.sym(h)) else { return true };
+    match head {
+        "r" | "i" | "n" | "z" | "k" | "j" | "s" | OFFSET_OF | SIZE_OF => false,
+        "p" | "t" | "let" | "load" | "load32" | "frozen" | "store" | "store32" | "fill" | "copy" => true,
+        _ => items[1..].iter().any(|&a| may_point(host, prog, a)),
+    }
+}
+
+/// Walks one cell's Block: the registers it reads, writes and exits by.
+struct Walk<'a> {
+    host: &'a Host,
+    prog: &'a Program,
+    addr: u64,
+    /// The cell's words: its end, its constant word and its head (where a jump target sits).
+    words: usize,
+    konst_at: usize,
+    /// The cells a dispatch may enter: the region's cells that have versions.
+    targets: &'a BTreeSet<u64>,
+    /// A register or memory word was written, or a call made, on the walk so far.
+    wrote: Flag<bool>,
+}
+
+impl Walk<'_> {
+    fn word(&self, w: usize) -> u64 {
+        // SAFETY: the cell lies in the function's threaded code, final and alive for the region's
+        // compilation; the word lies inside it.
+        unsafe { *((self.addr as usize + w * size_of::<u64>()) as *const u64) }
+    }
+
+    /// A cell field read as `Cx::read_field` reads it in region mode, plus the leaf's offset.
+    fn field(&self, items: &[Ref], signed: bool) -> Option<i64> {
+        let p = self.prog;
+        let f = self.host.field(p.sym(items[1]).ok()?)?;
+        let at = (self.addr as i64 + f.offset as i64) as usize;
+        // SAFETY: as `word`; the field lies inside the cell.
+        let v = unsafe {
+            match (f.bytes, signed) {
+                (1, false) => *(at as *const u8) as i64,
+                (1, true) => *(at as *const i8) as i64,
+                (_, false) => (at as *const u16).read_unaligned() as i64,
+                (_, true) => (at as *const i16).read_unaligned() as i64,
+            }
+        };
+        Some(match items.get(2).map(|&o| p.b.atom(o)) {
+            Some(Atom::Int(off)) => v.wrapping_add(off),
+            _ => v,
+        })
+    }
+
+    /// The register a `(r X [OFF])` or `(p X [OFF])` leaf names.
+    fn reg(&self, items: &[Ref]) -> Option<usize> {
+        self.field(items, false).map(|v| v as usize)
+    }
+
+    /// The constant a dispatch's pc is, when it is one a region can route.
+    fn pc_const(&self, e: Ref) -> Option<u64> {
+        let p = self.prog;
+        if let Atom::Int(n) = p.b.atom(e) {
+            return Some(n as u64);
+        }
+        if let Some(s) = p.b.sym(e) {
+            return match s {
+                "next" => Some(self.addr + (self.words * size_of::<u64>()) as u64),
+                "cell" => Some(self.addr),
+                _ => self.host.konst(s),
+            };
+        }
+        let items = p.b.list(e)?;
+        match p.b.sym(*items.first()?)? {
+            "j" => Some(self.word(self.host.layout.head)),
+            "k" => Some(self.word(self.konst_at)),
+            "s" => Some(self.addr),
+            _ => None,
+        }
+    }
+
+    fn kind(&self, name: &str) -> Option<Kind> {
+        self.prog.prims.get(name).map(|p| p.kind)
+    }
+
+    /// The writes of a destination leaf: its register, when it names one.
+    fn def(&self, dst: Ref) -> Sum {
+        self.wrote.set(true);
+        let p = self.prog;
+        let Some(items) = p.b.list(dst) else { return Sum::fall() };
+        match (p.b.sym(items[0]), self.reg(items)) {
+            (Some("r"), Some(r)) => Sum { outs: BTreeMap::from([(Exit::Fall, BTreeSet::from([r]))]), ..Sum::default() },
+            _ => Sum::fall(),
+        }
+    }
+
+    /// A value's reads: its registers, the registers a pointer in it reaches.
+    fn expr(&self, e: Ref, failed: bool) -> Sum {
+        let p = self.prog;
+        if let Atom::Int(_) = p.b.atom(e) {
+            return Sum::fall();
+        }
+        if let Some(s) = p.b.sym(e) {
+            return Sum::reads(if s == "vm" || s == "base" { Regs::all() } else { Regs::default() });
+        }
+        let Some(items) = p.b.list(e) else { return Sum::exit(Exit::Dynamic) };
+        let Some(head) = items.first().and_then(|&h| p.b.sym(h)) else { return Sum::exit(Exit::Dynamic) };
+        match head {
+            "prim" => match p.b.sym(items[1]) {
+                Some(_) => self.call(&items[2..], failed),
+                None => Sum::exit(Exit::Dynamic),
+            },
+            "let" => {
+                let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
+                let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
+                Sum::then(v, self.expr(items[2], failed))
+            }
+            OFFSET_OF | SIZE_OF => Sum::fall(),
+            h if h.len() == 1 => match (h, self.reg(items)) {
+                ("r", Some(r)) => Sum::reads(Regs::one(r)),
+                ("r", None) => Sum::reads(Regs::all()),
+                ("p", r) => Sum::reads(Regs::from(r.unwrap_or(0))),
+                _ => Sum::fall(),
+            },
+            _ => self.all(&items[1..], failed),
+        }
+    }
+
+    /// The reads of values evaluated in order.
+    fn all(&self, es: &[Ref], failed: bool) -> Sum {
+        es.iter().fold(Sum::fall(), |s, &e| Sum::then(s, self.expr(e, failed)))
+    }
+
+    /// A call of shim `name` on `args`: a restart in its `_full` copy when a guard failed and
+    /// nothing was written (a tail call), then the reads of its arguments, and the registers a
+    /// pointer argument reaches (read and written, the written ones not killed).
+    fn call(&self, args: &[Ref], failed: bool) -> Sum {
+        let mut s = Sum::fall();
+        if failed && !self.wrote.get() {
+            s.outs.insert(Exit::Dynamic, BTreeSet::new());
+        }
+        s = Sum::then(s, self.all(args, failed));
+        let low = args.iter().filter(|&&a| may_point(self.host, self.prog, a)).map(|&a| self.low(a)).min();
+        if let Some(low) = low {
+            s = Sum::then(s, Sum::reads(Regs::from(low)));
+        }
+        self.wrote.set(true);
+        s
+    }
+
+    /// The lowest register a pointer value reaches: its `(p X)` leaves, else the frame's start.
+    fn low(&self, e: Ref) -> usize {
+        let p = self.prog;
+        match p.b.list(e) {
+            Some(items) if p.b.sym(items[0]) == Some("p") => self.reg(items).unwrap_or(0),
+            Some(items) => items[1..].iter().filter(|&&a| may_point(self.host, p, a)).map(|&a| self.low(a)).min().unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    /// A Block: its statements in order, its guards and their arms.
+    fn block(&self, b: Ref, failed: bool) -> Sum {
+        let p = self.prog;
+        let Some(items) = p.b.list(b) else { return Sum::exit(Exit::Dynamic) };
+        let Some(head) = items.first().and_then(|&h| p.b.sym(h)) else { return Sum::exit(Exit::Dynamic) };
+        match head {
+            "seq" => items[1..].iter().fold(Sum::fall(), |s, &x| Sum::then(s, self.block(x, failed))),
+            "if" | "or" => {
+                let (then, other) = if head == "if" { (items.get(2), items.get(3)) } else { (None, items.get(2)) };
+                let guard = self.guard(items[1], failed);
+                let t = then.map_or_else(Sum::fall, |&x| self.block(x, failed));
+                let e = other.map_or_else(Sum::fall, |&x| self.block(x, true));
+                Sum::then(guard, Sum::join(t, e))
+            }
+            "rt" => Sum::exit(Exit::Dynamic),
+            "prim" => self.stmt(&items[1..], failed),
+            "let" => {
+                let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
+                let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
+                Sum::then(v, self.block(items[2], failed))
+            }
+            "set" => {
+                let v = self.expr(items[2], failed);
+                let w1 = items.get(3).map_or_else(Sum::fall, |&e| self.expr(e, failed));
+                Sum::then(Sum::then(v, w1), self.def(items[1]))
+            }
+            "do" => self.expr(items[1], failed),
+            _ => Sum::exit(Exit::Dynamic),
+        }
+    }
+
+    /// The reads of a guard: a test's or an option's call (an option's destination is written on
+    /// one arm only, not killed), or a value's.
+    fn guard(&self, g: Ref, failed: bool) -> Sum {
+        let p = self.prog;
+        if p.head(g) != Some("prim") {
+            return self.expr(g, failed);
+        }
+        let Some(items) = p.b.list(g) else { return Sum::exit(Exit::Dynamic) };
+        let Some(name) = p.b.sym(items[1]) else { return Sum::exit(Exit::Dynamic) };
+        match self.kind(name) {
+            Some(Kind::Test) => self.call(&items[2..], failed),
+            Some(Kind::Opt) => self.call(&items[3..], failed),
+            Some(Kind::Refine) => Sum::fall(),
+            _ => Sum::exit(Exit::Dynamic),
+        }
+    }
+
+    /// A `prim` statement: its arguments and destination as `Cx::prim` reads them.
+    fn stmt(&self, items: &[Ref], failed: bool) -> Sum {
+        let p = self.prog;
+        let Some(name) = p.b.sym(items[0]) else { return Sum::exit(Exit::Dynamic) };
+        let args = &items[1..];
+        match self.kind(name) {
+            Some(Kind::Val | Kind::Try | Kind::Frame) => match args.first() {
+                Some(&dst) => Sum::then(self.call(&args[1..], failed), self.def(dst)),
+                None => Sum::exit(Exit::Dynamic),
+            },
+            Some(Kind::Act | Kind::Sync | Kind::TryAct) => self.call(args, failed),
+            Some(Kind::End) => self.end(name, args, failed),
+            _ => Sum::exit(Exit::Dynamic),
+        }
+    }
+
+    /// `goto PC` (a region cell's entry when its pc is a constant of the region), `enter` (a dynamic
+    /// continuation) and `done` (the handler returns).
+    fn end(&self, name: &str, args: &[Ref], failed: bool) -> Sum {
+        let Some(&pc) = args.first() else { return Sum::exit(Exit::Dynamic) };
+        let reads = self.expr(pc, failed);
+        let exit = match name {
+            "goto" => match self.pc_const(pc) {
+                Some(a) if self.targets.contains(&a) => Exit::Cell(a),
+                _ => Exit::Dynamic,
+            },
+            "enter" => Exit::Dynamic,
+            "done" => return Sum { outs: BTreeMap::new(), ..Sum::default() },
+            _ => Exit::Dynamic,
+        };
+        Sum::then(reads, Sum::exit(exit))
+    }
+}
+
+/// The registers each cell of a region may read before writing, live at its entry: a fixed point
+/// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
+/// dynamic continuations, which read every register). Keys only: any register dropped from a
+/// version's key is checked as before, so an approximation costs versions, not correctness.
+pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<HashMap<u64, Regs>> {
+    let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
+    let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
+    for c in cells {
+        let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
+        let cl = cell(host, prog, body);
+        let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false) };
+        let mut s = w.block(body, false);
+        // Falling off a cell dispatches the next one, which is a region cell or a tail call.
+        if let Some(fall) = s.outs.remove(&Exit::Fall) {
+            let next = c.addr as u64 + (c.words * size_of::<u64>()) as u64;
+            let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
+            put(&mut s.outs, e, fall);
+        }
+        sums.push((c.addr as u64, s));
+    }
+    let mut live: HashMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
+    loop {
+        let mut changed = false;
+        for (addr, s) in &sums {
+            let mut next = s.up.clone();
+            for (e, killed) in &s.outs {
+                let at = match e {
+                    // Kinds matter only to the region's own code: what runs after a dynamic exit
+                    // (or at a cell outside the region) re-enters through the switch with no
+                    // kinds assumed, so it reads none of them.
+                    Exit::Cell(a) => live.get(a).cloned().unwrap_or_default(),
+                    Exit::Dynamic | Exit::Fall => Regs::default(),
+                };
+                next.union_with(&at.minus(killed));
+            }
+            if live.get(addr) != Some(&next) {
+                live.insert(*addr, next);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(live)
+}

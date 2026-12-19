@@ -132,6 +132,7 @@ impl Vm {
             ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 });
             self.ci = ci;
         }
+        self.calls += 1;
         (pc, base)
     }
 
@@ -233,6 +234,7 @@ impl Vm {
             ci.write(Ci { base, pc: std::ptr::null(), ret: base, want: MULTI, nvar: 0 });
             self.ci = ci;
         }
+        self.calls += 1;
     }
 
     fn call_slot_in(&mut self, func: *mut Value, nargs: &mut usize) -> Result<usize, ()> {
@@ -259,16 +261,16 @@ impl Vm {
     /// The open upvalue of slot `v`, made if there is none.
     pub(crate) fn find_upval(&mut self, v: *mut Value) -> *mut UpVal {
         // SAFETY: open upvalues are live and point into the stack.
-        let at = self.open.iter().rposition(|&u| unsafe { (*u).v } <= v);
+        let at = self.open.iter().rposition(|&u| unsafe { (*u).var() } <= v.cast_const());
         if let Some(i) = at {
             // SAFETY: as above.
-            if unsafe { (*self.open[i]).v } == v {
+            if unsafe { (*self.open[i]).var() } == v.cast_const() {
                 return self.open[i];
             }
         }
         let u = self.heap.upval(v);
         self.open.insert(at.map_or(0, |i| i + 1), u);
-        self.open_top = self.open_top.max(v);
+        self.open_top = self.open_top.max(v.cast_const());
         u
     }
 
@@ -278,14 +280,13 @@ impl Vm {
         // SAFETY: open upvalues are live; their slots are live until closed here.
         unsafe {
             while let Some(&u) = self.open.last() {
-                if (*u).v < level {
+                if (*u).var() < level.cast_const() {
                     break;
                 }
-                (*u).closed = *(*u).v;
-                (*u).v = &raw mut (*u).closed;
+                (*u).close();
                 self.open.pop();
             }
-            self.open_top = self.open.last().map_or(std::ptr::null_mut(), |&u| (*u).v);
+            self.open_top = self.open.last().map_or(std::ptr::null(), |&u| (*u).var());
         }
     }
 }

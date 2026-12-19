@@ -14,6 +14,8 @@
 //! meaning; the interpreter's handler table, the disassembler and the op names QuenchCode emits by
 //! are all derived from this table.
 
+use crate::block::Head;
+
 /// An op's name as the sources spell it: its variant's name, unless the table gives another.
 macro_rules! op_name {
     ($name:ident) => {
@@ -177,6 +179,51 @@ ops! {
     VarArg,
     /// close the upvalues of registers >= a
     Close,
+}
+
+impl Op {
+    /// The op's name (its `NAMES` entry).
+    pub fn name(self) -> &'static str {
+        NAMES[self as usize]
+    }
+}
+
+/// The binary operators: their head and op.
+pub const BINARY: &[(Head, Op)] = &[
+    (Head::Add, Op::Add),
+    (Head::Sub, Op::Sub),
+    (Head::Mul, Op::Mul),
+    (Head::Div, Op::Div),
+    (Head::IDiv, Op::IDiv),
+    (Head::Mod, Op::Mod),
+    (Head::Pow, Op::Pow),
+    (Head::BAnd, Op::BAnd),
+    (Head::BOr, Op::BOr),
+    (Head::BXor, Op::BXor),
+    (Head::Shl, Op::Shl),
+    (Head::Shr, Op::Shr),
+];
+/// The unary operators: their head and op.
+pub const UNARY: &[(Head, Op)] = &[(Head::Sub, Op::Unm), (Head::BXor, Op::BNot), (Head::Not, Op::Not), (Head::Len, Op::Len)];
+/// The comparisons: their head, the jump deciding them on two registers, against an immediate
+/// right operand and against an immediate left operand, and whether the register form swaps its
+/// operands.
+const COMPARE: &[(Head, Op, Op, Op, bool)] = &[
+    (Head::Lt, Op::Jlt, Op::JltI, Op::JgtI, false),
+    (Head::Le, Op::Jle, Op::JleI, Op::JgeI, false),
+    (Head::Gt, Op::Jlt, Op::JgtI, Op::JltI, true),
+    (Head::Ge, Op::Jle, Op::JgeI, Op::JleI, true),
+    (Head::Same, Op::Jeq, Op::JeqI, Op::JeqI, false),
+];
+
+/// The op of the operator `h` in `table` (`BINARY` or `UNARY`).
+pub fn lookup(table: &[(Head, Op)], h: Head) -> Option<Op> {
+    table.iter().find(|(n, _)| *n == h).map(|&(_, op)| op)
+}
+
+/// A comparison's ops `(reg, imm, imm_left, swap)`, by its head.
+pub fn comparison(h: Head) -> Option<(Op, Op, Op, bool)> {
+    COMPARE.iter().find(|c| c.0 == h).map(|&(_, reg, imm, imm_left, swap)| (reg, imm, imm_left, swap))
 }
 
 /// One instruction word.

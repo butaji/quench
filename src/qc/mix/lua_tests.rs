@@ -2,22 +2,24 @@
 //! compiled by the bootstrap compiler.
 
 use super::*;
-use super::lua_cost::{AWFY_DIR, LUA_INTERP, compiler_fn, lua_vm, stems};
+use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
+use crate::vm::Roots;
 use crate::qc::primitives::take_proto;
 use crate::laws;
 
 laws! {
 
 /// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
-/// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
+/// second: the Lua compiler cogen makes of lua-interp, natively compiled (qc/gen/lua-compiler.qc,
+/// which `seed_lua_compiler_is_cogen_of_lua_interp` proves cogen's).
 #[derive(Clone, Copy)]
-enum Projection<'a> {
+enum Projection {
     First,
-    Second(&'a str),
+    Second,
 }
 
-/// The residual program of `chunk` by the projection, rooted.
-fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, String> {
+/// The residual program of `chunk` by the projection, rooted in `r`.
+fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
         Projection::First => {
             let prog = data(vm, &LUA_INTERP)?;
@@ -27,13 +29,12 @@ fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, Strin
             let prefix = vm.string(b"lua");
             call(vm, "mix", &[prog, entry, division, svals, prefix])?
         }
-        Projection::Second(compiler) => {
-            let f = compiler_fn(vm, compiler)?;
-            super::project::generate(vm, f, chunk, "lua")?
+        Projection::Second => {
+            let f = super::lua_cost::native_compiler(vm, r);
+            super::project::generate(vm, r, f, chunk, "lua")?
         }
     };
-    vm.registry.push(residual);
-    Ok(residual)
+    Ok(r.push(vm, residual))
 }
 
 /// The first projection of lua-interp on `src`: the residual program's text and what it prints.
@@ -44,17 +45,19 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 /// A projection of lua-interp on `src`: the residual's text, what it prints and its instruction
 /// count (its chunk and nested functions).
 fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
-    let chunk = crate::lua::load::source(vm, src, name)?;
-    vm.registry.push(chunk);
-    let residual = residual_of(vm, by, chunk)?;
-    let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
-    let count = instructions(&proto);
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
-    vm.out.clear();
-    let r = vm.call(main, &[]);
-    let out = String::from_utf8_lossy(&vm.out).into_owned();
-    r.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, src, name)?;
+        let chunk = r.push(vm, chunk);
+        let residual = residual_of(vm, r, by, chunk)?;
+        let shown_text = text(vm, residual);
+        let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
+        let count = instructions(&proto);
+        let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
+        vm.out.clear();
+        let ran = vm.call(main, &[]);
+        let out = String::from_utf8_lossy(&vm.out).into_owned();
+        ran.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
+    })
 }
 
 /// tests/lua and bench/awfy, by file stem, sorted.
@@ -135,9 +138,8 @@ fn first_projection_of_lua_interp_runs_lua() {
 /// corpus needs running through one of them only (the second, `second_projection_of_lua_interp`).
 #[law]
 fn second_projection_of_lua_interp_is_the_first() {
-    let g = super::project::compiler(&super::project::LUA_INTERP).unwrap();
     let by = |p: Projection| projection_counted(&mut lua_vm(b"1"), p, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(by(Projection::Second(&g.blocks)), by(Projection::First));
+    assert_eq!(by(Projection::Second), by(Projection::First));
 }
 
 /// The corpus by the first projection, a report on request (QL_P1): the second projection makes
@@ -225,7 +227,7 @@ fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 fn label(by: Projection) -> &'static str {
     match by {
         Projection::First => "P1",
-        Projection::Second(_) => "P2",
+        Projection::Second => "P2",
     }
 }
 
@@ -248,12 +250,7 @@ fn first_projection_on_awfy() {
 /// AWFY programs go first (the longest), and both kinds run as one parallel batch.
 #[law]
 fn second_projection_of_lua_interp() {
-    let g = match super::project::compiler(&super::project::LUA_INTERP) {
-        Ok(g) => g,
-        Err(e) => return eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
-    };
-    eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len());
-    let by = Projection::Second(&g.blocks);
+    let by = Projection::Second;
     let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
     let (mut pass, mut fail, mut lines, mut unlawful) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
@@ -282,9 +279,12 @@ fn generated_compiler_probe() {
     let blocks = std::fs::read_to_string(super::lua_cost::LUA_COMPILER).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(b"1");
-    let chunk = crate::lua::load::source(&mut vm, &src, &name).unwrap();
-    vm.registry.push(chunk);
-    residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, &src, &name).unwrap();
+        let chunk = r.push(vm, chunk);
+        let f = super::lua_cost::compiler_fn(vm, r, &blocks).unwrap();
+        super::project::generate(vm, r, f, chunk, "lua").unwrap();
+    });
     #[cfg(feature = "prof")]
     crate::vm::prof::report();
 }

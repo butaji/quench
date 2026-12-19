@@ -1,9 +1,8 @@
 //! The API the front ends and the builtin libraries code against. Values Rust holds are not roots
 //! by themselves: a collection runs only inside `call` (and the calls natives make), so a value held
-//! across one must be in `registry`, on the stack (a native's arguments) or reachable from a root.
+//! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
 use super::arith::{self, N, Order};
-use super::fun::Fun;
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
@@ -13,20 +12,15 @@ use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 impl Vm {
     /// The main chunk of `proto`: a closure (any upvalues it declares start closed, nil).
     pub fn load(&mut self, proto: Box<Proto>) -> Value {
-        let funs = &mut self.funs;
-        let f = Fun::load(proto, &mut |f| funs.push(f));
-        // SAFETY: just loaded.
+        let f = self.heap.load_fun(proto);
         // SAFETY: just loaded.
         let upvals = unsafe { &(*f).upvals };
         let n = upvals.len();
         let func = self.heap.func(f, None, n);
         for i in 0..n {
-            let u = self.heap.upval(std::ptr::null_mut());
-            // SAFETY: just made; a closed upvalue holds its own value. `func` has `n` upvalues.
-            unsafe {
-                (*u).v = &raw mut (*u).closed;
-                (*func).upvals_mut()[i] = u;
-            }
+            let u = self.heap.upval_closed(Value::NIL);
+            // SAFETY: just made; `func` has `n` upvalues.
+            unsafe { (*func).set_upval(i, u) };
         }
         Value::ptr(TAG_FUNC, func)
     }
@@ -225,8 +219,7 @@ impl Vm {
     }
     /// The bytes of a string value.
     pub fn str_bytes(&self, v: Value) -> Option<&[u8]> {
-        // SAFETY: a string value references a live string.
-        v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
+        str_bytes_of(v)
     }
 
     /// The number of `v` (no string coercion).
@@ -320,4 +313,11 @@ impl Vm {
             None => String::new(),
         }
     }
+}
+
+/// The bytes of `v` when it is a string: `Vm::str_bytes` without the VM, so a store the VM lends
+/// out can be read alongside it.
+pub fn str_bytes_of<'a>(v: Value) -> Option<&'a [u8]> {
+    // SAFETY: a string value references a live string.
+    v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
 }

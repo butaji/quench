@@ -8,12 +8,15 @@ use crate::value::Value;
 pub struct Host {
     /// `io`'s default output file, which `io.write` returns; nil until `io` is open.
     pub output: Value,
-    /// The registry index of the qc primitives' root table (handle → the values its builder keeps).
-    pub prim_roots: usize,
+    /// The qc primitives' root table (handle → the values its builder keeps), pinned.
+    pub prim_roots: Value,
     /// Each natively compiled program's constants (`qc::native::Program`), null until installed.
     pub programs: [*const (); PROGRAMS],
     /// The top-level definitions the VM loaded, for `par-map`'s workers.
     pub defs: Defs,
+    /// The nodes of the store at or above this were made as residual code by the generated
+    /// compiler that last ran (`boot::generate`): code is used as it is, not converted.
+    pub code_from: u32,
 }
 
 impl Default for Host {
@@ -24,6 +27,6 @@ impl Default for Host {
 
 impl Host {
     pub const fn new() -> Host {
-        Host { output: Value::NIL, prim_roots: 0, programs: [std::ptr::null(); PROGRAMS], defs: Defs::new() }
+        Host { output: Value::NIL, prim_roots: Value::NIL, programs: [std::ptr::null(); PROGRAMS], defs: Defs::new(), code_from: 0 }
     }
 }

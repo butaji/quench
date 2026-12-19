@@ -15,12 +15,11 @@ mod notes;
 mod values;
 mod operators;
 
-use std::collections::HashSet;
 
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
 use crate::qc::builder::Builder;
-use crate::block::{Atom, Blocks, Head, Ref};
+use crate::block::{Atom, Blocks, HEAD_TEXT, Head, Ref};
 use crate::qc::heap::{Heap, datum};
 
 pub type R<T> = Result<T, String>;
@@ -34,16 +33,19 @@ enum Dst {
 }
 
 struct Local {
-    name: String,
+    name: Ref,
     reg: u8,
     captured: bool,
+    /// Another name for an enclosing local's register (`let` of a variable nothing assigns): its
+    /// scope owns no register, and a capture of it is its owner's.
+    alias: bool,
 }
 
 /// The function being compiled at one nesting level.
 struct Func {
     b: Builder,
     locals: Vec<Local>,
-    upnames: Vec<String>,
+    upnames: Vec<Ref>,
     /// The first free register: temporaries are allocated from here.
     free: u8,
     /// The loops being compiled, innermost last.
@@ -52,7 +54,7 @@ struct Func {
     labels: Vec<goto::Label>,
     gotos: Vec<goto::Goto>,
     /// The lambda's own name, when it is the value of a name assigned once (`once.rs`).
-    me: Option<String>,
+    me: Option<Ref>,
     arity: usize,
     vararg: bool,
 }
@@ -81,10 +83,14 @@ pub struct Compiler<'h> {
     source: String,
     /// Whether the chunk describes a source (`notes.rs`).
     debug: bool,
-    /// The names the chunk assigns exactly once (`once.rs`).
-    once: HashSet<String>,
+    /// How often the chunk assigns each name (`once.rs`): once makes a lambda its name's value;
+    /// never lets a `let` of a variable name the variable's register.
+    bound: crate::qc::expand::once::Bound,
     /// The name the next lambda is the value of, set by a `set!` of a once-assigned name.
-    pending_me: Option<String>,
+    pending_me: Option<Ref>,
+    /// Per head: how many locals and upvalue names of the functions being compiled are that head
+    /// (`enter` and `leave` keep them), so `is_bound` is a read.
+    shadows: [u32; HEAD_TEXT.len()],
 }
 
 /// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`
@@ -98,8 +104,9 @@ pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &s
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    let once = crate::qc::expand::once::assigned_once(src, forms);
-    Compiler { heap, src, funcs: Vec::new(), source, debug, once, pending_me: None }.function(name, &[], true, forms)
+    let bound = crate::qc::expand::once::bindings(src, forms);
+    let shadows = [0; HEAD_TEXT.len()];
+    Compiler { heap, src, funcs: Vec::new(), source, debug, bound, pending_me: None, shadows }.function(name, &[], true, forms)
 }
 
 /// The symbol `nil`: the source form of nil.
@@ -108,6 +115,11 @@ pub(super) const NIL: Ref = Ref::head(Head::Nil);
 impl<'h> Compiler<'h> {
     fn sym(&self, r: Ref) -> R<&'h str> {
         self.src.sym(r).ok_or_else(|| format!("qc: expected a name, found {}", self.text(r)))
+    }
+
+    /// `r` as the name of a binding: a symbol, whose `Ref` identifies it.
+    fn name(&self, r: Ref) -> R<Ref> {
+        self.sym(r).map(|_| r)
     }
 
     fn list(&self, r: Ref) -> R<&'h [Ref]> {
@@ -128,9 +140,9 @@ impl<'h> Compiler<'h> {
         }
     }
 
-    /// A form headed by an unbound symbol: the symbol and the arguments.
-    fn special_form(&self, r: Ref) -> Option<(&'h str, &'h [Ref])> {
-        self.src.form(r).filter(|(s, _)| !self.is_bound(s))
+    /// A form headed by an unbound head: the head and the arguments.
+    fn special_form(&self, r: Ref) -> Option<(Head, &'h [Ref])> {
+        self.src.head_form(r).filter(|&(h, _)| !self.is_bound(h))
     }
 
     fn f(&mut self) -> &mut Func {
@@ -157,11 +169,15 @@ impl<'h> Compiler<'h> {
         self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new(), me, arity: params.len(), vararg });
         for p in params {
             let r = self.temp()?;
-            self.declare(self.sym(*p)?, r);
+            let name = self.name(*p)?;
+            self.declare(name, r);
         }
         self.body(body, Dst::Tail)?;
         self.check_gotos()?;
-        let mut b = self.funcs.pop().expect("pushed above").b;
+        let f = self.funcs.pop().expect("pushed above");
+        f.locals.iter().for_each(|l| self.leave(l.name));
+        f.upnames.iter().for_each(|&u| self.leave(u));
+        let mut b = f.b;
         b.proto.source.clone_from(&self.source);
         Ok(b.finish())
     }
@@ -181,8 +197,27 @@ impl<'h> Compiler<'h> {
         self.f().free = mark;
     }
 
-    fn declare(&mut self, name: &str, reg: u8) {
-        self.f().locals.push(Local { name: name.into(), reg, captured: false });
+    fn declare(&mut self, name: Ref, reg: u8) {
+        self.push_local(name, reg, false);
+    }
+
+    fn push_local(&mut self, name: Ref, reg: u8, alias: bool) {
+        self.enter(name);
+        self.f().locals.push(Local { name, reg, captured: false, alias });
+    }
+
+    /// A binding of `name` begins: a head it names is shadowed until `leave`.
+    fn enter(&mut self, name: Ref) {
+        if let Some(h) = Head::of(name) {
+            self.shadows[h as usize] += 1;
+        }
+    }
+
+    /// A binding of `name` ends.
+    fn leave(&mut self, name: Ref) {
+        if let Some(h) = Head::of(name) {
+            self.shadows[h as usize] -= 1;
+        }
     }
 
     /// Leaves a scope: drops the locals declared after the first `kept`, frees their registers and
@@ -190,7 +225,14 @@ impl<'h> Compiler<'h> {
     fn end_scope(&mut self, kept: usize, mark: u8, dst: Dst) {
         let nlabels = self.f().labels.len();
         self.drop_labels(nlabels, kept);
-        let captured = self.f().locals.drain(kept..).filter(|l| l.captured).map(|l| l.reg).min();
+        let gone: Vec<Local> = self.f().locals.drain(kept..).collect();
+        gone.iter().for_each(|l| self.leave(l.name));
+        for l in gone.iter().filter(|l| l.alias && l.captured) {
+            if let Some(owner) = self.f().locals.iter_mut().rev().find(|o| o.reg == l.reg && !o.alias) {
+                owner.captured = true;
+            }
+        }
+        let captured = gone.iter().filter(|l| l.captured && !l.alias).map(|l| l.reg).min();
         if let Some(low) = captured
             && dst != Dst::Tail
         {
@@ -199,26 +241,27 @@ impl<'h> Compiler<'h> {
         self.restore(mark);
     }
 
-    /// Whether `name` is lexically bound anywhere, without capturing it.
-    fn is_bound(&self, name: &str) -> bool {
-        self.funcs.iter().any(|f| f.locals.iter().any(|l| l.name == name) || f.upnames.iter().any(|u| u == name))
+    /// Whether the head `h` is lexically bound anywhere (a local or a captured name of any
+    /// function being compiled), so that a form it heads is a call.
+    fn is_bound(&self, h: Head) -> bool {
+        self.shadows[h as usize] > 0
     }
 
-    fn resolve(&mut self, name: &str) -> R<Var> {
+    fn resolve(&mut self, name: Ref) -> R<Var> {
         let level = self.funcs.len() - 1;
         Ok(self.find(level, name)?.unwrap_or(Var::Global))
     }
 
     /// `name` at nesting `level`; a hit in an enclosing function becomes an upvalue of each level
     /// in between.
-    fn find(&mut self, level: usize, name: &str) -> R<Option<Var>> {
+    fn find(&mut self, level: usize, name: Ref) -> R<Option<Var>> {
         let inner = level + 1 < self.funcs.len();
         let f = &mut self.funcs[level];
         if let Some(l) = f.locals.iter_mut().rev().find(|l| l.name == name) {
             l.captured |= inner;
             return Ok(Some(Var::Local(l.reg)));
         }
-        if let Some(i) = f.upnames.iter().position(|u| u == name) {
+        if let Some(i) = f.upnames.iter().position(|&u| u == name) {
             return Ok(Some(Var::Upval(i as u8)));
         }
         let Some(outer) = level.checked_sub(1) else { return Ok(None) };
@@ -227,8 +270,9 @@ impl<'h> Compiler<'h> {
             Some(Var::Upval(i)) => UpvalDesc { in_stack: false, index: i },
             _ => return Ok(None),
         };
+        self.enter(name);
         let f = &mut self.funcs[level];
-        f.upnames.push(name.into());
+        f.upnames.push(name);
         Ok(Some(Var::Upval(f.b.upval(desc)?)))
     }
 
@@ -245,7 +289,7 @@ impl<'h> Compiler<'h> {
                 None => Err("qc: () is not an expression".into()),
             },
             _ if dst == Dst::Effect => Ok(()),
-            Atom::Sym(_) if e != NIL => self.variable(self.sym(e)?, dst),
+            Atom::Sym(_) if e != NIL => self.variable(e, dst),
             _ => self.value(dst, |c, r| c.atom(e, r)),
         }
     }
@@ -292,7 +336,7 @@ impl<'h> Compiler<'h> {
         Ok(())
     }
 
-    fn variable(&mut self, name: &str, dst: Dst) -> R<()> {
+    fn variable(&mut self, name: Ref, dst: Dst) -> R<()> {
         match (self.resolve(name)?, dst) {
             (Var::Local(r), Dst::Reg(d)) => {
                 if r != d {
@@ -303,7 +347,7 @@ impl<'h> Compiler<'h> {
                 self.emit(Op::Return1, r, 0, 0, 0);
             }
             (Var::Upval(i), _) => self.value(dst, |c, r| { c.emit(Op::GetUpval, r, i as u16, 0, 0); Ok(()) })?,
-            (Var::Global, _) => self.value(dst, |c, r| c.global(Op::GetGlobal, r, name))?,
+            (Var::Global, _) => self.value(dst, |c, r| c.global(Op::GetGlobal, r, c.sym(name)?))?,
         }
         Ok(())
     }
@@ -317,8 +361,8 @@ impl<'h> Compiler<'h> {
     }
 
     /// The variable `e` names: a symbol other than `nil`.
-    pub(super) fn var_name(&self, e: Ref) -> Option<&'h str> {
-        self.src.sym(e).filter(|_| e != NIL)
+    pub(super) fn var_name(&self, e: Ref) -> Option<Ref> {
+        (e != NIL && self.src.sym(e).is_some()).then_some(e)
     }
 
     /// `e`'s register: a local's own, or a fresh temporary holding its value.

@@ -22,6 +22,7 @@ mod gc;
 mod meta;
 pub(crate) mod ops;
 
+mod roots;
 mod run;
 #[cfg(feature = "clif")]
 pub mod wire;
@@ -35,10 +36,11 @@ use crate::heap::func::UpVal;
 use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::value::Value;
-use fun::Fun;
 use frame::Ci;
 
+pub use api::str_bytes_of;
 pub use arith::{Arith, N};
+pub use roots::Roots;
 pub(crate) use arith::{Order, raw_eq};
 pub use arith::{float_to_int, to_int};
 pub use error::type_name;
@@ -107,15 +109,19 @@ pub struct Vm {
     /// Open upvalues, by ascending stack slot.
     pub(crate) open: Vec<*mut UpVal>,
     /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
-    pub(crate) open_top: *mut Value,
-    pub(crate) funs: Vec<*mut Fun>,
-    /// Values Rust holds across calls that may collect: roots of the collector.
-    pub registry: Vec<Value>,
+    pub(crate) open_top: *const Value,
+    /// Values pinned for the VM's lifetime (`root_forever`): roots of the collector.
+    pinned: Vec<Value>,
+    /// Scoped roots (`with_roots`, `rooted`): `scoped[..depth]` are the open scopes, innermost last.
+    scoped: Vec<Vec<Value>>,
+    depth: usize,
     /// The error being raised.
     pub(crate) err: Value,
     /// Results of the boundary frame that just returned.
     pub(crate) nret: usize,
     pub(crate) nested: u32,
+    /// Frame pushes so far (one per call: `enter_frame`, `enter_rust_frame`).
+    pub(crate) calls: u64,
     names: Vec<*mut Str>,
     /// One function value per native (`Vm::native`): a native's identity is its Rust function.
     pub(crate) natives: std::collections::HashMap<usize, Value>,
@@ -163,12 +169,14 @@ impl Vm {
             func_meta: std::ptr::null_mut(),
             num_meta: std::ptr::null_mut(),
             open: Vec::new(),
-            open_top: std::ptr::null_mut(),
-            funs: Vec::new(),
-            registry: Vec::new(),
+            open_top: std::ptr::null(),
+            pinned: Vec::new(),
+            scoped: Vec::new(),
+            depth: 0,
             err: Value::NIL,
             nret: 0,
             nested: 0,
+            calls: 0,
             names,
             natives: std::collections::HashMap::new(),
             out: Vec::with_capacity(OUT_BUFFER),
@@ -180,6 +188,11 @@ impl Vm {
         let mut vm = vm;
         vm.adopt_syms();
         vm
+    }
+    /// The VM's work so far, a deterministic count: one per call (frame push) and one per heap
+    /// allocation. Its difference across a run is that run's cost, the same on every machine.
+    pub fn work(&self) -> u64 {
+        self.calls + self.heap.allocs
     }
     #[inline(always)]
     pub(crate) fn name(&self, n: Name) -> *mut Str {
@@ -228,11 +241,10 @@ impl Default for Vm {
 impl Drop for Vm {
     fn drop(&mut self) {
         self.flush();
-        // SAFETY: the reservations were made by `reserve` with these sizes; each `Fun` once.
+        // SAFETY: the reservations were made by `reserve` with these sizes.
         unsafe {
             std::alloc::dealloc(self.stack.cast(), Layout::array::<Value>(STACK_SLOTS).unwrap());
             std::alloc::dealloc(self.cis.cast(), Layout::array::<Ci>(FRAMES).unwrap());
-            self.funs.iter().for_each(|&f| drop(Box::from_raw(f)));
         }
     }
 }

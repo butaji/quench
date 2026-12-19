@@ -4,16 +4,13 @@
 
 use super::forms::arity;
 use super::{Compiler, Dst, R, Var};
-use crate::block::{Atom, Ref};
+use crate::block::{Atom, Head, Ref};
+use crate::block::heads::SPECIALS;
 use crate::op::Op;
 use crate::qc::varargs;
 
 /// `b`/`c` of `Call`, `VarArg`, `Return` and `SetList` for "every value, up to the top".
 pub(super) const ALL_RESULTS: u16 = 0;
-/// The marker of a vararg function's last parameter, and the form of its varargs.
-pub(super) const VARARGS: &str = "...";
-/// The form of the varargs from an index on: multi-valued, as `(...)`.
-const VA_FROM: &str = "va-from";
 
 /// Where a call's results go: one value to a destination, or `c` results (`Call`'s c: n + 1, or
 /// `ALL_RESULTS`) from its base.
@@ -31,13 +28,13 @@ impl<'h> Compiler<'h> {
     /// A function's parameters without the vararg marker, and whether it was there.
     pub(super) fn params_of(&self, params: &'h [Ref]) -> (&'h [Ref], bool) {
         match params.split_last() {
-            Some((&s, rest)) if self.src.sym(s) == Some(VARARGS) => (rest, true),
+            Some((&s, rest)) if Head::of(s) == Some(Head::Ellipsis) => (rest, true),
             _ => (params, false),
         }
     }
 
     fn is_varargs(&self, e: Ref) -> bool {
-        self.src.form(e).is_some_and(|(s, args)| s == VARARGS && args.is_empty())
+        self.src.head_form(e).is_some_and(|(h, args)| h == Head::Ellipsis && args.is_empty())
     }
 
     /// Whether `e` is multi-valued: `(...)`, a call or a `send`, not a special form or operator.
@@ -46,9 +43,9 @@ impl<'h> Compiler<'h> {
         if let Some((_, inner)) = self.at_form(e) {
             return self.multi(inner);
         }
-        match items.first().map(|&h| self.src.sym(h)) {
-            Some(Some(s)) if s == VARARGS || s == "send" || s == "call*" || s == VA_FROM => true,
-            Some(Some(s)) if !self.is_bound(s) => !super::forms::is_special(s) && !super::operators::is_operator(s),
+        match items.first().map(|&h| Head::of(h)) {
+            Some(Some(Head::Ellipsis | Head::Send | Head::CallStar | Head::VaFrom)) => true,
+            Some(Some(h)) if !self.is_bound(h) => !SPECIALS.contains(&h) && !super::operators::is_operator(h),
             Some(_) => true,
             None => false,
         }
@@ -60,12 +57,12 @@ impl<'h> Compiler<'h> {
             return self.at_line(line, |c2| c2.results(inner, c));
         }
         let items = self.list(e)?;
-        let head = items.first().and_then(|&h| self.src.sym(h)).filter(|s| !self.is_bound(s) || *s == VARARGS);
+        let head = items.first().and_then(|&h| Head::of(h)).filter(|&h| !self.is_bound(h) || h == Head::Ellipsis);
         match (head, items) {
-            (Some(VARARGS), [_]) => self.all_varargs(c),
-            (Some(VA_FROM), [_, i]) => self.va_call(varargs::FROM, std::slice::from_ref(i), Out::Results(c)),
-            (Some("send"), &[_, obj, name, ref args @ ..]) => self.send_to(obj, name, args, Out::Results(c), false),
-            (Some("call*"), &[_, head, ref args @ ..]) => self.call_to(head, args, Out::Results(c), true),
+            (Some(Head::Ellipsis), [_]) => self.all_varargs(c),
+            (Some(Head::VaFrom), [_, i]) => self.va_call(varargs::FROM, std::slice::from_ref(i), Out::Results(c)),
+            (Some(Head::Send), &[_, obj, name, ref args @ ..]) => self.send_to(obj, name, args, Out::Results(c), false),
+            (Some(Head::CallStar), &[_, head, ref args @ ..]) => self.call_to(head, args, Out::Results(c), true),
             (_, &[head, ref args @ ..]) => self.call_to(head, args, Out::Results(c), false),
             (_, []) => Err("qc: () is not an expression".into()),
         }
@@ -173,7 +170,7 @@ impl<'h> Compiler<'h> {
         let (kept, m) = (self.f().locals.len(), self.mark());
         let base = self.values(e, names.len())?;
         for (i, &name) in names.iter().enumerate() {
-            self.declare(self.sym(name)?, base + i as u8);
+            self.declare(self.name(name)?, base + i as u8);
         }
         self.body(body, dst)?;
         self.end_scope(kept, m, dst);
@@ -187,7 +184,7 @@ impl<'h> Compiler<'h> {
         let m = self.mark();
         let base = self.values(args[1], names.len())?;
         for (i, &name) in names.iter().enumerate() {
-            self.store(self.sym(name)?, base + i as u8)?;
+            self.store(self.name(name)?, base + i as u8)?;
         }
         self.restore(m);
         self.nil(dst)?;
@@ -195,11 +192,11 @@ impl<'h> Compiler<'h> {
     }
 
     /// Assigns register `src` to `name`.
-    fn store(&mut self, name: &str, src: u8) -> R<()> {
+    fn store(&mut self, name: Ref, src: u8) -> R<()> {
         match self.resolve(name)? {
             Var::Local(r) => self.emit(Op::Move, r, src as u16, 0, 0),
             Var::Upval(i) => self.emit(Op::SetUpval, src, i as u16, 0, 0),
-            Var::Global => self.global(Op::SetGlobal, src, name)?,
+            Var::Global => self.global(Op::SetGlobal, src, self.sym(name)?)?,
         }
         Ok(())
     }

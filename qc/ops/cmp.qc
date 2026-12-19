@@ -21,7 +21,8 @@
 ; R[a] == a constant: a constant has no metamethod, so raw equality decides.
 (defop (eq-const y)
   (seq (or (prim eq (t 0) (r a) y)
-           (prim raw-eq (t 0) (r a) y))
+           (rt (prim raw-eq (t 0) (r a) y)
+               (call branch (t 0))))
        (call branch (t 0)))
   (JeqK (k b)) (JeqI (i b)))
 

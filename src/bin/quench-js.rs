@@ -64,10 +64,9 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
-    vm.registry.push(ast);
     let t2 = Instant::now();
     let compile_fn = vm.get_global("js-compile");
-    let res = vm.call(compile_fn, &[ast]).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
+    let res = vm.with_roots(&[ast], |vm| vm.call(compile_fn, &[ast]).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned()))?;
     let proto = take_proto(&mut vm, res.first().copied().unwrap_or(ql::value::Value::NIL)).ok_or("js-compile: no prototype")?;
     let f = vm.load(Box::new(proto));
     let exec = vm.call(f, &[global]);
@@ -86,9 +85,8 @@ fn run_ast(path: &str, src: &str) -> Result<(), String> {
     js::load(&mut vm, &js::sources()?)?;
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
-    vm.registry.push(ast);
     let t2 = Instant::now();
-    let res = call(&mut vm, JS_INTERP.entry, &[ast]);
+    let res = vm.with_roots(&[ast], |vm| call(vm, JS_INTERP.entry, &[ast]));
     let t3 = Instant::now();
     vm.flush();
     log_timing("timing", &[t0, t1, t2, t3]);

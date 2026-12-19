@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::clif::call::SOME;
-use crate::clif::cx::{Cx, Path};
+use crate::clif::cx::{Cx, Learn, Path, Reg, kinds_of, meet_known};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -100,30 +100,91 @@ impl Cx<'_, '_> {
     }
 
     /// `(if GUARD THEN ELSE)`: an `opt` guard binds its destination on success, a `test` guard
-    /// only branches, a `refine` guard reads an option a temporary holds.
+    /// only branches, a `refine` guard reads an option a temporary holds. In region mode a guard
+    /// whose condition is a constant prints the arm it takes alone.
     fn guarded(&mut self, guard: Ref, then: Option<Ref>, other: Option<Ref>, saved: bool) -> R<Flow> {
         let p = self.prog;
         if self.proved.iter().any(|&g| p.b.same(g, guard)) {
             return Err(format!("{}: guard {} checked twice on one path", self.op, p.text(guard)));
         }
         let g = p.list(guard)?;
+        if p.sym(g[0])? == "prim" {
+            let (then_b, else_b, join) = self.guard_blocks(other);
+            self.test(g, then_b, else_b)?;
+            return self.branch(guard, None, then, other, (then_b, else_b, join), saved);
+        }
+        let c = self.expr(guard)?;
+        if let (Some(_), Some(k)) = (self.region, self.constant(c)) {
+            let (taken, failed) = if k != 0 { (then, 0) } else { (other, 1) };
+            return self.taken(guard, taken, saved, failed);
+        }
+        let (then_b, else_b, join) = self.guard_blocks(other);
+        self.branch_nz(c, then_b, else_b);
+        let learn = self.known.learn.get(&c).cloned();
+        self.branch(guard, learn, then, other, (then_b, else_b, join), saved)
+    }
+
+    /// The branch Blocks of a guard: the else block is cold when it is a `rt`.
+    fn guard_blocks(&mut self, other: Option<Ref>) -> (Block, Block, Block) {
         let (then_b, else_b, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-        if other.is_some_and(|b| p.head(b) == Some("rt")) {
+        if other.is_some_and(|b| self.prog.head(b) == Some("rt")) {
             self.b.set_cold_block(else_b);
         }
-        if p.sym(g[0])? == "prim" {
-            self.test(g, then_b, else_b)?;
-        } else {
-            let c = self.expr(guard)?;
-            self.branch_nz(c, then_b, else_b);
+        (then_b, else_b, join)
+    }
+
+    /// The arm a constant guard takes, printed in the current block: a failed guard counts as one.
+    fn taken(&mut self, guard: Ref, b: Option<Ref>, saved: bool, failed: u32) -> R<Flow> {
+        let depth = self.proved.len();
+        self.proved.push(guard);
+        let outer = self.path.failed;
+        self.path.failed += failed;
+        let flow = match b {
+            Some(b) => self.block(b, saved),
+            None => Ok(Flow { ends: false, saved }),
+        };
+        self.path.failed = outer;
+        self.proved.truncate(depth);
+        let flow = flow?;
+        if flow.ends {
+            return Ok(flow);
+        }
+        if self.tail {
+            self.dispatch_next();
+            return Ok(Flow { ends: true, ..flow });
+        }
+        Ok(flow)
+    }
+
+    /// Both arms of a branched guard (its condition emitted, `learn` the facts its taken branch
+    /// proves): each arm starts from what the guard's path knew, and the join knows what both do.
+    fn branch(&mut self, guard: Ref, learn: Option<Learn>, then: Option<Ref>, other: Option<Ref>, blocks: (Block, Block, Block), saved: bool) -> R<Flow> {
+        let (then_b, else_b, join) = blocks;
+        let snap = self.known.clone();
+        if let Some(l) = learn {
+            for w in l.words {
+                if let (Some(fact), None) = (l.fact, self.constant(w)) {
+                    self.known.facts.insert(w, fact);
+                }
+            }
+            if let Some((t, shape)) = l.table {
+                // The table word is the shape: so is every register that holds it.
+                self.known.shapes.insert(t, shape);
+                let regs: Vec<usize> = self.known.holds.iter().filter(|&(_, &v)| v == t).map(|(&r, _)| r).collect();
+                for r in regs {
+                    self.known.env.insert(r, Reg::Table(shape));
+                }
+            }
         }
         self.proved.push(guard);
         let before = self.path.clone();
         let tf = self.arm(then, then_b, join, saved, 0)?;
         let named = self.path.named;
         let after_then = std::mem::replace(&mut self.path, Path { named, ..before.clone() });
+        let then_known = std::mem::replace(&mut self.known, snap.clone());
         self.proved.pop();
         let ef = self.arm(other, else_b, join, saved, 1)?;
+        let else_known = std::mem::replace(&mut self.known, snap.clone());
         // After the join: written if either arm wrote, dead only if both arms are.
         self.path.wrote |= after_then.wrote;
         self.path.reads.extend(after_then.reads);
@@ -134,6 +195,11 @@ impl Cx<'_, '_> {
             _ => tf.saved && ef.saved,
         };
         let ends = tf.ends && ef.ends;
+        self.known = match (tf.ends, ef.ends) {
+            (true, false) => else_known,
+            (false, true) => then_known,
+            _ => meet_known(&then_known, &else_known, snap),
+        };
         if !ends {
             self.b.switch_to_block(join);
         }
@@ -144,20 +210,23 @@ impl Cx<'_, '_> {
     fn test(&mut self, g: &[Ref], then: Block, other: Block) -> R<()> {
         let p = self.prog;
         let (kind, name) = self.callee(g[1])?;
+        // A guard writes no register (its result is a temporary), so the kinds it leaves stand.
+        let env = self.known.env.clone();
         match kind {
             Kind::Test => {
                 let r = self.call(&name, &g[2..])?;
+                self.known.env = kinds_of(env);
                 self.branch_nz(r.word, then, other);
             }
             Kind::Opt => {
                 let r = self.call(&name, &g[3..])?;
+                self.known.env = kinds_of(env);
                 let (w0, w1) = r.coded.ok_or_else(|| format!("{}: guard {name} returns no option", self.op))?;
                 self.bind_on_success(g[2], r.word, w0, w1, then, other)?;
             }
             Kind::Refine => {
                 let n = p.int(p.list(g[3])?[1])?;
-                let t = self.temp(n);
-                let (code, w0, w1) = (self.b.use_var(t.code), self.b.use_var(t.w0), self.b.use_var(t.w1));
+                let (code, w0, w1) = (self.temp_read(n, 0), self.temp_read(n, 1), self.temp_read(n, 2));
                 self.bind_on_success(g[2], code, w0, w1, then, other)?;
             }
             _ => return Err(format!("{}: {name} is not a guard", self.op)),

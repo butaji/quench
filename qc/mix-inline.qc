@@ -75,7 +75,7 @@
         (inline-roots defs (+ i 1) once
                       (cond ((not (= (get d 1) "define")) (conj out (inline-code d once)))
                             ((get once (get (get d 2) 1)) out)
-                            (else (let ((b (inline-code (get d 3) once))) (conj out (if (= b (get d 3)) d (list "define" (get d 2) b))))))))))
+                            (else (let ((b (inline-code (get d 3) once))) (conj out (if (= b (get d 3)) d (code2 "define" (get d 2) b))))))))))
 
 ; Code c with the calls of `once` inlined; c itself, unbuilt, while nothing in it changes.
 (define (inline-code c once)
@@ -90,7 +90,7 @@
       (let ((r (inline-code (get c i) once)))
         (if (= r (get c i))
             (inline-scan c (+ i 1) once)
-            (inline-items c (+ i 1) once (conj (items-before c 1 i (list)) r))))))
+            (inline-items c (+ i 1) once (conj (items-before c 1 i (tuple0)) r))))))
 
 (define (inline-items c i once out)
   (if (> i (len c)) out (inline-items c (+ i 1) once (conj out (inline-code (get c i) once)))))
@@ -135,7 +135,7 @@
 (define (bind-args sig c i names body)
   (cond ((> i (len sig)) body)
         ((= (get names (get sig i)) (get c i)) (bind-args sig c (+ i 1) names body))
-        (else (list "let" (list (list (get names (get sig i)) (get c i))) (bind-args sig c (+ i 1) names body)))))
+        (else (code2 "let" (tuple1 (tuple2 (get names (get sig i)) (get c i))) (bind-args sig c (+ i 1) names body)))))
 
 ; Name -> new name of each variable code c binds, into `out`.
 (define (binders c out tag)
@@ -162,6 +162,6 @@
 (define (renamed c names)
   (cond ((= (kind c) "string") (let ((r (get names c))) (if (= r nil) c r)))
         ((or (not (= (kind c) "table")) (= (get c 1) "quote")) c)
-        (else (renamed-from c 1 names (list)))))
+        (else (renamed-from c 1 names (tuple0)))))
 
 (define (renamed-from c i names out) (if (> i (len c)) out (renamed-from c (+ i 1) names (conj out (renamed (get c i) names)))))

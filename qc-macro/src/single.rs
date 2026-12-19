@@ -5,15 +5,21 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Head, Ref};
+use crate::op::{BINARY, UNARY, comparison, lookup};
 use crate::facts::defined_fn;
 
-/// The forms that call nothing themselves (their operands are walked).
+/// The forms that call nothing themselves (their operands are walked), besides the operators.
 const QUIET: &[&str] = &[
     "quote", "define", "defnative", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "label", "goto", "at",
-    "let-values", "set-values!", "nargs", "get-va", "...", "get", "put!", "list", "list*", "table", "len", "not", "..",
-    "+", "-", "*", "/", "//", "%", "^", "&", "|", "~", "<<", ">>", "<", "<=", ">", ">=", "=", "return",
+    "let-values", "set-values!", "nargs", "get-va", "...", "get", "put!", "list", "list*", "table", "..", "return",
 ];
+
+/// The forms that call nothing themselves: `QUIET`, and the operators.
+fn quiet(s: &str) -> bool {
+    let h = Head::named(s);
+    QUIET.contains(&s) || h.and_then(|h| lookup(BINARY, h).or_else(|| lookup(UNARY, h))).is_some() || h.and_then(comparison).is_some()
+}
 
 pub fn single_valued(b: &Blocks, forms: &[Ref], prims: &HashMap<String, String>) -> HashSet<String> {
     let fns: Vec<(&str, &[Ref])> = forms.iter().filter_map(|&f| defined_fn(b, f)).map(|(n, _, body)| (n, body)).collect();
@@ -41,7 +47,7 @@ fn one(b: &Blocks, e: Ref, single: &HashSet<String>, prims: &HashMap<String, Str
         ("quote", _) => true,
         ("return", _) => args.len() == 1 && all(args),
         _ => binding(b, h, args, single, prims)
-            .unwrap_or_else(|| (QUIET.contains(&h) || prims.contains_key(h) || single.contains(h)) && all(args)),
+            .unwrap_or_else(|| (quiet(h) || prims.contains_key(h) || single.contains(h)) && all(args)),
     }
 }
 

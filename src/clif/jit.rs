@@ -14,8 +14,8 @@ use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
 
 use crate::clif::R;
-use crate::clif::cx::{Cx, Path};
-use crate::clif::host::{Host, HostShim};
+use crate::clif::cx::{Cx, Known, Path};
+use crate::clif::host::Host;
 use crate::block::Ref;
 use crate::clif::model::Program;
 
@@ -56,6 +56,18 @@ pub struct Jit {
 
 pub type Declared = Vec<(String, FuncId)>;
 
+/// The trampolines an image carries after its handlers: `ql_enter_c`, `ql_stub_c`, `ql_tier_c`.
+pub const TRAMPOLINES: usize = 3;
+
+/// One function to print: the handler or cold handler `name` (with `body`) of cell `cell`, which
+/// belongs to the op `op`.
+pub(crate) struct Piece<'a> {
+    pub op: &'a str,
+    pub name: &'a str,
+    pub body: &'a [Ref],
+    pub cell: &'a Cell,
+}
+
 fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[(&str, usize)]) -> R<JITModule> {
     let mut flags = settings::builder();
     for (k, v) in [
@@ -78,11 +90,12 @@ fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[
 }
 
 impl Jit {
-    /// A module in memory of the system's choosing, or of `provider`'s, with host shims bound as
-    /// direct symbols.
-    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, shims: &[HostShim]) -> R<Jit> {
-        let owned: Vec<(String, usize)> = shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
-        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).collect();
+    /// A module in memory of the system's choosing, or of `provider`'s, with the host's shims and
+    /// callbacks bound as direct symbols.
+    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, host: &Host) -> R<Jit> {
+        let owned: Vec<(String, usize)> = host.shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
+        let bridge = host.bridge.map(|a| ("ql_bridge", a));
+        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).chain(host.callbacks).chain(bridge).collect();
         Ok(Jit {
             module: make_jit_module(provider, &refs)?,
             ctx: Context::new(),
@@ -90,17 +103,18 @@ impl Jit {
         })
     }
 
-    /// Prints and compiles the handler of every op and variant the host lists, in its order: the
-    /// addresses, and the module, returned with the code so it stays mapped.
-    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, JITModule)> {
+    /// Prints and compiles the handler of every op and variant the host lists, in its order, and the
+    /// trampolines: the addresses, and the module, returned with the code so it stays mapped.
+    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, [usize; TRAMPOLINES], JITModule)> {
         let mut ids = Vec::new();
         for (name, words) in &host.handlers {
             let body = prog.op(name).ok_or_else(|| format!("no Block for handler {name}"))?;
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
+        let tramps = define_trampolines(&mut self.module, &mut self.ctx, &mut self.fctx)?;
         self.module.finalize_definitions().map_err(|e| e.to_string())?;
         let entry = |id| self.module.get_finalized_function(id) as usize;
-        Ok((ids.into_iter().map(entry).collect(), self.module))
+        Ok((ids.into_iter().map(entry).collect(), tramps.map(entry), self.module))
     }
 
     /// One handler, then the cold handlers it names (and theirs).
@@ -113,7 +127,7 @@ impl Jit {
         let mut declared: Declared = vec![(op.to_string(), entry)];
         let mut work = vec![(op.to_string(), vec![body])];
         while let Some((name, body)) = work.pop() {
-            work.extend(self.function(host, prog, op, &name, &body, &c, &mut declared)?);
+            work.extend(self.function(host, prog, Piece { op, name: &name, body: &body, cell: &c }, &mut declared)?);
         }
         Ok(entry)
     }
@@ -124,8 +138,8 @@ impl Jit {
     }
 
     /// Prints one function; returns the `rt` Blocks it named.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
+    pub(crate) fn function(&mut self, host: &Host, prog: &Program, piece: Piece<'_>, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
+        let Piece { op, name, body, cell: c } = piece;
         let id = declared.iter().find(|(n, _)| n == name).map(|(_, id)| *id).ok_or("undeclared function")?;
         self.ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
         let mut b = FunctionBuilder::new(&mut self.ctx.func, &mut self.fctx);
@@ -134,7 +148,7 @@ impl Jit {
         b.switch_to_block(entry);
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
         let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
-        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, fields: Vec::new(), region: None };
+        let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, shim_refs: HashMap::new(), handler_sig, path: Path { restart: (name == op).then(|| body.to_vec()), ..Path::default() }, tail: true, frozen_ways: name.contains('#'), fields: Vec::new(), region: None, known: Known::default() };
         let flow = cx.seq(body, false)?;
         if !flow.ends {
             cx.dispatch_next();
@@ -154,13 +168,13 @@ impl Jit {
     }
 }
 
-/// Builds the C-to-tail `ql_enter_c`, the tail-to-C `ql_stub_c` and the tier-up `ql_tier_c`
-/// trampolines via Cranelift, keeping their JIT module mapped for the process lifetime.
-pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, usize)> {
-    let mut module = make_jit_module(None, &[("ql_stub_translate", stub_translate), ("ql_tier_up", tier_up)])?;
-    let mut ctx = Context::new();
-    let mut fctx = FunctionBuilderContext::new();
-    let tail_sig_def = handler_sig(&module, HANDLER_PARAMS);
+
+/// Defines the trampolines in `module`, which binds `ql_stub_translate` and `ql_tier_up` (the
+/// callbacks of the host): `ql_enter_c` (C ABI to the tail convention), `ql_stub_c` (tail to C
+/// translate, then the translated handler), and `ql_tier_c` (tail to C tier-up, then the handler it
+/// returns). Their ids, in that order; the caller finalizes the module.
+pub fn define_trampolines(module: &mut JITModule, ctx: &mut Context, fctx: &mut FunctionBuilderContext) -> R<[FuncId; TRAMPOLINES]> {
+    let tail_sig_def = handler_sig(module, HANDLER_PARAMS);
 
     // ql_enter_c(vm, pc, base) -> Status (C ABI -> tail handler call)
     let mut enter_sig = module.make_signature();
@@ -169,7 +183,7 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
     let enter_id = module.declare_function("ql_enter_c", Linkage::Export, &enter_sig).map_err(|e| e.to_string())?;
     ctx.func.signature = enter_sig;
     {
-        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -182,8 +196,8 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
         b.seal_all_blocks();
         b.finalize(module.target_config());
     }
-    module.define_function(enter_id, &mut ctx).map_err(|e| e.to_string())?;
-    module.clear_context(&mut ctx);
+    module.define_function(enter_id, ctx).map_err(|e| e.to_string())?;
+    module.clear_context(ctx);
 
     // ql_stub_c(vm, pc, base) -> Status (tail -> C translate -> tail handler)
     let mut tr_sig = module.make_signature();
@@ -193,7 +207,7 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
     let stub_id = module.declare_function("ql_stub_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
     ctx.func.signature = tail_sig_def.clone();
     {
-        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -207,8 +221,8 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
         b.seal_all_blocks();
         b.finalize(module.target_config());
     }
-    module.define_function(stub_id, &mut ctx).map_err(|e| e.to_string())?;
-    module.clear_context(&mut ctx);
+    module.define_function(stub_id, ctx).map_err(|e| e.to_string())?;
+    module.clear_context(ctx);
 
     // ql_tier_c(vm, pc, base) -> Status (tail -> C tier_up -> tail handler, the handler it returns)
     let mut up_sig = module.make_signature();
@@ -218,7 +232,7 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
     let tier_id = module.declare_function("ql_tier_c", Linkage::Export, &tail_sig_def).map_err(|e| e.to_string())?;
     ctx.func.signature = tail_sig_def.clone();
     {
-        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
         let entry = b.create_block();
         b.append_block_params_for_function_params(entry);
         b.switch_to_block(entry);
@@ -231,13 +245,7 @@ pub fn trampolines(stub_translate: usize, tier_up: usize) -> R<(usize, usize, us
         b.seal_all_blocks();
         b.finalize(module.target_config());
     }
-    module.define_function(tier_id, &mut ctx).map_err(|e| e.to_string())?;
-    module.clear_context(&mut ctx);
-
-    module.finalize_definitions().map_err(|e| e.to_string())?;
-    let enter_addr = module.get_finalized_function(enter_id) as usize;
-    let stub_addr = module.get_finalized_function(stub_id) as usize;
-    let tier_addr = module.get_finalized_function(tier_id) as usize;
-    std::mem::forget(module);
-    Ok((enter_addr, stub_addr, tier_addr))
+    module.define_function(tier_id, ctx).map_err(|e| e.to_string())?;
+    module.clear_context(ctx);
+    Ok([enter_id, stub_id, tier_id])
 }

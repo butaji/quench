@@ -6,7 +6,7 @@
 
 use crate::block::{Atom, Blocks, Head, Ref};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
-use crate::vm::{N, Vm};
+use crate::vm::{N, Roots, Vm};
 
 /// `v` as a datum of `b`; Err (the error value) when `v` is not data: a function, or a table
 /// holding one.
@@ -62,28 +62,25 @@ pub fn error(vm: &mut Vm, b: &mut Blocks, e: Value) -> Ref {
     })
 }
 
-/// The datum `r` of `b` as a value of `vm`, rooted until the caller's next allocation.
-pub fn decode(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
-    let mark = vm.registry.len();
-    let v = value(vm, b, r);
-    vm.registry.truncate(mark);
-    v
+/// The datum `r` of `b` as a value of `vm`, its tables rooted in `roots`.
+pub fn decode(vm: &mut Vm, roots: &mut Roots, b: &Blocks, r: Ref) -> Value {
+    value(vm, roots, b, r)
 }
 
-fn value(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
+fn value(vm: &mut Vm, roots: &mut Roots, b: &Blocks, r: Ref) -> Value {
     if let Some(x) = b.quoted(r) {
         let node = vm.blocks.copy(b, x);
         vm.adopt_syms();
         return vm.block_value(node);
     }
     match b.atom(r) {
-        Atom::Node(n) if b.items(n).first() == Some(&Ref::head(Head::Table)) => record(vm, b, &b.items(n)[1..]),
+        Atom::Node(n) if b.items(n).first() == Some(&Ref::head(Head::Table)) => record(vm, roots, b, &b.items(n)[1..]),
         Atom::Node(n) => {
             let items = b.items(n);
             let t = vm.table_with(items.len(), 0);
-            vm.registry.push(t);
+            let t = roots.push(vm, t);
             for (i, &x) in items.iter().enumerate() {
-                let v = value(vm, b, x);
+                let v = value(vm, roots, b, x);
                 vm.set(t, Value::int(i as i64 + 1), v).expect("an integer key");
             }
             t
@@ -97,12 +94,13 @@ fn value(vm: &mut Vm, b: &Blocks, r: Ref) -> Value {
 }
 
 /// The record of `pairs`, its keys and values alternating.
-fn record(vm: &mut Vm, b: &Blocks, pairs: &[Ref]) -> Value {
+fn record(vm: &mut Vm, roots: &mut Roots, b: &Blocks, pairs: &[Ref]) -> Value {
     let t = vm.table_with(0, pairs.len() / 2);
-    vm.registry.push(t);
+    let t = roots.push(vm, t);
     for kv in pairs.as_chunks::<2>().0 {
-        let (k, v) = (value(vm, b, kv[0]), value(vm, b, kv[1]));
-        vm.registry.push(k);
+        let k = value(vm, roots, b, kv[0]);
+        let k = roots.push(vm, k);
+        let v = value(vm, roots, b, kv[1]);
         vm.set(t, k, v).expect("a key of a table");
     }
     t

@@ -1,6 +1,10 @@
 //! A loaded prototype: its threaded code (`code.rs`) with the constants and inline-cache sites in
-//! the cells that use them. Loaded prototypes are permanent; their constants are roots of the
-//! collector.
+//! the cells that use them. The heap owns every `Fun` (`Heap::load_fun`) and frees it once nothing
+//! reaches it: a closure (`Func`) of it, or the prototype of a live parent (`protos`). A running
+//! frame's closure sits in the stack below its base, so running code is reached too. The constants
+//! are traced with their `Fun` (`Marker::fun`). Inline-cache sites hold no roots: the values they
+//! cache are reachable through the tables they watch, and a change to one invalidates the site
+//! (`depend.rs`).
 
 use super::code;
 use super::run::{Handler, Status, dispatch};
@@ -13,7 +17,7 @@ pub struct Fun {
     /// Where a call starts: `stub` until the first call translates the code, then `code`.
     pub(crate) entry: *const u64,
     /// The cell a call runs before the first: the translating handler, then this `Fun`. It stays,
-    /// so a frame laid before the translation (a coroutine's) still finds the code.
+    /// so a frame laid before the translation still finds the code.
     stub: [u64; code::HEAD],
     /// The instructions not yet translated (empty once `code` is).
     ins: Box<[Ins]>,
@@ -22,6 +26,8 @@ pub struct Fun {
     starts: Box<[u32]>,
     pub consts: Box<[Value]>,
     pub protos: Box<[*const Fun]>,
+    /// Set by the collector while it traces the heap (`Marker::fun`), cleared by the sweep.
+    pub marked: bool,
     pub upvals: Box<[UpvalDesc]>,
     pub params: usize,
     /// The most arguments a call passes with the frame in place: its parameter count when it takes
@@ -38,10 +44,10 @@ pub struct Fun {
 }
 
 impl Fun {
-    /// Loads `p` and its nested prototypes; each made `Fun` is also passed to `keep`.
-    pub fn load(p: Box<Proto>, keep: &mut dyn FnMut(*mut Fun)) -> *mut Fun {
+    /// Loads `p` and its nested prototypes; each made `Fun` is also pushed to `funs`, which owns them.
+    pub fn load(p: Box<Proto>, funs: &mut Vec<*mut Fun>) -> *mut Fun {
         let p = *p;
-        let protos = p.protos.into_iter().map(|c| Fun::load(c, keep) as *const Fun).collect();
+        let protos = p.protos.into_iter().map(|c| Fun::load(c, funs) as *const Fun).collect();
         let f = Box::into_raw(Box::new(Fun {
             entry: std::ptr::null(),
             stub: [stub_handler() as u64, 0],
@@ -50,6 +56,7 @@ impl Fun {
             starts: Box::default(),
             consts: p.consts.into_boxed_slice(),
             protos,
+            marked: false,
             upvals: p.upvals.into_boxed_slice(),
             params: usize::from(p.params),
             fixed: if p.vararg { usize::from(p.params) } else { usize::MAX },
@@ -65,8 +72,13 @@ impl Fun {
             (*f).stub[code::HEAD - 1] = f as u64;
             (*f).entry = (*f).stub.as_ptr();
         }
-        keep(f);
+        funs.push(f);
         f
+    }
+    /// The address range of the translated code (empty until the first call).
+    pub(crate) fn code_range(&self) -> (usize, usize) {
+        let start = self.code.as_ptr() as usize;
+        (start, start + self.code.len() * size_of::<u64>())
     }
     /// Translates the instructions into threaded code (`code::translate`), once.
     fn translate(&mut self) {
@@ -99,6 +111,14 @@ impl Fun {
     #[inline(always)]
     pub fn entry(&self) -> *const u64 {
         self.entry
+    }
+}
+
+impl Drop for Fun {
+    fn drop(&mut self) {
+        // The tier-up record of this code goes with it: its stubs are never reached again.
+        #[cfg(feature = "clif")]
+        super::clif::forget(&self.code);
     }
 }
 

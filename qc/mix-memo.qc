@@ -131,7 +131,10 @@
 
 (define (unfold-def d triv)
   (if (= (get d 1) "define")
-      (let ((b (unfold-code (get d 3) triv))) (if (= b (get d 3)) d (list "define" (get d 2) b)))
+      (let ((b (unfold-code (get d 3) triv)))
+        (cond ((= b (get d 3)) d)
+              ((get d 4) (code3 "define" (get d 2) b (get d 4)))
+              (else (code2 "define" (get d 2) b))))
       (unfold-code d triv)))
 
 ; Code c with its calls of trivial functions unfolded, its arguments first; c itself, unbuilt,
@@ -147,7 +150,7 @@
       (let ((r (unfold-code (get c i) triv)))
         (if (= r (get c i))
             (unfold-scan c (+ i 1) triv)
-            (unfold-items c (+ i 1) triv (conj (items-before c 1 i (list)) r))))))
+            (unfold-items c (+ i 1) triv (conj (items-before c 1 i (tuple0)) r))))))
 
 (define (items-before c j i out) (if (>= j i) out (items-before c (+ j 1) i (conj out (get c j)))))
 
@@ -173,7 +176,7 @@
 
 ; Body b with each parameter of sig replaced by the argument of call c in its place.
 (define (substitute b sig c)
-  (if (constant? b) b (substitute-items b sig c 1 (list))))
+  (if (constant? b) b (substitute-items b sig c 1 (tuple0))))
 
 (define (substitute-items b sig c i out)
   (if (> i (len b))

@@ -19,14 +19,13 @@
 (define JC-F-REGS 8)
 (define JC-F-SITES 9)
 (define JC-F-LOOP 10)
-(define JC-F-TOP 11)
-(define JC-F-ENV 12)
+(define JC-F-ENV 11)
 
 (define jc-f #f)
 (define jc-p nil)
 
-(define (jc-open name nparams is-top)
-  (let ((f (list (proto-new name nparams #t "<js>") jc-f (table) 0 (table) 0 0 0 0 #f is-top #f)))
+(define (jc-open name nparams)
+  (let ((f (list (proto-new name nparams #t "<js>") jc-f (table) 0 (table) 0 0 0 0 #f #f)))
     (set! jc-f f)
     (set! jc-p (get f JC-F-P))
     f))
@@ -200,7 +199,7 @@
 
 (define (jc-compile-fn name params body dst)
   (let ((uses-args (jc-uses-ident? body "arguments")) (pn (len params)))
-    (jc-open (or name "<anon>") (if uses-args 1 (+ pn 1)) #f)
+    (jc-open (or name "<anon>") (if uses-args 1 (+ pn 1)))
     (jc-declare "this")
     (if uses-args
         (let ((ar (jc-declare "arguments")) (kr (jc-temp)) (i 1))

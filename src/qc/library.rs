@@ -18,7 +18,7 @@ use crate::proto::Proto;
 use crate::qc::par::compile::compile_all;
 use crate::qc::{boot, native, primitives};
 use crate::value::Value;
-use crate::vm::{Args, NativeFn, Vm};
+use crate::vm::{Args, NativeFn, Roots, Vm};
 
 /// The module's parameter: the input vector. Its slot `PRIMS_SLOT` is the primitives' table, and
 /// its slots from `FIRST_IMPORT_SLOT` the exports of the earlier files it imports, by position.
@@ -151,7 +151,7 @@ fn text(b: &Blocks, r: Ref) -> String {
 }
 
 /// The files of the library loaded so far: the primitives' table, the exports table of each file
-/// (rooted in the VM's registry) and the natives to register, each by its export.
+/// (rooted in the scope `open` runs in) and the natives to register, each by its export.
 struct Loader {
     prims: Value,
     tables: Vec<Value>,
@@ -161,13 +161,13 @@ struct Loader {
 impl Loader {
     /// Runs file `path`'s module `m` (compiled to `proto`) on its input vector (the primitives
     /// and the imports) and records its exports and natives.
-    fn file(&mut self, vm: &mut Vm, path: &str, m: Module, proto: Proto) -> Result<(), String> {
+    fn file(&mut self, vm: &mut Vm, roots: &mut Roots, path: &str, m: Module, proto: Proto) -> Result<(), String> {
         let f = boot::run(vm, proto)?.first().copied().ok_or("the library module has no value")?;
-        vm.registry.push(f);
-        let input = self.input(vm, path, &m.imports)?;
-        let r = vm.call(f, &[input]).map_err(|e| format!("{path}: {}", show(vm, e)))?;
-        let t = r.first().copied().ok_or("the library module returns no exports")?;
-        vm.registry.push(t);
+        let f = roots.push(vm, f);
+        let input = self.input(vm, roots, path, &m.imports)?;
+        let out = vm.call(f, &[input]).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        let t = out.first().copied().ok_or("the library module returns no exports")?;
+        let t = roots.push(vm, t);
         self.tables.push(t);
         let file = self.tables.len() - 1;
         let base = m.names.len();
@@ -176,9 +176,9 @@ impl Loader {
     }
 
     /// The module's input vector: the primitives, then the imports' exports by position.
-    fn input(&self, vm: &mut Vm, path: &str, imports: &[Export]) -> Result<Value, String> {
+    fn input(&self, vm: &mut Vm, roots: &mut Roots, path: &str, imports: &[Export]) -> Result<Value, String> {
         let input = vm.table();
-        vm.registry.push(input);
+        let input = roots.push(vm, input);
         let k = vm.int(PRIMS_SLOT as i64);
         vm.set(input, k, self.prims).map_err(|e| format!("{path}: {}", show(vm, e)))?;
         for (j, e) in imports.iter().enumerate() {
@@ -219,23 +219,23 @@ pub fn open(vm: &mut Vm, files: &[(&str, &str)]) -> Result<(), String> {
     let texts: Vec<String> = modules.iter().map(|(_, m)| m.text.clone()).collect();
     let compiled = compile_all(vm, IMAGES, IMAGES, &texts).into_iter().zip(&modules).map(|(p, (path, _))| p.map_err(|e| format!("{path}: {e}")));
     let compiled = compiled.collect::<Result<Vec<Proto>, String>>()?;
-    let mark = vm.registry.len();
-    let prims = crate::lib::table_of(vm, native::stdlib::PRIMS);
-    vm.registry.push(prims);
-    crate::lib::set_field_fn(vm, prims, NATIVE_FN, native_fn);
-    let closures = vm.table();
-    vm.set_global(CLOSURES, closures);
-    let mut loader = Loader { prims, tables: Vec::new(), natives: Vec::new() };
-    for ((path, m), proto) in modules.into_iter().zip(compiled) {
-        loader.file(vm, path, m, proto)?;
-    }
-    for (name, file, pos) in loader.natives {
-        let slot = vm.int(pos as i64 + 1);
-        let v = vm.get(loader.tables[file], slot);
-        crate::lib::register_value(vm, &name, v);
-    }
-    vm.registry.truncate(mark);
-    Ok(())
+    vm.rooted(|vm, roots| {
+        let prims = crate::lib::table_of(vm, native::stdlib::PRIMS);
+        let prims = roots.push(vm, prims);
+        crate::lib::set_field_fn(vm, prims, NATIVE_FN, native_fn);
+        let closures = vm.table();
+        vm.set_global(CLOSURES, closures);
+        let mut loader = Loader { prims, tables: Vec::new(), natives: Vec::new() };
+        for ((path, m), proto) in modules.into_iter().zip(compiled) {
+            loader.file(vm, roots, path, m, proto)?;
+        }
+        for (name, file, pos) in loader.natives {
+            let slot = vm.int(pos as i64 + 1);
+            let v = vm.get(loader.tables[file], slot);
+            crate::lib::register_value(vm, &name, v);
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

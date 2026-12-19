@@ -24,9 +24,7 @@ fn xpcall(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let out = match vm.call(f, &rest) {
         Ok(vals) => std::iter::once(Value::TRUE).chain(vals).collect(),
         Err(e) => {
-            vm.registry.push(e);
-            let handled = vm.call(handler, &[e]);
-            vm.registry.pop();
+            let handled = vm.with_roots(&[e], |vm| vm.call(handler, &[e]));
             let e = handled.map(|r| r.first().copied().unwrap_or(Value::NIL)).unwrap_or_else(|h| h);
             vec![Value::FALSE, e]
         }

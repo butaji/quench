@@ -97,11 +97,11 @@ impl<'f> Emit<'f> {
         self.inline("GetGlobal", vec![("b", key), ("d", site)])
     }
 
-    /// The program's global `name`: its slot in the registry, `vm.registry[k.g + i]`.
+    /// The program's global `name`: its pinned slot, `vm.pinned_slot(k.g + i)`.
     fn global_slot(&self, name: &str) -> Option<T> {
         let i = *self.facts.globals.get(name)?;
         let index = t().id("k").p(".").id("g").p("+").usize(i);
-        Some(t().id("vm").p(".").id("registry").bracket(index))
+        Some(t().paren(t().p("*").id("vm").p(".").id("pinned_slot").paren(index)))
     }
 
     /// Stores `v` into global `name`: the program's slot, or the VM's global table.

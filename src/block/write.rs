@@ -20,6 +20,9 @@ impl Blocks {
     }
 
     fn write_node(&self, n: u32, skip: usize, out: &mut String) {
+        if let Some(Atom::Str(s)) = self.quoted(Ref::node(n)).map(|x| self.atom(x)) {
+            return write_str(s, out);
+        }
         out.push('(');
         let items = self.items(n);
         for (i, &r) in items.iter().take(1).chain(items.iter().skip(1 + skip)).enumerate() {

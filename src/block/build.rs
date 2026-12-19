@@ -56,6 +56,11 @@ impl Blocks {
         Ref::of(Kind::Node, n as u32)
     }
 
+    /// The number of nodes in the store.
+    pub fn nodes(&self) -> u32 {
+        (self.spans.len() - 1) as u32
+    }
+
     pub fn mark(&self) -> Mark {
         Mark { nodes: self.spans.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len() }
     }

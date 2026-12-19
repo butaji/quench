@@ -1,43 +1,40 @@
-//! The names a chunk binds exactly once. A lambda that is the one `set!`, `define` or `letrec*`
-//! binding of a name is that name's value for every call through it, so a call of the name inside
-//! the lambda is the lambda itself (`call.rs` jumps to its start), and the uniqueness pass
-//! (`expand/unique.rs`) knows its parameters at every call. A name bound twice, or in quoted data,
-//! counts as bound more often: that only costs the jump and the in-place updates.
+//! How often a chunk binds each name by `set!`, `define` or `letrec*`. A lambda that is the one
+//! such binding of a name is that name's value for every call through it, so a call of the name
+//! inside the lambda is the lambda itself (`call.rs` jumps to its start), and the uniqueness pass
+//! (`expand/unique.rs`) knows its parameters at every call; a name never so bound keeps the value
+//! its `let` or parameter gave it (`compile/forms.rs` shares its register). A name bound in quoted
+//! data counts as bound: that only costs the jump, the in-place updates and a register.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Head, Ref};
+use crate::hash::WordHasher;
 
-/// The names that `forms`, and everything nested in them, bind by exactly one `set!`, `define` or
-/// `letrec*` binding.
-pub fn assigned_once(b: &Blocks, forms: &[Ref]) -> HashSet<String> {
-    let mut counts = HashMap::new();
-    for &f in forms {
-        count(b, f, &mut counts);
-    }
-    counts.into_iter().filter(|&(_, n)| n == 1).map(|(name, _)| name).collect()
+/// Binding counts by name (an interned symbol).
+pub type Bound = HashMap<Ref, u32, BuildHasherDefault<WordHasher>>;
+
+/// How often `forms`, and everything nested in them, bind each name.
+pub fn bindings(b: &Blocks, forms: &[Ref]) -> Bound {
+    let mut counts = Bound::default();
+    forms.iter().for_each(|&f| count(b, f, &mut counts));
+    counts
 }
 
-fn count(b: &Blocks, e: Ref, counts: &mut HashMap<String, usize>) {
+fn count(b: &Blocks, e: Ref, counts: &mut Bound) {
     let Some(items) = b.list(e) else { return };
-    let targets: Vec<Ref> = match b.form(e) {
-        Some(("set!" | "define", [target, ..])) => vec![*target],
-        Some(("letrec*", [bindings, ..])) => b.list(*bindings).unwrap_or_default().iter().filter_map(|&x| b.list(x)?.first().copied()).collect(),
-        _ => Vec::new(),
-    };
-    for name in targets.into_iter().filter_map(|t| name_of(b, t)) {
-        *counts.entry(name).or_default() += 1;
+    match b.head_form(e) {
+        Some((Head::Set | Head::Define, [target, ..])) => bump(b, *target, counts),
+        Some((Head::Letrec, [bindings, ..])) => b.list(*bindings).unwrap_or_default().iter().filter_map(|&x| b.list(x)?.first().copied()).for_each(|t| bump(b, t, counts)),
+        _ => {}
     }
-    for &i in items {
-        count(b, i, counts);
-    }
+    items.iter().for_each(|&i| count(b, i, counts));
 }
 
-/// The name a `set!` target or a `define` head names: `x`, or `(x params...)`.
-fn name_of(b: &Blocks, target: Ref) -> Option<String> {
-    let name = match b.list(target) {
-        Some(sig) => *sig.first()?,
-        None => target,
-    };
-    b.sym(name).map(str::to_owned)
+/// Counts the name a `set!` target or a `define` head names: `x`, or `(x params...)`.
+fn bump(b: &Blocks, target: Ref, counts: &mut Bound) {
+    let name = b.list(target).map_or(Some(target), |sig| sig.first().copied());
+    if let Some(n) = name.filter(|&n| b.sym(n).is_some()) {
+        *counts.entry(n).or_default() += 1;
+    }
 }

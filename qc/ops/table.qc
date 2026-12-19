@@ -3,12 +3,15 @@
 
 ; R[a] = T.K, cached at the site: own fields through the generic handler (HIT field-get); an
 ; inherited answer through the cell's Proto variant (HIT proto-get), which the fill specializes the
-; cell to and the answer's dependencies revert (vm/depend.rs).
-(defop (get-str hit t key)
+; cell to and the answer's dependencies revert (vm/depend.rs). A miss of way 0 tries way 1 (ALT)
+; in the cold handler, before the runtime.
+(defop (get-str hit alt t key)
   (or (prim hit (r a) t (s d))
-      (rt (prim rt-get-str (r a) vm t (prim str-of key) (s d) cell)))
-  (GetGlobal field-get (prim globals vm) (k b)) (GetField field-get (r b) (k c))
-  (GetField:Proto proto-get (r b) (k c)) (GetField:ProtoUnset slot-or-proto-get (r b) (k c)))
+      (rt (if (prim alt (r a) t (s d)) (prim promote (s d))
+              (prim rt-get-str (r a) vm t (prim str-of key) (s d) cell))))
+  (GetGlobal field-get field-get-alt (prim globals vm) (k b)) (GetField field-get field-get-alt (r b) (k c))
+  (GetField:Proto proto-get proto-get-alt (r b) (k c))
+  (GetField:ProtoUnset slot-or-proto-get slot-or-proto-get-alt (r b) (k c)))
 
 ; T.K = V, cached at the site.
 (defop (set-str t key v)
@@ -17,12 +20,14 @@
   (SetGlobal (prim globals vm) (k b) (r a)) (SetField (r a) (k b) (r c)))
 
 ; R[a+1] = R[b]; R[a] = R[b][K[c]]: the method lookup of a self call, cached as get-str.
-(defop (self-op hit)
+(defop (self-op hit alt)
   (seq (prim move (t 0) (r b))
        (prim move (r a 1) (t 0))
        (or (prim hit (r a) (t 0) (s d))
-           (rt (prim rt-get-str (r a) vm (r a 1) (prim str-of (k c)) (s d) cell))))
-  (SelfOp field-get) (SelfOp:Proto proto-get) (SelfOp:ProtoUnset slot-or-proto-get))
+           (rt (if (prim alt (r a) (r a 1) (s d)) (prim promote (s d))
+                   (prim rt-get-str (r a) vm (r a 1) (prim str-of (k c)) (s d) cell)))))
+  (SelfOp field-get field-get-alt) (SelfOp:Proto proto-get proto-get-alt)
+  (SelfOp:ProtoUnset slot-or-proto-get slot-or-proto-get-alt))
 
 (defop (get-index key)
   (or (prim index-get (r a) (r b) key)
@@ -30,7 +35,7 @@
   (GetIndex (r c)) (GetIndexI (i c)))
 
 (defop (set-index key)
-  (or (prim index-set vm (r a) key (r c))
+  (or (prim index-set (r a) key (r c))
       (rt (prim rt-set vm (r a) key (r c) Grow::Follow)))
   (SetIndex (r b)) (SetIndexI (i b)))
 

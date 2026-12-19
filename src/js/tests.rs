@@ -19,13 +19,13 @@ fn js_vm() -> Vm {
 
 fn eval_direct(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let ast = super::source(vm, src, "test.js")?;
-    vm.registry.push(ast);
+    vm.root_forever(ast);
     call(vm, JS_INTERP.entry, &[ast])
 }
 
 fn eval_p1(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let ast = super::source(vm, src, "test.js")?;
-    vm.registry.push(ast);
+    vm.root_forever(ast);
     let interp = sources(JS_INTERP.source)?;
     let prog = data(vm, &interp)?;
     let entry = vm.string(JS_INTERP.entry.as_bytes());
@@ -33,7 +33,7 @@ fn eval_p1(vm: &mut Vm, src: &str) -> Result<Value, String> {
     let svals = list(vm, &[ast]);
     let prefix = vm.string(b"js");
     let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    vm.registry.push(residual);
+    vm.root_forever(residual);
     let shown_text = text(vm, residual);
     let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
@@ -96,20 +96,50 @@ fn direct_core_semantics() {
 }
 
 #[test]
-fn futamura_p1_matches_direct() {
+fn global_object_semantics() {
+    // Script-scope var/function names live on the global object only; lexical bindings do not.
+    let mut vm = js_vm();
     let cases = [
-        ("1 + 2 * 3;", "7"),
-        ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
-        ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7"),
-        ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26"),
+        ("var gv = 3; globalThis.gv + 1;", "4"),
+        ("function gfn(a) { return a * 2; } globalThis.gfn(4);", "8"),
+        ("var cnt = 1; cnt += 2; cnt++; globalThis.cnt;", "4"),
+        ("gg = 1; gg++; gg += 4; gg;", "6"),
+        ("undeclaredSloppy = 9; globalThis.undeclaredSloppy;", "9"),
+        ("typeof notDefinedAnywhere;", "undefined"),
+        ("var [da, db] = [2, 3]; da * db;", "6"),
+        ("for (var fi = 0; fi < 3; fi++) {} globalThis.fi;", "3"),
+        ("var zz = 1; (function() { var zz = 2; })(); zz;", "1"),
+        ("var w = 1; { function bf() { return 11; } } bf();", "11"),
+        ("let lx = 8; globalThis.lx === undefined ? lx : 0;", "8"),
+        ("gd = 1; delete gd; typeof gd;", "undefined"),
+        ("'use strict'; try { strictUndecl = 1; 'no'; } catch (e) { e instanceof ReferenceError; }", "true"),
+        ("'use strict'; var sv = 5; globalThis.sv;", "5"),
     ];
     for (src, expected) in cases {
-        let mut vm = js_vm();
-        let d = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
-        let ds = val_str(&mut vm, d);
-        let p = eval_p1(&mut vm, src).unwrap_or_else(|e| panic!("P1 failed on `{src}`: {e}"));
-        let ps = val_str(&mut vm, p);
-        assert_eq!(ds, expected, "direct mismatch on `{src}`");
-        assert_eq!(ps, ds, "P1 mismatch on `{src}`");
+        let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
+        let got = val_str(&mut vm, v);
+        assert_eq!(got, expected, "direct eval of `{src}`");
     }
+}
+
+#[test]
+fn futamura_p1_matches_direct() {
+    // Deep recursion in a debug build: run on a big stack (lib.rs `on_big_stack`).
+    crate::on_big_stack(|| {
+        let cases = [
+            ("1 + 2 * 3;", "7"),
+            ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
+            ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7"),
+            ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26"),
+        ];
+        for (src, expected) in cases {
+            let mut vm = js_vm();
+            let d = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
+            let ds = val_str(&mut vm, d);
+            let p = eval_p1(&mut vm, src).unwrap_or_else(|e| panic!("P1 failed on `{src}`: {e}"));
+            let ps = val_str(&mut vm, p);
+            assert_eq!(ds, expected, "direct mismatch on `{src}`");
+            assert_eq!(ps, ds, "P1 mismatch on `{src}`");
+        }
+    });
 }

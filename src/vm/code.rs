@@ -160,8 +160,23 @@ fn handler_word(op: Op) -> u64 {
 pub unsafe fn generic(c: *mut u64) {
     // SAFETY: `c` is a translated cell, per this function's contract.
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
+    // SAFETY: as this function's contract.
+    unsafe { put(c, handler_word(op)) };
+}
+
+/// Sets cell `c`'s handler word to `h`. A cell holding a tier-up stub keeps it: the handler the stub
+/// runs becomes `h`, so a specialized entry cell still counts toward its function's region.
+///
+/// # Safety
+/// As [`generic`].
+unsafe fn put(c: *mut u64, h: u64) {
+    #[cfg(feature = "clif")]
+    // SAFETY: as this function's contract.
+    if unsafe { super::clif::restub(c, h) } {
+        return;
+    }
     // SAFETY: a cell starts with its handler word.
-    unsafe { *c = handler_word(op) };
+    unsafe { *c = h };
 }
 
 /// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
@@ -174,7 +189,7 @@ pub unsafe fn specialize(c: *mut u64, fact: Fact) {
         #[cfg(feature = "clif")]
         let h = super::clif::variant_word(op, fact, h as usize);
         // SAFETY: as `generic`.
-        unsafe { *c = h as u64 };
+        unsafe { put(c, h as u64) };
     }
 }
 

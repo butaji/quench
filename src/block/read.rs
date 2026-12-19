@@ -1,6 +1,6 @@
 //! Reading Blocks: a node's items, head and children, and atoms.
 
-use super::{Blocks, Kind, Ref};
+use super::{Blocks, Head, Kind, Ref};
 
 /// A `Ref` decoded: what a Rust reader matches on.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -57,6 +57,11 @@ impl Blocks {
         let (&head, args) = self.list(r)?.split_first()?;
         Some((self.sym(head)?, args))
     }
+    /// A form `(head args...)` headed by a predeclared head: the head and its arguments.
+    pub fn head_form(&self, r: Ref) -> Option<(Head, &[Ref])> {
+        let (&head, args) = self.list(r)?.split_first()?;
+        Some((Head::of(head)?, args))
+    }
     /// The quoted datum of `(quote x)`.
     pub fn quoted(&self, r: Ref) -> Option<Ref> {
         match self.list(r)? {
@@ -78,7 +83,7 @@ impl Blocks {
         let word = |x: u64| crate::hash::mix(r.kind() as u64, x);
         match r.kind() {
             Kind::Node => self.items(r.payload()).iter().fold(word(self.items(r.payload()).len() as u64), |h, &x| crate::hash::mix(h, self.content_hash(x))),
-            Kind::Sym | Kind::Str => word(u64::from(crate::hash::hash_bytes(self.syms.bytes(r.payload())))),
+            Kind::Sym | Kind::Str => word(u64::from(self.syms.hash(r.payload()))),
             Kind::Float | Kind::Wide => word(self.wide(r)),
             Kind::Int | Kind::Const => word(u64::from(r.0)),
         }

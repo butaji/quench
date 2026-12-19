@@ -5,35 +5,14 @@
 
 use std::collections::HashMap;
 
-use crate::block::{Atom, Ref};
+use crate::block::{Atom, Head, Ref};
 use crate::defop::native::{Inline, Out};
 use crate::emit::{Emit, R, fn_name};
-use crate::op::NAMES;
+use crate::op::{BINARY, NAMES, Op, UNARY, comparison, lookup};
 use crate::tokens::{T, block, call, ident, rt, t, tried, value};
 
-const BINARY: &[(&str, &str)] = &[
-    ("+", "Add"),
-    ("-", "Sub"),
-    ("*", "Mul"),
-    ("/", "Div"),
-    ("//", "IDiv"),
-    ("%", "Mod"),
-    ("^", "Pow"),
-    ("&", "BAnd"),
-    ("|", "BOr"),
-    ("~", "BXor"),
-    ("<<", "Shl"),
-    (">>", "Shr"),
-];
-const UNARY: &[(&str, &str)] = &[("-", "Unm"), ("~", "BNot"), ("not", "Not"), ("len", "Len")];
-/// Comparisons: the jump op deciding them and whether it reads its operands swapped.
-const COMPARE: &[(&str, &str, bool)] = &[("<", "Jlt", false), ("<=", "Jle", false), (">", "Jlt", true), (">=", "Jle", true), ("=", "Jeq", false)];
 /// The primitive whose op-name argument is resolved to its opcode at compile time.
 const EMIT: &str = "emit";
-
-fn lookup<'a>(table: &[(&'a str, &'a str)], s: &str) -> Option<&'a str> {
-    table.iter().find(|(n, _)| *n == s).map(|&(_, v)| v)
-}
 
 /// A primitive's function path: a bare name lives in `crate::qc::primitives`, any other is
 /// relative to the crate.
@@ -78,28 +57,39 @@ impl<'f> Emit<'f> {
     }
 
     /// The operands bound to locals, then op `op`'s Block over them as `fields` (one name each).
-    fn op_over(&mut self, op: &str, operands: &[Ref], fields: &[&'static str], extra: Vec<(&'static str, T)>) -> R<T> {
+    fn op_over(&mut self, op: Op, operands: &[Ref], fields: &[&'static str], extra: Vec<(&'static str, T)>) -> R<T> {
         let exprs = operands.iter().map(|&o| self.expr(o, false)).collect::<R<Vec<_>>>()?;
         let (stmts, names) = self.anf(exprs);
         let bound = fields.iter().copied().zip(names).chain(extra).collect();
-        Ok(block(stmts, self.inline(op, bound)?))
+        Ok(block(stmts, self.inline(op.name(), bound)?))
     }
 
     pub fn operator(&mut self, h: &str, args: &[Ref]) -> R<Option<T>> {
+        let head = Head::named(h);
+        let unary = match args {
+            [_] => head.and_then(|h| lookup(UNARY, h)),
+            _ => None,
+        };
+        let binary = match args {
+            [_, _] => head.and_then(|h| lookup(BINARY, h)),
+            _ => None,
+        };
+        if let Some(op) = unary.or(binary) {
+            let fields: &[&str] = if unary.is_some() { &["b"] } else { &["b", "c"] };
+            return Ok(Some(self.op_over(op, args, fields, Vec::new())?));
+        }
         let code = match (h, args) {
-            (_, [_]) if lookup(UNARY, h).is_some() => self.op_over(lookup(UNARY, h).unwrap_or_default(), args, &["b"], Vec::new())?,
-            (_, [_, _]) if lookup(BINARY, h).is_some() => self.op_over(lookup(BINARY, h).unwrap_or_default(), args, &["b", "c"], Vec::new())?,
-            (_, &[l, r]) if COMPARE.iter().any(|c| c.0 == h) => call(&["Value", "bool"], [self.compare(h, l, r)?]),
+            (_, &[l, r]) if head.and_then(comparison).is_some() => call(&["Value", "bool"], [self.compare(h, l, r)?]),
             ("get", &[o, k]) if self.string_literal(k).is_some() => {
                 let (key, site) = self.field(self.string_literal(k).unwrap_or_default());
-                self.op_over("GetField", &[o], &["b"], vec![("c", key), ("d", site)])?
+                self.op_over(Op::GetField, &[o], &["b"], vec![("c", key), ("d", site)])?
             }
             ("put!", &[o, k, v]) if self.string_literal(k).is_some() => {
                 let (key, site) = self.field(self.string_literal(k).unwrap_or_default());
-                self.op_over("SetField", &[o, v], &["a", "c"], vec![("b", key), ("d", site)])?
+                self.op_over(Op::SetField, &[o, v], &["a", "c"], vec![("b", key), ("d", site)])?
             }
-            ("get", [_, _]) => self.op_over("GetIndex", args, &["b", "c"], Vec::new())?,
-            ("put!", [_, _, _]) => self.op_over("SetIndex", args, &["a", "b", "c"], Vec::new())?,
+            ("get", [_, _]) => self.op_over(Op::GetIndex, args, &["b", "c"], Vec::new())?,
+            ("put!", [_, _, _]) => self.op_over(Op::SetIndex, args, &["a", "b", "c"], Vec::new())?,
             ("..", [_, _, ..]) => self.with_operands(args, |n| tried(rt("concat", [slice(n)])))?,
             ("table", []) => rt("table", []),
             ("list", _) => self.with_operands(args, |n| rt("list", [slice(n)]))?,
@@ -110,7 +100,7 @@ impl<'f> Emit<'f> {
 
     /// `l op r` as a Rust `bool`: the jump op's Block, its condition the value.
     fn compare(&mut self, h: &str, l: Ref, r: Ref) -> R<T> {
-        let &(_, op, swap) = COMPARE.iter().find(|c| c.0 == h).ok_or("qc native: not a comparison")?;
+        let (op, _, _, swap) = Head::named(h).and_then(comparison).ok_or("qc native: not a comparison")?;
         let fields: &[&str] = if swap { &["b", "a"] } else { &["a", "b"] };
         self.op_over(op, &[l, r], fields, Vec::new())
     }
@@ -123,7 +113,7 @@ impl<'f> Emit<'f> {
             match (h, args) {
                 ("not", &[x]) => return Ok(t().p("!").paren(self.test(x)?)),
                 ("and" | "or", _) => return self.test_logic(h == "and", args),
-                (_, &[l, r]) if COMPARE.iter().any(|c| c.0 == h) => return self.compare(h, l, r),
+                (_, &[l, r]) if Head::named(h).and_then(comparison).is_some() => return self.compare(h, l, r),
                 _ => {}
             }
         }

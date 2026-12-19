@@ -26,9 +26,9 @@ pub fn lua_sources_on_disk() -> Result<Vec<String>, String> {
     LUA_SOURCES.iter().map(|p| ql::qc::algebra::source(p)).collect()
 }
 
-/// The QuenchCode compiler as the seed is on disk now, rooted.
+/// The QuenchCode compiler as the seed is on disk now, pinned for the session.
 fn qc_compiler(vm: &mut Vm) -> Result<Value, String> {
-    boot::compiler_of(vm, &ql::qc::algebra::source(boot::SEED_PATH)?)
+    boot::pinned_compiler_of(vm, &ql::qc::algebra::source(boot::SEED_PATH)?)
 }
 
 /// Whether `file` is Lua source (anything else is QuenchCode).

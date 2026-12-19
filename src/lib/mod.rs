@@ -66,20 +66,20 @@ pub fn set_field_fn(vm: &mut Vm, t: Value, name: &str, f: NativeFn) {
 }
 
 /// A new table whose fields are the natives `funcs`. Values Rust holds while it is built are
-/// rooted in the registry until it is complete.
+/// rooted in a scope until it is complete; the table itself is returned unrooted.
 pub fn table_of(vm: &mut Vm, funcs: &[(&str, NativeFn)]) -> Value {
-    let mark = vm.registry.len();
-    let t = vm.table();
-    vm.registry.push(t);
-    for &(key, f) in funcs {
-        let k = vm.string(key.as_bytes());
-        vm.registry.push(k);
-        let v = vm.native(f);
-        vm.registry.push(v);
-        vm.set(t, k, v).expect("library keys are strings");
-    }
-    vm.registry.truncate(mark);
-    t
+    vm.rooted(|vm, roots| {
+        let t = vm.table();
+        let t = roots.push(vm, t);
+        for &(key, f) in funcs {
+            let k = vm.string(key.as_bytes());
+            let k = roots.push(vm, k);
+            let v = vm.native(f);
+            let v = roots.push(vm, v);
+            vm.set(t, k, v).expect("library keys are strings");
+        }
+        t
+    })
 }
 
 /// `table_of`, set as the global `name`.

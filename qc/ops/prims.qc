@@ -18,11 +18,11 @@
 ; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
 ; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
 ; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
-;   iadd isub imul udiv band bor bxor ishl sshr ushr clz srem     word arithmetic
+;   iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem  word arithmetic
 ;   eq ne slt sle ult ugt                                    compares, to a bool
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
-;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
+;   fadd fsub fmul fdiv fneg ffloor ftoi  flt fle fne        floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
 ;   frozen (an address's word its object keeps for life: a pure load)
 ;   fill (address, count, word: the word stored to count words from the address)
@@ -77,12 +77,20 @@
 (defword (modulo-of a b)
   (if (eq b 0) (none)
       (let (r (srem a b)) (some (box-int (select (and (ne r 0) (slt (bxor r b) 0)) (iadd r b) r))))))
+; Floor division of unboxed integers: the quotient rounds toward minus infinity (the remainder's
+; sign differs from the divisor's: one step down). A quotient outside 48 bits takes the slow path.
+(defword (quotient-of a b)
+  (if (eq b 0) (none)
+      (let (q (sdiv a b))
+        (let (r (isub a (imul q b)))
+          (fitting (isub q (word (and (ne r 0) (slt (bxor a b) 0)))))))))
 (defword (int-arith op x y)
   (case op
     (Arith::Add (let (xs (top x)) (let (ys (top y)) (sum-of xs ys (iadd xs ys)))))
     (Arith::Sub (let (xs (top x)) (let (ys (top y)) (difference-of xs ys (isub xs ys)))))
     (Arith::Mul (product-of (as-int x) (as-int y)))
     (Arith::Mod (modulo-of (as-int x) (as-int y)))
+    (Arith::IDiv (quotient-of (as-int x) (as-int y)))
     (Arith::BAnd (some (band x y)))
     (Arith::BOr (some (bor x y)))
     (Arith::BXor (some (box-int (bxor x y))))
@@ -90,6 +98,14 @@
     (Arith::Unm (fitting (isub 0 (as-int x))))
     (Arith::BNot (some (bxor x crate::value::PAYLOAD_MASK)))
     (else (none))))
+; The floor of a float quotient below 2^52 in magnitude (its bits under 1075 << 52, the bits of
+; 2^52, which excludes nan and inf): truncate, step down for a negative fraction. A zero keeps the sign of q.
+(defword (floor-quotient q)
+  (if (ult (ushr (ishl (bits q) 1) 1) (ishl 1075 52))
+      (let (t (ftoi q))
+        (let (n (isub t (word (flt q (sitof t)))))
+          (if (eq n 0) (some (bits (fmul q (f64 0)))) (some (bits (sitof n))))))
+      (none)))
 ; Float `%` and `^` call libm: they stay on the slow path.
 (defword (float-arith op a b)
   (case op
@@ -97,7 +113,7 @@
     (Arith::Sub (some (box-float (fsub a b))))
     (Arith::Mul (some (box-float (fmul a b))))
     (Arith::Div (some (box-float (fdiv a b))))
-    (Arith::IDiv (some (box-float (ffloor (fdiv a b)))))
+    (Arith::IDiv (floor-quotient (fdiv a b)))
     (Arith::Unm (some (box-float (fneg a))))
     (else (none))))
 
@@ -114,48 +130,63 @@
 
 ; ---- tables: the header's fields and the site's (heap/table.rs, vm/site.rs) ----
 (defword (address x) (band x crate::value::PAYLOAD_MASK))
-(defword (table-shape tp) (load (iadd tp (offset-of crate::heap::table::Table shape))))
-(defword (table-meta tp) (load (iadd tp (offset-of crate::heap::table::Table meta))))
-(defword (table-slots tp) (load (iadd tp (offset-of crate::heap::table::Table slots))))
-(defword (table-arr tp) (load (iadd tp (offset-of crate::heap::table::Table arr))))
-(defword (table-arr-len tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_len))))
-(defword (table-slot-cap tp) (load32 (iadd tp (offset-of crate::heap::table::Table slot_cap))))
-(defword (table-arr-cap tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_cap))))
-(defword (table-hash tp) (load (iadd tp (offset-of crate::heap::table::Table hash))))
-(defword (site-shape s) (load (iadd s (offset-of crate::vm::site::Site shape))))
-(defword (site-mshape s) (load (iadd s (offset-of crate::vm::site::Site mshape))))
-(defword (site-holder s) (load (iadd s (offset-of crate::vm::site::Site holder))))
-(defword (site-value s) (load (iadd s (offset-of crate::vm::site::Site value))))
-(defword (site-slot s) (load32 (iadd s (offset-of crate::vm::site::Site slot))))
-(defword (site-mslot s) (load32 (iadd s (offset-of crate::vm::site::Site mslot))))
+(defword (table-shape tp) (load (iadd tp crate::heap::table::layout::SHAPE)))
+(defword (table-meta tp) (load (iadd tp crate::heap::table::layout::META)))
+(defword (table-slots tp) (load (iadd tp crate::heap::table::layout::SLOTS)))
+(defword (table-arr tp) (load (iadd tp crate::heap::table::layout::ARR)))
+(defword (table-arr-len tp) (load32 (iadd tp crate::heap::table::layout::ARR_LEN)))
+(defword (table-slot-cap tp) (load32 (iadd tp crate::heap::table::layout::SLOT_CAP)))
+(defword (table-arr-cap tp) (load32 (iadd tp crate::heap::table::layout::ARR_CAP)))
+(defword (table-hash tp) (load (iadd tp crate::heap::table::layout::HASH)))
+; The site's ways (vm/site.rs): way 0 and way 1 are its first two entries; a way word takes
+; a way's address. Store sites use way 0 only, and `site-next` is the site's.
+(defword (way0 s) (iadd s (offset-of crate::vm::site::Site ways)))
+(defword (way1 s) (iadd s (iadd (offset-of crate::vm::site::Site ways) (size-of crate::vm::site::Way))))
+(defword (way-shape w) (load (iadd w (offset-of crate::vm::site::Way shape))))
+(defword (way-mshape w) (load (iadd w (offset-of crate::vm::site::Way mshape))))
+(defword (way-holder w) (load (iadd w (offset-of crate::vm::site::Way holder))))
+(defword (way-value w) (load (iadd w (offset-of crate::vm::site::Way value))))
+(defword (way-slot w) (load32 (iadd w (offset-of crate::vm::site::Way slot))))
+(defword (way-mslot w) (load32 (iadd w (offset-of crate::vm::site::Way mslot))))
 (defword (item base i) (iadd base (imul i (size-of crate::value::Value))))
 (defword (is-table t) (is-tag t crate::value::TAG_TABLE))
-; Site S caches a dictionary-mode table's hash entry (vm/site.rs).
-(defword (dictionary? s) (eq (site-shape s) crate::vm::site::DICT_ENTRY))
-; The value word of the hash entry a dictionary site caches for table TP, while the entry still
-; holds the site's key with a non-nil value (heap/hash.rs: the entries follow the block header).
-(defword (dict-entry tp s)
+; Way W caches a dictionary-mode table's hash entry (vm/site.rs).
+(defword (dictionary? w) (eq (way-shape w) crate::vm::site::DICT_ENTRY))
+; The value word of the hash entry a dictionary way caches for table TP, while the entry still
+; holds the way's key with a non-nil value (heap/hash.rs: the entries follow the block header).
+(defword (dict-entry tp w)
   (let (b (table-hash tp))
     (if (eq b 0) (none)
-        (let (slot (site-slot s))
+        (let (slot (way-slot w))
           (if (ult slot (load32 (iadd b (offset-of crate::heap::hash::Block cap))))
               (let (e (iadd (iadd b (size-of crate::heap::hash::Block)) (imul slot (size-of crate::heap::hash::Entry))))
                 (let (at (iadd e (size-of crate::value::Value)))
-                  (if (and (eq (load e) (site-holder s)) (ne (load at) crate::value::NIL_BITS)) (some at) (none))))
+                  (if (and (eq (load e) (way-holder w)) (ne (load at) crate::value::NIL_BITS)) (some at) (none))))
               (none))))))
-; The receiver of site S's shape: its table, else the slow path.
-(defword (of-shape t s) (eq (table-shape (address t)) (site-shape s)))
-; Its metatable has the shape and `__index` the site was filled with.
-(defword (meta-matches tp s)
+; The receiver of way W's shape: its table, else the next way.
+(defword (of-shape t w) (eq (table-shape (address t)) (way-shape w)))
+; Its metatable has the shape and `__index` the way was filled with.
+(defword (meta-matches tp w)
   (let (m (table-meta tp))
     (if (eq m 0) 0
-        (if (eq (table-shape m) (site-mshape s))
-            (word (eq (load (item (table-slots m) (site-mslot s))) (site-holder s)))
+        (if (eq (table-shape m) (way-mshape w))
+            (word (eq (load (item (table-slots m) (way-mslot w))) (way-holder w)))
             0))))
-(defword (table-watchers tp) (load (iadd tp (offset-of crate::heap::table::Table watchers))))
+(defword (table-watchers tp) (load (iadd tp crate::heap::table::layout::WATCHERS)))
 (defword (site-next s) (load (iadd s (offset-of crate::vm::site::Site next))))
-(defword (inherited tp s) (if (flag (meta-matches tp s)) (some (site-value s)) (none)))
+(defword (inherited tp w) (if (flag (meta-matches tp w)) (some (way-value w)) (none)))
 (defword (absent tp) (if (eq (table-meta tp) 0) (some crate::value::NIL_BITS) (none)))
+; The own field of way W's shape: its slot when set, else the metatable's answer.
+(defword (own-get tp w)
+  (let (slot (way-slot w))
+    (if (ne slot crate::heap::shape::NO_SLOT)
+        (let (v (load (item (table-slots tp) slot)))
+          (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
+        (absent tp))))
+; A way whose key slot may be unset: the slot when set, else the inherited answer.
+(defword (slot-or-proto tp w)
+  (let (v (load (item (table-slots tp) (way-slot w))))
+    (if (ne v crate::value::NIL_BITS) (some v) (inherited tp w))))
 
 ; Values.
 (defprim move val prim::id 2 (fn (x) x))
@@ -201,58 +232,60 @@
   (fn (vm) (bor (load (iadd vm (offset-of crate::vm::Vm globals))) (ishl crate::value::TAG_TABLE crate::value::PAYLOAD_BITS))))
 (defprim str-of val prim::str_of 0
   (fn (k) (address k)))
+; The hot prims check the site's first entry (way 0; a dictionary entry is way 0 too), as the
+; monomorphic hit always did. The `-alt` prims check way 1, and run only in the op's cold handler
+; (table.qc), before the runtime: a second shape's hit costs a jump, not the runtime. They are Rust
+; (vm/prim/table.rs), and `promote` makes way 1's entry way 0 when it hits.
 (defprim field-get opt prim::field_get 18
   (fn (t s)
     (if (is-table t)
         (let (tp (address t))
-          (if (of-shape t s)
-              (let (slot (site-slot s))
-                (if (ne slot crate::heap::shape::NO_SLOT)
-                    (let (v (load (item (table-slots tp) slot)))
-                      (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
-                    (absent tp)))
-              (if (dictionary? s) (bind (at (dict-entry tp s)) (some (load at))) (none))))
+          (if (of-shape t (way0 s)) (own-get tp (way0 s))
+              (if (dictionary? (way0 s)) (bind (at (dict-entry tp (way0 s))) (some (load at))) (none))))
         (none))))
+(defprim field-get-alt opt prim::field_get_alt 10
+  (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (own-get (address t) (way1 s)) (none)) (none))))
 (defprim proto-get opt prim::proto_get 8
-  (fn (t s)
-    (if (is-table t) (if (of-shape t s) (inherited (address t) s) (none)) (none))))
+  (fn (t s) (if (is-table t) (if (of-shape t (way0 s)) (inherited (address t) (way0 s)) (none)) (none))))
+(defprim proto-get-alt opt prim::proto_get_alt 8
+  (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (inherited (address t) (way1 s)) (none)) (none))))
 (defprim slot-or-proto-get opt prim::slot_or_proto_get 11
-  (fn (t s)
-    (if (is-table t)
-        (if (of-shape t s)
-            (let (tp (address t))
-              (let (v (load (item (table-slots tp) (site-slot s))))
-                (if (ne v crate::value::NIL_BITS) (some v) (inherited tp s))))
-            (none))
-        (none))))
-; The rest of a field store off its fast paths: a new key whose slot needs room.
-(defprim field-set-rest test prim::field_set 26)
+  (fn (t s) (if (is-table t) (if (of-shape t (way0 s)) (slot-or-proto (address t) (way0 s)) (none)) (none))))
+(defprim slot-or-proto-get-alt opt prim::slot_or_proto_get_alt 11
+  (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (slot-or-proto (address t) (way1 s)) (none)) (none))))
+(defprim promote act prim::promote 6)
 (defprim field-set test prim::field_set 26
   (fn (vm t s v)
     (if (is-table t)
         (let (tp (address t))
           (if (eq (table-watchers tp) 0)
-              (if (of-shape t s)
+              (if (of-shape t (way0 s))
                   ; Its metatable has no `__newindex`: none, or one of the site's shape.
                   (let (m (table-meta tp))
                     (if (eq (site-next s) 0)
-                        (let (slot (item (table-slots tp) (site-slot s)))
+                        (let (n (way-slot (way0 s)))
                           ; A set slot is overwritten whatever the metatable (no metamethod applies).
-                          (if (or (or (eq m 0) (eq (table-shape m) (site-mshape s))) (ne (load slot) crate::value::NIL_BITS))
-                              (seq (store slot v) (some))
+                          (if (or (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s)))) (ne (load (item (table-slots tp) n)) crate::value::NIL_BITS))
+                              (seq (store-slot tp n v) (some))
                               (none)))
                         ; A new key: its slot is the next one, the shape the transition's.
-                        (if (or (eq m 0) (eq (table-shape m) (site-mshape s)))
-                            (let (n (site-slot s))
+                        (if (or (eq m 0) (eq (table-shape m) (way-mshape (way0 s))))
+                            (let (n (way-slot (way0 s)))
                               (if (ult n (table-slot-cap tp))
-                                  (seq (store (item (table-slots tp) n) v)
-                                       (store (iadd tp (offset-of crate::heap::table::Table shape)) (site-next s))
+                                  (seq (store-slot tp n v)
+                                       (store-shape tp (site-next s))
                                        (some))
-                                  (prim field-set-rest vm t s v)))
+                                  (none)))
                             (none))))
-                  (if (dictionary? s) (bind (at (dict-entry tp s)) (if (eq v crate::value::NIL_BITS) (none) (seq (store at v) (some)))) (none)))
+                  (if (dictionary? (way0 s)) (bind (at (dict-entry tp (way0 s))) (if (eq v crate::value::NIL_BITS) (none) (seq (store-entry at v) (some)))) (none)))
               (none)))
         (none))))
+; The raw value of string key K in table T (nil when absent): the shape's slot or the dictionary's
+; entry (table.rs str_get).
+(defprim str-get val prim::str_get 24)
+; T[I] for a string key (its raw value; nil is the answer when T has no metatable) or an integer
+; key in the array part (likewise for a nil item); integer keys past the array part and other
+; keys go to the runtime.
 (defprim index-get opt prim::index_get 24
   (fn (t i)
     (if (is-table t)
@@ -261,14 +294,17 @@
               (let (k (isub (as-int i) 1))
                 (if (ult k (table-arr-len tp))
                     (let (v (load (item (table-arr tp) k)))
-                      (if (ne v crate::value::NIL_BITS) (some v) (none)))
+                      (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
                     (none))))
-            (none))
+            (if (is-tag i crate::value::TAG_STR)
+                (let (v (prim str-get t i))
+                  (if (ne v crate::value::NIL_BITS) (some v) (absent (address t))))
+                (none)))
         (none))))
-; The rest of an integer-key store off the array part: the hash part and appends that grow it.
-(defprim index-set-rest test prim::index_set 23)
+; An integer-key store into the array part, or an append with room (the hash part and growth are
+; the slow path's).
 (defprim index-set test prim::index_set 23
-  (fn (vm t i v)
+  (fn (t i v)
     (if (is-table t)
         (if (is-int i)
             (if (eq v crate::value::NIL_BITS) (none)
@@ -276,13 +312,13 @@
                   (if (eq (table-meta tp) 0)
                       (let (k (isub (as-int i) 1))
                         (if (ult k (table-arr-len tp))
-                            (seq (store (item (table-arr tp) k) v) (some))
+                            (seq (store-arr tp k v) (some))
                             ; An append with room, nothing in the hash part to move after it.
                             (if (and (eq k (table-arr-len tp)) (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
-                                (seq (store (item (table-arr tp) k) v)
-                                     (store32 (iadd tp (offset-of crate::heap::table::Table arr_len)) (iadd k 1))
+                                (seq (store-arr tp k v)
+                                     (store-arr-len tp (iadd k 1))
                                      (some))
-                                (prim index-set-rest vm t i v))))
+                                (none))))
                       (none))))
             (none))
         (none))))
@@ -297,9 +333,17 @@
 (defword (closure-of base) (address (load (isub base (size-of crate::value::Value)))))
 (defword (upval-var base n)
   (load (iadd (load (iadd (iadd (closure-of base) (size-of crate::heap::func::Func)) (imul n (size-of usize))))
-              (offset-of crate::heap::func::UpVal v))))
+              crate::heap::func::layout::V)))
+; The stores a handler makes into a heap object: the words mirror heap/table.rs and heap/func.rs,
+; the only raw stores into a table, a dictionary entry or an upvalue.
+(defword (store-slot tp i v) (store (item (table-slots tp) i) v))
+(defword (store-shape tp s) (store (iadd tp crate::heap::table::layout::SHAPE) s))
+(defword (store-arr tp k v) (store (item (table-arr tp) k) v))
+(defword (store-arr-len tp n) (store32 (iadd tp crate::heap::table::layout::ARR_LEN) n))
+(defword (store-entry at v) (store at v))
+(defword (store-upval base n v) (store (upval-var base n) v))
 (defprim upval-get val prim::upval_get 5 (fn (base n) (load (upval-var base n))))
-(defprim upval-set act prim::upval_set 5 (fn (base n v) (store (upval-var base n) v)))
+(defprim upval-set act prim::upval_set 5 (fn (base n v) (store-upval base n v)))
 (defprim closure val Vm::make_closure 60)
 (defprim vararg try-act Vm::vararg 20)
 (defprim close act Vm::close_upvals 12)
@@ -394,6 +438,25 @@
     (seq (store (reg base a (loop-count)) (isub (load (reg base a (loop-count))) 1))
          (let (v (box-int (iadd (as-int (load (reg base a (loop-index)))) (as-int (load (reg base a (loop-step)))))))
            (seq (store (reg base a (loop-index)) v) (store (reg base a (loop-control)) v))))))
+; The integer prep fast path (prim/loops.rs): all three ints, a nonzero step, at least one step.
+(defprim for-fast? test prim::for_fast 12
+  (fn (base a)
+    (let (i (load (reg base a (loop-index))))
+      (let (l (load (reg base a (loop-count))))
+        (let (s (load (reg base a (loop-step))))
+          (let (ii (as-int i))
+            (let (li (as-int l))
+              (let (si (as-int s))
+                (flag (band (word (is-int (band (band i l) s)))
+                            (band (word (ne si 0))
+                                  (select (slt si 0) (word (sle li ii)) (word (sle ii li))))))))))))))
+(defprim for-int-prep act prim::for_int_prep 20
+  (fn (base a)
+    (let (ii (as-int (load (reg base a (loop-index)))))
+      (let (li (as-int (load (reg base a (loop-count)))))
+        (let (si (as-int (load (reg base a (loop-step)))))
+          (seq (store (reg base a (loop-count)) (udiv (select (slt si 0) (isub ii li) (isub li ii)) (select (slt si 0) (isub 0 si) si)))
+               (store (reg base a (loop-control)) (load (reg base a (loop-index))))))))))
 (defprim for-step val Vm::for_step 20)
 (defprim for-prep try Vm::for_prep 40)
 

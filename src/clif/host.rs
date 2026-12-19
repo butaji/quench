@@ -37,6 +37,12 @@ pub struct Host {
     /// interpreter lays it out, in the order of the host's table.
     pub handlers: Vec<(String, usize)>,
     pub shims: Vec<HostShim>,
+    /// The host's functions the trampolines call, by the symbol they are bound to.
+    pub callbacks: [(&'static str, usize); 2],
+    /// The interpreter's own handlers run the cells (`rust-preserve-none`, vm/pc/base in r12-r14):
+    /// the address of `ql_bridge`, which a region's dispatch tail-calls to enter a cell's handler.
+    /// None when the cells run handlers compiled from the Blocks (the tail convention throughout).
+    pub bridge: Option<usize>,
     /// The Rust paths the Blocks name (`Arith::Add`) and their values.
     pub consts: Vec<(&'static str, u64)>,
     pub layout: Layout,

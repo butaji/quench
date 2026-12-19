@@ -2,32 +2,11 @@
 //! `and` and `or`.
 
 use super::{Compiler, Dst, NIL, R};
-use crate::block::{Atom, Ref};
-use crate::op::Op;
+use crate::block::{Atom, Head, Ref};
+use crate::op::{Op, comparison};
 
-/// A comparison's ops: on two registers, against an immediate right operand, against an
-/// immediate left operand; and whether the register form swaps its operands.
-struct Compare {
-    reg: Op,
-    imm: Op,
-    imm_left: Op,
-    swap: bool,
-}
-
-fn comparison(s: &str) -> Option<Compare> {
-    let (reg, imm, imm_left, swap) = match s {
-        "<" => (Op::Jlt, Op::JltI, Op::JgtI, false),
-        "<=" => (Op::Jle, Op::JleI, Op::JgeI, false),
-        ">" => (Op::Jlt, Op::JgtI, Op::JltI, true),
-        ">=" => (Op::Jle, Op::JgeI, Op::JleI, true),
-        "=" => (Op::Jeq, Op::JeqI, Op::JeqI, false),
-        _ => return None,
-    };
-    Some(Compare { reg, imm, imm_left, swap })
-}
-
-pub(super) fn is_comparison(s: &str) -> bool {
-    comparison(s).is_some()
+pub(super) fn is_comparison(h: Head) -> bool {
+    comparison(h).is_some()
 }
 
 impl<'h> Compiler<'h> {
@@ -63,12 +42,12 @@ impl<'h> Compiler<'h> {
 
     /// Compiles `e` as a test: the returned jumps are taken when its truthiness is `jump_if`.
     pub(super) fn test(&mut self, e: Ref, jump_if: bool) -> R<Vec<usize>> {
-        if let Some((s, args)) = self.special_form(e) {
-            match (s, args) {
-                ("not", &[x]) => return self.test(x, !jump_if),
-                ("and", _) => return self.test_logic(true, args, jump_if),
-                ("or", _) => return self.test_logic(false, args, jump_if),
-                (_, &[l, r]) if is_comparison(s) => return self.compare(s, l, r, jump_if).map(|j| vec![j]),
+        if let Some((h, args)) = self.special_form(e) {
+            match (h, args) {
+                (Head::Not, &[x]) => return self.test(x, !jump_if),
+                (Head::And, _) => return self.test_logic(true, args, jump_if),
+                (Head::Or, _) => return self.test_logic(false, args, jump_if),
+                (_, &[l, r]) if is_comparison(h) => return self.compare(h, l, r, jump_if).map(|j| vec![j]),
                 _ => {}
             }
         }
@@ -94,35 +73,35 @@ impl<'h> Compiler<'h> {
         Ok(out)
     }
 
-    /// A fused compare-and-jump, taken when `(s l r)` is `jump_if`.
-    fn compare(&mut self, s: &str, l: Ref, r: Ref, jump_if: bool) -> R<usize> {
-        let cmp = comparison(s).expect("a comparison");
+    /// A fused compare-and-jump, taken when `(h l r)` is `jump_if`.
+    fn compare(&mut self, h: Head, l: Ref, r: Ref, jump_if: bool) -> R<usize> {
+        let (reg, imm, imm_left, swap) = comparison(h).expect("a comparison");
         let flag = !jump_if as u16;
         let m = self.mark();
         let j = if let Some(i) = self.immediate(r) {
             let a = self.operand(l)?;
-            self.emit_pc(cmp.imm, a, i, flag, 0)
+            self.emit_pc(imm, a, i, flag, 0)
         } else if let Some(i) = self.immediate(l) {
             let a = self.operand(r)?;
-            self.emit_pc(cmp.imm_left, a, i, flag, 0)
-        } else if cmp.reg == Op::Jeq && (self.eq_constant(r) || self.eq_constant(l)) {
+            self.emit_pc(imm_left, a, i, flag, 0)
+        } else if reg == Op::Jeq && (self.eq_constant(r) || self.eq_constant(l)) {
             let (x, k) = if self.eq_constant(r) { (l, r) } else { (r, l) };
             let a = self.operand(x)?;
             let k = self.literal(k)?;
             self.emit_pc(Op::JeqK, a, k, flag, 0)
         } else {
-            let (x, y) = if cmp.swap { (r, l) } else { (l, r) };
+            let (x, y) = if swap { (r, l) } else { (l, r) };
             let a = self.operand(x)?;
             let b = self.operand(y)?;
-            self.emit_pc(cmp.reg, a, b as u16, flag, 0)
+            self.emit_pc(reg, a, b as u16, flag, 0)
         };
         self.restore(m);
         Ok(j)
     }
 
     /// A comparison's value as a boolean in `r`.
-    pub(super) fn boolean(&mut self, s: &str, l: Ref, rr: Ref, r: u8) -> R<()> {
-        let no = [self.compare(s, l, rr, false)?];
+    pub(super) fn boolean(&mut self, h: Head, l: Ref, rr: Ref, r: u8) -> R<()> {
+        let no = [self.compare(h, l, rr, false)?];
         self.emit(Op::LoadBool, r, 1, 0, 0);
         let done = self.jump();
         self.land(&no);
@@ -159,7 +138,7 @@ impl<'h> Compiler<'h> {
             return self.nil(dst);
         };
         let (&test, body) = self.list(clause)?.split_first().ok_or("qc: an empty cond clause")?;
-        if self.src.sym(test) == Some("else") {
+        if Head::of(test) == Some(Head::Else) {
             return self.body(body, dst);
         }
         let other = (!rest.is_empty() || dst != Dst::Effect).then_some(move |c: &mut Self| c.cond(rest, dst));

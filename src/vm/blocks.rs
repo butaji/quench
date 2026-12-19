@@ -19,7 +19,7 @@ impl Vm {
     /// Runs `f` with the store out of the VM, so `f` reads the store while it uses the VM (a
     /// compiler reading source and making constants); the store's nodes stay the VM's.
     pub fn with_blocks<T>(&mut self, f: impl FnOnce(&mut Vm, &mut Blocks) -> T) -> T {
-        let mut b = std::mem::take(&mut self.blocks);
+        let mut b = std::mem::replace(&mut self.blocks, Blocks::lent());
         let r = f(self, &mut b);
         self.blocks = b;
         self.adopt_syms();
@@ -80,7 +80,7 @@ impl Vm {
             TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
             TAG_STR => {
                 // SAFETY: a string value references a live string.
-                let r = self.blocks.string(unsafe { crate::heap::str::Str::bytes(v.as_ptr()) });
+                let r = Ref::of(Kind::Str, unsafe { crate::qc::residual::sym(&mut self.blocks, v.as_ptr()) });
                 self.adopt_syms();
                 r
             }

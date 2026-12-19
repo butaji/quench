@@ -3,16 +3,44 @@
 //! `i64`, a compare's outcome is the `i8` Cranelift gives it, floats are `f64`.
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Value, types};
+use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, types};
 
-use crate::clif::cx::{Cx, WORD, WORD_SHIFT};
+use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, Learn, WORD, WORD_SHIFT, meet_known};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
+use crate::value::{PAYLOAD_BITS, TAG_INT, TAG_MIN, TAG_TABLE};
+
+/// The tag of a float's neighbour in a word: `ushr x PAYLOAD_BITS`.
+const TAG_SHIFT: i64 = PAYLOAD_BITS as i64;
 
 /// Words loaded and stored by a body are aligned and live.
 fn flags() -> MemFlagsData {
     MemFlagsData::trusted()
+}
+
+/// The result of `head` on two constant words: its value and type (compares give an `i8`).
+fn fold_const(head: &str, a: i64, b: i64) -> Option<(i64, Type)> {
+    let (ua, ub) = (a as u64, b as u64);
+    let sh = (ub & 63) as u32;
+    Some(match head {
+        "iadd" => (a.wrapping_add(b), types::I64),
+        "isub" => (a.wrapping_sub(b), types::I64),
+        "imul" => (a.wrapping_mul(b), types::I64),
+        "band" | "and" => (a & b, types::I64),
+        "bor" | "or" => (a | b, types::I64),
+        "bxor" => (a ^ b, types::I64),
+        "ishl" => ((ua << sh) as i64, types::I64),
+        "sshr" => (a >> sh, types::I64),
+        "ushr" => ((ua >> sh) as i64, types::I64),
+        "eq" => (i64::from(a == b), types::I8),
+        "ne" => (i64::from(a != b), types::I8),
+        "ult" => (i64::from(ua < ub), types::I8),
+        "ugt" => (i64::from(ua > ub), types::I8),
+        "slt" => (i64::from(a < b), types::I8),
+        "sle" => (i64::from(a <= b), types::I8),
+        _ => return None,
+    })
 }
 
 /// Two-operand word arithmetic.
@@ -32,6 +60,7 @@ fn binary(name: &str) -> Option<fn(&mut Cx, Value, Value) -> Value> {
         "sshr" => |c, x, y| c.b.ins().sshr(x, y),
         "ushr" => |c, x, y| c.b.ins().ushr(x, y),
         "udiv" => |c, x, y| c.b.ins().udiv(x, y),
+        "sdiv" => |c, x, y| c.b.ins().sdiv(x, y),
         "srem" => |c, x, y| c.b.ins().srem(x, y),
         "fadd" => |c, x, y| c.b.ins().fadd(x, y),
         "fsub" => |c, x, y| c.b.ins().fsub(x, y),
@@ -63,6 +92,8 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
         "sitof" => |c, x| c.b.ins().fcvt_from_sint(types::F64, x),
         "fneg" => |c, x| c.b.ins().fneg(x),
         "ffloor" => |c, x| c.b.ins().floor(x),
+        // Truncation toward zero; in range by the caller (a guard before it), so it never traps.
+        "ftoi" => |c, x| c.b.ins().fcvt_to_sint(types::I64, x),
         "load" => |c, x| c.b.ins().load(types::I64, flags(), x, 0),
         "load32" => |c, x| c.b.ins().uload32(flags(), x, 0),
         // A word its object keeps for life: the load is pure, merged and placed at its use.
@@ -89,13 +120,23 @@ impl Cx<'_, '_> {
             "seq" => items[1..].iter().try_fold(self.iconst(0), |_, &x| self.expr(x)),
             "select" => {
                 let (c, x, y) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
-                Ok(self.b.ins().select(c, x, y))
+                if let (Some(_), Some(k)) = (self.region, self.constant(c)) {
+                    return Ok(if k != 0 { x } else { y });
+                }
+                let v = self.b.ins().select(c, x, y);
+                self.note_choice(v, c, x, y);
+                Ok(v)
             }
             "store" | "store32" => {
                 let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
                 self.b.ins().store(flags(), v, a, 0);
                 self.path.wrote = true;
+                if self.known.slot_addr.contains(&a) {
+                    self.known.wrote_slot();
+                } else {
+                    self.known.wrote();
+                }
                 Ok(v)
             }
             "fill" => {
@@ -105,6 +146,7 @@ impl Cx<'_, '_> {
                     c.b.ins().store(flags(), w, to, 0);
                 });
                 self.path.wrote = true;
+                self.known.wrote();
                 Ok(w)
             }
             "copy" => {
@@ -115,6 +157,7 @@ impl Cx<'_, '_> {
                     c.b.ins().store(flags(), v, dst, 0);
                 });
                 self.path.wrote = true;
+                self.known.wrote();
                 Ok(n)
             }
             OFFSET_OF | SIZE_OF => self.konst_of(e),
@@ -125,6 +168,44 @@ impl Cx<'_, '_> {
 
     fn machine(&mut self, head: &str, args: &[Ref]) -> R<Value> {
         let vals = args.iter().map(|&a| self.expr(a)).collect::<R<Vec<_>>>()?;
+        if self.region.is_none() {
+            return self.emit(head, &vals);
+        }
+        if let Some(v) = self.fold(head, &vals) {
+            return Ok(v);
+        }
+        if let Some(v) = self.fold_load(head, &vals) {
+            return Ok(v);
+        }
+        let v = self.emit(head, &vals)?;
+        self.note(head, &vals, v);
+        Ok(v)
+    }
+
+    /// A load the path decides (region mode, shapes on): the shape word of a table whose shape the
+    /// path knows, or a word of the cell's site as its image holds it (`Cx::site_word`).
+    fn fold_load(&mut self, head: &str, vals: &[Value]) -> Option<Value> {
+        let [addr] = *vals else { return None };
+        if !self.shapes_on() {
+            return None;
+        }
+        if head == "load"
+            && let Some(&t) = self.known.shape_addr.get(&addr)
+            && let Some(&shape) = self.known.shapes.get(&t)
+        {
+            return Some(self.iconst(shape as i64));
+        }
+        let width = match head {
+            "load" => 8,
+            "load32" => 4,
+            _ => return None,
+        };
+        let word = self.site_word(addr, width)?;
+        Some(self.iconst(word))
+    }
+
+    /// The value of a machine form on evaluated operands, as printed.
+    fn emit(&mut self, head: &str, vals: &[Value]) -> R<Value> {
         if let Some(f) = binary(head) {
             return Ok(f(self, vals[0], vals[1]));
         }
@@ -138,6 +219,145 @@ impl Cx<'_, '_> {
             return Ok(self.b.ins().fcmp(*cc, vals[0], vals[1]));
         }
         Err(format!("{}: unknown machine form {head}", self.op))
+    }
+
+    /// The value of `head` on `vals` when the path decides it: a fold of constants, or of a fact
+    /// (a word of known kind has a known tag; a word below a bound compares to a constant past it).
+    fn fold(&mut self, head: &str, vals: &[Value]) -> Option<Value> {
+        if let [x, y] = *vals && let (Some(a), Some(b)) = (self.constant(x), self.constant(y)) {
+            let (k, ty) = fold_const(head, a, b)?;
+            return Some(self.b.ins().iconst(ty, k));
+        }
+        // A compare's outcome is 0 or 1: its truth is itself, and its inequality to 1 its negation.
+        if let [x, c] = *vals && head == "ne" && let Some(k) = self.constant(c) && let Some(b) = self.outcome_of(x) {
+            match k {
+                0 => return Some(b),
+                1 => return Some(self.b.ins().icmp_imm_s(IntCC::Equal, b, 0)),
+                _ => {}
+            }
+        }
+        match (head, vals) {
+            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
+            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
+            ("eq" | "ne" | "ult", &[x, c]) => {
+                let k = self.constant(c)?;
+                match self.fact(x)? {
+                    Fact::Below(bound) if k as u64 >= bound => {
+                        let outcome = i64::from(head == "ne" || head == "ult");
+                        Some(self.b.ins().iconst(types::I8, outcome))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The compare outcome (an `i8` 0 or 1) that the word `x` is: itself, or the `uextend` of one.
+    fn outcome_of(&self, x: Value) -> Option<Value> {
+        let dfg = &self.b.func.dfg;
+        if dfg.value_type(x) == types::I8 {
+            return Some(x);
+        }
+        match dfg.insts[dfg.value_def(x).inst()?] {
+            InstructionData::Unary { opcode: Opcode::Uextend, arg } if dfg.value_type(arg) == types::I8 => Some(arg),
+            _ => None,
+        }
+    }
+
+    /// Records what the value `v` of `head` over `vals` proves: its bits' bounds, the tag it
+    /// takes, and the guard a compare of it proves in its taken branch (region mode).
+    fn note(&mut self, head: &str, vals: &[Value], v: Value) {
+        if self.shapes_on() {
+            self.note_shapes(head, vals, v);
+        }
+        let f: Vec<Option<Fact>> = vals.iter().map(|&x| self.fact(x)).collect();
+        let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
+        let float = |o: Option<Fact>| o.and_then(Fact::kind) == Some(Kind::Float);
+        let (mut fact, mut tags, mut ands, mut learn): (_, _, _, Option<Learn>) = (None, None, None, None);
+        match (head, vals.len()) {
+            ("ushr", 2) if consts[1] == Some(TAG_SHIFT) => {
+                if let Some(Fact::Below(b)) = f[0] {
+                    fact = b.checked_sub(1).map(|m| Fact::Below((m >> TAG_SHIFT) + 1));
+                }
+                tags = Some(self.known.ands.get(&vals[0]).cloned().unwrap_or_else(|| vec![vals[0]]));
+            }
+            ("band", 2) => {
+                ands = Some(vec![vals[0], vals[1]]);
+                fact = match (f[0], f[1]) {
+                    (Some(Fact::Int), Some(Fact::Int)) => Some(Fact::Int),
+                    (Some(Fact::Below(a)), Some(Fact::Below(b))) => Some(Fact::Below(a.min(b))),
+                    (Some(Fact::Below(a)), _) | (_, Some(Fact::Below(a))) => Some(Fact::Below(a)),
+                    _ => None,
+                };
+            }
+            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::Int),
+            ("bits" | "f64", 1) => fact = f[0],
+            ("fneg" | "ffloor", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
+            ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
+            ("sitof", 1) => fact = Some(Fact::Below(FLOAT_BELOW)),
+            ("eq" | "ult", 2) => {
+                if let (Some(bits), Some(words)) = (consts[1], self.known.tags.get(&vals[0]).cloned()) {
+                    if head == "eq" && bits == TAG_INT as i64 {
+                        learn = Some(Learn { words, fact: Some(Fact::Int), table: None });
+                    } else if head == "ult" && bits == TAG_MIN as i64 && words.len() == 1 {
+                        learn = Some(Learn { words, fact: Some(Fact::Below(FLOAT_BELOW)), table: None });
+                    }
+                }
+            }
+            _ => {}
+        }
+        let k = &mut self.known;
+        if let Some(f) = fact {
+            k.facts.insert(v, f);
+        }
+        if let Some(t) = tags {
+            k.tags.insert(v, t);
+        }
+        if let Some(a) = ands {
+            k.ands.insert(v, a);
+        }
+        if let Some(l) = learn {
+            k.learn.insert(v, l);
+        }
+    }
+
+    /// Records the shape structure of a machine form (region mode, shapes on): the address of a
+    /// table word's shape or slots, a shape load, a slot address, and the compare that proves a
+    /// table word's shape (its taken branch learns it).
+    fn note_shapes(&mut self, head: &str, vals: &[Value], v: Value) {
+        let shape_at = self.host.konst("crate::heap::table::layout::SHAPE");
+        let slots_at = self.host.konst("crate::heap::table::layout::SLOTS");
+        let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
+        let k = &mut self.known;
+        match (head, vals) {
+            ("iadd", &[x, _]) => {
+                if let (Some(off), Some(t)) = (consts[1], k.ands.get(&x).map(|a| a[0])) {
+                    if Some(off as u64) == shape_at {
+                        k.shape_addr.insert(v, t);
+                    } else if Some(off as u64) == slots_at {
+                        k.slots_addr.insert(v);
+                    }
+                }
+                if k.slots_base.contains(&x) {
+                    k.slot_addr.insert(v);
+                }
+            }
+            ("load", &[addr]) => {
+                if let Some(&t) = k.shape_addr.get(&addr) {
+                    k.shape_word.insert(v, t);
+                }
+                if k.slots_addr.contains(&addr) {
+                    k.slots_base.insert(v);
+                }
+            }
+            ("eq", &[x, y]) => {
+                let (word, shape) = if k.shape_word.contains_key(&x) { (x, consts[1]) } else { (y, consts[0]) };
+                let (Some(&t), Some(shape)) = (k.shape_word.get(&word), shape) else { return };
+                k.learn.insert(v, Learn { words: Vec::new(), fact: None, table: Some((t, shape as usize)) });
+            }
+            _ => {}
+        }
     }
 
     /// The integer `v` is, when an `iconst` defines it.
@@ -190,22 +410,41 @@ impl Cx<'_, '_> {
         r
     }
 
-    /// `(if C A B)` as a value: a branch to two blocks that join with the chosen value.
+    /// `(if C A B)` as a value: a branch to two blocks that join with the chosen value. A constant
+    /// C (region mode) prints the arm it takes alone; the arms join with what both know of the
+    /// registers.
     fn choose(&mut self, items: &[Ref]) -> R<Value> {
         let c = self.expr(items[0])?;
+        if let (Some(_), Some(k)) = (self.region, self.constant(c)) {
+            return self.expr(if k != 0 { items[1] } else { items[2] });
+        }
         let (then, other, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         self.b.ins().brif(c, then, &[], other, &[]);
+        let snap = self.known.clone();
+        let mut arms = Vec::new();
+        let mut vals = Vec::new();
         for (block, arm) in [(then, items[1]), (other, items[2])] {
             self.b.switch_to_block(block);
+            self.known = snap.clone();
             let v = self.expr(arm)?;
+            arms.push(std::mem::take(&mut self.known));
+            vals.push(v);
             if self.b.block_params(join).is_empty() {
                 let ty = self.b.func.dfg.value_type(v);
                 self.b.append_block_param(join, ty);
             }
             self.b.ins().jump(join, &[v.into()]);
+            self.known = Known::default();
         }
+        self.known = meet_known(&arms[0], &arms[1], snap);
         self.b.switch_to_block(join);
-        Ok(self.b.block_params(join)[0])
+        let v = self.b.block_params(join)[0];
+        // Only constant arms are recorded: a nested choice's arms are not in scope at the join.
+        let addrs: Vec<Option<Arm>> = vals.iter().map(|&a| self.constant(a).map(|k| Arm::Addr(k as u64))).collect();
+        if let [Some(then), Some(other)] = addrs[..] {
+            self.note_choice_arms(v, c, then, other);
+        }
+        Ok(v)
     }
 
 }

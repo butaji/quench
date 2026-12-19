@@ -30,6 +30,11 @@ impl Default for Syms {
 }
 
 impl Syms {
+    /// No symbols and no buffers: what a store lent out leaves behind (`Blocks::lent`).
+    pub const fn lent() -> Syms {
+        Syms { bytes: Vec::new(), ends: Vec::new(), hashes: Vec::new(), slots: Vec::new(), text: Vec::new() }
+    }
+
     pub fn len(&self) -> usize {
         self.ends.len()
     }
@@ -44,6 +49,12 @@ impl Syms {
         let s = s as usize;
         let start = if s == 0 { 0 } else { self.ends[s - 1] as usize };
         &self.bytes[start..self.ends[s] as usize]
+    }
+
+    /// The hash of symbol `s`'s bytes (`hash_bytes`, kept as it was interned).
+    #[inline]
+    pub fn hash(&self, s: u32) -> u32 {
+        self.hashes[s as usize]
     }
 
     /// Symbol `s` as text, when it is UTF-8.

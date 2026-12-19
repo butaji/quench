@@ -108,10 +108,11 @@ pub fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
     (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| vm.get(f, Value::int(CLOSURE_ID)).as_int() as usize)
 }
 
-/// The metatable of a program's closures, rooted: `__call` is the program's dispatch native.
+/// The metatable of a program's closures, pinned: `__call` is the program's dispatch native.
+/// Made once per program, when it is installed.
 pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
     let m = vm.table();
-    vm.registry.push(m);
+    vm.root_forever(m);
     let f = vm.native(call);
     let key = vm.string(CALL_EVENT);
     vm.set(m, key, f)?;
@@ -238,12 +239,18 @@ impl Results {
         Results { vals: UnsafeCell::new(Vec::new()), n: Cell::new(ONE) }
     }
 
-    /// The buffer. SAFETY: callers hold no other reference into it (each function below takes
+    /// Mutates the buffer. SAFETY: callers hold no other reference into it (each closure takes
     /// and drops its own, and no buffer reference outlives the call).
-    #[allow(clippy::mut_from_ref)]
-    fn buf(&self) -> &mut Vec<Value> {
+    fn with_buf<T>(&self, f: impl FnOnce(&mut Vec<Value>) -> T) -> T {
         // SAFETY: as documented; the program runs on one thread.
-        unsafe { &mut *self.vals.get() }
+        f(unsafe { &mut *self.vals.get() })
+    }
+
+    /// The buffer's values. SAFETY: no mutable reference into the buffer is live (`with_buf`
+    /// callers drop theirs before returning).
+    fn values(&self) -> &[Value] {
+        // SAFETY: as documented.
+        unsafe { &*self.vals.get() }
     }
 
     /// All the values of the call that returned `first`.
@@ -252,17 +259,18 @@ impl Results {
     }
 
     /// Fills the buffer with `fixed` followed by the current values (`first` when single).
-    fn fill_with(&self, fixed: &[Value], first: Value) -> &mut Vec<Value> {
+    fn fill_with(&self, fixed: &[Value], first: Value) -> &[Value] {
         let n = self.n.get();
-        let buf = self.buf();
-        if n == ONE {
-            buf.clear();
-            buf.push(first);
-        } else {
-            buf.truncate(n);
-        }
-        buf.splice(0..0, fixed.iter().copied());
-        buf
+        self.with_buf(|buf| {
+            if n == ONE {
+                buf.clear();
+                buf.push(first);
+            } else {
+                buf.truncate(n);
+            }
+            buf.splice(0..0, fixed.iter().copied());
+        });
+        self.values()
     }
 }
 
@@ -280,9 +288,10 @@ pub fn one(r: &Results) {
 
 /// Returns `vals`: the first (nil when none), with all of them in `r`.
 pub fn set(r: &Results, vals: &[Value]) -> Value {
-    let buf = r.buf();
-    buf.clear();
-    buf.extend_from_slice(vals);
+    r.with_buf(|buf| {
+        buf.clear();
+        buf.extend_from_slice(vals);
+    });
     r.n.set(vals.len());
     vals.first().copied().unwrap_or(Value::NIL)
 }
@@ -307,7 +316,7 @@ pub fn fill<const N: usize>(r: &Results, fixed: &[Value], first: Value) -> [Valu
 
 /// `fixed` followed by the values of the call that returned `first`: a call's arguments.
 pub fn gather(r: &Results, fixed: &[Value], first: Value) -> Vec<Value> {
-    let out = r.fill_with(fixed, first).clone();
+    let out = r.fill_with(fixed, first).to_vec();
     r.n.set(ONE);
     out
 }
@@ -323,7 +332,7 @@ pub fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Valu
 /// A program closure's results for the VM: all of them when its return was multi-valued.
 pub fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
     let n = r.n.replace(ONE);
-    if n == ONE { vm.ret(a, &[first]) } else { vm.ret(a, &r.buf()[..n]) }
+    if n == ONE { vm.ret(a, &[first]) } else { vm.ret(a, &r.values()[..n]) }
 }
 
 /// A call into the VM whose results all count (a tail call or a consumer of all values).

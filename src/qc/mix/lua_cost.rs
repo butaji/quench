@@ -1,10 +1,9 @@
 //! The cost law of the second projection: the Lua compiler cogen makes of lua-interp
 //! (qc/gen/lua-compiler.qc) compiles each AWFY program at no more cost than the hand-written one
 //! (lua.qc), so the generated compiler is the cheapest. Both run natively compiled, and each is
-//! measured from the source tree to the prototype. Cost is the compile's CPU time on its own
-//! thread (what other processes and threads do is not counted), the least of a few runs.
-
-use std::time::Duration;
+//! measured from the source tree to the prototype. Cost is the VM's work (`Vm::work`): the frames
+//! the compile pushes (one per call) plus the heap objects it allocates. The count is exact and
+//! deterministic, so a ratio is the same on every run and machine; no clock is read.
 
 use super::*;
 use crate::laws;
@@ -13,12 +12,10 @@ use crate::laws;
 pub const AWFY_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
 /// The committed generated Lua compiler.
 pub const LUA_COMPILER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/lua-compiler.qc");
-/// Runs of each compile; the least is its cost.
-const RUNS: usize = 3;
 /// The law is cost(generated) <= cost(lua.qc) on every program. Until it holds, it holds with this
-/// factor (the worst ratio measured when it was last lowered, with timing noise), so no change
-/// makes the generated compiler dearer; lower it as the compiler gets cheaper, to 1.
-const EXPECTED_RATIO: f64 = 6.0;
+/// factor (the worst ratio measured when it was last lowered), so no change makes the generated
+/// compiler dearer; lower it as the compiler gets cheaper, to 1.
+const EXPECTED_RATIO: f64 = 7.46;
 
 /// lua-interp with the core it shares with qc-interp.
 pub static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());
@@ -49,18 +46,20 @@ fn compiler_image(blocks: &str) -> Result<&'static [u8], String> {
 
 fn build_compiler_image(blocks: &str) -> Result<Vec<u8>, String> {
     let mut vm = lua_vm(b"1");
-    let program = data(&mut vm, blocks)?;
-    let proto = compile_residual(&mut vm, program, "luac")?;
-    Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
+    vm.rooted(|vm, r| {
+        let program = data(vm, blocks)?;
+        let program = r.push(vm, program);
+        let proto = compile_residual(vm, program, "luac")?;
+        Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
+    })
 }
 
-/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted.
-pub fn compiler_fn(vm: &mut Vm, blocks: &str) -> Result<Value, String> {
+/// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted in `r`.
+pub fn compiler_fn(vm: &mut Vm, r: &mut Roots, blocks: &str) -> Result<Value, String> {
     let bytes = compiler_image(blocks)?;
     let proto = vm.with_blocks(|vm, b| crate::qc::image::read(vm, b, bytes))?;
     let f = boot::run(vm, proto)?[0];
-    vm.registry.push(f);
-    Ok(f)
+    Ok(r.push(vm, f))
 }
 
 /// The programs of `dir`, by file stem, sorted.
@@ -74,56 +73,49 @@ pub fn stems(dir: &str) -> Vec<String> {
     names
 }
 
-unsafe extern "C" {
-    fn clock_gettime(clock: i32, ts: *mut [i64; 2]) -> i32;
-}
-
-/// `CLOCK_THREAD_CPUTIME_ID`: the CPU time of the calling thread.
-const THREAD_CPU_TIME: i32 = 3;
-
-/// The calling thread's CPU time so far.
-fn cpu_time() -> Duration {
-    let mut ts = [0i64; 2];
-    // SAFETY: `ts` is a timespec (seconds, nanoseconds) the call fills.
-    unsafe { clock_gettime(THREAD_CPU_TIME, &mut ts) };
-    Duration::new(ts[0] as u64, ts[1] as u32)
-}
-
-/// The least CPU time of RUNS runs of `f`.
-fn least(mut f: impl FnMut()) -> Duration {
-    (0..RUNS)
-        .map(|_| {
-            let t = cpu_time();
-            f();
-            cpu_time() - t
-        })
-        .min()
-        .unwrap_or_default()
+/// The work `f` does on `vm`: the difference of its work count across the call.
+fn work(vm: &mut Vm, mut f: impl FnMut(&mut Vm)) -> u64 {
+    let before = vm.work();
+    f(vm);
+    vm.work() - before
 }
 
 /// The generated Lua compiler as the binary carries it, natively compiled (`native::luagen`),
-/// installed on `vm`: its generating function, rooted.
-pub fn native_compiler(vm: &mut Vm) -> Value {
+/// installed on `vm`: its generating function, rooted in `r`.
+pub fn native_compiler(vm: &mut Vm, r: &mut Roots) -> Value {
     let f = crate::qc::native::luagen::install(vm).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
-    vm.registry.push(f);
-    f
+    r.push(vm, f)
 }
 
-/// One AWFY program's compile costs, source tree to prototype: the generated compiler's (its
-/// residual, then that compiled by the bootstrap) and lua.qc's, both natively compiled.
-fn costs(name: &str) -> (Duration, Duration) {
+/// One AWFY program's compile costs in work, source tree to prototype: the generated compiler's
+/// (its residual, then that compiled by the bootstrap) and lua.qc's, both natively compiled. Each
+/// is one run on its own fresh VM, so the count does not depend on what ran before.
+fn costs(name: &str) -> (u64, u64) {
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
-    let mut vm = lua_vm(b"1");
-    let chunk = crate::lua::load::source(&mut vm, &src, name).unwrap();
-    vm.registry.push(chunk);
-    let f = native_compiler(&mut vm);
-    let generated = least(|| {
-        let r = project::generate(&mut vm, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
-        _ = boot::residual(&mut vm, r, name).unwrap_or_else(|e| panic!("{e}"));
-    });
-    let label = vm.string(name.as_bytes());
-    let compile = vm.get_global("lua-compile");
-    let hand = least(|| _ = vm.call(compile, &[chunk, label]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e))));
+    let generated = {
+        let mut vm = lua_vm(b"1");
+        vm.rooted(|vm, roots| {
+            let chunk = crate::lua::load::source(vm, &src, name).unwrap();
+            let chunk = roots.push(vm, chunk);
+            let f = native_compiler(vm, roots);
+            work(vm, |vm| {
+                let mark = vm.blocks.mark();
+                let residual = project::generate(vm, roots, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
+                _ = boot::residual(vm, residual, name).unwrap_or_else(|e| panic!("{e}"));
+                vm.blocks.truncate(mark);
+            })
+        })
+    };
+    let hand = {
+        let mut vm = lua_vm(b"1");
+        vm.rooted(|vm, roots| {
+            let chunk = crate::lua::load::source(vm, &src, name).unwrap();
+            let chunk = roots.push(vm, chunk);
+            let label = vm.string(name.as_bytes());
+            let compile = vm.get_global("lua-compile");
+            work(vm, |vm| _ = vm.call(compile, &[chunk, label]).unwrap_or_else(|e| panic!("{}", shown(vm, e))))
+        })
+    };
     (generated, hand)
 }
 
@@ -135,15 +127,21 @@ laws! {
 fn generated_lua_compiler_is_cheapest() {
     // QL_AWFY names one program, to measure it alone (callgrind).
     let only = std::env::var("QL_AWFY").ok();
+    // The first compile in a process writes the images beside the executable and memoizes the
+    // generating extension, so it would count work the rest do not: warm up on one program
+    // (not measured), and every measured compile sees the same caches whatever the disk holds.
+    if let Some(first) = stems(AWFY_DIR).first() {
+        _ = costs(first);
+    }
     let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).map(|n| {
         let (g, h) = costs(&n);
-        let r = g.as_secs_f64() / h.as_secs_f64();
+        let r = g as f64 / h as f64;
         (n, r)
     }).collect();
     let worst = ratios.iter().map(|(_, r)| *r).fold(0.0, f64::max);
-    let shown: Vec<String> = ratios.iter().map(|(n, r)| format!("{n} {r:.2}")).collect();
-    eprintln!("generated / lua.qc compile cost: worst {worst:.2} (law: 1, expected until then: {EXPECTED_RATIO})\n{}", shown.join("\n"));
-    assert!(worst <= EXPECTED_RATIO, "the generated Lua compiler got dearer: {worst:.2} > {EXPECTED_RATIO}");
+    let shown: Vec<String> = ratios.iter().map(|(n, r)| format!("{n} {r:.4}")).collect();
+    eprintln!("generated / lua.qc compile work: worst {worst:.4} (law: 1, expected until then: {EXPECTED_RATIO})\n{}", shown.join("\n"));
+    assert!(worst <= EXPECTED_RATIO, "the generated Lua compiler got dearer: {worst:.4} > {EXPECTED_RATIO}");
 }
 
 }
