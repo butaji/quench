@@ -87,6 +87,7 @@ impl Cx<'_, '_> {
             "store" => {
                 let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
                 self.b.ins().store(flags(), v, a, 0);
+                self.path.wrote = true;
                 Ok(v)
             }
             OFFSET_OF | SIZE_OF => self.konst_of(e),

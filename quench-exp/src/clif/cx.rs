@@ -66,6 +66,38 @@ pub struct Cx<'a, 'b> {
     pub sigs: HashMap<usize, ir::SigRef>,
     /// The handlers' signature, for a dispatch.
     pub handler_sig: ir::SigRef,
+    /// The path being printed, for keeping a hot handler free of calls.
+    pub path: Path,
+}
+
+/// What the path being printed has done, so a hot handler stays a leaf: a call off the path on
+/// which every guard held, before anything was written, restarts the whole op in its `_full`
+/// copy (a cold handler that may call), and the rest of the path is dead code.
+#[derive(Clone, Default)]
+pub struct Path {
+    /// The Block of the op this hot handler restarts, None in a cold handler.
+    pub restart: Option<Vec<Ref>>,
+    /// The `_full` copy was named.
+    pub named: bool,
+    /// Code after a restart: unreachable.
+    pub dead: bool,
+    /// A register or memory word was written, or a call made: a restart would repeat it.
+    pub wrote: bool,
+    /// Failed guards on the path.
+    pub failed: u32,
+    /// The register leaves read on the path and the values read.
+    pub reads: Vec<(Vec<Ref>, Value)>,
+}
+
+impl Path {
+    /// A store of `v` to a register replays the same when `v` is the value of the one register
+    /// leaf the path has read: run again, that read sees `v` whether or not it aliases the
+    /// destination.
+    fn replays(&self, prog: &Program, v: Value) -> bool {
+        let Some((leaf, _)) = self.reads.iter().find(|(_, read)| *read == v) else { return false };
+        let same = |l: &Vec<Ref>| l.len() == leaf.len() && l.iter().zip(leaf).all(|(&a, &b)| prog.b.same(a, b));
+        self.reads.iter().all(|(l, _)| same(l))
+    }
 }
 
 impl<'a, 'b> Cx<'a, 'b> {
@@ -144,7 +176,9 @@ impl<'a, 'b> Cx<'a, 'b> {
         Ok(match p.sym(items[0])? {
             "r" => {
                 let a = self.reg_addr(items)?;
-                self.load(a, 0)
+                let v = self.load(a, 0);
+                self.path.reads.push((items.to_vec(), v));
+                v
             }
             "p" => self.reg_addr(items)?,
             "k" => self.word_at(self.konst_at),
@@ -191,6 +225,7 @@ impl<'a, 'b> Cx<'a, 'b> {
             "r" => {
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
+                self.path.wrote |= !self.path.replays(self.prog, w0);
             }
             other => return Err(format!("{}: {other} is not a destination", self.op)),
         }

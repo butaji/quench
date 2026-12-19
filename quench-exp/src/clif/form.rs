@@ -5,7 +5,7 @@
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::clif::call::SOME;
-use crate::clif::cx::Cx;
+use crate::clif::cx::{Cx, Path};
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
@@ -68,13 +68,16 @@ impl Cx<'_, '_> {
 
     /// A branch Block in `block`, under the guards proved so far (its own end with it); it
     /// joins `join` unless it ended.
-    fn arm(&mut self, b: Option<Ref>, block: Block, join: Block, saved: bool) -> R<Flow> {
+    fn arm(&mut self, b: Option<Ref>, block: Block, join: Block, saved: bool, failed: u32) -> R<Flow> {
         self.b.switch_to_block(block);
         let depth = self.proved.len();
+        let outer = self.path.failed;
+        self.path.failed += failed;
         let flow = match b {
             Some(b) => self.block(b, saved)?,
             None => Flow { ends: false, saved },
         };
+        self.path.failed = outer;
         self.proved.truncate(depth);
         if !flow.ends {
             self.b.ins().jump(join, &[]);
@@ -98,9 +101,16 @@ impl Cx<'_, '_> {
             self.b.ins().brif(c, then_b, &[], else_b, &[]);
         }
         self.proved.push(guard);
-        let tf = self.arm(then, then_b, join, saved)?;
+        let before = self.path.clone();
+        let tf = self.arm(then, then_b, join, saved, 0)?;
+        let named = self.path.named;
+        let after_then = std::mem::replace(&mut self.path, Path { named, ..before.clone() });
         self.proved.pop();
-        let ef = self.arm(other, else_b, join, saved)?;
+        let ef = self.arm(other, else_b, join, saved, 1)?;
+        // After the join: written if either arm wrote, dead only if both arms are.
+        self.path.wrote |= after_then.wrote;
+        self.path.reads.extend(after_then.reads);
+        self.path.dead = before.dead || (after_then.dead || tf.ends) && (self.path.dead || ef.ends);
         let saved = match (tf.ends, ef.ends) {
             (true, _) => ef.saved,
             (_, true) => tf.saved,
@@ -151,7 +161,11 @@ impl Cx<'_, '_> {
 
     /// `(rt B...)`: a handler of its own, tail-called.
     fn cold(&mut self, bs: &[Ref]) -> R<Flow> {
-        let name = format!("{}_slow{}", self.op, self.colds.len());
+        if self.path.dead {
+            self.b.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
+            return Ok(Flow { ends: true, saved: true });
+        }
+        let name = format!("{}_slow{}", self.op, self.declared.len());
         self.jump_to(&name)?;
         self.colds.push(Cold { name, body: bs.to_vec() });
         Ok(Flow { ends: true, saved: true })
