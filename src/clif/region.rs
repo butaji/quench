@@ -105,14 +105,16 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     for c in cells {
         table[(c.addr - first) / size_of::<u64>()] = own[&(c.addr as u64)];
     }
+    // The function's first cell (a call's entry) is tested before the table, which bounds its
+    // index itself.
     let (dispatch, calls): (Block, Vec<_>) = (b.create_block(), table.iter().map(|&t| b.func.dfg.block_call(t, &[])).collect());
     let default = b.func.dfg.block_call(trap, &[]);
     let jt = b.create_jump_table(JumpTableData::new(default, &calls));
+    let at_first = b.ins().icmp_imm_s(IntCC::Equal, pc, first as i64);
+    b.ins().brif(at_first, own[&(first as u64)], &[], dispatch, &[]);
+    b.switch_to_block(dispatch);
     let off = b.ins().iadd_imm_s(pc, -(first as i64));
     let index = b.ins().ushr_imm_s(off, 3);
-    let out = b.ins().icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, index, slots as i64);
-    b.ins().brif(out, trap, &[], dispatch, &[]);
-    b.switch_to_block(dispatch);
     let index = b.ins().ireduce(types::I32, index);
     b.ins().br_table(index, jt);
     b.switch_to_block(trap);
