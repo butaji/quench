@@ -312,7 +312,7 @@
   (js-str-char-at "0123456789abcdef" n))
 
 (define (re-hex2 cp)
-  (.. "\\x" (re-hex-digit (es-idiv cp 16)) (re-hex-digit (% cp 16))))
+  (.. "\\x" (re-hex-digit (es-idiv cp 16)) (re-hex-digit (es-mod cp 16))))
 
 (define (re-is-syntax-char c)
   (or (= c 94) (= c 36) (= c 92) (= c 46) (= c 42) (= c 43) (= c 63)

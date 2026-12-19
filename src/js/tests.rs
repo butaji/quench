@@ -96,6 +96,9 @@ fn direct_core_semantics() {
         ("let o = { a: 1 }; o.b = 2; o.a + o.b;", "3"),
         ("let arr = [10, 20, 30]; arr[1] + arr.length;", "23"),
         ("try { throw 42; } catch (e) { e + 1; }", "43"),
+        ("Math.floor(3.7);", "3"),
+        ("new Date(1899, 11).getUTCFullYear();", "1899"),
+        ("new Date(2020, 0, 15).toISOString();", "2020-01-15T00:00:00.000Z"),
     ];
     for (src, expected) in cases {
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
