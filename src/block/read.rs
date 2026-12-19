@@ -1,6 +1,6 @@
 //! Reading Blocks: a node's items, head and children, and atoms.
 
-use super::{Blocks, Kind, Ref};
+use super::{Blocks, Head, Kind, Ref};
 
 /// A `Ref` decoded: what a Rust reader matches on.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,6 +56,11 @@ impl Blocks {
     pub fn form(&self, r: Ref) -> Option<(&str, &[Ref])> {
         let (&head, args) = self.list(r)?.split_first()?;
         Some((self.sym(head)?, args))
+    }
+    /// A form `(head args...)` headed by a predeclared head: the head and its arguments.
+    pub fn head_form(&self, r: Ref) -> Option<(Head, &[Ref])> {
+        let (&head, args) = self.list(r)?.split_first()?;
+        Some((Head::of(head)?, args))
     }
     /// The quoted datum of `(quote x)`.
     pub fn quoted(&self, r: Ref) -> Option<Ref> {

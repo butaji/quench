@@ -17,6 +17,10 @@ macro_rules! heads {
             pub const fn text(self) -> &'static str {
                 HEAD_TEXT[self as usize]
             }
+            /// The head whose text is `s`, if one is (for front ends that match text, at build time).
+            pub fn named(s: &str) -> Option<Head> {
+                HEAD_TEXT.iter().position(|&t| t == s).map(|i| HEADS[i])
+            }
             /// The head symbol `r` is, if it is one.
             pub fn of(r: Ref) -> Option<Head> {
                 if r.kind() != Kind::Sym {
@@ -47,10 +51,17 @@ heads! {
     Define = "define", Fn = "fn", Let = "let", LetValues = "let-values", For = "for", Cond = "cond",
     Else = "else", Get = "get", Put = "put!", Set = "set!", Kind = "kind", Same = "=",
     Wildcard = "_", Ellipsis = "...",
+    // The forms and operators the compiler names (`qc/compile`).
+    Letrec = "letrec*", ReturnStar = "return*", CallStar = "call*", SetValues = "set-values!",
+    Nargs = "nargs", GetVa = "get-va", VaFrom = "va-from", At = "at", Emit = "emit", Send = "send",
+    ListStar = "list*",
+    // The primitives the uniqueness pass names (`qc/expand/unique.rs`).
+    Assoc = "assoc", Conj = "conj", Copy = "copy", Next = "next",
 }
 
-/// The special forms' names: a list with one of these heads (unshadowed) is not a call.
-pub const SPECIALS: &[&str] = &[
-    "define", "fn", "let", "letrec*", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
-    "set-values!", "label", "goto", "quote", "nargs", "get-va", "va-from",
+/// The special forms: a list with one of these heads (unshadowed) is not a call.
+pub const SPECIALS: &[Head] = &[
+    Head::Define, Head::Fn, Head::Let, Head::Letrec, Head::If, Head::Cond, Head::And, Head::Or, Head::Do, Head::Set, Head::While, Head::For,
+    Head::ForIn, Head::Break, Head::Return, Head::ReturnStar, Head::CallStar, Head::LetValues, Head::SetValues, Head::Label, Head::Goto, Head::Quote,
+    Head::Nargs, Head::GetVa, Head::VaFrom,
 ];

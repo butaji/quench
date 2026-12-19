@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Head, Ref};
 use crate::hash::WordHasher;
 
 /// Binding counts by name (an interned symbol).
@@ -23,9 +23,9 @@ pub fn bindings(b: &Blocks, forms: &[Ref]) -> Bound {
 
 fn count(b: &Blocks, e: Ref, counts: &mut Bound) {
     let Some(items) = b.list(e) else { return };
-    match b.form(e) {
-        Some(("set!" | "define", [target, ..])) => bump(b, *target, counts),
-        Some(("letrec*", [bindings, ..])) => b.list(*bindings).unwrap_or_default().iter().filter_map(|&x| b.list(x)?.first().copied()).for_each(|t| bump(b, t, counts)),
+    match b.head_form(e) {
+        Some((Head::Set | Head::Define, [target, ..])) => bump(b, *target, counts),
+        Some((Head::Letrec, [bindings, ..])) => b.list(*bindings).unwrap_or_default().iter().filter_map(|&x| b.list(x)?.first().copied()).for_each(|t| bump(b, t, counts)),
         _ => {}
     }
     items.iter().for_each(|&i| count(b, i, counts));
