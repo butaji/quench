@@ -315,7 +315,7 @@
              (let ((neg (= (get node 2) 1))
                    (kind (if op? (get node 3) "u"))
                    (rs (get node (if op? 4 3))))
-               (if (and (not rev?) (not neg))
+               (if (and (not rev?) (not neg) (rawget fl "v"))
                    (let ((sb (re-class-str-match rs 1 (len rs) kind rs subj slen pos fl -1)))
                      (cond ((>= sb 0) (cont (+ pos sb) caps))
                            (has-ch (let ((st (re-cp-step subj slen pos fl #f)))
@@ -484,7 +484,9 @@
                    (re-scan-gnames pat (+ i 1) n #f (+ gidx 1) out)))
               (else (re-scan-gnames pat (+ i 1) n #f gidx out))))))
 
-(define (re-parse-group-names pat) (let ((out (table))) (rawset out "n" 0) (re-scan-gnames pat 0 (js-str-len pat) #f 0 out)))
+(define (re-parse-group-names pat)
+  (let ((out (table))) (rawset out "n" 0)
+    (if (< (js-str-index-of pat "(?<" 0) 0) out (re-scan-gnames pat 0 (js-str-len pat) #f 0 out))))
 (define (re-pair a b) (let ((p (es-arr-new))) (es-arr-push p a) (es-arr-push p b) p))
 
 (define (re-fill-named g gnames caps i n subj idx?)
