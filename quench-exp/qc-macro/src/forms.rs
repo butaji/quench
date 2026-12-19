@@ -118,6 +118,10 @@ impl<'f> Emit<'f> {
     fn special(&mut self, h: &str, args: &'f [Ref], tail: bool, all: bool) -> R<Option<T>> {
         Ok(Some(match (h, args) {
             ("quote", &[d]) => self.atom(d),
+            ("native-fn", &[n]) => {
+                let name = self.src.sym(n).ok_or("qc native: (native-fn name) needs a native's name")?;
+                rt("native", [t().path(&[&crate::program::native_name(name)])])
+            }
             ("define", &[target, ref rest @ ..]) => self.define(target, rest)?,
             ("fn", &[params, ref body @ ..]) => {
                 let l = self.function(None, self.list(params)?, body)?;

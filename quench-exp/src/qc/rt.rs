@@ -36,6 +36,11 @@ fn error(vm: &mut Vm, msg: &str) -> Value {
     vm.string(msg.as_bytes())
 }
 
+/// A native function value over `f`, as QuenchCode's `native-fn` names it.
+pub fn native(vm: &mut Vm, f: NativeFn) -> Value {
+    vm.native(f)
+}
+
 /// A program's inline-cache sites, one per constant-key field access: permanent, like the
 /// program's functions (tables watching a site hold its address).
 pub fn sites(n: usize) -> *mut Site {

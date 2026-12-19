@@ -43,6 +43,20 @@ pub mod lua {
     super::lua_sources!(for_primitives, qc_program);
 }
 
+/// The Lua standard library: QuenchCode over the primitives of `lib::prim`, whose natives
+/// `install` registers into the globals.
+pub mod stdlib {
+    use crate::lib::prim::for_prims;
+    use qc_macro::qc_program;
+    for_prims!(qc_program, "qc/lib/args.qc", "qc/lib/math.qc", "qc/lib/base.qc", "qc/lib/table.qc", "qc/lib/string.qc");
+
+    /// Registers the library's natives and runs its top-level forms.
+    pub fn open(vm: &mut crate::vm::Vm) {
+        crate::lib::register(vm, NATIVES);
+        install(vm).expect("the standard library installs");
+    }
+}
+
 /// forms.qc, the loop and call forms' test program, compiled natively.
 #[cfg(test)]
 pub mod forms {

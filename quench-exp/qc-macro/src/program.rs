@@ -151,7 +151,7 @@ fn natives(list: &[crate::emit::Native], single: &std::collections::HashSet<Stri
 }
 
 /// `NAME_native`: the QuenchCode name with every character Rust identifiers lack as `_`.
-fn native_name(name: &str) -> String {
+pub(crate) fn native_name(name: &str) -> String {
     let id: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     format!("{id}_native")
 }
