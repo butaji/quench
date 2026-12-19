@@ -55,7 +55,10 @@ debug = 1
 prof = []
 clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:libc"]
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
 # The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
@@ -82,3 +85,28 @@ incremental = true
 # No debuginfo (inherited `debug = 1` from release): callgrind and `qx prof` attribute costs by
 # symbol, the ELF symbol table stays, and nothing reads line tables. Halves the target after a test run.
 debug = 0
+
+# One fact, one home at the code level: second lookups, copies and eagerly built values, and the
+# hand-written forms clippy has a lint for. `cargo clippy --all-targets` is clean for these.
+[workspace.lints.clippy]
+map_entry = "warn"
+redundant_clone = "warn"
+unnecessary_to_owned = "warn"
+clone_on_copy = "warn"
+or_fun_call = "warn"
+expect_fun_call = "warn"
+unnecessary_lazy_evaluations = "warn"
+manual_map = "warn"
+manual_filter = "warn"
+manual_find_map = "warn"
+manual_flatten = "warn"
+manual_unwrap_or = "warn"
+manual_unwrap_or_default = "warn"
+manual_ok_or = "warn"
+manual_strip = "warn"
+manual_memcpy = "warn"
+manual_range_contains = "warn"
+manual_retain = "warn"
+manual_let_else = "warn"
+manual_clamp = "warn"
+manual_is_variant_and = "warn"
