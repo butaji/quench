@@ -26,7 +26,6 @@
 ; makes each operation a direct call: the residual is the traversal for that domain, with no
 ; algebra left in it (P1 on the fold).
 
-(pure
 
 (define STRUCTURAL '("alg1" "alg2" "alg3" "alg4" "obs1" "obs2" "list-unit" "list-cat" "list-end"))
 
@@ -110,4 +109,4 @@
                         "call-cat" "in-cat" "if" "in-if" "loop" "in-loop")))
 
 (define (cata alg b ctx) (hylo alg OUT b ctx))
-(define (ana co seed) (hylo IN co seed nil)))
+(define (ana co seed) (hylo IN co seed nil))

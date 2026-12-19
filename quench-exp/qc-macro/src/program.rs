@@ -22,7 +22,7 @@ pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> 
         fulls.push(full.display().to_string());
     }
     let (declared, forms) = defprims(&b, forms)?;
-    let forms = crate::expand::expand_all(&mut b, &forms)?;
+    let forms = crate::expand::expand_all(&mut b, &forms);
     let facts = analyze(&b, &forms);
     let (ops, ops_track) = crate::defop::load("_")?;
     let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));

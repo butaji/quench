@@ -7,7 +7,9 @@
 ; specialization time to its value (`sv`); a dynamic node becomes residual QuenchCode (`sd`).
 ; An environment is an array with one slot per binding of a function (the BTA numbers them): a
 ; static slot holds its value, a dynamic slot the name of its residual variable, a cell slot
-; ("cell" var) and an escape slot (kind fn-depth while-depth).
+; ("cell" var) and an escape slot (kind fn-depth while-depth). It is a value: a binding extends it
+; into a new environment its scope reads (assoc), and a static set! returns the environment the
+; nodes after it read (sv-env), so no callee writes its caller's environment.
 ;
 ; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
 ; assigned flags (its residual variable is set!), per-parameter substitution flags (a residual
@@ -49,8 +51,8 @@
   (let ((st (table)))
     (put! st "prefix" prefix)
     (put! st "n" 0)
-    (put! st "seen" (table))
-    (put! st "pi" 0)
+    (put! st "pending" (table))
+    (put! st "reached" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
     (put! st "fnd" 0)
@@ -207,10 +209,9 @@
           ((= t "V") (get env (get e 2)))
           ((= t "G") (global-get (get e 2)))
           ((= t "IF") (if (sv (get e 2) env st) (sv (get e 3) env st) (sv (get e 4) env st)))
-          ((= t "LET") (put! env (get e 2) (sv (get e 3) env st)) (sv (get e 4) env st))
-          ((= t "DO") (sv-do e 2 env st))
-          ((= t "SET") (put! env (get e 2) (sv (get e 3) env st)))
-          ((= t "WHILE") (while (sv (get e 2) env st) (sv (get e 3) env st)))
+          ((= t "LET") (sv (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
+          ((= t "DO") (sv (get e (len e)) (sv-parts e env st) st))
+          ((or (= t "SET") (= t "WHILE")) (sv-env e env st) nil)
           ((= t "CALL") (sv (get (get e 2) F-BODY) (bind-static (get e 2) e env st) st))
           (else (sv-op e t env st)))))
 
@@ -222,11 +223,29 @@
         ((= t "OR") (or (sv (get e 2) env st) (sv (get e 3) env st)))
         (else (fail (.. "mix: not a static node: " t)))))
 
-(define (sv-do e i env st)
-  (while (< i (len e))
-    (sv (get e i) env st)
-    (set! i (+ i 1)))
-  (sv (get e (len e)) env st))
+; The environment after static node e runs for its effect: a set! rebinds its variable for the
+; nodes after it, in its do, its loop's next test and its branch's enclosing sequence.
+(define (sv-env e env st)
+  (let ((t (get e 1)))
+    (cond ((= t "SET") (assoc env (get e 2) (sv (get e 3) env st)))
+          ((= t "DO") (sv-env (get e (len e)) (sv-parts e env st) st))
+          ((= t "IF") (if (sv (get e 2) env st) (sv-env (get e 3) env st) (sv-env (get e 4) env st)))
+          ((= t "LET") (sv-env (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
+          ((= t "WHILE") (sv-loop e env st))
+          (else (sv e env st) env))))
+
+; The environment after the parts of do node e but its last.
+(define (sv-parts e env st)
+  (let ((i 2))
+    (while (< i (len e))
+      (set! env (sv-env (get e i) env st))
+      (set! i (+ i 1)))
+    env))
+
+(define (sv-loop e env st)
+  (while (sv (get e 2) env st)
+    (set! env (sv-env (get e 3) env st)))
+  env)
 
 ; The callee's environment for a static call: every argument static.
 (define (bind-static f e env st)
@@ -257,7 +276,7 @@
     (cond ((= t "DV") (get env (get e 2)))
           ((= t "IFS") (if (sv (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
           ((= t "IFD") (sd-if e env st))
-          ((= t "LETS") (put! env (get e 2) (sv (get e 3) env st)) (sx (get e 4) env st))
+          ((= t "LETS") (sx (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
           ((= t "LETD") (sd-let e env st))
           ((= t "DOD") (sd-do e env st))
           ((= t "SETD") (list "set!" (get env (get e 2)) (sx (get e 3) env st)))
@@ -297,15 +316,26 @@
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
     (if (and (get e 6) (atom? c #f st))
-        (do (put! env (get e 2) c)
-            (sx (get e 4) env st))
+        (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh st (get e 5))))
-          (put! env (get e 2) v)
-          (list "let" (list (list v c)) (sx (get e 4) env st))))))
+          (list "let" (list (list v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
 
-; A static part runs for its effect; a dynamic part is residual, a nested do's parts its own, and a
-; constant left out where its value is unused.
-(define (push-part out p env st) (if (static? p) (sv p env st) (push-residual out (sd p env st))))
+; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
+; test's branch its own, and a constant left out where its value is unused. The environment after
+; the part.
+(define (push-part out p env st)
+  (cond ((static? p) (sv-env p env st))
+        ((= (get p 1) "DOD") (push-parts out p 0 env st))
+        ((= (get p 1) "IFS") (if (sv (get p 2) env st) (push-part out (get p 3) env st) (push-part out (get p 4) env st)))
+        (else (push-residual out (sd p env st)) env)))
+
+; The parts of do node e but its last `drop` pushed in order: the environment after them.
+(define (push-parts out e drop env st)
+  (let ((i 2))
+    (while (<= i (- (len e) drop))
+      (set! env (push-part out (get e i) env st))
+      (set! i (+ i 1)))
+    env))
 
 (define (push-residual out c)
   (cond ((constant? c) nil)
@@ -317,18 +347,15 @@
         (else (push out c))))
 
 (define (sd-do e env st)
-  (let ((out (list "do")) (i 2))
-    (while (< i (len e))
-      (push-part out (get e i) env st)
-      (set! i (+ i 1)))
-    (push out (sx (get e (len e)) env st))
+  (let ((out (list "do")))
+    (push out (sx (get e (len e)) (push-parts out e 1 env st) st))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
 (define (sd-unroll e env st)
   (let ((out (list "do")))
     (while (sv (get e 2) env st)
-      (push-part out (get e 3) env st))
+      (set! env (push-part out (get e 3) env st)))
     out))
 
 (define (sd-while e env st)
@@ -342,9 +369,8 @@
 (define (sd-for e env st)
   (let ((h (list (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
         (wd (get st "wd")))
-    (put! env (get e 2) (get h 1))
     (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 6) env st)))
+    (let ((body (sx (get e 6) (assoc env (get e 2) (get h 1)) st)))
       (put! st "wd" wd)
       (list "for" h body))))
 
@@ -373,6 +399,7 @@
       (set! i (+ i 1)))
     (wrap-let binds (sx (get f F-BODY) env2 st) st)))
 
+; Argument i bound in env2, the callee's environment being made.
 (define (bind-arg f i a env env2 binds st)
   (let ((slot (get (get f F-SLOTS) i)))
     (if (get (get f F-DYN) i)
@@ -395,28 +422,6 @@
       (set! i (+ i 1)))
     (prepend (memo-name (get f F-NAME) key st) args)))
 
-(define (same-key? a b)
-  (let ((same (= (len a) (len b))) (i 1))
-    (while (and same (<= i (len a)))
-      (set! same (= (get a i) (get b i)))
-      (set! i (+ i 1)))
-    same))
-
-; The residual name of program point (fname, key): found in the seen list, or added to it, and so
-; pending.
-(define (memo-name fname key st)
-  (let ((seen (get st "seen")) (i 1) (hit nil))
-    (while (and (not hit) (<= i (len seen)))
-      (if (and (= (get (get seen i) 1) fname) (same-key? (get (get seen i) 2) key))
-          (set! hit (get (get seen i) 3)))
-      (set! i (+ i 1)))
-    (or hit (add-pending fname key st))))
-
-(define (add-pending fname key st)
-  (let ((name (.. (get st "prefix") "%" (+ (len (get st "seen")) 1))))
-    (push (get st "seen") (list fname key name))
-    name))
-
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 
 
@@ -427,8 +432,7 @@
 
 (define (sd-escape e env st)
   (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
-    (put! env (get e 3) k)
-    (let ((body (sx (get e 4) env st)))
+    (let ((body (sx (get e 4) (assoc env (get e 3) k) st)))
       (if (get k ESC-LABEL) (list "do" body (list "label" (get k ESC-LABEL))) body))))
 
 (define (sd-throw e env st)
@@ -471,21 +475,3 @@
               ((and (= (kind x) "string") (get names x)) (put! c i (get names x)))))
       (set! i (+ i 1)))
     c))
-
-; A pending program point: its function found among the memoized ones by name, so the function
-; is static where the name is not (the trick, JGS 1993 section 4.8.3).
-(define (spec-pending fns p st)
-  (let ((i 1))
-    (while (<= i (len fns))
-      (if (= (get p 1) (get (get fns i) F-NAME)) (spec-fn (get fns i) (get p 2) (get p 3) st))
-      (set! i (+ i 1)))))
-
-; The residual program of the two-level program `ann` (entry record, memoized records) for the
-; entry's static arguments `svals`: definitions, then the entry's name.
-(define (specialize ann svals prefix)
-  (let ((st (new-state prefix)) (entry (memo-name (get (get ann 1) F-NAME) svals st)))
-    (while (< (get st "pi") (len (get st "seen")))
-      (put! st "pi" (+ (get st "pi") 1))
-      (spec-pending (get ann 2) (get (get st "seen") (get st "pi")) st))
-    (push (get st "defs") entry)
-    (get st "defs")))
