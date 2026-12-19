@@ -1391,7 +1391,7 @@
                         (else nil))))
           (let ((oc (if (and (es-obj? og) (es-str? nm))
                         (let ((c0 (rawget og nm)))
-                          (if (and (es-nullish? c0) (es-obj? (rawget og "Intl"))) (rawget (rawget og "Intl") nm) c0))
+                          (if (and (or (es-nil? c0) (es-nullish? c0)) (es-obj? (rawget og "Intl"))) (rawget (rawget og "Intl") nm) c0))
                         nil)))
             (let ((op (if (es-js-fn? oc) (rawget oc "prototype") nil)))
               (cond ((es-object-or-fn? op) op)
@@ -1439,12 +1439,24 @@
 
 (define (es-new ctor args) (es-new-with-target ctor args ctor))
 
+(define (es-ordinary-has-instance c o)
+  (cond ((not (es-fn? c)) #f)
+        ((and (es-js-fn? c) (not (es-nil? (rawget c ES-BOUND-TARGET))))
+         (es-ordinary-has-instance (rawget c ES-BOUND-TARGET) o))
+        ((not (es-object-or-fn? o)) #f)
+        (else
+         (let ((p (es-obj-get c "prototype")))
+           (unless (es-object-or-fn? p) (es-throw-type-error "Function has non-object prototype in instanceof check"))
+           (es-proto-has (es-get-proto o) p)))))
+
 (define (es-instanceof lhs rhs)
   (unless (es-object-or-fn? rhs) (es-throw-type-error "Right-hand side of 'instanceof' is not an object"))
-  (if (not (es-object-or-fn? lhs)) #f
-      (let ((p (es-obj-get rhs "prototype")))
-        (unless (es-object-or-fn? p) (es-throw-type-error "Function has non-object prototype in instanceof check"))
-        (es-proto-has (es-get-proto lhs) p))))
+  (let ((inst-fn (es-obj-get rhs (es-well-known-sym "hasInstance"))))
+    (if (not (es-nullish? inst-fn))
+        (do (unless (es-fn? inst-fn) (es-throw-type-error "Symbol.hasInstance is not callable"))
+            (es-to-bool (es-fn-call inst-fn rhs (es-args-1 lhs))))
+        (do (unless (es-fn? rhs) (es-throw-type-error "Right-hand side of 'instanceof' is not callable"))
+            (es-ordinary-has-instance rhs lhs)))))
 
 (define (es-proto-has cur target)
   (js-tick)
@@ -1959,6 +1971,8 @@
         (let ((nm (rawget this "name")))
           (.. "function " (if (and (es-str? nm) (es-ident-name? nm 1 (ES-STR-LEN nm))) nm "") "() { [native code] }"))) 0)
 
+    (es-def-const fn-proto (es-well-known-sym "hasInstance")
+      (es-fn-wrap-native (fn (this args) (es-ordinary-has-instance this (es-arg args 0))) "[Symbol.hasInstance]" 1))
     (let ((FunctionCtor (es-def-ctor global "Function" fn-proto (es-make-fn-ctor "function") 1)))
       (let ((def-fk (fn (name kind)
                       (let ((p (es-obj-new-proto fn-proto))
