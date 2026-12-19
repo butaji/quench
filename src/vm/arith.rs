@@ -23,6 +23,7 @@ pub enum Arith {
     BXor,
     Shl,
     Shr,
+    AShr,
     Unm,
     BNot,
 }
@@ -42,13 +43,13 @@ impl Arith {
             BOr => Name::BOr,
             BXor => Name::BXor,
             Shl => Name::Shl,
-            Shr => Name::Shr,
+            Shr | AShr => Name::Shr,
             Unm => Name::Unm,
             BNot => Name::BNot,
         }
     }
     fn bitwise(self) -> bool {
-        matches!(self, Arith::BAnd | Arith::BOr | Arith::BXor | Arith::Shl | Arith::Shr | Arith::BNot)
+        matches!(self, Arith::BAnd | Arith::BOr | Arith::BXor | Arith::Shl | Arith::Shr | Arith::AShr | Arith::BNot)
     }
     /// Whether two integers give a float (`/` and `^`).
     fn float_only(self) -> bool {
@@ -155,6 +156,7 @@ pub fn int_arith(op: Arith, a: i64, b: i64) -> Result<i64, &'static str> {
         BXor => a ^ b,
         Shl => shift_left(a, b),
         Shr => shift_left(a, b.wrapping_neg()),
+        AShr => ((a as i32) >> ((b as u32) & 31)) as i64,
         Unm => a.wrapping_neg(),
         BNot => !a,
         Div | Pow => unreachable!("float operations"),
@@ -184,6 +186,12 @@ impl Vm {
     /// `a op b` with every fallback: coercion, metamethods, errors.
     #[cold]
     pub(crate) fn arith(&mut self, op: Arith, a: Value, b: Value) -> Result<Value, ()> {
+        if op == Arith::Add && (a.is(TAG_STR) || b.is(TAG_STR)) {
+            let h = Some(self.metamethod(a, Name::Add)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Add));
+            if !h.is_nil() {
+                return self.call_mm(h, &[a, b]);
+            }
+        }
         if op.bitwise() {
             if let (Some(x), Some(y)) = (to_int(a), to_int(b)) {
                 return Ok(self.heap.int(int_arith(op, x, y).expect("bitwise operations do not fail")));

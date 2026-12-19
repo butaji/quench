@@ -113,6 +113,8 @@ ops! {
     Shl,
     /// R[a] = R[b] >> R[c]
     Shr,
+    /// R[a] = (i32)R[b] >> ((u32)R[c] & 31)
+    AShr,
     /// R[a] = -R[b]
     Unm,
     /// R[a] = ~R[b]

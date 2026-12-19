@@ -24,8 +24,30 @@ fn log_timing(label: &str, times: &[Instant]) {
     }
 }
 
-fn run_fast(path: &str, src: &str) -> Result<(), String> {
+#[cfg(feature = "clif")]
+fn install_clif() -> Result<(), String> {
+    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| ql::root().join("qc/ops").display().to_string());
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{dir}: {e}"))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "qc"))
+        .collect();
+    paths.sort();
+    let sources: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect::<Result<_, _>>()?;
+    ql::vm::clif::install(&sources).map(drop)
+}
+
+fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     let t0 = Instant::now();
+    #[cfg(feature = "clif")]
+    if clif {
+        install_clif()?;
+    }
+    #[cfg(not(feature = "clif"))]
+    if clif {
+        return Err("--clif requires feature `clif`".into());
+    }
     ql::qc::disk::adopt()?;
     let mut vm = Vm::new();
     ql::lib::open_all(&mut vm);
@@ -77,8 +99,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let res = match args.as_slice() {
         [flag, p] if flag == "--ast" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_ast(p, &s)),
-        [p] => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s)),
-        _ => Err("usage: quench-js [--ast] FILE.js".into()),
+        [flag, p] if flag == "--clif" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, true)),
+        [p] => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, false)),
+        _ => Err("usage: quench-js [--clif|--ast] FILE.js".into()),
     };
     if let Err(e) = res {
         eprintln!("quench-js: {e}");
