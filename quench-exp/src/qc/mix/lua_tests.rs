@@ -23,23 +23,46 @@ fn lua_vm(inner: &[u8]) -> Vm {
     vm
 }
 
-/// The first projection of lua-interp on `src`: the residual program's text and what it prints.
-fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String), String> {
-    first_projection_counted(vm, src, name).map(|(text, out, _)| (text, out))
+/// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
+/// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
+#[derive(Clone, Copy)]
+enum Projection<'a> {
+    First,
+    Second(&'a str),
 }
 
-/// As first_projection, with the residual's instruction count (its chunk and nested functions).
-fn first_projection_counted(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
+/// The residual program of `chunk` by the projection, rooted.
+fn residual_of(vm: &mut Vm, by: Projection, chunk: Value) -> Result<Value, String> {
+    let residual = match by {
+        Projection::First => {
+            let prog = data(vm, LUA_INTERP)?;
+            let entry = vm.string(b"li-run");
+            let division = list(vm, &[Value::FALSE]);
+            let svals = list(vm, &[chunk]);
+            let prefix = vm.string(b"lua");
+            call(vm, "mix", &[prog, entry, division, svals, prefix])?
+        }
+        Projection::Second(compiler) => {
+            let f = super::project::load_blocks(vm, compiler, "luac")?;
+            super::project::generate(vm, f, chunk, "lua")?
+        }
+    };
+    vm.registry.push(residual);
+    Ok(residual)
+}
+
+/// The first projection of lua-interp on `src`: the residual program's text and what it prints.
+fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String), String> {
+    projection_counted(vm, Projection::First, src, name).map(|(text, out, _)| (text, out))
+}
+
+/// A projection of lua-interp on `src`: the residual's text, what it prints and its instruction
+/// count (its chunk and nested functions).
+fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
     let tree = crate::lua::parse(src, name)?;
     let chunk = vm.from_tree(&tree);
     vm.registry.push(chunk);
-    let prog = data(vm, LUA_INTERP)?;
-    let entry = vm.string(b"li-run");
-    let division = list(vm, &[Value::FALSE]);
-    let svals = list(vm, &[chunk]);
-    let prefix = vm.string(b"lua");
-    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    vm.registry.push(residual);
+    let residual = residual_of(vm, by, chunk)?;
     let shown_text = text(vm, residual);
     let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
     let count = instructions(&proto);
@@ -50,8 +73,8 @@ fn first_projection_counted(vm: &mut Vm, src: &[u8], name: &str) -> Result<(Stri
     r.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
 }
 
-/// Every tests/lua program run through the first projection: those printing their expected output.
-fn tests_lua() -> (Vec<String>, Vec<String>) {
+/// Every tests/lua program run through a projection: those printing their expected output.
+fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -64,9 +87,9 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(b"1");
-        match first_projection(&mut vm, &src, &format!("{name}.lua")) {
-            Ok((_, got)) if got == want => pass.push(name),
-            Ok((_, got)) => fail.push(format!("{name}: got {got:?}")),
+        match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
+            Ok((_, got, _)) if got == want => pass.push(name),
+            Ok((_, got, _)) => fail.push(format!("{name}: got {got:?}")),
             Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),
         }
     }
@@ -87,7 +110,7 @@ print(s, o:get(4), 'a' .. 1)";
 
 #[test]
 fn first_projection_on_tests_lua() {
-    let (pass, fail) = tests_lua();
+    let (pass, fail) = tests_lua(Projection::First);
     eprintln!("P1 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
 }
 
@@ -127,10 +150,9 @@ fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
     instructions(&take_proto(&mut vm, h[0]).unwrap())
 }
 
-/// T1 on AWFY: each program through the first projection prints its expected output; T6: its
-/// instruction count against lua.qc's.
-#[test]
-fn first_projection_on_awfy() {
+/// Each AWFY program through a projection: whether it prints its expected output, and its
+/// instruction count against lua.qc's (T6).
+fn awfy(by: Projection, label: &str) -> Vec<String> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -144,21 +166,31 @@ fn first_projection_on_awfy() {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
-        let p1 = first_projection_counted(&mut vm, &src, &format!("{name}.lua"));
+        let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
         let hand = lua_qc_instructions(&src, &name);
-        match p1 {
-            Ok((_, got, n)) => report.push(format!("{name}: {} P1 {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" })),
+        match got {
+            Ok((_, out, n)) => report.push(format!("{name}: {} {label} {n} lua.qc {hand}", if out == want { "ok" } else { "WRONG" })),
             Err(e) => report.push(format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | "))),
         }
     }
-    eprintln!("P1 on AWFY:\n{}", report.join("\n"));
+    report
 }
 
-/// The second projection on lua-interp, by cogen: the Lua compiler's size, or why it is not yet.
+/// T1 on AWFY by the first projection, with T6.
+#[test]
+fn first_projection_on_awfy() {
+    eprintln!("P1 on AWFY:\n{}", awfy(Projection::First, "P1").join("\n"));
+}
+
+/// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY.
 #[test]
 fn second_projection_of_lua_interp() {
-    match super::project::compiler(&super::project::LUA_INTERP) {
-        Ok(g) => eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len()),
-        Err(e) => eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
-    }
+    let g = match super::project::compiler(&super::project::LUA_INTERP) {
+        Ok(g) => g,
+        Err(e) => return eprintln!("lua compiler: {}", e.lines().next().unwrap_or("")),
+    };
+    eprintln!("lua compiler: {} definitions, {} bytes", g.blocks.lines().count(), g.blocks.len());
+    let (pass, fail) = tests_lua(Projection::Second(&g.blocks));
+    eprintln!("P2 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
+    eprintln!("P2 on AWFY:\n{}", awfy(Projection::Second(&g.blocks), "P2").join("\n"));
 }
