@@ -294,6 +294,16 @@ impl Cx<'_, '_> {
         if self.shapes_on() {
             self.note_shapes(head, vals, v);
         }
+        if let ("eq" | "ne" | "ult", &[x, y]) = (head, vals) {
+            let nil = crate::value::NIL_BITS as i64;
+            if self.known.tags.contains_key(&x) {
+                self.count(|c| &mut c.tag);
+            } else if self.constant(y) == Some(nil) || self.constant(x) == Some(nil) {
+                self.count(|c| &mut c.nil);
+            } else if self.known.shape_word.contains_key(&x) || self.known.shape_word.contains_key(&y) {
+                self.count(|c| &mut c.shape);
+            }
+        }
         let f: Vec<Option<Fact>> = vals.iter().map(|&x| self.fact(x)).collect();
         let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
         let float = |o: Option<Fact>| o.and_then(Fact::kind) == Some(Kind::Float);
