@@ -185,7 +185,7 @@ pub fn raised(vm: &mut Vm, r: &mut Roots, residual: Value) -> Result<Value, Stri
     Ok(r.push(vm, raised))
 }
 
-/// Residual Blocks compiled by the bootstrap compiler and run: their entry function, rooted in `r`.
+/// Residual Blocks compiled by the QuenchCode emitter and run: their entry function, rooted in `r`.
 pub fn load_blocks(vm: &mut Vm, r: &mut Roots, blocks: &str, name: &str) -> Result<Value, String> {
     let proto = boot::bootstrap(vm, blocks.as_bytes(), name)?;
     let f = boot::run(vm, proto)?[0];

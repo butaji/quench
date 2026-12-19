@@ -1,5 +1,5 @@
 //! The projections on lua-interp: Lua programs run as mix(lua-interp, chunk), residual QuenchCode
-//! compiled by the bootstrap compiler.
+//! compiled by the QuenchCode emitter.
 
 use super::*;
 use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
@@ -167,7 +167,7 @@ fn probe_residual() {
     }
 }
 
-/// Runs the QuenchCode QC_PROBE holds through the bootstrap compiler, for debugging.
+/// Runs the QuenchCode QC_PROBE holds through the QuenchCode emitter, for debugging.
 #[test]
 fn probe_qc() {
     if let Ok(src) = std::env::var("QC_PROBE") {

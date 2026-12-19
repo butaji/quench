@@ -45,7 +45,7 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
     Ok((vm, qc))
 }
 
-/// Runs QuenchCode source through the bootstrap compiler: its chunk's value.
+/// Runs QuenchCode source through the QuenchCode emitter: its chunk's value.
 pub fn load_source(vm: &mut Vm, src: &str, name: &str) -> Result<Value, String> {
     let proto = boot::bootstrap(vm, src.as_bytes(), name)?;
     let f = vm.load(Box::new(proto));
@@ -82,7 +82,7 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data compiled by the Block compiler (Rust): the chunk's prototype.
+/// Program data compiled by the QuenchCode compiler: the chunk's prototype.
 pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
     let src = text(vm, program);
     boot::bootstrap(vm, src.as_bytes(), name)

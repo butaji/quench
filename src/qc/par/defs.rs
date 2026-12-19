@@ -6,7 +6,7 @@ use crate::block::{Blocks, Kind, Ref};
 /// No definition of the symbol.
 const NONE: u32 = u32::MAX;
 /// The flag of a definition the QuenchCode compiler (the seed) took, above its form's index;
-/// without it the bootstrap compiler took it.
+/// without it the QuenchCode emitter took it.
 const SEEDED: u32 = 1 << (u32::BITS - 1);
 
 /// The top-level definitions loaded, in load order, and each symbol's last.

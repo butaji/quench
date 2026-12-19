@@ -1,6 +1,6 @@
 //! The vararg views as bytecode reaches them: `(nargs)`, `(get-va i)` and `(va-from i)` compile to
 //! a call of one of these natives with the index (when there is one) and then all the varargs
-//! (`compile/values.rs`). Native code reads the varargs in place instead (`qc-macro/src/values.rs`).
+//! (the QuenchCode emitter's rule). Native code reads the varargs in place instead (`qc-macro/src/values.rs`).
 
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};

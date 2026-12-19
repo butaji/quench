@@ -3,11 +3,11 @@
 ; prototype the chunk compiles to, through the compiler primitives (proto-new, emit, const, child,
 ; upval, note, set-line, patch-d, patch-a, finish, op-code). It returns the prototype's handle.
 ;
-; It is the same compiler as the Rust bootstrap compiler (src/qc/compile), form for form: the same
-; register allocation (locals at the bottom of the frame in declaration order, temporaries above
-; them), the same destinations (a register, nowhere, or the function's return), the same ops,
-; constants, sites, jumps and debug notes. A destination is an integer: a register (0..255), QE-EFFECT
-; or QE-TAIL. A form's arguments are a table, item 1 the first argument.
+; Registers are allocated as Lua's compiler does: locals at the bottom of the frame in declaration
+; order, temporaries above them, released in stack order. Every expression is compiled for a
+; destination (a register, nowhere, or the function's return), and the ops, constants, sites,
+; jumps and debug notes are the same for every chunk the compiler accepts. A destination is an
+; integer: a register (0..255), QE-EFFECT or QE-TAIL. A form's arguments are a table, item 1 the first argument.
 ;
 ; Every global here starts with qe- so no program can name (and clobber) one.
 

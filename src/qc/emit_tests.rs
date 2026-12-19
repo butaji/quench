@@ -1,157 +1,157 @@
-//! The QuenchCode compiler (qc/qc-emit.qc) against the bootstrap Block compiler (src/qc/compile): on
-//! every chunk either compiles, the two prototypes are the same, field for field: the same name,
-//! ops, constants (by value), nested prototypes, upvalue descriptors, lines, notes and names.
+//! The QuenchCode compiler (qc/qc-emit.qc, natively compiled into the binary) is the only compiler
+//! of QuenchCode. Every QuenchCode source of the tree compiles through it, and each stays within
+//! the instruction count frozen when the Rust compiler it replaced was deleted: a ceiling, shrink-only,
+//! never widened (a source that gets bigger is a regression to answer, not a ceiling to raise).
 
-use std::fmt::Debug;
-
-use crate::block::Ref;
 use crate::laws;
 use crate::proto::Proto;
 use crate::qc::boot;
-use crate::qc::compile::{compile_expanded, expand_chunk};
-use crate::qc::mix::lua_cost::{AWFY_DIR, lua_vm, native_compiler, stems};
+use crate::qc::mix::lua_cost::{AWFY_DIR, lua_vm, stems};
 use crate::qc::mix::project;
 use crate::qc::native::STDLIB_FILES;
 use crate::qc::primitives;
-use crate::qc::reader::read_all;
-use crate::qc::residual;
 use crate::vm::Vm;
 
-/// The first position where `a` and `b` differ, described.
-fn first_diff<T: PartialEq + Debug>(what: &str, a: &[T], b: &[T]) -> Option<String> {
-    if a.len() != b.len() {
-        return Some(format!("{what}: {} vs {} entries", a.len(), b.len()));
-    }
-    a.iter().zip(b).position(|(x, y)| x != y).map(|i| format!("{what}[{i}]: {:?} vs {:?}", a[i], b[i]))
+/// The instructions of `p`, its nested prototypes included.
+fn instructions(p: &Proto) -> usize {
+    p.code.len() + p.protos.iter().map(|q| instructions(q)).sum::<usize>()
 }
 
-/// Whether the prototypes `a` (the bootstrap's) and `b` (the QuenchCode compiler's) are the same,
-/// described by the first difference.
-pub fn same(a: &Proto, b: &Proto) -> Result<(), String> {
-    let scalar = [
-        ("name", a.name != b.name),
-        ("source", a.source != b.source),
-        ("params", a.params != b.params),
-        ("vararg", a.vararg != b.vararg),
-        ("regs", a.regs != b.regs),
-        ("sites", a.sites != b.sites),
-        ("names", a.names != b.names),
-    ];
-    if let Some((what, _)) = scalar.iter().find(|(_, differ)| *differ) {
-        return Err(format!("{}: {what} differs ({:?} vs {:?})", a.name, field(a, what), field(b, what)));
-    }
-    let consts: Vec<u64> = a.consts.iter().map(|v| v.0).collect();
-    let consts_b: Vec<u64> = b.consts.iter().map(|v| v.0).collect();
-    let diffs = [
-        first_diff("code", &a.code, &b.code),
-        first_diff("consts", &consts, &consts_b),
-        first_diff("upvals", &a.upvals, &b.upvals),
-        first_diff("lines", &a.lines, &b.lines),
-        first_diff("notes", &a.notes, &b.notes),
-        first_diff("protos", &a.protos.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), &b.protos.iter().map(|p| p.name.clone()).collect::<Vec<_>>()),
-    ];
-    if let Some(d) = diffs.into_iter().flatten().next() {
-        return Err(format!("{}: {d}", a.name));
-    }
-    a.protos.iter().zip(&b.protos).try_for_each(|(x, y)| same(x, y))
+/// The instruction count of each source, frozen at the Rust compiler's output for it
+/// (qc/ and qc/gen/ files, the standard library, and the Lua compiler's residual of each AWFY
+/// program, `awfy/NAME`), captured before that compiler was deleted.
+pub const CEILINGS: &[(&str, usize)] = &[
+    ("qc/lib/prims.qc", 506),
+    ("qc/lib/args.qc", 207),
+    ("qc/lib/math.qc", 571),
+    ("qc/lib/base.qc", 523),
+    ("qc/lib/table.qc", 343),
+    ("qc/lib/string.qc", 334),
+    ("qc/lib/sort.qc", 311),
+    ("qc/algebras.qc", 953),
+    ("qc/block.qc", 272),
+    ("qc/budgets.qc", 35),
+    ("qc/es-collections.qc", 5565),
+    ("qc/es-date.qc", 2344),
+    ("qc/es-intl.qc", 12660),
+    ("qc/es-prim.qc", 2606),
+    ("qc/es-promise.qc", 2294),
+    ("qc/es-re.qc", 6056),
+    ("qc/es-rt.qc", 25419),
+    ("qc/es-temporal.qc", 23159),
+    ("qc/es-typedarray.qc", 8938),
+    ("qc/fold.qc", 515),
+    ("qc/interp-core.qc", 329),
+    ("qc/js-compile.qc", 3012),
+    ("qc/js-fast-rt.qc", 2542),
+    ("qc/js-interp.qc", 15333),
+    ("qc/js-re.qc", 558),
+    ("qc/js-scope.qc", 983),
+    ("qc/lua-interp.qc", 1770),
+    ("qc/mix-arity.qc", 1770),
+    ("qc/mix-bta.qc", 3067),
+    ("qc/mix-cells.qc", 241),
+    ("qc/mix-fold.qc", 784),
+    ("qc/mix-inline.qc", 862),
+    ("qc/mix-memo.qc", 987),
+    ("qc/mix-prelude.qc", 327),
+    ("qc/mix-resolve.qc", 1602),
+    ("qc/mix-spec.qc", 1818),
+    ("qc/mix-values.qc", 320),
+    ("qc/ops-view.qc", 620),
+    ("qc/qc-emit.qc", 5364),
+    ("qc/qc-interp.qc", 1107),
+    ("qc/src-view.qc", 523),
+    ("qc/state.qc", 323),
+    ("qc/unfold-prims.qc", 1490),
+    ("qc/gen/lua-compiler.qc", 16424),
+    ("qc/gen/qc-compiler.qc", 12730),
+    ("awfy/bounce", 1232),
+    ("awfy/cd", 2765),
+    ("awfy/deltablue", 2531),
+    ("awfy/havlak", 2300),
+    ("awfy/json", 2323),
+    ("awfy/list", 220),
+    ("awfy/mandelbrot", 310),
+    ("awfy/nbody", 495),
+    ("awfy/permute", 176),
+    ("awfy/queens", 231),
+    ("awfy/richards", 1014),
+    ("awfy/sieve", 153),
+    ("awfy/storage", 1157),
+    ("awfy/towers", 224),
+];
+
+/// The frozen ceiling of the source `name`, if it has one.
+fn ceiling(name: &str) -> Option<usize> {
+    CEILINGS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
-/// The value of `name` of `p`, shown.
-fn field(p: &Proto, what: &str) -> String {
-    match what {
-        "name" => p.name.clone(),
-        "source" => p.source.clone(),
-        "params" => p.params.to_string(),
-        "vararg" => p.vararg.to_string(),
-        "regs" => p.regs.to_string(),
-        "sites" => p.sites.to_string(),
-        _ => p.names.clone(),
-    }
-}
-
-/// The chunk of forms `forms` (a list in the VM's store), compiled by the bootstrap compiler and by
-/// the QuenchCode one: the same prototype, or both fail.
-pub fn check_forms(vm: &mut Vm, forms: Ref, name: &str) -> Result<(), String> {
-    let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
-    let direct = vm.with_blocks(|vm, b| compile_expanded(vm, b, expanded, name));
-    let emitted = boot::emit_expanded(vm, expanded, name);
-    match (direct, emitted) {
-        (Ok(a), Ok(b)) => same(&a, &b).map_err(|d| format!("{name}: {d}")),
-        (Err(_), Err(_)) => Ok(()),
-        (Ok(_), Err(e)) => Err(format!("{name}: the QuenchCode compiler fails where the bootstrap compiles: {e}")),
-        (Err(e), Ok(_)) => Err(format!("{name}: the bootstrap compiler fails where the QuenchCode one compiles: {e}")),
-    }
-}
-
-/// The QuenchCode text `src`, read into a fresh VM and checked.
-pub fn check_source(src: &str, name: &str) -> Result<(), String> {
+/// The QuenchCode `text`, compiled by the QuenchCode compiler: its instruction count.
+fn compiled(text: &str, name: &str) -> Result<usize, String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    let forms = read_all(&mut vm.blocks, src.as_bytes())?;
     vm.adopt_syms();
-    check_forms(&mut vm, forms, name)
+    let p = boot::bootstrap(&mut vm, text.as_bytes(), name)?;
+    Ok(instructions(&p))
 }
 
-/// The QuenchCode files of `dir` (not its subdirectories), read and checked.
-fn check_dir(dir: &str) -> Result<usize, String> {
-    let mut paths: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
+/// The QuenchCode sources of `dir` (not its subdirectories), by path relative to the crate root.
+fn sources_of(dir: &str) -> Vec<(String, String)> {
+    let mut paths: Vec<_> = std::fs::read_dir(format!("{}/{dir}", env!("CARGO_MANIFEST_DIR"))).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
     paths.sort();
-    for p in &paths {
-        let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
-        check_source(&text, &p.display().to_string())?;
-    }
-    Ok(paths.len())
+    paths.iter().map(|p| (format!("{dir}/{}", p.file_name().unwrap().to_string_lossy()), std::fs::read_to_string(p).unwrap())).collect()
 }
 
-/// The Lua compiler's residual of each AWFY program (the generated compiler's output, as the cost
-/// law measures it), compiled both ways.
-fn check_awfy() -> Result<usize, String> {
-    let names = stems(AWFY_DIR);
-    for name in &names {
-        let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).map_err(|e| e.to_string())?;
-        let mut vm = lua_vm(b"1");
-        vm.rooted(|vm, roots| -> Result<(), String> {
-            let chunk = crate::lua::load::source(vm, &src, name)?;
-            let chunk = roots.push(vm, chunk);
-            let f = native_compiler(vm, roots);
-            let residual = project::generate(vm, roots, f, chunk, "lua")?;
-            let residual = roots.push(vm, residual);
-            let forms = vm.with_blocks(|vm, b| residual::chunk(vm, b, residual));
-            check_forms(vm, forms, name)
-        })?;
-    }
-    Ok(names.len())
+/// The Lua compiler's residual of the AWFY program `name`, compiled by the QuenchCode compiler.
+fn awfy_instructions(name: &str) -> Result<usize, String> {
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).map_err(|e| e.to_string())?;
+    let mut vm = lua_vm(b"1");
+    vm.rooted(|vm, roots| -> Result<usize, String> {
+        let chunk = crate::lua::load::source(vm, &src, name)?;
+        let chunk = roots.push(vm, chunk);
+        let f = crate::lua::load::generator(vm);
+        let residual = project::generate(vm, roots, f, chunk, "lua")?;
+        let residual = roots.push(vm, residual);
+        let mark = vm.blocks.mark();
+        let p = boot::residual(vm, residual, name);
+        vm.blocks.truncate(mark);
+        p.map(|p| instructions(&p))
+    })
 }
 
 laws! {
 
-/// The QuenchCode compiler makes the bootstrap compiler's prototype of every standard library file
-/// (qc/lib/*.qc), byte for byte.
+/// Every QuenchCode source compiles, and no source's prototype has more instructions than its
+/// frozen ceiling (`CEILINGS`): the standard library, qc/ and qc/gen/, the two sources of src/qc,
+/// and the Lua compiler's residual of each AWFY program.
 #[law]
-fn emit_is_bootstrap_on_the_stdlib() {
+fn emit_within_frozen_ceilings() {
+    let mut sources = Vec::new();
     for (path, text) in STDLIB_FILES {
-        check_source(text, path).unwrap_or_else(|e| panic!("{e}"));
+        sources.push((path.to_string(), text.to_string()));
     }
-}
-
-/// The same for every QuenchCode source in qc/ and the two test programs of src/qc.
-#[law]
-fn emit_is_bootstrap_on_the_qc_sources() {
-    let n = check_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/qc")).unwrap_or_else(|e| panic!("{e}"));
-    let g = check_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen")).unwrap_or_else(|e| panic!("{e}"));
-    eprintln!("qc/: {n} sources, qc/gen/: {g}");
+    sources.extend(sources_of("qc"));
+    sources.extend(sources_of("qc/gen"));
     for path in ["src/qc/forms.qc", "src/qc/values.qc"] {
-        let text = std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        check_source(&text, path).unwrap_or_else(|e| panic!("{e}"));
+        sources.push((path.to_string(), std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()));
     }
+    let mut over = Vec::new();
+    for (path, text) in &sources {
+        let n = compiled(text, path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        if ceiling(path).is_some_and(|c| n > c) {
+            over.push(format!("{path} {n} > {}", ceiling(path).unwrap()));
+        }
+    }
+    for name in stems(AWFY_DIR) {
+        let n = awfy_instructions(&name).unwrap_or_else(|e| panic!("awfy/{name}: {e}"));
+        let key = format!("awfy/{name}");
+        if ceiling(&key).is_some_and(|c| n > c) {
+            over.push(format!("{key} {n} > {}", ceiling(&key).unwrap()));
+        }
+    }
+    eprintln!("qc sources: {}, ceilings: {}", sources.len(), CEILINGS.len());
+    assert!(over.is_empty(), "instructions over the frozen ceilings: {}", over.join("; "));
 }
 
-/// The same for the Lua compiler's residual of each AWFY program.
-#[law]
-fn emit_is_bootstrap_on_the_awfy_residuals() {
-    let n = check_awfy().unwrap_or_else(|e| panic!("{e}"));
-    eprintln!("awfy: {n} residuals");
 }
-
-}
-

@@ -183,21 +183,22 @@ impl<'b> Cursor<'b> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::qc::compile::compile_chunk;
+    use crate::qc::boot::bootstrap;
     use crate::qc::disasm::disasm;
-    use crate::qc::heap::ImageHeap;
-    use crate::qc::reader::read_all;
+    use crate::qc::primitives;
+    use crate::vm::Vm;
 
     #[test]
     fn round_trips_through_a_fresh_heap() {
         let src = b"(define (f x) (.. x \"s\")) (define d '(1 (2.5 \"q\") sym #t)) (define big 9007199254740993) (f 1.25)";
-        let (mut heap, mut b) = (ImageHeap::default(), Blocks::default());
-        let forms = read_all(&mut b, src).unwrap();
-        let p = compile_chunk(&mut heap, &mut b, forms, "main").unwrap();
-        let image = write(&mut heap, &b, &p);
-        let (mut fresh, mut fresh_b) = (ImageHeap::default(), Blocks::default());
-        let back = read(&mut fresh, &mut fresh_b, &image).unwrap();
-        assert_eq!(disasm(&mut fresh, &fresh_b, &back), disasm(&mut heap, &b, &p));
-        assert_eq!(write(&mut fresh, &fresh_b, &back), image);
+        let mut vm = Vm::new();
+        primitives::register(&mut vm);
+        let p = bootstrap(&mut vm, src, "main").unwrap();
+        let image = vm.with_blocks(|vm, b| write(vm, b, &p));
+        let mut fresh = Vm::new();
+        primitives::register(&mut fresh);
+        let back = fresh.with_blocks(|vm, b| read(vm, b, &image).unwrap());
+        assert_eq!(fresh.with_blocks(|vm, b| disasm(vm, b, &back)), vm.with_blocks(|vm, b| disasm(vm, b, &p)));
+        assert_eq!(fresh.with_blocks(|vm, b| write(vm, b, &back)), image);
     }
 }

@@ -2,7 +2,7 @@
 //! hands its first value back as the Rust result and leaves all of them in `k.res`
 //! (`rt::Results`), which the consumers of all values (`call*`, `return*`, `list*`,
 //! `let-values`, `set-values!`) read at once. The semantics are the bytecode compiler's
-//! (`compile/values.rs`): only the last operand of a starred form passes all its values.
+//! (the QuenchCode emitter's rule): only the last operand of a starred form passes all its values.
 
 use crate::block::Ref;
 use crate::emit::{Emit, R, VARARGS};
