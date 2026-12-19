@@ -49,6 +49,7 @@ macro_rules! for_primitives {
             "assoc" assoc,
             "conj" conj,
             "copy" copy,
+            "slice" slice,
             "hash36" hash36,
             "code" code,
             "table-new" table_new,
@@ -375,6 +376,20 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
         return Ok(t);
     }
     Ok(Value::ptr(TAG_TABLE, vm.heap.table_copy(t.as_ptr())))
+}
+
+/// `(slice x i j)`: a new table of the items i to j of `x` (a table or a Block), read as `get`
+/// reads them: nil past its items, so the table holds j - i + 1 slots, its nils among them.
+pub fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let x = arg(a, 0);
+    let (i, j) = (int(vm, a, 1)?, int(vm, a, 2)?);
+    let n = (j - i + 1).max(0) as usize;
+    let out = vm.heap.table_value(n, 0);
+    for k in 0..n {
+        let v = vm.index_value(x, Value::int(i + k as i64))?;
+        vm.set(out, Value::int(k as i64 + 1), v)?;
+    }
+    Ok(out)
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.

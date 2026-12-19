@@ -125,13 +125,7 @@
 ; The items of x from i to the last (x a node or a table).
 (define (qe-from x i) (qe-range x i (len x)))
 ; The items of x from i to j.
-(define (qe-range x i j)
-  (let ((out (table)) (k 1) (n i))
-    (while (<= n j)
-      (put! out k (get x n))
-      (set! k (+ k 1))
-      (set! n (+ n 1)))
-    out))
+(define (qe-range x i j) (slice x i j))
 ; Whether a form is (quote x).
 (define (qe-quote? x) (and (qe-head? x "quote") (= (len x) 2)))
 ; The string a form quotes (`'s`, `"s"`), or #f.
