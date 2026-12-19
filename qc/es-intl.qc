@@ -1502,15 +1502,18 @@
 
     ; ---- Intl.PluralRules ----
     (let ((pr-proto (es-obj-new-proto obj-proto))
+          (pr-cats (intl-tbl-from-pairs "ar:zero_one_two_few_many_other es:one_many_other fr:one_many_other gv:one_two_few_many_other ko:other sl:one_two_few_other"))
           (pr-pairs (intl-words "locale:[[Locale]] type:[[Type]] notation:[[Notation]] minimumIntegerDigits:[[MinInt]] minimumFractionDigits:[[MinFrac]] maximumFractionDigits:[[MaxFrac]]")))
       (es-def-method pr-proto "select"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
-          (let ((n (es-to-num (es-arg args 0))) (loc (rawget this "[[Locale]]")) (t (rawget this "[[Type]]")))
-            (cond ((= n 1) "one")
-                  ((and (= t "cardinal") (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "es")
-                        (>= n 1000000) (= (es-mod n 1000000) 0)) "many")
-                  (else "other")))) 1)
+          (let ((n (es-to-num (es-arg args 0))) (loc (rawget this "[[Locale]]")) (t (rawget this "[[Type]]")) (notat (rawget this "[[Notation]]")))
+            (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
+              (cond ((= n 1) "one")
+                    ((and (= t "cardinal") (= l2 "fr") (>= n 0) (< n 2)) "one")
+                    ((and (= t "cardinal") (or (= l2 "es") (= l2 "fr")) (>= n 1000000)
+                          (or (= notat "compact") (= (es-mod n 1000000) 0))) "many")
+                    (else "other"))))) 1)
       (es-def-method pr-proto "selectRange"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
@@ -1526,10 +1529,9 @@
             (if (= (rawget this "[[Notation]]") "compact")
                 (rawset o "compactDisplay" (rawget this "[[CompactDisplay]]")))
             (rawset o "pluralCategories"
-              (intl-words (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
-                            (cond ((= l2 "ar") "zero one two few many other")
-                                  ((and (= l2 "es") (= (rawget this "[[Type]]") "cardinal")) "one many other")
-                                  (else "one other")))))
+              (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
+                (let ((cs (if (= (rawget this "[[Type]]") "cardinal") (rawget pr-cats l2) ES-NIL)))
+                  (if (es-nil? cs) (intl-words "one other") (es-arr-from-raw-tbl (js-str-split cs "_"))))))
             o)) 0)
       (intl-def-svc intl "PluralRules" pr-proto
         (fn (this args)
@@ -1548,6 +1550,7 @@
             (intl-get-int-opt opts "roundingIncrement" 1 5000 1)
             (intl-get-str-opt opts "roundingMode" nil "halfExpand")
             (intl-get-str-opt opts "roundingPriority" (intl-words "auto morePrecision lessPrecision") "auto")
+            (intl-get-str-opt opts "trailingZeroDisplay" (intl-words "auto stripIfInteger") "auto")
             this)) 0))
 
     ; ---- Intl.ListFormat ----
