@@ -66,6 +66,16 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-bytes-f64", js_bytes_f64),
     ("js-f32-byte", js_f32_byte),
     ("js-bytes-f32", js_bytes_f32),
+    ("js-f16-byte", js_f16_byte),
+    ("js-bytes-f16", js_bytes_f16),
+    ("js-f16-bits", js_f16_bits),
+    ("js-bits-f16", js_bits_f16),
+    ("js-f16-round", js_f16_round),
+    ("js-math-expm1", js_math_expm1),
+    ("js-math-log1p", js_math_log1p),
+    ("js-math-cbrt", js_math_cbrt),
+    ("js-json-escape-str", js_json_escape_str),
+    ("js-re-prop-match", js_re_prop_match),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -239,7 +249,7 @@ fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_start_matches(is_es_ws);
     let (neg, s) = if let Some(r) = s.strip_prefix('-') {
         (true, r)
     } else if let Some(r) = s.strip_prefix('+') {
@@ -295,7 +305,7 @@ fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_parse_float(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_start_matches(is_es_ws);
     if s.starts_with("Infinity") || s.starts_with("+Infinity") {
         return ret1(vm, a, Value::float(f64::INFINITY));
     }
@@ -408,7 +418,7 @@ fn js_str_from_char_code(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let mut out = String::new();
     for i in 0..a.n {
         let n = farg(vm, a, i);
-        let u = if n.is_finite() { (n.trunc() as i64) as u16 } else { 0 };
+        let u = if n.is_finite() { n.trunc().rem_euclid(65536.0) as u16 } else { 0 };
         if let Some(c) = char::from_u32(u as u32) {
             out.push(c);
         } else {
@@ -495,29 +505,23 @@ fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_slice(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let units = utf16_units(&s);
-    let len = units.len() as isize;
+    let len = units.len() as f64;
     let st = farg(vm, a, 1);
-    let start = if st.is_nan() {
-        0
-    } else {
-        let t = st.trunc() as isize;
-        if t < 0 { (len + t).max(0) } else { t.min(len) }
+    let start = {
+        let t = if st.is_nan() { 0.0 } else { st.trunc() };
+        if t < 0.0 { (len + t).max(0.0) as usize } else { t.min(len) as usize }
     };
     let end = if a.n < 3 {
-        len
+        units.len()
     } else {
         let en = farg(vm, a, 2);
-        if en.is_nan() {
-            0
-        } else {
-            let t = en.trunc() as isize;
-            if t < 0 { (len + t).max(0) } else { t.min(len) }
-        }
+        let t = if en.is_nan() { 0.0 } else { en.trunc() };
+        if t < 0.0 { (len + t).max(0.0) as usize } else { t.min(len) as usize }
     };
     let out = if start >= end {
         String::new()
     } else {
-        String::from_utf16_lossy(&units[start as usize..end as usize])
+        String::from_utf16_lossy(&units[start..end])
     };
     let sv = vm.string(out.as_bytes());
     ret1(vm, a, sv)
@@ -536,7 +540,24 @@ fn js_str_to_upper(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn is_es_ws(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
+    matches!(
+        c,
+        '\u{0009}'
+            | '\u{000A}'
+            | '\u{000B}'
+            | '\u{000C}'
+            | '\u{000D}'
+            | '\u{0020}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+            | '\u{FEFF}'
+    )
 }
 
 fn js_str_trim(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -597,13 +618,17 @@ fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let n = farg(vm, a, 1);
-    if n < 0.0 || n.is_infinite() {
+    if n.is_infinite() {
         return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
-    let count = if n.is_nan() { 0 } else { n.trunc() as usize };
-    if count > 10_000_000 {
+    let t = if n.is_nan() { 0.0 } else { n.trunc() };
+    if t < 0.0 {
         return Err(js_err(vm, "RangeError", "Invalid count value"));
     }
+    if t > 10_000_000.0 {
+        return Err(js_err(vm, "RangeError", "Invalid count value"));
+    }
+    let count = t as usize;
     let out = s.repeat(count);
     let sv = vm.string(out.as_bytes());
     ret1(vm, a, sv)
@@ -612,13 +637,29 @@ fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_starts_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let p = sarg(vm, a, 1);
-    ret1(vm, a, Value::bool(s.starts_with(&p)))
+    if a.n < 3 {
+        return ret1(vm, a, Value::bool(s.starts_with(&p)));
+    }
+    let units = utf16_units(&s);
+    let punits = utf16_units(&p);
+    let pv = farg(vm, a, 2);
+    let pos = if pv.is_nan() { 0 } else { pv.trunc().max(0.0).min(units.len() as f64) as usize };
+    let ok = pos + punits.len() <= units.len() && units[pos..pos + punits.len()] == punits[..];
+    ret1(vm, a, Value::bool(ok))
 }
 
 fn js_str_ends_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let p = sarg(vm, a, 1);
-    ret1(vm, a, Value::bool(s.ends_with(&p)))
+    if a.n < 3 {
+        return ret1(vm, a, Value::bool(s.ends_with(&p)));
+    }
+    let units = utf16_units(&s);
+    let punits = utf16_units(&p);
+    let ev = farg(vm, a, 2);
+    let end = if ev.is_nan() { 0 } else { ev.trunc().max(0.0).min(units.len() as f64) as usize };
+    let ok = punits.len() <= end && units[end - punits.len()..end] == punits[..];
+    ret1(vm, a, Value::bool(ok))
 }
 
 fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
@@ -706,10 +747,11 @@ fn js_float_is_neg_zero(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     ret1(vm, a, Value::bool(f == 0.0 && f.is_sign_negative()))
 }
 
-// Minimal recursive-descent JSON parser returning tagged tables for es-rt.qc.
+// Strict RFC 8259 / ECMA-262 recursive-descent JSON parser returning tagged tables for es-rt.qc.
 struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> JsonParser<'a> {
@@ -717,6 +759,14 @@ impl<'a> JsonParser<'a> {
         while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
             self.pos += 1;
         }
+    }
+
+    fn parse_u16_hex(&mut self) -> Result<u32, &'static str> {
+        let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
+        let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
+        let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
+        self.pos += 4;
+        Ok(cp)
     }
 
     fn parse_str(&mut self) -> Result<String, &'static str> {
@@ -743,11 +793,23 @@ impl<'a> JsonParser<'a> {
                         b'r' => out.push('\r'),
                         b't' => out.push('\t'),
                         b'u' => {
-                            let hex = self.bytes.get(self.pos..self.pos + 4).ok_or("SyntaxError: bad unicode escape")?;
-                            let hs = std::str::from_utf8(hex).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            let cp = u32::from_str_radix(hs, 16).map_err(|_| "SyntaxError: bad unicode escape")?;
-                            self.pos += 4;
-                            out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            let cp = self.parse_u16_hex()?;
+                            if (0xD800..=0xDBFF).contains(&cp)
+                                && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                            {
+                                let save = self.pos;
+                                self.pos += 2;
+                                let lo = self.parse_u16_hex()?;
+                                if (0xDC00..=0xDFFF).contains(&lo) {
+                                    let full = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                                    out.push(char::from_u32(full).unwrap_or('\u{fffd}'));
+                                } else {
+                                    self.pos = save;
+                                    out.push('\u{fffd}');
+                                }
+                            } else {
+                                out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                            }
                         }
                         _ => return Err("SyntaxError: invalid escape"),
                     }
@@ -767,6 +829,9 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_val(&mut self, vm: &mut Vm, obj_new: Value, arr_new: Value, null_v: Value) -> Result<Value, &'static str> {
+        if self.depth > 512 {
+            return Err("SyntaxError: JSON nesting too deep");
+        }
         self.skip_ws();
         let &b = self.bytes.get(self.pos).ok_or("SyntaxError: unexpected end of JSON input")?;
         match b {
@@ -788,6 +853,7 @@ impl<'a> JsonParser<'a> {
             }
             b'[' => {
                 self.pos += 1;
+                self.depth += 1;
                 let arr = vm.call(arr_new, &[]).map_err(|_| "SyntaxError: arr alloc")?[0];
                 vm.registry.push(arr);
                 let res = (|| -> Result<Value, &'static str> {
@@ -816,10 +882,12 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'{' => {
                 self.pos += 1;
+                self.depth += 1;
                 let obj = vm.call(obj_new, &[]).map_err(|_| "SyntaxError: obj alloc")?[0];
                 vm.registry.push(obj);
                 let res = (|| -> Result<Value, &'static str> {
@@ -851,6 +919,7 @@ impl<'a> JsonParser<'a> {
                     }
                 })();
                 vm.registry.pop();
+                self.depth -= 1;
                 res
             }
             b'-' | b'0'..=b'9' => {
@@ -858,13 +927,29 @@ impl<'a> JsonParser<'a> {
                 if self.bytes[self.pos] == b'-' {
                     self.pos += 1;
                 }
-                while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
-                    self.pos += 1;
+                match self.bytes.get(self.pos) {
+                    Some(b'0') => {
+                        self.pos += 1;
+                        if matches!(self.bytes.get(self.pos), Some(b'0'..=b'9')) {
+                            return Err("SyntaxError: unexpected leading zero in JSON number");
+                        }
+                    }
+                    Some(b'1'..=b'9') => {
+                        self.pos += 1;
+                        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                            self.pos += 1;
+                        }
+                    }
+                    _ => return Err("SyntaxError: bad number"),
                 }
                 if self.bytes.get(self.pos) == Some(&b'.') {
                     self.pos += 1;
+                    let fstart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == fstart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
@@ -872,13 +957,17 @@ impl<'a> JsonParser<'a> {
                     if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
                         self.pos += 1;
                     }
+                    let estart = self.pos;
                     while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
                         self.pos += 1;
+                    }
+                    if self.pos == estart {
+                        return Err("SyntaxError: bad number");
                     }
                 }
                 let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "SyntaxError: bad number")?;
                 let n = s.parse::<f64>().map_err(|_| "SyntaxError: bad number")?;
-                if n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
+                if n.is_finite() && n.fract() == 0.0 && n.abs() < (i64::MAX as f64) && !(n == 0.0 && s.starts_with('-')) {
                     Ok(vm.int(n as i64))
                 } else {
                     Ok(Value::float(n))
@@ -894,7 +983,7 @@ fn js_json_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let obj_new = vm.get_global("es-obj-new");
     let arr_new = vm.get_global("es-arr-new");
     let null_v = vm.get_global("ES-NULL");
-    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0 };
+    let mut p = JsonParser { bytes: s.as_bytes(), pos: 0, depth: 0 };
     match p.parse_val(vm, obj_new, arr_new, null_v) {
         Ok(v) => {
             p.skip_ws();
@@ -1139,7 +1228,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_str_to_num(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_matches(is_es_ws);
     if s.is_empty() {
         let z = vm.int(0);
         return ret1(vm, a, z);
@@ -1254,4 +1343,407 @@ fn js_bytes_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     }
     let f = if le { f32::from_le_bytes(bytes) } else { f32::from_be_bytes(bytes) };
     ret1(vm, a, Value::float(f as f64))
+}
+
+fn f64_to_f16_bits(f: f64) -> u16 {
+    let bits = f.to_bits();
+    let sign = ((bits >> 48) & 0x8000) as u16;
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    let mant = bits & 0x000f_ffff_ffff_ffff;
+
+    if exp == 0x7ff {
+        return if mant != 0 { sign | 0x7e00 } else { sign | 0x7c00 };
+    }
+    let unb = exp - 1023;
+    if unb > 15 {
+        return sign | 0x7c00;
+    }
+    if unb < -25 {
+        return sign;
+    }
+    if unb >= -14 {
+        let h_exp = ((unb + 15) as u16) << 10;
+        let q = (mant >> 42) as u16;
+        let rem = mant & ((1u64 << 42) - 1);
+        let half = 1u64 << 41;
+        let round_up = rem > half || (rem == half && (q & 1) != 0);
+        return sign | (h_exp + q + u16::from(round_up));
+    }
+    // Subnormal: -25 <= unb <= -15
+    let full = mant | (1u64 << 52);
+    let shift = (28 - unb) as u32;
+    let q = (full >> shift) as u16;
+    let mask = (1u64 << shift) - 1;
+    let rem = full & mask;
+    let half = 1u64 << (shift - 1);
+    let round_up = rem > half || (rem == half && (q & 1) != 0);
+    sign | (q + u16::from(round_up))
+}
+
+fn f16_bits_to_f64(bits: u16) -> f64 {
+    let sign = if (bits & 0x8000) != 0 { -1.0 } else { 1.0 };
+    let exp = (bits >> 10) & 0x1f;
+    let mant = bits & 0x03ff;
+    if exp == 0x1f {
+        return if mant != 0 { f64::NAN } else { sign * f64::INFINITY };
+    }
+    if exp == 0 {
+        if mant == 0 {
+            return if (bits & 0x8000) != 0 { -0.0 } else { 0.0 };
+        }
+        return sign * (f64::from(mant)) * f64::from_bits(0x3e70_0000_0000_0000); // 2^-24
+    }
+    let f_exp = ((u64::from(exp) + 1023 - 15) << 52) | (u64::from(mant) << 42);
+    let s_bit = if (bits & 0x8000) != 0 { 1u64 << 63 } else { 0 };
+    f64::from_bits(s_bit | f_exp)
+}
+
+fn js_f16_byte(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let idx = (farg(vm, a, 1) as usize).min(1);
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bytes = if le { bits.to_le_bytes() } else { bits.to_be_bytes() };
+    let v = vm.int(bytes[idx] as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bytes_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let b0 = (farg(vm, a, 0) as i64 & 0xFF) as u8;
+    let b1 = (farg(vm, a, 1) as i64 & 0xFF) as u8;
+    let le = vm.arg(a, 2) == Value::TRUE;
+    let bits = if le { u16::from_le_bytes([b0, b1]) } else { u16::from_be_bytes([b0, b1]) };
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_bits(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    let v = vm.int(bits as i64);
+    ret1(vm, a, v)
+}
+
+fn js_bits_f16(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = (farg(vm, a, 0) as i64 & 0xFFFF) as u16;
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_f16_round(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let bits = f64_to_f16_bits(farg(vm, a, 0));
+    ret1(vm, a, Value::float(f16_bits_to_f64(bits)))
+}
+
+fn js_math_expm1(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).exp_m1()))
+}
+
+fn js_math_log1p(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).ln_1p()))
+}
+
+fn js_math_cbrt(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    ret1(vm, a, Value::float(farg(vm, a, 0).cbrt()))
+}
+
+fn js_json_escape_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = sarg(vm, a, 0);
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{0009}' => out.push_str("\\t"),
+            '\u{000A}' => out.push_str("\\n"),
+            '\u{000C}' => out.push_str("\\f"),
+            '\u{000D}' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    let sv = vm.string(out.as_bytes());
+    ret1(vm, a, sv)
+}
+
+#[inline]
+fn in_cp_ranges(cp: u32, ranges: &[(u32, u32)]) -> bool {
+    ranges
+        .binary_search_by(|&(lo, hi)| {
+            if cp < lo {
+                std::cmp::Ordering::Greater
+            } else if cp > hi {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+#[inline]
+fn is_nonchar_cp(cp: u32) -> bool {
+    (0xFDD0..=0xFDEF).contains(&cp) || (cp & 0xFFFE) == 0xFFFE
+}
+
+const ZS_RANGES: &[(u32, u32)] = &[
+    (0x0020, 0x0020), (0x00A0, 0x00A0), (0x1680, 0x1680), (0x2000, 0x200A),
+    (0x202F, 0x202F), (0x205F, 0x205F), (0x3000, 0x3000),
+];
+
+const MARK_RANGES: &[(u32, u32)] = &[
+    (0x0300, 0x036F), (0x0483, 0x0489), (0x0591, 0x05BD), (0x05BF, 0x05BF),
+    (0x05C1, 0x05C2), (0x05C4, 0x05C5), (0x05C7, 0x05C7), (0x0610, 0x061A),
+    (0x064B, 0x065F), (0x0670, 0x0670), (0x0900, 0x0903), (0x093A, 0x094F),
+    (0x0951, 0x0957), (0x0962, 0x0963), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF),
+    (0x20D0, 0x20FF), (0x302A, 0x302F), (0x3099, 0x309A), (0xFE00, 0xFE0F),
+    (0xFE20, 0xFE2F), (0xE0100, 0xE01EF),
+];
+
+const CF_RANGES: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD),
+    (0x070F, 0x070F), (0x0890, 0x0891), (0x08E2, 0x08E2), (0x180E, 0x180E),
+    (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD),
+    (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+];
+
+const BIDI_CONTROL_RANGES: &[(u32, u32)] = &[
+    (0x061C, 0x061C), (0x200E, 0x200F), (0x202A, 0x202E), (0x2066, 0x2069),
+];
+
+const DASH_RANGES: &[(u32, u32)] = &[
+    (0x002D, 0x002D), (0x058A, 0x058A), (0x05BE, 0x05BE), (0x1400, 0x1400),
+    (0x1806, 0x1806), (0x2010, 0x2015), (0x2E17, 0x2E17), (0x2E1A, 0x2E1A),
+    (0x2E3A, 0x2E3B), (0x2E40, 0x2E40), (0x301C, 0x301C), (0x3030, 0x3030),
+    (0x30A0, 0x30A0), (0xFE31, 0xFE32), (0xFE58, 0xFE58), (0xFE63, 0xFE63),
+    (0xFF0D, 0xFF0D),
+];
+
+const QMARK_RANGES: &[(u32, u32)] = &[
+    (0x0022, 0x0022), (0x0027, 0x0027), (0x00AB, 0x00AB), (0x00BB, 0x00BB),
+    (0x2018, 0x201F), (0x2039, 0x203A), (0x2E42, 0x2E42), (0x300C, 0x300F),
+    (0x301D, 0x301F), (0xFE41, 0xFE44), (0xFF02, 0xFF02), (0xFF07, 0xFF07),
+    (0xFF62, 0xFF63),
+];
+
+const PUNCT_RANGES: &[(u32, u32)] = &[
+    (0x0021, 0x0023), (0x0025, 0x002A), (0x002C, 0x002F), (0x003A, 0x003B),
+    (0x003F, 0x0040), (0x005B, 0x005D), (0x005F, 0x005F), (0x007B, 0x007B),
+    (0x007D, 0x007D), (0x00A1, 0x00A1), (0x00A7, 0x00A7), (0x00AB, 0x00AB),
+    (0x00B6, 0x00B7), (0x00BB, 0x00BB), (0x00BF, 0x00BF), (0x2010, 0x2027),
+    (0x2030, 0x205E), (0x3001, 0x3003), (0x3008, 0x3011), (0x3014, 0x301F),
+    (0x3030, 0x3030), (0x303D, 0x303D), (0x30A0, 0x30A0), (0x30FB, 0x30FB),
+    (0xFE10, 0xFE19), (0xFE30, 0xFE52), (0xFE54, 0xFE61), (0xFE63, 0xFE63),
+    (0xFE68, 0xFE68), (0xFE6A, 0xFE6B), (0xFF01, 0xFF03), (0xFF05, 0xFF0A),
+    (0xFF0C, 0xFF0F), (0xFF1A, 0xFF1B), (0xFF1F, 0xFF20), (0xFF3B, 0xFF3D),
+    (0xFF3F, 0xFF3F), (0xFF5B, 0xFF5B), (0xFF5D, 0xFF5D), (0xFF5F, 0xFF65),
+];
+
+const SYM_RANGES: &[(u32, u32)] = &[
+    (0x0024, 0x0024), (0x002B, 0x002B), (0x003C, 0x003E), (0x005E, 0x005E),
+    (0x0060, 0x0060), (0x007C, 0x007C), (0x007E, 0x007E), (0x00A2, 0x00A6),
+    (0x00A8, 0x00A9), (0x00AC, 0x00AC), (0x00AE, 0x00B1), (0x00B4, 0x00B4),
+    (0x00B8, 0x00B8), (0x00D7, 0x00D7), (0x00F7, 0x00F7), (0x20A0, 0x20CF),
+    (0x2190, 0x2BFF), (0x1F000, 0x1FAFF),
+];
+
+const PAT_WS_RANGES: &[(u32, u32)] = &[
+    (0x0009, 0x000D), (0x0020, 0x0020), (0x0085, 0x0085), (0x200E, 0x200F),
+    (0x2028, 0x2029),
+];
+
+const LOE_RANGES: &[(u32, u32)] = &[
+    (0x0E40, 0x0E44), (0x0EC0, 0x0EC4), (0x19B5, 0x19B7), (0x19BA, 0x19BA),
+    (0xAAB5, 0xAAB6), (0xAAB9, 0xAAB9), (0xAABB, 0xAABC),
+];
+
+const TITLE_RANGES: &[(u32, u32)] = &[
+    (0x01C5, 0x01C5), (0x01C8, 0x01C8), (0x01CB, 0x01CB), (0x01F2, 0x01F2),
+    (0x1F88, 0x1F8F), (0x1F98, 0x1F9F), (0x1FA8, 0x1FAF), (0x1FBC, 0x1FBC),
+    (0x1FCC, 0x1FCC), (0x1FFC, 0x1FFC),
+];
+
+const LATIN_RANGES: &[(u32, u32)] = &[
+    (0x0041, 0x005A), (0x0061, 0x007A), (0x00AA, 0x00AA), (0x00BA, 0x00BA),
+    (0x00C0, 0x00D6), (0x00D8, 0x00F6), (0x00F8, 0x02B8), (0x02E0, 0x02E4),
+    (0x1D00, 0x1D25), (0x1D2C, 0x1D5C), (0x1D62, 0x1D65), (0x1D6B, 0x1D77),
+    (0x1D79, 0x1DBE), (0x1E00, 0x1EFF), (0x2071, 0x2071), (0x207F, 0x207F),
+    (0x2090, 0x209C), (0x212A, 0x212B), (0x2132, 0x2132), (0x214E, 0x214E),
+    (0x2160, 0x2188), (0x2C60, 0x2C7F), (0xA722, 0xA787), (0xA78B, 0xA7CA),
+    (0xA7D0, 0xA7D1), (0xA7D3, 0xA7D3), (0xA7D5, 0xA7D9), (0xA7F2, 0xA7FF),
+    (0xAB30, 0xAB5A), (0xAB5C, 0xAB64), (0xAB66, 0xAB69), (0xFB00, 0xFB06),
+    (0xFF21, 0xFF3A), (0xFF41, 0xFF5A),
+];
+
+const GREEK_RANGES: &[(u32, u32)] = &[
+    (0x0370, 0x0373), (0x0375, 0x0377), (0x037A, 0x037D), (0x037F, 0x037F),
+    (0x0384, 0x0384), (0x0386, 0x0386), (0x0388, 0x038A), (0x038C, 0x038C),
+    (0x038E, 0x03A1), (0x03A3, 0x03E1), (0x03F0, 0x03FF), (0x1D26, 0x1D2A),
+    (0x1D5D, 0x1D61), (0x1D66, 0x1D6A), (0x1DBF, 0x1DBF), (0x1F00, 0x1F15),
+    (0x1F18, 0x1F1D), (0x1F20, 0x1F45), (0x1F48, 0x1F4D), (0x1F50, 0x1F57),
+    (0x1F59, 0x1F59), (0x1F5B, 0x1F5B), (0x1F5D, 0x1F5D), (0x1F5F, 0x1F7D),
+    (0x1F80, 0x1FB4), (0x1FB6, 0x1FC4), (0x1FC6, 0x1FD3), (0x1FD6, 0x1FDB),
+    (0x1FDD, 0x1FEF), (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFE), (0x2126, 0x2126),
+    (0xAB65, 0xAB65), (0x10140, 0x1018E), (0x101A0, 0x101A0), (0x1D200, 0x1D245),
+];
+
+const CYRILLIC_RANGES: &[(u32, u32)] = &[
+    (0x0400, 0x0484), (0x0487, 0x052F), (0x1C80, 0x1C88), (0x1D2B, 0x1D2B),
+    (0x1D78, 0x1D78), (0x2DE0, 0x2DFF), (0xA640, 0xA69F), (0xFE2E, 0xFE2F),
+];
+
+const HAN_RANGES: &[(u32, u32)] = &[
+    (0x2E80, 0x2E99), (0x2E9B, 0x2EF3), (0x2F00, 0x2FD5), (0x3005, 0x3005),
+    (0x3007, 0x3007), (0x3021, 0x3029), (0x3038, 0x303B), (0x3400, 0x4DBF),
+    (0x4E00, 0x9FFF), (0xF900, 0xFA6D), (0xFA70, 0xFAD9), (0x20000, 0x2A6DF),
+    (0x2A700, 0x2B81D), (0x2B820, 0x2CEAD), (0x2CEB0, 0x2EBE0), (0x2EBF0, 0x2EE5D),
+    (0x2F800, 0x2FA1D), (0x30000, 0x3134A), (0x31350, 0x323AF),
+];
+
+const HIRAGANA_RANGES: &[(u32, u32)] = &[
+    (0x3041, 0x3096), (0x309D, 0x309F), (0x1B001, 0x1B11F), (0x1B132, 0x1B132),
+    (0x1B150, 0x1B152), (0x1F200, 0x1F200),
+];
+
+const KATAKANA_RANGES: &[(u32, u32)] = &[
+    (0x30A1, 0x30FA), (0x30FD, 0x30FF), (0x31F0, 0x31FF), (0x32D0, 0x32FE),
+    (0x3300, 0x3357), (0xFF66, 0xFF6F), (0xFF71, 0xFF9D), (0x1AFF0, 0x1AFF3),
+    (0x1AFF5, 0x1AFFB), (0x1AFFD, 0x1AFFE), (0x1B000, 0x1B000), (0x1B120, 0x1B122),
+    (0x1B155, 0x1B155), (0x1B164, 0x1B167),
+];
+
+const ARABIC_RANGES: &[(u32, u32)] = &[
+    (0x0600, 0x0604), (0x0606, 0x060B), (0x060D, 0x061A), (0x061C, 0x061E),
+    (0x0620, 0x063F), (0x0641, 0x064A), (0x0656, 0x066F), (0x0671, 0x06DC),
+    (0x06DE, 0x06FF), (0x0750, 0x077F), (0x0870, 0x0891), (0x0898, 0x08E1),
+    (0x08E3, 0x08FF), (0xFB50, 0xFD3D), (0xFD40, 0xFDCF), (0xFDF0, 0xFDFF),
+    (0xFE70, 0xFE74), (0xFE76, 0xFEFC), (0x10EC2, 0x10EC4), (0x10EFC, 0x10EFF),
+    (0x1EE00, 0x1EEFF),
+];
+
+const HEBREW_RANGES: &[(u32, u32)] = &[
+    (0x0591, 0x05C7), (0x05D0, 0x05EA), (0x05EF, 0x05F4), (0xFB1D, 0xFB36),
+    (0xFB38, 0xFB3C), (0xFB3E, 0xFB3E), (0xFB40, 0xFB41), (0xFB43, 0xFB44),
+    (0xFB46, 0xFB4F),
+];
+
+const DEVANAGARI_RANGES: &[(u32, u32)] = &[
+    (0x0900, 0x0950), (0x0955, 0x0963), (0x0966, 0x097F), (0xA8E0, 0xA8FF),
+    (0x11B00, 0x11B09),
+];
+
+const HANGUL_RANGES: &[(u32, u32)] = &[
+    (0x1100, 0x11FF), (0x302E, 0x302F), (0x3131, 0x318E), (0x3200, 0x321E),
+    (0x3260, 0x327E), (0xA960, 0xA97C), (0xAC00, 0xD7A3), (0xD7B0, 0xD7C6),
+    (0xD7CB, 0xD7FB), (0xFFA0, 0xFFDC),
+];
+
+fn re_script_match(val: &str, cp: u32) -> bool {
+    match val {
+        "Latin" | "Latn" => in_cp_ranges(cp, LATIN_RANGES),
+        "Greek" | "Grek" => in_cp_ranges(cp, GREEK_RANGES),
+        "Cyrillic" | "Cyrl" => in_cp_ranges(cp, CYRILLIC_RANGES),
+        "Han" | "Hani" => in_cp_ranges(cp, HAN_RANGES),
+        "Hiragana" | "Hira" => in_cp_ranges(cp, HIRAGANA_RANGES),
+        "Katakana" | "Kana" => in_cp_ranges(cp, KATAKANA_RANGES),
+        "Arabic" | "Arab" => in_cp_ranges(cp, ARABIC_RANGES),
+        "Hebrew" | "Hebr" => in_cp_ranges(cp, HEBREW_RANGES),
+        "Devanagari" | "Deva" => in_cp_ranges(cp, DEVANAGARI_RANGES),
+        "Hangul" | "Hang" => in_cp_ranges(cp, HANGUL_RANGES),
+        "Inherited" | "Zinh" | "Qaai" => in_cp_ranges(cp, &[(0x0300, 0x036F), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF), (0x20D0, 0x20FF), (0xFE00, 0xFE0F), (0xFE20, 0xFE2F), (0xE0100, 0xE01EF)]),
+        "Common" | "Zyyy" => {
+            !in_cp_ranges(cp, LATIN_RANGES)
+                && !in_cp_ranges(cp, GREEK_RANGES)
+                && !in_cp_ranges(cp, CYRILLIC_RANGES)
+                && !in_cp_ranges(cp, HAN_RANGES)
+                && !in_cp_ranges(cp, HIRAGANA_RANGES)
+                && !in_cp_ranges(cp, KATAKANA_RANGES)
+                && !in_cp_ranges(cp, ARABIC_RANGES)
+                && !in_cp_ranges(cp, HEBREW_RANGES)
+                && !in_cp_ranges(cp, DEVANAGARI_RANGES)
+                && !in_cp_ranges(cp, HANGUL_RANGES)
+                && cp <= 0x10FFFF
+                && !(0xD800..=0xDFFF).contains(&cp)
+        }
+        _ => false,
+    }
+}
+
+fn re_prop_match(name: &str, val: &str, cp: u32) -> bool {
+    if matches!(name, "Script" | "sc" | "Script_Extensions" | "scx") {
+        return re_script_match(val, cp);
+    }
+    let key = if val.is_empty() { name } else { val };
+    let ch = char::from_u32(cp);
+    match key {
+        "ASCII" => cp <= 0x7F,
+        "ASCII_Hex_Digit" | "AHex" => matches!(cp, 0x30..=0x39 | 0x41..=0x46 | 0x61..=0x66),
+        "Hex_Digit" | "Hex" => matches!(cp, 0x30..=0x39 | 0x41..=0x46 | 0x61..=0x66 | 0xFF10..=0xFF19 | 0xFF21..=0xFF26 | 0xFF41..=0xFF46),
+        "Any" => cp <= 0x10FFFF,
+        "Assigned" => cp <= 0x10FFFF && !is_nonchar_cp(cp) && !(0xD800..=0xDFFF).contains(&cp),
+        "Unassigned" | "Cn" => is_nonchar_cp(cp),
+        "Noncharacter_Code_Point" | "NChar" => is_nonchar_cp(cp),
+        "Bidi_Control" | "Bidi_C" => in_cp_ranges(cp, BIDI_CONTROL_RANGES),
+        "Join_Control" | "Join_C" => cp == 0x200C || cp == 0x200D,
+        "Dash" => in_cp_ranges(cp, DASH_RANGES),
+        "Quotation_Mark" | "QMark" => in_cp_ranges(cp, QMARK_RANGES),
+        "Pattern_White_Space" | "Pat_WS" => in_cp_ranges(cp, PAT_WS_RANGES),
+        "Logical_Order_Exception" | "LOE" => in_cp_ranges(cp, LOE_RANGES),
+        "White_Space" | "space" => ch.is_some_and(char::is_whitespace),
+        "Alphabetic" | "Alpha" => ch.is_some_and(char::is_alphabetic),
+        "Lowercase" | "Lower" | "Ll" | "Lowercase_Letter" => ch.is_some_and(char::is_lowercase),
+        "Uppercase" | "Upper" | "Lu" | "Uppercase_Letter" => ch.is_some_and(char::is_uppercase),
+        "Lt" | "Titlecase_Letter" => in_cp_ranges(cp, TITLE_RANGES),
+        "L" | "Letter" | "LC" | "Cased_Letter" => ch.is_some_and(char::is_alphabetic),
+        "Nd" | "Decimal_Number" | "digit" => (0x30..=0x39).contains(&cp) || ch.is_some_and(|c| c.is_numeric() && c.is_ascii()),
+        "N" | "Number" => ch.is_some_and(char::is_numeric),
+        "Zs" | "Space_Separator" => in_cp_ranges(cp, ZS_RANGES),
+        "Zl" | "Line_Separator" => cp == 0x2028,
+        "Zp" | "Paragraph_Separator" => cp == 0x2029,
+        "Z" | "Separator" => in_cp_ranges(cp, ZS_RANGES) || cp == 0x2028 || cp == 0x2029,
+        "Cc" | "Control" | "cntrl" => cp <= 0x1F || (0x7F..=0x9F).contains(&cp),
+        "Cf" | "Format" => in_cp_ranges(cp, CF_RANGES),
+        "Cs" | "Surrogate" => (0xD800..=0xDFFF).contains(&cp),
+        "Co" | "Private_Use" => (0xE000..=0xF8FF).contains(&cp) || (0xF0000..=0xFFFFD).contains(&cp) || (0x100000..=0x10FFFD).contains(&cp),
+        "C" | "Other" => {
+            cp <= 0x1F
+                || (0x7F..=0x9F).contains(&cp)
+                || (0xD800..=0xDFFF).contains(&cp)
+                || in_cp_ranges(cp, CF_RANGES)
+                || (0xE000..=0xF8FF).contains(&cp)
+                || (0xF0000..=0xFFFFD).contains(&cp)
+                || (0x100000..=0x10FFFD).contains(&cp)
+        }
+        "P" | "Punctuation" | "punct" => in_cp_ranges(cp, PUNCT_RANGES),
+        "S" | "Symbol" => in_cp_ranges(cp, SYM_RANGES),
+        "M" | "Mark" | "Combining_Mark" | "Mn" | "Nonspacing_Mark" => in_cp_ranges(cp, MARK_RANGES),
+        "Cased" => ch.is_some_and(|c| c.is_lowercase() || c.is_uppercase()) || in_cp_ranges(cp, TITLE_RANGES),
+        "Changes_When_Lowercased" | "CWL" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c)),
+        "Changes_When_Uppercased" | "CWU" => ch.is_some_and(|c| c.to_uppercase().next() != Some(c)),
+        "Changes_When_Titlecased" | "CWT" => ch.is_some_and(char::is_lowercase),
+        "Changes_When_Casefolded" | "CWCF" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c)),
+        "Changes_When_Casemapped" | "CWCM" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c) || c.to_uppercase().next() != Some(c)),
+        "ID_Start" | "IDS" => ch.is_some_and(char::is_alphabetic),
+        "ID_Continue" | "IDC" => ch.is_some_and(char::is_alphanumeric) || cp == b'_' as u32 || in_cp_ranges(cp, MARK_RANGES),
+        "Default_Ignorable_Code_Point" | "DI" => in_cp_ranges(cp, CF_RANGES) || (0x034F..=0x034F).contains(&cp) || (0x115F..=0x1160).contains(&cp) || (0x17B4..=0x17B5).contains(&cp) || (0x3164..=0x3164).contains(&cp) || (0xFFA0..=0xFFA0).contains(&cp),
+        "Math" => matches!(cp, 0x2B | 0x3C..=0x3E | 0x5E | 0x7C | 0x7E | 0xAC | 0xB1 | 0xD7 | 0xF7 | 0x2016 | 0x2032..=0x2034 | 0x2044 | 0x2052 | 0x2061..=0x2064 | 0x2200..=0x22FF | 0x27C0..=0x27EF | 0x2980..=0x2AFF),
+        "Sentence_Terminal" | "STerm" => matches!(cp, 0x21 | 0x2E | 0x3F | 0x0589 | 0x061F | 0x06D4 | 0x0700..=0x0702 | 0x0964..=0x0965 | 0x104A..=0x104B | 0x166E | 0x1803 | 0x1809 | 0x203C..=0x203D | 0x2047..=0x2049 | 0x3002 | 0xFE52 | 0xFE56..=0xFE57 | 0xFF01 | 0xFF0E | 0xFF1F | 0xFF61),
+        "Terminal_Punctuation" | "Term" => matches!(cp, 0x21 | 0x2C | 0x2E | 0x3A..=0x3B | 0x3F | 0x037E | 0x0387 | 0x0589 | 0x05C3 | 0x060C | 0x061B | 0x061F | 0x06D4 | 0x0964..=0x0965 | 0x203C..=0x203D | 0x2047..=0x2049 | 0x3001..=0x3002 | 0xFE50..=0xFE52 | 0xFE54..=0xFE57 | 0xFF01 | 0xFF0C | 0xFF0E | 0xFF1A..=0xFF1B | 0xFF1F | 0xFF61 | 0xFF64),
+        _ => false,
+    }
+}
+
+fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let name = sarg(vm, a, 0);
+    let val = sarg(vm, a, 1);
+    let cp_f = farg(vm, a, 2);
+    let ok = if cp_f.is_finite() && cp_f >= 0.0 && cp_f <= 0x10FFFF as f64 {
+        re_prop_match(&name, &val, cp_f as u32)
+    } else {
+        false
+    };
+    ret1(vm, a, Value::bool(ok))
 }

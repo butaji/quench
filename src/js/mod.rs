@@ -239,8 +239,20 @@ impl Lower<'_> {
                 };
                 Ok(self.node("Return", &[arg]))
             }
-            Statement::BreakStatement(_) => Ok(self.node("Break", &[])),
-            Statement::ContinueStatement(_) => Ok(self.node("Continue", &[])),
+            Statement::BreakStatement(br) => {
+                let label = match &br.label {
+                    Some(id) => self.tag(id.name.as_str()),
+                    None => Ref::NIL,
+                };
+                Ok(self.node("Break", &[label]))
+            }
+            Statement::ContinueStatement(co) => {
+                let label = match &co.label {
+                    Some(id) => self.tag(id.name.as_str()),
+                    None => Ref::NIL,
+                };
+                Ok(self.node("Continue", &[label]))
+            }
             Statement::ThrowStatement(t) => {
                 let arg = self.expr(&t.argument)?;
                 Ok(self.node("Throw", &[arg]))
@@ -361,7 +373,8 @@ impl Lower<'_> {
             VariableDeclarationKind::Var => "var",
             VariableDeclarationKind::Let => "let",
             VariableDeclarationKind::Const => "const",
-            other => return Err(format!("js: unsupported variable kind {other:?}")),
+            VariableDeclarationKind::Using => "using",
+            VariableDeclarationKind::AwaitUsing => "await using",
         };
         let kind_ref = self.tag(kind);
         let mut decls = Vec::with_capacity(decl.declarations.len());
@@ -942,6 +955,7 @@ impl Lower<'_> {
             PropertyKey::PrivateIdentifier(id) => Ok((self.tag(&format!("#{}", id.name.as_str())), false)),
             PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), false)),
             PropertyKey::NumericLiteral(n) => Ok((self.tag(&n.value.to_string()), false)),
+            PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), false)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),
         }
     }
