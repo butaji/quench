@@ -231,13 +231,13 @@ mod tests {
     fn atoms_and_lists() {
         assert_eq!(
             text("(define x -12) 1.5 0x1F 2e3 \"a\\n\\\"b\\x41\" #t #f nil 'y ; note\n-"),
-            "((define x -12) 1.5 31 2000.0 (quote \"a\\n\\\"bA\") #t #f nil (quote y) -)"
+            "((define x -12) 1.5 31 2000.0 \"a\\n\\\"bA\" #t #f nil (quote y) -)"
         );
     }
 
     #[test]
     fn quoted_data_reads_as_written() {
-        assert_eq!(text("'(1 \"s\" nil) (quote (nil \"t\")) (f nil \"u\")"), "((quote (1 \"s\" nil)) (quote (nil \"t\")) (f nil (quote \"u\")))");
+        assert_eq!(text("'(1 \"s\" nil) (quote (nil \"t\")) (f nil \"u\")"), "((quote (1 \"s\" nil)) (quote (nil \"t\")) (f nil \"u\"))");
         let mut b = Blocks::default();
         let forms = read_all(&mut b, b"'(nil) nil").unwrap();
         let quoted = b.kids(b.items(forms.payload())[0].payload())[0];
