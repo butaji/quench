@@ -939,6 +939,8 @@
                     (if (and (not (es-nil? d)) (= (rawget d "configurable") #f))
                         #f
                         (do (if (not (es-nil? descs)) (rawset descs pk nil))
+                            (let ((rev (rawget o "%js-amap")))
+                              (if (not (es-nil? rev)) (rawset rev pk nil)))
                             (rawset o pk nil)
                             #t))))))))))
 
@@ -1320,6 +1322,17 @@
                           (if has-enu (rawset cur "enumerable" e))
                           (if has-cfg (rawset cur "configurable" c))
                           (rawset descs pk cur)
+                          (let ((rev (rawget o "%js-amap")))
+                            (if (not (es-nil? rev))
+                                (let ((mc (rawget rev pk)))
+                                  (if (not (es-nil? mc))
+                                      (if is-acc-desc
+                                          (rawset rev pk nil)
+                                          (do (if has-val
+                                                  (let ((sync (rawget ES-R "args-sync")))
+                                                    (if (es-fn? sync) (sync mc v))))
+                                              (if (and has-wri (not w))
+                                                  (rawset rev pk nil))))))))
                           o))))))))))
 
 (define (es-def-getter o k getter)
