@@ -136,6 +136,7 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
+pub mod lua_cost;
 pub mod project;
 /// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
 pub mod tests;
