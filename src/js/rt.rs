@@ -1004,6 +1004,16 @@ impl ReLower<'_> {
                 let ir = self.b.int(r.index as i64);
                 self.node("Backref", &[ir])
             }
+            Term::NamedReference(r) => {
+                let nr = self.tag(r.name.as_str());
+                self.node("NamedRef", &[nr])
+            }
+            Term::UnicodePropertyEscape(pe) => {
+                let neg = self.b.int(i64::from(pe.negative));
+                let name = self.tag(pe.name.as_str());
+                let val = self.tag(pe.value.as_deref().unwrap_or(""));
+                self.node("Prop", &[neg, name, val])
+            }
             Term::LookAroundAssertion(la) => {
                 let k = match la.kind {
                     LookAroundAssertionKind::Lookahead => "la",
@@ -1015,7 +1025,6 @@ impl ReLower<'_> {
                 let body = self.disj(&la.body);
                 self.node("Look", &[kr, body])
             }
-            _ => self.node("Dot", &[]),
         }
     }
 
@@ -1043,6 +1052,12 @@ impl ReLower<'_> {
                 };
                 let kr = self.tag(k);
                 self.node("Short", &[kr])
+            }
+            CharacterClassContents::UnicodePropertyEscape(pe) => {
+                let neg = self.b.int(i64::from(pe.negative));
+                let name = self.tag(pe.name.as_str());
+                let val = self.tag(pe.value.as_deref().unwrap_or(""));
+                self.node("Prop", &[neg, name, val])
             }
             _ => {
                 let z = self.b.int(-1);
