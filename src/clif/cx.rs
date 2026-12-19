@@ -7,8 +7,7 @@ use crate::hash::FastMap;
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
-use cranelift_jit::JITModule;
-use cranelift_module::FuncId;
+use crate::clif::code::{FuncId, Unit};
 
 use crate::clif::form::Cold;
 use crate::clif::live::Liveness;
@@ -268,7 +267,7 @@ pub struct Region<'a> {
     /// The cell's words when the region was asked for (`RegionCell::image`).
     pub image: &'a [u64],
     /// The function whose address is the handler word of each cell still in the region: the region.
-    pub entry: cranelift_module::FuncId,
+    pub entry: FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a Liveness,
     /// What the region's code still checks and stores (`Census`).
@@ -369,7 +368,7 @@ pub struct Cx<'a, 'b> {
     pub vars: Vec<(String, Value)>,
     /// The guards proved on the path being printed (a fact is checked once).
     pub proved: Vec<Ref>,
-    pub module: &'a mut JITModule,
+    pub module: &'a mut Unit,
     /// The cold handlers this one named, and the functions declared for the op so far.
     pub colds: Vec<Cold>,
     pub declared: &'a mut Vec<(String, FuncId)>,
