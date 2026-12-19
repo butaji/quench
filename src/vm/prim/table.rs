@@ -114,7 +114,8 @@ pub(crate) fn field_set(vm: &mut Vm, t: Value, s: *const Site, v: Value) -> bool
             }
             tp.set_slot(i, v);
         } else {
-            if !meta_ok {
+            // Growing the slots buffer is the slow path's (a call the fast path does not make).
+            if !meta_ok || !tp.has_slot_room() {
                 return false;
             }
             tp.push_slot(&mut vm.heap.arena, v);
@@ -137,7 +138,7 @@ pub(crate) fn index_get(t: Value, i: Value) -> Option<Value> {
 
 /// `t[i] = v` for an integer `i` straight into a table without a metatable.
 #[inline(always)]
-pub(crate) fn index_set(vm: &mut Vm, t: Value, i: Value, v: Value) -> bool {
+pub(crate) fn index_set(t: Value, i: Value, v: Value) -> bool {
     if !(t.is(TAG_TABLE) && i.is_int() && !v.is_nil()) {
         return false;
     }
@@ -150,8 +151,8 @@ pub(crate) fn index_set(vm: &mut Vm, t: Value, i: Value, v: Value) -> bool {
     if tp.set_arr(at, v) {
         return true;
     }
-    tp.set_int(&mut vm.heap, i.as_int(), v);
-    true
+    // The append with room (the hash part and growth are the slow path's).
+    at == tp.arr_len as usize && tp.try_push_item(v)
 }
 
 

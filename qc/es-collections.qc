@@ -413,13 +413,17 @@
                   (es-arr-push (es-arg (es-arg m-items idx) 1) el)))))
         (es-map-groupby-loop items cb (+ i 1) n m-items))))
 
+(define (es-require-new this global proto key name)
+  (if (or (not (es-obj? this)) (rawequal this global)
+          (not (es-nil? (rawget this key)))
+          (and (es-nil? (rawget this ES-NEW-TGT-KEY))
+               (not (es-proto-has (es-get-proto this) proto))))
+      (es-throw-type-error (.. "Constructor " name " requires 'new'"))))
+
 (define (es-def-coll-ctor global name proto slot-key adder-name init-loop)
   (es-def-ctor global name proto
     (fn (this args)
-      (if (or (not (es-obj? this)) (rawequal this global)
-              (not (es-nil? (rawget this slot-key)))
-              (not (es-proto-has (es-get-proto this) proto)))
-          (es-throw-type-error (.. "Constructor " name " requires 'new'")))
+      (es-require-new this global proto slot-key name)
       (let ((init (es-arg args 0)))
         (rawset this slot-key (es-arr-new))
         (if (not (es-nullish? init))
@@ -741,7 +745,8 @@
     (es-def-coll-method proto "use"
       (fn (this args)
         (let ((st (es-require-live-disp this key name)) (val (es-arg args 0)))
-          (if (es-nullish? val) val
+          (if (es-nullish? val)
+              (do (if async? (es-arr-push (rawget st "stack") (fn () ES-UNDEF))) val)
               (do (es-require-obj val "Disposable resource must be an object")
                   (let ((m (es-disp-get-method val async?)))
                     (es-arr-push (rawget st "stack") (fn () (es-fn-call m val (es-args-0)))))
@@ -769,17 +774,20 @@
     (let ((disp-fn
             (es-def-coll-method proto disp-name
               (fn (this args)
-                (let ((st (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver"))))
-                  (if async?
-                      (let ((prom-ctor (rawget global "Promise")))
-                        (if (rawget st "disposed")
-                            (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF))
-                            (let ((entries (rawget st "stack")))
-                              (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
-                              (es-new prom-ctor (es-args-1 (es-fn-wrap-native
-                                (fn (t a)
-                                  (es-disp-run-async entries (- (es-arr-len entries) 1) #f ES-NIL global prom-ctor (es-arg a 0) (es-arg a 1))
-                                  ES-UNDEF) "" 2))))))
+                (if async?
+                    (let ((prom-ctor (rawget global "Promise")))
+                      (let-values ((sok st) (pcall (fn () (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver")))))
+                        (if (not sok)
+                            (es-fn-call (es-obj-get prom-ctor "reject") prom-ctor (es-args-1 (es-normalize-err st)))
+                            (if (rawget st "disposed")
+                                (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF))
+                                (let ((entries (rawget st "stack")))
+                                  (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
+                                  (es-new prom-ctor (es-args-1 (es-fn-wrap-native
+                                    (fn (t a)
+                                      (es-disp-run-async entries (- (es-arr-len entries) 1) #f ES-NIL global prom-ctor (es-arg a 0) (es-arg a 1))
+                                      ES-UNDEF) "" 2))))))))
+                    (let ((st (es-require-slot this key (.. "Method " name ".prototype." disp-name " called on incompatible receiver"))))
                       (if (rawget st "disposed") ES-UNDEF
                           (let ((entries (rawget st "stack")))
                             (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t)
@@ -787,10 +795,7 @@
       (es-def-non-enum proto disp-sym disp-fn))
     (es-def-ctor global name proto
       (fn (this args)
-        (if (or (not (es-obj? this)) (rawequal this global)
-                (not (es-nil? (rawget this key)))
-                (not (es-proto-has (es-get-proto this) proto)))
-            (es-throw-type-error (.. "Constructor " name " requires 'new'")))
+        (es-require-new this global proto key name)
         (let ((st (table)))
           (rawset st "stack" (es-arr-new)) (rawset st "disposed" #f)
           (rawset this key st))
@@ -1106,10 +1111,7 @@
       (es-def-coll-method wr-proto "deref" (fn (this args) (es-require-slot this ES-WEAKREF-KEY "Method WeakRef.prototype.deref called on incompatible receiver")) 0)
       (es-def-ctor global "WeakRef" wr-proto
         (fn (this args)
-          (if (or (not (es-obj? this)) (rawequal this global)
-                  (not (es-nil? (rawget this ES-WEAKREF-KEY)))
-                  (not (es-proto-has (es-get-proto this) wr-proto)))
-              (es-throw-type-error "Constructor WeakRef requires 'new'"))
+          (es-require-new this global wr-proto ES-WEAKREF-KEY "WeakRef")
           (rawset this ES-WEAKREF-KEY (es-require-weak-key (es-arg args 0)))
           this) 1))
 
@@ -1135,10 +1137,7 @@
             (es-finreg-unreg st (rawget st "cells") token 0 (es-arr-len (rawget st "cells")) (es-arr-new) #f))) 1)
       (es-def-ctor global "FinalizationRegistry" fr-proto
         (fn (this args)
-          (if (or (not (es-obj? this)) (rawequal this global)
-                  (not (es-nil? (rawget this ES-FINREG-KEY)))
-                  (not (es-proto-has (es-get-proto this) fr-proto)))
-              (es-throw-type-error "Constructor FinalizationRegistry requires 'new'"))
+          (es-require-new this global fr-proto ES-FINREG-KEY "FinalizationRegistry")
           (let ((cb (es-require-fn (es-arg args 0) "FinalizationRegistry cleanup callback must be callable"))
                 (st (table)))
             (rawset st "cb" cb) (rawset st "cells" (es-arr-new))

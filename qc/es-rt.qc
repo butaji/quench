@@ -30,6 +30,7 @@
 (define ES-PROXY-TARGET (table))
 (define ES-PROXY-HANDLER (table))
 (define ES-PROXY-REVOKED (table))
+(define ES-NEW-TGT-KEY (table))
 
 (define ES-KIND-OBJ "object")
 (define ES-KIND-ARR "array")
@@ -790,6 +791,56 @@
 (define (es-def-const o k v) (es-def-data-desc o k v #f #f #f))
 (define (es-def-ro-tag o tag) (es-def-data-desc o (es-well-known-sym "toStringTag") tag #f #f #t))
 
+(define (es-is-ctor? v)
+  (and (es-fn? v) (not (and (es-tbl? v) (rawequal (rawget v ES-IS-CTOR) #f)))))
+
+(define (es-require-new this name)
+  (if (or (not (es-object-or-fn? this)) (es-nil? (rawget this ES-NEW-TGT-KEY)))
+      (es-throw-type-error (.. "Constructor " name " requires 'new'"))
+      this))
+
+(define (es-require-slot this slot msg)
+  (if (or (not (es-object-or-fn? this)) (es-nil? (rawget this slot)))
+      (es-throw-type-error msg)
+      this))
+
+(define (es-def-desc o k get set enum cfg)
+  (let ((descs (es-ensure-descs o)) (d (table)))
+    (if (not (es-nil? get)) (do (if (es-js-fn? get) (rawset get ES-IS-CTOR #f)) (rawset d "get" get)))
+    (if (not (es-nil? set)) (do (if (es-js-fn? set) (rawset set ES-IS-CTOR #f)) (rawset d "set" set)))
+    (rawset d "enumerable" enum)
+    (rawset d "configurable" cfg)
+    (rawset descs k d)
+    o))
+
+(define (es-def-method-nc proto name fn-code length)
+  (es-def-method proto name fn-code length))
+
+(define (es-def-getter-ne proto name getter-code)
+  (es-def-desc proto name (es-fn-wrap-native getter-code (.. "get " (if (es-str? name) name "")) 0) nil #f #t))
+
+(define (es-def-slot-getter proto name slot err-msg)
+  (es-def-getter-ne proto name (fn (this args) (rawget (es-require-slot this slot err-msg) slot))))
+
+(define (es-species-ctor o default-ctor)
+  (let ((c (es-obj-get o "constructor")))
+    (cond ((es-undef? c) default-ctor)
+          ((not (es-object-or-fn? c)) (es-throw-type-error "constructor is not an object"))
+          (else
+           (let ((s (es-obj-get c (es-well-known-sym "species"))))
+             (cond ((es-nullish? s) default-ctor)
+                   ((es-is-ctor? s) s)
+                   (else (es-throw-type-error "Species is not a constructor"))))))))
+
+(define (es-def-species ctor)
+  (es-def-desc ctor (es-well-known-sym "species")
+    (es-fn-wrap-native (fn (this args) this) "get [Symbol.species]" 0) nil #f #t))
+
+(define (es-pad-zero v w)
+  (let ((s (if (es-str? v) v (es-num-to-str v))))
+    (let ((d (- w (ES-STR-LEN s))))
+      (if (<= d 0) s (.. (js-str-repeat "0" d) s)))))
+
 (define (es-desc-obj d)
   (if (es-nil? d)
       ES-UNDEF
@@ -1119,7 +1170,7 @@
           (es-arr-push out (es-arg src i))
           (es-arr-copy-into out src (+ i 1) n))))
 
-(define (es-new ctor args)
+(define (es-new-with-target ctor args new-target)
   (cond ((es-proxy? ctor)
          (let ((trap (es-proxy-trap ctor "construct"))
                (target (rawget ctor ES-PROXY-TARGET))
@@ -1127,22 +1178,31 @@
            (if (or (not (es-fn? target)) (and (es-tbl? target) (rawequal (rawget target ES-IS-CTOR) #f)))
                (es-throw-type-error (.. (es-safe-str ctor) " is not a constructor")))
            (if (es-nil? trap)
-               (es-new target args)
-               (let ((res (es-fn-call trap handler (es-args-3 target args ctor))))
+               (es-new-with-target target args new-target)
+               (let ((res (es-fn-call trap handler (es-args-3 target args new-target))))
                  (if (not (es-object-or-fn? res))
                      (es-throw-type-error "'construct' on proxy: trap returned non-object")
                      res)))))
         ((and (es-js-fn? ctor) (not (es-nil? (rawget ctor ES-BOUND-TARGET))))
          (let ((bt (rawget ctor ES-BOUND-TARGET))
                (ba (rawget ctor ES-BOUND-ARGS)))
-           (es-new bt (es-arr-concat-two ba args))))
+           (es-new-with-target bt (es-arr-concat-two ba args) (if (rawequal new-target ctor) bt new-target))))
         ((or (not (es-fn? ctor)) (rawequal (rawget ctor ES-IS-CTOR) #f))
          (es-throw-type-error (.. (es-safe-str ctor) " is not a constructor")))
         (else
-         (let ((p (es-obj-get ctor "prototype")))
-           (let ((inst (es-obj-new-proto (if (es-object-or-fn? p) p (rawget ES-R "Object.prototype")))))
-             (let ((res (es-fn-call ctor inst args)))
-               (if (es-object-or-fn? res) res inst)))))))
+         (let ((p (es-obj-get new-target "prototype")))
+           (let ((nt-proto (if (es-object-or-fn? p) p (rawget ES-R "Object.prototype"))))
+             (let ((inst (es-obj-new-proto nt-proto)))
+               (rawset inst ES-NEW-TGT-KEY new-target)
+               (let ((res (es-fn-call ctor inst args)))
+                 (if (es-object-or-fn? res)
+                     (do (if (and (not (rawequal new-target ctor))
+                                  (rawequal (rawget res ES-PROTO-KEY) (rawget ctor "prototype")))
+                             (rawset res ES-PROTO-KEY nt-proto))
+                         res)
+                     inst))))))))
+
+(define (es-new ctor args) (es-new-with-target ctor args ctor))
 
 (define (es-instanceof lhs rhs)
   (if (not (es-object-or-fn? rhs))
@@ -2704,7 +2764,7 @@
                 (es-throw-type-error "Reflect.construct called on non-constructor"))
             (if (or (not (es-fn? nt)) (and (es-tbl? nt) (rawequal (rawget nt ES-IS-CTOR) #f)))
                 (es-throw-type-error "Reflect.construct: newTarget is not a constructor"))
-            (es-new c (es-to-iterable-arr (es-arg args 1))))) 2)
+            (es-new-with-target c (es-to-iterable-arr (es-arg args 1)) nt))) 2)
       (es-def-method R "ownKeys"
         (fn (this args) (es-own-keys (es-require-obj (es-arg args 0) "Reflect.ownKeys") #t #t)) 1)
       (es-def-method R "getPrototypeOf"

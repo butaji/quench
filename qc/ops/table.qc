@@ -30,7 +30,7 @@
   (GetIndex (r c)) (GetIndexI (i c)))
 
 (defop (set-index key)
-  (or (prim index-set vm (r a) key (r c))
+  (or (prim index-set (r a) key (r c))
       (rt (prim rt-set vm (r a) key (r c) Grow::Follow)))
   (SetIndex (r b)) (SetIndexI (i b)))
 

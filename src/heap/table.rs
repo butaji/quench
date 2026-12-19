@@ -206,6 +206,25 @@ impl Table {
         // SAFETY: below the capacity.
         unsafe { self.slots.add(len).write(v) };
     }
+    /// Whether `push_slot` would fit one more field without growing the slots buffer.
+    #[inline(always)]
+    pub fn has_slot_room(&self) -> bool {
+        // SAFETY: a table's shape is permanent and live.
+        unsafe { Shape::len(self.shape) < self.slot_cap as usize }
+    }
+    /// Appends `v` to the array part when it fits without growing and the hash part is empty
+    /// (nothing to move after it); returns whether it did.
+    #[inline(always)]
+    pub fn try_push_item(&mut self, v: Value) -> bool {
+        let len = self.arr_len as usize;
+        if len == self.arr_cap as usize || !self.hash.is_empty() {
+            return false;
+        }
+        // SAFETY: below the capacity.
+        unsafe { self.arr.add(len).write(v) };
+        self.arr_len += 1;
+        true
+    }
     /// The array part.
     #[inline(always)]
     pub fn arr(&self) -> &[Value] {
