@@ -8,14 +8,12 @@
 
 use std::cell::{Cell, UnsafeCell};
 
-use crate::value::{INT_MAX, INT_MIN, TAG_TABLE, Value};
+use crate::value::{FIRST, INT_MAX, INT_MIN, TAG_TABLE, Value};
 use crate::vm::site::Site;
 use crate::vm::{Args, N, NativeFn, Vm};
 
 pub type R = Result<Value, Value>;
 
-/// The first array index: closures and cells are tables, 1-based like every list.
-const FIRST: i64 = 1;
 /// A closure table's slot of its function index.
 const CLOSURE_ID: i64 = 1;
 /// The metamethod that makes closures callable.

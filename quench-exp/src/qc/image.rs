@@ -1,31 +1,33 @@
 //! The proto image: prototypes serialized for embedding, so startup loads compiled QuenchCode with
 //! no parsing. Little-endian; instructions are their words; a constant is tagged: a raw value word
-//! (nil, booleans, numbers held inline) or a heap object in its source form (a string, a quoted
-//! datum, a wide integer), rebuilt on the loading heap.
+//! (nil, booleans, numbers held inline), a heap object in its source form (a string, a wide
+//! integer) or quoted data as its text, rebuilt on the loading heap and Block store.
 
+use crate::block::{Blocks, Ref};
 use crate::op::Ins;
 use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
-use crate::qc::heap::Heap;
-use crate::tree::Tree;
-use crate::value::Value;
+use crate::qc::heap::{Heap, Source};
+use crate::qc::reader::read_data;
+use crate::value::{TAG_BLOCK, Value};
 
-pub const MAGIC: &[u8; 4] = b"QLI1";
+pub const MAGIC: &[u8; 4] = b"QLI2";
 
 /// Constant kinds.
 const RAW: u8 = 0;
-const OBJECT: u8 = 1;
-/// Tree kinds.
-const LIST: u8 = 0;
 const STR: u8 = 1;
 const INT: u8 = 2;
-const FLOAT: u8 = 3;
-const BOOL: u8 = 4;
-const NIL: u8 = 5;
+const BLOCK: u8 = 3;
 
-pub fn write(heap: &mut dyn Heap, p: &Proto) -> Vec<u8> {
+/// The image of `p`, whose quoted data are nodes of `b`.
+pub fn write(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
-    proto(heap, p, &mut out);
+    proto(&mut Writer { heap, b }, p, &mut out);
     out
+}
+
+struct Writer<'h> {
+    heap: &'h mut dyn Heap,
+    b: &'h Blocks,
 }
 
 fn count(n: usize, out: &mut Vec<u8>) {
@@ -37,7 +39,7 @@ fn bytes(b: &[u8], out: &mut Vec<u8>) {
     out.extend(b);
 }
 
-fn proto(heap: &mut dyn Heap, p: &Proto, out: &mut Vec<u8>) {
+fn proto(w: &mut Writer, p: &Proto, out: &mut Vec<u8>) {
     bytes(p.name.as_bytes(), out);
     bytes(p.source.as_bytes(), out);
     out.extend([p.params, p.vararg as u8, p.regs]);
@@ -47,18 +49,7 @@ fn proto(heap: &mut dyn Heap, p: &Proto, out: &mut Vec<u8>) {
     count(p.lines.len(), out);
     p.lines.iter().for_each(|l| out.extend(l.to_le_bytes()));
     count(p.consts.len(), out);
-    for &k in &p.consts {
-        match heap.tree(k) {
-            Some(t) => {
-                out.push(OBJECT);
-                tree(&t, out);
-            }
-            None => {
-                out.push(RAW);
-                out.extend(k.0.to_le_bytes());
-            }
-        }
-    }
+    p.consts.iter().for_each(|&k| constant(w, k, out));
     count(p.upvals.len(), out);
     p.upvals.iter().for_each(|u| out.extend([u.in_stack as u8, u.index]));
     count(p.notes.len(), out);
@@ -66,50 +57,47 @@ fn proto(heap: &mut dyn Heap, p: &Proto, out: &mut Vec<u8>) {
         out.extend(n.pc.to_le_bytes());
         out.push(n.slot);
         bytes(n.kind.as_str().as_bytes(), out);
-        bytes(n.name.as_bytes(), out);
+        bytes(n.name(&p.names).as_bytes(), out);
     }
     count(p.protos.len(), out);
-    p.protos.iter().for_each(|c| proto(heap, c, out));
+    p.protos.iter().for_each(|c| proto(w, c, out));
 }
 
-fn tree(t: &Tree, out: &mut Vec<u8>) {
-    match t {
-        Tree::List(items) => {
-            out.push(LIST);
-            count(items.len(), out);
-            items.iter().for_each(|i| tree(i, out));
-        }
-        Tree::Str(s) => {
+fn constant(w: &mut Writer, k: Value, out: &mut Vec<u8>) {
+    if k.is(TAG_BLOCK) {
+        let mut text = String::new();
+        w.b.write(Ref::node(k.payload() as u32), 0, &mut text);
+        out.push(BLOCK);
+        return bytes(text.as_bytes(), out);
+    }
+    match w.heap.source(k) {
+        Some(Source::Str(s)) => {
             out.push(STR);
-            bytes(s, out);
+            bytes(&s, out);
         }
-        Tree::Sym(s) => {
-            out.push(STR);
-            bytes(s.as_bytes(), out);
-        }
-        Tree::Int(i) => {
+        Some(Source::Int(i)) => {
             out.push(INT);
             out.extend(i.to_le_bytes());
         }
-        Tree::Float(f) => {
-            out.push(FLOAT);
-            out.extend(f.to_bits().to_le_bytes());
+        None => {
+            out.push(RAW);
+            out.extend(k.0.to_le_bytes());
         }
-        Tree::Bool(b) => out.extend([BOOL, *b as u8]),
-        Tree::Nil | Tree::Node(..) => out.push(NIL),
     }
 }
 
-/// Reads an image back, building its heap constants on `heap`.
-pub fn read(heap: &mut dyn Heap, image: &[u8]) -> Result<Proto, String> {
+/// Reads an image back, building its heap constants on `heap` and its quoted data in `b`.
+pub fn read(heap: &mut dyn Heap, b: &mut Blocks, image: &[u8]) -> Result<Proto, String> {
     let rest = image.strip_prefix(MAGIC).ok_or("qc image: bad magic")?;
-    let mut r = Cursor { bytes: rest, pos: 0 };
-    r.proto(heap)
+    let mut r = Cursor { bytes: rest, pos: 0, heap, b };
+    r.proto()
 }
 
 struct Cursor<'b> {
     bytes: &'b [u8],
     pos: usize,
+    heap: &'b mut dyn Heap,
+    b: &'b mut Blocks,
 }
 
 impl Cursor<'_> {
@@ -137,46 +125,49 @@ impl Cursor<'_> {
         Ok(s.to_vec())
     }
 
-    fn proto(&mut self, heap: &mut dyn Heap) -> Result<Proto, String> {
+    fn proto(&mut self) -> Result<Proto, String> {
         let name = String::from_utf8(self.bytes()?).map_err(|_| "qc image: name is not UTF-8")?;
         let source = String::from_utf8(self.bytes()?).map_err(|_| "qc image: source is not UTF-8")?;
         let [params, vararg, regs] = self.take()?;
         let sites = u16::from_le_bytes(self.take()?);
         let code = (0..self.count()?).map(|_| self.u64().map(Ins)).collect::<Result<_, _>>()?;
         let lines = (0..self.count()?).map(|_| self.u32()).collect::<Result<_, _>>()?;
-        let consts = (0..self.count()?).map(|_| self.constant(heap)).collect::<Result<_, _>>()?;
+        let consts = (0..self.count()?).map(|_| self.constant()).collect::<Result<_, _>>()?;
         let upvals = (0..self.count()?).map(|_| Ok(UpvalDesc { in_stack: self.u8()? != 0, index: self.u8()? })).collect::<Result<_, String>>()?;
-        let notes = (0..self.count()?).map(|_| self.note()).collect::<Result<_, _>>()?;
-        let protos = (0..self.count()?).map(|_| self.proto(heap).map(Box::new)).collect::<Result<_, _>>()?;
-        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines, notes, name, source })
+        let mut names = String::new();
+        let notes = (0..self.count()?).map(|_| self.note(&mut names)).collect::<Result<_, _>>()?;
+        let protos = (0..self.count()?).map(|_| self.proto().map(Box::new)).collect::<Result<_, _>>()?;
+        Ok(Proto { code, consts, protos, upvals, params, vararg: vararg != 0, regs, sites, lines, notes, names, name, source })
     }
 
-    fn note(&mut self) -> Result<VarNote, String> {
+    fn note(&mut self, names: &mut String) -> Result<VarNote, String> {
         let pc = self.u32()?;
         let slot = self.u8()?;
         let kind = VarKind::from_name(&self.bytes()?).ok_or("qc image: unknown variable kind")?;
         let name = String::from_utf8(self.bytes()?).map_err(|_| "qc image: note name is not UTF-8")?;
-        Ok(VarNote { pc, slot, kind, name })
+        let start = names.len() as u32;
+        names.push_str(&name);
+        Ok(VarNote { pc, slot, kind, name: (start, names.len() as u32) })
     }
 
-    fn constant(&mut self, heap: &mut dyn Heap) -> Result<Value, String> {
+    fn constant(&mut self) -> Result<Value, String> {
         match self.u8()? {
             RAW => Ok(Value(self.u64()?)),
-            OBJECT => Ok(heap.datum(&self.tree()?)),
+            STR => {
+                let s = self.bytes()?;
+                Ok(self.heap.string(&s))
+            }
+            INT => {
+                let i = self.u64()? as i64;
+                Ok(self.heap.int(i))
+            }
+            BLOCK => {
+                let text = self.bytes()?;
+                let forms = read_data(self.b, &text)?;
+                Ok(Value::block(self.b.items(forms.payload())[0].payload()))
+            }
             k => Err(format!("qc image: constant kind {k}")),
         }
-    }
-
-    fn tree(&mut self) -> Result<Tree, String> {
-        Ok(match self.u8()? {
-            LIST => Tree::List((0..self.count()?).map(|_| self.tree()).collect::<Result<_, _>>()?),
-            STR => Tree::Str(self.bytes()?),
-            INT => Tree::Int(self.u64()? as i64),
-            FLOAT => Tree::Float(f64::from_bits(self.u64()?)),
-            BOOL => Tree::Bool(self.u8()? != 0),
-            NIL => Tree::Nil,
-            k => return Err(format!("qc image: tree kind {k}")),
-        })
     }
 }
 
@@ -191,12 +182,13 @@ mod tests {
     #[test]
     fn round_trips_through_a_fresh_heap() {
         let src = b"(define (f x) (.. x \"s\")) (define d '(1 (2.5 \"q\") sym #t)) (define big 9007199254740993) (f 1.25)";
-        let mut heap = ImageHeap::default();
-        let p = compile_chunk(&mut heap, &read_all(src).unwrap(), "main").unwrap();
-        let image = write(&mut heap, &p);
-        let mut fresh = ImageHeap::default();
-        let back = read(&mut fresh, &image).unwrap();
-        assert_eq!(disasm(&mut fresh, &back), disasm(&mut heap, &p));
-        assert_eq!(write(&mut fresh, &back), image);
+        let (mut heap, mut b) = (ImageHeap::default(), Blocks::default());
+        let forms = read_all(&mut b, src).unwrap();
+        let p = compile_chunk(&mut heap, &mut b, forms, "main").unwrap();
+        let image = write(&mut heap, &b, &p);
+        let (mut fresh, mut fresh_b) = (ImageHeap::default(), Blocks::default());
+        let back = read(&mut fresh, &mut fresh_b, &image).unwrap();
+        assert_eq!(disasm(&mut fresh, &fresh_b, &back), disasm(&mut heap, &b, &p));
+        assert_eq!(write(&mut fresh, &fresh_b, &back), image);
     }
 }

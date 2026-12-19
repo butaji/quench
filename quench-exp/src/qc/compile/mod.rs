@@ -1,4 +1,4 @@
-//! The bootstrap compiler: QuenchCode `Tree`s to a `Proto`, emitting op.rs instructions directly.
+//! The bootstrap compiler: QuenchCode Blocks to a `Proto`, emitting op.rs instructions directly.
 //! Temporary: once qc.qc (the compiler in QuenchCode) compiles itself, this only runs at build time.
 //!
 //! Registers are allocated as Lua's compiler does: a function's locals occupy the bottom of its
@@ -18,8 +18,8 @@ mod operators;
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc};
 use crate::qc::builder::Builder;
-use crate::qc::heap::Heap;
-use crate::tree::Tree;
+use crate::block::{Atom, Blocks, Head, Ref};
+use crate::qc::heap::{Heap, datum};
 
 pub type R<T> = Result<T, String>;
 
@@ -68,6 +68,8 @@ enum Var {
 
 pub struct Compiler<'h> {
     heap: &'h mut dyn Heap,
+    /// The store the source was read into; quoted data are its nodes.
+    src: &'h Blocks,
     funcs: Vec<Func>,
     /// The chunk's display name, every function's `Proto::source`.
     source: String,
@@ -75,43 +77,51 @@ pub struct Compiler<'h> {
     debug: bool,
 }
 
-/// Compiles a chunk: a vararg function of no parameters whose body is `forms`, returning the last.
-/// `name` is also its display name, the prefix of messages from its code.
-pub fn compile_chunk(heap: &mut dyn Heap, forms: &[Tree], name: &str) -> R<Proto> {
-    let forms = crate::qc::expand::expand_all(forms)?;
-    let debug = notes::has_lines(&forms);
+/// Compiles a chunk: a vararg function of no parameters whose body is the list `forms` of `src`
+/// (expanded first, into `src`), returning the last. `name` is also its display name, the prefix
+/// of messages from its code.
+pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &str) -> R<Proto> {
+    let forms = src.list(forms).ok_or("qc: a chunk is a list of forms")?.to_vec();
+    let forms = crate::qc::expand::expand_all(src, &forms)?;
+    let forms = src.node_of(&forms);
+    let src: &Blocks = src;
+    let forms = src.list(forms).unwrap_or_default();
+    let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    Compiler { heap, funcs: Vec::new(), source, debug }.function(name, &[], true, &forms)
+    Compiler { heap, src, funcs: Vec::new(), source, debug }.function(name, &[], true, forms)
 }
 
-fn sym(t: &Tree) -> R<&str> {
-    match t {
-        Tree::Sym(s) => Ok(s),
-        _ => Err(format!("qc: expected a name, found {t:?}")),
+/// The symbol `nil`: the source form of nil.
+pub(super) const NIL: Ref = Ref::head(Head::Nil);
+
+impl<'h> Compiler<'h> {
+    fn sym(&self, r: Ref) -> R<&'h str> {
+        self.src.sym(r).ok_or_else(|| format!("qc: expected a name, found {}", self.text(r)))
     }
-}
 
-fn list(t: &Tree) -> R<&[Tree]> {
-    match t {
-        Tree::List(items) => Ok(items),
-        _ => Err(format!("qc: expected a list, found {t:?}")),
+    fn list(&self, r: Ref) -> R<&'h [Ref]> {
+        self.src.list(r).ok_or_else(|| format!("qc: expected a list, found {}", self.text(r)))
     }
-}
 
-/// The string `t` spells as a constant: `"s"`, `'s` or `'"s"`.
-fn string_literal(t: &Tree) -> Option<&[u8]> {
-    match t {
-        Tree::Str(s) => Some(s),
-        Tree::List(q) => match q.as_slice() {
-            [Tree::Sym(quote), Tree::Sym(s)] if quote == "quote" => Some(s.as_bytes()),
-            [Tree::Sym(quote), Tree::Str(s)] if quote == "quote" => Some(s),
+    fn text(&self, r: Ref) -> String {
+        let mut out = String::new();
+        self.src.write(r, 0, &mut out);
+        out
+    }
+
+    /// The string `r` spells as a constant: `"s"` (read as `(quote "s")`), `'s` or `'"s"`.
+    fn string_literal(&self, r: Ref) -> Option<&'h [u8]> {
+        match self.src.atom(self.src.quoted(r)?) {
+            Atom::Sym(s) | Atom::Str(s) => Some(s),
             _ => None,
-        },
-        _ => None,
+        }
     }
-}
 
-impl Compiler<'_> {
+    /// A form headed by an unbound symbol: the symbol and the arguments.
+    fn special_form(&self, r: Ref) -> Option<(&'h str, &'h [Ref])> {
+        self.src.form(r).filter(|(s, _)| !self.is_bound(s))
+    }
+
     fn f(&mut self) -> &mut Func {
         self.funcs.last_mut().expect("a function is being compiled")
     }
@@ -129,13 +139,13 @@ impl Compiler<'_> {
         self.b().emit(op, a, b, c, d)
     }
 
-    fn function(&mut self, name: &str, params: &[Tree], vararg: bool, body: &[Tree]) -> R<Proto> {
+    fn function(&mut self, name: &str, params: &[Ref], vararg: bool, body: &[Ref]) -> R<Proto> {
         let arity = u8::try_from(params.len()).map_err(|_| format!("qc: {name} has too many parameters"))?;
         let b = Builder::new(name, arity, vararg);
         self.funcs.push(Func { b, locals: Vec::new(), upnames: Vec::new(), free: 0, loops: Vec::new(), labels: Vec::new(), gotos: Vec::new() });
         for p in params {
             let r = self.temp()?;
-            self.declare(sym(p)?, r);
+            self.declare(self.sym(*p)?, r);
         }
         self.body(body, Dst::Tail)?;
         self.check_gotos()?;
@@ -214,18 +224,18 @@ impl Compiler<'_> {
     }
 
     /// Compiles `e` for `dst`.
-    fn expr(&mut self, e: &Tree, dst: Dst) -> R<()> {
-        match e {
-            Tree::List(items) => match items.split_first() {
-                Some((head, args)) => self.form(head, args, dst),
+    fn expr(&mut self, e: Ref, dst: Dst) -> R<()> {
+        match self.src.atom(e) {
+            Atom::Node(n) => match self.src.items(n).split_first() {
+                Some((&head, args)) => self.form(head, args, dst),
                 None => Err("qc: () is not an expression".into()),
             },
             _ if dst == Dst::Effect => Ok(()),
-            Tree::Nil if dst == Dst::Tail => {
+            _ if e == NIL && dst == Dst::Tail => {
                 self.nil(dst);
                 Ok(())
             }
-            Tree::Sym(name) => self.variable(name, dst),
+            Atom::Sym(_) if e != NIL => self.variable(self.sym(e)?, dst),
             _ => self.value(dst, |c, r| c.atom(e, r)),
         }
     }
@@ -248,25 +258,22 @@ impl Compiler<'_> {
     }
 
     /// The constant index of the datum `t`, or of `x` when `t` is `(quote x)`.
-    fn literal(&mut self, t: &Tree) -> R<u16> {
-        let datum = match t {
-            Tree::List(q) if matches!(q.as_slice(), [Tree::Sym(quote), _] if quote == "quote") => &q[1],
-            _ => t,
-        };
-        self.datum(datum)
+    fn literal(&mut self, t: Ref) -> R<u16> {
+        self.datum(self.src.quoted(t).unwrap_or(t))
     }
 
-    fn datum(&mut self, t: &Tree) -> R<u16> {
-        let v = self.heap.datum(t);
+    fn datum(&mut self, t: Ref) -> R<u16> {
+        let v = datum(self.heap, self.src, t);
         self.b().constant(v)
     }
 
-    /// A constant or quoted datum into `r`.
-    fn atom(&mut self, t: &Tree, r: u8) -> R<()> {
-        match *t {
-            Tree::Int(i) if i16::try_from(i).is_ok() => self.emit(Op::LoadI, r, i as u16, 0, 0),
-            Tree::Bool(b) => self.emit(Op::LoadBool, r, b as u16, 0, 0),
-            Tree::Nil => self.emit(Op::LoadNil, r, 0, 0, 0),
+    /// A constant (the symbol `nil` among them) or quoted datum into `r`.
+    fn atom(&mut self, t: Ref, r: u8) -> R<()> {
+        match self.src.atom(t) {
+            Atom::Int(i) if i16::try_from(i).is_ok() => self.emit(Op::LoadI, r, i as u16, 0, 0),
+            Atom::Bool(b) => self.emit(Op::LoadBool, r, b as u16, 0, 0),
+            Atom::Nil => self.emit(Op::LoadNil, r, 0, 0, 0),
+            _ if t == NIL => self.emit(Op::LoadNil, r, 0, 0, 0),
             _ => {
                 let k = self.datum(t)?;
                 self.emit(Op::LoadK, r, k, 0, 0)
@@ -300,8 +307,8 @@ impl Compiler<'_> {
     }
 
     /// `e`'s register: a local's own, or a fresh temporary holding its value.
-    fn operand(&mut self, e: &Tree) -> R<u8> {
-        if let Tree::Sym(name) = e
+    fn operand(&mut self, e: Ref) -> R<u8> {
+        if let Some(name) = self.src.sym(e).filter(|_| e != NIL)
             && let Var::Local(r) = self.resolve(name)?
         {
             return Ok(r);
@@ -321,12 +328,12 @@ impl Compiler<'_> {
     }
 
     /// A sequence: every form for its effect but the last, which goes to `dst`.
-    fn body(&mut self, forms: &[Tree], dst: Dst) -> R<()> {
-        let Some((last, init)) = forms.split_last() else {
+    fn body(&mut self, forms: &[Ref], dst: Dst) -> R<()> {
+        let Some((&last, init)) = forms.split_last() else {
             self.nil(dst);
             return Ok(());
         };
-        for f in init {
+        for &f in init {
             self.expr(f, Dst::Effect)?;
         }
         self.expr(last, dst)

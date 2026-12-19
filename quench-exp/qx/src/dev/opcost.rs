@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use ql::block::read::Atom;
+use ql::block::{Blocks, Ref};
 use ql::qc::reader::read_all;
-use ql::tree::Tree;
 
 use super::session::root;
 
@@ -16,38 +17,18 @@ const OPS_DIR: &str = "qc/ops";
 const DISPATCH: &str = "goto";
 /// Prims that end a chain: counted as the op's one dispatch.
 const ENDS: [&str; 3] = [DISPATCH, "enter", "done"];
+/// The parts of an `(if GUARD THEN ELSE)` a fast path pays: its test and its then-branch.
+const IF_PAID: usize = 2;
 
 #[derive(Default)]
 pub struct OpCosts {
+    /// The ops' sources, read.
+    b: Blocks,
     prims: HashMap<String, u32>,
-    blocks: HashMap<String, Tree>,
+    blocks: HashMap<String, Ref>,
     ops: HashMap<String, u32>,
     /// The prims and blocks each op or block is made of.
     deps: HashMap<String, Vec<String>>,
-}
-
-fn items(t: &Tree) -> &[Tree] {
-    match t {
-        Tree::List(v) | Tree::Node(_, _, v) => v,
-        _ => &[],
-    }
-}
-
-fn sym(t: &Tree) -> &str {
-    match t {
-        Tree::Sym(s) => s,
-        _ => "",
-    }
-}
-
-/// The names a Block uses: the prims it applies and the blocks it calls.
-fn uses(t: &Tree) -> Vec<String> {
-    let v = items(t);
-    let own = match v.first().map_or("", sym) {
-        "prim" | "call" => v.get(1).map(|n| sym(n).to_string()),
-        _ => None,
-    };
-    own.into_iter().chain(v.iter().flat_map(uses)).collect()
 }
 
 impl OpCosts {
@@ -56,26 +37,49 @@ impl OpCosts {
         let dir = root().join(OPS_DIR);
         let mut files: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| Some(e.ok()?.path())).collect();
         files.sort();
+        let mut costs = OpCosts::default();
         let mut forms = Vec::new();
         for f in files.iter().filter(|f| f.extension().is_some_and(|x| x == "qc")) {
             let src = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
-            forms.extend(read_all(&src).map_err(|e| format!("{}: {e}", f.display()))?);
+            let file = read_all(&mut costs.b, &src).map_err(|e| format!("{}: {e}", f.display()))?;
+            forms.extend_from_slice(costs.items(file));
         }
-        let mut costs = OpCosts::default();
         costs.index(&forms);
         costs.price(&forms);
         Ok(costs)
     }
 
+    fn items(&self, r: Ref) -> &[Ref] {
+        self.b.list(r).unwrap_or_default()
+    }
+
+    fn sym(&self, r: Ref) -> &str {
+        self.b.sym(r).unwrap_or_default()
+    }
+
+    /// The names a Block uses: the prims it applies and the blocks it calls.
+    fn uses(&self, r: Ref) -> Vec<String> {
+        let v = self.items(r);
+        let own = match self.b.form(r) {
+            Some(("prim" | "call", [n, ..])) => Some(self.sym(*n).to_string()),
+            _ => None,
+        };
+        own.into_iter().chain(v.iter().flat_map(|&i| self.uses(i))).collect()
+    }
+
     /// The prim costs and the named blocks.
-    fn index(&mut self, forms: &[Tree]) {
-        for f in forms.iter().map(items) {
-            match (f.first().map_or("", sym), f) {
-                ("defprim", [_, name, _, _, Tree::Int(c)]) => _ = self.prims.insert(sym(name).into(), *c as u32),
-                ("defblock", [_, head, body]) => {
-                    let name = sym(&items(head)[0]).to_string();
-                    self.deps.insert(name.clone(), uses(body));
-                    self.blocks.insert(name, body.clone());
+    fn index(&mut self, forms: &[Ref]) {
+        for &f in forms {
+            match self.b.form(f) {
+                Some(("defprim", &[name, _, _, c])) => {
+                    if let Atom::Int(c) = self.b.atom(c) {
+                        self.prims.insert(self.sym(name).into(), c as u32);
+                    }
+                }
+                Some(("defblock", &[head, body])) => {
+                    let name = self.items(head).first().map_or("", |&h| self.sym(h)).to_string();
+                    self.deps.insert(name.clone(), self.uses(body));
+                    self.blocks.insert(name, body);
                 }
                 _ => {}
             }
@@ -83,36 +87,41 @@ impl OpCosts {
     }
 
     /// Each op's cost: `(defop (OP ...) BLOCK)`, or `(defop (FAMILY param...) BLOCK (OP arg...)...)`.
-    fn price(&mut self, forms: &[Tree]) {
+    fn price(&mut self, forms: &[Ref]) {
         let dispatch = self.prims.get(DISPATCH).copied().unwrap_or(0);
-        for f in forms.iter().map(items).filter(|f| f.first().map(sym) == Some("defop")) {
-            let [_, head, block, rows @ ..] = f else { continue };
+        for &f in forms {
+            let Some(("defop", &[head, block, ref rows @ ..])) = self.b.form(f) else { continue };
             let base = self.cost(block) + dispatch;
-            let used = uses(block);
+            let used = self.uses(block);
+            let mut named: Vec<(String, u32)> = Vec::new();
             if rows.is_empty() {
-                self.ops.insert(sym(&items(head)[0]).into(), base);
-                self.deps.insert(sym(&items(head)[0]).into(), used.clone());
+                named.push((self.items(head).first().map_or("", |&h| self.sym(h)).into(), base));
             }
-            for row in rows.iter().map(items) {
-                let args: u32 = row.iter().skip(1).map(|a| self.cost(a)).sum();
-                self.ops.insert(sym(&row[0]).into(), base + args);
-                self.deps.insert(sym(&row[0]).into(), used.clone());
+            for &row in rows {
+                let row = self.items(row);
+                let args: u32 = row.iter().skip(1).map(|&a| self.cost(a)).sum();
+                named.push((row.first().map_or("", |&h| self.sym(h)).into(), base + args));
+            }
+            for (name, cost) in named {
+                self.ops.insert(name.clone(), cost);
+                self.deps.insert(name, used.clone());
             }
         }
     }
 
-    fn cost(&self, t: &Tree) -> u32 {
-        let v = items(t);
-        match v.first().map_or("", sym) {
-            "rt" => 0,
-            "prim" => {
-                let name = sym(&v[1]);
+    fn cost(&self, r: Ref) -> u32 {
+        let v = self.items(r);
+        let all = |xs: &[Ref]| xs.iter().map(|&a| self.cost(a)).sum::<u32>();
+        match self.b.form(r) {
+            Some(("rt", _)) => 0,
+            Some(("prim", [n, args @ ..])) => {
+                let name = self.sym(*n);
                 let own = if ENDS.contains(&name) { 0 } else { self.prims.get(name).copied().unwrap_or(0) };
-                own + v[2..].iter().map(|a| self.cost(a)).sum::<u32>()
+                own + all(args)
             }
-            "if" => v[1..].iter().take(2).map(|a| self.cost(a)).sum(),
-            "call" => self.blocks.get(sym(&v[1])).map_or(0, |b| self.cost(b)) + v[2..].iter().map(|a| self.cost(a)).sum::<u32>(),
-            _ => v.iter().map(|a| self.cost(a)).sum(),
+            Some(("if", args)) => all(&args[..args.len().min(IF_PAID)]),
+            Some(("call", [n, args @ ..])) => self.blocks.get(self.sym(*n)).map_or(0, |&b| self.cost(b)) + all(args),
+            _ => all(v),
         }
     }
 

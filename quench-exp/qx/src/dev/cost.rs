@@ -5,7 +5,7 @@
 use ql::op::{COUNT, NAMES};
 use ql::proto::Proto;
 use ql::qc::disasm;
-use ql::qc::heap::Heap;
+use ql::vm::Vm;
 
 use super::opcost::OpCosts;
 use super::session::{Session, is_lua};
@@ -25,19 +25,22 @@ pub struct Report {
 }
 
 /// Every function of `root`, outermost first, in definition order.
-pub fn reports(heap: &mut dyn Heap, root: &Proto, costs: &OpCosts) -> Vec<Report> {
+pub fn reports(vm: &mut Vm, root: &Proto, costs: &OpCosts) -> Vec<Report> {
     let mut out = Vec::new();
-    walk(heap, costs, root, "", &mut out);
+    // The listings read quoted data from the store while the heap prints the rest.
+    let b = std::mem::take(&mut vm.blocks);
+    walk(vm, &b, costs, root, "", &mut out);
+    vm.blocks = b;
     out
 }
 
-fn walk(heap: &mut dyn Heap, costs: &OpCosts, p: &Proto, parent: &str, out: &mut Vec<Report>) {
+fn walk(heap: &mut Vm, b: &ql::block::Blocks, costs: &OpCosts, p: &Proto, parent: &str, out: &mut Vec<Report>) {
     let name = if p.name.is_empty() { "fn" } else { &p.name };
     let base = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
     let twins = out.iter().filter(|r| r.path.split('#').next() == Some(&base)).count();
     let path = if twins == 0 { base.clone() } else { format!("{base}#{}", twins + 1) };
-    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p, costs), listing: disasm::own(heap, p) });
-    p.protos.iter().for_each(|c| walk(heap, costs, c, &base, out));
+    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p, costs), listing: disasm::own(heap, b, p) });
+    p.protos.iter().for_each(|c| walk(heap, b, costs, c, &base, out));
 }
 
 /// The report line of a function: cost, instructions, path.

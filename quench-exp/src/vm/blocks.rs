@@ -1,0 +1,91 @@
+//! Blocks as QuenchCode values: a `TAG_BLOCK` value is a node of `Vm::blocks`, and `get`, `len`
+//! and `put!` on it read and write the store in place. Symbols read as heap strings, interned
+//! once per symbol when the store gains them.
+
+use super::Vm;
+use crate::block::{Blocks, Kind, Ref};
+use super::arith::N;
+use crate::value::{FIRST, TAG_BIGINT, TAG_BLOCK, TAG_STR, Value};
+
+impl Vm {
+    /// Interns the store's symbols made since the last call as heap strings.
+    pub fn adopt_syms(&mut self) {
+        for s in self.block_strs.len()..self.blocks.syms.len() {
+            let v = self.heap.str_value(self.blocks.syms.bytes(s as u32));
+            self.block_strs.push(v);
+        }
+    }
+
+    /// Runs `f` with the store out of the VM, so `f` reads the store while it uses the VM (a
+    /// compiler reading source and making constants); the store's nodes stay the VM's.
+    pub fn with_blocks<T>(&mut self, f: impl FnOnce(&mut Vm, &mut Blocks) -> T) -> T {
+        let mut b = std::mem::take(&mut self.blocks);
+        let r = f(self, &mut b);
+        self.blocks = b;
+        self.adopt_syms();
+        r
+    }
+
+    /// The value `r` denotes.
+    #[inline]
+    pub fn block_value(&mut self, r: Ref) -> Value {
+        match r.kind() {
+            Kind::Node => Value::block(r.payload()),
+            Kind::Int => Value::int(r.int()),
+            Kind::Sym | Kind::Str => self.block_strs[r.payload() as usize],
+            Kind::Float => Value::float(f64::from_bits(self.blocks.wide(r))),
+            Kind::Wide => self.int(self.blocks.wide(r) as i64),
+            Kind::Const if r == Ref::TRUE || r == Ref::FALSE => Value::bool(r == Ref::TRUE),
+            Kind::Const => Value::NIL,
+        }
+    }
+
+    /// `b[k]` of the Block `b`: nil past its items.
+    #[inline]
+    pub fn block_get(&mut self, b: Value, k: Value) -> Value {
+        let i = k.as_int().wrapping_sub(FIRST) as usize;
+        match self.blocks.items(b.payload() as u32).get(i).filter(|_| k.is_int()).copied() {
+            Some(r) => self.block_value(r),
+            None => Value::NIL,
+        }
+    }
+
+    /// `#b` of the Block `b`.
+    #[inline]
+    pub fn block_len(&self, b: Value) -> usize {
+        self.blocks.items(b.payload() as u32).len()
+    }
+
+    /// `b[k] = v` of the Block `b`. Nil past the items is already there, as in a list; Err when
+    /// `b` has no item `k` for another value or `v` is not source data.
+    pub fn block_put(&mut self, b: Value, k: Value, v: Value) -> Result<(), Value> {
+        let r = self.block_ref(v);
+        let i = k.as_int().wrapping_sub(FIRST) as usize;
+        match r {
+            Some(r) if k.is_int() && self.blocks.set_item(b.payload() as u32, i, r) => Ok(()),
+            Some(Ref::NIL) if k.is_int() && i >= self.block_len(b) => Ok(()),
+            _ => Err(self.error_msg("block item out of range or not source data")),
+        }
+    }
+
+    /// The `Ref` of source datum `v`: a number, a string, a boolean, nil or a Block.
+    fn block_ref(&mut self, v: Value) -> Option<Ref> {
+        Some(match v.tag() {
+            _ if v.is_float() => self.blocks.float(v.as_float()),
+            _ if v.is_int() => self.blocks.int(v.as_int()),
+            TAG_BIGINT => match super::arith::number(v)? {
+                N::I(i) => self.blocks.int(i),
+                N::F(f) => self.blocks.float(f),
+            },
+            TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
+            TAG_STR => {
+                let r = self.blocks.string(crate::heap::str::Str::bytes(v.as_ptr()));
+                self.adopt_syms();
+                r
+            }
+            _ if v.is_nil() => Ref::NIL,
+            _ if v == Value::TRUE || v == Value::FALSE => Ref::bool(v == Value::TRUE),
+            _ => return None,
+        })
+    }
+}

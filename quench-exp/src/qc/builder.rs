@@ -14,6 +14,7 @@ pub const MAX_REGS: usize = u8::MAX as usize;
 /// The most constants, nested prototypes or sites a prototype can index: a 16-bit field.
 pub const MAX_INDEX: usize = u16::MAX as usize;
 
+#[derive(Default)]
 pub struct Builder {
     pub proto: Proto,
     /// Each constant's index, by its value word: one copy of each constant.
@@ -58,8 +59,17 @@ fn index(n: usize, what: &str) -> Result<u16, String> {
 
 impl Builder {
     pub fn new(name: &str, params: u8, vararg: bool) -> Builder {
-        let proto = Proto { name: name.into(), params, vararg, regs: params, ..Proto::default() };
-        Builder { proto, const_index: HashMap::default(), line: 0 }
+        let mut b = Builder::default();
+        b.start(name, params, vararg);
+        b
+    }
+
+    /// Starts prototype `name` in this builder, whose buffers keep the capacity of the prototypes
+    /// it finished before.
+    pub fn start(&mut self, name: &str, params: u8, vararg: bool) {
+        let p = &mut self.proto;
+        (p.params, p.vararg, p.regs, p.sites, self.line) = (params, vararg, params, 0, 0);
+        p.name = name.into();
     }
 
     /// The source line of the instructions emitted now.
@@ -75,7 +85,10 @@ impl Builder {
     /// Records the description of operand `slot` of the instruction at `pc`.
     pub fn note(&mut self, pc: usize, slot: u8, kind: VarKind, name: &str) {
         let pc = u32::try_from(pc).expect("a pc fits a note");
-        self.proto.notes.push(VarNote { pc, slot, kind, name: name.into() });
+        let names = &mut self.proto.names;
+        let start = names.len() as u32;
+        names.push_str(name);
+        self.proto.notes.push(VarNote { pc, slot, kind, name: (start, names.len() as u32) });
     }
 
     pub fn pc(&self) -> usize {
@@ -137,9 +150,36 @@ impl Builder {
         Ok(())
     }
 
-    pub fn finish(self) -> Proto {
-        self.proto
+    /// The prototype built, each table at its exact size; the builder's buffers stay, empty, for
+    /// the next `start`.
+    pub fn finish(&mut self) -> Proto {
+        self.const_index.clear();
+        let p = &mut self.proto;
+        Proto {
+            code: exact(&mut p.code),
+            consts: exact(&mut p.consts),
+            protos: exact(&mut p.protos),
+            upvals: exact(&mut p.upvals),
+            lines: exact(&mut p.lines),
+            notes: exact(&mut p.notes),
+            names: exact_str(&mut p.names),
+            name: std::mem::take(&mut p.name),
+            source: std::mem::take(&mut p.source),
+            ..*p
+        }
     }
+}
+
+/// `s` copied into a string of exactly its length, `s` left empty with its capacity.
+fn exact_str(s: &mut String) -> String {
+    let out = s.as_str().into();
+    s.clear();
+    out
+}
+
+/// `v`'s items moved into a vector of exactly their count, `v` left empty with its capacity.
+fn exact<T>(v: &mut Vec<T>) -> Vec<T> {
+    v.drain(..).collect()
 }
 
 #[cfg(test)]

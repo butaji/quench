@@ -9,6 +9,8 @@
 use std::path::Path;
 
 pub mod asm;
+pub mod block;
+pub mod hash;
 pub mod heap;
 /// The standard libraries (`src/lib/`); the path attribute is needed because the crate root is `lib.rs`.
 #[path = "lib/mod.rs"]
@@ -18,7 +20,6 @@ pub mod num;
 pub mod op;
 pub mod proto;
 pub mod qc;
-pub mod tree;
 pub mod value;
 pub mod vm;
 

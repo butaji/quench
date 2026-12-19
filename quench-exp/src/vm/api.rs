@@ -8,7 +8,6 @@ use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::proto::Proto;
-use crate::tree::Tree;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 impl Vm {
@@ -142,11 +141,6 @@ impl Vm {
         let k = self.heap.str(name.as_bytes());
         // SAFETY: a live metatable.
         unsafe { (*m).get_str(k) }
-    }
-
-    /// From a source tree: the compilers' data (`Build for Vm`).
-    pub fn from_tree(&mut self, t: &Tree) -> Value {
-        t.build(self)
     }
 
     pub fn globals(&self) -> Value {

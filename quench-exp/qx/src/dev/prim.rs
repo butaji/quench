@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use super::build::ENGINE;
 use super::session::root;
 use super::perf;
-use super::session::Session;
 use super::valgrind::ir_all;
 
 const DIR: &str = "bench/prims";
