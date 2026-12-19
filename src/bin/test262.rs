@@ -15,7 +15,8 @@ use ql::value::{TAG_FUNC, Value};
 use ql::vm::Vm;
 
 struct Opts {
-    root: PathBuf,
+    /// The Test262 checkout (its `test/` and `harness/`): `--root DIR`, else `TEST262_ROOT`.
+    root: Option<PathBuf>,
     filter: Option<String>,
     sample: Option<String>,
     stage: String,
@@ -27,7 +28,7 @@ struct Opts {
 
 fn parse_opts() -> Opts {
     let mut opts = Opts {
-        root: PathBuf::from("/Users/admin/Code/GitHub/quench/tests/test262"),
+        root: std::env::var_os("TEST262_ROOT").map(PathBuf::from),
         filter: None,
         sample: None,
         stage: "all".into(),
@@ -42,7 +43,7 @@ fn parse_opts() -> Opts {
         match args[i].as_str() {
             "--root" => {
                 i += 1;
-                opts.root = PathBuf::from(&args[i]);
+                opts.root = Some(PathBuf::from(&args[i]));
             }
             "--filter" => {
                 i += 1;
@@ -78,6 +79,10 @@ fn parse_opts() -> Opts {
             }
         }
         i += 1;
+    }
+    if opts.root.is_none() {
+        eprintln!("test262: no Test262 checkout given: pass --root DIR or set TEST262_ROOT (a clone of tc39/test262)");
+        std::process::exit(2);
     }
     opts
 }
@@ -455,8 +460,9 @@ fn run_one(
 fn main() {
     let opts = parse_opts();
     let t0 = Instant::now();
-    let test_dir = opts.root.join("test");
-    let harness_dir = opts.root.join("harness");
+    let root = opts.root.clone().unwrap_or_default();
+    let test_dir = root.join("test");
+    let harness_dir = root.join("harness");
 
     let stage_dir = match opts.stage.as_str() {
         "all" => test_dir.clone(),

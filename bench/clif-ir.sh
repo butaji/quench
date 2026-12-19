@@ -1,13 +1,15 @@
 #!/bin/bash
-# Calibration of the Cranelift handlers (qx run --clif) against the release LLVM ones: Ir per
+# Calibration of the Cranelift handlers (qx run --clif) against the LLVM ones: Ir per
 # iteration of each bench/prims/*.lua (loop-subtracted, as prims.sh) and AWFY benchmark (as
 # measure.sh), and the ratio. Both columns run the same binary: QX built with `--features clif`
-# (its release handlers are the LLVM ones; --clif replaces them from qc/ops on disk).
+# (its handlers are the LLVM ones; --clif replaces them from qc/ops on disk).
 # Usage: bench/clif-ir.sh [name ...]   (default: every prim and AWFY benchmark)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-qx=${QX:-$root/target/x86_64-unknown-linux-musl/release/quench-exp}
+source "$here/lib.sh"
+if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
+qx=${QX:-$(bench_bin quench-exp)}
 N1=${N1:-1000}
 N2=${N2:-21000}
 export QX_OPS=${QX_OPS:-$root/qc/ops}

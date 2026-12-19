@@ -57,6 +57,8 @@ path = "src/bin/test262.rs"
 name = "quench-js"
 path = "src/bin/quench-js.rs"
 
+# Distribution and official numbers only (fat LTO: 80-100 s per one-line edit). Every loop builds
+# `release-thin` (src/bin/qx/dev/build.rs LOOP_PROFILE; bench/lib.sh): see README "Development loop".
 [profile.release]
 opt-level = 3
 lto = "fat"
@@ -89,8 +91,9 @@ debug = 0
 # The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
 overflow-checks = false
 
-# A rebuild in seconds for a quick look: no LTO, incremental. Its Ir is not the release's
-# (call-heavy primitives read up to 50% higher); `qx prim` on the release build decides.
+# The loop profile: a rebuild in seconds, no LTO, incremental. `qx prim`, `qx watch` and every bench
+# script measure it. Its Ir is not the release's (call-heavy primitives read up to 50% higher), so the
+# official numbers are taken on `release` (QX_PROFILE=release bench/measure.sh).
 # 256 codegen units: an edit recompiles a smaller unit (a code edit to the lib, 3.3 s to 2.5 s;
 # a clean build, 53 s to 17 s, on 4 cores).
 [profile.release-thin]
