@@ -19,6 +19,10 @@ mod dev;
 
 use dev::{cost, diff, laws, lint, prim, prof, quench, repl, run, watch};
 
+/// `qx` runs laws and par-map workers on many threads (`pool_alloc`).
+#[global_allocator]
+static ALLOC: ql::pool_alloc::PoolAlloc = ql::pool_alloc::PoolAlloc;
+
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
 
