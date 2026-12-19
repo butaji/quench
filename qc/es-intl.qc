@@ -356,6 +356,8 @@
   (cond ((es-undef? locales) (es-arr-new))
         ((es-null? locales) (es-throw-type-error "Cannot convert undefined or null to object"))
         ((es-str? locales) (let ((out (es-arr-new))) (es-arr-push out (intl-canon-tag locales)) out))
+        ((and (es-obj? locales) (not (es-nil? (rawget locales "[[LocaleTag]]"))))
+         (let ((out (es-arr-new))) (es-arr-push out (rawget locales "[[LocaleTag]]")) out))
         (else (let ((src (if (es-object-or-fn? locales) locales (es-to-object locales)))
                     (out (es-arr-new)))
                 (let loop ((i 0) (n (es-to-len (es-obj-get src "length"))))
@@ -562,6 +564,7 @@
                   (hc (intl-get-str-opt o "hourCycle" INTL-HC-VALS (intl-get-or uext "hc" ES-UNDEF)))
                   (cf (intl-get-str-opt o "caseFirst" INTL-CF-VALS (intl-get-or uext "kf" ES-UNDEF)))
                   (u-kn (rawget uext "kn"))
+                  (num-val (intl-get-bool-opt o "numeric" (or (= u-kn "") (= u-kn "true"))))
                   (num-sys (intl-get-str-opt o "numberingSystem" nil (intl-get-or uext "nu" ES-UNDEF)))
                   (fdw-def (intl-get-or uext "fw" ES-UNDEF)))
               (when (or (= l "root") (< (js-str-len l) 2) (> (js-str-len l) 8) (= (js-str-len l) 4) (not (intl-all-pred? l intl-is-alpha 0 (js-str-len l))))
@@ -594,7 +597,7 @@
                         "region" (if is-g ES-UNDEF c-region)
                         "variants" (if is-g ES-UNDEF c-vars)
                         "calendar" cal "collation" col "hourCycle" hc "caseFirst" cf
-                        "numeric" (intl-get-bool-opt o "numeric" (or (= u-kn "") (= u-kn "true")))
+                        "numeric" num-val
                         "numberingSystem" num-sys "firstDayOfWeek" fdw-def))))))))))))
 
 ; ---- String, math & number formatting helpers ----
