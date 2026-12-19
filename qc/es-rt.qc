@@ -3570,15 +3570,18 @@
       target
       (let ((src (es-arg args i)))
         (if (not (es-nullish? src))
-            (let ((ks (es-own-keys src #t #f)))
-              (es-assign-copy target src ks 0 (es-arr-len ks))))
+            (let ((from (es-to-object src)))
+              (let ((ks (es-own-keys from #t #t)))
+                (es-assign-copy target from ks 0 (es-arr-len ks)))))
         (es-assign-loop target args (+ i 1) n))))
 
 (define (es-assign-copy target src ks i n)
   (js-tick)
   (if (< i n)
       (let ((k (es-arg ks i)))
-        (es-obj-set-with target k (es-obj-get src k) #t)
+        (let ((d (es-get-own-desc src k)))
+          (if (and (not (es-nil? d)) (not (= (rawget d "enumerable") #f)))
+              (es-obj-set-with target k (es-obj-get src k) #t)))
         (es-assign-copy target src ks (+ i 1) n))))
 
 (define (es-ident-name? s i n)
