@@ -604,7 +604,7 @@
                          (es-ta-scan ta cb this-arg (+ i step) end step mode)))))))))
 
 (define (es-ta-search ta target i end step eq-fn idx-mode)
-  (if (= i end)
+  (if (if (> step 0) (>= i end) (<= i end))
       (if idx-mode -1 #f)
       (do (js-tick)
           (if (and (or (not idx-mode) (and (not (es-ta-is-oob? ta)) (< i (es-ta-get-len ta))))

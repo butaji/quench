@@ -2886,7 +2886,19 @@
         (fn (this args) (es-re-split this (es-to-str (es-arg args 0)))) 2)
       (let ((RegExpCtor (es-def-ctor global "RegExp" re-proto
               (fn (this args)
-                (es-regexp-new (es-arg args 0) (es-arg args 1))) 2)))
+                (let ((pat (es-arg args 0))
+                      (flags (es-arg args 1))
+                      (is-new (and (es-tbl? this) (not (es-nil? (rawget this ES-NEW-TGT-KEY))))))
+                  (let ((pat-is-re (if (not (es-object-or-fn? pat))
+                                       #f
+                                       (let ((m (es-obj-get pat (es-well-known-sym "match"))))
+                                         (if (not (es-undef? m))
+                                             (es-to-bool m)
+                                             (es-regexp-obj? pat))))))
+                    (if (and (not is-new) pat-is-re (es-undef? flags)
+                             (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor")))
+                        pat
+                        (es-regexp-new pat flags))))) 2)))
         (es-def-method RegExpCtor "escape"
           (fn (this args)
             (let ((ef (rawget ES-R "re-escape")))
