@@ -48,6 +48,25 @@ pub(crate) fn non_nil(v: Value) -> Option<Value> {
     (!v.is_nil()).then_some(v)
 }
 
+#[inline(always)]
+pub(crate) fn js_truthy(v: Value, js_null: Value) -> bool {
+    if v.is_nil() || v.0 == Value::FALSE.0 || v.0 == js_null.0 {
+        return false;
+    }
+    if v.is_int() {
+        return v.as_int() != 0;
+    }
+    if v.is_float() {
+        let f = v.as_float();
+        return f != 0.0 && !f.is_nan();
+    }
+    if v.is(TAG_STR) {
+        // SAFETY: `v` is a live string.
+        return unsafe { (*v.as_ptr::<crate::heap::str::Str>()).len != 0 };
+    }
+    true
+}
+
 /// `x op y` when both are unboxed integers giving an unboxed integer, or both floats.
 #[inline(always)]
 pub(crate) fn arith(op: Arith, x: Value, y: Value) -> Option<Value> {
