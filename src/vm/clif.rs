@@ -539,15 +539,16 @@ fn to_value(vm: &mut Vm, prog: &Program, r: Ref) -> Value {
             crate::qc::mix::list(vm, &vs)
         }
         (Atom::Sym(s), _) => vm.string(s),
-        (Atom::Int(n), _) => Value::int(n),
+        (Atom::Int(n), _) => vm.int(n),
         _ => Value::NIL,
     }
 }
 
 /// QuenchCode data (tables, or Blocks of the VM's store) back as a Block of the program's store.
 fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
-    if v.is_int() {
-        return Ok(prog.b.int(v.as_int()));
+    // An integer outside the unboxed range is a BigInt on the heap: a Block integer too.
+    if let Some(crate::vm::arith::N::I(i)) = crate::vm::arith::number(v) {
+        return Ok(prog.b.int(i));
     }
     if let Some(b) = vm.str_bytes(v) {
         let b = b.to_vec();
