@@ -38,6 +38,7 @@ impl Vm {
 
 /// QuenchCode's kind of `v`, as compilers written in QuenchCode test it: a Block is a list, so a
 /// table.
+#[inline]
 pub fn kind(v: Value) -> Name {
     match v.tag() {
         _ if v.is_float() => Name::KindFloat,

@@ -100,6 +100,7 @@ impl Heap {
         self.tables.push(t);
         t
     }
+    #[inline]
     pub fn table_value(&mut self, narr: usize, nrec: usize) -> Value {
         Value::ptr(TAG_TABLE, self.table(narr, nrec))
     }
