@@ -1160,7 +1160,8 @@
                             (let ((o (es-ta-new-instance (rawget default-ctor "prototype") name bpe buf new-off (* new-len bpe) new-len)))
                               (if auto (rawset o "[[AutoLength]]" #t))
                               (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len)
-                              (rawset buf "[[LastTA]]" o) o))
+                              (es-ta-flush-to-buf buf)
+                              (if (> new-len 0) (rawset buf "[[LastTA]]" o)) o))
                         (let ((inst (es-new ctor (if auto (es-args-2 buf new-off) (es-args-3 buf new-off new-len)))))
                           (es-ta-require-ta inst "Species constructor did not return a TypedArray") inst))))))) 2)
         (es-def-method-nc ta-proto "set"

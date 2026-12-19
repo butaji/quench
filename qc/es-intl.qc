@@ -47,7 +47,7 @@
     t))
 
 (define INTL-GRANDFATHERED
-  (intl-tbl-from-pairs "art-lojban:jbo zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
+  (intl-tbl-from-pairs "art-lojban:jbo cel-gaulish:xtg zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
@@ -772,16 +772,19 @@
         (let ((h (rawget d "hours")) (mi (rawget d "minutes")) (s (rawget d "seconds"))
               (neg (rawget d "neg")) (hd (rawget df "[[hoursDisplay]]"))
               (md (rawget df "[[minutesDisplay]]")) (sd (rawget df "[[secondsDisplay]]")))
-          (if (or (= hd "always") (= md "always") (= sd "always") (not (= h 0)) (not (= mi 0)) (not (= s 0)))
-              (do
-                (if (> (es-arr-len out) 0) (es-arr-push out (intl-make-part "literal" ", ")))
-                (if (and neg (= (es-arr-len out) 0)) (es-arr-push out (intl-make-part-u "minusSign" "-" "hour")))
-                (if (or (= hd "always") (not (= h 0)))
-                    (do (es-arr-push out (intl-make-part-u "integer" (es-num-to-str (intl-abs h)) "hour"))
-                        (es-arr-push out (intl-make-part "literal" ":"))))
-                (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs mi) 2) "minute"))
-                (es-arr-push out (intl-make-part "literal" ":"))
-                (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))))
+          (let ((show-h (or (= hd "always") (not (= h 0))))
+                (show-s (or (= sd "always") (not (= s 0))))
+                (show-m (or (= md "always") (not (= mi 0))
+                            (and (or (= hd "always") (not (= h 0))) (or (= sd "always") (not (= s 0)))))))
+            (if (or show-h show-m show-s)
+                (do
+                  (if (> (es-arr-len out) 0) (es-arr-push out (intl-make-part "literal" ", ")))
+                  (if (and neg (= (es-arr-len out) 0)) (es-arr-push out (intl-make-part-u "minusSign" "-" "hour")))
+                  (if show-h (es-arr-push out (intl-make-part-u "integer" (es-num-to-str (intl-abs h)) "hour")))
+                  (if (and show-h show-m) (es-arr-push out (intl-make-part "literal" ":")))
+                  (if show-m (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs mi) 2) "minute")))
+                  (if (and show-m show-s) (es-arr-push out (intl-make-part "literal" ":")))
+                  (if show-s (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))))))
         (intl-dur-push-range df d out 4 7))
     (intl-dur-push-range df d out 7 10)
     (if (and (= (es-arr-len out) 0) (= style "digital"))
