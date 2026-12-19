@@ -67,8 +67,17 @@
 (define (ar-tuple-let c)
   (and (= (kind c) "table") (= (get c 1) "let") (= (len c) 3) (= (kind (get c 2)) "table") (= (len (get c 2)) 1)
        (not (ar-filled? c))
-       (ar-tuple-items (get (get (get c 2) 1) 2))
+       (ar-init? (get (get (get c 2) 1) 2))
        (get (get c 2) 1)))
+
+; Whether c can initialize a tuple: a tuple, or a candidate's tuple with one component replaced.
+(define (ar-init? c) (or (ar-tuple-items c) (ar-assoc-var c)))
+
+; (assoc v K x), variable v's tuple with component K (a constant) replaced or added: (v K x), or #f.
+(define (ar-assoc-var c)
+  (and (= (kind c) "table") (= (get c 1) "assoc") (= (len c) 4) (= (kind (get c 2)) "string")
+       (= (kind (get c 3)) "int") (> (get c 3) 0)
+       (list (get c 2) (get c 3) (get c 4))))
 
 ; The call c of a defined function at its arity, its signature; #f for any other code.
 (define (ar-call-sig c sigs)
@@ -108,7 +117,15 @@
 
 ; Tuple let c binding b: the tuple, then the body with b's variable a candidate.
 (define (ar-collect-let c b f sigs cand ev)
-  (ar-collect (get c 3) f sigs (assoc cand (get b 1) #t) (ar-collect-tuple (get b 2) (ar-key f (get b 1)) f sigs cand ev)))
+  (ar-collect (get c 3) f sigs (assoc cand (get b 1) #t) (ar-collect-init (get b 2) (ar-key f (get b 1)) f sigs cand ev)))
+
+; The uses of tuple initializer t for candidate key k: a replaced component's tuple shares the
+; class of the candidate it replaces in, and needs the component.
+(define (ar-collect-init t k f sigs cand ev)
+  (let ((a (ar-assoc-var t)))
+    (cond ((not a) (ar-collect-tuple t k f sigs cand ev))
+          ((get cand (get a 1)) (ar-collect (get a 3) f sigs cand (list k (get a 2) (list k (ar-key f (get a 1)) ev))))
+          (else (ar-collect (get a 3) f sigs cand (list k #t ev))))))
 
 ; (get v K): a read of variable v at a constant index K.
 (define (ar-read? c)
@@ -127,7 +144,7 @@
       (ar-collect-args c (+ i 1) sig f sigs cand (ar-collect-arg (get c i) (ar-key (get c 1) (get sig i)) f sigs cand ev))))
 
 (define (ar-collect-arg a p f sigs cand ev)
-  (cond ((ar-tuple-items a) (ar-collect-tuple a p f sigs cand ev))
+  (cond ((ar-init? a) (ar-collect-init a p f sigs cand ev))
         ((not (and (= (kind a) "string") (get cand a))) (ar-collect a f sigs cand (list p #t ev)))
         ((= p (ar-key f a)) ev)
         (else (list p (ar-key f a) ev))))
@@ -210,16 +227,26 @@
         ((and (= (get c 1) "get") (ar-read? c) (ar-local f cand s (get c 2)))
          (if (<= (get c 3) (ar-local f cand s (get c 2))) (.. (get c 2) "_" (get c 3)) "nil"))
         ((and (= (get c 1) "let") (ar-tuple-let c))
-         (let ((b (ar-tuple-let c))) (ar-raise-let c (get b 1) (ar-tuple-items (get b 2)) f sigs (assoc cand (get b 1) #t) s)))
+         (let ((b (ar-tuple-let c))) (ar-raise-let c (get b 1) (get b 2) f sigs (assoc cand (get b 1) #t) s)))
         ((and (get sigs (get c 1)) (ar-call-sig c sigs)) (ar-raise-args c 2 (ar-call-sig c sigs) f sigs cand s (list (get c 1))))
         (else (ar-raise-from c 1 f sigs cand s))))
 
-; Tuple let c of v to tuple t, v's components bound in turn when it is raised.
+; Tuple let c of v to initializer t, v's components bound in turn when it is raised.
 (define (ar-raise-let c v t f sigs cand s)
   (let ((w (ar-local f cand s v)))
     (if w
-        (ar-let-parts (ar-parts v w 1 (list)) (ar-padded t w f sigs cand s (list) 1) (ar-raise (get c 3) f sigs cand s) 1)
+        (ar-let-parts (ar-parts v w 1 (list)) (ar-init-parts t w f sigs cand s) (ar-raise (get c 3) f sigs cand s) 1)
         (ar-raise-from c 1 f sigs cand s))))
+
+; Initializer t's w components, raised: a tuple's, padded, or the replaced candidate's own with
+; its component replaced (one class, so its width is w).
+(define (ar-init-parts t w f sigs cand s)
+  (let ((a (ar-assoc-var t)))
+    (if a
+        (ar-replaced (ar-parts (get a 1) w 1 (list)) (get a 2) (ar-raise (get a 3) f sigs cand s) 1 (list))
+        (ar-padded (ar-tuple-items t) w f sigs cand s (list) 1))))
+
+(define (ar-replaced vs k x i out) (if (> i (len vs)) out (ar-replaced vs k x (+ i 1) (conj out (if (= i k) x (get vs i))))))
 
 ; Code c's items from i raised: c itself while none changes.
 (define (ar-raise-from c i f sigs cand s)
@@ -244,7 +271,7 @@
 
 ; Argument a for a parameter of w components, or none when it is not raised.
 (define (ar-raise-arg out a w f sigs cand s)
-  (let ((t (and w (ar-tuple-items a))))
+  (let ((t (and w (ar-init? a))))
     (cond ((not w) (conj out (ar-raise a f sigs cand s)))
-          (t (ar-concat-into out (ar-padded t w f sigs cand s (list) 1) 1))
+          (t (ar-concat-into out (ar-init-parts a w f sigs cand s) 1))
           (else (ar-concat-into out (ar-parts a w 1 (list)) 1)))))

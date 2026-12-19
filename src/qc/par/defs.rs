@@ -1,7 +1,7 @@
 //! The definitions a VM loaded: each global's defining form as read, and which compiler took it,
 //! so a worker VM loads the same code. Indexed by symbol id: a name's definition is one load.
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Blocks, Kind, Ref};
 
 /// No definition of the symbol.
 const NONE: u32 = u32::MAX;
@@ -60,26 +60,35 @@ impl Defs {
         self.forms[d.index as usize]
     }
 
-    /// The definition of `s` with every definition it reads, transitively, in load order.
-    pub fn closure(&self, b: &Blocks, s: u32) -> Vec<Def> {
+    /// The definition of `s` with every definition it reads, transitively, in load order; and the
+    /// names those read that no definition loaded makes (a primitive, a local, or a global the
+    /// host set).
+    pub fn closure(&self, b: &Blocks, s: u32) -> (Vec<Def>, Vec<u32>) {
         let mut seen = vec![false; b.syms.len()];
-        let (mut wanted, mut out) = (vec![s], Vec::new());
+        let (mut wanted, mut out, mut free) = (vec![s], Vec::new(), Vec::new());
         while let Some(s) = wanted.pop() {
-            let Some(d) = self.of(s).filter(|_| !std::mem::replace(&mut seen[s as usize], true)) else { continue };
-            out.push(d);
-            reads(b, self.form(d), &mut wanted);
+            if std::mem::replace(&mut seen[s as usize], true) {
+                continue;
+            }
+            match self.of(s) {
+                Some(d) => {
+                    out.push(d);
+                    reads(b, self.form(d), &mut wanted);
+                }
+                None => free.push(s),
+            }
         }
         out.sort();
-        out
+        (out, free)
     }
 }
 
-/// The symbols `r` reads outside quoted data, as symbol ids.
+/// The names `r` reads: its symbols, and its strings, quoted or not, for a string names the
+/// global `global-get` reads by it (an algebra's record names its functions so).
 fn reads(b: &Blocks, r: Ref, out: &mut Vec<u32>) {
-    if b.sym(r).is_some() {
-        return out.push(r.payload());
-    }
-    if let Some(items) = b.list(r).filter(|_| b.quoted(r).is_none()) {
-        items.iter().for_each(|&x| reads(b, x, out));
+    match r.kind() {
+        Kind::Sym | Kind::Str => out.push(r.payload()),
+        Kind::Node => b.list(r).unwrap_or_default().iter().for_each(|&x| reads(b, x, out)),
+        _ => {}
     }
 }

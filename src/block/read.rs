@@ -46,10 +46,7 @@ impl Blocks {
 
     /// The text of symbol `r`.
     pub fn sym(&self, r: Ref) -> Option<&str> {
-        match self.atom(r) {
-            Atom::Sym(s) => std::str::from_utf8(s).ok(),
-            _ => None,
-        }
+        (r.kind() == Kind::Sym).then(|| self.syms.str(r.payload())).flatten()
     }
     /// The items of node `r`.
     pub fn list(&self, r: Ref) -> Option<&[Ref]> {
