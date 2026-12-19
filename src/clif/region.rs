@@ -19,7 +19,7 @@ use cranelift_module::Module;
 
 use crate::block::Ref;
 use crate::clif::R;
-use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions};
+use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions, revertible};
 use crate::clif::host::Host;
 use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, Piece, cell, handler_sig};
 use crate::clif::model::Program;
@@ -122,7 +122,10 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         for c in cells {
             let addr = c.addr as u64;
             v.blocks.insert((addr, Env::new()), own[&addr]);
-            v.made.insert(addr, 1);
+            // A revertible cell has no versions: a jump to its Block would skip a revert (cx.rs).
+            if !revertible(&c.op) {
+                v.made.insert(addr, 1);
+            }
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }

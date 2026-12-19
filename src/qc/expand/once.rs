@@ -11,11 +11,17 @@ use crate::block::{Blocks, Ref};
 /// The names that `forms`, and everything nested in them, bind by exactly one `set!`, `define` or
 /// `letrec*` binding.
 pub fn assigned_once(b: &Blocks, forms: &[Ref]) -> HashSet<String> {
+    bindings(b, forms).into_iter().filter(|&(_, n)| n == 1).map(|(name, _)| name).collect()
+}
+
+/// How often `forms`, and everything nested in them, bind each name by `set!`, `define` or
+/// `letrec*`: a name absent here is never assigned once bound by `let` or as a parameter.
+pub fn bindings(b: &Blocks, forms: &[Ref]) -> HashMap<String, usize> {
     let mut counts = HashMap::new();
     for &f in forms {
         count(b, f, &mut counts);
     }
-    counts.into_iter().filter(|&(_, n)| n == 1).map(|(name, _)| name).collect()
+    counts
 }
 
 fn count(b: &Blocks, e: Ref, counts: &mut HashMap<String, usize>) {
