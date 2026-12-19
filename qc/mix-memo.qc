@@ -29,11 +29,12 @@
 
 ; A pending program point: its function found among the memoized ones by name, so the function
 ; is static where the name is not (the trick, JGS 1993 section 4.8.3).
-(define (spec-pending fns p st)
-  (let ((i 1))
-    (while (<= i (len fns))
-      (if (= (get p 1) (get (get fns i) F-NAME)) (spec-fn (get fns i) (get p 2) (get p 3) st))
-      (set! i (+ i 1)))))
+(define (spec-pending fns p st) (spec-pending-from fns p st 1))
+
+(define (spec-pending-from fns p st i)
+  (if (<= i (len fns))
+      (do (if (= (get p 1) (get (get fns i) F-NAME)) (spec-fn (get fns i) (get p 2) (get p 3) st))
+          (spec-pending-from fns p st (+ i 1)))))
 
 ; Program point p specialized: (its definitions, the points it reaches).
 (define (spec-entry fns prefix p)
