@@ -166,6 +166,7 @@ impl Cx<'_, '_> {
             for w in l.words {
                 if let (Some(fact), None) = (l.fact, self.constant(w)) {
                     self.known.facts.insert(w, fact);
+                    self.known.tested.insert(w);
                 }
             }
             if let Some((t, shape)) = l.table {
