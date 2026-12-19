@@ -227,7 +227,23 @@
         (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
                 (ne (is-table x) (is-table y)))
             (some 0) (none)))))
-(defprim raw-eq val raw_eq 12)
+; Primitive equality (arith.rs raw_eq): equal words are equal unless a NaN; unequal words are
+; equal only as numbers (number, eq_num): an int or a BigInt (its i64 on the heap), a float exact
+; to an integer when it is integral within the i64 range (float_to_int).
+(defword (numeric? x) (or (is-number x) (is-tag x crate::value::TAG_BIGINT)))
+(defword (big-value x) (load (iadd (address x) (offset-of crate::heap::func::BigInt v))))
+(defword (int-of x) (if (is-int x) (as-int x) (big-value x)))
+(defword (float-int-eq f i)
+  (and (and (not (fne (ffloor f) f)) (fle (fneg (f64 4890909195324358656)) f))
+       (and (flt f (f64 4890909195324358656)) (eq (ftoi f) i))))
+(defword (num-eq x y)
+  (if (is-float x)
+      (if (is-float y) (not (fne (f64 x) (f64 y))) (float-int-eq (f64 x) (int-of y)))
+      (if (is-float y) (float-int-eq (f64 y) (int-of x)) (eq (int-of x) (int-of y)))))
+(defprim raw-eq val (prim::raw_eq value value bool) 12
+  (fn (x y)
+    (if (eq x y) (word (not (and (is-float x) (fne (f64 x) (f64 x)))))
+        (if (numeric? x) (if (numeric? y) (word (num-eq x y)) 0) 0))))
 (defprim same? test (prim::same value value bool) 1 (fn (x y) (eq x y)))
 (defprim order opt (prim::order order value value opt-bool) 11
   (fn (ord x y)
@@ -344,7 +360,13 @@
                       (none))))
             (none))
         (none))))
-(defprim len-raw opt (prim::len_raw vm value opt-value) 6)
+; #T of a table without a metatable: its array part's length. A Block (its item count lives in the
+; runtime's block store) and every other value are None: the Len op's runtime fallback answers them.
+(defprim len-raw opt (prim::len_raw vm value opt-value) 6
+  (fn (vm v)
+    (if (is-table v)
+        (if (eq (table-meta (address v)) 0) (some (box-int (table-arr-len (address v)))) (none))
+        (none))))
 (defprim new-table val Vm::new_table 40)
 (defprim js-alloc try Vm::js_alloc 40)
 (defprim set-list act Vm::set_list 12)
