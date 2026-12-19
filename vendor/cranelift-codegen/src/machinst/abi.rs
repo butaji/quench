@@ -1237,10 +1237,14 @@ impl<M: ABIMachineSpec> Callee<M> {
         let sig = sigs.abi_sig_for_signature(&f.signature);
 
         let call_conv = f.signature.call_conv;
-        // `preserve_none` has register lists only on x86-64 (`isa/x64/abi.rs`).
+        // `preserve_none` has register lists only on x86-64 and aarch64 (`isa/*/abi.rs`).
         assert!(
-            call_conv != isa::CallConv::PreserveNone || isa.triple().architecture == target_lexicon::Architecture::X86_64,
-            "the preserve_none calling convention is implemented for x86-64 only"
+            call_conv != isa::CallConv::PreserveNone
+                || matches!(
+                    isa.triple().architecture,
+                    target_lexicon::Architecture::X86_64 | target_lexicon::Architecture::Aarch64(_)
+                ),
+            "the preserve_none calling convention is implemented for x86-64 and aarch64 only"
         );
         // Only these calling conventions are supported.
         debug_assert!(

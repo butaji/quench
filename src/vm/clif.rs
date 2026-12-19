@@ -196,9 +196,10 @@ extern "rust-preserve-none" fn ql_tier_n(vm: &mut Vm, pc: *const u64, base: *mut
 
 /// Runs the handlers with tier-up stubs: hot functions become regions, entered by the cells' words
 /// like any handler. Call before the first `Vm::new`, when no compiled handlers are installed.
-/// False where there are no region entries (not x86-64).
+/// The same on every architecture: the handlers and regions use the `preserve_none` convention
+/// (vendor/VENDOR.md), implemented for x86-64 and aarch64.
 pub fn tier_native() -> bool {
-    if !cfg!(target_arch = "x86_64") || BODIES.get().is_some() {
+    if BODIES.get().is_some() {
         return false;
     }
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
