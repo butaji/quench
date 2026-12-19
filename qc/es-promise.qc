@@ -441,8 +441,8 @@
                       (let-values ((rok ret-fn) (pcall (fn () (es-obj-get this "return"))))
                         (cond ((not rok) (es-prom-reject-cap cap (es-normalize-err ret-fn)))
                               ((es-undef? ret-fn)
-                               (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 ES-UNDEF))
-                               (rawget cap "promise"))
+                               (do (es-fn-call (rawget cap "resolve") ES-UNDEF (es-args-1 ES-UNDEF))
+                                   (rawget cap "promise")))
                               ((not (es-fn? ret-fn))
                                (es-prom-reject-cap cap (es-make-type-error "return is not a function")))
                               (else
