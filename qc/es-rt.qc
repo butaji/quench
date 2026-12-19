@@ -2493,20 +2493,27 @@
     ; ---- Error & subclasses ----
     (es-def-non-enum err-proto "name" "Error")
     (es-def-non-enum err-proto "message" "")
-    (es-def-getter err-proto "stack"
+    (es-def-desc err-proto "stack"
       (es-fn-wrap-native (fn (this args)
         (if (not (es-object-or-fn? this))
             (es-throw-type-error "Error.prototype.stack requires an object"))
         (let ((s (rawget this "[[Stack]]")))
           (cond ((es-str? s) s)
                 ((rawequal (rawget this ES-ERR-KEY) #t) "")
-                (else ES-UNDEF)))) "get stack" 0))
-    (es-def-setter err-proto "stack"
+                (else ES-UNDEF)))) "get stack" 0)
       (es-fn-wrap-native (fn (this args)
         (if (not (es-object-or-fn? this))
             (es-throw-type-error "Error.prototype.stack requires an object"))
-        (rawset this "[[Stack]]" (es-arg args 0))
-        ES-UNDEF) "set stack" 1))
+        (if (rawequal (rawget this ES-EXT-KEY) #f)
+            (es-throw-type-error "Cannot define property stack, object is not extensible"))
+        (let ((d (table)))
+          (rawset d "value" (es-arg args 0))
+          (rawset d "writable" #t)
+          (rawset d "enumerable" #t)
+          (rawset d "configurable" #t)
+          (es-define-prop this "stack" d))
+        ES-UNDEF) "set stack" 1)
+      #f #t)
     (es-def-method err-proto "toString"
       (fn (this args)
         (if (not (es-object-or-fn? this))

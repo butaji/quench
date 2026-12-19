@@ -970,11 +970,10 @@
       (let ((IterCtor
               (es-def-ctor global "Iterator" iter-proto
                 (fn (this args)
-                  (if (or (not (es-obj? this)) (rawequal this global)
-                          (rawequal (es-get-proto this) iter-proto)
-                          (not (es-proto-has (es-get-proto this) iter-proto)))
-                      (es-throw-type-error "Abstract class Iterator not directly constructable")
-                      this)) 0)))
+                  (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) ES-NIL)))
+                    (if (or (es-nil? nt) (rawequal nt (rawget global "Iterator")))
+                        (es-throw-type-error "Abstract class Iterator not directly constructable")
+                        this))) 0)))
         (es-def-iter-ignored-accessor iter-proto iter-proto "constructor" IterCtor "constructor")
         (es-def-method-nc IterCtor "from" (fn (this args) (es-get-iterator-from-val (es-arg args 0))) 1)
         (es-def-method-nc IterCtor "concat"

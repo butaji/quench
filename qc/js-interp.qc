@@ -1608,7 +1608,9 @@
     (if is-async (es-promise-resolve res) res)))
 
 (define (ji-gen-is-yield-stmt? s)
-  (and (= (get s 1) "ExprStmt") (= (get (get s 2) 1) "Yield")))
+  (let ((tag (get s 1)))
+    (or (and (= tag "ExprStmt") (= (get (get s 2) 1) "Yield"))
+        (and (= tag "Return") (get s 2) (= (get (get s 2) 1) "Yield")))))
 
 (define (ji-gen-can-step? stmts i has-y)
   (if (> i (len stmts))

@@ -41,7 +41,7 @@
     (rawset t "calendar" "buddhist chinese coptic dangi ethioaa ethiopic gregory hebrew indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura iso8601 japanese persian roc")
     (rawset t "collation" "big5han compat dict direct ducet emoji eor phonebk pinyin stroke trad")
     (rawset t "currency" "AUD CAD CHF CNY EUR GBP JPY USD")
-    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh vaii wara wcho")
+    (rawset t "numberingSystem" "adlm ahom arab arabext armn armnlow bali beng bhks brah cakm cham cyrl deva diak ethi finance fullwide gara geor gong gonm grek greklow gujr gukh guru hanidays hanidec hans hansfin hant hantfin hebr hmng hmnp java jpan jpanfin jpanyear kali kawi khmr knda krai lana lanatham laoo latn lepc limb mathbold mathdbl mathmono mathsanb mathsans mlym modi mong mroo mtei mymr mymrepka mymrpao mymrshan mymrtlng nagm native newa nkoo olck onao orya osma outlined rohg saur shrd sind sinh sora sund takr tamldec telu thai tibt tirh tnsa vaii wara wcho")
     (rawset t "timeZone" "America/Los_Angeles America/New_York Asia/Tokyo Europe/London Europe/Paris UTC")
     (rawset t "unit" "acre bit byte celsius centimeter day degree fahrenheit fluid-ounce foot gallon gram hour inch kilogram kilometer liter meter mile millisecond minute month percent pound second week year")
     t))
@@ -51,8 +51,8 @@
 
 (define INTL-UNIT-SYMS
   (intl-tbl-from-pairs "kilometer-per-hour:km/h mile-per-hour:mph meter-per-second:m/s kilometer:km meter:m centimeter:cm millimeter:mm mile:mi foot:ft inch:in kilogram:kg gram:g pound:lb liter:L celsius:°C fahrenheit:°F degree:° percent:% byte:byte bit:bit"))
-(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr"))
-(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y"))
+(define INTL-UNIT-SHORT (intl-tbl-from-pairs "second:sec minute:min hour:hr day:day week:wk month:mo year:yr millisecond:ms microsecond:μs nanosecond:ns"))
+(define INTL-UNIT-NARROW (intl-tbl-from-pairs "second:s minute:m hour:h day:d week:w month:m year:y millisecond:ms microsecond:μs nanosecond:ns"))
 (define INTL-CUR-SYMS (intl-tbl-from-pairs "EUR:€ GBP:£ JPY:¥ CNY:CN¥"))
 (define INTL-MONTHS (intl-words "January February March April May June July August September October November December"))
 (define INTL-MONTHS-SHORT (intl-words "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"))
@@ -226,10 +226,16 @@
 
 (define (intl-valid-type-subtag? s)
   (if (not (es-str? s)) #f
-      (let ((n (js-str-len s)))
-        (if (or (< n 3) (> n 8)) #f
-            (let ((parts (es-arr-from-raw-tbl (js-str-split s "-"))))
-              (intl-valid-subtags? parts 0 (es-arr-len parts)))))))
+      (let ((parts (es-arr-from-raw-tbl (js-str-split s "-"))))
+        (intl-valid-type-parts? parts 0 (es-arr-len parts)))))
+
+(define (intl-valid-type-parts? parts i n)
+  (js-tick)
+  (if (>= i n) (> n 0)
+      (let ((p (es-arg parts i)))
+        (let ((pl (js-str-len p)))
+          (if (or (< pl 3) (> pl 8) (not (intl-all-pred? p intl-is-alnum 0 pl)))
+              #f (intl-valid-type-parts? parts (+ i 1) n))))))
 
 (define (intl-valid-timezone? tz)
   (if (or (not (es-str? tz)) (= (js-str-len tz) 0)) #f
