@@ -302,9 +302,14 @@ impl<'h> Compiler<'h> {
         Ok(())
     }
 
+    /// The variable `e` names: a symbol other than `nil`.
+    pub(super) fn var_name(&self, e: Ref) -> Option<&'h str> {
+        self.src.sym(e).filter(|_| e != NIL)
+    }
+
     /// `e`'s register: a local's own, or a fresh temporary holding its value.
     fn operand(&mut self, e: Ref) -> R<u8> {
-        if let Some(name) = self.src.sym(e).filter(|_| e != NIL)
+        if let Some(name) = self.var_name(e)
             && let Var::Local(r) = self.resolve(name)?
         {
             return Ok(r);
