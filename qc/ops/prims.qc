@@ -108,6 +108,7 @@
 (defword (table-slots tp) (load (iadd tp (offset-of crate::heap::table::Table slots))))
 (defword (table-arr tp) (load (iadd tp (offset-of crate::heap::table::Table arr))))
 (defword (table-arr-len tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_len))))
+(defword (table-slot-cap tp) (load32 (iadd tp (offset-of crate::heap::table::Table slot_cap))))
 (defword (table-arr-cap tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_cap))))
 (defword (table-hash tp) (load (iadd tp (offset-of crate::heap::table::Table hash))))
 (defword (site-shape s) (load (iadd s (offset-of crate::vm::site::Site shape))))
@@ -120,6 +121,17 @@
 (defword (is-table t) (is-tag t crate::value::TAG_TABLE))
 ; Site S caches a dictionary-mode table's hash entry (vm/site.rs).
 (defword (dictionary? s) (eq (site-shape s) crate::vm::site::DICT_ENTRY))
+; The value word of the hash entry a dictionary site caches for table TP, while the entry still
+; holds the site's key with a non-nil value (heap/hash.rs: the entries follow the block header).
+(defword (dict-entry tp s)
+  (let (b (table-hash tp))
+    (if (eq b 0) (none)
+        (let (slot (site-slot s))
+          (if (ult slot (load32 (iadd b (offset-of crate::heap::hash::Block cap))))
+              (let (e (iadd (iadd b (size-of crate::heap::hash::Block)) (imul slot (size-of crate::heap::hash::Entry))))
+                (let (at (iadd e (size-of crate::value::Value)))
+                  (if (and (eq (load e) (site-holder s)) (ne (load at) crate::value::NIL_BITS)) (some at) (none))))
+              (none))))))
 ; The receiver of site S's shape: its table, else the slow path.
 (defword (of-shape t s) (eq (table-shape (address t)) (site-shape s)))
 ; Its metatable has the shape and `__index` the site was filled with.
@@ -174,18 +186,17 @@
   (fn (vm) (bor (load (iadd vm (offset-of crate::vm::Vm globals))) (ishl crate::value::TAG_TABLE crate::value::PAYLOAD_BITS))))
 (defprim str-of val prim::str_of 0
   (fn (k) (address k)))
-; The rest of a field read off its own-slot fast path: a dictionary entry.
-(defprim field-get-rest opt prim::field_get 18)
 (defprim field-get opt prim::field_get 18
   (fn (t s)
     (if (is-table t)
         (let (tp (address t))
           (if (of-shape t s)
               (let (slot (site-slot s))
-                (if (eq slot crate::heap::shape::NO_SLOT) (absent tp)
+                (if (ne slot crate::heap::shape::NO_SLOT)
                     (let (v (load (item (table-slots tp) slot)))
-                      (if (eq v crate::value::NIL_BITS) (absent tp) (some v)))))
-              (if (dictionary? s) (prim field-get-rest t s) (none))))
+                      (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
+                    (absent tp)))
+              (if (dictionary? s) (bind (at (dict-entry tp s)) (some (load at))) (none))))
         (none))))
 (defprim proto-get opt prim::proto_get 8
   (fn (t s)
@@ -196,10 +207,10 @@
         (if (of-shape t s)
             (let (tp (address t))
               (let (v (load (item (table-slots tp) (site-slot s))))
-                (if (eq v crate::value::NIL_BITS) (inherited tp s) (some v))))
+                (if (ne v crate::value::NIL_BITS) (some v) (inherited tp s))))
             (none))
         (none))))
-; The rest of a field store off its own-slot fast path: a dictionary entry, a new key's transition.
+; The rest of a field store off its fast paths: a new key whose slot needs room.
 (defprim field-set-rest test prim::field_set 26)
 (defprim field-set test prim::field_set 26
   (fn (vm t s v)
@@ -207,16 +218,24 @@
         (let (tp (address t))
           (if (eq (table-watchers tp) 0)
               (if (of-shape t s)
-                  (if (eq (site-next s) 0)
-                      (let (slot (item (table-slots tp) (site-slot s)))
-                        ; Its metatable has no `__newindex`: none, one of the site's shape, or a
-                        ; set slot (the store overwrites, Lua consults no metamethod).
-                        (let (m (table-meta tp))
-                          (if (eq m 0) (seq (store slot v) (some))
-                              (if (eq (table-shape m) (site-mshape s)) (seq (store slot v) (some))
-                                  (if (eq (load slot) crate::value::NIL_BITS) (none) (seq (store slot v) (some)))))))
-                      (prim field-set-rest vm t s v))
-                  (if (dictionary? s) (prim field-set-rest vm t s v) (none)))
+                  ; Its metatable has no `__newindex`: none, or one of the site's shape.
+                  (let (m (table-meta tp))
+                    (if (eq (site-next s) 0)
+                        (let (slot (item (table-slots tp) (site-slot s)))
+                          ; A set slot is overwritten whatever the metatable (no metamethod applies).
+                          (if (or (or (eq m 0) (eq (table-shape m) (site-mshape s))) (ne (load slot) crate::value::NIL_BITS))
+                              (seq (store slot v) (some))
+                              (none)))
+                        ; A new key: its slot is the next one, the shape the transition's.
+                        (if (or (eq m 0) (eq (table-shape m) (site-mshape s)))
+                            (let (n (site-slot s))
+                              (if (ult n (table-slot-cap tp))
+                                  (seq (store (item (table-slots tp) n) v)
+                                       (store (iadd tp (offset-of crate::heap::table::Table shape)) (site-next s))
+                                       (some))
+                                  (prim field-set-rest vm t s v)))
+                            (none))))
+                  (if (dictionary? s) (bind (at (dict-entry tp s)) (if (eq v crate::value::NIL_BITS) (none) (seq (store at v) (some)))) (none)))
               (none)))
         (none))))
 (defprim index-get opt prim::index_get 24
@@ -227,7 +246,7 @@
               (let (k (isub (as-int i) 1))
                 (if (ult k (table-arr-len tp))
                     (let (v (load (item (table-arr tp) k)))
-                      (if (eq v crate::value::NIL_BITS) (none) (some v)))
+                      (if (ne v crate::value::NIL_BITS) (some v) (none)))
                     (none))))
             (none))
         (none))))
@@ -370,7 +389,15 @@
 (defprim rt-set try-act Vm::newindex 40)
 (defprim rt-len try Vm::len 30)
 (defprim rt-concat try Vm::concat_regs 80)
-(defprim gc sync Vm::gc_point 4)
+; ---- the collector's due point (heap/mod.rs): the arena's bytes past the threshold ----
+(defword (vm-heap vm) (iadd vm (offset-of crate::vm::Vm heap)))
+(defprim gc-due? test Vm::gc_due 3
+  (fn (vm)
+    (ugt (load (iadd (vm-heap vm) (iadd (offset-of crate::heap::Heap arena) (offset-of crate::heap::arena::Arena bytes))))
+         (load (iadd (vm-heap vm) (offset-of crate::heap::Heap threshold))))))
+(defprim collect sync Vm::collect 4)
 
 ; A conditional jump: to the cell's target when COND differs from the cell's flag c.
+; A point where the collector may run: it runs when it is due.
+(defblock (gc-point) (if (prim gc-due? vm) (prim collect vm)))
 (defblock (branch cond) (prim goto (prim pick (prim differs cond (n c)) (j d) next)))

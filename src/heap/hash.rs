@@ -11,11 +11,11 @@ use crate::value::{TAG_STR, Value};
 pub type Entry = (Value, Value);
 
 #[repr(C)]
-struct Block {
+pub(crate) struct Block {
     /// Entries with a key (live or removed).
     used: u32,
     /// Entries: a power of two.
-    cap: u32,
+    pub(crate) cap: u32,
 }
 
 /// The part: null until it holds a key.

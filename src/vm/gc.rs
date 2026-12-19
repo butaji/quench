@@ -11,9 +11,15 @@ impl Vm {
     /// Collects if the heap has grown past its threshold.
     #[inline(always)]
     pub(crate) fn gc_point(&mut self) {
-        if self.heap.gc_due() {
+        if self.gc_due() {
             self.collect();
         }
+    }
+
+    /// The collector is due: the heap grew past its threshold.
+    #[inline(always)]
+    pub(crate) fn gc_due(&self) -> bool {
+        self.heap.gc_due()
     }
 
     #[cold]
