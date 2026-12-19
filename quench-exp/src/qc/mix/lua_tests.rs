@@ -57,17 +57,21 @@ fn tests_lua() -> (Vec<String>, Vec<String>) {
         .collect();
     names.sort();
     names.dedup();
-    let (mut pass, mut fail) = (Vec::new(), Vec::new());
-    for name in names {
+    let results = crate::parallel::map(&names, |name| {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap_or_default();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(b"1");
         match first_projection(&mut vm, &src, &format!("{name}.lua")) {
-            Ok((_, got)) if got == want => pass.push(name),
-            Ok((_, got)) => fail.push(format!("{name}: got {got:?}")),
-            Err(e) => fail.push(format!("{name}: {}", e.lines().next().unwrap_or(""))),
+            Ok((_, got)) if got == want => Ok(name.clone()),
+            Ok((_, got)) => Err(format!("{name}: got {got:?}")),
+            Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
         }
-    }
+    });
+    let (mut pass, mut fail) = (Vec::new(), Vec::new());
+    results.into_iter().for_each(|r| match r {
+        Ok(name) => pass.push(name),
+        Err(why) => fail.push(why),
+    });
     (pass, fail)
 }
 
@@ -135,19 +139,19 @@ fn first_projection_on_awfy() {
         .collect();
     names.sort();
     names.dedup();
-    let mut report = Vec::new();
     let only = std::env::var("QL_AWFY").ok();
-    for name in names.into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)) {
+    names.retain(|n| only.as_ref().is_none_or(|o| o == n));
+    let report = crate::parallel::map(&names, |name| {
         let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).unwrap();
         let src = std::fs::read(format!("{dir}/{name}.lua")).unwrap();
         let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
         let p1 = first_projection_counted(&mut vm, &src, &format!("{name}.lua"));
-        let hand = lua_qc_instructions(&src, &name);
+        let hand = lua_qc_instructions(&src, name);
         match p1 {
-            Ok((_, got, n)) => report.push(format!("{name}: {} P1 {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" })),
-            Err(e) => report.push(format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | "))),
+            Ok((_, got, n)) => format!("{name}: {} P1 {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" }),
+            Err(e) => format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")),
         }
-    }
+    });
     eprintln!("P1 on AWFY:\n{}", report.join("\n"));
 }
 
