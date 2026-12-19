@@ -5,28 +5,23 @@
 ; (define (f x...) B...) forms and Blocks. mix's residuals (all three projections) are Blocks,
 ; so mix, qc-interp and the compilers take them again.
 
+; Each name from i up to the table's end is a string (block-names?), each a Block (block-all?).
 (define (block-names? t i)
-  (let ((ok (= (kind t) "table")))
-    (while (and ok (<= i (len t)))
-      (set! ok (= (kind (get t i)) "string"))
-      (set! i (+ i 1)))
-    ok))
+  (and (= (kind t) "table") (block-names-from t i)))
+
+(define (block-names-from t i)
+  (if (<= i (len t)) (and (= (kind (get t i)) "string") (block-names-from t (+ i 1))) #t))
 
 (define (block-all? t i)
-  (let ((ok #t))
-    (while (and ok (<= i (len t)))
-      (set! ok (block? (get t i)))
-      (set! i (+ i 1)))
-    ok))
+  (if (<= i (len t)) (and (block? (get t i)) (block-all? t (+ i 1))) #t))
 
 (define (block-binding? b) (and (= (kind b) "table") (= (len b) 2) (= (kind (get b 1)) "string") (block? (get b 2))))
 
 (define (block-bindings? bs)
-  (let ((ok (= (kind bs) "table")) (i 1))
-    (while (and ok (<= i (len bs)))
-      (set! ok (block-binding? (get bs i)))
-      (set! i (+ i 1)))
-    ok))
+  (and (= (kind bs) "table") (block-bindings-from bs 1)))
+
+(define (block-bindings-from bs i)
+  (if (<= i (len bs)) (and (block-binding? (get bs i)) (block-bindings-from bs (+ i 1))) #t))
 
 (define (block-form? b h n)
   (cond ((= h "quote") (= n 2))
@@ -43,12 +38,13 @@
       (and (> (len b) 0) (block-form? b (get b 1) (len b)))
       (not (= (kind b) "function"))))
 
-(define (block-program? prog)
-  (let ((ok #t) (i 1))
-    (while (and ok (<= i (len prog)))
-      (let ((d (get prog i)))
-        (set! ok (if (and (= (kind d) "table") (= (get d 1) "define"))
-                     (and (block-names? (get d 2) 1) (block-all? d 3))
-                     (block? d))))
-      (set! i (+ i 1)))
-    ok))
+; A top-level form: a (define (f x...) B...) with Block parameters' names and body, or a Block.
+(define (block-decl? d)
+  (if (and (= (kind d) "table") (= (get d 1) "define"))
+      (and (block-names? (get d 2) 1) (block-all? d 3))
+      (block? d)))
+
+(define (block-program? prog) (block-program-from prog 1))
+
+(define (block-program-from prog i)
+  (if (<= i (len prog)) (and (block-decl? (get prog i)) (block-program-from prog (+ i 1))) #t))
