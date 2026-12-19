@@ -472,21 +472,12 @@
     (put! st "wd" 0)
     (put! st "facts" (table))
     (put! st "names" (table))
-    (put! st "renamed" #f)
     (let ((d (code2 "define" (prepend name params) (sx (get f F-BODY) env st))))
-      (if (get st "renamed") (named d (get st "names")) d))))
+      (put! d "names" (get st "names"))
+      d)))
 
 ; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
-; the source calls x.
+; the source calls x. The definition carries the names as data ("names"), which the printer
+; (residual.rs) applies as it reads the definition: no rename walk.
 (define (name-var v name st)
-  (if name (do (put! (get st "names") v (.. name v)) (put! st "renamed" #t))))
-
-; Code c with each named variable renamed, in place.
-(define (named c names)
-  (let ((i 1))
-    (while (<= i (len c))
-      (let ((x (get c i)))
-        (cond ((and (= (kind x) "table") (not (= (get x 1) "quote"))) (named x names))
-              ((and (= (kind x) "string") (get names x)) (put! c i (get names x)))))
-      (set! i (+ i 1)))
-    c))
+  (if name (put! (get st "names") v (.. name v))))

@@ -84,6 +84,21 @@ fn block(b: &mut Blocks, r: Ref, mode: Mode) -> Ref {
     }
 }
 
+/// Definition-local names (`spec-def`'s "names": variable to its name for messages) entered in
+/// `names`, so the definition reads with them; the variables, to forget after it.
+fn named(vm: &mut Vm, b: &mut Blocks, t: Value, names: &mut Names) -> Vec<u64> {
+    let mut renamed = Vec::new();
+    let mut k = Value::NIL;
+    while let Some((v, n)) = t.is(TAG_TABLE).then(|| vm.next(t, k).ok().flatten()).flatten() {
+        if let Some(s) = vm.str_bytes(n) {
+            names.insert(v.0, b.symbol(s));
+            renamed.push(v.0);
+        }
+        k = v;
+    }
+    renamed
+}
+
 /// The residual program `r` (definitions, then the entry's name) as the forms of its entry's
 /// chunk: the other definitions, then the entry's body.
 pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
@@ -92,14 +107,18 @@ pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
     let entry = items.pop().and_then(|e| vm.str_bytes(e).map(<[u8]>::to_vec));
     let mut forms = Vec::with_capacity(items.len());
     let mut body = Vec::new();
+    let key = vm.string(b"names");
     for d in items {
+        let t = vm.get(d, key);
+        let renamed = named(vm, b, t, &mut names);
         let def = vm.items(d);
         let target = def.get(1).map(|&t| vm.items(t)).unwrap_or_default();
         if target.first().and_then(|&n| vm.str_bytes(n)) == entry.as_deref() {
             body = def[2..].iter().map(|&f| form(vm, b, f, Mode::Code, &mut names)).collect();
-            continue;
+        } else {
+            forms.push(form(vm, b, d, Mode::Code, &mut names));
         }
-        forms.push(form(vm, b, d, Mode::Code, &mut names));
+        renamed.into_iter().for_each(|v| _ = names.remove(&v));
     }
     forms.extend(body);
     b.node_of(&forms)
