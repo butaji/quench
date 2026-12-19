@@ -20,6 +20,10 @@ use super::str::Str;
 use crate::value::{TAG_INT, TAG_STR, Value};
 use crate::vm::depend::Dep;
 
+/// The error of `Table::next`: the key is not in the table.
+#[derive(Debug)]
+pub struct NotAKey;
+
 #[repr(C)]
 pub struct Table {
     pub marked: bool,
@@ -141,7 +145,8 @@ impl Table {
     /// Appends a field's value: the shape becomes one with a key more (the caller sets it).
     #[inline]
     pub fn push_slot(&mut self, arena: &mut Arena, v: Value) {
-        let len = Shape::len(self.shape);
+        // SAFETY: a table's shape is permanent and live.
+        let len = unsafe { Shape::len(self.shape) };
         if len == self.slot_cap as usize {
             let (p, cap) = self.regrow(arena, self.slots, len, len, len + 1);
             (self.slots, self.slot_cap) = (p, cap as u32);
@@ -201,7 +206,10 @@ impl Table {
         }
     }
     /// Overwrites the existing string key `k` in place (no shape change); absent keys stay absent.
-    pub fn replace_str(&mut self, k: *mut Str, v: Value) {
+    ///
+    /// # Safety
+    /// `k` must be a live string, and `self`'s shape must be live (permanent).
+    pub unsafe fn replace_str(&mut self, k: *mut Str, v: Value) {
         self.touch();
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
@@ -209,7 +217,8 @@ impl Table {
                 self.hash.ents_mut()[e].1 = v;
             }
         } else {
-            let s = Shape::find(self.shape, k);
+            // SAFETY: a table's shape is permanent and live.
+            let s = unsafe { Shape::find(self.shape, k) };
             if s != NO_SLOT {
                 // SAFETY: a slot of the shape.
                 unsafe { *self.slots.add(s as usize) = v };
@@ -225,13 +234,18 @@ impl Table {
             None => self.hash.get(Value::int(i)),
         }
     }
+    /// Raw get of the string key `k` (nil when absent).
+    ///
+    /// # Safety
+    /// `k` must be a live string.
     #[inline]
-    pub fn get_str(&self, k: *mut Str) -> Value {
+    pub unsafe fn get_str(&self, k: *mut Str) -> Value {
         // SAFETY: a table's shape is live (permanent).
         if unsafe { (*self.shape).dict } {
             return self.hash.get(Value::ptr(TAG_STR, k));
         }
-        match Shape::find(self.shape, k) {
+        // SAFETY: a table's shape is permanent and live.
+        match unsafe { Shape::find(self.shape, k) } {
             NO_SLOT => Value::NIL,
             // SAFETY: a shaped table has a slot for each key of its shape.
             s => unsafe { *self.slots.add(s as usize) },
@@ -242,7 +256,8 @@ impl Table {
     pub fn get(&self, k: Value) -> Value {
         match k.tag() {
             TAG_INT => self.get_int(k.as_int()),
-            TAG_STR => self.get_str(k.as_ptr()),
+            // SAFETY: a string value references a live string.
+            TAG_STR => unsafe { self.get_str(k.as_ptr()) },
             _ => self.hash.get(k),
         }
     }
@@ -289,13 +304,17 @@ impl Table {
         self.arr_len += 1;
     }
     /// `self[k] = v` for a string key.
-    pub fn set_str(&mut self, heap: &mut Heap, k: *mut Str, v: Value, grow: Grow) {
+    ///
+    /// # Safety
+    /// `k` must be a live string.
+    pub unsafe fn set_str(&mut self, heap: &mut Heap, k: *mut Str, v: Value, grow: Grow) {
         self.touch();
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
             return self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
         }
-        let slot = Shape::find(self.shape, k);
+        // SAFETY: a table's shape is permanent and live.
+        let slot = unsafe { Shape::find(self.shape, k) };
         if slot != NO_SLOT {
             // SAFETY: a slot of the shape.
             unsafe { *self.slots.add(slot as usize) = v };
@@ -304,9 +323,10 @@ impl Table {
         if v.is_nil() {
             return;
         }
+        // SAFETY: a table's shape and the key `k` are live, permanent pointers.
         let next = match grow {
-            Grow::Create if Shape::len(self.shape) < MAX_FIELDS => Some(heap.shapes.child(self.shape, k)),
-            _ => super::shape::Shapes::existing(self.shape, k),
+            Grow::Create if unsafe { Shape::len(self.shape) } < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k) }),
+            _ => unsafe { super::shape::Shapes::existing(self.shape, k) },
         };
         match next {
             Some(s) => {
@@ -314,13 +334,14 @@ impl Table {
                 self.shape = s;
             }
             None => {
-                self.to_dict(heap);
+                self.make_dict(heap);
                 self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
             }
         }
     }
-    fn to_dict(&mut self, heap: &mut Heap) {
-        for (i, &k) in Shape::keys(self.shape).iter().enumerate() {
+    fn make_dict(&mut self, heap: &mut Heap) {
+        // SAFETY: a table's shape is permanent and live.
+        for (i, &k) in unsafe { Shape::keys(self.shape) }.iter().enumerate() {
             // SAFETY: a slot of the shape.
             let v = unsafe { *self.slots.add(i) };
             self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
@@ -333,7 +354,8 @@ impl Table {
     pub fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {
         match k.tag() {
             TAG_INT => self.set_int(heap, k.as_int(), v),
-            TAG_STR => self.set_str(heap, k.as_ptr(), v, grow),
+            // SAFETY: a string value references a live string.
+            TAG_STR => unsafe { self.set_str(heap, k.as_ptr(), v, grow) },
             _ => self.hash.set(&mut heap.arena, k, v),
         }
     }
@@ -347,23 +369,29 @@ impl Table {
     pub fn len(&self) -> usize {
         self.arr_len as usize
     }
+    /// Whether the array part has no border (`#t` is zero).
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 
     /// The entry after normalized key `k` (nil: the first) in iteration order (array, slots,
     /// hash); `Err` when `k` is not a key of the table.
-    pub fn next(&self, k: Value) -> Result<Option<(Value, Value)>, ()> {
+    pub fn next(&self, k: Value) -> Result<Option<(Value, Value)>, NotAKey> {
         let from = self.position(k)?;
         let (arr, slots) = (self.arr(), self.slots());
         if let Some(i) = (from..arr.len()).find(|&i| !arr[i].is_nil()) {
             return Ok(Some((Value::int(i as i64 + 1), arr[i])));
         }
-        let keys = Shape::keys(self.shape);
+        // SAFETY: a table's shape is permanent and live.
+        let keys = unsafe { Shape::keys(self.shape) };
         if let Some(i) = (from.saturating_sub(arr.len())..slots.len()).find(|&i| !slots[i].is_nil()) {
             return Ok(Some((Value::ptr(TAG_STR, keys[i]), slots[i])));
         }
         Ok(self.hash.next_from(from.saturating_sub(arr.len() + slots.len())))
     }
     /// The iteration position just after key `k`.
-    fn position(&self, k: Value) -> Result<usize, ()> {
+    fn position(&self, k: Value) -> Result<usize, NotAKey> {
         let (n, f) = (self.len(), self.slots().len());
         if k.is_nil() {
             return Ok(0);
@@ -373,9 +401,10 @@ impl Table {
         }
         // SAFETY: shapes are permanent.
         if k.is(TAG_STR) && !unsafe { (*self.shape).dict } {
-            let s = Shape::find(self.shape, k.as_ptr());
-            return if s == NO_SLOT { Err(()) } else { Ok(n + s as usize + 1) };
+            // SAFETY: a table's shape is permanent and live.
+            let s = unsafe { Shape::find(self.shape, k.as_ptr()) };
+            return if s == NO_SLOT { Err(NotAKey) } else { Ok(n + s as usize + 1) };
         }
-        self.hash.find(k).map(|i| n + f + i + 1).ok_or(())
+        self.hash.find(k).map(|i| n + f + i + 1).ok_or(NotAKey)
     }
 }

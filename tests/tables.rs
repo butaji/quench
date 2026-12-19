@@ -68,7 +68,7 @@ fn one_site_serves_several_shapes() {
 }
 
 /// Builds `Class = {m = f1}; obj = setmetatable({}, {__index = Class})`, calls obj:m() through
-/// one SelfOp site, redefines Class.m = f2 and calls again through the same site.
+/// one SelfMethod site, redefines Class.m = f2 and calls again through the same site.
 #[test]
 fn method_caches_follow_redefinition() {
     let mut vm = vm();
@@ -92,16 +92,16 @@ fn method_caches_follow_redefinition() {
         a.op(SetField, 3, ki, 0, s[1]);
         a.op(Call, 1, 3, 2, 0);
         let call_m = a.here();
-        a.op(SelfOp, 2, 1, km, s[2]);
+        a.op(SelfMethod, 2, 1, km, s[2]);
         a.op(Call, 2, 2, 2, 0);
         a.op(Move, 6, 2, 0, 0);
-        a.op(SelfOp, 2, 1, km, s[2]);
+        a.op(SelfMethod, 2, 1, km, s[2]);
         a.op(Call, 2, 2, 2, 0);
         a.op(Move, 7, 2, 0, 0);
         a.op(Closure, 4, f2, 0, 0);
         a.op(SetField, 0, km, 4, s[3]);
         let _ = call_m;
-        a.op(SelfOp, 2, 1, km, s[2]);
+        a.op(SelfMethod, 2, 1, km, s[2]);
         a.op(Call, 2, 2, 2, 0);
         a.op(Move, 5, 2, 0, 0);
         a.op(Move, 4, 6, 0, 0);
@@ -123,7 +123,7 @@ fn index_and_newindex_functions() {
     nidx.op(SetUpval, 3, 0, 0, 0);
     nidx.op(Return0, 0, 0, 0, 0);
     let p = func(&mut vm, 8, |a, vm| {
-        let (pi, pn) = (a.proto(idx.build()), a.proto(nidx.build().into()));
+        let (pi, pn) = (a.proto(idx.build()), a.proto(nidx.build()));
         let _ = pn;
         let (ki, kn) = (a.k(vm.string(b"__index")), a.k(vm.string(b"__newindex")));
         let (ksm, ssm) = global(a, vm, "setmetatable");

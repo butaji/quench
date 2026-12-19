@@ -22,18 +22,30 @@ pub const MAX_FIELDS: usize = 64;
 pub const NO_SLOT: u32 = u32::MAX;
 
 impl Shape {
+    /// The keys of shape `s`, in slot order.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`, which are permanent.
     #[inline]
-    pub fn keys<'a>(s: *const Shape) -> &'a [*mut Str] {
+    pub unsafe fn keys<'a>(s: *const Shape) -> &'a [*mut Str] {
         // SAFETY: shapes and key lists are permanent (`Shapes`); `len` never exceeds the list.
         unsafe { &(&*(*s).keys)[..(*s).len as usize] }
     }
     /// The slot of `key`, or `NO_SLOT`.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
     #[inline]
-    pub fn find(s: *const Shape, key: *mut Str) -> u32 {
-        Self::keys(s).iter().position(|&k| k == key).map_or(NO_SLOT, |i| i as u32)
+    pub unsafe fn find(s: *const Shape, key: *mut Str) -> u32 {
+        // SAFETY: `s` is a live shape, per this function's contract.
+        unsafe { Self::keys(s) }.iter().position(|&k| k == key).map_or(NO_SLOT, |i| i as u32)
     }
+    /// The number of keys of shape `s`.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
     #[inline]
-    pub fn len(s: *const Shape) -> usize {
+    pub unsafe fn len(s: *const Shape) -> usize {
         // SAFETY: permanent.
         unsafe { (*s).len as usize }
     }
@@ -47,6 +59,12 @@ pub struct Shapes {
     pub string: *const Shape,
     all: Vec<*mut Shape>,
     lists: Vec<*mut Vec<*mut Str>>,
+}
+
+impl Default for Shapes {
+    fn default() -> Shapes {
+        Shapes::new()
+    }
 }
 
 impl Shapes {
@@ -69,14 +87,21 @@ impl Shapes {
         p
     }
     /// The existing child of `s` adding `key`, if any.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
     #[inline]
-    pub fn existing(s: *const Shape, key: *mut Str) -> Option<*const Shape> {
+    pub unsafe fn existing(s: *const Shape, key: *mut Str) -> Option<*const Shape> {
         // SAFETY: permanent.
         unsafe { (*s).transitions.iter().find(|t| t.0 == key).map(|t| t.1) }
     }
     /// The child of `s` adding `key` (made now if new); `key` becomes fixed.
-    pub fn child(&mut self, s: *const Shape, key: *mut Str) -> *const Shape {
-        if let Some(c) = Self::existing(s, key) {
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`, and `key` to a live string.
+    pub unsafe fn child(&mut self, s: *const Shape, key: *mut Str) -> *const Shape {
+        // SAFETY: `s` is a live shape, per this function's contract.
+        if let Some(c) = unsafe { Self::existing(s, key) } {
             return c;
         }
         // SAFETY: shapes, lists and shape keys are permanent and owned by the arena.

@@ -182,13 +182,11 @@ fn format_js_num(f: f64) -> String {
     let abs = f.abs();
     if abs >= 1e21 || abs < 1e-6 {
         let e = format!("{f:e}");
-        if let Some((mant, exp_s)) = e.split_once('e') {
-            if let Ok(exp) = exp_s.parse::<i32>() {
-                if exp >= 0 {
-                    return format!("{mant}e+{exp}");
-                }
-                return format!("{mant}e{exp}");
-            }
+        if let Some((mant, exp_s)) = e.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            let sign = if exp >= 0 { "+" } else { "" };
+            return format!("{mant}e{sign}{exp}");
         }
         return e;
     }

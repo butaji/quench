@@ -79,7 +79,8 @@ impl Vm {
             },
             TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
             TAG_STR => {
-                let r = self.blocks.string(crate::heap::str::Str::bytes(v.as_ptr()));
+                // SAFETY: a string value references a live string.
+                let r = self.blocks.string(unsafe { crate::heap::str::Str::bytes(v.as_ptr()) });
                 self.adopt_syms();
                 r
             }

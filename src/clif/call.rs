@@ -24,7 +24,7 @@ impl Cx<'_, '_> {
     /// A prim's kind and its shim's name.
     pub fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.prog.sym(name)?;
-        let p = self.prog.prims.get(name).ok_or(format!("{}: no prim {name}", self.op))?;
+        let p = self.prog.prims.get(name).ok_or_else(|| format!("{}: no prim {name}", self.op))?;
         Ok((p.kind, name.to_string()))
     }
 
@@ -44,7 +44,7 @@ impl Cx<'_, '_> {
 
     /// `name(args...)` through its direct shim symbol; a coded result's payload is read from the slot.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
-        let shim = self.host.shim(name).ok_or(format!("{}: prim {name} has no shim", self.op))?;
+        let shim = self.host.shim(name).ok_or_else(|| format!("{}: prim {name} has no shim", self.op))?;
         let coded = shim.coded;
         self.restart()?;
         if self.path.dead {

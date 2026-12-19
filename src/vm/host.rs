@@ -16,6 +16,12 @@ pub struct Host {
     pub defs: Defs,
 }
 
+impl Default for Host {
+    fn default() -> Host {
+        Host::new()
+    }
+}
+
 impl Host {
     pub const fn new() -> Host {
         Host { output: Value::NIL, prim_roots: 0, programs: [std::ptr::null(); PROGRAMS], defs: Defs::new() }

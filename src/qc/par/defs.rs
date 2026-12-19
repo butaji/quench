@@ -22,6 +22,12 @@ pub struct Def {
     pub seeded: bool,
 }
 
+impl Default for Defs {
+    fn default() -> Defs {
+        Defs::new()
+    }
+}
+
 impl Defs {
     pub const fn new() -> Defs {
         Defs { forms: Vec::new(), by_sym: Vec::new() }
