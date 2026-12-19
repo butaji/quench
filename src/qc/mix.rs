@@ -13,12 +13,14 @@ use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Vm};
 
 /// mix's sources in load order: the specializer with its folding of facts and the recursion scheme (a subject
-/// program), the resolution of subject programs to core terms, and the binding-time analysis with the `mix` entry.
-/// Read from disk when used (`algebra::sources`), so an edit needs no rebuild.
-pub const MIX: [&[&str]; 3] = [
+/// program), the resolution of subject programs to core terms, the binding-time analysis with the `mix` entry, and the
+/// arity raising of the compilers the projections make. Read from disk when used (`algebra::sources`), so an edit
+/// needs no rebuild.
+pub const MIX: [&[&str]; 4] = [
     &["qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
+    &["qc/mix-arity.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
 pub const SPEC: &[&str] = MIX[0];

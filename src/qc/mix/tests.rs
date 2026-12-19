@@ -130,6 +130,7 @@ fn third_projection_is_cogen() {
     let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
+    let again = project::raised(&mut vm, again).unwrap();
     let again_text = text(&mut vm, again);
     assert!(cogen.ends_with(&again_text), "cogen(spec) is cogen");
     for (name, r, t) in [("compiler", p2, text(&mut vm, p2)), ("cogen", again, again_text)] {

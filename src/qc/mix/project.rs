@@ -87,6 +87,7 @@ pub fn cogen() -> Result<Generated, String> {
         let (mut vm, _) = vm_with_mix()?;
         let ann = annotate(&mut vm, &sources(SPEC)?, SPEC_ENTRY, &SPEC_DIVISION)?;
         let g = generating_extension(&mut vm, ann, COGEN)?;
+        let g = raised(&mut vm, g)?;
         let residual = text(&mut vm, g);
         Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?])))
     })
@@ -102,6 +103,7 @@ pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
         let f = load_blocks(&mut vm, &cogen.blocks, COGEN)?;
         let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
         let c = generate(&mut vm, f, ann, &format!("{}c", interp.name))?;
+        let c = raised(&mut vm, c)?;
         let residual = text(&mut vm, c);
         Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
     })
@@ -116,6 +118,7 @@ pub fn mixed_compiler(interp: &Interpreter) -> Result<Generated, String> {
         load_source(&mut vm, &src, interp.name)?;
         let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
         let c = generating_extension(&mut vm, ann, &format!("{}c", interp.name))?;
+        let c = raised(&mut vm, c)?;
         let residual = text(&mut vm, c);
         Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
     })
@@ -158,6 +161,14 @@ pub fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Result<Valu
     let svals = list(vm, &[sval]);
     let prefix = vm.string(prefix.as_bytes());
     let r = vm.call(f, &[svals, prefix]).map_err(|e| shown(vm, e))?[0];
+    vm.registry.push(r);
+    Ok(r)
+}
+
+/// A generated compiler (or cogen) with its tuples raised (qc/mix-arity.qc), rooted: the form the
+/// projections hand out.
+pub fn raised(vm: &mut Vm, residual: Value) -> Result<Value, String> {
+    let r = call(vm, "arity-raise", &[residual])?;
     vm.registry.push(r);
     Ok(r)
 }
