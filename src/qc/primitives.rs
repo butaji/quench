@@ -375,7 +375,8 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     if t.tag() != TAG_TABLE {
         return Ok(t);
     }
-    Ok(Value::ptr(TAG_TABLE, vm.heap.table_copy(t.as_ptr())))
+    // SAFETY: `t` is a live table of the heap it came from.
+    Ok(Value::ptr(TAG_TABLE, unsafe { vm.heap.table_copy(t.as_ptr()) }))
 }
 
 /// `(slice x i j)`: a new table of the items i to j of `x` (a table or a Block), read as `get`

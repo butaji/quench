@@ -30,9 +30,17 @@ struct Counts {
 fn counts(stderr: &str) -> (Counts, Vec<String>) {
     let (mut c, mut rest) = (Counts::default(), Vec::new());
     for line in stderr.lines() {
-        match line.strip_prefix(ql::vm::PROF_TAG).map(|l| l.split_whitespace().collect::<Vec<_>>()).as_deref() {
-            Some(["pair", a, b, n]) => _ = c.pairs.insert((a.to_string(), b.to_string()), n.parse().unwrap_or(0)),
-            Some(["fn", f, n]) => c.functions.push((n.parse().unwrap_or(0), f.to_string())),
+        let Some(body) = line.strip_prefix(ql::vm::PROF_TAG).map(str::trim) else {
+            rest.push(line.to_string());
+            continue;
+        };
+        match body.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["pair", a, b, n] => _ = c.pairs.insert((a.to_string(), b.to_string()), n.parse().unwrap_or(0)),
+            // A function's name may hold spaces ("main chunk"): the count is the last word.
+            ["fn", ..] => match body.strip_prefix("fn ").and_then(|r| r.rsplit_once(' ')) {
+                Some((f, n)) => c.functions.push((n.parse().unwrap_or(0), f.to_string())),
+                None => rest.push(line.to_string()),
+            },
             _ => rest.push(line.to_string()),
         }
     }

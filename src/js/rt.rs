@@ -74,6 +74,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-str-replace-once", js_str_replace_once), ("js-str-replace-all", js_str_replace_all),
     ("js-str-split", js_str_split),
     ("js-re-parse", js_re_parse), ("js-re-prop-match", js_re_prop_match),
+    ("js-re-exec-fast", super::re_fast::js_re_exec_fast),
 ];
 
 pub fn open(vm: &mut Vm) {
