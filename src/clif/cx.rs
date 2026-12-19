@@ -78,6 +78,8 @@ pub struct Cx<'a, 'b> {
     /// The Block being printed is the handler's last: falling off its end dispatches the next
     /// cell, so each arm that does dispatches itself rather than jumping to a shared join.
     pub tail: bool,
+    /// The cell fields read in the entry block: (offset, signed, value).
+    pub fields: Vec<(i32, bool, Value)>,
 }
 
 /// What the path being printed has done, so a hot handler stays a leaf: a call off the path on
@@ -157,17 +159,33 @@ impl<'a, 'b> Cx<'a, 'b> {
         let name = p.sym(items[1])?;
         let f = self.host.field(name).ok_or(format!("{}: no cell field {name}", self.op))?;
         let (offset, bytes) = (f.offset, f.bytes);
-        let flags = fixed();
-        let v = match (bytes, signed) {
-            (1, false) => self.b.ins().uload8(types::I64, flags, self.pc, offset),
-            (1, true) => self.b.ins().sload8(types::I64, flags, self.pc, offset),
-            (_, false) => self.b.ins().uload16(types::I64, flags, self.pc, offset),
-            (_, true) => self.b.ins().sload16(types::I64, flags, self.pc, offset),
+        // Read once in the entry block, which dominates every use (`uload` is not merged).
+        let entry = self.b.func.layout.entry_block().is_none_or(|e| self.b.current_block() == Some(e));
+        let read = self.fields.iter().find(|&&(o, s, _)| o == offset && s == signed).map(|f| f.2);
+        let v = match read {
+            Some(v) => v,
+            None => {
+                let v = self.read_field(offset, bytes, signed);
+                if entry {
+                    self.fields.push((offset, signed, v));
+                }
+                v
+            }
         };
         Ok(match items.get(2).map(|&o| p.b.atom(o)) {
             Some(Atom::Int(off)) => self.b.ins().iadd_imm_s(v, off),
             _ => v,
         })
+    }
+
+    fn read_field(&mut self, offset: i32, bytes: u8, signed: bool) -> Value {
+        let flags = fixed();
+        match (bytes, signed) {
+            (1, false) => self.b.ins().uload8(types::I64, flags, self.pc, offset),
+            (1, true) => self.b.ins().sload8(types::I64, flags, self.pc, offset),
+            (_, false) => self.b.ins().uload16(types::I64, flags, self.pc, offset),
+            (_, true) => self.b.ins().sload16(types::I64, flags, self.pc, offset),
+        }
     }
 
     /// The address of register `(r X [OFF])`: base + 8 * index.

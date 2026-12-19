@@ -6,8 +6,7 @@
 
 ; ("CELL" slot init body): a cell is a residual variable.
 (define (sd-cell e env st)
-  (let ((c (sx (get e 3) env st)) (v (fresh st (sv (get e 6) env st))))
-    (name-var v (sv (get e 5) env st) st)
+  (let ((c (sx (get e 3) env st)) (v (fresh-named st (sv (get e 6) env st) (sv (get e 5) env st))))
     (list "let" (list (list v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))
 
 ; A cell its interpreter declared immutable is never assigned: its facts were kept on that word.
@@ -56,8 +55,7 @@
 (define (cell-vars e env st)
   (let ((vs (table)) (cells (table)) (p (sv (get e 3) env st)))
     (while p
-      (let ((v (fresh st (get p 2))))
-        (name-var v (get p 1) st)
+      (let ((v (fresh-named st (get p 2) (get p 1))))
         (push vs v)
         (push cells (list "cell" v)))
       (set! p (get p 3)))

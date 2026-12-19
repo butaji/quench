@@ -24,6 +24,7 @@
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
 ;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
+;   frozen (an address's word its object keeps for life: a pure load)
 ;   fill (address, count, word: the word stored to count words from the address)
 ;   copy (to, from, count: count words copied forward)
 ;   let if case some none, (bind (NAME OPT) BODY): BODY with NAME bound to OPT's some, else none
@@ -312,15 +313,15 @@
 (defword (ci-nvar ci) (iadd ci (offset-of crate::vm::frame::Ci nvar)))
 (defword (vm-open-top vm) (load (iadd vm (offset-of crate::vm::Vm open_top))))
 (defword (vm-hwm vm) (load (iadd vm (offset-of crate::vm::Vm hwm))))
-(defword (fun-params fun) (load (iadd fun (offset-of crate::vm::fun::Fun params))))
-(defword (fun-fixed fun) (load (iadd fun (offset-of crate::vm::fun::Fun fixed))))
-(defword (fun-regs fun) (load (iadd fun (offset-of crate::vm::fun::Fun regs))))
+(defword (fun-params fun) (frozen (iadd fun (offset-of crate::vm::fun::Fun params))))
+(defword (fun-fixed fun) (frozen (iadd fun (offset-of crate::vm::fun::Fun fixed))))
+(defword (fun-regs fun) (frozen (iadd fun (offset-of crate::vm::fun::Fun regs))))
 (defword (fun-entry fun) (load (iadd fun (offset-of crate::vm::fun::Fun entry))))
 ; A Lua closure (not a native function): its object.
 (defword (lua-closure f)
   (if (is-tag f crate::value::TAG_FUNC)
       (let (fp (address f))
-        (if (eq (load (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
+        (if (eq (frozen (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
       (none)))
 (defprim lua-callee opt prim::lua_callee 4 (fn (f) (lua-closure f)))
 (defprim count val prim::count 1 (fn (b) (isub b 1)))
@@ -332,7 +333,7 @@
 ; The caller's resume point saved, the callee's record pushed: where it starts.
 (defprim push-fixed opt Vm::call_fixed 45
   (fn (vm next fp func nargs want)
-    (let (fun (load (iadd fp (offset-of crate::heap::func::Func fun))))
+    (let (fun (frozen (iadd fp (offset-of crate::heap::func::Func fun))))
       (let (base (item func 1))
         (if (or (or (ult nargs (fun-params fun)) (ugt nargs (fun-fixed fun)))
                 (ugt (item base (fun-regs fun)) (vm-hwm vm)))
@@ -359,7 +360,7 @@
     (bind (fp (lua-closure (load func)))
       (let (ci (load (vm-ci vm)))
         (if (or (not (ult (vm-open-top vm) base)) (ne (load32 (ci-nvar ci)) 0)) (none)
-            (let (fun (load (iadd fp (offset-of crate::heap::func::Func fun))))
+            (let (fun (frozen (iadd fp (offset-of crate::heap::func::Func fun))))
               (if (or (or (ne (fun-fixed fun) usize::MAX) (ugt nargs (fun-params fun)))
                       (ugt (item base (fun-regs fun)) (vm-hwm vm)))
                   (none)
