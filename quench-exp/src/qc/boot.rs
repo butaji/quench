@@ -39,9 +39,10 @@ pub const SEED_PATH: &str = seed_path!();
 pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", seed_path!()));
 
 /// The QuenchCode compiler (the seed, compiled to bytecode by the bootstrap when QuenchCode first
-/// needs compiling) installed on `vm`: its generating function, rooted.
+/// needs compiling) installed on `vm`: its generating function, rooted. The seed is the one on
+/// disk when a dev session adopted it (`disk`).
 pub fn compiler(vm: &mut Vm) -> Result<Value, String> {
-    compiler_of(vm, SEED)
+    compiler_of(vm, super::disk::seed())
 }
 
 /// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a

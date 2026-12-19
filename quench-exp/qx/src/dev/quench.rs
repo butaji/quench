@@ -76,7 +76,8 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let boot_bytes = read(&boot)?;
     let sources = sources();
     let texts = sources.iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
-    let parts: Vec<&[u8]> = [boot_bytes.as_slice()].into_iter().chain(texts.iter().map(Vec::as_slice)).collect();
+    let seed = read(&root().join(ql::qc::boot::SEED_PATH))?;
+    let parts: Vec<&[u8]> = [boot_bytes.as_slice(), seed.as_slice()].into_iter().chain(texts.iter().map(Vec::as_slice)).collect();
     let qdata_key = key(&parts);
     let code: &[u8] = &[];
     // OUT also depends on the writer: this `qx`.
