@@ -271,6 +271,7 @@
         ((= t "PD") (fold (get e 2) (sx-list e 3 env st) st))
         ((= t "DCALL") (prepend (head (sx (get e 2) env st)) (sx-list e 3 env st)))
         ((= t "FN") (sd-fn e env st))
+        ((= t "FNC") (sd-fnc e env st))
         ((= t "GGET") (sd-gget e env st))
         ((= t "GSET") (list "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
@@ -351,8 +352,22 @@
 
 ; ("UNF" f args...): the call unfolded. A dynamic argument is let-bound, or substituted when an
 ; atom may stand for its parameter.
+; A call with every argument static binds nothing.
 (define (sd-unfold e env st)
-  (let ((f (get e 2)) (env2 (table)) (binds (table)) (i 1))
+  (let ((f (get e 2)))
+    (if (any-dyn? (get f F-DYN))
+        (unfold-binding f e env st)
+        (sx (get f F-BODY) (bind-static f e env st) st))))
+
+(define (any-dyn? flags)
+  (let ((d #f) (i 1))
+    (while (<= i (len flags))
+      (if (get flags i) (set! d #t))
+      (set! i (+ i 1)))
+    d))
+
+(define (unfold-binding f e env st)
+  (let ((env2 (table)) (binds (table)) (i 1))
     (while (<= i (len (get f F-SLOTS)))
       (bind-arg f i (get e (+ i 2)) env env2 binds st)
       (set! i (+ i 1)))
@@ -402,23 +417,8 @@
     (push (get st "seen") (list fname key name))
     name))
 
-; ---- functions and escapes (cells: mix-cells.qc) ----
+; ---- escapes (functions and cells: mix-cells.qc) ----
 
-; ("FN" slots assigned body vararg)
-(define (sd-fn e env st)
-  (let ((params (table)) (i 1) (fnd (get st "fnd")) (wd (get st "wd")))
-    (while (<= i (len (get e 2)))
-      (let ((v (fresh st (get (get e 3) i))))
-        (push params v)
-        (put! env (get (get e 2) i) v))
-      (set! i (+ i 1)))
-    (if (get e 5) (push params "..."))
-    (put! st "fnd" (+ fnd 1))
-    (put! st "wd" 0)
-    (let ((body (sx (get e 4) env st)))
-      (put! st "fnd" fnd)
-      (put! st "wd" wd)
-      (list "fn" params body))))
 
 ; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
 ; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break

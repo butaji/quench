@@ -1,4 +1,4 @@
-; mix-cells.qc: cells in the specializer (part of mix-spec.qc's program). A cell is a residual
+; mix-cells.qc: functions and cells in the specializer (part of mix-spec.qc's program). A cell is a residual
 ; variable. Whether anything assigns it is a static fact its interpreter states ((cell e name mut));
 ; an immutable one keeps every fact proved about its value (a guard, a copy of an atom) for its
 ; whole scope, and an assignment to it is a specialization error.
@@ -23,3 +23,44 @@
     (name-var v (sv (get e 5) env st) st)
     (put! env (get e 2) (list "cell" v))
     (sx (get e 4) env st)))
+
+; ("FN" slots assigned body vararg)
+(define (sd-fn e env st)
+  (let ((params (table)) (i 1))
+    (while (<= i (len (get e 2)))
+      (let ((v (fresh st (get (get e 3) i))))
+        (push params v)
+        (put! env (get (get e 2) i) v))
+      (set! i (+ i 1)))
+    (if (get e 5) (push params "..."))
+    (fn-residual params (get e 4) env st)))
+
+; The residual fn of `params` and body node `body`: a function of its own, in no loop.
+(define (fn-residual params body env st)
+  (let ((fnd (get st "fnd")) (wd (get st "wd")))
+    (put! st "fnd" (+ fnd 1))
+    (put! st "wd" 0)
+    (let ((c (sx body env st)))
+      (put! st "fnd" fnd)
+      (put! st "wd" wd)
+      (list "fn" params c))))
+
+; ("FNC" slot params vararg body): a function whose parameters the static list (name mut rest)
+; names, each a cell over its parameter's variable; the slot holds the list of the cells.
+(define (sd-fnc e env st)
+  (let ((b (cell-vars e env st)))
+    (if (get e 4) (push (get b 1) "..."))
+    (fn-residual (get b 1) (get e 5) env st)))
+
+; A fresh residual variable for each parameter of node e's static list (name mut rest), each a
+; cell: (variables, cells), the cells in e's slot.
+(define (cell-vars e env st)
+  (let ((vs (table)) (cells (table)) (p (sv (get e 3) env st)))
+    (while p
+      (let ((v (fresh st (get p 2))))
+        (name-var v (get p 1) st)
+        (push vs v)
+        (push cells (list "cell" v)))
+      (set! p (get p 3)))
+    (put! env (get e 2) cells)
+    (list vs cells)))

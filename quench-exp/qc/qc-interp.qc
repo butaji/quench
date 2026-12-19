@@ -95,21 +95,9 @@
         (else (qi-return-values k e env))))
 
 ; (return* a... e): the a's one value each, then all of e's.
-(define (qi-return-values k e env)
-  (let ((n (- (len e) 1)))
-    (cond ((= n 1) (call* throw k (qi-ev (get e 2) env)))
-          ((= n 2) (call* throw k (qi-ev (get e 2) env) (qi-ev (get e 3) env)))
-          ((= n 3) (call* throw k (qi-ev (get e 2) env) (qi-ev (get e 3) env) (qi-ev (get e 4) env)))
-          ((= n 4) (call* throw k (qi-ev (get e 2) env) (qi-ev (get e 3) env) (qi-ev (get e 4) env) (qi-ev (get e 5) env)))
-          (else (fail "qi: a return of more than four values")))))
+(define (qi-return-values k e env) (call* throw k (ic-vals* e 2 env)))
 
-(define (qi-list* e env)
-  (let ((n (- (len e) 1)))
-    (cond ((= n 1) (list* (ic-arg e 2 1 env)))
-          ((= n 2) (list* (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
-          ((= n 3) (list* (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
-          ((= n 4) (list* (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env)))
-          (else (fail "qi: a list* of more than four items")))))
+(define (qi-list* e env) (call* list%of (ic-vals* e 2 env)))
 
 ; (let-values ((names...) x) body...): each name a cell of one of x's values.
 (define (qi-let-values b e env)
@@ -197,37 +185,10 @@
           ((= n 1) (ic-prim1 op (ic-arg e 2 1 env)))
           (else (ic-prim2 op (ic-arg e 2 1 env) (ic-arg e 2 2 env))))))
 
-(define (qi-list e env)
-  (let ((n (- (len e) 1)))
-    (cond ((= n 0) (list))
-          ((= n 1) (list (ic-arg e 2 1 env)))
-          ((= n 2) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
-          ((= n 3) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
-          ((= n 4) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env)))
-          ((= n 5) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env)))
-          ((= n 6) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env)))
-          ((= n 7) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env)))
-          ((= n 8) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env)))
-          ((= n 9) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env)))
-          ((= n 10) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env)))
-          ((= n 11) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env)))
-          ((= n 12) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env)))
-          ((= n 13) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env)))
-          ((= n 14) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env)))
-          ((= n 15) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env) (ic-arg e 2 15 env)))
-          ((= n 16) (list (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env) (ic-arg e 2 8 env) (ic-arg e 2 9 env) (ic-arg e 2 10 env) (ic-arg e 2 11 env) (ic-arg e 2 12 env) (ic-arg e 2 13 env) (ic-arg e 2 14 env) (ic-arg e 2 15 env) (ic-arg e 2 16 env)))
-          (else (fail "qi: a list of more than 16 items")))))
+(define (qi-list e env) (call* list%of (ic-vals e 2 env)))
 
 ; (.. a b ...): one concatenation of all its operands.
-(define (qi-concat e env)
-  (let ((n (- (len e) 1)))
-    (cond ((= n 2) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env)))
-          ((= n 3) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
-          ((= n 4) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env)))
-          ((= n 5) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env)))
-          ((= n 6) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env)))
-          ((= n 7) (.. (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env) (ic-arg e 2 4 env) (ic-arg e 2 5 env) (ic-arg e 2 6 env) (ic-arg e 2 7 env)))
-          (else (fail "qi: a concatenation of more than 7 operands")))))
+(define (qi-concat e env) (call* concat%of (ic-vals e 2 env)))
 
 ; The program's forms in order: the last one's value.
 (define (qi-run prog) (qi-body prog 1 nil))

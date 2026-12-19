@@ -213,4 +213,19 @@ fn entry_point_prints_the_compiler_cogen_makes() {
     assert_eq!(g.provenance.interpreter, "qc");
     assert_eq!(project::compiler(&QC).unwrap().blocks, g.blocks, "memoized by provenance");
 }
+
+/// Bound on a generated compiler's size: cogen(interp) is at most this many times its
+/// interpreter's sources. A blowup in mix's residual code fails here instead of hiding.
+const SIZE_RATIO: usize = 9;
+
+/// The second projection stays proportional to its interpreter: bytes(cogen(interp)) <=
+/// SIZE_RATIO * bytes(interp sources).
+#[law]
+fn generated_compiler_size_is_proportional_to_its_interpreter() {
+    for interp in [&QC, &project::LUA_INTERP] {
+        let src = sources(interp.source).unwrap().len();
+        let made = project::compiler(interp).unwrap().blocks.len();
+        assert!(made <= SIZE_RATIO * src, "cogen({}) is {made} bytes, over {SIZE_RATIO} x {src}", interp.name);
+    }
+}
 }

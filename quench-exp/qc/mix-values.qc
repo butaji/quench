@@ -36,6 +36,8 @@
         ((= t "LETV") (list "let-values" (list (fresh-all (get e 2) env st) (sx (get e 3) env st))
                             (sx (get e 4) env st)))
         ((= t "FORIN") (sd-forin e env st))
+        ((= t "LETVC") (list "let-values" (list (get (cell-vars e env st) 1) (sx (get e 4) env st)) (sx (get e 5) env st)))
+        ((= t "FORINC") (sd-forinc e env st))
         ((= t "ATL") (at-line (sx (get e 2) env st) (sx (get e 3) env st)))
         (else (fail (.. "mix: not a dynamic node: " t)))))
 
@@ -49,7 +51,7 @@
 (define (return-all e env st)
   (let ((k (get env (get e 2))))
     (if (not (and (= (get k 1) "ret") (= (get k 2) (get st "fnd")))) (fail "mix: a return of values crosses a function"))
-    (if (= (len e) 2) (list "return") (prepend "return*" (sx-list e 3 env st)))))
+    (if (= (len e) 2) (list "return") (spread (prepend "return*" (sx-list e 3 env st)) st))))
 
 ; A fresh residual variable for each slot.
 (define (fresh-all slots env st)
@@ -67,5 +69,14 @@
         (vs (fresh-all (get e 2) env st)) (wd (get st "wd")))
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 6) env st)))
+      (put! st "wd" wd)
+      (list "forin" vs triple body))))
+
+; ("FORINC" slot params f s ctl body): a forin whose variables are cells (mix-cells.qc).
+(define (sd-forinc e env st)
+  (let ((triple (list (sx (get e 4) env st) (sx (get e 5) env st) (sx (get e 6) env st)))
+        (vs (get (cell-vars e env st) 1)) (wd (get st "wd")))
+    (put! st "wd" (+ wd 1))
+    (let ((body (sx (get e 7) env st)))
       (put! st "wd" wd)
       (list "forin" vs triple body))))

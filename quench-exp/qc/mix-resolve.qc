@@ -10,7 +10,8 @@
 ;   ("cell" slot init body name mut) ("steal" slot param-slot body name mut) ("cget" slot) ("cset" slot e)
 ;   ("esc" "ret"|"brk"|"jmp" slot body) ("throw" slot e) ("gget" name) ("gset" name e)
 ;   ("at" line e) ("loop" c body) ("for" slot start limit step body) ("forin" slots f s ctl body) ("letv" slots e body)
-;   ("va" slot body) ("varef" slot) ("throw*" slot args...)
+;   ("va" slot body) ("varef" slot) ("throw*" slot args...) ("fnc" slot params vararg body)
+;   ("letvc" slot params e body) ("forinc" slot params f s ctl body)
 ; Beyond QuenchCode the subject language has cells ((let ((c (cell e))) ...), cell-get,
 ; cell-set!: a cell is a residual variable), escapes ((with-return (fn (k) ...)),
 ; (with-break (fn (k) (while ...))), (with-goto (fn (k) body...)), (throw k v)), globals by name (global-get, global-set!),
@@ -148,6 +149,26 @@
   (let ((b (bind-names (get e 2) sc fi)))
     (list "fn" (get b 1) (rs-body e 3 (get b 2) fi (get b 3)) (vararg? (get e 2)))))
 
+; (fn-cells params va (fn (cs) body...)): a function whose parameters the static list (name mut
+; rest) `params` names, each a cell, and its varargs when va; cs the list of the cells.
+(define (rs-fn-cells e sc fi fp)
+  (let ((lam (get e 4)) (slot (new-slot fi)))
+    (list "fnc" slot (rs (get e 2) sc fi fp) (get e 3) (rs-cells-body lam slot sc fi))))
+
+; (values-cells params (fn () e) (fn (cs) body...)): e's values bound to the parameters, each a
+; cell; (forin-cells params f s ctl (fn (cs) body...)): the generic for, its variables cells.
+(define (rs-values-cells e sc fi fp)
+  (let ((slot (new-slot fi)))
+    (list "letvc" slot (rs (get e 2) sc fi fp) (rs (get (get e 3) 3) sc fi fp) (rs-cells-body (get e 4) slot sc fi))))
+
+(define (rs-forin-cells e sc fi fp)
+  (let ((slot (new-slot fi)))
+    (list "forinc" slot (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp) (rs (get e 4) sc fi fp) (rs (get e 5) sc fi fp)
+          (rs-cells-body (get e 6) slot sc fi))))
+
+; The body of (fn (cs) body...), cs at `slot`.
+(define (rs-cells-body lam slot sc fi) (rs-body lam 3 (list (get (get lam 2) 1) slot sc) fi (table)))
+
 ; Whether parameters end in `...`, which takes no slot.
 (define (vararg? names) (and (> (len names) 0) (= (get names (len names)) "...")))
 
@@ -215,6 +236,9 @@
 (put! RS-SPECIAL "set!" rs-set)
 (put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
 (put! RS-SPECIAL "fn" rs-fn)
+(put! RS-SPECIAL "fn-cells" rs-fn-cells)
+(put! RS-SPECIAL "values-cells" rs-values-cells)
+(put! RS-SPECIAL "forin-cells" rs-forin-cells)
 (put! RS-SPECIAL "for" rs-for)
 (put! RS-SPECIAL "at" (fn (e sc fi fp) (list "at" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
 (put! RS-SPECIAL "forin" rs-forin)

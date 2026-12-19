@@ -17,7 +17,7 @@
 (define STRUCTURAL '("li-ev" "li-block" "li-statement" "li-region" "li-label" "li-stat" "li-local" "li-effects" "li-if" "li-assign"
                      "li-store" "li-table" "li-fields" "li-items" "li-op" "li-end" "li-return"
                      "ic-ev" "ic-body" "li-const" "li-ev-at" "li-step" "li-func" "li-call"
-                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren"))
+                     "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"))
 
 (define (ic-ev e env) (li-ev e env))
 (define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil nil))))
@@ -66,27 +66,15 @@
 (define MULTI (tag-set '("call" "method" "vararg")))
 (define (li-multi? es) (and (>= (len es) KIDS) (get MULTI (get (get es (len es)) 1))))
 
-; The names from j on bound to the values of the last expression (2 to 4 of them).
+; The names from j on bound to the values of the last expression.
 (define (li-local-values s j b i env inner ret brk until)
-  (let ((ns (get s 3)) (e (get (get s 4) j)) (m (- (len (get s 3)) (- j 1))))
-    (cond ((= m 2)
-           (let-values ((x1 x2) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))))
-               (li-block b (+ i 1) (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))
-                         ret brk until))))
-          ((= m 3)
-           (let-values ((x1 x2 x3) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))) (c3 (cell x3 (li-name (get ns (+ j 2))) (ic-mut? (li-name (get ns (+ j 2))) env))))
-               (li-block b (+ i 1) (list (li-name (get ns (+ j 2))) c3 (list (li-name (get ns (+ j 1))) c2
-                                         (list (li-name (get ns j)) c1 inner)))
-                         ret brk until))))
-          ((= m 4)
-           (let-values ((x1 x2 x3 x4) (li-ev e env))
-             (let ((c1 (cell x1 (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env))) (c2 (cell x2 (li-name (get ns (+ j 1))) (ic-mut? (li-name (get ns (+ j 1))) env))) (c3 (cell x3 (li-name (get ns (+ j 2))) (ic-mut? (li-name (get ns (+ j 2))) env))) (c4 (cell x4 (li-name (get ns (+ j 3))) (ic-mut? (li-name (get ns (+ j 3))) env))))
-               (li-block b (+ i 1) (list (li-name (get ns (+ j 3))) c4 (list (li-name (get ns (+ j 2))) c3
-                                         (list (li-name (get ns (+ j 1))) c2 (list (li-name (get ns j)) c1 inner))))
-                         ret brk until))))
-          (else (fail "lua-interp: a local of more than four values from one expression")))))
+  (let ((ns (get s 3)) (e (get (get s 4) j)))
+    (values-cells (li-params ns j env) (fn () (li-ev e env))
+      (fn (cs) (li-block b (+ i 1) (ic-bind (li-params ns j env) cs 1 inner) ret brk until)))))
+
+; The names ns[j..] as the static list (name mut rest).
+(define (li-params ns j env)
+  (if (> j (len ns)) nil (list (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env) (li-params ns (+ j 1) env))))
 
 ; A name, or an attributed name {attrib, line, name, attribute}.
 (define (li-name x) (if (= (kind x) "string") x (get x 3)))
@@ -102,12 +90,7 @@
   (let ((n (- (len es) (- KIDS 1))))
     (cond ((= n 0) (call* throw ret))
           ((and (= n 1) (not (li-multi? es))) (throw ret (li-ev (get es KIDS) env)))
-          ((= n 1) (call* throw ret (li-ev (get es KIDS) env)))
-          ((= n 2) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env)))
-          ((= n 3) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)))
-          ((= n 4) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)
-                          (li-ev (get es 6) env)))
-          (else (fail "lua-interp: a return of more than four expressions")))))
+          (else (call* throw ret (ic-vals* es KIDS env))))))
 
 (define (li-stat s env ret brk)
   (let ((tag (get s 1)))
@@ -167,16 +150,8 @@
         (li-forin-body s (li-ev-at es 3 env) (li-ev-at es 4 env) (li-ev-at es 5 env) env ret k))))
 
 (define (li-forin-body s f st ctl env ret k)
-  (let ((ns (get s 3)) (b (get s 5)) (n (- (len (get s 3)) (- KIDS 1))))
-    (cond ((= n 1) (forin (x1) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env)))) (li-block b KIDS (list (get ns 3) c1 env) ret k nil))))
-          ((= n 2) (forin (x1 x2) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env))) (c2 (cell x2 (get ns 4) (ic-mut? (get ns 4) env))))
-                       (li-block b KIDS (list (get ns 4) c2 (list (get ns 3) c1 env)) ret k nil))))
-          ((= n 3) (forin (x1 x2 x3) (f st ctl)
-                     (let ((c1 (cell x1 (get ns 3) (ic-mut? (get ns 3) env))) (c2 (cell x2 (get ns 4) (ic-mut? (get ns 4) env))) (c3 (cell x3 (get ns 5) (ic-mut? (get ns 5) env))))
-                       (li-block b KIDS (list (get ns 5) c3 (list (get ns 4) c2 (list (get ns 3) c1 env))) ret k nil))))
-          (else (fail "lua-interp: a generic for of more than three names")))))
+  (forin-cells (li-params (get s 3) KIDS env) f st ctl
+    (fn (cs) (li-block (get s 5) KIDS (ic-bind (li-params (get s 3) KIDS env) cs 1 env) ret k nil))))
 
 (define (li-store t v env)
   (if (= (get t 1) "name")
@@ -236,19 +211,8 @@
         (li-fields t (get e 4) KIDS env)
         t)))
 
-; Items whose last passes all its values: one list* (up to nine items).
-(define (li-list items env)
-  (let ((n (- (len items) (- KIDS 1))))
-    (cond ((= n 1) (list* (li-ev (get items 3) env)))
-          ((= n 2) (list* (li-ev (get items 3) env) (li-ev (get items 4) env)))
-          ((= n 3) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)))
-          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env)))
-          ((= n 5) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env)))
-          ((= n 6) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env)))
-          ((= n 7) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env)))
-          ((= n 8) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env)))
-          ((= n 9) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env) (li-ev (get items 11) env)))
-          (else (fail "lua-interp: a table of more than nine items before a multiple value")))))
+; Items whose last passes all its values: one list*.
+(define (li-list items env) (call* list%of (ic-vals* items KIDS env)))
 
 (define (li-items t items j env)
   (if (<= j (len items))
