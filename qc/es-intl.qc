@@ -1476,11 +1476,11 @@
         (else (rawget INTL-DUR-SHORT unit))))
 
 (define (intl-dur-push-unit out val unit style display neg sep-style)
-  (if (or (= display "always") (not (= val 0)))
-      (let ((av (intl-abs val)) (first? (= (es-arr-len out) 0)))
+  (if (or (= display "always") (es-str? val) (not (= val 0)))
+      (let ((av (if (es-str? val) 0 (intl-abs val))) (first? (= (es-arr-len out) 0)))
         (if (not first?) (es-arr-push out (intl-make-part "literal" (if (= sep-style "narrow") " " ", "))))
         (if (and first? neg) (es-arr-push out (intl-make-part-u "minusSign" "-" unit)))
-        (es-arr-push out (intl-make-part-u "integer" (intl-group-int (es-num-to-str av) ",") unit))
+        (es-arr-push out (intl-make-part-u "integer" (if (es-str? val) val (intl-group-int (es-num-to-str av) ",")) unit))
         (if (not (= style "narrow")) (es-arr-push out (intl-make-part-u "literal" " " unit)))
         (es-arr-push out (intl-make-part-u "unit" (intl-dur-unit-label unit style av) unit)))))
 
@@ -1527,9 +1527,22 @@
                                         (es-arr-push out (intl-make-part-u "fraction" frac "second")))))))
                           (if show-s (es-arr-push out (intl-make-part-u "integer" (es-pad-zero (intl-abs s) 2) "second")))))
                 (if (not sub-num?) (intl-dur-push-range df d out 7 10)))))))
-        (do
-          (intl-dur-push-range df d out 4 7)
-          (intl-dur-push-range df d out 7 10)))
+        (let ((us-num? (= (rawget df "[[microseconds]]") "numeric"))
+              (ns-num? (= (rawget df "[[nanoseconds]]") "numeric"))
+              (ms (intl-abs (rawget d "milliseconds")))
+              (us (intl-abs (rawget d "microseconds")))
+              (ns (intl-abs (rawget d "nanoseconds"))))
+          (cond (us-num?
+                 (intl-dur-push-range df d out 4 7)
+                 (let ((frac (intl-trim-right-zeros (.. (es-pad-zero us 3) (es-pad-zero ns 3)))))
+                   (intl-dur-push-unit out (if (= frac "") ms (.. (es-num-to-str ms) "." frac)) "millisecond" (rawget df "[[milliseconds]]") (rawget df "[[millisecondsDisplay]]") (rawget d "neg") style)))
+                (ns-num?
+                 (intl-dur-push-range df d out 4 8)
+                 (let ((frac (intl-trim-right-zeros (es-pad-zero ns 3))))
+                   (intl-dur-push-unit out (if (= frac "") us (.. (es-num-to-str us) "." frac)) "microsecond" (rawget df "[[microseconds]]") (rawget df "[[microsecondsDisplay]]") (rawget d "neg") style)))
+                (else
+                 (intl-dur-push-range df d out 4 7)
+                 (intl-dur-push-range df d out 7 10)))))
     (if (and (= (es-arr-len out) 0) (= style "digital"))
         (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always" #f style))
     out)))
