@@ -450,14 +450,6 @@
           (es-require-obj it "keys did not return an object")
           (es-set-disj-from-other ai it (es-iter-get-next it))))))
 
-(define (es-set-entries-arr items i n out)
-  (js-tick)
-  (if (>= i n)
-      out
-      (let ((v (es-arg items i)))
-        (es-arr-push out (es-args-2 v v))
-        (es-set-entries-arr items (+ i 1) n out))))
-
 (define (es-set-foreach-loop set-obj items cb ta i)
   (js-tick)
   (if (< i (es-arr-len items))
@@ -494,20 +486,6 @@
       (if (< idx 0)
           (es-arr-push items (es-args-2 nk v))
           (rawset (es-arg items idx) "1" v)))))
-
-(define (es-map-keys-arr items i n out)
-  (js-tick)
-  (if (>= i n)
-      out
-      (do (es-arr-push out (es-arg (es-arg items i) 0))
-          (es-map-keys-arr items (+ i 1) n out))))
-
-(define (es-map-vals-arr items i n out)
-  (js-tick)
-  (if (>= i n)
-      out
-      (do (es-arr-push out (es-arg (es-arg items i) 1))
-          (es-map-vals-arr items (+ i 1) n out))))
 
 (define (es-map-foreach-loop map-obj items cb ta i)
   (js-tick)
@@ -557,30 +535,6 @@
                     (fail res))
                 (es-map-init-iter-loop this adder it nf)))))))
 
-(define (es-set-init-with-adder this adder src i n)
-  (js-tick)
-  (if (< i n)
-      (do (es-fn-call adder this (es-args-1 (es-arg src i)))
-          (es-set-init-with-adder this adder src (+ i 1) n))))
-
-(define (es-map-init-with-adder this adder src i n)
-  (js-tick)
-  (if (< i n)
-      (let ((pair (es-arg src i)))
-        (if (not (es-object-or-fn? pair))
-            (es-throw-type-error "Iterator value is not an entry object"))
-        (es-fn-call adder this (es-args-2 (es-obj-get pair 0) (es-obj-get pair 1)))
-        (es-map-init-with-adder this adder src (+ i 1) n))))
-
-(define (es-map-init-checked m src i n)
-  (js-tick)
-  (if (< i n)
-      (let ((pair (es-arg src i)))
-        (if (not (es-object-or-fn? pair))
-            (es-throw-type-error "Iterator value is not an entry object"))
-        (es-map-set m (es-obj-get pair 0) (es-obj-get pair 1))
-        (es-map-init-checked m src (+ i 1) n))))
-
 (define (es-map-groupby-loop items cb i n m-items)
   (js-tick)
   (if (< i n)
@@ -594,27 +548,6 @@
                     (es-arr-push m-items (es-args-2 nk bucket)))
                   (es-arr-push (es-arg (es-arg m-items idx) 1) el)))))
         (es-map-groupby-loop items cb (+ i 1) n m-items))))
-
-; ---- WeakMap / WeakSet init helpers ----
-
-(define (es-wm-init-loop items src i n)
-  (js-tick)
-  (if (< i n)
-      (let ((pair (es-arg src i)))
-        (if (not (es-object-or-fn? pair))
-            (es-throw-type-error "Iterator value is not an entry object"))
-        (let ((k (es-require-weak-key (es-obj-get pair 0)))
-              (v (es-obj-get pair 1)))
-          (es-map-set-in items k v))
-        (es-wm-init-loop items src (+ i 1) n))))
-
-(define (es-ws-init-loop items src i n)
-  (js-tick)
-  (if (< i n)
-      (let ((v (es-require-weak-key (es-arg src i))))
-        (if (not (es-arr-includes items v 0 (es-arr-len items)))
-            (es-arr-push items v))
-        (es-ws-init-loop items src (+ i 1) n))))
 
 ; ---- Iterator consuming loops (pure QC, streaming) ----
 
@@ -956,12 +889,6 @@
       (do (es-arr-push out ES-UNDEF)
           (es-zip-fill-undef out (+ i 1) n))))
 
-(define (es-zip-pad-from-arr src i n out)
-  (js-tick)
-  (if (>= i n) out
-      (do (es-arr-push out (if (< i (es-arr-len src)) (es-arg src i) ES-UNDEF))
-          (es-zip-pad-from-arr src (+ i 1) n out))))
-
 (define (es-zipkeyed-collect obj ks i n recs open src-keys)
   (js-tick)
   (if (>= i n)
@@ -1258,21 +1185,26 @@
                     (state (table)))
                 (rawset state "i" 0)
                 (rawset state "done" #f)
+                (rawset state "running" #f)
                 (rawset state "inner" ES-NIL)
                 (rawset state "innerNext" ES-NIL)
                 (es-make-iter-obj-ret
                   (fn (st-this st-args)
-                    (if (rawget state "done")
-                        (es-iter-result ES-UNDEF #t)
-                        (es-iter-concat-next specs state)))
+                    (es-iter-run-guarded state
+                      (fn ()
+                        (if (rawget state "done")
+                            (es-iter-result ES-UNDEF #t)
+                            (es-iter-concat-next specs state)))))
                   (fn (st-this st-args)
-                    (if (not (rawget state "done"))
-                        (do (rawset state "done" #t)
-                            (let ((inner (rawget state "inner")))
-                              (if (not (es-nil? inner))
-                                  (do (rawset state "inner" ES-NIL)
-                                      (es-iter-close inner))))))
-                    (es-iter-result ES-UNDEF #t))))) 0)
+                    (if (rawget state "running")
+                        (es-throw-type-error "Generator is already running")
+                        (do (if (not (rawget state "done"))
+                                (do (rawset state "done" #t)
+                                    (let ((inner (rawget state "inner")))
+                                      (if (not (es-nil? inner))
+                                          (do (rawset state "inner" ES-NIL)
+                                              (es-iter-close inner))))))
+                            (es-iter-result ES-UNDEF #t))))))) 0)
           (es-def-coll-method IterCtor "zip"
             (fn (this args)
               (let ((iterables (es-arg args 0))
