@@ -1672,10 +1672,8 @@
           (if (not (es-object-or-fn? r))
               (do (rawset st "del" nil) (rawset st "done" #t) (es-throw-type-error "Iterator result is not an object"))
               (if (es-to-bool (es-obj-get r "done"))
-                  (do (rawset st "del" nil) nil)
-                  (let ((rv (es-obj-get r "value")))
-                    (let ((v (if is-async (ji-await-val rv) rv)))
-                      (ji-gen-wrap-res is-async v #f))))))))))
+                  (do (es-obj-get r "value") (rawset st "del" nil) nil)
+                  (ji-gen-wrap-res is-async (es-obj-get r "value") #f))))))))
 
 (define (ji-gen-step-loop st body is-async)
   (if (rawget st "done")
