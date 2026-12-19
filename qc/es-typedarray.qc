@@ -1248,7 +1248,8 @@
                   (if (< actual len) (rawset o (es-num-to-str actual) val)) o)))) 2)
         (es-def-method-nc ta-proto "join"
           (fn (this args) (es-ta-require-ta this "join") (es-ta-check-not-detached this)
-            (es-ta-join this (if (es-undef? (es-arg args 0)) "," (es-to-str (es-arg args 0))) 0 (es-ta-get-len this) "")) 1)
+            (let ((len (es-ta-get-len this)))
+              (es-ta-join this (if (es-undef? (es-arg args 0)) "," (es-to-str (es-arg args 0))) 0 len ""))) 1)
         (es-def-method-nc ta-proto "reverse"
           (fn (this args) (es-ta-require-ta this "reverse") (es-ta-check-writable this)
             (es-arr-reverse this 0 (- (es-ta-get-len this) 1)) this) 0)
