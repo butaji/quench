@@ -1805,6 +1805,15 @@
                                 (ji-stmts stmts 1 (ji-hoist-lex stmts 1 eenv) ret nil nil ES-UNDEF #f)
                                 (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret #f)))))))))))))))
 
+(define (ji-super-this sr this-val super-cls)
+  (if (not (es-object-or-fn? sr))
+      this-val
+      (do (if (and (not (= sr this-val))
+                   (es-object-or-fn? super-cls)
+                   (= (es-get-proto sr) (es-obj-get super-cls "prototype")))
+              (es-set-proto sr (es-get-proto this-val)))
+          sr)))
+
 (define (ji-call callee args is-opt env)
   (cond ((= (get callee 1) "Super")
          (let ((sc (ic-lookup env JI-SUPER-DONE)))
@@ -1817,7 +1826,7 @@
                    (let ((sr (es-fn-call parent-ctor this-val a)))
                      (if (and sc (cell-get sc))
                          (es-throw-ref-error "Super constructor may only be called once"))
-                     (let ((eff-this (if (es-object-or-fn? sr) sr this-val)))
+                     (let ((eff-this (ji-super-this sr this-val parent-ctor)))
                        (if (and tc (not (= eff-this this-val))) (cell-set! tc eff-this))
                        (if sc (cell-set! sc #t))
                        (let ((ifc (ic-lookup env JI-INIT-FIELDS)))
@@ -2366,7 +2375,7 @@
                             (let ((sr (if (and super-cls (es-fn? super-cls))
                                           (es-fn-call super-cls this-val args)
                                           ES-UNDEF)))
-                              (let ((eff-this (if (es-object-or-fn? sr) sr this-val)))
+                              (let ((eff-this (ji-super-this sr this-val super-cls)))
                                 (ji-init-inst-fields eff-this inst-fields 0 (es-arr-len inst-fields) pmap)
                                 eff-this)))
                           (if name name (if def-name def-name ""))

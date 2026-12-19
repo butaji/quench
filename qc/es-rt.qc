@@ -518,8 +518,11 @@
         (let ((cv (if (not (es-nil? es-ta-to-elem))
                       (es-ta-to-elem (rawget o "[[TypedArrayName]]") nv)
                       nv)))
-          (rawset o k cv)
           (let ((buf (rawget o "[[ViewedArrayBuffer]]")))
+            (if (and (es-obj? buf) (not (rawequal (rawget buf "[[LastTA]]") o)))
+                (do (if (not (es-nil? es-ta-flush-to-buf)) (es-ta-flush-to-buf buf))
+                    (if (not (es-nil? es-ta-sync-from-buf)) (es-ta-sync-from-buf o))))
+            (rawset o k cv)
             (if (es-obj? buf) (rawset buf "[[LastTA]]" o)))))
     v))
 
