@@ -2,14 +2,11 @@
 //! into Rust functions, which rustc and LLVM compile with the core. `install` runs one on a VM.
 
 /// `const $name: &str`: the sources named, concatenated in order.
-#[cfg(test)]
 macro_rules! source_text {
     ($name:ident, $($path:literal),*) => {
-        const $name: &str = concat!($(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path))),*);
+        pub(crate) const $name: &str = concat!($(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path))),*);
     };
 }
-#[cfg(test)]
-pub(crate) use source_text;
 
 /// Invokes `$m!($($extra,)* sources...)` with the Lua compiler's sources in load order, relative
 /// to the crate root: loading them evaluates to `lua-compile`.
@@ -19,6 +16,9 @@ macro_rules! lua_sources {
     };
 }
 pub(crate) use lua_sources;
+
+// The Lua compiler's text `lua` was compiled from: the program it is, natively.
+lua_sources!(source_text, LUA_TEXT);
 
 /// The Lua compiler: `install` yields `lua-compile`.
 pub mod lua {
@@ -41,12 +41,4 @@ pub mod values {
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
     for_primitives!(qc_program, "src/qc/values.qc");
-}
-
-/// dsl.qc, the derived forms' test program, compiled natively.
-#[cfg(test)]
-pub mod dsl {
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/dsl.qc");
 }

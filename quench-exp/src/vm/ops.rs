@@ -8,6 +8,7 @@ use super::arith::{Arith, Order, raw_eq};
 use super::code::{Field, I, Operands, words};
 use super::prim::{self, at, reg, set};
 use super::run::{Handler, Status, dispatch};
+use super::site::Fact;
 use crate::heap::table::Grow;
 use crate::op::Op;
 use crate::value::Value;

@@ -12,9 +12,9 @@
 //! index arithmetic, no handler-table load. Jump targets are cell addresses; a cell's size is a
 //! function of its op (`words`), so a handler steps to the next cell by a constant.
 
-use super::ops::operands;
+use super::ops::{operands, specialized};
 use super::run::{HANDLERS, Handler};
-use super::site::Site;
+use super::site::{Fact, Site};
 use crate::op::{COUNT, Ins, Op};
 use crate::proto::Proto;
 use crate::value::Value;
@@ -87,10 +87,10 @@ pub struct I(pub *const u64);
 
 /// Where the instruction word starts in a cell, in bytes, and its fields (`op.rs`'s layout:
 /// op, a, then b and c as half-words; little-endian).
-const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
-const A_BYTE: usize = INS_BYTE + 1;
-const B_HALF: usize = (INS_BYTE + 2) / 2;
-const C_HALF: usize = (INS_BYTE + 4) / 2;
+pub(crate) const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
+pub(crate) const A_BYTE: usize = INS_BYTE + 1;
+pub(crate) const B_HALF: usize = (INS_BYTE + 2) / 2;
+pub(crate) const C_HALF: usize = (INS_BYTE + 4) / 2;
 
 impl I {
     #[inline(always)]
@@ -142,6 +142,22 @@ impl I {
     }
 }
 
+/// Points cell `c` at its op's generic handler.
+pub fn generic(c: *mut u64) {
+    let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
+    // SAFETY: a cell starts with its handler word.
+    unsafe { *c = HANDLERS[op as usize] as Handler as usize as u64 };
+}
+
+/// Points cell `c` at its op's variant specialized to `fact`, if the op has one.
+pub fn specialize(c: *mut u64, fact: Fact) {
+    let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
+    if let Some(h) = specialized(op, fact) {
+        // SAFETY: as `generic`.
+        unsafe { *c = h as usize as u64 };
+    }
+}
+
 /// The threaded code of `p`, and the word offset where each instruction's cell starts.
 pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
     let ops: Vec<Op> = p.code.iter().map(|i| Op::from_u8(i.code()).unwrap_or_else(|| panic!("{}: unknown opcode", p.name))).collect();
@@ -164,12 +180,19 @@ pub fn translate(p: &Proto) -> (Box<[u64]>, Box<[u32]>) {
             // SAFETY: a cell start inside the code.
             cell[TARGET] = unsafe { base.add(starts[to as usize] as usize) } as u64;
         }
+        if ins.b() == 0 {
+            specialize(cell.as_mut_ptr(), Fact::Open);
+        }
         if let Some(f) = konst_field(op) {
             let k = match f {
                 Field::B => ins.b(),
                 Field::C => ins.c(),
             };
-            cell[konst_at(op)] = p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name)).0;
+            let kv = *p.consts.get(k).unwrap_or_else(|| panic!("{}: no constant {k}", p.name));
+            cell[konst_at(op)] = kv.0;
+            if let Some(fact) = Fact::of_constant(kv) {
+                specialize(cell.as_mut_ptr(), fact);
+            }
         }
     }
     for (n, &op) in ops.iter().enumerate() {

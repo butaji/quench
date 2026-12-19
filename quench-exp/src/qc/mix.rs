@@ -1,26 +1,25 @@
 //! mix, the partial evaluator for QuenchCode written in QuenchCode (qc/mix-*.qc), and the
 //! Futamura projections it makes: driving it from Rust, QuenchCode source as its data, and its
-//! residual programs compiled by qc.qc.
+//! residual programs compiled by the generated QuenchCode compiler.
 
 pub use crate::qc::boot::compile_data;
+use crate::block::Ref;
+use crate::block::write::write_str;
 use crate::proto::Proto;
-use crate::qc::compile::compile_chunk;
 use crate::qc::primitives;
-use crate::qc::reader::{self, read_all};
-use crate::qc::vm_heap::source_data;
 use crate::qc::{boot, mixrt};
-use crate::tree::Tree;
-use crate::value::Value;
-use crate::vm::Vm;
+use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
+use crate::vm::{N, Vm};
 
-/// mix's sources in load order: the specializer with its folding of facts (itself a subject program), the resolution of
-/// subject programs to core terms, and the binding-time analysis with the `mix` entry.
+/// mix's sources in load order: the specializer with its folding of facts and the recursion scheme (a subject
+/// program), the resolution of subject programs to core terms, and the binding-time analysis with the `mix` entry.
 pub const MIX: [&str; 3] = [
     concat!(
         include_str!("../../qc/mix-spec.qc"),
         include_str!("../../qc/mix-fold.qc"),
         include_str!("../../qc/mix-values.qc"),
-        include_str!("../../qc/mix-cells.qc")
+        include_str!("../../qc/mix-cells.qc"),
+        include_str!("../../qc/fold.qc")
     ),
     include_str!("../../qc/mix-resolve.qc"),
     include_str!("../../qc/mix-bta.qc"),
@@ -50,7 +49,7 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
 
 /// Runs QuenchCode source through the bootstrap compiler: its chunk's value.
 pub fn load_source(vm: &mut Vm, src: &str, name: &str) -> Result<Value, String> {
-    let proto = compile_chunk(vm, &read_all(src.as_bytes())?, name)?;
+    let proto = boot::bootstrap(vm, src.as_bytes(), name)?;
     let f = vm.load(Box::new(proto));
     let r = vm.call(f, &[]).map_err(|e| shown(vm, e))?;
     Ok(r.first().copied().unwrap_or(Value::NIL))
@@ -58,8 +57,7 @@ pub fn load_source(vm: &mut Vm, src: &str, name: &str) -> Result<Value, String> 
 
 /// QuenchCode source as compiler data (symbols strings, literals quoted), rooted.
 pub fn data(vm: &mut Vm, src: &str) -> Result<Value, String> {
-    let forms = read_all(src.as_bytes())?;
-    let d = vm.from_tree(&Tree::List(forms.iter().map(source_data).collect()));
+    let d = boot::source(vm, src.as_bytes())?;
     vm.registry.push(d);
     Ok(d)
 }
@@ -82,18 +80,57 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
 
 /// Program data compiled by the Block compiler (Rust): the chunk's prototype.
 pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
-    let forms: Vec<Tree> = vm.items(program).into_iter().map(|f| boot::tree(vm, f)).collect();
-    compile_chunk(vm, &forms, name)
+    let src = text(vm, program);
+    boot::bootstrap(vm, src.as_bytes(), name)
 }
 
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
     for form in vm.items(program) {
-        reader::write(&boot::tree(vm, form), &mut out);
+        write(vm, form, &mut out);
         out.push('\n');
     }
     out
+}
+
+/// Writes program data `v`: mix's own lists are tables, the source's are Blocks.
+pub(crate) fn write(vm: &mut Vm, v: Value, out: &mut String) {
+    if let Some(s) = vm.str_bytes(v) {
+        return out.push_str(&String::from_utf8_lossy(s));
+    }
+    match (v.tag(), Vm::number(v)) {
+        (TAG_BLOCK, _) => vm.blocks.write(Ref::node(v.payload() as u32), 0, out),
+        (TAG_TABLE, _) => write_table(vm, v, out),
+        (_, Some(N::I(i))) => out.push_str(&i.to_string()),
+        (_, Some(N::F(f))) => out.push_str(&format!("{f:?}")),
+        _ if v.is_nil() => out.push_str("nil"),
+        _ => out.push_str(if v == Value::TRUE { "#t" } else { "#f" }),
+    }
+}
+
+/// A table of program data: `(quote "s")` is the string literal, anything else a list.
+fn write_table(vm: &mut Vm, v: Value, out: &mut String) {
+    let items = vm.items(v);
+    let literal = match items.as_slice() {
+        &[q, s] if vm.str_bytes(q) == Some(b"quote") => vm.str_bytes(s).map(<[u8]>::to_vec),
+        _ => None,
+    };
+    match literal {
+        Some(s) => write_str(&s, out),
+        None => write_list(vm, &items, out),
+    }
+}
+
+fn write_list(vm: &mut Vm, items: &[Value], out: &mut String) {
+    out.push('(');
+    for (i, &x) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        write(vm, x, out);
+    }
+    out.push(')');
 }
 
 /// Instructions of a prototype and its nested ones.
@@ -102,8 +139,8 @@ pub fn instructions(p: &Proto) -> usize {
 }
 
 pub mod project;
-#[cfg(test)]
-mod tests;
+/// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
+pub mod tests;
 #[cfg(test)]
 mod differential;
 #[cfg(test)]

@@ -59,8 +59,7 @@ fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, Stri
 /// A projection of lua-interp on `src`: the residual's text, what it prints and its instruction
 /// count (its chunk and nested functions).
 fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
-    let tree = crate::lua::parse(src, name)?;
-    let chunk = vm.from_tree(&tree);
+    let chunk = crate::lua::load::source(vm, src, name)?;
     vm.registry.push(chunk);
     let residual = residual_of(vm, by, chunk)?;
     let shown_text = text(vm, residual);
@@ -142,8 +141,7 @@ fn probe_qc() {
 fn lua_qc_instructions(src: &[u8], name: &str) -> usize {
     let mut vm = Vm::new();
     crate::lua::load::install(&mut vm).unwrap();
-    let tree = crate::lua::parse(src, name).unwrap();
-    let tree = vm.from_tree(&tree);
+    let tree = crate::lua::load::source(&mut vm, src, name).unwrap();
     let name = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));

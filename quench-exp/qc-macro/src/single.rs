@@ -5,8 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::block::{Blocks, Ref};
 use crate::facts::defined_fn;
-use crate::tree::Tree;
 
 /// The forms that call nothing themselves (their operands are walked).
 const QUIET: &[&str] = &[
@@ -15,13 +15,13 @@ const QUIET: &[&str] = &[
     "+", "-", "*", "/", "//", "%", "^", "&", "|", "~", "<<", ">>", "<", "<=", ">", ">=", "=", "return",
 ];
 
-pub fn single_valued(forms: &[Tree], prims: &HashMap<String, String>) -> HashSet<String> {
-    let fns: Vec<(&str, &[Tree])> = forms.iter().filter_map(defined_fn).map(|(n, _, b)| (n, b)).collect();
+pub fn single_valued(b: &Blocks, forms: &[Ref], prims: &HashMap<String, String>) -> HashSet<String> {
+    let fns: Vec<(&str, &[Ref])> = forms.iter().filter_map(|&f| defined_fn(b, f)).map(|(n, _, body)| (n, body)).collect();
     let mut single: HashSet<String> = fns.iter().map(|(n, _)| n.to_string()).collect();
     loop {
         let before = single.len();
         for &(name, body) in &fns {
-            if !body.iter().all(|f| one(f, &single, prims)) {
+            if !body.iter().all(|&f| one(b, f, &single, prims)) {
                 single.remove(name);
             }
         }
@@ -31,29 +31,41 @@ pub fn single_valued(forms: &[Tree], prims: &HashMap<String, String>) -> HashSet
     }
 }
 
-fn one(e: &Tree, single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
-    let Tree::List(items) = e else { return true };
-    let all = |es: &[Tree]| es.iter().all(|x| one(x, single, prims));
-    // The parts of a binding form that are expressions (names, parameters and clauses are not).
-    let lists = |es: &[Tree], from: usize| es.iter().all(|x| matches!(x, Tree::List(p) if p.get(from..).is_none_or(all)));
-    let Some((Tree::Sym(h), args)) = items.split_first() else { return false };
-    match (h.as_str(), args) {
+fn one(b: &Blocks, e: Ref, single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
+    if b.list(e).is_none() {
+        return true;
+    }
+    let Some((h, args)) = b.form(e) else { return false };
+    let all = |es: &[Ref]| es.iter().all(|&x| one(b, x, single, prims));
+    match (h, args) {
         ("quote", _) => true,
         ("return", _) => args.len() == 1 && all(args),
-        ("let", [Tree::List(bs), body @ ..]) => lists(bs, 1) && all(body),
-        ("cond", clauses) => lists(clauses, 0),
-        ("fn", [_, body @ ..]) | ("for" | "forin", [_, body @ ..]) => all(body) && header(args, single, prims),
-        ("define", [Tree::List(_), body @ ..]) => all(body),
-        ("let-values", [Tree::List(b), body @ ..]) => b.get(1).is_none_or(|x| one(x, single, prims)) && all(body),
-        ("set-values!", [_, x]) => one(x, single, prims),
-        _ => (QUIET.contains(&h.as_str()) || prims.contains_key(h) || single.contains(h)) && all(args),
+        _ => binding(b, h, args, single, prims)
+            .unwrap_or_else(|| (QUIET.contains(&h) || prims.contains_key(h) || single.contains(h)) && all(args)),
     }
 }
 
+/// A binding form read by its structure: only its expressions are walked (names, parameters and
+/// clauses are not calls). `None` for any other form.
+fn binding(b: &Blocks, h: &str, args: &[Ref], single: &HashSet<String>, prims: &HashMap<String, String>) -> Option<bool> {
+    let all = |es: &[Ref]| es.iter().all(|&x| one(b, x, single, prims));
+    let lists = |es: &[Ref], from: usize| es.iter().all(|&x| b.list(x).is_some_and(|p| p.get(from..).is_none_or(all)));
+    let (first, body) = args.split_first()?;
+    Some(match (h, b.list(*first)) {
+        ("let", Some(bs)) => lists(bs, 1) && all(body),
+        ("cond", _) => lists(args, 0),
+        ("fn" | "for" | "forin", _) => all(body) && header(b, args, single, prims),
+        ("define", Some(_)) => all(body),
+        ("let-values", Some(bs)) => bs.get(1).is_none_or(|&x| one(b, x, single, prims)) && all(body),
+        ("set-values!", _) if body.len() == 1 => one(b, body[0], single, prims),
+        _ => return None,
+    })
+}
+
 /// A `for`/`forin` header's expressions (a `fn`'s parameters have none).
-fn header(args: &[Tree], single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
-    match args.first() {
-        Some(Tree::List(h)) => h.iter().skip(1).all(|x| one(x, single, prims)),
-        _ => true,
+fn header(b: &Blocks, args: &[Ref], single: &HashSet<String>, prims: &HashMap<String, String>) -> bool {
+    match args.first().and_then(|&h| b.list(h)) {
+        Some(h) => h.iter().skip(1).all(|&x| one(b, x, single, prims)),
+        None => true,
     }
 }

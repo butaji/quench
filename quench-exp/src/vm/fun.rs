@@ -14,11 +14,14 @@ pub struct Fun {
     pub protos: Box<[*const Fun]>,
     pub upvals: Box<[UpvalDesc]>,
     pub params: usize,
-    pub vararg: bool,
+    /// The most arguments a call passes with the frame in place: its parameter count when it takes
+    /// variable arguments (more move the frame, `lay_frame`), else any number.
+    pub fixed: usize,
     pub regs: usize,
     pub lines: Vec<u32>,
     /// The operand descriptions, in pc order (`describe`).
     pub notes: Box<[VarNote]>,
+    pub names: Box<str>,
     pub name: String,
     /// The chunk's display name: the prefix of messages from this code.
     pub source: String,
@@ -37,10 +40,11 @@ impl Fun {
             protos,
             upvals: p.upvals.into_boxed_slice(),
             params: usize::from(p.params),
-            vararg: p.vararg,
+            fixed: if p.vararg { usize::from(p.params) } else { usize::MAX },
             regs: usize::from(p.regs),
             lines: p.lines,
             notes: p.notes.into_boxed_slice(),
+            names: p.names.into_boxed_str(),
             name: p.name,
             source: p.source,
         }));
@@ -55,12 +59,15 @@ impl Fun {
     pub fn describe(&self, pc: *const u64, slot: u8) -> Option<(VarKind, &str)> {
         let at = self.at_before(pc)? as u32;
         let i = self.notes.partition_point(|n| n.pc < at);
-        self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name.as_str()))
+        self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name(&self.names)))
     }
     /// The index of the instruction before `pc` (a saved resume point).
     fn at_before(&self, pc: *const u64) -> Option<usize> {
         let at = (pc as usize).wrapping_sub(self.code.as_ptr() as usize) / size_of::<u64>();
         self.starts.partition_point(|&s| (s as usize) < at).checked_sub(1)
+    }
+    pub fn vararg(&self) -> bool {
+        self.fixed != usize::MAX
     }
     pub fn entry(&self) -> *const u64 {
         self.code.as_ptr()

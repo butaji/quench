@@ -16,25 +16,51 @@ pub(crate) fn lua_callee(f: Value) -> Option<*mut Func> {
     (f.is(TAG_FUNC) && unsafe { (*fp).native.is_none() }).then_some(fp)
 }
 
+/// The function a value known to be one references.
+#[inline(always)]
+pub(crate) fn func_of(f: Value) -> *mut Func {
+    f.as_ptr::<Func>()
+}
+
 /// Results wanted by a call cell's c: c - 1, or `MULTI` (c = 0).
 #[inline(always)]
 pub(crate) fn want(c: usize) -> i32 {
     c as i32 - 1
 }
 
+/// The count of a cell's fixed values (arguments, results): b - 1.
+#[inline(always)]
+pub(crate) fn count(b: usize) -> usize {
+    b - 1
+}
+
 impl Vm {
-    /// The argument count of a call at `func`: b - 1, or up to `mtop` when b = 0.
+    /// The count of the values from `from` up to the top (a cell's b = 0), less `skip`.
     #[inline(always)]
-    pub(crate) fn arg_count(&self, func: *mut Value, b: usize) -> usize {
-        // SAFETY: with b = 0 the arguments end at `mtop`, above `func`.
-        if b != 0 { b - 1 } else { unsafe { self.mtop.offset_from(func) as usize - 1 } }
+    pub(crate) fn open_count(&self, from: *mut Value, skip: usize) -> usize {
+        // SAFETY: an open list ends at `mtop`, at or above `from` + `skip`.
+        unsafe { self.mtop.offset_from(from) as usize - skip }
     }
 
-    /// The result count of a return of the values from `src`: b - 1, or up to `mtop` when b = 0.
+    /// Calls Lua closure `fp` at `func` when its frame needs no moving (no variable arguments
+    /// beyond its parameters) and fits the stack and the frame reservation; the caller resumes at
+    /// `next`. Where the callee starts; None: the general call (`call_lua`).
     #[inline(always)]
-    pub(crate) fn ret_count(&self, src: *mut Value, b: usize) -> usize {
-        // SAFETY: with b = 0 the results end at `mtop`, above `src`.
-        if b != 0 { b - 1 } else { unsafe { self.mtop.offset_from(src) as usize } }
+    pub(crate) fn call_fixed(&mut self, next: *const u64, fp: *mut Func, func: *mut Value, nargs: usize, want: i32) -> Option<Next> {
+        // SAFETY: `fp` is a live Lua closure; its frame is checked against the stack and the
+        // frame reservation before it is written.
+        unsafe {
+            let fun = &*(*fp).fun;
+            let base = func.add(1);
+            if nargs > fun.fixed || base.add(fun.regs) > self.hwm {
+                return None;
+            }
+            self.save(next);
+            for i in nargs..fun.params {
+                *base.add(i) = Value::NIL;
+            }
+            Some(self.enter_frame(fun.entry(), base, func, want, 0))
+        }
     }
 
     /// Calls Lua closure `fp` at `func`; the caller resumes at `next`.
@@ -122,7 +148,6 @@ impl Vm {
             let (nb, nvar) = self.lay_frame(fun, dst, nargs)?;
             (*ci).base = nb;
             (*ci).nvar = nvar as u32;
-            self.hwm = self.hwm.max(nb.add(fun.regs));
             Ok(Some((fun.entry(), nb)))
         }
     }
@@ -140,7 +165,7 @@ impl Vm {
             }
             let fun = &*(*fp).fun;
             let dst = base.sub(1);
-            if fun.vararg || nargs > fun.params || dst.add(1 + fun.regs) >= self.stack_end {
+            if fun.vararg() || nargs > fun.params || base.add(fun.regs) > self.hwm {
                 return None;
             }
             for k in 0..=nargs {
@@ -150,7 +175,6 @@ impl Vm {
                 *base.add(k) = Value::NIL;
             }
             (*self.ci).base = base;
-            self.hwm = self.hwm.max(base.add(fun.regs));
             Some((fun.entry(), base))
         }
     }

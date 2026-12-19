@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
-use crate::heap::str::hash_bytes;
+use crate::block::Blocks;
+use crate::hash::hash_bytes;
+use crate::qc::reader::read_all;
 
 /// A language's definition: its interpreter over the shared core, and the entry that runs a
 /// program (the program static).
@@ -144,24 +146,15 @@ pub fn load_blocks(vm: &mut Vm, blocks: &str, name: &str) -> Result<Value, Strin
 }
 
 /// The name a top-level definition defines.
-fn defined(form: &Tree) -> Option<&str> {
-    let Tree::List(items) = form else { return None };
-    match (items.first(), items.get(1)) {
-        (Some(Tree::Sym(d)), Some(Tree::Sym(name))) if d == "define" => Some(name),
-        (Some(Tree::Sym(d)), Some(Tree::List(target))) if d == "define" => match target.first() {
-            Some(Tree::Sym(name)) => Some(name),
-            _ => None,
-        },
-        _ => None,
-    }
+fn defined(b: &Blocks, form: Ref) -> Option<&str> {
+    let ("define", [target, ..]) = b.form(form)? else { return None };
+    b.sym(*target).or_else(|| b.list(*target)?.first().and_then(|&n| b.sym(n)))
 }
 
-fn symbols<'a>(t: &'a Tree, out: &mut Vec<&'a str>) {
-    match t {
-        Tree::Sym(s) => out.push(s),
-        Tree::List(items) if !matches!(items.first(), Some(Tree::Sym(q)) if q == "quote") => {
-            items.iter().for_each(|x| symbols(x, out))
-        }
+fn symbols<'a>(b: &'a Blocks, r: Ref, out: &mut Vec<&'a str>) {
+    match (b.sym(r), b.list(r)) {
+        (Some(s), _) => out.push(s),
+        (_, Some(items)) if b.quoted(r).is_none() => items.iter().for_each(|&x| symbols(b, x, out)),
         _ => {}
     }
 }
@@ -169,25 +162,28 @@ fn symbols<'a>(t: &'a Tree, out: &mut Vec<&'a str>) {
 /// The static environment of a residual program: the subject's definitions of the globals it
 /// reads but does not define, with what they read in turn, as text in source order.
 pub fn statics(residual: &str, sources: &[&str]) -> String {
-    let forms: Vec<Tree> = sources.iter().flat_map(|s| reader::read_all(s.as_bytes()).unwrap()).collect();
-    let own: Vec<Tree> = reader::read_all(residual.as_bytes()).unwrap();
+    let mut b = Blocks::default();
+    let lists: Vec<Ref> = sources.iter().map(|s| read_all(&mut b, s.as_bytes()).unwrap()).collect();
+    let own_list = read_all(&mut b, residual.as_bytes()).unwrap();
+    let forms: Vec<Ref> = lists.iter().flat_map(|&l| b.list(l).unwrap().to_vec()).collect();
+    let own = b.list(own_list).unwrap();
     let mut wanted = Vec::new();
-    own.iter().for_each(|f| symbols(f, &mut wanted));
+    own.iter().for_each(|&f| symbols(&b, f, &mut wanted));
     let mut taken = vec![false; forms.len()];
     while let Some(name) = wanted.pop() {
-        if own.iter().any(|f| defined(f) == Some(name)) {
+        if own.iter().any(|&f| defined(&b, f) == Some(name)) {
             continue;
         }
-        for (i, f) in forms.iter().enumerate() {
-            if !taken[i] && defined(f) == Some(name) {
+        for (i, &f) in forms.iter().enumerate() {
+            if !taken[i] && defined(&b, f) == Some(name) {
                 taken[i] = true;
-                symbols(f, &mut wanted);
+                symbols(&b, f, &mut wanted);
             }
         }
     }
     let mut out = String::new();
-    for (f, _) in forms.iter().zip(&taken).filter(|(_, t)| **t) {
-        reader::write(f, &mut out);
+    for (&f, _) in forms.iter().zip(&taken).filter(|(_, t)| **t) {
+        b.write(f, 0, &mut out);
         out.push('\n');
     }
     out

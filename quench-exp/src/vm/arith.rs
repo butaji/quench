@@ -236,9 +236,9 @@ pub fn lt_num(a: N, b: N) -> bool {
     match (a, b) {
         (N::I(x), N::I(y)) => x < y,
         (N::F(x), N::F(y)) => x < y,
-        (N::I(i), N::F(f)) if i.abs() < FLOAT_EXACT => (i as f64) < f,
+        (N::I(i), N::F(f)) if i.unsigned_abs() < FLOAT_EXACT as u64 => (i as f64) < f,
         (N::I(i), N::F(f)) => float_to_int_rounded(f.ceil()).map_or(f > 0.0, |c| i < c),
-        (N::F(f), N::I(i)) if i.abs() < FLOAT_EXACT => f < i as f64,
+        (N::F(f), N::I(i)) if i.unsigned_abs() < FLOAT_EXACT as u64 => f < i as f64,
         (N::F(f), N::I(i)) => float_to_int_rounded(f.floor()).map_or(f < 0.0, |c| c < i),
     }
 }
@@ -247,9 +247,9 @@ pub fn le_num(a: N, b: N) -> bool {
     match (a, b) {
         (N::I(x), N::I(y)) => x <= y,
         (N::F(x), N::F(y)) => x <= y,
-        (N::I(i), N::F(f)) if i.abs() < FLOAT_EXACT => (i as f64) <= f,
+        (N::I(i), N::F(f)) if i.unsigned_abs() < FLOAT_EXACT as u64 => (i as f64) <= f,
         (N::I(i), N::F(f)) => float_to_int_rounded(f.floor()).map_or(f > 0.0, |c| i <= c),
-        (N::F(f), N::I(i)) if i.abs() < FLOAT_EXACT => f <= i as f64,
+        (N::F(f), N::I(i)) if i.unsigned_abs() < FLOAT_EXACT as u64 => f <= i as f64,
         (N::F(f), N::I(i)) => float_to_int_rounded(f.ceil()).map_or(f < 0.0, |c| c <= i),
     }
 }

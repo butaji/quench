@@ -5,7 +5,8 @@
 //! with dependents is `watched`; any write to a watched holder's string keys or metatable
 //! (`Table::touch`) invalidates all its dependents and clears the list: O(dependents), and an
 //! unwatched write pays one bit test. Invalidating re-points the dependent at its generic form:
-//! - `Site`: a run-time specialized cell (an inline-cache site) reverts to the generic lookup;
+//! - `Site`: an inline-cache site of a QuenchCode program reverts to the generic lookup;
+//! - `Cell`: a cell specialized to a fact (`site::Fact`) reverts to its op's generic handler;
 //! - `Rebind`: a residual function bound at `target.key` is replaced there by its generic version,
 //!   so callers through that binding run the generic code with no per-use check.
 
@@ -13,11 +14,13 @@ use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::value::{TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
+use crate::vm::code::{I, generic};
 use crate::vm::site::Site;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Dep {
     Site(*mut Site),
+    Cell(*mut u64),
     Rebind { target: *mut Table, key: *mut Str, generic: Value },
 }
 
@@ -27,6 +30,11 @@ impl Dep {
         match self {
             // SAFETY: sites live as long as their (permanent) functions.
             Dep::Site(s) => unsafe { (*s).valid = false },
+            // SAFETY: cells live as long as their (permanent) functions; a cached op's has a site.
+            Dep::Cell(c) => unsafe {
+                (*I(c).site()).valid = false;
+                generic(c);
+            },
             // SAFETY: a rebind's target is kept alive by its holder (`gc`); the key exists there.
             Dep::Rebind { target, key, generic } => unsafe { (*target).replace_str(key, generic) },
         }

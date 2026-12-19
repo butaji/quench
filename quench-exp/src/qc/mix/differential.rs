@@ -2,7 +2,6 @@
 
 use super::project::{self, annotate, statics};
 use super::*;
-use crate::qc::compile::compile_chunk;
 
 const QC_INTERP: &str = project::QC_INTERP.source;
 
@@ -89,7 +88,7 @@ fn generated_compiler_over_all_programs() {
                 continue;
             }
         };
-        let direct = compile_chunk(&mut vm, &reader::read_all(src.as_bytes()).unwrap(), name).unwrap();
+        let direct = boot::bootstrap(&mut vm, src.as_bytes(), name).unwrap();
         assert_eq!(generated.protos.len(), direct.protos.len(), "{name}: the program's functions");
         let mut ps = Vec::new();
         pairs(&generated, &direct, &mut ps);

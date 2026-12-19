@@ -1,9 +1,9 @@
 //! QuenchCode end to end on the VM: programs compiled by the bootstrap and by the generated
 //! compiler (the native seed) run alike, with one function tree.
 
+use crate::block::Blocks;
 use crate::proto::Proto;
-use crate::qc::boot::{compile, compiler, run};
-use crate::qc::compile::compile_chunk;
+use crate::qc::boot::{bootstrap, compile, compiler, run};
 use crate::qc::primitives::register;
 use crate::qc::reader::read_all;
 use crate::value::Value;
@@ -49,7 +49,7 @@ fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
     let mut vm = vm();
     let qc = compiler(&mut vm).unwrap();
     for &(src, want) in PROGRAMS {
-        let boot = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "main").unwrap();
+        let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
         let generated = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
         assert!(same_tree(&generated, &boot), "the program's functions: {src}");
         assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
@@ -70,7 +70,7 @@ fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
 /// A test program's list of results, compiled to bytecode and natively (`install`).
 fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]) {
     let mut vm = vm();
-    let boot = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
+    let boot = bootstrap(&mut vm, src, "test").unwrap();
     let bytecode = run(&mut vm, boot).unwrap()[0];
     vm.registry.push(bytecode);
     assert_eq!(listed(&mut vm, bytecode), want, "bytecode");
@@ -84,22 +84,18 @@ fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
 }
 
 #[test]
-fn derived_forms_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("dsl.qc"), crate::qc::native::dsl::install, &["3", "10", "21", "10", "26", "3", "zero", "unknown", "2", "6", "8", "25"]);
-}
-
-#[test]
-fn defnatives_are_vm_natives_over_the_arguments_in_place() {
-    let mut vm = vm();
-    crate::qc::native::dsl::install(&mut vm).unwrap();
-    for &(name, f) in crate::qc::native::dsl::NATIVES {
-        vm.register_native(name, f);
+fn core_functions_may_not_write_or_allocate() {
+    let expanded = |src: &str| {
+        let mut b = Blocks::default();
+        let forms = read_all(&mut b, src.as_bytes())?;
+        let forms = b.items(forms.payload()).to_vec();
+        crate::qc::expand::expand_all(&mut b, &forms)
+    };
+    let ok = "(edge (define (push! t v) (put! t 1 v))) (define (sq x) (let ((y x)) (set! y (* y y)) y))";
+    assert!(expanded(ok).is_ok());
+    for bad in ["(edge) (define (f t) (put! t 1 2))", "(edge) (define (f) (list 1))", "(edge (define (g! t) (put! t 1 1))) (define (f t) (g! t))"] {
+        assert!(expanded(bad).unwrap_err().contains("core function f"), "{bad}");
     }
-    let src = b"(list (hyp2 5 12) (len (list* (spread 7 8 9))) (hyp2 1 2 3) (count-args 4 5 nil))";
-    let p = compile_chunk(&mut vm, &read_all(src).unwrap(), "test").unwrap();
-    let v = run(&mut vm, p).unwrap()[0];
-    vm.registry.push(v);
-    assert_eq!(listed(&mut vm, v), ["169", "4", "5", "35"]);
 }
 
 #[test]
@@ -117,7 +113,7 @@ fn errors_name_the_line_and_the_operand_as_lua_does() {
     ];
     for (src, want) in cases {
         let mut vm = vm();
-        let p = compile_chunk(&mut vm, &read_all(src.as_bytes()).unwrap(), "chunk").unwrap();
+        let p = bootstrap(&mut vm, src.as_bytes(), "chunk").unwrap();
         assert_eq!(run(&mut vm, p).unwrap_err(), want, "{src}");
     }
 }

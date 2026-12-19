@@ -67,12 +67,10 @@ impl Vm {
         // SAFETY: the arguments are on the stack; the frame is checked against its end.
         unsafe {
             let args = func.add(1);
-            if fun.vararg && nargs > fun.params {
+            if nargs > fun.fixed {
                 return self.lay_vararg(fun, func, nargs);
             }
-            if args.add(fun.regs) >= self.stack_end {
-                return Err(self.overflow());
-            }
+            self.reach(args.add(fun.regs))?;
             for i in nargs..fun.params {
                 *args.add(i) = Value::NIL;
             }
@@ -86,19 +84,30 @@ impl Vm {
         // SAFETY: as `lay_frame`.
         unsafe {
             let base = func.add(nargs + 2);
-            if base.add(fun.regs) >= self.stack_end {
-                return Err(self.overflow());
-            }
+            self.reach(base.add(fun.regs))?;
             *base.sub(1) = *func;
             std::ptr::copy_nonoverlapping(func.add(1), base, fun.params);
             Ok((base, nargs - fun.params))
         }
     }
 
+    /// Makes the slots below `top` the frame's: the stack's written extent (`hwm`, which
+    /// collection scrubs above the live extent) reaches it. Errors when the stack is exhausted.
+    #[inline(always)]
+    pub(crate) fn reach(&mut self, top: *mut Value) -> Result<(), ()> {
+        if top > self.hwm { self.extend(top) } else { Ok(()) }
+    }
+
+    /// `reach` past the written extent: within the stack, it moves up to `top`.
     #[cold]
     #[inline(never)]
-    fn overflow(&mut self) {
-        self.err = self.error_at("stack overflow");
+    fn extend(&mut self, top: *mut Value) -> Result<(), ()> {
+        if top >= self.stack_end {
+            self.err = self.error_at("stack overflow");
+            return Err(());
+        }
+        self.hwm = top;
+        Ok(())
     }
 
     /// Pushes the frame of Lua closure `fp` at `func` (`lay_frame`). Returns where it starts.
@@ -108,16 +117,22 @@ impl Vm {
         unsafe {
             let fun = &*(*fp).fun;
             let (base, nvar) = self.lay_frame(fun, func, nargs)?;
+            Ok(self.enter_frame(fun.entry(), base, func, want, nvar))
+        }
+    }
+
+    /// Makes a new frame above the running one the running frame, whose code starts at `pc` with
+    /// its registers at `base` (reached); where it starts. The reservation holds every frame: a Lua
+    /// frame's base is above its caller's (`FRAMES`).
+    #[inline(always)]
+    pub(crate) fn enter_frame(&mut self, pc: *const u64, base: *mut Value, func: *mut Value, want: i32, nvar: usize) -> Next {
+        // SAFETY: the slot above the running frame is inside the reservation (`FRAMES`).
+        unsafe {
             let ci = self.ci.add(1);
-            if ci >= self.ci_end {
-                return Err(self.overflow());
-            }
-            let pc = fun.entry();
             ci.write(Ci { base, pc, ret: func, want, nvar: nvar as u32 });
             self.ci = ci;
-            self.hwm = self.hwm.max(base.add(fun.regs));
-            Ok((pc, base))
         }
+        (pc, base)
     }
 
     /// Replaces the callable at `func` that is not a function by its `__call` metamethod, the
@@ -210,18 +225,14 @@ impl Vm {
     /// Pushes a frame without a function, for Rust calling Lua or a native (`Vm::call`): its callee
     /// reads as called from Rust, so its errors get no position and it has no call site (`position`,
     /// `native_name`). Metamethods and Lua calls push none: their caller is the Lua code running.
-    pub(crate) fn enter_rust_frame(&mut self) -> Result<(), Value> {
-        // SAFETY: the running frame is live; the new one is checked against the frame reservation.
+    pub(crate) fn enter_rust_frame(&mut self) {
+        // SAFETY: the running frame is live; the reservation holds the new one (`FRAMES`).
         unsafe {
             let ci = self.ci.add(1);
-            if ci >= self.ci_end {
-                return Err(self.error_at("stack overflow"));
-            }
             let base = self.frame_top();
             ci.write(Ci { base, pc: std::ptr::null(), ret: base, want: MULTI, nvar: 0 });
             self.ci = ci;
         }
-        Ok(())
     }
 
     fn call_slot_in(&mut self, func: *mut Value, nargs: &mut usize) -> Result<usize, ()> {
