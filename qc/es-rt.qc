@@ -810,10 +810,12 @@
     val))
 
 (define (es-promise-resolve val)
-  (let ((p (es-obj-new-proto (rawget ES-R "Promise.prototype"))))
-    (rawset p "[[PromiseState]]" "fulfilled")
-    (rawset p "[[PromiseResult]]" val)
-    p))
+  (if (and (es-tbl? val) (not (es-nil? (rawget val "[[PromiseState]]"))))
+      val
+      (let ((p (es-obj-new-proto (rawget ES-R "Promise.prototype"))))
+        (rawset p "[[PromiseState]]" "fulfilled")
+        (rawset p "[[PromiseResult]]" val)
+        p)))
 
 (define (es-promise-reject err)
   (let ((p (es-obj-new-proto (rawget ES-R "Promise.prototype"))))
