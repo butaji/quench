@@ -1,6 +1,6 @@
 //! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,8 @@ use ql::value::{TAG_FUNC, Value};
 use ql::vm::Vm;
 
 struct Opts {
-    root: PathBuf,
+    /// The Test262 checkout (its `test/` and `harness/`): `--root DIR`, else `TEST262_ROOT`.
+    root: Option<PathBuf>,
     filter: Option<String>,
     sample: Option<String>,
     stage: String,
@@ -27,7 +28,7 @@ struct Opts {
 
 fn parse_opts() -> Opts {
     let mut opts = Opts {
-        root: PathBuf::from("/Users/admin/Code/GitHub/quench/tests/test262"),
+        root: std::env::var_os("TEST262_ROOT").map(PathBuf::from),
         filter: None,
         sample: None,
         stage: "all".into(),
@@ -42,7 +43,7 @@ fn parse_opts() -> Opts {
         match args[i].as_str() {
             "--root" => {
                 i += 1;
-                opts.root = PathBuf::from(&args[i]);
+                opts.root = Some(PathBuf::from(&args[i]));
             }
             "--filter" => {
                 i += 1;
@@ -78,6 +79,10 @@ fn parse_opts() -> Opts {
             }
         }
         i += 1;
+    }
+    if opts.root.is_none() {
+        eprintln!("test262: no Test262 checkout given: pass --root DIR or set TEST262_ROOT (a clone of tc39/test262)");
+        std::process::exit(2);
     }
     opts
 }
@@ -251,6 +256,10 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
 }
 
 fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String) {
+    // Ensure an expired test deadline/tick budget cannot abort error inspection.
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
+    let mut inner = err;
     let es_err_check = vm.get_global("es-err?");
     if es_err_check.is(TAG_FUNC)
         && let Ok(r) = vm.call(es_err_check, &[err])
@@ -258,33 +267,39 @@ fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String)
     {
         let unwrap = vm.get_global("es-err-val");
         if let Ok(vr) = vm.call(unwrap, &[err])
-            && let Some(&inner) = vr.first()
+            && let Some(&unwrapped) = vr.first()
         {
-            let obj_get = vm.get_global("es-obj-get");
-            let name_key = vm.string(b"name");
-            let msg_key = vm.string(b"message");
-            let name = vm
-                .call(obj_get, &[inner, name_key])
-                .ok()
-                .and_then(|r| r.first().copied())
-                .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()));
-            let msg = vm
-                .call(obj_get, &[inner, msg_key])
-                .ok()
-                .and_then(|r| r.first().copied())
-                .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
-                .unwrap_or_default();
-            if let Some(n) = name {
-                return (Some(n.clone()), format!("{n}: {msg}"));
-            }
-            if !msg.is_empty() {
-                return (None, format!("Error: {msg}"));
-            }
-            let s = shown(vm, inner);
-            return (None, s);
+            inner = unwrapped;
         }
     }
-    let s = shown(vm, err);
+    let obj_get = vm.get_global("es-obj-get");
+    let es_obj_check = vm.get_global("es-obj?");
+    let is_obj = es_obj_check.is(TAG_FUNC)
+        && matches!(vm.call(es_obj_check, &[inner]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+    if is_obj && obj_get.is(TAG_FUNC) {
+        let name_key = vm.string(b"name");
+        let msg_key = vm.string(b"message");
+        let name = vm
+            .call(obj_get, &[inner, name_key])
+            .ok()
+            .and_then(|r| r.first().copied())
+            .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()));
+        let msg = vm
+            .call(obj_get, &[inner, msg_key])
+            .ok()
+            .and_then(|r| r.first().copied())
+            .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
+            .unwrap_or_default();
+        if let Some(n) = name
+            && !n.is_empty()
+        {
+            return (Some(n.clone()), format!("{n}: {msg}"));
+        }
+        if !msg.is_empty() {
+            return (None, format!("Error: {msg}"));
+        }
+    }
+    let s = shown(vm, inner);
     let guessed = ["SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error"]
         .into_iter()
         .find(|t| s.starts_with(t))
@@ -315,6 +330,70 @@ impl Stats {
     }
 }
 
+fn extract_quoted(s: &str) -> Option<&str> {
+    let s = s.trim_start();
+    let quote = s.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let rest = &s[1..];
+    let end = rest.find(quote)?;
+    Some(&rest[..end])
+}
+
+fn extract_module_specifiers(src: &str) -> Vec<String> {
+    let mut specs = Vec::new();
+    for raw in src.lines() {
+        let line = raw.trim();
+        if line.starts_with("//") || line.starts_with("/*") || line.starts_with('*') {
+            continue;
+        }
+        if let Some(after) = line.strip_prefix("import")
+            && let Some(spec) = extract_quoted(after)
+        {
+            specs.push(spec.to_string());
+            continue;
+        }
+        let mut rest = line;
+        while let Some(idx) = rest.find("from") {
+            let before_ok = idx == 0 || !rest.as_bytes()[idx - 1].is_ascii_alphanumeric();
+            let after = &rest[idx + 4..];
+            let after_ok = after.starts_with(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
+            if before_ok
+                && after_ok
+                && let Some(spec) = extract_quoted(after)
+            {
+                specs.push(spec.to_string());
+            }
+            rest = after;
+        }
+    }
+    specs
+}
+
+fn check_module_resolution(path: &Path, src: &str, visited: &mut HashSet<PathBuf>) -> Result<(), String> {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if !visited.insert(canon) {
+        return Ok(());
+    }
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
+    for spec in extract_module_specifiers(src) {
+        if !spec.starts_with("./") && !spec.starts_with("../") {
+            return Err(format!("cannot resolve bare module specifier {spec}"));
+        }
+        let target = dir.join(&spec);
+        let Ok(fixture_src) = std::fs::read_to_string(&target) else {
+            return Err(format!("cannot resolve module {spec}"));
+        };
+        let mut b = Blocks::default();
+        js::parse_with_mode(&mut b, &fixture_src, &spec, true)?;
+        check_module_resolution(&target, &fixture_src, visited)?;
+    }
+    Ok(())
+}
+
 fn run_one(
     vm: &mut Vm,
     harness_dir: &Path,
@@ -332,7 +411,7 @@ fn run_one(
     let is_parse_neg = matches!(neg_phase, Some("parse" | "early"));
     let is_resolution_neg = matches!(neg_phase, Some("resolution"));
 
-    let full_src = if meta.only_strict && !meta.raw && !meta.module {
+    let full_src = if meta.only_strict && !meta.raw && !meta.module && !src.starts_with("#!") {
         format!("\"use strict\";\n{src}")
     } else {
         src
@@ -351,6 +430,12 @@ fn run_one(
         return (false, Some(format!("expected {neg_phase:?} error ({:?}), but parsed ok", meta.neg_type)));
     }
     if is_resolution_neg {
+        if meta.module {
+            let mut visited = HashSet::new();
+            if check_module_resolution(path, &full_src, &mut visited).is_err() {
+                return (true, None);
+            }
+        }
         return (false, Some("expected resolution error".into()));
     }
 
@@ -358,9 +443,19 @@ fn run_one(
     let mark = vm.blocks.mark();
     let reg_len = vm.registry.len();
 
+    // Disable previous test's tick budget/deadline while resetting the realm so a
+    // prior timeout can never abort `es-realm-reset` mid-way and leave globals missing
+    // (e.g. Float64Array, Temporal, Date).
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
     let reset = vm.get_global("es-realm-reset");
-    if reset.is(TAG_FUNC) {
-        let _ = vm.call(reset, &[]);
+    if reset.is(TAG_FUNC)
+        && let Err(e) = vm.call(reset, &[])
+    {
+        vm.registry.truncate(reg_len);
+        vm.blocks.truncate(mark);
+        vm.collect_soon();
+        return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
     ql::js::rt::set_tick_budget(600_000);
     ql::js::rt::set_deadline_ms(timeout_ms);
@@ -398,6 +493,8 @@ fn run_one(
         run_file(vm, &full_src, rel, meta.module)
     })();
 
+    ql::js::rt::set_tick_budget(u64::MAX);
+    ql::js::rt::set_deadline_ms(0);
     let async_done_ok = if exec_res.is_ok() && meta.is_async {
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC)
@@ -443,8 +540,9 @@ fn run_one(
 fn main() {
     let opts = parse_opts();
     let t0 = Instant::now();
-    let test_dir = opts.root.join("test");
-    let harness_dir = opts.root.join("harness");
+    let root = opts.root.clone().unwrap_or_default();
+    let test_dir = root.join("test");
+    let harness_dir = root.join("harness");
 
     let stage_dir = match opts.stage.as_str() {
         "all" => test_dir.clone(),
@@ -513,6 +611,8 @@ fn main() {
                 let (ok, err) = match res {
                     Ok(pair) => pair,
                     Err(_) => {
+                        ql::js::rt::set_tick_budget(u64::MAX);
+                        ql::js::rt::set_deadline_ms(0);
                         vm = make_vm(&js_sources);
                         core_harness = parse_core(&mut vm);
                         (false, Some("panic".into()))
@@ -537,7 +637,7 @@ fn main() {
                     }
                 }
                 let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
-                if done % 5000 == 0 || done == tests.len() {
+                if done.is_multiple_of(5000) || done == tests.len() {
                     eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                 }
             }

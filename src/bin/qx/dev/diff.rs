@@ -58,7 +58,9 @@ fn unified(old: &str, new: &str) -> Result<String, String> {
     let (a, b) = (dir.join(format!("qx-{tag}-old")), dir.join(format!("qx-{tag}-new")));
     std::fs::write(&a, old).and_then(|()| std::fs::write(&b, new)).map_err(|e| e.to_string())?;
     let out = Command::new("diff").args(["-u", "--label", "old", "--label", "new"]).arg(&a).arg(&b).output().map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_file(&a).and(std::fs::remove_file(&b));
+    // Both files are removed even when the first removal fails.
+    let (ra, rb) = (std::fs::remove_file(&a), std::fs::remove_file(&b));
+    let _ = ra.and(rb);
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

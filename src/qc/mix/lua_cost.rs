@@ -1,6 +1,7 @@
 //! The cost law of the second projection: the Lua compiler cogen makes of lua-interp
 //! (qc/gen/lua-compiler.qc) compiles each AWFY program at no more cost than the hand-written one
-//! (lua.qc), so the generated compiler is the cheapest. Cost is the compile's CPU time on its own
+//! (lua.qc), so the generated compiler is the cheapest. Both run natively compiled, and each is
+//! measured from the source tree to the prototype. Cost is the compile's CPU time on its own
 //! thread (what other processes and threads do is not counted), the least of a few runs.
 
 use std::time::Duration;
@@ -17,7 +18,7 @@ const RUNS: usize = 3;
 /// The law is cost(generated) <= cost(lua.qc) on every program. Until it holds, it holds with this
 /// factor (the worst ratio measured when it was last lowered, with timing noise), so no change
 /// makes the generated compiler dearer; lower it as the compiler gets cheaper, to 1.
-const EXPECTED_RATIO: f64 = 7.0;
+const EXPECTED_RATIO: f64 = 6.0;
 
 /// lua-interp with the core it shares with qc-interp.
 pub static LUA_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(super::project::LUA_INTERP.source).unwrap());
@@ -100,14 +101,26 @@ fn least(mut f: impl FnMut()) -> Duration {
         .unwrap_or_default()
 }
 
-/// One AWFY program's compile costs: the generated compiler's and lua.qc's.
-fn costs(blocks: &str, name: &str) -> (Duration, Duration) {
+/// The generated Lua compiler as the binary carries it, natively compiled (`native::luagen`),
+/// installed on `vm`: its generating function, rooted.
+pub fn native_compiler(vm: &mut Vm) -> Value {
+    let f = crate::qc::native::luagen::install(vm).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
+    vm.registry.push(f);
+    f
+}
+
+/// One AWFY program's compile costs, source tree to prototype: the generated compiler's (its
+/// residual, then that compiled by the bootstrap) and lua.qc's, both natively compiled.
+fn costs(name: &str) -> (Duration, Duration) {
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(b"1");
-    let f = compiler_fn(&mut vm, blocks).unwrap_or_else(|e| panic!("{e}"));
     let chunk = crate::lua::load::source(&mut vm, &src, name).unwrap();
     vm.registry.push(chunk);
-    let generated = least(|| _ = project::generate(&mut vm, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}")));
+    let f = native_compiler(&mut vm);
+    let generated = least(|| {
+        let r = project::generate(&mut vm, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
+        _ = boot::residual(&mut vm, r, name).unwrap_or_else(|e| panic!("{e}"));
+    });
     let label = vm.string(name.as_bytes());
     let compile = vm.get_global("lua-compile");
     let hand = least(|| _ = vm.call(compile, &[chunk, label]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e))));
@@ -120,9 +133,10 @@ laws! {
 /// EXPECTED_RATIO until it does).
 #[law]
 fn generated_lua_compiler_is_cheapest() {
-    let blocks = std::fs::read_to_string(LUA_COMPILER).unwrap();
-    let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().map(|n| {
-        let (g, h) = costs(&blocks, &n);
+    // QL_AWFY names one program, to measure it alone (callgrind).
+    let only = std::env::var("QL_AWFY").ok();
+    let ratios: Vec<(String, f64)> = stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).map(|n| {
+        let (g, h) = costs(&n);
         let r = g.as_secs_f64() / h.as_secs_f64();
         (n, r)
     }).collect();

@@ -11,6 +11,10 @@ use super::session::root;
 const PACKAGE: &str = "qx";
 /// The binary the programs under measurement run on.
 pub const ENGINE: &str = "quench-exp";
+/// The profile of every loop build (`qx prim`, `qx watch`, `bench/*.sh`): no LTO, incremental, so a
+/// one-line Rust edit rebuilds in seconds. The fat-LTO `release` profile (80-100 s per edit) is for
+/// distribution and official numbers only.
+pub const LOOP_PROFILE: &str = "release-thin";
 
 /// The target triple directory and the target directory of the running `qx`:
 /// `target/<triple>/<profile>/qx`.
@@ -27,10 +31,16 @@ pub fn engine_in(dir: &Path, profile: &str) -> Result<PathBuf, String> {
     Ok(dir.join(triple).join(profile).join(ENGINE))
 }
 
+/// The `qx` the loop builds: `LOOP_PROFILE`'s, in the target directory of the running `qx`.
+pub fn loop_qx() -> Result<PathBuf, String> {
+    let (target, triple) = target_of_self()?;
+    Ok(target.join(triple).join(LOOP_PROFILE).join("qx"))
+}
+
 /// Builds `ENGINE` (and `qx` with `with_qx`) under `profile` into `dir`, with `features`.
 /// Returns the build's output so a caller can show errors.
 pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Command {
-    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
+    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     c.current_dir(root()).env("RUSTC_BOOTSTRAP", "1").args(["build", "--profile", profile, "--target-dir"]).arg(dir);
     c.args(["-p", PACKAGE, "--bin", ENGINE]);
     if with_qx {
@@ -43,12 +53,17 @@ pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Com
     c
 }
 
-/// Rebuilds this `qx` and its bootstrap where they are: the profile and target directory it runs from.
+/// Rebuilds `qx` and the bootstrap under `LOOP_PROFILE`, in the target directory of the running `qx`.
 pub fn rebuild_self() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let profile = exe.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
     let (target, _) = target_of_self()?;
-    run(cargo(&profile, &target, &[], true))
+    run(cargo(LOOP_PROFILE, &target, &[], true))
+}
+
+/// Builds the bootstrap under `LOOP_PROFILE` (only it, not `qx`), and returns its path.
+pub fn build_engine() -> Result<PathBuf, String> {
+    let (target, _) = target_of_self()?;
+    run(cargo(LOOP_PROFILE, &target, &[], false))?;
+    engine_in(&target, LOOP_PROFILE)
 }
 
 /// Runs a build to completion, showing its errors.

@@ -29,6 +29,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-num-to-str", js_num_to_str),
     ("js-num-to-radix", js_num_to_radix),
     ("js-num-to-fixed", js_num_to_fixed),
+    ("js-num-to-exp", js_num_to_exp),
+    ("js-num-to-prec", js_num_to_prec),
     ("js-parse-int", js_parse_int),
     ("js-parse-float", js_parse_float),
     ("js-str-len", js_str_len),
@@ -75,6 +77,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-math-log1p", js_math_log1p),
     ("js-math-cbrt", js_math_cbrt),
     ("js-json-escape-str", js_json_escape_str),
+    ("js-re-prop-match", js_re_prop_match),
 ];
 
 /// Registers JS runtime natives on `vm` (alongside `crate::lib::open_all`).
@@ -177,15 +180,23 @@ fn format_js_num(f: f64) -> String {
         return "0".into();
     }
     let abs = f.abs();
-    if abs.fract() == 0.0 && abs < 1e21 {
+    if abs >= 1e21 || abs < 1e-6 {
+        let e = format!("{f:e}");
+        if let Some((mant, exp_s)) = e.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            let sign = if exp >= 0 { "+" } else { "" };
+            return format!("{mant}e{sign}{exp}");
+        }
+        return e;
+    }
+    if abs.fract() == 0.0 {
         if abs < (i64::MAX as f64) {
             return format!("{}", f as i64);
         }
         return format!("{f:.0}");
     }
-    // Use Rust's shortest round-trip Display, which matches ECMA-262 for most values.
-    let s = format!("{f}");
-    s
+    format!("{f}")
 }
 
 fn js_num_to_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -232,15 +243,143 @@ fn js_num_to_radix(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let n = farg(vm, a, 0);
-    let d = farg(vm, a, 1);
-    let d = if d.is_nan() { 0 } else { d.trunc() as i64 };
-    if !(0..=100).contains(&d) {
+    let d_raw = farg(vm, a, 1);
+    let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+    if !(0.0..=100.0).contains(&d) {
         return Err(js_err(vm, "RangeError", "toFixed() digits argument must be between 0 and 100"));
     }
-    let s = if n.is_nan() || n.is_infinite() {
-        format_js_num(n)
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 {
+        format_js_num(x)
     } else {
-        format!("{:.*}", d as usize, n)
+        format!("{:.*}", d as usize, x)
+    };
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn format_exp_str(x: f64, frac: Option<usize>) -> String {
+    let x = if x == 0.0 { 0.0 } else { x };
+    let Some(d) = frac else {
+        let raw = format!("{x:e}");
+        if let Some((mant, exp_s)) = raw.split_once('e')
+            && let Ok(exp) = exp_s.parse::<i32>()
+        {
+            return if exp >= 0 {
+                format!("{mant}e+{exp}")
+            } else {
+                format!("{mant}e{exp}")
+            };
+        }
+        return raw;
+    };
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    if x == 0.0 {
+        return if d == 0 {
+            format!("{sign}0e+0")
+        } else {
+            format!("{sign}0.{}e+0", "0".repeat(d))
+        };
+    }
+    // Extract exact shortest decimal digits & exponent, then round half-away-from-zero.
+    let base = format!("{:e}", x.abs());
+    let (mant_s, exp_s) = base.split_once('e').unwrap_or((&base, "0"));
+    let mut exp: i32 = exp_s.parse().unwrap_or(0);
+    let mut digits: Vec<u8> = mant_s.bytes().filter(|b| b.is_ascii_digit()).collect();
+    let keep = d + 1;
+    if digits.len() > keep {
+        let round_up = digits[keep] >= b'5';
+        digits.truncate(keep);
+        if round_up {
+            let mut carry = true;
+            for b in digits.iter_mut().rev() {
+                if !carry {
+                    break;
+                }
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+            if carry {
+                digits.fill(b'0');
+                digits[0] = b'1';
+                exp += 1;
+            }
+        }
+    } else if digits.len() < keep {
+        digits.resize(keep, b'0');
+    }
+    let lead = digits[0] as char;
+    let exp_fmt = if exp >= 0 { format!("e+{exp}") } else { format!("e{exp}") };
+    if d == 0 {
+        format!("{sign}{lead}{exp_fmt}")
+    } else {
+        let tail = std::str::from_utf8(&digits[1..]).unwrap_or("");
+        format!("{sign}{lead}.{tail}{exp_fmt}")
+    }
+}
+
+fn js_num_to_exp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let has_frac = a.n >= 2 && vm.arg(a, 1) != Value::NIL;
+    let frac = if has_frac {
+        let d_raw = farg(vm, a, 1);
+        let d = if d_raw.is_nan() { 0.0 } else { d_raw.trunc() };
+        if !(0.0..=100.0).contains(&d) {
+            return Err(js_err(vm, "RangeError", "toExponential() argument must be between 0 and 100"));
+        }
+        Some(d as usize)
+    } else {
+        None
+    };
+    let s = format_exp_str(n, frac);
+    let sv = vm.string(s.as_bytes());
+    ret1(vm, a, sv)
+}
+
+fn js_num_to_prec(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let n = farg(vm, a, 0);
+    if a.n < 2 || vm.arg(a, 1) == Value::NIL {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    let p_raw = farg(vm, a, 1);
+    let p = if p_raw.is_nan() { 0.0 } else { p_raw.trunc() };
+    if n.is_nan() || n.is_infinite() {
+        let s = format_js_num(n);
+        let sv = vm.string(s.as_bytes());
+        return ret1(vm, a, sv);
+    }
+    if !(1.0..=100.0).contains(&p) {
+        return Err(js_err(vm, "RangeError", "toPrecision() argument must be between 1 and 100"));
+    }
+    let prec = p as i32;
+    let x = if n == 0.0 { 0.0 } else { n };
+    let s = if x == 0.0 {
+        if prec == 1 {
+            "0".into()
+        } else {
+            format!("0.{}", "0".repeat((prec - 1) as usize))
+        }
+    } else {
+        let e = x.abs().log10().floor() as i32;
+        if e < -6 || e >= prec {
+            format_exp_str(x, Some((prec - 1) as usize))
+        } else if e == prec - 1 {
+            format!("{x:.0}")
+        } else {
+            let dec = (prec - 1 - e).max(0) as usize;
+            format!("{x:.*}", dec)
+        }
     };
     let sv = vm.string(s.as_bytes());
     ret1(vm, a, sv)
@@ -676,23 +815,74 @@ fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
     out
 }
 
-fn decode_uri_bytes(s: &str) -> Result<String, &'static str> {
+fn decode_hex_byte(bytes: &[u8], i: usize) -> Result<u8, &'static str> {
+    if i + 2 >= bytes.len() || bytes[i] != b'%' {
+        return Err("URIError: URI malformed");
+    }
+    let h1 = (bytes[i + 1] as char).to_digit(16);
+    let h2 = (bytes[i + 2] as char).to_digit(16);
+    match (h1, h2) {
+        (Some(a), Some(b)) => Ok(((a << 4) | b) as u8),
+        _ => Err("URIError: URI malformed"),
+    }
+}
+
+fn decode_uri_bytes(s: &str, preserve_reserved: bool) -> Result<String, &'static str> {
+    const RESERVED: &[u8] = b";/?:@&=+$,#";
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
-                return Err("URIError: URI malformed");
-            }
-            let h1 = (bytes[i + 1] as char).to_digit(16);
-            let h2 = (bytes[i + 2] as char).to_digit(16);
-            match (h1, h2) {
-                (Some(a), Some(b)) => {
-                    out.push(((a << 4) | b) as u8);
-                    i += 3;
+            let b0 = decode_hex_byte(bytes, i)?;
+            if b0 < 0x80 {
+                if preserve_reserved && RESERVED.contains(&b0) {
+                    out.extend_from_slice(&bytes[i..i + 3]);
+                } else {
+                    out.push(b0);
                 }
-                _ => return Err("URIError: URI malformed"),
+                i += 3;
+            } else if (0xC2..=0xDF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                if (b1 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                out.push(b0);
+                out.push(b1);
+                i += 6;
+            } else if (0xE0..=0xEF).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x0F)) << 12)
+                    | ((u32::from(b1 & 0x3F)) << 6)
+                    | u32::from(b2 & 0x3F);
+                if cp < 0x800 || (0xD800..=0xDFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2]);
+                i += 9;
+            } else if (0xF0..=0xF4).contains(&b0) {
+                let b1 = decode_hex_byte(bytes, i + 3)?;
+                let b2 = decode_hex_byte(bytes, i + 6)?;
+                let b3 = decode_hex_byte(bytes, i + 9)?;
+                if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+                    return Err("URIError: URI malformed");
+                }
+                let cp = ((u32::from(b0 & 0x07)) << 18)
+                    | ((u32::from(b1 & 0x3F)) << 12)
+                    | ((u32::from(b2 & 0x3F)) << 6)
+                    | u32::from(b3 & 0x3F);
+                if !(0x10000..=0x10FFFF).contains(&cp) {
+                    return Err("URIError: URI malformed");
+                }
+                out.extend_from_slice(&[b0, b1, b2, b3]);
+                i += 12;
+            } else {
+                // Rejects 0x80..=0xC1 (continuation / overlong) and 0xF5..=0xFF.
+                return Err("URIError: URI malformed");
             }
         } else {
             out.push(bytes[i]);
@@ -718,7 +908,7 @@ fn js_encode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
-    match decode_uri_bytes(&s) {
+    match decode_uri_bytes(&s, true) {
         Ok(out) => {
             let sv = vm.string(out.as_bytes());
             ret1(vm, a, sv)
@@ -728,7 +918,14 @@ fn js_decode_uri(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_decode_uri_component(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    js_decode_uri(vm, a)
+    let s = sarg(vm, a, 0);
+    match decode_uri_bytes(&s, false) {
+        Ok(out) => {
+            let sv = vm.string(out.as_bytes());
+            ret1(vm, a, sv)
+        }
+        Err(msg) => Err(js_err(vm, "URIError", msg)),
+    }
 }
 
 fn js_float_is_finite(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -1465,4 +1662,430 @@ fn js_json_escape_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     out.push('"');
     let sv = vm.string(out.as_bytes());
     ret1(vm, a, sv)
+}
+
+#[inline]
+fn in_cp_ranges(cp: u32, ranges: &[(u32, u32)]) -> bool {
+    ranges
+        .binary_search_by(|&(lo, hi)| {
+            if cp < lo {
+                std::cmp::Ordering::Greater
+            } else if cp > hi {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+#[inline]
+fn is_nonchar_cp(cp: u32) -> bool {
+    (0xFDD0..=0xFDEF).contains(&cp) || (cp & 0xFFFE) == 0xFFFE
+}
+
+const ZS_RANGES: &[(u32, u32)] = &[
+    (0x0020, 0x0020), (0x00A0, 0x00A0), (0x1680, 0x1680), (0x2000, 0x200A),
+    (0x202F, 0x202F), (0x205F, 0x205F), (0x3000, 0x3000),
+];
+
+const MARK_RANGES: &[(u32, u32)] = &[
+    (0x0300, 0x036F), (0x0483, 0x0489), (0x0591, 0x05BD), (0x05BF, 0x05BF),
+    (0x05C1, 0x05C2), (0x05C4, 0x05C5), (0x05C7, 0x05C7), (0x0610, 0x061A),
+    (0x064B, 0x065F), (0x0670, 0x0670), (0x0900, 0x0903), (0x093A, 0x094F),
+    (0x0951, 0x0957), (0x0962, 0x0963), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF),
+    (0x20D0, 0x20FF), (0x302A, 0x302F), (0x3099, 0x309A), (0xFE00, 0xFE0F),
+    (0xFE20, 0xFE2F), (0xE0100, 0xE01EF),
+];
+
+const CF_RANGES: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD),
+    (0x070F, 0x070F), (0x0890, 0x0891), (0x08E2, 0x08E2), (0x180E, 0x180E),
+    (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD),
+    (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+];
+
+const BIDI_CONTROL_RANGES: &[(u32, u32)] = &[
+    (0x061C, 0x061C), (0x200E, 0x200F), (0x202A, 0x202E), (0x2066, 0x2069),
+];
+
+const DASH_RANGES: &[(u32, u32)] = &[
+    (0x002D, 0x002D), (0x058A, 0x058A), (0x05BE, 0x05BE), (0x1400, 0x1400),
+    (0x1806, 0x1806), (0x2010, 0x2015), (0x2E17, 0x2E17), (0x2E1A, 0x2E1A),
+    (0x2E3A, 0x2E3B), (0x2E40, 0x2E40), (0x301C, 0x301C), (0x3030, 0x3030),
+    (0x30A0, 0x30A0), (0xFE31, 0xFE32), (0xFE58, 0xFE58), (0xFE63, 0xFE63),
+    (0xFF0D, 0xFF0D),
+];
+
+const QMARK_RANGES: &[(u32, u32)] = &[
+    (0x0022, 0x0022), (0x0027, 0x0027), (0x00AB, 0x00AB), (0x00BB, 0x00BB),
+    (0x2018, 0x201F), (0x2039, 0x203A), (0x2E42, 0x2E42), (0x300C, 0x300F),
+    (0x301D, 0x301F), (0xFE41, 0xFE44), (0xFF02, 0xFF02), (0xFF07, 0xFF07),
+    (0xFF62, 0xFF63),
+];
+
+const PUNCT_RANGES: &[(u32, u32)] = &[
+    (0x0021, 0x0023), (0x0025, 0x002A), (0x002C, 0x002F), (0x003A, 0x003B),
+    (0x003F, 0x0040), (0x005B, 0x005D), (0x005F, 0x005F), (0x007B, 0x007B),
+    (0x007D, 0x007D), (0x00A1, 0x00A1), (0x00A7, 0x00A7), (0x00AB, 0x00AB),
+    (0x00B6, 0x00B7), (0x00BB, 0x00BB), (0x00BF, 0x00BF), (0x2010, 0x2027),
+    (0x2030, 0x205E), (0x3001, 0x3003), (0x3008, 0x3011), (0x3014, 0x301F),
+    (0x3030, 0x3030), (0x303D, 0x303D), (0x30A0, 0x30A0), (0x30FB, 0x30FB),
+    (0xFE10, 0xFE19), (0xFE30, 0xFE52), (0xFE54, 0xFE61), (0xFE63, 0xFE63),
+    (0xFE68, 0xFE68), (0xFE6A, 0xFE6B), (0xFF01, 0xFF03), (0xFF05, 0xFF0A),
+    (0xFF0C, 0xFF0F), (0xFF1A, 0xFF1B), (0xFF1F, 0xFF20), (0xFF3B, 0xFF3D),
+    (0xFF3F, 0xFF3F), (0xFF5B, 0xFF5B), (0xFF5D, 0xFF5D), (0xFF5F, 0xFF65),
+];
+
+const SYM_RANGES: &[(u32, u32)] = &[
+    (0x0024, 0x0024), (0x002B, 0x002B), (0x003C, 0x003E), (0x005E, 0x005E),
+    (0x0060, 0x0060), (0x007C, 0x007C), (0x007E, 0x007E), (0x00A2, 0x00A6),
+    (0x00A8, 0x00A9), (0x00AC, 0x00AC), (0x00AE, 0x00B1), (0x00B4, 0x00B4),
+    (0x00B8, 0x00B8), (0x00D7, 0x00D7), (0x00F7, 0x00F7), (0x20A0, 0x20CF),
+    (0x2190, 0x2BFF), (0x1F000, 0x1FAFF),
+];
+
+const PAT_WS_RANGES: &[(u32, u32)] = &[
+    (0x0009, 0x000D), (0x0020, 0x0020), (0x0085, 0x0085), (0x200E, 0x200F),
+    (0x2028, 0x2029),
+];
+
+const LOE_RANGES: &[(u32, u32)] = &[
+    (0x0E40, 0x0E44), (0x0EC0, 0x0EC4), (0x19B5, 0x19B7), (0x19BA, 0x19BA),
+    (0xAAB5, 0xAAB6), (0xAAB9, 0xAAB9), (0xAABB, 0xAABC),
+];
+
+const TITLE_RANGES: &[(u32, u32)] = &[
+    (0x01C5, 0x01C5), (0x01C8, 0x01C8), (0x01CB, 0x01CB), (0x01F2, 0x01F2),
+    (0x1F88, 0x1F8F), (0x1F98, 0x1F9F), (0x1FA8, 0x1FAF), (0x1FBC, 0x1FBC),
+    (0x1FCC, 0x1FCC), (0x1FFC, 0x1FFC),
+];
+
+const LATIN_RANGES: &[(u32, u32)] = &[
+    (0x0041, 0x005A), (0x0061, 0x007A), (0x00AA, 0x00AA), (0x00BA, 0x00BA),
+    (0x00C0, 0x00D6), (0x00D8, 0x00F6), (0x00F8, 0x02B8), (0x02E0, 0x02E4),
+    (0x1D00, 0x1D25), (0x1D2C, 0x1D5C), (0x1D62, 0x1D65), (0x1D6B, 0x1D77),
+    (0x1D79, 0x1DBE), (0x1E00, 0x1EFF), (0x2071, 0x2071), (0x207F, 0x207F),
+    (0x2090, 0x209C), (0x212A, 0x212B), (0x2132, 0x2132), (0x214E, 0x214E),
+    (0x2160, 0x2188), (0x2C60, 0x2C7F), (0xA722, 0xA787), (0xA78B, 0xA7CA),
+    (0xA7D0, 0xA7D1), (0xA7D3, 0xA7D3), (0xA7D5, 0xA7D9), (0xA7F2, 0xA7FF),
+    (0xAB30, 0xAB5A), (0xAB5C, 0xAB64), (0xAB66, 0xAB69), (0xFB00, 0xFB06),
+    (0xFF21, 0xFF3A), (0xFF41, 0xFF5A),
+];
+
+const GREEK_RANGES: &[(u32, u32)] = &[
+    (0x0370, 0x0373), (0x0375, 0x0377), (0x037A, 0x037D), (0x037F, 0x037F),
+    (0x0384, 0x0384), (0x0386, 0x0386), (0x0388, 0x038A), (0x038C, 0x038C),
+    (0x038E, 0x03A1), (0x03A3, 0x03E1), (0x03F0, 0x03FF), (0x1D26, 0x1D2A),
+    (0x1D5D, 0x1D61), (0x1D66, 0x1D6A), (0x1DBF, 0x1DBF), (0x1F00, 0x1F15),
+    (0x1F18, 0x1F1D), (0x1F20, 0x1F45), (0x1F48, 0x1F4D), (0x1F50, 0x1F57),
+    (0x1F59, 0x1F59), (0x1F5B, 0x1F5B), (0x1F5D, 0x1F5D), (0x1F5F, 0x1F7D),
+    (0x1F80, 0x1FB4), (0x1FB6, 0x1FC4), (0x1FC6, 0x1FD3), (0x1FD6, 0x1FDB),
+    (0x1FDD, 0x1FEF), (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFE), (0x2126, 0x2126),
+    (0xAB65, 0xAB65), (0x10140, 0x1018E), (0x101A0, 0x101A0), (0x1D200, 0x1D245),
+];
+
+const CYRILLIC_RANGES: &[(u32, u32)] = &[
+    (0x0400, 0x0484), (0x0487, 0x052F), (0x1C80, 0x1C88), (0x1D2B, 0x1D2B),
+    (0x1D78, 0x1D78), (0x2DE0, 0x2DFF), (0xA640, 0xA69F), (0xFE2E, 0xFE2F),
+];
+
+const HAN_RANGES: &[(u32, u32)] = &[
+    (0x2E80, 0x2E99), (0x2E9B, 0x2EF3), (0x2F00, 0x2FD5), (0x3005, 0x3005),
+    (0x3007, 0x3007), (0x3021, 0x3029), (0x3038, 0x303B), (0x3400, 0x4DBF),
+    (0x4E00, 0x9FFF), (0xF900, 0xFA6D), (0xFA70, 0xFAD9), (0x20000, 0x2A6DF),
+    (0x2A700, 0x2B81D), (0x2B820, 0x2CEAD), (0x2CEB0, 0x2EBE0), (0x2EBF0, 0x2EE5D),
+    (0x2F800, 0x2FA1D), (0x30000, 0x3134A), (0x31350, 0x323AF),
+];
+
+const HIRAGANA_RANGES: &[(u32, u32)] = &[
+    (0x3041, 0x3096), (0x309D, 0x309F), (0x1B001, 0x1B11F), (0x1B132, 0x1B132),
+    (0x1B150, 0x1B152), (0x1F200, 0x1F200),
+];
+
+const KATAKANA_RANGES: &[(u32, u32)] = &[
+    (0x30A1, 0x30FA), (0x30FD, 0x30FF), (0x31F0, 0x31FF), (0x32D0, 0x32FE),
+    (0x3300, 0x3357), (0xFF66, 0xFF6F), (0xFF71, 0xFF9D), (0x1AFF0, 0x1AFF3),
+    (0x1AFF5, 0x1AFFB), (0x1AFFD, 0x1AFFE), (0x1B000, 0x1B000), (0x1B120, 0x1B122),
+    (0x1B155, 0x1B155), (0x1B164, 0x1B167),
+];
+
+const ARABIC_RANGES: &[(u32, u32)] = &[
+    (0x0600, 0x0604), (0x0606, 0x060B), (0x060D, 0x061A), (0x061C, 0x061E),
+    (0x0620, 0x063F), (0x0641, 0x064A), (0x0656, 0x066F), (0x0671, 0x06DC),
+    (0x06DE, 0x06FF), (0x0750, 0x077F), (0x0870, 0x0891), (0x0898, 0x08E1),
+    (0x08E3, 0x08FF), (0xFB50, 0xFD3D), (0xFD40, 0xFDCF), (0xFDF0, 0xFDFF),
+    (0xFE70, 0xFE74), (0xFE76, 0xFEFC), (0x10EC2, 0x10EC4), (0x10EFC, 0x10EFF),
+    (0x1EE00, 0x1EEFF),
+];
+
+const HEBREW_RANGES: &[(u32, u32)] = &[
+    (0x0591, 0x05C7), (0x05D0, 0x05EA), (0x05EF, 0x05F4), (0xFB1D, 0xFB36),
+    (0xFB38, 0xFB3C), (0xFB3E, 0xFB3E), (0xFB40, 0xFB41), (0xFB43, 0xFB44),
+    (0xFB46, 0xFB4F),
+];
+
+const DEVANAGARI_RANGES: &[(u32, u32)] = &[
+    (0x0900, 0x0950), (0x0955, 0x0963), (0x0966, 0x097F), (0xA8E0, 0xA8FF),
+    (0x11B00, 0x11B09),
+];
+
+const HANGUL_RANGES: &[(u32, u32)] = &[
+    (0x1100, 0x11FF), (0x302E, 0x302F), (0x3131, 0x318E), (0x3200, 0x321E),
+    (0x3260, 0x327E), (0xA960, 0xA97C), (0xAC00, 0xD7A3), (0xD7B0, 0xD7C6),
+    (0xD7CB, 0xD7FB), (0xFFA0, 0xFFDC),
+];
+
+const SC_RANGES: &[(u32, u32)] = &[
+    (0x0024, 0x0024), (0x00A2, 0x00A5), (0x058F, 0x058F), (0x060B, 0x060B),
+    (0x07FE, 0x07FF), (0x09F2, 0x09F3), (0x09FB, 0x09FB), (0x0AF1, 0x0AF1),
+    (0x0BF9, 0x0BF9), (0x0E3F, 0x0E3F), (0x17DB, 0x17DB), (0x20A0, 0x20CF),
+    (0xA838, 0xA838), (0xFDFC, 0xFDFC), (0xFE69, 0xFE69), (0xFF04, 0xFF04),
+    (0xFFE0, 0xFFE1), (0xFFE5, 0xFFE6),
+];
+
+const PC_RANGES: &[(u32, u32)] = &[
+    (0x005F, 0x005F), (0x203F, 0x2040), (0x2054, 0x2054), (0xFE33, 0xFE34),
+    (0xFE4D, 0xFE4F), (0xFF3F, 0xFF3F),
+];
+
+const PS_RANGES: &[(u32, u32)] = &[
+    (0x0028, 0x0028), (0x005B, 0x005B), (0x007B, 0x007B), (0x0F3A, 0x0F3A),
+    (0x0F3C, 0x0F3C), (0x169B, 0x169B), (0x201A, 0x201A), (0x201E, 0x201E),
+    (0x2045, 0x2045), (0x207D, 0x207D), (0x208D, 0x208D), (0x2308, 0x2308),
+    (0x230A, 0x230A), (0x2329, 0x2329), (0x2768, 0x2768), (0x276A, 0x276A),
+    (0x276C, 0x276C), (0x276E, 0x276E), (0x2770, 0x2770), (0x2772, 0x2772),
+    (0x2774, 0x2774), (0x27C5, 0x27C5), (0x27E6, 0x27E6), (0x27E8, 0x27E8),
+    (0x27EA, 0x27EA), (0x27EC, 0x27EC), (0x27EE, 0x27EE), (0x2983, 0x2983),
+    (0x2985, 0x2985), (0x2987, 0x2987), (0x2989, 0x2989), (0x298B, 0x298B),
+    (0x298D, 0x298D), (0x298F, 0x298F), (0x2991, 0x2991), (0x2993, 0x2993),
+    (0x2995, 0x2995), (0x2997, 0x2997), (0x29D8, 0x29D8), (0x29DA, 0x29DA),
+    (0x29FC, 0x29FC), (0x2E22, 0x2E22), (0x2E24, 0x2E24), (0x2E26, 0x2E26),
+    (0x2E28, 0x2E28), (0x3008, 0x3008), (0x300A, 0x300A), (0x300C, 0x300C),
+    (0x300E, 0x300E), (0x3010, 0x3010), (0x3014, 0x3014), (0x3016, 0x3016),
+    (0x3018, 0x3018), (0x301A, 0x301A), (0x301D, 0x301D), (0xFD3F, 0xFD3F),
+    (0xFE17, 0xFE17), (0xFE35, 0xFE35), (0xFE37, 0xFE37), (0xFE39, 0xFE39),
+    (0xFE3B, 0xFE3B), (0xFE3D, 0xFE3D), (0xFE3F, 0xFE3F), (0xFE41, 0xFE41),
+    (0xFE43, 0xFE43), (0xFE47, 0xFE47), (0xFE59, 0xFE59), (0xFE5B, 0xFE5B),
+    (0xFE5D, 0xFE5D), (0xFF08, 0xFF08), (0xFF3B, 0xFF3B), (0xFF5B, 0xFF5B),
+    (0xFF5F, 0xFF5F), (0xFF62, 0xFF62),
+];
+
+const PE_RANGES: &[(u32, u32)] = &[
+    (0x0029, 0x0029), (0x005D, 0x005D), (0x007D, 0x007D), (0x0F3B, 0x0F3B),
+    (0x0F3D, 0x0F3D), (0x169C, 0x169C), (0x2046, 0x2046), (0x207E, 0x207E),
+    (0x208E, 0x208E), (0x2309, 0x2309), (0x230B, 0x230B), (0x232A, 0x232A),
+    (0x2769, 0x2769), (0x276B, 0x276B), (0x276D, 0x276D), (0x276F, 0x276F),
+    (0x2771, 0x2771), (0x2773, 0x2773), (0x2775, 0x2775), (0x27C6, 0x27C6),
+    (0x27E7, 0x27E7), (0x27E9, 0x27E9), (0x27EB, 0x27EB), (0x27ED, 0x27ED),
+    (0x27EF, 0x27EF), (0x2984, 0x2984), (0x2986, 0x2986), (0x2988, 0x2988),
+    (0x298A, 0x298A), (0x298C, 0x298C), (0x298E, 0x298E), (0x2990, 0x2990),
+    (0x2992, 0x2992), (0x2994, 0x2994), (0x2996, 0x2996), (0x2998, 0x2998),
+    (0x29D9, 0x29D9), (0x29DB, 0x29DB), (0x29FD, 0x29FD), (0x2E23, 0x2E23),
+    (0x2E25, 0x2E25), (0x2E27, 0x2E27), (0x2E29, 0x2E29), (0x3009, 0x3009),
+    (0x300B, 0x300B), (0x300D, 0x300D), (0x300F, 0x300F), (0x3011, 0x3011),
+    (0x3015, 0x3015), (0x3017, 0x3017), (0x3019, 0x3019), (0x301B, 0x301B),
+    (0x301E, 0x301F), (0xFD3E, 0xFD3E), (0xFE18, 0xFE18), (0xFE36, 0xFE36),
+    (0xFE38, 0xFE38), (0xFE3A, 0xFE3A), (0xFE3C, 0xFE3C), (0xFE3E, 0xFE3E),
+    (0xFE40, 0xFE40), (0xFE42, 0xFE42), (0xFE44, 0xFE44), (0xFE48, 0xFE48),
+    (0xFE5A, 0xFE5A), (0xFE5C, 0xFE5C), (0xFE5E, 0xFE5E), (0xFF09, 0xFF09),
+    (0xFF3D, 0xFF3D), (0xFF5D, 0xFF5D), (0xFF60, 0xFF60), (0xFF63, 0xFF63),
+];
+
+const PI_RANGES: &[(u32, u32)] = &[
+    (0x00AB, 0x00AB), (0x2018, 0x2018), (0x201B, 0x201C), (0x201F, 0x201F),
+    (0x2039, 0x2039), (0x2E02, 0x2E02), (0x2E04, 0x2E04), (0x2E09, 0x2E09),
+    (0x2E0C, 0x2E0C), (0x2E1C, 0x2E1C), (0x2E20, 0x2E20),
+];
+
+const PF_RANGES: &[(u32, u32)] = &[
+    (0x00BB, 0x00BB), (0x2019, 0x2019), (0x201D, 0x201D), (0x203A, 0x203A),
+    (0x2E03, 0x2E03), (0x2E05, 0x2E05), (0x2E0A, 0x2E0A), (0x2E0D, 0x2E0D),
+    (0x2E1D, 0x2E1D), (0x2E21, 0x2E21),
+];
+
+const VS_RANGES: &[(u32, u32)] = &[
+    (0x180B, 0x180D), (0x180F, 0x180F), (0xFE00, 0xFE0F), (0xE0100, 0xE01EF),
+];
+
+const EMOJI_MOD_RANGES: &[(u32, u32)] = &[(0x1F3FB, 0x1F3FF)];
+
+const PAT_SYN_RANGES: &[(u32, u32)] = &[
+    (0x0021, 0x002F), (0x003A, 0x0040), (0x005B, 0x005E), (0x0060, 0x0060),
+    (0x007B, 0x007E), (0x00A1, 0x00A7), (0x00A9, 0x00A9), (0x00AB, 0x00AC),
+    (0x00AE, 0x00AE), (0x00B0, 0x00B1), (0x00B6, 0x00B6), (0x00BB, 0x00BB),
+    (0x00BF, 0x00BF), (0x00D7, 0x00D7), (0x00F7, 0x00F7), (0x2010, 0x2027),
+    (0x2030, 0x203E), (0x2041, 0x2053), (0x2055, 0x205E), (0x2190, 0x245F),
+    (0x2500, 0x2775), (0x2794, 0x2BFF), (0x2E00, 0x2E7F), (0x3001, 0x3003),
+    (0x3008, 0x3020), (0x3030, 0x3030), (0xFD3E, 0xFD3F), (0xFE45, 0xFE46),
+];
+
+const UNIFIED_IDEO_RANGES: &[(u32, u32)] = &[
+    (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xFA0E, 0xFA0F), (0xFA11, 0xFA11),
+    (0xFA13, 0xFA14), (0xFA1F, 0xFA1F), (0xFA21, 0xFA21), (0xFA23, 0xFA24),
+    (0xFA27, 0xFA29), (0x20000, 0x2A6DF), (0x2A700, 0x2B81D), (0x2B820, 0x2CEAD),
+    (0x2CEB0, 0x2EBE0), (0x2EBF0, 0x2EE5D), (0x30000, 0x3134A), (0x31350, 0x323AF),
+];
+
+const DEPRECATED_RANGES: &[(u32, u32)] = &[
+    (0x0149, 0x0149), (0x0673, 0x0673), (0x0F77, 0x0F77), (0x0F79, 0x0F79),
+    (0x17A3, 0x17A4), (0x206A, 0x206F), (0x2329, 0x232A), (0xE0001, 0xE0001),
+];
+
+const EXTENDER_RANGES: &[(u32, u32)] = &[
+    (0x00B7, 0x00B7), (0x02D0, 0x02D1), (0x0640, 0x0640), (0x07FA, 0x07FA),
+    (0x0E46, 0x0E46), (0x0EC6, 0x0EC6), (0x1843, 0x1843), (0x3005, 0x3005),
+    (0x3031, 0x3035), (0x309D, 0x309E), (0x30FC, 0x30FE), (0xFF70, 0xFF70),
+    (0xFF9E, 0xFF9F),
+];
+
+const SOFT_DOTTED_RANGES: &[(u32, u32)] = &[
+    (0x0069, 0x006A), (0x012F, 0x012F), (0x0249, 0x0249), (0x0268, 0x0268),
+    (0x029D, 0x029D), (0x02B2, 0x02B2), (0x03F3, 0x03F3), (0x0456, 0x0456),
+    (0x0458, 0x0458), (0x1D62, 0x1D62), (0x1D96, 0x1D96), (0x1DA4, 0x1DA4),
+    (0x1DA8, 0x1DA8), (0x1E2D, 0x1E2D), (0x1ECB, 0x1ECB), (0x2071, 0x2071),
+    (0x2148, 0x2149), (0x2C7C, 0x2C7C),
+];
+
+fn re_script_match(val: &str, cp: u32) -> bool {
+    match val {
+        "Latin" | "Latn" => in_cp_ranges(cp, LATIN_RANGES),
+        "Greek" | "Grek" => in_cp_ranges(cp, GREEK_RANGES),
+        "Cyrillic" | "Cyrl" => in_cp_ranges(cp, CYRILLIC_RANGES),
+        "Han" | "Hani" => in_cp_ranges(cp, HAN_RANGES),
+        "Hiragana" | "Hira" => in_cp_ranges(cp, HIRAGANA_RANGES),
+        "Katakana" | "Kana" => in_cp_ranges(cp, KATAKANA_RANGES),
+        "Arabic" | "Arab" => in_cp_ranges(cp, ARABIC_RANGES),
+        "Hebrew" | "Hebr" => in_cp_ranges(cp, HEBREW_RANGES),
+        "Devanagari" | "Deva" => in_cp_ranges(cp, DEVANAGARI_RANGES),
+        "Hangul" | "Hang" => in_cp_ranges(cp, HANGUL_RANGES),
+        "Inherited" | "Zinh" | "Qaai" => in_cp_ranges(cp, &[(0x0300, 0x036F), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF), (0x20D0, 0x20FF), (0xFE00, 0xFE0F), (0xFE20, 0xFE2F), (0xE0100, 0xE01EF)]),
+        "Common" | "Zyyy" => {
+            !in_cp_ranges(cp, LATIN_RANGES)
+                && !in_cp_ranges(cp, GREEK_RANGES)
+                && !in_cp_ranges(cp, CYRILLIC_RANGES)
+                && !in_cp_ranges(cp, HAN_RANGES)
+                && !in_cp_ranges(cp, HIRAGANA_RANGES)
+                && !in_cp_ranges(cp, KATAKANA_RANGES)
+                && !in_cp_ranges(cp, ARABIC_RANGES)
+                && !in_cp_ranges(cp, HEBREW_RANGES)
+                && !in_cp_ranges(cp, DEVANAGARI_RANGES)
+                && !in_cp_ranges(cp, HANGUL_RANGES)
+                && cp <= 0x10FFFF
+                && !(0xD800..=0xDFFF).contains(&cp)
+        }
+        _ => false,
+    }
+}
+
+fn re_prop_match(name: &str, val: &str, cp: u32) -> bool {
+    if matches!(name, "Script" | "sc" | "Script_Extensions" | "scx") {
+        return re_script_match(val, cp);
+    }
+    let key = if val.is_empty() { name } else { val };
+    let ch = char::from_u32(cp);
+    match key {
+        "ASCII" => cp <= 0x7F,
+        "ASCII_Hex_Digit" | "AHex" => matches!(cp, 0x30..=0x39 | 0x41..=0x46 | 0x61..=0x66),
+        "Hex_Digit" | "Hex" => matches!(cp, 0x30..=0x39 | 0x41..=0x46 | 0x61..=0x66 | 0xFF10..=0xFF19 | 0xFF21..=0xFF26 | 0xFF41..=0xFF46),
+        "Any" => cp <= 0x10FFFF,
+        "Assigned" => cp <= 0x10FFFF && !is_nonchar_cp(cp) && !(0xD800..=0xDFFF).contains(&cp),
+        "Unassigned" | "Cn" => is_nonchar_cp(cp),
+        "Noncharacter_Code_Point" | "NChar" => is_nonchar_cp(cp),
+        "Bidi_Control" | "Bidi_C" => in_cp_ranges(cp, BIDI_CONTROL_RANGES),
+        "Join_Control" | "Join_C" => cp == 0x200C || cp == 0x200D,
+        "Dash" => in_cp_ranges(cp, DASH_RANGES),
+        "Quotation_Mark" | "QMark" => in_cp_ranges(cp, QMARK_RANGES),
+        "Pattern_White_Space" | "Pat_WS" => in_cp_ranges(cp, PAT_WS_RANGES),
+        "Logical_Order_Exception" | "LOE" => in_cp_ranges(cp, LOE_RANGES),
+        "White_Space" | "space" => ch.is_some_and(char::is_whitespace),
+        "Alphabetic" | "Alpha" => ch.is_some_and(char::is_alphabetic),
+        "Lowercase" | "Lower" | "Ll" | "Lowercase_Letter" => ch.is_some_and(char::is_lowercase),
+        "Uppercase" | "Upper" | "Lu" | "Uppercase_Letter" => ch.is_some_and(char::is_uppercase),
+        "Lt" | "Titlecase_Letter" => in_cp_ranges(cp, TITLE_RANGES),
+        "L" | "Letter" | "LC" | "Cased_Letter" => ch.is_some_and(char::is_alphabetic),
+        "Nd" | "Decimal_Number" | "digit" => (0x30..=0x39).contains(&cp) || ch.is_some_and(|c| c.is_numeric() && c.is_ascii()),
+        "N" | "Number" => ch.is_some_and(char::is_numeric),
+        "Zs" | "Space_Separator" => in_cp_ranges(cp, ZS_RANGES),
+        "Zl" | "Line_Separator" => cp == 0x2028,
+        "Zp" | "Paragraph_Separator" => cp == 0x2029,
+        "Z" | "Separator" => in_cp_ranges(cp, ZS_RANGES) || cp == 0x2028 || cp == 0x2029,
+        "Cc" | "Control" | "cntrl" => cp <= 0x1F || (0x7F..=0x9F).contains(&cp),
+        "Cf" | "Format" => in_cp_ranges(cp, CF_RANGES),
+        "Cs" | "Surrogate" => (0xD800..=0xDFFF).contains(&cp),
+        "Co" | "Private_Use" => (0xE000..=0xF8FF).contains(&cp) || (0xF0000..=0xFFFFD).contains(&cp) || (0x100000..=0x10FFFD).contains(&cp),
+        "C" | "Other" => {
+            cp <= 0x1F
+                || (0x7F..=0x9F).contains(&cp)
+                || (0xD800..=0xDFFF).contains(&cp)
+                || in_cp_ranges(cp, CF_RANGES)
+                || (0xE000..=0xF8FF).contains(&cp)
+                || (0xF0000..=0xFFFFD).contains(&cp)
+                || (0x100000..=0x10FFFD).contains(&cp)
+        }
+        "P" | "Punctuation" | "punct" => in_cp_ranges(cp, PUNCT_RANGES),
+        "S" | "Symbol" => in_cp_ranges(cp, SYM_RANGES),
+        "M" | "Mark" | "Combining_Mark" | "Mn" | "Nonspacing_Mark" => in_cp_ranges(cp, MARK_RANGES),
+        "Cased" => ch.is_some_and(|c| c.is_lowercase() || c.is_uppercase()) || in_cp_ranges(cp, TITLE_RANGES),
+        "Changes_When_Lowercased" | "CWL" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c)),
+        "Changes_When_Uppercased" | "CWU" => ch.is_some_and(|c| c.to_uppercase().next() != Some(c)),
+        "Changes_When_Titlecased" | "CWT" => ch.is_some_and(char::is_lowercase),
+        "Changes_When_Casefolded" | "CWCF" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c)),
+        "Changes_When_Casemapped" | "CWCM" => ch.is_some_and(|c| c.to_lowercase().next() != Some(c) || c.to_uppercase().next() != Some(c)),
+        "ID_Start" | "IDS" => ch.is_some_and(char::is_alphabetic),
+        "ID_Continue" | "IDC" => ch.is_some_and(char::is_alphanumeric) || cp == b'_' as u32 || in_cp_ranges(cp, MARK_RANGES),
+        "Default_Ignorable_Code_Point" | "DI" => in_cp_ranges(cp, CF_RANGES) || (0x034F..=0x034F).contains(&cp) || (0x115F..=0x1160).contains(&cp) || (0x17B4..=0x17B5).contains(&cp) || (0x3164..=0x3164).contains(&cp) || (0xFFA0..=0xFFA0).contains(&cp),
+        "Math" | "Sm" | "Math_Symbol" => matches!(cp, 0x2B | 0x3C..=0x3E | 0x5E | 0x7C | 0x7E | 0xAC | 0xB1 | 0xD7 | 0xF7 | 0x2016 | 0x2032..=0x2034 | 0x2044 | 0x2052 | 0x2061..=0x2064 | 0x2200..=0x22FF | 0x27C0..=0x27EF | 0x2980..=0x2AFF),
+        "Sc" | "Currency_Symbol" => in_cp_ranges(cp, SC_RANGES),
+        "Sk" | "Modifier_Symbol" => matches!(cp, 0x5E | 0x60 | 0xA8 | 0xAF | 0xB4 | 0xB8 | 0x02C2..=0x02C5 | 0x02D2..=0x02DF | 0x02E5..=0x02EB | 0x02ED | 0x02EF..=0x02FF | 0xFF3E | 0xFF40 | 0xFFE3),
+        "So" | "Other_Symbol" => in_cp_ranges(cp, SYM_RANGES) && !in_cp_ranges(cp, SC_RANGES),
+        "Pc" | "Connector_Punctuation" => in_cp_ranges(cp, PC_RANGES),
+        "Pd" | "Dash_Punctuation" => in_cp_ranges(cp, DASH_RANGES),
+        "Ps" | "Open_Punctuation" => in_cp_ranges(cp, PS_RANGES),
+        "Pe" | "Close_Punctuation" => in_cp_ranges(cp, PE_RANGES),
+        "Pi" | "Initial_Punctuation" => in_cp_ranges(cp, PI_RANGES),
+        "Pf" | "Final_Punctuation" => in_cp_ranges(cp, PF_RANGES),
+        "Po" | "Other_Punctuation" => {
+            in_cp_ranges(cp, PUNCT_RANGES)
+                && !in_cp_ranges(cp, PC_RANGES)
+                && !in_cp_ranges(cp, DASH_RANGES)
+                && !in_cp_ranges(cp, PS_RANGES)
+                && !in_cp_ranges(cp, PE_RANGES)
+                && !in_cp_ranges(cp, PI_RANGES)
+                && !in_cp_ranges(cp, PF_RANGES)
+        }
+        "Lm" | "Modifier_Letter" => matches!(cp, 0x02B0..=0x02C1 | 0x02C6..=0x02D1 | 0x02E0..=0x02E4 | 0x02EC | 0x02EE | 0x0374 | 0x037A | 0x0559 | 0x0640 | 0x06E5..=0x06E6 | 0x07F4..=0x07F5 | 0x07FA | 0x0971 | 0x0E46 | 0x0EC6 | 0x17D7 | 0x1843 | 0x1C78..=0x1C7D | 0x1D2C..=0x1D6A | 0x1D78 | 0x1D9B..=0x1DBF | 0x2071 | 0x207F | 0x2090..=0x209C | 0x3005 | 0x3031..=0x3035 | 0x303B | 0x309D..=0x309E | 0x30FC..=0x30FE | 0xFF70 | 0xFF9E..=0xFF9F),
+        "Lo" | "Other_Letter" => ch.is_some_and(|c| c.is_alphabetic() && !c.is_lowercase() && !c.is_uppercase()) && !in_cp_ranges(cp, TITLE_RANGES),
+        "Mc" | "Spacing_Mark" => matches!(cp, 0x0903 | 0x093B | 0x093E..=0x0940 | 0x0949..=0x094C | 0x094E..=0x094F | 0x0982..=0x0983 | 0x09BE..=0x09C0 | 0x09C7..=0x09C8 | 0x09CB..=0x09CC | 0x09D7),
+        "Me" | "Enclosing_Mark" => matches!(cp, 0x0488..=0x0489 | 0x1ABE | 0x20DD..=0x20E0 | 0x20E2..=0x20E4 | 0xA670..=0xA672),
+        "Nl" | "Letter_Number" => matches!(cp, 0x16EE..=0x16F0 | 0x2160..=0x2182 | 0x2185..=0x2188 | 0x3007 | 0x3021..=0x3029 | 0x3038..=0x303A | 0xA6E6..=0xA6EF),
+        "No" | "Other_Number" => ch.is_some_and(|c| c.is_numeric() && !c.is_ascii_digit()),
+        "Deprecated" | "Dep" => in_cp_ranges(cp, DEPRECATED_RANGES),
+        "Diacritic" | "Dia" => in_cp_ranges(cp, MARK_RANGES),
+        "Extender" | "Ext" => in_cp_ranges(cp, EXTENDER_RANGES),
+        "Ideographic" | "Ideo" | "Unified_Ideograph" | "UIdeo" => in_cp_ranges(cp, UNIFIED_IDEO_RANGES),
+        "Pattern_Syntax" | "Pat_Syn" => in_cp_ranges(cp, PAT_SYN_RANGES),
+        "Soft_Dotted" | "SD" => in_cp_ranges(cp, SOFT_DOTTED_RANGES),
+        "Variation_Selector" | "VS" => in_cp_ranges(cp, VS_RANGES),
+        "Emoji_Modifier" | "EMod" => in_cp_ranges(cp, EMOJI_MOD_RANGES),
+        "Emoji_Component" | "EComp" => matches!(cp, 0x23 | 0x2A | 0x30..=0x39 | 0x200D | 0x20E3 | 0xFE0F | 0x1F1E6..=0x1F1FF | 0x1F3FB..=0x1F3FF | 0x1F9B0..=0x1F9B3 | 0xE0020..=0xE007F),
+        "Emoji" | "Extended_Pictographic" | "ExtPict" | "Emoji_Presentation" | "EPres" => matches!(cp, 0x23 | 0x2A | 0x30..=0x39 | 0xA9 | 0xAE | 0x203C | 0x2049 | 0x2122 | 0x2139 | 0x2194..=0x21AA | 0x231A..=0x23FF | 0x24C2 | 0x25AA..=0x27BF | 0x2934..=0x2935 | 0x2B05..=0x2B55 | 0x3030 | 0x303D | 0x3297 | 0x3299 | 0x1F000..=0x1FAFF),
+        "Emoji_Modifier_Base" | "EBase" => matches!(cp, 0x261D | 0x26F9 | 0x270A..=0x270D | 0x1F385 | 0x1F3C2..=0x1F3C4 | 0x1F3C7 | 0x1F3CA..=0x1F3CC | 0x1F442..=0x1F443 | 0x1F446..=0x1F450 | 0x1F466..=0x1F478 | 0x1F47C | 0x1F481..=0x1F483 | 0x1F485..=0x1F487 | 0x1F4AA | 0x1F574..=0x1F575 | 0x1F57A | 0x1F590 | 0x1F595..=0x1F596 | 0x1F645..=0x1F647 | 0x1F64B..=0x1F64F | 0x1F6A3 | 0x1F6B4..=0x1F6B6 | 0x1F6C0 | 0x1F6CC | 0x1F90C | 0x1F90F | 0x1F918..=0x1F91F | 0x1F926 | 0x1F930..=0x1F939 | 0x1F93C..=0x1F93E | 0x1F977 | 0x1F9B5..=0x1F9B6 | 0x1F9B8..=0x1F9B9 | 0x1F9BB | 0x1F9CD..=0x1F9CF | 0x1F9D1..=0x1F9DD),
+        "Sentence_Terminal" | "STerm" => matches!(cp, 0x21 | 0x2E | 0x3F | 0x0589 | 0x061F | 0x06D4 | 0x0700..=0x0702 | 0x0964..=0x0965 | 0x104A..=0x104B | 0x166E | 0x1803 | 0x1809 | 0x203C..=0x203D | 0x2047..=0x2049 | 0x3002 | 0xFE52 | 0xFE56..=0xFE57 | 0xFF01 | 0xFF0E | 0xFF1F | 0xFF61),
+        "Terminal_Punctuation" | "Term" => matches!(cp, 0x21 | 0x2C | 0x2E | 0x3A..=0x3B | 0x3F | 0x037E | 0x0387 | 0x0589 | 0x05C3 | 0x060C | 0x061B | 0x061F | 0x06D4 | 0x0964..=0x0965 | 0x203C..=0x203D | 0x2047..=0x2049 | 0x3001..=0x3002 | 0xFE50..=0xFE52 | 0xFE54..=0xFE57 | 0xFF01 | 0xFF0C | 0xFF0E | 0xFF1A..=0xFF1B | 0xFF1F | 0xFF61 | 0xFF64),
+        _ => false,
+    }
+}
+
+fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let name = sarg(vm, a, 0);
+    let val = sarg(vm, a, 1);
+    let cp_f = farg(vm, a, 2);
+    let ok = if cp_f.is_finite() && cp_f >= 0.0 && cp_f <= 0x10FFFF as f64 {
+        re_prop_match(&name, &val, cp_f as u32)
+    } else {
+        false
+    };
+    ret1(vm, a, Value::bool(ok))
 }

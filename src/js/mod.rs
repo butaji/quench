@@ -211,7 +211,8 @@ impl Lower<'_> {
                 let left = self.for_left(&f.left)?;
                 let right = self.expr(&f.right)?;
                 let body = self.stmt(&f.body)?;
-                Ok(self.node("ForOf", &[left, right, body]))
+                let is_await = self.b.int(i64::from(f.r#await));
+                Ok(self.node("ForOf", &[left, right, body, is_await]))
             }
             Statement::SwitchStatement(sw) => {
                 let disc = self.expr(&sw.discriminant)?;
@@ -713,7 +714,12 @@ impl Lower<'_> {
                     }
                 }
                 let args_ref = self.list(args);
-                Ok(self.node("Call", &[callee, args_ref]))
+                if c.optional {
+                    let opt = self.b.int(1);
+                    Ok(self.node("Call", &[callee, args_ref, opt]))
+                } else {
+                    Ok(self.node("Call", &[callee, args_ref]))
+                }
             }
             Expression::NewExpression(n) => {
                 let callee = self.expr(&n.callee)?;
@@ -812,13 +818,23 @@ impl Lower<'_> {
                 let obj = self.expr(&m.object)?;
                 let prop = self.tag(m.property.name.as_str());
                 let comp = self.b.int(0);
-                Ok(self.node("Member", &[obj, prop, comp]))
+                if m.optional {
+                    let opt = self.b.int(1);
+                    Ok(self.node("Member", &[obj, prop, comp, opt]))
+                } else {
+                    Ok(self.node("Member", &[obj, prop, comp]))
+                }
             }
             Expression::ComputedMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
                 let comp = self.b.int(1);
-                Ok(self.node("Member", &[obj, prop, comp]))
+                if m.optional {
+                    let opt = self.b.int(1);
+                    Ok(self.node("Member", &[obj, prop, comp, opt]))
+                } else {
+                    Ok(self.node("Member", &[obj, prop, comp]))
+                }
             }
             Expression::TemplateLiteral(tl) => {
                 let mut parts = Vec::with_capacity(tl.quasis.len() + tl.expressions.len());
@@ -891,46 +907,69 @@ impl Lower<'_> {
                 let exprs_ref = self.list(exprs);
                 Ok(self.node("Seq", &[exprs_ref]))
             }
-            Expression::ChainExpression(ch) => match &ch.expression {
-                oxc_ast::ast::ChainElement::CallExpression(c) => {
-                    let callee = self.expr(&c.callee)?;
-                    let mut args = Vec::with_capacity(c.arguments.len());
-                    for a in &c.arguments {
-                        match a {
-                            oxc_ast::ast::Argument::SpreadElement(sp) => {
-                                let inner = self.expr(&sp.argument)?;
-                                args.push(self.node("Spread", &[inner]));
+            Expression::ChainExpression(ch) => {
+                let inner = match &ch.expression {
+                    oxc_ast::ast::ChainElement::CallExpression(c) => {
+                        let callee = self.expr(&c.callee)?;
+                        let mut args = Vec::with_capacity(c.arguments.len());
+                        for a in &c.arguments {
+                            match a {
+                                oxc_ast::ast::Argument::SpreadElement(sp) => {
+                                    let inner = self.expr(&sp.argument)?;
+                                    args.push(self.node("Spread", &[inner]));
+                                }
+                                other => match other.as_expression() {
+                                    Some(ex) => args.push(self.expr(ex)?),
+                                    None => return Err("js: unsupported call argument".into()),
+                                },
                             }
-                            other => match other.as_expression() {
-                                Some(ex) => args.push(self.expr(ex)?),
-                                None => return Err("js: unsupported call argument".into()),
-                            },
+                        }
+                        let args_ref = self.list(args);
+                        if c.optional {
+                            let opt = self.b.int(1);
+                            self.node("Call", &[callee, args_ref, opt])
+                        } else {
+                            self.node("Call", &[callee, args_ref])
                         }
                     }
-                    let args_ref = self.list(args);
-                    Ok(self.node("Call", &[callee, args_ref]))
-                }
-                oxc_ast::ast::ChainElement::StaticMemberExpression(m) => {
-                    let obj = self.expr(&m.object)?;
-                    let prop = self.tag(m.property.name.as_str());
-                    let zero = self.b.int(0);
-                    Ok(self.node("Member", &[obj, prop, zero]))
-                }
-                oxc_ast::ast::ChainElement::ComputedMemberExpression(m) => {
-                    let obj = self.expr(&m.object)?;
-                    let prop = self.expr(&m.expression)?;
-                    let one = self.b.int(1);
-                    Ok(self.node("Member", &[obj, prop, one]))
-                }
-                oxc_ast::ast::ChainElement::PrivateFieldExpression(pf) => {
-                    let obj = self.expr(&pf.object)?;
-                    let key_name = format!("#{}", pf.field.name.as_str());
-                    let prop = self.tag(&key_name);
-                    let zero = self.b.int(0);
-                    Ok(self.node("Member", &[obj, prop, zero]))
-                }
-                _ => Err("js: unsupported chain expression".into()),
-            },
+                    oxc_ast::ast::ChainElement::StaticMemberExpression(m) => {
+                        let obj = self.expr(&m.object)?;
+                        let prop = self.tag(m.property.name.as_str());
+                        let zero = self.b.int(0);
+                        if m.optional {
+                            let opt = self.b.int(1);
+                            self.node("Member", &[obj, prop, zero, opt])
+                        } else {
+                            self.node("Member", &[obj, prop, zero])
+                        }
+                    }
+                    oxc_ast::ast::ChainElement::ComputedMemberExpression(m) => {
+                        let obj = self.expr(&m.object)?;
+                        let prop = self.expr(&m.expression)?;
+                        let one = self.b.int(1);
+                        if m.optional {
+                            let opt = self.b.int(1);
+                            self.node("Member", &[obj, prop, one, opt])
+                        } else {
+                            self.node("Member", &[obj, prop, one])
+                        }
+                    }
+                    oxc_ast::ast::ChainElement::PrivateFieldExpression(pf) => {
+                        let obj = self.expr(&pf.object)?;
+                        let key_name = format!("#{}", pf.field.name.as_str());
+                        let prop = self.tag(&key_name);
+                        let zero = self.b.int(0);
+                        if pf.optional {
+                            let opt = self.b.int(1);
+                            self.node("Member", &[obj, prop, zero, opt])
+                        } else {
+                            self.node("Member", &[obj, prop, zero])
+                        }
+                    }
+                    _ => return Err("js: unsupported chain expression".into()),
+                };
+                Ok(self.node("Chain", &[inner]))
+            }
             Expression::NewTarget(_) => {
                 let nr = self.tag("new.target");
                 Ok(self.node("Meta", &[nr]))

@@ -60,9 +60,18 @@ pub fn expand() -> R<TokenStream> {
     Ok(out.add(shim::expand(&program)).add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
 
+/// The `Op` variant of the op named `name` in the sources: the name itself, unless `src/op.rs`
+/// names the variant differently (its table's `= "..."` entries, which keep the op's printed name).
+pub fn variant(name: &str) -> &str {
+    match name {
+        "SelfOp" => "SelfMethod",
+        other => other,
+    }
+}
+
 /// `pub const fn NAME(op: Op) -> RET { match op { Op::X => arm, ... } }`: exhaustive over `Op`.
 fn op_match(name: &str, ret: &str, arms: impl Iterator<Item = (String, T)>) -> T {
-    let arms = arms.fold(t(), |acc, (op, arm)| acc.path(&["Op", &op]).p("=>").add(arm).p(","));
+    let arms = arms.fold(t(), |acc, (op, arm)| acc.path(&["Op", variant(&op)]).p("=>").add(arm).p(","));
     let body = t().id("match").id("op").brace(arms);
     t().id("pub").id("const").id("fn").id(name).paren(t().id("op").p(":").id("Op")).p("->").id(ret).brace(body)
 }
@@ -81,7 +90,7 @@ fn specialized_fn(p: &Program) -> T {
     let mut arms = t();
     for (name, _) in p.ops.iter().filter(|(name, _)| name.contains(':')) {
         let (op, fact) = name.split_once(':').unwrap_or_default();
-        let pat = t().paren(t().path(&["Op", op]).p(",").path(&["Fact", fact]));
+        let pat = t().paren(t().path(&["Op", variant(op)]).p(",").path(&["Fact", fact]));
         arms = arms.add(pat).p("=>").id("Some").paren(t().id(&leaf::handler_name(name))).p(",");
     }
     arms = arms.id("_").p("=>").id("None").p(",");

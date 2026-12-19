@@ -216,7 +216,7 @@ impl<'a> State<'a> {
 
     /// `%bxy`: a balanced run from `x` to its matching `y`.
     fn balance(&self, s: usize, p: usize) -> Result<Flow, Failure> {
-        if p + BALANCE_LEN - 1 >= self.pat.len() {
+        if p + BALANCE_LEN > self.pat.len() {
             return Err("malformed pattern (missing arguments to '%b')".to_string());
         }
         let (open, close) = (self.pat[p + 2], self.pat[p + 3]);
@@ -256,10 +256,8 @@ impl<'a> State<'a> {
         let hit = self.single_at(s, p, ep);
         match self.pat.get(ep).copied() {
             Some(OPTIONAL) => {
-                if hit {
-                    if let Some(end) = self.do_match(s + 1, ep + 1)? {
-                        return Ok(Flow::Done(Some(end)));
-                    }
+                if hit && let Some(end) = self.do_match(s + 1, ep + 1)? {
+                    return Ok(Flow::Done(Some(end)));
                 }
                 Ok(Flow::Go(s, ep + 1))
             }

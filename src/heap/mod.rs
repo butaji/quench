@@ -41,6 +41,12 @@ pub const GC_MIN: usize = 1 << 19;
 /// After a collection the next is due when the heap has grown by this factor of the live bytes.
 pub const GC_GROWTH: usize = 2;
 
+impl Default for Heap {
+    fn default() -> Heap {
+        Heap::new()
+    }
+}
+
 impl Heap {
     pub fn new() -> Heap {
         Heap {

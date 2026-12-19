@@ -37,10 +37,17 @@ impl Vm {
             }
         }
         self.hwm = extent;
-        self.open.iter().for_each(|&u| m.upval(u));
+        // SAFETY: open upvalues are live while their variables are.
+        self.open.iter().for_each(|&u| unsafe { m.upval(u) });
         m.value(Value::ptr(TAG_TABLE, self.globals));
         if !self.string_meta.is_null() {
             m.value(Value::ptr(TAG_TABLE, self.string_meta));
+        }
+        if !self.func_meta.is_null() {
+            m.value(Value::ptr(TAG_TABLE, self.func_meta));
+        }
+        if !self.num_meta.is_null() {
+            m.value(Value::ptr(TAG_TABLE, self.num_meta));
         }
         m.values(&self.registry);
         m.values(&self.block_strs);

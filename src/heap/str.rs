@@ -15,8 +15,12 @@ pub struct Str {
 }
 
 impl Str {
+    /// The bytes of string `s`.
+    ///
+    /// # Safety
+    /// `s` must point to a live string made by `Interner::make`.
     #[inline(always)]
-    pub fn bytes<'a>(s: *const Str) -> &'a [u8] {
+    pub unsafe fn bytes<'a>(s: *const Str) -> &'a [u8] {
         // SAFETY: a live string has `len` bytes right after its header (`Interner::make`).
         unsafe { std::slice::from_raw_parts(s.cast::<u8>().add(size_of::<Str>()), (*s).len as usize) }
     }
@@ -41,6 +45,12 @@ const INTERN_MIN: usize = 256;
 /// to at most half full.
 const SWEPT_ROOM: usize = 2;
 
+impl Default for Interner {
+    fn default() -> Interner {
+        Interner::new()
+    }
+}
+
 impl Interner {
     pub fn new() -> Interner {
         Interner { slots: vec![null_mut(); INTERN_MIN], count: 0 }
@@ -56,7 +66,7 @@ impl Interner {
                 break;
             }
             // SAFETY: the interner holds only live strings.
-            if unsafe { (*s).hash } == h && Str::bytes(s) == b {
+            if unsafe { (*s).hash } == h && unsafe { Str::bytes(s) } == b {
                 return (s, false);
             }
             i = (i + 1) & mask;

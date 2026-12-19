@@ -35,7 +35,7 @@
       (set! i (+ i 1)))
     t))
 
-(define STATIC-TAGS (tag-set '("K" "V" "G" "IF" "LET" "DO" "SET" "WHILE" "CALL" "P1" "P2" "PN" "AND" "OR")))
+(define STATIC-TAGS (tag-set '("K" "V" "G" "IF" "LET" "DO" "SET" "WHILE" "CALL" "P1" "P2" "P3" "PN" "AND" "OR")))
 
 ; Names QuenchCode reads as forms in call position: a residual call of a global so named goes
 ; through (do name).
@@ -188,11 +188,15 @@
         ((= op "<<") (<< a b))
         (else (>> a b))))
 
+; A ternary primitive: its arguments are values, never a list of them, so an `assoc` on a unique
+; table stays in place.
+(define (prim3 op a b c)
+  (if (= op "assoc") (assoc a b c) (.. a b c)))
+
 ; An n-ary primitive over the list of its argument values.
 (define (primn op args)
   (cond ((= op "list") args)
         ((= op "table") (table))
-        ((= op "assoc") (assoc (get args 1) (get args 2) (get args 3)))
         (else (concat-all args))))
 
 (define (concat-all args)
@@ -224,6 +228,7 @@
 (define (sv-op e t env st)
   (cond ((= t "P1") (prim1 (get e 2) (sv (get e 3) env st)))
         ((= t "P2") (prim2 (get e 2) (sv (get e 3) env st) (sv (get e 4) env st)))
+        ((= t "P3") (prim3 (get e 2) (sv (get e 3) env st) (sv (get e 4) env st) (sv (get e 5) env st)))
         ((= t "PN") (primn (get e 2) (sv-list e 3 env st)))
         ((= t "AND") (and (sv (get e 2) env st) (sv (get e 3) env st)))
         ((= t "OR") (or (sv (get e 2) env st) (sv (get e 3) env st)))

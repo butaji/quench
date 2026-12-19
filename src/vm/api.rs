@@ -6,7 +6,7 @@ use super::arith::{self, N, Order};
 use super::fun::Fun;
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
-use crate::heap::table::{Grow, Table};
+use crate::heap::table::{Grow, NotAKey, Table};
 use crate::proto::Proto;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
@@ -16,7 +16,9 @@ impl Vm {
         let funs = &mut self.funs;
         let f = Fun::load(proto, &mut |f| funs.push(f));
         // SAFETY: just loaded.
-        let n = unsafe { (&(*f).upvals).len() };
+        // SAFETY: just loaded.
+        let upvals = unsafe { &(*f).upvals };
+        let n = upvals.len();
         let func = self.heap.func(f, None, n);
         for i in 0..n {
             let u = self.heap.upval(std::ptr::null_mut());
@@ -106,7 +108,8 @@ impl Vm {
         match v.tag() {
             // SAFETY: a table value references a live table.
             TAG_TABLE => Some(unsafe { (*v.as_ptr::<Table>()).len() }),
-            TAG_STR => Some(Str::bytes(v.as_ptr()).len()),
+            // SAFETY: a string value references a live string.
+            TAG_STR => Some(unsafe { Str::bytes(v.as_ptr()) }.len()),
             _ => None,
         }
     }
@@ -116,7 +119,7 @@ impl Vm {
         // SAFETY: callers pass a table.
         match unsafe { (*t.as_ptr::<Table>()).next(k) } {
             Ok(e) => Ok(e),
-            Err(()) => Err(self.error_at("invalid key to 'next'")),
+            Err(NotAKey) => Err(self.error_at("invalid key to 'next'")),
         }
     }
     pub fn get_metatable(&self, v: Value) -> Value {
@@ -131,6 +134,14 @@ impl Vm {
     /// The metatable of every string (the string library sets it).
     pub fn set_string_metatable(&mut self, m: Value) {
         self.string_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
+    }
+    /// The metatable of every function (optional; used by JS for function properties).
+    pub fn set_func_metatable(&mut self, m: Value) {
+        self.func_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
+    }
+    /// The metatable of every number (optional; used by JS for Number.prototype methods).
+    pub fn set_num_metatable(&mut self, m: Value) {
+        self.num_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
     /// Metafield `name` of `v`'s metatable (nil if none).
     pub fn metafield(&mut self, v: Value, name: &str) -> Value {
@@ -214,7 +225,8 @@ impl Vm {
     }
     /// The bytes of a string value.
     pub fn str_bytes(&self, v: Value) -> Option<&[u8]> {
-        v.is(TAG_STR).then(|| Str::bytes(v.as_ptr()))
+        // SAFETY: a string value references a live string.
+        v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
     }
 
     /// The number of `v` (no string coercion).
@@ -280,7 +292,8 @@ impl Vm {
     /// `tostring(v)` as bytes (an error of `__tostring` gives its message).
     pub fn print_value(&mut self, v: Value) -> Vec<u8> {
         match self.tostring(v) {
-            Ok(s) => Str::bytes(s.as_ptr()).to_vec(),
+            // SAFETY: `tostring` returns a live string value.
+            Ok(s) => unsafe { Str::bytes(s.as_ptr()) }.to_vec(),
             Err(e) => {
                 let mut out = Vec::new();
                 self.raw_tostring(e, &mut out);

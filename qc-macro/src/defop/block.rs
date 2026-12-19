@@ -75,7 +75,7 @@ impl<'p> Printer<'p> {
             attrs = attrs.p("#").bracket(t().id("cold")).p("#").bracket(t().id("inline").paren(t().id("never")));
         }
         let params = t().id("vm").p(":").p("&").id("mut").id("Vm").p(",").id("pc").p(":").p("*").id("const").id("u64").p(",").id("base").p(":").p("*").id("mut").id("Value");
-        let head = t().id("const").id("OP").p(":").id("Op").p("=").path(&["Op", self.op]).p(";");
+        let head = t().id("const").id("OP").p(":").id("Op").p("=").path(&["Op", super::variant(self.op)]).p(";");
         let head = head.id("const").id("NEXT").p(":").id("usize").p("=").id("words").paren(t().id("OP")).p(";");
         let head = head.id("let").id("i").p("=").id("I").paren(t().id("pc")).p(";");
         let sig = t().id("pub").paren(t().id("crate")).id("extern").lit(Literal::string("rust-preserve-none")).id("fn").id(name);

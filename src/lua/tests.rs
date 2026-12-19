@@ -11,7 +11,7 @@ fn parse(src: &[u8], chunk: &str) -> Result<(Blocks, Ref), String> {
 fn chunk(src: &str) -> String {
     let (b, r) = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
     let s = sexp(&b, r);
-    s.rfind(" \"c\" ").map_or(s.clone(), |i| format!("{})", &s[..i]))
+    s.rfind(" \"c\" ").map_or_else(|| s.clone(), |i| format!("{})", &s[..i]))
 }
 
 /// The tree of the single expression in `return <src>`.
