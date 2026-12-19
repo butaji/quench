@@ -9,9 +9,10 @@ use crate::block::Ref;
 use crate::hash::hash_bytes;
 use crate::proto::Proto;
 use crate::qc::image;
-use crate::qc::compile::compile_chunk;
 use crate::qc::primitives::take_proto;
+use crate::qc::compile::expand_chunk;
 use crate::qc::expand::expand_all;
+use crate::qc::primitives;
 use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
 use crate::vm::{Roots, Vm};
@@ -103,7 +104,10 @@ pub enum Compiler {
 pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
     vm.host.defs.record(&vm.blocks, forms, matches!(by, Compiler::Seed(_)));
     match by {
-        Compiler::Bootstrap => vm.with_blocks(|vm, b| compile_chunk(vm, b, forms, name)),
+        Compiler::Bootstrap => {
+            let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
+            emit_expanded(vm, expanded, name)
+        }
         Compiler::Seed(qc) => {
             let forms = vm.with_blocks(|_, b| {
                 let list = b.list(forms).unwrap_or_default().to_vec();
@@ -210,10 +214,9 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
 
 /// The residual program `r` a generated compiler returned, compiled by the bootstrap compiler.
 pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
-    vm.with_blocks(|vm, b| {
-        let forms = crate::qc::residual::chunk(vm, b, r);
-        compile_chunk(vm, b, forms, name)
-    })
+    let forms = vm.with_blocks(|vm, b| crate::qc::residual::chunk(vm, b, r));
+    let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
+    emit_expanded(vm, expanded, name)
 }
 
 /// The global holding a VM's QuenchCode compiler: hyphenated, so no QuenchCode name reaches it.
@@ -225,6 +228,9 @@ pub fn emitter(vm: &mut Vm) -> Result<Value, String> {
     let f = vm.get_global(EMITTER);
     if !f.is_nil() {
         return Ok(f);
+    }
+    if vm.host.prim_roots.is_nil() {
+        primitives::register(vm);
     }
     let f = crate::qc::native::emit::install(vm).map_err(|e| error(vm, e))?;
     vm.set_global(EMITTER, f);

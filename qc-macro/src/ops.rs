@@ -28,18 +28,6 @@ const KIND_NAMES: &[(&str, &str)] = &[
     ("other", "KindOther"),
 ];
 
-/// The kind names `kind` returns, with the `Name` each is (vm/mod.rs).
-const KIND_NAMES: &[(&str, &str)] = &[
-    ("int", "KindInt"),
-    ("float", "KindFloat"),
-    ("string", "KindString"),
-    ("table", "KindTable"),
-    ("function", "KindFunction"),
-    ("nil", "KindNil"),
-    ("boolean", "KindBoolean"),
-    ("other", "KindOther"),
-];
-
 /// A primitive's function path: a bare name lives in `crate::qc::primitives`, any other is
 /// relative to the crate.
 pub fn prim_path(f: &str) -> Vec<&str> {
