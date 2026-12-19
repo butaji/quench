@@ -1,78 +1,23 @@
+# quench-exp links statically against musl: the empty program's peak RSS is its own touched pages
+# (about 1.7 MB) rather than glibc's shared images (3.9 MB with the dynamic glibc build; 2.4 MB
+# with static glibc, whose libm variants and stdio fill the text). Per-iteration Ir on AWFY is
+# within 1% of the glibc build (the interpreter does not allocate on its hot paths).
 [build]
-# Enforce clippy rules from .clippy.toml — never allow warnings.
-# 64-byte function alignment measured +3.4% on Linux CoreMark (Linear TOD-19).
-# Relaxable GOT relocations: rustc emitted plain R_X86_64_GOTPCREL for every cross-crate call
-# and address (`call *__rust_dealloc@GOTPCREL(%rip)`), which the linker cannot rewrite, so
-# the -no-pie executable kept a 71 KB GOT of link-time constants that every run reads
-# (16 resident pages at JS3 Air's peak) and an extra load per such call. Relaxed, the linker
-# turns them into direct calls and LEAs and the GOT is 4.7 KB.
-# Front ends run on 4 threads: quench-runtime-engine's monomorphization walk is serial otherwise,
-# 78 s of every engine rebuild after a hot core edit (4 s on 4 threads, 2026-11-22).
-rustflags = ["-D", "warnings", "-C", "llvm-args=-align-all-functions=6", "-Z", "relax-elf-relocations=yes", "-Z", "merge-functions=disabled", "-Z", "threads=4"]
+target = "x86_64-unknown-linux-musl"
 
-# Use LLVM's target alignment on Apple ARM; the forced alignment above is a
-# Linux measurement. Host-specific qualification and code residency: Linear TOD-8.
-[target.aarch64-apple-darwin]
-rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=4"]
-
-# x86-64 Linux links OpenSSL statically: the shared libssl/libcrypto pair costs
-# about 1 MiB of resident set in every process at load (relocations and
-# fault-around), crypto used or not, while archive members cost nothing until
-# called. openssl-sys reads these target-prefixed names only for this target, and
-# a variable set in the environment takes precedence.
-# The feedback loop builds Quench incrementally: the `experiment` profile is opt-level 3
-# without LTO, so a runtime edit rebuilds in about a minute. Every measurement, A/B and test
-# run uses this binary (`quench-bench` defaults to it); `release` stays for the qualification
-# screens of a settled tree.
-# The Lua core CLI ships as one static musl executable (`cargo luacore`): no ld.so, no shared libc
-# to map and relocate. Empty program, peak RSS: 4.98 MB dynamic glibc against 3.36 MB static
-# (default mode), 6.82 against 5.17 MB (words mode); words startup 35.0M against 33.7M Ir and
-# towers 440M against 418M Ir per iteration, with the size-classed allocator (2026-12-18).
-# Non-PIE: a static-pie linked by the host `cc` carries a glibc interpreter and faults at load.
+# Static non-PIE musl executable with lld: `src/image/elf.rs` expects `ET_EXEC`, and lld
+# (`/usr/bin/ld.lld`) links the musl binaries about half again faster than the default linker.
 [target.x86_64-unknown-linux-musl]
-rustflags = ["-D", "warnings", "-C", "llvm-args=-align-all-functions=6", "-Z", "merge-functions=disabled", "-Z", "threads=4", "-C", "relocation-model=static", "-C", "target-feature=+crt-static"]
-
-[alias]
-luacore = "build --profile experiment -j4 --target x86_64-unknown-linux-musl -p quench-lua-core --bin quench-lua-core"
-# Check both CLIs and their full Rust dependency graph while the optimized build
-# holds its target lock. Metadata checks need no executable stencil objects or duplicate LLVM units.
-qcheck = [
-    "check", "--locked", "--target-dir", "target/qcheck",
-    "--config", "env.QUENCH_NO_STENCILS='check'",
-    # Metadata has no executable layout. Leave trained orders to the linker.
-    "--config", "env.QUENCH_LINK_ORDER='off'",
-    # Check the stencil generator as Rust library code, including its native dependencies.
-    "--config", 'build.rustflags=["-Zthreads=2", "--cfg=quench_metadata"]',
-    # Cache workspace edits only. Vendored dependencies still reuse their checked metadata.
-    "--config", 'profile.dev.package."*".incremental=false',
-    # Restoring the engine's large dependency graph costs more than checking its shared bodies.
-    "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
-    # Type-check the freestanding image support independently of the host.
-    # The stencil tables are linked by symbol. Check them independently so edits stay local.
-    "--lib", "-p", "quench-replay", "-p", "quench-stencils",
-    "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
+rustflags = [
+    "-D", "warnings",
+    "-C", "llvm-args=-align-all-functions=6",
+    "-Z", "merge-functions=disabled",
+    "-Z", "threads=4",
+    "-C", "relocation-model=static",
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=-fuse-ld=lld",
 ]
-# The gate stages edited stencils before building the host. Match the CLI and
-# gate's syn features so both commands share the generator and its OUT_DIR.
-# A second generator would repeat native shard compilation.
-qstencils = [
-    "build", "--profile", "experiment", "-p", "quench-stencils", "--lib",
-    "--features", "syn/extra-traits,syn/fold,syn/visit,syn/visit-mut",
-]
-quench = "build --profile experiment -p quench --bin quench"
 
 [env]
-# quench-runtime's lane handlers use the `rust-preserve-none` calling convention
-# (`#![feature(rust_preserve_none_cc)]`), which the pinned toolchain gates as unstable.
+# `src/lib.rs` uses `#![feature(explicit_tail_calls, rust_preserve_none_cc, thread_local)]`.
 RUSTC_BOOTSTRAP = "1"
-X86_64_UNKNOWN_LINUX_GNU_OPENSSL_STATIC = "1"
-X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR = "/usr/lib/x86_64-linux-gnu"
-X86_64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR = "/usr/include"
-# The system libcrypto archive includes zlib compression support. Declare its
-# archive dependency explicitly so static OpenSSL links resolve those symbols.
-X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIBS = "ssl:crypto:z"
-
-# The trained link order names functions without crate hashes; this driver resolves them in each
-# link (`tools/ordered-ld/cc`, `crates/link_layout.rs`).
-[target.x86_64-unknown-linux-gnu]
-linker = "tools/ordered-ld/cc"

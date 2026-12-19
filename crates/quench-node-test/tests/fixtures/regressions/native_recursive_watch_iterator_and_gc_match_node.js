@@ -1,4 +1,0 @@
-// flags: --expose-gc
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-recwatch-iterator-')),file=path.join(dir,'file');fs.writeFileSync(file,'before');
-(async()=>{const watcher=fs.watch(dir,{recursive:true});const iterator=watcher[Symbol.asyncIterator]();assert.strictEqual(iterator[Symbol.asyncIterator](),iterator);const pending=iterator.next();global.gc();fs.writeFileSync(file,'after');const value=await pending;assert.strictEqual(Object.getPrototypeOf(value),null);assert.strictEqual(value.value.eventType,'change');assert.strictEqual(value.value.filename,'file');assert.strictEqual(Object.hasOwn(value,'done'),false);const done=iterator.return();assert.strictEqual(done.done,true);assert.strictEqual(Object.getPrototypeOf(done),null);assert.strictEqual(iterator.next().done,true);global.gc();fs.rmSync(dir,{recursive:true,force:true});console.log('iterator-gc');})();

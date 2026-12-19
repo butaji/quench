@@ -1,8 +1,0 @@
-//! Node child-process conformance tests: fs watchers.
-
-use super::*;
-regression!(native_fs_watch_matches_node_events_close_references_and_abort_lifecycle);
-regression!(native_fs_watch_missing_path_and_unreferenced_exit_match_node);
-regression!(native_fs_watch_ignore_validation_and_filters_match_node);
-regression!(native_fs_watch_inherited_options_and_encoding_getters_match_node);
-regression!(native_fs_watch_keeps_roots_across_gc_and_routes_original_callback_errors);

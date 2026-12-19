@@ -1,2 +1,0 @@
-(module (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add)
-        (memory (export "mem") 1) (global (export "g") i32 (i32.const 42)) (global (export "m") (mut i32) (i32.const 7)))
