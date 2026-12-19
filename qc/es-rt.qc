@@ -2079,8 +2079,6 @@
                                     ((es-str? this) "String")
                                     ((es-num? this) "Number")
                                     ((es-bool? this) "Boolean")
-                                    ((es-sym? this) "Symbol")
-                                    ((es-bigint? this) "BigInt")
                                     ((es-object-or-fn? this)
                                      (let ((pv (rawget this ES-PRIM-VAL))
                                            (pr (rawget this ES-PROTO-KEY)))

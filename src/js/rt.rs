@@ -162,7 +162,7 @@ fn normalize_exp(raw: String) -> String {
     raw
 }
 
-fn format_js_num(f: f64) -> String {
+pub(super) fn format_js_num(f: f64) -> String {
     if f.is_nan() { return "NaN".into(); }
     if f.is_infinite() { return if f.is_sign_positive() { "Infinity" } else { "-Infinity" }.into(); }
     if f == 0.0 { return "0".into(); }
