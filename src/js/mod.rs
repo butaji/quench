@@ -18,6 +18,8 @@ use crate::block::{Blocks, Ref};
 use crate::value::Value;
 use crate::vm::Vm;
 
+use crate::qc::boot;
+
 pub mod rt;
 pub use rt::open;
 
@@ -44,8 +46,16 @@ pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
 
 /// Loads `sources` (from `sources()`) into `vm`, in order, then resets the realm so all modules install.
 pub fn load(vm: &mut Vm, sources: &[(String, &str)]) -> Result<(), String> {
-    sources.iter().try_for_each(|(text, name)| crate::qc::mix::load_source(vm, text, name).map(drop))?;
+    sources.iter().try_for_each(|(text, name)| load_source(vm, text, name))?;
     crate::qc::mix::call(vm, "es-realm-reset", &[]).map(drop)
+}
+
+/// Runs one runtime source, its prototype from the compile cache (`boot::cached`) when its image was written.
+fn load_source(vm: &mut Vm, text: &str, name: &str) -> Result<(), String> {
+    let kind = format!("js-{name}");
+    let proto = boot::cached(vm, &kind, text, |vm| boot::bootstrap(vm, text.as_bytes(), name))?;
+    let f = vm.load(Box::new(proto));
+    vm.call(f, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
 }
 
 /// The node `(tag kids...)` in `b`: the shape every lowering here builds.

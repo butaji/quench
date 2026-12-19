@@ -8,8 +8,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr::null_mut;
 
-/// The granule of a size class: also the alignment every pooled block has.
-const GRANULE: usize = 16;
+/// The granule of a size class (the image arena's): also the alignment every pooled block has.
+use crate::image::arena::GRANULE;
 /// Size classes: blocks up to `CLASSES * GRANULE` bytes are pooled, larger ones go to the system.
 const CLASSES: usize = 32;
 /// Blocks a list keeps; a free beyond it goes to the system, bounding what a thread holds.

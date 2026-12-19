@@ -35,8 +35,8 @@
   (SetIndex (r b)) (SetIndexI (i b)))
 
 (defop (NewTable)
-  (rt (prim new-table (r a) vm (n b) (n c))
-      (call gc-point)))
+  (seq (prim new-table (r a) vm (n b) (n c))
+       (call gc-point)))
 
 (defop (SetList) (rt (prim set-list vm base (n a) (n b) (n c))))
 
