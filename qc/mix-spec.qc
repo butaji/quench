@@ -73,6 +73,16 @@
       (set! i (+ i 1)))
     out))
 
+; `prepend` of a fresh table the caller owns (an argument list built for this call only): x is
+; put in front of its items in place, with no second table.
+(define (lead x t)
+  (let ((i (+ (len t) 1)))
+    (while (> i 1)
+      (put! t i (get t (- i 1)))
+      (set! i (- i 1)))
+    (put! t 1 x)
+    t))
+
 ; A fresh residual variable; `assigned` when a set! may write it.
 (define (fresh st assigned) (fresh-named st assigned ""))
 
@@ -316,8 +326,8 @@
 ; never taken).
 (define (typed-call f args)
   (if (and (= f "es-to-str") (= (len args) 1) (or (= (kind (get args 1)) "int") (= (kind (get args 1)) "float")))
-      (prepend "es-num-to-str" args)
-      (prepend f args)))
+      (lead "es-num-to-str" args)
+      (lead f args)))
 
 ; A primitive over residual operands of known kinds is its typed operation: integer arithmetic on
 ; integers (int+ int- int*), and a division of numbers the float one (float/). Each gives the
@@ -338,10 +348,10 @@
 
 (define (typed-prim op args st)
   (cond ((and (= (len args) 2) (int-op-of op) (int-code? (get args 1) st) (int-code? (get args 2) st))
-         (prepend (int-op-of op) args))
+         (lead (int-op-of op) args))
         ((and (= op "/") (= (len args) 2) (num-code? (get args 1) st) (num-code? (get args 2) st))
-         (prepend "float/" args))
-        (else (prepend op args))))
+         (lead "float/" args))
+        (else (lead op args))))
 
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
@@ -360,7 +370,7 @@
         ((= t "ESC") (sd-escape e env st))
         ((= t "ESCD") (sd-run-escape e env st))
         ((= t "THROWD") (code2 "throw" (get env (get e 2)) (sx (get e 3) env st)))
-        ((= t "THROWSD") (prepend "call*" (prepend "throw" (prepend (get env (get e 2)) (sx-list e 3 env st)))))
+        ((= t "THROWSD") (lead "call*" (lead "throw" (lead (get env (get e 2)) (sx-list e 3 env st)))))
         ((= t "FOR") (sd-for e env st))
         ((= t "THROW") (sd-throw e env st))
         (else (sd-values e t env st))))
@@ -372,7 +382,7 @@
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh st (get e 5))))
           (if (and (not (get e 5)) (int-code? c st)) (put! (get st "ints") v #t))
-          (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
+          (code2 "let" (code0 (code v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
 
 ; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
 ; test's branch its own, and a constant left out where its value is unused. The environment after
@@ -462,7 +472,7 @@
           (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
               (let ((v (fresh st (get (get f F-ASSIGNED) i))))
-                (code-add! binds (tuple2 v c))
+                (code-add! binds (code v c))
                 (put! env2 slot v))))
         (put! env2 slot (sv a env st)))))
 
@@ -481,7 +491,7 @@
           (code-add! args (sx (get e (+ i 2)) env st))
           (push key (static-key (sv (get e (+ i 2)) env st))))
       (set! i (+ i 1)))
-    (prepend (memo-name (get f F-NAME) key st) args)))
+    (lead (memo-name (get f F-NAME) key st) args)))
 
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 

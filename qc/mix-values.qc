@@ -19,7 +19,7 @@
 (define (lift-list t) (lift-list-from t 1 (code-open "list")))
 
 (define (lift-list-from t i out)
-  (if (> i (len t)) out (lift-list-from t (+ i 1) (conj out (lift (get t i))))))
+  (if (> i (len t)) out (do (push out (lift (get t i))) (lift-list-from t (+ i 1) out))))
 
 ; A subject's quoted literal: one constant every evaluation shares, as the subject wrote it.
 (define (lift-literal v) (if (= (kind v) "table") (code1 "quote" v) (lift v)))
@@ -30,13 +30,13 @@
 ; ("THROWS" slot args...): a return of all the values; the escape is the function's own.
 (define (sd-values e t env st)
   (cond ((= t "VA") (sx (get e 3) (assoc env (get e 2) (list "va" (get st "fnd"))) st))
-        ((= t "VAVIEW") (va-ref (get env (get e 3)) st) (prepend (get e 2) (sx-list e 4 env st)))
+        ((= t "VAVIEW") (va-ref (get env (get e 3)) st) (lead (get e 2) (sx-list e 4 env st)))
         ((= t "THROWS") (return-all e env st))
         ((= t "LETV") (let ((b (fresh-all (get e 2) env st)))
-                        (code2 "let-values" (tuple2 (get b 1) (sx (get e 3) env st)) (sx (get e 4) (get b 2) st))))
+                        (code2 "let-values" (code (get b 1) (sx (get e 3) env st)) (sx (get e 4) (get b 2) st))))
         ((= t "FORIN") (sd-forin e env st))
         ((= t "LETVC") (let ((b (cell-vars e env st)))
-                         (code2 "let-values" (tuple2 (get b 1) (sx (get e 4) env st)) (sx (get e 5) (get b 2) st))))
+                         (code2 "let-values" (code (get b 1) (sx (get e 4) env st)) (sx (get e 5) (get b 2) st))))
         ((= t "FORINC") (sd-forinc e env st))
         ((= t "ATL") (at-line (sx (get e 2) env st) (sx (get e 3) env st)))
         (else (fail (.. "mix: not a dynamic node: " t)))))
@@ -50,7 +50,7 @@
 (define (return-all e env st)
   (let ((k (get env (get e 2))))
     (if (not (and (= (get k 1) "ret") (= (get k 2) (get st "fnd")))) (fail "mix: a return of values crosses a function"))
-    (if (= (len e) 2) (code0 "return") (spread (prepend "return*" (sx-list e 3 env st)) st))))
+    (if (= (len e) 2) (code0 "return") (spread (lead "return*" (sx-list e 3 env st)) st))))
 
 ; A fresh residual variable for each slot: (variables, the environment binding them).
 (define (fresh-all slots env st) (fresh-all-from slots 1 (code-table) env st))
@@ -59,11 +59,12 @@
   (if (> i (len slots))
       (list vs env)
       (let ((v (fresh st #f)))
-        (fresh-all-from slots (+ i 1) (conj vs v) (assoc env (get slots i) v) st))))
+        (push vs v)
+        (fresh-all-from slots (+ i 1) vs (assoc env (get slots i) v) st))))
 
 ; ("FORIN" slots f s ctl body): a loop, so a break in the body leaves it.
 (define (sd-forin e env st)
-  (let ((triple (tuple3 (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
+  (let ((triple (code (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
         (b (fresh-all (get e 2) env st)) (wd (get st "wd")))
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 6) (get b 2) st)))
@@ -72,7 +73,7 @@
 
 ; ("FORINC" slot params f s ctl body): a forin whose variables are cells (mix-cells.qc).
 (define (sd-forinc e env st)
-  (let ((triple (tuple3 (sx (get e 4) env st) (sx (get e 5) env st) (sx (get e 6) env st)))
+  (let ((triple (code (sx (get e 4) env st) (sx (get e 5) env st) (sx (get e 6) env st)))
         (b (cell-vars e env st)) (wd (get st "wd")))
     (put! st "wd" (+ wd 1))
     (let ((body (sx (get e 7) (get b 2) st)))
