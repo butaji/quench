@@ -53,8 +53,10 @@ fn mapped(_vaddr: usize) -> bool {
     false
 }
 
-/// The VM of the image this executable carries, with its arena served by `alloc`; None for the bootstrap, which carries none.
-pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
+/// The VM of the image this executable carries, with its arena served by `alloc`; None for the
+/// bootstrap, which carries none. `tiers`: the run may generate machine code (hot functions become
+/// regions at run time); false, nothing is generated.
+pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_variables))] tiers: bool) -> Option<&'static mut Vm> {
     if !mapped(QDATA_BASE) {
         return None;
     }
@@ -67,7 +69,7 @@ pub fn adopt(alloc: &ImageAlloc) -> Option<&'static mut Vm> {
     #[cfg(feature = "clif")]
     if mapped(layout::QCODE_BASE) {
         // SAFETY: a mapped `.qcode` is the code image the heap was built over.
-        unsafe { crate::vm::clif::adopt(layout::QCODE_BASE) }.unwrap_or_else(|e| panic!("image: .qcode: {e}"));
+        unsafe { crate::vm::clif::adopt(layout::QCODE_BASE, tiers) }.unwrap_or_else(|e| panic!("image: .qcode: {e}"));
     }
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
