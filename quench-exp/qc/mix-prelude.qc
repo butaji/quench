@@ -51,3 +51,16 @@
       (set! s (.. s (get xs i)))
       (set! i (+ i 1)))
     s))
+
+; (fn-cells params va f): a function of the parameters the list (name mut rest) names, which calls
+; f with the list of their cells, and its varargs when va (mix-resolve.qc).
+(define (fn-cells params va f)
+  (let ((n (params-count params)))
+    (fn (...)
+      (let ((xs (call* va-pack (...))) (cs (list)) (i 1))
+        (while (<= i n)
+          (put! cs i (cell (get xs i)))
+          (set! i (+ i 1)))
+        (call* f cs (call* (get table "unpack") xs (+ n 1) (get xs "n")))))))
+
+(define (params-count params) (if params (+ 1 (params-count (get params 3))) 0))
