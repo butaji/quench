@@ -74,6 +74,9 @@ pub struct Cx<'a, 'b> {
     pub handler_sig: ir::SigRef,
     /// The path being printed, for keeping a hot handler free of calls.
     pub path: Path,
+    /// The Block being printed is the handler's last: falling off its end dispatches the next
+    /// cell, so each arm that does dispatches itself rather than jumping to a shared join.
+    pub tail: bool,
 }
 
 /// What the path being printed has done, so a hot handler stays a leaf: a call off the path on

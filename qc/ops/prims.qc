@@ -18,7 +18,7 @@
 ; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
 ; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
 ; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
-;   iadd isub imul band bor bxor ishl sshr ushr clz srem      word arithmetic
+;   iadd isub imul udiv band bor bxor ishl sshr ushr clz srem     word arithmetic
 ;   eq ne slt sle ult ugt                                    compares, to a bool
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
@@ -324,7 +324,10 @@
       (none)))
 (defprim lua-callee opt prim::lua_callee 4 (fn (f) (lua-closure f)))
 (defprim count val prim::count 1 (fn (b) (isub b 1)))
-(defprim open-count val Vm::open_count 4)
+; The values of an open list from FROM up to the top, SKIP of them not counted.
+(defprim open-count val Vm::open_count 4
+  (fn (vm from skip)
+    (isub (udiv (isub (load (iadd vm (offset-of crate::vm::Vm mtop))) from) (size-of crate::value::Value)) skip)))
 (defprim want val prim::want 1 (fn (c) (isub c 1)))
 ; The caller's resume point saved, the callee's record pushed: where it starts.
 (defprim push-fixed opt Vm::call_fixed 45
