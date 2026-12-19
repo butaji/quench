@@ -108,6 +108,8 @@
 (defword (table-slots tp) (load (iadd tp (offset-of crate::heap::table::Table slots))))
 (defword (table-arr tp) (load (iadd tp (offset-of crate::heap::table::Table arr))))
 (defword (table-arr-len tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_len))))
+(defword (table-arr-cap tp) (load32 (iadd tp (offset-of crate::heap::table::Table arr_cap))))
+(defword (table-hash tp) (load (iadd tp (offset-of crate::heap::table::Table hash))))
 (defword (site-shape s) (load (iadd s (offset-of crate::vm::site::Site shape))))
 (defword (site-mshape s) (load (iadd s (offset-of crate::vm::site::Site mshape))))
 (defword (site-holder s) (load (iadd s (offset-of crate::vm::site::Site holder))))
@@ -116,6 +118,8 @@
 (defword (site-mslot s) (load32 (iadd s (offset-of crate::vm::site::Site mslot))))
 (defword (item base i) (iadd base (imul i (size-of crate::value::Value))))
 (defword (is-table t) (is-tag t crate::value::TAG_TABLE))
+; Site S caches a dictionary-mode table's hash entry (vm/site.rs).
+(defword (dictionary? s) (eq (site-shape s) crate::vm::site::DICT_ENTRY))
 ; The receiver of site S's shape: its table, else the slow path.
 (defword (of-shape t s) (eq (table-shape (address t)) (site-shape s)))
 ; Its metatable has the shape and `__index` the site was filled with.
@@ -170,7 +174,7 @@
   (fn (vm) (bor (load (iadd vm (offset-of crate::vm::Vm globals))) (ishl crate::value::TAG_TABLE crate::value::PAYLOAD_BITS))))
 (defprim str-of val prim::str_of 0
   (fn (k) (address k)))
-; The rest of a field read off its own-slot fast path: dictionary entries.
+; The rest of a field read off its own-slot fast path: a dictionary entry.
 (defprim field-get-rest opt prim::field_get 18)
 (defprim field-get opt prim::field_get 18
   (fn (t s)
@@ -181,7 +185,7 @@
                 (if (eq slot crate::heap::shape::NO_SLOT) (absent tp)
                     (let (v (load (item (table-slots tp) slot)))
                       (if (eq v crate::value::NIL_BITS) (absent tp) (some v)))))
-              (prim field-get-rest t s)))
+              (if (dictionary? s) (prim field-get-rest t s) (none))))
         (none))))
 (defprim proto-get opt prim::proto_get 8
   (fn (t s)
@@ -195,7 +199,7 @@
                 (if (eq v crate::value::NIL_BITS) (inherited tp s) (some v))))
             (none))
         (none))))
-; The rest of a field store off its own-slot fast path: dictionary entries and new keys.
+; The rest of a field store off its own-slot fast path: a dictionary entry, a new key's transition.
 (defprim field-set-rest test prim::field_set 26)
 (defprim field-set test prim::field_set 26
   (fn (vm t s v)
@@ -212,7 +216,7 @@
                               (if (eq (table-shape m) (site-mshape s)) (seq (store slot v) (some))
                                   (if (eq (load slot) crate::value::NIL_BITS) (none) (seq (store slot v) (some)))))))
                       (prim field-set-rest vm t s v))
-                  (prim field-set-rest vm t s v))
+                  (if (dictionary? s) (prim field-set-rest vm t s v) (none)))
               (none)))
         (none))))
 (defprim index-get opt prim::index_get 24
@@ -227,7 +231,7 @@
                     (none))))
             (none))
         (none))))
-; The rest of an integer-key store off the array part: the hash part and appends.
+; The rest of an integer-key store off the array part: the hash part and appends that grow it.
 (defprim index-set-rest test prim::index_set 23)
 (defprim index-set test prim::index_set 23
   (fn (vm t i v)
@@ -239,7 +243,12 @@
                       (let (k (isub (as-int i) 1))
                         (if (ult k (table-arr-len tp))
                             (seq (store (item (table-arr tp) k) v) (some))
-                            (prim index-set-rest vm t i v)))
+                            ; An append with room, nothing in the hash part to move after it.
+                            (if (and (eq k (table-arr-len tp)) (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
+                                (seq (store (item (table-arr tp) k) v)
+                                     (store32 (iadd tp (offset-of crate::heap::table::Table arr_len)) (iadd k 1))
+                                     (some))
+                                (prim index-set-rest vm t i v))))
                       (none))))
             (none))
         (none))))
