@@ -477,6 +477,12 @@
               ((intl-in-arr? (intl-words "UTC GMT Z UCT CET EET MET WET EST HST MST PRC ROC ROK") (js-str-to-upper tz) 0 14) #t)
               (else #f))))))
 
+(define (intl-find-ci-tz lc lst i n)
+  (js-tick)
+  (if (>= i n) ES-NIL
+      (let ((e (es-arg lst i)))
+        (if (= (js-str-to-lower e) lc) e (intl-find-ci-tz lc lst (+ i 1) n)))))
+
 (define (intl-canon-timezone tz)
   (let ((c0 (js-str-char-code-at tz 0)) (n (js-str-len tz)))
     (cond ((or (= c0 43) (= c0 45))
@@ -485,7 +491,9 @@
                             (else tz))))
              (if (= res "-00:00") "+00:00" res)))
           ((= (js-str-to-upper tz) "UTC") "UTC")
-          (else tz))))
+          (else (let ((zs (intl-words (rawget INTL-SUPPORTED-TBL "timeZone"))))
+                  (let ((m (intl-find-ci-tz (js-str-to-lower tz) zs 0 (es-arr-len zs))))
+                    (if (es-nil? m) tz m)))))))
 
 (define (intl-valid-currency? cur)
   (and (es-str? cur) (= (js-str-len cur) 3) (intl-all-pred? cur intl-is-alpha 0 3)))
@@ -1354,7 +1362,7 @@
                                               (es-arr-push out (intl-make-part "day" (intl-dtf-num dtf (let ((dv (rawget f "d")))
                                                                                                          (if (= opt-dy "2-digit") (es-pad-zero dv 2) (es-num-to-str dv))))))))
                               (if show-yr (do (if (> (es-arr-len out) prev-len) (es-arr-push out (intl-make-part "literal" (if word-mo? ", " "/"))))
-                                              (es-arr-push out (intl-make-part "year" (intl-dtf-num dtf (let ((yr-abs (if (<= yv 0) (- 1 yv) yv)))
+                                              (es-arr-push out (intl-make-part "year" (intl-dtf-num dtf (let ((yr-abs (let ((ya (if (<= yv 0) (- 1 yv) yv))) (if (= cal "buddhist") (+ ya 543) ya))))
                                                                                                           (if (or (= ds "short") (= opt-yr "2-digit"))
                                                                                                               (es-pad-zero (es-mod yr-abs 100) 2)
                                                                                                               (es-num-to-str yr-abs))))))))))))
@@ -1370,10 +1378,11 @@
                     (let ((is-24 (or (= hc "h23") (= hc "h24"))))
                       (if (> (es-arr-len out) 0) (es-arr-push out (intl-make-part "literal" ", ")))
                       (if show-h (es-arr-push out (intl-make-part "hour"
-                                                                  (cond ((= hc "h23") (es-pad-zero h 2))
-                                                                        ((= hc "h24") (es-pad-zero (if (= h 0) 24 h) 2))
-                                                                        ((= hc "h11") (es-num-to-str (es-mod h 12)))
-                                                                        (else (es-num-to-str (let ((m (es-mod h 12))) (if (= m 0) 12 m))))))))
+                                                                  (let ((hv (cond ((= hc "h23") (es-pad-zero h 2))
+                                                                                  ((= hc "h24") (es-pad-zero (if (= h 0) 24 h) 2))
+                                                                                  ((= hc "h11") (es-mod h 12))
+                                                                                  (else (let ((m (es-mod h 12))) (if (= m 0) 12 m))))))
+                                                                    (if (es-str? hv) hv (if (= opt-h "2-digit") (es-pad-zero hv 2) (es-num-to-str hv)))))))
                       (if (or (not (es-undef? ts)) (not (es-undef? opt-mi)) (not (es-undef? opt-s)) (not (es-undef? opt-fsd)) dflt-time?)
                           (do (if show-h (es-arr-push out (intl-make-part "literal" ":")))
                               (es-arr-push out (intl-make-part "minute" (es-pad-zero mi 2)))))
@@ -1822,7 +1831,8 @@
                     (else (let ((c1 (intl-str-find-char s1 44 0 (js-str-len s1)))
                                 (c2 (intl-str-find-char s2 44 0 (js-str-len s2))))
                             (if (and (> c1 0) (= c1 c2) (= (js-str-slice s1 0 c1) (js-str-slice s2 0 c2))
-                                     (< (+ c1 2) (js-str-len s2)) (= (js-str-char-code-at s2 (+ c1 1)) 32))
+                                     (< (+ c1 2) (js-str-len s2)) (= (js-str-char-code-at s2 (+ c1 1)) 32)
+                                     (>= (intl-str-find-char s2 58 (+ c1 2) (js-str-len s2)) 0))
                                 (.. s1 " – " (js-str-slice s2 (+ c1 2) (js-str-len s2)))
                                 (.. s1 " – " s2)))))))) 2)
       (es-def-method dtf-proto "formatRangeToParts"
