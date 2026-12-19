@@ -158,7 +158,7 @@ impl Heap {
             self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
         // Pause of 200%: the next collection is due once the heap has doubled since this one.
-        let live = self.arena.bytes;
+        let live = self.accounted();
         self.threshold = live.saturating_add(live.max(super::GC_MIN));
     }
 }
