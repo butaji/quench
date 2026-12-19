@@ -9,9 +9,6 @@ use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::frame::{BOUNDARY, MULTI, Next};
 
-/// The standard library's math.sqrt, which a call cell computes in place (`native_sqrt`).
-pub const MATH_SQRT: crate::vm::NativeFn = crate::qc::native::stdlib::math_sqrt_native;
-
 impl Vm {
 
     /// Calls Lua closure `fp` at `func`; the caller resumes at `next`.
@@ -35,7 +32,7 @@ impl Vm {
             }
             let fp = f.as_ptr::<Func>();
             // SAFETY: a live function.
-            match unsafe { (*fp).native } {
+            match unsafe { (*fp).native() } {
                 None => self.push_lua(fp, func, nargs, want),
                 Some(nf) => {
                     self.call_native(nf, func, nargs, want)?;
@@ -90,7 +87,7 @@ impl Vm {
                     return call_coded(|o| self.tail(next, base, func, n, o), ok_some);
                 }
                 let fp = f.as_ptr::<Func>();
-                if let Some(nf) = (*fp).native {
+                if let Some(nf) = (*fp).native() {
                     self.call_native(nf, func, nargs, MULTI)?;
                     let n = self.mtop.offset_from(func) as usize;
                     return Ok(call_coded(|o| self.ret_frame(base, func, n, o), some));

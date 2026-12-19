@@ -71,11 +71,12 @@ impl Vm {
     }
     /// The function value of native `f`: one per Rust function, so identity is preserved.
     pub fn native(&mut self, f: NativeFn) -> Value {
-        if let Some(&v) = self.natives.get(&(f as usize)) {
+        let key = crate::image::imports::index_of(f);
+        if let Some(&v) = self.natives.get(&key) {
             return v;
         }
         let v = self.heap.func_value(std::ptr::null(), Some(f), 0);
-        self.natives.insert(f as usize, v);
+        self.natives.insert(key, v);
         v
     }
 

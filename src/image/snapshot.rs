@@ -8,11 +8,11 @@ use crate::vm::Vm;
 
 const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
-const MAP_PRIVATE: i32 = 0x02;
+pub(super) const MAP_PRIVATE: i32 = 0x02;
 #[cfg(target_os = "linux")]
-const MAP_ANONYMOUS: i32 = 0x20;
+pub(super) const MAP_ANONYMOUS: i32 = 0x20;
 #[cfg(target_os = "macos")]
-const MAP_ANONYMOUS: i32 = 0x1000;
+pub(super) const MAP_ANONYMOUS: i32 = 0x1000;
 #[cfg(target_os = "linux")]
 const MAP_NORESERVE: i32 = 0x4000;
 #[cfg(target_os = "linux")]
@@ -21,7 +21,7 @@ const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
 const MAP_FIXED: i32 = 0x0010;
 
 unsafe extern "C" {
-    fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    pub(super) fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
 }
 
 /// Reserves the `.qdata` range in this process (zero pages, committed as they are touched).
@@ -66,6 +66,9 @@ pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -
     let vm = startup().map(|vm| Box::into_raw(Box::new(vm)));
     alloc.serve(std::ptr::null_mut());
     let vm = vm?;
+    if !super::imports::only_imports() {
+        return Err("image: the startup made a native that is not an import (add it to imports::GROUPS)".into());
+    }
     // SAFETY: the header's other fields, written once the arena is done.
     unsafe {
         (&raw mut (*h).magic).write(MAGIC);

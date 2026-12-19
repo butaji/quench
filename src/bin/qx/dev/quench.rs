@@ -109,8 +109,19 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let code = read(&code_path(&cached))?;
     let exe = image::executable(&boot_bytes, &code, &qdata)?;
     write_atomic(out, &exe, EXECUTABLE)?;
+    sign(out)?;
     std::fs::write(&stamp, &built).map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+/// Signs `out` ad hoc on macOS: the image appended to it breaks the executable's signature, and
+/// Apple Silicon runs no unsigned or altered executable.
+fn sign(out: &Path) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let status = Command::new("codesign").args(["-s", "-", "-f"]).arg(out).status().map_err(|e| format!("codesign: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("codesign {}: {status}", out.display())) }
 }
 
 /// OUT from `-o OUT`, or the default.
