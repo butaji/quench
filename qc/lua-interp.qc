@@ -21,12 +21,21 @@
                      "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"))
 
 (define (ic-ev e env) (li-ev e env))
-(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS env ret nil FN-END))))
+(define (ic-body f env) (with-return (fn (ret) (li-block (get f 5) KIDS (li-with-facts env) ret nil FN-END))))
 
 ; The kids of a node start after its tag and line.
 (define KIDS 3)
-; The environment entry holding the chunk's name, the prefix of compile-time errors.
-(define CHUNK "%chunk")
+; The environment entry holding the chunk's facts (FACT-MUTS FACT-GOTOS FACT-CHUNK), found once
+; per function: each function's body starts with a copy, so finding them walks only its own
+; locals. Lua names never contain "%", so no local shadows it.
+(define FACTS "%facts")
+; The chunk's assigned names (a static set, name -> #t), whether it has a goto, and its name, the
+; prefix of compile-time errors.
+(define FACT-MUTS 1)
+(define FACT-GOTOS 2)
+(define FACT-CHUNK 3)
+(define (li-fact env k) (get (ic-lookup env FACTS) k))
+(define (li-with-facts env) (list FACTS (ic-lookup env FACTS) env))
 ; The `until` of a function's body: its end returns no values.
 (define FN-END #t)
 ; A numeric for's body; one without a step has a nil kid before it, past the end a length sees.
@@ -245,7 +254,7 @@
 
 ; The index of the furthest label after b[i] that b[i] jumps to and no region opened yet.
 (define (li-forward b i env)
-  (and (ic-lookup env GOTOS) (not (= (get (get b i) 1) "label"))
+  (and (li-fact env FACT-GOTOS) (not (= (get (get b i) 1) "label"))
        (li-furthest b (+ i 1) (li-gotos (get b i) nil) env #f)))
 
 (define (li-furthest b j targets env best)
@@ -288,11 +297,7 @@
 
 ; ---- assigned names: a local no assignment names is immutable, so its facts outlive every use ----
 
-; The environment entry holding the chunk's assigned names, a static set (name -> #t). Lua names
-; never contain "%", so no local shadows it.
-(define MUTS "%muts")
-
-(define (ic-mut? name env) (= (get (ic-lookup env MUTS) name) #t))
+(define (ic-mut? name env) (= (get (li-fact env FACT-MUTS) name) #t))
 
 (define (li-member? name names)
   (cond ((not names) #f)
@@ -300,8 +305,11 @@
         (else (li-member? name (get names 2)))))
 
 ; The names the assignments and function statements in tree t target, added to the set acc.
+; Its walk reads each node's kids alone (never its tag and line) and tests the tag once.
 (define (li-assigned t acc)
-  (if (= (kind t) "table") (li-assigned-from t 1 (li-assigned-at t acc)) acc))
+  (if (= (kind t) "table") (li-assigned-from t KIDS (if (get ASSIGNING (get t 1)) (li-assigned-at t acc) acc)) acc))
+
+(define ASSIGNING (tag-set '("assign" "function" "fornum" "goto")))
 
 (define (li-assigned-from t i acc) (if (> i (len t)) acc (li-assigned-from t (+ i 1) (li-assigned (get t i) acc))))
 
@@ -321,11 +329,11 @@
 (define (li-run chunk)
   (let ((names (li-assigned chunk (list))))
     (with-return (fn (ret)
-      (li-block (get chunk 3) KIDS (list MUTS names (list GOTOS (= (get names GOTOS) #t) (list CHUNK (get chunk 4) nil))) ret nil FN-END)))))
+      (li-block (get chunk 3) KIDS (list FACTS (list names (= (get names GOTOS) #t) (get chunk 4)) nil) ret nil FN-END)))))
 
 ; ---- compile-time errors: Lua's, raised while the chunk is specialized, prefixed chunk:line ----
 
-(define (li-error env line msg) (fail (.. (ic-lookup env CHUNK) ":" line ": " msg)))
+(define (li-error env line msg) (fail (.. (li-fact env FACT-CHUNK) ":" line ": " msg)))
 
 (define (li-goto s env)
   (let ((open (ic-lookup env (li-label-key (get s 3)))))
