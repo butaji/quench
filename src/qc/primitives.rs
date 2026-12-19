@@ -48,6 +48,7 @@ macro_rules! for_primitives {
             "copy" copy,
             "hash36" hash36,
             "code" code,
+            "table-new" table_new,
         }
     };
 }
@@ -94,6 +95,12 @@ for_primitives!(natives);
 
 /// `(code head x...)`: the residual form of head and items x..., as a Block node of the store (its
 /// items converted as residual.rs converts them).
+pub fn table_new(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let narr = int(vm, a, 0)?.max(0) as usize;
+    let nrec = int(vm, a, 1)?.max(0) as usize;
+    Ok(vm.heap.table_value(narr, nrec))
+}
+
 pub fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
     let code_from = vm.host.code_from;
     let r = crate::qc::residual::node(code_from, &mut vm.blocks, a, crate::qc::residual::Mode::Code);
