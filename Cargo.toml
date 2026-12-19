@@ -53,6 +53,10 @@ path = "src/bin/peak-rss.rs"
 name = "test262"
 path = "src/bin/test262.rs"
 
+[[bin]]
+name = "quench-js"
+path = "src/bin/quench-js.rs"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
