@@ -240,6 +240,10 @@ impl Cx<'_, '_> {
         match (head, vals) {
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
+            // A table always has a shape: its shape word is never an empty way's 0.
+            ("eq" | "ne", &[x, c]) if self.shapes_on() && self.constant(c) == Some(0) && self.known.shape_word.contains_key(&x) => {
+                Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
+            }
             ("eq" | "ne" | "ult", &[x, c]) => {
                 let k = self.constant(c)?;
                 match self.fact(x)? {

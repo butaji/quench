@@ -50,6 +50,16 @@ pub struct Prim {
     pub kind: Kind,
     /// Rust arguments of a use (after the destination), the same at every use.
     pub arity: Option<usize>,
+    /// The Rust signature a row declares: its parameter and result types (`defop/prim.rs`).
+    pub sig: Option<Sig>,
+    /// The machine body `(fn (PARAM...) EXPR)`: its parameters and expression.
+    pub body: Option<(Vec<String>, Ref)>,
+}
+
+/// A primitive's Rust signature as its row names it: the parameter types, then the result.
+pub struct Sig {
+    pub params: Vec<String>,
+    pub ret: String,
 }
 
 /// The program read: primitives by name, named Blocks, and each op's instantiated Block, all in
@@ -59,6 +69,8 @@ pub struct Program {
     pub prims: HashMap<String, Prim>,
     pub costs: Vec<(String, i64)>,
     blocks: HashMap<String, (Vec<String>, Ref)>,
+    /// The `defword`s: their parameters and expression, unfolded at each use (`defop/prim.rs`).
+    pub words: HashMap<String, (Vec<String>, Ref)>,
     pub ops: Vec<(String, Ref)>,
     /// The bodies of the prims that have one and the `defword`s they use: the definitions
     /// `qc/unfold-prims.qc` unfolds into the op Blocks.
@@ -121,7 +133,7 @@ impl Program {
 
     /// The definitions first, then the ops over them (a Block may name one defined later).
     pub fn read(b: Blocks, forms: &[Ref]) -> R<Program> {
-        let mut p = Program { b, prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), ops: Vec::new(), bodies: Vec::new() };
+        let mut p = Program { b, prims: HashMap::new(), costs: Vec::new(), blocks: HashMap::new(), words: HashMap::new(), ops: Vec::new(), bodies: Vec::new() };
         let mut ops = Vec::new();
         for &form in forms {
             let items = p.list(form)?.to_vec();
@@ -132,7 +144,12 @@ impl Program {
                     p.blocks.insert(name, (params, items[2]));
                 }
                 "defop" => ops.push(items),
-                "defword" | "deflaw" => p.bodies.push(items[2]),
+                "defword" => {
+                    let (name, params) = p.signature(items[1])?;
+                    p.words.insert(name, (params, items[2]));
+                    p.bodies.push(items[2]);
+                }
+                "deflaw" => p.bodies.push(items[2]),
                 other => return Err(format!("blocks: unknown form {other}")),
             }
         }
@@ -141,15 +158,39 @@ impl Program {
         Ok(p)
     }
 
-    /// `(defprim NAME KIND RUST-FUNCTION COST [BODY])`.
+    /// `(defprim NAME KIND RUST-FUNCTION COST [BODY])`, where RUST-FUNCTION is a path, or
+    /// `(PATH PARAM-TYPE... RET-TYPE)` for a prim whose Rust function the printer takes its
+    /// signature from (`defop/prim.rs`).
     fn defprim(&mut self, items: &[Ref]) -> R<()> {
         let &[_, name, kind, path, cost, ref body @ ..] = items else { return Err(format!("blocks: bad defprim {}", self.text(items[0]))) };
-        self.bodies.extend_from_slice(body);
         let (cost, kind) = (self.int(cost)?, self.sym(kind)?);
         let kind = KINDS.iter().find(|(k, _)| *k == kind).ok_or_else(|| format!("blocks: unknown kind {kind}"))?.1;
         let name = self.sym(name)?.to_string();
+        let (path, sig) = match self.b.list(path) {
+            Some(sig) => {
+                let (&path, types) = sig.split_first().ok_or_else(|| format!("blocks: {name}: an empty signature"))?;
+                let (&ret, params) = types.split_last().ok_or_else(|| format!("blocks: {name}: a signature without a result"))?;
+                let params = params.iter().map(|&t| self.sym(t).map(str::to_string)).collect::<R<_>>()?;
+                (self.sym(path)?.to_string(), Some(Sig { params, ret: self.sym(ret)?.to_string() }))
+            }
+            None => (self.sym(path)?.to_string(), None),
+        };
+        let body = match body {
+            [] => None,
+            &[f] => {
+                let items = self.list(f)?.to_vec();
+                let (params, expr) = match items[..] {
+                    [fun, params, expr] if self.sym(fun)? == "fn" => (self.list(params).unwrap_or_default().to_vec(), expr),
+                    _ => return Err(format!("blocks: {name}: a body is (fn (PARAM...) EXPR)")),
+                };
+                let params = params.iter().map(|&p| self.sym(p).map(str::to_string)).collect::<R<Vec<_>>>()?;
+                self.bodies.push(f);
+                Some((params, expr))
+            }
+            _ => return Err(format!("blocks: {name}: more than one body")),
+        };
         self.costs.push((name.clone(), cost));
-        self.prims.insert(name, Prim { path: self.sym(path)?.to_string(), kind, arity: None });
+        self.prims.insert(name, Prim { path, kind, arity: None, sig, body });
         Ok(())
     }
 

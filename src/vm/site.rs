@@ -96,11 +96,6 @@ impl Site {
         self.ways[i] = w;
     }
 
-    /// Makes way 1 the first way: its shape hit after way 0 missed, so it is the one in use now.
-    pub fn promote(&mut self) {
-        self.ways.swap(0, 1);
-    }
-
     /// Clears every way: a dependency of one changed, so no cached answer is trusted until refilled.
     pub fn forget(&mut self) {
         self.ways = [Way::EMPTY; WAYS];

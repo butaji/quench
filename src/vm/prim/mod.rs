@@ -11,12 +11,13 @@ mod table;
 mod value;
 
 pub(crate) use call::*;
-pub(crate) use data::*;
-pub(crate) use loops::*;
 pub(crate) use table::*;
 pub(crate) use value::*;
 
 use crate::value::Value;
+
+// The primitives with a body in qc/ops/prims.qc: their Rust functions, printed from it.
+qc_macro::qc_prims!();
 
 /// Register `i` of the frame at `base`.
 #[inline(always)]

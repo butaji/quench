@@ -12,46 +12,6 @@ use crate::vm::arith::{N, float_to_int, number};
 
 use super::{reg, set};
 
-/// A step of an unboxed integer loop with count left: the count down, the index and control
-/// variable up by the step.
-#[inline(always)]
-pub(crate) fn for_int(base: *mut Value, a: usize) {
-    let (count, step) = (reg(base, a + 1).0, reg(base, a + 2));
-    set(base, a + 1, Value(count - 1));
-    let v = Value::int(reg(base, a).as_int() + step.as_int());
-    set(base, a, v);
-    set(base, a + 3, v);
-}
-
-/// Whether the numeric for at R[a] is an integer loop that runs at least once with an unboxed
-/// integer index, limit and nonzero step: the case `for_int_prep` prepares inline.
-#[inline(always)]
-pub(crate) fn for_fast(base: *mut Value, a: usize) -> bool {
-    let (i, l, s) = (reg(base, a), reg(base, a + 1), reg(base, a + 2));
-    if !(i.is_int() && l.is_int() && s.is_int()) {
-        return false;
-    }
-    let (i, l, s) = (i.as_int(), l.as_int(), s.as_int());
-    s != 0 && if s > 0 { i <= l } else { i >= l }
-}
-
-/// Prepares an integer loop `for_fast` accepted: the count of steps after the first (the
-/// unsigned quotient of the distance by the step's magnitude, below 2^48: a raw word), and the
-/// control variable (a copy of the index, which already is a boxed integer).
-#[inline(always)]
-pub(crate) fn for_int_prep(base: *mut Value, a: usize) {
-    let (i, l, s) = (reg(base, a).as_int(), reg(base, a + 1).as_int(), reg(base, a + 2).as_int());
-    let count = if s > 0 { (l - i) as u64 / s as u64 } else { (i - l) as u64 / (-s) as u64 };
-    set(base, a + 1, Value(count));
-    set(base, a + 3, reg(base, a));
-}
-
-/// Whether a raw count word is nonzero.
-#[inline(always)]
-pub(crate) fn nonzero(count: Value) -> bool {
-    count.0 != 0
-}
-
 /// The integer limit of a loop with integer step `s`; None: the loop runs zero times.
 fn int_limit(lim: N, s: i64) -> Option<i64> {
     match lim {

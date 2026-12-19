@@ -1,9 +1,37 @@
-; prims.qc: primitive blocks for instruction Blocks: (defprim NAME KIND RUST-FUNCTION COST [BODY]).
-; KIND: val (DST=f), act (f), opt (Some->DST/None->else), refine, test, try, try-act, sync, frame, end.
-; BODY: (fn (PARAM...) EXPR); `case` params are static; None is the slow path.
-; Machine forms: iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem | eq ne slt sle ult ugt
-;   and or not select word | f64 bits sitof | fadd fsub fmul fdiv fneg ffloor fsqrt ftoi flt fle fne
-;   load load32 store store32 seq frozen fill copy | let if case some none bind | (offset-of/size-of T F)
+; prims.qc: the primitive blocks every instruction Block is composed of, one row each:
+;   (defprim NAME KIND RUST-FUNCTION COST [BODY])
+; RUST-FUNCTION is a function of src/vm/prim (or a Vm runtime method) as the ops module names it;
+; a row with a BODY writes it as (PATH PARAM-TYPE... RET-TYPE), the signature its Rust function is
+; printed with from the body (qc-macro/src/defop/prim.rs, the types in its vocabulary);
+; COST is its fast path's Ir on x86-64, the number a composition's cost is summed from: measured
+; (callgrind, per execution over AWFY) as the Ir of an op built on it less the Move op's operand
+; decode, store and dispatch (7 Ir), or read off the printed handler for prims no hot op isolates.
+; KIND says how a use reads (first argument the destination where the kind produces a value):
+;   val      DST = f(...)                      a value; nested, an expression
+;   act      f(...)                            an effect that needs no resume point
+;   opt      guard: Some(v) => DST = v, then   None => else
+;   refine   an opt guard over an Option a temporary already holds (no call in the lowered code)
+;   test     guard: true => then               false => else
+;   try      DST = f(...)?                     may raise or reenter: the resume point is saved first
+;   try-act  f(...)?                           as try, without a value
+;   sync     f(...)                            may collect: the resume point is saved first
+;   frame    DST = f(next, ...)?               moves frames and records the resume point itself
+;   end      ends the chain: goto PC, enter (PC, BASE), done
+; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
+; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
+; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
+;   iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem  word arithmetic
+;   eq ne slt sle ult ugt                                    compares, to a bool
+;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
+;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
+;   fadd fsub fmul fdiv fneg ffloor fsqrt ftoi  flt fle fne  floats
+;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
+;   frozen (an address's word its object keeps for life: a pure load)
+;   fill (address, count, word: the word stored to count words from the address)
+;   copy (to, from, count: count words copied forward)
+;   let if case some none, (bind (NAME OPT) BODY): BODY with NAME bound to OPT's some, else none
+;   constants: Rust paths, (offset-of TYPE FIELD), (size-of TYPE)
+; It mirrors the Rust function exactly, a None being the op's slow path.
 
 ; ---- the value layout (value.rs names every bit) ----
 (defword (tag x) (ushr x crate::value::PAYLOAD_BITS))
@@ -167,10 +195,10 @@
     (if (ne v crate::value::NIL_BITS) (some v) (inherited tp w))))
 
 ; Values.
-(defprim move val prim::id 2 (fn (x) x))
-(defprim bool val prim::boolean 2 (fn (f) (boolean (flag f))))
-(defprim truthy val Value::truthy 3 (fn (x) (word (truth x))))
-(defprim js-truthy val prim::js_truthy 10
+(defprim move val (prim::id value value) 2 (fn (x) x))
+(defprim bool val (prim::boolean usize value) 2 (fn (f) (boolean (flag f))))
+(defprim truthy val (Value::truthy value bool) 3 (fn (x) (word (truth x))))
+(defprim js-truthy val (prim::js_truthy value value bool) 10
   (fn (x k)
     (if (or (or (eq x crate::value::NIL_BITS) (eq x crate::value::FALSE_BITS)) (eq x k)) 0
         (if (is-int x) (word (ne (as-int x) 0))
@@ -179,15 +207,15 @@
                 (if (is-tag x crate::value::TAG_STR)
                     (word (ne (load32 (iadd (band x crate::value::PAYLOAD_MASK) (offset-of crate::heap::str::Str len))) 0))
                     1))))))
-(defprim js-new-ret val prim::js_new_ret 4
+(defprim js-new-ret val (prim::js_new_ret value value value) 4
   (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
-(defprim not val prim::not 8 (fn (x) (boolean (not (truth x)))))
-(defprim arith opt prim::arith 13
+(defprim not val (prim::not value value) 8 (fn (x) (boolean (not (truth x)))))
+(defprim arith opt (prim::arith arith value value opt-value) 13
   (fn (op x y)
     (if (both-int x y) (int-arith op x y)
         (if (and (is-float x) (is-float y)) (float-arith op (f64 x) (f64 y)) (none)))))
-(defprim arith-float opt prim::arith_float 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
-(defprim eq opt prim::eq 12
+(defprim arith-float opt (prim::arith_float arith value value opt-value) 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
+(defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
     (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))
         ; Unequal words are unequal values but for two numbers (an integer and a float, -0 and 0)
@@ -197,8 +225,8 @@
                 (ne (is-table x) (is-table y)))
             (some 0) (none)))))
 (defprim raw-eq val raw_eq 12)
-(defprim same? test prim::same 1 (fn (x y) (eq x y)))
-(defprim order opt prim::order 11
+(defprim same? test (prim::same value value bool) 1 (fn (x y) (eq x y)))
+(defprim order opt (prim::order order value value opt-bool) 11
   (fn (ord x y)
     (if (both-int x y) (some (word (int-order ord (as-int x) (as-int y))))
         (if (is-float x)
@@ -206,44 +234,42 @@
                 (if (is-int y) (some (word (float-order ord (f64 x) (sitof (as-int y))))) (none)))
             (if (and (is-int x) (is-float y)) (some (word (float-order ord (sitof (as-int x)) (f64 y))))
                 (none))))))
-(defprim non-nil opt prim::non_nil 2 (fn (x) (if (eq x crate::value::NIL_BITS) (none) (some x))))
+(defprim non-nil opt (prim::non_nil value opt-value) 2 (fn (x) (if (eq x crate::value::NIL_BITS) (none) (some x))))
 (defprim some refine prim::some 1)
 
 ; Control.
-(defprim differs test prim::differs 2 (fn (c f) (ne (flag c) (flag f))))
-(defprim pick val prim::pick 3 (fn (c a b) (select (flag c) a b)))
+(defprim differs test (prim::differs bool usize bool) 2 (fn (c f) (ne (flag c) (flag f))))
+(defprim pick val (prim::pick bool code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
 (defprim done end Status::Done 1)
 
 ; Tables.
-(defprim globals val Vm::globals_value 1
+(defprim globals val (Vm::globals_value vm value) 1
   (fn (vm) (bor (load (iadd vm (offset-of crate::vm::Vm globals))) (ishl crate::value::TAG_TABLE crate::value::PAYLOAD_BITS))))
-(defprim str-of val prim::str_of 0
+(defprim str-of val (prim::str_of value str) 0
   (fn (k) (address k)))
 ; The hot prims check the site's first entry (way 0; a dictionary entry is way 0 too), as the
-; monomorphic hit always did. The `-alt` prims check way 1, and run only in the op's cold handler
-; (table.qc), before the runtime: a second shape's hit costs a jump, not the runtime. They are Rust
-; (vm/prim/table.rs), and `promote` makes way 1's entry way 0 when it hits.
-(defprim field-get opt prim::field_get 18
+; monomorphic hit always did. The `-alt` prims check way 1 right after (table.qc), so a site of two
+; shapes is answered in place, in every tier; only a miss of both goes to the runtime.
+(defprim field-get opt (prim::field_get value site opt-value) 18
   (fn (t s)
     (if (is-table t)
         (let (tp (address t))
           (if (of-shape t (way0 s)) (own-get tp (way0 s))
               (if (dictionary? (way0 s)) (bind (at (dict-entry tp (way0 s))) (some (load at))) (none))))
         (none))))
-(defprim field-get-alt opt prim::field_get_alt 10
+(defprim field-get-alt opt (prim::field_get_alt value site opt-value) 10
   (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (own-get (address t) (way1 s)) (none)) (none))))
-(defprim proto-get opt prim::proto_get 8
+(defprim proto-get opt (prim::proto_get value site opt-value) 8
   (fn (t s) (if (is-table t) (if (of-shape t (way0 s)) (inherited (address t) (way0 s)) (none)) (none))))
-(defprim proto-get-alt opt prim::proto_get_alt 8
+(defprim proto-get-alt opt (prim::proto_get_alt value site opt-value) 8
   (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (inherited (address t) (way1 s)) (none)) (none))))
-(defprim slot-or-proto-get opt prim::slot_or_proto_get 11
+(defprim slot-or-proto-get opt (prim::slot_or_proto_get value site opt-value) 11
   (fn (t s) (if (is-table t) (if (of-shape t (way0 s)) (slot-or-proto (address t) (way0 s)) (none)) (none))))
-(defprim slot-or-proto-get-alt opt prim::slot_or_proto_get_alt 11
+(defprim slot-or-proto-get-alt opt (prim::slot_or_proto_get_alt value site opt-value) 11
   (fn (t s) (if (is-table t) (if (of-shape t (way1 s)) (slot-or-proto (address t) (way1 s)) (none)) (none))))
-(defprim promote act prim::promote 6)
-(defprim field-set test prim::field_set 26
+(defprim field-set test (prim::field_set vm value site value bool) 26
   (fn (vm t s v)
     (if (is-table t)
         (let (tp (address t))
@@ -271,11 +297,11 @@
         (none))))
 ; The raw value of string key K in table T (nil when absent): the shape's slot or the dictionary's
 ; entry (table.rs str_get).
-(defprim str-get val prim::str_get 24)
+(defprim str-get val (prim::str_get value value value) 24)
 ; T[I] for a string key (its raw value; nil is the answer when T has no metatable) or an integer
 ; key in the array part (likewise for a nil item); integer keys past the array part and other
 ; keys go to the runtime.
-(defprim index-get opt prim::index_get 24
+(defprim index-get opt (prim::index_get value value opt-value) 24
   (fn (t i)
     (if (is-table t)
         (if (is-int i)
@@ -292,7 +318,7 @@
         (none))))
 ; An integer-key store into the array part, or an append with room (the hash part and growth are
 ; the slow path's).
-(defprim index-set test prim::index_set 23
+(defprim index-set test (prim::index_set value value value bool) 23
   (fn (t i v)
     (if (is-table t)
         (if (is-int i)
@@ -313,10 +339,11 @@
         (none))))
 (defprim len-raw opt prim::len_raw 6)
 (defprim new-table val Vm::new_table 40)
+(defprim js-alloc try Vm::js_alloc 40)
 (defprim set-list act Vm::set_list 12)
 
 ; Frame data: upvalues, closures, varargs.
-(defprim nil-fill act prim::nil_fill 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
+(defprim nil-fill act (prim::nil_fill slot usize usize unit) 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
 ; ---- upvalues: the running closure sits just below the frame's base (vm/frame.rs), its upvalue
 ; pointers just after its header (heap/func.rs) ----
 (defword (closure-of base) (address (load (isub base (size-of crate::value::Value)))))
@@ -331,8 +358,8 @@
 (defword (store-arr-len tp n) (store32 (iadd tp crate::heap::table::layout::ARR_LEN) n))
 (defword (store-entry at v) (store at v))
 (defword (store-upval base n v) (store (upval-var base n) v))
-(defprim upval-get val prim::upval_get 5 (fn (base n) (load (upval-var base n))))
-(defprim upval-set act prim::upval_set 5 (fn (base n v) (store-upval base n v)))
+(defprim upval-get val (prim::upval_get slot usize value) 5 (fn (base n) (load (upval-var base n))))
+(defprim upval-set act (prim::upval_set slot usize value unit) 5 (fn (base n v) (store-upval base n v)))
 (defprim closure val Vm::make_closure 60)
 (defprim vararg try-act Vm::vararg 20)
 (defprim close act Vm::close_upvals 12)
@@ -357,15 +384,15 @@
       (let (fp (address f))
         (if (eq (frozen (iadd fp (offset-of crate::heap::func::Func native))) 0) (some fp) (none)))
       (none)))
-(defprim lua-callee opt prim::lua_callee 4 (fn (f) (lua-closure f)))
-(defprim count val prim::count 1 (fn (b) (isub b 1)))
+(defprim lua-callee opt (prim::lua_callee value opt-func) 4 (fn (f) (lua-closure f)))
+(defprim count val (prim::count usize usize) 1 (fn (b) (isub b 1)))
 ; The values of an open list from FROM up to the top, SKIP of them not counted.
-(defprim open-count val Vm::open_count 4
+(defprim open-count val (Vm::open_count vm slot usize usize) 4
   (fn (vm from skip)
     (isub (udiv (isub (load (iadd vm (offset-of crate::vm::Vm mtop))) from) (size-of crate::value::Value)) skip)))
-(defprim want val prim::want 1 (fn (c) (isub c 1)))
+(defprim want val (prim::want usize i32) 1 (fn (c) (isub c 1)))
 ; The caller's resume point saved, the callee's record pushed: where it starts.
-(defprim push-fixed opt Vm::call_fixed 45
+(defprim push-fixed opt (Vm::call_fixed vm code func slot usize i32 opt-next) 45
   (fn (vm next fp func nargs want)
     (let (fun (frozen (iadd fp (offset-of crate::heap::func::Func fun))))
       (let (base (item func 1))
@@ -384,9 +411,9 @@
                        (store (vm-ci vm) up)
                        (some entry base))))))))))
 (defprim push-lua frame Vm::call_lua 60)
-(defprim func-of val prim::func_of 1 (fn (f) (address f)))
+(defprim func-of val (prim::func_of value func) 1 (fn (f) (address f)))
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
-(defprim native-sqrt opt prim::native_sqrt 6
+(defprim native-sqrt opt (prim::native_sqrt value value usize i32 opt-value) 6
   (fn (f x nargs want)
     (if (is-tag f crate::value::TAG_FUNC)
         (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::vm::prim::MATH_SQRT)
@@ -399,7 +426,7 @@
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a
 ; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.
-(defprim tail-lua opt Vm::tail_lua 50
+(defprim tail-lua opt (Vm::tail_lua vm slot slot usize opt-next) 50
   (fn (vm base func nargs)
     (bind (fp (lua-closure (load func)))
       (let (ci (load (vm-ci vm)))
@@ -417,7 +444,7 @@
 (defprim ret-frame opt Vm::ret_frame 12)
 ; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
 ; frame: the record popped, where the caller resumes.
-(defprim ret-fast opt Vm::ret_fast 10
+(defprim ret-fast opt (Vm::ret_fast vm slot pslot usize opt-next) 10
   (fn (vm base src n)
     (let (ci (load (vm-ci vm)))
       (if (or (or (ugt n 1) (not (ult (vm-open-top vm) base)))
@@ -430,15 +457,15 @@
                    (some (load (ci-pc caller)) (load (ci-base caller))))))))))
 
 ; Loops.
-(defprim int? test Value::is_int 2 (fn (x) (is-int x)))
-(defprim nonzero? test prim::nonzero 2 (fn (n) (flag n)))
-(defprim for-int act prim::for_int 10
+(defprim int? test (Value::is_int value bool) 2 (fn (x) (is-int x)))
+(defprim nonzero? test (prim::nonzero value bool) 2 (fn (n) (flag n)))
+(defprim for-int act (prim::for_int slot usize unit) 10
   (fn (base a)
     (seq (store (reg base a (loop-count)) (isub (load (reg base a (loop-count))) 1))
          (let (v (box-int (iadd (as-int (load (reg base a (loop-index)))) (as-int (load (reg base a (loop-step)))))))
            (seq (store (reg base a (loop-index)) v) (store (reg base a (loop-control)) v))))))
 ; The integer prep fast path (prim/loops.rs): all three ints, a nonzero step, at least one step.
-(defprim for-fast? test prim::for_fast 12
+(defprim for-fast? test (prim::for_fast slot usize bool) 12
   (fn (base a)
     (let (i (load (reg base a (loop-index))))
       (let (l (load (reg base a (loop-count))))
@@ -449,7 +476,7 @@
                 (flag (band (word (is-int (band (band i l) s)))
                             (band (word (ne si 0))
                                   (select (slt si 0) (word (sle li ii)) (word (sle ii li))))))))))))))
-(defprim for-int-prep act prim::for_int_prep 20
+(defprim for-int-prep act (prim::for_int_prep slot usize unit) 20
   (fn (base a)
     (let (ii (as-int (load (reg base a (loop-index)))))
       (let (li (as-int (load (reg base a (loop-count)))))
@@ -471,7 +498,7 @@
 (defprim rt-concat try Vm::concat_regs 80)
 ; ---- the collector's due point (heap/mod.rs): the arena's bytes past the threshold ----
 (defword (vm-heap vm) (iadd vm (offset-of crate::vm::Vm heap)))
-(defprim gc-due? test Vm::gc_due 3
+(defprim gc-due? test (Vm::gc_due vm bool) 3
   (fn (vm)
     (ugt (load (iadd (vm-heap vm) (iadd (offset-of crate::heap::Heap arena) (offset-of crate::heap::arena::Arena bytes))))
          (load (iadd (vm-heap vm) (offset-of crate::heap::Heap threshold))))))
