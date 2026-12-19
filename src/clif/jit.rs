@@ -66,10 +66,6 @@ pub(crate) struct Piece<'a> {
 }
 
 fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[(&str, usize)]) -> R<JITModule> {
-    // The handlers' convention (`preserve_none`) is implemented for x86-64 only (vendor/VENDOR.md).
-    if !cfg!(target_arch = "x86_64") {
-        return Err("the Cranelift handlers need the x86-64 preserve_none convention; this target has none".into());
-    }
     let mut flags = settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),

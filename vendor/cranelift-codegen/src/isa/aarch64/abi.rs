@@ -27,6 +27,13 @@ use smallvec::{SmallVec, smallvec};
 /// Support for the AArch64 ABI from the callee side (within a function body).
 pub(crate) type AArch64Callee = Callee<AArch64MachineDeps>;
 
+/// Integer argument registers of the `preserve_none` calling convention, in LLVM's order
+/// (`CC_AArch64_Preserve_None`): x20..x28, x0..x7, x9..x15. x8 (the indirect-result register),
+/// x16..x18 and x19 are not argument registers. Arguments past the 24th use the stack.
+const PRESERVE_NONE_ARG_XREGS: [u8; 24] = [
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15,
+];
+
 impl From<StackAMode> for AMode {
     fn from(stack: StackAMode) -> AMode {
         match stack {
@@ -160,6 +167,11 @@ impl ABIMachineSpec for AArch64MachineDeps {
     ) -> CodegenResult<(u32, Option<usize>)> {
         let is_apple_cc = call_conv == isa::CallConv::AppleAarch64;
         let is_winch_return = call_conv == isa::CallConv::Winch && args_or_rets == ArgsOrRets::Rets;
+        let is_preserve_none = call_conv == isa::CallConv::PreserveNone;
+        assert!(
+            !is_preserve_none || !flags.enable_pinned_reg(),
+            "the preserve_none calling convention cannot be used with the pinned register (x21 is an argument register)"
+        );
 
         // See AArch64 ABI (https://github.com/ARM-software/abi-aa/blob/2021Q1/aapcs64/aapcs64.rst#64parameter-passing), sections 6.4.
         //
@@ -197,12 +209,30 @@ impl ABIMachineSpec for AArch64MachineDeps {
         // number of register values returned in the other class. That is,
         // we can return values in up to 8 integer and
         // 8 vector registers at once.
-        let max_per_class_reg_vals = 8; // x0-x7 and v0-v7
-        let mut remaining_reg_vals = 16;
+        let max_per_class_reg_vals: u8 = 8; // x0-x7 and v0-v7
+        // `preserve_none` passes up to 24 integer arguments in registers (32 in all with the
+        // 8 vector registers); its results use x0-x7 as usual.
+        let preserve_none_args = is_preserve_none && args_or_rets == ArgsOrRets::Args;
+        let max_int_reg_vals = if preserve_none_args {
+            PRESERVE_NONE_ARG_XREGS.len() as u8
+        } else {
+            max_per_class_reg_vals
+        };
+        let mut remaining_reg_vals = if preserve_none_args { 32 } else { 16 };
 
         let ret_area_ptr = if add_ret_area_ptr {
             debug_assert_eq!(args_or_rets, ArgsOrRets::Args);
-            if call_conv != isa::CallConv::Winch {
+            if is_preserve_none {
+                // LLVM's `preserve_none` passes the return area pointer in x20, the first
+                // argument register; the other arguments follow it.
+                next_xreg += 1;
+                Some(ABIArg::reg(
+                    xreg(20).to_real_reg().unwrap(),
+                    I64,
+                    ir::ArgumentExtension::None,
+                    ir::ArgumentPurpose::Normal,
+                ))
+            } else if call_conv != isa::CallConv::Winch {
                 // In the AAPCS64 calling convention the return area pointer is
                 // stored in x8.
                 Some(ABIArg::reg(
@@ -241,6 +271,11 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 assert!(
                     call_conv != isa::CallConv::Tail,
                     "support for StructReturn parameters is not implemented for the `tail` \
+                    calling convention yet",
+                );
+                assert!(
+                    !is_preserve_none,
+                    "support for StructReturn parameters is not implemented for the `preserve_none` \
                     calling convention yet",
                 );
             }
@@ -292,6 +327,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
             // LLVM does not seem to do this, so we are going to replicate that behaviour
             let is_multi_reg = rcs.len() >= 2;
             if is_multi_reg {
+                assert!(
+                    !is_preserve_none,
+                    "multi-register parameters are not implemented for the `preserve_none` calling convention"
+                );
                 assert!(
                     rcs.len() == 2,
                     "Unable to handle multi reg params with more than 2 regs"
@@ -345,16 +384,24 @@ impl ABIMachineSpec for AArch64MachineDeps {
                     RegClass::Vector => unreachable!(),
                 };
 
+                let class_reg_vals = match rc {
+                    RegClass::Int => max_int_reg_vals,
+                    RegClass::Float => max_per_class_reg_vals,
+                    RegClass::Vector => unreachable!(),
+                };
                 let push_to_reg = if is_winch_return {
                     // Winch uses the first register to return the last result
                     i == params.len() - 1
                 } else {
-                    // Use max_per_class_reg_vals & remaining_reg_vals otherwise
-                    *next_reg < max_per_class_reg_vals && remaining_reg_vals > 0
+                    // Use the per-class limit & remaining_reg_vals otherwise
+                    *next_reg < class_reg_vals && remaining_reg_vals > 0
                 };
 
                 if push_to_reg {
                     let reg = match rc {
+                        RegClass::Int if preserve_none_args => {
+                            xreg(PRESERVE_NONE_ARG_XREGS[usize::from(*next_reg)])
+                        }
                         RegClass::Int => xreg(*next_reg),
                         RegClass::Float => vreg(*next_reg),
                         RegClass::Vector => unreachable!(),
@@ -714,7 +761,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
         }
 
         let callee_pop_size = match call_conv {
-            isa::CallConv::Tail => frame_layout.tail_args_size,
+            isa::CallConv::Tail | isa::CallConv::PreserveNone => frame_layout.tail_args_size,
             isa::CallConv::Winch => frame_layout.incoming_args_size,
             _ => 0,
         };
@@ -1192,6 +1239,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
     fn get_regs_clobbered_by_call(call_conv: isa::CallConv, is_exception: bool) -> PRegSet {
         match (call_conv, is_exception) {
             (isa::CallConv::Tail, true) => ALL_CLOBBERS,
+            (isa::CallConv::PreserveNone, _) => ALL_CLOBBERS,
             (isa::CallConv::Winch, true) => ALL_CLOBBERS,
             (isa::CallConv::Winch, false) => WINCH_CLOBBERS,
             // Note that "PreserveAll" actually preserves nothing at
@@ -1372,12 +1420,12 @@ impl AArch64MachineDeps {
             // the return address is decrypted.
             Some(if isa_flags.sign_return_address_with_bkey() {
                 match call_conv {
-                    isa::CallConv::Tail => APIKey::BZ,
+                    isa::CallConv::Tail | isa::CallConv::PreserveNone => APIKey::BZ,
                     _ => APIKey::BSP,
                 }
             } else {
                 match call_conv {
-                    isa::CallConv::Tail => APIKey::AZ,
+                    isa::CallConv::Tail | isa::CallConv::PreserveNone => APIKey::AZ,
                     _ => APIKey::ASP,
                 }
             })
@@ -1397,6 +1445,10 @@ fn is_reg_saved_in_prologue(
 ) -> bool {
     if call_conv == isa::CallConv::PreserveAll {
         return true;
+    }
+    // `preserve_none` saves nothing: its callers expect no register preserved.
+    if call_conv == isa::CallConv::PreserveNone {
+        return false;
     }
 
     // FIXME: We need to inspect whether a function is returning Z or P regs too.
