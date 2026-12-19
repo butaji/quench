@@ -109,6 +109,9 @@
                    ((= (ES-MATH-FMOD f 2) 1) (+ f 1))
                    (else f)))))))
 
+(define (es-ta-f32-round n)
+  (js-bytes-f32 (js-f32-byte n 0 #t) (js-f32-byte n 1 #t) (js-f32-byte n 2 #t) (js-f32-byte n 3 #t) #t))
+
 (define (es-ta-coerce-num name v)
   (cond ((es-int? v)
          (cond ((= name "Int8Array") (if (and (>= v -128) (<= v 127)) v (es-ta-to-int v 256 128)))
@@ -118,6 +121,8 @@
                ((= name "Uint16Array") (if (and (>= v 0) (<= v 65535)) v (es-ta-to-uint v 65536)))
                ((= name "Int32Array") (if (and (>= v -2147483648) (<= v 2147483647)) v (es-to-int32 v)))
                ((= name "Uint32Array") (if (and (>= v 0) (<= v 4294967295)) v (es-to-uint32 v)))
+               ((= name "Float16Array") (js-f16-round v))
+               ((= name "Float32Array") (es-ta-f32-round v))
                ((es-ta-is-bigint-name? name) (es-bigint-new v))
                (else v)))
         ((= name "Int8Array") (es-ta-to-int v 256 128))
@@ -128,6 +133,7 @@
         ((= name "Int32Array") (es-to-int32 v))
         ((= name "Uint32Array") (es-to-uint32 v))
         ((= name "Float16Array") (js-f16-round (es-to-num v)))
+        ((= name "Float32Array") (es-ta-f32-round (es-to-num v)))
         ((es-ta-is-bigint-name? name) (if (es-bigint? v) v (es-bigint-new v)))
         (else (es-to-num v))))
 
@@ -696,7 +702,8 @@
                              (if is-sab
                                  (es-ta-require-sab inst "Species constructor did not return a SharedArrayBuffer")
                                  (do (es-ta-require-ab inst "Species constructor did not return an ArrayBuffer")
-                                     (es-ta-require (not (es-ta-is-detached? inst)) "Species constructor returned a detached ArrayBuffer")))
+                                     (es-ta-require (not (es-ta-is-detached? inst)) "Species constructor returned a detached ArrayBuffer")
+                                     (es-ta-require (not (es-ta-is-immutable? inst)) "Species constructor returned an immutable ArrayBuffer")))
                              (es-ta-require (not (rawequal inst this)) "Species constructor returned same buffer")
                              (es-ta-require (>= (es-ta-ab-len inst) new-len) "Species constructor returned too small buffer")
                              inst))))))

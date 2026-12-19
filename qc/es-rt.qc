@@ -2186,6 +2186,9 @@
                         (else (do (es-arr-copy-into a args 0 n) a)))))) 1)))
       (es-def-method ArrayCtor "isArray" (fn (this args) (es-is-array? (es-arg args 0))) 1)
       (es-def-method ArrayCtor "of" (fn (this args) args) 0)
+      (es-def-method ArrayCtor "fromAsync"
+        (fn (this args)
+          (es-arr-from-async (es-arg args 0) (es-arg args 1) (es-arg args 2))) 1)
       (es-def-method ArrayCtor "from"
         (fn (this args)
           (let ((items (es-arg args 0))
@@ -3577,6 +3580,58 @@
                  (es-drain-iter it (es-arr-new) 0))
                (let ((n (es-to-len (es-obj-get items "length"))))
                  (es-arr-slice-from-obj items 0 n (es-arr-new))))))))
+
+(define (es-prom-resolve-sync v)
+  (if (and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]"))))
+      (let ((st (rawget v "[[PromiseState]]")))
+        (cond ((= st "fulfilled") (es-prom-resolve-sync (rawget v "[[PromiseResult]]")))
+              ((= st "rejected") (es-throw (rawget v "[[PromiseResult]]")))
+              (else v)))
+      v))
+
+(define (es-arr-from-async-loop src mapfn this-arg i n out)
+  (js-tick)
+  (if (>= i n)
+      out
+      (let ((raw-v (es-prom-resolve-sync (es-arg src i))))
+        (let ((v (if (es-fn? mapfn)
+                     (es-prom-resolve-sync (es-fn-call mapfn this-arg (es-args-2 raw-v i)))
+                     raw-v)))
+          (es-arr-push out v)
+          (es-arr-from-async-loop src mapfn this-arg (+ i 1) n out)))))
+
+(define (es-drain-async-iter it out guard)
+  (js-tick)
+  (if (> guard 100000)
+      (es-throw-range-error "iterator limit exceeded")
+      (let ((step (es-prom-resolve-sync (es-fn-call (es-obj-get it "next") it (es-args-0)))))
+        (if (es-to-bool (es-obj-get step "done"))
+            out
+            (do (es-arr-push out (es-obj-get step "value"))
+                (es-drain-async-iter it out (+ guard 1)))))))
+
+(define (es-array-from-async-raw items)
+  (cond ((es-str? items) (es-str-to-arr items 0 (js-str-len items) (es-arr-new)))
+        (else
+         (let ((ait-fn (es-obj-get items (es-well-known-sym "asyncIterator"))))
+           (if (es-fn? ait-fn)
+               (es-drain-async-iter (es-fn-call ait-fn items (es-args-0)) (es-arr-new) 0)
+               (es-array-from-raw items))))))
+
+(define (es-arr-from-async items mapfn this-arg)
+  (let ((prom-ctor (rawget (rawget ES-R "global") "Promise")))
+    (let-values ((ok res)
+                 (pcall (fn ()
+                   (if (es-nullish? items)
+                       (es-throw-type-error "Cannot convert undefined or null to object"))
+                   (if (and (not (es-undef? mapfn)) (not (es-fn? mapfn)))
+                       (es-throw-type-error "Array.fromAsync mapper is not a function"))
+                   (let ((src (es-array-from-async-raw items)))
+                     (es-arr-from-async-loop src mapfn this-arg 0 (es-arr-len src) (es-arr-new))))))
+      (if ok
+          (es-prom-resolve-cap prom-ctor res)
+          (let ((cap (es-prom-new-cap prom-ctor)))
+            (es-prom-reject-cap cap (es-normalize-err res)))))))
 
 (define (es-arr-map-with-idx arr mapfn this-arg i n out)
   (js-tick)
