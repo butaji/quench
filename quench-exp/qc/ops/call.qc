@@ -3,37 +3,42 @@
 ; record it themselves: that is where a frame link word (LuaJIT-style, replacing the Ci record of
 ; a Lua frame) slots in, without changing these Blocks.
 
-; FRAME-PRIM into DST: the callee CALLEE at R[a], its arguments and results as the cell says.
-(defblock (call-frame frame-prim dst callee)
-  (prim frame-prim dst vm next callee (p a) (prim arg-count vm (p a) (n b)) (prim want (n c))))
+; FRAME-PRIM into DST: the callee CALLEE at R[a] with ARGC arguments, results as the cell says.
+(defblock (call-frame frame-prim dst callee argc)
+  (prim frame-prim dst vm next callee (p a) argc (prim want (n c))))
+
+; A cell counts the values it passes (arguments above R[a], results from R[a]) in b: b - 1 of
+; them, or up to the top when b = 0, a load-time fact of the cell (its Open variant).
 
 ; A Lua callee whose frame needs no moving and fits is entered in the handler itself, which stays
 ; frameless; a moving frame (variable arguments), an overflow, a native or a __call goes through a
 ; cold handler.
-(defop (Call)
+(defop (call argc)
   (if (prim lua-callee (t 0) (r a))
-      (if (call call-frame push-fixed (t 1) (t 0))
+      (if (call call-frame push-fixed (t 1) (t 0) argc)
           (prim enter (t 1))
-          (rt (call call-frame push-lua (t 1) (prim func-of (r a)))
+          (rt (call call-frame push-lua (t 1) (prim func-of (r a)) argc)
               (prim enter (t 1))))
-      (rt (prim invoke (t 1) vm next base (p a) (prim arg-count vm (p a) (n b)) (prim want (n c)))
-          (prim enter (t 1)))))
+      (rt (call call-frame invoke (t 1) base argc)
+          (prim enter (t 1))))
+  (Call (prim count (n b))) (Call:Open (prim open-count vm (p a) 1)))
 
-(defop (TailCall)
-  (if (prim tail-lua (t 0) vm base (p a) (prim arg-count vm (p a) (n b)))
+(defop (tail-call argc)
+  (if (prim tail-lua (t 0) vm base (p a) argc)
       (prim enter (t 0))
-      ; Continues in the caller the return reached, or ends the chain at a boundary frame.
-      (rt (prim tail (t 1) vm next base (p a) (prim arg-count vm (p a) (n b)))
+      (rt (prim tail (t 1) vm next base (p a) argc)
           (if (prim some (t 2) (t 1))
               (prim enter (t 2))
-              (prim done)))))
+              (prim done))))
+  (TailCall (prim count (n b))) (TailCall:Open (prim open-count vm (p a) 1)))
 
 ; A return: continues in the caller, or ends the chain when a boundary frame returned.
 (defop (ret src count)
   (if (prim ret-frame (t 0) vm base src count)
       (prim enter (t 0))
       (prim done))
-  (Return (p a) (prim ret-count vm (p a) (n b))) (Return0 base 0) (Return1 (p a) 1))
+  (Return (p a) (prim count (n b))) (Return:Open (p a) (prim open-count vm (p a) 0))
+  (Return0 base 0) (Return1 (p a) 1))
 
 (defop (TForCall)
   (seq (prim tfor-call (t 0) vm next base (n a) (n c))

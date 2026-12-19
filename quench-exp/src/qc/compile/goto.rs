@@ -2,9 +2,9 @@
 //! backward or forward, never into the scope of a local; leaving the scope of a captured local
 //! closes its upvalue. A label is visible until its loop or binding scope ends.
 
-use super::{Compiler, R, sym};
+use super::{Compiler, R};
+use crate::block::Ref;
 use crate::op::{Ins, Op};
-use crate::tree::Tree;
 
 /// A label: its pc and the register level (the first free register) where it stands.
 pub(super) struct Label {
@@ -30,9 +30,9 @@ impl Compiler<'_> {
     }
 
     /// `(label name)`: resolves the pending gotos to it.
-    pub(super) fn label(&mut self, args: &[Tree]) -> R<()> {
-        let [name] = args else { return Err("qc: (label name)".into()) };
-        let name = sym(name)?.to_string();
+    pub(super) fn label(&mut self, args: &[Ref]) -> R<()> {
+        let &[name] = args else { return Err("qc: (label name)".into()) };
+        let name = self.sym(name)?.to_string();
         if self.f().labels.iter().any(|l| l.name == name) {
             return Err(format!("qc: label '{name}' already defined"));
         }
@@ -53,9 +53,9 @@ impl Compiler<'_> {
     }
 
     /// `(goto name)`: a jump to a visible label behind, or one pending until its label.
-    pub(super) fn goto(&mut self, args: &[Tree]) -> R<()> {
-        let [name] = args else { return Err("qc: (goto name)".into()) };
-        let name = sym(name)?.to_string();
+    pub(super) fn goto(&mut self, args: &[Ref]) -> R<()> {
+        let &[name] = args else { return Err("qc: (goto name)".into()) };
+        let name = self.sym(name)?.to_string();
         let level = self.mark();
         let known = self.f().labels.iter().find(|l| l.name == name).map(|l| (l.pc, l.level));
         match known {

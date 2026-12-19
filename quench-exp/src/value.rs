@@ -7,6 +7,8 @@
 //! Every fact about the layout is named here once; nothing else shifts or masks a value.
 
 /// The canonical float NaN: positive, so it never collides with a tag.
+/// The first index of a list (an array table or a Block): lists are 1-based.
+pub const FIRST: i64 = 1;
 pub const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 /// Bits of the payload.
 pub const PAYLOAD_BITS: u32 = 48;
@@ -14,7 +16,8 @@ pub const PAYLOAD_MASK: u64 = (1 << PAYLOAD_BITS) - 1;
 
 /// Tags: the top 16 bits of a boxed value. Every tag is above `TAG_MIN`; a float never is.
 pub const TAG_MIN: u64 = 0xFFF9;
-pub const TAG_OTHER: u64 = 0xFFF9;
+/// A Block: the payload is a node index of the VM's Block store (`block`), not an address.
+pub const TAG_BLOCK: u64 = 0xFFF9;
 pub const TAG_CONST: u64 = 0xFFFA;
 pub const TAG_STR: u64 = 0xFFFB;
 pub const TAG_TABLE: u64 = 0xFFFC;
@@ -114,6 +117,12 @@ impl Value {
     #[inline(always)]
     pub const fn both_int(a: Value, b: Value) -> bool {
         (a.0 & b.0) >> PAYLOAD_BITS == TAG_INT
+    }
+
+    /// Node `n` of the VM's Block store.
+    #[inline(always)]
+    pub const fn block(n: u32) -> Value {
+        Value(boxed(TAG_BLOCK, n as u64))
     }
 
     /// A heap reference: `tag` with the object's address.

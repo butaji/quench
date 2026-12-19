@@ -12,9 +12,12 @@ mod model;
 #[path = "../../src/qc/reader.rs"]
 #[allow(dead_code)]
 mod reader;
-#[path = "../../src/tree.rs"]
+#[path = "../../src/block/mod.rs"]
 #[allow(dead_code)]
-mod tree;
+pub mod block;
+#[path = "../../src/hash.rs"]
+#[allow(dead_code)]
+mod hash;
 #[path = "../../src/value.rs"]
 #[allow(dead_code)]
 mod value;
@@ -29,25 +32,8 @@ mod word;
 
 pub use host::{Field, Host, HostShim, Layout};
 pub use model::Program;
-pub use tree::Tree;
-
 
 pub type R<T> = Result<T, String>;
-
-fn sym(t: &Tree) -> R<&str> {
-    model::sym(t)
-}
-
-fn list(t: &Tree) -> R<&[Tree]> {
-    model::list(t)
-}
-
-fn int(t: &Tree) -> R<i64> {
-    match t {
-        Tree::Int(n) => Ok(*n),
-        other => Err(format!("expected an integer, got {other:?}")),
-    }
-}
 
 /// The code compiled from a program and the module that owns its memory: keep the image alive as
 /// long as the code runs.
@@ -59,11 +45,12 @@ pub struct Image {
 
 /// The program of `sources` (the text of each `.qc` file, in order): its ops' Blocks, instantiated.
 pub fn read(sources: &[Vec<u8>]) -> R<Program> {
-    let mut forms = Vec::new();
+    let (mut b, mut forms) = (block::Blocks::default(), Vec::new());
     for src in sources {
-        forms.extend(reader::read_all(src)?);
+        let file = reader::read_all(&mut b, src)?;
+        forms.extend_from_slice(b.items(file.payload()));
     }
-    Program::read(&forms)
+    Program::read(b, &forms)
 }
 
 pub fn compile(host: &Host, prog: &Program) -> R<Image> {

@@ -8,7 +8,6 @@ use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, Table};
 use crate::proto::Proto;
-use crate::tree::Tree;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
 impl Vm {
@@ -144,11 +143,6 @@ impl Vm {
         unsafe { (*m).get_str(k) }
     }
 
-    /// From a source tree: the compilers' data (`Build for Vm`).
-    pub fn from_tree(&mut self, t: &Tree) -> Value {
-        t.build(self)
-    }
-
     pub fn globals(&self) -> Value {
         Value::ptr(TAG_TABLE, self.globals)
     }
@@ -208,7 +202,7 @@ impl Vm {
     /// reads as called from Rust (`enter_rust_frame`).
     pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
         let caller = self.ci;
-        self.enter_rust_frame()?;
+        self.enter_rust_frame();
         let n = self.call_slot(self.slot(func), nargs);
         self.ci = caller;
         n

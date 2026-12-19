@@ -14,9 +14,7 @@ use std::cell::RefCell;
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
-use crate::qc::reader::read_all;
-use crate::qc::vm_heap::{kind as kind_name, source_data};
-use crate::tree::Tree;
+use crate::qc::vm_heap::kind as kind_name;
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Vm};
 
@@ -53,7 +51,7 @@ macro_rules! natives {
     (; $($name:literal $f:ident),* $(,)?) => {
         /// Each primitive's QuenchCode name with its native: the arguments are read in place on
         /// the VM stack, never copied.
-        const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
+        pub(crate) const PRIMITIVES: &[(&str, NativeFn)] = &[$(($name, {
             fn native(vm: &mut Vm, a: Args) -> Result<usize, Value> {
                 // SAFETY: the arguments stay on the stack below anything the primitive calls.
                 let args = unsafe { &*(vm.args(a) as *const [Value]) };
@@ -70,12 +68,28 @@ for_primitives!(natives);
 /// The builders of the VM that registered the primitives last on this thread.
 struct Builders {
     slots: Vec<Option<Builder>>,
+    /// Builders whose prototypes were taken: their buffers start the next prototypes.
+    spare: Vec<Builder>,
     /// Index in `vm.registry` of the root table: handle → table of the values it keeps alive.
     roots: usize,
 }
 
-thread_local! {
-    static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), roots: 0 }) };
+/// A `#[thread_local]` static: no lazy initialization and no destructor to register at first use.
+#[thread_local]
+static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), spare: Vec::new(), roots: 0 }) };
+
+/// `f` over the builders of this thread's VM.
+fn builders<R>(f: impl FnOnce(&mut Builders) -> R) -> R {
+    f(&mut BUILDERS.borrow_mut())
+}
+
+/// The registry index of the builders' root table, for an image (`image::words`).
+pub fn roots_word() -> u64 {
+    builders(|b| b.roots as u64)
+}
+
+pub fn set_roots_word(w: u64) {
+    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new(), roots: w as usize });
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.
@@ -83,7 +97,7 @@ pub fn register(vm: &mut Vm) {
     let roots = vm.table();
     vm.registry.push(roots);
     let roots = vm.registry.len() - 1;
-    BUILDERS.with_borrow_mut(|b| *b = Builders { slots: Vec::new(), roots });
+    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new(), roots });
     for &(name, f) in PRIMITIVES {
         vm.register_native(name, f);
     }
@@ -115,17 +129,17 @@ fn field(vm: &mut Vm, a: &[Value], i: usize) -> Result<u16, Value> {
 
 fn handle(vm: &mut Vm, a: &[Value], i: usize) -> Result<usize, Value> {
     let h = int(vm, a, i)? as usize;
-    let live = BUILDERS.with_borrow(|b| b.slots.get(h).is_some_and(Option::is_some));
+    let live = builders(|b| b.slots.get(h).is_some_and(Option::is_some));
     if live { Ok(h) } else { Err(error(vm, "not a prototype under construction")) }
 }
 
 fn with<T>(h: usize, f: impl FnOnce(&mut Builder) -> T) -> T {
-    BUILDERS.with_borrow_mut(|b| f(b.slots[h].as_mut().expect("a live handle")))
+    builders(|b| f(b.slots[h].as_mut().expect("a live handle")))
 }
 
 /// The root table's row for handle `h`.
 fn roots_of(vm: &mut Vm, h: usize) -> Value {
-    let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
+    let roots = vm.registry[builders(|b| b.roots)];
     vm.get(roots, Value::int(h as i64))
 }
 
@@ -138,18 +152,19 @@ fn bytes(vm: &Vm, v: Value) -> Vec<u8> {
 }
 
 /// The string argument `i` as text ("" when it is not a string).
-fn text(vm: &Vm, a: &[Value], i: usize) -> String {
-    String::from_utf8_lossy(&bytes(vm, arg(a, i))).into_owned()
+fn text<'v>(vm: &'v Vm, a: &[Value], i: usize) -> std::borrow::Cow<'v, str> {
+    String::from_utf8_lossy(vm.str_bytes(arg(a, i)).unwrap_or_default())
 }
 
 /// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
 pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let name = text(vm, a, 0);
+    let name = text(vm, a, 0).into_owned();
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
-    let source = text(vm, a, 3);
-    let (h, roots) = BUILDERS.with_borrow_mut(|b| {
-        let mut builder = Builder::new(&name, params, vararg);
+    let source = text(vm, a, 3).into_owned();
+    let (h, roots) = builders(|b| {
+        let mut builder = b.spare.pop().unwrap_or_default();
+        builder.start(&name, params, vararg);
         builder.proto.source = source;
         b.slots.push(Some(builder));
         (b.slots.len() - 1, b.roots)
@@ -179,8 +194,7 @@ pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
 pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
-    let kind = text(vm, a, 3);
-    let kind = VarKind::from_name(kind.as_bytes()).ok_or_else(|| error(vm, "note: unknown kind"))?;
+    let kind = VarKind::from_name(vm.str_bytes(arg(a, 3)).unwrap_or_default()).ok_or_else(|| error(vm, "note: unknown kind"))?;
     let name = text(vm, a, 4);
     with(h, |b| b.note(pc, slot, kind, &name));
     Ok(Value::NIL)
@@ -251,16 +265,21 @@ pub fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
 /// Takes handle `h`'s prototype and its root row out of the tables.
 fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
-    let roots = vm.registry[BUILDERS.with_borrow(|b| b.roots)];
+    let roots = vm.registry[builders(|b| b.roots)];
     vm.set(roots, Value::int(h as i64), Value::NIL)?;
-    let b = BUILDERS.with_borrow_mut(|b| b.slots[h].take().expect("a live handle"));
-    Ok((b.finish(), row))
+    let p = builders(|b| {
+        let mut builder = b.slots[h].take().expect("a live handle");
+        let p = builder.finish();
+        b.spare.push(builder);
+        p
+    });
+    Ok((p, row))
 }
 
 /// Takes a finished prototype out of QuenchCode's hands, for Rust (the image, the fixpoint).
 pub fn take_proto(vm: &mut Vm, handle: Value) -> Option<Proto> {
     let h = handle.is_int().then(|| handle.as_int() as usize)?;
-    let live = BUILDERS.with_borrow(|b| b.slots.get(h).is_some_and(Option::is_some));
+    let live = builders(|b| b.slots.get(h).is_some_and(Option::is_some));
     if live { take(vm, h).ok().map(|(p, _)| p) } else { None }
 }
 
@@ -274,11 +293,10 @@ pub fn op_code(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.str_bytes(arg(a, 0)).and_then(op_named).map_or(Value::NIL, |op| Value::int(op as i64)))
 }
 
-/// `(qc-read source)`: the forms of `source` as compiler input data (see `source_data`).
+/// `(qc-read source)`: the forms of `source` as compiler input data (see `reader`).
 pub fn qc_read(vm: &mut Vm, a: &[Value]) -> Result1 {
     let src = bytes(vm, arg(a, 0));
-    let forms = read_all(&src).map_err(|e| vm.string(e.as_bytes()))?;
-    Ok(vm.from_tree(&Tree::List(forms.iter().map(source_data).collect())))
+    crate::qc::boot::source(vm, &src).map_err(|e| vm.string(e.as_bytes()))
 }
 
 pub fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {

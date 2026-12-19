@@ -7,8 +7,8 @@ use cranelift_module::{Linkage, Module};
 use crate::cx::{Cx, SLOT_W1};
 use crate::jit::{HANDLER_PARAMS, handler_sig};
 use crate::model::Kind;
-use crate::tree::Tree;
-use crate::{R, list, sym};
+use crate::R;
+use crate::block::Ref;
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
 pub struct Ret {
@@ -22,32 +22,33 @@ pub const ERR: i64 = 2;
 
 impl Cx<'_, '_> {
     /// A prim's kind and its shim's name.
-    pub fn callee(&self, name: &Tree) -> R<(Kind, String)> {
-        let name = sym(name)?;
+    pub fn callee(&self, name: Ref) -> R<(Kind, String)> {
+        let name = self.prog.sym(name)?;
         let p = self.prog.prims.get(name).ok_or(format!("{}: no prim {name}", self.op))?;
         Ok((p.kind, name.to_string()))
     }
 
     /// An operand: a leaf, an atom, or a nested value prim called first.
-    pub fn operand(&mut self, a: &Tree) -> R<Value> {
-        let Tree::List(items) = a else { return self.expr(a) };
-        if sym(&items[0])? != "prim" {
+    pub fn operand(&mut self, a: Ref) -> R<Value> {
+        let p = self.prog;
+        if p.head(a) != Some("prim") {
             return self.expr(a);
         }
-        let (kind, name) = self.callee(&items[1])?;
+        let items = p.list(a)?;
+        let (kind, name) = self.callee(items[1])?;
         if !matches!(kind, Kind::Val | Kind::Test) {
-            return Err(format!("{}: a nested prim is a value or a test, got {a:?}", self.op));
+            return Err(format!("{}: a nested prim is a value or a test, got {}", self.op, p.text(a)));
         }
         Ok(self.call(&name, &items[2..])?.word)
     }
 
     /// `name(args...)` through its shim; a coded result's payload is read from the slot.
-    pub fn call(&mut self, name: &str, args: &[Tree]) -> R<Ret> {
+    pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
         let shim = self.host.shim(name).ok_or(format!("{}: prim {name} has no shim", self.op))?;
         let (addr, coded) = (shim.addr, shim.coded);
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
-        for a in args {
+        for &a in args {
             vals.push(self.operand(a)?);
         }
         let sig = self.shim_sig(vals.len());
@@ -90,14 +91,14 @@ impl Cx<'_, '_> {
     }
 
     /// The whole of a `prim` statement of kinds that do not guard.
-    pub fn prim(&mut self, items: &[Tree], saved: bool) -> R<(bool, bool)> {
-        let (kind, name) = self.callee(&items[0])?;
+    pub fn prim(&mut self, items: &[Ref], saved: bool) -> R<(bool, bool)> {
+        let (kind, name) = self.callee(items[0])?;
         let args = &items[1..];
         match kind {
             Kind::Val => {
                 let r = self.call(&name, &args[1..])?;
                 let (code, w0, w1) = self.triple(&r);
-                self.store_dst(&args[0], code, w0, w1)?;
+                self.store_dst(args[0], code, w0, w1)?;
                 Ok((false, saved))
             }
             Kind::Act | Kind::Sync => {
@@ -112,7 +113,7 @@ impl Cx<'_, '_> {
                 let r = self.call(&name, &args[1..])?;
                 self.check_err(r.word);
                 let (code, w0, w1) = self.triple(&r);
-                self.store_dst(&args[0], code, w0, w1)?;
+                self.store_dst(args[0], code, w0, w1)?;
                 Ok((false, true))
             }
             Kind::TryAct => {
@@ -140,14 +141,14 @@ impl Cx<'_, '_> {
     }
 
     /// `goto PC`, `enter NEXT` and `done`.
-    fn end(&mut self, name: &str, args: &[Tree]) -> R<()> {
+    fn end(&mut self, name: &str, args: &[Ref]) -> R<()> {
         match name {
             "goto" => {
-                let pc = self.operand(&args[0])?;
+                let pc = self.operand(args[0])?;
                 self.dispatch(pc, self.base);
             }
             "enter" => {
-                let items = list(&args[0])?;
+                let items = self.prog.list(args[0])?;
                 let (pc, base) = (self.leaf(items)?, self.temp_w1(items)?);
                 self.dispatch(pc, base);
             }
@@ -161,8 +162,8 @@ impl Cx<'_, '_> {
     }
 
     /// The second payload word of the temporary `(t N)`: the base of a (pc, base) pair.
-    fn temp_w1(&mut self, items: &[Tree]) -> R<Value> {
-        let n = crate::int(&items[1])?;
+    fn temp_w1(&mut self, items: &[Ref]) -> R<Value> {
+        let n = self.prog.int(items[1])?;
         let t = self.temp(n);
         Ok(self.b.use_var(t.w1))
     }

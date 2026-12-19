@@ -6,7 +6,8 @@
 
 use std::sync::OnceLock;
 
-use dev_clif::{Field, Host, HostShim, Layout, Program, Tree};
+use dev_clif::block::{Atom, Ref};
+use dev_clif::{Field, Host, HostShim, Layout, Program};
 
 use super::Vm;
 use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, SITE, SITE_WORDS, words};
@@ -157,40 +158,42 @@ fn unfolded(sources: &[Vec<u8>]) -> Result<Program, String> {
     let forms = crate::qc::mix::list(&mut vm, &forms);
     let defs = crate::qc::mix::call(&mut vm, "defs-of", &[forms]).map_err(|e| format!("unfold: the definitions: {e}"))?;
     vm.registry.push(defs);
-    for (op, body) in &mut prog.ops {
-        let b = to_value(&mut vm, body);
-        let r = crate::qc::mix::call(&mut vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {op}: {e}"))?;
-        *body = to_tree(&mut vm, r)?;
+    for i in 0..prog.ops.len() {
+        let b = to_value(&mut vm, &prog, prog.ops[i].1);
+        let r = crate::qc::mix::call(&mut vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {}: {e}", prog.ops[i].0))?;
+        prog.ops[i].1 = to_block(&mut vm, &mut prog, r)?;
         if std::env::var_os("QX_UNFOLD_DUMP").is_some() {
-            eprintln!("{op}: {body:?}");
+            eprintln!("{}: {}", prog.ops[i].0, prog.text(prog.ops[i].1));
         }
     }
     Ok(prog)
 }
 
-/// A Block as QuenchCode data: a list an array table, a symbol a string.
-fn to_value(vm: &mut Vm, t: &Tree) -> Value {
-    match t {
-        Tree::Sym(s) => vm.string(s.as_bytes()),
-        Tree::Int(n) => Value::int(*n),
-        Tree::List(items) => {
-            let vs: Vec<Value> = items.iter().map(|i| to_value(vm, i)).collect();
+/// A Block of the program's store as QuenchCode data: a list an array table, a symbol a string.
+fn to_value(vm: &mut Vm, prog: &Program, r: Ref) -> Value {
+    match (prog.b.atom(r), prog.b.list(r)) {
+        (_, Some(items)) => {
+            let vs: Vec<Value> = items.iter().map(|&i| to_value(vm, prog, i)).collect();
             crate::qc::mix::list(vm, &vs)
         }
+        (Atom::Sym(s), _) => vm.string(s),
+        (Atom::Int(n), _) => Value::int(n),
         _ => Value::NIL,
     }
 }
 
-/// QuenchCode data back as a Block.
-fn to_tree(vm: &mut Vm, v: Value) -> Result<Tree, String> {
+/// QuenchCode data (tables, or Blocks of the VM's store) back as a Block of the program's store.
+fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
     if v.is_int() {
-        return Ok(Tree::Int(v.as_int()));
+        return Ok(prog.b.int(v.as_int()));
     }
     if let Some(b) = vm.str_bytes(v) {
-        return Ok(Tree::Sym(String::from_utf8_lossy(b).into_owned()));
+        let b = b.to_vec();
+        return Ok(prog.b.symbol(&b));
     }
-    if v.is(crate::value::TAG_TABLE) {
-        return vm.items(v).into_iter().map(|i| to_tree(vm, i)).collect::<Result<_, _>>().map(Tree::List);
+    if v.is(crate::value::TAG_TABLE) || v.is(crate::value::TAG_BLOCK) {
+        let items = vm.items(v).into_iter().map(|i| to_block(vm, prog, i)).collect::<Result<Vec<_>, _>>()?;
+        return Ok(prog.b.node_of(&items));
     }
     Err(format!("unfold: not Block data: {}", crate::qc::mix::shown(vm, v)))
 }

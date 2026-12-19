@@ -7,8 +7,8 @@ use cranelift_codegen::ir::{InstBuilder, MemFlagsData, Value, types};
 
 use crate::cx::Cx;
 use crate::model::{OFFSET_OF, SIZE_OF};
-use crate::tree::Tree;
-use crate::{R, list, sym};
+use crate::R;
+use crate::block::{Atom, Ref};
 
 /// Words loaded and stored by a body are aligned and live.
 fn flags() -> MemFlagsData {
@@ -66,25 +66,26 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
 
 impl Cx<'_, '_> {
     /// The value of a machine expression.
-    pub fn expr(&mut self, e: &Tree) -> R<Value> {
-        let items = match e {
-            Tree::Int(n) => return Ok(self.iconst(*n)),
-            Tree::Sym(s) => return self.var(s).map_or_else(|| self.atom(e), Ok),
-            Tree::List(items) => items,
-            other => return Err(format!("{}: not an expression: {other:?}", self.op)),
+    pub fn expr(&mut self, e: Ref) -> R<Value> {
+        let p = self.prog;
+        let items = match (p.b.atom(e), p.b.sym(e)) {
+            (Atom::Int(n), _) => return Ok(self.iconst(n)),
+            (_, Some(s)) => return self.var(s).map_or_else(|| self.atom(e), Ok),
+            (Atom::Node(_), _) => p.list(e)?,
+            _ => return Err(format!("{}: not an expression: {}", self.op, p.text(e))),
         };
-        let head = sym(&items[0])?;
+        let head = p.sym(items[0])?;
         match head {
             "prim" => self.operand(e),
-            "let" => self.let_in(&items[1], |c| c.expr(&items[2])),
+            "let" => self.let_in(items[1], |c| c.expr(items[2])),
             "if" => self.choose(&items[1..]),
-            "seq" => items[1..].iter().try_fold(self.iconst(0), |_, x| self.expr(x)),
+            "seq" => items[1..].iter().try_fold(self.iconst(0), |_, &x| self.expr(x)),
             "select" => {
-                let (c, x, y) = (self.expr(&items[1])?, self.expr(&items[2])?, self.expr(&items[3])?);
+                let (c, x, y) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
                 Ok(self.b.ins().select(c, x, y))
             }
             "store" => {
-                let (a, v) = (self.expr(&items[1])?, self.expr(&items[2])?);
+                let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
                 self.b.ins().store(flags(), v, a, 0);
                 Ok(v)
             }
@@ -94,8 +95,8 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn machine(&mut self, head: &str, args: &[Tree]) -> R<Value> {
-        let vals = args.iter().map(|a| self.expr(a)).collect::<R<Vec<_>>>()?;
+    fn machine(&mut self, head: &str, args: &[Ref]) -> R<Value> {
+        let vals = args.iter().map(|&a| self.expr(a)).collect::<R<Vec<_>>>()?;
         if let Some(f) = binary(head) {
             return Ok(f(self, vals[0], vals[1]));
         }
@@ -112,9 +113,9 @@ impl Cx<'_, '_> {
     }
 
     /// `(offset-of TYPE FIELD)` or `(size-of TYPE)`: the host's value for it.
-    fn konst_of(&mut self, e: &Tree) -> R<Value> {
-        let items = list(e)?;
-        let key = items.iter().map(sym).collect::<R<Vec<_>>>()?.join(" ");
+    fn konst_of(&mut self, e: Ref) -> R<Value> {
+        let p = self.prog;
+        let key = p.list(e)?.iter().map(|&i| p.sym(i)).collect::<R<Vec<_>>>()?.join(" ");
         let v = self.host.konst(&key).ok_or(format!("{}: the host has no {key}", self.op))?;
         Ok(self.iconst(v as i64))
     }
@@ -125,21 +126,22 @@ impl Cx<'_, '_> {
     }
 
     /// `body` with `(NAME EXPR)` bound.
-    pub fn let_in<T>(&mut self, binding: &Tree, body: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let b = list(binding)?;
-        let v = self.expr(&b[1])?;
-        self.vars.push((sym(&b[0])?.to_string(), v));
+    pub fn let_in<T>(&mut self, binding: Ref, body: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let p = self.prog;
+        let b = p.list(binding)?;
+        let v = self.expr(b[1])?;
+        self.vars.push((p.sym(b[0])?.to_string(), v));
         let r = body(self);
         self.vars.pop();
         r
     }
 
     /// `(if C A B)` as a value: a branch to two blocks that join with the chosen value.
-    fn choose(&mut self, items: &[Tree]) -> R<Value> {
-        let c = self.expr(&items[0])?;
+    fn choose(&mut self, items: &[Ref]) -> R<Value> {
+        let c = self.expr(items[0])?;
         let (then, other, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         self.b.ins().brif(c, then, &[], other, &[]);
-        for (block, arm) in [(then, &items[1]), (other, &items[2])] {
+        for (block, arm) in [(then, items[1]), (other, items[2])] {
             self.b.switch_to_block(block);
             let v = self.expr(arm)?;
             if self.b.block_params(join).is_empty() {

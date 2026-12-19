@@ -1,7 +1,9 @@
 //! `qc_ops!("qc/ops/prims.qc", "qc/ops/math.qc", ...)`: the interpreter's handlers printed from
 //! their QuenchCode Block definitions. The program is data:
 //!
-//! - `(defprim NAME KIND RUST-FUNCTION COST)`: a primitive block, the leaf every op is composed of;
+//! - `(defprim NAME KIND RUST-FUNCTION COST [BODY])`: a primitive block, the leaf every op is
+//!   composed of, with the machine body `qc/unfold-prims.qc` unfolds (the Cranelift printer);
+//! - `(defword (NAME PARAM...) EXPR)`: a machine word a prim body uses;
 //! - `(defblock (NAME PARAM...) BLOCK)`: a named Block, inlined by `(call NAME ARG...)`;
 //! - `(defop (FAMILY PARAM...) BLOCK (OP ARG...)...)`: one op per row, its PARAMs bound to the
 //!   row's ARGs (a family without rows is the op FAMILY itself). A row `OP:FACT` is a variant: the
@@ -10,9 +12,10 @@
 //!
 //! It expands to `h_<Op>` per op (and its `#[cold]` slow handlers, `block.rs`), `handler(op)`,
 //! `specialized(op, fact)` (a variant's handler), `operands(op)` (the cell layout each op's operand leaves imply) and `PRIMS` (name, cost). Built as
-//! token trees from the shared reader's `Tree`s; no Rust text is printed or parsed.
+//! token trees from the shared reader's Blocks; no Rust text is printed or parsed.
 
 mod block;
+mod leaf;
 pub mod model;
 pub mod native;
 mod shim;
@@ -21,12 +24,12 @@ use std::collections::BTreeSet;
 
 use proc_macro::{Literal, TokenStream};
 
+use crate::block::{Blocks, Ref};
 use crate::emit::R;
 use crate::reader::read_all;
 use crate::tokens::{T, t};
-use crate::tree::Tree;
 
-pub use model::{Kind, Program, list, sym};
+pub use model::{Kind, Program};
 
 /// The ops' definitions, read by both stages (the handlers and natively compiled QuenchCode).
 pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math.qc", "qc/ops/cmp.qc", "qc/ops/table.qc", "qc/ops/call.qc", "qc/ops/loops.qc"];
@@ -35,23 +38,24 @@ pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math
 /// expansion: it is rebuilt when one changes).
 pub fn load(name: &str) -> R<(Program, T)> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_ops!: CARGO_MANIFEST_DIR is not set")?;
-    let (mut forms, mut texts) = (Vec::new(), Vec::new());
+    let (mut b, mut forms, mut texts) = (Blocks::default(), Vec::new(), Vec::new());
     for path in SOURCES {
         let full = std::path::Path::new(&root).join(path);
         let src = std::fs::read(&full).map_err(|e| format!("qc_ops!: {}: {e}", full.display()))?;
-        forms.extend(read_all(&src)?);
+        let file = read_all(&mut b, &src)?;
+        forms.extend_from_slice(b.items(file.payload()));
         texts.push(t().id("include_str").p("!").paren(t().lit(Literal::string(&full.display().to_string()))));
     }
     let text = t().id("concat").p("!").paren(t().commas(texts));
     let source = t().id("const").id(name).p(":").p("&").id("str").p("=").add(text).p(";");
-    Ok((Program::read(&forms)?, source))
+    Ok((Program::read(b, &forms)?, source))
 }
 
 pub fn expand() -> R<TokenStream> {
     let (program, source) = load("SOURCE")?;
     let mut out = t().id("pub").paren(t().id("crate")).add(source);
     for (op, body) in &program.ops {
-        out = out.add(block::Printer::new(&program, op).op(body)?);
+        out = out.add(block::Printer::new(&program, op).op(*body)?);
     }
     Ok(out.add(shim::expand(&program)).add(handler_fn(&program)).add(specialized_fn(&program)).add(operands_fn(&program)?).add(costs(&program)).into())
 }
@@ -64,12 +68,12 @@ fn op_match(name: &str, ret: &str, arms: impl Iterator<Item = (String, T)>) -> T
 }
 
 /// The ops, without their variants.
-fn generic(p: &Program) -> impl Iterator<Item = &(String, Tree)> {
+fn generic(p: &Program) -> impl Iterator<Item = &(String, Ref)> {
     p.ops.iter().filter(|(name, _)| !name.contains(':'))
 }
 
 fn handler_fn(p: &Program) -> T {
-    op_match("handler", "Handler", generic(p).map(|(op, _)| (op.clone(), t().id(&block::handler_name(op)))))
+    op_match("handler", "Handler", generic(p).map(|(op, _)| (op.clone(), t().id(&leaf::handler_name(op)))))
 }
 
 /// `specialized(op, fact)`: the handler of `op` specialized to `fact`, if the op has that variant.
@@ -78,7 +82,7 @@ fn specialized_fn(p: &Program) -> T {
     for (name, _) in p.ops.iter().filter(|(name, _)| name.contains(':')) {
         let (op, fact) = name.split_once(':').unwrap_or_default();
         let pat = t().paren(t().path(&["Op", op]).p(",").path(&["Fact", fact]));
-        arms = arms.add(pat).p("=>").id("Some").paren(t().id(&block::handler_name(name))).p(",");
+        arms = arms.add(pat).p("=>").id("Some").paren(t().id(&leaf::handler_name(name))).p(",");
     }
     arms = arms.id("_").p("=>").id("None").p(",");
     let params = t().id("op").p(":").id("Op").p(",").id("fact").p(":").id("Fact");
@@ -92,8 +96,8 @@ fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
     for (op, body) in generic(p) {
         let mut leaves = Vec::new();
-        model::leaves(body, &mut leaves);
-        variant_leaves(p, op, body)?;
+        p.leaves(*body, &mut leaves);
+        variant_leaves(p, op, *body)?;
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
         let field = match konst.first() {
@@ -108,15 +112,15 @@ fn operands_fn(p: &Program) -> R<T> {
 }
 
 /// A variant runs in its op's cells: its operand leaves must be the op's.
-fn variant_leaves(p: &Program, op: &str, body: &Tree) -> R<()> {
-    let kinds = |b: &Tree| {
+fn variant_leaves(p: &Program, op: &str, body: Ref) -> R<()> {
+    let kinds = |b: Ref| {
         let mut l = Vec::new();
-        model::leaves(b, &mut l);
+        p.leaves(b, &mut l);
         l.into_iter().filter(|(k, _)| matches!(k.as_str(), "k" | "j" | "s")).collect::<BTreeSet<_>>()
     };
     let own = kinds(body);
     for (name, v) in p.ops.iter().filter(|(name, _)| name.split(':').next() == Some(op) && name.contains(':')) {
-        if kinds(v) != own {
+        if kinds(*v) != own {
             return Err(format!("qc_ops!: {name}: its cell layout differs from {op}'s"));
         }
     }

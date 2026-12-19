@@ -56,7 +56,7 @@ pub fn expand(p: &Program) -> T {
     }
     let table = fn_returning("table", vec_of(t().id("Shim")), t().id("vec").p("!").bracket(t().commas(rows)));
     let mut names = Vec::new();
-    p.ops.iter().map(|(_, b)| b).chain(&p.bodies).for_each(|b| model::consts(b, &mut names));
+    p.ops.iter().map(|&(_, b)| b).chain(p.bodies.iter().copied()).for_each(|b| p.consts(b, &mut names));
     names.sort();
     names.dedup();
     let consts = names.iter().map(|c| t().paren(t().lit(Literal::string(&c.key())).p(",").add(const_value(c)).id("as").id("u64")));

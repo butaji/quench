@@ -10,7 +10,7 @@ pub mod prof;
 pub mod site;
 
 mod api;
-mod build;
+mod blocks;
 mod arith;
 mod error;
 mod frame;
@@ -72,7 +72,9 @@ names! {
 /// pages are committed as they are touched.
 pub const STACK_SLOTS: usize = 1_000_000;
 /// Call frames (Lua and boundary) the VM holds.
-pub const FRAMES: usize = 200_000;
+/// The frame reservation: every frame there can be. A Lua frame's base is above its caller's, inside
+/// the stack; the frames Rust pushes are bounded by the nesting limit; and the base level.
+pub const FRAMES: usize = STACK_SLOTS + MAX_NESTED as usize + 2;
 /// Nested Rust-level calls (natives calling back into Lua, metamethods) allowed (LUAI_MAXCCALLS).
 pub const MAX_NESTED: u32 = 200;
 /// Output buffered before it is written.
@@ -91,7 +93,6 @@ pub struct Vm {
     /// Above this no slot has been written since the last collection.
     pub(crate) hwm: *mut Value,
     pub(crate) cis: *mut Ci,
-    pub(crate) ci_end: *mut Ci,
     pub(crate) globals: *mut Table,
     pub(crate) string_meta: *mut Table,
     /// Open upvalues, by ascending stack slot.
@@ -110,6 +111,10 @@ pub struct Vm {
     /// One function value per native (`Vm::native`): a native's identity is its Rust function.
     pub(crate) natives: std::collections::HashMap<usize, Value>,
     pub(crate) out: Vec<u8>,
+    /// The Block store the front ends parse into; QuenchCode reads it as `TAG_BLOCK` values.
+    pub blocks: crate::block::Blocks,
+    /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
+    pub(crate) block_strs: Vec<Value>,
 }
 
 fn reserve<T>(n: usize) -> *mut T {
@@ -127,7 +132,7 @@ impl Vm {
         let globals = heap.table(0, 0);
         let (stack, cis) = (reserve::<Value>(STACK_SLOTS), reserve::<Ci>(FRAMES));
         // SAFETY: both reservations have these lengths.
-        let (stack_end, ci_end) = unsafe { (stack.add(STACK_SLOTS), cis.add(FRAMES)) };
+        let stack_end = unsafe { stack.add(STACK_SLOTS) };
         let vm = Vm {
             ci: cis,
             mtop: stack,
@@ -137,7 +142,6 @@ impl Vm {
             stack_end,
             hwm: stack,
             cis,
-            ci_end,
             globals,
             string_meta: std::ptr::null_mut(),
             open: Vec::new(),
@@ -150,9 +154,12 @@ impl Vm {
             names,
             natives: std::collections::HashMap::new(),
             out: Vec::with_capacity(OUT_BUFFER),
+            blocks: crate::block::Blocks::default(),
+            block_strs: Vec::new(),
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;
+        vm.adopt_syms();
         crate::lib::open_all(&mut vm);
         vm
     }

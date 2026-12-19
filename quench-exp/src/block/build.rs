@@ -1,0 +1,69 @@
+//! Building Blocks: atoms become `Ref`s, items wait on the build stack, and a node takes the
+//! items pushed since its base.
+
+use super::{Blocks, INLINE_MAX, INLINE_MIN, KIND_BITS, Kind, Mark, Ref};
+
+impl Blocks {
+    pub fn int(&mut self, i: i64) -> Ref {
+        if (INLINE_MIN..=INLINE_MAX).contains(&i) {
+            return Ref::of(Kind::Int, i as u32 & (u32::MAX >> KIND_BITS));
+        }
+        self.wide_ref(Kind::Wide, i as u64)
+    }
+    pub fn float(&mut self, f: f64) -> Ref {
+        self.wide_ref(Kind::Float, f.to_bits())
+    }
+    fn wide_ref(&mut self, kind: Kind, bits: u64) -> Ref {
+        self.wide.push(bits);
+        Ref::of(kind, self.wide.len() as u32 - 1)
+    }
+    pub fn symbol(&mut self, b: &[u8]) -> Ref {
+        Ref::of(Kind::Sym, self.syms.intern(b))
+    }
+    pub fn string(&mut self, b: &[u8]) -> Ref {
+        Ref::of(Kind::Str, self.syms.intern(b))
+    }
+
+    /// Pushes an item of the node being built.
+    #[inline]
+    pub fn push(&mut self, r: Ref) {
+        self.stack.push(r);
+    }
+    /// Where the items of a node started now begin.
+    #[inline]
+    pub fn base(&self) -> usize {
+        self.stack.len()
+    }
+    /// The node of the items pushed since `base`.
+    pub fn close(&mut self, base: usize) -> Ref {
+        self.items.extend_from_slice(&self.stack[base..]);
+        self.stack.truncate(base);
+        self.finish()
+    }
+    /// The node `head` over the children pushed since `base`.
+    pub fn node(&mut self, head: Ref, base: usize) -> Ref {
+        self.items.push(head);
+        self.close(base)
+    }
+    /// The node of `items`.
+    pub fn node_of(&mut self, items: &[Ref]) -> Ref {
+        self.items.extend_from_slice(items);
+        self.finish()
+    }
+    fn finish(&mut self) -> Ref {
+        let n = self.spans.len() - 1;
+        self.spans.push(self.items.len() as u32);
+        Ref::of(Kind::Node, n as u32)
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark { nodes: self.spans.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len() }
+    }
+    /// Drops every node, wide atom and pending item made after `m`; symbols stay interned.
+    pub fn truncate(&mut self, m: Mark) {
+        self.spans.truncate(m.nodes);
+        self.items.truncate(m.items);
+        self.wide.truncate(m.wide);
+        self.stack.truncate(m.stack);
+    }
+}

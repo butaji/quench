@@ -16,8 +16,8 @@ use cranelift_module::{FuncId, Linkage, Module};
 use crate::R;
 use crate::cx::Cx;
 use crate::host::Host;
-use crate::model::{Program, leaves};
-use crate::tree::Tree;
+use crate::block::Ref;
+use crate::model::Program;
 
 /// Parameters of a handler: vm, pc, base.
 pub const HANDLER_PARAMS: usize = 3;
@@ -30,9 +30,9 @@ struct Cell {
     konst_at: usize,
 }
 
-fn cell(host: &Host, body: &Tree) -> Cell {
+fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
     let mut ls = Vec::new();
-    leaves(body, &mut ls);
+    prog.leaves(body, &mut ls);
     let has = |k: &str| usize::from(ls.iter().any(|(kind, _)| kind == k));
     let (head, site_words) = (host.layout.head, host.layout.site_words);
     let (jumps, konst, cached) = (has("j"), has("k"), has("s"));
@@ -81,14 +81,14 @@ impl Jit {
     }
 
     /// One handler, then the cold handlers it names (and theirs).
-    fn op(&mut self, host: &Host, prog: &Program, op: &str, body: &Tree, words: usize) -> R<FuncId> {
-        let c = cell(host, body);
+    fn op(&mut self, host: &Host, prog: &Program, op: &str, body: Ref, words: usize) -> R<FuncId> {
+        let c = cell(host, prog, body);
         if c.words != words {
             return Err(format!("cell of {words} words in the host, {} in the Blocks (a layout edit needs a rebuild)", c.words));
         }
         let entry = self.declare(op)?;
         let mut declared: Declared = vec![(op.to_string(), entry)];
-        let mut work = vec![(op.to_string(), body.clone())];
+        let mut work = vec![(op.to_string(), vec![body])];
         while let Some((name, body)) = work.pop() {
             work.extend(self.function(host, prog, op, &name, &body, &c, &mut declared)?);
         }
@@ -102,7 +102,7 @@ impl Jit {
 
     /// Prints one function; returns the `rt` Blocks it named.
     #[allow(clippy::too_many_arguments)]
-    fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &Tree, c: &Cell, declared: &mut Declared) -> R<Vec<(String, Tree)>> {
+    fn function(&mut self, host: &Host, prog: &Program, op: &str, name: &str, body: &[Ref], c: &Cell, declared: &mut Declared) -> R<Vec<(String, Vec<Ref>)>> {
         let id = declared.iter().find(|(n, _)| n == name).map(|(_, id)| *id).ok_or("undeclared function")?;
         let mut ctx = Context::new();
         ctx.func.signature = handler_sig(&self.module, HANDLER_PARAMS);
@@ -114,7 +114,7 @@ impl Jit {
         let [vm, pc, base] = b.block_params(entry)[..] else { return Err("handler parameters".into()) };
         let handler_sig = b.import_signature(handler_sig(&self.module, HANDLER_PARAMS));
         let mut cx = Cx { b, host, prog, op, words: c.words, konst_at: c.konst_at, vm, pc, base, slot: None, temps: HashMap::new(), vars: Vec::new(), proved: Vec::new(), module: &mut self.module, colds: Vec::new(), declared, sigs: HashMap::new(), handler_sig };
-        let flow = cx.block(body, false)?;
+        let flow = cx.seq(body, false)?;
         if !flow.ends {
             let next = cx.cell_addr(c.words);
             cx.dispatch(next, base);
