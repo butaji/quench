@@ -5,7 +5,7 @@
 //! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
@@ -37,18 +37,28 @@ static TRAMPS: OnceLock<(EnterFn, usize, usize)> = OnceLock::new();
 /// `install` (dev) and by `adopt` of a run that allows machine code (the default; `--no-jit` is off).
 static TIERED: AtomicBool = AtomicBool::new(false);
 
-/// What regions are printed from: the host and the program the handlers were compiled from, and
-/// each compiled handler's name by its address. Built by `install`, or on the first tier-up
-/// (`source`) from the op Blocks this binary carries.
+/// What regions are printed from: the host and the program the handlers were compiled from. Built
+/// by `install`, or by the compiling thread for its first job (`source`) from the op Blocks this
+/// binary carries.
 struct Source {
     host: Host,
     prog: Program,
-    names: HashMap<usize, String>,
 }
 
-/// The source regions are printed from, built once: by `install`, or on the first tier-up. Its
-/// unfolding runs a VM of its own, so the build runs with tiering off (that VM's functions are not
-/// regions to make).
+/// Each handler's name by its address (`names`), for the cells a region prints.
+static BY_ADDR: OnceLock<HashMap<usize, String>> = OnceLock::new();
+
+thread_local! {
+    /// Set on the compiling thread: the functions of the VM its source build runs are not regions
+    /// to make.
+    static COMPILING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The handler word of a tier-up stub: `ql_tier_c` over compiled handlers, `ql_tier_n` over the
+/// interpreter's own; 0 while functions get none.
+static TIER_STUB: AtomicUsize = AtomicUsize::new(0);
+
+/// The source regions are printed from, built once: by `install`, or by the compiling thread.
 static SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
 
 /// The op Blocks this binary carries (`qc_ops!`'s source), and the unfolding of their prims, which
@@ -125,12 +135,6 @@ struct Job {
     cells: Vec<RegionCell>,
 }
 
-/// The compiled regions not placed yet: function, job number, entry (None: it did not print).
-static DONE: Mutex<Vec<(usize, u64, Option<usize>)>> = Mutex::new(Vec::new());
-
-/// Whether `DONE` may hold a region: a stub of a compiling function looks no further until then.
-static ANY_DONE: AtomicBool = AtomicBool::new(false);
-
 /// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
@@ -143,13 +147,17 @@ fn submit(job: Job) {
             .stack_size(64 << 20)
             .spawn(move || {
                 crate::image::alloc::side_thread();
+                COMPILING.set(true);
                 for job in rx {
-                    let entry = SOURCE
-                        .get()
-                        .and_then(|s| s.as_ref().ok())
-                        .and_then(|src| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok());
-                    DONE.lock().unwrap_or_else(|e| e.into_inner()).push((job.func, job.id, entry));
-                    ANY_DONE.store(true, Ordering::Release);
+                    let entry = source().and_then(|src| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok());
+                    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+                    // A job whose function was freed or asked again since is dropped.
+                    if let Some(t) = guard.as_mut()
+                        && t.jobs.get(&job.func).is_some_and(|j| j.0 == job.id)
+                        && let Some((_, words)) = t.jobs.remove(&job.func)
+                    {
+                        place(t, job.func, entry, &words);
+                    }
                 }
             })
             .expect("the region compiling thread");
@@ -163,16 +171,63 @@ static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
 
 pub type EnterFn = extern "C" fn(&mut Vm, *const u64, *mut Value) -> Status;
 
+/// The tier-up stub over the interpreter's own handlers: `ql_tier_c` in their convention.
+extern "rust-preserve-none" fn ql_tier_n(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status {
+    let h = ql_tier_up(vm, pc);
+    // SAFETY: `ql_tier_up` returns a handler of the interpreter's convention for the cell `pc`.
+    let h = unsafe { std::mem::transmute::<usize, super::run::Handler>(h) };
+    become h(vm, pc, base)
+}
+
+// The region's way out to a cell running the interpreter's own handlers (`Host::bridge`): called
+// in the tail convention (vm, pc, base in rdi, rsi, rdx), it moves them to r12, r13, r14 and jumps
+// to the cell's first word.
+#[cfg(target_arch = "x86_64")]
+std::arch::global_asm!(
+    ".globl ql_bridge",
+    ".p2align 4",
+    "ql_bridge:",
+    "mov r12, rdi",
+    "mov r13, rsi",
+    "mov r14, rdx",
+    "jmp qword ptr [rsi]",
+);
+
+#[cfg(target_arch = "x86_64")]
+unsafe extern "C" {
+    fn ql_bridge();
+}
+
+/// Runs the interpreter's own handlers with tier-up stubs: hot functions become regions entered
+/// through gates and left through `ql_bridge`. Call before the first `Vm::new`, when no compiled
+/// handlers are installed. False where there is no bridge (not x86-64).
+pub fn tier_native() -> bool {
+    if !cfg!(target_arch = "x86_64") || BODIES.get().is_some() {
+        return false;
+    }
+    TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
+    TIERED.store(true, Ordering::Relaxed);
+    true
+}
+
+/// The bridge's address when the cells run the interpreter's own handlers.
+fn bridge() -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if BODIES.get().is_none() {
+        return Some(ql_bridge as *const () as usize);
+    }
+    None
+}
+
 /// The C side of `ql_stub_c`.
 extern "C" fn ql_stub_translate(vm: &mut Vm, pc: *const u64) -> *const u64 {
     // SAFETY: `ql_stub_c` runs only as a stub cell's handler, for the call being made.
     unsafe { super::fun::translated(vm, pc) }
 }
 
-/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc` and returns the handler to
-/// run: the one the cell replaced while its function is cold or its region compiles, the region's
-/// once placed. At `HOT` the function's cells go to the compiling thread; a later entry places the
-/// region it finished.
+/// The C side of `ql_tier_c`: counts the entry at the stub cell `pc` and returns the handler the
+/// cell replaced. At `HOT` the function's cells go to the compiling thread and its stubs come out,
+/// so it runs at the interpreter's pace until that thread places its region.
 extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
     let at = pc as usize;
     let (saved, func) = {
@@ -183,21 +238,13 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
         if stub.count < HOT {
             return stub.saved;
         }
-        let (saved, func) = (stub.saved, stub.func);
-        if t.jobs.contains_key(&func) {
-            if !ANY_DONE.load(Ordering::Acquire) {
-                return saved;
-            }
-            return finished(t, func).unwrap_or(saved);
-        }
-        (saved, func)
+        (stub.saved, stub.func)
     };
-    // Built outside the tables' lock: building it drops Funs, which retire their records.
-    let src = source();
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
     let t = guard.get_or_insert_with(Tiers::default);
-    match src.and_then(|src| snapshot(t, func, src)) {
+    match snapshot(t, func, BY_ADDR.get_or_init(names)) {
         Some((cells, words)) => {
+            unstub(t, func);
             let id = t.next_job;
             t.next_job += 1;
             t.jobs.insert(func, (id, words));
@@ -209,7 +256,7 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
 }
 
 /// The cells of the function at `func` as a region prints them, and each one's handler word.
-fn snapshot(t: &Tiers, func: usize, src: &Source) -> Option<(Vec<RegionCell>, Vec<usize>)> {
+fn snapshot(t: &Tiers, func: usize, names: &HashMap<usize, String>) -> Option<(Vec<RegionCell>, Vec<usize>)> {
     let f = t.funcs.get(&func)?;
     let mut words = Vec::new();
     let cells = f
@@ -222,79 +269,68 @@ fn snapshot(t: &Tiers, func: usize, src: &Source) -> Option<(Vec<RegionCell>, Ve
             let image: Box<[u64]> = unsafe { std::slice::from_raw_parts(addr as *const u64, n) }.into();
             let word = t.stubs.get(&addr).map_or(image[0] as usize, |s| s.saved);
             words.push(word);
-            Some(RegionCell { addr, op: src.names.get(&word)?.clone(), words: n, image })
+            Some(RegionCell { addr, op: names.get(&word)?.clone(), words: n, image })
         })
         .collect::<Option<Vec<_>>>()?;
     Some((cells, words))
 }
 
-/// The region of `func` its job finished, placed (`place`) with the handler words its cells were
-/// printed with.
-fn finished(t: &mut Tiers, func: usize) -> Option<usize> {
-    let id = t.jobs.get(&func)?.0;
-    let entry = {
-        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
-        let i = done.iter().position(|&(f, j, _)| f == func && j == id)?;
-        let entry = done.swap_remove(i).2;
-        if done.is_empty() {
-            ANY_DONE.store(false, Ordering::Relaxed);
+/// Puts back the handler words of the stub cells of the function at `func`.
+fn unstub(t: &mut Tiers, func: usize) {
+    let Some(f) = t.funcs.get(&func) else { return };
+    for a in &f.stubs {
+        if let Some(s) = t.stubs.remove(a) {
+            // SAFETY: a cell of the function's code, alive with its `Fun`; its first word.
+            unsafe { *(*a as *mut u64) = s.saved as u64 };
         }
-        entry
-    };
-    let (_, words) = t.jobs.remove(&func)?;
-    place(t, func, entry, &words)
+    }
 }
 
-/// The source regions are printed from, built on the first tier-up unless `install` set it.
+/// The source regions are printed from, built for the compiling thread's first job unless
+/// `install` set it.
 fn source() -> Option<&'static Source> {
-    SOURCE
-        .get_or_init(|| {
-            let tiered = TIERED.swap(false, Ordering::Relaxed);
-            let built = build_source();
-            TIERED.store(tiered, Ordering::Relaxed);
-            built
-        })
-        .as_ref()
-        .ok()
+    SOURCE.get_or_init(build_source).as_ref().ok()
 }
 
 fn build_source() -> Result<Source, String> {
     let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok(Source::new(host(None)?, prog))
-}
-
-impl Source {
-    fn new(host: Host, prog: Program) -> Source {
-        Source { host, prog, names: names() }
-    }
+    Ok(Source { host: host(None, bridge())?, prog })
 }
 
 /// Each installed handler's name by its address.
 fn names() -> HashMap<usize, String> {
-    let Some(bodies) = BODIES.get() else { return HashMap::new() };
+    let bodies = BODIES.get().cloned().unwrap_or_else(release_table);
     handler_list().into_iter().map(|(i, name, _)| (bodies[i], name)).collect()
 }
 
+/// The interpreter's own handlers as `table` lays them out.
+fn release_table() -> Vec<usize> {
+    let ops = super::run::HANDLERS.iter().map(|&h| h as usize);
+    let vars = variants().into_iter().map(|(op, f)| specialized(op, f).map_or(0, |h| h as usize));
+    table(ops.chain(vars))
+}
+
 /// Points the cells of the function at `func` at its region `entry`, or, when it did not print,
-/// puts the cells' handlers back; its stubs and record go. A cell whose handler word changed since
-/// the region printed it (`printed`: each cell's word then) keeps the new word: the region enters
-/// a revertible cell only through its word, and a cell it jumps to was printed generic or with a
-/// fact the change only adds to (an inline cache's variant). Returns the entry.
+/// leaves them their handlers (a stub cell gets its handler back); its record goes. The compiling
+/// thread places while the program runs: a cell's word becomes the entry only if it is still the
+/// word the region printed (`printed`), in one compare-and-swap, so a word the running thread
+/// changed meanwhile stays: the region enters a revertible cell only through its word, and a cell
+/// it jumps to was printed generic or with a fact the change only adds to (an inline cache's
+/// variant). Returns the entry.
 fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) -> Option<usize> {
     let f = t.funcs.remove(&func)?;
     let cells = f.starts.iter().take(f.starts.len() - 1).map(|w| func + *w as usize * size_of::<u64>());
     for (i, addr) in cells.enumerate() {
-        let word = t.stubs.remove(&addr).map_or_else(
-            // SAFETY: a cell of the function's code, alive with its `Fun`.
-            || unsafe { *(addr as *const u64) } as usize,
-            |s| s.saved,
-        );
-        let to = match entry {
-            Some(e) if printed.get(i) == Some(&word) => e,
-            _ => word,
-        };
-        // SAFETY: as above; a cell's first word.
-        unsafe { *(addr as *mut u64) = to as u64 };
+        if let Some(s) = t.stubs.remove(&addr) {
+            // SAFETY: a cell of the function's code, alive with its `Fun`; its first word.
+            unsafe { *(addr as *mut u64) = s.saved as u64 };
+            continue;
+        }
+        if let (Some(e), Some(&w)) = (entry, printed.get(i)) {
+            // SAFETY: as above; an aligned word the running thread writes only whole.
+            let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
+            let _ = word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed);
+        }
     }
     entry
 }
@@ -305,7 +341,7 @@ fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) ->
 /// `c` is a live translated cell.
 pub unsafe fn restub(c: *mut u64, h: u64) -> bool {
     // SAFETY: as this function's contract.
-    if TRAMPS.get().is_none_or(|t| unsafe { *c } as usize != t.2) {
+    if unsafe { *c } as usize != TIER_STUB.load(Ordering::Relaxed) {
         return false;
     }
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -355,7 +391,7 @@ fn handlers() -> Vec<(String, usize)> {
 
 /// The host's description for the printer. With a `resolve` over a binary's symbols (the
 /// bootstrap's), the shims are the addresses it has them at; without, this process's.
-fn host(resolve: Resolver<'_>) -> Result<Host, String> {
+fn host(resolve: Resolver<'_>, bridge: Option<usize>) -> Result<Host, String> {
     let at = |symbol: &str, here: usize| match resolve {
         None => Ok(here),
         Some(r) => r(symbol).ok_or_else(|| format!("the binary has no symbol {symbol}")),
@@ -367,6 +403,7 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
         handlers: handlers(),
         shims,
         callbacks: [callback("ql_stub_translate", ql_stub_translate as *const () as usize)?, callback("ql_tier_up", ql_tier_up as *const () as usize)?],
+        bridge,
         consts: shims::consts(),
         layout: Layout {
             head: HEAD,
@@ -387,12 +424,13 @@ fn host(resolve: Resolver<'_>) -> Result<Host, String> {
 /// Call before the first `Vm::new`: cells translated earlier keep the handlers they got. Returns
 /// the number of handlers.
 pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
-    let (host, prog) = (host(None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
+    let (host, prog) = (host(None, None)?, unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?);
     let image = crate::clif::compile(&host, &prog)?;
     let n = image.bodies.len();
     set_compiled(image.bodies.iter().copied(), image.trampolines)?;
-    SOURCE.set(Ok(Source::new(host, prog))).map_err(|_| "handlers already installed")?;
+    SOURCE.set(Ok(Source { host, prog })).map_err(|_| "handlers already installed")?;
     TIERED.store(true, Ordering::Relaxed);
+    TIER_STUB.store(tramps().2, Ordering::Relaxed);
     std::mem::forget(image);
     Ok(n)
 }
@@ -402,7 +440,7 @@ pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
 /// goes in its place. Runs once the handlers are installed; nothing is compiled until the function
 /// is hot (`ql_tier_up`).
 pub fn mark_function(code: &mut [u64], starts: &[u32]) {
-    if !TIERED.load(Ordering::Relaxed) {
+    if !TIERED.load(Ordering::Relaxed) || COMPILING.get() {
         return;
     }
     let base = code.as_ptr() as usize;
@@ -417,7 +455,7 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
     }
     heads.sort_unstable();
     heads.dedup();
-    let stub = tramps().2;
+    let stub = TIER_STUB.load(Ordering::Relaxed);
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
     let t = guard.get_or_insert_with(Tiers::default);
     for &h in &heads {
@@ -443,7 +481,7 @@ pub fn forget(code: &[u64]) {
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
 /// shims at the addresses `resolve` finds in the binary the image will run in.
 pub fn emit(sources: &[Vec<u8>], base: usize, resolve: Resolver<'_>) -> Result<Vec<u8>, String> {
-    crate::clif::emit(&host(resolve)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
+    crate::clif::emit(&host(resolve, None)?, &unfolded(sources, &crate::qc::algebra::source(UNFOLD)?)?, base)
 }
 
 /// Installs the handlers and trampolines of the image mapped at `base`. Call before the first
@@ -458,6 +496,9 @@ pub unsafe fn adopt(base: usize, tiers: bool) -> Result<usize, String> {
     let (offsets, tramps) = unsafe { crate::clif::image_offsets(base, n)? };
     set_compiled(offsets.into_iter().map(|at| base + at), tramps.map(|at| base + at))?;
     TIERED.store(tiers, Ordering::Relaxed);
+    if tiers {
+        TIER_STUB.store(self::tramps().2, Ordering::Relaxed);
+    }
     Ok(n)
 }
 
@@ -483,9 +524,6 @@ fn unfolded(sources: &[Vec<u8>], unfold: &str) -> Result<Program, String> {
             let b = to_value(vm, &prog, prog.ops[i].1);
             let r = crate::qc::mix::call(vm, "unfold-op", &[defs, b]).map_err(|e| format!("unfold: {}: {e}", prog.ops[i].0))?;
             prog.ops[i].1 = to_block(vm, &mut prog, r)?;
-            if std::env::var_os("QX_UNFOLD_DUMP").is_some() {
-                eprintln!("{}: {}", prog.ops[i].0, prog.text(prog.ops[i].1));
-            }
         }
         Ok::<(), String>(())
     })?;

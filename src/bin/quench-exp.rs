@@ -132,9 +132,9 @@ fn clif_image(sources: &[Vec<u8>], base: usize) -> Result<(usize, Vec<u8>), Stri
 }
 
 /// The `--no-jit` flags before the script: whether the run may generate machine code (the default),
-/// and the arguments after them. `--no-jit` makes an image's run generate none: its handlers are the
-/// ones it carries, and no function is tiered into a region. Plain quench-exp runs the compiler's
-/// own handlers and generates no machine code, so the flag changes nothing there.
+/// and the arguments after them. `--no-jit` makes a run generate none: an image's runs on the
+/// handlers it carries, plain quench-exp's on the interpreter's own, and no function is tiered into
+/// a region.
 fn jit_flag(args: Vec<&[u8]>) -> (bool, Vec<&[u8]>) {
     let flags = args.iter().take_while(|a| **a == NO_JIT.as_bytes()).count();
     (flags == 0, args[flags..].to_vec())
@@ -161,7 +161,14 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     unsafe { signal(SIGPIPE, SIG_IGN) };
     let r = match args.split_first() {
         Some((flag, rest)) if *flag == image::IMAGE_FLAG.as_bytes() => build_image(rest),
-        _ => run(image, &args),
+        _ => {
+            // Without an image the interpreter's own handlers run; hot functions become regions.
+            #[cfg(feature = "clif")]
+            if jit && image.is_none() {
+                ql::vm::clif::tier_native();
+            }
+            run(image, &args)
+        }
     };
     r.map_or_else(|e| fail(&e), |()| SUCCESS)
 }

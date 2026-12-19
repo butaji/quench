@@ -94,7 +94,8 @@ impl Jit {
     /// callbacks bound as direct symbols.
     pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, host: &Host) -> R<Jit> {
         let owned: Vec<(String, usize)> = host.shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
-        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).chain(host.callbacks).collect();
+        let bridge = host.bridge.map(|a| ("ql_bridge", a));
+        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).chain(host.callbacks).chain(bridge).collect();
         Ok(Jit {
             module: make_jit_module(provider, &refs)?,
             ctx: Context::new(),
