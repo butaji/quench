@@ -16,6 +16,8 @@
 ;   ("Look" "la"|"nla"|"lb"|"nlb" body)
 
 (define ES-RE-AST (table))
+(define ES-RE-FLAGS (table))
+(define ES-RE-FLAGS-STR (table))
 
 ; ---- character helpers ----
 
@@ -34,7 +36,10 @@
       (= c 95)))
 
 (define (re-is-ws c)
-  (or (= c 32) (= c 9) (= c 10) (= c 13) (= c 11) (= c 12) (= c 160) (= c 65279)))
+  (or (= c 32) (= c 9) (= c 10) (= c 13) (= c 11) (= c 12) (= c 160) (= c 65279)
+      (= c 5760)
+      (and (>= c 8192) (<= c 8202))
+      (= c 8232) (= c 8233) (= c 8239) (= c 8287) (= c 12288)))
 
 (define (re-is-lineterm c)
   (or (= c 10) (= c 13) (= c 8232) (= c 8233)))
@@ -71,6 +76,11 @@
     (rawset t "n" n)
     t))
 
+(define ES-RE-CAPS-0 (re-caps-empty 0))
+
+(define (re-caps-for n)
+  (if (= n 0) ES-RE-CAPS-0 (re-caps-empty n)))
+
 (define (re-caps-copy src)
   (let ((dst (table)) (n (rawget src "n")))
     (rawset dst "n" n)
@@ -90,6 +100,58 @@
         (rawset c (- (* idx 2) 1) s)
         (rawset c (* idx 2) e)
         c)))
+
+(define (re-caps-has-any-in node caps)
+  (let ((tag (get node 1)))
+    (cond ((= tag "Group")
+           (let ((idx (get node 2)))
+             (if (and (> idx 0) (not (es-nil? (rawget caps (- (* idx 2) 1)))))
+                 #t
+                 (re-caps-has-any-in (get node 3) caps))))
+          ((or (= tag "Disj") (= tag "Seq"))
+           (re-caps-has-any-list (get node 2) 1 (len (get node 2)) caps))
+          ((= tag "Quant")
+           (re-caps-has-any-in (get node 5) caps))
+          ((= tag "Look")
+           (re-caps-has-any-in (get node 3) caps))
+          (else #f))))
+
+(define (re-caps-has-any-list xs i n caps)
+  (if (> i n)
+      #f
+      (if (re-caps-has-any-in (get xs i) caps)
+          #t
+          (re-caps-has-any-list xs (+ i 1) n caps))))
+
+(define (re-caps-clear-node! dst node)
+  (let ((tag (get node 1)))
+    (cond ((= tag "Group")
+           (let ((idx (get node 2)))
+             (if (> idx 0)
+                 (do (rawset dst (- (* idx 2) 1) nil)
+                     (rawset dst (* idx 2) nil)))
+             (re-caps-clear-node! dst (get node 3))))
+          ((or (= tag "Disj") (= tag "Seq"))
+           (re-caps-clear-list! dst (get node 2) 1 (len (get node 2))))
+          ((= tag "Quant")
+           (re-caps-clear-node! dst (get node 5)))
+          ((= tag "Look")
+           (re-caps-clear-node! dst (get node 3)))
+          (else nil))))
+
+(define (re-caps-clear-list! dst xs i n)
+  (if (<= i n)
+      (do (re-caps-clear-node! dst (get xs i))
+          (re-caps-clear-list! dst xs (+ i 1) n))))
+
+(define (re-caps-clear-in node caps)
+  (if (= (rawget caps "n") 0)
+      caps
+      (if (re-caps-has-any-in node caps)
+          (let ((c (re-caps-copy caps)))
+            (re-caps-clear-node! c node)
+            c)
+          caps)))
 
 ; ---- CPS backtracking matcher ----
 
@@ -165,8 +227,79 @@
                    ((= k "nla")
                     (let ((r (re-match body subj slen pos fl caps (fn (p c) #t))))
                       (if (es-nil? r) (cont pos caps) nil)))
+                   ((= k "lb")
+                    (let ((flen (re-node-fixed-len body)))
+                      (let ((r (if (>= flen 0)
+                                   (if (>= pos flen)
+                                       (re-match body subj slen (- pos flen) fl caps
+                                         (fn (p c)
+                                           (if (= p pos)
+                                               (let ((box (table))) (rawset box "c" c) box)
+                                               nil)))
+                                       nil)
+                                   (re-lb-try body subj slen pos pos fl caps))))
+                        (if (not (es-nil? r)) (cont pos (rawget r "c")) nil))))
+                   ((= k "nlb")
+                    (let ((flen (re-node-fixed-len body)))
+                      (let ((r (if (>= flen 0)
+                                   (if (>= pos flen)
+                                       (re-match body subj slen (- pos flen) fl caps
+                                         (fn (p c)
+                                           (if (= p pos)
+                                               (let ((box (table))) (rawset box "c" c) box)
+                                               nil)))
+                                       nil)
+                                   (re-lb-try body subj slen pos pos fl caps))))
+                        (if (es-nil? r) (cont pos caps) nil))))
                    (else (cont pos caps)))))
           (else nil))))
+
+(define (re-node-fixed-len node)
+  (let ((tag (get node 1)))
+    (cond ((or (= tag "Char") (= tag "Dot") (= tag "Class")) 1)
+          ((or (= tag "Anchor") (= tag "Look")) 0)
+          ((= tag "Group") (re-node-fixed-len (get node 3)))
+          ((= tag "Seq") (re-seq-fixed-len (get node 2) 1 (len (get node 2)) 0))
+          ((= tag "Disj")
+           (let ((alts (get node 2)))
+             (let ((n (len alts)))
+               (if (= n 0) -1
+                   (let ((first (re-node-fixed-len (get alts 1))))
+                     (if (< first 0) -1
+                         (re-disj-fixed-len alts 2 n first)))))))
+          ((= tag "Quant")
+           (let ((qmin (get node 2)) (qmax (get node 3)))
+             (if (= qmin qmax)
+                 (let ((bl (re-node-fixed-len (get node 5))))
+                   (if (< bl 0) -1 (* qmin bl)))
+                 -1)))
+          (else -1))))
+
+(define (re-seq-fixed-len terms i n acc)
+  (if (> i n)
+      acc
+      (let ((tl (re-node-fixed-len (get terms i))))
+        (if (< tl 0) -1 (re-seq-fixed-len terms (+ i 1) n (+ acc tl))))))
+
+(define (re-disj-fixed-len alts i n expected)
+  (if (> i n)
+      expected
+      (if (= (re-node-fixed-len (get alts i)) expected)
+          (re-disj-fixed-len alts (+ i 1) n expected)
+          -1)))
+
+(define (re-lb-try body subj slen target-pos start fl caps)
+  (js-tick)
+  (if (< start 0)
+      nil
+      (let ((r (re-match body subj slen start fl caps
+                 (fn (p c)
+                   (if (= p target-pos)
+                       (let ((box (table))) (rawset box "c" c) box)
+                       nil)))))
+        (if (not (es-nil? r))
+            r
+            (re-lb-try body subj slen target-pos (- start 1) fl caps)))))
 
 (define (re-slice-eq subj s pos n icase)
   (if (= n 0)
@@ -193,13 +326,13 @@
 (define (re-match-quant qmin qmax greedy body count subj slen pos fl caps cont)
   (js-tick)
   (cond ((< count qmin)
-         (re-match body subj slen pos fl caps
+         (re-match body subj slen pos fl (re-caps-clear-in body caps)
            (fn (pos2 caps2)
              (re-match-quant qmin qmax greedy body (+ count 1) subj slen pos2 fl caps2 cont))))
         ((and (>= qmax 0) (>= count qmax))
          (cont pos caps))
         (greedy
-         (let ((r (re-match body subj slen pos fl caps
+         (let ((r (re-match body subj slen pos fl (re-caps-clear-in body caps)
                     (fn (pos2 caps2)
                       (if (= pos2 pos)
                           nil
@@ -209,7 +342,7 @@
          (let ((r (cont pos caps)))
            (if (not (es-nil? r))
                r
-               (re-match body subj slen pos fl caps
+               (re-match body subj slen pos fl (re-caps-clear-in body caps)
                  (fn (pos2 caps2)
                    (if (= pos2 pos)
                        nil
@@ -227,21 +360,79 @@
     (rawset t "y" (>= (js-str-index-of fl "y" 0) 0))
     t))
 
+(define (re-canonical-flags ft)
+  (.. (if (rawget ft "d") "d" "")
+      (if (rawget ft "g") "g" "")
+      (if (rawget ft "i") "i" "")
+      (if (rawget ft "m") "m" "")
+      (if (rawget ft "s") "s" "")
+      (if (rawget ft "u") "u" "")
+      (if (rawget ft "v") "v" "")
+      (if (rawget ft "y") "y" "")))
+
+(define (re-starts-with-caret node)
+  (let ((tag (get node 1)))
+    (cond ((= tag "Anchor") (= (get node 2) "^"))
+          ((= tag "Seq")
+           (let ((terms (get node 2)))
+             (and (> (len terms) 0) (re-starts-with-caret (get terms 1)))))
+          (else #f))))
+
+(define (re-mk-res s e caps)
+  (let ((res (table)))
+    (rawset res "start" s)
+    (rawset res "end" e)
+    (rawset res "caps" caps)
+    res))
+
+(define (re-scan-char cp icase subj slen pos sticky)
+  (js-tick)
+  (cond ((>= pos slen) nil)
+        ((re-char-eq (re-char-at subj pos) cp icase) (re-mk-res pos (+ pos 1) ES-RE-CAPS-0))
+        (sticky nil)
+        (else (re-scan-char cp icase subj slen (+ pos 1) #f))))
+
+(define (re-scan-dot dotall subj slen pos sticky)
+  (js-tick)
+  (cond ((>= pos slen) nil)
+        ((or dotall (not (re-is-lineterm (re-char-at subj pos)))) (re-mk-res pos (+ pos 1) ES-RE-CAPS-0))
+        (sticky nil)
+        (else (re-scan-dot dotall subj slen (+ pos 1) #f))))
+
+(define (re-scan-class neg ranges rlen icase subj slen pos sticky)
+  (js-tick)
+  (cond ((>= pos slen) nil)
+        (else
+         (let ((hit (re-class-ranges ranges 1 rlen (re-char-at subj pos) icase)))
+           (cond ((if neg (not hit) hit) (re-mk-res pos (+ pos 1) ES-RE-CAPS-0))
+                 (sticky nil)
+                 (else (re-scan-class neg ranges rlen icase subj slen (+ pos 1) #f)))))))
+
 (define (re-search-from body ncaps subj slen pos fl sticky)
   (js-tick)
   (if (> pos slen)
       nil
-      (let ((caps (re-caps-empty ncaps)))
+      (let ((tag (get body 1)))
+        (cond ((and (= ncaps 0) (= tag "Char"))
+               (re-scan-char (get body 2) (rawget fl "i") subj slen pos sticky))
+              ((and (= ncaps 0) (= tag "Dot"))
+               (re-scan-dot (rawget fl "s") subj slen pos sticky))
+              ((and (= ncaps 0) (= tag "Class"))
+               (let ((ranges (get body 3)))
+                 (re-scan-class (= (get body 2) 1) ranges (len ranges) (rawget fl "i") subj slen pos sticky)))
+              (else (re-search-cps body ncaps subj slen pos fl sticky))))))
+
+(define (re-search-cps body ncaps subj slen pos fl sticky)
+  (js-tick)
+  (if (> pos slen)
+      nil
+      (let ((caps (re-caps-for ncaps)))
         (let ((r (re-match body subj slen pos fl caps
-                   (fn (end-pos end-caps)
-                     (let ((res (table)))
-                       (rawset res "start" pos)
-                       (rawset res "end" end-pos)
-                       (rawset res "caps" end-caps)
-                       res)))))
+                   (fn (end-pos end-caps) (re-mk-res pos end-pos end-caps)))))
           (cond ((not (es-nil? r)) r)
                 (sticky nil)
-                (else (re-search-from body ncaps subj slen (+ pos 1) fl #f)))))))
+                ((and (= pos 0) (not (rawget fl "m")) (re-starts-with-caret body)) nil)
+                (else (re-search-cps body ncaps subj slen (+ pos 1) fl #f)))))))
 
 ; ---- public RegExp constructors & exec (used by qc/es-rt.qc) ----
 
@@ -255,8 +446,10 @@
               (ft (re-flags-tbl fl))
               (r (es-obj-new-proto (rawget ES-R "RegExp.prototype"))))
           (rawset r ES-RE-AST ast)
+          (rawset r ES-RE-FLAGS ft)
+          (rawset r ES-RE-FLAGS-STR (re-canonical-flags ft))
           (rawset r "source" p)
-          (rawset r "flags" fl)
+          (rawset r "flags" (re-canonical-flags ft))
           (rawset r "global" (rawget ft "g"))
           (rawset r "ignoreCase" (rawget ft "i"))
           (rawset r "multiline" (rawget ft "m"))
@@ -298,8 +491,16 @@
                  (if (es-nil? cached)
                      (let ((na (js-re-parse pat fl))) (rawset re ES-RE-AST na) na)
                      cached)))
-          (ft (re-flags-tbl fl))
-          (start (if (or g y) (es-to-len (es-obj-get re "lastIndex")) 0)))
+          (ft (let ((cf (rawget re ES-RE-FLAGS))
+                    (cfs (rawget re ES-RE-FLAGS-STR)))
+                (if (and (not (es-nil? cf)) (= cfs fl))
+                    cf
+                    (let ((nf (re-flags-tbl fl)))
+                      (rawset re ES-RE-FLAGS nf)
+                      (rawset re ES-RE-FLAGS-STR fl)
+                      nf))))
+          (raw-last (es-to-len (es-obj-get re "lastIndex")))
+          (start (if (or g y) raw-last 0)))
       (let ((res (re-search-from (get ast 3) (get ast 2) s (js-str-len s) start ft y)))
         (if (es-nil? res)
             (do (if (or g y) (rawset re "lastIndex" 0)) ES-NULL)
@@ -313,6 +514,15 @@
 
 (define (re-hex2 cp)
   (.. "\\x" (re-hex-digit (es-idiv cp 16)) (re-hex-digit (es-mod cp 16))))
+
+(define (re-hex4 cp)
+  (let ((h3 (es-idiv cp 4096))
+        (r3 (es-mod cp 4096)))
+    (let ((h2 (es-idiv r3 256))
+          (r2 (es-mod r3 256)))
+      (let ((h1 (es-idiv r2 16))
+            (h0 (es-mod r2 16)))
+        (.. "\\u" (re-hex-digit h3) (re-hex-digit h2) (re-hex-digit h1) (re-hex-digit h0))))))
 
 (define (re-is-syntax-char c)
   (or (= c 94) (= c 36) (= c 92) (= c 46) (= c 42) (= c 43) (= c 63)
@@ -337,6 +547,8 @@
         ((= c 8232) "\\u2028")
         ((= c 8233) "\\u2029")
         ((= c 65279) "\\ufeff")
+        ((re-is-ws c) (re-hex4 c))
+        ((and (>= c 55296) (<= c 57343)) (re-hex4 c))
         (else (js-str-from-char-code c))))
 
 (define (re-escape-loop s i n acc)
