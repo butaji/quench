@@ -28,8 +28,10 @@ pub fn startup(sources: &str) -> Result<Vm, String> {
         return Ok(vm);
     }
     primitives::register(&mut vm);
-    let qc = crate::qc::boot::compiler(&mut vm)?;
-    let compile = crate::qc::boot::lua_compiler(&mut vm, qc, sources)?;
+    let compile = vm.rooted(|vm, r| {
+        let qc = crate::qc::boot::compiler(vm, r)?;
+        crate::qc::boot::lua_compiler(vm, qc, sources)
+    })?;
     install_compiler(&mut vm, compile);
     Ok(vm)
 }

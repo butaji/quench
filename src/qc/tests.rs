@@ -2,7 +2,7 @@
 //! compiler (the native seed) run alike, with one function tree.
 
 use crate::proto::Proto;
-use crate::qc::boot::{bootstrap, compile, compiler, run};
+use crate::qc::boot::{bootstrap, compile, pinned_compiler, run};
 use crate::qc::primitives::register;
 use crate::value::Value;
 use crate::vm::Vm;
@@ -68,7 +68,7 @@ fn result(vm: &mut Vm, p: Proto) -> String {
 #[test]
 fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
     let mut vm = vm();
-    let qc = compiler(&mut vm).unwrap();
+    let qc = pinned_compiler(&mut vm).unwrap();
     for &(src, want) in PROGRAMS {
         let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
         let generated = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
@@ -85,7 +85,7 @@ fn same_tree(a: &Proto, b: &Proto) -> bool {
 #[test]
 fn pure_updates_in_place_and_copying_agree() {
     let mut vm = vm();
-    let qc = compiler(&mut vm).unwrap();
+    let qc = pinned_compiler(&mut vm).unwrap();
     for &(src, want) in PURE_PROGRAMS {
         let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
         let hosted = compile(&mut vm, qc, src.as_bytes(), "main").unwrap();
@@ -104,10 +104,10 @@ fn listed(vm: &mut Vm, list: Value) -> Vec<String> {
 /// compiler) and natively (`install`).
 fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]) {
     let mut vm = vm();
-    let qc = compiler(&mut vm).unwrap();
+    let qc = pinned_compiler(&mut vm).unwrap();
     for (by, p) in [("bootstrap", bootstrap(&mut vm, src, "test")), ("generated", compile(&mut vm, qc, src, "test"))] {
         let bytecode = run(&mut vm, p.unwrap()).unwrap()[0];
-        vm.registry.push(bytecode);
+        vm.root_forever(bytecode);
         assert_eq!(listed(&mut vm, bytecode), want, "{by}");
     }
     let native = install(&mut vm).unwrap();

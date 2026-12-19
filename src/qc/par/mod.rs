@@ -50,13 +50,12 @@ pub fn map_on(vm: &mut Vm, f: Value, xs: Value, n: usize) -> Res {
 /// The map in this VM.
 fn inline(vm: &mut Vm, f: Value, items: &[Value]) -> Res {
     let t = vm.table_with(items.len(), 0);
-    let mark = vm.registry.len();
-    vm.registry.push(t);
-    let r = items.iter().enumerate().try_for_each(|(i, &x)| {
-        let r = vm.call(f, &[x])?.first().copied().unwrap_or(Value::NIL);
-        vm.set(t, Value::int(i as i64 + 1), r)
+    let r = vm.with_roots(&[t], |vm| {
+        items.iter().enumerate().try_for_each(|(i, &x)| {
+            let r = vm.call(f, &[x])?.first().copied().unwrap_or(Value::NIL);
+            vm.set(t, Value::int(i as i64 + 1), r)
+        })
     });
-    vm.registry.truncate(mark);
     r.map(|()| t)
 }
 
@@ -68,17 +67,18 @@ fn gather(vm: &mut Vm, outs: Vec<Result<worker::Out, String>>, len: usize) -> Re
         out.done.iter().for_each(|&(i, r)| slots[i] = Some((&out.blocks, r)));
     }
     let t = vm.table_with(len, 0);
-    let mark = vm.registry.len();
-    vm.registry.push(t);
-    let r = slots.into_iter().enumerate().try_for_each(|(i, slot)| {
-        // Every item before the first failure was done, unless a worker stopped.
-        let (b, r) = slot.ok_or_else(|| vm.string(b"par-map: a worker stopped"))?;
-        let v = data::decode(vm, b, r.unwrap_or_else(|e| e));
-        if r.is_err() {
-            return Err(v);
-        }
-        vm.set(t, Value::int(i as i64 + 1), v)
+    let r = vm.with_roots(&[t], |vm| {
+        slots.into_iter().enumerate().try_for_each(|(i, slot)| {
+            // Every item before the first failure was done, unless a worker stopped.
+            let (b, r) = slot.ok_or_else(|| vm.string(b"par-map: a worker stopped"))?;
+            vm.rooted(|vm, roots| {
+                let v = data::decode(vm, roots, b, r.unwrap_or_else(|e| e));
+                if r.is_err() {
+                    return Err(v);
+                }
+                vm.set(t, Value::int(i as i64 + 1), v)
+            })
+        })
     });
-    vm.registry.truncate(mark);
     r.map(|()| t)
 }

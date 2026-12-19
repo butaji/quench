@@ -47,15 +47,17 @@ const MODEL: [&str; 6] = ["OP-BLOCKS", "OP-NAMES", "DEFBLOCKS", "PRIM-KIND", "PR
 /// `ops-model` makes; binding its fields as globals is this host's one effect.
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     ALGEBRAS.iter().try_for_each(|p| load_source(vm, &source(p)?, p).map(drop))?;
-    let forms = data(vm, &model_sources()?.concat())?;
-    let model = call(vm, "ops-model", &[forms])?;
-    vm.registry.push(model);
-    for field in MODEL {
-        let k = vm.string(field.as_bytes());
-        let v = vm.get(model, k);
-        vm.set_global(field, v);
-    }
-    Ok(())
+    vm.rooted(|vm, roots| {
+        let forms = data(vm, &model_sources()?.concat())?;
+        let model = call(vm, "ops-model", &[forms])?;
+        let model = roots.push(vm, model);
+        for field in MODEL {
+            let k = vm.string(field.as_bytes());
+            let v = vm.get(model, k);
+            vm.set_global(field, v);
+        }
+        Ok(())
+    })
 }
 
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.

@@ -16,11 +16,11 @@ fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool],
     let svals = list(vm, svals);
     let prefix = vm.string(b"t");
     let residual = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap_or_else(|e| panic!("{e}"));
-    vm.registry.push(residual);
+    vm.root_forever(residual);
     let shown_text = text(vm, residual);
     let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-    vm.registry.push(f);
+    vm.root_forever(f);
     (shown_text, f)
 }
 
@@ -80,11 +80,11 @@ fn first_projection_of_qc_interp_is_the_program() {
 }
 
 fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
-    project::annotate(vm, src, entry, division).unwrap()
+    pinned(vm, |vm, r| project::annotate(vm, r, src, entry, division))
 }
 
 fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
-    project::generate(vm, f, sval, prefix).unwrap()
+    pinned(vm, |vm, r| project::generate(vm, r, f, sval, prefix))
 }
 
 /// Residual program data compiled and run: the entry function it returns.
@@ -92,7 +92,7 @@ fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
     let text = text(vm, residual);
     let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{text}"))[0];
-    vm.registry.push(f);
+    vm.root_forever(f);
     f
 }
 
@@ -103,7 +103,7 @@ fn second_projection_of_qc_interp_is_a_compiler() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     let compiler = project::mixed_compiler(&QC).unwrap().blocks;
-    let compile = project::load_blocks(&mut vm, &compiler, "qcc").unwrap();
+    let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
         let residual = generate(&mut vm, compile, prog, "t");
@@ -124,13 +124,13 @@ fn third_projection_is_cogen() {
     let mixed = std::thread::spawn(|| project::mixed_compiler(&QC));
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
-    let cogen_f = project::load_blocks(&mut vm, &cogen, "cogen").unwrap();
+    let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
     let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
-    let again = project::raised(&mut vm, again).unwrap();
+    let again = pinned(&mut vm, |vm, r| project::raised(vm, r, again));
     let again_text = text(&mut vm, again);
     assert!(cogen.ends_with(&again_text), "cogen(spec) is cogen");
     for (name, r, t) in [("compiler", p2, text(&mut vm, p2)), ("cogen", again, again_text)] {
@@ -185,7 +185,7 @@ fn stable_facts_fold_and_invalidate() {
          "(stable-put! \"Point\" \"x\" 2)", "3"),
     ];
     let point = data(&mut vm, "2 3").unwrap();
-    vm.registry.push(point);
+    vm.root_forever(point);
     for &(entry, src, folded, before, change, after) in cases {
         let (text, f) = specialize(&mut vm, qc, src, entry, &[true], &[]);
         assert!(text.contains(folded) && text.contains("depend!"), "{text}");

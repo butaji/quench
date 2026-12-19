@@ -1,5 +1,5 @@
 //! Collection: the roots are the live stack, the open upvalues, the globals, the string metatable,
-//! the registry, the error in flight and the constants of every loaded prototype. A collection runs
+//! the pinned and scoped roots, the error in flight and the constants of every loaded prototype. A collection runs
 //! only at a safe point of the dispatch (an allocating instruction or a native's return), where
 //! every live value is in one of them.
 
@@ -49,7 +49,8 @@ impl Vm {
         if !self.num_meta.is_null() {
             m.value(Value::ptr(TAG_TABLE, self.num_meta));
         }
-        m.values(&self.registry);
+        m.values(&self.pinned);
+        self.scoped[..self.depth].iter().for_each(|seg| m.values(seg));
         m.values(&self.block_strs);
         self.natives.values().for_each(|&v| m.value(v));
         m.value(self.err);

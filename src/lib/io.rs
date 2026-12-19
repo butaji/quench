@@ -14,7 +14,7 @@ pub(crate) const FILE_FUNCS: &[(&str, NativeFn)] = &[("write", file_write)];
 
 pub fn open(vm: &mut Vm) {
     let file = table_of(vm, FILE_FUNCS);
-    vm.registry.push(file);
+    vm.root_forever(file);
     vm.host.output = file;
     let io = module(vm, "io", FUNCS);
     set_field(vm, io, "stdout", file);

@@ -1,6 +1,6 @@
 //! The generated compiler against qc.qc on every QuenchCode program in the repository.
 
-use super::project::{self, annotate, statics};
+use super::project::{self, statics};
 use super::*;
 use crate::laws;
 
@@ -38,8 +38,8 @@ fn extension(vm: &mut Vm, run: impl Fn(&mut Vm, &[Value]) -> Value, ann: Value, 
     let svals = list(vm, &[ann]);
     let prefix = vm.string(prefix.as_bytes());
     let g = run(vm, &[svals, prefix]);
-    vm.registry.push(g);
-    project::raised(vm, g).unwrap()
+    vm.root_forever(g);
+    pinned(vm, |vm, r| project::raised(vm, r, g))
 }
 
 /// The Lua compiler cogen makes of lua-interp, committed as generated beside the seed.
@@ -77,7 +77,7 @@ fn pairs(a: &Proto, b: &Proto, out: &mut Vec<(String, usize, usize)>) {
 fn seed_vm() -> (Vm, Value) {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    let g = boot::compiler(&mut vm).unwrap();
+    let g = boot::pinned_compiler(&mut vm).unwrap();
     (vm, g)
 }
 
@@ -87,7 +87,7 @@ fn generate(vm: &mut Vm, g: Value, src: &str) -> Result<String, String> {
     let svals = list(vm, &[prog]);
     let prefix = vm.string(b"t");
     let r = vm.call(g, &[svals, prefix]).map_err(|e| shown(vm, e))?[0];
-    vm.registry.push(r);
+    vm.root_forever(r);
     Ok(text(vm, r))
 }
 
@@ -125,7 +125,7 @@ fn load_generated(vm: &mut Vm, g: Value, src: &str, name: &str) -> Value {
     let entry = load_source(vm, &t, name).unwrap();
     let v = vm.call(entry, &[]).map_err(|e| shown(vm, e)).unwrap_or_else(|e| panic!("{name}: {e}"));
     let v = v.first().copied().unwrap_or(Value::NIL);
-    vm.registry.push(v);
+    vm.root_forever(v);
     v
 }
 
@@ -138,13 +138,13 @@ fn seed_reproduces_itself() {
     let (spec, qc_interp) = (sources(SPEC).unwrap(), sources(project::QC_INTERP.source).unwrap());
     load_generated(&mut vm, g, &sources(&MIX.concat()).unwrap(), "mix");
     load_generated(&mut vm, g, &source(PRELUDE).unwrap(), "mix-prelude");
-    let ann_spec = annotate(&mut vm, &spec, "specialize", &[false, true, true]).unwrap();
+    let ann_spec = pinned(&mut vm, |vm, r| project::annotate(vm, r, &spec, "specialize", &[false, true, true]));
     let spec_fn = vm.get_global("specialize");
     let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
     let cogen_text = text(&mut vm, cogen);
     let cogen_f = load_generated(&mut vm, g, &cogen_text, "cogen");
     load_generated(&mut vm, g, &qc_interp, "qc-interp");
-    let ann_int = annotate(&mut vm, &qc_interp, "qi-run", &[false]).unwrap();
+    let ann_int = pinned(&mut vm, |vm, r| project::annotate(vm, r, &qc_interp, "qi-run", &[false]));
     let again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_int, "qcc");
     let residual = text(&mut vm, again);
     let seed = format!("{SEED_HEADER}{}{residual}", statics(&residual, &[&spec, &qc_interp]));

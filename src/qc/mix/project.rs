@@ -9,6 +9,7 @@ use super::*;
 use crate::block::Blocks;
 use crate::hash::hash_bytes;
 use crate::qc::reader::read_all;
+use crate::vm::Roots;
 
 /// A language's definition: its interpreter over the shared core, and the entry that runs a
 /// program (the program static).
@@ -91,11 +92,13 @@ pub fn cogen() -> Result<Generated, String> {
     let p = Provenance { interpreter: "mix", route: Route::Mix, mix_hash: mix, source_hash: mix };
     memoized(p, || {
         let (mut vm, _) = vm_with_mix()?;
-        let ann = annotate(&mut vm, &sources(SPEC)?, SPEC_ENTRY, &SPEC_DIVISION)?;
-        let g = generating_extension(&mut vm, ann, COGEN)?;
-        let g = raised(&mut vm, g)?;
-        let residual = text(&mut vm, g);
-        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?])))
+        vm.rooted(|vm, r| {
+            let ann = annotate(vm, r, &sources(SPEC)?, SPEC_ENTRY, &SPEC_DIVISION)?;
+            let g = generating_extension(vm, r, ann, COGEN)?;
+            let g = raised(vm, r, g)?;
+            let residual = text(vm, g);
+            Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?])))
+        })
     })
 }
 
@@ -105,13 +108,15 @@ pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
     memoized(provenance(interp, Route::Cogen, &src)?, || {
         let cogen = cogen()?;
         let (mut vm, _) = vm_with_mix()?;
-        load_source(&mut vm, &src, interp.name)?;
-        let f = load_blocks(&mut vm, &cogen.blocks, COGEN)?;
-        let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
-        let c = generate(&mut vm, f, ann, &format!("{}c", interp.name))?;
-        let c = raised(&mut vm, c)?;
-        let residual = text(&mut vm, c);
-        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
+        vm.rooted(|vm, r| {
+            load_source(vm, &src, interp.name)?;
+            let f = load_blocks(vm, r, &cogen.blocks, COGEN)?;
+            let ann = annotate(vm, r, &src, interp.entry, &INTERP_DIVISION)?;
+            let c = generate(vm, r, f, ann, &format!("{}c", interp.name))?;
+            let c = raised(vm, r, c)?;
+            let residual = text(vm, c);
+            Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
+        })
     })
 }
 
@@ -121,12 +126,14 @@ pub fn mixed_compiler(interp: &Interpreter) -> Result<Generated, String> {
     let src = sources(interp.source)?;
     memoized(provenance(interp, Route::Mix, &src)?, || {
         let (mut vm, _) = vm_with_mix()?;
-        load_source(&mut vm, &src, interp.name)?;
-        let ann = annotate(&mut vm, &src, interp.entry, &INTERP_DIVISION)?;
-        let c = generating_extension(&mut vm, ann, &format!("{}c", interp.name))?;
-        let c = raised(&mut vm, c)?;
-        let residual = text(&mut vm, c);
-        Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
+        vm.rooted(|vm, r| {
+            load_source(vm, &src, interp.name)?;
+            let ann = annotate(vm, r, &src, interp.entry, &INTERP_DIVISION)?;
+            let c = generating_extension(vm, r, ann, &format!("{}c", interp.name))?;
+            let c = raised(vm, r, c)?;
+            let residual = text(vm, c);
+            Ok(format!("{}{residual}", statics(&residual, &[&sources(SPEC)?, &src])))
+        })
     })
 }
 
@@ -139,52 +146,50 @@ pub fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
     list(vm, &v)
 }
 
-/// The two-level program of `src` for `entry` and `division` (#t dynamic), rooted.
-pub fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Result<Value, String> {
+// The helpers below root each value they make in the caller's scope `r`: a value they return is
+// live for as long as that scope is, and a caller that holds one across a call opens the scope.
+
+/// The two-level program of `src` for `entry` and `division` (#t dynamic), rooted in `r`.
+pub fn annotate(vm: &mut Vm, r: &mut Roots, src: &str, entry: &str, division: &[bool]) -> Result<Value, String> {
     let prog = data(vm, src)?;
     let entry = vm.string(entry.as_bytes());
     let division = bools(vm, division);
     let ann = call(vm, "bta", &[prog, entry, division])?;
-    vm.registry.push(ann);
-    Ok(ann)
+    Ok(r.push(vm, ann))
 }
 
 /// mix specialized to the two-level program `ann` with the specializer's own division: a
-/// generating extension of `ann`, rooted.
-pub fn generating_extension(vm: &mut Vm, ann: Value, prefix: &str) -> Result<Value, String> {
+/// generating extension of `ann`, rooted in `r`.
+pub fn generating_extension(vm: &mut Vm, r: &mut Roots, ann: Value, prefix: &str) -> Result<Value, String> {
     let spec = data(vm, &sources(SPEC)?)?;
     let entry = vm.string(SPEC_ENTRY.as_bytes());
     let division = bools(vm, &SPEC_DIVISION);
     let svals = list(vm, &[ann]);
     let prefix = vm.string(prefix.as_bytes());
     let g = call(vm, "mix", &[spec, entry, division, svals, prefix])?;
-    vm.registry.push(g);
-    Ok(g)
+    Ok(r.push(vm, g))
 }
 
-/// A generating extension (or cogen) run on one static value: its residual program, rooted.
-pub fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
+/// A generating extension (or cogen) run on one static value: its residual program, rooted in `r`.
+pub fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
     let svals = list(vm, &[sval]);
     let prefix = vm.string(prefix.as_bytes());
-    let r = vm.call(f, &[svals, prefix]).map_err(|e| shown(vm, e))?[0];
-    vm.registry.push(r);
-    Ok(r)
+    let residual = vm.call(f, &[svals, prefix]).map_err(|e| shown(vm, e))?[0];
+    Ok(r.push(vm, residual))
 }
 
-/// A generated compiler (or cogen) with its tuples raised (qc/mix-arity.qc), rooted: the form the
-/// projections hand out.
-pub fn raised(vm: &mut Vm, residual: Value) -> Result<Value, String> {
-    let r = call(vm, "arity-raise", &[residual])?;
-    vm.registry.push(r);
-    Ok(r)
+/// A generated compiler (or cogen) with its tuples raised (qc/mix-arity.qc), rooted in `r`: the
+/// form the projections hand out.
+pub fn raised(vm: &mut Vm, r: &mut Roots, residual: Value) -> Result<Value, String> {
+    let raised = call(vm, "arity-raise", &[residual])?;
+    Ok(r.push(vm, raised))
 }
 
-/// Residual Blocks compiled by the bootstrap compiler and run: their entry function, rooted.
-pub fn load_blocks(vm: &mut Vm, blocks: &str, name: &str) -> Result<Value, String> {
+/// Residual Blocks compiled by the bootstrap compiler and run: their entry function, rooted in `r`.
+pub fn load_blocks(vm: &mut Vm, r: &mut Roots, blocks: &str, name: &str) -> Result<Value, String> {
     let proto = boot::bootstrap(vm, blocks.as_bytes(), name)?;
     let f = boot::run(vm, proto)?[0];
-    vm.registry.push(f);
-    Ok(f)
+    Ok(r.push(vm, f))
 }
 
 /// The name a top-level definition defines.
