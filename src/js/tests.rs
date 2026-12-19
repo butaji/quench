@@ -1,50 +1,8 @@
 //! Slice 1 tests for JS: purity of `qc/es-rt.qc`, `oxc_parser`/`oxc_semantic` syntax & early
-//! errors, direct execution via `ji-run`, and the first Futamura projection law
-//! (`run(mix(js-interp, ast)) == ji-run(ast)`).
+//! errors, and direct execution via `ji-run`. The first projection of js-interp is the law
+//! `jones/js_first_projection` (src/qc/mix/jones.rs).
 
-use crate::qc::algebra::sources;
-use crate::qc::boot;
-use crate::qc::mix::{call, compile_residual, data, list, shown, text, vm_with_mix};
-use crate::qc::mix::project::JS_INTERP;
-use crate::value::Value;
-use crate::vm::Vm;
-
-fn js_vm() -> Vm {
-    let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
-    crate::lib::open_all(&mut vm);
-    super::open(&mut vm);
-    super::load(&mut vm, &super::sources().expect("read the JS sources")).expect("load the JS sources");
-    vm
-}
-
-fn eval_direct(vm: &mut Vm, src: &str) -> Result<Value, String> {
-    let ast = super::source(vm, src, "test.js")?;
-    vm.root_forever(ast);
-    call(vm, JS_INTERP.entry, &[ast])
-}
-
-fn eval_p1(vm: &mut Vm, src: &str) -> Result<Value, String> {
-    let ast = super::source(vm, src, "test.js")?;
-    vm.root_forever(ast);
-    let interp = sources(JS_INTERP.source)?;
-    let prog = data(vm, &interp)?;
-    let entry = vm.string(JS_INTERP.entry.as_bytes());
-    let division = list(vm, &[Value::FALSE]);
-    let svals = list(vm, &[ast]);
-    let prefix = vm.string(b"js");
-    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    vm.root_forever(residual);
-    let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
-    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
-    Ok(res.first().copied().unwrap_or(Value::NIL))
-}
-
-fn val_str(vm: &mut Vm, v: Value) -> String {
-    let s = call(vm, "es-to-str", &[v]).expect("es-to-str");
-    String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
-}
+use crate::qc::mix::jones::{eval_direct, js_vm, val_str};
 
 #[test]
 fn es_rt_is_pure() {
@@ -120,26 +78,4 @@ fn global_object_semantics() {
         let got = val_str(&mut vm, v);
         assert_eq!(got, expected, "direct eval of `{src}`");
     }
-}
-
-#[test]
-fn futamura_p1_matches_direct() {
-    // Deep recursion in a debug build: run on a big stack (lib.rs `on_big_stack`).
-    crate::on_big_stack(|| {
-        let cases = [
-            ("1 + 2 * 3;", "7"),
-            ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
-            ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7"),
-            ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26"),
-        ];
-        for (src, expected) in cases {
-            let mut vm = js_vm();
-            let d = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
-            let ds = val_str(&mut vm, d);
-            let p = eval_p1(&mut vm, src).unwrap_or_else(|e| panic!("P1 failed on `{src}`: {e}"));
-            let ps = val_str(&mut vm, p);
-            assert_eq!(ds, expected, "direct mismatch on `{src}`");
-            assert_eq!(ps, ds, "P1 mismatch on `{src}`");
-        }
-    });
 }

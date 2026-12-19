@@ -151,3 +151,5 @@ pub mod project;
 pub mod tests;
 pub mod differential;
 pub mod lua_tests;
+/// Jones optimality per projection: the first projections are the programs, the second a compiler.
+pub mod jones;

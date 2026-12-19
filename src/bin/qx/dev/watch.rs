@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::build::{loop_qx, rebuild_self};
 use super::laws::report_matching;
 use super::quench::{bootstrap, build, out_path};
-use super::session::{LUA_SOURCES, root};
+use super::session::{GEN_PATH, root};
 use ql::qc::native::STDLIB_PATHS;
 
 /// The trees watched under the crate root, and the extensions of their sources.
@@ -32,7 +32,7 @@ const RUST_LAWS: &[&str] = &["mix/", "algebra/", "state/", "axioms/"];
 /// matches); a path matching no row affects every law.
 const AFFECTS: &[(&str, &[&str])] = &[
     ("qc/lua-interp", &["mix/"]),
-    ("qc/lua", &[PROGRAM_LAWS]),
+    ("qc/gen/lua-compiler", &[PROGRAM_LAWS, "jones/", "differential/"]),
     ("qc/qc-interp", &["mix/", "axioms/"]),
     ("qc/interp-core", &["mix/", "axioms/"]),
     ("qc/mix", RUST_LAWS),
@@ -87,13 +87,13 @@ fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     new.iter().filter(|e| differs(e)).chain(removed).map(|(p, _)| rel(p)).collect()
 }
 
-/// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the Lua compiler's and
+/// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the generated Lua compiler's and
 /// the standard library's sources and the seed, which OUT's image and the session read from disk.
 fn compiled_in() -> Vec<String> {
     let deps = bootstrap().and_then(|b| std::fs::read_to_string(b.with_extension("d")).map_err(|e| e.to_string()));
     let prefix = format!("{}/", root().display());
     let rel = |d: &str| d.strip_prefix(&prefix).map(str::to_string);
-    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| d != ql::qc::boot::SEED_PATH && !LUA_SOURCES.contains(&d.as_str()) && !STDLIB_PATHS.contains(&d.as_str())).collect()
+    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| d != ql::qc::boot::SEED_PATH && d != GEN_PATH && !STDLIB_PATHS.contains(&d.as_str())).collect()
 }
 
 fn need(path: &str, compiled_in: &[String]) -> Need {

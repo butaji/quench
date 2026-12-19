@@ -8,7 +8,7 @@ laws! {
 
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
 /// and the residual entry function.
-fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
+pub(super) fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
     let prog = data(vm, src).unwrap();
     let entry = vm.string(entry.as_bytes());
     let division: Vec<Value> = division.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
@@ -29,7 +29,7 @@ fn entry_of(text: &str) -> &str {
     text.lines().last().unwrap_or_default()
 }
 
-fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
+pub(super) fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
     let r = vm.call(f, args).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
     shown(vm, r.first().copied().unwrap_or(Value::NIL))
 }
@@ -45,10 +45,10 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
-static QC_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(QC.source).unwrap());
+pub(super) static QC_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(QC.source).unwrap());
 
 /// Guest programs for qc-interp, with their values.
-const QC_PROGRAMS: &[(&str, &str)] = &[
+pub(super) const QC_PROGRAMS: &[(&str, &str)] = &[
     ("(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)", "6765"),
     ("(define (sum n) (let ((i 0) (s 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s)) (sum 100)", "4950"),
     ("(define (counter) (let ((n 0)) (fn () (set! n (+ n 1)) n))) (let ((c (counter))) (c) (c) (c))", "3"),
@@ -59,59 +59,21 @@ const QC_PROGRAMS: &[(&str, &str)] = &[
     ("(define (loop n acc) (if (= n 0) acc (loop (- n 1) (+ acc 2)))) (loop 1000 0)", "2000"),
 ];
 
-/// The first projection on qc-interp: each guest program runs alike interpreted and specialized,
-/// and its specialized functions are its own, instruction for instruction (Jones optimality).
-#[law]
-fn first_projection_of_qc_interp_is_the_program() {
-    let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
-    for &(src, want) in QC_PROGRAMS {
-        let prog = data(&mut vm, src).unwrap();
-        let interpreted = call(&mut vm, "qi-run", &[prog]).unwrap();
-        assert_eq!(shown(&mut vm, interpreted), want, "interpreted: {src}");
-        let (text, f) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
-        assert_eq!(run(&mut vm, f, &[]), want, "specialized: {src}\n{text}");
-        let direct = crate::qc::boot::compile(&mut vm, qc, src.as_bytes(), "direct").unwrap();
-        let rdata = data(&mut vm, &text).unwrap();
-        let residual = compile_data(&mut vm, qc, rdata, "residual").unwrap();
-        let guest = |p: &Proto| p.protos.iter().map(|c| instructions(c)).collect::<Vec<_>>();
-        assert_eq!(guest(&residual.protos[0]), guest(&direct), "{src}\n{text}");
-    }
-}
-
 fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
     pinned(vm, |vm, r| project::annotate(vm, r, src, entry, division))
 }
 
-fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
+pub(super) fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Value {
     pinned(vm, |vm, r| project::generate(vm, r, f, sval, prefix))
 }
 
 /// Residual program data compiled and run: the entry function it returns.
-fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
+pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
     let text = text(vm, residual);
     let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{text}"))[0];
     vm.root_forever(f);
     f
-}
-
-/// The second projection: mix specialized to qc-interp is a QuenchCode compiler, and what it
-/// compiles is what the first projection gives.
-#[law]
-fn second_projection_of_qc_interp_is_a_compiler() {
-    let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
-    let compiler = project::mixed_compiler(&QC).unwrap().blocks;
-    let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
-    for &(src, want) in QC_PROGRAMS {
-        let prog = data(&mut vm, src).unwrap();
-        let residual = generate(&mut vm, compile, prog, "t");
-        let (p1, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
-        assert_eq!(text(&mut vm, residual), p1, "{src}");
-        let f = load_residual(&mut vm, qc, residual);
-        assert_eq!(run(&mut vm, f, &[]), want, "{src}");
-    }
 }
 
 /// The third projection: mix specialized to itself is cogen; cogen of qc-interp is the second

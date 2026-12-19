@@ -1,6 +1,6 @@
 //! A VM whose compilers come from disk: the QuenchCode compiler (the seed, `boot::SEED_PATH`, as
-//! it is on disk) compiles `.qc` files, and the Lua compiler is itself compiled from `qc/lua-*.qc` when the
-//! session starts, so an edit to it takes effect on the next run.
+//! it is on disk) compiles `.qc` files, and the Lua compiler is the generated one as it is on disk
+//! (`GEN_PATH`), natively compiled when that text is the one this binary carries.
 
 use ql::lua::load;
 use ql::proto::Proto;
@@ -10,20 +10,13 @@ use ql::qc::{mixrt, primitives};
 use ql::value::Value;
 use ql::vm::Vm;
 
-macro_rules! sources {
-    ($name:ident, $($p:literal),*) => {
-        /// A compiler's sources relative to the crate root, in load order: the one list `native`
-        /// compiles ahead of time.
-        pub const $name: &[&str] = &[$($p),*];
-    };
-}
-ql::lua_sources!(sources, LUA_SOURCES);
+pub use ql::qc::native::GEN_PATH;
 
 pub use ql::root;
 
-/// The Lua compiler's sources as they are on disk now.
-pub fn lua_sources_on_disk() -> Result<Vec<String>, String> {
-    LUA_SOURCES.iter().map(|p| ql::qc::algebra::source(p)).collect()
+/// The generated Lua compiler's text as it is on disk now.
+pub fn lua_source_on_disk() -> Result<String, String> {
+    ql::qc::algebra::source(GEN_PATH)
 }
 
 /// The QuenchCode compiler as the seed is on disk now, pinned for the session.
@@ -50,17 +43,18 @@ impl Session {
         Ok(Session { vm, qc })
     }
 
-    /// A session with the Lua compiler built from `sources` (see `LUA_SOURCES`).
-    pub fn with_lua(sources: &[String]) -> Result<Session, String> {
+    /// A session with the generated Lua compiler of `text` (see `load::generator_of`).
+    pub fn with_lua(text: &str) -> Result<Session, String> {
         let mut s = Session::new()?;
-        let compile = boot::lua_compiler(&mut s.vm, s.qc, &sources.concat())?;
-        load::install_compiler(&mut s.vm, compile);
+        let qc = s.qc;
+        let f = load::generator_of(&mut s.vm, qc, text)?;
+        load::install_generator(&mut s.vm, f);
         Ok(s)
     }
 
     /// A session with the Lua compiler as it is on disk.
     pub fn with_disk_lua() -> Result<Session, String> {
-        Session::with_lua(&lua_sources_on_disk()?)
+        Session::with_lua(&lua_source_on_disk()?)
     }
 
     pub fn compile_qc(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {
