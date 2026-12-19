@@ -48,6 +48,7 @@
 (define JI-PEND-LAB "%js-pend-lab")
 (define JI-DISPOSE "%js-dispose")
 (define JI-SUPER-DONE "%js-super-done")
+(define JI-LEX "%js-lex")
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-TDZ (table))
 (define JI-NT-STACK (table))
@@ -219,19 +220,37 @@
 
 ; ---- entry ----
 
-(define (ji-hoist-lex stmts i env)
+(define (ji-lex-names cur stop acc)
+  (if (or (not cur) (= cur stop))
+      acc
+      (let ((k (get cur 1)))
+        (do (js-tick)
+            (ji-lex-names (get cur 3) stop
+              (if (= (kind k) "string") (list k #t acc) acc))))))
+
+(define (ji-hoist-lex-inner stmts i env)
   (if (> i (len stmts))
       env
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((and (= tag "VarDecl") (not (= (get s 2) "var")))
-               (ji-hoist-lex stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t JI-TDZ)))
+               (ji-hoist-lex-inner stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t JI-TDZ)))
               ((= tag "ClassDecl")
                (let ((name (get (get s 2) 2)))
                  (if (and name (not (ic-has? env name)))
                      (let ((c (cell JI-TDZ name #t)))
-                       (ji-hoist-lex stmts (+ i 1) (list name c env)))
-                     (ji-hoist-lex stmts (+ i 1) env))))
-              (else (ji-hoist-lex stmts (+ i 1) env))))))
+                       (ji-hoist-lex-inner stmts (+ i 1) (list name c env)))
+                     (ji-hoist-lex-inner stmts (+ i 1) env))))
+              (else (ji-hoist-lex-inner stmts (+ i 1) env))))))
+
+(define (ji-hoist-lex stmts i env)
+  (let ((env2 (ji-hoist-lex-inner stmts i env)))
+    (if (= env2 env)
+        env
+        (let ((ln (ji-lex-names env2 env nil)))
+          (if ln
+              (let ((lc (cell ln JI-LEX #t)))
+                (list JI-LEX lc env2))
+              env2)))))
 
 (define (ji-run script)
   (let ((stmts (get script 2)))
@@ -573,8 +592,9 @@
                        (if ec
                            (do (cell-set! ec cls)
                                (ji-stmts-inner stmts (+ i 1) env ret brk cont last is-top))
-                           (let ((c (cell cls name #t)))
-                             (ji-stmts-inner stmts (+ i 1) (list name c env) ret brk cont last is-top))))))))
+                           (let ((c (cell cls name #t))
+                                 (lc (cell (list name #t nil) JI-LEX #t)))
+                             (ji-stmts-inner stmts (+ i 1) (list JI-LEX lc (list name c env)) ret brk cont last is-top))))))))
               ((= tag "Empty")
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last is-top))
               (else
@@ -602,9 +622,11 @@
                       (do (cell-set! ec val)
                           (let ((env2 (if is-const (list (.. "%js-const:" pat) ec env) env)))
                             (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind)))
-                      (let ((c (cell val pat #t)))
-                        (let ((env2 (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env))))
-                          (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind)))))
+                      (let ((c (cell val pat #t))
+                            (lc (cell (list pat #t nil) JI-LEX #t)))
+                        (let ((base (list JI-LEX lc (list pat c env))))
+                          (let ((env2 (if is-const (list (.. "%js-const:" pat) c base) base)))
+                            (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind))))))
                 (ji-bind-pat pat val env
                   (fn (env2) (ji-decls decls (+ j 1) stmts i env2 ret brk cont last is-top vkind)))))))))
 
@@ -1369,6 +1391,16 @@
             (es-throw-syntax-error (.. "Identifier '" name "' has already been declared")))
         (do (js-tick) (ji-check-eval-param-conflict (get vars 3) penv)))))
 
+(define (ji-check-eval-lex-conflict vars env)
+  (if (and vars env)
+      (let ((k (get env 1)))
+        (cond ((or (= k JI-PARAMS) (= k "arguments") (= k JI-THIS)) nil)
+              ((= k JI-LEX)
+               (do (ji-check-eval-param-conflict vars (cell-get (get env 2)))
+                   (js-tick)
+                   (ji-check-eval-lex-conflict vars (get env 3))))
+              (else (do (js-tick) (ji-check-eval-lex-conflict vars (get env 3))))))))
+
 (define (ji-expr-3 tag e env)
   (cond ((= tag "Chain")
          (let ((box (table)))
@@ -1717,9 +1749,11 @@
                                      (and ipc (cell-get ipc) (ic-has? env "arguments")))
                                  (ji-eval-has-var-args? stmts 1))
                             (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
-                        (if (and (not eval-strict) plc ipc (cell-get ipc))
+                        (if (not eval-strict)
                             (let ((pvars (ji-hoist-stmts stmts 1 nil #t)))
-                              (ji-check-eval-param-conflict pvars (cell-get plc)))))
+                              (if (and plc ipc (cell-get ipc))
+                                  (ji-check-eval-param-conflict pvars (cell-get plc)))
+                              (ji-check-eval-lex-conflict pvars env))))
                       (let ((eenv (if (and eval-strict (not is-strict))
                                       (let ((sc (cell #t JI-STRICT #t)))
                                         (list JI-STRICT sc env))
@@ -1738,8 +1772,6 @@
 (define (ji-call callee args is-opt env)
   (cond ((= (get callee 1) "Super")
          (let ((sc (ic-lookup env JI-SUPER-DONE)))
-           (if (and sc (cell-get sc))
-               (es-throw-ref-error "Super constructor may only be called once"))
            (let ((tc (ic-lookup env JI-THIS)))
              (let ((this-val (if tc (cell-get tc) ES-UNDEF)))
                (let ((parent-ctor (es-get-proto (es-obj-get (es-get-proto this-val) "constructor"))))
@@ -1747,6 +1779,8 @@
                    (if (not (es-fn? parent-ctor))
                        (es-throw-type-error "Super constructor is not a constructor"))
                    (let ((sr (es-fn-call parent-ctor this-val a)))
+                     (if (and sc (cell-get sc))
+                         (es-throw-ref-error "Super constructor may only be called once"))
                      (let ((eff-this (if (es-object-or-fn? sr) sr this-val)))
                        (if (and tc (not (= eff-this this-val))) (cell-set! tc eff-this))
                        (if sc (cell-set! sc #t))
