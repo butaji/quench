@@ -320,9 +320,9 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
 pub fn forget(code: &[u64]) {
     let base = code.as_ptr() as usize;
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = guard.as_mut() {
-        if let Some(f) = t.funcs.remove(&base) {
-            f.stubs.iter().for_each(|a| drop(t.stubs.remove(a)));
+    if let Some(t) = guard.as_mut() && let Some(f) = t.funcs.remove(&base) {
+        for a in &f.stubs {
+            t.stubs.remove(a);
         }
     }
 }

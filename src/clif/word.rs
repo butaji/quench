@@ -192,11 +192,9 @@ impl Cx<'_, '_> {
     /// The value of `head` on `vals` when the path decides it: a fold of constants, or of a fact
     /// (a word of known kind has a known tag; a word below a bound compares to a constant past it).
     fn fold(&mut self, head: &str, vals: &[Value]) -> Option<Value> {
-        if let [x, y] = *vals {
-            if let (Some(a), Some(b)) = (self.constant(x), self.constant(y)) {
-                let (k, ty) = fold_const(head, a, b)?;
-                return Some(self.b.ins().iconst(ty, k));
-            }
+        if let [x, y] = *vals && let (Some(a), Some(b)) = (self.constant(x), self.constant(y)) {
+            let (k, ty) = fold_const(head, a, b)?;
+            return Some(self.b.ins().iconst(ty, k));
         }
         // A compare's outcome is 0 or 1: its truth is itself, and its inequality to 1 its negation.
         if let [x, c] = *vals && head == "ne" && let Some(k) = self.constant(c) && let Some(b) = self.outcome_of(x) {
