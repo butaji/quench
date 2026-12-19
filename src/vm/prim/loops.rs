@@ -4,6 +4,7 @@
 //! collector skips it) and the step an unboxed integer; otherwise the count and step are boxed
 //! integers, which sends each step to the slow path.
 
+use crate::vm::wire::{Out, encode};
 use crate::heap::func::BigInt;
 use crate::value::Value;
 use crate::vm::Vm;
@@ -42,24 +43,26 @@ impl Vm {
 
     /// Prepares the loop at R[a]; Ok(whether it runs).
     #[cold]
-    pub(crate) fn for_prep(&mut self, base: *mut Value, a: usize) -> Result<bool, ()> {
-        let (init, limit, step) = (number(reg(base, a)), number(reg(base, a + 1)), number(reg(base, a + 2)));
-        let Some(limit) = limit else { return self.for_type_error("limit", reg(base, a + 1)) };
-        match (init, step) {
-            (Some(N::I(i)), Some(N::I(s))) => self.int_prep(base, a, i, limit, s),
-            (Some(i), Some(s)) => {
-                let (i, l, s) = (i.float(), limit.float(), s.float());
-                if s == 0.0 {
-                    return self.for_error("step is zero");
+    pub(crate) extern "rust-preserve-none" fn for_prep(&mut self, base: *mut Value, a: usize, out: *mut Out<bool>) -> u64 {
+        encode(out, || -> Result<bool, ()> {
+            let (init, limit, step) = (number(reg(base, a)), number(reg(base, a + 1)), number(reg(base, a + 2)));
+            let Some(limit) = limit else { return self.for_type_error("limit", reg(base, a + 1)) };
+            match (init, step) {
+                (Some(N::I(i)), Some(N::I(s))) => self.int_prep(base, a, i, limit, s),
+                (Some(i), Some(s)) => {
+                    let (i, l, s) = (i.float(), limit.float(), s.float());
+                    if s == 0.0 {
+                        return self.for_error("step is zero");
+                    }
+                    for (r, v) in [(a, i), (a + 1, l), (a + 2, s), (a + 3, i)] {
+                        set(base, r, Value::float(v));
+                    }
+                    Ok(if s > 0.0 { i <= l } else { i >= l })
                 }
-                for (r, v) in [(a, i), (a + 1, l), (a + 2, s), (a + 3, i)] {
-                    set(base, r, Value::float(v));
-                }
-                Ok(if s > 0.0 { i <= l } else { i >= l })
+                (None, _) => self.for_type_error("initial value", reg(base, a)),
+                (_, None) => self.for_type_error("step", reg(base, a + 2)),
             }
-            (None, _) => self.for_type_error("initial value", reg(base, a)),
-            (_, None) => self.for_type_error("step", reg(base, a + 2)),
-        }
+        })
     }
 
     fn int_prep(&mut self, base: *mut Value, a: usize, i: i64, limit: N, s: i64) -> Result<bool, ()> {

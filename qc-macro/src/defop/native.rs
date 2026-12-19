@@ -184,8 +184,7 @@ impl<'p> Inline<'p> {
         }
         let o = format!("o_{}", self.fresh);
         self.fresh += 1;
-        let zero = || t().lit(proc_macro::Literal::usize_unsuffixed(0));
-        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out"]).brace(t().id("w0").p(":").add(zero()).p(",").id("w1").p(":").add(zero())).p(";");
+        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");
         exprs.push(t().p("&").id("mut").id(&o));
         Ok((pre.add(slot), super::leaf::path(f).paren(t().commas(exprs)), t().id(&o)))
     }

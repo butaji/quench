@@ -6,6 +6,8 @@
 use proc_macro::Literal;
 
 use super::model::{self, Kind, Program};
+use super::prim::{rust_ty, slot_payload};
+use crate::emit::R;
 use crate::tokens::{T, t};
 
 /// The prims the Cranelift printer calls, by name.
@@ -20,19 +22,37 @@ fn coded(kind: Kind) -> bool {
     matches!(kind, Kind::Try | Kind::TryAct | Kind::Opt | Kind::Frame)
 }
 
+/// The address of a prim. A coded prim's is typed as its row declares it: its receiver, its
+/// parameters, its slot (the payload its callers decode) and the code it returns. A mismatch with
+/// its Rust function does not compile.
+fn address(pr: &model::Prim) -> R<T> {
+    let path = t().path(&pr.path.split("::").collect::<Vec<_>>());
+    if !coded(pr.kind) {
+        return Ok(path.id("as").p("*").id("const").paren(t()).id("as").id("usize"));
+    }
+    let sig = pr.sig.as_ref().ok_or_else(|| format!("{}: a coded prim has no signature", pr.path))?;
+    let mut params = vec![rust_ty("vm")?];
+    for s in &sig.params {
+        params.push(rust_ty(s)?);
+    }
+    params.push(t().p("*").id("mut").path(&["crate", "vm", "wire", "Out"]).p("<").add(slot_payload(pr.kind, &sig.ret)?).p(">"));
+    let fn_ty = t().id("extern").lit(Literal::string("rust-preserve-none")).id("fn").paren(t().commas(params)).p("->").id("u64");
+    Ok(t().paren(path.id("as").add(fn_ty)).id("as").id("usize"))
+}
+
 /// The table's row for a prim: `Callee { name, addr, nargs, coded }`.
-fn row(name: &str, path: &str, n: usize, coded: bool) -> T {
-    t().id("Callee").brace(
+fn row(name: &str, pr: &model::Prim, n: usize) -> R<T> {
+    Ok(t().id("Callee").brace(
         t().id("name").p(":").lit(Literal::string(name)).p(",")
-            .id("addr").p(":").path(&path.split("::").collect::<Vec<_>>()).id("as").p("*").id("const").paren(t()).id("as").id("usize").p(",")
+            .id("addr").p(":").add(address(pr)?).p(",")
             .id("nargs").p(":").usize(n).p(",")
-            .id("coded").p(":").id(if coded { "true" } else { "false" }),
-    )
+            .id("coded").p(":").id(if coded(pr.kind) { "true" } else { "false" }),
+    ))
 }
 
 /// `pub mod callees { ... }`.
-pub fn expand(p: &Program) -> T {
-    let rows = callable(p).into_iter().map(|(name, pr, n)| row(name, &pr.path, n, coded(pr.kind)));
+pub fn expand(p: &Program) -> R<T> {
+    let rows = callable(p).into_iter().map(|(name, pr, n)| row(name, pr, n)).collect::<R<Vec<T>>>()?;
     let table = fn_returning("table", vec_of(t().id("Callee")), t().id("vec").p("!").bracket(t().commas(rows)));
     let mut names = Vec::new();
     p.ops.iter().map(|&(_, b)| b).chain(p.bodies.iter().copied()).for_each(|b| p.consts(b, &mut names));
@@ -41,8 +61,8 @@ pub fn expand(p: &Program) -> T {
     let consts = names.iter().map(|c| t().paren(t().lit(Literal::string(&c.key())).p(",").add(const_value(c)).id("as").id("u64")));
     let consts = fn_returning("consts", vec_of(t().paren(static_str().p(",").id("u64"))), t().id("vec").p("!").bracket(t().commas(consts)));
     let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").id("Callee").p(";").add(table).add(consts);
-    t().p("#").bracket(t().id("cfg").paren(t().id("feature").p("=").lit(Literal::string("clif"))))
-        .id("pub").id("mod").id("callees").brace(body)
+    Ok(t().p("#").bracket(t().id("cfg").paren(t().id("feature").p("=").lit(Literal::string("clif"))))
+        .id("pub").id("mod").id("callees").brace(body))
 }
 
 /// A constant's Rust expression: the path, `offset_of!(TYPE, FIELD)` or `size_of::<TYPE>()`.

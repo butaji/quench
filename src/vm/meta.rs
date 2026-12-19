@@ -1,6 +1,7 @@
 //! Metatables and indexing: raw access with key normalization, `__index`/`__newindex` chains,
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
+use crate::vm::wire::{Out, call_coded, encode, ok};
 use crate::proto::slot;
 use super::depend::Dep;
 use super::code::{generic, specialize};
@@ -87,35 +88,37 @@ impl Vm {
     }
 
     /// `t[k]` with `__index`.
-    pub(crate) fn index(&mut self, mut t: Value, k: Value) -> Result<Value, ()> {
-        for _ in 0..MAX_CHAIN {
-            let h = if t.is(TAG_TABLE) {
-                let v = self.raw_get(t, k);
-                if !v.is_nil() {
-                    return Ok(v);
+    pub(crate) extern "rust-preserve-none" fn index(&mut self, mut t: Value, k: Value, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            for _ in 0..MAX_CHAIN {
+                let h = if t.is(TAG_TABLE) {
+                    let v = self.raw_get(t, k);
+                    if !v.is_nil() {
+                        return Ok(v);
+                    }
+                    let h = self.metamethod(t, Name::Index);
+                    if h.is_nil() {
+                        return Ok(Value::NIL);
+                    }
+                    h
+                } else if t.is(TAG_BLOCK) {
+                    return Ok(self.block_get(t, k));
+                } else {
+                    let h = self.metamethod(t, Name::Index);
+                    if h.is_nil() {
+                        self.index_error(t);
+                        return Err(());
+                    }
+                    h
+                };
+                if h.is(TAG_FUNC) {
+                    return self.call_mm(h, &[t, k]);
                 }
-                let h = self.metamethod(t, Name::Index);
-                if h.is_nil() {
-                    return Ok(Value::NIL);
-                }
-                h
-            } else if t.is(TAG_BLOCK) {
-                return Ok(self.block_get(t, k));
-            } else {
-                let h = self.metamethod(t, Name::Index);
-                if h.is_nil() {
-                    self.index_error(t);
-                    return Err(());
-                }
-                h
-            };
-            if h.is(TAG_FUNC) {
-                return self.call_mm(h, &[t, k]);
+                t = h;
             }
-            t = h;
-        }
-        self.err = self.error_at("'__index' chain too long; possible loop");
-        Err(())
+            self.err = self.error_at("'__index' chain too long; possible loop");
+            Err(())
+        })
     }
 
     #[cold]
@@ -124,31 +127,33 @@ impl Vm {
     }
 
     /// `t[k] = v` with `__newindex`; a new string key grows shapes as `grow` says.
-    pub(crate) fn newindex(&mut self, mut t: Value, k: Value, v: Value, grow: Grow) -> Result<(), ()> {
-        for _ in 0..MAX_CHAIN {
-            let h = if t.is(TAG_TABLE) {
-                let h = self.metamethod(t, Name::NewIndex);
-                if h.is_nil() || !self.raw_get(t, k).is_nil() {
-                    return self.raw_set(t, k, v, grow);
+    pub(crate) extern "rust-preserve-none" fn newindex(&mut self, mut t: Value, k: Value, v: Value, grow: Grow, out: *mut Out<()>) -> u64 {
+        encode(out, || -> Result<(), ()> {
+            for _ in 0..MAX_CHAIN {
+                let h = if t.is(TAG_TABLE) {
+                    let h = self.metamethod(t, Name::NewIndex);
+                    if h.is_nil() || !self.raw_get(t, k).is_nil() {
+                        return self.raw_set(t, k, v, grow);
+                    }
+                    h
+                } else if t.is(TAG_BLOCK) {
+                    return self.block_put(t, k, v).map_err(|e| self.err = e);
+                } else {
+                    let h = self.metamethod(t, Name::NewIndex);
+                    if h.is_nil() {
+                        self.index_error(t);
+                        return Err(());
+                    }
+                    h
+                };
+                if h.is(TAG_FUNC) {
+                    return self.call_mm(h, &[t, k, v]).map(drop);
                 }
-                h
-            } else if t.is(TAG_BLOCK) {
-                return self.block_put(t, k, v).map_err(|e| self.err = e);
-            } else {
-                let h = self.metamethod(t, Name::NewIndex);
-                if h.is_nil() {
-                    self.index_error(t);
-                    return Err(());
-                }
-                h
-            };
-            if h.is(TAG_FUNC) {
-                return self.call_mm(h, &[t, k, v]).map(drop);
+                t = h;
             }
-            t = h;
-        }
-        self.err = self.error_at("'__newindex' chain too long; possible loop");
-        Err(())
+            self.err = self.error_at("'__newindex' chain too long; possible loop");
+            Err(())
+        })
     }
 }
 
@@ -158,50 +163,52 @@ impl Vm {
     /// null) runs the cell's generic handler until the fill proves an inherited answer for a table
     /// receiver, which specializes the cell (`Fact::Proto`).
     #[cold]
-    pub(crate) fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64) -> Result<Value, ()> {
-        if !cell.is_null() {
-            // SAFETY: a non-null cell is a live translated cell.
-            unsafe { generic(cell) };
-        }
-        let kv = Value::ptr(TAG_STR, key);
-        let (shape, slot, meta) = match t.tag() {
-            TAG_TABLE => {
-                let tp = tab(t);
-                // SAFETY: shapes are permanent.
-                if unsafe { (*tp.shape()).dict } {
-                    Self::fill_dict(tp, kv, s);
-                    return self.index(t, kv);
-                }
-                // SAFETY: a table's shape is permanent and live.
-                let slot = unsafe { Shape::find(tp.shape(), key) };
-                if slot != NO_SLOT && !tp.slots()[slot as usize].is_nil() {
-                    // SAFETY: `s` is a site of the running function.
-                    unsafe { (*s).fill(Way { shape: tp.shape(), slot, ..Way::EMPTY }) };
-                    return Ok(tp.slots()[slot as usize]);
-                }
-                (tp.shape(), slot, tp.meta())
+    pub(crate) extern "rust-preserve-none" fn index_str(&mut self, t: Value, key: *mut Str, s: *mut Site, cell: *mut u64, out: *mut Out<Value>) -> u64 {
+        encode(out, || -> Result<Value, ()> {
+            if !cell.is_null() {
+                // SAFETY: a non-null cell is a live translated cell.
+                unsafe { generic(cell) };
             }
-            TAG_STR => (self.heap.shapes.string, NO_SLOT, self.string_meta),
-            _ => return self.index(t, kv),
-        };
-        if meta.is_null() {
-            // SAFETY: as above.
-            unsafe { (*s).fill(Way { shape, slot, ..Way::EMPTY }) };
-            return Ok(Value::NIL);
-        }
-        if let Some(v) = Self::string_hit(t, meta, self.heap.shapes.string, s) {
-            return Ok(v);
-        }
-        let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return self.index(t, kv) };
-        if !cell.is_null() && t.is(TAG_TABLE) {
-            let fact = if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset };
-            // SAFETY: a non-null cell is a live translated cell; `s` is its site.
-            unsafe {
-                (*s).keep(fact);
-                specialize(cell, fact);
+            let kv = Value::ptr(TAG_STR, key);
+            let (shape, slot, meta) = match t.tag() {
+                TAG_TABLE => {
+                    let tp = tab(t);
+                    // SAFETY: shapes are permanent.
+                    if unsafe { (*tp.shape()).dict } {
+                        Self::fill_dict(tp, kv, s);
+                        return call_coded(|o| self.index(t, kv, o), ok);
+                    }
+                    // SAFETY: a table's shape is permanent and live.
+                    let slot = unsafe { Shape::find(tp.shape(), key) };
+                    if slot != NO_SLOT && !tp.slots()[slot as usize].is_nil() {
+                        // SAFETY: `s` is a site of the running function.
+                        unsafe { (*s).fill(Way { shape: tp.shape(), slot, ..Way::EMPTY }) };
+                        return Ok(tp.slots()[slot as usize]);
+                    }
+                    (tp.shape(), slot, tp.meta())
+                }
+                TAG_STR => (self.heap.shapes.string, NO_SLOT, self.string_meta),
+                _ => return call_coded(|o| self.index(t, kv, o), ok),
+            };
+            if meta.is_null() {
+                // SAFETY: as above.
+                unsafe { (*s).fill(Way { shape, slot, ..Way::EMPTY }) };
+                return Ok(Value::NIL);
             }
-        }
-        Ok(v)
+            if let Some(v) = Self::string_hit(t, meta, self.heap.shapes.string, s) {
+                return Ok(v);
+            }
+            let Some(v) = self.fill_inherited(shape, slot, meta, key, s, cell) else { return call_coded(|o| self.index(t, kv, o), ok) };
+            if !cell.is_null() && t.is(TAG_TABLE) {
+                let fact = if slot == NO_SLOT { Fact::Proto } else { Fact::ProtoUnset };
+                // SAFETY: a non-null cell is a live translated cell; `s` is its site.
+                unsafe {
+                    (*s).keep(fact);
+                    specialize(cell, fact);
+                }
+            }
+            Ok(v)
+        })
     }
 
     /// Caches dictionary table `t`'s entry of `key` at site `s` (way 0), when it holds a non-nil value.
@@ -267,46 +274,48 @@ impl Vm {
 
     /// `t.key = v` for a cached op whose fast path missed; fills site `s`.
     #[cold]
-    pub(crate) fn set_field(&mut self, t: Value, key: *mut Str, v: Value, s: *mut Site) -> Result<(), ()> {
-        let kv = Value::ptr(TAG_STR, key);
-        if !t.is(TAG_TABLE) {
-            return self.newindex(t, kv, v, Grow::Create);
-        }
-        let tp = tab(t);
-        let (before, meta) = (tp.shape(), tp.meta());
-        // SAFETY: metatables are live; shapes permanent.
-        let mshape = unsafe {
-            if meta.is_null() {
-                std::ptr::null()
-            } else if !(*(*meta).shape()).dict && Shape::find((*meta).shape(), self.name(Name::NewIndex)) == NO_SLOT {
-                (*meta).shape()
-            } else {
-                return self.newindex(t, kv, v, Grow::Create);
+    pub(crate) extern "rust-preserve-none" fn set_field(&mut self, t: Value, key: *mut Str, v: Value, s: *mut Site, out: *mut Out<()>) -> u64 {
+        encode(out, || -> Result<(), ()> {
+            let kv = Value::ptr(TAG_STR, key);
+            if !t.is(TAG_TABLE) {
+                return call_coded(|o| self.newindex(t, kv, v, Grow::Create, o), ok);
             }
-        };
-        // SAFETY: `before` is a live, permanent shape.
-        let slot = unsafe { Shape::find(before, key) };
-        // SAFETY: `tp` is a live table and `key` a live string.
-        unsafe { tp.set_str(&mut self.heap, key, v, Grow::Create) };
-        // SAFETY: shapes are permanent; `s` is a site of the running function.
-        unsafe {
-            if (*before).dict {
-                Self::fill_dict(tp, kv, s);
-                return Ok(());
-            }
-            let next = if slot != NO_SLOT {
-                std::ptr::null()
-            } else if !(*tp.shape()).dict && Shape::len(tp.shape()) == Shape::len(before) + 1 {
-                tp.shape()
-            } else {
-                return Ok(());
+            let tp = tab(t);
+            let (before, meta) = (tp.shape(), tp.meta());
+            // SAFETY: metatables are live; shapes permanent.
+            let mshape = unsafe {
+                if meta.is_null() {
+                    std::ptr::null()
+                } else if !(*(*meta).shape()).dict && Shape::find((*meta).shape(), self.name(Name::NewIndex)) == NO_SLOT {
+                    (*meta).shape()
+                } else {
+                    return call_coded(|o| self.newindex(t, kv, v, Grow::Create, o), ok);
+                }
             };
-            let slot = if slot == NO_SLOT { Shape::len(before) as u32 } else { slot };
-            let mut store = Site::EMPTY;
-            store.ways[0] = Way { shape: before, slot, mshape, ..Way::EMPTY };
-            store.next = next;
-            *s = store;
-        }
-        Ok(())
+            // SAFETY: `before` is a live, permanent shape.
+            let slot = unsafe { Shape::find(before, key) };
+            // SAFETY: `tp` is a live table and `key` a live string.
+            unsafe { tp.set_str(&mut self.heap, key, v, Grow::Create) };
+            // SAFETY: shapes are permanent; `s` is a site of the running function.
+            unsafe {
+                if (*before).dict {
+                    Self::fill_dict(tp, kv, s);
+                    return Ok(());
+                }
+                let next = if slot != NO_SLOT {
+                    std::ptr::null()
+                } else if !(*tp.shape()).dict && Shape::len(tp.shape()) == Shape::len(before) + 1 {
+                    tp.shape()
+                } else {
+                    return Ok(());
+                };
+                let slot = if slot == NO_SLOT { Shape::len(before) as u32 } else { slot };
+                let mut store = Site::EMPTY;
+                store.ways[0] = Way { shape: before, slot, mshape, ..Way::EMPTY };
+                store.next = next;
+                *s = store;
+            }
+            Ok(())
+        })
     }
 }

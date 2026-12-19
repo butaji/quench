@@ -1,5 +1,5 @@
 #!/bin/bash
-# Calibration of the Cranelift handlers (qx run --clif) against the LLVM ones: Ir per
+# Calibration of the Cranelift handlers (quench-exp run --clif) against the LLVM ones: Ir per
 # iteration of each bench/prims/*.lua (loop-subtracted, as prims.sh) and AWFY benchmark (as
 # measure.sh), and the ratio. Both columns run the same binary: QX built with `--features clif`
 # (its handlers are the LLVM ones; --clif replaces them from qc/ops on disk).

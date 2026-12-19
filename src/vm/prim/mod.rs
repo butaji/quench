@@ -6,7 +6,6 @@
 
 mod call;
 mod data;
-mod entry;
 mod loops;
 mod table;
 mod value;
