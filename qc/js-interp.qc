@@ -2184,7 +2184,7 @@
         ((= op "-")
          (let ((v (ji-expr arg env)))
            (if (and (es-num? v) (= v 0))
-               (* -1.0 0.0)
+               (if (es-same-value v 0) (* -1.0 0.0) 0.0)
                (es-unop op v))))
         (else (es-unop op (ji-expr arg env)))))
 
@@ -3516,6 +3516,7 @@
                   (if (es-tbl? ds) (let ((pd (rawget ds "prototype"))) (if (es-tbl? pd) (rawset pd "writable" #f)))))
                 (if super-proto (es-set-proto (es-obj-get ctor "prototype") super-proto))
                 (if is-derived (es-set-proto ctor super-cls))
+                (es-track-key (es-obj-get ctor "prototype") "constructor")
                 (ji-class-members ctor (es-obj-get ctor "prototype") members 1 ctor-cenv inst-fields static-fields pmap)
                 (ji-init-static-fields ctor static-fields 0 (es-arr-len static-fields) pmap)
                 ctor))))))))
