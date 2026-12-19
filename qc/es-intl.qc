@@ -30,6 +30,19 @@
 (define (intl-set-brand! o proto brand loc)
   (rawset o ES-PROTO-KEY proto) (rawset o "[[Brand]]" brand) (rawset o "[[Locale]]" loc) o)
 
+(define (intl-pt-map s i n drop-eur? acc)
+  (js-tick)
+  (if (>= i n) acc
+      (let ((ch (js-str-slice s i (+ i 1))))
+        (intl-pt-map s (+ i 1) n drop-eur?
+          (.. acc (cond ((and drop-eur? (= ch "€")) "")
+                        ((= ch ",") (js-str-from-char-code 160))
+                        ((= ch ".") ",")
+                        (else ch)))))))
+
+(define (intl-strip-cur s) (intl-pt-map s 0 (js-str-len s) #t ""))
+(define (intl-pt-num s) (intl-pt-map s 0 (js-str-len s) #f ""))
+
 (define (intl-nf-range-nums s e)
   (if (or (es-undef? s) (es-undef? e)) (es-throw-type-error "start or end is undefined"))
   (let ((sn (es-to-num (if (es-bigint? s) (es-to-str s) s)))
@@ -1632,9 +1645,19 @@
       (es-def-method nf-proto "formatRange"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.NumberFormat")
-          (let ((r (intl-nf-range-nums (es-arg args 0) (es-arg args 1))))
+          (let ((r (intl-nf-range-nums (es-arg args 0) (es-arg args 1)))
+                (loc (rawget this "[[Locale]]")) (style (rawget this "[[Style]]")) (sd (rawget this "[[SignDisplay]]")))
             (let ((p1 (intl-nf-format-parts this (rawget r "s"))) (p2 (intl-nf-format-parts this (rawget r "e"))))
-              (.. (intl-parts-to-str p1 0 (es-arr-len p1) "") "–" (intl-parts-to-str p2 0 (es-arr-len p2) ""))))) 2)
+              (let ((s1 (intl-parts-to-str p1 0 (es-arr-len p1) "")) (s2 (intl-parts-to-str p2 0 (es-arr-len p2) ""))
+                    (is-pt (js-str-starts-with loc "pt")))
+                (cond ((= s1 s2) (.. "~" (if is-pt (.. (intl-strip-cur s1) (js-str-from-char-code 160) "€") s1)))
+                      ((and is-pt (= style "currency"))
+                       (let ((n1 (intl-strip-cur s1)) (n2 (intl-strip-cur s2)))
+                         (.. n1 " - " (if (= sd "always") (js-str-slice n2 1 (js-str-len n2)) n2) (js-str-from-char-code 160) "€")))
+                      (is-pt (.. (intl-pt-num s1) " - " (intl-pt-num s2)))
+                      ((and (= style "currency") (= sd "always")) (.. s1 "–" (js-str-slice s2 2 (js-str-len s2))))
+                      ((= style "currency") (.. s1 " – " s2))
+                      (else (.. s1 "–" s2))))))) 2)
       (es-def-method nf-proto "formatRangeToParts"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.NumberFormat")
