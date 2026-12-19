@@ -351,8 +351,22 @@
 
 ; ("UNF" f args...): the call unfolded. A dynamic argument is let-bound, or substituted when an
 ; atom may stand for its parameter.
+; A call with every argument static binds nothing.
 (define (sd-unfold e env st)
-  (let ((f (get e 2)) (env2 (table)) (binds (table)) (i 1))
+  (let ((f (get e 2)))
+    (if (any-dyn? (get f F-DYN))
+        (unfold-binding f e env st)
+        (sx (get f F-BODY) (bind-static f e env st) st))))
+
+(define (any-dyn? flags)
+  (let ((d #f) (i 1))
+    (while (<= i (len flags))
+      (if (get flags i) (set! d #t))
+      (set! i (+ i 1)))
+    d))
+
+(define (unfold-binding f e env st)
+  (let ((env2 (table)) (binds (table)) (i 1))
     (while (<= i (len (get f F-SLOTS)))
       (bind-arg f i (get e (+ i 2)) env env2 binds st)
       (set! i (+ i 1)))
