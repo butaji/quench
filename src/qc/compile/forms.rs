@@ -1,7 +1,7 @@
 //! The special forms: binding, functions, assignment, loops and quotation.
 
 use super::values::Out;
-use super::{Compiler, Dst, NIL, R, Var};
+use super::{Compiler, Dst, Local, NIL, R, Var};
 use crate::qc::varargs;
 use crate::block::Ref;
 use crate::op::Op;
@@ -133,6 +133,10 @@ impl<'h> Compiler<'h> {
         for &binding in self.list(bindings)? {
             let &[name, e] = self.list(binding)? else { return Err("qc: a let binding is (name expr)".into()) };
             let name = self.sym(name)?;
+            if let Some(r) = self.alias_of(name, e)? {
+                self.f().locals.push(Local { name: name.into(), reg: r, captured: false, alias: true });
+                continue;
+            }
             let r = match dst {
                 Dst::Reg(d) if result == Some(name) => d,
                 _ => self.temp()?,
@@ -176,6 +180,16 @@ impl<'h> Compiler<'h> {
         Ok(())
     }
 
+    /// The register `name` may share: `e`'s, when `e` is a local variable of this function and
+    /// nothing assigns either name, so the two always hold one value.
+    fn alias_of(&mut self, name: &str, e: Ref) -> R<Option<u8>> {
+        let Some(v) = self.src.sym(e).filter(|v| !self.bound.contains_key(*v) && !self.bound.contains_key(name)) else { return Ok(None) };
+        Ok(match self.resolve(v)? {
+            Var::Local(r) => Some(r),
+            _ => None,
+        })
+    }
+
     /// Binds `name` to `e` in register `r` for `body`.
     fn bind(&mut self, name: &'h str, e: Ref, r: u8, body: &'h [Ref]) -> R<()> {
         if let Some(f) = self.as_fn(e) {
@@ -212,7 +226,7 @@ impl<'h> Compiler<'h> {
         let m = self.mark();
         let var = self.resolve(name)?;
         let lambda = self.src.form(e).is_some_and(|(h, _)| h == "fn");
-        if lambda && !matches!(var, Var::Global) && self.once.contains(name) {
+        if lambda && !matches!(var, Var::Global) && self.bound.get(name) == Some(&1) {
             self.pending_me = Some(name.into());
         }
         match var {
