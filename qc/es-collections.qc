@@ -846,11 +846,12 @@
                                           (es-iter-result ES-UNDEF #t))
                                       (es-iter-result (es-fn-call finish-fn ES-UNDEF (es-args-1 vals)) #f))))))))))))
       (fn (st-this st-args)
-        (es-iter-run-guarded state
-          (fn ()
-            (rawset state "done" #t)
-            (es-zip-close-all recs open (- n 1))
-            (es-iter-result ES-UNDEF #t)))))))
+        (if (rawget state "running")
+            (es-throw-type-error "Generator is already running")
+            (do (if (not (rawget state "done"))
+                    (do (rawset state "done" #t)
+                        (es-zip-close-all recs open (- n 1))))
+                (es-iter-result ES-UNDEF #t)))))))
 
 (define (es-zip-pad-iter-loop it nf i n out)
   (js-tick)

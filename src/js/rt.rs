@@ -247,7 +247,7 @@ fn js_num_to_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_start_matches(is_es_ws);
     let (neg, s) = if let Some(r) = s.strip_prefix('-') {
         (true, r)
     } else if let Some(r) = s.strip_prefix('+') {
@@ -303,7 +303,7 @@ fn js_parse_int(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_parse_float(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_start_matches(is_es_ws);
     if s.starts_with("Infinity") || s.starts_with("+Infinity") {
         return ret1(vm, a, Value::float(f64::INFINITY));
     }
@@ -416,7 +416,7 @@ fn js_str_from_char_code(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let mut out = String::new();
     for i in 0..a.n {
         let n = farg(vm, a, i);
-        let u = if n.is_finite() { (n.trunc() as i64) as u16 } else { 0 };
+        let u = if n.is_finite() { n.trunc().rem_euclid(65536.0) as u16 } else { 0 };
         if let Some(c) = char::from_u32(u as u32) {
             out.push(c);
         } else {
@@ -544,7 +544,24 @@ fn js_str_to_upper(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn is_es_ws(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
+    matches!(
+        c,
+        '\u{0009}'
+            | '\u{000A}'
+            | '\u{000B}'
+            | '\u{000C}'
+            | '\u{000D}'
+            | '\u{0020}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+            | '\u{FEFF}'
+    )
 }
 
 fn js_str_trim(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -620,13 +637,29 @@ fn js_str_repeat(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_starts_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let p = sarg(vm, a, 1);
-    ret1(vm, a, Value::bool(s.starts_with(&p)))
+    if a.n < 3 {
+        return ret1(vm, a, Value::bool(s.starts_with(&p)));
+    }
+    let units = utf16_units(&s);
+    let punits = utf16_units(&p);
+    let pv = farg(vm, a, 2);
+    let pos = if pv.is_nan() { 0 } else { pv.trunc().max(0.0).min(units.len() as f64) as usize };
+    let ok = pos + punits.len() <= units.len() && units[pos..pos + punits.len()] == punits[..];
+    ret1(vm, a, Value::bool(ok))
 }
 
 fn js_str_ends_with(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = sarg(vm, a, 0);
     let p = sarg(vm, a, 1);
-    ret1(vm, a, Value::bool(s.ends_with(&p)))
+    if a.n < 3 {
+        return ret1(vm, a, Value::bool(s.ends_with(&p)));
+    }
+    let units = utf16_units(&s);
+    let punits = utf16_units(&p);
+    let ev = farg(vm, a, 2);
+    let end = if ev.is_nan() { 0 } else { ev.trunc().max(0.0).min(units.len() as f64) as usize };
+    let ok = punits.len() <= end && units[end - punits.len()..end] == punits[..];
+    ret1(vm, a, Value::bool(ok))
 }
 
 fn encode_uri_with(s: &str, unescaped: impl Fn(u8) -> bool) -> String {
@@ -1195,7 +1228,7 @@ fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_str_to_num(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = sarg(vm, a, 0);
-    let s = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let s = raw.trim_matches(is_es_ws);
     if s.is_empty() {
         let z = vm.int(0);
         return ret1(vm, a, z);
