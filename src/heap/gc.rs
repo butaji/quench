@@ -212,9 +212,10 @@ impl Heap {
             self.upvals.retain(|u| keep(a, u, &mut (*u).marked));
             self.bigints.retain(|_, &mut b| keep(a, b, &mut (*b).marked));
         }
-        // Pause of 200%: the next collection is due once the heap has doubled since this one.
+        // Sublinear (sqrt) growth: ~2x on small heaps, tight overhead on large heaps (V8 rule).
         let live = self.accounted();
-        self.threshold = live.saturating_add(live.max(super::GC_MIN));
+        let grow = (live.isqrt().saturating_mul(2048)).clamp(live / 8, live).max(super::GC_MIN);
+        self.threshold = live.saturating_add(grow);
     }
 }
 
