@@ -5,10 +5,11 @@
 
 use std::alloc::Layout;
 
+use crate::heap::arena::SMALL_MAX;
+
 /// The smallest block and the alignment every block has.
 pub const GRANULE: usize = 16;
 /// Blocks up to this size come in multiples of `GRANULE`; above it, in powers of two.
-const SMALL_MAX: usize = 1 << 10;
 const SMALL_CLASSES: usize = SMALL_MAX / GRANULE;
 /// The power of two of the largest class (a block of the whole reservation).
 const LARGE_MAX_SHIFT: u32 = usize::BITS - 1;

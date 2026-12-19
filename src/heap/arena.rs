@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 /// The size-class granularity, and every block's alignment.
 pub const GRAIN: usize = 8;
 /// The largest small block.
-const SMALL_MAX: usize = 1 << 10;
+pub const SMALL_MAX: usize = 1 << 10;
 const CLASSES: usize = SMALL_MAX / GRAIN;
 /// Bytes the arena takes from the system at a time for small blocks: pages count toward the
 /// resident set only once a block in them is used.
