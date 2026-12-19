@@ -807,7 +807,7 @@
           (+ i 1)
           (es-arr-trunc-down a (- i 1) u))))
 
-(define (es-arr-set-len a v)
+(define (es-arr-set-len a v strict)
   (let ((num (es-to-num v))
         (u (es-to-uint32 v)))
     (if (not (es-strict-eq num u))
@@ -815,7 +815,7 @@
     (let ((old-len (es-arr-len a)))
       (let ((final-len (if (< u old-len) (es-arr-trunc-down a (- old-len 1) u) u)))
         (rawset a "length" final-len)
-        (if (not (= final-len u))
+        (if (and strict (not (= final-len u)))
             (es-throw-type-error "Cannot redefine property: length"))
         final-len))))
 
@@ -903,7 +903,7 @@
                                      (if strict (es-throw-type-error "Cannot add property, object is not extensible") v))
                                     (else
                                      (do (if (and (es-arr? o) (= pk "length"))
-                                             (es-arr-set-len o v)
+                                             (es-arr-set-len o v strict)
                                              (do (rawset o pk v)
                                                  (if (and (es-arr? o) (es-array-index? pk))
                                                      (let ((idx (es-str-to-num pk)))
