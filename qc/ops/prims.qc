@@ -483,7 +483,22 @@
                        (some (fun-entry fun) base)))))))))
 (defprim tail frame Vm::tail 40)
 (defprim tfor-call frame Vm::tfor_call 30)
-(defprim ret-frame opt Vm::ret_frame 12)
+; A return to a Lua caller with no upvalue open in the frame and a fixed count wanted: the results
+; copied down, the rest nil-filled, the record popped, where the caller resumes. Otherwise the
+; runtime (ret-frame-rt: closing upvalues, multiple results, a boundary frame).
+(defprim ret-frame opt (prim::ret_frame_fast vm slot pslot usize opt-next) 12
+  (fn (vm base src n)
+    (let (ci (load (vm-ci vm)))
+      (let (want (load32 (ci-want ci)))
+        (if (or (not (ult (vm-open-top vm) base)) (not (ult want 2147483648)))
+            (none)
+            (let (dst (load (ci-ret ci)))
+              (let (caller (isub ci (size-of crate::vm::frame::Ci)))
+                (seq (copy dst src n)
+                     (fill (item dst n) (select (ugt want n) (isub want n) 0) crate::value::NIL_BITS)
+                     (store (vm-ci vm) caller)
+                     (some (load (ci-pc caller)) (load (ci-base caller)))))))))))
+(defprim ret-frame-rt opt Vm::ret_frame 12)
 ; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
 ; frame: the record popped, where the caller resumes.
 (defprim ret-fast opt (Vm::ret_fast vm slot pslot usize opt-next) 10
@@ -525,8 +540,41 @@
         (let (si (as-int (load (reg base a (loop-step)))))
           (seq (store (reg base a (loop-count)) (udiv (select (slt si 0) (isub ii li) (isub li ii)) (select (slt si 0) (isub 0 si) si)))
                (store (reg base a (loop-control)) (load (reg base a (loop-index))))))))))
-(defprim for-step val Vm::for_step 20)
-(defprim for-prep try Vm::for_prep 40)
+; A float loop's step, in place (the fast path of for_step): the index advanced, the control
+; variable set, when the loop continues; else the loop ends with nothing written. The unboxed
+; integer and boxed steps stay in the runtime (for-step-rt).
+(defword (loop-continues? i l s) (select (flt (f64 0) s) (word (fle i l)) (word (fle l i))))
+(defprim for-step opt (prim::for_step_float slot usize opt-bool) 20
+  (fn (base a)
+    (if (is-float (load (reg base a (loop-step))))
+        (let (s (f64 (load (reg base a (loop-step)))))
+          (let (i (fadd (f64 (load (reg base a (loop-index)))) s))
+            (let (l (f64 (load (reg base a (loop-count)))))
+              (let (go (loop-continues? i l s))
+                (seq (store (reg base a (loop-index)) (select (flag go) (box-float i) (load (reg base a (loop-index)))))
+                     (store (reg base a (loop-control)) (select (flag go) (box-float i) (load (reg base a (loop-control)))))
+                     (some go))))))
+        (none))))
+(defprim for-step-rt val Vm::for_step 20)
+; The float prep fast path (prim/loops.rs for_prep): a number init, step and limit, not both
+; integers, a step that is not zero. The loop's registers are the floats; whether it runs.
+(defprim for-prep opt (prim::for_prep_float slot usize opt-bool) 40
+  (fn (base a)
+    (let (init (load (reg base a (loop-index))))
+      (let (limit (load (reg base a (loop-count))))
+        (let (step (load (reg base a (loop-step))))
+          (let (i (number init))
+            (let (l (number limit))
+              (let (s (number step))
+                (if (and (and (is-number init) (is-number step))
+                         (and (not (both-int init step)) (and (is-number limit) (fne s (f64 0)))))
+                    (seq (store (reg base a (loop-index)) (box-float i))
+                         (store (reg base a (loop-count)) (box-float l))
+                         (store (reg base a (loop-step)) (box-float s))
+                         (store (reg base a (loop-control)) (box-float i))
+                         (some (loop-continues? i l s)))
+                    (none))))))))))
+(defprim for-prep-rt try Vm::for_prep 40)
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try Vm::arith 60)
