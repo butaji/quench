@@ -25,7 +25,7 @@ pub struct Table {
     pub marked: bool,
     /// Values in the inline region after the header.
     inline: u16,
-    slot_cap: u32,
+    pub(crate) slot_cap: u32,
     pub shape: *const Shape,
     pub meta: *mut Table,
     pub(crate) slots: *mut Value,

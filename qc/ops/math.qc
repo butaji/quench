@@ -21,4 +21,4 @@
 ; R[a] = R[b] .. ... .. R[c]: always the runtime (strings are built on the heap).
 (defop (Concat)
   (rt (prim rt-concat (r a) vm base (n b) (n c))
-      (prim gc vm)))
+      (call gc-point)))
