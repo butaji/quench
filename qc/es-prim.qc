@@ -15,6 +15,12 @@
 (define JP-URI-FULL ";,/?:@&=+$-_.!~*'()#")
 (define JP-URI-COMP "-_.!~*'()")
 (define JP-URI-RES ";/?:@&=+$,#")
+(define (jp-byte-set s i n t)
+  (js-tick)
+  (if (> i n) t (do (rawset t (JP-STR-BYTE s i) #t) (jp-byte-set s (+ i 1) n t))))
+(define JP-URI-FULL-TBL (jp-byte-set JP-URI-FULL 1 (JP-STR-LEN JP-URI-FULL) (table)))
+(define JP-URI-COMP-TBL (jp-byte-set JP-URI-COMP 1 (JP-STR-LEN JP-URI-COMP) (table)))
+(define JP-URI-RES-TBL (jp-byte-set JP-URI-RES 1 (JP-STR-LEN JP-URI-RES) (table)))
 (define JP-F16-SUB (js-bits-f64 4499096027743125504)) ; 2^-24
 
 (define (jp-err kind msg)
@@ -47,12 +53,6 @@
 
 (define (jp-as-js-num f)
   (if (jp-is-js-int? f) (jp-trunc f) f))
-
-(define (jp-byte-in? s b i n)
-  (js-tick)
-  (cond ((> i n) #f)
-        ((= (JP-STR-BYTE s i) b) #t)
-        (else (jp-byte-in? s b (+ i 1) n))))
 
 (define (jp-hex-val b)
   (cond ((and (>= b 48) (<= b 57)) (- b 48))
@@ -313,21 +313,21 @@
 (define (jp-alnum? b)
   (or (and (>= b 48) (<= b 57)) (and (>= b 65) (<= b 90)) (and (>= b 97) (<= b 122))))
 
-(define (jp-encode-loop s i n extra elen acc)
+(define (jp-encode-loop s i n set acc)
   (js-tick)
   (if (> i n) acc
       (let ((b (JP-STR-BYTE s i)))
-        (let ((ch (if (or (jp-alnum? b) (jp-byte-in? extra b 1 elen))
+        (let ((ch (if (or (jp-alnum? b) (rawget set b))
                       (JP-STR-CHAR b)
                       (let ((hi (>> b 4)) (lo (& b 15)))
                         (.. "%" (JP-STR-SUB JP-HEX-UP (+ hi 1) (+ hi 1)) (JP-STR-SUB JP-HEX-UP (+ lo 1) (+ lo 1)))))))
-          (jp-encode-loop s (+ i 1) n extra elen (.. acc ch))))))
+          (jp-encode-loop s (+ i 1) n set (.. acc ch))))))
 
-(define (jp-encode-uri s extra)
+(define (jp-encode-uri s set)
   (let ((n (JP-STR-LEN s)))
     (if (jp-bad-utf8-surr? s 1 n)
         (jp-err "URIError" "URI malformed")
-        (jp-encode-loop s 1 n extra (JP-STR-LEN extra) ""))))
+        (jp-encode-loop s 1 n set ""))))
 
 (define (jp-dec-hex s i n)
   (if (or (> (+ i 2) n) (not (= (JP-STR-BYTE s i) 37))) nil
@@ -351,7 +351,7 @@
             (let ((b0 (jp-dec-hex s i n)))
               (cond ((= b0 nil) (jp-err "URIError" "URI malformed"))
                     ((< b0 128)
-                     (let ((ch (if (and keep-res (jp-byte-in? JP-URI-RES b0 1 11))
+                     (let ((ch (if (and keep-res (rawget JP-URI-RES-TBL b0))
                                    (JP-STR-SUB s i (+ i 2))
                                    (JP-STR-CHAR b0))))
                        (jp-decode-loop s (+ i 3) n keep-res (.. acc ch))))
@@ -370,8 +370,8 @@
                                          (jp-err "URIError" "URI malformed")
                                          (jp-decode-loop s ni n keep-res nacc)))))))))))))))
 
-(define (js-encode-uri s) (jp-encode-uri s JP-URI-FULL))
-(define (js-encode-uri-component s) (jp-encode-uri s JP-URI-COMP))
+(define (js-encode-uri s) (jp-encode-uri s JP-URI-FULL-TBL))
+(define (js-encode-uri-component s) (jp-encode-uri s JP-URI-COMP-TBL))
 (define (js-decode-uri s) (jp-decode-loop s 1 (JP-STR-LEN s) #t ""))
 (define (js-decode-uri-component s) (jp-decode-loop s 1 (JP-STR-LEN s) #f ""))
 
