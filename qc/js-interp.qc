@@ -1017,12 +1017,7 @@
       (do (if (not is-fn)
               (let ((mbc (ic-lookup env JI-MOD-BOX)))
                 (if mbc (rawset (cell-get mbc) "env" env))))
-          (if (not (ic-has? env JI-STRICT))
-              (let ((plx (if is-fn (ic-lookup env JI-PARAMS) nil)))
-                (let ((st (ji-b33-enter all-stmts (list env (list) nil) (if plx (cell-get plx) nil) is-fn #f)))
-                  (ji-b33-apply (get st 3))
-                  (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret is-fn)))
-              (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)))
+          (ji-hoist-finish all-stmts env ret is-fn))
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((and (= tag "ExportNamed") (get s 2))
                (let ((d (get s 2)))
@@ -1042,6 +1037,26 @@
                (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
                  (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
               (else (ji-hoist-bind stmts (+ i 1) all-stmts (ji-hoist-stmt s env is-fn) ret is-fn))))))
+
+; The B.3.3 pass of a script and of a function body are separate functions, so a script's
+; hoisting state is static: a function's alone reads its parameters.
+(define (ji-hoist-finish all-stmts env ret is-fn)
+  (if (ic-has? env JI-STRICT)
+      (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)
+      (if is-fn
+          (ji-hoist-b33-fn all-stmts env ret)
+          (ji-hoist-b33-script all-stmts env ret))))
+
+(define (ji-hoist-b33-script all-stmts env ret)
+  (let ((st (ji-b33-enter all-stmts (list env (list) nil) nil #f #f)))
+    (ji-b33-apply (get st 3))
+    (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret #f)))
+
+(define (ji-hoist-b33-fn all-stmts env ret)
+  (let ((plx (ic-lookup env JI-PARAMS)))
+    (let ((st (ji-b33-enter all-stmts (list env (list) nil) (if plx (cell-get plx) nil) #t #f)))
+      (ji-b33-apply (get st 3))
+      (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret #t))))
 
 (define (ji-make-func s env)
   (let ((name (get s 2)))
