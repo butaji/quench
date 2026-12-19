@@ -7,9 +7,6 @@ use std::path::{Path, PathBuf};
 use ql::block::{Blocks, Ref};
 use ql::qc::reader::read_all;
 
-/// Directories the walk never enters: build output and version control.
-const SKIPPED: &[&str] = &["target", ".git"];
-
 /// A Rust file: its path from the repository root and its syntax.
 pub struct RustFile {
     pub path: String,
@@ -33,9 +30,7 @@ pub struct Corpus {
 impl Corpus {
     pub fn load() -> Result<Self, String> {
         let root = ql::root();
-        let mut paths = Vec::new();
-        walk(root, &mut paths)?;
-        paths.sort();
+        let paths = tracked(root)?;
         let mut corpus = Corpus {
             rust: Vec::new(),
             qc: Vec::new(),
@@ -79,22 +74,16 @@ impl Corpus {
     }
 }
 
-/// Collects the Rust and QuenchCode files under `dir`.
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for entry in entries {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        let skipped = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| SKIPPED.contains(&name));
-        if path.is_dir() {
-            if !skipped {
-                walk(&path, out)?;
-            }
-        } else {
-            out.push(path);
-        }
+/// The repository's sources are the files git tracks: worktrees, build output and scratch files
+/// are not sources.
+fn tracked(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let out = std::process::Command::new("git")
+        .args(["ls-files", "-z", "--", "*.rs", "*.qc"])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files: {}", String::from_utf8_lossy(&out.stderr)));
     }
-    Ok(())
+    Ok(out.stdout.split(|&b| b == 0).filter(|p| !p.is_empty()).map(|p| root.join(String::from_utf8_lossy(p).as_ref())).collect())
 }
