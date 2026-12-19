@@ -157,6 +157,30 @@
                 #t
                 (es-ta-some ta cb this-arg (+ i 1) len))))))
 
+(define (es-ta-includes ta target i len)
+  (if (>= i len)
+      #f
+      (do (js-tick)
+          (if (es-same-value-zero (es-ta-get-elem ta i) target)
+              #t
+              (es-ta-includes ta target (+ i 1) len)))))
+
+(define (es-ta-index-of ta target i len)
+  (if (>= i len)
+      -1
+      (do (js-tick)
+          (if (es-strict-eq (es-ta-get-elem ta i) target)
+              i
+              (es-ta-index-of ta target (+ i 1) len)))))
+
+(define (es-ta-last-index-of ta target i)
+  (if (< i 0)
+      -1
+      (do (js-tick)
+          (if (es-strict-eq (es-ta-get-elem ta i) target)
+              i
+              (es-ta-last-index-of ta target (- i 1))))))
+
 (define (es-ta-filter-collect ta cb this-arg i len out)
   (if (>= i len)
       out
@@ -1720,25 +1744,45 @@
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.includes called on incompatible receiver")
             (es-ta-check-not-detached this)
-            (let ((len (es-ta-get-len this)))
-              (let ((st (if (es-undef? (es-arg args 1)) 0 (es-norm-idx (es-arg args 1) len 0))))
-                (es-arr-includes this (es-arg args 0) st len)))) 1)
+            (let ((len (es-ta-get-len this))
+                  (target (es-arg args 0))
+                  (from-arg (es-arg args 1)))
+              (if (= len 0)
+                  #f
+                  (let ((n (if (es-undef? from-arg) 0 (es-to-int-or-inf from-arg))))
+                    (let ((k (if (>= n 0) n (+ len n))))
+                      (es-ta-includes this target (if (< k 0) 0 k) len)))))) 1)
         (es-ta-def-method ta-proto "indexOf"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.indexOf called on incompatible receiver")
             (es-ta-check-not-detached this)
-            (let ((len (es-ta-get-len this)))
-              (let ((st (if (es-undef? (es-arg args 1)) 0 (es-norm-idx (es-arg args 1) len 0))))
-                (es-arr-index-of this (es-arg args 0) st len)))) 1)
+            (let ((len (es-ta-get-len this))
+                  (target (es-arg args 0))
+                  (from-arg (es-arg args 1)))
+              (if (= len 0)
+                  -1
+                  (let ((n (if (es-undef? from-arg) 0 (es-to-int-or-inf from-arg))))
+                    (if (>= n len)
+                        -1
+                        (let ((k (if (>= n 0) n (+ len n))))
+                          (es-ta-index-of this target (if (< k 0) 0 k) len))))))) 1)
         (es-ta-def-method ta-proto "lastIndexOf"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.lastIndexOf called on incompatible receiver")
             (es-ta-check-not-detached this)
-            (let ((len (es-ta-get-len this)))
+            (let ((len (es-ta-get-len this))
+                  (target (es-arg args 0)))
               (if (= len 0)
                   -1
-                  (let ((st (if (es-undef? (es-arg args 1)) (- len 1) (es-norm-idx (es-arg args 1) len (- len 1)))))
-                    (es-arr-last-index-of this (es-arg args 0) (if (>= st len) (- len 1) st)))))) 1)
+                  (let ((n (if (< (es-arg-len args) 2)
+                               (- len 1)
+                               (es-to-int-or-inf (es-arg args 1)))))
+                    (let ((k (if (>= n 0)
+                                 (if (< n (- len 1)) n (- len 1))
+                                 (+ len n))))
+                      (if (< k 0)
+                          -1
+                          (es-ta-last-index-of this target k))))))) 1)
         (es-ta-def-method ta-proto "reduce"
           (fn (this args)
             (es-ta-require-ta this "%TypedArray%.prototype.reduce called on incompatible receiver")
