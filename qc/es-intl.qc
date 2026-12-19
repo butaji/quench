@@ -1475,10 +1475,10 @@
         ((= style "long") (if (= abs-v 1) unit (.. unit "s")))
         (else (rawget INTL-DUR-SHORT unit))))
 
-(define (intl-dur-push-unit out val unit style display neg)
+(define (intl-dur-push-unit out val unit style display neg sep-style)
   (if (or (= display "always") (not (= val 0)))
       (let ((av (intl-abs val)) (first? (= (es-arr-len out) 0)))
-        (if (not first?) (es-arr-push out (intl-make-part "literal" (if (= style "narrow") " " ", "))))
+        (if (not first?) (es-arr-push out (intl-make-part "literal" (if (= sep-style "narrow") " " ", "))))
         (if (and first? neg) (es-arr-push out (intl-make-part-u "minusSign" "-" unit)))
         (es-arr-push out (intl-make-part-u "integer" (intl-group-int (es-num-to-str av) ",") unit))
         (if (not (= style "narrow")) (es-arr-push out (intl-make-part-u "literal" " " unit)))
@@ -1488,7 +1488,7 @@
   (js-tick)
   (if (>= i end) out
       (let ((fk (es-arg INTL-DUR-FIELDS i)) (uk (es-arg INTL-DUR-SING i)))
-        (intl-dur-push-unit out (rawget d fk) uk (rawget df (.. "[[" fk "]]")) (rawget df (.. "[[" fk "Display]]")) (rawget d "neg"))
+        (intl-dur-push-unit out (rawget d fk) uk (rawget df (.. "[[" fk "]]")) (rawget df (.. "[[" fk "Display]]")) (rawget d "neg") (rawget df "[[Style]]"))
         (intl-dur-push-range df d out (+ i 1) end))))
 
 (define (intl-dur-format-parts df raw)
@@ -1531,7 +1531,7 @@
           (intl-dur-push-range df d out 4 7)
           (intl-dur-push-range df d out 7 10)))
     (if (and (= (es-arr-len out) 0) (= style "digital"))
-        (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always" #f))
+        (intl-dur-push-unit out 0 "second" (rawget df "[[seconds]]") "always" #f style))
     out)))
 
 (define (intl-dtf-range dtf s e)

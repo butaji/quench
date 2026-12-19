@@ -425,7 +425,11 @@
     (fn (x y) (if (= y 0) (es-throw-range-error "Division by zero") (es-bigint-new (es-trunc (/ x y)))))))
 (define (es-mod a b)
   (es-num-binop a b
-    (fn (x y) (if (or (es-nan? x) (es-nan? y) (= y 0)) ES-NAN (ES-MATH-FMOD x y)))
+    (fn (x y)
+      (if (or (es-nan? x) (es-nan? y) (= y 0))
+          ES-NAN
+          (let ((r (ES-MATH-FMOD x y)))
+            (if (and (= r 0) (< x 0)) (* 0.0 -1.0) r))))
     (fn (x y) (if (= y 0) (es-throw-range-error "Division by zero") (es-bigint-new (ES-MATH-FMOD x y))))))
 (define (es-pow a b)
   (es-num-binop a b (fn (x y) (^ x y))
