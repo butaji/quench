@@ -1516,9 +1516,8 @@
         (let ((p (es-get-proto obj)))
           (if (and (es-object-or-fn? p) (not (= p obj)))
               (do (js-tick) (ji-forin-keys p out seen)))))
-      (if (= (kind obj) "string")
-          (let ((ks (es-own-keys obj #f #f)))
-            (ji-forin-add-keys obj out seen ks 0 (es-arr-len ks))))))
+      (if (not (es-nullish? obj))
+          (ji-forin-keys (es-to-object obj) out seen))))
 
 (define (ji-tdz-arr elems i rest env)
   (if (> i (len elems))
@@ -1614,6 +1613,16 @@
           (if (not ok) (fail res)))))
     (cell-get last)))
 
+(define (ji-mark-consts cur stop tail)
+  (if (or (not cur) (= cur stop))
+      tail
+      (do (js-tick)
+          (let ((k (get cur 1)) (c (get cur 2)))
+            (ji-mark-consts (get cur 3) stop
+              (if (and (= (kind k) "string") (not (= k JI-LEX)))
+                  (list (.. "%js-const:" k) c tail)
+                  tail))))))
+
 (define (ji-assign-loop-var left val env k)
   (if (= (get left 1) "VarDecl")
       (let ((vkind (get left 2))
@@ -1627,6 +1636,8 @@
                      (ji-register-dispose env val (= vkind "await using")))
                  (let ((c (cell val pat #t)))
                    (k (list (.. "%js-const:" pat) c (list pat c env)))))
+                ((or (= vkind "const") (= vkind "using") (= vkind "await using"))
+                 (ji-bind-pat pat val env (fn (e2) (k (ji-mark-consts e2 env e2)))))
                 (else (ji-bind-pat pat val env k)))))
       (do (ji-assign-target left val env) (k env))))
 

@@ -1170,7 +1170,10 @@
   (es-def-method proto name fn-code length))
 
 (define (es-def-getter-ne proto name getter-code)
-  (es-def-desc proto name (es-fn-wrap-native getter-code (.. "get " (if (es-str? name) name "")) 0) nil #f #t))
+  (let ((gname (cond ((es-str? name) name)
+                     ((es-sym? name) (let ((d (rawget name ES-PRIM-VAL))) (if (es-str? d) (.. "[" d "]") "")))
+                     (else ""))))
+    (es-def-desc proto name (es-fn-wrap-native getter-code (.. "get " gname) 0) nil #f #t)))
 
 (define (es-species-ctor o default-ctor)
   (let ((c (es-obj-get o "constructor")))
@@ -2305,7 +2308,8 @@
       (es-def-method ArrayCtor "isArray" (fn (this args) (es-is-array? (es-arg args 0))) 1)
       (es-def-method ArrayCtor "of" (fn (this args) (let ((n (es-arg-len args))) (es-arr-of-loop (es-from-async-make-out this ArrayCtor n) args 0 n))) 0)
       (es-def-method ArrayCtor "fromAsync" (fn (this args) (es-arr-from-async this (es-arg args 0) (es-arg args 1) (es-arg args 2))) 1)
-      (es-def-method ArrayCtor "from" (fn (this args) (es-arr-from-spec this ArrayCtor (es-arg args 0) (es-arg args 1) (es-arg args 2))) 1))
+      (es-def-method ArrayCtor "from" (fn (this args) (es-arr-from-spec this ArrayCtor (es-arg args 0) (es-arg args 1) (es-arg args 2))) 1)
+      (es-def-species ArrayCtor))
 
     (rawset str-proto ES-PRIM-VAL "")
     ; ---- String.prototype & String ----
@@ -2715,7 +2719,8 @@
                               (let ((p (es-obj-get nt "prototype"))) (when (es-object-or-fn? p) (rawset r ES-PROTO-KEY p))))))
                         r)))) 2)))
         (es-def-method RegExpCtor "escape"
-          (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)))
+          (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)
+        (es-def-species RegExpCtor)))
 
     (let ((run-hook (fn (k) (let ((f (rawget ES-R k))) (unless (es-nil? f) (f global obj-proto))))))
       (run-hook "install-regexp")
@@ -2814,6 +2819,7 @@
 
     (let ((run-hook (fn (k) (let ((f (rawget ES-R k))) (unless (es-nil? f) (f global obj-proto))))))
       (run-hook "install-promise")
+      (let ((pc (rawget global "Promise"))) (when (es-fn? pc) (es-def-species pc)))
       (run-hook "install-typedarray")
       (let ((agg-proto (es-obj-new-proto err-proto)))
         (es-def-non-enum agg-proto "name" "AggregateError")
