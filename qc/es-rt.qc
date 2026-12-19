@@ -2081,8 +2081,8 @@
                          (rawset o ES-PRIM-VAL v)
                          o))
                       (else (es-obj-new))))) 1)))
-      (es-def-method ObjectCtor "keys" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object")) (es-own-keys o #f #f))) 1)
-      (es-def-method ObjectCtor "getOwnPropertyNames" (fn (this args) (let ((o (es-arg args 0))) (if (es-nullish? o) (es-throw-type-error "Cannot convert undefined or null to object")) (es-own-keys o #f #t))) 1)
+      (es-def-method ObjectCtor "keys" (fn (this args) (es-own-keys (es-to-object (es-arg args 0)) #f #f)) 1)
+      (es-def-method ObjectCtor "getOwnPropertyNames" (fn (this args) (es-own-keys (es-to-object (es-arg args 0)) #f #t)) 1)
       (es-def-method ObjectCtor "getOwnPropertySymbols"
         (fn (this args)
           (let ((all (es-own-keys (es-to-object (es-arg args 0)) #t #t)) (out (es-arr-new)))
