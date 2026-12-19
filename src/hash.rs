@@ -14,6 +14,11 @@ pub fn overloaded(count: usize, cap: usize) -> bool {
     count * LOAD_DEN > cap * LOAD_NUM
 }
 
+/// Word `x` mixed into hash `h`: a structure hashed item by item.
+pub fn mix(h: u64, x: u64) -> u64 {
+    (h ^ x).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1)
+}
+
 pub fn hash_bytes(b: &[u8]) -> u32 {
     let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
     let mut chunks = b.chunks_exact(WORD);

@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; state-laws.qc: the laws of state = memo { f(events) } over generated inputs and memos (gen.qc's
 ; generator). Each (law-m* n) gives nil or a counterexample's text.
 

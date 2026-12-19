@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; lua-interp.qc: Lua's definition, an interpreter of the Lua AST (src/tree.rs: a node is
 ; {tag, line, kids...}) in mix's subject language, over interp-core.qc (loaded first), which it
 ; shares with QuenchCode. Its entry, (li-run chunk), runs a chunk. Specialized to a chunk it is

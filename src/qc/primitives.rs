@@ -15,6 +15,7 @@ use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::vm_heap::kind as kind_name;
+pub use crate::qc::point::hash36;
 use crate::value::{TAG_TABLE, Value};
 use crate::vm::Vm;
 
@@ -122,7 +123,7 @@ fn error(vm: &mut Vm, msg: &str) -> Value {
     vm.string(format!("qc: {msg}").as_bytes())
 }
 
-fn arg(a: &[Value], i: usize) -> Value {
+pub(crate) fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).copied().unwrap_or(Value::NIL)
 }
 
@@ -340,26 +341,6 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     }
     vm.registry.truncate(mark);
     Ok(c)
-}
-
-/// The digits of a content name: base 36, so a name stays short.
-const NAME_RADIX: u32 = 36;
-
-/// `(hash36 s)`: the hash of string `s` in base 36, the content name mix gives a residual
-/// function (the same text, the same name, whatever order the names are made in).
-pub fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let Some(s) = vm.str_bytes(arg(a, 0)) else { return Err(error(vm, "hash36 takes a string")) };
-    let mut h = crate::hash::hash_bytes(s);
-    let mut digits = Vec::new();
-    loop {
-        digits.push(char::from_digit(h % NAME_RADIX, NAME_RADIX).expect("a digit below the radix") as u8);
-        h /= NAME_RADIX;
-        if h == 0 {
-            break;
-        }
-    }
-    digits.reverse();
-    Ok(vm.string(&digits))
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.

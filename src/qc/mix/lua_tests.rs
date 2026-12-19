@@ -320,3 +320,16 @@ fn second_projection_of_lua_interp() {
     assert!(fail.is_empty(), "P2 fails on tests/lua");
     assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
 }
+
+/// The committed Lua compiler (qc/gen/lua-compiler.qc) on the AWFY program QL_GE names, for
+/// measuring the second projection alone: `callgrind --toggle-collect='*project::generate*'`.
+#[test]
+fn generated_compiler_probe() {
+    let Ok(name) = std::env::var("QL_GE") else { return };
+    let blocks = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/lua-compiler.qc")).unwrap();
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
+    let mut vm = lua_vm(b"1");
+    let chunk = crate::lua::load::source(&mut vm, &src, &name).unwrap();
+    vm.registry.push(chunk);
+    residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
+}

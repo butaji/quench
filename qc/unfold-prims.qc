@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; unfold-prims.qc: the static unfolding of prim Blocks into op Blocks, Block -> Block. A prim with a
 ; body (`(defprim NAME KIND PATH COST (fn (PARAM...) EXPR))`, qc/ops/prims.qc) is replaced at each
 ; use by its body: a parameter that a `case` dispatches on is static and is substituted (its case

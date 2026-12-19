@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-values.qc: QuenchCode's multiple values in the specializer (part of mix-spec.qc's program):
 ; a let-values, a forin, a function's varargs and a return of several values are residual as
 ; themselves, their variables fresh residual variables.

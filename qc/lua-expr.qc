@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; lua-expr.qc: Lua expressions. `(lc-expr e r)` puts e's value in register r, writing r only
 ; after reading every operand unless r is the top temporary; `(lc-test e jump-if)` compiles e as a
 ; condition: the jumps it returns are taken when e's truthiness is jump-if.
