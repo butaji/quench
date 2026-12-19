@@ -30,14 +30,15 @@
 
 ; ("FN" slots assigned body vararg)
 (define (sd-fn e env st)
-  (let ((params (code-table)) (env (copy env)) (i 1))
-    (while (<= i (len (get e 2)))
-      (let ((v (fresh st (get (get e 3) i))))
-        (code-add! params v)
-        (put! env (get (get e 2) i) v))
-      (set! i (+ i 1)))
-    (if (get e 5) (code-add! params "..."))
-    (fn-residual params (get e 4) env st)))
+  (let ((b (sd-fn-from (get e 2) (get e 3) 1 (code-table) env st)))
+    (let ((params (if (get e 5) (conj (get b 1) "...") (get b 1))))
+      (fn-residual params (get e 4) (get b 2) st))))
+
+(define (sd-fn-from slots assigned i params env st)
+  (if (> i (len slots))
+      (list params env)
+      (let ((v (fresh st (get assigned i))))
+        (sd-fn-from slots assigned (+ i 1) (conj params v) (assoc env (get slots i) v) st))))
 
 ; The residual fn of `params` and body node `body`: a function of its own, in no loop.
 (define (fn-residual params body env st)
@@ -59,10 +60,11 @@
 ; A fresh residual variable for each parameter of node e's static list (name mut rest), each a
 ; cell: (variables, the environment with the list of the cells in e's slot).
 (define (cell-vars e env st)
-  (let ((vs (code-table)) (cells (table)) (p (sv (get e 3) env st)))
-    (while p
+  (let ((r (cell-vars-from (sv (get e 3) env st) (code-table) (table) st)))
+    (list (get r 1) (assoc env (get e 2) (get r 2)))))
+
+(define (cell-vars-from p vs cells st)
+  (if (not p)
+      (list vs cells)
       (let ((v (fresh-named st (get p 2) (get p 1))))
-        (code-add! vs v)
-        (push cells (list "cell" v)))
-      (set! p (get p 3)))
-    (list vs (assoc env (get e 2) cells))))
+        (cell-vars-from (get p 3) (conj vs v) (conj cells (list "cell" v)) st))))

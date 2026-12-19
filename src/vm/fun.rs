@@ -130,12 +130,9 @@ extern "rust-preserve-none" fn h_translate(vm: &mut Vm, pc: *const u64, base: *m
     dispatch!(vm, entry, base)
 }
 
-/// The stub's handler word: `h_translate`, or its form for the compiled handlers' convention.
+/// The stub's handler word: `h_translate`, in the convention every handler shares.
 fn stub_handler() -> usize {
-    let release = h_translate as Handler as usize;
-    #[cfg(feature = "clif")]
-    let release = super::clif::stub_word(release);
-    release
+    h_translate as Handler as usize
 }
 
 /// Translates the function of the stub cell `pc` and makes the running frame start at its code:

@@ -16,12 +16,10 @@
           ((= k "function") (fail "mix: a static function cannot be residual"))
           (else v))))
 
-(define (lift-list t)
-  (let ((out (code-open "list")) (i 1))
-    (while (<= i (len t))
-      (code-add! out (lift (get t i)))
-      (set! i (+ i 1)))
-    out))
+(define (lift-list t) (lift-list-from t 1 (code-open "list")))
+
+(define (lift-list-from t i out)
+  (if (> i (len t)) out (lift-list-from t (+ i 1) (conj out (lift (get t i))))))
 
 ; A subject's quoted literal: one constant every evaluation shares, as the subject wrote it.
 (define (lift-literal v) (if (= (kind v) "table") (code1 "quote" v) (lift v)))
@@ -55,14 +53,13 @@
     (if (= (len e) 2) (code0 "return") (spread (prepend "return*" (sx-list e 3 env st)) st))))
 
 ; A fresh residual variable for each slot: (variables, the environment binding them).
-(define (fresh-all slots env st)
-  (let ((vs (code-table)) (env (copy env)) (i 1))
-    (while (<= i (len slots))
+(define (fresh-all slots env st) (fresh-all-from slots 1 (code-table) env st))
+
+(define (fresh-all-from slots i vs env st)
+  (if (> i (len slots))
+      (list vs env)
       (let ((v (fresh st #f)))
-        (code-add! vs v)
-        (put! env (get slots i) v))
-      (set! i (+ i 1)))
-    (list vs env)))
+        (fresh-all-from slots (+ i 1) (conj vs v) (assoc env (get slots i) v) st))))
 
 ; ("FORIN" slots f s ctl body): a loop, so a break in the body leaves it.
 (define (sd-forin e env st)

@@ -1,5 +1,5 @@
 //! Regions: the first Futamura projection of the handler set over one function's cells. The
-//! function's cells are printed as one Cranelift function of the tail convention: its entry
+//! function's cells are printed as one Cranelift function of the handler convention: its entry
 //! switches on the pc to the cell's block, and each block is the cell's op Block with the cell
 //! static (its pc a constant; its instruction fields and fixed words read at compile time). A
 //! dispatch to another cell of the region is a jump; anything else is the tail call it always was.
@@ -15,9 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{Block, InstBuilder, JumpTableData, TrapCode, types};
 use cranelift_frontend::FunctionBuilder;
-use cranelift_codegen::binemit::Reloc;
 use cranelift_jit::{ArenaMemoryProvider, BranchProtection, JITMemoryKind, JITMemoryProvider, JITModule};
-use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget, ModuleResult};
+use cranelift_module::{FuncId, Module, ModuleResult};
 
 use crate::block::Ref;
 use crate::clif::R;
@@ -47,7 +46,7 @@ pub struct Code {
 }
 
 impl Code {
-    /// The region's entry: a handler of the tail convention, taking any cell of the region as its pc.
+    /// The region's entry: a handler of the handler convention, taking any cell of the region as its pc.
     pub fn entry(&self) -> usize {
         self.entry
     }
@@ -146,22 +145,12 @@ pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Co
 fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
     let name = "region0".to_string();
     let entry = jit.declare(&name)?;
-    // Cells running the interpreter's handlers enter the region through a stub that moves the
-    // arguments from their registers into the tail convention's; the region tests a cell's word
-    // against the stub, the word it places.
-    let gate = match host.bridge {
-        Some(_) => Some(jit.declare(&format!("{name}_in"))?),
-        None => None,
-    };
     let mut declared: Declared = vec![(name.clone(), entry)];
     jit.module.clear_context(&mut jit.ctx);
     jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    let (mut work, made) = build(jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
+    let (mut work, made) = build(jit, host, prog, cells, &mut declared, entry)?;
     jit.module.define_function(entry, &mut jit.ctx).map_err(|e| format!("region: {e}"))?;
     jit.module.clear_context(&mut jit.ctx);
-    if let Some(g) = gate {
-        define_gate(&mut jit.module, g, entry)?;
-    }
     // Each cold handler is printed once per region: the cells of the region share it.
     let mut defined = FastSet::default();
     while let Some(w) = work.pop() {
@@ -176,45 +165,7 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
     jit.module.finalize_definitions().map_err(|e| e.to_string())?;
     let mut all = CENSUS.lock().unwrap_or_else(|e| e.into_inner());
     *all = *all + made;
-    Ok(jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
-}
-
-/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
-/// `mov rdi, r12; mov rsi, r13; mov rdx, r14; movabs rax, entry; jmp rax` (x86-64).
-#[cfg(target_arch = "x86_64")]
-fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
-    const MOVES: [u8; 9] = [0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2];
-    let mut bytes = MOVES.to_vec();
-    bytes.extend([0x48, 0xb8]);
-    let at = bytes.len() as u32;
-    bytes.extend([0; 8]);
-    bytes.extend([0xff, 0xe0]);
-    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
-    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
-    Ok(())
-}
-
-/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
-/// moves `(vm, pc, base)` from `rust-preserve-none` (`x20..x22`) into Cranelift `tail` (`x2..x4`).
-#[cfg(target_arch = "aarch64")]
-fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
-    const INSNS: [u32; 6] = [
-        0xaa14_03e2, // mov x2, x20
-        0xaa15_03e3, // mov x3, x21
-        0xaa16_03e4, // mov x4, x22
-        0x5800_0070, // ldr x16, .+12 (offset 12 + 12 = 24)
-        0xd61f_0200, // br x16
-        0xd503_201f, // nop (aligns literal to 8 bytes at offset 24)
-    ];
-    let mut bytes = Vec::with_capacity(32);
-    for w in INSNS {
-        bytes.extend_from_slice(&w.to_le_bytes());
-    }
-    let at = bytes.len() as u32;
-    bytes.extend_from_slice(&[0u8; 8]);
-    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
-    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
-    Ok(())
+    Ok(jit.module.get_finalized_function(entry) as usize)
 }
 
 /// Prints the region's function into the module's context (the caller defines it): the switch,
