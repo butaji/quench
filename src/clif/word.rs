@@ -141,6 +141,11 @@ impl Cx<'_, '_> {
                 if at.is_some() {
                     self.flush();
                 }
+                // A float is stored as its own f64: its bits are the word.
+                let v = match (head, self.known.unboxed.get(&v)) {
+                    ("store", Some(&f)) => f,
+                    _ => v,
+                };
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
                 self.b.ins().store(flags(), v, a, 0);
                 if at.is_some() {
@@ -208,6 +213,16 @@ impl Cx<'_, '_> {
         }
         if let Some(v) = self.fold_load(head, &vals) {
             return Ok(v);
+        }
+        // A float stays an f64: its word's consumers that take the f64 back get it.
+        match (head, &vals[..]) {
+            ("bits", &[f]) => return Ok(self.boxed(f)),
+            ("f64", &[w]) => {
+                if let Some(&f) = self.known.unboxed.get(&w) {
+                    return Ok(f);
+                }
+            }
+            _ => {}
         }
         let v = self.emit(head, &vals)?;
         self.note(head, &vals, v);
@@ -348,12 +363,11 @@ impl Cx<'_, '_> {
         let int_bits = (TAG_INT << PAYLOAD_BITS) as i64;
         let rep = match (head, vals) {
             ("f64", &[x]) => self.fact(x).and_then(Fact::kind) == Some(Kind::Float),
-            ("bits", _) => true,
             ("ishl", &[x, s]) => self.constant(s) == Some(64 - PAYLOAD_BITS as i64) && self.fact(x) == Some(Fact::INT),
             ("bor", &[_, y]) => self.constant(y) == Some(int_bits),
             _ => false,
         };
-        if rep {
+        if rep && !vals.iter().any(|v| self.known.tested.contains(v)) {
             self.count(|c| &mut c.rep);
         }
         if let ("eq" | "ne" | "ult", &[x, y]) = (head, vals) {
@@ -472,6 +486,11 @@ impl Cx<'_, '_> {
                     };
                     if let Some(f) = fact {
                         k.facts.insert(v, f);
+                    }
+                    // A float slot is read as the f64 it is too, where the word is read.
+                    if fact.and_then(Fact::kind) == Some(Kind::Float) {
+                        let f = self.b.ins().load(types::F64, flags(), addr, 0);
+                        self.known.unboxed.insert(v, f);
                     }
                 }
             }

@@ -7,9 +7,8 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/lib.sh"
-bench_build --bin quench-exp --bin qx || exit 2
-qx=${QX:-$(bench_bin quench-exp)}
-peak_rss="$(bench_bin qx) rss"
+qx=${QX:-$(bench_bin quench-exp)} || exit 2
+peak_rss="$(bench_bin qx) rss" || exit 2
 awfy=$here/awfy
 empty=$(mktemp --suffix=.lua); trap 'rm -f "$empty"' EXIT
 declare -A engines=([quench-exp]="$qx" [lua5.4]="lua5.4" [luajit-joff]="luajit -joff")

@@ -2,9 +2,8 @@
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
-use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Arm, Choice, Cx, Env, Frame, MAX_VERSIONS, SLOT_W1, WORD, held};
+use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
 use crate::clif::model::Kind;
@@ -28,12 +27,9 @@ enum Route {
 pub struct Fix {
     flush: Vec<usize>,
     load: Vec<usize>,
-}
-
-impl Fix {
-    fn is_empty(&self) -> bool {
-        self.flush.is_empty() && self.load.is_empty()
-    }
+    /// The registers the version holds as f64s, and all it holds.
+    floats: std::collections::BTreeSet<usize>,
+    held: std::collections::BTreeSet<usize>,
 }
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
@@ -68,10 +64,10 @@ impl Cx<'_, '_> {
         Ok(self.call(&name, &items[2..])?.word)
     }
 
-    /// `name(args...)` through its direct shim symbol; a coded result's payload is read from the slot.
+    /// `name(args...)` at its address; a coded result's payload is read from the slot the call
+    /// passes last.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
-        let shim = self.host.shim(name).ok_or_else(|| format!("{}: prim {name} has no shim", self.op))?;
-        let coded = shim.coded;
+        let coded = self.host.callee(name).ok_or_else(|| format!("{}: prim {name} is not callable", self.op))?.coded;
         self.restart()?;
         if self.path.dead {
             let zero = self.iconst(0);
@@ -85,16 +81,23 @@ impl Cx<'_, '_> {
             self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
-        vals.push(self.slot_addr());
         for &a in args {
-            vals.push(self.operand(a)?);
+            let v = self.operand(a)?;
+            // A float word passed as a word: its bits move out of the float register.
+            if self.known.unboxed.contains_key(&v) {
+                self.count(|c| &mut c.rep);
+            }
+            vals.push(v);
+        }
+        if coded {
+            vals.push(self.slot_addr());
         }
         // It reads the frame from memory, and may write it.
         if points {
             self.flush();
             self.invalidate();
         }
-        let fref = self.shim_ref(name, vals.len())?;
+        let fref = self.callee_ref(name, vals.len())?;
         let call = self.b.ins().call(fref, &vals);
         let word = self.b.inst_results(call)[0];
         let coded = coded.then(|| {
@@ -278,7 +281,6 @@ impl Cx<'_, '_> {
     fn route_arm(&mut self, arm: Arm, jobs: &mut Vec<(Block, Route)>) -> Block {
         match arm {
             Arm::Addr(addr) => match self.version(addr) {
-                Some((to, fix)) if fix.is_empty() => to,
                 Some((to, fix)) => {
                     let block = self.b.create_block();
                     jobs.push((block, Route::Fixed(to, fix)));
@@ -342,7 +344,7 @@ impl Cx<'_, '_> {
         let fref = match self.shim_refs.get("#region") {
             Some(&f) => f,
             None => {
-                let f = self.module.declare_func_in_func(r.entry, self.b.func);
+                let f = self.module.func_ref(r.entry, self.b.func);
                 self.shim_refs.insert("#region".to_string(), f);
                 f
             }
@@ -395,17 +397,38 @@ impl Cx<'_, '_> {
         // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
-        let frame = held(r.live, addr);
+        let mut frame = held(r.live, addr);
+        // A register the version knows a float is held as an f64.
+        frame.floats = frame.cached.iter().copied().filter(|k| self.known.env.get(k) == Some(&Reg::Kind(crate::clif::cx::Kind::Float))).collect();
         let alive = r.live.frame.get(&addr);
         let flush: Vec<usize> = self.known.frame.dirty.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k)) && !frame.dirty.contains(&k)).collect();
         let load: Vec<usize> = frame.cached.difference(&self.known.frame.cached).copied().collect();
-        let fix = Fix { flush, load };
+        let fix = Fix { flush, load, floats: frame.floats.clone(), held: frame.cached.clone() };
         let entry = (env, frame.clone());
         if let Some(&b) = v.blocks.get(&(addr, entry.clone())) {
             return Some((b, fix));
         }
         if made >= MAX_VERSIONS {
-            return v.blocks.get(&(addr, (Env::new(), frame))).map(|&b| (b, fix));
+            // Past the cap, the most specific version made that the path's facts entail: every
+            // kind it assumes the path proves, every register it holds as an f64 a proven float.
+            let float = Reg::Kind(crate::clif::cx::Kind::Float);
+            let entails = |(e, f): &Entry| {
+                f.cached == frame.cached
+                    && e.iter().all(|(k, kind)| self.known.env.get(k) == Some(kind))
+                    && f.floats.iter().all(|k| self.known.env.get(k) == Some(&float))
+            };
+            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.floats).cmp(&(y.0.len(), &y.0, &y.1.floats)));
+            if let Some(((_, (_, f)), &b)) = best {
+                return Some((b, Fix { floats: f.floats.clone(), ..fix }));
+            }
+            // None made yet: the cell's own Block, assuming no kinds (a cell not entered from
+            // outside gets it only here).
+            let own = Frame { floats: Default::default(), ..frame };
+            let fix = Fix { floats: Default::default(), ..fix };
+            let b = self.b.create_block();
+            v.blocks.insert((addr, (Env::new(), own.clone())), b);
+            v.pending.push((addr, (Env::new(), own), b));
+            return Some((b, fix));
         }
         let b = self.b.create_block();
         v.blocks.insert((addr, entry.clone()), b);
@@ -420,10 +443,11 @@ impl Cx<'_, '_> {
         for &r in &fix.load {
             self.reg_read(r);
         }
+        self.fit_floats(&fix.floats, &fix.held);
     }
 
-    /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
-    pub fn shim_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
+    /// Direct `FuncRef` for the primitive `name` taking `n` words and returning one.
+    pub fn callee_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
         if let Some(&f) = self.shim_refs.get(name) {
             return Ok(f);
         }
@@ -431,8 +455,8 @@ impl Cx<'_, '_> {
         sig.call_conv = cranelift_codegen::isa::CallConv::PreserveNone;
         sig.params = vec![AbiParam::new(types::I64); n];
         sig.returns = vec![AbiParam::new(types::I64)];
-        let id = self.module.declare_function(&format!("ql_shim_{name}"), Linkage::Import, &sig).map_err(|e| e.to_string())?;
-        let f = self.module.declare_func_in_func(id, self.b.func);
+        let id = self.module.declare_shim(&format!("ql_prim_{name}"), &sig)?;
+        let f = self.module.func_ref(id, self.b.func);
         self.shim_refs.insert(name.to_string(), f);
         Ok(f)
     }
@@ -467,9 +491,9 @@ impl Cx<'_, '_> {
         }
         self.flush_exit();
         let sig = handler_sig(self.module, HANDLER_PARAMS);
-        let id = self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())?;
+        let id = self.module.declare(&format!("h_{name}"), &sig);
         self.declared.push((name.to_string(), id));
-        let f = self.module.declare_func_in_func(id, self.b.func);
+        let f = self.module.func_ref(id, self.b.func);
         self.b.ins().return_call(f, &[self.vm, self.pc, self.base]);
         Ok(())
     }

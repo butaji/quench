@@ -218,6 +218,10 @@
     (if (both-int x y) (int-arith op x y)
         (if (and (is-float x) (is-float y)) (float-arith op (f64 x) (f64 y)) (none)))))
 (defprim arith-float opt (prim::arith_float arith value value opt-value) 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
+; The typed forms: the residual's operands are known numbers of one kind, so no float branch (arith-int)
+; or no kind test (arith-num). Their misses take the exact runtime, as arith's do.
+(defprim arith-int opt (prim::arith_int arith value value opt-value) 9 (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
+(defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
     (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))
@@ -258,7 +262,8 @@
 
 ; Control.
 (defprim differs test (prim::differs bool usize bool) 2 (fn (c f) (ne (flag c) (flag f))))
-(defprim pick val (prim::pick bool code code code) 3 (fn (c a b) (select (flag c) a b)))
+(defprim pick val (prim::pick bool code code code) 3 (fn (c a b) (select c a b)))
+(defprim pick-word val (prim::pick_word word code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
 (defprim done end Status::Done 1)
@@ -368,7 +373,7 @@
         (if (eq (table-meta (address v)) 0) (some (box-int (table-arr-len (address v)))) (none))
         (none))))
 (defprim new-table val Vm::new_table 40)
-(defprim js-alloc try Vm::js_alloc 40)
+(defprim js-alloc try (Vm::js_alloc_prim value value value) 40)
 (defprim set-list act Vm::set_list 12)
 
 ; Frame data: upvalues, closures, varargs.
@@ -422,7 +427,7 @@
                            0)
                        (some))
                   (none)))))))))
-(defprim vararg-rt try-act crate::vm::Vm::vararg 20)
+(defprim vararg-rt try-act (crate::vm::Vm::vararg_prim slot usize usize unit) 20)
 ; Closing the open upvalues at or above LEVEL: the open list is sorted by slot, and its top (open_top,
 ; the highest open slot, null when none) below LEVEL means nothing closes, a no-op. Else the runtime closes them.
 (defprim close act (prim::close vm slot unit) 12
@@ -475,7 +480,7 @@
                        (store32 (ci-nvar up) 0)
                        (store (vm-ci vm) up)
                        (some entry base))))))))))
-(defprim push-lua frame Vm::call_lua 60)
+(defprim push-lua frame (Vm::call_lua_prim word slot func usize i32 next) 60)
 (defprim func-of val (prim::func_of value func) 1 (fn (f) (address f)))
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
 (defprim native-sqrt opt (prim::native_sqrt value value usize i32 opt-value) 6
@@ -487,7 +492,7 @@
                 (none))
             (none))
         (none))))
-(defprim invoke frame Vm::invoke 30)
+(defprim invoke frame (Vm::invoke_prim word slot slot usize i32 next) 30)
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a
 ; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.
@@ -504,8 +509,8 @@
                        (fill (item base nargs) (isub (fun-params fun) nargs) crate::value::NIL_BITS)
                        (store (ci-base ci) base)
                        (some (fun-entry fun) base)))))))))
-(defprim tail frame Vm::tail 40)
-(defprim tfor-call frame Vm::tfor_call 30)
+(defprim tail frame (Vm::tail_prim word slot slot usize opt-next) 40)
+(defprim tfor-call frame (Vm::tfor_call_prim word slot usize usize next) 30)
 ; A return to a Lua caller with no upvalue open in the frame and a fixed count wanted: the results
 ; copied down, the rest nil-filled, the record popped, where the caller resumes. Otherwise the
 ; runtime (ret-frame-rt: closing upvalues, multiple results, a boundary frame).
@@ -521,7 +526,7 @@
                      (fill (item dst n) (select (ugt want n) (isub want n) 0) crate::value::NIL_BITS)
                      (store (vm-ci vm) caller)
                      (some (load (ci-pc caller)) (load (ci-base caller)))))))))))
-(defprim ret-frame-rt opt Vm::ret_frame 12)
+(defprim ret-frame-rt opt (Vm::ret_frame_prim slot pslot usize opt-next) 12)
 ; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
 ; frame: the record popped, where the caller resumes.
 (defprim ret-fast opt (Vm::ret_fast vm slot pslot usize opt-next) 10
@@ -597,19 +602,19 @@
                          (store (reg base a (loop-control)) (box-float i))
                          (some (loop-continues? i l s)))
                     (none))))))))))
-(defprim for-prep-rt try Vm::for_prep 40)
+(defprim for-prep-rt try (Vm::for_prep_prim slot usize bool) 40)
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
-(defprim rt-arith try Vm::arith 60)
-(defprim rt-js-to-i32 try Vm::js_to_i32 10)
-(defprim rt-equal try Vm::equal 30)
-(defprim rt-order try Vm::order 40)
-(defprim rt-get-str try Vm::index_str 40)
-(defprim rt-set-str try-act Vm::set_field 40)
-(defprim rt-get try Vm::index 40)
-(defprim rt-set try-act Vm::newindex 40)
-(defprim rt-len try Vm::len 30)
-(defprim rt-concat try Vm::concat_regs 80)
+(defprim rt-arith try (Vm::arith_prim arith value value value) 60)
+(defprim rt-js-to-i32 try (Vm::js_to_i32_prim value value) 10)
+(defprim rt-equal try (Vm::equal_prim value value bool) 30)
+(defprim rt-order try (Vm::order_prim order value value bool) 40)
+(defprim rt-get-str try (Vm::index_str_prim value str site word value) 40)
+(defprim rt-set-str try-act (Vm::set_field_prim value str value site unit) 40)
+(defprim rt-get try (Vm::index_prim value value value) 40)
+(defprim rt-set try-act (Vm::newindex_prim value value value word unit) 40)
+(defprim rt-len try (Vm::len_prim value value) 30)
+(defprim rt-concat try (Vm::concat_regs_prim slot usize usize value) 80)
 ; ---- the collector's due point (heap/mod.rs): the arena's bytes past the threshold ----
 (defword (vm-heap vm) (iadd vm (offset-of crate::vm::Vm heap)))
 (defprim gc-due? test (Vm::gc_due vm bool) 3

@@ -1,4 +1,4 @@
-//! The in-memory module: each op's Block printed as a function of the `preserve_none` convention
+//! The code unit: each op's Block printed as a function of the `preserve_none` convention
 //! (the interpreter's `rust-preserve-none`: `(vm, pc, base) -> Status` in r12, r13, r14, rax),
 //! its `rt` Blocks as functions of their own, all compiled in milliseconds. An op whose Block uses what the printer does not handle is left out (its
 //! reason reported), so the host keeps its own handler for it.
@@ -10,10 +10,9 @@ use cranelift_codegen::ir::{self, AbiParam, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_jit::{JITBuilder, JITMemoryProvider, JITModule};
-use cranelift_module::{FuncId, Linkage, Module};
 
 use crate::clif::R;
+use crate::clif::code::{Arena, FuncId, Unit};
 use crate::clif::cx::{Cx, Known, Path};
 use crate::clif::host::Host;
 use crate::block::Ref;
@@ -40,7 +39,7 @@ pub fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
     Cell { words: head + jumps + konst + cached * site_words, konst_at: head + jumps }
 }
 
-pub fn handler_sig(module: &JITModule, params: usize) -> ir::Signature {
+pub fn handler_sig(module: &Unit, params: usize) -> ir::Signature {
     let mut sig = module.make_signature();
     sig.call_conv = CallConv::PreserveNone;
     sig.params = vec![AbiParam::new(types::I64); params];
@@ -49,7 +48,7 @@ pub fn handler_sig(module: &JITModule, params: usize) -> ir::Signature {
 }
 
 pub struct Jit {
-    pub(crate) module: JITModule,
+    pub(crate) module: Unit,
     pub(crate) ctx: Context,
     pub(crate) fctx: FunctionBuilderContext,
 }
@@ -65,7 +64,8 @@ pub(crate) struct Piece<'a> {
     pub cell: &'a Cell,
 }
 
-fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[(&str, usize)]) -> R<JITModule> {
+/// The target the handlers are compiled for: the host, with the flags the printer relies on.
+fn make_isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     let mut flags = settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
@@ -77,41 +77,30 @@ fn make_jit_module(provider: Option<Box<dyn JITMemoryProvider + Send>>, syms: &[
     ] {
         flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
     }
-    let isa = cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())?;
-    let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-    for &(name, addr) in syms {
-        builder.symbol(name, addr as *const u8);
-    }
-    if let Some(p) = provider {
-        builder.memory_provider(p);
-    }
-    Ok(JITModule::new(builder))
+    cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
 impl Jit {
-    /// A module in memory of the system's choosing, or of `provider`'s, with the host's shims bound
-    /// as direct symbols.
-    pub fn new(provider: Option<Box<dyn JITMemoryProvider + Send>>, host: &Host) -> R<Jit> {
-        let owned: Vec<(String, usize)> = host.shims.iter().map(|s| (format!("ql_shim_{}", s.name), s.addr)).collect();
-        let refs: Vec<(&str, usize)> = owned.iter().map(|(n, a)| (n.as_str(), *a)).collect();
+    /// A unit for the host: its shims are the host's functions, at their addresses.
+    pub fn new(host: &Host) -> R<Jit> {
+        let shims = host.callees.iter().map(|s| (format!("ql_prim_{}", s.name), s.addr));
         Ok(Jit {
-            module: make_jit_module(provider, &refs)?,
+            module: Unit::new(make_isa()?, shims),
             ctx: Context::new(),
             fctx: FunctionBuilderContext::new(),
         })
     }
 
-    /// Prints and compiles the handler of every op and variant the host lists, in its order: the
-    /// addresses, and the module, returned with the code so it stays mapped.
-    pub fn compile(mut self, host: &Host, prog: &Program) -> R<(Vec<usize>, JITModule)> {
+    /// Prints and compiles the handler of every op and variant the host lists, in its order, and
+    /// links them into one block of `mem`: the handlers' addresses.
+    pub fn compile(mut self, host: &Host, prog: &Program, mem: &mut Arena) -> R<Vec<usize>> {
         let mut ids = Vec::new();
         for (name, words) in &host.handlers {
             let body = prog.op(name).ok_or_else(|| format!("no Block for handler {name}"))?;
             ids.push(self.op(host, prog, name, body, *words).map_err(|e| format!("{name}: {e}"))?);
         }
-        self.module.finalize_definitions().map_err(|e| e.to_string())?;
-        let entry = |id| self.module.get_finalized_function(id) as usize;
-        Ok((ids.into_iter().map(entry).collect(), self.module))
+        let linked = self.module.link(mem)?;
+        Ok(ids.into_iter().map(|id| linked.addr(id)).collect())
     }
 
     /// One handler, then the cold handlers it names (and theirs).
@@ -131,7 +120,7 @@ impl Jit {
 
     pub(crate) fn declare(&mut self, name: &str) -> R<FuncId> {
         let sig = handler_sig(&self.module, HANDLER_PARAMS);
-        self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())
+        Ok(self.module.declare(&format!("h_{name}"), &sig))
     }
 
     /// Prints one function; returns the `rt` Blocks it named.
@@ -156,11 +145,11 @@ impl Jit {
         cx.b.finalize(target);
         let shown = std::env::var("QX_CLIF_ASM").is_ok_and(|n| n == name);
         self.ctx.set_disasm(shown);
-        self.module.define_function(id, &mut self.ctx).map_err(|e| format!("{name}: {e}"))?;
+        self.module.define(id, &mut self.ctx).map_err(|e| format!("{name}: {e}"))?;
         if let Some(code) = self.ctx.compiled_code().and_then(|c| c.vcode.as_ref()).filter(|_| shown) {
             eprintln!("{name}:\n{code}");
         }
-        self.module.clear_context(&mut self.ctx);
+        self.ctx.clear();
         Ok(colds.into_iter().map(|c| (c.name, c.body)).collect())
     }
 }

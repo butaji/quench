@@ -45,6 +45,30 @@ fn status(s: &str) -> T {
     t().path(&["Status", s])
 }
 
+/// The payload of a coded call's code `c` and slot `o`, decoded as `ty`.
+fn decode(o: &T, ty: T) -> T {
+    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
+}
+
+/// The payload type of the prim `name` at a use of `kind`: its row's result, the payload of an `opt`.
+pub fn payload_of(program: &Program, op: &str, name: Ref, kind: Kind) -> R<T> {
+    let name = program.sym(name)?;
+    let sig = program.prims.get(name).and_then(|p| p.sig.as_ref()).ok_or_else(|| format!("qc_ops!: {op}: {name} has no result type"))?;
+    let ret = if kind == Kind::Opt { sig.ret.strip_prefix("opt-").unwrap_or(&sig.ret) } else { &sig.ret };
+    super::prim::payload_ty(ret)
+}
+
+/// The value of a coded `Result` call: its payload, or the handler's error on `ERR`.
+fn tried(call: T, o: &T, ty: T) -> T {
+    let fail = t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").add(status("Error")).p(",");
+    t().id("match").add(call).brace(fail.id("c").p("=>").add(decode(o, ty)))
+}
+
+/// The statement of a coded `Result` call with no payload: the handler's error on `ERR`.
+fn failed(call: T) -> T {
+    t().id("match").add(call).brace(t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").add(status("Error")).p(",").id("_").p("=>").brace(t()))
+}
+
 /// `dispatch!(vm, PC, BASE);`
 fn dispatch(pc: T, base: T) -> T {
     t().id("dispatch").p("!").paren(t().id("vm").p(",").add(pc).p(",").add(base)).p(";")
@@ -133,14 +157,25 @@ impl<'p> Printer<'p> {
             return Err(format!("qc_ops!: {}: a guard is a prim, got {}", self.op, p.text(guard)));
         }
         let (kind, f) = self.callee(g[1])?;
-        let (dst, ins) = if kind == Kind::Opt { (Some(g[2]), &g[3..]) } else { (None, &g[2..]) };
-        let (pre, call) = self.call(&f, ins)?;
+        let (dst, ins) = if matches!(kind, Kind::Opt | Kind::Refine) { (Some(g[2]), &g[3..]) } else { (None, &g[2..]) };
+        let (pre, call, o) = if kind == Kind::Opt {
+            self.coded(&f, ins)?
+        } else {
+            let (pre, call) = self.call(&f, ins)?;
+            (pre, call, t())
+        };
         self.proved.push(guard);
         let (then_code, tf) = self.arm(then, saved)?;
         self.proved.pop();
         let (else_code, ef) = self.arm(other, saved)?;
         let code = match (kind, dst) {
             (Kind::Opt, Some(dst)) => {
+                let none = t().path(&["crate", "vm", "wire", "NONE"]).p("=>").brace(else_code);
+                let ty = payload_of(p, self.op, g[1], Kind::Opt)?;
+                let some = t().id("c").p("=>").brace(self.store(dst, decode(&o, ty))?.add(then_code));
+                t().id("match").add(call).brace(none.add(some))
+            }
+            (Kind::Refine, Some(dst)) => {
                 let some = t().id("Some").paren(t().id("v")).p("=>").brace(self.store(dst, t().id("v"))?.add(then_code));
                 let none = t().id("None").p("=>").brace(else_code);
                 t().id("match").add(call).brace(some.add(none))
@@ -171,7 +206,7 @@ impl<'p> Printer<'p> {
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
         let name = self.program.sym(name)?;
         let p = self.program.prims.get(name).ok_or_else(|| format!("qc_ops!: {}: no prim {name}", self.op))?;
-        Ok((p.kind.rust(), if p.kind == Kind::End { name } else { &p.path }.to_string()))
+        Ok((p.kind, if p.kind == Kind::End { name } else { &p.path }.to_string()))
     }
 
     /// `vm.save(next);` unless the path saved it.
@@ -179,12 +214,16 @@ impl<'p> Printer<'p> {
         if saved { t() } else { t().id("vm").p(".").id("save").paren(next_cell()).p(";") }
     }
 
+    /// The type a coded call's payload is decoded to: its row's result (an `opt` guard's is the
+    /// payload of its option).
+    fn payload(&self, name: Ref, kind: Kind) -> R<T> {
+        payload_of(self.program, self.op, name, kind)
+    }
+
     fn prim(&mut self, items: &[Ref], saved: bool) -> R<(T, Flow)> {
         let (kind, f) = self.callee(items[0])?;
         let args = &items[1..];
         let go = |code: T, saved| Ok((code, Flow { ends: false, saved }));
-        let fail = t().id("Err").paren(t().paren(t())).p("=>").id("return").add(status("Error"));
-        let tried = |call: T| t().id("match").add(call).brace(t().id("Ok").paren(t().id("v")).p("=>").id("v").p(",").add(fail.clone()).p(","));
         match kind {
             Kind::Val => {
                 let (pre, call) = self.call(&f, &args[1..])?;
@@ -196,13 +235,14 @@ impl<'p> Printer<'p> {
                 go(save.add(pre).add(call).p(";"), saved || kind == Kind::Sync)
             }
             Kind::Try | Kind::Frame => {
-                let (pre, call) = self.call(&f, &args[1..])?;
+                let (pre, call, o) = self.coded(&f, &args[1..])?;
                 let save = if kind == Kind::Try { Self::save(saved) } else { t() };
-                go(save.add(pre).add(self.store(args[0], tried(call))?), true)
+                let ty = self.payload(items[0], kind)?;
+                go(save.add(pre).add(self.store(args[0], tried(call, &o, ty))?), true)
             }
             Kind::TryAct => {
-                let (pre, call) = self.call(&f, args)?;
-                go(Self::save(saved).add(pre).add(tried(call)).p(";"), true)
+                let (pre, call, _) = self.coded(&f, args)?;
+                go(Self::save(saved).add(pre).add(failed(call)).p(";"), true)
             }
             Kind::End => self.end(&f, args).map(|code| (code, Flow { ends: true, saved })),
             Kind::Opt | Kind::Refine | Kind::Test => Err(format!("qc_ops!: {}: guard {} outside if", self.op, self.program.sym(items[0])?)),
@@ -239,13 +279,31 @@ impl<'p> Printer<'p> {
 
     /// `f(args...)` after the statements that bind its hoisted operands.
     fn call(&mut self, f: &str, args: &[Ref]) -> R<(T, T)> {
+        let (pre, exprs) = self.operands(args)?;
+        Ok((pre, path(f).paren(t().commas(exprs))))
+    }
+
+    /// A call of a prim that returns a code and a payload (`vm/wire.rs`): the code, and the slot
+    /// `o` its payload is read from, declared with the operands' statements.
+    fn coded(&mut self, f: &str, args: &[Ref]) -> R<(T, T, T)> {
+        let (pre, mut exprs) = self.operands(args)?;
+        let o = format!("o_{}", self.fresh);
+        self.fresh += 1;
+        let zero = || t().lit(Literal::usize_unsuffixed(0));
+        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out"]).brace(t().id("w0").p(":").add(zero()).p(",").id("w1").p(":").add(zero())).p(";");
+        exprs.push(t().p("&").id("mut").id(&o));
+        Ok((pre.add(slot), path(f).paren(t().commas(exprs)), t().id(&o)))
+    }
+
+    /// The hoisted operands' statements and their expressions.
+    fn operands(&mut self, args: &[Ref]) -> R<(T, Vec<T>)> {
         let (mut pre, mut exprs) = (t(), Vec::new());
         for &a in args {
             let (p, e) = self.operand(a)?;
             pre = pre.add(p);
             exprs.push(e);
         }
-        Ok((pre, path(f).paren(t().commas(exprs))))
+        Ok((pre, exprs))
     }
 
     /// An operand: a leaf, or a nested value prim bound to a fresh local first.
