@@ -107,6 +107,8 @@ Every loop build uses the `release-thin` profile: no LTO, incremental, so a one-
 
 The `release` profile (`lto = "fat"`, `codegen-units = 1`) takes 80 to 100 s per one-line edit, and 185 s for `cargo test --release --no-run`. Use it only for distribution and official numbers: `QX_PROFILE=release bench/measure.sh` (and `QX_PROFILE=release bench/prims.sh`). Its Ir is not the `release-thin` one (call-heavy primitives read up to 50% higher), so do not compare the two.
 
+`cargo test` runs the `test` profile: our crate at opt-level 1, the dependencies at opt-level 3 (Cranelift and the parser run in-process in the tests), no debuginfo. The whole suite runs in about 30 s warm (the lib's 118 s single-threaded in the debug profile; `tests/jones.rs` alone 47 s to 14 s), and a one-file edit rebuilds the test binaries in about 5 s. The first build of the test profile compiles the dependencies once more (a few minutes). Never `cargo test --release`: it is the fat profile. Regenerate the seed with `QC_GEN=write cargo test seed`.
+
 Bench scripts find binaries under `CARGO_TARGET_DIR` when it is set, else under cargo's target directory (`cargo metadata`), as `<target>/<triple>/<profile>/<name>`. `QX=PATH` overrides the engine a script runs.
 
 The Test262 runner needs a checkout of tc39/test262: `target/x86_64-unknown-linux-musl/release-thin/test262 --root DIR`, or `TEST262_ROOT=DIR` in the environment.
