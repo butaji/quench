@@ -6,10 +6,10 @@
 #[cfg(test)]
 mod tests;
 mod functions;
-mod match_form;
 pub mod once;
 mod nary;
 mod prim_ops;
+mod sugar;
 mod unique;
 
 use crate::block::{Blocks, Ref};
@@ -19,7 +19,7 @@ use crate::block::{Blocks, Ref};
 /// `defprim` rows).
 pub fn expand_all(b: &mut Blocks, forms: &[Ref], prim_ops: &[(&str, &str)]) -> Vec<Ref> {
     let mut next = 0;
-    let forms: Vec<Ref> = forms.iter().map(|&f| match_form::lower(b, f, &mut next)).collect();
+    let forms: Vec<Ref> = forms.iter().map(|&f| sugar::lower(b, f, &mut next)).collect();
     let forms = unique::lower(b, &forms);
     let ops = prim_ops::symbols(b, prim_ops);
     forms.iter().map(|&f| lower(b, f, &ops)).collect()

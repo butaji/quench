@@ -1901,7 +1901,9 @@
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.DisplayNames")
           (let ((code (es-to-str (es-arg args 0))) (t (rawget this "[[Type]]")))
-            (if (not (intl-valid-dn-code? t code)) (es-throw-range-error (.. "Invalid value for " t ": " code))) code)) 1)
+            (if (not (intl-valid-dn-code? t code)) (es-throw-range-error (.. "Invalid value for " t ": " code)))
+            (if (and (= t "currency") (= (rawget this "[[Fallback]]") "none") (not (intl-sup-has? "currency" (js-str-to-upper code))))
+                ES-UNDEF code))) 1)
       (es-def-method dn-proto "resolvedOptions"
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.DisplayNames")
