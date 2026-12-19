@@ -152,7 +152,7 @@ pub(crate) fn index_set(t: Value, i: Value, v: Value) -> bool {
         return true;
     }
     // The append with room (the hash part and growth are the slow path's).
-    at == tp.arr_len as usize && tp.try_push_item(v)
+    at == tp.arr().len() && tp.try_push_item(v)
 }
 
 
