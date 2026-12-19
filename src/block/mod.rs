@@ -112,5 +112,6 @@ impl Default for Blocks {
 }
 
 mod build;
+mod copy;
 pub mod read;
 pub mod write;

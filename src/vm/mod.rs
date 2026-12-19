@@ -132,6 +132,12 @@ fn reserve<T>(n: usize) -> *mut T {
 
 impl Vm {
     pub fn new() -> Vm {
+        let mut vm = Vm::bare();
+        crate::lib::open_all(&mut vm);
+        vm
+    }
+    /// A VM without the libraries: what compiles the library itself.
+    pub fn bare() -> Vm {
         let mut heap = Heap::new();
         let names = NAME_TEXT.iter().map(|n| heap.fixed_str(n.as_bytes())).collect();
         let globals = heap.table(0, 0);
@@ -166,7 +172,6 @@ impl Vm {
         Ci::base_level(cis, stack);
         let mut vm = vm;
         vm.adopt_syms();
-        crate::lib::open_all(&mut vm);
         vm
     }
     #[inline(always)]

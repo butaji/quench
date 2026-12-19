@@ -117,6 +117,8 @@ pub fn register(vm: &mut Vm) {
     for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
         vm.register_native(name, f);
     }
+    let par = crate::qc::native::stdlib::PRIMS.iter().find(|(name, _)| *name == crate::qc::par::NAME);
+    par.into_iter().for_each(|&(name, f)| vm.register_native(name, f));
 }
 
 fn error(vm: &mut Vm, msg: &str) -> Value {

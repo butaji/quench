@@ -1,0 +1,137 @@
+//! A worker: its own VM, set up as a QuenchCode session's, with the code of the function it maps
+//! loaded, takes items off the queue until none is left before the first failure.
+
+use crate::block::{Blocks, Ref};
+use crate::hash::mix;
+use crate::parallel::Queue;
+use crate::qc::boot::{self, Compiler};
+use crate::qc::{mixrt, primitives};
+use crate::value::Value;
+use crate::vm::Vm;
+
+use super::data;
+
+/// The code of a function a worker maps: the chunks of its definitions, each a list of forms
+/// with the compiler that took them, and the global it is.
+pub struct Code {
+    blocks: Blocks,
+    chunks: Vec<(bool, Ref)>,
+    global: String,
+    /// The global's name and the definitions' content hash: the code's name.
+    name: String,
+}
+
+impl Code {
+    /// The code of `f`, a global defined by a program this VM loaded; Err when it is not one.
+    pub fn of(vm: &mut Vm, f: Value) -> Result<Code, Value> {
+        let syms = &vm.blocks.syms;
+        let names: Vec<(u32, String)> = vm.host.defs.names().map(|s| (s, String::from_utf8_lossy(syms.bytes(s)).into_owned())).collect();
+        let Some((s, global)) = names.into_iter().find(|(_, n)| vm.get_global(n) == f) else {
+            return Err(vm.string(b"par-map: the function is not a loaded program's global"));
+        };
+        let (src, defs) = (&vm.blocks, &vm.host.defs);
+        let mut blocks = Blocks::default();
+        let (mut hash, mut runs) = (0, Vec::<(bool, Vec<Ref>)>::new());
+        for d in defs.closure(src, s) {
+            hash = mix(hash, src.content_hash(defs.form(d)));
+            let form = blocks.copy(src, defs.form(d));
+            match runs.last_mut() {
+                Some((seeded, forms)) if *seeded == d.seeded => forms.push(form),
+                _ => runs.push((d.seeded, vec![form])),
+            }
+        }
+        let chunks = runs.into_iter().map(|(seeded, forms)| (seeded, blocks.node_of(&forms))).collect();
+        Ok(Code { blocks, chunks, name: format!("{global}#{hash:016x}"), global })
+    }
+}
+
+/// A worker thread's VMs, each made at its first use and kept for the thread's life, so its setup
+/// is paid once: a QuenchCode session's, for maps (with the code it loaded last: the code's name
+/// and its function), and a bare one with the QuenchCode compiler, for compiling the library
+/// (whose VM cannot have the library yet).
+#[derive(Default)]
+pub struct Worker {
+    session: Option<Session>,
+    bare: Option<(Vm, Value)>,
+}
+
+struct Session {
+    vm: Vm,
+    seed: Option<Value>,
+    loaded: Option<(String, Value)>,
+}
+
+/// What a worker did: each item it took, with its result or error, as data of `blocks`.
+pub struct Out {
+    pub blocks: Blocks,
+    pub done: Vec<(usize, Result<Ref, Ref>)>,
+}
+
+/// A VM with the compiler primitives and mix's runtime, as a QuenchCode session's.
+fn with_primitives(mut vm: Vm) -> Vm {
+    primitives::register(&mut vm);
+    mixrt::register(&mut vm);
+    vm
+}
+
+impl Session {
+    /// The QuenchCode compiler (the seed's generating function), loaded at its first use.
+    fn qc(&mut self) -> Result<Value, String> {
+        if let Some(qc) = self.seed {
+            return Ok(qc);
+        }
+        Ok(*self.seed.insert(boot::compiler(&mut self.vm)?))
+    }
+
+    /// `code`'s function, its definitions loaded unless they were last.
+    fn load(&mut self, code: &Code) -> Result<Value, String> {
+        if let Some((name, f)) = &self.loaded
+            && *name == code.name
+        {
+            return Ok(*f);
+        }
+        for &(seeded, forms) in &code.chunks {
+            let by = if seeded { Compiler::Seed(self.qc()?) } else { Compiler::Bootstrap };
+            let vm = &mut self.vm;
+            let forms = vm.blocks.copy(&code.blocks, forms);
+            vm.adopt_syms();
+            let proto = boot::compile_forms(vm, by, forms, &code.name)?;
+            boot::run(vm, proto)?;
+        }
+        let f = self.vm.get_global(&code.global);
+        self.loaded = Some((code.name.clone(), f));
+        Ok(f)
+    }
+}
+
+impl Worker {
+    /// The items this worker takes from `queue` (of `refs`, data of `input`), `code`'s function
+    /// applied to each.
+    pub fn run(&mut self, code: &Code, input: &Blocks, refs: &[Ref], queue: &Queue) -> Result<Out, String> {
+        let s = self.session.get_or_insert_with(|| Session { vm: with_primitives(Vm::new()), seed: None, loaded: None });
+        let f = s.load(code)?;
+        let vm = &mut s.vm;
+        let mut out = Out { blocks: Blocks::default(), done: Vec::new() };
+        while let Some(i) = queue.take() {
+            let x = data::decode(vm, input, refs[i]);
+            let r = vm.call(f, &[x]).and_then(|v| data::encode(vm, &mut out.blocks, v.first().copied().unwrap_or(Value::NIL)));
+            let r = r.map_err(|e| {
+                queue.fail(i);
+                data::error(vm, &mut out.blocks, e)
+            });
+            out.done.push((i, r));
+        }
+        Ok(out)
+    }
+
+    /// The image of QuenchCode `src` compiled by the QuenchCode compiler as chunk `name`.
+    pub fn image(&mut self, src: &str, name: &str) -> Result<Vec<u8>, String> {
+        if self.bare.is_none() {
+            let mut vm = with_primitives(Vm::bare());
+            let qc = boot::compiler(&mut vm)?;
+            self.bare = Some((vm, qc));
+        }
+        let (vm, qc) = self.bare.as_mut().expect("made above");
+        super::compile::image_of(vm, *qc, src, name)
+    }
+}
