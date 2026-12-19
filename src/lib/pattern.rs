@@ -6,7 +6,7 @@
 pub const MAX_CAPTURES: usize = 32;
 /// Nesting of the matcher's recursion (`MAXCCALLS`): deeper patterns are too complex.
 const MAX_DEPTH: usize = 200;
-const ESCAPE: u8 = b'%';
+pub const ESCAPE: u8 = b'%';
 const ANY: u8 = b'.';
 const ANCHOR: u8 = b'^';
 const END_ANCHOR: u8 = b'$';
