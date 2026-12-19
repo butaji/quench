@@ -132,7 +132,7 @@ impl Program {
                     p.blocks.insert(name, (params, items[2]));
                 }
                 "defop" => ops.push(items),
-                "defword" => p.bodies.push(items[2]),
+                "defword" | "deflaw" => p.bodies.push(items[2]),
                 other => return Err(format!("blocks: unknown form {other}")),
             }
         }
