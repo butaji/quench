@@ -130,3 +130,8 @@ debug = 0
 
 [profile.test.package."*"]
 opt-level = 3
+
+# Quench's vendored Cranelift: the one patch is the `preserve_none` calling convention (see
+# vendor/VENDOR.md). Everything else is the crates.io 0.137.5 source, unchanged.
+[patch.crates-io]
+cranelift-codegen = { path = "vendor/cranelift-codegen" }
