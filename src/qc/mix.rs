@@ -20,7 +20,7 @@ pub const MIX: [&[&str]; 4] = [
     &["qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
-    &["qc/mix-arity.qc"],
+    &["qc/mix-arity.qc", "qc/mix-inline.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
 pub const SPEC: &[&str] = MIX[0];

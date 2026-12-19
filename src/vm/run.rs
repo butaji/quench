@@ -25,7 +25,7 @@ macro_rules! dispatch {
         let (pc, base): (*const u64, *mut $crate::value::Value) = ($pc, $base);
         #[cfg(feature = "prof")]
         // SAFETY: as below.
-        $crate::vm::prof::count(unsafe { *pc });
+        $crate::vm::prof::count(unsafe { *pc }, base);
         // SAFETY: every frame runs translated code, whose cells start with their handler.
         let h = unsafe { std::mem::transmute::<u64, $crate::vm::run::Handler>(*pc) };
         become h($vm, pc, base)
@@ -56,6 +56,6 @@ pub(crate) fn execute(vm: &mut Vm) -> Status {
     #[cfg(feature = "clif")]
     let h = super::clif::entry(h);
     #[cfg(feature = "prof")]
-    super::prof::count(h as usize as u64);
+    super::prof::count(h as usize as u64, base);
     h(vm, pc, base)
 }

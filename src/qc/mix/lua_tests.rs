@@ -332,4 +332,6 @@ fn generated_compiler_probe() {
     let chunk = crate::lua::load::source(&mut vm, &src, &name).unwrap();
     vm.registry.push(chunk);
     residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
+    #[cfg(feature = "prof")]
+    crate::vm::prof::report();
 }
