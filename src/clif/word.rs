@@ -132,14 +132,21 @@ impl Cx<'_, '_> {
             }
             "store" | "store32" => {
                 let (a, v) = (self.expr(items[1])?, self.expr(items[2])?);
-                let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
-                let is_slot = self.known.slot_addr.contains_key(&a);
-                if !is_slot {
-                    self.flush_dirty();
-                }
-                self.b.ins().store(flags(), v, a, 0);
                 self.path.wrote = true;
-                if is_slot {
+                let at = self.frame_ptr(a);
+                if head == "store" && let Some(Some(off)) = at && off >= 0 && off % WORD == 0 {
+                    self.reg_write((off / WORD) as usize, v);
+                    return Ok(v);
+                }
+                if at.is_some() {
+                    self.flush();
+                }
+                let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
+                self.b.ins().store(flags(), v, a, 0);
+                if at.is_some() {
+                    self.invalidate();
+                }
+                if self.known.slot_addr.contains_key(&a) {
                     self.known.wrote_slot();
                 } else {
                     self.known.wrote();
@@ -148,7 +155,11 @@ impl Cx<'_, '_> {
             }
             "fill" => {
                 let (at, n, w) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
-                self.flush_dirty();
+                let frame = self.frame_ptr(at).is_some();
+                if frame {
+                    self.flush();
+                    self.invalidate();
+                }
                 self.words(n, |c, off| {
                     let to = c.b.ins().iadd(at, off);
                     c.b.ins().store(flags(), w, to, 0);
@@ -159,7 +170,10 @@ impl Cx<'_, '_> {
             }
             "copy" => {
                 let (to, from, n) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
-                self.flush_dirty();
+                if self.frame_ptr(to).is_some() || self.frame_ptr(from).is_some() {
+                    self.flush();
+                    self.invalidate();
+                }
                 self.words(n, |c, off| {
                     let (src, dst) = (c.b.ins().iadd(from, off), c.b.ins().iadd(to, off));
                     let v = c.b.ins().load(types::I64, flags(), src, 0);
@@ -180,6 +194,15 @@ impl Cx<'_, '_> {
         if self.region.is_none() {
             return self.emit(head, &vals);
         }
+        // A frame word: a register's is its Variable's; one below the frame (the running closure)
+        // is never a register's; anywhere else in the frame, memory is brought up to date first.
+        if let ("load" | "load32", &[a]) = (head, &vals[..]) && let Some(at) = self.frame_ptr(a) {
+            match at {
+                Some(off) if head == "load" && off >= 0 && off % WORD == 0 => return Ok(self.reg_read((off / WORD) as usize)),
+                Some(off) if off < 0 => {}
+                _ => self.flush(),
+            }
+        }
         if let Some(v) = self.fold(head, &vals) {
             return Ok(v);
         }
@@ -188,7 +211,27 @@ impl Cx<'_, '_> {
         }
         let v = self.emit(head, &vals)?;
         self.note(head, &vals, v);
+        self.note_ptr(head, &vals, v);
         Ok(v)
+    }
+
+    /// Records where an arithmetic result on a frame pointer points: `base` plus a constant, or
+    /// somewhere in the frame (region mode). A load's or compare's result points nowhere.
+    fn note_ptr(&mut self, head: &str, vals: &[Value], v: Value) {
+        if matches!(head, "load" | "load32" | "frozen") || self.b.func.dfg.value_type(v) != types::I64 {
+            return;
+        }
+        let ats: Vec<Option<Option<i64>>> = vals.iter().map(|&x| self.frame_ptr(x)).collect();
+        if ats.iter().all(Option::is_none) {
+            return;
+        }
+        let off = match (head, vals, &ats[..]) {
+            ("iadd", &[_, y], &[Some(Some(a)), None]) => self.constant(y).map(|c| a + c),
+            ("iadd", &[x, _], &[None, Some(Some(a))]) => self.constant(x).map(|c| a + c),
+            ("isub", &[_, y], &[Some(Some(a)), None]) => self.constant(y).map(|c| a - c),
+            _ => None,
+        };
+        self.known.ptr.insert(v, off);
     }
 
     /// A load the path decides (region mode, shapes on): the shape word of a table whose shape the
@@ -487,25 +530,26 @@ impl Cx<'_, '_> {
             return self.expr(if k != 0 { items[1] } else { items[2] });
         }
         let (then, other, join) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-        self.flush_dirty();
         self.b.ins().brif(c, then, &[], other, &[]);
         let snap = self.known.clone();
         let mut arms = Vec::new();
         let mut vals = Vec::new();
+        let mut edges = Vec::new();
         for (block, arm) in [(then, items[1]), (other, items[2])] {
             self.b.switch_to_block(block);
             self.known = snap.clone();
             let v = self.expr(arm)?;
-            arms.push(std::mem::take(&mut self.known));
             vals.push(v);
             if self.b.block_params(join).is_empty() {
                 let ty = self.b.func.dfg.value_type(v);
                 self.b.append_block_param(join, ty);
             }
-            self.b.ins().jump(join, &[v.into()]);
+            edges.push(self.join_edge(join, Some(v)));
+            arms.push(std::mem::take(&mut self.known));
             self.known = Known::default();
         }
         self.known = meet_known(&arms[0], &arms[1], snap);
+        self.known.frame = self.join_frames(join, &edges);
         self.b.switch_to_block(join);
         let v = self.b.block_params(join)[0];
         // Only constant arms are recorded: a nested choice's arms are not in scope at the join.

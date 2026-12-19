@@ -17,7 +17,7 @@ use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
 thread_local! {
-    static CUR_MOD_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
+    static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
 }
 
 fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -244,7 +244,7 @@ fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String)
     (guessed, s)
 }
 
-fn b_str<'a>(b: &'a Blocks, r: ql::block::Ref) -> Option<&'a str> {
+fn b_str(b: &Blocks, r: ql::block::Ref) -> Option<&str> {
     match b.atom(r) {
         ql::block::Atom::Str(s) => std::str::from_utf8(s).ok(),
         _ => None,

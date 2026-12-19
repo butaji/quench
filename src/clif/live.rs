@@ -158,6 +158,14 @@ struct Walk<'a> {
     targets: &'a BTreeSet<u64>,
     /// A register or memory word was written, or a call made, on the walk so far.
     wrote: Flag<bool>,
+    /// What the frame's memory must hold (`Liveness::frame`): a cold handler's Blocks are walked as
+    /// the code they are, and a restart reads these (the op's own reads); else both leave.
+    restart: Option<&'a Regs>,
+    /// The function makes closures: an upvalue may reach its registers, so code that only has the
+    /// VM may read them.
+    captures: bool,
+    /// The registers a destination names on the walk so far.
+    written: std::cell::RefCell<BTreeSet<usize>>,
 }
 
 impl Walk<'_> {
@@ -224,7 +232,13 @@ impl Walk<'_> {
         let p = self.prog;
         let Some(items) = p.b.list(dst) else { return Sum::fall() };
         match (p.b.sym(items[0]), self.reg(items)) {
-            (Some("r"), Some(r)) => Sum { outs: BTreeMap::from([(Exit::Fall, BTreeSet::from([r]))]), ..Sum::default() },
+            (Some("r"), Some(r)) => Sum {
+                outs: {
+                    self.written.borrow_mut().insert(r);
+                    BTreeMap::from([(Exit::Fall, BTreeSet::from([r]))])
+                },
+                ..Sum::default()
+            },
             _ => Sum::fall(),
         }
     }
@@ -236,7 +250,7 @@ impl Walk<'_> {
             return Sum::fall();
         }
         if let Some(s) = p.b.sym(e) {
-            return Sum::reads(if s == "vm" || s == "base" { Regs::all() } else { Regs::default() });
+            return Sum::reads(if s == "base" || s == "vm" && self.vm_reads() { Regs::all() } else { Regs::default() });
         }
         let Some(items) = p.b.list(e) else { return Sum::exit(Exit::Dynamic) };
         let Some(head) = items.first().and_then(|&h| p.b.sym(h)) else { return Sum::exit(Exit::Dynamic) };
@@ -272,15 +286,26 @@ impl Walk<'_> {
     fn call(&self, args: &[Ref], failed: bool) -> Sum {
         let mut s = Sum::fall();
         if failed && !self.wrote.get() {
-            s.outs.insert(Exit::Dynamic, BTreeSet::new());
+            match self.restart {
+                Some(up) => s = Sum::reads(up.clone()),
+                None => {
+                    s.outs.insert(Exit::Dynamic, BTreeSet::new());
+                }
+            }
         }
         s = Sum::then(s, self.all(args, failed));
-        let low = args.iter().filter(|&&a| may_point(self.host, self.prog, a)).map(|&a| self.low(a)).min();
+        let low = args.iter().filter(|&&a| may_point(self.host, self.prog, a) && (self.vm_reads() || self.prog.b.sym(a) != Some("vm"))).map(|&a| self.low(a)).min();
         if let Some(low) = low {
             s = Sum::then(s, Sum::reads(Regs::from(low)));
         }
         self.wrote.set(true);
         s
+    }
+
+    /// Whether code given the VM alone may read the registers: for the kinds always (it may write
+    /// them), for memory only where an upvalue may point into the frame (`captures`).
+    fn vm_reads(&self) -> bool {
+        self.restart.is_none() || self.captures
     }
 
     /// The lowest register a pointer value reaches: its `(p X)` leaves, else the frame's start.
@@ -307,6 +332,7 @@ impl Walk<'_> {
                 let e = other.map_or_else(Sum::fall, |&x| self.block(x, true));
                 Sum::then(guard, Sum::join(t, e))
             }
+            "rt" if self.restart.is_some() => items[1..].iter().fold(Sum::fall(), |s, &x| Sum::then(s, self.block(x, true))),
             "rt" => Sum::exit(Exit::Dynamic),
             "prim" => self.stmt(&items[1..], failed),
             "let" => {
@@ -375,23 +401,71 @@ impl Walk<'_> {
     }
 }
 
-/// Register liveness at each cell entry: `kinds` for version specialization (empty at dynamic
-/// exits) and `values` for sound dead-store elimination (all registers live at dynamic exits).
+/// The registers live at each region cell's entry, two ways.
 pub struct Liveness {
+    /// Read before written by the region's own code: what a version's kinds and Variables are
+    /// keyed by. Any register dropped from a key is checked or loaded as before, so an
+    /// approximation costs versions, not correctness.
     pub kinds: FastMap<u64, Regs>,
-    pub values: FastMap<u64, Regs>,
+    /// Read before written by anything, the code after a dynamic exit reading every register: a
+    /// dirty register (`cx::Frame`) not live here is never read again, and its store is dropped.
+    pub frame: FastMap<u64, Regs>,
+    /// The registers some destination of the region names: the ones its code may hold dirty.
+    pub written: BTreeSet<usize>,
 }
 
-fn solve(sums: &[(u64, Sum)], on_dynamic: &Regs) -> FastMap<u64, Regs> {
+/// Both liveness maps of a region's cells (`Liveness`).
+pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness> {
+    let written = std::cell::RefCell::new(BTreeSet::new());
+    let kinds = fixpoint(host, prog, cells, false, &written)?;
+    Ok(Liveness { kinds, frame: fixpoint(host, prog, cells, true, &written)?, written: written.into_inner() })
+}
+
+/// The registers each cell of a region may read before writing, live at its entry: a fixed point
+/// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
+/// dynamic continuations, which read every register when `memory`, else none).
+fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, written: &std::cell::RefCell<BTreeSet<usize>>) -> R<FastMap<u64, Regs>> {
+    let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
+    let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
+    let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
+    for c in cells {
+        let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
+        let cl = cell(host, prog, body);
+        let walk = |restart: Option<&Regs>| {
+            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
+            let s = w.block(body, false);
+            written.borrow_mut().extend(w.written.into_inner());
+            s
+        };
+        // A restart runs the op again from its start: it reads what the op reads.
+        let mut s = match memory {
+            true => {
+                let up = walk(Some(&Regs::default())).up;
+                walk(Some(&up))
+            }
+            false => walk(None),
+        };
+        // Falling off a cell dispatches the next one, which is a region cell or a tail call.
+        if let Some(fall) = s.outs.remove(&Exit::Fall) {
+            let next = c.addr as u64 + (c.words * size_of::<u64>()) as u64;
+            let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
+            put(&mut s.outs, e, fall);
+        }
+        sums.push((c.addr as u64, s));
+    }
     let mut live: FastMap<u64, Regs> = sums.iter().map(|(a, _)| (*a, Regs::default())).collect();
     loop {
         let mut changed = false;
-        for (addr, s) in sums {
+        for (addr, s) in &sums {
             let mut next = s.up.clone();
             for (e, killed) in &s.outs {
                 let at = match e {
+                    // Kinds matter only to the region's own code: what runs after a dynamic exit
+                    // (or at a cell outside the region) re-enters through the switch with no
+                    // kinds assumed, so it reads none of them.
                     Exit::Cell(a) => live.get(a).cloned().unwrap_or_default(),
-                    Exit::Dynamic | Exit::Fall => on_dynamic.clone(),
+                    Exit::Dynamic if memory => Regs::all(),
+                    Exit::Dynamic | Exit::Fall => Regs::default(),
                 };
                 next.union_with(&at.minus(killed));
             }
@@ -401,27 +475,8 @@ fn solve(sums: &[(u64, Sum)], on_dynamic: &Regs) -> FastMap<u64, Regs> {
             }
         }
         if !changed {
-            return live;
+            break;
         }
     }
-}
-
-/// The registers each cell of a region may read before writing, live at its entry: a fixed point
-/// over the region's dispatches.
-pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness> {
-    let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
-    let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
-    for c in cells {
-        let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
-        let cl = cell(host, prog, body);
-        let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false) };
-        let mut s = w.block(body, false);
-        if let Some(fall) = s.outs.remove(&Exit::Fall) {
-            let next = c.addr as u64 + (c.words * size_of::<u64>()) as u64;
-            let e = if targets.contains(&next) { Exit::Cell(next) } else { Exit::Dynamic };
-            put(&mut s.outs, e, fall);
-        }
-        sums.push((c.addr as u64, s));
-    }
-    Ok(Liveness { kinds: solve(&sums, &Regs::default()), values: solve(&sums, &Regs::all()) })
+    Ok(live)
 }

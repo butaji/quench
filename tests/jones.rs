@@ -7,7 +7,7 @@ use ql::Vm;
 use ql::clif::region::{Census, census};
 
 /// The most residue the AWFY regions may keep, in total.
-const RESIDUE: usize = 31_003;
+const RESIDUE: usize = 28_580;
 
 const BENCHES: &[&str] = &[
     "bounce", "cd", "deltablue", "havlak", "json", "list", "mandelbrot", "nbody", "permute", "queens", "richards", "sieve", "storage", "towers",
@@ -27,7 +27,7 @@ fn awfy_regions_keep_no_interpretive_residue() {
         ql::vm::clif::settle();
         let now = census();
         let d = now - before;
-        rows.push(format!("{b:<11} tag {:>6} nil {:>6} shape {:>6} store {:>6} total {:>7}", d.tag, d.nil, d.shape, d.store, d.total()));
+        rows.push(format!("{b:<11} tag {:>6} nil {:>6} shape {:>6} store {:>6} total {:>7} | edge {:>6}", d.tag, d.nil, d.shape, d.store, d.total(), d.edge));
         before = now;
         std::mem::forget(vm);
     }
