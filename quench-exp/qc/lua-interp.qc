@@ -102,12 +102,7 @@
   (let ((n (- (len es) (- KIDS 1))))
     (cond ((= n 0) (call* throw ret))
           ((and (= n 1) (not (li-multi? es))) (throw ret (li-ev (get es KIDS) env)))
-          ((= n 1) (call* throw ret (li-ev (get es KIDS) env)))
-          ((= n 2) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env)))
-          ((= n 3) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)))
-          ((= n 4) (call* throw ret (li-ev (get es 3) env) (li-ev (get es 4) env) (li-ev (get es 5) env)
-                          (li-ev (get es 6) env)))
-          (else (fail "lua-interp: a return of more than four expressions")))))
+          (else (call* throw ret (ic-vals* es KIDS env))))))
 
 (define (li-stat s env ret brk)
   (let ((tag (get s 1)))
@@ -236,19 +231,8 @@
         (li-fields t (get e 4) KIDS env)
         t)))
 
-; Items whose last passes all its values: one list* (up to nine items).
-(define (li-list items env)
-  (let ((n (- (len items) (- KIDS 1))))
-    (cond ((= n 1) (list* (li-ev (get items 3) env)))
-          ((= n 2) (list* (li-ev (get items 3) env) (li-ev (get items 4) env)))
-          ((= n 3) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env)))
-          ((= n 4) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env)))
-          ((= n 5) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env)))
-          ((= n 6) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env)))
-          ((= n 7) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env)))
-          ((= n 8) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env)))
-          ((= n 9) (list* (li-ev (get items 3) env) (li-ev (get items 4) env) (li-ev (get items 5) env) (li-ev (get items 6) env) (li-ev (get items 7) env) (li-ev (get items 8) env) (li-ev (get items 9) env) (li-ev (get items 10) env) (li-ev (get items 11) env)))
-          (else (fail "lua-interp: a table of more than nine items before a multiple value")))))
+; Items whose last passes all its values: one list*.
+(define (li-list items env) (call* list%of (ic-vals* items KIDS env)))
 
 (define (li-items t items j env)
   (if (<= j (len items))

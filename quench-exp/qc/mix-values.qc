@@ -49,7 +49,7 @@
 (define (return-all e env st)
   (let ((k (get env (get e 2))))
     (if (not (and (= (get k 1) "ret") (= (get k 2) (get st "fnd")))) (fail "mix: a return of values crosses a function"))
-    (if (= (len e) 2) (list "return") (prepend "return*" (sx-list e 3 env st)))))
+    (if (= (len e) 2) (list "return") (spread (prepend "return*" (sx-list e 3 env st)) st))))
 
 ; A fresh residual variable for each slot.
 (define (fresh-all slots env st)

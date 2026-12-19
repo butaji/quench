@@ -216,7 +216,7 @@ fn entry_point_prints_the_compiler_cogen_makes() {
 
 /// Bound on a generated compiler's size: cogen(interp) is at most this many times its
 /// interpreter's sources. A blowup in mix's residual code fails here instead of hiding.
-const SIZE_RATIO: usize = 10;
+const SIZE_RATIO: usize = 9;
 
 /// The second projection stays proportional to its interpreter: bytes(cogen(interp)) <=
 /// SIZE_RATIO * bytes(interp sources).
