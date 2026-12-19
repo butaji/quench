@@ -2,7 +2,7 @@
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -38,7 +38,32 @@ impl Kind {
     }
 }
 
-/// The kinds both of two paths agree on.
+/// What a path knows of a register's word (region mode): its kind, or that it holds a table of
+/// the shape at this address (a shape is a constant of the compile: its pointer's value).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Reg {
+    Kind(Kind),
+    Table(usize),
+}
+
+/// The registers' facts on a path, by register index.
+pub type Env = BTreeMap<usize, Reg>;
+
+/// The facts a compare's taken branch proves (region mode): the fact of some words, and that a
+/// table word is a table of a shape.
+#[derive(Clone, Debug)]
+pub struct Learn {
+    pub words: Vec<Value>,
+    pub fact: Option<Fact>,
+    pub table: Option<(Value, usize)>,
+}
+
+/// The kinds of registers in `env` (its shapes and table facts cleared).
+pub fn kinds_of(env: Env) -> Env {
+    env.into_iter().filter(|(_, r)| matches!(r, Reg::Kind(_))).collect()
+}
+
+/// The kinds and shapes both of two paths agree on.
 pub fn meet(a: &Env, b: &Env) -> Env {
     a.iter().filter(|(r, k)| b.get(r) == Some(k)).map(|(&r, &k)| (r, k)).collect()
 }
@@ -48,6 +73,28 @@ pub fn meet(a: &Env, b: &Env) -> Env {
 pub enum Fact {
     Int,
     Below(u64),
+}
+
+impl Known {
+    /// A write that may hit a register or a table's header: no kind, shape or register word stands.
+    pub fn wrote(&mut self) {
+        self.env.clear();
+        self.shapes.clear();
+        self.holds.clear();
+    }
+
+    /// A store into a table's slots array: no register or header changes, so the shapes stand;
+    /// the kinds are cleared as any store clears them.
+    pub fn wrote_slot(&mut self) {
+        self.env.retain(|_, r| matches!(r, Reg::Table(_)));
+    }
+}
+
+/// The path state of a join: what both paths agree on, over `base`'s facts.
+pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
+    let shapes = a.shapes.iter().filter(|(v, s)| b.shapes.get(v) == Some(s)).map(|(&v, &s)| (v, s)).collect();
+    let holds = a.holds.iter().filter(|(r, v)| b.holds.get(r) == Some(v)).map(|(&r, &v)| (r, v)).collect();
+    Known { env: meet(&a.env, &b.env), temps: meet_temps(&a.temps, &b.temps), shapes, holds, ..base }
 }
 
 impl Fact {
@@ -98,8 +145,21 @@ pub struct Known {
     pub tags: HashMap<Value, Vec<Value>>,
     /// A `band` and the words it ANDs.
     pub ands: HashMap<Value, Vec<Value>>,
-    /// A compare's outcome, and the words and fact its taken branch proves.
-    pub learn: HashMap<Value, (Vec<Value>, Fact)>,
+    /// A compare's outcome, and what its taken branch proves.
+    pub learn: HashMap<Value, Learn>,
+    /// The table shapes the words hold on this path (region mode, cleared by writes that may
+    /// change a table's shape: `Known::wrote`).
+    pub shapes: HashMap<Value, usize>,
+    /// The word each register holds on this path, while nothing wrote it (region mode).
+    pub holds: BTreeMap<usize, Value>,
+    /// A table word's shape address `tp + SHAPE` (`tp` a `band` of the table word), by the table
+    /// word; the shape load, by the table word; and a table's slots: its field's address, its
+    /// array, and the slot addresses built on it (a store to one changes no shape).
+    pub shape_addr: HashMap<Value, Value>,
+    pub shape_word: HashMap<Value, Value>,
+    pub slots_addr: HashSet<Value>,
+    pub slots_base: HashSet<Value>,
+    pub slot_addr: HashSet<Value>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
     pub choices: HashMap<Value, Choice>,
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
@@ -164,10 +224,7 @@ pub struct Region<'a> {
     pub live: &'a HashMap<u64, Regs>,
 }
 
-/// The kinds a cell's registers hold on entry: one version of the cell per distinct set.
-pub type Env = BTreeMap<usize, Kind>;
-
-/// The versions of a region's cells: each cell's Block per kinds it is entered with. The version
+/// The versions of a region's cells: each cell's Block per facts it is entered with. The version
 /// with no kinds is the cell's own Block, the one the region's switch enters.
 #[derive(Default)]
 pub struct Versions {
@@ -317,6 +374,42 @@ impl<'a, 'b> Cx<'a, 'b> {
         self.load(self.pc, (cell_word as i64 * WORD) as i32)
     }
 
+    /// Whether the path's shape facts and site reads apply: region mode, and the cell is not
+    /// revertible (`revertible`): its tests stay as they are.
+    pub fn shapes_on(&self) -> bool {
+        self.region.is_some() && !revertible(self.op)
+    }
+
+    /// The word of the cell's inline-cache site at the constant address `addr` (`width` bytes),
+    /// read now, when the site's first way caches a shape (not empty, not a dictionary entry).
+    /// The site's words of a shape are fixed by it (a way's slot, the shape a key's addition
+    /// makes), so a test or read on one stays right when the site changes: the run-time test
+    /// then misses and takes the op's miss path. An empty site is left to the run time.
+    pub fn site_word(&self, addr: Value, width: u64) -> Option<i64> {
+        let r = self.region?;
+        let at = self.constant(addr)? as u64;
+        let site = r.addr + self.host.layout.site as u64 * WORD as u64;
+        let end = site + self.host.layout.site_words as u64 * WORD as u64;
+        if at < site || at + width > end {
+            return None;
+        }
+        let first = site + self.host.konst("offset-of crate::vm::site::Site ways")? + self.host.konst("offset-of crate::vm::site::Way shape")?;
+        // SAFETY: the site lies inside the cell, which lives as long as its `Fun`; the words read are
+        // the site's, unaligned reads being the safe form for its `u32`s.
+        let (shape, dict) = unsafe { ((first as usize as *const u64).read_unaligned(), self.host.konst("crate::vm::site::DICT_ENTRY")?) };
+        if shape == 0 || shape == dict {
+            return None;
+        }
+        // SAFETY: as above; `at..at + width` lies inside the site.
+        let v = unsafe {
+            match width {
+                8 => (at as usize as *const u64).read_unaligned() as i64,
+                _ => (at as usize as *const u32).read_unaligned() as i64,
+            }
+        };
+        Some(v)
+    }
+
     fn fixed_word(&mut self, cell_word: usize) -> Value {
         if let Some(r) = self.region {
             // SAFETY: the cell is in the function's threaded code, final and alive as long as its `Fun`.
@@ -443,8 +536,17 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let a = self.reg_addr(items)?;
                 let v = self.load(a, 0);
                 self.path.reads.push((items.to_vec(), v));
-                if let Some(k) = self.reg_index(items).and_then(|r| self.known.env.get(&r).copied()) {
-                    self.known.facts.insert(v, k.fact());
+                if let Some(r) = self.reg_index(items) {
+                    match self.known.env.get(&r).copied() {
+                        Some(Reg::Kind(k)) => {
+                            self.known.facts.insert(v, k.fact());
+                        }
+                        Some(Reg::Table(s)) => {
+                            self.known.shapes.insert(v, s);
+                        }
+                        None => {}
+                    }
+                    self.known.holds.insert(r, v);
                 }
                 v
             }
@@ -501,13 +603,17 @@ impl<'a, 'b> Cx<'a, 'b> {
                 if self.region.is_some() {
                     match index {
                         Some(r) => {
-                            let kind = self.fact(w0).and_then(Fact::kind);
+                            let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
                             self.known.env.remove(&r);
-                            if let Some(k) = kind {
-                                self.known.env.insert(r, k);
+                            if let Some(reg) = reg {
+                                self.known.env.insert(r, reg);
                             }
+                            self.known.holds.insert(r, w0);
                         }
-                        None => self.known.env.clear(),
+                        None => {
+                            self.known.env.clear();
+                            self.known.holds.clear();
+                        }
                     }
                 }
             }

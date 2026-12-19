@@ -62,10 +62,10 @@ impl Cx<'_, '_> {
             return Ok(Ret { word: zero, coded: coded.then_some((zero, zero)) });
         }
         self.path.wrote = true;
-        // A call writes registers only through a pointer it is given (the frame, a register, VM):
-        // nothing else it leaves is known.
+        // A call writes registers and tables only through a pointer it is given (the frame, a
+        // register, VM): nothing else it leaves is known. A shim with none reads its words only.
         if args.iter().any(|&a| may_point(self.host, self.prog, a)) {
-            self.known.env.clear();
+            self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());

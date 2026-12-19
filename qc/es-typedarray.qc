@@ -917,7 +917,7 @@
                              (es-ta-init-new-buf o ab-proto name bpe 0))
                             ((es-num? a0)
                              (let ((n (es-ta-to-index a0)))
-                               (es-ta-init-new-buf o ab-proto name bpe n)
+                               (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
                                (if (<= n 512) (es-ta-zero-fill o name 0 n))))
                             ((es-ta-is-any-ab? a0)
                              (let ((off (es-ta-to-index (es-arg args 1))))
@@ -957,7 +957,7 @@
                                  (es-ta-copy-coerced o name raw 0 n))))
                             (else
                              (let ((n (es-ta-to-index a0)))
-                               (es-ta-init-new-buf o ab-proto name bpe n)
+                               (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
                                (if (<= n 512) (es-ta-zero-fill o name 0 n)))))
                       o)) 3)))
       (if (es-object-or-fn? ta-ctor) (rawset ctor ES-PROTO-KEY ta-ctor))
