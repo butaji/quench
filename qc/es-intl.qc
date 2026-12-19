@@ -104,15 +104,15 @@
           (intl-def-loc-getters proto pairs (+ i 1) n)))))
 
 (define (intl-to-options opts)
-  (cond ((es-undef? opts) (es-obj-new))
+  (cond ((es-undef? opts) (es-obj-new-proto ES-NULL))
         ((es-object-or-fn? opts) opts)
         (else (es-throw-type-error "Options must be an object"))))
 
 (define (intl-coerce-options opts)
-  (cond ((es-undef? opts) (es-obj-new))
+  (cond ((es-undef? opts) (es-obj-new-proto ES-NULL))
         ((es-null? opts) (es-throw-type-error "Cannot convert undefined or null to object"))
         ((es-object-or-fn? opts) opts)
-        (else (es-obj-new))))
+        (else (es-obj-new-proto ES-NULL))))
 
 (define (intl-get-str-opt opts key allowed def)
   (let ((v (es-obj-get opts key)))
@@ -661,6 +661,12 @@
             ((= type "currency") (intl-valid-currency? code))
             ((= type "script") (and (= (js-str-len code) 4) (intl-all-pred? code intl-is-alpha 0 4)))
             ((= type "calendar") (intl-valid-type-subtag? code))
+            ((= type "dateTimeField") (intl-in-arr? (intl-words "era year quarter month weekOfYear weekday day dayPeriod hour minute second timeZoneName") code 0 12))
+            ((= type "language")
+             (let ((parts (es-arr-from-raw-tbl (js-str-split code "-"))))
+               (let ((l (es-arg parts 0)))
+                 (let ((ll (js-str-len l)))
+                   (and (>= ll 2) (<= ll 8) (intl-all-pred? l intl-is-alpha 0 ll))))))
             (else #t))))
 
 (define (intl-seg-iter-new s idx)
