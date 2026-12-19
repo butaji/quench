@@ -161,7 +161,7 @@
       (raise g (- i 2) (an (get e i) fi dl))
       (set! i (+ i 1)))
     (let ((memo (and (not (get STRUCT (get g "name")))
-                     (or (and (> dl 0) (same-scc? fi g)) (shared-helper? g)))))
+                     (or (and (> dl 0) (same-scc? fi g)) (shared-helper? g) (get MEMOIZE (get g "name"))))))
       (put! MEMO e memo)
       (if memo (generalize e fi g))
       (or memo (get g "res") (any-dyn-param g)))))
@@ -311,7 +311,17 @@
 ; ---- annotation ----
 
 (define (st? e) (not (get NBT e)))
-(define (annot e fi) ((get AT (get e 1)) e fi))
+(define (annot e fi) (stamp ((get AT (get e 1)) e fi)))
+
+; Each two-level node and function record is named by its program's entry and its number: the
+; static key of a memoized call reads a node by its name (mix-spec.qc's key-text), not its contents.
+(define NODES 0)
+(define NODE-PREFIX nil)
+
+(define (stamp t)
+  (set! NODES (+ NODES 1))
+  (put! t "id" (.. NODE-PREFIX NODES))
+  t)
 
 (define (at-from out e i fi)
   (while (<= i (len e))
@@ -453,7 +463,9 @@
     (while CHANGED
       (set! CHANGED #f)
       (each-fn names an-fn-body))
-    (each-fn names (fn (g) (put! g "rec" (fn-record g))))
+    (set! NODES 0)
+    (set! NODE-PREFIX (.. entry "#"))
+    (each-fn names (fn (g) (put! g "rec" (stamp (fn-record g)))))
     (each-fn names (fn (g) (put! (get g "rec") F-BODY (annot (get g "core") g))))
     (let ((memo (table)))
       (each-fn names (fn (g) (if (get MEMO-TARGETS (get g "name")) (push memo (get g "rec")))))

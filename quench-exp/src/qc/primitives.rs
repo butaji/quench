@@ -45,6 +45,7 @@ macro_rules! for_primitives {
             "assoc" assoc,
             "conj" conj,
             "copy" copy,
+            "hash36" hash36,
         }
     };
 }
@@ -318,6 +319,26 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     }
     vm.registry.truncate(mark);
     Ok(c)
+}
+
+/// The digits of a content name: base 36, so a name stays short.
+const NAME_RADIX: u32 = 36;
+
+/// `(hash36 s)`: the hash of string `s` in base 36, the content name mix gives a residual
+/// function (the same text, the same name, whatever order the names are made in).
+pub fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let Some(s) = vm.str_bytes(arg(a, 0)) else { return Err(error(vm, "hash36 takes a string")) };
+    let mut h = crate::hash::hash_bytes(s);
+    let mut digits = Vec::new();
+    loop {
+        digits.push(char::from_digit(h % NAME_RADIX, NAME_RADIX).expect("a digit below the radix") as u8);
+        h /= NAME_RADIX;
+        if h == 0 {
+            break;
+        }
+    }
+    digits.reverse();
+    Ok(vm.string(&digits))
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.

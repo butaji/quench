@@ -51,8 +51,8 @@
   (let ((st (table)))
     (put! st "prefix" prefix)
     (put! st "n" 0)
-    (put! st "seen" (table))
-    (put! st "pi" 0)
+    (put! st "pending" (table))
+    (put! st "reached" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
     (put! st "fnd" 0)
@@ -422,28 +422,6 @@
       (set! i (+ i 1)))
     (prepend (memo-name (get f F-NAME) key st) args)))
 
-(define (same-key? a b)
-  (let ((same (= (len a) (len b))) (i 1))
-    (while (and same (<= i (len a)))
-      (set! same (= (get a i) (get b i)))
-      (set! i (+ i 1)))
-    same))
-
-; The residual name of program point (fname, key): found in the seen list, or added to it, and so
-; pending.
-(define (memo-name fname key st)
-  (let ((seen (get st "seen")) (i 1) (hit nil))
-    (while (and (not hit) (<= i (len seen)))
-      (if (and (= (get (get seen i) 1) fname) (same-key? (get (get seen i) 2) key))
-          (set! hit (get (get seen i) 3)))
-      (set! i (+ i 1)))
-    (or hit (add-pending fname key st))))
-
-(define (add-pending fname key st)
-  (let ((name (.. (get st "prefix") "%" (+ (len (get st "seen")) 1))))
-    (push (get st "seen") (list fname key name))
-    name))
-
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 
 
@@ -497,21 +475,3 @@
               ((and (= (kind x) "string") (get names x)) (put! c i (get names x)))))
       (set! i (+ i 1)))
     c))
-
-; A pending program point: its function found among the memoized ones by name, so the function
-; is static where the name is not (the trick, JGS 1993 section 4.8.3).
-(define (spec-pending fns p st)
-  (let ((i 1))
-    (while (<= i (len fns))
-      (if (= (get p 1) (get (get fns i) F-NAME)) (spec-fn (get fns i) (get p 2) (get p 3) st))
-      (set! i (+ i 1)))))
-
-; The residual program of the two-level program `ann` (entry record, memoized records) for the
-; entry's static arguments `svals`: definitions, then the entry's name.
-(define (specialize ann svals prefix)
-  (let ((st (new-state prefix)) (entry (memo-name (get (get ann 1) F-NAME) svals st)))
-    (while (< (get st "pi") (len (get st "seen")))
-      (put! st "pi" (+ (get st "pi") 1))
-      (spec-pending (get ann 2) (get (get st "seen") (get st "pi")) st))
-    (push (get st "defs") entry)
-    (get st "defs")))

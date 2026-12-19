@@ -85,7 +85,9 @@ fn while_loops_jump_back_and_tail_calls() {
 
 #[test]
 fn the_bootstrap_compiles_the_seed() {
-    let listing = listing(include_str!("../../../qc/gen/qc-compiler.qc"));
-    assert!(listing.contains("fn qcc%1 params=2"), "{listing}");
+    let seed = include_str!("../../../qc/gen/qc-compiler.qc");
+    let listing = listing(seed);
+    let entry = seed.lines().last().unwrap_or_default();
+    assert!(listing.contains(&format!("fn {entry} params=2")), "{listing}");
 }
 

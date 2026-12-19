@@ -1,7 +1,8 @@
 ; mix-resolve.qc (loaded after mix-spec.qc, whose helpers it uses): mix's subject programs as core terms. A subject program is QuenchCode source
 ; data: top-level (define (f params...) body...) functions and (define NAME e) constants; the
 ; constant STRUCTURAL lists the functions whose recursion descends a static structure, so their
-; calls always unfold (a user annotation, as JGS 1993 section 5.5 allows).
+; calls always unfold, and MEMOIZED the functions whose every call is memoized, so their body is
+; residual once (user annotations, as JGS 1993 section 5.5 allows).
 ;
 ; Resolution numbers every binding of a function with a slot and makes the core term:
 ;   ("const" v) ("var" slot) ("glob" name) ("ext" name) ("if" c t e) ("do" e...)
@@ -33,6 +34,7 @@
 (define FNS nil)
 (define CONSTS nil)
 (define STRUCT nil)
+(define MEMOIZE nil)
 
 (define (lookup sc name)
   (cond ((not sc) nil)
@@ -274,11 +276,12 @@
     (put! fi "res" #f)
     fi))
 
-; Collects the program's functions and constants into FNS, CONSTS and STRUCT.
+; Collects the program's functions and constants into FNS, CONSTS, STRUCT and MEMOIZE.
 (define (collect prog)
   (set! FNS (table))
   (set! CONSTS (table))
   (set! STRUCT (table))
+  (set! MEMOIZE (table))
   (collect-from prog 1))
 
 ; The definitions of prog[i..], those of a (pure form...) among them.
@@ -294,13 +297,14 @@
     (cond ((pair? target) (put! FNS (get target 1) (fn-info (get target 1) target d 3)))
           ((fn-form? x) (put! FNS target (fn-info target (prepend target (get x 2)) x 3)))
           (else (put! CONSTS target #t)
-                (if (= target "STRUCTURAL") (add-structural (get x 2)))))))
+                (cond ((= target "STRUCTURAL") (add-names STRUCT (get x 2)))
+                      ((= target "MEMOIZED") (add-names MEMOIZE (get x 2))))))))
 
-; STRUCTURAL may be defined by each part of a program: the parts' lists add up.
-(define (add-structural names)
+; STRUCTURAL and MEMOIZED may be defined by each part of a program: the parts' lists add up.
+(define (add-names t names)
   (let ((i 1))
     (while (<= i (len names))
-      (put! STRUCT (get names i) #t)
+      (put! t (get names i) #t)
       (set! i (+ i 1)))))
 
 ; Resolves function fi: its parameters are slots 1..n.

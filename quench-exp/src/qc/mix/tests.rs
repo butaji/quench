@@ -24,6 +24,11 @@ fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool],
     (shown_text, f)
 }
 
+/// A residual program's entry: its last line, a residual function named by its contents.
+fn entry_of(text: &str) -> &str {
+    text.lines().last().unwrap_or_default()
+}
+
 fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
     let r = vm.call(f, args).unwrap_or_else(|e| panic!("{}", shown(vm, e)));
     shown(vm, r.first().copied().unwrap_or(Value::NIL))
@@ -35,7 +40,8 @@ const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))
 fn power_unfolds_to_straight_line_code() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     let (text, f) = specialize(&mut vm, qc, POWER, "power", &[true, false], &[Value::int(3)]);
-    assert_eq!(text, "(define (t%1 %1) (* %1 (* %1 (* %1 1))))\nt%1\n");
+    let t = entry_of(&text);
+    assert_eq!(text, format!("(define ({t} %1) (* %1 (* %1 (* %1 1))))\n{t}\n"));
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
@@ -150,7 +156,7 @@ fn residuals_are_blocks_mix_takes_again() {
         let (text1, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         let r = data(&mut vm, &text1).unwrap();
         assert!(is_block_program(&mut vm, r), "{text1}");
-        let (text2, f) = specialize(&mut vm, qc, &text1, "t%1", &[], &[]);
+        let (text2, f) = specialize(&mut vm, qc, &text1, entry_of(&text1), &[], &[]);
         assert_eq!(run(&mut vm, f, &[]), want, "{text2}");
     }
 }
@@ -185,7 +191,7 @@ fn stable_facts_fold_and_invalidate() {
         let arg = if entry == "px" { point } else { Value::int(2) };
         assert_eq!(run(&mut vm, f, &[arg]), before, "{text}");
         load_source(&mut vm, change, "change").unwrap();
-        let reverted = vm.get_global("t%1");
+        let reverted = vm.get_global(entry_of(&text));
         assert_eq!(run(&mut vm, reverted, &[arg]), after, "{text}");
     }
 }
@@ -199,7 +205,8 @@ fn a_guard_is_proved_once_per_region() {
                (define (f x) (if (= (kind x) \"int\") (+ (as-int x) (as-int x)) (if (= (kind x) \"int\") 1 2)))";
     let (text, f) = specialize(&mut vm, qc, src, "f", &[true], &[]);
     assert_eq!(text.matches("(kind %1)").count(), 1, "{text}");
-    assert_eq!(text, "(define (t%1 %1) (if (= (kind %1) \"int\") (+ %1 %1) 2))\nt%1\n");
+    let t = entry_of(&text);
+    assert_eq!(text, format!("(define ({t} %1) (if (= (kind %1) \"int\") (+ %1 %1) 2))\n{t}\n"));
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
     let s = vm.string(b"s");
     assert_eq!(run(&mut vm, f, &[s]), "2");
