@@ -538,7 +538,7 @@
 
 (define (es-internal-key? k)
   (and (es-str? k)
-       (or (= (ES-STR-BYTE k 1) 35)
+       (or (= k "#isRawJSON")
            (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91)))))
 
 (define (es-track-key o pk)
@@ -2335,7 +2335,12 @@
         (es-sym-desc-str (es-unbox-prim this es-sym? "Symbol.prototype.toString requires that 'this' be a Symbol"))) 0)
     (es-def-method sym-proto "valueOf"
       (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype.valueOf requires that 'this' be a Symbol")) 0)
-    (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto (fn (this args) (es-sym-new (es-arg args 0))) 0)))
+    (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto
+            (fn (this args)
+              (let ((nt (rawget ES-R "new-target")))
+                (if (and (not (es-nil? nt)) (not (es-undef? nt)))
+                    (es-throw-type-error "Symbol is not a constructor")))
+              (es-sym-new (es-arg args 0))) 0)))
       (let ((def-wk (fn (n) (es-def-const SymbolCtor n (es-well-known-sym n)))))
         (def-wk "iterator") (def-wk "asyncIterator") (def-wk "toPrimitive")
         (def-wk "toStringTag") (def-wk "hasInstance") (def-wk "species")
@@ -2841,7 +2846,7 @@
     (let ((n (es-arg-len args)))
       (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1)))))
             (params (es-join-params args 0 (- n 1) "")))
-        (let ((ast (js-parse (.. "(" prefix "(" params "){\n" body "\n})") #f)))
+        (let ((ast (js-parse (.. "(" prefix " anonymous(" params "){\n" body "\n})") #f)))
           (ji-expr (get (get (get ast 2) 1) 2) nil))))))
 
 (define (es-join-params args i n acc)
