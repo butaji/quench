@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; lua.qc: Lua statements, functions and the entry point (after lua-scope.qc and lua-expr.qc).
 ; Loading the three evaluates to `lua-compile`.
 

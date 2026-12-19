@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; lua-scope.qc: the Lua compiler's state (the first of lua-scope.qc, lua-expr.qc, lua.qc, loaded
 ; in that order). It compiles the Lua AST (tree.rs) as VM data, where a node is the array table
 ; {tag, line, kids...}, to prototypes through the compiler primitives, as lcode.c/lparser.c do:

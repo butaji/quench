@@ -123,7 +123,7 @@ Choose an execution tier with a flag. Every mode must print the same output:
 
 Each opcode's meaning is written once, as a staged row over a `Stage` trait. The interpreter runs the row directly, b-jit instantiates it as prebuilt machine-code stencils, and u-jit and AOT emit it as Cranelift IR. These are [Futamura projections](https://en.wikipedia.org/wiki/Partial_evaluation#Futamura_projections) in practice: every native tier is the interpreter specialized to what is known about the program.
 
-The engine follows a few laws, enforced by lints and tests in this repository ([AGENTS.md](AGENTS.md)):
+The engine follows a few laws, enforced by lints and tests in this repository:
 
 - **Check once.** A fact about a value is proved at most once, then trusted by every later use and every later tier.
 - **Reactive, not guarded.** Facts that rarely change, such as shapes, prototype chains and callee identity, are dependencies that invalidate code when they change, so the fast path pays nothing per use.
@@ -159,7 +159,7 @@ The Test262 runner reports every raw outcome. 53 cases fail in exactly the way N
 
 ## Contributing
 
-The most useful thing you can send is a program that breaks or runs slowly: build Quench, point it at TypeScript or JavaScript you already have, and [open an issue](https://github.com/butaji/quench/issues). `quench-wasm`, `quench-regexp` and `quench-intl` are self-contained and good places to start on the engine. [AGENTS.md](AGENTS.md) lists the rules and gates every change passes.
+The most useful thing you can send is a program that breaks or runs slowly: build Quench, point it at TypeScript or JavaScript you already have, and [open an issue](https://github.com/butaji/quench/issues). `quench-wasm`, `quench-regexp` and `quench-intl` are self-contained and good places to start on the engine.
 
 ---
 

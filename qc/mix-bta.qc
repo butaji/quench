@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-bta.qc: the binding-time analysis (JGS 1993, chapter 5) and the annotation of core terms
 ; (mix-resolve.qc) as the two-level program mix-spec.qc specializes. Monovariant: one division
 ; per function, the least fixpoint of the program's binding-time constraints.

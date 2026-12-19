@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-resolve.qc (loaded after mix-spec.qc, whose helpers it uses): mix's subject programs as core terms. A subject program is QuenchCode source
 ; data: top-level (define (f params...) body...) functions and (define NAME e) constants; the
 ; constant STRUCTURAL lists the functions whose recursion descends a static structure, so their

@@ -64,6 +64,7 @@ impl Session {
     }
 
     pub fn compile_qc(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {
+        ql::qc::purity::check(name, &String::from_utf8_lossy(src))?;
         boot::compile(&mut self.vm, self.qc, src, name)
     }
 

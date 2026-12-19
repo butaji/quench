@@ -1,3 +1,4 @@
+;; legacy: mutates
 ; mix-prelude.qc: cells for subject programs running unspecialized. Specialized, mix makes each
 ; cell a residual variable (see mix-resolve.qc); here it is a one-slot table.
 

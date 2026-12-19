@@ -26,7 +26,9 @@ pub const OPS_DIR: &str = "qc/ops";
 
 /// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild.
 pub fn source(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))
+    let text = std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
+    crate::qc::purity::check(path, &text)?;
+    Ok(text)
 }
 
 /// QuenchCode sources of the crate, concatenated in order, as they are on disk now.
