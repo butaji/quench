@@ -17,7 +17,7 @@ use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
 thread_local! {
-    static CUR_MOD_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
+    static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
 }
 
 fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {

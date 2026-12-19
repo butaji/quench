@@ -4,7 +4,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Arm, Choice, Cx, Env, MAX_VERSIONS, SLOT_W1, WORD};
+use crate::clif::cx::{Arm, Choice, Cx, Env, Frame, MAX_VERSIONS, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
 use crate::clif::model::Kind;
@@ -18,6 +18,22 @@ enum Route {
     Tail(u64),
     /// A choice's value no longer recorded: its continuation is read off at run time.
     Dyn(Value),
+    /// A version entered once the frame is brought to its (`Cx::version`).
+    Fixed(Block, Fix),
+}
+
+/// What a path does to the frame before it enters a version (`Cx::version`): write back registers
+/// it holds dirty that the version does not, and load the ones the version holds that it does not.
+#[derive(Default)]
+pub struct Fix {
+    flush: Vec<usize>,
+    load: Vec<usize>,
+}
+
+impl Fix {
+    fn is_empty(&self) -> bool {
+        self.flush.is_empty() && self.load.is_empty()
+    }
 }
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
@@ -64,13 +80,19 @@ impl Cx<'_, '_> {
         self.path.wrote = true;
         // A call writes registers and tables only through a pointer it is given (the frame, a
         // register, VM): nothing else it leaves is known. A shim with none reads its words only.
-        if args.iter().any(|&a| may_point(self.host, self.prog, a)) {
+        let points = args.iter().any(|&a| may_point(self.host, self.prog, a));
+        if points {
             self.known.wrote();
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
         for &a in args {
             vals.push(self.operand(a)?);
+        }
+        // It reads the frame from memory, and may write it.
+        if points {
+            self.flush();
+            self.invalidate();
         }
         let fref = self.shim_ref(name, vals.len())?;
         let call = self.b.ins().call(fref, &vals);
@@ -101,8 +123,11 @@ impl Cx<'_, '_> {
         self.b.set_cold_block(fail);
         self.branch_eq(code, ERR, fail, go);
         self.b.switch_to_block(fail);
+        let frame = self.known.frame.clone();
+        self.flush_exit();
         let status = self.b.ins().iconst(types::I8, self.host.error);
         self.b.ins().return_(&[status]);
+        self.known.frame = frame;
         self.b.switch_to_block(go);
     }
 
@@ -176,6 +201,7 @@ impl Cx<'_, '_> {
                 self.dispatch(pc, base);
             }
             "done" => {
+                self.flush_exit();
                 let status = self.b.ins().iconst(types::I8, self.host.done);
                 self.b.ins().return_(&[status]);
             }
@@ -194,7 +220,7 @@ impl Cx<'_, '_> {
     /// pc of the region, with the region's base, is a jump to its block.
     pub fn dispatch(&mut self, pc: Value, base: Value) {
         if let Some(to) = self.region_block(pc, base) {
-            self.b.ins().jump(to, &[]);
+            self.jump_version(to);
             return;
         }
         if base == self.base && let Some(addr) = self.constant(pc) && self.enter_held(addr as u64, base) {
@@ -212,6 +238,7 @@ impl Cx<'_, '_> {
 
     /// The tail call of the handler at `pc`: the cell's first word, which a region's switch takes.
     fn tail_call(&mut self, pc: Value, base: Value) {
+        self.flush_exit();
         if self.bridged(pc, base) {
             return;
         }
@@ -245,11 +272,13 @@ impl Cx<'_, '_> {
     /// after it, each with its tail call.
     fn dispatch_choice(&mut self, ch: Choice, base: Value) {
         let mut jobs = Vec::new();
+        let at = self.known.frame.clone();
         let then = self.route_arm(ch.then, &mut jobs);
         let other = self.route_arm(ch.other, &mut jobs);
         self.b.ins().brif(ch.cond, then, &[], other, &[]);
         for (block, job) in jobs {
             self.b.switch_to_block(block);
+            self.known.frame = at.clone();
             match job {
                 Route::Branch(cond, then, other) => {
                     self.b.ins().brif(cond, then, &[], other, &[]);
@@ -261,6 +290,10 @@ impl Cx<'_, '_> {
                     }
                 }
                 Route::Dyn(pc) => self.tail_call(pc, base),
+                Route::Fixed(to, fix) => {
+                    self.fix(&fix);
+                    self.b.ins().jump(to, &[]);
+                }
             }
         }
     }
@@ -269,7 +302,12 @@ impl Cx<'_, '_> {
     fn route_arm(&mut self, arm: Arm, jobs: &mut Vec<(Block, Route)>) -> Block {
         match arm {
             Arm::Addr(addr) => match self.version(addr) {
-                Some(to) => to,
+                Some((to, fix)) if fix.is_empty() => to,
+                Some((to, fix)) => {
+                    let block = self.b.create_block();
+                    jobs.push((block, Route::Fixed(to, fix)));
+                    block
+                }
                 None => {
                     let block = self.b.create_block();
                     jobs.push((block, Route::Tail(addr)));
@@ -297,12 +335,13 @@ impl Cx<'_, '_> {
         if self.region.is_some()
             && let Some(to) = self.version(self.region_addr(self.words))
         {
-            self.b.ins().jump(to, &[]);
+            self.jump_version(to);
             return;
         }
         if self.region.is_some() && self.enter_held(self.region_addr(self.words), self.base) {
             return;
         }
+        self.flush_exit();
         let next = self.cell_addr(self.words);
         if self.bridged(next, self.base) {
             return;
@@ -321,11 +360,12 @@ impl Cx<'_, '_> {
             if v.made.contains_key(&addr) {
                 return false;
             }
-            match v.blocks.get(&(addr, Env::new())) {
+            match v.blocks.get(&(addr, (Env::new(), Frame::default()))) {
                 Some(&b) => b,
                 None => return false,
             }
         };
+        self.flush_exit();
         let fref = match self.shim_refs.get("#region") {
             Some(&f) => f,
             None => {
@@ -354,7 +394,7 @@ impl Cx<'_, '_> {
 
     /// The Block of the region's cell at `pc`, entered with this path's kinds, when `pc` is one of
     /// the region's cells and the dispatch keeps this cell's `base`.
-    fn region_block(&mut self, pc: Value, base: Value) -> Option<cranelift_codegen::ir::Block> {
+    fn region_block(&mut self, pc: Value, base: Value) -> Option<(Block, Fix)> {
         self.region?;
         if base != self.base {
             return None;
@@ -363,28 +403,52 @@ impl Cx<'_, '_> {
         self.version(addr)
     }
 
-    /// The Block of the region's cell at `addr` for the kinds the path holds now: a version made on
-    /// first use, or the cell's own Block past `MAX_VERSIONS` (which assumes no kinds).
-    pub fn version(&mut self, addr: u64) -> Option<cranelift_codegen::ir::Block> {
+    /// Jumps to a version (`version`), the frame brought to the version's first.
+    fn jump_version(&mut self, (to, fix): (Block, Fix)) {
+        self.fix(&fix);
+        self.b.ins().jump(to, &[]);
+    }
+
+    /// The Block of the region's cell at `addr` for the kinds and frame the path holds now: a
+    /// version made on first use, or past `MAX_VERSIONS` the cell's own Block (which assumes no
+    /// kinds and reads every register from memory), with `true`: memory is written first.
+    pub fn version(&mut self, addr: u64) -> Option<(Block, Fix)> {
         let r = self.region?;
         let mut v = r.versions.borrow_mut();
         let made = *v.made.get(&addr)?;
-        // The kinds of the registers live at the cell's entry: the others never matter here.
-        let env: Env = match r.live.get(&addr) {
-            Some(live) => self.known.env.iter().filter(|&(&k, _)| live.contains(k)).map(|(&k, &kind)| (k, kind)).collect(),
-            None => self.known.env.clone(),
-        };
-        if let Some(&b) = v.blocks.get(&(addr, env.clone())) {
-            return Some(b);
+        // The kinds and Variables of the registers live at the cell's entry: the others never
+        // matter here. Every dirty register stays: memory is written from its Variable later.
+        let live = r.live.kinds.get(&addr);
+        let is_live = |k: usize| live.is_none_or(|l| l.contains(k));
+        let env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
+        // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
+        // A path loads what it lacks of it and writes back a dirty register the region's code does
+        // not name (a raw store's); one nothing reads again is dropped.
+        let frame = held(r.live, addr);
+        let alive = r.live.frame.get(&addr);
+        let flush: Vec<usize> = self.known.frame.dirty.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k)) && !frame.dirty.contains(&k)).collect();
+        let load: Vec<usize> = frame.cached.difference(&self.known.frame.cached).copied().collect();
+        let fix = Fix { flush, load };
+        let entry = (env, frame.clone());
+        if let Some(&b) = v.blocks.get(&(addr, entry.clone())) {
+            return Some((b, fix));
         }
         if made >= MAX_VERSIONS {
-            return v.blocks.get(&(addr, Env::new())).copied();
+            return v.blocks.get(&(addr, (Env::new(), frame))).map(|&b| (b, fix));
         }
         let b = self.b.create_block();
-        v.blocks.insert((addr, env.clone()), b);
+        v.blocks.insert((addr, entry.clone()), b);
         *v.made.entry(addr).or_insert(0) += 1;
-        v.pending.push((addr, env, b));
-        Some(b)
+        v.pending.push((addr, entry, b));
+        Some((b, fix))
+    }
+
+    /// Brings the frame to a version's (`Fix`) on the path about to jump to it.
+    fn fix(&mut self, fix: &Fix) {
+        self.flush_regs(&fix.flush);
+        for &r in &fix.load {
+            self.reg_read(r);
+        }
     }
 
     /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
@@ -429,6 +493,7 @@ impl Cx<'_, '_> {
         if let Some(block) = self.b.current_block() {
             self.b.set_cold_block(block);
         }
+        self.flush_exit();
         let sig = handler_sig(self.module, HANDLER_PARAMS);
         let id = self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())?;
         self.declared.push((name.to_string(), id));

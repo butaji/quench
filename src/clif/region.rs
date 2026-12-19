@@ -22,7 +22,7 @@ use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget, ModuleRes
 use crate::block::Ref;
 use crate::clif::R;
 pub use crate::clif::cx::Census;
-use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions, revertible};
+use crate::clif::cx::{Cx, Env, Frame, Known, Path, Region, Versions, held, revertible};
 use crate::clif::host::Host;
 use crate::clif::live::analyze;
 use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, Piece, cell, handler_sig};
@@ -78,7 +78,7 @@ pub fn code_bytes_made() -> usize {
 }
 
 /// What every region made so far still checks and stores (`Census`).
-static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0 });
+static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0, edge: 0 });
 
 /// The census of the regions made so far, as `vm::clif::settle` leaves them.
 pub fn census() -> Census {
@@ -239,8 +239,22 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
+    let versions = RefCell::new(Versions::default());
+    // A cell entered from outside reads the registers its Block holds (`cx::held`) from memory.
+    let mut enter: FastMap<u64, Block> = FastMap::default();
+    let mut loads = Vec::new();
     for c in cells {
-        table[(c.addr - first) / size_of::<u64>()] = own[&(c.addr as u64)];
+        let addr = c.addr as u64;
+        let frame = own_frame(&live, c);
+        let to = if frame.cached.is_empty() {
+            own[&addr]
+        } else {
+            let e = b.create_block();
+            loads.push((e, frame, own[&addr]));
+            e
+        };
+        enter.insert(addr, to);
+        table[(c.addr - first) / size_of::<u64>()] = to;
     }
     // The function's first cell (a call's entry) is tested before the table, which bounds its
     // index itself.
@@ -248,7 +262,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     let default = b.func.dfg.block_call(trap, &[]);
     let jt = b.create_jump_table(JumpTableData::new(default, &calls));
     let at_first = b.ins().icmp_imm_s(IntCC::Equal, pc, first as i64);
-    b.ins().brif(at_first, own[&(first as u64)], &[], dispatch, &[]);
+    b.ins().brif(at_first, enter[&(first as u64)], &[], dispatch, &[]);
     b.switch_to_block(dispatch);
     let off = b.ins().iadd_imm_s(pc, -(first as i64));
     let index = b.ins().ushr_imm_s(off, 3);
@@ -256,19 +270,27 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.ins().br_table(index, jt);
     b.switch_to_block(trap);
     b.ins().trap(TrapCode::unwrap_user(1));
+    for (e, frame, to) in loads {
+        b.switch_to_block(e);
+        for &r in &frame.cached {
+            let var = *versions.borrow_mut().regs.entry(r).or_insert_with(|| b.declare_var(types::I64));
+            let w = b.ins().load(types::I64, cranelift_codegen::ir::MemFlagsData::trusted(), base, (r * size_of::<u64>()) as i32);
+            b.def_var(var, w);
+        }
+        b.ins().jump(to, &[]);
+    }
 
-    let versions = RefCell::new(Versions::default());
     let census = std::cell::Cell::new(Census::default());
     {
         let mut v = versions.borrow_mut();
         for c in cells {
             let addr = c.addr as u64;
-            v.blocks.insert((addr, Env::new()), own[&addr]);
+            v.blocks.insert((addr, (Env::new(), own_frame(&live, c))), own[&addr]);
             // A revertible cell has no versions: a jump to its Block would skip a revert (cx.rs).
             if !revertible(&c.op) {
                 v.made.insert(addr, 1);
             }
-            v.pending.push((addr, Env::new(), own[&addr]));
+            v.pending.push((addr, (Env::new(), own_frame(&live, c)), own[&addr]));
         }
     }
     let by_addr: FastMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
@@ -307,7 +329,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             tail: true,
             fields: Vec::new(),
             region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
-            known: Known { env: known, ..Known::default() },
+            known: Known { env: known.0, frame: known.1, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
         if !flow.ends {
@@ -322,4 +344,10 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     let target = jit.module.target_config();
     b.finalize(target);
     Ok((work, census.get()))
+}
+
+/// The frame a cell's own Block holds (`cx::held`): none for a revertible cell, entered from its
+/// handler word alone with memory up to date.
+fn own_frame(live: &crate::clif::live::Liveness, c: &RegionCell) -> Frame {
+    if revertible(&c.op) { Frame::default() } else { held(live, c.addr as u64) }
 }

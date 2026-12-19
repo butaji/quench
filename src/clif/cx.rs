@@ -2,7 +2,7 @@
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use crate::hash::FastMap;
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
@@ -11,7 +11,7 @@ use cranelift_jit::JITModule;
 use cranelift_module::FuncId;
 
 use crate::clif::form::Cold;
-use crate::clif::live::Regs;
+use crate::clif::live::Liveness;
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
@@ -49,6 +49,32 @@ pub enum Reg {
 
 /// The registers' facts on a path, by register index.
 pub type Env = BTreeMap<usize, Reg>;
+
+/// The frame as a partially static structure (region mode): a register's word lives in its
+/// Variable while the path holds it there, and memory is written only where something other
+/// than the region's own code may read it: an exit, a call given a pointer into the frame, an
+/// access the frame's pointer computes. `cached` registers' Variables hold their words; `dirty`
+/// ones (all cached) differ from memory. Every other register's word is the one in memory.
+#[derive(Clone, Default, PartialEq, Eq, Hash, Debug)]
+pub struct Frame {
+    pub cached: BTreeSet<usize>,
+    pub dirty: BTreeSet<usize>,
+}
+
+/// An arm's way into a join (`Cx::join_edge`): its block, its frame, and its value's parameter.
+pub type Edge = (Block, Frame, Option<Value>);
+
+/// Where a version of a cell starts: the kinds of its live registers and the frame's state.
+pub type Entry = (Env, Frame);
+
+/// The frame every version of the cell at `addr` holds (`Frame`): each register the region may write
+/// that is still read there, by its code or after an exit, in its Variable and counted dirty. (A
+/// revertible cell's Block, entered from its handler word alone, holds none: `region::build`.)
+pub fn held(live: &Liveness, addr: u64) -> Frame {
+    let alive = live.frame.get(&addr);
+    let regs: BTreeSet<usize> = live.written.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k))).collect();
+    Frame { cached: regs.clone(), dirty: regs }
+}
 
 /// The facts a compare's taken branch proves (region mode): the fact of some words, and that a
 /// table word is a table of a shape.
@@ -171,6 +197,11 @@ pub struct Known {
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
     /// with it, not with the Value a read returns.
     pub temps: Temps,
+    /// Which registers the frame's Variables hold (`Frame`).
+    pub frame: Frame,
+    /// The words that point into the frame: `base` plus a constant byte offset, or `None` where the
+    /// offset is not known.
+    pub ptr: FastMap<Value, Option<i64>>,
 }
 
 /// One arm of a `Choice`: a constant continuation address, or a nested `Choice` (its value).
@@ -232,21 +263,24 @@ pub struct Region<'a> {
     /// or its gate when the cells run the interpreter's handlers.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
-    pub live: &'a FastMap<u64, Regs>,
+    pub live: &'a Liveness,
     /// What the region's code still checks and stores (`Census`).
     pub census: &'a std::cell::Cell<Census>,
 }
 
 /// The interpretive residue a region's code keeps (typed Jones optimality: a residual of the
 /// interpreter over a program should do only what the program's own code does): compares of a
-/// word's tag, of a word against nil, of a table's shape, and stores of registers to the frame.
-/// Counted as the printer emits them; what Cranelift then removes as dead is not subtracted.
+/// word's tag, of a word against nil, of a table's shape, and stores of registers to the frame
+/// inside the region's code. Stores where control leaves the region are the edge (`edge`), counted
+/// apart and not in the total. Counted as the printer emits them; what Cranelift then removes as dead is not subtracted.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Census {
     pub tag: usize,
     pub nil: usize,
     pub shape: usize,
     pub store: usize,
+    /// Stores at exits (`Cx::flush_exit`): the edge, not residue.
+    pub edge: usize,
 }
 
 impl Census {
@@ -258,14 +292,14 @@ impl Census {
 impl std::ops::Add for Census {
     type Output = Census;
     fn add(self, o: Census) -> Census {
-        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store }
+        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store, edge: self.edge + o.edge }
     }
 }
 
 impl std::ops::Sub for Census {
     type Output = Census;
     fn sub(self, o: Census) -> Census {
-        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store }
+        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store, edge: self.edge - o.edge }
     }
 }
 
@@ -284,11 +318,13 @@ impl Cx<'_, '_> {
 /// with no kinds is the cell's own Block, the one the region's switch enters.
 #[derive(Default)]
 pub struct Versions {
-    pub blocks: FastMap<(u64, Env), Block>,
+    pub blocks: FastMap<(u64, Entry), Block>,
     /// The versions made of each cell.
     pub made: FastMap<u64, usize>,
-    /// The versions not printed yet: cell address, kinds and Block.
-    pub pending: Vec<(u64, Env, Block)>,
+    /// The versions not printed yet: cell address, entry and Block.
+    pub pending: Vec<(u64, Entry, Block)>,
+    /// Each register's Variable, shared by every version of the region.
+    pub regs: FastMap<usize, Variable>,
 }
 
 /// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
@@ -590,17 +626,17 @@ impl<'a, 'b> Cx<'a, 'b> {
         let p = self.prog;
         Ok(match p.sym(items[0])? {
             "r" => {
-                if self.region.is_some()
-                    && let Some(r) = self.reg_index(items)
-                    && let Some(&v) = self.known.holds.get(&r)
-                {
-                    self.path.reads.push((items.to_vec(), v));
-                    return Ok(v);
-                }
-                let a = self.reg_addr(items)?;
-                let v = self.load(a, 0);
+                let index = self.reg_index(items);
+                let v = match index {
+                    Some(r) => self.reg_read(r),
+                    None => {
+                        self.flush();
+                        let a = self.reg_addr(items)?;
+                        self.load(a, 0)
+                    }
+                };
                 self.path.reads.push((items.to_vec(), v));
-                if let Some(r) = self.reg_index(items) {
+                if let Some(r) = index {
                     match self.known.env.get(&r).copied() {
                         Some(Reg::Kind(k)) => {
                             self.known.facts.insert(v, k.fact());
@@ -614,7 +650,14 @@ impl<'a, 'b> Cx<'a, 'b> {
                 }
                 v
             }
-            "p" => self.reg_addr(items)?,
+            "p" => {
+                let a = self.reg_addr(items)?;
+                if self.region.is_some() {
+                    let off = self.reg_index(items).map(|r| r as i64 * WORD);
+                    self.known.ptr.insert(a, off);
+                }
+                a
+            }
             "k" => self.fixed_word(self.konst_at),
             "i" => self.immediate(items)?,
             "n" => self.field(items, false)?,
@@ -661,29 +704,166 @@ impl<'a, 'b> Cx<'a, 'b> {
             }
             "r" => {
                 let index = self.reg_index(items);
-                let a = self.reg_addr(items)?;
-                self.store(w0, a, 0);
-                self.count(|c| &mut c.store);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
-                if self.region.is_some() {
-                    match index {
-                        Some(r) => {
-                            let reg = self.fact(w0).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w0).map(|&s| Reg::Table(s)));
-                            self.known.env.remove(&r);
-                            if let Some(reg) = reg {
-                                self.known.env.insert(r, reg);
-                            }
-                            self.known.holds.insert(r, w0);
-                        }
-                        None => {
-                            self.known.env.clear();
-                            self.known.holds.clear();
-                        }
+                match index {
+                    Some(r) => self.reg_write(r, w0),
+                    None => {
+                        self.flush();
+                        let a = self.reg_addr(items)?;
+                        self.store(w0, a, 0);
+                        self.invalidate();
+                        self.known.env.clear();
+                        self.known.holds.clear();
                     }
                 }
             }
             other => return Err(format!("{}: {other} is not a destination", self.op)),
         }
         Ok(())
+    }
+}
+
+/// The frame's registers as Variables (region mode, `Frame`).
+impl Cx<'_, '_> {
+    /// The Variable of register `r`, declared on first use.
+    fn reg_var(&mut self, r: usize) -> Variable {
+        let versions = self.region.map(|g| g.versions);
+        let Some(versions) = versions else { unreachable!("a register Variable outside a region") };
+        if let Some(&v) = versions.borrow().regs.get(&r) {
+            return v;
+        }
+        let v = self.b.declare_var(types::I64);
+        versions.borrow_mut().regs.insert(r, v);
+        v
+    }
+
+    /// The word of register `r`: its Variable's while the path holds it, else loaded once.
+    pub fn reg_read(&mut self, r: usize) -> Value {
+        if self.region.is_none() {
+            let a = self.b.ins().iadd_imm_s(self.base, r as i64 * WORD);
+            return self.load(a, 0);
+        }
+        let var = self.reg_var(r);
+        if self.known.frame.cached.contains(&r) {
+            return self.b.use_var(var);
+        }
+        let v = self.load(self.base, (r as i64 * WORD) as i32);
+        self.b.def_var(var, v);
+        self.known.frame.cached.insert(r);
+        v
+    }
+
+    /// Register `r` becomes `w`: its Variable's, memory written when something else may read it.
+    pub fn reg_write(&mut self, r: usize, w: Value) {
+        if self.region.is_none() {
+            self.store(w, self.base, (r as i64 * WORD) as i32);
+            return;
+        }
+        let var = self.reg_var(r);
+        self.b.def_var(var, w);
+        self.known.frame.cached.insert(r);
+        self.known.frame.dirty.insert(r);
+        let reg = self.fact(w).and_then(Fact::kind).map(Reg::Kind).or_else(|| self.known.shapes.get(&w).map(|&s| Reg::Table(s)));
+        self.known.env.remove(&r);
+        if let Some(reg) = reg {
+            self.known.env.insert(r, reg);
+        }
+        self.known.holds.insert(r, w);
+    }
+
+    /// Writes the registers memory is behind on, inside the region's code (a call or an access
+    /// given the frame reads it): residue the census counts.
+    pub fn flush(&mut self) {
+        self.write_back(|c| &mut c.store);
+    }
+
+    /// Writes the registers memory is behind on where control leaves the region: the edge, whose
+    /// stores are the frame's materialization for the code that runs next.
+    pub fn flush_exit(&mut self) {
+        self.write_back(|c| &mut c.edge);
+    }
+
+    /// Writes back the dirty registers of `regs` (inside the region's code).
+    pub fn flush_regs(&mut self, regs: &[usize]) {
+        for r in regs {
+            if self.known.frame.dirty.remove(r) {
+                let var = self.reg_var(*r);
+                let w = self.b.use_var(var);
+                self.store(w, self.base, (*r as i64 * WORD) as i32);
+                self.count(|c| &mut c.store);
+            }
+        }
+    }
+
+    fn write_back(&mut self, kind: fn(&mut Census) -> &mut usize) {
+        if self.region.is_none() {
+            return;
+        }
+        for r in std::mem::take(&mut self.known.frame.dirty) {
+            let var = self.reg_var(r);
+            let w = self.b.use_var(var);
+            self.store(w, self.base, (r as i64 * WORD) as i32);
+            self.count(kind);
+        }
+    }
+
+    /// Memory may have changed under the Variables (after a flush): registers are read again.
+    pub fn invalidate(&mut self) {
+        debug_assert!(self.known.frame.dirty.is_empty(), "invalidating unflushed registers");
+        self.known.frame.cached.clear();
+    }
+
+    /// Where the word `v` points into the frame: `Some(Some(off))` at `base + off`, `Some(None)`
+    /// somewhere in it, `None` not into it.
+    pub fn frame_ptr(&self, v: Value) -> Option<Option<i64>> {
+        self.region?;
+        if v == self.base {
+            return Some(Some(0));
+        }
+        self.known.ptr.get(&v).copied()
+    }
+
+    /// An arm's end before a join: a jump to a block filled once every arm is printed (`join_frames`),
+    /// which first loads what the join holds and this arm does not. `arg` is the arm's value.
+    pub fn join_edge(&mut self, join: Block, arg: Option<Value>) -> Edge {
+        if self.region.is_none() {
+            let args: Vec<ir::BlockArg> = arg.into_iter().map(Into::into).collect();
+            self.b.ins().jump(join, &args);
+            return (join, Frame::default(), None);
+        }
+        let fix = self.b.create_block();
+        let param = arg.map(|a| {
+            let ty = self.b.func.dfg.value_type(a);
+            self.b.append_block_param(fix, ty)
+        });
+        let args: Vec<ir::BlockArg> = arg.into_iter().map(Into::into).collect();
+        self.b.ins().jump(fix, &args);
+        (fix, self.known.frame.clone(), param)
+    }
+
+    /// Fills the arms' blocks of a join (`to_join`) and returns the frame the join holds: every
+    /// register some arm made dirty (loaded on the arms that had not read it), and the ones all
+    /// arms hold.
+    pub fn join_frames(&mut self, join: Block, arms: &[Edge]) -> Frame {
+        if self.region.is_none() || arms.is_empty() {
+            return self.known.frame.clone();
+        }
+        let dirty: BTreeSet<usize> = arms.iter().flat_map(|a| a.1.dirty.iter().copied()).collect();
+        let mut cached: BTreeSet<usize> = arms[0].1.cached.clone();
+        for a in &arms[1..] {
+            cached = cached.intersection(&a.1.cached).copied().collect();
+        }
+        cached.extend(dirty.iter().copied());
+        for (fix, frame, param) in arms {
+            self.b.switch_to_block(*fix);
+            for &r in cached.difference(&frame.cached) {
+                let var = self.reg_var(r);
+                let v = self.load(self.base, (r as i64 * WORD) as i32);
+                self.b.def_var(var, v);
+            }
+            let args: Vec<ir::BlockArg> = param.iter().map(|&p| p.into()).collect();
+            self.b.ins().jump(join, &args);
+        }
+        Frame { cached, dirty }
     }
 }
