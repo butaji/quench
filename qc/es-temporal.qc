@@ -1545,7 +1545,9 @@
   (if (and (< (ES-MATH-ABS rel-days) 100000) (< (ES-MATH-ABS (rawget d "[[hours]]")) 2500000)
            (< (ES-MATH-ABS (rawget d "[[minutes]]")) 150000000) (< (ES-MATH-ABS (rawget d "[[seconds]]")) 9000000000)
            (< (ES-MATH-ABS (rawget d "[[milliseconds]]")) 9000000000000) (< (ES-MATH-ABS (rawget d "[[microseconds]]")) 9000000000000000))
-      (/ (+ (* rel-days 86400000000000) (tm-dur-time-ns d)) (* unit-s 1000000000))
+      (let ((tns (+ (* rel-days 86400000000000) (tm-dur-time-ns d))) (uns (* unit-s 1000000000)))
+        (let ((q (es-trunc (/ tns uns))))
+          (+ q (/ (- tns (* q uns)) uns))))
       (/ (+ (* rel-days 86400) (tm-dur-time-sec d)) unit-s)))
 
 (define (tm-dur-total-ns d)

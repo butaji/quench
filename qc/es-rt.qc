@@ -1120,7 +1120,8 @@
                     (not (es-ta-valid-idx? o (es-canon-num-idx pk)))
                     (let ((descs (rawget o ES-DESCS-KEY)))
                   (let ((d (if (es-nil? descs) nil (rawget descs pk))))
-                    (if (and (not (es-nil? d)) (= (rawget d "configurable") #f))
+                    (if (or (and (not (es-nil? d)) (= (rawget d "configurable") #f))
+                            (and (es-arr? o) (= pk "length")))
                         #f
                         (do (if (not (es-nil? descs)) (rawset descs pk nil))
                             (es-untrack-key o pk)
@@ -1676,8 +1677,14 @@
           (es-arr-push out (es-arg src i))
           (es-arr-copy-into out src (+ i 1) n))))
 
+(define (es-fn-realm-of o)
+  (js-tick)
+  (cond ((es-proxy? o) (es-fn-realm-of (rawget o ES-PROXY-TARGET)))
+        ((es-js-fn? o) (rawget o ES-FN-REALM))
+        (else nil)))
+
 (define (es-realm-fallback-proto nt ctor fallback)
-  (let ((fr (if (es-js-fn? nt) (rawget nt ES-FN-REALM) nil)))
+  (let ((fr (es-fn-realm-of nt)))
     (if (and (not (es-nil? fr)) (not (rawequal fr (rawget ES-R "cur-realm"))))
         (let ((og (rawget fr "global"))
               (nm (cond ((and (es-tbl? ctor) (es-str? (rawget ctor "[[TypedArrayName]]"))) (rawget ctor "[[TypedArrayName]]"))
