@@ -7,7 +7,8 @@
 use crate::heap::func::BigInt;
 use crate::value::Value;
 use crate::vm::Vm;
-use crate::vm::arith::{N, TWO_63, float_to_int, number};
+use crate::num::TWO_63;
+use crate::vm::arith::{N, float_to_int, number};
 
 use super::{reg, set};
 
