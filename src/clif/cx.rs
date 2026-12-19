@@ -33,7 +33,7 @@ pub const FLOAT_BELOW: u64 = TAG_MIN << PAYLOAD_BITS;
 impl Kind {
     pub fn fact(self) -> Fact {
         match self {
-            Kind::Int => Fact::Int,
+            Kind::Int => Fact::INT,
             Kind::Float => Fact::Below(FLOAT_BELOW),
         }
     }
@@ -72,7 +72,8 @@ pub fn meet(a: &Env, b: &Env) -> Env {
 /// What a path knows of a value's bits (region mode): an integer word, or unsigned bits below a bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fact {
-    Int,
+    /// The word's tag is this one (an integer's, a table's).
+    Tag(u64),
     Below(u64),
 }
 
@@ -97,10 +98,13 @@ pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
 }
 
 impl Fact {
+    pub const INT: Fact = Fact::Tag(TAG_INT);
+
     /// The kind of a word with this fact, if it has one.
     pub fn kind(self) -> Option<Kind> {
         match self {
-            Fact::Int => Some(Kind::Int),
+            Fact::INT => Some(Kind::Int),
+            Fact::Tag(_) => None,
             Fact::Below(b) if b <= FLOAT_BELOW => Some(Kind::Float),
             Fact::Below(_) => None,
         }
@@ -109,7 +113,7 @@ impl Fact {
     /// The fact of the word `bits`, a constant.
     pub fn of_bits(bits: u64) -> Option<Fact> {
         if bits >> PAYLOAD_BITS == TAG_INT {
-            Some(Fact::Int)
+            Some(Fact::INT)
         } else if bits < FLOAT_BELOW {
             Some(Fact::Below(bits + 1))
         } else {
@@ -229,6 +233,51 @@ pub struct Region<'a> {
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
     pub live: &'a FastMap<u64, Regs>,
+    /// What the region's code still checks and stores (`Census`).
+    pub census: &'a std::cell::Cell<Census>,
+}
+
+/// The interpretive residue a region's code keeps (typed Jones optimality: a residual of the
+/// interpreter over a program should do only what the program's own code does): compares of a
+/// word's tag, of a word against nil, of a table's shape, and stores of registers to the frame.
+/// Counted as the printer emits them; what Cranelift then removes as dead is not subtracted.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Census {
+    pub tag: usize,
+    pub nil: usize,
+    pub shape: usize,
+    pub store: usize,
+}
+
+impl Census {
+    pub fn total(&self) -> usize {
+        self.tag + self.nil + self.shape + self.store
+    }
+}
+
+impl std::ops::Add for Census {
+    type Output = Census;
+    fn add(self, o: Census) -> Census {
+        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store }
+    }
+}
+
+impl std::ops::Sub for Census {
+    type Output = Census;
+    fn sub(self, o: Census) -> Census {
+        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store }
+    }
+}
+
+impl Cx<'_, '_> {
+    /// Counts one more of the residue `f` picks (region mode).
+    pub fn count(&self, f: fn(&mut Census) -> &mut usize) {
+        if let Some(r) = self.region {
+            let mut c = r.census.get();
+            *f(&mut c) += 1;
+            r.census.set(c);
+        }
+    }
 }
 
 /// The versions of a region's cells: each cell's Block per facts it is entered with. The version
@@ -607,6 +656,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let index = self.reg_index(items);
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
+                self.count(|c| &mut c.store);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
                 if self.region.is_some() {
                     match index {

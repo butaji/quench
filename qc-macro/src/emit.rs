@@ -308,6 +308,10 @@ impl<'f> Emit<'f> {
     }
 }
 
+/// The size (token trees) under which a function is inlined into its callers: a call costs its
+/// prologue and epilogue, which a small function's body does not repay (measured: `bench/lua-compile-ir.sh`).
+const INLINE_TOKENS: usize = 800;
+
 /// The first environment slot of a captured binding: slot 1 holds the function index.
 pub const ENV_FIRST: usize = 2;
 
@@ -330,7 +334,9 @@ fn function_item(l: usize, bindings: &[usize], prologue: T, body: T, looped: boo
     let params = t().commas(bindings.iter().map(|b| t().id(&format!("p{b}")).p(":").id("Value")).chain(va));
     let ok = call(&["Ok"], [body]);
     let inner = if looped { t().label("top").p(":").id("loop").brace(t().id("return").add(ok).p(";")) } else { ok };
-    let direct = signature(&fn_name(l), params).brace(prologue.add(inner));
+    let body = prologue.add(inner);
+    let hint = (body.size() < INLINE_TOKENS).then(|| t().p("#").bracket(t().id("inline").paren(t().id("always"))));
+    let direct = hint.unwrap_or_default().add(signature(&fn_name(l), params)).brace(body);
     let va = vararg.then(|| call(&["rt", "varargs"], [ident("a"), t().usize(bindings.len())]));
     let args = (0..bindings.len()).map(rt_arg).chain(va);
     let fwd = call(&[&fn_name(l)], [ident("vm"), ident("k"), ident("env")].into_iter().chain(args));
