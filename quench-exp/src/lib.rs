@@ -25,7 +25,7 @@ pub mod vm;
 
 pub use vm::{Args, NativeFn, Vm};
 
-/// The crate root: the QuenchCode sources, the Lua programs and the ledger's files live under it.
+/// The crate root: the QuenchCode sources and the Lua conformance programs live under it.
 pub fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
