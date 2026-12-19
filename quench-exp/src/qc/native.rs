@@ -59,9 +59,16 @@ macro_rules! source_paths {
     };
 }
 
-// The standard library's sources, and the text `stdlib` was compiled from.
+/// `const $name: &[(&str, &str)]`: each source named, with its text, in order.
+macro_rules! source_files {
+    ($name:ident, $($path:literal),*) => {
+        pub const $name: &[(&str, &str)] = &[$(($path, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path)))),*];
+    };
+}
+
+// The standard library's sources, and the text each file was compiled from.
 stdlib_sources!(source_paths, STDLIB_PATHS);
-stdlib_sources!(source_text, STDLIB_TEXT);
+stdlib_sources!(source_files, STDLIB_FILES);
 
 /// The Lua standard library: QuenchCode over the primitives `qc/lib/prims.qc` declares, whose
 /// natives `install` registers into the globals.
@@ -73,8 +80,9 @@ pub mod stdlib {
     /// Registers the library's natives and runs its top-level forms: the native library, or
     /// the bytecode of the sources a dev session adopted from disk (`disk`).
     pub fn open(vm: &mut crate::vm::Vm) {
-        if let Some(text) = crate::qc::disk::stdlib() {
-            return crate::qc::library::open(vm, text).unwrap_or_else(|e| panic!("qc/lib: {e}"));
+        if let Some(files) = crate::qc::disk::stdlib() {
+            let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+            return crate::qc::library::open(vm, &files).unwrap_or_else(|e| panic!("qc/lib: {e}"));
         }
         crate::lib::register(vm, NATIVES);
         install(vm).expect("the standard library installs");
