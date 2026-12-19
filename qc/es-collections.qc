@@ -43,10 +43,6 @@
     (rawset proto sym f)
     f))
 
-(define (es-def-species ctor)
-  (es-def-desc ctor (es-well-known-sym "species")
-    (es-fn-wrap-native (fn (this args) this) "get [Symbol.species]" 0) nil #f #t))
-
 (define (es-def-to-string-tag proto tag)
   (let ((desc (table)))
     (rawset desc "value" tag) (rawset desc "writable" #f)

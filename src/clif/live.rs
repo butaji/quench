@@ -246,7 +246,7 @@ impl Walk<'_> {
             },
             "let" => {
                 let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
-                let v = bound.map_or(Sum::fall(), |v| self.expr(v, failed));
+                let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
                 Sum::then(v, self.expr(items[2], failed))
             }
             OFFSET_OF | SIZE_OF => Sum::fall(),
@@ -302,20 +302,20 @@ impl Walk<'_> {
             "if" | "or" => {
                 let (then, other) = if head == "if" { (items.get(2), items.get(3)) } else { (None, items.get(2)) };
                 let guard = self.guard(items[1], failed);
-                let t = then.map_or(Sum::fall(), |&x| self.block(x, failed));
-                let e = other.map_or(Sum::fall(), |&x| self.block(x, true));
+                let t = then.map_or_else(Sum::fall, |&x| self.block(x, failed));
+                let e = other.map_or_else(Sum::fall, |&x| self.block(x, true));
                 Sum::then(guard, Sum::join(t, e))
             }
             "rt" => Sum::exit(Exit::Dynamic),
             "prim" => self.stmt(&items[1..], failed),
             "let" => {
                 let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
-                let v = bound.map_or(Sum::fall(), |v| self.expr(v, failed));
+                let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
                 Sum::then(v, self.block(items[2], failed))
             }
             "set" => {
                 let v = self.expr(items[2], failed);
-                let w1 = items.get(3).map_or(Sum::fall(), |&e| self.expr(e, failed));
+                let w1 = items.get(3).map_or_else(Sum::fall, |&e| self.expr(e, failed));
                 Sum::then(Sum::then(v, w1), self.def(items[1]))
             }
             "do" => self.expr(items[1], failed),

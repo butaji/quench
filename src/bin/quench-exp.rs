@@ -26,6 +26,8 @@ const FAILURE: c_int = 1;
 const SUCCESS: c_int = 0;
 const SIGPIPE: c_int = 13;
 const SIG_IGN: usize = 1;
+/// The flag that turns runtime machine code generation off (`jit_flag`).
+const NO_JIT: &str = "--no-jit";
 
 unsafe extern "C" {
     fn signal(sig: c_int, handler: usize) -> usize;
@@ -125,8 +127,17 @@ fn clif_image(sources: &[Vec<u8>], base: usize) -> Result<(usize, Vec<u8>), Stri
     let code = ql::vm::clif::emit(sources, base, None)?;
     ql::clif::map_image(base, &code)?;
     // SAFETY: the image was emitted for `base` and is mapped there.
-    let n = unsafe { ql::vm::clif::adopt(base)? };
+    let n = unsafe { ql::vm::clif::adopt(base, false)? };
     Ok((n, code))
+}
+
+/// The `--no-jit` flags before the script: whether the run may generate machine code (the default),
+/// and the arguments after them. `--no-jit` makes an image's run generate none: its handlers are the
+/// ones it carries, and no function is tiered into a region. Plain quench-exp runs the compiler's
+/// own handlers and generates no machine code, so the flag changes nothing there.
+fn jit_flag(args: Vec<&[u8]>) -> (bool, Vec<&[u8]>) {
+    let flags = args.iter().take_while(|a| **a == NO_JIT.as_bytes()).count();
+    (flags == 0, args[flags..].to_vec())
 }
 
 #[cold]
@@ -138,11 +149,12 @@ fn fail(e: &str) -> c_int {
 
 #[unsafe(no_mangle)]
 extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
-    // First, so that every allocation comes from the image's arena when there is one.
-    let image = image::adopt(&ALLOC);
     // SAFETY: the C runtime passes `argc` NUL-terminated strings.
     let arg = |i: usize| unsafe { CStr::from_ptr(*argv.add(i)) }.to_bytes();
     let args: Vec<&[u8]> = (1..argc as usize).map(arg).collect();
+    let (jit, args) = jit_flag(args);
+    // First, so that every allocation comes from the image's arena when there is one.
+    let image = image::adopt(&ALLOC, jit);
     #[cfg(feature = "clif")]
     let args = dev_run(args);
     // SAFETY: setting a signal's disposition.

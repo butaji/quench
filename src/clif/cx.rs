@@ -261,9 +261,7 @@ impl Path {
 impl<'a, 'b> Cx<'a, 'b> {
     /// What the path knows of the word `v`: a constant's bits, else its recorded fact (region mode).
     pub fn fact(&self, v: Value) -> Option<Fact> {
-        if self.region.is_none() {
-            return None;
-        }
+        self.region?;
         match self.constant(v) {
             Some(c) => Fact::of_bits(c as u64),
             None => self.known.facts.get(&v).copied(),
@@ -298,9 +296,7 @@ impl<'a, 'b> Cx<'a, 'b> {
 
     /// The register index of `(r X [OFF])` when it is a constant (region mode).
     pub fn reg_index(&mut self, items: &[Ref]) -> Option<usize> {
-        if self.region.is_none() {
-            return None;
-        }
+        self.region?;
         let idx = self.field(items, false).ok()?;
         self.constant(idx).map(|c| c as usize)
     }
