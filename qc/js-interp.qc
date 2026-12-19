@@ -1909,7 +1909,10 @@
       env))
 
 (define (ji-eff-this is-strict this-val)
-  (if (and (not is-strict) (es-nullish? this-val)) (es-global) this-val))
+  (cond (is-strict this-val)
+        ((es-nullish? this-val) (es-global))
+        ((es-object-or-fn? this-val) this-val)
+        (else (es-to-object this-val))))
 
 (define (ji-fn-finish code name params is-strict is-native)
   (let ((f ((if is-native es-fn-wrap-native es-fn-wrap) code (if name name "") (ji-fn-length params 1))))
