@@ -103,7 +103,6 @@ impl Vm {
         quench_runtime::vm::engine_types::LaneView,
         Option<&quench_runtime::vm::engine_types::LaneView>,
     )> {
-        let proper_tail_calls = self.profile.proper_tail_calls;
         self.programs
             .plan_lane_view(id, function, |input| {
                 derive_lane_view(
@@ -115,7 +114,6 @@ impl Vm {
                     input.live,
                     input.sites,
                     crate::compiled::admission::record_plan(self, input.kind),
-                    proper_tail_calls,
                     input.typed,
                     self.programs.tiers(),
                     &|_| None,

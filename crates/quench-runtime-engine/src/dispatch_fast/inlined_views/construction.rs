@@ -114,7 +114,6 @@ fn store_inlined_view(
 ) -> Option<*const LaneView> {
     let masks = unit_register_masks(code, unit, function);
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
-    let proper_tail_calls = vm.profile.proper_tail_calls;
     let (heap, tiers, specializations) =
         (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view = vm.programs.store_extra_lane_view(
@@ -130,7 +129,6 @@ fn store_inlined_view(
                 &|| masks.as_ref(),
                 sites,
                 crate::compiled::admission::record_plan(vm, kind),
-                proper_tail_calls,
                 typed,
                 tiers,
                 &|_| None,

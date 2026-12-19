@@ -230,19 +230,18 @@ pub(super) fn script_call_handler(imm: u32) -> LaneRow {
 }
 
 /// Gives each call record the protocol row of its argument count, of a receiver that is the function's
-/// `undefined` register (`undefined`), and, where `admits_returns` (`concrete_admits_returning_call` for
-/// the host and the function), of a returning record (`RETURN_REGISTER`), whose completion the row admits.
+/// `undefined` register (`undefined`), and of a returning record (`RETURN_REGISTER`), whose completion the
+/// row admits; a host's proper tail calls bound it at the row's room (`LaneFrame::call_room`).
 pub(super) fn specialize_script_calls(
     records: &mut [RecordDraft],
     decoded: &[WideInstruction],
     undefined: Option<quench_runtime::bytecode::Register>,
-    admits_returns: bool,
 ) {
     let general = script_call_row(ANY_ARGC, false, false).kind();
     for (pc, record) in records.iter_mut().enumerate().filter(|(_, record)| record.kind() == general) {
         adopt_returning_consumer_mode(record, decoded, pc);
         let plain = undefined.is_some_and(|register| register == quench_runtime::bytecode::Register::from_raw(record.c));
-        let returns = admits_returns && record.returns_from_frame();
+        let returns = record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
         rewrite::draft(record, script_call_row(argc, plain, returns), Why::INSTALL.rule());

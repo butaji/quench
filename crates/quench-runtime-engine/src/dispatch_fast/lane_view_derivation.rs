@@ -23,13 +23,12 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     sites: &[quench_runtime::bytecode::FieldSite],
     plan: crate::compiled::admission::RecordPlan,
-    proper_tail_calls: bool,
     typed: bool,
     tiers: &'static Tiers,
     placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
     publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
-    let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls, typed);
+    let mut lane = Lane::scan(function, constants, live, kind, plan, typed);
     specialize_lane(
         &mut lane,
         function_id,
@@ -83,7 +82,6 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     _: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     _: &[quench_runtime::bytecode::FieldSite],
     _: crate::compiled::admission::RecordPlan,
-    _: bool,
     _: bool,
     _: &'static Tiers,
     _: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,

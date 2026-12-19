@@ -13,7 +13,6 @@ pub(super) struct FunctionFacts<'a, 'live> {
     pub(super) wasm: bool,
     pub(super) plan: crate::compiled::admission::RecordPlan,
     pub(super) resolves_names: bool,
-    pub(super) admits_returns: bool,
     pub(super) memory_register: Option<quench_runtime::bytecode::Register>,
     pub(super) entered: InstructionSet,
     /// The program keys its tables by value (`KeyRule::TypedValue`): the row each record installs.
@@ -44,14 +43,8 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
         >,
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
-        proper_tail_calls: bool,
         typed: bool,
     ) -> Self {
-        // A returning call is admitted by its function and host (`returning_call_admitted`), both fixed here.
-        let admits_returns = quench_runtime::staged::call_complete::concrete_admits_returning_call(
-            proper_tail_calls,
-            function.strict,
-        );
         // Each pass below reads instructions by PC; they are decoded once, here.
         let decoded = function.lane_instructions();
         // Only Wasm bodies access linear memory.
@@ -66,7 +59,6 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
             wasm,
             plan,
             resolves_names: function.has_dynamic_scope_access(),
-            admits_returns,
             memory_register,
             entered,
             typed,

@@ -44,10 +44,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         >,
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
-        proper_tail_calls: bool,
         typed: bool,
     ) -> Self {
-        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls, typed);
+        let facts = FunctionFacts::of(function, constants, live, kind, plan, typed);
         // One function-wide fact, consulted per local load; it scans the whole body.
         let kept_arguments = quench_stack::lazy::Lazy::derived(Function::kept_arguments);
         let scanned = scan_records(facts.scan(&kept_arguments));
@@ -194,7 +193,6 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.scanned.records,
                 &self.facts.decoded,
                 self.facts.function.undefined_register,
-                self.facts.admits_returns,
             );
         }
     }

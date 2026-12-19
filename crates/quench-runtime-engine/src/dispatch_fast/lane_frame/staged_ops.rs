@@ -219,6 +219,11 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for Lane
         if !call.form.frame && !stack.plain_room(depth, unsafe { (*call.target.get()).room }) {
             return None;
         }
+        // A returning call is the row's own form wherever it is made; a host's proper tail calls
+        // bound the activations it stacks (`returning_call_admitted`), here, at the row's room.
+        if call.form.returns && !crate::dispatch_fast::completions::returning_call_admitted(call.context) {
+            return None;
+        }
         call.depth = depth;
         let top = stack.values.top().expose_provenance() as u64;
         Some(quench_runtime::staged::Room {
