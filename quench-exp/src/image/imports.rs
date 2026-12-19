@@ -20,6 +20,7 @@ const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("io.file", crate::lib::io::FILE_FUNCS),
     ("lua", &[("load", crate::lua::load::load_native)]),
     ("qc", crate::qc::primitives::PRIMITIVES),
+    ("qc.va", crate::qc::varargs::NATIVES),
 ];
 
 const fn count() -> usize {

@@ -4,13 +4,16 @@
 
 use super::forms::arity;
 use super::{Compiler, Dst, R, Var};
-use crate::block::Ref;
+use crate::block::{Atom, Ref};
 use crate::op::Op;
+use crate::qc::varargs;
 
 /// `b`/`c` of `Call`, `VarArg`, `Return` and `SetList` for "every value, up to the top".
 pub(super) const ALL_RESULTS: u16 = 0;
 /// The marker of a vararg function's last parameter, and the form of its varargs.
 pub(super) const VARARGS: &str = "...";
+/// The form of the varargs from an index on: multi-valued, as `(...)`.
+const VA_FROM: &str = "va-from";
 
 /// Where a call's results go: one value to a destination, or `c` results (`Call`'s c: n + 1, or
 /// `ALL_RESULTS`) from its base.
@@ -44,7 +47,7 @@ impl<'h> Compiler<'h> {
             return self.multi(inner);
         }
         match items.first().map(|&h| self.src.sym(h)) {
-            Some(Some(s)) if s == VARARGS || s == "send" || s == "call*" => true,
+            Some(Some(s)) if s == VARARGS || s == "send" || s == "call*" || s == VA_FROM => true,
             Some(Some(s)) if !self.is_bound(s) => !super::forms::is_special(s) && !super::operators::is_operator(s),
             Some(_) => true,
             None => false,
@@ -60,6 +63,7 @@ impl<'h> Compiler<'h> {
         let head = items.first().and_then(|&h| self.src.sym(h)).filter(|s| !self.is_bound(s) || *s == VARARGS);
         match (head, items) {
             (Some(VARARGS), [_]) => self.all_varargs(c),
+            (Some(VA_FROM), [_, i]) => self.va_call(varargs::FROM, std::slice::from_ref(i), Out::Results(c)),
             (Some("send"), &[_, obj, name, ref args @ ..]) => self.send_to(obj, name, args, Out::Results(c), false),
             (Some("call*"), &[_, head, ref args @ ..]) => self.call_to(head, args, Out::Results(c), true),
             (_, &[head, ref args @ ..]) => self.call_to(head, args, Out::Results(c), false),
@@ -72,6 +76,38 @@ impl<'h> Compiler<'h> {
         let r = self.temp()?;
         self.emit(Op::VarArg, r, 0, c, 0);
         Ok(r)
+    }
+
+    /// A call of the vararg view `native` with `fixed`, then all the varargs, for `out`: its base.
+    pub(super) fn va_call(&mut self, native: &str, fixed: &[Ref], out: Out) -> R<u8> {
+        let m = self.mark();
+        let base = self.out_base(out)?;
+        self.global(Op::GetGlobal, base, native)?;
+        self.operands(fixed, false, |_, _, _, _| Ok(false))?;
+        self.all_varargs(ALL_RESULTS)?;
+        self.finish_call(base, 0, true, out)?;
+        self.restore(m);
+        Ok(base)
+    }
+
+    /// `(get-va i)`: a constant `i` reads the varargs up to it in place (`VarArg`), any other
+    /// calls the view.
+    pub(super) fn get_va(&mut self, i: Ref, dst: Dst) -> R<()> {
+        let k = match self.src.atom(i) {
+            Atom::Int(k) => u8::try_from(k).ok(),
+            _ => None,
+        };
+        let Some(k) = k else { return self.va_call(varargs::GET, &[i], Out::Dst(dst)).map(drop) };
+        let m = self.mark();
+        let base = self.base(dst)?;
+        self.restore(base);
+        for _ in 0..=k {
+            self.temp()?;
+        }
+        self.emit(Op::VarArg, base, 0, results_field(usize::from(k) + 1)?, 0);
+        self.deliver(base + k, dst);
+        self.restore(m);
+        Ok(())
     }
 
     /// `(...)`: the first vararg for `dst`, all of them in tail position.

@@ -38,6 +38,18 @@ const PURE_PROGRAMS: &[(&str, &str)] = &[
     ("(let ((a (assoc (table) \"k\" 3))) (get (assoc a \"k\" 4) \"k\"))", "4"),
 ];
 
+/// The vararg views: the count, an argument by a constant or computed index, the rest from one on.
+const VARARG_VIEWS: &[(&str, &str)] = &[
+    ("(define (f ...) (+ (* (nargs) 100) (get-va 2))) (f 1 nil 3)", "303"),
+    ("(define (f ...) (nargs)) (f nil nil)", "2"),
+    ("(define (f i ...) (get-va i)) (f 1 10 20)", "20"),
+    ("(define (f ...) (= (get-va 3) nil)) (f 1 2)", "true"),
+    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (call* g (va-from 1))) (f 1 2 3)", "22"),
+    ("(define (g ...) (+ (* (nargs) 10) (get-va 0))) (define (f ...) (g (va-from 1))) (f 1 2 3)", "12"),
+    ("(define (h ...) (va-from 2)) (define (k ...) (nargs)) (call* k (h 1 2 3 4))", "2"),
+    ("(define (h ...) (return* 7 (va-from 9))) (define (k ...) (nargs)) (call* k (h 1 2))", "1"),
+];
+
 fn vm() -> Vm {
     let mut vm = Vm::new();
     register(&mut vm);
@@ -65,6 +77,15 @@ fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
 
 fn same_tree(a: &Proto, b: &Proto) -> bool {
     a.protos.len() == b.protos.len() && a.protos.iter().zip(&b.protos).all(|(x, y)| same_tree(x, y))
+}
+
+#[test]
+fn vararg_views_run_from_the_bootstrap() {
+    let mut vm = vm();
+    for &(src, want) in VARARG_VIEWS {
+        let boot = bootstrap(&mut vm, src.as_bytes(), "main").unwrap();
+        assert_eq!(result(&mut vm, boot), want, "bootstrap: {src}");
+    }
 }
 
 #[test]

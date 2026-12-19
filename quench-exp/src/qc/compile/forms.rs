@@ -1,13 +1,15 @@
 //! The special forms: binding, functions, assignment, loops and quotation.
 
+use super::values::Out;
 use super::{Compiler, Dst, R, Var};
+use crate::qc::varargs;
 use crate::block::Ref;
 use crate::op::Op;
 
 /// The special forms' names: a list with one of these heads (unshadowed) is not a call.
 const SPECIALS: &[&str] = &[
     "define", "fn", "let", "if", "cond", "and", "or", "do", "set!", "while", "for", "forin", "break", "return", "return*", "call*", "let-values",
-    "set-values!", "label", "goto", "quote",
+    "set-values!", "label", "goto", "quote", "nargs", "get-va", "va-from",
 ];
 
 pub(super) fn is_special(s: &str) -> bool {
@@ -60,10 +62,13 @@ impl<'h> Compiler<'h> {
             "return" => self.return_(args, false),
             "return*" => self.return_(args, true),
             "call*" => match args.split_first() {
-                Some((&f, rest)) => self.call_to(f, rest, super::values::Out::Dst(dst), true).map(drop),
+                Some((&f, rest)) => self.call_to(f, rest, Out::Dst(dst), true).map(drop),
                 None => Err("qc: (call* f args...)".into()),
             },
             "..." => arity(s, args, 0, 0).and_then(|_| self.varargs(dst)),
+            "nargs" => arity(s, args, 0, 0).and_then(|_| self.va_call(varargs::COUNT, args, Out::Dst(dst)).map(drop)),
+            "get-va" => arity(s, args, 1, 1).and_then(|_| self.get_va(args[0], dst)),
+            "va-from" => arity(s, args, 1, 1).and_then(|_| self.va_call(varargs::FROM, args, Out::Dst(dst)).map(drop)),
             "let-values" => self.let_values(args, dst),
             "set-values!" => self.set_values(args, dst),
             "label" => self.label(args).map(|_| self.nil(dst)),

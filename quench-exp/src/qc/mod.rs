@@ -16,6 +16,7 @@ pub mod native;
 pub mod primitives;
 pub mod reader;
 pub mod rt;
+pub mod varargs;
 pub mod vm_heap;
 
 #[cfg(test)]

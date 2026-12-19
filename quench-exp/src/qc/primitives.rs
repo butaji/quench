@@ -91,7 +91,7 @@ pub fn register(vm: &mut Vm) {
     let roots = vm.registry.len() - 1;
     vm.host.prim_roots = roots;
     builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new() });
-    for &(name, f) in PRIMITIVES {
+    for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
         vm.register_native(name, f);
     }
 }
