@@ -2,7 +2,7 @@
 
 use crate::qc::heap::{Heap, Source};
 use crate::value::{FIRST, TAG_BIGINT, TAG_BLOCK, TAG_FUNC, TAG_STR, TAG_TABLE, Value};
-use crate::vm::{N, Vm};
+use crate::vm::{N, Name, Vm};
 
 impl Heap for Vm {
     fn string(&mut self, bytes: &[u8]) -> Value {
@@ -38,16 +38,16 @@ impl Vm {
 
 /// QuenchCode's kind of `v`, as compilers written in QuenchCode test it: a Block is a list, so a
 /// table.
-pub fn kind(v: Value) -> &'static str {
+pub fn kind(v: Value) -> Name {
     match v.tag() {
-        _ if v.is_float() => "float",
-        _ if v.is_int() => "int",
-        TAG_BIGINT => "int",
-        TAG_STR => "string",
-        TAG_TABLE | TAG_BLOCK => "table",
-        TAG_FUNC => "function",
-        _ if v.is_nil() => "nil",
-        _ if v == Value::TRUE || v == Value::FALSE => "boolean",
-        _ => "other",
+        _ if v.is_float() => Name::KindFloat,
+        _ if v.is_int() => Name::KindInt,
+        TAG_BIGINT => Name::KindInt,
+        TAG_STR => Name::KindString,
+        TAG_TABLE | TAG_BLOCK => Name::KindTable,
+        TAG_FUNC => Name::KindFunction,
+        _ if v.is_nil() => Name::KindNil,
+        _ if v == Value::TRUE || v == Value::FALSE => Name::KindBoolean,
+        _ => Name::KindOther,
     }
 }

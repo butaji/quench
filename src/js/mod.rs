@@ -21,6 +21,32 @@ use crate::vm::Vm;
 pub mod rt;
 pub use rt::open;
 
+/// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
+pub const RUNTIME: [(&str, &str); 4] =
+    [("qc/es-rt.qc", "es-rt"), ("qc/es-re.qc", "es-re"), ("qc/es-temporal.qc", "es-temporal"), ("qc/es-intl.qc", "es-intl")];
+
+/// The runtime's sources as they are on disk (each checked pure on read), then the interpreter's,
+/// with the chunk name of each, in load order.
+pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
+    use crate::qc::mix::project::JS_INTERP;
+    let mut out = RUNTIME.iter().map(|&(path, name)| Ok((crate::qc::algebra::source(path)?, name))).collect::<Result<Vec<_>, String>>()?;
+    out.push((crate::qc::algebra::sources(JS_INTERP.source)?, "js-interp"));
+    Ok(out)
+}
+
+/// Loads `sources` (from `sources()`) into `vm`, in order.
+pub fn load(vm: &mut Vm, sources: &[(String, &str)]) -> Result<(), String> {
+    sources.iter().try_for_each(|(text, name)| crate::qc::mix::load_source(vm, text, name).map(drop))
+}
+
+/// The node `(tag kids...)` in `b`: the shape every lowering here builds.
+fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {
+    let mut items = Vec::with_capacity(kids.len() + 1);
+    items.push(b.string(tag.as_bytes()));
+    items.extend_from_slice(kids);
+    b.node_of(&items)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -72,11 +98,7 @@ impl Lower<'_> {
     }
 
     fn node(&mut self, tag: &str, kids: &[Ref]) -> Ref {
-        let t = self.tag(tag);
-        let mut items = Vec::with_capacity(kids.len() + 1);
-        items.push(t);
-        items.extend_from_slice(kids);
-        self.b.node_of(&items)
+        node(self.b, tag, kids)
     }
 
     fn list(&mut self, items: Vec<Ref>) -> Ref {
@@ -476,7 +498,10 @@ impl Lower<'_> {
                 let op = self.tag("in");
                 Ok(self.node("Binary", &[op, key_node, right]))
             }
-            Expression::AwaitExpression(aw) => self.expr(&aw.argument),
+            Expression::AwaitExpression(aw) => {
+                let arg = self.expr(&aw.argument)?;
+                Ok(self.node("Await", &[arg]))
+            }
             Expression::YieldExpression(yi) => {
                 let arg = match &yi.argument {
                     Some(e) => self.expr(e)?,

@@ -62,7 +62,7 @@ fn vm() -> Vm {
 /// The first result of running `p`, printed (tables as "table").
 fn result(vm: &mut Vm, p: Proto) -> String {
     let v = run(vm, p).unwrap().first().copied().unwrap_or(Value::NIL);
-    if crate::qc::vm_heap::kind(v) == "table" { "table".into() } else { String::from_utf8_lossy(&vm.print_value(v)).into_owned() }
+    if crate::qc::vm_heap::kind(v) == crate::vm::Name::KindTable { "table".into() } else { String::from_utf8_lossy(&vm.print_value(v)).into_owned() }
 }
 
 #[test]

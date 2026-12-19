@@ -53,3 +53,15 @@ fn letrec_names_shadow_unique_values() {
     let out = lowered("(define (f t) (letrec* ((t (list 1))) (assoc t 1 2)))");
     assert!(out.contains("(assoc t 1 2)"), "{out}");
 }
+
+/// The generated compilers' functions, `(set! f (fn ...))` in a top-level `do`, and `letrec*`
+/// functions update in place as a `define`'s do; a name a parameter also binds is no function.
+#[test]
+fn set_and_letrec_functions_update_in_place() {
+    let set = lowered("(do (set! fill (fn (t i) (if (> i 3) t (fill (conj t i) (+ i 1))))) (fill (list) 1))");
+    assert!(set.contains("(fill%u (list) 1)") && set.contains("(set! fill%u (fn") && !set.contains("(conj"), "{set}");
+    let rec = lowered("(define (g) (letrec* ((go (fn (t i) (if (> i 3) t (go (assoc t i i) (+ i 1)))))) (go (table) 1)))");
+    assert!(rec.contains("(go%u (table) 1)") && !rec.contains("(assoc"), "{rec}");
+    let shadowed = lowered("(define (h go t) (go (conj t 1))) (do (set! go (fn (t) (conj t 2))) (go (list)))");
+    assert!(!shadowed.contains("go%u"), "{shadowed}");
+}

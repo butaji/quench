@@ -70,13 +70,15 @@ impl Cx<'_, '_> {
 
     /// Branches on `word == code`: to `then` when it holds.
     pub fn branch_eq(&mut self, word: Value, code: i64, then: cranelift_codegen::ir::Block, other: cranelift_codegen::ir::Block) {
-        let c = self.b.ins().icmp_imm_s(IntCC::Equal, word, code);
-        self.b.ins().brif(c, then, &[], other, &[]);
+        let differs = self.b.ins().icmp_imm_s(IntCC::NotEqual, word, code);
+        self.b.ins().brif(differs, other, &[], then, &[]);
     }
 
-    /// Branches on a word: nonzero to `then`.
+    /// Branches on a word: nonzero to `then`. The branch names `other` first: lowering lays out
+    /// a branch's last target first, so `then`, the path on which the guard held, falls through.
     pub fn branch_nz(&mut self, word: Value, then: cranelift_codegen::ir::Block, other: cranelift_codegen::ir::Block) {
-        self.b.ins().brif(word, then, &[], other, &[]);
+        let zero = self.b.ins().icmp_imm_s(IntCC::Equal, word, 0);
+        self.b.ins().brif(zero, other, &[], then, &[]);
     }
 
     /// Ends the handler with `Status::Error` when the call's code is `ERR`, else continues.
@@ -179,6 +181,14 @@ impl Cx<'_, '_> {
         let handler = self.load(pc, 0);
         self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
     }
+
+    /// Continues at the next cell: its handler is read off this cell's pc before the pc moves, so
+    /// the new pc takes the old one's register.
+    pub fn dispatch_next(&mut self) {
+        let handler = self.word_at(self.words);
+        let next = self.cell_addr(self.words);
+        self.b.ins().return_call_indirect(self.handler_sig, handler, &[self.vm, next, self.base]);
+    }
 }
 
 impl Cx<'_, '_> {
@@ -214,8 +224,12 @@ impl Cx<'_, '_> {
         Ok(())
     }
 
-    /// Tail-calls the cold handler `name` of this op, declaring it on first use.
+    /// Tail-calls the cold handler `name` of this op, declaring it on first use. The block that
+    /// does is cold too: laid out after the hot path, which falls through.
     pub fn jump_to(&mut self, name: &str) -> R<()> {
+        if let Some(block) = self.b.current_block() {
+            self.b.set_cold_block(block);
+        }
         let sig = handler_sig(self.module, HANDLER_PARAMS);
         let id = self.module.declare_function(&format!("h_{name}"), Linkage::Local, &sig).map_err(|e| e.to_string())?;
         self.declared.push((name.to_string(), id));

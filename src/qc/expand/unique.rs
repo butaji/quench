@@ -11,10 +11,13 @@
 //! uniqueness type is its consumed parameters (linear, and updated or passed on to a consumed
 //! parameter) and whether its result is unique. A function with consumed parameters compiles twice:
 //! `f%u`, whose consumed parameters are unique and updated in place, which the program's calls use
-//! when their arguments are unique; and `f`, which copies them, for every other caller.
+//! when their arguments are unique; and `f`, which copies them, for every other caller. A function
+//! is any name bound once to a `fn` (`functions.rs`): a `define`, the generated compilers' `set!`
+//! or a `letrec*` binding, under the one rule.
 
 use std::collections::{HashMap, HashSet};
 
+use super::functions::{Binder, Function, defined, functions};
 use crate::block::{Blocks, Head, Kind, Ref};
 
 const ASSOC: &str = "assoc";
@@ -138,18 +141,8 @@ struct Sig {
     unique_result: bool,
 }
 
-struct Function {
-    params: Vec<Ref>,
-    body: Vec<Ref>,
-}
-
-/// A `(define (f params...) body...)` whose parameters are all names: its name and function.
-fn function(b: &Blocks, f: Ref) -> Option<(Ref, Function)> {
-    let ("define", [sig, body @ ..]) = b.form(f)? else { return None };
-    let (&name, params) = b.list(*sig)?.split_first()?;
-    let plain = |p: &&Ref| p.kind() == Kind::Sym && **p != Ref::head(Head::Ellipsis);
-    (name.kind() == Kind::Sym && params.iter().all(|p| plain(&p))).then(|| (name, Function { params: params.to_vec(), body: body.to_vec() }))
-}
+/// A program function's parameter: the function and the parameter's position.
+type Param = (Ref, usize);
 
 struct Program {
     fns: HashMap<Ref, Function>,
@@ -162,7 +155,7 @@ struct Program {
 
 impl Program {
     fn new(b: &mut Blocks, forms: &[Ref]) -> Program {
-        let fns: HashMap<Ref, Function> = forms.iter().filter_map(|&f| function(b, f)).collect();
+        let fns = functions(b, forms);
         let sigs = fns.iter().map(|(n, f)| (*n, Sig { consumed: vec![false; f.params.len()], unique_result: true })).collect();
         let entries: HashMap<Ref, Ref> = fns.keys().map(|&n| (n, b.symbol(format!("{}{UNIQUE_ENTRY}", b.sym(n).unwrap_or_default()).as_bytes()))).collect();
         let owners: HashMap<Ref, Ref> = entries.iter().flat_map(|(&n, &e)| [(n, n), (e, n)]).collect();
@@ -176,33 +169,43 @@ impl Program {
         self.sigs.get(self.owners.get(&callee)?)
     }
 
-    /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is consumed).
+    /// Consumed parameters: the least fixpoint (a parameter passed on to a consumed one is
+    /// consumed), by propagation. Each linear parameter's body is read once, for whether an update
+    /// takes it and which parameters it is passed to; consumption then flows back along those.
     fn infer_consumed(&mut self, b: &Blocks) {
-        loop {
-            let found: Vec<(Ref, usize)> = self
-                .fns
-                .iter()
-                .flat_map(|(n, f)| f.params.iter().enumerate().map(move |(i, p)| (*n, f, i, *p)))
-                .filter(|&(n, f, i, p)| !self.sigs[&n].consumed[i] && linear(b, &f.body, p) && f.body.iter().any(|&e| self.updates(b, e, p)))
-                .map(|(n, _, i, _)| (n, i))
-                .collect();
-            if found.is_empty() {
-                return;
+        let mut passed_to: HashMap<Param, Vec<Param>> = HashMap::new();
+        let mut work = Vec::new();
+        for (&n, f) in &self.fns {
+            for (i, &p) in f.params.iter().enumerate().filter(|&(_, &p)| linear(b, &f.body, p)) {
+                let (mut updated, mut to) = (false, Vec::new());
+                f.body.iter().for_each(|&e| self.flows(b, e, p, &mut updated, &mut to));
+                if updated {
+                    work.push((n, i));
+                }
+                to.into_iter().for_each(|t| passed_to.entry(t).or_default().push((n, i)));
             }
-            for (n, i) in found {
-                self.sigs.get_mut(&n).expect("a program function").consumed[i] = true;
+        }
+        while let Some((n, i)) = work.pop() {
+            let consumed = &mut self.sigs.get_mut(&n).expect("a program function").consumed[i];
+            if !*consumed {
+                *consumed = true;
+                work.extend(passed_to.get(&(n, i)).into_iter().flatten());
             }
         }
     }
 
-    /// Whether `e` updates `x` or passes it to a consumed parameter.
-    fn updates(&self, b: &Blocks, e: Ref, x: Ref) -> bool {
-        let Some(items) = b.list(e) else { return false };
+    /// Where `x` goes in `e`: whether an update takes it, and the program parameters it is passed to.
+    fn flows(&self, b: &Blocks, e: Ref, x: Ref, updated: &mut bool, to: &mut Vec<Param>) {
+        let Some(items) = b.list(e) else { return };
         match b.form(e) {
-            Some(("quote", _)) => false,
-            Some((ASSOC | CONJ, [t, ..])) if *t == x => true,
-            _ if items.first().and_then(|&h| self.sig(h)).is_some_and(|s| items[1..].iter().zip(&s.consumed).any(|(a, c)| *c && *a == x)) => true,
-            _ => items.iter().any(|&i| self.updates(b, i, x)),
+            Some(("quote", _)) => {}
+            Some((ASSOC | CONJ, [t, ..])) if *t == x => *updated = true,
+            _ => {
+                if let Some(&owner) = items.first().and_then(|h| self.owners.get(h)) {
+                    to.extend(items[1..].iter().enumerate().filter(|&(_, a)| *a == x).map(|(j, _)| (owner, j)));
+                }
+                items.iter().for_each(|&i| self.flows(b, i, x, updated, to));
+            }
         }
     }
 
@@ -293,26 +296,56 @@ impl Rewrite<'_, '_> {
         self.b.node_of(&items)
     }
 
+    /// A top-level form: a function's definitions side by side, anything else rewritten.
     fn top(&mut self, f: Ref) -> Vec<Ref> {
-        let Some((name, func)) = function(self.b, f) else { return vec![self.expr(f, &HashSet::new())] };
+        match self.program_function(f) {
+            Some((name, func)) => self.definitions(name, &func),
+            None => vec![self.expr(f, &HashSet::new())],
+        }
+    }
+
+    /// The program function a `define` or `set!` binds.
+    fn program_function(&self, f: Ref) -> Option<(Ref, Function)> {
+        defined(self.b, f).filter(|(n, _)| self.p.fns.contains_key(n))
+    }
+
+    /// A function's bodies by the name each is bound to: its unique entry and its copying one
+    /// when it consumes parameters, else itself.
+    fn split(&mut self, name: Ref, func: &Function) -> Vec<(Ref, Vec<Ref>)> {
         let consumed = self.p.sigs[&name].consumed.clone();
         if !consumed.contains(&true) {
-            return vec![self.define(name, &func, &HashSet::new())];
+            return vec![(name, func.body.iter().map(|&e| self.expr(e, &HashSet::new())).collect())];
         }
         let entry = self.p.entries[&name];
-        let env = self.p.entry_env(name, &func);
-        let unique = self.define(entry, &func, &env);
+        let env = self.p.entry_env(name, func);
+        let unique = func.body.iter().map(|&e| self.expr(e, &env)).collect();
         let copy = self.sym(COPY);
         let args: Vec<Ref> = func.params.iter().zip(&consumed).map(|(&p, &c)| if c { self.node([copy, p]) } else { p }).collect();
         let call = self.node(std::iter::once(entry).chain(args));
-        let sig = self.node(std::iter::once(name).chain(func.params.iter().copied()));
-        vec![unique, self.node([Ref::head(Head::Define), sig, call])]
+        vec![(entry, unique), (name, vec![call])]
     }
 
-    fn define(&mut self, name: Ref, func: &Function, env: &HashSet<Ref>) -> Ref {
-        let body: Vec<Ref> = func.body.iter().map(|&e| self.expr(e, env)).collect();
-        let sig = self.node(std::iter::once(name).chain(func.params.iter().copied()));
-        self.node([Ref::head(Head::Define), sig].into_iter().chain(body))
+    /// A function's definitions, each bound as the function itself is.
+    fn definitions(&mut self, name: Ref, func: &Function) -> Vec<Ref> {
+        let split = self.split(name, func);
+        split.into_iter().map(|(n, body)| self.bind(func.binder, n, &func.params, body)).collect()
+    }
+
+    /// `name` bound to the function of `params` and `body` by `binder`.
+    fn bind(&mut self, binder: Binder, name: Ref, params: &[Ref], body: Vec<Ref>) -> Ref {
+        let ps = self.node(params.iter().copied());
+        if let Binder::Define = binder {
+            let sig = self.node(std::iter::once(name).chain(params.iter().copied()));
+            return self.node([Ref::head(Head::Define), sig].into_iter().chain(body));
+        }
+        let lambda = self.node([Ref::head(Head::Fn), ps].into_iter().chain(body));
+        match binder {
+            Binder::Set => {
+                let set = self.sym("set!");
+                self.node([set, name, lambda])
+            }
+            _ => self.node([name, lambda]),
+        }
     }
 
     fn expr(&mut self, e: Ref, env: &HashSet<Ref>) -> Ref {
@@ -323,6 +356,10 @@ impl Rewrite<'_, '_> {
         };
         match (h.as_str(), args.as_slice()) {
             ("quote", _) => e,
+            ("define" | "set!", _) if let Some((name, func)) = self.program_function(e) => {
+                let defs = self.definitions(name, &func);
+                if let [one] = defs[..] { one } else { self.node(std::iter::once(Ref::head(Head::Do)).chain(defs)) }
+            }
             ("let", [bs, body @ ..]) if !body.is_empty() => self.let_(*bs, body, env),
             ("letrec*", [bs, body @ ..]) => self.letrec(*bs, body, env),
             ("fn", [ps, body @ ..]) => {
@@ -345,13 +382,24 @@ impl Rewrite<'_, '_> {
         self.node([Ref::head(Head::Let), bs].into_iter().chain(body))
     }
 
-    /// `letrec*`: its names are no unique values in its inits or body.
+    /// `letrec*`: its names are no unique values in its inits or body; a function it binds has
+    /// its own bindings (`definitions`).
     fn letrec(&mut self, bs: Ref, body: &[Ref], env: &HashSet<Ref>) -> Ref {
         let bindings = self.b.list(bs).unwrap_or_default().to_vec();
         let names: Vec<Ref> = bindings.iter().filter_map(|&binding| self.b.list(binding)?.first().copied()).collect();
         let inner: HashSet<Ref> = env.iter().copied().filter(|v| !names.contains(v)).collect();
-        let bindings: Vec<Ref> = bindings.iter().map(|&x| self.expr(x, &inner)).collect();
-        let bs = self.node(bindings);
+        let mut out = Vec::with_capacity(bindings.len());
+        let p = self.p;
+        for &binding in &bindings {
+            match self.b.list(binding).and_then(|x| p.fns.get(x.first()?)) {
+                Some(func) => {
+                    let name = self.b.list(binding).map_or(binding, |x| x[0]);
+                    out.extend(self.definitions(name, func));
+                }
+                None => out.push(self.expr(binding, &inner)),
+            }
+        }
+        let bs = self.node(out);
         let body: Vec<Ref> = body.iter().map(|&x| self.expr(x, &inner)).collect();
         let head = self.sym("letrec*");
         self.node([head, bs].into_iter().chain(body))

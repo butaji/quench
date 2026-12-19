@@ -16,6 +16,7 @@ mod call;
 mod cx;
 mod fixed;
 mod form;
+mod frame;
 mod host;
 mod jit;
 mod word;

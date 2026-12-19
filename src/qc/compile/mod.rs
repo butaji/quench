@@ -11,7 +11,6 @@ mod call;
 mod forms;
 mod goto;
 mod loops;
-mod once;
 mod notes;
 mod values;
 mod operators;
@@ -99,7 +98,7 @@ pub fn compile_chunk(heap: &mut dyn Heap, src: &mut Blocks, forms: Ref, name: &s
     let forms = src.list(forms).unwrap_or_default();
     let debug = notes::has_lines(src, forms);
     let source = if debug { name.into() } else { String::new() };
-    let once = once::assigned_once(src, forms);
+    let once = crate::qc::expand::once::assigned_once(src, forms);
     Compiler { heap, src, funcs: Vec::new(), source, debug, once, pending_me: None }.function(name, &[], true, forms)
 }
 
