@@ -735,7 +735,7 @@
 
 (define (intl-list-sep-loc loc type style n is-last)
   (let ((is-es (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "es"))))
-    (cond ((= type "unit") (cond ((= style "narrow") " ") ((and is-es is-last) " y ") (else ", ")))
+    (cond ((= type "unit") (cond ((= style "narrow") " ") ((and is-es is-last (or (= n 2) (= style "long"))) " y ") (else ", ")))
           ((= type "disjunction") (if is-last (if is-es " o " (if (= n 2) " or " ", or ")) ", "))
           (else (if is-last
                     (cond (is-es " y ")
@@ -746,6 +746,18 @@
 (define (intl-rtf-singular u)
   (let ((n (js-str-len u)))
     (if (and (> n 0) (= (js-str-char-code-at u (- n 1)) 115)) (js-str-slice u 0 (- n 1)) u)))
+
+(define (intl-rtf-unit-loc u av sing pl? st)
+  (cond ((and pl? (= sing "second"))
+         (cond ((= st "long") (let ((m10 (es-mod av 10)) (m100 (es-mod av 100)))
+                                (cond ((= av 1) "sekundę")
+                                      ((not (= av (ES-MATH-FLOOR av))) "sekundy")
+                                      ((and (>= m10 2) (<= m10 4) (or (< m100 12) (> m100 14))) "sekundy")
+                                      (else "sekund"))))
+               ((= st "short") "sek.") (else "s")))
+        ((and pl? (= sing "minute") (not (= st "long"))) "min")
+        ((and pl? (= sing "hour") (not (= st "long"))) (if (= st "short") "godz." "g."))
+        (else (intl-rtf-unit-word u av))))
 
 (define (intl-rtf-unit-word u abs-v)
   (let ((sing (intl-rtf-singular u))) (if (= abs-v 1) sing (.. sing "s"))))
@@ -1391,6 +1403,7 @@
             (intl-get-int-opt opts "maximumSignificantDigits" 1 21 ES-UNDEF)
             (intl-get-int-opt opts "roundingIncrement" 1 5000 1)
             (intl-get-str-opt opts "roundingMode" nil "halfExpand")
+            (intl-get-str-opt opts "roundingPriority" (intl-words "auto morePrecision lessPrecision") "auto")
             this)) 0))
 
     ; ---- Intl.ListFormat ----
@@ -1444,11 +1457,7 @@
                       ((and (= numeric "auto") (= sing "day") (= v -1)) "yesterday")
                       (else
                        (let ((neg? (or (< v 0) (intl-is-neg-zero? v))) (av (intl-abs v))
-                             (uw (if (and pl? (= sing "second"))
-                                     (cond ((= st "long") (let ((m10 (es-mod av 10)) (m100 (es-mod av 100)))
-                                                            (cond ((= av 1) "sekundę") ((and (>= m10 2) (<= m10 4) (or (< m100 12) (> m100 14))) "sekundy") (else "sekund"))))
-                                           ((= st "short") "sek.") (else "s"))
-                                     (intl-rtf-unit-word u (intl-abs v))))
+                             (uw (intl-rtf-unit-loc u (intl-abs v) sing pl? st))
                              (num-s (if (and pl? (< av 10000)) (es-num-to-str av) (intl-group-int (es-num-to-str av) ","))))
                          (if neg? (.. num-s " " uw (if pl? " temu" " ago"))
                              (.. (if pl? "za " "in ") num-s " " uw)))))))) 2)
@@ -1464,13 +1473,12 @@
                          (let ((pl? (and (>= (js-str-len loc) 2) (= (js-str-slice loc 0 2) "pl")))
                                (skip-grp (and (< av 10000) (>= (js-str-len loc) 2) (or (= (js-str-slice loc 0 2) "pl") (= (js-str-slice loc 0 2) "es"))))
                                (sp (intl-split-num-str (es-num-to-str av))))
-                           (let ((uw (if (and pl? (= sing "second"))
-                                         (cond ((= st "long") (let ((m10 (es-mod av 10)) (m100 (es-mod av 100)))
-                                                                (cond ((= av 1) "sekundę") ((and (>= m10 2) (<= m10 4) (or (< m100 12) (> m100 14))) "sekundy") (else "sekund"))))
-                                               ((= st "short") "sek.") (else "s"))
-                                         (intl-rtf-unit-word u av))))
+                           (let ((uw (intl-rtf-unit-loc u av sing pl? st)) (fs (rawget sp "frac")))
                              (if (not neg?) (es-arr-push out (intl-make-part "literal" (if pl? "za " "in "))))
-                             (intl-push-grouped-int num-parts (rawget sp "int") "," (not skip-grp))
+                             (intl-push-grouped-int num-parts (rawget sp "int") (if pl? (js-str-from-char-code 160) ",") (not skip-grp))
+                             (if (> (js-str-len fs) 0)
+                                 (do (es-arr-push num-parts (intl-make-part "decimal" (if pl? "," ".")))
+                                     (es-arr-push num-parts (intl-make-part "fraction" fs))))
                              (intl-copy-parts-with-unit num-parts 0 (es-arr-len num-parts) sing out)
                              (es-arr-push out (intl-make-part "literal" (if neg? (.. " " uw (if pl? " temu" " ago")) (.. " " uw)))) out)))))))) 2))
       (es-def-method rtf-proto "resolvedOptions"

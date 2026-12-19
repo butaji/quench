@@ -196,7 +196,7 @@
     (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
           ((rawget e "has-v") (rawget e "v"))
           ((not (es-nil? (rawget e "get"))) (es-fn-call (rawget e "get") obj (es-arr-new)))
-          (else ES-UNDEF))))
+          (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
 
 (define (ji-priv-set obj key val env)
   (let ((e (ji-priv-lookup obj (ji-priv-tok env key))))
@@ -2342,12 +2342,14 @@
                                                    nil)
                                                JI-INIT-FIELDS #t)))
                                 (let ((base-cenv (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (list "arguments" ac (list JI-THIS tc cenv))))))
-                                  (let ((ctor-env (if (and super-cls (not (es-null? super-cls)))
-                                                      (let ((sdc (cell #f JI-SUPER-DONE #t)))
-                                                        (list JI-SUPER-DONE sdc base-cenv))
-                                                      base-cenv)))
-                                    (ji-bind-params cparams 1 args ctor-env
-                                      (fn (env2) (ic-body cbody env2)))))))
+                                  (let ((is-derived (and super-cls (not (es-null? super-cls))))
+                                        (sdc (cell #f JI-SUPER-DONE #t)))
+                                    (let ((ctor-env (if is-derived (list JI-SUPER-DONE sdc base-cenv) base-cenv)))
+                                      (let ((rv (ji-bind-params cparams 1 args ctor-env
+                                                  (fn (env2) (ic-body cbody env2)))))
+                                        (if (and is-derived (not (cell-get sdc)) (not (es-object-or-fn? rv)))
+                                            (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor"))
+                                        rv))))))
                             (if name name (if def-name def-name ""))
                             (ji-fn-length cparams 1)))
                         (es-fn-wrap
@@ -2363,7 +2365,7 @@
           (if (and super-cls (not (es-null? super-cls)))
               (es-set-proto ctor super-cls))
           (ji-class-members ctor (es-obj-get ctor "prototype") members 1
-            (if name (let ((cc (cell ctor name #t))) (list name cc cenv)) cenv)
+            (if name (let ((cc (cell ctor name #t))) (list (.. "%js-const:" name) cc (list name cc cenv))) cenv)
             inst-fields pmap)
           ctor))))))
 

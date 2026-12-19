@@ -3106,22 +3106,29 @@
         (es-def-method BigIntCtor "asIntN"
           (fn (this args)
             (let ((bits (es-to-index (es-arg args 0)))
-                  (n (es-bigint-to-num (es-to-bigint (es-arg args 1)))))
+                  (bi (es-to-bigint (es-arg args 1))))
               (if (= bits 0)
                   (es-bigint-new "0")
-                  (let ((m (^ 2.0 bits)) (h (^ 2.0 (- bits 1))))
-                    (let ((mod (ES-MATH-FMOD n m)))
-                      (let ((pos (if (< mod 0) (+ mod m) mod)))
-                        (es-bigint-new (if (>= pos h) (- pos m) pos)))))))) 2)
+                  (if (>= bits 1024)
+                      bi
+                      (let ((n (es-bigint-to-num bi))
+                            (m (^ 2.0 bits))
+                            (h (^ 2.0 (- bits 1))))
+                        (let ((mod (ES-MATH-FMOD n m)))
+                          (let ((pos (if (< mod 0) (+ mod m) mod)))
+                            (es-bigint-new (if (>= pos h) (- pos m) pos))))))))) 2)
         (es-def-method BigIntCtor "asUintN"
           (fn (this args)
             (let ((bits (es-to-index (es-arg args 0)))
-                  (n (es-bigint-to-num (es-to-bigint (es-arg args 1)))))
+                  (bi (es-to-bigint (es-arg args 1))))
               (if (= bits 0)
                   (es-bigint-new "0")
-                  (let ((m (^ 2.0 bits)))
-                    (let ((mod (ES-MATH-FMOD n m)))
-                      (es-bigint-new (if (< mod 0) (+ mod m) mod))))))) 2)))
+                  (let ((n (es-bigint-to-num bi)))
+                    (if (and (>= bits 1024) (>= n 0))
+                        bi
+                        (let ((m (^ 2.0 bits)))
+                          (let ((mod (ES-MATH-FMOD n m)))
+                            (es-bigint-new (if (< mod 0) (+ mod m) mod))))))))) 2)))
 
     ; ---- RegExp (minimal core object) ----
     (let ((re-proto (es-obj-new-proto obj-proto)))
