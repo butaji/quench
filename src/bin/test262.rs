@@ -1,6 +1,6 @@
 //! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -330,6 +330,70 @@ impl Stats {
     }
 }
 
+fn extract_quoted(s: &str) -> Option<&str> {
+    let s = s.trim_start();
+    let quote = s.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let rest = &s[1..];
+    let end = rest.find(quote)?;
+    Some(&rest[..end])
+}
+
+fn extract_module_specifiers(src: &str) -> Vec<String> {
+    let mut specs = Vec::new();
+    for raw in src.lines() {
+        let line = raw.trim();
+        if line.starts_with("//") || line.starts_with("/*") || line.starts_with('*') {
+            continue;
+        }
+        if let Some(after) = line.strip_prefix("import")
+            && let Some(spec) = extract_quoted(after)
+        {
+            specs.push(spec.to_string());
+            continue;
+        }
+        let mut rest = line;
+        while let Some(idx) = rest.find("from") {
+            let before_ok = idx == 0 || !rest.as_bytes()[idx - 1].is_ascii_alphanumeric();
+            let after = &rest[idx + 4..];
+            let after_ok = after.starts_with(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
+            if before_ok
+                && after_ok
+                && let Some(spec) = extract_quoted(after)
+            {
+                specs.push(spec.to_string());
+            }
+            rest = after;
+        }
+    }
+    specs
+}
+
+fn check_module_resolution(path: &Path, src: &str, visited: &mut HashSet<PathBuf>) -> Result<(), String> {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if !visited.insert(canon) {
+        return Ok(());
+    }
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
+    for spec in extract_module_specifiers(src) {
+        if !spec.starts_with("./") && !spec.starts_with("../") {
+            return Err(format!("cannot resolve bare module specifier {spec}"));
+        }
+        let target = dir.join(&spec);
+        let Ok(fixture_src) = std::fs::read_to_string(&target) else {
+            return Err(format!("cannot resolve module {spec}"));
+        };
+        let mut b = Blocks::default();
+        js::parse_with_mode(&mut b, &fixture_src, &spec, true)?;
+        check_module_resolution(&target, &fixture_src, visited)?;
+    }
+    Ok(())
+}
+
 fn run_one(
     vm: &mut Vm,
     harness_dir: &Path,
@@ -366,6 +430,12 @@ fn run_one(
         return (false, Some(format!("expected {neg_phase:?} error ({:?}), but parsed ok", meta.neg_type)));
     }
     if is_resolution_neg {
+        if meta.module {
+            let mut visited = HashSet::new();
+            if check_module_resolution(path, &full_src, &mut visited).is_err() {
+                return (true, None);
+            }
+        }
         return (false, Some("expected resolution error".into()));
     }
 

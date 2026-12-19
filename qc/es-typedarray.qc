@@ -582,16 +582,32 @@
       0
       (if (es-ta-is-oob? o)
           0
-          (let ((l (rawget o "[[ArrayLength]]")))
-            (if (es-nil? l) 0 l)))))
+          (if (rawequal (rawget o "[[AutoLength]]") #t)
+              (let ((buf (rawget o "[[ViewedArrayBuffer]]"))
+                    (off (rawget o "[[ByteOffset]]"))
+                    (bpe (rawget o "[[BytesPerElement]]")))
+                (let ((bl (es-ta-ab-len buf)))
+                  (if (> off bl)
+                      0
+                      (es-idiv (- bl off) bpe))))
+              (let ((l (rawget o "[[ArrayLength]]")))
+                (if (es-nil? l) 0 l))))))
 
 (define (es-ta-get-byte-len o)
   (if (not (es-ta-is-ta? o))
       0
       (if (es-ta-is-oob? o)
           0
-          (let ((l (rawget o "[[ByteLength]]")))
-            (if (es-nil? l) 0 l)))))
+          (if (rawequal (rawget o "[[AutoLength]]") #t)
+              (let ((buf (rawget o "[[ViewedArrayBuffer]]"))
+                    (off (rawget o "[[ByteOffset]]"))
+                    (bpe (rawget o "[[BytesPerElement]]")))
+                (let ((bl (es-ta-ab-len buf)))
+                  (if (> off bl)
+                      0
+                      (* (es-idiv (- bl off) bpe) bpe))))
+              (let ((l (rawget o "[[ByteLength]]")))
+                (if (es-nil? l) 0 l))))))
 
 (define (es-ta-get-byte-off o)
   (if (not (es-ta-is-ta? o))
