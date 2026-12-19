@@ -351,11 +351,28 @@
         ((or (= u "year") (= u "years")) 9)
         (else -1)))
 
-(define (tm-check-with-obj l tname)
+(define (tm-obj-has-any-loop o keys i n)
+  (js-tick)
+  (if (>= i n) #f
+      (let ((k (es-arg keys i)))
+        (if (and (not (es-nil? k)) (es-has-own o k)) #t
+            (tm-obj-has-any-loop o keys (+ i 1) n)))))
+
+(define (tm-has-any-key o keys)
+  (js-tick)
+  (if (not (es-tbl? o)) #f
+      (if (tm-obj-has-any-loop o keys 0 (es-arr-len keys)) #t
+          (tm-has-any-key (rawget o ES-PROTO-KEY) keys))))
+
+(define (tm-check-with-obj l tname keys)
   (cond ((not (es-object-or-fn? l)) (es-throw-type-error (.. "Temporal." tname ".prototype.with requires a plain object")))
         ((not (es-nil? (rawget l "[[TM]]"))) (es-throw-type-error (.. "Temporal." tname ".prototype.with rejects Temporal instances")))
         ((not (es-undef? (es-obj-get l "calendar"))) (es-throw-type-error (.. "Temporal." tname ".prototype.with rejects calendar property")))
         ((not (es-undef? (es-obj-get l "timeZone"))) (es-throw-type-error (.. "Temporal." tname ".prototype.with rejects timeZone property")))
+        ((and (not (es-nil? keys)) (not (tm-has-any-key l keys))
+              (not (and (or (= tname "PlainDateTime") (= tname "ZonedDateTime"))
+                        (tm-has-any-key l (es-args-3 "microsecond" "millisecond" "nanosecond")))))
+         (es-throw-type-error (.. "Temporal." tname ".prototype.with requires at least one valid property")))
         (else #t)))
 
 (define (tm-check-diff-unit u mode)
@@ -1947,7 +1964,7 @@
               (tm-with-cal (tm-add-date-dur pd-proto (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]") neg ov) cal))))) 1)
     (tm-def-bmethod pd-proto "PD" "PlainDate" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "PlainDate")
+        (do (tm-check-with-obj l "PlainDate" (tm-arr10 "year" "era" "eraYear" "month" "monthCode" "day" nil nil nil nil))
             (let ((ov (tm-validate-overflow-opts (es-arg a 1))) (cal (rawget t "[[CAL]]")))
               (let ((d (tm-opt-int (es-obj-get l "day") (rawget t "[[D]]"))))
                 (let ((m (tm-resolve-month l (rawget t "[[M]]") cal)))
@@ -1989,7 +2006,7 @@
     (tm-def-round pt-proto "PT" "PlainTime" #f tm-pt-ns (fn (t ns) (let ((r (tm-ns-to-time ns))) (tm-make-pt pt-proto (es-arg r 0) (es-arg r 1) (es-arg r 2) (es-arg r 3) (es-arg r 4) (es-arg r 5)))))
     (tm-def-bmethod pt-proto "PT" "PlainTime" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "PlainTime")
+        (do (tm-check-with-obj l "PlainTime" (tm-arr10 "hour" "minute" "second" "millisecond" "microsecond" "nanosecond" nil nil nil nil))
             (let ((ov (tm-validate-overflow-opts (es-arg a 1))))
               (if (= ov "reject")
                   (tm-make-pt pt-proto
@@ -2027,7 +2044,7 @@
         (tm-with-cal (tm-make-zdt zdt-proto (- (tm-pdt-ns t) (tm-tz-off tz)) tz) (rawget t "[[CAL]]")))) 1)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "PlainDateTime")
+        (do (tm-check-with-obj l "PlainDateTime" (tm-arr10 "year" "era" "eraYear" "month" "monthCode" "day" "hour" "minute" "second" "millisecond"))
             (let ((ov (tm-validate-overflow-opts (es-arg a 1))) (cal (rawget t "[[CAL]]")))
               (let ((d (tm-opt-int (es-obj-get l "day") (rawget t "[[D]]"))))
                 (let ((h (tm-opt-int (es-obj-get l "hour") (rawget t "[[H]]"))))
@@ -2265,7 +2282,7 @@
           (.. (tm-pad-year (rawget t "[[Y]]")) "-" (tm-pad (rawget t "[[M]]") 2) (if (= suf "") "" (.. "-01" suf)))))) 0)
     (tm-def-bmethod pym-proto "PYM" "PlainYearMonth" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "PlainYearMonth")
+        (do (tm-check-with-obj l "PlainYearMonth" (tm-arr10 "year" "era" "eraYear" "month" "monthCode" nil nil nil nil nil))
             (let ((ov (tm-validate-overflow-opts (es-arg a 1))))
               (let ((ry (tm-resolve-year l (rawget t "[[CAL]]"))) (rm (tm-resolve-month l (rawget t "[[M]]") (rawget t "[[CAL]]"))))
                 (tm-with-cal (tm-make-pym pym-proto (if (es-undef? ry) (rawget t "[[Y]]") ry) (if (= ov "reject") rm (tm-clamp rm 1 12))) (rawget t "[[CAL]]"))))))) 1)
@@ -2308,7 +2325,7 @@
           (.. (if (= suf "") "" "1972-") (tm-pad (rawget t "[[M]]") 2) "-" (tm-pad (rawget t "[[D]]") 2) suf)))) 0)
     (tm-def-bmethod pmd-proto "PMD" "PlainMonthDay" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "PlainMonthDay")
+        (do (tm-check-with-obj l "PlainMonthDay" (es-args-4 "year" "month" "monthCode" "day"))
             (let ((ov (tm-validate-overflow-opts (es-arg a 1))))
               (let ((rm (tm-resolve-month l (rawget t "[[M]]") (rawget t "[[CAL]]"))) (rd (tm-opt-int (es-obj-get l "day") (rawget t "[[D]]"))))
                 (let ((cm (if (= ov "reject") rm (tm-clamp rm 1 12))))
@@ -2352,7 +2369,7 @@
           (tm-with-cal (tm-make-zdt zdt-proto (- (tm-datetime-to-epoch-ns (es-arg dt 0) (es-arg dt 1) (es-arg dt 2) (rawget tm "[[H]]") (rawget tm "[[MI]]") (rawget tm "[[S]]") (rawget tm "[[MS]]") (rawget tm "[[US]]") (rawget tm "[[NS]]")) off) (rawget t "[[TZ]]")) (rawget t "[[CAL]]"))))) 0)
     (tm-def-bmethod zdt-proto "ZDT" "ZonedDateTime" "with" (fn (t a)
       (let ((l (es-arg a 0)))
-        (do (tm-check-with-obj l "ZonedDateTime")
+        (do (tm-check-with-obj l "ZonedDateTime" (tm-arr10 "year" "era" "eraYear" "month" "monthCode" "day" "hour" "minute" "second" "offset"))
             (do (tm-validate-zdt-opts (es-arg a 1) #t #t #t)
                 (let ((off (tm-tz-off (rawget t "[[TZ]]"))))
                   (let ((dt (tm-epoch-ns-to-datetime (+ (rawget t "[[NS]]") off)))
