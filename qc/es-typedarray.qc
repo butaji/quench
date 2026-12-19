@@ -845,7 +845,7 @@
                                        (new-len (if (es-undef? new-len-arg) nil (es-ta-to-index new-len-arg))))
                                    (es-ta-require (not (es-ta-is-detached? a0)) "Cannot construct TypedArray from a detached ArrayBuffer")
                                    (let ((ab-len (es-ta-ab-len a0)))
-                                     (if (and auto (not (= (es-mod ab-len bpe) 0)))
+                                     (if (and auto (not (es-ta-is-resizable? a0)) (not (= (es-mod ab-len bpe) 0)))
                                          (es-throw-range-error (.. "byte length of " name " should be a multiple of " (es-num-to-str bpe))))
                                      (let ((bl (if auto (- ab-len off) (* new-len bpe))))
                                        (if (if auto (< bl 0) (> (+ off bl) ab-len))
