@@ -364,7 +364,7 @@
              (do (if (not (ic-has? env JI-IN-EVAL)) (ji-mark-script-var pat))
                  (if (not (es-global-has pat)) (es-global-set pat ES-UNDEF))
                  env)
-             (if (or (ic-has? env pat) (ji-evars-has? env pat))
+             (if (or (ji-lookup-local env pat) (ji-evars-has? env pat))
                  env
                  (let ((c (cell init-val pat #t)))
                    (list pat c env)))))
