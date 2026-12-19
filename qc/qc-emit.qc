@@ -832,17 +832,6 @@
                    #f)))
     (qe-branch (get args 1) dst (fn () (qe-expr (get args 2) dst)) other)))
 
-(define (qe-cond clauses dst)
-  (if (= (len clauses) 0)
-      (qe-nil dst)
-      (let ((clause (get clauses 1)) (rest (qe-from clauses 2)) (test (get clause 1)) (body (qe-from clause 2)))
-        (if (and (qe-sym? test) (= test "else"))
-            (qe-body body dst)
-            (qe-branch test dst (fn () (qe-body body dst))
-                       (if (or (> (len rest) 0) (not (= dst QE-EFFECT)))
-                           (fn () (qe-cond rest dst))
-                           #f))))))
-
 ; `and` (all) or `or` for a value: each operand into the destination until one decides.
 (define (qe-logic all args dst)
   (let ((n (len args)))
@@ -1218,7 +1207,6 @@
 (put! QE-SPECIAL "let" (fn (x args dst) (qe-let args dst)))
 (put! QE-SPECIAL "letrec*" (fn (x args dst) (qe-letrec args dst)))
 (put! QE-SPECIAL "if" (fn (x args dst) (qe-if args dst)))
-(put! QE-SPECIAL "cond" (fn (x args dst) (qe-cond args dst)))
 (put! QE-SPECIAL "and" (fn (x args dst) (qe-logic #t args dst)))
 (put! QE-SPECIAL "or" (fn (x args dst) (qe-logic #f args dst)))
 (put! QE-SPECIAL "do" (fn (x args dst) (qe-body args dst)))
@@ -1255,7 +1243,6 @@
 (put! QE-SPECIAL-NAMES "let" #t)
 (put! QE-SPECIAL-NAMES "letrec*" #t)
 (put! QE-SPECIAL-NAMES "if" #t)
-(put! QE-SPECIAL-NAMES "cond" #t)
 (put! QE-SPECIAL-NAMES "and" #t)
 (put! QE-SPECIAL-NAMES "or" #t)
 (put! QE-SPECIAL-NAMES "do" #t)
