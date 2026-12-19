@@ -129,7 +129,7 @@ pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
 /// The function index of `f` when it is one of the program's closures (its metatable is `meta`).
 #[inline(always)]
 pub fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
-    (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| vm.get(f, Value::int(CLOSURE_ID)).as_int() as usize)
+    (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| raw_item(vm, f, CLOSURE_ID).as_int() as usize)
 }
 
 /// The metatable of a program's closures, pinned: `__call` is the program's dispatch native.
