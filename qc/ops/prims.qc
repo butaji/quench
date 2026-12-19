@@ -332,10 +332,11 @@
                 (let (tp (address t))
                   (if (eq (table-meta tp) 0)
                       (let (k (isub (as-int i) 1))
-                        (if (ult k (table-arr-len tp))
+                        (if (and (ult k (table-arr-len tp)) (holds-item (table-shape tp) v))
                             (seq (store-arr tp k v) (some))
                             ; An append with room, nothing in the hash part to move after it.
-                            (if (and (eq k (table-arr-len tp)) (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
+                            (if (and (and (eq k (table-arr-len tp)) (holds-item (table-shape tp) v))
+                                     (and (ult k (table-arr-cap tp)) (eq (table-hash tp) 0)))
                                 (seq (store-arr tp k v)
                                      (store-arr-len tp (iadd k 1))
                                      (some))
@@ -362,9 +363,16 @@
 ; Slot I of shape SH may hold V: its kind (`Shape::kinds`, fixed for the shape's life) is any word
 ; or V's kind. A store that does not fit is the runtime's, which moves the table to a wider shape.
 (defword (slot-kind sh i) (frozen (item (iadd sh (offset-of crate::heap::shape::Shape kinds)) i)))
-(defword (word-kind v)
-  (if (is-int v) crate::heap::shape::KIND_INT (if (is-float v) crate::heap::shape::KIND_FLOAT crate::heap::shape::KIND_ANY)))
-(defword (fits sh i v) (let (k (slot-kind sh i)) (or (eq k crate::heap::shape::KIND_ANY) (eq k (word-kind v)))))
+; V is of kind K: one test of its tag, none for any word.
+(defword (of-kind k v)
+  (if (eq k crate::heap::shape::KIND_ANY) 1
+      (if (eq k crate::heap::shape::KIND_INT) (is-int v)
+          (if (eq k crate::heap::shape::KIND_FLOAT) (is-float v)
+              (if (eq k crate::heap::shape::KIND_TABLE) (is-table v) 0)))))
+(defword (fits sh i v) (of-kind (slot-kind sh i) v))
+; Every array item of a table of shape SH may be V (`Shape::items`); a store that may not is the
+; runtime's, which moves the table to a shape that holds it.
+(defword (holds-item sh v) (of-kind (frozen (iadd sh (offset-of crate::heap::shape::Shape items))) v))
 (defword (store-shape tp s) (store (iadd tp crate::heap::table::layout::SHAPE) s))
 (defword (store-arr tp k v) (store (item (table-arr tp) k) v))
 (defword (store-arr-len tp n) (store32 (iadd tp crate::heap::table::layout::ARR_LEN) n))

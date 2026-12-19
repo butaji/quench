@@ -33,7 +33,7 @@ pub const FLOAT_BELOW: u64 = TAG_MIN << PAYLOAD_BITS;
 impl Kind {
     pub fn fact(self) -> Fact {
         match self {
-            Kind::Int => Fact::Int,
+            Kind::Int => Fact::INT,
             Kind::Float => Fact::Below(FLOAT_BELOW),
         }
     }
@@ -72,7 +72,8 @@ pub fn meet(a: &Env, b: &Env) -> Env {
 /// What a path knows of a value's bits (region mode): an integer word, or unsigned bits below a bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fact {
-    Int,
+    /// The word's tag is this one (an integer's, a table's).
+    Tag(u64),
     Below(u64),
 }
 
@@ -97,10 +98,13 @@ pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
 }
 
 impl Fact {
+    pub const INT: Fact = Fact::Tag(TAG_INT);
+
     /// The kind of a word with this fact, if it has one.
     pub fn kind(self) -> Option<Kind> {
         match self {
-            Fact::Int => Some(Kind::Int),
+            Fact::INT => Some(Kind::Int),
+            Fact::Tag(_) => None,
             Fact::Below(b) if b <= FLOAT_BELOW => Some(Kind::Float),
             Fact::Below(_) => None,
         }
@@ -109,7 +113,7 @@ impl Fact {
     /// The fact of the word `bits`, a constant.
     pub fn of_bits(bits: u64) -> Option<Fact> {
         if bits >> PAYLOAD_BITS == TAG_INT {
-            Some(Fact::Int)
+            Some(Fact::INT)
         } else if bits < FLOAT_BELOW {
             Some(Fact::Below(bits + 1))
         } else {
