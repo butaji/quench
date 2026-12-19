@@ -528,7 +528,9 @@
       (do (js-tick)
           (let ((k (es-num-to-str i)))
             (let ((mv (es-fn-call mapfn this-arg (es-args-2 (es-obj-get src k) i))))
-              (rawset dst k (es-ta-coerce-num name mv))))
+              (let ((cv (es-ta-coerce-num name mv)))
+                (if (and (not (es-ta-is-oob? dst)) (< i (es-ta-get-len dst)))
+                    (rawset dst k cv)))))
           (es-ta-copy-mapped dst name src mapfn this-arg (+ i 1) n))))
 
 (define (es-ta-copy-mapped-at dst name src off i n)
@@ -807,7 +809,6 @@
     (rawset o "[[ByteLength]]" byte-len)
     (rawset o "[[ArrayLength]]" len)
     (rawset o "[[BytesPerElement]]" bpe)
-    (rawset o "length" len)
     o))
 
 (define (es-ta-init-new-buf o ab-proto name bpe n)
@@ -817,7 +818,6 @@
       (rawset o "[[ByteOffset]]" 0)
       (rawset o "[[ByteLength]]" bl)
       (rawset o "[[ArrayLength]]" n)
-      (rawset o "length" n)
       buf)))
 
 (define (es-ta-make-copy-ta ta len)
@@ -883,7 +883,6 @@
                                          (rawset o "[[ByteLength]]" bl)
                                          (rawset o "[[ArrayLength]]" n)
                                          (rawset o "[[AutoLength]]" (and auto (es-ta-is-resizable? a0)))
-                                         (rawset o "length" n)
                                          (if (<= n 512) (es-ta-load-from-buf o a0 name bpe off 0 n))
                                          (rawset a0 "[[LastTA]]" o))))))))
                             ((es-ta-is-ta? a0)
