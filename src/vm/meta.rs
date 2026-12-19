@@ -25,6 +25,8 @@ impl Vm {
         match v.tag() {
             TAG_TABLE => tab(v).meta,
             TAG_STR => self.string_meta,
+            TAG_FUNC => self.func_meta,
+            _ if v.is_int() || v.is_float() => self.num_meta,
             _ => std::ptr::null_mut(),
         }
     }

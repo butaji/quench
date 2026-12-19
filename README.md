@@ -51,7 +51,7 @@ $ ./app
 More and more agents write code and run it inside the harness instead of chaining tool calls one at a time. A busy machine can host hundreds of these agents, each running code nobody reviewed. That needs a JavaScript engine that lives inside the harness, stays small, runs without a JIT, and runs whatever the model wrote. That is the slot Quench is built for.
 
 - **The QuickJS slot, with more speed.** Today the choice is QuickJS for small scripts or V8 for heavy ones. Quench aims at QuickJS's place (small, embedded, interpreter only) with an interpreter well ahead of the ones in V8 and JavaScriptCore: with the JIT off, V8-v7 scored 1.49x to 2.57x the best of `node --jitless` and Bun JIT-off on 14 November 2026 (1.37x geometric mean on 28 November), and five of the eight benchmarks peak at 6.4 to 8.2 MB, against 43 to 50 MB for Node and 16 to 26 MB for Bun. We have not benchmarked against QuickJS yet; that comparison is next, and it will be published either way.
-- **Embeddable and Rust-native.** [`quench-runtime`](crates/quench-runtime) is a Rust library. The harness creates a `Runtime` with its own `Host`, exposes its tools as host functions, and can stop runaway code from another thread with an execution interrupt. Generated code runs in the harness's own process, with no subprocess and no IPC. It is not on crates.io yet and the API will still change.
+- **Embeddable and Rust-native.** [`ql`](src/lib.rs) is a Rust library. The harness creates a `Runtime` with its own `Host`, exposes its tools as host functions, and can stop runaway code from another thread with an execution interrupt. Generated code runs in the harness's own process, with no subprocess and no IPC. It is not on crates.io yet and the API will still change.
 - **No JIT required.** `--no-jit`, which is also the library's default mode, runs the interpreter only (WebAssembly included), so no machine code is generated while untrusted code runs. That takes JIT compiler bugs off the attack surface and gives an attacker far less control over the machine code that executes, which Spectre-style attacks rely on. The speed above is measured with the JIT off. The engine is still not a sandbox on its own: isolation and limits come from your host.
 - **Full JavaScript and TypeScript.** Test262 passes 53,353 tests with zero failures, TypeScript runs directly with no build step, and `node:` APIs are there too. Code a model writes just runs: there is no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.
 
@@ -83,18 +83,33 @@ Quench is early and has no packaged releases yet. Build it from source with the 
 ```sh
 git clone https://github.com/butaji/quench
 cd quench
-cargo build --release -p quench                    # interpreter + JIT tiers
-cargo build --release -p quench --features aot     # adds the AOT compiler
+cargo build --profile release-thin --bin qx --bin quench-exp   # the development build (seconds, see below)
+cargo build --release --bin qx --bin quench-exp                 # distribution build (fat LTO, minutes)
+cargo run --profile release-thin --bin qx -- build              # writes the runtime to target/quench
 ```
 
-The engine itself is pure Rust; the Node layer links OpenSSL (for `node:crypto` and TLS) and zstd.
+The repository is one Cargo package, `qx`: the library `ql` (`src/lib.rs`), the bootstrap `quench-exp`, and the developer tools `qx`, `peak-rss`, `test262` and `quench-js` (`src/bin/`). The engine is pure Rust.
 
 Then run something you already have:
 
 ```sh
-./target/release/quench app.ts
-./target/release/quench -e 'console.log([1, 2, 3].map(x => x * 2))'
+./target/quench app.ts
 ```
+
+## Development loop
+
+Every loop build uses the `release-thin` profile: no LTO, incremental, so a one-line Rust edit rebuilds in about 2 s. The loop tools build it themselves and measure it:
+
+- `qx prim [NAME...]` builds `quench-exp` under `release-thin` and measures it (`qx prim` reads the engine it builds, not a fat-LTO one).
+- `qx watch` rebuilds `qx` and the bootstrap under `release-thin` and re-executes the new `qx`.
+- `bench/check.sh`, `bench/measure.sh`, `bench/prims.sh`, `bench/prims-asm.sh` and `bench/clif-ir.sh` build what they run through `bench/lib.sh`.
+- `qx prof` keeps its own `dev-fast` counting build.
+
+The `release` profile (`lto = "fat"`, `codegen-units = 1`) takes 80 to 100 s per one-line edit, and 185 s for `cargo test --release --no-run`. Use it only for distribution and official numbers: `QX_PROFILE=release bench/measure.sh` (and `QX_PROFILE=release bench/prims.sh`). Its Ir is not the `release-thin` one (call-heavy primitives read up to 50% higher), so do not compare the two.
+
+Bench scripts find binaries under `CARGO_TARGET_DIR` when it is set, else under cargo's target directory (`cargo metadata`), as `<target>/<triple>/<profile>/<name>`. `QX=PATH` overrides the engine a script runs.
+
+The Test262 runner needs a checkout of tc39/test262: `target/x86_64-unknown-linux-musl/release-thin/test262 --root DIR`, or `TEST262_ROOT=DIR` in the environment.
 
 Choose an execution tier with a flag. Every mode must print the same output:
 
@@ -129,22 +144,21 @@ The engine follows a few laws, enforced by lints and tests in this repository:
 - **Reactive, not guarded.** Facts that rarely change, such as shapes, prototype chains and callee identity, are dependencies that invalidate code when they change, so the fast path pays nothing per use.
 - **Measured against C.** Every operation has an instruction budget, with the C a programmer would write as the reference.
 
-| Crate | What it is |
-| ----- | ---------- |
-| [`quench-runtime`](crates/quench-runtime) | Interpreter, object model, GC |
-| [`quench-compiled`](crates/quench-compiled) · [`quench-emit`](crates/quench-emit) | The compiled tiers (u-jit and AOT); Cranelift is private to `quench-emit` |
-| [`quench-rows`](crates/quench-rows) | Row algebra and the one specialization lifecycle the tiers share |
-| [`quench-edge`](crates/quench-edge) · [`quench-facts`](crates/quench-facts) · [`quench-layout`](crates/quench-layout) | Where facts are proven, the fact data and record layouts (`no_std`, linked by the stencils too) |
-| [`quench-lua`](crates/quench-lua) | Lua 5.1 front end on the JavaScript engine |
-| [`quench-bjit`](crates/quench-bjit) | Copy-and-patch stencils for b-jit |
-| [`quench`](crates/quench) | The `quench` binary and Node-compatible APIs |
-| [`quench-wasm`](crates/quench-wasm) | WebAssembly |
-| [`quench-regexp`](crates/quench-regexp) · [`quench-intl`](crates/quench-intl) · [`quench-temporal`](crates/quench-temporal) | RegExp, Intl and Temporal |
-| [`quench-test262`](crates/quench-test262) | Test262 runner with Node-arbitrated waivers |
+| Path | What it is |
+| ---- | ---------- |
+| [`src/vm/`](src/vm) | The interpreter: one handler per opcode, dispatch, the object model over the heap |
+| [`src/qc/`](src/qc) | QuenchCode: the compilers, the partial evaluator (`mix`), the native library |
+| [`src/clif/`](src/clif) | Cranelift handlers for the development `--clif` mode (feature `clif`) |
+| [`src/lua/`](src/lua) · [`src/js/`](src/js) | The Lua and JavaScript front ends |
+| [`src/image/`](src/image) | The executable image written beside the bootstrap |
+| [`src/bin/qx/`](src/bin/qx) | The developer tool `qx`: laws, `prim`, `watch`, `build`, `prof` |
+| [`qc/`](qc) | The QuenchCode sources (`.qc`), read from disk |
+| [`qc-macro/`](qc-macro) | The build-time macro crate |
+| [`bench/`](bench) | AWFY and primitive benchmarks, and the check and measure scripts |
 
 ## Conformance
 
-The Test262 runner reports every raw outcome. 53 cases fail in exactly the way Node fails them (for example, Node has no `Error.prototype.stack` accessor); they are listed with reasons in [`node-waivers.json`](crates/quench-test262/node-waivers.json) and stay counted as failures in every report. A waiver is rejected the moment its case starts passing or fails differently.
+The Test262 runner reports every raw outcome. 53 cases fail in exactly the way Node fails them (for example, Node has no `Error.prototype.stack` accessor); they are listed with reasons in `node-waivers.json`, which is not in this single-package tree yet, and stay counted as failures in every report. A waiver is rejected the moment its case starts passing or fails differently.
 
 ## Roadmap
 

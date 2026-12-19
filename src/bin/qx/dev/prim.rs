@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::build::ENGINE;
+use super::build::{ENGINE, build_engine};
 use super::session::root;
 use super::perf;
 use super::valgrind::ir_all;
@@ -82,9 +82,9 @@ fn baselines(rebase: bool) -> Result<BTreeMap<String, (f64, f64)>, String> {
     Ok(base)
 }
 
-/// The engine beside `qx`.
+/// The engine to measure: built from the tree under `LOOP_PROFILE` (incremental), never the fat-LTO one.
 pub fn engine() -> Result<PathBuf, String> {
-    Ok(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(ENGINE))
+    build_engine()
 }
 
 /// Prints the table for `names` measured on `engine`.
