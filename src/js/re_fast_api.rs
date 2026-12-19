@@ -5,36 +5,62 @@ use crate::heap::table::Grow;
 use crate::value::{TAG_TABLE, Value};
 use crate::vm::{Args, Vm};
 
-use super::re_fast::{Prog, byte_to_utf16, find_exec, utf16_to_byte, with_prog};
+use super::re_fast::{Prog, byte_to_utf16, find_exec, find_test, utf16_to_byte, with_prog};
 use super::rt::{farg, ret1, str_arg};
+
+/// `(js-re-test-fast pat flags subj start)`:
+/// zero-alloc boolean test; returns `nil` if pattern needs `qc/es-re.qc` fallback.
+pub(super) fn js_re_test_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let pat = str_arg(vm, a, 0);
+    let flags = str_arg(vm, a, 1);
+    let subj = str_arg(vm, a, 2);
+    let start_u16 = farg(vm, a, 3).max(0.0) as usize;
+    let Some(byte_start) = utf16_to_byte(&subj, start_u16) else {
+        return ret1(vm, a, Value::FALSE);
+    };
+    let v = match with_prog(&pat, &flags, |p| find_test(p, subj.as_bytes(), byte_start)) {
+        None => Value::NIL,
+        Some(true) => Value::TRUE,
+        Some(false) => Value::FALSE,
+    };
+    ret1(vm, a, v)
+}
 
 /// `(js-re-exec-fast pat flags subj start)`:
 /// returns `nil` if pattern needs `qc/es-re.qc` fallback, `false` on no match,
 /// or a 0-based JS array `[match0, cap1, ...]` with `.index` (UTF-16) and `.length`.
 pub(super) fn js_re_exec_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let pat = str_arg(vm, a, 0).into_owned();
-    let flags = str_arg(vm, a, 1).into_owned();
-    let subj_s = str_arg(vm, a, 2).into_owned();
+    let pat = str_arg(vm, a, 0);
+    let flags = str_arg(vm, a, 1);
+    let subj_s = str_arg(vm, a, 2);
     let start_u16 = farg(vm, a, 3).max(0.0) as usize;
     let Some(byte_start) = utf16_to_byte(&subj_s, start_u16) else {
         return ret1(vm, a, Value::FALSE);
     };
-    let subj = subj_s.as_bytes();
-    let Some(matched) = with_prog(pat, flags, |p| find_exec(p, subj, byte_start)) else {
+    let matched = with_prog(&pat, &flags, |p| {
+        let saves = find_exec(p, subj_s.as_bytes(), byte_start)?;
+        let idx_u16 = byte_to_utf16(&subj_s, saves[0] as usize);
+        let caps: Vec<Option<Vec<u8>>> = (0..saves.len() / 2)
+            .map(|i| {
+                let (cs, ce) = (saves[i * 2], saves[i * 2 + 1]);
+                (cs >= 0 && ce >= cs).then(|| subj_s.as_bytes()[cs as usize..ce as usize].to_vec())
+            })
+            .collect();
+        Some((idx_u16, caps))
+    });
+    let Some(matched) = matched else {
         return ret1(vm, a, Value::NIL);
     };
-    let Some(saves) = matched else {
+    let Some((idx_u16, caps)) = matched else {
         return ret1(vm, a, Value::FALSE);
     };
-    let n = saves.len() / 2;
+    let n = caps.len();
     let tbl = vm.heap.table(0, n + 2);
     let tv = Value::ptr(TAG_TABLE, tbl);
-    for i in 0..n {
-        let (cs, ce) = (saves[i * 2], saves[i * 2 + 1]);
-        let v = if cs >= 0 && ce >= cs { vm.heap.str_value(&subj[cs as usize..ce as usize]) } else { Value::NIL };
+    for (i, cap) in caps.iter().enumerate() {
+        let v = cap.as_deref().map_or(Value::NIL, |b| vm.heap.str_value(b));
         let _ = vm.raw_set(tv, Value::int(i as i64), v, Grow::Follow);
     }
-    let idx_u16 = byte_to_utf16(&subj_s, saves[0] as usize);
     let (k_idx, k_len) = (vm.heap.str_value(b"index"), vm.heap.str_value(b"length"));
     let _ = vm.raw_set(tv, k_idx, Value::int(idx_u16 as i64), Grow::Create);
     let _ = vm.raw_set(tv, k_len, Value::int(n as i64), Grow::Create);
@@ -102,12 +128,12 @@ fn replace_all(prog: &Prog, s: &str, rep: &[u8], global: bool) -> Option<Vec<u8>
 /// returns `nil` if pattern needs `qc/es-re.qc` fallback, original `subj` on no match,
 /// or the replaced string built in a single linear pass.
 pub(super) fn js_re_replace_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let pat = str_arg(vm, a, 0).into_owned();
-    let flags = str_arg(vm, a, 1).into_owned();
+    let pat = str_arg(vm, a, 0);
+    let flags = str_arg(vm, a, 1);
     let global = flags.contains('g');
-    let subj = str_arg(vm, a, 2).into_owned();
-    let rep = str_arg(vm, a, 3).into_owned();
-    let Some(res) = with_prog(pat, flags, |p| replace_all(p, &subj, rep.as_bytes(), global)) else {
+    let subj = str_arg(vm, a, 2);
+    let rep = str_arg(vm, a, 3);
+    let Some(res) = with_prog(&pat, &flags, |p| replace_all(p, &subj, rep.as_bytes(), global)) else {
         return ret1(vm, a, Value::NIL);
     };
     let v = match res {
