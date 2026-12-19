@@ -799,7 +799,11 @@
            (let ((obj (if (es-object-or-fn? raw-obj) raw-obj (es-to-object raw-obj)))
                  (prev (ic-lookup env JI-WITH)))
              (let ((wc (cell (list obj (if prev (cell-get prev) nil)) JI-WITH #t)))
-               (ji-stmt (get s 3) (list JI-WITH wc env) ret brk cont)))))
+               (ji-last-reset)
+               (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH wc env) ret brk cont))))
+                 (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
+                     (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
+                 (if ok res (fail res)))))))
         ((= tag "VarDecl")
          (if (= (get s 2) "var") (do (ji-decls-set (get s 3) 1 env #f) ES-UNDEF)
              (ji-decls (get s 3) 1 nil 1 env ret brk cont ES-UNDEF #f (get s 2))))
@@ -1305,7 +1309,7 @@
                  (let ((wc (ic-lookup env JI-WITH)))
                    (let ((wo (ji-with-obj env name)))
                      (if wo
-                         (es-obj-get wo name)
+                         (ji-with-get wo name env)
                          (let ((c (ic-lookup env name)))
                            (if c
                                (let ((cv (cell-get c)))
@@ -1530,11 +1534,21 @@
                           (do (rawset o k nv)
                               (rawset d "value" nv)))))))))))
 
+(define (ji-with-get wo name env)
+  (if (and (not (rawget wo "%js-evars")) (not (ji-has-prop wo name)))
+      (if (ic-has? env JI-STRICT) (es-throw-ref-error (.. name " is not defined")) ES-UNDEF)
+      (es-obj-get wo name)))
+
+(define (ji-with-set wo name nv env)
+  (if (and (not (rawget wo "%js-evars")) (not (ji-has-prop wo name)) (ic-has? env JI-STRICT))
+      (es-throw-ref-error (.. name " is not defined"))
+      (es-obj-set-with wo name nv (ic-has? env JI-STRICT))))
+
 (define (ji-assign-name name nv env)
   (let ((wc (ic-lookup env JI-WITH)))
     (let ((wo (ji-with-obj env name)))
       (if wo
-          (do (es-obj-set wo name nv) nv)
+          (do (ji-with-set wo name nv env) nv)
           (let ((c (ic-lookup env name)))
             (if c
                 (if (= (cell-get c) JI-TDZ)
@@ -1831,7 +1845,7 @@
                (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env))))))
         (else
          (let ((wo (if (= (get callee 1) "Ident") (ji-with-obj env (get callee 2)) nil)))
-           (let ((f (if wo (es-obj-get wo (get callee 2)) (ji-expr callee env))))
+           (let ((f (if wo (ji-with-get wo (get callee 2) env) (ji-expr callee env))))
              (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
              (let ((a (ji-args args 1 (es-arr-new) env)))
                (if (and (= (get callee 1) "Ident") (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))

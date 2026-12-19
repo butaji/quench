@@ -69,10 +69,7 @@
     t))
 
 (define INTL-GRANDFATHERED
-  (intl-tbl-from-pairs "aar-x-private:aa-x-private art-lojban:jbo cel-gaulish:xtg ces:cs cmn:zh cmn-hans:zh-Hans heb-x-private:he-x-private hy-arevela:hy hy-arevmda:hyw ja-latn-hepburn-heploc:ja-Latn-alalc97 mo:ro ru-810:ru-RU ru-su:ru-RU sh:sr-Latn sh-cyrl:sr-Cyrl zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
-
-(define INTL-U-VAL-ALIAS
-  (intl-tbl-from-pairs "ca-ethiopic-amete-alem:ca-ethioaa ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha rg-no23:rg-no50 sd-no23:sd-no50"))
+  (intl-tbl-from-pairs "aar-x-private:aa-x-private art-lojban:jbo cel-gaulish:xtg ces:cs cmn:zh cmn-hans:zh-Hans cmn-hans-cn:zh-Hans-CN cnr:sr-ME en-su:en-RU heb-x-private:he-x-private hy-arevela:hy hy-arevmda:hyw ja-latn-hepburn-heploc:ja-Latn-alalc97 mo:ro ru-810:ru-RU ru-su:ru-RU sh:sr-Latn sh-cyrl:sr-Cyrl sl-t-sl-rozaj-biske-1994:sl-t-sl-1994-biske-rozaj zh-guoyu:zh zh-hakka:hak zh-min-nan:nan zh-xiang:hsn zh-yue:yue"))
 
 (define INTL-MAX-TBL
   (intl-tbl-from-pairs "en:en-Latn-US en-Latn:en-Latn-US en-Shaw:en-Shaw-GB en-Arab:en-Arab-US en-US:en-Latn-US en-GB:en-Latn-GB en-FR:en-Latn-FR und:en-Latn-US und-Thai:th-Thai-TH und-419:es-Latn-419 und-150:en-Latn-150 und-AT:de-Latn-AT und-Cyrl-RO:bg-Cyrl-RO und-AQ:en-Latn-AQ ro:ro-Latn-RO jbo:jbo-Latn-001 zh:zh-Hans-CN hak:hak-Hans-CN hsn:hsn-Hans-CN nan:nan-Hans-CN yue:yue-Hant-HK es-ES:es-Latn-ES uz-UZ:uz-Latn-UZ hi:hi-Deva-IN aa:aa-Latn-ET he:he-Hebr-IL de:de-Latn-DE cs:cs-Latn-CZ hy:hy-Armn-AM hyw:hyw-Armn-AM"))
@@ -267,7 +264,7 @@
         (let ((np (es-arr-len parts)))
           (if (= np 0) #f
               (let ((lang (es-arg parts 0)) (last (es-arg parts (- np 1))) (ll (js-str-len (es-arg parts 0))))
-                (if (or (< ll 2) (> ll 8) (not (intl-all-pred? lang intl-is-alpha 0 ll))
+                (if (or (< ll 2) (> ll 8) (= ll 4) (not (intl-all-pred? lang intl-is-alpha 0 ll))
                         (and (> np 1) (= (js-str-len last) 1)))
                     #f
                     (and (intl-valid-subtags? parts 1 np)
@@ -285,7 +282,7 @@
           (intl-canon-subtags-ext parts (+ i 1) n (if (= acc "") cp (.. acc "-" cp)) (or in-ext? (= pl 1)))))))
 
 (define INTL-U-VAL-ALIAS
-  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha rg-no23:rg-no50 sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
+  (intl-tbl-from-pairs "ca-islamicc:ca-islamic-civil ms-imperial:ms-uksystem ks-primary:ks-level1 ks-secondary:ks-level2 ks-tertiary:ks-level3 ks-quaternary:ks-level4 ks-identical:ks-identic tz-cnckg:tz-cnsha tz-eire:tz-iedub rg-cn11:rg-cnbj rg-no23:rg-no50 sd-cn11:sd-cnbj sd-no23:sd-no50 kb-yes:kb kb-true:kb kc-yes:kc kc-true:kc kh-yes:kh kh-true:kh kk-yes:kk kk-true:kk kn-yes:kn kn-true:kn"))
 
 (define (intl-canon-u-parts parts i n in-u? acc)
   (js-tick)
