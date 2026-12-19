@@ -14,16 +14,16 @@ impl Vm {
     coded_prim! {
         /// Calls Lua closure `fp` at `func`; the caller resumes at `next`.
         #[inline(always)]
-        fn call_lua => call_lua_typed(&mut self, next: *const u64, fp: *mut Func, func: *mut Value, nargs: usize, want: i32) -> Result<Next, ()> {
+        fn call_lua => call_lua_typed(&mut self, next: *const u64, fp: *mut Func, func: *mut Value, nargs: usize, want: i64) -> Result<Next, ()> {
             self.save(next);
-            self.push_lua(fp, func, nargs, want)
+            self.push_lua(fp, func, nargs, want as i32)
         }
     }
 
     coded_prim! {
         /// Calls the value at `func`; the caller resumes at `next` (in the frame at `base`). Where the
         /// chain continues.
-        fn invoke => invoke_typed(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i32) -> Result<Next, ()> {
+        fn invoke => invoke_typed(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<Next, ()> {
             self.save(next);
             // SAFETY: the callee is a register of the frame.
             let f = unsafe { *func };
@@ -33,9 +33,9 @@ impl Vm {
             let fp = f.as_ptr::<Func>();
             // SAFETY: a live function.
             match unsafe { (*fp).native() } {
-                None => self.push_lua(fp, func, nargs, want),
+                None => self.push_lua(fp, func, nargs, want as i32),
                 Some(nf) => {
-                    self.call_native(nf, func, nargs, want)?;
+                    self.call_native(nf, func, nargs, want as i32)?;
                     self.gc_point();
                     Ok((next, base))
                 }
@@ -44,7 +44,7 @@ impl Vm {
     }
 
     #[cold]
-    fn invoke_meta(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i32) -> Result<Next, ()> {
+    fn invoke_meta(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<Next, ()> {
         let n = self.call_meta(func, nargs)?;
         self.invoke_typed(next, base, func, n, want)
     }
@@ -118,7 +118,7 @@ impl Vm {
                 std::ptr::copy_nonoverlapping(base.add(a), func, 3);
                 func
             };
-            self.invoke_typed(next, base, func, 2, c as i32)
+            self.invoke_typed(next, base, func, 2, c as i64)
         }
     }
 }

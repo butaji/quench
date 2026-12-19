@@ -95,8 +95,9 @@ fn unary(name: &str) -> Option<fn(&mut Cx, Value) -> Value> {
         "fneg" => |c, x| c.b.ins().fneg(x),
         "ffloor" => |c, x| c.b.ins().floor(x),
         "fsqrt" => |c, x| c.b.ins().sqrt(x),
-        // Truncation toward zero; in range by the caller (a guard before it), so it never traps.
-        "ftoi" => |c, x| c.b.ins().fcvt_to_sint(types::I64, x),
+        // Truncation toward zero, saturating as Rust's `as` does: a body's `and` evaluates both
+        // operands, so a guard before it does not keep an out-of-range float from converting.
+        "ftoi" => |c, x| c.b.ins().fcvt_to_sint_sat(types::I64, x),
         "load" => |c, x| c.b.ins().load(types::I64, flags(), x, 0),
         "load32" => |c, x| c.b.ins().uload32(flags(), x, 0),
         // A word its object keeps for life: the load is pure, merged and placed at its use.

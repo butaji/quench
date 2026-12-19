@@ -7,7 +7,9 @@
 
 use std::marker::PhantomData;
 
+use crate::heap::table::Grow;
 use crate::value::Value;
+use crate::vm::arith::{Arith, Order};
 use crate::vm::frame::Next;
 
 /// A result's payload words, typed by the payload `T` they carry.
@@ -37,27 +39,29 @@ pub const NONE: u64 = 0;
 pub const SOME: u64 = 1;
 pub const ERR: u64 = 2;
 
-/// A word-sized value, as the word it crosses as.
+/// A machine word, as the word it crosses as. Only a word may be a primitive's parameter or result
+/// type: the generated callee table requires it of each one (`qc-macro/src/defop/callee.rs`), so a
+/// narrow type (a bool, an i32, a u8 enum) fails to compile.
 pub trait Word {
     fn word(self) -> u64;
 }
 
-impl Word for usize {
-    #[inline(always)]
-    fn word(self) -> u64 {
-        self as u64
-    }
+macro_rules! word_as {
+    ($($t:ty),*) => {$(
+        impl Word for $t {
+            #[inline(always)]
+            fn word(self) -> u64 {
+                self as u64
+            }
+        }
+    )*};
 }
-impl Word for u64 {
+word_as!(usize, u64, i64, Arith, Order, Grow);
+
+impl<T> Word for &mut T {
     #[inline(always)]
     fn word(self) -> u64 {
-        self
-    }
-}
-impl Word for bool {
-    #[inline(always)]
-    fn word(self) -> u64 {
-        self as u64
+        self as *mut T as u64
     }
 }
 impl Word for Value {
@@ -82,6 +86,12 @@ impl<T> Word for *const T {
 /// A payload's words.
 pub trait Body {
     fn words(self) -> (u64, u64);
+}
+impl Body for bool {
+    #[inline(always)]
+    fn words(self) -> (u64, u64) {
+        (self as u64, 0)
+    }
 }
 impl<T: Word> Body for T {
     #[inline(always)]
