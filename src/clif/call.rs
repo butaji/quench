@@ -4,7 +4,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 use cranelift_module::{Linkage, Module};
 
-use crate::clif::cx::{Arm, Choice, Cx, Env, Frame, MAX_VERSIONS, SLOT_W1, WORD, held};
+use crate::clif::cx::{Arm, Choice, Cx, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
 use crate::clif::model::Kind;
@@ -28,12 +28,9 @@ enum Route {
 pub struct Fix {
     flush: Vec<usize>,
     load: Vec<usize>,
-}
-
-impl Fix {
-    fn is_empty(&self) -> bool {
-        self.flush.is_empty() && self.load.is_empty()
-    }
+    /// The registers the version holds as f64s, and all it holds.
+    floats: std::collections::BTreeSet<usize>,
+    held: std::collections::BTreeSet<usize>,
 }
 
 /// A call's result: the returned word (the value of a word shim, else the code) and the payload.
@@ -87,7 +84,12 @@ impl Cx<'_, '_> {
         let mut vals = Vec::with_capacity(args.len() + 1);
         vals.push(self.slot_addr());
         for &a in args {
-            vals.push(self.operand(a)?);
+            let v = self.operand(a)?;
+            // A float word passed as a word: its bits move out of the float register.
+            if self.known.unboxed.contains_key(&v) {
+                self.count(|c| &mut c.rep);
+            }
+            vals.push(v);
         }
         // It reads the frame from memory, and may write it.
         if points {
@@ -278,7 +280,6 @@ impl Cx<'_, '_> {
     fn route_arm(&mut self, arm: Arm, jobs: &mut Vec<(Block, Route)>) -> Block {
         match arm {
             Arm::Addr(addr) => match self.version(addr) {
-                Some((to, fix)) if fix.is_empty() => to,
                 Some((to, fix)) => {
                     let block = self.b.create_block();
                     jobs.push((block, Route::Fixed(to, fix)));
@@ -395,17 +396,21 @@ impl Cx<'_, '_> {
         // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
-        let frame = held(r.live, addr);
+        let mut frame = held(r.live, addr);
+        // A register the version knows a float is held as an f64.
+        frame.floats = frame.cached.iter().copied().filter(|k| self.known.env.get(k) == Some(&Reg::Kind(crate::clif::cx::Kind::Float))).collect();
         let alive = r.live.frame.get(&addr);
         let flush: Vec<usize> = self.known.frame.dirty.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k)) && !frame.dirty.contains(&k)).collect();
         let load: Vec<usize> = frame.cached.difference(&self.known.frame.cached).copied().collect();
-        let fix = Fix { flush, load };
+        let fix = Fix { flush, load, floats: frame.floats.clone(), held: frame.cached.clone() };
         let entry = (env, frame.clone());
         if let Some(&b) = v.blocks.get(&(addr, entry.clone())) {
             return Some((b, fix));
         }
         if made >= MAX_VERSIONS {
-            return v.blocks.get(&(addr, (Env::new(), frame))).map(|&b| (b, fix));
+            let own = Frame { floats: Default::default(), ..frame };
+            let fix = Fix { floats: Default::default(), held: own.cached.clone(), ..fix };
+            return v.blocks.get(&(addr, (Env::new(), own))).map(|&b| (b, fix));
         }
         let b = self.b.create_block();
         v.blocks.insert((addr, entry.clone()), b);
@@ -420,6 +425,7 @@ impl Cx<'_, '_> {
         for &r in &fix.load {
             self.reg_read(r);
         }
+        self.fit_floats(&fix.floats, &fix.held);
     }
 
     /// Direct `FuncRef` for shim `name` taking `n` words and returning one.
