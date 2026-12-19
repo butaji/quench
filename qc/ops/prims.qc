@@ -403,8 +403,31 @@
 (defprim upval-get val (prim::upval_get slot usize value) 5 (fn (base n) (load (upval-var base n))))
 (defprim upval-set act (prim::upval_set slot usize value unit) 5 (fn (base n v) (store-upval base n v)))
 (defprim closure val Vm::make_closure 60)
-(defprim vararg try-act Vm::vararg 20)
-(defprim close act Vm::close_upvals 12)
+; The variable arguments into R[a]...: c - 1 of them, or all (c = 0, setting `mtop`), from the frame
+; below the closure: the copy's source lies under the base, its destination at or above it, so a
+; forward copy is exact. A destination past the stack's end is the runtime's stack overflow: the guard is false there.
+(defprim vararg test (prim::vararg vm slot usize usize bool) 20
+  (fn (vm base a c)
+    (let (ci (load (vm-ci vm)))
+      (let (nvar (load32 (ci-nvar ci)))
+        (let (dst (reg base a 0))
+          (let (n (select (eq c 0) nvar (isub c 1)))
+            (let (end (item dst n))
+              (if (ult end (load (iadd vm (offset-of crate::vm::Vm stack_end))))
+                  (seq (copy dst (item base (isub 0 (iadd nvar 1))) (select (ult n nvar) n nvar))
+                       (fill (item dst nvar) (select (ult nvar n) (isub n nvar) 0) crate::value::NIL_BITS)
+                       (if (eq c 0)
+                           (seq (store (iadd vm (offset-of crate::vm::Vm mtop)) end)
+                                (store (iadd vm (offset-of crate::vm::Vm hwm)) (select (ugt end (vm-hwm vm)) end (vm-hwm vm))))
+                           0)
+                       (some))
+                  (none)))))))))
+(defprim vararg-rt try-act crate::vm::Vm::vararg 20)
+; Closing the open upvalues at or above LEVEL: the open list is sorted by slot, and its top (open_top,
+; the highest open slot, null when none) below LEVEL means nothing closes, a no-op. Else the runtime closes them.
+(defprim close act (prim::close vm slot unit) 12
+  (fn (vm level) (if (ult (vm-open-top vm) level) 0 (prim close-rt vm level))))
+(defprim close-rt act (crate::vm::Vm::close_upvals vm slot unit) 12)
 
 ; Calls and returns.
 ; ---- frames: the VM's frame records (vm/frame.rs) and a Lua function's prototype (vm/fun.rs) ----
