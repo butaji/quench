@@ -1,0 +1,392 @@
+//! Statement, binding, parameter, and class lowering from OXC AST to QuenchCode `Blocks`.
+
+use oxc_ast::ast::{
+    Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
+    ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
+    FunctionBody, MethodDefinitionKind, Statement, VariableDeclaration, VariableDeclarationKind,
+};
+
+use crate::block::{Blocks, Ref};
+
+pub(super) struct Lower<'a> {
+    pub(super) b: &'a mut Blocks,
+}
+
+impl Lower<'_> {
+    pub(super) fn tag(&mut self, s: &str) -> Ref { self.b.string(s.as_bytes()) }
+    pub(super) fn flag(&mut self, v: bool) -> Ref { self.b.int(i64::from(v)) }
+    pub(super) fn node(&mut self, tag: &str, kids: &[Ref]) -> Ref { super::node(self.b, tag, kids) }
+    pub(super) fn list(&mut self, items: Vec<Ref>) -> Ref { self.b.node_of(&items) }
+    pub(super) fn opt_tag(&mut self, s: Option<&str>) -> Ref { s.map_or(Ref::NIL, |s| self.tag(s)) }
+    pub(super) fn priv_tag(&mut self, name: &str) -> Ref { self.tag(&format!("#{name}")) }
+
+    pub(super) fn opt_expr(&mut self, e: Option<&Expression<'_>>) -> Result<Ref, String> {
+        e.map_or(Ok(Ref::NIL), |e| self.expr(e))
+    }
+
+    fn opt_stmt(&mut self, s: Option<&Statement<'_>>) -> Result<Ref, String> {
+        s.map_or(Ok(Ref::NIL), |s| self.stmt(s))
+    }
+
+    fn stmts(&mut self, stmts: &[Statement<'_>]) -> Result<Ref, String> {
+        let mut out = Vec::with_capacity(stmts.len());
+        for s in stmts {
+            out.push(self.stmt(s)?);
+        }
+        Ok(self.list(out))
+    }
+
+    pub(super) fn stmts_with_directives(&mut self, dirs: &[oxc_ast::ast::Directive<'_>], stmts: &[Statement<'_>]) -> Result<Ref, String> {
+        let mut out = Vec::with_capacity(dirs.len() + stmts.len());
+        for d in dirs {
+            let s = self.tag(d.directive.as_str());
+            let lit = self.node("Str", &[s]);
+            out.push(self.node("ExprStmt", &[lit]));
+        }
+        for s in stmts {
+            out.push(self.stmt(s)?);
+        }
+        Ok(self.list(out))
+    }
+
+    pub(super) fn fn_body(&mut self, body: Option<&FunctionBody<'_>>) -> Result<Ref, String> {
+        match body {
+            Some(fb) => self.stmts_with_directives(&fb.directives, &fb.statements),
+            None => Ok(self.list(Vec::new())),
+        }
+    }
+
+    pub(super) fn fn_node(&mut self, tag: &str, f: &Function<'_>, keep_name: bool) -> Result<Ref, String> {
+        let name = if keep_name { self.opt_tag(f.id.as_ref().map(|i| i.name.as_str())) } else { Ref::NIL };
+        let params = self.params(&f.params.items, f.params.rest.as_deref())?;
+        let body = self.fn_body(f.body.as_deref())?;
+        let is_gen = self.flag(f.generator);
+        let is_async = self.flag(f.r#async);
+        Ok(self.node(tag, &[name, params, body, is_gen, is_async]))
+    }
+
+    pub(super) fn member(&mut self, obj: Ref, prop: Ref, computed: bool, optional: bool) -> Ref {
+        let comp = self.flag(computed);
+        if optional {
+            let opt = self.b.int(1);
+            self.node("Member", &[obj, prop, comp, opt])
+        } else {
+            self.node("Member", &[obj, prop, comp])
+        }
+    }
+
+    pub(super) fn call_args(&mut self, args: &[Argument<'_>], err_msg: &str) -> Result<Ref, String> {
+        let mut out = Vec::with_capacity(args.len());
+        for a in args {
+            match a {
+                Argument::SpreadElement(sp) => {
+                    let inner = self.expr(&sp.argument)?;
+                    out.push(self.node("Spread", &[inner]));
+                }
+                other => {
+                    let ex = other.as_expression().ok_or_else(|| err_msg.to_string())?;
+                    out.push(self.expr(ex)?);
+                }
+            }
+        }
+        Ok(self.list(out))
+    }
+
+    pub(super) fn call_node(&mut self, tag: &str, callee: &Expression<'_>, args: &[Argument<'_>], optional: bool) -> Result<Ref, String> {
+        let c = self.expr(callee)?;
+        let a = self.call_args(args, if tag == "New" { "js: unsupported new argument" } else { "js: unsupported call argument" })?;
+        if optional {
+            let opt = self.b.int(1);
+            Ok(self.node(tag, &[c, a, opt]))
+        } else {
+            Ok(self.node(tag, &[c, a]))
+        }
+    }
+
+    pub(super) fn str_arr(&mut self, items: Vec<Ref>) -> Ref {
+        let l = self.list(items);
+        self.node("Array", &[l])
+    }
+
+    pub(super) fn js_call(&mut self, callee: Ref, args: Vec<Ref>) -> Ref {
+        let a = self.list(args);
+        self.node("Call", &[callee, a])
+    }
+
+    fn stmt(&mut self, s: &Statement<'_>) -> Result<Ref, String> {
+        match s {
+            Statement::BlockStatement(blk) => {
+                let body = self.stmts(&blk.body)?;
+                Ok(self.node("Block", &[body]))
+            }
+            Statement::EmptyStatement(_)
+            | Statement::DebuggerStatement(_)
+            | Statement::ImportDeclaration(_)
+            | Statement::ExportAllDeclaration(_)
+            | Statement::ExportNamedDeclaration(_)
+            | Statement::ExportFromDeclaration(_) => Ok(self.node("Empty", &[])),
+            Statement::ExpressionStatement(es) => {
+                let e = self.expr(&es.expression)?;
+                Ok(self.node("ExprStmt", &[e]))
+            }
+            Statement::VariableDeclaration(d) => self.var_decl(d),
+            Statement::IfStatement(iff) => {
+                let test = self.expr(&iff.test)?;
+                let cons = self.stmt(&iff.consequent)?;
+                let alt = self.opt_stmt(iff.alternate.as_ref())?;
+                Ok(self.node("If", &[test, cons, alt]))
+            }
+            Statement::WhileStatement(w) => {
+                let test = self.expr(&w.test)?;
+                let body = self.stmt(&w.body)?;
+                Ok(self.node("While", &[test, body]))
+            }
+            Statement::DoWhileStatement(w) => {
+                let body = self.stmt(&w.body)?;
+                let test = self.expr(&w.test)?;
+                Ok(self.node("DoWhile", &[body, test]))
+            }
+            Statement::ForStatement(f) => {
+                let init = match &f.init {
+                    Some(ForStatementInit::VariableDeclaration(d)) => self.var_decl(d)?,
+                    Some(init) => self.opt_expr(init.as_expression())?,
+                    None => Ref::NIL,
+                };
+                let test = self.opt_expr(f.test.as_ref())?;
+                let update = self.opt_expr(f.update.as_ref())?;
+                let body = self.stmt(&f.body)?;
+                Ok(self.node("For", &[init, test, update, body]))
+            }
+            Statement::ForInStatement(f) => {
+                let left = self.for_left(&f.left)?;
+                let right = self.expr(&f.right)?;
+                let body = self.stmt(&f.body)?;
+                Ok(self.node("ForIn", &[left, right, body]))
+            }
+            Statement::ForOfStatement(f) => {
+                let left = self.for_left(&f.left)?;
+                let right = self.expr(&f.right)?;
+                let body = self.stmt(&f.body)?;
+                let is_await = self.flag(f.r#await);
+                Ok(self.node("ForOf", &[left, right, body, is_await]))
+            }
+            Statement::SwitchStatement(sw) => {
+                let disc = self.expr(&sw.discriminant)?;
+                let mut cases = Vec::with_capacity(sw.cases.len());
+                for c in &sw.cases {
+                    let test = self.opt_expr(c.test.as_ref())?;
+                    let cons = self.stmts(&c.consequent)?;
+                    cases.push(self.node("Case", &[test, cons]));
+                }
+                let cases_ref = self.list(cases);
+                Ok(self.node("Switch", &[disc, cases_ref]))
+            }
+            Statement::LabeledStatement(ls) => {
+                let label = self.tag(ls.label.name.as_str());
+                let body = self.stmt(&ls.body)?;
+                Ok(self.node("Labeled", &[label, body]))
+            }
+            Statement::ReturnStatement(r) => {
+                let arg = self.opt_expr(r.argument.as_ref())?;
+                Ok(self.node("Return", &[arg]))
+            }
+            Statement::BreakStatement(br) => {
+                let label = self.opt_tag(br.label.as_ref().map(|i| i.name.as_str()));
+                Ok(self.node("Break", &[label]))
+            }
+            Statement::ContinueStatement(co) => {
+                let label = self.opt_tag(co.label.as_ref().map(|i| i.name.as_str()));
+                Ok(self.node("Continue", &[label]))
+            }
+            Statement::ThrowStatement(t) => {
+                let arg = self.expr(&t.argument)?;
+                Ok(self.node("Throw", &[arg]))
+            }
+            Statement::TryStatement(t) => {
+                let block = self.stmts(&t.block.body)?;
+                let (cp, cb) = match &t.handler {
+                    Some(h) => {
+                        let p = match &h.param {
+                            Some(CatchParameter { pattern, .. }) => self.binding_pat(pattern)?,
+                            None => Ref::NIL,
+                        };
+                        (p, self.stmts(&h.body.body)?)
+                    }
+                    None => (Ref::NIL, Ref::NIL),
+                };
+                let fin = match &t.finalizer {
+                    Some(f) => self.stmts(&f.body)?,
+                    None => Ref::NIL,
+                };
+                Ok(self.node("Try", &[block, cp, cb, fin]))
+            }
+            Statement::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
+            Statement::ClassDeclaration(c) => {
+                let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                Ok(self.node("ClassDecl", &[cls]))
+            }
+            Statement::WithStatement(w) => {
+                let obj = self.expr(&w.object)?;
+                let body = self.stmt(&w.body)?;
+                Ok(self.node("With", &[obj, body]))
+            }
+            Statement::ExportDeclaration(e) => match &e.declaration {
+                Declaration::VariableDeclaration(d) => self.var_decl(d),
+                Declaration::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
+                Declaration::ClassDeclaration(c) => {
+                    let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                    Ok(self.node("ClassDecl", &[cls]))
+                }
+                _ => Ok(self.node("Empty", &[])),
+            },
+            Statement::ExportDefaultDeclaration(e) => match &e.declaration {
+                ExportDefaultDeclarationKind::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
+                ExportDefaultDeclarationKind::ClassDeclaration(c) => {
+                    let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                    Ok(self.node("ClassDecl", &[cls]))
+                }
+                other => match other.as_expression() {
+                    Some(ex) => {
+                        let e = self.expr(ex)?;
+                        Ok(self.node("ExprStmt", &[e]))
+                    }
+                    None => Ok(self.node("Empty", &[])),
+                },
+            },
+            other => Err(format!("js: unsupported statement {:?}", std::mem::discriminant(other))),
+        }
+    }
+
+    fn for_left(&mut self, left: &ForStatementLeft<'_>) -> Result<Ref, String> {
+        match left {
+            ForStatementLeft::VariableDeclaration(d) => self.var_decl(d),
+            other => self.assign_target(other.as_assignment_target().ok_or("js: unsupported for-in/of target")?),
+        }
+    }
+
+    fn var_decl(&mut self, decl: &VariableDeclaration<'_>) -> Result<Ref, String> {
+        let kind = match decl.kind {
+            VariableDeclarationKind::Var => "var",
+            VariableDeclarationKind::Let => "let",
+            VariableDeclarationKind::Const => "const",
+            VariableDeclarationKind::Using => "using",
+            VariableDeclarationKind::AwaitUsing => "await using",
+        };
+        let kind_ref = self.tag(kind);
+        let mut decls = Vec::with_capacity(decl.declarations.len());
+        for d in &decl.declarations {
+            let pat = self.binding_pat(&d.id)?;
+            let init = self.opt_expr(d.init.as_ref())?;
+            decls.push(self.node("Declarator", &[pat, init]));
+        }
+        let decls_ref = self.list(decls);
+        Ok(self.node("VarDecl", &[kind_ref, decls_ref]))
+    }
+
+    fn binding_pat(&mut self, pat: &BindingPattern<'_>) -> Result<Ref, String> {
+        match pat {
+            BindingPattern::BindingIdentifier(id) => Ok(self.tag(id.name.as_str())),
+            BindingPattern::AssignmentPattern(ap) => {
+                let left = self.binding_pat(&ap.left)?;
+                let def = self.expr(&ap.right)?;
+                Ok(self.node("DefaultPat", &[left, def]))
+            }
+            BindingPattern::ArrayPattern(arr) => {
+                let mut elems = Vec::with_capacity(arr.elements.len());
+                for el in &arr.elements {
+                    elems.push(match el {
+                        Some(p) => self.binding_pat(p)?,
+                        None => Ref::NIL,
+                    });
+                }
+                let rest = match &arr.rest {
+                    Some(r) => self.binding_pat(&r.argument)?,
+                    None => Ref::NIL,
+                };
+                let er = self.list(elems);
+                Ok(self.node("ArrPat", &[er, rest]))
+            }
+            BindingPattern::ObjectPattern(obj) => {
+                let mut props = Vec::with_capacity(obj.properties.len());
+                for p in &obj.properties {
+                    let (key, computed) = self.prop_key(&p.key, p.computed)?;
+                    let val = self.binding_pat(&p.value)?;
+                    let comp = self.flag(computed);
+                    props.push(self.node("PropPat", &[key, val, comp]));
+                }
+                let rest = match &obj.rest {
+                    Some(r) => self.binding_pat(&r.argument)?,
+                    None => Ref::NIL,
+                };
+                let pr = self.list(props);
+                Ok(self.node("ObjPat", &[pr, rest]))
+            }
+        }
+    }
+
+    pub(super) fn params(&mut self, items: &[oxc_ast::ast::FormalParameter<'_>], rest: Option<&oxc_ast::ast::FormalParameterRest<'_>>) -> Result<Ref, String> {
+        let mut out = Vec::with_capacity(items.len() + usize::from(rest.is_some()));
+        for p in items {
+            let pat = self.binding_pat(&p.pattern)?;
+            out.push(match &p.initializer {
+                Some(init) => {
+                    let def = self.expr(init)?;
+                    self.node("DefaultPat", &[pat, def])
+                }
+                None => pat,
+            });
+        }
+        if let Some(r) = rest {
+            let inner = self.binding_pat(&r.rest.argument)?;
+            out.push(self.node("Rest", &[inner]));
+        }
+        Ok(self.list(out))
+    }
+
+    pub(super) fn class_node(&mut self, name: Option<&str>, super_class: Option<&Expression<'_>>, elements: &[ClassElement<'_>]) -> Result<Ref, String> {
+        let name_ref = self.opt_tag(name);
+        let super_ref = self.opt_expr(super_class)?;
+        let mut ctor = Ref::NIL;
+        let mut members = Vec::new();
+        for el in elements {
+            match el {
+                ClassElement::MethodDefinition(m) => {
+                    let (key, computed) = self.prop_key(&m.key, m.computed)?;
+                    let fn_node = self.fn_node("FuncExpr", &m.value, false)?;
+                    let kind = match m.kind {
+                        MethodDefinitionKind::Constructor => {
+                            ctor = fn_node;
+                            continue;
+                        }
+                        MethodDefinitionKind::Method => "method",
+                        MethodDefinitionKind::Get => "get",
+                        MethodDefinitionKind::Set => "set",
+                    };
+                    let kr = self.tag(kind);
+                    let st = self.flag(m.r#static);
+                    let cp = self.flag(computed);
+                    members.push(self.node("MemberDef", &[kr, key, fn_node, st, cp]));
+                }
+                ClassElement::PropertyDefinition(p) => {
+                    let (key, computed) = self.prop_key(&p.key, p.computed)?;
+                    let val = self.opt_expr(p.value.as_ref())?;
+                    let kr = self.tag("field");
+                    let st = self.flag(p.r#static);
+                    let cp = self.flag(computed);
+                    members.push(self.node("MemberDef", &[kr, key, val, st, cp]));
+                }
+                ClassElement::StaticBlock(sb) => {
+                    let body = self.stmts(&sb.body)?;
+                    let kr = self.tag("static-block");
+                    let one = self.b.int(1);
+                    let zero = self.b.int(0);
+                    members.push(self.node("MemberDef", &[kr, Ref::NIL, body, one, zero]));
+                }
+                other => return Err(format!("js: unsupported class element {:?}", std::mem::discriminant(other))),
+            }
+        }
+        let mr = self.list(members);
+        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr]))
+    }
+
+}
