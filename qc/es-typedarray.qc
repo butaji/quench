@@ -604,7 +604,7 @@
                          (es-ta-scan ta cb this-arg (+ i step) end step mode)))))))))
 
 (define (es-ta-search ta target i end step eq-fn idx-mode)
-  (if (= i end)
+  (if (if (> step 0) (>= i end) (<= i end))
       (if idx-mode -1 #f)
       (do (js-tick)
           (if (and (or (not idx-mode) (and (not (es-ta-is-oob? ta)) (< i (es-ta-get-len ta))))
@@ -917,7 +917,7 @@
                              (es-ta-init-new-buf o ab-proto name bpe 0))
                             ((es-num? a0)
                              (let ((n (es-ta-to-index a0)))
-                               (es-ta-init-new-buf o ab-proto name bpe n)
+                               (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
                                (if (<= n 512) (es-ta-zero-fill o name 0 n))))
                             ((es-ta-is-any-ab? a0)
                              (let ((off (es-ta-to-index (es-arg args 1))))
@@ -957,7 +957,7 @@
                                  (es-ta-copy-coerced o name raw 0 n))))
                             (else
                              (let ((n (es-ta-to-index a0)))
-                               (es-ta-init-new-buf o ab-proto name bpe n)
+                               (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
                                (if (<= n 512) (es-ta-zero-fill o name 0 n)))))
                       o)) 3)))
       (if (es-object-or-fn? ta-ctor) (rawset ctor ES-PROTO-KEY ta-ctor))

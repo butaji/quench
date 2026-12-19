@@ -12,7 +12,13 @@ pub struct Str {
     pub fixed: bool,
     pub hash: u32,
     pub len: u32,
+    /// The symbol of these bytes in the Block store of the string's VM (`Vm::blocks`), once a
+    /// Block took them as one; `NO_SYM` before. A store never drops or renumbers a symbol.
+    pub sym: u32,
 }
+
+/// `Str::sym` before the string is a Block symbol.
+pub const NO_SYM: u32 = u32::MAX;
 
 impl Str {
     /// The bytes of string `s`.
@@ -83,7 +89,7 @@ impl Interner {
         let p = arena.alloc(Str::size(b.len())).cast::<Str>();
         // SAFETY: a fresh block sized for the header and the bytes.
         unsafe {
-            p.write(Str { marked: false, fixed: false, hash, len: b.len() as u32 });
+            p.write(Str { marked: false, fixed: false, hash, len: b.len() as u32, sym: NO_SYM });
             std::ptr::copy_nonoverlapping(b.as_ptr(), p.cast::<u8>().add(size_of::<Str>()), b.len());
             p
         }

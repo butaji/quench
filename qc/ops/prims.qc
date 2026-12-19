@@ -18,11 +18,11 @@
 ; A hot prim also has a body, `(fn (PARAM...) EXPR)` over its arguments (after the destination),
 ; which qc/unfold-prims.qc unfolds into the op Blocks; the printers lower its machine forms one to
 ; one. A parameter a `case` dispatches on is static. Machine forms, on words unless named:
-;   iadd isub imul udiv band bor bxor ishl sshr ushr clz srem     word arithmetic
+;   iadd isub imul udiv sdiv band bor bxor ishl sshr ushr clz srem  word arithmetic
 ;   eq ne slt sle ult ugt                                    compares, to a bool
 ;   and or not (bools)  select (bool, word, word)  word (a bool as 0 or 1)
 ;   f64 (a word's bits as a float)  bits  sitof (a signed word as a float)
-;   fadd fsub fmul fdiv fneg ffloor  flt fle fne             floats
+;   fadd fsub fmul fdiv fneg ffloor ftoi  flt fle fne        floats
 ;   load load32 (an address's word, u32)  store store32 (address, word; its low 32 bits)  seq
 ;   frozen (an address's word its object keeps for life: a pure load)
 ;   fill (address, count, word: the word stored to count words from the address)
@@ -77,12 +77,20 @@
 (defword (modulo-of a b)
   (if (eq b 0) (none)
       (let (r (srem a b)) (some (box-int (select (and (ne r 0) (slt (bxor r b) 0)) (iadd r b) r))))))
+; Floor division of unboxed integers: the quotient rounds toward minus infinity (the remainder's
+; sign differs from the divisor's: one step down). A quotient outside 48 bits takes the slow path.
+(defword (quotient-of a b)
+  (if (eq b 0) (none)
+      (let (q (sdiv a b))
+        (let (r (isub a (imul q b)))
+          (fitting (isub q (word (and (ne r 0) (slt (bxor a b) 0)))))))))
 (defword (int-arith op x y)
   (case op
     (Arith::Add (let (xs (top x)) (let (ys (top y)) (sum-of xs ys (iadd xs ys)))))
     (Arith::Sub (let (xs (top x)) (let (ys (top y)) (difference-of xs ys (isub xs ys)))))
     (Arith::Mul (product-of (as-int x) (as-int y)))
     (Arith::Mod (modulo-of (as-int x) (as-int y)))
+    (Arith::IDiv (quotient-of (as-int x) (as-int y)))
     (Arith::BAnd (some (band x y)))
     (Arith::BOr (some (bor x y)))
     (Arith::BXor (some (box-int (bxor x y))))
@@ -90,6 +98,14 @@
     (Arith::Unm (fitting (isub 0 (as-int x))))
     (Arith::BNot (some (bxor x crate::value::PAYLOAD_MASK)))
     (else (none))))
+; The floor of a float quotient below 2^52 in magnitude (its bits under 1075 << 52, the bits of
+; 2^52, which excludes nan and inf): truncate, step down for a negative fraction. A zero keeps the sign of q.
+(defword (floor-quotient q)
+  (if (ult (ushr (ishl (bits q) 1) 1) (ishl 1075 52))
+      (let (t (ftoi q))
+        (let (n (isub t (word (flt q (sitof t)))))
+          (if (eq n 0) (some (bits (fmul q (f64 0)))) (some (bits (sitof n))))))
+      (none)))
 ; Float `%` and `^` call libm: they stay on the slow path.
 (defword (float-arith op a b)
   (case op
@@ -97,7 +113,7 @@
     (Arith::Sub (some (box-float (fsub a b))))
     (Arith::Mul (some (box-float (fmul a b))))
     (Arith::Div (some (box-float (fdiv a b))))
-    (Arith::IDiv (some (box-float (ffloor (fdiv a b)))))
+    (Arith::IDiv (floor-quotient (fdiv a b)))
     (Arith::Unm (some (box-float (fneg a))))
     (else (none))))
 
