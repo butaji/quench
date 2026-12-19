@@ -5,14 +5,12 @@
 //! its `let` or parameter gave it (`compile/forms.rs` shares its register). A name bound in quoted
 //! data counts as bound: that only costs the jump, the in-place updates and a register.
 
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
+use crate::hash::FastMap;
 
 use crate::block::{Blocks, Head, Ref};
-use crate::hash::WordHasher;
 
 /// Binding counts by name (an interned symbol).
-pub type Bound = HashMap<Ref, u32, BuildHasherDefault<WordHasher>>;
+pub type Bound = FastMap<Ref, u32>;
 
 /// How often `forms`, and everything nested in them, bind each name.
 pub fn bindings(b: &Blocks, forms: &[Ref]) -> Bound {

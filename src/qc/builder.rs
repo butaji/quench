@@ -2,8 +2,7 @@
 //! prototypes, upvalue descriptors and sites. The Rust bootstrap compiler and the compiler
 //! primitives QuenchCode compilers call (`emit`, `const`, `child`, ...) both build through it.
 
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
+use crate::hash::FastMap;
 
 use crate::op::{Ins, NAMES, Op};
 use crate::proto::{Proto, UpvalDesc, VarKind, VarNote};
@@ -18,7 +17,7 @@ pub const MAX_INDEX: usize = u16::MAX as usize;
 pub struct Builder {
     pub proto: Proto,
     /// Each constant's index, by its value word: one copy of each constant.
-    const_index: HashMap<u64, u16, BuildHasherDefault<crate::hash::WordHasher>>,
+    const_index: FastMap<u64, u16>,
     /// The source line instructions emitted now belong to.
     line: u32,
 }

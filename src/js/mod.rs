@@ -15,6 +15,7 @@ mod lower;
 mod lower_expr;
 mod re;
 mod re_fast;
+mod re_fast_api;
 pub mod rt;
 pub use rt::open;
 use lower::Lower;

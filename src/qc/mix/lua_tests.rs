@@ -4,7 +4,6 @@
 use super::*;
 use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
 use crate::vm::Roots;
-use crate::qc::primitives::take_proto;
 use crate::laws;
 
 laws! {
@@ -13,7 +12,7 @@ laws! {
 /// second: the Lua compiler cogen makes of lua-interp, natively compiled (qc/gen/lua-compiler.qc,
 /// which `seed_lua_compiler_is_cogen_of_lua_interp` proves cogen's).
 #[derive(Clone, Copy)]
-enum Projection {
+pub(super) enum Projection {
     First,
     Second,
 }
@@ -30,7 +29,8 @@ fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Resu
             call(vm, "mix", &[prog, entry, division, svals, prefix])?
         }
         Projection::Second => {
-            let f = super::lua_cost::native_compiler(vm, r);
+            // The generator the VM installed: a second native install would split its constants.
+            let f = crate::lua::load::generator(vm);
             super::project::generate(vm, r, f, chunk, "lua")?
         }
     };
@@ -65,29 +65,29 @@ const CORPUS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
 
 
 /// The corpus's programs, and the AWFY programs (those QL_AWFY names, or all).
-fn corpus_names() -> Vec<String> {
+pub(super) fn corpus_names() -> Vec<String> {
     stems(CORPUS_DIR)
 }
 
-fn awfy_names() -> Vec<String> {
+pub(super) fn awfy_names() -> Vec<String> {
     let only = std::env::var("QL_AWFY").ok();
     stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).collect()
 }
 
 /// One program of a report: a tests/lua program's check, or an AWFY program's report line.
-enum Program {
+pub(super) enum Program {
     Corpus(String),
     Awfy(String),
 }
 
 /// What a program's check or report came to: an AWFY program's report line, and whether it
 /// keeps the Jones-optimality law.
-enum Outcome {
+pub(super) enum Outcome {
     Corpus(Result<String, String>),
     Awfy(String, bool),
 }
 
-fn run_program(by: Projection, p: &Program) -> Outcome {
+pub(super) fn run_program(by: Projection, p: &Program) -> Outcome {
     match p {
         Program::Corpus(name) => Outcome::Corpus(check_corpus(by, name)),
         Program::Awfy(name) => {
@@ -135,7 +135,7 @@ fn first_projection_of_lua_interp_runs_lua() {
 }
 
 /// The second projection's Lua compiler makes what the first projection makes: so the whole
-/// corpus needs running through one of them only (the second, `second_projection_of_lua_interp`).
+/// corpus needs running through one of them only (the second, `jones/lua_second_projection`).
 #[law]
 fn second_projection_of_lua_interp_is_the_first() {
     let by = |p: Projection| projection_counted(&mut lua_vm(b"1"), p, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
@@ -177,48 +177,43 @@ fn probe_qc() {
     }
 }
 
-/// The hand-written compiler's (lua.qc's) instruction count for each AWFY program, compiled once
-/// per process: the report that asks for it and any other that does share the one compile.
-static HAND: std::sync::Mutex<Vec<(String, std::sync::Arc<std::sync::OnceLock<usize>>)>> = std::sync::Mutex::new(Vec::new());
+/// lua.qc's instruction count per AWFY program, frozen when lua.qc was deleted: the ceiling each
+/// residual's instructions (its chunk and nested functions) must stay at or under. Shrink-only,
+/// never widened.
+const HAND_INSTRUCTIONS: &[(&str, usize)] = &[
+    ("bounce", 1266),
+    ("cd", 2852),
+    ("deltablue", 2597),
+    ("havlak", 2335),
+    ("json", 2357),
+    ("list", 227),
+    ("mandelbrot", 319),
+    ("nbody", 502),
+    ("permute", 182),
+    ("queens", 239),
+    ("richards", 1031),
+    ("sieve", 160),
+    ("storage", 1189),
+    ("towers", 232),
+];
 
-fn lua_qc_instructions(name: &str) -> usize {
-    let slot = {
-        let mut memo = HAND.lock().unwrap_or_else(|e| e.into_inner());
-        match memo.iter().find(|(n, _)| n == name) {
-            Some((_, s)) => s.clone(),
-            None => {
-                let s = std::sync::Arc::new(std::sync::OnceLock::new());
-                memo.push((name.to_string(), s.clone()));
-                s
-            }
-        }
-    };
-    *slot.get_or_init(|| compile_with_lua_qc(name))
-}
-
-fn compile_with_lua_qc(name: &str) -> usize {
-    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
-    let mut vm = Vm::new();
-    crate::lua::load::install(&mut vm).unwrap();
-    let tree = crate::lua::load::source(&mut vm, &src, name).unwrap();
-    let name = vm.string(name.as_bytes());
-    let compile = vm.get_global("lua-compile");
-    let h = vm.call(compile, &[tree, name]).unwrap_or_else(|e| panic!("{}", shown(&mut vm, e)));
-    instructions(&take_proto(&mut vm, h[0]).unwrap())
+/// The frozen lua.qc instruction ceiling of AWFY program `name`.
+fn hand_instructions(name: &str) -> usize {
+    HAND_INSTRUCTIONS.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no frozen lua.qc instruction count for {name}")).1
 }
 
 /// One AWFY program through a projection: whether it prints its expected output, and its
-/// instruction count against lua.qc's (T6); whether it keeps the law, Jones optimality: the
-/// residual prints the expected output in no more instructions than lua.qc's compile.
-fn report_awfy(by: Projection, name: &str) -> (String, bool) {
+/// instruction count against lua.qc's frozen ceiling (T6); whether it keeps the law, Jones
+/// optimality: the residual prints the expected output in no more instructions than lua.qc's.
+pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
     let want = std::fs::read_to_string(format!("{AWFY_DIR}/{name}.expected")).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
     let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
     match got {
         Ok((_, got, n)) => {
-            let hand = lua_qc_instructions(name);
-            (format!("{name}: {} {} {n} lua.qc {hand}", if got == want { "ok" } else { "WRONG" }, label(by)), got == want && n <= hand)
+            let ceiling = hand_instructions(name);
+            (format!("{name}: {} {} {n} lua.qc {ceiling}", if got == want { "ok" } else { "WRONG" }, label(by)), got == want && n <= ceiling)
         }
         Err(e) => (format!("{name}: {}", e.lines().take(3).collect::<Vec<_>>().join(" | ")), false),
     }
@@ -244,31 +239,6 @@ fn first_projection_on_awfy() {
         return;
     }
     eprintln!("P1 on AWFY:\n{}", awfy(Projection::First).join("\n"));
-}
-
-/// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY. The
-/// AWFY programs go first (the longest), and both kinds run as one parallel batch.
-#[law]
-fn second_projection_of_lua_interp() {
-    let by = Projection::Second;
-    let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
-    let (mut pass, mut fail, mut lines, mut unlawful) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
-        match o {
-            Outcome::Corpus(Ok(name)) => pass.push(name),
-            Outcome::Corpus(Err(why)) => fail.push(why),
-            Outcome::Awfy(line, lawful) => {
-                if !lawful {
-                    unlawful.push(line.clone());
-                }
-                lines.push(line);
-            }
-        }
-    }
-    eprintln!("P2 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
-    eprintln!("P2 on AWFY:\n{}", lines.join("\n"));
-    assert!(fail.is_empty(), "P2 fails on tests/lua");
-    assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
 }
 
 /// The committed Lua compiler (qc/gen/lua-compiler.qc) on the AWFY program QL_GE names, for

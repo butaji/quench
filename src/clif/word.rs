@@ -135,7 +135,7 @@ impl Cx<'_, '_> {
                 let v = if head == "store32" { self.b.ins().ireduce(types::I32, v) } else { v };
                 self.b.ins().store(flags(), v, a, 0);
                 self.path.wrote = true;
-                if self.known.slot_addr.contains(&a) {
+                if self.known.slot_addr.contains_key(&a) {
                     self.known.wrote_slot();
                 } else {
                     self.known.wrote();
@@ -246,7 +246,17 @@ impl Cx<'_, '_> {
             }
         }
         match (head, vals) {
-            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.fact(x) == Some(Fact::Int) => Some(self.iconst(TAG_INT as i64)),
+            // A word its object keeps for life, at an address the compile knows: read it now.
+            ("frozen", &[a]) if self.region.is_some() => {
+                let at = self.constant(a)?;
+                // SAFETY: a frozen form names a live object's word that never changes (prims.qc).
+                Some(self.iconst(unsafe { *(at as usize as *const i64) }))
+            }
+            ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && let Some(Fact::Tag(t)) = self.fact(x) => Some(self.iconst(t as i64)),
+            // A word of known tag is no constant of another.
+            ("eq" | "ne", &[x, c]) if let Some(Fact::Tag(t)) = self.fact(x) && self.constant(c).is_some_and(|k| (k as u64) >> PAYLOAD_BITS != t) => {
+                Some(self.b.ins().iconst(types::I8, i64::from(head == "ne")))
+            }
             ("ushr", &[x, s]) if self.constant(s) == Some(TAG_SHIFT) && self.known.shapes.contains_key(&x) => Some(self.iconst(TAG_TABLE as i64)),
             // A table always has a shape: its shape word is never an empty way's 0.
             ("eq" | "ne", &[x, c]) if self.shapes_on() && self.constant(c) == Some(0) && self.known.shape_word.contains_key(&x) => {
@@ -284,6 +294,16 @@ impl Cx<'_, '_> {
         if self.shapes_on() {
             self.note_shapes(head, vals, v);
         }
+        if let ("eq" | "ne" | "ult", &[x, y]) = (head, vals) {
+            let nil = crate::value::NIL_BITS as i64;
+            if self.known.tags.contains_key(&x) {
+                self.count(|c| &mut c.tag);
+            } else if self.constant(y) == Some(nil) || self.constant(x) == Some(nil) {
+                self.count(|c| &mut c.nil);
+            } else if self.known.shape_word.contains_key(&x) || self.known.shape_word.contains_key(&y) {
+                self.count(|c| &mut c.shape);
+            }
+        }
         let f: Vec<Option<Fact>> = vals.iter().map(|&x| self.fact(x)).collect();
         let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
         let float = |o: Option<Fact>| o.and_then(Fact::kind) == Some(Kind::Float);
@@ -298,13 +318,13 @@ impl Cx<'_, '_> {
             ("band", 2) => {
                 ands = Some(vec![vals[0], vals[1]]);
                 fact = match (f[0], f[1]) {
-                    (Some(Fact::Int), Some(Fact::Int)) => Some(Fact::Int),
+                    (Some(Fact::INT), Some(Fact::INT)) => Some(Fact::INT),
                     (Some(Fact::Below(a)), Some(Fact::Below(b))) => Some(Fact::Below(a.min(b))),
                     (Some(Fact::Below(a)), _) | (_, Some(Fact::Below(a))) => Some(Fact::Below(a)),
                     _ => None,
                 };
             }
-            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::Int),
+            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::INT),
             ("bits" | "f64", 1) => fact = f[0],
             ("fneg" | "ffloor" | "fsqrt", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
@@ -312,7 +332,9 @@ impl Cx<'_, '_> {
             ("eq" | "ult", 2) => {
                 if let (Some(bits), Some(words)) = (consts[1], self.known.tags.get(&vals[0]).cloned()) {
                     if head == "eq" && bits == TAG_INT as i64 {
-                        learn = Some(Learn { words, fact: Some(Fact::Int), table: None });
+                        learn = Some(Learn { words, fact: Some(Fact::INT), table: None });
+                    } else if head == "eq" && (TAG_MIN as i64..TAG_INT as i64).contains(&bits) && words.len() == 1 {
+                        learn = Some(Learn { words, fact: Some(Fact::Tag(bits as u64)), table: None });
                     } else if head == "ult" && bits == TAG_MIN as i64 && words.len() == 1 {
                         learn = Some(Learn { words, fact: Some(Fact::Below(FLOAT_BELOW)), table: None });
                     }
@@ -341,6 +363,7 @@ impl Cx<'_, '_> {
     fn note_shapes(&mut self, head: &str, vals: &[Value], v: Value) {
         let shape_at = self.host.konst("crate::heap::table::layout::SHAPE");
         let slots_at = self.host.konst("crate::heap::table::layout::SLOTS");
+        let arr_at = self.host.konst("crate::heap::table::layout::ARR");
         let consts: Vec<Option<i64>> = vals.iter().map(|&x| self.constant(x)).collect();
         let k = &mut self.known;
         match (head, vals) {
@@ -348,20 +371,46 @@ impl Cx<'_, '_> {
                 if let (Some(off), Some(t)) = (consts[1], k.ands.get(&x).map(|a| a[0])) {
                     if Some(off as u64) == shape_at {
                         k.shape_addr.insert(v, t);
-                    } else if Some(off as u64) == slots_at {
-                        k.slots_addr.insert(v);
+                    } else if Some(off as u64) == slots_at || Some(off as u64) == arr_at {
+                        k.slots_addr.insert(v, (t, Some(off as u64) == slots_at));
                     }
                 }
-                if k.slots_base.contains(&x) {
-                    k.slot_addr.insert(v);
+                if let Some(&(t, fields)) = k.slots_base.get(&x) {
+                    k.slot_addr.insert(v, (t, fields, consts[1]));
                 }
             }
             ("load", &[addr]) => {
                 if let Some(&t) = k.shape_addr.get(&addr) {
                     k.shape_word.insert(v, t);
                 }
-                if k.slots_addr.contains(&addr) {
-                    k.slots_base.insert(v);
+                if let Some(&base) = k.slots_addr.get(&addr) {
+                    k.slots_base.insert(v, base);
+                }
+                // A slot of a table of known shape holds its kind (`Shape::kinds`): the shape is
+                // the table's type, fixed for life.
+                // An array item of a table of known shape holds the shape's items' kind (the loads
+                // the Blocks make of the array part are of its items).
+                if let Some(&(t, fields, off)) = k.slot_addr.get(&addr)
+                    && let Some(&shape) = k.shapes.get(&t)
+                {
+                    let shape = shape as *const crate::heap::shape::Shape;
+                    // SAFETY: shapes are permanent; a table's shape has the slot the site found.
+                    let kind = unsafe {
+                        match (fields, off) {
+                            (true, Some(off)) => (*shape).kinds.get(off as usize / size_of::<u64>()).copied(),
+                            (true, None) => None,
+                            (false, _) => Some((*shape).items),
+                        }
+                    };
+                    let fact = match kind {
+                        Some(crate::heap::shape::KIND_INT) => Some(Fact::INT),
+                        Some(crate::heap::shape::KIND_FLOAT) => Some(Fact::Below(FLOAT_BELOW)),
+                        Some(crate::heap::shape::KIND_TABLE) => Some(Fact::Tag(crate::value::TAG_TABLE)),
+                        _ => None,
+                    };
+                    if let Some(f) = fact {
+                        k.facts.insert(v, f);
+                    }
                 }
             }
             ("eq", &[x, y]) => {

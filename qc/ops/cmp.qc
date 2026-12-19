@@ -33,6 +33,10 @@
 (defop (Test) (call branch (prim truthy (r a))))
 (defop (JsTest) (call branch (prim js-truthy (r a) (k b))))
 (defop (JsNewRet) (prim js-new-ret (r a) (r a) (r b)))
+(defop (JsToI32)
+  (if (prim int? (r b))
+      (prim js-i32-int (r a) (r b))
+      (rt (prim rt-js-to-i32 (r a) vm (r b)))))
 
 ; if truthy(R[b]) differs from c, jump; else R[a] = R[b].
 (defop (TestSet)

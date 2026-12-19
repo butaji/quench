@@ -4,12 +4,12 @@
 //! Cranelift's tail convention. One entry gate of a few instructions moves `execute`'s arguments
 //! (`vm`, `pc`, `base` in r12, r13, r14 for `rust-preserve-none`) into that convention.
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::block::{Atom, Ref};
-use crate::clif::region::RegionCell;
+use crate::clif::region::{Code, RegionCell};
 use crate::clif::{Field, Host, HostShim, Layout, Program, TRAMPOLINES};
 
 use super::Vm;
@@ -46,7 +46,7 @@ struct Source {
 }
 
 /// Each handler's name by its address (`names`), for the cells a region prints.
-static BY_ADDR: OnceLock<HashMap<usize, String>> = OnceLock::new();
+static BY_ADDR: OnceLock<FastMap<usize, String>> = OnceLock::new();
 
 thread_local! {
     /// Set on the compiling thread: the functions of the VM its source build runs are not regions
@@ -122,11 +122,14 @@ struct Tiers {
     funcs: Words<Func>,
     /// The functions whose regions compile: the job's number and each cell's handler word then.
     jobs: Words<(u64, Vec<usize>)>,
+    /// The machine code of each function's placed region, by the function's code: owned by the
+    /// function, freed when it is (`forget`).
+    code: Words<Code>,
     next_job: u64,
 }
 
 /// A map keyed by addresses.
-type Words<V> = HashMap<usize, V, std::hash::BuildHasherDefault<crate::hash::WordHasher>>;
+type Words<V> = FastMap<usize, V>;
 
 /// A region to compile off the running thread: its function, the job's number, its cells.
 struct Job {
@@ -138,8 +141,20 @@ struct Job {
 /// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
+/// The jobs sent to the compiling thread and not yet placed or dropped.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Waits until the compiling thread has placed or dropped every region asked for so far: what runs
+/// next runs on them, as a run's later iterations would.
+pub fn settle() {
+    while PENDING.load(Ordering::Acquire) > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// Sends `job` to the compiling thread.
 fn submit(job: Job) {
+    PENDING.fetch_add(1, Ordering::AcqRel);
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
         std::thread::Builder::new()
@@ -150,7 +165,7 @@ fn submit(job: Job) {
                 COMPILING.set(true);
                 let mut own: Option<Result<(Source, Unfold), String>> = None;
                 for job in rx {
-                    let entry = match SOURCE.get() {
+                    let code = match SOURCE.get() {
                         Some(src) => crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok(),
                         None => match own.get_or_insert_with(build_source) {
                             Ok((src, unfold)) => unfold
@@ -161,20 +176,24 @@ fn submit(job: Job) {
                         },
                     };
                     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-                    // A job whose function was freed or asked again since is dropped.
+                    // A job whose function was freed or asked again since is dropped, and its code with it.
                     if let Some(t) = guard.as_mut()
                         && t.jobs.get(&job.func).is_some_and(|j| j.0 == job.id)
                         && let Some((_, words)) = t.jobs.remove(&job.func)
                     {
-                        place(t, job.func, entry, &words);
+                        place(t, job.func, code, &words);
                     }
+                    drop(guard);
+                    PENDING.fetch_sub(1, Ordering::AcqRel);
                 }
             })
             .expect("the region compiling thread");
         Mutex::new(tx)
     });
     // A closed queue (its thread gone) leaves the function as it is.
-    let _ = queue.lock().unwrap_or_else(|e| e.into_inner()).send(job);
+    if queue.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
+        PENDING.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 static TIERS: Mutex<Option<Tiers>> = Mutex::new(None);
@@ -203,6 +222,19 @@ std::arch::global_asm!(
     "jmp qword ptr [rsi]",
 );
 
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn ql_bridge() {
+    // Cranelift `tail` passes (vm, pc, base) in (x2, x3, x4); `rust-preserve-none` uses (x20, x21, x22).
+    std::arch::naked_asm!(
+        "mov x20, x2",
+        "mov x21, x3",
+        "mov x22, x4",
+        "ldr x16, [x21]",
+        "br x16",
+    );
+}
+
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
     fn ql_bridge();
@@ -210,9 +242,9 @@ unsafe extern "C" {
 
 /// Runs the interpreter's own handlers with tier-up stubs: hot functions become regions entered
 /// through gates and left through `ql_bridge`. Call before the first `Vm::new`, when no compiled
-/// handlers are installed. False where there is no bridge (not x86-64).
+/// handlers are installed. False where there is no bridge (not x86-64 or aarch64).
 pub fn tier_native() -> bool {
-    if !cfg!(target_arch = "x86_64") || BODIES.get().is_some() {
+    if !cfg!(any(target_arch = "x86_64", target_arch = "aarch64")) || BODIES.get().is_some() {
         return false;
     }
     TIER_STUB.store(ql_tier_n as super::run::Handler as usize, Ordering::Relaxed);
@@ -222,7 +254,7 @@ pub fn tier_native() -> bool {
 
 /// The bridge's address when the cells run the interpreter's own handlers.
 fn bridge() -> Option<usize> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if BODIES.get().is_none() {
         return Some(ql_bridge as *const () as usize);
     }
@@ -261,12 +293,15 @@ extern "C" fn ql_tier_up(_vm: &mut Vm, pc: *const u64) -> usize {
             submit(Job { func, id, cells });
             saved
         }
-        None => place(t, func, None, &[]).unwrap_or(saved),
+        None => {
+            place(t, func, None, &[]);
+            saved
+        }
     }
 }
 
 /// The cells of the function at `func` as a region prints them, and each one's handler word.
-fn snapshot(t: &Tiers, func: usize, names: &HashMap<usize, String>) -> Option<(Vec<RegionCell>, Vec<usize>)> {
+fn snapshot(t: &Tiers, func: usize, names: &FastMap<usize, String>) -> Option<(Vec<RegionCell>, Vec<usize>)> {
     let f = t.funcs.get(&func)?;
     let mut words = Vec::new();
     let cells = f
@@ -303,7 +338,7 @@ fn build_source() -> Result<(Source, Unfold), String> {
 }
 
 /// Each installed handler's name by its address.
-fn names() -> HashMap<usize, String> {
+fn names() -> FastMap<usize, String> {
     let bodies = BODIES.get().cloned().unwrap_or_else(release_table);
     handler_list().into_iter().map(|(i, name, _)| (bodies[i], name)).collect()
 }
@@ -315,16 +350,18 @@ fn release_table() -> Vec<usize> {
     table(ops.chain(vars))
 }
 
-/// Points the cells of the function at `func` at its region `entry`, or, when it did not print,
+/// Points the cells of the function at `func` at its region's `code`, or, when there is none,
 /// leaves them their handlers (a stub cell gets its handler back); its record goes. The compiling
 /// thread places while the program runs: a cell's word becomes the entry only if it is still the
 /// word the region printed (`printed`), in one compare-and-swap. A word the running thread changed
 /// meanwhile stays: a revert, since the region enters a revertible cell only through its word, and
-/// a variant, which runs faster than the region's Block printed without its fact. Returns the
-/// entry.
-fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) -> Option<usize> {
-    let f = t.funcs.remove(&func)?;
+/// a variant, which runs faster than the region's Block printed without its fact. The code is kept
+/// by the function if any cell took its entry, and dropped (freed) otherwise.
+fn place(t: &mut Tiers, func: usize, code: Option<Code>, printed: &[usize]) {
+    let Some(f) = t.funcs.remove(&func) else { return };
+    let entry = code.as_ref().map(Code::entry);
     let cells = f.starts.iter().take(f.starts.len() - 1).map(|w| func + *w as usize * size_of::<u64>());
+    let mut placed = false;
     for (i, addr) in cells.enumerate() {
         if let Some(s) = t.stubs.remove(&addr) {
             // SAFETY: a cell of the function's code, alive with its `Fun`; its first word.
@@ -334,9 +371,11 @@ fn place(t: &mut Tiers, func: usize, entry: Option<usize>, printed: &[usize]) ->
         let (Some(e), Some(&w)) = (entry, printed.get(i)) else { continue };
         // SAFETY: as above; an aligned word the running thread writes only whole.
         let word = unsafe { AtomicU64::from_ptr(addr as *mut u64) };
-        let _ = word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed);
+        placed |= word.compare_exchange(w as u64, e as u64, Ordering::Release, Ordering::Relaxed).is_ok();
     }
-    entry
+    if let Some(code) = code.filter(|_| placed) {
+        t.code.insert(func, code);
+    }
 }
 
 /// If cell `c` holds a tier-up stub, makes `h` the handler its stub runs and returns true.
@@ -470,16 +509,21 @@ pub fn mark_function(code: &mut [u64], starts: &[u32]) {
     t.funcs.insert(base, Func { starts: starts.to_vec().into_boxed_slice(), stubs: heads });
 }
 
-/// Retires the tier-up record of freed code `code` (its Fun is dropped): its stubs and its function.
+/// Retires the tier-up record of freed code `code` (its Fun is dropped): its stubs, its function
+/// and the machine code of its region, which is freed with it.
 pub fn forget(code: &[u64]) {
     let base = code.as_ptr() as usize;
     let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = guard.as_mut() && let Some(f) = t.funcs.remove(&base) {
+    let Some(t) = guard.as_mut() else { return };
+    if let Some(f) = t.funcs.remove(&base) {
         for a in &f.stubs {
             t.stubs.remove(a);
         }
-        t.jobs.remove(&base);
     }
+    t.jobs.remove(&base);
+    let region = t.code.remove(&base);
+    drop(guard);
+    drop(region);
 }
 
 /// The code image of the Blocks in `sources` for the address `base` (`crate::clif::emit`), calling the
@@ -522,7 +566,7 @@ fn unfolded(sources: &[Vec<u8>], unfold: &str) -> Result<Program, String> {
 struct Unfold {
     vm: Vm,
     defs: Value,
-    done: std::collections::HashSet<String>,
+    done: crate::hash::FastSet<String>,
 }
 
 impl Unfold {

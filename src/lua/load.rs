@@ -1,45 +1,71 @@
-//! Loading Lua source: the Rust parser makes the tree in the VM's Block store, the compiler in QuenchCode (qc/lua-*.qc,
-//! qc/lua.qc, compiled ahead of time by `qc::native`) makes the prototype, the VM makes the closure.
+//! Loading Lua source: the Rust parser makes the tree in the VM's Block store; the generated Lua
+//! compiler (qc/gen/lua-compiler.qc, the second projection of lua-interp, natively compiled as
+//! `qc::native::luagen`) makes the residual program; the bootstrap compiles that to the prototype,
+//! and the VM makes the closure.
 
 use crate::proto::Proto;
-use crate::qc::primitives::{self, take_proto};
+use crate::qc::mix::{project, shown};
+use crate::qc::primitives;
+use crate::qc::boot;
 use crate::value::Value;
 use crate::vm::{Args, Vm};
 
-/// The global holding the compiler: hyphenated, so no Lua name reaches it.
-const COMPILE: &str = "lua-compile";
+/// The global holding the generating function of Lua chunks: hyphenated, so no Lua name reaches it.
+const GENERATE: &str = "lua-generate";
+/// The prefix of the residual program's names.
+const PREFIX: &str = "lua";
 
-/// Installs the native compiler and keeps the `lua-compile` function it yields as a global;
-/// registers Lua's `load` over it.
+/// Installs the native Lua compiler and registers Lua's `load` over the libraries'.
 pub fn install(vm: &mut Vm) -> Result<(), String> {
     primitives::register(vm);
-    let compile = crate::qc::native::lua::install(vm).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
-    install_compiler(vm, compile);
+    let f = native_generator(vm)?;
+    install_generator(vm, f);
     Ok(())
 }
 
-/// The VM a Lua runtime starts with: the libraries open and the Lua compiler of `sources` (the
-/// `qc/lua-*.qc` text) installed. When `sources` are the ones this binary was compiled from, that
-/// compiler is the native one; otherwise it is compiled from them and runs as bytecode.
-pub fn startup(sources: &str) -> Result<Vm, String> {
+/// The generated Lua compiler, natively compiled: its generating function.
+fn native_generator(vm: &mut Vm) -> Result<Value, String> {
+    crate::qc::native::luagen::install(vm).map_err(|e| shown(vm, e))
+}
+
+/// The VM's generating function of Lua chunks (installed by `install` or `startup`).
+pub fn generator(vm: &mut Vm) -> Value {
+    vm.get_global(GENERATE)
+}
+
+/// Makes `f`, a generating function of Lua chunks however it was built, the VM's Lua compiler;
+/// registers Lua's `load` over the libraries'.
+pub fn install_generator(vm: &mut Vm, f: Value) {
+    vm.set_global(GENERATE, f);
+    vm.register_native("load", load_native);
+}
+
+/// The generating function of the generated Lua compiler whose text is `text`: the natively
+/// compiled one when `text` is the text this binary was built from (`native::GEN_TEXT`), else
+/// `text` compiled by the QuenchCode compiler `qc` and run.
+pub fn generator_of(vm: &mut Vm, qc: Value, text: &str) -> Result<Value, String> {
+    if text == crate::qc::native::GEN_TEXT {
+        return native_generator(vm);
+    }
+    let proto = boot::compile(vm, qc, text.as_bytes(), "lua-generator")?;
+    boot::run(vm, proto)?.first().copied().ok_or_else(|| "lua compiler: no generating function".into())
+}
+
+/// The VM a Lua runtime starts with: the libraries open and the generated Lua compiler of `text`
+/// (see `generator_of`) installed.
+pub fn startup(text: &str) -> Result<Vm, String> {
     let mut vm = Vm::new();
-    if sources == crate::qc::native::LUA_TEXT {
+    if text == crate::qc::native::GEN_TEXT {
         install(&mut vm)?;
         return Ok(vm);
     }
     primitives::register(&mut vm);
-    let compile = vm.rooted(|vm, r| {
-        let qc = crate::qc::boot::compiler(vm, r)?;
-        crate::qc::boot::lua_compiler(vm, qc, sources)
+    let f = vm.rooted(|vm, r| {
+        let qc = boot::compiler(vm, r)?;
+        generator_of(vm, qc, text)
     })?;
-    install_compiler(&mut vm, compile);
+    install_generator(&mut vm, f);
     Ok(vm)
-}
-
-/// Makes `compile`, a `lua-compile` function however it was built, the VM's Lua compiler.
-pub fn install_compiler(vm: &mut Vm, compile: Value) {
-    vm.set_global(COMPILE, compile);
-    vm.register_native("load", load_native);
 }
 
 /// Runs the Lua script `args[0]` as `lua5.4 script args...` does, once `install`ed.
@@ -76,18 +102,21 @@ pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
 /// Lua source to its prototype, before the VM makes a closure of it.
 pub fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
     let mark = vm.blocks.mark();
-    let handle = run_compiler(vm, src, chunkname);
+    let proto = translate(vm, src, chunkname);
     vm.blocks.truncate(mark);
-    take_proto(vm, handle?.first().copied().unwrap_or(Value::NIL)).ok_or_else(|| vm.string(b"lua compiler: no prototype"))
+    proto
 }
 
-/// Parses `src` into the VM's Block store and runs the compiler on the tree: the compiler's
-/// results. The tree lives only until the caller truncates the store.
-fn run_compiler(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Vec<Value>, Value> {
-    let tree = source(vm, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
-    let name = vm.string(chunkname.as_bytes());
-    let compile = vm.get_global(COMPILE);
-    vm.call(compile, &[tree, name])
+/// Lua source's tree through the generated compiler's residual program to the prototype. The
+/// tree lives only until the caller truncates the store.
+fn translate(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
+    vm.rooted(|vm, r| {
+        let tree = source(vm, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
+        let tree = r.push(vm, tree);
+        let generate = vm.get_global(GENERATE);
+        let residual = project::generate(vm, r, generate, tree, PREFIX).map_err(|e| vm.string(e.as_bytes()))?;
+        boot::residual(vm, residual, chunkname).map_err(|e| vm.string(e.as_bytes()))
+    })
 }
 
 /// Lua source parsed into the VM's Block store: the chunk's tree as a value.

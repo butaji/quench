@@ -12,7 +12,6 @@ macro_rules! source_text {
 /// read their constants from.
 #[repr(usize)]
 pub enum Program {
-    Lua,
     LuaGen,
     Stdlib,
     Forms,
@@ -23,34 +22,36 @@ pub enum Program {
 /// The number of `Program`s.
 pub const PROGRAMS: usize = Program::Emit as usize + 1;
 
-/// Invokes `$m!($($extra,)* sources...)` with the Lua compiler's sources in load order, relative
-/// to the crate root: loading them evaluates to `lua-compile`.
-#[macro_export]
-macro_rules! lua_sources {
+/// Invokes `$m!($($extra,)* source)` with the generated Lua compiler's source (cogen of lua-interp,
+/// qc/gen/lua-compiler.qc), relative to the crate root.
+macro_rules! lua_gen_source {
     ($m:path $(, $extra:tt)*) => {
-        $m! { $($extra,)* "qc/lua-scope.qc", "qc/lua-expr.qc", "qc/lua.qc" }
+        $m! { $($extra,)* "qc/gen/lua-compiler.qc" }
     };
 }
-pub(crate) use lua_sources;
+pub(crate) use lua_gen_source;
 
-// The Lua compiler's text `lua` was compiled from: the program it is, natively.
-lua_sources!(source_text, LUA_TEXT);
+// The generated Lua compiler's text: the program the `luagen` module compiles natively, and the text
+// a startup compares a disk copy against.
+lua_gen_source!(source_text, GEN_TEXT);
 
-/// The Lua compiler: `install` yields `lua-compile`.
-pub mod lua {
-    const SLOT: usize = super::Program::Lua as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    super::lua_sources!(for_primitives, qc_program);
+/// `const $name: &str`: the path named, relative to the crate root.
+macro_rules! source_path {
+    ($name:ident, $path:literal) => {
+        pub const $name: &str = $path;
+    };
 }
 
-/// The generated Lua compiler (cogen(lua-interp), qc/gen/lua-compiler.qc): `install` yields its
-/// entry, the generating function of Lua chunks.
+// The generated Lua compiler's path under the crate root, as a disk session reads it.
+lua_gen_source!(source_path, GEN_PATH);
+
+/// The generated Lua compiler, natively compiled: `install` yields its entry, the generating
+/// function of Lua chunks.
 pub mod luagen {
     const SLOT: usize = super::Program::LuaGen as usize;
     use crate::qc::primitives::for_primitives;
     use qc_macro::qc_program;
-    for_primitives!(qc_program, "qc/gen/lua-compiler.qc");
+    super::lua_gen_source!(for_primitives, qc_program);
 }
 
 /// qc-emit.qc, the QuenchCode compiler: `install` yields `qe-compile`, the entry that takes a

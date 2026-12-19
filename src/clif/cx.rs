@@ -2,7 +2,8 @@
 //! (registers, constants, immediates, cell fields, temporaries) as values of it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use crate::hash::FastMap;
 
 use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
@@ -32,7 +33,7 @@ pub const FLOAT_BELOW: u64 = TAG_MIN << PAYLOAD_BITS;
 impl Kind {
     pub fn fact(self) -> Fact {
         match self {
-            Kind::Int => Fact::Int,
+            Kind::Int => Fact::INT,
             Kind::Float => Fact::Below(FLOAT_BELOW),
         }
     }
@@ -71,7 +72,8 @@ pub fn meet(a: &Env, b: &Env) -> Env {
 /// What a path knows of a value's bits (region mode): an integer word, or unsigned bits below a bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fact {
-    Int,
+    /// The word's tag is this one (an integer's, a table's).
+    Tag(u64),
     Below(u64),
 }
 
@@ -83,11 +85,9 @@ impl Known {
         self.holds.clear();
     }
 
-    /// A store into a table's slots array: no register or header changes, so the shapes stand;
-    /// the kinds are cleared as any store clears them.
-    pub fn wrote_slot(&mut self) {
-        self.env.retain(|_, r| matches!(r, Reg::Table(_)));
-    }
+    /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
+    /// (`base[r]`) and table headers (`shape`), so proven kinds, shapes, and held words stand.
+    pub fn wrote_slot(&mut self) {}
 }
 
 /// The path state of a join: what both paths agree on, over `base`'s facts.
@@ -98,10 +98,13 @@ pub fn meet_known(a: &Known, b: &Known, base: Known) -> Known {
 }
 
 impl Fact {
+    pub const INT: Fact = Fact::Tag(TAG_INT);
+
     /// The kind of a word with this fact, if it has one.
     pub fn kind(self) -> Option<Kind> {
         match self {
-            Fact::Int => Some(Kind::Int),
+            Fact::INT => Some(Kind::Int),
+            Fact::Tag(_) => None,
             Fact::Below(b) if b <= FLOAT_BELOW => Some(Kind::Float),
             Fact::Below(_) => None,
         }
@@ -110,7 +113,7 @@ impl Fact {
     /// The fact of the word `bits`, a constant.
     pub fn of_bits(bits: u64) -> Option<Fact> {
         if bits >> PAYLOAD_BITS == TAG_INT {
-            Some(Fact::Int)
+            Some(Fact::INT)
         } else if bits < FLOAT_BELOW {
             Some(Fact::Below(bits + 1))
         } else {
@@ -127,7 +130,7 @@ pub struct WordFact {
 }
 
 /// The temporaries' words on a path, by temporary number: (code, w0, w1).
-pub type Temps = HashMap<i64, [WordFact; 3]>;
+pub type Temps = FastMap<i64, [WordFact; 3]>;
 
 /// The temporaries whose words both of two paths know alike.
 pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
@@ -140,28 +143,31 @@ pub fn meet_temps(a: &Temps, b: &Temps) -> Temps {
 pub struct Known {
     /// The kind each register holds, by index.
     pub env: Env,
-    pub facts: HashMap<Value, Fact>,
+    pub facts: FastMap<Value, Fact>,
     /// A tag (`ushr x 48`) and the words its bits are the AND of.
-    pub tags: HashMap<Value, Vec<Value>>,
+    pub tags: FastMap<Value, Vec<Value>>,
     /// A `band` and the words it ANDs.
-    pub ands: HashMap<Value, Vec<Value>>,
+    pub ands: FastMap<Value, Vec<Value>>,
     /// A compare's outcome, and what its taken branch proves.
-    pub learn: HashMap<Value, Learn>,
+    pub learn: FastMap<Value, Learn>,
     /// The table shapes the words hold on this path (region mode, cleared by writes that may
     /// change a table's shape: `Known::wrote`).
-    pub shapes: HashMap<Value, usize>,
+    pub shapes: FastMap<Value, usize>,
     /// The word each register holds on this path, while nothing wrote it (region mode).
     pub holds: BTreeMap<usize, Value>,
     /// A table word's shape address `tp + SHAPE` (`tp` a `band` of the table word), by the table
     /// word; the shape load, by the table word; and a table's slots: its field's address, its
     /// array, and the slot addresses built on it (a store to one changes no shape).
-    pub shape_addr: HashMap<Value, Value>,
-    pub shape_word: HashMap<Value, Value>,
-    pub slots_addr: HashSet<Value>,
-    pub slots_base: HashSet<Value>,
-    pub slot_addr: HashSet<Value>,
+    pub shape_addr: FastMap<Value, Value>,
+    pub shape_word: FastMap<Value, Value>,
+    /// The address of a table's fields or array, its loaded base, and an item's address built on
+    /// it: the table word, whether they are the fields (not the array), and the item's constant
+    /// byte offset.
+    pub slots_addr: FastMap<Value, (Value, bool)>,
+    pub slots_base: FastMap<Value, (Value, bool)>,
+    pub slot_addr: FastMap<Value, (Value, bool, Option<i64>)>,
     /// A select or `if` whose arms are continuations (region mode): a jump target chosen by a condition.
-    pub choices: HashMap<Value, Choice>,
+    pub choices: FastMap<Value, Choice>,
     /// What the path knows of each temporary's words: a temporary is a Variable, so its facts travel
     /// with it, not with the Value a read returns.
     pub temps: Temps,
@@ -226,16 +232,61 @@ pub struct Region<'a> {
     /// or its gate when the cells run the interpreter's handlers.
     pub entry: cranelift_module::FuncId,
     /// The registers live at each region cell's entry (`live.rs`).
-    pub live: &'a HashMap<u64, Regs>,
+    pub live: &'a FastMap<u64, Regs>,
+    /// What the region's code still checks and stores (`Census`).
+    pub census: &'a std::cell::Cell<Census>,
+}
+
+/// The interpretive residue a region's code keeps (typed Jones optimality: a residual of the
+/// interpreter over a program should do only what the program's own code does): compares of a
+/// word's tag, of a word against nil, of a table's shape, and stores of registers to the frame.
+/// Counted as the printer emits them; what Cranelift then removes as dead is not subtracted.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Census {
+    pub tag: usize,
+    pub nil: usize,
+    pub shape: usize,
+    pub store: usize,
+}
+
+impl Census {
+    pub fn total(&self) -> usize {
+        self.tag + self.nil + self.shape + self.store
+    }
+}
+
+impl std::ops::Add for Census {
+    type Output = Census;
+    fn add(self, o: Census) -> Census {
+        Census { tag: self.tag + o.tag, nil: self.nil + o.nil, shape: self.shape + o.shape, store: self.store + o.store }
+    }
+}
+
+impl std::ops::Sub for Census {
+    type Output = Census;
+    fn sub(self, o: Census) -> Census {
+        Census { tag: self.tag - o.tag, nil: self.nil - o.nil, shape: self.shape - o.shape, store: self.store - o.store }
+    }
+}
+
+impl Cx<'_, '_> {
+    /// Counts one more of the residue `f` picks (region mode).
+    pub fn count(&self, f: fn(&mut Census) -> &mut usize) {
+        if let Some(r) = self.region {
+            let mut c = r.census.get();
+            *f(&mut c) += 1;
+            r.census.set(c);
+        }
+    }
 }
 
 /// The versions of a region's cells: each cell's Block per facts it is entered with. The version
 /// with no kinds is the cell's own Block, the one the region's switch enters.
 #[derive(Default)]
 pub struct Versions {
-    pub blocks: HashMap<(u64, Env), Block>,
+    pub blocks: FastMap<(u64, Env), Block>,
     /// The versions made of each cell.
-    pub made: HashMap<u64, usize>,
+    pub made: FastMap<u64, usize>,
     /// The versions not printed yet: cell address, kinds and Block.
     pub pending: Vec<(u64, Env, Block)>,
 }
@@ -264,7 +315,7 @@ pub struct Cx<'a, 'b> {
     /// The coded result slot, made at the first call that needs it (a handler without one has no
     /// frame).
     pub slot: Option<StackSlot>,
-    pub temps: HashMap<i64, Temp>,
+    pub temps: FastMap<i64, Temp>,
     /// The machine values `let` names on the path being printed, innermost last.
     pub vars: Vec<(String, Value)>,
     /// The guards proved on the path being printed (a fact is checked once).
@@ -274,7 +325,7 @@ pub struct Cx<'a, 'b> {
     pub colds: Vec<Cold>,
     pub declared: &'a mut Vec<(String, FuncId)>,
     /// Direct references to host shim symbols declared in this function.
-    pub shim_refs: HashMap<String, ir::FuncRef>,
+    pub shim_refs: FastMap<String, ir::FuncRef>,
     /// The handlers' signature, for a dispatch.
     pub handler_sig: ir::SigRef,
     /// The path being printed, for keeping a hot handler free of calls.
@@ -539,6 +590,13 @@ impl<'a, 'b> Cx<'a, 'b> {
         let p = self.prog;
         Ok(match p.sym(items[0])? {
             "r" => {
+                if self.region.is_some()
+                    && let Some(r) = self.reg_index(items)
+                    && let Some(&v) = self.known.holds.get(&r)
+                {
+                    self.path.reads.push((items.to_vec(), v));
+                    return Ok(v);
+                }
                 let a = self.reg_addr(items)?;
                 let v = self.load(a, 0);
                 self.path.reads.push((items.to_vec(), v));
@@ -605,6 +663,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                 let index = self.reg_index(items);
                 let a = self.reg_addr(items)?;
                 self.store(w0, a, 0);
+                self.count(|c| &mut c.store);
                 self.path.wrote |= !self.path.replays(self.prog, w0);
                 if self.region.is_some() {
                     match index {

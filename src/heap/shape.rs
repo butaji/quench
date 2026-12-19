@@ -5,8 +5,15 @@
 //!
 //! A shape's keys are a prefix of a key list shared along the tree's first branch, so a lookup is a
 //! scan of one contiguous array of interned pointers.
+//!
+//! A shape is also the type of its fields and items: the kind each slot holds in every table of the
+//! shape (`Shape::kinds`), and the kind of every item of their array parts (`Shape::items`), fixed
+//! when the shape is made. A store of another kind moves the table to the shape that holds it
+//! (`Shapes::fit`, `Shapes::fit_item`), so code that relies on a shape's kinds stays right for every
+//! table that has the shape, and needs no check of the words it loads.
 
 use super::str::Str;
+use crate::value::{TAG_INT, TAG_MIN, Value};
 
 pub struct Shape {
     keys: *const Vec<*mut Str>,
@@ -14,6 +21,34 @@ pub struct Shape {
     /// The dictionary shape: string keys live in the table's hash part, nothing is cached.
     pub dict: bool,
     transitions: Vec<(*mut Str, *const Shape)>,
+    /// The kind of each slot (`KIND_*`), fixed for life.
+    pub kinds: [u64; MAX_FIELDS],
+    /// The kind of every array item (`KIND_NONE` while the tables have none), fixed for life.
+    pub items: u64,
+    /// The shapes that differ from this one in one kind: a slot's, or the items' (`ITEMS`).
+    variants: Vec<(u32, u64, *const Shape)>,
+}
+
+/// A slot's or the items' kind: every table of the shape holds there an integer, a float, a table,
+/// or any word; `KIND_NONE`, no item yet.
+pub const KIND_NONE: u64 = 0;
+pub const KIND_INT: u64 = 1;
+pub const KIND_FLOAT: u64 = 2;
+pub const KIND_ANY: u64 = 3;
+pub const KIND_TABLE: u64 = 4;
+
+/// The variant of a shape that differs in its items' kind (`Shape::variants`).
+const ITEMS: u32 = u32::MAX;
+
+/// The kind of the word `v`.
+#[inline(always)]
+pub fn kind_of(v: Value) -> u64 {
+    match v.tag() {
+        TAG_INT => KIND_INT,
+        crate::value::TAG_TABLE => KIND_TABLE,
+        t if t < TAG_MIN => KIND_FLOAT,
+        _ => KIND_ANY,
+    }
 }
 
 /// Fields a shaped table holds before it becomes a dictionary.
@@ -49,6 +84,26 @@ impl Shape {
         // SAFETY: permanent.
         unsafe { (*s).len as usize }
     }
+    /// Whether slot `i` of shape `s` may hold `v`.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`, and `i` be below its length.
+    #[inline(always)]
+    pub unsafe fn fits(s: *const Shape, i: usize, v: Value) -> bool {
+        // SAFETY: permanent; `i` below `MAX_FIELDS`.
+        let k = unsafe { (*s).kinds[i] };
+        k == KIND_ANY || k == kind_of(v)
+    }
+    /// Whether every item of a table of shape `s` may be `v`.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
+    #[inline(always)]
+    pub unsafe fn holds_item(s: *const Shape, v: Value) -> bool {
+        // SAFETY: permanent.
+        let k = unsafe { (*s).items };
+        k == KIND_ANY || k == kind_of(v)
+    }
 }
 
 /// The arena of shapes: the root (no fields), the dictionary shape and every transition made.
@@ -71,9 +126,9 @@ impl Shapes {
     pub fn new() -> Shapes {
         let mut s = Shapes { root: std::ptr::null(), dict: std::ptr::null(), string: std::ptr::null(), all: Vec::new(), lists: Vec::new() };
         let empty = s.list(Vec::new());
-        s.root = s.make(empty, 0, false);
-        s.dict = s.make(empty, 0, true);
-        s.string = s.make(empty, 0, false);
+        s.root = s.make(empty, 0, false, [KIND_ANY; MAX_FIELDS], KIND_NONE);
+        s.dict = s.make(empty, 0, true, [KIND_ANY; MAX_FIELDS], KIND_NONE);
+        s.string = s.make(empty, 0, false, [KIND_ANY; MAX_FIELDS], KIND_ANY);
         s
     }
     fn list(&mut self, v: Vec<*mut Str>) -> *mut Vec<*mut Str> {
@@ -81,8 +136,8 @@ impl Shapes {
         self.lists.push(p);
         p
     }
-    fn make(&mut self, keys: *const Vec<*mut Str>, len: u32, dict: bool) -> *const Shape {
-        let p = Box::into_raw(Box::new(Shape { keys, len, dict, transitions: Vec::new() }));
+    fn make(&mut self, keys: *const Vec<*mut Str>, len: u32, dict: bool, kinds: [u64; MAX_FIELDS], items: u64) -> *const Shape {
+        let p = Box::into_raw(Box::new(Shape { keys, len, dict, transitions: Vec::new(), kinds, items, variants: Vec::new() }));
         self.all.push(p);
         p
     }
@@ -95,14 +150,69 @@ impl Shapes {
         // SAFETY: permanent.
         unsafe { (*s).transitions.iter().find(|t| t.0 == key).map(|t| t.1) }
     }
-    /// The child of `s` adding `key` (made now if new); `key` becomes fixed.
+    /// The shape a table of shape `s` takes to hold `v` in slot `i`: `s`, or the one widening slot
+    /// `i` (made now if new).
+    ///
+    /// # Safety
+    /// `s` must point to a live, non-dictionary shape made by `Shapes`, and `i` be below its length.
+    pub unsafe fn fit(&mut self, s: *const Shape, i: usize, v: Value) -> *const Shape {
+        // SAFETY: as this function's contract.
+        if unsafe { Shape::fits(s, i, v) } { s } else { unsafe { self.variant(s, i as u32, KIND_ANY) } }
+    }
+    /// The shape a table of shape `s` takes to hold `v` as an array item, its array part `empty`
+    /// before: `s`, the one of `v`'s kind (no other item to hold), or the one of any items.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
+    pub unsafe fn fit_item(&mut self, s: *const Shape, empty: bool, v: Value) -> *const Shape {
+        // SAFETY: as this function's contract.
+        unsafe {
+            if Shape::holds_item(s, v) {
+                return s;
+            }
+            let k = if empty { kind_of(v) } else { KIND_ANY };
+            self.variant(s, ITEMS, k)
+        }
+    }
+    /// The shape of `s`'s keys and kinds, but items of kind `k`.
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`.
+    pub unsafe fn with_items(&mut self, s: *const Shape, k: u64) -> *const Shape {
+        // SAFETY: as this function's contract.
+        unsafe { if (*s).items == k { s } else { self.variant(s, ITEMS, k) } }
+    }
+    /// The shape of `s`'s keys and kinds, but kind `k` for slot `what` (or the items: `ITEMS`).
+    ///
+    /// # Safety
+    /// `s` must point to a live shape made by `Shapes`; `what` is below its length or `ITEMS`.
+    unsafe fn variant(&mut self, s: *const Shape, what: u32, k: u64) -> *const Shape {
+        // SAFETY: as this function's contract; shapes are permanent.
+        unsafe {
+            if let Some(&(_, _, w)) = (*s).variants.iter().find(|w| w.0 == what && w.1 == k) {
+                return w;
+            }
+            let (mut kinds, mut items) = ((*s).kinds, (*s).items);
+            if what == ITEMS {
+                items = k;
+            } else {
+                kinds[what as usize] = k;
+            }
+            let w = self.make((*s).keys, (*s).len, (*s).dict, kinds, items);
+            (*(s as *mut Shape)).variants.push((what, k, w));
+            w
+        }
+    }
+    /// The child of `s` adding `key` (made now if new, its slot of the kind of `v`), widened to
+    /// hold `v` there; `key` becomes fixed.
     ///
     /// # Safety
     /// `s` must point to a live shape made by `Shapes`, and `key` to a live string.
-    pub unsafe fn child(&mut self, s: *const Shape, key: *mut Str) -> *const Shape {
+    pub unsafe fn child(&mut self, s: *const Shape, key: *mut Str, v: Value) -> *const Shape {
         // SAFETY: `s` is a live shape, per this function's contract.
         if let Some(c) = unsafe { Self::existing(s, key) } {
-            return c;
+            // SAFETY: the child's new slot is the parent's length.
+            return unsafe { self.fit(c, Shape::len(s), v) };
         }
         // SAFETY: shapes, lists and shape keys are permanent and owned by the arena.
         unsafe {
@@ -116,7 +226,9 @@ impl Shapes {
                 v.push(key);
                 self.list(v)
             };
-            let c = self.make(keys, len + 1, false);
+            let mut kinds = (*s).kinds;
+            kinds[len as usize] = kind_of(v);
+            let c = self.make(keys, len + 1, false, kinds, (*s).items);
             (*(s as *mut Shape)).transitions.push((key, c));
             c
         }

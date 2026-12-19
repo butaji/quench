@@ -62,17 +62,13 @@ pub fn table(vm: &mut Vm) -> Value {
     vm.table()
 }
 
-/// A table of `items` from 1 (raw sets on a fresh table cannot fail). An item that extends the
-/// array part the table was made with is appended; a nil, or any other, is a set, so a hole stays a
-/// hole ({nil, 2} has 2 at key 2).
+/// A table of `items` from 1, by raw integer-key sets (a hole stays a hole: {nil, 2} has 2 at key 2).
 pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     let t = vm.table_with(items.len(), 0);
+    // SAFETY: `t` is the table made above, and nothing collects until it is returned.
+    let table = unsafe { &mut *t.as_ptr::<Table>() };
     for (i, &v) in items.iter().enumerate() {
-        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
-        let table = unsafe { &mut *t.as_ptr::<Table>() };
-        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
-            let _ = vm.set(t, Value::int(FIRST + i as i64), v);
-        }
+        table.set_int(&mut vm.heap, FIRST + i as i64, v);
     }
     t
 }
@@ -100,11 +96,12 @@ pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
     raw_item(vm, c, FIRST)
 }
 
-/// Stores into a cell: a non-nil value into the array part in place, else a raw set (a nil may end
-/// the array part, which only the set does).
+/// Stores into a cell: a raw integer-key set on the table.
 #[inline(always)]
 pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
-    if !v.is_nil() && c.is(TAG_TABLE) && unsafe { &mut *c.as_ptr::<Table>() }.set_arr((FIRST - 1) as usize, v) {
+    if c.is(TAG_TABLE) {
+        // SAFETY: a table value references a live table.
+        unsafe { &mut *c.as_ptr::<Table>() }.set_int(&mut vm.heap, FIRST, v);
         return;
     }
     let _ = vm.set(c, Value::int(FIRST), v);
@@ -120,12 +117,10 @@ pub fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
 pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
     let t = vm.table_with(caps.len() + 1, 0);
     let items = std::iter::once(Value::int(id as i64)).chain(caps.iter().copied());
+    // SAFETY: `t` is the table made above, and nothing collects until it is returned.
+    let table = unsafe { &mut *t.as_ptr::<Table>() };
     for (i, v) in items.enumerate() {
-        // SAFETY: `t` is the table made above, and nothing collects until it is returned.
-        let table = unsafe { &mut *t.as_ptr::<Table>() };
-        if v.is_nil() || table.arr().len() != i || !table.try_push_item(v) {
-            let _ = vm.set(t, Value::int(CLOSURE_ID + i as i64), v);
-        }
+        table.set_int(&mut vm.heap, CLOSURE_ID + i as i64, v);
     }
     vm.set_metatable(t, meta);
     t

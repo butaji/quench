@@ -15,7 +15,7 @@
 use super::Heap;
 use super::arena::Arena;
 use super::hash::Hash;
-use super::shape::{MAX_FIELDS, NO_SLOT, Shape};
+use super::shape::{MAX_FIELDS, NO_SLOT, Shape, Shapes};
 use super::str::Str;
 use crate::value::{TAG_INT, TAG_STR, Value};
 use crate::vm::depend::Dep;
@@ -195,15 +195,6 @@ impl Table {
         // SAFETY: as the contract.
         unsafe { *self.slots.add(i) }
     }
-    /// Stores field slot `i`.
-    ///
-    /// # Safety
-    /// `i` is a slot of the table's shape.
-    #[inline(always)]
-    pub unsafe fn set_slot(&mut self, i: usize, v: Value) {
-        // SAFETY: as the contract.
-        unsafe { *self.slots.add(i) = v }
-    }
     /// Stores hash entry `e`'s value (an index of the hash part's entries).
     #[inline(always)]
     pub fn set_entry(&mut self, e: usize, v: Value) {
@@ -232,30 +223,24 @@ impl Table {
         // SAFETY: a table's shape is permanent and live.
         unsafe { Shape::len(self.shape) < self.slot_cap as usize }
     }
-    /// Appends `v` to the array part when it fits without growing and the hash part is empty
-    /// (nothing to move after it); returns whether it did.
-    #[inline(always)]
-    pub fn try_push_item(&mut self, v: Value) -> bool {
-        let len = self.arr_len as usize;
-        if len == self.arr_cap as usize || !self.hash.is_empty() {
-            return false;
-        }
-        // SAFETY: below the capacity.
-        unsafe { self.arr.add(len).write(v) };
-        self.arr_len += 1;
-        true
-    }
     /// The array part.
     #[inline(always)]
     pub fn arr(&self) -> &[Value] {
         // SAFETY: the array buffer holds `arr_len` initialized values.
         unsafe { std::slice::from_raw_parts(self.arr, self.arr_len as usize) }
     }
-    /// Stores `v` at array item `at` (0-based) when the array part has one; whether it did.
+    /// Stores `v` at array item `at` (0-based) when the array part has one; whether it did. The
+    /// table takes the shape whose items may be `v`, unless `v` is nil past the last item, which
+    /// the caller then drops from the array part.
     #[inline(always)]
-    pub fn set_arr(&mut self, at: usize, v: Value) -> bool {
-        if at >= self.arr_len as usize {
+    fn set_arr(&mut self, shapes: &mut Shapes, at: usize, v: Value) -> bool {
+        let n = self.arr_len as usize;
+        if at >= n {
             return false;
+        }
+        if !(v.is_nil() && at + 1 == n) {
+            // SAFETY: a table's shape is permanent and live.
+            self.shape = unsafe { shapes.fit_item(self.shape, false, v) };
         }
         // SAFETY: below the array part's length.
         unsafe { *self.arr.add(at) = v };
@@ -324,7 +309,9 @@ impl Table {
             // SAFETY: a table's shape is permanent and live.
             let s = unsafe { Shape::find(self.shape, k) };
             if s != NO_SLOT {
+                // A rebinding replaces a function by a function: the slot's kind holds it.
                 // SAFETY: a slot of the shape.
+                debug_assert!(unsafe { Shape::fits(self.shape, s as usize, v) });
                 unsafe { *self.slots.add(s as usize) = v };
             }
         }
@@ -370,13 +357,13 @@ impl Table {
     pub fn set_int(&mut self, heap: &mut Heap, i: i64, v: Value) {
         let n = self.arr_len as usize;
         let at = (i as usize).wrapping_sub(1);
-        if self.set_arr(at, v) {
+        if self.set_arr(&mut heap.shapes, at, v) {
             if v.is_nil() && at + 1 == n {
                 let kept = self.arr().iter().rposition(|x| !x.is_nil()).map_or(0, |j| j + 1);
                 self.arr_len = kept as u32;
             }
         } else if at == n && !v.is_nil() {
-            self.push(&mut heap.arena, v);
+            self.push(heap, v);
         } else if Value::int_fits(i) {
             self.hash.set(&mut heap.arena, Value::int(i), v);
         } else {
@@ -384,8 +371,8 @@ impl Table {
         }
     }
     /// Appends `v` to the array part, then moves the keys that follow it out of the hash part.
-    fn push(&mut self, arena: &mut Arena, v: Value) {
-        self.push_item(arena, v);
+    fn push(&mut self, heap: &mut Heap, v: Value) {
+        self.push_item(heap, v);
         while !self.hash.is_empty() {
             let k = Value::int(i64::from(self.arr_len) + 1);
             let Some(e) = self.hash.find(k) else { break };
@@ -393,10 +380,14 @@ impl Table {
             if moved.is_nil() {
                 break;
             }
-            self.push_item(arena, moved);
+            self.push_item(heap, moved);
         }
     }
-    fn push_item(&mut self, arena: &mut Arena, v: Value) {
+    /// Appends the item `v`: the table takes the shape whose items may be `v`.
+    fn push_item(&mut self, heap: &mut Heap, v: Value) {
+        // SAFETY: a table's shape is permanent and live.
+        self.shape = unsafe { heap.shapes.fit_item(self.shape, self.arr_len == 0, v) };
+        let arena = &mut heap.arena;
         let len = self.arr_len as usize;
         if len == self.arr_cap as usize {
             let (p, cap) = self.regrow(arena, self.arr, len, len, len + 1);
@@ -419,17 +410,22 @@ impl Table {
         // SAFETY: a table's shape is permanent and live.
         let slot = unsafe { Shape::find(self.shape, k) };
         if slot != NO_SLOT {
-            // SAFETY: a slot of the shape.
-            unsafe { *self.slots.add(slot as usize) = v };
+            // SAFETY: a slot of the shape; the shape that holds `v` there keeps its keys.
+            unsafe {
+                self.shape = heap.shapes.fit(self.shape, slot as usize, v);
+                *self.slots.add(slot as usize) = v;
+            }
             return;
         }
         if v.is_nil() {
             return;
         }
         // SAFETY: a table's shape and the key `k` are live, permanent pointers.
+        let len = unsafe { Shape::len(self.shape) };
         let next = match grow {
-            Grow::Create if unsafe { Shape::len(self.shape) } < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k) }),
-            _ => unsafe { super::shape::Shapes::existing(self.shape, k) },
+            Grow::Create if len < MAX_FIELDS => Some(unsafe { heap.shapes.child(self.shape, k, v) }),
+            // SAFETY: the child's new slot is the parent's length.
+            _ => unsafe { super::shape::Shapes::existing(self.shape, k) }.map(|c| unsafe { heap.shapes.fit(c, len, v) }),
         };
         match next {
             Some(s) => {
@@ -451,7 +447,8 @@ impl Table {
         }
         self.free_values(&mut heap.arena, self.slots, self.slot_cap as usize);
         (self.slots, self.slot_cap) = (values(&mut heap.arena, 0), 0);
-        self.shape = heap.shapes.dict;
+        // SAFETY: shapes are permanent; the dictionary keeps the array part and its items' kind.
+        self.shape = unsafe { heap.shapes.with_items(heap.shapes.dict, (*self.shape).items) };
     }
     /// Raw set of a normalized, non-nil, non-NaN key.
     pub fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {

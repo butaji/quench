@@ -14,7 +14,7 @@ pub mod shape;
 pub mod str;
 pub mod table;
 
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 use arena::Arena;
 use func::{BigInt, Func, UpVal};
@@ -36,7 +36,7 @@ pub struct Heap {
     pub tables: ObjList<Table>,
     pub funcs: ObjList<Func>,
     pub upvals: ObjList<UpVal>,
-    pub bigints: HashMap<i64, *mut BigInt>,
+    pub bigints: FastMap<i64, *mut BigInt>,
     /// Every loaded prototype, nested ones too: each is freed by the sweep once unmarked.
     pub funs: Vec<*mut Fun>,
     /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
@@ -65,7 +65,7 @@ impl Heap {
             tables: ObjList::new(),
             funcs: ObjList::new(),
             upvals: ObjList::new(),
-            bigints: HashMap::new(),
+            bigints: FastMap::default(),
             funs: Vec::new(),
             allocs: 0,
             threshold: GC_MIN,
@@ -77,7 +77,16 @@ impl Heap {
     }
     #[inline]
     pub fn gc_due(&self) -> bool {
-        self.arena.bytes > self.threshold
+        self.accounted() > self.threshold
+    }
+    /// The bytes the heap accounts for: its objects, and the machine code of the regions alive (which
+    /// their owning prototypes free, `vm::clif`).
+    #[inline]
+    pub fn accounted(&self) -> usize {
+        #[cfg(feature = "clif")]
+        return self.arena.bytes + crate::clif::region::code_bytes();
+        #[cfg(not(feature = "clif"))]
+        return self.arena.bytes;
     }
     pub fn str(&mut self, b: &[u8]) -> *mut Str {
         let (s, new) = self.strs.intern(&mut self.arena, b);

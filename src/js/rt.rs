@@ -74,7 +74,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-str-replace-once", js_str_replace_once), ("js-str-replace-all", js_str_replace_all),
     ("js-str-split", js_str_split),
     ("js-re-parse", js_re_parse), ("js-re-prop-match", js_re_prop_match),
-    ("js-re-exec-fast", super::re_fast::js_re_exec_fast),
+    ("js-re-exec-fast", super::re_fast_api::js_re_exec_fast),
+    ("js-re-replace-fast", super::re_fast_api::js_re_replace_fast),
 ];
 
 pub fn open(vm: &mut Vm) {
@@ -161,7 +162,7 @@ fn normalize_exp(raw: String) -> String {
     raw
 }
 
-fn format_js_num(f: f64) -> String {
+pub(super) fn format_js_num(f: f64) -> String {
     if f.is_nan() { return "NaN".into(); }
     if f.is_infinite() { return if f.is_sign_positive() { "Infinity" } else { "-Infinity" }.into(); }
     if f == 0.0 { return "0".into(); }

@@ -24,7 +24,7 @@ pub type RustLaw = (&'static str, fn());
 /// The law modules, by the prefix their laws are named with.
 const MODULES: &[(&str, &[RustLaw])] = &[
     ("mix", ql::qc::mix::tests::LAWS),
-    ("cost", ql::qc::mix::lua_cost::LAWS),
+    ("jones", ql::qc::mix::lua_cost::LAWS),
     ("algebra", ql::qc::algebra::tests::LAWS),
     ("state", ql::qc::algebra::state_tests::LAWS),
     ("axioms", ql::qc::algebra::axiom_tests::LAWS),
@@ -32,6 +32,7 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("lua-mix", ql::qc::mix::lua_tests::LAWS),
     ("differential", ql::qc::mix::differential::LAWS),
     ("emit", ql::qc::emit_tests::LAWS),
+    ("jones", ql::qc::mix::jones::LAWS),
 ];
 
 /// Where the Lua conformance programs and their expected output are, under the crate root.

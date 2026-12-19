@@ -4,22 +4,24 @@
 //! static (its pc a constant; its instruction fields and fixed words read at compile time). A
 //! dispatch to another cell of the region is a jump; anything else is the tail call it always was.
 //!
-//! The cold handlers and `_full` copies of a region do not depend on their cell's address, so
-//! one copy of each serves every cell of its op, in every region: they are compiled once, into
-//! the module all regions share.
+//! A region and the cold handlers it names are compiled into a module of their own, owned by the
+//! function whose cells the region runs: freeing the function frees the code (`Code`).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use crate::hash::{FastMap, FastSet};
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{Block, InstBuilder, JumpTableData, TrapCode, types};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_codegen::binemit::Reloc;
-use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
+use cranelift_jit::{ArenaMemoryProvider, BranchProtection, JITMemoryKind, JITMemoryProvider, JITModule};
+use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget, ModuleResult};
 
 use crate::block::Ref;
 use crate::clif::R;
+pub use crate::clif::cx::Census;
 use crate::clif::cx::{Cx, Env, Known, Path, Region, Versions, revertible};
 use crate::clif::host::Host;
 use crate::clif::live::analyze;
@@ -36,18 +38,87 @@ pub struct RegionCell {
     pub image: Box<[u64]>,
 }
 
-/// What every region shares: the module their code lives in (for the process's lifetime, since
-/// the cells that call it do), the cold functions defined in it, and the regions made.
-struct Shared {
-    jit: Jit,
-    defined: HashSet<String>,
-    regions: usize,
+/// The machine code of one region: its entry, and the module whose memory holds the region and
+/// every cold handler it names. The code belongs to the function whose cells it runs (the owner
+/// keeps the `Code` while the function lives, `vm::clif`); dropping it frees the memory.
+pub struct Code {
+    entry: usize,
+    module: Option<JITModule>,
 }
 
-static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+impl Code {
+    /// The region's entry: a handler of the tail convention, taking any cell of the region as its pc.
+    pub fn entry(&self) -> usize {
+        self.entry
+    }
+}
 
-/// The address range reserved for region code (pages are committed as it fills).
-const REGION_CODE: usize = 1 << 30;
+impl Drop for Code {
+    fn drop(&mut self) {
+        if let Some(module) = self.module.take() {
+            // SAFETY: the owner drops the code only when no cell of the region is reachable: its
+            // function is freed, or its region was never placed in any cell.
+            unsafe { module.free_memory() };
+        }
+    }
+}
+
+/// The bytes of machine code the regions made so far hold now, and in all (`code_bytes`).
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static MADE: AtomicUsize = AtomicUsize::new(0);
+
+/// The machine code bytes held by the regions that are alive (what the heap accounts for them).
+pub fn code_bytes() -> usize {
+    LIVE.load(Ordering::Relaxed)
+}
+
+/// The machine code bytes all regions have made, freed or not.
+pub fn code_bytes_made() -> usize {
+    MADE.load(Ordering::Relaxed)
+}
+
+/// What every region made so far still checks and stores (`Census`).
+static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0 });
+
+/// The census of the regions made so far, as `vm::clif::settle` leaves them.
+pub fn census() -> Census {
+    *CENSUS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The address range reserved for one region's code (pages are committed as the code fills it).
+const REGION_CODE: usize = 1 << 26;
+
+/// A region's memory provider: the arena of `REGION_CODE` bytes, counting what it hands out. The
+/// bytes are live while the provider is: a compile that fails drops it, and they go with it.
+struct Counted {
+    arena: ArenaMemoryProvider,
+    bytes: usize,
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+impl JITMemoryProvider for Counted {
+    fn allocate(&mut self, size: usize, align: u64, kind: JITMemoryKind) -> io::Result<*mut u8> {
+        let p = self.arena.allocate(size, align, kind)?;
+        self.bytes += size;
+        LIVE.fetch_add(size, Ordering::Relaxed);
+        MADE.fetch_add(size, Ordering::Relaxed);
+        Ok(p)
+    }
+
+    unsafe fn free_memory(&mut self) {
+        // SAFETY: as the trait's contract; the arena is freed by its owner only.
+        unsafe { self.arena.free_memory() }
+    }
+
+    fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()> {
+        self.arena.finalize(branch_protection)
+    }
+}
 
 /// A function still to print: a cold handler of a cell, with the cell's op and layout.
 struct Work {
@@ -57,64 +128,60 @@ struct Work {
     cell: Cell,
 }
 
-/// Prints the cells of one function as a region and returns the address of its entry (a handler
-/// of the tail convention, taking any cell of the region as its pc). `cells` are the function's
-/// cells in order. A failure leaves the shared module as it was for the cold functions already
-/// defined, which nothing refers to unless their region finished.
-pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
-    let mut guard = SHARED.lock().map_err(|_| "the region module is poisoned".to_string())?;
-    if guard.is_none() {
-        // One reserved range for all region code: the regions and cold handlers refer to each other
-        // pc-relative (32-bit), so they must stay within 2 GB of each other.
-        let arena = cranelift_jit::ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
-        *guard = Some(Shared { jit: Jit::new(Some(Box::new(arena)), host)?, defined: HashSet::new(), regions: 0 });
-    }
-    let shared = guard.as_mut().ok_or("no region module")?;
-    let made = compile_in(shared, host, prog, cells);
-    if made.is_err() {
-        // A failure can leave a function half printed in the context: the next region starts clean.
-        shared.jit.module.clear_context(&mut shared.jit.ctx);
-        shared.jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    }
-    made
+/// Prints the cells of one function as a region and returns its code, owned by the caller (the
+/// function's record in `vm::clif`). The region and the cold handlers it names are compiled into a
+/// module of their own, so freeing the code frees exactly what the region needs. `cells` are the
+/// function's cells in order.
+pub fn compile_region(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Code> {
+    let arena = ArenaMemoryProvider::new_with_size(REGION_CODE).map_err(|e| format!("region code: {e}"))?;
+    let mut jit = Jit::new(Some(Box::new(Counted { arena, bytes: 0 })), host)?;
+    let entry = compile_in(&mut jit, host, prog, cells)?;
+    // The compile's own state (contexts, the function builder's buffers) goes with this call; the
+    // module keeps the declarations its code's relocations name.
+    let Jit { module, .. } = jit;
+    Ok(Code { entry, module: Some(module) })
 }
 
-/// Prints and compiles one region into the shared module (`compile_region`).
-fn compile_in(shared: &mut Shared, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
-    let name = format!("region{}", shared.regions);
-    shared.regions += 1;
-    let entry = shared.jit.declare(&name)?;
+/// Prints and compiles one region into `jit`: returns the region's entry.
+fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) -> R<usize> {
+    let name = "region0".to_string();
+    let entry = jit.declare(&name)?;
     // Cells running the interpreter's handlers enter the region through a stub that moves the
     // arguments from their registers into the tail convention's; the region tests a cell's word
     // against the stub, the word it places.
     let gate = match host.bridge {
-        Some(_) => Some(shared.jit.declare(&format!("{name}_in"))?),
+        Some(_) => Some(jit.declare(&format!("{name}_in"))?),
         None => None,
     };
     let mut declared: Declared = vec![(name.clone(), entry)];
-    shared.jit.module.clear_context(&mut shared.jit.ctx);
-    shared.jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    let mut work = build(&mut shared.jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
-    shared.jit.module.define_function(entry, &mut shared.jit.ctx).map_err(|e| format!("region: {e}"))?;
-    shared.jit.module.clear_context(&mut shared.jit.ctx);
+    jit.module.clear_context(&mut jit.ctx);
+    jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
+    let (mut work, made) = build(jit, host, prog, cells, &mut declared, gate.unwrap_or(entry))?;
+    jit.module.define_function(entry, &mut jit.ctx).map_err(|e| format!("region: {e}"))?;
+    jit.module.clear_context(&mut jit.ctx);
     if let Some(g) = gate {
-        define_gate(&mut shared.jit.module, g, entry)?;
+        define_gate(&mut jit.module, g, entry)?;
     }
+    // Each cold handler is printed once per region: the cells of the region share it.
+    let mut defined = FastSet::default();
     while let Some(w) = work.pop() {
-        if shared.defined.contains(&w.name) {
+        if defined.contains(&w.name) {
             continue;
         }
         let piece = Piece { op: &w.op, name: &w.name, body: &w.body, cell: &w.cell };
-        let more = shared.jit.function(host, prog, piece, &mut declared)?;
-        shared.defined.insert(w.name);
+        let more = jit.function(host, prog, piece, &mut declared)?;
+        defined.insert(w.name);
         work.extend(more.into_iter().map(|(name, body)| Work { name, body, op: w.op.clone(), cell: w.cell }));
     }
-    shared.jit.module.finalize_definitions().map_err(|e| e.to_string())?;
-    Ok(shared.jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
+    jit.module.finalize_definitions().map_err(|e| e.to_string())?;
+    let mut all = CENSUS.lock().unwrap_or_else(|e| e.into_inner());
+    *all = *all + made;
+    Ok(jit.module.get_finalized_function(gate.unwrap_or(entry)) as usize)
 }
 
 /// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
 /// `mov rdi, r12; mov rsi, r13; mov rdx, r14; movabs rax, entry; jmp rax` (x86-64).
+#[cfg(target_arch = "x86_64")]
 fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
     const MOVES: [u8; 9] = [0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2];
     let mut bytes = MOVES.to_vec();
@@ -127,11 +194,34 @@ fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncI
     Ok(())
 }
 
+/// Defines `gate` as the region `entry`'s entry from a cell of the interpreter's handlers:
+/// moves `(vm, pc, base)` from `rust-preserve-none` (`x20..x22`) into Cranelift `tail` (`x2..x4`).
+#[cfg(target_arch = "aarch64")]
+fn define_gate(module: &mut cranelift_jit::JITModule, gate: FuncId, entry: FuncId) -> R<()> {
+    const INSNS: [u32; 6] = [
+        0xaa14_03e2, // mov x2, x20
+        0xaa15_03e3, // mov x3, x21
+        0xaa16_03e4, // mov x4, x22
+        0x5800_0070, // ldr x16, .+12 (offset 12 + 12 = 24)
+        0xd61f_0200, // br x16
+        0xd503_201f, // nop (aligns literal to 8 bytes at offset 24)
+    ];
+    let mut bytes = Vec::with_capacity(32);
+    for w in INSNS {
+        bytes.extend_from_slice(&w.to_le_bytes());
+    }
+    let at = bytes.len() as u32;
+    bytes.extend_from_slice(&[0u8; 8]);
+    let reloc = ModuleReloc { offset: at, kind: Reloc::Abs8, name: ModuleRelocTarget::from(entry), addend: 0 };
+    module.define_function_bytes(gate, 16, &bytes, &[reloc]).map_err(|e| format!("region gate: {e}"))?;
+    Ok(())
+}
+
 /// Prints the region's function into the module's context (the caller defines it): the switch,
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<Vec<Work>> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<(Vec<Work>, Census)> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -145,7 +235,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // index; a pc outside the table, or not a cell's start, traps.
     let first = cells.iter().map(|c| c.addr).min().ok_or("a region without cells")?;
     let last = cells.iter().map(|c| c.addr).max().ok_or("a region without cells")?;
-    let own: HashMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
+    let own: FastMap<u64, Block> = cells.iter().map(|c| (c.addr as u64, b.create_block())).collect();
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
@@ -168,6 +258,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.ins().trap(TrapCode::unwrap_user(1));
 
     let versions = RefCell::new(Versions::default());
+    let census = std::cell::Cell::new(Census::default());
     {
         let mut v = versions.borrow_mut();
         for c in cells {
@@ -180,9 +271,9 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             v.pending.push((addr, Env::new(), own[&addr]));
         }
     }
-    let by_addr: HashMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
+    let by_addr: FastMap<u64, &RegionCell> = cells.iter().map(|c| (c.addr as u64, c)).collect();
     let mut work = Vec::new();
-    let mut shim_refs = HashMap::new();
+    let mut shim_refs = FastMap::default();
     loop {
         let Some((addr, known, block)) = versions.borrow_mut().pending.pop() else { break };
         let c = by_addr[&addr];
@@ -204,7 +295,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             pc: static_pc,
             base,
             slot: None,
-            temps: HashMap::new(),
+            temps: FastMap::default(),
             vars: Vec::new(),
             proved: Vec::new(),
             module: &mut jit.module,
@@ -215,7 +306,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             path: Path { restart: Some(body.clone()), ..Path::default() },
             tail: true,
             fields: Vec::new(),
-            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live }),
+            region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
             known: Known { env: known, ..Known::default() },
         };
         let flow = cx.seq(&body, false)?;
@@ -230,5 +321,5 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     b.seal_all_blocks();
     let target = jit.module.target_config();
     b.finalize(target);
-    Ok(work)
+    Ok((work, census.get()))
 }
