@@ -111,7 +111,7 @@ The `release` profile (`lto = "fat"`, `codegen-units = 1`) takes 80 to 100 s per
 
 Bench scripts find binaries under `CARGO_TARGET_DIR` when it is set, else under cargo's target directory (`cargo metadata`), as `<target>/<triple>/<profile>/<name>`. `QX=PATH` overrides the engine a script runs.
 
-The Test262 runner needs a checkout of tc39/test262: `target/x86_64-unknown-linux-musl/release-thin/test262 --root DIR`, or `TEST262_ROOT=DIR` in the environment.
+The Test262 runner needs a checkout of tc39/test262: `qx test262 --root DIR`, or `TEST262_ROOT=DIR` in the environment.
 
 Choose an execution tier with a flag. Every mode must print the same output:
 

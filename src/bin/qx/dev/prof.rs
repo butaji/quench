@@ -7,7 +7,7 @@
 use ql::hash::FastMap;
 use std::process::{Command, Stdio};
 
-use super::build::{self, ENGINE, cargo, engine_in, target_of_self};
+use super::build::{self, ENGINE, cargo, engine_in, target_dir};
 use super::valgrind::by_function;
 
 /// The profile and target directory of the counting build, beside the main target directory.
@@ -62,10 +62,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
         return Err("usage: qx prof FILE.lua [args]".into());
     }
-    let (target, _) = target_of_self()?;
-    let dir = target.join(COUNTING_DIR);
+    let dir = target_dir()?.join(COUNTING_DIR);
     build::run(cargo(COUNTING_PROFILE, &dir, &["prof"], false))?;
-    let counting = Command::new(engine_in(&dir, COUNTING_PROFILE)?).args(args).stdout(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let counting = Command::new(engine_in(&dir, COUNTING_PROFILE)).args(args).stdout(Stdio::null()).output().map_err(|e| e.to_string())?;
     let (counted, noise) = counts(&String::from_utf8_lossy(&counting.stderr));
     noise.iter().for_each(|l| eprintln!("{l}"));
     let engine = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(ENGINE);

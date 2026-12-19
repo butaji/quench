@@ -6,8 +6,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/lib.sh"
-if [[ -z ${QX:-} ]]; then bench_build --bin quench-exp || exit 2; fi
-qx=${QX:-$(bench_bin quench-exp)}
+qx=${QX:-$(bench_bin quench-exp)} || exit 2
 N1=${N1:-1000}
 N2=${N2:-21000}
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }

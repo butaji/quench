@@ -5,8 +5,6 @@ use crate::vm::Vm;
 
 /// The page the ELF segments are aligned to.
 pub const PAGE: usize = 1 << 12;
-/// The image's program header table, mapped read-only (the kernel reports it as `AT_PHDR`).
-pub const QPHDR_BASE: usize = 0x0_8000_0000;
 /// `.qcode`: native code, read and execute.
 pub const QCODE_BASE: usize = 0x1_0000_0000;
 /// `.qdata`: the startup heap, read and write, private.

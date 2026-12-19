@@ -7,7 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 bin=${CAWFY:-/tmp/c-awfy}
 src=$here/c-awfy
 [[ $bin -nt $src/harness.cpp ]] || g++ -O2 -std=c++17 -I"$src" "$src"/harness.cpp "$src"/deltablue.cpp "$src"/richards.cpp "$src"/memory/*.cpp -o "$bin" || exit 2
-rss=$here/../target/x86_64-unknown-linux-musl/release/qx
+source "$here/lib.sh"
+rss=$(bench_bin qx) || exit 2
 # Class name : Lua file (inner iterations come from the Lua file's default).
 pairs=(Bounce:bounce CD:cd DeltaBlue:deltablue Havlak:havlak Json:json List:list Mandelbrot:mandelbrot
        NBody:nbody Permute:permute Queens:queens Richards:richards Sieve:sieve Storage:storage Towers:towers)

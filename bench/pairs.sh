@@ -12,8 +12,9 @@ root=$(cd "$here/.." && pwd)
 source "$here/lib.sh"
 out=${1:-$here/pairs.txt}
 
-cargo build -q --profile dev-fast --target-dir "$root/target/prof" -p qx --bin quench-exp --features qx/prof || exit 2
-engine=$root/target/prof/$bench_triple/dev-fast/quench-exp
+bench_profile=dev-fast
+export CARGO_TARGET_DIR=$root/target/prof
+engine=$(bench_bin quench-exp --features qx/prof) || exit 2
 
 # The sizes of each benchmark: bench/measure.sh's AWFY runs and check.sh's default.
 declare -A sizes=(

@@ -16,36 +16,21 @@ pub const ENGINE: &str = "quench-exp";
 /// distribution and official numbers only.
 pub const LOOP_PROFILE: &str = "release-thin";
 
-/// The target directory (and optional triple) of the running `qx`:
-/// handles both `target/<triple>/<profile>/qx` and `target/<profile>/qx`.
-pub fn target_of_self() -> Result<(PathBuf, Option<String>), String> {
+/// The target directory of the running `qx`, `target/<profile>/qx` under it: the one directory every
+/// build of the crate writes to (the host target; cargo puts no triple in its path).
+pub fn target_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dirs: Vec<_> = exe.ancestors().skip(1).take(3).collect();
-    if dirs.len() == 3 && dirs[2].file_name().is_some_and(|n| n == "target") {
-        return Ok((dirs[2].to_path_buf(), Some(dirs[1].file_name().unwrap_or_default().to_string_lossy().into_owned())));
-    }
-    if dirs.len() >= 2 && dirs[1].file_name().is_some_and(|n| n == "target") {
-        return Ok((dirs[1].to_path_buf(), None));
-    }
-    Err("qx is not under target/[<triple>/]<profile>".into())
+    exe.ancestors().find(|a| a.file_name().is_some_and(|n| n == "target")).map(Path::to_path_buf).ok_or_else(|| "qx is not under target/<profile>".into())
 }
 
 /// Where `cargo build --profile PROFILE --target-dir DIR` puts `ENGINE`.
-pub fn engine_in(dir: &Path, profile: &str) -> Result<PathBuf, String> {
-    let (_, triple) = target_of_self()?;
-    Ok(match triple {
-        Some(t) => dir.join(t).join(profile).join(ENGINE),
-        None => dir.join(profile).join(ENGINE),
-    })
+pub fn engine_in(dir: &Path, profile: &str) -> PathBuf {
+    dir.join(profile).join(ENGINE)
 }
 
 /// The `qx` the loop builds: `LOOP_PROFILE`'s, in the target directory of the running `qx`.
 pub fn loop_qx() -> Result<PathBuf, String> {
-    let (target, triple) = target_of_self()?;
-    Ok(match triple {
-        Some(t) => target.join(t).join(LOOP_PROFILE).join("qx"),
-        None => target.join(LOOP_PROFILE).join("qx"),
-    })
+    Ok(target_dir()?.join(LOOP_PROFILE).join("qx"))
 }
 
 /// Builds `ENGINE` (and `qx` with `with_qx`) under `profile` into `dir`, with `features`.
@@ -66,15 +51,14 @@ pub fn cargo(profile: &str, dir: &Path, features: &[&str], with_qx: bool) -> Com
 
 /// Rebuilds `qx` and the bootstrap under `LOOP_PROFILE`, in the target directory of the running `qx`.
 pub fn rebuild_self() -> Result<(), String> {
-    let (target, _) = target_of_self()?;
-    run(cargo(LOOP_PROFILE, &target, &[], true))
+    run(cargo(LOOP_PROFILE, &target_dir()?, &[], true))
 }
 
 /// Builds the bootstrap under `LOOP_PROFILE` (only it, not `qx`), and returns its path.
 pub fn build_engine() -> Result<PathBuf, String> {
-    let (target, _) = target_of_self()?;
+    let target = target_dir()?;
     run(cargo(LOOP_PROFILE, &target, &[], false))?;
-    engine_in(&target, LOOP_PROFILE)
+    Ok(engine_in(&target, LOOP_PROFILE))
 }
 
 /// Runs a build to completion, showing its errors.
