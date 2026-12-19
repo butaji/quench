@@ -61,6 +61,8 @@ opt-level = 1
 lto = false
 incremental = true
 debug-assertions = true
+# Symbols only, as release-thin: `qx prof` reads callgrind's function names, not line tables.
+debug = 0
 # The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
 overflow-checks = false
 
@@ -73,3 +75,6 @@ inherits = "release"
 lto = "off"
 codegen-units = 256
 incremental = true
+# No debuginfo (inherited `debug = 1` from release): callgrind and `qx prof` attribute costs by
+# symbol, the ELF symbol table stays, and nothing reads line tables. Halves the target after a test run.
+debug = 0
