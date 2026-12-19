@@ -2141,44 +2141,14 @@
                 (cb (es-require-fn (es-arg args 1) "Object.groupBy"))
                 (out (es-obj-new-proto ES-NULL)))
             (es-obj-group-by-loop items cb 0 (es-arr-len items) out))) 2)
-      (es-def-method ObjectCtor "isFrozen"
-        (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (not (es-object-or-fn? o))
-                #t
-                (if (not (rawequal (rawget o ES-EXT-KEY) #f))
-                    #f
-                    (let ((ks (es-own-keys o #t #t)))
-                      (es-check-integrity-loop o ks 0 (es-arr-len ks) #t)))))) 1)
-      (es-def-method ObjectCtor "isSealed"
-        (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (not (es-object-or-fn? o))
-                #t
-                (if (not (rawequal (rawget o ES-EXT-KEY) #f))
-                    #f
-                    (let ((ks (es-own-keys o #t #t)))
-                      (es-check-integrity-loop o ks 0 (es-arr-len ks) #f)))))) 1)
+      (es-def-method ObjectCtor "isFrozen" (fn (this args) (es-test-integrity (es-arg args 0) #t)) 1)
+      (es-def-method ObjectCtor "isSealed" (fn (this args) (es-test-integrity (es-arg args 0) #f)) 1)
       (es-def-method ObjectCtor "preventExtensions"
         (fn (this args) (let ((o (es-arg args 0))) (es-proxy-prevent-ext o #t) o)) 1)
       (es-def-method ObjectCtor "isExtensible"
         (fn (this args) (es-proxy-is-ext (es-arg args 0))) 1)
-      (es-def-method ObjectCtor "freeze"
-        (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (es-object-or-fn? o)
-                (do (rawset o ES-EXT-KEY #f)
-                    (let ((ks (es-own-keys o #t #t)))
-                      (es-set-integrity-loop o ks 0 (es-arr-len ks) #t))))
-            o)) 1)
-      (es-def-method ObjectCtor "seal"
-        (fn (this args)
-          (let ((o (es-arg args 0)))
-            (if (es-object-or-fn? o)
-                (do (rawset o ES-EXT-KEY #f)
-                    (let ((ks (es-own-keys o #t #t)))
-                      (es-set-integrity-loop o ks 0 (es-arr-len ks) #f))))
-            o)) 1))
+      (es-def-method ObjectCtor "freeze" (fn (this args) (es-set-integrity (es-arg args 0) #t)) 1)
+      (es-def-method ObjectCtor "seal" (fn (this args) (es-set-integrity (es-arg args 0) #f)) 1))
 
     ; ---- Function.prototype ----
     (es-def-method fn-proto "call"
@@ -3524,17 +3494,39 @@
                 (es-arr-push out pair)))
           (es-map-entries o ks (+ i 1) n out)))))
 
+(define (es-test-integrity o is-freeze)
+  (if (not (es-object-or-fn? o))
+      #t
+      (if (es-proxy-is-ext o)
+          #f
+          (let ((ks (es-own-keys o #t #t)))
+            (es-check-integrity-loop o ks 0 (es-arr-len ks) is-freeze)))))
+
+(define (es-set-integrity o is-freeze)
+  (if (es-object-or-fn? o)
+      (do (es-proxy-prevent-ext o #t)
+          (let ((ks (es-own-keys o #t #t)))
+            (es-set-integrity-loop o ks 0 (es-arr-len ks) is-freeze))))
+  o)
+
 (define (es-set-integrity-loop o ks i n is-freeze)
   (if (< i n)
       (let ((k (es-arg ks i)))
         (js-tick)
-        (let ((descs (es-ensure-descs o)))
-          (let ((d (es-get-own-desc o k)))
-            (if (not (es-nil? d))
-                (do (rawset d "configurable" #f)
-                    (if (and is-freeze (not (es-desc-is-accessor? d)))
-                        (rawset d "writable" #f))
-                    (rawset descs (es-prop-key k) d)))))
+        (if (es-proxy? o)
+            (let ((d (if is-freeze (es-get-own-desc o k) nil))
+                  (nd (table)))
+              (rawset nd "configurable" #f)
+              (if (and is-freeze (not (es-nil? d)) (not (es-desc-is-accessor? d)))
+                  (rawset nd "writable" #f))
+              (es-define-prop o k nd))
+            (let ((descs (es-ensure-descs o))
+                  (d (es-get-own-desc o k)))
+              (if (not (es-nil? d))
+                  (do (rawset d "configurable" #f)
+                      (if (and is-freeze (not (es-desc-is-accessor? d)))
+                          (rawset d "writable" #f))
+                      (rawset descs (es-prop-key k) d)))))
         (es-set-integrity-loop o ks (+ i 1) n is-freeze))))
 
 (define (es-check-integrity-loop o ks i n is-freeze)

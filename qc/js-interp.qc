@@ -1651,6 +1651,48 @@
                      ((or (= tag "FuncExpr") (= tag "FuncDecl")) #f)
                      (else (ji-ast-any-list node 1 #f))))))))
 
+(define (ji-eval-check-global-ext vars stmts i)
+  (if (rawequal (rawget (es-global) ES-EXT-KEY) #f)
+      (do (let ((loop-v (fn (self vs)
+                          (if vs
+                              (do (js-tick)
+                                  (if (not (es-global-has (get vs 1)))
+                                      (es-throw-type-error (.. "Cannot define variable '" (get vs 1) "', global object is not extensible")))
+                                  (self self (get vs 3)))))))
+            (loop-v loop-v vars))
+          (let ((loop-f (fn (self j)
+                          (if (<= j (len stmts))
+                              (let ((s (get stmts j)))
+                                (js-tick)
+                                (if (and (= (get s 1) "FuncDecl") (get s 2) (not (es-global-has (get s 2))))
+                                    (es-throw-type-error (.. "Cannot define function '" (get s 2) "', global object is not extensible")))
+                                (self self (+ j 1)))))))
+            (loop-f loop-f 1)))))
+
+(define (ji-eval-strict-vars vars env)
+  (if (not vars) env
+      (let ((c (cell ES-UNDEF (get vars 1) #t)))
+        (js-tick)
+        (ji-eval-strict-vars (get vars 3) (list (get vars 1) c env)))))
+
+(define (ji-eval-strict-bind-fns stmts i env)
+  (if (> i (len stmts)) env
+      (let ((s (get stmts i)))
+        (js-tick)
+        (if (= (get s 1) "FuncDecl")
+            (let ((c (cell ES-UNDEF (get s 2) #t)))
+              (ji-eval-strict-bind-fns stmts (+ i 1) (list (get s 2) c env)))
+            (ji-eval-strict-bind-fns stmts (+ i 1) env)))))
+
+(define (ji-eval-strict-init-fns stmts i env)
+  (if (<= i (len stmts))
+      (let ((s (get stmts i)))
+        (js-tick)
+        (if (= (get s 1) "FuncDecl")
+            (let ((c (ji-lookup-local env (get s 2))))
+              (if c (cell-set! c (ji-make-func s env)))))
+        (ji-eval-strict-init-fns stmts (+ i 1) env))))
+
 (define (ji-direct-eval a env)
   (if (= (es-arg-len a) 0) ES-UNDEF
       (let ((v (es-arg a 0)))
@@ -1663,7 +1705,7 @@
                       (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
                   (if (and (not eval-strict) (or (and plc (ic-has? (cell-get plc) "arguments")) (and ipc (cell-get ipc) (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
                       (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
-                  (let ((pvars (if eval-strict nil (ji-hoist-stmts stmts 1 nil #t)))
+                  (let ((pvars (ji-hoist-stmts stmts 1 nil #t))
                         (iec (cell #t JI-IN-EVAL #t)) (sc (cell #t JI-STRICT #t)))
                     (if (and (not eval-strict) plc ipc (cell-get ipc)) (ji-check-eval-param-conflict pvars (cell-get plc)))
                     (if (not eval-strict) (ji-check-eval-lex-conflict pvars env))
@@ -1671,10 +1713,15 @@
                       (let ((wc (if eval-strict nil (ic-lookup eenv JI-WITH))))
                         (let ((evb (if wc (let ((top (get (cell-get wc) 1))) (if (and top (rawget top "%js-evars")) top nil)) nil)))
                           (if evb (ji-evars-set-all pvars evb))
+                          (if (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))
+                              (ji-eval-check-global-ext pvars stmts 1))
                           (with-return (fn (ret)
-                            (if (or eval-strict evb)
-                                (ji-stmts stmts 1 (ji-hoist-lex stmts 1 eenv) ret nil nil ES-UNDEF #f)
-                                (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret #f)))))))))))))))
+                            (cond (eval-strict
+                                   (let ((senv (ji-hoist-lex stmts 1 (ji-eval-strict-bind-fns stmts 1 (ji-eval-strict-vars pvars eenv)))))
+                                     (ji-eval-strict-init-fns stmts 1 senv)
+                                     (ji-stmts stmts 1 senv ret nil nil ES-UNDEF #t)))
+                                  (evb (ji-stmts stmts 1 (ji-hoist-lex stmts 1 eenv) ret nil nil ES-UNDEF #f))
+                                  (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret #f))))))))))))))))
 
 (define (ji-super-this sr this-val super-cls)
   (if (not (es-object-or-fn? sr)) this-val

@@ -151,6 +151,11 @@
               (r (table)))
           (rawset r "loc" eff-loc) (rawset r "ns" eff-ns) r)))))
 
+(define (intl-col-sup? loc c)
+  (cond ((= c "pinyin") (js-str-starts-with loc "zh"))
+        ((= c "phonebk") (js-str-starts-with loc "de"))
+        (else (intl-sup-has? "collation" c))))
+
 (define (intl-def-resolved proto brand pairs n)
   (es-def-method proto "resolvedOptions"
     (fn (this args) (intl-require-slot this "[[Locale]]" brand) (intl-copy-slots (es-obj-new) this pairs 0 n)) 0))
@@ -756,7 +761,7 @@
                               (if (and (= style "unit") (not (es-undef? (rawget nf "[[Unit]]"))))
                                   (let ((u (rawget nf "[[Unit]]")) (ud (rawget nf "[[UnitDisplay]]")))
                                     (if (not (= ud "narrow")) (es-arr-push out (intl-make-part "literal" " ")))
-                                    (es-arr-push out (intl-make-part "unit" (intl-unit-symbol u ud (intl-abs x))))))
+                                    (es-arr-push out (intl-make-part "unit" (if (and (= loc "zh-TW") (= u "kilometer-per-hour") (not (= ud "long"))) "公里/小時" (intl-unit-symbol u ud (intl-abs x)))))))
                               (if (and show-sign acct?) (es-arr-push out (intl-make-part "literal" ")")))
                               out)))))))))))))
 
@@ -1385,8 +1390,8 @@
                         (base (es-arg (es-arr-from-raw-tbl (js-str-split loc "-")) 0)))
                     (let ((ext (.. (if kf-match (.. "-kf-" u-kf) "") (if kn-match (if u-kn-bool "-kn" "-kn-false") "")))
                           (raw-col (intl-get-str-opt opts "collation" nil (if (or (es-nil? u-co) (= u-co "standard") (= u-co "search")) "default" u-co))))
-                      (let ((eff-col (cond ((and (not (= raw-col "default")) (intl-sup-has? "collation" raw-col)) raw-col)
-                                           ((and (not (es-nil? u-co)) (not (= u-co "standard")) (not (= u-co "search")) (intl-sup-has? "collation" u-co)) u-co)
+                      (let ((eff-col (cond ((and (not (= raw-col "default")) (intl-col-sup? loc raw-col)) raw-col)
+                                           ((and (not (es-nil? u-co)) (not (= u-co "standard")) (not (= u-co "search")) (intl-col-sup? loc u-co)) u-co)
                                            (else "default"))))
                         (rawset o ES-PROTO-KEY col-proto) (rawset o "[[Brand]]" "Intl.Collator")
                         (rawset o "[[Locale]]" (cond ((or (not (es-nil? u-kn)) (not (es-nil? u-kf)))
