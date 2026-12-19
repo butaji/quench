@@ -1329,6 +1329,7 @@
                                               (rawset o "length" final-len)
                                               (rawset cur "value" final-len)
                                               (if has-wri (rawset cur "writable" w))
+                                              (rawset descs pk cur)
                                               (if (not (= final-len arr-len-val))
                                                   (es-throw-type-error "Cannot redefine property: length"))))
                                           (do (if cur-acc

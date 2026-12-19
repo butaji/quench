@@ -2056,6 +2056,8 @@
       has-y
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((ji-gen-is-yield-stmt? s) (ji-gen-can-step? stmts (+ i 1) #t))
+              ((and (= tag "ExprStmt") (ji-ast-any? (get s 2) #t))
+               (ji-gen-can-step? stmts (+ i 1) #t))
               ((and (= tag "Return") (get s 2) (ji-ast-any? (get s 2) #t))
                (ji-gen-can-step? stmts (+ i 1) #t))
               ((or (= tag "ExprStmt") (= tag "VarDecl") (= tag "FuncDecl")
@@ -2212,6 +2214,8 @@
                                            (if dr dr (ji-gen-step-loop st body is-async))))
                                        (let ((v (if is-async (ji-await-val raw-v) raw-v)))
                                          (ji-gen-wrap-res is-async v #f)))))))))
+                    ((and (= tag "ExprStmt") (ji-ast-any? (get s 2) #t))
+                     (ji-gen-step-replay st body is-async (get s 2) nil env pc #f))
                     ((= tag "Return")
                      (let ((re (get s 2)))
                        (if (and re (ji-ast-any? re #t))
