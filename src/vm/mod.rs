@@ -109,7 +109,7 @@ pub struct Vm {
     /// Open upvalues, by ascending stack slot.
     pub(crate) open: Vec<*mut UpVal>,
     /// The slot of the last open upvalue (null: none): a return closes upvalues when at or above.
-    pub(crate) open_top: *mut Value,
+    pub(crate) open_top: *const Value,
     pub(crate) funs: Vec<*mut Fun>,
     /// Values pinned for the VM's lifetime (`root_forever`): roots of the collector.
     pinned: Vec<Value>,
@@ -170,7 +170,7 @@ impl Vm {
             func_meta: std::ptr::null_mut(),
             num_meta: std::ptr::null_mut(),
             open: Vec::new(),
-            open_top: std::ptr::null_mut(),
+            open_top: std::ptr::null(),
             funs: Vec::new(),
             pinned: Vec::new(),
             scoped: Vec::new(),

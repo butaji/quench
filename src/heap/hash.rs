@@ -61,7 +61,7 @@ impl Hash {
         unsafe { std::slice::from_raw_parts(self.0.add(1).cast::<Entry>(), (*self.0).cap as usize) }
     }
     #[inline]
-    pub fn ents_mut(&mut self) -> &mut [Entry] {
+    pub(super) fn ents_mut(&mut self) -> &mut [Entry] {
         if self.0.is_null() {
             return &mut [];
         }
