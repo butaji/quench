@@ -7,9 +7,9 @@ use crate::stage::bound_stage;
 /// pinned int32 register takes the int word, a pinned double a Number, an int slot is tested
 /// for an int word, any other destination for a Number.
 #[inline(always)]
-pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
+pub(super) fn guard_row(mut frame: Places) -> Out {
     let (mut stage, operand) = (bound_stage(&frame.s, 0), Operand::register(LEFT));
-    let proved = match D {
+    let proved = match frame.d {
         PIN..=LAST_INT_PIN => frame
             .int_operand(&mut stage, operand, ())
             .map(|word| (word.word(), Rep::Int32)),
@@ -26,7 +26,7 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
     let Some((value, rep)) = proved else {
         return Out::Taken(frame.s);
     };
-    if D != MEMINT && D != MEM {
+    if frame.d != MEMINT && frame.d != MEM {
         frame.write(&mut stage, DEST, value, rep);
     }
     Out::Next(frame.s)

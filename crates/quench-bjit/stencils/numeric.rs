@@ -54,10 +54,10 @@ macro_rules! dispatch {
         )+
 
         #[inline(always)]
-        pub(crate) fn run<const K: u8, const D: u8, const DOUBLE: bool, const SPEC: bool>(
-            s: S, a: u8, b: u8,
+        pub(crate) fn run<const K: u8, const DOUBLE: bool, const SPEC: bool, const NUMBER_FALLBACK: bool>(
+            s: S, d: u8, a: u8, b: u8,
         ) -> Out {
-            let frame = Places::at(s, D, a, b);
+            let frame = Places::at(s, d, a, b);
             dispatch_static! { K,
                 $($(#[cfg(stencil_family = $label)] $kind => $run(frame),)+)+
                 _ => unreachable!(),

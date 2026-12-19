@@ -19,10 +19,10 @@ macro_rules! numeric_modules {
                 BOOL_FALSE => relation::boolean_row::<false>,
             }
             bitwise "bitwise" "numeric/bitwise.rs" {
-                AND..=USHR | EXACT_AND..=EXACT_SHR => bitwise::bitwise_row::<K, D>,
+                AND..=USHR | EXACT_AND..=EXACT_SHR => bitwise::bitwise_row::<K, NUMBER_FALLBACK>,
             }
             guard "guard" "numeric/guard.rs" {
-                GUARD => guard::guard_row::<D>,
+                GUARD => guard::guard_row,
                 UNBOX => guard::unbox_row,
                 UNBOX_INT => guard::unbox_int_row,
             }

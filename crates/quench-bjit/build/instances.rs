@@ -381,9 +381,10 @@ impl Node {
         match self {
             Self::Number((kind, dst, a, b, spec)) => {
                 let double = kind == library::DIV || library::double_row(kind, [dst, a, b]);
+                let number_fallback = kind == library::USHR && !library::holds_int(dst);
                 write!(
                     out,
-                    ", numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})"
+                    ", numeric::run::<{kind}, {double}, {spec}, {number_fallback}>(s, {dst}, {a}, {b})"
                 )
             }
             Self::Heap(code) => emit_heap(out, code),

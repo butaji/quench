@@ -22,7 +22,7 @@ const fn bitwise_of(kind: u8) -> NumberBitwise {
 /// dividend by a zero count, which the staged step leaves: a destination that holds no int32 takes
 /// that Number here, its operands proved once more on this leave path only.
 #[inline(always)]
-pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
+pub(super) fn bitwise_row<const K: u8, const NUMBER_FALLBACK: bool>(mut frame: Places) -> Out {
     let (left, right, operation) = (
         Operand::register(LEFT),
         Operand::register(RIGHT),
@@ -40,9 +40,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8>(mut frame: Places) -> Out {
         PhantomData::<numeric::kind::Bitwise_>,
     )
     .is_some();
-    if const { holds_int(D) || is_exact(K) || !matches!(bitwise_of(K), NumberBitwise::ShiftRightUnsigned) }
-        || done
-    {
+    if !NUMBER_FALLBACK || done {
         return finish(frame, done);
     }
     unsigned_shift_number(frame, left, right, operation)
