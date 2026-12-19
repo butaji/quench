@@ -9,6 +9,12 @@
   (let ((c (sx (get e 3) env st)) (v (fresh-named st (sv (get e 6) env st) (sv (get e 5) env st))))
     (code2 "let" (tuple1 (tuple2 v c)) (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st))))
 
+; ("CELLD" slot init body) and ("STEALD" slot param body): a cell some residual value holds is a
+; run-time box, (list c).
+(define (sd-box c slot body env st)
+  (let ((v (fresh st #f)))
+    (code2 "let" (tuple1 (tuple2 v (code1 "list" c))) (sx body (assoc env slot v) st))))
+
 ; A cell its interpreter declared immutable is never assigned: its facts were kept on that word.
 (define (sd-cset v c st)
   (if (get (get st "mut") v)
