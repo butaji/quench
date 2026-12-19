@@ -2,6 +2,9 @@
 
 use super::project::{self, annotate, statics};
 use super::*;
+use crate::laws;
+
+laws! {
 
 /// Every QuenchCode program in the repository, by its sources (read from disk when used).
 const PROGRAMS: &[(&str, &[&str])] = &[
@@ -50,13 +53,13 @@ fn generated(path: &str, text: String) -> bool {
     std::fs::read_to_string(path).ok() == Some(text)
 }
 
-#[test]
+#[law]
 fn seed_is_cogen_of_qc_interp() {
     let seed = format!("{SEED_HEADER}{}", project::compiler(&project::QC_INTERP).unwrap().blocks);
     assert!(generated(SEED_PATH, seed), "qc/gen/qc-compiler.qc is cogen(ann(qc-interp))");
 }
 
-#[test]
+#[law]
 fn seed_lua_compiler_is_cogen_of_lua_interp() {
     let luac = format!("{LUA_COMPILER_HEADER}{}", project::compiler(&project::LUA_INTERP).unwrap().blocks);
     assert!(generated(super::lua_cost::LUA_COMPILER, luac), "qc/gen/lua-compiler.qc is cogen(ann(lua-interp))");
@@ -91,7 +94,7 @@ fn generate(vm: &mut Vm, g: Value, src: &str) -> Result<String, String> {
 /// The generated compiler on every program, against the bootstrap (whose images qc.qc, the
 /// hand-written compiler the seed replaced, reproduced): the same function tree, and the
 /// instructions per function.
-#[test]
+#[law]
 fn generated_compiler_over_all_programs() {
     let (mut vm, g) = seed_vm();
     let mut total = (0, 0);
@@ -128,7 +131,7 @@ fn load_generated(vm: &mut Vm, g: Value, src: &str, name: &str) -> Value {
 
 /// The fixed point: mix, cogen and qc-interp compiled by the generated compiler make the seed
 /// again, and cogen again.
-#[test]
+#[law]
 fn seed_reproduces_itself() {
     let (mut vm, g) = seed_vm();
     mixrt::register(&mut vm);
@@ -151,7 +154,7 @@ fn seed_reproduces_itself() {
 }
 
 /// The seed compiled by itself compiles as the seed does.
-#[test]
+#[law]
 fn seed_compiles_itself() {
     let (mut vm, g) = seed_vm();
     let seed = std::fs::read_to_string(SEED_PATH).unwrap();
@@ -160,4 +163,6 @@ fn seed_compiles_itself() {
         let src = sources(paths).unwrap();
         assert!(generate(&mut vm, g2, &src) == generate(&mut vm, g, &src), "{name}");
     }
+}
+
 }

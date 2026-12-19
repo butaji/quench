@@ -4,6 +4,9 @@
 use super::*;
 use super::lua_cost::{AWFY_DIR, LUA_INTERP, compiler_fn, lua_vm, stems};
 use crate::qc::primitives::take_proto;
+use crate::laws;
+
+laws! {
 
 /// How a Lua chunk becomes residual QuenchCode: the first projection (mix on lua-interp), or the
 /// second (the Lua compiler cogen made of lua-interp, its residual Blocks).
@@ -104,6 +107,7 @@ fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
 }
 
 /// Every tests/lua program run through a projection: those printing their expected output.
+#[cfg(test)]
 fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
     let results = crate::parallel::map(&corpus_names(), |name| check_corpus(by, name));
     let (mut pass, mut fail) = (Vec::new(), Vec::new());
@@ -120,7 +124,7 @@ local s = 0 local i = 1 while i <= #t do s = s + t[i] i = i + 1 end
 local o = {v = 3} function o:get(k) return self.v + k end
 print(s, o:get(4), 'a' .. 1)";
 
-#[test]
+#[law]
 fn first_projection_of_lua_interp_runs_lua() {
     let mut vm = lua_vm(b"1");
     let (text, out) = first_projection(&mut vm, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
@@ -129,7 +133,7 @@ fn first_projection_of_lua_interp_runs_lua() {
 
 /// The second projection's Lua compiler makes what the first projection makes: so the whole
 /// corpus needs running through one of them only (the second, `second_projection_of_lua_interp`).
-#[test]
+#[law]
 fn second_projection_of_lua_interp_is_the_first() {
     let g = super::project::compiler(&super::project::LUA_INTERP).unwrap();
     let by = |p: Projection| projection_counted(&mut lua_vm(b"1"), p, SAMPLE, "t").unwrap_or_else(|e| panic!("{e}"));
@@ -226,6 +230,7 @@ fn label(by: Projection) -> &'static str {
 }
 
 /// Each AWFY program through a projection, one report line each.
+#[cfg(test)]
 fn awfy(by: Projection) -> Vec<String> {
     crate::parallel::map(&awfy_names(), |name| report_awfy(by, name).0)
 }
@@ -241,7 +246,7 @@ fn first_projection_on_awfy() {
 
 /// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY. The
 /// AWFY programs go first (the longest), and both kinds run as one parallel batch.
-#[test]
+#[law]
 fn second_projection_of_lua_interp() {
     let g = match super::project::compiler(&super::project::LUA_INTERP) {
         Ok(g) => g,
@@ -282,4 +287,6 @@ fn generated_compiler_probe() {
     residual_of(&mut vm, Projection::Second(&blocks), chunk).unwrap();
     #[cfg(feature = "prof")]
     crate::vm::prof::report();
+}
+
 }
