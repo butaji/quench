@@ -19,7 +19,7 @@
     "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof"
     "jt2-forof-loop" "jt2-has-key" "jt2-head-mode" "jt2-init-prop" "jt2-iter-close"
     "jt2-iter-close-quiet" "jt2-iter-open" "jt2-iter-rest" "jt2-iter-step"
-    "jt2-list-names" "jt2-list-props" "jt2-meta" "jt2-name-of" "jt2-new-target-env"
+    "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
     "jt2-obj-props" "jt2-obj-rest" "jt2-opt-short" "jt2-pat-names" "jt2-pat-names-rest"
     "jt2-prop" "jt2-prop-key" "jt2-prop-value" "jt2-put-member" "jt2-regexp" "jt2-short"
     "jt2-stmt-cells" "jt2-switch" "jt2-take-nt" "jt2-to-obj" "jt2-assign-pat" "jt2-param-names" "jt2-params-cells" "jt2-catch-cells" "jt2-head-cells" "jt2-lex-cells" "jt2-case-cells" "jt2-stmt-cells"))
@@ -73,7 +73,7 @@
   ("jt2-iter-step" D)
   ("jt2-list-names" S S S)
   ("jt2-list-props" S S S)
-  ("jt2-meta" S S)
+  ( S S)
   ("jt2-name-of" S)
   ("jt2-obj-props" S S S D S S D)
   ("jt2-obj-prop" S S S D S S D D)
@@ -546,9 +546,5 @@
   (let ((v (rawget ES-R "new-target")))
     (do (rawset ES-R "new-target" ES-UNDEF)
         (if (= v nil) ES-UNDEF v))))
-
-(define (jt2-meta e env)
-  (let ((c (ic-lookup env JT2-NT)))
-    (if (and c (= (get e 2) "new.target")) (cell-get c) ES-UNDEF)))
 
 (define (jt2-regexp e) (es-regexp-new (get e 2) (get e 3)))
