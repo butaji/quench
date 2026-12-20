@@ -21,6 +21,8 @@ pub use ops_sources::SOURCES;
 /// The checked-in generated files.
 pub const OUTPUT: &str = "src/vm/ops_gen.rs";
 pub const PRIMS_OUTPUT: &str = "src/vm/prims_gen.rs";
+/// The op Blocks unfolded at build time, which the regions print (`vm::clif`).
+pub const UNFOLDED_OUTPUT: &str = "src/vm/ops_unfolded.rs";
 
 /// A VM with the printers loaded, and the op forms: the text of the op files, read.
 fn printing(vm: &mut Vm) -> Result<crate::value::Value, String> {
@@ -119,7 +121,31 @@ pub fn write_printed() -> Result<(), String> {
             std::fs::write(&full, text).map_err(|e| format!("{}: {e}", full.display()))?;
         }
     }
+    let full = root().join(UNFOLDED_OUTPUT);
+    let stamp = unfolded_stamp()?;
+    if !is_current(&full, &stamp) {
+        std::fs::write(&full, render_unfolded(&stamp)?).map_err(|e| format!("{}: {e}", full.display()))?;
+    }
     Ok(())
+}
+
+/// The stamp of the unfolded ops: the op files and the unfolding.
+fn unfolded_stamp() -> Result<String, String> {
+    stamp(&SOURCES.iter().chain(&[crate::qc::algebra::UNFOLD]).copied().collect::<Vec<_>>())
+}
+
+/// The unfolded ops' file: the op files' ops, each unfolded by `qc/unfold-prims.qc` here, at build
+/// time, so a run reads them as printed.
+fn render_unfolded(stamp: &str) -> Result<String, String> {
+    let sources = SOURCES.iter().map(|p| source(p).map(String::into_bytes)).collect::<Result<Vec<_>, String>>()?;
+    let text = crate::vm::clif::unfolded_text(&sources, &source(crate::qc::algebra::UNFOLD)?)?;
+    if text.contains("\"#") {
+        return Err("unfolded ops: the text holds \"#".into());
+    }
+    Ok(format!(
+        "{}/// Each op's Block with its prim uses unfolded (`qc/unfold-prims.qc`), as `(OP BODY)`.\npub(crate) const UNFOLDED: &str = r#\"\n{text}\"#;\n",
+        header("qc/ops and qc/unfold-prims.qc", stamp)
+    ))
 }
 
 /// `text` as rustfmt formats it.
@@ -159,5 +185,6 @@ mod tests {
         let stamp = stamp(&inputs).expect("stamp");
         assert!(is_current(&root().join(OUTPUT), &stamp), "{OUTPUT} is stale: run `qx gen`");
         assert!(is_current(&root().join(PRIMS_OUTPUT), &stamp), "{PRIMS_OUTPUT} is stale: run `qx gen`");
+        assert!(is_current(&root().join(UNFOLDED_OUTPUT), &unfolded_stamp().expect("stamp")), "{UNFOLDED_OUTPUT} is stale: run `qx gen`");
     }
 }

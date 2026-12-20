@@ -53,10 +53,6 @@ static TIER_STUB: AtomicUsize = AtomicUsize::new(0);
 /// The source `install` compiled the handlers from.
 static SOURCE: OnceLock<Source> = OnceLock::new();
 
-/// Primitive unfolding rules for the embedded op Blocks used by regions
-/// when no development session installed replacements.
-const UNFOLD_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/unfold-prims.qc"));
-
 fn slot(op: Op, fact: Fact) -> usize {
     op as usize * Fact::ALL.len() + fact as usize
 }
@@ -136,22 +132,18 @@ pub fn settle() {
     }
 }
 
+/// The compiling thread's source when `install` set none: the op Blocks this binary carries, as
+/// `qx` unfolded them when it built the binary (`ops_unfolded.rs`). Read once, at the first region.
+static SHARED_SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
+
 /// The compiling thread: takes the next job off the queue, compiles its region and places it.
-/// Without an installed `SOURCE` it prints from the op Blocks this binary carries, each op unfolded
-/// when a region first holds a cell of it (`Lazy`): a run pays for the ops it runs, not all of them.
 fn compile_worker(jobs: std::sync::mpsc::Receiver<Job>) {
     crate::image::alloc::system_thread();
     COMPILING.set(true);
-    let mut lazy: Option<Result<Lazy, String>> = None;
     loop {
         let Ok(job) = jobs.recv() else { break };
-        let code = match SOURCE.get() {
-            Some(s) => crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok(),
-            None => match lazy.get_or_insert_with(Lazy::new) {
-                Ok(l) => l.compile(&job.cells),
-                Err(_) => None,
-            },
-        };
+        let src = SOURCE.get().or_else(|| SHARED_SOURCE.get_or_init(read_source).as_ref().ok());
+        let code = src.and_then(|s| crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok());
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
         // A job whose function was freed or asked again since is dropped, and its code with it.
         if let Some(t) = guard.as_mut()
@@ -165,24 +157,28 @@ fn compile_worker(jobs: std::sync::mpsc::Receiver<Job>) {
     }
 }
 
-/// The compiling thread's own source: the op Blocks this binary carries, read once, and their
-/// unfolding, op by op as regions need them.
-struct Lazy {
-    src: Source,
-    unfold: Unfold,
+include!("ops_unfolded.rs");
+
+/// The op program with each op's Block replaced by its unfolding (`UNFOLDED`).
+fn read_source() -> Result<Source, String> {
+    let mut prog = crate::clif::read(&[super::ops::SOURCE.as_bytes().to_vec()])?;
+    let file = crate::qc::reader::read_all(&mut prog.b, UNFOLDED.as_bytes())?;
+    for f in prog.b.items(file.payload()).to_vec() {
+        let (name, body) = match *prog.list(f)? {
+            [name, body] => (prog.sym(name)?.to_string(), body),
+            _ => return Err(format!("unfolded: a form is (OP BODY), got {}", prog.text(f))),
+        };
+        let op = prog.ops.iter_mut().find(|(o, _)| *o == name).ok_or_else(|| format!("unfolded: no op {name}"))?;
+        op.1 = body;
+    }
+    Ok(Source { host: host(), prog })
 }
 
-impl Lazy {
-    fn new() -> Result<Lazy, String> {
-        let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-        Ok(Lazy { src: Source { host: host(), prog }, unfold })
-    }
-
-    /// The region of `cells`, their ops unfolded first.
-    fn compile(&mut self, cells: &[RegionCell]) -> Option<Code> {
-        self.unfold.ensure(&mut self.src.prog, cells.iter().map(|c| c.op.as_str())).ok()?;
-        crate::clif::region::compile_region(&self.src.host, &self.src.prog, cells).ok()
-    }
+/// The forms of `ops_unfolded.rs`: each op of the op files `sources`, its prim uses unfolded by
+/// `unfold` (the text of `qc/unfold-prims.qc`), as `(OP BODY)`. `qx gen` writes them.
+pub fn unfolded_text(sources: &[Vec<u8>], unfold: &str) -> Result<String, String> {
+    let prog = unfolded(sources, unfold)?;
+    Ok(prog.ops.iter().map(|&(ref name, r)| format!("({name} {})\n", prog.text(r))).collect())
 }
 
 /// Sends `job` to the compiling thread, which starts with the first job.
