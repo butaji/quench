@@ -386,7 +386,7 @@ impl Walk<'_> {
     }
 
     /// `goto PC` (a region cell's entry when its pc is a constant of the region), `enter` (a dynamic
-    /// continuation) and `done` (the handler returns).
+    /// continuation), `leave` (the caller's, the frame ended) and `done` (the handler returns).
     fn end(&self, name: &str, args: &[Ref], failed: bool) -> Sum {
         let Some(&pc) = args.first() else { return Sum::exit(Exit::Dynamic) };
         let reads = self.expr(pc, failed);
@@ -399,7 +399,8 @@ impl Walk<'_> {
                 self.enters.set(true);
                 Exit::Dynamic
             }
-            "done" => return Sum { outs: BTreeMap::new(), ..Sum::default() },
+            // The handler returns, or the frame ends: no register is read after.
+            "done" | "leave" => return Sum::then(reads, Sum { outs: BTreeMap::new(), ..Sum::default() }),
             _ => Exit::Dynamic,
         };
         Sum::then(reads, Sum::exit(exit))

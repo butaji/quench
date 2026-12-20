@@ -266,6 +266,8 @@
 (defprim pick-word val (prim::pick_word word code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
+; Continues in the caller: the frame has ended, and no code reads its registers again.
+(defprim leave end dispatch 3)
 (defprim done end Status::Done 1)
 
 ; Tables.

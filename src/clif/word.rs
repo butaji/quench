@@ -176,6 +176,21 @@ impl Cx<'_, '_> {
             }
             "copy" => {
                 let (to, from, n) = (self.expr(items[1])?, self.expr(items[2])?, self.expr(items[3])?);
+                // Registers copied out of the frame (a return's values): their words, as held.
+                if self.frame_ptr(to).is_none()
+                    && let Some(Some(off)) = self.frame_ptr(from)
+                    && off >= 0
+                    && off % WORD == 0
+                    && let Some(k) = self.constant(n)
+                {
+                    for i in 0..k {
+                        let w = self.reg_read((off / WORD + i) as usize);
+                        self.b.ins().store(flags(), w, to, (i * WORD) as i32);
+                    }
+                    self.path.wrote = true;
+                    self.known.wrote();
+                    return Ok(n);
+                }
                 if self.frame_ptr(to).is_some() || self.frame_ptr(from).is_some() {
                     self.flush();
                     self.invalidate();

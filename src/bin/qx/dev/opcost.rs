@@ -17,7 +17,7 @@ use super::session::root;
 /// The prim that dispatches to the next cell: every op pays it once, whichever ending it has.
 const DISPATCH: &str = "goto";
 /// Prims that end a chain: counted as the op's one dispatch.
-const ENDS: [&str; 3] = [DISPATCH, "enter", "done"];
+const ENDS: [&str; 4] = [DISPATCH, "enter", "leave", "done"];
 /// The parts of an `(if GUARD THEN ELSE)` a fast path pays: its test and its then-branch.
 const IF_PAID: usize = 2;
 
