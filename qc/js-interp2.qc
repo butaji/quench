@@ -841,12 +841,17 @@
       (jt-stmt body env ret k nil last)))
 
 (define (jt-while s env ret last lbls)
-  (let ((lc (cell ES-UNDEF "%wc" #t)))
-    (with-break (fn (k)
-      (while (jt-test (get s 2) env)
-        (js-tick)
-        (cell-set! lc (jt-iter (get s 3) env ret k lbls (cell-get lc))))
-      (cell-get lc)))))
+  (if (or (jt-find? (get s 3) "Break") lbls)
+      (let ((lc (cell ES-UNDEF "%wc" #t)))
+        (with-break (fn (k)
+          (while (jt-test (get s 2) env)
+            (js-tick)
+            (cell-set! lc (jt-iter (get s 3) env ret k lbls (cell-get lc))))
+          (cell-get lc))))
+      (do (while (jt-test (get s 2) env)
+            (js-tick)
+            (jt-iter (get s 3) env ret nil lbls ES-UNDEF))
+          ES-UNDEF)))
 
 (define (jt-dowhile s env ret last lbls)
   (let ((lc (cell ES-UNDEF "%dc" #t)) (go (cell #t "%dg" #t)))
@@ -1005,10 +1010,10 @@
 ; when it uses `arguments`, its parameters, then its body. Each stage calls the next directly.
 (define (jt-invoke ps body arrow env raw args)
   (let ((fenv (if (jt-strict? body 1) (jt-mark JT-STRICT #t env) env)))
-    (if arrow
-        (jt-invoke-this ps body arrow fenv raw args)
+    (if (and (not arrow) (or (jt-uses? body "new.target") (jt-uses? ps "new.target") (jt-has-eval? body)))
         (let ((nc (cell (es-take-new-target) JT2-NT #f)))
-          (jt-invoke-this ps body arrow (jt-mark JT2-NT nc fenv) raw args)))))
+          (jt-invoke-this ps body arrow (jt-mark JT2-NT nc fenv) raw args))
+        (jt-invoke-this ps body arrow fenv raw args))))
 
 ; A call's `this` (when the body uses it) and its arguments' bindings, in the environment of the call.
 (define (jt-invoke-this ps body arrow env raw args)
@@ -1126,13 +1131,19 @@
       (jt-for-plain s env ret last lbls)))
 
 (define (jt-for-plain s env ret last lbls)
-  (let ((lc (cell ES-UNDEF "%fc" #t)))
-    (with-break (fn (k)
-      (while (jt-test (get s 3) env)
-        (js-tick)
-        (cell-set! lc (jt-iter (get s 5) env ret k lbls (cell-get lc)))
-        (jt-opt-expr (get s 4) env))
-      (cell-get lc)))))
+  (if (or (jt-find? (get s 5) "Break") lbls)
+      (let ((lc (cell ES-UNDEF "%fc" #t)))
+        (with-break (fn (k)
+          (while (jt-test (get s 3) env)
+            (js-tick)
+            (cell-set! lc (jt-iter (get s 5) env ret k lbls (cell-get lc)))
+            (jt-opt-expr (get s 4) env))
+          (cell-get lc))))
+      (do (while (jt-test (get s 3) env)
+            (js-tick)
+            (jt-iter (get s 5) env ret nil lbls ES-UNDEF)
+            (jt-opt-expr (get s 4) env))
+          ES-UNDEF)))
 
 ; Each iteration binds the loop's names to fresh cells holding the values the last iteration left
 ; (the copy), and runs its update in the new cells, as CreatePerIterationEnvironment does: the update

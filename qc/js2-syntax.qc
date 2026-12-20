@@ -545,7 +545,14 @@
 
 (define (jt2-call-with f this e env)
   (do (if (and (= (get e 4) 1) (es-nullish? f)) (jt2-short env) nil)
-      (es-fn-call f this (jt-args (get e 3) 1 env (es-arr-new)))))
+      (let ((as (get e 3)))
+        (let ((n (len as)))
+          (cond ((= n 0) (es-fn-call f this (es-args-0)))
+                ((and (= n 1) (not (= (jt-tag (get as 1)) "Spread")))
+                 (es-fn-call f this (es-args-1 (jt-expr (get as 1) env))))
+                ((and (= n 2) (not (= (jt-tag (get as 1)) "Spread")) (not (= (jt-tag (get as 2)) "Spread")))
+                 (es-fn-call f this (es-args-2 (jt-expr (get as 1) env) (jt-expr (get as 2) env))))
+                (else (es-fn-call f this (jt-args as 1 env (es-arr-new)))))))))
 
 ; ---- switch: the discriminant, then the first case whose test is strictly equal (the default
 ; when none is), then the statements of that case and every case after it. One lexical scope

@@ -1271,6 +1271,10 @@
         ((< h 18) "in the afternoon")
         (else "in the evening")))
 
+(define (intl-default-hc loc)
+  (cond ((js-str-starts-with loc "ja") "h11")
+        ((js-str-starts-with loc "de") "h23")
+        (else "h12")))
 (define (intl-dtf-num dtf s)
   (let ((ns (rawget dtf "[[NumberingSystem]]")))
     (intl-map-ns-digits (if (and (= ns "latn") (js-str-starts-with (rawget dtf "[[Locale]]") "ar-EG")) "arab" ns) s)))
@@ -1400,7 +1404,7 @@
               (when (and (not (= tm "PD")) (not (= tm "PMD")) (not (= tm "PYM"))
                          (or (= tm "PT") (not (es-undef? ts)) has-time-opt dflt-time?))
                 (let ((h (rawget f "h")) (mi (rawget f "mi")) (s (rawget f "s"))
-                      (hc (rawget dtf "[[HourCycle]]"))
+                      (hc (if (es-undef? (rawget dtf "[[HourCycle]]")) (intl-default-hc (rawget dtf "[[Locale]]")) (rawget dtf "[[HourCycle]]")))
                       (show-h (or (= tm "PT") (not (es-undef? ts)) (not (es-undef? opt-h)) dflt-time?)))
                   (when (> (es-arr-len out) 0) (intl-push-part out "literal" ", "))
                   (when show-h
@@ -1953,7 +1957,7 @@
           (let ((o (es-obj-new)) (hc (rawget self "[[HourCycle]]")))
             (intl-copy-slots o self (intl-words "locale:[[Locale]] calendar:[[Calendar]] numberingSystem:[[NumberingSystem]] timeZone:[[TimeZone]]") 0 4)
             (if (or (not (es-undef? (rawget self "[[TimeStyle]]"))) (not (es-undef? (rawget self "[[Hour]]"))))
-                (let ((ehc (if (es-undef? hc) (if (js-str-starts-with (rawget self "[[Locale]]") "ja") "h11" "h12") hc)))
+                (let ((ehc (if (es-undef? hc) (intl-default-hc (rawget self "[[Locale]]")) hc)))
                   (rawset o "hourCycle" ehc)
                   (rawset o "hour12" (or (= ehc "h11") (= ehc "h12")))))
             (intl-copy-defined o self INTL-DTF-OPT-DEF1 0 5)
