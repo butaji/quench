@@ -438,6 +438,20 @@ fn js_eval_bindings_belong_to_each_activation() {
 }
 
 #[law]
+fn js_script_lexicals_share_realm_storage() {
+    check_js_projections(&[
+        ("let x=1; if(true) function x(){} x;", "1"),
+        ("let x=2; let r=$262.createRealm();r.global.f=()=>++x;let y=r.evalScript('let x=9;f()');x+':'+y+':'+r.evalScript('x');", "3:3:9"),
+        ("let x=1; const read=()=>x; x++; let before=(0,eval)('x'); (0,eval)('x=9'); before+':'+read()+':'+x;", "2:9:9"),
+        ("let {a,b:[c]}={a:2,b:[5]}; (0,eval)('a+=c'); a+':'+c;", "7:5"),
+        ("let x=1;{let x=3; (0,eval)('x=8'); x++;} x+':'+delete x+':'+('x' in globalThis);", "8:false:false"),
+        ("let r=false; try{(0,eval)('typeof x');}catch(e){r=e instanceof ReferenceError;} let x=1; r;", "true"),
+        ("const [x]=[1];let caught=false;try{(0,eval)('x=4');}catch(e){caught=e instanceof TypeError;} caught&&x===1;", "true"),
+        ("class C{} let get=()=>C; (0,eval)('C=7'); get();", "7"),
+    ]);
+}
+
+#[law]
 fn js_eval_scope_scan() {
     let mut vm = js_vm();
     for (src, expected) in [
