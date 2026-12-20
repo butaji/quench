@@ -912,10 +912,6 @@ fn run_one(
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
-    let install_caller = vm.get_global("ji-install-caller");
-    if install_caller.is(TAG_FUNC) {
-        let _ = vm.call(install_caller, &[]);
-    }
     let hub = AgentHub::new(Arc::clone(js_sources));
     AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub)));
     install_agent_js(vm);
