@@ -581,6 +581,7 @@ fn js_block_declarations_share_eval_scope() {
 #[law]
 fn js_parameter_addresses_preserve_scope_and_aliases() {
     check_js_projections(&[
+        ("let f=({x:[a,b=a+1]},...rest)=>()=>a+b+rest[0];let g=f({x:[1]},3),h=f({x:[4]},5);g()+':'+h();", "6:14"),
         ("let add=(x,y)=>x+y;add(3,4);", "7"),
         ("function f(a,b,a){a+=b;return a+':'+arguments[0]+':'+arguments[2];}f(2,3,5);", "8:2:8"),
         ("function f(x){arguments[0]=4;return x++ + ':' + x + ':' + arguments[0];}f(1);", "4:5:5"),
@@ -686,6 +687,9 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
+        "function f(xs){let s=0;for(let {x:a,y:b} of xs){s+=a+b;}return s;}f([{x:1,y:2}]);",
+        "function f({a,b}){return a+b;}f({a:1,b:2});",
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
         "function sum(xs){let s=0;for(const x of xs){s+=x;}return s;}sum([1,2]);",
         "function count(o){let n=0;for(let k in o){n+=o[k];}return n;}count({x:1});",
@@ -1284,6 +1288,8 @@ fn js_named_and_ordinary_jump_targets() {
 #[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let fs=[];for(const {x:[a,b=a+1]} of [{x:[2]},{x:[5]}])fs.push(()=>a+b);fs[0]()+':'+fs[1]();", "5:11"),
+        ("function* g(){for(let [a=yield 3,b=a+1] of [[]])yield a+b;}let it=g();it.next().value+':'+it.next(6).value;", "3:13"),
         ("let o=Object.create({x:1,y:2});Object.defineProperty(o,'x',{value:3});o.a=4;o.b=5;let r='';for(let k in o){r+=k;delete o.b;}r;", "ay"),
         ("function f(xs){let a=[];for(let x of xs){a.push(()=>++x);}return a;}let a=f([2,7]);a[0]()+':'+a[1]()+':'+a[0]();", "3:8:4"),
         ("function f(xs){for(let xs of xs){} }try{f([1]);}catch(e){e.name;}", "ReferenceError"),

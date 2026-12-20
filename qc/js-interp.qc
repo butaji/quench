@@ -22,7 +22,7 @@
     "ji-assign-target" ("ji-destructure" 1) ("ji-assign-arr-iter" 1) ("ji-assign-obj-pat" 1) "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
-    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
+    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) "ji-init-block-fns" "ji-gen-loop-stmts" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
     ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -99,7 +99,7 @@
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
   ("ji-call-params" D S S D)
-  ("ji-init-params" S D S)
+  ("ji-init-params" S D S S)
   ("ji-simple-params" S D S D)
   ("ji-pattern-layout" S S)
   ("ji-simple-layout" S S S)
@@ -1960,7 +1960,7 @@
                         (ji-set-if! cbox c)
                         (ji-last-reset)
                         (let ((env2 (ji-loop-var-env left env)))
-                          (ji-init-loop-var left key env2)
+                          (ji-init-loop-var left key env2 (get left "layout"))
                           (cell-set! last (ji-stmt body env2 ret k c nil))))))))))
             (ji-last-drain last))))
     (cell-get last)))
@@ -1996,11 +1996,11 @@
                                            (let-values ((iok ires)
                                                         (pcall (fn ()
                                                           (let ((env2 (ji-loop-var-env left denv)))
-                                                            (ji-init-loop-var left val env2)
+                                                            (ji-init-loop-var left val env2 (get left "layout"))
                                                             (cell-set! last (ji-stmt body env2 ret k c nil))))))
                                              (ji-dispose-all items (- (es-arr-len items) 1) (not iok) ires)))))
                                      (let ((env2 (ji-loop-var-env left env)))
-                                       (ji-init-loop-var left val env2)
+                                       (ji-init-loop-var left val env2 (get left "layout"))
                                        (cell-set! last (ji-stmt body env2 ret k c nil)))))))))))
                      (ji-last-drain last))))
         (if (not (rawget rec "done"))
@@ -2023,14 +2023,14 @@
   (let ((layout (get left "layout")))
     (if layout (ji-bind-layout layout env #t) env)))
 
-(define (ji-init-loop-var left val env)
+(define (ji-init-loop-var left val env layout)
   (if (= (get left 1) "VarDecl")
       (let ((vkind (get left 2)) (pat (get (get (get left 3) 1) 2)))
         (if (= vkind "var")
             (ji-assign-target pat val env)
             (do (if (or (= vkind "using") (= vkind "await using"))
                     (ji-register-dispose env val (= vkind "await using")))
-                (ji-init-pat pat val env "head"))))
+                (ji-init-pat pat val env layout))))
       (ji-assign-target left val env)))
 
 ; All switch clauses share one lexical environment.
@@ -2184,26 +2184,23 @@
       (if (= (get layout 1) name) (get env 2)
           (ji-layout-cell (get layout 3) (get env 3) name))))
 
-; A single head binding cannot describe nested patterns. A complete layout
-; can be reused by every leaf without changing the initializer's scope.
+; Reuse the full layout at every leaf, including nested defaults.
 (define (ji-init-pat pat val env mode)
-  (let ((nested (if (= mode "head") #f mode)))
-    (cond ((not pat) nil)
-          ((= (kind pat) "string")
-           (cond ((= mode "script") (es-global-lex-init pat val))
-                 ((= (kind mode) "table") (ji-set-if! (ji-layout-cell mode env pat) val))
-                 ((= mode "head") (ji-set-if! (get env 2) val))
-                 (else (ji-set-if! (ji-lookup-local env pat) val))))
-          ((= (get pat 1) "DefaultPat")
-           (let ((v (if (es-undef? val) (ji-expr (get pat 3) env) val)))
-             (if (and (es-undef? val) (= (kind (get pat 2)) "string"))
-                 (ji-set-fn-name v (get pat 3) (get pat 2)))
-             (ji-init-pat (get pat 2) v env nested)))
-          ((= (get pat 1) "ArrPat") (ji-init-arr-iter (get pat 2) 1 (get pat 3) (ji-iter-open val #f) env nested))
-          ((= (get pat 1) "ObjPat")
-           (if (es-nullish? val) (es-throw-type-error "Cannot destructure null or undefined")
-               (ji-init-obj-pat (get pat 2) 1 (get pat 3) val env nil nested)))
-          (else nil))))
+  (cond ((not pat) nil)
+        ((= (kind pat) "string")
+         (cond ((= mode "script") (es-global-lex-init pat val))
+               ((= (kind mode) "table") (ji-set-if! (ji-layout-cell mode env pat) val))
+               (else (ji-set-if! (ji-lookup-local env pat) val))))
+        ((= (get pat 1) "DefaultPat")
+         (let ((v (if (es-undef? val) (ji-expr (get pat 3) env) val)))
+           (if (and (es-undef? val) (= (kind (get pat 2)) "string"))
+               (ji-set-fn-name v (get pat 3) (get pat 2)))
+           (ji-init-pat (get pat 2) v env mode)))
+        ((= (get pat 1) "ArrPat") (ji-init-arr-iter (get pat 2) 1 (get pat 3) (ji-iter-open val #f) env mode))
+        ((= (get pat 1) "ObjPat")
+         (if (es-nullish? val) (es-throw-type-error "Cannot destructure null or undefined")
+             (ji-init-obj-pat (get pat 2) 1 (get pat 3) val env nil mode)))
+        (else nil)))
 
 (define (ji-iter-open val is-async)
   (if (es-nullish? val)
@@ -3186,13 +3183,13 @@
 ; Both plans contain (target argument-index rest). Simple arrow and class
 ; parameters are unique and their bindings follow the slots in lockstep.
 ; Patterns evaluate left to right in the entire parameter environment.
-(define (ji-init-params plan args env)
+(define (ji-init-params plan args env layout)
   (if plan
       (let ((p (get plan 1)) (idx (get plan 2)) (rest (get plan 3)))
         (if (and (= (kind p) "table") (= (get p 1) "Rest"))
-            (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env #f)
-            (ji-init-pat p (es-arg args idx) env #f))
-        (ji-init-params rest args env))))
+            (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env layout)
+            (ji-init-pat p (es-arg args idx) env layout))
+        (ji-init-params rest args env layout))))
 
 ; Layout names are in reverse source order. Keep only the last index
 ; for each formal, even if the caller supplies fewer actual arguments.
@@ -3228,7 +3225,9 @@
 (define (ji-call-params args layout base owner)
   (if (get layout 2)
       (let ((env (ji-bind-layout (get layout 1) base #f)))
-        (ji-init-params (get layout 3) args (list JI-IN-PARAM #t env))
+        ; Mirror the temporary marker so pattern leaves address the TDZ cells.
+        (ji-init-params (get layout 3) args (list JI-IN-PARAM #t env)
+                        (list JI-IN-PARAM #f (get layout 1)))
         (ji-param-eval-env (get layout 5) env (get layout 4)))
       (ji-simple-params (get layout 3) args base owner)))
 
@@ -3313,8 +3312,12 @@
 ; A var, function declaration or disposal scope anywhere in the walk
 ; cancels it, including addresses prepared before the declaration.
 (define (ji-address-body body expr layout outer)
-  (if (get layout 2) body
-      (let ((levels (ji-param-levels (get layout 3) (or outer (list 0 (list))))))
+  ; Body eval can insert a runtime frame above the parameter cells.
+  (if (get layout 5) body
+      (let ((base (or outer (list 0 (list))))
+            (levels (if (get layout 2)
+                        (ji-lex-levels (get layout 4) (ji-lex-levels (get layout 1) base))
+                        (ji-param-levels (get layout 3) base))))
         (if expr (ji-address-expr body levels)
             (or (ji-address-scope body levels #f) body)))))
 
@@ -3482,6 +3485,10 @@
              (and cb (ji-gen-can-step? cb 1 #f))
              (and fb (ji-gen-can-step? fb 1 #f))))))
 
+; The step planner and resume path must agree on the same statement list.
+(define (ji-gen-loop-stmts body)
+  (if (= (get body 1) "Block") (get body 2) (list body)))
+
 (define (ji-gen-can-step? stmts i has-y)
   (if (> i (len stmts))
       has-y
@@ -3501,9 +3508,9 @@
                     (or (not (get s 4)) (ji-gen-can-step? (get s 4) 1 #t))
                     (or (not (get s 5)) (ji-gen-can-step? (get s 5) 1 #t)))
                (ji-gen-can-step? stmts (+ i 1) (or has-y (ji-gen-can-step-try? s))))
-              ((and (= tag "ForOf") (= (get (get s 4) 1) "Block")
-                    (or (ji-gen-can-step? (get (get s 4) 2) 1 #f)
-                        (and (ji-ast-any? (get s 2) #t) (ji-gen-can-step? (get (get s 4) 2) 1 #t))))
+              ((and (= tag "ForOf")
+                    (or (ji-gen-can-step? (ji-gen-loop-stmts (get s 4)) 1 #f)
+                        (and (ji-ast-any? (get s 2) #t) (ji-gen-can-step? (ji-gen-loop-stmts (get s 4)) 1 #t))))
                (ji-gen-can-step? stmts (+ i 1) #t))
               ((and (= tag "While") (= (get (get s 3) 1) "Block")
                     (not (ji-ast-any? (get s 2) #t))
@@ -3607,8 +3614,9 @@
   (let ((scope (ji-loop-var-env left env)))
     (if replay
         (let ((yrc (cell replay JI-YREP #t)))
-          (ji-init-loop-var left val (list JI-YREP yrc scope)))
-        (ji-init-loop-var left val scope))
+          (ji-init-loop-var left val (list JI-YREP yrc scope)
+                            (list JI-YREP #f (get left "layout"))))
+        (ji-init-loop-var left val scope (get left "layout")))
     (ji-gen-plan stmts scope)))
 
 (define (ji-gen-step-forof st body is-async)
@@ -3788,14 +3796,14 @@
                (ji-gen-step-replay-stmt st body is-async s env pc)
                (do (ji-init-class (get s 2) env #f)
                    (ji-gen-resume st body is-async))))
-          ((and (= tag "ForOf") (= (get (get s 4) 1) "Block"))
+          ((= tag "ForOf")
            (let ((is-fa (= (get s 5) 1)) (left (ji-loop-head (get s 2))))
              (let ((rec (ji-iter-open (ji-expr (get s 3) (ji-loop-var-env left env)) is-fa))
                    (fo (table)))
                (rawset fo "rec" rec) (rawset fo "is-fa" is-fa)
                (rawset fo "replay" (ji-ast-any? left #t))
                (rawset fo "bind"
-                 (fn (val replay) (ji-gen-iteration left (get (get s 4) 2) env val replay)))
+                 (fn (val replay) (ji-gen-iteration left (ji-gen-loop-stmts (get s 4)) env val replay)))
                (rawset fo "pc" 0)
                (rawset fo "outer" (rawget st "forof"))
                (rawset st "forof" fo)
