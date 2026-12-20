@@ -14,7 +14,7 @@
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
-    "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
+    "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary"
@@ -302,17 +302,13 @@
           (if tok tok key))
         key)))
 
-(define (ji-priv-tok-def pmap key)
-  (let ((tok (rawget pmap key)))
-    (if (not (= tok nil))
-        tok
-        (let ((nt (table)))
-          (rawset pmap key nt)
-          (let ((ks (rawget pmap "%keys")))
-            (if (= ks nil)
-                (let ((a (es-arr-new))) (es-arr-push a key) (rawset pmap "%keys" a))
-                (es-arr-push ks key)))
-          nt))))
+; Private names are lexical. Allocate an identity for every slot on each
+; evaluation of the class, before any computed key or initializer runs.
+; Installing the corresponding field on a receiver remains a separate step.
+(define (ji-private-layout names i pmap)
+  (if (<= i (len names))
+      (do (rawset pmap (get names i) (table))
+          (ji-private-layout names (+ i 1) pmap))))
 
 (define (ji-priv-def obj tok kind-tag val)
   (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
@@ -2954,10 +2950,10 @@
         (ji-eval-strict-init-fns stmts (+ i 1) env))))
 
 (define (ji-priv-decls-arr ks i n seen acc)
-  (if (>= i n) acc
+  (if (> i n) acc
       (do (js-tick)
-          (let ((k (es-arg ks i)))
-            (if (and (= (kind k) "string") (= (rawget seen k) nil))
+          (let ((k (get ks i)))
+            (if (and (js-str-starts-with k "#") (= (rawget seen k) nil))
                 (do (rawset seen k #t)
                     (ji-priv-decls-arr ks (+ i 1) n seen (.. acc k ";")))
                 (ji-priv-decls-arr ks (+ i 1) n seen acc))))))
@@ -2965,7 +2961,7 @@
 (define (ji-priv-decls pmap seen acc)
   (if (not (es-tbl? pmap)) acc
       (let ((ks (rawget pmap "%keys")))
-        (let ((acc2 (if (es-tbl? ks) (ji-priv-decls-arr ks 0 (es-arr-len ks) seen acc) acc)))
+        (let ((acc2 (if (es-tbl? ks) (ji-priv-decls-arr ks 1 (len ks) seen acc) acc)))
           (let ((par (rawget pmap "%parent")))
             (if (es-tbl? par)
                 (do (js-tick) (ji-priv-decls par seen acc2))
@@ -3966,7 +3962,7 @@
                 (let ((val (if val-node (ji-expr val-node (list JI-IN-FIELD ifc (list JI-THIS tc env))) ES-UNDEF)))
                   (if (and val-node (= (kind key) "string")) (ji-set-fn-name val val-node key))
                   (if (ji-priv-key? key-kind)
-                      (ji-priv-def this-val (ji-priv-tok-def pmap key) "field" val)
+                      (ji-priv-def this-val (rawget pmap key) "field" val)
                       (let ((sk (if (es-num? key) (es-to-str key) key)) (d (table)))
                         (rawset d "value" val) (rawset d "writable" #t)
                         (rawset d "enumerable" #t) (rawset d "configurable" #t)
@@ -3996,7 +3992,7 @@
                        (let ((sv (if val-node (ji-expr val-node (list JI-IN-FIELD ifc (list JI-THIS tc menv))) ES-UNDEF)))
                          (if val-node (ji-set-fn-name sv val-node (ji-fn-name-from-key key #f)))
                          (if (ji-priv-key? key-kind)
-                             (ji-priv-def ctor (ji-priv-tok-def pmap key) "field" sv)
+                             (ji-priv-def ctor (rawget pmap key) "field" sv)
                              (es-obj-set ctor key sv)))))))))
         (ji-init-static-fields ctor members (+ i 1) env pmap mkeys))))
 
@@ -4064,6 +4060,10 @@
                 (if super-proto (es-set-proto (es-obj-get ctor "prototype") super-proto))
                 (if is-derived (es-set-proto ctor super-cls))
                 (es-track-key (es-obj-get ctor "prototype") "constructor")
+                (let ((names (get cls-node 6)))
+                  (if (> (len names) 0)
+                      (do (rawset pmap "%keys" names)
+                          (ji-private-layout names 1 pmap))))
                 (ji-class-members ctor (es-obj-get ctor "prototype") members 1 ctor-cenv mkeys mtoks mvals pmap)
                 (cell-set! cc ctor)
                 (ji-init-static-fields ctor members 1 ctor-cenv pmap mkeys)
@@ -4090,8 +4090,8 @@
                        (ji-set-fn-name mv val-node (ji-fn-name-from-key key (cond ((= mkind "get") "get ") ((= mkind "set") "set ") (else #f))))
                        (if is-priv
                            (if is-static
-                               (ji-priv-def ctor (ji-priv-tok-def pmap key) mkind mv)
-                               (do (rawset mtoks i (ji-priv-tok-def pmap key))
+                               (ji-priv-def ctor (rawget pmap key) mkind mv)
+                               (do (rawset mtoks i (rawget pmap key))
                                    (rawset mvals i mv)))
                            (cond ((= mkind "get")
                                   (es-def-getter target key mv)

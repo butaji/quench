@@ -431,6 +431,7 @@ impl Lower<'_> {
         let super_ref = self.opt_expr(super_class)?;
         let mut ctor = Ref::NIL;
         let mut members = Vec::new();
+        let mut backing_slots = Vec::new();
         for el in elements {
             match el {
                 ClassElement::MethodDefinition(m) => {
@@ -468,7 +469,9 @@ impl Lower<'_> {
                 ClassElement::AccessorProperty(ap) => {
                     let (key, kind) = self.prop_key(&ap.key, ap.computed)?;
                     let val = self.opt_expr(ap.value.as_ref())?;
-                    let slot = self.priv_tag(&format!("__acc_{}", members.len()));
+                    // Backing storage has no source identifier, even for direct eval.
+                    let slot = self.tag(&format!("%accessor:{}", members.len()));
+                    backing_slots.push(slot);
                     let st = self.flag(ap.r#static);
                     let cp = self.b.int(kind as i64);
                     let z = self.b.int(0);
@@ -515,7 +518,8 @@ impl Lower<'_> {
                 }
             }
         }
-        let priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        let mut priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        priv_tags.extend(backing_slots);
         let pr = self.list(priv_tags);
         Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr]))
     }

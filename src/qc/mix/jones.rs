@@ -571,6 +571,17 @@ fn js_generator_scopes() {
 }
 
 #[law]
+fn js_private_scope_precedes_class_initialization() {
+    check_js_projections(&[
+        ("class C{accessor x=3; #__acc_0=4; read(){return this.x+this.#__acc_0;}} new C().read();", "7"),
+        ("class C{static check(){return eval('#x in this');} #x;} C.check();", "false"),
+        ("class A{ #x=1; test(){let a=this;class B{static found=#x in a; #x;} return B.found;} } new A().test();", "false"),
+        ("class A{static found=#x in this;static #x=1;static has(){return #x in this;}} A.found+':'+A.has();", "false:true"),
+        ("function make(){return class{#x;has(o){return #x in o;}}} let A=make(),B=make();new A().has(new B());", "false"),
+    ]);
+}
+
+#[law]
 fn js_private_names_distinct_from_public_hash_keys() {
     check_js_projections(&[
         ("class C{ '#x'=2; #x=3; read(o){o.#x++;return o?.#x;} } let c=new C(); c.read(c)+':'+c['#x'];", "4:2"),
