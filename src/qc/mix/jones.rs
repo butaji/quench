@@ -369,6 +369,7 @@ const JS_CLASS: &[(&str, &str)] = &[
 ];
 
 const JS_FEATURES: &[(&str, &str)] = &[
+    ("let x, y; [, x, , y] = [1, 2, 3, 4]; x + y;", "6"),
     (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
     (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),
     (r#"let t = 0; switch (3) { case 1: let k = 1; break; default: t = 7; } t;"#, "7"),
