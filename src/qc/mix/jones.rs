@@ -776,6 +776,12 @@ fn js_hoisted_scope_and_argument_mapping() {
 #[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
+        ("let f=(a,b,c)=>()=>a+':'+b+':'+c;let first=f(1,2);f(3,4,5);first();", "1:2:undefined"),
+        ("class C{constructor(a,b,c){this.read=()=>a+':'+b+':'+c;}} new C(1,2,3).read();", "1:2:3"),
+        ("const f=({x:a=1},[b=a],...r)=>a+b+r[0];f({},[],3);", "5"),
+        ("class C{constructor({x:a=3},...r){this.s=a+r[0];}} new C({},5).s;", "8"),
+        ("const f=(x=y,y=1)=>x; let t=false;try{f();}catch(e){t=e instanceof ReferenceError;} t;", "true"),
+        ("function* g([x],{y=x},...r){yield y+r[0];}g([5],{},6).next().value;", "11"),
         ("function f(x){var x; return x;} f(7);", "7"),
         ("function f(arguments=7){var arguments; return arguments;} f()+':'+f(4);", "7:4"),
         ("function f(){let a=()=>arguments[0], b=()=>{var arguments;return typeof arguments;};return a()+':'+b();} f(8);", "8:undefined"),

@@ -16,7 +16,7 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 1) "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
+    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
@@ -96,9 +96,10 @@
   ("ji-seq" S S S D)
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
-  ("ji-call-params" S D S S S D)
+  ("ji-call-params" D S S S D)
   ("ji-init-params" S S D S)
   ("ji-simple-params" S D S D D)
+  ("ji-pattern-layout" S S)
   ("ji-simple-layout" S S S)
   ("ji-assign-target" S D S)
   ("ji-exclude-key" S D D)
@@ -3111,11 +3112,11 @@
             np)))))
 
 ; Names for Annex B and direct eval, and whether parameters are non-simple.
-; Capture names and simple parameter indices at function creation. Each
+; Capture names and argument indices at function creation. Each
 ; invocation gets fresh cells, including when a closure retains a binding.
 (define (ji-param-layout params i names complex)
   (if (> i (len params))
-      (list names complex (if complex nil (ji-simple-layout names (- (len params) 1) (list))))
+      (list names complex (if complex (ji-pattern-layout params 1) (ji-simple-layout names (- (len params) 1) (list))))
       (let ((p (get params i)))
         (let ((pattern (= (kind p) "table")))
           (let ((pat (if (and pattern (= (get p 1) "Rest")) (get p 2) p)))
@@ -3147,21 +3148,23 @@
   (es-arguments-object args
     (if (or (get layout 2) is-strict) nil (rawget self-box "f"))))
 
-; The layout allocates every parameter before any initializer runs.
-; Only initialization needs to walk the original patterns.
-; Restrict parameter conflicts to the initializer. Its body and nested
-; functions get their own declaration rules, even after suspension.
-(define (ji-init-params params i args env)
+; Keep parameter initialization separate from the body. Its marker is
+; visible only while evaluating defaults and destructuring patterns.
+(define (ji-pattern-layout params i)
   (if (<= i (len params))
-      (let ((p (get params i)) (idx (- i 1)))
-        (cond ((= (kind p) "string")
-               (ji-set-if! (ji-lookup-local env p) (es-arg args idx))
-               (ji-init-params params (+ i 1) args env))
+      (list (get params i) (- i 1) (ji-pattern-layout params (+ i 1)))))
+
+; Both plans contain (target argument-index rest). Simple arrow and class
+; parameters are unique and their bindings follow the slots in lockstep.
+; Patterns evaluate left to right in the entire parameter environment.
+(define (ji-init-params plan complex args env)
+  (if plan
+      (let ((p (get plan 1)) (idx (get plan 2)) (rest (get plan 3)))
+        (cond ((not complex) (ji-set-if! (get env 2) (es-arg args idx)))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
-               (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arr-len args)) (list JI-IN-PARAM #t env) #f))
-              (else
-               (ji-init-pat p (es-arg args idx) (list JI-IN-PARAM #t env) #f)
-               (ji-init-params params (+ i 1) args env))))))
+               (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env #f))
+              (else (ji-init-pat p (es-arg args idx) env #f)))
+        (ji-init-params rest complex args (if complex env (get env 3))))))
 
 ; Layout names are in reverse source order. Keep only the last index
 ; for each formal, even if the caller supplies fewer actual arguments.
@@ -3194,10 +3197,10 @@
 
 ; Complex parameters require a TDZ and ordered evaluation. Simple
 ; parameters can bind their values directly from the captured layout.
-(define (ji-call-params params args layout is-strict base aobj)
+(define (ji-call-params args layout is-strict base aobj)
   (if (get layout 2)
       (let ((env (ji-bind-layout (get layout 1) base #f)))
-        (ji-init-params params 1 args env)
+        (ji-init-params (get layout 3) #t args (list JI-IN-PARAM #t env))
         env)
       (let ((owner (if is-strict nil aobj)) (rev (if owner (table) nil)))
         (if owner (rawset owner JI-ARGS-MAP rev))
@@ -3217,7 +3220,7 @@
                        (let ((tc (cell this-val JI-THIS #t)) (ac (cell aobj "arguments" #t))
                              (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                          (let ((base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-THIS tc fenv))))))
-                           (let ((env2 (ji-call-params params args layout is-strict base aobj)))
+                           (let ((env2 (ji-call-params args layout is-strict base aobj)))
                              (ic-body body
                                (if (and (get layout 2) (not (ic-has? (get layout 1) "arguments")))
                                    (let ((bac (cell (cell-get ac) "arguments" #t))) (list "arguments" bac env2))
@@ -3238,7 +3241,7 @@
                      (let ((tc (cell this-val JI-THIS #t)) (aobj (if needs-args (ji-make-args args layout is-strict self-box) nil)))
                        (let ((ac (cell aobj "arguments" #t))
                              (base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-THIS tc fenv)))))
-                         (ic-body body (ji-call-params params args layout is-strict base aobj)))))))
+                         (ic-body body (ji-call-params args layout is-strict base aobj)))))))
                      (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))))
                name params is-strict #t)))
       (if self-box (rawset self-box "f" f))
@@ -3814,7 +3817,7 @@
                          (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                      (let ((base-env (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-GEN gc (list JI-THIS tc fenv))))))
                        (let ((benv (ji-param-eval-env is-strict has-eval (if is-async (list JI-ASYNC-GEN agc base-env) base-env))))
-                         (let ((body-env (ji-call-params params args layout is-strict benv (cell-get ac))))
+                         (let ((body-env (ji-call-params args layout is-strict benv (cell-get ac))))
                            (let ((fp (es-obj-get (rawget self-box "f") "prototype")))
                              (es-set-proto gen (if (es-object-or-fn? fp) fp base-proto)))
                            (if stepped
@@ -3842,7 +3845,7 @@
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
                                 (let ((env2 (ji-bind-layout (get layout 1) (ji-param-eval-env (and has-eval (ic-has? aenv JI-STRICT)) has-eval (list JI-PARAMS (get layout 1) aenv)) #f)))
-                                  (ji-init-params params 1 args env2)
+                                  (ji-init-params (get layout 3) (get layout 2) args (if (get layout 2) (list JI-IN-PARAM #t env2) env2))
                                   (if (= expr-body 1) (ji-expr body env2) (ic-body body env2))))))))
                    (if is-async
                        (let-values ((ok res) (pcall run))
@@ -3951,7 +3954,7 @@
                                         (hc (cell (es-obj-get (cell-get cc) "prototype") "%js-home" #t)))
                                     (let ((base-cenv (list "%js-home" hc (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (ji-arguments-env layout ac (list JI-THIS tc ctor-cenv)))))))
                                       (let ((env2 (ji-bind-layout (get layout 1) (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv) #f)))
-                                        (ji-init-params cparams 1 args env2)
+                                        (ji-init-params (get layout 3) (get layout 2) args (if (get layout 2) (list JI-IN-PARAM #t env2) env2))
                                         (let ((rv (ic-body cbody env2)))
                                           (if (and super-expr (not (es-undef? rv)) (not (es-object-or-fn? rv)))
                                               (es-throw-type-error "Derived constructors may only return object or undefined"))
