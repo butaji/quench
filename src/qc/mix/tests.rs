@@ -125,7 +125,6 @@ fn third_projection_is_cogen() {
         ("qc", &QC),
         ("lua", &project::LUA_INTERP),
         ("js", &project::JS_INTERP),
-        ("js2", &project::JS2_INTERP),
     ] {
         let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
         let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");

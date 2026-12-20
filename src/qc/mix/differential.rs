@@ -173,7 +173,7 @@ fn compiler_provenance_tracks_inputs_and_projection_route() {
     assert_eq!(cogen.provenance.mix_hash, mix_hash);
     assert_eq!(cogen.provenance.source_hash, mix_hash);
 
-    for interp in [&project::QC_INTERP, &project::LUA_INTERP, &project::JS_INTERP, &project::JS2_INTERP] {
+    for interp in [&project::QC_INTERP, &project::LUA_INTERP, &project::JS_INTERP] {
         let source_hash = crate::hash::hash_bytes(sources(interp.source).unwrap().as_bytes());
         let by_cogen = project::compiler(interp).unwrap();
         let by_mix = project::mixed_compiler(interp).unwrap();
