@@ -248,7 +248,7 @@
   (let ((r (ro-seq bs 1 #f ctx st "")))
     (let ((code (if (get r 2) (get r 1) (.. (get r 1) "dispatch!(vm, unsafe { pc.add(NEXT) }, base);"))))
       (let ((decls (ro-decls (ro-read-temps (ro-temps-of-all bs 1 (list)) (get ctx "reads") 1 (list))))
-            (attrs (if cold "#[allow(non_snake_case, unused_variables, unused_unsafe, dead_code, clippy::all)]#[cold]#[inline(never)]" "#[allow(non_snake_case, unused_variables, unused_unsafe, dead_code, clippy::all)]")))
+            (attrs (if cold "#[cold]#[inline(never)]" "")))
         (let ((head (.. "pub(crate) extern \"rust-preserve-none\" fn " (.. hname "(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status { const OP: Op = Op::"))))
           (let ((body (.. (ro-variant (get ctx "op")) (.. "; const NEXT: usize = words(OP); let i = I(pc); " (.. decls (.. code " }"))))))
             (list (.. attrs (.. head body)) (get r 4)))))))))

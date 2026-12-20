@@ -9,13 +9,6 @@ pub(crate) const SOURCE: &str = concat!(
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops/call.qc")),
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/ops/loops.qc"))
 );
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Move(
     vm: &mut Vm,
     pc: *const u64,
@@ -27,13 +20,6 @@ pub(crate) extern "rust-preserve-none" fn h_Move(
     set(base, i.a(), prim::id(reg(base, i.b())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_LoadK(
     vm: &mut Vm,
     pc: *const u64,
@@ -45,13 +31,6 @@ pub(crate) extern "rust-preserve-none" fn h_LoadK(
     set(base, i.a(), prim::id(i.konst(OP)));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_LoadI(
     vm: &mut Vm,
     pc: *const u64,
@@ -63,13 +42,6 @@ pub(crate) extern "rust-preserve-none" fn h_LoadI(
     set(base, i.a(), prim::id(Value::int(i.sb())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Move2(
     vm: &mut Vm,
     pc: *const u64,
@@ -82,13 +54,6 @@ pub(crate) extern "rust-preserve-none" fn h_Move2(
     set(base, i.a() + 1, prim::id(reg(base, i.c())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MoveK(
     vm: &mut Vm,
     pc: *const u64,
@@ -101,13 +66,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveK(
     set(base, i.a() + 1, prim::id(i.konst(OP)));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MoveI(
     vm: &mut Vm,
     pc: *const u64,
@@ -120,13 +78,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveI(
     set(base, i.a() + 1, prim::id(Value::int(i.sc())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_KMove(
     vm: &mut Vm,
     pc: *const u64,
@@ -139,13 +90,6 @@ pub(crate) extern "rust-preserve-none" fn h_KMove(
     set(base, i.a() + 1, prim::id(reg(base, i.c())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_IMove(
     vm: &mut Vm,
     pc: *const u64,
@@ -158,13 +102,6 @@ pub(crate) extern "rust-preserve-none" fn h_IMove(
     set(base, i.a() + 1, prim::id(reg(base, i.c())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_I2(
     vm: &mut Vm,
     pc: *const u64,
@@ -177,13 +114,6 @@ pub(crate) extern "rust-preserve-none" fn h_I2(
     set(base, i.a() + 1, prim::id(Value::int(i.sc())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_KI(
     vm: &mut Vm,
     pc: *const u64,
@@ -196,13 +126,6 @@ pub(crate) extern "rust-preserve-none" fn h_KI(
     set(base, i.a() + 1, prim::id(Value::int(i.sc())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_IK(
     vm: &mut Vm,
     pc: *const u64,
@@ -215,13 +138,6 @@ pub(crate) extern "rust-preserve-none" fn h_IK(
     set(base, i.a() + 1, prim::id(i.konst(OP)));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_LoadNil(
     vm: &mut Vm,
     pc: *const u64,
@@ -233,13 +149,6 @@ pub(crate) extern "rust-preserve-none" fn h_LoadNil(
     prim::nil_fill(base, i.a(), i.b());
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_LoadBool(
     vm: &mut Vm,
     pc: *const u64,
@@ -251,13 +160,6 @@ pub(crate) extern "rust-preserve-none" fn h_LoadBool(
     set(base, i.a(), prim::boolean(i.b()));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetUpval(
     vm: &mut Vm,
     pc: *const u64,
@@ -269,13 +171,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetUpval(
     set(base, i.a(), prim::upval_get(base, i.b()));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetUpval(
     vm: &mut Vm,
     pc: *const u64,
@@ -287,13 +182,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetUpval(
     prim::upval_set(base, i.b(), reg(base, i.a()));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Closure(
     vm: &mut Vm,
     pc: *const u64,
@@ -304,13 +192,6 @@ pub(crate) extern "rust-preserve-none" fn h_Closure(
     let i = I(pc);
     become h_Closure_slow0(vm, pc, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Closure_slow0(
@@ -329,13 +210,6 @@ pub(crate) extern "rust-preserve-none" fn h_Closure_slow0(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ClosureGlobal(
     vm: &mut Vm,
     pc: *const u64,
@@ -346,13 +220,6 @@ pub(crate) extern "rust-preserve-none" fn h_ClosureGlobal(
     let i = I(pc);
     become h_ClosureGlobal_slow0(vm, pc, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ClosureGlobal_slow0(
@@ -383,13 +250,6 @@ pub(crate) extern "rust-preserve-none" fn h_ClosureGlobal_slow0(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_VarArg(
     vm: &mut Vm,
     pc: *const u64,
@@ -404,13 +264,6 @@ pub(crate) extern "rust-preserve-none" fn h_VarArg(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_VarArg_slow0(
@@ -429,13 +282,6 @@ pub(crate) extern "rust-preserve-none" fn h_VarArg_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Close(
     vm: &mut Vm,
     pc: *const u64,
@@ -447,13 +293,6 @@ pub(crate) extern "rust-preserve-none" fn h_Close(
     prim::close(vm, at(base, i.a()));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Add(
     vm: &mut Vm,
     pc: *const u64,
@@ -477,13 +316,6 @@ pub(crate) extern "rust-preserve-none" fn h_Add(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Add_slow0(
@@ -506,13 +338,6 @@ pub(crate) extern "rust-preserve-none" fn h_Add_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Sub(
     vm: &mut Vm,
     pc: *const u64,
@@ -536,13 +361,6 @@ pub(crate) extern "rust-preserve-none" fn h_Sub(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Sub_slow0(
@@ -565,13 +383,6 @@ pub(crate) extern "rust-preserve-none" fn h_Sub_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Mul(
     vm: &mut Vm,
     pc: *const u64,
@@ -595,13 +406,6 @@ pub(crate) extern "rust-preserve-none" fn h_Mul(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Mul_slow0(
@@ -624,13 +428,6 @@ pub(crate) extern "rust-preserve-none" fn h_Mul_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Div(
     vm: &mut Vm,
     pc: *const u64,
@@ -654,13 +451,6 @@ pub(crate) extern "rust-preserve-none" fn h_Div(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Div_slow0(
@@ -683,13 +473,6 @@ pub(crate) extern "rust-preserve-none" fn h_Div_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_IDiv(
     vm: &mut Vm,
     pc: *const u64,
@@ -713,13 +496,6 @@ pub(crate) extern "rust-preserve-none" fn h_IDiv(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_IDiv_slow0(
@@ -748,13 +524,6 @@ pub(crate) extern "rust-preserve-none" fn h_IDiv_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Mod(
     vm: &mut Vm,
     pc: *const u64,
@@ -778,13 +547,6 @@ pub(crate) extern "rust-preserve-none" fn h_Mod(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Mod_slow0(
@@ -807,13 +569,6 @@ pub(crate) extern "rust-preserve-none" fn h_Mod_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Pow(
     vm: &mut Vm,
     pc: *const u64,
@@ -837,13 +592,6 @@ pub(crate) extern "rust-preserve-none" fn h_Pow(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Pow_slow0(
@@ -866,13 +614,6 @@ pub(crate) extern "rust-preserve-none" fn h_Pow_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_IAdd(
     vm: &mut Vm,
     pc: *const u64,
@@ -896,13 +637,6 @@ pub(crate) extern "rust-preserve-none" fn h_IAdd(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_IAdd_slow0(
@@ -925,13 +659,6 @@ pub(crate) extern "rust-preserve-none" fn h_IAdd_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ISub(
     vm: &mut Vm,
     pc: *const u64,
@@ -955,13 +682,6 @@ pub(crate) extern "rust-preserve-none" fn h_ISub(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ISub_slow0(
@@ -984,13 +704,6 @@ pub(crate) extern "rust-preserve-none" fn h_ISub_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_IMul(
     vm: &mut Vm,
     pc: *const u64,
@@ -1014,13 +727,6 @@ pub(crate) extern "rust-preserve-none" fn h_IMul(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_IMul_slow0(
@@ -1043,13 +749,6 @@ pub(crate) extern "rust-preserve-none" fn h_IMul_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_FDiv(
     vm: &mut Vm,
     pc: *const u64,
@@ -1073,13 +772,6 @@ pub(crate) extern "rust-preserve-none" fn h_FDiv(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_FDiv_slow0(
@@ -1102,13 +794,6 @@ pub(crate) extern "rust-preserve-none" fn h_FDiv_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_BAnd(
     vm: &mut Vm,
     pc: *const u64,
@@ -1132,13 +817,6 @@ pub(crate) extern "rust-preserve-none" fn h_BAnd(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_BAnd_slow0(
@@ -1167,13 +845,6 @@ pub(crate) extern "rust-preserve-none" fn h_BAnd_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_BOr(
     vm: &mut Vm,
     pc: *const u64,
@@ -1197,13 +868,6 @@ pub(crate) extern "rust-preserve-none" fn h_BOr(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_BOr_slow0(
@@ -1226,13 +890,6 @@ pub(crate) extern "rust-preserve-none" fn h_BOr_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_BXor(
     vm: &mut Vm,
     pc: *const u64,
@@ -1256,13 +913,6 @@ pub(crate) extern "rust-preserve-none" fn h_BXor(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_BXor_slow0(
@@ -1291,13 +941,6 @@ pub(crate) extern "rust-preserve-none" fn h_BXor_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Shl(
     vm: &mut Vm,
     pc: *const u64,
@@ -1321,13 +964,6 @@ pub(crate) extern "rust-preserve-none" fn h_Shl(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Shl_slow0(
@@ -1350,13 +986,6 @@ pub(crate) extern "rust-preserve-none" fn h_Shl_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Shr(
     vm: &mut Vm,
     pc: *const u64,
@@ -1380,13 +1009,6 @@ pub(crate) extern "rust-preserve-none" fn h_Shr(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Shr_slow0(
@@ -1409,13 +1031,6 @@ pub(crate) extern "rust-preserve-none" fn h_Shr_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_AShr(
     vm: &mut Vm,
     pc: *const u64,
@@ -1439,13 +1054,6 @@ pub(crate) extern "rust-preserve-none" fn h_AShr(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_AShr_slow0(
@@ -1474,13 +1082,6 @@ pub(crate) extern "rust-preserve-none" fn h_AShr_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_UShr(
     vm: &mut Vm,
     pc: *const u64,
@@ -1504,13 +1105,6 @@ pub(crate) extern "rust-preserve-none" fn h_UShr(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_UShr_slow0(
@@ -1539,13 +1133,6 @@ pub(crate) extern "rust-preserve-none" fn h_UShr_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_AddI(
     vm: &mut Vm,
     pc: *const u64,
@@ -1569,13 +1156,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddI(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_AddI_slow0(
@@ -1604,13 +1184,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddI_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_AddK(
     vm: &mut Vm,
     pc: *const u64,
@@ -1634,13 +1207,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddK(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_AddK_slow0(
@@ -1663,13 +1229,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddK_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SubK(
     vm: &mut Vm,
     pc: *const u64,
@@ -1693,13 +1252,6 @@ pub(crate) extern "rust-preserve-none" fn h_SubK(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SubK_slow0(
@@ -1722,13 +1274,6 @@ pub(crate) extern "rust-preserve-none" fn h_SubK_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MulK(
     vm: &mut Vm,
     pc: *const u64,
@@ -1752,13 +1297,6 @@ pub(crate) extern "rust-preserve-none" fn h_MulK(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_MulK_slow0(
@@ -1781,13 +1319,6 @@ pub(crate) extern "rust-preserve-none" fn h_MulK_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ModK(
     vm: &mut Vm,
     pc: *const u64,
@@ -1811,13 +1342,6 @@ pub(crate) extern "rust-preserve-none" fn h_ModK(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ModK_slow0(
@@ -1840,13 +1364,6 @@ pub(crate) extern "rust-preserve-none" fn h_ModK_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Unm(
     vm: &mut Vm,
     pc: *const u64,
@@ -1870,13 +1387,6 @@ pub(crate) extern "rust-preserve-none" fn h_Unm(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Unm_slow0(
@@ -1899,13 +1409,6 @@ pub(crate) extern "rust-preserve-none" fn h_Unm_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_BNot(
     vm: &mut Vm,
     pc: *const u64,
@@ -1929,13 +1432,6 @@ pub(crate) extern "rust-preserve-none" fn h_BNot(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_BNot_slow0(
@@ -1964,13 +1460,6 @@ pub(crate) extern "rust-preserve-none" fn h_BNot_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_AddK_Float(
     vm: &mut Vm,
     pc: *const u64,
@@ -1994,13 +1483,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddK_Float(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_AddK_Float_slow0(
@@ -2023,13 +1505,6 @@ pub(crate) extern "rust-preserve-none" fn h_AddK_Float_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SubK_Float(
     vm: &mut Vm,
     pc: *const u64,
@@ -2053,13 +1528,6 @@ pub(crate) extern "rust-preserve-none" fn h_SubK_Float(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SubK_Float_slow0(
@@ -2082,13 +1550,6 @@ pub(crate) extern "rust-preserve-none" fn h_SubK_Float_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MulK_Float(
     vm: &mut Vm,
     pc: *const u64,
@@ -2112,13 +1573,6 @@ pub(crate) extern "rust-preserve-none" fn h_MulK_Float(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_MulK_Float_slow0(
@@ -2141,13 +1595,6 @@ pub(crate) extern "rust-preserve-none" fn h_MulK_Float_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Concat(
     vm: &mut Vm,
     pc: *const u64,
@@ -2158,13 +1605,6 @@ pub(crate) extern "rust-preserve-none" fn h_Concat(
     let i = I(pc);
     become h_Concat_slow0(vm, pc, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Concat_slow0(
@@ -2191,13 +1631,6 @@ pub(crate) extern "rust-preserve-none" fn h_Concat_slow0(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Jlt(
     vm: &mut Vm,
     pc: *const u64,
@@ -2220,13 +1653,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jlt(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Jlt_slow0(
@@ -2248,13 +1674,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jlt_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Jle(
     vm: &mut Vm,
     pc: *const u64,
@@ -2277,13 +1696,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jle(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Jle_slow0(
@@ -2305,13 +1717,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jle_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JltI(
     vm: &mut Vm,
     pc: *const u64,
@@ -2334,13 +1739,6 @@ pub(crate) extern "rust-preserve-none" fn h_JltI(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JltI_slow0(
@@ -2368,13 +1766,6 @@ pub(crate) extern "rust-preserve-none" fn h_JltI_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JleI(
     vm: &mut Vm,
     pc: *const u64,
@@ -2397,13 +1788,6 @@ pub(crate) extern "rust-preserve-none" fn h_JleI(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JleI_slow0(
@@ -2431,13 +1815,6 @@ pub(crate) extern "rust-preserve-none" fn h_JleI_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JgtI(
     vm: &mut Vm,
     pc: *const u64,
@@ -2460,13 +1837,6 @@ pub(crate) extern "rust-preserve-none" fn h_JgtI(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JgtI_slow0(
@@ -2494,13 +1864,6 @@ pub(crate) extern "rust-preserve-none" fn h_JgtI_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JgeI(
     vm: &mut Vm,
     pc: *const u64,
@@ -2523,13 +1886,6 @@ pub(crate) extern "rust-preserve-none" fn h_JgeI(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JgeI_slow0(
@@ -2557,13 +1913,6 @@ pub(crate) extern "rust-preserve-none" fn h_JgeI_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Jeq(
     vm: &mut Vm,
     pc: *const u64,
@@ -2586,13 +1935,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jeq(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Jeq_slow0(
@@ -2614,13 +1956,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jeq_slow0(
     let e_5 = prim::pick(e_4, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_5, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JeqK(
     vm: &mut Vm,
     pc: *const u64,
@@ -2643,13 +1978,6 @@ pub(crate) extern "rust-preserve-none" fn h_JeqK(
     let e_4 = prim::pick(e_3, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_4, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JeqK_slow0(
@@ -2666,13 +1994,6 @@ pub(crate) extern "rust-preserve-none" fn h_JeqK_slow0(
     let e_2 = prim::pick(e_1, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_2, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JeqI(
     vm: &mut Vm,
     pc: *const u64,
@@ -2695,13 +2016,6 @@ pub(crate) extern "rust-preserve-none" fn h_JeqI(
     let e_4 = prim::pick(e_3, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_4, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JeqI_slow0(
@@ -2718,13 +2032,6 @@ pub(crate) extern "rust-preserve-none" fn h_JeqI_slow0(
     let e_2 = prim::pick(e_1, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_2, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JeqK_Identity(
     vm: &mut Vm,
     pc: *const u64,
@@ -2738,13 +2045,6 @@ pub(crate) extern "rust-preserve-none" fn h_JeqK_Identity(
     let e_2 = prim::pick(e_1, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_2, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Test(
     vm: &mut Vm,
     pc: *const u64,
@@ -2758,13 +2058,6 @@ pub(crate) extern "rust-preserve-none" fn h_Test(
     let e_2 = prim::pick(e_1, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_2, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JsTest(
     vm: &mut Vm,
     pc: *const u64,
@@ -2778,13 +2071,6 @@ pub(crate) extern "rust-preserve-none" fn h_JsTest(
     let e_2 = prim::pick(e_1, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_2, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JsNewRet(
     vm: &mut Vm,
     pc: *const u64,
@@ -2800,13 +2086,6 @@ pub(crate) extern "rust-preserve-none" fn h_JsNewRet(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JsToI32(
     vm: &mut Vm,
     pc: *const u64,
@@ -2822,13 +2101,6 @@ pub(crate) extern "rust-preserve-none" fn h_JsToI32(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_JsToI32_slow0(
@@ -2851,13 +2123,6 @@ pub(crate) extern "rust-preserve-none" fn h_JsToI32_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TestSet(
     vm: &mut Vm,
     pc: *const u64,
@@ -2874,13 +2139,6 @@ pub(crate) extern "rust-preserve-none" fn h_TestSet(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Jmp(
     vm: &mut Vm,
     pc: *const u64,
@@ -2891,13 +2149,6 @@ pub(crate) extern "rust-preserve-none" fn h_Jmp(
     let i = I(pc);
     dispatch!(vm, i.target(), base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Not(
     vm: &mut Vm,
     pc: *const u64,
@@ -2909,13 +2160,6 @@ pub(crate) extern "rust-preserve-none" fn h_Not(
     set(base, i.a(), prim::not(reg(base, i.b())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetGlobal(
     vm: &mut Vm,
     pc: *const u64,
@@ -2953,13 +2197,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetGlobal(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetGlobal_slow0(
@@ -2984,13 +2221,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetGlobal_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetField(
     vm: &mut Vm,
     pc: *const u64,
@@ -3026,13 +2256,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetField_slow0(
@@ -3056,13 +2279,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetField_Proto(
     vm: &mut Vm,
     pc: *const u64,
@@ -3098,13 +2314,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField_Proto(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetField_Proto_slow0(
@@ -3128,13 +2337,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField_Proto_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetField_ProtoUnset(
     vm: &mut Vm,
     pc: *const u64,
@@ -3170,13 +2372,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField_ProtoUnset(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetField_ProtoUnset_slow0(
@@ -3200,13 +2395,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetField_ProtoUnset_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetGlobal(
     vm: &mut Vm,
     pc: *const u64,
@@ -3222,13 +2410,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetGlobal(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SetGlobal_slow0(
@@ -3249,13 +2430,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetGlobal_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetField(
     vm: &mut Vm,
     pc: *const u64,
@@ -3270,13 +2444,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetField(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SetField_slow0(
@@ -3303,13 +2470,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetField_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp(
     vm: &mut Vm,
     pc: *const u64,
@@ -3348,13 +2508,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp_slow0(
@@ -3385,13 +2538,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp_Proto(
     vm: &mut Vm,
     pc: *const u64,
@@ -3430,13 +2576,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp_Proto(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp_Proto_slow0(
@@ -3467,13 +2606,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp_Proto_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp_ProtoUnset(
     vm: &mut Vm,
     pc: *const u64,
@@ -3512,13 +2644,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp_ProtoUnset(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SelfOp_ProtoUnset_slow0(
@@ -3549,13 +2674,6 @@ pub(crate) extern "rust-preserve-none" fn h_SelfOp_ProtoUnset_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetIndex(
     vm: &mut Vm,
     pc: *const u64,
@@ -3579,13 +2697,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetIndex(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetIndex_slow0(
@@ -3608,13 +2719,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetIndex_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GetIndexI(
     vm: &mut Vm,
     pc: *const u64,
@@ -3638,13 +2742,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetIndexI(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GetIndexI_slow0(
@@ -3667,13 +2764,6 @@ pub(crate) extern "rust-preserve-none" fn h_GetIndexI_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalMove(
     vm: &mut Vm,
     pc: *const u64,
@@ -3723,13 +2813,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalMove(
     set(base, i.a() + 1, prim::id(reg(base, i.c())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalI(
     vm: &mut Vm,
     pc: *const u64,
@@ -3779,13 +2862,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalI(
     set(base, i.a() + 1, prim::id(Value::int(i.sc())));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalUp(
     vm: &mut Vm,
     pc: *const u64,
@@ -3835,13 +2911,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalUp(
     set(base, i.a() + 1, prim::upval_get(base, i.c()));
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalIndexI(
     vm: &mut Vm,
     pc: *const u64,
@@ -3903,13 +2972,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalIndexI(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalIndexI_slow0(
@@ -3932,13 +2994,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalIndexI_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalIndex(
     vm: &mut Vm,
     pc: *const u64,
@@ -4000,13 +3055,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalIndex(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalIndex_slow0(
@@ -4029,13 +3077,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalIndex_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetIndex(
     vm: &mut Vm,
     pc: *const u64,
@@ -4050,13 +3091,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetIndex(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SetIndex_slow0(
@@ -4082,13 +3116,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetIndex_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetIndexI(
     vm: &mut Vm,
     pc: *const u64,
@@ -4103,13 +3130,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetIndexI(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SetIndexI_slow0(
@@ -4135,13 +3155,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetIndexI_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_NewTable(
     vm: &mut Vm,
     pc: *const u64,
@@ -4158,13 +3171,6 @@ pub(crate) extern "rust-preserve-none" fn h_NewTable(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_JsAlloc(
     vm: &mut Vm,
     pc: *const u64,
@@ -4189,13 +3195,6 @@ pub(crate) extern "rust-preserve-none" fn h_JsAlloc(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_SetList(
     vm: &mut Vm,
     pc: *const u64,
@@ -4206,13 +3205,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetList(
     let i = I(pc);
     become h_SetList_slow0(vm, pc, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_SetList_slow0(
@@ -4226,13 +3218,6 @@ pub(crate) extern "rust-preserve-none" fn h_SetList_slow0(
     Vm::set_list(vm, base, i.a(), i.b(), i.c());
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Len(
     vm: &mut Vm,
     pc: *const u64,
@@ -4256,13 +3241,6 @@ pub(crate) extern "rust-preserve-none" fn h_Len(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Len_slow0(
@@ -4285,13 +3263,6 @@ pub(crate) extern "rust-preserve-none" fn h_Len_slow0(
     );
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Call(
     vm: &mut Vm,
     pc: *const u64,
@@ -4354,13 +3325,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Call_slow0(
@@ -4394,13 +3358,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Call_slow1(
@@ -4429,13 +3386,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call_slow1(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Call_Open(
     vm: &mut Vm,
     pc: *const u64,
@@ -4498,13 +3448,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call_Open(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Call_Open_slow0(
@@ -4538,13 +3481,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call_Open_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Call_Open_slow1(
@@ -4573,13 +3509,6 @@ pub(crate) extern "rust-preserve-none" fn h_Call_Open_slow1(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TailCall(
     vm: &mut Vm,
     pc: *const u64,
@@ -4601,13 +3530,6 @@ pub(crate) extern "rust-preserve-none" fn h_TailCall(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_TailCall_slow0(
@@ -4643,13 +3565,6 @@ pub(crate) extern "rust-preserve-none" fn h_TailCall_slow0(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TailCall_Open(
     vm: &mut Vm,
     pc: *const u64,
@@ -4671,13 +3586,6 @@ pub(crate) extern "rust-preserve-none" fn h_TailCall_Open(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_TailCall_Open_slow0(
@@ -4713,13 +3621,6 @@ pub(crate) extern "rust-preserve-none" fn h_TailCall_Open_slow0(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MoveCall(
     vm: &mut Vm,
     pc: *const u64,
@@ -4783,13 +3684,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveCall(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_MoveCall_slow0(
@@ -4823,13 +3717,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveCall_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_MoveCall_slow1(
@@ -4858,13 +3745,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveCall_slow1(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_MoveTail(
     vm: &mut Vm,
     pc: *const u64,
@@ -4887,13 +3767,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveTail(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_MoveTail_slow0(
@@ -4929,13 +3802,6 @@ pub(crate) extern "rust-preserve-none" fn h_MoveTail_slow0(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalCall1(
     vm: &mut Vm,
     pc: *const u64,
@@ -5027,13 +3893,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalCall1(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalCall1_slow0(
@@ -5065,13 +3924,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalCall1_slow0(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalCall1_slow1(
@@ -5098,13 +3950,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalCall1_slow1(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalTail1(
     vm: &mut Vm,
     pc: *const u64,
@@ -5164,13 +4009,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalTail1(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_GlobalTail1_slow0(
@@ -5205,13 +4043,6 @@ pub(crate) extern "rust-preserve-none" fn h_GlobalTail1_slow0(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Return(
     vm: &mut Vm,
     pc: *const u64,
@@ -5232,13 +4063,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Return_slow0(
@@ -5258,13 +4082,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Return_Open(
     vm: &mut Vm,
     pc: *const u64,
@@ -5285,13 +4102,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return_Open(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Return_Open_slow0(
@@ -5311,13 +4121,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return_Open_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Return0(
     vm: &mut Vm,
     pc: *const u64,
@@ -5336,13 +4139,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return0(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Return0_slow0(
@@ -5361,13 +4157,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return0_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_Return1(
     vm: &mut Vm,
     pc: *const u64,
@@ -5386,13 +4175,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return1(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_Return1_slow0(
@@ -5411,13 +4193,6 @@ pub(crate) extern "rust-preserve-none" fn h_Return1_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnI(
     vm: &mut Vm,
     pc: *const u64,
@@ -5437,13 +4212,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnI(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnI_slow0(
@@ -5462,13 +4230,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnI_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnK(
     vm: &mut Vm,
     pc: *const u64,
@@ -5488,13 +4249,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnK(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnK_slow0(
@@ -5513,13 +4267,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnK_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnNil(
     vm: &mut Vm,
     pc: *const u64,
@@ -5539,13 +4286,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnNil(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnNil_slow0(
@@ -5564,13 +4304,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnNil_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnBool(
     vm: &mut Vm,
     pc: *const u64,
@@ -5590,13 +4323,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnBool(
         }
     }
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ReturnBool_slow0(
@@ -5615,13 +4341,6 @@ pub(crate) extern "rust-preserve-none" fn h_ReturnBool_slow0(
     };
     return Status::Done;
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TForCall(
     vm: &mut Vm,
     pc: *const u64,
@@ -5638,13 +4357,6 @@ pub(crate) extern "rust-preserve-none" fn h_TForCall(
     };
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ForPrep(
     vm: &mut Vm,
     pc: *const u64,
@@ -5671,13 +4383,6 @@ pub(crate) extern "rust-preserve-none" fn h_ForPrep(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ForPrep_slow0(
@@ -5698,13 +4403,6 @@ pub(crate) extern "rust-preserve-none" fn h_ForPrep_slow0(
     let e_3 = prim::pick(t_0, unsafe { pc.add(NEXT) }, i.target());
     dispatch!(vm, e_3, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_ForLoop(
     vm: &mut Vm,
     pc: *const u64,
@@ -5735,13 +4433,6 @@ pub(crate) extern "rust-preserve-none" fn h_ForLoop(
     }
     dispatch!(vm, unsafe { pc.add(NEXT) }, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 #[cold]
 #[inline(never)]
 pub(crate) extern "rust-preserve-none" fn h_ForLoop_slow0(
@@ -5756,13 +4447,6 @@ pub(crate) extern "rust-preserve-none" fn h_ForLoop_slow0(
     let e_3 = prim::pick_word(e_2, i.target(), unsafe { pc.add(NEXT) });
     dispatch!(vm, e_3, base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TForPrep(
     vm: &mut Vm,
     pc: *const u64,
@@ -5773,13 +4457,6 @@ pub(crate) extern "rust-preserve-none" fn h_TForPrep(
     let i = I(pc);
     dispatch!(vm, i.target(), base);
 }
-#[allow(
-    non_snake_case,
-    unused_variables,
-    unused_unsafe,
-    dead_code,
-    clippy::all
-)]
 pub(crate) extern "rust-preserve-none" fn h_TForLoop(
     vm: &mut Vm,
     pc: *const u64,
