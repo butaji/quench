@@ -2,7 +2,7 @@
 //! compiled by the QuenchCode emitter.
 
 use super::*;
-use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
+use super::lua_cost::{AWFY_DIR, lua_vm, stems};
 use crate::vm::Roots;
 use crate::laws;
 
@@ -20,9 +20,7 @@ pub(super) enum Projection {
 /// The residual program of `chunk` by the projection, rooted in `r`.
 fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
-        Projection::First => {
-            super::project::specialize(vm, &LUA_INTERP, "li-run", &[false], &[chunk], "lua")?
-        }
+        Projection::First => project::first(vm, &project::LUA_INTERP, chunk)?,
         Projection::Second => {
             // The generator the VM installed: a second native install would split its constants.
             let f = crate::lua::load::generator(vm);
@@ -56,7 +54,7 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
 }
 
 /// The conformance scripts and their expected outputs, relative to the repository root.
-pub const CORPUS_DIR: &str = "tests/lua/";
+pub use crate::LUA_TESTS_DIR as CORPUS_DIR;
 
 pub fn corpus_programs() -> std::io::Result<Vec<std::path::PathBuf>> {
     let mut paths = std::fs::read_dir(crate::root().join(CORPUS_DIR))?
@@ -162,7 +160,7 @@ fn first_projection_on_tests_lua() {
 #[test]
 fn probe_residual() {
     if let Ok(name) = std::env::var("QL_PROBE") {
-        let path = if name.contains('/') { name.clone() } else { format!("{}/{CORPUS_DIR}{name}.lua", env!("CARGO_MANIFEST_DIR")) };
+        let path = if name.contains('/') { std::path::PathBuf::from(&name) } else { crate::root().join(CORPUS_DIR).join(format!("{name}.lua")) };
         let src = std::fs::read(path).unwrap();
         let mut vm = lua_vm(b"1");
         match first_projection(&mut vm, &src, &name) {
@@ -224,7 +222,14 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 
 /// The residual text of an AWFY program through a projection: its typed-residue count's input.
 pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
-    awfy_projected(by, name).map(|(text, _, _)| text)
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).map_err(|e| e.to_string())?;
+    let mut vm = lua_vm(b"1");
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, &src, &format!("{name}.lua"))?;
+        let chunk = r.push(vm, chunk);
+        let residual = residual_of(vm, r, by, chunk)?;
+        Ok(text(vm, residual))
+    })
 }
 
 /// An AWFY program's projection: the residual's text, what it prints and its instruction count.

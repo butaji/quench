@@ -13,7 +13,7 @@
 //! qx prof FILE.lua [args]          dynamic op counts, op pairs, Ir per handler
 //! qx prim [--rebase] [NAME...]     Ir per iteration of bench/prims/NAME against lua5.4, luajit
 //! qx test262 [opts]                run Test262 in parallel
-//! qx js [--clif|--ast] FILE.js     run JavaScript
+//! qx js [--check|--clif|--ast] FILE.js     run JavaScript
 //! qx rss CMD ARGS...               print peak resident set size in KB
 //! qx lint                         the single-source gate: repeated facts across Rust and QuenchCode
 //! ```

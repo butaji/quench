@@ -58,9 +58,9 @@ const fn fnv(mut h: u64, b: &[u8]) -> u64 {
     (h ^ SEPARATOR as u64).wrapping_mul(FNV_PRIME)
 }
 
-/// The ABI hash: the format, then every import's group, name and signature, in table order.
+/// The ABI hash: the format, the size of the snapshotted VM, then every import's group, name and signature, in table order.
 const fn abi() -> u64 {
-    let mut h = fnv(FNV_OFFSET, &MAGIC);
+    let mut h = fnv(fnv(FNV_OFFSET, &MAGIC), &size_of::<crate::vm::Vm>().to_le_bytes());
     let mut g = 0;
     while g < GROUPS.len() {
         let mut i = 0;

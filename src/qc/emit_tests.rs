@@ -17,8 +17,9 @@ fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|q| instructions(q)).sum::<usize>()
 }
 
-/// Frozen instruction counts keyed by module name relative to qc/ (without the extension)
-/// or `awfy/NAME` for a Lua residual. Load order never determines a module's budget.
+/// The instruction count of each source, frozen at the Rust compiler's output for it
+/// (qc/ and qc/gen/ files, the standard library, and the Lua compiler's residual of each AWFY
+/// program, `awfy/NAME`), captured before that compiler was deleted.
 pub const CEILINGS: &[(&str, usize)] = &[
     ("lib/prims", 506),
     ("lib/args", 207),
@@ -81,6 +82,11 @@ pub const CEILINGS: &[(&str, usize)] = &[
     ("awfy/towers", 224),
 ];
 
+/// Source IDs are relative to qc/ without the extension, or awfy/NAME.
+fn source_id(path: &str) -> &str {
+    path.strip_prefix("qc/").and_then(|s| s.strip_suffix(".qc")).unwrap_or(path)
+}
+
 /// The QuenchCode `text`, compiled by the QuenchCode compiler: its instruction count.
 fn compiled(text: &str, name: &str) -> Result<usize, String> {
     let mut vm = Vm::new();
@@ -130,12 +136,11 @@ fn emit_within_frozen_ceilings() {
     for path in ["src/qc/forms.qc", "src/qc/values.qc"] {
         sources.push((path.to_string(), std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()));
     }
-    let mut over = Vec::new();
     let mut remaining: std::collections::BTreeMap<_, _> = CEILINGS.iter().copied().collect();
-    assert_eq!(remaining.len(), CEILINGS.len(), "duplicate module budget");
+    assert_eq!(remaining.len(), CEILINGS.len(), "duplicate instruction budget");
+    let mut over = Vec::new();
     let mut check = |path: &str, n: usize| {
-        let name = path.strip_prefix("qc/").and_then(|p| p.strip_suffix(".qc")).unwrap_or(path);
-        if let Some(limit) = remaining.remove(name) && n > limit {
+        if let Some(limit) = remaining.remove(source_id(path)) && n > limit {
             over.push(format!("{path} {n} > {limit}"));
         }
     };
@@ -143,9 +148,10 @@ fn emit_within_frozen_ceilings() {
         check(path, compiled(text, path).unwrap_or_else(|e| panic!("{path}: {e}")));
     }
     for name in stems(AWFY_DIR) {
-        check(&format!("awfy/{name}"), awfy_instructions(&name).unwrap_or_else(|e| panic!("awfy/{name}: {e}")));
+        let key = format!("awfy/{name}");
+        check(&key, awfy_instructions(&name).unwrap_or_else(|e| panic!("{key}: {e}")));
     }
-    assert!(remaining.is_empty(), "unmatched module budgets: {remaining:?}");
+    assert!(remaining.is_empty(), "missing budgeted sources: {remaining:?}");
     eprintln!("qc sources: {}, ceilings: {}", sources.len(), CEILINGS.len());
     assert!(over.is_empty(), "instructions over the frozen ceilings: {}", over.join("; "));
 }

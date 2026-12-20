@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-memo.qc: the program points of mix's residual program (part of mix-spec.qc's program).
 ; A program point is a memoized function and the static values of its call (its key). Its
 ; residual function is named by its contents: the function's name and the key, hashed, so
@@ -8,15 +7,10 @@
 ; the points no round reached before are the next round's.
 
 ; Program point (fname, key) as a value: the function's name and the static values of the call.
-; Its name is its structure hashed (`hash36`), never its text; pending (fname key name point)
-; when this specialization reaches it first.
-(define (memo-name fname key st)
+; Carry the point so even collisions within one caller can be checked at discovery.
+(define (memo-point fname key prefix)
   (let ((point (list fname key)))
-    (let ((name (.. (get st "prefix") "%" (hash36 point))))
-      (if (not (get (get st "reached") name))
-          (do (put! (get st "reached") name #t)
-              (push (get st "pending") (list fname key name point))))
-      name)))
+    (list fname key (.. prefix "%" (hash36 point)) point)))
 
 ; Whether two points are one: values equal, or lists (no two-level node) equal item by item.
 (define (same-point? a b)
@@ -45,9 +39,10 @@
 ; The residual program of the two-level program `ann` (entry record, memoized records) for the
 ; entry's static arguments `svals`: definitions, then the entry's name.
 (define (specialize ann svals prefix)
-  (let ((st (new-state prefix)))
-    (let ((entry (memo-name (get (get ann 1) F-NAME) svals st)))
-      (conj (unfold-trivial (spec-rounds (get ann 2) prefix (list) (table) (list) 1 (list (list (list) (get st "pending")))) entry) entry))))
+  (let ((p (memo-point (get (get ann 1) F-NAME) svals prefix)))
+    (let ((entry (get p 3)))
+      (let ((defs (spec-rounds (get ann 2) prefix (list p) (assoc (table) entry (get p 4)) (list) 1 (list))))
+        (conj (unfold-trivial defs entry) entry)))))
 
 ; Rounds until no point is pending: the definitions in the order their points were reached. A
 ; round specializes pending[i..] into `done`; then the points they reached that `seen` has not are
@@ -60,8 +55,7 @@
         (if (= (len (get next 1)) 0)
             (defs-of done 1 defs)
             (spec-rounds fns prefix (get next 1) (get next 2) (defs-of done 1 defs) 1 (list))))
-      (do (push done (spec-entry fns prefix (get pending i)))
-          (spec-rounds fns prefix pending seen defs (+ i 1) done))))
+      (spec-rounds fns prefix pending seen defs (+ i 1) (conj done (spec-entry fns prefix (get pending i))))))
 
 ; The points the results `done` reached that `seen` has not: (those points, seen with them). Two
 ; points sharing a name share their text, or the hash collided.
@@ -75,14 +69,15 @@
   (if (> j (len ps))
       (list next seen)
       (let ((p (get ps j)))
-        (cond ((not (get seen (get p 3))) (do (put! seen (get p 3) (get p 4)) (push next p) (reached-from ps (+ j 1) seen next)))
-              ((same-point? (get seen (get p 3)) (get p 4)) (reached-from ps (+ j 1) seen next))
-              (else (fail (.. "mix: two program points are named " (get p 3))))))))
+        (let ((name (get p 3)) (point (get p 4)))
+          (cond ((not (get seen name)) (reached-from ps (+ j 1) (assoc seen name point) (conj next p)))
+                ((same-point? (get seen name) point) (reached-from ps (+ j 1) seen next))
+                (else (fail (.. "mix: two program points are named " name))))))))
 
 (define (defs-of done i defs)
   (if (> i (len done)) defs (defs-of done (+ i 1) (concat-lists defs (get (get done i) 1) 1))))
 
-(define (concat-lists a b j) (if (> j (len b)) a (do (push a (get b j)) (concat-lists a b (+ j 1)))))
+(define (concat-lists a b j) (if (> j (len b)) a (concat-lists (conj a (get b j)) b (+ j 1))))
 
 ; ---- trivial residual functions, always unfolded ----
 

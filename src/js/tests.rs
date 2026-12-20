@@ -93,6 +93,10 @@ fn parse_and_early_errors() {
 fn direct_core_semantics() {
     let mut vm = js_vm();
     let cases = [
+        ("function* a(){for(let x of [2,4]){yield x; yield x+1;}} [...a()].join(',');", "2,3,4,5"),
+        ("function* b(){return yield* [1,2];} let t=b();t.next().value+','+t.next().value+','+t.next().done;", "1,2,true"),
+        ("function f(x){ { let x=9;x=4; } return arguments[0]; } f(3);", "3"),
+        ("function* g(){yield* [1,2]; yield 3;} [...g()].join(',');", "1,2,3"),
         ("function* g(n) { let x = n + 1; yield x; return x + 1; } let it = g(4); it.next().value + it.next().value;", "11"),
         ("function* g() { yield 1; } let it = g(); it.return(42).value;", "42"),
         ("1 + 2 * 3;", "7"),
@@ -120,6 +124,41 @@ fn direct_core_semantics() {
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         let got = val_str(&mut vm, v);
         assert_eq!(got, expected, "direct eval of `{src}`");
+    }
+}
+
+#[test]
+fn generator_resume_and_for_of_finally_cleanup() {
+    let mut vm = js_vm();
+    let cases = [
+        (
+            "function* g() { let a = yield 1; const b = yield a; return a + b; } let it = g(); it.next(); it.next(10).value + ':' + it.next(2).value;",
+            "10:12",
+        ),
+        (
+            "function* g() { for (const x of [2, 4]) { yield x + 1; } } let a = g(), b = g(); a.next().value + ':' + b.next().value + ':' + a.next().value + ':' + a.next().done;",
+            "3:3:5:true",
+        ),
+        (
+            "function* g() { try { yield 1; throw 7; } catch (e) { yield e; } finally { yield 9; } } let it = g(); it.next(); it.next().value + ':' + it.next().value + ':' + it.next().done;",
+            "7:9:true",
+        ),
+        (
+            "function* g() { yield 1; yield 2; return 3; } let it = g(); let x = it.next(); let y = it.next(); let z = it.next(); let end = it.next(); x.value + ':' + x.done + ':' + y.value + ':' + y.done + ':' + z.value + ':' + z.done + ':' + end.value + ':' + end.done;",
+            "1:false:2:false:3:true:undefined:true",
+        ),
+        (
+            "let closed = 0; function* g() { try { yield 3; yield 4; } finally { closed++; } } let sum = 0; for (const x of g()) { sum += x; break; } sum + ':' + closed;",
+            "3:1",
+        ),
+        (
+            "let closed = 0; function* g() { try { yield 5; yield 6; } finally { closed += 10; } } try { for (const x of g()) { throw x; } } catch (e) { closed += e; } closed;",
+            "15",
+        ),
+    ];
+    for (src, expected) in cases {
+        let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
+        assert_eq!(val_str(&mut vm, v), expected, "direct generator eval of `{src}`");
     }
 }
 
@@ -182,4 +221,15 @@ fn futamura_p2_p3_compiler_matches_direct() {
             }
         });
     });
+}
+
+#[test]
+fn direct_compiler_runs_in_its_own_realm() {
+    let mut vm = super::fast_vm().unwrap();
+    let ast = super::source(&mut vm, "var answer = 6 * 7;", "realm.js").unwrap();
+    let proto = super::compile_fast(&mut vm, ast).unwrap();
+    let entry = vm.load(Box::new(proto));
+    let global = vm.globals();
+    vm.call(entry, &[global]).unwrap();
+    assert_eq!(vm.get_global("answer"), Value::int(42));
 }

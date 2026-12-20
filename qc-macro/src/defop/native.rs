@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::block::payload_of;
 use super::{Kind, Program, decode};
 use crate::block::{Atom, Ref};
 use crate::emit::R;
@@ -215,11 +216,6 @@ impl<'p> Inline<'p> {
         self.fresh += 1;
         Ok((pre.id("let").id(&name).p("=").add(call).p(";"), t().id(&name)))
     }
-}
-
-/// The payload type of the prim `name` at a use of `kind` (`defop/block.rs`).
-fn payload_of(program: &Program, op: &str, name: Ref, kind: Kind) -> R<T> {
-    super::block::payload_of(program, op, name, kind)
 }
 
 /// `match CALL { ERR => return Err(vm.err), _ => {} }`: a coded `Result` with no payload.

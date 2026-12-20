@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-values.qc: QuenchCode's multiple values in the specializer (part of mix-spec.qc's program):
 ; a let-values, a forin, a function's varargs and a return of several values are residual as
 ; themselves, their variables fresh residual variables.
@@ -19,7 +18,7 @@
 (define (lift-list t) (lift-list-from t 1 (code-open "list")))
 
 (define (lift-list-from t i out)
-  (if (> i (len t)) out (do (push out (lift (get t i))) (lift-list-from t (+ i 1) out))))
+  (if (> i (len t)) out (lift-list-from t (+ i 1) (conj out (lift (get t i))))))
 
 ; A subject's quoted literal: one constant every evaluation shares, as the subject wrote it.
 (define (lift-literal v) (if (= (kind v) "table") (code1 "quote" v) (lift v)))
@@ -59,23 +58,16 @@
   (if (> i (len slots))
       (list vs env)
       (let ((v (fresh st #f)))
-        (push vs v)
-        (fresh-all-from slots (+ i 1) vs (assoc env (get slots i) v) st))))
+        (fresh-all-from slots (+ i 1) (conj vs v) (assoc env (get slots i) v) st))))
 
 ; ("FORIN" slots f s ctl body): a loop, so a break in the body leaves it.
 (define (sd-forin e env st)
   (let ((triple (code (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
-        (b (fresh-all (get e 2) env st)) (wd (get st "wd")))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 6) (get b 2) st)))
-      (put! st "wd" wd)
-      (code3 "forin" (get b 1) triple body))))
+        (b (fresh-all (get e 2) env st)))
+    (code3 "forin" (get b 1) triple (sx (get e 6) (get b 2) (loop-context st)))))
 
 ; ("FORINC" slot params f s ctl body): a forin whose variables are cells (mix-cells.qc).
 (define (sd-forinc e env st)
   (let ((triple (code (sx (get e 4) env st) (sx (get e 5) env st) (sx (get e 6) env st)))
-        (b (cell-vars e env st)) (wd (get st "wd")))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 7) (get b 2) st)))
-      (put! st "wd" wd)
-      (code3 "forin" (get b 1) triple body))))
+        (b (cell-vars e env st)))
+    (code3 "forin" (get b 1) triple (sx (get e 7) (get b 2) (loop-context st)))))

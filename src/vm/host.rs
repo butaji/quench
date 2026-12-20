@@ -10,6 +10,8 @@ pub struct Host {
     pub output: Value,
     /// The qc primitives' root table (handle → the values its builder keeps), pinned.
     pub prim_roots: Value,
+    /// The prototype builders under construction by this VM's QuenchCode compiler.
+    pub(crate) prim_builders: crate::qc::primitives::Builders,
     /// Each natively compiled program's constants (`qc::native::Program`), null until installed.
     pub programs: [*const (); PROGRAMS],
     /// Each installed program's entry (the generating function `install` returns), rooted; nil until installed.
@@ -30,6 +32,15 @@ impl Default for Host {
 
 impl Host {
     pub const fn new() -> Host {
-        Host { output: Value::NIL, prim_roots: Value::NIL, programs: [std::ptr::null(); PROGRAMS], program_entries: [Value::NIL; PROGRAMS], defs: Defs::new(), code_from: 0, records: None }
+        Host {
+            output: Value::NIL,
+            prim_roots: Value::NIL,
+            prim_builders: crate::qc::primitives::Builders::new(),
+            programs: [std::ptr::null(); PROGRAMS],
+            program_entries: [Value::NIL; PROGRAMS],
+            defs: Defs::new(),
+            code_from: 0,
+            records: None,
+        }
     }
 }

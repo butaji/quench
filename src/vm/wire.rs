@@ -236,11 +236,19 @@ impl<T: Decode> Decode for Option<T> {
     }
 }
 
-/// A primitive the Cranelift printer calls: its address, its argument count, and whether it
-/// returns a code with its payload in the slot its last argument points to.
+/// The physical result of a primitive call. Coded calls take a trailing Out pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    Effect,
+    Word,
+    Coded,
+}
+
+#[derive(Clone, Copy)]
 pub struct Callee {
     pub name: &'static str,
     pub addr: usize,
+    /// Input words including the receiver, excluding the output slot.
     pub nargs: usize,
-    pub coded: bool,
+    pub result: Return,
 }

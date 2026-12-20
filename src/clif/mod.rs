@@ -30,12 +30,19 @@ pub type R<T> = Result<T, String>;
 
 /// The program of `sources` (the text of each `.qc` file, in order): its ops' Blocks, instantiated.
 pub fn read(sources: &[Vec<u8>]) -> R<Program> {
+    read_with_forms(sources).map(|(prog, _)| prog)
+}
+
+/// Reads sources once, returning the program and its top-level forms in the program's store.
+/// Callers that need to transport those forms elsewhere can use `Blocks::copy` without reparsing.
+pub(crate) fn read_with_forms(sources: &[Vec<u8>]) -> R<(Program, Vec<crate::block::Ref>)> {
     let (mut b, mut forms) = (block::Blocks::default(), Vec::new());
     for src in sources {
         let file = reader::read_all(&mut b, src)?;
         forms.extend_from_slice(b.items(file.payload()));
     }
-    Program::read(b, &forms)
+    let prog = Program::read(b, &forms)?;
+    Ok((prog, forms))
 }
 
 /// Compiles `prog`'s handlers into the global code arena: the address of each handler, in the

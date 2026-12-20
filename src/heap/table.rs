@@ -298,8 +298,8 @@ impl Table {
     /// Tells a dead table's cache sites; its rebinds stay (their targets may be dead too, and a
     /// dead holder is never written again).
     #[inline]
-    pub fn die(&mut self, shapes: &mut Shapes) {
-        self.take_watchers().into_iter().filter(|d| matches!(d, Dep::Site(_))).for_each(|d| d.invalidate(shapes));
+    pub fn die(&mut self, _shapes: &mut Shapes) {
+        self.take_watchers().into_iter().for_each(Dep::invalidate_site);
     }
     /// Drops the dependents that point into the code of prototypes being freed (`dead`: sorted
     /// address ranges, see `Dep::in_code`): their cells never run again.
@@ -350,6 +350,7 @@ impl Table {
         // SAFETY: widening preserves the index of this existing slot.
         unsafe {
             self.shape = shapes.fit(self.shape, slot as usize, v);
+            debug_assert!(Shape::fits(self.shape, slot as usize, v));
             *self.slots.add(slot as usize) = v;
         }
         true

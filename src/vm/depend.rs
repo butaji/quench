@@ -41,12 +41,16 @@ impl Dep {
         let i = ranges.partition_point(|&(start, _)| start <= at);
         i > 0 && at < ranges[i - 1].1
     }
+    /// Invalidates a cached site without heap access.
+    pub fn invalidate_site(self) {
+        let Dep::Site(s) = self else { return };
+        // SAFETY: a site lives as long as its prototype; freed code drops these dependents.
+        unsafe { (*s).forget() }
+    }
     /// Re-points the dependent at its generic form.
     pub fn invalidate(self, shapes: &mut Shapes) {
         match self {
-            // SAFETY: a site lives as long as its prototype, which lives as long as the table
-            // holding this dependent (`Heap::sweep` drops the dependents of freed code).
-            Dep::Site(s) => unsafe { (*s).forget() },
+            Dep::Site(_) => self.invalidate_site(),
             // SAFETY: a cell lives as long as its prototype (as `Site`); a cached op's has a site.
             Dep::Cell(c) => unsafe {
                 (*I(c).site()).forget();
