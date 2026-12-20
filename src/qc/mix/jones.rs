@@ -769,6 +769,12 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 
 #[law]
 fn js_local_addresses_eliminate_environment_walks() {
+    check_js_projections(&[
+        ("function f(){try{return typeof x;}catch(e){return e.name;}let x=3;}f();", "ReferenceError"),
+        ("function f(x){try{x=1;let x;}catch(e){return e.name;}}f(2);", "ReferenceError"),
+        ("function f(x){return [typeof x,delete x,x].join(':');}f(3);", "number:false:3"),
+        ("function f(){let a={x:3,m(){return this.x}};with(a){return m();}}f();", "3"),
+    ]);
     // Wide bundle scopes exceed the register file if each nested let
     // retains one temporary per binding or per lexical hop.
     for kind in ["var", "const"] {
@@ -851,6 +857,12 @@ fn js_parameter_reads_eliminate_environment_walks() {
 #[law]
 fn js_arrow_and_constructor_parameter_layouts() {
     check_js_projections(&[
+        ("function C(){let o={m(){return new.target},get x(){return new.target}};this.v=[o.m()===undefined,o.x===undefined,(()=>new.target)()===C].join(':')}new C().v;", "true:true:true"),
+        ("class B{constructor(){this.nt=new.target}}class D extends B{constructor(){super()}}function T(){}let x=Reflect.construct(D,[],T);(x.nt===T)+':'+(new D().nt===D);", "true:true"),
+        ("function C(){let f=function(){return new.target};this.v=f.call(this)===undefined;}new C().v;", "true"),
+        ("function C(){}let o=new C();let r=[];for(let f of [Map,Set,ArrayBuffer,Uint8Array,Proxy]){try{f.call(o)}catch(e){r.push(e.name)}}r.join(',');", "TypeError,TypeError,TypeError,TypeError,TypeError"),
+        ("let n=new Number(3);[Number.call(n,9),n.valueOf(),typeof String.call(n,4),typeof Boolean.call(n,1)].join(':');", "9:3:string:boolean"),
+        ("class A extends Uint16Array{}class M extends Map{}class R extends RegExp{}[new A(2) instanceof A,new M() instanceof M,new R('x') instanceof R].join(':');", "true:true:true"),
         ("function outer(x){return ((y,z)=>{y++;return arguments[0]+':'+y+':'+z;})(2);}outer(7);", "7:3:undefined"),
         ("let pair=(x,y)=>[()=>++x,()=>y];let a=pair(1,2),b=pair(4,5);a[0]()+':'+b[0]()+':'+a[1]();", "2:5:2"),
         ("class C{constructor(x,y){x++;this.v=arguments[0]+':'+x+':'+y;}}new C(2).v;", "2:3:undefined"),

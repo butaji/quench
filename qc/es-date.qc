@@ -334,10 +334,8 @@
       (es-date-set-desc tp-fn "name" "[Symbol.toPrimitive]" #f #f #t)
       (es-date-set-desc date-proto (es-well-known-sym "toPrimitive") tp-fn #f #f #t))
     (let ((DateCtor (es-def-ctor global "Date" date-proto
-            (fn (this args)
-              (if (not (and (es-obj? this) (not (rawequal this global))
-                            (or (not (es-nil? (rawget this ES-NEW-TGT-KEY)))
-                                (es-proto-has (rawget this ES-PROTO-KEY) date-proto))))
+            (fn (this args nt)
+              (if (es-undef? nt)
                   (es-date-fmt-str (js-date-now))
                   (let ((argc (es-arg-len args)))
                     (rawset this ES-DATE-BRAND #t)
