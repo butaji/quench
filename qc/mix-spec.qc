@@ -461,9 +461,26 @@
              (set! i (+ i 1)))))
         (else (code-add! out c))))
 
+; Avoid set! env for dynamic prefixes so arity raising can still refute the environment.
+(define (simple-dynamic? p)
+  (and (not (static? p)) (not (= (get p 1) "DOD")) (not (= (get p 1) "IFS"))))
+
+(define (simple-prefix? e)
+  (let ((i 2) (n (len e)) (simple #t))
+    (while (and (< i n) simple)
+      (set! simple (simple-dynamic? (get e i)))
+      (set! i (+ i 1)))
+    simple))
+
 (define (sd-do e env st)
   (let ((out (code0 "do")))
-    (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st))
+    (if (simple-prefix? e)
+        (let ((i 2) (n (len e)))
+          (while (< i n)
+            (push-residual out (sd (get e i) env st))
+            (set! i (+ i 1)))
+          (code-add! out (sx (get e n) env st)))
+        (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st)))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
