@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::hash::FastMap;
 
-use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, StackSlot, StackSlotData, StackSlotKind, Value, types};
+use cranelift_codegen::ir::{self, Block, InstBuilder, MemFlagsData, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 use crate::clif::code::{FuncId, Unit};
 
@@ -258,12 +258,6 @@ pub struct Choice {
 
 /// Bytes of a cell word and of a register: one machine word.
 pub const WORD: i64 = 8;
-/// The bytes of a primitive's coded result slot: two payload words.
-pub const SLOT_BYTES: u32 = 16;
-/// The slot's alignment as a power of two.
-const SLOT_ALIGN_SHIFT: u8 = 3;
-/// Where the second payload word sits in the slot.
-pub const SLOT_W1: i32 = 8;
 /// Shift from a register index to its byte offset.
 pub const WORD_SHIFT: i64 = 3;
 
@@ -408,9 +402,6 @@ pub struct Cx<'a, 'b> {
     pub vm: Value,
     pub pc: Value,
     pub base: Value,
-    /// The coded result slot, made at the first call that needs it (a handler without one has no
-    /// frame).
-    pub slot: Option<StackSlot>,
     pub temps: FastMap<i64, Temp>,
     /// The machine values `let` names on the path being printed, innermost last.
     pub vars: Vec<(String, Value)>,
@@ -586,12 +577,6 @@ impl<'a, 'b> Cx<'a, 'b> {
             Some(r) => self.iconst((r.addr + cell_word as u64 * WORD as u64) as i64),
             None => self.b.ins().iadd_imm_s(self.pc, cell_word as i64 * WORD),
         }
-    }
-
-    pub fn slot_addr(&mut self) -> Value {
-        let data = StackSlotData::new(StackSlotKind::ExplicitSlot, SLOT_BYTES, SLOT_ALIGN_SHIFT);
-        let slot = *self.slot.get_or_insert_with(|| self.b.create_sized_stack_slot(data));
-        self.b.ins().stack_addr(types::I64, slot, 0)
     }
 
     /// The temporary `n`, its variables declared on first use.

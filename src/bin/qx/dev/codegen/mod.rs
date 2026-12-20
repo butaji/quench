@@ -3,9 +3,8 @@
 //! function becomes a Rust function over `Value` and `Vm`. The modules:
 //!
 //! - `program`: a whole program's expansion (its constants, top-level forms, functions, closure
-//!   dispatch, `install`);
+//!   dispatch, `install`), from the facts `qc/rust-facts.qc` proves about it (`ql::qc::rust_ops::analyze`);
 //! - `emit`: the emitter's state, and the Rust function each QuenchCode function becomes;
-//! - `facts`, `single`: what the program's functions are (globals, arities, single-valued);
 //! - `forms`, `goto`, `ops`, `values`: the forms' Rust, `label`/`goto`, the operators, varargs;
 //! - `defop`: the ops' Blocks (`qc/ops/*.qc`) that operators inline; `tokens`: the token builder.
 //!
@@ -13,12 +12,10 @@
 
 mod defop;
 mod emit;
-mod facts;
 mod forms;
 mod goto;
 mod ops;
 mod program;
-mod single;
 mod tokens;
 mod values;
 
@@ -27,6 +24,7 @@ use std::path::PathBuf;
 use proc_macro2::{TokenStream, TokenTree};
 
 use emit::R;
+use super::tree;
 
 /// The checked-in copies of the generated modules: `src/qc/native/NAME.rs`.
 pub const OUTPUT_DIR: &str = "src/qc/native";
@@ -67,7 +65,7 @@ struct Module {
 }
 
 const MODULES: &[Module] = &[
-    Module { name: "luagen", slot: "LuaGen", files: &["qc/gen/lua-compiler.qc"], prims: Prims::All },
+    Module { name: "luagen", slot: "LuaGen", files: &[ql::qc::mix::project::LUA_COMPILER_PATH], prims: Prims::All },
     Module { name: "luaparse", slot: "LuaParse", files: &["qc/parse.qc", "qc/lua-grammar.qc"], prims: Prims::Named(PARSE_PRIMS) },
     Module { name: "stdlib", slot: "Stdlib", files: STDLIB_FILES, prims: Prims::Own },
     Module { name: "emit", slot: "Emit", files: &["qc/qc-emit.qc"], prims: Prims::All },
@@ -89,7 +87,7 @@ fn output_path(name: &str) -> PathBuf {
 /// primitives' list when it takes them all.
 fn inputs(m: &Module) -> Vec<&str> {
     let prims = matches!(m.prims, Prims::All).then_some("src/qc/primitives.rs");
-    m.files.iter().copied().chain(ql::qc::rust_ops::SOURCES.iter().copied()).chain(prims).collect()
+    m.files.iter().copied().chain(ql::qc::rust_ops::SOURCES.iter().copied()).chain([ql::qc::rust_ops::ANALYSIS]).chain(prims).collect()
 }
 
 /// The Rust text of a module, as rustfmt formats it, with its header and stamp.
@@ -149,7 +147,7 @@ fn flatten(tokens: TokenStream, out: &mut Vec<TokenTree>) {
 pub fn write_all() -> R<()> {
     for m in MODULES {
         let path = output_path(m.name);
-        let stamp = ql::qc::rust_ops::stamp(&inputs(m))?;
+        let stamp = ql::qc::rust_ops::stamp(&inputs(m), &tree::text)?;
         if !ql::qc::rust_ops::is_current(&path, &stamp) {
             let text = render(m, &stamp)?;
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -166,7 +164,7 @@ mod tests {
     #[test]
     fn native_modules_are_current() {
         for m in MODULES {
-            let stamp = ql::qc::rust_ops::stamp(&inputs(m)).expect("stamp");
+            let stamp = ql::qc::rust_ops::stamp(&inputs(m), &tree::text).expect("stamp");
             assert!(ql::qc::rust_ops::is_current(&output_path(m.name), &stamp), "{} is stale: run `qx gen`", output_path(m.name).display());
         }
     }

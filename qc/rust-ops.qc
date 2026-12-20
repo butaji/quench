@@ -310,14 +310,14 @@
 ; The code of a guard: the match over its call, or the if.
 (define (ro-guard-code pk dst prim call o then else ctx)
   (cond ((and (= pk "opt") (not (ro-nil? dst)))
-         (ro-cs (list "match " call " { crate::vm::wire::NONE => { " else " } c => { " (ro-store dst (ro-decode o (ro-slot-payload "opt" (get prim "ret"))) ctx) then " } }")))
+         (ro-cs (list "match " call ".tag { crate::vm::abi::NONE => { " else " } _ => { " (ro-store dst (ro-decode o (ro-slot-payload "opt" (get prim "ret"))) ctx) then " } }")))
         ((and (= pk "refine") (not (ro-nil? dst)))
          (ro-cs (list "match " call " { Some(v) => { " (ro-store dst "v" ctx) then " } None => { " else " } }")))
         ((= pk "test") (ro-cs (list "if " call " { " then " } else { " else " }")))
         (else (fail "rust-ops: not a guard"))))
 
 ; The decode of a coded call's payload o as ty.
-(define (ro-decode o ty) (.. "<" (.. ty (.. " as crate::vm::wire::Decode>::decode(c, &" (.. o ")")))))
+(define (ro-decode o ty) (.. "<" (.. ty (.. " as crate::vm::abi::Decode>::decode(" (.. o ", vm)")))))
 
 ; A statement: the store of v to a temporary or a register.
 (define (ro-store dst v ctx)
@@ -369,8 +369,8 @@
         (else (fail (.. "rust-ops: a guard outside if: " path)))))
 
 (define (ro-save saved) (if saved "" "vm.save(unsafe { pc.add(NEXT) });"))
-(define (ro-tried call o ty) (.. "match " (.. call (.. " { crate::vm::wire::ERR => return Status::Error, c => " (.. (ro-decode o ty) " }")))))
-(define (ro-failed call) (.. "match " (.. call " { crate::vm::wire::ERR => return Status::Error, _ => {} }")))
+(define (ro-tried call o ty) (.. "match " (.. call (.. ".tag { crate::vm::abi::ERR => return Status::Error, _ => " (.. (ro-decode o ty) " }")))))
+(define (ro-failed call) (.. "match " (.. call ".tag { crate::vm::abi::ERR => return Status::Error, _ => {} }")))
 
 ; goto PC, enter (PC, BASE), done or leave: the chain's end, as (list code st).
 (define (ro-end name args ctx st)
@@ -388,13 +388,12 @@
   (let ((o (ro-operands args 1 ctx st "" (list))))
     (list (get o 1) (.. f (.. "(" (.. (ro-join (get o 2) ", ") ")"))) "" (get o 3))))
 
-; A call of a coded prim: its slot is a fresh local the payload is read from: (list pre call slot st).
+; A call of a coded prim: its result is a fresh local, the tag and payload read from it: (list pre call slot st).
 (define (ro-coded f args ctx st)
   (let ((o (ro-operands args 1 ctx st "" (list))))
     (let ((slot (ro-fresh-name (get o 3) "o")) (st2 (ro-bump (get o 3))))
-      (list (.. (get o 1) (.. "let mut " (.. slot " = crate::vm::wire::Out::default();")))
-            (.. f (.. "(" (.. (ro-join (conj (get o 2) (.. "&mut " slot)) ", ") ")")))
-            slot st2))))
+      (list (.. (get o 1) (.. "let " (.. slot (.. " = " (.. f (.. "(" (.. (ro-join (get o 2) ", ") ");")))))))
+            slot slot st2))))
 
 ; The operands of a call, in order: (list pre exprs st).
 (define (ro-operands args i ctx st pre exprs)
@@ -473,13 +472,13 @@
           (if (not (= (len inputs) ar)) (fail (.. "rust-ops: argument count of " n))
               (ro-row-text n p ar pk ret coded effect inputs ps)))))))
 (define (ro-row-text n p ar pk ret coded effect inputs ps)
-  (let ((params (if coded (conj inputs (ro-cs (list "*mut crate::vm::wire::Out<" (ro-slot-payload pk ret) ">"))) inputs)))
+  (let ((params inputs))
     (let ((result (ro-result coded effect ret)))
       (let ((text (ro-cs (list "Callee { name: \"" n "\", addr: (" (get p "path") " as extern \"rust-preserve-none\" fn(" (ro-join params ", ") ") -> " (get result 2)
-                               ") as usize, nargs: " ar "usize, result: crate::vm::wire::Return::" (get result 1) " }"))))
+                               ") as usize, nargs: " ar "usize, result: crate::vm::abi::Return::" (get result 1) " }"))))
         (list text (if (or coded effect) ps (ro-cat ps (list ret))))))))
 (define (ro-result coded effect ret)
-  (cond (coded (list "Coded" "u64"))
+  (cond (coded (list "Coded" "crate::vm::abi::Coded"))
         (effect (if (= ret "unit") (list "Effect" (ro-rust-ty ret)) (fail "rust-ops: an effect must return unit")))
         (else (list "Word" (ro-rust-ty ret)))))
 
@@ -487,8 +486,8 @@
 (define (ro-callees m)
   (let ((rows (ro-callable-rows (ro-callable m) 1 m (list) (list))))
     (let ((types (ro-uniq (ro-sort (ro-cat (list "vm") (get rows 2))) ro-key)))
-      (ro-cs (list "#[cfg(feature = \"clif\")] pub mod callees { use super::*; use crate::vm::wire::Callee; "
-                   "const fn word<T: crate::vm::wire::Word>() {} const _: () = { "
+      (ro-cs (list "#[cfg(feature = \"clif\")] pub mod callees { use super::*; use crate::vm::abi::Callee; "
+                   "const fn word<T: crate::vm::abi::Word>() {} const _: () = { "
                    (ro-words-text (ro-rust-tys types 1 (list)) 1 "") "}; "
                    "pub fn table() -> Vec<Callee> { vec![" (ro-join (get rows 1) ", ") "] } "
                    "pub fn consts() -> Vec<(&'static str, u64)> { vec![" (ro-join (ro-entry-texts (ro-sorted (ro-consts-all m) ro-ekey) 1 (list)) ", ") "] } }")))))

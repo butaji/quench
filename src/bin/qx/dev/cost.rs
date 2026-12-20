@@ -61,7 +61,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let src = std::fs::read(file).map_err(|e| format!("cannot open {file}: {e}"))?;
     let name = std::path::Path::new(file).file_name().map_or(file.as_str(), |n| n.to_str().unwrap_or(file));
     let (mut s, proto) = if is_lua(file) {
-        let mut s = Session::with_disk_lua()?;
+        let mut s = Session::with_built_lua()?;
         let p = s.compile_lua(&src, name)?;
         (s, p)
     } else {

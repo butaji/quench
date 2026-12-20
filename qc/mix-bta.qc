@@ -146,7 +146,7 @@
           (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)
-  (bind-dynamic-slots e fi (+ dl 1) "fnparam")
+  (bind-dynamic-slots e fi (+ dl 1) "fnparam" e)
   (an (get e 3) fi (+ dl 1))
   #t)
 
@@ -176,7 +176,10 @@
   (let ((cells (cell-binding? (get e 1))) (inner (level dl (iterator-binding? (get e 1)))))
     (if cells (an-params e fi dl))
     (each-binding-input e (fn (input) (an input fi dl)))
-    (if cells (set-dlv! fi (get e 2) inner) (bind-dynamic-slots e fi inner "slots"))
+    (if cells (set-dlv! fi (get e 2) inner)
+        (if (= (get e 1) "letv")
+            (bind-dynamic-slots e fi inner "bound" (get e 3))
+            (bind-dynamic-slots e fi inner "slots" e)))
     (an (get e (len e)) fi inner)
     #t))
 
@@ -462,8 +465,10 @@
   #t)
 
 ; The variables a binder makes (function parameters, let-values, forin): dynamic, set at level `dl`.
-(define (bind-dynamic-slots e fi dl reason)
-  (each-from (get e 2) 1 (fn (slot) (raise fi slot #t reason e fi) (set-dlv! fi slot dl))))
+; Their cause is `t`: a let-values slot takes its producer, as a let does, so a value parsed from
+; dynamic text keeps the text's root.
+(define (bind-dynamic-slots e fi dl reason t)
+  (each-from (get e 2) 1 (fn (slot) (raise fi slot #t reason t fi) (set-dlv! fi slot dl))))
 
 (define AN
   (record-of (list

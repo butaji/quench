@@ -148,11 +148,11 @@
   (if (or (es-undef? opts) (not (es-object-or-fn? opts))) nil
       (let ((m (es-obj-get opts "maxByteLength"))) (if (es-undef? m) nil (es-ta-to-index m)))))
 
-(define (es-ta-init-buf-ctor this global proto slot name args)
-  (es-require-new this name)
+(define (es-ta-init-buf-ctor this global proto slot name args nt)
+  (es-require-new nt name)
   (let ((byte-len (es-ta-to-index (es-arg args 0))) (max-len (es-ta-get-max-byte-len (es-arg args 1))))
     (if (and (not (es-nil? max-len)) (> byte-len max-len)) (es-throw-range-error "byteLength exceeds maxByteLength"))
-    (es-apply-nt-proto this proto)
+    (es-apply-nt-proto this proto nt)
     (if (or (> byte-len 2147483647) (and (not (es-nil? max-len)) (> max-len 2147483647)))
         (es-throw-range-error "byteLength exceeds maximum supported size"))
     (rawset this slot #t) (rawset this "[[ByteLength]]" byte-len) (rawset this "[[Detached]]" #f)
@@ -189,12 +189,9 @@
   (let ((buf (rawget ta "[[ViewedArrayBuffer]]")))
     (if (and (es-obj? buf) (or (es-obj? (rawget buf "[[LastTA]]")) (not (es-nil? (rawget buf "[[Bytes]]"))))
              (not (rawequal (rawget buf "[[LastTA]]") ta)) (not (es-ta-is-oob? ta)))
-        (let ((n (es-ta-get-len ta)))
-          (if (<= n 512)
-              (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
-                    (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
-                  (rawset buf "[[LastTA]]" ta))
-              (do (es-ta-flush-to-buf buf) (rawset buf "[[LastTA]]" nil)))))))
+        (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
+              (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 (es-ta-get-len ta))
+            (rawset buf "[[LastTA]]" ta)))))
 
 (define (es-ta-check-not-detached o)
   (es-ta-require (not (es-ta-is-oob? o)) "Cannot perform operation on a detached or out-of-bounds TypedArray")
@@ -300,8 +297,7 @@
   (if (and (es-obj? ta) (es-ta-obj? ta))
       (let ((name (rawget ta "[[TypedArrayName]]")) (bpe (rawget ta "[[BytesPerElement]]"))
             (off (rawget ta "[[ByteOffset]]")) (len (es-ta-get-len ta)) (bytes (es-ta-get-bytes ab)))
-        (if (<= (* len bpe) 4096)
-            (if (= bpe 1) (es-ta-flush-b1 ta bytes off 0 len) (es-ta-flush-gen ta bytes name bpe off 0 len))))))
+        (if (= bpe 1) (es-ta-flush-b1 ta bytes off 0 len) (es-ta-flush-gen ta bytes name bpe off 0 len)))))
 
 (define (es-ta-flush-to-buf ab) (es-ta-flush-ta (rawget ab "[[LastTA]]") ab))
 
@@ -610,11 +606,21 @@
   (if (> (+ get-idx elem-size) (es-dv-view-byte-len dv)) (es-throw-range-error "Offset is outside the bounds of the DataView")
       (+ (rawget dv "[[ByteOffset]]") get-idx)))
 
+; DataView reads and writes share the byte store. Publish the previous
+; typed view once on handoff. The next typed access reloads lazily.
+(define (es-dv-bytes view)
+  (let ((ab (rawget view "[[ViewedArrayBuffer]]")))
+    (when (es-obj? (rawget ab "[[LastTA]]"))
+      (es-ta-flush-to-buf ab)
+      (rawset ab "[[LastTA]]" nil))
+    (es-ta-get-bytes ab)))
+
 (define (es-dv-make-getter elem-size use-ta-bool reader)
   (fn (this args) (es-ta-require-dv this "DataView getter requires a DataView receiver")
     (let ((get-idx (es-ta-to-index (es-arg args 0)))
           (le (if use-ta-bool (es-ta-to-bool (es-arg args 1)) (es-to-bool (es-arg args 1)))))
-      (reader (es-ta-get-bytes (rawget this "[[ViewedArrayBuffer]]")) (es-dv-bounds-check this get-idx elem-size) le))))
+      (let ((pos (es-dv-bounds-check this get-idx elem-size)))
+        (reader (es-dv-bytes this) pos le)))))
 
 (define (es-dv-make-setter elem-size is-bigint use-ta-bool writer)
   (fn (this args) (es-ta-require-dv this "DataView setter requires a DataView receiver")
@@ -622,14 +628,8 @@
     (let ((get-idx (es-ta-to-index (es-arg args 0))) (raw-val (es-arg args 1))
           (le (if use-ta-bool (es-ta-to-bool (es-arg args 2)) (es-to-bool (es-arg args 2)))))
       (let ((val (if is-bigint (es-ta-to-bigint raw-val) (es-to-num raw-val))))
-        (let ((pos (es-dv-bounds-check this get-idx elem-size)) (ab (rawget this "[[ViewedArrayBuffer]]")))
-          (writer (es-ta-get-bytes ab) pos val le)
-          (let ((ta (rawget ab "[[LastTA]]")))
-            (if (and (es-obj? ta) (es-ta-obj? ta) (not (es-ta-is-oob? ta)))
-                (let ((n (es-ta-get-len ta)))
-                  (if (<= n 512) (do (rawset ab "[[LastTA]]" nil)
-                                     (es-ta-load-from-buf ta ab (rawget ta "[[TypedArrayName]]") (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
-                                     (rawset ab "[[LastTA]]" ta)))))) ES-UNDEF)))))
+        (let ((pos (es-dv-bounds-check this get-idx elem-size)))
+          (writer (es-dv-bytes this) pos val le) ES-UNDEF)))))
 
 ; ---- Atomics helpers ----
 
@@ -738,8 +738,8 @@
   (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
   (es-ta-copy-coerced o name src 0 n))
 
-(define (es-ta-init-from-len o proto ab-proto name bpe n)
-  (es-apply-nt-proto o proto)
+(define (es-ta-init-from-len o proto ab-proto name bpe n nt)
+  (es-apply-nt-proto o proto nt)
   (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)
   (if (<= n 512) (es-ta-zero-fill o name 0 n)))
 
@@ -747,13 +747,13 @@
   (let ((proto (es-obj-new-proto obj-proto)) (ta-ctor (rawget global "TypedArray")) (ab-proto (rawget ES-R "ArrayBuffer.prototype")))
     (es-ta-def-prop proto "BYTES_PER_ELEMENT" bpe #f #f)
     (let ((ctor (es-ta-def-ctor global name proto
-                  (fn (this args) (es-require-new this name)
+                  (fn (this args nt) (es-require-new nt name)
                     (let ((o this) (a0 (es-arg args 0)))
                       (rawset o "[[TypedArrayName]]" name) (rawset o "[[BytesPerElement]]" bpe)
-                      (cond ((or (es-undef? a0) (es-null? a0)) (es-apply-nt-proto o proto) (es-ta-init-new-buf o ab-proto name bpe 0))
-                            ((es-num? a0) (es-ta-init-from-len o proto ab-proto name bpe (es-ta-to-index a0)))
+                      (cond ((or (es-undef? a0) (es-null? a0)) (es-apply-nt-proto o proto nt) (es-ta-init-new-buf o ab-proto name bpe 0))
+                            ((es-num? a0) (es-ta-init-from-len o proto ab-proto name bpe (es-ta-to-index a0) nt))
                             ((es-ta-is-any-ab? a0)
-                             (es-apply-nt-proto o proto)
+                             (es-apply-nt-proto o proto nt)
                              (let ((off (es-ta-to-index (es-arg args 1))))
                                (if (not (= (es-mod off bpe) 0)) (es-throw-range-error (.. "start offset of " name " should be a multiple of " (es-num-to-str bpe))))
                                (let ((nla (es-arg args 2)))
@@ -767,12 +767,14 @@
                                        (let ((n (if auto (es-idiv bl bpe) nl)))
                                          (rawset o "[[ViewedArrayBuffer]]" a0) (rawset o "[[ByteOffset]]" off) (rawset o "[[ByteLength]]" bl)
                                          (rawset o "[[ArrayLength]]" n) (rawset o "[[AutoLength]]" (and auto (es-ta-is-resizable? a0)))
-                                         (if (<= n 512) (es-ta-load-from-buf o a0 name bpe off 0 n)) (rawset a0 "[[LastTA]]" o))))))))
+                                         (if (or (<= n 512) (es-obj? (rawget a0 "[[LastTA]]")) (rawget a0 "[[Bytes]]"))
+                                             (es-ta-load-from-buf o a0 name bpe off 0 n))
+                                         (rawset a0 "[[LastTA]]" o))))))))
                             ((es-ta-obj? a0)
-                             (es-apply-nt-proto o proto) (es-ta-check-not-detached a0)
+                             (es-apply-nt-proto o proto nt) (es-ta-check-not-detached a0)
                              (es-ta-init-from-src o ab-proto name bpe a0 (es-ta-get-len a0)))
                             ((es-object-or-fn? a0)
-                             (es-apply-nt-proto o proto)
+                             (es-apply-nt-proto o proto nt)
                              (let ((it-m (es-obj-get a0 (es-well-known-sym "iterator"))))
                                (if (not (es-nullish? it-m))
                                    (do (es-ta-require (es-fn? it-m) "Symbol.iterator is not callable")
@@ -781,7 +783,7 @@
                                    (let ((n (es-to-len (es-obj-get a0 "length"))))
                                      (if (> (* n bpe) 2147483647) (es-throw-range-error "Invalid typed array length"))
                                      (es-ta-init-from-src o ab-proto name bpe (es-arr-slice-from-obj a0 0 n (es-arr-new)) n)))))
-                            (else (es-ta-init-from-len o proto ab-proto name bpe (es-ta-to-index a0))))
+                            (else (es-ta-init-from-len o proto ab-proto name bpe (es-ta-to-index a0) nt)))
                       o)) 3)))
       (rawset ctor ES-DEFER-NT-PROTO #t)
       (if (es-object-or-fn? ta-ctor) (rawset ctor ES-PROTO-KEY ta-ctor))
@@ -1046,7 +1048,7 @@
                                    (es-ta-zero-fill ta (rawget ta "[[TypedArrayName]]") old-n new-n)))))))))
             (rawset this "[[ByteLength]]" n) ES-UNDEF)) 1)
       (let ((ab-ctor (es-ta-def-ctor global "ArrayBuffer" ab-proto
-                       (fn (this args) (es-ta-init-buf-ctor this global ab-proto "[[ArrayBufferData]]" "ArrayBuffer" args)) 1)))
+                       (fn (this args nt) (es-ta-init-buf-ctor this global ab-proto "[[ArrayBufferData]]" "ArrayBuffer" args nt)) 1)))
         (rawset ab-ctor ES-DEFER-NT-PROTO #t)
         (es-def-species ab-ctor)
         (es-def-method-nc ab-ctor "isView"
@@ -1069,7 +1071,7 @@
                 (es-throw-range-error "Invalid new byteLength for SharedArrayBuffer.grow"))
             (rawset this "[[ByteLength]]" n) ES-UNDEF)) 1)
       (let ((sab-ctor (es-ta-def-ctor global "SharedArrayBuffer" sab-proto
-                        (fn (this args) (es-ta-init-buf-ctor this global sab-proto "[[SharedArrayBufferData]]" "SharedArrayBuffer" args)) 1)))
+                        (fn (this args nt) (es-ta-init-buf-ctor this global sab-proto "[[SharedArrayBufferData]]" "SharedArrayBuffer" args nt)) 1)))
         (rawset sab-ctor ES-DEFER-NT-PROTO #t)
         (es-def-species sab-ctor)))
 
@@ -1092,7 +1094,7 @@
       (es-ta-def-dv-pair dv-proto "getBigInt64" "setBigInt64" 8 #t #t (fn (b p le) (es-dv-read-bi64 b p le #t)) es-dv-write-bi64)
       (es-ta-def-dv-pair dv-proto "getBigUint64" "setBigUint64" 8 #t #t (fn (b p le) (es-dv-read-bi64 b p le #f)) es-dv-write-bi64)
       (let ((dv-ctor (es-ta-def-ctor global "DataView" dv-proto
-                       (fn (this args) (es-require-new this "DataView")
+                       (fn (this args nt) (es-require-new nt "DataView")
                          (let ((buf (es-arg args 0)))
                            (es-ta-require (es-ta-is-any-ab? buf) "First argument to DataView constructor must be an ArrayBuffer")
                            (let ((off (es-ta-to-index (es-arg args 1))))
@@ -1102,7 +1104,7 @@
                                (let ((len-arg (es-arg args 2)))
                                  (let ((auto (es-undef? len-arg)))
                                    (let ((view-len (if auto (- buf-len off) (es-ta-to-index len-arg))))
-                                     (es-apply-nt-proto this dv-proto)
+                                     (es-apply-nt-proto this dv-proto nt)
                                      (es-ta-require (not (es-ta-is-detached? buf)) "Cannot construct DataView on a detached ArrayBuffer")
                                      (let ((buf-len2 (es-ta-ab-len buf)))
                                        (if (if auto (> off buf-len2) (> (+ off view-len) buf-len2)) (es-throw-range-error "Invalid DataView length"))

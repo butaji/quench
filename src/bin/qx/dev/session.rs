@@ -1,6 +1,5 @@
-//! A VM whose compilers come from disk: the QuenchCode compiler (the seed, `boot::SEED_PATH`, as
-//! it is on disk) compiles `.qc` files, and the Lua compiler is the generated one as it is on disk
-//! (`GEN_PATH`), natively compiled when that text is the one this binary carries.
+//! A VM whose compilers are the ones this binary carries: the QuenchCode compiler (the seed) compiles
+//! `.qc` files, and the Lua compiler is the natively compiled one.
 
 use super::shown;
 use ql::lua::load;
@@ -12,11 +11,6 @@ use ql::vm::Vm;
 pub use ql::qc::native::GEN_PATH;
 
 pub use ql::root;
-
-/// The generated Lua compiler's text as it is on disk now.
-pub fn lua_source_on_disk() -> Result<String, String> {
-    ql::qc::algebra::source(GEN_PATH)
-}
 
 /// Whether `file` is Lua source (anything else is QuenchCode).
 pub fn is_lua(file: &str) -> bool {
@@ -45,9 +39,9 @@ impl Session {
         Ok(s)
     }
 
-    /// A session with the Lua compiler as it is on disk.
-    pub fn with_disk_lua() -> Result<Session, String> {
-        Session::with_lua(&lua_source_on_disk()?)
+    /// A session with the Lua compiler this binary carries (natively compiled).
+    pub fn with_built_lua() -> Result<Session, String> {
+        Session::with_lua(ql::qc::native::GEN_TEXT)
     }
 
     pub fn compile_qc(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {

@@ -493,6 +493,40 @@ fn resolver_exposes_fields_through_accessors() {
 }
 
 #[law]
+fn resolver_exposes_fields_through_tuple_constructors() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for constructor in [
+        "(define (pair a b) (list a b))",
+        "(define pair (fn (a b) (list a b)))",
+    ] {
+        for body in [
+            "(get (pair x 7) 2)",
+            "(let ((t (pair x 7))) (second t))",
+        ] {
+            let src = format!("{constructor} (define (second t) (get t 2)) (define (run x) {body})");
+            let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+            assert_eq!(run(&mut vm, f, &[Value::int(4)]), "7", "{code}");
+            assert!(!code.contains("(list ") && !code.contains("(get "), "{code}");
+        }
+    }
+    let ordered = "(define (pair a b) (list a b))
+        (define (run x)
+          (let ((old (get (pair x (set! x (+ x 1))) 1)))
+            (+ (* old 10) x)))";
+    let (code, f) = specialize(&mut vm, qc, ordered, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(4)]), "45", "{code}");
+    for producer in [
+        "(define (pair a b) (list b a))",
+        "(define (pair a b) (list a a))",
+        "(define (list a b) (assoc (table) 2 a)) (define (pair a b) (list a b))",
+    ] {
+        let src = format!("{producer} (define (run x) (get (pair x 7) 2))");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "4", "{code}");
+    }
+}
+
+#[law]
 fn resolver_accessors_read_after_writes_and_respect_shadowing() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for (program, want) in [
@@ -654,7 +688,7 @@ fn third_projection_is_cogen() {
 pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     let mut gaps = Vec::new();
     let (mut vm, _) = vm_with_mix().unwrap();
-    let cogen = project::cogen().unwrap().blocks;
+    let cogen = project::cogen(&crate::qc::algebra::source).unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
@@ -676,8 +710,8 @@ pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     }
     for interp in project::INTERPRETERS {
         let name = interp.name;
-        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
-        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
+        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp, &crate::qc::algebra::source)).expect("spawn");
+        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp, &crate::qc::algebra::source)).expect("spawn");
         match (by_cogen.join().unwrap(), by_mix.join().unwrap()) {
             (Ok(a), Ok(b)) if a.blocks != b.blocks => gaps.push((name, format!(
                 "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)", a.blocks.len(), b.blocks.len()))),
@@ -790,9 +824,9 @@ fn a_guard_is_proved_once_per_region() {
 /// under its provenance.
 #[law]
 fn entry_point_prints_the_compiler_cogen_makes() {
-    let g = project::compiler(&QC).unwrap();
+    let g = project::compiler(&QC, &crate::qc::algebra::source).unwrap();
     assert_eq!(g.provenance.interpreter, "qc");
-    assert_eq!(project::compiler(&QC).unwrap().blocks, g.blocks, "memoized by provenance");
+    assert_eq!(project::compiler(&QC, &crate::qc::algebra::source).unwrap().blocks, g.blocks, "memoized by provenance");
 }
 
 /// Bound on a generated compiler's size: cogen(interp) is at most this many times its
@@ -805,7 +839,7 @@ const SIZE_RATIO: usize = 9;
 fn generated_compiler_size_is_proportional_to_its_interpreter() {
     for interp in [&QC, &project::LUA_INTERP] {
         let src = sources(interp.source).unwrap().len();
-        let made = project::compiler(interp).unwrap().blocks.len();
+        let made = project::compiler(interp, &crate::qc::algebra::source).unwrap().blocks.len();
         assert!(made <= SIZE_RATIO * src, "cogen({}) is {made} bytes, over {SIZE_RATIO} x {src}", interp.name);
     }
 }

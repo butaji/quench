@@ -210,8 +210,25 @@
                     1))))))
 (defprim js-new-ret val (prim::js_new_ret value value value) 4
   (fn (o r) (select (or (is-table r) (is-tag r crate::value::TAG_FUNC)) r o)))
+; JS ToInt32 of a float's bits: the truncation of x mod 2^32, as a signed 32-bit integer. A NaN, an
+; infinity and a magnitude below 1 (zero included) are 0. For a finite x in [1, 2^1024) the significand m
+; (the implicit bit included) times 2^sh is the integer's magnitude: a left shift by sh < 32 (its low 32
+; bits), or a right shift of -sh <= 52 bits. The sign is applied to the magnitude's two's complement.
+(defword (int32-of-float x)
+  (let (e (band (ushr x 52) 2047))
+    (let (live (and (ne e 2047) (not (ult e 1023))))
+      (let (sh (select live (isub e 1075) 0))
+        (let (m (bor (band x 4503599627370495) (select (ne e 0) 4503599627370496 0)))
+          (let (mag (select (slt sh 0)
+                            (ushr m (select (slt sh 0) (isub 0 sh) 0))
+                            (select (ult sh 32) (ishl m (select (ult sh 32) sh 0)) 0)))
+            (let (w (select (ne (ushr x 63) 0) (isub 0 mag) mag))
+              (box-int (sshr (ishl (select live w 0) 32) 32)))))))))
 (defprim js-i32-int val (prim::js_i32_int value value) 3
   (fn (x) (box-int (sshr (ishl (as-int x) 32) 32))))
+; ToInt32 of any value that is not an integer: a float (above), true as 1, every other value as 0.
+(defprim js-to-i32 val (prim::js_to_i32 value value) 10
+  (fn (x) (if (is-float x) (int32-of-float x) (box-int (word (eq x crate::value::TRUE_BITS))))))
 (defprim not val (prim::not value value) 8 (fn (x) (boolean (not (truth x)))))
 (defprim arith opt (prim::arith arith value value opt-value) 13
   (fn (op x y)
@@ -612,7 +629,6 @@
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try (Vm::arith arith value value value) 60)
-(defprim rt-js-to-i32 try (Vm::js_to_i32 value value) 10)
 (defprim rt-equal try (Vm::equal value value bool) 30)
 (defprim rt-order try (Vm::order order value value bool) 40)
 (defprim rt-get-str try (Vm::index_str value str site cell value) 40)

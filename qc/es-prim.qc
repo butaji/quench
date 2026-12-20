@@ -16,6 +16,14 @@
 (define (es-tbl? v) (= (kind v) "table"))
 (define (es-raw-fn? v) (= (kind v) "function"))
 
+; Both JS calling conventions supply their indexed argument conversion.
+(define ES-IO-WRITE (get io "write"))
+(define (es-print-line n text-at)
+  (let loop ((i 0) (line ""))
+    (if (>= i n)
+        (ES-IO-WRITE (.. line "\n"))
+        (do (js-tick) (loop (+ i 1) (.. line (if (> i 0) " " "") (text-at i)))))))
+
 (define JP-STR-LEN (get string "len"))
 (define JP-STR-SUB (get string "sub"))
 (define JP-STR-BYTE (get string "byte"))

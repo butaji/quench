@@ -38,21 +38,18 @@ macro_rules! seed_path {
         "qc/gen/qc-compiler.qc"
     };
 }
-pub(crate) use seed_path;
 pub const SEED_PATH: &str = seed_path!();
 
 /// The generated QuenchCode compiler, as built in.
 pub const SEED: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", seed_path!()));
 
 /// The QuenchCode compiler (the seed, compiled to bytecode by the bootstrap when QuenchCode first
-/// needs compiling) on `vm`: its generating function, rooted in `r`. The seed is the one on disk
-/// when a dev session adopted it (`disk`).
+/// needs compiling) on `vm`: its generating function, rooted in `r`.
 pub fn compiler(vm: &mut Vm, r: &mut Roots) -> Result<Value, String> {
-    compiler_of(vm, r, super::disk::seed())
+    compiler_of(vm, r, SEED)
 }
 
-/// The QuenchCode compiler from the seed text `seed` (a session reads it from disk, so a
-/// regenerated seed takes effect without a rebuild), rooted in `r`.
+/// The QuenchCode compiler from the seed text `seed`, rooted in `r`.
 pub fn compiler_of(vm: &mut Vm, r: &mut Roots, seed: &str) -> Result<Value, String> {
     let proto = seed_proto(vm, seed)?;
     let f = run(vm, proto)?.first().copied().ok_or("qc: the seed has no entry")?;
@@ -62,7 +59,7 @@ pub fn compiler_of(vm: &mut Vm, r: &mut Roots, seed: &str) -> Result<Value, Stri
 /// The QuenchCode compiler on `vm` for as long as `vm` lives: for a VM that keeps its compiler
 /// (installed once per VM, as a session or a worker does).
 pub fn pinned_compiler(vm: &mut Vm) -> Result<Value, String> {
-    pinned_compiler_of(vm, super::disk::seed())
+    pinned_compiler_of(vm, SEED)
 }
 
 /// `pinned_compiler`, from the seed text `seed`.
@@ -72,13 +69,12 @@ pub fn pinned_compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
     Ok(f)
 }
 
-/// A VM and its disk-current QuenchCode compiler, as used by a fresh qx session.
+/// A VM and its QuenchCode compiler, as used by a fresh session.
 pub fn startup() -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     super::mixrt::register(&mut vm);
-    let seed = super::algebra::source(SEED_PATH)?;
-    let qc = pinned_compiler_of(&mut vm, &seed)?;
+    let qc = pinned_compiler_of(&mut vm, SEED)?;
     Ok((vm, qc))
 }
 

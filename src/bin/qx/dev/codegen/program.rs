@@ -7,7 +7,6 @@ use proc_macro2::{Literal, TokenStream};
 
 use ql::block::Blocks;
 use crate::dev::codegen::emit::{Emit, R, allow, entry_name};
-use crate::dev::codegen::facts::analyze;
 use ql::qc::reader::read_all;
 use crate::dev::codegen::tokens::{T, call, ident, rt, t, tried};
 
@@ -16,21 +15,21 @@ use crate::dev::codegen::tokens::{T, call, ident, rt, t, tried};
 pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<Vec<TokenStream>> {
     let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in paths {
-        let full = crate::dev::codegen::source_path(path);
-        let src = std::fs::read(&full).map_err(|e| format!("qx gen: {}: {e}", full.display()))?;
-        let file = read_all(&mut b, &src)?;
+        let src = crate::dev::tree::text(path)?;
+        let file = read_all(&mut b, src.as_bytes())?;
         forms.extend_from_slice(b.items(file.payload()));
     }
     let (declared, forms) = defprims(&b, forms)?;
     let op_rows: Vec<(&str, &str)> = declared.iter().filter_map(|p| p.op.as_deref().map(|op| (p.name.as_str(), op))).collect();
     let forms = ql::qc::expand::expand_all(&mut b, &forms, &op_rows);
-    let facts = analyze(&b, &forms);
-    let ops = crate::dev::codegen::defop::load()?;
     let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));
-    let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().chain(rows).collect::<HashMap<_, _>>());
+    let prims: HashMap<String, String> = prims.into_iter().chain(rows).collect();
+    let names: Vec<&str> = prims.keys().map(String::as_str).collect();
+    let facts = ql::qc::rust_ops::analyze(&b, &forms, &names, &crate::dev::tree::read)?;
+    let ops = crate::dev::codegen::defop::load()?;
+    let mut e = Emit::new(&facts, &b, &ops, prims);
     e.multi_prims = declared.iter().filter(|p| p.all).map(|p| p.name.clone()).collect();
     e.native_names = defnatives(&b, &forms);
-    e.single = crate::dev::codegen::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
     let mut pieces = assemble(&mut e, body);
     pieces.push(prim_natives(&declared).add(prim_ops(&op_rows)));
@@ -153,7 +152,7 @@ fn natives(e: &Emit, multi: bool) -> T {
         let va = n.vararg.then(|| call(&["rt", "varargs"], [ident("av"), t().usize(n.params)]));
         let args = [ident("vm"), ident("k"), t().path(&["Value", "NIL"])].into_iter().chain(fixed).chain(va);
         let r = crate::dev::codegen::tokens::let_("r", tried(call(&[&crate::dev::codegen::emit::fn_name(n.lambda)], args)));
-        out = out.add(native(&rust, r, multi && !e.single.contains(&n.name)));
+        out = out.add(native(&rust, r, multi && !e.facts.single.contains(&n.name)));
         rows.push(t().paren(t().commas([t().lit(Literal::string(&n.name)), ident(&rust)])));
     }
     let ty = t().p("&").bracket(t().paren(t().commas([t().p("&").id("str"), t().path(&["crate", "vm", "NativeFn"])])));

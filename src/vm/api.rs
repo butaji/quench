@@ -263,22 +263,6 @@ impl Vm {
     pub unsafe fn set_string_metatable_unchecked(&mut self, m: Value) {
         self.string_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
-    trusted_mut!(set_func_metatable => set_func_metatable_unchecked (m: Value) -> ());
-    /// Sets the metatable of every function in this VM.
-    ///
-    /// # Safety
-    /// A non-nil `m` must be a live table owned by this VM.
-    pub unsafe fn set_func_metatable_unchecked(&mut self, m: Value) {
-        self.func_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
-    }
-    trusted_mut!(set_num_metatable => set_num_metatable_unchecked (m: Value) -> ());
-    /// Sets the metatable of every number in this VM.
-    ///
-    /// # Safety
-    /// A non-nil `m` must be a live table owned by this VM.
-    pub unsafe fn set_num_metatable_unchecked(&mut self, m: Value) {
-        self.num_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
-    }
     trusted_mut!(metafield => metafield_unchecked (v: Value, name: &str) -> Value);
     /// Metafield `name` of `v`'s metatable (nil if none).
     ///

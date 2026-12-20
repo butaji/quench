@@ -1,7 +1,7 @@
 //! Table prims: string keys through an inline-cache site, integer keys through the array part,
 //! constructors and `#`, and their runtime fallbacks.
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::proto::slot;

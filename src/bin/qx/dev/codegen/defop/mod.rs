@@ -23,17 +23,17 @@ use crate::dev::codegen::tokens::{T, t};
 
 pub use ql::op::model::{Kind, Program};
 
-/// The typed payload decode of a coded call, as the native printer writes it.
+/// The typed payload decode of a coded call's result `o`, as the native printer writes it.
 fn decode(o: &T, ty: T) -> T {
-    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
+    t().p("<").add(ty).id("as").path(&["crate", "vm", "abi", "Decode"]).p(">").p("::").id("decode").paren(o.clone().p(",").id("vm"))
 }
 
 /// The ops program: the op files (`sources::SOURCES`) read and checked.
 pub fn load() -> R<Program> {
     let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in sources::SOURCES {
-        let src = std::fs::read(crate::dev::codegen::source_path(path)).map_err(|e| format!("qc/ops: {path}: {e}"))?;
-        let file = read_all(&mut b, &src)?;
+        let src = crate::dev::tree::text(path).map_err(|e| format!("qc/ops: {e}"))?;
+        let file = read_all(&mut b, src.as_bytes())?;
         forms.extend_from_slice(b.items(file.payload()));
     }
     Program::read(b, &forms)

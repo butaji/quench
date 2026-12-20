@@ -3,13 +3,13 @@
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 
-use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
+use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
 use crate::op::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
-use crate::vm::wire::{Callee, Return, ERR};
+use crate::vm::abi::{Callee, Return, ERR};
 
 /// A block a dispatch to a choice fills after its branch: a branch on a choice's condition, or the
 /// tail call to a continuation that is no region cell.
@@ -42,9 +42,12 @@ pub struct Ret {
 impl Callee {
     fn signature(self) -> cranelift_codegen::ir::Signature {
         let mut sig = cranelift_codegen::ir::Signature::new(cranelift_codegen::isa::CallConv::PreserveNone);
-        sig.params = vec![AbiParam::new(types::I64); self.nargs + usize::from(self.result == Return::Coded)];
-        if self.result != Return::Effect {
-            sig.returns.push(AbiParam::new(types::I64));
+        sig.params = vec![AbiParam::new(types::I64); self.nargs];
+        match self.result {
+            Return::Effect => {}
+            Return::Word => sig.returns.push(AbiParam::new(types::I64)),
+            // The tag and the payload, in two registers.
+            Return::Coded => sig.returns.extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]),
         }
         sig
     }
@@ -112,9 +115,6 @@ impl Cx<'_, '_> {
             }
             vals.push(v);
         }
-        if coded {
-            vals.push(self.slot_addr());
-        }
         // It reads the frame from memory, and may write it.
         if points {
             self.flush();
@@ -130,10 +130,13 @@ impl Cx<'_, '_> {
         }
         let fref = self.callee_ref(callee)?;
         let call = self.b.ins().call(fref, &vals);
-        let Some(&word) = self.b.inst_results(call).first() else { return Ok(None) };
+        let results = self.b.inst_results(call).to_vec();
+        let Some(&word) = results.first() else { return Ok(None) };
+        // A coded result's payload is its value, and its second word the running frame's base: a
+        // frame prim (`Next`) pushed that frame, so its base is the record's.
         let coded = coded.then(|| {
-            let slot = self.slot_addr();
-            (self.load(slot, 0), self.load(slot, SLOT_W1))
+            let ci = self.load(self.vm, self.host.layout.vm_ci);
+            (results[1], self.load(ci, self.host.layout.ci_base))
         });
         Ok(Some(Ret { word, coded }))
     }
@@ -251,8 +254,7 @@ impl Cx<'_, '_> {
             return Err(format!("{}: {run} must return a code", self.op));
         }
         let fref = self.callee_ref(callee)?;
-        let slot = self.slot_addr();
-        let r = self.b.ins().call(fref, &[self.vm, slot]);
+        let r = self.b.ins().call(fref, &[self.vm]);
         let code = self.b.inst_results(r)[0];
         self.check_err(code);
         self.b.ins().jump(go, &[]);
@@ -713,7 +715,7 @@ fn primitive_signatures_match_rust_entries() {
         ("close-rt", 2, 0),
         ("set-list", 5, 0),
         ("str-get", 2, 1),
-        ("run", 2, 1), // VM and output slot
+        ("run", 1, 2), // VM, and the tag and payload
     ] {
         let sig = table.iter().find(|c| c.name == name).expect("callable primitive").signature();
         assert_eq!(sig.call_conv, cranelift_codegen::isa::CallConv::PreserveNone);

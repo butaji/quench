@@ -26,13 +26,45 @@ work deferred past readiness. Use the official per-workload score, keeping
 its warmup and iteration rules. Record absolute whole-process peak RSS in
 the same units on every engine. Do not subtract a baseline.
 
+## Check registration without running workloads
+
+After building Quench with QX, run the checker against a local JetStream
+checkout containing the pinned revision.
+
+```sh
+QX=target/release/qx QUENCH=target/quench node bench/jetstream-check.mjs /path/to/JetStream
+```
+
+The checker compares registration in default and no-JIT Quench against
+Node, including the ordered scripts, preload declarations and iteration
+settings. It checks the shared harness and workload scripts with QX.
+Omit `QUENCH` for syntax and lowering checks alone. Neither check initializes
+the driver, runs a workload or establishes a score.
+
+## Verify individual workloads without timing
+
+Run the separate correctness probes against the same pinned sources.
+Choose one or more names from the example.
+
+```sh
+QUENCH=target/quench node bench/jetstream-verify.mjs /path/to/JetStream \
+    octane-code-load proxy-mobx proxy-vue async-fs
+```
+
+Each probe runs one untimed iteration in a fresh Node context and in
+each standalone Quench mode. The code-load probe checks the built-in
+Closure and jQuery assertions and the final salt. The proxy probes check
+successful completion only. The filesystem probe runs the workload's
+validator and compares the file count, directory count and last file hash.
+These checks omit the scoring driver and cannot establish a speed ratio.
+
 ## Before measurements
 
 1. **Establish one source of semantics.** [QX](../src/bin/qx/dev/quench.rs) emits
-   shared handlers and freezes three startup heaps. The JS heap currently
-   contains the direct compiler used by `qx js`. Replace it in QX with the
-   validated generated compiler, include its projection inputs in the cache
-   key and test provenance through [Quench](../src/bin/quench-exp.rs). Use shared operation
+   shared handlers and freezes three startup heaps. QX generates the JS compiler
+   through P3 and P2 and keys the JS heap on the mix, interpreter and runtime
+   sources. Verify this route through [Quench](../src/bin/quench-exp.rs)
+   against the projection laws before collecting results. Use shared operation
    definitions for Rust, LLVM and Cranelift. Verify each lowering against
    the same execution cases, including exceptions, overflow and aliasing.
 2. **Keep program structure static.** In [the JS interpreter](../qc/js-interp.qc),

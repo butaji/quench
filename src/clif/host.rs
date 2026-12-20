@@ -1,7 +1,7 @@
 //! What the host binary tells the printer about itself: data only, so this crate needs nothing of
 //! the interpreter. The interpreter builds it from its own layout constants and prim shims.
 
-pub use crate::vm::wire::Callee as HostCallee;
+pub use crate::vm::abi::Callee as HostCallee;
 
 /// A field of the instruction word inside a cell: byte offset and width in bytes.
 #[derive(Clone, Copy)]

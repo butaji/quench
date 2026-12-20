@@ -106,39 +106,34 @@ pub(crate) fn val_str(vm: &mut Vm, v: Value) -> String {
     String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
 }
 
-/// Instruction count for the same direct compiler used by the JS CLI.
-fn js_compile_instructions(src: &str) -> Result<usize, String> {
-    let mut vm = js::fast_vm()?;
-    let ast = js::source(&mut vm, src, "test.js")?;
-    let proto = js::compile_fast(&mut vm, ast)?;
-    Ok(instructions(&proto))
-}
-
-/// The JS corpus: programs with their expected values. The first four are the original
-/// former `futamura_p1_matches_direct` test; the rest cover functions, closures, objects, arrays, loops
-/// and try/catch.
-const JS_CORPUS: &[(&str, &str)] = &[
-    ("1 + 2 * 3;", "7"),
-    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
-    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7"),
-    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26"),
-    ("let add = (x, y) => x + y; add(3, 4);", "7"),
-    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15"),
-    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4"),
-    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", "5050"),
-    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", "10"),
-    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", "5"),
-    ("let p = { x: { y: 5 } }; p.x.y * 2;", "10"),
-    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", "3"),
-    ("try { throw 42; } catch (e) { e + 1; }", "43"),
-    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok"),
-    ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
-    ("class A { x = 1; } new A().x;", "1"),
-    ("class A { x = 1; y = this.x + 1; } new A().y;", "2"),
-    ("class A { static s = 3; } A.s;", "3"),
-    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4"),
-    ("class A { ['k'] = 5 } new A().k;", "5"),
+/// Each program owns its expected value and the instruction limit
+/// frozen when js-compile was retired. Never raise a limit.
+const JS_CORPUS: &[(&str, &str, usize)] = &[
+    ("1 + 2 * 3;", "7", 4),
+    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55", 27),
+    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7", 27),
+    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26", 34),
+    ("let add = (x, y) => x + y; add(3, 4);", "7", 14),
+    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15", 18),
+    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4", 14),
+    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", "5050", 28),
+    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", "10", 36),
+    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", "5", 34),
+    ("let p = { x: { y: 5 } }; p.x.y * 2;", "10", 24),
+    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", "3", 32),
+    ("try { throw 42; } catch (e) { e + 1; }", "43", 13),
+    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok", 39),
+    ("let x = 5; x > 3 ? 'big' : 'small';", "big", 8),
+    ("class A { x = 1; } new A().x;", "1", 8),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", "2", 8),
+    ("class A { static s = 3; } A.s;", "3", 3),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4", 8),
+    ("class A { ['k'] = 5 } new A().k;", "5", 8),
 ];
+
+fn js_semantic_cases() -> Vec<(&'static str, &'static str)> {
+    JS_CORPUS.iter().map(|&(src, want, _)| (src, want)).collect()
+}
 
 // Keep cost collection opt-in even when projection laws run first or alone.
 // A validation memo has no instruction count and cannot satisfy a cost query.
@@ -159,10 +154,10 @@ fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
 
 /// The JS programs' first projections against the direct compiler, one outcome per program: the
 /// row it prints (None when a run fails), its failures, and whether its residual is over
-/// js-compile's instruction count.
+/// the frozen direct bound.
 fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
     let kind = "js";
-    crate::parallel::map(JS_CORPUS, |&(src, want)| {
+    crate::parallel::map(JS_CORPUS, |&(src, want, jc)| {
         let direct = match js_direct_memo(src) {
             Ok(v) => v,
             Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))], false),
@@ -178,15 +173,11 @@ fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
         if p1.0 != direct {
             bad.push(format!("{kind} P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
-        let jc = match js_compile_instructions(src) {
-            Ok(n) => n,
-            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")], false),
-        };
         let over = p1.1 > jc;
         if over {
-            bad.push(format!("{kind} P1 {} > js-compile {jc} on `{src}`", p1.1));
+            bad.push(format!("{kind} P1 {} > direct bound {jc} on `{src}`", p1.1));
         }
-        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
+        let row = format!("P1 {:>6}  bound {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
         (Some(row), bad, over)
     })
 }
@@ -199,7 +190,7 @@ fn js_first_projection() {
     let outcomes = js_first_outcomes();
     let rows: Vec<String> = outcomes.iter().filter_map(|(row, _, _)| row.clone()).collect();
     let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad, _)| bad).collect();
-    eprintln!("{kind} first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
+    eprintln!("{kind} first projection, instructions (residual vs direct bound):\n{}", rows.join("\n"));
     assert!(bad.is_empty(), "{} {kind} programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
 }
 
@@ -446,7 +437,7 @@ fn report_bt_roots(vm: &mut Vm, violations: usize) -> usize {
 fn js_binding_time_types() {
     use super::project::JS_INTERP;
     let mut vm = js_vm();
-    let (src, _) = JS_CORPUS[0];
+    let (src, _, _) = JS_CORPUS[0];
     let ast = js::source(&mut vm, src, "test.js").expect("parse");
     vm.root_forever(ast);
     let prog = data(&mut vm, &sources(JS_INTERP.source).expect("js-interp source")).expect("js-interp data");
@@ -488,7 +479,7 @@ fn lua_binding_time_types() {
 /// the core JS corpus identically to direct interpretation.
 #[law]
 fn js_second_projection() {
-    check_js_projections(JS_CORPUS);
+    check_js_projections(&js_semantic_cases());
 }
 
 fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
@@ -517,7 +508,7 @@ fn check_js_projections(corpus: &[(&str, &str)]) {
 /// P1's, "typed" when P2 keeps typed residues, "run" when P2 does not give the expected value.
 fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let interp = &project::JS_INTERP;
-    let compiler = project::compiler(interp).expect("cogen(js-interp)");
+    let compiler = project::compiler(interp, &crate::qc::algebra::source).expect("cogen(js-interp)");
     let first = crate::parallel::map(corpus, |&(src, want)| {
         let direct = js_direct_memo(src).unwrap_or_else(|e| panic!("direct on {src}: {e}"));
         assert_eq!(direct, want, "direct on {src}");
@@ -631,6 +622,29 @@ fn js_block_declarations_share_eval_scope() {
 #[law]
 fn js_parameter_addresses_preserve_scope_and_aliases() {
     check_js_projections(&[
+        // Body vars copy initialized values while default closures retain the formals.
+        ("function f({x},y=3,g=()=>x+y){var x,y;x++;y++;return x+y+':'+g();}f({x:2});", "7:5"),
+        ("function f(x=4,g=()=>x){var x;eval('x=7');return x+':'+g();}f();", "7:4"),
+        ("function f(x=1,g=()=>arguments){var arguments,x;return (arguments===g())+':'+x;}f();", "true:1"),
+        ("function f(arguments=5,g=()=>arguments){var arguments;arguments++;return arguments+g();}f();", "11"),
+        ("function* f(x=3,g=()=>x){var x;yield ++x+g();}f().next().value;", "7"),
+        ("class C{constructor(x=4,g=()=>x){var x;this.v=++x+g();}}new C().v;", "9"),
+        ("'use strict';function f(){let o=Object.freeze({});o.x=2;}let n;try{f()}catch(e){n=e.name};n;", "TypeError"),
+        ("function f(){let o=Object.freeze({});o.x=2;return o.x;};String(f());", "undefined"),
+        ("'use strict';function* g(){yield (()=>{missing=1;})();}let a;try{g().next()}catch(e){a=e.name};a;", "ReferenceError"),
+        ("let x=4;function f(){x+=1;return x;};f()+x;", "10"),
+        ("let log='';function g(){log+='g';return 7;}function f(){'use strict';using x={[Symbol.dispose](){log+='d';}};let a=()=>g();let n=a();log+='r';return n;};f()+':'+log;", "7:grd"),
+        // Receiver, new.target and arguments share the activation prefix across closures.
+        ("function F(x){this.y=()=>new.target===F&&this.x;this.x=x;};new F(7).y();", "7"),
+        ("function* g(x){yield [this.x,arguments[0],new.target===undefined].join(':');};g.call({x:4},6).next().value;", "4:6:true"),
+        ("class A{#x=5;*g(n){yield this.#x+n;yield (()=>this.#x)();}};[...new A().g(4)].join(':');", "9:5"),
+        ("function* g(x){'use strict';let f=()=>arguments[0]+this.y;yield f()+x;};g.call({y:3},5).next().value;", "13"),
+        ("let f=()=>{'use strict';return ()=>{absent=2;};};let v;try{f()()}catch(e){v=e.name};v;", "ReferenceError"),
+        ("function f(x){return ()=>()=>this.a+x+arguments[0];};f.call({a:2},3)()();", "8"),
+        ("let f=()=>{let x=8;return ()=>x;};f()();", "8"),
+        ("function f(x){'use strict';return ()=>{let a={};Object.freeze(a);a.x=x;};}let v;try{f(1)()}catch(e){v=e.name};v;", "TypeError"),
+        ("function f(x){return ()=>{eval('var y=2');return x+y;};};f(8)();", "10"),
+        ("function* g(x){let a=()=>this.y;let b=(yield a())+x;return b+arguments[0];}let i=g.call({y:3},4);i.next().value+':'+i.next(5).value;", "3:13"),
         ("let f=({x:[a,b=a+1]},...rest)=>()=>a+b+rest[0];let g=f({x:[1]},3),h=f({x:[4]},5);g()+':'+h();", "6:14"),
         ("let add=(x,y)=>x+y;add(3,4);", "7"),
         ("function f(a,b,a){a+=b;return a+':'+arguments[0]+':'+arguments[2];}f(2,3,5);", "8:2:8"),
@@ -709,6 +723,11 @@ fn js_script_functions_keep_live_bindings() {
 #[law]
 fn js_class_addresses_preserve_receivers_and_brands() {
     check_js_projections(&[
+        ("class A{get m(){let x=this.n;return function(){return x+this.n;};}}class B extends A{run(){this.n=4;return super.m();}}new B().run();", "8"),
+        ("class A{m(){return 1;}}class B extends A{run(){return super[(Object.setPrototypeOf(B.prototype,{m(){return 9;}}),'m')]();}}new B().run();", "9"),
+        ("let n=0;class A{}class B extends A{constructor(){try{super[++n];}catch(e){}super();}}new B();n;", "0"),
+        ("class A{get x(){return this.n;}set x(v){this.n=v;}}class B extends A{m(){this.n=2;let i=0;let old=super[(i++,'x')]++;super.x+=4;return old+':'+this.n+':'+i;}}new B().m();", "2:7:1"),
+        ("class A{get x(){return 1;}set x(v){this.n=v;}}class B extends A{m(){let n=0;super.x||=++n;[super.x]=[8];return n+':'+this.n;}}new B().m();", "0:8"),
         ("class C{#x=1;m(a){return ()=>a+this.#x;}}let r=new C().m(5);r();", "6"),
         ("class C{#x=1;inc(v){'use strict';let x=v;this.#x+=x;return this.#x;}}new C().inc(6);", "7"),
         ("class A{#x=2;read(){return class B{read(o){return o.#x;}};}}let a=new A();let B=a.read();new B().read(a);", "2"),
@@ -725,6 +744,15 @@ fn js_class_addresses_preserve_receivers_and_brands() {
 #[law]
 fn js_literal_and_chain_scopes_keep_their_receivers() {
     check_js_projections(&[
+        ("let log='';function v(k){log+=k;return {valueOf(){log+=k*2;return k}}}let n=v(1)+v(3)+v(5)+v(7);n+':'+log;", "16:1326510714"),
+        ("(function(){var mask=15;function hash(k){return k|0;}return {get:function(k){return hash(k)&mask;}}.get(31);})();", "15"),
+        ("function f(k){function g(x){return x+k;}return {get n(){return g(1);},m(k){return g(k)+this.n;}};}f(4).m(2);", "11"),
+        ("let x=1e16;x-x+1;", "1"),
+        ("let x=1;x+2+'3'+4+5;", "3345"),
+        ("function f(x){return x+2-3+4-5+6;}f(10);", "14"),
+        ("let l='';function v(x){l+=x;return x}function* g(){return v(1)+v(2)+(yield 3)+v(4)+(yield 5)+v(6);}let i=g();i.next();i.next(3);i.next(5).value+':'+l;", "21:1246"),
+        ("let n=0;function bad(){throw 7;}try{n=1+2+bad()+(n=99)}catch(e){n+=e;}n;", "7"),
+        ("let x=3;x+1<5===true;", "true"),
         ("let o={__proto__:{x:9},m(){return {x:super.x,y:()=>super.x};}};let r=o.m();r.x+':'+r.y();", "9:9"),
         ("let o={__proto__:{x:4},m(){return {__proto__:{x:7},get y(){return super.x;},z(){return super.x;}};}};let r=o.m();r.y+':'+r.z();", "7:7"),
         ("function f(k,x,rest){let o={[k]:()=>x,...rest};return [o[k](),, ...[o.y],x].join(':');}f('a',3,{y:5});", "3::5:3"),
@@ -741,8 +769,27 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 
 #[law]
 fn js_local_addresses_eliminate_environment_walks() {
+    check_js_projections(&[
+        ("function f(){try{return typeof x;}catch(e){return e.name;}let x=3;}f();", "ReferenceError"),
+        ("function f(x){try{x=1;let x;}catch(e){return e.name;}}f(2);", "ReferenceError"),
+        ("function f(x){return [typeof x,delete x,x].join(':');}f(3);", "number:false:3"),
+        ("function f(){let a={x:3,m(){return this.x}};with(a){return m();}}f();", "3"),
+    ]);
+    // Wide bundle scopes exceed the register file if each nested let
+    // retains one temporary per binding or per lexical hop.
+    for kind in ["var", "const"] {
+        let names = (0..300).map(|i| format!("x{i}={i}")).collect::<Vec<_>>().join(",");
+        let src = format!("(function(){{{kind} {names};return ()=>x0+x127+x299;}})()();");
+        check_js_projections(&[(&src, "426")]);
+    }
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "(function(){var mask=15;function hash(k){return k|0;}return {get:function(k){return hash(k)&mask;}}.get(31);})();",
+        "function f(k){function g(x){return x+k;}return {get n(){return g(1);}}.n;}f(4);",
+        "function f(o){return delete o.x;}f({x:1});",
+        "function f(o){'use strict';return delete o.x;}f({x:1});",
+        "function F(){this.f=()=>new.target===F;}new F().f();",
+        "function f(x){return ()=>this.a+x+arguments[0];}f.call({a:2},3)();",
         "function f(n){var s=1;for(var i=0;i<n;i++)s+=i;return s;}f(4);",
         "function f(k){let n=0;switch(k){case 1:let x=k+2;n=x;default:n+=k;}return n;}f(1);",
         "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
@@ -797,14 +844,25 @@ fn js_reset_vm_behaves_like_a_fresh_one() {
 #[law]
 fn js_parameter_reads_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
-    let (_, (), code) = eval_p1(&mut js_vm(), "let add=(x,y)=>x+y;add(3,4);", |_| ()).unwrap();
-    let dispatch = residual_dispatch(&names, "js", &code).unwrap();
-    assert_eq!(dispatch.dispatch(), 0, "{code}");
+    for source in [
+        "let add=(x,y)=>x+y;add(3,4);",
+        "let f=(x=1,y=2)=>{var x;return x+y;};f();",
+    ] {
+        let (_, (), code) = eval_p1(&mut js_vm(), source, |_| ()).unwrap();
+        let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+        assert_eq!(dispatch.dispatch(), 0, "{source}: {code}");
+    }
 }
 
 #[law]
 fn js_arrow_and_constructor_parameter_layouts() {
     check_js_projections(&[
+        ("function C(){let o={m(){return new.target},get x(){return new.target}};this.v=[o.m()===undefined,o.x===undefined,(()=>new.target)()===C].join(':')}new C().v;", "true:true:true"),
+        ("class B{constructor(){this.nt=new.target}}class D extends B{constructor(){super()}}function T(){}let x=Reflect.construct(D,[],T);(x.nt===T)+':'+(new D().nt===D);", "true:true"),
+        ("function C(){let f=function(){return new.target};this.v=f.call(this)===undefined;}new C().v;", "true"),
+        ("function C(){}let o=new C();let r=[];for(let f of [Map,Set,ArrayBuffer,Uint8Array,Proxy]){try{f.call(o)}catch(e){r.push(e.name)}}r.join(',');", "TypeError,TypeError,TypeError,TypeError,TypeError"),
+        ("let n=new Number(3);[Number.call(n,9),n.valueOf(),typeof String.call(n,4),typeof Boolean.call(n,1)].join(':');", "9:3:string:boolean"),
+        ("class A extends Uint16Array{}class M extends Map{}class R extends RegExp{}[new A(2) instanceof A,new M() instanceof M,new R('x') instanceof R].join(':');", "true:true:true"),
         ("function outer(x){return ((y,z)=>{y++;return arguments[0]+':'+y+':'+z;})(2);}outer(7);", "7:3:undefined"),
         ("let pair=(x,y)=>[()=>++x,()=>y];let a=pair(1,2),b=pair(4,5);a[0]()+':'+b[0]()+':'+a[1]();", "2:5:2"),
         ("class C{constructor(x,y){x++;this.v=arguments[0]+':'+x+':'+y;}}new C(2).v;", "2:3:undefined"),
@@ -848,6 +906,9 @@ fn js_eval_declarations_target_the_active_variable_scope() {
 #[law]
 fn js_eval_parameter_phase_ends_before_body() {
     check_js_projections(&[
+        ("let f=(x=eval('var a=3;1'))=>{eval('var b=4');return a+b+x};f();", "8"),
+        ("'use strict';let f=(x=eval('var a=3;1'))=>{eval('var b=4');return typeof a+':'+typeof b};f();", "undefined:undefined"),
+        ("let f=()=>{'use strict';eval('var a=1');return typeof a};f();", "undefined"),
         ("function f(arguments){eval('var arguments=7');return arguments;}f(2);", "7"),
         ("function f(x=eval('var arguments; 3')){return x;}f();", "3"),
         ("function f(x=eval('function x(){}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
@@ -915,7 +976,13 @@ fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
 
 #[law]
 fn js_switch_and_pattern_walks_follow_syntax() {
+    let src = "function hash(k){switch(typeof k){case 'number':if((k|0)==k)return k;case 'string':return 1;default:return 0;}}hash(31);";
+    let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
+    assert!(!code.contains("\"continue\"") && !code.contains("\"normal\""), "unexpected switch completion table: {code}");
     check_js_projections(&[
+        (src, "31"),
+        ("let s='';switch(3){case (s+='a',1):s+='x';default:s+='d';case (s+='b',2):s+='y';}s;", "abdy"),
+        ("let i=0;while(i<4){switch(++i){case 1:try{continue;}finally{i++;}case 3:if(i===3)break;default:i+=10;}}i;", "14"),
         ("function f(x){switch(x){case 1:let x=4;case 2:return x;}}f(1);", "4"),
         ("let x=3;let r;try{switch(0){case x:break;default:let x=4;}}catch(e){r=e.name;}r;", "ReferenceError"),
         ("let x=2;let f;switch(x){case 2:f=()=>x;default:const [x]=[8];}f()+':'+x;", "8:2"),
@@ -933,6 +1000,10 @@ fn js_switch_and_pattern_walks_follow_syntax() {
 #[law]
 fn js_eval_intrinsic_identity() {
     check_js_projections(&[
+        ("let load=eval;load('var salt=3;function read(){return salt}');let a=read;load('var salt=7;function read(){return salt+1}');a()+':'+read();", "7:8"),
+        ("let load=eval;load('var a=1,b=2;var a;function g(){return a+b}');g()+':'+delete globalThis.a+':'+delete globalThis.g;", "3:true:true"),
+        ("let locked=1,load=eval;try{load('var untouched=2;function locked(){}')}catch(e){e.name+':'+('untouched' in globalThis)}", "SyntaxError:false"),
+        ("let load=eval;load('var {x}={x:7};{let x=9;function f(){return x}}');x+':'+f();", "7:9"),
         ("let other=$262.createRealm();other.global.tag=8;function f(eval){let tag=7;return eval('tag');} f(other.global.eval);", "8"),
         ("let other=$262.createRealm(); let saved=other.global.eval; other.evalScript('0'); saved===other.global.eval;", "true"),
         ("globalThis.eval = s => 'custom:' + s; eval('1+2');", "custom:1+2"),
@@ -1106,6 +1177,20 @@ fn js_destructuring_reference_order() {
 #[law]
 fn js_generator_completions() {
     check_js_projections(&[
+        // Resource lifetime spans yields and ends before the iterator or enclosing block closes.
+        ("let n=0;function* g(){for(using x of [{[Symbol.dispose](){n++;}},{[Symbol.dispose](){n++;}}])yield n;}let it=g();[it.next().value,it.next().value,it.return(5).value,n].join(':');", "0:1:5:2"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){using a=r('a');for(using b of [r('b')]){using c=r('c');yield 4;}yield log;}let i=g();i.next();let v=i.next().value;i.next();v+':'+log;", "cb:cba"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';}};}finally{log+='i';}}function* g(){try{for(using v of items()){try{yield 1;}finally{log+='f';yield 2;}}}finally{log+='g';}}let i=g();i.next();let r=i.return(3);let a=log;let b=i.next();r.value+':'+a+':'+b.value+':'+log;", "2:f:3:fdig"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';throw 'err';}};}finally{log+='i';}}function* g(){for(using v of items())yield 1;}let i=g();i.next();let a;try{i.return(7)}catch(e){a=e;}a+':'+log+':'+i.next().done;", "err:di:true"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';throw 'err';}};}finally{log+='i';}}function* g(){for(using v of items())yield 1;}let i=g();i.next();let a;try{i.throw('bad')}catch(e){a=e.error+':'+e.suppressed;}a+':'+log;", "err:bad:di"),
+        ("let n=0;function* g(){for(let x of [1,2]){using a={[Symbol.dispose](){n+=x;}};yield n;}}let i=g();[i.next().value,i.next().value,i.next().done,n].join(':');", "0:1:true:3"),
+        ("let n=0;function* g(){for(using x of [null,{[Symbol.dispose](){n++;}}])yield n;}let i=g();i.next();i.next();try{i.throw(5)}catch(e){n+=e}n;", "6"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){for(using a of [r('a')]){for(using b of [r('b')])yield 1;}}let i=g();i.next();i.return();log;", "ba"),
+        ("let n=0;function* g(){for(using v of [{[Symbol.dispose](){n++;throw 7;}}])yield 1;}let it=g();it.next();try{it.next()}catch(e){n+=e;}n+':'+it.next().done;", "8:true"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){try{using x=r('a');yield 1;throw 'x';}catch(e){using y=r('b');yield log;}finally{using z=r('c');yield log;}}let i=g();i.next();let a=i.next().value,b=i.next().value;i.next();a+':'+b+':'+log;", "a:ab:abc"),
+        ("let n=0;function* g(){let i=0;while(i<2){using x={[Symbol.dispose](){n++;}};i++;yield n;}}let i=g();[i.next().value,i.next().value,i.next().done,n].join(':');", "0:1:true:2"),
+        ("let n=0;function* g(){try{using a={[Symbol.dispose](){n++;throw 8;}};yield 1;}catch(e){yield e;}finally{n+=10;}}let i=g();i.next();let a=i.next().value;i.next();a+':'+n;", "8:11"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){try{using x=r('a');yield 1;}finally{using y=r('b');yield log;}}let i=g();i.next();let v=i.return(7).value;let r0=i.next().value;v+':'+r0+':'+log;", "a:7:ab"),
         ("function* g(){try{yield 1;}catch(e){yield e;}finally{yield 3;}} let it=g();it.next();it.throw(2).value===2&&it.next().value===3;", "true"),
         ("function* g(){try{yield 1;}finally{yield 3;}} let it=g();it.next(); let n=0;try{n=it.throw(2).value;it.next()}catch(e){n+=e}n;", "5"),
         ("let log=[];function* g(){try{for(const x of {[Symbol.iterator](){return this}, next(){return {value:1,done:false}}, return(){throw 7}}){yield x;}}finally{log.push(3)}}let it=g(); it.next(); try{it.return()}catch(e){log.push(e)}log.join(',');", "3,7"),
@@ -1129,6 +1214,21 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        // One request fills one buffer. A finite bound makes an eager regression observable.
+        ("let writes=0;function* files(){let n=0;while(n<3){let b=new Uint8Array(4);for(let i=0;i<b.length;i++){b[i]=i+n;writes++}n++;yield b}}let g=files(),v=g.next().value;g.return();writes+':'+v[3];", "4:3"),
+        ("let inner;function* g(){yield (inner=function*(){if(true)yield 2;},yield 1);yield* inner();}let i=g();[i.next().value,i.next(3).value,i.next().value].join(':');", "1:3:2"),
+        ("function* g(){try{return [yield 1,(()=>{throw 7})()];}catch(e){return [e,yield 2];}}let i=g();i.next();let v=i.next(8).value;v+':'+i.next(9).value.join(':');", "2:7:9"),
+        ("function* g(x){try{throw x;}catch(e){yield x+e;}finally{yield x;}}[...g(3)].join(':');", "6:3"),
+        ("function* g(x){try{throw x;}catch(e){yield x+e;}}[...g(3)].join(':');", "6"),
+        ("function* g(x){let k=()=>x;let y=(yield 1)+x;return k()+y;}let a=g(3);a.next();a.next(2).value;", "8"),
+        ("function* g(x){for(let [n=yield x] of [[]])yield n+x;}let a=g(2);a.next();a.next(4).value;", "6"),
+        ("function* g(x){let y=x;yield y;yield (()=>y)();}let i=g(5);i.next();i.next().value;", "5"),
+        ("function* g(x){let y=()=>x;return [y(),(yield 1),()=>x];}let i=g(3);i.next();let a=i.next(7).value;a[0]+a[1]+a[2]();", "13"),
+        ("let n=0;function* g(){return [++n,yield 4,n];}let i=g();i.next();i.next(8).value.join(':');", "1:8:1"),
+        ("let a=[2];function* g(){return [...a,,yield 1];}let it=g();it.next();a[0]=7;let b=it.next(3).value;b.join(':')+':'+(1 in b);", "2::3:false"),
+        ("function* g(x){let y=x;yield y;y++;yield y;}[...g(2)].join(':');", "2:3"),
+        ("function* g(x){yield x+(yield 1);}let i=g(5);i.next();i.next(4).value;", "9"),
+        ("function* g(x){try{yield x;}finally{yield x+1;}}[...g(2)].join(':');", "2:3"),
         ("let n=0;function* g(){yield (n++,yield ++n);}let i=g();[i.next().value,i.next(7).value,i.next().done,n].join(',');", "2,7,true,2"),
         ("let n=0;function* g(){let a=++n,b=yield a,c=++n;return [a,b,c,n].join(',');}let i=g();i.next();i.next(7).value;", "1,7,2,2"),
         ("let n=0;function* g(){return ++n+(yield ++n)+(yield ++n);}let i=g();[i.next().value,i.next(5).value,i.next(7).value,n].join(',');", "2,3,13,3"),
@@ -1176,6 +1276,17 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let a=new Array(4),p=Object.create(Array.prototype);Object.defineProperty(p,'2',{get(){return this.length+3}});Object.setPrototypeOf(a,p);a[1]=false;a[3]=0;[a[1],a[2],a[3],a[0]===undefined,new Proxy(a,{get(o,k){return 'p'+k}})[2]].join(',');", "false,7,0,true,p2"),
+        ("let n=0,k={toString(){n++;return '0'}};let a=new Uint8Array([51]);a[k]+':'+n;", "51:1"),
+        // Both kinds of view share bytes across offsets and ownership changes.
+        ("let b=new ArrayBuffer(16),a=new Uint8Array(b,4,8),d=new DataView(b,3);a[0]=42;d.setUint8(2,9);a[0]+':'+a[1]+':'+d.getUint8(1);", "42:9:42"),
+        ("let b=new ArrayBuffer(5000),a=new Uint8Array(b),d=new DataView(b);a[4999]=77;let x=d.getUint8(4999);d.setUint8(4096,8);x+':'+a[4096]+':'+new Uint8Array(b)[4999];", "77:8:77"),
+        ("let a=new Float64Array(600),d=new DataView(a.buffer);a[599]=3.25;let x=d.getFloat64(4792,true);d.setFloat64(0,-2.5,true);x+':'+a[0];", "3.25:-2.5"),
+        ("let o=Object.freeze({k:2});delete o.k;", "false"),
+        ("'use strict';let o=Object.freeze({k:2}),n=0;try{delete o?.[(++n,'k')]}catch(e){e.name+':'+n;}", "TypeError:1"),
+        ("let n=0,o=null;delete o?.[++n];n;", "0"),
+        ("let p=Object.freeze({x:1}),o={__proto__:p,f(){super.x=3;return this.x}};o.f();", "1"),
+        ("class B{}class C extends B{f(){super.x=3}}Object.freeze(B.prototype);Object.defineProperty(C.prototype,'x',{value:1});let o=Object.freeze(new C());try{o.f()}catch(e){e.name;}", "TypeError"),
         ("let o=Object.freeze({k:2});o.k=3;o.k++;", "2"),
         ("'use strict';let o=Object.freeze({k:2}),r;try{o.k++;}catch(e){r=e.name;}r;", "TypeError"),
         ("let n=0,s=Symbol(),k={[Symbol.toPrimitive](){n++;return s;}};class C{[k]=3;}new C()[s]+':'+n;", "3:1"),
@@ -1207,6 +1318,11 @@ fn js_arguments_callee_follows_parameter_layout() {
 #[law]
 fn js_annex_b_targets_belong_to_their_parse() {
     check_js_projections(&[
+        ("function g({x}){{function x(){}}return x;}g({x:7});", "7"),
+        ("let g=(x=7)=>{eval('var y=2');{function x(){} function z(){return y}}return x+z()};g();", "9"),
+        ("function* g(x){{function x(){} function y(){return 3}}yield x+y();}g(4).next().value;", "7"),
+        ("function g(){if(true)function f(){return f;}return f()===f;}g();", "true"),
+        ("function g(){let v;{v=f;function f(){}}return v===f;}g();", "true"),
         // The two block functions start at identical source offsets.
         (r#"               {function g(){return 1;}} eval("'use strict';  {function g(){return 2;}}");g();"#, "1"),
         ("function g(){switch(1){case 1:{function f(){}}break;case 2:let f;}return typeof f;} g();", "undefined"),
@@ -1396,6 +1512,10 @@ fn js_named_and_ordinary_jump_targets() {
 #[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let n=0,t=0;do{n++;}while(++t<1);while(++t<2)n++;n+':'+t;", "1:2"),
+        ("let n=0,t=0;do{n++;if(n===2)continue;if(n===4)break;}while(++t<10);n+':'+t;", "4:3"),
+        ("let i=0,s=0;for(i=1;i<4;i++)s+=i;for(const x=3;s<10;)s+=x;s;", "12"),
+        ("function f(n){for(var i=0;;++i)if(i===n)return i;}f(17);", "17"),
         ("let fs=[];for(const {x:[a,b=a+1]} of [{x:[2]},{x:[5]}])fs.push(()=>a+b);fs[0]()+':'+fs[1]();", "5:11"),
         ("function* g(){for(let [a=yield 3,b=a+1] of [[]])yield a+b;}let it=g();it.next().value+':'+it.next(6).value;", "3:13"),
         ("let o=Object.create({x:1,y:2});Object.defineProperty(o,'x',{value:3});o.a=4;o.b=5;let r='';for(let k in o){r+=k;delete o.b;}r;", "ay"),
@@ -1522,7 +1642,7 @@ fn qc_first_projection() {
 fn qc_second_projection() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
-    let compiler = project::mixed_compiler(&QC).unwrap().blocks;
+    let compiler = project::mixed_compiler(&QC, &crate::qc::algebra::source).unwrap().blocks;
     let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
@@ -1647,7 +1767,7 @@ impl FrontEnd {
     fn p1(self) -> Result<Vec<(String, String)>, String> {
         TJ_P1.get(self.name().to_string(), || match self {
             FrontEnd::Qc => qc_p1_texts(),
-            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _)| {
+            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _, _)| {
                 let mut vm = js_vm();
                 let ast = js::source(&mut vm, src, "test.js").map_err(|e| format!("JS parse on `{src}`: {e}"))?;
                 let residual = project::first(&mut vm, &project::JS_INTERP, ast).map_err(|e| format!("JS P1 on `{src}`: {e}"))?;
@@ -1671,7 +1791,7 @@ impl FrontEnd {
             }
             FrontEnd::Js => {
                 let mut vm = js_vm();
-                let (src, _) = JS_CORPUS[0];
+                let (src, _, _) = JS_CORPUS[0];
                 let ast = js::source(&mut vm, src, "test.js")?;
                 vm.root_forever(ast);
                 let prog = data(&mut vm, &sources(project::JS_INTERP.source)?)?;
@@ -1707,7 +1827,7 @@ impl FrontEnd {
             FrontEnd::Qc => {
                 let p1 = self.p1()?;
                 let (mut vm, _) = vm_with_mix()?;
-                let compiler = project::mixed_compiler(&QC)?.blocks;
+                let compiler = project::mixed_compiler(&QC, &crate::qc::algebra::source)?.blocks;
                 let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
                 Ok(p1.iter().filter(|(src, t)| {
                     let prog = data(&mut vm, src).unwrap_or_else(|e| panic!("{e}"));
@@ -1715,7 +1835,7 @@ impl FrontEnd {
                     text(&mut vm, residual) != *t
                 }).count())
             }
-            FrontEnd::Js => Ok(js_projection_gaps(JS_CORPUS).len()),
+            FrontEnd::Js => Ok(js_projection_gaps(&js_semantic_cases()).len()),
             FrontEnd::Lua => {
                 let p1 = self.p1()?;
                 let differ = crate::parallel::map(&p1, |(name, t)| awfy_residual_text(Projection::Second, name).map_or(true, |p2| p2 != *t));

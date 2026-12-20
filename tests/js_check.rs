@@ -27,3 +27,16 @@ fn catch_receives_the_thrown_value_before_finally_runs() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(result.stdout, b"5\n");
 }
+
+#[test]
+fn a_deep_binary_chain_parses_and_runs_without_overflowing_either_stack() {
+    // A left spine used to exhaust the parser stack and then the generated compiler's VM stack.
+    let terms = vec!["1"; 60_000].join(" + ");
+    let script = format!("var x = {terms}; print(x);");
+    let check = run("chain", &["--check"], &script);
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    assert!(check.stdout.is_empty());
+    let result = run("chain", &[], &script);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(result.stdout, b"60000\n");
+}

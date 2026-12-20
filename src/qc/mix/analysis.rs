@@ -19,7 +19,7 @@ use crate::vm::{Roots, Vm};
 /// not kept for these sources and mix's (in memory or beside the executable), else read back.
 pub(super) fn analysis(vm: &mut Vm, name: &str, src: &str, entry: &str, division: &[bool]) -> Result<Arc<String>, String> {
     static MEMO_STATE: Memo<Result<Arc<String>, String>> = Memo::new();
-    let snapshot = super::MixSnapshot::read()?;
+    let snapshot = super::MixSnapshot::read(&crate::qc::algebra::source)?;
     let key = format!("{:016x}\n{src}\n{entry}\n{division:?}", snapshot.digest());
     MEMO_STATE.get(key, || {
         let disk = format!("{}\n{src}\n{entry}\n{division:?}", snapshot.text());

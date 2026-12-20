@@ -34,7 +34,6 @@
 (define ES-PROXY-TARGET (table))
 (define ES-PROXY-HANDLER (table))
 (define ES-PROXY-REVOKED (table))
-(define ES-NEW-TGT-KEY (table))
 (define ES-FN-REALM (table))
 (define ES-DEFER-NT-PROTO "%js-defer-nt-proto")
 
@@ -64,7 +63,6 @@
 (define ES-MATH-ATAN (get math "atan"))
 (define ES-MATH-EXP (get math "exp"))
 (define ES-MATH-LOG (get math "log"))
-(define ES-IO-WRITE (get io "write"))
 (define ES-NEXT next)
 
 ; ---- low-level type predicates ----
@@ -73,6 +71,7 @@
 (define (es-null? v) (rawequal v ES-NULL))
 (define (es-nullish? v) (or (rawequal v ES-UNDEF) (rawequal v ES-NULL)))
 (define (es-int? v) (= (kind v) "int"))
+(define (es-number-pair? a b) (and (es-num? a) (es-num? b)))
 
 (define (es-sym? v) (and (es-tbl? v) (rawequal (rawget v ES-TAG-KEY) ES-KIND-SYM)))
 (define (es-bigint? v) (and (es-tbl? v) (rawequal (rawget v ES-TAG-KEY) ES-KIND-BIGINT)))
@@ -144,10 +143,12 @@
 (define (es-trunc n) (if (es-int? n) n (if (>= n 0) (ES-MATH-FLOOR n) (ES-MATH-CEIL n))))
 (define (es-to-prim-num v) (if (es-object-or-fn? v) (es-to-prim v "number") v))
 
+; Every tagged integer is exact. Masking implements modulo 2^32 even for negatives.
 (define (es-to-uint32 v)
-  (let ((n (es-to-num v)))
-    (if (or (es-nan? n) (= n 0) (= n ES-INF) (= n ES-NEG-INF)) 0
-        (let ((m (ES-MATH-FMOD (es-trunc n) 4294967296))) (if (< m 0) (+ m 4294967296) m)))))
+  (if (es-int? v) (& v 4294967295)
+      (let ((n (es-to-num v)))
+        (if (or (es-nan? n) (= n 0) (= n ES-INF) (= n ES-NEG-INF)) 0
+            (let ((m (ES-MATH-FMOD (es-trunc n) 4294967296))) (if (< m 0) (+ m 4294967296) m))))))
 
 (define (es-to-int32 v) (let ((u (es-to-uint32 v))) (if (>= u 2147483648) (- u 4294967296) u)))
 (define (es-to-int-or-inf v)
@@ -155,7 +156,7 @@
 (define (es-to-len v)
   (let ((n (es-to-int-or-inf v))) (cond ((<= n 0) 0) ((>= n 9007199254740991) 9007199254740991) (else n))))
 (define (es-num-to-str v)
-  (cond ((es-nan? v) "NaN") ((= v ES-INF) "Infinity") ((= v ES-NEG-INF) "-Infinity") ((= v 0) "0") (else (js-num-to-str v))))
+  (cond ((es-int? v) (js-num-to-str v)) ((es-nan? v) "NaN") ((= v ES-INF) "Infinity") ((= v ES-NEG-INF) "-Infinity") ((= v 0) "0") (else (js-num-to-str v))))
 (define (es-sym-desc-str s) (let ((d (rawget s ES-SYM-DESC))) (.. "Symbol(" (if (es-undef? d) "" d) ")")))
 (define (es-safe-str v) (if (es-sym? v) (es-sym-desc-str v) (es-to-str v)))
 
@@ -221,7 +222,8 @@
                    (if (> n 0) -1 1))))))))
 
 (define (es-abstract-eq a b)
-  (cond ((and (or (es-nullish? a) (es-html-dda? a)) (or (es-nullish? b) (es-html-dda? b))) #t)
+  (cond ((es-number-pair? a b) (= a b))
+        ((and (or (es-nullish? a) (es-html-dda? a)) (or (es-nullish? b) (es-html-dda? b))) #t)
         ((or (es-nullish? a) (es-nullish? b)) #f)
         ((and (es-bigint? a) (es-bigint? b)) (es-strict-eq a b))
         ((and (es-bigint? a) (es-num? b)) (let ((c (es-bi-cmp-num a b))) (and (not (es-nil? c)) (= c 0))))
@@ -378,27 +380,31 @@
                          (es-bigint-new (if (= d "0") "0" (.. "-" d))))
                        (es-bigint-new pos)))))))))
 
+; Keep exact small integers in QC. Round larger arithmetic results to
+; binary64 before later operations can observe bits absent in JS Numbers.
+; Math.imul deliberately keeps its full integer product until truncation.
+(define (es-number-result n)
+  (if (or (> n 9007199254740991) (< n -9007199254740991)) (* n 1.0) n))
+
 (define (es-add a b)
-  (let ((pa (if (es-object-or-fn? a) (es-to-prim a "default") a))
-        (pb (if (es-object-or-fn? b) (es-to-prim b "default") b)))
-    (cond ((or (es-str? pa) (es-str? pb))
-           (.. (es-to-str pa) (es-to-str pb)))
-          ((and (es-bigint? pa) (es-bigint? pb))
-           (es-bi-add-str (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL) #f))
-          ((or (es-bigint? pa) (es-bigint? pb))
-           (es-throw-type-error "Cannot mix BigInt and other types"))
-          (else (+ (es-to-num pa) (es-to-num pb))))))
+  (if (es-number-pair? a b) (es-number-result (+ a b))
+      (let ((pa (if (es-object-or-fn? a) (es-to-prim a "default") a))
+            (pb (if (es-object-or-fn? b) (es-to-prim b "default") b)))
+        (cond ((or (es-str? pa) (es-str? pb))
+               (.. (es-to-str pa) (es-to-str pb)))
+              ((and (es-bigint? pa) (es-bigint? pb))
+               (es-bi-add-str (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL) #f))
+              ((or (es-bigint? pa) (es-bigint? pb))
+               (es-throw-type-error "Cannot mix BigInt and other types"))
+              (else (es-number-result (+ (es-to-num pa) (es-to-num pb))))))))
 
 (define (es-to-numeric v)
-  (let ((p (es-to-prim-num v)))
-    (if (es-bigint? p) p (es-to-num p))))
+  (if (or (es-num? v) (es-bigint? v)) v
+      (let ((p (es-to-prim-num v)))
+        (if (es-bigint? p) p (es-to-num p)))))
 
 (define (es-sub a b)
-  (let ((pa (es-to-numeric a)))
-    (let ((pb (es-to-numeric b)))
-      (cond ((and (es-bigint? pa) (es-bigint? pb)) (es-bi-add-str (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL) #t))
-            ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
-            (else (- pa pb))))))
+  (es-bi-binop a b (fn (x y) (es-number-result (- x y))) (fn (x y) (es-bi-add-str x y #t))))
 (define (es-bi-mul-pos a b j zeros acc)
   (js-tick)
   (if (< j 1) acc
@@ -500,19 +506,24 @@
                   (es-bigint-new acc))))))))
 
 (define (es-bi-binop a b num-fn bi-fn)
-  (let ((pa (es-to-numeric a)))
-    (let ((pb (es-to-numeric b)))
-      (cond ((and (es-bigint? pa) (es-bigint? pb)) (bi-fn (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL)))
-            ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
-            (else (num-fn pa pb))))))
+  (if (es-number-pair? a b) (num-fn a b)
+      (let ((pa (es-to-numeric a)))
+        (let ((pb (es-to-numeric b)))
+          (cond ((and (es-bigint? pa) (es-bigint? pb)) (bi-fn (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL)))
+                ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
+                (else (num-fn pa pb)))))))
 
-; The product of two integers stays an integer; only a zero product takes its sign from the
-; float product (IEEE: -0 when exactly one operand is negative), so `0 * -5` is -0.
+; QC integer multiplication wraps at 64 bits. Two signed 32-bit factors
+; fit in the product. Widen larger factors before multiplying, and keep
+; an integer zero unless the IEEE product requires a negative sign.
 (define (es-mul-num x y)
-  (let ((p (* x y)))
-    (if (= p 0)
-        (let ((f (* (* x 1.0) y))) (if (< (/ 1.0 f) 0) f p))
-        p)))
+  (if (and (>= x -2147483648) (< x 2147483648)
+           (>= y -2147483648) (< y 2147483648))
+      (let ((p (* x y)))
+        (if (= p 0)
+            (let ((f (* (* x 1.0) y))) (if (< (/ 1.0 f) 0) f p))
+            (es-number-result p)))
+      (* (* x 1.0) y)))
 (define (es-mul a b) (es-bi-binop a b es-mul-num es-bi-mul-str))
 (define (es-div a b) (es-bi-binop a b (fn (x y) (/ x y)) (fn (x y) (es-bi-divmod-str x y #f))))
 (define (es-mod a b)
@@ -564,34 +575,38 @@
                 (na (- 0 (es-bi-cmp-pos ma mb)))
                 (else (es-bi-cmp-pos ma mb)))))))
 
+(define (es-num-cmp x y le?)
+  (if (or (not (= x x)) (not (= y y))) #f (if le? (<= x y) (< x y))))
+
 (define (es-rel-cmp a b le? swap?)
-  (let ((pa (es-to-prim-num a)))
-    (let ((pb (es-to-prim-num b)))
-      (let ((l (if swap? pb pa)) (r (if swap? pa pb)))
-        (cond ((and (es-str? l) (es-str? r)) (if le? (<= l r) (< l r)))
-              ((and (es-bigint? l) (es-bigint? r))
-               (let ((c (es-bi-cmp-signed (rawget l ES-PRIM-VAL) (rawget r ES-PRIM-VAL))))
-                 (if (es-nil? c)
-                     (let ((x (es-bigint-to-num l)) (y (es-bigint-to-num r))) (if le? (<= x y) (< x y)))
-                     (if le? (<= c 0) (< c 0)))))
-              ((and (es-bigint? l) (es-str? r))
-               (let ((ns (es-str-to-bi-dec r)))
-                 (let ((c (if (es-nil? ns) nil (es-bi-cmp-signed (rawget l ES-PRIM-VAL) ns))))
-                   (if (es-nil? c) #f (if le? (<= c 0) (< c 0))))))
-              ((and (es-str? l) (es-bigint? r))
-               (let ((ns (es-str-to-bi-dec l)))
-                 (let ((c (if (es-nil? ns) nil (es-bi-cmp-signed ns (rawget r ES-PRIM-VAL)))))
-                   (if (es-nil? c) #f (if le? (<= c 0) (< c 0))))))
-              ((and (es-bigint? l) (es-num? r))
-               (let ((c (es-bi-cmp-num l r)))
-                 (if (es-nil? c) #f (if le? (<= c 0) (< c 0)))))
-              ((and (es-num? l) (es-bigint? r))
-               (let ((c (es-bi-cmp-num r l)))
-                 (if (es-nil? c) #f (if le? (>= c 0) (> c 0)))))
-              (else
-               (let ((x (es-cmp-val l)))
-                 (let ((y (es-cmp-val r)))
-                   (if (or (es-nan? x) (es-nan? y)) #f (if le? (<= x y) (< x y)))))))))))
+  (if (es-number-pair? a b) (if swap? (es-num-cmp b a le?) (es-num-cmp a b le?))
+      (let ((pa (es-to-prim-num a)))
+        (let ((pb (es-to-prim-num b)))
+          (let ((l (if swap? pb pa)) (r (if swap? pa pb)))
+            (cond ((and (es-str? l) (es-str? r)) (if le? (<= l r) (< l r)))
+                  ((and (es-bigint? l) (es-bigint? r))
+                   (let ((c (es-bi-cmp-signed (rawget l ES-PRIM-VAL) (rawget r ES-PRIM-VAL))))
+                     (if (es-nil? c)
+                         (let ((x (es-bigint-to-num l)) (y (es-bigint-to-num r))) (if le? (<= x y) (< x y)))
+                         (if le? (<= c 0) (< c 0)))))
+                  ((and (es-bigint? l) (es-str? r))
+                   (let ((ns (es-str-to-bi-dec r)))
+                     (let ((c (if (es-nil? ns) nil (es-bi-cmp-signed (rawget l ES-PRIM-VAL) ns))))
+                       (if (es-nil? c) #f (if le? (<= c 0) (< c 0))))))
+                  ((and (es-str? l) (es-bigint? r))
+                   (let ((ns (es-str-to-bi-dec l)))
+                     (let ((c (if (es-nil? ns) nil (es-bi-cmp-signed ns (rawget r ES-PRIM-VAL)))))
+                       (if (es-nil? c) #f (if le? (<= c 0) (< c 0))))))
+                  ((and (es-bigint? l) (es-num? r))
+                   (let ((c (es-bi-cmp-num l r)))
+                     (if (es-nil? c) #f (if le? (<= c 0) (< c 0)))))
+                  ((and (es-num? l) (es-bigint? r))
+                   (let ((c (es-bi-cmp-num r l)))
+                     (if (es-nil? c) #f (if le? (>= c 0) (> c 0)))))
+                  (else
+                   (let ((x (es-cmp-val l)))
+                     (let ((y (es-cmp-val r)))
+                       (es-num-cmp x y le?))))))))))
 (define (es-lt a b) (es-rel-cmp a b #f #f))
 (define (es-le a b) (es-rel-cmp a b #t #f))
 (define (es-gt a b) (es-rel-cmp a b #f #t))
@@ -727,7 +742,7 @@
 (define (es-untrack-key o pk) (let ((ord (rawget o ES-KEYS-KEY))) (unless (es-nil? ord) (rawset ord pk nil))))
 (define (es-ensure-descs o)
   (let ((d (rawget o ES-DESCS-KEY))) (if (es-nil? d) (let ((nd (table))) (rawset o ES-DESCS-KEY nd) nd) d)))
-(define (es-ta-obj? o) (and (es-obj? o) (not (es-nil? (rawget o "[[TypedArrayName]]")))))
+(define (es-ta-obj? o) (and (es-tbl? o) (not (es-nil? (rawget o "[[TypedArrayName]]"))) (es-obj? o)))
 (define (es-ta-is-bigint-obj? o)
   (let ((nm (rawget o "[[TypedArrayName]]"))) (or (= nm "BigInt64Array") (= nm "BigUint64Array"))))
 (define (es-canon-num-idx k)
@@ -952,6 +967,12 @@
                                   (not (es-same-value res (let ((tv (rawget td "value"))) (if (es-nil? tv) ES-UNDEF tv)))))
                          (es-throw-type-error "'get' on proxy: property is read-only and non-configurable"))))
                  res))))
+        ; The receiver has already passed the nullish and proxy checks.
+        ; Ordinary tables can enter the same descriptor walk as prototypes.
+        ((and (es-tbl? o)
+              (let ((tag (rawget o ES-TAG-KEY)))
+                (or (= tag ES-KIND-ARR) (= tag ES-KIND-OBJ) (= tag ES-KIND-FN))))
+         (es-table-get o (es-prop-key k) recv))
         ((es-str? o)
          (let ((pk (es-prop-key k)))
            (cond ((= pk "length") (js-str-len o))
@@ -961,11 +982,16 @@
         ((es-bool? o) (es-proto-get (rawget ES-R "Boolean.prototype") (es-prop-key k) recv))
         ((es-sym? o) (es-proto-get (rawget ES-R "Symbol.prototype") (es-prop-key k) recv))
         ((es-bigint? o) (es-proto-get (rawget ES-R "BigInt.prototype") (es-prop-key k) recv))
-        ((and (es-ta-obj? o) (es-str? (es-prop-key k)) (not (es-nil? (es-canon-num-idx (es-prop-key k)))))
-         (let ((pk (es-prop-key k)))
-           (if (es-ta-valid-idx? o (es-canon-num-idx pk)) (es-ta-get-elem-rt o pk) ES-UNDEF)))
-        ((es-object-or-fn? o) (es-proto-get o (es-prop-key k) recv))
+        ((es-object-or-fn? o) (es-table-get o (es-prop-key k) recv))
         (else ES-UNDEF)))
+
+; Convert the key exactly once, including for integer-indexed exotic objects.
+(define (es-table-get o pk recv)
+  (let ((idx (if (and (es-ta-obj? o) (es-str? pk))
+                 (es-canon-num-idx pk))))
+    (if (not (es-nil? idx))
+        (if (es-ta-valid-idx? o idx) (es-ta-get-elem-rt o pk) ES-UNDEF)
+        (if (es-tbl? o) (do (js-tick) (es-ordinary-get o pk recv)) ES-UNDEF))))
 
 (define (es-str-index? pk s)
   (and (es-str? pk)
@@ -976,18 +1002,20 @@
   (js-tick)
   (cond ((or (es-nullish? cur) (es-nil? cur) (not (es-tbl? cur))) ES-UNDEF)
         ((es-proxy? cur) (es-obj-get-recv cur pk recv))
-        (else
-         (let ((descs (rawget cur ES-DESCS-KEY)))
-           (let ((d (if (es-nil? descs) nil (rawget descs pk))))
-             (if (not (es-nil? d))
-                 (let ((getter (rawget d "get")))
-                   (cond ((es-fn? getter) (es-fn-call getter recv (es-args-0)))
-                         ((not (es-nil? (rawget d "value"))) (rawget d "value"))
-                         (else ES-UNDEF)))
-                 (let ((v (rawget cur pk)))
-                   (if (not (es-nil? v))
-                       v
-                       (es-proto-get (rawget cur ES-PROTO-KEY) pk recv)))))))))
+        (else (es-ordinary-get cur pk recv))))
+
+(define (es-ordinary-get cur pk recv)
+  (let ((descs (rawget cur ES-DESCS-KEY)))
+    (let ((d (if (es-nil? descs) nil (rawget descs pk))))
+      (if (not (es-nil? d))
+          (let ((getter (rawget d "get")))
+            (cond ((es-fn? getter) (es-fn-call getter recv (es-args-0)))
+                  ((not (es-nil? (rawget d "value"))) (rawget d "value"))
+                  (else ES-UNDEF)))
+          (let ((v (rawget cur pk)))
+            (if (not (es-nil? v))
+                v
+                (es-proto-get (rawget cur ES-PROTO-KEY) pk recv)))))))
 
 (define (es-obj-get o k) (es-obj-get-recv o k o))
 
@@ -1225,10 +1253,9 @@
 (define (es-is-ctor? v)
   (and (es-fn? v) (not (and (es-tbl? v) (rawequal (rawget v ES-IS-CTOR) #f)))))
 
-(define (es-require-new this name)
-  (if (or (not (es-object-or-fn? this)) (es-nil? (rawget this ES-NEW-TGT-KEY)))
-      (es-throw-type-error (.. "Constructor " name " requires 'new'"))
-      this))
+(define (es-require-new nt name)
+  (if (es-undef? nt)
+      (es-throw-type-error (.. "Constructor " name " requires 'new'"))))
 
 (define (es-require-slot this slot msg)
   (if (or (not (es-object-or-fn? this)) (es-nil? (rawget this slot)))
@@ -1637,27 +1664,32 @@
       (es-def-data-desc f "prototype" p #t #f #f))
     f))
 
-(define (es-fn-call-raw f this-val args)
+; new.target belongs to one invocation. Calls made by the callee, including
+; getters and tail calls, start with their own undefined target.
+(define (es-fn-call-raw f this-val args new-target)
   (js-tick)
   (cond ((es-proxy? f)
          (let ((trap (es-proxy-trap f "apply")) (target (rawget f ES-PROXY-TARGET))
                (handler (rawget f ES-PROXY-HANDLER)))
            (unless (es-fn? target) (es-throw-type-error "Proxy target is not a function"))
-           (if (es-nil? trap) (es-fn-call-raw target this-val args)
-               (es-fn-call-raw trap handler (es-args-3 target this-val args)))))
+           (if (es-nil? trap) (es-fn-call-raw target this-val args new-target)
+               (es-fn-call-raw trap handler (es-args-3 target this-val args) ES-UNDEF))))
         ((es-js-fn? f)
          (let ((bound (rawget f ES-BOUND-TARGET)))
            (if (not (es-nil? bound))
-               (es-fn-call-raw bound (rawget f ES-BOUND-THIS) (es-arr-concat-two (rawget f ES-BOUND-ARGS) args))
+               (es-fn-call-raw bound (rawget f ES-BOUND-THIS) (es-arr-concat-two (rawget f ES-BOUND-ARGS) args) new-target)
                (let ((code (rawget f ES-FN-CODE)) (fr (rawget f ES-FN-REALM)))
                  (if (and (not (es-nil? fr)) (not (rawequal fr (rawget ES-R "cur-realm"))))
-                     (es-realm-with fr (fn () (es-tco-resolve (code this-val args))))
-                     (code this-val args))))))
+                     (es-realm-with fr (fn () (es-tco-resolve (code this-val args new-target))))
+                     (code this-val args new-target))))))
         ((es-raw-fn? f) (es-call-raw-fn f args))
         (else (es-throw-type-error (.. (es-safe-str f) " is not a function")))))
 
+(define (es-fn-call-with-target f this-val args new-target)
+  (es-tco-resolve (es-fn-call-raw f this-val args new-target)))
+
 (define (es-fn-call f this-val args)
-  (es-tco-resolve (es-fn-call-raw f this-val args)))
+  (es-fn-call-with-target f this-val args ES-UNDEF))
 
 (define (es-call-raw-fn f args)
   (match (es-arg-len args)
@@ -1707,22 +1739,11 @@
                     ((es-object-or-fn? (rawget fr "Object.prototype")) (rawget fr "Object.prototype"))
                     (else fallback))))))))
 
-(define (es-apply-nt-proto obj fallback)
-  (let ((nt (let ((x (rawget obj ES-NEW-TGT-KEY)))
-              (if (es-nil? x) (rawget ES-R "new-target") x))))
-    (let ((nt-proto (if (es-fn? nt)
-                        (let ((p (es-obj-get nt "prototype")))
-                          (if (es-object-or-fn? p) p (es-realm-fallback-proto nt nil fallback)))
-                        fallback)))
-      (rawset obj ES-PROTO-KEY nt-proto)
-      obj)))
-
-; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
-; clears it so that the calls its body makes see undefined.
-(define (es-take-new-target)
-  (let ((v (rawget ES-R "new-target")))
-    (do (rawset ES-R "new-target" ES-UNDEF)
-        (if (= v nil) ES-UNDEF v))))
+(define (es-apply-nt-proto obj fallback nt)
+  (let ((p (es-obj-get nt "prototype")))
+    (rawset obj ES-PROTO-KEY
+      (if (es-object-or-fn? p) p (es-realm-fallback-proto nt nil fallback)))
+    obj))
 
 ; Private members (ECMA-262 PrivateElementFind and friends): a token per private name, a bag per object.
 (define (es-priv-bag obj create)
@@ -1788,9 +1809,6 @@
   (let ((d (rawget (es-ensure-descs target) key)))
     (if (es-tbl? d) (rawset d "enumerable" #f) nil)))
 
-(define (es-no-new-target?)
-  (let ((v (rawget JI-NT-STACK "v"))) (or (es-nil? v) (es-undef? v))))
-
 (define (es-heritage sc)
   (cond ((es-null? sc) ES-NULL)
         ((not (es-is-ctor? sc)) (es-throw-type-error "Class extends value is not a constructor or null"))
@@ -1820,15 +1838,13 @@
         ((not (es-is-ctor? ctor)) (es-throw-type-error (.. (es-safe-str ctor) " is not a constructor")))
         (else
          (let ((defer (not (es-nil? (rawget ctor ES-DEFER-NT-PROTO))))
-               (prev-nt (rawget ES-R "new-target")) (prev-jnt (rawget JI-NT-STACK "v"))
-               (ctor-p (let ((cp (es-obj-get ctor "prototype"))) (if (es-object-or-fn? cp) cp (rawget ES-R "Object.prototype")))))
+               (cp (es-obj-get ctor "prototype"))
+               (ctor-p (if (es-object-or-fn? cp) cp (rawget ES-R "Object.prototype"))))
            (let ((nt-proto (if defer ctor-p
-                               (let ((p (es-obj-get new-target "prototype")))
+                               (let ((p (if (rawequal ctor new-target) cp (es-obj-get new-target "prototype"))))
                                  (if (es-object-or-fn? p) p (es-realm-fallback-proto new-target ctor ctor-p))))))
              (let ((inst (es-obj-new-proto nt-proto)))
-               (rawset inst ES-NEW-TGT-KEY new-target) (rawset ES-R "new-target" new-target) (rawset JI-NT-STACK "v" new-target)
-               (let-values ((ok res) (pcall (fn () (es-fn-call ctor inst args))))
-                 (rawset ES-R "new-target" prev-nt) (rawset JI-NT-STACK "v" prev-jnt)
+               (let-values ((ok res) (pcall (fn () (es-fn-call-with-target ctor inst args new-target))))
                  (unless ok
                    (let ((ev (es-normalize-err res)))
                      (when (es-obj? ev)
@@ -2140,9 +2156,8 @@
     (_ (es-throw-syntax-error (.. "unknown assign op " op)))))
 
 (define (es-update-op op old)
-  (if (= op "++")
-      (+ (es-to-num old) 1)
-      (- (es-to-num old) 1)))
+  (let ((n (es-to-num old)))
+    (es-number-result (if (= op "++") (+ n 1) (- n 1)))))
 
 ; The new value of an update (++ or --) of old, a numeric or a bigint (its step is one bigint).
 (define (es-update-val op old)
@@ -2150,9 +2165,19 @@
       (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1"))
       (es-update-op op old)))
 
-(define (es-print v)
-  (ES-IO-WRITE (es-to-str v))
-  (ES-IO-WRITE "\n")
+(define (es-print this args)
+  (es-print-line (es-arg-len args) (fn (i) (es-to-str (es-arg args i))))
+  ES-UNDEF)
+
+; A successful assertion must never format its message arguments.
+(define (es-console-assert this args)
+  (if (not (es-to-bool (es-arg args 0)))
+      (let ((n (es-arg-len args)))
+        (es-print-line (if (= n 0) 1 n)
+          (fn (i)
+            (if (= i 0)
+                (if (es-str? (es-arg args 1)) "Assertion failed:" "Assertion failed")
+                (es-to-str (es-arg args i)))))))
   ES-UNDEF)
 
 ; ---- iterator helper (arrays, strings, custom Symbol.iterator) ----
@@ -2322,20 +2347,19 @@
 
     ; ---- Object constructor ----
     (let ((ObjectCtor (es-def-ctor global "Object" obj-proto
-            (fn (this args)
-              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                (if (and (not (es-nil? nt)) (not (es-undef? nt)) (not (rawequal nt (rawget global "Object"))))
-                    this
-                    (let ((v (es-arg args 0)))
-                      (let ((box (fn (pr) (let ((o (es-obj-new-proto pr))) (rawset o ES-PRIM-VAL v) o))))
-                        (cond ((es-nullish? v) (es-obj-new))
-                              ((es-object-or-fn? v) v)
-                              ((es-str? v) (es-init-str-obj (es-obj-new-proto str-proto) v))
-                              ((es-num? v) (box num-proto))
-                              ((es-bool? v) (box bool-proto))
-                              ((es-sym? v) (box sym-proto))
-                              ((es-bigint? v) (box (rawget ES-R "BigInt.prototype")))
-                              (else (es-obj-new)))))))) 1)))
+            (fn (this args nt)
+              (if (and (not (es-undef? nt)) (not (rawequal nt (rawget global "Object"))))
+                  this
+                  (let ((v (es-arg args 0)))
+                    (let ((box (fn (pr) (let ((o (es-obj-new-proto pr))) (rawset o ES-PRIM-VAL v) o))))
+                      (cond ((es-nullish? v) (es-obj-new))
+                            ((es-object-or-fn? v) v)
+                            ((es-str? v) (es-init-str-obj (es-obj-new-proto str-proto) v))
+                            ((es-num? v) (box num-proto))
+                            ((es-bool? v) (box bool-proto))
+                            ((es-sym? v) (box sym-proto))
+                            ((es-bigint? v) (box (rawget ES-R "BigInt.prototype")))
+                            (else (es-obj-new))))))) 1)))
       (es-def-method ObjectCtor "keys" (fn (this args) (es-enum-own-props (es-to-object (es-arg args 0)) "key")) 1)
       (es-def-method ObjectCtor "getOwnPropertyNames" (fn (this args) (es-own-keys (es-to-object (es-arg args 0)) #f #t)) 1)
       (es-def-method ObjectCtor "getOwnPropertySymbols"
@@ -2776,8 +2800,8 @@
                                       (es-arr-slice-from res 0 lim) res))))))))) 2))
 
     (let ((StringCtor (es-def-ctor global "String" str-proto
-            (fn (this args)
-              (let ((is-new (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) str-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))))
+            (fn (this args nt)
+              (let ((is-new (not (es-undef? nt))))
                 (let ((v (cond ((= (es-arg-len args) 0) "")
                                ((and (not is-new) (es-sym? (es-arg args 0))) (es-sym-desc-str (es-arg args 0)))
                                (else (es-to-str (es-arg args 0))))))
@@ -2824,12 +2848,12 @@
       (def-num "valueOf" 0 (fn (n args) n)))
 
     (let ((NumberCtor (es-def-ctor global "Number" num-proto
-            (fn (this args)
+            (fn (this args nt)
               (let ((a0 (es-arg args 0)))
                 (let ((v (cond ((= (es-arg-len args) 0) 0)
                                ((es-bigint? a0) (es-bigint-to-num a0))
                                (else (es-to-num a0)))))
-                  (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) num-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
+                  (if (not (es-undef? nt))
                       (do (rawset this ES-PRIM-VAL v) this)
                       v)))) 1)))
       (es-def-const NumberCtor "NaN" ES-NAN) (es-def-const NumberCtor "POSITIVE_INFINITY" ES-INF)
@@ -2850,9 +2874,9 @@
     (es-def-method bool-proto "toString"
       (fn (this args) (if (es-unbox-prim this es-bool? "Boolean.prototype.toString requires that 'this' be a Boolean") "true" "false")) 0)
     (es-def-ctor global "Boolean" bool-proto
-      (fn (this args)
+      (fn (this args nt)
         (let ((v (es-to-bool (es-arg args 0))))
-          (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) bool-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
+          (if (not (es-undef? nt))
               (do (rawset this ES-PRIM-VAL v) this)
               v))) 1)
 
@@ -2870,10 +2894,9 @@
     (es-def-method sym-proto "valueOf"
       (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype.valueOf requires that 'this' be a Symbol")) 0)
     (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto
-            (fn (this args)
-              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                (when (and (not (es-nil? nt)) (not (es-undef? nt)))
-                  (es-throw-type-error "Symbol is not a constructor")))
+            (fn (this args nt)
+              (when (not (es-undef? nt))
+                (es-throw-type-error "Symbol is not a constructor"))
               (es-sym-new (es-arg args 0))) 0)))
       (let ((wks (js-str-split "iterator asyncIterator toPrimitive toStringTag hasInstance species isConcatSpreadable match matchAll replace search split unscopables dispose asyncDispose" " ")))
         (let loop ((i 1) (n (rawlen wks)))
@@ -3065,7 +3088,12 @@
     (es-def-method global "encodeURIComponent" (fn (this args) (js-encode-uri-component (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURI" (fn (this args) (js-decode-uri (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURIComponent" (fn (this args) (js-decode-uri-component (es-to-str (es-arg args 0)))) 1)
-    (es-def-method global "print" (fn (this args) (es-print (es-arg args 0))) 1)
+    (es-def-method global "print" es-print 1)
+    (let ((console (es-obj-new)))
+      (es-def-method console "log" es-print 1)
+      (es-def-method console "error" es-print 1)
+      (es-def-method console "assert" es-console-assert 0)
+      (es-def-non-enum global "console" console))
     ; Keep the realm's intrinsic independent of the writable global property.
     ; A saved reference can still be direct eval after that property changes.
     (rawset global ES-EVAL-KEY
@@ -3088,9 +3116,8 @@
       (es-def-method bi-proto "valueOf" (fn (this args) (bi-this this "valueOf")) 0)
       (rawset ES-R "BigInt.prototype" bi-proto)
       (let ((BigIntCtor (es-fn-wrap-native
-              (fn (this args)
-                (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                  (when (and (not (es-nil? nt)) (not (es-undef? nt))) (es-throw-type-error "BigInt is not a constructor")))
+              (fn (this args nt)
+                (when (not (es-undef? nt)) (es-throw-type-error "BigInt is not a constructor"))
                 (let ((p (let ((v (es-arg args 0))) (if (es-object-or-fn? v) (es-to-prim v "number") v))))
                   (if (not (es-num? p)) (es-to-bigint p)
                       (if (or (not (js-float-is-finite p)) (not (= (es-trunc p) p)))
@@ -3113,9 +3140,9 @@
       (es-def-method re-proto (es-well-known-sym "search") (fn (this args) (let ((m (es-regexp-exec this (es-to-str (es-arg args 0))))) (if (es-null? m) -1 (rawget m "index")))) 1)
       (es-def-method re-proto (es-well-known-sym "split") (fn (this args) (es-re-split this (es-to-str (es-arg args 0)))) 2)
       (let ((RegExpCtor (es-def-ctor global "RegExp" re-proto
-              (fn (this args)
+              (fn (this args nt)
                 (let ((pat (es-arg args 0)) (flags (es-arg args 1))
-                      (is-new (and (es-tbl? this) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
+                      (is-new (not (es-undef? nt)))
                       (pat-is-re (es-is-regexp? (es-arg args 0))))
                   (if (and (not is-new) pat-is-re (es-undef? flags)
                            (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor"))) pat
@@ -3123,12 +3150,10 @@
                         (let ((p-arg (if (and pat-is-re has-slot) (rawget pat ES-RE-SRC) pat))
                               (f-arg (if (and pat-is-re has-slot (es-undef? flags)) (rawget pat ES-RE-FLAGS-STR) flags))
                               (pass-re (if (and pat-is-re has-slot) #f pat-is-re)))
-                          (let ((nt-p (if is-new
-                                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
-                                            (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
-                                                (let ((p (es-obj-get nt "prototype"))) (if (es-object-or-fn? p) p (es-realm-fallback-proto nt (rawget ES-R "RegExp") re-proto)))
-                                                nil))
-                                          nil)))
+                          (let ((nt-p (if (and is-new (not (rawequal nt (rawget ES-R "RegExp"))))
+                                          (let ((p (es-obj-get nt "prototype")))
+                                            (if (es-object-or-fn? p) p
+                                                (es-realm-fallback-proto nt (rawget ES-R "RegExp") re-proto))))))
                             (let ((r (es-regexp-new p-arg f-arg pass-re)))
                               (when (not (es-nil? nt-p)) (rawset r ES-PROTO-KEY nt-p))
                               r))))))) 2)))
@@ -3177,11 +3202,8 @@
 
     ; ---- Proxy & Reflect ----
     (let ((ProxyCtor (es-fn-wrap-native
-            (fn (this args)
-              (let ((nt (let ((x (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                          (if (es-nil? x) (rawget ES-R "new-target") x))))
-                (when (or (es-nil? nt) (es-undef? nt))
-                  (es-throw-type-error "Constructor Proxy requires 'new'")))
+            (fn (this args nt)
+              (es-require-new nt "Proxy")
               (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
       (rawset ProxyCtor ES-IS-CTOR #t)
       (es-def-method ProxyCtor "revocable"
@@ -3460,7 +3482,9 @@
       (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
           (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
       (let ((pvars (if (not eval-strict) (js-hoist-stmts stmts 1 nil #t))))
-        (if (not eval-strict)
+        ; An indirect eval starts at the global receiver. There are no
+        ; intervening bindings to check, but global checks still apply.
+        (if (and (not eval-strict) (or (and plc in-param) (not (and env (= (get env 1) JI-THIS)))))
             (let ((names (ji-eval-var-names stmts 1 pvars)))
               (if (and plc in-param) (ji-check-eval-param-conflict names plc))
               (ji-check-eval-lex-conflict names env)))
@@ -3474,13 +3498,14 @@
               (ji-last-reset)
               (cond (eval-strict
                      (let ((senv (ji-hoist-lex stmts 1 (ji-local-vars stmts (list JI-PARAMS nil eenv)))))
-                       (ji-hoist-init stmts 1 stmts senv ret "strict-eval" nil)))
-                    (evb (ji-hoist stmts 1 (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
-                    (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret
+                       (ji-hoist-init stmts 1 stmts senv ret "strict-eval" nil nil)))
+                    ; The eval object already owns every var from pvars.
+                    (evb (ji-hoist-finish stmts (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
+                    (else (ji-hoist stmts pvars (ji-hoist-lex stmts 1 eenv) ret
                                    (if global "global-eval" "eval"))))))))))))
 
 (define (es-make-fn-ctor prefix)
-  (fn (this args)
+  (fn (this args nt)
     (let ((n (es-arg-len args)))
       (let ((params (es-join-params args 0 (- n 1) "")))
         (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1))))))
@@ -3489,10 +3514,8 @@
             (let ((f (ji-expr (get (get (get ast 2) 1) 2) nil)))
               (when (es-fn? f)
                 (es-def-data-desc f "name" "anonymous" #f #f #t)
-                (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                  (when (not (es-nil? nt))
-                    (rawset f ES-NEW-TGT-KEY nt)
-                    (es-apply-nt-proto f (rawget f ES-PROTO-KEY)))))
+                (when (not (es-undef? nt))
+                  (es-apply-nt-proto f (rawget f ES-PROTO-KEY) nt)))
               f)))))))
 
 (define (es-join-params args i n acc)
@@ -4790,8 +4813,8 @@
           (unless (es-str? en) (es-throw-type-error "ShadowRealm.prototype.importValue exportName must be a string"))
           (es-sr-import-val sr spec en))) 2)
     (let ((ShadowRealmCtor (es-def-ctor global "ShadowRealm" sr-proto
-            (fn (this args)
-              (es-require-new this "ShadowRealm")
+            (fn (this args nt)
+              (es-require-new nt "ShadowRealm")
               (rawset this "[[ShadowRealm]]" (es-new-realm-snap))
               this) 0)))
       (rawset ES-R "ShadowRealm" ShadowRealmCtor)
@@ -4810,7 +4833,7 @@
 (define (es-tco? v) (and (es-tbl? v) (rawequal (get v 1) ES-TCO-KEY)))
 (define (es-tco-loop res)
   (if (es-tco? res)
-      (do (js-tick) (es-tco-loop (es-fn-call-raw (get res 2) (get res 3) (get res 4))))
+      (do (js-tick) (es-tco-loop (es-fn-call-raw (get res 2) (get res 3) (get res 4) ES-UNDEF)))
       res))
 
 ; Only strict calls enter the trampoline. The caller frame has already

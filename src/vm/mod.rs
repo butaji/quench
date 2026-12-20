@@ -32,7 +32,7 @@ pub(crate) mod ops;
 mod roots;
 mod run;
 mod stack;
-pub mod wire;
+pub mod abi;
 #[cfg(feature = "clif")]
 pub mod clif;
 

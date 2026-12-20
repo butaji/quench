@@ -46,7 +46,7 @@ pub fn root() -> &'static Path {
 
 /// The stack of a thread that runs deep code: the specializers and compilers recurse deeply in a
 /// debug build, past a thread's default stack. A stack overflow aborts the whole process, so
-/// every such thread is spawned with this (`big_stack`, `on_big_stack`, `parallel::map`).
+/// every such thread is spawned with this (`big_stack`, `on_big_stack`, the `parallel` pool).
 pub const BIG_STACK: usize = 256 << 20;
 
 /// A thread builder with the `BIG_STACK` stack.

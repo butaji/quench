@@ -18,7 +18,7 @@ const UNIFIED: &str = "-u";
 /// `path` of the crate as `rev` has it.
 fn source(rev: &str, path: &str) -> Result<String, String> {
     if rev == WORKTREE {
-        return std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"));
+        return super::tree::text(path);
     }
     let out = Command::new("git").current_dir(root()).args(["show", &format!("{rev}:./{path}")]).output().map_err(|e| e.to_string())?;
     if !out.status.success() {

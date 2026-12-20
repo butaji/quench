@@ -1,6 +1,6 @@
 //! The Cranelift handler table of the clif tier: installed once for the process (this file is
 //! its own test process), it runs a JavaScript program and every Lua program of `tests/lua`
-//! through the handlers, as `quench-exp run --clif` does.
+//! through the handlers, as `qx run --clif` does.
 #![cfg(feature = "clif")]
 
 use std::io::Write;

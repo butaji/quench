@@ -176,7 +176,7 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
 /// affected when its program executes an op that is, or is built on, one of them.
 pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
     let affected = ql::qc::algebra::Algebras::load()?.affected_ops(blocks)?;
-    let mut s = Session::with_disk_lua()?;
+    let mut s = Session::with_built_lua()?;
     let mut selected = Vec::new();
     for (name, law) in all() {
         if ops_run(&mut s, &law)?.iter().any(|o| affected.contains(o)) {

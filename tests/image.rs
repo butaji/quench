@@ -44,12 +44,35 @@ fn built_image_runs_qc_lua_and_javascript() {
     assert_eq!(String::from_utf8_lossy(&run_qc.stdout), "42\n");
 
     let js = dir.join("script.js");
-    std::fs::write(&js, "console.log('hello from image');\n").expect("write JavaScript");
+    // A super getter must see the instance, including when used as a callee.
+    std::fs::write(&js, r#"
+        class A { get m() { let n = this.x; return function() { return n + this.x; }; } }
+        class B extends A { run() { this.x = 4; return super.m(); } }
+        async function* g() {
+            using resource = { [Symbol.dispose]() { throw 7; } };
+            yield 1;
+        }
+        const it = g();
+        it.next().then(() => it.throw(5)).catch(e => console.log('cleanup', e.error, e.suppressed));
+        console.log('hello from image', new B().run());
+        console.assert({}, { toString() { throw 1; } });
+        console.assert();
+        console.assert(0, 'count', 3);
+    "#).expect("write JavaScript");
     for args in [&["script.js"][..], &["--no-jit", "script.js"][..]] {
         let run = Command::new(&image).args(args).current_dir(&dir).output().expect("run JavaScript on the built image");
         assert_eq!(run.status.code(), Some(0), "JS {:?} exited abnormally: {:?}: {}", args, run.status, String::from_utf8_lossy(&run.stderr));
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image\n");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\nAssertion failed\nAssertion failed: count 3\ncleanup 7 5\n");
     }
+
+    // The script's promise reactions run after it, and an uncaught error prints its name and message.
+    std::fs::write(&js, "Promise.resolve(5).then(v => console.log('then', v)); console.log('sync');\n").expect("write promise JavaScript");
+    let promise = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run promise JavaScript on the built image");
+    assert_eq!(String::from_utf8_lossy(&promise.stdout), "sync\nthen 5\n");
+    std::fs::write(&js, "throw new RangeError('bad');\n").expect("write throwing JavaScript");
+    let thrown = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run throwing JavaScript on the built image");
+    assert_eq!(thrown.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&thrown.stderr).contains("RangeError: bad"), "{}", String::from_utf8_lossy(&thrown.stderr));
 
     std::fs::write(&js, "const = ;\n").expect("write invalid JavaScript");
     let invalid = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run invalid JavaScript");
