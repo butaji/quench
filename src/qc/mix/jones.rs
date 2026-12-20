@@ -971,6 +971,10 @@ fn js_switch_and_pattern_walks_follow_syntax() {
 #[law]
 fn js_eval_intrinsic_identity() {
     check_js_projections(&[
+        ("let load=eval;load('var salt=3;function read(){return salt}');let a=read;load('var salt=7;function read(){return salt+1}');a()+':'+read();", "7:8"),
+        ("let load=eval;load('var a=1,b=2;var a;function g(){return a+b}');g()+':'+delete globalThis.a+':'+delete globalThis.g;", "3:true:true"),
+        ("let locked=1,load=eval;try{load('var untouched=2;function locked(){}')}catch(e){e.name+':'+('untouched' in globalThis)}", "SyntaxError:false"),
+        ("let load=eval;load('var {x}={x:7};{let x=9;function f(){return x}}');x+':'+f();", "7:9"),
         ("let other=$262.createRealm();other.global.tag=8;function f(eval){let tag=7;return eval('tag');} f(other.global.eval);", "8"),
         ("let other=$262.createRealm(); let saved=other.global.eval; other.evalScript('0'); saved===other.global.eval;", "true"),
         ("globalThis.eval = s => 'custom:' + s; eval('1+2');", "custom:1+2"),

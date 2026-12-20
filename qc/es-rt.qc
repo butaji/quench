@@ -3474,7 +3474,9 @@
       (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
           (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
       (let ((pvars (if (not eval-strict) (js-hoist-stmts stmts 1 nil #t))))
-        (if (not eval-strict)
+        ; An indirect eval starts at the global receiver. There are no
+        ; intervening bindings to check, but global checks still apply.
+        (if (and (not eval-strict) (or (and plc in-param) (not (and env (= (get env 1) JI-THIS)))))
             (let ((names (ji-eval-var-names stmts 1 pvars)))
               (if (and plc in-param) (ji-check-eval-param-conflict names plc))
               (ji-check-eval-lex-conflict names env)))
@@ -3489,8 +3491,9 @@
               (cond (eval-strict
                      (let ((senv (ji-hoist-lex stmts 1 (ji-local-vars stmts (list JI-PARAMS nil eenv)))))
                        (ji-hoist-init stmts 1 stmts senv ret "strict-eval" nil nil)))
-                    (evb (ji-hoist stmts 1 (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
-                    (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret
+                    ; The eval object already owns every var from pvars.
+                    (evb (ji-hoist-finish stmts (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
+                    (else (ji-hoist stmts pvars (ji-hoist-lex stmts 1 eenv) ret
                                    (if global "global-eval" "eval"))))))))))))
 
 (define (es-make-fn-ctor prefix)

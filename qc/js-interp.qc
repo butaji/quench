@@ -1343,13 +1343,13 @@
                    (if (and cp (not (= (kind cp) "string"))) (ji-lex-names-pat cp lex #f) lex) is-fn #t) lex is-fn #t)))
               (else st)))))
 
-; The entry point knows which declarations reach the global object.
-; Only scripts publish lexical bindings. A global eval publishes vars
-; and functions with configurable descriptors. Blocks use #f.
-(define (ji-hoist stmts i env ret scope)
-  (if (= scope "global-eval") (ji-gvar-apply (ji-var-order (js-hoist-stmts stmts i nil #t) nil)))
-  (let ((plan (ji-var-order (ji-hoist-plan stmts i nil #f) nil)))
-    (ji-hoist-finish stmts (ji-hoist-vars plan env) ret scope)))
+; Global eval publishes the same vars it checked, in declaration order.
+; Only a local eval without an eval object still needs a fresh cell plan.
+(define (ji-hoist stmts vars env ret scope)
+  (let ((bound (if (= scope "global-eval")
+                   (do (ji-gvar-apply (ji-var-order vars nil)) env)
+                   (ji-hoist-vars (ji-var-order (ji-hoist-plan stmts 1 nil #f) nil) env))))
+    (ji-hoist-finish stmts bound ret scope)))
 
 ; Modules, static blocks and strict eval have a fresh variable environment with
 ; no parameters. Use the same ordered, deduplicated slots as a call.
