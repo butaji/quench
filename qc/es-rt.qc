@@ -4622,7 +4622,8 @@
   (if (>= i n) acc
       (let ((s (.. acc (es-to-str (es-obj-get raw i)))))
         (if (< (+ i 1) n)
-            (es-str-raw-join raw args (+ i 1) n (.. s (es-to-str (es-arg args (+ i 1)))))
+            (es-str-raw-join raw args (+ i 1) n
+              (if (< (+ i 1) (es-arg-len args)) (.. s (es-to-str (es-arg args (+ i 1)))) s))
             s))))
 
 (define (es-realm-shared-key? k)
