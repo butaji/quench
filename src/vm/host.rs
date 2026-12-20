@@ -23,8 +23,8 @@ pub struct Host {
     pub(crate) code_from: u32,
     pub(crate) records: Option<crate::qc::records::Records>,
     /// The binding-time annotation installed in this VM last, with the state it was installed from
-    /// (`mix::project::first`), rooted; reused while the state is the same.
-    pub(crate) installed: Option<(std::sync::Arc<String>, Value)>,
+    /// (`mix::project::first`) and the reusable pinned slot holding its root.
+    pub(crate) installed: Option<(std::sync::Arc<String>, usize)>,
 }
 
 impl Default for Host {

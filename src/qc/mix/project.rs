@@ -219,16 +219,39 @@ pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<V
     })
 }
 
-/// The annotation of `state` in `vm`, installed once per VM and kept (rooted) for the VM's later
-/// projections. A projection leaves the annotation as it found it, so every run reads the same one.
+/// One current annotation per VM. Keep the old root live until installation
+/// succeeds, then reuse its pinned slot when the interpreter changes.
 fn installed(vm: &mut Vm, state: &Arc<String>) -> Result<Value, String> {
-    if let Some((then, ann)) = &vm.host.installed && Arc::ptr_eq(then, state) {
-        return Ok(*ann);
+    if let Some((then, slot)) = &vm.host.installed && Arc::ptr_eq(then, state) {
+        return Ok(*vm.pinned_slot(*slot));
     }
     let ann = vm.rooted(|vm, r| install(vm, r, state))?;
-    vm.root_forever(ann);
-    vm.host.installed = Some((state.clone(), ann));
+    let slot = if let Some((_, slot)) = vm.host.installed {
+        *vm.pinned_slot(slot) = ann;
+        slot
+    } else {
+        vm.pin(&[ann])
+    };
+    vm.host.installed = Some((state.clone(), slot));
     Ok(ann)
+}
+
+#[test]
+fn annotation_replacement_reuses_one_root_and_survives_install_errors() {
+    let mut vm = Vm::new();
+    let first = Arc::new(String::from("r0\nr0 i1 i7\n"));
+    let second = Arc::new(String::from("r0\nr0 i1 i9\n"));
+    let original = installed(&mut vm, &first).unwrap();
+    let slot = vm.host.installed.as_ref().unwrap().1;
+    assert_eq!(installed(&mut vm, &first).unwrap(), original);
+    assert!(installed(&mut vm, &Arc::new(String::from("bad"))).is_err());
+    assert_eq!(installed(&mut vm, &first).unwrap(), original);
+    for (state, expected) in [(&second, 9), (&first, 7)] {
+        let ann = installed(&mut vm, state).unwrap();
+        assert_eq!(vm.host.installed.as_ref().unwrap().1, slot);
+        assert_eq!(*vm.pinned_slot(slot), ann);
+        assert_eq!(vm.get(ann, Value::int(1)), Value::int(expected));
+    }
 }
 
 /// The text of a residual `residual` once raised (`raised`), made once per text of the residual and
