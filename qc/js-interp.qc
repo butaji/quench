@@ -130,7 +130,7 @@
   ("ji-body-copies" S S S S)
   ("ji-activation-layout" S S S)
   ("ji-needs-arguments?" S S S)
-  ("ji-param-eval-env" S S S)
+  ("ji-param-eval-env" S S S D)
   ("ji-lex-names-pat" S S S)
   ("ji-lex-names-arr" S S S S S)
   ("ji-lex-names-obj" S S S S S)
@@ -371,11 +371,20 @@
          (ji-caller obj))
         (else (es-obj-get obj key))))
 
+; A directive can establish strictness even without a known script
+; boundary. Preserve #f for known sloppy code and nil for unknown mode.
+(define (ji-known-strict levels)
+  (if levels
+      (cond ((or (get levels 4) (= (get levels 3) "strict")) #t)
+            ((= (get levels 3) "script") #f))))
+
+(define (ji-effective-strict known env)
+  (if (= known nil) (ic-has? env JI-STRICT) known))
+
 (define (ji-member-set obj key member val env)
   (if (ji-priv-key? (get member 4))
       (ji-priv-set obj key val (ji-private-token member env key))
-      (let ((strict (get member "strict")))
-        (es-obj-set-with obj key val (if (= strict nil) (ic-has? env JI-STRICT) strict)))))
+      (es-obj-set-with obj key val (ji-effective-strict (get member "strict") env))))
 
 ; ---- entry ----
 
@@ -2422,7 +2431,7 @@
              (let ((obj (ji-expr (get inner 2) cenv)))
                (if (and (= (get inner 5) 1) (es-nullish? obj)) (throw ck nil))
                (if (= mode "delete")
-                   (ji-delete-prop obj (if (= (get inner 4) 1) (ji-expr (get inner 3) cenv) (get inner 3)) env)
+                   (ji-delete-prop obj inner cenv)
                    (list (ji-read-member obj inner cenv) obj)))))))))
 
 (define (ji-uninitialized-this)
@@ -2451,15 +2460,15 @@
                (es-throw-syntax-error (.. "Identifier '" k "' has already been declared")))
               (else (do (js-tick) (ji-check-eval-lex-conflict vars (get env 3))))))))
 
-(define (ji-delete-prop obj key env)
-  (let ((pk (ji-prop-key key))
+(define (ji-delete-prop obj member env)
+  (let ((pk (ji-property-name (get member 3) (get member 4) env))
         (ok (if (and (= obj (es-global))
                      (let ((sv (rawget obj "[[JiVars]]")) (ds (es-get-descs obj)))
                        (and (es-tbl? sv) (rawget sv pk)
                             (or (= ds nil) (= (rawget ds pk) nil)))))
                 #f
                 (es-obj-delete obj pk))))
-    (if (and (not ok) (ic-has? env JI-STRICT))
+    (if (and (not ok) (ji-effective-strict (get member "strict") env))
         (es-throw-type-error (.. "Cannot delete property '" (es-to-str pk) "'")))
     ok))
 
@@ -2478,7 +2487,7 @@
                     (do (ji-super-ref arg env)
                         (es-throw-ref-error "Unsupported reference to 'super'"))
                     (let ((obj (ji-expr (get arg 2) env)))
-                      (ji-delete-prop obj (if (= (get arg 4) 1) (ji-expr (get arg 3) env) (get arg 3)) env))))
+                      (ji-delete-prop obj arg env))))
                ((= (get arg 1) "Ident")
                 (let ((name (get arg 2)))
                   (let ((ref (ji-ident-binding arg env)) (sv (rawget (es-global) "[[JiVars]]")))
@@ -2542,7 +2551,7 @@
         (key (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3)))
         (home (ic-lookup env JI-HOME)))
     (list (es-get-proto (if home (cell-get home) (es-get-proto receiver)))
-          receiver key (ic-has? env JI-STRICT))))
+          receiver key (ji-effective-strict (get target "strict") env))))
 
 (define (ji-super-get sr)
   (es-obj-get-recv (get sr 1) (get sr 3) (get sr 2)))
@@ -2896,9 +2905,7 @@
         (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res))))))
 
 (define (ji-fn-strict? layout env outer)
-  (or (get layout 7)
-      (and outer (or (get outer 4) (= (get outer 3) "strict")))
-      (and (not (and outer (= (get outer 3) "script"))) (ic-has? env JI-STRICT))))
+  (or (get layout 7) (ji-effective-strict (ji-known-strict outer) env)))
 
 ; A strict directive establishes strictness even when the enclosing
 ; environment is unknown. An inherited marker has the same value.
@@ -3035,14 +3042,14 @@
 
 ; Read from the original frame even when direct eval adds a link
 ; between the parameters and the fresh body bindings.
-(define (ji-param-eval-env has-eval env copies)
+(define (ji-param-eval-env has-eval env copies strict)
   (if copies
-      (let ((outer (ji-param-eval-env has-eval env (get copies 3)))
+      (let ((outer (ji-param-eval-env has-eval env (get copies 3) strict))
             (name (get copies 1))
             (source (get (ji-frame-at (get copies 2) env) 2))
             (c (cell (cell-get source) name #t)))
         (list name c outer))
-      (if (and has-eval (not (ic-has? env JI-STRICT)))
+      (if (and has-eval (not strict))
           (let ((evb (es-obj-new))) (list JI-EVARS evb env))
           env)))
 
@@ -3102,7 +3109,7 @@
         (aobj (if (and (= role "function") (get layout 9))
                   (ji-make-args args layout strict self-box)))
         (prefix (if (= role "arrow") (list JI-PARAMS (get layout 1) env) env))
-        (outer (ji-param-eval-env (get layout 6) prefix nil))
+        (outer (ji-param-eval-env (get layout 6) prefix nil strict))
         (base (if (= role "function")
                   (let ((ac (cell aobj "arguments" #t))) (ji-arguments-env layout ac outer))
                   outer)))
@@ -3111,7 +3118,7 @@
                       (let ((frame (ji-bind-layout (get layout 1) base #f)))
                         (ji-init-params (get layout 3) args (list JI-IN-PARAM #t frame)
                                         (list JI-IN-PARAM #f (get layout 1)) nil)
-                        (ji-param-eval-env (get layout 5) frame (get layout 4)))
+                        (ji-param-eval-env (get layout 5) frame (get layout 4) strict))
                       (ji-init-params (get layout 3) args base nil (if strict nil aobj)))))
       (ji-bind-layout (get layout 10) params "var"))))
 
@@ -3190,11 +3197,10 @@
                (let ((member (list tag (ji-address-expr a levels)
                                    (if (= (get e 4) 1) (ji-address-expr (get e 3) levels) (get e 3))
                                    (get e 4) (get e 5))))
-                 (cond ((ji-priv-key? (get e 4)) (ji-address-private member (get e 3) levels))
-                       ((get levels 4) (assoc member "strict" #t))
-                       ((= (get levels 3) "strict") (assoc member "strict" #t))
-                       ((= (get levels 3) "script") (assoc member "strict" #f))
-                       (else member))))
+                 (if (ji-priv-key? (get e 4))
+                     (ji-address-private member (get e 3) levels)
+                     (let ((strict (ji-known-strict levels)))
+                       (if (= strict nil) member (assoc member "strict" strict))))))
               ((or (= tag "Call") (= tag "New"))
                (list tag (ji-address-expr a levels) (ji-address-exprs (get e 3) 1 levels (list)) (get e 4)))
               (else e)))))
@@ -3948,15 +3954,17 @@
         (aenv (ji-fn-env layout env))
         ; An expression body owns no disposal scope. An enclosing
         ; function runs its own cleanup after the arrow returns.
-        (tail (and (= expr-body 1) (not is-async) (ji-tail-call? code)
-                   (ji-fn-strict? layout env outer))))
+        (tail (and (= expr-body 1) (not is-async) (ji-tail-call? code)))
+        ; Arrows have no mapped arguments. Only eval and tail calls need strictness.
+        (strict (and (or tail (get layout 5) (get layout 6))
+                     (ji-fn-strict? layout env outer))))
     (let ((f (es-fn-wrap-native
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
-                                (let ((scope (ji-call-params args layout aenv nil #t)))
+                                (let ((scope (ji-call-params args layout aenv nil strict)))
                                   (if (= expr-body 1)
-                                      (if tail
+                                      (if (and tail strict)
                                           (ji-tail-expr code scope)
                                           (ji-expr code scope))
                                       (ic-body code scope))))))))

@@ -769,6 +769,8 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function f(o){return delete o.x;}f({x:1});",
+        "function f(o){'use strict';return delete o.x;}f({x:1});",
         "function F(){this.f=()=>new.target===F;}new F().f();",
         "function f(x){return ()=>this.a+x+arguments[0];}f.call({a:2},3)();",
         "function f(n){var s=1;for(var i=0;i<n;i++)s+=i;return s;}f(4);",
@@ -881,6 +883,9 @@ fn js_eval_declarations_target_the_active_variable_scope() {
 #[law]
 fn js_eval_parameter_phase_ends_before_body() {
     check_js_projections(&[
+        ("let f=(x=eval('var a=3;1'))=>{eval('var b=4');return a+b+x};f();", "8"),
+        ("'use strict';let f=(x=eval('var a=3;1'))=>{eval('var b=4');return typeof a+':'+typeof b};f();", "undefined:undefined"),
+        ("let f=()=>{'use strict';eval('var a=1');return typeof a};f();", "undefined"),
         ("function f(arguments){eval('var arguments=7');return arguments;}f(2);", "7"),
         ("function f(x=eval('var arguments; 3')){return x;}f();", "3"),
         ("function f(x=eval('function x(){}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
@@ -1236,6 +1241,11 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let o=Object.freeze({k:2});delete o.k;", "false"),
+        ("'use strict';let o=Object.freeze({k:2}),n=0;try{delete o?.[(++n,'k')]}catch(e){e.name+':'+n;}", "TypeError:1"),
+        ("let n=0,o=null;delete o?.[++n];n;", "0"),
+        ("let p=Object.freeze({x:1}),o={__proto__:p,f(){super.x=3;return this.x}};o.f();", "1"),
+        ("class B{}class C extends B{f(){super.x=3}}Object.freeze(B.prototype);Object.defineProperty(C.prototype,'x',{value:1});let o=Object.freeze(new C());try{o.f()}catch(e){e.name;}", "TypeError"),
         ("let o=Object.freeze({k:2});o.k=3;o.k++;", "2"),
         ("'use strict';let o=Object.freeze({k:2}),r;try{o.k++;}catch(e){r=e.name;}r;", "TypeError"),
         ("let n=0,s=Symbol(),k={[Symbol.toPrimitive](){n++;return s;}};class C{[k]=3;}new C()[s]+':'+n;", "3:1"),
