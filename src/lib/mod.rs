@@ -24,7 +24,7 @@ pub fn open_all(vm: &mut Vm) {
     math::open(vm);
     os::open(vm);
     io::open(vm);
-    crate::qc::native::stdlib::open(vm);
+    crate::qc::native::open_stdlib(vm);
 }
 
 /// A native whose name starts with this belongs to the library, not to Lua's globals (an iterator

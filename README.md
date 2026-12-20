@@ -155,7 +155,6 @@ The engine follows a few laws, enforced by lints and tests in this repository:
 | [`src/image/`](src/image) | The executable image written beside the bootstrap |
 | [`src/bin/qx/`](src/bin/qx) | The developer tool `qx`: laws, `prim`, `watch`, `build`, `prof` |
 | [`qc/`](qc) | The QuenchCode sources (`.qc`), read from disk |
-| [`qc-macro/`](qc-macro) | The build-time macro crate |
 | [`bench/`](bench) | AWFY and primitive benchmarks, and the check and measure scripts |
 
 ## Conformance

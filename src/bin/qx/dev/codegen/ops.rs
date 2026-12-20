@@ -5,11 +5,11 @@
 
 use std::collections::HashMap;
 
-use crate::block::{Atom, Head, Ref};
-use crate::defop::native::{Inline, Out};
-use crate::emit::{Emit, R, fn_name};
-use crate::op::{BINARY, NAMES, Op, UNARY, comparison, lookup};
-use crate::tokens::{T, block, call, ident, rt, t, tried, value};
+use ql::block::{Atom, Head, Ref};
+use crate::dev::codegen::defop::native::{Inline, Out};
+use crate::dev::codegen::emit::{Emit, R, fn_name};
+use ql::op::{BINARY, NAMES, Op, UNARY, comparison, lookup};
+use crate::dev::codegen::tokens::{T, block, call, ident, rt, t, tried, value};
 
 /// The primitive whose op-name argument is resolved to its opcode at compile time.
 const EMIT: &str = "emit";
@@ -289,7 +289,7 @@ impl<'f> Emit<'f> {
         if all || !self.facts.multi {
             return call_code;
         }
-        block(crate::tokens::let_("r_", call_code).add(call(&["rt", "one"], [res()])).p(";"), ident("r_"))
+        block(crate::dev::codegen::tokens::let_("r_", call_code).add(call(&["rt", "one"], [res()])).p(";"), ident("r_"))
     }
 }
 

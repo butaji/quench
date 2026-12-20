@@ -1,5 +1,5 @@
-//! The op Block model, shared by Cranelift and the native printer (qc-macro, which includes it by
-//! path). It holds the program, instantiated Blocks and primitive signatures.
+//! The op Block model, shared by Cranelift and the native printer (`qx gen`), it
+//! holds the program, instantiated Blocks and primitive signatures.
 
 use std::collections::HashMap;
 

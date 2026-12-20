@@ -1,4 +1,4 @@
-; forms.qc: a test program for the loop and call forms, run natively (qc_program!) and as bytecode
+; forms.qc: a test program for the loop and call forms, run natively (`qx gen`) and as bytecode
 ; (the bootstrap): its value is the list of each form's result.
 
 (define (upto n c) (if (< c n) (+ c 1) nil))

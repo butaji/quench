@@ -56,7 +56,6 @@ macro_rules! for_primitives {
         }
     };
 }
-pub(crate) use for_primitives;
 
 /// `pub const $table`: each primitive's QuenchCode name with its native. The arguments are read
 /// in place on the VM stack, never copied; a `one` primitive returns its value, an `all` one

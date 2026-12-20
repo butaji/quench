@@ -1,6 +1,6 @@
 //! Building Rust token trees directly: identifiers, punctuation, literals and groups, never text.
 
-use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenStream, TokenTree};
 
 /// A token sequence under construction.
 #[derive(Default, Clone)]
