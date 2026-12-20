@@ -65,9 +65,25 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     }),
 ];
 
-/// The op named `name`: its operand count and function.
-pub fn find(name: &str) -> Option<&'static (&'static str, usize, OpFn)> {
-    OPS.iter().find(|(n, _, _)| *n == name)
+/// The index in `OPS` of the op named `name`: the bytecode opcode of that op.
+pub fn find(name: &str) -> Option<usize> {
+    OPS.iter().position(|(n, _, _)| *n == name)
+}
+
+/// The inlined int form of a two-operand int row (comparisons give 1 or 0), for the bytecode VM.
+pub fn int_fast(name: &str) -> Option<fn(i64, i64) -> i64> {
+    Some(match name {
+        "%add" => i64::wrapping_add,
+        "%sub" => i64::wrapping_sub,
+        "%mul" => i64::wrapping_mul,
+        "%and" => |x, y| x & y,
+        "%or" => |x, y| x | y,
+        "%xor" => |x, y| x ^ y,
+        "%lt" => |x, y| i64::from(x < y),
+        "%le" => |x, y| i64::from(x <= y),
+        "%eq" => |x, y| i64::from(x == y),
+        _ => return None,
+    })
 }
 
 fn int(v: &Value) -> Result<i64, String> {
@@ -117,7 +133,7 @@ fn kind(v: &Value) -> &'static str {
         Value::Int(_) => "int",
         Value::Float(_) => "float",
         Value::Block(_) => "ptr",
-        Value::Closure(_) | Value::Cont(_) => "fn",
+        Value::Closure(_) | Value::Cont(_) | Value::Clo(_) | Value::Kont(_) => "fn",
         Value::Sym(_) => "sym",
         Value::Nil => "nil",
         Value::Pair(_) => "list",
@@ -135,6 +151,8 @@ fn same(a: &Value, b: &Value) -> bool {
         (Value::Block(x), Value::Block(y)) => Rc::ptr_eq(x, y),
         (Value::Closure(x), Value::Closure(y)) => Rc::ptr_eq(x, y),
         (Value::Cont(x), Value::Cont(y)) => Rc::ptr_eq(x, y),
+        (Value::Clo(x), Value::Clo(y)) => Rc::ptr_eq(x, y),
+        (Value::Kont(x), Value::Kont(y)) => Rc::ptr_eq(x, y),
         _ => false,
     }
 }

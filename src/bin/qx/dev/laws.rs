@@ -214,7 +214,14 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
-const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface), ("meta", kernel_meta), ("meta_tower", kernel_meta_tower)];
+const KERNEL: &[RustLaw] = &[
+    ("corpus", kernel_corpus),
+    ("surface", kernel_surface),
+    ("meta", kernel_meta),
+    ("meta_tower", kernel_meta_tower),
+    ("bc_corpus", bc_corpus),
+    ("bc_agrees_surface", bc_agrees_surface),
+];
 
 /// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
 const CORPUS: &str = "qc/kernel/tests/";
@@ -271,6 +278,16 @@ fn kernel_corpus() {
     check_corpus(direct);
 }
 
+/// The KQ corpus run as bytecode (`src/kernel/bc`, `bcvm`).
+fn bc_corpus() {
+    check_corpus(bytecode);
+}
+
+/// The value the bytecode path shows for `program`, a KQ expression.
+fn bytecode(program: &str) -> String {
+    ql::kernel::run_bc_source(program.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+}
+
 /// The KQ corpus run by the KQ evaluator in `qc/kernel/eval.qc` on the Rust kernel.
 fn kernel_meta() {
     check_corpus(meta_run);
@@ -298,8 +315,18 @@ fn kernel_meta_tower() {
 }
 
 /// The QC surface forms (`qc/kernel/surface.qc`, compiled in): each program of `qc/kernel/surface-tests`
-/// is expanded to a KQ term by `expand`, run in the kernel, and its printed value is its first line's.
+/// is expanded to a KQ term by `expand` on the kernel, run in the kernel, and its printed value is its first line's.
 fn kernel_surface() {
+    check_surface(ql::kernel::run_source);
+}
+
+/// The surface corpus with each expanded term run as bytecode instead.
+fn bc_agrees_surface() {
+    check_surface(ql::kernel::run_bc_source);
+}
+
+/// Each surface program's printed value, its term run by `run`, is its first line's.
+fn check_surface(run: fn(&[u8]) -> Result<ql::kernel::Value, String>) {
     const PREFIX: &str = "qc/kernel/surface-tests/";
     let surface = compiled("qc/kernel/surface.qc");
     let tests: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
@@ -310,7 +337,7 @@ fn kernel_surface() {
             failed.push(format!("{path}: no `; => ` first line"));
             continue;
         };
-        let got = surface_value(surface, text).unwrap_or_else(|e| format!("error: {e}"));
+        let got = surface_value(surface, text, run).unwrap_or_else(|e| format!("error: {e}"));
         if got != want {
             failed.push(format!("{path}: want {want}, got {got}"));
         }
@@ -319,9 +346,9 @@ fn kernel_surface() {
 }
 
 /// The printed value of the surface program `text`: `expand` (`surface`, a KQ expression) turns the
-/// quoted program into a KQ term, which the kernel then evaluates.
-fn surface_value(surface: &str, text: &str) -> Result<String, String> {
+/// quoted program into a KQ term on the kernel, which `run` then evaluates.
+fn surface_value(surface: &str, text: &str, run: fn(&[u8]) -> Result<ql::kernel::Value, String>) -> Result<String, String> {
     let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
     let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
-    Ok(ql::kernel::show(&ql::kernel::run_source(term.as_bytes())?))
+    Ok(ql::kernel::show(&run(term.as_bytes())?))
 }

@@ -4,6 +4,8 @@
 //! evaluation recurses on the Rust stack.
 
 pub mod tests;
+mod bc;
+mod bcvm;
 mod machine;
 mod ops;
 
@@ -14,7 +16,6 @@ use std::rc::Rc;
 use crate::block::{Atom, Blocks, Ref};
 use crate::qc::reader::read_all;
 use machine::Frame;
-use ops::OpFn;
 
 pub type Name = Rc<str>;
 
@@ -33,6 +34,8 @@ pub enum Value {
     Block(Rc<RefCell<Vec<Value>>>),
     Closure(Rc<Closure>),
     Cont(Rc<Vec<Frame>>),
+    Clo(Rc<bcvm::Clo>),
+    Kont(Rc<bcvm::Kont>),
 }
 
 pub struct Closure {
@@ -60,7 +63,7 @@ pub enum Term {
     Reset(Rc<Term>),
     Shift(Name, Rc<Term>),
     App(Rc<[Rc<Term>]>),
-    Op(OpFn, Rc<[Rc<Term>]>),
+    Op(usize, Rc<[Rc<Term>]>),
 }
 
 impl Term {
@@ -78,14 +81,24 @@ impl Value {
     }
 }
 
-/// Reads the single program of `src` and runs it; its final value.
-pub fn run_source(src: &[u8]) -> Result<Value, String> {
+/// The converted single program of `src`.
+fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let mut b = Blocks::default();
     let forms = read_all(&mut b, src)?;
     let [form] = b.list(forms).unwrap_or_default() else {
         return Err("a program is one expression".into());
     };
-    machine::run(compile(&b, *form)?)
+    compile(&b, *form)
+}
+
+/// Reads the single program of `src` and runs it on the CEK machine; its final value.
+pub fn run_source(src: &[u8]) -> Result<Value, String> {
+    machine::run(program(src)?)
+}
+
+/// Reads the single program of `src` and runs it as bytecode; its final value.
+pub fn run_bc_source(src: &[u8]) -> Result<Value, String> {
+    bcvm::run(bc::compile(&*program(src)?))
 }
 
 /// A value as the program's output shows it.
@@ -108,8 +121,8 @@ pub fn show(v: &Value) -> String {
             format!("({})", parts.join(" "))
         }
         Value::Block(b) => format!("#<block {}>", b.borrow().len()),
-        Value::Closure(_) => "#<fn>".into(),
-        Value::Cont(_) => "#<cont>".into(),
+        Value::Closure(_) | Value::Clo(_) => "#<fn>".into(),
+        Value::Cont(_) | Value::Kont(_) => "#<cont>".into(),
     }
 }
 
@@ -172,11 +185,12 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
         (Some("shift"), &[k, body]) => Ok(Rc::new(Term::Shift(intern(b.sym(k).ok_or_else(|| malformed("shift"))?), compile(b, body)?))),
         (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
         (Some(name), _) if name.starts_with('%') => {
-            let (_, arity, f) = ops::find(name).ok_or_else(|| format!("unknown op {name}"))?;
-            if *arity != args.len() {
+            let i = ops::find(name).ok_or_else(|| format!("unknown op {name}"))?;
+            let arity = ops::OPS[i].1;
+            if arity != args.len() {
                 return Err(format!("{name} takes {arity} operands, got {}", args.len()));
             }
-            Ok(Rc::new(Term::Op(*f, compile_all(b, args)?)))
+            Ok(Rc::new(Term::Op(i, compile_all(b, args)?)))
         }
         _ => Ok(Rc::new(Term::App(compile_all(b, items)?))),
     }

@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::ops::OPS;
 use super::{Closure, Env, Link, Name, Term, Value};
 
 /// What a returned value does, by the frame it returns into.
@@ -100,7 +101,7 @@ fn collect(node: Rc<Term>, env: Link, mut vals: Vec<Value>, stack: &mut Vec<Fram
         }
     }
     match &*node {
-        Term::Op(f, _) => Ok(Ctl::Ret(f(&vals)?)),
+        Term::Op(i, _) => Ok(Ctl::Ret((OPS[*i].2)(&vals)?)),
         _ => {
             let f = vals.remove(0);
             apply(f, vals, stack)

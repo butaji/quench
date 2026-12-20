@@ -1,11 +1,13 @@
-//! `qx kernel FILE`: runs a KQ program (`src/kernel`) and prints its final value.
+//! `qx kernel FILE` runs a KQ program on the CEK machine, `qx kq-run FILE` as bytecode (`src/kernel`);
+//! each prints the program's final value.
 
-pub fn command(args: &[String]) -> Result<(), String> {
+use ql::kernel::{Value, show};
+
+pub fn command(name: &str, args: &[String], eval: fn(&[u8]) -> Result<Value, String>) -> Result<(), String> {
     let [file] = args else {
-        return Err("usage: qx kernel FILE".into());
+        return Err(format!("usage: qx {name} FILE"));
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-    let value = ql::kernel::run_source(&src)?;
-    println!("{}", ql::kernel::show(&value));
+    println!("{}", show(&eval(&src)?));
     Ok(())
 }
