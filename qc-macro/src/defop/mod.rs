@@ -1,5 +1,5 @@
-//! The ops' Block definitions (`qc/ops/*.qc`) as the native QuenchCode printer and the primitives'
-//! printer read them. The interpreter's handlers are not printed here: `qc/rust-ops.qc` prints them
+//! The ops' Block definitions (`qc/ops/*.qc`) as the native QuenchCode printer reads them (the
+//! primitives' bodies are printed by `qc/rust-prims.qc`). The interpreter's handlers are not printed here: `qc/rust-ops.qc` prints them
 //! to `src/vm/ops_gen.rs` (`qx gen`). The program is data:
 //!
 //! - `(defprim NAME KIND RUST-FUNCTION COST [BODY])`: a primitive block, the leaf every op is
@@ -16,9 +16,8 @@ pub mod model;
 #[path = "sources.rs"]
 pub mod sources;
 pub mod native;
-pub mod prim;
 
-use proc_macro::{Literal, TokenStream};
+use proc_macro::Literal;
 
 use crate::block::Blocks;
 use crate::emit::R;
@@ -49,7 +48,3 @@ pub fn load(name: &str) -> R<(Program, T)> {
     Ok((Program::read(b, &forms)?, source))
 }
 
-/// The prims' Rust functions (`qc_prims!`): the bodies `qc/ops/prims.qc` gives, printed by `prim`.
-pub fn expand_prims() -> R<TokenStream> {
-    Ok(prim::expand()?.into())
-}
