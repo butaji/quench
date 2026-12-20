@@ -11,7 +11,7 @@
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" "ji-hoist-bind-stmt" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" "ji-switch-find" "ji-switch-run"
+    "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" "ji-switch-hoist-cases" "ji-switch-hoist-stmts" "ji-switch-body" "ji-switch-find" "ji-switch-run"
     "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     "ji-fn" "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
@@ -1938,27 +1938,42 @@
                   (ji-init-pat pat val env2)
                   (ji-switch-decls decls (+ j 1) env2 vkind))))))))
 
-(define (ji-hoist-cases-fns cases i env)
-  (if (> i (len cases)) env
+(define (ji-switch-hoist-stmts stmts j cases i val env ret brk cont)
+  (if (or (not stmts) (> j (len stmts)))
+      (ji-switch-hoist-cases cases (+ i 1) val env ret brk cont)
+      (let ((s (ji-unwrap-label (get stmts j))))
+        (do (js-tick)
+            (if (and s (= (get s 1) "FuncDecl") (get s 2))
+                (let ((fc (cell ES-UNDEF (get s 2) #t)))
+                  (let ((env2 (list (get s 2) fc env)))
+                    (cell-set! fc (ji-make-func s env2))
+                    (ji-switch-hoist-stmts stmts (+ j 1) cases i val env2 ret brk cont)))
+                (ji-switch-hoist-stmts stmts (+ j 1) cases i val env ret brk cont))))))
+
+(define (ji-switch-hoist-cases cases i val env ret brk cont)
+  (if (> i (len cases))
+      (ji-switch-body val cases env ret brk cont)
       (do (js-tick)
-          (ji-hoist-cases-fns cases (+ i 1) (ji-hoist-blk-fns (get (get cases i) 3) 1 env)))))
+          (ji-switch-hoist-stmts (get (get cases i) 3) 1 cases i val env ret brk cont))))
+
+(define (ji-switch-body val cases senv ret brk cont)
+  (let ((match-idx (ji-switch-find val cases 1 0 senv)))
+    (if (> match-idx 0)
+        (let ((last (table)) (cont-hit (table)))
+          (rawset last "v" ES-UNDEF) (rawset cont-hit "v" #f) (ji-last-reset)
+          (with-break (fn (c2)
+            (rawset cont-hit "v" #t)
+            (with-break (fn (k) (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) last)))
+            (rawset cont-hit "v" #f)))
+          (if (and (rawget JI-LAST-BOX "has") (es-undef? (rawget last "v"))) (rawset last "v" (rawget JI-LAST-BOX "v")))
+          (if (and (rawget cont-hit "v") cont)
+              (do (if (not (es-undef? (rawget last "v"))) (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" (rawget last "v"))))
+                  (throw cont nil))
+              (rawget last "v")))
+        ES-UNDEF)))
 
 (define (ji-switch disc cases env ret brk cont)
-  (let ((val (ji-expr disc env)) (senv (ji-hoist-cases-fns cases 1 (ji-hoist-cases-lex cases 1 env))))
-    (let ((match-idx (ji-switch-find val cases 1 0 senv)))
-      (if (> match-idx 0)
-          (let ((last (table)) (cont-hit (table)))
-            (rawset last "v" ES-UNDEF) (rawset cont-hit "v" #f) (ji-last-reset)
-            (with-break (fn (c2)
-              (rawset cont-hit "v" #t)
-              (with-break (fn (k) (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) last)))
-              (rawset cont-hit "v" #f)))
-            (if (and (rawget JI-LAST-BOX "has") (es-undef? (rawget last "v"))) (rawset last "v" (rawget JI-LAST-BOX "v")))
-            (if (and (rawget cont-hit "v") cont)
-                (do (if (not (es-undef? (rawget last "v"))) (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" (rawget last "v"))))
-                    (throw cont nil))
-                (rawget last "v")))
-          ES-UNDEF))))
+  (ji-switch-hoist-cases cases 1 (ji-expr disc env) (ji-hoist-cases-lex cases 1 env) ret brk cont))
 
 (define (ji-switch-find val cases i def-idx env)
   (if (> i (len cases)) def-idx
