@@ -11,6 +11,7 @@
 //! literals are the Values interned at build time (`Strs`).
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlagsData, Signature, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 
@@ -160,6 +161,81 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         }
     }
 
+    /// A body in tail position: its forms in order, the last one in tail position (`nil` for none).
+    fn body_tail(&mut self, forms: &[Ref]) -> R<()> {
+        match forms.split_last() {
+            None => {
+                let v = self.nil();
+                self.ret(v);
+                Ok(())
+            }
+            Some((last, init)) => {
+                for &f in init {
+                    self.expr(f)?;
+                }
+                self.tail(*last)
+            }
+        }
+    }
+
+    /// An expression in tail position: it returns from the function. A call of the unit's own
+    /// `define` there is a `return_call`, whose callee's status and value are this function's; an
+    /// `if`, `let`, `do` or `return` passes the tail on to the forms it leaves.
+    fn tail(&mut self, e: Ref) -> R<()> {
+        self.ensure_open();
+        let store = self.store;
+        match store.form(e) {
+            Some(("let", [bindings, body @ ..])) => {
+                let mark = self.bind(bindings)?;
+                let r = self.body_tail(body);
+                self.scope.truncate(mark);
+                r
+            }
+            Some(("do", forms)) => self.body_tail(forms),
+            Some(("return", [v])) => self.tail(*v),
+            Some(("if", [c, then, rest @ ..])) => self.if_tail(*c, *then, rest.first().copied()),
+            Some((name, args)) if op(name).is_none() && self.funcs.contains_key(name) => {
+                let callee = self.funcs[name];
+                if callee.arity != args.len() {
+                    return Err(format!("qc clif: {name} takes {} arguments, given {}", callee.arity, args.len()));
+                }
+                let mut vals: Vec<Value> = self.vm.into_iter().collect();
+                for &a in args {
+                    vals.push(self.expr(a)?);
+                }
+                let fref = self.unit.func_ref(callee.id, self.b.func);
+                self.b.ins().return_call(fref, &vals);
+                self.open = false;
+                Ok(())
+            }
+            _ => {
+                let v = self.expr(e)?;
+                self.ret(v);
+                Ok(())
+            }
+        }
+    }
+
+    /// `if` in tail position: each branch is in tail position.
+    fn if_tail(&mut self, c: Ref, then: Ref, other: Option<Ref>) -> R<()> {
+        let cond = self.test(c)?;
+        let (t, f) = (self.b.create_block(), self.b.create_block());
+        self.branch(cond, t, f);
+        self.b.switch_to_block(t);
+        self.open = true;
+        self.tail(then)?;
+        self.b.switch_to_block(f);
+        self.open = true;
+        match other {
+            Some(e) => self.tail(e),
+            None => {
+                let v = self.nil();
+                self.ret(v);
+                Ok(())
+            }
+        }
+    }
+
     /// A body: its forms in order, the last one's value (`nil` for none).
     pub fn body(&mut self, forms: &[Ref]) -> R<Value> {
         let mut last = None;
@@ -172,11 +248,13 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         }
     }
 
-    /// The function's end: returns the body's value if the body falls through, then the fail block.
-    pub fn finish(&mut self, value: Value) {
-        if self.open {
-            self.ret(value);
-        }
+    /// The function's body in tail position: every path ends in a return (see `tail`).
+    pub fn function(&mut self, forms: &[Ref]) -> R<()> {
+        self.body_tail(forms)
+    }
+
+    /// The function's end: the fail block, when an operation may fail.
+    pub fn finish(&mut self) {
         if let Some(f) = self.fail {
             self.b.switch_to_block(f);
             let st = self.b.ins().iconst(types::I64, 1);
@@ -486,7 +564,8 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         self.b.use_var(out)
     }
 
-    fn let_form(&mut self, bindings: &Ref, body: &[Ref]) -> R<Value> {
+    /// The values of a `let`'s bindings, in scope from the mark it returns.
+    fn bind(&mut self, bindings: &Ref) -> R<usize> {
         let store = self.store;
         let pairs = store.list(*bindings).ok_or("qc clif: let wants ((name value)...)")?;
         let mut vals = Vec::with_capacity(pairs.len());
@@ -504,6 +583,11 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
             self.b.def_var(var, v);
             self.scope.push((name, var));
         }
+        Ok(mark)
+    }
+
+    fn let_form(&mut self, bindings: &Ref, body: &[Ref]) -> R<Value> {
+        let mark = self.bind(bindings)?;
         let r = self.body(body);
         self.scope.truncate(mark);
         r
@@ -567,9 +651,12 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
 }
 
 /// The signature of a function of `arity` words: each word in (a Value function takes its VM first);
-/// out, one word (`Repr::Word`), or a status and a Value (`Repr::Value`).
+/// out, one word (`Repr::Word`), or a status and a Value (`Repr::Value`). The unit's functions call
+/// each other in `preserve_none`, the convention a `return_call` needs; only the entries are called
+/// from outside the unit.
 pub fn signature(unit: &Unit, arity: usize, repr: Repr) -> Signature {
     let mut sig = unit.make_signature();
+    sig.call_conv = CallConv::PreserveNone;
     let vm = usize::from(repr == Repr::Value);
     sig.params = vec![AbiParam::new(types::I64); arity + vm];
     sig.returns = match repr {

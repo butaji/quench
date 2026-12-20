@@ -32,7 +32,7 @@ pub fn expand(src: &[u8]) -> R<(Blocks, Vec<Ref>)> {
 /// The target: the host's, optimized for speed (as the handlers' printer compiles it).
 fn make_isa() -> R<OwnedTargetIsa> {
     let mut flags = settings::builder();
-    for (k, v) in [("opt_level", "speed"), ("enable_alias_analysis", "true"), ("enable_verifier", "false")] {
+    for (k, v) in [("opt_level", "speed"), ("enable_alias_analysis", "true"), ("enable_verifier", "false"), ("preserve_frame_pointers", "true")] {
         flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
     }
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())
@@ -114,8 +114,8 @@ fn build(src: &[u8], repr: Repr, vm: Option<&mut Vm>) -> R<Compiled> {
             let args = b.block_params(entry).to_vec();
             let mut lw = Lower::new(&mut b, &store, &unit, &funcs, &kernels, &strs, repr);
             lw.params(d, &args);
-            let v = lw.body(d.body).map_err(|e| format!("{}: {e}", d.name))?;
-            lw.finish(v);
+            lw.function(d.body).map_err(|e| format!("{}: {e}", d.name))?;
+            lw.finish();
             b.seal_all_blocks();
             let target = unit.target_config();
             b.finalize(target);
@@ -149,15 +149,16 @@ mod tests {
     use super::*;
     use crate::vm::Vm;
 
-    /// The address of `name` as a one-word function.
-    fn f1(c: &Compiled, name: &str) -> extern "C" fn(i64) -> i64 {
+    /// The address of `name` as a one-word function (a word define is `rust-preserve-none`, the
+    /// convention its unit calls it in).
+    fn f1(c: &Compiled, name: &str) -> extern "rust-preserve-none" fn(i64) -> i64 {
         // SAFETY: the address is a compiled function of one i64 word, sealed executable.
-        unsafe { std::mem::transmute::<usize, extern "C" fn(i64) -> i64>(c.addrs[name]) }
+        unsafe { std::mem::transmute::<usize, extern "rust-preserve-none" fn(i64) -> i64>(c.addrs[name]) }
     }
 
-    fn f2(c: &Compiled, name: &str) -> extern "C" fn(i64, i64) -> i64 {
+    fn f2(c: &Compiled, name: &str) -> extern "rust-preserve-none" fn(i64, i64) -> i64 {
         // SAFETY: as `f1`, for two words.
-        unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64) -> i64>(c.addrs[name]) }
+        unsafe { std::mem::transmute::<usize, extern "rust-preserve-none" fn(i64, i64) -> i64>(c.addrs[name]) }
     }
 
     const SRC: &[u8] = b"
@@ -165,6 +166,7 @@ mod tests {
 (define (sum n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s))
 (define (root n) (do (let ((r -1)) (while (< 0 1) (return 7)) r)))
 (define (pick a b) (let ((m (if (< a b) a b))) (* m 2)))
+(define (count n acc) (if (= n 0) acc (count (- n 1) (+ acc 1))))
 ";
 
     #[test]
@@ -174,6 +176,7 @@ mod tests {
         assert_eq!(f1(&c, "sum")(100), 4950);
         assert_eq!(f1(&c, "root")(0), 7);
         assert_eq!(f2(&c, "pick")(3, 9), 6);
+        assert_eq!(f2(&c, "count")(10_000_000, 0), 10_000_000, "a tail call runs in constant stack");
     }
 
     /// The native entry of `name` over `args`: its status, and the value it stored at `args[0]`.
@@ -288,8 +291,8 @@ mod bench_probe {
 (define (sum n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s))
 ").expect("compile");
         // SAFETY: compiled one-word functions, sealed executable.
-        let fib: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(c.addrs["fib"]) };
-        let sum: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(c.addrs["sum"]) };
+        let fib: extern "rust-preserve-none" fn(i64) -> i64 = unsafe { std::mem::transmute(c.addrs["fib"]) };
+        let sum: extern "rust-preserve-none" fn(i64) -> i64 = unsafe { std::mem::transmute(c.addrs["sum"]) };
         let t = std::time::Instant::now();
         let f = fib(std::hint::black_box(30));
         let tf = t.elapsed();
