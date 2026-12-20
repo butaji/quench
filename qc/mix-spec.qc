@@ -429,13 +429,13 @@
         (else (code-add! out c))))
 
 (define (sd-do e env st)
-  (let ((out (code-open "do")))
+  (let ((out (code0 "do")))
     (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
 (define (sd-unroll e env st)
-  (let ((out (code-open "do")))
+  (let ((out (code0 "do")))
     (while (sv (get e 2) env st)
       (set! env (push-part out (get e 3) env st)))
     out))
