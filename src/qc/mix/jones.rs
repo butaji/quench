@@ -540,6 +540,40 @@ fn js_parameter_addresses_preserve_scope_and_aliases() {
 }
 
 #[law]
+fn js_lexical_addresses_preserve_scope_and_captures() {
+    check_js_projections(&[
+        ("function f(a){let x=a+1;{const y=x+1;let a=y+2;x+=a;}return x+':'+a;}f(2);", "9:2"),
+        ("function f(n){let s=0;for(let i=0,j=1;i<n;i++){let k=i+j;if(i===1)continue;s+=k;}return s;}f(4);", "8"),
+        ("let fs=[];for(let i=0;i<3;i++){let x=i*10;fs.push(n=>{x+=n;return x+i;});}fs[0](2)+':'+fs[1](3)+':'+fs[0](4);", "2:14:6"),
+        ("function make(x){let z=3;return y=>w=>x+y+z+w;}make(1)(2)(4);", "10"),
+        ("function make(a){let b=2;return x=>{'use strict';let c=a+b;return c+x;};}make(4)(5);", "11"),
+        ("function make(a){return a=>{let b=a+1;return ()=>b+a;};}make(5)(3)();", "7"),
+        ("function make(a){let x=a;return ()=>{eval('var x=7');return x;};}make(1)();", "7"),
+        ("function f(x){let y=x;{var z=2;}return y+z+x;}f(4);", "10"),
+        ("function f(x){let g=()=>x;function x(){return 8;}return g()();}f(3);", "8"),
+        ("function f(x){let g=()=>x;{let x=22;return g()+x;}}f(4);", "26"),
+        ("function f(n){let x=y;let y=n;return x;}let r;try{f(1);}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("function f(x){const k=x;k++;return k;}let r;try{f(1);}catch(e){r=e.name;}r;", "TypeError"),
+        ("'use strict';let n=0;for(let i=0;i<3;i++){n+=i;}n;", "3"),
+        ("let x=9;for(let i=0;i<2;i++){const x=i+1;globalThis.r=()=>x;}x+':'+r();", "9:2"),
+    ]);
+}
+
+#[law]
+fn js_local_addresses_eliminate_environment_walks() {
+    let names = source_names(&project::JS_INTERP).unwrap();
+    for src in [
+        "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
+        "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
+        "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
+    ] {
+        let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
+        let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+        assert_eq!(dispatch.dispatch(), 0, "{src}: {code}");
+    }
+}
+
+#[law]
 fn js_parameter_reads_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     let (_, (), code) = eval_p1(&mut js_vm(), "let add=(x,y)=>x+y;add(3,4);", |_| ()).unwrap();
