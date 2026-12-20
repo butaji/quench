@@ -14,6 +14,13 @@ use crate::js;
 use crate::laws;
 use super::typed::{Residues, try_residues};
 
+/// The direct run of a corpus program, made once per process: the corpus checks share it.
+static JS_DIRECT: super::lua_tests::Memo<Result<String, String>> = super::lua_tests::Memo::new();
+
+fn js_direct_memo(src: &str) -> Result<String, String> {
+    JS_DIRECT.get(format!("js:{src}"), || js_direct_str(&mut js_vm(), src))
+}
+
 laws! {
 
 /// The typed residues of a residual: each generic operation (`GENERIC_OPS`) whose operands all
@@ -153,14 +160,14 @@ fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
     eval_direct(vm, src).map(|v| val_str(vm, v))
 }
 
+
 /// The JS programs' first projections against the direct compiler, one outcome per program: the
 /// row it prints (None when a run fails), its failures, and whether its residual is over
 /// js-compile's instruction count.
 fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
     let kind = "js";
     crate::parallel::map(JS_CORPUS, |&(src, want)| {
-        let mut vm = js_vm();
-        let direct = match js_direct_str(&mut vm, src) {
+        let direct = match js_direct_memo(src) {
             Ok(v) => v,
             Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))], false),
         };
@@ -516,11 +523,10 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let interp = &project::JS_INTERP;
     let compiler = project::compiler(interp).expect("cogen(js-interp)");
     let first = crate::parallel::map(corpus, |&(src, want)| {
-        let direct = js_direct_str(&mut js_vm(), src).unwrap_or_else(|e| panic!("direct on {src}: {e}"));
+        let direct = js_direct_memo(src).unwrap_or_else(|e| panic!("direct on {src}: {e}"));
         assert_eq!(direct, want, "direct on {src}");
-        let mut vm = js_vm();
-        let (value, (), code) = eval_p1(&mut vm, src, |_| ()).unwrap_or_else(|e| panic!("P1 on {src}: {e}"));
-        assert_eq!(val_str(&mut vm, value), want, "P1 on {src}");
+        let (value, _, code) = js_p1(src).unwrap_or_else(|e| panic!("P1 on {src}: {e}"));
+        assert_eq!(value, want, "P1 on {src}");
         code
     });
     let mut vm = js_vm();
