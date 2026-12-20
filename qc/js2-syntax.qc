@@ -510,7 +510,7 @@
 
 (define (jt2-case-fns cases i env)
   (if (> i (len cases))
-      env
+      nil
       (do (jt-scope-fns (get (get cases i) 3) 1 env #f)
           (jt2-case-fns cases (+ i 1) env))))
 
