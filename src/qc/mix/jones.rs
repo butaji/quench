@@ -106,58 +106,34 @@ pub(crate) fn val_str(vm: &mut Vm, v: Value) -> String {
     String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
 }
 
-/// The JS corpus: programs with their expected values. The first four are the original
-/// former `futamura_p1_matches_direct` test; the rest cover functions, closures, objects, arrays, loops
-/// and try/catch.
-const JS_CORPUS: &[(&str, &str)] = &[
-    ("1 + 2 * 3;", "7"),
-    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
-    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7"),
-    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26"),
-    ("let add = (x, y) => x + y; add(3, 4);", "7"),
-    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15"),
-    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4"),
-    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", "5050"),
-    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", "10"),
-    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", "5"),
-    ("let p = { x: { y: 5 } }; p.x.y * 2;", "10"),
-    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", "3"),
-    ("try { throw 42; } catch (e) { e + 1; }", "43"),
-    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok"),
-    ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
-    ("class A { x = 1; } new A().x;", "1"),
-    ("class A { x = 1; y = this.x + 1; } new A().y;", "2"),
-    ("class A { static s = 3; } A.s;", "3"),
-    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4"),
-    ("class A { ['k'] = 5 } new A().k;", "5"),
+/// Each program owns its expected value and the instruction limit
+/// frozen when js-compile was retired. Never raise a limit.
+const JS_CORPUS: &[(&str, &str, usize)] = &[
+    ("1 + 2 * 3;", "7", 4),
+    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55", 27),
+    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", "7", 27),
+    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", "26", 34),
+    ("let add = (x, y) => x + y; add(3, 4);", "7", 14),
+    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15", 18),
+    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4", 14),
+    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", "5050", 28),
+    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", "10", 36),
+    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", "5", 34),
+    ("let p = { x: { y: 5 } }; p.x.y * 2;", "10", 24),
+    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", "3", 32),
+    ("try { throw 42; } catch (e) { e + 1; }", "43", 13),
+    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok", 39),
+    ("let x = 5; x > 3 ? 'big' : 'small';", "big", 8),
+    ("class A { x = 1; } new A().x;", "1", 8),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", "2", 8),
+    ("class A { static s = 3; } A.s;", "3", 3),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4", 8),
+    ("class A { ['k'] = 5 } new A().k;", "5", 8),
 ];
 
-/// The instruction count of the direct compiler (js-compile, deleted with the fast VM) on each
-/// JS_CORPUS program, frozen when that compiler was retired. `js_first_projection` requires P1 to
-/// stay at or under it; the bound is never raised.
-const JS_DIRECT_BOUND: &[(&str, usize)] = &[
-    ("1 + 2 * 3;", 4),
-    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", 27),
-    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", 27),
-    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", 34),
-    ("let add = (x, y) => x + y; add(3, 4);", 14),
-    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", 18),
-    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", 14),
-    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", 28),
-    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", 36),
-    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", 34),
-    ("let p = { x: { y: 5 } }; p.x.y * 2;", 24),
-    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", 32),
-    ("try { throw 42; } catch (e) { e + 1; }", 13),
-    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", 39),
-    ("let x = 5; x > 3 ? 'big' : 'small';", 8),
-    ("class A { x = 1; } new A().x;", 8),
-    ("class A { x = 1; y = this.x + 1; } new A().y;", 8),
-    ("class A { static s = 3; } A.s;", 3),
-    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", 8),
-    ("class A { ['k'] = 5 } new A().k;", 8),
-];
-
+fn js_semantic_cases() -> Vec<(&'static str, &'static str)> {
+    JS_CORPUS.iter().map(|&(src, want, _)| (src, want)).collect()
+}
 
 // Keep cost collection opt-in even when projection laws run first or alone.
 // A validation memo has no instruction count and cannot satisfy a cost query.
@@ -178,10 +154,10 @@ fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
 
 /// The JS programs' first projections against the direct compiler, one outcome per program: the
 /// row it prints (None when a run fails), its failures, and whether its residual is over
-/// the direct bound (`JS_DIRECT_BOUND`).
+/// the frozen direct bound.
 fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
     let kind = "js";
-    crate::parallel::map(JS_CORPUS, |&(src, want)| {
+    crate::parallel::map(JS_CORPUS, |&(src, want, jc)| {
         let direct = match js_direct_memo(src) {
             Ok(v) => v,
             Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))], false),
@@ -197,9 +173,6 @@ fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
         if p1.0 != direct {
             bad.push(format!("{kind} P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
-        let Some(&(_, jc)) = JS_DIRECT_BOUND.iter().find(|(s, _)| *s == src) else {
-            return (None, vec![format!("no JS_DIRECT_BOUND row for `{src}`")], false);
-        };
         let over = p1.1 > jc;
         if over {
             bad.push(format!("{kind} P1 {} > direct bound {jc} on `{src}`", p1.1));
@@ -464,7 +437,7 @@ fn report_bt_roots(vm: &mut Vm, violations: usize) -> usize {
 fn js_binding_time_types() {
     use super::project::JS_INTERP;
     let mut vm = js_vm();
-    let (src, _) = JS_CORPUS[0];
+    let (src, _, _) = JS_CORPUS[0];
     let ast = js::source(&mut vm, src, "test.js").expect("parse");
     vm.root_forever(ast);
     let prog = data(&mut vm, &sources(JS_INTERP.source).expect("js-interp source")).expect("js-interp data");
@@ -506,7 +479,7 @@ fn lua_binding_time_types() {
 /// the core JS corpus identically to direct interpretation.
 #[law]
 fn js_second_projection() {
-    check_js_projections(JS_CORPUS);
+    check_js_projections(&js_semantic_cases());
 }
 
 fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
@@ -1717,7 +1690,7 @@ impl FrontEnd {
     fn p1(self) -> Result<Vec<(String, String)>, String> {
         TJ_P1.get(self.name().to_string(), || match self {
             FrontEnd::Qc => qc_p1_texts(),
-            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _)| {
+            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _, _)| {
                 let mut vm = js_vm();
                 let ast = js::source(&mut vm, src, "test.js").map_err(|e| format!("JS parse on `{src}`: {e}"))?;
                 let residual = project::first(&mut vm, &project::JS_INTERP, ast).map_err(|e| format!("JS P1 on `{src}`: {e}"))?;
@@ -1741,7 +1714,7 @@ impl FrontEnd {
             }
             FrontEnd::Js => {
                 let mut vm = js_vm();
-                let (src, _) = JS_CORPUS[0];
+                let (src, _, _) = JS_CORPUS[0];
                 let ast = js::source(&mut vm, src, "test.js")?;
                 vm.root_forever(ast);
                 let prog = data(&mut vm, &sources(project::JS_INTERP.source)?)?;
@@ -1785,7 +1758,7 @@ impl FrontEnd {
                     text(&mut vm, residual) != *t
                 }).count())
             }
-            FrontEnd::Js => Ok(js_projection_gaps(JS_CORPUS).len()),
+            FrontEnd::Js => Ok(js_projection_gaps(&js_semantic_cases()).len()),
             FrontEnd::Lua => {
                 let p1 = self.p1()?;
                 let differ = crate::parallel::map(&p1, |(name, t)| awfy_residual_text(Projection::Second, name).map_or(true, |p2| p2 != *t));
