@@ -1,13 +1,13 @@
 //! Parallel Test262 runner for QuenchCode JS (`qc/es-rt.qc` + `qc/js-interp.qc`).
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use ql::hash::{FastMap, FastSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use ql::block::Blocks;
 use ql::js;
@@ -16,8 +16,221 @@ use ql::qc::mix::{shown, vm_with_mix};
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
+struct AgentHub {
+    sources: Arc<Vec<(String, &'static str)>>,
+    broadcasts: Mutex<Vec<(i64, usize)>>,
+    bc_cv: Condvar,
+    reports: Mutex<VecDeque<String>>,
+    handles: Mutex<Vec<JoinHandle<()>>>,
+    shutdown: AtomicBool,
+    epoch: Instant,
+}
+
+impl AgentHub {
+    fn new(sources: Arc<Vec<(String, &'static str)>>) -> Arc<Self> {
+        Arc::new(Self {
+            sources,
+            broadcasts: Mutex::new(Vec::new()),
+            bc_cv: Condvar::new(),
+            reports: Mutex::new(VecDeque::new()),
+            handles: Mutex::new(Vec::new()),
+            shutdown: AtomicBool::new(false),
+            epoch: Instant::now(),
+        })
+    }
+
+    fn shutdown_and_join(&self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        self.bc_cv.notify_all();
+        let handles: Vec<JoinHandle<()>> = self
+            .handles
+            .lock()
+            .map(|mut h| std::mem::take(&mut *h))
+            .unwrap_or_default();
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+}
+
 thread_local! {
     static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
+    static AGENT_HUB: RefCell<Option<Arc<AgentHub>>> = const { RefCell::new(None) };
+    static AGENT_BC_IDX: RefCell<usize> = const { RefCell::new(0) };
+}
+
+fn cur_hub() -> Option<Arc<AgentHub>> {
+    AGENT_HUB.with(|h| h.borrow().clone())
+}
+
+fn agent_start(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let code = vm
+        .str_bytes(vm.arg(a, 0))
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .unwrap_or_default();
+    if let Some(hub) = cur_hub() {
+        let hub2 = Arc::clone(&hub);
+        let h = thread::spawn(move || {
+            AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub2)));
+            AGENT_BC_IDX.with(|c| *c.borrow_mut() = 0);
+            let mut wvm = make_vm(&hub2.sources);
+            install_agent_js(&mut wvm);
+            ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
+            ql::js::rt::set_deadline_ms(2000);
+            if let Ok(ast) = js::source_with_mode(&mut wvm, &code, "agent.js", false) {
+                let ji_run = wvm.get_global(JS_INTERP.entry);
+                let _ = wvm.call(ji_run, &[ast]);
+            }
+            clear_limits();
+            AGENT_HUB.with(|c| *c.borrow_mut() = None);
+        });
+        if let Ok(mut list) = hub.handles.lock() {
+            list.push(h);
+        }
+    }
+    Ok(vm.ret(a, &[Value::NIL]))
+}
+
+fn agent_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let obj = vm.arg(a, 0);
+    let get_sab_id = vm.get_global("rawget");
+    let id_key = vm.string(b"[[SabId]]");
+    let len_key = vm.string(b"[[ByteLength]]");
+    let sab_id_v = vm.call(get_sab_id, &[obj, id_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
+    let len_v = vm.call(get_sab_id, &[obj, len_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
+    let sab_id = match Vm::number(sab_id_v) {
+        Some(ql::vm::N::I(n)) => n,
+        Some(ql::vm::N::F(f)) => f as i64,
+        None => 0,
+    };
+    let byte_len = match Vm::number(len_v) {
+        Some(ql::vm::N::I(n)) => n.max(0) as usize,
+        Some(ql::vm::N::F(f)) => f.max(0.0) as usize,
+        None => 0,
+    };
+    if sab_id > 0
+        && let Some(hub) = cur_hub()
+        && let Ok(mut bcs) = hub.broadcasts.lock()
+    {
+        bcs.push((sab_id, byte_len));
+        hub.bc_cv.notify_all();
+    }
+    Ok(vm.ret(a, &[Value::NIL]))
+}
+
+fn agent_receive_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let cb = vm.arg(a, 0);
+    let Some(hub) = cur_hub() else { return Ok(vm.ret(a, &[Value::NIL])); };
+    let idx = AGENT_BC_IDX.with(|c| *c.borrow());
+    let entry = {
+        let Ok(mut bcs) = hub.broadcasts.lock() else { return Ok(vm.ret(a, &[Value::NIL])); };
+        while bcs.len() <= idx && !hub.shutdown.load(Ordering::SeqCst) {
+            bcs = match hub.bc_cv.wait_timeout(bcs, Duration::from_millis(50)) {
+                Ok((g, _)) => g,
+                Err(e) => e.into_inner().0,
+            };
+        }
+        if bcs.len() > idx {
+            AGENT_BC_IDX.with(|c| *c.borrow_mut() = idx + 1);
+            Some(bcs[idx])
+        } else {
+            None
+        }
+    };
+    if let Some((sab_id, byte_len)) = entry {
+        let mk_sab = vm.get_global("es-ta-wrap-sab");
+        let sab = if mk_sab.is(TAG_FUNC) {
+            let id_v = vm.int(sab_id);
+            let bl_v = vm.int(byte_len as i64);
+            vm.call(mk_sab, &[id_v, bl_v]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL)
+        } else {
+            Value::NIL
+        };
+        let fn_call = vm.get_global("es-fn-call");
+        let args_fn = vm.get_global("es-args-1");
+        if fn_call.is(TAG_FUNC) && args_fn.is(TAG_FUNC) {
+            if let Ok(ar) = vm.call(args_fn, &[sab]) && let Some(&args1) = ar.first() {
+                let _ = vm.call(fn_call, &[cb, Value::NIL, args1]);
+            }
+        }
+    }
+    Ok(vm.ret(a, &[Value::NIL]))
+}
+
+fn agent_report(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let s = vm
+        .str_bytes(vm.arg(a, 0))
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .unwrap_or_default();
+    if let Some(hub) = cur_hub()
+        && let Ok(mut reps) = hub.reports.lock()
+    {
+        reps.push_back(s);
+    }
+    Ok(vm.ret(a, &[Value::NIL]))
+}
+
+fn agent_get_report(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let msg = cur_hub()
+        .and_then(|hub| hub.reports.lock().ok()?.pop_front());
+    let v = match msg {
+        Some(s) => vm.string(s.as_bytes()),
+        None => Value::NIL,
+    };
+    Ok(vm.ret(a, &[v]))
+}
+
+fn agent_sleep(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let ms = match Vm::number(vm.arg(a, 0)) {
+        Some(ql::vm::N::I(n)) => n.max(0) as u64,
+        Some(ql::vm::N::F(f)) => f.max(0.0).min(10_000.0) as u64,
+        None => 0,
+    };
+    thread::sleep(Duration::from_millis(ms));
+    Ok(vm.ret(a, &[Value::NIL]))
+}
+
+fn agent_monotonic_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let ms = cur_hub()
+        .map(|h| h.epoch.elapsed().as_secs_f64() * 1000.0)
+        .unwrap_or(0.0);
+    Ok(vm.ret(a, &[Value::float(ms)]))
+}
+
+fn install_agent_js(vm: &mut Vm) {
+    let es_r = vm.get_global("ES-R");
+    let rawget = vm.get_global("rawget");
+    let g_key = vm.string(b"global");
+    let Ok(gr) = vm.call(rawget, &[es_r, g_key]) else { return };
+    let Some(&global) = gr.first() else { return };
+    let es_obj_new = vm.get_global("es-obj-new");
+    let es_obj_set = vm.get_global("es-obj-set");
+    let Ok(r262) = vm.call(es_obj_new, &[]) else { return };
+    let Some(&host) = r262.first() else { return };
+    let Ok(rag) = vm.call(es_obj_new, &[]) else { return };
+    let Some(&agent) = rag.first() else { return };
+    let Ok(rtmo) = vm.call(es_obj_new, &[]) else { return };
+    let Some(&timeouts) = rtmo.first() else { return };
+
+    for (k, ms) in [(b"small".as_slice(), 200i64), (b"long".as_slice(), 1000), (b"huge".as_slice(), 10000)] {
+        let kv = vm.string(k);
+        let mv = vm.int(ms);
+        let _ = vm.call(es_obj_set, &[timeouts, kv, mv]);
+    }
+    let tk = vm.string(b"timeouts");
+    let _ = vm.call(es_obj_set, &[agent, tk, timeouts]);
+
+    // Install lightweight JS wrapper functions bound to our Rust host natives.
+    let agent_k = vm.string(b"agent");
+    let _ = vm.call(es_obj_set, &[host, agent_k, agent]);
+    let host_k = vm.string(b"$262");
+    let _ = vm.call(es_obj_set, &[global, host_k, host]);
+
+    // Wire native-backed methods via a tiny helper in es-agent-wrap if present, else direct.
+    let wrap = vm.get_global("es-ta-install-agent");
+    if wrap.is(TAG_FUNC) {
+        let _ = vm.call(wrap, &[agent, host]);
+    }
 }
 
 fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -193,6 +406,13 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
     ql::js::open(&mut vm);
     vm.register_native("js-mod-cur-path", mod_cur_path);
     vm.register_native("js-mod-load-ast", mod_load_ast);
+    vm.register_native("js-agent-start", agent_start);
+    vm.register_native("js-agent-broadcast", agent_broadcast);
+    vm.register_native("js-agent-recv", agent_receive_broadcast);
+    vm.register_native("js-agent-report", agent_report);
+    vm.register_native("js-agent-get-report", agent_get_report);
+    vm.register_native("js-agent-sleep", agent_sleep);
+    vm.register_native("js-agent-now", agent_monotonic_now);
     ql::js::load(&mut vm, sources).expect("load the JS sources");
     vm
 }
@@ -485,6 +705,7 @@ impl Stats {
 
 fn run_one(
     vm: &mut Vm,
+    js_sources: &Arc<Vec<(String, &'static str)>>,
     harness_dir: &Path,
     core_harness: &[Value],
     harness_cache: &mut FastMap<String, Result<String, String>>,
@@ -529,6 +750,9 @@ fn run_one(
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
+    let hub = AgentHub::new(Arc::clone(js_sources));
+    AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub)));
+    install_agent_js(vm);
     ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
     ql::js::rt::set_deadline_ms(timeout_ms);
 
@@ -566,6 +790,8 @@ fn run_one(
     })();
 
     clear_limits();
+    hub.shutdown_and_join();
+    AGENT_HUB.with(|c| *c.borrow_mut() = None);
     let async_done_ok = exec_res.is_ok() && meta.is_async && {
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
@@ -645,7 +871,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                     let (rel, path) = &tests[idx];
                     let top_dir = rel.split('/').next().unwrap_or("other").to_string();
                     let (ok, err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_one(&mut vm, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
+                        run_one(&mut vm, &js_sources, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
                     }))
                     .unwrap_or_else(|_| {
                         vm = make_vm(&js_sources);

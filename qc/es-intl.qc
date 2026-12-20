@@ -1632,7 +1632,8 @@
               (fn (t a)
                 (let ((x (intl-col-key (es-to-str (es-arg a 0)) sens usage col loc igp))
                       (y (intl-col-key (es-to-str (es-arg a 1)) sens usage col loc igp)))
-                  (cond ((< x y) -1) ((> x y) 1) (else 0)))) "" 2))))
+                  (let ((lx (js-str-to-lower x)) (ly (js-str-to-lower y)))
+                    (cond ((< lx ly) -1) ((> lx ly) 1) ((< x y) -1) ((> x y) 1) (else 0))))) "" 2))))
       (intl-def-resolved col-proto "Intl.Collator" col-pairs 7)
       (intl-def-svc intl "Collator" col-proto
         (fn (this args)

@@ -78,6 +78,12 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-re-exec-fast", super::re_fast_api::js_re_exec_fast),
     ("js-re-test-fast", super::re_fast_api::js_re_test_fast),
     ("js-re-replace-fast", super::re_fast_api::js_re_replace_fast),
+    ("js-sab-new", super::sab::js_sab_new),
+    ("js-sab-load", super::sab::js_sab_load),
+    ("js-sab-store", super::sab::js_sab_store),
+    ("js-sab-rmw", super::sab::js_sab_rmw),
+    ("js-sab-wait", super::sab::js_sab_wait),
+    ("js-sab-notify", super::sab::js_sab_notify),
     ("js-weak-table", js_weak_table),
 ];
 

@@ -2648,12 +2648,22 @@
                                  (js-math-log1p (+ ax (/ sq (+ 1.0 (ES-MATH-SQRT (+ 1.0 sq))))))))
                               ((> ax 1e150) (+ (ES-MATH-LOG ax) 0.6931471805599453))
                               (else (ES-MATH-LOG (+ ax (ES-MATH-SQRT (+ (* ax ax) 1.0))))))))))))
-      (es-def-math-unary M "acosh" (fn (x) (cond ((or (es-nan? x) (< x 1.0)) ES-NAN) ((= x ES-INF) ES-INF) (else (ES-MATH-LOG (+ x (ES-MATH-SQRT (- (* x x) 1.0))))))))
+      (es-def-math-unary M "acosh"
+        (fn (x)
+          (cond ((or (es-nan? x) (< x 1.0)) ES-NAN)
+                ((= x ES-INF) ES-INF)
+                ((< x 2.0)
+                 (let ((t (- x 1.0)))
+                   (js-math-log1p (+ t (ES-MATH-SQRT (* t (+ x 1.0)))))))
+                ((> x 1e150) (+ (ES-MATH-LOG x) 0.6931471805599453))
+                (else (ES-MATH-LOG (+ x (ES-MATH-SQRT (- (* x x) 1.0))))))))
       (es-def-math-unary M "atanh"
         (fn (x)
           (cond ((or (es-nan? x) (< x -1.0) (> x 1.0)) ES-NAN)
                 ((= x 1.0) ES-INF) ((= x -1.0) ES-NEG-INF) ((= x 0) x)
-                (else (* 0.5 (js-math-log1p (/ (* 2.0 x) (- 1.0 x))))))))
+                (else
+                 (let ((ax (ES-MATH-ABS x)) (s (if (< x 0) -1.0 1.0)))
+                   (* s (* 0.5 (js-math-log1p (/ (* 2.0 ax) (- 1.0 ax))))))))))
       (es-def-method M "hypot" (fn (this args) (es-math-hypot args 0 (es-arg-len args) (es-arr-new) 0.0 #f #f)) 2)
       (es-def-method M "clz32" (fn (this args) (es-math-clz32 (es-to-uint32 (es-arg args 0)))) 1)
       (es-def-method M "sumPrecise"
@@ -3284,13 +3294,15 @@
         (else
          (let ((neg (< x 0)) (ax (ES-MATH-ABS x)))
            (cond ((> ax 3.4028235677973366e38) (if neg ES-NEG-INF ES-INF))
-                 ((< ax 1.401298464324817e-45) (if neg (* 0.0 -1.0) 0.0))
+                 ((<= ax 7.006492321624085e-46) (if neg (* 0.0 -1.0) 0.0))
                  (else
                   (let ((e (ES-MATH-FLOOR (ES-MATH-LOG ax 2.0))))
                     (let ((eff-e (if (< e -126) -126 e)))
                       (let ((scale (^ 2.0 (- 23 eff-e))))
                         (let ((r (/ (es-round-even (* ax scale)) scale)))
-                          (if neg (- r) r)))))))))))
+                          (if (> r 3.4028234663852886e38)
+                              (if neg ES-NEG-INF ES-INF)
+                              (if neg (- r) r))))))))))))
 
 (define (es-math-hypot-sum vals i n mx sum)
   (js-tick)
