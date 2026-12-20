@@ -119,12 +119,6 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data compiled by the QuenchCode compiler: the chunk's prototype.
-pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
-    let src = text(vm, program);
-    boot::bootstrap(vm, src.as_bytes(), name)
-}
-
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
