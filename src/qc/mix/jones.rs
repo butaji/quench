@@ -560,12 +560,31 @@ fn js_lexical_addresses_preserve_scope_and_captures() {
 }
 
 #[law]
+fn js_catch_addresses_preserve_completion_and_scope() {
+    check_js_projections(&[
+        ("function f(x){let g;try{let x=6;throw x;}catch(x){let y=2;g=()=>x+y;}finally{x++;}return g()+':'+x;}f(3);", "8:4"),
+        ("function f(k){try{throw {n:4};}catch({[k]:x,y=x+1}){let z=3;return ()=>x+y+z;}}f('n')();", "12"),
+        ("let r;try{try{throw {};}catch({a=b,b=1}){r=a;}}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("function f(x){try{throw 2;}catch{let y=x+1;return y;}finally{x=0;}}f(7);", "8"),
+        ("function f(x){try{return x;}finally{let y=x+1;return y;}}f(2);", "3"),
+        ("function f(x){try{throw 1;}catch(x){return ()=>++x;}finally{x=9;}}let g=f(3);g()+':'+g();", "2:3"),
+        ("let s=0;for(let i=0;i<4;i++){try{if(i===1)continue;if(i===3)break;throw i;}catch(e){s+=e;}finally{s+=10;}}s;", "42"),
+        ("function* g(){try{yield 1;}catch({a,b=a+2}){yield a+b;}finally{yield 9;}}let t=g();t.next();t.throw({a:3}).value+':'+t.next().value;", "8:9"),
+        ("function f(a){try{throw 2;}catch(e){var b=e;return a+b;}}f(5);", "7"),
+    ]);
+}
+
+#[law]
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
         "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
         "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
+        "try{throw 42;}catch(e){e+1;}",
+        "function f(x){try{if(x<0)throw 'neg';return 'ok';}catch(e){return e;}}f(-1)+f(1);",
+        "let o={};for(let i=0;i<3;i++){o[i]=i*i;}o[2]+o[1];",
+        "class A{['k']=5;}new A().k;",
     ] {
         let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
         let dispatch = residual_dispatch(&names, "js", &code).unwrap();
@@ -894,6 +913,10 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let o=Object.freeze({k:2});o.k=3;o.k++;", "2"),
+        ("'use strict';let o=Object.freeze({k:2}),r;try{o.k++;}catch(e){r=e.name;}r;", "TypeError"),
+        ("let n=0,s=Symbol(),k={[Symbol.toPrimitive](){n++;return s;}};class C{[k]=3;}new C()[s]+':'+n;", "3:1"),
+        ("let o={[null]:1,[undefined]:2,[true]:3,[-0]:4};o.null+o.undefined+o.true+o[0];", "10"),
         ("let n=0,o=null; o?.[++n]; o?.[++n](); n;", "0"),
         ("let n=0,o={v:3,m(){return this.v;}}; o[(++n,'m')]()+':'+o.m()+':'+n;", "3:3:1"),
         ("let n=0;class C{[++n](){return 4;} #x=3;read(){return this.#x;}} let c=new C();c[1]()+':'+c.read()+':'+n;", "4:3:1"),
