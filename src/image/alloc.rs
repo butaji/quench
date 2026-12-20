@@ -1,6 +1,12 @@
 //! The global allocator. While an image is built, and in a runtime that carries one, allocations
 //! come from the image's arena (`arena`), whose state is in the image header; otherwise, and when
 //! the arena's range is exhausted, from the system allocator.
+//!
+//! ```compile_fail
+//! use ql::image::alloc::ImageAlloc;
+//! let alloc = ImageAlloc::new();
+//! alloc.serve(1usize as *mut ql::image::arena::Arena);
+//! ```
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -38,7 +44,7 @@ impl ImageAlloc {
 
     /// Serves later allocations from `arena` (null: from the system). Blocks of the image range
     /// freed while none is served are kept.
-    pub fn serve(&self, arena: *mut Arena) {
+    pub(crate) fn serve(&self, arena: *mut Arena) {
         self.arena.store(arena, Ordering::Relaxed);
     }
 

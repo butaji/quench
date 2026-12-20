@@ -44,7 +44,8 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
     let t2 = Instant::now();
-    let proto = js::compile_fast(&mut vm, ast)?;
+    // SAFETY: `ast` came from `js::source` in this VM immediately above.
+    let proto = unsafe { js::compile_fast_unchecked(&mut vm, ast)? };
     let f = vm.load(Box::new(proto));
     let exec = vm.call(f, &[global]);
     let t3 = Instant::now();

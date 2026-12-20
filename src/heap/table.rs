@@ -266,13 +266,13 @@ impl Table {
     }
     /// The dependents (empty when unwatched).
     #[inline]
-    pub fn watchers(&self) -> &[Dep] {
+    pub(crate) fn watchers(&self) -> &[Dep] {
         // SAFETY: a watcher list is a live box of this table's.
         if self.watched() { unsafe { &*self.watchers } } else { &[] }
     }
     /// Invalidates what relies on this table's string keys or metatable.
     #[inline]
-    pub fn touch(&mut self, shapes: &mut Shapes) {
+    pub(crate) fn touch(&mut self, shapes: &mut Shapes) {
         if self.watched() {
             self.take_watchers().into_iter().for_each(|d| d.invalidate(shapes));
         }
@@ -298,18 +298,18 @@ impl Table {
     /// Tells a dead table's cache sites; its rebinds stay (their targets may be dead too, and a
     /// dead holder is never written again).
     #[inline]
-    pub fn die(&mut self, _shapes: &mut Shapes) {
+    pub(crate) fn die(&mut self, _shapes: &mut Shapes) {
         self.take_watchers().into_iter().for_each(Dep::invalidate_site);
     }
     /// Drops the dependents that point into the code of prototypes being freed (`dead`: sorted
     /// address ranges, see `Dep::in_code`): their cells never run again.
-    pub fn forget_code(&mut self, dead: &[(usize, usize)]) {
+    pub(crate) fn forget_code(&mut self, dead: &[(usize, usize)]) {
         if self.watched() {
             // SAFETY: a watcher list is a live box of this table's.
             unsafe { (*self.watchers).retain(|d| !d.in_code(dead)) };
         }
     }
-    pub fn watch(&mut self, d: Dep) {
+    pub(crate) fn watch(&mut self, d: Dep) {
         if !self.watched() {
             self.watchers = Box::into_raw(Box::default());
         }

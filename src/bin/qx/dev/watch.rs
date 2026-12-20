@@ -84,18 +84,27 @@ fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     let base = root();
     let rel = |p: &PathBuf| p.strip_prefix(base).unwrap_or(p).to_string_lossy().into_owned();
     let (mut changes, mut removed) = (Vec::new(), Vec::new());
-    let mut previous = old.iter().peekable();
-    for (path, modified) in new {
-        while let Some((gone, _)) = previous.next_if(|(p, _)| p < path) {
-            removed.push(rel(gone));
-        }
-        let prior = previous.next_if(|(p, _)| p == path);
-        if prior.is_none_or(|(_, time)| time != modified) {
-            changes.push(rel(path));
+    let (mut old_at, mut new_at) = (0, 0);
+    while old_at < old.len() && new_at < new.len() {
+        let (old_path, old_time) = &old[old_at];
+        let (new_path, new_time) = &new[new_at];
+        if old_path == new_path {
+            if old_time != new_time {
+                changes.push(rel(new_path));
+            }
+            old_at += 1;
+            new_at += 1;
+        } else if old_path < new_path {
+            removed.push(rel(old_path));
+            old_at += 1;
+        } else {
+            changes.push(rel(new_path));
+            new_at += 1;
         }
     }
+    changes.extend(new[new_at..].iter().map(|(path, _)| rel(path)));
+    removed.extend(old[old_at..].iter().map(|(path, _)| rel(path)));
     changes.extend(removed);
-    changes.extend(previous.map(|(path, _)| rel(path)));
     changes
 }
 
@@ -143,6 +152,13 @@ mod tests {
         let old = snapshot(&[("a.lua", 1), ("c.lua", 3), ("e.lua", 5), ("g.lua", 7)]);
         let new = snapshot(&[("b.lua", 2), ("c.lua", 4), ("d.lua", 4), ("f.lua", 6)]);
         assert_eq!(changed(&old, &new), paths(&["b.lua", "c.lua", "d.lua", "f.lua", "a.lua", "e.lua", "g.lua"]));
+    }
+
+    #[test]
+    fn modified_and_added_paths_precede_removed_paths() {
+        let old = snapshot(&[("a.lua", 1), ("b.lua", 2), ("c.lua", 3)]);
+        let new = snapshot(&[("a.lua", 1), ("b.lua", 4), ("d.lua", 4)]);
+        assert_eq!(changed(&old, &new), paths(&["b.lua", "d.lua", "c.lua"]));
     }
 }
 

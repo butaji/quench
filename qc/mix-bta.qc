@@ -27,7 +27,6 @@
 ; The cause graph: REASON["variant/slot"] = (kind, the key of the slot it comes from or nil, the root
 ; term's text, the function the root is in). Recorded at the transition only (first reason).
 (define REASON nil)
-(define BT-NODES nil)
 (define BT-ROOTS "")
 
 ; A raise makes slot dynamic for reason `kind` at term t, which lives in src (fi, or the caller for
@@ -816,16 +815,19 @@
 ; the argument term as text), or "function.param <- (its body)" when no call passes it dynamic (a
 ; set! under dynamic control, a cell, an escape). BT-VIOLATIONS lists them in analysis order, one per
 ; function, parameter, caller and argument: the first variant's line stands for the rest.
-(define BT-VIOLATIONS nil)
-(define BT-SEEN nil)
-(define BT-HIT nil)
+(define BT-VIOLATIONS "")
 
-; Records a violation: `key` names it across variants, `line` shows its first variant.
-(define (bt-note key line node)
-  (if (not (get BT-SEEN key))
-      (do (put! BT-SEEN key #t)
-          (push BT-VIOLATIONS line)
-          (push BT-NODES node))))
+; A report carries the deduplication keys, parameters hit by calls, and
+; the two rendered columns. Record a hit even if another variant already
+; supplied the displayed line, so it cannot later become a body violation.
+(define (bt-note report key line node)
+  (if (get (get report 1) key) report
+      (list (assoc (get report 1) key #t) (get report 2)
+            (.. (get report 3) line "\n")
+            (.. (get report 4) (bt-root-line (bt-root node))))))
+
+(define (bt-call-note report key line node)
+  (bt-note (assoc report 2 (assoc (get report 2) node #t)) key line node))
 
 (define (bt-declared-s? g k)
   (let ((sig (get SIGS (get g "base"))))
@@ -850,76 +852,82 @@
 
 ; A call's arguments that make its callee's declared-S parameter dynamic: a dynamic argument, or
 ; (in a memoized call) one that is not bounded and so is generalized.
-(define (bt-call e fi)
-  (let ((h (get SITE e)) (k 1))
-    (while (<= k (get h "nparams"))
-      (if (and (bt-declared-s? h k) (dyn? h k))
-          (let ((a (get e (+ k 2))))
-            (if (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi))))
-                (do (put! BT-HIT (.. (get h "name") "#" k) #t)
-                    (bt-note (.. (get h "base") "." (get (get h "params") (+ k 1)) " <- " (get fi "base") ": " (bt-show a 2))
-                             (.. (get h "name") "." (get (get h "params") (+ k 1)) " <- " (get fi "name") ": " (bt-show a 2))
-                             (.. (get h "name") "/" k))))))
-      (set! k (+ k 1)))))
+(define (bt-call e fi h k report)
+  (if (> k (get h "nparams")) report
+      (let ((a (get e (+ k 2))))
+        (bt-call e fi h (+ k 1)
+          (if (and (bt-declared-s? h k) (dyn? h k)
+                   (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi)))))
+              (let ((suffix (.. "." (get (get h "params") (+ k 1)) " <- ")) (arg (.. ": " (bt-show a 2))))
+                (bt-call-note report (.. (get h "base") suffix (get fi "base") arg)
+                              (.. (get h "name") suffix (get fi "name") arg)
+                              (.. (get h "name") "/" k)))
+              report)))))
 
-(define (bt-calls e fi)
-  (if (pair? e)
-      (do (if (and (= (get e 1) "call") (get SITE e)) (bt-call e fi))
-          (if (not (= (get e 1) "const"))
-              (let ((i 2))
-                (while (<= i (len e))
-                  (bt-calls (get e i) fi)
-                  (set! i (+ i 1))))))))
+(define (bt-calls e fi report)
+  (if (or (not (pair? e)) (= (get e 1) "const")) report
+      (bt-children e fi 2
+        (if (and (= (get e 1) "call") (get SITE e))
+            (bt-call e fi (get SITE e) 1 report) report))))
 
-(define (bt-body g entry)
-  (let ((k 1))
-    (while (<= k (get g "nparams"))
-      (if (and (bt-declared-s? g k) (dyn? g k) (not (get BT-HIT (.. (get g "name") "#" k))))
-          (let ((cause (if (= g entry) "(the division)" "(its body)")))
-            (bt-note (.. (get g "base") "." (get (get g "params") (+ k 1)) " <- " cause)
-                     (.. (get g "name") "." (get (get g "params") (+ k 1)) " <- " cause)
-                     (.. (get g "name") "/" k))))
-      (set! k (+ k 1)))))
+(define (bt-children e fi i report)
+  (if (> i (len e)) report
+      (bt-children e fi (+ i 1) (bt-calls (get e i) fi report))))
 
-; A declaration names a function of the program, with one S or D per parameter.
-(define (bt-sig-shape sig)
-  (let ((f (get FNS (get sig 1))) (k 2))
-    ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
-    (if (not (same-point? sig (get SIGS (get sig 1))))
-        (let ((m (.. "BT-SIGS: conflicting declarations for " (get sig 1)))) (bt-note m m "")))
-    (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m "")))
-          ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
-           (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
-             (bt-note m m ""))))
-    (while (<= k (len sig))
-      (if (not (or (= (get sig k) "S") (= (get sig k) "D")))
-          (let ((m (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))) (bt-note m m "")))
-      (set! k (+ k 1)))))
+(define (bt-body g entry k report)
+  (if (> k (get g "nparams")) report
+      (bt-body g entry (+ k 1)
+        (if (and (bt-declared-s? g k) (dyn? g k) (not (get (get report 2) (.. (get g "name") "/" k))))
+            (let ((suffix (.. "." (get (get g "params") (+ k 1)) " <- " (if (= g entry) "(the division)" "(its body)"))))
+              (bt-note report (.. (get g "base") suffix) (.. (get g "name") suffix) (.. (get g "name") "/" k)))
+            report))))
+
+(define (bt-sig-error report message)
+  (bt-note report message message ""))
+
+; Lookup uses the final row, so a conflicting earlier declaration must be reported.
+(define (bt-sig-shape sig report)
+  (let ((name (get sig 1)) (f (get FNS name))
+        (checked (if (same-point? sig (get SIGS name)) report
+                     (bt-sig-error report (.. "BT-SIGS: conflicting declarations for " name)))))
+    (bt-sig-entries sig 2
+      (cond ((not f) (bt-sig-error checked (.. "BT-SIGS: no function " name)))
+            ((not (= (len sig) (len (get f "params"))))
+             (bt-sig-error checked (.. "BT-SIGS: " name " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
+            (else checked)))))
+
+(define (bt-sig-entries sig k report)
+  (if (> k (len sig)) report
+      (bt-sig-entries sig (+ k 1)
+        (if (or (= (get sig k) "S") (= (get sig k) "D")) report
+            (bt-sig-error report (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))))))
+
+(define (bt-signatures i report)
+  (if (> i (len SIG-LIST)) report
+      (bt-signatures (+ i 1) (bt-sig-shape (get SIG-LIST i) report))))
+
+; Finish every caller before attributing unmatched parameters to their bodies.
+(define (bt-functions i entry report)
+  (if (> i (len LIVE)) report
+      (let ((g (get FNS (get LIVE i))))
+        (bt-functions (+ i 1) entry
+          (if entry (bt-body g entry 1 report) (bt-calls (get g "core") g report))))))
 
 (define (bt-check entry)
-  (set! BT-VIOLATIONS (list))
-  (set! BT-SEEN (table))
-  (set! BT-HIT (table))
-  (set! BT-NODES (list))
-  (each-fn LIVE (fn (g) (bt-calls (get g "core") g)))
-  (each-fn LIVE (fn (g) (bt-body g entry)))
-  (let ((i 1))
-    (while (<= i (len SIG-LIST))
-      (bt-sig-shape (get SIG-LIST i))
-      (set! i (+ i 1))))
-  (set! BT-ROOTS (bt-roots-text)))
+  (let ((calls (bt-functions 1 nil (list (list) (list) "" "")))
+        (report (bt-signatures 1 (bt-functions 1 entry calls))))
+    (set! BT-VIOLATIONS (get report 3))
+    (set! BT-ROOTS (get report 4))))
 
-; The root of a violation at node (variant/slot): follows the edges of its reason to a slot with
-; no dynamic source, or a cycle. A declaration violation has no node.
 (define (bt-root node)
-  (let ((seen (table)) (r (if (= node "") nil (get REASON node))))
-    (while (and r (get r 2) (not (get seen (get r 2))))
-      (put! seen (get r 2) #t)
-      (set! r (get REASON (get r 2))))
-    (cond ((= node "") (list "signature" nil "" "BT-SIGS"))
-          ((not r) (list "unknown" nil "" node))
-          ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
-          (else r))))
+  (if (= node "") (list "signature" nil "" "BT-SIGS")
+      (bt-follow node (get REASON node) (list))))
+
+(define (bt-follow node r seen)
+  (cond ((not r) (list "unknown" nil "" node))
+        ((not (get r 2)) r)
+        ((get seen (get r 2)) (list "cycle" nil (get r 3) (get r 4)))
+        (else (bt-follow node (get REASON (get r 2)) (assoc seen (get r 2) #t)))))
 
 ; Only direct eval consumes its argument as program text. Reading an ordinary
 ; argument (including a property key) must not exempt its downstream uses.
@@ -930,21 +938,10 @@
 
 ; One line per violation: its root's function, reason, term and class: "text" (dynamic program
 ; text, legitimately dynamic) or "static" (the law counts these: they must reach 0).
-(define (bt-roots-text)
-  (let ((s "") (i 1))
-    (while (<= i (len BT-NODES))
-      (let ((r (bt-root (get BT-NODES i))))
-        (set! s (.. s (get r 4) "\t" (get r 1) "\t" (get r 3) "\t" (if (bt-text-root? r) "text" "static") "\n")))
-      (set! i (+ i 1)))
-    s))
+(define (bt-root-line r)
+  (.. (get r 4) "\t" (get r 1) "\t" (get r 3) "\t" (if (bt-text-root? r) "text" "static") "\n"))
 
-; The violations as text, one a line (what the laws print).
-(define (bt-violations-text)
-  (let ((s "") (i 1))
-    (while (<= i (len BT-VIOLATIONS))
-      (set! s (.. s (get BT-VIOLATIONS i) "\n"))
-      (set! i (+ i 1)))
-    s))
+(define (bt-violations-text) BT-VIOLATIONS)
 
 ; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
 ; each dynamic parameter): (entry record, memoized records).

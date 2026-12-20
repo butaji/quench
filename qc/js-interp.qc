@@ -18,7 +18,7 @@
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary"
-    "ic-ev" "ic-body" "ic-mut?" "ji-member?"
+    "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-loop-env" "ji-push-cont-labels" "ji-param-layout"
@@ -96,11 +96,11 @@
   ("ji-init-params" S S D S)
   ("ji-init-params-amap" S S D S D D D)
   ("ji-assign-target" S D S)
+  ("ji-exclude-key" S D D)
   ("ji-unary" S S S)
   ("ic-ev" S S)
   ("ic-body" S S)
   ("ic-mut?" S S)
-  ("ji-member?" S S)
   ("ic-lookup" S S)
   ("ic-has?" S S)
   ("ic-vals" S S S)
@@ -137,11 +137,6 @@
     (let ((ipc (cell #f JI-IN-PARAM #t)))
       (ji-hoist body 1 (list JI-IN-PARAM ipc env) ret #t)))))
 (define (ic-mut? name env) #t)
-(define (ji-member? name names)
-  (cond ((not names) #f)
-        ((= (get names 1) name) #t)
-        (else (ji-member? name (get names 2)))))
-
 (define JI-MUTS "%js-muts")
 (define JI-THIS "%js-this")
 (define JI-GEN "%js-gen")
@@ -2118,14 +2113,19 @@
                             (fail res)))))))
         (ji-assign-arr-iter elems (+ i 1) rest rec env is-target))))
 
+; Rest exclusions are runtime property keys, including symbols. Store the
+; converted keys once and skip building a set when there is no rest binding.
+(define (ji-exclude-key rest excluded key)
+  (if rest (assoc (or excluded (table)) key #t) nil))
+
 (define (ji-copy-data-props-loop out src excluded ks i n)
   (if (< i n)
       (do (js-tick)
           (let ((k (es-arg ks i)))
-            (if (not (ji-member? k excluded))
+            (if (not (and excluded (get excluded k)))
                 (let ((d (es-get-own-desc src k)))
                   (if (and (not (= d nil)) (not (= (rawget d "enumerable") #f)))
-                      (es-obj-set out k (es-obj-get src k))))))
+                      (es-def-enum out k (es-obj-get src k))))))
           (ji-copy-data-props-loop out src excluded ks (+ i 1) n))))
 
 (define (ji-copy-data-props out src excluded)
@@ -2145,7 +2145,7 @@
       (let ((p (get props i)))
         (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2)))))
           (ji-init-pat (get p 3) (es-obj-get obj key) env)
-          (ji-init-obj-pat props (+ i 1) rest obj env (list key excluded))))))
+          (ji-init-obj-pat props (+ i 1) rest obj env (ji-exclude-key rest excluded key))))))
 
 (define (ji-assign-pat pat val env)
   (cond ((= (kind pat) "string") (ji-assign-name pat val env))
@@ -2181,7 +2181,7 @@
                         (let ((c (ic-lookup env id)))
                           (if c (ji-assign-cell c id v env) (ji-set-global id v))))))
                 (ji-assign-pat tgt (es-obj-get obj key) env)))
-          (ji-assign-obj-pat props (+ i 1) rest obj env (list key excluded))))))
+          (ji-assign-obj-pat props (+ i 1) rest obj env (ji-exclude-key rest excluded key))))))
 
 ; ---- expressions ----
 
@@ -2542,7 +2542,7 @@
                     (let ((raw-v (es-obj-get obj key)))
                       (let ((v (if (and (es-undef? raw-v) eff-init) (ji-expr eff-init env) raw-v)))
                         (ji-member-set tobj tkey (get inner-t 4) v env)
-                        (ji-assign-obj-t props (+ i 1) rest obj env (list key excluded)))))
+                        (ji-assign-obj-t props (+ i 1) rest obj env (ji-exclude-key rest excluded key)))))
                   (let ((raw-v (es-obj-get obj key)))
                     (let ((v (if (and (es-undef? raw-v) init)
                                  (let ((dv (ji-expr init env)))
@@ -2550,7 +2550,7 @@
                                    dv)
                                  raw-v)))
                       (ji-assign-target raw-t v env)
-                      (ji-assign-obj-t props (+ i 1) rest obj env (list key excluded)))))))))))
+                      (ji-assign-obj-t props (+ i 1) rest obj env (ji-exclude-key rest excluded key)))))))))))
 
 (define (ji-logical-op? op) (or (= op "&&=") (= op "||=") (= op "??=")))
 (define (ji-logical-keep? op old)

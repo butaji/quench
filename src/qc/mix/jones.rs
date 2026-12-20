@@ -211,6 +211,30 @@ fn conflicting_binding_time_declarations_are_reported() {
     assert!(lines.iter().any(|s| s.contains("conflicting declarations for identity")), "{lines:?}");
 }
 
+/// Signature errors have no source node. They still need one root per
+/// diagnostic and must disappear on the next analysis in the same VM.
+#[law]
+fn binding_report_is_local_to_one_analysis() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    for (declarations, expected) in [
+        (r#"(("missing" S) ("identity" S X))"#, &[
+            "BT-SIGS: no function missing",
+            "BT-SIGS: identity declares 2 parameters, has 1",
+            "BT-SIGS: identity entry 2 is not S or D",
+        ][..]),
+        (r#"(("identity" S))"#, &[][..]),
+    ] {
+        let source = format!("(define BT-SIGS '{declarations}) (define (identity x) x)");
+        let prog = data(&mut vm, &source).unwrap();
+        vm.root_forever(prog);
+        let svals = list(&mut vm, &[Value::int(1)]);
+        let lines = bt_violation_lines(&mut vm, prog, "identity", svals, "test").unwrap();
+        assert_eq!(lines, expected);
+        let roots = vm.get_global("BT-ROOTS");
+        assert_eq!(vm.str_bytes(roots).unwrap(), b"BT-SIGS\tsignature\t\tstatic\n".repeat(expected.len()));
+    }
+}
+
 /// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
 /// function, reason, term and class). Returns the static-path count (class "static": not rooted in
 /// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
@@ -461,6 +485,17 @@ fn js_generator_scopes() {
         ("function* g(){let i=0; while(i<2){let n=++i; yield ()=>n;}} let a=[...g()]; a[0]()+':'+a[1]();", "1:2"),
         ("function* g(){let f=()=>x; const x=yield 1; return f();} let a=g(),b=g(); a.next(); b.next(); a.next(4).value+b.next(5).value;", "9"),
         ("function* g(){for(let i of [1,2]){let n=yield i; yield n+i;}} let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "5:2"),
+    ]);
+}
+
+#[law]
+fn js_runtime_property_keys() {
+    check_js_projections(&[
+        ("let s=Symbol('k'), t=Symbol('k'); let {[s]:a,...r}={[s]:1,[t]:2}; a+':'+(s in r)+':'+r[t];", "1:false:2"),
+        ("let i=0, x, r; ({[++i]:x,...r}={1:4,2:7}); i+':'+x+':'+(1 in r)+':'+r[2];", "1:4:false:7"),
+        ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),
+        ("let n=0; const o={set x(v){n++;}, ...{x:3}}; n+':'+o.x;", "0:3"),
+        ("let o={...{['__proto__']:4}}; Object.hasOwn(o,'__proto__')+':'+o.__proto__;", "true:4"),
     ]);
 }
 

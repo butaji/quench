@@ -151,13 +151,28 @@ pub fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
 
 /// Applies mix to `src`'s `entry`, with `division` (#t dynamic) and `svals`, using residual prefix.
 /// The returned value is not rooted; the caller chooses its lifetime.
-pub fn specialize(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[Value], prefix: &str) -> Result<Value, String> {
+pub(crate) fn specialize(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[Value], prefix: &str) -> Result<Value, String> {
     let prog = data(vm, src)?;
     let entry = vm.string(entry.as_bytes());
     let division = bools(vm, division);
     let svals = list(vm, svals);
     let prefix = vm.string(prefix.as_bytes());
     call(vm, "mix", &[prog, entry, division, svals, prefix])
+}
+
+/// Applies mix using raw static Values.
+///
+/// # Safety
+/// Every heap pointer in `svals` must be live and owned by `vm`, and must remain reachable from a
+/// root for as long as this call may collect.
+///
+/// ```compile_fail
+/// use ql::{Vm, qc::mix::project};
+/// let mut vm = Vm::new();
+/// let _ = project::specialize(&mut vm, "", "", &[], &[], "");
+/// ```
+pub unsafe fn specialize_unchecked(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[Value], prefix: &str) -> Result<Value, String> {
+    specialize(vm, src, entry, division, svals, prefix)
 }
 
 // The helpers below root each value they make in the caller's scope `r`: a value they return is
