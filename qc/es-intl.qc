@@ -1147,7 +1147,7 @@
   (let ((zz (+ z 719468)))
     (let ((era (ES-MATH-FLOOR (/ zz 146097))))
       (let ((doe (- zz (* era 146097))))
-        (let ((yoe (ES-MATH-FLOOR (/ (+ (- (+ doe (- 0 (ES-MATH-FLOOR (/ doe 1460)))) (- 0 (ES-MATH-FLOOR (/ doe 36524)))) (ES-MATH-FLOOR (/ doe 146096))) 365))))
+        (let ((yoe (ES-MATH-FLOOR (/ (- (+ (- doe (ES-MATH-FLOOR (/ doe 1460))) (ES-MATH-FLOOR (/ doe 36524))) (ES-MATH-FLOOR (/ doe 146096))) 365))))
           (let ((y (+ yoe (* era 400)))
                 (doy (- doe (+ (- (* 365 yoe) (ES-MATH-FLOOR (/ yoe 100))) (ES-MATH-FLOOR (/ yoe 4))))))
             (let ((mp (ES-MATH-FLOOR (/ (+ (* 5 doy) 2) 153))))

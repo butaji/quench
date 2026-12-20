@@ -3060,7 +3060,7 @@
       env
       (let ((p (get params i)))
         (cond ((= (kind p) "string")
-               (let ((pc (cell ES-UNDEF p #t)))
+               (let ((pc (cell JI-TDZ p #t)))
                  (ji-params-env params (+ i 1) (list p pc env))))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
                (ji-lex-pat (get p 2) env))

@@ -673,7 +673,14 @@
               (es-ta-require (not (es-ta-is-immutable? (rawget inst "[[ViewedArrayBuffer]]"))) "Species constructor returned immutable buffer view")
               (es-ta-require (>= (es-ta-get-len inst) len) "Species constructor returned too small TypedArray") inst))))))
 
-(define (es-ta-drain-iter it) (es-drain-iter it (es-arr-new) 0))
+(define (es-ta-drain-loop it next out guard)
+  (js-tick)
+  (if (> guard 100000) (es-throw-range-error "iterator limit exceeded")
+      (let ((step (es-fn-call next it (es-args-0))))
+        (if (es-to-bool (es-obj-get step "done")) out
+            (do (es-arr-push out (es-obj-get step "value")) (es-ta-drain-loop it next out (+ guard 1)))))))
+
+(define (es-ta-drain-iter it) (es-ta-drain-loop it (es-obj-get it "next") (es-arr-new) 0))
 
 (define (es-ta-init-from-src o ab-proto name bpe src n)
   (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)

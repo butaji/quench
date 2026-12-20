@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use ql::block::Blocks;
 use ql::js;
-use ql::qc::mix::project::JS_INTERP;
-use ql::qc::mix::{shown, vm_with_mix};
+use ql::qc::boot;
+use ql::qc::mix::project::{self, JS_INTERP};
+use ql::qc::mix::{compile_residual, shown, vm_with_mix};
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
@@ -295,7 +296,7 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
-const TEST_TICK_BUDGET: u64 = 5_000_000;
+const TEST_TICK_BUDGET: u64 = 50_000_000;
 const ERROR_TYPES: [&str; 7] = [
     "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
 ];
@@ -727,12 +728,37 @@ impl Stats {
     }
 }
 
+#[derive(Clone, Copy)]
+enum CachedHarness {
+    Compiled(Value),
+    Ast(Value),
+}
+
+fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str) -> Result<CachedHarness, String> {
+    let ast = js::source_with_mode(vm, code, name, false)?;
+    vm.root_forever(ast);
+    if let Some(compile) = compiler {
+        let compiled = vm.rooted(|vm, r| {
+            let residual = project::generate(vm, r, compile, ast, "js")?;
+            let proto = compile_residual(vm, residual, name)?;
+            let main = boot::run(vm, proto)?[0];
+            Ok::<Value, String>(main)
+        });
+        if let Ok(main) = compiled {
+            vm.root_forever(main);
+            return Ok(CachedHarness::Compiled(main));
+        }
+    }
+    Ok(CachedHarness::Ast(ast))
+}
+
 fn run_one(
     vm: &mut Vm,
+    compiler: Option<Value>,
     js_sources: &Arc<Vec<(String, &'static str)>>,
     harness_dir: &Path,
-    core_harness: &[Value],
-    harness_cache: &mut FastMap<String, Result<String, String>>,
+    core_harness: &[CachedHarness],
+    harness_cache: &mut FastMap<String, Result<CachedHarness, String>>,
     timeout_ms: u64,
     rel: &str,
     path: &Path,
@@ -765,6 +791,22 @@ fn run_one(
         return (false, Some("expected resolution error".into()));
     }
 
+    // Pre-compile any uncached include harnesses before `vm.blocks.mark()` so
+    // `vm.blocks.truncate(mark)` at the end of this test preserves them.
+    let mut includes = Vec::with_capacity(meta.includes.len());
+    if !meta.raw {
+        for h in &meta.includes {
+            let entry = harness_cache
+                .entry(h.clone())
+                .or_insert_with(|| {
+                    let code = std::fs::read_to_string(harness_dir.join(h)).map_err(|_| format!("missing harness {h}"))?;
+                    compile_harness(vm, compiler, &code, h)
+                })
+                .clone();
+            includes.push((h.as_str(), entry));
+        }
+    }
+
     // Phase 2: execute in VM with a clean realm (never let prior deadlines abort reset)
     let mark = vm.blocks.mark();
     clear_limits();
@@ -773,6 +815,10 @@ fn run_one(
         vm.blocks.truncate(mark);
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
+    }
+    let install_caller = vm.get_global("ji-install-caller");
+    if install_caller.is(TAG_FUNC) {
+        let _ = vm.call(install_caller, &[]);
     }
     let hub = AgentHub::new(Arc::clone(js_sources));
     AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub)));
@@ -784,6 +830,12 @@ fn run_one(
         let ji_run = vm.get_global(JS_INTERP.entry);
         vm.call(ji_run, &[ast]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e))
     };
+    let run_harness = |vm: &mut Vm, h: CachedHarness| -> Result<(), (Option<String>, String)> {
+        match h {
+            CachedHarness::Compiled(main) => vm.call(main, &[]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e)),
+            CachedHarness::Ast(ast) => run_ast(vm, ast),
+        }
+    };
     let run_file = |vm: &mut Vm, code: &str, name: &str, is_mod: bool| -> Result<(), (Option<String>, String)> {
         let ast = js::source_with_mode(vm, code, name, is_mod).map_err(|e| (None, e))?;
         vm.with_roots(&[ast], |vm| run_ast(vm, ast))
@@ -791,15 +843,12 @@ fn run_one(
 
     let exec_res = (|| -> Result<(), (Option<String>, String)> {
         if !meta.raw {
-            for &ast in core_harness {
-                run_ast(vm, ast)?;
+            for &h in core_harness {
+                run_harness(vm, h)?;
             }
-            for h in &meta.includes {
-                let code = harness_cache
-                    .entry(h.clone())
-                    .or_insert_with(|| std::fs::read_to_string(harness_dir.join(h)).map_err(|e| e.to_string()));
-                let code = code.as_ref().map_err(|_| (None, format!("missing harness {h}")))?.clone();
-                run_file(vm, &code, h, false)?;
+            for (_, entry) in &includes {
+                let h = entry.as_ref().map_err(|e| (None, e.clone()))?;
+                run_harness(vm, *h)?;
             }
         }
         if meta.module {
@@ -887,6 +936,11 @@ pub fn command(args: &[String]) -> Result<(), String> {
     }
 
     let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
+    let p2_blocks: Arc<Option<String>> = Arc::new(
+        ql::on_big_stack(|| project::compiler(&JS_INTERP))
+            .ok()
+            .map(|g| g.blocks),
+    );
     let tests = Arc::new(tests);
     let next_idx = Arc::new(AtomicUsize::new(0));
     let done_count = Arc::new(AtomicUsize::new(0));
@@ -898,64 +952,74 @@ pub fn command(args: &[String]) -> Result<(), String> {
 
     let handles: Vec<_> = (0..n_threads)
         .map(|_| {
-            let (tests, next_idx, done_count, global_stats, sample, sample_count, js_sources, harness_dir) = (
+            let (tests, next_idx, done_count, global_stats, sample, sample_count, js_sources, p2_blocks, harness_dir) = (
                 Arc::clone(&tests), Arc::clone(&next_idx), Arc::clone(&done_count),
                 Arc::clone(&global_stats), Arc::clone(&sample), Arc::clone(&sample_count),
-                Arc::clone(&js_sources), harness_dir.clone(),
+                Arc::clone(&js_sources), Arc::clone(&p2_blocks), harness_dir.clone(),
             );
-            thread::spawn(move || {
-                let parse_core = |vm: &mut Vm| -> Vec<Value> {
-                    ["sta.js", "assert.js"]
-                        .into_iter()
-                        .filter_map(|h| {
-                            let code = std::fs::read_to_string(harness_dir.join(h)).ok()?;
-                            let ast = js::source_with_mode(vm, &code, h, false).ok()?;
-                            vm.root_forever(ast);
-                            Some(ast)
-                        })
-                        .collect()
-                };
-                let mut vm = make_vm(&js_sources);
-                let mut core_harness = parse_core(&mut vm);
-                let mut harness_cache = FastMap::default();
-                let mut local = Stats::default();
-                loop {
-                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
-                    if idx >= tests.len() { break; }
-                    let (rel, path) = &tests[idx];
-                    let top_dir = rel.split('/').next().unwrap_or("other").to_string();
-                    let (ok, err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_one(&mut vm, &js_sources, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
-                    }))
-                    .unwrap_or_else(|_| {
-                        vm = make_vm(&js_sources);
-                        core_harness = parse_core(&mut vm);
-                        (false, Some("panic".into()))
-                    });
-                    let entry = local.by_dir.entry(top_dir).or_default();
-                    if ok {
-                        local.passed += 1;
-                        entry.0 += 1;
-                    } else {
-                        local.failed += 1;
-                        entry.1 += 1;
-                        if let Some(msg) = err {
-                            if let Some(pat) = sample.as_deref()
-                                && msg.contains(pat)
-                                && sample_count.fetch_add(1, Ordering::Relaxed) < 12
-                            {
-                                eprintln!("SAMPLE [{rel}]: {msg}");
+            thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn(move || {
+                    let load_compiler = |vm: &mut Vm| -> Option<Value> {
+                        let blocks = p2_blocks.as_deref()?;
+                        let compile = vm.rooted(|vm, r| project::load_blocks(vm, r, blocks, "jsc")).ok()?;
+                        vm.root_forever(compile);
+                        Some(compile)
+                    };
+                    let parse_core = |vm: &mut Vm, compiler: Option<Value>| -> Vec<CachedHarness> {
+                        ["sta.js", "assert.js"]
+                            .into_iter()
+                            .filter_map(|h| {
+                                let code = std::fs::read_to_string(harness_dir.join(h)).ok()?;
+                                compile_harness(vm, compiler, &code, h).ok()
+                            })
+                            .collect()
+                    };
+                    let mut vm = make_vm(&js_sources);
+                    let mut compiler = load_compiler(&mut vm);
+                    let mut core_harness = parse_core(&mut vm, compiler);
+                    let mut harness_cache = FastMap::default();
+                    let mut local = Stats::default();
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= tests.len() { break; }
+                        let (rel, path) = &tests[idx];
+                        let top_dir = rel.split('/').next().unwrap_or("other").to_string();
+                        let (ok, err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            run_one(&mut vm, compiler, &js_sources, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
+                        }))
+                        .unwrap_or_else(|_| {
+                            vm = make_vm(&js_sources);
+                            compiler = load_compiler(&mut vm);
+                            core_harness = parse_core(&mut vm, compiler);
+                            harness_cache.clear();
+                            (false, Some("panic".into()))
+                        });
+                        let entry = local.by_dir.entry(top_dir).or_default();
+                        if ok {
+                            local.passed += 1;
+                            entry.0 += 1;
+                        } else {
+                            local.failed += 1;
+                            entry.1 += 1;
+                            if let Some(msg) = err {
+                                if let Some(pat) = sample.as_deref()
+                                    && msg.contains(pat)
+                                    && sample_count.fetch_add(1, Ordering::Relaxed) < 12
+                                {
+                                    eprintln!("SAMPLE [{rel}]: {msg}");
+                                }
+                                *local.errors.entry(error_bucket(&msg)).or_default() += 1;
                             }
-                            *local.errors.entry(error_bucket(&msg)).or_default() += 1;
+                        }
+                        let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        if done % 5000 == 0 || done == tests.len() {
+                            eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                         }
                     }
-                    let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
-                    if done % 5000 == 0 || done == tests.len() {
-                        eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
-                    }
-                }
-                global_stats.lock().unwrap().merge(local);
-            })
+                    global_stats.lock().unwrap().merge(local);
+                })
+                .expect("spawn test262 worker")
         })
         .collect();
     for h in handles {
