@@ -6,6 +6,7 @@ use crate::block::Ref;
 use crate::block::write::write_str;
 use crate::proto::Proto;
 use crate::qc::primitives;
+use crate::qc::reader::read_all;
 use crate::qc::algebra::{FOLD, source, sources};
 use crate::qc::{boot, mixrt, residual};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
@@ -84,10 +85,28 @@ pub(super) fn vm_with_mix_snapshot(snapshot: &MixSnapshot) -> Result<(Vm, Value)
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
     let qc = boot::pinned_compiler(&mut vm)?;
-    load_source(&mut vm, snapshot.text(), "mix")?;
-    load_source(&mut vm, snapshot.prelude(), "mix-prelude")?;
-    load_source(&mut vm, &source(BLOCK)?, "block")?;
+    load_chunk(&mut vm, snapshot.text(), "mix")?;
+    load_chunk(&mut vm, snapshot.prelude(), "mix-prelude")?;
+    load_chunk(&mut vm, &source(BLOCK)?, "block")?;
     Ok((vm, qc))
+}
+
+/// `load_source` for a chunk of mix's sources: its prototype is read from the image kept for its
+/// text (`boot::image_of`), with its definitions recorded as compiling it would record them, or
+/// compiled and kept (`boot::cached`).
+fn load_chunk(vm: &mut Vm, src: &str, name: &str) -> Result<(), String> {
+    let kind = format!("chunk-{name}");
+    let proto = match boot::image_of(vm, &kind, src) {
+        Some(proto) => {
+            let forms = read_all(&mut vm.blocks, src.as_bytes())?;
+            vm.adopt_syms();
+            vm.host.defs.record(&vm.blocks, forms, false);
+            proto
+        }
+        None => boot::cached(vm, &kind, src, |vm| boot::bootstrap(vm, src.as_bytes(), name))?,
+    };
+    let f = vm.load(Box::new(proto));
+    vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
 }
 
 /// Runs QuenchCode source through the QuenchCode emitter: its chunk's value.
@@ -259,6 +278,7 @@ pub fn instructions(p: &Proto) -> usize {
     p.code.len() + p.protos.iter().map(|c| instructions(c)).sum::<usize>()
 }
 
+mod analysis;
 pub mod lua_cost;
 pub mod project;
 /// mix's laws: the projections on QuenchCode's own interpreter (`qx laws`, `cargo test mix`).
