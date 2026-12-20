@@ -616,6 +616,22 @@ fn js_runtime_property_keys() {
 }
 
 #[law]
+fn js_arguments_materialize_only_when_observable() {
+    let mut vm = js_vm();
+    let src = "function f(x){return x+1;} f(4);";
+    let (v, (), code) = eval_p1(&mut vm, src, |_| ()).unwrap();
+    assert_eq!(val_str(&mut vm, v), "5");
+    assert!(!code.contains("\"Arguments\"") && !code.contains("\"callee\""), "{code}");
+    check_js_projections(&[
+        ("function f(x=arguments[1]){return x;} f(undefined,7);", "7"),
+        ("function f(x){return ()=>arguments[0];} f(9)();", "9"),
+        ("function f(x){x++;return eval('arguments[0]');} f(5);", "6"),
+        ("function* f(){yield ()=>arguments.length;} f(1,2).next().value();", "2"),
+        ("class C{constructor(x=arguments[1]){this.x=x;}} new C(undefined,3).x;", "3"),
+    ]);
+}
+
+#[law]
 fn js_mapped_arguments_follow_the_resolved_parameter() {
     check_js_projections(&[
         ("function f(x){let a=arguments;return function(y){x+=y;return a[0];};} let g=f(4);g(3)+':'+g(1);", "7:8"),

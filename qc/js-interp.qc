@@ -22,7 +22,7 @@
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
-    ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-needs-eval?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
+    ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-needs-eval?" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -117,6 +117,7 @@
   ("ji-hoist-lex-inner" S S S)
   ("ji-param-layout" S S S S)
   ("ji-needs-eval?" S S)
+  ("ji-needs-arguments?" S S S)
   ("ji-param-eval-env" S S S)
   ("ji-lex-names-pat" S S S)
   ("ji-lex-names-arr" S S S S S)
@@ -3208,6 +3209,12 @@
 (define (ji-needs-eval? params body)
   (or (js-uses-ident? params "eval" #t) (js-uses-ident? body "eval" #t)))
 
+; Keep the arguments binding in the same place regardless of the call's
+; arity. Only materialize the object when syntax can observe it. The scan
+; includes closures, default initializers and direct eval in strict code.
+(define (ji-needs-arguments? params body has-eval)
+  (or has-eval (js-uses-ident? params "arguments" #f) (js-uses-ident? body "arguments" #f)))
+
 (define (ji-param-eval-env is-strict has-eval env)
   (if (and has-eval (not is-strict))
       (let ((evb (es-obj-new))) (list JI-EVARS evb env))
@@ -3311,13 +3318,14 @@
 (define (ji-fn name params body env)
   (let ((layout (ji-param-layout params 1 nil #f))
         (has-eval (ji-needs-eval? params body))
+        (needs-args (ji-needs-arguments? params body has-eval))
         (is-strict (ji-fn-strict? body env)) (self-box (table)) (fenv (ji-fn-env body env))
         (saved-g (if ES-R (rawget ES-R "global") nil)))
     (let ((f (ji-fn-finish
                (fn (raw-this args)
                  (ji-with-global saved-g (fn ()
                    (ji-with-frame (rawget self-box "f") (fn ()
-                     (let ((this-val (ji-eff-this is-strict raw-this)) (aobj (ji-make-args args is-strict (rawget self-box "f"))))
+                     (let ((this-val (ji-eff-this is-strict raw-this)) (aobj (if needs-args (ji-make-args args is-strict (rawget self-box "f")) nil)))
                        (let ((tc (cell this-val JI-THIS #t)) (ac (cell aobj "arguments" #t))
                              (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                          (let ((base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-THIS tc fenv))))))
@@ -3332,13 +3340,14 @@
 (define (ji-async-fn name params body env)
   (let ((layout (ji-param-layout params 1 nil #f))
         (has-eval (ji-needs-eval? params body))
+        (needs-args (ji-needs-arguments? params body has-eval))
         (is-strict (ji-fn-strict? body env)) (fenv (ji-fn-env body env)))
     (ji-set-fn-proto
       (ji-fn-finish
         (fn (raw-this args)
           (let ((this-val (ji-eff-this is-strict raw-this)))
             (let-values ((ok res) (pcall (fn ()
-              (let ((tc (cell this-val JI-THIS #t)) (aobj (ji-make-args args is-strict nil)))
+              (let ((tc (cell this-val JI-THIS #t)) (aobj (if needs-args (ji-make-args args is-strict nil) nil)))
                 (let ((ac (cell aobj "arguments" #t))
                       (base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-THIS tc fenv)))))
                   (ic-body body (ji-call-params params args layout is-strict base aobj)))))))
@@ -3895,6 +3904,7 @@
 (define (ji-make-gen-fn name params body env is-async)
   (let ((layout (ji-param-layout params 1 nil #f))
         (has-eval (ji-needs-eval? params body))
+        (needs-args (ji-needs-arguments? params body has-eval))
         (base-proto (ji-gen-base-proto is-async)) (self-box (table))
         (stepped (ji-gen-can-step? body 1 #f))
         (has-using (ji-has-using? body 1))
@@ -3903,7 +3913,7 @@
                (ji-fn-finish
                  (fn (raw-this args)
                    (let ((this-val (ji-eff-this is-strict raw-this)) (buf (es-arr-new)) (gen (es-obj-new-proto base-proto))
-                         (tc (cell this-val JI-THIS #t)) (ac (cell (ji-make-args args is-strict nil) "arguments" #t))
+                         (tc (cell this-val JI-THIS #t)) (ac (cell (if needs-args (ji-make-args args is-strict nil) nil) "arguments" #t))
                          (gc (cell buf JI-GEN #t)) (agc (cell #t JI-ASYNC-GEN #t))
                          (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                      (let ((base-env (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-GEN gc (list JI-THIS tc fenv))))))
@@ -4033,12 +4043,13 @@
                                    (if (es-null? super-cls) ES-NULL nil))))
               (let ((ctor (if ctor-node
                               (let ((cparams (get ctor-node 3)) (cbody (get ctor-node 4))
-                                    (layout (ji-param-layout cparams 1 nil #f)))
+                                    (layout (ji-param-layout cparams 1 nil #f))
+                                    (needs-args (ji-needs-arguments? cparams cbody (ji-needs-eval? cparams cbody))))
                                 (es-fn-wrap (fn (this-val args)
                                   (if (es-undef? (rawget JI-NT-STACK "v"))
                                       (es-throw-type-error "Class constructor cannot be invoked without 'new'"))
                                   (if (not super-cls) (ji-init-inst-fields this-val members 1 ctor-cenv pmap mkeys mtoks mvals))
-                                  (let ((tc (cell this-val JI-THIS #t)) (ac (cell (ji-make-args args #t nil) "arguments" #t))
+                                  (let ((tc (cell this-val JI-THIS #t)) (ac (cell (if needs-args (ji-make-args args #t nil) nil) "arguments" #t))
                                         (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)) (sdc (cell #f JI-SUPER-DONE #t))
                                         (ifc (cell (if is-derived (fn (tv) (ji-init-inst-fields tv members 1 ctor-cenv pmap mkeys mtoks mvals)) nil) JI-INIT-FIELDS #t))
                                         (hc (cell (es-obj-get (cell-get cc) "prototype") "%js-home" #t)))
