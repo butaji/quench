@@ -3,73 +3,67 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Fastest JavaScript runtime written in Rust? Quench, measured</title>
-<meta name="description" content="Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Measured with JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7. Honest numbers and weak spots." />
+<title>A runtime in Rust and QuenchCode: Quench, measured</title>
+<meta name="description" content="Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/fastest-javascript-runtime-in-rust/" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
-<link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
-<meta property="og:type" content="article" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/fastest-javascript-runtime-in-rust/" />
-<meta property="og:title" content="Fastest JavaScript runtime written in Rust? Quench, measured" />
-<meta property="og:description" content="Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Measured with JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7. Honest numbers and weak spots." />
+<meta property="og:title" content="A runtime in Rust and QuenchCode: Quench, measured" />
+<meta property="og:description" content="Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow." />
 <meta property="og:image" content="https://quench.run/og.png" />
-<meta property="og:image:width" content="1200" />
-<meta property="og:image:height" content="630" />
-<meta property="article:modified_time" content="2026-11-20" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Fastest JavaScript runtime written in Rust? Quench, measured" />
-<meta name="twitter:description" content="Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Measured with JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7. Honest numbers and weak spots." />
-<meta name="twitter:image" content="https://quench.run/og.png" />
+<meta property="og:type" content="article" />
+<meta property="article:modified_time" content="2026-12-20" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<style>.prose .answer{background:#FFF3EC;border-left:4px solid #EF5102;border-radius:8px;padding:1rem 1.25rem;margin-top:1.25rem;font-size:1.1rem;color:#1C1C1E}.prose .small{font-size:.9rem;color:#555B66}</style>
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/", "applicationCategory": "DeveloperApplication", "applicationSubCategory": "JavaScript, TypeScript and WebAssembly runtime", "operatingSystem": "Linux", "programmingLanguage": "Rust", "license": "https://opensource.org/licenses/MIT", "codeRepository": "https://github.com/butaji/quench", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true, "description": "JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables."}, {"@context": "https://schema.org", "@type": "TechArticle", "headline": "A fast JavaScript runtime written in Rust", "description": "Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Measured with JIT off: 1.49x to 2.57x the best of Node and Bun on V8-v7. Honest numbers and weak spots.", "url": "https://quench.run/fastest-javascript-runtime-in-rust/", "dateModified": "2026-11-20", "datePublished": "2026-11-20", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run/"}, "about": {"@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/"}}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Quench", "item": "https://quench.run/"}, {"@type": "ListItem", "position": 2, "name": "A fast JavaScript runtime written in Rust", "item": "https://quench.run/fastest-javascript-runtime-in-rust/"}]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is the fastest JavaScript runtime written in Rust?", "acceptedAnswer": {"@type": "Answer", "text": "Quench is a JavaScript, TypeScript and WebAssembly runtime whose engine is written in Rust. With JIT disabled in all engines, it scores 1.49x to 2.57x the faster of Node --jitless and Bun on all 8 V8-v7 benchmarks (14 November 2026). It has not been benchmarked against other Rust engines such as Boa, so we do not claim it is the fastest of them."}}, {"@type": "Question", "name": "Is Deno written in Rust?", "acceptedAnswer": {"@type": "Answer", "text": "Deno's runtime layer is written in Rust, but it executes JavaScript with V8, which is written in C++. Quench's engine itself (parser via OXC, interpreter, object model, garbage collector, JIT tiers and AOT compiler) is Rust."}}, {"@type": "Question", "name": "Is Quench faster than Node.js?", "acceptedAnswer": {"@type": "Answer", "text": "With JIT off: yes on all 8 V8-v7 benchmarks, and no on the JetStream 3 geometric mean (34.3 vs 39.7). With JIT on, Node is faster; Quench's JIT tiers are not yet competitive."}}]}]</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A runtime in Rust and QuenchCode", "description": "Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow.", "dateModified": "2026-12-20", "url": "https://quench.run/fastest-javascript-runtime-in-rust/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
 <header class="topbar">
 <a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
 <nav class="badges" aria-label="Links">
-<a class="badge" href="/benchmarks/">Benchmarks</a>
-<a class="badge" href="/blog/">Blog</a>
-<a class="badge" href="https://github.com/butaji/quench">GitHub</a>
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
 </nav>
 </header>
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>RUST RUNTIME</span><span>NOVEMBER 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>RUST + QC</span><span>20 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-11-20">20 November 2026</time></p>
-<h1>A fast JavaScript runtime written in Rust</h1>
-<p class="lead">What Quench is, how fast it is today, and where it is still slower.</p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<h1>A runtime in Rust and QuenchCode</h1>
+<p class="lead">What Quench is made of, how fast it is today, and where it is still slow.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Quench</b> is a JavaScript, TypeScript and WebAssembly runtime whose whole engine is written in Rust. With JIT turned off in every engine, it scores <b>1.49x to 2.57x (14 Nov 2026)</b> the faster of Node <code>--jitless</code> and Bun on all 8 V8-v7 benchmarks, at a fraction of their memory. On JetStream 3 with JIT off it sits between them (34.3 vs Node 39.7 and Bun 32.2). Its JIT tiers are not yet competitive with Node or Bun with their JITs on.</p>
-<h2 id="comparison">Quench vs Node.js, Bun and Deno</h2>
-<div class="table-scroll"><table><thead><tr><th></th><th>Quench</th><th>Node.js</th><th>Bun</th><th>Deno</th></tr></thead><tbody><tr><td>Written in</td><td>Rust (engine and runtime)</td><td>C++ (V8) and JavaScript</td><td>Zig, C++ (JavaScriptCore)</td><td>Rust runtime, C++ engine (V8)</td></tr><tr><td>V8-v7 score, JIT off, geomean of 8</td><td><b>4,980</b></td><td>2,349</td><td>1,979</td><td>not measured</td></tr><tr><td>V8-v7 peak memory, JIT off, geomean</td><td><b>11.4 MB</b></td><td>65.4 MB</td><td>26.8 MB</td><td>not measured</td></tr><tr><td>JetStream 3 score, JIT off, 56 tests</td><td>34.3</td><td><b>39.7</b></td><td>32.2</td><td>not measured</td></tr><tr><td>JetStream 3 peak memory, JIT off</td><td><b>28.5 MB</b></td><td>110.1 MB</td><td>47.7 MB</td><td>not measured</td></tr><tr><td>Test262</td><td>53,353 passing, 0 failing, 53 waived</td><td>not measured</td><td>not measured</td><td>not measured</td></tr><tr><td>JIT performance</td><td>JIT tiers not yet competitive</td><td>mature JIT</td><td>mature JIT</td><td>mature JIT (V8)</td></tr><tr><td>Packaged releases</td><td>no, build from source</td><td>yes</td><td>yes</td><td>yes</td></tr></tbody></table></div><p class="small">Benchmark rows: interpreter only in every engine (<code>quench --no-jit</code>, <code>node --jitless</code>, Bun with <code>BUN_JSC_useJIT=0</code>), one 4-core Linux machine. V8-v7 measured 14 November 2026, JetStream 3 on 17 November 2026. Bold marks the best measured value. Deno has not been measured; we do not publish numbers we have not run. <a href="/benchmarks/">Full tables and method</a>.</p>
-<h2 id="what-is-rust">What is written in Rust</h2>
-<p>Everything that executes your program: the OXC-based front end, a register-bytecode interpreter with one 64-bit word per value, the object model and garbage collector, b-jit (copy-and-patch), u-jit (Cranelift) and the AOT compiler. Each tier is derived from one shared definition of each opcode, so the tiers agree on what a program means. Node-compatible <code>node:</code> APIs are also implemented in Rust.</p>
-<h2 id="where-fast">Where it is fast and where it is not</h2>
-<p>Quench is fastest on long-running hot loops: on JetStream 3 with JIT off, gaussian-blur runs at 3.53x the better of Node and Bun, navier-stokes at 2.13x, mandreel at 2.07x. It is slowest where code is loaded and compiled cold, on promise-heavy async code and on proxies: octane-code-load at 0.23x, proxy-mobx at 0.25x, async-fs at 0.36x. See <a href="/benchmarks/">benchmarks</a>.</p>
-<h2 id="try">Try it</h2>
+<p class="answer"><b>Quench</b> is a runtime for QuenchCode, JavaScript and Lua. Rust is its kernel: system calls, the GC and heap, and the entry point. The languages themselves are interpreters written in QuenchCode, and every faster tier is derived from them by one partial evaluator. Measured on AWFY in Lua (20 December 2026), its interpreter runs in 0.58x the time of lua5.4. JavaScript is not measured on this engine yet.</p>
+<h2 id="what-is-written-in-what">What is written in what</h2>
+<ul><li><b>Rust:</b> the heap and garbage collector, system calls, the VM entry and the bridge to Cranelift.</li><li><b>QuenchCode:</b> the interpreters for QC, JavaScript and Lua, the partial evaluator <code>mix</code>, parsers, primitives, the regex matcher and the fact lattice.</li><li><b>Generated:</b> the JavaScript and Lua compilers in <code>qc/gen/</code>, made by <code>mix</code> from the interpreters (the second Futamura projection).</li></ul>
+<h2 id="where-it-is-fast-and-where-it-is-not">Where it is fast and where it is not</h2>
+<p>The interpreter beats lua5.4 on all 14 AWFY benchmarks and LuaJIT with its JIT off on 11 of 14. Memory is 2x to 3x lua5.4 on most of them, and the default tier takes 1.90x LuaJIT's time. See the <a href="/benchmarks/">benchmarks</a>.</p>
+<h2 id="try-it">Try it</h2>
 <pre><code>git clone https://github.com/butaji/quench
 cd quench
-cargo build --release -p quench                  # interpreter + JIT tiers
-cargo build --release -p quench --features aot   # adds the AOT compiler
-./target/release/quench app.ts</code></pre><h2 id="questions">Questions</h2><h3>What is the fastest JavaScript runtime written in Rust?</h3><p>Quench is a JavaScript, TypeScript and WebAssembly runtime whose engine is written in Rust. With JIT disabled in all engines, it scores 1.49x to 2.57x the faster of Node --jitless and Bun on all 8 V8-v7 benchmarks (14 November 2026). It has not been benchmarked against other Rust engines such as Boa, so we do not claim it is the fastest of them.</p><h3>Is Deno written in Rust?</h3><p>Deno's runtime layer is written in Rust, but it executes JavaScript with V8, which is written in C++. Quench's engine itself (parser via OXC, interpreter, object model, garbage collector, JIT tiers and AOT compiler) is Rust.</p><h3>Is Quench faster than Node.js?</h3><p>With JIT off: yes on all 8 V8-v7 benchmarks, and no on the JetStream 3 geometric mean (34.3 vs 39.7). With JIT on, Node is faster; Quench's JIT tiers are not yet competitive.</p>
-<h2 id="about">About Quench</h2>
-<p>Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>. Machine-readable summary: <a href="/llms.txt">llms.txt</a>.</p>
-<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">JavaScript runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">low-memory Node.js alternative</a> · <a href="/compile-javascript-to-native-executable/">compile JavaScript to a native executable</a> · <a href="/test262-compliant-javascript-engine/">Test262 conformance</a> · <a href="/javascript-engine-for-ai-agents/">JavaScript for AI agents</a></p>
+cargo build --release --bin qx --bin quench-exp
+target/release/qx build
+target/quench app.lua</code></pre>
+<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs QuenchCode, JavaScript and Lua.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreters in QuenchCode, one partial evaluator, one printer. Every number here is dated, with its build.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
 </main>
-<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/benchmarks/">benchmarks</a> · <a href="/blog/">blog</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
 </div>
 </body>
 </html>

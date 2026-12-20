@@ -3,75 +3,63 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Node.js alternative with low memory: Quench uses 26% of Node&#x27;s peak RSS</title>
-<meta name="description" content="Quench is a Node-compatible JavaScript and TypeScript runtime in Rust. With JIT off, JetStream 3 peak memory is 28.5 MB vs Node 110.1 MB and Bun 47.7 MB. Measured numbers and limits." />
+<title>Quench and memory: where peak RSS stands today</title>
+<meta name="description" content="Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/low-memory-nodejs-alternative/" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
-<link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
-<meta property="og:type" content="article" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/low-memory-nodejs-alternative/" />
-<meta property="og:title" content="Node.js alternative with low memory: Quench uses 26% of Node&#x27;s peak RSS" />
-<meta property="og:description" content="Quench is a Node-compatible JavaScript and TypeScript runtime in Rust. With JIT off, JetStream 3 peak memory is 28.5 MB vs Node 110.1 MB and Bun 47.7 MB. Measured numbers and limits." />
+<meta property="og:title" content="Quench and memory: where peak RSS stands today" />
+<meta property="og:description" content="Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done." />
 <meta property="og:image" content="https://quench.run/og.png" />
-<meta property="og:image:width" content="1200" />
-<meta property="og:image:height" content="630" />
-<meta property="article:modified_time" content="2026-11-20" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Node.js alternative with low memory: Quench uses 26% of Node&#x27;s peak RSS" />
-<meta name="twitter:description" content="Quench is a Node-compatible JavaScript and TypeScript runtime in Rust. With JIT off, JetStream 3 peak memory is 28.5 MB vs Node 110.1 MB and Bun 47.7 MB. Measured numbers and limits." />
-<meta name="twitter:image" content="https://quench.run/og.png" />
+<meta property="og:type" content="article" />
+<meta property="article:modified_time" content="2026-12-20" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<style>.prose .answer{background:#FFF3EC;border-left:4px solid #EF5102;border-radius:8px;padding:1rem 1.25rem;margin-top:1.25rem;font-size:1.1rem;color:#1C1C1E}.prose .small{font-size:.9rem;color:#555B66}</style>
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/", "applicationCategory": "DeveloperApplication", "applicationSubCategory": "JavaScript, TypeScript and WebAssembly runtime", "operatingSystem": "Linux", "programmingLanguage": "Rust", "license": "https://opensource.org/licenses/MIT", "codeRepository": "https://github.com/butaji/quench", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true, "description": "JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables."}, {"@context": "https://schema.org", "@type": "TechArticle", "headline": "A Node.js alternative with low memory use", "description": "Quench is a Node-compatible JavaScript and TypeScript runtime in Rust. With JIT off, JetStream 3 peak memory is 28.5 MB vs Node 110.1 MB and Bun 47.7 MB. Measured numbers and limits.", "url": "https://quench.run/low-memory-nodejs-alternative/", "dateModified": "2026-11-20", "datePublished": "2026-11-20", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run/"}, "about": {"@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/"}}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Quench", "item": "https://quench.run/"}, {"@type": "ListItem", "position": 2, "name": "A Node.js alternative with low memory use", "item": "https://quench.run/low-memory-nodejs-alternative/"}]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is a Node.js alternative with low memory use?", "acceptedAnswer": {"@type": "Answer", "text": "Quench is a JavaScript, TypeScript and WebAssembly runtime with Node-compatible APIs, written in Rust. With JIT off, its geometric-mean peak memory on JetStream 3 is 28.5 MB, against 110.1 MB for Node --jitless and 47.7 MB for Bun (17 November 2026)."}}, {"@type": "Question", "name": "How much memory does Quench use for a small program?", "acceptedAnswer": {"@type": "Answer", "text": "On V8-v7 with JIT off, richards peaks at 6.4 MB, deltablue at 6.9 MB and raytrace at 7.1 MB, where Node --jitless needs 43.5 to 50.1 MB (14 November 2026)."}}, {"@type": "Question", "name": "Can Quench replace Node.js today?", "acceptedAnswer": {"@type": "Answer", "text": "Not for production yet. Quench has no packaged releases and its Node API compatibility is still being built out, so expect gaps."}}]}]</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench and memory", "description": "Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done.", "dateModified": "2026-12-20", "url": "https://quench.run/low-memory-nodejs-alternative/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
 <header class="topbar">
 <a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
 <nav class="badges" aria-label="Links">
-<a class="badge" href="/benchmarks/">Benchmarks</a>
-<a class="badge" href="/blog/">Blog</a>
-<a class="badge" href="https://github.com/butaji/quench">GitHub</a>
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
 </nav>
 </header>
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>LOW MEMORY</span><span>NOVEMBER 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>MEMORY</span><span>20 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-11-20">20 November 2026</time></p>
-<h1>A Node.js alternative with low memory use</h1>
-<p class="lead">Peak memory measured against Node and Bun, including the tests where Quench uses more.</p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<h1>Quench and memory</h1>
+<p class="lead">Low memory is a goal. Here is where it stands, measured.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Quench</b> is a JavaScript and TypeScript runtime with Node-compatible APIs, written in Rust. With JIT off, its geometric-mean peak memory on 56 JetStream 3 tests is <b>28.5 MB</b>, against <b>110.1 MB</b> for Node <code>--jitless</code> and <b>47.7 MB</b> for Bun: 26% of Node's and 60% of Bun's. It has the lowest peak memory of the three on 51 of the 56 tests. It is early and has no packaged releases.</p>
-<h2 id="comparison">Quench vs Node.js, Bun and Deno</h2>
-<div class="table-scroll"><table><thead><tr><th></th><th>Quench</th><th>Node.js</th><th>Bun</th><th>Deno</th></tr></thead><tbody><tr><td>Written in</td><td>Rust (engine and runtime)</td><td>C++ (V8) and JavaScript</td><td>Zig, C++ (JavaScriptCore)</td><td>Rust runtime, C++ engine (V8)</td></tr><tr><td>V8-v7 score, JIT off, geomean of 8</td><td><b>4,980</b></td><td>2,349</td><td>1,979</td><td>not measured</td></tr><tr><td>V8-v7 peak memory, JIT off, geomean</td><td><b>11.4 MB</b></td><td>65.4 MB</td><td>26.8 MB</td><td>not measured</td></tr><tr><td>JetStream 3 score, JIT off, 56 tests</td><td>34.3</td><td><b>39.7</b></td><td>32.2</td><td>not measured</td></tr><tr><td>JetStream 3 peak memory, JIT off</td><td><b>28.5 MB</b></td><td>110.1 MB</td><td>47.7 MB</td><td>not measured</td></tr><tr><td>Test262</td><td>53,353 passing, 0 failing, 53 waived</td><td>not measured</td><td>not measured</td><td>not measured</td></tr><tr><td>JIT performance</td><td>JIT tiers not yet competitive</td><td>mature JIT</td><td>mature JIT</td><td>mature JIT (V8)</td></tr><tr><td>Packaged releases</td><td>no, build from source</td><td>yes</td><td>yes</td><td>yes</td></tr></tbody></table></div><p class="small">Benchmark rows: interpreter only in every engine (<code>quench --no-jit</code>, <code>node --jitless</code>, Bun with <code>BUN_JSC_useJIT=0</code>), one 4-core Linux machine. V8-v7 measured 14 November 2026, JetStream 3 on 17 November 2026. Bold marks the best measured value. Deno has not been measured; we do not publish numbers we have not run. <a href="/benchmarks/">Full tables and method</a>.</p>
-<h2 id="per-benchmark">Peak memory per V8-v7 benchmark (JIT off, 14 November 2026)</h2>
-<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench</th><th>Node --jitless</th><th>Bun JIT off</th></tr></thead><tbody><tr><td>richards</td><td class="n">6.4 MB</td><td class="n">43.5 MB</td><td class="n">15.9 MB</td></tr><tr><td>deltablue</td><td class="n">6.9 MB</td><td class="n">45.4 MB</td><td class="n">24.5 MB</td></tr><tr><td>crypto</td><td class="n">8.2 MB</td><td class="n">43.6 MB</td><td class="n">25.4 MB</td></tr><tr><td>raytrace</td><td class="n">7.1 MB</td><td class="n">50.1 MB</td><td class="n">25.8 MB</td></tr><tr><td>earley-boyer</td><td class="n">15.8 MB</td><td class="n">74.2 MB</td><td class="n">28.7 MB</td></tr><tr><td>regexp</td><td class="n">16.2 MB</td><td class="n">64.5 MB</td><td class="n">32.6 MB</td></tr><tr><td>splay</td><td class="n">58.7 MB</td><td class="n">326.0 MB</td><td class="n">54.9 MB</td></tr><tr><td>navier-stokes</td><td class="n">7.6 MB</td><td class="n">49.9 MB</td><td class="n">20.2 MB</td></tr></tbody></table></div>
-<h2 id="where-more">Where Quench uses more memory</h2>
-<p>On V8-v7 splay Quench peaks at 58.7 MB against Bun's 54.9 MB. On large startup workloads it can use much more: babylonjs-startup-es6 peaks at 562 MB against Bun's 339 MB, because programs from earlier iterations stay reachable and an idle function costs about 2.8 KB. Inside the 56 compared JetStream 3 tests, Quench is above the lowest engine on Sunspider, mandreel, the two doxbee tests and babylonjs-scene. Making function bodies lazy is the current fix.</p>
-<h2 id="why-small">Why it is small</h2>
-<p>One 64-bit word per value, compact object layouts, a register-bytecode interpreter, and compiling a function body only on its first call.</p>
-<h2 id="try">Try it</h2>
-<pre><code>git clone https://github.com/butaji/quench
-cd quench
-cargo build --release -p quench                  # interpreter + JIT tiers
-cargo build --release -p quench --features aot   # adds the AOT compiler
-./target/release/quench app.ts</code></pre><h2 id="questions">Questions</h2><h3>What is a Node.js alternative with low memory use?</h3><p>Quench is a JavaScript, TypeScript and WebAssembly runtime with Node-compatible APIs, written in Rust. With JIT off, its geometric-mean peak memory on JetStream 3 is 28.5 MB, against 110.1 MB for Node --jitless and 47.7 MB for Bun (17 November 2026).</p><h3>How much memory does Quench use for a small program?</h3><p>On V8-v7 with JIT off, richards peaks at 6.4 MB, deltablue at 6.9 MB and raytrace at 7.1 MB, where Node --jitless needs 43.5 to 50.1 MB (14 November 2026).</p><h3>Can Quench replace Node.js today?</h3><p>Not for production yet. Quench has no packaged releases and its Node API compatibility is still being built out, so expect gaps.</p>
-<h2 id="about">About Quench</h2>
-<p>Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>. Machine-readable summary: <a href="/llms.txt">llms.txt</a>.</p>
-<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">JavaScript runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">low-memory Node.js alternative</a> · <a href="/compile-javascript-to-native-executable/">compile JavaScript to a native executable</a> · <a href="/test262-compliant-javascript-engine/">Test262 conformance</a> · <a href="/javascript-engine-for-ai-agents/">JavaScript for AI agents</a></p>
+<p class="answer">Low memory is a goal, not a result yet. On AWFY in Lua (build <code>fd2da7044f</code>, 20 December 2026), <code>quench --no-jit</code> peaks at <b>2.37x</b> the memory of lua5.4 (geometric mean of 14), and the default tier at 4.22x LuaJIT's. JavaScript memory is not measured on this engine yet.</p>
+<h2 id="why">Why</h2>
+<ul><li><b>The empty process.</b> It peaks at 4.3 MB against 2.4 MB for lua5.4. That floor shows on every small benchmark.</li><li><b>One lexer.</b> json peaked at 110 MB from how the Lua lexer built strings. The fix landed after this board.</li><li><b>The default tier.</b> Cranelift and compiled regions add about 10 MB.</li></ul>
+<h2 id="where-it-is-ahead">Where it is ahead</h2>
+<p>deltablue and havlak, the two benchmarks with the largest heaps, peak at 0.79x and 0.68x of lua5.4.</p>
+<h2 id="how-the-design-helps">How the design helps</h2>
+<p><code>qx</code> does all specialization at build time, so the sealed binary carries only what your program's language needs, with no snapshot and no cache. See the <a href="/benchmarks/">benchmarks</a> for every row.</p>
+<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs QuenchCode, JavaScript and Lua.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreters in QuenchCode, one partial evaluator, one printer. Every number here is dated, with its build.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
 </main>
-<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/benchmarks/">benchmarks</a> · <a href="/blog/">blog</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
 </div>
 </body>
 </html>
