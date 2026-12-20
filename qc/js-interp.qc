@@ -2824,21 +2824,11 @@
 
 ; The current activation supplies strictness and captured bindings.
 ; Runtime input is a different program from the script being specialized.
-(define (ji-check-eval-vars-args vars)
-  (if vars
-      (if (= (get vars 1) "arguments")
-          (es-throw-syntax-error "Identifier 'arguments' has already been declared")
-          (do (js-tick) (ji-check-eval-vars-args (get vars 3))))))
-
+; PerformEval parses once and checks declarations against the actual
+; parameter names. An implicit arguments object is not a formal parameter.
 (define (ji-direct-eval a env)
   (let ((v (es-arg a 0)))
-    (if (es-str? v)
-        (do (if (and (ic-has? env JI-IN-PARAM) (not (ic-has? env JI-STRICT)) (ic-has? env JI-NEW-TARGET))
-                (let-values ((ok pstmts) (pcall (fn () (ji-eval-parse v #f env))))
-                  (if ok
-                      (ji-check-eval-vars-args (ji-hoist-plan pstmts 1 nil #t)))))
-            (es-perform-eval v (ic-has? env JI-STRICT) env))
-        v)))
+    (if (es-str? v) (es-perform-eval v (ic-has? env JI-STRICT) env) v)))
 
 (define (ji-super-this sr this-val super-cls)
   (if (not (es-object-or-fn? sr)) this-val
