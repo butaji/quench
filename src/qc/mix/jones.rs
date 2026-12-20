@@ -687,6 +687,7 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function f(k){let n=0;switch(k){case 1:let x=k+2;n=x;default:n+=k;}return n;}f(1);",
         "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
         "function f(xs){let s=0;for(let {x:a,y:b} of xs){s+=a+b;}return s;}f([{x:1,y:2}]);",
         "function f({a,b}){return a+b;}f({a:1,b:2});",
@@ -842,6 +843,15 @@ fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
 #[law]
 fn js_switch_and_pattern_walks_follow_syntax() {
     check_js_projections(&[
+        ("function f(x){switch(x){case 1:let x=4;case 2:return x;}}f(1);", "4"),
+        ("let x=3;let r;try{switch(0){case x:break;default:let x=4;}}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("let x=2;let f;switch(x){case 2:f=()=>x;default:const [x]=[8];}f()+':'+x;", "8:2"),
+        ("switch(1){case 1:1;{2;break;}}", "2"),
+        ("switch(1){case 1:1;{}case 2:let x=4;break;}", "1"),
+        ("switch(1){case 1:1;if(true)break;}", "undefined"),
+        ("switch(1){case 1:1;let t=(()=>{9;})();break;}", "1"),
+        ("switch(1){case 1:1;case 2:let t=(()=>{9;})();break;}", "1"),
+        ("let r=0;for(let i=0;i<3;i++){switch(i){case 1:continue;default:r+=i;}r+=3;}r;", "8"),
         ("function f(x){let n=0; switch(x){case ++n:n+=3;break;default:n+=5;case ++n:n+=7;}return n;} f(1)+':'+f(2)+':'+f(3);", "4:9:14"),
         ("function f(xs){let [{a=2,...o},,b,...tail]=xs;return a+o.c+b+tail[0];} f([{c:4},0,6,8]);", "20"),
     ]);

@@ -12,7 +12,7 @@
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
-    ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
+    ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
@@ -24,7 +24,7 @@
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) "ji-init-block-fns" "ji-gen-loop-stmts" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
-    ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
+    ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -71,8 +71,8 @@
   ("ji-for-loop" S S D S S D)
   ("ji-forin" S S S S D D)
   ("ji-forof" S S S S S D D)
-  ("ji-switch" S S S D D D)
-  ("ji-switch-run" S S D S D D D D)
+  ("ji-switch" S S D D)
+  ("ji-switch-run" S S D S D D D D S)
   ("ji-expr" S S)
   ("ji-expr-2" S S S)
   ("ji-expr-3" S S S)
@@ -1712,10 +1712,15 @@
               ((= tag "Block")
                (let ((v (ji-stmts (get s 2) 1 env ret brk cont last #f)))
                  (ji-stmts-inner stmts (+ i 1) env ret brk cont v scope mode)))
+              ; Only a jump bypasses the normal completion path. Save
+              ; this list's value here so a nested initializer cannot
+              ; substitute the last statement of a different function.
+              ((or (= tag "Break") (= tag "Continue"))
+               (rawset JI-LAST-BOX "has" #t)
+               (rawset JI-LAST-BOX "v" last)
+               (ji-stmt s env ret brk cont nil))
               (else
                (let ((v (ji-stmt s env ret brk cont nil)))
-                 (rawset JI-LAST-BOX "has" #t)
-                 (rawset JI-LAST-BOX "v" v)
                  (ji-stmts-inner stmts (+ i 1) env ret brk cont v scope mode)))))))
 
 (define (ji-decls-set decls j env scope)
@@ -1780,7 +1785,7 @@
           ((= tag "ForOf")
            (ji-forof (ji-loop-head (get s 2)) (get s 3) (get s 4) (get s 5) env ret cbox))
           ((= tag "Switch")
-           (ji-switch (get s 2) (get s 3) env ret brk cont))
+           (ji-switch s env ret cont))
           ((= tag "Labeled")
            (with-break (fn (k)
              (let ((bc (cell k JI-LABEL #t)) (cc (cell nil JI-LABEL #t)))
@@ -2069,26 +2074,31 @@
         (if stmts (ji-init-block-fns stmts 1 env))
         (ji-switch-init-fns cases (+ i 1) env))))
 
-(define (ji-switch-body val cases senv ret brk cont)
+(define (ji-switch-body val cases senv ret cont layout)
   (ji-switch-init-fns cases 1 senv)
   (let ((match-idx (ji-switch-find val cases 1 0 senv)))
     (if (> match-idx 0)
-        (let ((last (table)) (cont-hit (table)))
-          (rawset last "v" ES-UNDEF) (rawset cont-hit "v" #f) (ji-last-reset)
+        (let ((result (table)))
+          (ji-last-reset)
           (with-break (fn (c2)
-            (rawset cont-hit "v" #t)
-            (with-break (fn (k) (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) last)))
-            (rawset cont-hit "v" #f)))
-          (if (and (rawget JI-LAST-BOX "has") (es-undef? (rawget last "v"))) (rawset last "v" (rawget JI-LAST-BOX "v")))
-          (if (and (rawget cont-hit "v") cont)
-              (do (if (not (es-undef? (rawget last "v"))) (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" (rawget last "v"))))
-                  (throw cont nil))
-              (rawget last "v")))
+            (rawset result "continue" #t)
+            (with-break (fn (k)
+              (rawset result "value"
+                (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) ES-UNDEF layout))
+              (rawset result "normal" #t)))
+            (rawset result "continue" #f)))
+          ; A jump bypasses the normal return, including inside a block.
+          ; The statement walker saved the last completion before the jump.
+          (cond ((rawget result "continue") (throw cont nil))
+                ((rawget result "normal") (rawget result "value"))
+                ((rawget JI-LAST-BOX "has") (ji-last-reset) (rawget JI-LAST-BOX "v"))
+                (else ES-UNDEF)))
         ES-UNDEF)))
 
-(define (ji-switch disc cases env ret brk cont)
-  (let ((val (ji-expr disc env)) (layout (ji-hoist-cases-lex cases 1 nil #t)))
-    (ji-switch-body val cases (ji-enter-lex layout env #t) ret brk cont)))
+(define (ji-switch s env ret cont)
+  (let ((val (ji-expr (get s 2) env)) (cases (get s 3))
+        (layout (or (get s "layout") (ji-hoist-cases-lex cases 1 nil #t))))
+    (ji-switch-body val cases (ji-enter-lex layout env #t) ret cont layout)))
 
 (define (ji-switch-find val cases i def-idx env)
   (if (> i (len cases)) def-idx
@@ -2097,26 +2107,14 @@
               ((es-strict-eq val (ji-expr t env)) i)
               (else (ji-switch-find val cases (+ i 1) def-idx env))))))
 
-(define (ji-switch-stmts stmts i env ret brk cont last)
-  (if (and stmts (<= i (len stmts)))
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((= tag "VarDecl")
-               (if (= (get s 2) "var")
-                   (do (ji-decls-set (get s 3) 1 env #f) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
-                   (do (ji-init-lex-decls (get s 3) 1 env (get s 2) #f) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))))
-              ((= tag "FuncDecl")
-               (ji-init-b33-fn s env)
-               (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
-              ((= tag "Empty") (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
-              ((= tag "ClassDecl")
-               (ji-init-class (get s 2) env #f)
-               (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
-              (else (rawset last "v" (ji-stmt s env ret brk cont nil)) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))))))
-
-(define (ji-switch-run cases i match-idx env ret brk cont last)
-  (if (<= i (len cases))
-      (do (if (>= i match-idx) (ji-switch-stmts (get (get cases i) 3) 1 env ret brk cont last))
-          (ji-switch-run cases (+ i 1) match-idx env ret brk cont last))))
+; Clauses share a lexical scope. Carry the completion through empty
+; statements and fallthrough without entering a fresh block per clause.
+(define (ji-switch-run cases i match-idx env ret brk cont last layout)
+  (if (> i (len cases)) last
+      (let ((next (if (>= i match-idx)
+                      (ji-stmts-inner (get (get cases i) 3) 1 env ret brk cont last #f layout)
+                      last)))
+        (ji-switch-run cases (+ i 1) match-idx env ret brk cont next layout))))
 
 ; The presence of a finalizer is a syntax fact even when its closure
 ; captures runtime cells. A bare catch only has to preserve unwinding.
@@ -3335,6 +3333,14 @@
       (let ((s (ji-address-stmt (get body i) levels)))
         (if s (ji-address-stmts body (+ i 1) levels (assoc out i s))))))
 
+(define (ji-address-cases cases i levels out)
+  (if (> i (len cases)) out
+      (let ((clause (get cases i))
+            (body (ji-address-stmts (get clause 3) 1 levels (list))))
+        (if body
+            (ji-address-cases cases (+ i 1) levels
+              (assoc out i (list "Case" (ji-address-expr (get clause 2) levels) body)))))))
+
 (define (ji-address-decls decls i levels out)
   (if (> i (len decls)) out
       (let ((d (get decls i)))
@@ -3351,6 +3357,15 @@
           ((= tag "Block")
            (let ((body (ji-address-scope a levels #t)))
              (if body (list tag body))))
+          ((= tag "Switch")
+           ; The discriminant runs outside the shared case environment.
+           ; Even the first case test can see later declarations in their TDZ.
+           (let ((cases (get s 3)) (layout (ji-hoist-cases-lex cases 1 nil #t))
+                 (inner (if layout (ji-lex-levels layout (ji-push-level levels "%js-blk")) levels))
+                 (clauses (ji-address-cases cases 1 inner (list))))
+             (if clauses
+                 (let ((node (list tag (ji-address-expr a levels) clauses)))
+                   (if layout (assoc node "layout" layout) node)))))
           ((= tag "Try")
            ; Each arm owns a block. Only the handler sees the parameter.
            ; Keep absent arms distinct from unsupported statements.
