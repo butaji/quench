@@ -56,6 +56,15 @@ fn built_image_runs_qc_lua_and_javascript() {
         assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\n");
     }
 
+    // The script's promise reactions run after it, and an uncaught error prints its name and message.
+    std::fs::write(&js, "Promise.resolve(5).then(v => console.log('then', v)); console.log('sync');\n").expect("write promise JavaScript");
+    let promise = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run promise JavaScript on the built image");
+    assert_eq!(String::from_utf8_lossy(&promise.stdout), "sync\nthen 5\n");
+    std::fs::write(&js, "throw new RangeError('bad');\n").expect("write throwing JavaScript");
+    let thrown = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run throwing JavaScript on the built image");
+    assert_eq!(thrown.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&thrown.stderr).contains("RangeError: bad"), "{}", String::from_utf8_lossy(&thrown.stderr));
+
     std::fs::write(&js, "const = ;\n").expect("write invalid JavaScript");
     let invalid = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run invalid JavaScript");
     assert!(!invalid.status.success(), "JS image accepted invalid source");
