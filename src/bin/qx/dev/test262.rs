@@ -971,9 +971,11 @@ fn run_one(
     }
 
     // Phase 2: execute in VM with a clean realm (never let prior deadlines abort reset)
+    let mark = vm.blocks.mark();
     clear_limits();
     let reset = vm.get_global("es-realm-reset");
     if reset.is(TAG_FUNC) && let Err(e) = vm.call(reset, &[]) {
+        vm.blocks.truncate(mark);
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
@@ -1013,10 +1015,6 @@ fn run_one(
                 Ok::<Value, String>(unsafe { r.push_unchecked(vm, main) })
             });
             if let Ok(main) = compiled {
-                let init = vm.get_global("ji-init-dyn-import");
-                if init.is(TAG_FUNC) {
-                    let _ = vm.call(init, &[]);
-                }
                 return vm.with_roots(&[main], |vm| {
                     vm.call(main, &[]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e))
                 });
@@ -1038,6 +1036,10 @@ fn run_one(
         let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
         CUR_IS_MODULE.with(|m| *m.borrow_mut() = meta.module);
+        let init = vm.get_global("ji-init-dyn-import");
+        if init.is(TAG_FUNC) {
+            let _ = vm.call(init, &[]);
+        }
         let r = run_file(vm, &full_src, rel, meta.module);
         CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
         CUR_IS_MODULE.with(|m| *m.borrow_mut() = false);
@@ -1069,6 +1071,7 @@ fn run_one(
     ql::js::sab::set_can_block(true);
     hub.shutdown_and_join();
     AGENT_HUB.with(|c| *c.borrow_mut() = None);
+    vm.blocks.truncate(mark);
     vm.collect_soon();
 
     match (neg_phase, exec_res) {
