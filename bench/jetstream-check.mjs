@@ -7,35 +7,9 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {runInNewContext} from "node:vm";
-import {inflateSync} from "node:zlib";
+import {modes, plans, registration, source} from "./jetstream-suite.mjs";
 
-const revision = "06785cf861ac44855f168cbbe829278c2802e6de";
-const root = process.argv[2];
-if (!root) throw Error("Expected a JetStream 3.0 repository path");
 const qx = process.env.QX || "target/debug/qx";
-
-// Read every file directly from the pinned tree, including the suite registration code.
-function source(path) {
-    const blob = execFileSync("git", ["-C", root, "show", revision + ":" + path.replace(/^\.\//, "")],
-        {maxBuffer: 256 * 1024 * 1024});
-    return path.endsWith(".z") ? inflateSync(blob) : blob;
-}
-
-const driver = source("JetStreamDriver.js");
-const settings = {
-    isInBrowser: false,
-    JetStreamParams: {testList: [], prefetchResources: false, testIterationCountMap: {}, testWorstCaseCountMap: {}},
-};
-const registration = `"use strict";
-Object.assign(globalThis, ${JSON.stringify(settings)});
-${driver}
-`;
-const context = {};
-runInNewContext(registration, context, {filename: "JetStreamDriver.js"});
-const plans = context.JetStream.benchmarks;
-if (!plans.length) throw Error("No default shell workloads registered");
-
 const dir = mkdtempSync(join(tmpdir(), "qx-js-check-"));
 const file = join(dir, "script.js");
 
@@ -49,7 +23,7 @@ function checkRegistration(binary) {
     const expected = JSON.parse(JSON.stringify(manifest(plans)));
     writeFileSync(file, registration + `console.log(JSON.stringify((${manifest})(JetStream.benchmarks)));
 `);
-    for (const flags of [[], ["--no-jit"]]) {
+    for (const flags of modes) {
         const mode = flags[0] || "default";
         const output = execFileSync(binary, [...flags, file], {encoding: "utf8"});
         deepStrictEqual(JSON.parse(output), expected, "JetStream registration differs in " + mode);

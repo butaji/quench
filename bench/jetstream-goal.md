@@ -41,6 +41,23 @@ settings. It checks the shared harness and workload scripts with QX.
 Omit `QUENCH` for syntax and lowering checks alone. Neither check initializes
 the driver, runs a workload or establishes a score.
 
+## Verify individual workloads without timing
+
+Run the separate correctness probes against the same pinned sources.
+Choose one or more names from the example.
+
+```sh
+QUENCH=target/quench node bench/jetstream-verify.mjs /path/to/JetStream \
+    octane-code-load proxy-mobx proxy-vue async-fs
+```
+
+Each probe runs one untimed iteration in a fresh Node context and in
+each standalone Quench mode. The code-load probe checks the built-in
+Closure and jQuery assertions and the final salt. The proxy probes check
+successful completion only. The filesystem probe runs the workload's
+validator and compares the file count, directory count and last file hash.
+These checks omit the scoring driver and cannot establish a speed ratio.
+
 ## Before measurements
 
 1. **Establish one source of semantics.** [QX](../src/bin/qx/dev/quench.rs) emits
