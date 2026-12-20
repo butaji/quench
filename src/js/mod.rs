@@ -19,6 +19,7 @@ mod re_fast_api;
 pub mod sab;
 pub mod rt;
 mod tz;
+mod wtf8;
 pub use rt::open;
 use lower::Lower;
 

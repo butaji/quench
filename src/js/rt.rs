@@ -108,7 +108,6 @@ pub fn open(vm: &mut Vm) {
 #[inline] pub(super) fn ret1(vm: &mut Vm, a: Args, v: Value) -> Result<usize, Value> { Ok(vm.ret(a, &[v])) }
 #[inline] fn ret_str(vm: &mut Vm, a: Args, b: &[u8]) -> Result<usize, Value> { let v = vm.string(b); ret1(vm, a, v) }
 #[inline] fn ret_int(vm: &mut Vm, a: Args, n: i64) -> Result<usize, Value> { let v = vm.int(n); ret1(vm, a, v) }
-#[inline] fn utf16(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 #[inline] fn to_int_or_zero(f: f64) -> f64 { if f.is_nan() { 0.0 } else { f.trunc() } }
 
 pub(super) fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
@@ -281,31 +280,35 @@ str_slice_op!(js_str_trim, |s| s.trim_matches(is_es_ws));
 str_slice_op!(js_str_trim_start, |s| s.trim_start_matches(is_es_ws));
 str_slice_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
 
+fn raw_bytes<'a>(vm: &'a Vm, a: Args, i: usize) -> &'a [u8] {
+    vm.str_bytes(vm.arg(a, i)).unwrap_or(b"")
+}
+
 fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let s = str_arg(vm, a, 0);
-    let n = if s.is_ascii() { s.len() } else { s.encode_utf16().count() };
+    let n = super::wtf8::count_utf16(raw_bytes(vm, a, 0));
     ret_int(vm, a, n as i64)
 }
 
 fn js_str_char_code_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let s = str_arg(vm, a, 0);
+    let raw = raw_bytes(vm, a, 0);
     let idx = to_int_or_zero(farg(vm, a, 1));
-    if s.is_ascii() {
-        return if idx < 0.0 || idx >= s.len() as f64 { ret1(vm, a, Value::float(f64::NAN)) }
-               else { ret_int(vm, a, s.as_bytes()[idx as usize] as i64) };
+    if raw.is_ascii() {
+        return if idx < 0.0 || idx >= raw.len() as f64 { ret1(vm, a, Value::float(f64::NAN)) }
+               else { ret_int(vm, a, raw[idx as usize] as i64) };
     }
-    let units = utf16(&s);
+    let units = super::wtf8::decode_utf16(raw);
     if idx < 0.0 || idx >= units.len() as f64 { return ret1(vm, a, Value::float(f64::NAN)); }
     ret_int(vm, a, units[idx as usize] as i64)
 }
 
 fn js_str_from_char_code(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let out: String = (0..a.n).map(|i| {
+    let mut out = Vec::with_capacity(a.n);
+    for i in 0..a.n {
         let n = farg(vm, a, i);
         let u = if n.is_finite() { n.trunc().rem_euclid(65536.0) as u16 } else { 0 };
-        char::from_u32(u as u32).unwrap_or('\u{fffd}')
-    }).collect();
-    ret_str(vm, a, out.as_bytes())
+        super::wtf8::push_code_unit(&mut out, u);
+    }
+    ret_str(vm, a, &out)
 }
 
 fn js_str_from_arr(vm: &mut Vm, a: Args, cp: bool) -> Result<usize, Value> {
@@ -316,7 +319,7 @@ fn js_str_from_arr(vm: &mut Vm, a: Args, cp: bool) -> Result<usize, Value> {
         Some(N::F(f)) => f.max(0.0) as usize,
         None => 0,
     };
-    let mut out = String::with_capacity(n);
+    let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let mut num_buf = [0u8; 20];
         let mut pos = 20;
@@ -338,28 +341,28 @@ fn js_str_from_arr(vm: &mut Vm, a: Args, cp: bool) -> Result<usize, Value> {
             if !f.is_finite() || f.fract() != 0.0 || !(0.0..=0x10FFFF as f64).contains(&f) {
                 return Err(js_err(vm, "RangeError", "Invalid code point"));
             }
-            out.push(char::from_u32(f as u32).unwrap_or('\u{fffd}'));
+            super::wtf8::push_code_point(&mut out, f as u32);
         } else {
             let u = if f.is_finite() { f.trunc().rem_euclid(65536.0) as u16 } else { 0 };
-            out.push(char::from_u32(u as u32).unwrap_or('\u{fffd}'));
+            super::wtf8::push_code_unit(&mut out, u);
         }
     }
-    ret_str(vm, a, out.as_bytes())
+    ret_str(vm, a, &out)
 }
 
 fn js_str_from_char_code_arr(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_from_arr(vm, a, false) }
 fn js_str_from_code_point_arr(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_from_arr(vm, a, true) }
 
 fn js_str_from_code_point(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let mut out = String::new();
+    let mut out = Vec::with_capacity(a.n);
     for i in 0..a.n {
         let n = farg(vm, a, i);
         if !n.is_finite() || n.fract() != 0.0 || !(0.0..=0x10FFFF as f64).contains(&n) {
             return Err(js_err(vm, "RangeError", "Invalid code point"));
         }
-        out.push(char::from_u32(n as u32).unwrap_or('\u{fffd}'));
+        super::wtf8::push_code_point(&mut out, n as u32);
     }
-    ret_str(vm, a, out.as_bytes())
+    ret_str(vm, a, &out)
 }
 
 fn clamp_u16_idx(f: f64, len: usize) -> usize {
@@ -368,12 +371,14 @@ fn clamp_u16_idx(f: f64, len: usize) -> usize {
 }
 
 fn js_str_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (s, needle) = (str_arg(vm, a, 0), str_arg(vm, a, 1));
+    let s = raw_bytes(vm, a, 0);
+    let needle = raw_bytes(vm, a, 1);
     let hit = if s.is_ascii() && needle.is_ascii() {
         let pos = to_int_or_zero(farg(vm, a, 2)).max(0.0).min(s.len() as f64) as usize;
-        if needle.is_empty() { Some(pos) } else { s[pos..].find(needle.as_ref()).map(|i| pos + i) }
+        if needle.is_empty() { Some(pos) }
+        else { s[pos..].windows(needle.len()).position(|w| w == needle).map(|i| pos + i) }
     } else {
-        let (u, n) = (utf16(&s), utf16(&needle));
+        let (u, n) = (super::wtf8::decode_utf16(s), super::wtf8::decode_utf16(needle));
         let pos = to_int_or_zero(farg(vm, a, 2)).max(0.0).min(u.len() as f64) as usize;
         if n.is_empty() { Some(pos) }
         else { (n.len() <= u.len()).then(|| (pos..=u.len() - n.len()).find(|&i| u[i..i + n.len()] == n[..])).flatten() }
@@ -382,7 +387,8 @@ fn js_str_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (s, needle) = (str_arg(vm, a, 0), str_arg(vm, a, 1));
+    let s = raw_bytes(vm, a, 0);
+    let needle = raw_bytes(vm, a, 1);
     let hit = if s.is_ascii() && needle.is_ascii() {
         if needle.len() > s.len() { None }
         else {
@@ -391,10 +397,11 @@ fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
                 if p.is_nan() { s.len() } else { p.trunc().max(0.0).min(s.len() as f64) as usize }
             };
             let end = (pos + needle.len()).min(s.len());
-            s[..end].rfind(needle.as_ref())
+            if needle.is_empty() { Some(end) }
+            else { s[..end].windows(needle.len()).rposition(|w| w == needle) }
         }
     } else {
-        let (u, n) = (utf16(&s), utf16(&needle));
+        let (u, n) = (super::wtf8::decode_utf16(s), super::wtf8::decode_utf16(needle));
         if n.len() > u.len() { None }
         else {
             let pos = if a.n < 3 { u.len() } else {
@@ -409,50 +416,84 @@ fn js_str_last_index_of(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 fn js_str_slice(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let out: Vec<u8> = {
-        let s = str_arg(vm, a, 0);
-        if s.is_ascii() {
-            let start = clamp_u16_idx(farg(vm, a, 1), s.len());
-            let end = if a.n < 3 { s.len() } else { clamp_u16_idx(farg(vm, a, 2), s.len()) };
-            if start >= end { Vec::new() } else { s.as_bytes()[start..end].to_vec() }
+        let raw = raw_bytes(vm, a, 0);
+        if raw.is_ascii() {
+            let start = clamp_u16_idx(farg(vm, a, 1), raw.len());
+            let end = if a.n < 3 { raw.len() } else { clamp_u16_idx(farg(vm, a, 2), raw.len()) };
+            if start >= end { Vec::new() } else { raw[start..end].to_vec() }
         } else {
-            let u = utf16(&s);
+            let u = super::wtf8::decode_utf16(raw);
             let start = clamp_u16_idx(farg(vm, a, 1), u.len());
             let end = if a.n < 3 { u.len() } else { clamp_u16_idx(farg(vm, a, 2), u.len()) };
-            if start >= end { Vec::new() } else { String::from_utf16_lossy(&u[start..end]).into_bytes() }
+            if start >= end { Vec::new() } else { super::wtf8::encode_utf16(&u[start..end]) }
         }
     };
     ret_str(vm, a, &out)
 }
 
+fn replace_bytes(hay: &[u8], needle: &[u8], rep: &[u8], all: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hay.len());
+    if needle.is_empty() {
+        let units = super::wtf8::decode_utf16(hay);
+        for (i, &u) in units.iter().enumerate() {
+            if all || i == 0 { out.extend_from_slice(rep); }
+            super::wtf8::push_code_unit(&mut out, u);
+        }
+        if all { out.extend_from_slice(rep); }
+        return out;
+    }
+    let mut i = 0;
+    while i + needle.len() <= hay.len() {
+        if &hay[i..i + needle.len()] == needle {
+            out.extend_from_slice(rep);
+            i += needle.len();
+            if !all { break; }
+        } else {
+            out.push(hay[i]);
+            i += 1;
+        }
+    }
+    out.extend_from_slice(&hay[i..]);
+    out
+}
+
 fn js_str_replace_once(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let out = str_arg(vm, a, 0).replacen(str_arg(vm, a, 1).as_ref(), str_arg(vm, a, 2).as_ref(), 1);
-    ret_str(vm, a, out.as_bytes())
+    let out = replace_bytes(raw_bytes(vm, a, 0), raw_bytes(vm, a, 1), raw_bytes(vm, a, 2), false);
+    ret_str(vm, a, &out)
 }
 
 fn js_str_replace_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let out = str_arg(vm, a, 0).replace(str_arg(vm, a, 1).as_ref(), str_arg(vm, a, 2).as_ref());
-    ret_str(vm, a, out.as_bytes())
+    let out = replace_bytes(raw_bytes(vm, a, 0), raw_bytes(vm, a, 1), raw_bytes(vm, a, 2), true);
+    ret_str(vm, a, &out)
 }
 
 fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let raw = vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"").to_vec();
-    let sep = vm.str_bytes(vm.arg(a, 1)).unwrap_or(b"").to_vec();
-    let (s, sep_s) = (String::from_utf8_lossy(&raw), String::from_utf8_lossy(&sep));
+    let raw = raw_bytes(vm, a, 0).to_vec();
+    let sep = raw_bytes(vm, a, 1).to_vec();
     let t = vm.table();
     let mut i = 1i64;
-    if sep_s.is_empty() {
-        let mut buf = [0u8; 4];
-        for c in s.chars() {
-            let sv = vm.string(c.encode_utf8(&mut buf).as_bytes());
+    if sep.is_empty() {
+        for u in super::wtf8::decode_utf16(&raw) {
+            let sv = vm.string(&super::wtf8::encode_utf16(&[u]));
             vm.set(t, Value::int(i), sv).ok();
             i += 1;
         }
     } else {
-        for p in s.split(sep_s.as_ref()) {
-            let sv = vm.string(p.as_bytes());
-            vm.set(t, Value::int(i), sv).ok();
-            i += 1;
+        let mut start = 0;
+        let mut pos = 0;
+        while pos + sep.len() <= raw.len() {
+            if &raw[pos..pos + sep.len()] == sep.as_slice() {
+                let sv = vm.string(&raw[start..pos]);
+                vm.set(t, Value::int(i), sv).ok();
+                i += 1;
+                pos += sep.len();
+                start = pos;
+            } else {
+                pos += 1;
+            }
         }
+        let sv = vm.string(&raw[start..]);
+        vm.set(t, Value::int(i), sv).ok();
     }
     ret1(vm, a, t)
 }

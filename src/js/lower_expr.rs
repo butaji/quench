@@ -24,7 +24,15 @@ impl Lower<'_> {
                 Ok(self.node("Num", &[r]))
             }
             Expression::StringLiteral(s) => {
-                let r = self.tag(s.value.as_str());
+                let r = if s.value.contains('\u{FFFD}')
+                    && let Some(raw) = &s.raw
+                    && raw.contains("\\u")
+                {
+                    let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+                    self.b.string(&bytes)
+                } else {
+                    self.tag(s.value.as_str())
+                };
                 Ok(self.node("Str", &[r]))
             }
             Expression::BooleanLiteral(bl) => {
@@ -239,7 +247,15 @@ impl Lower<'_> {
             Expression::TemplateLiteral(tl) => {
                 let mut parts = Vec::with_capacity(tl.quasis.len() + tl.expressions.len());
                 for (i, q) in tl.quasis.iter().enumerate() {
-                    let sr = self.tag(q.value.cooked.as_ref().map(|c| c.as_str()).unwrap_or(q.value.raw.as_str()));
+                    let sr = if let Some(c) = q.value.cooked.as_ref()
+                        && c.contains('\u{FFFD}')
+                        && q.value.raw.contains("\\u")
+                    {
+                        let bytes = super::wtf8::unescape_js_str(q.value.raw.as_str(), false);
+                        self.b.string(&bytes)
+                    } else {
+                        self.tag(q.value.cooked.as_ref().map(|c| c.as_str()).unwrap_or(q.value.raw.as_str()))
+                    };
                     parts.push(self.node("Str", &[sr]));
                     if let Some(ex) = tl.expressions.get(i) {
                         parts.push(self.expr(ex)?);
@@ -343,7 +359,18 @@ impl Lower<'_> {
         match key {
             PropertyKey::StaticIdentifier(id) => Ok((self.tag(id.name.as_str()), KeyKind::Literal)),
             PropertyKey::PrivateIdentifier(id) => Ok((self.priv_tag(id.name.as_str()), KeyKind::Private)),
-            PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), KeyKind::Literal)),
+            PropertyKey::StringLiteral(s) => {
+                let r = if s.value.contains('\u{FFFD}')
+                    && let Some(raw) = &s.raw
+                    && raw.contains("\\u")
+                {
+                    let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+                    self.b.string(&bytes)
+                } else {
+                    self.tag(s.value.as_str())
+                };
+                Ok((r, KeyKind::Literal))
+            }
             PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), KeyKind::Literal)),
             PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), KeyKind::Literal)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),

@@ -11,6 +11,11 @@ use super::rt::{farg, ret1, str_arg};
 /// `(js-re-test-fast pat flags subj start)`:
 /// zero-alloc boolean test; returns `nil` if pattern needs `qc/es-re.qc` fallback.
 pub(super) fn js_re_test_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    if std::str::from_utf8(vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"")).is_err()
+        || std::str::from_utf8(vm.str_bytes(vm.arg(a, 2)).unwrap_or(b"")).is_err()
+    {
+        return ret1(vm, a, Value::NIL);
+    }
     let pat = str_arg(vm, a, 0);
     let flags = str_arg(vm, a, 1);
     let subj = str_arg(vm, a, 2);
@@ -30,6 +35,11 @@ pub(super) fn js_re_test_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 /// returns `nil` if pattern needs `qc/es-re.qc` fallback, `false` on no match,
 /// or a 0-based JS array `[match0, cap1, ...]` with `.index` (UTF-16) and `.length`.
 pub(super) fn js_re_exec_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    if std::str::from_utf8(vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"")).is_err()
+        || std::str::from_utf8(vm.str_bytes(vm.arg(a, 2)).unwrap_or(b"")).is_err()
+    {
+        return ret1(vm, a, Value::NIL);
+    }
     let pat = str_arg(vm, a, 0);
     let flags = str_arg(vm, a, 1);
     let subj_s = str_arg(vm, a, 2);
@@ -128,6 +138,11 @@ fn replace_all(prog: &Prog, s: &str, rep: &[u8], global: bool) -> Option<Vec<u8>
 /// returns `nil` if pattern needs `qc/es-re.qc` fallback, original `subj` on no match,
 /// or the replaced string built in a single linear pass.
 pub(super) fn js_re_replace_fast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    if std::str::from_utf8(vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"")).is_err()
+        || std::str::from_utf8(vm.str_bytes(vm.arg(a, 2)).unwrap_or(b"")).is_err()
+    {
+        return ret1(vm, a, Value::NIL);
+    }
     let pat = str_arg(vm, a, 0);
     let flags = str_arg(vm, a, 1);
     let global = flags.contains('g');
