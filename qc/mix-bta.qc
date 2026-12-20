@@ -590,7 +590,11 @@
       (do (lifted (get e i) fi)
           (lifted-from e (+ i 1) fi))))
 
+; A target is the escape itself, including a forwarded parameter or alias.
+; An aggregate containing an escape may still have a static lexical layout.
 (define (mark-holds fi dest slot e)
+  (if (and (= (get e 1) "var") (get (holders fi "target") (get e 2)))
+      (mark-holder dest slot "target"))
   (if (holds? e fi "cell") (mark-holder dest slot "cell"))
   (if (holds? e fi "esc") (mark-holder dest slot "esc")))
 
@@ -598,7 +602,7 @@
 (define (cell-flow e fi)
   (let ((t (get e 1)) (d (not (st? e))))
     (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi)))
-          ((= t "esc") (mark-holder fi (get e 3) "esc")
+          ((= t "esc") (mark-holder fi (get e 3) "esc") (mark-holder fi (get e 3) "target")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
           ((or (= t "fn") (= t "fnc"))
            (do (box-outer-escapes e fi)
@@ -640,7 +644,11 @@
 (define (escapes-thrown e inner fi)
   (if (pair? e)
       (let ((t (get e 1)))
-        (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t "escape" e fi))
+        ; An unfolded helper can throw through a forwarded target. Its throw
+        ; is outside this syntax tree, but the capture of the target is here.
+        (if (and (or (= t "throw") (= t "throw*") (and (= t "var") (get (holders fi "target") (get e 2))))
+                 (not (get inner (get e 2))))
+            (raise fi (get e 2) #t "escape" e fi))
         (if (not (= t "const")) (escapes-thrown-from e 2 inner fi)))))
 
 (define (escapes-thrown-from e i inner fi)

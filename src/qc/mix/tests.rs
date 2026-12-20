@@ -97,6 +97,18 @@ fn reassigned_projection_is_not_a_structural_alias() {
     assert_eq!(vm.get(positions, Value::int(1)), Value::NIL);
 }
 
+/// The throw is in an unfolded helper, outside the closure's syntax tree.
+#[law]
+fn forwarded_escape_crossing_a_closure_uses_runtime_target() {
+    let src = "(define (exit-to k v) (throw k v))
+               (define (run x)
+                 (with-return (fn (k)
+                   (let ((f (fn (v) (exit-to k v)))) (f x) 0))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(17)]), "17");
+}
+
 #[law]
 fn assigned_parameters_and_locals_keep_distinct_bindings() {
     let src = "(define (change y)
