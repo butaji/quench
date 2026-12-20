@@ -14,24 +14,43 @@ function hashMapPrimitives() {
     const map = new HashMap();
     const keys = [0, -1, 2147483647, -2147483648, 1.5, 2 ** 40, "key", "Aa", "BB", true, false, null, undefined];
     for (let i = 1; i <= 256; ++i) keys.push(i * 4096);
+    // Track individual associations independently of the bucket layout.
+    // Equal sums alone miss swapped values and repeated iterator entries.
+    const expected = new Array(keys.length).fill(null);
     function snapshot() {
-        let sum = 0, count = 0, iterated = 0;
-        for (let i = 0; i < keys.length; ++i) sum += map.get(keys[i]);
+        let sum = 0, size = 0, count = 0, iterated = 0;
+        for (let i = 0; i < keys.length; ++i) {
+            const value = map.get(keys[i]);
+            if (value !== expected[i]) throw Error("wrong lookup at key index " + i);
+            if (value !== null) ++size;
+            sum += value;
+        }
+        const seen = new Array(keys.length).fill(false);
         for (let it = map.entrySet().iterator(); it.hasNext();) {
             const entry = it.next();
-            if (entry.value !== map.get(entry.key)) throw Error("iterator and lookup disagree");
+            const i = keys.indexOf(entry.key);
+            if (i < 0 || seen[i] || expected[i] === null || entry.value !== expected[i])
+                throw Error("unexpected iterator entry at key index " + i);
+            seen[i] = true;
             ++count;
             iterated += entry.value;
         }
+        if (map.size() !== size || count !== size) throw Error("wrong map or iterator size");
         return [sum, map.size(), count, iterated];
     }
-    for (let i = 0; i < keys.length; ++i) map.put(keys[i], i + 1);
+    function replace(i, value) {
+        const old = value === null ? map.remove(keys[i]) : map.put(keys[i], value);
+        if (old !== expected[i]) throw Error("wrong previous value at key index " + i);
+        expected[i] = value;
+    }
+    for (let i = 0; i < keys.length; ++i) replace(i, i + 1);
     const states = [snapshot()];
-    for (let i = 0; i < keys.length; i += 2) map.put(keys[i], i + 32);
+    for (let i = 0; i < keys.length; i += 2) replace(i, i + 32);
     states.push(snapshot());
-    for (let i = 0; i < keys.length; i += 3) map.remove(keys[i]);
+    for (let i = 0; i < keys.length; i += 3) replace(i, null);
     states.push(snapshot());
     map.clear();
+    expected.fill(null);
     states.push(snapshot());
     return states;
 }
