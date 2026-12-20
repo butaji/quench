@@ -3459,11 +3459,11 @@
           (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (in-param (ji-lookup-local env JI-IN-PARAM)))
       (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
           (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
-      (if (and (not eval-strict) (or (and plc (ic-has? plc "arguments")) (and in-param (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
-          (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
       (let ((pvars (js-hoist-stmts stmts 1 nil #t)))
-        (if (and (not eval-strict) plc in-param) (ji-check-eval-param-conflict pvars plc))
-        (if (not eval-strict) (ji-check-eval-lex-conflict pvars env))
+        (if (not eval-strict)
+            (let ((names (ji-eval-var-names stmts 1 pvars)))
+              (if (and plc in-param) (ji-check-eval-param-conflict names plc))
+              (ji-check-eval-lex-conflict names env)))
         ; Eval parses a fresh source. Its offsets cannot name outer Annex B targets.
         (let ((eenv (list JI-B33 nil (if (and eval-strict (not is-strict)) (list JI-STRICT #t env) env))))
           (let ((evb (if eval-strict nil (ji-evars-object eenv)))
@@ -4800,11 +4800,29 @@
   (let ((drain (rawget ES-R "drain-jobs"))) (when (es-fn? drain) (drain)))
   (and (= (rawget ES-R "done-called") #t) (es-undef? (rawget ES-R "done-err"))))
 
+(define (es-call-links)
+  (or (rawget ES-R "call-stack")
+      (let ((links (table))) (rawset ES-R "call-stack" links) links)))
+
 (define ES-TCO-KEY "%js-tco")
 (define (es-tco-make f t a) (list ES-TCO-KEY f t a))
 (define (es-tco? v) (and (es-tbl? v) (rawequal (get v 1) ES-TCO-KEY)))
+(define (es-tco-loop res)
+  (if (es-tco? res)
+      (do (js-tick) (es-tco-loop (es-fn-call-raw (get res 2) (get res 3) (get res 4))))
+      res))
+
+; Only strict calls enter the trampoline. The caller frame has already
+; unwound, but a sloppy callee must still see the strict caller restriction.
+; One guard covers the entire chain without retaining discarded frames.
+(define ES-TAIL-CALLER (assoc (table) "[[Strict]]" #t))
 (define (es-tco-resolve res)
-  (if (es-tco? res) (do (js-tick) (es-tco-resolve (es-fn-call-raw (get res 2) (get res 3) (get res 4)))) res))
+  (if (not (es-tco? res)) res
+      (let ((links (es-call-links)) (saved (rawget links "active")))
+        (rawset links "active" ES-TAIL-CALLER)
+        (let-values ((ok value) (pcall (fn () (es-tco-loop res))))
+          (rawset links "active" saved)
+          (if ok value (fail value))))))
 
 ; Auto-initialize a realm when loaded so callers without explicit reset still work.
 (es-realm-reset)
