@@ -40,8 +40,8 @@
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
     "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-update"
     "jt-update-val" "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"
-    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-try-body" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
-    "jt-tbody" "jt-fin-fail" "jt-leave-fin" "jt-leave" "jt-disp" "jt-esc-throw"))
+    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-esc-bound" "jt-labelled?" "jt-try-body" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
+    "jt-tbody" "jt-fin-fail" "jt-leave-fin" "jt-leave" "jt-leave-st" "jt-disp" "jt-esc-throw"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced; the convention of
 ; lua-interp.qc): S = must be static (AST, environment shape, names, indices, flags, label lists),
@@ -172,6 +172,9 @@
   ("jt-fin-fail" S S D D D D)
   ("jt-leave-fin" S S S D D D D D)
   ("jt-leave" S S S D D D D D)
+  ("jt-leave-st" S D D S D D D)
+  ("jt-esc-bound" S S S)
+  ("jt-labelled?" S)
   ("jt-disp" S D D S D D D)
   ("jt-esc-throw" S D S D D D)))
 
@@ -830,6 +833,17 @@
               (else (jt-esc-kids x 1 acc))))
       acc))
 
+; Whether an escape name is a label (ret, brk and cont are the unlabelled escapes).
+(define (jt-labelled? n) (not (or (= n "ret") (or (= n "brk") (= n "cont")))))
+
+; The names of the escape list L that a body takes out of itself, through env: its labels that env
+; binds (a label the body binds itself, as its own continue, is not bound outside it), and its
+; unlabelled escapes unless own (a loop's own break, continue and return, which it takes locally).
+(define (jt-esc-bound L env own)
+  (cond ((not L) nil)
+        ((if (jt-labelled? (get L 1)) (ic-lookup env (get L 1)) (not own)) (list (get L 1) (jt-esc-bound (get L 2) env own)))
+        (else (jt-esc-bound (get L 2) env own))))
+
 (define (jt-esc-kids x i acc)
   (if (> i (len x)) acc (jt-esc-kids x (+ i 1) (jt-esc-names (get x i) acc))))
 
@@ -841,10 +855,7 @@
 ; The thunk: the body's frames. The outer escapes are passed in only so that the closure that calls
 ; it makes them run-time escapes (mix boxes the escapes a closure refers to); it binds none of them.
 (define (jt-thunk s which env st err last ret brk cont)
-  (let ((L (jt-esc-names (jt-try-body s which) nil)))
-    (if (jt-member? "ret" L)
-        (with-return (fn (rl) (jt-tf L env st rl nil nil s which err last)))
-        (jt-tf L env st nil nil nil s which err last))))
+  (with-return (fn (rl) (jt-tf (jt-esc-bound (jt-esc-names (jt-try-body s which) nil) env #f) env st rl nil nil s which err last))))
 
 ; The break frames L (a cons list of names, outermost first), then the body. "ret" is the thunk's
 ; own return escape, bound by jt-thunk. A frame is a local escape: the body it binds sees it, and the
@@ -882,10 +893,14 @@
       (jt-leave s which env ret brk cont st r)))
 
 (define (jt-leave s which env ret brk cont st r)
+  (jt-leave-st (jt-esc-bound (jt-esc-names (jt-try-body s which) nil) env #f) st r env ret brk cont))
+
+; The state st after a body that left by L's escapes (or completed, or returned): its value r.
+(define (jt-leave-st L st r env ret brk cont)
   (let ((tag (cell-get st)))
     (cond ((= tag "%nat") r)
           ((= tag "") (jt-esc-throw "ret" r env ret brk cont))
-          (else (jt-disp (jt-esc-names (jt-try-body s which) nil) tag r env ret brk cont)))))
+          (else (jt-disp L tag r env ret brk cont)))))
 
 (define (jt-disp L tag w env ret brk cont)
   (cond ((not L) w)

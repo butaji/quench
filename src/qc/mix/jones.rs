@@ -680,6 +680,10 @@ const JS2_FEATURES: &[(&str, &str)] = &[
     (r#"let s = ''; for (const ch of 'abc') s = ch + s; s;"#, "cba"),
     (r#"let closed = 0; const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: false }; }, return() { closed = 1; return {}; } }; } }; for (const v of it) { if (v === 2) break; } closed;"#, "1"),
     (r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#, "x1y1"),
+    (r#"let s = ''; L: for (const a of ['x', 'y']) { s += a; if (a === 'x') continue L; } s;"#, "xy"),
+    (r#"let s = 0; try { I: for (let i = 0; i < 3; i++) { s += i; continue I; } throw 1; } catch (e) { s += 10; } s;"#, "13"),
+    (r#"let s = ''; for (const a of ['x', 'y']) { try { s += a; if (a === 'x') continue; break; } finally { s += '!'; } } s;"#, "x!y!"),
+    (r#"function g() { let s = ''; for (const a of ['x', 'y']) { try { return a; } finally { s += 'f'; } } return s; } g();"#, "x"),
     (r#"const [a, , b = 5, ...r] = [1, 2, undefined, 4, 5]; const { x, y: { z }, ...rest } = { x: 1, y: { z: 2 }, w: 3 }; a + b + z + x + r.length + rest.w;"#, "14"),
     (r#"function f({ a, b = 2 }, [c, d]) { return a + b + c + d; } f({ a: 1 }, [3, 4]);"#, "10"),
     (r#"let p = 1, q = 2; [p, q] = [q, p]; ({ x: p, y: q = 9 } = { x: 5 }); p * 10 + q;"#, "59"),
@@ -699,18 +703,9 @@ const JS2_FEATURES: &[(&str, &str)] = &[
     (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
 ];
 
-/// Programs of JS2_FEATURES that the first projection does not yet give the value of, and that are
-/// checked by direct evaluation only: an escape out of a for-of's body (the iterator's close is a
-/// pcall, and the mix refuses an escape across a function, as js2_second_projection does), and a
-/// switch whose skipped case holds a break and whose last case gives the completion value.
-const JS2_P1_UNSUPPORTED: &[&str] = &[
-    r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#,
-    r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#,
-];
-
 /// The staged interpreter's features beyond stage 1, each program's value: js-interp gives the same
 /// value (checked here), and so do the staged interpreter's direct evaluation and its first
-/// projection (except JS2_P1_UNSUPPORTED). (The second projection of the staged interpreter is not
+/// projection. (The second projection of the staged interpreter is not
 /// yet available: see js2_second_projection.)
 #[law]
 fn js2_features() {
@@ -732,17 +727,15 @@ fn js2_features() {
             Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
             Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
-        if !JS2_P1_UNSUPPORTED.contains(&src) {
-            let mut vm = js2_vm();
-            match js2_p1_counted(&mut vm, src) {
-                Ok((value, _, _)) => {
-                    let p1 = val_str(&mut vm, value);
-                    if p1 != want {
-                        bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
-                    }
+        let mut vm = js2_vm();
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, _)) => {
+                let p1 = val_str(&mut vm, value);
+                if p1 != want {
+                    bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
                 }
-                Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
             }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
         bad
     });

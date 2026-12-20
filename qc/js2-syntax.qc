@@ -16,7 +16,7 @@
 (define STRUCTURAL
   '("jt-copy-back" "jt2-accessor" "jt2-obj-prop" "jt2-excluded?" "jt2-default-expr" "jt2-arr-elems" "jt2-bind" "jt2-bind-arr" "jt2-bind-name" "jt2-bind-obj" "jt2-const-mark" "jt2-params-set" "jt2-loop-set" "jt2-iter-with" "jt2-switch-run"
     "jt2-call-with" "jt2-case-cells" "jt2-case-fns" "jt2-case-find" "jt2-case-run" "jt2-chain" "jt2-copy-props" "jt2-copy-spread" "jt2-default" "jt2-default-index"
-    "jt-unwind?" "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof"
+    "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof" "jt2-forof-tf" "jt2-forof-thunk" "jt2-outer-names"
     "jt2-forof-loop" "jt2-has-key" "jt2-head-mode" "jt2-init-prop" "jt2-iter-close"
     "jt2-iter-close-quiet" "jt2-iter-open" "jt2-iter-rest" "jt2-iter-step"
     "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
@@ -61,7 +61,9 @@
   ("jt2-forin-add" D D D D)
   ("jt2-forin-keys" D D D)
   ("jt2-forin-loop" S D D S D S)
-  ("jt-unwind?" D)
+  ("jt2-forof-tf" S S D D S D S)
+  ("jt2-forof-thunk" S D S D D S)
+  ("jt2-outer-names" S S)
   ("jt2-forof" S S D S)
   ("jt2-forof-loop" S D S D S)
   ("jt2-has-key" D D)
@@ -399,19 +401,36 @@
             nil)))))
 
 ; ---- for-of: the iterator is closed when the loop is left early (a break, a return, a labelled
-; jump out, a throw); an error of the iterator itself leaves it done, so nothing is closed.
-
-; An escape (break/continue/return out of the loop) unwinds as a tagless table carrying "n".
-(define (jt-unwind? res)
-  (and (es-tbl? res) (not (es-err? res)) (= (rawget res ES-TAG-KEY) nil) (not (= (rawget res "n") nil))))
+; jump out, a throw); an error of the iterator itself leaves it done, so nothing is closed. The loop
+; runs in a pcall thunk, and no escape may cross the thunk's function (mix): the thunk takes the
+; outer escapes its body can take locally (as jt-try's thunk does, its frames), and the state st
+; says, after the close, which of them the loop left by (jt-leave-st dispatches it outward).
 
 (define (jt2-forof s env ret lbls)
-  (let ((rec (jt2-iter-open (jt-expr (get s 3) env))))
-    (let-values ((ok res) (pcall (fn () (jt2-forof-loop s rec env ret lbls))))
+  (let ((rec (jt2-iter-open (jt-expr (get s 3) env))) (st (cell "" "%st" #t)))
+    (let-values ((ok res) (pcall (fn () (jt2-forof-thunk s rec env st ret lbls))))
       (if ok
-          (do (jt2-iter-close rec) res)
-          (do (if (jt-unwind? res) (jt2-iter-close rec) (jt2-iter-close-quiet rec))
-              (fail res))))))
+          (do (jt2-iter-close rec) (jt-leave-st (jt2-outer-names (get s 4) env) st res env ret nil nil))
+          (do (jt2-iter-close-quiet rec) (fail res))))))
+
+; The thunk's own return escape is always there (its body's, or never thrown): the dispatch's
+; return throws to the escape of the enclosing function, so no escape of the thunk is ever nil.
+(define (jt2-forof-thunk s rec env st ret lbls)
+  (with-return (fn (rl) (jt2-forof-tf (jt2-outer-names (get s 4) env) env st rl s rec lbls))))
+
+; The frames of the outer escapes L (a cons list of names), then the loop; a frame the loop leaves by
+; sets the state to its name, and a loop that completes sets it to "%nat".
+(define (jt2-forof-tf L env st ret s rec lbls)
+  (if (not L)
+      (let ((c (jt2-forof-loop s rec env ret lbls)))
+        (do (cell-set! st "%nat") c))
+      (let ((name (get L 1)))
+        (let ((w (with-break (fn (k) (jt2-forof-tf (get L 2) (jt-mark name k env) st ret s rec lbls)))))
+          (do (if (= (cell-get st) "") (cell-set! st name) nil) w)))))
+
+; The escapes of a loop body that leave the loop (jt-esc-bound: not its own break, continue and return).
+(define (jt2-outer-names body env)
+  (jt-esc-bound (jt-esc-names body nil) env #t))
 
 (define (jt2-forof-loop s rec env ret lbls)
   (let ((lc (cell ES-UNDEF "%fol" #t)))
