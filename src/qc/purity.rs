@@ -8,9 +8,7 @@ use super::mutations::{self, Counts, scan};
 /// These are upper bounds on syntax, not a proof of effect freedom.
 const LIMITS: &[(&str, Counts)] = &[
     ("qc/interp-core.qc", [0, 0, 0, 1, 0, 1]),
-    (crate::js::COMPILE_SOURCE, [1, 0, 3, 0, 0, 0]),
     ("qc/js-interp.qc", [0, 7, 0, 22, 0, 0]),
-    (crate::js::SCOPE_SOURCE, [4, 0, 12, 0, 0, 0]),
     ("qc/lua-interp.qc", [0, 3, 3, 1, 0, 1]),
     ("qc/mix-bta.qc", [20, 0, 33, 0, 0, 0]),
     ("qc/mix-prelude.qc", [0, 0, 3, 1, 0, 4]),
@@ -21,7 +19,7 @@ const LIMITS: &[(&str, Counts)] = &[
 
 /// Arbitrary input has no allowance. Generated compilers are checked by regeneration.
 pub fn check(path: &str, text: &str) -> Result<(), String> {
-    if matches!(path, super::boot::SEED_PATH | super::native::GEN_PATH) {
+    if matches!(path, super::boot::SEED_PATH | super::native::GEN_PATH | crate::js::GEN_PATH) {
         return Ok(());
     }
     match LIMITS.iter().find(|(name, _)| *name == path) {

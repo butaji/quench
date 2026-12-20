@@ -86,7 +86,3 @@ pub(super) fn shown(vm: &mut Vm, v: Value) -> String {
     unsafe { ql::qc::mix::shown_unchecked(vm, v) }
 }
 
-pub(super) fn call(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Value, String> {
-    // SAFETY: tool callers pass live argument Values from `vm`.
-    unsafe { ql::qc::mix::call_unchecked(vm, name, args) }
-}

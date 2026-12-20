@@ -254,8 +254,24 @@ fn futamura_p2_p3_compiler_matches_direct() {
     });
 }
 
+/// `src` through the generated compiler (the second projection, `compiled_vm`): its last form's value.
+fn p2_value(src: &str) -> String {
+    use crate::qc::boot;
+    use crate::qc::mix::project;
+    let (mut vm, compiler) = super::compiled_vm().expect("the generated JS compiler");
+    let shown: Result<String, String> = vm.rooted(|vm, r| {
+        let ast = super::source(vm, src, "test.js")?;
+        let ast = r.push(vm, ast);
+        let program = project::generate(vm, r, compiler, ast, "js")?;
+        let proto = boot::residual(vm, program, "test.js")?;
+        let res = boot::run(vm, proto)?;
+        Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
+    });
+    shown.unwrap_or_else(|e| panic!("{src}: {e}"))
+}
+
 #[test]
-fn direct_compiler_resolves_shadowed_undefined() {
+fn compiled_compiler_resolves_shadowed_undefined() {
     let src = r#"
         function read(undefined) { return undefined; }
         function make(undefined) {
@@ -264,27 +280,14 @@ fn direct_compiler_resolves_shadowed_undefined() {
         var localValue = read(7);
         var capturedValue = make(9)(9);
         var globalValue = undefined;
+        localValue + "," + capturedValue + "," + (globalValue === undefined);
     "#;
-    let mut vm = super::fast_vm().unwrap();
-    let ast = super::source(&mut vm, src, "shadow.js").unwrap();
-    let proto = super::compile_fast(&mut vm, ast).unwrap();
-    let entry = vm.load(Box::new(proto));
-    let global = vm.globals();
-    vm.call(entry, &[global]).unwrap();
-    assert_eq!(vm.get_global("localValue"), Value::int(7));
-    assert_eq!(vm.get_global("capturedValue"), Value::int(9));
-    assert_eq!(vm.get_global("globalValue"), Value::NIL);
+    assert_eq!(p2_value(src), "7,9,true");
 }
 
 #[test]
-fn direct_compiler_runs_in_its_own_realm() {
-    let mut vm = super::fast_vm().unwrap();
-    let ast = super::source(&mut vm, "var answer = 6 * 7;", "realm.js").unwrap();
-    let proto = super::compile_fast(&mut vm, ast).unwrap();
-    let entry = vm.load(Box::new(proto));
-    let global = vm.globals();
-    vm.call(entry, &[global]).unwrap();
-    assert_eq!(vm.get_global("answer"), Value::int(42));
+fn compiled_compiler_runs_in_its_own_realm() {
+    assert_eq!(p2_value("var answer = 6 * 7; answer;"), "42");
 }
 
 fn run_import(dep: &str, main: &str) -> String {

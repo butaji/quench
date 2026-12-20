@@ -10,8 +10,6 @@ use crate::laws;
 
 /// The AWFY programs.
 pub const AWFY_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-/// The committed generated Lua compiler.
-pub const LUA_COMPILER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/gen/lua-compiler.qc");
 /// lua.qc's compile work per AWFY program (`Vm::work`, as `generated_work` measures the generated
 /// compiler), frozen when lua.qc was deleted. Ceilings: shrink-only, never widened.
 pub const HAND_WORK: &[(&str, u64)] = &[

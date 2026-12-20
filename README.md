@@ -89,7 +89,7 @@ target/release/qx build                           # writes the runtime to target
 
 The repository is one Cargo package, `qx`: the library `ql` (`src/lib.rs`), the bootstrap `quench-exp`, and the developer tools `qx`, `peak-rss`, `test262` and `quench-js` (`src/bin/`). The engine is pure Rust.
 
-Copy `target/quench` to the target machine with the same OS and CPU capabilities. QX emits one set of native handlers and freezes separate QC, Lua and JS startup heaps. Quench selects a heap by script extension, with Lua as the default. QX generates the JS compiler from the interpreter through the third and second Futamura projections. Quench runs that compiler on each input script. The separate `qx js` command still uses the direct compiler. Pass `--no-jit` before the script to disable runtime tiering.
+Copy `target/quench` to the target machine with the same OS and CPU capabilities. QX emits one set of native handlers and freezes separate QC, Lua and JS startup heaps. Quench selects a heap by script extension, with Lua as the default. QX generates the JS compiler from the interpreter through the third and second Futamura projections. Quench runs that compiler on each input script. The separate `qx js` command runs the same generated compiler (`qc/gen/js-compiler.qc`). Pass `--no-jit` before the script to disable runtime tiering.
 
 ```sh
 ./target/quench app.qc
@@ -110,7 +110,7 @@ There is one optimized profile, `release`: no LTO, four codegen units, increment
 
 Official numbers are taken on the same profile. Numbers taken before this profile change (fat LTO, or the former `release-thin`) are not comparable to the current ones.
 
-`cargo test` runs the `test` profile: our crate at opt-level 1, the dependencies at opt-level 3 (Cranelift and the parser run in-process in the tests), no debuginfo. The whole suite runs in about 45 s warm: the lib's tests about 16 s (118 s single-threaded in the debug profile), then `tests/jones.rs` 28 s, which compiles its regions on the one JIT thread (`src/vm/clif.rs`, `submit`). A one-file edit rebuilds the test binaries in about 5 s. The first build of the test profile compiles the dependencies once more (a few minutes). Never `cargo test --release`: it runs the optimized profile's tests, which are slow to build. Regenerate the seed with `QC_GEN=write cargo test seed`.
+`cargo test` runs the `test` profile: our crate at opt-level 1, the dependencies at opt-level 3 (Cranelift and the parser run in-process in the tests), no debuginfo. The whole suite runs in about 45 s warm: the lib's tests about 16 s (118 s single-threaded in the debug profile), then `tests/jones.rs` 28 s, which compiles its regions on the one JIT thread (`src/vm/clif.rs`, `submit`). A one-file edit rebuilds the test binaries in about 5 s. The first build of the test profile compiles the dependencies once more (a few minutes). Never `cargo test --release`: it runs the optimized profile's tests, which are slow to build. Regenerate the generated compilers (`qc/gen/*.qc`) with `qx gen`, twice when one changes.
 
 Bench scripts find binaries under `CARGO_TARGET_DIR` when it is set, else under cargo's target directory (`cargo metadata`), as `<target>/<triple>/<profile>/<name>`. `QX=PATH` overrides the engine a script runs.
 

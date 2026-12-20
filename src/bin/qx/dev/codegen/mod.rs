@@ -64,7 +64,7 @@ struct Module {
 }
 
 const MODULES: &[Module] = &[
-    Module { name: "luagen", slot: "LuaGen", files: &["qc/gen/lua-compiler.qc"], prims: Prims::All },
+    Module { name: "luagen", slot: "LuaGen", files: &[ql::qc::mix::project::LUA_COMPILER_PATH], prims: Prims::All },
     Module { name: "luaparse", slot: "LuaParse", files: &["qc/parse.qc", "qc/lua-grammar.qc"], prims: Prims::Named(PARSE_PRIMS) },
     Module { name: "stdlib", slot: "Stdlib", files: STDLIB_FILES, prims: Prims::Own },
     Module { name: "emit", slot: "Emit", files: &["qc/qc-emit.qc"], prims: Prims::All },
