@@ -2158,6 +2158,31 @@
                 (let ((p (intl-nf-format-parts nf x)))
                   (intl-parts-to-str p 0 (es-arr-len p) "")))) 0))))
 
+    (let ((date-ctor (rawget global "Date")))
+      (when (es-object-or-fn? date-ctor)
+        (let ((date-proto (rawget date-ctor "prototype")) (dtf-ctor (rawget intl "DateTimeFormat"))
+              (has-any? (fn (o ks i n) (js-tick) (if (>= i n) #f (if (not (es-undef? (es-obj-get o (es-arg ks i)))) #t (has-any? o ks (+ i 1) n))))))
+          (let ((inst-dt (fn (name req dflt)
+                  (es-def-method date-proto name
+                    (fn (this args)
+                      (let ((ms (rawget (es-require-slot this ES-DATE-BRAND "this is not a Date object") ES-PRIM-VAL)))
+                        (if (js-float-is-nan ms) "Invalid Date"
+                            (let ((ro (es-arg args 1))
+                                  (no (if (es-object-or-fn? (es-arg args 1)) (es-obj-new-proto (es-arg args 1)) (es-obj-new))))
+                              (let ((has-d (and (es-object-or-fn? ro) (has-any? ro (intl-words "weekday era year month day") 0 5)))
+                                    (has-t (and (es-object-or-fn? ro) (has-any? ro (intl-words "dayPeriod hour minute second fractionalSecondDigits") 0 5)))
+                                    (has-s (and (es-object-or-fn? ro) (has-any? ro (intl-words "dateStyle timeStyle") 0 2))))
+                                (when (and (not has-s) (not has-d) (or (= req "date") (and (= dflt "all") (not has-t))))
+                                  (rawset no "year" "numeric") (rawset no "month" "numeric") (rawset no "day" "numeric"))
+                                (when (and (not has-s) (not has-t) (or (= req "time") (and (= dflt "all") (not has-d))))
+                                  (rawset no "hour" "numeric") (rawset no "minute" "numeric") (rawset no "second" "numeric"))
+                                (let ((dtf (es-new dtf-ctor (es-args-2 (es-arg args 0) no))))
+                                  (let ((p (intl-dtf-parts-from-fields dtf (intl-dtf-extract-fields dtf ms))))
+                                    (intl-parts-to-str p 0 (es-arr-len p) "")))))))) 0))))
+            (inst-dt "toLocaleString" "any" "all")
+            (inst-dt "toLocaleDateString" "date" "date")
+            (inst-dt "toLocaleTimeString" "time" "time")))))
+
     (rawset global "Intl" intl)))
 
 (rawset ES-R "install-intl" es-install-intl)
