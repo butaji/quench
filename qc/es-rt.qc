@@ -2487,8 +2487,8 @@
                   (if is-new
                       (es-init-str-obj this v)
                       v)))) 1)))
-      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-call-raw-fn js-str-from-char-code (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
-      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-call-raw-fn js-str-from-code-point (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
+      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-str-from-args js-str-from-char-code args)) 1)
+      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-str-from-args js-str-from-code-point args)) 1)
       (es-def-method StringCtor "raw"
         (fn (this args)
           (let ((tmpl (es-require-coercible (es-arg args 0))))
@@ -4206,6 +4206,25 @@
     (es-require-coercible flags)
     (when (< (js-str-index-of (es-to-str flags) "g" 0) 0)
       (es-throw-type-error (.. fn-name " called with a non-global RegExp argument")))))
+
+(define (es-str-from-range f nums lo hi)
+  (js-tick)
+  (let ((len (- hi lo)))
+    (cond ((<= len 0) "")
+          ((= len 1) (f (es-arg nums lo)))
+          ((= len 2) (f (es-arg nums lo) (es-arg nums (+ lo 1))))
+          ((= len 3) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2))))
+          ((= len 4) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3))))
+          ((= len 5) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4))))
+          ((= len 6) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4)) (es-arg nums (+ lo 5))))
+          (else
+           (let ((mid (+ lo (es-idiv len 2))))
+             (.. (es-str-from-range f nums lo mid) (es-str-from-range f nums mid hi)))))))
+
+(define (es-str-from-args f args)
+  (let ((n (es-arg-len args)))
+    (let ((nums (es-map-to-num args 0 n (es-arr-new))))
+      (es-str-from-range f nums 0 n))))
 
 (define (es-map-to-num args i n out)
   (js-tick) (if (>= i n) out (do (es-arr-push out (es-to-num (es-arg args i))) (es-map-to-num args (+ i 1) n out))))

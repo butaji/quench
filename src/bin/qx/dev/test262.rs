@@ -1017,7 +1017,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                             }
                         }
                         let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
-                        if done % 5000 == 0 || done == tests.len() {
+                        if done % 1000 == 0 || done == tests.len() {
                             eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                         }
                     }
