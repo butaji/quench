@@ -109,7 +109,7 @@
   (let ((a (an (get e 2) fi dl)))
     (or (an (get e 3) fi (level dl a)) a)))
 
-; A table something writes (put!) is dynamic: (table) always, a (list ...) that is written, the
+; A table something writes (put!) is dynamic: (table) always, a constructed or copied table that is written, the
 ; variable holding one (and so what it is bound or set to, or passed as) and the value it was
 ; read from. (A static table a function returns and its caller writes fails as residual.)
 (define NFORCED nil)
@@ -123,7 +123,7 @@
   (let ((t (get e 1)))
     (cond ((= t "var") (raise fi (get e 2) #t "forced" e fi) (mark (get fi "written") (get e 2)))
           ((and (= t "prim") (= (get e 2) "get")) (force (get e 3) fi))
-          ((and (= t "prim") (= (get e 2) "list")) (mark NFORCED e))
+          ((and (= t "prim") (get CARRIERS (get e 2))) (mark NFORCED e))
           ((= t "if") (force (get e 3) fi) (force (get e 4) fi))
           ((or (= t "let") (= t "cell") (= t "steal")) (force (get e 4) fi))
           ((= t "do") (force (get e (len e)) fi)))))
