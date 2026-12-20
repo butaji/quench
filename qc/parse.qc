@@ -20,38 +20,17 @@
 ; A short string's decoded bytes, while it is scanned.
 (define LX-BUF "")
 
-; The tables a scan looks words up in: a table of the words that are keys (their value true), and
-; a table from each key to its value (`pairs` is key, value, key, value...).
-(define (word-set words)
-  (let ((t (table)) (i 1))
-    (while (<= i (len words))
-      (put! t (get words i) #t)
-      (set! i (+ i 1)))
-    t))
-(define (pairs-table pairs)
-  (let ((t (table)) (i 1))
-    (while (<= i (len pairs))
-      (put! t (get pairs i) (get pairs (+ i 1)))
-      (set! i (+ i 2)))
-    t))
-; Each symbol keyed by its bytes: one byte, or two (the first times 256, plus the second).
-(define (symbols-by-byte syms)
-  (let ((t (table)) (i 1))
-    (while (<= i (len syms))
-      (put! t (str-byte (get syms i) 1) (get syms i))
-      (set! i (+ i 1)))
-    t))
-(define (symbols-by-pair syms)
-  (let ((t (table)) (i 1))
-    (while (<= i (len syms))
-      (let ((s (get syms i)))
-        (put! t (+ (* (str-byte s 1) 256) (str-byte s 2)) s))
-      (set! i (+ i 1)))
-    t))
-
-(define KEYWORDS (word-set (list "and" "break" "do" "else" "elseif" "end" "false" "for" "function" "goto" "if" "in" "local" "nil" "not" "or" "repeat" "return" "then" "true" "until" "while")))
-(define SYMBOL1 (symbols-by-byte (list "+" "-" "*" "/" "%" "^" "#" "&" "~" "|" "<" ">" "=" "(" ")" "{" "}" "[" "]" ";" ":" "," ".")))
-(define SYMBOL2 (symbols-by-pair (list "//" "==" "~=" "<=" ">=" "<<" ">>" "::" "..")))
+; Keywords and symbols are tests on their text: a table costs its puts at every startup, and a scan
+; asks each name and symbol only once.
+(define (lx-keyword? s)
+  (or (= s "and") (= s "break") (= s "do") (= s "else") (= s "elseif") (= s "end") (= s "false")
+      (= s "for") (= s "function") (= s "goto") (= s "if") (= s "in") (= s "local") (= s "nil")
+      (= s "not") (= s "or") (= s "repeat") (= s "return") (= s "then") (= s "true") (= s "until")
+      (= s "while")))
+(define (lx-symbol2? s)
+  (or (= s "//") (= s "==") (= s "~=") (= s "<=") (= s ">=") (= s "<<") (= s ">>") (= s "::") (= s "..")))
+; The one-byte symbols: a byte is one when a scan of this set from its position moves past it.
+(define SYMBOL1-BYTES "+-*/%^#&~|<>=(){}[];:,.")
 ; The byte sets the scans run over: a name's bytes, the blanks, and the bytes that end a run of text.
 (define NAME-BYTES "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 (define BLANKS (.. " " (str-char 9) (str-char 11) (str-char 12)))
@@ -158,22 +137,21 @@
         ((and (= c 46) (= (lx-at (+ LX-POS 1)) 46) (= (lx-at (+ LX-POS 2)) 46))
          (set! LX-POS (+ LX-POS 3))
          (lx-set! "..." nil))
-        (else (lx-symbol! c))))
+        (else (lx-symbol!))))
 
 ; A symbol: the two-byte one that starts here, else the one-byte one, else a stray byte.
-(define (lx-symbol! c)
-  (let ((two (get SYMBOL2 (+ (* c 256) (lx-at (+ LX-POS 1))))))
-    (if two
-        (do (set! LX-POS (+ LX-POS 2)) (lx-set! two nil))
-        (let ((one (get SYMBOL1 c)))
-          (set! LX-POS (+ LX-POS 1))
-          (if one (lx-set! one nil) (lx-set! "<char>" nil))))))
+(define (lx-symbol!)
+  (let ((two (if (< LX-POS LX-N) (lx-text LX-POS (+ LX-POS 1)) "")))
+    (cond ((lx-symbol2? two) (set! LX-POS (+ LX-POS 2)) (lx-set! two nil))
+          ((> (str-span LX-SRC LX-POS SYMBOL1-BYTES) LX-POS)
+           (let ((one (lx-text LX-POS LX-POS))) (set! LX-POS (+ LX-POS 1)) (lx-set! one nil)))
+          (else (set! LX-POS (+ LX-POS 1)) (lx-set! "<char>" nil)))))
 
 (define (lx-name!)
   (let ((p (str-span LX-SRC (+ LX-POS 1) NAME-BYTES)))
     (let ((s (lx-text LX-POS (- p 1))))
       (set! LX-POS p)
-      (if (get KEYWORDS s)
+      (if (lx-keyword? s)
           (lx-set! s nil)
           (lx-set! "<name>" s)))))
 

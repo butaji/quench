@@ -236,16 +236,20 @@
 
 ; Binary operators' priorities: the left one (nil for none), and the right one where it differs
 ; (below the left, for the right-associative `..` and `^`).
-(define BIN-LEFT (pairs-table (list "or" 1 "and" 2 "<" 3 ">" 3 "<=" 3 ">=" 3 "~=" 3 "==" 3
-                                    "|" 4 "~" 5 "&" 6 "<<" 7 ">>" 7 ".." 9 "+" 10 "-" 10
-                                    "*" 11 "/" 11 "//" 11 "%" 11 "^" 14)))
-(define BIN-RIGHT (pairs-table (list ".." 8 "^" 13)))
-(define UNARY (pairs-table (list "-" "neg" "not" "not" "#" "len" "~" "bnot")))
+(define (bin-left op)
+  (cond ((= op "or") 1) ((= op "and") 2)
+        ((or (= op "<") (= op ">") (= op "<=") (= op ">=") (= op "~=") (= op "==")) 3)
+        ((= op "|") 4) ((= op "~") 5) ((= op "&") 6) ((or (= op "<<") (= op ">>")) 7)
+        ((= op "..") 9) ((or (= op "+") (= op "-")) 10)
+        ((or (= op "*") (= op "/") (= op "//") (= op "%")) 11) ((= op "^") 14) (else nil)))
+(define (bin-right op) (cond ((= op "..") 8) ((= op "^") 13) (else nil)))
+(define (unary-op tk)
+  (cond ((= tk "-") "neg") ((= tk "not") "not") ((= tk "#") "len") ((= tk "~") "bnot") (else nil)))
 
 ; Operators binding tighter than `limit`, folded left to right.
 (define (lua-subexpr! limit)
   (ps-enter!)
-  (let ((e (let ((u (get UNARY TK)))
+  (let ((e (let ((u (unary-op TK)))
              (if u
                  (let ((line TLINE) (op u))
                    (lx-scan!)
@@ -253,12 +257,12 @@
                  (lua-simple!)))))
     (let ((go #t))
       (while go
-        (let ((left (get BIN-LEFT TK)))
+        (let ((left (bin-left TK)))
           (if (or (not left) (<= left limit))
               (set! go #f)
               (let ((line TLINE) (op TK))
                 (lx-scan!)
-                (let ((r (lua-subexpr! (or (get BIN-RIGHT op) left))))
+                (let ((r (lua-subexpr! (or (bin-right op) left))))
                   (set! e (ps-node op line (list e r)))))))))
     (ps-leave!)
     e))
