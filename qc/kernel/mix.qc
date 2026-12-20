@@ -156,7 +156,14 @@
           (begin (set! buf saved)
                  (if (%null? bs) t (list (quote let) bs t))))))))
 (define (sp-term e env) (scope-term (fn () (lift (sp e env)))))
-(define (lift-const v) (if (%eq? (%kind v) (quote int)) v (list (quote quote) v)))
+; a static value as residual code: a proper list is quoted, a pair that is not proper (a static
+; (error . msg) say) is built by %cons, so the residual term stays readable
+(define (lift-const v)
+  (cond ((%eq? (%kind v) (quote int)) v)
+        ((if (%eq? (%kind v) (quote list)) (proper? v) (%eq? (%kind v) (quote nil))) (list (quote quote) v))
+        ((%eq? (%kind v) (quote list)) (val (emit (list (quote %cons) (lift-const (%car v)) (lift-const (%cdr v))))))
+        (else (list (quote quote) v))))
+(define (proper? v) (if (%eq? (%kind v) (quote list)) (proper? (%cdr v)) (%null? v)))
 (define (lift a)
   (cond ((static? a) (lift-const (val a)))
         ((is a (quote R)) (val a))
