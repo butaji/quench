@@ -4,7 +4,7 @@
 (define JC-BINOPS
   (record "+" "Add" "-" "Sub" "*" "Mul" "/" "Div" "%" "Mod"
           "&" "BAnd" "|" "BOr" "^" "BXor" "<<" "Shl" ">>" "AShr" ">>>" "UShr"))
-(define JC-KOPS (record "+" "AddK" "-" "SubK" "*" "MulK" "%" "ModK"))
+(define JC-KOPS (record "+" "AddK" "-" "SubK" "%" "ModK"))
 (define JC-ASSIGN-OPS
   (record "+=" "Add" "-=" "Sub" "*=" "Mul" "/=" "Div" "%=" "Mod"
           "&=" "BAnd" "|=" "BOr" "^=" "BXor" "<<=" "Shl" ">>=" "AShr" ">>>=" "UShr"))
@@ -218,8 +218,31 @@
 
 (define (jc-fold-bin op a b)
   (match op
-    ("+" (+ a b)) ("-" (- a b)) ("*" (* a b))
+    ("+" (+ a b)) ("-" (- a b)) ("*" (let ((p (* a b))) (if (= p 0) nil p)))
     ("&" (& a b)) ("|" (| a b)) ("^" (~ a b)) ("<<" (<< a (& b 31))) (_ nil)))
+
+; Integer Mul/Unm lose the sign of a zero result, so a zero goes through jf-mul-zero / jf-neg-zero
+; (qc/js-fast-rt.qc). The test is one JeqI on the result: the slow call runs only for zero.
+(define (jc-mul dst a b)
+  (let ((p (jc-temp)))
+    (emit jc-p "Mul" p a b 0)
+    (let ((j (emit jc-p "JeqI" p 0 1 0)) (base (jc-reserve 4)))
+      (emit jc-p "GetGlobal" base (jc-const "jf-mul-zero") 0 (jc-site))
+      (emit jc-p "Move" (+ base 1) a 0 0) (emit jc-p "Move" (+ base 2) b 0 0) (emit jc-p "Move" (+ base 3) p 0 0)
+      (emit jc-p "Call" base 4 2 0) (jc-mov p base)
+      (jc-patch j (jc-pc)))
+    (jc-mov dst p)))
+(define (jc-neg dst r)
+  (let ((n (jc-temp)))
+    (emit jc-p "Unm" n r 0 0)
+    (let ((j (emit jc-p "JeqI" n 0 1 0)) (base (jc-reserve 3)))
+      (emit jc-p "GetGlobal" base (jc-const "jf-neg-zero") 0 (jc-site))
+      (emit jc-p "Move" (+ base 1) r 0 0) (emit jc-p "Move" (+ base 2) n 0 0)
+      (emit jc-p "Call" base 3 2 0) (jc-mov n base)
+      (jc-patch j (jc-pc)))
+    (jc-mov dst n)))
+(define (jc-arith op dst a b)
+  (if (= op "Mul") (jc-mul dst a b) (emit jc-p op dst a b 0)))
 
 (define (jc-binary e dst)
   (let ((op (get e 2)) (l (get e 3)) (r (get e 4)) (helper (rawget JC-BIN-HELPERS (get e 2))))
@@ -243,6 +266,9 @@
           ((and (= (get r 1) "Num") (rawget JC-KOPS op))
            (jc-expr l dst)
            (emit jc-p (rawget JC-KOPS op) dst dst (jc-const (get r 2)) 0))
+          ((= op "*")
+           (let ((a (jc-temp)) (b (jc-temp)))
+             (jc-expr l a) (jc-expr r b) (jc-mul dst a b)))
           (else
            (jc-expr l dst)
            (let ((b (jc-temp)) (vop (rawget JC-BINOPS op)))
@@ -255,7 +281,7 @@
   (let ((op (get e 2)) (target (get e 3)) (rhs (get e 4)))
     (let ((t (get target 1)) (vr (jc-temp)) (bop (rawget JC-ASSIGN-OPS op)))
       (cond ((= t "Ident")
-             (if bop (let ((cur (jc-temp))) (jc-load-name (get target 2) cur) (jc-expr rhs vr) (emit jc-p bop vr cur vr 0)) (jc-expr rhs vr))
+             (if bop (let ((cur (jc-temp))) (jc-load-name (get target 2) cur) (jc-expr rhs vr) (jc-arith bop vr cur vr)) (jc-expr rhs vr))
              (jc-store-name (get target 2) vr))
             ((= t "Member")
              (let ((or (jc-temp)) (prop (get target 3)))
@@ -265,9 +291,9 @@
                        (do (jc-expr rhs vr) (emit jc-p "SetIndexI" or (get prop 2) vr 0))
                        (let ((kr (jc-temp)))
                          (jc-expr prop kr)
-                         (if bop (let ((cur (jc-temp))) (emit jc-p "GetIndex" cur or kr 0) (jc-expr rhs vr) (emit jc-p bop vr cur vr 0)) (jc-expr rhs vr))
+                         (if bop (let ((cur (jc-temp))) (emit jc-p "GetIndex" cur or kr 0) (jc-expr rhs vr) (jc-arith bop vr cur vr)) (jc-expr rhs vr))
                          (emit jc-p "SetIndex" or kr vr 0)))
-                   (do (if bop (let ((cur (jc-temp))) (emit jc-p "GetField" cur or (jc-const prop) (jc-site)) (jc-expr rhs vr) (emit jc-p bop vr cur vr 0)) (jc-expr rhs vr))
+                   (do (if bop (let ((cur (jc-temp))) (emit jc-p "GetField" cur or (jc-const prop) (jc-site)) (jc-expr rhs vr) (jc-arith bop vr cur vr)) (jc-expr rhs vr))
                        (emit jc-p "SetField" or (jc-const prop) vr (jc-site))))))
             (else (jc-expr rhs vr)))
       (jc-mov dst vr))))
@@ -340,7 +366,7 @@
   "Unary" (fn (e dst)
     (let ((arg (get e 3)))
       (match (get e 2)
-        ("-" (let ((r (jc-temp))) (jc-expr arg r) (emit jc-p "Unm" dst r 0 0)))
+        ("-" (let ((r (jc-temp))) (jc-expr arg r) (jc-neg dst r)))
         ("+" (jc-expr arg dst))
         ("~" (let ((r (jc-temp))) (jc-expr arg r) (emit jc-p "BNot" dst r 0 0)))
         ("!" (jc-bool-from-jmp (jc-cond-jump arg #f) dst))
