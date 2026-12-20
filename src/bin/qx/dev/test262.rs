@@ -317,9 +317,29 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         vm.string(format!("SyntaxError: cannot resolve module {spec}").as_bytes())
     })?;
     let abs_str = abs.to_string_lossy().into_owned();
+    if attr_type == "bytes" {
+        let raw = std::fs::read(&abs).map_err(|_| {
+            vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
+        })?;
+        let mut arr = String::from("export default new Uint8Array(new Uint8Array([");
+        for (i, b) in raw.iter().enumerate() {
+            if i > 0 { arr.push(','); }
+            arr.push_str(&b.to_string());
+        }
+        arr.push_str("]).buffer.transferToImmutable());");
+        let ast = js::source_with_mode(vm, &arr, &abs_str, true).map_err(|err| vm.string(err.as_bytes()))?;
+        let pv = vm.string(abs_str.as_bytes());
+        return Ok(vm.ret(a, &[pv, ast]));
+    }
     let src = std::fs::read_to_string(&abs).map_err(|_| {
         vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
     })?;
+    if attr_type == "text" {
+        let text_mod = format!("export default {};", js_str_lit(&src));
+        let ast = js::source_with_mode(vm, &text_mod, &abs_str, true).map_err(|err| vm.string(err.as_bytes()))?;
+        let pv = vm.string(abs_str.as_bytes());
+        return Ok(vm.ret(a, &[pv, ast]));
+    }
     if attr_type == "json" {
         let json_mod = format!("export default JSON.parse({});", js_str_lit(&src));
         let ast = js::source_with_mode(vm, &json_mod, &abs_str, true).map_err(|err| vm.string(err.as_bytes()))?;
@@ -600,7 +620,7 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
             Some("Import") if args.len() >= 2 => {
                 if let Some(spec) = b_str(&b, args[0]) {
                     info.specs.push(spec.to_string());
-                    if args.get(3).and_then(|&r| b_str(&b, r)) == Some("json") {
+                    if matches!(args.get(3).and_then(|&r| b_str(&b, r)), Some("json" | "text" | "bytes")) {
                         info.json_specs.insert(spec.to_string());
                     }
                     if let Some(list) = b.list(args[1]) {
@@ -810,7 +830,7 @@ enum CachedHarness {
 fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str) -> Result<CachedHarness, String> {
     let ast = js::source_with_mode(vm, code, name, false)?;
     vm.root_forever(ast);
-    if let Some(compile) = compiler {
+    if code.len() <= 2048 && let Some(compile) = compiler {
         let compiled = vm.rooted(|vm, r| {
             // SAFETY: the compiler and AST are live Values rooted in this VM's active scope.
             let residual = unsafe { project::generate_unchecked(vm, r, compile, ast, "js") }?;
