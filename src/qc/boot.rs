@@ -225,7 +225,7 @@ fn build_key() -> u64 {
 }
 
 /// FNV-1a over the parts, each followed by a separator.
-fn fnv64(parts: &[&[u8]]) -> u64 {
+pub(crate) fn fnv64(parts: &[&[u8]]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for &b in part.iter().chain(&[0xff]) {
