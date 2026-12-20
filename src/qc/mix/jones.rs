@@ -429,6 +429,18 @@ fn js_generator_scopes() {
     ]);
 }
 
+#[law]
+fn js_parameter_and_completion_scopes() {
+    check_js_projections(&[
+        ("function f(x){x++;return arguments[0];} function g(x=0){x++;return arguments[0];} f(3)+':'+g(3);", "4:3"),
+        ("let f=({x},...rest)=>()=>++x+rest.length; let a=f({x:1},0), b=f({x:7}); a()+':'+b()+':'+a();", "3:8:4"),
+        ("function f(x){ {function x(){return 0;}} return x; } f(7);", "7"),
+        ("let log=''; function f(){try{return 4;}catch(e){log+='C';}finally{log+='F';}} f()+log;", "4F"),
+        ("function f(){try{throw 1;}catch(e){return e+1;}finally{return 9;}} f();", "9"),
+        ("let x=0; try{try{throw 2;}finally{x=3;}}catch(e){x+=e;} x;", "5"),
+    ]);
+}
+
 const JS_FEATURES: &[(&str, &str)] = &[
     (r#"var target = 0; let result = 0; { const base = 10; function target({ a: [x = base, ...rest] }) { const n = x + rest.length; try { n = 0; } catch (e) { return n + ':' + e.name; } } result = target({ a: [undefined, 1, 2] }); } result + ':' + typeof target;"#, "12:TypeError:function"),
     ("let x=9; let r; try { let f=()=>x; let x=3; r=f(); } finally { let f=()=>x; let x=4; r+=f(); } r+x;", "16"),
