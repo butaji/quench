@@ -12,8 +12,8 @@
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
-    ("ji-address-expr" 1) ("ji-address-args" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
-    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
+    ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
+    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) ("ji-private-levels" 1) ("ji-address-members" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
@@ -2465,9 +2465,26 @@
                v)))
         (else v)))
 
+; The Chain wrapper installs the target just above the enclosing
+; environment. Its member and call segments share that exact frame,
+; and a nested Chain installs a fresh one before evaluating its segments.
 (define (ji-chain-short env)
-  (let ((cc (ic-lookup env JI-CHAIN-BRK)))
-    (if cc (let ((cv (cell-get cc))) (throw cv nil)) ES-UNDEF)))
+  (let ((ck (get env 2))) (throw ck nil)))
+
+; A short-circuited chain returns nil, distinct from every JS value.
+; Deletion needs the property reference. A grouped method call needs
+; both the value and receiver. Neither should read a property twice.
+(define (ji-chain inner env mode)
+  (with-break (fn (ck)
+    (let ((cenv (list JI-CHAIN-BRK ck env)))
+      (cond ((= mode "value") (ji-expr inner cenv))
+            ((not (= (get inner 1) "Member")) (ji-expr inner cenv) #t)
+            (else
+             (let ((obj (ji-expr (get inner 2) cenv)))
+               (if (and (= (get inner 5) 1) (es-nullish? obj)) (throw ck nil))
+               (if (= mode "delete")
+                   (ji-delete-prop obj (if (= (get inner 4) 1) (ji-expr (get inner 3) cenv) (get inner 3)) env)
+                   (list (ji-read-member obj inner cenv) obj)))))))))
 
 (define (ji-super-base env)
   (let ((sc (ic-lookup env JI-SUPER-DONE)))
@@ -2498,10 +2515,7 @@
 
 (define (ji-expr-3 tag e env)
   (cond ((= tag "Chain")
-         (let ((box (table)))
-           (rawset box "v" ES-UNDEF)
-           (with-break (fn (ck) (let ((cc (cell ck JI-CHAIN-BRK #t))) (rawset box "v" (ji-expr (get e 2) (list JI-CHAIN-BRK cc env))))))
-           (rawget box "v")))
+         (let ((v (ji-chain (get e 2) env "value"))) (if (= v nil) ES-UNDEF v)))
         ((= tag "Await") (ji-await-val (ji-expr (get e 2) env)))
         ((= tag "ImportExpr")
          (let ((sv (ji-expr (get e 2) env))
@@ -2575,17 +2589,7 @@
              (es-typeof (ji-expr arg env))))
         ((= op "delete")
          (cond ((= (get arg 1) "Chain")
-                (let ((box (table)))
-                  (rawset box "v" #t)
-                  (with-break (fn (ck)
-                    (let ((cc (cell ck JI-CHAIN-BRK #t)) (inner (get arg 2)))
-                      (let ((cenv (list JI-CHAIN-BRK cc env)))
-                        (if (= (get inner 1) "Member")
-                            (let ((obj (ji-expr (get inner 2) cenv)))
-                              (if (and (= (get inner 5) 1) (es-nullish? obj)) (throw ck nil))
-                              (rawset box "v" (ji-delete-prop obj (if (= (get inner 4) 1) (ji-expr (get inner 3) cenv) (get inner 3)) env)))
-                            (do (ji-expr inner cenv) (rawset box "v" #t)))))))
-                  (rawget box "v")))
+                (let ((v (ji-chain (get arg 2) env "delete"))) (if (= v nil) #t v)))
                ((= (get arg 1) "Member")
                 (if (= (get (get arg 2) 1) "Super")
                     (do (ji-super-base env)
@@ -3000,19 +3004,10 @@
                        (if ifc (let ((init-fn (cell-get ifc))) (if init-fn (init-fn eff-this))))
                        eff-this)))))))
           ((and (= (get callee 1) "Chain") (= (get (get callee 2) 1) "Member"))
-           (let ((m (get callee 2)) (box (table)))
-             (rawset box "short" #f)
-             (with-break (fn (ck)
-               (let ((cc (cell ck JI-CHAIN-BRK #t)))
-                 (let ((cenv (list JI-CHAIN-BRK cc env)))
-                   (let ((obj (ji-expr (get m 2) cenv)))
-                     (if (and (= (get m 5) 1) (es-nullish? obj))
-                         (do (rawset box "short" #t) (throw ck nil)))
-                     (let ((f (ji-read-member obj m cenv)))
-                       (rawset box "f" f) (rawset box "obj" obj)))))))
-             (let ((f (if (rawget box "short") ES-UNDEF (rawget box "f"))))
-               (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-               (es-fn-call f (if (rawget box "short") ES-UNDEF (rawget box "obj")) (ji-args args 1 (es-arr-new) env)))))
+           (let ((ref (ji-chain (get callee 2) env "call"))
+                 (f (if ref (get ref 1) ES-UNDEF)))
+             (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
+             (es-fn-call f (if ref (get ref 2) ES-UNDEF) (ji-args args 1 (es-arr-new) env))))
           ((= (get callee 1) "Member")
            (let ((target (get callee 2)) (is-super (= (get (get callee 2) 1) "Super")))
              (let ((obj (if is-super (ji-super-base env) (ji-expr target env)))
@@ -3265,8 +3260,8 @@
   (let ((level (get (get levels 2) key)))
     (if level (assoc node "private-depth" (- (get levels 1) level)) node)))
 
-; Only traverse expressions that keep the same environment. In particular
-; a chain, function or class can introduce additional bindings.
+; Mirror the lexical frames installed by evaluation. A chain adds a
+; short-circuit target. Functions and classes address their own bodies.
 (define (ji-address-expr e levels)
   (if (not e) e
       (let ((tag (get e 1)) (a (get e 2)))
@@ -3284,7 +3279,15 @@
                (assoc (list tag a (get e 3) (get e 4) (get e 5)) "outer" levels))
               ((or (= tag "Binary") (= tag "Logical") (= tag "Assign"))
                (list tag a (ji-address-expr (get e 3) levels) (ji-address-expr (get e 4) levels)))
-              ((= tag "Seq") (list tag (ji-address-args a 1 levels (list))))
+              ((or (= tag "Seq") (= tag "Array") (= tag "Template") (= tag "Object"))
+               (list tag (ji-address-exprs a 1 levels (list))))
+              ((or (= tag "Spread") (= tag "SpreadProp"))
+               (list tag (ji-address-expr a levels)))
+              ((= tag "Prop")
+               (list tag (if (= (get e 4) 1) (ji-address-expr a levels) a)
+                     (ji-address-expr (get e 3) levels) (get e 4) (get e 5)))
+              ((= tag "Chain")
+               (list tag (ji-address-expr a (ji-push-level levels JI-CHAIN-BRK))))
               ((= tag "Cond")
                (list tag (ji-address-expr a levels) (ji-address-expr (get e 3) levels) (ji-address-expr (get e 4) levels)))
               ((= tag "Unary") (list tag a (ji-address-expr (get e 3) levels)))
@@ -3299,12 +3302,12 @@
                        ((= (get levels 3) "script") (assoc member "strict" #f))
                        (else member))))
               ((or (= tag "Call") (= tag "New"))
-               (list tag (ji-address-expr a levels) (ji-address-args (get e 3) 1 levels (list)) (get e 4)))
+               (list tag (ji-address-expr a levels) (ji-address-exprs (get e 3) 1 levels (list)) (get e 4)))
               (else e)))))
 
-(define (ji-address-args args i levels out)
+(define (ji-address-exprs args i levels out)
   (if (> i (len args)) out
-      (ji-address-args args (+ i 1) levels (assoc out i (ji-address-expr (get args i) levels)))))
+      (ji-address-exprs args (+ i 1) levels (assoc out i (ji-address-expr (get args i) levels)))))
 
 ; Each address is valid only if the whole activation prefix is known.
 ; A var, function declaration or disposal scope anywhere in the walk
@@ -4237,8 +4240,13 @@
         (if (= (get p 1) "SpreadProp")
             (ji-copy-data-props o (ji-expr (get p 2) env) nil)
             (let ((key (ji-property-name (get p 2) (get p 4) env))
-                  (hc (cell o "%js-home" #t)) (pkind (get p 5)))
-              (let ((val (ji-expr (get p 3) (list "%js-home" hc env))))
+                  (pkind (get p 5)))
+              ; Only method definitions create a home object. Ordinary
+              ; values and arrows retain the surrounding method's super.
+              (let ((val (if (or (= pkind "method") (= pkind "get") (= pkind "set"))
+                             (let ((hc (cell o "%js-home" #t)))
+                               (ji-expr (get p 3) (list "%js-home" hc env)))
+                             (ji-expr (get p 3) env))))
                 (if (and (es-tbl? val) (or (= pkind "get") (= pkind "set") (and (= pkind "method") (not (= (get (get p 3) 5) 1)))))
                     (do (rawset val ES-IS-CTOR #f) (rawset val "prototype" nil)
                         (let ((mds (es-get-descs val))) (if (es-tbl? mds) (rawset mds "prototype" nil)))))
