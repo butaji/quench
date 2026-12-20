@@ -80,12 +80,17 @@ pub(crate) fn js_vm() -> JsVm {
         call(&mut vm, "es-realm-reset", &[]).expect("reset JS realm");
         return JsVm(Some(vm));
     }
+    JsVm(Some(fresh_js_vm()))
+}
+
+/// A JS VM built in a fresh realm, never leased: what a reset one must behave like.
+fn fresh_js_vm() -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     crate::lib::open_all(&mut vm);
     js::open(&mut vm);
     let srcs = js::sources().expect("read the JS sources");
     js::load(&mut vm, &srcs).expect("load the JS sources");
-    JsVm(Some(vm))
+    vm
 }
 
 pub(crate) fn eval_direct(vm: &mut Vm, src: &str) -> Result<Value, String> {
@@ -685,6 +690,22 @@ fn js_local_addresses_eliminate_environment_walks() {
         let dispatch = residual_dispatch(&names, "js", &code).unwrap();
         assert_eq!(dispatch.dispatch(), 0, "{src}: {code}");
     }
+}
+
+/// A pooled JS VM, reset and leased again, answers a probe as a fresh one does after a program
+/// that mutates globals and prototypes: the pool cannot leak state across tests.
+#[law]
+fn js_reset_vm_behaves_like_a_fresh_one() {
+    const DIRTY: &str = "globalThis.leaked = 1; var declared = 2; Object.prototype.polluted = 3; Array.prototype.polluted = 4; 0;";
+    const PROBE: &str = "[typeof leaked, typeof declared, typeof Object.prototype.polluted, typeof Array.prototype.polluted, [1].map(x => x + 1)[0]].join(',')";
+    let want = js_direct_str(&mut fresh_js_vm(), PROBE).unwrap();
+    {
+        let mut used = js_vm();
+        js_direct_str(&mut used, DIRTY).unwrap();
+        assert_ne!(js_direct_str(&mut used, PROBE).unwrap(), want, "the dirty VM shows its mutations");
+    }
+    let mut reused = js_vm();
+    assert_eq!(js_direct_str(&mut reused, PROBE).unwrap(), want, "a reset VM behaves like a fresh one");
 }
 
 #[law]
