@@ -333,19 +333,22 @@
   (cond ((= t "UNF") (sd-unfold e env st))
         ((= t "MEMO") (sd-memo e env st))
         ((= t "PD") (fold (get e 2) (sx-list e 3 env st) st))
-        ((= t "DCALL") (typed-call (head (sx (get e 2) env st)) (sx-list e 3 env st)))
+        ((= t "DCALL") (typed-call (head (sx (get e 2) env st)) (sx-list e 3 env st) st))
         ((= t "FN") (sd-fn e env st))
         ((= t "FNC") (sd-fnc e env st))
         ((= t "GGET") (sd-gget e env st))
         ((= t "GSET") (code2 "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
 
-; A call of a generic function whose argument has a static kind is its typed function: a JS
-; conversion of a number constant to a string is the number's own (the string dispatch is then
-; never taken).
-(define (typed-call f args)
-  (if (and (= f "es-to-str") (= (len args) 1) (or (= (kind (get args 1)) "int") (= (kind (get args 1)) "float")))
-      (lead "es-num-to-str" args)
+; Preserve the JS number formatter. Strings are already converted and
+; boolean literals have fixed spellings. Other values may invoke guest code.
+(define (typed-call f args st)
+  (if (and (= f "es-to-str") (= (len args) 1))
+      (let ((arg (get args 1)))
+        (cond ((numeric-kind arg st) (lead "es-num-to-str" args))
+              ((and (constant? arg) (= (kind (const-value arg)) "string")) arg)
+              ((= (kind arg) "boolean") (code1 "quote" (if arg "true" "false")))
+              (else (lead f args))))
       (lead f args)))
 
 ; A primitive over residual operands of known kinds is its typed operation: integer arithmetic on
