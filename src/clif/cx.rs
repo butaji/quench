@@ -46,6 +46,8 @@ pub enum Reg {
     /// A tag other than a kind's (a table of no known shape, a function, a string).
     Tag(u64),
     Table(usize),
+    /// A function the compile knows: the word itself (a method a site found, a constant).
+    Func(u64),
 }
 
 impl Reg {
@@ -511,10 +513,11 @@ impl<'a, 'b> Cx<'a, 'b> {
         self.load(self.pc, (cell_word as i64 * WORD) as i32)
     }
 
-    /// Whether the path's shape facts and site reads apply: region mode, and the cell is not
-    /// revertible (`revertible`): its tests stay as they are.
+    /// Whether the path's shape facts and site reads apply: region mode. A revertible cell's Block
+    /// runs only while its handler word is the region's (`enter_held`): no revert has made its
+    /// site's answer stale.
     pub fn shapes_on(&self) -> bool {
-        self.region.is_some() && !revertible(self.op)
+        self.region.is_some()
     }
 
     /// The word of the cell's inline-cache site at the constant address `addr` (`width` bytes),
@@ -673,6 +676,7 @@ impl<'a, 'b> Cx<'a, 'b> {
             "r" => {
                 let index = self.reg_index(items);
                 let v = match index {
+                    Some(r) if let Some(Reg::Func(c)) = self.known.env.get(&r).copied() => self.iconst(c as i64),
                     Some(r) => self.reg_read(r),
                     None => {
                         self.flush();
@@ -692,7 +696,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                         Some(Reg::Table(s)) => {
                             self.known.shapes.insert(v, s);
                         }
-                        None => {}
+                        Some(Reg::Func(_)) | None => {}
                     }
                     self.known.holds.insert(r, v);
                 }
@@ -910,7 +914,8 @@ impl Cx<'_, '_> {
         }
         self.known.frame.cached.insert(r);
         self.known.frame.dirty.insert(r);
-        let reg = self.known.shapes.get(&w).map(|&s| Reg::Table(s)).or_else(|| self.fact(w).and_then(Reg::of_fact));
+        let func = self.constant(w).filter(|&c| (c as u64) >> PAYLOAD_BITS == crate::value::TAG_FUNC).map(|c| Reg::Func(c as u64));
+        let reg = func.or_else(|| self.known.shapes.get(&w).map(|&s| Reg::Table(s))).or_else(|| self.fact(w).and_then(Reg::of_fact));
         self.known.env.remove(&r);
         if let Some(reg) = reg {
             self.known.env.insert(r, reg);
