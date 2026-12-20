@@ -840,7 +840,26 @@ fn run_one(
             _ => (true, None),
         },
         (Some("runtime"), Ok(())) => (false, Some(format!("expected runtime {:?}, but succeeded", meta.neg_type))),
-        (_, Ok(())) if meta.is_async && !async_done_ok => (false, Some("async $DONE not called or errored".into())),
+        (_, Ok(())) if meta.is_async && !async_done_ok => {
+            let es_r = vm.get_global("ES-R");
+            let rawget = vm.get_global("rawget");
+            let k = vm.string(b"done-err");
+            let detail = vm
+                .call(rawget, &[es_r, k])
+                .ok()
+                .and_then(|r| r.first().copied())
+                .filter(|&v| v != Value::NIL)
+                .map(|v| {
+                    let (_, msg) = extract_err_name_and_msg(vm, v);
+                    msg
+                })
+                .filter(|s| !s.is_empty() && s != "undefined" && s != "nil");
+            let msg = match detail {
+                Some(m) => format!("async $DONE({m})"),
+                None => "async $DONE not called or errored".into(),
+            };
+            (false, Some(msg))
+        }
         (_, Ok(())) => (true, None),
         (_, Err((_, msg))) => (false, Some(msg)),
     }
