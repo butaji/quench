@@ -132,8 +132,9 @@
       "iterator is not an object")))
 
 (define (es-wrap-if-needed it)
-  (let ((ip (rawget ES-R "Iterator.prototype")))
-    (if (and (not (es-nil? ip)) (es-proto-has (es-get-proto it) ip)) it (es-make-iter-wrap it (es-iter-get-next it)))))
+  (let ((nf (es-iter-get-next it))
+        (ip (rawget ES-R "Iterator.prototype")))
+    (if (and (not (es-nil? ip)) (es-proto-has (es-get-proto it) ip)) it (es-make-iter-wrap it nf))))
 
 (define (es-get-iterator-from-val obj)
   (cond ((es-str? obj)
@@ -148,7 +149,7 @@
            (if (not (es-nullish? it-fn))
                (do (es-require-fn it-fn "value is not iterable")
                    (es-wrap-if-needed (es-require-obj (es-fn-call it-fn obj (es-args-0)) "iterator is not an object")))
-               (es-make-iter-wrap obj (es-iter-get-next obj)))))))
+               (es-wrap-if-needed obj))))))
 
 (define (es-open-iterable init)
   (cond ((es-object-or-fn? init)
@@ -404,13 +405,25 @@
 
 (define (es-iter-chain-next state pull-next open-inner)
   (js-tick)
-  (let ((inner (rawget state "inner")))
+  (let ((inner (rawget state "inner"))
+        (outer (rawget state "outer")))
     (if (not (es-nil? inner))
-        (let ((step (es-iter-step inner (rawget state "innerNext"))))
-          (if (es-to-bool (es-obj-get step "done"))
-              (do (rawset state "inner" ES-NIL) (rawset state "innerNext" ES-NIL)
-                  (es-iter-chain-next state pull-next open-inner))
-              (es-iter-result (es-obj-get step "value") #f)))
+        (let-values ((ok res)
+                     (pcall (fn ()
+                              (let ((step (es-iter-step inner (rawget state "innerNext"))))
+                                (if (es-to-bool (es-obj-get step "done"))
+                                    ES-NIL
+                                    (es-iter-result (es-obj-get step "value") #f))))))
+          (if (not ok)
+              (do (rawset state "done" #t)
+                  (rawset state "inner" ES-NIL)
+                  (rawset state "innerNext" ES-NIL)
+                  (unless (es-nil? outer) (pcall (fn () (es-iter-close outer))))
+                  (fail res))
+              (if (es-nil? res)
+                  (do (rawset state "inner" ES-NIL) (rawset state "innerNext" ES-NIL)
+                      (es-iter-chain-next state pull-next open-inner))
+                  res)))
         (let ((next-spec (pull-next state)))
           (if (es-nil? next-spec)
               (do (rawset state "done" #t) (es-iter-result ES-UNDEF #t))
@@ -699,8 +712,9 @@
         (es-def-ro-tag helper-iter-proto "Iterator Helper")
         (es-def-method-nc wrap-iter-proto "next"
           (fn (this args)
-            (let ((it (es-slot this ES-WRAP-ITER-KEY "WrapForValidIterator.prototype.next called on incompatible receiver")))
-              (es-iter-step it (rawget this ES-WRAP-NEXT-KEY)))) 0)
+            (let ((it (es-slot this ES-WRAP-ITER-KEY "WrapForValidIterator.prototype.next called on incompatible receiver"))
+                  (nf (es-require-fn (rawget this ES-WRAP-NEXT-KEY) "next is not a function")))
+              (es-fn-call nf it (es-args-0)))) 0)
         (es-def-method-nc wrap-iter-proto "return"
           (fn (this args)
             (let ((it (es-slot this ES-WRAP-ITER-KEY "WrapForValidIterator.prototype.return called on incompatible receiver")))
@@ -739,6 +753,7 @@
       (es-def-iter-cb iter-proto "flatMap" "mapper is not a function"
         (fn (s) (rawset s "inner" ES-NIL) (rawset s "innerNext" ES-NIL))
         (fn (this nf mapper st)
+          (rawset st "outer" this)
           (es-iter-chain-next st
             (fn (s)
               (let ((step (es-iter-step this nf)))

@@ -2425,7 +2425,7 @@
 
     (let ((StringCtor (es-def-ctor global "String" str-proto
             (fn (this args)
-              (let ((is-new (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) str-proto))))
+              (let ((is-new (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) str-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))))
                 (let ((v (cond ((= (es-arg-len args) 0) "")
                                ((and (not is-new) (es-sym? (es-arg args 0))) (es-sym-desc-str (es-arg args 0)))
                                (else (es-to-str (es-arg args 0))))))
@@ -2477,7 +2477,7 @@
                 (let ((v (cond ((= (es-arg-len args) 0) 0)
                                ((es-bigint? a0) (es-bigint-to-num a0))
                                (else (es-to-num a0)))))
-                  (if (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) num-proto))
+                  (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) num-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
                       (do (rawset this ES-PRIM-VAL v) this)
                       v)))) 1)))
       (es-def-const NumberCtor "NaN" ES-NAN) (es-def-const NumberCtor "POSITIVE_INFINITY" ES-INF)
@@ -2500,7 +2500,7 @@
     (es-def-ctor global "Boolean" bool-proto
       (fn (this args)
         (let ((v (es-to-bool (es-arg args 0))))
-          (if (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) bool-proto))
+          (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) bool-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
               (do (rawset this ES-PRIM-VAL v) this)
               v))) 1)
 
@@ -2610,7 +2610,7 @@
       (es-def-math-unary M "acos" ES-MATH-ACOS) (es-def-math-unary M "atan" ES-MATH-ATAN)
       (es-def-math-unary M "exp" ES-MATH-EXP) (es-def-math-unary M "expm1" js-math-expm1)
       (es-def-math-unary M "log" ES-MATH-LOG) (es-def-math-unary M "log1p" js-math-log1p)
-      (es-def-math-unary M "fround" (fn (x) x)) (es-def-math-unary M "f16round" js-f16-round)
+      (es-def-math-unary M "fround" es-fround) (es-def-math-unary M "f16round" js-f16-round)
       (es-def-method M "round"
         (fn (this args)
           (let ((x (es-to-num (es-arg args 0))))
@@ -2621,20 +2621,47 @@
       (es-def-method M "sign" (fn (this args) (let ((x (es-to-num (es-arg args 0)))) (cond ((es-nan? x) ES-NAN) ((= x 0) x) ((> x 0) 1) (else -1)))) 1)
       (es-def-method M "pow" (fn (this args) (let ((x (es-to-num (es-arg args 0))) (y (es-to-num (es-arg args 1)))) (if (and (or (= x 1) (= x -1)) (not (js-float-is-finite y))) ES-NAN (^ x y)))) 2)
       (es-def-method M "atan2" (fn (this args) (ES-MATH-ATAN (es-to-num (es-arg args 0)) (es-to-num (es-arg args 1)))) 2)
-      (es-def-math-unary M "sinh" (fn (x) (cond ((es-nan? x) ES-NAN) ((= x 0) x) (else (/ (- (ES-MATH-EXP x) (ES-MATH-EXP (- x))) 2.0)))))
+      (es-def-math-unary M "sinh"
+        (fn (x)
+          (cond ((or (es-nan? x) (= x 0) (not (js-float-is-finite x))) x)
+                ((< (ES-MATH-ABS x) 1.0)
+                 (let ((t (js-math-expm1 x)))
+                   (* (+ t (/ t (+ t 1.0))) 0.5)))
+                (else (/ (- (ES-MATH-EXP x) (ES-MATH-EXP (- x))) 2.0)))))
       (es-def-math-unary M "cosh" (fn (x) (/ (+ (ES-MATH-EXP x) (ES-MATH-EXP (- x))) 2.0)))
-      (es-def-math-unary M "tanh" (fn (x) (cond ((es-nan? x) ES-NAN) ((= x 0) x) ((= x ES-INF) 1.0) ((= x ES-NEG-INF) -1.0) ((> x 20.0) 1.0) ((< x -20.0) -1.0) (else (let ((ep (ES-MATH-EXP x)) (em (ES-MATH-EXP (- x)))) (/ (- ep em) (+ ep em)))))))
-      (es-def-math-unary M "asinh" (fn (x) (cond ((es-nan? x) ES-NAN) ((= x 0) x) ((= x ES-INF) ES-INF) ((= x ES-NEG-INF) ES-NEG-INF) (else (ES-MATH-LOG (+ x (ES-MATH-SQRT (+ (* x x) 1.0))))))))
+      (es-def-math-unary M "tanh"
+        (fn (x)
+          (cond ((or (es-nan? x) (= x 0)) x)
+                ((= x ES-INF) 1.0) ((= x ES-NEG-INF) -1.0)
+                ((> x 20.0) 1.0) ((< x -20.0) -1.0)
+                ((< (ES-MATH-ABS x) 1.0)
+                 (let ((t (js-math-expm1 (* x 2.0))))
+                   (/ t (+ t 2.0))))
+                (else (let ((ep (ES-MATH-EXP x)) (em (ES-MATH-EXP (- x)))) (/ (- ep em) (+ ep em)))))))
+      (es-def-math-unary M "asinh"
+        (fn (x)
+          (cond ((or (es-nan? x) (= x 0) (not (js-float-is-finite x))) x)
+                (else
+                 (let ((ax (ES-MATH-ABS x)) (s (if (< x 0) -1.0 1.0)))
+                   (* s (cond ((< ax 1.0)
+                               (let ((sq (* ax ax)))
+                                 (js-math-log1p (+ ax (/ sq (+ 1.0 (ES-MATH-SQRT (+ 1.0 sq))))))))
+                              ((> ax 1e150) (+ (ES-MATH-LOG ax) 0.6931471805599453))
+                              (else (ES-MATH-LOG (+ ax (ES-MATH-SQRT (+ (* ax ax) 1.0))))))))))))
       (es-def-math-unary M "acosh" (fn (x) (cond ((or (es-nan? x) (< x 1.0)) ES-NAN) ((= x ES-INF) ES-INF) (else (ES-MATH-LOG (+ x (ES-MATH-SQRT (- (* x x) 1.0))))))))
-      (es-def-math-unary M "atanh" (fn (x) (cond ((or (es-nan? x) (< x -1.0) (> x 1.0)) ES-NAN) ((= x 1.0) ES-INF) ((= x -1.0) ES-NEG-INF) ((= x 0) x) (else (* 0.5 (ES-MATH-LOG (/ (+ 1.0 x) (- 1.0 x))))))))
+      (es-def-math-unary M "atanh"
+        (fn (x)
+          (cond ((or (es-nan? x) (< x -1.0) (> x 1.0)) ES-NAN)
+                ((= x 1.0) ES-INF) ((= x -1.0) ES-NEG-INF) ((= x 0) x)
+                (else (* 0.5 (js-math-log1p (/ (* 2.0 x) (- 1.0 x))))))))
       (es-def-method M "hypot" (fn (this args) (es-math-hypot args 0 (es-arg-len args) (es-arr-new) 0.0 #f #f)) 2)
       (es-def-method M "clz32" (fn (this args) (es-math-clz32 (es-to-uint32 (es-arg args 0)))) 1)
       (es-def-method M "sumPrecise"
         (fn (this args)
           (let ((items (es-to-iterable-arr (es-arg args 0))))
             (es-math-sum-precise items 0 (es-arr-len items) -0.0 #f #f))) 1)
-      (es-def-math-unary M "log2" (fn (x) (/ (ES-MATH-LOG x) 0.6931471805599453)))
-      (es-def-math-unary M "log10" (fn (x) (/ (ES-MATH-LOG x) 2.302585092994046)))
+      (es-def-math-unary M "log2" (fn (x) (ES-MATH-LOG x 2.0)))
+      (es-def-math-unary M "log10" (fn (x) (ES-MATH-LOG x 10.0)))
       (es-def-method M "imul" (fn (this args) (es-to-int32 (* (es-to-int32 (es-arg args 0)) (es-to-int32 (es-arg args 1))))) 2)
       (es-def-method M "random" (fn (this args) 0.5) 0)
       (es-def-method M "min" (fn (this args) (es-math-minmax args 0 (es-arg-len args) ES-INF #t)) 2)
@@ -3243,6 +3270,27 @@
               (else (es-math-sum-precise items (+ i 1) n (+ sum x) has-pos-inf has-neg-inf))))))
 
 (define (es-neg-zero? x) (and (= x 0) (not (es-same-value x 0))))
+
+(define (es-round-even v)
+  (let ((lo (ES-MATH-FLOOR v)))
+    (let ((frac (- v lo)))
+      (cond ((< frac 0.5) lo)
+            ((> frac 0.5) (+ lo 1.0))
+            ((= (es-mod lo 2.0) 0.0) lo)
+            (else (+ lo 1.0))))))
+
+(define (es-fround x)
+  (cond ((or (es-nan? x) (not (js-float-is-finite x)) (= x 0)) x)
+        (else
+         (let ((neg (< x 0)) (ax (ES-MATH-ABS x)))
+           (cond ((> ax 3.4028235677973366e38) (if neg ES-NEG-INF ES-INF))
+                 ((< ax 1.401298464324817e-45) (if neg (* 0.0 -1.0) 0.0))
+                 (else
+                  (let ((e (ES-MATH-FLOOR (ES-MATH-LOG ax 2.0))))
+                    (let ((eff-e (if (< e -126) -126 e)))
+                      (let ((scale (^ 2.0 (- 23 eff-e))))
+                        (let ((r (/ (es-round-even (* ax scale)) scale)))
+                          (if neg (- r) r)))))))))))
 
 (define (es-math-hypot-sum vals i n mx sum)
   (js-tick)

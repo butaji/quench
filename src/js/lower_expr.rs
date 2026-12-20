@@ -48,7 +48,7 @@ impl Lower<'_> {
             }
             Expression::PrivateInExpression(pi) => {
                 let prop = self.priv_tag(pi.left.name.as_str());
-                let key = self.node("Str", &[prop]);
+                let key = self.node("PrivStr", &[prop]);
                 let right = self.expr(&pi.right)?;
                 let op = self.tag("in");
                 Ok(self.node("Binary", &[op, key, right]))

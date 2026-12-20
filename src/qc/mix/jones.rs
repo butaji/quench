@@ -332,6 +332,11 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("try { throw 42; } catch (e) { e + 1; }", "43"),
     ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok"),
     ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
+    ("class A { x = 1; } new A().x;", "1"),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", "2"),
+    ("class A { static s = 3; } A.s;", "3"),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4"),
+    ("class A { ['k'] = 5 } new A().k;", "5"),
 ];
 
 /// Each JS program's first projection, made once per process: its value as a string, the residual's
@@ -395,36 +400,44 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
 }
 
 /// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
-/// function, reason and term): counted by root, the top 30 printed and every root written to
-/// /tmp/bt-roots.txt.
-fn report_bt_roots(vm: &mut Vm) {
+/// function, reason, term and class). Returns the static-path count (class "static": not rooted in
+/// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
+/// (by class) to /tmp/bt-roots.txt.
+fn report_bt_roots(vm: &mut Vm) -> usize {
     let g = vm.get_global("BT-ROOTS");
     let text = String::from_utf8_lossy(vm.str_bytes(g).unwrap_or(b"")).into_owned();
-    let mut counts = std::collections::BTreeMap::<(String, String, String), usize>::new();
+    // (class, function, reason, term) -> count
+    let mut counts = std::collections::BTreeMap::<(String, String, String, String), usize>::new();
+    let mut stat = 0usize;
+    let mut text_n = 0usize;
     for line in text.lines() {
-        let mut f = line.splitn(3, '\t');
+        let Some((head, class)) = line.rsplit_once('\t') else { continue };
+        let mut f = head.splitn(3, '\t');
+        if class == "text" { text_n += 1 } else { stat += 1 }
         let key = (
+            class.to_string(),
             f.next().unwrap_or("").to_string(),
             f.next().unwrap_or("").to_string(),
             f.next().unwrap_or("").chars().take(80).collect::<String>(),
         );
         *counts.entry(key).or_insert(0) += 1;
     }
-    let mut rows: Vec<((String, String, String), usize)> = counts.into_iter().collect();
+    let mut rows: Vec<((String, String, String, String), usize)> = counts.into_iter().collect();
     rows.sort_by(|a, b| b.1.cmp(&a.1));
-    let line = |((f, k, t), n): &((String, String, String), usize)| format!("{n:>4}  {f}  [{k}]  {t}\n");
+    let line = |((c, f, k, t), n): &((String, String, String, String), usize)| format!("{n:>4}  {c}  {f}  [{k}]  {t}\n");
     let all: String = rows.iter().map(line).collect();
     if let Err(e) = std::fs::write("/tmp/bt-roots.txt", &all) {
         eprintln!("cannot write /tmp/bt-roots.txt: {e}");
     }
-    let top: String = rows.iter().take(30).map(line).collect();
-    eprintln!("binding-time roots: {} violations, {} distinct roots; top 30:\n{top}", text.lines().count(), rows.len());
+    let top: String = rows.iter().filter(|r| r.0 .0 == "static").take(15).map(line).collect();
+    eprintln!("static-path violations: {stat}\ndynamic-text variants: {text_n} (roots in dynamic program text: es-arg, js-parse)\ntop 15 static-path roots:\n{top}");
+    stat
 }
 
-/// The binding-time declarations of js-interp hold: no parameter it declares static (S in BT-SIGS)
-/// is dynamic in mix's analysis, so the AST, the environment shape and the flags stay static. The
-/// violations are the worklist: each names the parameter, the caller and the argument that made it
-/// dynamic. Fails until js-interp stops leaking dynamic values into static positions.
+/// The binding-time declarations of js-interp hold on the static paths: no parameter it declares
+/// static (S in BT-SIGS) is dynamic in mix's analysis for a reason other than dynamic program text
+/// (eval's argument, the parse of run-time source). Those dynamic-text violations are legitimate and
+/// reported as dynamic-text variants; the static-path ones must reach 0. The violations are the worklist.
 #[law]
 fn js_binding_time_types() {
     use super::project::JS_INTERP;
@@ -436,8 +449,8 @@ fn js_binding_time_types() {
     let svals = list(&mut vm, &[ast]);
     let lines = bt_violation_lines(&mut vm, prog, JS_INTERP.program, svals, "js").unwrap_or_else(|e| panic!("mix on js-interp: {}", e.lines().next().unwrap_or("")));
     eprintln!("js binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    report_bt_roots(&mut vm);
-    assert!(lines.is_empty(), "{} binding-time violations in js-interp's declarations", lines.len());
+    let stat = report_bt_roots(&mut vm);
+    assert!(stat == 0, "{stat} static-path binding-time violations in js-interp's declarations");
 }
 
 /// The binding-time declarations of lua-interp hold (its BT-SIGS, as js-interp's do): no parameter
@@ -463,7 +476,7 @@ fn js_second_projection() {
     let mut vm = js_vm();
     vm.rooted(|vm, r| {
         let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc").expect("load jsc");
-        for &(src, want) in &JS_CORPUS[..4] {
+        for &(src, want) in JS_CORPUS {
             let ast = js::source(vm, src, "test.js").expect("parse");
             vm.root_forever(ast);
             let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
