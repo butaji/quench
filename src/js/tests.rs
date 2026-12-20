@@ -226,7 +226,7 @@ fn futamura_p2_p3_compiler_matches_direct() {
     use crate::qc::mix::project::JS_INTERP;
     use crate::value::Value;
     crate::on_big_stack(|| {
-        let by_cogen = project::compiler(&JS_INTERP).expect("P3: cogen(js-interp)");
+        let by_cogen = project::compiler(&JS_INTERP, &crate::qc::algebra::source).expect("P3: cogen(js-interp)");
         let mut direct_vm = js_vm();
         let mut vm = js_vm();
         let cases = [
