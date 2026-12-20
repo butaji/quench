@@ -685,7 +685,7 @@
 
 ; Convert native Rust error strings ("TypeError: ...", etc.) into JS Error objects.
 (define (es-normalize-err res)
-  (cond ((es-err? res) (es-err-val res))
+  (cond ((and (es-err? res) (es-nil? (rawget res ES-PROTO-KEY))) (es-err-val res))
         ((es-str? res)
          (cond ((= (ES-STR-SUB res 1 11) "TypeError:") (es-make-error "TypeError" (ES-STR-SUB res 12 (ES-STR-LEN res))))
                ((= (ES-STR-SUB res 1 12) "RangeError:") (es-make-error "RangeError" (ES-STR-SUB res 13 (ES-STR-LEN res))))

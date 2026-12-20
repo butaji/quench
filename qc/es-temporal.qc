@@ -705,6 +705,19 @@
             (es-throw-range-error (.. "Invalid roundingIncrement for " u))
             #t))))
 
+(define (tm-check-inst-round-inc u inc)
+  (let ((mx (cond ((or (= u "hour") (= u "hours")) 24)
+                  ((or (= u "minute") (= u "minutes")) 1440)
+                  ((or (= u "second") (= u "seconds")) 86400)
+                  ((or (= u "millisecond") (= u "milliseconds")) 86400000)
+                  ((or (= u "microsecond") (= u "microseconds")) 86400000000)
+                  ((or (= u "nanosecond") (= u "nanoseconds")) 86400000000000)
+                  (else 0))))
+    (if (= mx 0) #t
+        (if (or (< inc 1) (> inc mx) (not (= (es-mod mx inc) 0)))
+            (es-throw-range-error (.. "Invalid roundingIncrement for " u))
+            #t))))
+
 (define (tm-check-with-obj l tname keys)
   (cond ((not (es-object-or-fn? l)) (es-throw-type-error (.. "Temporal." tname ".prototype.with requires a plain object")))
         ((not (es-nil? (rawget l "[[TM]]"))) (es-throw-type-error (.. "Temporal." tname ".prototype.with rejects Temporal instances")))
@@ -2491,7 +2504,7 @@
           (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months")) bi-str
               (let ((unit-ns (if (or (= sus "week") (= sus "weeks")) 604800000000000 (tm-unit-ns sus allow-day))))
                 (if (and (not (es-undef? ri)) (not (= sus "week")) (not (= sus "weeks")) (not (= sus "day")) (not (= sus "days")))
-                    (tm-check-round-inc sus inc) #t)
+                    (if allow-day (tm-check-round-inc sus inc) (tm-check-inst-round-inc sus inc)) #t)
                 (let ((step (* unit-ns inc)))
                   (if (= step 1) bi-str
                       (let ((neg (and (> (ES-STR-LEN bi-str) 0) (= (ES-STR-BYTE bi-str 1) 45))))

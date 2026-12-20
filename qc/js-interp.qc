@@ -3012,7 +3012,7 @@
                        (rawset box "f" f) (rawset box "obj" obj)))))))
              (let ((f (if (rawget box "short") ES-UNDEF (rawget box "f"))))
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-               (es-tco-resolve (es-fn-call f (if (rawget box "short") ES-UNDEF (rawget box "obj")) (ji-args args 1 (es-arr-new) env))))))
+               (es-fn-call f (if (rawget box "short") ES-UNDEF (rawget box "obj")) (ji-args args 1 (es-arr-new) env)))))
           ((= (get callee 1) "Member")
            (let ((target (get callee 2)) (is-super (= (get (get callee 2) 1) "Super")))
              (let ((obj (if is-super (ji-super-base env) (ji-expr target env)))
@@ -3023,7 +3023,7 @@
                  (let ((a (ji-args args 1 (es-arr-new) env)))
                    (if (and tail (not is-super))
                        (es-tco-make f obj a)
-                       (es-tco-resolve (es-fn-call f (if is-super this-val obj) a))))))))
+                       (es-fn-call f (if is-super this-val obj) a)))))))
           (else
            (let ((is-id (= (get callee 1) "Ident")))
              (let ((ref (if is-id (ji-ident-binding callee env) nil)))
@@ -3037,7 +3037,7 @@
                              (es-tco-make f tv a)
                              (let ((prev-nt (rawget JI-NT-STACK "v")))
                                (rawset JI-NT-STACK "v" ES-UNDEF)
-                               (let-values ((ok res) (pcall (fn () (es-tco-resolve (es-fn-call f tv a)))))
+                               (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
                                  (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res)))))))))))))))
 
 (define (ji-new callee args env)
