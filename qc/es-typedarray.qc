@@ -584,7 +584,7 @@
   (+ (rawget ta "[[ByteOffset]]") (* idx (rawget ta "[[BytesPerElement]]"))))
 
 (define (es-ta-sab-arg name v)
-  (if (es-ta-is-bigint-name? name) (rawget v ES-PRIM-VAL) v))
+  (if (es-ta-is-bigint-name? name) (rawget (es-ta-bi64-wrap name v) ES-PRIM-VAL) v))
 
 (define (es-ta-sab-wrap name raw)
   (if (es-ta-is-bigint-name? name) (es-bigint-new raw) raw))
@@ -1375,6 +1375,14 @@
           (loop (+ i 1)))))
     (es-drain-jobs)
     (rawget pending "v")))
+
+(define (es-ta-poll-promise v)
+  (let loop ((k 0))
+    (js-tick)
+    (when (and (< k 1000) (= (rawget v "[[PromiseState]]") "pending"))
+      (when (and (es-ta-poll-async) (= (rawget v "[[PromiseState]]") "pending"))
+        (js-agent-sleep 2)
+        (loop (+ k 1))))))
 
 (define (es-ta-install-agent agent)
   (rawset ES-R "async-waiters" (table)) (rawset ES-R "async-waiters-n" 0)

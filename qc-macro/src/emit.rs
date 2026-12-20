@@ -326,7 +326,7 @@ fn signature(name: &str, params: T) -> T {
     let k = t().id("k").p(":").p("&").id("K");
     let env = t().id("env").p(":").id("Value");
     let ret = t().id("Result").p("<").id("Value").p(",").id("Value").p(">");
-    allow().id("fn").id(name).paren(vm.p(",").add(k).p(",").add(env).p(",").add(params)).p("->").add(ret)
+    allow().id("pub").paren(t().id("super")).id("fn").id(name).paren(vm.p(",").add(k).p(",").add(env).p(",").add(params)).p("->").add(ret)
 }
 
 fn function_item(l: usize, bindings: &[usize], prologue: T, body: T, looped: bool, vararg: bool) -> T {
