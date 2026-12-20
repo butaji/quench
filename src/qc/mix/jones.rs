@@ -670,6 +670,29 @@ const JS_CLASS: &[(&str, &str)] = &[
     ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
 ];
 
+/// Abrupt resumes must unwind inside-out, even across another suspension.
+#[law]
+fn js_generator_completions() {
+    check_js_projections(&[
+        ("function* g(){try{yield 1;}catch(e){yield e;}finally{yield 3;}} let it=g();it.next();it.throw(2).value===2&&it.next().value===3;", "true"),
+        ("function* g(){try{yield 1;}finally{yield 3;}} let it=g();it.next(); let n=0;try{n=it.throw(2).value;it.next()}catch(e){n+=e}n;", "5"),
+        ("let log=[];function* g(){try{for(const x of {[Symbol.iterator](){return this}, next(){return {value:1,done:false}}, return(){throw 7}}){yield x;}}finally{log.push(3)}}let it=g(); it.next(); try{it.return()}catch(e){log.push(e)}log.join(',');", "3,7"),
+        ("let log=[];function* g(){try{for(const x of {[Symbol.iterator](){return this}, next(){return {value:1,done:false}}, return(){throw 7}}){yield x;}}finally{log.push(3)}}let it=g(); it.next(); try{it.throw(8)}catch(e){log.push(e)}log.join(',');", "3,8"),
+        ("function* g(){try{for(let x of [1]){try{yield x;}finally{yield 2;}}}finally{yield 3;}}let it=g();it.next();[it.return(4).value,it.next().value,it.next().value].join(',');", "2,3,4"),
+        ("function* g(){try{yield* [1,2];}finally{yield 3;}}let it=g();it.next();it.return(4).value===3&&it.next().value===4;", "true"),
+        ("function* g(){try{for(let x of [1,2]){try{yield x;}catch(e){yield e;}}}finally{yield 3;}}let it=g();it.next();[it.throw(4).value,it.next().value,it.next().value].join(',');", "4,2,3"),
+        ("function* g(){try{for(let i of [1,2]){return yield i;}}finally{yield 3;}}let it=g();[it.next().value,it.next(4).value,it.next().value].join(',');", "1,3,4"),
+        ("function* g(){try{yield 1;}finally{return 7;}}let it=g();it.next();it.throw(4).value;", "7"),
+        ("function* g(){try{yield 1;}finally{yield 2;}}let it=g();it.next();it.return(3);it.return(4).value===4&&it.next().done;", "true"),
+        ("function* g(){try{return yield* [1];}finally{yield 2;}}let it=g();it.next();it.next().value===2&&it.next().done;", "true"),
+        ("function* g(){try{yield 1;throw 2;}finally{yield 3;}}let it=g();it.next();let n=it.next().value;try{it.next()}catch(e){n+=e}n;", "5"),
+        ("function* g(){for(let x of [1,2]){for(let y of [3,4]){yield x+y;} yield x;}}[...g()].join(',');", "4,5,1,5,6,2"),
+        ("function* g(){for(let x of [1,2]){try{for(let y of [3,4]){try{yield x+y;}finally{yield y;}}}finally{yield x;}}}let it=g();[it.next().value,it.return(9).value,it.next().value,it.next().value].join(',');", "4,3,1,9"),
+        ("function* g(){for(let x of [2,3]){while(x>0){yield x--;}}}[...g()].join(',');", "2,1,3,2,1"),
+        ("function* g(){for(let x of [1,2]){let y=1+(yield x);yield y;}}let it=g();[it.next().value,it.next(9).value,it.next().value].join(',');", "1,10,2"),
+    ]);
+}
+
 /// Suspended declarations must initialize the cells captured at scope entry.
 #[law]
 fn js_generator_scopes() {
