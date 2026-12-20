@@ -296,8 +296,8 @@
 
 (define (es-def-coll-ctor global name proto slot-key adder-name is-map? weak?)
   (es-def-ctor global name proto
-    (fn (this args)
-      (es-require-new this name)
+    (fn (this args nt)
+      (es-require-new nt name)
       (let ((init (es-arg args 0)))
         (rawset this slot-key (if weak? (js-weak-table) (es-arr-new)))
         (unless (es-nullish? init)
@@ -682,8 +682,8 @@
                             (let ((entries (drain st))) (es-disp-run-sync entries (- (es-arr-len entries) 1) #f ES-NIL global))))))) 0)))
       (es-def-non-enum proto disp-sym disp-fn))
     (es-def-ctor global name proto
-      (fn (this args)
-        (es-require-new this name)
+      (fn (this args nt)
+        (es-require-new nt name)
         (rawset this key (record "stack" (es-arr-new) "disposed" #f))
         this) 0)))
 
@@ -808,14 +808,10 @@
       (es-def-iter-consumer iter-proto "find" "predicate is not a function" (fn (this nf cb args) (es-iter-pred-loop this nf cb 0 "find")))
       (let ((IterCtor
               (es-def-ctor global "Iterator" iter-proto
-                (fn (this args)
-                  (let ((raw-nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) ES-NIL)))
-                    (let ((nt (if (es-nil? raw-nt)
-                                  (if (es-tbl? JI-NT-STACK) (rawget JI-NT-STACK "v") ES-NIL)
-                                  raw-nt)))
-                      (if (or (es-nullish? nt) (rawequal nt (rawget global "Iterator")))
-                          (es-throw-type-error "Abstract class Iterator not directly constructable")
-                          this)))) 0)))
+                (fn (this args nt)
+                  (if (or (es-nullish? nt) (rawequal nt (rawget global "Iterator")))
+                      (es-throw-type-error "Abstract class Iterator not directly constructable")
+                      this)) 0)))
         (es-def-iter-ignored-accessor iter-proto iter-proto "constructor" IterCtor "constructor")
         (es-def-method-nc IterCtor "from" (fn (this args) (es-get-iterator-from-val (es-arg args 0))) 1)
         (es-def-method-nc IterCtor "concat"
@@ -970,8 +966,8 @@
       (es-def-ro-tag wr-proto "WeakRef")
       (es-def-method-nc wr-proto "deref" (fn (this args) (es-slot this ES-WEAKREF-KEY "Method WeakRef.prototype.deref called on incompatible receiver")) 0)
       (es-def-ctor global "WeakRef" wr-proto
-        (fn (this args)
-          (es-require-new this "WeakRef")
+        (fn (this args nt)
+          (es-require-new nt "WeakRef")
           (rawset this ES-WEAKREF-KEY (es-require-weak-key (es-arg args 0)))
           this) 1))
     (let ((fr-proto (es-obj-new-proto obj-proto)))
@@ -1000,8 +996,8 @@
                             (loop (+ i 1) #t)
                             (do (es-arr-push keep cell) (loop (+ i 1) removed)))))))))) 1)
       (es-def-ctor global "FinalizationRegistry" fr-proto
-        (fn (this args)
-          (es-require-new this "FinalizationRegistry")
+        (fn (this args nt)
+          (es-require-new nt "FinalizationRegistry")
           (let ((cb (es-require-fn (es-arg args 0) "FinalizationRegistry cleanup callback must be callable")))
             (rawset this ES-FINREG-KEY (record "cb" cb "cells" (es-arr-new))))
           this) 1)))
