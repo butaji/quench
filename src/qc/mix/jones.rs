@@ -1043,6 +1043,8 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let n=0;function* g(){using x=yield 1;yield n;}let it=g();it.next();let v=it.next({[Symbol.dispose](){n++;}}).value;it.next();it.next();v+':'+n;", "0:1"),
+        ("function* g(){let x=7;try{let [x=yield 2,y=x+1]=[];yield x+y;}finally{yield x;}}let it=g();it.next();it.next(4).value+':'+it.next().value;", "9:7"),
         ("let n=0; function* g(){using x={[Symbol.dispose](){n++;}}; yield n;} let it=g(); let before=it.next().value; it.next(); it.next(); before+':'+n;", "0:1"),
         ("function* g(){let x=7; for(let y of [0]){let x=x; yield x;}} let r=false; try{g().next();} catch(e){r=e instanceof ReferenceError;} r;", "true"),
         ("function* g(){let x=9; for(let i of [1,2]){let x=i; yield x;} yield x;} [...g()].join(',');", "1,2,9"),
