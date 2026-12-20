@@ -2299,11 +2299,17 @@
               (rawset bf ES-PROTO-KEY (es-get-proto this))
               (rawset bf ES-IS-CTOR (not (and (es-tbl? this) (rawequal (rawget this ES-IS-CTOR) #f))))
               bf)))) 1)
-    (let ((throw-poison (es-fn-wrap-native
-            (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")) "" 0)))
-      (let ((d (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t)))
-        (es-define-prop fn-proto "caller" d)
-        (es-define-prop fn-proto "arguments" d)))
+    (let ((throw-poison (let ((existing (rawget ES-R "%ThrowTypeError%")))
+                          (if (not (es-nil? existing)) existing
+                              (let ((nf (es-fn-wrap-native
+                                          (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")) "" 0)))
+                                (es-define-prop nf "length" (record "value" 0 "writable" #f "enumerable" #f "configurable" #f))
+                                (es-define-prop nf "name" (record "value" "" "writable" #f "enumerable" #f "configurable" #f))
+                                (rawset nf ES-EXT-KEY #f)
+                                (rawset ES-R "%ThrowTypeError%" nf)
+                                nf)))))
+      (es-define-prop fn-proto "caller" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t))
+      (es-define-prop fn-proto "arguments" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t)))
     (es-def-method fn-proto "toString"
       (fn (this args)
         (if (not (es-fn? this))

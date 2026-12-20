@@ -57,6 +57,7 @@ impl AgentHub {
 
 thread_local! {
     static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
+    static CUR_IS_MODULE: RefCell<bool> = const { RefCell::new(false) };
     static AGENT_HUB: RefCell<Option<Arc<AgentHub>>> = const { RefCell::new(None) };
     static AGENT_BC_IDX: RefCell<usize> = const { RefCell::new(0) };
 }
@@ -269,6 +270,11 @@ fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     Ok(vm.ret(a, &[v]))
 }
 
+fn mod_is_module(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let b = CUR_IS_MODULE.with(|m| *m.borrow());
+    Ok(vm.ret(a, &[Value::bool(b)]))
+}
+
 fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
@@ -437,6 +443,7 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
     ql::lib::open_all(&mut vm);
     ql::js::open(&mut vm);
     vm.register_native("js-mod-cur-path", mod_cur_path);
+    vm.register_native("js-mod-is-module", mod_is_module);
     vm.register_native("js-mod-load-ast", mod_load_ast);
     vm.register_native("js-agent-start", agent_start);
     vm.register_native("js-agent-broadcast", agent_broadcast);
@@ -864,8 +871,10 @@ fn run_one(
         }
         let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
+        CUR_IS_MODULE.with(|m| *m.borrow_mut() = meta.module);
         let r = run_file(vm, &full_src, rel, meta.module);
         CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        CUR_IS_MODULE.with(|m| *m.borrow_mut() = false);
         r
     })();
 

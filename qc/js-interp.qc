@@ -950,7 +950,7 @@
       (do (rawset ES-R "%dyn-import" ji-dynamic-import)
           (rawset ES-R "%mod-cache" (table))))
   (let ((stmts (get script 2)))
-    (let ((is-mod (ji-has-module? stmts 1)))
+    (let ((is-mod (or (and js-mod-is-module (js-mod-is-module)) (ji-has-module? stmts 1))))
       (let ((this-cell (if is-mod (cell ES-UNDEF JI-THIS #t) nil))
             (base-env (list JI-MUTS nil nil)))
         (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))
