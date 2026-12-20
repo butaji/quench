@@ -9,9 +9,20 @@ use crate::value::{TAG_BLOCK, Value};
 
 /// A constant as source text: quoted data and heap values in their source form, the rest as
 /// `Value` prints them. `b` holds the quoted data.
-pub fn constant(heap: &mut dyn Heap, b: &Blocks, v: Value) -> String {
+pub(crate) fn constant(heap: &mut dyn Heap, b: &Blocks, v: Value) -> String {
+    // SAFETY: in-crate callers disassemble prototypes built from this heap.
+    unsafe { constant_unchecked(heap, b, v) }
+}
+
+/// Formats a raw prototype constant as source text.
+///
+/// # Safety
+/// Any heap pointer in `v` must be live and owned by `heap`; block references must be valid in
+/// `b`.
+pub unsafe fn constant_unchecked(heap: &mut dyn Heap, b: &Blocks, v: Value) -> String {
     let mut s = String::new();
-    match heap.source(v) {
+    // SAFETY: required by this function's contract.
+    match unsafe { heap.source(v) } {
         _ if v.is(TAG_BLOCK) => b.write(Ref::node(v.payload() as u32), 0, &mut s),
         Some(Source::Str(text)) => write_str(&text, &mut s),
         Some(Source::Int(i)) => s = i.to_string(),
@@ -20,14 +31,29 @@ pub fn constant(heap: &mut dyn Heap, b: &Blocks, v: Value) -> String {
     s
 }
 
-pub fn disasm(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> String {
+#[cfg(test)]
+pub(crate) fn disasm(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> String {
+    // SAFETY: in-crate callers disassemble prototypes built from this heap.
+    unsafe { disasm_unchecked(heap, b, p) }
+}
+
+/// Formats a raw prototype and its nested prototypes.
+///
+/// # Safety
+/// Every heap pointer in `p`'s constants must be live and owned by `heap`; block references must
+/// be valid in `b`.
+pub unsafe fn disasm_unchecked(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> String {
     let mut out = String::new();
     proto(heap, b, p, "", &mut out);
     out
 }
 
-/// One prototype alone, without its nested ones: header, instructions and constants.
-pub fn own(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> String {
+/// Formats one raw prototype without nested prototypes.
+///
+/// # Safety
+/// Every heap pointer in `p`'s constants must be live and owned by `heap`; block references must
+/// be valid in `b`.
+pub unsafe fn own_unchecked(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> String {
     let mut out = String::new();
     head(heap, b, p, "", &mut out);
     out

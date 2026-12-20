@@ -44,19 +44,6 @@ pub fn number_of(v: Value) -> Option<N> {
     if v.is(TAG_STR) { Vm::to_number(v).map(|n| N::F(n.float())) } else { Vm::number(v) }
 }
 
-/// Argument `i` as a number (`luaL_checknumber`), or the error.
-pub fn number_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<N, Value> {
-    match number_of(vm.arg(a, i)) {
-        Some(n) => Ok(n),
-        None => Err(type_error(vm, a, i, name, "number")),
-    }
-}
-
-/// Argument `i` as a float (`luaL_checknumber`).
-pub fn float_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<f64, Value> {
-    number_arg(vm, a, i, name).map(|n| n.float())
-}
-
 /// Argument `i` as an integer (`luaL_checkinteger`): integers, integral floats, numeric strings.
 pub fn int_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<i64, Value> {
     let v = vm.arg(a, i);

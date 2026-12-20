@@ -47,9 +47,15 @@ pub const NIL_BITS: u64 = boxed(TAG_CONST, 0);
 pub const FALSE_BITS: u64 = boxed(TAG_CONST, 1);
 pub const TRUE_BITS: u64 = boxed(TAG_CONST, 2);
 
+/// A NaN-boxed Quench value. Its raw word is private so safe code cannot forge a heap pointer.
+///
+/// ```compile_fail
+/// use ql::value::Value;
+/// let forged = Value(0);
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
-pub struct Value(pub u64);
+pub struct Value(pub(crate) u64);
 
 impl Value {
     pub const NIL: Value = Value(NIL_BITS);
@@ -135,7 +141,7 @@ impl Value {
 
     /// A heap reference: `tag` with the object's address.
     #[inline(always)]
-    pub fn ptr<T>(tag: u64, p: *const T) -> Value {
+    pub(crate) fn ptr<T>(tag: u64, p: *const T) -> Value {
         debug_assert!((p as u64) <= PAYLOAD_MASK);
         Value(boxed(tag, p as u64))
     }

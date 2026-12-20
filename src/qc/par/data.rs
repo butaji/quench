@@ -10,7 +10,17 @@ use crate::vm::{N, Roots, Vm};
 
 /// `v` as a datum of `b`; Err (the error value) when `v` is not data: a function, or a table
 /// holding one.
-pub fn encode(vm: &mut Vm, b: &mut Blocks, v: Value) -> Result<Ref, Value> {
+pub(crate) fn encode(vm: &mut Vm, b: &mut Blocks, v: Value) -> Result<Ref, Value> {
+    // SAFETY: in-crate callers pass Values from the VM paired with `b`.
+    unsafe { encode_unchecked(vm, b, v) }
+}
+
+/// Encodes a raw VM Value into Blocks data.
+///
+/// # Safety
+/// `v` and every heap Value reachable from it must be live and owned by `vm`; `b` must be the
+/// Blocks store associated with that VM.
+pub unsafe fn encode_unchecked(vm: &mut Vm, b: &mut Blocks, v: Value) -> Result<Ref, Value> {
     if let Some(s) = vm.str_bytes(v) {
         let s = s.to_vec();
         return Ok(b.string(&s));
@@ -55,7 +65,17 @@ fn not_data(vm: &mut Vm, v: Value) -> Value {
 }
 
 /// The error value `e` as a datum of `b`: itself when it is data, else its printed text.
-pub fn error(vm: &mut Vm, b: &mut Blocks, e: Value) -> Ref {
+pub(crate) fn error(vm: &mut Vm, b: &mut Blocks, e: Value) -> Ref {
+    // SAFETY: in-crate callers pass an error from `vm`.
+    unsafe { error_unchecked(vm, b, e) }
+}
+
+/// Encodes a raw error Value into Blocks data.
+///
+/// # Safety
+/// `e` and every heap Value reachable from it must be live and owned by `vm`; `b` must be the
+/// Blocks store associated with that VM.
+pub unsafe fn error_unchecked(vm: &mut Vm, b: &mut Blocks, e: Value) -> Ref {
     encode(vm, b, e).unwrap_or_else(|_| {
         let shown = vm.print_value(e);
         b.string(&shown)

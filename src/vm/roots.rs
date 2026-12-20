@@ -16,12 +16,21 @@ use crate::value::Value;
 /// The handle of the scope `Vm::rooted` opened: the only way to add a scoped root inside it.
 /// It cannot outlive its scope, and it adds to that scope even when nested scopes are open.
 pub struct Roots {
+    owner: *const Vm,
     seg: usize,
 }
 
 impl Roots {
     /// Roots `v` until the scope returns; returns `v`.
-    pub fn push(&mut self, vm: &mut Vm, v: Value) -> Value {
+    pub(crate) fn push(&mut self, vm: &mut Vm, v: Value) -> Value {
+        // SAFETY: in-crate caller passes a live value from the VM owning this scope.
+        unsafe { self.push_unchecked(vm, v) }
+    }
+    ///
+    /// # Safety
+    /// `v` must be a live value owned by `vm`, and `vm` must be the VM that opened this scope.
+    pub unsafe fn push_unchecked(&mut self, vm: &mut Vm, v: Value) -> Value {
+        assert!(std::ptr::eq(self.owner, vm as *const Vm), "root scope belongs to a different VM");
         vm.scoped[self.seg].push(v);
         v
     }
@@ -31,7 +40,20 @@ impl Vm {
     /// Calls `f` with `vals` rooted, and unroots them when `f` returns, whatever it returned. (A
     /// panic that unwinds out of `f` leaves the scope open: such a VM must be discarded, as
     /// test262 does with the VM of a test that panics.)
-    pub fn with_roots<R>(&mut self, vals: &[Value], f: impl FnOnce(&mut Vm) -> R) -> R {
+    ///
+    /// # Safety
+    /// Every pointer value in `vals` must be live and owned by this VM. Values created during
+    /// `f` must be rooted before any collection can occur.
+    pub(crate) fn with_roots<R>(&mut self, vals: &[Value], f: impl FnOnce(&mut Vm) -> R) -> R {
+        // SAFETY: internal callers root live values owned by this VM.
+        unsafe { self.with_roots_unchecked(vals, f) }
+    }
+    /// Opens a root scope for raw values.
+    ///
+    /// # Safety
+    /// Every pointer value in `vals` must be live and owned by this VM. Values created during `f`
+    /// must be rooted before any collection can occur.
+    pub unsafe fn with_roots_unchecked<R>(&mut self, vals: &[Value], f: impl FnOnce(&mut Vm) -> R) -> R {
         let seg = self.depth;
         if seg == self.scoped.len() {
             self.scoped.push(Vec::new());
@@ -47,21 +69,43 @@ impl Vm {
     /// Calls `f` in a scope that roots what it pushes onto its `Roots` until it returns.
     pub fn rooted<R>(&mut self, f: impl FnOnce(&mut Vm, &mut Roots) -> R) -> R {
         self.with_roots(&[], |vm| {
-            let mut roots = Roots { seg: vm.depth - 1 };
+            let mut roots = Roots { owner: vm, seg: vm.depth - 1 };
             f(vm, &mut roots)
         })
     }
 
     /// Roots `v` for as long as this VM lives. For values installed once per VM (library tables,
     /// a compiler the VM keeps); never for a value made on each call.
-    pub fn root_forever(&mut self, v: Value) {
+    ///
+    /// # Safety
+    /// Every pointer value in `v` must be live and owned by this VM.
+    pub(crate) fn root_forever(&mut self, v: Value) {
+        // SAFETY: internal callers pass live values owned by this VM.
+        unsafe { self.root_forever_unchecked(v) }
+    }
+    /// Pins one raw Value for the lifetime of this VM.
+    ///
+    /// # Safety
+    /// Every pointer value in `v` must be live and owned by this VM.
+    pub unsafe fn root_forever_unchecked(&mut self, v: Value) {
         self.pinned.push(v);
     }
 
     /// Roots `vs` for as long as this VM lives, as slots: returns the index of the first. Slots are
     /// never removed, so an index stays valid; `slot` reads and writes them. For a natively
     /// compiled program's globals and constants, once per VM.
-    pub fn pin(&mut self, vs: &[Value]) -> usize {
+    ///
+    /// # Safety
+    /// Every pointer value in `vs` must be live and owned by this VM.
+    pub(crate) fn pin(&mut self, vs: &[Value]) -> usize {
+        // SAFETY: internal callers pass live values owned by this VM.
+        unsafe { self.pin_unchecked(vs) }
+    }
+    /// Pins raw Values as slots for the lifetime of this VM.
+    ///
+    /// # Safety
+    /// Every pointer value in `vs` must be live and owned by this VM.
+    pub unsafe fn pin_unchecked(&mut self, vs: &[Value]) -> usize {
         let base = self.pinned.len();
         self.pinned.extend_from_slice(vs);
         base
@@ -69,7 +113,19 @@ impl Vm {
 
     /// The pinned slot `i` (an index `pin` returned, plus an offset within its run).
     #[inline(always)]
-    pub fn pinned_slot(&mut self, i: usize) -> &mut Value {
+    ///
+    /// # Safety
+    /// The caller must write only immediate values or live heap values owned by this VM.
+    pub(crate) fn pinned_slot(&mut self, i: usize) -> &mut Value {
+        // SAFETY: internal callers use an index returned by `pin`.
+        unsafe { self.pinned_slot_unchecked(i) }
+    }
+    /// Returns a mutable raw pinned slot.
+    ///
+    /// # Safety
+    /// The caller must use an index returned by `pin_unchecked`, and write only immediates or
+    /// live heap values owned by this VM.
+    pub unsafe fn pinned_slot_unchecked(&mut self, i: usize) -> &mut Value {
         &mut self.pinned[i]
     }
 }
@@ -125,5 +181,16 @@ mod tests {
         });
         assert_eq!(vm.pinned.len(), before + 1, "the pinned root survives its scope");
         assert!(no_scope_left(&vm));
+    }
+
+    #[test]
+    #[should_panic(expected = "root scope belongs to a different VM")]
+    fn roots_reject_a_different_vm() {
+        let mut vm = Vm::new();
+        let mut other = Vm::new();
+        vm.rooted(|_, roots| {
+            // Deliberately violating the owner requirement to verify the runtime guard.
+            roots.push(&mut other, Value::NIL);
+        });
     }
 }

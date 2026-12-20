@@ -28,7 +28,17 @@ pub fn arg(a: &[Value], i: usize) -> Value {
 /// A native's arguments in place, not borrowing the VM: they stay put for the native's whole run
 /// (`Vm::args`) and generated code only reads them.
 #[inline(always)]
-pub fn stack_args<'a>(vm: &Vm, a: Args) -> &'a [Value] {
+pub(crate) fn stack_args<'a>(vm: &Vm, a: Args) -> &'a [Value] {
+    // SAFETY: native callbacks pass the live argument window from this VM.
+    unsafe { stack_args_unchecked(vm, a) }
+}
+
+/// A raw native argument slice tied to an Args window.
+///
+/// # Safety
+/// `a` must be the active native argument window of `vm`, and the returned slice must not outlive
+/// that native invocation.
+pub unsafe fn stack_args_unchecked<'a>(vm: &Vm, a: Args) -> &'a [Value] {
     // SAFETY: the slots outlive the native's run, which is the reference's whole use.
     unsafe { &*std::ptr::from_ref(vm.args(a)) }
 }
@@ -38,7 +48,16 @@ fn error(vm: &mut Vm, msg: &str) -> Value {
 }
 
 /// A native function value over `f`, as QuenchCode's `native-fn` names it.
-pub fn native(vm: &mut Vm, f: NativeFn) -> Value {
+pub(crate) fn native(vm: &mut Vm, f: NativeFn) -> Value {
+    // SAFETY: in-crate callers use callbacks that obey the VM's native result and rooting rules.
+    unsafe { native_unchecked(vm, f) }
+}
+
+/// Makes a raw native callback into a function Value for `vm`.
+///
+/// # Safety
+/// `f` must only return live Values owned by the invoking VM and obey its rooting rules.
+pub unsafe fn native_unchecked(vm: &mut Vm, f: NativeFn) -> Value {
     vm.native(f)
 }
 
@@ -53,7 +72,16 @@ pub fn site(sites: *mut Site, i: usize) -> *mut Site {
     sites.wrapping_add(i)
 }
 
-pub fn concat(vm: &mut Vm, vs: &[Value]) -> R {
+pub(crate) fn concat(vm: &mut Vm, vs: &[Value]) -> R {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { concat_unchecked(vm, vs) }
+}
+
+/// Concatenates raw Values using this VM's semantics.
+///
+/// # Safety
+/// Every heap pointer in `vs` must be live and owned by `vm`.
+pub unsafe fn concat_unchecked(vm: &mut Vm, vs: &[Value]) -> R {
     vm.concat_values(vs)
 }
 
@@ -64,7 +92,16 @@ pub fn table(vm: &mut Vm) -> Value {
 }
 
 /// A table of `items` from 1, by raw integer-key sets (a hole stays a hole: {nil, 2} has 2 at key 2).
-pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
+pub(crate) fn list(vm: &mut Vm, items: &[Value]) -> Value {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { list_unchecked(vm, items) }
+}
+
+/// Builds a table from raw Values.
+///
+/// # Safety
+/// Every heap pointer in `items` must be live and owned by `vm`.
+pub unsafe fn list_unchecked(vm: &mut Vm, items: &[Value]) -> Value {
     if let Some(records) = &mut vm.host.records { return records.push(items); }
     let t = vm.table_with(items.len(), 0);
     // SAFETY: `t` is the table made above, and nothing collects until it is returned.
@@ -75,8 +112,11 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// A cell: a shared, assignable binding (captured and assigned).
-pub fn cell(vm: &mut Vm, v: Value) -> Value {
+/// Creates a cell holding a raw Value.
+///
+/// # Safety
+/// Any heap pointer in `v` must be live and owned by `vm`.
+pub unsafe fn cell_unchecked(vm: &mut Vm, v: Value) -> Value {
     list(vm, &[v])
 }
 
@@ -94,14 +134,19 @@ fn raw_item(vm: &mut Vm, t: Value, i: i64) -> Value {
     vm.get(t, Value::int(i))
 }
 
-#[inline(always)]
-pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
+/// Reads a raw cell Value.
+///
+/// # Safety
+/// If `c` is a table pointer, it must point to a live table owned by `vm`.
+pub unsafe fn cell_get_unchecked(vm: &mut Vm, c: Value) -> Value {
     raw_item(vm, c, FIRST)
 }
 
-/// Stores into a cell: a raw integer-key set on the table.
-#[inline(always)]
-pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
+/// Writes a raw Value into a raw cell Value.
+///
+/// # Safety
+/// Any heap pointer in `c` and `v` must be live and owned by `vm`.
+pub unsafe fn cell_set_unchecked(vm: &mut Vm, c: Value, v: Value) {
     if let Some(id) = c.record_id() {
         let _ = vm.record_put(id, Value::int(FIRST), v);
         return;
@@ -114,14 +159,33 @@ pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
     let _ = vm.set(c, Value::int(FIRST), v);
 }
 
-/// Slot `slot` of a closure's environment.
-#[inline(always)]
-pub fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
+/// Reads a raw slot from a closure environment.
+///
+/// # Safety
+/// `env` must be a live table Value owned by `vm`.
+pub unsafe fn env_unchecked(vm: &mut Vm, env: Value, slot: usize) -> Value {
     raw_item(vm, env, slot as i64)
 }
 
+/// Slot `slot` of a closure's environment.
+#[inline(always)]
+#[allow(dead_code)] // Used by generated QuenchCode compiler code in test builds.
+pub(crate) fn env(vm: &mut Vm, env: Value, slot: usize) -> Value {
+    // SAFETY: in-crate callers pass a live environment table owned by `vm`.
+    unsafe { env_unchecked(vm, env, slot) }
+}
+
 /// A flat closure: function `id` with its captured cells and values, callable through `meta`.
-pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
+pub(crate) fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { closure_unchecked(vm, meta, id, caps) }
+}
+
+/// Creates a closure table from raw metatable and capture Values.
+///
+/// # Safety
+/// Every heap pointer in `meta` and `caps` must be live and owned by `vm`.
+pub unsafe fn closure_unchecked(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
     let t = vm.table_with(caps.len() + 1, 0);
     let items = std::iter::once(Value::int(id as i64)).chain(caps.iter().copied());
     // SAFETY: `t` is the table made above, and nothing collects until it is returned.
@@ -135,13 +199,31 @@ pub fn closure(vm: &mut Vm, meta: Value, id: usize, caps: &[Value]) -> Value {
 
 /// The function index of `f` when it is one of the program's closures (its metatable is `meta`).
 #[inline(always)]
-pub fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
+pub(crate) fn closure_id(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { closure_id_unchecked(vm, meta, f) }
+}
+
+/// Reads the function index of a raw closure Value.
+///
+/// # Safety
+/// Any heap pointer in `meta` and `f` must be live and owned by `vm`.
+pub unsafe fn closure_id_unchecked(vm: &mut Vm, meta: Value, f: Value) -> Option<usize> {
     (f.is(TAG_TABLE) && vm.get_metatable(f) == meta).then(|| raw_item(vm, f, CLOSURE_ID).as_int() as usize)
 }
 
 /// The metatable of a program's closures, pinned: `__call` is the program's dispatch native.
 /// Made once per program, when it is installed.
-pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
+pub(crate) fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
+    // SAFETY: in-crate callers use native callbacks that obey this VM's rooting rules.
+    unsafe { closure_meta_unchecked(vm, call) }
+}
+
+/// Creates and pins a closure metatable using a raw native callback.
+///
+/// # Safety
+/// `call` must only return live Values owned by the invoking VM and obey its rooting rules.
+pub unsafe fn closure_meta_unchecked(vm: &mut Vm, call: NativeFn) -> R {
     let m = vm.table();
     vm.root_forever(m);
     let f = vm.native(call);
@@ -152,7 +234,16 @@ pub fn closure_meta(vm: &mut Vm, call: NativeFn) -> R {
 
 /// Calls `f` in the VM (bytecode, a native, anything callable) with collection held off: its
 /// first result.
-pub fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
+pub(crate) fn call_out(vm: &mut Vm, f: Value, args: &[Value]) -> R {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { call_out_unchecked(vm, f, args) }
+}
+
+/// Calls a raw function Value while holding collection off.
+///
+/// # Safety
+/// Every heap pointer in `f` and `args` must be live and owned by `vm`.
+pub unsafe fn call_out_unchecked(vm: &mut Vm, f: Value, args: &[Value]) -> R {
     let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
     let r = vm.call_with(f, args, |out| out.first().copied().unwrap_or(Value::NIL));
     vm.heap.threshold = held;
@@ -168,7 +259,18 @@ pub struct ForIn<const NAMES: usize> {
 }
 
 impl<const NAMES: usize> ForIn<NAMES> {
-    pub fn new(f: Value, s: Value, ctl: Value) -> ForIn<NAMES> {
+    #[allow(dead_code)] // Used by the generated `for` primitive.
+    pub(crate) fn new(f: Value, s: Value, ctl: Value) -> ForIn<NAMES> {
+        // SAFETY: generated callers pass live values from the same VM that steps this loop.
+        unsafe { Self::new_unchecked(f, s, ctl) }
+    }
+
+    /// Creates a generic-for state from raw Values.
+    ///
+    /// # Safety
+    /// The function, state, and control Values must be live and owned by the VM that will step
+    /// this iterator.
+    pub unsafe fn new_unchecked(f: Value, s: Value, ctl: Value) -> ForIn<NAMES> {
         ForIn { f, s, ctl }
     }
 
@@ -198,7 +300,17 @@ pub enum ForLoop {
 }
 
 impl ForLoop {
-    pub fn new(vm: &mut Vm, start: Value, limit: Value, step: Value) -> Result<ForLoop, Value> {
+    #[allow(dead_code)] // Used by native compiler code generated for the optional native tier.
+    pub(crate) fn new(vm: &mut Vm, start: Value, limit: Value, step: Value) -> Result<ForLoop, Value> {
+        // SAFETY: generated callers pass numeric Values from this VM.
+        unsafe { Self::new_unchecked(vm, start, limit, step) }
+    }
+
+    /// Creates a numeric-for loop from raw Values.
+    ///
+    /// # Safety
+    /// Every heap pointer in `start`, `limit`, and `step` must be live and owned by `vm`.
+    pub unsafe fn new_unchecked(vm: &mut Vm, start: Value, limit: Value, step: Value) -> Result<ForLoop, Value> {
         let number = |v| Vm::number(v);
         let (Some(s), Some(l), Some(st)) = (number(start), number(limit), number(step)) else {
             return Err(error(vm, "'for' values must be numbers"));
@@ -354,7 +466,16 @@ pub fn gather(r: &Results, fixed: &[Value], first: Value) -> Vec<Value> {
 }
 
 /// The list of `fixed` followed by the values of the call that returned `first`.
-pub fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Value {
+pub(crate) fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Value {
+    // SAFETY: in-crate callers use Values produced by this VM's compiled call.
+    unsafe { list_all_unchecked(vm, r, fixed, first) }
+}
+
+/// Builds a list of raw result Values.
+///
+/// # Safety
+/// Every heap pointer in `fixed` and `first` must be live and owned by `vm`.
+pub unsafe fn list_all_unchecked(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Value {
     let buf = r.fill_with(fixed, first);
     let t = list(vm, buf);
     r.n.set(ONE);
@@ -363,13 +484,32 @@ pub fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Valu
 
 /// A program closure's results for the VM: all of them when its return was multi-valued.
 #[inline]
-pub fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
+pub(crate) fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
+    // SAFETY: in-crate native callbacks use their active Args and same-VM result Values.
+    unsafe { ret_unchecked(vm, a, r, first) }
+}
+
+/// Writes raw result Values into the active native stack window.
+///
+/// # Safety
+/// `a` must be the active native Args window for `vm`; every heap pointer in `first` and the
+/// values in `r` must be live and owned by `vm`.
+pub unsafe fn ret_unchecked(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
     let n = r.n.replace(ONE);
     if n == ONE { vm.ret(a, &[first]) } else { vm.ret(a, &r.values()[..n]) }
 }
 
 /// A call into the VM whose results all count (a tail call or a consumer of all values).
-pub fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
+pub(crate) fn call_out_all(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { call_out_all_unchecked(vm, r, f, args) }
+}
+
+/// Calls a raw function Value and captures all of its results.
+///
+/// # Safety
+/// Every heap pointer in `f` and `args` must be live and owned by `vm`.
+pub unsafe fn call_out_all_unchecked(vm: &mut Vm, r: &Results, f: Value, args: &[Value]) -> R {
     let held = std::mem::replace(&mut vm.heap.threshold, usize::MAX);
     let out = vm.call_with(f, args, |out| match out {
         [v] => {

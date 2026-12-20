@@ -40,10 +40,10 @@ pub struct NotAKey;
 
 #[repr(C)]
 pub struct Table {
-    pub marked: bool,
+    pub(crate) marked: bool,
     /// When true, GC treats hash-part entries as ephemerons: a value is retained only if its key
     /// is reachable, and entries with dead keys are cleared during sweep.
-    pub weak_keys: bool,
+    pub(crate) weak_keys: bool,
     /// Values in the inline region after the header.
     inline: u16,
     slot_cap: u32,
@@ -189,7 +189,7 @@ impl Table {
     }
     /// The hash part.
     #[inline(always)]
-    pub fn hash(&self) -> &Hash {
+    pub(crate) fn hash(&self) -> &Hash {
         &self.hash
     }
     /// Field slot `i`.
@@ -203,12 +203,12 @@ impl Table {
     }
     /// Makes the fields' shape `shape` (a permanent shape of the table's transitions or dictionary).
     #[inline(always)]
-    pub fn set_shape(&mut self, shape: *const Shape) {
+    pub(crate) fn set_shape(&mut self, shape: *const Shape) {
         self.shape = shape;
     }
     /// Appends a field's value: the shape becomes one with a key more (the caller sets it).
     #[inline]
-    pub fn push_slot(&mut self, arena: &mut Arena, v: Value) {
+    pub(crate) fn push_slot(&mut self, arena: &mut Arena, v: Value) {
         // SAFETY: a table's shape is permanent and live.
         let len = unsafe { Shape::len(self.shape) };
         if len == self.slot_cap as usize {
@@ -357,7 +357,7 @@ impl Table {
     }
 
     #[inline]
-    pub fn get_int(&self, i: i64) -> Value {
+    pub(crate) fn get_int(&self, i: i64) -> Value {
         match self.arr().get((i as usize).wrapping_sub(1)) {
             Some(&v) => v,
             None if self.hash.is_empty() => Value::NIL,
@@ -369,7 +369,7 @@ impl Table {
     /// # Safety
     /// `k` must be a live string.
     #[inline]
-    pub unsafe fn get_str(&self, k: *mut Str) -> Value {
+    pub(crate) unsafe fn get_str(&self, k: *mut Str) -> Value {
         // SAFETY: a table's shape is live (permanent).
         if unsafe { (*self.shape).dict } {
             return self.hash.get(Value::ptr(TAG_STR, k));
@@ -383,7 +383,7 @@ impl Table {
     }
     /// Raw get of a normalized key.
     #[inline]
-    pub fn get(&self, k: Value) -> Value {
+    pub(crate) fn get(&self, k: Value) -> Value {
         match k.tag() {
             TAG_INT => self.get_int(k.as_int()),
             // SAFETY: a string value references a live string.
@@ -393,7 +393,7 @@ impl Table {
     }
 
     /// `self[i] = v`.
-    pub fn set_int(&mut self, heap: &mut Heap, i: i64, v: Value) {
+    pub(crate) fn set_int(&mut self, heap: &mut Heap, i: i64, v: Value) {
         let n = self.arr_len as usize;
         let at = (i as usize).wrapping_sub(1);
         if self.set_arr(&mut heap.shapes, at, v) {
@@ -486,7 +486,7 @@ impl Table {
     }
     /// Raw set of a normalized, non-nil, non-NaN key.
     #[inline]
-    pub fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {
+    pub(crate) fn set(&mut self, heap: &mut Heap, k: Value, v: Value, grow: Grow) {
         match k.tag() {
             TAG_INT => self.set_int(heap, k.as_int(), v),
             // SAFETY: a string value references a live string.
@@ -495,7 +495,7 @@ impl Table {
         }
     }
     #[inline]
-    pub fn set_meta(&mut self, shapes: &mut Shapes, m: *mut Table) {
+    pub(crate) fn set_meta(&mut self, shapes: &mut Shapes, m: *mut Table) {
         self.touch(shapes);
         self.meta = m;
     }
@@ -513,7 +513,7 @@ impl Table {
 
     /// The entry after normalized key `k` (nil: the first) in iteration order (array, slots,
     /// hash); `Err` when `k` is not a key of the table.
-    pub fn next(&self, k: Value) -> Result<Option<(Value, Value)>, NotAKey> {
+    pub(crate) fn next(&self, k: Value) -> Result<Option<(Value, Value)>, NotAKey> {
         let from = self.position(k)?;
         let (arr, slots) = (self.arr(), self.slots());
         if let Some(i) = (from..arr.len()).find(|&i| !arr[i].is_nil()) {

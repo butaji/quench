@@ -28,7 +28,7 @@ pub fn open(vm: &mut Vm) {
 }
 
 /// Argument `i` as a string value: a string as it is, a number as its text (`luaL_checklstring`).
-pub fn check_string(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
+pub(crate) fn check_string(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
     let v = vm.arg(a, i);
     if v.is(TAG_STR) {
         return Ok(v);
@@ -38,7 +38,7 @@ pub fn check_string(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value>
 }
 
 /// The bytes of a string value, borrowed from the VM.
-pub fn bytes_of(vm: &Vm, s: Value) -> &[u8] {
+pub(crate) fn bytes_of(vm: &Vm, s: Value) -> &[u8] {
     vm.str_bytes(s).unwrap_or(&[])
 }
 

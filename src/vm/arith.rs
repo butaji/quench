@@ -84,7 +84,7 @@ fn float_to_int_rounded(f: f64) -> Option<i64> {
 
 /// The number of `v` without coercion.
 #[inline]
-pub fn number(v: Value) -> Option<N> {
+pub(crate) fn number(v: Value) -> Option<N> {
     if v.is_int() {
         Some(N::I(v.as_int()))
     } else if v.is_float() {
@@ -98,7 +98,7 @@ pub fn number(v: Value) -> Option<N> {
 }
 
 /// The number of `v`, strings converted (arithmetic's coercion).
-pub fn to_number(v: Value) -> Option<N> {
+pub(crate) fn to_number(v: Value) -> Option<N> {
     number(v).or_else(|| {
         if !v.is(TAG_STR) {
             return None;
@@ -112,11 +112,19 @@ pub fn to_number(v: Value) -> Option<N> {
 }
 
 /// The integer of `v` (bitwise operands): integers, integral floats and such strings.
-pub fn to_int(v: Value) -> Option<i64> {
+pub(crate) fn to_int(v: Value) -> Option<i64> {
     match to_number(v)? {
         N::I(i) => Some(i),
         N::F(f) => float_to_int(f),
     }
+}
+
+/// Reads a raw Value as an integer, accepting integers, integral floats, and numeric strings.
+///
+/// # Safety
+/// If `v` has a big-integer or string tag, it must be a live object.
+pub unsafe fn to_int_unchecked(v: Value) -> Option<i64> {
+    to_int(v)
 }
 
 impl N {

@@ -112,7 +112,7 @@ pub fn only_imports() -> bool {
 
 /// The native function of index `index`.
 #[inline(always)]
-pub fn native(index: usize) -> NativeFn {
+pub(crate) fn native(index: usize) -> NativeFn {
     match IMPORTS.entries.get(index) {
         Some(&f) => f,
         None => extra(index),
@@ -171,7 +171,7 @@ pub struct Imports {
     pub magic: [u8; 8],
     pub abi: u64,
     pub count: usize,
-    pub entries: [NativeFn; COUNT],
+    pub(crate) entries: [NativeFn; COUNT],
 }
 
 const fn entries() -> [NativeFn; COUNT] {

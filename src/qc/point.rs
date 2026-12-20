@@ -68,7 +68,16 @@ fn items(vm: &mut Vm, t: Value) -> u64 {
 }
 
 /// `(hash36 v)`: the content name of `v`, its hash in base 36.
-pub fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
+    // SAFETY: in-crate native callers pass this VM's active argument values.
+    unsafe { hash36_unchecked(vm, a) }
+}
+
+/// Hashes a raw QuenchCode Value by content.
+///
+/// # Safety
+/// Every heap pointer in `a` must be live and owned by `vm`.
+pub unsafe fn hash36_unchecked(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = hash(vm, super::primitives::arg(a, 0));
     let mut h = (h ^ (h >> HALF_BITS)) as u32;
     let mut digits = Vec::new();

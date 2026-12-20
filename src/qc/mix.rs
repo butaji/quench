@@ -2,7 +2,6 @@
 //! Futamura projections it makes: driving it from Rust, QuenchCode source as its data, and its
 //! residual programs compiled by the generated QuenchCode compiler.
 
-pub use crate::qc::boot::compile_data;
 use crate::block::Ref;
 use crate::block::write::write_str;
 use crate::proto::Proto;
@@ -60,7 +59,16 @@ impl MixSnapshot {
     fn hash(&self) -> u32 { self.hash }
 }
 
-pub fn shown(vm: &mut Vm, e: Value) -> String {
+pub(crate) fn shown(vm: &mut Vm, e: Value) -> String {
+    // SAFETY: in-crate callers pass live values owned by `vm`.
+    unsafe { shown_unchecked(vm, e) }
+}
+
+/// Formats a raw Value through this VM's `tostring` path.
+///
+/// # Safety
+/// Every heap pointer in `e` must be live and owned by `vm`.
+pub unsafe fn shown_unchecked(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
@@ -91,7 +99,16 @@ pub fn load_source(vm: &mut Vm, src: &str, name: &str) -> Result<Value, String> 
 }
 
 /// A value a test builds in a scope and pins for the test's VM (each test makes its own VM).
-pub fn pinned(vm: &mut Vm, make: impl FnOnce(&mut Vm, &mut Roots) -> Result<Value, String>) -> Value {
+pub(crate) fn pinned(vm: &mut Vm, make: impl FnOnce(&mut Vm, &mut Roots) -> Result<Value, String>) -> Value {
+    // SAFETY: in-crate callers return a live value owned by `vm` from the rooted scope.
+    unsafe { pinned_unchecked(vm, make) }
+}
+
+/// Builds and pins a raw Value in the given VM.
+///
+/// # Safety
+/// The callback must return either an immediate Value or a live heap Value owned by `vm`.
+pub unsafe fn pinned_unchecked(vm: &mut Vm, make: impl FnOnce(&mut Vm, &mut Roots) -> Result<Value, String>) -> Value {
     let v = vm.rooted(|vm, r| make(vm, r).unwrap_or_else(|e| panic!("{e}")));
     vm.root_forever(v);
     v
@@ -104,14 +121,33 @@ pub fn data(vm: &mut Vm, src: &str) -> Result<Value, String> {
 }
 
 /// Calls global function `name`.
-pub fn call(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Value, String> {
+pub(crate) fn call(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Value, String> {
+    // SAFETY: in-crate callers pass live argument values owned by `vm`.
+    unsafe { call_unchecked(vm, name, args) }
+}
+
+/// Calls a named global using raw Values as arguments.
+///
+/// # Safety
+/// Every heap pointer in `args` must be live and owned by `vm`; values that must survive a GC
+/// during the call must also be rooted.
+pub unsafe fn call_unchecked(vm: &mut Vm, name: &str, args: &[Value]) -> Result<Value, String> {
     let f = vm.get_global(name);
     let r = vm.call(f, args).map_err(|e| shown(vm, e))?;
     Ok(r.first().copied().unwrap_or(Value::NIL))
 }
 
 /// A list of values as an array table.
-pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
+pub(crate) fn list(vm: &mut Vm, items: &[Value]) -> Value {
+    // SAFETY: in-crate callers pass live values owned by `vm`.
+    unsafe { list_unchecked(vm, items) }
+}
+
+/// Builds a table from raw Values.
+///
+/// # Safety
+/// Every heap pointer in `items` must be live and owned by `vm`.
+pub unsafe fn list_unchecked(vm: &mut Vm, items: &[Value]) -> Value {
     let t = vm.table();
     for (i, &v) in items.iter().enumerate() {
         vm.set(t, Value::int(i as i64 + 1), v).expect("an integer key");
@@ -134,14 +170,46 @@ pub(crate) fn compile_projected(vm: &mut Vm, qc: Value, program: Value, name: &s
     boot::compile_data(vm, qc, source, name)
 }
 
+/// Compiles a raw residual program Value.
+///
+/// # Safety
+/// `program` and every heap Value reachable from it must be live and owned by `vm`.
+pub unsafe fn compile_residual_unchecked(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
+    let src = text(vm, program);
+    boot::bootstrap(vm, src.as_bytes(), name)
+}
+
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
-pub fn text(vm: &mut Vm, program: Value) -> String {
+pub(crate) fn text(vm: &mut Vm, program: Value) -> String {
+    // SAFETY: in-crate callers pass a live program owned by `vm`.
+    unsafe { text_unchecked(vm, program) }
+}
+
+/// Reads a raw residual program Value as QuenchCode text.
+///
+/// # Safety
+/// `program` and every heap Value reachable from it must be live and owned by `vm`.
+pub unsafe fn text_unchecked(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
     for form in vm.items(program) {
         write(vm, form, &mut out);
         out.push('\n');
     }
     out
+}
+
+/// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype.
+pub(crate) fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { compile_data_unchecked(vm, qc, program, name) }
+}
+
+/// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype.
+///
+/// # Safety
+/// `qc` and `program`, including every reachable heap value, must be live and owned by `vm`.
+pub unsafe fn compile_data_unchecked(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+    boot::compile_data(vm, qc, program, name)
 }
 
 /// Writes program data `v`: mix's own lists are tables, the source's are Blocks.

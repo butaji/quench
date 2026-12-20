@@ -11,7 +11,8 @@ fn main() {
                 let qc = ql::qc::boot::compiler(vm, r).unwrap();
                 if let Some(path) = args.get(1) {
                     let src = std::fs::read(path).unwrap();
-                    std::hint::black_box(ql::qc::boot::compile(vm, qc, &src, path).unwrap());
+                    // SAFETY: `qc` is a compiler built and rooted by this VM.
+                    std::hint::black_box(unsafe { ql::qc::boot::compile_unchecked(vm, qc, &src, path) }.unwrap());
                 }
             });
         }

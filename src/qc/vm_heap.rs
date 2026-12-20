@@ -13,7 +13,8 @@ impl Heap for Vm {
         Vm::int(self, i)
     }
 
-    fn source(&mut self, v: Value) -> Option<Source> {
+    unsafe fn source(&mut self, v: Value) -> Option<Source> {
+        // SAFETY: forwarded from the Heap::source caller.
         match (v.tag(), Vm::number(v)) {
             (TAG_STR, _) => self.str_bytes(v).map(|b| Source::Str(b.to_vec())),
             (TAG_BIGINT, Some(N::I(i))) => Some(Source::Int(i)),
@@ -24,7 +25,17 @@ impl Heap for Vm {
 
 impl Vm {
     /// The items of the list `t` (an array table up to its first nil, or a Block).
-    pub fn items(&mut self, t: Value) -> Vec<Value> {
+    pub(crate) fn items(&mut self, t: Value) -> Vec<Value> {
+        // SAFETY: internal compiler/runtime callers pass a live value owned by this VM.
+        unsafe { self.items_unchecked(t) }
+    }
+
+    /// The items of a raw list Value (an array table or a Block).
+    ///
+    /// # Safety
+    /// A table Value must point to a live table owned by this VM. A Block Value must refer to a
+    /// valid node in this VM's Block store.
+    pub unsafe fn items_unchecked(&mut self, t: Value) -> Vec<Value> {
         let mut out = Vec::new();
         loop {
             let v = self.index_value(t, Value::int(FIRST + out.len() as i64)).unwrap_or(Value::NIL);

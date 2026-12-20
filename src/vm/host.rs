@@ -7,20 +7,20 @@ use crate::value::Value;
 
 pub struct Host {
     /// `io`'s default output file, which `io.write` returns; nil until `io` is open.
-    pub output: Value,
+    pub(crate) output: Value,
     /// The qc primitives' root table (handle → the values its builder keeps), pinned.
-    pub prim_roots: Value,
+    pub(crate) prim_roots: Value,
     /// The prototype builders under construction by this VM's QuenchCode compiler.
     pub(crate) prim_builders: crate::qc::primitives::Builders,
     /// Each natively compiled program's constants (`qc::native::Program`), null until installed.
-    pub programs: [*const (); PROGRAMS],
+    pub(crate) programs: [*const (); PROGRAMS],
     /// Each installed program's entry (the generating function `install` returns), rooted; nil until installed.
-    pub program_entries: [Value; PROGRAMS],
+    pub(crate) program_entries: [Value; PROGRAMS],
     /// The top-level definitions the VM loaded, for `par-map`'s workers.
-    pub defs: Defs,
+    pub(crate) defs: Defs,
     /// The nodes of the store at or above this were made as residual code by the generated
     /// compiler that last ran (`boot::generate`): code is used as it is, not converted.
-    pub code_from: u32,
+    pub(crate) code_from: u32,
     pub(crate) records: Option<crate::qc::records::Records>,
 }
 

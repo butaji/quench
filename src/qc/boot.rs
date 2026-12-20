@@ -17,7 +17,17 @@ use crate::value::Value;
 use crate::vm::{Roots, Vm};
 
 /// Runs a chunk: its results.
-pub fn run(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
+pub(crate) fn run(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
+    // SAFETY: in-crate prototypes are built from live Values owned by this VM.
+    unsafe { run_unchecked(vm, p) }
+}
+
+/// Runs a chunk containing unchecked constants, returning its raw Values.
+///
+/// # Safety
+/// Every heap Value in `p` and its nested prototypes must be live and owned by `vm`. Values that
+/// must survive a collection during execution must be reachable from a root.
+pub unsafe fn run_unchecked(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
     let f = vm.load(Box::new(p));
     vm.call(f, &[]).map_err(|e| shown(vm, e))
 }
@@ -96,7 +106,17 @@ pub enum Compiler {
 
 /// The chunk of `forms` (a list of source forms in the VM's store) compiled by `by`, its
 /// definitions recorded (`par::defs`) so a worker VM loads the same code.
-pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
+pub(crate) fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
+    // SAFETY: the Seed variant is created only from this VM's compiler Value in trusted callers.
+    unsafe { compile_forms_unchecked(vm, by, forms, name) }
+}
+
+/// Compiles forms using a raw compiler Value when `by` is `Compiler::Seed`.
+///
+/// # Safety
+/// If `by` is `Compiler::Seed(qc)`, `qc` must be a live function Value owned by `vm`. Values it
+/// returns must also belong to `vm` and obey its rooting rules.
+pub unsafe fn compile_forms_unchecked(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Result<Proto, String> {
     vm.host.defs.record(&vm.blocks, forms, matches!(by, Compiler::Seed(_)));
     match by {
         Compiler::Bootstrap => {
@@ -192,7 +212,17 @@ fn write_atomically(path: &Path, bytes: &[u8]) {
 
 /// Runs generated compiler `f` on `args`: its residual program, whose nodes are code (the store
 /// as it is now is source data, which the residual keeps as it is).
-pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
+pub(crate) fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
+    // SAFETY: internal callers use live Values owned by this VM.
+    unsafe { generate_unchecked(vm, f, args) }
+}
+
+/// Runs a raw compiler Value on raw arguments and returns its residual Value.
+///
+/// # Safety
+/// Every heap Value in `f` and `args` must be live and owned by `vm`; values held across calls that
+/// can collect must be rooted.
+pub unsafe fn generate_unchecked(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
     if vm.host.records.is_some() {
         return Err("cannot start a nested compiler run with live scratch records".into());
     }
@@ -211,7 +241,17 @@ pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> 
 
 /// Program data compiled by the QuenchCode compiler `qc`: the chunk's prototype. Its residual's
 /// nodes are dropped from the store once compiled.
-pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+pub(crate) fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+    // SAFETY: internal callers pass a live compiler and program from this VM.
+    unsafe { compile_data_unchecked(vm, qc, program, name) }
+}
+
+/// Compiles raw QuenchCode program data using a raw compiler Value.
+///
+/// # Safety
+/// `qc` and `program` must be live Values owned by `vm`. Any heap Value retained across a
+/// collection during compilation must be rooted.
+pub unsafe fn compile_data_unchecked(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
     let svals = vm.table();
     vm.set(svals, Value::int(1), program).map_err(|e| shown(vm, e))?;
     let prefix = vm.string(b"qc%");
@@ -223,7 +263,16 @@ pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Resul
 }
 
 /// The residual program `r` a generated compiler returned, compiled by the QuenchCode emitter.
-pub fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
+pub(crate) fn residual(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
+    // SAFETY: internal callers pass a residual built by this VM.
+    unsafe { residual_unchecked(vm, r, name) }
+}
+
+/// Compiles a raw residual program Value with this VM's QuenchCode emitter.
+///
+/// # Safety
+/// `r` must be a live residual Value owned by `vm`.
+pub unsafe fn residual_unchecked(vm: &mut Vm, r: Value, name: &str) -> Result<Proto, String> {
     let forms = vm.with_blocks(|vm, b| crate::qc::residual::chunk(vm, b, r));
     let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
     emit_expanded(vm, expanded, name)
@@ -259,7 +308,17 @@ pub fn emit_expanded(vm: &mut Vm, forms: Ref, name: &str) -> Result<Proto, Strin
 
 /// QuenchCode `src` compiled by the QuenchCode compiler `qc` (see `compiler`), its derived forms
 /// expanded first.
-pub fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, String> {
+pub(crate) fn compile(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, String> {
+    // SAFETY: internal callers pass a live compiler Value from this VM.
+    unsafe { compile_unchecked(vm, qc, src, name) }
+}
+
+/// Compiles source with a raw QuenchCode compiler Value.
+///
+/// # Safety
+/// `qc` must be a live function Value owned by `vm`; values it returns must also belong to `vm`
+/// and obey its rooting rules.
+pub unsafe fn compile_unchecked(vm: &mut Vm, qc: Value, src: &[u8], name: &str) -> Result<Proto, String> {
     let forms = read_all(&mut vm.blocks, src)?;
     vm.adopt_syms();
     compile_forms(vm, Compiler::Seed(qc), forms, name)

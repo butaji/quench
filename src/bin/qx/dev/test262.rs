@@ -9,11 +9,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::{shown, TrustedVmRaw};
 use ql::block::Blocks;
 use ql::js;
 use ql::qc::boot;
 use ql::qc::mix::project::{self, JS_INTERP};
-use ql::qc::mix::{shown, vm_with_mix};
+use ql::qc::mix::vm_with_mix;
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
@@ -110,12 +111,14 @@ fn agent_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let len_key = vm.string(b"[[ByteLength]]");
     let sab_id_v = vm.call(get_sab_id, &[obj, id_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
     let len_v = vm.call(get_sab_id, &[obj, len_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
-    let sab_id = match Vm::number(sab_id_v) {
+    // SAFETY: the values came from calls on this VM and are live here.
+    let sab_id = match unsafe { Vm::number_unchecked(sab_id_v) } {
         Some(ql::vm::N::I(n)) => n,
         Some(ql::vm::N::F(f)) => f as i64,
         None => 0,
     };
-    let byte_len = match Vm::number(len_v) {
+    // SAFETY: the values came from calls on this VM and are live here.
+    let byte_len = match unsafe { Vm::number_unchecked(len_v) } {
         Some(ql::vm::N::I(n)) => n.max(0) as usize,
         Some(ql::vm::N::F(f)) => f.max(0.0) as usize,
         None => 0,
@@ -197,7 +200,9 @@ fn agent_get_report(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn agent_sleep(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let ms = match Vm::number(vm.arg(a, 0)) {
+    let ms_value = vm.arg(a, 0);
+    // SAFETY: a native callback receives live arguments from this VM.
+    let ms = match unsafe { Vm::number_unchecked(ms_value) } {
         Some(ql::vm::N::I(n)) => n.max(0) as u64,
         Some(ql::vm::N::F(f)) => f.max(0.0).min(10_000.0) as u64,
         None => 0,
@@ -741,10 +746,13 @@ fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str)
     vm.root_forever(ast);
     if let Some(compile) = compiler {
         let compiled = vm.rooted(|vm, r| {
-            let residual = project::generate(vm, r, compile, ast, "js")?;
-            let proto = boot::residual(vm, residual, name)?;
+            // SAFETY: the compiler and AST are live Values rooted in this VM's active scope.
+            let residual = unsafe { project::generate_unchecked(vm, r, compile, ast, "js") }?;
+            // SAFETY: the residual was produced by the compiler in this VM.
+            let proto = unsafe { boot::residual_unchecked(vm, residual, name) }?;
             let main = vm.load(Box::new(proto));
-            Ok::<Value, String>(r.push(vm, main))
+            // SAFETY: the loaded function belongs to this VM and the root scope is active.
+            Ok::<Value, String>(unsafe { r.push_unchecked(vm, main) })
         });
         if let Ok(main) = compiled {
             vm.root_forever(main);

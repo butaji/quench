@@ -26,7 +26,16 @@ pub struct Code {
 
 impl Code {
     /// The code of `f`, a global defined by a program this VM loaded; Err when it is not one.
-    pub fn of(vm: &mut Vm, f: Value) -> Result<Code, Value> {
+    pub(crate) fn of(vm: &mut Vm, f: Value) -> Result<Code, Value> {
+        // SAFETY: worker setup passes a function Value obtained from this VM.
+        unsafe { Self::of_unchecked(vm, f) }
+    }
+
+    /// Captures the definitions and free data of a raw QuenchCode function Value for a worker.
+    ///
+    /// # Safety
+    /// `f` must be a live function Value owned by `vm` and name one of its loaded program globals.
+    pub unsafe fn of_unchecked(vm: &mut Vm, f: Value) -> Result<Code, Value> {
         let syms = &vm.blocks.syms;
         let names: Vec<(u32, String)> = vm.host.defs.names().map(|s| (s, String::from_utf8_lossy(syms.bytes(s)).into_owned())).collect();
         let Some((s, global)) = names.into_iter().find(|(_, n)| vm.get_global(n) == f) else {
