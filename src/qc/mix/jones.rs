@@ -575,6 +575,40 @@ fn js_catch_addresses_preserve_completion_and_scope() {
 }
 
 #[law]
+fn js_script_functions_keep_live_bindings() {
+    check_js_projections(&[
+        ("function f(a){'use strict';return a(2);}f(n=>n+3);", "5"),
+        ("function f(o){'use strict';return o.m(3);}f({v:2,m(n){return this.v+n;}});", "5"),
+        ("function f(x){'use strict';return eval('x+1');}f(4);", "5"),
+        ("function f(x){'use strict';try{return g(x);}catch(e){return x+e;}}function g(n){throw n+1;}f(5);", "11"),
+        ("class C{#x=3;read(){return this.#x;}run(){return this.read();}}new C().run();", "3"),
+        ("class C{#x=3;m(a){try{throw a;}catch(e){return ()=>this.#x+e;}}}new C().m(5)();", "8"),
+        ("function f(n){return n?f(n-1):1;}let first=f;f=n=>42;first(1);", "42"),
+        ("function f(x){return arguments[0]+this.k+x;}f.call({k:3},2);", "7"),
+        ("function f(x){return ()=>x+this.k+arguments[0];}f.call({k:4},3)();", "10"),
+        ("function f(a){'use strict';return this===undefined&&arguments[0]===a;}f(3);", "true"),
+        ("function f(n){eval('var g=()=>7');return g()+n;}f(2);", "9"),
+        ("function f(x){return x+1;}function g(f){return f(3);}g(x=>x*2);", "6"),
+    ]);
+}
+
+#[law]
+fn js_class_addresses_preserve_receivers_and_brands() {
+    check_js_projections(&[
+        ("class C{#x=1;m(a){return ()=>a+this.#x;}}let r=new C().m(5);r();", "6"),
+        ("class C{#x=1;inc(v){'use strict';let x=v;this.#x+=x;return this.#x;}}new C().inc(6);", "7"),
+        ("class A{#x=2;read(){return class B{read(o){return o.#x;}};}}let a=new A();let B=a.read();new B().read(a);", "2"),
+        ("class A{#x=2;read(){return class B{#x=3;read(){return this.#x;}};}}let B=new A().read();new B().read();", "3"),
+        ("let A=class{#x=3;read(o){return o.#x;}};let a=new A(),r;try{a.read(new Proxy(a,{}));}catch(e){r=e.name;}r;", "TypeError"),
+        ("class C{static #x=3;static y=this.#x+1;static get(){return ()=>this.#x+this.y;}}C.get()();", "7"),
+        ("class C{#x=2;value=this.#x;f=()=>this.value+this.#x;}new C().f();", "4"),
+        ("class B{get k(){return 5;}}class C extends B{#x=3;get(){return ()=>super.k+this.#x;}}new C().get()();", "8"),
+        ("class C{#v=3;get x(){return this.#v;}set x(v){this.#v=v;}}let c=new C();c.x=7;c.x;", "7"),
+        ("class C{#v=3;has(o){return #v in o;}value(){return eval('this.#v');}}let c=new C();c.has(c)+':'+c.has({})+':'+c.value();", "true:false:3"),
+    ]);
+}
+
+#[law]
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
