@@ -3548,10 +3548,18 @@
                                        (+ (+ (* (rawget t "[[years]]") 12) (rawget t "[[months]]")) (/ tot (* 30.436875 86400000000000))))))
                               ((or "week" "weeks") (if (es-undef? rel) (es-throw-range-error "Invalid unit: weeks") (tm-dur-total-sec-exact t rel-days 604800)))
                               ((or "day" "days") (tm-dur-total-sec-exact t rel-days 86400))
-                              ((or "hour" "hours") (tm-dur-total-sec-exact t rel-days 3600))
-                              ((or "minute" "minutes") (tm-dur-total-sec-exact t rel-days 60))
-                              ((or "second" "seconds") (tm-dur-total-sec-exact t rel-days 1))
-                              (_ (/ (+ (* rel-days 86400000000000) (tm-dur-time-ns t)) (tm-unit-ns u #t))))))))))))) 1)
+                              ((or "hour" "hours" "minute" "minutes" "second" "seconds"
+                                   "millisecond" "milliseconds" "microsecond" "microseconds" "nanosecond" "nanoseconds")
+                               (if (and (es-obj? rel) (= (rawget rel "[[TM]]") "ZDT")
+                                        (es-nil? (tm-tz-fixed-off (rawget rel "[[TZ]]")))
+                                        (not (= (rawget rel "[[TZ]]") "UTC"))
+                                        (not (tm-has-cal? t #f)))
+                                   (/ (tm-ns-diff (tm-zdt-shift pd-proto zdt-proto rel t "constrain") rel) (tm-unit-ns u #t))
+                                   (match u
+                                     ((or "hour" "hours") (tm-dur-total-sec-exact t rel-days 3600))
+                                     ((or "minute" "minutes") (tm-dur-total-sec-exact t rel-days 60))
+                                     ((or "second" "seconds") (tm-dur-total-sec-exact t rel-days 1))
+                                     (_ (/ (+ (* rel-days 86400000000000) (tm-dur-time-ns t)) (tm-unit-ns u #t)))))))))))))))) 1)
     (let ((DUR (tm-finish-type T "Duration" dur-proto (fn (this args) (tm-make-dur dur-proto (tm-opt-exact-int (es-arg args 0) 0) (tm-opt-exact-int (es-arg args 1) 0) (tm-opt-exact-int (es-arg args 2) 0) (tm-opt-exact-int (es-arg args 3) 0) (tm-opt-exact-int (es-arg args 4) 0) (tm-opt-exact-int (es-arg args 5) 0) (tm-opt-exact-int (es-arg args 6) 0) (tm-opt-exact-int (es-arg args 7) 0) (tm-opt-exact-int (es-arg args 8) 0) (tm-opt-exact-int (es-arg args 9) 0))) 0)))
       (es-def-method DUR "from" (fn (t a)
         (let ((r (tm-to-dur dur-proto (es-arg a 0))))
@@ -3577,6 +3585,11 @@
                    (es-throw-range-error "Calendar units require relativeTo in Duration.compare"))
                   (else
                 (let ((rel-ymd (tm-rel-ymd rel)))
+                  (if (and (es-obj? rel) (= (rawget rel "[[TM]]") "ZDT")
+                           (es-nil? (tm-tz-fixed-off (rawget rel "[[TZ]]")))
+                           (not (= (rawget rel "[[TZ]]") "UTC")))
+                      (tm-cmp (tm-ns-diff (tm-zdt-shift pd-proto zdt-proto rel x "constrain") rel)
+                              (tm-ns-diff (tm-zdt-shift pd-proto zdt-proto rel y "constrain") rel))
                   (if (not (es-nil? rel-ymd))
                       (let ((dd-of (fn (d)
                                      (let ((tn (tm-dur-time-ns d)))
@@ -3591,7 +3604,7 @@
                       (let ((cy (tm-cmp (rawget x "[[years]]") (rawget y "[[years]]"))))
                         (if (not (= cy 0)) cy
                             (let ((cm (tm-cmp (rawget x "[[months]]") (rawget y "[[months]]"))))
-                              (if (not (= cm 0)) cm (tm-cmp (tm-dur-total-ns x) (tm-dur-total-ns y))))))))))))) 2))
+                              (if (not (= cm 0)) cm (tm-cmp (tm-dur-total-ns x) (tm-dur-total-ns y)))))))))))))) 2))
 
     ; Instant
     (tm-def-bgetter inst-proto "INST" "Instant" "epochMilliseconds" (fn (t) (es-idiv (rawget t "[[NS]]") 1000000)))
@@ -3948,6 +3961,8 @@
                                          (es-nil? (tm-tz-fixed-off (rawget a1 "[[TZ]]")))
                                          (not (= (rawget a1 "[[TZ]]") "UTC"))
                                          (= (rawget t "[[CAL]]") "iso8601")
+                                         (< (ES-MATH-ABS (tm-days-from-civil (es-arg dt1 0) (es-arg dt1 1) (es-arg dt1 2))) 99999000)
+                                         (< (ES-MATH-ABS (tm-days-from-civil (es-arg dt2 0) (es-arg dt2 1) (es-arg dt2 2))) 99999000)
                                          (not (and (= (rawget r "[[years]]") 0) (= (rawget r "[[months]]") 0) (= (rawget r "[[days]]") 0))))
                                     (let ((t-lt-o? (< (tm-ns-diff t o) 0)))
                                       (let ((s1 (if t-lt-o? t o)) (s2 (if t-lt-o? o t))

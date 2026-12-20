@@ -3115,15 +3115,18 @@
             (let ((dispatch (fn (slot)
                               (fn (gt ga)
                                 (let ((ops (if (es-tbl? gt) (rawget gt "[[GenOps]]") nil)))
-                                  (if (es-tbl? ops)
+                                  (if (and (es-tbl? ops) (rawequal (not (not (rawget ops "async"))) is-async))
                                       ((rawget ops slot) gt ga)
-                                      (es-throw-type-error (.. (if is-async "AsyncGenerator.prototype." "Generator.prototype.") " method called on incompatible receiver"))))))))
+                                      (let ((err (es-make-error "TypeError" (.. (if is-async "AsyncGenerator.prototype." "Generator.prototype.") (.. slot " method called on incompatible receiver")))))
+                                        (if is-async (es-promise-reject err) (fail (es-err-wrap err))))))))))
               (es-def-method np "next" (dispatch "next") 1)
               (es-def-method np "return" (dispatch "return") 1)
               (es-def-method np "throw" (dispatch "throw") 1))
             (let ((gfp (rawget ES-R (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
-              (if (and (not (= gfp nil)) (= (rawget gfp "prototype") nil))
-                  (es-def-data-desc gfp "prototype" np #f #f #t)))
+              (if (not (= gfp nil))
+                  (do (if (= (rawget gfp "prototype") nil)
+                          (es-def-data-desc gfp "prototype" np #f #f #t))
+                      (es-def-data-desc np "constructor" gfp #f #f #t))))
             np)))))
 
 ; ContainsExpression distinguishes defaults and computed property names
@@ -3698,7 +3701,11 @@
 
 (define (ji-gen-return st body is-async value)
   (ji-gen-clear-yield st)
-  (ji-gen-abrupt st body is-async "return" (if is-async (ji-await-val value) value)))
+  (let ((rv (if is-async
+                (let ((pr (es-global-get "Promise")))
+                  (ji-await-val (es-fn-call (es-obj-get pr "resolve") pr (es-args-1 value))))
+                value)))
+    (ji-gen-abrupt st body is-async "return" rv)))
 
 ; Forward abrupt resumes to yield* before unwinding the enclosing frames.
 (define (ji-gen-forward st body is-async method value)
@@ -3750,6 +3757,7 @@
                    (ji-gen-forward st body is-async method (es-arg ga 0)))))))
       (rawset ops "return" (fn (gt ga) (fwd "return" ga)))
       (rawset ops "throw" (fn (gt ga) (fwd "throw" ga))))
+    (rawset ops "async" is-async)
     (rawset gen "[[GenOps]]" ops)
     gen))
 
@@ -3782,9 +3790,17 @@
     (rawset ops "return"
       (fn (gt ga)
         (rawset started "v" #t) (rawset idx "i" (es-arr-len buf)) (rawset ret-box "has" #f)
-        (ji-gen-wrap-res is-async (es-arg ga 0) #t)))
+        (if is-async
+            (let-values ((ok res) (pcall (fn ()
+              (let ((pr (es-global-get "Promise")))
+                (ji-await-val (es-fn-call (es-obj-get pr "resolve") pr (es-args-1 (es-arg ga 0))))))))
+              (if ok (ji-gen-wrap-res #t res #t) (es-promise-reject (es-normalize-err res))))
+            (ji-gen-wrap-res #f (es-arg ga 0) #t))))
     (rawset ops "throw"
-      (fn (gt ga) (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0))))))
+      (fn (gt ga)
+        (rawset started "v" #t) (rawset idx "i" (es-arr-len buf)) (rawset ret-box "has" #f)
+        (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0))))))
+    (rawset ops "async" is-async)
     (rawset gen "[[GenOps]]" ops)
     gen))
 
