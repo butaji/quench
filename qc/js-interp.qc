@@ -1507,7 +1507,7 @@
 
 (define (ji-hoist-init stmts i all-stmts env ret scope layout)
   (if (> i (len stmts))
-      (cond ((= scope "generator") (ji-gen-plan-from all-stmts 1 env (table)))
+      (cond ((= scope "generator") (ji-gen-plan-from all-stmts 1 env layout (table)))
             ((= scope "function")
              (ji-stmts-ready all-stmts 1 env ret nil nil ES-UNDEF scope layout)
              (throw ret ES-UNDEF))
@@ -2028,8 +2028,7 @@
       (let ((vkind (get left 2)) (pat (get (get (get left 3) 1) 2)))
         (if (= vkind "var")
             (ji-assign-target pat val env)
-            (do (if (or (= vkind "using") (= vkind "await using"))
-                    (ji-register-dispose env val (= vkind "await using")))
+            (do (ji-register-resource vkind val env)
                 (ji-init-pat pat val env layout))))
       (ji-assign-target left val env)))
 
@@ -2046,6 +2045,12 @@
         (ji-init-pat name cls env scope))
     cls))
 
+; Resumed declarations and iteration heads register resources just as
+; ordinary declarations do, once the initializer has produced a value.
+(define (ji-register-resource vkind val env)
+  (if (or (= vkind "using") (= vkind "await using"))
+      (ji-register-dispose env val (= vkind "await using"))))
+
 ; Initialize the cells allocated at scope entry. Never extend the environment
 ; here, since a closure formed before the declaration already holds its cell.
 (define (ji-init-lex-decls decls j env vkind scope)
@@ -2053,8 +2058,7 @@
       (let ((d (get decls j)))
         (let ((pat (get d 2)) (init (get d 3)))
           (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-            (if (or (= vkind "using") (= vkind "await using"))
-                (ji-register-dispose env val (= vkind "await using")))
+            (ji-register-resource vkind val env)
             (if (and init (= (kind pat) "string")) (ji-set-fn-name val init pat))
             (ji-init-pat pat val env scope)
             (ji-init-lex-decls decls (+ j 1) env vkind scope))))))
@@ -3523,24 +3527,26 @@
 ; Resumption selects a closure by program counter. The closure retains its statement
 ; and source position, so reading the counter never turns syntax into run-time data.
 (define (ji-gen-plan stmts outer)
-  (let ((env (ji-enter-lex (ji-lex-names-stmts stmts 1 nil #t) outer #t)))
+  (let ((layout (ji-lex-names-stmts stmts 1 nil #t)) (env (ji-enter-lex layout outer #t)))
     (ji-init-block-fns stmts 1 env)
-    (ji-gen-plan-from stmts 1 env (table))))
+    (ji-gen-plan-from stmts 1 env layout (table))))
 
-(define (ji-gen-plan-from stmts i env steps)
+(define (ji-gen-plan-from stmts i env layout steps)
   (if (> i (len stmts))
       steps
       (let ((s (get stmts i)))
         (rawset steps i
-          (fn (st body is-async cur owner) (ji-gen-stmt s i st body is-async cur owner env)))
-        (ji-gen-plan-from stmts (+ i 1) env steps))))
+          (fn (st body is-async cur owner) (ji-gen-stmt s i st body is-async cur owner env layout)))
+        (ji-gen-plan-from stmts (+ i 1) env layout steps))))
 
 ; A declaration initializes its preallocated cell. Assignment still checks
 ; the temporal dead zone and immutability when the generator resumes.
-(define (ji-gen-setter s name env)
+(define (ji-gen-setter s name env layout)
   (if name
       (if (and (= (get s 1) "VarDecl") (not (= (get s 2) "var")))
-          (fn (value) (ji-init-pat name value env #f))
+          (fn (value)
+            (ji-register-resource (get s 2) value env)
+            (ji-init-pat name value env layout))
           (fn (value) (ji-assign-name name value env)))
       nil))
 
@@ -3653,7 +3659,7 @@
               (ji-gen-end-block st body is-async fo)
               ((get bstmts bpc) st body is-async bstmts fo))))))
 
-(define (ji-gen-step-replay-stmt st body is-async s env pc)
+(define (ji-gen-step-replay-stmt st body is-async s env pc layout)
   (let ((vals (let ((old (rawget st "yvals"))) (if old old (es-arr-new))))
         (rep (table))
         (tag (get s 1)))
@@ -3662,13 +3668,13 @@
     (with-break (fn (yk)
       (rawset rep "k" yk)
       (let ((yrc (cell rep JI-YREP #t)))
-        (let ((yenv (list JI-YREP yrc env)))
+        (let ((yenv (list JI-YREP yrc env)) (ylayout (list JI-YREP #f layout)))
           (cond ((= tag "VarDecl")
                  (if (= (get s 2) "var")
                      (ji-decls-set (get s 3) 1 yenv #f)
-                     (ji-init-lex-decls (get s 3) 1 yenv (get s 2) #f)))
+                     (ji-init-lex-decls (get s 3) 1 yenv (get s 2) ylayout)))
                 ((= tag "ClassDecl")
-                 (ji-init-class (get s 2) yenv #f)))))))
+                 (ji-init-class (get s 2) yenv ylayout)))))))
     (if (rawget rep "y")
         (do (rawset (or (rawget st "forof") st) "pc" pc)
             (rawset st "yvals" vals)
@@ -3757,7 +3763,7 @@
         (ji-gen-step-replay st body is-async re nil env pc #t)
         (ji-gen-return st body is-async (if re (ji-expr re env) ES-UNDEF)))))
 
-(define (ji-gen-stmt s pc st body is-async cur owner env)
+(define (ji-gen-stmt s pc st body is-async cur owner env layout)
   (let ((tag (get s 1)))
     (js-tick)
     (rawset owner "pc" (+ pc 1))
@@ -3770,8 +3776,8 @@
            (let ((yi (ji-gen-yield-info s)))
              (let ((ye (get yi 1)) (an (get yi 2)))
                (if (and (not (= (get ye 3) 1)) (ji-ast-any? (get ye 2) #t))
-                   (ji-gen-step-replay st body is-async ye (ji-gen-setter s an env) env pc #f)
-                   (do (rawset st "assign" (ji-gen-setter s an env))
+                   (ji-gen-step-replay st body is-async ye (ji-gen-setter s an env layout) env pc #f)
+                   (do (rawset st "assign" (ji-gen-setter s an env layout))
                        (let ((raw-v (if (get ye 2) (ji-expr (get ye 2) env) ES-UNDEF)))
                          (if (= (get ye 3) 1)
                              (let ((rec (ji-iter-open raw-v is-async)))
@@ -3786,15 +3792,15 @@
           ((= tag "Return") (ji-gen-return-stmt s pc st body is-async env))
           ((= tag "VarDecl")
            (if (ji-ast-any? s #t)
-               (ji-gen-step-replay-stmt st body is-async s env pc)
+               (ji-gen-step-replay-stmt st body is-async s env pc layout)
                (do (if (= (get s 2) "var")
                        (ji-decls-set (get s 3) 1 env #f)
-                       (ji-init-lex-decls (get s 3) 1 env (get s 2) #f))
+                       (ji-init-lex-decls (get s 3) 1 env (get s 2) layout))
                    (ji-gen-resume st body is-async))))
           ((= tag "ClassDecl")
            (if (ji-ast-any? s #t)
-               (ji-gen-step-replay-stmt st body is-async s env pc)
-               (do (ji-init-class (get s 2) env #f)
+               (ji-gen-step-replay-stmt st body is-async s env pc layout)
+               (do (ji-init-class (get s 2) env layout)
                    (ji-gen-resume st body is-async))))
           ((= tag "ForOf")
            (let ((is-fa (= (get s 5) 1)) (left (ji-loop-head (get s 2))))
