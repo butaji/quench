@@ -281,6 +281,28 @@ fn cell_transfer_through_short_circuit_preserves_identity() {
 }
 
 #[law]
+fn cell_transfer_through_residual_bindings_preserves_identity() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for expr in [
+        "(first c x)",
+        "(let ((y x)) c)",
+        "(let ((d (cell x))) (let ((y (cell-get d))) c))",
+        "(with-return (fn (k) c))",
+        "(let-values ((ok y) (pcall (fn () x))) c)",
+    ] {
+        let src = format!(r#"
+            (define (first a b) a)
+            (define (run x)
+              (let ((c (cell x)))
+                (let ((pair (list {expr} x)))
+                  (cell-set! c 9)
+                  (cell-get (get pair 1)))))"#);
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9", "{expr}: {code}");
+    }
+}
+
+#[law]
 fn cell_transfer_across_memoized_call_preserves_identity() {
     let src = r#"
         (define MEMOIZED '("store"))
@@ -309,6 +331,45 @@ fn cell_transfer_through_projection_preserves_identity() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
     assert_eq!(run(&mut vm, f, &[Value::int(7)]), "7");
+}
+
+#[law]
+fn cell_transfer_through_static_producer_tracks_the_selected_field() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let producer = r#"
+        (define (make slot n) (let ((row (list n (list slot)))) row))
+        (define (frame c) (make c 5))"#;
+    let src = format!(r#"{producer}
+        (define (run x)
+          (let ((c (cell 1)))
+            (let ((env (frame c)))
+              (+ x (get env 1)))))"#);
+    let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(7)]), "12");
+    assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
+    let src = format!(r#"{producer}
+        (define (run x)
+          (let ((c (cell 1)))
+            (let ((env (frame c)))
+              (let ((pair (list (get (get env 2) 1) x)))
+                (cell-set! c 9)
+                (cell-get (get pair 1))))))"#);
+    let (_, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(7)]), "9");
+}
+
+#[law]
+fn cell_transfer_through_changed_formal_keeps_runtime_identity() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = r#"
+        (define (replace a b) (set! a b) (list a 3))
+        (define (run x)
+          (let ((c (cell 1)))
+            (let ((pair (list (get (replace 5 c) 1) x)))
+              (cell-set! c 9)
+              (cell-get (get pair 1)))))"#;
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(7)]), "9");
 }
 
 #[law]
