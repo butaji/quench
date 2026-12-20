@@ -489,6 +489,17 @@ fn js_generator_scopes() {
 }
 
 #[law]
+fn js_runtime_property_keys() {
+    check_js_projections(&[
+        ("let s=Symbol('k'), t=Symbol('k'); let {[s]:a,...r}={[s]:1,[t]:2}; a+':'+(s in r)+':'+r[t];", "1:false:2"),
+        ("let i=0, x, r; ({[++i]:x,...r}={1:4,2:7}); i+':'+x+':'+(1 in r)+':'+r[2];", "1:4:false:7"),
+        ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),
+        ("let n=0; const o={set x(v){n++;}, ...{x:3}}; n+':'+o.x;", "0:3"),
+        ("let o={...{['__proto__']:4}}; Object.hasOwn(o,'__proto__')+':'+o.__proto__;", "true:4"),
+    ]);
+}
+
+#[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
         ("function f({x},...r){{function x(){} function r(){}}return x+r[0];} f({x:7},2);", "9"),
