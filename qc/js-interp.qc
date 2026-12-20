@@ -2627,7 +2627,12 @@
                               (rawset d "value" nv)))))))))))
 
 (define (ji-read-ref ref name env)
-  (cond ((not ref) (es-global-get name))
+  (cond ((not ref)
+         (let ((lex (rawget ES-R "lex")))
+           (if (and lex (not (es-nil? (rawget lex name))))
+               (es-global-get name)
+               (let ((g (es-global)))
+                 (if (es-in name g) (es-obj-get g name) (es-global-get name))))))
         ((= (get ref 1) name)
          (let ((c (get ref 2)))
            (let ((v (cell-get c)))
