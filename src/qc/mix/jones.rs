@@ -649,6 +649,7 @@ fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
+        "let f=x=>(x+1,x?x+2:x-2);f(3);",
         "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
         "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
         "try{throw 42;}catch(e){e+1;}",
@@ -763,6 +764,15 @@ fn js_eval_runtime_source_preserves_the_callers_cells() {
     assert_eq!(val_str(&mut vm, v), "5:12");
     assert!(code.contains("es-perform-eval"), "{code}");
     assert!(!code.contains("js-parse") && !code.contains("ji-eval-parse"), "{code}");
+}
+
+#[law]
+fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
+    check_js_projections(&[
+        ("'use strict';let s='';function add(x){s+=x;return s;}function f(){return (add('a'),add('b'),add('c'));}f();", "abc"),
+        ("'use strict';let i=1;let inc=x=>x+1;let f=x=>(i+=x,inc(i));f(3)+':'+i;", "5:4"),
+        ("let i=1;let y=(i++,i*=3,i+1);i+':'+y;", "6:7"),
+    ]);
 }
 
 #[law]

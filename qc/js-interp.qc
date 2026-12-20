@@ -13,11 +13,11 @@
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-clone-env" 1) ("ji-for-copy-back" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-args" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
-    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
+    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) ("ji-private-levels" 1) ("ji-address-members" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
-    "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
+    "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" ("ji-seq" 1) "ji-tmpl"
     "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) ("ji-init-pat" 1) ("ji-init-obj-pat" 1) ("ji-init-arr-iter" 1) "ji-loop-var-env" "ji-init-loop-var" ("ji-catch-env" 1)
     "ji-assign-target" ("ji-destructure" 1) ("ji-assign-arr-iter" 1) ("ji-assign-obj-pat" 1) "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
@@ -95,7 +95,7 @@
   ("ji-obj-props" D S S S)
   ("ji-arr" S S)
   ("ji-arr-elems" D S S S)
-  ("ji-seq" S S S D)
+  ("ji-seq" S S S S)
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
   ("ji-call-params" D S S D)
@@ -1790,6 +1790,17 @@
 
 (define JI-TCO-OK "%js-tco-ok")
 
+; Tail position is a syntax fact. Check strictness and pending cleanup
+; only when some result path can actually transfer control to a call.
+(define (ji-tail-call? e)
+  (let ((tag (get e 1)))
+    (cond ((= tag "Call") (not (= (get e 4) 1)))
+          ((= tag "Cond") (or (ji-tail-call? (get e 3)) (ji-tail-call? (get e 4))))
+          ((= tag "Logical") (ji-tail-call? (get e 4)))
+          ((= tag "Seq")
+           (let ((xs (get e 2))) (and (> (len xs) 0) (ji-tail-call? (get xs (len xs))))))
+          (else #f))))
+
 (define (ji-tail-expr e env)
   (let ((tag (get e 1)))
     (cond ((and (= tag "Call") (not (= (get e 4) 1))) (ji-call e env #t))
@@ -1803,21 +1814,13 @@
                    ((= op "||") (if (es-to-bool lv) lv (ji-tail-expr (get e 4) env)))
                    ((= op "??") (if (es-nullish? lv) (ji-tail-expr (get e 4) env) lv))
                    (else (ji-expr e env)))))
-          ((= tag "Seq")
-           (let ((es (get e 2)) (n (len (get e 2))))
-             (if (= n 0)
-                 ES-UNDEF
-                 (let ((loop (fn (self i)
-                         (if (< i n)
-                             (do (js-tick) (ji-expr (get es i) env) (self self (+ i 1)))
-                             (ji-tail-expr (get es n) env)))))
-                   (loop loop 1)))))
+          ((= tag "Seq") (ji-seq (get e 2) 1 env #t))
           (else (ji-expr e env)))))
 
 (define (ji-stmt-2 tag s env ret brk cont)
   (cond ((= tag "Return")
          (let ((re (get s 2)))
-           (if (and re
+           (if (and re (ji-tail-call? re)
                     (ic-has? env JI-STRICT) (= (ic-lookup env JI-TCO-OK) "y")
                     (not (ic-has? env JI-DISPOSE)))
                (throw ret (ji-tail-expr re env))
@@ -2559,7 +2562,7 @@
                (let ((obj (ji-expr target env)))
                  (if (and (= (get e 5) 1) (es-nullish? obj)) (ji-chain-short env))
                  (ji-read-member obj e env)))))
-        ((= tag "Seq") (ji-seq (get e 2) 1 env ES-UNDEF))
+        ((= tag "Seq") (ji-seq (get e 2) 1 env #f))
         (else (es-throw-syntax-error (.. "unsupported expr " tag)))))
 
 (define (ji-delete-prop obj key env)
@@ -3292,6 +3295,7 @@
                (assoc (list tag a (get e 3) (get e 4) (get e 5)) "outer" levels))
               ((or (= tag "Binary") (= tag "Logical") (= tag "Assign"))
                (list tag a (ji-address-expr (get e 3) levels) (ji-address-expr (get e 4) levels)))
+              ((= tag "Seq") (list tag (ji-address-args a 1 levels (list))))
               ((= tag "Cond")
                (list tag (ji-address-expr a levels) (ji-address-expr (get e 3) levels) (ji-address-expr (get e 4) levels)))
               ((= tag "Unary") (list tag a (ji-address-expr (get e 3) levels)))
@@ -4022,7 +4026,7 @@
                                 (let ((base (ji-param-eval-env has-eval (list JI-PARAMS (get layout 1) aenv) nil))
                                       (scope (ji-call-params args layout base nil)))
                                   (if (= expr-body 1)
-                                      (if (and (not is-async) (ic-has? scope JI-STRICT) (not (ic-has? scope JI-DISPOSE)))
+                                      (if (and (not is-async) (ji-tail-call? code) (ic-has? scope JI-STRICT) (not (ic-has? scope JI-DISPOSE)))
                                           (ji-tail-expr code scope)
                                           (ji-expr code scope))
                                       (ic-body code scope))))))))
@@ -4261,5 +4265,13 @@
 (define (ji-tmpl parts i env acc)
   (if (> i (len parts)) acc (ji-tmpl parts (+ i 1) env (.. acc (es-to-str (ji-expr (get parts i) env))))))
 
-(define (ji-seq exprs i env last)
-  (if (> i (len exprs)) last (ji-seq exprs (+ i 1) env (ji-expr (get exprs i) env))))
+; The index and tail position belong to the syntax. Only the final
+; operand contributes a result or inherits the surrounding tail position.
+(define (ji-seq exprs i env tail)
+  (cond ((> i (len exprs)) ES-UNDEF)
+        ((= i (len exprs))
+         (if tail (ji-tail-expr (get exprs i) env) (ji-expr (get exprs i) env)))
+        (else
+         (if tail (js-tick))
+         (ji-expr (get exprs i) env)
+         (ji-seq exprs (+ i 1) env tail))))
