@@ -235,6 +235,49 @@ fn cell_transfer_keeps_unrelated_fields_static() {
 }
 
 #[law]
+fn resolver_projects_nonescaping_literal_tuple_fields() {
+    let src = "(define (run x) (get (list 4 x 8) 2))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(23)]), "23");
+    assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
+}
+
+#[law]
+fn resolver_tuple_projection_preserves_effects_and_cell_aliases() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let effects = r#"
+        (define (run x)
+          (+ (get (list (global-set! "tuple-touch" 5) x) 2)
+             (global-get "tuple-touch")))"#;
+    let (effect_code, effect_fn) = specialize(&mut vm, qc, effects, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, effect_fn, &[Value::int(7)]), "12");
+    assert!(effect_code.contains("tuple-touch"), "{effect_code}");
+    assert!(effect_code.contains("(get "), "effectful discarded tuple field was erased: {effect_code}");
+
+    let alias = r#"
+        (define (run x)
+          (let ((c (cell x)))
+            (let ((selected (get (list 0 c) 2)))
+              (if (= selected c) (cell-get c) 0))))"#;
+    let (alias_code, alias_fn) = specialize(&mut vm, qc, alias, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, alias_fn, &[Value::int(3)]), "3");
+    assert!(!alias_code.contains("(get "), "selected tuple field should be normalized: {alias_code}");
+}
+
+#[law]
+fn resolver_does_not_project_through_shadowed_list() {
+    let src = r#"
+        (define (list a b)
+          (let ((t (table))) (put! t 1 a) (put! t 2 b) t))
+        (define (run x) (get (list 1 x) 2))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(31)]), "31");
+    assert!(code.contains("table") || code.contains("put!"), "shadowed list call was projected: {code}");
+}
+
+#[law]
 fn cell_transfer_lifts_function_result() {
     let src = "(define (run x) (let ((c (cell x))) (let ((f (fn () c))) (let ((out (f))) (cell-set! c 9) (cell-get out)))))";
     let (mut vm, qc) = vm_with_mix().unwrap();
