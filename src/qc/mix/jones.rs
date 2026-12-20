@@ -195,6 +195,67 @@ fn ordinary_arguments_are_not_dynamic_program_text() {
     }
 }
 
+/// Two calls can share a division without sharing the source of their
+/// dynamic arguments. The compiler must preserve both explanations even
+/// when the first argument was parsed at runtime.
+#[law]
+fn binding_report_tracks_call_site_origins() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    for body in ["(list (sink js-parse) (sink (table)))", "(list (sink (table)) (sink js-parse))"] {
+        let program = format!(r#"
+            (define BT-SIGS '(("sink" S)))
+            (define (sink x) x)
+            (define (entry s) {body})
+        "#);
+        let prog = data(&mut vm, &program).unwrap();
+        vm.root_forever(prog);
+        let svals = list(&mut vm, &[Value::int(1)]);
+        let lines = bt_violation_lines(&mut vm, prog, "entry", svals, "test").unwrap();
+        let roots = vm.get_global("BT-ROOTS");
+        let report = std::str::from_utf8(vm.str_bytes(roots).unwrap()).unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(report.lines().count(), lines.len());
+        for (line, root) in lines.iter().zip(report.lines()) {
+            let class = if line.ends_with(": js-parse") { "text" } else { "static" };
+            assert_eq!(root.rsplit_once('\t').unwrap().1, class, "{line} from {root}");
+        }
+    }
+}
+
+/// A static witness must propagate through shared, unannotated callers.
+/// A separate division can also contribute to the same displayed row.
+#[law]
+fn binding_report_merges_forwarded_origins() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    for (body, expected) in [
+        ("(list (pass s js-parse) (pass s (table)))", "static"),
+        ("(list (pass s (table)) (pass s js-parse))", "static"),
+        ("(list (pass s js-parse) (pass (table) (table)))", "static"),
+        ("(list (pass (table) (table)) (pass s js-parse))", "static"),
+        ("(pass s js-parse)", "text"),
+        // A dynamic flag keeps the recursive edge live.
+        ("(pass (table) js-parse)", "text"),
+        ("(list (pass (table) js-parse) (pass (table) (table)))", "static"),
+    ] {
+        let program = format!(r#"
+            (define BT-SIGS '(("sink" S)))
+            (define (sink x) x)
+            (define (forward flag x) (if flag (sink x) (forward #t x)))
+            (define (pass flag x) (forward flag x))
+            (define (entry s) {body})
+        "#);
+        let prog = data(&mut vm, &program).unwrap();
+        vm.root_forever(prog);
+        let svals = list(&mut vm, &[Value::int(1)]);
+        let lines = bt_violation_lines(&mut vm, prog, "entry", svals, "test").unwrap();
+        let roots = vm.get_global("BT-ROOTS");
+        let report = std::str::from_utf8(vm.str_bytes(roots).unwrap()).unwrap();
+        assert_eq!(lines.len(), 1, "{body}: {lines:?}");
+        assert_eq!(report.lines().count(), 1);
+        assert_eq!(report.trim_end().rsplit_once('\t').unwrap().1, expected, "{body}: {report}");
+    }
+}
+
 #[law]
 fn resolver_merges_declarations_only_within_a_program() {
     let (mut vm, _) = vm_with_mix().unwrap();
@@ -261,8 +322,8 @@ fn binding_report_is_local_to_one_analysis() {
 }
 
 /// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
-/// function, reason, term and class). Returns the static-path count (class "static": not rooted in
-/// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
+/// function, reason, term and class). Counts each displayed row once. A static caller takes
+/// precedence over dynamic text when callers share a row. Prints the top 15 roots and writes every root
 /// (by class) to /tmp/bt-roots.txt.
 fn report_bt_roots(vm: &mut Vm, violations: usize) -> usize {
     let g = vm.get_global("BT-ROOTS");

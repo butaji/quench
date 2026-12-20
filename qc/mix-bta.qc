@@ -849,20 +849,18 @@
 ; Each violation is a line "function.param <- caller: argument" (the function and caller by name,
 ; the argument term as text), or "function.param <- (its body)" when no call passes it dynamic (a
 ; set! under dynamic control, a cell, an escape). BT-VIOLATIONS lists them in analysis order, one per
-; function, parameter, caller and argument: the first variant's line stands for the rest.
+; function, parameter, caller and argument: a static-path variant takes precedence.
 (define BT-VIOLATIONS "")
 
-; A report carries the deduplication keys, parameters hit by calls, and
-; the two rendered columns. Record a hit even if another variant already
-; supplied the displayed line, so it cannot later become a body violation.
-(define (bt-note report key line node)
-  (if (get (get report 1) key) report
-      (list (assoc (get report 1) key #t) (get report 2)
-            (.. (get report 3) line "\n")
-            (.. (get report 4) (bt-root-line (bt-root node))))))
+; Collect the final call edges before classifying violations. The slot's
+; first cause explains when it became dynamic, but other callers can reach
+; the same division with a different cause. Keep every caller's argument.
+; (diagnostics, parameters hit by calls, incoming edges)
+(define (bt-note report key line reason)
+  (assoc report 1 (conj (get report 1) (list key line reason))))
 
-(define (bt-call-note report key line node)
-  (bt-note (assoc report 2 (assoc (get report 2) node #t)) key line node))
+(define (bt-edge report node reason)
+  (assoc report 3 (list node reason (get report 3))))
 
 (define (bt-declared-s? g k)
   (let ((sig (declared "BT-SIGS" (get g "base"))))
@@ -891,12 +889,15 @@
   (if (> k (get h "nparams")) report
       (let ((a (get e (+ k 2))))
         (bt-call e fi h (+ k 1)
-          (if (and (bt-declared-s? h k) (dyn? h k)
-                   (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi)))))
-              (let ((suffix (.. "." (get (get h "params") (+ k 1)) " <- ")) (arg (.. ": " (bt-show a 2))))
-                (bt-call-note report (.. (get h "base") suffix (get fi "base") arg)
-                              (.. (get h "name") suffix (get fi "name") arg)
-                              (.. (get h "name") "/" k)))
+          (if (and (dyn? h k) (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi)))))
+              (let ((node (.. (get h "name") "/" k)) (reason (arg-cause e k fi)))
+                (let ((next (bt-edge report node reason)))
+                  (if (bt-declared-s? h k)
+                      (let ((suffix (.. "." (get (get h "params") (+ k 1)) " <- ")) (arg (.. ": " (bt-show a 2))))
+                        (bt-note (assoc next 2 (assoc (get report 2) node #t))
+                                 (.. (get h "base") suffix (get fi "base") arg)
+                                 (.. (get h "name") suffix (get fi "name") arg) reason))
+                      next)))
               report)))))
 
 (define (bt-calls e fi report)
@@ -914,11 +915,12 @@
       (bt-body g entry (+ k 1)
         (if (and (bt-declared-s? g k) (dyn? g k) (not (get (get report 2) (.. (get g "name") "/" k))))
             (let ((suffix (.. "." (get (get g "params") (+ k 1)) " <- " (if (= g entry) "(the division)" "(its body)"))))
-              (bt-note report (.. (get g "base") suffix) (.. (get g "name") suffix) (.. (get g "name") "/" k)))
+              (bt-note report (.. (get g "base") suffix) (.. (get g "name") suffix)
+                       (list "body" (.. (get g "name") "/" k))))
             report))))
 
 (define (bt-sig-error report message)
-  (bt-note report message message ""))
+  (bt-note report message message (list "signature" nil "" "BT-SIGS")))
 
 ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
 (define (bt-sig-shape sig report)
@@ -949,20 +951,53 @@
           (if entry (bt-body g entry 1 report) (bt-calls (get g "core") g report))))))
 
 (define (bt-check entry)
-  (let ((calls (bt-functions 1 nil (list (list) (list) "" "")))
-        (report (bt-signatures 1 (bt-functions 1 entry calls))))
-    (set! BT-VIOLATIONS (get report 3))
-    (set! BT-ROOTS (get report 4))))
+  (let ((empty (list (list) (list) nil))
+        (report (if (= (len (bt-declarations)) 0) empty
+                    (bt-signatures 1 (bt-functions 1 entry (bt-functions 1 nil empty)))))
+        (notes (get report 1))
+        (roots (if (> (len notes) 0) (bt-propagate (get report 3) (get report 3) (list) #f) (list)))
+        (rows (bt-rows notes roots 1 (list) (list)))
+        (out (bt-render (get rows 1) (get rows 2) 1 "" "")))
+    (set! BT-VIOLATIONS (get out 1))
+    (set! BT-ROOTS (get out 2))))
 
-(define (bt-root node)
-  (if (= node "") (list "signature" nil "" "BT-SIGS")
-      (bt-follow node (get REASON node) (list))))
+; A text exemption requires every incoming path to be text. Each round
+; can replace a text origin with a static witness at most once per slot.
+; This also reaches callers that forward through unannotated functions.
+(define (bt-propagate edges edge roots changed)
+  (if (not edge)
+      (if changed (bt-propagate edges edges roots #f) roots)
+      (let ((node (get edge 1)) (rest (get edge 3)))
+        (if (and (not (get roots node)) (get REASON node)
+                 (bt-text-root? (bt-follow (get REASON node) roots (list))))
+            (let ((r (bt-follow (get edge 2) roots (list))))
+              (if (bt-text-root? r)
+                  (bt-propagate edges rest roots changed)
+                  (bt-propagate edges rest (assoc roots node r) #t)))
+            (bt-propagate edges rest roots changed)))))
 
-(define (bt-follow node r seen)
-  (cond ((not r) (list "unknown" nil "" node))
-        ((not (get r 2)) r)
-        ((get seen (get r 2)) (list "cycle" nil (get r 3) (get r 4)))
-        (else (bt-follow node (get REASON (get r 2)) (assoc seen (get r 2) #t)))))
+(define (bt-follow r roots seen)
+  (let ((node (get r 2)))
+    (cond ((not node) r)
+          ((get roots node) (get roots node))
+          ((not (get REASON node)) (list "unknown" nil "" node))
+          ((get seen node) (list "cycle" nil (get r 3) (get r 4)))
+          (else (bt-follow (get REASON node) roots (assoc seen node #t))))))
+
+; Keep the original display order and one row per contract. When two
+; variants share a row, keep the static witness and its matching line.
+(define (bt-rows notes roots i order rows)
+  (if (> i (len notes)) (list order rows)
+      (let ((note (get notes i)) (key (get note 1))
+            (old (get rows key)) (r (bt-follow (get note 3) roots (list))))
+        (bt-rows notes roots (+ i 1) (if old order (conj order key))
+          (if (or (not old) (and (bt-text-root? (get old 2)) (not (bt-text-root? r))))
+              (assoc rows key (list (get note 2) r)) rows)))))
+
+(define (bt-render order rows i lines causes)
+  (if (> i (len order)) (list lines causes)
+      (let ((row (get rows (get order i))))
+        (bt-render order rows (+ i 1) (.. lines (get row 1) "\n") (.. causes (bt-root-line (get row 2)))))))
 
 ; Only direct eval consumes its argument as program text. Reading an ordinary
 ; argument (including a property key) must not exempt its downstream uses.
