@@ -1056,6 +1056,9 @@ fn js_global_write_references() {
 #[law]
 fn js_destructuring_reference_order() {
     check_js_projections(&[
+        ("let n=0,it={[Symbol.iterator](){return this},next(){return {get value(){n++;return 7}}}};let [,x]=it;[,x]=it;n+':'+x;", "2:7"),
+        ("let n=0,it={[Symbol.iterator](){return this},next(){return {get value(){throw 1}}},return(){n++;return {}}};let [,]=it;[,]=it;n;", "2"),
+        ("let log=[],o={};function k(){log.push(1);return 'x'}({a:o[k()]=5}={get a(){log.push(2)}});log.join('')+':'+o.x;", "12:5"),
         ("let x=0,o={x:1};with(o){({a:x}={get a(){delete o.x;return 5;}})}x===0&&o.x===5;", "true"),
         ("let x=0,o={x:1};with(o){[x]={[Symbol.iterator](){return this},next(){delete o.x;return {value:4}}}}x===0&&o.x===4;", "true"),
         ("let x=0,o={x:1};with(o){[...x]={[Symbol.iterator](){return this},next(){delete o.x;return {done:true}}}}x===0&&o.x.length===0;", "true"),
@@ -1233,6 +1236,10 @@ fn js_mapped_arguments_descriptor_lifetime() {
 #[law]
 fn js_hoisted_binding_identity() {
     check_js_projections(&[
+        ("function f(arguments,arguments){var arguments;return arguments;}f(1,2);", "2"),
+        ("function f({x}={x:3},g=()=>x){var x=7;return x+':'+g();}f();", "7:3"),
+        ("class C{static{var n=4;this.f=()=>n;}constructor(a){var b=a+2;this.g=()=>b;}}C.f()+new C(3).g();", "9"),
+        ("function* g(a,h=()=>a){var a=4;yield h();yield a;}let i=g(2);i.next().value+':'+i.next().value;", "2:4"),
         ("function f(a){let read=()=>[a,b,c,d].join(':');if(false){var {x:[a,b],...c}=null;}try{var [,d]=[1,4];}finally{var b=2;}return read();}f(7);", "7:2::4"),
         ("function f(){'use strict';return eval('var a=2;let get=()=>a;var [a]=[9];get()');}f();", "9"),
         ("function f(){let r=()=>x;switch(0){case 1:var x=2;}for(var {x} of [{x:8}]){}return r();}f();", "8"),
