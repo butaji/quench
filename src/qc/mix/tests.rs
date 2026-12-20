@@ -560,6 +560,15 @@ fn resolver_does_not_project_through_shadowed_list() {
 }
 
 #[law]
+fn cell_transfer_lifts_entry_result_without_dynamic_parameters() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run) (let ((c (cell 7))) c))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[], &[]);
+    let out = vm.call(f, &[]).unwrap()[0];
+    assert_eq!(vm.get(out, Value::int(1)), Value::int(7), "{code}");
+}
+
+#[law]
 fn cell_transfer_lifts_function_result() {
     let src = "(define (run x) (let ((c (cell x))) (let ((f (fn () c))) (let ((out (f))) (cell-set! c 9) (cell-get out)))))";
     let (mut vm, qc) = vm_with_mix().unwrap();

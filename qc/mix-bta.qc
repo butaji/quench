@@ -1093,6 +1093,8 @@
     (walked-params names)
     (set! LIVE (list))
     (go-live! fi entry)
+    ; The entry returns to a runtime caller even when every argument is static.
+    (mark-callee fi "res-boxed")
     (apply-division fi division 1)
     (put! VARIANTS (.. entry "@" (pattern division)) fi)
     (analyze-round)

@@ -11,14 +11,14 @@
     ("ji-var-order" 1) "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) ("ji-check-global-decls" 2) ("ji-check-global-vars" 1) ("ji-check-global-fns" 1) "ji-check-global-name" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
-    ("ji-address-body" 1) ("ji-var-slots" 1) ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
+    ("ji-address-body" 1) ("ji-var-slots" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1)
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     ("ji-make-arrow" 1) "ji-class" ("ji-private-layout" 1) ("ji-private-levels" 1) ("ji-address-members" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" ("ji-seq" 1) "ji-tmpl"
-    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) ("ji-pattern" 1) ("ji-obj-pat-walk" 1) ("ji-arr-pat-walk" 1) ("ji-loop-head" 1) ("ji-loop-var-env" 1) ("ji-init-loop-var" 1) ("ji-catch-env" 1)
+    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-layout" 1) ("ji-pattern" 1) ("ji-obj-pat-walk" 1) ("ji-arr-pat-walk" 1) ("ji-loop-head" 1) ("ji-loop-var-env" 1) ("ji-init-loop-var" 1) ("ji-catch-env" 1)
     "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
@@ -97,8 +97,7 @@
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
   ("ji-call-params" D S S D D)
-  ("ji-init-params" S D S S)
-  ("ji-simple-params" S D S D)
+  ("ji-init-params" S D S S D)
   ("ji-pattern-layout" S S)
   ("ji-simple-layout" S S S)
   ("ji-exclude-key" S D D)
@@ -3032,16 +3031,24 @@
   (if (<= i (len params))
       (list (get params i) (- i 1) (ji-pattern-layout params (+ i 1)))))
 
-; Both plans contain (target argument-index rest). Simple arrow and class
-; parameters are unique and their bindings follow the slots in lockstep.
-; Patterns evaluate left to right in the entire parameter environment.
-(define (ji-init-params plan args env layout)
-  (if plan
+; Both plans contain (target argument-index rest). Patterns initialize
+; preallocated cells from left to right. Simple plans already contain a
+; unique slot per name, ordered like the lexical layout used by addressing.
+(define (ji-init-params plan args env layout owner)
+  (if (not plan) env
       (let ((p (get plan 1)) (idx (get plan 2)) (rest (get plan 3)))
-        (if (and (= (kind p) "table") (= (get p 1) "Rest"))
-            (ji-pattern (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env layout nil #f)
-            (ji-pattern p (es-arg args idx) env layout nil #f))
-        (ji-init-params rest args env layout))))
+        (if layout
+            (do (if (and (= (kind p) "table") (= (get p 1) "Rest"))
+                    (ji-pattern (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env layout nil #f)
+                    (ji-pattern p (es-arg args idx) env layout nil #f))
+                (ji-init-params rest args env layout owner))
+            (let ((outer (ji-init-params rest args env layout owner))
+                  (pc (cell (es-arg args idx) p #t)))
+              (if (and owner (< idx (es-arg-len args)))
+                  (let ((key (es-to-str idx)))
+                    (es-arguments-link owner key (fn (v) (cell-set! pc v)))
+                    (list p pc outer "mapped" owner key))
+                  (list p pc outer)))))))
 
 ; Layout names are in reverse source order. Keep only the last index
 ; for each formal, even if the caller supplies fewer actual arguments.
@@ -3051,17 +3058,6 @@
         (if (get seen p)
             (ji-simple-layout rest (- i 1) seen)
             (list p i (ji-simple-layout rest (- i 1) (assoc seen p #t)))))))
-
-(define (ji-simple-params slots args env owner)
-  (if (not slots) env
-      (let ((p (get slots 1)) (i (get slots 2)))
-        (let ((pc (cell (es-arg args i) p #t)))
-          (let ((next (if (and owner (< i (es-arg-len args)))
-                          (let ((key (es-to-str i)))
-                            (es-arguments-link owner key (fn (v) (cell-set! pc v)))
-                            (list p pc env "mapped" owner key))
-                          (list p pc env))))
-            (ji-simple-params (get slots 3) args next owner))))))
 
 (define (ji-with-global saved-g thunk)
   (let ((cur-g (if ES-R (rawget ES-R "global") nil)))
@@ -3089,14 +3085,14 @@
     (let ((params (if (get layout 2)
                       (let ((frame (ji-bind-layout (get layout 1) base #f)))
                         (ji-init-params (get layout 3) args (list JI-IN-PARAM #t frame)
-                                        (list JI-IN-PARAM #f (get layout 1)))
+                                        (list JI-IN-PARAM #f (get layout 1)) nil)
                         (ji-param-eval-env (get layout 5) frame (get layout 4)))
-                      (ji-simple-params (get layout 3) args base (if strict nil aobj)))))
+                      (ji-init-params (get layout 3) args base nil (if strict nil aobj)))))
       (ji-bind-layout (get layout 10) params "var"))))
 
 ; Track each name's level from the outside in. A new binding changes
-; the height, but no outer name needs renumbering. Parameters are pushed
-; in plan order, lexical declarations in the order used by ji-bind-layout.
+; the height, but no outer name needs renumbering. Both parameters and
+; lexical declarations use the same inside-out layout order.
 (define (ji-push-level levels name)
   (let ((height (+ (get levels 1) 1)))
     (list height (assoc (get levels 2) name height) (get levels 3) (get levels 4))))
@@ -3109,10 +3105,6 @@
             (receiver (ji-push-level base "%js-this"))
             (call (if async receiver (ji-push-level receiver "%js-new-target"))))
         (ji-push-level (ji-push-level (ji-push-level call "%js-tco-ok") "%js-params") "arguments"))))
-
-(define (ji-param-levels slots levels)
-  (if (not slots) levels
-      (ji-param-levels (get slots 3) (ji-push-level levels (get slots 1)))))
 
 (define (ji-lex-levels layout levels)
   (if (not layout) levels
@@ -3187,7 +3179,7 @@
       (let ((base (or outer (list 0 (list))))
             (levels (if (get layout 2)
                         (ji-lex-levels (get layout 4) (ji-lex-levels (get layout 1) base))
-                        (ji-param-levels (get layout 3) base))))
+                        (ji-lex-levels (get layout 3) base))))
         (if expr (ji-address-expr body levels)
             (or (ji-address-scope body (ji-lex-levels (get layout 10) levels) #f) body)))))
 
