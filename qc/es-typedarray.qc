@@ -678,6 +678,7 @@
   (js-tick)
   (if (> guard 100000) (es-throw-range-error "iterator limit exceeded")
       (let ((step (es-fn-call next it (es-args-0))))
+        (es-ta-require (es-object-or-fn? step) "Iterator result is not an object")
         (if (es-to-bool (es-obj-get step "done")) out
             (do (es-arr-push out (es-obj-get step "value")) (es-ta-drain-loop it next out (+ guard 1)))))))
 
