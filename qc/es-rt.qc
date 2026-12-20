@@ -1968,17 +1968,6 @@
     ("in" (es-in a b)) ("instanceof" (es-instanceof a b))
     (_ (es-throw-syntax-error (.. "unknown binary op " op)))))
 
-; The pure operations: no effect, deterministic, and no throw on scalar operands (numbers, strings,
-; booleans). mix folds a call of one of them whose operands are all such scalars at specialization
-; time, so the residual carries its value (qc/mix-fold.qc, pure-call?). es-binop is pure for the
-; operators of ES-PURE-OPS. src/js/tests.rs checks each one on sample scalars (the purity is checked,
-; not assumed). es-mod is left out: its operand may be zero where a run-time error is raised.
-(define ES-PURE-FNS
-  (list "es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
-        "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop"))
-(define ES-PURE-OPS
-  (list "+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>"))
-
 (define (es-unop op a)
   (match op
     ("-" (es-neg a)) ("+" (es-pos a)) ("!" (es-not a)) ("~" (es-bitnot a))

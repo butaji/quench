@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-bta.qc: the binding-time analysis (JGS 1993, chapter 5) and the annotation of core terms
 ; (mix-resolve.qc) as the two-level program mix-spec.qc specializes. Polyvariant: one division
 ; per function and argument binding times (`variant`), the least fixpoint of the program's
@@ -436,42 +435,43 @@
   (an (get e 6) fi (+ dl 1))
   #t)
 
-(define AN (table))
-(put! AN "const" (fn (e fi dl) #f))
-(put! AN "var" (fn (e fi dl) (dyn? fi (get e 2))))
-(put! AN "glob" (fn (e fi dl) #f))
-(put! AN "ext" (fn (e fi dl) #t))
-(put! AN "if" an-if)
-(put! AN "do" (fn (e fi dl) (an-from e 2 fi dl)))
-(put! AN "let" an-let)
-(put! AN "set" an-set)
-(put! AN "while" an-while)
-(put! AN "for" an-for)
-(put! AN "at" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi dl)))
-(put! AN "loop" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi (+ dl 1)) #t))
-(put! AN "forin" an-forin)
-(put! AN "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots e fi dl) (an (get e 4) fi dl) #t))
-(put! AN "va" (fn (e fi dl) (an (get e 3) fi dl) #t))
-(put! AN "vaview" (fn (e fi dl) (an-from e 4 fi dl) #t))
-(put! AN "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t))
-(put! AN "call" an-call)
-(put! AN "prim" an-prim)
-(put! AN "fn" an-fn)
-(put! AN "fnc" an-fnc)
-(put! AN "letvc" an-letvc)
-(put! AN "forinc" an-forinc)
-(put! AN "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t))
-(put! AN "and" an-logic)
-(put! AN "or" an-logic)
-(put! AN "cell" an-cell)
-; A stolen parameter's variable is the cell: the parameter is dynamic.
-(put! AN "steal" (fn (e fi dl) (raise fi (get e 3) #t "cell" e fi) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t))
-(put! AN "cget" (fn (e fi dl) #t))
-(put! AN "cset" (fn (e fi dl) (an (get e 3) fi dl) #t))
-(put! AN "esc" (fn (e fi dl) (an (get e 4) fi dl) #t))
-(put! AN "throw" (fn (e fi dl) (an (get e 3) fi dl) #t))
-(put! AN "gget" (fn (e fi dl) (an (get e 2) fi dl) #t))
-(put! AN "gset" (fn (e fi dl) (an-from e 2 fi dl) #t))
+(define AN
+  (record-of (list
+    "const" (fn (e fi dl) #f)
+    "var" (fn (e fi dl) (dyn? fi (get e 2)))
+    "glob" (fn (e fi dl) #f)
+    "ext" (fn (e fi dl) #t)
+    "if" an-if
+    "do" (fn (e fi dl) (an-from e 2 fi dl))
+    "let" an-let
+    "set" an-set
+    "while" an-while
+    "for" an-for
+    "at" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi dl))
+    "loop" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi (+ dl 1)) #t)
+    "forin" an-forin
+    "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots e fi dl) (an (get e 4) fi dl) #t)
+    "va" (fn (e fi dl) (an (get e 3) fi dl) #t)
+    "vaview" (fn (e fi dl) (an-from e 4 fi dl) #t)
+    "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t)
+    "call" an-call
+    "prim" an-prim
+    "fn" an-fn
+    "fnc" an-fnc
+    "letvc" an-letvc
+    "forinc" an-forinc
+    "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t)
+    "and" an-logic
+    "or" an-logic
+    "cell" an-cell
+    ; A stolen parameter's variable is the cell: the parameter is dynamic.
+    "steal" (fn (e fi dl) (raise fi (get e 3) #t "cell" e fi) (an (get e 5) fi dl) (an (get e 6) fi dl) (an (get e 4) fi dl) #t)
+    "cget" (fn (e fi dl) #t)
+    "cset" (fn (e fi dl) (an (get e 3) fi dl) #t)
+    "esc" (fn (e fi dl) (an (get e 4) fi dl) #t)
+    "throw" (fn (e fi dl) (an (get e 3) fi dl) #t)
+    "gget" (fn (e fi dl) (an (get e 2) fi dl) #t)
+    "gset" (fn (e fi dl) (an-from e 2 fi dl) #t))))
 
 ;; ---- cells and escapes as values ----
 ; A cell is a residual variable and an escape a residual return, break or goto while they stay
@@ -694,25 +694,6 @@
     (at-from (list (cond ((not (st? e)) "PD") ((get N-ARY op) "PN") ((= n 1) "P1") ((= n 2) "P2") ((= n 3) "P3") (else "PN")) op)
              e 3 fi)))
 
-(define AT (table))
-(put! AT "const" (fn (e fi) (list "K" (get e 2))))
-(put! AT "var" (fn (e fi) (list (if (dyn? fi (get e 2)) "DV" "V") (get e 2))))
-(put! AT "glob" (fn (e fi) (list "G" (get e 2))))
-(put! AT "ext" (fn (e fi) (list "GGET" (list "K" (get e 2)))))
-(put! AT "if" (fn (e fi) (at-mixed e fi "IF" "IFS" "IFD")))
-(put! AT "do" (fn (e fi) (at-from (list (if (st? e) "DO" "DOD")) e 2 fi)))
-(put! AT "let" at-let)
-(put! AT "set" (fn (e fi) (list (if (dyn? fi (get e 2)) "SETD" "SET") (get e 2) (annot (get e 3) fi))))
-(put! AT "while" (fn (e fi) (at-mixed e fi "WHILE" "WHILES" "WHILED")))
-(put! AT "call" at-call)
-(put! AT "prim" at-prim)
-(put! AT "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (annot (get e 3) fi) (get e 4))))
-(put! AT "letvc" (fn (e fi) (list "LETVC" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi))))
-(put! AT "forinc" (fn (e fi) (at-from (list "FORINC" (get e 2)) e 3 fi)))
-(put! AT "fnc" (fn (e fi) (list "FNC" (get e 2) (annot (get e 3) fi) (get e 4) (annot (get e 5) fi))))
-(put! AT "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi)))
-(put! AT "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD")))
-(put! AT "or" (fn (e fi) (at-mixed e fi "OR" "ORS" "ORD")))
 ; A dynamic cell slot is a run-time box (mix-prelude.qc's one-slot table): made by (list init),
 ; read by (get c 1), written by (put! c 1 v).
 (define (box-op op slot args fi)
@@ -720,22 +701,42 @@
     (put! NBT n #t)
     (at-prim n fi)))
 
-(put! AT "cell" (fn (e fi) (list (if (dyn? fi (get e 2)) "CELLD" "CELL") (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
-(put! AT "steal" (fn (e fi) (list (if (dyn? fi (get e 2)) "STEALD" "STEAL") (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi))))
-(put! AT "cget" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "get" (get e 2) (list) fi) (list "CGET" (get e 2)))))
-(put! AT "cset" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "put!" (get e 2) (list (get e 3)) fi) (list "CSET" (get e 2) (annot (get e 3) fi)))))
-(put! AT "for" (fn (e fi) (let ((out (at-from (list "FOR" (get e 2)) e 3 fi))) (push out (if (get (get fi "assigned") (get e 2)) #t #f)) out)))
-(put! AT "at" (fn (e fi) (if (st? e) (annot (get e 3) fi) (list "ATL" (annot (get e 2) fi) (annot (get e 3) fi)))))
-(put! AT "loop" (fn (e fi) (list "WHILED" (annot (get e 2) fi) (annot (get e 3) fi))))
-(put! AT "forin" (fn (e fi) (at-from (list "FORIN" (get e 2)) e 3 fi)))
-(put! AT "letv" (fn (e fi) (list "LETV" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi))))
-(put! AT "va" (fn (e fi) (list "VA" (get e 2) (annot (get e 3) fi))))
-(put! AT "vaview" (fn (e fi) (at-from (list "VAVIEW" (get e 2) (get e 3)) e 4 fi)))
-(put! AT "throw*" (fn (e fi) (at-from (list (if (dyn? fi (get e 2)) "THROWSD" "THROWS") (get e 2)) e 3 fi)))
-(put! AT "esc" (fn (e fi) (list (if (dyn? fi (get e 3)) "ESCD" "ESC") (get e 2) (get e 3) (annot (get e 4) fi))))
-(put! AT "throw" (fn (e fi) (list (if (dyn? fi (get e 2)) "THROWD" "THROW") (get e 2) (annot (get e 3) fi))))
-(put! AT "gget" (fn (e fi) (list "GGET" (annot (get e 2) fi))))
-(put! AT "gset" (fn (e fi) (list "GSET" (annot (get e 2) fi) (annot (get e 3) fi))))
+(define AT
+  (record-of (list
+    "const" (fn (e fi) (list "K" (get e 2)))
+    "var" (fn (e fi) (list (if (dyn? fi (get e 2)) "DV" "V") (get e 2)))
+    "glob" (fn (e fi) (list "G" (get e 2)))
+    "ext" (fn (e fi) (list "GGET" (list "K" (get e 2))))
+    "if" (fn (e fi) (at-mixed e fi "IF" "IFS" "IFD"))
+    "do" (fn (e fi) (at-from (list (if (st? e) "DO" "DOD")) e 2 fi))
+    "let" at-let
+    "set" (fn (e fi) (list (if (dyn? fi (get e 2)) "SETD" "SET") (get e 2) (annot (get e 3) fi)))
+    "while" (fn (e fi) (at-mixed e fi "WHILE" "WHILES" "WHILED"))
+    "call" at-call
+    "prim" at-prim
+    "fn" (fn (e fi) (list "FN" (get e 2) (slot-flags fi (get e 2) "assigned") (annot (get e 3) fi) (get e 4)))
+    "letvc" (fn (e fi) (list "LETVC" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi)))
+    "forinc" (fn (e fi) (at-from (list "FORINC" (get e 2)) e 3 fi))
+    "fnc" (fn (e fi) (list "FNC" (get e 2) (annot (get e 3) fi) (get e 4) (annot (get e 5) fi)))
+    "dcall" (fn (e fi) (at-from (list "DCALL") e 2 fi))
+    "and" (fn (e fi) (at-mixed e fi "AND" "ANDS" "ANDD"))
+    "or" (fn (e fi) (at-mixed e fi "OR" "ORS" "ORD"))
+    "cell" (fn (e fi) (list (if (dyn? fi (get e 2)) "CELLD" "CELL") (get e 2) (annot (get e 3) fi) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi)))
+    "steal" (fn (e fi) (list (if (dyn? fi (get e 2)) "STEALD" "STEAL") (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi)))
+    "cget" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "get" (get e 2) (list) fi) (list "CGET" (get e 2))))
+    "cset" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "put!" (get e 2) (list (get e 3)) fi) (list "CSET" (get e 2) (annot (get e 3) fi))))
+    "for" (fn (e fi) (let ((out (at-from (list "FOR" (get e 2)) e 3 fi))) (push out (if (get (get fi "assigned") (get e 2)) #t #f)) out))
+    "at" (fn (e fi) (if (st? e) (annot (get e 3) fi) (list "ATL" (annot (get e 2) fi) (annot (get e 3) fi))))
+    "loop" (fn (e fi) (list "WHILED" (annot (get e 2) fi) (annot (get e 3) fi)))
+    "forin" (fn (e fi) (at-from (list "FORIN" (get e 2)) e 3 fi))
+    "letv" (fn (e fi) (list "LETV" (get e 2) (annot (get e 3) fi) (annot (get e 4) fi)))
+    "va" (fn (e fi) (list "VA" (get e 2) (annot (get e 3) fi)))
+    "vaview" (fn (e fi) (at-from (list "VAVIEW" (get e 2) (get e 3)) e 4 fi))
+    "throw*" (fn (e fi) (at-from (list (if (dyn? fi (get e 2)) "THROWSD" "THROWS") (get e 2)) e 3 fi))
+    "esc" (fn (e fi) (list (if (dyn? fi (get e 3)) "ESCD" "ESC") (get e 2) (get e 3) (annot (get e 4) fi)))
+    "throw" (fn (e fi) (list (if (dyn? fi (get e 2)) "THROWD" "THROW") (get e 2) (annot (get e 3) fi)))
+    "gget" (fn (e fi) (list "GGET" (annot (get e 2) fi)))
+    "gset" (fn (e fi) (list "GSET" (annot (get e 2) fi) (annot (get e 3) fi))))))
 
 ; The two-level function record of fi (mix-spec.qc's F- fields); its body is annotated later.
 (define (fn-record fi)

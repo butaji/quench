@@ -22,23 +22,26 @@ pub struct Interpreter {
     pub program: &'static str,
 }
 
+pub(super) const CORE: &str = "qc/interp-core.qc";
+pub const INTERPRETERS: [&Interpreter; 3] = [&QC_INTERP, &LUA_INTERP, &JS_INTERP];
+
 pub const QC_INTERP: Interpreter = Interpreter {
     name: "qc",
-    source: &["qc/interp-core.qc", "qc/qc-interp.qc"],
+    source: &[CORE, "qc/qc-interp.qc"],
     entry: "qi-run",
     program: "qi-run",
 };
 
 pub const LUA_INTERP: Interpreter = Interpreter {
     name: "lua",
-    source: &["qc/interp-core.qc", "qc/lua-interp.qc"],
+    source: &[CORE, "qc/lua-interp.qc"],
     entry: "li-run",
     program: "li-run",
 };
 
 pub const JS_INTERP: Interpreter = Interpreter {
     name: "js",
-    source: &["qc/interp-core.qc", "qc/js-decl-walk.qc", "qc/js-interp.qc"],
+    source: &[CORE, "qc/js-decl-walk.qc", "qc/js-interp.qc"],
     entry: "ji-run",
     program: "ji-run-program",
 };

@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; interp-core.qc: what QuenchCode's and Lua's interpreters share, in mix's subject language. Both
 ; languages run on one VM, so their operations are the same primitives: a local is a cell (a
 ; residual variable once specialized), a global a VM global, a function a closure whose

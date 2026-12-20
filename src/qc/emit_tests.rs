@@ -123,7 +123,7 @@ fn awfy_instructions(name: &str) -> Result<usize, String> {
 laws! {
 
 /// Every QuenchCode source compiles, and no source's prototype has more instructions than its
-/// frozen ceiling (`CEILINGS`): the standard library, qc/ and qc/gen/, the two sources of src/qc,
+/// frozen ceiling (`CEILINGS`): the standard library, qc/ and qc/gen/, the two test fixtures,
 /// and the Lua compiler's residual of each AWFY program.
 #[law]
 fn emit_within_frozen_ceilings() {
@@ -133,8 +133,8 @@ fn emit_within_frozen_ceilings() {
     }
     sources.extend(sources_of("qc"));
     sources.extend(sources_of("qc/gen"));
-    for path in ["src/qc/forms.qc", "src/qc/values.qc"] {
-        sources.push((path.to_string(), std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()));
+    for &(name, text) in crate::qc::native::GUEST_PROGRAMS {
+        sources.push((name.to_string(), text.to_string()));
     }
     let mut remaining: std::collections::BTreeMap<_, _> = CEILINGS.iter().copied().collect();
     assert_eq!(remaining.len(), CEILINGS.len(), "duplicate instruction budget");

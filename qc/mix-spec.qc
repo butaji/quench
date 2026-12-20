@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-spec.qc: the specializer of mix, the offline partial evaluator for QuenchCode (Jones, Gomard
 ; and Sestoft 1993, chapters 4-5). It runs over two-level programs, which mix-bta.qc makes, and is
 ; written in mix's own subject language, so mix specializes it: (mix spec interp) is a compiler
@@ -28,12 +27,10 @@
 (define F-SUBST 6)
 (define F-PURE 7)
 
-(define (tag-set names)
-  (let ((t (table)) (i 1))
-    (while (<= i (len names))
-      (put! t (get names i) #t)
-      (set! i (+ i 1)))
-    t))
+(define (tag-set names) (tags-from names 1 (table)))
+(define (tags-from names i tags)
+  (if (> i (len names)) tags
+      (tags-from names (+ i 1) (assoc tags (get names i) #t))))
 
 (define STATIC-TAGS (tag-set '("K" "V" "G" "IF" "LET" "DO" "SET" "WHILE" "CALL" "P1" "P2" "P3" "PN" "AND" "OR")))
 
@@ -219,14 +216,7 @@
 (define (primn op args)
   (cond ((= op "list") args)
         ((= op "table") (table))
-        (else (concat-all args))))
-
-(define (concat-all args)
-  (let ((s "") (i 1))
-    (while (<= i (len args))
-      (set! s (.. s (get args i)))
-      (set! i (+ i 1)))
-    s))
+        (else (concat-values args 1 ""))))
 
 (define (sv-list e i env st)
   (let ((out (table)) (k 1))

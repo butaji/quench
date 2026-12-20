@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-re.qc: Lean adapter so qc/js-fast-rt.qc reuses qc/es-re.qc's RegExp engine (zero duplication).
 
 (define ES-UNDEF nil)
@@ -48,9 +47,7 @@
         (else (get o (jf-re-key k)))))
 (define (es-obj-set-with o k v strict?) (if (es-tbl? o) (rawset o (jf-re-key k) v)) v)
 (define (es-fn-call f this args)
-  (let ((l (if (jf-tbl? args) (jf-arr-len args) 0)) (tmp (table)) (i 0))
-    (while (< i l) (rawset tmp (+ i 1) (rawget args i)) (set! i (+ i 1)))
-    (call* f this (call* JS-TBL-UNPACK tmp 1 l))))
+  (jf-apply-array f this args (if (jf-tbl? args) (jf-arr-len args) 0)))
 (define (es-fn-wrap-native f name len) f)
 (define (es-define-prop o k d)
   (if (and (es-tbl? o) (not (es-nil? (rawget d "value")))) (rawset o k (rawget d "value"))) o)

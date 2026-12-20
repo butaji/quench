@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-interp.qc: Minimal ECMA-262 interpreter (Stage 2) over qc/interp-core.qc and qc/es-rt.qc.
 ; All AST-walking SDO functions are listed in STRUCTURAL so `mix` unfolds the AST completely
 ; while leaving `es-*` runtime globals residual.
