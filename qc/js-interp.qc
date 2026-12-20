@@ -19,7 +19,7 @@
     "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
-    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-ref" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
+    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
     ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
@@ -215,19 +215,26 @@
       #f
       (es-in key obj)))
 
-; A reference is the matching environment node, or nil for a global.
+; Lexical references are binding nodes. Object references carry the
+; receiver and strictness of the use site. A global has no node.
 ; Walk object and lexical bindings in their original order. A lexical
 ; declaration between two with statements hides the outer object even
 ; when the inner object lacks the property or excludes it.
 (define (ji-resolve-ref env name)
+  (ji-resolve-from env name #f))
+
+; Only sloppy code creates with/eval object scopes. A strict closure
+; inside one crosses its strict marker before reaching the object.
+(define (ji-resolve-from env name strict)
   (if env
       (let ((key (get env 1)) (obj (get env 2)))
         (cond ((= key name) env)
-              ((and (= key JI-EVARS) (not (= (rawget obj name) nil))) env)
+              ((and (= key JI-EVARS) (not (= (rawget obj name) nil))) (list key obj strict))
               ((and (= key JI-WITH) (ji-has-prop obj name)
                     (let ((skip (es-obj-get obj (es-well-known-sym "unscopables"))))
-                      (not (and (es-object-or-fn? skip) (es-to-bool (es-obj-get skip name)))))) env)
-              (else (ji-resolve-ref (get env 3) name))))
+                      (not (and (es-object-or-fn? skip) (es-to-bool (es-obj-get skip name))))))
+               (list key obj strict))
+              (else (ji-resolve-from (get env 3) name (or strict (= key JI-STRICT))))))
       nil))
 
 ; Eval declarations belong to this activation, regardless of intervening
@@ -249,6 +256,19 @@
         (else
          (let ((pk (es-to-prim k "string")))
            (if (es-sym? pk) pk (es-to-str pk))))))
+
+; Preserve literal names through specialization. Only computed property
+; expressions can run guest code. Numeric names still need ToPropertyKey.
+(define (ji-property-name raw computed env)
+  (cond ((= computed 1) (ji-prop-key (ji-expr raw env)))
+        ((= (kind raw) "string") raw)
+        (else (ji-prop-key raw))))
+
+; The receiver and optional-chain check precede evaluation of a key.
+(define (ji-read-member obj member env)
+  (if (= (get member 4) 1)
+      (ji-member-get obj (ji-expr (get member 3) env) 1 env)
+      (ji-member-get obj (get member 3) 0 env)))
 
 (define (ji-priv-key? key is-computed)
   (and (= is-computed 0)
@@ -401,13 +421,14 @@
                    (list (get (get d 2) 2) #f acc))
                   (else acc)))))))
 
-; Each entry owns fresh cells, even when a class shadows an outer name.
+; Lexical references are (name cell outer [mode ...]). A missing mode
+; means mutable. The write rule belongs to the binding, so resolving a
+; shadowing name never needs a second walk for its attributes.
 (define (ji-bind-layout layout outer)
   (if (not layout) outer
       (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer)))
         (let ((c (cell JI-TDZ name #t)))
-          (let ((next (list name c env)))
-            (if (get layout 2) (list (.. "%js-const:" name) c next) next))))))
+          (if (get layout 2) (list name c env "const") (list name c env))))))
 
 (define (ji-hoist-lex-inner stmts i env)
   (ji-bind-layout (ji-lex-names-stmts stmts i nil) env))
@@ -1016,17 +1037,17 @@
                                    (let ((loc (get sp 2)) (imp (get sp 3)))
                                      (if (= imp "*")
                                          (let ((c (cell dep-ns loc #t)))
-                                           (self self (+ j 1) (list (.. "%js-const:" loc) c (list loc c e))))
+                                           (self self (+ j 1) (list loc c e "const")))
                                          (let ((dc (if (and dep cache)
                                                        (ji-mod-resolve-cell dep imp cache (table))
                                                        (let ((lname (if (and dep-exp (not (es-nil? (rawget dep-exp imp)))) (rawget dep-exp imp) imp)))
                                                          (if dep-env (ic-lookup dep-env lname) nil)))))
                                            (if dc
-                                               (self self (+ j 1) (list (.. "%js-const:" loc) dc (list loc dc e)))
+                                               (self self (+ j 1) (list loc dc e "const"))
                                                (if dep
                                                    (let ((v (es-obj-get dep-ns imp)))
                                                      (let ((c (cell v loc #t)))
-                                                       (self self (+ j 1) (list (.. "%js-const:" loc) c (list loc c e)))))
+                                                       (self self (+ j 1) (list loc c e "const"))))
                                                    (self self (+ j 1) e)))))))))))
                        (ji-mod-bind-imports stmts (+ i 1) ns (loop loop 1 env) base-path cache defer?))))))
               ((or (= tag "ExportFrom") (= tag "ExportAll"))
@@ -2331,7 +2352,7 @@
   (if (> i (len props))
       (if rest (ji-init-pat rest (ji-obj-rest obj excluded) env))
       (let ((p (get props i)))
-        (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2)))))
+        (let ((key (ji-property-name (get p 2) (get p 4) env)))
           (ji-init-pat (get p 3) (es-obj-get obj key) env)
           (ji-init-obj-pat props (+ i 1) rest obj env (ji-exclude-key rest excluded key))))))
 
@@ -2356,7 +2377,7 @@
   (if (> i (len props))
       (if rest (ji-assign-pat rest (ji-obj-rest obj excluded) env))
       (let ((p (get props i)))
-        (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2))))
+        (let ((key (ji-property-name (get p 2) (get p 4) env))
               (tgt (get p 3)))
           (let ((id (cond ((= (kind tgt) "string") tgt)
                           ((and (= (kind tgt) "table") (= (get tgt 1) "DefaultPat") (= (kind (get tgt 2)) "string")) (get tgt 2))
@@ -2393,7 +2414,7 @@
                ES-UNDEF))
           ((= tag "Ident")
            (let ((name (get e 2)))
-             (ji-read-ref (ji-resolve-ref env name) name env)))
+             (ji-read-ref (ji-resolve-ref env name) name)))
           ((= tag "Unary") (ji-unary (get e 2) (get e 3) env))
           ((= tag "Binary")
            (let ((op (get e 2)) (lhs (get e 3)) (rhs (get e 4)))
@@ -2421,7 +2442,7 @@
          (let ((name (get e 2)))
            (if name
                (let ((c (cell ES-UNDEF name #t)))
-                 (let ((f (ji-make-func e (list (.. "%js-ro:" name) c (list name c env))))) (cell-set! c f) f))
+                 (let ((f (ji-make-func e (list name c env "named-function")))) (cell-set! c f) f))
                (ji-make-func e env))))
         (else (ji-expr-3 tag e env))))
 
@@ -2551,8 +2572,7 @@
                      (es-obj-get-recv obj key (if tc (cell-get tc) ES-UNDEF)))))
                (let ((obj (ji-expr target env)))
                  (if (and (= (get e 5) 1) (es-nullish? obj)) (ji-chain-short env))
-                 (let ((key (if (= (get e 4) 1) (ji-expr (get e 3) env) (get e 3))))
-                   (ji-member-get obj key (get e 4) env))))))
+                 (ji-read-member obj e env)))))
         ((= tag "Seq") (ji-seq (get e 2) 1 env ES-UNDEF))
         (else (es-throw-syntax-error (.. "unsupported expr " tag)))))
 
@@ -2573,7 +2593,7 @@
          (if (= (get arg 1) "Ident")
              (let ((name (get arg 2)))
                (let ((ref (ji-resolve-ref env name)))
-                 (if ref (es-typeof (ji-read-ref ref name env)) (es-typeof-global name))))
+                 (if ref (es-typeof (ji-read-ref ref name)) (es-typeof-global name))))
              (es-typeof (ji-expr arg env))))
         ((= op "delete")
          (cond ((= (get arg 1) "Chain")
@@ -2623,15 +2643,15 @@
 ; Deletion or redefinition severs the reverse link, even if a later write
 ; recreates a property with the same key.
 (define (ji-sync-args-map ref nv)
-  (let ((o (get ref 4)))
-    (if o
-        (let ((k (get ref 5)) (rev (rawget o JI-ARGS-MAP)))
+  (if (= (get ref 4) "mapped")
+      (let ((o (get ref 5)) (k (get ref 6)))
+        (let ((rev (rawget o JI-ARGS-MAP)))
           (if (and rev (= (rawget rev k) (get ref 2)))
               (let ((d (rawget (es-ensure-descs o) k)))
                 (if (and d (not (= (rawget d "writable") #f)))
                     (do (rawset o k nv) (rawset d "value" nv)))))))))
 
-(define (ji-read-ref ref name env)
+(define (ji-read-ref ref name)
   (cond ((not ref)
          (let ((lex (rawget ES-R "lex")))
            (if (and lex (not (es-nil? (rawget lex name))))
@@ -2645,21 +2665,17 @@
                  (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
                  v))))
         ((and (= (get ref 1) JI-WITH) (not (ji-has-prop (get ref 2) name)))
-         (if (ic-has? env JI-STRICT) (es-throw-ref-error (.. name " is not defined")) ES-UNDEF))
+         (if (get ref 3) (es-throw-ref-error (.. name " is not defined")) ES-UNDEF))
         (else (es-obj-get (get ref 2) name))))
 
 (define (ji-assign-cell ref name nv env)
-  (let ((c (get ref 2)))
-    (if (= (cell-get c) JI-TDZ)
-        (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
-        (let ((cc (ic-lookup env (.. "%js-const:" name))))
-          (if (and cc (= c cc))
-              (es-throw-type-error "Assignment to constant variable.")
-              (let ((ro (ic-lookup env (.. "%js-ro:" name))))
-                (if (and ro (= c ro))
-                    (if (ic-has? env JI-STRICT)
-                        (es-throw-type-error "Assignment to constant variable."))
-                    (do (cell-set! c nv) (ji-sync-args-map ref nv)))))))))
+  (let ((c (get ref 2)) (mode (get ref 4)))
+    (cond ((= (cell-get c) JI-TDZ)
+           (es-throw-ref-error (.. "Cannot access '" name "' before initialization")))
+          ((= mode "const") (es-throw-type-error "Assignment to constant variable."))
+          ((= mode "named-function")
+           (if (ic-has? env JI-STRICT) (es-throw-type-error "Assignment to constant variable.")))
+          (else (cell-set! c nv) (ji-sync-args-map ref nv)))))
 
 (define (ji-assign-name name nv env)
   (ji-put-ref (ji-resolve-ref env name) name nv env))
@@ -2698,7 +2714,7 @@
   (if (> i (len props))
       (if rest (ji-assign-target rest (ji-obj-rest obj excluded) env))
       (let ((p (get props i)))
-        (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2)))) (init (get p 5)) (raw-t (get p 3)))
+        (let ((key (ji-property-name (get p 2) (get p 4) env)) (init (get p 5)) (raw-t (get p 3)))
           (let ((is-def (and (= (kind raw-t) "table") (= (get raw-t 1) "DefaultTarget"))))
             (let ((inner-t (if is-def (get raw-t 2) raw-t))
                   (eff-init (if is-def (get raw-t 3) init)))
@@ -2734,7 +2750,7 @@
              (ji-set-global name rv)))
         ((= (get ref 1) name) (ji-assign-cell ref name rv env))
         (else
-         (let ((obj (get ref 2)) (strict (ic-has? env JI-STRICT)))
+         (let ((obj (get ref 2)) (strict (get ref 3)))
            (if (and (= (get ref 1) JI-WITH) (not (ji-has-prop obj name)) strict)
                (es-throw-ref-error (.. name " is not defined"))
                (es-obj-set-with obj name rv strict)))))
@@ -2750,13 +2766,13 @@
                         (ji-set-fn-name rv val-expr name)
                         (ji-put-ref ref name rv env)))
                      ((ji-logical-op? op)
-                      (let ((old (ji-read-ref ref name env)))
+                      (let ((old (ji-read-ref ref name)))
                         (if (ji-logical-keep? op old) old
                             (let ((rv (ji-expr val-expr env)))
                               (ji-set-fn-name rv val-expr name)
                               (ji-put-ref ref name rv env)))))
                      (else
-                      (let ((nv (es-assign-op op (ji-read-ref ref name env) (ji-expr val-expr env))))
+                      (let ((nv (es-assign-op op (ji-read-ref ref name) (ji-expr val-expr env))))
                         (ji-put-ref ref name nv env)))))))
           ((= ttag "Member")
            (let ((tn (get target 2)))
@@ -2796,7 +2812,7 @@
     (cond ((= ttag "Ident")
            (let ((name (get target 2)))
              (let ((ref (ji-resolve-ref env name)))
-               (let ((old (ji-to-numeric (ji-read-ref ref name env))))
+               (let ((old (ji-to-numeric (ji-read-ref ref name))))
                  (let ((nv (ji-update-val op old)))
                    (ji-put-ref ref name nv env)
                    (if (= prefix 1) nv old))))))
@@ -3084,7 +3100,7 @@
                  (let ((obj (ji-expr (get m 2) cenv)))
                    (if (and (= (get m 5) 1) (es-nullish? obj))
                        (do (rawset box "short" #t) (throw ck nil)))
-                   (let ((f (ji-member-get obj (if (= (get m 4) 1) (ji-expr (get m 3) cenv) (get m 3)) (get m 4) cenv)))
+                   (let ((f (ji-read-member obj m cenv)))
                      (rawset box "f" f) (rawset box "obj" obj)))))))
            (let ((f (if (rawget box "short") ES-UNDEF (rawget box "f"))))
              (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
@@ -3094,13 +3110,13 @@
            (let ((obj (if is-super (ji-super-base env) (ji-expr target env)))
                  (this-val (if is-super (let ((tc (ic-lookup env JI-THIS))) (if tc (cell-get tc) (es-global))) nil)))
              (if (and (= (get callee 5) 1) (es-nullish? obj)) (ji-chain-short env))
-             (let ((f (ji-member-get obj (if (= (get callee 4) 1) (ji-expr (get callee 3) env) (get callee 3)) (get callee 4) env)))
+             (let ((f (ji-read-member obj callee env)))
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env))))))
         (else
          (let ((is-id (= (get callee 1) "Ident")))
            (let ((ref (if is-id (ji-resolve-ref env (get callee 2)) nil)))
-             (let ((f (if is-id (ji-read-ref ref (get callee 2) env) (ji-expr callee env))))
+             (let ((f (if is-id (ji-read-ref ref (get callee 2)) (ji-expr callee env))))
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                (let ((a (ji-args args 1 (es-arr-new) env)))
                  (if (and (js-direct-call? callee is-opt "eval") (rawequal f (rawget (es-global) ES-EVAL-KEY)))
@@ -3270,7 +3286,7 @@
           (let ((next (if mapped
                           (let ((key (es-to-str i)))
                             (rawset rev key pc)
-                            (list p pc env owner key))
+                            (list p pc env "mapped" owner key))
                           (list p pc env))))
             (ji-simple-params (get slots 3) args next owner rev))))))
 
@@ -4003,7 +4019,7 @@
           (se (list JI-STRICT #t env))
           (cc (cell JI-TDZ (if name name "") #t)))
       (let ((cenv (list JI-PRIV-MAP pc se)))
-        (let ((ctor-cenv (if name (list (.. "%js-const:" name) cc (list name cc cenv)) cenv)))
+        (let ((ctor-cenv (if name (list name cc cenv "const") cenv)))
           (let ((super-cls (if super-expr (ji-expr super-expr ctor-cenv) nil))
                 (cname (if name name (if def-name def-name ""))))
             (if (and super-expr (not (es-null? super-cls)) (not (ji-is-ctor? super-cls)))
@@ -4059,7 +4075,7 @@
   (if (<= i (len members))
       (let ((m (get members i)))
         (let ((mkind (get m 2)) (is-computed (get m 6))
-              (key (ji-prop-key (if (= (get m 6) 1) (ji-expr (get m 3) env) (get m 3))))
+              (key (ji-property-name (get m 3) is-computed env))
               (val-node (get m 4)) (is-static (= (get m 5) 1)))
           (if (and is-static (= key "prototype"))
               (es-throw-type-error "Classes may not have a static property named 'prototype'"))
@@ -4095,7 +4111,7 @@
       (let ((p (get props i)))
         (if (= (get p 1) "SpreadProp")
             (ji-copy-data-props o (ji-expr (get p 2) env) nil)
-            (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2))))
+            (let ((key (ji-property-name (get p 2) (get p 4) env))
                   (hc (cell o "%js-home" #t)) (pkind (get p 5)))
               (let ((val (ji-expr (get p 3) (list "%js-home" hc env))))
                 (if (and (es-tbl? val) (or (= pkind "get") (= pkind "set") (and (= pkind "method") (not (= (get (get p 3) 5) 1)))))
