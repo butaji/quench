@@ -63,8 +63,13 @@ impl<'gc, T: HeapObj> Clone for Gc<'gc, T> {
 impl<'gc, T: HeapObj> Copy for Gc<'gc, T> {}
 
 impl<'gc, T: HeapObj> Gc<'gc, T> {
+    /// Creates a typed handle from a raw value.
+    ///
+    /// # Safety
+    /// If `v` has `T::TAG`, it must be a live `T` owned by the VM that issued `gc` and remain
+    /// live while the returned handle is used.
     #[inline(always)]
-    pub fn from_value(v: Value, _gc: NoGc<'gc>) -> Option<Self> {
+    pub unsafe fn from_value(v: Value, _gc: NoGc<'gc>) -> Option<Self> {
         if v.is(T::TAG) {
             Some(Gc { ptr: v.as_ptr::<T>(), _gc: PhantomData })
         } else {
@@ -72,19 +77,25 @@ impl<'gc, T: HeapObj> Gc<'gc, T> {
         }
     }
     #[inline(always)]
-    pub fn as_ref(self, _gc: NoGc<'gc>) -> &'gc T {
+    /// Dereferences this handle.
+    ///
+    /// # Safety
+    /// `gc` must have been issued by the VM that owns this live object. No collection may have
+    /// reclaimed the object since this handle was created.
+    pub unsafe fn as_ref(self, _gc: NoGc<'gc>) -> &'gc T {
         // SAFETY: tag verified at construction and `NoGc<'gc>` prevents collection during `'gc`.
         unsafe { &*self.ptr }
-    }
-    #[inline(always)]
-    pub fn value(self) -> Value {
-        Value::ptr(T::TAG, self.ptr)
     }
 }
 
 impl<'gc> Gc<'gc, Str> {
     #[inline(always)]
-    pub fn bytes(self, _gc: NoGc<'gc>) -> &'gc [u8] {
+    /// Reads the bytes of this live string.
+    ///
+    /// # Safety
+    /// `gc` must have been issued by the VM that owns this string. No collection may have
+    /// reclaimed the string since this handle was created.
+    pub unsafe fn bytes(self, _gc: NoGc<'gc>) -> &'gc [u8] {
         // SAFETY: tag verified at construction and `NoGc<'gc>` prevents collection during `'gc`.
         unsafe { Str::bytes(self.ptr) }
     }
@@ -105,8 +116,12 @@ pub enum TypedValue<'gc> {
 
 impl Value {
     /// Decodes `self` once under `gc`, producing typed handles whose lifetimes cannot cross GC.
+    ///
+    /// # Safety
+    /// Every heap pointer in `self` must point to a live object of the tag's type, owned by the VM
+    /// that issued `gc`.
     #[inline(always)]
-    pub fn typed<'gc>(self, _gc: NoGc<'gc>) -> TypedValue<'gc> {
+    pub(crate) unsafe fn typed<'gc>(self, _gc: NoGc<'gc>) -> TypedValue<'gc> {
         match self.tag() {
             t if t < TAG_MIN => TypedValue::Float(self.as_float()),
             TAG_INT => TypedValue::Int(self.as_int()),
@@ -141,9 +156,15 @@ impl<'r, T: HeapObj> Copy for Rooted<'r, T> {}
 
 impl<'r, T: HeapObj> Rooted<'r, T> {
     /// Roots a tag-checked `Value` in `roots` for `'r`.
+    ///
+    /// # Safety
+    /// If `v` has `T::TAG`, it must be a live `T` owned by `vm`. `roots` must belong to that same
+    /// VM and remain active for the returned handle's lifetime.
     #[inline(always)]
-    pub fn from_value(roots: &'r mut crate::vm::Roots, vm: &mut Vm, v: Value) -> Option<Self> {
+    pub unsafe fn from_value(roots: &'r mut crate::vm::Roots, vm: &mut Vm, v: Value) -> Option<Self> {
         if v.is(T::TAG) {
+            // SAFETY: this function's contract requires `v` to belong to `vm`, and Roots checks
+            // that `vm` owns the active scope.
             roots.push(vm, v);
             Some(Rooted { ptr: v.as_ptr::<T>(), _root: PhantomData })
         } else {
@@ -151,11 +172,11 @@ impl<'r, T: HeapObj> Rooted<'r, T> {
         }
     }
     #[inline(always)]
-    pub fn value(self) -> Value {
-        Value::ptr(T::TAG, self.ptr)
-    }
-    #[inline(always)]
-    pub fn as_gc<'gc>(self, _gc: NoGc<'gc>) -> Gc<'gc, T> {
+    /// Borrows this rooted object without a collection guard.
+    ///
+    /// # Safety
+    /// `gc` must have been issued by the VM that owns this object.
+    pub unsafe fn as_gc<'gc>(self, _gc: NoGc<'gc>) -> Gc<'gc, T> {
         Gc { ptr: self.ptr, _gc: PhantomData }
     }
 }
@@ -171,18 +192,23 @@ mod tests {
         let s = vm.string(b"hello");
         let t = vm.table();
         let gc = vm.no_gc();
-        assert!(matches!(Value::NIL.typed(gc), TypedValue::Nil));
-        assert!(matches!(Value::TRUE.typed(gc), TypedValue::Bool(true)));
-        assert!(matches!(Value::FALSE.typed(gc), TypedValue::Bool(false)));
-        assert!(matches!(Value::int(42).typed(gc), TypedValue::Int(42)));
-        assert!(matches!(Value::float(2.5).typed(gc), TypedValue::Float(2.5)));
-        assert!(matches!(Value::block(7).typed(gc), TypedValue::Block(7)));
-        match s.typed(gc) {
-            TypedValue::Str(h) => assert_eq!(h.bytes(gc), b"hello"),
+        // SAFETY: all immediates are valid and the heap values were allocated by `vm` above.
+        assert!(matches!(unsafe { Value::NIL.typed(gc) }, TypedValue::Nil));
+        assert!(matches!(unsafe { Value::TRUE.typed(gc) }, TypedValue::Bool(true)));
+        assert!(matches!(unsafe { Value::FALSE.typed(gc) }, TypedValue::Bool(false)));
+        assert!(matches!(unsafe { Value::int(42).typed(gc) }, TypedValue::Int(42)));
+        assert!(matches!(unsafe { Value::float(2.5).typed(gc) }, TypedValue::Float(2.5)));
+        assert!(matches!(unsafe { Value::block(7).typed(gc) }, TypedValue::Block(7)));
+        match unsafe { s.typed(gc) } {
+            TypedValue::Str(h) => {
+                // SAFETY: `s` is a live string allocated by `vm`.
+                assert_eq!(unsafe { h.bytes(gc) }, b"hello")
+            }
             _ => panic!("expected Str"),
         }
-        assert!(matches!(t.typed(gc), TypedValue::Table(_)));
-        assert!(Gc::<Table>::from_value(s, gc).is_none());
+        assert!(matches!(unsafe { t.typed(gc) }, TypedValue::Table(_)));
+        // SAFETY: `s` is a live string owned by `vm`.
+        assert!(unsafe { Gc::<Table>::from_value(s, gc) }.is_none());
     }
 
     #[test]
@@ -190,10 +216,15 @@ mod tests {
         let mut vm = Vm::new();
         let raw = vm.string(b"survivor");
         vm.rooted(|vm, roots| {
-            let h = Rooted::<Str>::from_value(roots, vm, raw).expect("Str");
+            // SAFETY: `raw` belongs to `vm` and `roots` is its active scope.
+            let h = unsafe { Rooted::<Str>::from_value(roots, vm, raw) }.expect("Str");
             vm.collect();
             let gc = vm.no_gc();
-            assert_eq!(h.as_gc(gc).bytes(gc), b"survivor");
+            // SAFETY: `h` is rooted by the active scope of `vm`.
+            let h = unsafe { h.as_gc(gc) };
+            // SAFETY: `h` still points to the same live rooted string.
+            assert_eq!(unsafe { h.bytes(gc) }, b"survivor");
         });
     }
+
 }

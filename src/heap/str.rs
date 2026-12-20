@@ -7,14 +7,14 @@ use super::arena::Arena;
 
 #[repr(C)]
 pub struct Str {
-    pub marked: bool,
+    pub(crate) marked: bool,
     /// Never collected: a shape key or a name the VM holds (`Names`).
-    pub fixed: bool,
-    pub hash: u32,
-    pub len: u32,
+    pub(crate) fixed: bool,
+    pub(crate) hash: u32,
+    pub(crate) len: u32,
     /// The symbol of these bytes in the Block store of the string's VM (`Vm::blocks`), once a
     /// Block took them as one; `NO_SYM` before. A store never drops or renumbers a symbol.
-    pub sym: u32,
+    pub(crate) sym: u32,
 }
 
 /// `Str::sym` before the string is a Block symbol.

@@ -188,9 +188,12 @@ fn main() {
     let n: i64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1000);
     let mut vm = Vm::new();
     let p = build(&mut vm, args.get(1).map_or("loop", String::as_str));
-    let f = vm.load(p);
-    if let Err(e) = vm.call(f, &[Value::int(n)]) {
-        eprintln!("error: {}", String::from_utf8_lossy(&vm.print_value(e)));
+    // SAFETY: the example builds its prototype and arguments from this VM.
+    let f = unsafe { vm.load_unchecked(p) };
+    // SAFETY: `f` and the integer argument are live values owned by this VM.
+    if let Err(e) = unsafe { vm.call_unchecked(f, &[Value::int(n)]) } {
+        // SAFETY: `e` is the error Value returned by this VM.
+        eprintln!("error: {}", String::from_utf8_lossy(&unsafe { vm.print_value_unchecked(e) }));
         std::process::exit(1);
     }
     // The heap's teardown is not part of any operation's cost.

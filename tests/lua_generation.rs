@@ -11,8 +11,10 @@ fn vm() -> Vm {
 
 fn run(vm: &mut Vm, source: &str) -> i64 {
     let proto = load::compile(vm, source.as_bytes(), "=generated").expect("compile Lua source");
-    let chunk = vm.load(Box::new(proto));
-    let values = vm.call(chunk, &[]).expect("run generated Lua chunk");
+    // SAFETY: compilation built the prototype's constants in this VM, and it is loaded immediately.
+    let chunk = unsafe { vm.load_unchecked(Box::new(proto)) };
+    // SAFETY: the function was just loaded by this VM and is supplied directly to its call.
+    let values = unsafe { vm.call_unchecked(chunk, &[]) }.expect("run generated Lua chunk");
     assert_eq!(values.len(), 1);
     values[0].as_int()
 }
@@ -54,12 +56,14 @@ fn nontrivial_generated_program_runs_after_other_generations() {
 fn compile_errors_do_not_poison_later_generations() {
     let mut vm = vm();
     let error = load::compile(&mut vm, b"break", "=bad-chunk").expect_err("reject break outside loop");
-    assert!(!vm.print_value(error).is_empty());
+    // SAFETY: the compiler error belongs to this VM and is formatted immediately.
+    assert!(!unsafe { vm.print_value_unchecked(error) }.is_empty());
     assert_eq!(run(&mut vm, "local x = 8; return x * x"), 64);
 
     let error =
         load::compile(&mut vm, b"local x <const> = 1; x = 2", "=bad-const").expect_err("reject const assignment");
-    assert!(!vm.print_value(error).is_empty());
+    // SAFETY: the compiler error belongs to this VM and is formatted immediately.
+    assert!(!unsafe { vm.print_value_unchecked(error) }.is_empty());
     assert_eq!(run(&mut vm, "return 5 + 6"), 11);
 }
 

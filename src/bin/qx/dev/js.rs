@@ -3,9 +3,10 @@
 
 use std::time::Instant;
 
+use super::{call, TrustedVmRaw};
 use ql::js;
 use ql::qc::mix::project::JS_INTERP;
-use ql::qc::mix::{call, vm_with_mix};
+use ql::qc::mix::vm_with_mix;
 
 fn log_timing(label: &str, times: &[Instant]) {
     if std::env::var_os("QUENCH_TIMING").is_some() {

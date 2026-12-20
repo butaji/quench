@@ -177,6 +177,14 @@ fn generating_extension_from_spec(vm: &mut Vm, r: &mut Roots, spec_src: &str, an
     Ok(r.push(vm, g))
 }
 
+/// Builds a generating extension from a raw annotation Value.
+///
+/// # Safety
+/// `ann` must be a live Value owned by `vm`; `r` must be an active root scope opened by `vm`.
+pub unsafe fn generating_extension_unchecked(vm: &mut Vm, r: &mut Roots, ann: Value, prefix: &str) -> Result<Value, String> {
+    generating_extension_from_spec(vm, r, &sources(SPEC)?, ann, prefix)
+}
+
 /// P1 uses the same interpreter entry and division as the generated compiler.
 /// The caller must root the result if it survives another call into the VM.
 pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<Value, String> {
@@ -186,7 +194,17 @@ pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<V
 }
 
 /// A generating extension (or cogen) run on one static value: its residual program, rooted in `r`.
-pub fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
+pub(crate) fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
+    // SAFETY: internal callers pass a compiler and static Value from this VM and its active scope.
+    unsafe { generate_unchecked(vm, r, f, sval, prefix) }
+}
+
+/// Runs a raw generating extension on a raw static Value.
+///
+/// # Safety
+/// `f` and `sval` must be live Values owned by `vm`; `r` must be an active root scope opened by
+/// `vm`.
+pub unsafe fn generate_unchecked(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
     let svals = list(vm, &[sval]);
     let prefix = vm.string(prefix.as_bytes());
     let residual = boot::generate(vm, f, &[svals, prefix])?;
@@ -195,7 +213,16 @@ pub fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str)
 
 /// A generated compiler (or cogen) with its tuples raised (qc/mix-arity.qc), rooted in `r`: the
 /// form the projections hand out.
-pub fn raised(vm: &mut Vm, r: &mut Roots, residual: Value) -> Result<Value, String> {
+pub(crate) fn raised(vm: &mut Vm, r: &mut Roots, residual: Value) -> Result<Value, String> {
+    // SAFETY: internal callers pass a residual from this VM and its active root scope.
+    unsafe { raised_unchecked(vm, r, residual) }
+}
+
+/// Raises a raw residual program Value into tuple form.
+///
+/// # Safety
+/// `residual` must be a live Value owned by `vm`; `r` must be an active root scope opened by `vm`.
+pub unsafe fn raised_unchecked(vm: &mut Vm, r: &mut Roots, residual: Value) -> Result<Value, String> {
     let raised = call(vm, "arity-raise", &[residual])?;
     Ok(r.push(vm, raised))
 }

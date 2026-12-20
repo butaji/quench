@@ -52,9 +52,11 @@ fn clif_handlers_run() {
     let js_srcs = ql::js::sources().expect("js sources");
     ql::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
     let ast = ql::js::source(&mut vm, "1 + 2 * 3;", "clif.js").expect("parse");
-    let res = vm.with_roots(&[ast], |vm| {
-        ql::qc::mix::call(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers")
-    });
+    // SAFETY: `ast` was created by `vm` and remains live throughout the call.
+    let res = unsafe { vm.with_roots_unchecked(&[ast], |vm| {
+        ql::qc::mix::call_unchecked(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast])
+            .expect("run js on clif handlers")
+    }) };
     assert_eq!(res, Value::int(7));
     // The compiling thread may still be reading the code of this VM's functions: it must finish
     // before the VM (and its code) is dropped.

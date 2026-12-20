@@ -85,9 +85,8 @@
   (let ((slot (get e 2)))
     (if (written? fi slot) (force (get e 3) fi))
     (let ((i (an (get e 3) fi dl)))
-      (if (and (not (get (get fi "bounded") slot)) (bounded-arg? (get e 3) fi))
-          (do (put! (get fi "bounded") slot #t)
-              (set! CHANGED #t)))
+      (put! (get fi "initializers") slot (get e 3))
+      (if (bounded-arg? (get e 3) fi) (mark (get fi "bounded") slot))
       (raise fi slot i "bound" (get e 3) fi)
       (put! (get fi "dlv") slot dl)
       (let ((b (an (get e 4) fi dl)))
@@ -96,7 +95,7 @@
 (define (an-set e fi dl)
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
-    (if (not (get (get fi "assigned") slot)) (do (put! (get fi "assigned") slot #t) (set! CHANGED #t)))
+    (mark (get fi "assigned") slot)
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))) (if x "bound" "control") (if x (get e 3) (list "var" slot)) fi)
     (dyn? fi slot)))
 
@@ -490,15 +489,35 @@
   (if (not (get (holders fi k) slot))
       (do (put! (holders fi k) slot #t) (set! CHANGED #t))))
 
-; Operations whose result holds their operands: a cell put in one is carried with it. (What a
-; get takes out of a structure is its own value: a cell read from an environment is static
-; exactly when the environment is.)
+; A constructor carries its operands. A lookup can carry any cell or escape
+; from its container unless its exact field is known.
 (define CARRIERS (tag-set '("list" "assoc" "conj" "copy" "list*")))
+
+; Follow only immutable lexical aliases and projections of literal lists.
+; Initializers can refer only to earlier bindings. Unknown indices, calls and
+; writes keep the conservative whole-container rule.
+(define (field-source e fi)
+  (cond ((= (get e 1) "var")
+         (let ((slot (get e 2)))
+           (let ((init (get (get fi "initializers") slot)))
+             (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
+                 (field-source init fi) e))))
+        ((get-chain? e)
+         (let ((base (field-source (get e 3) fi)) (key (get e 4)))
+           (if (and (= (get base 1) "prim") (= (get base 2) "list")
+                    (= (get key 1) "const") (= (kind (get key 2)) "int")
+                    (> (get key 2) 0) (<= (get key 2) (- (len base) 2)))
+               (field-source (get base (+ (get key 2) 2)) fi)
+               e)))
+        (else e)))
 
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
   (let ((t (get e 1)))
     (cond ((= t "var") (get (holders fi k) (get e 2)))
+          ((get-chain? e)
+           (let ((field (field-source e fi)))
+             (holds? (if (= field e) (get e 3) field) fi k)))
           ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
           ((or (= t "if") (= t "and") (= t "or")) (holds-from? e 3 fi k))
           ((= t "do") (holds? (get e (len e)) fi k))
@@ -508,11 +527,9 @@
           (else #f))))
 
 (define (holds-from? e i fi k)
-  (let ((c #f))
-    (while (<= i (len e))
-      (if (and (pair? (get e i)) (holds? (get e i) fi k)) (set! c #t))
-      (set! i (+ i 1)))
-    c))
+  (and (<= i (len e))
+       (or (and (pair? (get e i)) (holds? (get e i) fi k))
+           (holds-from? e (+ i 1) fi k))))
 
 ; A memoized callee is emitted as a separate function with its own lexical
 ; scope. A cell or escape from the caller must cross that boundary as a
@@ -537,14 +554,14 @@
           ((and (= t "call") (get SITE e)) (mark (get SITE e) "res-boxed")))))
 
 (define (box-from e i fi k)
-  (while (<= i (len e))
-    (lifted-kind (get e i) fi k)
-    (set! i (+ i 1))))
+  (if (<= i (len e))
+      (do (lifted-kind (get e i) fi k)
+          (box-from e (+ i 1) fi k))))
 
 (define (lifted-from e i fi)
-  (while (<= i (len e))
-    (lifted (get e i) fi)
-    (set! i (+ i 1))))
+  (if (<= i (len e))
+      (do (lifted (get e i) fi)
+          (lifted-from e (+ i 1) fi))))
 
 (define (mark-holds fi dest slot e)
   (if (holds? e fi "cell") (mark-holder dest slot "cell"))
@@ -765,11 +782,8 @@
         (else (writes-from? e 2))))
 
 (define (writes-from? e i)
-  (let ((w #f))
-    (while (and (not w) (<= i (len e)))
-      (set! w (writes? (get e i)))
-      (set! i (+ i 1)))
-    w))
+  (and (<= i (len e))
+       (or (writes? (get e i)) (writes-from? e (+ i 1)))))
 
 ; Purity as a greatest fixpoint: every function starts pure; a write makes it impure.
 (define (purity names)

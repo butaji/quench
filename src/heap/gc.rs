@@ -40,14 +40,31 @@ unsafe fn is_marked(v: Value) -> bool {
 }
 
 impl Marker {
-    pub fn new(gray: Vec<Value>, funs: Vec<*const Fun>, weak: Vec<*const Table>) -> Self {
+    pub(crate) fn new(gray: Vec<Value>, funs: Vec<*const Fun>, weak: Vec<*const Table>) -> Self {
         Marker { gray, funs, weak }
+    }
+    /// Builds a marker from raw GC worklists.
+    ///
+    /// # Safety
+    /// Every `Value`, `Fun`, and `Table` pointer must be live with valid mark bits for the full
+    /// duration of any call to `drain`.
+    pub unsafe fn new_unchecked(gray: Vec<Value>, funs: Vec<*const Fun>, weak: Vec<*const Table>) -> Self {
+        Self::new(gray, funs, weak)
     }
     pub fn into_parts(self) -> (Vec<Value>, Vec<*const Fun>, Vec<*const Table>) {
         (self.gray, self.funs, self.weak)
     }
     #[inline]
-    pub fn value(&mut self, v: Value) {
+    pub(crate) fn value(&mut self, v: Value) {
+        // SAFETY: all in-crate callers pass live Values from the heap being marked.
+        unsafe { self.value_unchecked(v) }
+    }
+    /// Adds a raw Value to this marker and marks it immediately.
+    ///
+    /// # Safety
+    /// Every heap pointer in `v` must point to a live object of the matching tag with a valid mark
+    /// bit. It must remain live until `drain` completes.
+    pub unsafe fn value_unchecked(&mut self, v: Value) {
         // SAFETY: a value's heap reference is a live object of its tag's kind.
         unsafe {
             match v.tag() {
@@ -66,8 +83,17 @@ impl Marker {
             self.gray.push(v);
         }
     }
-    pub fn values(&mut self, vs: &[Value]) {
-        vs.iter().for_each(|&v| self.value(v));
+    pub(crate) fn values(&mut self, vs: &[Value]) {
+        // SAFETY: in-crate roots and table contents are live in the active heap.
+        unsafe { self.values_unchecked(vs) }
+    }
+    /// Adds raw Values to this marker.
+    ///
+    /// # Safety
+    /// Every heap pointer in `vs` must point to a live object of the matching tag with a valid
+    /// mark bit, and remain live until `drain` completes.
+    pub unsafe fn values_unchecked(&mut self, vs: &[Value]) {
+        vs.iter().for_each(|&v| unsafe { self.value_unchecked(v) });
     }
     /// Marks upvalue `u` and the value it refers to.
     ///

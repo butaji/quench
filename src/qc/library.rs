@@ -58,7 +58,7 @@ fn native_fn(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 /// The library's own natives, for the image's imports.
-pub const ENTRIES: &[(&str, NativeFn)] = &[("lib%enter", enter), (NATIVE_FN, native_fn)];
+pub(crate) const ENTRIES: &[(&str, NativeFn)] = &[("lib%enter", enter), (NATIVE_FN, native_fn)];
 
 /// A definition exported by a file: its name, the file's index and its position in the file's
 /// exports.

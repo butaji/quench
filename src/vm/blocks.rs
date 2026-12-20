@@ -42,7 +42,7 @@ impl Vm {
 
     /// `b[k]` of the Block `b`: nil past its items.
     #[inline(always)]
-    pub extern "rust-preserve-none" fn block_get(&mut self, b: Value, k: Value) -> Value {
+    pub(crate) extern "rust-preserve-none" fn block_get(&mut self, b: Value, k: Value) -> Value {
         if let Some(id) = b.record_id() { return self.record_get(id, k); }
         let i = k.as_int().wrapping_sub(FIRST) as usize;
         match self.blocks.items(b.payload() as u32).get(i).filter(|_| k.is_int()).copied() {
@@ -51,18 +51,37 @@ impl Vm {
         }
     }
 
+    /// Reads an item from a raw QuenchCode Block Value.
+    ///
+    /// # Safety
+    /// `b` must be a live `TAG_BLOCK` node or scratch record stored in this VM. The returned Value
+    /// belongs to this VM and must be rooted before a collection if retained.
+    pub unsafe extern "rust-preserve-none" fn block_get_unchecked(&mut self, b: Value, k: Value) -> Value {
+        // SAFETY: forwarded from this function's caller.
+        self.block_get(b, k)
+    }
+
     /// `#b` of the Block `b`.
     #[inline]
-    pub fn block_len(&self, b: Value) -> usize {
+    pub(crate) fn block_len(&self, b: Value) -> usize {
         if let Some(id) = b.record_id() { return self.host.records.as_ref().unwrap().len(id); }
         self.blocks.items(b.payload() as u32).len()
+    }
+
+    /// Gets the length of a raw QuenchCode Block Value.
+    ///
+    /// # Safety
+    /// `b` must be a live `TAG_BLOCK` node or scratch record stored in this VM.
+    pub unsafe fn block_len_unchecked(&self, b: Value) -> usize {
+        // SAFETY: forwarded from this function's caller.
+        self.block_len(b)
     }
 
     /// `b[k] = v` of the Block `b`. Past its last item, `v` (nil is nothing) is appended as a residual
     /// item, as `code` makes one (`residual::form`): how residual forms are built. Nil past the
     /// items is already there, as in a list; Err when `b` has no item `k` for another value or `v`
     /// is not source data.
-    pub fn block_put(&mut self, b: Value, k: Value, v: Value) -> Result<(), Value> {
+    pub(crate) fn block_put(&mut self, b: Value, k: Value, v: Value) -> Result<(), Value> {
         if let Some(id) = b.record_id() { return self.record_put(id, k, v); }
         let i = k.as_int().wrapping_sub(FIRST) as usize;
         if k.is_int() && i == self.block_len(b) {
@@ -86,6 +105,16 @@ impl Vm {
             Some(Ref::NIL) if k.is_int() && i >= self.block_len(b) => Ok(()),
             _ => Err(self.error_msg("block item out of range or not source data")),
         }
+    }
+
+    /// Stores a raw Value as an item of a raw QuenchCode Block Value.
+    ///
+    /// # Safety
+    /// `b` must be a live `TAG_BLOCK` node or scratch record stored in this VM. Any heap pointer in
+    /// `k` and `v` must be live and owned by this VM.
+    pub unsafe fn block_put_unchecked(&mut self, b: Value, k: Value, v: Value) -> Result<(), Value> {
+        // SAFETY: forwarded from this function's caller.
+        self.block_put(b, k, v)
     }
 
     /// The `Ref` of source datum `v`: a number, a string, a boolean, nil or a Block.

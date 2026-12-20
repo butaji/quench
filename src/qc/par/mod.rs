@@ -27,12 +27,30 @@ use worker::Code;
 pub const NAME: &str = "par-map";
 
 /// `(par-map f xs)`.
-pub fn par_map(vm: &mut Vm, a: &[Value]) -> Res {
+pub(crate) fn par_map(vm: &mut Vm, a: &[Value]) -> Res {
+    // SAFETY: in-crate callback callers pass active native arguments from `vm`.
+    unsafe { par_map_unchecked(vm, a) }
+}
+
+/// Runs the parallel map primitive over raw native arguments.
+///
+/// # Safety
+/// Every heap pointer in `a` must be live and owned by `vm`.
+pub unsafe fn par_map_unchecked(vm: &mut Vm, a: &[Value]) -> Res {
     map_on(vm, arg(a, 0), arg(a, 1), workers())
 }
 
 /// `(par-map f xs)` on up to `n` workers.
-pub fn map_on(vm: &mut Vm, f: Value, xs: Value, n: usize) -> Res {
+pub(crate) fn map_on(vm: &mut Vm, f: Value, xs: Value, n: usize) -> Res {
+    // SAFETY: in-crate callers pass live Values owned by `vm`.
+    unsafe { map_on_unchecked(vm, f, xs, n) }
+}
+
+/// Maps a raw function Value over a raw list Value.
+///
+/// # Safety
+/// `f`, `xs`, and every heap Value reachable from them must be live and owned by `vm`.
+pub unsafe fn map_on_unchecked(vm: &mut Vm, f: Value, xs: Value, n: usize) -> Res {
     let items = vm.items(xs);
     let n = n.min(items.len());
     if n <= 1 || pool::in_worker() {

@@ -33,7 +33,17 @@ pub struct Ci {
 }
 
 impl Ci {
-    pub fn base_level(ci: *mut Ci, stack: *mut Value) {
+    pub(crate) fn base_level(ci: *mut Ci, stack: *mut Value) {
+        // SAFETY: the VM reserves the first frame and stack before initializing it.
+        unsafe { Self::base_level_unchecked(ci, stack) }
+    }
+
+    /// Initializes the base-level frame at raw VM pointers.
+    ///
+    /// # Safety
+    /// `ci` must point to writable frame storage and `stack` to the start of its live reserved
+    /// stack for the entire VM lifetime.
+    pub unsafe fn base_level_unchecked(ci: *mut Ci, stack: *mut Value) {
         // SAFETY: the first frame of the reservation.
         unsafe { ci.write(Ci { base: stack, pc: std::ptr::null(), ret: stack, want: MULTI, nvar: 0 }) }
     }
@@ -41,16 +51,36 @@ impl Ci {
 
 /// The running closure of the frame at `base`.
 #[inline(always)]
-pub fn closure(base: *mut Value) -> *mut Func {
+pub(crate) fn closure(base: *mut Value) -> *mut Func {
+    // SAFETY: internal callers use a live frame base from the current VM.
+    unsafe { closure_unchecked(base) }
+}
+
+/// The running closure of a frame at a raw stack base.
+///
+/// # Safety
+/// `base` must point to the live base slot of a VM frame, with a live function Value immediately
+/// before it.
+pub unsafe fn closure_unchecked(base: *mut Value) -> *mut Func {
     // SAFETY: a Lua frame's closure is just below its base (see the layout).
     unsafe { (*base.sub(1)).as_ptr::<Func>() }
 }
 
 /// The prototype of the frame at `base`.
 #[inline(always)]
-pub fn fun<'a>(base: *mut Value) -> &'a Fun {
-    // SAFETY: a Lua frame's closure is a live Lua function.
-    unsafe { &*(*closure(base)).fun }
+pub(crate) fn fun<'a>(base: *mut Value) -> &'a Fun {
+    // SAFETY: internal callers use a live frame base from the current VM.
+    unsafe { fun_unchecked(base) }
+}
+
+/// The prototype of the frame at a raw stack base.
+///
+/// # Safety
+/// `base` must point to the live base slot of a VM frame, with a live Lua closure immediately
+/// before it. The returned reference cannot outlive that closure.
+pub unsafe fn fun_unchecked<'a>(base: *mut Value) -> &'a Fun {
+    // SAFETY: required by this function's contract.
+    unsafe { &*(*closure_unchecked(base)).fun }
 }
 
 /// Where the dispatch continues: the next cell and the frame base.

@@ -3,6 +3,7 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 
+use super::TrustedVmRaw;
 use ql::lua::load::load;
 use ql::value::Value;
 use ql::vm::Vm;

@@ -36,7 +36,17 @@ pub fn generator(vm: &mut Vm) -> Value {
 
 /// Makes `f`, a generating function of Lua chunks however it was built, the VM's Lua compiler;
 /// registers Lua's `load` over the libraries'.
-pub fn install_generator(vm: &mut Vm, f: Value) {
+pub(crate) fn install_generator(vm: &mut Vm, f: Value) {
+    // SAFETY: internal setup provides a generator built by or loaded into `vm`.
+    unsafe { install_generator_unchecked(vm, f) }
+}
+
+/// Installs a raw generating function for Lua chunks and registers Lua's `load`.
+///
+/// # Safety
+/// `f` must be a live function Value owned by `vm` and remain rooted while installed. Calling it
+/// must only use and return Values owned by the invoking VM.
+pub unsafe fn install_generator_unchecked(vm: &mut Vm, f: Value) {
     vm.set_global(GENERATE, f);
     vm.register_native("load", load_native);
 }
@@ -44,7 +54,17 @@ pub fn install_generator(vm: &mut Vm, f: Value) {
 /// The generating function of the generated Lua compiler whose text is `text`: the natively
 /// compiled one when `text` is the text this binary was built from (`native::GEN_TEXT`), else
 /// `text` compiled by the QuenchCode compiler `qc` and run.
-pub fn generator_of(vm: &mut Vm, qc: Value, text: &str) -> Result<Value, String> {
+pub(crate) fn generator_of(vm: &mut Vm, qc: Value, text: &str) -> Result<Value, String> {
+    // SAFETY: all internal callers pass this VM's rooted QuenchCode compiler.
+    unsafe { generator_of_unchecked(vm, qc, text) }
+}
+
+/// Creates a Lua generating function using a raw QuenchCode compiler Value.
+///
+/// # Safety
+/// `qc` must be a live function Value owned by `vm`; values returned by it must also belong to
+/// `vm` and obey its rooting rules.
+pub unsafe fn generator_of_unchecked(vm: &mut Vm, qc: Value, text: &str) -> Result<Value, String> {
     if text == crate::qc::native::GEN_TEXT {
         return native_generator(vm);
     }

@@ -64,13 +64,35 @@ impl Dep {
 
 impl Vm {
     /// A table-wide dependency on the holder's string keys and metatable.
-    pub fn depend(&mut self, holder: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
-        self.depend_slot(holder, Value::NIL, target, key, generic)
+    #[cfg(test)]
+    pub(crate) fn depend(&mut self, holder: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
+        // SAFETY: in-crate callers pass live Values owned by this VM.
+        unsafe { self.depend_unchecked(holder, target, key, generic) }
+    }
+
+    /// Installs a broad dependency from raw Values.
+    ///
+    /// # Safety
+    /// `holder` and `target` must be live table Values owned by this VM, `key` a live string Value
+    /// owned by this VM, and `generic` any live Value owned by this VM.
+    pub unsafe fn depend_unchecked(&mut self, holder: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
+        unsafe { self.depend_slot_unchecked(holder, Value::NIL, target, key, generic) }
     }
 
     /// Registers a dependency on a particular holder slot when `slot` is a string. Other values
     /// retain the conservative table-wide behavior for compatibility with broad dependencies.
-    pub fn depend_slot(&mut self, holder: Value, slot: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
+    pub(crate) fn depend_slot(&mut self, holder: Value, slot: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
+        // SAFETY: in-crate callers pass live Values owned by this VM.
+        unsafe { self.depend_slot_unchecked(holder, slot, target, key, generic) }
+    }
+
+    /// Installs a slot-specific dependency from raw Values.
+    ///
+    /// # Safety
+    /// `holder` and `target` must be live table Values owned by this VM, `key` a live string Value
+    /// owned by this VM, and `generic` any live Value owned by this VM. A non-nil `slot` must be a
+    /// live string Value owned by this VM.
+    pub unsafe fn depend_slot_unchecked(&mut self, holder: Value, slot: Value, target: Value, key: Value, generic: Value) -> Result<(), Value> {
         if !(holder.is(TAG_TABLE) && target.is(TAG_TABLE) && key.is(TAG_STR)) {
             return Err(self.error_msg("depend!: expected holder table, target table and string key"));
         }

@@ -59,8 +59,10 @@ fn main() {
         Some("field") => field_loop(&mut vm, n),
         _ => sum_loop(&mut vm, n),
     };
-    let f = vm.load(p);
-    let r = vm.call(f, &[]).expect("runs");
+    // SAFETY: `p` and all arguments were built for this VM.
+    let f = unsafe { vm.load_unchecked(p) };
+    // SAFETY: `f` belongs to this VM and has no heap arguments.
+    let r = unsafe { vm.call_unchecked(f, &[]) }.expect("runs");
     println!("{:?}", r[0]);
     let _ = Op::Move;
 }

@@ -2,10 +2,10 @@
 //! it is on disk) compiles `.qc` files, and the Lua compiler is the generated one as it is on disk
 //! (`GEN_PATH`), natively compiled when that text is the one this binary carries.
 
+use super::shown;
 use ql::lua::load;
 use ql::proto::Proto;
 use ql::qc::boot;
-use ql::qc::mix::shown;
 use ql::qc::{mixrt, primitives};
 use ql::value::Value;
 use ql::vm::Vm;
@@ -47,8 +47,10 @@ impl Session {
     pub fn with_lua(text: &str) -> Result<Session, String> {
         let mut s = Session::new()?;
         let qc = s.qc;
-        let f = load::generator_of(&mut s.vm, qc, text)?;
-        load::install_generator(&mut s.vm, f);
+        // SAFETY: `qc` and its result were produced by this session's VM.
+        let f = unsafe { load::generator_of_unchecked(&mut s.vm, qc, text) }?;
+        // SAFETY: `f` is the live Lua generator returned above for this VM.
+        unsafe { load::install_generator_unchecked(&mut s.vm, f) };
         Ok(s)
     }
 
@@ -59,13 +61,15 @@ impl Session {
 
     pub fn compile_qc(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {
         ql::qc::purity::check(name, &String::from_utf8_lossy(src))?;
-        boot::compile(&mut self.vm, self.qc, src, name)
+        // SAFETY: `self.qc` is the compiler rooted in this session's VM.
+        unsafe { boot::compile_unchecked(&mut self.vm, self.qc, src, name) }
     }
 
     /// Check each constituent module under its own source path before concatenation.
     pub fn compile_sources(&mut self, paths: &[&str], name: &str) -> Result<Proto, String> {
         let src = ql::qc::algebra::sources(paths)?;
-        boot::compile(&mut self.vm, self.qc, src.as_bytes(), name)
+        // SAFETY: `self.qc` is the compiler rooted in this session's VM.
+        unsafe { boot::compile_unchecked(&mut self.vm, self.qc, src.as_bytes(), name) }
     }
 
     pub fn compile_lua(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {
@@ -75,7 +79,8 @@ impl Session {
     /// Runs QuenchCode `src`: the chunk's results.
     pub fn run_qc(&mut self, src: &[u8], name: &str) -> Result<Vec<Value>, String> {
         let proto = self.compile_qc(src, name)?;
-        boot::run(&mut self.vm, proto)
+        // SAFETY: the prototype was compiled by this session's VM.
+        unsafe { boot::run_unchecked(&mut self.vm, proto) }
     }
 
     /// `v` as `print` shows it.

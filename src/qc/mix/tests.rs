@@ -73,6 +73,35 @@ fn cell_transfer_across_memoized_call_preserves_identity() {
 }
 
 #[law]
+fn cell_transfer_through_projection_preserves_identity() {
+    let src = r#"
+        (define MEMOIZED '("store"))
+        (define (store c x) (cell-set! c x))
+        (define (select env) (get (get env 2) 1))
+        (define (run x)
+          (let ((c (cell 1 "local" #t)))
+            (let ((env (list "data" (list c))))
+              (store (select env) x)
+              (cell-get c))))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(7)]), "7");
+}
+
+#[law]
+fn cell_transfer_keeps_unrelated_fields_static() {
+    let src = r#"
+        (define (run x)
+          (let ((c (cell 1)))
+            (let ((env (list c (list 5))))
+              (+ x (get (get env 2) 1)))))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(7)]), "12");
+    assert!(!code.contains("(get "), "static field lookup survived: {code}");
+}
+
+#[law]
 fn cell_transfer_lifts_function_result() {
     let src = "(define (run x) (let ((c (cell x))) (let ((f (fn () c))) (let ((out (f))) (cell-set! c 9) (cell-get out)))))";
     let (mut vm, qc) = vm_with_mix().unwrap();

@@ -19,12 +19,12 @@ pub struct Shape {
     keys: *const Vec<*mut Str>,
     len: u32,
     /// The dictionary shape: string keys live in the table's hash part, nothing is cached.
-    pub dict: bool,
+    pub(crate) dict: bool,
     transitions: Vec<(*mut Str, *const Shape)>,
     /// The kind of each slot (`KIND_*`), fixed for life.
-    pub kinds: [u64; MAX_FIELDS],
+    pub(crate) kinds: [u64; MAX_FIELDS],
     /// The kind of every array item (`KIND_NONE` while the tables have none), fixed for life.
-    pub items: u64,
+    pub(crate) items: u64,
     /// The shapes that differ from this one in one kind: a slot's, or the items' (`ITEMS`).
     variants: Vec<(u32, u64, *const Shape)>,
 }
@@ -119,10 +119,10 @@ impl Shape {
 
 /// The arena of shapes: the root (no fields), the dictionary shape and every transition made.
 pub struct Shapes {
-    pub root: *const Shape,
-    pub dict: *const Shape,
+    pub(crate) root: *const Shape,
+    pub(crate) dict: *const Shape,
     /// The receiver shape of strings in inline caches: strings index through their metatable.
-    pub string: *const Shape,
+    pub(crate) string: *const Shape,
     all: Vec<*mut Shape>,
     lists: Vec<*mut Vec<*mut Str>>,
 }
