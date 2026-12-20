@@ -775,6 +775,19 @@ fn js_parameter_and_completion_scopes() {
 }
 
 #[law]
+fn js_named_and_ordinary_jump_targets() {
+    check_js_projections(&[
+        ("let n=0;while(n<3){n++;outer:{break;}n+=10;}n;", "1"),
+        ("let n=0;outer:for(let i=0;i<4;i++){inner:{if(i===1)break outer;if(i===0)break inner;}n++;}n;", "1"),
+        ("let a=[];outer:inner:for(let i=0;i<4;i++){a.push(()=>i);if(i===0)continue inner;if(i===1)continue outer;break outer;}a.map(f=>f()).join(',');", "0,1,2"),
+        ("let a=[];a1:a2:for(let x of [1,2,3]){for(let y of [4,5]){a.push(x+y);if(x===1)continue a1;if(x===2)continue a2;}}a.join(',');", "5,6,7,8"),
+        ("let s='';outer:for(let k in {a:1,b:2}){for(;;){s+=k;continue outer;}}s;", "ab"),
+        ("let n=0;outer:do{n++;if(n<3)continue outer;break;}while(true);n;", "3"),
+        ("let i=0;outer:while(i<3){i++;try{continue outer;}finally{if(i===2)break outer;}}i;", "2"),
+    ]);
+}
+
+#[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
         ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
