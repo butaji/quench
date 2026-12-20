@@ -9,7 +9,6 @@
 (define (es-obj? v) (and (es-tbl? v) (not (jf-null? v))))
 (define (es-js-fn? v) (es-raw-fn? v))
 (define (es-object-or-fn? v) (or (es-obj? v) (es-raw-fn? v)))
-(define (es-nan? v) (and (es-num? v) (not (= v v))))
 (define (es-to-bool v) (jf-to-bool v))
 (define (es-to-num v) (jf-to-num v))
 (define (es-to-str v) (jf-to-str v))

@@ -6,7 +6,6 @@ use super::shown;
 use ql::lua::load;
 use ql::proto::Proto;
 use ql::qc::boot;
-use ql::qc::{mixrt, primitives};
 use ql::value::Value;
 use ql::vm::Vm;
 
@@ -17,11 +16,6 @@ pub use ql::root;
 /// The generated Lua compiler's text as it is on disk now.
 pub fn lua_source_on_disk() -> Result<String, String> {
     ql::qc::algebra::source(GEN_PATH)
-}
-
-/// The QuenchCode compiler as the seed is on disk now, pinned for the session.
-fn qc_compiler(vm: &mut Vm) -> Result<Value, String> {
-    boot::pinned_compiler_of(vm, &ql::qc::algebra::source(boot::SEED_PATH)?)
 }
 
 /// Whether `file` is Lua source (anything else is QuenchCode).
@@ -36,10 +30,7 @@ pub struct Session {
 
 impl Session {
     pub fn new() -> Result<Session, String> {
-        let mut vm = Vm::new();
-        primitives::register(&mut vm);
-        mixrt::register(&mut vm);
-        let qc = qc_compiler(&mut vm)?;
+        let (vm, qc) = boot::startup()?;
         Ok(Session { vm, qc })
     }
 
@@ -81,6 +72,12 @@ impl Session {
         let proto = self.compile_qc(src, name)?;
         // SAFETY: the prototype was compiled by this session's VM.
         unsafe { boot::run_unchecked(&mut self.vm, proto) }
+    }
+
+    /// Run a QuenchCode file using this session's compiler.
+    pub fn run_qc_script(&mut self, args: &[&[u8]]) -> Result<(), String> {
+        // SAFETY: `qc` was produced by this session's VM in `boot::startup`.
+        unsafe { boot::run_script(&mut self.vm, self.qc, args) }
     }
 
     /// `v` as `print` shows it.

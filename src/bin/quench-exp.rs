@@ -2,9 +2,8 @@
 //! with `arg[0]` the script and `arg[1..]` its arguments. A Lua error prints to stderr and
 //! exits with status 1.
 //!
-//! This binary is also the bootstrap of `qx build`: run as `quench-exp --image OUT SOURCE...` it
-//! builds the startup heap with the Lua compiler of the QuenchCode `SOURCE`s and writes it to OUT
-//! as `.qdata`; an executable that carries such an image starts from it (`image::adopt`).
+//! QX supplies the installed VM and AOT handlers in the executable's image.
+//! The script extension selects the JS, QC or default Lua heap.
 //!
 //! The C `main` is the entry: Rust's runtime start (argument capture, the standard descriptors'
 //! check) is skipped; the one effect of it a run relies on, SIGPIPE ignored, is kept.
@@ -15,8 +14,8 @@ use std::ffi::{CStr, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 
 use ql::Vm;
-use ql::image::{self, alloc::ImageAlloc};
-use ql::lua::load::{install, run_script, startup};
+use ql::image::{self, Language, alloc::ImageAlloc};
+use ql::lua::load::{install, run_script};
 
 #[global_allocator]
 static ALLOC: ImageAlloc = ImageAlloc::new();
@@ -61,24 +60,16 @@ fn run(image: Option<&'static mut Vm>, args: &[&[u8]]) -> Result<(), String> {
     r
 }
 
-/// `--image OUT SOURCE...`: the image of the startup with the Lua compiler of `SOURCE`s, to OUT.
-fn build_image(args: &[&[u8]]) -> Result<(), String> {
-    let path = |a: &&[u8]| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(a));
-    let (out, sources) = args.split_first().ok_or("usage: quench-exp --image OUT SOURCE...")?;
-    let read = |p: &&[u8]| std::fs::read_to_string(path(p)).map_err(|e| format!("{}: {e}", path(p).display()));
-    let text = sources.iter().map(read).collect::<Result<String, String>>()?;
-    ql::qc::disk::adopt()?;
-    #[cfg(feature = "clif")]
-    {
-        // The handlers first, at the address OUT maps them: the heap's cells hold them.
-        let code = ops_sources().and_then(|s| clif_image(&s, image::layout::QCODE_BASE))?.1;
-        let at = format!("{}{}", path(out).display(), image::layout::CODE_SUFFIX);
-        std::fs::write(&at, code).map_err(|e| format!("{at}: {e}"))?;
-    }
-    let qdata = image::snapshot::build(&ALLOC, || startup(&text))?;
-    std::fs::write(path(out), qdata).map_err(|e| format!("{}: {e}", path(out).display()))
+fn run_js(vm: &mut Vm, args: &[&[u8]]) -> Result<(), String> {
+    let [file] = args else { return Err("usage: quench [--no-jit] script.js".into()) };
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(file));
+    let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ast = ql::js::source(vm, &src, &path.to_string_lossy())?;
+    // SAFETY: the AST was just parsed into this VM.
+    let result = unsafe { ql::js::run_fast_ast(vm, ast) };
+    vm.flush();
+    result
 }
-
 
 /// `run [--clif | --clif-image] script.lua args...`: `--clif` first compiles the op Blocks in
 /// `qc/ops/*.qc` with Cranelift, in memory, and runs on those handlers; `--clif-image` emits them as
@@ -97,22 +88,13 @@ fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
     if let Some(mode) = mode {
         let flag = String::from_utf8_lossy(args.remove(0)).into_owned();
         let start = std::time::Instant::now();
-        match ops_sources().and_then(|s| mode(&s)) {
+        match ql::qc::algebra::handler_sources().and_then(|s| mode(&s)) {
             Ok(done) if std::env::var_os("QX_TIMING").is_some() => eprintln!("{done} in {:.1} ms", start.elapsed().as_secs_f64() * 1e3),
             Ok(_) => {}
             Err(e) => std::process::exit(fail(&format!("{flag}: {e}"))),
         }
     }
     args
-}
-
-/// The op Blocks' sources on disk (`QX_OPS` names the directory), in name order.
-#[cfg(feature = "clif")]
-fn ops_sources() -> Result<Vec<Vec<u8>>, String> {
-    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| ql::root().join("qc/ops").display().to_string());
-    let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
-    paths.sort();
-    paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect()
 }
 
 #[cfg(feature = "clif")]
@@ -158,20 +140,30 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     let args: Vec<&[u8]> = (1..argc as usize).map(arg).collect();
     let (jit, args) = jit_flag(args);
     // First, so that every allocation comes from the image's arena when there is one.
-    let image = image::adopt(&ALLOC, jit);
-    #[cfg(feature = "clif")]
-    let args = dev_run(args);
+    let language = args.first().map_or(Language::Lua, |path| Language::script(std::path::Path::new(std::ffi::OsStr::from_bytes(path))));
+    let image = image::adopt(&ALLOC, language, jit);
     // SAFETY: setting a signal's disposition.
     unsafe { signal(SIGPIPE, SIG_IGN) };
-    let r = match args.split_first() {
-        Some((flag, rest)) if *flag == image::IMAGE_FLAG.as_bytes() => build_image(rest),
-        _ => {
-            // Without an image the interpreter's own handlers run; hot functions become regions.
+    let r = match image {
+        Some(_) if args.first() == Some(&b"--image".as_slice()) => Err("usage: quench [--no-jit] script".into()),
+        Some((vm, compiler)) => match language {
+            Language::Js => run_js(vm, &args),
+            Language::Lua => run(Some(vm), &args),
+            Language::Qc => {
+                // SAFETY: QX pinned this compiler in this image's VM.
+                let result = unsafe { ql::qc::boot::run_script(vm, compiler, &args) };
+                vm.flush();
+                result
+            }
+        },
+        None => {
             #[cfg(feature = "clif")]
-            if jit && image.is_none() {
+            let args = dev_run(args);
+            #[cfg(feature = "clif")]
+            if jit {
                 ql::vm::clif::tier_native();
             }
-            run(image, &args)
+            run(None, &args)
         }
     };
     r.map_or_else(|e| fail(&e), |()| SUCCESS)

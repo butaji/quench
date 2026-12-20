@@ -32,14 +32,21 @@ pub fn system_thread() {
     SYSTEM.set(true);
 }
 
-pub struct ImageAlloc {
+pub struct ImageAlloc<A = System> {
+    fallback: A,
     /// The arena served from; null: the system allocator.
     arena: AtomicPtr<Arena>,
 }
 
 impl ImageAlloc {
     pub const fn new() -> ImageAlloc {
-        ImageAlloc { arena: AtomicPtr::new(std::ptr::null_mut()) }
+        Self::with_fallback(System)
+    }
+}
+
+impl<A> ImageAlloc<A> {
+    pub const fn with_fallback(fallback: A) -> Self {
+        Self { fallback, arena: AtomicPtr::new(std::ptr::null_mut()) }
     }
 
     /// Serves later allocations from `arena` (null: from the system). Blocks of the image range
@@ -69,19 +76,19 @@ impl Default for ImageAlloc {
 
 // SAFETY: arena blocks are aligned, in the mapped range and handed out once; blocks of the image
 // range never reach `System`.
-unsafe impl GlobalAlloc for ImageAlloc {
+unsafe impl<A: GlobalAlloc> GlobalAlloc for ImageAlloc<A> {
     #[inline]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let (p, _) = self.arena_block(l);
         // SAFETY: the caller's layout, forwarded.
-        if p.is_null() { unsafe { System.alloc(l) } } else { p }
+        if p.is_null() { unsafe { self.fallback.alloc(l) } } else { p }
     }
 
     #[inline]
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         match self.arena_block(l) {
             // SAFETY: as in `alloc`.
-            (p, _) if p.is_null() => unsafe { System.alloc_zeroed(l) },
+            (p, _) if p.is_null() => unsafe { self.fallback.alloc_zeroed(l) },
             // SAFETY: a recycled block of at least `l.size()` bytes; a bumped one is fresh zero pages.
             (p, true) => unsafe { p.write_bytes(0, l.size()); p },
             (p, false) => p,
@@ -92,7 +99,7 @@ unsafe impl GlobalAlloc for ImageAlloc {
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         if !in_image(p) {
             // SAFETY: a block of the system allocator with its layout.
-            return unsafe { System.dealloc(p, l) };
+            return unsafe { self.fallback.dealloc(p, l) };
         }
         let a = self.arena.load(Ordering::Relaxed);
         if !a.is_null() && !SYSTEM.get() {
@@ -104,7 +111,7 @@ unsafe impl GlobalAlloc for ImageAlloc {
     unsafe fn realloc(&self, p: *mut u8, l: Layout, size: usize) -> *mut u8 {
         if !in_image(p) {
             // SAFETY: a block of the system allocator with its layout.
-            return unsafe { System.realloc(p, l, size) };
+            return unsafe { self.fallback.realloc(p, l, size) };
         }
         if Arena::fits(l, size) {
             return p;

@@ -73,7 +73,6 @@
 (define (es-null? v) (rawequal v ES-NULL))
 (define (es-nullish? v) (or (rawequal v ES-UNDEF) (rawequal v ES-NULL)))
 (define (es-int? v) (= (kind v) "int"))
-(define (es-nan? v) (and (es-num? v) (not (= v v))))
 
 (define (es-sym? v) (and (es-tbl? v) (rawequal (rawget v ES-TAG-KEY) ES-KIND-SYM)))
 (define (es-bigint? v) (and (es-tbl? v) (rawequal (rawget v ES-TAG-KEY) ES-KIND-BIGINT)))
