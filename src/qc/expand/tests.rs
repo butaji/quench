@@ -85,8 +85,8 @@ fn pure_match_desugars_and_preserves_calls() {
     let out = lowered(m);
     assert!(out.contains("(let ((__m0 x))") && out.contains("(= (kind __m0) \"table\")") && out.contains("(= (get __m0 1) \"Add\")") && out.contains("(let ((a (get __m0 2)) (b (get __m0 3))) (+ a b))"), "{out}");
     let path = "qc/t.qc";
-    assert!(crate::qc::purity::check(path, m).is_ok());
-    assert!(crate::qc::purity::check(path, &out).is_ok());
+    assert!(crate::qc::mutations::check(path, m).is_ok());
+    assert!(crate::qc::mutations::check(path, &out).is_ok());
     assert_eq!(lowered("(match pat arg env)"), "(match pat arg env) ");
 }
 
@@ -110,9 +110,9 @@ fn fractal_pure_sugar_lowers_and_optimizes() {
 
     let combo = "(-> (record \"k\" 1) (match ((Tag a) a) (_ (let ((x 2)) (when x x)))))";
     let path = "qc/s.qc";
-    assert!(crate::qc::purity::check(path, combo).is_ok());
+    assert!(crate::qc::mutations::check(path, combo).is_ok());
     let out = lowered(combo);
-    assert!(crate::qc::purity::check(path, &out).is_ok());
+    assert!(crate::qc::mutations::check(path, &out).is_ok());
 }
 
 /// `each`, `let*`, multi-body `match`, `else`, `(or ...)`, and nested structural patterns lower

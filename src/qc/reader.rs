@@ -13,6 +13,10 @@ use crate::block::{Blocks, Head, Ref};
 
 /// Bytes that end an atom.
 const DELIMITERS: &[u8] = b"()';\"`,";
+
+pub(crate) fn is_atom_byte(b: u8) -> bool {
+    !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)
+}
 /// The prefixes that wrap the next form, longest first: their text and the form's head.
 const PREFIXES: &[(&[u8], Head)] = &[(b"'", Head::Quote), (b"`", Head::Quasiquote), (b",@", Head::UnquoteSplicing), (b",", Head::Unquote)];
 
@@ -184,7 +188,7 @@ impl Reader<'_, '_> {
 
     fn atom(&mut self) -> Result<Ref, String> {
         let start = self.pos;
-        while self.peek().is_some_and(|b| !b.is_ascii_whitespace() && !DELIMITERS.contains(&b)) {
+        while self.peek().is_some_and(is_atom_byte) {
             self.pos += 1;
         }
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
