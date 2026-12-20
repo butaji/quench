@@ -427,6 +427,17 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
 }
 
 #[law]
+fn js_eval_bindings_belong_to_each_activation() {
+    check_js_projections(&[
+        ("function* g(n){eval('var x=n');yield ()=>x;yield ++x;} let a=g(2),b=g(8),f=a.next().value,h=b.next().value; a.next(); f()+':'+h()+':'+typeof x;", "3:8:undefined"),
+        ("let f=n=>{eval('var x=n');return ()=>++x;};let a=f(1),b=f(5);a()+':'+b()+':'+a()+':'+typeof x;", "2:6:3:undefined"),
+        ("let r=0;async function f(n){eval('var x=n');r=x;} f(7); r+':'+typeof x;", "7:undefined"),
+        ("function* g(){'use strict';eval('var x=3');yield typeof x;} g().next().value;", "undefined"),
+        ("function f(n=eval('var x=4; x')){return n+x;} f();", "8"),
+    ]);
+}
+
+#[law]
 fn js_eval_scope_scan() {
     let mut vm = js_vm();
     for (src, expected) in [

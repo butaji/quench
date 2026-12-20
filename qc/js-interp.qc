@@ -22,7 +22,7 @@
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
-    ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
+    ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-needs-eval?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -116,6 +116,7 @@
   ("ji-has-use-strict?" S S)
   ("ji-hoist-lex-inner" S S S)
   ("ji-param-layout" S S S S)
+  ("ji-needs-eval?" S S)
   ("ji-param-eval-env" S S S)
   ("ji-lex-names-pat" S S S)
   ("ji-lex-names-arr" S S S S S)
@@ -3202,12 +3203,15 @@
 (define (ji-arguments-env layout ac outer)
   (list "arguments" ac (list JI-PARAMS (get layout 1) outer)))
 
-(define (ji-eval-env env)
-  (let ((evb (es-obj-new)))
-    (list JI-EVARS evb env)))
+; Direct eval can introduce names in parameter initializers or the body.
+; Scan syntax once per function, allocate the binding object once per call.
+(define (ji-needs-eval? params body)
+  (or (js-uses-ident? params "eval" #t) (js-uses-ident? body "eval" #t)))
 
-(define (ji-param-eval-env is-strict layout env)
-  (if (and (get layout 2) (not is-strict)) (ji-eval-env env) env))
+(define (ji-param-eval-env is-strict has-eval env)
+  (if (and has-eval (not is-strict))
+      (let ((evb (es-obj-new))) (list JI-EVARS evb env))
+      env))
 
 (define (ji-copy-args-elems o args i n)
   (if (< i n)
@@ -3306,9 +3310,9 @@
 
 (define (ji-fn name params body env)
   (let ((layout (ji-param-layout params 1 nil #f))
+        (has-eval (ji-needs-eval? params body))
         (is-strict (ji-fn-strict? body env)) (self-box (table)) (fenv (ji-fn-env body env))
-        (saved-g (if ES-R (rawget ES-R "global") nil))
-        (has-eval (and (js-uses-ident? body "eval" #t) (not is-strict))))
+        (saved-g (if ES-R (rawget ES-R "global") nil)))
     (let ((f (ji-fn-finish
                (fn (raw-this args)
                  (ji-with-global saved-g (fn ()
@@ -3316,18 +3320,18 @@
                      (let ((this-val (ji-eff-this is-strict raw-this)) (aobj (ji-make-args args is-strict (rawget self-box "f"))))
                        (let ((tc (cell this-val JI-THIS #t)) (ac (cell aobj "arguments" #t))
                              (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
-                         (let ((base (ji-param-eval-env is-strict layout (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-THIS tc fenv))))))
-                           (let ((run-env (if (and has-eval (not (get layout 2))) (ji-eval-env base) base)))
-                             (let ((env2 (ji-call-params params args layout is-strict run-env aobj)))
-                               (ic-body body
-                                 (if (and (get layout 2) (not (ic-has? (get layout 1) "arguments")))
-                                     (let ((bac (cell (cell-get ac) "arguments" #t))) (list "arguments" bac env2))
-                                     env2))))))))))))
+                         (let ((base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-THIS tc fenv))))))
+                           (let ((env2 (ji-call-params params args layout is-strict base aobj)))
+                             (ic-body body
+                               (if (and (get layout 2) (not (ic-has? (get layout 1) "arguments")))
+                                   (let ((bac (cell (cell-get ac) "arguments" #t))) (list "arguments" bac env2))
+                                   env2)))))))))))
                name params is-strict #f)))
       (rawset self-box "f" f) f)))
 
 (define (ji-async-fn name params body env)
   (let ((layout (ji-param-layout params 1 nil #f))
+        (has-eval (ji-needs-eval? params body))
         (is-strict (ji-fn-strict? body env)) (fenv (ji-fn-env body env)))
     (ji-set-fn-proto
       (ji-fn-finish
@@ -3336,7 +3340,7 @@
             (let-values ((ok res) (pcall (fn ()
               (let ((tc (cell this-val JI-THIS #t)) (aobj (ji-make-args args is-strict nil)))
                 (let ((ac (cell aobj "arguments" #t))
-                      (base (ji-param-eval-env is-strict layout (ji-arguments-env layout ac (list JI-THIS tc fenv)))))
+                      (base (ji-param-eval-env is-strict has-eval (ji-arguments-env layout ac (list JI-THIS tc fenv)))))
                   (ic-body body (ji-call-params params args layout is-strict base aobj)))))))
               (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))))
         name params is-strict #t)
@@ -3890,6 +3894,7 @@
 
 (define (ji-make-gen-fn name params body env is-async)
   (let ((layout (ji-param-layout params 1 nil #f))
+        (has-eval (ji-needs-eval? params body))
         (base-proto (ji-gen-base-proto is-async)) (self-box (table))
         (stepped (ji-gen-can-step? body 1 #f))
         (has-using (ji-has-using? body 1))
@@ -3902,7 +3907,7 @@
                          (gc (cell buf JI-GEN #t)) (agc (cell #t JI-ASYNC-GEN #t))
                          (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                      (let ((base-env (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-GEN gc (list JI-THIS tc fenv))))))
-                       (let ((benv (ji-param-eval-env is-strict layout (if is-async (list JI-ASYNC-GEN agc base-env) base-env))))
+                       (let ((benv (ji-param-eval-env is-strict has-eval (if is-async (list JI-ASYNC-GEN agc base-env) base-env))))
                          (let ((body-env (ji-call-params params args layout is-strict benv (cell-get ac))))
                            (let ((fp (es-obj-get (rawget self-box "f") "prototype")))
                              (es-set-proto gen (if (es-object-or-fn? fp) fp base-proto)))
@@ -3923,13 +3928,14 @@
 
 (define (ji-make-arrow params body expr-body env is-async)
   (let ((layout (ji-param-layout params 1 nil #f))
+        (has-eval (ji-needs-eval? params body))
         (saved-g (if ES-R (rawget ES-R "global") nil))
         (aenv (if (= expr-body 1) env (ji-fn-env body env))))
     (let ((f (es-fn-wrap-native
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
-                                (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? aenv JI-STRICT) layout (list JI-PARAMS (get layout 1) aenv)))))
+                                (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? aenv JI-STRICT) has-eval (list JI-PARAMS (get layout 1) aenv)))))
                                   (ji-init-params params 1 args env2)
                                   (if (= expr-body 1) (ji-expr body env2) (ic-body body env2))))))))
                    (if is-async
