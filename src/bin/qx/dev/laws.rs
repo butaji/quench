@@ -24,6 +24,7 @@ pub type RustLaw = (&'static str, fn());
 const MODULES: &[(&str, &[RustLaw])] = &[
     ("mix", ql::qc::mix::tests::LAWS),
     ("jones", ql::qc::mix::lua_cost::LAWS),
+    ("kernel-infer", ql::kernel::tests::LAWS),
     ("algebra", ql::qc::algebra::tests::LAWS),
     ("state", ql::qc::algebra::state_tests::LAWS),
     ("axioms", ql::qc::algebra::axiom_tests::LAWS),

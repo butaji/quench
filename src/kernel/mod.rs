@@ -3,6 +3,7 @@
 //! converted once into a `Term`; `machine` evaluates it with an explicit continuation stack, so no
 //! evaluation recurses on the Rust stack.
 
+pub mod tests;
 mod machine;
 mod ops;
 
