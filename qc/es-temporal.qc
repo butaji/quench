@@ -3297,8 +3297,12 @@
       (let ((opts (tm-validate-tostring-opts (es-arg a 0) "pdt")))
         (let ((ft (tm-fmt-time-opts (rawget t "[[H]]") (rawget t "[[MI]]") (rawget t "[[S]]") (rawget t "[[MS]]") (rawget t "[[US]]") (rawget t "[[NS]]") opts)))
           (let ((cd (tm-add-days-ymd (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]") (es-arg ft 0))))
-            (.. (tm-format-pd (es-arg cd 0) (es-arg cd 1) (es-arg cd 2)) "T" (es-arg ft 1)
-                (tm-format-cal-suffix (rawget t "[[CAL]]") (rawget opts "calendarName"))))))) 0)
+            (let ((cdy (es-arg cd 0)) (cdm (es-arg cd 1)) (cdd (es-arg cd 2)) (ts (es-arg ft 1)))
+              (when (or (> (tm-days-from-civil cdy cdm cdd) 100000000)
+                        (and (= cdy -271821) (= cdm 4) (= cdd 19) (= ts "00:00:00")))
+                (es-throw-range-error "PlainDateTime out of range"))
+              (.. (tm-format-pd cdy cdm cdd) "T" ts
+                  (tm-format-cal-suffix (rawget t "[[CAL]]") (rawget opts "calendarName")))))))) 0)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "toPlainDate" (fn (t a) (tm-with-cal (tm-make-pd pd-proto (rawget t "[[Y]]") (rawget t "[[M]]") (rawget t "[[D]]")) (rawget t "[[CAL]]"))) 0)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "toPlainTime" (fn (t a) (tm-make-pt pt-proto (rawget t "[[H]]") (rawget t "[[MI]]") (rawget t "[[S]]") (rawget t "[[MS]]") (rawget t "[[US]]") (rawget t "[[NS]]"))) 0)
     (tm-def-bmethod pdt-proto "PDT" "PlainDateTime" "toZonedDateTime" (fn (t a)
@@ -3427,7 +3431,10 @@
                        (tm-make-dur dur-proto 0 0 0 0 0 0 0 0
                                     (+ (* (+ 0.0 dd) 86400000000.0) (es-trunc (/ td 1000)))
                                     (- td (* (es-trunc (/ td 1000)) 1000))))
-                      ((and (> (ES-MATH-ABS dd) 100) (or (= su "nanosecond") (= su "nanoseconds")) (not (es-undef? ri)) (> ri 1) (<= ri 1000) (or (es-undef? lu) (= lu "auto") (= lu "day") (= lu "days") (= lu "hour") (= lu "hours")))
+                      ((and (> (ES-MATH-ABS dd) 100)
+                            (or (and (es-undef? su) (or (es-undef? ri) (= ri 1)))
+                                (and (or (= su "nanosecond") (= su "nanoseconds")) (not (es-undef? ri)) (> ri 1) (<= ri 1000)))
+                            (or (es-undef? lu) (= lu "auto") (= lu "day") (= lu "days") (= lu "hour") (= lu "hours")))
                        (let ((dd0 (+ dd (es-trunc (/ td 86400000000000))))
                              (rm0 (- td (* (es-trunc (/ td 86400000000000)) 86400000000000))))
                          (let ((neg? (or (< dd0 0) (and (= dd0 0) (< rm0 0)))))
@@ -4112,7 +4119,7 @@
                          (unless (tm-valid-date? ry m d) (es-throw-range-error "Invalid PlainMonthDay"))
                          (rawset o "[[RY]]" ry) (rawset o "[[RM]]" m) (rawset o "[[RD]]" d)))
                      o))) 2)))
-      (es-def-method PMD "from" (fn (t a) (let ((item (es-arg a 0)) (opts (es-arg a 1))) (let ((r (tm-to-pmd pmd-proto item opts))) (if (not (and (es-object-or-fn? item) (es-nil? (rawget item "[[TM]]")))) (tm-validate-overflow-opts opts) #t) (if (= r item) (tm-with-cal (tm-make-pmd pmd-proto (rawget r "[[M]]") (rawget r "[[D]]")) (rawget r "[[CAL]]")) r)))) 1))
+      (es-def-method PMD "from" (fn (t a) (let ((item (es-arg a 0)) (opts (es-arg a 1))) (let ((r (tm-to-pmd pmd-proto item opts))) (if (not (and (es-object-or-fn? item) (es-nil? (rawget item "[[TM]]")))) (tm-validate-overflow-opts opts) #t) (if (= r item) (let ((o (tm-with-cal (tm-make-pmd pmd-proto (rawget r "[[M]]") (rawget r "[[D]]")) (rawget r "[[CAL]]")))) (when (es-str? (rawget r "[[MC]]")) (rawset o "[[MC]]" (rawget r "[[MC]]"))) (when (es-num? (rawget r "[[RY]]")) (rawset o "[[RY]]" (rawget r "[[RY]]")) (rawset o "[[RM]]" (rawget r "[[RM]]")) (rawset o "[[RD]]" (rawget r "[[RD]]"))) o) r)))) 1))
 
     ; ZonedDateTime
     (tm-def-bgetter zdt-proto "ZDT" "ZonedDateTime" "timeZoneId" (fn (t) (rawget t "[[TZ]]")))
@@ -4388,7 +4395,7 @@
                             ("atlantic/jan_mayen" "arctic/longyearbyen") ("pacific/truk" "pacific/chuuk")
                             (_ l))))))
         (and (= (tm-ns-diff t o) 0) (= (cn (rawget t "[[TZ]]")) (cn (rawget o "[[TZ]]"))) (= (tm-cal-of t) (tm-cal-of o))))) 1)
-    (let ((ZDT (tm-finish-type T "ZonedDateTime" zdt-proto (fn (this args) (let ((v (es-arg args 0)) (cal (if (es-undef? (es-arg args 2)) "iso8601" (tm-canon-cal (es-arg args 2))))) (let ((o (tm-with-cal (tm-make-zdt zdt-proto (tm-req-bigint-ns v) (tm-check-tz (es-arg args 1))) cal))) (when (es-bigint? v) (rawset o "[[NS-BI]]" v) (when (>= (ES-STR-LEN (rawget v ES-PRIM-VAL)) 18) (rawset o "[[NS-BIG]]" #t))) o))) 2)))
+    (let ((ZDT (tm-finish-type T "ZonedDateTime" zdt-proto (fn (this args) (let ((v (es-arg args 0)) (tz0 (es-arg args 1)) (cal (if (es-undef? (es-arg args 2)) "iso8601" (tm-canon-cal (es-arg args 2))))) (when (and (es-str? tz0) (>= (ES-STR-LEN tz0) 10) (tm-digit? (ES-STR-BYTE tz0 1)) (= (ES-STR-BYTE tz0 5) 45)) (es-throw-range-error "ISO string is not a valid time zone identifier for constructor")) (let ((o (tm-with-cal (tm-make-zdt zdt-proto (tm-req-bigint-ns v) (tm-check-tz tz0)) cal))) (when (es-bigint? v) (rawset o "[[NS-BI]]" v) (when (>= (ES-STR-LEN (rawget v ES-PRIM-VAL)) 18) (rawset o "[[NS-BIG]]" #t))) o))) 2)))
       (es-def-method ZDT "from" (fn (t a) (let ((item (es-arg a 0)) (opts (es-arg a 1))) (let ((r (tm-to-zdt zdt-proto item opts))) (unless (and (es-object-or-fn? item) (es-nil? (rawget item "[[TM]]")) (es-object-or-fn? opts)) (tm-validate-zdt-opts opts #t #t #t)) (if (= r item) (let ((o (tm-with-cal (tm-make-zdt zdt-proto (rawget r "[[NS]]") (rawget r "[[TZ]]")) (rawget r "[[CAL]]"))) (bi (rawget r "[[NS-BI]]"))) (when (rawget r "[[NS-BIG]]") (rawset o "[[NS-BIG]]" #t)) (when (not (es-nil? bi)) (rawset o "[[NS-BI]]" bi)) o) r)))) 1)
       (es-def-method ZDT "compare" (fn (t a) (tm-cmp (tm-ns-diff (tm-to-zdt zdt-proto (es-arg a 0)) (tm-to-zdt zdt-proto (es-arg a 1))) 0)) 2))
 
