@@ -408,7 +408,7 @@ fn resolver_tuple_projection_preserves_effects_and_cell_aliases() {
     let (effect_code, effect_fn) = specialize(&mut vm, qc, effects, "run", &[true], &[]);
     assert_eq!(run(&mut vm, effect_fn, &[Value::int(7)]), "12");
     assert!(effect_code.contains("tuple-touch"), "{effect_code}");
-    assert!(effect_code.contains("(get "), "effectful discarded tuple field was erased: {effect_code}");
+    assert!(!effect_code.contains("(get ") && !effect_code.contains("(list "), "{effect_code}");
 
     let alias = r#"
         (define (run x)
@@ -418,6 +418,21 @@ fn resolver_tuple_projection_preserves_effects_and_cell_aliases() {
     let (alias_code, alias_fn) = specialize(&mut vm, qc, alias, "run", &[true], &[]);
     assert_eq!(run(&mut vm, alias_fn, &[Value::int(3)]), "3");
     assert!(!alias_code.contains("(get "), "selected tuple field should be normalized: {alias_code}");
+}
+
+#[law]
+fn resolver_snapshots_immediate_fields_before_later_writes() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = r#"
+        (define (run x)
+          (let ((c (cell x)))
+            (let ((v (get (list (cell-set! c (+ (cell-get c) 1))
+                                (cell-get c)
+                                (cell-set! c (* (cell-get c) 2))) 2)))
+              (+ (* v 10) (cell-get c)))))"#;
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "48", "{code}");
+    assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
 }
 
 #[law]
