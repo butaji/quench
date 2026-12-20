@@ -261,7 +261,7 @@
 
 (define (ji-publish-eval-fn env name f)
   (let ((obj (ji-evars-object env)))
-    (if (and obj (not (= (rawget obj name) nil))) (rawset obj name f))))
+    (if obj (rawset obj name f))))
 
 ; nil marks an absent key in the syntax. JavaScript keys, including
 ; null and undefined, use the realm's ToPropertyKey implementation.
@@ -365,9 +365,11 @@
 
 (define (ji-member-get obj key member env)
   (cond ((ji-priv-key? (get member 4)) (ji-priv-get obj key (ji-private-token member env key)))
-        ((and (= key "caller") (es-fn? obj) (not (rawget obj "[[Strict]]"))
-              (= (rawget obj ES-BOUND-TARGET) nil) (not (rawequal (rawget obj ES-IS-CTOR) #f)))
+        ((and (= key "caller") (es-fn? obj) (rawget obj "[[Legacy]]"))
          (ji-caller obj))
+        ((and (= key "arguments") (es-fn? obj) (rawget obj "[[Legacy]]"))
+         (let ((a (rawget obj "[[ActiveArguments]]")))
+           (if (es-nullish? a) ES-NULL a)))
         (else (es-obj-get obj key))))
 
 ; A directive can establish strictness even without a known script
@@ -476,8 +478,7 @@
   (let ((links (rawget ES-R "call-stack")))
     (let ((caller (if links (rawget links target) nil)))
       (cond ((not caller) ES-NULL)
-            ((rawget caller "[[Strict]]")
-             (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"))
+            ((rawget caller "[[Strict]]") ES-NULL)
             (else caller)))))
 
 (define (ji-with-frame f body)
@@ -1288,7 +1289,7 @@
       st
       (let ((s (get stmts i)))
         (ji-b33-stmts stmts (+ i 1)
-                      (ji-b33-stmt s st (if (= (get s 1) "FuncDecl") b-lex sub-lex) is-fn in-blk)
+                      (ji-b33-stmt s st (if (or (= (get s 1) "FuncDecl") (ji-labeled-function? s)) b-lex sub-lex) is-fn in-blk)
                       b-lex sub-lex is-fn in-blk))))
 
 (define (ji-b33-enter stmts st lex is-fn in-blk)
@@ -1341,10 +1342,13 @@
           (let ((outer (get st 1)) (targets (get st 2)))
             (cond (global (list outer (list offset name targets)))
                   (else
-                   (let ((next (if (and (ji-evars-mode? outer) (not (ji-has-local? outer name)))
-                                   (let ((c (cell ES-UNDEF name #t))) (list name c outer))
-                                   (ji-hoist-var name outer (= scope "function") #f))))
-                     (list next (list offset (ji-b33-target next name) targets))))))))))
+                   (let ((evb (and (ji-evars-mode? outer) (not (ji-has-local? outer name))
+                                   (ji-evars-object outer))))
+                     (if evb
+                         (do (if (= (rawget evb name) nil) (rawset evb name ES-UNDEF))
+                             (list outer (list offset (list "%eval-var" name) targets)))
+                         (let ((next (ji-hoist-var name outer (= scope "function") #f)))
+                           (list next (list offset (ji-b33-target next name) targets))))))))))))
 
 (define (ji-b33-stmt s st lex is-fn in-blk)
   (if (not s)
@@ -1352,7 +1356,7 @@
       (let ((tag (get s 1)))
         (cond ((and (= tag "FuncDecl") in-blk (not (= (get s 5) 1)) (not (= (get s 6) 1)))
                (let ((name (get s 2)))
-                 (if (and name (not (ic-has? lex name)) (not (and is-fn (= name "arguments"))))
+                 (if (and name (not (ic-has? lex name)))
                      (list (get s 7) name st)
                      st)))
               ((= tag "Block")
@@ -1601,9 +1605,13 @@
 ; The target selected during hoisting determines publication. An arrow
 ; inherits arguments, and a script may declare its own arguments binding.
 (define (ji-publish-b33 target env name f)
-  (if (= target name)
-      (ji-set-global name f)
-      (do (cell-set! target f) (ji-publish-eval-fn env name f))))
+  (cond ((= target name)
+         (ji-set-global name f))
+        ((and (= (kind target) "table") (= (get target 1) "%eval-var"))
+         (ji-publish-eval-fn env name f))
+        (else
+         (cell-set! target f)
+         (ji-publish-eval-fn env name f))))
 
 ; A block already instantiated its closure. A bare conditional declaration
 ; creates a private self binding only if hoisting selected a target.
@@ -1745,10 +1753,13 @@
           ((= tag "Switch")
            (ji-switch s env ret cont))
           ((= tag "Labeled")
-           (with-break (fn (k)
+           (let ((v (with-break (fn (k)
              (let ((bc (cell k JI-LABEL #t)) (cc (cell nil JI-LABEL #t)))
                (let ((target (or cbox cc)) (key (.. JI-LABEL (get s 2))))
-                 (ji-stmt (get s 3) (list key (list bc target) env) ret brk cont target))))))
+                 (ji-stmt (get s 3) (list key (list bc target) env) ret brk cont target)))))))
+             (if (rawget JI-LAST-BOX "has")
+                 (let ((bv (rawget JI-LAST-BOX "v"))) (ji-last-reset) bv)
+                 v)))
           (else (ji-stmt-2 tag s env ret brk cont)))))
 
 (define JI-TCO-OK "%js-tco-ok")
@@ -1917,6 +1928,9 @@
     (if (and keys? (= (get left 1) "VarDecl") (= (get left 2) "var"))
         (ji-init-decls (get left 3) 1 env "var" #f #f))
     (let ((source (ji-expr (get s 3) (ji-loop-var-env left env))))
+      (if (= (get left 1) "WebCompatCallTarget")
+          (do (ji-expr (get left 2) env)
+              (es-throw-ref-error "Invalid left-hand side in assignment"))
       (if keys?
           (if (not (es-nullish? source))
               (let ((keys (es-for-in-keys source)) (i (cell 0 "%fi" #t)) (n (es-arr-len keys)))
@@ -1953,7 +1967,7 @@
                   (if (or ok (ji-is-control-unwind? res))
                       (ji-iter-close rec async)
                       (pcall (fn () (ji-iter-close rec async)))))
-              (if (not ok) (fail res))))))
+              (if (not ok) (fail res)))))))
     (cell-get last)))
 
 (define (ji-async-iter-step rec)
@@ -2388,7 +2402,11 @@
                                     (let ((items (es-to-iterable-arr v))) (es-arr-copy-into buf items 0 (es-arr-len items))))
                                    (else (es-arr-push buf v)))))
                        v)))))
-          ((= tag "Arrow") (ji-make-arrow (get e 2) (get e 3) (get e 4) env (= (get e 5) 1) (get e "outer")))
+          ((= tag "Arrow")
+           (let ((f (ji-make-arrow (get e 2) (get e 3) (get e 4) env (= (get e 5) 1) (get e "outer"))))
+             (let ((src (get e 6)))
+               (if (es-str? src) (rawset f "[[SourceText]]" src)))
+             f))
           ((= tag "Class") (ji-class e env))
           ((= tag "Object") (ji-obj (get e 2) env))
           ((= tag "Array") (ji-arr (get e 2) env))
@@ -2635,13 +2653,13 @@
              (let ((ref (ji-ident-write-ref target env)))
                (cond ((= op "=")
                       (let ((rv (ji-expr val-expr env)))
-                        (ji-set-fn-name rv val-expr name)
+                        (if (not (= (get target 3) 1)) (ji-set-fn-name rv val-expr name))
                         (ji-put-ident target ref name rv env)))
                      ((ji-logical-op? op)
                       (let ((old (ji-read-target target ref name)))
                         (if (ji-logical-keep? op old) old
                             (let ((rv (ji-expr val-expr env)))
-                              (ji-set-fn-name rv val-expr name)
+                              (if (not (= (get target 3) 1)) (ji-set-fn-name rv val-expr name))
                               (ji-put-ident target ref name rv env)))))
                      (else
                       (let ((nv (es-assign-op op (ji-read-target target ref name) (ji-expr val-expr env))))
@@ -2665,6 +2683,9 @@
                            (if (and (ji-logical-op? op) (ji-logical-keep? op old)) old
                                (ji-member-set obj key target
                                  (if (ji-logical-op? op) (ji-expr val-expr env) (es-assign-op op old (ji-expr val-expr env))) env)))))))))
+          ((= ttag "WebCompatCallTarget")
+           (ji-expr (get target 2) env)
+           (es-throw-ref-error "Invalid left-hand side in assignment"))
           (else (let ((v (ji-expr val-expr env))) (ji-pattern target v env "assign" nil #f) v)))))
 
 (define (ji-update op prefix target env)
@@ -2690,6 +2711,9 @@
                        (let ((nv (es-update-val op old)))
                          (ji-member-set obj key target nv env)
                          (if (= prefix 1) nv old))))))))
+          ((= ttag "WebCompatCallTarget")
+           (ji-expr (get target 2) env)
+           (es-throw-ref-error "Invalid left-hand side in assignment"))
           (else (es-throw-syntax-error (.. "unsupported update target " ttag))))))
 
 (define (ji-args args-node i out env)
@@ -3130,12 +3154,19 @@
 ; Arrows inherit arguments and install only a parameter boundary.
 (define (ji-call-params args layout env self-box strict)
   (let ((role (get layout 8))
-        (aobj (if (and (= role "function") (get layout 9))
+        (aobj (if (and (= role "function")
+                       (or (get layout 9)
+                           (and self-box (rawget self-box "legacy"))))
                   (ji-make-args args layout strict self-box)))
         (prefix (if (= role "arrow") (list JI-PARAMS (get layout 1) env) env))
         (outer (ji-param-eval-env (get layout 6) prefix nil strict))
         (base (if (= role "function")
-                  (let ((ac (cell aobj "arguments" #t))) (ji-arguments-env layout ac outer))
+                  (let ((ac (cell aobj "arguments" #t)))
+                    (if (and self-box aobj)
+                        (let ((fo (rawget self-box "f")))
+                          (if (and (es-fn? fo) (rawget fo "[[Legacy]]"))
+                              (rawset fo "[[ActiveArguments]]" aobj))))
+                    (ji-arguments-env layout ac outer))
                   outer)))
     ; Finish all parameter expressions before exposing body declarations.
     (let ((params (if (get layout 2)
@@ -3187,8 +3218,12 @@
 ; Mirror the lexical frames installed by evaluation. A chain adds a
 ; short-circuit target. Functions and classes address their own bodies.
 (define (ji-address-function node levels)
-  (assoc (list (get node 1) (get node 2) (get node 3) (get node 4) (get node 5) (get node 6))
-         "outer" levels))
+  (let ((base (list (get node 1) (get node 2) (get node 3) (get node 4) (get node 5) (get node 6))))
+    (let ((full (if (> (len node) 6)
+                    (let ((n7 (assoc base 7 (get node 7))))
+                      (if (> (len node) 7) (assoc n7 8 (get node 8)) n7))
+                    base)))
+      (assoc full "outer" levels))))
 
 (define (ji-home-property? kind)
   (or (= kind "method") (= kind "get") (= kind "set")))
@@ -3197,9 +3232,10 @@
   (if (not e) e
       (let ((tag (get e 1)) (a (get e 2)))
         (cond ((= tag "Ident")
-               (let ((depth (ji-binding-depth levels a)))
-                 (cond (depth (assoc (list tag a) "depth" depth))
-                       ((get levels 3) (assoc (list tag a) "global" (get levels 3)))
+               (let ((depth (ji-binding-depth levels a))
+                     (node (if (> (len e) 2) (list tag a (get e 3)) (list tag a))))
+                 (cond (depth (assoc node "depth" depth))
+                       ((get levels 3) (assoc node "global" (get levels 3)))
                        (else e))))
               ((= tag "PrivStr") (ji-address-private (list tag a) a levels))
               ((and (= tag "This") (get (get levels 2) JI-THIS))
@@ -3211,7 +3247,11 @@
               ; Carry only the lexical layout across an arrow boundary.
               ; Its own activation decides how far to shift outer slots.
               ((= tag "Arrow")
-               (assoc (list tag a (get e 3) (get e 4) (get e 5)) "outer" levels))
+               (let ((base (list tag a (get e 3) (get e 4) (get e 5))))
+                 (let ((full (if (> (len e) 5) (assoc base 6 (get e 6)) base)))
+                   (assoc full "outer" levels))))
+              ((= tag "WebCompatCallTarget")
+               (list tag (ji-address-expr a levels)))
               ((or (= tag "BinaryChain") (= tag "BinSteps"))
                (list tag (ji-address-expr a levels) (ji-address-expr (get e 3) levels)))
               ((or (= tag "Binary") (= tag "Logical") (= tag "Assign"))
@@ -3403,14 +3443,19 @@
 (define (ji-make-func node env outer)
   (let ((name (get node 2)) (params (get node 3)) (body (get node 4))
         (generator (= (get node 5) 1)) (async (= (get node 6) 1))
+        (src (if (= (get node 1) "FuncDecl") (get node 8) (get node 7)))
+        (method (if (= (get node 1) "FuncDecl") nil (get node 8)))
         (layout (ji-activation-layout params body "function"))
         (levels (ji-function-levels layout outer async generator))
-        (code (ji-address-body body #f layout levels)))
-    (if generator (ji-make-gen-fn name params code env async layout outer)
+        (code (ji-address-body body #f layout levels))
+        (legacy (and (not generator) (not async) (not (= method 1))
+                     (not (ji-fn-strict? layout env outer)))))
+    (let ((f (if generator (ji-make-gen-fn name params code env async layout outer)
         (let ((is-strict (ji-fn-strict? layout env outer))
               (fenv (ji-fn-env layout env))
               (self-box (if (or (not async) (get layout 9)) (table)))
               (saved-g (if (and (not async) ES-R) (rawget ES-R "global"))))
+          (if (and legacy self-box) (rawset self-box "legacy" #t))
           (let ((f (ji-fn-finish
                      (fn (raw-this args new-target)
                        (let ((run (fn ()
@@ -3422,10 +3467,22 @@
                                       (ic-body code (ji-call-params args layout base self-box is-strict))))))
                          (if async
                              (ji-async-result run)
-                             (ji-with-global saved-g (fn () (ji-with-frame (rawget self-box "f") run))))))
+                             (if legacy
+                                 (let ((fo (rawget self-box "f"))
+                                       (prev (rawget (rawget self-box "f") "[[ActiveArguments]]")))
+                                   (let-values ((ok res) (pcall (fn ()
+                                     (ji-with-global saved-g (fn () (ji-with-frame fo run))))))
+                                     (rawset fo "[[ActiveArguments]]" (if (es-nil? prev) ES-NULL prev))
+                                     (if ok res (fail res))))
+                                 (ji-with-global saved-g (fn () (ji-with-frame (rawget self-box "f") run)))))))
                      name params is-strict async)))
             (if self-box (rawset self-box "f" f))
             (if async (ji-set-fn-proto f "AsyncFunction.prototype") f))))))
+      (if (es-str? src) (rawset f "[[SourceText]]" src))
+      (if legacy
+          (do (rawset f "[[Legacy]]" #t)
+              (rawset f "[[ActiveArguments]]" ES-NULL)))
+      f)))
 
 (define (ji-gen-wrap-res is-async v done)
   (let ((res (es-obj-new)))
@@ -4194,6 +4251,8 @@
                 (ji-class-members ctor (es-obj-get ctor "prototype") members 1 ctor-cenv mkeys mtoks mvals pmap)
                 (cell-set! cc ctor)
                 (ji-init-static-fields ctor members 1 ctor-cenv pmap mkeys)
+                (let ((src (get cls-node 7)))
+                  (if (es-str? src) (rawset ctor "[[SourceText]]" src)))
                 ctor))))))))
 
 (define (ji-class-members ctor proto members i env mkeys mtoks mvals pmap)

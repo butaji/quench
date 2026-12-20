@@ -4,9 +4,10 @@ use oxc_ast::ast::{
     Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
     FunctionBody, ImportAttributeKey, ImportDeclarationSpecifier, ImportPhase,
-    MethodDefinitionKind, PropertyKey, Statement,
+    MethodDefinitionKind, PropertyKey, Statement, StringLiteral,
     VariableDeclaration, VariableDeclarationKind,
 };
+use oxc_span::Span;
 
 use crate::block::{Blocks, Ref};
 
@@ -20,6 +21,8 @@ pub(super) enum KeyKind {
 
 pub(super) struct Lower<'a> {
     pub(super) b: &'a mut Blocks,
+    pub(super) src: &'a str,
+    pub(super) strict: bool,
 }
 
 impl Lower<'_> {
@@ -50,10 +53,26 @@ impl Lower<'_> {
         Ok(self.list(out))
     }
 
+    pub(super) fn string_lit_ref(&mut self, s: &StringLiteral<'_>) -> Ref {
+        if s.value.contains('\u{FFFD}')
+            && let Some(raw) = &s.raw
+            && raw.contains("\\u")
+        {
+            let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+            self.b.string(&bytes)
+        } else {
+            self.tag(s.value.as_str())
+        }
+    }
+
+    pub(super) fn directives_use_strict(dirs: &[oxc_ast::ast::Directive<'_>]) -> bool {
+        dirs.iter().any(|d| d.expression.value == "use strict")
+    }
+
     pub(super) fn stmts_with_directives(&mut self, dirs: &[oxc_ast::ast::Directive<'_>], stmts: &[Statement<'_>]) -> Result<Ref, String> {
         let mut out = Vec::with_capacity(dirs.len() + stmts.len());
         for d in dirs {
-            let s = self.tag(d.directive.as_str());
+            let s = self.string_lit_ref(&d.expression);
             let lit = self.node("Str", &[s]);
             out.push(self.node("ExprStmt", &[lit]));
         }
@@ -61,6 +80,18 @@ impl Lower<'_> {
             out.push(self.stmt(s)?);
         }
         Ok(self.list(out))
+    }
+
+    /// Original source slice for Function.prototype.toString (line terminators preserved).
+    pub(super) fn source_ref(&mut self, start: u32, end: u32) -> Ref {
+        let bytes = self.src.as_bytes();
+        let (start, end) = ((start as usize).min(bytes.len()), (end as usize).min(bytes.len()));
+        let slice = if start <= end && self.src.is_char_boundary(start) && self.src.is_char_boundary(end) {
+            &bytes[start..end]
+        } else {
+            &[]
+        };
+        self.b.string(slice)
     }
 
     pub(super) fn fn_body(&mut self, body: Option<&FunctionBody<'_>>) -> Result<Ref, String> {
@@ -71,18 +102,29 @@ impl Lower<'_> {
     }
 
     pub(super) fn fn_node(&mut self, tag: &str, f: &Function<'_>, keep_name: bool) -> Result<Ref, String> {
+        let src = self.source_ref(f.span.start, f.span.end);
+        self.fn_node_full(tag, f, keep_name, src, false)
+    }
+
+    pub(super) fn fn_node_full(&mut self, tag: &str, f: &Function<'_>, keep_name: bool, src: Ref, is_method: bool) -> Result<Ref, String> {
+        let saved_strict = self.strict;
+        let fn_strict = saved_strict
+            || f.body.as_ref().is_some_and(|fb| Self::directives_use_strict(&fb.directives));
+        self.strict = fn_strict;
         let name = if keep_name { self.opt_tag(f.id.as_ref().map(|i| i.name.as_str())) } else { Ref::NIL };
         let params = self.params(&f.params.items, f.params.rest.as_deref())?;
         let body = self.fn_body(f.body.as_deref())?;
+        self.strict = saved_strict;
         let is_gen = self.flag(f.generator);
         let is_async = self.flag(f.r#async);
         // Annex B links the hoist and execution passes by declaration.
         // Specialization can reconstruct the same node in different tables.
         if tag == "FuncDecl" {
             let offset = self.b.int(i64::from(f.span.start));
-            return Ok(self.node(tag, &[name, params, body, is_gen, is_async, offset]));
+            return Ok(self.node(tag, &[name, params, body, is_gen, is_async, offset, src]));
         }
-        Ok(self.node(tag, &[name, params, body, is_gen, is_async]))
+        let method = self.flag(is_method);
+        Ok(self.node(tag, &[name, params, body, is_gen, is_async, src, method]))
     }
 
     pub(super) fn member(&mut self, obj: Ref, prop: Ref, kind: KeyKind, optional: bool) -> Ref {
@@ -301,7 +343,7 @@ impl Lower<'_> {
             }
             Statement::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true),
             Statement::ClassDeclaration(c) => {
-                let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body, c.span)?;
                 Ok(self.node("ClassDecl", &[cls]))
             }
             Statement::WithStatement(w) => {
@@ -314,7 +356,7 @@ impl Lower<'_> {
                     Declaration::VariableDeclaration(d) => self.var_decl(d)?,
                     Declaration::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true)?,
                     Declaration::ClassDeclaration(c) => {
-                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body, c.span)?;
                         self.node("ClassDecl", &[cls])
                     }
                     _ => Ref::NIL,
@@ -325,7 +367,7 @@ impl Lower<'_> {
                 let inner = match &e.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) => self.fn_node("FuncDecl", f, true)?,
                     ExportDefaultDeclarationKind::ClassDeclaration(c) => {
-                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body)?;
+                        let cls = self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body, c.span)?;
                         self.node("ClassDecl", &[cls])
                     }
                     other => match other.as_expression() {
@@ -428,7 +470,33 @@ impl Lower<'_> {
         Ok(self.list(out))
     }
 
-    pub(super) fn class_node(&mut self, name: Option<&str>, super_class: Option<&Expression<'_>>, elements: &[ClassElement<'_>]) -> Result<Ref, String> {
+    fn method_source_start(&self, span: Span, is_static: bool) -> u32 {
+        if !is_static { return span.start; }
+        let b = self.src.as_bytes();
+        let mut i = span.start as usize;
+        let end = (span.end as usize).min(b.len());
+        if b[i..].starts_with(b"static") { i += 6; }
+        loop {
+            while i < end && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | b'\x0b' | b'\x0c') { i += 1; }
+            if i + 1 < end && b[i] == b'/' && b[i + 1] == b'/' {
+                i += 2;
+                while i < end && b[i] != b'\n' && b[i] != b'\r' { i += 1; }
+                continue;
+            }
+            if i + 1 < end && b[i] == b'/' && b[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < end && !(b[i] == b'*' && b[i + 1] == b'/') { i += 1; }
+                i = (i + 2).min(end);
+                continue;
+            }
+            break;
+        }
+        i as u32
+    }
+
+    pub(super) fn class_node(&mut self, name: Option<&str>, super_class: Option<&Expression<'_>>, elements: &[ClassElement<'_>], span: Span) -> Result<Ref, String> {
+        let saved_strict = self.strict;
+        self.strict = true;
         let name_ref = self.opt_tag(name);
         let super_ref = self.opt_expr(super_class)?;
         let mut ctor = Ref::NIL;
@@ -438,7 +506,9 @@ impl Lower<'_> {
             match el {
                 ClassElement::MethodDefinition(m) => {
                     let (key, key_kind) = self.prop_key(&m.key, m.computed)?;
-                    let fn_node = self.fn_node("FuncExpr", &m.value, false)?;
+                    let src_start = self.method_source_start(m.span, m.r#static);
+                    let src = self.source_ref(src_start, m.span.end);
+                    let fn_node = self.fn_node_full("FuncExpr", &m.value, false, src, true)?;
                     let kind = match m.kind {
                         MethodDefinitionKind::Constructor => {
                             ctor = fn_node;
@@ -523,7 +593,9 @@ impl Lower<'_> {
         let mut priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
         priv_tags.extend(backing_slots);
         let pr = self.list(priv_tags);
-        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr]))
+        let src = self.source_ref(span.start, span.end);
+        self.strict = saved_strict;
+        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr, src]))
     }
 
 }

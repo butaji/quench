@@ -6,6 +6,7 @@ use oxc_ast::ast::{
     Expression, ImportPhase, LogicalOperator, ObjectPropertyKind, PropertyKey, PropertyKind,
     SimpleAssignmentTarget, UnaryOperator, UpdateOperator,
 };
+use oxc_span::GetSpan;
 
 use crate::block::Ref;
 
@@ -63,15 +64,7 @@ impl Lower<'_> {
                 Ok(self.node("Num", &[r]))
             }
             Expression::StringLiteral(s) => {
-                let r = if s.value.contains('\u{FFFD}')
-                    && let Some(raw) = &s.raw
-                    && raw.contains("\\u")
-                {
-                    let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
-                    self.b.string(&bytes)
-                } else {
-                    self.tag(s.value.as_str())
-                };
+                let r = self.string_lit_ref(s);
                 Ok(self.node("Str", &[r]))
             }
             Expression::BooleanLiteral(bl) => {
@@ -205,7 +198,21 @@ impl Lower<'_> {
                     AssignmentOperator::LogicalNullish => "??=",
                 };
                 let op_ref = self.tag(op);
-                let target = self.assign_target(&a.left)?;
+                let lstart = a.left.span().start as usize;
+                let b = self.src.as_bytes();
+                let mut k = lstart.min(b.len());
+                loop {
+                    while k > 0 && matches!(b[k - 1], b' ' | b'\t' | b'\r' | b'\n' | b'\x0b' | b'\x0c') { k -= 1; }
+                    if k >= 2 && b[k - 2] == b'*' && b[k - 1] == b'/' {
+                        let mut j = k - 2;
+                        while j >= 2 && !(b[j - 2] == b'/' && b[j - 1] == b'*') { j -= 1; }
+                        k = if j >= 2 { j - 2 } else { 0 };
+                        continue;
+                    }
+                    break;
+                }
+                let paren = (a.span.start as usize) < lstart || (k > 0 && b[k - 1] == b'(');
+                let target = self.assign_target_paren(&a.left, paren)?;
                 let val = self.expr(&a.right)?;
                 Ok(self.node("Assign", &[op_ref, target, val]))
             }
@@ -219,23 +226,38 @@ impl Lower<'_> {
             Expression::NewExpression(n) => self.call_node("New", &n.callee, &n.arguments, false),
             Expression::FunctionExpression(f) => self.fn_node("FuncExpr", f, true),
             Expression::ArrowFunctionExpression(a) => {
+                let saved_strict = self.strict;
+                let child_strict = saved_strict || match &a.body {
+                    ArrowFunctionBody::FunctionBody(fb) => Self::directives_use_strict(&fb.directives),
+                    _ => false,
+                };
+                self.strict = child_strict;
                 let params = self.params(&a.params.items, a.params.rest.as_deref())?;
                 let (body, eb) = match &a.body {
                     ArrowFunctionBody::FunctionBody(fb) => (self.stmts_with_directives(&fb.directives, &fb.statements)?, false),
                     other => (self.expr(other.as_expression().ok_or("js: unsupported arrow body")?)?, true),
                 };
+                self.strict = saved_strict;
                 let eb = self.flag(eb);
                 let is_async = self.flag(a.r#async);
-                Ok(self.node("Arrow", &[params, body, eb, is_async]))
+                let src = self.source_ref(a.span.start, a.span.end);
+                Ok(self.node("Arrow", &[params, body, eb, is_async, src]))
             }
-            Expression::ClassExpression(c) => self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body),
+            Expression::ClassExpression(c) => self.class_node(c.id.as_ref().map(|i| i.name.as_str()), c.heritage.as_ref().map(|h| &h.expression), &c.body.body, c.span),
             Expression::ObjectExpression(obj) => {
                 let mut props = Vec::with_capacity(obj.properties.len());
                 for pk in &obj.properties {
                     match pk {
                         ObjectPropertyKind::ObjectProperty(p) => {
                             let (key, key_kind) = self.prop_key(&p.key, p.computed)?;
-                            let val = self.expr(&p.value)?;
+                            let is_method_syntax = p.method || !matches!(p.kind, PropertyKind::Init);
+                            let val = match &p.value {
+                                Expression::FunctionExpression(f) if is_method_syntax => {
+                                    let src = self.source_ref(p.span.start, p.span.end);
+                                    self.fn_node_full("FuncExpr", f, true, src, true)?
+                                }
+                                _ => self.expr(&p.value)?,
+                            };
                             let comp = self.b.int(key_kind as i64);
                             let kind = self.tag(match p.kind {
                                 PropertyKind::Init if p.method => "method",
@@ -379,15 +401,7 @@ impl Lower<'_> {
             PropertyKey::StaticIdentifier(id) => Ok((self.tag(id.name.as_str()), KeyKind::Literal)),
             PropertyKey::PrivateIdentifier(id) => Ok((self.priv_tag(id.name.as_str()), KeyKind::Private)),
             PropertyKey::StringLiteral(s) => {
-                let r = if s.value.contains('\u{FFFD}')
-                    && let Some(raw) = &s.raw
-                    && raw.contains("\\u")
-                {
-                    let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
-                    self.b.string(&bytes)
-                } else {
-                    self.tag(s.value.as_str())
-                };
+                let r = self.string_lit_ref(s);
                 Ok((r, KeyKind::Literal))
             }
             PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), KeyKind::Literal)),
@@ -397,10 +411,15 @@ impl Lower<'_> {
     }
 
     pub(super) fn assign_target(&mut self, t: &AssignmentTarget<'_>) -> Result<Ref, String> {
+        self.assign_target_paren(t, false)
+    }
+
+    fn assign_target_paren(&mut self, t: &AssignmentTarget<'_>, parenthesized: bool) -> Result<Ref, String> {
         match t {
             AssignmentTarget::AssignmentTargetIdentifier(id) => {
                 let r = self.tag(id.name.as_str());
-                Ok(self.node("Ident", &[r]))
+                let p = self.flag(parenthesized);
+                Ok(self.node("Ident", &[r, p]))
             }
             AssignmentTarget::StaticMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
@@ -408,6 +427,13 @@ impl Lower<'_> {
                 Ok(self.member(obj, prop, KeyKind::Literal, false))
             }
             AssignmentTarget::ComputedMemberExpression(m) => {
+                if let Expression::Identifier(id) = &m.object
+                    && id.name == "__qc_webcompat_lhs__"
+                {
+                    if self.strict { return Err("Cannot assign to this expression".into()); }
+                    let inner = self.expr(&m.expression)?;
+                    return Ok(self.node("WebCompatCallTarget", &[inner]));
+                }
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
                 Ok(self.member(obj, prop, KeyKind::Computed, false))
@@ -485,6 +511,13 @@ impl Lower<'_> {
                 Ok(self.member(obj, prop, KeyKind::Literal, false))
             }
             SimpleAssignmentTarget::ComputedMemberExpression(m) => {
+                if let Expression::Identifier(id) = &m.object
+                    && id.name == "__qc_webcompat_lhs__"
+                {
+                    if self.strict { return Err("Cannot assign to this expression".into()); }
+                    let inner = self.expr(&m.expression)?;
+                    return Ok(self.node("WebCompatCallTarget", &[inner]));
+                }
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
                 Ok(self.member(obj, prop, KeyKind::Computed, false))
