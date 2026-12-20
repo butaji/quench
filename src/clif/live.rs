@@ -302,10 +302,10 @@ impl Walk<'_> {
         s
     }
 
-    /// Whether code given the VM alone may read the registers: for the kinds always (it may write
-    /// them), for memory only where an upvalue may point into the frame (`captures`).
+    /// Whether code given the VM alone may read or write the registers: only where an upvalue may
+    /// point into the frame (`captures`).
     fn vm_reads(&self) -> bool {
-        self.restart.is_none() || self.captures
+        self.captures
     }
 
     /// The lowest register a pointer value reaches: its `(p X)` leaves, else the frame's start.

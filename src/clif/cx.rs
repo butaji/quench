@@ -378,6 +378,10 @@ pub struct Versions {
     pub raw: FastMap<(usize, Kind), Variable>,
     /// The checks and moves the census counts where live code reads their value (`Cx::count_at`).
     pub counted: Vec<(Value, Class)>,
+    /// The kinds every path into each cell had, met over the paths: this print's, and the first
+    /// print's that keys this one (a version keeps only kinds all its cell's paths agree on).
+    pub arrived: FastMap<u64, Env>,
+    pub agreed: Option<FastMap<u64, Env>>,
 }
 
 /// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,

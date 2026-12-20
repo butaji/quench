@@ -496,13 +496,22 @@ impl Cx<'_, '_> {
         // matter here. Every dirty register stays: memory is written from its Variable later.
         let live = r.live.kinds.get(&addr);
         let is_live = |k: usize| live.is_none_or(|l| l.contains(k));
-        let env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
+        let mut env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
+        let met = match v.arrived.get(&addr) {
+            Some(m) => crate::clif::cx::meet(m, &env),
+            None => env.clone(),
+        };
+        v.arrived.insert(addr, met);
+        if let Some(agreed) = v.agreed.as_ref() {
+            let all = agreed.get(&addr).cloned().unwrap_or_default();
+            env = crate::clif::cx::meet(&env, &all);
+        }
         // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
         let mut frame = held(r.live, addr);
         // A register the version knows the kind of is held in its kind's representation.
-        frame.raw = frame.cached.iter().filter_map(|&r| match self.known.env.get(&r) {
+        frame.raw = frame.cached.iter().filter_map(|&r| match env.get(&r) {
             Some(&Reg::Kind(k)) => Some((r, k)),
             _ => None,
         }).collect();
