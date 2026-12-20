@@ -253,10 +253,9 @@ fn expected(text: &str) -> Option<&str> {
 
 
 /// The value the Rust kernel shows for `program`, a KQ expression, run as `(let ((run EVALUATOR))
-/// (run (quote PROGRAM) () identity))`: the evaluator is itself a KQ expression, so this runs it
-/// on the Rust kernel.
+/// (run (quote PROGRAM)))`: the evaluator is itself a KQ expression, so this runs it on the Rust kernel.
 fn meta_run(program: &str) -> String {
-    let src = format!("(let ((run {}\n)) (run (quote {program}\n) (quote ()) (fn (v) v)))", compiled(EVALUATOR));
+    let src = format!("(let ((run {}\n)) (run (quote {program}\n)))", compiled(EVALUATOR));
     ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
 }
 
@@ -314,7 +313,7 @@ fn kernel_meta_tower() {
     let evaluator = compiled(EVALUATOR);
     let mut failed = Vec::new();
     for (program, want) in TOWER {
-        let inner = format!("(let ((run2 {evaluator}\n)) (run2 (quote {program}\n) (quote ()) (fn (v) v)))");
+        let inner = format!("(let ((run2 {evaluator}\n)) (run2 (quote {program}\n)))");
         let tower = meta_run(&inner);
         let alone = direct(program);
         if alone != *want || tower != *want {
@@ -482,7 +481,7 @@ fn kernel_mix_power() {
 fn kernel_mix_p1() {
     const FACT: &str = "(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))";
     let program = format!(
-        "(let ((run {})) (run (quote {FACT}) (quote ()) (fn (c) (c (%cons x (quote ())) (fn (v mk) v) (quote ())))))",
+        "(let ((run {})) ((run (quote {FACT})) x))",
         compiled(EVALUATOR)
     );
     let residual = mix_residual(&program, "()").unwrap_or_else(|e| panic!("mix failed: {e}"));
