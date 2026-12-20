@@ -569,6 +569,18 @@ fn js_runtime_property_keys() {
 }
 
 #[law]
+fn js_mapped_arguments_follow_the_resolved_parameter() {
+    check_js_projections(&[
+        ("function f(x){let a=arguments;return function(y){x+=y;return a[0];};} let g=f(4);g(3)+':'+g(1);", "7:8"),
+        ("function f(x){let a=arguments;arguments=[];x=9;return a[0];} f(2);", "9"),
+        ("function f(x){delete arguments[0];arguments[0]=5;x=9;return arguments[0];} f(2);", "5"),
+        ("function f(x){let a=arguments;Object.defineProperty(a,'0',{writable:false});Object.defineProperty(a,'0',{writable:true});x=8;return a[0];} f(2);", "2"),
+        ("function f(x,x){arguments[0]=7;return x+':'+arguments[0];} f(2,3)+';'+f(2);", "3:7;undefined:7"),
+        ("function* f(x){x++;yield arguments[0];} f(6).next().value;", "7"),
+    ]);
+}
+
+#[law]
 fn js_hoisted_scope_and_argument_mapping() {
     check_js_projections(&[
         ("let arguments=6; var a=7; function f(){return a;} arguments+globalThis.a+globalThis.f();", "20"),
