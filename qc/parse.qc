@@ -52,6 +52,12 @@
 (define KEYWORDS (word-set (list "and" "break" "do" "else" "elseif" "end" "false" "for" "function" "goto" "if" "in" "local" "nil" "not" "or" "repeat" "return" "then" "true" "until" "while")))
 (define SYMBOL1 (symbols-by-byte (list "+" "-" "*" "/" "%" "^" "#" "&" "~" "|" "<" ">" "=" "(" ")" "{" "}" "[" "]" ";" ":" "," ".")))
 (define SYMBOL2 (symbols-by-pair (list "//" "==" "~=" "<=" ">=" "<<" ">>" "::" "..")))
+; The byte sets the scans run over: a name's bytes, the blanks, and the bytes that end a run of text.
+(define NAME-BYTES "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+(define BLANKS (.. " " (str-char 9) (str-char 11) (str-char 12)))
+(define NEWLINES (.. (str-char 10) (str-char 13)))
+(define STRING-STOPS (.. NEWLINES (str-char 92) (str-char 34) (str-char 39)))
+(define LONG-STOPS (.. NEWLINES "]"))
 
 ; ---- bytes ----
 
@@ -122,7 +128,7 @@
       #f
       (let ((c (str-byte LX-SRC LX-POS)))
         (cond ((lx-newline? c) (lx-newline!) #t)
-              ((lx-space? c) (set! LX-POS (+ LX-POS 1)) #t)
+              ((lx-space? c) (set! LX-POS (str-span LX-SRC LX-POS BLANKS)) #t)
               ((and (= c 45) (= (lx-at (+ LX-POS 1)) 45)) (lx-comment!) #t)
               (else #f)))))
 
@@ -164,8 +170,7 @@
           (if one (lx-set! one nil) (lx-set! "<char>" nil))))))
 
 (define (lx-name!)
-  (let ((p (+ LX-POS 1)))
-    (while (or (lx-alpha? (lx-at p)) (lx-digit? (lx-at p))) (set! p (+ p 1)))
+  (let ((p (str-span LX-SRC (+ LX-POS 1) NAME-BYTES)))
     (let ((s (lx-text LX-POS (- p 1))))
       (set! LX-POS p)
       (if (get KEYWORDS s)
@@ -216,8 +221,6 @@
         (do (set! LX-POS (+ close 1)) #t)
         #f)))
 
-(define (lx-long-stop? c) (or (= c 10) (= c 13) (= c 93)))
-
 ; After a long bracket's opening: the body up to its close. A first line break is dropped and every
 ; line break reads as \n; `keep` collects the body into LX-BUF.
 (define (lx-long-body! level keep)
@@ -225,8 +228,7 @@
     (set! LX-BUF "")
     (if (lx-newline? (lx-at LX-POS)) (lx-newline!) #f)
     (while go
-      (let ((q LX-POS))
-        (while (and (<= q LX-N) (not (lx-long-stop? (lx-at q)))) (set! q (+ q 1)))
+      (let ((q (str-cspan LX-SRC LX-POS LONG-STOPS)))
         (if keep (set! LX-BUF (.. LX-BUF (lx-text LX-POS (- q 1)))) #f)
         (set! LX-POS q)
         (cond ((> q LX-N)
@@ -243,7 +245,7 @@
   (let ((level (if (= (lx-at LX-POS) 91) (lx-long-open!) -1)))
     (if (>= level 0)
         (lx-long-body! level #f)
-        (while (and (<= LX-POS LX-N) (not (lx-newline? (lx-at LX-POS)))) (set! LX-POS (+ LX-POS 1))))))
+        (set! LX-POS (str-cspan LX-SRC LX-POS NEWLINES)))))
 
 ; At `[`: a long string, `[` itself, or an error for `[=` with no second `[`.
 (define (lx-bracket!)
@@ -262,15 +264,12 @@
 
 ; ---- short strings ----
 
-(define (lx-string-stop? c) (or (= c 92) (= c 34) (= c 39) (= c 10) (= c 13)))
-
 (define (lx-string! delim)
   (set! LX-BUF "")
   (set! LX-POS (+ LX-POS 1))
   (let ((go #t))
     (while go
-      (let ((q LX-POS))
-        (while (and (<= q LX-N) (not (lx-string-stop? (lx-at q)))) (set! q (+ q 1)))
+      (let ((q (str-cspan LX-SRC LX-POS STRING-STOPS)))
         (set! LX-BUF (.. LX-BUF (lx-text LX-POS (- q 1))))
         (set! LX-POS q)
         (let ((c (lx-at q)))
@@ -400,14 +399,7 @@
 ; ---- nodes ----
 
 ; The node {tag, line, kids...}: kids is a table of non-nil kids.
-(define (ps-node tag line kids)
-  (let ((k (len kids)) (n (table)) (i 1))
-    (put! n 1 tag)
-    (put! n 2 line)
-    (while (<= i k)
-      (put! n (+ i 2) (get kids i))
-      (set! i (+ i 1)))
-    n))
+(define (ps-node tag line kids) (tree-node tag line kids))
 
 ; A table of kids, built by appending.
 (define (ps-add! xs x) (put! xs (+ (len xs) 1) x))
