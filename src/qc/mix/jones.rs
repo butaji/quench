@@ -1129,6 +1129,20 @@ fn js_destructuring_reference_order() {
 #[law]
 fn js_generator_completions() {
     check_js_projections(&[
+        // Resource lifetime spans yields and ends before the iterator or enclosing block closes.
+        ("let n=0;function* g(){for(using x of [{[Symbol.dispose](){n++;}},{[Symbol.dispose](){n++;}}])yield n;}let it=g();[it.next().value,it.next().value,it.return(5).value,n].join(':');", "0:1:5:2"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){using a=r('a');for(using b of [r('b')]){using c=r('c');yield 4;}yield log;}let i=g();i.next();let v=i.next().value;i.next();v+':'+log;", "cb:cba"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';}};}finally{log+='i';}}function* g(){try{for(using v of items()){try{yield 1;}finally{log+='f';yield 2;}}}finally{log+='g';}}let i=g();i.next();let r=i.return(3);let a=log;let b=i.next();r.value+':'+a+':'+b.value+':'+log;", "2:f:3:fdig"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';throw 'err';}};}finally{log+='i';}}function* g(){for(using v of items())yield 1;}let i=g();i.next();let a;try{i.return(7)}catch(e){a=e;}a+':'+log+':'+i.next().done;", "err:di:true"),
+        ("let log='';function* items(){try{yield {[Symbol.dispose](){log+='d';throw 'err';}};}finally{log+='i';}}function* g(){for(using v of items())yield 1;}let i=g();i.next();let a;try{i.throw('bad')}catch(e){a=e.error+':'+e.suppressed;}a+':'+log;", "err:bad:di"),
+        ("let n=0;function* g(){for(let x of [1,2]){using a={[Symbol.dispose](){n+=x;}};yield n;}}let i=g();[i.next().value,i.next().value,i.next().done,n].join(':');", "0:1:true:3"),
+        ("let n=0;function* g(){for(using x of [null,{[Symbol.dispose](){n++;}}])yield n;}let i=g();i.next();i.next();try{i.throw(5)}catch(e){n+=e}n;", "6"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){for(using a of [r('a')]){for(using b of [r('b')])yield 1;}}let i=g();i.next();i.return();log;", "ba"),
+        ("let n=0;function* g(){for(using v of [{[Symbol.dispose](){n++;throw 7;}}])yield 1;}let it=g();it.next();try{it.next()}catch(e){n+=e;}n+':'+it.next().done;", "8:true"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){try{using x=r('a');yield 1;throw 'x';}catch(e){using y=r('b');yield log;}finally{using z=r('c');yield log;}}let i=g();i.next();let a=i.next().value,b=i.next().value;i.next();a+':'+b+':'+log;", "a:ab:abc"),
+        ("let n=0;function* g(){let i=0;while(i<2){using x={[Symbol.dispose](){n++;}};i++;yield n;}}let i=g();[i.next().value,i.next().value,i.next().done,n].join(':');", "0:1:true:2"),
+        ("let n=0;function* g(){try{using a={[Symbol.dispose](){n++;throw 8;}};yield 1;}catch(e){yield e;}finally{n+=10;}}let i=g();i.next();let a=i.next().value;i.next();a+':'+n;", "8:11"),
+        ("let log='';function r(c){return {[Symbol.dispose](){log+=c}}}function* g(){try{using x=r('a');yield 1;}finally{using y=r('b');yield log;}}let i=g();i.next();let v=i.return(7).value;let r0=i.next().value;v+':'+r0+':'+log;", "a:7:ab"),
         ("function* g(){try{yield 1;}catch(e){yield e;}finally{yield 3;}} let it=g();it.next();it.throw(2).value===2&&it.next().value===3;", "true"),
         ("function* g(){try{yield 1;}finally{yield 3;}} let it=g();it.next(); let n=0;try{n=it.throw(2).value;it.next()}catch(e){n+=e}n;", "5"),
         ("let log=[];function* g(){try{for(const x of {[Symbol.iterator](){return this}, next(){return {value:1,done:false}}, return(){throw 7}}){yield x;}}finally{log.push(3)}}let it=g(); it.next(); try{it.return()}catch(e){log.push(e)}log.join(',');", "3,7"),
