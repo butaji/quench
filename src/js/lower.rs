@@ -79,14 +79,22 @@ impl Lower<'_> {
     }
 
     pub(super) fn directives_use_strict(dirs: &[oxc_ast::ast::Directive<'_>]) -> bool {
-        dirs.iter().any(|d| d.expression.value == "use strict")
+        dirs.iter().any(|d| d.directive == "use strict")
     }
 
     pub(super) fn stmts_with_directives(&mut self, dirs: &[oxc_ast::ast::Directive<'_>], stmts: &[Statement<'_>]) -> Result<Ref, String> {
         let mut out = Vec::with_capacity(dirs.len() + stmts.len());
+        let strict = Self::directives_use_strict(dirs);
         for d in dirs {
             let s = self.string_lit_ref(&d.expression);
-            let lit = self.node("Str", &[s]);
+            let mut lit = self.node("Str", &[s]);
+            // An escaped string whose value is "use strict" is not a Use Strict Directive.
+            // The interpreter recognizes directives by their lowered string value, so hide
+            // such a value from that scan when no real Use Strict Directive follows it.
+            if !strict && d.directive != "use strict" && d.expression.value == "use strict" {
+                let er = self.list(vec![lit]);
+                lit = self.node("Seq", &[er]);
+            }
             out.push(self.node("ExprStmt", &[lit]));
         }
         for s in stmts {

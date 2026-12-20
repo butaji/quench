@@ -356,7 +356,7 @@ fn parse_on_big_stack_base(b: &mut Blocks, src: &str, filename: &str, is_module:
         if !sem.diagnostics.is_empty() {
             return Err(fmt_diags(filename, &sem.diagnostics));
         }
-        let strict = is_module || ret.program.directives.iter().any(|d| d.expression.value == "use strict");
+        let strict = is_module || ret.program.directives.iter().any(|d| d.directive == "use strict");
         let mut lower = Lower { b, src: text, strict, surrogate_base };
         let stmts = lower.stmts_with_directives(&ret.program.directives, &ret.program.body)?;
         return Ok(lower.node("Script", &[stmts]));

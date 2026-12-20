@@ -883,6 +883,8 @@
                                       (tv (let ((v (rawget td "value"))) (if (es-nil? v) ES-UNDEF v)))
                                       (rw (and has-wri (rawget nd "writable")))
                                       (rv (if has-val (rawget nd "value") ES-UNDEF)))
+                                  (when (and (not cfg) (not rw) (not (= (rawget td "writable") #f)))
+                                    (es-throw-type-error "'getOwnPropertyDescriptor' on proxy: trap reported non-writable for non-configurable property which is writable on target"))
                                   (when (and (not tw) rw)
                                     (es-throw-type-error "'getOwnPropertyDescriptor' on proxy: trap reported writable for non-writable non-configurable property"))
                                   (when (and (not tw) (not (es-same-value rv tv)))

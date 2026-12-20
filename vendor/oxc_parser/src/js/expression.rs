@@ -1634,7 +1634,19 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         {
             self.error(diagnostics::assignment_is_not_simple(lhs.span()));
         }
-        let left = AssignmentTarget::cover(lhs, self);
+        // Logical assignment does not have the sloppy-mode web-compat exception for call
+        // expression targets that plain and compound assignment do.
+        let left = if matches!(
+            operator,
+            AssignmentOperator::LogicalAnd
+                | AssignmentOperator::LogicalOr
+                | AssignmentOperator::LogicalNullish
+        ) && matches!(lhs.get_inner_expression(), Expression::CallExpression(_))
+        {
+            self.fatal_error(diagnostics::assignment_is_not_simple(lhs.span()))
+        } else {
+            AssignmentTarget::cover(lhs, self)
+        };
         self.bump_any();
         let right =
             self.parse_assignment_expression_or_higher_impl(allow_return_type_in_arrow_function);
