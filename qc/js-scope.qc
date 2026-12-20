@@ -180,7 +180,7 @@
   (if (= (kind p) "string") p (if (and p (= (get p 1) "DefaultPat") (= (kind (get p 2)) "string")) (get p 2) "")))
 
 (define (jc-compile-fn name params body dst)
-  (let ((uses-args (js-uses-ident? body "arguments")) (pn (len params)))
+  (let ((uses-args (js-uses-ident? body "arguments" #f)) (pn (len params)))
     (jc-open (or name "<anon>") (if uses-args 1 (+ pn 1)))
     (jc-declare "this")
     (if uses-args

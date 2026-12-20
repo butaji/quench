@@ -15,6 +15,7 @@
 (define ES-TAG-KEY (table))
 (define ES-PROTO-KEY (table))
 (define ES-FN-CODE (table))
+(define ES-EVAL-KEY (table))
 (define ES-DESCS-KEY (table))
 (define ES-KEYS-KEY (table))
 (define ES-KEYS-SEQ (table))
@@ -2935,12 +2936,10 @@
     (es-def-method global "decodeURI" (fn (this args) (js-decode-uri (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURIComponent" (fn (this args) (js-decode-uri-component (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "print" (fn (this args) (es-print (es-arg args 0))) 1)
-    (es-def-method global "eval"
-      (fn (this args)
-        (let ((v (es-arg args 0)))
-          (if (not (es-str? v))
-              v
-              (ji-run (js-parse v #f))))) 1)
+    ; Keep the realm's intrinsic independent of the writable global property.
+    ; A saved reference can still be direct eval after that property changes.
+    (rawset global ES-EVAL-KEY
+      (es-def-method global "eval" (fn (this args) (ji-global-eval global args)) 1))
 
     ; ---- BigInt ----
     (let ((bi-proto (es-obj-new-proto obj-proto))
