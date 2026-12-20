@@ -94,22 +94,23 @@
            (rs-args (list "call" h) e sc fi fp))
           ((and free (get PRIMS h))
            (let ((term (rs-args (list "prim" h) e sc fi fp)))
-             (if (= h "get") (rs-normalize-tuple-get term) term)))
+             (if (= h "get") (rs-normalize-tuple-get term fi) term)))
           (else (rs-args (list "dcall" (rs h sc fi fp)) e sc fi fp)))))
 
-; A tuple projection is safe to erase only when the container is a fresh
-; literal list, the index is literal and in range, and every discarded field
-; is a resolved constant. The selected term is returned unchanged, preserving
-; its value and any cell/object identity. Resolution first ensures shadowed
-; get/list names do not match these primitive shapes.
-(define (rs-normalize-tuple-get e)
+(define (rs-normalize-tuple-get e fi)
+  ; Only primitive get/list survive resolution in this shape. With a
+  ; literal in-range index, the fresh container itself cannot escape.
   (let ((tuple (get e 3)) (key (get e 4)))
     (if (and (= (get e 1) "prim") (= (get e 2) "get") (= (len e) 4)
              (pair? tuple) (= (get tuple 1) "prim") (= (get tuple 2) "list")
              (pair? key) (= (get key 1) "const") (= (kind (get key 2)) "int")
-             (> (get key 2) 0) (<= (get key 2) (- (len tuple) 2))
-             (rs-tuple-drops-constant? tuple 3 (+ (get key 2) 2)))
-        (get tuple (+ (get key 2) 2))
+             (> (get key 2) 0) (<= (get key 2) (- (len tuple) 2)))
+        (let ((index (get key 2)))
+          ; Keep a direct alias when the other fields are inert. Otherwise
+          ; snapshot every operand in order, as for a named local tuple.
+          (if (rs-tuple-drops-constant? tuple 3 (+ index 2))
+              (get tuple (+ index 2))
+              (rs-field-lets tuple 3 (list "var" (+ (get fi "nslots") index)) fi)))
         e)))
 
 (define (rs-tuple-drops-constant? tuple i selected)
