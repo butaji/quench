@@ -305,6 +305,7 @@
     (put! fi "bt" (table))
     (put! fi "dlv" (table))
     (put! fi "assigned" (table))
+    (put! fi "bounded" (table))
     (put! fi "written" (table))
     (put! fi "res" #f)
     fi))
