@@ -6,11 +6,11 @@
 ; ji-run-program, which runs against the current realm.
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2)
     "ji-hoist-var" ("ji-hoist-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     ("ji-var-order" 1) "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
+    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
@@ -43,7 +43,6 @@
   ("ji-stmts-inner" S S S D D D D S S)
   ("ji-stmt" S S D D D D)
   ("ji-stmt-2" S S S D D D)
-  ("ji-decls-set" S S S S)
   ("ji-hoist-var" S S S S)
   ("ji-hoist-vars" S S S)
   ("ji-var-order" S S)
@@ -64,7 +63,7 @@
   ("ji-b33-stmt" S S S S S)
   ("ji-for" S S D D)
   ("ji-for-decls" S S D D)
-  ("ji-init-lex-decls" S S S S S)
+  ("ji-init-decls" S S S S S S)
   ("ji-init-class" S S S)
   ("ji-for-loop" S S D S S D)
   ("ji-forin" S S S S D D)
@@ -1575,21 +1574,15 @@
       last
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "VarDecl")
-               (if (= (get s 2) "var")
-                   (do (ji-decls-set (get s 3) 1 env scope)
-                       (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-                   (do (ji-init-lex-decls (get s 3) 1 env (get s 2) mode)
-                       (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))
+               (ji-init-decls (get s 3) 1 env (get s 2) scope mode)
+               (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
               ((= tag "ExportNamed")
                (let ((d (get s 2)))
                  (if d
                      (let ((dt (get d 1)))
                        (cond ((= dt "VarDecl")
-                              (if (= (get d 2) "var")
-                                  (do (ji-decls-set (get d 3) 1 env scope)
-                                      (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-                                  (do (ji-init-lex-decls (get d 3) 1 env (get d 2) mode)
-                                      (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))
+                              (ji-init-decls (get d 3) 1 env (get d 2) scope mode)
+                              (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
                              ((= dt "ClassDecl")
                               (ji-init-class (get d 2) env #f)
                               (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
@@ -1634,22 +1627,26 @@
                (let ((v (ji-stmt s env ret brk cont nil)))
                  (ji-stmts-inner stmts (+ i 1) env ret brk cont v scope mode)))))))
 
-(define (ji-decls-set decls j env scope)
+; Initialize the cells allocated at scope entry. Never extend the environment
+; here, since a closure formed before the declaration already holds its cell.
+; Only var uses assignment semantics. Resolve its reference before the
+; initializer runs. Lexical declarations always initialize a fresh binding,
+; even for an omitted initializer, and register resources before binding.
+(define (ji-init-decls decls j env vkind scope layout)
   (if (<= j (len decls))
-      (let ((d (get decls j)))
-        (let ((pat (get d 2)) (init (get d 3)))
-          (if init
-              (if (= (kind pat) "string")
-                  (let ((ref (if (= scope "script") nil (ji-resolve-binding env pat))))
-                    (let ((val (ji-expr-named init env pat)))
-                      (ji-set-fn-name val init pat)
-                      (if (and ref (not (= (get ref 1) pat)))
-                          (ji-put-ref ref pat val env)
-                          (do (if ref (ji-store-binding ref val))
-                              (if (or (not ref) (= scope "global-eval"))
-                                  (es-global-set pat val))))))
-                  (ji-assign-target pat (ji-expr-named init env nil) env)))
-          (ji-decls-set decls (+ j 1) env scope)))))
+      (let ((d (get decls j)) (pat (get d 2)) (init (get d 3))
+            (var (= vkind "var")) (named (= (kind pat) "string")))
+        (if (or init (not var))
+            (let ((ref (if (and var named (not (= scope "script"))) (ji-resolve-binding env pat)))
+                  (val (if init (ji-expr-named init env (if named pat nil)) ES-UNDEF)))
+              (if (not var) (ji-register-resource vkind val env))
+              (if (and init named) (ji-set-fn-name val init pat))
+              (cond ((not var) (ji-init-pat pat val env layout))
+                    ((not named) (ji-assign-target pat val env))
+                    ((and ref (not (= (get ref 1) pat))) (ji-put-ref ref pat val env))
+                    (else (if ref (ji-store-binding ref val))
+                          (if (or (not ref) (= scope "global-eval")) (es-global-set pat val))))))
+        (ji-init-decls decls (+ j 1) env vkind scope layout))))
 
 ; A label adds a named break target. It does not replace an enclosing
 ; loop or switch as the destination of an unlabeled break. Consecutive
@@ -1762,8 +1759,9 @@
                  (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
              (if ok res (fail res)))))
         ((= tag "VarDecl")
-         (if (= (get s 2) "var") (do (ji-decls-set (get s 3) 1 env #f) ES-UNDEF)
-             (do (ji-init-lex-decls (get s 3) 1 (ji-hoist-lex (list s) 1 env) (get s 2) #f) ES-UNDEF)))
+         (let ((vkind (get s 2)) (scope (if (= vkind "var") env (ji-hoist-lex (list s) 1 env))))
+           (ji-init-decls (get s 3) 1 scope vkind #f #f)
+           ES-UNDEF))
         ((= tag "ClassDecl") (ji-class (get s 2) env))
         ((= tag "FuncDecl")
          (let ((name (get s 2)) (bc (ic-lookup env JI-B33)))
@@ -1782,7 +1780,7 @@
     (cond ((not init) (ji-for-loop s env ret nil nil cbox))
           ((= (get init 1) "VarDecl")
            (let ((vk (get init 2)))
-             (cond ((= vk "var") (do (ji-decls-set (get init 3) 1 env #f) (ji-for-loop s env ret nil nil cbox)))
+             (cond ((= vk "var") (do (ji-init-decls (get init 3) 1 env "var" #f #f) (ji-for-loop s env ret nil nil cbox)))
                    ((or (= vk "using") (= vk "await using"))
                     (let ((items (es-arr-new)))
                       (let ((dc (cell items JI-DISPOSE #t)))
@@ -1820,7 +1818,7 @@
   (let ((init (get s 2)) (vkind (get init 2)) (is-let (= vkind "let"))
         (layout (or (get s "layout") (ji-for-layout init)))
         (env (ji-bind-layout layout outer #t)))
-    (ji-init-lex-decls (get init 3) 1 env vkind layout)
+    (ji-init-decls (get init 3) 1 env vkind #f layout)
     (if is-let
         (let ((carry (ji-for-cells layout)))
           (ji-for-save env carry)
@@ -1863,7 +1861,7 @@
 
 (define (ji-forin left right body env ret cbox)
   (if (and (= (get left 1) "VarDecl") (= (get left 2) "var"))
-      (ji-decls-set (get left 3) 1 env #f))
+      (ji-init-decls (get left 3) 1 env "var" #f #f))
   (let ((obj (ji-expr right (ji-loop-var-env left env)))
         (last (cell ES-UNDEF "%fil" #t)))
     (if (not (es-nullish? obj))
@@ -1970,18 +1968,6 @@
 (define (ji-register-resource vkind val env)
   (if (or (= vkind "using") (= vkind "await using"))
       (ji-register-dispose env val (= vkind "await using"))))
-
-; Initialize the cells allocated at scope entry. Never extend the environment
-; here, since a closure formed before the declaration already holds its cell.
-(define (ji-init-lex-decls decls j env vkind scope)
-  (if (<= j (len decls))
-      (let ((d (get decls j)))
-        (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-            (ji-register-resource vkind val env)
-            (if (and init (= (kind pat) "string")) (ji-set-fn-name val init pat))
-            (ji-init-pat pat val env scope)
-            (ji-init-lex-decls decls (+ j 1) env vkind scope))))))
 
 (define (ji-switch-body val cases senv ret cont layout)
   (ji-init-block-fns layout senv senv)
@@ -3589,9 +3575,7 @@
       (let ((yrc (cell rep JI-YREP #t)))
         (let ((yenv (list JI-YREP yrc env)) (ylayout (list JI-YREP #f layout)))
           (cond ((= tag "VarDecl")
-                 (if (= (get s 2) "var")
-                     (ji-decls-set (get s 3) 1 yenv #f)
-                     (ji-init-lex-decls (get s 3) 1 yenv (get s 2) ylayout)))
+                 (ji-init-decls (get s 3) 1 yenv (get s 2) #f ylayout))
                 ((= tag "ClassDecl")
                  (ji-init-class (get s 2) yenv ylayout)))))))
     (if (rawget rep "y")
@@ -3712,9 +3696,7 @@
           ((= tag "VarDecl")
            (if (ji-ast-any? s #t)
                (ji-gen-step-replay-stmt st body is-async s env pc layout)
-               (do (if (= (get s 2) "var")
-                       (ji-decls-set (get s 3) 1 env #f)
-                       (ji-init-lex-decls (get s 3) 1 env (get s 2) layout))
+               (do (ji-init-decls (get s 3) 1 env (get s 2) #f layout)
                    (ji-gen-resume st body is-async))))
           ((= tag "ClassDecl")
            (if (ji-ast-any? s #t)
