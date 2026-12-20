@@ -32,9 +32,6 @@ unsafe extern "C" {
     fn signal(sig: c_int, handler: usize) -> usize;
 }
 
-/// An install mode: compiles the given sources into the binary's image.
-type Mode = fn(&[Vec<u8>]) -> Result<String, String>;
-
 /// The VM to run on: the image's, or one started here.
 fn started(image: Option<&'static mut Vm>) -> Result<&'static mut Vm, String> {
     if let Some(vm) = image {
@@ -68,52 +65,6 @@ fn run_js(vm: &mut Vm, compiler: ql::value::Value, args: &[&[u8]]) -> Result<(),
     let result = unsafe { ql::js::run_projected(vm, compiler, &src, &path.to_string_lossy()) };
     vm.flush();
     result
-}
-
-/// `run [--clif | --clif-image] script.lua args...`: `--clif` first compiles the op Blocks in
-/// `qc/ops/*.qc` with Cranelift, in memory, and runs on those handlers; `--clif-image` emits them as
-/// a code image, maps it and adopts it (dev builds with the `clif` feature).
-#[cfg(feature = "clif")]
-fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
-    if args.first() != Some(&b"run".as_slice()) {
-        return args;
-    }
-    args.remove(0);
-    let mode: Option<Mode> = match args.first().copied() {
-        Some(b"--clif") => Some(clif_install),
-        Some(b"--clif-image") => Some(|s| clif_image(s, DEV_BASE).map(|(n, code)| format!("clif image: {n} ops, {} bytes, emitted and adopted", code.len()))),
-        _ => None,
-    };
-    if let Some(mode) = mode {
-        let flag = String::from_utf8_lossy(args.remove(0)).into_owned();
-        let start = std::time::Instant::now();
-        match mode(&ql::qc::algebra::handler_sources()) {
-            Ok(done) if std::env::var_os("QX_TIMING").is_some() => eprintln!("{done} in {:.1} ms", start.elapsed().as_secs_f64() * 1e3),
-            Ok(_) => {}
-            Err(e) => std::process::exit(fail(&format!("{flag}: {e}"))),
-        }
-    }
-    args
-}
-
-#[cfg(feature = "clif")]
-fn clif_install(sources: &[Vec<u8>]) -> Result<String, String> {
-    Ok(format!("clif: {} handlers compiled", ql::vm::clif::install(sources)?))
-}
-
-/// Where `run --clif-image` maps its code image: the address an executable's `.qcode` is at.
-#[cfg(feature = "clif")]
-const DEV_BASE: usize = image::layout::QCODE_BASE;
-
-/// The Blocks emitted as a code image for `base`, mapped there as a loader would and adopted: the
-/// handlers count and the image's bytes.
-#[cfg(feature = "clif")]
-fn clif_image(sources: &[Vec<u8>], base: usize) -> Result<(usize, Vec<u8>), String> {
-    let code = ql::vm::clif::emit(sources, base)?;
-    ql::clif::map_image(base, &code)?;
-    // SAFETY: the image was emitted for `base` and is mapped there.
-    let n = unsafe { ql::vm::clif::adopt(base, false)? };
-    Ok((n, code))
 }
 
 /// The `--no-jit` flags before the script: whether the run may generate machine code (the default),
@@ -156,8 +107,6 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
             }
         },
         None => {
-            #[cfg(feature = "clif")]
-            let args = dev_run(args);
             #[cfg(feature = "clif")]
             if jit {
                 ql::vm::clif::tier_native();

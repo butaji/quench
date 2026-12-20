@@ -92,6 +92,12 @@ fn parse_and_early_errors() {
 #[test]
 fn direct_core_semantics() {
     let cases = [
+        ("[(-1 >>> 0), (4294967297 | 0), (-4294967297 & 255), (2147483648 | 0), (3.9 | 0)].join(',');", "4294967295,1,255,-2147483648,3"),
+        ("let x=9007199254740991;x++;x++;[(2147483647*2147483647)|0,(9007199254740991+2)|0,(-9007199254740991-2)|0,x===9007199254740992].join(',');", "0,0,0,true"),
+        ("[4294967296*4294967296, -2147483649*4294967296, Object.is(0 * -7, -0), Math.imul(2147483647,2147483647)].join(',');", "18446744073709552000,-9223372041149743000,true,1"),
+        ("[NaN == NaN, NaN <= 0, 0 > NaN, -0 == 0, 3 >= 2.5, 3 < 2.5, Object.is(-0 - 0, -0)].join(',');", "false,false,false,true,true,false,true"),
+        ("let log=''; let k=x=>({valueOf(){log+=x;return x}}); let r=(k(7)&k(3))+(k(5)-k(4)); log+':'+r;", "7354:4"),
+        ("let v=9n-2n; try { v & 1; } catch(e) { String(v)+':'+e.name; }", "7:TypeError"),
         ("{ let answer = first(); function first(){return second()} function second(){return 42} answer; }", "42"),
         ("function* a(){for(let x of [2,4]){yield x; yield x+1;}} [...a()].join(',');", "2,3,4,5"),
         ("function* b(){return yield* [1,2];} let t=b();t.next().value+','+t.next().value+','+t.next().done;", "1,2,true"),
@@ -140,6 +146,9 @@ fn js_generator_scan_distinguishes_plain_and_unsupported_blocks() {
         ("try {} catch(e) { yield e; } finally {}", Value::TRUE),
         ("try { yield 1; } finally { if (true) {} }", Value::NIL),
         ("yield 1; for (let x of []) {}", Value::NIL),
+        ("while(true){for(let i=0;i<2;i++){} yield 1;}", Value::TRUE),
+        ("yield 1; for(;;){yield 2;}", Value::NIL),
+        ("yield 1; for(;;){do{return 2}while(false)}", Value::NIL),
         ("for (let x of []) { yield x; }", Value::TRUE),
     ] {
         let src = format!("function* g(){{{body}}}");

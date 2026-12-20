@@ -86,4 +86,3 @@ pub(super) fn shown(vm: &mut Vm, v: Value) -> String {
     // SAFETY: tool callers pass live values from `vm`.
     unsafe { ql::qc::mix::shown_unchecked(vm, v) }
 }
-

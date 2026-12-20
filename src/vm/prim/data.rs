@@ -1,6 +1,6 @@
 //! Frame data prims: nil runs, upvalues, closures and variable arguments.
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::frame::closure;

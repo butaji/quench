@@ -8,7 +8,8 @@
     (rawset q t thunk) (rawset ES-R "jobs-tail" (+ t 1))))
 
 (define (es-drain-jobs)
-  (unless (rawget ES-R "draining-jobs")
+  (when (and (not (rawget ES-R "draining-jobs"))
+             (< (rawget ES-R "jobs-head") (rawget ES-R "jobs-tail")))
     (rawset ES-R "draining-jobs" #t)
     (let-values ((ok err) (pcall (fn ()
       (let loop ((guard 0))

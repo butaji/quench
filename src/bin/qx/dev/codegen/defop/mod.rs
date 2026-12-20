@@ -23,9 +23,9 @@ use crate::dev::codegen::tokens::{T, t};
 
 pub use ql::op::model::{Kind, Program};
 
-/// The typed payload decode of a coded call, as the native printer writes it.
+/// The typed payload decode of a coded call's result `o`, as the native printer writes it.
 fn decode(o: &T, ty: T) -> T {
-    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
+    t().p("<").add(ty).id("as").path(&["crate", "vm", "abi", "Decode"]).p(">").p("::").id("decode").paren(o.clone().p(",").id("vm"))
 }
 
 /// The ops program: the op files (`sources::SOURCES`) read and checked.

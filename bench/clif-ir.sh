@@ -1,14 +1,15 @@
 #!/bin/bash
-# Calibration of the Cranelift handlers (quench-exp run --clif) against the LLVM ones: Ir per
+# Calibration of the Cranelift handlers (qx run --clif) against the LLVM ones: Ir per
 # iteration of each bench/prims/*.lua (loop-subtracted, as prims.sh) and AWFY benchmark (as
-# measure.sh), and the ratio. Both columns run the same binary: QX built with `--features clif`
-# (its handlers are the LLVM ones; --clif replaces them from qc/ops on disk).
+# measure.sh), and the ratio. Both columns run the same binary, qx run (built with `--features clif`):
+# its handlers are the LLVM ones; --clif replaces them from qc/ops on disk. The slope per iteration
+# cancels the dev session's fixed startup, so the product's startup is not part of the ratio.
 # Usage: bench/clif-ir.sh [name ...]   (default: every prim and AWFY benchmark)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 source "$here/lib.sh"
-qx=${QX:-$(bench_bin quench-exp)} || exit 2
+qx=${QX:-$(bench_bin qx)} || exit 2
 N1=${N1:-1000}
 N2=${N2:-21000}
 export QX_OPS=${QX_OPS:-$root/qc/ops}
@@ -16,7 +17,7 @@ export QX_OPS=${QX_OPS:-$root/qc/ops}
 ir() { valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 >/dev/null | grep -oP 'Collected : \K[0-9]+'; }
 # per_iter MODE FILE N1 N2 DIVISOR: Ir per iteration under the LLVM (llvm) or Cranelift (clif) handlers.
 per_iter() {
-  local mode=$1 f=$2 a=$3 b=$4 d=$5 cmd=("$qx")
+  local mode=$1 f=$2 a=$3 b=$4 d=$5 cmd=("$qx" run)
   [[ $mode == clif ]] && cmd=("$qx" run --clif)
   local x y; x=$(ir "${cmd[@]}" "$f" $a) y=$(ir "${cmd[@]}" "$f" $b)
   [[ -n $x && -n $y ]] && echo "scale=1; ($y - $x) / $d" | bc || echo -

@@ -100,11 +100,13 @@ manual_is_variant_and = "warn"
 
 # The test profile: `cargo test` runs the whole pipeline in process (the Cranelift JIT, the mix
 # projections, the AWFY programs), so its time is the optimized code's, not the test build's. Our
-# crate at opt-level 1 (an incremental edit recompiles it in seconds); the dependencies at 3, which
-# Cranelift and the OXC parser need (`tests/jones.rs` 47 s to 12 s; the lib's 118 s single-threaded
-# to 12 s). Dependencies are built once per target directory. No debuginfo: the tests read symbols.
+# crate at opt-level 3 too: the lib's tests run in 47 s at opt-level 1 and 23 s at 3 (4 cores, one
+# shared box), and an incremental one-line edit still rebuilds in about 6 to 9 s. The dependencies
+# are at 3 as well, which Cranelift and the OXC parser need (`tests/jones.rs` 47 s to 12 s; the lib's
+# 118 s single-threaded to 12 s). Dependencies are built once per target directory. No debuginfo:
+# the tests read symbols.
 [profile.test]
-opt-level = 1
+opt-level = 3
 debug = 0
 
 [profile.test.package."*"]

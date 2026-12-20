@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom"><title>Quench blog</title><subtitle>Building a JavaScript, TypeScript and WebAssembly engine in Rust</subtitle>
-<link href="https://quench.run/blog/feed.xml" rel="self"/><link href="https://quench.run/blog/"/><id>https://quench.run/blog/</id><updated>2026-12-16T12:00:00Z</updated>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Quench blog</title><subtitle>One interpreter, every tier derived from it</subtitle>
+<link href="https://quench.run/blog/feed.xml" rel="self"/><link href="https://quench.run/blog/"/><id>https://quench.run/blog/</id><updated>2026-12-20T12:00:00Z</updated>
 <author><name>Quench</name></author>
+<entry><title>QuenchCode: one interpreter, three projections, one sealed binary</title><link href="https://quench.run/blog/quenchcode/"/><id>https://quench.run/blog/quenchcode/</id>
+<updated>2026-12-20T12:00:00Z</updated><summary>Quench is now written in QuenchCode. Interpreters for QC, JavaScript and Lua are QC programs, one partial evaluator derives every faster tier from them, and qx builds one sealed binary that runs only your script. What changed, what the rules are, and where the numbers stand.</summary></entry>
 <entry><title>Progress, 16 December 2026: instruction-count gates retired, primitives measured against five rivals, and one profile for official numbers</title><link href="https://quench.run/blog/progress-2026-12-16-measured-against-five-rivals/"/><id>https://quench.run/blog/progress-2026-12-16-measured-against-five-rivals/</id>
 <updated>2026-12-16T12:00:00Z</updated><summary>Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. The instruction-count gates, the tier-order crate included, are deleted. Primitive boards now pair Quench&#x27;s JavaScript, Lua and WebAssembly runs with five rival engines and C++ twins, one primitive at a time, and a measure profile builds every official number. No new benchmark board was published.</summary></entry>
 <entry><title>Progress, 15 December 2026: an integration day, facts and edges move into their own no_std crates</title><link href="https://quench.run/blog/progress-2026-12-15-facts-move-into-their-own-crates/"/><id>https://quench.run/blog/progress-2026-12-15-facts-move-into-their-own-crates/</id>

@@ -493,6 +493,40 @@ fn resolver_exposes_fields_through_accessors() {
 }
 
 #[law]
+fn resolver_exposes_fields_through_tuple_constructors() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for constructor in [
+        "(define (pair a b) (list a b))",
+        "(define pair (fn (a b) (list a b)))",
+    ] {
+        for body in [
+            "(get (pair x 7) 2)",
+            "(let ((t (pair x 7))) (second t))",
+        ] {
+            let src = format!("{constructor} (define (second t) (get t 2)) (define (run x) {body})");
+            let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+            assert_eq!(run(&mut vm, f, &[Value::int(4)]), "7", "{code}");
+            assert!(!code.contains("(list ") && !code.contains("(get "), "{code}");
+        }
+    }
+    let ordered = "(define (pair a b) (list a b))
+        (define (run x)
+          (let ((old (get (pair x (set! x (+ x 1))) 1)))
+            (+ (* old 10) x)))";
+    let (code, f) = specialize(&mut vm, qc, ordered, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(4)]), "45", "{code}");
+    for producer in [
+        "(define (pair a b) (list b a))",
+        "(define (pair a b) (list a a))",
+        "(define (list a b) (assoc (table) 2 a)) (define (pair a b) (list a b))",
+    ] {
+        let src = format!("{producer} (define (run x) (get (pair x 7) 2))");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "4", "{code}");
+    }
+}
+
+#[law]
 fn resolver_accessors_read_after_writes_and_respect_shadowing() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for (program, want) in [

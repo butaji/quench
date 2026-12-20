@@ -56,12 +56,6 @@ pub struct Exemption {
 /// The accepted copies. Each names the lane that owns the copy the gate would otherwise reject.
 const EXEMPT: &[Exemption] = &[
     Exemption {
-        rule: Rule::Define,
-        path: "qc/gen/",
-        name: None,
-        reason: "pure-mix lane: qc/gen is cogen output of qc-interp and lua-interp, and its source copies are in qc/mix-spec.qc",
-    },
-    Exemption {
         rule: Rule::Path,
         path: "src/qc/mix/",
         name: None,

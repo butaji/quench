@@ -1,7 +1,7 @@
 //! Lua 5.4 number semantics: integer and float arithmetic, string coercion, exact mixed
 //! comparisons, and the metamethod fallbacks of arithmetic, comparison and concatenation.
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::proto::slot;
 use super::{Name, Vm};
 use crate::heap::func::BigInt;
@@ -245,22 +245,6 @@ impl Vm {
         }
         let what = if op.bitwise() { "perform bitwise operation on" } else { "perform arithmetic on" };
         self.error_at(&format!("attempt to {what} a {} value{}", self.type_of(bad), self.varinfo(operand)))
-    }
-
-    coded_prim! {
-        /// JS `ToInt32` for non-integer values (`Float`, booleans, `nil`, strings).
-        #[cold]
-        fn js_to_i32 => js_to_i32_typed(&mut self, v: Value) -> Result<Value, ()> {
-            let i = if v.is_float() {
-                let f = v.as_float();
-                if !f.is_finite() || f == 0.0 { 0 } else { (f.trunc().rem_euclid(4294967296.0) as u32) as i32 as i64 }
-            } else if v == Value::TRUE {
-                1
-            } else {
-                0
-            };
-            Ok(Value::int(i))
-        }
     }
 }
 

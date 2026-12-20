@@ -4,7 +4,7 @@
 //! collector skips it) and the step an unboxed integer; otherwise the count and step are boxed
 //! integers, which sends each step to the slow path.
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::heap::func::BigInt;
 use crate::value::Value;
 use crate::vm::Vm;
