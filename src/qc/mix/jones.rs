@@ -236,6 +236,21 @@ fn ordinary_arguments_are_not_dynamic_program_text() {
     }
 }
 
+#[law]
+fn binding_report_keeps_declared_accessor_calls() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let prog = data(&mut vm, r#"
+        (define (entry s) (second (list s (table))))
+        (define (second xs) (get xs 2))
+        (define BT-SIGS '(("second" S)))
+    "#).unwrap();
+    vm.root_forever(prog);
+    let svals = list(&mut vm, &[Value::int(1)]);
+    let lines = bt_violation_lines(&mut vm, prog, "entry", svals, "test").unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("second@D.xs <- entry"), "{lines:?}");
+}
+
 /// Two calls can share a division without sharing the source of their
 /// dynamic arguments. The compiler must preserve both explanations even
 /// when the first argument was parsed at runtime.

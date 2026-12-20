@@ -88,10 +88,18 @@
   (let ((h (get e 1)) (free (and (sym? (get e 1)) (not (lookup sc (get e 1))))))
     (cond ((and free (get RS-SPECIAL h)) ((get RS-SPECIAL h) e sc fi fp))
           ((and free (get FNS h))
-           (if (not (get (get fi "callset") h))
-               (do (put! (get fi "callset") h #t)
-                   (push (get fi "calls") h)))
-           (rs-args (list "call" h) e sc fi fp))
+           (let ((index (get (get FNS h) "projection")))
+             ; A declared call is an analysis boundary. A named get
+             ; definition also shadows the primitive in the helper.
+             (if (and index (= (len e) 2) (not (get FNS "get"))
+                      (not (declared "BT-SIGS" h)) (not (declared "MEMOIZED" h))
+                      (not (declared "STRUCTURAL" h)))
+                 (rs-normalize-tuple-get
+                   (list "prim" "get" (rs (get e 2) sc fi fp) (list "const" index)) fi)
+                 (do (if (not (get (get fi "callset") h))
+                         (do (put! (get fi "callset") h #t)
+                             (push (get fi "calls") h)))
+                     (rs-args (list "call" h) e sc fi fp)))))
           ((and free (get PRIMS h))
            (let ((term (rs-args (list "prim" h) e sc fi fp)))
              (if (= h "get") (rs-normalize-tuple-get term fi) term)))
@@ -348,9 +356,21 @@
 
 ; ---- the program ----
 
+; A one-field accessor reads its only argument exactly once. Record
+; the index, never a slot from the callee. Resolution still evaluates
+; the actual argument and reads the field at the original call site.
+(define (projection-index params f bi)
+  (if (and (= (len params) 2) (= bi (len f)))
+      (let ((arg (get params 2)) (body (get f bi)))
+        (if (and (sym? arg) (not (= arg "get")) (not (= arg "nil"))
+                 (pair? body) (= (len body) 3) (= (get body 1) "get")
+                 (= (get body 2) arg) (= (kind (get body 3)) "int"))
+            (get body 3)))))
+
 ; The function info of a define whose parameters are params and body f[bi..].
 (define (fn-info name params f bi)
   (record-of (list "name" name "params" params "form" f "bi" bi
+                   "projection" (or (projection-index params f bi) #f)
                    "nslots" (- (len params) 1) "nparams" (- (len params) 1)
                    "calls" (table) "callset" (table) "bt" (table) "dlv" (table)
                    "initializers" (table) "assigned" (table) "bounded" (table) "written" (table) "res" #f)))

@@ -32,24 +32,35 @@ fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Resu
 
 /// The first projection of lua-interp on `src`: the residual program's text and what it prints.
 fn first_projection(vm: &mut Vm, src: &[u8], name: &str) -> Result<(String, String), String> {
-    projection_counted(vm, Projection::First, src, name).map(|(text, out, _)| (text, out))
+    project_with(vm, Projection::First, src, name, |_| ()).map(|(text, out, _)| (text, out))
 }
 
 /// A projection of lua-interp on `src`: the residual's text, what it prints and its instruction
 /// count (its chunk and nested functions).
 fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Result<(String, String, usize), String> {
+    project_with(vm, by, src, name, instructions)
+}
+
+/// Semantic checks can run the residual without collecting instruction counts.
+fn project_with<T>(
+    vm: &mut Vm,
+    by: Projection,
+    src: &[u8],
+    name: &str,
+    inspect: impl FnOnce(&Proto) -> T,
+) -> Result<(String, String, T), String> {
     vm.rooted(|vm, r| {
         let chunk = crate::lua::load::source(vm, src, name)?;
         let chunk = r.push(vm, chunk);
         let residual = residual_of(vm, r, by, chunk)?;
         let shown_text = text(vm, residual);
         let proto = boot::residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
-        let count = instructions(&proto);
+        let info = inspect(&proto);
         vm.out.clear();
         let ran = boot::run(vm, proto);
         let out = String::from_utf8_lossy(&vm.out).into_owned();
         ran.map_err(|e| format!("{e}\n--- output ---\n{out}\n{shown_text}"))?;
-        Ok((shown_text, out, count))
+        Ok((shown_text, out, info))
     })
 }
 
@@ -105,7 +116,7 @@ fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
     let want = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
     let src = std::fs::read(dir.join(format!("{name}.lua"))).unwrap();
     let mut vm = lua_vm(b"1");
-    match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
+    match project_with(&mut vm, by, &src, &format!("{name}.lua"), |_| ()) {
         Ok((_, got, _)) if got == want => Ok(name.to_string()),
         Ok((_, got, _)) => Err(format!("{name}: got {got:?}")),
         Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
@@ -165,6 +176,28 @@ fn lua_projection_is_repeatable_and_preserves_chunk() {
         assert_eq!(first, second, "P1/P2 residual mismatch");
         let again = residual_of(vm, r, Projection::First, chunk).unwrap();
         assert_eq!(text(vm, again), first, "repeated P1 changed its residual");
+    });
+}
+
+/// Compare both compiler paths on every conformance script independently
+/// of the AWFY instruction checks. The regular suite runs P2 on this corpus.
+#[test]
+#[ignore = "standalone differential check of both Lua projections"]
+fn lua_projection_equivalence_on_corpus() {
+    let names = corpus_names();
+    assert!(!names.is_empty());
+    crate::parallel::map(&names, |name| {
+        let script = format!("{name}.lua");
+        let dir = crate::root().join(CORPUS_DIR);
+        let src = std::fs::read(dir.join(&script)).unwrap();
+        let expected = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
+        let run = |by| project_with(&mut lua_vm(b"1"), by, &src, &script, |_| ())
+            .unwrap_or_else(|e| panic!("{script}: {e}"));
+        let (first, output, ()) = run(Projection::First);
+        assert_eq!(output, expected, "{script} P1");
+        let (second, output, ()) = run(Projection::Second);
+        assert_eq!(output, expected, "{script} P2");
+        assert_eq!(first, second, "{script} residual mismatch");
     });
 }
 

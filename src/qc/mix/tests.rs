@@ -390,6 +390,42 @@ fn resolver_keeps_escaping_and_reassigned_tuples() {
 }
 
 #[law]
+fn resolver_exposes_fields_through_accessors() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for accessor in ["(define (second xs) (get xs 2))", "(define second (fn (xs) (get xs 2)))"] {
+        let src = format!(r#"
+            (define (run x)
+              (let ((c (cell x)))
+                (let ((t (list c 7)))
+                  (+ (second t) (cell-get c)))))
+            {accessor}"#);
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "11", "{code}");
+        assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
+
+        let src = format!("{accessor} (define (run x) (second (list x 7)))");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "7", "{code}");
+        assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
+    }
+}
+
+#[law]
+fn resolver_accessors_read_after_writes_and_respect_shadowing() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (program, want) in [
+        ("(define (run x) (let ((t (list 0 x)) (alias t)) (put! alias 2 (+ x 1)) (second t)))", "5"),
+        ("(define (run x) (let ((second (fn (t) (get t 1)))) (second (list x 7))))", "4"),
+        ("(define (get t k) 9) (define (run x) (second (list x 7)))", "9"),
+        ("(define (run x) (let ((get (fn (t k) 9))) (second (list x 7))))", "7"),
+    ] {
+        let src = format!("(define (second xs) (get xs 2)) {program}");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), want, "{src}\n{code}");
+    }
+}
+
+#[law]
 fn resolver_projects_nonescaping_literal_tuple_fields() {
     let src = "(define (run x) (get (list 4 x 8) 2))";
     let (mut vm, qc) = vm_with_mix().unwrap();
