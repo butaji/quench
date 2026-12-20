@@ -87,52 +87,57 @@ pub(super) fn awfy_names() -> Vec<String> {
     stems(AWFY_DIR).into_iter().filter(|n| only.as_ref().is_none_or(|o| o == n)).collect()
 }
 
-/// One program of a report: a tests/lua program's check, or an AWFY program's report line.
-pub(super) enum Program {
-    Corpus(String),
-    Awfy(String),
+/// The tiers a corpus program runs under, each one a way the product can run it.
+#[derive(Clone, Copy, Debug)]
+enum Tier {
+    /// lua-interp run on the chunk as data: the unspecialized interpreter, the oracle.
+    Interp,
+    /// The first projection (mix on lua-interp), run.
+    First,
+    /// The second projection (the generated compiler), run.
+    Second,
+    /// The default tier: `load` as the product's Lua runtime makes the chunk's closure, run.
+    Default,
 }
 
-/// What a program's check or report came to: an AWFY program's report line, and whether it
-/// keeps the Jones-optimality law.
-pub(super) enum Outcome {
-    Corpus(Result<String, String>),
-    Awfy(String, bool),
+/// What a run prints and whether it raised an error. An error's message is the tier's own, so
+/// two runs agree when both raise, or print the same and raise nothing.
+#[derive(Debug)]
+struct Effects {
+    out: String,
+    raised: Option<String>,
 }
 
-pub(super) fn run_program(by: Projection, p: &Program) -> Outcome {
-    match p {
-        Program::Corpus(name) => Outcome::Corpus(check_corpus(by, name)),
-        Program::Awfy(name) => {
-            let (line, lawful) = report_awfy(by, name);
-            Outcome::Awfy(line, lawful)
+/// `src` (named `name`) run under `tier`.
+fn run_tier(tier: Tier, src: &[u8], chunk: &str) -> Effects {
+    let shown = |vm: &mut Vm, e: Value| String::from_utf8_lossy(&vm.print_value(e)).into_owned();
+    match tier {
+        Tier::Interp => {
+            let mut vm = lua_vm(b"1");
+            let raised = vm.rooted(|vm, r| {
+                let ast = crate::lua::load::source(vm, src, chunk)?;
+                let ast = r.push(vm, ast);
+                call(vm, project::LUA_INTERP.entry, &[ast]).map(drop)
+            });
+            Effects { out: String::from_utf8_lossy(&vm.out).into_owned(), raised: raised.err() }
+        }
+        Tier::First | Tier::Second => {
+            let by = if matches!(tier, Tier::First) { Projection::First } else { Projection::Second };
+            let mut vm = lua_vm(b"1");
+            match project_with(&mut vm, by, src, chunk, |_| ()) {
+                Ok((_, out, ())) => Effects { out, raised: None },
+                Err(e) => Effects { out: String::new(), raised: Some(e.lines().next().unwrap_or("").to_string()) },
+            }
+        }
+        Tier::Default => {
+            let mut vm = Vm::new();
+            let raised = crate::lua::load::install(&mut vm).and_then(|()| {
+                let f = crate::lua::load::load(&mut vm, src, chunk).map_err(|e| shown(&mut vm, e))?;
+                vm.call(f, &[]).map(drop).map_err(|e| shown(&mut vm, e))
+            });
+            Effects { out: String::from_utf8_lossy(&vm.out).into_owned(), raised: raised.err() }
         }
     }
-}
-
-/// A tests/lua program through a projection: its name when it prints its expected output.
-fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
-    let dir = crate::root().join(CORPUS_DIR);
-    let want = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
-    let src = std::fs::read(dir.join(format!("{name}.lua"))).unwrap();
-    let mut vm = lua_vm(b"1");
-    match project_with(&mut vm, by, &src, &format!("{name}.lua"), |_| ()) {
-        Ok((_, got, _)) if got == want => Ok(name.to_string()),
-        Ok((_, got, _)) => Err(format!("{name}: got {got:?}")),
-        Err(e) => Err(format!("{name}: {}", e.lines().next().unwrap_or(""))),
-    }
-}
-
-/// Every tests/lua program run through a projection: those printing their expected output.
-#[cfg(test)]
-fn tests_lua(by: Projection) -> (Vec<String>, Vec<String>) {
-    let results = crate::parallel::map(&corpus_names(), |name| check_corpus(by, name));
-    let (mut pass, mut fail) = (Vec::new(), Vec::new());
-    results.into_iter().for_each(|r| match r {
-        Ok(name) => pass.push(name),
-        Err(why) => fail.push(why),
-    });
-    (pass, fail)
 }
 
 const SAMPLE: &[u8] = b"local function fib(n) if n < 2 then return n end return fib(n - 1) + fib(n - 2) end
@@ -179,37 +184,63 @@ fn lua_projection_is_repeatable_and_preserves_chunk() {
     });
 }
 
-/// Compare both compiler paths on every conformance script independently
-/// of the AWFY instruction checks. The regular suite runs P2 on this corpus.
-#[test]
-#[ignore = "standalone differential check of both Lua projections"]
-fn lua_projection_equivalence_on_corpus() {
-    let names = corpus_names();
-    assert!(!names.is_empty());
-    crate::parallel::map(&names, |name| {
-        let script = format!("{name}.lua");
-        let dir = crate::root().join(CORPUS_DIR);
-        let src = std::fs::read(dir.join(&script)).unwrap();
-        let expected = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
-        let run = |by| project_with(&mut lua_vm(b"1"), by, &src, &script, |_| ())
-            .unwrap_or_else(|e| panic!("{script}: {e}"));
-        let (first, output, ()) = run(Projection::First);
-        assert_eq!(output, expected, "{script} P1");
-        let (second, output, ()) = run(Projection::Second);
-        assert_eq!(output, expected, "{script} P2");
-        assert_eq!(first, second, "{script} residual mismatch");
-    });
+/// `text` without the `chunk:line: ` positions of its messages.
+fn without_positions(text: &str, stem: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(stem) {
+        let (before, after) = rest.split_at(at);
+        out.push_str(before);
+        let rest_after_stem = &after[stem.len()..];
+        let tail = rest_after_stem.strip_prefix(".lua").unwrap_or(rest_after_stem);
+        let digits = tail.strip_prefix(':').map_or(0, |t| t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len());
+        if digits > 0 && tail[1 + digits..].starts_with(": ") {
+            rest = &tail[1 + digits + 2..];
+        } else {
+            out.push_str(stem);
+            rest = &after[stem.len()..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
-/// The corpus by the first projection, a report on request (QL_P1): the second projection makes
-/// the same residuals (`second_projection_of_lua_interp_is_the_first`) and runs the corpus.
-#[test]
-fn first_projection_on_tests_lua() {
-    if std::env::var("QL_P1").is_err() {
-        return;
-    }
-    let (pass, fail) = tests_lua(Projection::First);
-    eprintln!("P1 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
+/// The interpreter's known gaps against the expected output (lua5.4's), by program: its messages
+/// lack the variable names and some library names the compiled tiers give, and it has no proper
+/// tail calls. Each gap is a fact to remove; the list only shrinks.
+const INTERP_GAPS: &[&str] = &["error_runtime_messages", "mt_eq_lt_le", "table_concat", "table_insert", "table_remove", "tailcall_deep", "tailcall_mutual"];
+
+/// Every tests/lua program runs under every tier, each printing its expected output, and the same
+/// raising or not. The first projection, the second and the default tier must print it exactly.
+/// The interpreter, the oracle the others are checked against, must print it with the positions of
+/// its messages left out, except for `INTERP_GAPS`.
+#[law]
+fn corpus_runs_the_same_under_every_tier() {
+    let dir = crate::root().join(CORPUS_DIR);
+    let mismatches: Vec<String> = crate::parallel::map(&corpus_names(), |name| {
+        let src = std::fs::read(dir.join(format!("{name}.lua"))).unwrap();
+        let want = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
+        let chunk = format!("{name}.lua");
+        let mut bad = Vec::new();
+        let oracle = run_tier(Tier::Interp, &src, &chunk);
+        let gap = INTERP_GAPS.contains(&name.as_str());
+        if !gap && (oracle.raised.is_some() || without_positions(&oracle.out, name) != without_positions(&want, name)) {
+            bad.push(format!("{name}: the interpreter gives {oracle:?}, expected {want:?}"));
+        }
+        for tier in [Tier::First, Tier::Second, Tier::Default] {
+            let got = run_tier(tier, &src, &chunk);
+            if got.raised.is_some() || got.out != want {
+                bad.push(format!("{name}: {tier:?} gives {got:?}, expected {want:?}"));
+            }
+        }
+        bad
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(mismatches.is_empty(), "{} tier mismatches on tests/lua:\n{}", mismatches.len(), mismatches.join("\n"));
+    let names = corpus_names();
+    assert!(INTERP_GAPS.iter().all(|g| names.iter().any(|n| n == g)), "INTERP_GAPS names a program that is not in tests/lua");
 }
 
 /// Prints the residual of the tests/lua program QL_PROBE names, for debugging.

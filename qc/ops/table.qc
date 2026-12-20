@@ -49,6 +49,24 @@
   (seq (call global-value (r a) key site)
        (prim move (r a 1) src)))
 
+; R[a] = kernel row b: the native of qc/kernel.qc's row, by index (no name is looked up).
+(defop (GetKernel) (prim kernel (r a) vm (n b)))
+
+; GetKernel followed by its argument move, and the unary call of that (as GlobalMove and GlobalCall1).
+(defop (KernelMove)
+  (seq (prim kernel (r a) vm (n b))
+       (prim move (r a 1) (r c))))
+
+(defop (KernelCall1)
+  (seq (seq (prim kernel (r a) vm (n b))
+            (prim move (r a 1) (r c)))
+       (call call-operation 1 1)))
+
+(defop (KernelTail1)
+  (seq (seq (prim kernel (r a) vm (n b))
+            (prim move (r a 1) (r c)))
+       (call tail-operation 1)))
+
 (defop (GlobalMove)
   (call global-move (k b) (s d) (r c)))
 

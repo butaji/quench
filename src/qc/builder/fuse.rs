@@ -50,6 +50,7 @@ fn loads(first: Op, second: Op) -> Option<Op> {
         (LoadK, LoadI) => KI,
         (LoadI, LoadK) => IK,
         (GetGlobal, Move) => GlobalMove,
+        (GetKernel, Move) => KernelMove,
         (GetGlobal, LoadI) => GlobalI,
         (GetGlobal, GetUpval) => GlobalUp,
         (GetGlobal, GetIndexI) => GlobalIndexI,
@@ -59,12 +60,19 @@ fn loads(first: Op, second: Op) -> Option<Op> {
 }
 
 fn unary(load: Ins, call: Ins) -> Option<Ins> {
-    if op(load) != Op::GlobalMove || call.a() != load.a() || call.b() != 2 {
+    let kernel = match op(load) {
+        Op::GlobalMove => false,
+        Op::KernelMove => true,
+        _ => return None,
+    };
+    if call.a() != load.a() || call.b() != 2 {
         return None;
     }
-    let kind = match op(call) {
-        Op::Call if call.c() == 2 => Op::GlobalCall1,
-        Op::TailCall => Op::GlobalTail1,
+    let kind = match (op(call), kernel) {
+        (Op::Call, false) if call.c() == 2 => Op::GlobalCall1,
+        (Op::TailCall, false) => Op::GlobalTail1,
+        (Op::Call, true) if call.c() == 2 => Op::KernelCall1,
+        (Op::TailCall, true) => Op::KernelTail1,
         _ => return None,
     };
     Some(Ins::new(kind, load.a() as u8, load.b() as u16, load.c() as u16, 0))

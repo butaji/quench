@@ -2,10 +2,8 @@
 //! constructors and `#`, and their runtime fallbacks.
 
 use crate::vm::abi::coded_prim;
-use crate::heap::str::Str;
 use crate::heap::table::Table;
-use crate::proto::slot;
-use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_TABLE, Value};
 use crate::vm::{Name, Vm};
 
 /// The raw value of the string key `k` in table `t` (nil when absent): `Table::get_str`.
@@ -57,28 +55,14 @@ impl Vm {
         }
     }
 
-    coded_prim! {
-        /// `#v` with every fallback: strings, `__len`, errors.
-        #[cold]
-        fn len => len_typed(&mut self, v: Value) -> Result<Value, ()> {
-            if v.is(TAG_STR) {
-                // SAFETY: a string value references a live string.
-                return Ok(Value::int(i64::from(unsafe { (*v.as_ptr::<Str>()).len })));
-            }
-            if v.is(TAG_BLOCK) {
-                return Ok(Value::int(self.block_len(v) as i64));
-            }
-            let h = self.metamethod(v, Name::Len);
-            if !h.is_nil() {
-                return self.call_mm(h, &[v, v]);
-            }
-            if v.is(TAG_TABLE) {
-                // SAFETY: as above.
-                return Ok(Value::int(unsafe { (*v.as_ptr::<Table>()).len() } as i64));
-            }
-            self.err = self.error_at(&format!("attempt to get length of a {} value{}", self.type_of(v), self.varinfo(slot::OBJECT)));
-            Err(())
-        }
+    /// The item count of the Block `v`, for the `#` primitive body (`block_len`).
+    pub(crate) extern "rust-preserve-none" fn block_len_raw(&mut self, v: Value) -> usize {
+        self.block_len(v)
+    }
+
+    /// The metamethod of event `n` (a `Name`, as its index) of `v`, nil when it has none.
+    pub(crate) extern "rust-preserve-none" fn metamethod_of(&mut self, v: Value, n: usize) -> Value {
+        self.metamethod(v, Name::ALL[n])
     }
 
     coded_prim! {

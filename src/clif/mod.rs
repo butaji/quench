@@ -13,6 +13,7 @@ mod call;
 pub mod code;
 mod cx;
 mod form;
+pub mod qc;
 mod host;
 mod jit;
 pub mod live;

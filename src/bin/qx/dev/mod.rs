@@ -8,7 +8,10 @@ pub mod cost;
 pub mod diff;
 pub mod generate;
 pub mod js;
+pub mod kernel;
 pub mod laws;
+pub mod lua_kernel;
+pub mod luatree;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod opcost;

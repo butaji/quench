@@ -88,6 +88,14 @@ impl Vm {
     }
 
     coded_prim! {
+        /// A metamethod `h(a, b)`, its first result: the one funnel for the calls a primitive body
+        /// makes back into the interpreter (`call_mm`).
+        fn call_mm2 => call_mm2_typed(&mut self, h: Value, a: Value, b: Value) -> Result<Value, ()> {
+            self.call_mm(h, &[a, b])
+        }
+    }
+
+    coded_prim! {
         /// `t[k]` with `__index`.
         fn index => index_typed(&mut self, t: Value, k: Value) -> Result<Value, ()> {
             let mut t = t;

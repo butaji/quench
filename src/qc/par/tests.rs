@@ -5,7 +5,7 @@ use crate::block::{Blocks, Ref};
 use crate::laws;
 use crate::qc::algebra::{ALGEBRAS, FOLD, GEN, source};
 use crate::qc::mix::load_source;
-use crate::qc::{mixrt, primitives};
+use crate::qc::primitives;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -23,7 +23,6 @@ const WORKERS: [usize; 3] = [1, 2, 4];
 fn par_vm() -> Vm {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    mixrt::register(&mut vm);
     for path in [FOLD, ALGEBRAS[0], GEN, crate::qc::algebra::UNFOLD, LAW_SRC] {
         load_source(&mut vm, &source(path).unwrap(), path).unwrap_or_else(|e| panic!("{path}: {e}"));
     }

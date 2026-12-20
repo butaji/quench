@@ -1,0 +1,227 @@
+//! The bytecode VM. Its frame stack holds suspended activations: each is a closure, its resume pc,
+//! its register base, and the register that receives the value the activation above it returns. A
+//! `reset` pushes a frame marked `delim`. Calls and returns never recurse on the Rust stack. `shift`
+//! copies the frames above the nearest delimiter, with their registers, into a `Kont`; applying a
+//! `Kont` reinstates a fresh copy, so continuations are multi-shot.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::bc::{Arg, Code, Insn};
+use super::ops::OPS;
+use super::{Value, show};
+
+/// A closure: its code, and the values it captured.
+pub struct Clo { pub code: Rc<Code>, pub env: RefCell<Vec<Value>> }
+
+/// A suspended activation; `delim` marks the delimiter of a `reset` or of a continuation application.
+struct Entry { clo: Rc<Clo>, pc: usize, base: usize, ret: u16, delim: bool }
+
+/// A captured continuation: the registers and frames above a delimiter, and the shift's activation
+/// (`live`, whose `ret` is the register that receives the value passed to the continuation).
+pub struct Kont { regs: Vec<Value>, frames: Vec<Entry>, live: Entry }
+
+/// What an instruction does to the control.
+enum Flow { Next, Enter, Done(Value) }
+
+struct Vm { regs: Vec<Value>, frames: Vec<Entry>, cur: Rc<Clo>, pc: usize, base: usize }
+
+/// Runs the program `top` to its value.
+pub fn run(top: Rc<Code>) -> Result<Value, String> {
+    let cur = Rc::new(Clo { code: top.clone(), env: RefCell::new(Vec::new()) });
+    let mut m = Vm { regs: vec![Value::Nil; top.nregs], frames: Vec::new(), cur, pc: 0, base: 0 };
+    let mut code = top;
+    loop {
+        let insn = &code.insns[m.pc];
+        m.pc += 1;
+        match m.exec(insn)? {
+            Flow::Next => {}
+            Flow::Enter => code = m.cur.code.clone(),
+            Flow::Done(v) => return Ok(v),
+        }
+    }
+}
+
+impl Vm {
+    fn exec(&mut self, insn: &Insn) -> Result<Flow, String> {
+        match insn {
+            Insn::Load { dst, src } => {
+                let v = self.load(src);
+                self.set(*dst, v)
+            }
+            Insn::Prim { op, dst, args } => {
+                let v = self.prim(*op, args)?;
+                self.set(*dst, v)
+            }
+            Insn::Int2 { op, f, dst, a, b } => {
+                let v = match (self.int_of(a), self.int_of(b)) {
+                    (Some(x), Some(y)) => Value::Int(f(x, y)),
+                    _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                };
+                self.set(*dst, v)
+            }
+            Insn::Make { dst, code, caps } => {
+                let env = RefCell::new(caps.iter().map(|a| self.load(a)).collect());
+                self.set(*dst, Value::Clo(Rc::new(Clo { code: code.clone(), env })))
+            }
+            Insn::Patch { clo, slot, src } => {
+                let v = self.load(&Arg::Reg(*src));
+                if let Value::Clo(c) = &self.regs[self.base + *clo as usize] {
+                    c.env.borrow_mut()[*slot as usize] = v
+                }
+            }
+            Insn::Fail(n) => return Err(format!("unbound {n}")),
+            Insn::Jump { to } => self.pc = *to,
+            Insn::JumpIfFalse { c, to } => if !self.truthy(c) { self.pc = *to },
+            Insn::Call { dst, f, args } => {
+                let f = self.load(f);
+                let delim = matches!(f, Value::Kont(_));
+                self.frames.push(Entry { clo: self.cur.clone(), pc: self.pc, base: self.base, ret: *dst, delim });
+                let at = self.push_args(args);
+                return self.apply(f, at);
+            }
+            Insn::TailCall { f, args } => {
+                let f = self.load(f);
+                let at = self.push_args(args);
+                // The arguments move down over the frame they replace.
+                for i in 0..args.len() {
+                    self.regs.swap(self.base + i, at + i);
+                }
+                self.regs.truncate(self.base + args.len());
+                if let (Value::Kont(_), Some(e)) = (&f, self.frames.last_mut()) {
+                    e.delim = true;
+                }
+                let base = self.base;
+                return self.apply(f, base);
+            }
+            Insn::Ret(src) => {
+                let v = self.load(src);
+                self.regs.truncate(self.base);
+                let Some(e) = self.frames.pop() else {
+                    return Ok(Flow::Done(v));
+                };
+                (self.cur, self.pc, self.base) = (e.clo, e.pc, e.base);
+                self.set(e.ret, v);
+                return Ok(Flow::Enter);
+            }
+            Insn::Reset { dst, f } => {
+                let f = self.load(f);
+                self.frames.push(Entry { clo: self.cur.clone(), pc: self.pc, base: self.base, ret: *dst, delim: true });
+                let at = self.regs.len();
+                return self.apply(f, at);
+            }
+            Insn::Shift { dst, f } => {
+                let f = self.load(f);
+                return self.shift(*dst, f);
+            }
+        }
+        Ok(Flow::Next)
+    }
+
+    /// Applies `f` to the arguments in the registers from `at` on.
+    fn apply(&mut self, f: Value, at: usize) -> Result<Flow, String> {
+        let n = self.regs.len() - at;
+        match f {
+            Value::Clo(c) if c.code.params == n => {
+                self.regs.resize_with(at + c.code.nregs, || Value::Nil);
+                (self.base, self.pc, self.cur) = (at, 0, c);
+                Ok(Flow::Enter)
+            }
+            Value::Kont(k) if n == 1 => {
+                let v = self.regs.pop().unwrap_or(Value::Nil);
+                self.reinstate(&k, v);
+                Ok(Flow::Enter)
+            }
+            other => Err(format!("cannot apply {} to {n} operands", show(&other))),
+        }
+    }
+
+    /// Captures the frames above the nearest delimiter, and calls `f` on the continuation as the body
+    /// of the reset: the delimiter stays, now the caller of `f`.
+    fn shift(&mut self, dst: u16, f: Value) -> Result<Flow, String> {
+        let i = self.frames.iter().rposition(|e| e.delim).ok_or("shift outside reset")?;
+        let cut = self.frames[i].base + self.frames[i].clo.code.nregs;
+        let regs = self.regs.split_off(cut);
+        let frames = self.frames.split_off(i + 1).into_iter().map(|e| Entry { base: e.base - cut, ..e }).collect();
+        self.frames[i].delim = false;
+        let live = Entry { clo: self.cur.clone(), pc: self.pc, base: self.base - cut, ret: dst, delim: false };
+        let at = self.regs.len();
+        self.regs.push(Value::Kont(Rc::new(Kont { regs, frames, live })));
+        self.apply(f, at)
+    }
+
+    /// Puts a copy of the continuation `k` on top of the stack and resumes its shift with `v`.
+    fn reinstate(&mut self, k: &Kont, v: Value) {
+        let r = self.regs.len();
+        self.regs.extend(k.regs.iter().cloned());
+        self.frames.extend(k.frames.iter().map(|e| Entry { clo: e.clo.clone(), pc: e.pc, base: e.base + r, ret: e.ret, delim: false }));
+        (self.cur, self.pc, self.base) = (k.live.clo.clone(), k.live.pc, k.live.base + r);
+        self.set(k.live.ret, v);
+    }
+
+    /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op.
+    fn prim(&self, op: u16, args: &[Arg]) -> Result<Value, String> {
+        let env = self.cur.env.borrow();
+        let at = |a: &Arg| match a {
+            Arg::Reg(r) => &self.regs[self.base + *r as usize],
+            Arg::Env(i) => &env[*i as usize],
+            Arg::Const(k) => &self.cur.code.consts[*k as usize],
+        };
+        let f = OPS[op as usize].2;
+        match args {
+            [] => f(&[]),
+            [a] => f(&[at(a)]),
+            [a, b] => f(&[at(a), at(b)]),
+            [a, b, c] => f(&[at(a), at(b), at(c)]),
+            _ => Err("an op takes at most three operands".into()),
+        }
+    }
+
+    /// Pushes the values of `args` as the next registers; returns where they start.
+    fn push_args(&mut self, args: &[Arg]) -> usize {
+        let at = self.regs.len();
+        args.iter().for_each(|a| self.regs.push(self.load(a)));
+        at
+    }
+
+    /// The int an operand holds, read without copying it.
+    #[inline]
+    fn int_of(&self, a: &Arg) -> Option<i64> {
+        match a {
+            Arg::Reg(r) => int(&self.regs[self.base + *r as usize]),
+            Arg::Const(k) => int(&self.cur.code.consts[*k as usize]),
+            Arg::Env(i) => int(&self.cur.env.borrow()[*i as usize]),
+        }
+    }
+
+    #[inline]
+    fn truthy(&self, a: &Arg) -> bool {
+        match a {
+            Arg::Reg(r) => self.regs[self.base + *r as usize].truthy(),
+            _ => self.load(a).truthy(),
+        }
+    }
+
+    #[inline]
+    fn load(&self, a: &Arg) -> Value {
+        match a {
+            Arg::Reg(r) => self.regs[self.base + *r as usize].clone(),
+            Arg::Env(i) => self.cur.env.borrow()[*i as usize].clone(),
+            Arg::Const(k) => self.cur.code.consts[*k as usize].clone(),
+        }
+    }
+
+    /// Stores `v` in register `r`. A number or nil being overwritten has nothing to drop, so its
+    /// drop glue (an out-of-line call per instruction) is skipped.
+    #[inline]
+    fn set(&mut self, r: u16, v: Value) {
+        let old = std::mem::replace(&mut self.regs[self.base + r as usize], v);
+        if matches!(old, Value::Int(_) | Value::Float(_) | Value::Nil) {
+            std::mem::forget(old);
+        }
+    }
+}
+
+fn int(v: &Value) -> Option<i64> {
+    if let Value::Int(i) = v { Some(*i) } else { None }
+}

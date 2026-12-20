@@ -6,6 +6,11 @@ use super::fun::Fun;
 use crate::proto::{VarKind, slot};
 use crate::value::{TAG_BIGINT, TAG_CONST, TAG_FUNC, TAG_INT, TAG_STR, TAG_TABLE, Value};
 
+/// The codes of `Vm::raise`: the length of a value that has none, and the operands of a comparison
+/// that has no order.
+pub(crate) const RAISE_LEN: usize = 0;
+pub(crate) const RAISE_COMPARE: usize = 1;
+
 /// The type of `v`, as `type` names it.
 pub fn type_name(v: Value) -> &'static str {
     match v.tag() {
@@ -87,6 +92,19 @@ impl Vm {
     pub fn error_at(&mut self, msg: &str) -> Value {
         let m = format!("{}{msg}", self.position(0));
         self.heap.str_value(m.as_bytes())
+    }
+    /// The one error a primitive body raises into `err`: the message `what` (a `RAISE_*` code) names
+    /// the operands `a` and `b` of, with the running operand it came from.
+    pub(crate) extern "rust-preserve-none" fn raise(&mut self, what: usize, a: Value, b: Value) {
+        let msg = match what {
+            RAISE_LEN => format!("attempt to get length of a {} value{}", self.type_of(a), self.varinfo(slot::OBJECT)),
+            RAISE_COMPARE => {
+                let (ta, tb) = (self.type_of(a), self.type_of(b));
+                if ta == tb { format!("attempt to compare two {ta} values") } else { format!("attempt to compare {ta} with {tb}") }
+            }
+            _ => unreachable!("raise: no message {what}"),
+        };
+        self.err = self.error_at(&msg);
     }
     /// A message value without position.
     pub fn error_msg(&mut self, msg: &str) -> Value {

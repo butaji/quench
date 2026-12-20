@@ -5,7 +5,7 @@ use crate::block::{Blocks, Ref};
 use crate::hash::mix;
 use crate::parallel::Queue;
 use crate::qc::boot::{self, Compiler};
-use crate::qc::{mixrt, primitives};
+use crate::qc::primitives;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 
@@ -96,7 +96,6 @@ pub struct Out {
 /// A VM with the compiler primitives and mix's runtime, as a QuenchCode session's.
 fn with_primitives(mut vm: Vm) -> Vm {
     primitives::register(&mut vm);
-    mixrt::register(&mut vm);
     vm
 }
 

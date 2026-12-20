@@ -120,7 +120,6 @@ fn load_generated(vm: &mut Vm, g: Value, src: &str, name: &str) -> Value {
 #[law]
 fn seed_reproduces_itself() {
     let (mut vm, g) = seed_vm();
-    mixrt::register(&mut vm);
     let (spec, qc_interp) = (sources(SPEC).unwrap(), sources(project::QC_INTERP.source).unwrap());
     // Cogen is the cached artifact of mix's sources (`project::cogen`), which the seed must make again.
     let cogen_cached = project::cogen(&crate::qc::algebra::source).unwrap().blocks;

@@ -94,6 +94,7 @@ pub struct Mark {
     stack: usize,
 }
 
+#[derive(Clone)]
 pub struct Blocks {
     /// Each node's items: its span in `items`.
     ranges: Vec<(u32, u32)>,

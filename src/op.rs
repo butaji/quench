@@ -212,6 +212,14 @@ ops! {
     ClosureGlobal,
     /// Return a literal directly.
     ReturnNil, ReturnBool, ReturnI, ReturnK,
+    /// R[a] = the kernel's function b (its row in qc/kernel.qc)
+    GetKernel,
+    /// GetKernel a b, then R[a+1] = R[c]
+    KernelMove,
+    /// KernelMove a b c, then a unary call of R[a] (its argument in R[a+1])
+    KernelCall1,
+    /// KernelMove a b c, then a unary tail call of R[a]
+    KernelTail1,
 }
 
 impl Op {

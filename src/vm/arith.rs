@@ -7,7 +7,7 @@ use super::{Name, Vm};
 use crate::heap::func::BigInt;
 use crate::heap::str::Str;
 use crate::num::{self, Num, TWO_63};
-use crate::value::{TAG_BIGINT, TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_BIGINT, TAG_STR, Value};
 
 // A word, not a byte: LLVM passes a narrow integer argument of a preserve-none function in its own
 // registers (dil, ...), not in the word sequence the clif calls (src/clif/call.rs) assume.
@@ -277,45 +277,20 @@ pub enum Order {
 }
 
 impl Vm {
-    coded_prim! {
-        /// `a == b` with `__eq`.
-        #[cold]
-        fn equal => equal_typed(&mut self, a: Value, b: Value) -> Result<bool, ()> {
-            if super::prim::raw_eq(a, b) {
-                return Ok(true);
-            }
-            if !(a.is(TAG_TABLE) && b.is(TAG_TABLE)) {
-                return Ok(false);
-            }
-            let h = Some(self.metamethod(a, Name::Eq)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, Name::Eq));
-            if h.is_nil() {
-                return Ok(false);
-            }
-            Ok(self.call_mm(h, &[a, b])?.truthy())
-        }
-    }
-
-    coded_prim! {
-        /// `a < b` or `a <= b` with `__lt`/`__le`.
-        #[cold]
-        fn order => order_typed(&mut self, ord: Order, a: Value, b: Value) -> Result<bool, ()> {
-            if let (Some(x), Some(y)) = (number(a), number(b)) {
-                return Ok(order_num(ord, x, y));
-            }
-            if a.is(TAG_STR) && b.is(TAG_STR) {
-                // SAFETY: `a` and `b` are string values, so their pointers are live strings.
-                let (x, y) = unsafe { (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr())) };
-                return Ok(if ord == Order::Lt { x < y } else { x <= y });
-            }
-            let ev = if ord == Order::Lt { Name::Lt } else { Name::Le };
-            let h = Some(self.metamethod(a, ev)).filter(|h| !h.is_nil()).unwrap_or_else(|| self.metamethod(b, ev));
-            if !h.is_nil() {
-                return Ok(self.call_mm(h, &[a, b])?.truthy());
-            }
-            let (ta, tb) = (self.type_of(a), self.type_of(b));
-            self.err = if ta == tb { self.error_at(&format!("attempt to compare two {ta} values")) } else { self.error_at(&format!("attempt to compare {ta} with {tb}")) };
-            Err(())
-        }
+    /// `a < b` or `a <= b` without a metamethod, as 0 or 1: over two numbers (exactly, `order_num`)
+    /// or two strings (by bytes). 2 when the operands have no raw order: the QC body then tries
+    /// `__lt` or `__le`.
+    pub(crate) extern "rust-preserve-none" fn order_raw(&mut self, ord: Order, a: Value, b: Value) -> usize {
+        let holds = if let (Some(x), Some(y)) = (number(a), number(b)) {
+            order_num(ord, x, y)
+        } else if a.is(TAG_STR) && b.is(TAG_STR) {
+            // SAFETY: `a` and `b` are string values, so their pointers are live strings.
+            let (x, y) = unsafe { (Str::bytes(a.as_ptr()), Str::bytes(b.as_ptr())) };
+            if ord == Order::Lt { x < y } else { x <= y }
+        } else {
+            return 2;
+        };
+        usize::from(holds)
     }
 
     /// Appends the text of string or number `v` (concatenation's coercion); false for others.

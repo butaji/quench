@@ -123,6 +123,10 @@ impl Builders {
     pub(crate) const fn new() -> Builders {
         Builders { slots: Vec::new(), spare: Vec::new() }
     }
+    /// Whether no prototype is under construction.
+    pub(crate) fn idle(&self) -> bool {
+        self.slots.iter().all(Option::is_none)
+    }
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.
@@ -131,7 +135,7 @@ pub fn register(vm: &mut Vm) {
     vm.root_forever(roots);
     vm.host.prim_roots = roots;
     vm.host.prim_builders = Builders::new();
-    for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
+    for &(name, f) in PRIMITIVES {
         vm.register_native(name, f);
     }
     let par = crate::qc::native::stdlib::PRIMS.iter().find(|(name, _)| *name == crate::qc::par::NAME);

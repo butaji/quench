@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use crate::qc::built;
 use crate::qc::mix::{call, data, load_source};
-use crate::qc::{mixrt, primitives};
+use crate::qc::primitives;
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -94,7 +94,6 @@ impl Algebras {
     pub fn load() -> Result<Algebras, String> {
         let mut vm = Vm::new();
         primitives::register(&mut vm);
-        mixrt::register(&mut vm);
         load_source(&mut vm, &source(FOLD)?, FOLD)?;
         load(&mut vm)?;
         Ok(Algebras { vm })

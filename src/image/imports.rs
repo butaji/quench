@@ -27,10 +27,8 @@ const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("js", crate::js::rt::NATIVES),
     ("lua", &[("load", crate::lua::load::load_native)]),
     ("qc", crate::qc::primitives::PRIMITIVES),
-    ("qc.va", crate::qc::varargs::NATIVES),
     ("qc.lib", crate::qc::library::ENTRIES),
-    ("qc.mix", crate::qc::mixrt::NATIVES),
-    ("qc.call", &[("stdlib", crate::qc::native::stdlib::call_native), ("luagen", crate::qc::native::luagen::call_native), ("emit", crate::qc::native::emit::call_native)]),
+    ("kernel", crate::qc::kernel_gen::ROWS),
 ];
 
 const fn count() -> usize {

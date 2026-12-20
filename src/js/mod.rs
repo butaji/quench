@@ -88,7 +88,6 @@ pub(crate) fn startup(blocks: &str) -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     crate::lib::open_all(&mut vm);
     crate::qc::primitives::register(&mut vm);
-    crate::qc::mixrt::register(&mut vm);
     boot::emitter(&mut vm)?;
     open(&mut vm);
     load_source(&mut vm, &crate::qc::algebra::source(mix::PRELUDE)?, "mix-prelude", "js")?;
