@@ -86,13 +86,38 @@ impl Blocks {
     }
 
     /// The hash of `r`'s datum: equal for any two `same` datums, whatever their nodes.
-    pub fn content_hash(&self, r: Ref) -> u64 {
-        let word = |x: u64| crate::hash::mix(r.kind() as u64, x);
-        match r.kind() {
-            Kind::Node => self.items(r.payload()).iter().fold(word(self.items(r.payload()).len() as u64), |h, &x| crate::hash::mix(h, self.content_hash(x))),
-            Kind::Sym | Kind::Str => word(u64::from(self.syms.hash(r.payload()))),
-            Kind::Float | Kind::Wide => word(self.wide(r)),
-            Kind::Int | Kind::Const => word(u64::from(r.0)),
+    pub fn content_hash(&self, root: Ref) -> u64 {
+        let word = |r: Ref, x: u64| crate::hash::mix(r.kind() as u64, x);
+        let leaf = |r: Ref| match r.kind() {
+            Kind::Sym | Kind::Str => word(r, u64::from(self.syms.hash(r.payload()))),
+            Kind::Float | Kind::Wide => word(r, self.wide(r)),
+            Kind::Int | Kind::Const => word(r, u64::from(r.0)),
+            Kind::Node => unreachable!("a node is a frame, not a leaf"),
+        };
+        if root.kind() != Kind::Node {
+            return leaf(root);
+        }
+        // An open node: its items not yet hashed, and its hash so far. A datum can nest deeper than
+        // the thread's stack, so the walk keeps these frames itself.
+        let open = |r: Ref| {
+            let items = self.items(r.payload());
+            (items.iter(), word(r, items.len() as u64))
+        };
+        let mut frames = vec![open(root)];
+        loop {
+            let top = frames.last_mut().expect("an open node");
+            match top.0.next() {
+                Some(&r) if r.kind() == Kind::Node => frames.push(open(r)),
+                Some(&r) => top.1 = crate::hash::mix(top.1, leaf(r)),
+                None => {
+                    let done = top.1;
+                    frames.pop();
+                    match frames.last_mut() {
+                        Some(parent) => parent.1 = crate::hash::mix(parent.1, done),
+                        None => return done,
+                    }
+                }
+            }
         }
     }
 
