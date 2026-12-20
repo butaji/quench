@@ -3,9 +3,8 @@
 //! function becomes a Rust function over `Value` and `Vm`. The modules:
 //!
 //! - `program`: a whole program's expansion (its constants, top-level forms, functions, closure
-//!   dispatch, `install`);
+//!   dispatch, `install`), from the facts `qc/rust-facts.qc` proves about it (`ql::qc::rust_ops::analyze`);
 //! - `emit`: the emitter's state, and the Rust function each QuenchCode function becomes;
-//! - `facts`, `single`: what the program's functions are (globals, arities, single-valued);
 //! - `forms`, `goto`, `ops`, `values`: the forms' Rust, `label`/`goto`, the operators, varargs;
 //! - `defop`: the ops' Blocks (`qc/ops/*.qc`) that operators inline; `tokens`: the token builder.
 //!
@@ -13,12 +12,10 @@
 
 mod defop;
 mod emit;
-mod facts;
 mod forms;
 mod goto;
 mod ops;
 mod program;
-mod single;
 mod tokens;
 mod values;
 
@@ -89,7 +86,7 @@ fn output_path(name: &str) -> PathBuf {
 /// primitives' list when it takes them all.
 fn inputs(m: &Module) -> Vec<&str> {
     let prims = matches!(m.prims, Prims::All).then_some("src/qc/primitives.rs");
-    m.files.iter().copied().chain(ql::qc::rust_ops::SOURCES.iter().copied()).chain(prims).collect()
+    m.files.iter().copied().chain(ql::qc::rust_ops::SOURCES.iter().copied()).chain([ql::qc::rust_ops::ANALYSIS]).chain(prims).collect()
 }
 
 /// The Rust text of a module, as rustfmt formats it, with its header and stamp.
