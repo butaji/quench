@@ -407,6 +407,20 @@ const JS_CLASS: &[(&str, &str)] = &[
     ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
 ];
 
+/// Suspended declarations must initialize the cells captured at scope entry.
+#[law]
+fn js_generator_scopes() {
+    check_js_projections(&[
+        ("function* g(){let x=7; for(let y of [0]){let x=x; yield x;}} let r=false; try{g().next();} catch(e){r=e instanceof ReferenceError;} r;", "true"),
+        ("function* g(){let x=9; for(let i of [1,2]){let x=i; yield x;} yield x;} [...g()].join(',');", "1,2,9"),
+        ("function* g(){let x=9; try {const x=yield 1; yield x;} finally {yield x;} } let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "4:9"),
+        ("function* g(){let x=9; try {throw 3;} catch(x){yield x;} yield x;} [...g()].join(',');", "3,9"),
+        ("function* g(){let i=0; while(i<2){let n=++i; yield ()=>n;}} let a=[...g()]; a[0]()+':'+a[1]();", "1:2"),
+        ("function* g(){let f=()=>x; const x=yield 1; return f();} let a=g(),b=g(); a.next(); b.next(); a.next(4).value+b.next(5).value;", "9"),
+        ("function* g(){for(let i of [1,2]){let n=yield i; yield n+i;}} let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "5:2"),
+    ]);
+}
+
 const JS_FEATURES: &[(&str, &str)] = &[
     ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
     ("let x = 9; for (let x in {a: 1}) {} x;", "9"),
