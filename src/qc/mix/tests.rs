@@ -125,6 +125,30 @@ fn structural_walk_follows_projection_aliases() {
     assert_eq!(forms[0], forms[1]);
 }
 
+/// A runtime input needs a loop. Passing a known list to the same
+/// structural walker must still expose its fields to specialization.
+#[law]
+fn structural_walk_keeps_static_calls_beside_dynamic_loops() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let xs = boot::datum(&mut vm, b"(1 2 3)");
+    vm.root_forever(xs);
+    for calls in ["(sum xs n) (sum (list 3 5) n)", "(sum (list 3 5) n) (sum xs n)"] {
+        let src = format!(r#"
+            (define STRUCTURAL '(("sum" 1)))
+            (define (sum items n)
+              (let ((i 1) (total n))
+                (while (<= i (len items))
+                  (set! total (+ total (get items i)))
+                  (set! i (+ i 1)))
+                total))
+            (define (run xs n) (+ {calls}))"#);
+        let (text, f) = specialize(&mut vm, qc, &src, "run", &[true, true], &[]);
+        assert_eq!(run(&mut vm, f, &[xs, Value::int(4)]), "22", "{text}");
+        assert_eq!(text.matches("(while ").count(), 1, "{text}");
+        assert!(!text.contains("(list ") && !text.contains("(quote (3 5)"), "{text}");
+    }
+}
+
 #[law]
 fn reassigned_projection_is_not_a_structural_alias() {
     let (mut vm, qc) = vm_with_mix().unwrap();
