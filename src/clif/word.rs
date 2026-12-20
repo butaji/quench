@@ -437,7 +437,11 @@ impl Cx<'_, '_> {
                     _ => None,
                 };
             }
-            ("bor", 2) if consts.contains(&Some((TAG_INT << PAYLOAD_BITS) as i64)) => fact = Some(Fact::INT),
+            // A payload boxed with a tag (`box-int`, a pointer's box): the word of that tag.
+            ("bor", 2) => {
+                let tag = |k: Option<i64>| k.map(|k| k as u64).filter(|&k| k & crate::value::PAYLOAD_MASK == 0 && k >> PAYLOAD_BITS >= TAG_MIN).map(|k| Fact::Tag(k >> PAYLOAD_BITS));
+                fact = tag(consts[1]).or_else(|| tag(consts[0]));
+            }
             ("bits" | "f64", 1) => fact = f[0],
             ("fneg" | "ffloor" | "fsqrt", 1) if float(f[0]) => fact = Some(Fact::Below(FLOAT_BELOW)),
             ("fadd" | "fsub" | "fmul" | "fdiv", 2) if float(f[0]) && float(f[1]) => fact = Some(Fact::Below(FLOAT_BELOW)),
