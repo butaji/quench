@@ -418,6 +418,7 @@ const JS_CLASS: &[(&str, &str)] = &[
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let n=0; function* g(){using x={[Symbol.dispose](){n++;}}; yield n;} let it=g(); let before=it.next().value; it.next(); it.next(); before+':'+n;", "0:1"),
         ("function* g(){let x=7; for(let y of [0]){let x=x; yield x;}} let r=false; try{g().next();} catch(e){r=e instanceof ReferenceError;} r;", "true"),
         ("function* g(){let x=9; for(let i of [1,2]){let x=i; yield x;} yield x;} [...g()].join(',');", "1,2,9"),
         ("function* g(){let x=9; try {const x=yield 1; yield x;} finally {yield x;} } let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "4:9"),
@@ -425,6 +426,18 @@ fn js_generator_scopes() {
         ("function* g(){let i=0; while(i<2){let n=++i; yield ()=>n;}} let a=[...g()]; a[0]()+':'+a[1]();", "1:2"),
         ("function* g(){let f=()=>x; const x=yield 1; return f();} let a=g(),b=g(); a.next(); b.next(); a.next(4).value+b.next(5).value;", "9"),
         ("function* g(){for(let i of [1,2]){let n=yield i; yield n+i;}} let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "5:2"),
+    ]);
+}
+
+#[law]
+fn js_parameter_and_completion_scopes() {
+    check_js_projections(&[
+        ("function f(x){x++;return arguments[0];} function g(x=0){x++;return arguments[0];} f(3)+':'+g(3);", "4:3"),
+        ("let f=({x},...rest)=>()=>++x+rest.length; let a=f({x:1},0), b=f({x:7}); a()+':'+b()+':'+a();", "3:8:4"),
+        ("function f(x){ {function x(){return 0;}} return x; } f(7);", "7"),
+        ("let log=''; function f(){try{return 4;}catch(e){log+='C';}finally{log+='F';}} f()+log;", "4F"),
+        ("function f(){try{throw 1;}catch(e){return e+1;}finally{return 9;}} f();", "9"),
+        ("let x=0; try{try{throw 2;}finally{x=3;}}catch(e){x+=e;} x;", "5"),
     ]);
 }
 
