@@ -5,7 +5,9 @@
 //! `false` are the VM's constants, and the function returns a status with its value (0, or 1 when an
 //! operation is outside the subset: a non-number operand, an integer past 48 bits). Forms: literals,
 //! variables (parameters, `let`, `set!`), `let`, `do`, `if`, `while`, `return`, the operators
-//! `+ - * < <= > >= =` (binary), and calls of the unit's own `define`s (direct calls, by their `FuncId`).
+//! `+ - * < <= > >= =` (binary), calls of the unit's own `define`s (direct calls, by their `FuncId`),
+//! and kernel primitives `(prim NAME ARGS...)` (the host's callee table, called through its shim). A
+//! `Repr::Value` function takes the VM as its first word, bound to the name `vm`.
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlagsData, Signature, Value, types};
@@ -16,12 +18,22 @@ use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::hash::FastMap;
 use crate::value as vl;
+use crate::vm::abi::{Return, SOME};
 
 /// A `define` of the unit: its function and its arity.
 #[derive(Clone, Copy)]
 pub struct Callee {
     pub id: FuncId,
     pub arity: usize,
+}
+
+/// A kernel primitive the unit calls: its shim, its input words (the receiver included), and how its
+/// result comes back.
+#[derive(Clone, Copy)]
+pub struct Kernel {
+    pub id: FuncId,
+    pub nargs: usize,
+    pub result: Return,
 }
 
 /// What a word is: a bare integer, or a tagged `Value` (and the function returns a status with it).
@@ -37,7 +49,10 @@ pub struct Lower<'a, 'b, 'f> {
     pub store: &'f Blocks,
     pub unit: &'f Unit,
     pub funcs: &'f FastMap<String, Callee>,
+    pub kernels: &'f FastMap<String, Kernel>,
     pub repr: Repr,
+    /// The VM of a Value function: its first word, passed on to every call.
+    vm: Option<Value>,
     /// The variables in scope, innermost last.
     scope: Vec<(String, Variable)>,
     /// Whether the current block takes instructions (false after a `return`, a jump or a branch).
@@ -107,13 +122,32 @@ const INT_TAG: i64 = (vl::TAG_INT << vl::PAYLOAD_BITS) as i64;
 const SIGN_SHIFT: i64 = (64 - vl::PAYLOAD_BITS) as i64;
 
 impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
-    pub fn new(b: &'a mut FunctionBuilder<'b>, store: &'f Blocks, unit: &'f Unit, funcs: &'f FastMap<String, Callee>, repr: Repr) -> Self {
-        Lower { b, store, unit, funcs, repr, scope: Vec::new(), open: true, fail: None }
+    pub fn new(
+        b: &'a mut FunctionBuilder<'b>,
+        store: &'f Blocks,
+        unit: &'f Unit,
+        funcs: &'f FastMap<String, Callee>,
+        kernels: &'f FastMap<String, Kernel>,
+        repr: Repr,
+    ) -> Self {
+        Lower { b, store, unit, funcs, kernels, repr, vm: None, scope: Vec::new(), open: true, fail: None }
     }
 
-    /// Binds the parameters of `d` to the entry's values.
+    /// Binds the parameters of `d` to the function's block parameters: for a Value function the VM
+    /// comes first, bound to `vm`.
     pub fn params(&mut self, d: &Define<'_>, values: &[Value]) {
-        for (name, &v) in d.params.iter().zip(values) {
+        let words = match self.repr {
+            Repr::Word => values,
+            Repr::Value => {
+                let vm = values[0];
+                self.vm = Some(vm);
+                let var = self.b.declare_var(types::I64);
+                self.b.def_var(var, vm);
+                self.scope.push(("vm".to_string(), var));
+                &values[1..]
+            }
+        };
+        for (name, &v) in d.params.iter().zip(words) {
             let var = self.b.declare_var(types::I64);
             self.b.def_var(var, v);
             self.scope.push(((*name).to_string(), var));
@@ -264,6 +298,7 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
                 self.b.def_var(var, v);
                 Ok(self.nil())
             }
+            ("prim", [name, args @ ..]) => self.kernel(*name, args),
             ("if", [c, then, rest @ ..]) => self.if_form(*c, *then, rest.first().copied()),
             ("while", [c, body @ ..]) => self.while_form(*c, body),
             ("return", [v]) => {
@@ -284,7 +319,10 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
                 if callee.arity != args.len() {
                     return Err(format!("qc clif: {name} takes {} arguments, given {}", callee.arity, args.len()));
                 }
-                let vals = args.iter().map(|&a| self.expr(a)).collect::<R<Vec<_>>>()?;
+                let mut vals: Vec<Value> = self.vm.into_iter().collect();
+                for &a in args {
+                    vals.push(self.expr(a)?);
+                }
                 let fref = self.unit.func_ref(callee.id, self.b.func);
                 let call = self.b.ins().call(fref, &vals);
                 let res = self.b.inst_results(call).to_vec();
@@ -295,6 +333,37 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
                         Ok(res[1])
                     }
                 }
+            }
+        }
+    }
+
+    /// A kernel primitive's call. Its result: an effect is nil, a word is the word, and a coded
+    /// result goes on with its payload on `SOME`; `NONE` and `ERR` leave to the fail block, as a
+    /// failed operation does (the caller then runs the operation in its full path).
+    fn kernel(&mut self, name: Ref, args: &[Ref]) -> R<Value> {
+        let store = self.store;
+        let name = store.sym(name).ok_or("qc clif: prim wants a name")?;
+        if self.repr == Repr::Word {
+            return Err(format!("qc clif: kernel prim {name} is outside the word subset"));
+        }
+        let k = *self.kernels.get(name).ok_or_else(|| format!("qc clif: no kernel prim {name}"))?;
+        if k.nargs != args.len() {
+            return Err(format!("qc clif: prim {name} takes {} inputs, given {}", k.nargs, args.len()));
+        }
+        let vals = args.iter().map(|&a| self.expr(a)).collect::<R<Vec<_>>>()?;
+        let fref = self.unit.func_ref(k.id, self.b.func);
+        let call = self.b.ins().call(fref, &vals);
+        let res = self.b.inst_results(call).to_vec();
+        match k.result {
+            Return::Effect => Ok(self.nil()),
+            Return::Word => Ok(res[0]),
+            Return::Coded => {
+                let (ok, bad) = (self.b.create_block(), self.fail_block());
+                let some = self.b.ins().icmp_imm_s(IntCC::Equal, res[0], SOME as i64);
+                self.b.ins().brif(some, ok, &[], bad, &[]);
+                self.b.switch_to_block(ok);
+                self.open = true;
+                Ok(res[1])
             }
         }
     }
@@ -480,11 +549,12 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
     }
 }
 
-/// The signature of a function of `arity` words: each word in; out, one word (`Repr::Word`), or a
-/// status and a Value (`Repr::Value`).
+/// The signature of a function of `arity` words: each word in (a Value function takes its VM first);
+/// out, one word (`Repr::Word`), or a status and a Value (`Repr::Value`).
 pub fn signature(unit: &Unit, arity: usize, repr: Repr) -> Signature {
     let mut sig = unit.make_signature();
-    sig.params = vec![AbiParam::new(types::I64); arity];
+    let vm = usize::from(repr == Repr::Value);
+    sig.params = vec![AbiParam::new(types::I64); arity + vm];
     sig.returns = match repr {
         Repr::Word => vec![AbiParam::new(types::I64)],
         Repr::Value => vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
@@ -492,15 +562,15 @@ pub fn signature(unit: &Unit, arity: usize, repr: Repr) -> Signature {
     sig
 }
 
-/// The native entry's signature: `(args, nargs) -> status`.
+/// The native entry's signature: `(vm, args, nargs) -> status`.
 pub fn entry_signature(unit: &Unit) -> Signature {
     let mut sig = unit.make_signature();
-    sig.params = vec![AbiParam::new(types::I64); 2];
+    sig.params = vec![AbiParam::new(types::I64); 3];
     sig.returns = vec![AbiParam::new(types::I64)];
     sig
 }
 
-/// The native entry of a Value-repr `define`, `(args, nargs) -> status`: `args` points at the
+/// The native entry of a Value-repr `define`, `(vm, args, nargs) -> status`: `args` points at the
 /// arguments' words and has room for one word, which holds the value on status 0. Status 2 is a
 /// wrong argument count; otherwise the body's status (1 when an operation fails) is returned and
 /// `args` is left as the arguments.
@@ -509,7 +579,7 @@ pub fn entry(b: &mut FunctionBuilder, unit: &Unit, callee: Callee) {
     b.append_block_params_for_function_params(start);
     b.switch_to_block(start);
     let params = b.block_params(start).to_vec();
-    let (ptr, n) = (params[0], params[1]);
+    let (vm, ptr, n) = (params[0], params[1], params[2]);
     let (body, wrong, fail, store) = (b.create_block(), b.create_block(), b.create_block(), b.create_block());
     let right = b.ins().icmp_imm_s(IntCC::Equal, n, callee.arity as i64);
     b.ins().brif(right, body, &[], wrong, &[]);
@@ -519,7 +589,7 @@ pub fn entry(b: &mut FunctionBuilder, unit: &Unit, callee: Callee) {
     b.ins().return_(&[st]);
 
     b.switch_to_block(body);
-    let mut words = Vec::with_capacity(callee.arity);
+    let mut words = vec![vm];
     for i in 0..callee.arity {
         words.push(b.ins().load(types::I64, MemFlagsData::trusted(), ptr, (i * 8) as i32));
     }

@@ -13,7 +13,8 @@ use crate::block::{Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{self, FuncId, Linked, Unit};
 use crate::hash::FastMap;
-use lower::{Callee, Lower, Repr, defines, entry as entry_body, entry_signature, signature};
+use crate::vm::ops::callees;
+use lower::{Callee, Kernel, Lower, Repr, defines, entry as entry_body, entry_signature, signature};
 
 /// The source of `src` read and expanded the way `qx gen` reads a native module (no prim ops):
 /// the store and the top-level forms of the expansion.
@@ -35,7 +36,7 @@ fn make_isa() -> R<OwnedTargetIsa> {
 }
 
 /// The compiled functions of a source: each `define`'s name and its address in the global arena.
-/// For the Value repr the address is the native entry, `(args, nargs) -> status`.
+/// For the Value repr the address is the native entry, `(vm, args, nargs) -> status`.
 pub struct Compiled {
     pub addrs: FastMap<String, usize>,
     /// The linked block (kept: the code lives as long as the arena says).
@@ -55,7 +56,13 @@ pub fn compile_values(src: &[u8]) -> R<Compiled> {
 fn build(src: &[u8], repr: Repr) -> R<Compiled> {
     let (store, forms) = expand(src)?;
     let defs = defines(&store, &forms)?;
-    let mut unit = Unit::new(make_isa()?, []);
+    let table = callees::table();
+    let mut unit = Unit::new(make_isa()?, table.iter().map(|c| (format!("ql_prim_{}", c.name), c.addr)));
+    let mut kernels: FastMap<String, Kernel> = FastMap::default();
+    for c in &table {
+        let id = unit.declare_shim(&format!("ql_prim_{}", c.name), &c.signature())?;
+        kernels.insert(c.name.to_string(), Kernel { id, nargs: c.nargs, result: c.result });
+    }
     let mut funcs: FastMap<String, Callee> = FastMap::default();
     for d in &defs {
         let sig = signature(&unit, d.params.len(), repr);
@@ -77,7 +84,7 @@ fn build(src: &[u8], repr: Repr) -> R<Compiled> {
             b.append_block_params_for_function_params(entry);
             b.switch_to_block(entry);
             let args = b.block_params(entry).to_vec();
-            let mut lw = Lower::new(&mut b, &store, &unit, &funcs, repr);
+            let mut lw = Lower::new(&mut b, &store, &unit, &funcs, &kernels, repr);
             lw.params(d, &args);
             let v = lw.body(d.body).map_err(|e| format!("{}: {e}", d.name))?;
             lw.finish(v);
@@ -112,6 +119,7 @@ fn build(src: &[u8], repr: Repr) -> R<Compiled> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vm::Vm;
 
     /// The address of `name` as a one-word function.
     fn f1(c: &Compiled, name: &str) -> extern "C" fn(i64) -> i64 {
@@ -141,21 +149,48 @@ mod tests {
     }
 
     /// The native entry of `name` over `args`: its status, and the value it stored at `args[0]`.
-    fn entry(c: &Compiled, name: &str, args: &mut [u64]) -> i64 {
-        entry_n(c, name, args, args.len())
+    fn entry(c: &Compiled, vm: &mut Vm, name: &str, args: &mut [u64]) -> i64 {
+        entry_n(c, vm, name, args, args.len())
     }
 
     /// As `entry`, with `nargs` given apart from the slots (`args` has room for the value).
-    fn entry_n(c: &Compiled, name: &str, args: &mut [u64], nargs: usize) -> i64 {
-        // SAFETY: the entry of a Value-repr compile takes (args, nargs) and reads `nargs` words of `args`,
-        // which has at least one slot for the value.
-        let f: extern "C" fn(*mut u64, i64) -> i64 = unsafe { std::mem::transmute(c.addrs[name]) };
-        f(args.as_mut_ptr(), nargs as i64)
+    fn entry_n(c: &Compiled, vm: &mut Vm, name: &str, args: &mut [u64], nargs: usize) -> i64 {
+        // SAFETY: the entry of a Value-repr compile takes (vm, args, nargs) and reads `nargs` words of
+        // `args`, which has at least one slot for the value.
+        let f: extern "C" fn(*mut Vm, *mut u64, i64) -> i64 = unsafe { std::mem::transmute(c.addrs[name]) };
+        f(vm, args.as_mut_ptr(), nargs as i64)
+    }
+
+    #[test]
+    fn kernel_calls_branch_on_their_coded_tag() {
+        use crate::value::Value;
+        let mut vm = Vm::new();
+        let c = compile_values(b"
+(define (tlen t) (prim rt-len vm t))
+(define (tget t k) (prim rt-get vm t k))
+(define (twice t) (+ (tlen t) (tlen t)))
+").expect("compile");
+        let t = vm.new_table(0, 0);
+        let mut args = [t.0];
+        assert_eq!(entry(&c, &mut vm, "tlen", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::int(0), "the length of an empty table");
+        let mut args = [t.0];
+        assert_eq!(entry(&c, &mut vm, "twice", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::int(0));
+        let mut args = [Value::NIL.0];
+        assert_eq!(entry(&c, &mut vm, "tlen", &mut args), 1, "NONE and ERR leave to the fail path");
+        let mut args = [t.0, Value::int(1).0];
+        assert_eq!(entry(&c, &mut vm, "tget", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::NIL, "an absent key is nil");
+        let mut args = [t.0];
+        assert_eq!(entry(&c, &mut vm, "tget", &mut args), 2, "one argument for two parameters");
     }
 
     #[test]
     fn values_lower_tagged_operators_and_fail_outside_the_subset() {
         use crate::value::Value;
+        let mut vm = Vm::new();
+        let vm = &mut vm;
         let c = compile_values(b"
 (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 (define (sum n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s))
@@ -166,33 +201,33 @@ mod tests {
 (define (ret) (return false))
 ").expect("compile");
         let mut args = [Value::int(20).0];
-        assert_eq!(entry(&c, "fib", &mut args), 0);
+        assert_eq!(entry(&c, vm, "fib", &mut args), 0);
         assert_eq!(Value(args[0]), Value::int(6765));
         let mut args = [Value::int(100).0];
-        assert_eq!(entry(&c, "sum", &mut args), 0);
+        assert_eq!(entry(&c, vm, "sum", &mut args), 0);
         assert_eq!(Value(args[0]), Value::int(4950));
         let mut args = [Value::int(1 << 30).0];
-        assert_eq!(entry(&c, "sq", &mut args), 1, "a product past 48 bits fails");
+        assert_eq!(entry(&c, vm, "sq", &mut args), 1, "a product past 48 bits fails");
         let mut args = [Value::int(7).0];
-        assert_eq!(entry(&c, "sq", &mut args), 0);
+        assert_eq!(entry(&c, vm, "sq", &mut args), 0);
         assert_eq!(Value(args[0]), Value::int(49));
         let mut args = [Value::float(3.0).0];
-        assert_eq!(entry(&c, "half", &mut args), 0);
+        assert_eq!(entry(&c, vm, "half", &mut args), 0);
         assert_eq!(Value(args[0]), Value::float(1.5));
         let mut args = [Value::int(1).0];
-        assert_eq!(entry(&c, "half", &mut args), 1, "an int and a float is outside the subset");
+        assert_eq!(entry(&c, vm, "half", &mut args), 1, "an int and a float is outside the subset");
         let mut args = [Value::NIL.0];
-        assert_eq!(entry(&c, "sq", &mut args), 1, "a nil operand fails");
+        assert_eq!(entry(&c, vm, "sq", &mut args), 1, "a nil operand fails");
         let mut args = [Value::int(2).0, Value::int(5).0];
-        assert_eq!(entry(&c, "lt", &mut args), 0);
+        assert_eq!(entry(&c, vm, "lt", &mut args), 0);
         assert_eq!(Value(args[0]), Value::TRUE);
         let mut args = [Value::int(4).0, Value::int(4).0];
-        assert_eq!(entry(&c, "pick", &mut args), 0);
+        assert_eq!(entry(&c, vm, "pick", &mut args), 0);
         assert_eq!(Value(args[0]), Value::NIL, "the if's nil branch");
         let mut args = [Value::int(4).0];
-        assert_eq!(entry(&c, "pick", &mut args), 2, "one argument for two parameters");
+        assert_eq!(entry(&c, vm, "pick", &mut args), 2, "one argument for two parameters");
         let mut slot = [Value::NIL.0];
-        assert_eq!(entry_n(&c, "ret", &mut slot, 0), 0);
+        assert_eq!(entry_n(&c, vm, "ret", &mut slot, 0), 0);
         assert_eq!(Value(slot[0]), Value::FALSE);
     }
 }

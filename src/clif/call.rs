@@ -40,7 +40,7 @@ pub struct Ret {
 }
 
 impl Callee {
-    fn signature(self) -> cranelift_codegen::ir::Signature {
+    pub(crate) fn signature(self) -> cranelift_codegen::ir::Signature {
         let mut sig = cranelift_codegen::ir::Signature::new(cranelift_codegen::isa::CallConv::PreserveNone);
         sig.params = vec![AbiParam::new(types::I64); self.nargs];
         match self.result {
