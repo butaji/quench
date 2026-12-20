@@ -368,6 +368,9 @@ struct Opts {
     limit: Option<usize>,
     top_errors: usize,
     threads: usize,
+    list_failures: bool,
+    compile_tests: bool,
+    files: Option<PathBuf>,
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
@@ -375,13 +378,25 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
         root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
         timeout_ms: 500, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
+        list_failures: false,
+        compile_tests: false,
+        files: None,
     };
     let mut iter = args.iter();
     while let Some(flag) = iter.next() {
+        if flag == "--list-failures" {
+            opts.list_failures = true;
+            continue;
+        }
+        if flag == "--compile-tests" {
+            opts.compile_tests = true;
+            continue;
+        }
         let val = iter.next().ok_or_else(|| format!("missing value for {flag}"))?;
         match flag.as_str() {
             "--root" => opts.root = PathBuf::from(val),
             "--filter" => opts.filter = Some(val.clone()),
+            "--files" => opts.files = Some(PathBuf::from(val)),
             "--sample" => opts.sample = Some(val.clone()),
             "--stage" => opts.stage = val.clone(),
             "--timeout-ms" => opts.timeout_ms = val.parse().map_err(|_| "--timeout-ms must be u64".to_string())?,
@@ -780,7 +795,7 @@ enum CachedHarness {
 fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str) -> Result<CachedHarness, String> {
     let ast = js::source_with_mode(vm, code, name, false)?;
     vm.root_forever(ast);
-    if code.len() <= 2048 && let Some(compile) = compiler {
+    if code.len() <= 20_000 && let Some(compile) = compiler {
         let compiled = vm.rooted(|vm, r| {
             // SAFETY: the compiler and AST are live Values rooted in this VM's active scope.
             let residual = unsafe { project::generate_unchecked(vm, r, compile, ast, "js") }?;
@@ -806,6 +821,7 @@ fn run_one(
     core_harness: &[CachedHarness],
     harness_cache: &mut FastMap<String, Result<CachedHarness, String>>,
     timeout_ms: u64,
+    compile_tests: bool,
     rel: &str,
     path: &Path,
 ) -> (bool, Option<String>) {
@@ -881,6 +897,21 @@ fn run_one(
     };
     let run_file = |vm: &mut Vm, code: &str, name: &str, is_mod: bool| -> Result<(), (Option<String>, String)> {
         let ast = js::source_with_mode(vm, code, name, is_mod).map_err(|e| (None, e))?;
+        if compile_tests && !is_mod && let Some(compiler) = compiler {
+            let compiled = vm.rooted(|vm, r| {
+                // SAFETY: the compiler and AST are live Values rooted in this VM's active scope.
+                let residual = unsafe { project::generate_unchecked(vm, r, compiler, ast, "js") }?;
+                // SAFETY: the residual was produced by the compiler in this VM.
+                let proto = unsafe { boot::residual_unchecked(vm, residual, name) }?;
+                let main = vm.load(Box::new(proto));
+                // SAFETY: the loaded function belongs to this VM and the root scope is active.
+                Ok::<Value, String>(unsafe { r.push_unchecked(vm, main) })
+            });
+            if let Ok(main) = compiled {
+                vm.root_forever(main);
+                return vm.call(main, &[]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e));
+            }
+        }
         vm.with_roots(&[ast], |vm| run_ast(vm, ast))
     };
 
@@ -958,6 +989,8 @@ fn run_one(
 
 pub fn command(args: &[String]) -> Result<(), String> {
     let opts = parse_opts(args)?;
+    #[cfg(feature = "clif")]
+    ql::vm::clif::install(&ql::qc::algebra::handler_sources())?;
     let t0 = Instant::now();
     let test_dir = opts.root.join("test");
     let harness_dir = opts.root.join("harness");
@@ -968,6 +1001,13 @@ pub fn command(args: &[String]) -> Result<(), String> {
     };
     let mut tests = Vec::new();
     collect_tests(&stage_dir, &test_dir, opts.filter.as_deref(), &mut tests);
+    if let Some(file) = &opts.files {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let wanted: FastSet<String> = text.lines().map(|l| l.trim())
+            .filter_map(|l| l.strip_prefix("FAIL\t").unwrap_or(l).split('\t').next().map(str::to_string))
+            .filter(|l| !l.is_empty()).collect();
+        tests.retain(|(rel, _)| wanted.contains(rel));
+    }
     tests.sort_by(|a, b| a.0.cmp(&b.0));
     if let Some(lim) = opts.limit {
         tests.truncate(lim);
@@ -991,6 +1031,8 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let sample_count = Arc::new(AtomicUsize::new(0));
     let n_threads = opts.threads.max(1).min(total);
     let timeout_ms = opts.timeout_ms;
+    let list_failures = opts.list_failures;
+    let compile_tests = opts.compile_tests;
 
     let handles: Vec<_> = (0..n_threads)
         .map(|_| {
@@ -1029,7 +1071,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                         let (rel, path) = &tests[idx];
                         let top_dir = rel.split('/').next().unwrap_or("other").to_string();
                         let (ok, err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            run_one(&mut vm, compiler, &js_sources, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, rel, path)
+                            run_one(&mut vm, compiler, &js_sources, &harness_dir, &core_harness, &mut harness_cache, timeout_ms, compile_tests, rel, path)
                         }))
                         .unwrap_or_else(|_| {
                             vm = make_vm(&js_sources);
@@ -1051,6 +1093,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
                                     && sample_count.fetch_add(1, Ordering::Relaxed) < 12
                                 {
                                     eprintln!("SAMPLE [{rel}]: {msg}");
+                                }
+                                if list_failures {
+                                    eprintln!("FAIL\t{rel}\t{}", msg.replace('\n', " "));
                                 }
                                 *local.errors.entry(error_bucket(&msg)).or_default() += 1;
                             }
