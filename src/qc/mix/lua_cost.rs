@@ -64,12 +64,8 @@ fn compiler_image(blocks: &str) -> Result<&'static [u8], String> {
 
 fn build_compiler_image(blocks: &str) -> Result<Vec<u8>, String> {
     let mut vm = lua_vm(b"1");
-    vm.rooted(|vm, r| {
-        let program = data(vm, blocks)?;
-        let program = r.push(vm, program);
-        let proto = compile_residual(vm, program, "luac")?;
-        Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
-    })
+    let proto = boot::bootstrap(&mut vm, blocks.as_bytes(), "luac")?;
+    Ok(vm.with_blocks(|vm, b| crate::qc::image::write(vm, b, &proto)))
 }
 
 /// The generated Lua compiler (`blocks`, its text) as a function of `vm`, rooted in `r`.

@@ -17,10 +17,10 @@ use crate::vm::{N, Roots, Vm};
 /// arity raising of the compilers the projections make. Read from disk when used (`algebra::sources`), so an edit
 /// needs no rebuild.
 pub const MIX: [&[&str]; 4] = [
-    &[PRELUDE, "qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
+    &[PRELUDE, FOLD, "qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc"],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
-    &["qc/mix-arity.qc", "qc/mix-inline.qc"],
+    &["qc/mix-arity.qc", "qc/mix-inline.qc", "qc/mix-copy.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
 pub const SPEC: &[&str] = MIX[0];
@@ -29,18 +29,55 @@ pub const PRELUDE: &str = "qc/mix-prelude.qc";
 /// The source-level Block grammar (`block-program?`).
 pub const BLOCK: &str = "qc/block.qc";
 
+/// One consistent read of mix's inputs, with byte slices for its prelude and specializer.
+pub(super) struct MixSnapshot {
+    text: String,
+    prelude_end: usize,
+    spec_end: usize,
+    hash: u32,
+}
+
+impl MixSnapshot {
+    fn read() -> Result<Self, String> {
+        let mut text = source(PRELUDE)?;
+        let prelude_end = text.len();
+        for path in MIX[0].iter().skip(1) {
+            text.push_str(&source(path)?);
+        }
+        let spec_end = text.len();
+        for group in MIX.iter().skip(1) {
+            for path in *group {
+                text.push_str(&source(path)?);
+            }
+        }
+        let hash = crate::hash::hash_bytes(text.as_bytes());
+        Ok(Self { text, prelude_end, spec_end, hash })
+    }
+
+    fn text(&self) -> &str { &self.text }
+    fn prelude(&self) -> &str { &self.text[..self.prelude_end] }
+    fn spec(&self) -> &str { &self.text[..self.spec_end] }
+    fn hash(&self) -> u32 { self.hash }
+}
+
 pub fn shown(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
 /// A VM with the compiler primitives, mix's runtime, mix and the QuenchCode compiler: its generating function.
 pub fn vm_with_mix() -> Result<(Vm, Value), String> {
+    let snapshot = MixSnapshot::read()?;
+    vm_with_mix_snapshot(&snapshot)
+}
+
+/// A VM loaded from the caller's source snapshot, so a projection uses one consistent build input.
+pub(super) fn vm_with_mix_snapshot(snapshot: &MixSnapshot) -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
     let qc = boot::pinned_compiler(&mut vm)?;
-    load_source(&mut vm, &sources(&MIX.concat())?, "mix")?;
-    load_source(&mut vm, &source(PRELUDE)?, "mix-prelude")?;
+    load_source(&mut vm, snapshot.text(), "mix")?;
+    load_source(&mut vm, snapshot.prelude(), "mix-prelude")?;
     load_source(&mut vm, &source(BLOCK)?, "block")?;
     Ok((vm, qc))
 }
@@ -82,10 +119,19 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
-/// Program data compiled by the QuenchCode compiler: the chunk's prototype.
-pub fn compile_residual(vm: &mut Vm, program: Value, name: &str) -> Result<Proto, String> {
-    let src = text(vm, program);
-    boot::bootstrap(vm, src.as_bytes(), name)
+/// Feed a residual back to the generated compiler as source. A definition's trailing
+/// display names belong to the emitter. As source they would be a call to `names`.
+pub(crate) fn compile_projected(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+    let mut forms = vm.items(program);
+    for form in &mut forms {
+        if form.is(TAG_BLOCK) {
+            let node = Ref::node(form.payload() as u32);
+            let code = residual::unnamed(&mut vm.blocks, node);
+            *form = vm.block_value(code);
+        }
+    }
+    let source = list(vm, &forms);
+    boot::compile_data(vm, qc, source, name)
 }
 
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
@@ -153,3 +199,4 @@ pub mod differential;
 pub mod lua_tests;
 /// Jones optimality per projection: the first projections are the programs, the second a compiler.
 pub mod jones;
+mod typed;

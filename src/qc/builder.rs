@@ -2,6 +2,8 @@
 //! prototypes, upvalue descriptors and sites. The QuenchCode emitter (qc-emit.qc) and the compiler
 //! primitives QuenchCode compilers call (`emit`, `const`, `child`, ...) both build through it.
 
+mod fuse;
+
 use crate::hash::FastMap;
 
 use crate::op::{Ins, NAMES, Op};
@@ -132,6 +134,10 @@ impl Builder {
     pub fn finish(&mut self) -> Proto {
         self.const_index.clear();
         let p = &mut self.proto;
+        // Debug builds keep individual instruction boundaries for hooks and operand notes.
+        if p.source.is_empty() && p.notes.is_empty() && p.lines.iter().all(|&line| line == 0) {
+            fuse::compact(p);
+        }
         Proto {
             code: exact(&mut p.code),
             consts: exact(&mut p.consts),

@@ -21,15 +21,20 @@ pub mod rt;
 pub use rt::open;
 use lower::Lower;
 
+pub(crate) const COMPILE_SOURCE: &str = "qc/js-compile.qc";
+pub(crate) const SCOPE_SOURCE: &str = "qc/js-scope.qc";
+const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
+const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
+
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
 pub const RUNTIME: [(&str, &str); 9] = [
-    ("qc/es-prim.qc", "es-prim"),
+    ES_PRIM,
     ("qc/es-rt.qc", "es-rt"),
     ("qc/es-date.qc", "es-date"),
     ("qc/es-promise.qc", "es-promise"),
     ("qc/es-collections.qc", "es-collections"),
     ("qc/es-typedarray.qc", "es-typedarray"),
-    ("qc/es-re.qc", "es-re"),
+    ES_RE,
     ("qc/es-temporal.qc", "es-temporal"),
     ("qc/es-intl.qc", "es-intl"),
 ];
@@ -45,15 +50,71 @@ pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
 }
 
 pub fn load(vm: &mut Vm, sources: &[(String, &str)]) -> Result<(), String> {
-    sources.iter().try_for_each(|(text, name)| load_source(vm, text, name))?;
+    sources.iter().try_for_each(|(text, name)| load_source(vm, text, name, "js"))?;
     crate::qc::mix::call(vm, "es-realm-reset", &[]).map(drop)
 }
 
-fn load_source(vm: &mut Vm, text: &str, name: &str) -> Result<(), String> {
-    let kind = format!("js-{name}");
+fn load_source(vm: &mut Vm, text: &str, name: &str, runtime: &str) -> Result<(), String> {
+    let kind = format!("{runtime}-{name}");
     let proto = boot::cached(vm, &kind, text, |vm| boot::bootstrap(vm, text.as_bytes(), name))?;
     let f = vm.load(Box::new(proto));
     vm.call(f, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
+}
+
+/// Opens the direct JS compiler in a VM whose Quench primitives and library are already installed.
+/// `load` supplies the caller's source path and error formatting for each compiler source.
+pub fn open_fast_compiler(
+    vm: &mut Vm,
+    mut load: impl FnMut(&mut Vm, &str, &str) -> Result<(), String>,
+) -> Result<Value, String> {
+    open(vm);
+    let global = vm.globals();
+    vm.set_global("_G", global);
+    for (path, name) in [ES_PRIM, ("qc/js-fast-rt.qc", "js-fast-rt")] {
+        load(vm, path, name)?;
+    }
+    for (g, f) in [
+        ("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)),
+        ("JS-STR-META", Vm::set_string_metatable),
+        ("JS-NUM-META", Vm::set_num_metatable),
+    ] {
+        let m = vm.get_global(g);
+        f(vm, m);
+    }
+    for (path, name) in [("qc/js-re.qc", "js-re"), ES_RE] {
+        load(vm, path, name)?;
+    }
+    let re_init = vm.get_global("jf-re-init-fast");
+    vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
+    for (path, name) in [
+        ("qc/js-decl-walk.qc", "js-decl-walk"),
+        (SCOPE_SOURCE, "js-scope"),
+        (COMPILE_SOURCE, "js-compile"),
+    ] {
+        load(vm, path, name)?;
+    }
+    Ok(global)
+}
+
+fn load_fast(vm: &mut Vm, path: &str, name: &str) -> Result<(), String> {
+    let text = crate::qc::algebra::source(path)?;
+    load_source(vm, &text, name, "js-fast").map_err(|e| format!("{path}: {e}"))
+}
+
+/// The direct compiler and its realm, shared by the CLI and projection comparisons.
+pub fn fast_vm() -> Result<Vm, String> {
+    crate::qc::disk::adopt()?;
+    let mut vm = Vm::new();
+    crate::lib::open_all(&mut vm);
+    crate::qc::primitives::register(&mut vm);
+    open_fast_compiler(&mut vm, load_fast)?;
+    Ok(vm)
+}
+
+/// Compile one parsed program in the fast realm. Keep its AST alive across compiler calls.
+pub fn compile_fast(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
+    let handle = vm.with_roots(&[ast], |vm| crate::qc::mix::call(vm, "js-compile", &[ast]))?;
+    crate::qc::primitives::take_proto(vm, handle).ok_or_else(|| "js-compile: no prototype".into())
 }
 
 fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {

@@ -1,4 +1,4 @@
-//! Loading Lua source: the Rust parser makes the tree in the VM's Block store; the generated Lua
+//! Loading Lua source: the QuenchCode parser makes the tree, a table value (qc/lua-grammar.qc); the generated Lua
 //! compiler (qc/gen/lua-compiler.qc, the second projection of lua-interp, natively compiled as
 //! `qc::native::luagen`) makes the residual program; the bootstrap compiles that to the prototype,
 //! and the VM makes the closure.
@@ -109,7 +109,7 @@ pub fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value>
 }
 
 /// Lua source's tree through the generated compiler's residual program to the prototype. The
-/// tree lives only until the caller truncates the store.
+/// residual's Blocks live only until the caller truncates the store.
 fn translate(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
     vm.rooted(|vm, r| {
         let tree = source(vm, src, chunkname).map_err(|e| vm.string(e.as_bytes()))?;
@@ -140,11 +140,14 @@ fn refusal(vm: &mut Vm, residual: Value) -> Option<Vec<u8>> {
     })
 }
 
-/// Lua source parsed into the VM's Block store: the chunk's tree as a value.
+/// Lua source parsed by the QuenchCode parser (qc/lua-grammar.qc, natively compiled): the chunk's
+/// tree as a value, or the error message.
 pub fn source(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, String> {
-    let tree = super::parse(&mut vm.blocks, src, chunkname)?;
-    vm.adopt_syms();
-    Ok(vm.block_value(tree))
+    let entry = crate::qc::native::luaparse::install(vm).map_err(|e| shown(vm, e))?;
+    let text = vm.string(src);
+    let name = vm.string(chunkname.as_bytes());
+    let tree = vm.call(entry, &[text, name]).map_err(|e| shown(vm, e))?;
+    Ok(tree.first().copied().unwrap_or(Value::NIL))
 }
 
 /// `luaO_chunkid`'s budget for a chunk's display name (LUA_IDSIZE, its terminator included).

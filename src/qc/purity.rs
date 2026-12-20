@@ -1,32 +1,38 @@
-//! QuenchCode is pure: a source read from disk that writes state fails to load, naming the form.
-//! A file that still mutates says so on its first line (`LEGACY`), as debt to delete; generated
-//! residuals (`GENERATED`) are mix's output, pure once mix's output language is.
+//! A source comment cannot opt out of the purity check. Count the remaining explicit
+//! mutations in repository modules by form, so their number can only decrease.
 
 /// The forms that write state. A pure program threads the value, loops by a tail call, or writes
 /// the guest heap through a typed heap prim.
 pub const MUTATING: [&str; 6] = ["set!", "while", "put!", "cell-set!", "vector-set!", "global-set!"];
-/// A file's first line, while it still mutates.
-pub const LEGACY: &str = ";; legacy: mutates";
-/// Where mix's residual programs are written.
-pub const GENERATED: &str = "qc/gen/";
+type Counts = [usize; MUTATING.len()];
 
-/// `Err` naming the first mutating form in `text` (the file at `path`) as `path:line`, unless the
-/// file is generated or declares itself legacy.
+/// Remaining writes and loops in the interpreters, compiler and specializer, in MUTATING order.
+/// These are upper bounds on syntax, not a proof of effect freedom.
+const LIMITS: &[(&str, Counts)] = &[
+    ("qc/interp-core.qc", [0, 0, 0, 1, 0, 1]),
+    (crate::js::COMPILE_SOURCE, [1, 0, 3, 0, 0, 0]),
+    ("qc/js-interp.qc", [0, 7, 0, 45, 0, 0]),
+    (crate::js::SCOPE_SOURCE, [4, 0, 12, 0, 0, 0]),
+    ("qc/lua-interp.qc", [0, 3, 3, 1, 0, 1]),
+    ("qc/mix-bta.qc", [109, 50, 62, 0, 0, 0]),
+    ("qc/mix-fold.qc", [0, 0, 3, 0, 0, 0]),
+    ("qc/mix-prelude.qc", [0, 0, 3, 1, 0, 4]),
+    ("qc/mix-resolve.qc", [11, 4, 10, 0, 0, 0]),
+    ("qc/mix-spec.qc", [33, 20, 33, 0, 0, 0]),
+    ("qc/qc-interp.qc", [0, 2, 1, 1, 0, 2]),
+];
+
+/// Arbitrary input has no allowance. Generated compilers are checked by regeneration.
 pub fn check(path: &str, text: &str) -> Result<(), String> {
-    if path.starts_with(GENERATED) || text.starts_with(LEGACY) {
+    if matches!(path, super::boot::SEED_PATH | super::native::GEN_PATH) {
         return Ok(());
     }
-    match first_mutation(text.as_bytes()) {
-        Some((line, form)) => Err(format!(
-            "{path}:{line}: `{form}` mutates, and QuenchCode is pure: thread the value, loop by a tail call, or write the guest heap through a typed heap prim"
-        )),
-        None => Ok(()),
-    }
+    let limits = LIMITS.iter().find(|(name, _)| *name == path)
+        .map_or([0; MUTATING.len()], |(_, limits)| *limits);
+    scan(path, text.as_bytes(), limits).map(drop)
 }
 
-/// The line and head of the first form in `src` whose head is in `MUTATING`, outside comments
-/// and strings.
-fn first_mutation(src: &[u8]) -> Option<(usize, &'static str)> {
+fn scan(path: &str, src: &[u8], mut left: Counts) -> Result<Counts, String> {
     let (mut i, mut line) = (0, 1);
     while i < src.len() {
         match src[i] {
@@ -38,15 +44,33 @@ fn first_mutation(src: &[u8]) -> Option<(usize, &'static str)> {
                 i = end;
             }
             b'(' => {
-                if let Some(form) = MUTATING.iter().find(|m| is_head(src, i + 1, m)) {
-                    return Some((line, form));
+                let mut at = i + 1;
+                loop {
+                    while src.get(at).is_some_and(u8::is_ascii_whitespace) {
+                        line += usize::from(src[at] == b'\n');
+                        at += 1;
+                    }
+                    if src.get(at) != Some(&b';') {
+                        break;
+                    }
+                    at = skip_until(src, at, b'\n');
                 }
+                if let Some(k) = MUTATING.iter().position(|name| is_head(src, at, name)) {
+                    if left[k] == 0 {
+                        return Err(format!(
+                            "{path}:{line}: `{}` mutates, and QuenchCode is pure: thread the value, loop by a tail call, or write the guest heap through a typed heap prim",
+                            MUTATING[k]
+                        ));
+                    }
+                    left[k] -= 1;
+                }
+                i = at - 1;
             }
             _ => {}
         }
         i += 1;
     }
-    None
+    Ok(left)
 }
 
 fn skip_until(src: &[u8], from: usize, b: u8) -> usize {
@@ -59,7 +83,7 @@ fn string_end(src: &[u8], open: usize) -> usize {
     while i < src.len() && src[i] != b'"' {
         i += 1 + usize::from(src[i] == b'\\');
     }
-    i
+    i.min(src.len())
 }
 
 /// Whether `name` is the whole symbol starting at `at`.
@@ -87,8 +111,20 @@ mod tests {
     }
 
     #[test]
-    fn legacy_and_generated_files_still_load() {
-        assert!(check(SOURCE, ";; legacy: mutates\n(set! x 1)").is_ok());
-        assert!(check("qc/gen/x.qc", "(while #t)").is_ok());
+    fn comments_and_whitespace_cannot_hide_writes() {
+        for text in [";; legacy: mutates\n(set! x 1)", "( ; comment\n set! x 1)", "(  put! t k v)"] {
+            assert!(check(SOURCE, text).is_err());
+        }
+        assert!(check("qc/gen/x.qc", "(while #t)").is_err());
+    }
+
+    #[test]
+    fn remaining_counts_can_only_shrink() {
+        for &(path, limits) in super::LIMITS {
+            let text = std::fs::read(crate::root().join(path)).unwrap();
+            let left = super::scan(path, &text, limits).unwrap();
+            assert_eq!(left, [0; super::MUTATING.len()], "reduce {path} limits by {left:?}");
+            assert_ne!(limits, [0; super::MUTATING.len()], "remove {path}");
+        }
     }
 }

@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-spec.qc: the specializer of mix, the offline partial evaluator for QuenchCode (Jones, Gomard
 ; and Sestoft 1993, chapters 4-5). It runs over two-level programs, which mix-bta.qc makes, and is
 ; written in mix's own subject language, so mix specializes it: (mix spec interp) is a compiler
@@ -28,12 +27,10 @@
 (define F-SUBST 6)
 (define F-PURE 7)
 
-(define (tag-set names)
-  (let ((t (table)) (i 1))
-    (while (<= i (len names))
-      (put! t (get names i) #t)
-      (set! i (+ i 1)))
-    t))
+(define (tag-set names) (tags-from names 1 (table)))
+(define (tags-from names i tags)
+  (if (> i (len names)) tags
+      (tags-from names (+ i 1) (assoc tags (get names i) #t))))
 
 (define STATIC-TAGS (tag-set '("K" "V" "G" "IF" "LET" "DO" "SET" "WHILE" "CALL" "P1" "P2" "P3" "PN" "AND" "OR")))
 
@@ -51,12 +48,10 @@
 (define (new-state prefix)
   (let ((st (table)))
     (put! st "prefix" prefix)
-    (put! st "n" 0)
+    (put! st "supply" (list 0))
     (put! st "pending" (table))
-    (put! st "reached" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
-    (put! st "ints" (table))
     (put! st "fnd" 0)
     (put! st "wd" 0)
     (put! st "facts" (table))
@@ -89,10 +84,15 @@
 ; A fresh residual variable named for messages: "x%7" for a variable the source calls x (no name:
 ; "%7").
 (define (fresh-named st assigned name)
-  (let ((v (.. (or name "") "%" (+ (get st "n") 1))))
-    (put! st "n" (+ (get st "n") 1))
-    (if assigned (put! (get st "mut") v #t))
-    v))
+  ; Nested lexical contexts share one supply of distinct residual names.
+  (let ((supply (get st "supply")))
+    (let ((n (+ (get supply 1) 1)))
+      (put! supply 1 n)
+      (mark-assigned st (.. (or name "") "%" n) assigned))))
+
+(define (mark-assigned st v assigned)
+  (if assigned (put! (get st "mut") v #t))
+  v)
 
 ; ---- residual values ----
 
@@ -144,8 +144,16 @@
         hit)
       (bound-by? binds c)))
 
+; A fresh list of constants has no observable effect if its binding
+; disappears. Inspect only literal arguments, since operands can call out.
+(define (discardable? c)
+  (or (constant? c)
+      (and (= (kind c) "table") (= (get c 1) "list")
+           (all-constant-from? c 2))))
+
 (define (wrap-let binds body st)
-  (if (= (len binds) 0)
+  (if (or (= (len binds) 0)
+          (and (= (len binds) 1) (constant? body) (discardable? (get (get binds 1) 2))))
       body
       (if (applies-binds? binds body st)
           (let ((out (tuple0)) (k 1) (i 1))
@@ -182,18 +190,14 @@
         ((= op "<=") (<= a b))
         ((= op ">") (> a b))
         ((= op ">=") (>= a b))
-        ((= op "+") (+ a b))
-        ((= op "-") (- a b))
-        ((= op "int+") (+ a b))
-        ((= op "int-") (- a b))
+        ((or (= op "+") (= op "int+")) (+ a b))
+        ((or (= op "-") (= op "int-")) (- a b))
         ((= op "..") (.. a b))
         (else (prim2-arith op a b))))
 
 (define (prim2-arith op a b)
-  (cond ((= op "*") (* a b))
-        ((= op "int*") (* a b))
-        ((= op "/") (/ a b))
-        ((= op "float/") (/ a b))
+  (cond ((or (= op "*") (= op "int*")) (* a b))
+        ((or (= op "/") (= op "float/")) (/ a b))
         ((= op "//") (// a b))
         ((= op "%") (% a b))
         ((= op "^") (^ a b))
@@ -212,19 +216,13 @@
 (define (primn op args)
   (cond ((= op "list") args)
         ((= op "table") (table))
-        (else (concat-all args))))
-
-(define (concat-all args)
-  (let ((s "") (i 1))
-    (while (<= i (len args))
-      (set! s (.. s (get args i)))
-      (set! i (+ i 1)))
-    s))
+        (else (concat-values args 1 ""))))
 
 (define (sv-list e i env st)
-  (let ((out (table)))
+  (let ((out (table)) (k 1))
     (while (<= i (len e))
-      (push out (sv (get e i) env st))
+      (put! out k (sv (get e i) env st))
+      (set! k (+ k 1))
       (set! i (+ i 1)))
     out))
 
@@ -237,6 +235,7 @@
           ((= t "LET") (sv (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
           ((= t "DO") (sv (get e (len e)) (sv-parts e env st) st))
           ((or (= t "SET") (= t "WHILE")) (sv-env e env st) nil)
+          ((= t "CELL") (sv-cell e env st))
           ((= t "CALL") (sv (get (get e 2) F-BODY) (bind-static (get e 2) e env st) st))
           (else (sv-op e t env st)))))
 
@@ -248,6 +247,22 @@
         ((= t "AND") (and (sv (get e 2) env st) (sv (get e 3) env st)))
         ((= t "OR") (or (sv (get e 2) env st) (sv (get e 3) env st)))
         (else (fail (.. "mix: not a static node: " t)))))
+
+(define (sv-cell e env st)
+  (let ((c (sx (get e 3) env st)) (mut (sv (get e 6) env st)))
+    (let ((value (if (and (not mut) (get NUMBER-KINDS (kind c)))
+                     c
+                     (let ((v (fresh-named st mut (sv (get e 5) env st))))
+                       (code-add! (get st "lets") (code v c))
+                       v))))
+      (sv (get e 4) (assoc env (get e 2) (list "cell" value)) st))))
+
+(define (flush-lets prev cur body st)
+  (put! st "lets" prev)
+  (wrap-lets cur body))
+
+(define (wrap-lets cur body)
+  (if (> (len cur) 0) (code2 "let" cur body) body))
 
 ; The environment after static node e runs for its effect: a set! rebinds its variable for the
 ; nodes after it, in its do, its loop's next test and its branch's enclosing sequence.
@@ -302,7 +317,11 @@
     (cond ((= t "DV") (get env (get e 2)))
           ((= t "IFS") (if (sv (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
           ((= t "IFD") (sd-if e env st))
-          ((= t "LETS") (sx (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
+          ((= t "LETS")
+           (let ((prev (get st "lets")) (cur (code-table)))
+             (put! st "lets" cur)
+             (let ((v (sv (get e 3) env st)))
+               (flush-lets prev cur (sx (get e 4) (assoc env (get e 2) v) st) st))))
           ((= t "LETD") (sd-let e env st))
           ((= t "DOD") (sd-do e env st))
           ((= t "SETD") (code2 "set!" (get env (get e 2)) (sx (get e 3) env st)))
@@ -333,25 +352,52 @@
 ; integers (int+ int- int*), and a division of numbers the float one (float/). Each gives the
 ; generic operation's value on those operands.
 (define INT-HEADS (tag-set '("int+" "int-" "int*")))
-(define (int-op-of f) (cond ((= f "+") "int+") ((= f "-") "int-") ((= f "*") "int*") (else #f)))
-
-; Whether residual code c is an integer: an integer literal, a variable known to hold one (a for
-; variable or a let of integer code, never assigned), or typed integer code.
-(define (int-code? c st)
+(define INT-VARIANTS (record-of '("+" "int+" "-" "int-" "*" "int*")))
+; Numeric facts follow immutable lets and typed results. Generic arithmetic can change
+; representation, so only the typed heads establish a result kind.
+(define (numeric-kind c st)
   (let ((k (kind c)))
-    (cond ((= k "int") #t)
-          ((= k "string") (and (get (get st "ints") c) (not (get (get st "mut") c))))
-          ((= k "table") (get INT-HEADS (get c 1)))
+    (cond ((number-kind? k) k)
+          ((= k "string") (let ((fact (get (get st "facts") c))) (and (number-kind? fact) fact)))
+          ((= k "table") (cond ((get INT-HEADS (get c 1)) "int")
+                               ((= (get c 1) "float/") "float")
+                               (else #f)))
           (else #f))))
 
-(define (num-code? c st) (or (= (kind c) "float") (int-code? c st)))
+(define (int-code? c st) (= (numeric-kind c st) "int"))
 
 (define (typed-prim op args st)
-  (cond ((and (= (len args) 2) (int-op-of op) (int-code? (get args 1) st) (int-code? (get args 2) st))
-         (lead (int-op-of op) args))
-        ((and (= op "/") (= (len args) 2) (num-code? (get args 1) st) (num-code? (get args 2) st))
+  (cond ((and (= (len args) 2) (get INT-VARIANTS op) (int-code? (get args 1) st) (int-code? (get args 2) st))
+         (lead (get INT-VARIANTS op) args))
+        ((and (= op "/") (= (len args) 2) (numeric-kind (get args 1) st) (numeric-kind (get args 2) st))
          (lead "float/" args))
+        ((and (or (= op "es-binop") (= op "es-assign-op")) (= (len args) 3) (constant? (get args 1)))
+         (let ((token (const-value (get args 1))) (a (get args 2)) (b (get args 3)))
+           (let ((sym (if (= op "es-assign-op") (get ASSIGN-BASE token) token)))
+             (if (and sym (get NUM-OPS sym) (numeric-kind a st) (numeric-kind b st))
+                 (code2 (numeric-head sym a b st) a b)
+                 (lead op args)))))
+        ((and (= op "es-to-numeric") (= (len args) 1) (numeric-kind (get args 1) st))
+         (get args 1))
+        ((and (= op "es-update-val") (= (len args) 2) (constant? (get args 1)) (int-code? (get args 2) st))
+         (let ((u (const-value (get args 1))))
+           (cond ((= u "++") (code2 "int+" (get args 2) 1))
+                 ((= u "--") (code2 "int-" (get args 2) 1))
+                 (else (lead op args)))))
         (else (lead op args))))
+
+(define ASSIGN-BASE (record-of '("+=" "+" "-=" "-" "*=" "*" "/=" "/")))
+
+; The runtime's operators on two numbers, and the VM operation each is on them (the runtime's
+; es-add of numbers is `+`, es-lt of numbers `<`, es-strict-eq of numbers `=`, es-div of numbers
+; the float division, `float/`; the int variants of + - * when both are integers). The residual
+; then calls no runtime function: es-binop over a number operator is the VM operator of its kind.
+(define NUM-OPS (record-of '("+" "+" "-" "-" "*" "*" "/" "float/"
+                             "<" "<" "<=" "<=" ">" ">" ">=" ">="
+                             "===" "=" "==" "=")))
+(define (numeric-head sym a b st)
+  (let ((iv (get INT-VARIANTS sym)))
+    (if (and iv (int-code? a st) (int-code? b st)) iv (get NUM-OPS sym))))
 
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))
@@ -375,14 +421,22 @@
         ((= t "THROW") (sd-throw e env st))
         (else (sd-values e t env st))))
 
+; A let or unfolded argument retains its numeric kind for the binding’s lifetime.
+(define (fresh-binding st assigned c)
+  (let ((v (fresh st assigned)))
+    (if (not assigned)
+        (let ((k (numeric-kind c st))) (if k (put! (get st "facts") v k))))
+    v))
+
 ; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
     (if (and (get e 6) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
-        (let ((v (fresh st (get e 5))))
-          (if (and (not (get e 5)) (int-code? c st)) (put! (get st "ints") v #t))
-          (code2 "let" (code0 (code v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
+        (let ((v (fresh-binding st (get e 5) c)))
+          (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
+            (if (and (constant? body) (discardable? c)) body
+                (code2 "let" (code0 (code v c)) body)))))))
 
 ; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
 ; test's branch its own, and a constant left out where its value is unused. The environment after
@@ -410,34 +464,47 @@
              (set! i (+ i 1)))))
         (else (code-add! out c))))
 
+; Avoid set! env for dynamic prefixes so arity raising can split tuple components.
+(define (simple-dynamic? p)
+  (and (not (static? p)) (not (= (get p 1) "DOD")) (not (= (get p 1) "IFS"))))
+
+(define (simple-prefix? e)
+  (let ((i 2) (n (len e)) (simple #t))
+    (while (and (< i n) simple)
+      (set! simple (simple-dynamic? (get e i)))
+      (set! i (+ i 1)))
+    simple))
+
 (define (sd-do e env st)
-  (let ((out (code-open "do")))
-    (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st))
+  (let ((out (code0 "do")))
+    (if (simple-prefix? e)
+        (let ((i 2) (n (len e)))
+          (while (< i n)
+            (push-residual out (sd (get e i) env st))
+            (set! i (+ i 1)))
+          (code-add! out (sx (get e n) env st)))
+        (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st)))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
 (define (sd-unroll e env st)
-  (let ((out (code-open "do")))
+  (let ((out (code0 "do")))
     (while (sv (get e 2) env st)
       (set! env (push-part out (get e 3) env st)))
     out))
 
+; Loop depth belongs to the body alone. Siblings see their original context.
+(define (loop-context st) (assoc st "wd" (+ (get st "wd") 1)))
+
 (define (sd-while e env st)
-  (let ((c (sx (get e 2) env st)) (wd (get st "wd")))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 3) env st)))
-      (put! st "wd" wd)
-      (code2 "while" c body))))
+  (let ((c (sx (get e 2) env st)))
+    (code2 "while" c (sx (get e 3) env (loop-context st)))))
 
 ; ("FOR" slot start limit step body): the loop variable a fresh residual variable.
 (define (sd-for e env st)
-  (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
-        (wd (get st "wd")))
-    (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "ints") (get h 1) #t))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 6) (assoc env (get e 2) (get h 1)) st)))
-      (put! st "wd" wd)
-      (code2 "for" h body))))
+  (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st))))
+    (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "facts") (get h 1) "int"))
+    (code2 "for" h (sx (get e 6) (assoc env (get e 2) (get h 1)) (loop-context st)))))
 
 ; ---- calls ----
 
@@ -471,7 +538,7 @@
         (let ((c (sx a env st)))
           (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
-              (let ((v (fresh st (get (get f F-ASSIGNED) i))))
+              (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))
                 (put! env2 slot v))))
         (put! env2 slot (sv a env st)))))
@@ -480,35 +547,50 @@
 ; (f, static values) memoized in the seen list.
 ; A static nil in a memo key: a list holds no nil (its length would end there), so nil is this
 ; record, named by its own id like a two-level node (point.rs).
-(define NIL-KEY (let ((t (table))) (put! t "id" "nil%") t))
+(define NIL-KEY (record-of '("id" "nil%")))
 (define (static-key v) (if (= v nil) NIL-KEY v))
 (define (static-of-key v) (if (= v NIL-KEY) nil v))
 
 (define (sd-memo e env st)
-  (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1))
+  (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1) (prev (get st "lets")) (cur (code-table)))
+    (put! st "lets" cur)
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
           (code-add! args (sx (get e (+ i 2)) env st))
           (push key (static-key (sv (get e (+ i 2)) env st))))
       (set! i (+ i 1)))
-    (lead (memo-name (get f F-NAME) key st) args)))
+    (let ((p (memo-point (get f F-NAME) key (get st "prefix"))))
+      (push (get st "pending") p)
+      (flush-lets prev cur (lead (get p 3) args) st))))
 
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 
 
 ; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
-; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break
+; region a throw leaves). An escape is (kind fnd wd label result): a throw to it is a return, a break
 ; when it wraps the innermost loop, else a goto to the label after its region, made at first use.
+; A break that carries a value (any but the nil of a Lua break) stores it in the region's result, a
+; variable made at first use, and goes to the label: the region then yields the value it carries, or
+; the value its body leaves when it completes.
 (define ESC-LABEL 4)
+(define ESC-RESULT 5)
 
 (define (sd-escape e env st)
   (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
     (let ((body (sx (get e 4) (assoc env (get e 3) k) st)))
-      (if (get k ESC-LABEL) (code2 "do" body (code1 "label" (get k ESC-LABEL))) body))))
+      (let ((lbl (get k ESC-LABEL)) (r (get k ESC-RESULT)))
+        (cond (r (code2 "let" (code0 (code r 0)) (code3 "do" (code2 "set!" r body) (code1 "label" lbl) r)))
+              (lbl (code2 "do" body (code1 "label" lbl)))
+              (else body))))))
+
+; The escape's slot i (its label, or its result variable), made at first use: the label first.
+(define (esc-slot k i mut st)
+  (if (not (get k i)) (put! k i (fresh st mut)))
+  (get k i))
 
 ; ("ESCD" kind slot body): a run-time escape (mixrt.rs): (with-return (fn (k) body)), its body a
 ; residual function of its own.
-(define ESCAPE-MAKERS (let ((t (table))) (put! t "ret" "with-return") (put! t "brk" "with-break") (put! t "jmp" "with-goto") t))
+(define ESCAPE-MAKERS (record-of '("ret" "with-return" "brk" "with-break" "jmp" "with-goto")))
 
 (define (sd-run-escape e env st)
   (let ((k (fresh st #f)) (params (code-table)))
@@ -516,12 +598,15 @@
     (code1 (get ESCAPE-MAKERS (get e 2)) (fn-residual params (get e 4) (assoc env (get e 3) k) st))))
 
 (define (sd-throw e env st)
-  (let ((k (get env (get e 2))))
+  (let ((k (get env (get e 2))) (v (get e 3)))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
-    (cond ((= (get k 1) "ret") (code1 "return" (sx (get e 3) env st)))
+    (cond ((= (get k 1) "ret") (code1 "return" (sx v env st)))
+          ((and (= (get k 1) "brk") (not (= (get v 2) nil)))
+           (let ((lbl (esc-slot k ESC-LABEL #f st)))
+             (let ((r (esc-slot k ESC-RESULT #t st)))
+               (code2 "do" (code2 "set!" r (sx v env st)) (code1 "goto" lbl)))))
           ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (code0 "break"))
-          (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
-                (code1 "goto" (get k ESC-LABEL))))))
+          (else (code1 "goto" (esc-slot k ESC-LABEL #f st))))))
 
 ; ---- the specializer ----
 
@@ -541,10 +626,12 @@
     (put! st "wd" 0)
     (put! st "facts" (table))
     (put! st "names" (code-open "names"))
-    (let ((body (sx (get f F-BODY) env st)) (names (get st "names")))
-      (if (> (len names) 1)
-          (code3 "define" (prepend name params) body names)
-          (code2 "define" (prepend name params) body)))))
+    (put! st "lets" (code-table))
+    (let ((raw (sx (get f F-BODY) env st)) (names (get st "names")) (lets (get st "lets")))
+      (let ((body (wrap-lets lets raw)))
+        (if (> (len names) 1)
+            (code3 "define" (prepend name params) body names)
+            (code2 "define" (prepend name params) body))))))
 
 ; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
 ; the source calls x. The definition's fourth item (names v x%7 ...) renames its variables as

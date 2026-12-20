@@ -12,11 +12,10 @@ use std::time::{Duration, Instant};
 
 use ql::op::NAMES;
 use ql::proto::Proto;
-use ql::qc::algebra::sources;
-use ql::qc::mix::{BLOCK, MIX, PRELUDE};
+use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
-use super::opcost::OpCosts;
-use super::session::{Session, root};
+use super::session::Session;
+use ql::qc::mix::lua_tests::corpus_programs;
 
 /// A Rust law: its name and function.
 pub type RustLaw = (&'static str, fn());
@@ -35,10 +34,6 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("jones", ql::qc::mix::jones::LAWS),
 ];
 
-/// Where the Lua conformance programs and their expected output are, under the crate root.
-const LUA_DIR: &str = "tests/lua";
-/// qc-interp, the subject program the mix laws run, beside the mix sources.
-const INTERP: &str = "qc/qc-interp.qc";
 /// `qx laws --affected BLOCK...`: only the laws that depend on these Blocks.
 const AFFECTED: &str = "--affected";
 const LUA_PREFIX: &str = "lua";
@@ -55,14 +50,7 @@ fn all() -> Vec<(String, Law)> {
         .iter()
         .flat_map(|(m, ls)| ls.iter().map(move |(n, _)| (format!("{m}/{n}"), Law::Rust(format!("{m}/{n}")))))
         .collect();
-    let mut programs: Vec<PathBuf> = std::fs::read_dir(root().join(LUA_DIR))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "lua"))
-        .collect();
-    programs.sort();
-    for p in programs {
+    for p in corpus_programs().unwrap_or_default() {
         let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         laws.push((format!("{LUA_PREFIX}/{stem}"), Law::Lua(p)));
     }
@@ -99,7 +87,7 @@ fn command_for(law: &Law, binary: Option<&Path>) -> Result<Command, String> {
             if via.is_none() {
                 cmd.arg("run");
             }
-            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().unwrap_or(&root().join(LUA_DIR)))
+            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().expect("script in the Lua corpus"))
         }
     };
     Ok(cmd)
@@ -177,8 +165,7 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
     let proto = match law {
         Law::Lua(path) => s.compile_lua(&std::fs::read(path).map_err(|e| e.to_string())?, "law")?,
         Law::Rust(_) => {
-            let src = sources(&[MIX.concat().as_slice(), &[PRELUDE, BLOCK, INTERP]].concat())?;
-            s.compile_qc(src.as_bytes(), "mix")?
+            s.compile_sources(&[MIX.concat().as_slice(), &[BLOCK], QC_INTERP.source].concat(), "mix")?
         }
     };
     ops_of(&proto, &mut ops);
@@ -188,7 +175,7 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
 /// Runs the laws that depend on any of `blocks` through the op dependency graph: a law is
 /// affected when its program executes an op that is, or is built on, one of them.
 pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
-    let affected = OpCosts::load()?.affected_ops(blocks);
+    let affected = ql::qc::algebra::Algebras::load()?.affected_ops(blocks)?;
     let mut s = Session::with_disk_lua()?;
     let mut selected = Vec::new();
     for (name, law) in all() {

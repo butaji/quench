@@ -4,7 +4,7 @@
 
 use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
-use crate::clif::call::SOME;
+use crate::vm::wire::SOME;
 use crate::clif::cx::{Cx, Edge, Learn, Path, Reg, kinds_of, meet_known};
 use crate::clif::model::Kind;
 use crate::clif::R;
@@ -45,7 +45,7 @@ impl Cx<'_, '_> {
                     Some(&e) => self.expr(e)?,
                     None => self.iconst(0),
                 };
-                let some = self.iconst(SOME);
+                let some = self.iconst(SOME as i64);
                 self.store_dst(items[1], some, v, w1)?;
                 Ok(Flow { ends: false, saved })
             }
@@ -243,9 +243,9 @@ impl Cx<'_, '_> {
     /// Branches on the code; the destination is stored at the start of the success block.
     fn bind_on_success(&mut self, dst: Ref, code: Value, w0: Value, w1: Value, then: Block, other: Block) -> R<()> {
         let bind = self.b.create_block();
-        self.branch_eq(code, SOME, bind, other);
+        self.branch_eq(code, SOME as i64, bind, other);
         self.b.switch_to_block(bind);
-        let some = self.iconst(SOME);
+        let some = self.iconst(SOME as i64);
         self.store_dst(dst, some, w0, w1)?;
         self.b.ins().jump(then, &[]);
         Ok(())

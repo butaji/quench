@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-cells.qc: functions and cells in the specializer (part of mix-spec.qc's program). A cell is a residual
 ; variable. Whether anything assigns it is a static fact its interpreter states ((cell e name mut));
 ; an immutable one keeps every fact proved about its value (a guard, a copy of an atom) for its
@@ -31,7 +30,7 @@
 ; ("STEAL" slot param body): the cell is the variable of a parameter nothing else reads.
 (define (sd-steal e env st)
   (let ((v (get env (get e 3))))
-    (if (sv (get e 6) env st) (put! (get st "mut") v #t))
+    (mark-assigned st v (sv (get e 6) env st))
     (name-var v (sv (get e 5) env st) st)
     (sx (get e 4) (assoc env (get e 2) (list "cell" v)) st)))
 
@@ -45,25 +44,21 @@
   (if (> i (len slots))
       (list params env)
       (let ((v (fresh st (get assigned i))))
-        (push params v)
-        (sd-fn-from slots assigned (+ i 1) params (assoc env (get slots i) v) st))))
+        (sd-fn-from slots assigned (+ i 1) (conj params v) (assoc env (get slots i) v) st))))
 
 ; The residual fn of `params` and body node `body`: a function of its own, in no loop.
 (define (fn-residual params body env st)
-  (let ((fnd (get st "fnd")) (wd (get st "wd")))
-    (put! st "fnd" (+ fnd 1))
-    (put! st "wd" 0)
-    (let ((c (sx body env st)))
-      (put! st "fnd" fnd)
-      (put! st "wd" wd)
-      (code2 "fn" params c))))
+  (let ((cur (code-table)))
+    (let ((inner (assoc (assoc (assoc st "fnd" (+ (get st "fnd") 1)) "wd" 0) "lets" cur)))
+      (let ((c (sx body env inner)))
+        (code2 "fn" params (wrap-lets cur c))))))
 
 ; ("FNC" slot params vararg body): a function whose parameters the static list (name mut rest)
 ; names, each a cell over its parameter's variable; the slot holds the list of the cells.
 (define (sd-fnc e env st)
   (let ((b (cell-vars e env st)))
-    (if (get e 4) (code-add! (get b 1) "..."))
-    (fn-residual (get b 1) (get e 5) (get b 2) st)))
+    (let ((params (if (get e 4) (conj (get b 1) "...") (get b 1))))
+      (fn-residual params (get e 5) (get b 2) st))))
 
 ; A fresh residual variable for each parameter of node e's static list (name mut rest), each a
 ; cell: (variables, the environment with the list of the cells in e's slot).
@@ -75,6 +70,4 @@
   (if (not p)
       (list vs cells)
       (let ((v (fresh-named st (get p 2) (get p 1))))
-        (push vs v)
-        (push cells (list "cell" v))
-        (cell-vars-from (get p 3) vs cells st))))
+        (cell-vars-from (get p 3) (conj vs v) (conj cells (list "cell" v)) st))))

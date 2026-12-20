@@ -679,10 +679,9 @@ impl<'a, 'b> Cx<'a, 'b> {
     fn immediate(&mut self, items: &[Ref]) -> R<Value> {
         let v = self.field(items, true)?;
         if let Some(c) = self.constant(v) {
-            return Ok(self.iconst(((c as u64 & PAYLOAD_MASK) | (TAG_INT << PAYLOAD_BITS)) as i64));
+            return Ok(self.iconst((c as u64 | (TAG_INT << PAYLOAD_BITS)) as i64));
         }
-        let payload = self.b.ins().band_imm_s(v, PAYLOAD_MASK as i64);
-        Ok(self.b.ins().bor_imm_s(payload, (TAG_INT << PAYLOAD_BITS) as i64))
+        Ok(self.box_int(v))
     }
 
     /// A leaf `(KIND X ...)` as a value.
@@ -840,12 +839,18 @@ impl Cx<'_, '_> {
 
     /// The int word of payload `i`.
     fn box_int(&mut self, i: Value) -> Value {
-        let p = self.b.ins().band_imm_s(i, PAYLOAD_MASK as i64);
-        self.b.ins().bor_imm_s(p, (TAG_INT << PAYLOAD_BITS) as i64)
+        // The tag overwrites every bit outside the payload, even for a negative i64.
+        const { assert!(TAG_INT << PAYLOAD_BITS == !PAYLOAD_MASK) };
+        self.b.ins().bor_imm_s(i, (TAG_INT << PAYLOAD_BITS) as i64)
     }
 
     /// The payload `as-int` gives the word whose payload is `i` (sign-extended from the payload's bits).
     pub fn payload(&mut self, i: Value) -> Value {
+        // Int values in the typed representation, and values returned by this method, are already
+        // sign-extended payloads. Don't round-trip them through the shift pair again.
+        if self.known.payloads.contains(&i) {
+            return i;
+        }
         let s = 64 - PAYLOAD_BITS as i64;
         let t = self.b.ins().ishl_imm_s(i, s);
         let p = self.b.ins().sshr_imm_s(t, s);
@@ -877,13 +882,30 @@ impl Cx<'_, '_> {
         if self.known.frame.raw.get(&r) == Some(&k) {
             return;
         }
-        // Held raw as another kind (never on a proven path): back to its word first.
-        let w = if self.known.frame.raw.contains_key(&r) { self.word_of(r) } else { self.reg_read(r) };
-        let v = match k {
-            Kind::Float => self.b.ins().bitcast(types::F64, MemFlagsData::trusted(), w),
-            Kind::Int => self.payload(w),
+        // A proven float in the frame is already an f64. Load it into the
+        // destination register class directly, just as store_reg writes it.
+        let v = if k == Kind::Float && self.known.frame.cached.insert(r) {
+            self.b.ins().load(types::F64, mem_flags(), self.base, (r as i64 * WORD) as i32)
+        } else {
+            let w = if self.known.frame.raw.contains_key(&r) { self.word_of(r) } else { self.reg_read(r) };
+            if let Some(&v) = self.known.unboxed.get(&w)
+                && (self.b.func.dfg.value_type(v) == types::F64) == (k == Kind::Float)
+            {
+                v
+            } else if let Some(bits) = self.constant(w) {
+                let shift = 64 - PAYLOAD_BITS;
+                match k {
+                    Kind::Float => self.b.ins().f64const(f64::from_bits(bits as u64)),
+                    Kind::Int => self.iconst((bits << shift) >> shift),
+                }
+            } else {
+                self.count(|c| &mut c.rep);
+                match k {
+                    Kind::Float => self.b.ins().bitcast(types::F64, MemFlagsData::trusted(), w),
+                    Kind::Int => self.payload(w),
+                }
+            }
         };
-        self.count(|c| &mut c.rep);
         let rv = self.var_of(r, Some(k));
         self.b.def_var(rv, v);
         self.known.frame.raw.insert(r, k);
@@ -898,6 +920,12 @@ impl Cx<'_, '_> {
         if let Some(&k) = self.known.frame.raw.get(&r) {
             let rv = self.var_of(r, Some(k));
             let v = self.b.use_var(rv);
+            // The same SSA payload may already have a word from a prior read.
+            if let Some(&w) = self.known.holds.get(&r)
+                && self.known.unboxed.get(&w) == Some(&v)
+            {
+                return w;
+            }
             return self.boxed(v);
         }
         let var = self.reg_var(r);

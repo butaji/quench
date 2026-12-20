@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; values.qc: a test program for varargs, multiple values and goto: its value is the list of each
 ; form's result.
 

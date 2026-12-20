@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 
-use super::{Kind, Program};
+use super::block::payload_of;
+use super::{Kind, Program, decode};
 use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
@@ -164,24 +165,14 @@ impl<'p> Inline<'p> {
     }
 
     fn call(&mut self, f: &str, args: &[Ref]) -> R<(T, T)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
+        let (pre, exprs) = super::leaf::operands(args, |a| self.operand(a))?;
         Ok((pre, super::leaf::path(f).paren(t().commas(exprs))))
     }
 
     /// A call of a prim that returns a code (`vm/wire.rs`): the code, and the slot `o` its payload
     /// is read from, declared with the operands' statements.
     fn coded(&mut self, f: &str, args: &[Ref]) -> R<(T, T, T)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
+        let (pre, mut exprs) = super::leaf::operands(args, |a| self.operand(a))?;
         let o = format!("o_{}", self.fresh);
         self.fresh += 1;
         let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");
@@ -203,9 +194,9 @@ impl<'p> Inline<'p> {
         match p.b.form(a) {
             Some(("prim", items)) => self.nested(items),
             Some(("t", &[n])) => Ok((t(), t().id(&super::leaf::temp(p.int(n)?)))),
-            // A jump's flag: a native jump is taken when its condition holds.
-            Some(("n", _)) => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
-            Some(("r" | "k" | "s", &[f])) => {
+            // A native jump is taken when its condition holds.
+            Some(("n", &[f])) if p.sym(f)? == "c" => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
+            Some(("r" | "i" | "n" | "k" | "s", &[f])) => {
                 let f = p.sym(f)?;
                 let e = self.env.get(f).ok_or_else(|| format!("qc native: {}: field {f} is not bound", self.op))?;
                 Ok((t(), e.clone()))
@@ -225,16 +216,6 @@ impl<'p> Inline<'p> {
         self.fresh += 1;
         Ok((pre.id("let").id(&name).p("=").add(call).p(";"), t().id(&name)))
     }
-}
-
-/// The payload of a coded call's code `c` and slot `o`, decoded as `ty`.
-fn decode(o: &T, ty: T) -> T {
-    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
-}
-
-/// The payload type of the prim `name` at a use of `kind` (`defop/block.rs`).
-fn payload_of(program: &Program, op: &str, name: Ref, kind: Kind) -> R<T> {
-    super::block::payload_of(program, op, name, kind)
 }
 
 /// `match CALL { ERR => return Err(vm.err), _ => {} }`: a coded `Result` with no payload.

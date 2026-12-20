@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-re.qc: Lean adapter so qc/js-fast-rt.qc reuses qc/es-re.qc's RegExp engine (zero duplication).
 
 (define ES-UNDEF nil)
@@ -28,8 +27,6 @@
 (define (es-throw-type-error msg) (fail (.. "TypeError: " msg)))
 (define (es-arg args i) (if (jf-tbl? args) (rawget args i) nil))
 (define (es-arr-new) (jf-arr0))
-(define (es-args-1 a) (let ((r (es-arr-new))) (es-arr-push r a) r))
-(define (es-args-2 a b) (let ((r (es-arr-new))) (es-arr-push r a) (es-arr-push r b) r))
 (define (es-to-uint32 v) (let ((n (jf-to-i32 v))) (if (< n 0) (+ n 4294967296) n)))
 (define (es-iter-result val done) (let ((o (table))) (rawset o "value" val) (rawset o "done" done) o))
 (define (es-hex-val b) (cond ((and (>= b 48) (<= b 57)) (- b 48)) ((and (>= b 65) (<= b 70)) (- b 55)) ((and (>= b 97) (<= b 102)) (- b 87)) (else -1)))
@@ -50,9 +47,7 @@
         (else (get o (jf-re-key k)))))
 (define (es-obj-set-with o k v strict?) (if (es-tbl? o) (rawset o (jf-re-key k) v)) v)
 (define (es-fn-call f this args)
-  (let ((l (if (jf-tbl? args) (jf-arr-len args) 0)) (tmp (table)) (i 0))
-    (while (< i l) (rawset tmp (+ i 1) (rawget args i)) (set! i (+ i 1)))
-    (call* f this (call* JS-TBL-UNPACK tmp 1 l))))
+  (jf-apply-array f this args (if (jf-tbl? args) (jf-arr-len args) 0)))
 (define (es-fn-wrap-native f name len) f)
 (define (es-define-prop o k d)
   (if (and (es-tbl? o) (not (es-nil? (rawget d "value")))) (rawset o k (rawget d "value"))) o)

@@ -1,21 +1,11 @@
-//! Standalone JS CLI for `v2-experimental` (`qc/js-fast-rt.qc` + `qc/js-scope.qc` + `qc/js-compile.qc`).
+//! Standalone JS CLI for `v2-experimental` (`qc/js-fast-rt.qc` + `qc/js-decl-walk.qc` + `qc/js-scope.qc` + `qc/js-compile.qc`).
 //! Pass `--ast` to run the full ECMA-262 AST-walking interpreter (`qc/es-*.qc` + `qc/js-interp.qc`).
 
 use std::time::Instant;
 
 use ql::js;
-use ql::qc::boot;
 use ql::qc::mix::project::JS_INTERP;
 use ql::qc::mix::{call, vm_with_mix};
-use ql::qc::primitives::{self, take_proto};
-use ql::vm::Vm;
-
-fn load_qc(vm: &mut Vm, path: &str, name: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let proto = boot::cached(vm, &format!("js-fast-{name}"), &text, |vm| boot::bootstrap(vm, text.as_bytes(), name))?;
-    let f = vm.load(Box::new(proto));
-    vm.call(f, &[]).map(drop).map_err(|e| format!("{path}: {}", String::from_utf8_lossy(&vm.print_value(e))))
-}
 
 fn log_timing(label: &str, times: &[Instant]) {
     if std::env::var_os("QUENCH_TIMING").is_some() {
@@ -48,31 +38,12 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     if clif {
         return Err("--clif requires feature `clif`".into());
     }
-    ql::qc::disk::adopt()?;
-    let mut vm = Vm::new();
-    ql::lib::open_all(&mut vm);
-    primitives::register(&mut vm);
-    js::open(&mut vm);
+    let mut vm = js::fast_vm()?;
     let global = vm.globals();
-    vm.set_global("_G", global);
-    load_qc(&mut vm, "qc/es-prim.qc", "es-prim")?;
-    load_qc(&mut vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
-    for (g, f) in [("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)), ("JS-STR-META", Vm::set_string_metatable), ("JS-NUM-META", Vm::set_num_metatable)] {
-        let m = vm.get_global(g);
-        f(&mut vm, m);
-    }
-    load_qc(&mut vm, "qc/js-re.qc", "js-re")?;
-    load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
-    let re_init = vm.get_global("jf-re-init-fast");
-    vm.call(re_init, &[]).map(drop).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
-    load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
-    load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
     let t2 = Instant::now();
-    let compile_fn = vm.get_global("js-compile");
-    let res = vm.with_roots(&[ast], |vm| vm.call(compile_fn, &[ast]).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned()))?;
-    let proto = take_proto(&mut vm, res.first().copied().unwrap_or(ql::value::Value::NIL)).ok_or("js-compile: no prototype")?;
+    let proto = js::compile_fast(&mut vm, ast)?;
     let f = vm.load(Box::new(proto));
     let exec = vm.call(f, &[global]);
     let t3 = Instant::now();
@@ -99,10 +70,15 @@ fn run_ast(path: &str, src: &str) -> Result<(), String> {
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {
-    match args {
-        [flag, p] if flag == "--ast" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_ast(p, &s)),
-        [flag, p] if flag == "--clif" => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, true)),
-        [p] => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")).and_then(|s| run_fast(p, &s, false)),
-        _ => Err("usage: qx js [--clif|--ast] FILE.js".into()),
+    let (mode, path) = match args {
+        [p] => ("", p),
+        [flag, p] if matches!(flag.as_str(), "--check" | "--ast" | "--clif") => (flag.as_str(), p),
+        _ => return Err("usage: qx js [--check|--clif|--ast] FILE.js".into()),
+    };
+    let src = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    match mode {
+        "--check" => js::parse(&mut ql::block::Blocks::default(), &src, path).map(drop),
+        "--ast" => run_ast(path, &src),
+        _ => run_fast(path, &src, mode == "--clif"),
     }
 }

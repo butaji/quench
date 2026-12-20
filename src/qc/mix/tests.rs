@@ -9,16 +9,10 @@ laws! {
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
 /// and the residual entry function.
 pub(super) fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
-    let prog = data(vm, src).unwrap();
-    let entry = vm.string(entry.as_bytes());
-    let division: Vec<Value> = division.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
-    let division = list(vm, &division);
-    let svals = list(vm, svals);
-    let prefix = vm.string(b"t");
-    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap_or_else(|e| panic!("{e}"));
+    let residual = project::specialize(vm, src, entry, division, svals, "t").unwrap_or_else(|e| panic!("specializing {entry}: {e}"));
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+    let proto = compile_projected(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
     vm.root_forever(f);
     (shown_text, f)
@@ -45,6 +39,32 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
+#[law]
+fn written_persistent_copy_is_allocated_in_the_residual() {
+    // Lifting a folded list preserves only its array part. Retain the named field too.
+    let src = r#"(define (run x) (put! (assoc (list 1) "field" 2) 1 x) x)"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (text, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(text.contains("field"), "{text}");
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3");
+}
+
+#[law]
+fn cell_transfer_preserves_argument_value_across_slot_numbers() {
+    let src = "(define (expose c x) (list c x)) (define (run x) (let ((c (cell x))) (let ((pair (expose c x))) (cell-set! c 9) (cell-get (get pair 1)))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9");
+}
+
+#[law]
+fn cell_transfer_lifts_function_result() {
+    let src = "(define (run x) (let ((c (cell x))) (let ((f (fn () c))) (let ((out (f))) (cell-set! c 9) (cell-get out)))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9");
+}
+
 pub(super) static QC_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(QC.source).unwrap());
 
 /// Guest programs for qc-interp, with their values.
@@ -57,6 +77,12 @@ pub(super) const QC_PROGRAMS: &[(&str, &str)] = &[
     ("(define (pick x) (cond ((< x 0) 'neg) ((= x 0) 'zero) (else 'pos))) (.. (pick -1) (pick 0) (pick 3))", "negzeropos"),
     ("(or nil #f 7)", "7"),
     ("(define (loop n acc) (if (= n 0) acc (loop (- n 1) (+ acc 2)))) (loop 1000 0)", "2000"),
+    ("(define (sum-for n) (let ((s 0)) (for (i 1 n) (set! s (+ s i))) s)) (sum-for 10)", "55"),
+    ("(define (typed n) (let ((s 0)) (for (i 1 n) (set! s (int+ (int* i 2) 1))) s)) (typed 3)", "7"),
+    ("(define (stop n) (let ((s 0)) (while (< s n) (set! s (+ s 1)) (if (= s 3) (break))) s)) (stop 10)", "3"),
+    ("(define (many a ...) (return* a (get-va 0) (va-from 1))) (many 1 2 3 4)", "1"),
+    ("(letrec* ((even (fn (n) (if (= n 0) #t (odd (- n 1))))) (odd (fn (n) (if (= n 0) #f (even (- n 1)))))) (even 20))", "true"),
+    ("(define (pair x) (return x (+ x 1))) (let-values ((a b) (pair 3)) (+ a b))", "7"),
 ];
 
 fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
@@ -70,7 +96,7 @@ pub(super) fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Valu
 /// Residual program data compiled and run: the entry function it returns.
 pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
     let text = text(vm, residual);
-    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let proto = compile_projected(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{text}"))[0];
     vm.root_forever(f);
     f
@@ -80,10 +106,6 @@ pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 /// projection's compiler, and cogen of the specializer is cogen again.
 #[law]
 fn third_projection_is_cogen() {
-    // The two routes to the second projection's compiler are independent: they run beside the
-    // checks of cogen on this thread.
-    let by_cogen = crate::big_stack().spawn(|| project::compiler(&QC)).expect("spawn");
-    let mixed = crate::big_stack().spawn(|| project::mixed_compiler(&QC)).expect("spawn");
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
@@ -99,9 +121,16 @@ fn third_projection_is_cogen() {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
         assert!(!t.contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
-    let by_cogen = by_cogen.join().unwrap();
-    let by_mix = mixed.join().unwrap();
-    assert_eq!(by_cogen.unwrap().blocks, by_mix.unwrap().blocks, "cogen(qc-interp) is the second projection's compiler");
+    for interp in project::INTERPRETERS {
+        let name = interp.name;
+        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
+        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
+        let by_cogen = by_cogen.join().unwrap().unwrap_or_else(|e| panic!("cogen({name}-interp): {e}"));
+        let by_mix = by_mix.join().unwrap().unwrap_or_else(|e| panic!("mix({name}-interp): {e}"));
+        assert!(by_cogen.blocks == by_mix.blocks,
+                "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)",
+                by_cogen.blocks.len(), by_mix.blocks.len());
+    }
 }
 
 fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
@@ -122,6 +151,32 @@ fn residuals_are_blocks_mix_takes_again() {
         let (text2, f) = specialize(&mut vm, qc, &text1, entry_of(&text1), &[], &[]);
         assert_eq!(run(&mut vm, f, &[]), want, "{text2}");
     }
+}
+
+/// Discovery keeps the caller's frontier intact and checks every occurrence of a name.
+#[law]
+fn memo_discovery_preserves_inputs_and_rejects_collisions() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    vm.rooted(|vm, roots| {
+        let records = data(vm, "((f () name (f)) (f () name (f))) ((f () name (f)) (g () name (g)))").unwrap();
+        let records = roots.push(vm, records);
+        let seen = vm.table();
+        let seen = roots.push(vm, seen);
+        let next = vm.table();
+        let next = roots.push(vm, next);
+        let discover = |vm: &mut Vm, index| {
+            let ps = vm.items(records)[index];
+            call(vm, "reached-from", &[ps, Value::int(1), seen, next])
+        };
+        let result = discover(vm, 0).unwrap();
+        let pending = vm.get(result, Value::int(1));
+        assert_eq!(vm.raw_len(pending), Some(1));
+        assert_eq!(vm.raw_len(next), Some(0));
+        let name = vm.string(b"name");
+        assert!(vm.get(seen, name).is_nil());
+        let error = discover(vm, 1).unwrap_err();
+        assert!(error.contains("two program points are named name"), "{error}");
+    });
 }
 
 /// Stable facts: a constant, a method's implementation and a field's slot in a shape, set before
@@ -169,7 +224,7 @@ fn a_guard_is_proved_once_per_region() {
     let (text, f) = specialize(&mut vm, qc, src, "f", &[true], &[]);
     assert_eq!(text.matches("(kind %1)").count(), 1, "{text}");
     let t = entry_of(&text);
-    assert_eq!(text, format!("(define ({t} %1) (if (= (kind %1) \"int\") (+ %1 %1) 2))\n{t}\n"));
+    assert_eq!(text, format!("(define ({t} %1) (if (= (kind %1) \"int\") (int+ %1 %1) 2))\n{t}\n"));
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
     let s = vm.string(b"s");
     assert_eq!(run(&mut vm, f, &[s]), "2");
@@ -196,6 +251,44 @@ fn generated_compiler_size_is_proportional_to_its_interpreter() {
         let src = sources(interp.source).unwrap().len();
         let made = project::compiler(interp).unwrap().blocks.len();
         assert!(made <= SIZE_RATIO * src, "cogen({}) is {made} bytes, over {SIZE_RATIO} x {src}", interp.name);
+    }
+}
+
+/// Raised copies disappear without moving reads across a write or changing quoted data.
+#[law]
+fn raised_copies_respect_writes_and_literals() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (body, expected) in [
+        (r#"(let ((%2 %1)) (.. "%2" %2))"#, "%25"),
+        ("(let ((%2 %1)) (do (set! %1 9) %2))", "5"),
+        ("(let ((%2 %1)) (do (set! %2 9) %1))", "5"),
+        ("(let ((%2 %1)) (do ((fn () (set! %1 9))) %2))", "5"),
+        ("(let ((%2 #f)) (if %2 1 2))", "2"),
+    ] {
+        let src = format!("(define (entry %1) {body}) entry");
+        let forms = data(&mut vm, &src).unwrap();
+        let residual = pinned(&mut vm, |vm, r| project::raised(vm, r, forms));
+        let code = text(&mut vm, residual);
+        if !body.contains("set!") {
+            assert!(!code.contains("(let "), "{code}");
+        }
+        let f = load_residual(&mut vm, qc, residual);
+        assert_eq!(run(&mut vm, f, &[Value::int(5)]), expected, "{code}");
+    }
+}
+
+/// A float division stays typed through an immutable let, allowing a following division to
+/// specialize too. Nested division carries the same fact directly in residual code.
+#[law]
+fn division_results_propagate_numeric_facts() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for expr in ["(/ (/ i 2) 3)", "(let ((q (/ i 2))) (/ q 3))"] {
+        let src = format!("(define (nested n) (let ((s 0)) (for (i 1 n) (set! s {expr})) s))");
+        let (text, f) = specialize(&mut vm, qc, &src, "nested", &[true], &[]);
+        assert_eq!(text.matches("(float/").count(), 2, "{text}");
+        assert_eq!(super::jones::residues(&text).total, 0, "{text}");
+        let result = vm.call(f, &[Value::int(12)]).unwrap()[0];
+        assert_eq!(result.as_float(), 2.0, "{text}");
     }
 }
 }

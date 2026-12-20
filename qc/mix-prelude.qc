@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-prelude.qc: cells for subject programs running unspecialized. Specialized, mix makes each
 ; cell a residual variable (see mix-resolve.qc); here it is a one-slot table.
 
@@ -9,10 +8,10 @@
 ; ---- residual code builders ----
 ; The one place residual code is made. mix's residual forms (let, if, do, set!, copies of nodes,
 ; tuples of values) are built only through these, so the representation can change here alone.
-; A residual form is a Block node the primitive `code` makes of its items (residual.rs); an
-; incremental form a table grown by code-add! (converted when it becomes an item), a tuple a
-; headless table, and a residual argument list a (table). Fixed arity (not varargs), so mix can
-; specialize them; each body is one application, so mix unfolds them away.
+; A residual form is a Block node the primitive `code` makes of its items (residual.rs). A residual
+; list grown by code-add! (a list's `put!` past its end) is a Block node (code-table), or a table
+; converted when it becomes an item (code-open's head, a tuple). Fixed arity (not varargs), so mix
+; can specialize them; each body is one application, so mix unfolds them away.
 (define (code0 head) (code head))
 (define (code1 head a) (code head a))
 (define (code2 head a b) (code head a b))
@@ -22,9 +21,8 @@
 (define (tuple0) (list))
 (define (tuple1 a) (list a))
 (define (tuple2 a b) (list a b))
-(define (tuple3 a b c) (list a b c))
 (define (tuple4 a b c d) (list a b c d))
-(define (code-table) (table))
+(define (code-table) (code))
 
 ; Stable facts (mix-fold.qc): read as any global or field; written through stable-set! and
 ; stable-put!, which revert each residual function folded under the fact to its generic version.
@@ -35,16 +33,18 @@
 (define DEPENDENTS (table))
 
 (define (depend! key name generic)
-  (let ((l (get DEPENDENTS key)))
-    (if (not l) (do (set! l (table)) (put! DEPENDENTS key l)))
-    (put! l (+ (len l) 1) (list name generic))))
+  (global-set! "DEPENDENTS"
+    (assoc DEPENDENTS key (conj (or (get DEPENDENTS key) (list)) (list name generic)))))
 
 (define (invalidate! key)
-  (let ((l (get DEPENDENTS key)) (i 1))
-    (put! DEPENDENTS key nil)
-    (while (and l (<= i (len l)))
-      (global-set! (get (get l i) 1) (get (get l i) 2))
-      (set! i (+ i 1)))))
+  (let ((l (get DEPENDENTS key)))
+    (global-set! "DEPENDENTS" (assoc DEPENDENTS key nil))
+    (invalidate-from l 1)))
+
+(define (invalidate-from l i)
+  (if (and l (<= i (len l)))
+      (do (global-set! (get (get l i) 1) (get (get l i) 2))
+          (invalidate-from l (+ i 1)))))
 
 (define (stable-set! name v) (global-set! name v) (invalidate! name))
 (define (stable-put! name k v) (put! (global-get name) k v) (invalidate! (.. name "." k)))
@@ -71,11 +71,11 @@
 (define (list%of ...) (list* (...)))
 (define (send%of o name ...) (call* (get o name) o (...)))
 (define (concat%of ...)
-  (let ((xs (list* (...))) (s "") (i 1))
-    (while (<= i (len xs))
-      (set! s (.. s (get xs i)))
-      (set! i (+ i 1)))
-    s))
+  (concat-values (list* (...)) 1 ""))
+
+(define (concat-values xs i s)
+  (if (> i (len xs)) s
+      (concat-values xs (+ i 1) (.. s (get xs i)))))
 
 ; (fn-cells params va f): a function of the parameters the list (name mut rest) names, which calls
 ; f with the list of their cells, and its varargs when va (mix-resolve.qc).
@@ -93,17 +93,17 @@
 
 ; (forin-cells params f s ctl body): the generic for, body called with its variables' cells.
 (define (forin-cells params f s ctl body)
-  (let ((n (params-count params)) (c ctl) (go #t))
-    (while go
-      (let ((xs (call* va-pack (f s c))))
-        (if (= (get xs 1) nil)
-            (set! go #f)
-            (do (set! c (get xs 1))
-                (body (cells-of xs n))))))))
+  (forin-cells-from (params-count params) f s ctl body))
+
+(define (forin-cells-from n f s ctl body)
+  (let ((xs (call* va-pack (f s ctl))))
+    (if (not (= (get xs 1) nil))
+        (do (body (cells-of xs n))
+            (forin-cells-from n f s (get xs 1) body)))))
 
 (define (cells-of xs n)
-  (let ((cs (list)) (i 1))
-    (while (<= i n)
-      (put! cs i (cell (get xs i)))
-      (set! i (+ i 1)))
-    cs))
+  (cells-of-from xs n 1 (list)))
+
+(define (cells-of-from xs n i cs)
+  (if (> i n) cs
+      (cells-of-from xs n (+ i 1) (conj cs (cell (get xs i))))))

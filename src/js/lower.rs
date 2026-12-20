@@ -3,7 +3,7 @@
 use oxc_ast::ast::{
     Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
-    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, Statement,
+    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, PropertyKey, Statement,
     VariableDeclaration, VariableDeclarationKind,
 };
 
@@ -14,6 +14,10 @@ pub(super) struct Lower<'a> {
 }
 
 impl Lower<'_> {
+    // A skipped pattern consumes an iterator element. Keep its slot when the
+    // specializer materializes the pattern as a table, where nil deletes keys.
+    pub(super) const ELISION: Ref = Ref::FALSE;
+
     pub(super) fn tag(&mut self, s: &str) -> Ref { self.b.string(s.as_bytes()) }
     pub(super) fn flag(&mut self, v: bool) -> Ref { self.b.int(i64::from(v)) }
     pub(super) fn node(&mut self, tag: &str, kids: &[Ref]) -> Ref { super::node(self.b, tag, kids) }
@@ -349,7 +353,7 @@ impl Lower<'_> {
                 for el in &arr.elements {
                     elems.push(match el {
                         Some(p) => self.binding_pat(p)?,
-                        None => Ref::NIL,
+                        None => Self::ELISION,
                     });
                 }
                 let rest = match &arr.rest {
@@ -469,7 +473,23 @@ impl Lower<'_> {
             }
         }
         let mr = self.list(members);
-        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr]))
+        // The class's private names ("#x" tags, each once, in order): the static scope of its private members.
+        let mut privs: Vec<&str> = Vec::new();
+        for el in elements {
+            let key = match el {
+                ClassElement::MethodDefinition(m) => Some(&m.key),
+                ClassElement::PropertyDefinition(p) => Some(&p.key),
+                _ => None,
+            };
+            if let Some(PropertyKey::PrivateIdentifier(id)) = key {
+                if !privs.contains(&id.name.as_str()) {
+                    privs.push(id.name.as_str());
+                }
+            }
+        }
+        let priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        let pr = self.list(priv_tags);
+        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr]))
     }
 
 }

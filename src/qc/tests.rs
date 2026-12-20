@@ -9,6 +9,8 @@ use crate::vm::Vm;
 
 
 const PROGRAMS: &[(&str, &str)] = &[
+    // The first integer above the signed 48-bit payload needs a heap box.
+    ("(define (wide x y) (and (= (int+ x y) (+ x y)) (= (int- x y) (- x y)) (= (int* y x) (* y x)))) (wide 140737488355328 1)", "true"),
     ("(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)", "6765"),
     ("(define (counter) (let ((n 0)) (fn () (set! n (+ n 1)) n))) (let ((c (counter))) (c) (c) (c))", "3"),
     ("(let ((i 0) (s 0)) (while (< i 100) (set! s (+ s i)) (set! i (+ i 1))) s)", "4950"),
@@ -59,6 +61,34 @@ fn vm() -> Vm {
     vm
 }
 
+#[test]
+fn prototype_builders_are_vm_local_and_root_constants_across_collection() {
+    use crate::qc::primitives::{constant, proto_new, take_proto};
+
+    fn start(vm: &mut Vm, source: &[u8], literal: &[u8]) -> Value {
+        let name = vm.string(source);
+        let h = proto_new(vm, &[name, Value::int(0), Value::FALSE, name]).unwrap();
+        let k = vm.string(literal);
+        constant(vm, &[h, k]).unwrap();
+        h
+    }
+
+    let mut first = vm();
+    let h1 = start(&mut first, b"first.qc", b"first constant");
+    let mut second = vm();
+    let h2 = start(&mut second, b"second.qc", b"second constant");
+    assert_eq!(h1, h2);
+    first.collect();
+    second.collect();
+
+    let p1 = take_proto(&mut first, h1).expect("first VM keeps its builder");
+    let p2 = take_proto(&mut second, h2).expect("second VM keeps its builder");
+    assert_eq!(p1.source, "first.qc");
+    assert_eq!(p2.source, "second.qc");
+    assert_eq!(first.str_bytes(p1.consts[0]).unwrap(), b"first constant");
+    assert_eq!(second.str_bytes(p2.consts[0]).unwrap(), b"second constant");
+}
+
 /// The first result of running `p`, printed (tables as "table").
 fn result(vm: &mut Vm, p: Proto) -> String {
     let v = run(vm, p).unwrap().first().copied().unwrap_or(Value::NIL);
@@ -80,6 +110,17 @@ fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
 
 fn same_tree(a: &Proto, b: &Proto) -> bool {
     a.protos.len() == b.protos.len() && a.protos.iter().zip(&b.protos).all(|(x, y)| same_tree(x, y))
+}
+
+#[test]
+fn persistent_block_updates_leave_the_input_intact() {
+    let mut vm = vm();
+    let original = crate::qc::boot::source(&mut vm, b"1 2").unwrap();
+    let changed = crate::qc::primitives::assoc(&mut vm, &[original, Value::int(1), Value::int(3)]).unwrap();
+    let extended = crate::qc::primitives::conj(&mut vm, &[changed, Value::int(4)]).unwrap();
+    assert_eq!(vm.items(original), [Value::int(1), Value::int(2)]);
+    assert_eq!(vm.items(changed), [Value::int(3), Value::int(2)]);
+    assert_eq!(vm.items(extended), [Value::int(3), Value::int(2), Value::int(4)]);
 }
 
 #[test]
@@ -117,12 +158,12 @@ fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]
 #[test]
 fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
     let depth = (crate::vm::STACK_SLOTS + 1).to_string();
-    alike(include_bytes!("forms.qc"), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", &depth, &depth, "true", "false"]);
+    alike(crate::qc::native::forms::SOURCE, crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", &depth, &depth, "true", "false"]);
 }
 
 #[test]
 fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
-    alike(include_bytes!("values.qc"), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2", "351", "2"]);
+    alike(crate::qc::native::values::SOURCE, crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2", "351", "2"]);
 }
 
 #[test]

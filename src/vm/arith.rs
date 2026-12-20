@@ -256,14 +256,6 @@ impl Vm {
     }
 }
 
-pub fn eq_num(a: N, b: N) -> bool {
-    match (a, b) {
-        (N::I(x), N::I(y)) => x == y,
-        (N::F(x), N::F(y)) => x == y,
-        (N::I(i), N::F(f)) | (N::F(f), N::I(i)) => float_to_int(f) == Some(i),
-    }
-}
-
 pub fn lt_num(a: N, b: N) -> bool {
     match (a, b) {
         (N::I(x), N::I(y)) => x < y,
@@ -286,17 +278,6 @@ pub fn le_num(a: N, b: N) -> bool {
     }
 }
 
-/// Primitive equality (`rawequal`).
-pub fn raw_eq(a: Value, b: Value) -> bool {
-    if a.0 == b.0 {
-        return !(a.is_float() && a.as_float().is_nan());
-    }
-    match (number(a), number(b)) {
-        (Some(x), Some(y)) => eq_num(x, y),
-        _ => false,
-    }
-}
-
 /// Comparison kinds of the ordered metamethods.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u64)]
@@ -310,7 +291,7 @@ impl Vm {
         /// `a == b` with `__eq`.
         #[cold]
         fn equal => equal_typed(&mut self, a: Value, b: Value) -> Result<bool, ()> {
-            if raw_eq(a, b) {
+            if super::prim::raw_eq(a, b) {
                 return Ok(true);
             }
             if !(a.is(TAG_TABLE) && b.is(TAG_TABLE)) {

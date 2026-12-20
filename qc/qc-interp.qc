@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; qc-interp.qc: QuenchCode's definition, an interpreter in mix's subject language over
 ; interp-core.qc (loaded first), which holds what QuenchCode shares with Lua. Its entry, (qi-run
 ; prog), runs program data (the forms as qc-read makes them) and gives the last form's value.
@@ -9,6 +8,51 @@
                      "qi-list" "qi-concat" "qi-define-or-exit" "qi-while" "qi-for" "qi-fn" "qi-return" "qi-return-values" "qi-list*"
                      "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "qi-va-view" "ic-ev" "ic-body"
                      "qi-cells" "qi-inits"))
+
+; Check every syntax walk against the same binding-time contract as JS and Lua.
+; Names, forms, indices and lexical layout are static. Iterator values,
+; argument cells, function values and return escapes can be dynamic.
+(define BT-SIGS
+  '(("qi-run" S)
+    ("qi-ev" S S)
+    ("qi-body" S S S)
+    ("qi-form" S S)
+    ("qi-has?" S S S)
+    ("qi-va-view" S S S)
+    ("qi-special" S S S)
+    ("qi-for" S S)
+    ("qi-while" S S)
+    ("qi-fn" S S S S)
+    ("qi-return" D S S)
+    ("qi-return-values" D S S)
+    ("qi-list*" S S)
+    ("qi-let-values" S S S)
+    ("qi-set-values" S S S)
+    ("qi-forin" S S)
+    ("qi-forin-body" S S D D D S)
+    ("qi-define-or-exit" S S S)
+    ("qi-cond" S S S)
+    ("qi-logic" S S S S)
+    ("qi-let" S S S S)
+    ("qi-letrec" S S)
+    ("qi-cells" S S S)
+    ("qi-inits" S S S)
+    ("qi-prim" S S S)
+    ("qi-list" S S)
+    ("qi-concat" S S)
+    ("ic-ev" S S)
+    ("ic-body" S S)
+    ("ic-lookup" S S)
+    ("ic-var" S S)
+    ("ic-set" S D S)
+    ("ic-fn" S S S S)
+    ("ic-fn-va" S S S S)
+    ("ic-params" S S S)
+    ("ic-bind" S D S S)
+    ("ic-vals" S S S)
+    ("ic-vals*" S S S)
+    ("ic-call" D S S S)
+    ("ic-call*" D S S S)))
 
 (define (ic-ev e env) (qi-ev e env))
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
@@ -47,18 +91,16 @@
           ((and (= (kind h) "string") (get QI-PRIMS h) (not (ic-lookup env h))) (qi-prim h e env))
           (else (ic-call (qi-ev h env) e 2 env)))))
 
-(define (qi-tags names)
-  (let ((t (table)) (i 1))
-    (while (<= i (len names))
-      (put! t (get names i) #t)
-      (set! i (+ i 1)))
-    t))
+(define (qi-tags-loop names i tags)
+  (if (> i (len names)) tags
+      (qi-tags-loop names (+ i 1) (assoc tags (get names i) #t))))
+(define (qi-tags names) (qi-tags-loop names 1 (table)))
 
 (define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
                               "return" "break" "for" "send" "call*" "return*" "list*" "let-values"
                               "set-values!" "forin" "letrec*")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
-                            "not" "len" "get" "put!" ".." "list" "table")))
+                            "not" "len" "get" "put!" ".." "list" "table" "int+" "int-" "int*" "float/")))
 
 (define QI-RETURNS (qi-tags '("return" "return*")))
 (define QI-BREAK (qi-tags '("break")))
@@ -211,10 +253,10 @@
   (let ((n (- (len e) 1)))
     (cond ((= op "list") (qi-list e env))
           ((= op "table") (table))
-          ((= op "put!") (put! (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
+          ((= op "put!") (put! (ic-ev (get e 2) env) (ic-ev (get e 3) env) (ic-ev (get e 4) env)))
           ((= op "..") (qi-concat e env))
-          ((= n 1) (ic-prim1 op (ic-arg e 2 1 env)))
-          (else (ic-prim2 op (ic-arg e 2 1 env) (ic-arg e 2 2 env))))))
+          ((= n 1) (ic-prim1 op (ic-ev (get e 2) env)))
+          (else (ic-prim2 op (ic-ev (get e 2) env) (ic-ev (get e 3) env))))))
 
 (define (qi-list e env) (call* list%of (ic-vals e 2 env)))
 

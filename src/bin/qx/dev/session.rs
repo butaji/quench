@@ -62,6 +62,12 @@ impl Session {
         boot::compile(&mut self.vm, self.qc, src, name)
     }
 
+    /// Check each constituent module under its own source path before concatenation.
+    pub fn compile_sources(&mut self, paths: &[&str], name: &str) -> Result<Proto, String> {
+        let src = ql::qc::algebra::sources(paths)?;
+        boot::compile(&mut self.vm, self.qc, src.as_bytes(), name)
+    }
+
     pub fn compile_lua(&mut self, src: &[u8], name: &str) -> Result<Proto, String> {
         load::compile(&mut self.vm, src, name).map_err(|e| shown(&mut self.vm, e))
     }

@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-scope.qc: Function, register, jump, local, upvalue, and hoisting state for qc/js-compile.qc.
 
 (define JC-GLOBAL -1)
@@ -75,19 +74,19 @@
     (put! jc-f JC-F-NVARS n)
     r))
 
+(define (jc-find-name entries name i stop step)
+  (cond ((= i stop) nil)
+        ((= (get (get entries i) 1) name) i)
+        (else (jc-find-name entries name (+ i step) stop step))))
+
 (define (jc-local-of f name)
-  (let ((vars (get f JC-F-VARS)) (i (get f JC-F-NVARS)) (hit nil))
-    (while (and (> i 0) (not hit))
-      (if (= (get (get vars i) 1) name) (set! hit (get vars i)))
-      (set! i (- i 1)))
-    hit))
+  (let ((vars (get f JC-F-VARS)))
+    (let ((i (jc-find-name vars name (get f JC-F-NVARS) 0 -1)))
+      (and i (get vars i)))))
 
 (define (jc-up-of f name)
-  (let ((ups (get f JC-F-UPNAMES)) (i 1) (n (get f JC-F-NUP)) (hit nil))
-    (while (and (<= i n) (not hit))
-      (if (= (get (get ups i) 1) name) (set! hit (- i 1)))
-      (set! i (+ i 1)))
-    hit))
+  (let ((i (jc-find-name (get f JC-F-UPNAMES) name 1 (+ (get f JC-F-NUP) 1) 1)))
+    (and i (- i 1))))
 
 (define (jc-add-up f name in-stack idx)
   (let ((n (get f JC-F-NUP)))
@@ -158,30 +157,14 @@
     (let ((pat (get d 2)))
       (when (= (kind pat) "string") (jc-declare-var pat is-top)))))
 
-(define (jc-hoist-stmts stmts is-top)
-  (each (s stmts) (jc-hoist-stmt s is-top)))
+(define (js-hoist-decl s env is-top)
+  (match s
+    ((VarDecl _ ds) (jc-hoist-decls ds is-top))
+    ((FuncDecl name) (when name (jc-declare-var name is-top))))
+  env)
 
-(define (jc-hoist-stmt s is-top)
-  (when s
-    (match s
-      ((VarDecl _ ds) (jc-hoist-decls ds is-top))
-      ((FuncDecl name) (when name (jc-declare-var name is-top)))
-      ((Block body) (jc-hoist-stmts body is-top))
-      ((If _ t f) (jc-hoist-stmt t is-top) (jc-hoist-stmt f is-top))
-      ((While _ body) (jc-hoist-stmt body is-top))
-      ((DoWhile _ body) (jc-hoist-stmt body is-top))
-      ((Labeled _ body) (jc-hoist-stmt body is-top))
-      ((For (VarDecl _ ds) _ _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((For _ _ _ body) (jc-hoist-stmt body is-top))
-      ((ForIn (VarDecl _ ds) _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((ForIn _ _ body) (jc-hoist-stmt body is-top))
-      ((ForOf (VarDecl _ ds) _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((ForOf _ _ body) (jc-hoist-stmt body is-top))
-      ((Switch _ cs) (each (c cs) (jc-hoist-stmts (get c 3) is-top)))
-      ((Try b _ c f)
-       (jc-hoist-stmts b is-top)
-       (when c (jc-hoist-stmts c is-top))
-       (when f (jc-hoist-stmts f is-top))))))
+(define (jc-hoist-stmts stmts is-top)
+  (js-hoist-stmts stmts 1 nil is-top))
 
 (define (jc-emit-hoisted-fns stmts)
   (each (s stmts)
@@ -194,13 +177,11 @@
            (jc-restore m)))))))
 
 (define (jc-uses-ident? node target)
-  (if (not (= (kind node) "table")) #f
-      (if (and (= (get node 1) "Ident") (= (get node 2) target)) #t
-          (let ((i 1) (n (len node)) (found #f))
-            (while (and (<= i n) (not found))
-              (if (jc-uses-ident? (get node i) target) (set! found #t))
-              (set! i (+ i 1)))
-            found))))
+  (and (= (kind node) "table")
+       (or (and (= (get node 1) "Ident") (= (get node 2) target))
+           (let loop ((i 1))
+             (and (<= i (len node))
+                  (or (jc-uses-ident? (get node i) target) (loop (+ i 1))))))))
 
 (define (jc-param-name p)
   (if (= (kind p) "string") p (if (and p (= (get p 1) "DefaultPat") (= (kind (get p 2)) "string")) (get p 2) "")))

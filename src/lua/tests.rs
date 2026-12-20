@@ -1,16 +1,24 @@
-use super::sexp;
-use crate::block::{Blocks, Head, Ref};
+use crate::value::Value;
+use crate::vm::Vm;
 
-fn parse(src: &[u8], chunk: &str) -> Result<(Blocks, Ref), String> {
-    let mut b = Blocks::default();
-    let r = super::parse(&mut b, src, chunk)?;
-    Ok((b, r))
+/// The chunk's tree as a VM value, and the VM it lives in.
+fn tree(src: &[u8], chunk: &str) -> Result<(Vm, Value), String> {
+    let mut vm = super::load::startup(crate::qc::native::GEN_TEXT)?;
+    let t = super::load::source(&mut vm, src, chunk)?;
+    Ok((vm, t))
+}
+
+/// The tree's sexp (the Blocks form, without lines), with the chunk's name and facts.
+fn parse(src: &[u8], chunk: &str) -> Result<String, String> {
+    let (mut vm, t) = tree(src, chunk)?;
+    let mut out = String::new();
+    sexp_value(&mut vm, t, &mut out);
+    Ok(out)
 }
 
 /// The tree of a chunk, without its name (`"c"`) and the facts the parser found after it.
 fn chunk(src: &str) -> String {
-    let (b, r) = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
-    let s = sexp(&b, r);
+    let s = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
     s.rfind(" \"c\" ").map_or_else(|| s.clone(), |i| format!("{})", &s[..i]))
 }
 
@@ -190,11 +198,12 @@ fn tables_and_suffixes() {
 
 #[test]
 fn lines() {
-    let (b, chunk) = parse(b"\n\nx = 1\n", "c").unwrap();
-    let block = b.kids(chunk.payload())[1];
-    let assign = b.kids(block.payload())[1].payload();
-    assert_eq!(b.head(assign), Some(Ref::head(Head::Assign)));
-    assert_eq!(b.kids(assign)[0].int(), 3);
+    let (mut vm, chunk) = tree(b"\n\nx = 1\n", "c").unwrap();
+    let block = vm.get(chunk, Value::int(3));
+    let assign = vm.get(block, Value::int(3));
+    let tag = vm.get(assign, Value::int(1));
+    assert_eq!(vm.str_bytes(tag), Some(&b"assign"[..]));
+    assert_eq!(vm.get(assign, Value::int(2)).as_int(), 3);
 }
 
 /// Each message as lua5.4 prints it for the same source.
@@ -266,8 +275,40 @@ fn deep_nesting_is_an_error() {
 /// whether it has a goto.
 #[test]
 fn chunk_facts() {
-    let (b, r) = parse(b"x, t.k = 1, 2 local y = 3 y = 4 function f() z = 5 end function t.m() end", "c").unwrap();
-    assert!(sexp(&b, r).ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f (list \"y\"))"), "{}", sexp(&b, r));
-    let (b, r) = parse(b"goto l ::l::", "c").unwrap();
-    assert!(sexp(&b, r).ends_with(" \"c\" (list) #t (list))"), "{}", sexp(&b, r));
+    let s = parse(b"x, t.k = 1, 2 local y = 3 y = 4 function f() z = 5 end function t.m() end", "c").unwrap();
+    assert!(s.ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f (list \"y\"))"), "{s}");
+    let s = parse(b"goto l ::l::", "c").unwrap();
+    assert!(s.ends_with(" \"c\" (list) #t (list))"), "{s}");
+}
+
+/// The tree value as its sexp (the Blocks form, without lines), for comparison.
+fn sexp_value(vm: &mut crate::vm::Vm, v: crate::value::Value, out: &mut String) {
+    use crate::value::TAG_TABLE;
+    if v.is(TAG_TABLE) {
+        let mut hi = vm.raw_len(v).unwrap_or(0);
+        while !vm.get(v, Value::int(hi as i64 + 1)).is_nil() || !vm.get(v, Value::int(hi as i64 + 2)).is_nil() {
+            hi += 1;
+        }
+        out.push('(');
+        let tag = vm.get(v, Value::int(1));
+        out.push_str(&String::from_utf8_lossy(vm.str_bytes(tag).unwrap_or_default()));
+        for i in 3..=hi {
+            out.push(' ');
+            let k = vm.get(v, Value::int(i as i64));
+            sexp_value(vm, k, out);
+        }
+        out.push(')');
+    } else if v.is_nil() {
+        out.push_str("nil");
+    } else if let Some(b) = vm.str_bytes(v) {
+        crate::block::write::write_str(b, out);
+    } else if v == Value::bool(true) || v == Value::bool(false) {
+        out.push_str(if v == Value::bool(true) { "#t" } else { "#f" });
+    } else {
+        match crate::vm::Vm::number(v) {
+            Some(crate::vm::N::F(f)) => out.push_str(&format!("{f:?}")),
+            Some(crate::vm::N::I(i)) => out.push_str(&i.to_string()),
+            None => out.push('?'),
+        }
+    }
 }

@@ -14,12 +14,12 @@ use super::laws::report_matching;
 use super::quench::{bootstrap, build, out_path};
 use super::session::{GEN_PATH, root};
 use ql::qc::native::STDLIB_PATHS;
+use ql::qc::mix::lua_tests::CORPUS_DIR;
 
 /// The trees watched under the crate root, and the extensions of their sources.
 const TREES: &[&str] = &["qc", "src", "qc-macro/src", "qx/src", "tests"];
 const EXTENSIONS: &[&str] = &["qc", "rs", "lua", "expected"];
-/// Where the Lua programs whose output is a law live, and those laws' name prefix.
-const PROGRAMS: &str = "tests/lua/";
+/// Prefix for Lua program laws.
 const PROGRAM_LAWS: &str = "lua/";
 /// How often the sources' modification times are read.
 const POLL: Duration = Duration::from_millis(100);
@@ -81,10 +81,69 @@ fn snapshot() -> Snapshot {
 
 /// The sources that differ between two snapshots, relative to the crate root.
 fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
-    let differs = |(p, t): &(PathBuf, SystemTime)| !old.iter().any(|(q, u)| q == p && u == t);
-    let removed = old.iter().filter(|(p, _)| !new.iter().any(|(q, _)| q == p));
-    let rel = |p: &PathBuf| p.strip_prefix(root()).unwrap_or(p).to_string_lossy().into_owned();
-    new.iter().filter(|e| differs(e)).chain(removed).map(|(p, _)| rel(p)).collect()
+    let base = root();
+    let rel = |p: &PathBuf| p.strip_prefix(base).unwrap_or(p).to_string_lossy().into_owned();
+    let (mut changes, mut removed) = (Vec::new(), Vec::new());
+    let mut previous = old.iter().peekable();
+    for (path, modified) in new {
+        while let Some((gone, _)) = previous.next_if(|(p, _)| p < path) {
+            removed.push(rel(gone));
+        }
+        let prior = previous.next_if(|(p, _)| p == path);
+        if prior.is_none_or(|(_, time)| time != modified) {
+            changes.push(rel(path));
+        }
+    }
+    changes.extend(removed);
+    changes.extend(previous.map(|(path, _)| rel(path)));
+    changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Snapshot, changed};
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    fn snapshot(entries: &[(&str, u64)]) -> Snapshot {
+        entries
+            .iter()
+            .map(|(path, seconds)| {
+                (PathBuf::from(path), SystemTime::UNIX_EPOCH + Duration::from_secs(*seconds))
+            })
+            .collect()
+    }
+
+    fn paths(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    #[test]
+    fn snapshot_diff_preserves_add_modify_remove_order() {
+        let old = snapshot(&[("a.lua", 1), ("b.lua", 2), ("d.lua", 4)]);
+        let new = snapshot(&[("a.lua", 1), ("b.lua", 3), ("c.lua", 3)]);
+        assert_eq!(changed(&old, &new), paths(&["b.lua", "c.lua", "d.lua"]));
+    }
+
+    #[test]
+    fn identical_snapshots_have_no_changes() {
+        let files = snapshot(&[("a.lua", 1), ("b.lua", 2)]);
+        assert!(changed(&files, &files).is_empty());
+    }
+
+    #[test]
+    fn empty_snapshots_report_all_additions_then_removals() {
+        let files = snapshot(&[("a.lua", 1), ("b.lua", 2)]);
+        assert_eq!(changed(&Snapshot::new(), &files), paths(&["a.lua", "b.lua"]));
+        assert_eq!(changed(&files, &Snapshot::new()), paths(&["a.lua", "b.lua"]));
+    }
+
+    #[test]
+    fn interleaved_removals_follow_additions_and_modifications() {
+        let old = snapshot(&[("a.lua", 1), ("c.lua", 3), ("e.lua", 5), ("g.lua", 7)]);
+        let new = snapshot(&[("b.lua", 2), ("c.lua", 4), ("d.lua", 4), ("f.lua", 6)]);
+        assert_eq!(changed(&old, &new), paths(&["b.lua", "c.lua", "d.lua", "f.lua", "a.lua", "e.lua", "g.lua"]));
+    }
 }
 
 /// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the generated Lua compiler's and
@@ -98,7 +157,7 @@ fn compiled_in() -> Vec<String> {
 
 fn need(path: &str, compiled_in: &[String]) -> Need {
     match () {
-        _ if path.starts_with(PROGRAMS) => Need::Nothing,
+        _ if path.starts_with(CORPUS_DIR) => Need::Nothing,
         _ if path.ends_with(".rs") || compiled_in.iter().any(|d| d == path) => Need::Rustc,
         _ => Need::Image,
     }
@@ -106,7 +165,7 @@ fn need(path: &str, compiled_in: &[String]) -> Need {
 
 /// The law names (a prefix ending in `/`, or a whole name) a change affects.
 fn affected(path: &str) -> Vec<String> {
-    if let Some(program) = path.strip_prefix(PROGRAMS) {
+    if let Some(program) = path.strip_prefix(CORPUS_DIR) {
         let stem = Path::new(program).file_stem().unwrap_or_default().to_string_lossy();
         return vec![format!("{PROGRAM_LAWS}{stem}")];
     }

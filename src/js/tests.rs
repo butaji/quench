@@ -3,11 +3,79 @@
 //! `jones/js_first_projection` (src/qc/mix/jones.rs).
 
 use crate::qc::mix::jones::{eval_direct, js_vm, val_str};
+use crate::value::Value;
 
 #[test]
 fn es_rt_is_pure() {
     // Reading a source checks it pure (`purity::check`).
     super::sources().expect("the JS runtime is pure QuenchCode");
+}
+
+/// The declared pure operations of the runtime (qc/mix-fold.qc: ES-PURE-FNS and ES-PURE-OPS), which mix
+/// folds at specialization time: on scalar operands each one returns, returns the same value again,
+/// and throws on none of them. A throw would move a run-time error to specialization time, and a
+/// second, different result would make the fold wrong.
+#[test]
+fn es_pure_ops_are_pure_on_scalars() {
+    use crate::qc::mix::call;
+    fn names(vm: &mut crate::vm::Vm, global: &str) -> Vec<String> {
+        let t = vm.get_global(global);
+        let mut out = Vec::new();
+        let mut i = 1;
+        loop {
+            let v = vm.get(t, Value::int(i));
+            let Some(bytes) = vm.str_bytes(v) else { break };
+            out.push(String::from_utf8_lossy(bytes).into_owned());
+            i += 1;
+        }
+        out
+    }
+    let mut vm = js_vm();
+    let fns = names(&mut vm, "ES-PURE-FNS");
+    let ops = names(&mut vm, "ES-PURE-OPS");
+    assert!(fns.len() >= 14 && ops.len() >= 18, "the declared pure sets are read: {fns:?} {ops:?}");
+    // The lookup tables must cover every declared operation.
+    for (global, declared) in [("PURE-FNS", &fns), ("PURE-OPS", &ops)] {
+        let t = vm.get_global(global);
+        for name in declared {
+            let k = vm.string(name.as_bytes());
+            assert!(vm.get(t, k) != Value::NIL, "mix-fold's {global} lacks the declared pure `{name}`");
+        }
+    }
+    let mut samples = vec![Value::int(0), Value::int(3), Value::int(-7), Value::float(0.0), Value::float(-0.0), Value::float(2.5), Value::float(f64::NAN), Value::float(f64::INFINITY), Value::TRUE, Value::FALSE];
+    for s in ["", "a", "12"] {
+        samples.push(vm.string(s.as_bytes()));
+    }
+    for name in &fns {
+        let arity = if name == "es-typeof" { 1 } else if name == "es-binop" { 3 } else { 2 };
+        let mut argsets: Vec<Vec<Value>> = Vec::new();
+        if name == "es-binop" {
+            for op in &ops {
+                let o = vm.string(op.as_bytes());
+                for &a in &samples {
+                    for &b in &samples {
+                        argsets.push(vec![o, a, b]);
+                    }
+                }
+            }
+        } else {
+            for &a in &samples {
+                if arity == 1 {
+                    argsets.push(vec![a]);
+                }
+                for &b in &samples {
+                    if arity == 2 {
+                        argsets.push(vec![a, b]);
+                    }
+                }
+            }
+        }
+        for args in argsets {
+            let first = call(&mut vm, name, &args).unwrap_or_else(|e| panic!("{name} throws on scalars: {}", e.lines().next().unwrap_or("")));
+            let second = call(&mut vm, name, &args).expect("a second call");
+            assert_eq!(val_str(&mut vm, first), val_str(&mut vm, second), "{name} is not deterministic");
+        }
+    }
 }
 
 #[test]
@@ -23,8 +91,14 @@ fn parse_and_early_errors() {
 
 #[test]
 fn direct_core_semantics() {
-    let mut vm = js_vm();
     let cases = [
+        ("{ let answer = first(); function first(){return second()} function second(){return 42} answer; }", "42"),
+        ("function* a(){for(let x of [2,4]){yield x; yield x+1;}} [...a()].join(',');", "2,3,4,5"),
+        ("function* b(){return yield* [1,2];} let t=b();t.next().value+','+t.next().value+','+t.next().done;", "1,2,true"),
+        ("function f(x){ { let x=9;x=4; } return arguments[0]; } f(3);", "3"),
+        ("function* g(){yield* [1,2]; yield 3;} [...g()].join(',');", "1,2,3"),
+        ("function* g(n) { let x = n + 1; yield x; return x + 1; } let it = g(4); it.next().value + it.next().value;", "11"),
+        ("function* g() { yield 1; } let it = g(); it.return(42).value;", "42"),
         ("1 + 2 * 3;", "7"),
         ("\"1\" + 2;", "12"),
         ("true + 1;", "2"),
@@ -34,6 +108,8 @@ fn direct_core_semantics() {
         ("typeof undefined;", "undefined"),
         ("let x = 10; { let x = 20; x; } x;", "10"),
         ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15"),
+        ("let f; let a = []; for (let i = 0, g = () => i; i < 3; ++i) { f = g; a.push(() => i); } f() + ':' + a[0]() + a[1]() + a[2]();", "0:012"),
+        ("let u = []; for (let i = 0; i < 2; u.push(() => i), ++i) { continue; } u[0]() + ':' + u[1]();", "1:2"),
         ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4"),
         ("let a = null ?? 42; let b = false || 7; let d = true && 9; a + b + d;", "58"),
         ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
@@ -47,9 +123,49 @@ fn direct_core_semantics() {
         ("new Date(2020, 0, 15).toISOString();", "2020-01-15T00:00:00.000Z"),
     ];
     for (src, expected) in cases {
+        let mut vm = js_vm();
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         let got = val_str(&mut vm, v);
         assert_eq!(got, expected, "direct eval of `{src}`");
+    }
+}
+
+#[test]
+fn generator_resume_and_for_of_finally_cleanup() {
+    let cases = [
+        (
+            "function* g(){try { yield 3; } finally { yield 4; }} let q=g(); q.next().value+','+q.return(42).value+','+q.next().value;",
+            "3,4,42",
+        ),
+        (
+            "function* g() { let a = yield 1; const b = yield a; return a + b; } let it = g(); it.next(); it.next(10).value + ':' + it.next(2).value;",
+            "10:12",
+        ),
+        (
+            "function* g() { for (const x of [2, 4]) { yield x + 1; } } let a = g(), b = g(); a.next().value + ':' + b.next().value + ':' + a.next().value + ':' + a.next().done;",
+            "3:3:5:true",
+        ),
+        (
+            "function* g() { try { yield 1; throw 7; } catch (e) { yield e; } finally { yield 9; } } let it = g(); it.next(); it.next().value + ':' + it.next().value + ':' + it.next().done;",
+            "7:9:true",
+        ),
+        (
+            "function* g() { yield 1; yield 2; return 3; } let it = g(); let x = it.next(); let y = it.next(); let z = it.next(); let end = it.next(); x.value + ':' + x.done + ':' + y.value + ':' + y.done + ':' + z.value + ':' + z.done + ':' + end.value + ':' + end.done;",
+            "1:false:2:false:3:true:undefined:true",
+        ),
+        (
+            "let closed = 0; function* g() { try { yield 3; yield 4; } finally { closed++; } } let sum = 0; for (const x of g()) { sum += x; break; } sum + ':' + closed;",
+            "3:1",
+        ),
+        (
+            "let closed = 0; function* g() { try { yield 5; yield 6; } finally { closed += 10; } } try { for (const x of g()) { throw x; } } catch (e) { closed += e; } closed;",
+            "15",
+        ),
+    ];
+    for (src, expected) in cases {
+        let mut vm = js_vm();
+        let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
+        assert_eq!(val_str(&mut vm, v), expected, "direct generator eval of `{src}`");
     }
 }
 
@@ -83,7 +199,7 @@ fn global_object_semantics() {
 #[test]
 fn futamura_p2_p3_compiler_matches_direct() {
     use crate::qc::boot;
-    use crate::qc::mix::{compile_residual, project, shown, text};
+    use crate::qc::mix::{project, text};
     use crate::qc::mix::project::JS_INTERP;
     use crate::value::Value;
     crate::on_big_stack(|| {
@@ -104,13 +220,41 @@ fn futamura_p2_p3_compiler_matches_direct() {
                 let ds = val_str(vm, d);
                 let residual = project::generate(vm, r, compile, ast, "js").expect("jsc generate");
                 let shown_text = text(vm, residual);
-                let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
-                let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-                let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+                let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+                let res = boot::run(vm, proto).unwrap_or_else(|e| panic!("{}\n{shown_text}", e));
                 let cs = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
                 assert_eq!(ds, expected, "direct mismatch on `{src}`");
                 assert_eq!(cs, ds, "P2/P3 compiler mismatch on `{src}`");
             }
         });
     });
+}
+
+#[test]
+fn direct_compiler_runs_in_its_own_realm() {
+    let mut vm = super::fast_vm().unwrap();
+    let ast = super::source(&mut vm, "var answer = 6 * 7;", "realm.js").unwrap();
+    let proto = super::compile_fast(&mut vm, ast).unwrap();
+    let entry = vm.load(Box::new(proto));
+    let global = vm.globals();
+    vm.call(entry, &[global]).unwrap();
+    assert_eq!(vm.get_global("answer"), Value::int(42));
+}
+
+#[test]
+fn imported_namespace_shares_hoisted_cells() {
+    use crate::qc::mix::load_source;
+    let mut vm = js_vm();
+    let dep = super::source_with_mode(&mut vm,
+        "export let x = 1; export function inc(){ x++; } export default function read(){ return x; }",
+        "dep.mjs", true).unwrap();
+    vm.set_global("test-module-ast", dep);
+    load_source(&mut vm, "(define (js-mod-load-ast spec base) (return spec test-module-ast))", "test-loader").unwrap();
+    let main = super::source_with_mode(&mut vm,
+        "import * as ns from 'dep.mjs'; let a = ns.x; ns.inc(); a + ':' + ns.x + ':' + ns.default();",
+        "main.mjs", true).unwrap();
+    vm.root_forever(main);
+    let path = vm.string(b"main.mjs");
+    let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
+    assert_eq!(val_str(&mut vm, value), "1:2:2");
 }

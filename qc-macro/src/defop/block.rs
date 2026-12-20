@@ -13,7 +13,7 @@
 use proc_macro::Literal;
 
 use super::leaf::{atom, field, handler_name, leaf, next_cell, path, temp, temps};
-use super::{Kind, Program};
+use super::{Kind, Program, decode};
 use crate::block::Ref;
 use crate::emit::R;
 use crate::tokens::{T, t};
@@ -43,11 +43,6 @@ pub struct Printer<'p> {
 
 fn status(s: &str) -> T {
     t().path(&["Status", s])
-}
-
-/// The payload of a coded call's code `c` and slot `o`, decoded as `ty`.
-fn decode(o: &T, ty: T) -> T {
-    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
 }
 
 /// The payload type of the prim `name` at a use of `kind`: its row's result, the payload of an `opt`.
@@ -295,13 +290,7 @@ impl<'p> Printer<'p> {
 
     /// The hoisted operands' statements and their expressions.
     fn operands(&mut self, args: &[Ref]) -> R<(T, Vec<T>)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
-        Ok((pre, exprs))
+        super::leaf::operands(args, |a| self.operand(a))
     }
 
     /// An operand: a leaf, or a nested value prim bound to a fresh local first.

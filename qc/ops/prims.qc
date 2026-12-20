@@ -218,9 +218,10 @@
     (if (both-int x y) (int-arith op x y)
         (if (and (is-float x) (is-float y)) (float-arith op (f64 x) (f64 y)) (none)))))
 (defprim arith-float opt (prim::arith_float arith value value opt-value) 8 (fn (op x k) (if (is-number x) (float-arith op (number x) (f64 k)) (none))))
-; The typed forms: the residual's operands are known numbers of one kind, so no float branch (arith-int)
-; or no kind test (arith-num). Their misses take the exact runtime, as arith's do.
-(defprim arith-int opt (prim::arith_int arith value value opt-value) 9 (fn (op x y) (int-arith op x y)))
+; An integer fact includes boxed i64s. Only inline integers carry the payload
+; int-arith reads. A representation miss takes the exact runtime, as arith's does.
+(defprim arith-int opt (prim::arith_int arith value value opt-value) 9
+  (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
 (defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
@@ -231,7 +232,7 @@
         (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
                 (ne (is-table x) (is-table y)))
             (some 0) (none)))))
-; Primitive equality (arith.rs raw_eq): equal words are equal unless a NaN; unequal words are
+; Primitive equality (rawequal, `prim::raw_eq`): equal words are equal unless a NaN; unequal words are
 ; equal only as numbers (number, eq_num): an int or a BigInt (its i64 on the heap), a float exact
 ; to an integer when it is integral within the i64 range (float_to_int).
 (defword (numeric? x) (or (is-number x) (is-tag x crate::value::TAG_BIGINT)))
@@ -377,11 +378,14 @@
     (if (is-table v)
         (if (eq (table-meta (address v)) 0) (some (box-int (table-arr-len (address v)))) (none))
         (none))))
-(defprim new-table val Vm::new_table 40)
+(defprim new-table val (Vm::new_table vm usize usize value) 40)
 (defprim js-alloc try (Vm::js_alloc value value value) 40)
-(defprim set-list act Vm::set_list 12)
+(defprim set-list act (Vm::set_list vm slot usize usize usize unit) 12)
 
 ; Frame data: upvalues, closures, varargs.
+; Last argument of a fixed-arity call, b includes the callee.
+(defprim last-arg act (prim::last_arg slot usize usize value unit) 4
+  (fn (base a b v) (store (reg base a (isub b 1)) v)))
 (defprim nil-fill act (prim::nil_fill slot usize usize unit) 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
 ; ---- upvalues: the running closure sits just below the frame's base (vm/frame.rs), its upvalue
 ; pointers just after its header (heap/func.rs) ----
@@ -410,7 +414,7 @@
 (defword (store-upval base n v) (store (upval-var base n) v))
 (defprim upval-get val (prim::upval_get slot usize value) 5 (fn (base n) (load (upval-var base n))))
 (defprim upval-set act (prim::upval_set slot usize value unit) 5 (fn (base n v) (store-upval base n v)))
-(defprim closure val Vm::make_closure 60)
+(defprim closure val (Vm::make_closure vm slot usize value) 60)
 ; The variable arguments into R[a]...: c - 1 of them, or all (c = 0, setting `mtop`), from the frame
 ; below the closure: the copy's source lies under the base, its destination at or above it, so a
 ; forward copy is exact. A destination past the stack's end is the runtime's stack overflow: the guard is false there.
@@ -488,10 +492,11 @@
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
 (defprim native-sqrt opt (prim::native_sqrt value value usize i64 opt-value) 6
   (fn (f x nargs want)
-    (if (is-tag f crate::value::TAG_FUNC)
-        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
-            (if (and (and (eq nargs 1) (eq want 1)) (is-number x))
-                (some (box-float (fsqrt (number x))))
+    ; Arity and wanted results are constants for fixed calls. Reject them before reading f.
+    (if (and (eq nargs 1) (eq want 1))
+        (if (is-tag f crate::value::TAG_FUNC)
+            (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
+                (if (is-number x) (some (box-float (fsqrt (number x)))) (none))
                 (none))
             (none))
         (none))))
@@ -584,7 +589,7 @@
                      (store (reg base a (loop-control)) (select (flag go) (box-float i) (load (reg base a (loop-control)))))
                      (some go))))))
         (none))))
-(defprim for-step-rt val Vm::for_step 20)
+(defprim for-step-rt val (Vm::for_step vm slot usize word) 20)
 ; The float prep fast path (prim/loops.rs for_prep): a number init, step and limit, not both
 ; integers, a step that is not zero. The loop's registers are the floats; whether it runs.
 (defprim for-prep opt (prim::for_prep_float slot usize opt-bool) 40
@@ -622,7 +627,7 @@
   (fn (vm)
     (ugt (load (iadd (vm-heap vm) (iadd (offset-of crate::heap::Heap arena) (offset-of crate::heap::arena::Arena bytes))))
          (load (iadd (vm-heap vm) (offset-of crate::heap::Heap threshold))))))
-(defprim collect sync Vm::collect 4)
+(defprim collect sync (Vm::collect vm unit) 4)
 
 ; A conditional jump: to the cell's target when COND differs from the cell's flag c.
 ; A point where the collector may run: it runs when it is due.

@@ -2,7 +2,7 @@
 //! by themselves: a collection runs only inside `call` (and the calls natives make), so a value held
 //! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
-use super::arith::{self, N, Order};
+use super::arith::{self, N};
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
@@ -120,7 +120,13 @@ impl Vm {
     /// The entry after key `k` of table `t` (`next`); Err for a key not in the table.
     pub fn next(&mut self, t: Value, k: Value) -> Result<Option<(Value, Value)>, Value> {
         let k = self.norm_key(k).unwrap_or(Value::NIL);
-        // SAFETY: callers pass a table.
+        if let Some(id) = t.record_id() {
+            return self.record_next(id, k).map_err(|NotAKey| self.error_at("invalid key to 'next'"));
+        }
+        if !t.is(TAG_TABLE) {
+            return Err(self.error_at("table expected by 'next'"));
+        }
+        // SAFETY: the tag check above excludes Blocks and other non-table values.
         match unsafe { (*t.as_ptr::<Table>()).next(k) } {
             Ok(e) => Ok(e),
             Err(NotAKey) => Err(self.error_at("invalid key to 'next'")),
@@ -132,8 +138,9 @@ impl Vm {
     }
     /// Sets table `t`'s metatable (`m` a table or nil).
     pub fn set_metatable(&mut self, t: Value, m: Value) {
-        // SAFETY: callers pass a table, and a table or nil.
-        unsafe { (*t.as_ptr::<Table>()).set_meta(if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
+        assert!(t.is(TAG_TABLE) && (m.is_nil() || m.is(TAG_TABLE)), "invalid metatable operands");
+        // SAFETY: t is a table and m is a table or nil.
+        unsafe { (*t.as_ptr::<Table>()).set_meta(&mut self.heap.shapes, if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
     }
     /// The metatable of every string (the string library sets it).
     pub fn set_string_metatable(&mut self, m: Value) {
@@ -246,19 +253,7 @@ impl Vm {
         arith::to_number(v)
     }
     pub fn raw_equal(a: Value, b: Value) -> bool {
-        arith::raw_eq(a, b)
-    }
-    pub fn arith_value(&mut self, op: arith::Arith, a: Value, b: Value) -> Result<Value, Value> {
-        self.arith_typed(op, a, b).map_err(|()| self.err)
-    }
-    pub fn equal_value(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.equal_typed(a, b).map_err(|()| self.err)
-    }
-    pub fn less_than(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order_typed(Order::Lt, a, b).map_err(|()| self.err)
-    }
-    pub fn less_equal(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order_typed(Order::Le, a, b).map_err(|()| self.err)
+        super::prim::raw_eq(a, b)
     }
     pub fn concat_values(&mut self, vs: &[Value]) -> Result<Value, Value> {
         self.concat(vs).map_err(|()| self.err)

@@ -9,6 +9,7 @@ use crate::clif::live::may_point;
 use crate::clif::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
+use crate::vm::wire::{Callee, Return, ERR};
 
 /// A block a dispatch to a choice fills after its branch: a branch on a choice's condition, or the
 /// tail call to a continuation that is no region cell.
@@ -38,9 +39,16 @@ pub struct Ret {
     pub coded: Option<(Value, Value)>,
 }
 
-/// The result codes of a coded shim (`vm/wire.rs`).
-pub const SOME: i64 = 1;
-pub const ERR: i64 = 2;
+impl Callee {
+    fn signature(self) -> cranelift_codegen::ir::Signature {
+        let mut sig = cranelift_codegen::ir::Signature::new(cranelift_codegen::isa::CallConv::PreserveNone);
+        sig.params = vec![AbiParam::new(types::I64); self.nargs + usize::from(self.result == Return::Coded)];
+        if self.result != Return::Effect {
+            sig.returns.push(AbiParam::new(types::I64));
+        }
+        sig
+    }
+}
 
 impl Cx<'_, '_> {
     /// A prim's kind and its shim's name.
@@ -64,14 +72,25 @@ impl Cx<'_, '_> {
         Ok(self.call(&name, &items[2..])?.word)
     }
 
-    /// `name(args...)` at its address; a coded result's payload is read from the slot the call
-    /// passes last.
     pub fn call(&mut self, name: &str, args: &[Ref]) -> R<Ret> {
-        let coded = self.host.callee(name).ok_or_else(|| format!("{}: prim {name} is not callable", self.op))?.coded;
+        self.emit_call(name, args)?.ok_or_else(|| format!("{}: effect {name} used as a value", self.op))
+    }
+
+    fn shim(&self, name: &str, inputs: usize) -> R<Callee> {
+        let callee = self.host.callee(name).ok_or_else(|| format!("{}: prim {name} is not callable", self.op))?;
+        if callee.nargs != inputs {
+            return Err(format!("{}: prim {name} expects {} inputs, got {inputs}", self.op, callee.nargs));
+        }
+        Ok(*callee)
+    }
+
+    fn emit_call(&mut self, name: &str, args: &[Ref]) -> R<Option<Ret>> {
+        let callee = self.shim(name, args.len())?;
+        let coded = callee.result == Return::Coded;
         self.restart()?;
         if self.path.dead {
             let zero = self.iconst(0);
-            return Ok(Ret { word: zero, coded: coded.then_some((zero, zero)) });
+            return Ok((callee.result != Return::Effect).then_some(Ret { word: zero, coded: coded.then_some((zero, zero)) }));
         }
         self.path.wrote = true;
         // A call writes registers and tables only through a pointer it is given (the frame, a
@@ -109,14 +128,14 @@ impl Cx<'_, '_> {
                 }
             }
         }
-        let fref = self.callee_ref(name, vals.len())?;
+        let fref = self.callee_ref(callee)?;
         let call = self.b.ins().call(fref, &vals);
-        let word = self.b.inst_results(call)[0];
+        let Some(&word) = self.b.inst_results(call).first() else { return Ok(None) };
         let coded = coded.then(|| {
             let slot = self.slot_addr();
             (self.load(slot, 0), self.load(slot, SLOT_W1))
         });
-        Ok(Ret { word, coded })
+        Ok(Some(Ret { word, coded }))
     }
 
     /// Branches on `word == code`: to `then` when it holds.
@@ -136,7 +155,7 @@ impl Cx<'_, '_> {
     pub fn check_err(&mut self, code: Value) {
         let (fail, go) = (self.b.create_block(), self.b.create_block());
         self.b.set_cold_block(fail);
-        self.branch_eq(code, ERR, fail, go);
+        self.branch_eq(code, ERR as i64, fail, go);
         self.b.switch_to_block(fail);
         let frame = self.known.frame.clone();
         self.flush_exit();
@@ -166,7 +185,9 @@ impl Cx<'_, '_> {
             }
             Kind::Act | Kind::Sync => {
                 let saved = if kind == Kind::Sync && !saved { self.save_resume(); true } else { saved };
-                self.call(&name, args)?;
+                if self.emit_call(&name, args)?.is_some() {
+                    return Err(format!("{}: value prim {name} used as an effect", self.op));
+                }
                 Ok((false, saved))
             }
             Kind::Frame if name == "run" && self.region.is_some() => {
@@ -225,7 +246,11 @@ impl Cx<'_, '_> {
         self.b.ins().brif(low, deep, &[], call, &[]);
         // Past the floor: the prim runs the chain on the next stack segment.
         self.b.switch_to_block(deep);
-        let fref = self.callee_ref(run, 2)?;
+        let callee = self.shim(run, 1)?;
+        if callee.result != Return::Coded {
+            return Err(format!("{}: {run} must return a code", self.op));
+        }
+        let fref = self.callee_ref(callee)?;
         let slot = self.slot_addr();
         let r = self.b.ins().call(fref, &[self.vm, slot]);
         let code = self.b.inst_results(r)[0];
@@ -560,15 +585,12 @@ impl Cx<'_, '_> {
         self.fit_raw(&fix.raw, &fix.held);
     }
 
-    /// Direct `FuncRef` for the primitive `name` taking `n` words and returning one.
-    pub fn callee_ref(&mut self, name: &str, n: usize) -> R<cranelift_codegen::ir::FuncRef> {
+    fn callee_ref(&mut self, callee: Callee) -> R<cranelift_codegen::ir::FuncRef> {
+        let name = callee.name;
         if let Some(&f) = self.shim_refs.get(name) {
             return Ok(f);
         }
-        let mut sig = self.module.make_signature();
-        sig.call_conv = cranelift_codegen::isa::CallConv::PreserveNone;
-        sig.params = vec![AbiParam::new(types::I64); n];
-        sig.returns = vec![AbiParam::new(types::I64)];
+        let sig = callee.signature();
         let id = self.module.declare_shim(&format!("ql_prim_{name}"), &sig)?;
         let f = self.module.func_ref(id, self.b.func);
         self.shim_refs.insert(name.to_string(), f);
@@ -610,5 +632,22 @@ impl Cx<'_, '_> {
         let f = self.module.func_ref(id, self.b.func);
         self.b.ins().return_call(f, &[self.vm, self.pc, self.base]);
         Ok(())
+    }
+}
+
+#[test]
+fn primitive_signatures_match_rust_entries() {
+    let table = crate::vm::ops::callees::table();
+    for (name, inputs, outputs) in [
+        ("collect", 1, 0),
+        ("close-rt", 2, 0),
+        ("set-list", 5, 0),
+        ("str-get", 2, 1),
+        ("run", 2, 1), // VM and output slot
+    ] {
+        let sig = table.iter().find(|c| c.name == name).expect("callable primitive").signature();
+        assert_eq!(sig.call_conv, cranelift_codegen::isa::CallConv::PreserveNone);
+        assert_eq!(sig.params, vec![AbiParam::new(types::I64); inputs], "{name}");
+        assert_eq!(sig.returns, vec![AbiParam::new(types::I64); outputs], "{name}");
     }
 }

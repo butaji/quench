@@ -34,7 +34,7 @@ macro_rules! heads {
 }
 
 heads! {
-    // Lua statements and structure (see `lua::parse`).
+    // Lua statements and structure (see `src/lua/mod.rs` and qc/lua-grammar.qc).
     Chunk = "chunk", Block = "block", Local = "local", Attrib = "attrib", Assign = "assign",
     CallStat = "callstat", If = "if", While = "while", Repeat = "repeat", ForNum = "fornum",
     ForIn = "forin", Function = "function", LocalFunc = "localfunc", Return = "return",

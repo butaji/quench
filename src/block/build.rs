@@ -36,38 +36,56 @@ impl Blocks {
     }
     /// The node of the items pushed since `base`.
     pub fn close(&mut self, base: usize) -> Ref {
+        let start = self.items.len();
         self.items.extend_from_slice(&self.stack[base..]);
         self.stack.truncate(base);
-        self.finish()
+        self.finish(start)
     }
     /// The node `head` over the children pushed since `base`.
     #[inline]
     pub fn node(&mut self, head: Ref, base: usize) -> Ref {
+        let start = self.items.len();
         self.items.push(head);
-        self.close(base)
+        self.items.extend_from_slice(&self.stack[base..]);
+        self.stack.truncate(base);
+        self.finish(start)
     }
     /// The node of `items`.
     pub fn node_of(&mut self, items: &[Ref]) -> Ref {
+        let start = self.items.len();
         self.items.extend_from_slice(items);
-        self.finish()
+        self.finish(start)
     }
-    fn finish(&mut self) -> Ref {
-        let n = self.spans.len() - 1;
-        self.spans.push(self.items.len() as u32);
-        Ref::of(Kind::Node, n as u32)
+    /// Appends `r` to node `n`'s items. A node that is not last in `items` is moved to the end
+    /// first (its old span is garbage until `truncate`).
+    pub fn grow(&mut self, n: u32, r: Ref) {
+        let (s, e) = self.ranges[n as usize];
+        let s = if e as usize == self.items.len() {
+            s
+        } else {
+            let at = self.items.len();
+            self.items.extend_from_within(s as usize..e as usize);
+            at as u32
+        };
+        self.items.push(r);
+        self.ranges[n as usize] = (s, self.items.len() as u32);
+    }
+    fn finish(&mut self, start: usize) -> Ref {
+        self.ranges.push((start as u32, self.items.len() as u32));
+        Ref::node(self.ranges.len() as u32 - 1)
     }
 
     /// The number of nodes in the store.
     pub fn nodes(&self) -> u32 {
-        (self.spans.len() - 1) as u32
+        self.ranges.len() as u32
     }
 
     pub fn mark(&self) -> Mark {
-        Mark { nodes: self.spans.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len() }
+        Mark { nodes: self.ranges.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len() }
     }
     /// Drops every node, wide atom and pending item made after `m`; symbols stay interned.
     pub fn truncate(&mut self, m: Mark) {
-        self.spans.truncate(m.nodes);
+        self.ranges.truncate(m.nodes);
         self.items.truncate(m.items);
         self.wide.truncate(m.wide);
         self.stack.truncate(m.stack);

@@ -149,10 +149,11 @@ impl Marker {
             }
         }
         for &d in t.watchers() {
-            if let Dep::Rebind { target, key, generic } = d {
+            if let Dep::Rebind { target, key, generic, slot } = d {
                 self.value(Value::ptr(TAG_TABLE, target));
                 self.value(Value::ptr(TAG_STR, key));
                 self.value(generic);
+                self.value(slot);
             }
         }
     }
@@ -198,7 +199,7 @@ impl Heap {
                     }
                     return true;
                 }
-                (*t).die();
+                (*t).die(&mut self.shapes);
                 Table::free(t, a);
                 false
             });

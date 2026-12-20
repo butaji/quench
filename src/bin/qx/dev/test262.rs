@@ -13,7 +13,7 @@ use ql::block::Blocks;
 use ql::js;
 use ql::qc::boot;
 use ql::qc::mix::project::{self, JS_INTERP};
-use ql::qc::mix::{compile_residual, shown, vm_with_mix};
+use ql::qc::mix::{shown, vm_with_mix};
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
@@ -742,9 +742,9 @@ fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str)
     if let Some(compile) = compiler {
         let compiled = vm.rooted(|vm, r| {
             let residual = project::generate(vm, r, compile, ast, "js")?;
-            let proto = compile_residual(vm, residual, name)?;
-            let main = boot::run(vm, proto)?[0];
-            Ok::<Value, String>(main)
+            let proto = boot::residual(vm, residual, name)?;
+            let main = vm.load(Box::new(proto));
+            Ok::<Value, String>(r.push(vm, main))
         });
         if let Ok(main) = compiled {
             vm.root_forever(main);
@@ -1017,7 +1017,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                             }
                         }
                         let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
-                        if done % 5000 == 0 || done == tests.len() {
+                        if done % 1000 == 0 || done == tests.len() {
                             eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                         }
                     }

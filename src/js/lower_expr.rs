@@ -198,6 +198,7 @@ impl Lower<'_> {
                             let comp = self.flag(computed);
                             let kind = self.tag(match p.kind {
                                 PropertyKind::Init if p.method => "method",
+                                PropertyKind::Init if p.shorthand => "shorthand",
                                 PropertyKind::Init => "init",
                                 PropertyKind::Get => "get",
                                 PropertyKind::Set => "set",
@@ -377,7 +378,7 @@ impl Lower<'_> {
                 for el in &arr.elements {
                     elems.push(match el {
                         Some(mp) => self.maybe_default_target(mp)?,
-                        None => Ref::NIL,
+                        None => Self::ELISION,
                     });
                 }
                 let rest = match &arr.rest {

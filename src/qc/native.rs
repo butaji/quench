@@ -13,6 +13,7 @@ macro_rules! source_text {
 #[repr(usize)]
 pub enum Program {
     LuaGen,
+    LuaParse,
     Stdlib,
     Forms,
     Values,
@@ -77,6 +78,24 @@ pub mod luagen {
     super::lua_gen_source!(for_primitives, qc_program);
 }
 
+/// The Lua parser, natively compiled: `install` yields its entry, `lua-parse` (the source and its
+/// chunk name to the tree).
+pub mod luaparse {
+    const SLOT: usize = super::Program::LuaParse as usize;
+    use qc_macro::qc_program;
+    qc_program! {
+        "qc/parse.qc", "qc/lua-grammar.qc" ;
+        "fail" qc::primitives::fail,
+        "str-byte" lib::prim::string::byte,
+        "str-sub" lib::prim::string::sub,
+        "str-len" lib::prim::string::len,
+        "str-char" lib::prim::string::char,
+        "to-str" lib::prim::string::to_str,
+        "to-number" lib::prim::base::to_number,
+        "integer?" lib::prim::num::is_integer,
+    }
+}
+
 /// qc-emit.qc, the QuenchCode compiler: `install` yields `qe-compile`, the entry that takes a
 /// chunk's expanded forms to its prototype's handle.
 pub mod emit {
@@ -133,20 +152,26 @@ pub mod stdlib {
     }
 }
 
-/// forms.qc, the loop and call forms' test program, compiled natively.
-#[cfg(test)]
-pub mod forms {
-    const SLOT: usize = super::Program::Forms as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/forms.qc");
+// Keep the native compiler, emitter and projection tests on identical guest inputs.
+macro_rules! guest_programs {
+    ($($name:ident => ($slot:ident, $path:tt)),+ $(,)?) => {
+        pub(crate) const GUEST_PROGRAMS: &[(&str, &str)] = &[
+            $((stringify!($name), include_str!(concat!("../../", $path)))),+
+        ];
+        $(
+            #[cfg(test)]
+            pub mod $name {
+                pub const SOURCE: &[u8] = include_bytes!(concat!("../../", $path));
+                const SLOT: usize = super::Program::$slot as usize;
+                use crate::qc::primitives::for_primitives;
+                use qc_macro::qc_program;
+                for_primitives!(qc_program, $path);
+            }
+        )+
+    };
 }
 
-/// values.qc, the multiple-value and goto forms' test program, compiled natively.
-#[cfg(test)]
-pub mod values {
-    const SLOT: usize = super::Program::Values as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/values.qc");
+guest_programs! {
+    forms => (Forms, "tests/data/qc/forms.qc"),
+    values => (Values, "tests/data/qc/values.qc"),
 }
