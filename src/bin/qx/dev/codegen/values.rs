@@ -4,10 +4,10 @@
 //! `let-values`, `set-values!`) read at once. The semantics are the bytecode compiler's
 //! (the QuenchCode emitter's rule): only the last operand of a starred form passes all its values.
 
-use crate::block::Ref;
-use crate::emit::{Emit, R, VARARGS};
-use crate::ops::{res, slice};
-use crate::tokens::{T, block, call, ident, let_, rt, t, tried, value};
+use ql::block::Ref;
+use crate::dev::codegen::emit::{Emit, R, VARARGS};
+use crate::dev::codegen::ops::{res, slice};
+use crate::dev::codegen::tokens::{T, block, call, ident, let_, rt, t, tried, value};
 
 /// `{ let r = e; return Ok(r); }`.
 fn ret(e: T) -> T {
@@ -123,7 +123,7 @@ impl<'f> Emit<'f> {
         if let Some((l, arity)) = known {
             let (stmts, fixed, last) = self.open_operands(args)?;
             let passed = (0..arity).map(|i| item(&xs, i));
-            let direct = tried(call(&[&crate::emit::fn_name(l)], [ident("vm"), ident("k"), value("NIL")].into_iter().chain(passed)));
+            let direct = tried(call(&[&crate::dev::codegen::emit::fn_name(l)], [ident("vm"), ident("k"), value("NIL")].into_iter().chain(passed)));
             return Ok(self.single(all, block(stmts.add(let_(&xs, fill(arity, fixed, last))), direct)));
         }
         let f = self.expr(head, false)?;

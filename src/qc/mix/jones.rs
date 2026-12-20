@@ -454,6 +454,21 @@ fn js_eval_intrinsic_identity() {
     ]);
 }
 
+#[law]
+fn js_with_scope_order() {
+    check_js_projections(&[
+        ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),
+        ("let x=2,o={};with(o){x+=(o.x=5);} x+':'+o.x;", "7:5"),
+        ("let r; with({'%js-evars':true,x:4,f(){return this.x;}}){r=f();} r;", "4"),
+        ("function f(undefined){return typeof undefined+':'+undefined;} f(7);", "number:7"),
+        ("let o={x:1},r; with(o){let x=2; with({}){x+=3;} r=x;} r+':'+o.x;", "5:1"),
+        ("let r; with({f(){return 1}}){let f=()=>2; with({}){r=f();}} r;", "2"),
+        ("let r; with({x:1}){let x=2; with({x:3,[Symbol.unscopables]:{x:true}}){r=()=>x;}} r();", "2"),
+        ("let r; with({x:1}){with({x:4,f(){return this.x;}}){r=f();}} r;", "4"),
+        ("function f(){with({}){eval('var x=7');}return x;} f()+':'+typeof x;", "7:undefined"),
+    ]);
+}
+
 const JS_DYN: &[(&str, &str)] = &[
     (r#"let x = 1; let result = 'miss'; try { eval('var x = 2'); } catch (e) { result = e.name; } result + ':' + x;"#, "SyntaxError:1"),
     ("function f(){let x=2; const read=()=>x; eval('x=7'); return read();} f();", "7"),
@@ -550,6 +565,45 @@ fn js_runtime_property_keys() {
         ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),
         ("let n=0; const o={set x(v){n++;}, ...{x:3}}; n+':'+o.x;", "0:3"),
         ("let o={...{['__proto__']:4}}; Object.hasOwn(o,'__proto__')+':'+o.__proto__;", "true:4"),
+    ]);
+}
+
+#[law]
+fn js_mapped_arguments_follow_the_resolved_parameter() {
+    check_js_projections(&[
+        ("function f(x){let a=arguments;return function(y){x+=y;return a[0];};} let g=f(4);g(3)+':'+g(1);", "7:8"),
+        ("function f(x){let a=arguments;arguments=[];x=9;return a[0];} f(2);", "9"),
+        ("function f(x){delete arguments[0];arguments[0]=5;x=9;return arguments[0];} f(2);", "5"),
+        ("function f(x){let a=arguments;Object.defineProperty(a,'0',{writable:false});Object.defineProperty(a,'0',{writable:true});x=8;return a[0];} f(2);", "2"),
+        ("function f(x,x){arguments[0]=7;return x+':'+arguments[0];} f(2,3)+';'+f(2);", "3:7;undefined:7"),
+        ("function* f(x){x++;yield arguments[0];} f(6).next().value;", "7"),
+    ]);
+}
+
+#[law]
+fn js_declaration_targets_follow_scope_kind() {
+    check_js_projections(&[
+        ("function f(x){var x=9;return arguments[0];} function g(x=0){var x=9;return arguments[0];} f(1)+':'+g(1);", "9:1"),
+        ("let arguments=1; {function published(){return 7;}} globalThis.published()+arguments;", "8"),
+        ("let f=()=>{{function local(){return 3;}} return local();}; f()+':'+typeof globalThis.local;", "3:undefined"),
+        ("function f(x,arguments){var x;return x+arguments;} f(4,5);", "9"),
+        ("function f(x){{function x(){return 0;}}{function g(){return x;}}return g();} f(7);", "7"),
+        ("function f(){let a; {function g(){return 1;}a=g;} {function g(){return 2;}} return a()+':'+g();} f();", "1:2"),
+        ("eval('var v=3;function read(){return v;}let onlyHere=7;'); read()+':'+typeof onlyHere+':'+(delete globalThis.v);", "3:undefined:true"),
+        ("'use strict'; {function hidden(){}} typeof hidden;", "undefined"),
+    ]);
+}
+
+#[law]
+fn js_hoisted_scope_and_argument_mapping() {
+    check_js_projections(&[
+        ("let arguments=6; var a=7; function f(){return a;} arguments+globalThis.a+globalThis.f();", "20"),
+        ("class C {constructor(x){var a=x;this.v=a+arguments[0];}} new C(3).v+':'+typeof a;", "6:undefined"),
+        ("function f(x){'use strict'; {function y(){}} x++; return typeof y+':'+arguments[0];} f(3);", "undefined:3"),
+        ("function f(x){return g(); function g(){return x+1;} function g(){return x+2;}} f(3);", "5"),
+        ("function f(x){arguments[0]=7; return x;} function g(x=1){arguments[0]=7;return x;} f(3)+':'+g(3);", "7:3"),
+        ("function f(x){'use strict'; eval('var y=2'); return typeof y;} f(3);", "undefined"),
+        ("let a,b; async function f(x){x++;a=arguments[0];} async function g(x){'use strict';x++;b=arguments[0];} f(4); g(4); a+':'+b;", "5:4"),
     ]);
 }
 

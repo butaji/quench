@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
-use crate::facts::Facts;
-use crate::tokens::{T, block, call, ident, let_, let_mut, rt, t, value};
-use crate::block::{Atom, Blocks, Ref};
+use crate::dev::codegen::facts::Facts;
+use crate::dev::codegen::tokens::{T, block, call, ident, let_, let_mut, rt, t, value};
+use ql::block::{Atom, Blocks, Ref};
 
 pub type R<T> = Result<T, String>;
 
@@ -73,7 +73,7 @@ pub struct Emit<'f> {
     /// The program's source.
     pub src: &'f Blocks,
     /// The ops' Blocks, which operators inline (`defop::native`).
-    pub ops: &'f crate::defop::Program,
+    pub ops: &'f crate::dev::codegen::defop::Program,
     /// Primitive QuenchCode name → its Rust function in `crate::qc::primitives`.
     pub prims: HashMap<String, String>,
     /// The primitives that return all their values (`try-all`), filling the program's results.
@@ -122,7 +122,7 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, src: &'f Blocks, ops: &'f crate::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Facts, src: &'f Blocks, ops: &'f crate::dev::codegen::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
             src,
@@ -179,7 +179,7 @@ impl<'f> Emit<'f> {
     pub fn atom(&mut self, d: Ref) -> T {
         match self.src.atom(d) {
             Atom::Int(i) if i.unsigned_abs() < 1 << INT_BITS => call(&["Value", "int"], [t().int(i)]),
-            Atom::Float(f) => call(&["Value", "float"], [call(&["f64", "from_bits"], [t().lit(proc_macro::Literal::u64_suffixed(f.to_bits()))])]),
+            Atom::Float(f) => call(&["Value", "float"], [call(&["f64", "from_bits"], [t().lit(proc_macro2::Literal::u64_suffixed(f.to_bits()))])]),
             Atom::Bool(b) => value(if b { "TRUE" } else { "FALSE" }),
             Atom::Nil => value("NIL"),
             Atom::Str(s) | Atom::Sym(s) => self.string(s),
@@ -317,7 +317,7 @@ pub const ENV_FIRST: usize = 2;
 
 /// Attributes on generated functions: their locals and blocks are the program's, not tidied.
 pub fn allow() -> T {
-    let lints = ["unused_mut", "unused_variables", "unused_assignments", "unreachable_code", "unused_braces", "unused_parens", "clippy::all"];
+    let lints = ["unused_mut", "unused_variables", "unused_assignments", "unused_labels", "unreachable_code", "unused_braces", "unused_parens", "clippy::all"];
     t().p("#").bracket(t().id("allow").paren(t().commas(lints.iter().map(|l| t().path(&l.split("::").collect::<Vec<_>>())))))
 }
 

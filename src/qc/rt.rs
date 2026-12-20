@@ -1,4 +1,4 @@
-//! What natively compiled QuenchCode (`qc_macro::qc_program!`) calls into: the core's semantics
+//! What natively compiled QuenchCode (`qx gen`'s modules in `src/qc/native/`) calls into: the core's semantics
 //! with their common cases inline (integer arithmetic and comparisons, tables without
 //! metatables), closures, cells, globals and calls out to the VM.
 //!

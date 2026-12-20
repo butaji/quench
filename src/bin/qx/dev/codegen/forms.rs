@@ -1,10 +1,10 @@
 //! Expressions and special forms as Rust: a `let` is Rust locals, an `if` a Rust `if`, a `while`
 //! a labelled Rust loop, a `fn` a Rust function plus a flat closure when it is used as a value.
 
-use crate::block::{Atom, Head, Ref};
-use crate::emit::{Emit, R};
-use crate::facts::as_fn;
-use crate::tokens::{T, block, ident, rt, t, tried, value};
+use ql::block::{Atom, Head, Ref};
+use crate::dev::codegen::emit::{Emit, R};
+use crate::dev::codegen::facts::as_fn;
+use crate::dev::codegen::tokens::{T, block, ident, rt, t, tried, value};
 
 /// The generic for's iterator operands: function, state and control.
 const ITERATOR: usize = 3;
@@ -122,7 +122,7 @@ impl<'f> Emit<'f> {
             ("defnative", &[target, ref rest @ ..]) => self.define(target, rest)?,
             ("native-fn", &[n]) => {
                 let name = self.src.sym(n).ok_or("qc native: (native-fn name) needs a native's name")?;
-                rt("native", [t().path(&[&crate::program::native_name(name)])])
+                rt("native", [t().path(&[&crate::dev::codegen::program::native_name(name)])])
             }
             ("fn", &[params, ref body @ ..]) => {
                 let l = self.function(None, self.list(params)?, body)?;
@@ -173,8 +173,8 @@ impl<'f> Emit<'f> {
                 let fixed = self.facts.functions.get(name).is_some_and(|&(l, _)| l == self.next_lambda());
                 let l = self.function(fixed.then_some(name), params, body)?;
                 if self.native_names.iter().any(|n| n == name) {
-                    let (fixed, vararg) = crate::emit::params_of(self.src, params);
-                    self.natives.push(crate::emit::Native { name: name.to_string(), lambda: l, params: fixed.len(), vararg });
+                    let (fixed, vararg) = crate::dev::codegen::emit::params_of(self.src, params);
+                    self.natives.push(crate::dev::codegen::emit::Native { name: name.to_string(), lambda: l, params: fixed.len(), vararg });
                 }
                 self.closure(l)?
             }
@@ -285,7 +285,7 @@ impl<'f> Emit<'f> {
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
         let new = t().path(&["rt", "ForIn"]).p("::").p("<").usize(names.len()).p(">").p("::").id("new").paren(t().commas(n));
-        let before = stmts.add(crate::tokens::let_mut(&it, new));
+        let before = stmts.add(crate::dev::codegen::tokens::let_mut(&it, new));
         let xs = self.fresh("xs");
         let step = tried(t().id(&it).p(".").id("step").paren(ident("vm")));
         let head = t().id("while").id("let").id("Some").paren(ident(&xs)).p("=").add(step);
@@ -306,11 +306,11 @@ impl<'f> Emit<'f> {
         let (&var, bounds) = header.split_first().ok_or("qc native: (for (i start limit) ...)")?;
         let mut exprs = bounds.iter().map(|&b| self.expr(b, false)).collect::<R<Vec<_>>>()?;
         if exprs.len() == 2 {
-            exprs.push(crate::tokens::call(&["Value", "int"], [t().int(1)]));
+            exprs.push(crate::dev::codegen::tokens::call(&["Value", "int"], [t().int(1)]));
         }
         let (stmts, n) = self.anf(exprs);
         let it = self.fresh("it");
-        let before = stmts.add(crate::tokens::let_mut(&it, tried(crate::tokens::call(&["rt", "ForLoop", "new"], std::iter::once(ident("vm")).chain(n)))));
+        let before = stmts.add(crate::dev::codegen::tokens::let_mut(&it, tried(crate::dev::codegen::tokens::call(&["rt", "ForLoop", "new"], std::iter::once(ident("vm")).chain(n)))));
         let x = self.fresh("x");
         let head = t().id("while").id("let").id("Some").paren(ident(&x)).p("=").id(&it).p(".").id("next").paren(t());
         let mark = self.scope_mark();

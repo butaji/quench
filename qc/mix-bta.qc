@@ -19,8 +19,8 @@
 ; Per core term: its binding time, and whether a call term is memoized.
 (define NBT nil)
 (define MEMO nil)
-; Function name -> the set of function names its calls reach.
-(define REACH nil)
+; Function name -> representative of its strongly connected component.
+(define COMPONENTS nil)
 
 (define (dyn? fi slot) (if (get (get fi "bt") slot) #t #f))
 
@@ -180,9 +180,9 @@
   (and (<= i (get g "nparams"))
        (or (dyn? g i) (dyn-param-from? g (+ i 1)))))
 
+; Called only on a call edge. A singleton is recursive on its self-edge.
 (define (same-scc? f g)
-  (let ((fb (get f "base")) (gb (get g "base")))
-    (and (get (get REACH fb) gb) (get (get REACH gb) fb))))
+  (= (get COMPONENTS (get f "base")) (get COMPONENTS (get g "base"))))
 
 ; A division records the binding time of each argument in source order.
 ; Analyze every argument before deciding whether recursion generalizes it.
@@ -351,17 +351,20 @@
   (or (get VARIANTS key)
       (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
             (base (assoc info "base" (get g0 "base")))
-            (facts (assoc (assoc base "pure" (get g0 "pure")) "helper" (get g0 "helper")))
-            (g (assoc facts "assigned" (get g0 "assigned"))) (i 1))
+            (facts (assoc base "helper" (get g0 "helper")))
+            (g (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts))))
         (resolve-fn g)
-        (while (<= i (len bts))
-          (if (get bts i) (do (put! (get g "bt") i #t) (put! REASON (.. key "/" i) (arg-cause e i fi))))
-          (set! i (+ i 1)))
+        (record-arguments key bts e fi 1)
         (put! VARIANTS key g)
         (put! FNS key g)
         (push LIVE key)
         (set! CHANGED #t)
         g)))
+
+(define (record-arguments key bts e fi i)
+  (if (<= i (len bts))
+      (do (if (get bts i) (put! REASON (.. key "/" i) (arg-cause e i fi)))
+          (record-arguments key bts e fi (+ i 1)))))
 
 ; The reason call e makes its callee's parameter i dynamic: its argument (dynamic, or generalized
 ; when unbounded), or else the generalized pattern the call adopted.
@@ -427,10 +430,13 @@
                  (get (get fi "bounded") (get a 2)))))))
 
 (define (generalize e fi g)
-  (let ((i 1))
-    (while (<= i (get g "nparams"))
-      (if (not (bounded-arg? (get e (+ i 2)) fi)) (raise g i #t "gen" (get e (+ i 2)) fi))
-      (set! i (+ i 1)))))
+  (generalize-from e fi g 1))
+
+(define (generalize-from e fi g i)
+  (if (<= i (get g "nparams"))
+      (let ((a (get e (+ i 2))))
+        (if (not (bounded-arg? a fi)) (raise g i #t "gen" a fi))
+        (generalize-from e fi g (+ i 1)))))
 
 ; The loop variable is dynamic, set at the body's level.
 (define (an-for e fi dl)
@@ -590,7 +596,11 @@
       (do (lifted (get e i) fi)
           (lifted-from e (+ i 1) fi))))
 
+; A target is the escape itself, including a forwarded parameter or alias.
+; An aggregate containing an escape may still have a static lexical layout.
 (define (mark-holds fi dest slot e)
+  (if (and (= (get e 1) "var") (get (holders fi "target") (get e 2)))
+      (mark-holder dest slot "target"))
   (if (holds? e fi "cell") (mark-holder dest slot "cell"))
   (if (holds? e fi "esc") (mark-holder dest slot "esc")))
 
@@ -598,7 +608,7 @@
 (define (cell-flow e fi)
   (let ((t (get e 1)) (d (not (st? e))))
     (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi)))
-          ((= t "esc") (mark-holder fi (get e 3) "esc")
+          ((= t "esc") (mark-holder fi (get e 3) "esc") (mark-holder fi (get e 3) "target")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
           ((or (= t "fn") (= t "fnc"))
            (do (box-outer-escapes e fi)
@@ -640,7 +650,11 @@
 (define (escapes-thrown e inner fi)
   (if (pair? e)
       (let ((t (get e 1)))
-        (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t "escape" e fi))
+        ; An unfolded helper can throw through a forwarded target. Its throw
+        ; is outside this syntax tree, but the capture of the target is here.
+        (if (and (or (= t "throw") (= t "throw*") (and (= t "var") (get (holders fi "target") (get e 2))))
+                 (not (get inner (get e 2))))
+            (raise fi (get e 2) #t "escape" e fi))
         (if (not (= t "const")) (escapes-thrown-from e 2 inner fi)))))
 
 (define (escapes-thrown-from e i inner fi)
@@ -662,32 +676,43 @@
 
 ; ---- the call graph ----
 
-(define (reach-from name out)
-  (let ((calls (get (get FNS name) "calls")) (i 1))
-    (while (<= i (len calls))
-      (if (not (get out (get calls i)))
-          (do (put! out (get calls i) #t)
-              (reach-from (get calls i) out)))
-      (set! i (+ i 1)))
-    out))
+; Kosaraju's algorithm. Resolve each reachable definition on first visit.
+; The traversal carries the visited names, reverse edges and finishing
+; order. Read the order from the end to visit the last finisher first.
+(define (graph-visit name seen parents order)
+  (let ((fi (get FNS name)))
+    (resolve-fn fi)
+    (graph-edges name (get fi "calls") 1 (assoc seen name #t) parents order)))
 
-; The functions reachable from `entry`, resolved, in a list; REACH filled for each.
+(define (graph-edges name calls i seen parents order)
+  (if (> i (len calls)) (list seen parents (conj order name))
+      (let ((to (get calls i))
+            (rev (assoc parents to (conj (or (get parents to) (list)) name))))
+        (if (get seen to)
+            (graph-edges name calls (+ i 1) seen rev order)
+            (let ((next (graph-visit to seen rev order)))
+              (graph-edges name calls (+ i 1) (get next 1) (get next 2) (get next 3)))))))
+
+; In reverse finishing order a reverse walk can add only members of the
+; same component. Previously labeled nodes terminate the walk.
+(define (component-walk parents names i root labels)
+  (if (> i (len names)) labels
+      (let ((name (get names i)))
+        (component-walk parents names (+ i 1) root
+          (if (get labels name) labels
+              (component-walk parents (or (get parents name) (list)) 1 root (assoc labels name root)))))))
+
+(define (component-labels parents order i labels)
+  (if (= i 0) labels
+      (let ((name (get order i)))
+        (component-labels parents order (- i 1)
+          (if (get labels name) labels
+              (component-walk parents (or (get parents name) (list)) 1 name (assoc labels name name)))))))
+
 (define (reachable entry)
-  (let ((out (list entry)) (i 1))
-    (put! (get FNS entry) "listed" #t)
-    (while (<= i (len out))
-      (let ((fi (get FNS (get out i))) (j 1))
-        (resolve-fn fi)
-        (while (<= j (len (get fi "calls")))
-          (let ((g (get FNS (get (get fi "calls") j))))
-            (if (not (get g "listed"))
-                (do (put! g "listed" #t)
-                    (push out (get g "name")))))
-          (set! j (+ j 1))))
-      (set! i (+ i 1)))
-    (set! REACH (table))
-    (each-fn out (fn (fi) (put! REACH (get fi "name") (reach-from (get fi "name") (table)))))
-    out))
+  (let ((graph (graph-visit entry (list) (list) (list))) (order (get graph 3)))
+    (set! COMPONENTS (component-labels (get graph 2) order (len order) (list)))
+    order))
 
 ; ---- annotation ----
 
@@ -705,10 +730,8 @@
   t)
 
 (define (at-from out e i fi)
-  (while (<= i (len e))
-    (push out (annot (get e i) fi))
-    (set! i (+ i 1)))
-  out)
+  (if (> i (len e)) out
+      (at-from (conj out (annot (get e i) fi)) e (+ i 1) fi)))
 
 (define (at-mixed e fi static-tag mixed-tag dyn-tag)
   (at-from (list (cond ((not (st? (get e 2))) dyn-tag) ((st? e) static-tag) (else mixed-tag))) e 2 fi))
@@ -773,7 +796,7 @@
     "steal" (fn (e fi) (list (if (dyn? fi (get e 2)) "STEALD" "STEAL") (get e 2) (get e 3) (annot (get e 4) fi) (annot (get e 5) fi) (annot (get e 6) fi)))
     "cget" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "get" (get e 2) (list) fi) (list "CGET" (get e 2))))
     "cset" (fn (e fi) (if (dyn? fi (get e 2)) (box-op "put!" (get e 2) (list (get e 3)) fi) (list "CSET" (get e 2) (annot (get e 3) fi))))
-    "for" (fn (e fi) (let ((out (at-from (list "FOR" (get e 2)) e 3 fi))) (push out (if (get (get fi "assigned") (get e 2)) #t #f)) out))
+    "for" (fn (e fi) (conj (at-from (list "FOR" (get e 2)) e 3 fi) (if (get (get fi "assigned") (get e 2)) #t #f)))
     "at" (fn (e fi) (if (st? e) (annot (get e 3) fi) (list "ATL" (annot (get e 2) fi) (annot (get e 3) fi))))
     "loop" (fn (e fi) (list "WHILED" (annot (get e 2) fi) (annot (get e 3) fi)))
     "forin" (fn (e fi) (at-from (list "FORIN" (get e 2)) e 3 fi))
@@ -793,41 +816,30 @@
 (define (fn-record fi)
   (let ((slots (parameter-slots (get fi "nparams") 1 (list))))
     (list (get fi "name") slots (slot-flags fi slots "bt") nil
-          (slot-flags fi slots "assigned") (get fi "pure"))))
-
-; ---- purity: a function whose body, and every function it calls, writes nothing ----
-
-(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin" "forinc")))
-(define IMPURE-PRIMS (tag-set '("break" "put!" "method" "call*")))
-
-(define (writes? e)
-  (cond ((not (pair? e)) #f)
-        ((get IMPURE (get e 1)) #t)
-        ((and (= (get e 1) "prim") (get IMPURE-PRIMS (get e 2))) #t)
-        ((and (= (get e 1) "call") (not (get (get FNS (get e 2)) "pure"))) #t)
-        ((or (= (get e 1) "fn") (= (get e 1) "fnc") (= (get e 1) "const")) #f)
-        (else (writes-from? e 2))))
-
-(define (writes-from? e i)
-  (and (<= i (len e))
-       (or (writes? (get e i)) (writes-from? e (+ i 1)))))
-
-; Purity as a greatest fixpoint: every function starts pure; a write makes it impure.
-(define (purity names)
-  (each-fn names (fn (g) (put! g "pure" #t)))
-  (set! CHANGED #t)
-  (while CHANGED
-    (set! CHANGED #f)
-    (each-fn names (fn (g) (if (and (get g "pure") (writes? (get g "core")))
-                               (do (put! g "pure" #f) (set! CHANGED #t)))))))
+          (slot-flags fi slots "assigned"))))
 
 ; ---- the analysis ----
 
+; A visit can append more work. Read the queue length at every step.
+(define (visit-queue items i visit)
+  (if (<= i (len items))
+      (do (visit (get items i)) (visit-queue items (+ i 1) visit))))
+
 (define (each-fn names f)
-  (let ((i 1))
-    (while (<= i (len names))
-      (f (get FNS (get names i)))
-      (set! i (+ i 1)))))
+  (visit-queue names 1 (fn (name) (f (get FNS name)))))
+
+(define (apply-division fi division i)
+  (if (<= i (len division))
+      (do (raise fi i (get division i) "division" (list "var" i) fi)
+          (apply-division fi division (+ i 1)))))
+
+; Annotation can discover a memo target after its body was processed.
+; Gather residual functions only after the queue closes, in discovery order.
+(define (residual-functions items i memo)
+  (if (> i (len items)) memo
+      (let ((g (get items i)))
+        (residual-functions items (+ i 1)
+          (if (get MEMO-TARGETS (division-key g)) (conj memo (get g "rec")) memo)))))
 
 ; ---- binding-time declarations (BT-SIGS, mix-resolve.qc) ----
 ; Checked, not enforced: after the fixpoint, a parameter declared S that is dynamic is a violation.
@@ -963,6 +975,12 @@
 
 (define (bt-violations-text) BT-VIOLATIONS)
 
+(define (analyze-round)
+  (set! CHANGED #f)
+  (each-fn LIVE an-fn-body)
+  (each-fn LIVE fn-cell-flow)
+  (if CHANGED (analyze-round)))
+
 ; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
 ; each dynamic parameter): (entry record, memoized records).
 (define (bta prog entry division)
@@ -975,24 +993,15 @@
   (set! REASON (table))
   (set! VARIANTS (table))
   (set! SITE (table))
-  (let ((names (reachable entry)) (fi (get FNS entry)) (i 1))
-    (purity names)
+  (let ((names (reachable entry)) (fi (get FNS entry)))
     (set! GEN (table))
     (set! SOME-DYN (table))
     (each-fn names prepare-function)
     (walked-params names)
     (set! LIVE (list entry))
-    (let ((key (.. entry "@")))
-      (while (<= i (len division))
-        (raise fi i (get division i) "division" (list "var" i) fi)
-        (set! key (.. key (if (get division i) "D" "S")))
-        (set! i (+ i 1)))
-      (put! VARIANTS key fi))
-    (set! CHANGED #t)
-    (while CHANGED
-      (set! CHANGED #f)
-      (each-fn LIVE an-fn-body)
-      (each-fn LIVE fn-cell-flow))
+    (apply-division fi division 1)
+    (put! VARIANTS (.. entry "@" (pattern division)) fi)
+    (analyze-round)
     (bt-check fi)
     (set! NODES 0)
     (set! NODE-PREFIX (.. entry "#"))
@@ -1002,18 +1011,9 @@
                               (put! g "canon" (get final k))))))
     (set! ANNOTATED (list fi))
     (put! fi "annotated" #t)
-    (set! i 1)
-    (while (<= i (len ANNOTATED))
-      (let ((g (get ANNOTATED i))) (put! (get g "rec") F-BODY (annot (get g "core") g)))
-      (set! i (+ i 1)))
-    (let ((memo (table)))
-      ; The entry (ANNOTATED's first) is residual; the other variants when a memoized call reaches them.
-      (push memo (get fi "rec"))
-      (set! i 2)
-      (while (<= i (len ANNOTATED))
-        (let ((g (get ANNOTATED i))) (if (get MEMO-TARGETS (division-key g)) (push memo (get g "rec"))))
-        (set! i (+ i 1)))
-      (list (get fi "rec") memo))))
+    (visit-queue ANNOTATED 1 (fn (g) (put! (get g "rec") F-BODY (annot (get g "core") g))))
+    (let ((rec (get fi "rec")))
+      (list rec (residual-functions ANNOTATED 2 (list rec))))))
 
 ; mix: the residual program of `prog` specialized to the static arguments `svals` of `entry`.
 (define (mix prog entry division svals prefix)

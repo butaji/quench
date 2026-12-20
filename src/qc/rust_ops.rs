@@ -12,8 +12,8 @@ use crate::vm::Vm;
 
 /// The printers, in load order: the second reads the first's model.
 pub const PRINTERS: &[&str] = &["qc/rust-ops.qc", "qc/rust-prims.qc"];
-/// The op files, in the order their forms are read: the native printer's list (`qc-macro`), by path.
-#[path = "../../qc-macro/src/defop/sources.rs"]
+/// The op files, in the order their forms are read: the native printer's list (`qx gen`), by path.
+#[path = "../../src/bin/qx/dev/codegen/defop/sources.rs"]
 mod ops_sources;
 pub use ops_sources::SOURCES;
 /// The checked-in generated files.
@@ -63,7 +63,7 @@ pub fn render_prims() -> Result<String, String> {
 }
 
 /// `text` as rustfmt formats it.
-fn format(text: &str) -> Result<String, String> {
+pub fn format(text: &str) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new("rustfmt").args(["--edition", "2024"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("rustfmt: {e}"))?;

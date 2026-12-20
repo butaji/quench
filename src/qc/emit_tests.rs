@@ -8,7 +8,7 @@ use crate::proto::Proto;
 use crate::qc::boot;
 use crate::qc::mix::lua_cost::{AWFY_DIR, lua_vm, stems};
 use crate::qc::mix::project;
-use crate::qc::native::STDLIB_FILES;
+use crate::qc::native::stdlib::SOURCES as STDLIB_FILES;
 use crate::qc::primitives;
 use crate::vm::Vm;
 

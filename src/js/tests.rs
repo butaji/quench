@@ -232,6 +232,28 @@ fn futamura_p2_p3_compiler_matches_direct() {
 }
 
 #[test]
+fn direct_compiler_resolves_shadowed_undefined() {
+    let src = r#"
+        function read(undefined) { return undefined; }
+        function make(undefined) {
+            return function(x) { if (undefined == x) return undefined; return 0; };
+        }
+        var localValue = read(7);
+        var capturedValue = make(9)(9);
+        var globalValue = undefined;
+    "#;
+    let mut vm = super::fast_vm().unwrap();
+    let ast = super::source(&mut vm, src, "shadow.js").unwrap();
+    let proto = super::compile_fast(&mut vm, ast).unwrap();
+    let entry = vm.load(Box::new(proto));
+    let global = vm.globals();
+    vm.call(entry, &[global]).unwrap();
+    assert_eq!(vm.get_global("localValue"), Value::int(7));
+    assert_eq!(vm.get_global("capturedValue"), Value::int(9));
+    assert_eq!(vm.get_global("globalValue"), Value::NIL);
+}
+
+#[test]
 fn direct_compiler_runs_in_its_own_realm() {
     let mut vm = super::fast_vm().unwrap();
     let ast = super::source(&mut vm, "var answer = 6 * 7;", "realm.js").unwrap();

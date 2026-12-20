@@ -92,8 +92,30 @@
                (do (put! (get fi "callset") h #t)
                    (push (get fi "calls") h)))
            (rs-args (list "call" h) e sc fi fp))
-          ((and free (get PRIMS h)) (rs-args (list "prim" h) e sc fi fp))
+          ((and free (get PRIMS h))
+           (let ((term (rs-args (list "prim" h) e sc fi fp)))
+             (if (= h "get") (rs-normalize-tuple-get term) term)))
           (else (rs-args (list "dcall" (rs h sc fi fp)) e sc fi fp)))))
+
+; A tuple projection is safe to erase only when the container is a fresh
+; literal list, the index is literal and in range, and every discarded field
+; is a resolved constant. The selected term is returned unchanged, preserving
+; its value and any cell/object identity. Resolution first ensures shadowed
+; get/list names do not match these primitive shapes.
+(define (rs-normalize-tuple-get e)
+  (let ((tuple (get e 3)) (key (get e 4)))
+    (if (and (= (get e 1) "prim") (= (get e 2) "get") (= (len e) 4)
+             (pair? tuple) (= (get tuple 1) "prim") (= (get tuple 2) "list")
+             (pair? key) (= (get key 1) "const") (= (kind (get key 2)) "int")
+             (> (get key 2) 0) (<= (get key 2) (- (len tuple) 2))
+             (rs-tuple-drops-constant? tuple 3 (+ (get key 2) 2)))
+        (get tuple (+ (get key 2) 2))
+        e)))
+
+(define (rs-tuple-drops-constant? tuple i selected)
+  (if (> i (len tuple)) #t
+      (and (or (= i selected) (and (pair? (get tuple i)) (= (get (get tuple i) 1) "const")))
+           (rs-tuple-drops-constant? tuple (+ i 1) selected))))
 
 (define (rs-args out e sc fi fp) (rs-from out e 2 sc fi fp))
 
@@ -142,7 +164,47 @@
             (cond ((cell-form? init) (rs-cell e j slot init sc inner fi fp))
                   ((va-form? init) (list "va" slot (rs-let e (+ j 1) inner fi fp)))
                   ((fn-form? init) (list "let" slot (rs init inner fi fp) (rs-let e (+ j 1) inner fi fp)))
-                  (else (list "let" slot (rs init sc fi fp) (rs-let e (+ j 1) inner fi fp)))))))))
+                  (else (rs-local slot (rs init sc fi fp) (rs-let e (+ j 1) inner fi fp) fi))))))))
+
+; Split a fresh local list only when every use projects an in-range field.
+; Slots are unique within a resolved function, including nested closures.
+; Speculate with the next slot numbers, committing them only on success.
+(define (rs-local slot init body fi)
+  (let ((last (get fi "nslots")))
+    (let ((out (and (= (get init 1) "prim") (= (get init 2) "list")
+                    (rs-project body slot (- (len init) 2) last))))
+      (if (and out (not (= out body)))
+          (rs-field-lets init 3 out fi)
+          (list "let" slot init body)))))
+
+; Evaluate even unused operands, once and in their original order. A
+; projection reads the snapshot rather than re-evaluating the operand.
+(define (rs-field-lets init i body fi)
+  (if (> i (len init)) body
+      (let ((field (new-slot fi)))
+        (list "let" field (get init i) (rs-field-lets init (+ i 1) body fi)))))
+
+(define (rs-project e slot n last)
+  (cond ((= (get e 1) "const") e)
+        ((and (= (get e 1) "prim") (= (get e 2) "get") (= (len e) 4)
+              (= (get (get e 3) 1) "var") (= (get (get e 3) 2) slot))
+         (let ((key (get e 4)))
+           (and (= (get key 1) "const") (= (kind (get key 2)) "int")
+                (> (get key 2) 0) (<= (get key 2) n)
+                (list "var" (+ last (get key 2))))))
+        (else (rs-project-items e 2 slot n last))))
+
+; Besides var, set, cell and escape forms can carry bare slot numbers.
+; Reject any such reference. Numeric binder lists contain only fresh
+; slots. Quoted data is opaque. Copy only changed paths.
+(define (rs-project-items e i slot n last)
+  (if (> i (len e)) e
+      (let ((x (get e i)))
+        (cond ((and (pair? x) (sym? (get x 1)))
+               (let ((y (rs-project x slot n last)))
+                 (and y (rs-project-items (if (= x y) e (assoc e i y)) (+ i 1) slot n last))))
+              ((= x slot) nil)
+              (else (rs-project-items e (+ i 1) slot n last))))))
 
 ; A cell over a parameter of the nearest fn that nothing after reads takes the parameter's
 ; variable over; any other cell is a new variable.

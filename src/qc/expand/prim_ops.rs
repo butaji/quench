@@ -1,6 +1,6 @@
 //! A primitive whose `defprim` KIND is an operation is that operation at its call sites: its
 //! calls `(prim a b c)` become `(op a b c)`, so the inline op runs with no native call. The
-//! table of such primitives is generated from the rows (`qc-macro`'s `PRIM_OPS`); the primitive
+//! table of such primitives is generated from the rows (`qx gen`'s `PRIM_OPS`); the primitive
 //! stays a value, through its native, wherever it is named rather than called.
 
 use crate::block::{Blocks, Ref};

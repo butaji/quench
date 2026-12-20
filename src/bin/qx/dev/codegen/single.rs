@@ -5,9 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::block::{Blocks, Head, Ref};
-use crate::op::{BINARY, UNARY, comparison, lookup};
-use crate::facts::defined_fn;
+use ql::block::{Blocks, Head, Ref};
+use ql::op::{BINARY, UNARY, comparison, lookup};
+use crate::dev::codegen::facts::defined_fn;
 
 /// The forms that call nothing themselves (their operands are walked), besides the operators.
 const QUIET: &[&str] = &[

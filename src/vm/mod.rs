@@ -119,7 +119,7 @@ pub const STACK_SLOTS: usize = 1_000_000;
 /// the stack; the frames Rust pushes are bounded by the nesting limit; and the base level.
 pub const FRAMES: usize = STACK_SLOTS + MAX_NESTED as usize + 2;
 /// Nested Rust-level calls (natives calling back into Lua, metamethods) allowed (LUAI_MAXCCALLS).
-pub const MAX_NESTED: u32 = 200;
+pub const MAX_NESTED: u32 = 500;
 /// Output buffered before it is written.
 const OUT_BUFFER: usize = 1 << 13;
 

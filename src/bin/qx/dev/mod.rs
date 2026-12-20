@@ -3,6 +3,7 @@
 //! points (`qc::boot`, `lua::load`, `qc::disasm`); it adds no second compiler or loader.
 
 pub mod build;
+pub mod codegen;
 pub mod cost;
 pub mod diff;
 pub mod generate;

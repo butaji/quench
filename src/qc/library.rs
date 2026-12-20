@@ -246,7 +246,7 @@ mod tests {
     fn the_library_from_its_sources_runs_as_the_native_one() {
         let mut vm = Vm::new();
         load::install(&mut vm).unwrap();
-        super::open(&mut vm, crate::qc::native::STDLIB_FILES).unwrap();
+        super::open(&mut vm, crate::qc::native::stdlib::SOURCES).unwrap();
         let src = b"return select('#', 1, nil, 3), math.floor(2.5), select(2, pcall(function() return table.concat(nil) end))";
         let f = load::load(&mut vm, src, "t").unwrap();
         let r = vm.call(f, &[]).unwrap();

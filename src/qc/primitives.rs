@@ -56,7 +56,6 @@ macro_rules! for_primitives {
         }
     };
 }
-pub(crate) use for_primitives;
 
 /// `pub const $table`: each primitive's QuenchCode name with its native. The arguments are read
 /// in place on the VM stack, never copied; a `one` primitive returns its value, an `all` one
@@ -250,7 +249,9 @@ pub(crate) fn emit(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 pub(crate) fn patch_d(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
-    let (pc, d) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
+    let pc = int(vm, a, 1)? as usize;
+    let d = i16::try_from(int(vm, a, 2)?)
+        .map_err(|_| error(vm, "patch-d: jump offset out of range"))? as u16;
     let b = builder(vm, h);
     (pc < b.pc()).then(|| b.patch_d(pc, d)).ok_or_else(|| error(vm, "patch-d: no such pc"))?;
     Ok(Value::NIL)

@@ -13,11 +13,10 @@ use super::build::{loop_qx, rebuild_self};
 use super::laws::report_matching;
 use super::quench::{bootstrap, build, out_path};
 use super::session::{GEN_PATH, root};
-use ql::qc::native::STDLIB_PATHS;
 use ql::qc::mix::lua_tests::CORPUS_DIR;
 
 /// The trees watched under the crate root, and the extensions of their sources.
-const TREES: &[&str] = &["qc", "src", "qc-macro/src", "qx/src", "tests"];
+const TREES: &[&str] = &["qc", "src", "qx/src", "tests"];
 const EXTENSIONS: &[&str] = &["qc", "rs", "lua", "expected"];
 /// Prefix for Lua program laws.
 const PROGRAM_LAWS: &str = "lua/";
@@ -168,7 +167,7 @@ fn compiled_in() -> Vec<String> {
     let deps = bootstrap().and_then(|b| std::fs::read_to_string(b.with_extension("d")).map_err(|e| e.to_string()));
     let prefix = format!("{}/", root().display());
     let rel = |d: &str| d.strip_prefix(&prefix).map(str::to_string);
-    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| d != ql::qc::boot::SEED_PATH && d != GEN_PATH && !STDLIB_PATHS.contains(&d.as_str())).collect()
+    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| d != ql::qc::boot::SEED_PATH && d != GEN_PATH && !ql::qc::native::stdlib::SOURCES.iter().any(|(p, _)| *p == d)).collect()
 }
 
 fn need(path: &str, compiled_in: &[String]) -> Need {

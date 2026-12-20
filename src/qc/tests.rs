@@ -158,12 +158,12 @@ fn alike(src: &[u8], install: fn(&mut Vm) -> Result<Value, Value>, want: &[&str]
 #[test]
 fn loop_and_call_forms_run_alike_natively_and_as_bytecode() {
     let depth = (crate::vm::STACK_SLOTS + 1).to_string();
-    alike(crate::qc::native::forms::SOURCE, crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", &depth, &depth, "true", "false"]);
+    alike(crate::qc::native::forms::SOURCES[0].1.as_bytes(), crate::qc::native::forms::install, &["15", "6", "5", "7", "10070401", "7", "true", "8", &depth, &depth, "true", "false"]);
 }
 
 #[test]
 fn varargs_multiple_values_and_goto_run_alike_natively_and_as_bytecode() {
-    alike(crate::qc::native::values::SOURCE, crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2", "351", "2"]);
+    alike(crate::qc::native::values::SOURCES[0].1.as_bytes(), crate::qc::native::values::install, &["4", "3", "7", "78", "true", "true", "12", "3", "9", "2", "351", "2"]);
 }
 
 #[test]

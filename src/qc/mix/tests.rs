@@ -29,6 +29,17 @@ pub(super) fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
 }
 
 #[law]
+fn js_boolean_conversion_preserves_false_and_unknown_values() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run x) (if (es-to-bool #f) 1 (if (es-to-bool #t) 2 3)))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(!code.contains("es-to-bool"), "{code}");
+    assert_eq!(run(&mut vm, f, &[Value::int(0)]), "2");
+    let (code, _) = specialize(&mut vm, qc, "(define (run x) (es-to-bool x))", "run", &[true], &[]);
+    assert!(code.contains("(es-to-bool %1)"), "{code}");
+}
+
+#[law]
 fn js_string_conversion_respects_known_kinds() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for (arg, expected) in [(r#""ok""#, "ok"), ("#f", "false"), ("#t", "true")] {
@@ -43,6 +54,45 @@ fn js_string_conversion_respects_known_kinds() {
 }
 
 const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))";
+
+/// Two recursive groups share a leaf and have an edge in only one direction.
+#[law]
+fn call_components_preserve_cycle_boundaries() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let src = "(define (entry x) (list (a x) (c x) (leaf x)))
+               (define (a x) (b x))
+               (define (b x) (if x (a x) (c x)))
+               (define (c x) (d x))
+               (define (d x) (if x (c x) (leaf x)))
+               (define (leaf x) (leaf x))
+               (define (unused x) (a x))";
+    for root in ["entry", "c"] {
+        let forms = data(&mut vm, src).unwrap();
+        call(&mut vm, "collect", &[forms]).unwrap();
+        let entry = vm.string(root.as_bytes());
+        call(&mut vm, "reachable", &[entry]).unwrap();
+        let labels = vm.get_global("COMPONENTS");
+        let [entry, a, b, c, d, leaf, unused] = ["entry", "a", "b", "c", "d", "leaf", "unused"].map(|name| {
+            let key = vm.string(name.as_bytes());
+            vm.get(labels, key)
+        });
+        assert_eq!(unused, Value::NIL);
+        assert_eq!(a, b);
+        assert_eq!(c, d);
+        assert_ne!(c, Value::NIL);
+        assert_ne!(leaf, Value::NIL);
+        assert_ne!(c, leaf);
+        if root == "entry" {
+            assert_ne!(entry, Value::NIL);
+            assert_ne!(a, Value::NIL);
+            assert_ne!(entry, a);
+            assert_ne!(a, c);
+        } else {
+            assert_eq!(entry, Value::NIL);
+            assert_eq!(a, Value::NIL);
+        }
+    }
+}
 
 #[law]
 fn power_unfolds_to_straight_line_code() {
@@ -95,6 +145,18 @@ fn reassigned_projection_is_not_a_structural_alias() {
     let info = vm.get(functions, choose);
     let positions = vm.get(info, walked);
     assert_eq!(vm.get(positions, Value::int(1)), Value::NIL);
+}
+
+/// The throw is in an unfolded helper, outside the closure's syntax tree.
+#[law]
+fn forwarded_escape_crossing_a_closure_uses_runtime_target() {
+    let src = "(define (exit-to k v) (throw k v))
+               (define (run x)
+                 (with-return (fn (k)
+                   (let ((f (fn (v) (exit-to k v)))) (f x) 0))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(17)]), "17");
 }
 
 #[law]
@@ -170,6 +232,112 @@ fn cell_transfer_keeps_unrelated_fields_static() {
     let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
     assert_eq!(run(&mut vm, f, &[Value::int(7)]), "12");
     assert!(!code.contains("(get "), "static field lookup survived: {code}");
+}
+
+#[law]
+fn unfolded_arguments_snapshot_mutable_values_before_later_writes() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for src in [
+        r#"(define (first a b) a)
+           (define (run x)
+             (global-set! "arg-state" x)
+             (first (global-get "arg-state") (global-set! "arg-state" 42)))"#,
+        "(define (first a b) a) (define (run x) (first x (set! x 42)))",
+        "(define (capture a) (fn () a)) (define (run x) (let ((f (capture x))) (set! x 42) (f)))",
+    ] {
+        let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3", "{src}\n{code}");
+    }
+}
+
+#[law]
+fn resolver_splits_local_tuple_fields_in_evaluation_order() {
+    let src = r#"
+        (define (run x)
+          (let ((t (list (global-set! "tuple-state" x)
+                         (global-get "tuple-state")
+                         (global-set! "tuple-state" (+ x 1))
+                         7)))
+            (if (= (get t 4) 7)
+                (+ (+ (get t 2) (get t 2)) (global-get "tuple-state"))
+                0)))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "10");
+    assert!(!code.contains("(get ") && !code.contains("(list ") && !code.contains("(if "), "{code}");
+}
+
+#[law]
+fn resolver_captures_fields_once_and_preserves_object_identity() {
+    let src = r#"
+        (define (run x)
+          (let ((t (list x (table))))
+            (let ((read (fn () (get t 1))))
+              (set! x 42)
+              (put! (get t 2) 1 (read))
+              (get (get t 2) 1))))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3", "{code}");
+    assert!(!code.contains("(list "), "{code}");
+}
+
+#[law]
+fn resolver_keeps_escaping_and_reassigned_tuples() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (body, want) in [
+        ("(let ((a t)) (put! a 2 x) (get t 2))", "2"),
+        ("(set! t (list x 5)) (get t 2)", "5"),
+        ("(let ((write (fn (a) (put! a 2 6)))) (write t) (get t 2))", "6"),
+        ("(get t x)", "7"),
+    ] {
+        let src = format!("(define (run x) (let ((t (list x 7))) {body}))");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(2)]), want, "{src}\n{code}");
+    }
+}
+
+#[law]
+fn resolver_projects_nonescaping_literal_tuple_fields() {
+    let src = "(define (run x) (get (list 4 x 8) 2))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(23)]), "23");
+    assert!(!code.contains("(get ") && !code.contains("(list "), "{code}");
+}
+
+#[law]
+fn resolver_tuple_projection_preserves_effects_and_cell_aliases() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let effects = r#"
+        (define (run x)
+          (+ (get (list (global-set! "tuple-touch" 5) x) 2)
+             (global-get "tuple-touch")))"#;
+    let (effect_code, effect_fn) = specialize(&mut vm, qc, effects, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, effect_fn, &[Value::int(7)]), "12");
+    assert!(effect_code.contains("tuple-touch"), "{effect_code}");
+    assert!(effect_code.contains("(get "), "effectful discarded tuple field was erased: {effect_code}");
+
+    let alias = r#"
+        (define (run x)
+          (let ((c (cell x)))
+            (let ((selected (get (list 0 c) 2)))
+              (if (= selected c) (cell-get c) 0))))"#;
+    let (alias_code, alias_fn) = specialize(&mut vm, qc, alias, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, alias_fn, &[Value::int(3)]), "3");
+    assert!(!alias_code.contains("(get "), "selected tuple field should be normalized: {alias_code}");
+}
+
+#[law]
+fn resolver_does_not_project_through_shadowed_list() {
+    let src = r#"
+        (define (list a b)
+          (let ((t (table))) (put! t 1 a) (put! t 2 b) t))
+        (define (run x) (get (list 1 x) 2))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(31)]), "31");
+    assert!(code.contains("table") || code.contains("put!"), "shadowed list call was projected: {code}");
 }
 
 #[law]

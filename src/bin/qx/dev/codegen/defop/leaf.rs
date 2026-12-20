@@ -2,9 +2,9 @@
 //! and their names and paths.
 
 use super::Program;
-use crate::block::Ref;
-use crate::emit::R;
-use crate::tokens::{T, t};
+use ql::block::Ref;
+use crate::dev::codegen::emit::R;
+use crate::dev::codegen::tokens::{T, t};
 
 /// Lower a call's operands in order, keeping each operand's setup beside its expression.
 pub(super) fn operands(args: &[Ref], mut operand: impl FnMut(Ref) -> R<(T, T)>) -> R<(T, Vec<T>)> {
