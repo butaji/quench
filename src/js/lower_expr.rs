@@ -327,23 +327,7 @@ impl Lower<'_> {
         }
         let cooked_arr = self.str_arr(cooked);
         let raw_arr = self.str_arr(raw);
-        let obj_id = self.tag("Object");
-        let obj_node = self.node("Ident", &[obj_id]);
-        let freeze_key = self.tag("freeze");
-        let obj_freeze = self.member(obj_node, freeze_key, KeyKind::Literal, false);
-        let frozen_raw = self.js_call(obj_freeze, vec![raw_arr]);
-        let def_prop_key = self.tag("defineProperty");
-        let obj_def_prop = self.member(obj_node, def_prop_key, KeyKind::Literal, false);
-        let raw_key = self.tag("raw");
-        let raw_key_str = self.node("Str", &[raw_key]);
-        let val_key = self.tag("value");
-        let init_kind = self.tag("init");
-        let zero = self.b.int(0);
-        let val_prop = self.node("Prop", &[val_key, frozen_raw, zero, init_kind]);
-        let desc_props = self.list(vec![val_prop]);
-        let desc_obj = self.node("Object", &[desc_props]);
-        let with_raw = self.js_call(obj_def_prop, vec![cooked_arr, raw_key_str, desc_obj]);
-        let tmpl_obj = self.js_call(obj_freeze, vec![with_raw]);
+        let tmpl_obj = self.node("TagTmpl", &[cooked_arr, raw_arr]);
         let mut args = Vec::with_capacity(1 + tt.quasi.expressions.len());
         args.push(tmpl_obj);
         for ex in &tt.quasi.expressions {
