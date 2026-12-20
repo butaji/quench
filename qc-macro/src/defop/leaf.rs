@@ -11,6 +11,17 @@ use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
 
+/// Lower a call's operands in order, keeping each operand's setup beside its expression.
+pub(super) fn operands(args: &[Ref], mut operand: impl FnMut(Ref) -> R<(T, T)>) -> R<(T, Vec<T>)> {
+    let (mut pre, mut exprs) = (t(), Vec::new());
+    for &arg in args {
+        let (setup, expr) = operand(arg)?;
+        pre = pre.add(setup);
+        exprs.push(expr);
+    }
+    Ok((pre, exprs))
+}
+
 /// The temporaries `(t N)` a handler's own body binds (not its `rt` handlers').
 pub fn temps(p: &Program, b: Ref, out: &mut std::collections::BTreeSet<i64>) {
     let Some(items) = p.b.list(b) else { return };
