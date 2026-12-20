@@ -197,6 +197,7 @@ impl Lower<'_> {
                             let val = self.expr(&p.value)?;
                             let comp = self.flag(computed);
                             let kind = self.tag(match p.kind {
+                                PropertyKind::Init if p.method => "method",
                                 PropertyKind::Init => "init",
                                 PropertyKind::Get => "get",
                                 PropertyKind::Set => "set",
