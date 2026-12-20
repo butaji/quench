@@ -182,8 +182,11 @@
   (set-dlv! fi (get e 2) dl)
   (an (get e 4) fi dl))
 
-(define (any-dyn-param g)
-  (dyn-param-from? g 1))
+; Unfolding a dynamic argument still emits a residual binding, even when
+; the body itself is static. Annotation and cell transfer must agree about
+; that boundary or a static cell descriptor can leak into runtime values.
+(define (residual-result? g)
+  (or (get g "res") (dyn-param-from? g 1)))
 
 (define (dyn-param-from? g i)
   (and (<= i (get g "nparams"))
@@ -253,7 +256,7 @@
                              (and (not (= times bts)) (all-dynamic? g 1 (get g "nparams") nil))))))
           (put! MEMO e memo)
           (if memo (do (mark-callee g "memoized") (generalize e fi g)))
-          (or memo (get g "res") (any-dyn-param g)))))))
+          (or memo (residual-result? g)))))))
 
 ; Whether a call to STRUCTURAL g0 walks static structure: every parameter it descends (passes parts
 ; of on, itself or through its callees) is static, and one is. Only such a call unfolds whatever the
@@ -522,41 +525,67 @@
 ; from its container unless its exact field is known.
 (define CARRIERS (tag-set '("list" "assoc" "conj" "copy" "list*")))
 
-; Follow only immutable lexical aliases and projections of literal lists.
-; Initializers can refer only to earlier bindings. Unknown indices, calls and
-; writes keep the conservative whole-container rule.
+; A field projected through an unfolded producer belongs to its caller
+; only if the producer returns a constant or an unchanged formal there.
+; Never interpret a callee-local slot number in the caller's environment.
+; Follow the acyclic call graph only. Unknown fields keep the carrier.
+(define (project-field base index fi)
+  (let ((t (get base 1)))
+    (cond ((and (= t "prim") (= (get base 2) "list") (<= index (- (len base) 2)))
+           (get base (+ index 2)))
+          ((and (= t "call") (st? base) (get SITE base))
+           (let ((g (get SITE base)))
+             (if (not (same-scc? fi g))
+                 (let ((result (field-source (get g "core") g))
+                       (field (project-field result index g)))
+                   (if field
+                       (let ((v (field-source field g)) (tag (get v 1)))
+                         (cond ((= tag "const") v)
+                               ((and (= tag "var") (<= (get v 2) (get g "nparams"))
+                                     (not (get (get g "assigned") (get v 2))))
+                                (get base (+ (get v 2) 2)))))))))))))
+
+; Follow immutable aliases and exact projections. Initializers only refer
+; to earlier bindings. The query tracks provenance and never rewrites code.
 (define (field-source e fi)
-  (cond ((= (get e 1) "var")
-         (let ((slot (get e 2)))
-           (let ((init (get (get fi "initializers") slot)))
-             (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
-                 (field-source init fi) e))))
-        ((get-chain? e)
-         (let ((base (field-source (get e 3) fi)) (key (get e 4)))
-           (if (and (= (get base 1) "prim") (= (get base 2) "list")
-                    (= (get key 1) "const") (= (kind (get key 2)) "int")
-                    (> (get key 2) 0) (<= (get key 2) (- (len base) 2)))
-               (field-source (get base (+ (get key 2) 2)) fi)
-               e)))
-        (else e)))
+  (let ((t (get e 1)))
+    (cond ((= t "var")
+           (let ((slot (get e 2)))
+             (let ((init (get (get fi "initializers") slot)))
+               (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
+                   (field-source init fi) e))))
+          ((and (= t "let") (st? e)) (field-source (get e 4) fi))
+          ((get-chain? e)
+           (let ((key (get e 4)))
+             (if (and (= (get key 1) "const") (= (kind (get key 2)) "int") (> (get key 2) 0))
+                 (let ((field (project-field (field-source (get e 3) fi) (get key 2) fi)))
+                   (if field (field-source field fi) e))
+                 e)))
+          (else e))))
 
 ; A truthy left operand can be the result of or, including a cell
 ; or escape. Only a falsey value short-circuits and. The condition
 ; of an if is never returned by the conditional itself.
 (define (result-start tag) (if (= tag "or") 2 3))
 
+; Normal completion forwards a single child's value through these forms.
+; Both the forward holder analysis and backward boxing demand follow it.
+(define (value-tail e t)
+  (cond ((= t "do") (get e (len e)))
+        ((or (= t "let") (= t "cell") (= t "steal") (= t "esc") (= t "letv")) (get e 4))
+        ((= t "letvc") (get e 5))
+        ((= t "at") (get e 3))))
+
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
-  (let ((t (get e 1)))
-    (cond ((= t "var") (get (holders fi k) (get e 2)))
+  (let ((t (get e 1)) (tail (value-tail e t)))
+    (cond (tail (holds? tail fi k))
+          ((= t "var") (get (holders fi k) (get e 2)))
           ((get-chain? e)
            (let ((field (field-source e fi)))
              (holds? (if (= field e) (get e 3) field) fi k)))
           ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
           ((or (= t "if") (= t "and") (= t "or")) (holds-from? e (result-start t) fi k))
-          ((= t "do") (holds? (get e (len e)) fi k))
-          ((or (= t "let") (= t "cell") (= t "steal")) (holds? (get e 4) fi k))
-          ((= t "at") (holds? (get e 3) fi k))
           ((= t "call") (and (get SITE e) (get (holders (get SITE e) k) "res")))
           (else #f))))
 
@@ -577,14 +606,12 @@
 ; Makes what e holds of kind k run-time objects: the slot of a cell or escape, or of a variable
 ; holding one, dynamic; a structure carrying one built at run time; a call's result in the callee.
 (define (box e fi k consumer)
-  (let ((t (get e 1)))
-    (cond ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
+  (let ((t (get e 1)) (tail (value-tail e t)))
+    (cond (tail (lifted-kind tail fi k consumer))
+          ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
           ((= t "prim") (mark NFORCED e))
           ((or (= t "if") (= t "and") (= t "or"))
            (each-from e (result-start t) (fn (c) (lifted-kind c fi k consumer))))
-          ((= t "do") (lifted-kind (get e (len e)) fi k consumer))
-          ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k consumer))
-          ((= t "at") (lifted-kind (get e 3) fi k consumer))
           ((and (= t "call") (get SITE e)) (mark-callee (get SITE e) "res-boxed")))))
 
 
@@ -599,6 +626,7 @@
 ; The flow through term e of fi: which slots hold cells or escapes, and which static ones are lifted.
 (define (cell-flow e fi)
   (let ((t (get e 1)) (d (not (st? e))))
+    (if d (let ((tail (value-tail e t))) (if tail (lifted tail fi e))))
     (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi e)))
           ((= t "esc") (mark-holder fi (get e 3) "esc") (mark-holder fi (get e 3) "target")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
@@ -613,7 +641,7 @@
           ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi e)))))
           ((or (= t "if") (= t "and") (= t "or"))
            (if d (each-from e (result-start t) (fn (c) (lifted c fi e)))))
-          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
+          ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
     (if (not (= t "const")) (each-from e 2 (fn (c) (if (pair? c) (cell-flow c fi)))))))
 
 (define (call-cell-flow e fi g i)
@@ -647,7 +675,8 @@
   (let ((body (get fi "core")))
     (cell-flow body fi)
     (mark-holds fi fi "res" body)
-    (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi nil))))
+    (if (or (get fi "memoized") (get fi "res-boxed") (residual-result? fi))
+        (lifted body fi nil))))
 
 (define (an-fn-body fi)
   (if (and (an (get fi "core") fi 0) (not (get fi "res")))
