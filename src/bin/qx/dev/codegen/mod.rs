@@ -41,6 +41,7 @@ const PARSE_PRIMS: &[(&str, &str)] = &[
     ("str-span", "lib::prim::string::span"),
     ("str-cspan", "lib::prim::string::cspan"),
     ("str-char", "lib::prim::string::char"),
+    ("str-join", "lib::prim::string::join"),
     ("to-str", "lib::prim::string::to_str"),
     ("to-number", "lib::prim::base::to_number"),
     ("integer?", "lib::prim::num::is_integer"),

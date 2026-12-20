@@ -573,9 +573,33 @@ fn js_eval_bindings_belong_to_each_activation() {
     ]);
 }
 
+/// A failed ScriptDeclarationInstantiation cannot leave a lexical binding
+/// behind. Exercise a second script in the very same realm on each path.
+#[law]
+fn js_script_preflight_precedes_publication() {
+    for src in ["let pending;var held;", "let pending;function held(){}", "let pending;label:function held(){}"] {
+        for projected in [false, true] {
+            let mut vm = js_vm();
+            js_direct_str(&mut vm, "let held=7;").unwrap();
+            let result = if projected {
+                let mut compiled = false;
+                let result = eval_p1(&mut vm, src, |_| compiled = true);
+                assert!(compiled, "preflight must run in the target realm for {src}");
+                result.map(|(v, _, _)| v)
+            } else {
+                eval_direct(&mut vm, src)
+            };
+            assert!(result.is_err(), "accepted {src} (projected={projected})");
+            assert_eq!(js_direct_str(&mut vm, "let pending=3;held+pending;").unwrap(), "10");
+        }
+    }
+}
+
 #[law]
 fn js_script_lexicals_share_realm_storage() {
     check_js_projections(&[
+        ("Object.defineProperty(globalThis,'bound',{value:1,writable:true,enumerable:true,configurable:false});(0,eval)('function bound(){return 8;}');bound()+':'+Object.getOwnPropertyDescriptor(globalThis,'bound').configurable;", "8:false"),
+        ("Object.defineProperty(globalThis,'locked',{value:3,configurable:false});let err;try{(0,eval)('function locked(){}');}catch(e){err=e.name;}err+':'+locked;", "TypeError:3"),
         ("let x=1; if(true) function x(){} x;", "1"),
         ("let x=2; let r=$262.createRealm();r.global.f=()=>++x;let y=r.evalScript('let x=9;f()');x+':'+y+':'+r.evalScript('x');", "3:3:9"),
         ("let x=1; const read=()=>x; x++; let before=(0,eval)('x'); (0,eval)('x=9'); before+':'+read()+':'+x;", "2:9:9"),
@@ -807,6 +831,9 @@ fn js_parameter_closures_keep_their_own_bindings() {
 #[law]
 fn js_eval_declarations_target_the_active_variable_scope() {
     check_js_projections(&[
+        (r#"function f(){let x=1;let g=eval("'use strict';var x;function x(){return y;}let y=3;var x;x;");return g()+':'+x;}f();"#, "3:1"),
+        (r#"function f(){eval("var x=7");let a=eval("'use strict';function x(){return 4;}x();");return a+':'+x;}f();"#, "4:7"),
+        (r#"eval("'use strict';var x=1;var x;function g(){return x;}x=9;g();");"#, "9"),
         ("function f(x=1,g=()=>x){eval('var x=3');return (delete x)+':'+x+':'+g();}f();", "true:1:1"),
         ("function f(x=1,g=()=>x){eval('function x(){return 2}');return x()+':'+g();}f();", "2:1"),
         ("let x=1;function f(){eval('function x(){return 2}');return x();}f()+':'+x;", "2:1"),

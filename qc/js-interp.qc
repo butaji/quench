@@ -7,9 +7,9 @@
 
 (define STRUCTURAL
   '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2)
-    "ji-hoist-var" ("ji-hoist-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
+    "ji-hoist-var" ("ji-hoist-vars" 1) ("ji-local-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     ("ji-var-order" 1) "ji-gvar-apply"
-    "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
+    "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) ("ji-check-global-decls" 2) ("ji-check-global-vars" 1) ("ji-check-global-fns" 1) "ji-check-global-name" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-address-body" 1) ("ji-var-slots" 1) ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
@@ -37,14 +37,15 @@
   ("ji-run-in" S D)
   ("ji-hoist" S S S D S)
   ("ji-hoist-plan" S S S S)
-  ("ji-hoist-finish" S S D S S)
+  ("ji-hoist-finish" S S D S)
   ("ji-hoist-init" S S S S D S S)
   ("ji-stmts" S S S D D D D S)
   ("ji-stmts-inner" S S S D D D D S S)
   ("ji-stmt" S S D D D D)
   ("ji-stmt-2" S S S D D D)
   ("ji-hoist-var" S S S S)
-  ("ji-hoist-vars" S S S)
+  ("ji-hoist-vars" S S)
+  ("ji-local-vars" S S)
   ("ji-var-order" S S)
   ("js-hoist-stmts" S S S S)
   ("js-hoist-cases" S S S S)
@@ -56,7 +57,11 @@
   ("ji-b33-target" S S)
   ("ji-b33-bind" S S S)
   ("ji-script-targets" S)
-  ("ji-script-body" S S S)
+  ("ji-script-body" S)
+  ("ji-check-global-decls" S S)
+  ("ji-check-global-vars" S D D)
+  ("ji-check-global-fns" S S D D)
+  ("ji-check-global-name" S S D D)
   ("ji-b33-enter" S S S S S)
   ("ji-b33-stmts" S S S S S S S)
   ("ji-b33-cases" S S S S S)
@@ -144,7 +149,7 @@
 
 (define (ic-ev e env) (ji-expr e env))
 (define (ic-body body env)
-  (with-return (fn (ret) (ji-hoist-finish body env ret "function" #t))))
+  (with-return (fn (ret) (ji-hoist-finish body env ret "function"))))
 (define (ic-mut? name env) #t)
 (define JI-THIS "%js-this")
 (define JI-GEN "%js-gen")
@@ -809,31 +814,8 @@
             (dloop dloop 0))
           (rawset tgt ES-EXT-KEY #f)))))
 
-(define (ji-mod-hoist-vf stmts i env)
-  (if (> i (len stmts)) env
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (js-tick)
-        (cond ((and (= tag "ExportNamed") (get s 2))
-               (let ((d (get s 2)))
-                 (if (and (= (get d 1) "FuncDecl") (get d 2))
-                     (if (ji-has-local? env (get d 2))
-                         (ji-mod-hoist-vf stmts (+ i 1) env)
-                         (let ((c (cell ES-UNDEF (get d 2) #t)))
-                           (ji-mod-hoist-vf stmts (+ i 1) (list (get d 2) c env))))
-                     (ji-mod-hoist-vf stmts (+ i 1) (ji-hoist-vars (ji-var-order (js-hoist-stmt d nil #f) nil) env #f)))))
-              ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
-               (let ((n (get (get s 2) 2)))
-                 (if (ji-has-local? env n)
-                     (ji-mod-hoist-vf stmts (+ i 1) env)
-                     (let ((c (cell ES-UNDEF n #t)))
-                       (ji-mod-hoist-vf stmts (+ i 1) (list n c env))))))
-              ((and (= tag "FuncDecl") (get s 2))
-               (if (ji-has-local? env (get s 2))
-                   (ji-mod-hoist-vf stmts (+ i 1) env)
-                   (let ((c (cell ES-UNDEF (get s 2) #t)))
-                     (ji-mod-hoist-vf stmts (+ i 1) (list (get s 2) c env)))))
-              (else (ji-mod-hoist-vf stmts (+ i 1) (ji-hoist-vars (ji-var-order (js-hoist-stmt s nil #f) nil) env #f)))))))
-
+; Module linking installs all local cells before resolving imports.
+; Evaluation initializes the linked cells, including for cached modules.
 (define JI-MOD-BOX "%mod-box")
 (define (ji-mod-eval-rec rec)
   (if (es-tbl? rec)
@@ -855,7 +837,7 @@
                            (dloop dloop 0)))))
                  (let ((stmts (rawget rec "stmts")) (e2 (rawget rec "env")))
                    (if (and stmts e2)
-                       (with-return (fn (ret) (ji-hoist stmts 1 e2 ret "module"))))))))
+                       (with-return (fn (ret) (ji-hoist-finish stmts e2 ret "module"))))))))
                  (rawset rec "evaluating" #f)
                  (if (not ok)
                      (do (rawset rec "err" res)
@@ -1016,7 +998,7 @@
                     (let ((this-cell (cell ES-UNDEF JI-THIS #t))
                           (dc (cell JI-TDZ "%mod-default" #t))
                           (mbc (cell mod-box JI-MOD-BOX #t)))
-                      (let ((env0 (ji-mod-hoist-vf stmts 1 (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc (list JI-STRICT #t (list JI-THIS this-cell nil))))))))
+                      (let ((env0 (ji-local-vars stmts (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc (list JI-STRICT #t (list JI-THIS this-cell nil))))))))
                         (rawset mod-box "env" env0)
                         (rawset mod-box "rec" rec)
                         (rawset mod-box "cache" cache)
@@ -1103,18 +1085,7 @@
   (let ((stmts (get script 2)))
     (if (ji-has-module? stmts 1)
         (es-throw-syntax-error "Cannot use import or export outside a module")
-        ;; A script's `this` is no binding: a reference that finds none reads the global object.
-        ;; No return escape: a script has no return statement (the parser rejects one).
-        (let ((layout (ji-lex-names-stmts stmts 1 nil #f)))
-          (ji-check-script-lex layout)
-          (let ((strict (ji-has-use-strict? stmts 1))
-                (env0 (if strict (list JI-STRICT #t nil) nil)))
-            (if (ji-expressions? stmts 1)
-                (ji-expressions stmts 1 env0)
-                ; Script vars live on the global object. The local binding
-                ; walk cannot add anything to this lexical environment.
-                (do (ji-declare-script-lex layout)
-                    (ji-script-body stmts env0 strict))))))))
+        (ji-script-body stmts))))
 
 ; An expression-only script introduces no bindings, disposal scope or
 ; statement escapes. Its completion is the final expression's value.
@@ -1172,43 +1143,34 @@
           (rawset ES-R "%mod-cache" (table))))
   (let ((stmts (get script 2)))
     (let ((is-mod (or (and js-mod-is-module (js-mod-is-module)) (ji-has-module? stmts 1))))
-      (let ((this-cell (if is-mod (cell ES-UNDEF JI-THIS #t) nil)))
-        (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))
-                        (list JI-STRICT #t (if this-cell (list JI-THIS this-cell nil) nil))
-                        nil)))
-          (let ((mod-box (table)) (cache (if is-mod (if ES-R (rawget ES-R "%mod-cache") (table)) nil)))
-            (let ((env (if is-mod
-                           (let ((ns (ji-mod-make-ns stmts mod-box))
-                                 (dc (cell JI-TDZ "%mod-default" #t))
-                                 (mbc (cell mod-box JI-MOD-BOX #t)))
-                             (if (not (es-nil? cur-path))
-                                 (let ((rec (table)))
-                                   (rawset rec "path" cur-path)
-                                   (rawset rec "stmts" stmts)
-                                   (rawset rec "box" mod-box)
-                                   (rawset rec "ns" ns)
-                                   (rawset rec "eval" #t)
-                                   (rawset rec "evaluating" #t)
-                                   (rawset cache cur-path rec)))
-                             (let ((e0 (ji-mod-hoist-vf stmts 1 (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc env0))))))
-                               (rawset mod-box "env" e0)
-                               (rawset mod-box "cache" cache)
-                               (if (not (es-nil? cur-path))
-                                   (let ((cr (rawget cache cur-path)))
-                                     (if (es-tbl? cr) (do (rawset cr "env" e0) (rawset mod-box "rec" cr)))))
-                               (let ((e2 (ji-mod-bind-imports stmts 1 ns e0 cur-path cache #f)))
-                                 (rawset mod-box "env" e2)
-                                 (if (not (es-nil? cur-path))
-                                     (let ((cr (rawget cache cur-path))) (if (es-tbl? cr) (rawset cr "env" e2))))
-                                 (ji-mod-populate-star ns mod-box cur-path cache #f)
-                                 e2)))
-                           (let ((layout (ji-lex-names-stmts stmts 1 nil #f)))
-                             (ji-check-script-lex layout)
-                             (ji-eval-check-global-ext (ji-var-order (js-hoist-stmts stmts 1 nil #f) nil) stmts 1)
-                             (ji-declare-script-lex layout)
-                             env0))))
-              (if is-mod (ji-hoist stmts 1 env nil "module")
-                  (ji-script-body stmts env (ji-has-use-strict? stmts 1))))))))))
+      (if (not is-mod) (ji-script-body stmts)
+          (let ((this-cell (cell ES-UNDEF JI-THIS #t))
+                (env0 (list JI-STRICT #t (list JI-THIS this-cell nil)))
+                (mod-box (table)) (cache (if ES-R (rawget ES-R "%mod-cache") (table)))
+                (ns (ji-mod-make-ns stmts mod-box))
+                (dc (cell JI-TDZ "%mod-default" #t))
+                (mbc (cell mod-box JI-MOD-BOX #t)))
+            (if (not (es-nil? cur-path))
+                (let ((rec (table)))
+                  (rawset rec "path" cur-path)
+                  (rawset rec "stmts" stmts)
+                  (rawset rec "box" mod-box)
+                  (rawset rec "ns" ns)
+                  (rawset rec "eval" #t)
+                  (rawset rec "evaluating" #t)
+                  (rawset cache cur-path rec)))
+            (let ((e0 (ji-local-vars stmts (ji-hoist-lex stmts 1 (list JI-MOD-BOX mbc (list "%mod-default" dc env0))))))
+              (rawset mod-box "env" e0)
+              (rawset mod-box "cache" cache)
+              (if (not (es-nil? cur-path))
+                  (let ((cr (rawget cache cur-path)))
+                    (if (es-tbl? cr) (do (rawset cr "env" e0) (rawset mod-box "rec" cr)))))
+              (let ((e2 (ji-mod-bind-imports stmts 1 ns e0 cur-path cache #f)))
+                (rawset mod-box "env" e2)
+                (if (not (es-nil? cur-path))
+                    (let ((cr (rawget cache cur-path))) (if (es-tbl? cr) (rawset cr "env" e2))))
+                (ji-mod-populate-star ns mod-box cur-path cache #f)
+                (ji-hoist-finish stmts e2 nil "module"))))))))
 
 ; ---- hoisting ----
 
@@ -1250,9 +1212,9 @@
       (let ((c (cell ES-UNDEF name #t))) (list name c env))))
 
 ; Allocate in source order. A repeated name reuses the first cell.
-(define (ji-hoist-vars names env is-fn)
+(define (ji-hoist-vars names env)
   (if (not names) env
-      (ji-hoist-vars (get names 3) (ji-hoist-var (get names 1) env is-fn (get names 2)) is-fn)))
+      (ji-hoist-vars (get names 3) (ji-hoist-var (get names 1) env #f (get names 2)))))
 
 ; The shared declaration walker traverses statements. Patterns use
 ; the same name collector as lexical declarations, without guest cells.
@@ -1298,13 +1260,23 @@
       (do (ji-gvar-declare (get candidates 2) #f)
           (ji-script-targets (get candidates 3)))))
 
-(define (ji-script-body stmts env strict)
-  (let ((candidates (if strict nil (ji-b33-enter stmts nil nil #f #f))))
-    (ji-gvar-apply (ji-var-order (js-hoist-stmts stmts 1 nil #f) nil))
-    (ji-script-targets candidates)
-    ; Script declarations live in the realm. Only inner scopes add cells.
-    (ji-hoist-init stmts 1 (or (ji-address-stmts stmts 1 (list 0 (list) (if strict "strict" "script")) (list)) stmts)
-      (if candidates (list JI-B33 candidates env) env) nil "script" nil)))
+(define (ji-script-body stmts)
+  (let ((strict (ji-has-use-strict? stmts 1))
+        (env (if strict (list JI-STRICT #t nil))))
+    (if (ji-expressions? stmts 1)
+        (ji-expressions stmts 1 env)
+        (let ((layout (ji-lex-names-stmts stmts 1 nil #f))
+              (vars (ji-var-order (js-hoist-stmts stmts 1 nil #f) nil))
+              (candidates (if strict nil (ji-b33-enter stmts nil nil #f #f))))
+          ; Both entry points validate the complete script before publishing
+          ; any binding. Reuse the ordered declarations for installation.
+          (ji-check-script-lex layout)
+          (ji-check-global-decls vars stmts)
+          (ji-declare-script-lex layout)
+          (ji-gvar-apply vars)
+          (ji-script-targets candidates)
+          (ji-hoist-init stmts 1 (or (ji-address-stmts stmts 1 (list 0 (list) (if strict "strict" "script")) (list)) stmts)
+            (if candidates (list JI-B33 candidates env) env) nil "script" nil)))))
 
 ; Bind local cells in declaration order. Global var creation follows the
 ; existing reverse order. Offset keys distinguish same-named declarations.
@@ -1359,9 +1331,15 @@
 ; and functions with configurable descriptors. Blocks use #f.
 (define (ji-hoist stmts i env ret scope)
   (if (= scope "global-eval") (ji-gvar-apply (ji-var-order (js-hoist-stmts stmts i nil #t) nil)))
-  (let ((is-fn (= scope "function"))
-        (plan (ji-var-order (ji-hoist-plan stmts i nil is-fn) nil)))
-    (ji-hoist-finish stmts (ji-hoist-vars plan env is-fn) ret scope is-fn)))
+  (let ((plan (ji-var-order (ji-hoist-plan stmts i nil #f) nil)))
+    (ji-hoist-finish stmts (ji-hoist-vars plan env) ret scope)))
+
+; Modules, static blocks and strict eval have a fresh variable environment with
+; no parameters. Use the same ordered, deduplicated slots as a call.
+(define (ji-local-vars stmts env)
+  (let ((plan (ji-hoist-plan stmts 1 nil #t))
+        (slots (ji-var-slots (ji-var-order plan nil) nil nil)))
+    (ji-bind-layout slots env "var")))
 
 ; Global property creation and conflict checks observe declaration order.
 (define (ji-var-order names out)
@@ -1396,8 +1374,9 @@
 
 ; Only a syntactic candidate needs the enclosing strictness. Keep the
 ; declaration continuation shared when the runtime scope is unknown.
-(define (ji-hoist-finish all-stmts env ret scope is-fn)
-  (let ((candidates (ji-b33-enter all-stmts nil nil is-fn #f))
+(define (ji-hoist-finish all-stmts env ret scope)
+  (let ((is-fn (or (= scope "function") (= scope "generator")))
+        (candidates (ji-b33-enter all-stmts nil nil is-fn #f))
         (prepared
           (if (and candidates (not (ic-has? env JI-STRICT)))
               (let ((st (ji-b33-bind candidates env (if (= scope "generator") "function" scope))))
@@ -1408,6 +1387,26 @@
     (let ((layout (if is-fn (ji-lex-names-stmts all-stmts 1 nil #f) nil)))
       (ji-hoist-init all-stmts 1 all-stmts (ji-enter-lex layout prepared #f) ret scope layout))))
 
+; A fixed global property can accept a function only as a value update.
+; Its attributes are preserved. Eval creates configurable new properties.
+(define (ji-fixed-global? d)
+  (and (not (es-nil? d)) (= (rawget d "configurable") #f)))
+
+(define (ji-check-function-desc name d)
+  (if (and (ji-fixed-global? d)
+           (or (es-desc-is-accessor? d) (= (rawget d "writable") #f) (= (rawget d "enumerable") #f)))
+      (es-throw-type-error (.. "Cannot redeclare non-configurable global property '" name "'"))))
+
+(define (ji-publish-global-fn name f ev)
+  (let ((gobj (es-global)) (d (es-get-own-desc gobj name)))
+    (if (not ev) (ji-mark-script-var name))
+    (if (ji-fixed-global? d)
+        (let ((nd (table)))
+          (ji-check-function-desc name d)
+          (rawset nd "value" f)
+          (es-define-prop gobj name nd))
+        (es-def-data-desc gobj name f #t #t ev))))
+
 (define (ji-hoist-init-fn s env scope)
   (let ((name (get s 2))
         (g (or (= scope "script") (= scope "global-eval")))
@@ -1416,25 +1415,7 @@
         (let ((evb (if (= scope "eval") (ji-evars-object env) nil))
               (ref (cond (g nil) (evb (ji-eval-var-ref env name)) (else (ji-resolve-binding env name)))))
           (if ref (ji-store-binding ref f) (if evb (rawset evb name f)))
-          (if g
-              (if (= scope "global-eval")
-                  (let ((d (es-get-own-desc (es-global) name)))
-                    (if (or (es-nil? d) (not (= (rawget d "configurable") #f)))
-                        (es-def-data-desc (es-global) name f #t #t #t)
-                        (let ((nd (table))) (rawset nd "value" f) (es-define-prop (es-global) name nd))))
-                  (let ((gobj (es-global)) (d (es-get-own-desc (es-global) name)))
-                    (ji-mark-script-var name)
-                    (if (es-nil? d)
-                        (if (rawequal (rawget gobj ES-EXT-KEY) #f)
-                            (es-throw-type-error (.. "Cannot declare global function '" name "'"))
-                            (es-def-data-desc gobj name f #t #t #f))
-                        (if (not (= (rawget d "configurable") #f))
-                            (es-def-data-desc gobj name f #t #t #f)
-                            (if (and (not (es-desc-is-accessor? d))
-                                     (not (= (rawget d "writable") #f))
-                                     (not (= (rawget d "enumerable") #f)))
-                                (let ((nd (table))) (rawset nd "value" f) (es-define-prop gobj name nd))
-                                (es-throw-type-error (.. "Cannot redeclare global function '" name "'"))))))))))
+          (if g (ji-publish-global-fn name f (= scope "global-eval")))))
     f))
 
 (define (ji-hoist-init stmts i all-stmts env ret scope layout)
@@ -2726,58 +2707,33 @@
               ((= key name) env)
               (else (ji-eval-var-ref (get env 3) name))))))
 
-(define (ji-eval-check-global-ext vars stmts i)
+(define (ji-check-global-name name function non-ext gl)
+  (if (and (es-tbl? gl) (not (= (rawget gl name) nil)))
+      (es-throw-syntax-error (.. "Identifier '" name "' has already been declared")))
+  (if (and non-ext (not (es-global-has name)))
+      (es-throw-type-error (.. (if function "Cannot define function '" "Cannot define variable '")
+                               name "', global object is not extensible")))
+  (if function (ji-check-function-desc name (es-get-own-desc (es-global) name))))
+
+(define (ji-check-global-vars vars non-ext gl)
+  (if vars
+      (do (js-tick)
+          (ji-check-global-name (get vars 1) #f non-ext gl)
+          (ji-check-global-vars (get vars 3) non-ext gl))))
+
+(define (ji-check-global-fns stmts i non-ext gl)
+  (if (<= i (len stmts))
+      (let ((s (ji-unwrap-label (get stmts i))))
+        (js-tick)
+        (if (and (= (get s 1) "FuncDecl") (get s 2))
+            (ji-check-global-name (get s 2) #t non-ext gl))
+        (ji-check-global-fns stmts (+ i 1) non-ext gl))))
+
+(define (ji-check-global-decls vars stmts)
   (let ((non-ext (rawequal (rawget (es-global) ES-EXT-KEY) #f))
         (gl (rawget ES-R "lex")))
-    (let ((loop-v (fn (self vs)
-                    (if vs
-                        (let ((vn (get vs 1)))
-                          (js-tick)
-                          (if (and (es-tbl? gl) (not (= (rawget gl vn) nil)))
-                              (es-throw-syntax-error (.. "Identifier '" vn "' has already been declared")))
-                          (if (and non-ext (not (es-global-has vn)))
-                              (es-throw-type-error (.. "Cannot define variable '" vn "', global object is not extensible")))
-                          (self self (get vs 3)))))))
-      (loop-v loop-v vars))
-    (let ((loop-f (fn (self j)
-                    (if (<= j (len stmts))
-                        (let ((s (get stmts j)))
-                          (js-tick)
-                          (if (and (= (get s 1) "FuncDecl") (get s 2))
-                              (let ((fnm (get s 2)))
-                                (if (and (es-tbl? gl) (not (= (rawget gl fnm) nil)))
-                                    (es-throw-syntax-error (.. "Identifier '" fnm "' has already been declared")))
-                                (if (and non-ext (not (es-global-has fnm)))
-                                    (es-throw-type-error (.. "Cannot define function '" fnm "', global object is not extensible")))
-                                (let ((d (es-get-own-desc (es-global) fnm)))
-                                  (if (and (not (= d nil)) (= (rawget d "configurable") #f)
-                                           (or (es-desc-is-accessor? d) (= (rawget d "writable") #f) (= (rawget d "enumerable") #f)))
-                                      (es-throw-type-error (.. "Cannot redeclare non-configurable global property '" fnm "'"))))))
-                          (self self (+ j 1)))))))
-      (loop-f loop-f 1))))
-
-(define (ji-eval-strict-vars vars env)
-  (if (not vars) env
-      (do (js-tick)
-          (ji-eval-strict-vars (get vars 3) (ji-hoist-var (get vars 1) env #t #f)))))
-
-(define (ji-eval-strict-bind-fns stmts i env)
-  (if (> i (len stmts)) env
-      (let ((s (get stmts i)))
-        (js-tick)
-        (if (= (get s 1) "FuncDecl")
-            (let ((c (cell ES-UNDEF (get s 2) #t)))
-              (ji-eval-strict-bind-fns stmts (+ i 1) (list (get s 2) c env)))
-            (ji-eval-strict-bind-fns stmts (+ i 1) env)))))
-
-(define (ji-eval-strict-init-fns stmts i env)
-  (if (<= i (len stmts))
-      (let ((s (get stmts i)))
-        (js-tick)
-        (if (= (get s 1) "FuncDecl")
-            (let ((c (ji-lookup-local env (get s 2))))
-              (if c (cell-set! c (ji-make-func s env nil)))))
-        (ji-eval-strict-init-fns stmts (+ i 1) env))))
+    (ji-check-global-vars vars non-ext gl)
+    (ji-check-global-fns stmts 1 non-ext gl)))
 
 (define (ji-priv-decls-arr ks i n seen acc)
   (if (> i n) acc
@@ -3929,7 +3885,7 @@
                                (let ((items (if has-using (es-arr-new) nil)))
                                  (let ((dc (cell items JI-DISPOSE #t)))
                                    (let ((senv (if has-using (list JI-DISPOSE dc body-env) body-env)))
-                                     (ji-gen-attach-step gen (ji-hoist-finish body senv nil "generator" #t) is-async items))))
+                                     (ji-gen-attach-step gen (ji-hoist-finish body senv nil "generator") is-async items))))
                                (ji-gen-attach-eager gen buf body body-env is-async)))))))
                  name params is-strict #f)
                (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
@@ -4005,7 +3961,7 @@
             (let ((menv (list "%js-home" hc env)))
               (cond ((= mkind "static-block")
                      (let ((tc (cell ctor JI-THIS #t)))
-                       (with-return (fn (ret) (ji-hoist val-node 1 (list JI-PARAMS nil (list JI-THIS tc menv)) ret "function")))))
+                       (ic-body val-node (ji-local-vars val-node (list JI-PARAMS nil (list JI-THIS tc menv))))))
                     ((and (= mkind "field") is-static)
                      (let ((key (rawget mkeys i))
                            (tc (cell ctor JI-THIS #t)) (ifc (cell #t JI-IN-FIELD #t)))

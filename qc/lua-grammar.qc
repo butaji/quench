@@ -391,7 +391,7 @@
   (set! LX-CHUNK chunkname)
   (set! LX-POS 1)
   (set! LX-LINE 1)
-  (set! LX-BUF "")
+  (set! LX-BUF (table))
   (set! PS-DEPTH 0)
   (set! PS-VARARG #t)
   (set! PS-ASSIGNED (table))
