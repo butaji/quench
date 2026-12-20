@@ -571,6 +571,15 @@ fn js_generator_scopes() {
 }
 
 #[law]
+fn js_private_names_distinct_from_public_hash_keys() {
+    check_js_projections(&[
+        ("class C{ '#x'=2; #x=3; read(o){o.#x++;return o?.#x;} } let c=new C(); c.read(c)+':'+c['#x'];", "4:2"),
+        ("class C{ static '#x'=5; static #x=7; static read(){this.#x=9;return this.#x;} } C.read()+':'+C['#x'];", "9:5"),
+        ("class C{ '#m'(){return 1;} #m(){return 2;} run(){return this.#m()+this['#m']();} } new C().run();", "3"),
+    ]);
+}
+
+#[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
         ("let n=0,o=null; o?.[++n]; o?.[++n](); n;", "0"),

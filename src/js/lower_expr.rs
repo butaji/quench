@@ -9,7 +9,7 @@ use oxc_ast::ast::{
 
 use crate::block::Ref;
 
-use super::lower::Lower;
+use super::lower::{KeyKind, Lower};
 
 impl Lower<'_> {
     pub(super) fn expr(&mut self, e: &Expression<'_>) -> Result<Ref, String> {
@@ -44,7 +44,7 @@ impl Lower<'_> {
             Expression::PrivateFieldExpression(pf) => {
                 let obj = self.expr(&pf.object)?;
                 let prop = self.priv_tag(pf.field.name.as_str());
-                Ok(self.member(obj, prop, false, pf.optional))
+                Ok(self.member(obj, prop, KeyKind::Private, pf.optional))
             }
             Expression::PrivateInExpression(pi) => {
                 let prop = self.priv_tag(pi.left.name.as_str());
@@ -191,9 +191,9 @@ impl Lower<'_> {
                 for pk in &obj.properties {
                     match pk {
                         ObjectPropertyKind::ObjectProperty(p) => {
-                            let (key, computed) = self.prop_key(&p.key, p.computed)?;
+                            let (key, key_kind) = self.prop_key(&p.key, p.computed)?;
                             let val = self.expr(&p.value)?;
-                            let comp = self.flag(computed);
+                            let comp = self.b.int(key_kind as i64);
                             let kind = self.tag(match p.kind {
                                 PropertyKind::Init if p.method => "method",
                                 PropertyKind::Init if p.shorthand => "shorthand",
@@ -229,12 +229,12 @@ impl Lower<'_> {
             Expression::StaticMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.tag(m.property.name.as_str());
-                Ok(self.member(obj, prop, false, m.optional))
+                Ok(self.member(obj, prop, KeyKind::Literal, m.optional))
             }
             Expression::ComputedMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
-                Ok(self.member(obj, prop, true, m.optional))
+                Ok(self.member(obj, prop, KeyKind::Computed, m.optional))
             }
             Expression::TemplateLiteral(tl) => {
                 let mut parts = Vec::with_capacity(tl.quasis.len() + tl.expressions.len());
@@ -263,17 +263,17 @@ impl Lower<'_> {
                     ChainElement::StaticMemberExpression(m) => {
                         let obj = self.expr(&m.object)?;
                         let prop = self.tag(m.property.name.as_str());
-                        self.member(obj, prop, false, m.optional)
+                        self.member(obj, prop, KeyKind::Literal, m.optional)
                     }
                     ChainElement::ComputedMemberExpression(m) => {
                         let obj = self.expr(&m.object)?;
                         let prop = self.expr(&m.expression)?;
-                        self.member(obj, prop, true, m.optional)
+                        self.member(obj, prop, KeyKind::Computed, m.optional)
                     }
                     ChainElement::PrivateFieldExpression(pf) => {
                         let obj = self.expr(&pf.object)?;
                         let prop = self.priv_tag(pf.field.name.as_str());
-                        self.member(obj, prop, false, pf.optional)
+                        self.member(obj, prop, KeyKind::Private, pf.optional)
                     }
                     _ => return Err("js: unsupported chain expression".into()),
                 };
@@ -314,10 +314,10 @@ impl Lower<'_> {
         let obj_id = self.tag("Object");
         let obj_node = self.node("Ident", &[obj_id]);
         let freeze_key = self.tag("freeze");
-        let obj_freeze = self.member(obj_node, freeze_key, false, false);
+        let obj_freeze = self.member(obj_node, freeze_key, KeyKind::Literal, false);
         let frozen_raw = self.js_call(obj_freeze, vec![raw_arr]);
         let def_prop_key = self.tag("defineProperty");
-        let obj_def_prop = self.member(obj_node, def_prop_key, false, false);
+        let obj_def_prop = self.member(obj_node, def_prop_key, KeyKind::Literal, false);
         let raw_key = self.tag("raw");
         let raw_key_str = self.node("Str", &[raw_key]);
         let val_key = self.tag("value");
@@ -336,16 +336,16 @@ impl Lower<'_> {
         Ok(self.js_call(callee, args))
     }
 
-    pub(super) fn prop_key(&mut self, key: &PropertyKey<'_>, computed: bool) -> Result<(Ref, bool), String> {
+    pub(super) fn prop_key(&mut self, key: &PropertyKey<'_>, computed: bool) -> Result<(Ref, KeyKind), String> {
         if computed {
-            return Ok((self.expr(key.as_expression().ok_or("js: unsupported computed property key")?)?, true));
+            return Ok((self.expr(key.as_expression().ok_or("js: unsupported computed property key")?)?, KeyKind::Computed));
         }
         match key {
-            PropertyKey::StaticIdentifier(id) => Ok((self.tag(id.name.as_str()), false)),
-            PropertyKey::PrivateIdentifier(id) => Ok((self.priv_tag(id.name.as_str()), false)),
-            PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), false)),
-            PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), false)),
-            PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), false)),
+            PropertyKey::StaticIdentifier(id) => Ok((self.tag(id.name.as_str()), KeyKind::Literal)),
+            PropertyKey::PrivateIdentifier(id) => Ok((self.priv_tag(id.name.as_str()), KeyKind::Private)),
+            PropertyKey::StringLiteral(s) => Ok((self.tag(s.value.as_str()), KeyKind::Literal)),
+            PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), KeyKind::Literal)),
+            PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), KeyKind::Literal)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),
         }
     }
@@ -359,17 +359,17 @@ impl Lower<'_> {
             AssignmentTarget::StaticMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.tag(m.property.name.as_str());
-                Ok(self.member(obj, prop, false, false))
+                Ok(self.member(obj, prop, KeyKind::Literal, false))
             }
             AssignmentTarget::ComputedMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
-                Ok(self.member(obj, prop, true, false))
+                Ok(self.member(obj, prop, KeyKind::Computed, false))
             }
             AssignmentTarget::PrivateFieldExpression(pf) => {
                 let obj = self.expr(&pf.object)?;
                 let prop = self.priv_tag(pf.field.name.as_str());
-                Ok(self.member(obj, prop, false, false))
+                Ok(self.member(obj, prop, KeyKind::Private, false))
             }
             AssignmentTarget::ArrayAssignmentTarget(arr) => {
                 let mut elems = Vec::with_capacity(arr.elements.len());
@@ -400,7 +400,7 @@ impl Lower<'_> {
                         AssignmentTargetProperty::AssignmentTargetPropertyProperty(pp) => {
                             let (key, comp) = self.prop_key(&pp.name, pp.computed)?;
                             let val = self.maybe_default_target(&pp.binding)?;
-                            let cr = self.flag(comp);
+                            let cr = self.b.int(comp as i64);
                             props.push(self.node("PropTarget", &[key, val, cr, Ref::NIL]));
                         }
                     }
@@ -436,17 +436,17 @@ impl Lower<'_> {
             SimpleAssignmentTarget::StaticMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.tag(m.property.name.as_str());
-                Ok(self.member(obj, prop, false, false))
+                Ok(self.member(obj, prop, KeyKind::Literal, false))
             }
             SimpleAssignmentTarget::ComputedMemberExpression(m) => {
                 let obj = self.expr(&m.object)?;
                 let prop = self.expr(&m.expression)?;
-                Ok(self.member(obj, prop, true, false))
+                Ok(self.member(obj, prop, KeyKind::Computed, false))
             }
             SimpleAssignmentTarget::PrivateFieldExpression(pf) => {
                 let obj = self.expr(&pf.object)?;
                 let prop = self.priv_tag(pf.field.name.as_str());
-                Ok(self.member(obj, prop, false, false))
+                Ok(self.member(obj, prop, KeyKind::Private, false))
             }
             other => Err(format!("js: unsupported update target {:?}", std::mem::discriminant(other))),
         }
