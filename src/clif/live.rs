@@ -420,14 +420,42 @@ impl Walk<'_> {
         }
         let Some(&pc) = args.first() else { return Sum::exit(Exit::Dynamic) };
         let reads = self.expr(pc, failed);
-        let exit = match name {
-            "goto" => match self.pc_const(pc) {
-                Some(a) if self.targets.contains(&a) => Exit::Cell(a),
-                _ => Exit::Dynamic,
-            },
-            _ => Exit::Dynamic,
+        let exits = match name {
+            "goto" => self.pcs(pc, &[]).map_or_else(|| Sum::exit(Exit::Dynamic), |pcs| {
+                pcs.into_iter().map(|a| Sum::exit(if self.targets.contains(&a) { Exit::Cell(a) } else { Exit::Dynamic })).reduce(Sum::join).unwrap_or_else(|| Sum::exit(Exit::Dynamic))
+            }),
+            _ => Sum::exit(Exit::Dynamic),
         };
-        Sum::then(reads, Sum::exit(exit))
+        Sum::then(reads, exits)
+    }
+
+    /// The constant pcs a jump target may be: its own, or each one a select between targets
+    /// chooses (a conditional jump's taken and fall-through cells), through the names `let` binds.
+    fn pcs(&self, e: Ref, names: &[(&str, Ref)]) -> Option<Vec<u64>> {
+        let p = self.prog;
+        if let Some(s) = p.b.sym(e)
+            && let Some(&(_, v)) = names.iter().rev().find(|(n, _)| *n == s)
+        {
+            return self.pcs(v, names);
+        }
+        if let Some(a) = self.pc_const(e) {
+            return Some(vec![a]);
+        }
+        let items = p.b.list(e)?;
+        match (p.b.sym(*items.first()?)?, items.len()) {
+            ("select", 4) => {
+                let mut x = self.pcs(items[2], names)?;
+                x.extend(self.pcs(items[3], names)?);
+                Some(x)
+            }
+            ("let", 3) => {
+                let bind = p.b.list(items[1])?;
+                let mut inner = names.to_vec();
+                inner.push((p.b.sym(*bind.first()?)?, *bind.get(1)?));
+                self.pcs(items[2], &inner)
+            }
+            _ => None,
+        }
     }
 }
 

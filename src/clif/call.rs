@@ -522,22 +522,23 @@ impl Cx<'_, '_> {
         let live = r.live.kinds.get(&addr);
         let is_live = |k: usize| live.is_none_or(|l| l.contains(k));
         let mut env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
-        let met = match v.arrived.get(&addr) {
+        let arrived = if self.path.outside { &mut v.outside } else { &mut v.arrived };
+        let met = match arrived.get(&addr) {
             Some(m) => crate::clif::cx::meet(m, &env),
             None => env.clone(),
         };
-        v.arrived.insert(addr, met);
-        if let Some(agreed) = v.agreed.as_ref() {
-            let all = agreed.get(&addr).cloned().unwrap_or_default();
-            env = crate::clif::cx::meet(&env, &all);
+        arrived.insert(addr, met);
+        // A cell no path reached in the last print keeps what this one brings.
+        if let Some(all) = v.agreed.as_ref().and_then(|a| a.get(&addr)) {
+            env = crate::clif::cx::meet(&env, all);
         }
         // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
         let mut frame = held(r.live, addr);
-        // A register the version knows the kind of is held in its kind's representation.
+        // A register the version knows is a float is held as its f64 (`Cx::reg_write`).
         frame.raw = frame.cached.iter().filter_map(|&r| match env.get(&r) {
-            Some(&Reg::Kind(k)) => Some((r, k)),
+            Some(&Reg::Kind(crate::clif::cx::Kind::Float)) => Some((r, crate::clif::cx::Kind::Float)),
             _ => None,
         }).collect();
         let alive = r.live.frame.get(&addr);
@@ -565,11 +566,17 @@ impl Cx<'_, '_> {
             let own = Frame { raw: Default::default(), ..frame };
             let fix = Fix { raw: Default::default(), ..fix };
             let b = self.b.create_block();
+            if self.path.outside {
+                v.outside_made.insert(b);
+            }
             v.blocks.insert((addr, (Env::new(), own.clone())), b);
             v.pending.push((addr, (Env::new(), own), b));
             return Some((b, fix));
         }
         let b = self.b.create_block();
+        if self.path.outside {
+            v.outside_made.insert(b);
+        }
         v.blocks.insert((addr, entry.clone()), b);
         *v.made.entry(addr).or_insert(0) += 1;
         v.pending.push((addr, entry, b));
@@ -617,6 +624,69 @@ impl Cx<'_, '_> {
         self.b.switch_to_block(dead);
         self.path.dead = true;
         Ok(())
+    }
+
+    /// Leaves the region for the op's `_full` copy, the handler's code.
+    pub fn leave_full(&mut self, body: &[Ref]) -> R<bool> {
+        let name = format!("{}#full", self.op);
+        self.jump_to(&name)?;
+        if !std::mem::replace(&mut self.path.named, true) {
+            self.colds.push(crate::clif::form::Cold { name, body: body.to_vec() });
+        }
+        Ok(true)
+    }
+
+    /// The edge into the region at cell `addr` (its own Block, entered from outside): proves once
+    /// the kinds every path inside the region agrees on there (`Versions::agreed`), then goes on in
+    /// the version of those kinds. Where a register is not of its kind, the op runs in its `_full`
+    /// copy, as an entry knowing nothing. False when no path inside agrees on a kind.
+    pub fn enter_proved(&mut self, addr: u64, body: &[Ref]) -> R<bool> {
+        let Some(r) = self.region else { return Ok(false) };
+        let kinds = r.versions.borrow().agreed.as_ref().and_then(|a| a.get(&addr).cloned()).unwrap_or_default();
+        if kinds.is_empty() || !r.versions.borrow().made.contains_key(&addr) {
+            return Ok(false);
+        }
+        let name = format!("{}#full", self.op);
+        for (&reg, &kind) in &kinds {
+            let w = self.reg_read(reg);
+            let tag = self.b.ins().ushr_imm_s(w, crate::value::PAYLOAD_BITS as i64);
+            let ok = match kind {
+                Reg::Kind(crate::clif::cx::Kind::Int) => self.b.ins().icmp_imm_s(IntCC::Equal, tag, crate::value::TAG_INT as i64),
+                Reg::Kind(crate::clif::cx::Kind::Float) => self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, tag, crate::value::TAG_MIN as i64),
+                Reg::Tag(t) => self.b.ins().icmp_imm_s(IntCC::Equal, tag, t as i64),
+                Reg::Func(f) => self.b.ins().icmp_imm_s(IntCC::Equal, w, f as i64),
+                Reg::Table(shape) => {
+                    let is = self.b.ins().icmp_imm_s(IntCC::Equal, tag, crate::value::TAG_TABLE as i64);
+                    let (on, no) = (self.b.create_block(), self.b.create_block());
+                    self.b.ins().brif(is, on, &[], no, &[]);
+                    self.b.switch_to_block(no);
+                    self.jump_to(&name)?;
+                    self.b.switch_to_block(on);
+                    self.count(|c| &mut c.tag);
+                    let tp = self.b.ins().band_imm_s(w, crate::value::PAYLOAD_MASK as i64);
+                    let sh = self.load(tp, crate::heap::table::layout::SHAPE as i32);
+                    self.count(|c| &mut c.shape);
+                    self.b.ins().icmp_imm_s(IntCC::Equal, sh, shape as i64)
+                }
+            };
+            if !matches!(kind, Reg::Table(_)) {
+                self.count(|c| &mut c.tag);
+            }
+            let (on, no) = (self.b.create_block(), self.b.create_block());
+            self.b.ins().brif(ok, on, &[], no, &[]);
+            self.b.switch_to_block(no);
+            self.jump_to(&name)?;
+            self.b.switch_to_block(on);
+            self.known.env.insert(reg, kind);
+        }
+        if !std::mem::replace(&mut self.path.named, true) {
+            self.colds.push(crate::clif::form::Cold { name, body: body.to_vec() });
+        }
+        // Proved, the path knows what the paths inside agree on: it is one of them.
+        self.path.outside = false;
+        let to = self.version(addr).ok_or("an entry cell has versions")?;
+        self.jump_version(to);
+        Ok(true)
     }
 
     /// Tail-calls the cold handler `name` of this op, declaring it on first use. The block that
