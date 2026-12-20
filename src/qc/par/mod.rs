@@ -13,8 +13,6 @@ mod pool;
 mod worker;
 pub mod tests;
 
-use std::sync::Arc;
-
 use crate::block::{Blocks, Ref};
 use crate::lib::prim::{Res, arg};
 use crate::parallel::{Queue, workers};
@@ -56,12 +54,12 @@ pub unsafe fn map_on_unchecked(vm: &mut Vm, f: Value, xs: Value, n: usize) -> Re
     if n <= 1 || pool::in_worker() {
         return inline(vm, f, &items);
     }
-    let code = Arc::new(Code::of(vm, f)?);
+    let code = Code::of(vm, f)?;
     let mut blocks = Blocks::default();
     let refs = items.into_iter().map(|x| data::encode(vm, &mut blocks, x)).collect::<Result<Vec<Ref>, Value>>()?;
     let len = refs.len();
-    let (input, queue) = (Arc::new((blocks, refs)), Arc::new(Queue::new(len)));
-    let outs = pool::on_workers(n, Arc::new(move |w: &mut worker::Worker| w.run(&code, &input.0, &input.1, &queue)));
+    let (input, queue) = ((blocks, refs), Queue::new(len));
+    let outs = pool::on_workers(n, |w: &mut worker::Worker| w.run(&code, &input.0, &input.1, &queue));
     gather(vm, outs, len)
 }
 

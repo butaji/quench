@@ -4,12 +4,16 @@
 //! bodies to `src/vm/prims_gen.rs` from the same forms. `qx gen` writes both, when their stamps change;
 //! a test checks the checked-in copies' stamps.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::block::{Blocks, HEAD_TEXT, Head, Ref};
+use crate::op::{BINARY, UNARY, comparison, lookup};
 use crate::qc::algebra::source;
 use crate::qc::mix::{call, data, list, load_source};
 use crate::qc::{mixrt, primitives};
 use crate::root;
+use crate::value::Value;
 use crate::vm::Vm;
 
 /// The printers, in load order: the second reads the first's model.
@@ -18,6 +22,8 @@ pub const PRINTERS: &[&str] = &["qc/rust-ops.qc", "qc/rust-prims.qc"];
 #[path = "../../src/bin/qx/dev/codegen/defop/sources.rs"]
 mod ops_sources;
 pub use ops_sources::SOURCES;
+/// The native compiler's analysis of a program (`analyze`): its printer's facts, read by `qx gen`.
+pub const ANALYSIS: &str = "qc/rust-facts.qc";
 /// The checked-in generated files.
 pub const OUTPUT: &str = "src/vm/ops_gen.rs";
 pub const PRIMS_OUTPUT: &str = "src/vm/prims_gen.rs";
@@ -104,6 +110,146 @@ fn generator_files() -> Result<Vec<PathBuf>, String> {
     }
     files.sort();
     Ok(files)
+}
+
+/// What the analysis proves about a program before the native compiler prints it (`qc/rust-facts.qc`).
+#[derive(Default)]
+pub struct Analysis {
+    /// The bindings in cells: captured by a function and assigned (by their source pre-order ids).
+    pub cells: HashSet<usize>,
+    /// Per function (by its source pre-order id): the bindings it captures, in first-use order (its
+    /// environment slots).
+    pub captures: HashMap<usize, Vec<usize>>,
+    /// Fixed top-level functions: name → (function index, arity).
+    pub functions: HashMap<String, (usize, usize)>,
+    /// Fixed top-level literals: name → the literal in its definition.
+    pub literals: HashMap<String, Ref>,
+    /// The program's own globals: name → slot, in first-definition order.
+    pub globals: HashMap<String, usize>,
+    /// Whether the program passes multiple values.
+    pub multi: bool,
+    /// The top-level functions that return exactly one value on every path.
+    pub single: HashSet<String>,
+}
+
+impl Analysis {
+    /// Whether binding `b` lives in a cell.
+    pub fn cell(&self, b: usize) -> bool {
+        self.cells.contains(&b)
+    }
+
+    /// The bindings function `f` captures, in first-use order.
+    pub fn captured(&self, f: usize) -> &[usize] {
+        self.captures.get(&f).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The heads of the operators: the names whose calls compile to an operation (`rust-facts`'s `quiet`).
+fn operator_names() -> Vec<&'static str> {
+    HEAD_TEXT
+        .iter()
+        .copied()
+        .filter(|s| Head::named(s).is_some_and(|h| lookup(BINARY, h).or_else(|| lookup(UNARY, h)).is_some() || comparison(h).is_some()))
+        .collect()
+}
+
+/// The analysis of `forms` (a program's expanded top-level forms, of `b`) with the primitives named
+/// `prims`: `qc/rust-facts.qc` walks the forms, read as data, and its events and tables are read here.
+pub fn analyze(b: &Blocks, forms: &[Ref], prims: &[&str]) -> Result<Analysis, String> {
+    let text: Vec<String> = forms
+        .iter()
+        .map(|&f| {
+            let mut s = String::new();
+            b.write(f, 0, &mut s);
+            s
+        })
+        .collect();
+    let ops = operator_names();
+    let mut vm = Vm::new();
+    vm.rooted(|vm, roots| {
+        primitives::register(vm);
+        mixrt::register(vm);
+        load_source(vm, &source(ANALYSIS)?, ANALYSIS)?;
+        let text = data(vm, &text.join("\n"))?;
+        let text = roots.push(vm, text);
+        let prims = data(vm, &prims.join(" "))?;
+        let prims = roots.push(vm, prims);
+        let ops = data(vm, &ops.join(" "))?;
+        let ops = roots.push(vm, ops);
+        let out = call(vm, "rust-facts", &[text, prims, ops])?;
+        let out = roots.push(vm, out);
+        decode(vm, out, b, forms)
+    })
+}
+
+/// The text of a name value.
+fn name(vm: &mut Vm, v: Value) -> Result<String, String> {
+    vm.str_bytes(v).map(|s| String::from_utf8_lossy(s).into_owned()).ok_or_else(|| "rust-facts: a name is expected".to_string())
+}
+
+/// The index value `v`.
+fn index(v: Value) -> Result<usize, String> {
+    usize::try_from(v.as_int()).map_err(|_| "rust-facts: an index is expected".to_string())
+}
+
+/// The analysis's result, `[events, functions, literals, single]` (`rust-facts`), as an `Analysis`.
+/// The events (a cons list, latest first) are read in the order the walk made them; a literal's
+/// Ref is the value of its definition in `b`, the form `forms[i]`.
+fn decode(vm: &mut Vm, out: Value, b: &Blocks, forms: &[Ref]) -> Result<Analysis, String> {
+    let [events, functions, literals, single] = vm.items(out)[..] else {
+        return Err("rust-facts: its result has four parts".into());
+    };
+    let mut evs = Vec::new();
+    let mut cell = events;
+    while !cell.is_nil() {
+        let pair = vm.items(cell);
+        evs.push(pair[0]);
+        cell = pair.get(1).copied().unwrap_or(Value::NIL);
+    }
+    let mut a = Analysis::default();
+    let mut captured = HashSet::new();
+    let mut assigned = HashSet::new();
+    for &ev in evs.iter().rev() {
+        let e = vm.items(ev);
+        let kind = name(vm, e[0])?;
+        match kind.as_str() {
+            "cap" => _ = captured.insert(index(e[1])?),
+            "asg" => _ = assigned.insert(index(e[1])?),
+            "lcap" => {
+                let (f, bind) = (index(e[1])?, index(e[2])?);
+                let caps = a.captures.entry(f).or_default();
+                if !caps.contains(&bind) {
+                    caps.push(bind);
+                }
+            }
+            "def" => {
+                let n = name(vm, e[1])?;
+                let slot = a.globals.len();
+                a.globals.entry(n).or_insert(slot);
+            }
+            "multi" => a.multi = true,
+            _ => {}
+        }
+    }
+    a.cells = captured.intersection(&assigned).copied().collect();
+    for f in vm.items(functions) {
+        let [n, i, arity] = vm.items(f)[..] else {
+            return Err("rust-facts: a function is [name, function, arity]".into());
+        };
+        a.functions.insert(name(vm, n)?, (index(i)?, index(arity)?));
+    }
+    for l in vm.items(literals) {
+        let [n, k] = vm.items(l)[..] else {
+            return Err("rust-facts: a literal is [name, form]".into());
+        };
+        let def = forms.get(index(k)? - 1).and_then(|&f| b.list(f)).ok_or("rust-facts: a literal's form")?;
+        let value = *def.get(2).ok_or("rust-facts: a literal's value")?;
+        a.literals.insert(name(vm, n)?, value);
+    }
+    for n in vm.items(single) {
+        a.single.insert(name(vm, n)?);
+    }
+    Ok(a)
 }
 
 /// The stamp on line 2 of the file at `path` is `stamp`: the file is current.
