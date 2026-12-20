@@ -205,7 +205,7 @@
 (define (qe-push-local name reg alias)
   (qe-enter name)
   (let ((n (+ (get QE-F QE-F-NVARS) 1)))
-    (put! (get QE-F QE-F-VARS) n (list name reg #f alias))
+    (put! (get QE-F QE-F-VARS) n (code name reg #f alias))
     (put! QE-F QE-F-NVARS n)))
 
 ; The register level of the first n locals: the next register after them.
