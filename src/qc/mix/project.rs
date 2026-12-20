@@ -178,12 +178,6 @@ pub fn annotate(vm: &mut Vm, r: &mut Roots, src: &str, entry: &str, division: &[
     Ok(r.push(vm, ann))
 }
 
-/// mix specialized to the two-level program `ann` with the specializer's own division: a
-/// generating extension of `ann`, rooted in `r`.
-pub fn generating_extension(vm: &mut Vm, r: &mut Roots, ann: Value, prefix: &str) -> Result<Value, String> {
-    generating_extension_from_spec(vm, r, &sources(SPEC)?, ann, prefix)
-}
-
 fn generating_extension_from_spec(vm: &mut Vm, r: &mut Roots, spec_src: &str, ann: Value, prefix: &str) -> Result<Value, String> {
     let g = specialize(vm, spec_src, SPEC_ENTRY, &SPEC_DIVISION, &[ann], prefix)?;
     Ok(r.push(vm, g))

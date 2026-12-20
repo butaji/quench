@@ -55,19 +55,5 @@ pub fn start_pos(pos: i64, len: usize) -> i64 {
     }
 }
 
-/// A relative end position (`getendpos`): clamped to the string.
-pub fn end_pos(pos: i64, len: usize) -> i64 {
-    let len = len as i64;
-    if pos > len {
-        len
-    } else if pos >= 0 {
-        pos
-    } else if pos < -len {
-        0
-    } else {
-        len + pos + 1
-    }
-}
-
 #[cfg(test)]
 mod tests;

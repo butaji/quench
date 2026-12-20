@@ -201,11 +201,6 @@ impl Table {
         // SAFETY: as the contract.
         unsafe { *self.slots.add(i) }
     }
-    /// Stores hash entry `e`'s value (an index of the hash part's entries).
-    #[inline(always)]
-    pub fn set_entry(&mut self, e: usize, v: Value) {
-        self.hash.ents_mut()[e].1 = v;
-    }
     /// Makes the fields' shape `shape` (a permanent shape of the table's transitions or dictionary).
     #[inline(always)]
     pub fn set_shape(&mut self, shape: *const Shape) {
@@ -222,12 +217,6 @@ impl Table {
         }
         // SAFETY: below the capacity.
         unsafe { self.slots.add(len).write(v) };
-    }
-    /// Whether `push_slot` would fit one more field without growing the slots buffer.
-    #[inline(always)]
-    pub fn has_slot_room(&self) -> bool {
-        // SAFETY: a table's shape is permanent and live.
-        unsafe { Shape::len(self.shape) < self.slot_cap as usize }
     }
     /// The array part.
     #[inline(always)]

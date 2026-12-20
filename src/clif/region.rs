@@ -72,11 +72,6 @@ pub fn code_bytes() -> usize {
     LIVE.load(Ordering::Relaxed)
 }
 
-/// The machine code bytes all regions have made, freed or not.
-pub fn code_bytes_made() -> usize {
-    MADE.load(Ordering::Relaxed)
-}
-
 /// What every region made so far still checks and stores (`Census`).
 static CENSUS: std::sync::Mutex<Census> = std::sync::Mutex::new(Census { tag: 0, nil: 0, shape: 0, store: 0, rep: 0, edge: 0 });
 
