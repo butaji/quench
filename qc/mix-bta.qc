@@ -49,7 +49,10 @@
         (if (get leaf 1)
             (list kind (get leaf 1) (bt-show (get leaf 2) 2) (get src "base"))
             (list (if (= kind "bound") "intrinsic" kind) nil (bt-show (get leaf 2) 2) (get src "base"))))
-      (list kind nil (bt-show t 2) (get src "base"))))
+      (let ((description (if (= kind "boxed")
+                             (.. (bt-show (get t 1) 1) " in " (bt-consumer (get t 2)))
+                             (bt-show t 2))))
+        (list kind nil description (get src "base")))))
 
 ; (pred, term): pred is the slot key of a dynamic variable leaf of t in src, nil at a root.
 (define (leaf-of t src)
@@ -558,23 +561,24 @@
 ; A memoized callee is emitted as a separate function with its own lexical
 ; scope. A cell or escape from the caller must cross that boundary as a
 ; runtime argument, even when an unfolded helper forwarded it unchanged.
-(define (lifted e fi)
-  (lifted-kind e fi "cell")
-  (lifted-kind e fi "esc"))
+(define (lifted e fi consumer)
+  (lifted-kind e fi "cell" consumer)
+  (lifted-kind e fi "esc" consumer))
 
-(define (lifted-kind e fi k)
-  (if (and (st? e) (holds? e fi k)) (box e fi k)))
+(define (lifted-kind e fi k consumer)
+  (if (and (st? e) (holds? e fi k)) (box e fi k consumer)))
 
+; Carry the consuming term through branches for the first boxing diagnostic.
 ; Makes what e holds of kind k run-time objects: the slot of a cell or escape, or of a variable
 ; holding one, dynamic; a structure carrying one built at run time; a call's result in the callee.
-(define (box e fi k)
+(define (box e fi k consumer)
   (let ((t (get e 1)))
-    (cond ((= t "var") (raise fi (get e 2) #t "boxed" e fi))
+    (cond ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
           ((= t "prim") (mark NFORCED e))
-          ((or (= t "if") (= t "and") (= t "or")) (each-from e 3 (fn (c) (lifted-kind c fi k))))
-          ((= t "do") (lifted-kind (get e (len e)) fi k))
-          ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k))
-          ((= t "at") (lifted-kind (get e 3) fi k))
+          ((or (= t "if") (= t "and") (= t "or")) (each-from e 3 (fn (c) (lifted-kind c fi k consumer))))
+          ((= t "do") (lifted-kind (get e (len e)) fi k consumer))
+          ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k consumer))
+          ((= t "at") (lifted-kind (get e 3) fi k consumer))
           ((and (= t "call") (get SITE e)) (mark-callee (get SITE e) "res-boxed")))))
 
 
@@ -589,26 +593,26 @@
 ; The flow through term e of fi: which slots hold cells or escapes, and which static ones are lifted.
 (define (cell-flow e fi)
   (let ((t (get e 1)) (d (not (st? e))))
-    (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi)))
+    (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi e)))
           ((= t "esc") (mark-holder fi (get e 3) "esc") (mark-holder fi (get e 3) "target")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
           ((or (= t "fn") (= t "fnc"))
            (do (box-outer-escapes e fi)
-               (lifted (get e (if (= t "fn") 3 5)) fi)))
+               (lifted (get e (if (= t "fn") 3 5)) fi e)))
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
-                                        (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
+                                        (if (dyn? fi (get e 2)) (lifted (get e 3) fi e)))
           ((and (= t "call") (get SITE e))
            (call-cell-flow e fi (get SITE e) 3))
 
-          ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi)))))
-          ((or (= t "if") (= t "and") (= t "or")) (if d (each-from e 3 (fn (c) (lifted c fi)))))
-          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
+          ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi e)))))
+          ((or (= t "if") (= t "and") (= t "or")) (if d (each-from e 3 (fn (c) (lifted c fi e)))))
+          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
     (if (not (= t "const")) (each-from e 2 (fn (c) (if (pair? c) (cell-flow c fi)))))))
 
 (define (call-cell-flow e fi g i)
   (if (<= i (len e))
       (do (mark-holds fi g (- i 2) (get e i))
-          (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
+          (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi e))
           (call-cell-flow e fi g (+ i 1)))))
 
 
@@ -636,7 +640,7 @@
   (let ((body (get fi "core")))
     (cell-flow body fi)
     (mark-holds fi fi "res" body)
-    (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi))))
+    (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi nil))))
 
 (define (an-fn-body fi)
   (if (and (an (get fi "core") fi 0) (not (get fi "res")))
@@ -826,6 +830,12 @@
 (define (bt-declared-s? g k)
   (let ((sig (declared "BT-SIGS" (get g "base"))))
     (and sig (= (get sig (+ k 1)) "S"))))
+
+; A result escaping the whole function has no consuming expression.
+(define (bt-consumer e)
+  (cond ((not e) "function result")
+        ((= (get e 1) "if") (.. "(if " (bt-show (get e 2) 1) " ...)"))
+        (else (bt-show e 2))))
 
 ; A term as text, abbreviated to `depth` levels of operations.
 (define (bt-show a depth)

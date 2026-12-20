@@ -10,7 +10,7 @@
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
+    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
@@ -22,7 +22,7 @@
     "ji-assign-target" ("ji-destructure" 1) ("ji-assign-arr-iter" 1) ("ji-assign-obj-pat" 1) "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
-    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) "ji-init-block-fns" "ji-gen-loop-stmts" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
+    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
     ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -410,7 +410,7 @@
                   ((and (= tag "ClassDecl") (get (get d 2) 2))
                    (list (get (get d 2) 2) #f acc))
                   ((and block (ji-labeled-function? d))
-                   (list (get (ji-unwrap-label d) 2) #f acc))
+                   (let ((decl (ji-unwrap-label d))) (list (get decl 2) #f acc decl)))
                   (else acc)) block)))))
 
 ; References are (name cell outer [mode ...]). The lexical mode records
@@ -1603,19 +1603,19 @@
   (if (and (= i 1) (not scope))
       (let ((layout (ji-lex-names-stmts stmts 1 nil #t)))
         (let ((inner (ji-enter-lex layout env #t)))
-          (if layout (ji-init-block-fns stmts 1 inner))
+          (ji-init-block-fns layout inner inner)
           (ji-stmts-ready stmts i inner ret brk cont last scope layout)))
       (ji-stmts-ready stmts i env ret brk cont last scope nil)))
 
-; Allocate every binding before making closures so forward and mutual references
-; capture the same complete block environment, including in resumed generators.
-(define (ji-init-block-fns stmts i env)
-  (if (> i (len stmts))
-      nil
-      (let ((s (ji-unwrap-label (get stmts i))))
-        (if (and s (= (get s 1) "FuncDecl") (get s 2))
-            (ji-store-binding (ji-resolve-binding env (get s 2)) (ji-make-func s env nil)))
-        (ji-init-block-fns stmts (+ i 1) env))))
+; The layout and frame have the same order, newest declaration first.
+; Initialize in source order. Every closure captures the full frame,
+; including declarations later in the block or another switch clause.
+(define (ji-init-block-fns layout frame env)
+  (if layout
+      (do (ji-init-block-fns (get layout 3) (get frame 3) env)
+          (let ((decl (get layout 4)))
+            (if decl
+                (ji-store-binding frame (ji-make-func decl env nil)))))))
 
 (define (ji-stmts-ready stmts i env ret brk cont last scope layout)
   (if (and (= i 1) (ji-has-using? stmts 1))
@@ -2068,14 +2068,8 @@
             (ji-init-pat pat val env scope)
             (ji-init-lex-decls decls (+ j 1) env vkind scope))))))
 
-(define (ji-switch-init-fns cases i env)
-  (if (<= i (len cases))
-      (let ((stmts (get (get cases i) 3)))
-        (if stmts (ji-init-block-fns stmts 1 env))
-        (ji-switch-init-fns cases (+ i 1) env))))
-
 (define (ji-switch-body val cases senv ret cont layout)
-  (ji-switch-init-fns cases 1 senv)
+  (ji-init-block-fns layout senv senv)
   (let ((match-idx (ji-switch-find val cases 1 0 senv)))
     (if (> match-idx 0)
         (let ((result (table)))
@@ -3026,7 +3020,7 @@
                  (let ((a (ji-args args 1 (es-arr-new) env)))
                    (if (and (js-direct-call? callee is-opt "eval") (rawequal f (rawget (es-global) ES-EVAL-KEY)))
                        (ji-direct-eval a env)
-                       (let ((tv (if (and ref (= (get ref 1) JI-WITH)) (get ref 2) ES-UNDEF)))
+                       (let ((tv (if ref (if (= (get ref 1) JI-WITH) (get ref 2) ES-UNDEF) ES-UNDEF)))
                          (if (and tail (not (= (get callee 1) "Chain")))
                              (es-tco-make f tv a)
                              (let ((prev-nt (rawget JI-NT-STACK "v")))
@@ -3543,7 +3537,7 @@
 ; and source position, so reading the counter never turns syntax into run-time data.
 (define (ji-gen-plan stmts outer)
   (let ((layout (ji-lex-names-stmts stmts 1 nil #t)) (env (ji-enter-lex layout outer #t)))
-    (ji-init-block-fns stmts 1 env)
+    (ji-init-block-fns layout env env)
     (ji-gen-plan-from stmts 1 env layout (table))))
 
 (define (ji-gen-plan-from stmts i env layout steps)
