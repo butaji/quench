@@ -3118,6 +3118,12 @@
       (if (>= j n) out
           (do (js-tick) (es-arr-push out (es-arg arr j)) (loop (+ j 1)))))))
 
+(define (es-is-cross-realm-array? c)
+  (let ((fr (es-fn-realm-of c)))
+    (and (not (es-nil? fr))
+         (not (rawequal fr (rawget ES-R "cur-realm")))
+         (rawequal c (rawget fr "Array")))))
+
 (define (es-arr-species-create orig len)
   (let ((make-plain (fn ()
                       (if (> len 4294967295)
@@ -3127,7 +3133,7 @@
         (make-plain)
         (let ((c (es-obj-get orig "constructor")))
           (cond ((es-undef? c) (make-plain))
-                ((rawequal c (rawget ES-R "Array")) (make-plain))
+                ((or (rawequal c (rawget ES-R "Array")) (es-is-cross-realm-array? c)) (make-plain))
                 ((not (es-object-or-fn? c)) (es-throw-type-error "Array species constructor is not an object"))
                 (else
                  (let ((sc (es-obj-get c (es-well-known-sym "species"))))

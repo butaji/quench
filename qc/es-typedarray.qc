@@ -584,7 +584,7 @@
   (+ (rawget ta "[[ByteOffset]]") (* idx (rawget ta "[[BytesPerElement]]"))))
 
 (define (es-ta-sab-arg name v)
-  (if (es-ta-is-bigint-name? name) (rawget v ES-PRIM-VAL) v))
+  (if (es-ta-is-bigint-name? name) (rawget (es-ta-bi64-wrap name v) ES-PRIM-VAL) v))
 
 (define (es-ta-sab-wrap name raw)
   (if (es-ta-is-bigint-name? name) (es-bigint-new raw) raw))
