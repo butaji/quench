@@ -1,0 +1,186 @@
+//! `qx oracle`: every program of every corpus runs on every tier of the core and is diffed against its
+//! oracle, the corpus's expected value (its first line's `; =>` or `-- =>`, or `bench/awfy/richards.expected`)
+//! or else the CEK interpreter's output. A corpus's rows are the tiers that run it; a tier that cannot
+//! run a corpus yet is not one of its rows (`random` has no CEK row: CEK is its oracle). Test262 runs
+//! on the JS path, so its row is the sample of the existing runner.
+
+use std::process::Command;
+
+use ql::kernel::{Value, show};
+
+use super::laws::{LUA_ARGS, meta_run, mix_residual};
+use super::lua_kernel::{compiled, expand, kq_term};
+use super::luatree;
+use ql::qc::built;
+
+/// One program of a corpus: its name, its KQ term's text, and its expected output (None: the CEK's).
+struct Program {
+    name: String,
+    term: String,
+    want: Option<String>,
+}
+
+/// A cell's result: how many of the corpus's programs the tier shows their oracle's output for, and
+/// the first diffs.
+pub struct Cell {
+    pub corpus: &'static str,
+    pub tier: &'static str,
+    pub pass: usize,
+    pub total: usize,
+    pub diffs: Vec<String>,
+}
+
+/// The outcome of a run as the output shows it: the value, or `error: MESSAGE`.
+fn outcome(r: Result<Value, String>) -> String {
+    r.map_or_else(|e| format!("error: {e}"), |v| show(&v))
+}
+
+fn cek(term: &str) -> String {
+    outcome(ql::kernel::run_source(term.as_bytes()))
+}
+
+fn bc(term: &str) -> String {
+    outcome(ql::kernel::run_bc_source(term.as_bytes()))
+}
+
+/// The partial evaluator's residual of `term` with nothing static, run on the CEK.
+fn mix(term: &str) -> String {
+    mix_residual(term, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&show(&r)))
+}
+
+/// A tier: it runs a KQ program's text and shows its outcome.
+type Tier = fn(&str) -> String;
+/// A corpus loader: its programs.
+type Load = fn() -> Result<Vec<Program>, String>;
+
+/// The tiers, by name. P1 (mix residual on bytecode) is one more row here, once it runs.
+const TIERS: &[(&str, Tier)] = &[("cek", cek), ("meta", meta_run), ("bc", bc), ("mix", mix)];
+
+/// The corpora: name, loader, and the tiers that run it.
+const CORPORA: &[(&str, Load, &[&str])] = &[
+    ("kq", kq, &["cek", "meta", "bc", "mix"]),
+    ("surface", surface, &["cek", "meta", "bc"]),
+    ("lua", lua, &["cek", "bc"]),
+    ("awfy", awfy, &["cek", "bc"]),
+    ("random", random, &["meta", "bc"]),
+];
+
+/// The compiled-in files under `prefix`, in name order.
+fn files(prefix: &str) -> Vec<(&'static str, &'static str)> {
+    built::FILES.iter().filter(|(p, _)| p.starts_with(prefix)).copied().collect()
+}
+
+/// The value after `tag` on a file's first line, which every program of a corpus must have.
+fn header(name: &str, text: &str, tag: &str) -> Result<String, String> {
+    text.lines().next().and_then(|l| l.strip_prefix(tag)).map(|v| v.trim().to_owned()).ok_or_else(|| format!("{name}: no `{tag}` first line"))
+}
+
+fn kq() -> Result<Vec<Program>, String> {
+    files("qc/kernel/tests/")
+        .into_iter()
+        .map(|(p, t)| Ok(Program { name: p.into(), term: t.into(), want: Some(header(p, t, "; => ")?) }))
+        .collect()
+}
+
+fn surface() -> Result<Vec<Program>, String> {
+    files("qc/kernel/surface-tests/")
+        .into_iter()
+        .map(|(p, t)| Ok(Program { name: p.into(), term: expand(t)?, want: Some(header(p, t, "; => ")?) }))
+        .collect()
+}
+
+/// The Lua chunk `src`'s KQ term, and its output's expected text: the first line's `-- => ` value,
+/// its `\n` and `\t` escapes read as newlines and tabs, and a final newline.
+fn lua_program(name: &str, src: &[u8], want: String) -> Result<Program, String> {
+    let tree = luatree::kq_tree(src, name)?;
+    Ok(Program { name: name.into(), term: kq_term(&tree, LUA_ARGS)?, want: Some(want) })
+}
+
+fn lua() -> Result<Vec<Program>, String> {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua-tests");
+    let mut paths: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let src = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+            let line = header(&name, &String::from_utf8_lossy(&src), "-- => ")?;
+            lua_program(&name, &src, format!("{}\n", line.replace("\\n", "\n").replace("\\t", "\t")))
+        })
+        .collect()
+}
+
+/// AWFY Richards, one iteration, against its expected output file.
+fn awfy() -> Result<Vec<Program>, String> {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
+    let src = std::fs::read(format!("{dir}/richards.lua")).map_err(|e| e.to_string())?;
+    let want = std::fs::read_to_string(format!("{dir}/richards.expected")).map_err(|e| e.to_string())?;
+    Ok(vec![lua_program("richards.lua", &src, want)?])
+}
+
+/// The random corpus: the terms of `qc/kernel/gen.qc`'s 200 programs, which the CEK runs to a list.
+fn random() -> Result<Vec<Program>, String> {
+    let terms = ql::kernel::run_source(expand(compiled("qc/kernel/gen.qc"))?.as_bytes())?;
+    let mut out = Vec::new();
+    let mut rest = &terms;
+    while let Value::Pair(p) = rest {
+        out.push(Program { name: format!("random/{}", out.len()), term: show(&p.0), want: None });
+        rest = &p.1;
+    }
+    Ok(out)
+}
+
+/// Every corpus, each tier of its row: the cells, in table order. The oracle of a corpus program is
+/// its expected output, else the CEK's.
+pub fn cells() -> Result<Vec<Cell>, String> {
+    let mut out = Vec::new();
+    for (corpus, load, rows) in CORPORA {
+        let programs = load()?;
+        let wants: Vec<String> = programs.iter().map(|p| p.want.clone().unwrap_or_else(|| cek(&p.term))).collect();
+        for row in *rows {
+            let (tier, run) = TIERS.iter().find(|(t, _)| t == row).ok_or_else(|| format!("no tier {row}"))?;
+            let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
+            for (p, want) in programs.iter().zip(&wants) {
+                let got = run(&p.term);
+                if got == *want {
+                    cell.pass += 1;
+                } else {
+                    cell.diffs.push(format!("{}: want {want}, got {got}", p.name));
+                }
+            }
+            out.push(cell);
+        }
+    }
+    Ok(out)
+}
+
+/// The Test262 sample: the JS runner's filter and root, run as `qx test262` (its pass and total).
+const TEST262_ROOT: &str = "/home/user/test262";
+const TEST262_SAMPLE: &str = "built-ins/Array/prototype/map";
+
+fn test262_sample() -> Result<(usize, usize), String> {
+    let qx = std::env::current_exe().map_err(|e| e.to_string())?;
+    let out = Command::new(qx).args(["test262", "--root", TEST262_ROOT, "--filter", TEST262_SAMPLE, "--threads", "4"]).output().map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().find(|l| l.starts_with("Test262: ")).ok_or("no Test262 summary")?;
+    let counts: Vec<usize> = line.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+    match counts[..] {
+        [pass, total, ..] => Ok((pass, total)),
+        _ => Err(format!("unreadable Test262 summary: {line}")),
+    }
+}
+
+/// `qx oracle`: one line per cell, `corpus tier pass/total`, and its first three diffs; then the Test262 row.
+pub fn command(args: &[String]) -> Result<(), String> {
+    if !args.is_empty() {
+        return Err("usage: qx oracle".into());
+    }
+    for c in cells()? {
+        println!("{:8} {:6} {:5}/{:<5}", c.corpus, c.tier, c.pass, c.total);
+        c.diffs.iter().take(3).for_each(|d| println!("    {d}"));
+    }
+    let (pass, total) = test262_sample()?;
+    println!("{:8} {:6} {pass:5}/{total:<5}  ({TEST262_SAMPLE})", "test262", "js");
+    Ok(())
+}

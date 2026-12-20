@@ -1,0 +1,30 @@
+; The random corpus: 200 well-typed KQ programs of int arithmetic over let, if, fn and closures, as the
+; list of their terms (data). A linear congruential generator, seeded below, draws every choice, so
+; the corpus is the same on every run. Every term is int-valued: variables and literals are ints, and
+; closures are applied where they are bound. A let's initializer leaves its own names out of scope:
+; KQ's let is letrec*, so an initializer that named its binder would see it unset.
+(define state 7)
+(define (rnd n)
+  (set! state (%and (%add (%mul state 1103515245) 12345) 2147483647))
+  (%rem (%shr state 16) n))
+(define names (quote (x y z w)))
+(define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
+(define (at xs i) (if (%eq i 0) (%car xs) (at (%cdr xs) (%sub i 1))))
+(define (pick xs) (at xs (rnd (len xs))))
+(define (without x xs)
+  (if (%null? xs) xs (if (%eq? (%car xs) x) (without x (%cdr xs)) (%cons (%car xs) (without x (%cdr xs))))))
+(define (leaf env)
+  (if (%null? env) (rnd 10) (if (%eq (rnd 2) 0) (rnd 10) (pick env))))
+(define (expr d env)
+  (if (%eq d 0) (leaf env) (node (rnd 6) (%sub d 1) env)))
+(define (node k d env)
+  (let ((x (pick names)))
+    (cond ((%eq k 0) `(let ((,x ,(expr d (without x env)))) ,(expr d (%cons x env))))
+          ((%eq k 1) `(if (%lt ,(expr d env) ,(expr d env)) ,(expr d env) ,(expr d env)))
+          ((%eq k 2) `(let ((f (fn (,x) ,(expr d (%cons x env))))) (f ,(expr d env))))
+          ((%eq k 3) `(%add ,(expr d env) ,(expr d env)))
+          ((%eq k 4) `(%sub ,(expr d env) ,(expr d env)))
+          (else `(%mul ,(expr d env) ,(expr d env))))))
+(define (programs i)
+  (if (%eq i 200) (quote ()) (%cons (expr 3 (quote ())) (programs (%add i 1)))))
+(programs 0)
