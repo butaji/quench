@@ -136,17 +136,22 @@ pub fn settle() {
     }
 }
 
-/// Shared unfolded `Source` used when `install` set none (built once, `Unfold` VM dropped at once).
-static SHARED_SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
-
 /// The compiling thread: takes the next job off the queue, compiles its region and places it.
+/// Without an installed `SOURCE` it prints from the op Blocks this binary carries, each op unfolded
+/// when a region first holds a cell of it (`Lazy`): a run pays for the ops it runs, not all of them.
 fn compile_worker(jobs: std::sync::mpsc::Receiver<Job>) {
     crate::image::alloc::system_thread();
     COMPILING.set(true);
+    let mut lazy: Option<Result<Lazy, String>> = None;
     loop {
         let Ok(job) = jobs.recv() else { break };
-        let src = SOURCE.get().or_else(|| SHARED_SOURCE.get_or_init(build_source).as_ref().ok());
-        let code = src.and_then(|s| crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok());
+        let code = match SOURCE.get() {
+            Some(s) => crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok(),
+            None => match lazy.get_or_insert_with(Lazy::new) {
+                Ok(l) => l.compile(&job.cells),
+                Err(_) => None,
+            },
+        };
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
         // A job whose function was freed or asked again since is dropped, and its code with it.
         if let Some(t) = guard.as_mut()
@@ -157,6 +162,26 @@ fn compile_worker(jobs: std::sync::mpsc::Receiver<Job>) {
         }
         drop(guard);
         PENDING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The compiling thread's own source: the op Blocks this binary carries, read once, and their
+/// unfolding, op by op as regions need them.
+struct Lazy {
+    src: Source,
+    unfold: Unfold,
+}
+
+impl Lazy {
+    fn new() -> Result<Lazy, String> {
+        let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
+        Ok(Lazy { src: Source { host: host(), prog }, unfold })
+    }
+
+    /// The region of `cells`, their ops unfolded first.
+    fn compile(&mut self, cells: &[RegionCell]) -> Option<Code> {
+        self.unfold.ensure(&mut self.src.prog, cells.iter().map(|c| c.op.as_str())).ok()?;
+        crate::clif::region::compile_region(&self.src.host, &self.src.prog, cells).ok()
     }
 }
 
@@ -264,12 +289,6 @@ fn unstub(t: &mut Tiers, func: usize) {
             unsafe { *(*a as *mut u64) = s.saved as u64 };
         }
     }
-}
-
-/// Builds the shared unfolded `Source` once when `install` set none; the `Unfold` VM drops here.
-fn build_source() -> Result<Source, String> {
-    let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok(Source { host: host(), prog })
 }
 
 /// Each installed handler's name by its address.
