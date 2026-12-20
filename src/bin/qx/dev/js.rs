@@ -52,11 +52,11 @@ fn run_ast(path: &str, src: &str) -> Result<(), String> {
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
     let t2 = Instant::now();
-    let res = vm.with_roots(&[ast], |vm| call(vm, JS_INTERP.entry, &[ast]));
+    let res = vm.with_roots(&[ast], |vm| call(vm, JS_INTERP.entry, &[ast])).and_then(|_| js::drain_jobs(&mut vm));
     let t3 = Instant::now();
     vm.flush();
     log_timing("timing", &[t0, t1, t2, t3]);
-    res.map(drop)
+    res
 }
 
 pub fn command(args: &[String]) -> Result<(), String> {

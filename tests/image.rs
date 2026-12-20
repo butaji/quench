@@ -48,12 +48,18 @@ fn built_image_runs_qc_lua_and_javascript() {
     std::fs::write(&js, r#"
         class A { get m() { let n = this.x; return function() { return n + this.x; }; } }
         class B extends A { run() { this.x = 4; return super.m(); } }
+        async function* g() {
+            using resource = { [Symbol.dispose]() { throw 7; } };
+            yield 1;
+        }
+        const it = g();
+        it.next().then(() => it.throw(5)).catch(e => console.log('cleanup', e.error, e.suppressed));
         console.log('hello from image', new B().run());
     "#).expect("write JavaScript");
     for args in [&["script.js"][..], &["--no-jit", "script.js"][..]] {
         let run = Command::new(&image).args(args).current_dir(&dir).output().expect("run JavaScript on the built image");
         assert_eq!(run.status.code(), Some(0), "JS {:?} exited abnormally: {:?}: {}", args, run.status, String::from_utf8_lossy(&run.stderr));
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\n");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\ncleanup 7 5\n");
     }
 
     std::fs::write(&js, "const = ;\n").expect("write invalid JavaScript");

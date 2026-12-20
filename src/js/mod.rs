@@ -100,7 +100,15 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
         let program = project::generate(vm, r, compiler, ast, project::JS_INTERP.name)?;
         let proto = boot::residual(vm, program, name)?;
         boot::run(vm, proto).map(drop)
-    })
+    })?;
+    drain_jobs(vm)
+}
+
+/// Finish a host script after its synchronous stack has unwound.
+/// Nested calls such as direct eval share the host's checkpoint.
+pub fn drain_jobs(vm: &mut Vm) -> Result<(), String> {
+    let drain = vm.get_global("es-drain-jobs");
+    vm.call(drain, &[]).map(drop).map_err(|e| mix::shown(vm, e))
 }
 
 /// Opens the direct JS compiler in a VM whose Quench primitives and library are already installed.
