@@ -158,6 +158,10 @@ impl Cx<'_, '_> {
                 self.call(&name, args)?;
                 Ok((false, saved))
             }
+            Kind::Frame if name == "run" && self.region.is_some() => {
+                self.compose(&name)?;
+                Ok((false, true))
+            }
             Kind::Try | Kind::Frame => {
                 if kind == Kind::Try && !saved {
                     self.save_resume();
@@ -181,6 +185,71 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// `run` in a region: the call's composition. The callee's chain (the frame just pushed) is
+    /// called natively and returns here when its frame returns; the path goes on with what it knew
+    /// of the registers below the callee's slot, which the callee cannot write (no upvalue reaches
+    /// them: the function makes no closures). Memory holds what the callee and the collector may
+    /// read first: the arguments and every register that may hold a pointer (a raw float or int
+    /// holds none). Past the native stack's floor the `run` prim runs it, on the next segment.
+    fn compose(&mut self, run: &str) -> R<()> {
+        self.restart()?;
+        if self.path.dead {
+            return Ok(());
+        }
+        self.path.wrote = true;
+        let a = self.host.layout.a;
+        let a = self.read_field(a.offset, a.bytes, false);
+        let a = self.constant(a).ok_or_else(|| format!("{}: a call's slot is a constant of the cell", self.op))? as usize;
+        let captures = self.region.is_some_and(|r| r.live.captures);
+        let flush: Vec<usize> = self.known.frame.dirty.iter().copied().filter(|&r| captures || r >= a || !self.known.frame.raw.contains_key(&r)).collect();
+        // The edge to the callee: the frame's materialization for the code that runs next.
+        self.write_regs(&flush, |c| &mut c.edge);
+        let ci = self.load(self.vm, self.host.layout.vm_ci);
+        let (pc, base) = (self.load(ci, self.host.layout.ci_pc), self.load(ci, self.host.layout.ci_base));
+        let (deep, call, go) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(deep);
+        let sp = self.b.ins().get_stack_pointer(types::I64);
+        let floor = self.load(self.vm, self.host.layout.vm_floor);
+        let low = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, floor);
+        self.b.ins().brif(low, deep, &[], call, &[]);
+        // Past the floor: the prim runs the chain on the next stack segment.
+        self.b.switch_to_block(deep);
+        let fref = self.callee_ref(run, 2)?;
+        let slot = self.slot_addr();
+        let r = self.b.ins().call(fref, &[self.vm, slot]);
+        let code = self.b.inst_results(r)[0];
+        self.check_err(code);
+        self.b.ins().jump(go, &[]);
+        self.b.switch_to_block(call);
+        let handler = self.load(pc, 0);
+        let status = self.b.ins().call_indirect(self.handler_sig, handler, &[self.vm, pc, base]);
+        let status = self.b.inst_results(status)[0];
+        let (fail, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(fail);
+        let done = self.b.ins().icmp_imm_s(IntCC::Equal, status, self.host.done);
+        self.b.ins().brif(done, ok, &[], fail, &[]);
+        self.b.switch_to_block(fail);
+        self.b.ins().return_(&[status]);
+        self.b.switch_to_block(ok);
+        self.b.ins().jump(go, &[]);
+        self.b.switch_to_block(go);
+        // The callee wrote its slot and every register above; a table may have changed shape.
+        let k = &mut self.known;
+        if captures {
+            k.frame.cached.clear();
+            k.frame.raw.clear();
+            k.env.clear();
+            k.holds.clear();
+        } else {
+            k.frame.cached.retain(|&r| r < a);
+            k.frame.raw.retain(|&r, _| r < a);
+            k.env = crate::clif::cx::kinds_of(std::mem::take(&mut k.env)).into_iter().filter(|&(r, _)| r < a).collect();
+            k.holds.retain(|&r, _| r < a);
+        }
+        k.shapes.clear();
+        Ok(())
+    }
+
     /// The code, first and second payload words of a result (a word shim's value is its first).
     fn triple(&mut self, r: &Ret) -> (Value, Value, Value) {
         match r.coded {
@@ -192,13 +261,13 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// `goto PC`, `enter NEXT`, `leave NEXT` and `done`.
+    /// `goto PC`, `enter NEXT`, `done`, and `leave` (the frame returned).
     fn end(&mut self, name: &str, args: &[Ref]) -> R<()> {
         match name {
-            // The frame has ended: its dirty registers are never read again.
+            // The frame has returned: its dirty registers are never read again.
             "leave" => {
                 self.known.frame.dirty.clear();
-                return self.end("enter", args);
+                return self.end("done", args);
             }
             "goto" => {
                 let pc = self.operand(args[0])?;
@@ -449,7 +518,7 @@ impl Cx<'_, '_> {
 
     /// Brings the frame to a version's (`Fix`) on the path about to jump to it.
     fn fix(&mut self, fix: &Fix) {
-        self.flush_regs(&fix.flush);
+        self.write_regs(&fix.flush, |c| &mut c.store);
         for &r in &fix.load {
             self.reg_read(r);
         }

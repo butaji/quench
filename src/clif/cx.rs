@@ -626,7 +626,7 @@ impl<'a, 'b> Cx<'a, 'b> {
         })
     }
 
-    fn read_field(&mut self, offset: i32, bytes: u8, signed: bool) -> Value {
+    pub fn read_field(&mut self, offset: i32, bytes: u8, signed: bool) -> Value {
         if let Some(r) = self.region {
             let at = (r.addr as i64 + offset as i64) as usize;
             // SAFETY: as `fixed_word`; the field lies inside the cell.
@@ -930,12 +930,12 @@ impl Cx<'_, '_> {
         self.write_back(|c| &mut c.edge);
     }
 
-    /// Writes back the dirty registers of `regs` (inside the region's code).
-    pub fn flush_regs(&mut self, regs: &[usize]) {
+    /// Writes back the dirty registers of `regs`, counted as `kind`.
+    pub fn write_regs(&mut self, regs: &[usize], kind: Class) {
         for r in regs {
             if self.known.frame.dirty.remove(r) {
                 self.store_reg(*r);
-                self.count(|c| &mut c.store);
+                self.count(kind);
             }
         }
     }
