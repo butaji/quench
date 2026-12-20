@@ -17,53 +17,81 @@ use crate::clif::jit::cell;
 use crate::clif::model::{Kind, OFFSET_OF, SIZE_OF, Program};
 use crate::clif::region::RegionCell;
 
-/// A set of registers: those named, and every register from `first` on that is not excluded.
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
-pub struct Regs {
-    set: BTreeSet<usize>,
-    tail: Option<(usize, BTreeSet<usize>)>,
-}
+/// A set of registers, one bit each. Registers from 256 on are not kept apart: a set given one
+/// holds every register (`all`), a frame never has that many.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub struct Regs([u64; 4]);
+
+const CAP: usize = 256;
 
 impl Regs {
     /// Every register: a dynamic exit reads them all.
     pub fn all() -> Regs {
-        Regs { set: BTreeSet::new(), tail: Some((0, BTreeSet::new())) }
+        Regs([u64::MAX; 4])
     }
 
     fn one(r: usize) -> Regs {
-        Regs { set: BTreeSet::from([r]), tail: None }
+        let mut s = Regs::default();
+        s.insert(r);
+        s
     }
 
+    /// The registers from `first` on.
     fn from(first: usize) -> Regs {
-        Regs { set: BTreeSet::new(), tail: Some((first, BTreeSet::new())) }
+        if first >= CAP {
+            return Regs::all();
+        }
+        let mut s = Regs::default();
+        for (i, w) in s.0.iter_mut().enumerate() {
+            let lo = i * 64;
+            if first <= lo {
+                *w = u64::MAX;
+            } else if first < lo + 64 {
+                *w = u64::MAX << (first - lo);
+            }
+        }
+        s
+    }
+
+    pub fn insert(&mut self, r: usize) {
+        if r >= CAP {
+            *self = Regs::all();
+        } else {
+            self.0[r / 64] |= 1 << (r % 64);
+        }
     }
 
     pub fn contains(&self, r: usize) -> bool {
-        self.set.contains(&r) || self.tail.as_ref().is_some_and(|(f, ex)| r >= *f && !ex.contains(&r))
+        if r >= CAP {
+            return *self == Regs::all();
+        }
+        self.0[r / 64] >> (r % 64) & 1 == 1
     }
 
-    fn union_with(&mut self, o: &Regs) {
-        self.set.extend(o.set.iter().copied());
-        self.tail = match (self.tail.take(), o.tail.clone()) {
-            (None, t) | (t, None) => t,
-            (Some((fa, ea)), Some((fb, eb))) => {
-                // A register of the tail is in the union unless both tails exclude it (or it lies
-                // below the other tail's start, where only one tail reaches).
-                let (f, ea, fb, eb) = if fa <= fb { (fa, ea, fb, eb) } else { (fb, eb, fa, ea) };
-                Some((f, ea.into_iter().filter(|r| *r < fb || eb.contains(r)).collect()))
-            }
-        };
+    /// The registers of the set, in order.
+    pub fn iter(self) -> impl Iterator<Item = usize> {
+        self.0.into_iter().enumerate().flat_map(|(i, mut w)| {
+            std::iter::from_fn(move || {
+                (w != 0).then(|| {
+                    let b = w.trailing_zeros() as usize;
+                    w &= w - 1;
+                    i * 64 + b
+                })
+            })
+        })
+    }
+
+    pub fn union(self, o: Regs) -> Regs {
+        Regs(std::array::from_fn(|i| self.0[i] | o.0[i]))
+    }
+
+    fn intersection(self, o: Regs) -> Regs {
+        Regs(std::array::from_fn(|i| self.0[i] & o.0[i]))
     }
 
     /// The registers of `self` that are not in `killed`.
-    fn minus(&self, killed: &BTreeSet<usize>) -> Regs {
-        let set = self.set.difference(killed).copied().collect();
-        let tail = self.tail.as_ref().map(|(f, ex)| {
-            let mut ex = ex.clone();
-            ex.extend(killed.iter().copied().filter(|r| r >= f));
-            (*f, ex)
-        });
-        Regs { set, tail }
+    fn minus(self, killed: Regs) -> Regs {
+        Regs(std::array::from_fn(|i| self.0[i] & !killed.0[i]))
     }
 }
 
@@ -81,12 +109,12 @@ enum Exit {
 #[derive(Clone, Default)]
 struct Sum {
     up: Regs,
-    outs: BTreeMap<Exit, BTreeSet<usize>>,
+    outs: BTreeMap<Exit, Regs>,
 }
 
 /// Records a path to `e` written `d`: two paths to one exit keep what both write.
-fn put(outs: &mut BTreeMap<Exit, BTreeSet<usize>>, e: Exit, d: BTreeSet<usize>) {
-    outs.entry(e).and_modify(|old| *old = old.intersection(&d).copied().collect()).or_insert(d);
+fn put(outs: &mut BTreeMap<Exit, Regs>, e: Exit, d: Regs) {
+    outs.entry(e).and_modify(|old| *old = old.intersection(d)).or_insert(d);
 }
 
 impl Sum {
@@ -95,7 +123,7 @@ impl Sum {
     }
 
     fn exit(e: Exit) -> Sum {
-        Sum { up: Regs::default(), outs: BTreeMap::from([(e, BTreeSet::new())]) }
+        Sum { up: Regs::default(), outs: BTreeMap::from([(e, Regs::default())]) }
     }
 
     fn reads(up: Regs) -> Sum {
@@ -107,15 +135,15 @@ impl Sum {
         // `a` ends every path when it does not fall through: `b` is never reached.
         let Some(m) = a.outs.remove(&Exit::Fall) else { return a };
         // Writes common to every falling path are written before `b` reads: a sound under-approximation.
-        a.up.union_with(&b.up.minus(&m));
+        a.up = a.up.union(b.up.minus(m));
         for (e, d) in b.outs {
-            put(&mut a.outs, e, m.union(&d).copied().collect());
+            put(&mut a.outs, e, m.union(d));
         }
         a
     }
 
     fn join(mut a: Sum, b: Sum) -> Sum {
-        a.up.union_with(&b.up);
+        a.up = a.up.union(b.up);
         for (e, d) in b.outs {
             put(&mut a.outs, e, d);
         }
@@ -165,7 +193,7 @@ struct Walk<'a> {
     /// VM may read them.
     captures: bool,
     /// The registers a destination names on the walk so far.
-    written: std::cell::RefCell<BTreeSet<usize>>,
+    written: std::cell::RefCell<Regs>,
 }
 
 impl Walk<'_> {
@@ -235,7 +263,7 @@ impl Walk<'_> {
             (Some("r"), Some(r)) => Sum {
                 outs: {
                     self.written.borrow_mut().insert(r);
-                    BTreeMap::from([(Exit::Fall, BTreeSet::from([r]))])
+                    BTreeMap::from([(Exit::Fall, Regs::one(r))])
                 },
                 ..Sum::default()
             },
@@ -287,9 +315,9 @@ impl Walk<'_> {
         let mut s = Sum::fall();
         if failed && !self.wrote.get() {
             match self.restart {
-                Some(up) => s = Sum::reads(up.clone()),
+                Some(up) => s = Sum::reads(*up),
                 None => {
-                    s.outs.insert(Exit::Dynamic, BTreeSet::new());
+                    s.outs.insert(Exit::Dynamic, Regs::default());
                 }
             }
         }
@@ -413,7 +441,7 @@ pub struct Liveness {
     /// dirty register (`cx::Frame`) not live here is never read again, and its store is dropped.
     pub frame: FastMap<u64, Regs>,
     /// The registers some destination of the region names: the ones its code may hold dirty.
-    pub written: BTreeSet<usize>,
+    pub written: Regs,
     /// The cells entered from outside the region's code, besides the function's first: the loop
     /// heads (the running frame enters its loop there).
     pub entries: BTreeSet<u64>,
@@ -423,7 +451,7 @@ pub struct Liveness {
 
 /// Both liveness maps of a region's cells (`Liveness`).
 pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness> {
-    let (written, entries) = (std::cell::RefCell::new(BTreeSet::new()), std::cell::RefCell::new(BTreeSet::new()));
+    let (written, entries) = (std::cell::RefCell::new(Regs::default()), std::cell::RefCell::new(BTreeSet::new()));
     let kinds = fixpoint(host, prog, cells, false, &written, &entries)?;
     let frame = fixpoint(host, prog, cells, true, &written, &entries)?;
     let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
@@ -433,7 +461,7 @@ pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness>
 /// The registers each cell of a region may read before writing, live at its entry: a fixed point
 /// over the region's dispatches (a cell's exits are the cells its Block dispatches to, and the
 /// dynamic continuations, which read every register when `memory`, else none).
-fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, written: &std::cell::RefCell<BTreeSet<usize>>, entries: &std::cell::RefCell<BTreeSet<u64>>) -> R<FastMap<u64, Regs>> {
+fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, written: &std::cell::RefCell<Regs>, entries: &std::cell::RefCell<BTreeSet<u64>>) -> R<FastMap<u64, Regs>> {
     let targets: BTreeSet<u64> = cells.iter().filter(|c| !revertible(&c.op)).map(|c| c.addr as u64).collect();
     let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
     let mut sums: Vec<(u64, Sum)> = Vec::with_capacity(cells.len());
@@ -441,9 +469,11 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
         let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
         let cl = cell(host, prog, body);
         let walk = |restart: Option<&Regs>| {
-            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
+            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(Regs::default()) };
             let s = w.block(body, false);
-            written.borrow_mut().extend(w.written.into_inner());
+            let wrote = w.written.into_inner();
+            let mut all = written.borrow_mut();
+            *all = all.union(wrote);
             s
         };
         // A restart runs the op again from its start: it reads what the op reads.
@@ -471,17 +501,17 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
     loop {
         let mut changed = false;
         for (addr, s) in &sums {
-            let mut next = s.up.clone();
+            let mut next = s.up;
             for (e, killed) in &s.outs {
                 let at = match e {
                     // Kinds matter only to the region's own code: what runs after a dynamic exit
                     // (or at a cell outside the region) re-enters through the switch with no
                     // kinds assumed, so it reads none of them.
-                    Exit::Cell(a) => live.get(a).cloned().unwrap_or_default(),
+                    Exit::Cell(a) => live.get(a).copied().unwrap_or_default(),
                     Exit::Dynamic if memory => Regs::all(),
                     Exit::Dynamic | Exit::Fall => Regs::default(),
                 };
-                next.union_with(&at.minus(killed));
+                next = next.union(at.minus(*killed));
             }
             if live.get(addr) != Some(&next) {
                 live.insert(*addr, next);

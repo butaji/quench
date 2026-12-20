@@ -225,8 +225,8 @@ impl Program {
         self.inline(bound)
     }
 
-    /// The operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
-    pub fn leaves(&self, b: Ref, out: &mut Vec<(String, String)>) {
+    /// Calls `out` with the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
+    pub fn leaves(&self, b: Ref, out: &mut dyn FnMut(&str, &str)) {
         let Some(items) = self.b.list(b) else { return };
         match (self.b.form(b), items) {
             // `(let (NAME VALUE) BODY)`: the binding names a value, it is no leaf.
@@ -235,7 +235,7 @@ impl Program {
                 self.leaves(body, out);
             }
             (Some((kind, &[field, ..])), _) if kind.len() == 1 && self.b.sym(field).is_some() => {
-                out.push((kind.to_string(), self.b.sym(field).unwrap_or_default().to_string()));
+                out(kind, self.b.sym(field).unwrap_or_default());
             }
             _ => items.iter().for_each(|&i| self.leaves(i, out)),
         }

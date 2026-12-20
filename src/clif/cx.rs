@@ -10,7 +10,7 @@ use cranelift_frontend::{FunctionBuilder, Variable};
 use crate::clif::code::{FuncId, Unit};
 
 use crate::clif::form::Cold;
-use crate::clif::live::Liveness;
+use crate::clif::live::{Liveness, Regs};
 
 use crate::clif::host::Host;
 use crate::clif::model::Program;
@@ -89,7 +89,7 @@ pub type Entry = (Env, Frame);
 /// revertible cell's Block, entered from its handler word alone, holds none: `region::build`.)
 pub fn held(live: &Liveness, addr: u64) -> Frame {
     let alive = live.frame.get(&addr);
-    let regs: BTreeSet<usize> = live.written.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k))).collect();
+    let regs: BTreeSet<usize> = live.written.iter().filter(|&k| alive.is_none_or(|l| l.contains(k))).collect();
     Frame { cached: regs.clone(), dirty: regs, raw: BTreeMap::new() }
 }
 
@@ -455,7 +455,7 @@ pub struct Path {
     /// lowest of those past which it may have written any: a register it did not write still has
     /// the kind it entered with (0 outside a region: nothing is kept).
     pub entry: Env,
-    pub written: BTreeSet<usize>,
+    pub written: Regs,
     pub wrote_from: usize,
 }
 

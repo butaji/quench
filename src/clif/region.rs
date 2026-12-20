@@ -316,10 +316,10 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
 /// generic probe.
 fn unfilled(host: &Host, prog: &Program, c: &RegionCell) -> bool {
     let Some(body) = prog.op(&c.op) else { return false };
-    let mut ls = Vec::new();
-    prog.leaves(body, &mut ls);
+    let mut sites = false;
+    prog.leaves(body, &mut |k, _| sites |= k == "s");
     let ways = host.konst("offset-of crate::vm::site::Site ways").zip(host.konst("offset-of crate::vm::site::Way shape"));
-    let Some((ways, shape)) = ways.filter(|_| ls.iter().any(|(k, _)| k == "s")) else { return false };
+    let Some((ways, shape)) = ways.filter(|_| sites) else { return false };
     let at = host.layout.site + (ways + shape) as usize / size_of::<u64>();
     c.image.get(at) == Some(&0)
 }
