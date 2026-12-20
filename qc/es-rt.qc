@@ -514,7 +514,7 @@
             ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
             (else (num-fn pa pb))))))
 
-(define (es-mul a b) (es-bi-binop a b (fn (x y) (* x y)) es-bi-mul-str))
+(define (es-mul a b) (es-bi-binop a b (fn (x y) (* (* x 1.0) y)) es-bi-mul-str))
 (define (es-div a b) (es-bi-binop a b (fn (x y) (/ x y)) (fn (x y) (es-bi-divmod-str x y #f))))
 (define (es-mod a b)
   (es-bi-binop a b

@@ -3508,6 +3508,13 @@
             (rawset st "yclose" nil)
             (ji-gen-step-loop st body is-async)))))
 
+(define (ji-gen-finish st is-err err)
+  (rawset st "done" #t)
+  (let ((items (rawget st "dispose")))
+    (if items
+        (do (rawset st "dispose" nil)
+            (ji-dispose-all items (- (es-arr-len items) 1) is-err err)))))
+
 (define (ji-gen-step-loop st body is-async)
   (if (rawget st "done")
       (ji-gen-wrap-res is-async ES-UNDEF #t)
@@ -3525,7 +3532,7 @@
                               (rawset st "body" (rawget tf "bstmts"))
                               (rawset st "pc" (rawget tf "bpc"))
                               (ji-gen-step-loop st body is-async))))
-                  (do (rawset st "done" #t) (ji-gen-wrap-res is-async ES-UNDEF #t))))
+                  (do (ji-gen-finish st #f nil) (ji-gen-wrap-res is-async ES-UNDEF #t))))
             ((get cur pc) st body is-async cur nil)))))
 
 (define (ji-gen-return-unwind st value body is-async)
@@ -3538,7 +3545,7 @@
                   (ji-gen-step-loop st body is-async))
               (do (rawset st "tstack" (rawget tf "prev"))
                   (ji-gen-return-unwind st value body is-async))))
-        (do (rawset st "done" #t) (ji-gen-wrap-res is-async value #t)))))
+        (do (ji-gen-finish st #f nil) (ji-gen-wrap-res is-async value #t)))))
 
 (define (ji-gen-stmt s pc st body is-async cur env)
   (let ((tag (get s 1)))
@@ -3637,7 +3644,7 @@
     (if ok res
         (if (rawget st "tstack")
             (ji-gen-run st body is-async (fn () (ji-gen-loop-unwind st res body is-async)))
-            (do (rawset st "del" nil) (rawset st "done" #t)
+            (do (rawset st "del" nil) (ji-gen-finish st #t res)
                 (if is-async (es-promise-reject (es-normalize-err res)) (fail res)))))))
 
 (define (ji-gen-pcall st is-async run)
@@ -3646,10 +3653,10 @@
         (if ok res (do (rawset st "del" nil) (rawset st "done" #t) (es-promise-reject (es-normalize-err res)))))
       (run)))
 
-(define (ji-gen-attach-step gen body is-async)
+(define (ji-gen-attach-step gen body is-async dispose-items)
   (let ((st (table)))
     (rawset st "pc" 0) (rawset st "done" #f) (rawset st "del" nil)
-    (rawset st "yvals" nil) (rawset st "assign" nil)
+    (rawset st "yvals" nil) (rawset st "assign" nil) (rawset st "dispose" dispose-items)
     (es-def-method gen "next"
       (fn (gt ga)
         (ji-gen-run st body is-async (fn ()
@@ -3753,8 +3760,11 @@
                            (let ((fp (es-obj-get (rawget self-box "f") "prototype")))
                              (es-set-proto gen (if (es-object-or-fn? fp) fp base-proto)))
                            (if stepped
-                               (let ((scope (js-hoist-stmts body 1 body-env #t)))
-                                 (ji-gen-attach-step gen (ji-gen-plan body #f scope) is-async))
+                               (let ((items (if (ji-has-using? body 1) (es-arr-new) nil)))
+                                 (let ((dc (cell items JI-DISPOSE #t)))
+                                   (let ((senv (if items (list JI-DISPOSE dc body-env) body-env)))
+                                     (let ((scope (js-hoist-stmts body 1 senv #t)))
+                                       (ji-gen-attach-step gen (ji-gen-plan body #f scope) is-async items)))))
                                (ji-gen-attach-eager gen buf body body-env is-async)))))))
                  name params is-strict #f)
                (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))

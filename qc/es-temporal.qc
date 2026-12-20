@@ -866,7 +866,10 @@
                                         (and (= (ES-STR-BYTE lc 8) 43) (> gv 12))
                                         (and (= (ES-STR-BYTE lc 8) 45) (> gv 14)))
                                 (es-throw-range-error (.. tz " is an invalid timezone")))))
-                          (if (= lc "utc") "UTC" tz))))))))
+                          (match lc
+                            ("utc" "UTC") ("etc/utc" "Etc/UTC") ("etc/gmt" "Etc/GMT") ("gmt" "GMT")
+                            ("africa/cairo" "Africa/Cairo")
+                            (_ tz)))))))))
 
 ; ---- ISO 8601 annotation & date/time/instant/duration parsers ----
 
@@ -3598,10 +3601,18 @@
     (tm-def-bmethod zdt-proto "ZDT" "ZonedDateTime" "equals" (fn (t a)
       (let ((o (tm-to-zdt zdt-proto (es-arg a 0)))
             (cn (fn (z) (let ((l (tm-ascii-lower-str z 1 (ES-STR-LEN z) "")))
-                          (if (or (= l "utc") (= l "etc/utc") (= l "etc/gmt") (= l "gmt")
-                                  (= l "etc/gmt+0") (= l "etc/gmt-0") (= l "etc/gmt0")
-                                  (= l "etc/greenwich") (= l "etc/uct") (= l "etc/universal") (= l "etc/zulu"))
-                              "utc" l)))))
+                          (match l
+                            ("etc/utc" "utc") ("etc/gmt" "utc") ("gmt" "utc") ("etc/gmt+0" "utc")
+                            ("etc/gmt-0" "utc") ("etc/gmt0" "utc") ("etc/greenwich" "utc")
+                            ("etc/uct" "utc") ("etc/universal" "utc") ("etc/zulu" "utc")
+                            ("asia/calcutta" "asia/kolkata") ("asia/ulan_bator" "asia/ulaanbaatar")
+                            ("asia/ashkhabad" "asia/ashgabat") ("asia/dacca" "asia/dhaka")
+                            ("asia/istanbul" "europe/istanbul") ("asia/macao" "asia/macau")
+                            ("asia/thimbu" "asia/thimphu") ("asia/ujung_pandang" "asia/makassar")
+                            ("america/atka" "america/adak") ("australia/canberra" "australia/sydney")
+                            ("america/knox_in" "america/indiana/knox")
+                            ("atlantic/jan_mayen" "arctic/longyearbyen") ("pacific/truk" "pacific/chuuk")
+                            (_ l))))))
         (and (= (tm-ns-diff t o) 0) (= (cn (rawget t "[[TZ]]")) (cn (rawget o "[[TZ]]"))) (= (tm-cal-of t) (tm-cal-of o))))) 1)
     (let ((ZDT (tm-finish-type T "ZonedDateTime" zdt-proto (fn (this args) (let ((v (es-arg args 0)) (cal (if (es-undef? (es-arg args 2)) "iso8601" (tm-check-calendar (es-arg args 2))))) (let ((o (tm-with-cal (tm-make-zdt zdt-proto (tm-req-bigint-ns v) (tm-check-tz (es-arg args 1))) cal))) (if (es-bigint? v) (rawset o "[[NS-BI]]" v) #t) o))) 2)))
       (es-def-method ZDT "from" (fn (t a) (let ((opts (es-arg a 1))) (let ((r (tm-to-zdt zdt-proto (es-arg a 0) opts))) (tm-validate-zdt-opts opts #t #t #t) (if (= r (es-arg a 0)) (let ((o (tm-with-cal (tm-make-zdt zdt-proto (rawget r "[[NS]]") (rawget r "[[TZ]]")) (rawget r "[[CAL]]"))) (bi (rawget r "[[NS-BI]]"))) (when (rawget r "[[NS-BIG]]") (rawset o "[[NS-BIG]]" #t)) (when (not (es-nil? bi)) (rawset o "[[NS-BI]]" bi)) o) r)))) 1)
