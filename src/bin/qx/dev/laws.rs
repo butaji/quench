@@ -214,7 +214,7 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
-const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus)];
+const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface)];
 
 /// The KQ corpus (`qc/kernel/tests`, compiled in): each program's printed value is its first line's
 /// `; => ` value.
@@ -234,4 +234,35 @@ fn kernel_corpus() {
     }
     assert!(programs.len() >= 25, "the KQ corpus has {} programs, at least 25 expected", programs.len());
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// The QC surface forms (`qc/kernel/surface.qc`, compiled in): each program of `qc/kernel/surface-tests`
+/// is expanded to a KQ term by `expand`, run in the kernel, and its printed value is its first line's.
+fn kernel_surface() {
+    const SURFACE: &str = "qc/kernel/surface.qc";
+    const PREFIX: &str = "qc/kernel/surface-tests/";
+    let files = &ql::qc::built::FILES;
+    let (_, surface) = files.iter().find(|(p, _)| *p == SURFACE).expect("qc/kernel/surface.qc is compiled in");
+    let tests: Vec<_> = files.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
+    assert!(tests.len() >= 20, "the surface corpus has {} programs, at least 20 expected", tests.len());
+    let mut failed = Vec::new();
+    for (path, text) in &tests {
+        let Some(want) = text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim) else {
+            failed.push(format!("{path}: no `; => ` first line"));
+            continue;
+        };
+        let got = surface_value(surface, text).unwrap_or_else(|e| format!("error: {e}"));
+        if got != want {
+            failed.push(format!("{path}: want {want}, got {got}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// The printed value of the surface program `text`: `expand` (`surface`, a KQ expression) turns the
+/// quoted program into a KQ term, which the kernel then evaluates.
+fn surface_value(surface: &str, text: &str) -> Result<String, String> {
+    let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
+    let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
+    Ok(ql::kernel::show(&ql::kernel::run_source(term.as_bytes())?))
 }

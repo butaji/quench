@@ -49,6 +49,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%len", 1, |a| Ok(Value::Int(block(&a[0])?.borrow().len() as i64))),
     ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(&a[0], &a[1]))))),
     ("%kind", 1, |a| Ok(Value::Sym(Rc::from(kind(&a[0]))))),
+    ("%symcat", 2, |a| Ok(Value::Sym(Rc::from(format!("{}{}", sym(&a[0])?, sym(&a[1])?))))),
     ("%car", 1, |a| Ok(pair(&a[0])?.0.clone())),
     ("%cdr", 1, |a| Ok(pair(&a[0])?.1.clone())),
     ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone()))))),
@@ -95,6 +96,13 @@ fn slot<'a>(p: &'a Value, i: &Value) -> Result<(&'a RefCell<Vec<Value>>, usize),
     let cells = block(p)?;
     let at = usize::try_from(int(i)?).ok().filter(|&k| k < cells.borrow().len()).ok_or("block index out of range")?;
     Ok((cells, at))
+}
+
+fn sym(v: &Value) -> Result<&str, String> {
+    match v {
+        Value::Sym(s) => Ok(&**s),
+        other => Err(format!("expected a symbol, got {}", show(other))),
+    }
 }
 
 fn pair(v: &Value) -> Result<&(Value, Value), String> {
