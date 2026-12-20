@@ -745,6 +745,8 @@ fn js_class_addresses_preserve_receivers_and_brands() {
 fn js_literal_and_chain_scopes_keep_their_receivers() {
     check_js_projections(&[
         ("let log='';function v(k){log+=k;return {valueOf(){log+=k*2;return k}}}let n=v(1)+v(3)+v(5)+v(7);n+':'+log;", "16:1326510714"),
+        ("(function(){var mask=15;function hash(k){return k|0;}return {get:function(k){return hash(k)&mask;}}.get(31);})();", "15"),
+        ("function f(k){function g(x){return x+k;}return {get n(){return g(1);},m(k){return g(k)+this.n;}};}f(4).m(2);", "11"),
         ("let x=1e16;x-x+1;", "1"),
         ("let x=1;x+2+'3'+4+5;", "3345"),
         ("function f(x){return x+2-3+4-5+6;}f(10);", "14"),
@@ -776,6 +778,8 @@ fn js_local_addresses_eliminate_environment_walks() {
     }
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "(function(){var mask=15;function hash(k){return k|0;}return {get:function(k){return hash(k)&mask;}}.get(31);})();",
+        "function f(k){function g(x){return x+k;}return {get n(){return g(1);}}.n;}f(4);",
         "function f(o){return delete o.x;}f({x:1});",
         "function f(o){'use strict';return delete o.x;}f({x:1});",
         "function F(){this.f=()=>new.target===F;}new F().f();",
@@ -1254,6 +1258,8 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let a=new Array(4),p=Object.create(Array.prototype);Object.defineProperty(p,'2',{get(){return this.length+3}});Object.setPrototypeOf(a,p);a[1]=false;a[3]=0;[a[1],a[2],a[3],a[0]===undefined,new Proxy(a,{get(o,k){return 'p'+k}})[2]].join(',');", "false,7,0,true,p2"),
+        ("let n=0,k={toString(){n++;return '0'}};let a=new Uint8Array([51]);a[k]+':'+n;", "51:1"),
         // Both kinds of view share bytes across offsets and ownership changes.
         ("let b=new ArrayBuffer(16),a=new Uint8Array(b,4,8),d=new DataView(b,3);a[0]=42;d.setUint8(2,9);a[0]+':'+a[1]+':'+d.getUint8(1);", "42:9:42"),
         ("let b=new ArrayBuffer(5000),a=new Uint8Array(b),d=new DataView(b);a[4999]=77;let x=d.getUint8(4999);d.setUint8(4096,8);x+':'+a[4096]+':'+new Uint8Array(b)[4999];", "77:8:77"),

@@ -381,8 +381,14 @@
                          (es-bigint-new (if (= d "0") "0" (.. "-" d))))
                        (es-bigint-new pos)))))))))
 
+; Keep exact small integers in QC. Round larger arithmetic results to
+; binary64 before later operations can observe bits absent in JS Numbers.
+; Math.imul deliberately keeps its full integer product until truncation.
+(define (es-number-result n)
+  (if (or (> n 9007199254740991) (< n -9007199254740991)) (* n 1.0) n))
+
 (define (es-add a b)
-  (if (es-number-pair? a b) (+ a b)
+  (if (es-number-pair? a b) (es-number-result (+ a b))
       (let ((pa (if (es-object-or-fn? a) (es-to-prim a "default") a))
             (pb (if (es-object-or-fn? b) (es-to-prim b "default") b)))
         (cond ((or (es-str? pa) (es-str? pb))
@@ -391,14 +397,15 @@
                (es-bi-add-str (rawget pa ES-PRIM-VAL) (rawget pb ES-PRIM-VAL) #f))
               ((or (es-bigint? pa) (es-bigint? pb))
                (es-throw-type-error "Cannot mix BigInt and other types"))
-              (else (+ (es-to-num pa) (es-to-num pb)))))))
+              (else (es-number-result (+ (es-to-num pa) (es-to-num pb))))))))
 
 (define (es-to-numeric v)
-  (let ((p (es-to-prim-num v)))
-    (if (es-bigint? p) p (es-to-num p))))
+  (if (or (es-num? v) (es-bigint? v)) v
+      (let ((p (es-to-prim-num v)))
+        (if (es-bigint? p) p (es-to-num p)))))
 
 (define (es-sub a b)
-  (es-bi-binop a b (fn (x y) (- x y)) (fn (x y) (es-bi-add-str x y #t))))
+  (es-bi-binop a b (fn (x y) (es-number-result (- x y))) (fn (x y) (es-bi-add-str x y #t))))
 (define (es-bi-mul-pos a b j zeros acc)
   (js-tick)
   (if (< j 1) acc
@@ -516,7 +523,7 @@
       (let ((p (* x y)))
         (if (= p 0)
             (let ((f (* (* x 1.0) y))) (if (< (/ 1.0 f) 0) f p))
-            p))
+            (es-number-result p)))
       (* (* x 1.0) y)))
 (define (es-mul a b) (es-bi-binop a b es-mul-num es-bi-mul-str))
 (define (es-div a b) (es-bi-binop a b (fn (x y) (/ x y)) (fn (x y) (es-bi-divmod-str x y #f))))
@@ -2161,9 +2168,8 @@
     (_ (es-throw-syntax-error (.. "unknown assign op " op)))))
 
 (define (es-update-op op old)
-  (if (= op "++")
-      (+ (es-to-num old) 1)
-      (- (es-to-num old) 1)))
+  (let ((n (es-to-num old)))
+    (es-number-result (if (= op "++") (+ n 1) (- n 1)))))
 
 ; The new value of an update (++ or --) of old, a numeric or a bigint (its step is one bigint).
 (define (es-update-val op old)

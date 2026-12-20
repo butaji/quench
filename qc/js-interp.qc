@@ -1128,9 +1128,9 @@
   (and (<= i (len stmts)) (= (get (get stmts i) 1) "ExprStmt")
        (or (= i (len stmts)) (ji-expressions? stmts (+ i 1)))))
 
-(define (ji-expressions stmts i env)
-  (let ((v (ji-expr (get (get stmts i) 2) env)))
-    (if (= i (len stmts)) v (ji-expressions stmts (+ i 1) env))))
+(define (ji-expressions stmts i env levels)
+  (let ((v (ji-expr (ji-address-expr (get (get stmts i) 2) levels) env)))
+    (if (= i (len stmts)) v (ji-expressions stmts (+ i 1) env levels))))
 
 ; Only the module context crosses the runtime loader boundary. Lexical
 ; bindings, including caller-local cells, belong to the referring function.
@@ -1300,7 +1300,7 @@
         (env (if strict (list JI-STRICT #t nil)))
         (levels (list 0 (list) (if strict "strict" "script"))))
     (if (ji-expressions? stmts 1)
-        (ji-expressions stmts 1 env)
+        (ji-expressions stmts 1 env levels)
         (let ((layout (ji-lex-names-stmts stmts 1 nil #f))
               (vars (ji-var-order (js-hoist-stmts stmts 1 nil #f) nil))
               (candidates (if strict nil (ji-b33-enter stmts nil nil #f #f))))
@@ -1311,7 +1311,7 @@
           (ji-declare-script-lex layout)
           (ji-gvar-apply vars)
           (ji-script-targets candidates)
-          (ji-hoist-init stmts 1 (or (ji-address-stmts stmts 1 levels (list)) stmts)
+          (ji-hoist-init stmts 1 (or (ji-address-stmts stmts 1 levels (list) #t) stmts)
             (if candidates (list JI-B33 candidates env) env) nil "script" nil levels)))))
 
 ; Bind local cells in declaration order. Global var creation follows the
@@ -1421,7 +1421,7 @@
     ; Function lexical declarations sit above the variable environment.
     ; Install them before creating any closures, including hoisted functions.
     (let ((layout (if is-fn (ji-lex-names-stmts all-stmts 1 nil #f) nil)))
-      (ji-hoist-init all-stmts 1 all-stmts (ji-enter-lex layout prepared #f) ret scope layout nil))))
+      (ji-hoist-init all-stmts 1 all-stmts (ji-enter-lex layout prepared #f) ret scope layout (get all-stmts "hoist-levels")))))
 
 ; A fixed global property can accept a function only as a value update.
 ; Its attributes are preserved. Eval creates configurable new properties.
@@ -1449,7 +1449,9 @@
         (f (ji-make-func s env outer)))
     (if name
         (let ((evb (if (= scope "eval") (ji-evars-object env) nil))
-              (ref (cond (g nil) (evb (ji-eval-var-ref env name)) (else (ji-resolve-binding env name)))))
+              (depth (if outer (ji-binding-depth outer name)))
+              (ref (cond (g nil) (depth (ji-frame-at depth env))
+                         (evb (ji-eval-var-ref env name)) (else (ji-resolve-binding env name)))))
           (if ref (ji-store-binding ref f) (if evb (rawset evb name f)))
           (if g (ji-publish-global-fn name f (= scope "global-eval")))))
     f))
@@ -1782,9 +1784,10 @@
 (define (ji-stmt-2 tag s env ret brk cont)
   (cond ((= tag "Return")
          (let ((re (get s 2)))
-           (if (and re (ji-tail-call? re)
-                    (ic-has? env JI-STRICT) (= (ic-lookup env JI-TCO-OK) "y")
-                    (not (ic-has? env JI-DISPOSE)))
+           ; Decide eligibility from syntax before consulting live handlers.
+           (if (and re (not (= (get s "strict") #f)) (ji-tail-call? re)
+                    (ji-effective-strict (get s "strict") env)
+                    (= (ic-lookup env JI-TCO-OK) "y") (not (ic-has? env JI-DISPOSE)))
                (throw ret (ji-tail-expr re env))
                (throw ret (if re (ji-expr re env) ES-UNDEF)))))
         ((or (= tag "Break") (= tag "Continue"))
@@ -2649,34 +2652,27 @@
                                  (if (ji-logical-op? op) (ji-expr val-expr env) (es-assign-op op old (ji-expr val-expr env))) env)))))))))
           (else (let ((v (ji-expr val-expr env))) (ji-pattern target v env "assign" nil #f) v)))))
 
-(define (ji-to-numeric v)
-  (if (or (es-num? v) (es-bigint? v)) v
-      (let ((pv (es-to-prim v "number"))) (if (es-bigint? pv) pv (es-to-num pv)))))
-
-(define (ji-update-val op old)
-  (if (es-bigint? old) (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1")) (es-update-op op old)))
-
 (define (ji-update op prefix target env)
   (let ((ttag (get target 1)))
     (cond ((= ttag "Ident")
            (let ((name (get target 2)))
              (let ((ref (ji-ident-ref target env #t)))
-               (let ((old (ji-to-numeric (ji-read-ref ref name))))
-                 (let ((nv (ji-update-val op old)))
+               (let ((old (es-to-numeric (ji-read-ref ref name))))
+                 (let ((nv (es-update-val op old)))
                    (ji-put-ident target ref name nv env)
                    (if (= prefix 1) nv old))))))
           ((= ttag "Member")
            (let ((tn (get target 2)))
              (if (= (get tn 1) "Super")
                  (let ((sr (ji-super-ref target env)))
-                   (let ((old (ji-to-numeric (ji-super-get sr))))
-                     (let ((nv (ji-update-val op old)))
+                   (let ((old (es-to-numeric (ji-super-get sr))))
+                     (let ((nv (es-update-val op old)))
                        (ji-super-put sr nv)
                        (if (= prefix 1) nv old))))
                  (let ((obj (ji-expr tn env)) (raw-k (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3))))
                    (let ((key (if (and (= (get target 4) 1) (not (es-nullish? obj))) (ji-prop-key raw-k) raw-k)))
-                     (let ((old (ji-to-numeric (ji-member-get obj key target env))))
-                       (let ((nv (ji-update-val op old)))
+                     (let ((old (es-to-numeric (ji-member-get obj key target env))))
+                       (let ((nv (es-update-val op old)))
                          (ji-member-set obj key target nv env)
                          (if (= prefix 1) nv old))))))))
           (else (es-throw-syntax-error (.. "unsupported update target " ttag))))))
@@ -3175,14 +3171,25 @@
   (let ((level (get (get levels 2) key)))
     (if level (assoc node "private-depth" (- (get levels 1) level)) node)))
 
+(define (ji-binding-depth levels name)
+  (let ((level (get (get levels 2) name)))
+    (if level (- (get levels 1) level))))
+
 ; Mirror the lexical frames installed by evaluation. A chain adds a
 ; short-circuit target. Functions and classes address their own bodies.
+(define (ji-address-function node levels)
+  (assoc (list (get node 1) (get node 2) (get node 3) (get node 4) (get node 5) (get node 6))
+         "outer" levels))
+
+(define (ji-home-property? kind)
+  (or (= kind "method") (= kind "get") (= kind "set")))
+
 (define (ji-address-expr e levels)
   (if (not e) e
       (let ((tag (get e 1)) (a (get e 2)))
         (cond ((= tag "Ident")
-               (let ((level (get (get levels 2) a)))
-                 (cond (level (assoc (list tag a) "depth" (- (get levels 1) level)))
+               (let ((depth (ji-binding-depth levels a)))
+                 (cond (depth (assoc (list tag a) "depth" depth))
                        ((get levels 3) (assoc (list tag a) "global" (get levels 3)))
                        (else e))))
               ((= tag "PrivStr") (ji-address-private (list tag a) a levels))
@@ -3190,6 +3197,8 @@
                (list "CellSlot" (- (get levels 1) (get (get levels 2) JI-THIS))))
               ((and (= tag "Meta") (= a "new.target") (get (get levels 2) JI-NEW-TARGET))
                (list "CellSlot" (- (get levels 1) (get (get levels 2) JI-NEW-TARGET))))
+              ; Named expressions install a separate self binding.
+              ((and (= tag "FuncExpr") (not a)) (ji-address-function e levels))
               ; Carry only the lexical layout across an arrow boundary.
               ; Its own activation decides how far to shift outer slots.
               ((= tag "Arrow")
@@ -3205,7 +3214,9 @@
               ((= tag "Yield") (list tag (ji-address-expr a levels) (get e 3)))
               ((= tag "Prop")
                (list tag (if (= (get e 4) 1) (ji-address-expr a levels) a)
-                     (ji-address-expr (get e 3) levels) (get e 4) (get e 5)))
+                     (ji-address-expr (get e 3)
+                       (if (ji-home-property? (get e 5)) (ji-push-level levels JI-HOME) levels))
+                     (get e 4) (get e 5)))
               ((= tag "Chain")
                (list tag (ji-address-expr a (ji-push-level levels JI-CHAIN-BRK))))
               ((= tag "Cond")
@@ -3255,23 +3266,29 @@
     ; Raw source blocks have only numbered slots. If addressing was
     ; skipped, copy their statements before attaching named metadata.
     (if candidates
-        (assoc (if (= code body) (ji-address-stmts body 1 nil (list)) code) "annex-b" candidates)
+        (assoc (if (= code body) (ji-address-stmts body 1 nil (list) #f) code) "annex-b" candidates)
         code)))
 
 (define (ji-address-scope body levels block)
   (let ((layout (ji-lex-names-stmts body 1 nil block))
         (base (if (and block layout) (ji-push-level levels JI-BLOCK) levels)))
-    (ji-address-stmts body 1 (ji-lex-levels layout base) (list))))
+    (ji-address-stmts body 1 (ji-lex-levels layout base) (list) (not block))))
 
-(define (ji-address-stmts body i levels out)
+; Only declarations instantiated by the hoist pass capture this exact
+; scope. Block functions still use the lexical and Annex B plans.
+(define (ji-address-stmts body i levels out hoisted)
   (if (> i (len body)) out
-      (let ((s (if levels (ji-address-stmt (get body i) levels) (get body i))))
-        (if s (ji-address-stmts body (+ i 1) levels (assoc out i s))))))
+      (let ((node (get body i))
+            (decl (and hoisted (= (get node 1) "FuncDecl")))
+            (s (if (or decl (not levels)) node (ji-address-stmt node levels))))
+        (if s (ji-address-stmts body (+ i 1) levels
+                (assoc (if (and decl (not (get out "hoist-levels")))
+                           (assoc out "hoist-levels" levels) out) i s) hoisted)))))
 
 (define (ji-address-cases cases i levels out)
   (if (> i (len cases)) out
       (let ((clause (get cases i))
-            (body (ji-address-stmts (get clause 3) 1 levels (list))))
+            (body (ji-address-stmts (get clause 3) 1 levels (list) #f)))
         (if body
             (ji-address-cases cases (+ i 1) levels
               (assoc out i (list "Case" (ji-address-expr (get clause 2) levels) body)))))))
@@ -3287,7 +3304,9 @@
 (define (ji-address-stmt s levels)
   (let ((tag (get s 1)) (a (get s 2)))
     (cond ((or (= tag "Return") (= tag "ExprStmt") (= tag "Throw"))
-           (list tag (ji-address-expr a levels)))
+           (let ((node (list tag (ji-address-expr a levels)))
+                 (strict (if (= tag "Return") (ji-known-strict levels))))
+             (if (= strict nil) node (assoc node "strict" strict))))
           ((or (= tag "Empty") (= tag "Break") (= tag "Continue")) s)
           ((and (= tag "VarDecl") (or (= a "var") (= a "let") (= a "const")))
            (list tag a (ji-address-decls (get s 3) 1 levels (list))))
@@ -4099,8 +4118,7 @@
                                (ji-address-expr value (ji-push-level (ji-push-level scope JI-THIS) "%js-field"))
                                (get m 5) (get m 6))))
                       ((and (= (get value 1) "FuncExpr") (not (get value 2)))
-                       (let ((method (list "FuncExpr" nil (get value 3) (get value 4) (get value 5) (get value 6))))
-                         (list (get m 1) kind (get m 3) (assoc method "outer" home) (get m 5) (get m 6))))
+                       (list (get m 1) kind (get m 3) (ji-address-function value home) (get m 5) (get m 6)))
                       (else m))))
           (ji-address-members members (+ i 1) outer home (assoc out i node))))))
 
@@ -4213,7 +4231,7 @@
                   (pkind (get p 5)))
               ; Only method definitions create a home object. Ordinary
               ; values and arrows retain the surrounding method's super.
-              (let ((val (if (or (= pkind "method") (= pkind "get") (= pkind "set"))
+              (let ((val (if (ji-home-property? pkind)
                              (let ((hc (cell o JI-HOME #t)))
                                (ji-expr (get p 3) (list JI-HOME hc env)))
                              (ji-expr (get p 3) env))))
