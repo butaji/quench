@@ -10,7 +10,7 @@
     "ji-hoist-var" ("ji-hoist-vars" 1) ("ji-local-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     ("ji-var-order" 1) "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) ("ji-check-global-decls" 2) ("ji-check-global-vars" 1) ("ji-check-global-fns" 1) "ji-check-global-name" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
+    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-declaration" 1) ("ji-init-decls" 1) ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-address-body" 1) ("ji-var-slots" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
@@ -22,7 +22,7 @@
     "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
-    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
+    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
     ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -68,8 +68,8 @@
   ("ji-b33-stmt" S S S S S)
   ("ji-for" S S D D)
   ("ji-for-decls" S S D D)
+  ("ji-init-declaration" S S S S)
   ("ji-init-decls" S S S S S S)
-  ("ji-init-class" S S S)
   ("ji-for-loop" S S D S S D)
   ("ji-forin" S S S S D D)
   ("ji-forof" S S S S S D D)
@@ -1576,44 +1576,22 @@
 (define (ji-stmts-inner stmts i env ret brk cont last scope mode)
   (if (or (not stmts) (> i (len stmts)))
       last
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((= tag "VarDecl")
-               (ji-init-decls (get s 3) 1 env (get s 2) scope mode)
+      (let ((s (get stmts i)) (tag (get s 1)) (decl (ji-lex-decl s)))
+        (cond ((ji-runtime-declaration? (get decl 1))
+               (let ((value (ji-init-declaration decl env scope mode)))
+                 (if (= tag "ExportDefault") (ji-set-if! (ic-lookup env "%mod-default") value)))
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-              ((= tag "ExportNamed")
-               (let ((d (get s 2)))
-                 (if d
-                     (let ((dt (get d 1)))
-                       (cond ((= dt "VarDecl")
-                              (ji-init-decls (get d 3) 1 env (get d 2) scope mode)
-                              (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-                             ((= dt "ClassDecl")
-                              (ji-init-class (get d 2) env #f)
-                              (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-                             (else (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))
-                     (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))
               ((= tag "ExportDefault")
                (let ((d (get s 2)))
-                 (let ((dt (get d 1)))
-                   (cond ((= dt "FuncDecl")
-                          (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-                         ((= dt "ClassDecl")
-                          (let ((node (get d 2)))
-                            (let ((cls (if (get node 2) (ji-init-class node env #f) (ji-class-named node env "default"))))
-                              (ji-set-if! (ic-lookup env "%mod-default") cls)
-                              (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))
-                         (else
-                          (let ((rv (ji-stmt d env ret brk cont nil)))
-                            (if (= dt "ExprStmt") (ji-set-fn-name rv (get d 2) "default"))
-                            (let ((dc (ic-lookup env "%mod-default"))) (if dc (cell-set! dc rv))))
-                          (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))))))
-              ((or (= tag "Import") (= tag "ExportAll") (= tag "ExportFrom"))
+                 (if (not (= (get d 1) "FuncDecl"))
+                     (let ((rv (ji-stmt d env ret brk cont nil)))
+                       (if (= (get d 1) "ExprStmt") (ji-set-fn-name rv (get d 2) "default"))
+                       (ji-set-if! (ic-lookup env "%mod-default") rv))))
+               (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
+              ((or (= tag "Import") (= tag "ExportNamed") (= tag "ExportAll") (= tag "ExportFrom"))
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
               ((= tag "FuncDecl")
                (if (not scope) (ji-init-b33-fn s env))
-               (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
-              ((= tag "ClassDecl")
-               (ji-init-class (get s 2) env mode)
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
               ((= tag "Empty")
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
@@ -1630,6 +1608,22 @@
               (else
                (let ((v (ji-stmt s env ret brk cont nil)))
                  (ji-stmts-inner stmts (+ i 1) env ret brk cont v scope mode)))))))
+
+; Function declarations are initialized at scope entry. Variables and
+; classes run in source order, including after a generator resumes.
+(define (ji-runtime-declaration? tag)
+  (or (= tag "VarDecl") (= tag "ClassDecl")))
+
+(define (ji-init-declaration s env scope layout)
+  (if (= (get s 1) "VarDecl")
+      (ji-init-decls (get s 3) 1 env (get s 2) scope layout)
+      (let ((node (get s 2)) (name (get node 2)))
+        ; Only a default export can declare an anonymous class.
+        (if name
+            (let ((cls (ji-class node env)))
+              (ji-pattern name cls env layout nil #f)
+              cls)
+            (ji-class-named node env "default")))))
 
 ; Initialize the cells allocated at scope entry. Never extend the environment
 ; here, since a closure formed before the declaration already holds its cell.
@@ -1963,12 +1957,6 @@
       (let ((stmts (get (get cases i) 3)))
         (ji-hoist-cases-lex cases (+ i 1)
           (ji-lex-names-stmts stmts 1 acc block) block))))
-
-(define (ji-init-class node env scope)
-  (let ((name (get node 2)) (cls (ji-class node env)))
-    (if name
-        (ji-pattern name cls env scope nil #f))
-    cls))
 
 ; Resumed declarations and iteration heads register resources just as
 ; ordinary declarations do, once the initializer has produced a value.
@@ -3347,50 +3335,33 @@
                  nil)))
           (else nil))))
 
-(define (ji-gen-is-yield-stmt? s)
-  (not (not (ji-gen-yield-info s))))
-
-(define (ji-gen-can-step-try? s)
-  (let ((tb (get s 2)) (cb (get s 4)) (fb (get s 5)))
-    (and (ji-gen-can-step? tb 1 #t)
-         (or (not cb) (ji-gen-can-step? cb 1 #t))
-         (or (not fb) (ji-gen-can-step? fb 1 #t))
-         (or (ji-gen-can-step? tb 1 #f)
-             (and cb (ji-gen-can-step? cb 1 #f))
-             (and fb (ji-gen-can-step? fb 1 #f))))))
-
 ; The step planner and resume path must agree on the same statement list.
 (define (ji-gen-loop-stmts body)
   (if (= (get body 1) "Block") (get body 2) (list body)))
 
-(define (ji-gen-can-step? stmts i has-y)
-  (if (> i (len stmts))
-      has-y
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((ji-gen-is-yield-stmt? s) (ji-gen-can-step? stmts (+ i 1) #t))
-              ((and (= tag "ExprStmt") (ji-ast-any? (get s 2) #t))
-               (ji-gen-can-step? stmts (+ i 1) #t))
-              ((and (= tag "Return") (get s 2) (ji-ast-any? (get s 2) #t))
-               (ji-gen-can-step? stmts (+ i 1) #t))
-              ((or (= tag "ExprStmt") (= tag "FuncDecl")
-                   (= tag "Return") (= tag "Throw") (= tag "Empty"))
-               (ji-gen-can-step? stmts (+ i 1) has-y))
-              ((or (= tag "VarDecl") (= tag "ClassDecl"))
-               (ji-gen-can-step? stmts (+ i 1) (or has-y (ji-ast-any? s #t))))
-              ((and (= tag "Try")
-                    (ji-gen-can-step? (get s 2) 1 #t)
-                    (or (not (get s 4)) (ji-gen-can-step? (get s 4) 1 #t))
-                    (or (not (get s 5)) (ji-gen-can-step? (get s 5) 1 #t)))
-               (ji-gen-can-step? stmts (+ i 1) (or has-y (ji-gen-can-step-try? s))))
-              ((and (= tag "ForOf")
-                    (or (ji-gen-can-step? (ji-gen-loop-stmts (get s 4)) 1 #f)
-                        (and (ji-ast-any? (get s 2) #t) (ji-gen-can-step? (ji-gen-loop-stmts (get s 4)) 1 #t))))
-               (ji-gen-can-step? stmts (+ i 1) #t))
-              ((and (= tag "While") (= (get (get s 3) 1) "Block")
-                    (not (ji-ast-any? (get s 2) #t))
-                    (ji-gen-can-step? (get (get s 3) 2) 1 #f))
-               (ji-gen-can-step? stmts (+ i 1) #t))
-              (else #f)))))
+; Scan each subtree once. nil means unsupported, #f means supported
+; without a yield, and #t means supported with at least one yield.
+; An unsupported child invalidates the plan even after an earlier yield.
+(define (ji-gen-scan stmts i found)
+  (cond ((= found nil) nil)
+        ((or (not stmts) (> i (len stmts))) found)
+        (else (ji-gen-scan stmts (+ i 1) (ji-gen-scan-stmt (get stmts i) found)))))
+
+(define (ji-gen-scan-stmt s found)
+  (let ((tag (get s 1)))
+    (cond ((or (= tag "ExprStmt") (= tag "Return") (ji-runtime-declaration? tag))
+           (or found (ji-ast-any? s #t)))
+          ((or (= tag "FuncDecl") (= tag "Throw") (= tag "Empty")) found)
+          ((= tag "Try")
+           (let ((body (ji-gen-scan (get s 2) 1 found))
+                 (caught (ji-gen-scan (get s 4) 1 body)))
+             (ji-gen-scan (get s 5) 1 caught)))
+          ((= tag "ForOf")
+           (or (ji-gen-scan (ji-gen-loop-stmts (get s 4)) 1 (ji-ast-any? (get s 2) #t)) nil))
+          ((and (= tag "While") (= (get (get s 3) 1) "Block")
+                (not (ji-ast-any? (get s 2) #t)))
+           (or (ji-gen-scan (get (get s 3) 2) 1 #f) nil))
+          (else nil))))
 
 ; Generator roots use ordinary function hoisting. Nested blocks install
 ; their own lexical bindings before creating resumable closures.
@@ -3531,18 +3502,14 @@
 
 (define (ji-gen-step-replay-stmt st body is-async s env pc layout)
   (let ((vals (let ((old (rawget st "yvals"))) (if old old (es-arr-new))))
-        (rep (table))
-        (tag (get s 1)))
+        (rep (table)))
     (rawset rep "vals" vals) (rawset rep "i" 0)
     (rawset rep "y" #f) (rawset rep "v" ES-UNDEF)
     (with-break (fn (yk)
       (rawset rep "k" yk)
       (let ((yrc (cell rep JI-YREP #t)))
         (let ((yenv (list JI-YREP yrc env)) (ylayout (list JI-YREP #f layout)))
-          (cond ((= tag "VarDecl")
-                 (ji-init-decls (get s 3) 1 yenv (get s 2) #f ylayout))
-                ((= tag "ClassDecl")
-                 (ji-init-class (get s 2) yenv ylayout)))))))
+          (ji-init-declaration s yenv #f ylayout)))))
     (if (rawget rep "y")
         (do (rawset (or (rawget st "forof") st) "pc" pc)
             (rawset st "yvals" vals)
@@ -3658,15 +3625,10 @@
           ((and (= tag "ExprStmt") (ji-ast-any? (get s 2) #t))
            (ji-gen-step-replay st body is-async (get s 2) nil env pc #f))
           ((= tag "Return") (ji-gen-return-stmt s pc st body is-async env))
-          ((= tag "VarDecl")
+          ((ji-runtime-declaration? tag)
            (if (ji-ast-any? s #t)
                (ji-gen-step-replay-stmt st body is-async s env pc layout)
-               (do (ji-init-decls (get s 3) 1 env (get s 2) #f layout)
-                   (ji-gen-resume st body is-async))))
-          ((= tag "ClassDecl")
-           (if (ji-ast-any? s #t)
-               (ji-gen-step-replay-stmt st body is-async s env pc layout)
-               (do (ji-init-class (get s 2) env layout)
+               (do (ji-init-declaration s env #f layout)
                    (ji-gen-resume st body is-async))))
           ((= tag "ForOf")
            (let ((is-fa (= (get s 5) 1)) (left (ji-loop-head (get s 2))))
@@ -3860,7 +3822,7 @@
 (define (ji-make-gen-fn name params body env is-async)
   (let ((layout (ji-activation-layout params body "function"))
         (base-proto (ji-gen-base-proto is-async)) (self-box (table))
-        (stepped (ji-gen-can-step? body 1 #f))
+        (stepped (ji-gen-scan body 1 #f))
         (has-using (ji-has-using? body 1))
         (is-strict (ji-fn-strict? layout env)) (fenv (ji-fn-env layout env)))
     (let ((f (ji-set-fn-proto
