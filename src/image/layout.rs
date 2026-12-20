@@ -14,11 +14,37 @@ pub const QDATA_BASE: usize = 0x2_0000_0000;
 /// time (reserved, committed as they are touched).
 pub const QDATA_RESERVE: usize = 1 << 30;
 
-/// The suffix of the file, beside a bootstrap's `--image` output, that holds its `.qcode`.
+/// The independent startup heaps carried by a single executable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(usize)]
+pub enum Language {
+    Lua = 1,
+    Js,
+    Qc,
+}
+
+impl Language {
+    pub const ALL: [Self; 3] = [Self::Lua, Self::Js, Self::Qc];
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Lua => "lua",
+            Self::Js => "js",
+            Self::Qc => "qc",
+        }
+    }
+
+    pub fn script(path: &std::path::Path) -> Self {
+        let ext = path.extension().and_then(|s| s.to_str());
+        Self::ALL.into_iter().find(|lang| Some(lang.extension()) == ext).unwrap_or(Self::Lua)
+    }
+}
+
+/// The suffix of the file, beside the QX worker's output, that holds its `.qcode`.
 pub const CODE_SUFFIX: &str = ".qcode";
 
 /// The header's identification: an image of this format.
-pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x01";
+pub const MAGIC: [u8; 8] = *b"QLIMG\0\0\x02";
 
 /// The first bytes of `.qdata`. The heap follows it.
 #[repr(C)]
@@ -30,6 +56,8 @@ pub struct Header {
     pub arena: super::arena::Arena,
     /// The startup VM, ready to run a script.
     pub vm: *mut Vm,
+    /// Pinned compiler for QC or JS. Lua keeps its generator in globals.
+    pub compiler: crate::value::Value,
 }
 
 /// Where the heap starts: after the header, on a cache line.

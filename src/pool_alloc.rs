@@ -82,6 +82,21 @@ unsafe impl GlobalAlloc for PoolAlloc {
     }
 
     #[inline]
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        // A large block comes zeroed from the system (fresh pages cost no write); a pooled one is
+        // written here.
+        if class(l).is_none() {
+            return unsafe { System.alloc_zeroed(l) };
+        }
+        let p = unsafe { self.alloc(l) };
+        if !p.is_null() {
+            // SAFETY: the block holds `l.size()` bytes, all of them the caller's.
+            unsafe { p.write_bytes(0, l.size()) };
+        }
+        p
+    }
+
+    #[inline]
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         let Some(c) = class(l) else { return unsafe { System.dealloc(p, l) } };
         if COUNTS[c].get() >= KEEP || RELEASE.try_with(|_| ()).is_err() {

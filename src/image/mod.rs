@@ -6,7 +6,7 @@
 //! The image is position-independent in the bootstrap's terms: the heap holds no address of the
 //! bootstrap (a native is an import index, `imports`), and the handlers' code calls the host's
 //! functions through addresses written at load (`clif::link_shims`). `snapshot` builds the heap (in
-//! the bootstrap binary), `trailer` places it in an executable, and `adopt` takes it up at the
+//! the QX worker), `trailer` places it in an executable, and `adopt` takes it up at the
 //! runtime's start.
 
 pub mod alloc;
@@ -19,6 +19,7 @@ pub mod trailer;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 
+pub use layout::Language;
 use layout::{Header, MAGIC, PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 use snapshot::{MAP_ANONYMOUS, MAP_PRIVATE, mmap};
 use trailer::{EXEC, Placed, READ, Segment, WRITE};
@@ -26,8 +27,6 @@ use trailer::{EXEC, Placed, READ, Segment, WRITE};
 use crate::vm::Vm;
 use alloc::ImageAlloc;
 
-/// The first argument that asks the bootstrap for an image instead of a run.
-pub const IMAGE_FLAG: &str = "--image";
 
 /// Maps `len` bytes at `addr`, from `fd` at `off` (or anonymous when `fd` is -1): the kernel may
 /// place a mapping elsewhere when `addr` is taken, which is refused.
@@ -53,12 +52,13 @@ fn map(file: &File, s: &Placed) -> Result<(), String> {
 /// The VM of the image this executable carries, with its arena served by `alloc`; None for the
 /// bootstrap, which carries none. `tiers`: the run may generate machine code (hot functions become
 /// regions at run time); false, nothing is generated.
-pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_variables))] tiers: bool) -> Option<&'static mut Vm> {
+pub fn adopt(alloc: &ImageAlloc, language: Language, #[cfg_attr(not(feature = "clif"), allow(unused_variables))] tiers: bool) -> Option<(&'static mut Vm, crate::value::Value)> {
     let file = File::open(std::env::current_exe().ok()?).ok()?;
     let segs = trailer::read(&file).unwrap_or_else(|e| panic!("image: {e}"))?;
     #[cfg(feature = "clif")]
     let mut code = None;
-    for s in &segs {
+    assert!(segs.iter().any(|s| s.vaddr == QDATA_BASE && s.language == language as usize), "image: missing language heap");
+    for s in segs.iter().filter(|s| s.language == 0 || s.language == language as usize) {
         // The handlers' code is mapped writable, for the loader to write its shim calls, then sealed.
         #[cfg(feature = "clif")]
         if s.vaddr == QCODE_BASE {
@@ -72,6 +72,7 @@ pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_
     let h = QDATA_BASE as *mut Header;
     // SAFETY: a mapped `.qdata` starts with its header, and this process owns it from here on.
     let h = unsafe { &mut *h };
+    assert_eq!(h.magic, MAGIC, "image format mismatch");
     assert!(h.abi == imports::ABI, "image: built against another bootstrap's imports");
     alloc.serve(&mut h.arena);
     // The handlers the image's cells name, compiled into `.qcode` by `qx build`.
@@ -87,7 +88,7 @@ pub fn adopt(alloc: &ImageAlloc, #[cfg_attr(not(feature = "clif"), allow(unused_
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
     // SAFETY: the image's VM, built in place.
-    Some(unsafe { &mut *h.vm })
+    Some((unsafe { &mut *h.vm }, h.compiler))
 }
 
 /// Zero runs at least this long are left out of the file (mapped as zero pages instead); shorter
@@ -112,22 +113,31 @@ pub fn qdata_segments(qdata: &[u8]) -> Vec<Segment<'_>> {
     for (&s, e) in starts.iter().zip(ends) {
         let used = (s..e.min(pages.len())).rev().find(|&i| pages[i]).map_or(s, |i| i + 1);
         let bytes = &qdata[s * PAGE..(used * PAGE).min(qdata.len())];
-        segs.push(Segment { vaddr: QDATA_BASE + s * PAGE, prot: READ | WRITE, bytes, memsz: (e - s) * PAGE });
+        segs.push(Segment { language: 0, vaddr: QDATA_BASE + s * PAGE, prot: READ | WRITE, bytes, memsz: (e - s) * PAGE });
     }
     segs
 }
 
 /// The `.qcode` segment of `code` (none when empty: the slot stays unmapped).
 pub fn qcode_segment(code: &[u8]) -> Option<Segment<'_>> {
-    (!code.is_empty()).then_some(Segment { vaddr: QCODE_BASE, prot: READ | EXEC, bytes: code, memsz: code.len() })
+    (!code.is_empty()).then_some(Segment { language: 0, vaddr: QCODE_BASE, prot: READ | EXEC, bytes: code, memsz: code.len() })
 }
 
 /// The executable: `bootstrap` carrying `code` and the `.qdata` bytes `qdata`, refused when the
 /// image was built against other imports than this build's.
-pub fn executable(bootstrap: &[u8], code: &[u8], qdata: &[u8]) -> Result<Vec<u8>, String> {
+pub fn executable(bootstrap: &[u8], code: &[u8], heaps: &[(Language, Vec<u8>)]) -> Result<Vec<u8>, String> {
     if trailer::carried(bootstrap) {
         return Err("bootstrap: already carries an image".into());
     }
+    let mut segs: Vec<_> = qcode_segment(code).into_iter().collect();
+    for (language, data) in heaps {
+        validate(data)?;
+        segs.extend(qdata_segments(data).into_iter().map(|s| Segment { language: *language as usize, ..s }));
+    }
+    Ok(trailer::with_segments(bootstrap, &segs))
+}
+
+fn validate(qdata: &[u8]) -> Result<(), String> {
     let at = std::mem::offset_of!(Header, magic);
     let header = qdata.get(..size_of::<Header>()).filter(|h| h[at..at + MAGIC.len()] == MAGIC).ok_or("image: not an image")?;
     let at = std::mem::offset_of!(Header, abi);
@@ -135,8 +145,7 @@ pub fn executable(bootstrap: &[u8], code: &[u8], qdata: &[u8]) -> Result<Vec<u8>
     if ours != imports::ABI {
         return Err(format!("image ABI {ours:016x} is not the bootstrap's {:016x}", imports::ABI));
     }
-    let segs: Vec<Segment> = qcode_segment(code).into_iter().chain(qdata_segments(qdata)).collect();
-    Ok(trailer::with_segments(bootstrap, &segs))
+    Ok(())
 }
 
 #[cfg(test)]

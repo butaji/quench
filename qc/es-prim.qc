@@ -10,10 +10,19 @@
 (define ES-PROTO-KEY (table))
 (define (es-nil? v) (= v nil))
 (define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
+(define (es-nan? v) (and (es-num? v) (not (= v v))))
 (define (es-bool? v) (= (kind v) "boolean"))
 (define (es-str? v) (= (kind v) "string"))
 (define (es-tbl? v) (= (kind v) "table"))
 (define (es-raw-fn? v) (= (kind v) "function"))
+
+; Both JS calling conventions supply their indexed argument conversion.
+(define ES-IO-WRITE (get io "write"))
+(define (es-print-line n text-at)
+  (let loop ((i 0) (line ""))
+    (if (>= i n)
+        (ES-IO-WRITE (.. line "\n"))
+        (do (js-tick) (loop (+ i 1) (.. line (if (> i 0) " " "") (text-at i)))))))
 
 (define JP-STR-LEN (get string "len"))
 (define JP-STR-SUB (get string "sub"))

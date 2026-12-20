@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
-use crate::dev::codegen::facts::Facts;
 use crate::dev::codegen::tokens::{T, block, call, ident, let_, let_mut, rt, t, value};
 use ql::block::{Atom, Blocks, Ref};
+use ql::qc::rust_ops::Analysis;
 
 pub type R<T> = Result<T, String>;
 
@@ -60,6 +60,14 @@ pub fn params_of<'b>(b: &Blocks, params: &'b [Ref]) -> (&'b [Ref], bool) {
     }
 }
 
+/// A function expression `(fn params body...)`: its parameters and body.
+pub fn as_fn(b: &Blocks, e: Ref) -> Option<(&[Ref], &[Ref])> {
+    match b.form(e)? {
+        ("fn", [params, body @ ..]) => Some((b.list(*params)?, body)),
+        _ => None,
+    }
+}
+
 /// A `defnative`: its QuenchCode name, function, fixed parameter count and whether it takes varargs.
 pub struct Native {
     pub name: String,
@@ -69,7 +77,8 @@ pub struct Native {
 }
 
 pub struct Emit<'f> {
-    pub facts: &'f Facts,
+    /// What the QuenchCode analysis proves about the program (`qc/rust-facts.qc`).
+    pub facts: &'f Analysis,
     /// The program's source.
     pub src: &'f Blocks,
     /// The ops' Blocks, which operators inline (`defop::native`).
@@ -88,8 +97,6 @@ pub struct Emit<'f> {
     pub natives: Vec<Native>,
     /// The inline-cache sites of constant-key field accesses so far.
     pub sites: usize,
-    /// The top-level functions that return one value (`single.rs`).
-    pub single: std::collections::HashSet<String>,
     next_binding: usize,
     next_lambda: usize,
     scopes: Vec<Scope>,
@@ -122,7 +129,7 @@ fn konst(field: &str, i: usize) -> T {
 }
 
 impl<'f> Emit<'f> {
-    pub fn new(facts: &'f Facts, src: &'f Blocks, ops: &'f crate::dev::codegen::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
+    pub fn new(facts: &'f Analysis, src: &'f Blocks, ops: &'f crate::dev::codegen::defop::Program, prims: HashMap<String, String>) -> Emit<'f> {
         Emit {
             facts,
             src,
@@ -136,7 +143,6 @@ impl<'f> Emit<'f> {
             native_names: Vec::new(),
             natives: Vec::new(),
             sites: 0,
-            single: std::collections::HashSet::new(),
             next_binding: 0,
             next_lambda: 0,
             scopes: Vec::new(),
@@ -200,7 +206,7 @@ impl<'f> Emit<'f> {
             return Ok(Place::Local);
         }
         let l = cur.ok_or("qc native: a top-level form captures")?;
-        let slot = self.facts.lambdas[l].captures.iter().position(|&c| c == b).ok_or("qc native: a capture the analysis missed")?;
+        let slot = self.facts.captured(l).iter().position(|&c| c == b).ok_or("qc native: a capture the analysis missed")?;
         Ok(Place::Env(slot + ENV_FIRST))
     }
 
@@ -215,7 +221,7 @@ impl<'f> Emit<'f> {
     /// What a closure captures of binding `b`: its cell, or its value.
     pub fn raw(&mut self, b: usize) -> R<T> {
         let s = self.scopes.iter().rev().find(|s| s.binding == b).ok_or("qc native: capture out of scope")?;
-        let is_cell = self.facts.bindings[b].cell();
+        let is_cell = self.facts.cell(b);
         Ok(match self.place_of(b, s.owner)? {
             Place::Local => ident(&if is_cell { cell(b) } else { var(b) }),
             Place::Env(slot) => rt("env", [ident("env"), t().usize(slot)]),
@@ -224,7 +230,7 @@ impl<'f> Emit<'f> {
 
     pub fn read(&mut self, b: usize) -> R<T> {
         let raw = self.raw(b)?;
-        if !self.facts.bindings[b].cell() {
+        if !self.facts.cell(b) {
             return Ok(raw);
         }
         let (stmts, names) = self.anf(vec![raw]);
@@ -233,7 +239,7 @@ impl<'f> Emit<'f> {
 
     /// Statements storing `v` (a local's name) into binding `b`.
     pub fn write(&mut self, b: usize, v: T) -> R<T> {
-        if !self.facts.bindings[b].cell() {
+        if !self.facts.cell(b) {
             return Ok(ident(&var(b)).p("=").add(v).p(";"));
         }
         let raw = self.raw(b)?;
@@ -249,7 +255,7 @@ impl<'f> Emit<'f> {
         if let Some(n) = self.src.sym(name) {
             self.scopes.push(Scope { name: n.to_string(), binding: b, owner });
         }
-        if self.facts.bindings[b].cell() { let_mut(&cell(b), rt("cell", [init])) } else { let_mut(&var(b), init) }
+        if self.facts.cell(b) { let_mut(&cell(b), rt("cell", [init])) } else { let_mut(&var(b), init) }
     }
 
     pub fn scope_mark(&self) -> usize {
@@ -277,7 +283,7 @@ impl<'f> Emit<'f> {
 
     /// Statements rebinding parameter `b` to the local `v` (a self tail call).
     pub fn rebind(&self, b: usize, v: T) -> T {
-        if self.facts.bindings[b].cell() {
+        if self.facts.cell(b) {
             ident(&cell(b)).p("=").add(rt("cell", [v])).p(";")
         } else {
             ident(&var(b)).p("=").add(v).p(";")

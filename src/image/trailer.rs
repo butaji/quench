@@ -15,14 +15,15 @@ pub const READ: u64 = 1;
 pub const WRITE: u64 = 2;
 pub const EXEC: u64 = 4;
 
-const MAGIC: [u8; 8] = *b"QLTRAIL1";
-/// A table entry: the address, the file offset, the file size, the memory size and the protections.
-const ENTRY: usize = 5 * size_of::<u64>();
+const MAGIC: [u8; 8] = *b"QLTRAIL2";
+/// A table entry: the address, the file offset, the file size, the memory size, protections and heap selector.
+const ENTRY: usize = 6 * size_of::<u64>();
 /// The footer: the entry count, then the magic.
 const FOOTER: usize = size_of::<u64>() + MAGIC.len();
 
 /// A segment to add: `bytes` at `vaddr`, zero-filled up to `memsz`.
 pub struct Segment<'a> {
+    pub language: usize,
     pub vaddr: usize,
     pub prot: u64,
     pub bytes: &'a [u8],
@@ -33,6 +34,7 @@ pub struct Segment<'a> {
 /// zero-filled up to `memsz`.
 #[derive(Clone, Copy)]
 pub struct Placed {
+    pub language: usize,
     pub vaddr: usize,
     pub prot: u64,
     pub offset: usize,
@@ -57,7 +59,7 @@ pub fn with_segments(bootstrap: &[u8], segs: &[Segment]) -> Vec<u8> {
         pad(&mut out);
         let offset = out.len();
         out.extend_from_slice(s.bytes);
-        for w in [s.vaddr, offset, s.bytes.len(), s.memsz, s.prot as usize] {
+        for w in [s.vaddr, offset, s.bytes.len(), s.memsz, s.prot as usize, s.language] {
             table.extend((w as u64).to_le_bytes());
         }
     }
@@ -86,6 +88,6 @@ pub fn read(file: &File) -> io::Result<Option<Vec<Placed>>> {
     let at = len.checked_sub(FOOTER + n * ENTRY).ok_or_else(|| io::Error::other("image: a trailer past the file"))?;
     let mut table = vec![0u8; n * ENTRY];
     file.read_exact_at(&mut table, at as u64)?;
-    let entry = |e: &[u8; ENTRY]| Placed { vaddr: word(e, 0), offset: word(e, 1), filesz: word(e, 2), memsz: word(e, 3), prot: word(e, 4) as u64 };
+    let entry = |e: &[u8; ENTRY]| Placed { language: word(e, 5), vaddr: word(e, 0), offset: word(e, 1), filesz: word(e, 2), memsz: word(e, 3), prot: word(e, 4) as u64 };
     Ok(Some(table.as_chunks::<ENTRY>().0.iter().map(entry).collect()))
 }

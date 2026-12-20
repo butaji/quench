@@ -28,12 +28,11 @@ the same units on every engine. Do not subtract a baseline.
 
 ## Before measurements
 
-1. **Establish one source of semantics.** Trace the route from
-   [the JS CLI](../src/bin/qx/dev/js.rs) through lowering to the VM.
-   The default route calls `compile_fast_unchecked`, while `--ast` calls
-   the interpreter. Neither flag by itself proves execution of the compiler
-   produced by projection. Make the validated generated compiler feed the
-   measured execution route and test that provenance. Use shared operation
+1. **Establish one source of semantics.** [QX](../src/bin/qx/dev/quench.rs) emits
+   shared handlers and freezes three startup heaps. QX generates the JS compiler
+   through P3 and P2 and keys the JS heap on the mix, interpreter and runtime
+   sources. Verify this route through [Quench](../src/bin/quench-exp.rs)
+   against the projection laws before collecting results. Use shared operation
    definitions for Rust, LLVM and Cranelift. Verify each lowering against
    the same execution cases, including exceptions, overflow and aliasing.
 2. **Keep program structure static.** In [the JS interpreter](../qc/js-interp.qc),
@@ -58,8 +57,8 @@ the same units on every engine. Do not subtract a baseline.
 5. **Verify workload coverage and modes.** The existing checker only parses
    and lowers scripts. Verify shell setup, workloads and expected results
    with timing disabled. Verify actual machine-code generation policy in
-   each engine. The Lua runner's `--no-jit` flag does not establish a JS
-   mode. Reuse a non-JIT peer's configuration explicitly in both modes.
+   each engine. Quench applies `--no-jit` during image adoption for all
+   three languages. Check that executing JS leaves the tier compiler idle. Reuse a non-JIT peer's configuration explicitly in both modes.
    Pin engine revisions, build flags, hardware and suite revision.
 
 ## After the gates pass

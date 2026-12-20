@@ -84,15 +84,18 @@ Quench is early and has no packaged releases yet. Build it from source with the 
 git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench-exp   # the one optimized build (about 75 s cold on 4 cores, see below)
-cargo run --release --bin qx -- build             # writes the runtime to target/quench
+target/release/qx build                           # writes the runtime to target/quench
 ```
 
 The repository is one Cargo package, `qx`: the library `ql` (`src/lib.rs`), the bootstrap `quench-exp`, and the developer tools `qx`, `peak-rss`, `test262` and `quench-js` (`src/bin/`). The engine is pure Rust.
 
-Then run something you already have:
+Copy `target/quench` to the target machine with the same OS and CPU capabilities. QX emits one set of native handlers and freezes separate QC, Lua and JS startup heaps. Quench selects a heap by script extension, with Lua as the default. QX generates the JS compiler from the interpreter through the third and second Futamura projections. Quench runs that compiler on each input script. The separate `qx js` command still uses the direct compiler. Pass `--no-jit` before the script to disable runtime tiering.
 
 ```sh
-./target/quench app.ts
+./target/quench app.qc
+./target/quench app.lua
+./target/quench app.js
+./target/quench --no-jit app.js
 ```
 
 ## Development loop

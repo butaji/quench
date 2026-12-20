@@ -3,7 +3,7 @@
 
 use ql::block::{Atom, Head, Ref};
 use crate::dev::codegen::emit::{Emit, R};
-use crate::dev::codegen::facts::as_fn;
+use crate::dev::codegen::emit::as_fn;
 use crate::dev::codegen::tokens::{T, block, ident, rt, t, tried, value};
 
 /// The generic for's iterator operands: function, state and control.
@@ -157,7 +157,7 @@ impl<'f> Emit<'f> {
 
     /// The flat closure of function `l`: its index and the cells or values it captures.
     pub fn closure(&mut self, l: usize) -> R<T> {
-        let caps = self.facts.lambdas[l].captures.clone();
+        let caps = self.facts.captured(l).to_vec();
         let raws = caps.into_iter().map(|b| self.raw(b)).collect::<R<Vec<_>>>()?;
         let (stmts, names) = self.anf(raws);
         let meta = t().id("k").p(".").id("meta");

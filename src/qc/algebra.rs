@@ -83,6 +83,15 @@ pub fn load(vm: &mut Vm) -> Result<(), String> {
     })
 }
 
+/// The op Blocks used for handler generation, in the same order for QX and dev runs.
+pub fn handler_sources() -> Result<Vec<Vec<u8>>, String> {
+    let dir = std::env::var_os("QX_OPS").map(std::path::PathBuf::from).unwrap_or_else(|| root().join(OPS_DIR));
+    let mut ops: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.map(|e| e.map(|f| f.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    ops.retain(|p| p.extension().is_some_and(|x| x == "qc"));
+    ops.sort();
+    ops.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect()
+}
+
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
 fn model_sources() -> Result<Vec<String>, String> {
     let dir = root().join(OPS_DIR);
