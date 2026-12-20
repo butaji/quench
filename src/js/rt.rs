@@ -70,7 +70,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-str-from-char-code-arr", js_str_from_char_code_arr), ("js-str-from-code-point-arr", js_str_from_code_point_arr),
     ("js-str-index-of", js_str_index_of), ("js-str-last-index-of", js_str_last_index_of),
     ("js-str-slice", js_str_slice), ("js-str-to-lower", js_str_to_lower),
-    ("js-str-to-upper", js_str_to_upper), ("js-str-trim", js_str_trim),
+    ("js-str-to-upper", js_str_to_upper), ("js-str-normalize", js_str_normalize), ("js-str-trim", js_str_trim),
     ("js-str-trim-start", js_str_trim_start), ("js-str-trim-end", js_str_trim_end),
     ("js-str-replace-once", js_str_replace_once), ("js-str-replace-all", js_str_replace_all),
     ("js-str-split", js_str_split),
@@ -168,9 +168,7 @@ fn js_bits_f32(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let bits = match Vm::number(vm.arg(a, 0)) { Some(N::I(n)) => n as u32, Some(N::F(f)) => f as i64 as u32, None => 0 };
     ret1(vm, a, Value::float(f32::from_bits(bits) as f64))
 }
-fn js_parse_f64(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    ret1(vm, a, Value::float(str_arg(vm, a, 0).parse::<f64>().unwrap_or(f64::NAN)))
-}
+fn js_parse_f64(vm: &mut Vm, a: Args) -> Result<usize, Value> { ret1(vm, a, Value::float(str_arg(vm, a, 0).parse::<f64>().unwrap_or(f64::NAN))) }
 
 // ---- exact decimal number formatting & libm ----
 
@@ -182,15 +180,10 @@ fn normalize_exp(raw: String) -> String {
 }
 
 pub(super) fn format_js_num(f: f64) -> String {
-    if f.is_nan() { return "NaN".into(); }
-    if f.is_infinite() { return if f.is_sign_positive() { "Infinity" } else { "-Infinity" }.into(); }
-    if f == 0.0 { return "0".into(); }
-    let abs = f.abs();
-    if abs >= 1e21 || abs < 1e-6 { return normalize_exp(format!("{f:e}")); }
-    if abs.fract() == 0.0 {
-        return if abs < i64::MAX as f64 { format!("{}", f as i64) } else { format!("{f:.0}") };
-    }
-    format!("{f}")
+    if f.is_nan() { "NaN".into() }
+    else if f.is_infinite() { if f.is_sign_positive() { "Infinity" } else { "-Infinity" }.into() }
+    else if f == 0.0 { "0".into() }
+    else { dragonbox_ecma::Buffer::new().format(f).into() }
 }
 
 fn format_exp_str(x: f64, frac: Option<usize>) -> String {
@@ -226,7 +219,8 @@ fn format_exp_str(x: f64, frac: Option<usize>) -> String {
 
 fn js_num_to_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let s = match Vm::number(vm.arg(a, 0)) {
-        Some(N::I(n)) => n.to_string(),
+        Some(N::I(n)) if n.unsigned_abs() < (1u64 << 53) => n.to_string(),
+        Some(N::I(n)) => format_js_num(n as f64),
         Some(N::F(f)) => format_js_num(f),
         None => "NaN".into(),
     };
@@ -236,8 +230,7 @@ fn js_num_to_str(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_f64_fixed(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (n, d) = (farg(vm, a, 0), to_int_or_zero(farg(vm, a, 1)) as usize);
     let x = if n == 0.0 { 0.0 } else { n };
-    let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 { format_js_num(x) }
-            else { format!("{x:.d$}") };
+    let s = if x.is_nan() || x.is_infinite() || x.abs() >= 1e21 { format_js_num(x) } else { format!("{x:.d$}") };
     ret_str(vm, a, s.as_bytes())
 }
 
@@ -280,14 +273,8 @@ str_slice_op!(js_str_trim, |s| s.trim_matches(is_es_ws));
 str_slice_op!(js_str_trim_start, |s| s.trim_start_matches(is_es_ws));
 str_slice_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
 
-fn raw_bytes<'a>(vm: &'a Vm, a: Args, i: usize) -> &'a [u8] {
-    vm.str_bytes(vm.arg(a, i)).unwrap_or(b"")
-}
-
-fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let n = super::wtf8::count_utf16(raw_bytes(vm, a, 0));
-    ret_int(vm, a, n as i64)
-}
+fn raw_bytes<'a>(vm: &'a Vm, a: Args, i: usize) -> &'a [u8] { vm.str_bytes(vm.arg(a, i)).unwrap_or(b"") }
+fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> { ret_int(vm, a, super::wtf8::count_utf16(raw_bytes(vm, a, 0)) as i64) }
 
 fn js_str_char_code_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = raw_bytes(vm, a, 0);
@@ -465,6 +452,17 @@ fn js_str_replace_once(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_str_replace_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let out = replace_bytes(raw_bytes(vm, a, 0), raw_bytes(vm, a, 1), raw_bytes(vm, a, 2), true);
     ret_str(vm, a, &out)
+}
+
+fn js_str_normalize(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    use unicode_normalization::UnicodeNormalization;
+    let out = match (str_arg(vm, a, 0), str_arg(vm, a, 1)) {
+        (s, f) if f == "NFD" => s.nfd().collect::<String>(),
+        (s, f) if f == "NFKC" => s.nfkc().collect::<String>(),
+        (s, f) if f == "NFKD" => s.nfkd().collect::<String>(),
+        (s, _) => s.nfc().collect::<String>(),
+    };
+    ret_str(vm, a, out.as_bytes())
 }
 
 fn js_str_split(vm: &mut Vm, a: Args) -> Result<usize, Value> {
