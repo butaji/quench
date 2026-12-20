@@ -26,6 +26,21 @@ work deferred past readiness. Use the official per-workload score, keeping
 its warmup and iteration rules. Record absolute whole-process peak RSS in
 the same units on every engine. Do not subtract a baseline.
 
+## Check registration without running workloads
+
+After building Quench with QX, run the checker against a local JetStream
+checkout containing the pinned revision.
+
+```sh
+QX=target/release/qx QUENCH=target/quench node bench/jetstream-check.mjs /path/to/JetStream
+```
+
+The checker compares registration in default and no-JIT Quench against
+Node, including the ordered scripts, preload declarations and iteration
+settings. It checks the shared harness and workload scripts with QX.
+Omit `QUENCH` for syntax and lowering checks alone. Neither check initializes
+the driver, runs a workload or establishes a score.
+
 ## Before measurements
 
 1. **Establish one source of semantics.** [QX](../src/bin/qx/dev/quench.rs) emits

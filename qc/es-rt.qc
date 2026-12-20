@@ -2152,6 +2152,17 @@
   (es-print-line (es-arg-len args) (fn (i) (es-to-str (es-arg args i))))
   ES-UNDEF)
 
+; A successful assertion must never format its message arguments.
+(define (es-console-assert this args)
+  (if (not (es-to-bool (es-arg args 0)))
+      (let ((n (es-arg-len args)))
+        (es-print-line (if (= n 0) 1 n)
+          (fn (i)
+            (if (= i 0)
+                (if (es-str? (es-arg args 1)) "Assertion failed:" "Assertion failed")
+                (es-to-str (es-arg args i)))))))
+  ES-UNDEF)
+
 ; ---- iterator helper (arrays, strings, custom Symbol.iterator) ----
 
 (define (es-to-iterable-arr v)
@@ -3066,6 +3077,7 @@
     (let ((console (es-obj-new)))
       (es-def-method console "log" es-print 1)
       (es-def-method console "error" es-print 1)
+      (es-def-method console "assert" es-console-assert 0)
       (es-def-non-enum global "console" console))
     ; Keep the realm's intrinsic independent of the writable global property.
     ; A saved reference can still be direct eval after that property changes.

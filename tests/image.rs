@@ -55,11 +55,14 @@ fn built_image_runs_qc_lua_and_javascript() {
         const it = g();
         it.next().then(() => it.throw(5)).catch(e => console.log('cleanup', e.error, e.suppressed));
         console.log('hello from image', new B().run());
+        console.assert({}, { toString() { throw 1; } });
+        console.assert();
+        console.assert(0, 'count', 3);
     "#).expect("write JavaScript");
     for args in [&["script.js"][..], &["--no-jit", "script.js"][..]] {
         let run = Command::new(&image).args(args).current_dir(&dir).output().expect("run JavaScript on the built image");
         assert_eq!(run.status.code(), Some(0), "JS {:?} exited abnormally: {:?}: {}", args, run.status, String::from_utf8_lossy(&run.stderr));
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\ncleanup 7 5\n");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\nAssertion failed\nAssertion failed: count 3\ncleanup 7 5\n");
     }
 
     // The script's promise reactions run after it, and an uncaught error prints its name and message.
