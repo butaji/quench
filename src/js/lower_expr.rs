@@ -70,7 +70,8 @@ impl Lower<'_> {
             }
             Expression::ImportExpression(im) => {
                 let src_e = self.expr(&im.source)?;
-                Ok(self.node("ImportExpr", &[src_e]))
+                let opts = self.opt_expr(im.options.as_ref())?;
+                Ok(self.node("ImportExpr", &[src_e, opts]))
             }
             Expression::ThisExpression(_) => Ok(self.node("This", &[])),
             Expression::Super(_) => Ok(self.node("Super", &[])),

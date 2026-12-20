@@ -13,7 +13,24 @@ use super::{Kind, Program, decode};
 fn payload_of(program: &Program, op: &str, name: crate::block::Ref, kind: Kind) -> crate::emit::R<crate::tokens::T> {
     let name = program.sym(name)?;
     let sig = program.prims.get(name).and_then(|p| p.sig.as_ref()).ok_or_else(|| format!("qc native: {op}: {name} has no result type"))?;
-    super::prim::slot_payload(kind, &sig.ret)
+    slot_payload(kind, &sig.ret)
+}
+
+/// The Rust type of a coded result's payload, as its signature names it (`vm/wire.rs`).
+fn payload_ty(sym: &str) -> crate::emit::R<crate::tokens::T> {
+    Ok(match sym {
+        "value" => t().path(&["crate", "value", "Value"]),
+        "bool" => t().id("bool"),
+        "unit" => t().paren(t()),
+        "next" => t().path(&["crate", "vm", "frame", "Next"]),
+        opt if opt.starts_with("opt-") => t().id("Option").p("<").add(payload_ty(&opt[4..])?).p(">"),
+        other => return Err(format!("qc native: no payload type for {other}")),
+    })
+}
+
+/// The payload type of a coded prim's slot at a use of `kind`: an `opt` row's `opt-` is not part of it.
+fn slot_payload(kind: Kind, ret: &str) -> crate::emit::R<crate::tokens::T> {
+    payload_ty(if kind == Kind::Opt { ret.strip_prefix("opt-").unwrap_or(ret) } else { ret })
 }
 use crate::block::{Atom, Ref};
 use crate::emit::R;

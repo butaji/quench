@@ -2,8 +2,8 @@
 ; forms the reader reads). `(rust-ops forms paths)` returns the text of src/vm/ops_gen.rs,
 ; unformatted: `qx gen` (src/qc/rust_ops.rs) runs rustfmt on it. The module, in order: SOURCE, each
 ; op's handler and its cold handlers, `callees` (the callee table, the constants), `handler`,
-; `specialized`, `operands` and PRIMS. The native QuenchCode and the primitives are printed by the
-; Rust printers of qc-macro (defop/native.rs, defop/prim.rs).
+; `specialized`, `operands` and PRIMS. The primitives' bodies are printed by qc/rust-prims.qc; the native
+; QuenchCode by the Rust printers of qc-macro (defop/native.rs).
 ;
 ; A Block form is a list: ("seq" B...), ("if" GUARD THEN [ELSE]), ("or" GUARD ELSE), ("rt" B...)
 ; and ("prim" NAME ARG...); a leaf is (r X [OFF]), (p X [OFF]), (k X), (i X), (n X [OFF]), (s d),
@@ -54,7 +54,7 @@
 ; The parts of text s between each byte ':' (or the separator sep).
 (define (ro-split s sep) (text-split s sep))
 
-; The Rust type a signature names (defop/prim.rs `rust_ty`).
+; The Rust type a signature names (the vocabulary of rust-prims.qc).
 (define RO-TYPES (ro-rec (list "value" "crate::value::Value" "word" "u64" "code" "*const u64"
   "slot" "*mut crate::value::Value" "pslot" "*const crate::value::Value" "func" "*mut crate::heap::func::Func"
   "str" "*mut crate::heap::str::Str" "site" "*mut crate::vm::site::Site" "cell" "*mut u64"
@@ -67,7 +67,7 @@
 (define (ro-opt? s) (let ((ps (ro-split s "-"))) (and (> (len ps) 1) (= (get ps 1) "opt"))))
 (define (ro-strip s) (ro-join (ro-tail (ro-split s "-") 2) "-"))
 
-; A payload's type: a coded result's value (defop/prim.rs `payload_ty`).
+; A payload's type: a coded result's value.
 (define (ro-payload-ty s)
   (cond ((= s "value") "crate::value::Value")
         ((= s "bool") "bool")
@@ -248,7 +248,7 @@
   (let ((r (ro-seq bs 1 #f ctx st "")))
     (let ((code (if (get r 2) (get r 1) (.. (get r 1) "dispatch!(vm, unsafe { pc.add(NEXT) }, base);"))))
       (let ((decls (ro-decls (ro-read-temps (ro-temps-of-all bs 1 (list)) (get ctx "reads") 1 (list))))
-            (attrs (if cold "#[allow(non_snake_case, unused_variables, unused_unsafe, dead_code, clippy::all)]#[cold]#[inline(never)]" "#[allow(non_snake_case, unused_variables, unused_unsafe, dead_code, clippy::all)]")))
+            (attrs (if cold "#[cold]#[inline(never)]" "")))
         (let ((head (.. "pub(crate) extern \"rust-preserve-none\" fn " (.. hname "(vm: &mut Vm, pc: *const u64, base: *mut Value) -> Status { const OP: Op = Op::"))))
           (let ((body (.. (ro-variant (get ctx "op")) (.. "; const NEXT: usize = words(OP); let i = I(pc); " (.. decls (.. code " }"))))))
             (list (.. attrs (.. head body)) (get r 4)))))))))

@@ -194,6 +194,8 @@ struct Walk<'a> {
     captures: bool,
     /// The registers a destination names on the walk so far.
     written: std::cell::RefCell<Regs>,
+    /// The names `let` binds around the form walked, innermost last.
+    lets: std::cell::RefCell<Vec<(&'a str, Ref)>>,
 }
 
 impl Walk<'_> {
@@ -254,6 +256,76 @@ impl Walk<'_> {
         self.prog.prims.get(name).map(|p| p.kind)
     }
 
+    /// `walk` with the binding `(NAME EXPR)` in scope.
+    fn bound(&self, binding: Ref, walk: impl FnOnce() -> Sum) -> Sum {
+        let p = self.prog;
+        let named = p.b.list(binding).and_then(|b| Some((p.b.sym(*b.first()?)?, *b.get(1)?)));
+        if let Some(n) = named {
+            self.lets.borrow_mut().push(n);
+        }
+        let s = walk();
+        if named.is_some() {
+            self.lets.borrow_mut().pop();
+        }
+        s
+    }
+
+    /// The register whose word the address `e` is, when it is a constant one into the frame.
+    fn frame_reg(&self, e: Ref) -> Option<usize> {
+        match self.value(e)? {
+            (true, off) if off >= 0 && off % size_of::<u64>() as i64 == 0 => Some(off as usize / size_of::<u64>()),
+            _ => None,
+        }
+    }
+
+    /// The value of a static word expression: an offset from the frame's base (`true`) or an integer.
+    fn value(&self, e: Ref) -> Option<(bool, i64)> {
+        let p = self.prog;
+        if let Atom::Int(n) = p.b.atom(e) {
+            return Some((false, n));
+        }
+        if let Some(s) = p.b.sym(e) {
+            // A bound name is its expression, in the scope it was bound in.
+            let at = self.lets.borrow().iter().rposition(|(n, _)| *n == s);
+            return match at {
+                Some(i) => {
+                    let inner = self.lets.borrow_mut().split_off(i);
+                    let v = self.value(inner[0].1);
+                    self.lets.borrow_mut().extend(inner);
+                    v
+                }
+                None if s == "base" => Some((true, 0)),
+                None => self.host.konst(s).map(|k| (false, k as i64)),
+            };
+        }
+        let items = p.b.list(e)?;
+        let head = p.b.sym(*items.first()?)?;
+        match head {
+            "n" => self.field(items, false).map(|v| (false, v)),
+            "let" if items.len() == 3 => {
+                let mut out = None;
+                self.bound(items[1], || {
+                    out = self.value(items[2]);
+                    Sum::fall()
+                });
+                out
+            }
+            OFFSET_OF | SIZE_OF => {
+                let key = items.iter().map(|&i| p.b.sym(i)).collect::<Option<Vec<_>>>()?.join(" ");
+                self.host.konst(&key).map(|k| (false, k as i64))
+            }
+            "iadd" | "imul" if items.len() == 3 => {
+                let ((fx, x), (fy, y)) = (self.value(items[1])?, self.value(items[2])?);
+                match (head, fx, fy) {
+                    ("iadd", _, _) if !(fx && fy) => Some((fx || fy, x.wrapping_add(y))),
+                    ("imul", false, false) => Some((false, x.wrapping_mul(y))),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// The writes of a destination leaf: its register, when it names one.
     fn def(&self, dst: Ref) -> Sum {
         self.wrote.set(true);
@@ -290,8 +362,17 @@ impl Walk<'_> {
             "let" => {
                 let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
                 let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
-                Sum::then(v, self.expr(items[2], failed))
+                Sum::then(v, self.bound(items[1], || self.expr(items[2], failed)))
             }
+            // A word stored at a constant offset into the frame is a write of its register.
+            "store" if let Some(r) = self.frame_reg(items[1]) => {
+                let s = items.get(2).map_or_else(Sum::fall, |&v| self.expr(v, failed));
+                self.wrote.set(true);
+                self.written.borrow_mut().insert(r);
+                Sum::then(s, Sum { outs: BTreeMap::from([(Exit::Fall, Regs::one(r))]), ..Sum::default() })
+            }
+            // A word loaded at a constant offset into the frame is a read of its register.
+            "load" if let Some(r) = self.frame_reg(items[1]) => Sum::reads(Regs::one(r)),
             OFFSET_OF | SIZE_OF => Sum::fall(),
             h if h.len() == 1 => match (h, self.reg(items)) {
                 ("r", Some(r)) => Sum::reads(Regs::one(r)),
@@ -366,7 +447,7 @@ impl Walk<'_> {
             "let" => {
                 let bound = p.b.list(items[1]).and_then(|b| b.get(1).copied());
                 let v = bound.map_or_else(Sum::fall, |v| self.expr(v, failed));
-                Sum::then(v, self.block(items[2], failed))
+                Sum::then(v, self.bound(items[1], || self.block(items[2], failed)))
             }
             "set" => {
                 let v = self.expr(items[2], failed);
@@ -483,7 +564,8 @@ pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness>
     let kinds = fixpoint(host, prog, cells, false, &written, &entries)?;
     let frame = fixpoint(host, prog, cells, true, &written, &entries)?;
     let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
-    Ok(Liveness { kinds, frame, written: written.into_inner(), entries: entries.into_inner(), captures })
+    let written = written.into_inner();
+    Ok(Liveness { kinds, frame, written, entries: entries.into_inner(), captures })
 }
 
 /// The registers each cell of a region may read before writing, live at its entry: a fixed point
@@ -497,7 +579,7 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
         let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
         let cl = cell(host, prog, body);
         let walk = |restart: Option<&Regs>| {
-            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(Regs::default()) };
+            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(Regs::default()), lets: std::cell::RefCell::new(Vec::new()) };
             let s = w.block(body, false);
             let wrote = w.written.into_inner();
             let mut all = written.borrow_mut();

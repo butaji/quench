@@ -94,7 +94,6 @@
 (define (an-set e fi dl)
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
-    (mark (get fi "assigned") slot)
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))) (if x "bound" "control") (if x (get e 3) (list "var" slot)) fi)
     (dyn? fi slot)))
 
@@ -233,9 +232,9 @@
   (let ((target (get e 2)) (g0 (get FNS target)) (base (get g0 "base")))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " target)))
     (let ((times (argument-times e fi dl 3 (list)))
-          (slot (get STRUCT base))
+          (slot (declared "STRUCTURAL" base))
           (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
-          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE base))))
+          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
           (gens (get GEN base))
           (initial (if recur (record-generalization gens times (unbounded-mask e fi 3 (list))) times))
           (bts (if descends times (generalized-times gens 1 initial))))
@@ -262,48 +261,63 @@
         ((get bts i) #f)
         (else (static-walk? walked bts (+ i 1) #t))))
 
-; The parameters whose parts core term e passes on, into `out`: a call's argument that is a part of
-; a parameter (a get chain on it, or on a local bound to one: `al` maps such a local's slot to its
-; parameter), or that is passed on unchanged to a parameter its callee passes parts of. #t when it
-; found a new one.
-(define (scan-walked e out np al)
-  (let ((new #f))
-    (if (pair? e)
-        (let ((t (get e 1)) (i 2))
-          (if (= t "call")
-              (let ((w (get (get FNS (get e 2)) "walked")) (j 3))
-                (while (<= j (len e))
-                  (let ((p (walk-root (get e j) al np)))
-                    (if (and p (or (get-chain? (get e j)) (and w (get w (- j 2)))) (not (get out p)))
-                        (do (put! out p #t) (set! new #t))))
-                  (set! j (+ j 1)))))
-          (if (= t "let")
-              ; The bound value is scanned, then the local becomes its parameter's alias for the body.
-              (do (if (scan-walked (get e 3) out np al) (set! new #t))
-                  (let ((r (walk-root (get e 3) al np))) (if r (put! al (get e 2) r)))
-                  (if (scan-walked (get e 4) out np al) (set! new #t)))
-              (if (not (= t "const"))
-                  (while (<= i (len e))
-                    (if (scan-walked (get e i) out np al) (set! new #t))
-                    (set! i (+ i 1)))))))
-    new))
+; A walk is a projection from a parameter passed to a call, or an
+; unchanged argument forwarded to a position the callee walks. An alias
+; remembers both the original parameter and whether a projection occurred.
+(define (scan-walked e out g aliases)
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) out)
+        ((= (get e 1) "let")
+         (let ((init (get e 3)) (root (walk-root init aliases g))
+               (next (scan-walked init out g aliases)))
+           (scan-walked (get e 4) next g (if root (assoc aliases (get e 2) root) aliases))))
+        ((= (get e 1) "call")
+         (let ((walked (get (get FNS (get e 2)) "walked")))
+           (walk-children e 3 (walk-arguments e 3 out g aliases walked) g aliases)))
+        (else (walk-children e 2 out g aliases))))
+
+(define (walk-children e i out g aliases)
+  (if (> i (len e)) out
+      (walk-children e (+ i 1) (scan-walked (get e i) out g aliases) g aliases)))
+
+(define (walk-arguments e i out g aliases walked)
+  (if (> i (len e)) out
+      (let ((root (walk-root (get e i) aliases g)))
+        (walk-arguments e (+ i 1)
+          (if (and root (or (get root 2) (and walked (get walked (- i 2)))) (not (get out (get root 1))))
+              (assoc out (get root 1) #t) out)
+          g aliases walked))))
 
 (define (get-chain? a) (and (pair? a) (= (get a 1) "prim") (= (get a 2) "get")))
 
-; The parameter (1..np) a term is a part of, or a local aliasing one; nil for any other term.
-(define (walk-root a al np)
+(define (walk-root a aliases g)
   (cond ((not (pair? a)) nil)
-        ((= (get a 1) "var") (if (<= (get a 2) np) (get a 2) (get al (get a 2))))
-        ((get-chain? a) (walk-root (get a 3) al np))
+        ((= (get a 1) "var")
+         (let ((slot (get a 2)))
+           (cond ((get (get g "assigned") slot) nil)
+                 ((<= slot (get g "nparams")) (list slot #f))
+                 (else (get aliases slot)))))
+        ((get-chain? a)
+         (let ((base (walk-root (get a 3) aliases g)))
+           (if base (list (get base 1) #t) nil)))
         (else nil)))
 
-; Each function's walked parameters, to the fixpoint through calls.
+; The position sets only grow. Compare membership rather than table
+; identity, since persistent updates can copy an unchanged accumulator.
+(define (walk-grew? old next n)
+  (and (> n 0)
+       (or (and (get next n) (not (get old n)))
+           (walk-grew? old next (- n 1)))))
+
 (define (walked-params names)
-  (each-fn names (fn (g) (put! g "walked" (table))))
-  (let ((more #t))
-    (while more
-      (set! more #f)
-      (each-fn names (fn (g) (if (scan-walked (get g "core") (get g "walked") (get g "nparams") (table)) (set! more #t)))))))
+  (if (walk-round names 1 #f) (walked-params names)))
+
+(define (walk-round names i changed)
+  (if (> i (len names)) changed
+      (let ((g (get FNS (get names i))) (old (get g "walked"))
+            (next (scan-walked (get g "core") (or old (list)) g (list)))
+            (grew (or (not old) (walk-grew? old next (get g "nparams")))))
+        (if grew (put! g "walked" next))
+        (walk-round names (+ i 1) (or changed grew)))))
 
 ; Binding times (or a set of positions) as a pattern "SD..".
 (define (pattern bts)
@@ -335,11 +349,11 @@
 ; carries its own binding time.
 (define (variant g0 key bts e fi)
   (or (get VARIANTS key)
-      (let ((g (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi"))) (i 1))
+      (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
+            (base (assoc info "base" (get g0 "base")))
+            (facts (assoc (assoc base "pure" (get g0 "pure")) "helper" (get g0 "helper")))
+            (g (assoc facts "assigned" (get g0 "assigned"))) (i 1))
         (resolve-fn g)
-        (put! g "base" (get g0 "base"))
-        (put! g "pure" (get g0 "pure"))
-        (put! g "helper" (get g0 "helper"))
         (while (<= i (len bts))
           (if (get bts i) (do (put! (get g "bt") i #t) (put! REASON (.. key "/" i) (arg-cause e i fi))))
           (set! i (+ i 1)))
@@ -364,32 +378,42 @@
 (define (shared-helper? g)
   (let ((helper (get g "helper")) (n (get g "nparams")))
     (and helper (> n 0)
-         (let ((d #t) (i 1) (some (get SOME-DYN (get g "base"))))
-           (while (<= i n)
-             (if (not (or (dyn? g i) (and (= helper "loop") (get some i)))) (set! d #f))
-             (set! i (+ i 1)))
-           d))))
+         (all-dynamic? g 1 n (and (= helper "loop") (get SOME-DYN (get g "base")))))))
+
+(define (all-dynamic? g i n some)
+  (or (> i n)
+      (and (or (dyn? g i) (and some (get some i))) (all-dynamic? g (+ i 1) n some))))
 
 (define LOOPS (tag-set '("while" "for" "loop" "forin" "forinc")))
 (define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn" "fnc")))
 
-; Record loops, conditional nodes and non-local effects in the core term.
-(define (scan-helper e seen)
-  (if (pair? e)
-      (let ((t (get e 1)) (i 2))
-        (if (get LOOPS t) (put! seen "loop" #t))
-        (if (= t "if") (put! seen "branches" (+ 1 (or (get seen "branches") 0))))
-        (if (get NONLOCAL t) (put! seen "nonlocal" #t))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (scan-helper (get e i) seen)
-              (set! i (+ i 1)))))))
+; Variant resolution numbers the same bindings in the same order. Compute
+; the assigned slots and helper classification once on the source function.
+; Even a write after a recursive call invalidates a proposed alias.
+(define (source-facts e facts)
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) facts)
+        (else
+         (let ((t (get e 1)))
+           (source-children e 2
+             (cond ((= t "set") (assoc facts "assigned" (assoc (get facts "assigned") (get e 2) #t)))
+                   ((get NONLOCAL t) (assoc facts "nonlocal" #t))
+                   ((get LOOPS t) (assoc facts "loop" #t))
+                   ((= t "if") (assoc facts "branches" (+ 1 (get facts "branches"))))
+                   (else facts)))))))
 
-(define (helper? g)
-  (let ((seen (table)))
-    (scan-helper (get g "core") seen)
-    (and (not (get seen "nonlocal"))
-         (if (get seen "loop") "loop" (>= (or (get seen "branches") 0) 4)))))
+(define (source-children e i facts)
+  (if (> i (len e)) facts
+      (source-children e (+ i 1) (source-facts (get e i) facts))))
+
+(define (prepare-function g)
+  (let ((facts (source-facts (get g "core") (record-of (list "assigned" (list) "branches" 0))))
+        (name (get g "name")))
+    (put! g "assigned" (get facts "assigned"))
+    (put! g "helper" (and (not (get facts "nonlocal"))
+                          (if (get facts "loop") "loop" (>= (get facts "branches") 4))))
+    (put! g "base" name)
+    (put! GEN name (table))
+    (put! SOME-DYN name (table))))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
 ; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
@@ -690,16 +714,17 @@
   (at-from (list (cond ((not (st? (get e 2))) dyn-tag) ((st? e) static-tag) (else mixed-tag))) e 2 fi))
 
 (define (slot-flags fi slots key)
-  (let ((out (table)) (i 1))
-    (while (<= i (len slots))
-      (push out (if (get (get fi key) (get slots i)) #t #f))
-      (set! i (+ i 1)))
-    out))
+  (slot-flags-from (get fi key) slots 1 (list)))
+
+(define (slot-flags-from facts slots i flags)
+  (if (> i (len slots)) flags
+      (slot-flags-from facts slots (+ i 1)
+                       (conj flags (if (get facts (get slots i)) #t #f)))))
 
 (define (at-let e fi)
   (let ((slot (get e 2)) (assigned (if (get (get fi "assigned") (get e 2)) #t #f)))
     (if (dyn? fi slot)
-        (list "LETD" slot (annot (get e 3) fi) (annot (get e 4) fi) assigned (not assigned))
+        (list "LETD" slot (annot (get e 3) fi) (annot (get e 4) fi) assigned)
         (list (if (st? e) "LET" "LETS") slot (annot (get e 3) fi) (annot (get e 4) fi)))))
 
 ; The memoized variants, by division key (f@SD..): one memoized variant is residual, not every
@@ -761,19 +786,14 @@
     "gget" (fn (e fi) (list "GGET" (annot (get e 2) fi)))
     "gset" (fn (e fi) (list "GSET" (annot (get e 2) fi) (annot (get e 3) fi))))))
 
+(define (parameter-slots n i slots)
+  (if (> i n) slots (parameter-slots n (+ i 1) (conj slots i))))
+
 ; The two-level function record of fi (mix-spec.qc's F- fields); its body is annotated later.
 (define (fn-record fi)
-  (let ((slots (table)) (i 1))
-    (while (<= i (get fi "nparams"))
-      (push slots i)
-      (set! i (+ i 1)))
-    (list (get fi "name") slots (slot-flags fi slots "bt") nil (slot-flags fi slots "assigned")
-          (let ((subst (slot-flags fi slots "assigned")) (j 1))
-            (while (<= j (len subst))
-              (put! subst j (not (get subst j)))
-              (set! j (+ j 1)))
-            subst)
-          (get fi "pure"))))
+  (let ((slots (parameter-slots (get fi "nparams") 1 (list))))
+    (list (get fi "name") slots (slot-flags fi slots "bt") nil
+          (slot-flags fi slots "assigned") (get fi "pure"))))
 
 ; ---- purity: a function whose body, and every function it calls, writes nothing ----
 
@@ -830,7 +850,7 @@
   (bt-note (assoc report 2 (assoc (get report 2) node #t)) key line node))
 
 (define (bt-declared-s? g k)
-  (let ((sig (get SIGS (get g "base"))))
+  (let ((sig (declared "BT-SIGS" (get g "base"))))
     (and sig (= (get sig (+ k 1)) "S"))))
 
 ; A term as text, abbreviated to `depth` levels of operations.
@@ -888,7 +908,7 @@
 ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
 (define (bt-sig-shape sig report)
   (let ((name (get sig 1)) (f (get FNS name))
-        (checked (if (same-point? sig (get SIGS name)) report
+        (checked (if (same-point? sig (declared "BT-SIGS" name)) report
                      (bt-sig-error report (.. "BT-SIGS: conflicting declarations for " name)))))
     (bt-sig-entries sig 2
       (cond ((not f) (bt-sig-error checked (.. "BT-SIGS: no function " name)))
@@ -903,8 +923,8 @@
             (bt-sig-error report (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))))))
 
 (define (bt-signatures i report)
-  (if (> i (len SIG-LIST)) report
-      (bt-signatures (+ i 1) (bt-sig-shape (get SIG-LIST i) report))))
+  (if (> i (len (bt-declarations))) report
+      (bt-signatures (+ i 1) (bt-sig-shape (get (bt-declarations) i) report))))
 
 ; Finish every caller before attributing unmatched parameters to their bodies.
 (define (bt-functions i entry report)
@@ -959,7 +979,7 @@
     (purity names)
     (set! GEN (table))
     (set! SOME-DYN (table))
-    (each-fn names (fn (g) (put! g "helper" (helper? g)) (put! g "base" (get g "name")) (put! GEN (get g "name") (table)) (put! SOME-DYN (get g "name") (table))))
+    (each-fn names prepare-function)
     (walked-params names)
     (set! LIVE (list entry))
     (let ((key (.. entry "@")))

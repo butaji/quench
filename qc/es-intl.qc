@@ -1250,6 +1250,7 @@
                        (d (intl-get-or raw-val "[[D]]" 1)))
                    (record "y" y "m" m "d" d "h" (intl-get-or raw-val "[[H]]" 0)
                            "mi" (intl-get-or raw-val "[[MI]]" 0) "s" (intl-get-or raw-val "[[S]]" 0)
+                           "ms" (intl-get-or raw-val "[[MS]]" 0)
                            "dow" (intl-dow y m d) "tm" tm)))))
           (else (intl-dtf-from-epoch (+ (intl-dtf-validate-time-clip (es-to-num raw-val)) off))))))
 
@@ -1435,7 +1436,7 @@
                          (or (= tm "PT") (not (es-undef? ts)) has-time-opt dflt-time?))
                 (let ((h (rawget f "h")) (mi (rawget f "mi")) (s (rawget f "s"))
                       (hc (if (es-undef? (rawget dtf "[[HourCycle]]")) (intl-default-hc (rawget dtf "[[Locale]]")) (rawget dtf "[[HourCycle]]")))
-                      (show-h (or (= tm "PT") (not (es-undef? ts)) (not (es-undef? opt-h)) dflt-time?)))
+                      (show-h (or (not (es-undef? ts)) (not (es-undef? opt-h)) dflt-time?)))
                   (when (> (es-arr-len out) 0) (intl-push-part out "literal" ", "))
                   (when show-h
                     (let ((hv (cond ((= hc "h23") (es-pad-zero h 2))

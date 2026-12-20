@@ -705,19 +705,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                 };
                 self.path.reads.push((items.to_vec(), v));
                 if let Some(r) = index {
-                    match self.known.env.get(&r).copied() {
-                        Some(Reg::Kind(k)) => {
-                            self.known.facts.insert(v, k.fact());
-                        }
-                        Some(Reg::Tag(t)) => {
-                            self.known.facts.insert(v, Fact::Tag(t));
-                        }
-                        Some(Reg::Table(s)) => {
-                            self.known.shapes.insert(v, s);
-                        }
-                        Some(Reg::Func(_)) | None => {}
-                    }
-                    self.known.holds.insert(r, v);
+                    self.read_known(r, v);
                 }
                 v
             }
@@ -916,6 +904,23 @@ impl Cx<'_, '_> {
     }
 
     /// The word of register `r`: its Variable's while the path holds it, else loaded once.
+    /// What the path knows of register `r` is known of `v`, the word just read from it.
+    pub fn read_known(&mut self, r: usize, v: Value) {
+        match self.known.env.get(&r).copied() {
+            Some(Reg::Kind(k)) => {
+                self.known.facts.insert(v, k.fact());
+            }
+            Some(Reg::Tag(t)) => {
+                self.known.facts.insert(v, Fact::Tag(t));
+            }
+            Some(Reg::Table(s)) => {
+                self.known.shapes.insert(v, s);
+            }
+            Some(Reg::Func(_)) | None => {}
+        }
+        self.known.holds.insert(r, v);
+    }
+
     pub fn reg_read(&mut self, r: usize) -> Value {
         if self.region.is_none() {
             let a = self.b.ins().iadd_imm_s(self.base, r as i64 * WORD);

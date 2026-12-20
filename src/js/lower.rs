@@ -3,7 +3,8 @@
 use oxc_ast::ast::{
     Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
-    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, PropertyKey, Statement,
+    FunctionBody, ImportDeclarationSpecifier, ImportPhase, MethodDefinitionKind, PropertyKey,
+    Statement,
     VariableDeclaration, VariableDeclarationKind,
 };
 
@@ -148,7 +149,8 @@ impl Lower<'_> {
                     }
                 }
                 let sp = self.list(specs);
-                Ok(self.node("Import", &[src, sp]))
+                let defer = self.flag(matches!(imp.phase, Some(ImportPhase::Defer)));
+                Ok(self.node("Import", &[src, sp, defer]))
             }
             Statement::ExportAllDeclaration(e) => {
                 let src = self.tag(e.source.value.as_str());

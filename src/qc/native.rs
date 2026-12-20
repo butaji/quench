@@ -91,7 +91,6 @@ pub mod luaparse {
         "str-len" lib::prim::string::len,
         "str-span" lib::prim::string::span,
         "str-cspan" lib::prim::string::cspan,
-        "tree-node" lib::prim::base::tree_node,
         "str-char" lib::prim::string::char,
         "to-str" lib::prim::string::to_str,
         "to-number" lib::prim::base::to_number,

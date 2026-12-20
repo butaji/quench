@@ -15,8 +15,8 @@ pub(crate) use value::*;
 
 use crate::value::Value;
 
-// The primitives with a body in qc/ops/prims.qc: their Rust functions, printed from it.
-qc_macro::qc_prims!();
+// The primitives with a body in qc/ops/prims.qc: their Rust functions, printed by `qx gen` (qc/rust-prims.qc).
+include!("../prims_gen.rs");
 
 /// Register `i` of the frame at `base`.
 #[inline(always)]
