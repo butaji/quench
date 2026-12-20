@@ -176,18 +176,11 @@
            (jc-store-name name r)
            (jc-restore m)))))))
 
-(define (jc-uses-ident? node target)
-  (and (= (kind node) "table")
-       (or (and (= (get node 1) "Ident") (= (get node 2) target))
-           (let loop ((i 1))
-             (and (<= i (len node))
-                  (or (jc-uses-ident? (get node i) target) (loop (+ i 1))))))))
-
 (define (jc-param-name p)
   (if (= (kind p) "string") p (if (and p (= (get p 1) "DefaultPat") (= (kind (get p 2)) "string")) (get p 2) "")))
 
 (define (jc-compile-fn name params body dst)
-  (let ((uses-args (jc-uses-ident? body "arguments")) (pn (len params)))
+  (let ((uses-args (js-uses-ident? body "arguments")) (pn (len params)))
     (jc-open (or name "<anon>") (if uses-args 1 (+ pn 1)))
     (jc-declare "this")
     (if uses-args
