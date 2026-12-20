@@ -159,21 +159,26 @@
 
 (define (an-params e fi dl) (if (an (get e 3) fi dl) (bta-error "a parameter list is dynamic")))
 
-(define (an-letvc e fi dl)
-  (an-params e fi dl)
-  (an (get e 4) fi dl)
-  (set-dlv! fi (get e 2) dl)
-  (an (get e 5) fi dl)
-  #t)
+; A multiple-value binding has one producer or an iterator triple,
+; followed by its body. Cell variants also carry a static parameter list.
+; Analysis and lifting must visit exactly the same runtime inputs.
+(define (binding-inputs e i visit)
+  (if (< i (len e))
+      (do (visit (get e i)) (binding-inputs e (+ i 1) visit))))
 
-(define (an-forinc e fi dl)
-  (an-params e fi dl)
-  (an (get e 4) fi dl)
-  (an (get e 5) fi dl)
-  (an (get e 6) fi dl)
-  (set-dlv! fi (get e 2) (+ dl 1))
-  (an (get e 7) fi (+ dl 1))
-  #t)
+(define (each-binding-input e visit)
+  (binding-inputs e (if (cell-binding? (get e 1)) 4 3) visit))
+
+(define (cell-binding? t) (or (= t "letvc") (= t "forinc")))
+(define (iterator-binding? t) (or (= t "forin") (= t "forinc")))
+
+(define (an-binding e fi dl)
+  (let ((cells (cell-binding? (get e 1))) (inner (level dl (iterator-binding? (get e 1)))))
+    (if cells (an-params e fi dl))
+    (each-binding-input e (fn (input) (an input fi dl)))
+    (if cells (set-dlv! fi (get e 2) inner) (bind-dynamic-slots e fi inner "slots"))
+    (an (get e (len e)) fi inner)
+    #t))
 
 (define (an-cell e fi dl)
   (an (get e 5) fi dl)
@@ -450,21 +455,9 @@
   (an (get e 6) fi (+ dl 1))
   #t)
 
-; Variables a let-values or a forin binds: dynamic, set at level `dl`.
-(define (an-slots e fi dl)
-  (bind-dynamic-slots e fi dl "slots"))
-
 ; The variables a binder makes (function parameters, let-values, forin): dynamic, set at level `dl`.
 (define (bind-dynamic-slots e fi dl reason)
   (each-from (get e 2) 1 (fn (slot) (raise fi slot #t reason e fi) (set-dlv! fi slot dl))))
-
-(define (an-forin e fi dl)
-  (an (get e 3) fi dl)
-  (an (get e 4) fi dl)
-  (an (get e 5) fi dl)
-  (an-slots e fi (+ dl 1))
-  (an (get e 6) fi (+ dl 1))
-  #t)
 
 (define AN
   (record-of (list
@@ -480,8 +473,8 @@
     "for" an-for
     "at" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi dl))
     "loop" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi (+ dl 1)) #t)
-    "forin" an-forin
-    "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots e fi dl) (an (get e 4) fi dl) #t)
+    "forin" an-binding
+    "letv" an-binding
     "va" (fn (e fi dl) (an (get e 3) fi dl) #t)
     "vaview" (fn (e fi dl) (an-from e 4 fi dl) #t)
     "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t)
@@ -489,8 +482,8 @@
     "prim" an-prim
     "fn" an-fn
     "fnc" an-fnc
-    "letvc" an-letvc
-    "forinc" an-forinc
+    "letvc" an-binding
+    "forinc" an-binding
     "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t)
     "and" an-logic
     "or" an-logic
@@ -574,7 +567,7 @@
   (cond ((= t "do") (get e (len e)))
         ((or (= t "let") (= t "cell") (= t "steal") (= t "esc") (= t "letv")) (get e 4))
         ((= t "letvc") (get e 5))
-        ((= t "at") (get e 3))))
+        ((or (= t "at") (= t "va")) (get e 3))))
 
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
@@ -633,12 +626,15 @@
           ((or (= t "fn") (= t "fnc"))
            (do (box-outer-escapes e fi)
                (lifted (get e (if (= t "fn") 3 5)) fi e)))
+          ((or (= t "letv") (cell-binding? t) (iterator-binding? t))
+           (each-binding-input e (fn (input) (lifted input fi e))))
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi e)))
           ((and (= t "call") (get SITE e))
            (call-cell-flow e fi (get SITE e) 3))
 
-          ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi e)))))
+          ((or (= t "prim") (= t "throw*") (= t "dcall"))
+           (if d (each-from e (if (= t "dcall") 2 3) (fn (c) (lifted c fi e)))))
           ((or (= t "if") (= t "and") (= t "or"))
            (if d (each-from e (result-start t) (fn (c) (lifted c fi e)))))
           ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
