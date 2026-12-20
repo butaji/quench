@@ -41,7 +41,7 @@ pub struct Prim {
     pub kind: Kind,
     /// Rust arguments of a use (after the destination), the same at every use.
     pub arity: Option<usize>,
-    /// The Rust signature a row declares: its parameter and result types (`defop/prim.rs`).
+    /// The Rust signature a row declares: its parameter and result types (`qc/rust-prims.qc`).
     pub sig: Option<Sig>,
     /// The machine body `(fn (PARAM...) EXPR)`: its parameters and expression.
     pub body: Option<(Vec<String>, Ref)>,
@@ -60,7 +60,7 @@ pub struct Program {
     pub prims: HashMap<String, Prim>,
     pub costs: Vec<(String, i64)>,
     blocks: HashMap<String, (Vec<String>, Ref)>,
-    /// The `defword`s: their parameters and expression, unfolded at each use (`defop/prim.rs`).
+    /// The `defword`s: their parameters and expression, unfolded at each use (`qc/rust-prims.qc`).
     pub words: HashMap<String, (Vec<String>, Ref)>,
     pub ops: Vec<(String, Ref)>,
     /// The bodies of the prims that have one and the `defword`s they use: the definitions
@@ -151,7 +151,7 @@ impl Program {
 
     /// `(defprim NAME KIND RUST-FUNCTION COST [BODY])`, where RUST-FUNCTION is a path, or
     /// `(PATH PARAM-TYPE... RET-TYPE)` for a prim whose Rust function the printer takes its
-    /// signature from (`defop/prim.rs`).
+    /// signature from (`qc/rust-prims.qc`).
     fn defprim(&mut self, items: &[Ref]) -> R<()> {
         let &[_, name, kind, path, cost, ref body @ ..] = items else { return Err(format!("blocks: bad defprim {}", self.text(items[0]))) };
         let (cost, kind) = (self.int(cost)?, self.sym(kind)?);
