@@ -1708,7 +1708,9 @@
                         (else nil))))
           (let ((oc (if (and (es-obj? og) (es-str? nm))
                         (let ((c0 (rawget og nm)))
-                          (if (and (or (es-nil? c0) (es-nullish? c0)) (es-obj? (rawget og "Intl"))) (rawget (rawget og "Intl") nm) c0))
+                          (cond ((not (or (es-nil? c0) (es-nullish? c0))) c0)
+                                ((and (es-obj? (rawget og "Intl")) (not (es-nil? (rawget (rawget og "Intl") nm)))) (rawget (rawget og "Intl") nm))
+                                (else (rawget fr nm))))
                         nil)))
             (let ((op (if (es-js-fn? oc) (rawget oc "prototype") nil)))
               (cond ((es-object-or-fn? op) op)
@@ -2211,6 +2213,7 @@
   (js-tick)
   (when (> guard 100000) (es-throw-range-error "iterator limit exceeded"))
   (let ((step (es-fn-call (es-obj-get it "next") it (es-args-0))))
+    (unless (es-object-or-fn? step) (es-throw-type-error "Iterator result is not an object"))
     (if (es-to-bool (es-obj-get step "done")) out
         (do (es-arr-push out (es-obj-get step "value")) (es-drain-iter it out (+ guard 1))))))
 
