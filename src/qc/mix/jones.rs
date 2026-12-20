@@ -807,6 +807,9 @@ fn js_parameter_closures_keep_their_own_bindings() {
 #[law]
 fn js_eval_declarations_target_the_active_variable_scope() {
     check_js_projections(&[
+        (r#"function f(){let x=1;let g=eval("'use strict';var x;function x(){return y;}let y=3;var x;x;");return g()+':'+x;}f();"#, "3:1"),
+        (r#"function f(){eval("var x=7");let a=eval("'use strict';function x(){return 4;}x();");return a+':'+x;}f();"#, "4:7"),
+        (r#"eval("'use strict';var x=1;var x;function g(){return x;}x=9;g();");"#, "9"),
         ("function f(x=1,g=()=>x){eval('var x=3');return (delete x)+':'+x+':'+g();}f();", "true:1:1"),
         ("function f(x=1,g=()=>x){eval('function x(){return 2}');return x()+':'+g();}f();", "2:1"),
         ("let x=1;function f(){eval('function x(){return 2}');return x();}f()+':'+x;", "2:1"),
