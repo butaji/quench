@@ -428,6 +428,21 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
 }
 
 #[law]
+fn js_eval_scope_scan() {
+    let mut vm = js_vm();
+    for (src, expected) in [
+        ("(eval)('var x');", Value::TRUE),
+        ("other?.(eval('var x'));", Value::TRUE),
+        ("let saved=eval; eval.call(null, ''); eval?.(''); (0,eval)('');", Value::FALSE),
+    ] {
+        let ast = js::source(&mut vm, src, "test.js").unwrap();
+        vm.root_forever(ast);
+        let name = boot::datum(&mut vm, br#""eval""#);
+        assert_eq!(call(&mut vm, "js-uses-ident?", &[ast, name, Value::TRUE]).unwrap(), expected, "{src}");
+    }
+}
+
+#[law]
 fn js_eval_intrinsic_identity() {
     check_js_projections(&[
         ("let other=$262.createRealm();other.global.tag=8;function f(eval){let tag=7;return eval('tag');} f(other.global.eval);", "8"),

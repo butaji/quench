@@ -23,14 +23,21 @@
               ((= tag "Try") (js-hoist-stmts (get s 5) 1 (js-hoist-stmts (get s 4) 1 (js-hoist-stmts (get s 2) 1 env flag) flag) flag))
               (else env)))))
 
-; A conservative syntactic query. Nested functions can refer to outer bindings,
-; so both callers search the complete tree, including nested function bodies.
-(define (js-uses-ident? node target)
-  (and (= (kind node) "table")
-       (or (and (= (get node 1) "Ident") (= (get node 2) target))
-           (js-uses-ident-list? node 1 target))))
+(define (js-direct-call? callee opt target)
+  (and (not (= opt 1)) (= (kind callee) "table")
+       (= (get callee 1) "Ident") (= (get callee 2) target)))
 
-(define (js-uses-ident-list? node i target)
+; Search nested expressions too, including arguments of an indirect call.
+; The compiler needs every arguments reference. Only a possible direct
+; eval call requires a scope for declarations introduced at run time.
+(define (js-uses-ident? node target calls-only)
+  (and (= (kind node) "table")
+       (or (if calls-only
+               (and (= (get node 1) "Call") (js-direct-call? (get node 2) (get node 4) target))
+               (and (= (get node 1) "Ident") (= (get node 2) target)))
+           (js-uses-ident-list? node 1 target calls-only))))
+
+(define (js-uses-ident-list? node i target calls-only)
   (and (<= i (len node))
-       (or (js-uses-ident? (get node i) target)
-           (js-uses-ident-list? node (+ i 1) target))))
+       (or (js-uses-ident? (get node i) target calls-only)
+           (js-uses-ident-list? node (+ i 1) target calls-only))))
