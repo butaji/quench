@@ -53,8 +53,8 @@ static TIER_STUB: AtomicUsize = AtomicUsize::new(0);
 /// The source `install` compiled the handlers from.
 static SOURCE: OnceLock<Source> = OnceLock::new();
 
-/// The op Blocks this binary carries (`qc_ops!`'s source), and the unfolding of their prims, which
-/// regions are printed from when no dev session installed them.
+/// Primitive unfolding rules for the embedded op Blocks used by regions
+/// when no development session installed replacements.
 const UNFOLD_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/unfold-prims.qc"));
 
 fn slot(op: Op, fact: Fact) -> usize {

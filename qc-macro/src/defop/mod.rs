@@ -35,11 +35,11 @@ fn decode(o: &T, ty: T) -> T {
 /// The ops program, and `const NAME: &str`, its sources' text (which makes them inputs of the
 /// expansion: it is rebuilt when one changes).
 pub fn load(name: &str) -> R<(Program, T)> {
-    let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_ops!: CARGO_MANIFEST_DIR is not set")?;
+    let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc/ops: CARGO_MANIFEST_DIR is not set")?;
     let (mut b, mut forms, mut texts) = (Blocks::default(), Vec::new(), Vec::new());
     for path in sources::SOURCES {
         let full = std::path::Path::new(&root).join(path);
-        let src = std::fs::read(&full).map_err(|e| format!("qc_ops!: {}: {e}", full.display()))?;
+        let src = std::fs::read(&full).map_err(|e| format!("qc/ops: {}: {e}", full.display()))?;
         let file = read_all(&mut b, &src)?;
         forms.extend_from_slice(b.items(file.payload()));
         texts.push(t().id("include_str").p("!").paren(t().lit(Literal::string(&full.display().to_string()))));
