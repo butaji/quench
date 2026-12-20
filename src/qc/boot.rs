@@ -11,7 +11,6 @@ use crate::proto::Proto;
 use crate::qc::image;
 use crate::qc::mix::shown;
 use crate::qc::primitives::take_proto;
-use crate::qc::expand::expand_all;
 use crate::qc::primitives;
 use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
@@ -105,12 +104,8 @@ pub fn compile_forms(vm: &mut Vm, by: Compiler, forms: Ref, name: &str) -> Resul
             emit_expanded(vm, expanded, name)
         }
         Compiler::Seed(qc) => {
-            let forms = vm.with_blocks(|_, b| {
-                let list = b.list(forms).unwrap_or_default().to_vec();
-                let expanded = expand_all(b, &list, crate::qc::native::stdlib::PRIM_OPS);
-                b.node_of(&expanded)
-            });
-            let data = vm.block_value(forms);
+            let expanded = vm.with_blocks(|_, b| expand_chunk(b, forms))?;
+            let data = vm.block_value(expanded);
             compile_data(vm, qc, data, name)
         }
     }
