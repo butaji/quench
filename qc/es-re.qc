@@ -706,7 +706,7 @@
       (let ((rep-val (if fn-rep rv (es-to-str rv))) (flags (es-to-str (es-obj-get this "flags"))))
         (let ((g (re-has-flag? flags "g")))
           (if g (re-set-li! this 0))
-          (let ((fast (if (and js-re-replace-fast (not fn-rep) (es-tbl? this)
+          (let ((fast (if (and g js-re-replace-fast (not fn-rep) (es-tbl? this)
                                (not (es-nil? (rawget this ES-RE-SRC)))
                                (not (es-nil? (rawget this ES-RE-FLAGS-STR)))
                                (es-nil? (rawget this "exec"))
@@ -715,8 +715,7 @@
                                (not (re-has-flag? rep-val "$<")))
                           (js-re-replace-fast (rawget this ES-RE-SRC) flags s rep-val)
                           nil)))
-            (if (not (es-nil? fast))
-              (do (when (not g) (es-to-len (es-obj-get this "lastIndex"))) fast)
+            (if (not (es-nil? fast)) fast
                 (let ((results (re-replace-collect this s g (and g (re-has-u? flags)) (es-arr-new))))
                   (re-replace-apply-loop results 0 (es-arr-len results) s (js-str-len s) fn-rep rep-val 0 "")))))))))
 (define (re-proto-search this s args)

@@ -205,8 +205,21 @@ fn install_agent_js(vm: &mut Vm) {
     let Some(&global) = gr.first() else { return };
     let es_obj_new = vm.get_global("es-obj-new");
     let es_obj_set = vm.get_global("es-obj-set");
-    let Ok(r262) = vm.call(es_obj_new, &[]) else { return };
-    let Some(&host) = r262.first() else { return };
+    let host_k = vm.string(b"$262");
+    let existing = vm
+        .call(rawget, &[global, host_k])
+        .ok()
+        .and_then(|r| r.first().copied())
+        .filter(|&v| v != Value::NIL);
+    let host = match existing {
+        Some(h) => h,
+        None => {
+            let Ok(r262) = vm.call(es_obj_new, &[]) else { return };
+            let Some(&h) = r262.first() else { return };
+            let _ = vm.call(es_obj_set, &[global, host_k, h]);
+            h
+        }
+    };
     let Ok(rag) = vm.call(es_obj_new, &[]) else { return };
     let Some(&agent) = rag.first() else { return };
     let Ok(rtmo) = vm.call(es_obj_new, &[]) else { return };
@@ -220,16 +233,12 @@ fn install_agent_js(vm: &mut Vm) {
     let tk = vm.string(b"timeouts");
     let _ = vm.call(es_obj_set, &[agent, tk, timeouts]);
 
-    // Install lightweight JS wrapper functions bound to our Rust host natives.
     let agent_k = vm.string(b"agent");
     let _ = vm.call(es_obj_set, &[host, agent_k, agent]);
-    let host_k = vm.string(b"$262");
-    let _ = vm.call(es_obj_set, &[global, host_k, host]);
 
-    // Wire native-backed methods via a tiny helper in es-agent-wrap if present, else direct.
     let wrap = vm.get_global("es-ta-install-agent");
     if wrap.is(TAG_FUNC) {
-        let _ = vm.call(wrap, &[agent, host]);
+        let _ = vm.call(wrap, &[agent]);
     }
 }
 

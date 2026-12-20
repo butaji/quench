@@ -1335,12 +1335,7 @@
     (rawset o "[[Bytes]]" (table))
     o))
 
-(define (es-ta-install-agent agent host)
-  (es-def-method-nc host "detachArrayBuffer"
-    (fn (this args)
-      (let ((ab (es-arg args 0)))
-        (when (es-ta-is-ab? ab)
-          (rawset ab "[[Detached]]" #t) (rawset ab "[[ByteLength]]" 0) (rawset ab "[[Bytes]]" (table)))) ES-UNDEF) 1)
+(define (es-ta-install-agent agent)
   (es-def-method-nc agent "start" (fn (this args) (js-agent-start (es-to-str (es-arg args 0))) ES-UNDEF) 1)
   (es-def-method-nc agent "broadcast" (fn (this args) (js-agent-broadcast (es-arg args 0)) ES-UNDEF) 1)
   (es-def-method-nc agent "receiveBroadcast" (fn (this args) (js-agent-recv (es-arg args 0)) ES-UNDEF) 1)
