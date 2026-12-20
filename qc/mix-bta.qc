@@ -242,7 +242,9 @@
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
         (put! SITE e g)
         (force-written-args e fi g 3)
-        (let ((memo (or recur (shared-helper? g))))
+        ; A dynamic sibling can justify sharing a loop, but must not
+        ; override this site's known structural descent.
+        (let ((memo (or recur (and (not descends) (shared-helper? g)))))
           (put! MEMO e memo)
           (if memo (do (mark g "memoized") (generalize e fi g)))
           (or memo (get g "res") (any-dyn-param g)))))))

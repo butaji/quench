@@ -455,6 +455,19 @@ fn js_eval_intrinsic_identity() {
 }
 
 #[law]
+fn js_resolved_binding_write_rules() {
+    check_js_projections(&[
+        ("const x=1;function f(x){x++;return x+':'+arguments[0];} f(2)+':'+x;", "3:3:1"),
+        ("let x=1, result; {const x=2; try{x++;}catch(e){result=e.name;}} x+=4; result+':'+x;", "TypeError:5"),
+        ("let f=function self(){self=1;return self;}; f()===f;", "true"),
+        ("let f=function self(){'use strict';self=1;}; try{f();}catch(e){e.name;}", "TypeError"),
+        ("class C{static write(){C=1;}} let result;try{C.write();}catch(e){result=e.name;} C=2;result+':'+C;", "TypeError:2"),
+        ("let o={},f;Object.defineProperty(o,'x',{value:1});with(o){f=function(){'use strict';x=2;};}try{f();}catch(e){e.name;}", "TypeError"),
+        ("let o={x:1},f;with(o){f=function(){'use strict';x+=2;return x;};} f()+':'+o.x;", "3:3"),
+    ]);
+}
+
+#[law]
 fn js_with_scope_order() {
     check_js_projections(&[
         ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),
@@ -560,6 +573,9 @@ fn js_generator_scopes() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let n=0,o=null; o?.[++n]; o?.[++n](); n;", "0"),
+        ("let n=0,o={v:3,m(){return this.v;}}; o[(++n,'m')]()+':'+o.m()+':'+n;", "3:3:1"),
+        ("let n=0;class C{[++n](){return 4;} #x=3;read(){return this.#x;}} let c=new C();c[1]()+':'+c.read()+':'+n;", "4:3:1"),
         ("let s=Symbol('k'), t=Symbol('k'); let {[s]:a,...r}={[s]:1,[t]:2}; a+':'+(s in r)+':'+r[t];", "1:false:2"),
         ("let i=0, x, r; ({[++i]:x,...r}={1:4,2:7}); i+':'+x+':'+(1 in r)+':'+r[2];", "1:4:false:7"),
         ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),

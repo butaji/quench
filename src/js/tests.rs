@@ -274,12 +274,17 @@ fn imported_namespace_shares_hoisted_cells() {
     vm.set_global("test-module-ast", dep);
     load_source(&mut vm, "(define (js-mod-load-ast spec base) (return spec test-module-ast))", "test-loader").unwrap();
     let main = super::source_with_mode(&mut vm,
-        "import * as ns from 'dep.mjs'; let a = ns.x; ns.inc(); a + ':' + ns.x + ':' + ns.default();",
+        "import * as ns from 'dep.mjs'; import read, {x as value} from 'dep.mjs';
+         let a = ns.x, failures = 0;
+         try { value = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
+         try { ns = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
+         try { read = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
+         ns.inc(); a + ':' + ns.x + ':' + ns.default() + ':' + value + ':' + read() + ':' + failures;",
         "main.mjs", true).unwrap();
     vm.root_forever(main);
     let path = vm.string(b"main.mjs");
     let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
-    assert_eq!(val_str(&mut vm, value), "1:2:2");
+    assert_eq!(val_str(&mut vm, value), "1:2:2:2:2:3");
 }
 
 #[test]
