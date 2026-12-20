@@ -87,6 +87,13 @@ impl UpVal {
         // SAFETY: the variable is live: a stack slot of an open upvalue, or `closed`.
         unsafe { *self.v }
     }
+    /// Makes this upvalue a copy of the closed upvalue `src`, its value renamed by `rename` (its
+    /// variable is its own field, as `src`'s is).
+    pub(crate) fn copy_closed(&mut self, src: &UpVal, rename: &dyn Fn(Value) -> Value) {
+        assert!(std::ptr::eq(src.v.cast_const(), &raw const src.closed), "an open upvalue is not copied");
+        self.closed = rename(src.closed);
+        self.v = &raw mut self.closed;
+    }
     /// Closes the upvalue: it holds the variable's value from now on.
     pub(crate) fn close(&mut self) {
         self.closed = self.get();

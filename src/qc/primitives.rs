@@ -123,6 +123,10 @@ impl Builders {
     pub(crate) const fn new() -> Builders {
         Builders { slots: Vec::new(), spare: Vec::new() }
     }
+    /// Whether no prototype is under construction.
+    pub(crate) fn idle(&self) -> bool {
+        self.slots.iter().all(Option::is_none)
+    }
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.

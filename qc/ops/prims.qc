@@ -630,8 +630,6 @@
 
 ; The runtime: every fallback, exact (coercions, metamethods, errors).
 (defprim rt-arith try (Vm::arith arith value value value) 60)
-(defprim rt-equal try (Vm::equal value value bool) 30)
-(defprim rt-order try (Vm::order order value value bool) 40)
 (defprim rt-get-str try (Vm::index_str value str site cell value) 40)
 (defprim rt-set-str try-act (Vm::set_field value str value site unit) 40)
 (defprim rt-get try (Vm::index value value value) 40)
@@ -645,16 +643,39 @@
         (ok (box-int (load32 (iadd (address v) (offset-of crate::heap::str::Str len)))))
         (if (is-tag v crate::value::TAG_BLOCK)
             (ok (box-int (prim block-len-raw vm v)))
-            (let (h (prim len-metamethod vm v))
+            (let (h (prim metamethod-of vm v crate::vm::Name::Len))
               (if (ne h crate::value::NIL_BITS)
                   (try (prim call-mm vm h v v))
                   (if (is-tag v crate::value::TAG_TABLE)
                       (ok (box-int (table-arr-len (address v))))
-                      (seq (prim raise vm crate::vm::error::RAISE_LEN v) (err)))))))))
+                      (seq (prim raise vm crate::vm::error::RAISE_LEN v v) (err)))))))))
 (defprim call-mm try (Vm::call_mm2 vm value value value value) 20)
-(defprim raise act (Vm::raise vm usize value unit) 4)
+(defprim raise act (Vm::raise vm usize value value unit) 4)
 (defprim block-len-raw val (Vm::block_len_raw vm value usize) 6)
-(defprim len-metamethod val (Vm::len_metamethod vm value value) 6)
+(defprim metamethod-of val (Vm::metamethod_of vm value usize value) 6)
+(defprim order-raw val (Vm::order_raw vm order value value usize) 10)
+
+; a == b: raw equality, else __eq of a table pair (the first operand's, else the second's): its result's truth.
+(defprim rt-equal try (Vm::equal vm value value bool) 30
+  (fn (vm a b)
+    (if (prim raw-eq a b) (ok 1)
+        (if (and (is-tag a crate::value::TAG_TABLE) (is-tag b crate::value::TAG_TABLE))
+            (let (ha (prim metamethod-of vm a crate::vm::Name::Eq))
+              (let (h (if (ne ha crate::value::NIL_BITS) ha (prim metamethod-of vm b crate::vm::Name::Eq)))
+                (if (ne h crate::value::NIL_BITS) (ok (truth (try (prim call-mm vm h a b)))) (ok 0))))
+            (ok 0)))))
+; a < b or a <= b over two numbers or two strings (order-raw), else __lt or __le (the first operand's,
+; else the second's), else the error.
+(defprim rt-order try (Vm::order vm order value value bool) 40
+  (fn (vm ord a b)
+    (let (r (prim order-raw vm ord a b))
+      (if (ne r 2)
+          (ok (ne r 0))
+          (let (ha (prim metamethod-of vm a (case ord (Order::Lt crate::vm::Name::Lt) (Order::Le crate::vm::Name::Le))))
+            (let (h (if (ne ha crate::value::NIL_BITS) ha
+                        (prim metamethod-of vm b (case ord (Order::Lt crate::vm::Name::Lt) (Order::Le crate::vm::Name::Le)))))
+              (if (ne h crate::value::NIL_BITS) (ok (truth (try (prim call-mm vm h a b))))
+                  (seq (prim raise vm crate::vm::error::RAISE_COMPARE a b) (err)))))))))
 (defprim rt-concat try (Vm::concat_regs slot usize usize value) 80)
 ; ---- the collector's due point (heap/mod.rs): the arena's bytes past the threshold ----
 (defword (vm-heap vm) (iadd vm (offset-of crate::vm::Vm heap)))

@@ -141,6 +141,14 @@ impl Vm {
         base
     }
 
+    /// The number of pinned values.
+    pub(crate) fn pinned_len(&self) -> usize {
+        self.pinned.len()
+    }
+    /// The pinned value at index `i`.
+    pub(crate) fn pinned_at(&self, i: usize) -> Value {
+        self.pinned[i]
+    }
     /// The pinned slot `i` (an index `pin` returned, plus an offset within its run).
     #[inline(always)]
     ///

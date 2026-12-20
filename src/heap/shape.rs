@@ -254,6 +254,52 @@ impl Shapes {
     }
 }
 
+impl Shapes {
+    /// A copy of every shape, with the shapes and key lists renamed through `map`: each old shape
+    /// and list gets its copy, recorded in `map`; a key is renamed by the string it maps to there.
+    /// The copy's root, dictionary and string shapes are the renamed ones.
+    pub(crate) fn duplicate(&self, map: &mut crate::hash::FastMap<usize, usize>) -> Shapes {
+        let mut lists = Vec::with_capacity(self.lists.len());
+        for &l in &self.lists {
+            let p = Box::into_raw(Box::new(Vec::new()));
+            map.insert(l as usize, p as usize);
+            lists.push(p);
+        }
+        let mut all = Vec::with_capacity(self.all.len());
+        for &s in &self.all {
+            // SAFETY: a live shape of `self`, copied field by field below.
+            let kinds = unsafe { (*s).kinds };
+            let p = Box::into_raw(Box::new(Shape { keys: std::ptr::null(), len: 0, dict: false, transitions: Vec::new(), kinds, items: 0, variants: Vec::new() }));
+            map.insert(s as usize, p as usize);
+            all.push(p);
+        }
+        // SAFETY: every pointer copied here is a live object of `self` or its copy (`map`), each
+        // written once and reached through `map`.
+        unsafe {
+            for &l in &self.lists {
+                let keys = (*l).iter().map(|&k| map[&(k as usize)] as *mut Str).collect::<Vec<_>>();
+                *(map[&(l as usize)] as *mut Vec<*mut Str>) = keys;
+            }
+            for &s in &self.all {
+                let p = map[&(s as usize)] as *mut Shape;
+                (*p).keys = map[&((*s).keys as usize)] as *const Vec<*mut Str>;
+                (*p).len = (*s).len;
+                (*p).dict = (*s).dict;
+                (*p).items = (*s).items;
+                (*p).transitions = (*s).transitions.iter().map(|&(k, c)| (map[&(k as usize)] as *mut Str, map[&(c as usize)] as *const Shape)).collect();
+                (*p).variants = (*s).variants.iter().map(|&(w, k, c)| (w, k, map[&(c as usize)] as *const Shape)).collect();
+            }
+        }
+        Shapes {
+            root: map[&(self.root as usize)] as *const Shape,
+            dict: map[&(self.dict as usize)] as *const Shape,
+            string: map[&(self.string as usize)] as *const Shape,
+            all,
+            lists,
+        }
+    }
+}
+
 impl Drop for Shapes {
     fn drop(&mut self) {
         // SAFETY: each was made by `Box::into_raw` here and is freed once.

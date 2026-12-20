@@ -137,6 +137,33 @@ impl Table {
             t
         }
     }
+    /// Renames the pointers of `t`, a `duplicate` of the live table `src` whose values, metatable
+    /// and shape are another heap's: each through `rename` (a value's new value) and `ptr` (an old
+    /// address's new one). The copy keeps no watchers: its dependents are the source's.
+    ///
+    /// # Safety
+    /// `t` is a `duplicate` of `src`, not yet renamed, and every pointer of `src` is renamed by
+    /// `rename`/`ptr`.
+    pub(crate) unsafe fn rename(t: *mut Table, src: &Table, rename: &dyn Fn(Value) -> Value, ptr: &dyn Fn(usize) -> usize) {
+        // SAFETY: as the contract: `t`'s buffers hold the shape's fields and `arr_len` items.
+        unsafe {
+            let tp = &mut *t;
+            for i in 0..Shape::len(src.shape) {
+                *tp.slots.add(i) = rename(*tp.slots.add(i));
+            }
+            for i in 0..tp.arr_len as usize {
+                *tp.arr.add(i) = rename(*tp.arr.add(i));
+            }
+            for (k, v) in tp.hash.ents_mut() {
+                *k = rename(*k);
+                *v = rename(*v);
+            }
+            tp.hash.reseat();
+            tp.shape = ptr(src.shape as usize) as *const Shape;
+            tp.meta = if src.meta.is_null() { std::ptr::null_mut() } else { ptr(src.meta as usize) as *mut Table };
+            tp.weak_keys = src.weak_keys;
+        }
+    }
     /// Frees `t` and its buffers (its dependents are not told: the sweep tells them first).
     ///
     /// # Safety

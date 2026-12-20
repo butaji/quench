@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{Closure, Env, Link, Term, Value};
+use super::{Closure, Env, Link, Name, Term, Value};
 
 /// What a returned value does, by the frame it returns into.
 #[derive(Clone)]
@@ -45,11 +45,14 @@ fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
         Term::Lit(v) => Ctl::Ret(v.clone()),
         Term::Var(n) => Ctl::Ret(lookup(&env, n)?),
         Term::Fn(params, body) => Ctl::Ret(Value::Closure(Rc::new(Closure { params: params.clone(), body: body.clone(), env }))),
-        Term::App(_) | Term::Op(..) => collect(t.clone(), env, Vec::new(), stack)?,
-        Term::If(c, then, other) => {
-            stack.push(Frame::Branch { then: then.clone(), other: other.clone(), env: env.clone() });
-            Ctl::Eval(c.clone(), env)
-        }
+        Term::App(_) | Term::Op(..) => collect(t.clone(), env, Vec::with_capacity(t.operands().len()), stack)?,
+        Term::If(c, then, other) => match atom(c, &env)? {
+            Some(v) => Ctl::Eval(if v.truthy() { then.clone() } else { other.clone() }, env),
+            None => {
+                stack.push(Frame::Branch { then: then.clone(), other: other.clone(), env: env.clone() });
+                Ctl::Eval(c.clone(), env)
+            }
+        },
         Term::Let(names, inits, body) => {
             let frame = Rc::new(Env { names: names.clone(), vals: RefCell::new(vec![Value::Nil; names.len()]), up: env });
             match inits.first() {
@@ -74,11 +77,27 @@ fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
     })
 }
 
-/// Evaluates the operands of `node` after those in `vals`, then runs it.
+/// The value of a literal or variable, which needs no frame to evaluate; `None` for other terms.
+fn atom(t: &Term, env: &Link) -> Result<Option<Value>, String> {
+    Ok(match t {
+        Term::Lit(v) => Some(v.clone()),
+        Term::Var(n) => Some(lookup(env, n)?),
+        _ => None,
+    })
+}
+
+/// Evaluates the operands of `node` after those in `vals`, then runs it. Literal and variable
+/// operands are taken directly; any other operand is evaluated with a `Collect` frame.
 fn collect(node: Rc<Term>, env: Link, mut vals: Vec<Value>, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
-    if let Some(next) = node.operands().get(vals.len()).cloned() {
-        stack.push(Frame::Collect { node, env: env.clone(), vals });
-        return Ok(Ctl::Eval(next, env));
+    while let Some(x) = node.operands().get(vals.len()) {
+        match atom(x, &env)? {
+            Some(v) => vals.push(v),
+            None => {
+                let next = x.clone();
+                stack.push(Frame::Collect { node, env: env.clone(), vals });
+                return Ok(Ctl::Eval(next, env));
+            }
+        }
     }
     match &*node {
         Term::Op(f, _) => Ok(Ctl::Ret(f(&vals)?)),
@@ -125,10 +144,10 @@ fn resume(f: Frame, v: Value, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
     }
 }
 
-fn lookup(env: &Link, name: &str) -> Result<Value, String> {
+fn lookup(env: &Link, name: &Name) -> Result<Value, String> {
     let mut at = env.as_deref();
     while let Some(e) = at {
-        if let Some(i) = e.names.iter().position(|n| &**n == name) {
+        if let Some(i) = e.names.iter().position(|n| Rc::ptr_eq(n, name)) {
             return Ok(e.vals.borrow()[i].clone());
         }
         at = e.up.as_deref();

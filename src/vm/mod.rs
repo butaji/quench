@@ -16,6 +16,7 @@ pub const PROF_TAG: &str = "QL-PROF";
 mod api;
 mod blocks;
 mod arith;
+mod copy;
 mod error;
 mod frame;
 mod gc;
@@ -37,9 +38,9 @@ pub mod abi;
 pub mod clif;
 
 use crate::hash::FastMap;
-use std::alloc::{Layout, alloc_zeroed};
 
 use crate::heap::Heap;
+use std::alloc::{Layout, alloc_zeroed};
 use crate::heap::func::UpVal;
 use crate::heap::str::Str;
 use crate::heap::table::Table;
@@ -97,6 +98,10 @@ macro_rules! names {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub enum Name { $($id),* }
+        impl Name {
+            /// Every name, in declaration order: `ALL[n as usize] == n`.
+            pub(crate) const ALL: &'static [Name] = &[$(Name::$id),*];
+        }
         const NAME_TEXT: &[&str] = &[$($s),*];
     };
 }
@@ -170,14 +175,23 @@ pub struct Vm {
     /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
     pub(crate) block_strs: Vec<Value>,
     pub(crate) host: host::Host,
+    /// A copy (`Vm::duplicate`): its reservations are kept for the next copy when it is dropped.
+    pub(crate) copied: bool,
 }
 
+/// `n` slots of `T`, zeroed: zeroed memory is a valid `Value` (0.0) and `Ci` (all null/zero).
 fn reserve<T>(n: usize) -> *mut T {
     let lay = Layout::array::<T>(n).expect("reservation");
-    // SAFETY: a nonzero size; zeroed memory is a valid `Value` (0.0) and `Ci` (all null/zero).
+    // SAFETY: a nonzero size.
     let p = unsafe { alloc_zeroed(lay) }.cast::<T>();
     assert!(!p.is_null(), "out of memory");
     p
+}
+
+thread_local! {
+    /// The reservations of the last copy this thread dropped (`Vm::duplicate`), zeroed up to the
+    /// stack's high-water mark: the next copy takes them rather than zeroing new ones.
+    static SPARE: std::cell::Cell<Option<(*mut Value, *mut Ci)>> = const { std::cell::Cell::new(None) };
 }
 
 impl Vm {
@@ -188,10 +202,13 @@ impl Vm {
     }
     /// A VM without the libraries: what compiles the library itself.
     pub fn bare() -> Vm {
+        Vm::bare_in(reserve::<Value>(STACK_SLOTS), reserve::<Ci>(FRAMES))
+    }
+    /// A VM without the libraries, on the stack and frame reservations `stack` and `cis`.
+    fn bare_in(stack: *mut Value, cis: *mut Ci) -> Vm {
         let mut heap = Heap::new();
         let names = NAME_TEXT.iter().map(|n| heap.fixed_str(n.as_bytes())).collect();
         let globals = heap.table(0, 0);
-        let (stack, cis) = (reserve::<Value>(STACK_SLOTS), reserve::<Ci>(FRAMES));
         // SAFETY: both reservations have these lengths.
         let stack_end = unsafe { stack.add(STACK_SLOTS) };
         let vm = Vm {
@@ -225,6 +242,7 @@ impl Vm {
             blocks: crate::block::Blocks::default(),
             block_strs: Vec::new(),
             host: host::Host::new(),
+            copied: false,
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;
@@ -290,6 +308,13 @@ impl Default for Vm {
 impl Drop for Vm {
     fn drop(&mut self) {
         self.flush();
+        let spare = SPARE.try_with(|s| s.get().is_none()).unwrap_or(false);
+        if self.copied && spare {
+            // SAFETY: the stack's slots below the high-water mark are the only ones written.
+            unsafe { std::ptr::write_bytes(self.stack, 0, self.index_of(self.hwm)) };
+            let _ = SPARE.try_with(|s| s.set(Some((self.stack, self.cis))));
+            return;
+        }
         // SAFETY: the reservations were made by `reserve` with these sizes.
         unsafe {
             std::alloc::dealloc(self.stack.cast(), Layout::array::<Value>(STACK_SLOTS).unwrap());
