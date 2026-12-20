@@ -955,7 +955,9 @@
                                 (intl-push-part out "exponentSeparator" "E")
                                 (when (< exp-val 0) (intl-push-part out "exponentMinusSign" "-"))
                                 (intl-push-part out "exponentInteger" (es-num-to-str (intl-abs exp-val))))
-                              (when (= style "percent") (intl-push-part out "percentSign" "%"))
+                              (when (= style "percent")
+                                (when is-de (intl-push-part out "literal" (js-str-from-char-code 160)))
+                                (intl-push-part out "percentSign" "%"))
                               (when (and (= style "currency") (not (es-undef? cur)) is-de)
                                 (intl-push-part out "literal" (js-str-from-char-code 160))
                                 (intl-push-part out "currency" (intl-currency-symbol cur cur-disp loc)))
@@ -2417,6 +2419,16 @@
                       (y (intl-col-key t (rawget col "[[Sensitivity]]") (rawget col "[[Usage]]")
                            (rawget col "[[Collation]]") (rawget col "[[Locale]]") (rawget col "[[IgnorePunctuation]]"))))
                   (intl-col-cmp x y)))) 1))))
+
+    (let ((bi-ctor (rawget global "BigInt")))
+      (when (es-object-or-fn? bi-ctor)
+        (let ((bi-proto (rawget bi-ctor "prototype")) (nf-ctor (rawget intl "NumberFormat")))
+          (es-def-method bi-proto "toLocaleString"
+            (fn (this args)
+              (let ((x (es-unbox-prim this es-bigint? "BigInt.prototype.toLocaleString requires that 'this' be a BigInt"))
+                    (nf (es-new nf-ctor args)))
+                (let ((p (intl-nf-format-parts nf (let ((s (rawget x ES-PRIM-VAL))) (if (> (js-str-len s) 15) s (es-bigint-to-num x))))))
+                  (intl-parts-to-str p 0 (es-arr-len p) "")))) 0))))
 
     (rawset global "Intl" intl)))
 
