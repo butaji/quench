@@ -1,10 +1,8 @@
 //! The QuenchCode op Blocks (qc/ops/*.qc) printed as Cranelift IR and compiled in memory.
 //!
-//! The same Blocks `qc_ops!` prints as Rust, read by the same reader into the same model
-//! (`qc-macro/src/defop/model.rs`, included by path), printed by a second algebra: one rule per
-//! Block form (`form.rs`), per primitive kind (`call.rs`) and per leaf (`cx.rs`), none per op.
-//! Editing a Block and recompiling takes milliseconds, with no rustc. A dev tool: the release
-//! binary never links it (feature `clif`).
+//! The native printer and Cranelift share the Block model in `qc-macro/src/defop/model.rs`.
+//! The Rust interpreter handlers come from the same op forms via `qc/rust-ops.qc`.
+//! Cranelift has one rule per Block form, primitive kind and operand leaf.
 
 #[path = "../../qc-macro/src/defop/model.rs"]
 #[allow(dead_code)]
@@ -27,6 +25,28 @@ pub use host::{Field, Host, HostCallee, Layout};
 pub use model::Program;
 
 pub type R<T> = Result<T, String>;
+
+/// The heads of the constant forms `(offset-of TYPE FIELD)` and `(size-of TYPE)`.
+const OFFSET_OF: &str = "offset-of";
+const SIZE_OF: &str = "size-of";
+
+impl Program {
+    /// Calls `out` with the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
+    pub(crate) fn leaves(&self, b: block::Ref, out: &mut dyn FnMut(&str, &str)) {
+        let Some(items) = self.b.list(b) else { return };
+        match (self.b.form(b), items) {
+            // `(let (NAME VALUE) BODY)`: the binding names a value, it is no leaf.
+            (Some(("let", &[binding, body])), _) => {
+                self.b.list(binding).unwrap_or_default().iter().skip(1).for_each(|&v| self.leaves(v, out));
+                self.leaves(body, out);
+            }
+            (Some((kind, &[field, ..])), _) if kind.len() == 1 && self.b.sym(field).is_some() => {
+                out(kind, self.b.sym(field).unwrap_or_default());
+            }
+            _ => items.iter().for_each(|&i| self.leaves(i, out)),
+        }
+    }
+}
 
 /// The program of `sources` (the text of each `.qc` file, in order): its ops' Blocks, instantiated.
 pub fn read(sources: &[Vec<u8>]) -> R<Program> {

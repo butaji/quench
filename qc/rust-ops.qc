@@ -442,7 +442,7 @@
 (define (ro-upper f) (let ((u (get RO-UPPER f))) (if (ro-nil? u) (fail (.. "rust-ops: no Field for " f)) u)))
 
 (define (ro-source-text paths)
-  (.. "pub(crate) const SOURCE: &str = concat!(" (.. (ro-join (ro-map-path paths 1 (list)) ", ") ");")))
+  (.. "#[cfg(feature = \"clif\")] pub(crate) const SOURCE: &str = concat!(" (.. (ro-join (ro-map-path paths 1 (list)) ", ") ");")))
 (define (ro-map-path paths i out)
   (if (> i (len paths)) out
       (ro-map-path paths (+ i 1) (conj out (.. "include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/" (.. (get paths i) "\"))"))))))
