@@ -1017,13 +1017,20 @@
                 ((not (es-nil? (rawget cur pk))) nil)
                 (else (es-proto-lookup-desc (rawget cur ES-PROTO-KEY) pk)))))))
 
-(define (es-arr-trunc-down a i u)
+(define (es-arr-trunc-fast a i u)
   (js-tick)
-  (if (< i u)
-      u
-      (if (not (es-obj-delete a (es-num-to-str i)))
-          (+ i 1)
-          (es-arr-trunc-down a (- i 1) u))))
+  (if (< i u) u
+      (do (rawset a (es-num-to-str i) nil)
+          (es-arr-trunc-fast a (- i 1) u))))
+
+(define (es-arr-trunc-down a i u)
+  (if (es-nil? (rawget a ES-DESCS-KEY))
+      (es-arr-trunc-fast a i u)
+      (do (js-tick)
+          (if (< i u) u
+              (if (not (es-obj-delete a (es-num-to-str i)))
+                  (+ i 1)
+                  (es-arr-trunc-down a (- i 1) u))))))
 
 (define (es-arr-check-len v)
   (let ((u (es-to-uint32 v)))
@@ -1075,6 +1082,23 @@
                                (es-throw-type-error "'set' on proxy: property is read-only and non-configurable"))))))
                  v))))
         ((not (es-object-or-fn? o)) (if strict (es-throw-type-error "Cannot create property on primitive") v))
+        ((and (es-arr? o) (rawequal recv o) (es-int? k) (>= k 0) (< k 4294967295)
+              (es-nil? (rawget o ES-DESCS-KEY))
+              (not (rawequal (rawget o ES-EXT-KEY) #f))
+              (let ((ap (rawget ES-R "Array.prototype")) (op (rawget ES-R "Object.prototype")))
+                (and (rawequal (rawget o ES-PROTO-KEY) ap)
+                     (rawequal (rawget ap ES-PROTO-KEY) op)
+                     (rawequal (rawget op ES-PROTO-KEY) ES-NULL)
+                     (let ((pk (es-num-to-str k)))
+                       (and (es-nil? (rawget ap pk))
+                            (es-nil? (rawget op pk))
+                            (let ((ad (rawget ap ES-DESCS-KEY)) (od (rawget op ES-DESCS-KEY)))
+                              (and (or (es-nil? ad) (es-nil? (rawget ad pk)))
+                                   (or (es-nil? od) (es-nil? (rawget od pk))))))))))
+         (let ((pk (es-num-to-str k)))
+           (rawset o pk v)
+           (when (>= k (es-arr-len o)) (rawset o "length" (+ k 1)))
+           v))
         ((and (es-ta-obj? o) (es-str? (es-prop-key k)) (not (es-nil? (es-canon-num-idx (es-prop-key k)))))
          (let ((pk (es-prop-key k)))
            (let ((ni (es-canon-num-idx pk)))
@@ -1232,7 +1256,11 @@
 
 (define (es-unbox-prim v pred msg)
   (cond ((pred v) v)
-        ((and (es-obj? v) (pred (rawget v ES-PRIM-VAL))) (rawget v ES-PRIM-VAL))
+        ((and (es-obj? v)
+              (not (and (not (es-nil? (rawget ES-R "Date.prototype")))
+                        (es-proto-has (rawget v ES-PROTO-KEY) (rawget ES-R "Date.prototype"))))
+              (pred (rawget v ES-PRIM-VAL)))
+         (rawget v ES-PRIM-VAL))
         (else (es-throw-type-error msg))))
 
 (define (es-require-obj v name)
@@ -2838,7 +2866,12 @@
 
     ; ---- Proxy & Reflect ----
     (let ((ProxyCtor (es-fn-wrap-native
-            (fn (this args) (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
+            (fn (this args)
+              (let ((nt (let ((x (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                          (if (es-nil? x) (rawget ES-R "new-target") x))))
+                (when (or (es-nil? nt) (es-undef? nt))
+                  (es-throw-type-error "Constructor Proxy requires 'new'")))
+              (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
       (rawset ProxyCtor ES-IS-CTOR #t)
       (es-def-method ProxyCtor "revocable"
         (fn (this args)

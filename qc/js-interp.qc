@@ -1120,7 +1120,9 @@
                        (if (ji-is-global-scope cur-env is-fn)
                            (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
                                  (list name (ic-has? cur-env JI-IN-EVAL) (get st 3)))
-                           (let ((env2 (ji-hoist-pat name cur-env is-fn #f)))
+                           (let ((env2 (if (and (ic-has? cur-env "%js-evars-mode") (not (ji-lookup-local cur-env name)))
+                                           (let ((c (cell ES-UNDEF name #t))) (list name c cur-env))
+                                           (ji-hoist-pat name cur-env is-fn #f))))
                              (list env2 (assoc (get st 2) s (ji-b33-target env2 name)) (get st 3)))))
                      st)))
               ((= tag "Block")
@@ -3048,11 +3050,14 @@
     (if (and (not is-strict) self-fn)
         (es-def-non-enum o "callee" self-fn)
         (if is-strict
-            (let ((tte (es-fn-wrap-native
-                         (fn (t a)
-                           (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
-                         "" 0)))
-              (es-def-desc o "callee" tte tte #f #f))))
+            (let ((cached (rawget ES-R "%ThrowTypeError%")))
+              (let ((tte (if (es-fn? cached) cached
+                             (let ((nf (es-fn-wrap-native
+                                         (fn (t a)
+                                           (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
+                                         "" 0)))
+                               (rawset ES-R "%ThrowTypeError%" nf) nf))))
+                (es-def-desc o "callee" tte tte #f #f)))))
     o))
 
 (define (ji-params-env params i env)
@@ -3060,7 +3065,7 @@
       env
       (let ((p (get params i)))
         (cond ((= (kind p) "string")
-               (let ((pc (cell ES-UNDEF p #t)))
+               (let ((pc (cell JI-TDZ p #t)))
                  (ji-params-env params (+ i 1) (list p pc env))))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
                (ji-lex-pat (get p 2) env))

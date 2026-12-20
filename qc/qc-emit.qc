@@ -291,18 +291,15 @@
 
 ; ---- debug notes: what an error names for an operand (as notes.rs) ----
 
-(define (qe-info e)
-  (let ((s (qe-var-name e)))
-    (cond (s (let ((v (qe-resolve s)))
-               (list (cond ((qe-local? v) "local") ((= v QE-GLOBAL) "global") (else "upvalue"))
-                     (source-name s))))
-          ((and (qe-head? e "get") (= (len e) 3) (not (qe-bound? "get")) (qe-string-literal (get e 3)))
-           (list "field" (qe-string-literal (get e 3))))
-          (else #f))))
+; The note of operand e in slot: a local, global or upvalue by name, or a constant field. Written
+; straight to `note`, with no tuple of the two values.
 (define (qe-note pc slot e)
   (if QE-DEBUG
-      (let ((info (qe-info e)))
-        (if info (note (qe-p) pc slot (get info 1) (get info 2))))))
+      (let ((s (qe-var-name e)))
+        (cond (s (let ((v (qe-resolve s)))
+                   (note (qe-p) pc slot (cond ((qe-local? v) "local") ((= v QE-GLOBAL) "global") (else "upvalue")) (source-name s))))
+              ((and (qe-head? e "get") (= (len e) 3) (not (qe-bound? "get")) (qe-string-literal (get e 3)))
+               (note (qe-p) pc slot "field" (qe-string-literal (get e 3))))))))
 (define (qe-note-operands object second)
   (let ((pc (- (qe-pc) 1)))
     (qe-note pc QE-OBJECT object)
@@ -314,13 +311,16 @@
 (define (qe-set-line n)
   (put! QE-F QE-F-LINE n)
   (set-line (qe-p) n))
-(define (qe-at-line line f)
+; `(at line e)`: the line before (qe-line-enter), then the line restored after e (qe-line-leave).
+; Two calls, not a closure over e: the emitter makes one per statement.
+(define (qe-line-enter line)
   (if (not (qe-int? line)) (fail "qc: (at line e) needs a constant line"))
   (let ((before (get QE-F QE-F-LINE)))
     (qe-set-line line)
-    (let ((r (f)))
-      (qe-set-line before)
-      r)))
+    before))
+(define (qe-line-leave before r)
+  (qe-set-line before)
+  r)
 
 ; ---- values: a destination, a base, delivering a value ----
 
@@ -584,7 +584,8 @@
 ; The values of e's call, send or `(...)` from a fresh base (c as Call's c); that base.
 (define (qe-results e c)
   (if (qe-at-form? e)
-      (qe-at-line (get e 2) (fn () (qe-results (get e 3) c)))
+      (let ((before (qe-line-enter (get e 2))))
+        (qe-line-leave before (qe-results (get e 3) c)))
       (let ((n (len e)) (h (qe-head-name e)))
         (cond ((and (= h "...") (= n 1)) (qe-all-varargs c))
               ((and (= h "va-from") (= n 2)) (qe-va-call "va%from" e 2 1 (qe-out-results c)))
@@ -626,8 +627,9 @@
 (define (qe-operator h x from dst)
   (let ((n (qe-nargs x from)))
     (cond ((and (= h "at") (= n 2) (qe-int? (qe-nth x from 1)))
-           (qe-at-line (qe-nth x from 1) (fn () (qe-expr (qe-nth x from 2) dst)))
-           #t)
+           (let ((before (qe-line-enter (qe-nth x from 1))))
+             (qe-line-leave before (qe-expr (qe-nth x from 2) dst))
+             #t))
           ((and (= n 1) (qe-unary-op h))
            (let ((r (qe-into dst)))
              (qe-unary (qe-unary-op h) (qe-nth x from 1) r)

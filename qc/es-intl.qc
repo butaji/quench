@@ -21,7 +21,7 @@
   (let ((a (intl-words (rawget INTL-SUPPORTED-TBL key)))) (intl-in-arr? a val 0 (es-arr-len a))))
 
 (define (intl-set-brand! o proto brand loc)
-  (rawset o ES-PROTO-KEY proto) (rawset o "[[Brand]]" brand) (rawset o "[[Locale]]" loc) o)
+  (when (es-nil? (rawget o ES-PROTO-KEY)) (rawset o ES-PROTO-KEY proto)) (rawset o "[[Brand]]" brand) (rawset o "[[Locale]]" loc) o)
 
 (define (intl-pt-map s i n drop-eur? acc)
   (js-tick)
@@ -743,6 +743,7 @@
                  (let ((p0 (es-arg parts 0)) (p2 (es-arg parts 2)))
                    (.. (if (= abs-v 1) p0 (.. p0 "s")) " per " p2))
                  (if (= abs-v 1) unit (.. unit "s")))))
+          ((and (= disp "short") (= unit "day")) (if (= abs-v 1) "day" "days"))
           ((not (es-nil? u)) u)
           (else (intl-get-or INTL-UNIT-SYMS unit unit)))))
 
@@ -1147,7 +1148,7 @@
   (let ((zz (+ z 719468)))
     (let ((era (ES-MATH-FLOOR (/ zz 146097))))
       (let ((doe (- zz (* era 146097))))
-        (let ((yoe (ES-MATH-FLOOR (/ (+ (- (+ doe (- 0 (ES-MATH-FLOOR (/ doe 1460)))) (- 0 (ES-MATH-FLOOR (/ doe 36524)))) (ES-MATH-FLOOR (/ doe 146096))) 365))))
+        (let ((yoe (ES-MATH-FLOOR (/ (- (+ (- doe (ES-MATH-FLOOR (/ doe 1460))) (ES-MATH-FLOOR (/ doe 36524))) (ES-MATH-FLOOR (/ doe 146096))) 365))))
           (let ((y (+ yoe (* era 400)))
                 (doy (- doe (+ (- (* 365 yoe) (ES-MATH-FLOOR (/ yoe 100))) (ES-MATH-FLOOR (/ yoe 4))))))
             (let ((mp (ES-MATH-FLOOR (/ (+ (* 5 doy) 2) 153))))
@@ -1437,7 +1438,7 @@
 
 (define (intl-dur-unit-label unit style abs-v)
   (cond ((= style "narrow") (rawget INTL-DUR-NARROW unit))
-        ((= style "long") (if (= abs-v 1) unit (.. unit "s")))
+        ((or (= style "long") (and (= style "short") (= unit "day"))) (if (= abs-v 1) unit (.. unit "s")))
         (else (rawget INTL-DUR-SHORT unit))))
 
 (define (intl-dur-push-unit out val unit style display neg sep-style)
@@ -1631,7 +1632,7 @@
                                                (cond ((es-undef? cf) "") ((or (= cf "true") (= cf "")) "-kf") (else (.. "-kf-" cf)))
                                                kn-ext (if (es-undef? ns) "" (.. "-nu-" ns))) "")))
                             (let ((all-ext (intl-insert-u-ext non-u u-ext)))
-                              (rawset this ES-PROTO-KEY loc-proto)
+                              (when (es-nil? (rawget this ES-PROTO-KEY)) (rawset this ES-PROTO-KEY loc-proto))
                               (rawset this "[[LocaleTag]]" (if (= all-ext "") base (.. base "-" all-ext)))
                               (rawset this "[[BaseName]]" base) (rawset this "[[Language]]" (rawget info "language"))
                               (rawset this "[[Script]]" (rawget info "script")) (rawset this "[[Region]]" (rawget info "region"))
