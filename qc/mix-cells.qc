@@ -50,10 +50,11 @@
 
 ; The residual fn of `params` and body node `body`: a function of its own, in no loop.
 (define (fn-residual params body env st)
-  (let ((fnd (get st "fnd")) (wd (get st "wd")))
+  (let ((fnd (get st "fnd")) (wd (get st "wd")) (prev (get st "lets")) (cur (code-table)))
     (put! st "fnd" (+ fnd 1))
     (put! st "wd" 0)
-    (let ((c (sx body env st)))
+    (put! st "lets" cur)
+    (let ((c (flush-lets prev cur (sx body env st) st)))
       (put! st "fnd" fnd)
       (put! st "wd" wd)
       (code2 "fn" params c))))
