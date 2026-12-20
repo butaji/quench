@@ -138,7 +138,10 @@ pub fn settle() {
 }
 
 /// The compiling threads: one per core, at most `MAX_WORKERS`.
-const MAX_WORKERS: usize = 8;
+const MAX_WORKERS: usize = 4;
+
+/// Shared unfolded `Source` used when `install` set none (built once, `Unfold` VM dropped at once).
+static SHARED_SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
 
 /// A compiling thread: takes the next job off the queue, compiles its region and places it. Each
 /// region is compiled from the same source whichever thread takes it, so the regions made do not
@@ -146,19 +149,10 @@ const MAX_WORKERS: usize = 8;
 fn compile_worker(jobs: std::sync::Arc<Mutex<std::sync::mpsc::Receiver<Job>>>) {
     crate::image::alloc::system_thread();
     COMPILING.set(true);
-    let mut own: Option<Result<(Source, Unfold), String>> = None;
     loop {
         let Ok(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).recv() else { break };
-        let code = match SOURCE.get() {
-            Some(src) => crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok(),
-            None => match own.get_or_insert_with(build_source) {
-                Ok((src, unfold)) => unfold
-                    .ensure(&mut src.prog, job.cells.iter().map(|c| c.op.as_str()))
-                    .and_then(|()| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells))
-                    .ok(),
-                Err(_) => None,
-            },
-        };
+        let src = SOURCE.get().or_else(|| SHARED_SOURCE.get_or_init(build_source).as_ref().ok());
+        let code = src.and_then(|s| crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok());
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
         // A job whose function was freed or asked again since is dropped, and its code with it.
         if let Some(t) = guard.as_mut()
@@ -183,7 +177,7 @@ fn submit(job: Job) {
             let jobs = jobs.clone();
             std::thread::Builder::new()
                 .name(format!("ql-regions-{i}"))
-                .stack_size(64 << 20)
+                .stack_size(16 << 20)
                 .spawn(move || compile_worker(jobs))
                 .expect("a region compiling thread");
         }
@@ -282,10 +276,10 @@ fn unstub(t: &mut Tiers, func: usize) {
     }
 }
 
-/// The compiling thread's own source, for its first job when `install` set none: no op unfolded yet.
-fn build_source() -> Result<(Source, Unfold), String> {
-    let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok((Source { host: host(), prog }, unfold))
+/// Builds the shared unfolded `Source` once when `install` set none; the `Unfold` VM drops here.
+fn build_source() -> Result<Source, String> {
+    let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
+    Ok(Source { host: host(), prog })
 }
 
 /// Each installed handler's name by its address.
