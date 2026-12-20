@@ -19,7 +19,7 @@ fn parse(src: &[u8], chunk: &str) -> Result<String, String> {
 /// The tree of a chunk, without its name (`"c"`) and the facts the parser found after it.
 fn chunk(src: &str) -> String {
     let s = parse(src.as_bytes(), "c").unwrap_or_else(|e| panic!("{e}"));
-    s.rfind(" \"c\" ").map_or_else(|| s.clone(), |i| format!("{})", &s[..i]))
+    s.rfind(" c (list").map_or_else(|| s.clone(), |i| format!("{})", &s[..i]))
 }
 
 /// The tree of the single expression in `return <src>`.
@@ -62,7 +62,7 @@ fn precedence_and_associativity() {
     );
     assert_eq!(
         expr("a .. b .. c"),
-        r#"(.. (name "a") (.. (name "b") (name "c")))"#
+        r#"(.. (name a) (.. (name b) (name c)))"#
     );
     assert_eq!(
         expr("2 ^ 3 ^ 4"),
@@ -70,15 +70,15 @@ fn precedence_and_associativity() {
     );
     assert_eq!(
         expr("-x ^ 2"),
-        r#"(neg (^ (name "x") (int 2)))"#
+        r#"(neg (^ (name x) (int 2)))"#
     );
     assert_eq!(
         expr("not a == b"),
-        r#"(== (not (name "a")) (name "b"))"#
+        r#"(== (not (name a)) (name b))"#
     );
     assert_eq!(
         expr("a or b and c"),
-        r#"(or (name "a") (and (name "b") (name "c")))"#
+        r#"(or (name a) (and (name b) (name c)))"#
     );
     assert_eq!(
         expr("1 + 2 .. 3"),
@@ -86,13 +86,13 @@ fn precedence_and_associativity() {
     );
     assert_eq!(
         expr("a | b ~ c & d << 1"),
-        r#"(| (name "a") (~ (name "b") (& (name "c") (<< (name "d") (int 1)))))"#
+        r#"(| (name a) (~ (name b) (& (name c) (<< (name d) (int 1)))))"#
     );
     assert_eq!(
         expr("a // b % c"),
-        r#"(% (// (name "a") (name "b")) (name "c"))"#
+        r#"(% (// (name a) (name b)) (name c))"#
     );
-    assert_eq!(expr("~#t"), r##"(bnot (len (name "t")))"##);
+    assert_eq!(expr("~#t"), r##"(bnot (len (name t)))"##);
 }
 
 #[test]
@@ -118,20 +118,20 @@ fn numerals() {
 fn strings() {
     assert_eq!(
         expr(r#""a\tb\\\"\'\65\x41\u{48}\u{20AC}""#),
-        r#"(str "a\x09b\\\"'AAH\xe2\x82\xac")"#
+        "(str a\tb\\\"'AAH\u{20ac})"
     );
-    assert_eq!(expr("'a\\z  \n  b'"), r#"(str "ab")"#);
+    assert_eq!(expr("'a\\z  \n  b'"), r#"(str ab)"#);
     assert_eq!(
         expr(r#""it's" .. 'say "hi"'"#),
-        r#"(.. (str "it's") (str "say \"hi\""))"#
+        r#"(.. (str it's) (str say "hi"))"#
     );
-    assert_eq!(expr("\"a\\\nb\""), r#"(str "a\nb")"#);
-    assert_eq!(expr("[[\nx]]"), r#"(str "x")"#);
-    assert_eq!(expr("[==[a]]b]=]c]==]"), r#"(str "a]]b]=]c")"#);
-    assert_eq!(expr("[[a\r\nb]]"), r#"(str "a\nb")"#);
+    assert_eq!(expr("\"a\\\nb\""), "(str a\nb)");
+    assert_eq!(expr("[[\nx]]"), r#"(str x)"#);
+    assert_eq!(expr("[==[a]]b]=]c]==]"), r#"(str a]]b]=]c)"#);
+    assert_eq!(expr("[[a\r\nb]]"), "(str a\nb)");
     assert_eq!(
         expr("\"\\u{7FFFFFFF}\""),
-        r#"(str "\xfd\xbf\xbf\xbf\xbf\xbf")"#
+        "(str \u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd})"
     );
     assert_eq!(
         chunk("--[==[ x\n]] ]==] --c\nreturn"),
@@ -143,39 +143,39 @@ fn strings() {
 fn statements() {
     assert_eq!(
         chunk("local a <const>, b = 1"),
-        r#"(chunk (block (local (names (attrib "a" "const") "b") (list (int 1)))))"#
+        r#"(chunk (block (local (names (attrib a const) b) (list (int 1)))))"#
     );
     assert_eq!(
         chunk("a.b, c[1] = f()"),
-        r#"(chunk (block (assign (list (index (name "a") (str "b")) (index (name "c") (int 1))) (list (call (name "f") (list))))))"#
+        r#"(chunk (block (assign (list (index (name a) (str b)) (index (name c) (int 1))) (list (call (name f) (list))))))"#
     );
     assert_eq!(
         chunk("o:m 's' f{1}"),
-        r#"(chunk (block (callstat (method (name "o") "m" (list (str "s")))) (callstat (call (name "f") (list (table (list (int 1)) (list)))))))"#
+        r#"(chunk (block (callstat (method (name o) m (list (str s)))) (callstat (call (name f) (list (table (list (int 1)) (list)))))))"#
     );
     assert_eq!(
         chunk("if a then elseif b then else x() end"),
-        r#"(chunk (block (if (name "a") (block) (name "b") (block) (block (callstat (call (name "x") (list)))))))"#
+        r#"(chunk (block (if (name a) (block) (name b) (block) (block (callstat (call (name x) (list)))))))"#
     );
     assert_eq!(
         chunk("for i = 1, 2 do end for k, v in p do end"),
-        r#"(chunk (block (fornum "i" (int 1) (int 2) nil (block)) (forin (names "k" "v") (list (name "p")) (block))))"#
+        r#"(chunk (block (fornum i (int 1) (int 2) nil (block)) (forin (names k v) (list (name p)) (block))))"#
     );
     assert_eq!(
         chunk("while x do break end repeat until y"),
-        r#"(chunk (block (while (name "x") (block (break))) (repeat (block) (name "y"))))"#
+        r#"(chunk (block (while (name x) (block (break))) (repeat (block) (name y))))"#
     );
     assert_eq!(
         chunk("::top:: goto top; do end"),
-        r#"(chunk (block (label "top") (goto "top") (do (block))))"#
+        r#"(chunk (block (label top) (goto top) (do (block))))"#
     );
     assert_eq!(
         chunk("function a.b:c(x, ...) return ... end"),
-        r#"(chunk (block (function (index (index (name "a") (str "b")) (str "c")) (func (names "self" "x") #t (block (return (list (vararg)))) "a.b:c"))))"#
+        r#"(chunk (block (function (index (index (name a) (str b)) (str c)) (func (names self x) #t (block (return (list (vararg)))) a.b:c))))"#
     );
     assert_eq!(
         chunk("local function f() end"),
-        r#"(chunk (block (localfunc "f" (func (names) #f (block) "f"))))"#
+        r#"(chunk (block (localfunc f (func (names) #f (block) f))))"#
     );
 }
 
@@ -183,27 +183,27 @@ fn statements() {
 fn tables_and_suffixes() {
     assert_eq!(
         expr("{1, x = 2; [3] = 4, y}"),
-        r#"(table (list (int 1) (name "y")) (list (field (str "x") (int 2)) (field (int 3) (int 4))))"#
+        r#"(table (list (int 1) (name y)) (list (field (str x) (int 2)) (field (int 3) (int 4))))"#
     );
     assert_eq!(
         expr("(f)().x[1]"),
-        r#"(index (index (call (paren (name "f")) (list)) (str "x")) (int 1))"#
+        r#"(index (index (call (paren (name f)) (list)) (str x)) (int 1))"#
     );
     assert_eq!(
         expr("{x == 1}"),
-        r#"(table (list (== (name "x") (int 1))) (list))"#
+        r#"(table (list (== (name x) (int 1))) (list))"#
     );
-    assert_eq!(expr("function() end"), r#"(func (names) #f (block) "")"#);
+    assert_eq!(expr("function() end"), r#"(func (names) #f (block) )"#);
 }
 
 #[test]
 fn lines() {
     let (mut vm, chunk) = tree(b"\n\nx = 1\n", "c").unwrap();
-    let block = vm.get(chunk, Value::int(3));
-    let assign = vm.get(block, Value::int(3));
-    let tag = vm.get(assign, Value::int(1));
+    let block = vm.block_get(chunk, Value::int(3));
+    let assign = vm.block_get(block, Value::int(3));
+    let tag = vm.block_get(assign, Value::int(1));
     assert_eq!(vm.str_bytes(tag), Some(&b"assign"[..]));
-    assert_eq!(vm.get(assign, Value::int(2)).as_int(), 3);
+    assert_eq!(vm.block_get(assign, Value::int(2)).as_int(), 3);
 }
 
 /// Each message as lua5.4 prints it for the same source.
@@ -276,28 +276,17 @@ fn deep_nesting_is_an_error() {
 #[test]
 fn chunk_facts() {
     let s = parse(b"x, t.k = 1, 2 local y = 3 y = 4 function f() z = 5 end function t.m() end", "c").unwrap();
-    assert!(s.ends_with(" \"c\" (list \"x\" \"y\" \"z\" \"f\") #f (list \"y\"))"), "{s}");
+    assert!(s.ends_with(" c (list x y z f) #f (list y))"), "{s}");
     let s = parse(b"goto l ::l::", "c").unwrap();
-    assert!(s.ends_with(" \"c\" (list) #t (list))"), "{s}");
+    assert!(s.ends_with(" c (list) #t (list))"), "{s}");
 }
 
 /// The tree value as its sexp (the Blocks form, without lines), for comparison.
 fn sexp_value(vm: &mut crate::vm::Vm, v: crate::value::Value, out: &mut String) {
-    use crate::value::TAG_TABLE;
-    if v.is(TAG_TABLE) {
-        let mut hi = vm.raw_len(v).unwrap_or(0);
-        while !vm.get(v, Value::int(hi as i64 + 1)).is_nil() || !vm.get(v, Value::int(hi as i64 + 2)).is_nil() {
-            hi += 1;
-        }
-        out.push('(');
-        let tag = vm.get(v, Value::int(1));
-        out.push_str(&String::from_utf8_lossy(vm.str_bytes(tag).unwrap_or_default()));
-        for i in 3..=hi {
-            out.push(' ');
-            let k = vm.get(v, Value::int(i as i64));
-            sexp_value(vm, k, out);
-        }
-        out.push(')');
+    use crate::value::TAG_BLOCK;
+    if v.is(TAG_BLOCK) {
+        let n = v.payload() as u32;
+        vm.with_blocks(|_, b| b.write(crate::block::Ref::node(n), 1, out));
     } else if v.is_nil() {
         out.push_str("nil");
     } else if let Some(b) = vm.str_bytes(v) {

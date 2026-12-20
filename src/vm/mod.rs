@@ -20,6 +20,13 @@ mod error;
 mod frame;
 mod gc;
 mod meta;
+#[allow(
+    non_snake_case,
+    unused_variables,
+    unused_unsafe,
+    dead_code,
+    clippy::all
+)]
 pub(crate) mod ops;
 
 mod roots;
