@@ -2497,14 +2497,14 @@
                          (es-arg tm 0) (es-arg tm 1) (es-arg tm 2)
                          (es-arg tm 3) (es-arg tm 4) (es-arg tm 5)))))))))))
 
-(define (tm-bi-round-str bi-str opts allow-day)
+(define (tm-bi-round-str bi-str opts allow-day inst-round?)
   (let ((su (rawget opts "smallestUnit")) (ri (rawget opts "roundingIncrement")) (rm (rawget opts "roundingMode")))
     (if (and (es-undef? su) (es-undef? ri)) bi-str
         (let ((sus (if (es-undef? su) "nanosecond" su)) (inc (if (es-undef? ri) 1 ri)) (mode (if (es-undef? rm) "trunc" rm)))
           (if (or (= sus "year") (= sus "years") (= sus "month") (= sus "months")) bi-str
               (let ((unit-ns (if (or (= sus "week") (= sus "weeks")) 604800000000000 (tm-unit-ns sus allow-day))))
                 (if (and (not (es-undef? ri)) (not (= sus "week")) (not (= sus "weeks")) (not (= sus "day")) (not (= sus "days")))
-                    (if allow-day (tm-check-round-inc sus inc) (tm-check-inst-round-inc sus inc)) #t)
+                    (if inst-round? (tm-check-inst-round-inc sus inc) (tm-check-round-inc sus inc)) #t)
                 (let ((step (* unit-ns inc)))
                   (if (= step 1) bi-str
                       (let ((neg (and (> (ES-STR-LEN bi-str) 0) (= (ES-STR-BYTE bi-str 1) 45))))
@@ -2546,7 +2546,7 @@
 (define (tm-ns-diff-dur dur-proto a2 a1 opts allow-day eff-lu round-fn)
   (let ((ba (rawget a2 "[[NS-BI]]")) (bb (rawget a1 "[[NS-BI]]")))
     (if (and (not (es-nil? ba)) (not (es-nil? bb)))
-        (tm-dur-from-bi-lu dur-proto (tm-bi-round-str (tm-bi-diff-str (rawget ba ES-PRIM-VAL) (rawget bb ES-PRIM-VAL)) opts allow-day) eff-lu)
+        (tm-dur-from-bi-lu dur-proto (tm-bi-round-str (tm-bi-diff-str (rawget ba ES-PRIM-VAL) (rawget bb ES-PRIM-VAL)) opts allow-day #f) eff-lu)
         (tm-dur-from-ns-lu dur-proto (round-fn (- (rawget a2 "[[NS]]") (rawget a1 "[[NS]]")) opts allow-day) eff-lu))))
 
 (define (tm-ns-diff a b)
@@ -2820,7 +2820,7 @@
                                 (rawset ropts "smallestUnit" (es-arg cfg 0))
                                 (rawset ropts "roundingIncrement" (es-arg cfg 1))
                                 (rawset ropts "roundingMode" rm)
-                                (let ((rbs0 (tm-bi-round-str bs ropts allow-day)))
+                                (let ((rbs0 (tm-bi-round-str bs ropts allow-day (= tag "INST"))))
                                   (let ((rbs (if (= off 0) rbs0 (tm-bi-diff-str rbs0 (es-num-to-str off)))))
                                     (let ((r-abs (if (= (ES-STR-BYTE rbs 1) 45) (ES-STR-SUB rbs 2 (ES-STR-LEN rbs)) rbs)))
                                       (when (> (tm-dec-cmp r-abs "8640000000000000000000") 0)
@@ -3722,8 +3722,11 @@
                       (rawset o "[[NS-BI]]" (tm-bi-from-day-ns fd rn)) o)))))))))
     (tm-def-since-until inst-proto "INST" "Instant" (fn (t arg0 arg1 since?)
       (let ((o (tm-to-inst inst-proto arg0)) (opts (tm-validate-rounding-opts arg1 "time")))
-        (let ((lu (es-obj-get opts "largestUnit")))
-          (tm-ns-diff-dur dur-proto (if since? t o) (if since? o t) opts #f (if (or (es-undef? lu) (= lu "auto")) "second" lu) tm-round-diff-ns)))))
+        (let ((lu (rawget opts "largestUnit")) (su (rawget opts "smallestUnit")))
+          (let ((eff-lu (if (or (es-undef? lu) (= lu "auto"))
+                            (if (and (not (es-undef? su)) (> (tm-unit-rank su) (tm-unit-rank "second"))) su "second")
+                            lu)))
+            (tm-ns-diff-dur dur-proto (if since? t o) (if since? o t) opts #f eff-lu tm-round-diff-ns))))))
     (tm-def-round inst-proto "INST" "Instant" #f (fn (t) (rawget t "[[NS]]")) (fn (t ns) (tm-make-inst inst-proto ns)))
     (tm-def-bmethod inst-proto "INST" "Instant" "toZonedDateTimeISO" (fn (t a) (tm-make-zdt zdt-proto (rawget t "[[NS]]") (tm-check-tz (es-arg a 0)))) 1)
     (let ((mk-inst-bi (fn (v)
