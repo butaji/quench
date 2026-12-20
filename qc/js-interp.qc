@@ -11,7 +11,7 @@
     ("ji-var-order" 1) "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
-    ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
+    ("ji-var-slots" 1) ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-chain" 1) ("ji-tail-call?" 1) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
@@ -118,6 +118,7 @@
   ("ji-param-layout" S S S S)
   ("ji-param-exprs?" S)
   ("ji-param-exprs-from?" S S)
+  ("ji-var-slots" S S S)
   ("ji-body-copies" S S)
   ("ji-activation-layout" S S S)
   ("ji-needs-arguments?" S S S)
@@ -418,7 +419,7 @@
       (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer mode)))
         (let ((c (cell (if (= mode "copy")
                            (let ((source (ji-lookup-local outer name))) (cell-get source))
-                           JI-TDZ) name #t)))
+                           (if (= mode "var") ES-UNDEF JI-TDZ)) name #t)))
           (if (= mode #t) (list name c env (if (get layout 2) "const" "let")) (list name c env))))))
 
 ; A block function is a lexical declaration even when Annex B also
@@ -1360,8 +1361,10 @@
 (define (ji-hoist stmts i env ret scope)
   (if (= scope "global-eval") (ji-gvar-apply (ji-var-order (js-hoist-stmts stmts i nil #t) nil)))
   (let ((is-fn (or (= scope "function") (= scope "generator")))
-        (plan (ji-var-order (ji-hoist-plan stmts i nil is-fn) nil)))
-    (ji-hoist-finish stmts (ji-hoist-vars plan env is-fn) ret scope
+        (slots (and is-fn (get stmts "var-slots")))
+        (bound (if slots (ji-bind-layout (get slots 1) env "var")
+                   (ji-hoist-vars (ji-var-order (ji-hoist-plan stmts i nil is-fn) nil) env is-fn))))
+    (ji-hoist-finish stmts bound ret scope
                      (ji-b33-enter stmts nil nil is-fn #f))))
 
 ; Global property creation and conflict checks observe declaration order.
@@ -1666,12 +1669,15 @@
       (let ((d (get decls j)) (pat (get d 2)) (init (get d 3))
             (var (= vkind "var")) (named (= (kind pat) "string")))
         (if (or init (not var))
-            (let ((ref (if (and var named (not (= scope "script"))) (ji-resolve-binding env pat)))
+            (let ((ref (if (and var named (not (= scope "script")))
+                            (if (= (get d "depth") nil) (ji-resolve-binding env pat)
+                                (ji-frame-at (get d "depth") env))))
                   (val (if init (ji-expr-named init env (if named pat nil)) ES-UNDEF)))
               (if (not var) (ji-register-resource vkind val env))
               (if (and init named) (ji-set-fn-name val init pat))
               (cond ((not var) (ji-init-pat pat val env layout))
                     ((not named) (ji-assign-target pat val env))
+                    ((not (= (get d "depth") nil)) (ji-store-binding ref val))
                     ((and ref (not (= (get ref 1) pat))) (ji-put-ref ref pat val env))
                     (else (if ref (ji-store-binding ref val))
                           (if (or (not ref) (= scope "global-eval")) (es-global-set pat val))))))
@@ -3255,6 +3261,15 @@
 ; Each address is valid only if the whole activation prefix is known.
 ; A var, function declaration or disposal scope anywhere in the walk
 ; cancels it, including addresses prepared before the declaration.
+; Mirror ji-hoist-vars. An outer binding with the same name is shadowed,
+; while an existing parameter, arguments binding or previous var is reused.
+(define (ji-var-slots plan locals slots)
+  (if (not plan) slots
+      (let ((name (get plan 1)))
+        (if (or (ic-has? locals name) (ic-has? slots name))
+            (ji-var-slots (get plan 3) locals slots)
+            (ji-var-slots (get plan 3) locals (list name #f slots))))))
+
 (define (ji-address-body body expr layout outer)
   ; Body eval can insert a runtime frame above the parameter cells.
   (if (get layout 5) body
@@ -3263,7 +3278,15 @@
                         (ji-lex-levels (get layout 4) (ji-lex-levels (get layout 1) base))
                         (ji-param-levels (get layout 3) base))))
         (if expr (ji-address-expr body levels)
-            (or (ji-address-scope body levels #f) body)))))
+            (let ((plan (ji-var-order (js-hoist-stmts body 1 nil #f) nil))
+                  (locals (if (= (get layout 8) "arrow") (get layout 1)
+                              (list "arguments" #f (get layout 1)))))
+              (if (and plan (get layout 6)) body
+                  (let ((slots (ji-var-slots plan locals nil))
+                        (code (ji-address-scope body (ji-lex-levels slots levels) #f)))
+                    (cond ((not code) body)
+                          (plan (assoc code "var-slots" (list slots)))
+                          (else code)))))))))
 
 (define (ji-address-scope body levels block)
   (let ((layout (ji-lex-names-stmts body 1 nil block))
@@ -3285,16 +3308,18 @@
 
 (define (ji-address-decls decls i levels out)
   (if (> i (len decls)) out
-      (let ((d (get decls i)))
+      (let ((d (get decls i)) (name (get d 2))
+            (level (and (= (kind name) "string") (get (get levels 2) name)))
+            (node (list (get d 1) name (ji-address-expr (get d 3) levels))))
         (ji-address-decls decls (+ i 1) levels
-          (assoc out i (list (get d 1) (get d 2) (ji-address-expr (get d 3) levels)))))))
+          (assoc out i (if level (assoc node "depth" (- (get levels 1) level)) node))))))
 
 (define (ji-address-stmt s levels)
   (let ((tag (get s 1)) (a (get s 2)))
     (cond ((or (= tag "Return") (= tag "ExprStmt") (= tag "Throw"))
            (list tag (ji-address-expr a levels)))
           ((or (= tag "Empty") (= tag "Break") (= tag "Continue")) s)
-          ((and (= tag "VarDecl") (or (= a "let") (= a "const")))
+          ((and (= tag "VarDecl") (or (= a "var") (= a "let") (= a "const")))
            (list tag a (ji-address-decls (get s 3) 1 levels (list))))
           ((= tag "Block")
            (let ((body (ji-address-scope a levels #t)))
@@ -3341,7 +3366,7 @@
           ((= tag "For")
            ; Cloning the loop head changes cell identity, never its layout.
            (let ((decl (and a (= (get a 1) "VarDecl")))
-                 (layout (if decl (ji-for-layout a)))
+                 (layout (if (and decl (not (= (get a 2) "var"))) (ji-for-layout a)))
                  (inner (ji-lex-levels layout levels))
                  (init (if decl (ji-address-stmt a inner) (ji-address-expr a levels)))
                  (body (ji-address-stmt (get s 5) inner)))

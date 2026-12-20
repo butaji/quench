@@ -623,6 +623,12 @@ fn js_parameter_addresses_preserve_scope_and_aliases() {
 #[law]
 fn js_lexical_addresses_preserve_scope_and_captures() {
     check_js_projections(&[
+        ("function f(n){var s=1;for(var i=0;i<n;i++)s+=i;return s;}f(4);", "7"),
+        ("function f(x){var x=3,y=x+2,x;return arguments[0]+y;}f(1);", "8"),
+        ("function f(a,g=()=>a){var a=7,b=2;return g()+a+b;}f(4);", "13"),
+        ("function f(x){return ()=>{var x=3;var arguments=4;return x+arguments;};}f(9)();", "7"),
+        ("function f(){var x=1;try{throw 3;}catch(x){var x=4;}return x;}f();", "1"),
+        ("function f(n){let g=()=>s+n;if(n){var s=2;}return g();}f(5);", "7"),
         ("function f(a){let x=a+1;{const y=x+1;let a=y+2;x+=a;}return x+':'+a;}f(2);", "9:2"),
         ("function f(n){let s=0;for(let i=0,j=1;i<n;i++){let k=i+j;if(i===1)continue;s+=k;}return s;}f(4);", "8"),
         ("let fs=[];for(let i=0;i<3;i++){let x=i*10;fs.push(n=>{x+=n;return x+i;});}fs[0](2)+':'+fs[1](3)+':'+fs[0](4);", "2:14:6"),
@@ -711,6 +717,7 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function f(n){var s=1;for(var i=0;i<n;i++)s+=i;return s;}f(4);",
         "function f(k){let n=0;switch(k){case 1:let x=k+2;n=x;default:n+=k;}return n;}f(1);",
         "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
         "function f(xs){let s=0;for(let {x:a,y:b} of xs){s+=a+b;}return s;}f([{x:1,y:2}]);",
