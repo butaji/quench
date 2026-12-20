@@ -222,9 +222,10 @@
     s))
 
 (define (sv-list e i env st)
-  (let ((out (table)))
+  (let ((out (table)) (k 1))
     (while (<= i (len e))
-      (push out (sv (get e i) env st))
+      (put! out k (sv (get e i) env st))
+      (set! k (+ k 1))
       (set! i (+ i 1)))
     out))
 
@@ -237,6 +238,7 @@
           ((= t "LET") (sv (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
           ((= t "DO") (sv (get e (len e)) (sv-parts e env st) st))
           ((or (= t "SET") (= t "WHILE")) (sv-env e env st) nil)
+          ((= t "CELL") (sv-cell e env st))
           ((= t "CALL") (sv (get (get e 2) F-BODY) (bind-static (get e 2) e env st) st))
           (else (sv-op e t env st)))))
 
@@ -248,6 +250,18 @@
         ((= t "AND") (and (sv (get e 2) env st) (sv (get e 3) env st)))
         ((= t "OR") (or (sv (get e 2) env st) (sv (get e 3) env st)))
         (else (fail (.. "mix: not a static node: " t)))))
+
+(define (sv-cell e env st)
+  (let ((c (sx (get e 3) env st)) (mut (sv (get e 6) env st)))
+    (if (and (not mut) (get NUMBER-KINDS (kind c)))
+        (sv (get e 4) (assoc env (get e 2) (list "cell" c)) st)
+        (let ((v (fresh-named st mut (sv (get e 5) env st))))
+          (code-add! (get st "lets") (code v c))
+          (sv (get e 4) (assoc env (get e 2) (list "cell" v)) st)))))
+
+(define (flush-lets prev cur body st)
+  (put! st "lets" prev)
+  (if (> (len cur) 0) (code2 "let" cur body) body))
 
 ; The environment after static node e runs for its effect: a set! rebinds its variable for the
 ; nodes after it, in its do, its loop's next test and its branch's enclosing sequence.
@@ -302,7 +316,11 @@
     (cond ((= t "DV") (get env (get e 2)))
           ((= t "IFS") (if (sv (get e 2) env st) (sx (get e 3) env st) (sx (get e 4) env st)))
           ((= t "IFD") (sd-if e env st))
-          ((= t "LETS") (sx (get e 4) (assoc env (get e 2) (sv (get e 3) env st)) st))
+          ((= t "LETS")
+           (let ((prev (get st "lets")) (cur (code-table)))
+             (put! st "lets" cur)
+             (let ((v (sv (get e 3) env st)))
+               (flush-lets prev cur (sx (get e 4) (assoc env (get e 2) v) st) st))))
           ((= t "LETD") (sd-let e env st))
           ((= t "DOD") (sd-do e env st))
           ((= t "SETD") (code2 "set!" (get env (get e 2)) (sx (get e 3) env st)))
@@ -503,13 +521,14 @@
 (define (static-of-key v) (if (= v NIL-KEY) nil v))
 
 (define (sd-memo e env st)
-  (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1))
+  (let ((f (get e 2)) (key (table)) (args (code-table)) (i 1) (prev (get st "lets")) (cur (code-table)))
+    (put! st "lets" cur)
     (while (<= i (len (get f F-SLOTS)))
       (if (get (get f F-DYN) i)
           (code-add! args (sx (get e (+ i 2)) env st))
           (push key (static-key (sv (get e (+ i 2)) env st))))
       (set! i (+ i 1)))
-    (lead (memo-name (get f F-NAME) key st) args)))
+    (flush-lets prev cur (lead (memo-name (get f F-NAME) key st) args) st)))
 
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 
@@ -574,10 +593,12 @@
     (put! st "wd" 0)
     (put! st "facts" (table))
     (put! st "names" (code-open "names"))
-    (let ((body (sx (get f F-BODY) env st)) (names (get st "names")))
-      (if (> (len names) 1)
-          (code3 "define" (prepend name params) body names)
-          (code2 "define" (prepend name params) body)))))
+    (put! st "lets" (code-table))
+    (let ((raw (sx (get f F-BODY) env st)) (names (get st "names")) (lets (get st "lets")))
+      (let ((body (if (> (len lets) 0) (code2 "let" lets raw) raw)))
+        (if (> (len names) 1)
+            (code3 "define" (prepend name params) body names)
+            (code2 "define" (prepend name params) body))))))
 
 ; Residual variable v, made before its name was known, named for messages: "x%7" for a variable
 ; the source calls x. The definition's fourth item (names v x%7 ...) renames its variables as
