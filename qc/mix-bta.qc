@@ -900,11 +900,12 @@
           ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
           (else r))))
 
-; A root is dynamic program text when it is an intrinsic run-time source of program text: the eval
-; argument (es-arg) or the parse of a run-time source (js-parse). The cause graph already follows a
-; dynamic variable back to its root, so every violation downstream of such text has such a root.
+; Only direct eval consumes its argument as program text. Reading an ordinary
+; argument (including a property key) must not exempt its downstream uses.
 (define (bt-text-root? r)
-  (and (= (get r 1) "intrinsic") (or (= (get r 3) "es-arg") (= (get r 3) "js-parse"))))
+  (and (= (get r 1) "intrinsic")
+       (or (= (get r 3) "js-parse")
+           (and (= (get r 3) "es-arg") (= (get r 4) "ji-direct-eval")))))
 
 ; One line per violation: its root's function, reason, term and class: "text" (dynamic program
 ; text, legitimately dynamic) or "static" (the law counts these: they must reach 0).
