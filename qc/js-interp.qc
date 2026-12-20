@@ -150,6 +150,8 @@
 (define (ic-body body env)
   (with-return (fn (ret) (ji-hoist-finish body env ret "function"))))
 (define (ic-mut? name env) #t)
+(define JI-HOME "%js-home")
+(define JI-BLOCK "%js-blk")
 (define JI-THIS "%js-this")
 (define JI-GEN "%js-gen")
 (define JI-ASYNC-GEN "%js-async-gen")
@@ -430,7 +432,7 @@
 ; as closures. A block without declarations needs no environment.
 (define (ji-enter-lex layout env block)
   (if layout
-      (ji-bind-layout layout (if block (list "%js-blk" nil env) env) #t)
+      (ji-bind-layout layout (if block (list JI-BLOCK nil env) env) #t)
       env))
 
 (define (ji-hoist-lex stmts i env)
@@ -1555,7 +1557,7 @@
       (if tc (ji-publish-b33 tc env name (cell-get (ic-lookup env name)))))))
 
 (define (ji-local-boundary? k)
-  (or (= k JI-THIS) (= k JI-PARAMS) (= k "%js-blk")))
+  (or (= k JI-THIS) (= k JI-PARAMS) (= k JI-BLOCK)))
 
 ; Presence is a fact about scope, independent of the cell in a matching entry.
 (define (ji-has-local? env name)
@@ -2357,7 +2359,7 @@
   (let ((sc (ic-lookup env JI-SUPER-DONE)))
     (if (and sc (not (cell-get sc)))
         (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor")))
-  (let ((hc (ic-lookup env "%js-home")))
+  (let ((hc (ic-lookup env JI-HOME)))
     (if hc
         (es-get-proto (cell-get hc))
         (let ((tc (ic-lookup env JI-THIS)))
@@ -2786,7 +2788,7 @@
 (define (ji-eval-parse v is-strict env)
   (let ((inf (ic-lookup env JI-IN-FIELD))
         (in-derived (ji-eval-has-ctx? env JI-SUPER-DONE 0))
-        (in-home (ji-eval-has-ctx? env "%js-home" 1))
+        (in-home (ji-eval-has-ctx? env JI-HOME 1))
         (in-nt (not (not (ic-lookup env JI-NEW-TARGET))))
         (pc (ic-lookup env JI-PRIV-MAP)))
     (let ((in-field (and inf (cell-get inf)))
@@ -2831,7 +2833,7 @@
     (cond ((= (get callee 1) "Super")
            (let ((sc (ic-lookup env JI-SUPER-DONE)) (tc (ic-lookup env JI-THIS)))
              (let ((this-val (if tc (cell-get tc) ES-UNDEF)))
-               (let ((parent-ctor (let ((hc (ic-lookup env "%js-home")))
+               (let ((parent-ctor (let ((hc (ic-lookup env JI-HOME)))
                                     (es-get-proto (if hc (es-obj-get (cell-get hc) "constructor") (es-obj-get (es-get-proto this-val) "constructor")))))
                      (a (ji-args args 1 (es-arr-new) env)))
                  (if (or (not (es-fn? parent-ctor)) (rawequal (rawget parent-ctor ES-IS-CTOR) #f))
@@ -3101,10 +3103,10 @@
 ; change the prefix. Leave the outer scope unknown in that case.
 (define (ji-function-levels layout outer async)
   (if (and outer (not (get layout 6)))
-      (let ((base (if (get layout 7) (ji-push-level outer "%js-strict") outer))
-            (receiver (ji-push-level base "%js-this"))
-            (call (if async receiver (ji-push-level receiver "%js-new-target"))))
-        (ji-push-level (ji-push-level (ji-push-level call "%js-tco-ok") "%js-params") "arguments"))))
+      (let ((base (if (get layout 7) (ji-push-level outer JI-STRICT) outer))
+            (receiver (ji-push-level base JI-THIS))
+            (call (if async receiver (ji-push-level receiver JI-NEW-TARGET))))
+        (ji-push-level (ji-push-level (ji-push-level call JI-TCO-OK) JI-PARAMS) "arguments"))))
 
 (define (ji-lex-levels layout levels)
   (if (not layout) levels
@@ -3125,8 +3127,8 @@
                        ((get levels 3) (assoc (list tag a) "global" (get levels 3)))
                        (else e))))
               ((= tag "PrivStr") (ji-address-private (list tag a) a levels))
-              ((and (= tag "This") (get (get levels 2) "%js-this"))
-               (list "ThisSlot" (- (get levels 1) (get (get levels 2) "%js-this"))))
+              ((and (= tag "This") (get (get levels 2) JI-THIS))
+               (list "ThisSlot" (- (get levels 1) (get (get levels 2) JI-THIS))))
               ; Carry only the lexical layout across an arrow boundary.
               ; Its own activation decides how far to shift outer slots.
               ((and (= tag "Arrow") (> (get levels 1) 0))
@@ -3185,7 +3187,7 @@
 
 (define (ji-address-scope body levels block)
   (let ((layout (ji-lex-names-stmts body 1 nil block))
-        (base (if (and block layout) (ji-push-level levels "%js-blk") levels)))
+        (base (if (and block layout) (ji-push-level levels JI-BLOCK) levels)))
     (ji-address-stmts body 1 (ji-lex-levels layout base) (list))))
 
 (define (ji-address-stmts body i levels out)
@@ -3223,7 +3225,7 @@
            ; The discriminant runs outside the shared case environment.
            ; Even the first case test can see later declarations in their TDZ.
            (let ((cases (get s 3)) (layout (ji-hoist-cases-lex cases 1 nil #t))
-                 (inner (if layout (ji-lex-levels layout (ji-push-level levels "%js-blk")) levels))
+                 (inner (if layout (ji-lex-levels layout (ji-push-level levels JI-BLOCK)) levels))
                  (clauses (ji-address-cases cases 1 inner (list))))
              (if clauses
                  (let ((node (list tag (ji-address-expr a levels) clauses)))
@@ -3949,8 +3951,8 @@
   (if (<= i (len members))
       (let ((m (get members i)))
         (let ((mkind (get m 2)) (val-node (get m 4)) (is-static (= (get m 5) 1)) (key-kind (get m 6)))
-          (let ((hc (cell ctor "%js-home" #t)))
-            (let ((menv (list "%js-home" hc env)))
+          (let ((hc (cell ctor JI-HOME #t)))
+            (let ((menv (list JI-HOME hc env)))
               (cond ((= mkind "static-block")
                      (let ((tc (cell ctor JI-THIS #t)))
                        (ic-body val-node (ji-local-vars val-node (list JI-PARAMS nil (list JI-THIS tc menv))))))
@@ -3982,7 +3984,7 @@
 (define (ji-address-class cls)
   (let ((base (list 1 (ji-private-levels (get cls 6) 1 (list)) nil #t))
         (outer (if (get cls 2) (ji-push-level base (get cls 2)) base)))
-    (ji-address-members (get cls 5) 1 outer (ji-push-level outer "%js-home") (list))))
+    (ji-address-members (get cls 5) 1 outer (ji-push-level outer JI-HOME) (list))))
 
 ; Methods and static fields have a home-object frame. Instance field
 ; initializers have the receiver and field marker directly above outer.
@@ -3994,7 +3996,7 @@
                       ((= kind "field")
                        (let ((scope (if (= (get m 5) 1) home outer)))
                          (list (get m 1) kind (get m 3)
-                               (ji-address-expr value (ji-push-level (ji-push-level scope "%js-this") "%js-field"))
+                               (ji-address-expr value (ji-push-level (ji-push-level scope JI-THIS) "%js-field"))
                                (get m 5) (get m 6))))
                       ((and (= (get value 1) "FuncExpr") (not (get value 2)))
                        (let ((method (list "FuncExpr" nil (get value 3) (get value 4) (get value 5) (get value 6))))
@@ -4034,8 +4036,8 @@
                                   (let ((tc (cell this-val JI-THIS #t)) (ac (cell (if needs-args (es-arguments-object args nil) nil) "arguments" #t))
                                         (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)) (sdc (cell #f JI-SUPER-DONE #t))
                                         (ifc (cell (if is-derived (fn (tv) (ji-init-inst-fields tv members 1 ctor-cenv pmap mkeys mtoks mvals)) nil) JI-INIT-FIELDS #t))
-                                        (hc (cell (es-obj-get (cell-get cc) "prototype") "%js-home" #t)))
-                                    (let ((base-cenv (list "%js-home" hc (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (ji-arguments-env layout ac (list JI-THIS tc ctor-cenv)))))))
+                                        (hc (cell (es-obj-get (cell-get cc) "prototype") JI-HOME #t)))
+                                    (let ((base-cenv (list JI-HOME hc (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (ji-arguments-env layout ac (list JI-THIS tc ctor-cenv)))))))
                                       (let ((env2 (ji-call-params args layout (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv) nil #t)))
                                         (let ((rv (ic-body cbody env2)))
                                           (if (and super-expr (not (es-undef? rv)) (not (es-object-or-fn? rv)))
@@ -4077,8 +4079,8 @@
               (es-throw-type-error "Classes may not have a static property named 'prototype'"))
           (rawset mkeys i key)
           (let ((target (if is-static ctor proto)) (is-priv (ji-priv-key? key-kind))
-                (hc (cell (if is-static ctor proto) "%js-home" #t)))
-            (let ((menv (list "%js-home" hc env)))
+                (hc (cell (if is-static ctor proto) JI-HOME #t)))
+            (let ((menv (list JI-HOME hc env)))
               (cond ((or (= mkind "method") (= mkind "get") (= mkind "set"))
                      (let ((mv (ji-expr val-node menv)))
                        (if (and (es-tbl? mv) (not (= (get val-node 5) 1)))
@@ -4112,8 +4114,8 @@
               ; Only method definitions create a home object. Ordinary
               ; values and arrows retain the surrounding method's super.
               (let ((val (if (or (= pkind "method") (= pkind "get") (= pkind "set"))
-                             (let ((hc (cell o "%js-home" #t)))
-                               (ji-expr (get p 3) (list "%js-home" hc env)))
+                             (let ((hc (cell o JI-HOME #t)))
+                               (ji-expr (get p 3) (list JI-HOME hc env)))
                              (ji-expr (get p 3) env))))
                 (if (and (es-tbl? val) (or (= pkind "get") (= pkind "set") (and (= pkind "method") (not (= (get (get p 3) 5) 1)))))
                     (do (rawset val ES-IS-CTOR #f) (rawset val "prototype" nil)
