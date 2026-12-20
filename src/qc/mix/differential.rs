@@ -124,9 +124,20 @@ fn seed_reproduces_itself() {
     let (spec, qc_interp) = (sources(SPEC).unwrap(), sources(project::QC_INTERP.source).unwrap());
     // Cogen is the cached artifact of mix's sources (`project::cogen`), which the seed must make again.
     let cogen_cached = project::cogen().unwrap().blocks;
-    load_generated(&mut vm, g, &sources(&MIX.concat()).unwrap(), "mix");
+    let mix = sources(&MIX.concat()).unwrap();
+    load_generated(&mut vm, g, &mix, "mix");
     load_generated(&mut vm, g, &source(PRELUDE).unwrap(), "mix-prelude");
     let ann_spec = pinned(&mut vm, |vm, r| project::annotate(vm, r, &spec, "specialize", &[false, true, true]));
+    // The cogen the seed-compiled mix generates: cached by the seed's and mix's content, so it is
+    // made again only when either changes.
+    let spec_fn = vm.get_global("specialize");
+    let seed_cogen = boot::cached_text("seed-cogen", &format!("{}\n{mix}", std::fs::read_to_string(SEED_PATH).unwrap()), || {
+        let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+        let residual = text(&mut vm, cogen);
+        Ok(format!("{}{residual}", statics(&residual, &[&spec])))
+    })
+    .unwrap();
+    assert!(seed_cogen == cogen_cached, "the seed-compiled mix generates cogen");
     let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
     load_generated(&mut vm, g, &qc_interp, "qc-interp");
     let ann_int = pinned(&mut vm, |vm, r| project::annotate(vm, r, &qc_interp, "qi-run", &[false]));
