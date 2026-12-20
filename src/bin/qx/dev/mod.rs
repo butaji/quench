@@ -10,6 +10,7 @@ pub mod generate;
 pub mod js;
 pub mod kernel;
 pub mod laws;
+pub mod luatree;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod opcost;

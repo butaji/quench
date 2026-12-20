@@ -111,13 +111,8 @@ pub fn show(v: &Value) -> String {
         Value::Pair(_) => {
             let mut parts = Vec::new();
             let mut rest = v;
-            while let Value::Pair(p) = rest {
-                parts.push(show(&p.0));
-                rest = &p.1;
-            }
-            if !matches!(rest, Value::Nil) {
-                parts.push(format!(". {}", show(rest)));
-            }
+            while let Value::Pair(p) = rest { parts.push(show(&p.0)); rest = &p.1; }
+            if !matches!(rest, Value::Nil) { parts.push(format!(". {}", show(rest))); }
             format!("({})", parts.join(" "))
         }
         Value::Block(b) => format!("#<block {}>", b.borrow().len()),

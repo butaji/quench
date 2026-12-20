@@ -50,6 +50,8 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(&a[0], &a[1]))))),
     ("%kind", 1, |a| Ok(Value::Sym(super::intern(kind(&a[0]))))),
     ("%symcat", 2, |a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(&a[0])?, sym(&a[1])?))))),
+    ("%symbytes", 1, |a| Ok(Value::Sym(super::intern(&bytes_text(&a[0])?)))),
+    ("%symbyte", 2, |a| Ok(Value::Int(sym(&a[0])?.as_bytes().get(usize::try_from(int(&a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b))))),
     ("%car", 1, |a| Ok(pair(&a[0])?.0.clone())),
     ("%cdr", 1, |a| Ok(pair(&a[0])?.1.clone())),
     ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone()))))),
@@ -112,6 +114,14 @@ fn slot<'a>(p: &'a Value, i: &Value) -> Result<(&'a RefCell<Vec<Value>>, usize),
     let cells = block(p)?;
     let at = usize::try_from(int(i)?).ok().filter(|&k| k < cells.borrow().len()).ok_or("block index out of range")?;
     Ok((cells, at))
+}
+
+/// The text of a list of byte codes (a Lua string's bytes as KQ ints).
+fn bytes_text(v: &Value) -> Result<String, String> {
+    let mut text = Vec::new();
+    let mut rest = v;
+    while let Value::Pair(p) = rest { text.push(u8::try_from(int(&p.0)?).map_err(|_| "symbol byte out of range")?); rest = &p.1; }
+    String::from_utf8(text).map_err(|_| "symbol bytes are not UTF-8".into())
 }
 
 fn sym(v: &Value) -> Result<&str, String> {

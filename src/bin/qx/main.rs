@@ -23,7 +23,7 @@
 
 mod dev;
 
-use dev::{cost, diff, generate, js, kernel, laws, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, kernel, laws, luatree, prim, prof, quench, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -57,6 +57,7 @@ fn main() {
         "js" => js::command(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
         "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
+        "luatree" => luatree::command(rest),
         "rss" => rss::command(rest),
         #[cfg(feature = "lint")]
         "lint" => lint::command(rest),
