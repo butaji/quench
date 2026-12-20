@@ -895,6 +895,14 @@
 ; The specialization entry: a script, never a module, so the module machinery (ji-mod-*) is not in
 ; the binding-time analysis of its residual, where its writes into tables would make the script's own
 ; AST and environment dynamic. A script with module syntax is a syntax error here.
+(define (ji-check-script-lex ln)
+  (if ln
+      (do (js-tick)
+          (let ((sv (rawget (es-global) "[[JiVars]]")))
+            (if (and (es-tbl? sv) (rawget sv (get ln 1)))
+                (es-throw-syntax-error (.. "Identifier '" (get ln 1) "' has already been declared"))
+                (ji-check-script-lex (get ln 3)))))))
+
 (define (ji-run-program script)
   (let ((stmts (get script 2)))
     (if (ji-has-module? stmts 1)
@@ -902,6 +910,7 @@
         ;; A script's `this` is no binding: a reference that finds none reads the global object.
         ;; No return escape: a script has no return statement (the parser rejects one).
         (let ((base-env (list JI-MUTS nil nil)))
+          (ji-check-script-lex (ji-lex-names-stmts stmts 1 nil))
           (let ((env0 (if (ji-has-use-strict? stmts 1)
                           (list JI-STRICT #t base-env)
                           base-env)))
@@ -940,7 +949,8 @@
                                      (let ((cr (rawget cache cur-path))) (if (es-tbl? cr) (rawset cr "env" e2))))
                                  (ji-mod-populate-star ns mod-box cur-path cache)
                                  e2)))
-                           (ji-hoist-lex stmts 1 env0))))
+                           (do (ji-check-script-lex (ji-lex-names-stmts stmts 1 nil))
+                               (ji-hoist-lex stmts 1 env0)))))
               (ji-hoist stmts 1 env nil #f))))))))
 
 ; ---- hoisting ----
@@ -1092,7 +1102,7 @@
       (let ((tag (get s 1)))
         (cond ((and (= tag "FuncDecl") in-blk (not (= (get s 5) 1)) (not (= (get s 6) 1)))
                (let ((name (get s 2)))
-                 (if (and name (not (ic-has? lex name)))
+                 (if (and name (not (ic-has? lex name)) (not (and is-fn (= name "arguments"))))
                      (let ((cur-env (get st 1)))
                        (if (ji-is-global-scope cur-env is-fn)
                            (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
@@ -1360,15 +1370,27 @@
                           (ji-dispose-all items (- i 1) #t (es-err-wrap se)))
                         (ji-dispose-all items (- i 1) #t derr)))))))))
 
+(define (ji-hoist-blk-fns stmts i env)
+  (if (> i (len stmts)) env
+      (let ((s (get stmts i)))
+        (do (js-tick)
+            (if (and (= (get s 1) "FuncDecl") (get s 2))
+                (let ((fc (cell ES-UNDEF (get s 2) #t)))
+                  (let ((env2 (list (get s 2) fc env)))
+                    (cell-set! fc (ji-make-func s env2))
+                    (ji-hoist-blk-fns stmts (+ i 1) env2)))
+                (ji-hoist-blk-fns stmts (+ i 1) env))))))
+
 (define (ji-stmts stmts i env ret brk cont last is-top)
-  (if (and (= i 1) (ji-has-using? stmts 1))
-      (let ((items (es-arr-new)))
-        (let ((dc (cell items JI-DISPOSE #t)))
-          (let ((denv (list JI-DISPOSE dc env)))
-            (let-values ((ok res) (pcall (fn () (ji-stmts-inner stmts 1 denv ret brk cont last is-top))))
-              (ji-dispose-all items (- (es-arr-len items) 1) (not ok) res)
-              res))))
-      (ji-stmts-inner stmts i env ret brk cont last is-top)))
+  (let ((benv (if (and (= i 1) (not is-top)) (ji-hoist-blk-fns stmts 1 env) env)))
+    (if (and (= i 1) (ji-has-using? stmts 1))
+        (let ((items (es-arr-new)))
+          (let ((dc (cell items JI-DISPOSE #t)))
+            (let ((denv (list JI-DISPOSE dc benv)))
+              (let-values ((ok res) (pcall (fn () (ji-stmts-inner stmts 1 denv ret brk cont last is-top))))
+                (ji-dispose-all items (- (es-arr-len items) 1) (not ok) res)
+                res))))
+        (ji-stmts-inner stmts i benv ret brk cont last is-top))))
 
 (define (ji-init-b33-fn s env fc env2)
   (let ((name (get s 2)) (bc (ic-lookup env JI-B33)))
