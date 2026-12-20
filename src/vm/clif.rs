@@ -417,6 +417,12 @@ pub fn install(sources: &[Vec<u8>]) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Stops marking functions for background region compilation while keeping the
+/// installed handlers. Call before creating the VMs that should run without tier-up.
+pub fn disable_tiers() {
+    TIERED.store(false, Ordering::Relaxed);
+}
+
 /// Marks a function's entry cell and each loop header (a jump's target at or before the jump) with a
 /// tier-up stub, at translation: the cell's handler word moves to the side table and the stub's
 /// goes in its place. Runs once the handlers are installed; nothing is compiled until the function

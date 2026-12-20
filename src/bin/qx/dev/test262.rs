@@ -1104,7 +1104,10 @@ fn run_one(
 pub fn command(args: &[String]) -> Result<(), String> {
     let opts = parse_opts(args)?;
     #[cfg(feature = "clif")]
-    ql::vm::clif::install(&ql::qc::algebra::handler_sources())?;
+    {
+        ql::vm::clif::install(&ql::qc::algebra::handler_sources())?;
+        ql::vm::clif::disable_tiers();
+    }
     let t0 = Instant::now();
     let test_dir = opts.root.join("test");
     let harness_dir = opts.root.join("harness");
