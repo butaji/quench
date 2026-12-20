@@ -369,6 +369,12 @@ const JS_CLASS: &[(&str, &str)] = &[
 ];
 
 const JS_FEATURES: &[(&str, &str)] = &[
+    ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
+    ("let x = 9; for (let x in {a: 1}) {} x;", "9"),
+    ("let x = 9; let s = 0; for (const [x] of [[1], [2]]) { try { x = 3; } catch (e) { s += x; } } s + x;", "12"),
+    ("let n = 0; switch (1) { case 1: const [a] = [7]; case 2: try { a = 9; } catch (e) { n = a; } } n;", "7"),
+    ("let n; switch (1) { case 1: n = f(); break; case 2: function f(){return g();} function g(){return 8;} } n;", "8"),
+    ("let eq; { let before = fn; function fn() {} eq = before === fn; } eq;", "true"),
     ("let x, y; [, x, , y] = [1, 2, 3, 4]; x + y;", "6"),
     (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
     (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),

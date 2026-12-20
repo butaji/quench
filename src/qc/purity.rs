@@ -11,7 +11,7 @@ type Counts = [usize; MUTATING.len()];
 const LIMITS: &[(&str, Counts)] = &[
     ("qc/interp-core.qc", [0, 0, 0, 1, 0, 1]),
     ("qc/js-compile.qc", [1, 0, 3, 0, 0, 0]),
-    ("qc/js-interp.qc", [2, 8, 0, 49, 0, 0]),
+    ("qc/js-interp.qc", [0, 7, 0, 45, 0, 0]),
     ("qc/js-scope.qc", [4, 0, 12, 0, 0, 0]),
     ("qc/lua-interp.qc", [0, 3, 3, 1, 0, 1]),
     ("qc/mix-bta.qc", [109, 50, 62, 0, 0, 0]),
