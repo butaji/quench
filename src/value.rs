@@ -108,15 +108,6 @@ impl Value {
     pub const fn as_int(self) -> i64 {
         ((self.0 << (64 - PAYLOAD_BITS)) as i64) >> (64 - PAYLOAD_BITS)
     }
-    /// `a + b` (`sub`: `a - b`) of two unboxed integers, when the result is unboxed too. The
-    /// payloads are added in the top 48 bits of the word, where the machine's signed overflow is
-    /// exactly the 48-bit overflow: a shift each, an add, a branch, a shift back and the tag.
-    #[inline(always)]
-    pub const fn add_ints(a: Value, b: Value, sub: bool) -> Option<Value> {
-        let (x, y) = ((a.0 << (64 - PAYLOAD_BITS)) as i64, (b.0 << (64 - PAYLOAD_BITS)) as i64);
-        let (s, o) = if sub { x.overflowing_sub(y) } else { x.overflowing_add(y) };
-        if o { None } else { Some(Value(((s >> (64 - PAYLOAD_BITS)) as u64) | (TAG_INT << PAYLOAD_BITS))) }
-    }
     /// Both operands unboxed integers: TAG_INT is all ones, so the AND of two tags is TAG_INT
     /// exactly when both are.
     #[inline(always)]

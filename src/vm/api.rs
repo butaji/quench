@@ -2,7 +2,7 @@
 //! by themselves: a collection runs only inside `call` (and the calls natives make), so a value held
 //! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
-use super::arith::{self, N, Order};
+use super::arith::{self, N};
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
@@ -247,18 +247,6 @@ impl Vm {
     }
     pub fn raw_equal(a: Value, b: Value) -> bool {
         super::prim::raw_eq(a, b)
-    }
-    pub fn arith_value(&mut self, op: arith::Arith, a: Value, b: Value) -> Result<Value, Value> {
-        self.arith_typed(op, a, b).map_err(|()| self.err)
-    }
-    pub fn equal_value(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.equal_typed(a, b).map_err(|()| self.err)
-    }
-    pub fn less_than(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order_typed(Order::Lt, a, b).map_err(|()| self.err)
-    }
-    pub fn less_equal(&mut self, a: Value, b: Value) -> Result<bool, Value> {
-        self.order_typed(Order::Le, a, b).map_err(|()| self.err)
     }
     pub fn concat_values(&mut self, vs: &[Value]) -> Result<Value, Value> {
         self.concat(vs).map_err(|()| self.err)

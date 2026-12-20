@@ -11,7 +11,6 @@
 (define JS-MAX-PROTO-DEPTH 100)
 (define JS-U32-MOD 4294967296)
 (define JS-I32-SIGN 2147483648)
-(define JS-SHIFT-MASK 31)
 (define JS-BYTE-MASK 255)
 (define JS-NAN (/ 0.0 0.0))
 (define JS-INF (/ 1.0 0.0))

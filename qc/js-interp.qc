@@ -3353,6 +3353,11 @@
                  (rawset fo "benv" (rawget tf "benv"))
                  (ji-gen-forof-unwind fo err st body is-async)))))))
 
+(define (ji-assign-loop-var left val env)
+  (let ((env2 (ji-loop-var-env left env)))
+    (ji-init-loop-var left val env2)
+    env2))
+
 (define (ji-gen-step-forof st body is-async)
   (let ((fo (rawget st "forof")))
     (js-tick)

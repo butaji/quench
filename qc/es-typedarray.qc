@@ -21,7 +21,6 @@
 (define (es-ta-is-sab? o) (and (es-obj? o) (rawequal (rawget o "[[SharedArrayBufferData]]") #t)))
 (define (es-ta-is-any-ab? o) (or (es-ta-is-ab? o) (es-ta-is-sab? o)))
 (define (es-ta-is-dv? o) (and (es-obj? o) (rawequal (rawget o "[[DataView]]") #t)))
-(define (es-ta-is-ta? o) (and (es-obj? o) (not (es-nil? (rawget o "[[TypedArrayName]]")))))
 (define (es-ta-is-immutable? ab) (and (es-obj? ab) (rawequal (rawget ab "[[Immutable]]") #t)))
 (define (es-ta-is-resizable? ab) (and (es-obj? ab) (not (es-nil? (rawget ab "[[MaxByteLength]]")))))
 (define (es-ta-is-bigint-name? name) (or (= name "BigInt64Array") (= name "BigUint64Array")))
@@ -173,17 +172,17 @@
     (if (> off bl) 0 (es-idiv (- bl off) (rawget o "[[BytesPerElement]]")))))
 
 (define (es-ta-get-len o)
-  (if (or (not (es-ta-is-ta? o)) (es-ta-is-oob? o)) 0
+  (if (or (not (es-ta-obj? o)) (es-ta-is-oob? o)) 0
       (if (rawequal (rawget o "[[AutoLength]]") #t) (es-ta-auto-len o)
           (let ((l (rawget o "[[ArrayLength]]"))) (if (es-nil? l) 0 l)))))
 
 (define (es-ta-get-byte-len o)
-  (if (or (not (es-ta-is-ta? o)) (es-ta-is-oob? o)) 0
+  (if (or (not (es-ta-obj? o)) (es-ta-is-oob? o)) 0
       (if (rawequal (rawget o "[[AutoLength]]") #t) (* (es-ta-auto-len o) (rawget o "[[BytesPerElement]]"))
           (let ((l (rawget o "[[ByteLength]]"))) (if (es-nil? l) 0 l)))))
 
 (define (es-ta-get-byte-off o)
-  (if (or (not (es-ta-is-ta? o)) (es-ta-is-oob? o)) 0
+  (if (or (not (es-ta-obj? o)) (es-ta-is-oob? o)) 0
       (let ((l (rawget o "[[ByteOffset]]"))) (if (es-nil? l) 0 l))))
 
 (define (es-ta-sync-from-buf ta)
@@ -297,7 +296,7 @@
 ; ---- Lazy TypedArray <-> ArrayBuffer byte sync ----
 
 (define (es-ta-flush-ta ta ab)
-  (if (and (es-obj? ta) (es-ta-is-ta? ta))
+  (if (and (es-obj? ta) (es-ta-obj? ta))
       (let ((name (rawget ta "[[TypedArrayName]]")) (bpe (rawget ta "[[BytesPerElement]]"))
             (off (rawget ta "[[ByteOffset]]")) (len (es-ta-get-len ta)) (bytes (es-ta-get-bytes ab)))
         (if (<= (* len bpe) 4096)
@@ -406,7 +405,7 @@
       (es-ta-sync-from-buf src)
       (let ((v (es-ta-get-elem src (+ st j))))
         (es-ta-sync-from-buf dst)
-        (rawset dst (es-num-to-str j) (es-ta-to-elem oname v))
+        (es-ta-write-raw dst oname j (es-ta-to-elem oname v))
         (rawset (rawget dst "[[ViewedArrayBuffer]]") "[[LastTA]]" dst))
       (loop (+ j 1)))))
 
@@ -576,7 +575,7 @@
         (let ((pos (es-dv-bounds-check this get-idx elem-size)) (ab (rawget this "[[ViewedArrayBuffer]]")))
           (writer (es-ta-get-bytes ab) pos val le)
           (let ((ta (rawget ab "[[LastTA]]")))
-            (if (and (es-obj? ta) (es-ta-is-ta? ta) (not (es-ta-is-oob? ta)))
+            (if (and (es-obj? ta) (es-ta-obj? ta) (not (es-ta-is-oob? ta)))
                 (let ((n (es-ta-get-len ta)))
                   (if (<= n 512) (do (rawset ab "[[LastTA]]" nil)
                                      (es-ta-load-from-buf ta ab (rawget ta "[[TypedArrayName]]") (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
@@ -601,7 +600,7 @@
   (if (es-ta-is-bigint-name? name) (es-bigint-new raw) raw))
 
 (define (es-atomics-validate-ta ta waitable req-mut)
-  (es-ta-require (es-ta-is-ta? ta) "Argument must be a TypedArray")
+  (es-ta-require (es-ta-obj? ta) "Argument must be a TypedArray")
   (let ((name (rawget ta "[[TypedArrayName]]")) (buf (rawget ta "[[ViewedArrayBuffer]]")))
     (es-ta-require (es-ta-is-int-name? name) "TypedArray must be an integer TypedArray")
     (es-ta-require (or (not waitable) (es-ta-is-waitable-name? name)) "TypedArray must be Int32Array or BigInt64Array")
@@ -668,8 +667,7 @@
     (let ((def (rawget ES-R name)))
       (let ((ctor (es-species-ctor ta def)))
         (if (rawequal ctor def)
-            (let ((bl (* len bpe)))
-              (es-ta-new-instance (rawget def "prototype") name bpe (es-ta-make-buf ab-proto "[[ArrayBufferData]]" bl nil) 0 bl len))
+            (es-ta-make-copy-ta ta len)
             (let ((inst (es-new ctor (es-args-1 len))))
               (es-ta-require-ta inst "Species constructor did not return a TypedArray")
               (es-ta-check-not-detached inst)
@@ -719,7 +717,7 @@
                                          (rawset o "[[ViewedArrayBuffer]]" a0) (rawset o "[[ByteOffset]]" off) (rawset o "[[ByteLength]]" bl)
                                          (rawset o "[[ArrayLength]]" n) (rawset o "[[AutoLength]]" (and auto (es-ta-is-resizable? a0)))
                                          (if (<= n 512) (es-ta-load-from-buf o a0 name bpe off 0 n)) (rawset a0 "[[LastTA]]" o))))))))
-                            ((es-ta-is-ta? a0)
+                            ((es-ta-obj? a0)
                              (es-apply-nt-proto o proto) (es-ta-check-not-detached a0)
                              (es-ta-init-from-src o ab-proto name bpe a0 (es-ta-get-len a0)))
                             ((es-object-or-fn? a0)
@@ -745,7 +743,7 @@
 (define ES-U8-B64URL "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 (define (es-u8-require-this this)
-  (es-ta-require (and (es-ta-is-ta? this) (= (rawget this "[[TypedArrayName]]") "Uint8Array"))
+  (es-ta-require (and (es-ta-obj? this) (= (rawget this "[[TypedArrayName]]") "Uint8Array"))
                  "Method requires a Uint8Array receiver"))
 
 (define (es-u8-require-str v)
@@ -914,7 +912,6 @@
     (es-def-method-nc u8-proto "setFromHex" (fn (this args) (es-u8-require-this this) (es-u8-run-hex this (es-arg args 0))) 1)
     (es-def-method-nc u8-proto "setFromBase64" (fn (this args) (es-u8-require-this this) (es-u8-run-b64 this (es-arg args 0) (es-arg args 1))) 1)))
 
-(define (es-ta-min a b) (if (< a b) a b))
 
 (define (es-ta-def-ta-m tp name len check-w body)
   (es-def-method-nc tp name
@@ -943,7 +940,7 @@
     (let ((len (es-ta-get-len this)))
       (cond ((= len 0) (if idx-mode -1 #f))
             (last? (let ((n (if (< (es-arg-len args) 2) (- len 1) (es-to-int-or-inf (es-arg args 1)))))
-                     (let ((k (if (>= n 0) (es-ta-min n (- len 1)) (+ len n))))
+                     (let ((k (if (>= n 0) (jp-min n (- len 1)) (+ len n))))
                        (if (< k 0) -1 (es-ta-search this (es-arg args 0) k -1 -1 eq-fn #t)))))
             (else (let ((n (if (es-undef? (es-arg args 1)) 0 (es-to-int-or-inf (es-arg args 1)))))
                     (if (and idx-mode (>= n len)) -1
@@ -990,7 +987,7 @@
                      (rawset this "[[LastTA]]" nil))
                     ((> n old-len)
                      (let ((ta (rawget this "[[LastTA]]")))
-                       (if (and (es-obj? ta) (es-ta-is-ta? ta) (rawget ta "[[AutoLength]]"))
+                       (if (and (es-obj? ta) (es-ta-obj? ta) (rawget ta "[[AutoLength]]"))
                            (let ((off (rawget ta "[[ByteOffset]]")) (bpe (rawget ta "[[BytesPerElement]]")))
                              (let ((old-n (if (> old-len off) (es-idiv (- old-len off) bpe) 0))
                                    (new-n (if (> n off) (es-idiv (- n off) bpe) 0)))
@@ -1002,7 +999,7 @@
         (rawset ab-ctor ES-DEFER-NT-PROTO #t)
         (es-def-species ab-ctor)
         (es-def-method-nc ab-ctor "isView"
-          (fn (this args) (let ((v (es-arg args 0))) (or (es-ta-is-ta? v) (es-ta-is-dv? v)))) 1)))
+          (fn (this args) (let ((v (es-arg args 0))) (or (es-ta-obj? v) (es-ta-is-dv? v)))) 1)))
 
     ; ---- SharedArrayBuffer ----
     (let ((sab-proto (es-obj-new-proto obj-proto)))
@@ -1103,7 +1100,7 @@
                     (es-ta-copy-checked o (rawget o "[[TypedArrayName]]") args 0 n)
                     (es-ta-copy-coerced o (rawget o "[[TypedArrayName]]") args 0 n))
                 o))) 0)
-        (es-ta-def-slot-getter ta-proto sym-tag nil (fn (this) (if (es-ta-is-ta? this) (rawget this "[[TypedArrayName]]") ES-UNDEF)))
+        (es-ta-def-slot-getter ta-proto sym-tag nil (fn (this) (if (es-ta-obj? this) (rawget this "[[TypedArrayName]]") ES-UNDEF)))
         (es-ta-def-slot-getter ta-proto "buffer" es-ta-require-ta (fn (this) (rawget this "[[ViewedArrayBuffer]]")))
         (es-ta-def-slot-getter ta-proto "byteLength" es-ta-require-ta es-ta-get-byte-len)
         (es-ta-def-slot-getter ta-proto "byteOffset" es-ta-require-ta es-ta-get-byte-off)
@@ -1123,12 +1120,12 @@
                 (let ((o (es-ta-species-create this cnt)))
                   (when (> cnt 0)
                     (es-ta-check-not-detached this)
-                    (let ((cur-en (es-ta-min en (es-ta-get-len this))) (oname (rawget o "[[TypedArrayName]]")))
+                    (let ((cur-en (jp-min en (es-ta-get-len this))) (oname (rawget o "[[TypedArrayName]]")))
                       (let ((cc (if (> cur-en st) (- cur-en st) 0)))
                         (when (> cc 0)
                           (let ((sb (rawget this "[[ViewedArrayBuffer]]")) (db (rawget o "[[ViewedArrayBuffer]]")) (bpe (rawget this "[[BytesPerElement]]")))
                             (cond ((rawequal db sb) (es-ta-copy-overlap o oname this st 0 cc))
-                                  ((and (= oname (rawget this "[[TypedArrayName]]")) (<= (* cc bpe) 4096))
+                                  ((and (es-nil? (es-ta-sab-id this)) (= oname (rawget this "[[TypedArrayName]]")) (<= (* cc bpe) 4096))
                                    (es-ta-flush-ta this sb)
                                    (es-ta-copy-bytes (es-ta-get-bytes db) (es-ta-get-bytes sb) (rawget o "[[ByteOffset]]") (+ (rawget this "[[ByteOffset]]") (* st bpe)) 0 (* cc bpe))
                                    (rawset db "[[LastTA]]" nil))
@@ -1160,7 +1157,7 @@
             (let ((src (es-arg args 0)) (target-off (if (es-undef? (es-arg args 1)) 0 (es-to-int-or-inf (es-arg args 1)))))
               (if (or (< target-off 0) (= target-off ES-INF)) (es-throw-range-error "offset is out of bounds"))
               (es-ta-check-writable this)
-              (let ((t-len (es-ta-get-len this)) (name (rawget this "[[TypedArrayName]]")) (is-src-ta (es-ta-is-ta? src)))
+              (let ((t-len (es-ta-get-len this)) (name (rawget this "[[TypedArrayName]]")) (is-src-ta (es-ta-obj? src)))
                 (es-ta-require (not (es-nullish? src)) "Cannot convert undefined or null to object")
                 (if is-src-ta (do (es-ta-check-not-detached src)
                                   (es-ta-require (= (es-ta-is-bigint-name? name) (es-ta-is-bigint-name? (rawget src "[[TypedArrayName]]"))) "Cannot mix BigInt and other TypedArrays in set")))
@@ -1176,14 +1173,14 @@
             (let ((st (es-norm-idx (es-arg args 1) len 0))
                   (en (if (es-undef? (es-arg args 2)) len (es-norm-idx (es-arg args 2) len len))))
               (es-ta-check-not-detached this)
-              (let ((real-en (es-ta-min en (es-ta-get-len this)))) (when (< st real-en) (es-ta-fill-loop this val st real-en))) this))))
+              (let ((real-en (jp-min en (es-ta-get-len this)))) (when (< st real-en) (es-ta-fill-loop this val st real-en))) this))))
         (es-ta-def-ta-m ta-proto "copyWithin" 2 #t (fn (this args)
           (let ((len (es-ta-get-len this)))
             (let ((to (es-norm-idx (es-arg args 0) len 0)) (from (es-norm-idx (es-arg args 1) len 0))
                   (fin (if (es-undef? (es-arg args 2)) len (es-norm-idx (es-arg args 2) len len))))
               (es-ta-check-not-detached this)
               (let ((cur (es-ta-get-len this)))
-                (let ((cnt (es-ta-min (es-ta-min (- fin from) (- len to)) (es-ta-min (- cur from) (- cur to)))))
+                (let ((cnt (jp-min (jp-min (- fin from) (- len to)) (jp-min (- cur from) (- cur to)))))
                   (when (> cnt 0) (es-arr-write-at this (es-arr-slice-from-obj this from (+ from cnt) (es-arr-new)) to 0 cnt)))) this))))
         (es-ta-def-scan ta-proto "forEach" #f "forEach")
         (es-ta-def-scan ta-proto "find" #f "val")

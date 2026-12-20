@@ -22,7 +22,6 @@
 (define (tuple0) (list))
 (define (tuple1 a) (list a))
 (define (tuple2 a b) (list a b))
-(define (tuple3 a b c) (list a b c))
 (define (tuple4 a b c d) (list a b c d))
 (define (code-table) (code))
 
