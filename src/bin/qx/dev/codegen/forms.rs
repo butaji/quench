@@ -98,6 +98,9 @@ impl<'f> Emit<'f> {
         if let Some(slot) = self.global_slot(name) {
             return Ok(slot);
         }
+        if let Some(row) = ql::qc::kernel_gen::ROWS.iter().position(|(n, _)| *n == name) {
+            return self.inline("GetKernel", vec![("b", t().usize(row))]);
+        }
         let (key, site) = self.field(name.as_bytes());
         self.inline("GetGlobal", vec![("b", key), ("d", site)])
     }

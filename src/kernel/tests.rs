@@ -3,7 +3,7 @@
 use crate::laws;
 use crate::qc::algebra::source;
 use crate::qc::mix::{call, data, load_source, shown};
-use crate::qc::{built, mixrt, primitives};
+use crate::qc::{built, primitives};
 use crate::vm::Vm;
 
 laws! {
@@ -16,7 +16,6 @@ const CORPUS: &str = "qc/kernel/infer-tests/";
 fn infer_vm() -> Vm {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    mixrt::register(&mut vm);
     load_source(&mut vm, &source(INFER).unwrap(), INFER).unwrap_or_else(|e| panic!("{INFER}: {e}"));
     vm
 }

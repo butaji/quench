@@ -11,7 +11,7 @@ use crate::block::{Blocks, HEAD_TEXT, Head, Ref};
 use crate::op::{BINARY, UNARY, comparison, lookup};
 use crate::qc::algebra::Reader;
 use crate::qc::mix::{call, data, list, load_source};
-use crate::qc::{mixrt, primitives};
+use crate::qc::primitives;
 use crate::root;
 use crate::value::Value;
 use crate::vm::Vm;
@@ -24,6 +24,9 @@ mod ops_sources;
 pub use ops_sources::SOURCES;
 /// The native compiler's analysis of a program (`analyze`): its printer's facts, read by `qx gen`.
 pub const ANALYSIS: &str = "qc/rust-facts.qc";
+/// The kernel's rows (`qc/kernel.qc`), printed as the table of its natives.
+pub const KERNEL_SOURCE: &str = "qc/kernel.qc";
+pub const KERNEL_OUTPUT: &str = "src/qc/kernel_gen.rs";
 /// The checked-in generated files.
 pub const OUTPUT: &str = "src/vm/ops_gen.rs";
 pub const PRIMS_OUTPUT: &str = "src/vm/prims_gen.rs";
@@ -33,7 +36,6 @@ pub const UNFOLDED_OUTPUT: &str = "src/vm/ops_unfolded.rs";
 /// A VM with the printers loaded, and the op forms: the text of the op files, read.
 fn printing(vm: &mut Vm, read: Reader) -> Result<crate::value::Value, String> {
     primitives::register(vm);
-    mixrt::register(vm);
     for printer in PRINTERS {
         load_source(vm, &read(printer)?, printer)?;
     }
@@ -169,7 +171,6 @@ pub fn analyze(b: &Blocks, forms: &[Ref], prims: &[&str], read: Reader) -> Resul
     let mut vm = Vm::new();
     vm.rooted(|vm, roots| {
         primitives::register(vm);
-        mixrt::register(vm);
         load_source(vm, &read(ANALYSIS)?, ANALYSIS)?;
         let text = data(vm, &text.join("\n"))?;
         let text = roots.push(vm, text);
@@ -273,7 +274,24 @@ pub fn write_printed(read: Reader) -> Result<(), String> {
     if !is_current(&full, &stamp) {
         std::fs::write(&full, render_unfolded(&stamp, read)?).map_err(|e| format!("{}: {e}", full.display()))?;
     }
+    let full = root().join(KERNEL_OUTPUT);
+    let kernel_stamp = crate::qc::rust_ops::stamp(&[KERNEL_SOURCE], read)?;
+    if !is_current(&full, &kernel_stamp) {
+        std::fs::write(&full, render_kernel(&kernel_stamp, read)?).map_err(|e| format!("{}: {e}", full.display()))?;
+    }
     Ok(())
+}
+
+/// The kernel's file, as rustfmt formats it: `rust-kernel` prints the table from `qc/kernel.qc`.
+fn render_kernel(stamp: &str, read: Reader) -> Result<String, String> {
+    let mut vm = Vm::new();
+    let printed = vm.rooted(|vm, _| {
+        primitives::register(vm);
+        load_source(vm, &read(KERNEL_SOURCE)?, KERNEL_SOURCE)?;
+        let out = call(vm, "rust-kernel", &[])?;
+        vm.str_bytes(out).map(<[u8]>::to_vec).ok_or_else(|| "rust-kernel: no text".to_string())
+    })?;
+    format(&String::from_utf8(printed).map_err(|e| e.to_string())?).map(|f| format!("{}{f}", header(KERNEL_SOURCE, stamp)))
 }
 
 /// The stamp of the unfolded ops: the op files and the unfolding.

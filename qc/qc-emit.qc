@@ -285,6 +285,11 @@
 (define (qe-global op r name)
   (let ((k (qe-const name)) (site (qe-site)))
     (qe-emit op r k 0 site)))
+; A global name read into R[r]: a kernel row's function, by its index (qc/kernel.qc), else the global by name.
+(define (qe-global-get r name)
+  (if (= (kernel-index name) nil)
+      (qe-global (op-code "GetGlobal") r name)
+      (qe-emit (op-code "GetKernel") r (kernel-index name) 0 0)))
 
 ; ---- debug notes: what an error names for an operand (as notes.rs) ----
 
@@ -408,7 +413,7 @@
            (if (not (= v dst)) (qe-emit (op-code "Move") dst v 0 0)))
           ((qe-local? v) (qe-emit (op-code "Return1") v 0 0 0))
           ((= v QE-GLOBAL) (let ((r (qe-into dst)))
-                             (qe-global (op-code "GetGlobal") r name)
+                             (qe-global-get r name)
                              (qe-done dst r)))
           (else (qe-op-into dst (op-code "GetUpval") (- v QE-UPVAL) 0 0)))))
 
@@ -517,7 +522,7 @@
 ; A call of the vararg view `native` with the fixed arguments, then all the varargs; its base.
 (define (qe-va-call native fixed from n out)
   (let ((m (qe-mark)) (base (qe-out-base out)))
-    (qe-global (op-code "GetGlobal") base native)
+    (qe-global-get base native)
     (qe-operands fixed from n #f #f)
     (qe-all-varargs QE-ALL)
     (qe-finish-call base 0 #t out)

@@ -162,6 +162,8 @@ pub struct Vm {
     names: Vec<*mut Str>,
     /// One function value per native (`Vm::native`): a native's identity is its Rust function.
     pub(crate) natives: crate::hash::FastMap<usize, Value>,
+    /// The kernel: one function value per row of `qc/kernel.qc`, by row (`GetKernel`). Rooted through `natives`.
+    pub(crate) kernel: Vec<Value>,
     pub(crate) out: Vec<u8>,
     /// The Block store the front ends parse into; QuenchCode reads it as `TAG_BLOCK` values.
     pub blocks: crate::block::Blocks,
@@ -218,6 +220,7 @@ impl Vm {
             calls: 0,
             names,
             natives: FastMap::default(),
+            kernel: Vec::new(),
             out: Vec::with_capacity(OUT_BUFFER),
             blocks: crate::block::Blocks::default(),
             block_strs: Vec::new(),
@@ -226,7 +229,13 @@ impl Vm {
         Ci::base_level(cis, stack);
         let mut vm = vm;
         vm.adopt_syms();
+        vm.kernel = crate::qc::kernel_gen::ROWS.iter().map(|&(_, f)| vm.native(f)).collect();
         vm
+    }
+    /// The function value of kernel row `i`.
+    #[inline(always)]
+    pub(crate) extern "rust-preserve-none" fn kernel_value(&mut self, i: usize) -> Value {
+        self.kernel[i]
     }
     /// The VM's work so far, a deterministic count: one per call (frame push) and one per heap
     /// allocation. Its difference across a run is that run's cost, the same on every machine.

@@ -8,7 +8,7 @@ use crate::proto::Proto;
 use crate::qc::primitives;
 use crate::qc::reader::read_all;
 use crate::qc::algebra::{FOLD, Reader, source, sources};
-use crate::qc::{boot, mixrt, residual};
+use crate::qc::{boot, residual};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Roots, Vm};
 
@@ -95,7 +95,6 @@ pub fn vm_with_mix() -> Result<(Vm, Value), String> {
 pub(super) fn vm_with_mix_snapshot(snapshot: &MixSnapshot) -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    mixrt::register(&mut vm);
     let qc = boot::pinned_compiler(&mut vm)?;
     load_chunk(&mut vm, snapshot.text(), "mix")?;
     load_chunk(&mut vm, snapshot.prelude(), "mix-prelude")?;

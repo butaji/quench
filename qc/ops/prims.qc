@@ -396,6 +396,7 @@
         (if (eq (table-meta (address v)) 0) (some (box-int (table-arr-len (address v)))) (none))
         (none))))
 (defprim new-table val (Vm::new_table vm usize usize value) 40)
+(defprim kernel val (Vm::kernel_value vm usize value) 8)
 (defprim js-alloc try (Vm::js_alloc value value value) 40)
 (defprim set-list act (Vm::set_list vm slot usize usize usize unit) 12)
 

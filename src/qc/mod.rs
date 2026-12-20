@@ -12,6 +12,7 @@ pub mod heap;
 pub mod mix;
 pub mod mixrt;
 pub mod image;
+pub mod kernel_gen;
 pub mod library;
 mod mutations;
 pub mod native;

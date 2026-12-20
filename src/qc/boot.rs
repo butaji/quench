@@ -73,7 +73,6 @@ pub fn pinned_compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
 pub fn startup() -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
-    super::mixrt::register(&mut vm);
     let qc = pinned_compiler_of(&mut vm, SEED)?;
     Ok((vm, qc))
 }

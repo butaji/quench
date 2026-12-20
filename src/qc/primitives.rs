@@ -131,7 +131,7 @@ pub fn register(vm: &mut Vm) {
     vm.root_forever(roots);
     vm.host.prim_roots = roots;
     vm.host.prim_builders = Builders::new();
-    for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
+    for &(name, f) in PRIMITIVES {
         vm.register_native(name, f);
     }
     let par = crate::qc::native::stdlib::PRIMS.iter().find(|(name, _)| *name == crate::qc::par::NAME);
