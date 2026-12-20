@@ -21,7 +21,7 @@
                      "li-local-values" "li-assign-values" "li-forin" "li-forin-body" "li-list" "li-paren" "li-params"
                      "li-chk-chunk" "li-chk-stats" "li-chk-stat" "li-chk-if" "li-chk-exp" "li-chk-kids" "li-chk-val" "li-chk-func" "li-chk-targets" "li-chk-target"
                      "li-chk-close" "li-chk-label" "li-chk-goto" "li-chk-err" "li-label-at" "li-earlier-label" "li-earlier-in" "li-back-label?" "li-fwd-label"
-                     "li-jump-scope" "li-local-between" "li-only-labels?" "li-sc-names" "li-sc-stat" "li-sc-block" "li-const-name?"))
+                     "li-jump-scope" "li-local-between" "li-only-labels?" "li-sc-names" "li-sc-bind" "li-sc-stat" "li-sc-block" "li-const-name?"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced; the same convention as
 ; js-interp.qc's BT-SIGS): S = must be static (AST, scope and environment shape, indices, flags,
@@ -83,6 +83,7 @@
   ("li-local-between" S S S)
   ("li-only-labels?" S S)
   ("li-sc-names" S S S)
+  ("li-sc-bind" S S S)
   ("li-sc-stat" S S)
   ("li-sc-block" S S S)
   ("li-const-name?" S S)))
@@ -237,8 +238,9 @@
     (cond ((> j (len names)) (li-effects exprs j env) (li-block b (+ i 1) inner ret brk until))
           ((and (= j (len exprs)) (< j (len names)) (li-multi? exprs))
            (li-local-values s j b i env inner ret brk until))
-          (else (let ((c (cell (at (ast-line s) (li-ev-at exprs j env)) (li-name (get names j)) (ic-mut? (li-name (get names j)) env))))
-          (li-local s (+ j 1) b i env (ic-extend inner (li-name (get names j)) c) ret brk until))))))
+          (else (let ((name (li-name (get names j))))
+                  (let ((c (cell (at (ast-line s) (li-ev-at exprs j env)) name (ic-mut? name env))))
+                    (li-local s (+ j 1) b i env (ic-extend inner name c) ret brk until)))))))
 
 ; Whether the last of a list of expressions passes all its values.
 (define MULTI (tag-set '("call" "method" "vararg")))
@@ -247,12 +249,15 @@
 ; The names from j on bound to the values of the last expression.
 (define (li-local-values s j b i env inner ret brk until)
   (let ((ns (ast-local-names s)) (e (get (ast-local-exprs s) j)))
-    (values-cells (li-params ns j env) (fn () (li-ev e env))
-      (fn (cs) (li-block b (+ i 1) (ic-bind (li-params ns j env) cs 1 inner) ret brk until)))))
+    (let ((params (li-params ns j env)))
+      (values-cells params (fn () (li-ev e env))
+        (fn (cs) (li-block b (+ i 1) (ic-bind params cs 1 inner) ret brk until))))))
 
 ; The names ns[j..] as the static list (name mut rest).
 (define (li-params ns j env)
-  (if (> j (len ns)) nil (list (li-name (get ns j)) (ic-mut? (li-name (get ns j)) env) (li-params ns (+ j 1) env))))
+  (if (> j (len ns)) nil
+      (let ((name (li-name (get ns j))))
+        (list name (ic-mut? name env) (li-params ns (+ j 1) env)))))
 
 ; A name, or an attributed name {attrib, line, name, attribute}.
 (define (li-name x) (if (= (kind x) "string") x (ast-attrib-name x)))
@@ -304,9 +309,9 @@
   (cond ((> j (len ts)) (li-effects es j env))
         ((and (= j (len es)) (< j (len ts)) (li-multi? es)) (li-assign-values ts (get es j) j env))
         ((= (len ts) KIDS) (li-store (get ts j) (li-ev-at es j env) env) (li-effects es (+ j 1) env))
-        (else (let ((c (cell (li-ev-at es j env) nil #f)))
+        (else (let ((v (li-ev-at es j env)))
                 (li-assign ts es (+ j 1) env)
-                (li-store (get ts j) (cell-get c) env)))))
+                (li-store (get ts j) v env)))))
 
 ; The targets from j on set to the values of e (2 or 3 of them), right to left.
 (define (li-assign-values ts e j env)
@@ -328,8 +333,9 @@
         (li-forin-body s (li-ev-at es 3 env) (li-ev-at es 4 env) (li-ev-at es 5 env) env ret k))))
 
 (define (li-forin-body s f st ctl env ret k)
-  (forin-cells (li-params (ast-forin-names s) KIDS env) f st ctl
-    (fn (cs) (li-block (ast-forin-block s) KIDS (ic-bind (li-params (ast-forin-names s) KIDS env) cs 1 env) ret k nil))))
+  (let ((params (li-params (ast-forin-names s) KIDS env)))
+    (forin-cells params f st ctl
+      (fn (cs) (li-block (ast-forin-block s) KIDS (ic-bind params cs 1 env) ret k nil)))))
 
 (define (li-store t v env)
   (if (= (ast-tag t) "name")
@@ -479,7 +485,7 @@
 ; (li-chk-stats), so an error is raised at load, whether or not the code runs. A check returns the
 ; first error in source order as {line, message}, or nil; `or` passes the first one up.
 ;
-; The scope sc is the names in scope, innermost first: {name, const, outer}. The chain is the
+; The scope sc holds const names and their shadows, innermost first: {name, const, outer}. The chain is the
 ; blocks around the code checked, innermost first: each {block, j, repeat body, outer}, j the
 ; statement of that block that holds the code. A label of such a block before j is visible to a
 ; goto backward, one after j forward. inloop says a loop of the function encloses the code.
@@ -510,7 +516,7 @@
            (or (li-chk-stats (ast-repeat-block s) KIDS sc (li-here b i rep chain) #t #t) (li-chk-exp (ast-repeat-cond s) (li-sc-block (ast-repeat-block s) KIDS sc))))
           ((= tag "fornum")
            (or (li-chk-val (ast-fornum-start s) sc) (li-chk-val (ast-fornum-limit s) sc) (li-chk-val (ast-fornum-step s) sc)
-               (li-chk-stats (ast-fornum-block s) KIDS (list (ast-fornum-name s) #f sc) (li-here b i rep chain) #t #f)))
+               (li-chk-stats (ast-fornum-block s) KIDS (li-sc-bind (ast-fornum-name s) #f sc) (li-here b i rep chain) #t #f)))
           ((= tag "forin")
            (or (li-chk-exp (ast-forin-exprs s) sc) (li-chk-stats (ast-forin-block s) KIDS (li-sc-names (ast-forin-names s) KIDS sc) (li-here b i rep chain) #t #f)))
           ((= tag "do") (li-chk-stats (ast-do-block s) KIDS sc (li-here b i rep chain) inloop #f))
@@ -621,12 +627,18 @@
 
 (define (li-sc-names ns j sc)
   (if (> j (len ns)) sc
-      (li-sc-names ns (+ j 1) (list (li-name (get ns j)) (= (kind (get ns j)) "table") sc))))
+      (let ((name (li-name (get ns j))) (const (= (kind (get ns j)) "table")))
+        (li-sc-names ns (+ j 1) (li-sc-bind name const sc)))))
+
+; A non-const binding only needs a scope entry when it masks an outer const binding. Omitting
+; other non-const names keeps the lookup result false and avoids growing the validation scope.
+(define (li-sc-bind name const sc)
+  (if (or const (li-const-name? name sc)) (list name const sc) sc))
 
 (define (li-sc-stat s sc)
   (let ((tag (ast-tag s)))
     (cond ((= tag "local") (li-sc-names (ast-local-names s) KIDS sc))
-          ((= tag "localfunc") (list (ast-localfunc-name s) #f sc))
+          ((= tag "localfunc") (li-sc-bind (ast-localfunc-name s) #f sc))
           (else sc))))
 
 ; The scope after the statements of block b from b[i]: every local they declare.

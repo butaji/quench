@@ -8,10 +8,10 @@
 ; parameters, and so does the entry.
 
 ; Residual program `prog` (definitions, then the entry's name) with its tuples raised, then its
-; functions called once inlined (mix-inline.qc).
+; functions called once inlined and immutable copies removed (mix-copy.qc).
 (define (arity-raise prog)
   (let ((entry (get prog (len prog))))
-    (conj (inline-single (ar-raised (items-before prog 1 (len prog) (list)) entry) entry) entry)))
+    (conj (simplify-raised (ar-raised (items-before prog 1 (len prog) (list)) entry) entry) entry)))
 
 (define (ar-raised defs entry)
   (let ((sigs (ar-signatures defs 1 (table))))

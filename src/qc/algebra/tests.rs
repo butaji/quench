@@ -110,7 +110,7 @@ fn fold_specializes_to_its_algebra() {
         for lookup in ["(get %", "global-get", "\"seq-cat\"", "\"test\"", "(and "] {
             assert!(!text.contains(lookup), "{lookup} left in the residual\n{text}");
         }
-        let proto = crate::qc::mix::compile_data(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let proto = crate::qc::mix::compile_projected(&mut vm, qc, residual, alg).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let f = crate::qc::boot::run(&mut vm, proto).unwrap()[0];
         vm.root_forever(f);
         eval(&mut vm, &format!("(define PROBE (val (gen-block 3 WHOLE-CALLS 0 {SEED})))"));
