@@ -1,6 +1,6 @@
 //! Rust copies: function bodies with identical tokens, and module-level constants and statics with
 //! the same name, type and value. Comments and whitespace are not tokens, so they never tell two bodies
-//! apart. Only `src/` and `qc-macro/` are compared.
+//! apart. Only `src/` is compared.
 
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
@@ -12,7 +12,7 @@ use super::{Findings, Rule, Site};
 /// A body with fewer tokens is an accessor or a forwarding shim, whose repetition holds no knowledge.
 const MIN_BODY_TOKENS: usize = 40;
 /// The directories whose code is compared.
-const COMPARED: &[&str] = &["src/", "qc-macro/"];
+const COMPARED: &[&str] = &["src/"];
 
 pub fn scan(corpus: &Corpus, found: &mut Findings) {
     for file in corpus

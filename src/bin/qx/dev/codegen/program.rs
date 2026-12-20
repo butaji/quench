@@ -3,36 +3,36 @@
 
 use std::collections::HashMap;
 
-use proc_macro::{Literal, TokenStream};
+use proc_macro2::{Literal, TokenStream};
 
-use crate::block::Blocks;
-use crate::emit::{Emit, R, allow, entry_name};
-use crate::facts::analyze;
-use crate::reader::read_all;
-use crate::tokens::{T, call, ident, rt, t, tried};
+use ql::block::Blocks;
+use crate::dev::codegen::emit::{Emit, R, allow, entry_name};
+use crate::dev::codegen::facts::analyze;
+use ql::qc::reader::read_all;
+use crate::dev::codegen::tokens::{T, call, ident, rt, t, tried};
 
-pub fn expand(paths: &[String], prims: Vec<(String, String)>) -> R<TokenStream> {
-    let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| "qc_program!: CARGO_MANIFEST_DIR is not set")?;
-    let (mut b, mut forms, mut fulls) = (Blocks::default(), Vec::new(), Vec::new());
+/// The Rust of one program: its files (`paths`, relative to the crate root) in order, and its
+/// primitives (name, Rust function).
+pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<TokenStream> {
+    let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in paths {
-        let full = std::path::Path::new(&root).join(path);
-        let src = std::fs::read(&full).map_err(|e| format!("qc_program!: {}: {e}", full.display()))?;
+        let full = crate::dev::codegen::source_path(path);
+        let src = std::fs::read(&full).map_err(|e| format!("qx gen: {}: {e}", full.display()))?;
         let file = read_all(&mut b, &src)?;
         forms.extend_from_slice(b.items(file.payload()));
-        fulls.push(full.display().to_string());
     }
     let (declared, forms) = defprims(&b, forms)?;
     let op_rows: Vec<(&str, &str)> = declared.iter().filter_map(|p| p.op.as_deref().map(|op| (p.name.as_str(), op))).collect();
-    let forms = crate::expand::expand_all(&mut b, &forms, &op_rows);
+    let forms = ql::qc::expand::expand_all(&mut b, &forms, &op_rows);
     let facts = analyze(&b, &forms);
-    let (ops, ops_track) = crate::defop::load("_")?;
+    let ops = crate::dev::codegen::defop::load()?;
     let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));
     let mut e = Emit::new(&facts, &b, &ops, prims.into_iter().chain(rows).collect::<HashMap<_, _>>());
     e.multi_prims = declared.iter().filter(|p| p.all).map(|p| p.name.clone()).collect();
     e.native_names = defnatives(&b, &forms);
-    e.single = crate::single::single_valued(&b, &forms, &e.prims);
+    e.single = crate::dev::codegen::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
-    Ok(ops_track.add(assemble(&mut e, body, &fulls)).add(prim_natives(&declared)).add(prim_ops(&op_rows)).into())
+    Ok(assemble(&mut e, body).add(prim_natives(&declared)).add(prim_ops(&op_rows)).into())
 }
 
 /// A `(defprim NAME KIND (PARAM...) RUST-FUNCTION COST)` row (`qc/lib/prims.qc`).
@@ -46,12 +46,12 @@ struct Defprim {
 }
 
 /// The program's `defprim` rows, and its other forms.
-fn defprims(b: &Blocks, forms: Vec<crate::block::Ref>) -> R<(Vec<Defprim>, Vec<crate::block::Ref>)> {
+fn defprims(b: &Blocks, forms: Vec<ql::block::Ref>) -> R<(Vec<Defprim>, Vec<ql::block::Ref>)> {
     let (mut rows, mut rest) = (Vec::new(), Vec::new());
     for f in forms {
         match b.form(f) {
             Some(("defprim", &[name, kind, _, function, _])) => {
-                let sym = |r| b.sym(r).map(str::to_string).ok_or_else(|| "qc_program!: (defprim NAME KIND (PARAM...) RUST-FUNCTION COST)".to_string());
+                let sym = |r| b.sym(r).map(str::to_string).ok_or_else(|| "qx gen: (defprim NAME KIND (PARAM...) RUST-FUNCTION COST)".to_string());
                 let kind = sym(kind)?;
                 let op = (kind != RETURN_KIND && kind != ALL_KIND).then(|| kind.clone());
                 rows.push(Defprim { name: sym(name)?, function: sym(function)?, all: kind == ALL_KIND, op });
@@ -78,13 +78,13 @@ fn prim_ops(ops: &[(&str, &str)]) -> T {
 /// (`primitives::prim_natives!`).
 fn prim_natives(declared: &[Defprim]) -> T {
     let rows = declared.iter().fold(t().id("PRIMS").p(";"), |acc, p| {
-        let path = crate::ops::prim_path(&p.function);
+        let path = crate::dev::codegen::ops::prim_path(&p.function);
         acc.id(if p.all { "all" } else { "one" }).lit(Literal::string(&p.name)).path(&path).p(",")
     });
     t().path(&["crate", "qc", "primitives", "prim_natives"]).p("!").brace(rows)
 }
 
-fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
+fn assemble(e: &mut Emit, init_body: T) -> T {
     let uses = t()
         .id("use")
         .path(&["crate", "value", "Value"])
@@ -100,11 +100,9 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     // The paths the ops' Blocks name (as `src/vm/ops.rs` resolves them for the handlers).
     let block_paths = [&["crate", "vm", "prim"][..], &["crate", "vm", "Order"], &["crate", "heap", "table", "Grow"]];
     let uses = block_paths.iter().fold(uses, |acc, p| acc.p("#").bracket(t().id("allow").paren(t().id("unused_imports"))).id("use").path(p).p(";"));
-    // The sources are inputs of the expansion: rebuild when one changes.
-    let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));
     let lambdas = e.functions();
     let multi = e.facts.multi;
-    let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len()));
+    let mut out = uses.add(konst_struct(e.strings.len(), e.data.len()));
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
     out.add(groups(&e.items))
 }
@@ -150,7 +148,7 @@ fn natives(e: &Emit, multi: bool) -> T {
         let fixed = (0..n.params).map(|i| call(&["rt", "arg"], [ident("av"), t().usize(i)]));
         let va = n.vararg.then(|| call(&["rt", "varargs"], [ident("av"), t().usize(n.params)]));
         let args = [ident("vm"), ident("k"), t().path(&["Value", "NIL"])].into_iter().chain(fixed).chain(va);
-        let r = crate::tokens::let_("r", tried(call(&[&crate::emit::fn_name(n.lambda)], args)));
+        let r = crate::dev::codegen::tokens::let_("r", tried(call(&[&crate::dev::codegen::emit::fn_name(n.lambda)], args)));
         out = out.add(native(&rust, r, multi && !e.single.contains(&n.name)));
         rows.push(t().paren(t().commas([t().lit(Literal::string(&n.name)), ident(&rust)])));
     }
@@ -165,8 +163,8 @@ pub(crate) fn native_name(name: &str) -> String {
 }
 
 /// The top-level `defnative` names of `forms`.
-fn defnatives(b: &Blocks, forms: &[crate::block::Ref]) -> Vec<String> {
-    let name = |&f: &crate::block::Ref| match b.form(f)? {
+fn defnatives(b: &Blocks, forms: &[ql::block::Ref]) -> Vec<String> {
+    let name = |&f: &ql::block::Ref| match b.form(f)? {
         ("defnative", &[sig, ..]) => b.sym(*b.list(sig)?.first()?).map(str::to_string),
         _ => None,
     };
@@ -206,17 +204,17 @@ fn dispatch(lambdas: usize) -> T {
 /// The installed program's constants, or nil when it is not installed.
 fn program_k() -> T {
     // The invoking module's `SLOT`: the program's place in `vm.host.programs`.
-    let p = crate::tokens::let_("p", t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).id("as").p("*").id("const").id("K"));
+    let p = crate::dev::codegen::tokens::let_("p", t().id("vm").p(".").id("host").p(".").id("programs").bracket(t().id("SLOT")).id("as").p("*").id("const").id("K"));
     let installed = t().id("if").id("p").p(".").id("is_null").paren(t()).brace(t().id("return").id("Err").paren(t().path(&["Value", "NIL"])).p(";"));
     // SAFETY: an installed program's constants are leaked, so live for the process.
-    let k = crate::tokens::let_("k", t().id("unsafe").brace(t().p("&").p("*").id("p")));
+    let k = crate::dev::codegen::tokens::let_("k", t().id("unsafe").brace(t().p("&").p("*").id("p")));
     p.add(installed).add(k)
 }
 
 /// A native's results: all of them when the program has multiple values.
 fn native_ret(multi: bool) -> T {
     let ret = match multi {
-        true => rt("ret", [ident("a"), crate::ops::res(), ident("r")]),
+        true => rt("ret", [ident("a"), crate::dev::codegen::ops::res(), ident("r")]),
         false => t().id("vm").p(".").id("ret").paren(t().commas([ident("a"), t().p("&").bracket(ident("r"))])),
     };
     call(&["Ok"], [ret])
@@ -227,22 +225,22 @@ fn native_ret(multi: bool) -> T {
 fn native(name: &str, body: T, multi: bool) -> T {
     let params = vm_param().p(",").id("a").p(":").id("Args");
     let result = t().id("Result").p("<").id("usize").p(",").id("Value").p(">");
-    let av = crate::tokens::let_("av", call(&["rt", "stack_args"], [ident("vm"), ident("a")]));
+    let av = crate::dev::codegen::tokens::let_("av", call(&["rt", "stack_args"], [ident("vm"), ident("a")]));
     allow().id("pub").id("fn").id(name).paren(params).p("->").add(result).brace(program_k().add(av).add(body).add(native_ret(multi)))
 }
 
 /// The `__call` metamethod of the program's closures: `f(args...)` from bytecode or Lua, the
 /// arguments read in place after the closure itself.
 fn call_native(multi: bool) -> T {
-    let f = crate::tokens::let_("f", ident("av").bracket(t().usize(0)));
-    let id = crate::tokens::let_("id", rt("closure_id", [t().id("k").p(".").id("meta"), ident("f")]).p(".").id("unwrap_or").paren(t().path(&["usize", "MAX"])));
+    let f = crate::dev::codegen::tokens::let_("f", ident("av").bracket(t().usize(0)));
+    let id = crate::dev::codegen::tokens::let_("id", rt("closure_id", [t().id("k").p(".").id("meta"), ident("f")]).p(".").id("unwrap_or").paren(t().path(&["usize", "MAX"])));
     let rest = t().p("&").id("av").bracket(t().usize(1).p(".."));
-    let r = crate::tokens::let_("r", tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), ident("f"), rest])));
+    let r = crate::dev::codegen::tokens::let_("r", tried(call(&["dispatch"], [ident("vm"), ident("k"), ident("id"), ident("f"), rest])));
     native("call_native", f.add(id).add(r), multi)
 }
 
 /// Quoted datum `d` made at install: read back from its text.
-fn datum(e: &Emit, d: crate::block::Ref) -> T {
+fn datum(e: &Emit, d: ql::block::Ref) -> T {
     let mut text = String::new();
     e.src.write(d, 0, &mut text);
     call(&["crate", "qc", "boot", "datum"], [ident("vm"), t().lit(Literal::byte_string(text.as_bytes()))])
@@ -269,10 +267,10 @@ fn install(e: &Emit) -> T {
         .p(";");
     let leak = call(&["Box", "leak"], [call(&["Box", "new"], [t().id("K").brace(t().commas([ident("s"), ident("d"), ident("meta"), ident("g"), ident("sites"), t().id("res").p(":").add(call(&["rt", "Results", "new"], []))]))])]);
     body = body
-        .add(crate::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
-        .add(crate::tokens::let_("sites", call(&["rt", "sites"], [t().usize(e.sites)])))
+        .add(crate::dev::codegen::tokens::let_("meta", tried(rt("closure_meta", [t().id("call_native")]))))
+        .add(crate::dev::codegen::tokens::let_("sites", call(&["rt", "sites"], [t().usize(e.sites)])))
         // The program's globals: pinned slots from `g`, nil until defined.
-        .add(crate::tokens::let_("g", t().id("vm").p(".").id("pin").paren(t().p("&").bracket(t().path(&["Value", "NIL"]).p(";").usize(e.facts.globals.len())))))
+        .add(crate::dev::codegen::tokens::let_("g", t().id("vm").p(".").id("pin").paren(t().p("&").bracket(t().path(&["Value", "NIL"]).p(";").usize(e.facts.globals.len())))))
         .add(t().id("let").id("k").p(":").p("&").label("static").id("K").p("=").add(leak).p(";"))
         .add(t().id("vm").p(".").id("pin").paren(t().p("&").id("k").p(".").id("s")).p(";"))
         .add(t().id("vm").p(".").id("pin").paren(t().p("&").id("k").p(".").id("d")).p(";"))

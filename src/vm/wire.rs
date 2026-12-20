@@ -40,7 +40,7 @@ pub const SOME: u64 = 1;
 pub const ERR: u64 = 2;
 
 /// A machine word, as the word it crosses as. Only a word may be a primitive's parameter or result
-/// type: the generated callee table requires it of each one (`qc-macro/src/defop/callee.rs`), so a
+/// type: the generated callee table requires it of each one (`qx gen`'s callee table), so a
 /// narrow type (a bool, an i32, a u8 enum) fails to compile.
 pub trait Word {
     fn word(self) -> u64;

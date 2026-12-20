@@ -3,9 +3,9 @@
 //! and continues that loop. Labels are visible in their sequence and the sequences nested in it,
 //! within one function (the bytecode compiler's rules).
 
-use crate::block::Ref;
-use crate::emit::{Emit, R};
-use crate::tokens::{T, block, ident, t};
+use ql::block::Ref;
+use crate::dev::codegen::emit::{Emit, R};
+use crate::dev::codegen::tokens::{T, block, ident, t};
 
 const LABEL: &str = "label";
 
@@ -39,7 +39,7 @@ impl<'f> Emit<'f> {
         let mut arms = t();
         for (i, seg) in segments.iter().enumerate() {
             let arm = match i == last {
-                true => t().id("break").label(&lp).add(self.straight(seg, tail)?).p(";"),
+                true => t().id("break").label(&lp).paren(t().brace(self.straight(seg, tail)?)).p(";"),
                 false => self.effects(seg)?.id(&st).p("=").usize(i + 1).p(";"),
             };
             arms = arms.usize(i).p("=>").brace(arm);

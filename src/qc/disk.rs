@@ -32,8 +32,8 @@ fn keep(cell: &OnceLock<String>, text: String, built: &str) {
 /// Reads the seed and the library on disk and adopts each that differs from the one compiled in.
 pub fn adopt() -> Result<(), String> {
     keep(&SEED, algebra::source(boot::SEED_PATH)?, boot::SEED);
-    let files = native::STDLIB_FILES.iter().map(|(p, _)| Ok((p.to_string(), algebra::source(p)?))).collect::<Result<Vec<_>, String>>()?;
-    if files.iter().zip(native::STDLIB_FILES).any(|((_, text), (_, built))| text != built) {
+    let files = native::stdlib::SOURCES.iter().map(|(p, _)| Ok((p.to_string(), algebra::source(p)?))).collect::<Result<Vec<_>, String>>()?;
+    if files.iter().zip(native::stdlib::SOURCES).any(|((_, text), (_, built))| text != built) {
         _ = STDLIB.set(files);
     }
     Ok(())

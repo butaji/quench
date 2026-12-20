@@ -92,7 +92,7 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let boot = bootstrap()?;
     let boot_bytes = read(&boot)?;
     let sources = sources();
-    let library = ql::qc::native::STDLIB_PATHS.iter().map(|p| root().join(p));
+    let library = ql::qc::native::stdlib::SOURCES.iter().map(|(p, _)| root().join(p));
     let texts = sources.iter().cloned().chain(library).chain(handler_sources()?).map(|p| read(&p)).collect::<Result<Vec<_>, _>>()?;
     let seed = read(&root().join(ql::qc::boot::SEED_PATH))?;
     let parts: Vec<&[u8]> = [boot_bytes.as_slice(), seed.as_slice()].into_iter().chain(texts.iter().map(Vec::as_slice)).collect();

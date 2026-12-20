@@ -515,7 +515,14 @@
             ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
             (else (num-fn pa pb))))))
 
-(define (es-mul a b) (es-bi-binop a b (fn (x y) (* (* x 1.0) y)) es-bi-mul-str))
+; The product of two integers stays an integer; only a zero product takes its sign from the
+; float product (IEEE: -0 when exactly one operand is negative), so `0 * -5` is -0.
+(define (es-mul-num x y)
+  (let ((p (* x y)))
+    (if (= p 0)
+        (let ((f (* (* x 1.0) y))) (if (< (/ 1.0 f) 0) f p))
+        p)))
+(define (es-mul a b) (es-bi-binop a b es-mul-num es-bi-mul-str))
 (define (es-div a b) (es-bi-binop a b (fn (x y) (/ x y)) (fn (x y) (es-bi-divmod-str x y #f))))
 (define (es-mod a b)
   (es-bi-binop a b

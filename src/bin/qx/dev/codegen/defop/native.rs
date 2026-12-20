@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use super::{Kind, Program, decode};
 
 /// The payload type of the prim `name` at a use of `kind`: its row's result, the payload of an `opt`.
-fn payload_of(program: &Program, op: &str, name: crate::block::Ref, kind: Kind) -> crate::emit::R<crate::tokens::T> {
+fn payload_of(program: &Program, op: &str, name: ql::block::Ref, kind: Kind) -> crate::dev::codegen::emit::R<crate::dev::codegen::tokens::T> {
     let name = program.sym(name)?;
     let sig = program.prims.get(name).and_then(|p| p.sig.as_ref()).ok_or_else(|| format!("qc native: {op}: {name} has no result type"))?;
     slot_payload(kind, &sig.ret)
 }
 
 /// The Rust type of a coded result's payload, as its signature names it (`vm/wire.rs`).
-fn payload_ty(sym: &str) -> crate::emit::R<crate::tokens::T> {
+fn payload_ty(sym: &str) -> crate::dev::codegen::emit::R<crate::dev::codegen::tokens::T> {
     Ok(match sym {
         "value" => t().path(&["crate", "value", "Value"]),
         "bool" => t().id("bool"),
@@ -29,12 +29,12 @@ fn payload_ty(sym: &str) -> crate::emit::R<crate::tokens::T> {
 }
 
 /// The payload type of a coded prim's slot at a use of `kind`: an `opt` row's `opt-` is not part of it.
-fn slot_payload(kind: Kind, ret: &str) -> crate::emit::R<crate::tokens::T> {
+fn slot_payload(kind: Kind, ret: &str) -> crate::dev::codegen::emit::R<crate::dev::codegen::tokens::T> {
     payload_ty(if kind == Kind::Opt { ret.strip_prefix("opt-").unwrap_or(ret) } else { ret })
 }
-use crate::block::{Atom, Ref};
-use crate::emit::R;
-use crate::tokens::{T, t};
+use ql::block::{Atom, Ref};
+use crate::dev::codegen::emit::R;
+use crate::dev::codegen::tokens::{T, t};
 
 /// The op Block's value: a Rust `Value`, a `bool` (a jump), or nothing (a store).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,7 +210,7 @@ impl<'p> Inline<'p> {
             // Native code has no cell for a fill to specialize.
             Atom::Sym(b"cell") => return Ok((t(), super::leaf::path("std::ptr::null_mut").paren(t()))),
             Atom::Sym(_) => return Ok((t(), super::leaf::path(p.sym(a)?))),
-            Atom::Int(n) => return Ok((t(), t().lit(proc_macro::Literal::i64_unsuffixed(n)))),
+            Atom::Int(n) => return Ok((t(), t().lit(proc_macro2::Literal::i64_unsuffixed(n)))),
             Atom::Node(_) => {}
             _ => return Err(format!("qc native: {}: unknown operand {}", self.op, p.text(a))),
         }
@@ -218,7 +218,7 @@ impl<'p> Inline<'p> {
             Some(("prim", items)) => self.nested(items),
             Some(("t", &[n])) => Ok((t(), t().id(&super::leaf::temp(p.int(n)?)))),
             // A native jump is taken when its condition holds.
-            Some(("n", &[f])) if p.sym(f)? == "c" => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
+            Some(("n", &[f])) if p.sym(f)? == "c" => Ok((t(), t().lit(proc_macro2::Literal::usize_unsuffixed(0)))),
             Some(("r" | "i" | "n" | "k" | "s", &[f])) => {
                 let f = p.sym(f)?;
                 let e = self.env.get(f).ok_or_else(|| format!("qc native: {}: field {f} is not bound", self.op))?;

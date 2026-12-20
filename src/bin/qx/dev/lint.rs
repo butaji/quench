@@ -56,18 +56,6 @@ pub struct Exemption {
 /// The accepted copies. Each names the lane that owns the copy the gate would otherwise reject.
 const EXEMPT: &[Exemption] = &[
     Exemption {
-        rule: Rule::Constant,
-        path: "qc-macro/",
-        name: Some("EMIT"),
-        reason: "qc-macro is a proc-macro crate that ql depends on, so it cannot import the compiler's constant",
-    },
-    Exemption {
-        rule: Rule::Constant,
-        path: "qc-macro/",
-        name: Some("VARARGS"),
-        reason: "qc-macro is a proc-macro crate that ql depends on, so it cannot import the compiler's constant",
-    },
-    Exemption {
         rule: Rule::Define,
         path: "qc/gen/",
         name: None,

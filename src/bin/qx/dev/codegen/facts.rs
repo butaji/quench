@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::block::{Atom, Blocks, Ref};
+use ql::block::{Atom, Blocks, Ref};
 
 #[derive(Default)]
 pub struct Binding {
@@ -104,7 +104,7 @@ pub fn analyze(b: &Blocks, forms: &[Ref]) -> Facts {
     let mut functions = HashMap::new();
     let mut literals = HashMap::new();
     for (&f, &lambda) in forms.iter().zip(&top) {
-        if let Some((name, params, _)) = defined_fn(b, f).filter(|(n, p, _)| fixed(n) && !crate::emit::params_of(b, p).1) {
+        if let Some((name, params, _)) = defined_fn(b, f).filter(|(n, p, _)| fixed(n) && !crate::dev::codegen::emit::params_of(b, p).1) {
             functions.insert(name.to_string(), (lambda, params.len()));
         } else if let Some(("define" | "defnative", &[name, lit])) = b.form(f)
             && let Some(name) = b.sym(name)
@@ -232,7 +232,7 @@ impl<'f> Walk<'f> {
         self.lambdas.push((l, self.depth));
         let b = self.b;
         self.scoped(|w| {
-            for &p in crate::emit::params_of(b, params).0 {
+            for &p in crate::dev::codegen::emit::params_of(b, params).0 {
                 w.declare(p);
             }
             body.iter().for_each(|&f| w.walk(f));

@@ -7,7 +7,7 @@ license = "MIT"
 # Explicit targets: the bins are listed below.
 autobins = false
 
-# The one workspace: this package and its build-time macro crate.
+# The one workspace: this package (no member crates).
 [workspace]
 
 [lib]
@@ -15,7 +15,6 @@ name = "ql"
 path = "src/lib.rs"
 
 [dependencies]
-qc-macro = { path = "qc-macro" }
 oxc_allocator = "0.153.0"
 oxc_ast = "0.153.0"
 oxc_parser = "0.153.0"
@@ -30,7 +29,7 @@ cranelift-native = { version = "0.137", optional = true }
 libc = { version = "0.2", optional = true }
 # The source checks of `qx lint`: Rust syntax and token text (optional feature `lint`).
 syn = { version = "2", features = ["full", "visit"], optional = true }
-proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = { version = "1", optional = true }
 
 # The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
@@ -63,7 +62,7 @@ debug = 0
 default = ["clif", "lint"]
 # Counting dispatch for `qx prof`.
 prof = []
-lint = ["dep:syn", "dep:proc-macro2", "dep:quote"]
+lint = ["dep:syn", "dep:quote"]
 clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-native", "dep:libc"]
 
 [lints]

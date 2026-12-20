@@ -764,10 +764,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "qc-macro"
-version = "0.1.0"
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -792,7 +788,6 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "proc-macro2",
- "qc-macro",
  "quote",
  "syn 2.0.119",
 ]

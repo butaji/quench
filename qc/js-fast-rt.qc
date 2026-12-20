@@ -93,6 +93,15 @@
   (if (and (= (kind v) "int") (>= v (- JS-I32-SIGN)) (< v JS-I32-SIGN)) v
       (let ((m (jf-to-u32 v))) (if (>= m JS-I32-SIGN) (- m JS-U32-MOD) m))))
 
+; A zero result of the VM's integer Mul/Unm has lost its sign (0 * -5 is the int 0, -(0) too). The
+; compiler (qc/js-compile.qc jc-mul, jc-neg) calls these only when the result is zero: -0 comes back
+; exactly when the IEEE product or negation is -0.
+(define (jf-mul-zero a b p)
+  (if (and (jf-num? a) (jf-num? b))
+      (let ((f (* (* a 1.0) b))) (if (< (/ 1.0 f) 0) f p))
+      p))
+(define (jf-neg-zero r n) (if (and (= (kind r) "int") (= r 0)) -0.0 n))
+
 (define (jf-strict-eq a b)
   (if (and (jf-num? a) (jf-num? b)) (= a b) (rawequal a b)))
 
