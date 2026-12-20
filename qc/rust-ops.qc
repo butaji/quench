@@ -455,7 +455,7 @@
       (let ((n (get names i)))
         (let ((p (ro-prim-of m n)) (ar (get (get m "arity") n)))
           (ro-callable-from names (+ i 1) m
-            (if (and (ro-nil? (get p "body")) (not (= (get p "kind") "end")) (not (= (get p "kind") "refine")) (not (ro-nil? ar)))
+            (if (and (or (ro-nil? (get p "body")) (ro-try-kind? (get p "kind"))) (not (= (get p "kind") "end")) (not (= (get p "kind") "refine")) (not (ro-nil? ar)))
                 (conj out n) out))))))
 
 ; The concatenation of two lists, and the Rust types of a list of signature types.
@@ -463,12 +463,14 @@
 (define (ro-rust-tys ss i out) (if (> i (len ss)) out (ro-rust-tys ss (+ i 1) (conj out (ro-rust-ty (get ss i))))))
 
 ; One callable prim's row of the callee table: (list row types), types the signature names.
+; A try prim: its Result, from a body or a Rust function. Its signature names the vm when its body does.
+(define (ro-try-kind? pk) (or (= pk "try") (= pk "try-act")))
 (define (ro-row n m)
   (let ((p (ro-prim-of m n)))
     (let ((pk (get p "kind")) (ps (get p "params")) (ret (get p "ret")) (ar (get (get m "arity") n)))
-      (let ((coded (or (= pk "try") (= pk "try-act") (= pk "opt") (= pk "frame")))
+      (let ((coded (or (ro-try-kind? pk) (= pk "opt") (= pk "frame")))
             (effect (or (= pk "act") (= pk "sync"))))
-        (let ((inputs (ro-cat (if coded (list (ro-rust-ty "vm")) (list)) (ro-rust-tys ps 1 (list)))))
+        (let ((inputs (ro-cat (if (and coded (not (and (> (len ps) 0) (= (get ps 1) "vm")))) (list (ro-rust-ty "vm")) (list)) (ro-rust-tys ps 1 (list)))))
           (if (not (= (len inputs) ar)) (fail (.. "rust-ops: argument count of " n))
               (ro-row-text n p ar pk ret coded effect inputs ps)))))))
 (define (ro-row-text n p ar pk ret coded effect inputs ps)

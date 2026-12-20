@@ -635,7 +635,25 @@
 (defprim rt-set-str try-act (Vm::set_field value str value site unit) 40)
 (defprim rt-get try (Vm::index value value value) 40)
 (defprim rt-set try-act (Vm::newindex value value value grow unit) 40)
-(defprim rt-len try (Vm::len value value) 30)
+; #v: a string's length, a Block's item count, __len (called as a metamethod), a table's array length;
+; else the error. The kernel leaves are the runtime's own: block-len-raw, len-metamethod, the call-mm
+; funnel, and raise (the one error builder, which sets the message into vm.err).
+(defprim rt-len try (Vm::len vm value value) 30
+  (fn (vm v)
+    (if (is-tag v crate::value::TAG_STR)
+        (ok (box-int (load32 (iadd (address v) (offset-of crate::heap::str::Str len)))))
+        (if (is-tag v crate::value::TAG_BLOCK)
+            (ok (box-int (prim block-len-raw vm v)))
+            (let (h (prim len-metamethod vm v))
+              (if (ne h crate::value::NIL_BITS)
+                  (try (prim call-mm vm h v v))
+                  (if (is-tag v crate::value::TAG_TABLE)
+                      (ok (box-int (table-arr-len (address v))))
+                      (seq (prim raise vm crate::vm::error::RAISE_LEN v) (err)))))))))
+(defprim call-mm try (Vm::call_mm2 vm value value value value) 20)
+(defprim raise act (Vm::raise vm usize value unit) 4)
+(defprim block-len-raw val (Vm::block_len_raw vm value usize) 6)
+(defprim len-metamethod val (Vm::len_metamethod vm value value) 6)
 (defprim rt-concat try (Vm::concat_regs slot usize usize value) 80)
 ; ---- the collector's due point (heap/mod.rs): the arena's bytes past the threshold ----
 (defword (vm-heap vm) (iadd vm (offset-of crate::vm::Vm heap)))

@@ -12,6 +12,8 @@
 ; set (a destination from a machine value) and do (an effect). Mix subsumes this pass once it
 ; carries fact signatures: it is mix-shaped (no state; static substitution, dynamic let-binding),
 ; and writes nothing: loops are tail calls, the definitions a value built by assoc and conj.
+; A try prim's body (its result a Result: ok, err, try) is not unfolded: the residual Blocks have no
+; form for a Result's branches yet, so the use stays a call of the prim's Rust entry (qc/rust-ops.qc).
 
 
 (define (pair? x) (= (kind x) "table"))
@@ -33,7 +35,7 @@
       (assoc (assoc (assoc (assoc (table) "prims" prims) "kinds" kinds) "words" words) "laws" laws)
       (let ((f (get forms i)) (next (+ i 1)))
         (cond ((and (= (head f) "defprim") (= (len f) 6))
-               (defs-from forms next (assoc prims (get f 2) (get f 6)) (assoc kinds (get f 2) (get f 3)) words laws))
+               (defs-from forms next (assoc prims (get f 2) (if (try-kind? (get f 3)) nil (get f 6))) (assoc kinds (get f 2) (get f 3)) words laws))
               ((= (head f) "defword")
                (defs-from forms next prims kinds (assoc words (get (get f 2) 1) (list "fn" (tail-from (get f 2) 2) (get f 3))) laws))
               ((= (head f) "deflaw")
@@ -41,6 +43,7 @@
                  (defs-from forms next prims kinds words (assoc laws name (conj (or (get laws name) (list)) (list (tail-from (get f 2) 2) (get f 3)))))))
               (else (defs-from forms next prims kinds words laws))))))
 
+(define (try-kind? k) (or (= k "try") (= k "try-act")))
 (define (body-of d name) (get (get d "prims") name))
 (define (kind-of d name) (get (get d "kinds") name))
 

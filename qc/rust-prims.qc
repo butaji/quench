@@ -28,6 +28,7 @@
   (let ((parts (ro-split s ":")))
     (cond ((and (= (get parts 1) "prim") (= (get parts 2) "")) (.. "crate::vm::prim::" (ro-join (ro-tail parts 3) ":")))
           ((and (or (= (get parts 1) "Arith") (= (get parts 1) "Order")) (= (get parts 2) "")) (.. "crate::vm::arith::" s))
+          ((and (= (get parts 1) "Vm") (= (get parts 2) "")) (.. "crate::vm::Vm::" (ro-join (ro-tail parts 3) ":")))
           (else s))))
 
 ; The Rust type of a signature type, and of a result's payload (rp-body-ty decides the lowering).
@@ -128,6 +129,9 @@
         ((= h "some") (rp-some m env args want n))
         ((= h "none") (rp-none want n))
         ((= h "prim") (rp-prim-call m env args want n))
+        ((= h "ok") (rp-ok m env args want n))
+        ((= h "err") (rp-err args want n))
+        ((= h "try") (rp-try m env args want n))
         (else (rp-machine m env h args want n))))
 
 (define (rp-seq m env args want n)
@@ -384,6 +388,7 @@
 (define (rp-prim-call m env args want n)
   (let ((name (get args 1)) (prim (get (get m "prims") (get args 1))))
     (if (ro-nil? prim) (fail (.. "prim body: no prim " name)) #t)
+    (if (rp-try-prim? prim) (fail (.. "prim body: try prim " (.. name " is called through try"))) #t)
     (if (not (ro-nil? (get prim "body")))
         (rp-apply m env (get (get prim "body") 1) (get (get prim "body") 2) (ro-tail args 2) want n)
         (rp-call m env prim (ro-tail args 2) n))))
@@ -396,6 +401,49 @@
         (if (= (rp-body-ty ret) "word")
             (list (rp-to-word ret call) "word" (get r 2))
             (list call (rp-body-ty ret) (get r 2)))))))
+; ---- results: a try body returns a Result, its payload typed as the signature names it (`res`). ----
+
+; A try prim (kind try or try-act) returns a Result: its body (or its Rust function) is a `coded_prim!`
+; whose typed entry `NAME_typed` returns the Result, and whose extern entry returns the Coded.
+(define (rp-try-prim? p) (and (not (ro-nil? p)) (or (= (get p "kind") "try") (= (get p "kind") "try-act"))))
+(define (rp-prim-of m name)
+  (let ((p (get (get m "prims") name))) (if (ro-nil? p) (fail (.. "prim body: no prim " name)) p)))
+; The typed entry of a try prim applied to args: its Result, as the Rust call (list TEXT N).
+(define (rp-typed-call m env p args n)
+  (let ((sparams (get p "params")))
+    (if (not (= (len sparams) (len args))) (fail (.. "prim body: " (.. (get p "path") " takes the wrong number of arguments"))) #t)
+    (let ((r (rp-call-args m env sparams args 1 "" n)))
+      (list (.. (rp-path (get p "path")) (.. "_typed" (rp-p (get r 1)))) (get r 2)))))
+; (try (prim NAME ARG...)): in a result body the Result is the body's own (`res`); elsewhere it is
+; unwrapped with `?`, its payload of the body type of the signature's result.
+(define (rp-try m env args want n)
+  (rp-arity args 1 "try")
+  (let ((e (get args 1)))
+    (if (not (ro-head-is? e "prim")) (fail "prim body: try takes a prim call") #t)
+    (let ((p (rp-prim-of m (get e 2))))
+      (if (not (rp-try-prim? p)) (fail (.. "prim body: try takes a try prim, not " (get e 2))) #t)
+      (let ((c (rp-typed-call m env p (ro-tail e 3) n)) (ret (get p "ret")))
+        (cond ((= want "res") (list (get c 1) "res" (get c 2)))
+              ((= (rp-body-ty ret) "word") (list (rp-to-word ret (rp-p (ro-cs (list (rp-p (get c 1)) "?")))) "word" (get c 2)))
+              (else (list (ro-cs (list (rp-p (get c 1)) "?")) (rp-body-ty ret) (get c 2))))))))
+; (ok E) with a payload E (none for a unit result): Ok, the payload as the signature's type.
+(define (rp-ok m env args want n)
+  (if (not (= want "res")) (fail "prim body: ok outside a result body") #t)
+  (let ((p (get env "#res")))
+    (cond ((= p "unit")
+           (if (= (len args) 0)
+               (list "Ok(())" "res" n)
+               (let ((e (rp-want m env (get args 1) "unit" n)))
+                 (list (ro-cs (list "{ " (rp-unparen (get e 1)) "; Ok(()) }")) "res" (get e 3)))))
+          (else
+           (rp-arity args 1 "ok")
+           (let ((e (rp-want m env (get args 1) (rp-body-ty p) n)))
+             (list (ro-cs (list "Ok(" (if (= p "value") (rp-from-word "value" (rp-unparen (get e 1))) (rp-unparen (get e 1))) ")")) "res" (get e 3)))))))
+(define (rp-err args want n)
+  (if (not (= want "res")) (fail "prim body: err outside a result body") #t)
+  (rp-arity args 0 "err")
+  (list "Err(())" "res" n))
+
 ; The Rust arguments of a call: a static one as it is, any other as a word crossing to its type.
 (define (rp-call-args m env sparams args i acc n)
   (if (> i (len sparams)) (list acc n)
@@ -417,13 +465,19 @@
                         (else (fail (.. "prim fn: " (.. name " names a path that is not prim::NAME, Value::NAME or Vm::NAME")))))))
           (let ((st (rp-fn-params m (get body 2) params sparams 1 ty (table) "" "" nil n)))
             (let ((decl (get st 1)) (lets (get st 2)) (recv (get st 4)) (fn-n (get st 5)))
-              (let ((coded (ro-opt? sret)))
+              (let ((coded (ro-opt? sret)) (try (rp-try-prim? prim)))
                 (let ((decl2 decl))
                   (let ((decl3 (ro-cs (list (if (ro-nil? recv) "" (ro-cs (list recv ","))) decl2))))
-                    (let ((r (rp-lower m (get st 3) (get body 2) (rp-body-ty sret) fn-n)))
-                      (let ((out (rp-fn-out (get prim "kind") sret (get r 1))))
-                        (let ((text (ro-cs (list "#[inline(always)] pub(crate) fn " (get segs (len segs)) "(" decl3 ")"
-                                                 (cond (coded " -> crate::vm::abi::Coded") ((= sret "unit") "") (else (.. " -> " (ro-rust-ty sret)))) " { " lets (rp-unparen out) " }"))))
+                    (let ((r (if try
+                                 (if (ro-nil? ty) (fail (.. "prim fn: try " (.. name " is not a Vm method")))
+                                     (rp-lower m (assoc (get st 3) "#res" sret) (get body 2) "res" fn-n))
+                                 (rp-lower m (get st 3) (get body 2) (rp-body-ty sret) fn-n))))
+                      (let ((out (if try (get r 1) (rp-fn-out (get prim "kind") sret (get r 1)))))
+                        (let ((text (if try
+                                        (ro-cs (list "crate::vm::abi::coded_prim! { fn " (get segs (len segs)) " => " (get segs (len segs)) "_typed("
+                                                     decl3 ") -> Result<" (ro-rust-ty sret) ", ()> { " lets (rp-unparen out) " } }"))
+                                        (ro-cs (list "#[inline(always)] pub(crate) fn " (get segs (len segs)) "(" decl3 ")"
+                                                     (cond (coded " -> crate::vm::abi::Coded") ((= sret "unit") "") (else (.. " -> " (ro-rust-ty sret)))) " { " lets (rp-unparen out) " }")))))
                           (list (rp-wrap ty text) (get r 3)))))))))))))))
 
 ; A printed function's result: a coded result (an Option or a Result) is its `Coded`; the others are
