@@ -1803,7 +1803,7 @@
         (else
          (let ((p (es-obj-get c "prototype")))
            (unless (es-object-or-fn? p) (es-throw-type-error "Function has non-object prototype in instanceof check"))
-           (es-proto-has (es-get-proto o) p)))))
+           (es-proto-has-trap (es-get-proto o) p)))))
 
 (define (es-instanceof lhs rhs)
   (unless (es-object-or-fn? rhs) (es-throw-type-error "Right-hand side of 'instanceof' is not an object"))
@@ -1818,7 +1818,13 @@
   (js-tick)
   (cond ((or (es-nullish? cur) (es-nil? cur) (not (es-tbl? cur))) #f)
         ((rawequal cur target) #t)
-        (else (es-proto-has (if (es-proxy? cur) (es-get-proto cur) (rawget cur ES-PROTO-KEY)) target))))
+        (else (es-proto-has (rawget cur ES-PROTO-KEY) target))))
+
+(define (es-proto-has-trap cur target)
+  (js-tick)
+  (cond ((or (es-nullish? cur) (es-nil? cur) (not (es-tbl? cur))) #f)
+        ((rawequal cur target) #t)
+        (else (es-proto-has-trap (if (es-proxy? cur) (es-get-proto cur) (rawget cur ES-PROTO-KEY)) target))))
 
 ; ---- own keys helper ----
 
