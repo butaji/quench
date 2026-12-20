@@ -5,65 +5,65 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
 
-use super::{Value, show};
+use super::{Name, Value, show};
 
-pub type OpFn = fn(&[Value]) -> Result<Value, String>;
+pub type OpFn = fn(&[&Value]) -> Result<Value, String>;
 
 /// Each op's name, its operand count, and its function.
 pub const OPS: &[(&str, usize, OpFn)] = &[
-    ("%add", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_add(int(&a[1])?)))),
-    ("%sub", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_sub(int(&a[1])?)))),
-    ("%mul", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_mul(int(&a[1])?)))),
-    ("%div", 2, |a| Ok(Value::Int(int(&a[0])?.checked_div(int(&a[1])?).ok_or("division by zero")?))),
-    ("%rem", 2, |a| Ok(Value::Int(int(&a[0])?.checked_rem(int(&a[1])?).ok_or("division by zero")?))),
-    ("%and", 2, |a| Ok(Value::Int(int(&a[0])? & int(&a[1])?))),
-    ("%or", 2, |a| Ok(Value::Int(int(&a[0])? | int(&a[1])?))),
-    ("%xor", 2, |a| Ok(Value::Int(int(&a[0])? ^ int(&a[1])?))),
-    ("%shl", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_shl(int(&a[1])? as u32)))),
-    ("%shr", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_shr(int(&a[1])? as u32)))),
-    ("%neg", 1, |a| Ok(Value::Int(int(&a[0])?.wrapping_neg()))),
-    ("%lt", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? < int(&a[1])?)))),
-    ("%le", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? <= int(&a[1])?)))),
-    ("%eq", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? == int(&a[1])?)))),
-    ("%fadd", 2, |a| Ok(Value::Float(flt(&a[0])? + flt(&a[1])?))),
-    ("%fsub", 2, |a| Ok(Value::Float(flt(&a[0])? - flt(&a[1])?))),
-    ("%fmul", 2, |a| Ok(Value::Float(flt(&a[0])? * flt(&a[1])?))),
-    ("%fdiv", 2, |a| Ok(Value::Float(flt(&a[0])? / flt(&a[1])?))),
-    ("%flt", 2, |a| Ok(Value::Int(i64::from(flt(&a[0])? < flt(&a[1])?)))),
-    ("%feq", 2, |a| Ok(Value::Int(i64::from(flt(&a[0])? == flt(&a[1])?)))),
-    ("%i2f", 1, |a| Ok(Value::Float(int(&a[0])? as f64))),
-    ("%f2i", 1, |a| Ok(Value::Int(flt(&a[0])? as i64))),
+    ("%add", 2, |a| Ok(Value::Int(int(a[0])?.wrapping_add(int(a[1])?)))),
+    ("%sub", 2, |a| Ok(Value::Int(int(a[0])?.wrapping_sub(int(a[1])?)))),
+    ("%mul", 2, |a| Ok(Value::Int(int(a[0])?.wrapping_mul(int(a[1])?)))),
+    ("%div", 2, |a| Ok(Value::Int(int(a[0])?.checked_div(int(a[1])?).ok_or("division by zero")?))),
+    ("%rem", 2, |a| Ok(Value::Int(int(a[0])?.checked_rem(int(a[1])?).ok_or("division by zero")?))),
+    ("%and", 2, |a| Ok(Value::Int(int(a[0])? & int(a[1])?))),
+    ("%or", 2, |a| Ok(Value::Int(int(a[0])? | int(a[1])?))),
+    ("%xor", 2, |a| Ok(Value::Int(int(a[0])? ^ int(a[1])?))),
+    ("%shl", 2, |a| Ok(Value::Int(int(a[0])?.wrapping_shl(int(a[1])? as u32)))),
+    ("%shr", 2, |a| Ok(Value::Int(int(a[0])?.wrapping_shr(int(a[1])? as u32)))),
+    ("%neg", 1, |a| Ok(Value::Int(int(a[0])?.wrapping_neg()))),
+    ("%lt", 2, |a| Ok(Value::Int(i64::from(int(a[0])? < int(a[1])?)))),
+    ("%le", 2, |a| Ok(Value::Int(i64::from(int(a[0])? <= int(a[1])?)))),
+    ("%eq", 2, |a| Ok(Value::Int(i64::from(int(a[0])? == int(a[1])?)))),
+    ("%fadd", 2, |a| Ok(Value::Float(flt(a[0])? + flt(a[1])?))),
+    ("%fsub", 2, |a| Ok(Value::Float(flt(a[0])? - flt(a[1])?))),
+    ("%fmul", 2, |a| Ok(Value::Float(flt(a[0])? * flt(a[1])?))),
+    ("%fdiv", 2, |a| Ok(Value::Float(flt(a[0])? / flt(a[1])?))),
+    ("%flt", 2, |a| Ok(Value::Int(i64::from(flt(a[0])? < flt(a[1])?)))),
+    ("%feq", 2, |a| Ok(Value::Int(i64::from(flt(a[0])? == flt(a[1])?)))),
+    ("%i2f", 1, |a| Ok(Value::Float(int(a[0])? as f64))),
+    ("%f2i", 1, |a| Ok(Value::Int(flt(a[0])? as i64))),
     ("%alloc", 1, |a| {
-        let n = usize::try_from(int(&a[0])?).map_err(|_| "negative block size")?;
+        let n = usize::try_from(int(a[0])?).map_err(|_| "negative block size")?;
         Ok(Value::Block(Rc::new(RefCell::new(vec![Value::Int(0); n]))))
     }),
     ("%load", 2, |a| {
-        let (cells, i) = slot(&a[0], &a[1])?;
+        let (cells, i) = slot(a[0], a[1])?;
         Ok(cells.borrow()[i].clone())
     }),
     ("%store", 3, |a| {
-        let (cells, i) = slot(&a[0], &a[1])?;
+        let (cells, i) = slot(a[0], a[1])?;
         cells.borrow_mut()[i] = a[2].clone();
         Ok(a[2].clone())
     }),
-    ("%len", 1, |a| Ok(Value::Int(block(&a[0])?.borrow().len() as i64))),
-    ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(&a[0], &a[1]))))),
-    ("%kind", 1, |a| Ok(Value::Sym(super::intern(kind(&a[0]))))),
-    ("%symcat", 2, |a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(&a[0])?, sym(&a[1])?))))),
-    ("%symbytes", 1, |a| Ok(Value::Sym(super::intern(&bytes_text(&a[0])?)))),
-    ("%symbyte", 2, |a| Ok(Value::Int(sym(&a[0])?.as_bytes().get(usize::try_from(int(&a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b))))),
-    ("%car", 1, |a| Ok(pair(&a[0])?.0.clone())),
-    ("%cdr", 1, |a| Ok(pair(&a[0])?.1.clone())),
+    ("%len", 1, |a| Ok(Value::Int(block(a[0])?.borrow().len() as i64))),
+    ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(a[0], a[1]))))),
+    ("%kind", 1, |a| Ok(Value::Sym(kind(a[0])))),
+    ("%symcat", 2, |a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(a[0])?, sym(a[1])?))))),
+    ("%symbytes", 1, |a| Ok(Value::Sym(super::intern(&bytes_text(a[0])?)))),
+    ("%symbyte", 2, |a| Ok(Value::Int(sym(a[0])?.as_bytes().get(usize::try_from(int(a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b))))),
+    ("%car", 1, |a| Ok(pair(a[0])?.0.clone())),
+    ("%cdr", 1, |a| Ok(pair(a[0])?.1.clone())),
     ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone()))))),
     ("%null?", 1, |a| Ok(Value::Int(i64::from(matches!(a[0], Value::Nil))))),
     ("%write", 2, |a| {
-        let text = show(&a[1]);
-        if int(&a[0])? == 2 { eprintln!("{text}") } else { println!("{text}") }
+        let text = show(a[1]);
+        if int(a[0])? == 2 { eprintln!("{text}") } else { println!("{text}") }
         Ok(Value::Int(0))
     }),
     ("%exit", 1, |a| {
         let _ = std::io::stdout().flush();
-        std::process::exit(int(&a[0])? as i32)
+        std::process::exit(int(a[0])? as i32)
     }),
 ];
 
@@ -138,16 +138,23 @@ fn pair(v: &Value) -> Result<&(Value, Value), String> {
     }
 }
 
-fn kind(v: &Value) -> &'static str {
-    match v {
-        Value::Int(_) => "int",
-        Value::Float(_) => "float",
-        Value::Block(_) => "ptr",
-        Value::Closure(_) | Value::Cont(_) | Value::Clo(_) | Value::Kont(_) => "fn",
-        Value::Sym(_) => "sym",
-        Value::Nil => "nil",
-        Value::Pair(_) => "list",
-    }
+thread_local! {
+    /// The kind names, interned once: `%kind` returns one of these.
+    static KINDS: [Name; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(super::intern);
+}
+
+/// The symbol naming the kind of `v`.
+fn kind(v: &Value) -> Name {
+    let i = match v {
+        Value::Int(_) => 0,
+        Value::Float(_) => 1,
+        Value::Block(_) => 2,
+        Value::Closure(_) | Value::Cont(_) | Value::Clo(_) | Value::Kont(_) => 3,
+        Value::Sym(_) => 4,
+        Value::Nil => 5,
+        Value::Pair(_) => 6,
+    };
+    KINDS.with(|k| k[i].clone())
 }
 
 /// Identity for heap values and pairs; value equality for numbers and symbols.

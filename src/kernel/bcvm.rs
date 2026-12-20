@@ -123,7 +123,7 @@ impl Vm {
         let n = self.regs.len() - at;
         match f {
             Value::Clo(c) if c.code.params == n => {
-                self.regs.resize(at + c.code.nregs, Value::Nil);
+                self.regs.resize_with(at + c.code.nregs, || Value::Nil);
                 (self.base, self.pc, self.cur) = (at, 0, c);
                 Ok(Flow::Enter)
             }
@@ -159,10 +159,22 @@ impl Vm {
         self.set(k.live.ret, v);
     }
 
+    /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op.
     fn prim(&self, op: u16, args: &[Arg]) -> Result<Value, String> {
-        let mut buf = [Value::Nil, Value::Nil, Value::Nil];
-        buf.iter_mut().zip(args).for_each(|(slot, a)| *slot = self.load(a));
-        (OPS[op as usize].2)(&buf[..args.len()])
+        let env = self.cur.env.borrow();
+        let at = |a: &Arg| match a {
+            Arg::Reg(r) => &self.regs[self.base + *r as usize],
+            Arg::Env(i) => &env[*i as usize],
+            Arg::Const(k) => &self.cur.code.consts[*k as usize],
+        };
+        let f = OPS[op as usize].2;
+        match args {
+            [] => f(&[]),
+            [a] => f(&[at(a)]),
+            [a, b] => f(&[at(a), at(b)]),
+            [a, b, c] => f(&[at(a), at(b), at(c)]),
+            _ => Err("an op takes at most three operands".into()),
+        }
     }
 
     /// Pushes the values of `args` as the next registers; returns where they start.
@@ -199,10 +211,14 @@ impl Vm {
         }
     }
 
+    /// Stores `v` in register `r`. A number or nil being overwritten has nothing to drop, so its
+    /// drop glue (an out-of-line call per instruction) is skipped.
     #[inline]
     fn set(&mut self, r: u16, v: Value) {
-        let i = self.base + r as usize;
-        self.regs[i] = v;
+        let old = std::mem::replace(&mut self.regs[self.base + r as usize], v);
+        if matches!(old, Value::Int(_) | Value::Float(_) | Value::Nil) {
+            std::mem::forget(old);
+        }
     }
 }
 

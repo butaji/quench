@@ -101,7 +101,7 @@ fn collect(node: Rc<Term>, env: Link, mut vals: Vec<Value>, stack: &mut Vec<Fram
         }
     }
     match &*node {
-        Term::Op(i, _) => Ok(Ctl::Ret((OPS[*i].2)(&vals)?)),
+        Term::Op(i, _) => Ok(Ctl::Ret((OPS[*i].2)(&vals.iter().collect::<Vec<_>>())?)),
         _ => {
             let f = vals.remove(0);
             apply(f, vals, stack)

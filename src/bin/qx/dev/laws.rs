@@ -14,7 +14,7 @@ use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
-use super::luatree;
+use super::lua_kernel::{compiled, output, surface_value};
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
 
@@ -215,6 +215,9 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
+/// The arguments of the Lua laws' chunks: the richards sizes, 1 1 1.
+const LUA_ARGS: &[&str] = &["1", "1", "1"];
+
 const KERNEL: &[RustLaw] = &[
     ("corpus", kernel_corpus),
     ("surface", kernel_surface),
@@ -241,10 +244,6 @@ fn expected(text: &str) -> Option<&str> {
     text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim)
 }
 
-/// The compiled-in source of `path`.
-fn compiled(path: &str) -> &'static str {
-    ql::qc::built::FILES.iter().find(|(p, _)| *p == path).map_or_else(|| panic!("{path} is not compiled in"), |(_, s)| s)
-}
 
 /// The value the Rust kernel shows for `program`, a KQ expression, run as `(let ((run EVALUATOR))
 /// (run (quote PROGRAM) () identity))`: the evaluator is itself a KQ expression, so this runs it
@@ -349,21 +348,7 @@ fn check_surface(run: fn(&[u8]) -> Result<ql::kernel::Value, String>) {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// The printed value of the surface program `text`: `expand` (`surface`, a KQ expression) turns the
-/// quoted program into a KQ term on the kernel, which `run` then evaluates.
-fn surface_value(surface: &str, text: &str, run: fn(&[u8]) -> Result<ql::kernel::Value, String>) -> Result<String, String> {
-    let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
-    let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
-    Ok(ql::kernel::show(&run(term.as_bytes())?))
-}
 
-/// The Lua chunk `src`, run on the kernel by `qc/kernel/lua.qc` (compiled in) with the arguments 1 1 1:
-/// the text it printed, or the error pair the kernel shows.
-fn lua_output(src: &[u8], name: &str, run: fn(&[u8]) -> Result<ql::kernel::Value, String>) -> String {
-    let tree = luatree::kq_tree(src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let program = format!("{}\n(lua-run (quote {tree}) (quote (1 1 1)))", compiled("qc/kernel/lua.qc"));
-    surface_value(compiled("qc/kernel/surface.qc"), &program, run).unwrap_or_else(|e| format!("error: {e}"))
-}
 
 /// Each Lua program of `qc/kernel/lua-tests` prints what its first line `-- => ` says: its printed
 /// lines separated by `\n` (written as an escape), tabs as `\t`, and a final newline.
@@ -382,7 +367,7 @@ fn kernel_lua_small() {
             continue;
         };
         let want = format!("{}\n", want.replace("\\n", "\n").replace("\\t", "\t"));
-        let got = lua_output(&src, &name, ql::kernel::run_source);
+        let got = output(&src, &name, LUA_ARGS, ql::kernel::run_source);
         if got != want {
             failed.push(format!("{name}: want {want:?}, got {got:?}"));
         }
@@ -395,7 +380,7 @@ fn kernel_lua_richards() {
     const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
     let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
     let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
-    let got = lua_output(&src, "richards.lua", ql::kernel::run_source);
+    let got = output(&src, "richards.lua", LUA_ARGS, ql::kernel::run_source);
     assert!(got == want, "richards: got {got:?}, want {want:?}");
 }
 
@@ -404,6 +389,6 @@ fn kernel_lua_richards_bc() {
     const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
     let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
     let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
-    let got = lua_output(&src, "richards.lua", ql::kernel::run_bc_source);
+    let got = output(&src, "richards.lua", LUA_ARGS, ql::kernel::run_bc_source);
     assert!(got == want, "richards (bytecode): got {got:?}, want {want:?}");
 }

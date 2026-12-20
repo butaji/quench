@@ -96,9 +96,15 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
     machine::run(program(src)?)
 }
 
+/// Reads the single program of `src` and compiles it to bytecode; the result runs it to its final value.
+pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
+    let code = bc::compile(&*program(src)?);
+    Ok(move || bcvm::run(code))
+}
+
 /// Reads the single program of `src` and runs it as bytecode; its final value.
 pub fn run_bc_source(src: &[u8]) -> Result<Value, String> {
-    bcvm::run(bc::compile(&*program(src)?))
+    compile_bc(src)?()
 }
 
 /// A value as the program's output shows it.

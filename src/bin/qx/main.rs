@@ -16,6 +16,7 @@
 //! qx js [--check] FILE.js           run JavaScript (the generated compiler, qc/gen/js-compiler.qc)
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
 //! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
+//! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
 //! qx rss CMD ARGS...               print peak resident set size in KB
 //! qx gen                          src/vm/ops_gen.rs printed from qc/ops by qc/rust-ops.qc; src/qc/native/ from the programs
 //! qx lint                         the single-source gate: repeated facts across Rust and QuenchCode
@@ -23,7 +24,7 @@
 
 mod dev;
 
-use dev::{cost, diff, generate, js, kernel, laws, luatree, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, kernel, laws, lua_kernel, luatree, prim, prof, quench, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -58,6 +59,7 @@ fn main() {
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
         "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
         "luatree" => luatree::command(rest),
+        "kq-lua" => lua_kernel::command(rest),
         "rss" => rss::command(rest),
         #[cfg(feature = "lint")]
         "lint" => lint::command(rest),
