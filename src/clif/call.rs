@@ -77,8 +77,11 @@ impl Cx<'_, '_> {
         // A call writes registers and tables only through a pointer it is given (the frame, a
         // register, VM): nothing else it leaves is known. A shim with none reads its words only.
         let points = args.iter().any(|&a| may_point(self.host, self.prog, a));
+        // Code given the VM alone writes no register (`live::Walk::vm_reads`) unless an upvalue may
+        // point into the frame: the registers' kinds and words stand, a table's shape may not.
+        let frame = self.region.is_none_or(|r| r.live.captures) || args.iter().any(|&a| may_point(self.host, self.prog, a) && self.prog.b.sym(a) != Some("vm"));
         if points {
-            self.known.wrote();
+            if frame { self.known.wrote() } else { self.known.wrote_heap() }
         }
         let mut vals = Vec::with_capacity(args.len() + 1);
         for &a in args {
@@ -96,7 +99,15 @@ impl Cx<'_, '_> {
         // It reads the frame from memory, and may write it.
         if points {
             self.flush();
-            self.invalidate();
+            if frame {
+                self.invalidate();
+                // A frame pointer reaches its register and the ones above it.
+                for &a in args {
+                    if may_point(self.host, self.prog, a) && self.prog.b.sym(a) != Some("vm") {
+                        self.path.wrote_from = self.path.wrote_from.min(self.lowest(a));
+                    }
+                }
+            }
         }
         let fref = self.callee_ref(name, vals.len())?;
         let call = self.b.ins().call(fref, &vals);
@@ -243,11 +254,26 @@ impl Cx<'_, '_> {
         } else {
             k.frame.cached.retain(|&r| r < a);
             k.frame.raw.retain(|&r, _| r < a);
-            k.env = crate::clif::cx::kinds_of(std::mem::take(&mut k.env)).into_iter().filter(|&(r, _)| r < a).collect();
+            // A register below `a` the path did not write keeps the kind its version entered with.
+            let (path, mut env) = (&self.path, crate::clif::cx::kinds_of(std::mem::take(&mut k.env)));
+            for (&r, &kind) in &path.entry {
+                if r < a && r < path.wrote_from && !path.written.contains(&r) {
+                    env.entry(r).or_insert(kind);
+                }
+            }
+            k.env = crate::clif::cx::kinds_of(env).into_iter().filter(|&(r, _)| r < a).collect();
             k.holds.retain(|&r, _| r < a);
         }
         k.shapes.clear();
         Ok(())
+    }
+
+    /// The lowest register a pointer argument reaches: its `(p X)` register, else the frame's start.
+    fn lowest(&mut self, e: Ref) -> usize {
+        match self.prog.b.list(e) {
+            Some(items) if self.prog.b.sym(items[0]) == Some("p") => self.reg_index(items).unwrap_or(0),
+            _ => 0,
+        }
     }
 
     /// The code, first and second payload words of a result (a word shim's value is its first).
@@ -470,13 +496,22 @@ impl Cx<'_, '_> {
         // matter here. Every dirty register stays: memory is written from its Variable later.
         let live = r.live.kinds.get(&addr);
         let is_live = |k: usize| live.is_none_or(|l| l.contains(k));
-        let env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
+        let mut env: Env = self.known.env.iter().filter(|&(&k, _)| is_live(k)).map(|(&k, &kind)| (k, kind)).collect();
+        let met = match v.arrived.get(&addr) {
+            Some(m) => crate::clif::cx::meet(m, &env),
+            None => env.clone(),
+        };
+        v.arrived.insert(addr, met);
+        if let Some(agreed) = v.agreed.as_ref() {
+            let all = agreed.get(&addr).cloned().unwrap_or_default();
+            env = crate::clif::cx::meet(&env, &all);
+        }
         // The frame a version of the cell holds is the cell's own, whatever the path (`cx::held`).
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
         let mut frame = held(r.live, addr);
         // A register the version knows the kind of is held in its kind's representation.
-        frame.raw = frame.cached.iter().filter_map(|&r| match self.known.env.get(&r) {
+        frame.raw = frame.cached.iter().filter_map(|&r| match env.get(&r) {
             Some(&Reg::Kind(k)) => Some((r, k)),
             _ => None,
         }).collect();

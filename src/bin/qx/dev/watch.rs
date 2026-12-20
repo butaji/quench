@@ -81,10 +81,72 @@ fn snapshot() -> Snapshot {
 
 /// The sources that differ between two snapshots, relative to the crate root.
 fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
-    let differs = |(p, t): &(PathBuf, SystemTime)| !old.iter().any(|(q, u)| q == p && u == t);
-    let removed = old.iter().filter(|(p, _)| !new.iter().any(|(q, _)| q == p));
     let rel = |p: &PathBuf| p.strip_prefix(root()).unwrap_or(p).to_string_lossy().into_owned();
-    new.iter().filter(|e| differs(e)).chain(removed).map(|(p, _)| rel(p)).collect()
+    let mut changes = Vec::new();
+    let mut old_at = 0;
+    for (path, modified) in new {
+        while old_at < old.len() && old[old_at].0.as_path() < path.as_path() {
+            old_at += 1;
+        }
+        let differs = old
+            .get(old_at)
+            .is_none_or(|(old_path, old_modified)| old_path != path || old_modified != modified);
+        if differs {
+            changes.push(rel(path));
+        }
+    }
+
+    let mut new_at = 0;
+    for (path, _) in old {
+        while new_at < new.len() && new[new_at].0.as_path() < path.as_path() {
+            new_at += 1;
+        }
+        let removed = new.get(new_at).is_none_or(|(new_path, _)| new_path != path);
+        if removed {
+            changes.push(rel(path));
+        }
+    }
+    changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Snapshot, changed};
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    fn snapshot(entries: &[(&str, u64)]) -> Snapshot {
+        entries
+            .iter()
+            .map(|(path, seconds)| {
+                (PathBuf::from(path), SystemTime::UNIX_EPOCH + Duration::from_secs(*seconds))
+            })
+            .collect()
+    }
+
+    fn paths(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    #[test]
+    fn snapshot_diff_preserves_add_modify_remove_order() {
+        let old = snapshot(&[("a.lua", 1), ("b.lua", 2), ("d.lua", 4)]);
+        let new = snapshot(&[("a.lua", 1), ("b.lua", 3), ("c.lua", 3)]);
+        assert_eq!(changed(&old, &new), paths(&["b.lua", "c.lua", "d.lua"]));
+    }
+
+    #[test]
+    fn identical_snapshots_have_no_changes() {
+        let files = snapshot(&[("a.lua", 1), ("b.lua", 2)]);
+        assert!(changed(&files, &files).is_empty());
+    }
+
+    #[test]
+    fn empty_snapshots_report_all_additions_then_removals() {
+        let files = snapshot(&[("a.lua", 1), ("b.lua", 2)]);
+        assert_eq!(changed(&Snapshot::new(), &files), paths(&["a.lua", "b.lua"]));
+        assert_eq!(changed(&files, &Snapshot::new()), paths(&["a.lua", "b.lua"]));
+    }
 }
 
 /// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the generated Lua compiler's and

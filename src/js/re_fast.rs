@@ -344,7 +344,7 @@ fn run_at(p: &Prog, s: &[u8], start: usize, sc: &mut Scratch) -> bool {
     let mut steps = 0usize;
     loop {
         steps += 1;
-        if steps > 100_000 {
+        if steps > 10_000_000 {
             return false;
         }
         let ok = match &p.code[pc] {

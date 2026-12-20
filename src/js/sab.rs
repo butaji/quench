@@ -1,5 +1,6 @@
 //! Thread-safe SharedArrayBuffer backing store and Atomics primitives (zero `unsafe`).
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
@@ -8,7 +9,15 @@ use std::time::{Duration, Instant};
 use crate::value::Value;
 use crate::vm::{Args, N, Vm};
 
-use super::rt::{farg, ret1, str_arg};
+use super::rt::{farg, js_err, ret1, str_arg};
+
+thread_local! {
+    static CAN_BLOCK: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn set_can_block(v: bool) {
+    CAN_BLOCK.with(|c| c.set(v));
+}
 
 type Waiter = Arc<(Mutex<bool>, Condvar)>;
 
@@ -164,6 +173,9 @@ pub(super) fn js_sab_rmw(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 pub(super) fn js_sab_wait(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    if !CAN_BLOCK.with(Cell::get) {
+        return Err(js_err(vm, "TypeError", "Atomics.wait cannot be called in this context"));
+    }
     let id = iarg(vm, a, 0);
     let off = iarg(vm, a, 1).max(0) as usize;
     let timeout_ms = farg(vm, a, 3);

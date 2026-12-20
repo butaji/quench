@@ -10,70 +10,10 @@ use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, special
 use crate::js;
 use crate::laws;
 use crate::qc::primitives;
+use crate::block::{Atom, Blocks, Head, Kind, Ref};
+use crate::qc::reader::read_data;
 
 laws! {
-
-/// A residual's text as s-expressions: a list, a symbol or literal (strings keep their quote).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Sx {
-    Atom(String),
-    List(Vec<Sx>),
-}
-
-/// Parses QuenchCode text into its top-level forms: `(`, `)`, `"strings"` with escapes, `;`
-/// comments, quote marks (dropped) and atoms.
-pub(crate) fn sexps(text: &str) -> Vec<Sx> {
-    fn parse(cs: &[char], i: &mut usize, out: &mut Vec<Sx>, depth: usize) {
-        while *i < cs.len() {
-            match cs[*i] {
-                c if c.is_whitespace() || c == '\'' => *i += 1,
-                ';' => {
-                    while *i < cs.len() && cs[*i] != '\n' {
-                        *i += 1;
-                    }
-                }
-                ')' => {
-                    *i += 1;
-                    if depth > 0 {
-                        return;
-                    }
-                }
-                '(' => {
-                    *i += 1;
-                    let mut kids = Vec::new();
-                    parse(cs, i, &mut kids, depth + 1);
-                    out.push(Sx::List(kids));
-                }
-                '"' => {
-                    let mut s = String::from("\"");
-                    *i += 1;
-                    while *i < cs.len() && cs[*i] != '"' {
-                        if cs[*i] == '\\' && *i + 1 < cs.len() {
-                            *i += 1;
-                        }
-                        s.push(cs[*i]);
-                        *i += 1;
-                    }
-                    *i += 1;
-                    out.push(Sx::Atom(s));
-                }
-                _ => {
-                    let mut s = String::new();
-                    while *i < cs.len() && !cs[*i].is_whitespace() && !matches!(cs[*i], '(' | ')' | '"' | ';') {
-                        s.push(cs[*i]);
-                        *i += 1;
-                    }
-                    out.push(Sx::Atom(s));
-                }
-            }
-        }
-    }
-    let cs: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    let mut out = Vec::new();
-    parse(&cs, &mut i, &mut out, 0);
-    out
-}
 
 /// What the typed-residue count found in one residual: the residues, by the generic operation.
 #[derive(Debug, Default)]
@@ -93,126 +33,121 @@ const GENERIC_OPS: &[&str] = &[
 /// is not one: its result is a tag, but it is itself the dispatch on a value of unknown type.)
 const TYPED_RESULT_OPS: &[&str] = &["<", ">", "<=", ">=", "=", "!=", "not"];
 
-fn is_literal(a: &str) -> bool {
-    a.starts_with('"') || a == "#t" || a == "#f" || a == "nil" || a.parse::<f64>().is_ok()
+fn is_literal(b: &Blocks, r: Ref) -> bool {
+    matches!(b.atom(r), Atom::Str(_) | Atom::Int(_) | Atom::Float(_) | Atom::Bool(_) | Atom::Nil)
 }
 
-fn is_int_literal(a: &str) -> bool {
-    a.parse::<i64>().is_ok()
+fn is_int_literal(b: &Blocks, r: Ref) -> bool {
+    matches!(b.atom(r), Atom::Int(_))
 }
 
 /// Whether a binding's type is statically known in the scope it is walked in: `known` names
 /// are literal-typed or typed-result bindings never assigned by `set!`.
 #[derive(Default)]
 struct Scope {
-    known: std::collections::HashSet<String>,
-    assigned: std::collections::HashSet<String>,
+    known: std::collections::HashSet<Ref>,
+    assigned: std::collections::HashSet<Ref>,
 }
 
 impl Scope {
     /// The static type of `e`: a literal, a known binding, or a typed-result operation whose
     /// operands make the result static (`+`, `-`, `*` need every operand known).
-    fn is_known(&self, e: &Sx) -> bool {
-        match e {
-            Sx::Atom(a) => is_literal(a) || (self.known.contains(a) && !self.assigned.contains(a)),
-            Sx::List(items) => match items.first() {
-                Some(Sx::Atom(h)) if h == "at" || h == "do" => items.last().is_some_and(|x| self.is_known(x)),
-                Some(Sx::Atom(h)) if TYPED_RESULT_OPS.contains(&h.as_str()) => true,
-                Some(Sx::Atom(h)) if matches!(h.as_str(), "+" | "-" | "*") => items.len() > 1 && items[1..].iter().all(|x| self.is_known(x)),
-                _ => false,
-            },
+    fn is_known(&self, b: &Blocks, e: Ref) -> bool {
+        if is_literal(b, e) {
+            return true;
+        }
+        if e.kind() == Kind::Sym {
+            return self.known.contains(&e) && !self.assigned.contains(&e);
+        }
+        let Some(items) = b.list(e) else { return false };
+        match items.first().and_then(|&r| b.sym(r)) {
+            Some("at" | "do") => items.last().is_some_and(|&x| self.is_known(b, x)),
+            Some(h) if TYPED_RESULT_OPS.contains(&h) => true,
+            Some("+" | "-" | "*") => items.len() > 1 && items[1..].iter().all(|&x| self.is_known(b, x)),
+            _ => false,
         }
     }
 
     /// Walks `e` (under the bindings it has), counting the residues in it.
-    fn walk(&mut self, e: &Sx, out: &mut Residues) {
-        let Sx::List(items) = e else { return };
-        let head = match items.first() {
-            Some(Sx::Atom(h)) => h.as_str(),
-            _ => "",
-        };
+    fn walk(&mut self, b: &Blocks, e: Ref, out: &mut Residues) {
+        let Some(items) = b.list(e) else { return };
+        let head = items.first().and_then(|&r| b.sym(r)).unwrap_or("");
         match head {
             "quote" => {}
             "let" => {
-                let bindings = match items.get(1) {
-                    Some(Sx::List(b)) => b.as_slice(),
-                    _ => &[],
-                };
+                let bindings = items.get(1).and_then(|&r| b.list(r)).unwrap_or(&[]);
                 let mut bound = Vec::new();
-                for b in bindings {
-                    if let Sx::List(pair) = b
-                        && let [Sx::Atom(name), init] = pair.as_slice()
+                for &binding in bindings {
+                    if let Some(pair) = b.list(binding)
+                        && let [name, init] = pair
                     {
-                        self.walk(init, out);
-                        bound.push((name.clone(), self.is_known(init)));
+                        self.walk(b, *init, out);
+                        bound.push((*name, self.is_known(b, *init)));
                     }
                 }
                 let saved = self.known.clone();
                 for (name, k) in bound {
                     if k {
-                        self.known.insert(name.clone());
+                        self.known.insert(name);
                     } else {
                         self.known.remove(&name);
                     }
                 }
-                items[2..].iter().for_each(|x| self.walk(x, out));
+                items[2..].iter().for_each(|&x| self.walk(b, x, out));
                 self.known = saved;
             }
             "for" => {
-                let Some(Sx::List(spec)) = items.get(1) else { return };
-                spec.iter().skip(1).for_each(|p| self.walk(p, out));
-                let (Some(var), Some(start)) = (spec.first().and_then(as_atom), spec.get(1).and_then(as_atom)) else { return };
-                let step = spec.get(3).and_then(as_atom).unwrap_or("1");
-                let saved = self.known.clone();
-                if is_int_literal(start) && is_int_literal(step) {
-                    self.known.insert(var.to_string());
-                } else {
-                    self.known.remove(var);
+                let Some(spec) = items.get(1).and_then(|&r| b.list(r)) else { return };
+                spec.iter().skip(1).for_each(|&p| self.walk(b, p, out));
+                let (Some(&var), Some(&start)) = (spec.first(), spec.get(1)) else { return };
+                if var.kind() != Kind::Sym {
+                    return;
                 }
-                items[2..].iter().for_each(|x| self.walk(x, out));
+                let step_is_int = spec.get(3).is_none_or(|&step| is_int_literal(b, step));
+                let saved = self.known.clone();
+                if is_int_literal(b, start) && step_is_int {
+                    self.known.insert(var);
+                } else {
+                    self.known.remove(&var);
+                }
+                items[2..].iter().for_each(|&x| self.walk(b, x, out));
                 self.known = saved;
             }
             "fn" | "define" => {
                 let saved = self.known.clone();
-                let (params, body) = match items.get(1) {
-                    Some(Sx::List(sig)) => (sig.iter().skip(if head == "define" { 1 } else { 0 }).collect::<Vec<_>>(), &items[2..]),
-                    _ => (Vec::new(), items.get(2..).unwrap_or(&[])),
-                };
-                for p in params {
-                    if let Sx::Atom(name) = p {
-                        self.known.remove(name);
+                let params = items.get(1).and_then(|&sig| b.list(sig)).unwrap_or_default();
+                for &p in params.iter().skip(if head == "define" { 1 } else { 0 }) {
+                    if p.kind() == Kind::Sym {
+                        self.known.remove(&p);
                     }
                 }
-                body.iter().for_each(|x| self.walk(x, out));
+                items.get(2..).unwrap_or_default().iter().for_each(|&x| self.walk(b, x, out));
                 self.known = saved;
             }
             _ => {
-                if GENERIC_OPS.contains(&head) && items.len() > 1 && items[1..].iter().all(|x| self.is_known(x)) {
+                if GENERIC_OPS.contains(&head) && items.len() > 1 && items[1..].iter().all(|&x| self.is_known(b, x)) {
                     out.total += 1;
                     *out.by_op.entry(head.to_string()).or_default() += 1;
                 }
-                items.iter().for_each(|x| self.walk(x, out));
+                items.iter().for_each(|&x| self.walk(b, x, out));
             }
         }
-    }
-}
-
-fn as_atom(s: &Sx) -> Option<&str> {
-    match s {
-        Sx::Atom(a) => Some(a.as_str()),
-        Sx::List(_) => None,
     }
 }
 
 /// Every symbol a `set!` in the residual assigns: such a binding's type is not static.
-fn assigned_names(e: &Sx, out: &mut std::collections::HashSet<String>) {
-    if let Sx::List(items) = e {
-        if let [Sx::Atom(h), Sx::Atom(name), ..] = items.as_slice()
-            && h == "set!"
+fn assigned_names(b: &Blocks, e: Ref, out: &mut std::collections::HashSet<Ref>) {
+    if let Some(items) = b.list(e) {
+        if let [h, name, ..] = items
+            && b.sym(*h) == Some("set!")
+            && name.kind() == Kind::Sym
         {
-            out.insert(name.clone());
+            out.insert(*name);
         }
-        items.iter().for_each(|x| assigned_names(x, out));
+        if items.first().is_some_and(|&h| h == Ref::head(Head::Quote)) {
+            return;
+        }
+        items.iter().for_each(|&x| assigned_names(b, x, out));
     }
 }
 
@@ -221,45 +156,59 @@ fn assigned_names(e: &Sx, out: &mut std::collections::HashSet<String>) {
 /// operation (never assigned with `set!`), or a typed-result operation itself. Such an operation
 /// should be the typed operation the interpreter's facts give, not the universal one.
 pub(crate) fn residues(text: &str) -> Residues {
-    let forms = sexps(text);
+    try_residues(text).unwrap_or_else(|e| panic!("typed residue parse: {e}"))
+}
+
+fn try_residues(text: &str) -> Result<Residues, String> {
+    let mut blocks = Blocks::default();
+    let forms = read_data(&mut blocks, text.as_bytes())?;
+    let forms = blocks.list(forms).expect("reader returns a list of forms");
     let mut assigned = std::collections::HashSet::new();
-    forms.iter().for_each(|f| assigned_names(f, &mut assigned));
+    forms.iter().for_each(|&f| assigned_names(&blocks, f, &mut assigned));
     let mut scope = Scope { known: Default::default(), assigned };
     let mut out = Residues::default();
-    forms.iter().for_each(|f| scope.walk(f, &mut out));
-    out
+    forms.iter().for_each(|&f| scope.walk(&blocks, f, &mut out));
+    Ok(out)
 }
 
 /// The JS interpreter's first projection on one program: its value, the instruction count of the
 /// residual (its chunk and nested functions) and the residual's text.
 pub(crate) fn eval_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
-    use super::project::JS_INTERP;
-    use crate::qc::algebra::sources;
+    eval_interpreter_p1_counted(vm, src, &project::JS_INTERP, Some("ji-install-caller"))
+}
+
+fn eval_interpreter_p1_counted(
+    vm: &mut Vm,
+    src: &str,
+    interpreter: &project::Interpreter,
+    install_caller: Option<&str>,
+) -> Result<(Value, usize, String), String> {
     let ast = js::source(vm, src, "test.js")?;
     vm.root_forever(ast);
-    let interp = sources(JS_INTERP.source)?;
-    let prog = data(vm, &interp)?;
-    let entry = vm.string(JS_INTERP.program.as_bytes());
-    let division = list(vm, &[Value::FALSE]);
-    let svals = list(vm, &[ast]);
-    let prefix = vm.string(b"js");
-    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
+    let interp = crate::qc::algebra::sources(interpreter.source)?;
+    let residual = project::specialize(vm, &interp, interpreter.program, &[false], &[ast], interpreter.name)?;
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
+    let proto = boot::residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let count = instructions(&proto);
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
-    let install = vm.get_global("ji-install-caller");
-    vm.call(install, &[]).map_err(|e| shown(vm, e))?;
-    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
+    if let Some(name) = install_caller {
+        let install = vm.get_global(name);
+        vm.call(install, &[]).map_err(|e| shown(vm, e))?;
+    }
+    let res = boot::run(vm, proto).map_err(|e| format!("{}\n{shown_text}", e))?;
     Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
 }
 
 pub(crate) fn js_vm() -> Vm {
+    interpreter_vm(&project::JS_INTERP, "js-interp", "read the JS sources")
+}
+
+fn interpreter_vm(interpreter: &project::Interpreter, chunk: &'static str, source_error: &str) -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     crate::lib::open_all(&mut vm);
     js::open(&mut vm);
-    js::load(&mut vm, &js::sources().expect("read the JS sources")).expect("load the JS sources");
+    let srcs = js::sources_for(interpreter, chunk).expect(source_error);
+    js::load(&mut vm, &srcs).expect("load the JS sources");
     vm
 }
 
@@ -275,7 +224,7 @@ pub(crate) fn val_str(vm: &mut Vm, v: Value) -> String {
     String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
 }
 
-/// One QuenchCode runtime file loaded into `vm` under its chunk name, as quench-js loads it.
+/// One QuenchCode compiler source loaded from the crate root with its chunk name.
 fn load_qc(vm: &mut Vm, file: &str, name: &str) -> Result<(), String> {
     let path = crate::root().join(file);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -291,21 +240,7 @@ fn js_compile_instructions(src: &str) -> Result<usize, String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     crate::lib::open_all(&mut vm);
-    js::open(&mut vm);
-    let global = vm.globals();
-    vm.set_global("_G", global);
-    load_qc(&mut vm, "qc/es-prim.qc", "es-prim")?;
-    load_qc(&mut vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
-    for (g, f) in [("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)), ("JS-STR-META", Vm::set_string_metatable), ("JS-NUM-META", Vm::set_num_metatable)] {
-        let m = vm.get_global(g);
-        f(&mut vm, m);
-    }
-    load_qc(&mut vm, "qc/js-re.qc", "js-re")?;
-    load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
-    let re_init = vm.get_global("jf-re-init-fast");
-    vm.call(re_init, &[]).map(drop).map_err(|e| shown(&mut vm, e))?;
-    load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
-    load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
+    js::open_fast_compiler(&mut vm, load_qc)?;
     let ast = js::source(&mut vm, src, "test.js")?;
     let compile_fn = vm.get_global("js-compile");
     let res = vm.with_roots(&[ast], |vm| vm.call(compile_fn, &[ast]).map_err(|e| shown(vm, e)))?;
@@ -344,47 +279,68 @@ const JS_CORPUS: &[(&str, &str)] = &[
 static JS_P1: super::lua_tests::Memo<Result<(String, usize, String), String>> = super::lua_tests::Memo::new();
 
 fn js_p1(src: &str) -> Result<(String, usize, String), String> {
-    JS_P1.get(src.to_string(), || {
+    JS_P1.get(format!("js:{src}"), || {
         let mut vm = js_vm();
         eval_p1_counted(&mut vm, src).map(|(v, n, text)| (val_str(&mut vm, v), n, text))
     })
+}
+
+fn js2_p1(src: &str) -> Result<(String, usize, String), String> {
+    JS_P1.get(format!("js2:{src}"), || {
+        let mut vm = js2_vm();
+        js2_p1_counted(&mut vm, src).map(|(v, n, text)| (val_str(&mut vm, v), n, text))
+    })
+}
+
+fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
+    eval_direct(vm, src).map(|v| val_str(vm, v))
 }
 
 /// The first projection of js-interp against the JS direct compiler, per program: the value
 /// equals direct interpretation's, and the residual's instruction count is at most js-compile's.
 #[law]
 fn js_first_projection() {
-    let outcomes = crate::parallel::map(JS_CORPUS, |&(src, want)| {
-        let mut vm = js_vm();
-        let direct = match eval_direct(&mut vm, src) {
-            Ok(v) => val_str(&mut vm, v),
-            Err(e) => return (None, vec![format!("direct failed on `{src}`: {e}")]),
+    first_projection("js", JS_CORPUS, js_vm, js_direct_str, js_p1);
+}
+
+fn first_projection(
+    kind: &str,
+    corpus: &[(&str, &str)],
+    make_vm: fn() -> Vm,
+    direct_eval: fn(&mut Vm, &str) -> Result<String, String>,
+    p1_eval: fn(&str) -> Result<(String, usize, String), String>,
+) {
+    let outcomes = crate::parallel::map(corpus, |&(src, want)| {
+        let mut vm = make_vm();
+        let direct = match direct_eval(&mut vm, src) {
+            Ok(v) => v,
+            Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
         };
         if direct != want {
-            return (None, vec![format!("direct gives {direct} on `{src}`, want {want}")]);
+            return (None, vec![format!("{kind} direct gives {direct} on `{src}`, want {want}")]);
         }
-        let p1 = match js_p1(src) {
-            Ok((v, n, _)) => (v, n),
-            Err(e) => return (None, vec![format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+        let p1 = match p1_eval(src) {
+            Ok(p1) => p1,
+            Err(e) => return (None, vec![format!("{kind} P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
         };
         let mut bad = Vec::new();
         if p1.0 != direct {
-            bad.push(format!("P1 gives {} on `{src}`, direct {direct}", p1.0));
+            bad.push(format!("{kind} P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
         let jc = match js_compile_instructions(src) {
             Ok(n) => n,
             Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
         };
         if p1.1 > jc {
-            bad.push(format!("P1 {} > js-compile {jc} on `{src}`", p1.1));
+            bad.push(format!("{kind} P1 {} > js-compile {jc} on `{src}`", p1.1));
         }
         let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
         (Some(row), bad)
     });
     let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
     let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
-    eprintln!("js first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
-    assert!(bad.is_empty(), "{} JS programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
+    eprintln!("{kind} first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
+    assert!(bad.is_empty(), "{} {kind} programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The binding-time violations of an interpreter's declarations (its BT-SIGS, checked by mix-bta.qc
@@ -471,26 +427,274 @@ fn lua_binding_time_types() {
 /// the core JS corpus identically to direct interpretation.
 #[law]
 fn js_second_projection() {
-    use super::project::JS_INTERP;
-    let by_cogen = project::compiler(&JS_INTERP).expect("P3: cogen(js-interp)");
     let mut vm = js_vm();
+    second_projection(&mut vm, &project::JS_INTERP, JS_CORPUS, "jsc", "", |vm, src| {
+        eval_direct(vm, src).map(|v| val_str(vm, v))
+    }, js_p1);
+}
+
+fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
+    let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).unwrap_or(a.len().min(b.len()));
+    if at == a.len() && at == b.len() {
+        return None;
+    }
+    let excerpt = |text: &str| {
+        let bytes = text.as_bytes();
+        let from = at.saturating_sub(32).min(bytes.len());
+        let to = (at + 64).min(bytes.len());
+        String::from_utf8_lossy(&bytes[from..to]).into_owned()
+    };
+    Some((at, excerpt(a), excerpt(b)))
+}
+
+fn second_projection(
+    vm: &mut Vm,
+    interpreter: &project::Interpreter,
+    corpus: &[(&str, &str)],
+    compiler_name: &str,
+    label: &str,
+    mut direct_eval: impl FnMut(&mut Vm, &str) -> Result<String, String>,
+    p1_eval: fn(&str) -> Result<(String, usize, String), String>,
+) {
+    let by_cogen = project::compiler(interpreter).unwrap_or_else(|e| panic!("P3: cogen({}): {e}", interpreter.name));
     vm.rooted(|vm, r| {
-        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc").expect("load jsc");
-        for &(src, want) in JS_CORPUS {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, compiler_name).unwrap_or_else(|e| panic!("load {compiler_name}: {e}"));
+        for &(src, want) in corpus {
             let ast = js::source(vm, src, "test.js").expect("parse");
             vm.root_forever(ast);
-            let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
-            let direct = val_str(vm, d);
-            let residual = project::generate(vm, r, compile, ast, "js").expect("jsc generate");
+            let direct = direct_eval(vm, src).unwrap_or_else(|e| panic!("{label}direct failed on `{src}`: {e}"));
+            let residual = project::generate(vm, r, compile, ast, interpreter.name).expect("compiler generate");
             let shown_text = text(vm, residual);
-            let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
-            let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-            let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+            let typed = residues(&shown_text);
+            assert!(typed.total == 0, "{label}P2 residual has {} typed residues {:?} on `{src}`", typed.total, typed.by_op);
+            let p1_text = p1_eval(src).unwrap_or_else(|e| panic!("{label}P1 failed on `{src}`: {e}")).2;
+            if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1_text, &shown_text) {
+                panic!("{label}P2 residual differs from P1 at byte {at} on `{src}`; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
+            }
+            let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+            let res = boot::run(vm, proto).unwrap_or_else(|e| panic!("{}\n{shown_text}", e));
             let got = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
-            assert_eq!(direct, want, "direct mismatch on `{src}`");
-            assert_eq!(got, direct, "P2/P3 compiler mismatch on `{src}`");
+            assert_eq!(direct, want, "{label}direct mismatch on `{src}`");
+            assert_eq!(got, direct, "{label}P2/P3 compiler mismatch on `{src}`");
         }
     });
+}
+
+/// The staged JS interpreter (stage 1, qc/js-interp2.qc) runs over the runtime, in a VM of its own:
+/// the runtime and the staged interpreter's sources, its entry `jt-run` for direct evaluation.
+pub(crate) fn js2_vm() -> Vm {
+    interpreter_vm(&project::JS2_INTERP, "js-interp2", "js2 sources")
+}
+
+/// The staged interpreter's classes: programs whose values the old interpreter (js-interp's class
+/// code) gives, each checked by the old interpreter, js2 direct evaluation, its first projection and
+/// its second projection (cogen).
+const JS2_CLASS: &[(&str, &str)] = &[
+    ("class A { m(x) { return x * 2; } } new A().m(21);", "42"),
+    ("class P { constructor(a, b) { this.a = a; this.b = b; } sum() { return this.a + this.b; } } new P(3, 4).sum();", "7"),
+    ("class S { static twice(n) { return n * 2; } } S.twice(5);", "10"),
+    ("class G { constructor() { this._v = 1; } get v() { return this._v * 10; } set v(x) { this._v = x; } } let g = new G(); g.v = 4; g.v;", "40"),
+    ("let k = 'hi'; class C { [k + '!']() { return 'ok'; } } new C()['hi!']();", "ok"),
+    ("class A { constructor(x) { this.x = x; } f() { return this.x + 1; } } class B extends A { constructor(x) { super(x * 2); } f() { return super.f() * 10; } } new B(5).f();", "110"),
+    ("class A { constructor(x) { this.x = x; } } class B extends A {} new B(9).x;", "9"),
+    ("class A { get q() { return 'a'; } } class B extends A { get q() { return super.q + 'b'; } } new B().q;", "ab"),
+    ("class A { static n = 2; static { A.m = A.n * 5; } } A.m;", "10"),
+    ("class A { #f() { return 7; } g() { return this.#f() + 1; } } new A().g();", "8"),
+    ("class A { static #s = 3; static get() { return A.#s; } } A.get();", "3"),
+    ("class A { #p = 1; static has(o) { return #p in o; } } A.has(new A()) + ' ' + A.has({});", "true false"),
+    ("class A { #v = 1; get #g() { return this.#v + 1; } set #g(x) { this.#v = x; } run() { this.#g = 5; return this.#g; } } new A().run();", "6"),
+    ("class A { constructor() { this.t = new.target === B; } } class B extends A {} new B().t;", "true"),
+    ("let r = 'no'; try { D1; } catch (e) { r = 'yes'; } class D1 {} r;", "yes"),
+    ("let E = class { hi() { return 'hi'; } }; new E().hi() + E.name;", "hiE"),
+    ("const K = class Inner { who() { return Inner.name; } }; new K().who();", "Inner"),
+    ("class A { constructor() { this.n = 3; } f() { let g = () => this.n * 2; return g(); } } new A().f();", "6"),
+    ("class A {} class B extends A { constructor() { let r; try { this.q; } catch (e) { r = 'tdz'; } super(); this.r = r; } } new B().r;", "tdz"),
+    ("class A { x = 5; f = () => this.x; } let a = new A(); let f = a.f; f();", "5"),
+    ("class A {} let r = 'no'; try { A(); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static s() { return 'S'; } } class B extends A {} B.s();", "S"),
+    ("class A {} class B extends A {} new B() instanceof A;", "true"),
+    ("class A { a = 1; b = this.a + 1; constructor() { this.c = this.b + 1; } } new A().c;", "3"),
+    ("class A { constructor() { this.base = 1; } } class B extends A { x = this.base + 1; } new B().x;", "2"),
+    ("class A { #p = 1; static read(o) { return o.#p; } } let r = 'no'; try { A.read({}); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static { this.z = 9; } } A.z;", "9"),
+    ("let out = 0; for (let i = 0; i < 3; i++) { class Q { v = i; } out += new Q().v; } out;", "3"),
+    ("class A { static f(x) { return x + 1; } } class B extends A { static f(x) { return super.f(x) * 2; } } B.f(3);", "8"),
+    ("class A { get p() { return 1; } } Object.getOwnPropertyDescriptor(A.prototype, 'p').get.name;", "get p"),
+    ("class A { f = class {}; } new A().f.name;", "f"),
+    ("class A {} class B extends A { m() { super.v = 3; return this.v; } } new B().m();", "3"),
+    ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
+];
+
+/// Direct evaluation by the staged interpreter (its entry on the program's AST), the value as a string.
+fn js2_direct(vm: &mut Vm, src: &str) -> Result<String, String> {
+    use super::project::JS2_INTERP;
+    let ast = js::source(vm, src, "test.js")?;
+    vm.root_forever(ast);
+    let v = call(vm, JS2_INTERP.entry, &[ast])?;
+    Ok(val_str(vm, v))
+}
+
+/// The first projection of the staged interpreter on one program: its value, the residual's
+/// instruction count and text (as `eval_p1_counted`, for JS2's entry).
+fn js2_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
+    eval_interpreter_p1_counted(vm, src, &project::JS2_INTERP, None)
+}
+
+/// The staged interpreter's first projection, per program of the stage-1 corpus: its value equals
+/// direct evaluation's, and the residual's instruction count is at most js-compile's.
+#[law]
+fn js2_first_projection() {
+    first_projection("js2", JS_CORPUS, js2_vm, js2_direct, js2_p1);
+}
+
+/// The binding-time declarations of the staged interpreter hold on the static paths (as js_binding_time_types).
+#[law]
+fn js2_binding_time_types() {
+    use super::project::JS2_INTERP;
+    let mut vm = js2_vm();
+    let (src, _) = JS_CORPUS[0];
+    let ast = js::source(&mut vm, src, "test.js").expect("parse");
+    vm.root_forever(ast);
+    let prog = data(&mut vm, &sources(JS2_INTERP.source).expect("js2 source")).expect("js2 data");
+    let svals = list(&mut vm, &[ast]);
+    let lines = bt_violation_lines(&mut vm, prog, JS2_INTERP.program, svals, "js2").unwrap_or_else(|e| panic!("mix on js2: {}", e.lines().next().unwrap_or("")));
+    eprintln!("js2 binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    let stat = report_bt_roots(&mut vm);
+    assert!(stat == 0, "{stat} static-path binding-time violations in js2-interp's declarations");
+}
+
+/// The second projection on the staged interpreter, by cogen: the compiler it yields runs the
+/// stage-1 corpus identically to direct evaluation.
+#[law]
+fn js2_second_projection() {
+    let mut vm = js2_vm();
+    second_projection(&mut vm, &project::JS2_INTERP, JS_CORPUS, "jsc2", "js2 ", |vm, src| js2_direct(vm, src), js2_p1);
+}
+
+/// The features the staged interpreter adds to stage 1 (qc/js2-syntax.qc), each program with its
+/// value, which js-interp gives too (checked by js2_features).
+const JS2_FEATURES: &[(&str, &str)] = &[
+    (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
+    (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),
+    (r#"let t = 0; switch (3) { case 1: let k = 1; break; default: t = 7; } t;"#, "7"),
+    (r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#, "y"),
+    (r#"let n = 0; for (let i = 0; i < 4; i++) { switch (i) { case 1: continue; default: n += i; } } n;"#, "5"),
+    (r#"let s = ''; for (let k in { a: 1, b: 2 }) s += k; s;"#, "ab"),
+    (r#"let s = ''; for (var k in { a: 1, b: 2, c: 3 }) { if (k === 'b') continue; if (k === 'c') break; s += k; } s;"#, "a"),
+    (r#"let s = ''; for (const i in ['x', 'y']) s += i; s;"#, "01"),
+    (r#"function P() { this.x = 1; } P.prototype.y = 2; let s = ''; for (const k in new P()) s += k; s;"#, "xy"),
+    (r#"let t = 0; for (const v of [1, 2, 3]) t += v; t;"#, "6"),
+    (r#"let s = ''; for (const ch of 'abc') s = ch + s; s;"#, "cba"),
+    (r#"let closed = 0; const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: false }; }, return() { closed = 1; return {}; } }; } }; for (const v of it) { if (v === 2) break; } closed;"#, "1"),
+    (r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#, "x1y1"),
+    (r#"const [a, , b = 5, ...r] = [1, 2, undefined, 4, 5]; const { x, y: { z }, ...rest } = { x: 1, y: { z: 2 }, w: 3 }; a + b + z + x + r.length + rest.w;"#, "14"),
+    (r#"function f({ a, b = 2 }, [c, d]) { return a + b + c + d; } f({ a: 1 }, [3, 4]);"#, "10"),
+    (r#"let p = 1, q = 2; [p, q] = [q, p]; ({ x: p, y: q = 9 } = { x: 5 }); p * 10 + q;"#, "59"),
+    (r#"let s = 0; for (const [k, v] of [[1, 2], [3, 4]]) s += k * v; s;"#, "14"),
+    (r#"let s = ''; for (let { n } of [{ n: 'p' }, { n: 'q' }]) s += n; s;"#, "pq"),
+    (r#"try { throw { m: 'hi' }; } catch ({ m }) { m + '!'; }"#, "hi!"),
+    (r#"const o = { _v: 1, get v() { return this._v * 10; }, set v(x) { this._v = x; } }; o.v = 4; o.v;"#, "40"),
+    (r#"const a = { x: 1 }; const b = { ...a, y: 2 }; b.x + b.y;"#, "3"),
+    (r#"const k = 'zz'; const o = { [k + '1']: 5, m(a) { return a + 1; } }; o.zz1 + o.m(2);"#, "8"),
+    (r#"const o = { a: { b: () => 7 } }; let n = null; (o.a?.b()) + (n?.x ?? 'd') + (o.q?.r.s === undefined ? 'u' : 'v') + (o.f?.() ?? 'z');"#, "7duz"),
+    (r#"let a = null; a ??= 3; let b = 0; b ||= 4; let c = 1; c &&= 9; a + b + c;"#, "16"),
+    (r#"/a(b+)c/.exec('xabbc')[1];"#, "bb"),
+    (r#"let x = (1, 2, 3); let e = 2; e **= 3; x + e + 2 ** 3 ** 2;"#, "523"),
+    (r#"function tag(s, ...v) { return s[0] + v[0] + s[1]; } const n = 4; tag`a${n}b`;"#, "a4b"),
+    (r#"function F() { this.t = new.target === F; } function G() { return new.target === undefined; } new F().t + ':' + G();"#, "true:true"),
+    (r#"function sum(a, b, c) { return a + b + c; } const xs = [1, 2]; sum(...xs, 3) + Math.max(...[1, 5, 2]);"#, "11"),
+    (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
+];
+
+/// Checks one staged-interpreter corpus against the old interpreter, direct staged evaluation, P1
+/// and P2. `kind` keeps failures distinct for the two law names below.
+fn js2_check_corpus(corpus: &[(&str, &str)], kind: &str) {
+    let outcomes = crate::parallel::map(corpus, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut vm = js_vm();
+        match eval_direct(&mut vm, src) {
+            Ok(v) => {
+                let old = val_str(&mut vm, v);
+                if old != want {
+                    bad.push(format!("js-interp gives {old} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js-interp failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(v) if v == want => {}
+            Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, p1_text)) => {
+                let p1 = val_str(&mut vm, value);
+                if p1 != want {
+                    bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
+                }
+                let typed = residues(&p1_text);
+                if typed.total != 0 {
+                    bad.push(format!("js2 P1 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
+                }
+            }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        bad
+    });
+    let mut bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    let by_cogen = project::compiler(&project::JS2_INTERP).expect("P3: cogen(js2-interp)");
+    let mut vm = js2_vm();
+    vm.rooted(|vm, r| {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc2c").expect("load jsc2c");
+        for &(src, want) in corpus {
+            let ast = match js::source(vm, src, "test.js") {
+                Ok(ast) => ast,
+                Err(e) => {
+                    bad.push(format!("js2 P2 parse failed on `{src}`: {e}"));
+                    continue;
+                }
+            };
+            vm.root_forever(ast);
+            let residual = match project::generate(vm, r, compile, ast, "js2") {
+                Ok(x) => x,
+                Err(e) => {
+                    bad.push(format!("js2 P2 generate failed on `{src}`: {e}"));
+                    continue;
+                }
+            };
+            let p2_text = text(vm, residual);
+            let typed = residues(&p2_text);
+            if typed.total != 0 {
+                bad.push(format!("js2 P2 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
+            }
+            match js2_run_residual(vm, residual) {
+                Ok(got) if got == want => {}
+                Ok(got) => bad.push(format!("js2 P2 gives {got} on `{src}`, want {want}")),
+                Err(e) => bad.push(format!("js2 P2 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} js2 {kind} checks failed:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Every staged feature agrees with the old interpreter, and runs through direct, P1 and P2.
+#[law]
+fn js2_features() {
+    js2_check_corpus(JS2_FEATURES, "feature");
+}
+
+/// The result of running a residual's program in `vm`, as a string.
+fn js2_run_residual(vm: &mut Vm, residual: Value) -> Result<String, String> {
+    let proto = boot::residual(vm, residual, "test.js")?;
+    let res = boot::run(vm, proto)?;
+    Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
+}
+
+/// The staged interpreter's classes agree across the old interpreter, direct evaluation, P1 and P2.
+#[law]
+fn js2_classes() {
+    js2_check_corpus(JS2_CLASS, "class");
 }
 
 /// The first projection of qc-interp has no interpreter left in it: no residual names an
@@ -610,14 +814,22 @@ fn typed_residues() {
         (format!("JS P1  {src}"), residues(&text))
     });
     rows.extend(js);
-    for (by, label) in [(Projection::First, "Lua P1"), (Projection::Second, "Lua P2")] {
-        let texts = crate::parallel::map(&awfy_names(), |name| (name.clone(), awfy_residual_text(by, name)));
-        for (name, text) in texts {
-            match text {
-                Ok(t) => rows.push((format!("{label}  {name}"), residues(&t))),
-                Err(e) => panic!("{label} on {name}: {}", e.lines().next().unwrap_or("")),
-            }
+    let js2 = crate::parallel::map(JS_CORPUS, |&(src, _)| {
+        let (_, _, text) = js2_p1(src).unwrap_or_else(|e| panic!("JS2 P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
+        (format!("JS2 P1 {src}"), residues(&text))
+    });
+    rows.extend(js2);
+    let lua = crate::parallel::map(&awfy_names(), |name| {
+        (name.clone(), awfy_residual_text(Projection::First, name), awfy_residual_text(Projection::Second, name))
+    });
+    for (name, p1, p2) in lua {
+        let p1 = p1.unwrap_or_else(|e| panic!("Lua P1 on {name}: {}", e.lines().next().unwrap_or("")));
+        let p2 = p2.unwrap_or_else(|e| panic!("Lua P2 on {name}: {}", e.lines().next().unwrap_or("")));
+        if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1, &p2) {
+            panic!("Lua P2 residual differs from P1 at byte {at} on {name}; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
         }
+        rows.push((format!("Lua P1  {name}"), residues(&p1)));
+        rows.push((format!("Lua P2  {name}"), residues(&p2)));
     }
     let lines: Vec<String> = rows.iter().map(|(label, r)| format!("{label}: {} typed residues {:?}", r.total, r.by_op)).collect();
     eprintln!("typed residues per program (generic operations on statically typed operands):\n{}", lines.join("\n"));
@@ -629,7 +841,7 @@ fn typed_residues() {
 
 #[cfg(test)]
 mod typed_residue_tests {
-    use super::residues;
+    use super::{residues, try_residues};
 
     #[test]
     fn counts_generic_operations_on_statically_typed_operands() {
@@ -641,5 +853,18 @@ mod typed_residue_tests {
         assert_eq!(residues("(= (kind \"s\") \"string\")").total, 1);
         assert_eq!(residues("(for (i 1 n) (+ i 1))").total, 1);
         assert_eq!(residues("(for (i 1 n) (+ i n))").total, 0);
+    }
+
+    #[test]
+    fn quoted_set_does_not_assign_runtime_bindings() {
+        assert_eq!(residues("(let ((x 1)) '(set! x 2) (+ x 2))").total, 1);
+        assert_eq!(residues("(let ((x 1)) (quote (set! x 2)) (+ x 2))").total, 1);
+    }
+
+    #[test]
+    fn string_literals_are_typed_data_and_malformed_text_is_rejected() {
+        assert_eq!(residues("(+ \"(set! x 1)\" \"a\\\"b\")").total, 1);
+        assert!(try_residues("(+ 1 2").is_err());
+        assert!(try_residues("\"unterminated").is_err());
     }
 }

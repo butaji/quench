@@ -369,7 +369,25 @@
          (lead (int-op-of op) args))
         ((and (= op "/") (= (len args) 2) (num-code? (get args 1) st) (num-code? (get args 2) st))
          (lead "float/" args))
+        ((and (= op "es-binop") (= (len args) 3) (constant? (get args 1))
+              (get NUM-OPS (const-value (get args 1))) (num-code? (get args 2) st) (num-code? (get args 3) st))
+         (lead (numeric-head (const-value (get args 1)) (get args 2) (get args 3) st) (rest-of args)))
         (else (lead op args))))
+
+; The runtime's operators on two numbers, and the VM operation each is on them (the runtime's
+; es-add of numbers is `+`, es-lt of numbers `<`, es-strict-eq of numbers `=`, es-div of numbers
+; the float division, `float/`; the int variants of + - * when both are integers). The residual
+; then calls no runtime function: es-binop over a number operator is the VM operator of its kind.
+(define NUM-OPS (let ((t (table)))
+                  (put! t "+" "+") (put! t "-" "-") (put! t "*" "*") (put! t "/" "float/")
+                  (put! t "<" "<") (put! t "<=" "<=") (put! t ">" ">") (put! t ">=" ">=")
+                  (put! t "===" "=") (put! t "==" "=")
+                  t))
+(define INT-VARIANTS (let ((t (table))) (put! t "+" "int+") (put! t "-" "int-") (put! t "*" "int*") t))
+
+(define (numeric-head sym a b st)
+  (let ((iv (get INT-VARIANTS sym)))
+    (if (and iv (int-code? a st) (int-code? b st)) iv (get NUM-OPS sym))))
 
 (define (sd-logic e t env st)
   (cond ((= t "ANDS") (let ((a (sv (get e 2) env st))) (if a (sx (get e 3) env st) (lift a))))

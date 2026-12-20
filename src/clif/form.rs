@@ -190,6 +190,8 @@ impl Cx<'_, '_> {
         // After the join: written if either arm wrote, dead only if both arms are.
         self.path.wrote |= after_then.wrote;
         self.path.reads.extend(after_then.reads);
+        self.path.written.extend(after_then.written);
+        self.path.wrote_from = self.path.wrote_from.min(after_then.wrote_from);
         self.path.dead = before.dead || (after_then.dead || tf.ends) && (self.path.dead || ef.ends);
         let saved = match (tf.ends, ef.ends) {
             (true, _) => ef.saved,

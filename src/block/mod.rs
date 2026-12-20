@@ -1,9 +1,9 @@
 //! The Block store: every source form the front ends read (a Lua syntax tree, a QuenchCode
 //! s-expression) is one Block, a head plus children, kept in flat structure-of-arrays storage.
 //!
-//! - `items[spans[n]..spans[n + 1]]`: node `n`'s items, its head first (a predeclared `Head`, any
-//!   symbol, or any item) and then its children; contiguous because a node is finished after its
-//!   children (post-order), from the build stack;
+//! - `items[ranges[n].0..ranges[n].1]`: node `n`'s items, its head first (a predeclared `Head`, any
+//!   symbol, or any item) and then its children; contiguous, a node grown while it is not at the
+//!   end moved to the end (`grow`);
 //! - a `Ref` is one word: a node index or a small payload inline, tagged by `Kind` in its low bits.
 //!
 //! QuenchCode sees node `n` as the list of its items: `(get n i)` is item `i - 1`, `(len n)` the
@@ -95,7 +95,8 @@ pub struct Mark {
 }
 
 pub struct Blocks {
-    spans: Vec<u32>,
+    /// Each node's items: its span in `items`.
+    ranges: Vec<(u32, u32)>,
     items: Vec<Ref>,
     wide: Vec<u64>,
     pub syms: Syms,
@@ -105,7 +106,7 @@ pub struct Blocks {
 
 impl Default for Blocks {
     fn default() -> Self {
-        let mut b = Blocks { spans: vec![0], items: Vec::new(), wide: Vec::new(), syms: Syms::default(), stack: Vec::new() };
+        let mut b = Blocks { ranges: Vec::new(), items: Vec::new(), wide: Vec::new(), syms: Syms::default(), stack: Vec::new() };
         HEAD_TEXT.iter().for_each(|h| _ = b.syms.intern(h.as_bytes()));
         b
     }
@@ -115,7 +116,7 @@ impl Blocks {
     /// The store a `Vm` keeps while its own is lent out (`Vm::with_blocks`): empty, where `default`
     /// would intern the heads.
     pub fn lent() -> Blocks {
-        Blocks { spans: vec![0], items: Vec::new(), wide: Vec::new(), syms: Syms::lent(), stack: Vec::new() }
+        Blocks { ranges: Vec::new(), items: Vec::new(), wide: Vec::new(), syms: Syms::lent(), stack: Vec::new() }
     }
 }
 

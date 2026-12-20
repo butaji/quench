@@ -401,13 +401,6 @@
   (let ((p (es-to-prim-num v)))
     (if (es-bigint? p) p (es-to-num p))))
 
-(define (es-num-binop a b num-fn bi-fn)
-  (let ((pa (es-to-numeric a)))
-    (let ((pb (es-to-numeric b)))
-      (cond ((and (es-bigint? pa) (es-bigint? pb)) (bi-fn (es-bigint-to-num pa) (es-bigint-to-num pb)))
-            ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
-            (else (num-fn pa pb))))))
-
 (define (es-sub a b)
   (let ((pa (es-to-numeric a)))
     (let ((pb (es-to-numeric b)))
@@ -1017,13 +1010,20 @@
                 ((not (es-nil? (rawget cur pk))) nil)
                 (else (es-proto-lookup-desc (rawget cur ES-PROTO-KEY) pk)))))))
 
-(define (es-arr-trunc-down a i u)
+(define (es-arr-trunc-fast a i u)
   (js-tick)
-  (if (< i u)
-      u
-      (if (not (es-obj-delete a (es-num-to-str i)))
-          (+ i 1)
-          (es-arr-trunc-down a (- i 1) u))))
+  (if (< i u) u
+      (do (rawset a (es-num-to-str i) nil)
+          (es-arr-trunc-fast a (- i 1) u))))
+
+(define (es-arr-trunc-down a i u)
+  (if (es-nil? (rawget a ES-DESCS-KEY))
+      (es-arr-trunc-fast a i u)
+      (do (js-tick)
+          (if (< i u) u
+              (if (not (es-obj-delete a (es-num-to-str i)))
+                  (+ i 1)
+                  (es-arr-trunc-down a (- i 1) u))))))
 
 (define (es-arr-check-len v)
   (let ((u (es-to-uint32 v)))
@@ -1075,6 +1075,23 @@
                                (es-throw-type-error "'set' on proxy: property is read-only and non-configurable"))))))
                  v))))
         ((not (es-object-or-fn? o)) (if strict (es-throw-type-error "Cannot create property on primitive") v))
+        ((and (es-arr? o) (rawequal recv o) (es-int? k) (>= k 0) (< k 4294967295)
+              (es-nil? (rawget o ES-DESCS-KEY))
+              (not (rawequal (rawget o ES-EXT-KEY) #f))
+              (let ((ap (rawget ES-R "Array.prototype")) (op (rawget ES-R "Object.prototype")))
+                (and (rawequal (rawget o ES-PROTO-KEY) ap)
+                     (rawequal (rawget ap ES-PROTO-KEY) op)
+                     (rawequal (rawget op ES-PROTO-KEY) ES-NULL)
+                     (let ((pk (es-num-to-str k)))
+                       (and (es-nil? (rawget ap pk))
+                            (es-nil? (rawget op pk))
+                            (let ((ad (rawget ap ES-DESCS-KEY)) (od (rawget op ES-DESCS-KEY)))
+                              (and (or (es-nil? ad) (es-nil? (rawget ad pk)))
+                                   (or (es-nil? od) (es-nil? (rawget od pk))))))))))
+         (let ((pk (es-num-to-str k)))
+           (rawset o pk v)
+           (when (>= k (es-arr-len o)) (rawset o "length" (+ k 1)))
+           v))
         ((and (es-ta-obj? o) (es-str? (es-prop-key k)) (not (es-nil? (es-canon-num-idx (es-prop-key k)))))
          (let ((pk (es-prop-key k)))
            (let ((ni (es-canon-num-idx pk)))
@@ -1232,14 +1249,20 @@
 
 (define (es-unbox-prim v pred msg)
   (cond ((pred v) v)
-        ((and (es-obj? v) (pred (rawget v ES-PRIM-VAL))) (rawget v ES-PRIM-VAL))
+        ((and (es-obj? v)
+              (not (and (not (es-nil? (rawget ES-R "Date.prototype")))
+                        (es-proto-has (rawget v ES-PROTO-KEY) (rawget ES-R "Date.prototype"))))
+              (pred (rawget v ES-PRIM-VAL)))
+         (rawget v ES-PRIM-VAL))
         (else (es-throw-type-error msg))))
 
 (define (es-require-obj v name)
   (if (not (es-object-or-fn? v)) (es-throw-type-error (.. name " called on non-object")) v))
 
 (define (es-regexp-obj? v)
-  (and (es-obj? v) (rawequal (rawget v ES-PROTO-KEY) (rawget ES-R "RegExp.prototype"))))
+  (and (es-obj? v)
+       (or (rawequal (rawget v ES-PROTO-KEY) (rawget ES-R "RegExp.prototype"))
+           (not (es-nil? (rawget v ES-RE-AST))))))
 
 (define (es-is-regexp? v)
   (if (not (es-object-or-fn? v))
@@ -1852,6 +1875,17 @@
     ("in" (es-in a b)) ("instanceof" (es-instanceof a b))
     (_ (es-throw-syntax-error (.. "unknown binary op " op)))))
 
+; The pure operations: no effect, deterministic, and no throw on scalar operands (numbers, strings,
+; booleans). mix folds a call of one of them whose operands are all such scalars at specialization
+; time, so the residual carries its value (qc/mix-fold.qc, pure-call?). es-binop is pure for the
+; operators of ES-PURE-OPS. src/js/tests.rs checks each one on sample scalars (the purity is checked,
+; not assumed). es-mod is left out: its operand may be zero where a run-time error is raised.
+(define ES-PURE-FNS
+  (list "es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
+        "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop"))
+(define ES-PURE-OPS
+  (list "+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>"))
+
 (define (es-unop op a)
   (match op
     ("-" (es-neg a)) ("+" (es-pos a)) ("!" (es-not a)) ("~" (es-bitnot a))
@@ -2158,14 +2192,21 @@
         (if (not (es-fn? this))
             (es-throw-type-error "Function.prototype.toString requires that 'this' be a Function"))
         (let ((nm (rawget this "name")))
-          (.. "function " (if (and (es-str? nm) (es-ident-name? nm 1 (ES-STR-LEN nm))) nm "") "() { [native code] }"))) 0)
+          (let ((disp (cond ((not (es-str? nm)) "")
+                            ((es-ident-name? nm 1 (ES-STR-LEN nm)) nm)
+                            ((and (>= (ES-STR-LEN nm) 3) (= (ES-STR-BYTE nm 1) 91) (= (ES-STR-BYTE nm (ES-STR-LEN nm)) 93)) nm)
+                            ((and (>= (ES-STR-LEN nm) 5) (or (= (ES-STR-SUB nm 1 4) "get ") (= (ES-STR-SUB nm 1 4) "set "))) nm)
+                            (else ""))))
+            (.. "function " disp "() { [native code] }")))) 0)
 
     (es-def-const fn-proto (es-well-known-sym "hasInstance")
       (es-fn-wrap-native (fn (this args) (es-ordinary-has-instance this (es-arg args 0))) "[Symbol.hasInstance]" 1))
     (let ((FunctionCtor (es-def-ctor global "Function" fn-proto (es-make-fn-ctor "function") 1)))
+      (rawset FunctionCtor ES-DEFER-NT-PROTO #t)
       (let ((def-fk (fn (name kind)
                       (let ((p (es-obj-new-proto fn-proto))
                             (c (es-fn-wrap (es-make-fn-ctor kind) name 1)))
+                        (rawset c ES-DEFER-NT-PROTO #t)
                         (es-def-ro-tag p name)
                         (rawset c ES-PROTO-KEY FunctionCtor)
                         (es-def-const c "prototype" p)
@@ -2228,10 +2269,10 @@
           (if (>= (es-arg-len args) 2) (es-arr-reduce o cb 0 len (es-arg args 1)) (es-arr-reduce-find-init o cb 0 len))))
         (def-cb "every" (fn (o len cb args) (es-arr-every o cb (es-arg args 1) 0 len)))
         (def-cb "some" (fn (o len cb args) (es-arr-some o cb (es-arg args 1) 0 len)))
-        (def-cb "find" (fn (o len cb args) (es-arr-find o cb (es-arg args 1) 0 len)))
-        (def-cb "findIndex" (fn (o len cb args) (es-arr-find-idx o cb (es-arg args 1) 0 len)))
-        (def-cb "findLast" (fn (o len cb args) (es-arr-find-last o cb (es-arg args 1) (- len 1))))
-        (def-cb "findLastIndex" (fn (o len cb args) (es-arr-find-last-idx o cb (es-arg args 1) (- len 1))))
+        (def-cb "find" (fn (o len cb args) (es-arr-find-step o cb (es-arg args 1) 0 len 1 #f)))
+        (def-cb "findIndex" (fn (o len cb args) (es-arr-find-step o cb (es-arg args 1) 0 len 1 #t)))
+        (def-cb "findLast" (fn (o len cb args) (es-arr-find-step o cb (es-arg args 1) (- len 1) -1 -1 #f)))
+        (def-cb "findLastIndex" (fn (o len cb args) (es-arr-find-step o cb (es-arg args 1) (- len 1) -1 -1 #t)))
         (def-cb "reduceRight" (fn (o len cb args)
           (if (>= (es-arg-len args) 2) (es-arr-reduce-right o cb (- len 1) (es-arg args 1)) (es-arr-reduce-right-find-init o cb (- len 1)))))
         (def-arr "concat" 1 (fn (o len args)
@@ -2459,8 +2500,8 @@
                   (if is-new
                       (es-init-str-obj this v)
                       v)))) 1)))
-      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-call-raw-fn js-str-from-char-code (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
-      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-call-raw-fn js-str-from-code-point (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
+      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-str-from-args js-str-from-char-code args)) 1)
+      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-str-from-args js-str-from-code-point args)) 1)
       (es-def-method StringCtor "raw"
         (fn (this args)
           (let ((tmpl (es-require-coercible (es-arg args 0))))
@@ -2788,12 +2829,20 @@
                       (pat-is-re (es-is-regexp? (es-arg args 0))))
                   (if (and (not is-new) pat-is-re (es-undef? flags)
                            (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor"))) pat
-                      (let ((r (es-regexp-new pat flags pat-is-re)))
-                        (when is-new
-                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
-                            (when (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
-                              (let ((p (es-obj-get nt "prototype"))) (when (es-object-or-fn? p) (rawset r ES-PROTO-KEY p))))))
-                        r)))) 2)))
+                      (let ((has-slot (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
+                        (let ((p-arg (if (and pat-is-re has-slot) (rawget pat ES-RE-SRC) pat))
+                              (f-arg (if (and pat-is-re has-slot (es-undef? flags)) (rawget pat ES-RE-FLAGS-STR) flags))
+                              (pass-re (if (and pat-is-re has-slot) #f pat-is-re)))
+                          (let ((nt-p (if is-new
+                                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
+                                            (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
+                                                (let ((p (es-obj-get nt "prototype"))) (if (es-object-or-fn? p) p nil))
+                                                nil))
+                                          nil)))
+                            (let ((r (es-regexp-new p-arg f-arg pass-re)))
+                              (when (not (es-nil? nt-p)) (rawset r ES-PROTO-KEY nt-p))
+                              r))))))) 2)))
+        (rawset RegExpCtor ES-DEFER-NT-PROTO #t)
         (es-def-method RegExpCtor "escape"
           (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)
         (es-def-species RegExpCtor)))
@@ -2838,7 +2887,12 @@
 
     ; ---- Proxy & Reflect ----
     (let ((ProxyCtor (es-fn-wrap-native
-            (fn (this args) (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
+            (fn (this args)
+              (let ((nt (let ((x (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                          (if (es-nil? x) (rawget ES-R "new-target") x))))
+                (when (or (es-nil? nt) (es-undef? nt))
+                  (es-throw-type-error "Constructor Proxy requires 'new'")))
+              (es-proxy-new (es-arg args 0) (es-arg args 1))) "Proxy" 2)))
       (rawset ProxyCtor ES-IS-CTOR #t)
       (es-def-method ProxyCtor "revocable"
         (fn (this args)
@@ -3103,9 +3157,16 @@
     (let ((n (es-arg-len args)))
       (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1)))))
             (params (es-join-params args 0 (- n 1) "")))
-        (js-parse (.. "(" prefix " anonymous(" params "){})") #f)
-        (let ((ast (js-parse (.. "(" prefix " anonymous(" params "){\n" body "\n})") #f)))
-          (ji-expr (get (get (get ast 2) 1) 2) nil))))))
+        (js-parse (.. "(" prefix "(" params "){})") #f)
+        (let ((ast (js-parse (.. "(" prefix "(" params "){\n" body "\n})") #f)))
+          (let ((f (ji-expr (get (get (get ast 2) 1) 2) nil)))
+            (when (es-fn? f)
+              (es-def-data-desc f "name" "anonymous" #f #f #t)
+              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                (when (not (es-nil? nt))
+                  (rawset f ES-NEW-TGT-KEY nt)
+                  (es-apply-nt-proto f (rawget f ES-PROTO-KEY)))))
+            f))))))
 
 (define (es-join-params args i n acc)
   (if (>= i n) acc
@@ -3118,6 +3179,12 @@
       (if (>= j n) out
           (do (js-tick) (es-arr-push out (es-arg arr j)) (loop (+ j 1)))))))
 
+(define (es-is-cross-realm-array? c)
+  (let ((fr (es-fn-realm-of c)))
+    (and (not (es-nil? fr))
+         (not (rawequal fr (rawget ES-R "cur-realm")))
+         (rawequal c (rawget fr "Array")))))
+
 (define (es-arr-species-create orig len)
   (let ((make-plain (fn ()
                       (if (> len 4294967295)
@@ -3127,7 +3194,7 @@
         (make-plain)
         (let ((c (es-obj-get orig "constructor")))
           (cond ((es-undef? c) (make-plain))
-                ((rawequal c (rawget ES-R "Array")) (make-plain))
+                ((or (rawequal c (rawget ES-R "Array")) (es-is-cross-realm-array? c)) (make-plain))
                 ((not (es-object-or-fn? c)) (es-throw-type-error "Array species constructor is not an object"))
                 (else
                  (let ((sc (es-obj-get c (es-well-known-sym "species"))))
@@ -3247,14 +3314,14 @@
 (define (es-arr-some a cb ta i len)
   (es-arr-walk a len #f (fn (idx v) (es-to-bool (es-fn-call cb ta (es-args-3 v idx a))))))
 
-(define (es-arr-find a cb ta i len)
+(define (es-arr-find-step a cb ta i end step idx?)
   (js-tick)
-  (if (>= i len)
-      ES-UNDEF
+  (if (if (> step 0) (>= i end) (<= i end))
+      (if idx? -1 ES-UNDEF)
       (let ((v (es-obj-get a i)))
         (if (es-to-bool (es-fn-call cb ta (es-args-3 v i a)))
-            v
-            (es-arr-find a cb ta (+ i 1) len)))))
+            (if idx? i v)
+            (es-arr-find-step a cb ta (+ i step) end step idx?)))))
 
 (define (es-arr-spreadable? x)
   (if (not (es-object-or-fn? x))
@@ -3853,15 +3920,6 @@
           (cond ((< i m) (es-obj-set-with arr (es-num-to-str i) (es-arg items i) #t) (loop (+ i 1)))
                 ((< i n) (es-obj-delete arr (es-num-to-str i)) (loop (+ i 1)))))))))
 
-(define (es-map-set m k v)
-  (let ((items (rawget m ES-MAP-KEY)))
-    (let loop ((i 0) (n (es-arr-len items)))
-      (js-tick)
-      (if (>= i n) (es-arr-push items (es-args-2 k v))
-          (let ((pair (es-arg items i)))
-            (if (es-same-value-zero (es-arg pair 0) k) (rawset pair "1" v) (loop (+ i 1) n)))))
-    m))
-
 (define (es-json-prop-list arr i n out)
   (js-tick)
   (if (>= i n)
@@ -4119,17 +4177,16 @@
       (es-arr-unshift-shift a (- i 1) k))))
 (define (es-arr-unshift-copy a args i k) (js-tick) (when (< i k) (es-obj-set-with a (es-num-to-str i) (es-arg args i) #t) (es-arr-unshift-copy a args (+ i 1) k)))
 (define (es-arr-del-tail o i len) (js-tick) (when (< i len) (es-obj-delete o (es-num-to-str i)) (es-arr-del-tail o (+ i 1) len)))
-(define (es-arr-write-at dst src offset i n) (js-tick) (when (< i n) (es-obj-set-with dst (es-num-to-str (+ offset i)) (es-arg src i) #t) (es-arr-write-at dst src offset (+ i 1) n)))
+(define (es-arr-write-at dst src offset i n)
+  (js-tick)
+  (when (< i n)
+    (let ((sk (es-num-to-str i)) (dk (es-num-to-str (+ offset i))))
+      (if (es-has-own src sk) (es-obj-set-with dst dk (es-obj-get src sk) #t) (es-arr-del-throw dst dk))
+      (es-arr-write-at dst src offset (+ i 1) n))))
 (define (es-arr-last-index-of a target i)
   (js-tick) (cond ((< i 0) -1) ((and (es-arr-has a (es-num-to-str i)) (es-strict-eq (es-obj-get a i) target)) i) (else (es-arr-last-index-of a target (- i 1)))))
 (define (es-arr-reduce-right-find-init a cb i) (es-arr-reduce-step a cb (+ i 1) #t #f ES-UNDEF))
 (define (es-arr-reduce-right a cb i acc) (es-arr-reduce-step a cb (+ i 1) #t #t acc))
-(define (es-arr-find-idx a cb ta i len)
-  (js-tick) (cond ((>= i len) -1) ((es-to-bool (es-fn-call cb ta (es-args-3 (es-obj-get a i) i a))) i) (else (es-arr-find-idx a cb ta (+ i 1) len))))
-(define (es-arr-find-last a cb ta i)
-  (js-tick) (if (< i 0) ES-UNDEF (let ((v (es-obj-get a i))) (if (es-to-bool (es-fn-call cb ta (es-args-3 v i a))) v (es-arr-find-last a cb ta (- i 1))))))
-(define (es-arr-find-last-idx a cb ta i)
-  (js-tick) (cond ((< i 0) -1) ((es-to-bool (es-fn-call cb ta (es-args-3 (es-obj-get a i) i a))) i) (else (es-arr-find-last-idx a cb ta (- i 1)))))
 (define (es-arr-to-rev-loop src out i len)
   (js-tick) (if (>= i len) out (do (es-def-data-desc out (es-num-to-str i) (es-obj-get src (es-num-to-str (- (- len 1) i))) #t #t #t) (es-arr-to-rev-loop src out (+ i 1) len))))
 (define (es-arr-with-loop src out k val i len)
@@ -4167,6 +4224,25 @@
     (es-require-coercible flags)
     (when (< (js-str-index-of (es-to-str flags) "g" 0) 0)
       (es-throw-type-error (.. fn-name " called with a non-global RegExp argument")))))
+
+(define (es-str-from-range f nums lo hi)
+  (js-tick)
+  (let ((len (- hi lo)))
+    (cond ((<= len 0) "")
+          ((= len 1) (f (es-arg nums lo)))
+          ((= len 2) (f (es-arg nums lo) (es-arg nums (+ lo 1))))
+          ((= len 3) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2))))
+          ((= len 4) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3))))
+          ((= len 5) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4))))
+          ((= len 6) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4)) (es-arg nums (+ lo 5))))
+          (else
+           (let ((mid (+ lo (es-idiv len 2))))
+             (.. (es-str-from-range f nums lo mid) (es-str-from-range f nums mid hi)))))))
+
+(define (es-str-from-args f args)
+  (let ((n (es-arg-len args)))
+    (let ((nums (es-map-to-num args 0 n (es-arr-new))))
+      (es-str-from-range f nums 0 n))))
 
 (define (es-map-to-num args i n out)
   (js-tick) (if (>= i n) out (do (es-arr-push out (es-to-num (es-arg args i))) (es-map-to-num args (+ i 1) n out))))

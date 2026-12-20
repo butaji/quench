@@ -393,17 +393,29 @@ pub fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(out)
 }
 
+/// `t` copied to change: a table copied, a Block a fresh node of its items (`residual::copy_node`).
+fn copy_for_update(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let t = arg(a, 0);
+    if t.tag() != TAG_BLOCK {
+        return copy(vm, a);
+    }
+    let r = crate::qc::residual::copy_node(vm.host.code_from, &mut vm.blocks, crate::block::Ref::node(t.payload() as u32));
+    vm.adopt_syms();
+    Ok(vm.block_value(r))
+}
+
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
 pub fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let c = copy(vm, a)?;
+    let c = copy_for_update(vm, a)?;
     vm.set(c, arg(a, 1), arg(a, 2))?;
     Ok(c)
 }
 
 /// `(conj l v)`: `l` with `v` appended, a new table.
 pub fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let c = copy(vm, a)?;
-    let end = vm.raw_len(c).unwrap_or(0) as i64 + 1;
+    let c = copy_for_update(vm, a)?;
+    let n = if c.tag() == TAG_BLOCK { vm.block_len(c) } else { vm.raw_len(c).unwrap_or(0) };
+    let end = n as i64 + 1;
     vm.set(c, Value::int(end), arg(a, 1))?;
     Ok(c)
 }

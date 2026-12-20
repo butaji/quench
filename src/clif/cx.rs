@@ -128,6 +128,12 @@ impl Known {
         self.holds.clear();
     }
 
+    /// A write that reaches no register: the registers' kinds and words stand, no table's shape.
+    pub fn wrote_heap(&mut self) {
+        self.env = kinds_of(std::mem::take(&mut self.env));
+        self.shapes.clear();
+    }
+
     /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
     /// (`base[r]`) and table headers (`shape`), so proven kinds, shapes, and held words stand.
     pub fn wrote_slot(&mut self) {}
@@ -372,6 +378,10 @@ pub struct Versions {
     pub raw: FastMap<(usize, Kind), Variable>,
     /// The checks and moves the census counts where live code reads their value (`Cx::count_at`).
     pub counted: Vec<(Value, Class)>,
+    /// The kinds every path into each cell had, met over the paths: this print's, and the first
+    /// print's that keys this one (a version keeps only kinds all its cell's paths agree on).
+    pub arrived: FastMap<u64, Env>,
+    pub agreed: Option<FastMap<u64, Env>>,
 }
 
 /// Whether a cell of op `op` is specialized to a fact a write can revert (`Fact::Proto`,
@@ -441,6 +451,12 @@ pub struct Path {
     pub failed: u32,
     /// The register leaves read on the path and the values read.
     pub reads: Vec<(Vec<Ref>, Value)>,
+    /// The kinds the cell's version was entered with, the registers the path wrote since, and the
+    /// lowest of those past which it may have written any: a register it did not write still has
+    /// the kind it entered with (0 outside a region: nothing is kept).
+    pub entry: Env,
+    pub written: BTreeSet<usize>,
+    pub wrote_from: usize,
 }
 
 impl Path {
@@ -764,6 +780,7 @@ impl<'a, 'b> Cx<'a, 'b> {
                         let a = self.reg_addr(items)?;
                         self.store(w0, a, 0);
                         self.invalidate();
+                        self.path.wrote_from = 0;
                         self.known.env.clear();
                         self.known.holds.clear();
                     }
@@ -912,6 +929,7 @@ impl Cx<'_, '_> {
                 self.known.frame.raw.remove(&r);
             }
         }
+        self.path.written.insert(r);
         self.known.frame.cached.insert(r);
         self.known.frame.dirty.insert(r);
         let func = self.constant(w).filter(|&c| (c as u64) >> PAYLOAD_BITS == crate::value::TAG_FUNC).map(|c| Reg::Func(c as u64));

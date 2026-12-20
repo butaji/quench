@@ -362,8 +362,15 @@
   (let loop ((j i))
     (when (< j end) (js-tick) (rawset o (es-num-to-str j) val) (loop (+ j 1)))))
 
+(define (es-ta-write-raw dst name i cv)
+  (let ((sid (es-ta-sab-id dst)))
+    (if (and (not (es-nil? sid)) (es-ta-is-int-name? name))
+        (js-sab-store sid (es-ta-sab-off dst i) (rawget dst "[[BytesPerElement]]")
+                      (es-ta-sab-arg name cv) (es-ta-is-signed-name? name) (es-ta-is-bigint-name? name))
+        (rawset dst (es-num-to-str i) cv))))
+
 (define (es-ta-set-checked dst name i cv)
-  (when (and (not (es-ta-is-oob? dst)) (< i (es-ta-get-len dst))) (rawset dst (es-num-to-str i) cv)))
+  (when (and (not (es-ta-is-oob? dst)) (< i (es-ta-get-len dst))) (es-ta-write-raw dst name i cv)))
 
 (define (es-ta-copy-checked dst name src i n)
   (let loop ((j i))
@@ -408,7 +415,7 @@
 (define (es-ta-copy-mapped-at dst name src off i n)
   (let loop ((j i))
     (when (< j n) (js-tick)
-      (rawset dst (es-num-to-str (+ off j)) (es-ta-to-elem name (es-obj-get src (es-num-to-str j))))
+      (es-ta-write-raw dst name (+ off j) (es-ta-to-elem name (es-obj-get src (es-num-to-str j))))
       (loop (+ j 1)))))
 
 ; ---- Unified TypedArray traversal / search / fold / sort ----
@@ -584,7 +591,7 @@
   (+ (rawget ta "[[ByteOffset]]") (* idx (rawget ta "[[BytesPerElement]]"))))
 
 (define (es-ta-sab-arg name v)
-  (if (es-ta-is-bigint-name? name) (rawget v ES-PRIM-VAL) v))
+  (if (es-ta-is-bigint-name? name) (rawget (es-ta-bi64-wrap name v) ES-PRIM-VAL) v))
 
 (define (es-ta-sab-wrap name raw)
   (if (es-ta-is-bigint-name? name) (es-bigint-new raw) raw))
@@ -630,14 +637,6 @@
                                        (es-ta-coerce-num tname (op old v))) v)))
                     (rawset ta (es-num-to-str idx) nv) old))))))))))
 
-(define (es-atomics-wait-prep args)
-  (let ((ta (es-arg args 0)))
-    (let ((name (es-atomics-validate-ta ta #t #f)))
-      (es-ta-require (es-ta-is-sab? (rawget ta "[[ViewedArrayBuffer]]")) "Atomics.wait/waitAsync requires a SharedArrayBuffer")
-      (let ((idx (es-atomics-validate-access ta (es-arg args 1))))
-        (let ((val (es-atomics-coerce-val name (es-arg args 2))) (to-arg (es-arg args 3)))
-          (es-args-2 (es-ta-val-eq (es-atomics-read ta name idx) val) (if (es-undef? to-arg) ES-INF (es-to-num to-arg))))))))
-
 ; ---- TypedArray constructor & instance helpers ----
 
 (define (es-ta-new-instance proto ctor-name bpe buf byte-off byte-len len)
@@ -673,7 +672,14 @@
               (es-ta-require (not (es-ta-is-immutable? (rawget inst "[[ViewedArrayBuffer]]"))) "Species constructor returned immutable buffer view")
               (es-ta-require (>= (es-ta-get-len inst) len) "Species constructor returned too small TypedArray") inst))))))
 
-(define (es-ta-drain-iter it) (es-drain-iter it (es-arr-new) 0))
+(define (es-ta-drain-loop it next out guard)
+  (js-tick)
+  (if (> guard 100000) (es-throw-range-error "iterator limit exceeded")
+      (let ((step (es-fn-call next it (es-args-0))))
+        (if (es-to-bool (es-obj-get step "done")) out
+            (do (es-arr-push out (es-obj-get step "value")) (es-ta-drain-loop it next out (+ guard 1)))))))
+
+(define (es-ta-drain-iter it) (es-ta-drain-loop it (es-obj-get it "next") (es-arr-new) 0))
 
 (define (es-ta-init-from-src o ab-proto name bpe src n)
   (rawset (es-ta-init-new-buf o ab-proto name bpe n) "[[LastTA]]" o)

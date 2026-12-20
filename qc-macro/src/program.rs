@@ -98,7 +98,7 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
         .path(&["crate", "qc", "rt"])
         .p(";");
     // The paths the ops' Blocks name (as `src/vm/ops.rs` resolves them for the handlers).
-    let block_paths = [&["crate", "vm", "prim"][..], &["crate", "vm", "Order"], &["crate", "vm", "raw_eq"], &["crate", "heap", "table", "Grow"]];
+    let block_paths = [&["crate", "vm", "prim"][..], &["crate", "vm", "Order"], &["crate", "heap", "table", "Grow"]];
     let uses = block_paths.iter().fold(uses, |acc, p| acc.p("#").bracket(t().id("allow").paren(t().id("unused_imports"))).id("use").path(p).p(";"));
     // The sources are inputs of the expansion: rebuild when one changes.
     let track = paths.iter().fold(t(), |acc, path| acc.id("const").id("_").p(":").p("&").bracket(t().id("u8")).p("=").id("include_bytes").p("!").paren(t().lit(Literal::string(path))).p(";"));

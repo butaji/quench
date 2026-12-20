@@ -538,9 +538,9 @@
     (lifted (get e i) fi)
     (set! i (+ i 1))))
 
-(define (mark-holds fi slot e)
-  (if (holds? e fi "cell") (mark-holder fi slot "cell"))
-  (if (holds? e fi "esc") (mark-holder fi slot "esc")))
+(define (mark-holds fi dest slot e)
+  (if (holds? e fi "cell") (mark-holder dest slot "cell"))
+  (if (holds? e fi "esc") (mark-holder dest slot "esc")))
 
 ; The flow through term e of fi: which slots hold cells or escapes, and which static ones are lifted.
 (define (cell-flow e fi)
@@ -549,12 +549,12 @@
           ((= t "esc") (mark-holder fi (get e 3) "esc")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
           ((or (= t "fn") (= t "fnc")) (box-outer-escapes e fi))
-          ((or (= t "let") (= t "set")) (mark-holds fi (get e 2) (get e 3))
+          ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
           ((and (= t "call") (get SITE e))
            (let ((g (get SITE e)) (i 3))
              (while (<= i (len e))
-               (mark-holds g (- i 2) (get e i))
+               (mark-holds fi g (- i 2) (get e i))
                (cond ((dyn? g (- i 2)) (lifted (get e i) fi))
                      ((get MEMO e) (lifted-kind (get e i) fi "esc")))
                (set! i (+ i 1)))))
@@ -598,7 +598,7 @@
 (define (fn-cell-flow fi)
   (let ((body (get fi "core")))
     (cell-flow body fi)
-    (mark-holds fi "res" body)
+    (mark-holds fi fi "res" body)
     (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi))))
 
 (define (an-fn-body fi)

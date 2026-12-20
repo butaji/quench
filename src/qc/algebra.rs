@@ -3,6 +3,7 @@
 //! algebra given as data (qc/algebras.qc), read from disk with the op Blocks and the prims' costs
 //! (qc/ops/*.qc, the static model's one home) so an edit needs no rebuild.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use crate::root;
@@ -62,11 +63,20 @@ pub fn load(vm: &mut Vm) -> Result<(), String> {
 
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
 fn model_sources() -> Result<Vec<String>, String> {
-    let mut files: Vec<String> = std::fs::read_dir(root().join(OPS_DIR))
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| Some(format!("{OPS_DIR}/{}", e.ok()?.file_name().to_str()?)))
-        .filter(|f| f.ends_with(".qc"))
-        .collect();
+    let dir = root().join(OPS_DIR);
+    let mut entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut files: Vec<String> = entries.try_fold(Vec::new(), |mut files, entry| -> Result<_, String> {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = entry.file_name();
+        if !name.as_encoded_bytes().ends_with(b".qc") {
+            return Ok(files);
+        }
+        let name = name
+            .into_string()
+            .map_err(|name| format!("{}: non-UTF-8 .qc filename {name:?}", dir.display()))?;
+        files.push(format!("{OPS_DIR}/{name}"));
+        Ok(files)
+    })?;
     files.sort();
     std::iter::once(BUDGETS.to_string()).chain(files).map(|f| source(&f)).collect()
 }
@@ -119,7 +129,29 @@ impl Algebras {
     pub fn block_deps(&mut self, block: &str) -> Result<Vec<String>, String> {
         let b = self.block(block)?;
         let r = call(&mut self.vm, "block-deps", &[b])?;
-        Ok(self.vm.items(r).into_iter().map(|v| crate::qc::mix::shown(&mut self.vm, v)).collect())
+        let mut deps = self.vm.items(r).into_iter().map(|v| crate::qc::mix::shown(&mut self.vm, v)).collect::<Vec<_>>();
+        deps.sort();
+        Ok(deps)
+    }
+
+    /// The ops whose transitive QC Block dependencies intersect `changed`, including any op
+    /// named directly.
+    pub fn affected_ops(&mut self, changed: &[String]) -> Result<BTreeSet<String>, String> {
+        let changed: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
+        let names = self.vm.get_global("OP-NAMES");
+        let mut affected = BTreeSet::new();
+        for name in self.vm.items(names) {
+            let op = crate::qc::mix::shown(&mut self.vm, name);
+            let key = self.vm.string(op.as_bytes());
+            let deps = call(&mut self.vm, "op-deps", &[key])?;
+            let hit = changed.contains(op.as_str()) || self.vm.items(deps).into_iter().any(|dep| {
+                changed.contains(crate::qc::mix::shown(&mut self.vm, dep).as_str())
+            });
+            if hit {
+                affected.insert(op);
+            }
+        }
+        Ok(affected)
     }
 
     /// Every op with its cost, and the time it took.
@@ -139,3 +171,16 @@ impl Algebras {
 pub mod axiom_tests;
 pub mod state_tests;
 pub mod tests;
+
+#[cfg(test)]
+mod affected_tests {
+    use super::Algebras;
+
+    #[test]
+    fn affected_ops_includes_direct_nested_and_primitive_dependencies() {
+        let mut algebras = Algebras::load().unwrap();
+        assert!(algebras.affected_ops(&["AddI".into()]).unwrap().contains("AddI"));
+        assert!(algebras.affected_ops(&["gc-point".into()]).unwrap().contains("NewTable"));
+        assert!(algebras.affected_ops(&["goto".into()]).unwrap().contains("Jmp"));
+    }
+}

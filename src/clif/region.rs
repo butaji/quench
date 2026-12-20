@@ -116,7 +116,32 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
     let mut declared: Declared = vec![(name.clone(), entry)];
     jit.ctx.clear();
     jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
-    let (mut work, made, entries) = build(jit, host, prog, cells, &mut declared, entry)?;
+    // A print learns what the paths into each cell agree on, and keys the next one by it, until
+    // they agree on what they key.
+    let mut agreed = None;
+    let (mut work, made, entries) = loop {
+        let mut d = declared.clone();
+        let (work, made, entries, arrived) = build(jit, host, prog, cells, &mut d, entry, agreed.clone())?;
+        // Met with what was agreed before: the keys only shrink, so the prints end.
+        let met: FastMap<u64, Env> = match &agreed {
+            Some(a) => {
+                let mut met = a.clone();
+                for (c, e) in arrived {
+                    let m = met.get(&c).map_or_else(|| e.clone(), |p| crate::clif::cx::meet(p, &e));
+                    met.insert(c, m);
+                }
+                met
+            }
+            None => arrived,
+        };
+        if agreed.as_ref() == Some(&met) {
+            declared = d;
+            break (work, made, entries);
+        }
+        agreed = Some(met);
+        jit.ctx.clear();
+        jit.fctx = cranelift_frontend::FunctionBuilderContext::new();
+    };
     jit.module.define(entry, &mut jit.ctx).map_err(|e| format!("region: {e}"))?;
     jit.ctx.clear();
     // Each cold handler is printed once per region: the cells of the region share it.
@@ -139,7 +164,7 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId) -> R<(Vec<Work>, Census, FastSet<usize>)> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId, agreed: Option<FastMap<u64, Env>>) -> R<(Vec<Work>, Census, FastSet<usize>, FastMap<u64, Env>)> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -161,7 +186,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     let trap = b.create_block();
     let slots = (last - first) / size_of::<u64>() + 1;
     let mut table = vec![trap; slots];
-    let versions = RefCell::new(Versions::default());
+    let versions = RefCell::new(Versions { agreed, ..Versions::default() });
     // A cell entered from outside reads the registers its Block holds (`cx::held`) from memory.
     let mut enter: FastMap<u64, Block> = FastMap::default();
     let mut loads = Vec::new();
@@ -255,7 +280,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             declared: &mut *declared,
             shim_refs: std::mem::take(&mut shim_refs),
             handler_sig: sig_ref,
-            path: Path { restart: Some(body.clone()), ..Path::default() },
+            path: Path { restart: Some(body.clone()), entry: known.0.clone(), wrote_from: usize::MAX, ..Path::default() },
             tail: true,
             fields: Vec::new(),
             region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
@@ -282,7 +307,8 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     census.set(c);
     let target = jit.module.target_config();
     b.finalize(target);
-    Ok((work, census.get(), entries))
+    let arrived = std::mem::take(&mut versions.borrow_mut().arrived);
+    Ok((work, census.get(), entries, arrived))
 }
 
 /// A cell of a cached op whose site's first way is empty: no run has reached it, so nothing is known
