@@ -22,6 +22,8 @@ oxc_semantic = "0.153.0"
 oxc_span = "0.153.0"
 oxc_regular_expression = "0.153.0"
 memchr = "2"
+dragonbox_ecma = "0.1.12"
+unicode-normalization = "0.1.25"
 # Dev only, feature `clif`: the Cranelift printer of the op Blocks (`qx run --clif`).
 cranelift-codegen = { version = "0.137", optional = true }
 cranelift-frontend = { version = "0.137", optional = true }

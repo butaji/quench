@@ -59,7 +59,11 @@ const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))
 #[law]
 fn call_components_preserve_cycle_boundaries() {
     let (mut vm, _) = vm_with_mix().unwrap();
-    let src = "(define (entry x) (list (a x) (c x) (leaf x)))
+    // Repeated calls share one edge. Neither quoted core data nor a
+    // shadowed local call makes the top-level definition reachable.
+    let src = "(define (entry x)
+                 (let ((unused (fn (y) y)))
+                   (list (a x) (c x) (leaf x) (a x) (unused x) '(call unused))))
                (define (a x) (b x))
                (define (b x) (if x (a x) (c x)))
                (define (c x) (d x))
@@ -656,9 +660,9 @@ pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
     let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
-    let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
-    let again = pinned(&mut vm, |vm, r| project::raised(vm, r, again));
-    let again_text = text(&mut vm, again);
+    let again = pinned(&mut vm, |vm, _| Ok(generate(vm, cogen_f, ann_spec, "cogen")));
+    let again_text = project::raised_text(&mut vm, again).unwrap();
+    let again = pinned(&mut vm, |vm, _| data(vm, &again_text));
     if !cogen.ends_with(&again_text) {
         gaps.push(("cogen", "cogen(spec) is not cogen".to_string()));
     }

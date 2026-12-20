@@ -702,7 +702,7 @@
                                    (not (re-has-flag? pat "\\u")) (not (re-has-flag? pat "\\c"))
                                    (not (re-has-flag? pat "\\4")) (not (re-has-flag? pat "\\5"))
                                    (not (re-has-flag? pat "\\6")) (not (re-has-flag? pat "\\7"))
-                                   (re-ascii? pat)
+                                   (re-ascii? pat) (or (not (re-has-flag? pat ".")) (re-ascii? s))
                                    (not (and (re-has-flag? pat "(")
                                              (or (re-has-flag? pat "*") (re-has-flag? pat "+")
                                                  (re-has-flag? pat "?") (re-has-flag? pat "{")))))

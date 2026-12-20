@@ -249,7 +249,7 @@
           (bts (if descends times
                    (do (if recur (record-generalization base times e fi))
                        (generalized-times base times)))))
-      (note-dynamic-args base bts (get SOME-DYN base) 1)
+      (note-dynamic-args base bts (get g0 "some-dyn") 1)
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
         (register-call e fi g)
         (force-written-args e fi g)
@@ -348,8 +348,6 @@
 (define ANNOTATED nil)
 ; Function and input division -> the next, more dynamic division.
 (define GEN nil)
-; Function -> the parameters some call passes dynamic.
-(define SOME-DYN nil)
 
 ; Function records by variant key, and the call each call term goes to.
 (define VARIANTS nil)
@@ -364,8 +362,8 @@
       (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
             (base (assoc info "base" (get g0 "base")))
             (facts (assoc base "helper" (get g0 "helper")))
-            (g (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts))))
-        (resolve-fn g)
+            (division (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts)))
+            (g (resolve-fn division)))
         (record-arguments key bts e fi 1)
         (put! VARIANTS key g)
         (put! FNS key g)
@@ -392,7 +390,7 @@
 (define (shared-helper? g)
   (let ((helper (get g "helper")) (n (get g "nparams")))
     (and helper (> n 0)
-         (all-dynamic? g 1 n (and (= helper "loop") (get SOME-DYN (get g "base")))))))
+         (all-dynamic? g 1 n (and (= helper "loop") (get (get FNS (get g "base")) "some-dyn"))))))
 
 (define (all-dynamic? g i n some)
   (or (> i n)
@@ -404,26 +402,34 @@
 ; Variant resolution numbers the same bindings in the same order. Compute
 ; the assigned slots and helper classification once on the source function.
 ; Even a write after a recursive call invalidates a proposed alias.
+; Collect outgoing edges here too. Only the source function needs them,
+; and only calls left after resolution belong to its graph.
 (define (source-facts e facts)
   (cond ((or (not (pair? e)) (= (get e 1) "const")) facts)
         (else
          (let ((t (get e 1)))
            (fold-from e 2 source-facts
              (cond ((= t "set") (assoc facts "assigned" (assoc (get facts "assigned") (get e 2) #t)))
+                   ((= t "call")
+                    (let ((name (get e 2)) (seen (get facts "seen")))
+                      (if (get seen name) facts
+                          (assoc (assoc facts "seen" (assoc seen name #t))
+                                 "calls" (conj (get facts "calls") name)))))
                    ((get NONLOCAL t) (assoc facts "nonlocal" #t))
                    ((get LOOPS t) (assoc facts "loop" #t))
                    ((= t "if") (assoc facts "branches" (+ 1 (get facts "branches"))))
                    (else facts)))))))
 
 
-(define (prepare-function g)
-  (let ((facts (source-facts (get g "core") (record-of (list "assigned" (list) "branches" 0))))
-        (name (get g "name")))
-    (put! g "assigned" (get facts "assigned"))
-    (put! g "helper" (and (not (get facts "nonlocal"))
-                          (if (get facts "loop") "loop" (>= (get facts "branches") 4))))
-    (put! g "base" name)
-    (put! SOME-DYN name (table))))
+(define (prepare-function name)
+  (let ((g (resolve-fn (get FNS name)))
+        (facts (source-facts (get g "core")
+                 (record-of (list "assigned" (list) "branches" 0 "seen" (list) "calls" (list)))))
+        (helper (and (not (get facts "nonlocal"))
+                     (if (get facts "loop") "loop" (>= (get facts "branches") 4)))))
+    (put! FNS name (record-from g (list "base" name "assigned" (get facts "assigned")
+                                        "some-dyn" (table) "helper" helper) 1))
+    (get facts "calls")))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
 ; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
@@ -685,9 +691,7 @@
 ; The traversal carries the visited names, reverse edges and finishing
 ; order. Read the order from the end to visit the last finisher first.
 (define (graph-visit name seen parents order)
-  (let ((fi (get FNS name)))
-    (resolve-fn fi)
-    (graph-edges name (get fi "calls") 1 (assoc seen name #t) parents order)))
+  (graph-edges name (prepare-function name) 1 (assoc seen name #t) parents order))
 
 (define (graph-edges name calls i seen parents order)
   (if (> i (len calls)) (list seen parents (conj order name))
@@ -1013,9 +1017,9 @@
 (define (bt-violations-text) BT-VIOLATIONS)
 
 ; The fixpoint is a worklist over the live functions. A walk reads the state of its own function, of
-; the variants its call terms go to (SITE), and the GEN and SOME-DYN tables of the names it calls. So a
+; the variants its call terms go to (SITE), and the GEN and some-dyn tables of the names it calls. So a
 ; change to a function's state dirties the function and the callers that reach it (its "callers");
-; a change to a name's GEN or SOME-DYN dirties every variant of the name. A walk of a clean function
+; a change to a name's GEN or some-dyn dirties every variant of the name. A walk of a clean function
 ; would change nothing, so the passes walk only dirty functions, in LIVE order: the same transitions
 ; in the same order as the full round-robin sweep.
 (define DIRTY-A (table))
@@ -1084,8 +1088,6 @@
   (set! VARS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)))
     (set! GEN (table))
-    (set! SOME-DYN (table))
-    (each-fn names prepare-function)
     (walked-params names)
     (set! LIVE (list))
     (go-live! fi entry)

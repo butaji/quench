@@ -19,9 +19,11 @@ use crate::vm::{Roots, Vm};
 /// not kept for these sources and mix's (in memory or beside the executable), else read back.
 pub(super) fn analysis(vm: &mut Vm, name: &str, src: &str, entry: &str, division: &[bool]) -> Result<Arc<String>, String> {
     static MEMO_STATE: Memo<Result<Arc<String>, String>> = Memo::new();
-    let key = format!("{}\n{src}\n{entry}\n{division:?}", super::MixSnapshot::read()?.text());
-    MEMO_STATE.get(key.clone(), || {
-        crate::qc::boot::cached_text(&format!("bta-{name}"), &key, || {
+    let snapshot = super::MixSnapshot::read()?;
+    let key = format!("{:016x}\n{src}\n{entry}\n{division:?}", snapshot.digest());
+    MEMO_STATE.get(key, || {
+        let disk = format!("{}\n{src}\n{entry}\n{division:?}", snapshot.text());
+        crate::qc::boot::cached_text(&format!("bta-{name}"), &disk, || {
             vm.rooted(|vm, r| {
                 let ann = annotate(vm, r, src, entry, division)?;
                 write(vm, ann)
