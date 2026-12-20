@@ -215,7 +215,7 @@
         (if (es-tbl? bag) (not (= (rawget bag tok) nil)) #f))))
 
 (define (jc-priv-in? e env)
-  (and (= (get e 2) "in") (= (jt-tag (get e 3)) "Str") (ic-has? env (.. "%priv:" (get (get e 3) 2)))))
+  (and (= (get e 2) "in") (= (jt-tag (get e 3)) "PrivStr")))
 
 (define (jc-priv-in e env)
   (let ((tok (jc-priv-tok (get (get e 3) 2) env)))
