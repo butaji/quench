@@ -153,7 +153,7 @@ impl Cx<'_, '_> {
                     self.invalidate();
                     self.path.wrote_from = 0;
                 }
-                if self.known.slot_addr.contains_key(&a) {
+                if self.known.slot_addr.contains_key(&a) || self.heap_offset(a) == Some(crate::heap::table::layout::ARR_LEN as i64) {
                     self.known.wrote_slot();
                 } else if self.in_heap(a) {
                     self.known.wrote_heap();
@@ -409,15 +409,20 @@ impl Cx<'_, '_> {
     /// Whether the address `a` is a word of a heap object: a value's payload (a `band` with the
     /// payload mask) plus constant offsets. The frame is the VM's stack, no object of the heap.
     fn in_heap(&self, a: Value) -> bool {
+        self.heap_offset(a).is_some()
+    }
+
+    /// The constant byte offset of the address `a` into a heap object (`in_heap`).
+    fn heap_offset(&self, a: Value) -> Option<i64> {
         let dfg = &self.b.func.dfg;
-        let mut a = dfg.resolve_aliases(a);
+        let (mut a, mut off) = (dfg.resolve_aliases(a), 0);
         loop {
-            let ValueDef::Result(i, _) = dfg.value_def(a) else { return false };
+            let ValueDef::Result(i, _) = dfg.value_def(a) else { return None };
             let args = dfg.inst_args(i);
             match dfg.insts[i].opcode() {
-                Opcode::Iadd if self.constant(args[1]).is_some() => a = args[0],
-                Opcode::Band => return args.iter().any(|&x| self.constant(x) == Some(crate::value::PAYLOAD_MASK as i64)),
-                _ => return false,
+                Opcode::Iadd if let Some(c) = self.constant(args[1]) => (a, off) = (args[0], off + c),
+                Opcode::Band if args.iter().any(|&x| self.constant(x) == Some(crate::value::PAYLOAD_MASK as i64)) => return Some(off),
+                _ => return None,
             }
         }
     }
