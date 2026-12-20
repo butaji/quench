@@ -36,7 +36,7 @@
     "jt-mark" "jt-member" "jt-member-key" "jt-member?" "jt-mut?" "jt-name" "jt-named-fn-expr"
     "jt-neg" "jt-new" "jt-obj-props" "jt-object" "jt-opt-expr" "jt-param-has?" "jt-params-bind"
     "jt-prop-key" "jt-put-cell" "jt-put-name" "jt-run" "jt-run-program"
-    "jt-scope-cells" "jt-scope-fns" "jt-scope-run" "jt-script-vars" "jt-seq" "jt-sloppy-this"
+    "jt-scope-cells" "jt-scope-fns" "jt-scope-run" "jt-script-vars" "jt-seq" "jt-simple-leading" "jt-sloppy-this"
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
     "jt-tmpl" "jt-try" "jt-typeof" "jt-unary" "jt-update"
     "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"
@@ -88,7 +88,6 @@
   ("jt-cont-env" S D S)
   ("jt-continue" S S D D)
   ("jt-copy-args" D D D D)
-  ("jt-copy-back" S S D)
   ("jt-copy-iter" S S S S D S S D S)
   ("jt-copy-names" S S S S S S D S S D S)
   ("jt-decl-names" S S S)
@@ -152,6 +151,7 @@
   ("jt-scope-cells" S S S S D D D D)
   ("jt-scope-fns" S S S S)
   ("jt-scope-run" S S S D D D D)
+  ("jt-simple-leading" S S)
   ("jt-script-vars" S)
   ("jt-seq" S S S D)
   ("jt-sloppy-this" D)
@@ -207,6 +207,7 @@
 ; The runtime's new-target stack (es-new-with-target keeps it; js-interp.qc defines it too, but not here).
 (define JI-NT-STACK (table))
 (define JT-FACTS "%js2-facts")
+(define JT-EVAL "%js2-direct-eval")
 (define JT-THIS "%js2-this")
 (define JT-STRICT "%js2-strict")
 ; An object scope: a with statement's object (its cell holds the object). A name the object has
@@ -251,6 +252,7 @@
   (let ((tag (jt-tag x)))
     (cond ((= tag "Assign") (jt-add-target (get x 3) acc))
           ((= tag "Update") (jt-add-target (get x 4) acc))
+          ((and (= tag "Call") (= (jt-tag (get x 2)) "Ident") (= (get (get x 2) 2) "eval")) (jt-add JT-EVAL acc))
           ((and (= tag "VarDecl") (= (get x 2) "var")) (jt-decl-names (get x 3) 1 acc))
           ((and (or (= tag "ForIn") (= tag "ForOf")) (not (= (jt-tag (get x 2)) "VarDecl"))) (jt-add-target (get x 2) acc))
           (else acc))))
@@ -1172,9 +1174,14 @@
 (define (jt-scope-cells stmts i env top ret brk cont last)
   (if (> i (len stmts))
       (jt-scope-run stmts env top ret brk cont last)
-      (let ((s (get stmts i)))
+      (let ((s (get stmts i)) (d (and (= i 1) (jt-simple-leading stmts env))))
         (let ((tag (jt-tag s)))
-          (cond ((and (= tag "VarDecl") (not (= (get s 2) "var")))
+          (cond (d
+                 (let ((n (jt2-simple-name (get d 2))) (v (get (get d 3) 2)) (vk (get s 2)))
+                   (let ((c (cell v n #f)))
+                     (let ((env2 (ic-extend env n c)))
+                       (jt-scope-cells stmts (+ i 1) (if (= vk "const") (jt-mark (.. "%const:" n) #t env2) env2) top ret brk cont last)))))
+                ((and (= tag "VarDecl") (not (= (get s 2) "var")))
                  (jt-lex-cells (jt-decl-names (get s 3) 1 nil) (get s 2) env stmts i top ret brk cont last))
                 ((= tag "ClassDecl") (jc-scope-class stmts i env top ret brk cont last))
                 ((and (= tag "FuncDecl") (not top))
@@ -1192,7 +1199,20 @@
 
 (define (jt-scope-run stmts env top ret brk cont last)
   (do (jt-scope-fns stmts 1 env top)
-      (jt-stmts stmts 1 env ret brk cont last)))
+      (jt-stmts stmts (if (jt-simple-leading stmts env) 2 1) env ret brk cont last)))
+
+; A first simple numeric lexical binding can live as a value in its immutable cell: no later
+; assignment or direct eval can observe the initial TDZ state or mutate the binding.
+(define (jt-simple-leading stmts env)
+  (and (> (len stmts) 0)
+       (let ((s (get stmts 1)))
+         (and (= (jt-tag s) "VarDecl")
+              (let ((vk (get s 2)) (ds (get s 3)))
+                (and (or (= vk "let") (= vk "const")) (= (len ds) 1)
+                     (let ((d (get ds 1)) (pat (get (get ds 1) 2)) (init (get (get ds 1) 3)))
+                       (let ((name (and (or (= (kind pat) "string") (= (jt-tag pat) "Ident")) (jt2-simple-name pat))))
+                         (and name init (= (jt-tag init) "Num")
+                              (not (jt-mut? name env)) (not (jt-mut? JT-EVAL env)) d)))))))))
 
 (define (jt-block stmts env ret brk cont last)
   (jt-scope-cells stmts 1 env #f ret brk cont last))

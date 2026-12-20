@@ -8,17 +8,16 @@ use crate::hash::FastMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use crate::block::{Atom, Ref};
+use crate::block::Ref;
 use crate::clif::region::{Code, RegionCell};
-use crate::clif::{Field, Host, HostCallee, Layout, Program};
+use crate::clif::{Field, Host, Layout, Program};
 
 use super::Vm;
-use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
+use super::code::{A_BYTE, B_HALF, C_HALF, D_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
 use super::frame::Ci;
 use super::ops::{callees, specialized};
 use super::run::Status;
 use super::site::Fact;
-use super::wire::Callee;
 use crate::op::{COUNT, NAMES, Op};
 use crate::value::Value;
 
@@ -374,11 +373,10 @@ fn handlers() -> Vec<(String, usize)> {
 /// The host's description for the printer: the primitives' functions at their addresses in this
 /// process, which the image's code calls.
 fn host() -> Host {
-    let callees = callees::table().into_iter().map(|c: Callee| HostCallee { name: c.name, addr: c.addr, nargs: c.nargs, coded: c.coded }).collect();
     let half = size_of::<u16>();
     Host {
         handlers: handlers(),
-        callees,
+        callees: callees::table(),
         consts: callees::consts(),
         layout: Layout {
             head: HEAD,
@@ -387,6 +385,7 @@ fn host() -> Host {
             a: field(A_BYTE, 1),
             b: field(B_HALF * half, half as u8),
             c: field(C_HALF * half, half as u8),
+            d: field(D_HALF * half, half as u8),
             vm_ci: std::mem::offset_of!(Vm, ci) as i32,
             ci_pc: std::mem::offset_of!(Ci, pc) as i32,
             ci_base: std::mem::offset_of!(Ci, base) as i32,
@@ -514,17 +513,18 @@ impl Unfold {
     /// The program of `sources`, its ops as read, and their unfolding by `unfold` (QuenchCode, the
     /// text of `UNFOLD`).
     fn new(sources: &[Vec<u8>], unfold: &str) -> Result<(Program, Unfold), String> {
-        let prog = crate::clif::read(sources)?;
+        let (prog, forms) = crate::clif::read_with_forms(sources)?;
         let mut vm = Vm::new();
         crate::qc::primitives::register(&mut vm);
         crate::qc::mix::load_source(&mut vm, unfold, UNFOLD)?;
-        let mut forms = Vec::new();
-        for src in sources {
-            let text = std::str::from_utf8(src).map_err(|e| e.to_string())?;
-            let d = crate::qc::mix::data(&mut vm, text)?;
-            forms.extend(vm.items(d));
+        let base = vm.blocks.base();
+        for r in forms {
+            let form = vm.blocks.copy(&prog.b, r);
+            vm.blocks.push(form);
         }
-        let forms = crate::qc::mix::list(&mut vm, &forms);
+        let forms = vm.blocks.close(base);
+        vm.adopt_syms();
+        let forms = vm.block_value(forms);
         let defs = crate::qc::mix::call(&mut vm, "defs-of", &[forms]).map_err(|e| format!("unfold: the definitions: {e}"))?;
         vm.root_forever(defs);
         Ok((prog, Unfold { vm, defs, done: Default::default() }))
@@ -546,32 +546,47 @@ impl Unfold {
     }
 }
 
-/// A Block of the program's store as QuenchCode data: a list an array table, a symbol a string.
+/// Copy the op into the unfolding VM, whose Block references are store-local.
 fn to_value(vm: &mut Vm, prog: &Program, r: Ref) -> Value {
-    match (prog.b.atom(r), prog.b.list(r)) {
-        (_, Some(items)) => {
-            let vs: Vec<Value> = items.iter().map(|&i| to_value(vm, prog, i)).collect();
-            crate::qc::mix::list(vm, &vs)
-        }
-        (Atom::Sym(s), _) => vm.string(s),
-        (Atom::Int(n), _) => vm.int(n),
-        _ => Value::NIL,
-    }
+    let copied = vm.blocks.copy(&prog.b, r);
+    vm.adopt_syms();
+    vm.block_value(copied)
 }
 
 /// QuenchCode data (tables, or Blocks of the VM's store) back as a Block of the program's store.
 fn to_block(vm: &mut Vm, prog: &mut Program, v: Value) -> Result<Ref, String> {
-    // An integer outside the unboxed range is a BigInt on the heap: a Block integer too.
     if let Some(crate::vm::arith::N::I(i)) = crate::vm::arith::number(v) {
         return Ok(prog.b.int(i));
     }
-    if let Some(b) = vm.str_bytes(v) {
-        let b = b.to_vec();
-        return Ok(prog.b.symbol(&b));
+    if let Some(s) = vm.str_bytes(v) {
+        return Ok(prog.b.symbol(s));
     }
-    if v.is(crate::value::TAG_TABLE) || v.is(crate::value::TAG_BLOCK) {
+    if v.is(crate::value::TAG_BLOCK) {
+        return Ok(prog.b.copy(&vm.blocks, Ref::node(v.payload() as u32)));
+    }
+    if v.is(crate::value::TAG_TABLE) {
         let items = vm.items(v).into_iter().map(|i| to_block(vm, prog, i)).collect::<Result<Vec<_>, _>>()?;
         return Ok(prog.b.node_of(&items));
     }
     Err(format!("unfold: not Block data: {}", crate::qc::mix::shown(vm, v)))
+}
+
+#[test]
+fn unfold_transports_blocks_nested_in_tables() {
+    use crate::block::Atom;
+    let mut vm = Vm::new();
+    let mut prog = crate::clif::read(&[]).unwrap();
+    let sym = prog.b.symbol(b"leaf");
+    let wide = prog.b.int(1 << 50);
+    let leaf = prog.b.node_of(&[sym, wide]);
+    let value = to_value(&mut vm, &prog, leaf);
+    assert!(value.is(crate::value::TAG_BLOCK));
+    let head = vm.string(b"mixed");
+    let table = crate::qc::mix::list(&mut vm, &[head, value]);
+    let root = to_block(&mut vm, &mut prog, table).unwrap();
+    let [head, child] = prog.b.list(root).unwrap() else { panic!("outer list") };
+    assert_eq!(prog.b.sym(*head), Some("mixed"));
+    let [sym, wide] = prog.b.list(*child).unwrap() else { panic!("inner list") };
+    assert_eq!(prog.b.sym(*sym), Some("leaf"));
+    assert_eq!(prog.b.atom(*wide), Atom::Int(1 << 50));
 }

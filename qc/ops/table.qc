@@ -29,10 +29,43 @@
   (SelfOp field-get field-get-alt) (SelfOp:Proto proto-get proto-get-alt)
   (SelfOp:ProtoUnset slot-or-proto-get slot-or-proto-get-alt))
 
+(defblock (get-index dst table key)
+  (or (prim index-get dst vm table key)
+      (rt (prim rt-get dst vm table key))))
+
 (defop (get-index key)
-  (or (prim index-get (r a) vm (r b) key)
-      (rt (prim rt-get (r a) vm (r b) key)))
+  (call get-index (r a) (r b) key)
   (GetIndex (r c)) (GetIndexI (i c)))
+
+; The global's value as an intermediate register: an error returns through the current handler,
+; while a successful lookup falls through to the fused instruction's next operation.
+(defblock (global-value dst key site)
+  (or (prim field-get dst (prim globals vm) site)
+      (or (prim field-get-alt dst (prim globals vm) site)
+          (prim rt-get-str dst vm (prim globals vm) (prim str-of key) site cell))))
+
+; A global into R[a], followed by the fused operation's second result or argument in R[a+1].
+(defblock (global-move key site src)
+  (seq (call global-value (r a) key site)
+       (prim move (r a 1) src)))
+
+(defop (GlobalMove)
+  (call global-move (k b) (s d) (r c)))
+
+(defop (GlobalI)
+  (call global-move (k b) (s d) (i c)))
+
+(defop (GlobalUp)
+  (seq (call global-value (r a) (k b) (s d))
+       (prim upval-get (r a 1) base (n c))))
+
+(defop (GlobalIndexI)
+  (seq (call global-value (r a) (k b) (s d))
+       (call get-index (r a 1) (r c) (i d))))
+
+(defop (GlobalIndex)
+  (seq (call global-value (r a) (k b) (s d))
+       (call get-index (r a 1) (r c) (r d))))
 
 (defop (set-index key)
   (or (prim index-set (r a) key (r c))

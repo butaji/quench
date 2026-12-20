@@ -689,8 +689,6 @@
 ; ---- arguments list helpers (0-based JS array tables vs raw Lua arg arrays) ----
 
 (define (es-args-0) (es-arr-new))
-(define (es-args-1 a) (let ((r (es-arr-new))) (es-arr-push r a) r))
-(define (es-args-2 a b) (let ((r (es-arr-new))) (es-arr-push r a) (es-arr-push r b) r))
 (define (es-args-3 a b c) (let ((r (es-arr-new))) (es-arr-push r a) (es-arr-push r b) (es-arr-push r c) r))
 
 (define (es-arg args i) (let ((v (rawget args (es-num-to-str i)))) (if (es-nil? v) ES-UNDEF v)))

@@ -2,7 +2,7 @@
 //! compiled by the QuenchCode emitter.
 
 use super::*;
-use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
+use super::lua_cost::{AWFY_DIR, lua_vm, stems};
 use crate::vm::Roots;
 use crate::laws;
 
@@ -20,9 +20,7 @@ pub(super) enum Projection {
 /// The residual program of `chunk` by the projection, rooted in `r`.
 fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
-        Projection::First => {
-            super::project::specialize(vm, &LUA_INTERP, "li-run", &[false], &[chunk], "lua")?
-        }
+        Projection::First => project::first(vm, &project::LUA_INTERP, chunk)?,
         Projection::Second => {
             // The generator the VM installed: a second native install would split its constants.
             let f = crate::lua::load::generator(vm);
@@ -55,13 +53,22 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
     })
 }
 
-/// tests/lua and bench/awfy, by file stem, sorted.
-const CORPUS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
+/// The conformance scripts and their expected outputs, relative to the repository root.
+pub use crate::LUA_TESTS_DIR as CORPUS_DIR;
 
+pub fn corpus_programs() -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut paths = std::fs::read_dir(crate::root().join(CORPUS_DIR))?
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "lua"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    Ok(paths)
+}
 
-/// The corpus's programs, and the AWFY programs (those QL_AWFY names, or all).
 pub(super) fn corpus_names() -> Vec<String> {
-    stems(CORPUS_DIR)
+    corpus_programs().expect("Lua corpus").iter()
+        .filter_map(|path| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect()
 }
 
 pub(super) fn awfy_names() -> Vec<String> {
@@ -94,8 +101,9 @@ pub(super) fn run_program(by: Projection, p: &Program) -> Outcome {
 
 /// A tests/lua program through a projection: its name when it prints its expected output.
 fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
-    let want = std::fs::read_to_string(format!("{CORPUS_DIR}/{name}.expected")).unwrap_or_default();
-    let src = std::fs::read(format!("{CORPUS_DIR}/{name}.lua")).unwrap();
+    let dir = crate::root().join(CORPUS_DIR);
+    let want = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
+    let src = std::fs::read(dir.join(format!("{name}.lua"))).unwrap();
     let mut vm = lua_vm(b"1");
     match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
         Ok((_, got, _)) if got == want => Ok(name.to_string()),
@@ -152,7 +160,7 @@ fn first_projection_on_tests_lua() {
 #[test]
 fn probe_residual() {
     if let Ok(name) = std::env::var("QL_PROBE") {
-        let path = if name.contains('/') { name.clone() } else { format!("{}/tests/lua/{name}.lua", env!("CARGO_MANIFEST_DIR")) };
+        let path = if name.contains('/') { std::path::PathBuf::from(&name) } else { crate::root().join(CORPUS_DIR).join(format!("{name}.lua")) };
         let src = std::fs::read(path).unwrap();
         let mut vm = lua_vm(b"1");
         match first_projection(&mut vm, &src, &name) {
@@ -214,7 +222,14 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 
 /// The residual text of an AWFY program through a projection: its typed-residue count's input.
 pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
-    awfy_projected(by, name).map(|(text, _, _)| text)
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).map_err(|e| e.to_string())?;
+    let mut vm = lua_vm(b"1");
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, &src, &format!("{name}.lua"))?;
+        let chunk = r.push(vm, chunk);
+        let residual = residual_of(vm, r, by, chunk)?;
+        Ok(text(vm, residual))
+    })
 }
 
 /// An AWFY program's projection: the residual's text, what it prints and its instruction count.

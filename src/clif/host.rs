@@ -1,14 +1,7 @@
 //! What the host binary tells the printer about itself: data only, so this crate needs nothing of
 //! the interpreter. The interpreter builds it from its own layout constants and prim shims.
 
-/// A primitive the printer calls, in the handlers' convention.
-pub struct HostCallee {
-    pub name: &'static str,
-    pub addr: usize,
-    pub nargs: usize,
-    /// It returns a code with its payload in the result slot its last argument points to.
-    pub coded: bool,
-}
+pub use crate::vm::wire::Callee as HostCallee;
 
 /// A field of the instruction word inside a cell: byte offset and width in bytes.
 #[derive(Clone, Copy)]
@@ -27,6 +20,7 @@ pub struct Layout {
     pub a: Field,
     pub b: Field,
     pub c: Field,
+    pub d: Field,
     /// Byte offsets: `Vm::ci`, `Ci::pc` (the resume point), `Ci::base`, and `Vm::floor` (the native
     /// stack's floor for composed calls).
     pub vm_ci: i32,
@@ -63,6 +57,7 @@ impl Host {
             "a" => Some(self.layout.a),
             "b" => Some(self.layout.b),
             "c" => Some(self.layout.c),
+            "d" => Some(self.layout.d),
             _ => None,
         }
     }

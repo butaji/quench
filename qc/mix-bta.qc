@@ -109,7 +109,7 @@
   (let ((a (an (get e 2) fi dl)))
     (or (an (get e 3) fi (level dl a)) a)))
 
-; A table something writes (put!) is dynamic: (table) always, a (list ...) that is written, the
+; A table something writes (put!) is dynamic: (table) always, a constructed or copied table that is written, the
 ; variable holding one (and so what it is bound or set to, or passed as) and the value it was
 ; read from. (A static table a function returns and its caller writes fails as residual.)
 (define NFORCED nil)
@@ -123,7 +123,7 @@
   (let ((t (get e 1)))
     (cond ((= t "var") (raise fi (get e 2) #t "forced" e fi) (mark (get fi "written") (get e 2)))
           ((and (= t "prim") (= (get e 2) "get")) (force (get e 3) fi))
-          ((and (= t "prim") (= (get e 2) "list")) (mark NFORCED e))
+          ((and (= t "prim") (get CARRIERS (get e 2))) (mark NFORCED e))
           ((= t "if") (force (get e 3) fi) (force (get e 4) fi))
           ((or (= t "let") (= t "cell") (= t "steal")) (force (get e 4) fi))
           ((= t "do") (force (get e (len e)) fi)))))
@@ -641,7 +641,7 @@
 (define (annot e fi) (stamp ((get AT (get e 1)) e fi)))
 
 ; Each two-level node and function record is named by its program's entry and its number: the
-; static key of a memoized call reads a node by its name (mix-memo.qc's memo-name), not its contents.
+; static key of a memoized call reads a node by its name (mix-memo.qc's memo-point), not its contents.
 (define NODES 0)
 (define NODE-PREFIX nil)
 
@@ -855,6 +855,9 @@
 ; A declaration names a function of the program, with one S or D per parameter.
 (define (bt-sig-shape sig)
   (let ((f (get FNS (get sig 1))) (k 2))
+    ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
+    (if (not (same-point? sig (get SIGS (get sig 1))))
+        (let ((m (.. "BT-SIGS: conflicting declarations for " (get sig 1)))) (bt-note m m "")))
     (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m "")))
           ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
            (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))

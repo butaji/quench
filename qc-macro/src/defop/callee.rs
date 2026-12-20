@@ -1,5 +1,5 @@
 //! The primitives the Cranelift printer calls, as a dev-time table (`pub mod callees`): each prim
-//! without a body its Rust function's address, argument count and whether it returns a code
+//! without a body its Rust function's address, argument count and result convention
 //! (`vm/wire.rs`), and the Rust paths the Blocks name as operands (`Arith::Add`). A prim with a body
 //! is unfolded into its uses (`qc/unfold-prims.qc`), so no printed Block calls its function.
 
@@ -19,47 +19,44 @@ fn callable(p: &Program) -> Vec<(&String, &model::Prim, usize)> {
     v
 }
 
-/// The kinds whose prim returns a code and its payload (an `Option` or a `Result`).
-fn coded(kind: Kind) -> bool {
-    matches!(kind, Kind::Try | Kind::TryAct | Kind::Opt | Kind::Frame)
-}
-
-/// The address of a prim. A coded prim's is typed as its row declares it: its receiver, its
-/// parameters, its slot (the payload its callers decode) and the code it returns. A mismatch with
-/// its Rust function does not compile.
-fn address(pr: &model::Prim) -> R<T> {
-    let path = t().path(&pr.path.split("::").collect::<Vec<_>>());
-    if !coded(pr.kind) {
-        return Ok(path.id("as").p("*").id("const").paren(t()).id("as").id("usize"));
-    }
-    let sig = pr.sig.as_ref().ok_or_else(|| format!("{}: a coded prim has no signature", pr.path))?;
-    let mut params = vec![rust_ty("vm")?];
+/// The function pointer and CLIF descriptor come from the same signature. Coded methods
+/// take an implicit receiver and output slot. Other rows list every argument explicitly.
+fn row(name: &str, pr: &model::Prim, n: usize, tys: &mut BTreeSet<String>) -> R<T> {
+    let sig = pr.sig.as_ref().ok_or_else(|| format!("{name}: callable primitive needs a signature"))?;
+    let coded = matches!(pr.kind, Kind::Try | Kind::TryAct | Kind::Opt | Kind::Frame);
+    let mut params = if coded { vec![rust_ty("vm")?] } else { Vec::new() };
     for s in &sig.params {
         params.push(rust_ty(s)?);
     }
-    params.push(t().p("*").id("mut").path(&["crate", "vm", "wire", "Out"]).p("<").add(slot_payload(pr.kind, &sig.ret)?).p(">"));
-    let fn_ty = t().id("extern").lit(Literal::string("rust-preserve-none")).id("fn").paren(t().commas(params)).p("->").id("u64");
-    Ok(t().paren(path.id("as").add(fn_ty)).id("as").id("usize"))
-}
-
-/// The table's row for a prim: `Callee { name, addr, nargs, coded }`.
-fn row(name: &str, pr: &model::Prim, n: usize) -> R<T> {
+    if params.len() != n {
+        return Err(format!("{name}: signature takes {} inputs, used with {n}", params.len()));
+    }
+    tys.extend(sig.params.iter().cloned());
+    let (result, ret) = if coded {
+        params.push(t().p("*").id("mut").path(&["crate", "vm", "wire", "Out"]).p("<").add(slot_payload(pr.kind, &sig.ret)?).p(">"));
+        ("Coded", t().id("u64"))
+    } else if matches!(pr.kind, Kind::Act | Kind::Sync) {
+        if sig.ret != "unit" {
+            return Err(format!("{name}: an effect must return unit"));
+        }
+        ("Effect", rust_ty(&sig.ret)?)
+    } else {
+        tys.insert(sig.ret.clone());
+        ("Word", rust_ty(&sig.ret)?)
+    };
+    let path = t().path(&pr.path.split("::").collect::<Vec<_>>());
+    let fn_ty = t().id("extern").lit(Literal::string("rust-preserve-none")).id("fn").paren(t().commas(params)).p("->").add(ret);
+    let addr = t().paren(path.id("as").add(fn_ty)).id("as").id("usize");
     Ok(t().id("Callee").brace(
         t().id("name").p(":").lit(Literal::string(name)).p(",")
-            .id("addr").p(":").add(address(pr)?).p(",")
+            .id("addr").p(":").add(addr).p(",")
             .id("nargs").p(":").usize(n).p(",")
-            .id("coded").p(":").id(if coded(pr.kind) { "true" } else { "false" }),
+            .id("result").p(":").path(&["crate", "vm", "wire", "Return", result]),
     ))
 }
 
-/// `const fn word<T: Word>() {}` and a `const` that calls it on each parameter type a typed address
-/// names (the receiver included): a parameter that is not one machine word does not compile.
-fn words(p: &Program) -> R<T> {
-    let mut tys = BTreeSet::from(["vm".to_string()]);
-    for (_, pr, _) in callable(p).into_iter().filter(|(_, pr, _)| coded(pr.kind)) {
-        let sig = pr.sig.as_ref().ok_or_else(|| format!("{}: a coded prim has no signature", pr.path))?;
-        tys.extend(sig.params.iter().cloned());
-    }
+/// Require one machine word for each direct input and each non-unit direct return.
+fn words(tys: &BTreeSet<String>) -> R<T> {
     let calls = tys.iter().map(|s| Ok(t().id("word").p("::").p("<").add(rust_ty(s)?).p(">").paren(t()).p(";"))).collect::<R<Vec<T>>>()?;
     let calls = calls.into_iter().fold(t(), T::add);
     let def = t().id("const").id("fn").id("word").p("<").id("T").p(":").path(&["crate", "vm", "wire", "Word"]).p(">").paren(t()).brace(t());
@@ -69,7 +66,8 @@ fn words(p: &Program) -> R<T> {
 
 /// `pub mod callees { ... }`.
 pub fn expand(p: &Program) -> R<T> {
-    let rows = callable(p).into_iter().map(|(name, pr, n)| row(name, pr, n)).collect::<R<Vec<T>>>()?;
+    let mut tys = BTreeSet::from(["vm".to_string()]);
+    let rows = callable(p).into_iter().map(|(name, pr, n)| row(name, pr, n, &mut tys)).collect::<R<Vec<T>>>()?;
     let table = fn_returning("table", vec_of(t().id("Callee")), t().id("vec").p("!").bracket(t().commas(rows)));
     let mut names = Vec::new();
     p.ops.iter().map(|&(_, b)| b).chain(p.bodies.iter().copied()).for_each(|b| p.consts(b, &mut names));
@@ -77,7 +75,7 @@ pub fn expand(p: &Program) -> R<T> {
     names.dedup();
     let consts = names.iter().map(|c| t().paren(t().lit(Literal::string(&c.key())).p(",").add(const_value(c)).id("as").id("u64")));
     let consts = fn_returning("consts", vec_of(t().paren(static_str().p(",").id("u64"))), t().id("vec").p("!").bracket(t().commas(consts)));
-    let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").id("Callee").p(";").add(words(p)?).add(table).add(consts);
+    let body = t().id("use").id("super").p("::").p("*").p(";").id("use").path(&["crate", "vm", "wire"]).p("::").id("Callee").p(";").add(words(&tys)?).add(table).add(consts);
     Ok(t().p("#").bracket(t().id("cfg").paren(t().id("feature").p("=").lit(Literal::string("clif"))))
         .id("pub").id("mod").id("callees").brace(body))
 }

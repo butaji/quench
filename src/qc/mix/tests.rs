@@ -40,6 +40,16 @@ fn power_unfolds_to_straight_line_code() {
 }
 
 #[law]
+fn written_persistent_copy_is_allocated_in_the_residual() {
+    // Lifting a folded list preserves only its array part. Retain the named field too.
+    let src = r#"(define (run x) (put! (assoc (list 1) "field" 2) 1 x) x)"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (text, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(text.contains("field"), "{text}");
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3");
+}
+
+#[law]
 fn cell_transfer_preserves_argument_value_across_slot_numbers() {
     let src = "(define (expose c x) (list c x)) (define (run x) (let ((c (cell x))) (let ((pair (expose c x))) (cell-set! c 9) (cell-get (get pair 1)))))";
     let (mut vm, qc) = vm_with_mix().unwrap();
@@ -131,6 +141,32 @@ fn residuals_are_blocks_mix_takes_again() {
         let (text2, f) = specialize(&mut vm, qc, &text1, entry_of(&text1), &[], &[]);
         assert_eq!(run(&mut vm, f, &[]), want, "{text2}");
     }
+}
+
+/// Discovery keeps the caller's frontier intact and checks every occurrence of a name.
+#[law]
+fn memo_discovery_preserves_inputs_and_rejects_collisions() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    vm.rooted(|vm, roots| {
+        let records = data(vm, "((f () name (f)) (f () name (f))) ((f () name (f)) (g () name (g)))").unwrap();
+        let records = roots.push(vm, records);
+        let seen = vm.table();
+        let seen = roots.push(vm, seen);
+        let next = vm.table();
+        let next = roots.push(vm, next);
+        let discover = |vm: &mut Vm, index| {
+            let ps = vm.items(records)[index];
+            call(vm, "reached-from", &[ps, Value::int(1), seen, next])
+        };
+        let result = discover(vm, 0).unwrap();
+        let pending = vm.get(result, Value::int(1));
+        assert_eq!(vm.raw_len(pending), Some(1));
+        assert_eq!(vm.raw_len(next), Some(0));
+        let name = vm.string(b"name");
+        assert!(vm.get(seen, name).is_nil());
+        let error = discover(vm, 1).unwrap_err();
+        assert!(error.contains("two program points are named name"), "{error}");
+    });
 }
 
 /// Stable facts: a constant, a method's implementation and a field's slot in a shape, set before

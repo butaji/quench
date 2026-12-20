@@ -87,11 +87,12 @@ pub const SITE: usize = HEAD + 1;
 pub struct I(pub *const u64);
 
 /// Where the instruction word starts in a cell, in bytes, and its fields (`op.rs`'s layout:
-/// op, a, then b and c as half-words; little-endian).
+/// op, a, then b, c and d as half-words; little-endian).
 pub(crate) const INS_BYTE: usize = (HEAD - 1) * size_of::<u64>();
 pub(crate) const A_BYTE: usize = INS_BYTE + 1;
 pub(crate) const B_HALF: usize = (INS_BYTE + 2) / 2;
 pub(crate) const C_HALF: usize = (INS_BYTE + 4) / 2;
+pub(crate) const D_HALF: usize = (INS_BYTE + 6) / 2;
 
 impl I {
     #[inline(always)]
@@ -113,12 +114,20 @@ impl I {
         usize::from(self.half(C_HALF))
     }
     #[inline(always)]
+    pub fn d(self) -> usize {
+        usize::from(self.half(D_HALF))
+    }
+    #[inline(always)]
     pub fn sb(self) -> i64 {
         i64::from(self.half(B_HALF) as i16)
     }
     #[inline(always)]
     pub fn sc(self) -> i64 {
         i64::from(self.half(C_HALF) as i16)
+    }
+    #[inline(always)]
+    pub fn sd(self) -> i64 {
+        i64::from(self.half(D_HALF) as i16)
     }
     #[inline(always)]
     pub fn word(self, at: usize) -> u64 {

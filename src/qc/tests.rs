@@ -59,6 +59,34 @@ fn vm() -> Vm {
     vm
 }
 
+#[test]
+fn prototype_builders_are_vm_local_and_root_constants_across_collection() {
+    use crate::qc::primitives::{constant, proto_new, take_proto};
+
+    fn start(vm: &mut Vm, source: &[u8], literal: &[u8]) -> Value {
+        let name = vm.string(source);
+        let h = proto_new(vm, &[name, Value::int(0), Value::FALSE, name]).unwrap();
+        let k = vm.string(literal);
+        constant(vm, &[h, k]).unwrap();
+        h
+    }
+
+    let mut first = vm();
+    let h1 = start(&mut first, b"first.qc", b"first constant");
+    let mut second = vm();
+    let h2 = start(&mut second, b"second.qc", b"second constant");
+    assert_eq!(h1, h2);
+    first.collect();
+    second.collect();
+
+    let p1 = take_proto(&mut first, h1).expect("first VM keeps its builder");
+    let p2 = take_proto(&mut second, h2).expect("second VM keeps its builder");
+    assert_eq!(p1.source, "first.qc");
+    assert_eq!(p2.source, "second.qc");
+    assert_eq!(first.str_bytes(p1.consts[0]).unwrap(), b"first constant");
+    assert_eq!(second.str_bytes(p2.consts[0]).unwrap(), b"second constant");
+}
+
 /// The first result of running `p`, printed (tables as "table").
 fn result(vm: &mut Vm, p: Proto) -> String {
     let v = run(vm, p).unwrap().first().copied().unwrap_or(Value::NIL);
@@ -80,6 +108,17 @@ fn programs_run_the_same_from_the_bootstrap_and_the_generated_compiler() {
 
 fn same_tree(a: &Proto, b: &Proto) -> bool {
     a.protos.len() == b.protos.len() && a.protos.iter().zip(&b.protos).all(|(x, y)| same_tree(x, y))
+}
+
+#[test]
+fn persistent_block_updates_leave_the_input_intact() {
+    let mut vm = vm();
+    let original = crate::qc::boot::source(&mut vm, b"1 2").unwrap();
+    let changed = crate::qc::primitives::assoc(&mut vm, &[original, Value::int(1), Value::int(3)]).unwrap();
+    let extended = crate::qc::primitives::conj(&mut vm, &[changed, Value::int(4)]).unwrap();
+    assert_eq!(vm.items(original), [Value::int(1), Value::int(2)]);
+    assert_eq!(vm.items(changed), [Value::int(3), Value::int(2)]);
+    assert_eq!(vm.items(extended), [Value::int(3), Value::int(2), Value::int(4)]);
 }
 
 #[test]

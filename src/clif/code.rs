@@ -27,8 +27,8 @@ use cranelift_codegen::RelocTarget;
 
 use crate::hash::FastMap;
 
-/// The page size blocks of the global arena are rounded to.
-pub const PAGE: usize = 1 << 12;
+/// The page size blocks of the global arena are rounded to, shared with image layout.
+pub use crate::image::layout::PAGE;
 /// The size of each chunk the global arena maps when its bump runs out.
 const CHUNK: usize = 1 << 22;
 /// The alignment of each function in a block.

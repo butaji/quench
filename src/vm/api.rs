@@ -120,7 +120,13 @@ impl Vm {
     /// The entry after key `k` of table `t` (`next`); Err for a key not in the table.
     pub fn next(&mut self, t: Value, k: Value) -> Result<Option<(Value, Value)>, Value> {
         let k = self.norm_key(k).unwrap_or(Value::NIL);
-        // SAFETY: callers pass a table.
+        if let Some(id) = t.record_id() {
+            return self.record_next(id, k).map_err(|NotAKey| self.error_at("invalid key to 'next'"));
+        }
+        if !t.is(TAG_TABLE) {
+            return Err(self.error_at("table expected by 'next'"));
+        }
+        // SAFETY: the tag check above excludes Blocks and other non-table values.
         match unsafe { (*t.as_ptr::<Table>()).next(k) } {
             Ok(e) => Ok(e),
             Err(NotAKey) => Err(self.error_at("invalid key to 'next'")),
@@ -132,8 +138,9 @@ impl Vm {
     }
     /// Sets table `t`'s metatable (`m` a table or nil).
     pub fn set_metatable(&mut self, t: Value, m: Value) {
-        // SAFETY: callers pass a table, and a table or nil.
-        unsafe { (*t.as_ptr::<Table>()).set_meta(if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
+        assert!(t.is(TAG_TABLE) && (m.is_nil() || m.is(TAG_TABLE)), "invalid metatable operands");
+        // SAFETY: t is a table and m is a table or nil.
+        unsafe { (*t.as_ptr::<Table>()).set_meta(&mut self.heap.shapes, if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
     }
     /// The metatable of every string (the string library sets it).
     pub fn set_string_metatable(&mut self, m: Value) {

@@ -198,6 +198,18 @@ ops! {
     VarArg,
     /// close the upvalues of registers >= a
     Close,
+    /// Consecutive loads into a and a+1. The operands are b and c, in order.
+    Move2, MoveK, MoveI, KMove, IMove, I2, KI, IK,
+    /// A global lookup followed by loading the first argument.
+    GlobalMove, GlobalI, GlobalUp, GlobalIndexI, GlobalIndex,
+    /// A unary global call with its argument in R[c].
+    GlobalCall1, GlobalTail1,
+    /// A fixed-arity call whose last argument comes from R[d].
+    MoveCall, MoveTail,
+    /// Define a global from a freshly created closure.
+    ClosureGlobal,
+    /// Return a literal directly.
+    ReturnNil, ReturnBool, ReturnI, ReturnK,
 }
 
 impl Op {

@@ -95,11 +95,20 @@
 (define (inline-items c i once out)
   (if (> i (len c)) out (inline-items c (+ i 1) once (conj out (inline-code (get c i) once)))))
 
+; A definition position is unique across the whole inlining pass. Encode it in base 36
+; so repeated references keep a short suffix even for large generating extensions.
+(define INLINE-DIGITS '("0" "1" "2" "3" "4" "5" "6" "7" "8" "9"
+                        "a" "b" "c" "d" "e" "f" "g" "h" "i" "j" "k" "l" "m"
+                        "n" "o" "p" "q" "r" "s" "t" "u" "v" "w" "x" "y" "z"))
+(define (inline-tag n)
+  (let ((base (len INLINE-DIGITS)))
+    (.. (if (< n base) "." (inline-tag (// n base))) (get INLINE-DIGITS (+ 1 (% n base))))))
+
 ; Call c of the definition `pd` (position define): its body, its own calls inlined, its variables
 ; renamed apart. A parameter the body never assigns stands for an argument that is a constant or a
 ; variable, when no argument assigns; each other parameter is bound to its argument.
 (define (inlined c pd once)
-  (let ((d (get pd 2)) (tag (.. "." (get pd 1))))
+  (let ((d (get pd 2)) (tag (inline-tag (get pd 1))))
     (let ((names (params-for (get d 2) c 2 (and (not (barrier-in? c 2 ASSIGNS)) (get d 3)) (binders (get d 3) (table) tag) tag)))
       (bind-args (get d 2) c 2 names (renamed (inline-code (get d 3) once) names)))))
 

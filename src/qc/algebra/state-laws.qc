@@ -193,3 +193,16 @@
                                       (or bad (if (= (peek m) (* 2 i)) nil (.. "demote: wrong at " i)))))
                       nil)
           (registrations c)))))
+
+; A child can become volatile on the very read performed by its parent: the child misses, reads a
+; demoted input, and therefore returns without a stable value. The parent must observe that
+; post-read volatility instead of caching a dependency on the child's old value.
+(define (law-nested-demotion)
+  (let ((c (input 1)))
+    (let ((child (memo (fn (r) (* 2 (read! r c))))))
+      (let ((parent (memo (fn (r) (+ 1 (read! r child))))))
+        (fold-range 1 (budget-limit "demote-strikes")
+                    (fn (i _) (do (peek parent) (write! c i))) nil)
+        (peek parent)
+        (write! c 7)
+        (if (= (peek parent) 15) nil "nested-demotion: parent cached a volatile child")))))

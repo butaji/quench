@@ -183,6 +183,14 @@ fn generating_extension_from_spec(vm: &mut Vm, r: &mut Roots, spec_src: &str, an
     Ok(r.push(vm, g))
 }
 
+/// P1 uses the same interpreter entry and division as the generated compiler.
+/// The caller must root the result if it survives another call into the VM.
+pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<Value, String> {
+    vm.with_roots(&[input], |vm| {
+        specialize(vm, &sources(interp.source)?, interp.program, &INTERP_DIVISION, &[input], interp.name)
+    })
+}
+
 /// A generating extension (or cogen) run on one static value: its residual program, rooted in `r`.
 pub fn generate(vm: &mut Vm, r: &mut Roots, f: Value, sval: Value, prefix: &str) -> Result<Value, String> {
     let svals = list(vm, &[sval]);

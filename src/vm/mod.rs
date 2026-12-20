@@ -25,7 +25,6 @@ pub(crate) mod ops;
 mod roots;
 mod run;
 mod stack;
-#[cfg(feature = "clif")]
 pub mod wire;
 #[cfg(feature = "clif")]
 pub mod clif;

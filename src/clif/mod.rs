@@ -30,12 +30,19 @@ pub type R<T> = Result<T, String>;
 
 /// The program of `sources` (the text of each `.qc` file, in order): its ops' Blocks, instantiated.
 pub fn read(sources: &[Vec<u8>]) -> R<Program> {
+    read_with_forms(sources).map(|(prog, _)| prog)
+}
+
+/// Reads sources once, returning the program and its top-level forms in the program's store.
+/// Callers that need to transport those forms elsewhere can use `Blocks::copy` without reparsing.
+pub(crate) fn read_with_forms(sources: &[Vec<u8>]) -> R<(Program, Vec<crate::block::Ref>)> {
     let (mut b, mut forms) = (block::Blocks::default(), Vec::new());
     for src in sources {
         let file = reader::read_all(&mut b, src)?;
         forms.extend_from_slice(b.items(file.payload()));
     }
-    Program::read(b, &forms)
+    let prog = Program::read(b, &forms)?;
+    Ok((prog, forms))
 }
 
 /// Compiles `prog`'s handlers into the global code arena: the address of each handler, in the
@@ -111,7 +118,7 @@ pub fn emit(host: &Host, prog: &Program, base: usize) -> R<Vec<u8>> {
 /// Maps `image` (an emitted image) at `base`, readable, writable and executable, as the host's
 /// loader does for its code segment. The mapping stays for the process's life.
 pub fn map_image(base: usize, image: &[u8]) -> R<()> {
-    let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(1 << 12), 0).map_err(|e| e.to_string())?;
+    let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
     let at = arena.alloc(image.len()).map_err(|e| e.to_string())?;
     // SAFETY: the arena was just mapped at `base` for at least `image.len()` bytes.
     code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), at.addr as *mut u8, image.len()) });

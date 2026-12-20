@@ -48,7 +48,9 @@ fn m3_recomputation_is_minimal_and_coalesced() {
 #[law]
 fn m4_a_hit_is_one_load() {
     let (mut vm, _) = crate::qc::mix::vm_with_mix().unwrap();
-    let prog = crate::qc::mix::data(&mut vm, "(define (peek x) (get x \"val\"))").unwrap();
+    let state = source(STATE).unwrap();
+    let peek = state.lines().find(|line| line.starts_with("(define (peek ")).unwrap();
+    let prog = data(&mut vm, peek).unwrap();
     let entry = vm.string(b"peek");
     let division = crate::qc::mix::list(&mut vm, &[Value::TRUE]);
     let svals = crate::qc::mix::list(&mut vm, &[]);
@@ -57,7 +59,6 @@ fn m4_a_hit_is_one_load() {
     let text = crate::qc::mix::text(&mut vm, r);
     let hit = text.lines().last().unwrap_or_default();
     assert_eq!(text, format!("(define ({hit} %1) (get %1 \"val\"))\n{hit}\n"));
-    assert!(source(STATE).unwrap().contains("(define (peek x) (get x \"val\"))"), "the specialized read! is state.qc's");
 }
 
 /// A table's shape is state = memo { fold }: the fold of shape transitions over field-add events,
@@ -65,6 +66,11 @@ fn m4_a_hit_is_one_load() {
 #[law]
 fn shape_is_a_memo_of_field_adds() {
     holds(&mut state_vm(), "law-shape", &[]);
+}
+
+#[law]
+fn a_parent_does_not_cache_a_newly_volatile_child() {
+    holds(&mut state_vm(), "law-nested-demotion", &[]);
 }
 
 /// Backpressure: a fact flip-flopping on every write is demoted with exponential backoff, so its

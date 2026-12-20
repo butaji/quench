@@ -32,6 +32,11 @@ use crate::tokens::{T, t};
 
 pub use model::{Kind, Program};
 
+/// Prints the typed payload decode shared by the handler and native Block printers.
+fn decode(o: &T, ty: T) -> T {
+    t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
+}
+
 /// The ops' definitions, read by both stages (the handlers and natively compiled QuenchCode).
 pub const SOURCES: &[&str] = &["qc/ops/prims.qc", "qc/ops/data.qc", "qc/ops/math.qc", "qc/ops/cmp.qc", "qc/ops/table.qc", "qc/ops/call.qc", "qc/ops/loops.qc"];
 
