@@ -358,9 +358,6 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
 const TEST_TICK_BUDGET: u64 = 50_000_000;
-const ERROR_TYPES: [&str; 7] = [
-    "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
-];
 
 struct Opts {
     root: PathBuf,
@@ -506,51 +503,10 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
     vm
 }
 
-fn get_str_prop(vm: &mut Vm, obj: Value, key: &[u8]) -> Option<String> {
-    let obj_get = vm.get_global("es-obj-get");
-    let k = vm.string(key);
-    vm.call(obj_get, &[obj, k])
-        .ok()
-        .and_then(|r| r.first().copied())
-        .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
-}
-
+/// A JS exception's name and message (`ql::js::error_name_and_message`), with the limits cleared.
 fn extract_err_name_and_msg(vm: &mut Vm, err: Value) -> (Option<String>, String) {
     clear_limits();
-    let mut inner = err;
-    let is_es_err = vm.get_global("es-err?");
-    if is_es_err.is(TAG_FUNC) && matches!(vm.call(is_es_err, &[err]), Ok(r) if r.first().copied() == Some(Value::TRUE)) {
-        let unwrap = vm.get_global("es-err-val");
-        if let Ok(vr) = vm.call(unwrap, &[err]) && let Some(&u) = vr.first() {
-            inner = u;
-        }
-    }
-    let is_obj_fn = vm.get_global("es-obj?");
-    let is_obj = is_obj_fn.is(TAG_FUNC)
-        && matches!(vm.call(is_obj_fn, &[inner]), Ok(r) if r.first().copied() == Some(Value::TRUE));
-    if is_obj && vm.get_global("es-obj-get").is(TAG_FUNC) {
-        let obj_get = vm.get_global("es-obj-get");
-        let name = get_str_prop(vm, inner, b"name")
-            .filter(|n| !n.is_empty())
-            .or_else(|| {
-                let ck = vm.string(b"constructor");
-                vm.call(obj_get, &[inner, ck])
-                    .ok()
-                    .and_then(|r| r.first().copied())
-                    .and_then(|ctor| get_str_prop(vm, ctor, b"name"))
-                    .filter(|n| !n.is_empty())
-            });
-        let msg = get_str_prop(vm, inner, b"message").unwrap_or_default();
-        if let Some(n) = name {
-            return (Some(n.clone()), format!("{n}: {msg}"));
-        }
-        if !msg.is_empty() {
-            return (None, format!("Error: {msg}"));
-        }
-    }
-    let s = shown(vm, inner);
-    let guessed = ERROR_TYPES.into_iter().find(|t| s.starts_with(t)).map(str::to_string);
-    (guessed, s)
+    ql::js::error_name_and_message(vm, err)
 }
 
 fn b_str(b: &Blocks, r: ql::block::Ref) -> Option<&str> {

@@ -8,7 +8,7 @@ use oxc_span::SourceType;
 
 use crate::block::{Blocks, Ref};
 use crate::qc::{boot, mix::{self, project}};
-use crate::value::Value;
+use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 
 mod lower;
@@ -95,6 +95,63 @@ pub(crate) fn startup(blocks: &str) -> Result<(Vm, Value), String> {
     Ok((vm, compiler))
 }
 
+/// The error constructors whose name a thrown value's text starts with.
+const ERROR_TYPES: [&str; 7] = [
+    "SyntaxError", "ReferenceError", "TypeError", "RangeError", "URIError", "EvalError", "Test262Error",
+];
+
+/// A thrown JS value's name (when it has one) and its text: "Name: message" for an error object.
+fn get_str_prop(vm: &mut Vm, obj: Value, key: &[u8]) -> Option<String> {
+    let obj_get = vm.get_global("es-obj-get");
+    let k = vm.string(key);
+    vm.call(obj_get, &[obj, k])
+        .ok()
+        .and_then(|r| r.first().copied())
+        .and_then(|v| vm.str_bytes(v).map(|b| String::from_utf8_lossy(b).into_owned()))
+}
+
+pub fn error_name_and_message(vm: &mut Vm, err: Value) -> (Option<String>, String) {
+    let mut inner = err;
+    let is_es_err = vm.get_global("es-err?");
+    if is_es_err.is(TAG_FUNC) && matches!(vm.call(is_es_err, &[err]), Ok(r) if r.first().copied() == Some(Value::TRUE)) {
+        let unwrap = vm.get_global("es-err-val");
+        if let Ok(vr) = vm.call(unwrap, &[err]) && let Some(&u) = vr.first() {
+            inner = u;
+        }
+    }
+    let is_obj_fn = vm.get_global("es-obj?");
+    let is_obj = is_obj_fn.is(TAG_FUNC)
+        && matches!(vm.call(is_obj_fn, &[inner]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+    if is_obj && vm.get_global("es-obj-get").is(TAG_FUNC) {
+        let obj_get = vm.get_global("es-obj-get");
+        let name = get_str_prop(vm, inner, b"name")
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                let ck = vm.string(b"constructor");
+                vm.call(obj_get, &[inner, ck])
+                    .ok()
+                    .and_then(|r| r.first().copied())
+                    .and_then(|ctor| get_str_prop(vm, ctor, b"name"))
+                    .filter(|n| !n.is_empty())
+            });
+        let msg = get_str_prop(vm, inner, b"message").unwrap_or_default();
+        if let Some(n) = name {
+            return (Some(n.clone()), format!("{n}: {msg}"));
+        }
+        if !msg.is_empty() {
+            return (None, format!("Error: {msg}"));
+        }
+    }
+    let s = crate::qc::mix::shown(vm, inner);
+    let guessed = ERROR_TYPES.into_iter().find(|t| s.starts_with(t)).map(str::to_string);
+    (guessed, s)
+}
+
+/// The text of an exception that ended a run: an error object's "Name: message".
+fn thrown_text(vm: &mut Vm, err: Value) -> String {
+    error_name_and_message(vm, err).1
+}
+
 /// Run a script through the pinned second projection, with the same residual
 /// emitter used by the JS projection laws.
 ///
@@ -106,7 +163,8 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
         let ast = r.push(vm, ast);
         let program = project::generate(vm, r, compiler, ast, project::JS_INTERP.name)?;
         let proto = boot::residual(vm, program, name)?;
-        boot::run(vm, proto).map(drop)
+        let main = vm.load(Box::new(proto));
+        vm.call(main, &[]).map(drop).map_err(|e| thrown_text(vm, e))
     })?;
     drain_jobs(vm)
 }
@@ -115,7 +173,7 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
 /// Nested calls such as direct eval share the host's checkpoint.
 pub fn drain_jobs(vm: &mut Vm) -> Result<(), String> {
     let drain = vm.get_global("es-drain-jobs");
-    vm.call(drain, &[]).map(drop).map_err(|e| mix::shown(vm, e))
+    vm.call(drain, &[]).map(drop).map_err(|e| thrown_text(vm, e))
 }
 
 /// Runs a script as the Lua CLI runs one: its residual program from the generated compiler, the
