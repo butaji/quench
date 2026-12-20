@@ -161,7 +161,7 @@ fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
         } else if b0 == b'\\' && i + 1 < bytes.len() {
             let b1 = bytes[i + 1];
             if in_cls && b1 == b'c' {
-                if i + 2 < bytes.len() && bytes[i + 2].is_ascii_alphabetic() {
+                if i + 2 < bytes.len() && (bytes[i + 2].is_ascii_alphabetic() || (!unicode && (bytes[i + 2].is_ascii_digit() || bytes[i + 2] == b'_'))) {
                     use std::fmt::Write;
                     let _ = write!(out, "\\x{:02X}", bytes[i + 2] & 0x1F);
                     i += 3;
@@ -172,6 +172,11 @@ fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
                     out.push('c');
                     i += 2;
                 }
+            } else if !unicode && (b'4'..=b'7').contains(&b1) && i + 3 < bytes.len() && (b'0'..=b'7').contains(&bytes[i + 2]) && (b'0'..=b'7').contains(&bytes[i + 3]) {
+                use std::fmt::Write;
+                let v = (b1 - b'0') * 8 + (bytes[i + 2] - b'0');
+                let _ = write!(out, "\\x{v:02X}");
+                i += 3;
             } else {
                 out.push('\\');
                 if b1 == 0xED && i + 3 < bytes.len() && (0xA0..=0xBF).contains(&bytes[i + 2]) && (0x80..=0xBF).contains(&bytes[i + 3]) {
