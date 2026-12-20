@@ -189,14 +189,13 @@ fn eval_interpreter_p1_counted(
     let residual = project::specialize(vm, &interp, interpreter.program, &[false], &[ast], interpreter.name)?;
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
+    let proto = boot::residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let count = instructions(&proto);
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
     if let Some(name) = install_caller {
         let install = vm.get_global(name);
         vm.call(install, &[]).map_err(|e| shown(vm, e))?;
     }
-    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
+    let res = boot::run(vm, proto).map_err(|e| format!("{}\n{shown_text}", e))?;
     Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
 }
 
@@ -472,9 +471,8 @@ fn second_projection(
             if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1_text, &shown_text) {
                 panic!("{label}P2 residual differs from P1 at byte {at} on `{src}`; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
             }
-            let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
-            let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-            let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+            let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+            let res = boot::run(vm, proto).unwrap_or_else(|e| panic!("{}\n{shown_text}", e));
             let got = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
             assert_eq!(direct, want, "{label}direct mismatch on `{src}`");
             assert_eq!(got, direct, "{label}P2/P3 compiler mismatch on `{src}`");
@@ -485,7 +483,49 @@ fn second_projection(
 /// The staged JS interpreter (stage 1, qc/js-interp2.qc) runs over the runtime, in a VM of its own:
 /// the runtime and the staged interpreter's sources, its entry `jt-run` for direct evaluation.
 pub(crate) fn js2_vm() -> Vm {
-    interpreter_vm(&project::JS2_INTERP, "js-interp2", "js2 sources")
+    let mut vm = interpreter_vm(&project::JS2_INTERP, "js-interp2", "js2 sources");
+    let dyn_src = crate::qc::algebra::sources(&["qc/js2-dyn.qc"]).expect("js2 run-time sources");
+    js::load(&mut vm, &[(dyn_src, "js2-dyn")]).expect("load js2-dyn");
+    let install = vm.get_global("jt2-install-eval");
+    vm.call(install, &[]).map_err(|e| shown(&mut vm, e)).expect("install eval");
+    vm
+}
+
+/// The dynamic features of the staged interpreter (with, direct and indirect eval, new Function): each
+/// program's value, which js-interp gives too (checked by js2_dynamic).
+const JS2_DYN: &[(&str, &str)] = &[
+    (r#"let o = { a: 1, b: 2 }; let r = ''; with (o) { r = a + b; } r;"#, "3"),
+    (r#"var o = { x: 1 }; var x = 'outer'; with (o) { x = 5; } o.x + ':' + x;"#, "5:outer"),
+    (r#"let o = { x: 1 }; with (o) { var y = x + 1; } y;"#, "2"),
+    (r#"let q = 'let'; let o = { q: 'obj' }; let r; with (o) { r = q; } r;"#, "obj"),
+    (r#"let o = {}; let s; with (o) { s = typeof zz + typeof o; } s;"#, "undefinedobject"),
+    (r#"let o = { t: 3 }; let s = ''; with (o) { s = typeof t; } s;"#, "number"),
+    (r#"let o = { f() { return this.v; }, v: 'vv' }; let r; with (o) { r = f(); } r;"#, "vv"),
+    (r#"function f(a) { let o = { a: 'obj' }; with (o) { return a; } } f('param');"#, "obj"),
+    (r#"let o1 = { p: 1 }; let o2 = { q: 2 }; let r; with (o1) { with (o2) { r = p + q; } } r;"#, "3"),
+    (r#"let o = { z: 'obj' }; let r; with (o) { let z = 'let'; r = z; } r;"#, "let"),
+    (r#"let r; with ([1]) { r = typeof values; } r;"#, "undefined"),
+    (r#"let o = {}; with (o) { newv = 4; } newv;"#, "4"),
+    (r#"let x = 1; eval('x + 1');"#, "2"),
+    (r#"function f() { let a = 2; return eval('a * 3'); } f();"#, "6"),
+    (r#"function f() { eval('var y = 4'); return y; } f(); "#, "4"),
+    (r#"function f() { eval('var y = 4'); } f(); typeof y;"#, "undefined"),
+    (r#"var g = 1; eval('var h = g + 1'); h;"#, "2"),
+    (r#"var gv = 'G'; function f() { let gv = 'L'; return (0, eval)('gv'); } f();"#, "G"),
+    (r#"function f() { 'use strict'; eval('var z = 1'); return typeof z; } f();"#, "undefined"),
+    (r#"function f() { eval('"use strict"; var w = 7; w'); return typeof w; } f();"#, "undefined"),
+    (r#"eval('var q = 2; q * 10');"#, "20"),
+    (r#"function f() { let c = 1; eval('c = 9'); return c; } f();"#, "9"),
+    (r#"new Function('a', 'b', 'return a + b')(2, 3);"#, "5"),
+    (r#"Function('return 7')();"#, "7"),
+    (r#"var tv = 'outer'; function f() { eval('var tv = "inner"'); return tv; } f() + tv;"#, "innerouter"),
+    (r#"function f() { eval('function inner() { return 8; }'); return inner(); } f();"#, "8"),
+];
+
+/// The dynamic features give the old interpreter's values, by js2 direct evaluation, P1 and P2.
+#[law]
+fn js2_dynamic() {
+    js2_check_corpus(JS2_DYN, "dynamic");
 }
 
 /// The staged interpreter's classes: programs whose values the old interpreter (js-interp's class
@@ -670,6 +710,9 @@ fn js2_check_corpus(corpus: &[(&str, &str)], kind: &str) {
             if typed.total != 0 {
                 bad.push(format!("js2 P2 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
             }
+            // Each program runs in a fresh realm, as the direct and P1 checks do (one VM each).
+            call(vm, "es-realm-reset", &[]).expect("es-realm-reset");
+            call(vm, "jt2-install-eval", &[]).expect("install eval");
             match js2_run_residual(vm, residual) {
                 Ok(got) if got == want => {}
                 Ok(got) => bad.push(format!("js2 P2 gives {got} on `{src}`, want {want}")),
@@ -688,9 +731,8 @@ fn js2_features() {
 
 /// The result of running a residual's program in `vm`, as a string.
 fn js2_run_residual(vm: &mut Vm, residual: Value) -> Result<String, String> {
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| e.to_string())?;
-    let main = boot::run(vm, proto).map_err(|e| e.to_string())?[0];
-    let res = vm.call(main, &[]).map_err(|e| shown(vm, e))?;
+    let proto = boot::residual(vm, residual, "test.js")?;
+    let res = boot::run(vm, proto)?;
     Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
 }
 
