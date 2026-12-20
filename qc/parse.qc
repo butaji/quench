@@ -1,7 +1,7 @@
 ; parse.qc: the parser core a grammar is written over: a cursor on the source that scans one token
 ; at a time (on demand, as Lua's lexer does, so a lexical error is raised when the parser reaches
 ; it), the errors in Lua's format (`chunk:line: msg near 'token'`), and the tree's nodes. A node is
-; a table {tag, line, kid...}. The lexer is Lua 5.4's lexical grammar; a grammar reads its tokens
+; a Block {tag, line, kid...}. The lexer is Lua 5.4's lexical grammar; a grammar reads its tokens
 ; with `ps-test?`, `ps-expect!` and `ps-check-match!` and builds its nodes with `ps-node`.
 
 ; The lexer's state: the source, its length and chunk name, the next byte (1-based), the line.
@@ -398,8 +398,14 @@
 
 ; ---- nodes ----
 
-; The node {tag, line, kids...}: kids is a table of non-nil kids.
-(define (ps-node tag line kids) (tree-node tag line kids))
+; The node {tag, line, kid...} built in the Block store: `code` makes its head and line, and each
+; kid is appended as `put!` past the end makes it (kids is a table of non-nil kids).
+(define (ps-node tag line kids)
+  (let ((n (code tag line)) (i 1))
+    (while (<= i (len kids))
+      (put! n (+ (len n) 1) (get kids i))
+      (set! i (+ i 1)))
+    n))
 
 ; A table of kids, built by appending.
 (define (ps-add! xs x) (put! xs (+ (len xs) 1) x))

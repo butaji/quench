@@ -123,17 +123,14 @@
     (ps-check-match! "end" "for" line)
     body))
 
-; The numeric for: its step is nil when absent, so it is set by key (a nil is no kid).
+; The numeric for: its step is the symbol nil when absent (a nil kid cannot be appended).
 (define (lua-for-num! line var)
   (lx-scan!)
   (let ((start (lua-expr!)))
     (ps-expect! ",")
     (let ((limit (lua-expr!)))
-      (let ((step (if (ps-test? ",") (lua-expr!) nil)))
-        (let ((node (ps-node "fornum" line (list var start limit))))
-          (put! node 6 step)
-          (put! node 7 (lua-for-body! line))
-          node)))))
+      (let ((step (if (ps-test? ",") (lua-expr!) "nil")))
+        (ps-node "fornum" line (list var start limit step (lua-for-body! line)))))))
 
 (define (lua-for-in! line first)
   (let ((xs (list first)))

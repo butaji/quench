@@ -293,7 +293,7 @@
           ((= tag "do") (li-block (ast-do-block s) KIDS env ret brk nil))
           (else (fail (.. "lua-interp: no statement " tag))))))
 
-(define (li-step s env) (if (ast-fornum-step s) (li-ev (ast-fornum-step s) env) 1))
+(define (li-step s env) (if (= (ast-fornum-step s) "nil") 1 (li-ev (ast-fornum-step s) env)))
 
 ; Pairs of test and body from s[j], and an odd last body, the else.
 (define (li-if s j env ret brk)
