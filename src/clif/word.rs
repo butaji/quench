@@ -516,9 +516,8 @@ impl Cx<'_, '_> {
                         }
                     };
                     let fact = match kind {
-                        Some(crate::heap::shape::KIND_INT) => Some(Fact::INT),
                         Some(crate::heap::shape::KIND_FLOAT) => Some(Fact::Below(FLOAT_BELOW)),
-                        Some(crate::heap::shape::KIND_TABLE) => Some(Fact::Tag(crate::value::TAG_TABLE)),
+                        Some(t) if t >= TAG_MIN => Some(Fact::Tag(t)),
                         _ => None,
                     };
                     if let Some(f) = fact {
