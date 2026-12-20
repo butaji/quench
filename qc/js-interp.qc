@@ -11,7 +11,7 @@
     "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-clone-env" 1) ("ji-for-copy-back" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" "ji-switch-body" "ji-switch-find" "ji-switch-run"
-    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
+    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-call-tco" "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
@@ -78,6 +78,7 @@
   ("ji-assign" S S S S)
   ("ji-update" S S S S)
   ("ji-call" S S S S)
+  ("ji-call-tco" S S S S)
   ("ji-new" S S S)
   ("ji-args" S S D S)
   ("ji-make-func" S S)
@@ -1782,8 +1783,40 @@
                  (ji-stmt (get s 3) (list key (list bc target) env) ret brk cont target))))))
           (else (ji-stmt-2 tag s env ret brk cont)))))
 
+(define JI-TCO-OK "%js-tco-ok")
+
+(define (ji-call-tco callee args is-opt env)
+  (let ((ctag (get callee 1)))
+    (cond ((= ctag "Member")
+           (let ((target (get callee 2)) (is-super (= (get (get callee 2) 1) "Super")))
+             (if is-super
+                 (ji-call callee args is-opt env)
+                 (let ((obj (ji-expr target env)))
+                   (if (and (= (get callee 5) 1) (es-nullish? obj)) (ji-chain-short env))
+                   (let ((f (ji-read-member obj callee env)))
+                     (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
+                     (es-tco-make f obj (ji-args args 1 (es-arr-new) env)))))))
+          ((or (= ctag "Super") (= ctag "Chain"))
+           (ji-call callee args is-opt env))
+          (else
+           (let ((is-id (= ctag "Ident")))
+             (let ((ref (if is-id (ji-resolve-binding env (get callee 2)) nil)))
+               (let ((f (if is-id (ji-read-ref ref (get callee 2)) (ji-expr callee env))))
+                 (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
+                 (let ((a (ji-args args 1 (es-arr-new) env)))
+                   (if (and (js-direct-call? callee is-opt "eval") (rawequal f (rawget (es-global) ES-EVAL-KEY)))
+                       (ji-direct-eval a env)
+                       (let ((tv (if (and ref (= (get ref 1) JI-WITH)) (get ref 2) ES-UNDEF)))
+                         (es-tco-make f tv a)))))))))))
+
 (define (ji-stmt-2 tag s env ret brk cont)
-  (cond ((= tag "Return") (throw ret (if (get s 2) (ji-expr (get s 2) env) ES-UNDEF)))
+  (cond ((= tag "Return")
+         (let ((re (get s 2)))
+           (if (and re (= (get re 1) "Call") (not (= (get re 4) 1))
+                    (ic-has? env JI-STRICT) (= (ic-lookup env JI-TCO-OK) "y")
+                    (not (ic-has? env JI-DISPOSE)))
+               (throw ret (ji-call-tco (get re 2) (get re 3) (get re 4) env))
+               (throw ret (if re (ji-expr re env) ES-UNDEF)))))
         ((or (= tag "Break") (= tag "Continue"))
          (let ((lbl (get s 2)) (is-break (= tag "Break")))
            (let ((target (if lbl
@@ -1792,11 +1825,11 @@
                              (if is-break brk cont))))
              (if target (throw target nil) ES-UNDEF))))
         ((= tag "Throw") (fail (es-err-wrap (ji-expr (get s 2) env))))
-        ((= tag "Try") (ji-try s env ret brk cont))
+        ((= tag "Try") (ji-try s (list JI-TCO-OK "n" env) ret brk cont))
         ((= tag "With")
          (let ((obj (cell (es-to-object (ji-expr (get s 2) env)) JI-WITH #f)))
            (ji-last-reset)
-           (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH obj env) ret brk cont nil))))
+           (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH obj (list JI-TCO-OK "n" env)) ret brk cont nil))))
              (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
                  (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
              (if ok res (fail res)))))
@@ -2985,7 +3018,7 @@
                      (rawset box "f" f) (rawset box "obj" obj)))))))
            (let ((f (if (rawget box "short") ES-UNDEF (rawget box "f"))))
              (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-             (es-fn-call f (if (rawget box "short") ES-UNDEF (rawget box "obj")) (ji-args args 1 (es-arr-new) env)))))
+             (es-tco-resolve (es-fn-call f (if (rawget box "short") ES-UNDEF (rawget box "obj")) (ji-args args 1 (es-arr-new) env))))))
         ((= (get callee 1) "Member")
          (let ((target (get callee 2)) (is-super (= (get (get callee 2) 1) "Super")))
            (let ((obj (if is-super (ji-super-base env) (ji-expr target env)))
@@ -2993,7 +3026,7 @@
              (if (and (= (get callee 5) 1) (es-nullish? obj)) (ji-chain-short env))
              (let ((f (ji-read-member obj callee env)))
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
-               (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env))))))
+               (es-tco-resolve (es-fn-call f (if is-super this-val obj) (ji-args args 1 (es-arr-new) env)))))))
         (else
          (let ((is-id (= (get callee 1) "Ident")))
            (let ((ref (if is-id (ji-resolve-binding env (get callee 2)) nil)))
@@ -3004,7 +3037,7 @@
                      (ji-direct-eval a env)
                      (let ((tv (if (and ref (= (get ref 1) JI-WITH)) (get ref 2) ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
                        (rawset JI-NT-STACK "v" ES-UNDEF)
-                       (let-values ((ok res) (pcall (fn () (es-fn-call f tv a))))
+                       (let-values ((ok res) (pcall (fn () (es-tco-resolve (es-fn-call f tv a)))))
                          (rawset JI-NT-STACK "v" prev-nt) (if ok res (fail res))))))))))))
 
 (define (ji-new callee args env)
@@ -3216,7 +3249,7 @@
                      (let ((this-val (ji-eff-this is-strict raw-this)) (aobj (if needs-args (ji-make-args args layout is-strict self-box) nil)))
                        (let ((tc (cell this-val JI-THIS #t)) (ac (cell aobj "arguments" #t))
                              (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
-                         (let ((base (ji-arguments-env layout ac (ji-param-eval-env has-eval (list JI-NEW-TARGET nc (list JI-THIS tc fenv)) nil))))
+                         (let ((base (ji-arguments-env layout ac (ji-param-eval-env has-eval (list JI-TCO-OK (if is-strict "y" "n") (list JI-NEW-TARGET nc (list JI-THIS tc fenv))) nil))))
                            (let ((env2 (ji-call-params args layout base (if is-strict nil aobj))))
                              (ic-body body env2))))))))))
                name params is-strict #f)))
@@ -3234,7 +3267,7 @@
                    (let-values ((ok res) (pcall (fn ()
                      (let ((tc (cell this-val JI-THIS #t)) (aobj (if needs-args (ji-make-args args layout is-strict self-box) nil)))
                        (let ((ac (cell aobj "arguments" #t))
-                             (base (ji-arguments-env layout ac (ji-param-eval-env has-eval (list JI-THIS tc fenv) nil))))
+                             (base (ji-arguments-env layout ac (ji-param-eval-env has-eval (list JI-TCO-OK "n" (list JI-THIS tc fenv)) nil))))
                          (ic-body body (ji-call-params args layout base (if is-strict nil aobj))))))))
                      (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))))
                name params is-strict #t)))

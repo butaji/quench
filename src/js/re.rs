@@ -117,8 +117,32 @@ impl ReLower<'_> {
     }
 }
 
+fn wtf8_to_re_pat(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i];
+        if b0 == 0xED && i + 2 < bytes.len() && (0xA0..=0xBF).contains(&bytes[i + 1]) && (0x80..=0xBF).contains(&bytes[i + 2]) {
+            let u = 0xD000u32 | (((bytes[i + 1] & 0x3F) as u32) << 6) | ((bytes[i + 2] & 0x3F) as u32);
+            use std::fmt::Write;
+            let _ = write!(out, "\\u{u:04X}");
+            i += 3;
+        } else if b0 < 0x80 {
+            out.push(b0 as char);
+            i += 1;
+        } else {
+            let len = if b0 & 0xE0 == 0xC0 { 2 } else if b0 & 0xF0 == 0xE0 { 3 } else if b0 & 0xF8 == 0xF0 { 4 } else { 1 };
+            let end = (i + len).min(bytes.len());
+            out.push_str(&String::from_utf8_lossy(&bytes[i..end]));
+            i = end;
+        }
+    }
+    out
+}
+
 pub(super) fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (pat, flags) = (str_arg(vm, a, 0).into_owned(), str_arg(vm, a, 1).into_owned());
+    let pat = vm.str_bytes(vm.arg(a, 0)).map(wtf8_to_re_pat).unwrap_or_default();
+    let flags = str_arg(vm, a, 1).into_owned();
     if let Err(msg) = validate_re_flags(&flags) { return Err(js_syntax_err(vm, msg)); }
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(&flags), oxc_regular_expression::Options::default())
@@ -236,11 +260,13 @@ fn canon_script(v: &str) -> &str {
 }
 
 fn lookup_prop(name: &str, val: &str) -> Option<&'static [(u32, u32)]> {
+    const SURR: &[(u32, u32)] = &[(0xD800, 0xDFFF)];
     if val.is_empty() {
+        let gc = canon_gc(name);
+        if gc == "Surrogate" { return Some(SURR); }
         return re_props::lookup(canon_bin(name))
             .or_else(|| {
                 let mut buf = [0u8; 64];
-                let gc = canon_gc(name);
                 if gc.len() + 3 <= buf.len() {
                     buf[..3].copy_from_slice(b"gc=");
                     buf[3..3 + gc.len()].copy_from_slice(gc.as_bytes());
@@ -254,6 +280,7 @@ fn lookup_prop(name: &str, val: &str) -> Option<&'static [(u32, u32)]> {
         "Script_Extensions" | "scx" => (&b"scx="[..], canon_script(val)),
         _ => return None,
     };
+    if prefix == b"gc=" && norm == "Surrogate" { return Some(SURR); }
     let mut buf = [0u8; 64];
     let n = prefix.len() + norm.len();
     if n > buf.len() { return None; }
@@ -275,8 +302,27 @@ pub(super) fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 pub(super) fn js_re_match_prop_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (name, val, neg, subj) = (str_arg(vm, a, 0), str_arg(vm, a, 1), vm.arg(a, 2).truthy(), str_arg(vm, a, 3));
+    let (name, val, neg) = (str_arg(vm, a, 0), str_arg(vm, a, 1), vm.arg(a, 2).truthy());
     let Some(ranges) = lookup_prop(&name, &val) else { return ret1(vm, a, Value::NIL); };
-    let ok = !subj.is_empty() && subj.chars().all(|c| in_cp_ranges(c as u32, ranges) != neg);
+    let Some(bytes) = vm.str_bytes(vm.arg(a, 3)) else { return ret1(vm, a, Value::bool(false)); };
+    if bytes.is_empty() { return ret1(vm, a, Value::bool(false)); }
+    let mut i = 0;
+    let mut ok = true;
+    while i < bytes.len() {
+        let b0 = bytes[i];
+        let (cp, step) = if b0 < 0x80 {
+            (b0 as u32, 1)
+        } else if b0 & 0xE0 == 0xC0 && i + 1 < bytes.len() && bytes[i + 1] & 0xC0 == 0x80 {
+            ((((b0 & 0x1F) as u32) << 6) | ((bytes[i + 1] & 0x3F) as u32), 2)
+        } else if b0 & 0xF0 == 0xE0 && i + 2 < bytes.len() && bytes[i + 1] & 0xC0 == 0x80 && bytes[i + 2] & 0xC0 == 0x80 {
+            ((((b0 & 0x0F) as u32) << 12) | (((bytes[i + 1] & 0x3F) as u32) << 6) | ((bytes[i + 2] & 0x3F) as u32), 3)
+        } else if b0 & 0xF8 == 0xF0 && i + 3 < bytes.len() && bytes[i + 1] & 0xC0 == 0x80 && bytes[i + 2] & 0xC0 == 0x80 && bytes[i + 3] & 0xC0 == 0x80 {
+            ((((b0 & 0x07) as u32) << 18) | (((bytes[i + 1] & 0x3F) as u32) << 12) | (((bytes[i + 2] & 0x3F) as u32) << 6) | ((bytes[i + 3] & 0x3F) as u32), 4)
+        } else {
+            (0xFFFD, 1)
+        };
+        if in_cp_ranges(cp, ranges) == neg { ok = false; break; }
+        i += step;
+    }
     ret1(vm, a, Value::bool(ok))
 }
