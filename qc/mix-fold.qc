@@ -207,7 +207,7 @@
 ; ---- stable facts ----
 
 (define (fold-stable op args st)
-  (if (and (get st "stable") (all-constant? args))
+  (if (and (get st "deps") (all-constant? args))
       (let ((v (stable-value op args)))
         (if (liftable? v)
             (do (depend op args st) (lift v))
@@ -247,14 +247,12 @@
 ; Function f specialized to `key` as `name`, under stable facts: when it relied on any, its
 ; generic version `name%g` too, and each dependency registered.
 (define (spec-fn f key name st)
-  (put! st "deps" (table))
-  (put! st "stable" #t)
-  (push (get st "defs") (spec-def f key name st))
-  (if (> (len (get st "deps")) 0)
-      (let ((gname (.. name "%g")) (deps (get st "deps")))
-        (put! st "stable" #f)
-        (push (get st "defs") (spec-def f key gname st))
-        (spec-fn-depend deps 1 name gname st))))
+  (let ((deps (table)) (defs (get st "defs")))
+    (push defs (spec-def f key name (definition-state st deps)))
+    (if (> (len deps) 0)
+        (let ((gname (.. name "%g")))
+          (push defs (spec-def f key gname (definition-state st nil)))
+          (spec-fn-depend deps 1 name gname st)))))
 
 (define (spec-fn-depend deps i name gname st)
   (if (<= i (len deps))

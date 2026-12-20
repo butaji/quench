@@ -43,19 +43,17 @@
 
 ; ---- the specialization state ----
 
+; The two versions of a program point share only point-wide resources.
 (define (new-state prefix)
-  (let ((st (table)))
-    (put! st "prefix" prefix)
-    (put! st "supply" (list 0))
-    (put! st "pending" (table))
-    (put! st "defs" (table))
-    (put! st "mut" (table))
-    (put! st "fnd" 0)
-    (put! st "wd" 0)
-    (put! st "facts" (table))
-    (put! st "deps" (table))
-    (put! st "stable" #t)
-    st))
+  (record-of (list "prefix" prefix "supply" (list 0) "pending" (table)
+                   "defs" (table) "mut" (table))))
+
+; Each definition starts its own scope. Only a speculative definition
+; collects dependencies. Its generic fallback receives no assumptions.
+(define (definition-state point deps)
+  (record-from point
+    (list "fnd" 0 "wd" 0 "facts" (table) "names" (code-open "names")
+          "lets" (code-table) "deps" deps) 1))
 
 (define (push t v) (put! t (+ (len t) 1) v))
 
@@ -623,11 +621,6 @@
           (do (set! k (+ k 1))
               (put! env (get (get f F-SLOTS) i) (static-of-key (get key k)))))
       (set! i (+ i 1)))
-    (put! st "fnd" 0)
-    (put! st "wd" 0)
-    (put! st "facts" (table))
-    (put! st "names" (code-open "names"))
-    (put! st "lets" (code-table))
     (let ((raw (sx (get f F-BODY) env st)) (names (get st "names")) (lets (get st "lets")))
       (let ((body (wrap-lets lets raw)))
         (if (> (len names) 1)

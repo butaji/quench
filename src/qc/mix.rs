@@ -7,7 +7,7 @@ use crate::block::write::write_str;
 use crate::proto::Proto;
 use crate::qc::primitives;
 use crate::qc::reader::read_all;
-use crate::qc::algebra::{FOLD, source, sources};
+use crate::qc::algebra::{self, FOLD, source, sources};
 use crate::qc::{boot, mixrt, residual};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{N, Roots, Vm};
@@ -29,16 +29,31 @@ pub const PRELUDE: &str = "qc/mix-prelude.qc";
 /// The source-level Block grammar (`block-program?`).
 pub const BLOCK: &str = "qc/block.qc";
 
-/// One consistent read of mix's inputs, with byte slices for its prelude and specializer.
+/// One consistent read of mix's inputs, with byte slices for its prelude and specializer. Kept while
+/// the files it reads keep their stamps, so a projection reads and hashes them once, not per call.
 pub(super) struct MixSnapshot {
     text: String,
     prelude_end: usize,
     spec_end: usize,
     hash: u32,
+    /// A 64-bit digest of the text: names the snapshot in the caches' keys.
+    digest: u64,
 }
 
+/// The paths of mix's sources in load order.
+fn mix_paths() -> impl Iterator<Item = &'static str> {
+    MIX.iter().flat_map(|group| group.iter().copied())
+}
+
+/// The snapshot read last, with the stamps of the files it was read from.
+static SNAPSHOT: std::sync::Mutex<Option<(Vec<algebra::Stamp>, std::sync::Arc<MixSnapshot>)>> = std::sync::Mutex::new(None);
+
 impl MixSnapshot {
-    fn read() -> Result<Self, String> {
+    fn read() -> Result<std::sync::Arc<Self>, String> {
+        let stamps = mix_paths().map(algebra::stamp).collect::<Result<Vec<_>, _>>()?;
+        if let Some((_, snap)) = SNAPSHOT.lock().expect("the snapshot").as_ref().filter(|(then, _)| *then == stamps) {
+            return Ok(snap.clone());
+        }
         let mut text = source(PRELUDE)?;
         let prelude_end = text.len();
         for path in MIX[0].iter().skip(1) {
@@ -51,13 +66,17 @@ impl MixSnapshot {
             }
         }
         let hash = crate::hash::hash_bytes(text.as_bytes());
-        Ok(Self { text, prelude_end, spec_end, hash })
+        let digest = boot::fnv64(&[text.as_bytes()]);
+        let snap = std::sync::Arc::new(Self { text, prelude_end, spec_end, hash, digest });
+        *SNAPSHOT.lock().expect("the snapshot") = Some((stamps, snap.clone()));
+        Ok(snap)
     }
 
     fn text(&self) -> &str { &self.text }
     fn prelude(&self) -> &str { &self.text[..self.prelude_end] }
     fn spec(&self) -> &str { &self.text[..self.spec_end] }
     fn hash(&self) -> u32 { self.hash }
+    fn digest(&self) -> u64 { self.digest }
 }
 
 pub(crate) fn shown(vm: &mut Vm, e: Value) -> String {

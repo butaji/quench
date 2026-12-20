@@ -28,11 +28,33 @@ pub const UNFOLD: &str = "qc/unfold-prims.qc";
 /// Op Blocks shared by the handler generator and Cranelift.
 pub const OPS_DIR: &str = "qc/ops";
 
-/// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild.
+/// A file's stamp: its modification time and length. A text read under a stamp is current while the
+/// file keeps it, so an edit is seen on the next read and an unchanged file is not read again.
+pub type Stamp = (std::time::SystemTime, u64);
+
+/// The stamp of a crate file.
+pub fn stamp(path: &str) -> Result<Stamp, String> {
+    let meta = std::fs::metadata(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
+    Ok((meta.modified().map_err(|e| format!("{path}: {e}"))?, meta.len()))
+}
+
+/// Each source read this process, with the stamp it was read under and its text.
+type Sources = crate::hash::FastMap<String, (Stamp, std::sync::Arc<str>)>;
+static SOURCES: std::sync::OnceLock<std::sync::Mutex<Sources>> = std::sync::OnceLock::new();
+
+/// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild. A file is read
+/// and checked (`purity::check`) again only when its stamp changed.
 pub fn source(path: &str) -> Result<String, String> {
+    let cache = SOURCES.get_or_init(Default::default);
+    let now = stamp(path)?;
+    if let Some((_, text)) = cache.lock().expect("the source cache").get(path).filter(|(then, _)| *then == now) {
+        return Ok(text.to_string());
+    }
     let text = std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
     crate::qc::purity::check(path, &text)?;
-    Ok(text)
+    let text: std::sync::Arc<str> = text.into();
+    cache.lock().expect("the source cache").insert(path.to_string(), (now, text.clone()));
+    Ok(text.to_string())
 }
 
 /// QuenchCode sources of the crate, concatenated in order, as they are on disk now.

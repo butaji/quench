@@ -161,7 +161,7 @@ fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
         } else if b0 == b'\\' && i + 1 < bytes.len() {
             let b1 = bytes[i + 1];
             if in_cls && b1 == b'c' {
-                if i + 2 < bytes.len() && bytes[i + 2].is_ascii_alphabetic() {
+                if i + 2 < bytes.len() && (bytes[i + 2].is_ascii_alphabetic() || (!unicode && (bytes[i + 2].is_ascii_digit() || bytes[i + 2] == b'_'))) {
                     use std::fmt::Write;
                     let _ = write!(out, "\\x{:02X}", bytes[i + 2] & 0x1F);
                     i += 3;
@@ -172,6 +172,11 @@ fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
                     out.push('c');
                     i += 2;
                 }
+            } else if !unicode && (b'4'..=b'7').contains(&b1) && i + 3 < bytes.len() && (b'0'..=b'7').contains(&bytes[i + 2]) && (b'0'..=b'7').contains(&bytes[i + 3]) {
+                use std::fmt::Write;
+                let v = (b1 - b'0') * 8 + (bytes[i + 2] - b'0');
+                let _ = write!(out, "\\x{v:02X}");
+                i += 3;
             } else {
                 out.push('\\');
                 if b1 == 0xED && i + 3 < bytes.len() && (0xA0..=0xBF).contains(&bytes[i + 2]) && (0x80..=0xBF).contains(&bytes[i + 3]) {
@@ -369,6 +374,10 @@ pub(super) fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 pub(super) fn js_re_match_prop_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (name, val, neg) = (str_arg(vm, a, 0), str_arg(vm, a, 1), vm.arg(a, 2).truthy());
+    if !neg && val.is_empty() && let Some(bytes) = vm.str_bytes(vm.arg(a, 3))
+        && let Some(ok) = re_props::match_emoji_all(&name, bytes) {
+        return ret1(vm, a, Value::bool(ok));
+    }
     let Some(ranges) = lookup_prop(&name, &val) else { return ret1(vm, a, Value::NIL); };
     let Some(bytes) = vm.str_bytes(vm.arg(a, 3)) else { return ret1(vm, a, Value::bool(false)); };
     if bytes.is_empty() { return ret1(vm, a, Value::bool(false)); }

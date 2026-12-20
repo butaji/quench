@@ -134,8 +134,9 @@ impl Known {
         self.shapes.clear();
     }
 
-    /// A store into a table's `slots` or `arr` backing array is disjoint from VM stack registers
-    /// (`base[r]`) and table headers (`shape`), so proven kinds, shapes, and held words stand.
+    /// A store into a table's `slots` or `arr` backing array, or its array's length, is disjoint
+    /// from VM stack registers (`base[r]`), shapes and the backing arrays' addresses, so proven
+    /// kinds, shapes, and held words stand.
     pub fn wrote_slot(&mut self) {}
 }
 

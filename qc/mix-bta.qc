@@ -159,21 +159,26 @@
 
 (define (an-params e fi dl) (if (an (get e 3) fi dl) (bta-error "a parameter list is dynamic")))
 
-(define (an-letvc e fi dl)
-  (an-params e fi dl)
-  (an (get e 4) fi dl)
-  (set-dlv! fi (get e 2) dl)
-  (an (get e 5) fi dl)
-  #t)
+; A multiple-value binding has one producer or an iterator triple,
+; followed by its body. Cell variants also carry a static parameter list.
+; Analysis and lifting must visit exactly the same runtime inputs.
+(define (binding-inputs e i visit)
+  (if (< i (len e))
+      (do (visit (get e i)) (binding-inputs e (+ i 1) visit))))
 
-(define (an-forinc e fi dl)
-  (an-params e fi dl)
-  (an (get e 4) fi dl)
-  (an (get e 5) fi dl)
-  (an (get e 6) fi dl)
-  (set-dlv! fi (get e 2) (+ dl 1))
-  (an (get e 7) fi (+ dl 1))
-  #t)
+(define (each-binding-input e visit)
+  (binding-inputs e (if (cell-binding? (get e 1)) 4 3) visit))
+
+(define (cell-binding? t) (or (= t "letvc") (= t "forinc")))
+(define (iterator-binding? t) (or (= t "forin") (= t "forinc")))
+
+(define (an-binding e fi dl)
+  (let ((cells (cell-binding? (get e 1))) (inner (level dl (iterator-binding? (get e 1)))))
+    (if cells (an-params e fi dl))
+    (each-binding-input e (fn (input) (an input fi dl)))
+    (if cells (set-dlv! fi (get e 2) inner) (bind-dynamic-slots e fi inner "slots"))
+    (an (get e (len e)) fi inner)
+    #t))
 
 (define (an-cell e fi dl)
   (an (get e 5) fi dl)
@@ -182,8 +187,11 @@
   (set-dlv! fi (get e 2) dl)
   (an (get e 4) fi dl))
 
-(define (any-dyn-param g)
-  (dyn-param-from? g 1))
+; Unfolding a dynamic argument still emits a residual binding, even when
+; the body itself is static. Annotation and cell transfer must agree about
+; that boundary or a static cell descriptor can leak into runtime values.
+(define (residual-result? g)
+  (or (get g "res") (dyn-param-from? g 1)))
 
 (define (dyn-param-from? g i)
   (and (<= i (get g "nparams"))
@@ -241,7 +249,7 @@
           (bts (if descends times
                    (do (if recur (record-generalization base times e fi))
                        (generalized-times base times)))))
-      (note-dynamic-args base bts (get SOME-DYN base) 1)
+      (note-dynamic-args base bts (get g0 "some-dyn") 1)
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
         (register-call e fi g)
         (force-written-args e fi g)
@@ -253,7 +261,7 @@
                              (and (not (= times bts)) (all-dynamic? g 1 (get g "nparams") nil))))))
           (put! MEMO e memo)
           (if memo (do (mark-callee g "memoized") (generalize e fi g)))
-          (or memo (get g "res") (any-dyn-param g)))))))
+          (or memo (residual-result? g)))))))
 
 ; Whether a call to STRUCTURAL g0 walks static structure: every parameter it descends (passes parts
 ; of on, itself or through its callees) is static, and one is. Only such a call unfolds whatever the
@@ -340,8 +348,6 @@
 (define ANNOTATED nil)
 ; Function and input division -> the next, more dynamic division.
 (define GEN nil)
-; Function -> the parameters some call passes dynamic.
-(define SOME-DYN nil)
 
 ; Function records by variant key, and the call each call term goes to.
 (define VARIANTS nil)
@@ -356,8 +362,8 @@
       (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
             (base (assoc info "base" (get g0 "base")))
             (facts (assoc base "helper" (get g0 "helper")))
-            (g (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts))))
-        (resolve-fn g)
+            (division (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts)))
+            (g (resolve-fn division)))
         (record-arguments key bts e fi 1)
         (put! VARIANTS key g)
         (put! FNS key g)
@@ -384,7 +390,7 @@
 (define (shared-helper? g)
   (let ((helper (get g "helper")) (n (get g "nparams")))
     (and helper (> n 0)
-         (all-dynamic? g 1 n (and (= helper "loop") (get SOME-DYN (get g "base")))))))
+         (all-dynamic? g 1 n (and (= helper "loop") (get (get FNS (get g "base")) "some-dyn"))))))
 
 (define (all-dynamic? g i n some)
   (or (> i n)
@@ -396,26 +402,34 @@
 ; Variant resolution numbers the same bindings in the same order. Compute
 ; the assigned slots and helper classification once on the source function.
 ; Even a write after a recursive call invalidates a proposed alias.
+; Collect outgoing edges here too. Only the source function needs them,
+; and only calls left after resolution belong to its graph.
 (define (source-facts e facts)
   (cond ((or (not (pair? e)) (= (get e 1) "const")) facts)
         (else
          (let ((t (get e 1)))
            (fold-from e 2 source-facts
              (cond ((= t "set") (assoc facts "assigned" (assoc (get facts "assigned") (get e 2) #t)))
+                   ((= t "call")
+                    (let ((name (get e 2)) (seen (get facts "seen")))
+                      (if (get seen name) facts
+                          (assoc (assoc facts "seen" (assoc seen name #t))
+                                 "calls" (conj (get facts "calls") name)))))
                    ((get NONLOCAL t) (assoc facts "nonlocal" #t))
                    ((get LOOPS t) (assoc facts "loop" #t))
                    ((= t "if") (assoc facts "branches" (+ 1 (get facts "branches"))))
                    (else facts)))))))
 
 
-(define (prepare-function g)
-  (let ((facts (source-facts (get g "core") (record-of (list "assigned" (list) "branches" 0))))
-        (name (get g "name")))
-    (put! g "assigned" (get facts "assigned"))
-    (put! g "helper" (and (not (get facts "nonlocal"))
-                          (if (get facts "loop") "loop" (>= (get facts "branches") 4))))
-    (put! g "base" name)
-    (put! SOME-DYN name (table))))
+(define (prepare-function name)
+  (let ((g (resolve-fn (get FNS name)))
+        (facts (source-facts (get g "core")
+                 (record-of (list "assigned" (list) "branches" 0 "seen" (list) "calls" (list)))))
+        (helper (and (not (get facts "nonlocal"))
+                     (if (get facts "loop") "loop" (>= (get facts "branches") 4)))))
+    (put! FNS name (record-from g (list "base" name "assigned" (get facts "assigned")
+                                        "some-dyn" (table) "helper" helper) 1))
+    (get facts "calls")))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
 ; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
@@ -447,21 +461,9 @@
   (an (get e 6) fi (+ dl 1))
   #t)
 
-; Variables a let-values or a forin binds: dynamic, set at level `dl`.
-(define (an-slots e fi dl)
-  (bind-dynamic-slots e fi dl "slots"))
-
 ; The variables a binder makes (function parameters, let-values, forin): dynamic, set at level `dl`.
 (define (bind-dynamic-slots e fi dl reason)
   (each-from (get e 2) 1 (fn (slot) (raise fi slot #t reason e fi) (set-dlv! fi slot dl))))
-
-(define (an-forin e fi dl)
-  (an (get e 3) fi dl)
-  (an (get e 4) fi dl)
-  (an (get e 5) fi dl)
-  (an-slots e fi (+ dl 1))
-  (an (get e 6) fi (+ dl 1))
-  #t)
 
 (define AN
   (record-of (list
@@ -477,8 +479,8 @@
     "for" an-for
     "at" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi dl))
     "loop" (fn (e fi dl) (an (get e 2) fi dl) (an (get e 3) fi (+ dl 1)) #t)
-    "forin" an-forin
-    "letv" (fn (e fi dl) (an (get e 3) fi dl) (an-slots e fi dl) (an (get e 4) fi dl) #t)
+    "forin" an-binding
+    "letv" an-binding
     "va" (fn (e fi dl) (an (get e 3) fi dl) #t)
     "vaview" (fn (e fi dl) (an-from e 4 fi dl) #t)
     "throw*" (fn (e fi dl) (an-from e 3 fi dl) #t)
@@ -486,8 +488,8 @@
     "prim" an-prim
     "fn" an-fn
     "fnc" an-fnc
-    "letvc" an-letvc
-    "forinc" an-forinc
+    "letvc" an-binding
+    "forinc" an-binding
     "dcall" (fn (e fi dl) (an-from e 2 fi dl) #t)
     "and" an-logic
     "or" an-logic
@@ -522,36 +524,67 @@
 ; from its container unless its exact field is known.
 (define CARRIERS (tag-set '("list" "assoc" "conj" "copy" "list*")))
 
-; Follow only immutable lexical aliases and projections of literal lists.
-; Initializers can refer only to earlier bindings. Unknown indices, calls and
-; writes keep the conservative whole-container rule.
+; A field projected through an unfolded producer belongs to its caller
+; only if the producer returns a constant or an unchanged formal there.
+; Never interpret a callee-local slot number in the caller's environment.
+; Follow the acyclic call graph only. Unknown fields keep the carrier.
+(define (project-field base index fi)
+  (let ((t (get base 1)))
+    (cond ((and (= t "prim") (= (get base 2) "list") (<= index (- (len base) 2)))
+           (get base (+ index 2)))
+          ((and (= t "call") (st? base) (get SITE base))
+           (let ((g (get SITE base)))
+             (if (not (same-scc? fi g))
+                 (let ((result (field-source (get g "core") g))
+                       (field (project-field result index g)))
+                   (if field
+                       (let ((v (field-source field g)) (tag (get v 1)))
+                         (cond ((= tag "const") v)
+                               ((and (= tag "var") (<= (get v 2) (get g "nparams"))
+                                     (not (get (get g "assigned") (get v 2))))
+                                (get base (+ (get v 2) 2)))))))))))))
+
+; Follow immutable aliases and exact projections. Initializers only refer
+; to earlier bindings. The query tracks provenance and never rewrites code.
 (define (field-source e fi)
-  (cond ((= (get e 1) "var")
-         (let ((slot (get e 2)))
-           (let ((init (get (get fi "initializers") slot)))
-             (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
-                 (field-source init fi) e))))
-        ((get-chain? e)
-         (let ((base (field-source (get e 3) fi)) (key (get e 4)))
-           (if (and (= (get base 1) "prim") (= (get base 2) "list")
-                    (= (get key 1) "const") (= (kind (get key 2)) "int")
-                    (> (get key 2) 0) (<= (get key 2) (- (len base) 2)))
-               (field-source (get base (+ (get key 2) 2)) fi)
-               e)))
-        (else e)))
+  (let ((t (get e 1)))
+    (cond ((= t "var")
+           (let ((slot (get e 2)))
+             (let ((init (get (get fi "initializers") slot)))
+               (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
+                   (field-source init fi) e))))
+          ((and (= t "let") (st? e)) (field-source (get e 4) fi))
+          ((get-chain? e)
+           (let ((key (get e 4)))
+             (if (and (= (get key 1) "const") (= (kind (get key 2)) "int") (> (get key 2) 0))
+                 (let ((field (project-field (field-source (get e 3) fi) (get key 2) fi)))
+                   (if field (field-source field fi) e))
+                 e)))
+          (else e))))
+
+; A truthy left operand can be the result of or, including a cell
+; or escape. Only a falsey value short-circuits and. The condition
+; of an if is never returned by the conditional itself.
+(define (result-start tag) (if (= tag "or") 2 3))
+
+; Normal completion forwards a single child's value through these forms.
+; Both the forward holder analysis and backward boxing demand follow it.
+(define (value-tail e t)
+  (cond ((= t "do") (get e (len e)))
+        ((or (= t "let") (= t "cell") (= t "steal") (= t "esc") (= t "letv")) (get e 4))
+        ((= t "letvc") (get e 5))
+        ((or (= t "at") (= t "va")) (get e 3))))
 
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
-  (let ((t (get e 1)))
-    (cond ((= t "var") (get (holders fi k) (get e 2)))
+  (let ((t (get e 1)) (tail (value-tail e t)))
+    (cond (tail (holds? tail fi k))
+          ((= t "var") (get (holders fi k) (get e 2)))
           ((get-chain? e)
            (let ((field (field-source e fi)))
              (holds? (if (= field e) (get e 3) field) fi k)))
           ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
-          ((or (= t "if") (= t "and") (= t "or")) (holds-from? e 3 fi k))
-          ((= t "do") (holds? (get e (len e)) fi k))
-          ((or (= t "let") (= t "cell") (= t "steal")) (holds? (get e 4) fi k))
-          ((= t "at") (holds? (get e 3) fi k))
+          ((or (= t "if") (= t "and") (= t "or")) (holds-from? e (result-start t) fi k))
           ((= t "call") (and (get SITE e) (get (holders (get SITE e) k) "res")))
           (else #f))))
 
@@ -572,13 +605,12 @@
 ; Makes what e holds of kind k run-time objects: the slot of a cell or escape, or of a variable
 ; holding one, dynamic; a structure carrying one built at run time; a call's result in the callee.
 (define (box e fi k consumer)
-  (let ((t (get e 1)))
-    (cond ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
+  (let ((t (get e 1)) (tail (value-tail e t)))
+    (cond (tail (lifted-kind tail fi k consumer))
+          ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
           ((= t "prim") (mark NFORCED e))
-          ((or (= t "if") (= t "and") (= t "or")) (each-from e 3 (fn (c) (lifted-kind c fi k consumer))))
-          ((= t "do") (lifted-kind (get e (len e)) fi k consumer))
-          ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k consumer))
-          ((= t "at") (lifted-kind (get e 3) fi k consumer))
+          ((or (= t "if") (= t "and") (= t "or"))
+           (each-from e (result-start t) (fn (c) (lifted-kind c fi k consumer))))
           ((and (= t "call") (get SITE e)) (mark-callee (get SITE e) "res-boxed")))))
 
 
@@ -593,20 +625,25 @@
 ; The flow through term e of fi: which slots hold cells or escapes, and which static ones are lifted.
 (define (cell-flow e fi)
   (let ((t (get e 1)) (d (not (st? e))))
+    (if d (let ((tail (value-tail e t))) (if tail (lifted tail fi e))))
     (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi e)))
           ((= t "esc") (mark-holder fi (get e 3) "esc") (mark-holder fi (get e 3) "target")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
           ((or (= t "fn") (= t "fnc"))
            (do (box-outer-escapes e fi)
                (lifted (get e (if (= t "fn") 3 5)) fi e)))
+          ((or (= t "letv") (cell-binding? t) (iterator-binding? t))
+           (each-binding-input e (fn (input) (lifted input fi e))))
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi e)))
           ((and (= t "call") (get SITE e))
            (call-cell-flow e fi (get SITE e) 3))
 
-          ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi e)))))
-          ((or (= t "if") (= t "and") (= t "or")) (if d (each-from e 3 (fn (c) (lifted c fi e)))))
-          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
+          ((or (= t "prim") (= t "throw*") (= t "dcall"))
+           (if d (each-from e (if (= t "dcall") 2 3) (fn (c) (lifted c fi e)))))
+          ((or (= t "if") (= t "and") (= t "or"))
+           (if d (each-from e (result-start t) (fn (c) (lifted c fi e)))))
+          ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
     (if (not (= t "const")) (each-from e 2 (fn (c) (if (pair? c) (cell-flow c fi)))))))
 
 (define (call-cell-flow e fi g i)
@@ -640,7 +677,8 @@
   (let ((body (get fi "core")))
     (cell-flow body fi)
     (mark-holds fi fi "res" body)
-    (if (or (get fi "memoized") (get fi "res") (get fi "res-boxed")) (lifted body fi nil))))
+    (if (or (get fi "memoized") (get fi "res-boxed") (residual-result? fi))
+        (lifted body fi nil))))
 
 (define (an-fn-body fi)
   (if (and (an (get fi "core") fi 0) (not (get fi "res")))
@@ -653,9 +691,7 @@
 ; The traversal carries the visited names, reverse edges and finishing
 ; order. Read the order from the end to visit the last finisher first.
 (define (graph-visit name seen parents order)
-  (let ((fi (get FNS name)))
-    (resolve-fn fi)
-    (graph-edges name (get fi "calls") 1 (assoc seen name #t) parents order)))
+  (graph-edges name (prepare-function name) 1 (assoc seen name #t) parents order))
 
 (define (graph-edges name calls i seen parents order)
   (if (> i (len calls)) (list seen parents (conj order name))
@@ -981,9 +1017,9 @@
 (define (bt-violations-text) BT-VIOLATIONS)
 
 ; The fixpoint is a worklist over the live functions. A walk reads the state of its own function, of
-; the variants its call terms go to (SITE), and the GEN and SOME-DYN tables of the names it calls. So a
+; the variants its call terms go to (SITE), and the GEN and some-dyn tables of the names it calls. So a
 ; change to a function's state dirties the function and the callers that reach it (its "callers");
-; a change to a name's GEN or SOME-DYN dirties every variant of the name. A walk of a clean function
+; a change to a name's GEN or some-dyn dirties every variant of the name. A walk of a clean function
 ; would change nothing, so the passes walk only dirty functions, in LIVE order: the same transitions
 ; in the same order as the full round-robin sweep.
 (define DIRTY-A (table))
@@ -1052,11 +1088,11 @@
   (set! VARS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)))
     (set! GEN (table))
-    (set! SOME-DYN (table))
-    (each-fn names prepare-function)
     (walked-params names)
     (set! LIVE (list))
     (go-live! fi entry)
+    ; The entry returns to a runtime caller even when every argument is static.
+    (mark-callee fi "res-boxed")
     (apply-division fi division 1)
     (put! VARIANTS (.. entry "@" (pattern division)) fi)
     (analyze-round)

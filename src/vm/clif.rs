@@ -122,13 +122,13 @@ struct Job {
     cells: Vec<RegionCell>,
 }
 
-/// The compiling threads' queue, started with the first job: the workers take jobs off it in turn.
+/// The compiling thread's queue, started with the first job.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
-/// The jobs sent to the compiling threads and not yet placed or dropped.
+/// The jobs sent to the compiling thread and not yet placed or dropped.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 
-/// Waits until the compiling threads have placed or dropped every region asked for so far: what runs
+/// Waits until the compiling thread has placed or dropped every region asked for so far: what runs
 /// next runs on them, as a run's later iterations would.
 pub fn settle() {
     while PENDING.load(Ordering::Acquire) > 0 {
@@ -136,20 +136,15 @@ pub fn settle() {
     }
 }
 
-/// The compiling threads: one per core, at most `MAX_WORKERS`.
-const MAX_WORKERS: usize = 4;
-
 /// Shared unfolded `Source` used when `install` set none (built once, `Unfold` VM dropped at once).
 static SHARED_SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
 
-/// A compiling thread: takes the next job off the queue, compiles its region and places it. Each
-/// region is compiled from the same source whichever thread takes it, so the regions made do not
-/// depend on the order the jobs run in.
-fn compile_worker(jobs: std::sync::Arc<Mutex<std::sync::mpsc::Receiver<Job>>>) {
+/// The compiling thread: takes the next job off the queue, compiles its region and places it.
+fn compile_worker(jobs: std::sync::mpsc::Receiver<Job>) {
     crate::image::alloc::system_thread();
     COMPILING.set(true);
     loop {
-        let Ok(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).recv() else { break };
+        let Ok(job) = jobs.recv() else { break };
         let src = SOURCE.get().or_else(|| SHARED_SOURCE.get_or_init(build_source).as_ref().ok());
         let code = src.and_then(|s| crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok());
         let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,24 +160,20 @@ fn compile_worker(jobs: std::sync::Arc<Mutex<std::sync::mpsc::Receiver<Job>>>) {
     }
 }
 
-/// Sends `job` to the compiling threads, which start with the first job.
+/// Sends `job` to the compiling thread, which starts with the first job.
 fn submit(job: Job) {
     PENDING.fetch_add(1, Ordering::AcqRel);
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
-        let jobs = std::sync::Arc::new(Mutex::new(rx));
-        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_WORKERS);
-        for i in 0..workers {
-            let jobs = jobs.clone();
-            std::thread::Builder::new()
-                .name(format!("ql-regions-{i}"))
-                .stack_size(16 << 20)
-                .spawn(move || compile_worker(jobs))
-                .expect("a region compiling thread");
-        }
+        // One compiling thread: a compile's working memory is paid once, not once per core.
+        std::thread::Builder::new()
+            .name("ql-regions".into())
+            .stack_size(16 << 20)
+            .spawn(move || compile_worker(rx))
+            .expect("a region compiling thread");
         Mutex::new(tx)
     });
-    // A closed queue (its threads gone) leaves the function as it is.
+    // A closed queue (its thread gone) leaves the function as it is.
     if queue.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
         PENDING.fetch_sub(1, Ordering::AcqRel);
     }

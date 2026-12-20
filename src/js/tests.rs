@@ -130,6 +130,29 @@ fn direct_core_semantics() {
     }
 }
 
+/// A yield in a nested function does not suspend its enclosing generator.
+/// Unsupported statements still require fallback after an earlier yield.
+#[test]
+fn js_generator_scan_distinguishes_plain_and_unsupported_blocks() {
+    let mut vm = js_vm();
+    for (body, expected) in [
+        ("try { function* inner(){yield 1;} } finally {}", Value::FALSE),
+        ("try {} catch(e) { yield e; } finally {}", Value::TRUE),
+        ("try { yield 1; } finally { if (true) {} }", Value::NIL),
+        ("yield 1; for (let x of []) {}", Value::NIL),
+        ("for (let x of []) { yield x; }", Value::TRUE),
+    ] {
+        let src = format!("function* g(){{{body}}}");
+        let ast = super::source(&mut vm, &src, "test.js").unwrap();
+        vm.root_forever(ast);
+        let statements = vm.block_get(ast, Value::int(2));
+        let generator = vm.block_get(statements, Value::int(1));
+        let block = vm.block_get(generator, Value::int(4));
+        let scan = crate::qc::mix::call(&mut vm, "ji-gen-scan", &[block, Value::int(1), Value::FALSE]).unwrap();
+        assert_eq!(scan, expected, "{src}");
+    }
+}
+
 #[test]
 fn generator_resume_and_for_of_finally_cleanup() {
     let cases = [
@@ -264,44 +287,62 @@ fn direct_compiler_runs_in_its_own_realm() {
     assert_eq!(vm.get_global("answer"), Value::int(42));
 }
 
+fn run_import(dep: &str, main: &str) -> String {
+    use crate::qc::mix::{call, load_source};
+    let mut vm = js_vm();
+    let dep = super::source_with_mode(&mut vm, dep, "dep.mjs", true).unwrap();
+    vm.set_global("test-module-ast", dep);
+    load_source(&mut vm, r#"(define (js-mod-load-ast spec base)
+        (if (not (= base "dir/main.mjs")) (fail "wrong referring module"))
+        (return spec test-module-ast))"#, "test-loader").unwrap();
+    let main = super::source_with_mode(&mut vm, main, "dir/main.mjs", true).unwrap();
+    vm.root_forever(main);
+    let path = vm.string(b"dir/main.mjs");
+    let value = call(&mut vm, "ji-run-in", &[main, path]).unwrap();
+    val_str(&mut vm, value)
+}
+
 #[test]
 fn imported_namespace_shares_hoisted_cells() {
-    use crate::qc::mix::load_source;
-    let mut vm = js_vm();
-    let dep = super::source_with_mode(&mut vm,
+    let result = run_import(
         "export let x = 1; export function inc(){ x++; } export default function read(){ return x; }",
-        "dep.mjs", true).unwrap();
-    vm.set_global("test-module-ast", dep);
-    load_source(&mut vm, "(define (js-mod-load-ast spec base) (return spec test-module-ast))", "test-loader").unwrap();
-    let main = super::source_with_mode(&mut vm,
         "import * as ns from 'dep.mjs'; import read, {x as value} from 'dep.mjs';
          let a = ns.x, failures = 0;
          try { value = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
          try { ns = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
          try { read = 7; } catch (e) { if (e.name === 'TypeError') failures++; }
          ns.inc(); a + ':' + ns.x + ':' + ns.default() + ':' + value + ':' + read() + ':' + failures;",
-        "main.mjs", true).unwrap();
-    vm.root_forever(main);
-    let path = vm.string(b"main.mjs");
-    let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
-    assert_eq!(val_str(&mut vm, value), "1:2:2:2:2:3");
+    );
+    assert_eq!(result, "1:2:2:2:2:3");
+}
+
+#[test]
+fn imported_classes_initialize_once_in_source_order() {
+    let result = run_import(
+        "export let n=0; export class A { static id=++n; }
+         export default class B extends A { static id=++n; } export const same=B;",
+        "import C, {A, n, same} from 'dep.mjs'; [A.id, C.id, n, same===C, C.name].join(',');",
+    );
+    assert_eq!(result, "1,2,2,true,B");
+    assert_eq!(run_import("export default class {}", "import C from 'dep.mjs'; C.name;"), "default");
+}
+
+#[test]
+fn module_rejects_conflicting_slots_before_linking() {
+    let mut vm = js_vm();
+    for src in ["export let x; var x = 1;", "import {x} from './dep.mjs'; var x;"] {
+        assert!(super::source_with_mode(&mut vm, src, "main.mjs", true).is_err(), "{src}");
+    }
 }
 
 #[test]
 fn dynamic_import_uses_referring_module_and_cache() {
-    use crate::qc::mix::{call, load_source};
-    let mut vm = js_vm();
-    let dep = super::source_with_mode(&mut vm, "export let x = 1; export function inc(){ x++; }", "dep.mjs", true).unwrap();
-    vm.set_global("test-module-ast", dep);
-    load_source(&mut vm, r#"(define (js-mod-load-ast spec base)
-        (if (not (= base "dir/main.mjs")) (fail "wrong referring module"))
-        (return spec test-module-ast))"#, "test-loader").unwrap();
-    let main = super::source_with_mode(&mut vm,
+    let result = run_import(
+        "export let x = 1; export var y = 2; var y; export const initial = read();
+         export function inc(){ x++; y++; } export default function read(){ return x+y; }",
         "import * as ns from './dep.mjs'; function load(x){ return import(x); }
-         ns.inc(); const again = await load('./dep.mjs'); (ns === again) + ':' + again.x;",
-        "dir/main.mjs", true).unwrap();
-    vm.root_forever(main);
-    let path = vm.string(b"dir/main.mjs");
-    let value = call(&mut vm, "ji-run-in", &[main, path]).unwrap();
-    assert_eq!(val_str(&mut vm, value), "true:2");
+         ns.inc(); const again = await load('./dep.mjs');
+         (ns === again) + ':' + again.x + ':' + again.y + ':' + ns.initial + ':' + again.default();",
+    );
+    assert_eq!(result, "true:2:3:3:5");
 }
