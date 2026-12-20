@@ -12,7 +12,8 @@
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 2) "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" ("ji-switch-hoist-cases" 1) "ji-switch-hoist-stmts" "ji-switch-init-fns" "ji-init-lex-decls" "ji-switch-body" "ji-switch-find" "ji-switch-run"
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
-    "ji-fn" "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
+    ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
+    "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-decls" "ji-tdz-arr" "ji-tdz-obj" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary" "ji-with"
@@ -73,7 +74,12 @@
   ("ji-call" S S S S)
   ("ji-new" S S S)
   ("ji-args" S S D S)
+  ("ji-make-func" S S)
   ("ji-fn" S S S S)
+  ("ji-async-fn" S S S S)
+  ("ji-gen-fn" S S S S)
+  ("ji-async-gen-fn" S S S S)
+  ("ji-make-gen-fn" S S S S S)
   ("ji-arrow" S S S S)
   ("ji-class" S S)
   ("ji-class-members" D D S S S D D D D)

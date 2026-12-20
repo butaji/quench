@@ -105,3 +105,18 @@ pub fn spread(vm: &mut Vm, a: &[Value], r: &Results) -> Res {
     let items: Vec<Value> = (1..=n).map(|i| vm.get(arg(a, 0), Value::int(i))).collect();
     Ok(crate::qc::rt::set(r, &items))
 }
+
+/// `(tree-node tag line kids)`: the tree node `{tag, line, kid...}` of the table `kids`' values,
+/// its table sized once (a parser's node; the kids hold no nil).
+pub fn tree_node(vm: &mut Vm, a: &[Value]) -> Res {
+    let kids = arg(a, 2);
+    let n = vm.raw_len(kids).unwrap_or(0);
+    let node = vm.table_with(n + 2, 0);
+    vm.set(node, Value::int(1), arg(a, 0))?;
+    vm.set(node, Value::int(2), arg(a, 1))?;
+    for i in 1..=n {
+        let kid = vm.get(kids, Value::int(i as i64));
+        vm.set(node, Value::int(i as i64 + 2), kid)?;
+    }
+    Ok(node)
+}
