@@ -1,6 +1,10 @@
 use super::layout::{PAGE, QCODE_BASE, QDATA_BASE, QDATA_RESERVE};
 use super::*;
 
+fn executable(bootstrap: &[u8], code: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    super::executable(bootstrap, code, &[(Language::Lua, data.to_vec())])
+}
+
 /// Pages with a nonzero byte at the given indices, `n` pages in all.
 fn pages(n: usize, used: &[usize]) -> Vec<u8> {
     let mut b = vec![0; n * PAGE];

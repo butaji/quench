@@ -56,7 +56,7 @@ macro_rules! str_slice_op {
     };
 }
 
-const NATIVES: &[(&str, NativeFn)] = &[
+pub(crate) const NATIVES: &[(&str, NativeFn)] = &[
     ("js-parse", js_parse), ("js-tick", js_tick), ("js-date-now", js_date_now),
     ("js-f64-bits", js_f64_bits), ("js-bits-f64", js_bits_f64),
     ("js-f32-bits", js_f32_bits), ("js-bits-f32", js_bits_f32),

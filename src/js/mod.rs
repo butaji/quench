@@ -28,6 +28,18 @@ pub(crate) const SCOPE_SOURCE: &str = "qc/js-scope.qc";
 const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
 const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
 
+/// Sources used by the direct JS compiler, in load order. Consumers that cache the fast
+/// compiler should derive their key from this list so it stays in step with `fast_vm`.
+pub const FAST_SOURCES: [(&str, &str); 7] = [
+    ES_PRIM,
+    ("qc/js-fast-rt.qc", "js-fast-rt"),
+    ("qc/js-re.qc", "js-re"),
+    ES_RE,
+    ("qc/js-decl-walk.qc", "js-decl-walk"),
+    (SCOPE_SOURCE, "js-scope"),
+    (COMPILE_SOURCE, "js-compile"),
+];
+
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
 pub const RUNTIME: [(&str, &str); 9] = [
     ES_PRIM,
@@ -72,7 +84,7 @@ pub fn open_fast_compiler(
     open(vm);
     let global = vm.globals();
     vm.set_global("_G", global);
-    for (path, name) in [ES_PRIM, ("qc/js-fast-rt.qc", "js-fast-rt")] {
+    for &(path, name) in &FAST_SOURCES[..2] {
         load(vm, path, name)?;
     }
     for (g, f) in [
@@ -83,16 +95,12 @@ pub fn open_fast_compiler(
         let m = vm.get_global(g);
         f(vm, m);
     }
-    for (path, name) in [("qc/js-re.qc", "js-re"), ES_RE] {
+    for &(path, name) in &FAST_SOURCES[2..4] {
         load(vm, path, name)?;
     }
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
-    for (path, name) in [
-        ("qc/js-decl-walk.qc", "js-decl-walk"),
-        (SCOPE_SOURCE, "js-scope"),
-        (COMPILE_SOURCE, "js-compile"),
-    ] {
+    for &(path, name) in &FAST_SOURCES[4..] {
         load(vm, path, name)?;
     }
     Ok(global)
@@ -133,6 +141,19 @@ pub(crate) fn compile_fast(vm: &mut Vm, ast: Value) -> Result<crate::proto::Prot
 /// ```
 pub unsafe fn compile_fast_unchecked(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
     compile_fast(vm, ast)
+}
+
+/// Compile and execute one AST in the direct compiler's realm.
+///
+/// # Safety
+/// `ast` must be a live Value owned by `vm`. If it is a Block, it must refer to a valid AST node
+/// in `vm`'s Block store.
+pub unsafe fn run_fast_ast(vm: &mut Vm, ast: Value) -> Result<(), String> {
+    // SAFETY: the caller guarantees that `ast` is a live value from this VM.
+    let proto = unsafe { compile_fast_unchecked(vm, ast)? };
+    let f = vm.load(Box::new(proto));
+    let global = vm.globals();
+    vm.call(f, &[global]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
 }
 
 fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {

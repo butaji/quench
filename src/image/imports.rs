@@ -24,6 +24,7 @@ const GROUPS: &[(&str, &[(&str, NativeFn)])] = &[
     ("os", crate::lib::os::FUNCS),
     ("io", crate::lib::io::FUNCS),
     ("io.file", crate::lib::io::FILE_FUNCS),
+    ("js", crate::js::rt::NATIVES),
     ("lua", &[("load", crate::lua::load::load_native)]),
     ("qc", crate::qc::primitives::PRIMITIVES),
     ("qc.va", crate::qc::varargs::NATIVES),

@@ -55,7 +55,7 @@ pub fn in_fresh_arena<T>(alloc: &ImageAlloc, f: impl FnOnce() -> T) -> T {
 
 /// The `.qdata` bytes of the VM `startup` builds, in place at `QDATA_BASE` for the rest of the
 /// process. `alloc` must be the global allocator.
-pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -> Result<&'static [u8], String> {
+pub fn build<A>(alloc: &ImageAlloc<A>, startup: impl FnOnce() -> Result<(Vm, crate::value::Value), String>) -> Result<&'static [u8], String> {
     reserve()?;
     let h = QDATA_BASE as *mut Header;
     // SAFETY: the reservation is mapped and starts with the header's room.
@@ -63,9 +63,13 @@ pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -
     // SAFETY: as above; the arena is written before it is served.
     unsafe { arena.write(Arena::new(HEAP_START, QDATA_BASE + QDATA_RESERVE)) };
     alloc.serve(arena);
-    let vm = startup().map(|vm| Box::into_raw(Box::new(vm)));
+    let result = startup().map(|(mut vm, compiler)| {
+        vm.collect();
+        vm.prepare_image();
+        (Box::into_raw(Box::new(vm)), compiler)
+    });
     alloc.serve(std::ptr::null_mut());
-    let vm = vm?;
+    let (vm, compiler) = result?;
     if !super::imports::only_imports() {
         return Err("image: the startup made a native that is not an import (add it to imports::GROUPS)".into());
     }
@@ -73,6 +77,7 @@ pub fn build(alloc: &ImageAlloc, startup: impl FnOnce() -> Result<Vm, String>) -
     unsafe {
         (&raw mut (*h).magic).write(MAGIC);
         (&raw mut (*h).abi).write(super::imports::ABI);
+        (&raw mut (*h).compiler).write(compiler);
         (&raw mut (*h).vm).write(vm);
         Ok(std::slice::from_raw_parts(QDATA_BASE as *const u8, (*arena).top - QDATA_BASE))
     }

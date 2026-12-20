@@ -149,3 +149,16 @@ pub(crate) unsafe fn translated(vm: &mut Vm, pc: *const u64) -> *const u64 {
         fun.entry
     }
 }
+
+impl Vm {
+    /// An image cannot keep a first-call stub pointing into QX's address space.
+    /// Translate every loaded function onto the fixed-address image handlers.
+    pub(crate) fn prepare_image(&mut self) {
+        for &ptr in &self.heap.funs {
+            // SAFETY: the heap owns each live function and startup has no active frames.
+            let fun = unsafe { &mut *ptr };
+            fun.translate();
+            fun.stub.fill(0);
+        }
+    }
+}

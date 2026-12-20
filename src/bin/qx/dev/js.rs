@@ -17,16 +17,7 @@ fn log_timing(label: &str, times: &[Instant]) {
 
 #[cfg(feature = "clif")]
 fn install_clif() -> Result<(), String> {
-    let dir = std::env::var("QX_OPS").unwrap_or_else(|_| ql::root().join("qc/ops").display().to_string());
-    let mut paths: Vec<_> = std::fs::read_dir(&dir)
-        .map_err(|e| format!("{dir}: {e}"))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "qc"))
-        .collect();
-    paths.sort();
-    let sources: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect::<Result<_, _>>()?;
-    ql::vm::clif::install(&sources).map(drop)
+    ql::vm::clif::install(&ql::qc::algebra::handler_sources()?).map(drop)
 }
 
 fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
@@ -40,18 +31,15 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
         return Err("--clif requires feature `clif`".into());
     }
     let mut vm = js::fast_vm()?;
-    let global = vm.globals();
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
     let t2 = Instant::now();
     // SAFETY: `ast` came from `js::source` in this VM immediately above.
-    let proto = unsafe { js::compile_fast_unchecked(&mut vm, ast)? };
-    let f = vm.load(Box::new(proto));
-    let exec = vm.call(f, &[global]);
+    let exec = unsafe { js::run_fast_ast(&mut vm, ast) };
     let t3 = Instant::now();
     vm.flush();
     log_timing("timing", &[t0, t1, t2, t3]);
-    exec.map(drop).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())
+    exec
 }
 
 fn run_ast(path: &str, src: &str) -> Result<(), String> {
