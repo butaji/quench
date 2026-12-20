@@ -17,6 +17,7 @@
 (define ES-FN-CODE (table))
 (define ES-EVAL-KEY (table))
 (define ES-DESCS-KEY (table))
+(define ES-ARG-LINK (table))
 (define ES-KEYS-KEY (table))
 (define ES-KEYS-SEQ (table))
 (define ES-EXT-KEY (table))
@@ -1135,7 +1136,9 @@
                                      ((es-desc-is-accessor? desc) (es-set-fail strict "Cannot set property which has only a getter" v))
                                      ((= (rawget desc "writable") #f) (es-set-fail strict "Cannot assign to read only property" v))
                                      ((not (rawequal recv o)) (es-set-on-recv recv pk v strict))
-                                     (own? (rawset desc "value" v) (rawset o pk v) v)
+                                     (own? (rawset desc "value" v) (rawset o pk v)
+                                           (let ((link (rawget desc ES-ARG-LINK))) (when link (link v)))
+                                           v)
                                      ((rawequal (rawget o ES-EXT-KEY) #f) (es-set-fail strict "Cannot add property, object is not extensible" v))
                                      (else (es-track-key o pk) (rawset o pk v) v))))))
              (if (not (es-nil? d)) (use-desc d #t)
@@ -1186,7 +1189,6 @@
                        #f
                        (do (unless (es-nil? descs) (rawset descs pk nil))
                            (es-untrack-key o pk)
-                           (let ((rev (rawget o "%js-amap"))) (unless (es-nil? rev) (rawset rev pk nil)))
                             (rawset o pk nil)
                             #t)))))))))
 
@@ -1529,13 +1531,10 @@
                   (when has-enu (rawset cur "enumerable" e))
                   (when has-cfg (rawset cur "configurable" c))
                   (rawset descs pk cur)
-                  (let ((rev (rawget o "%js-amap")))
-                    (unless (es-nil? rev)
-                      (let ((mc (rawget rev pk)))
-                        (unless (es-nil? mc)
-                          (if is-acc-desc (rawset rev pk nil)
-                              (do (when has-val (let ((sync (rawget ES-R "args-sync"))) (when (es-fn? sync) (sync mc v))))
-                                  (when (and has-wri (not w)) (rawset rev pk nil))))))))
+                  (let ((link (rawget cur ES-ARG-LINK)))
+                    (when link
+                      (when has-val (link v))
+                      (when (or is-acc-desc (and has-wri (not w))) (rawset cur ES-ARG-LINK nil))))
                   o))))))))))))))))))))
 
 (define (es-def-legacy-acc this p fn-val kind)
@@ -1590,6 +1589,18 @@
       (do (js-tick)
           (es-def-data-desc o (es-to-str i) (es-arg args i) #t #t #t)
           (es-copy-args-elems o args (+ i 1) n))))
+
+; Only the live data descriptor owns the parameter link. Deleting it
+; discards the link, and a later definition starts with a fresh descriptor.
+; Parameter writes update the backing value without re-entering the setter.
+(define (es-arguments-link o pk link)
+  (rawset (rawget (rawget o ES-DESCS-KEY) pk) ES-ARG-LINK link))
+
+(define (es-arguments-update o pk v)
+  (let ((d (rawget (rawget o ES-DESCS-KEY) pk)))
+    (when (and d (rawget d ES-ARG-LINK))
+      (rawset d "value" v)
+      (rawset o pk v))))
 
 (define (es-arguments-object args callee)
   (let ((n (es-arg-len args))
@@ -3352,7 +3363,9 @@
                     (es-define-prop o k nd))
                   (unless (es-nil? d)
                     (rawset d "configurable" #f)
-                    (when (and is-freeze (not (es-desc-is-accessor? d))) (rawset d "writable" #f))
+                    (when (and is-freeze (not (es-desc-is-accessor? d)))
+                      (rawset d "writable" #f)
+                      (rawset d ES-ARG-LINK nil))
                     (rawset (es-ensure-descs o) (es-prop-key k) d))))
             (loop (+ i 1)))))))
   o)
@@ -4543,7 +4556,7 @@
 (define (es-realm-shared-key? k)
   (or (= k "sym-reg") (= k "sym-seq") (= k "wks")
       (= k "done-called") (= k "done-err")
-      (= k "args-sync") (= k "drain-jobs") (= k "enqueue-job")
+      (= k "drain-jobs") (= k "enqueue-job")
       (= k "call-stack") (= k "eval-indirect")
       (= k "in-create-realm") (= k "cur-realm")
       (and (es-str? k) (= (ES-STR-SUB k 1 8) "install-"))))

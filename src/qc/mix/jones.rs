@@ -39,7 +39,6 @@ fn eval_p1<T>(vm: &mut Vm, src: &str, inspect: impl FnOnce(&Proto) -> T) -> Resu
     let shown_text = text(vm, residual);
     let proto = boot::residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let info = inspect(&proto);
-    call(vm, "ji-install-caller", &[])?;
     let res = boot::run(vm, proto).map_err(|e| format!("{}\n{shown_text}", e))?;
     Ok((res.first().copied().unwrap_or(Value::NIL), info, shown_text))
 }
@@ -411,7 +410,6 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
                 Ok(proto) => proto,
                 Err(e) => return gaps.push(("run", format!("compile P2 on {src}: {e}"))),
             };
-            call(vm, "ji-install-caller", &[]).expect("install JS caller");
             match boot::run(vm, proto) {
                 Ok(values) => {
                     let got = val_str(vm, values.first().copied().unwrap_or(Value::NIL));
@@ -822,6 +820,31 @@ fn js_arguments_materialize_only_when_observable() {
         ("function f(x){x++;return eval('arguments[0]');} f(5);", "6"),
         ("function* f(){yield ()=>arguments.length;} f(1,2).next().value();", "2"),
         ("class C{constructor(x=arguments[1]){this.x=x;}} new C(undefined,3).x;", "3"),
+    ]);
+}
+
+/// A mapped argument follows its own data descriptor, including writes
+/// from builtins, until deletion, conversion to an accessor, or loss of writability.
+#[law]
+fn js_mapped_arguments_descriptor_lifetime() {
+    check_js_projections(&[
+        ("function f(x){Reflect.set(arguments,'0',7);return x}f(1);", "7"),
+        ("function f(x){Array.prototype.fill.call(arguments,7);return x}f(1);", "7"),
+        ("function f(x){Object.defineProperty(arguments,'0',{value:7});return x}f(1);", "7"),
+        ("function f(x){let n=0,k={toString(){n++;return '0'}};arguments[k]=7;return n+':'+x}f(1);", "1:7"),
+        ("function f(x){arguments['%js-amap']=123;x=4;return arguments[0]+':'+arguments['%js-amap']}f(1);", "4:123"),
+        ("function f(x){Object.freeze(arguments);arguments[0]=6;return x}f(1);", "1"),
+        ("function f(x){let a=arguments;let g=()=>x;return [a,g]}let [a,g]=f(2);Reflect.set(a,0,5);g();", "5"),
+        ("function f(x){let b={};Reflect.set(arguments,0,8,b);return x+':'+b[0]}f(1);", "1:8"),
+        ("function f(x){Object.defineProperty(arguments,'0',{value:7,writable:false});let n=x;x=8;return n+':'+arguments[0]}f(1);", "7:7"),
+        ("function f(x){let a=arguments;Object.seal(a);Reflect.set(a,'0',3);let y=x;x=4;return y+':'+a[0]}f(1);", "3:4"),
+        ("function f(x){let a=arguments;Object.defineProperty(a,0,{get(){return 5}});Object.defineProperty(a,0,{value:6,writable:true});x=9;return a[0]}f(1);", "6"),
+        ("function f(x){let a=arguments;Object.defineProperty(a,0,{writable:false});a[0]=6;return x+':'+a[0]}f(1);", "1:1"),
+        ("function f(x){let a=arguments;Object.defineProperty(a,0,{enumerable:false});x=6;return a[0]}f(1);", "6"),
+        ("function f(x){let a=arguments,b={};Object.defineProperty(b,0,Object.getOwnPropertyDescriptor(a,0));b[0]=4;return x}f(1);", "1"),
+        ("function f(x,x){Reflect.set(arguments,0,9);return x+':'+arguments[0]}f(1);", "undefined:9"),
+        ("function f(x){let a=arguments;Reflect.set({},0,6,a);return x}f(1);", "6"),
+        ("function f(x){arguments[0]=7;return x}f();", "undefined"),
     ]);
 }
 

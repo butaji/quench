@@ -3,7 +3,7 @@
 ; while leaving `es-*` runtime globals residual.
 ;
 ; Entry: (ji-run script-ast) -> completion value (defaults to ES-UNDEF). Mix's entry is
-; ji-run-program, the realm being installed by the host (ji-install-caller).
+; ji-run-program, which runs against the current realm.
 
 (define STRUCTURAL
   '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-bind" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
@@ -98,7 +98,7 @@
   ("ji-try" S S D D D)
   ("ji-call-params" D S S D)
   ("ji-init-params" S S D S)
-  ("ji-simple-params" S D S D D)
+  ("ji-simple-params" S D S D)
   ("ji-pattern-layout" S S)
   ("ji-simple-layout" S S S)
   ("ji-assign-target" S D S)
@@ -163,9 +163,7 @@
 (define JI-DISPOSE "%js-dispose")
 (define JI-SUPER-DONE "%js-super-done")
 (define JI-IN-FIELD "%js-in-field")
-(define JI-ARGS-MAP "%js-amap")
 (define (ji-set-if! c v) (if c (cell-set! c v)))
-(if ES-R (rawset ES-R "args-sync" (fn (c v) (cell-set! c v))))
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-YREP "%js-yrep")
 (define JI-TDZ (table))
@@ -360,15 +358,7 @@
 (define (ji-member-set obj key key-kind val env)
   (if (ji-priv-key? key-kind)
       (ji-priv-set obj key val env)
-      (do (es-obj-set-with obj key val (ic-has? env JI-STRICT))
-          (if (es-object-or-fn? obj)
-              (let ((rev (rawget obj JI-ARGS-MAP)))
-                (if (and (not (= rev nil)) (not (es-sym? key)))
-                    (let ((sk (es-to-str key)))
-                      (let ((mc (rawget rev sk)))
-                        (if (and (not (= mc nil)) (not (= (rawget obj sk) nil)))
-                            (cell-set! mc val)))))))
-          val)))
+      (es-obj-set-with obj key val (ic-has? env JI-STRICT))))
 
 ; ---- entry ----
 
@@ -460,10 +450,6 @@
         (rawset links "active" parent)
         (rawset links f saved)
         (if ok res (fail res))))))
-
-(define (ji-install-caller)
-  (if (and ES-R (not (rawget ES-R "args-sync")))
-      (rawset ES-R "args-sync" (fn (c v) (cell-set! c v)))))
 
 ; Indirect eval enters the defining realm without the caller's bindings.
 (define (ji-global-eval global args)
@@ -1055,12 +1041,8 @@
                (ji-mod-bind-imports stmts (+ i 1) ns env base-path cache defer?))
               (else (ji-mod-bind-imports stmts (+ i 1) ns env base-path cache defer?))))))
 
-; The realm (Function.prototype.caller, the global eval) is installed per realm by ji-run, before
-; any program runs. ji-run-program is the entry mix specializes: a script (no module path, which
-; is host state, so static) against the realm the host has already installed. The residual then
-; carries the program, not the realm's construction, and it does not depend on host state.
+; Module paths are host state. A standalone script needs only the current realm.
 (define (ji-run script)
-  (ji-install-caller)
   (ji-run-in script (if js-mod-cur-path (js-mod-cur-path) nil)))
 
 ; The specialization entry: a script, never a module, so the module machinery (ji-mod-*) is not in
@@ -2579,17 +2561,11 @@
           ((= op "??") (if (es-nullish? lv) (ji-expr r env) lv))
           (else (es-throw-syntax-error (.. "unknown logical op " op))))))
 
-; Simple parameter nodes retain their original arguments object and index.
-; Deletion or redefinition severs the reverse link, even if a later write
-; recreates a property with the same key.
+; The original arguments object remains the owner even if the local
+; arguments binding has since been reassigned.
 (define (ji-sync-args-map ref nv)
   (if (= (get ref 4) "mapped")
-      (let ((o (get ref 5)) (k (get ref 6)))
-        (let ((rev (rawget o JI-ARGS-MAP)))
-          (if (and rev (= (rawget rev k) (get ref 2)))
-              (let ((d (rawget (es-ensure-descs o) k)))
-                (if (and d (not (= (rawget d "writable") #f)))
-                    (do (rawset o k nv) (rawset d "value" nv)))))))))
+      (es-arguments-update (get ref 5) (get ref 6) nv)))
 
 (define (ji-read-ref ref name)
   (cond ((or (not ref) (= ref JI-STRICT)) (es-global-get name))
@@ -3185,16 +3161,16 @@
             (ji-simple-layout rest (- i 1) seen)
             (list p i (ji-simple-layout rest (- i 1) (assoc seen p #t)))))))
 
-(define (ji-simple-params slots args env owner rev)
+(define (ji-simple-params slots args env owner)
   (if (not slots) env
       (let ((p (get slots 1)) (i (get slots 2)))
-        (let ((pc (cell (es-arg args i) p #t)) (mapped (and rev (< i (es-arg-len args)))))
-          (let ((next (if mapped
+        (let ((pc (cell (es-arg args i) p #t)))
+          (let ((next (if (and owner (< i (es-arg-len args)))
                           (let ((key (es-to-str i)))
-                            (rawset rev key pc)
+                            (es-arguments-link owner key (fn (v) (cell-set! pc v)))
                             (list p pc env "mapped" owner key))
                           (list p pc env))))
-            (ji-simple-params (get slots 3) args next owner rev))))))
+            (ji-simple-params (get slots 3) args next owner))))))
 
 (define (ji-with-global saved-g thunk)
   (let ((cur-g (if ES-R (rawget ES-R "global") nil)))
@@ -3212,9 +3188,7 @@
       (let ((env (ji-bind-layout (get layout 1) base #f)))
         (ji-init-params (get layout 3) #t args (list JI-IN-PARAM #t env))
         (ji-param-eval-env (get layout 5) env (get layout 4)))
-      (let ((rev (if owner (table) nil)))
-        (if owner (rawset owner JI-ARGS-MAP rev))
-        (ji-simple-params (get layout 3) args base owner rev))))
+      (ji-simple-params (get layout 3) args base owner)))
 
 (define (ji-fn name params body env)
   (let ((layout (ji-activation-layout params body #t))
