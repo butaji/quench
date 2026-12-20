@@ -1815,6 +1815,8 @@
                                     (es-undef? (es-obj-get v "month")))
                                ES-UNDEF
                                (tm-resolve-year v cal-id))))
+                   (when (and (not (es-undef? yr)) (or (< yr -280900) (> yr 284000)))
+                     (es-throw-range-error "Year out of range for calendar"))
                    (if (and (not (= cal-id "iso8601")) (es-undef? yr) (not (es-undef? (es-obj-get v "month"))))
                        (es-throw-type-error "Missing required year field")
                        (let ((m (tm-resolve-month v nil cal-id)) (dd (tm-req-int dv "day")))
