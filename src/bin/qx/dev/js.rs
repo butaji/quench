@@ -52,22 +52,7 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     let mut vm = Vm::new();
     ql::lib::open_all(&mut vm);
     primitives::register(&mut vm);
-    js::open(&mut vm);
-    let global = vm.globals();
-    vm.set_global("_G", global);
-    load_qc(&mut vm, "qc/es-prim.qc", "es-prim")?;
-    load_qc(&mut vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
-    for (g, f) in [("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)), ("JS-STR-META", Vm::set_string_metatable), ("JS-NUM-META", Vm::set_num_metatable)] {
-        let m = vm.get_global(g);
-        f(&mut vm, m);
-    }
-    load_qc(&mut vm, "qc/js-re.qc", "js-re")?;
-    load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
-    let re_init = vm.get_global("jf-re-init-fast");
-    vm.call(re_init, &[]).map(drop).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
-    load_qc(&mut vm, "qc/js-decl-walk.qc", "js-decl-walk")?;
-    load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
-    load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
+    let global = js::open_fast_compiler(&mut vm, load_qc)?;
     let t1 = Instant::now();
     let ast = js::source(&mut vm, src, path)?;
     let t2 = Instant::now();

@@ -99,14 +99,9 @@ fn cost_reads_the_vm_prim_table() {
 fn fold_specializes_to_its_algebra() {
     let (mut vm, qc) = law_vm();
     let src: String = std::iter::once(FOLD).chain(ALGEBRAS).map(|p| source(p).unwrap()).collect();
-    let prog = crate::qc::mix::data(&mut vm, &src).unwrap();
     for (alg, ops) in [("COST", ["cost-prim", "cost-add"]), ("PP", ["pp-leaf", "pp-cat"]), ("FOOTPRINT", ["fp-leaf", "fp-union"])] {
-        let entry = vm.string(b"cata");
-        let division = crate::qc::mix::list(&mut vm, &[Value::FALSE, Value::TRUE, Value::TRUE]);
         let a = vm.get_global(alg);
-        let svals = crate::qc::mix::list(&mut vm, &[a]);
-        let prefix = vm.string(alg.as_bytes());
-        let residual = call(&mut vm, "mix", &[prog, entry, division, svals, prefix]).unwrap();
+        let residual = crate::qc::mix::project::specialize(&mut vm, &src, "cata", &[false, true, true], &[a], alg).unwrap();
         vm.root_forever(residual);
         let text = crate::qc::mix::text(&mut vm, residual);
         for op in ops {
