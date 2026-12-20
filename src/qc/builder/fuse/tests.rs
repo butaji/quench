@@ -120,3 +120,52 @@ fn different_source_lines_block_pairing() {
     assert_eq!(p.code.len(), 2);
     assert_eq!(p.lines, vec![8, 9]);
 }
+
+#[test]
+fn return_literal_fusions_execute_with_signed_immediates_and_constants() {
+    use crate::value::Value;
+    use crate::vm::Vm;
+
+    let mut imm = Proto {
+        code: vec![ins(Op::LoadI, 0, (-317i16) as u16, 0, 0), ins(Op::Return1, 0, 0, 0, 0)],
+        lines: vec![1, 1],
+        regs: 1,
+        ..Proto::default()
+    };
+    compact(&mut imm);
+    assert_eq!(Op::from_u8(imm.code[0].code()), Some(Op::ReturnI));
+    let mut vm = Vm::new();
+    let f = vm.load(Box::new(imm));
+    assert_eq!(vm.call(f, &[]).unwrap(), [Value::int(-317)]);
+
+    let mut konst = Proto {
+        code: vec![ins(Op::LoadK, 0, 0, 0, 0), ins(Op::Return1, 0, 0, 0, 0)],
+        consts: vec![Value::int(991)],
+        lines: vec![1, 1],
+        regs: 1,
+        ..Proto::default()
+    };
+    compact(&mut konst);
+    assert_eq!(Op::from_u8(konst.code[0].code()), Some(Op::ReturnK));
+    let f = vm.load(Box::new(konst));
+    assert_eq!(vm.call(f, &[]).unwrap(), [Value::int(991)]);
+}
+
+#[test]
+fn move2_preserves_sequential_overlap_semantics() {
+    use crate::value::Value;
+    use crate::vm::Vm;
+
+    let mut p = Proto {
+        code: vec![ins(Op::Move, 1, 0, 0, 0), ins(Op::Move, 2, 1, 0, 0), ins(Op::Return, 1, 3, 0, 0)],
+        lines: vec![1, 1, 2],
+        params: 1,
+        regs: 3,
+        ..Proto::default()
+    };
+    compact(&mut p);
+    assert_eq!(Op::from_u8(p.code[0].code()), Some(Op::Move2));
+    let mut vm = Vm::new();
+    let f = vm.load(Box::new(p));
+    assert_eq!(vm.call(f, &[Value::int(73)]).unwrap(), [Value::int(73), Value::int(73)]);
+}

@@ -72,6 +72,11 @@
   (Return (p a) (prim count (n b))) (Return:Open (p a) (prim open-count vm (p a) 0))
   (Return0 base 0) (Return1 (p a) 1))
 
+(defop (return-literal x)
+  (seq (prim move (r a) x)
+       (call return-values (p a) 1))
+  (ReturnI (i b)) (ReturnK (k b)))
+
 (defop (ReturnNil)
   (seq (prim nil-fill base (n a) 0)
        (call return-values (p a) 1)))

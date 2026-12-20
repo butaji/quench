@@ -2,6 +2,7 @@
 //! released after its output has been materialized. Named and sparse fields use ordinary VM
 //! tables so they keep the VM's key semantics.
 
+use crate::heap::table::NotAKey;
 use crate::value::{FIRST, Value};
 use crate::vm::Vm;
 
@@ -18,7 +19,10 @@ pub struct Records {
 #[derive(Clone, Copy)]
 struct Span {
     start: usize,
+    /// Stored extent, including holes in a temporary list.
     len: usize,
+    /// Array border, which may include interior nils but excludes trailing nils.
+    prefix: usize,
     capacity: usize,
     fields: Value,
 }
@@ -28,9 +32,11 @@ impl Records {
         let id = self.spans.len();
         let start = self.values.len();
         self.values.extend_from_slice(items);
+        let prefix = items.iter().take_while(|v| !v.is_nil()).count();
         self.spans.push(Span {
             start,
             len: items.len(),
+            prefix,
             capacity: items.len(),
             fields: Value::NIL,
         });
@@ -42,6 +48,10 @@ impl Records {
         &self.values[s.start..s.start + s.len]
     }
 
+    pub fn len(&self, id: usize) -> usize {
+        self.spans[id].prefix
+    }
+
     pub fn roots(&self, marker: &mut crate::heap::gc::Marker) {
         marker.values(&self.values);
         for span in &self.spans {
@@ -51,11 +61,14 @@ impl Records {
 
     fn set(&mut self, id: usize, index: usize, value: Value) -> bool {
         let mut s = self.spans[id];
-        // Match table array behavior: nil does not extend the sequence, and large gaps go to the hash part.
+        // Nil does not grow storage. Small gaps may stay inline for the compiler's tuple hot path;
+        // the separate array border keeps them from inflating `len`.
         if index >= s.len && value.is_nil() {
             return true;
         }
-        if index >= MAX_INLINE_ITEMS || (index > s.len && (!s.fields.is_nil() || index - s.len > 16)) {
+        if index >= MAX_INLINE_ITEMS
+            || (index > s.len && (!s.fields.is_nil() || index - s.len > 16))
+        {
             return false;
         }
         if index >= s.capacity {
@@ -71,9 +84,14 @@ impl Records {
         self.values[s.start + index] = value;
         if index >= s.len {
             s.len = index + 1;
-        } else if value.is_nil() && index + 1 == s.len {
-            while s.len > 0 && self.values[s.start + s.len - 1].is_nil() {
-                s.len -= 1;
+        }
+        if value.is_nil() && index + 1 == s.prefix {
+            while s.prefix > 0 && self.values[s.start + s.prefix - 1].is_nil() {
+                s.prefix -= 1;
+            }
+        } else if !value.is_nil() && index == s.prefix {
+            while s.prefix < s.len && !self.values[s.start + s.prefix].is_nil() {
+                s.prefix += 1;
             }
         }
         self.spans[id] = s;
@@ -127,6 +145,39 @@ impl Records {
 }
 
 impl Vm {
+    /// Iterate the inline part directly. Other keys belong to the ordinary field table.
+    pub(crate) fn record_next(
+        &mut self,
+        id: usize,
+        key: Value,
+    ) -> Result<Option<(Value, Value)>, NotAKey> {
+        let records = self.host.records.as_ref().expect("scratch record is live");
+        let values = records.items(id);
+        let fields = records.fields(id);
+        let start = if key.is_nil() {
+            0
+        } else if key.is_int() && key.as_int() >= FIRST && key.as_int() as usize <= values.len() {
+            key.as_int() as usize
+        } else if fields.is_nil() {
+            return Err(NotAKey);
+        } else {
+            return self.next(fields, key).map_err(|_| NotAKey);
+        };
+        if let Some((index, &v)) = values
+            .iter()
+            .enumerate()
+            .skip(start)
+            .find(|(_, v)| !v.is_nil())
+        {
+            return Ok(Some((Value::int(index as i64 + FIRST), v)));
+        }
+        if fields.is_nil() {
+            Ok(None)
+        } else {
+            self.next(fields, Value::NIL).map_err(|_| NotAKey)
+        }
+    }
+
     pub(crate) fn record_get(&mut self, id: usize, key: Value) -> Value {
         let records = self.host.records.as_ref().unwrap();
         if key.is_int() && key.as_int() >= FIRST {
@@ -174,6 +225,7 @@ impl Vm {
         records.spans.push(Span {
             start,
             len: s.len,
+            prefix: s.prefix,
             capacity: s.len,
             fields,
         });

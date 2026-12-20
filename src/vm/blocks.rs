@@ -54,7 +54,7 @@ impl Vm {
     /// `#b` of the Block `b`.
     #[inline]
     pub fn block_len(&self, b: Value) -> usize {
-        if let Some(id) = b.record_id() { return self.host.records.as_ref().unwrap().items(id).len(); }
+        if let Some(id) = b.record_id() { return self.host.records.as_ref().unwrap().len(id); }
         self.blocks.items(b.payload() as u32).len()
     }
 
@@ -97,7 +97,7 @@ impl Vm {
                 N::I(i) => self.blocks.int(i),
                 N::F(f) => self.blocks.float(f),
             },
-            TAG_BLOCK => Ref::of(Kind::Node, v.payload() as u32),
+            TAG_BLOCK if v.record_id().is_none() => Ref::node(v.payload() as u32),
             TAG_STR => {
                 // SAFETY: a string value references a live string.
                 let r = Ref::of(Kind::Str, unsafe { crate::qc::residual::sym(&mut self.blocks, v.as_ptr()) });
@@ -108,5 +108,46 @@ impl Vm {
             _ if v == Value::TRUE || v == Value::FALSE => Ref::bool(v == Value::TRUE),
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_lists_match_tables_across_holes_and_iteration() {
+        let mut vm = Vm::new();
+        let values = [Value::int(5), Value::NIL, Value::int(7)];
+        let table = crate::qc::rt::list(&mut vm, &values);
+        vm.host.records = Some(Default::default());
+        let record = crate::qc::rt::list(&mut vm, &values);
+        let label = vm.string(b"label");
+        for (key, value) in [
+            (label, Value::TRUE),
+            (Value::int(2), Value::int(6)),
+            (Value::int(2), Value::NIL),
+            (Value::int(3), Value::NIL),
+        ] {
+            vm.block_put(record, key, value).unwrap();
+            vm.set(table, key, value).unwrap();
+            assert_eq!(Some(vm.block_len(record)), vm.raw_len(table));
+            let mut cursor = Value::NIL;
+            let mut count = 0;
+            while let Some((key, value)) = vm.next(record, cursor).unwrap() {
+                assert_eq!(vm.get(table, key), value);
+                cursor = key;
+                count += 1;
+                assert!(count <= values.len() + 1);
+            }
+            let mut cursor = Value::NIL;
+            while let Some((key, value)) = vm.next(table, cursor).unwrap() {
+                assert_eq!(vm.block_get(record, key), value);
+                cursor = key;
+                count -= 1;
+            }
+            assert_eq!(count, 0);
+        }
+        assert!(vm.next(Value::NIL, Value::NIL).is_err());
     }
 }

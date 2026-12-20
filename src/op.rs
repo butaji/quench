@@ -209,7 +209,7 @@ ops! {
     /// Define a global from a freshly created closure.
     ClosureGlobal,
     /// Return a literal directly.
-    ReturnNil, ReturnBool,
+    ReturnNil, ReturnBool, ReturnI, ReturnK,
 }
 
 impl Op {

@@ -21,15 +21,18 @@ pub mod rt;
 pub use rt::open;
 use lower::Lower;
 
+const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
+const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
+
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
 pub const RUNTIME: [(&str, &str); 9] = [
-    ("qc/es-prim.qc", "es-prim"),
+    ES_PRIM,
     ("qc/es-rt.qc", "es-rt"),
     ("qc/es-date.qc", "es-date"),
     ("qc/es-promise.qc", "es-promise"),
     ("qc/es-collections.qc", "es-collections"),
     ("qc/es-typedarray.qc", "es-typedarray"),
-    ("qc/es-re.qc", "es-re"),
+    ES_RE,
     ("qc/es-temporal.qc", "es-temporal"),
     ("qc/es-intl.qc", "es-intl"),
 ];
@@ -70,7 +73,7 @@ pub fn open_fast_compiler(
     open(vm);
     let global = vm.globals();
     vm.set_global("_G", global);
-    load(vm, "qc/es-prim.qc", "es-prim")?;
+    load(vm, ES_PRIM.0, ES_PRIM.1)?;
     load(vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
     for (g, f) in [
         ("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)),
@@ -81,7 +84,7 @@ pub fn open_fast_compiler(
         f(vm, m);
     }
     load(vm, "qc/js-re.qc", "js-re")?;
-    load(vm, "qc/es-re.qc", "es-re")?;
+    load(vm, ES_RE.0, ES_RE.1)?;
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
     load(vm, "qc/js-decl-walk.qc", "js-decl-walk")?;

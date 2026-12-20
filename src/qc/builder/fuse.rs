@@ -29,8 +29,10 @@ fn pair(x: Ins, y: Ins) -> Option<Ins> {
             b,
         )),
         (Closure, SetGlobal) if x.a() == y.a() => Some(Ins::new(ClosureGlobal, a, b, c, y.d() as u16)),
+        (LoadI, Return1) if x.a() == y.a() => Some(make(ReturnI)),
+        (LoadK, Return1) if x.a() == y.a() => Some(make(ReturnK)),
         (LoadNil, Return1) if x.a() == y.a() && b == 0 => Some(make(ReturnNil)),
-        (LoadBool, Return1) if x.a() == y.a() => Some(make(ReturnBool)),
+        (LoadBool, Return1) if x.a() == y.a() && x.c() == 0 => Some(make(ReturnBool)),
         (first, second) if x.a() + 1 == y.a() => loads(first, second).map(|kind| Ins::new(kind, a, b, c, y.c() as u16)),
         _ => None,
     }
