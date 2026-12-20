@@ -10,8 +10,9 @@
 ;
 ; A call is memoized (residual, specialized per static arguments) when it is recursive (callee
 ; and caller in one strongly connected component of the call graph), lies under dynamic control
-; in its caller and its callee is not STRUCTURAL; every other call unfolds. A memoized call's
-; static argument that is neither a constant, a part of a static value (get) nor the callee's
+; in its caller and does not descend known structure. A fully dynamic loop can also be
+; shared at entry, as can a residual helper. A memoized call's static argument that is neither
+; a constant, a part of a static value (get) nor the callee's
 ; own parameter passed on is generalized: its parameter becomes dynamic, so a program point has
 ; finitely many static variants.
 
@@ -194,30 +195,28 @@
 (define (argument-times e fi dl)
   (fold-from e 3 (fn (c times) (conj times (an c fi dl))) (list)))
 
-(define (unbounded-mask e fi)
-  (fold-from e 3 (fn (c mask) (conj mask (not (bounded-arg? c fi)))) (list)))
-
-(define (apply-mask times mask i out)
+; Generalization is an edge between divisions of the same function.
+; An argument that is already dynamic cannot grow at specialization
+; time. It must not raise the corresponding slot of a different division.
+(define (raised-times e fi times i out)
   (if (> i (len times)) out
-      (apply-mask times mask (+ i 1) (conj out (or (get mask i) (get times i))))))
+      (raised-times e fi times (+ i 1)
+        (conj out (or (get times i) (not (bounded-arg? (get e (+ i 2)) fi)))))))
 
-; Store each generalized pattern once, in discovery order. The mask and
-; original division remain independent even when several patterns match.
-(define (record-generalization base gens times mask)
-  (let ((raised (apply-mask times mask 1 (list))))
-    (let ((key (pattern raised)))
-      (let ((id (.. key "/" (pattern mask))))
-        (if (not (get gens id))
-            (do (mark gens id) (touch-name base) (push gens (list mask key)))))
-      raised)))
+; Join growing positions from recursive calls with the same input
+; division. A matching entry call must use the same loop as its back edge.
+(define (record-generalization base times e fi)
+  (let ((key (.. base "@" (pattern times)))
+        (old (or (get GEN key) times))
+        (raised (raised-times e fi old 1 (list))))
+    (if (not (= (pattern old) (pattern raised)))
+        (do (put! GEN key raised) (touch-name base)))))
 
-; A call with the same division after generalization must join the same
-; variant. Apply rules in order to preserve the previous fixed-point walk.
-(define (generalized-times gens i times)
-  (if (> i (len gens)) times
-      (let ((rule (get gens i)))
-        (let ((raised (apply-mask times (get rule 1) 1 (list))))
-          (generalized-times gens (+ i 1) (if (= (pattern raised) (get rule 2)) raised times))))))
+; Each edge raises at least one static slot. Follow the chain to its
+; fixed point regardless of the order in which the rules were discovered.
+(define (generalized-times base times)
+  (let ((next (get GEN (.. base "@" (pattern times)))))
+    (if next (generalized-times base next) times)))
 
 (define (note-dynamic-args base times some i)
   (if (<= i (len times))
@@ -236,16 +235,19 @@
           (slot (declared "STRUCTURAL" base))
           (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
           (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
-          (gens (get GEN base))
-          (initial (if recur (record-generalization base gens times (unbounded-mask e fi)) times))
-          (bts (if descends times (generalized-times gens 1 initial))))
+          (bts (if descends times
+                   (do (if recur (record-generalization base times e fi))
+                       (generalized-times base times)))))
       (note-dynamic-args base bts (get SOME-DYN base) 1)
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
         (register-call e fi g)
         (force-written-args e fi g)
-        ; A dynamic sibling can justify sharing a loop, but must not
-        ; override this site's known structural descent.
-        (let ((memo (or recur (and (not descends) (shared-helper? g)))))
+        ; generalized-times returns its input unchanged if no rule fired.
+        ; Share a fully dynamic loop at entry. With static slots remaining,
+        ; unfolding preserves their values and captured cells at this site.
+        (let ((memo (and (not descends)
+                         (or recur (shared-helper? g)
+                             (and (not (= times bts)) (all-dynamic? g 1 (get g "nparams") nil))))))
           (put! MEMO e memo)
           (if memo (do (mark-callee g "memoized") (generalize e fi g)))
           (or memo (get g "res") (any-dyn-param g)))))))
@@ -333,9 +335,9 @@
 
 ; The variants annotated: the entry, then each as an annotated call first reaches it.
 (define ANNOTATED nil)
-; By function: the generalizations its memoized calls make (positions, the pattern they give), and
-; the parameters some call passes dynamic.
+; Function and input division -> the next, more dynamic division.
 (define GEN nil)
+; Function -> the parameters some call passes dynamic.
 (define SOME-DYN nil)
 
 ; Function records by variant key, and the call each call term goes to.
@@ -410,7 +412,6 @@
     (put! g "helper" (and (not (get facts "nonlocal"))
                           (if (get facts "loop") "loop" (>= (get facts "branches") 4))))
     (put! g "base" name)
-    (put! GEN name (table))
     (put! SOME-DYN name (table))))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,

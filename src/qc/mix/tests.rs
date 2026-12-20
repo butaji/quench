@@ -125,6 +125,57 @@ fn structural_walk_follows_projection_aliases() {
     assert_eq!(forms[0], forms[1]);
 }
 
+/// A fresh list containing a runtime value already has dynamic binding
+/// time. Its recursive edge must not generalize a known list at entry.
+#[law]
+fn generalization_preserves_static_inputs_beside_dynamic_recursion() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (seed, want) in [(42, "42"), (17, "17")] {
+        let src = format!(r#"
+            (define (step xs n)
+              (if (= n 0) (get xs 1) (step (list n) (- n 1))))
+            (define (run n) (step (list {seed}) n))"#);
+        let (text, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(0)]), want, "{text}");
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "1", "{text}");
+        assert!(!text.contains(&format!("(list {seed})")), "{text}");
+        assert!(!text.contains(&format!("(quote ({seed}))")), "{text}");
+    }
+}
+
+#[law]
+fn generalization_keeps_distinct_divisions_in_either_order() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for calls in [
+        "(step (list 42) 2 n) (step (list n) 2 n)",
+        "(step (list n) 2 n) (step (list 42) 2 n)",
+    ] {
+        let src = format!(r#"
+            (define (step xs acc n)
+              (if (= n 0) (+ (get xs 1) acc)
+                (step (list n) (+ acc 1) (- n 1))))
+            (define (run n) (+ {calls}))"#);
+        let (text, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(0)]), "46", "{text}");
+        assert_eq!(run(&mut vm, f, &[Value::int(4)]), "14", "{text}");
+        assert!(!text.contains("(list 42)") && !text.contains("(quote (42))"), "{text}");
+    }
+}
+
+/// A growing static accumulator must still be generalized at the entry
+/// call as well as the recursive edge, with no peeled first iteration.
+#[law]
+fn generalization_shares_the_loop_for_growing_static_inputs() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = r#"
+        (define (step x n) (if (= n 0) x (step (+ x 1) (- n 1))))
+        (define (run n) (step 42 n))"#;
+    let (text, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(0)]), "42", "{text}");
+    assert_eq!(run(&mut vm, f, &[Value::int(100)]), "142", "{text}");
+    assert_eq!(text.matches("(if ").count(), 1, "{text}");
+}
+
 /// A runtime input needs a loop. Passing a known list to the same
 /// structural walker must still expose its fields to specialization.
 #[law]
