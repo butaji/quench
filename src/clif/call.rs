@@ -388,9 +388,11 @@ impl Cx<'_, '_> {
         self.b.ins().jump(to, &[]);
     }
 
-    /// The Block of the region's cell at `addr` for the kinds and frame the path holds now: a
-    /// version made on first use, or past `MAX_VERSIONS` the cell's own Block (which assumes no
-    /// kinds and reads every register from memory), with `true`: memory is written first.
+    /// The Block of the region's cell at `addr` for the kinds and frame the path holds now: the
+    /// most specific version made that the path's facts entail (every kind it assumes the path
+    /// proves, every register it holds raw one of that kind; a version assuming nothing only past
+    /// `MAX_VERSIONS`), else one made on first use, or past the cap the cell's own Block (which
+    /// assumes no kinds and reads every register from memory).
     pub fn version(&mut self, addr: u64) -> Option<(Block, Fix)> {
         let r = self.region?;
         let mut v = r.versions.borrow_mut();
@@ -417,18 +419,18 @@ impl Cx<'_, '_> {
         if let Some(&b) = v.blocks.get(&(addr, entry.clone())) {
             return Some((b, fix));
         }
-        if made >= MAX_VERSIONS {
-            // Past the cap, the most specific version made that the path's facts entail: every
-            // kind it assumes the path proves, every register it holds raw one of that kind.
+        {
             let entails = |(e, f): &Entry| {
                 f.cached == frame.cached
                     && e.iter().all(|(k, kind)| self.known.env.get(k) == Some(kind))
                     && f.raw.iter().all(|(k, &kind)| self.known.env.get(k) == Some(&Reg::Kind(kind)))
             };
-            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.raw).cmp(&(y.0.len(), &y.0, &y.1.raw)));
+            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && (made >= MAX_VERSIONS || !e.0.is_empty()) && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.raw).cmp(&(y.0.len(), &y.0, &y.1.raw)));
             if let Some(((_, (_, f)), &b)) = best {
                 return Some((b, Fix { raw: f.raw.clone(), ..fix }));
             }
+        }
+        if made >= MAX_VERSIONS {
             // None made yet: the cell's own Block, assuming no kinds (a cell not entered from
             // outside gets it only here).
             let own = Frame { raw: Default::default(), ..frame };
