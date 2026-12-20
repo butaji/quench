@@ -3346,9 +3346,10 @@
            ; Each arm owns a block. Only the handler sees the parameter.
            ; Keep absent arms distinct from unsupported statements.
            (let ((layout (ji-catch-layout s))
-                 (body (ji-address-scope a levels #t))
-                 (handler (if (get s 4) (ji-address-scope (get s 4) (ji-lex-levels layout levels) #t)))
-                 (finish (if (get s 5) (ji-address-scope (get s 5) levels #t))))
+                 (tlevels (ji-push-level levels JI-TCO-OK))
+                 (body (ji-address-scope a tlevels #t))
+                 (handler (if (get s 4) (ji-address-scope (get s 4) (ji-lex-levels layout tlevels) #t)))
+                 (finish (if (get s 5) (ji-address-scope (get s 5) tlevels #t))))
              (if (and body (or (not (get s 4)) handler) (or (not (get s 5)) finish))
                  (let ((node (list tag body (get s 3) handler finish)))
                    (if layout (assoc node "layout" layout) node)))))
