@@ -14,6 +14,10 @@ pub(super) struct Lower<'a> {
 }
 
 impl Lower<'_> {
+    // A skipped pattern consumes an iterator element. Keep its slot when the
+    // specializer materializes the pattern as a table, where nil deletes keys.
+    pub(super) const ELISION: Ref = Ref::FALSE;
+
     pub(super) fn tag(&mut self, s: &str) -> Ref { self.b.string(s.as_bytes()) }
     pub(super) fn flag(&mut self, v: bool) -> Ref { self.b.int(i64::from(v)) }
     pub(super) fn node(&mut self, tag: &str, kids: &[Ref]) -> Ref { super::node(self.b, tag, kids) }
@@ -349,7 +353,7 @@ impl Lower<'_> {
                 for el in &arr.elements {
                     elems.push(match el {
                         Some(p) => self.binding_pat(p)?,
-                        None => Ref::NIL,
+                        None => Self::ELISION,
                     });
                 }
                 let rest = match &arr.rest {

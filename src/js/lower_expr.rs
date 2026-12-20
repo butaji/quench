@@ -377,7 +377,7 @@ impl Lower<'_> {
                 for el in &arr.elements {
                     elems.push(match el {
                         Some(mp) => self.maybe_default_target(mp)?,
-                        None => Ref::NIL,
+                        None => Self::ELISION,
                     });
                 }
                 let rest = match &arr.rest {
