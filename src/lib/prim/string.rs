@@ -120,3 +120,62 @@ pub fn join(vm: &mut Vm, a: &[Value]) -> Res {
     }
     Ok(vm.string(&buf))
 }
+
+/// The bitmap of the bytes of `set`: bit `b` is set when `b` is in it.
+fn byte_set(set: &[u8]) -> [u64; 4] {
+    let mut m = [0u64; 4];
+    for &b in set {
+        m[usize::from(b >> 6)] |= 1 << (b & 63);
+    }
+    m
+}
+
+thread_local! {
+    /// The bitmaps of the sets scanned lately, by their bytes: a scanner passes the same few sets
+    /// (its byte classes) again and again.
+    static SETS: std::cell::RefCell<Vec<(Vec<u8>, [u64; 4])>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Calls `f` with the bitmap of `set`, built once while it stays among the recent sets.
+fn with_set<R>(set: &[u8], f: impl FnOnce(&[u64; 4]) -> R) -> R {
+    const RECENT: usize = 8;
+    SETS.with(|sets| {
+        let mut sets = sets.borrow_mut();
+        let i = match sets.iter().position(|(s, _)| s == set) {
+            Some(i) => i,
+            None => {
+                if sets.len() == RECENT {
+                    sets.remove(0);
+                }
+                sets.push((set.to_vec(), byte_set(set)));
+                sets.len() - 1
+            }
+        };
+        f(&sets[i].1)
+    })
+}
+
+/// The first position from `i` (1-based) whose byte is in `set` when `keep` is false, else the first
+/// whose byte is not in it; the string's end + 1 when there is none.
+fn scan(vm: &mut Vm, a: &[Value], keep: bool) -> Res {
+    let i = int(vm, a, 1).max(1) as usize;
+    let s = bytes(vm, a, 0);
+    let p = with_set(bytes(vm, a, 2), |set| {
+        let mut p = i;
+        while p <= s.len() && (set[usize::from(s[p - 1] >> 6)] >> (s[p - 1] & 63) & 1 == 1) == keep {
+            p += 1;
+        }
+        p
+    });
+    Ok(Value::int(p as i64))
+}
+
+/// `(str-span s i set)`: the end of the run of bytes from `i` that are in `set` (1-based).
+pub fn span(vm: &mut Vm, a: &[Value]) -> Res {
+    scan(vm, a, true)
+}
+
+/// `(str-cspan s i set)`: the end of the run of bytes from `i` that are not in `set` (1-based).
+pub fn cspan(vm: &mut Vm, a: &[Value]) -> Res {
+    scan(vm, a, false)
+}

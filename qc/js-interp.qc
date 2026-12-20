@@ -10,15 +10,16 @@
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 2) "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" ("ji-switch-hoist-cases" 1) "ji-switch-hoist-stmts" "ji-switch-init-fns" "ji-switch-decls" "ji-switch-body" "ji-switch-find" "ji-switch-run"
+    "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" ("ji-switch-hoist-cases" 1) "ji-switch-hoist-stmts" "ji-switch-init-fns" "ji-init-lex-decls" "ji-switch-body" "ji-switch-find" "ji-switch-run"
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
-    "ji-fn" "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
+    ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
+    "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-decls" "ji-tdz-arr" "ji-tdz-obj" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn"
-    ("ji-gen-step-decls" 1) "ji-gen-step-hoist" "ji-gen-plan-from" "ji-gen-stmt" "ji-gen-forof-stmt" "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
+    ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" "ji-lex-names-stmts" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"
     ("ji-lex-fold" 1) ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-params-has-pat?" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -57,7 +58,8 @@
   ("ji-b33-cases" S S S S S)
   ("ji-b33-stmt" S S S S S)
   ("ji-for" S S S D D)
-  ("ji-for-decls" S S S S S D D S)
+  ("ji-for-decls" S S S D D S)
+  ("ji-init-lex-decls" S S S S)
   ("ji-for-loop" S S D D S)
   ("ji-forin" S S S S D D)
   ("ji-forof" S S S S S D D)
@@ -72,7 +74,12 @@
   ("ji-call" S S S S)
   ("ji-new" S S S)
   ("ji-args" S S D S)
+  ("ji-make-func" S S)
   ("ji-fn" S S S S)
+  ("ji-async-fn" S S S S)
+  ("ji-gen-fn" S S S S)
+  ("ji-async-gen-fn" S S S S)
+  ("ji-make-gen-fn" S S S S S)
   ("ji-arrow" S S S S)
   ("ji-class" S S)
   ("ji-class-members" D D S S S D D D D)
@@ -1679,12 +1686,9 @@
                  ((or (= vk "using") (= vk "await using"))
                   (let ((items (es-arr-new)))
                     (let ((dc (cell items JI-DISPOSE #t)))
-                      (let-values ((ok res) (pcall (fn () (ji-for-decls (get init 3) 1 s (list JI-DISPOSE dc env) env ret brk vk))))
+                      (let-values ((ok res) (pcall (fn () (ji-for-decls (get init 3) s (list JI-DISPOSE dc env) ret brk vk))))
                         (ji-dispose-all items (- (es-arr-len items) 1) (not ok) res) res))))
-                 (else
-                  (let ((bc (cell #t "%js-blk" #t)))
-                    (let ((fenv (ji-lex-decls (get init 3) 1 (list "%js-blk" bc env))))
-                      (ji-for-decls (get init 3) 1 s fenv env ret brk vk)))))))
+                 (else (ji-for-decls (get init 3) s env ret brk vk)))))
         (else (ji-expr init env) (ji-for-loop s env ret brk nil))))
 
 (define (ji-for-env-names cur stop acc)
@@ -1701,24 +1705,12 @@
           (let ((nc (cell (if old-c (cell-get old-c) ES-UNDEF) nm #t)))
             (ji-for-clone-env (get names 2) src-env (list nm nc dst-env)))))))
 
-(define (ji-for-decls decls j s env base-env ret brk vkind)
-  (if (> j (len decls))
-      (ji-for-loop s env ret brk (if (= vkind "let") (ji-for-env-names env base-env nil) nil))
-      (let ((d (get decls j)) (is-const (or (= vkind "const") (= vkind "using") (= vkind "await using")))
-            (is-using (or (= vkind "using") (= vkind "await using"))) (is-async-u (= vkind "await using")))
-        (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-            (if is-using (ji-register-dispose env val is-async-u))
-            (if (= (kind pat) "string")
-                (let ((ex (ji-lookup-local env pat)))
-                  (if ex
-                      (do (cell-set! ex val)
-                          (ji-for-decls decls (+ j 1) s (if is-const (list (.. "%js-const:" pat) ex env) env) base-env ret brk vkind))
-                      (let ((c (cell val pat #t)))
-                        (ji-for-decls decls (+ j 1) s (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env)) base-env ret brk vkind))))
-                (let ((env2 (ji-lex-pat pat env)))
-                  (ji-init-pat pat val env2)
-                  (ji-for-decls decls (+ j 1) s env2 base-env ret brk vkind))))))))
+; Allocate the whole loop head before evaluating any initializer. Only let
+; bindings are copied for the next iteration, never the outer scope.
+(define (ji-for-decls decls s outer ret brk vkind)
+  (let ((env (ji-tdz-decls decls 1 outer (not (= vkind "let")))))
+    (ji-init-lex-decls decls 1 env vkind)
+    (ji-for-loop s env ret brk (if (= vkind "let") (ji-for-env-names env outer nil) nil))))
 
 (define (ji-for-copy-back names src-env dst-env)
   (if names
@@ -1911,9 +1903,9 @@
               (ji-prepend-env (ji-hoist-lex-inner (get c 3) 1 nil) env)
               env)))))
 
-; Every case shares the switch lexical scope. Entering a declaration
-; initializes its existing cells, including bindings visible after fall-through.
-(define (ji-switch-decls decls j env vkind)
+; Loop heads, switch cases and generator steps initialize cells allocated on scope entry.
+; Keep the binding identity across fall-through and suspension.
+(define (ji-init-lex-decls decls j env vkind)
   (if (<= j (len decls))
       (let ((d (get decls j)))
         (let ((pat (get d 2)) (init (get d 3)))
@@ -1922,7 +1914,7 @@
                 (ji-register-dispose env val (= vkind "await using")))
             (if (and init (= (kind pat) "string")) (ji-set-fn-name val init pat))
             (ji-init-pat pat val env)
-            (ji-switch-decls decls (+ j 1) env vkind))))))
+            (ji-init-lex-decls decls (+ j 1) env vkind))))))
 
 (define (ji-switch-hoist-stmts stmts j cases i val env ret brk cont)
   (if (or (not stmts) (> j (len stmts)))
@@ -1980,7 +1972,7 @@
         (cond ((= tag "VarDecl")
                (if (= (get s 2) "var")
                    (do (ji-decls-set (get s 3) 1 env #f) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
-                   (do (ji-switch-decls (get s 3) 1 env (get s 2)) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))))
+                   (do (ji-init-lex-decls (get s 3) 1 env (get s 2)) (ji-switch-stmts stmts (+ i 1) env ret brk cont last))))
               ((= tag "FuncDecl")
                (ji-init-b33-fn s env)
                (ji-switch-stmts stmts (+ i 1) env ret brk cont last))
@@ -2920,6 +2912,7 @@
                           (if (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))
                               (ji-eval-check-global-ext pvars stmts 1))
                           (with-return (fn (ret)
+                            (ji-last-reset)
                             (cond (eval-strict
                                    (let ((senv (ji-hoist-lex stmts 1 (ji-eval-strict-bind-fns stmts 1 (ji-eval-strict-vars pvars (list JI-PARAMS nil eenv))))))
                                      (ji-eval-strict-init-fns stmts 1 senv)
@@ -3274,75 +3267,40 @@
                (ji-gen-can-step? stmts (+ i 1) #t))
               (else #f)))))
 
-; Walk the declarations independently of the suspended environment. Only
-; syntax determines the next index, even when an initializer changes the scope.
-(define (ji-gen-step-decls decls j env vkind)
-  (if (> j (len decls))
-      env
-      (let ((d (get decls j)))
-        (let ((next (ji-gen-step-decl (get d 2) (get d 3) env (= vkind "const"))))
-          (ji-gen-step-decls decls (+ j 1) next vkind)))))
-
-(define (ji-gen-step-decl pat init env is-const)
-  (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-    (if (= (kind pat) "string")
-        (let ((ec (ic-lookup env pat)))
-          (if init (ji-set-fn-name val init pat))
-          (if ec
-              (do (cell-set! ec val)
-                  (if is-const (list (.. "%js-const:" pat) ec env) env))
-              (let ((c (cell val pat #t)))
-                (let ((next (list pat c env)))
-                  (if is-const (list (.. "%js-const:" pat) c next) next)))))
-        (let ((next (ji-lex-pat pat env)))
-          (ji-init-pat pat val next)
-          next))))
-
-(define (ji-gen-step-hoist stmts i env)
+; Bind lexical names before creating the resumable closures. Function-scoped
+; var declarations are allocated once by the enclosing generator.
+(define (ji-gen-scope stmts i env)
   (if (> i (len stmts))
       env
       (let ((s (ji-unwrap-label (get stmts i))))
-        (let ((tag (get s 1)))
-          (cond ((= tag "FuncDecl")
-                 (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
-                   (ji-gen-step-hoist stmts (+ i 1) (list name c env))))
-                ((= tag "VarDecl")
-                 (ji-gen-step-hoist stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t (not (= (get s 2) "var")))))
-                ((= tag "ClassDecl")
-                 (let ((nm (get (get s 2) 2)))
-                   (if (and nm (not (ji-lookup-local env nm)))
-                       (let ((c (cell JI-TDZ nm #t)))
-                         (ji-gen-step-hoist stmts (+ i 1) (list nm c env)))
-                       (ji-gen-step-hoist stmts (+ i 1) env))))
-                (else (ji-gen-step-hoist stmts (+ i 1) env)))))))
+        (if (and (= (get s 1) "FuncDecl") (get s 2))
+            (let ((c (cell ES-UNDEF (get s 2) #t)))
+              (ji-gen-scope stmts (+ i 1) (list (get s 2) c env)))
+            (ji-gen-scope stmts (+ i 1) env)))))
 
 ; Resumption selects a closure by program counter. The closure retains its statement
 ; and source position, so reading the counter never turns syntax into run-time data.
-(define (ji-gen-plan stmts in-loop)
-  (if stmts (ji-gen-plan-from stmts 1 in-loop (table)) nil))
+(define (ji-gen-plan stmts in-loop outer)
+  (let ((env (ji-gen-scope stmts 1 (ji-hoist-lex-inner stmts 1 outer))))
+    (ji-init-block-fns stmts 1 env)
+    (ji-gen-plan-from stmts 1 in-loop env (table))))
 
-(define (ji-gen-plan-from stmts i in-loop steps)
+(define (ji-gen-plan-from stmts i in-loop env steps)
   (if (> i (len stmts))
       steps
       (let ((s (get stmts i)))
         (rawset steps i
           (if in-loop
-              (fn (st body is-async cur fo) (ji-gen-forof-stmt s i st body is-async cur fo))
-              (fn (st body is-async cur fo) (ji-gen-stmt s i st body is-async cur))))
-        (ji-gen-plan-from stmts (+ i 1) in-loop steps))))
+              (fn (st body is-async cur fo) (ji-gen-forof-stmt s i st body is-async cur fo env))
+              (fn (st body is-async cur fo) (ji-gen-stmt s i st body is-async cur env))))
+        (ji-gen-plan-from stmts (+ i 1) in-loop env steps))))
 
-; Keep the binding operation with its lexical environment across suspension. A
-; declaration initializes its binding, whereas an assignment checks the temporal dead zone.
-(define (ji-gen-setter s name env frame slot)
+; A declaration initializes its preallocated cell. Assignment still checks
+; the temporal dead zone and immutability when the generator resumes.
+(define (ji-gen-setter s name env)
   (if name
       (if (and (= (get s 1) "VarDecl") (not (= (get s 2) "var")))
-          (fn (value)
-            (let ((scope (ji-lex-pat name env)))
-              (ji-init-pat name value scope)
-              (rawset frame slot
-                (if (= (get s 2) "const")
-                    (list (.. "%js-const:" name) (ic-lookup scope name) scope)
-                    scope))))
+          (fn (value) (ji-init-pat name value env))
           (fn (value) (ji-assign-name name value env)))
       nil))
 
@@ -3357,18 +3315,14 @@
     (rawset tf "prev" (rawget owner "tstack"))
     (rawset tf "bstmts" steps)
     (rawset tf "bpc" (+ pc 1))
-    (rawset tf "benv" env)
     (rawset tf "phase" "try")
     (if (get s 4)
-        (do (rawset tf "cb" (ji-gen-plan (get s 4) in-loop))
-            (rawset tf "catch"
-              (fn (err)
-                (if pat
-                    (let ((scope (ji-lex-pat pat env)))
-                      (ji-init-pat pat (es-normalize-err err) scope)
-                      scope)
-                    env)))))
-    (if fin (rawset tf "fb" (ji-gen-plan fin in-loop)))
+        (rawset tf "cb"
+          (fn (err)
+            (let ((scope (ji-tdz-pat pat env #f)))
+              (if pat (ji-init-pat pat (es-normalize-err err) scope))
+              (ji-gen-plan (get s 4) in-loop scope)))))
+    (if fin (rawset tf "fb" (ji-gen-plan fin in-loop env)))
     (rawset owner "tstack" tf)))
 
 (define (ji-gen-step-del st is-async ga)
@@ -3430,8 +3384,7 @@
               (fb (rawget tf "fb")))
           (cond ((and (= phase "try") cb)
                  (rawset tf "phase" "catch")
-                 (rawset fo "benv" ((rawget tf "catch") err))
-                 (rawset fo "bstmts" cb)
+                 (rawset fo "bstmts" (cb err))
                  (rawset fo "bpc" 1)
                  (ji-gen-step-forof st body is-async))
                 ((and (not (= phase "fin")) fb)
@@ -3442,13 +3395,17 @@
                  (rawset fo "tstack" (rawget tf "prev"))
                  (rawset fo "bstmts" (rawget tf "bstmts"))
                  (rawset fo "bpc" (rawget tf "bpc"))
-                 (rawset fo "benv" (rawget tf "benv"))
                  (ji-gen-forof-unwind fo err st body is-async)))))))
 
-(define (ji-assign-loop-var left val env)
-  (let ((env2 (ji-loop-var-env left env)))
-    (ji-init-loop-var left val env2)
-    env2))
+; The binding pattern and the body belong to the plan. Only the iterator
+; value and optional yield replay record are supplied by the resume frame.
+(define (ji-gen-iteration left stmts env val replay)
+  (let ((scope (ji-loop-var-env left env)))
+    (if replay
+        (let ((yrc (cell replay JI-YREP #t)))
+          (ji-init-loop-var left val (list JI-YREP yrc scope)))
+        (ji-init-loop-var left val scope))
+    (ji-gen-plan stmts #t scope)))
 
 (define (ji-gen-step-forof st body is-async)
   (let ((fo (rawget st "forof")))
@@ -3468,18 +3425,16 @@
                           (rawset fo "has-lval" #t) (rawset fo "lval" val)
                           (with-break (fn (yk)
                             (rawset rep "k" yk)
-                            (let ((yrc (cell rep JI-YREP #t)))
-                              (rawset rep "env" (bind val (list JI-YREP yrc (rawget st "env")))))))
+                            (rawset fo "bstmts" (bind val rep))))
                           (if (rawget rep "y")
                               (do (rawset st "yvals" vals)
                                   (rawset st "yclose" (rawget rep "yclose"))
                                   (ji-gen-wrap-res is-async (rawget rep "v") #f))
                               (do (rawset st "yvals" nil) (rawset st "yclose" nil)
                                   (rawset fo "has-lval" #f) (rawset fo "lval" nil)
-                                  (rawset fo "benv" (rawget rep "env")) (rawset fo "bpc" 1)
+                                  (rawset fo "bpc" 1)
                                   (ji-gen-step-forof st body is-async))))
-                        (let ((e2 (bind val (rawget st "env"))))
-                          (rawset fo "benv" e2)
+                        (do (rawset fo "bstmts" (bind val nil))
                           (rawset fo "bpc" 1)
                           (ji-gen-step-forof st body is-async)))))))
           (if (> bpc (len bstmts))
@@ -3493,25 +3448,24 @@
                         (do (rawset fo "tstack" (rawget tf "prev"))
                             (rawset fo "bstmts" (rawget tf "bstmts"))
                             (rawset fo "bpc" (rawget tf "bpc"))
-                            (rawset fo "benv" (rawget tf "benv"))
                             (if (rawget tf "has-err")
                                 (ji-gen-forof-unwind fo (rawget tf "err") st body is-async)
                                 (ji-gen-step-forof st body is-async))))
                     (do (rawset fo "bpc" 0) (ji-gen-step-forof st body is-async))))
               ((get bstmts bpc) st body is-async bstmts fo))))))
 
-(define (ji-gen-forof-stmt s bpc st body is-async bstmts fo)
-  (let ((tag (get s 1)) (env (rawget fo "benv")))
+(define (ji-gen-forof-stmt s bpc st body is-async bstmts fo env)
+  (let ((tag (get s 1)))
     (rawset fo "bpc" (+ bpc 1))
     (cond ((= tag "Try")
            (ji-gen-try-frame fo s bstmts bpc env #t)
-           (rawset fo "bstmts" (ji-gen-plan (get s 2) #t))
+           (rawset fo "bstmts" (ji-gen-plan (get s 2) #t env))
            (rawset fo "bpc" 1)
            (ji-gen-step-forof st body is-async))
           ((ji-gen-yield-info s)
            (let ((yi (ji-gen-yield-info s)))
              (let ((ye (get yi 1)) (an (get yi 2)))
-               (rawset st "assign" (ji-gen-setter s an env fo "benv"))
+               (rawset st "assign" (ji-gen-setter s an env))
                (let ((raw-v (if (get ye 2) (ji-expr (get ye 2) env) ES-UNDEF)))
                  (if (= (get ye 3) 1)
                      (let ((drec (ji-iter-open raw-v is-async)))
@@ -3522,7 +3476,7 @@
           ((= tag "VarDecl")
            (if (= (get s 2) "var")
                (ji-decls-set (get s 3) 1 env #f)
-               (rawset fo "benv" (ji-gen-step-decls (get s 3) 1 env (get s 2))))
+               (ji-init-lex-decls (get s 3) 1 env (get s 2)))
            (ji-gen-step-forof st body is-async))
           ((= tag "Empty") (ji-gen-step-forof st body is-async))
           (else
@@ -3544,7 +3498,7 @@
           (cond ((= tag "VarDecl")
                  (if (= (get s 2) "var")
                      (ji-decls-set (get s 3) 1 yenv #f)
-                     (rawset rep "env" (ji-gen-step-decls (get s 3) 1 yenv (get s 2)))))
+                     (ji-init-lex-decls (get s 3) 1 yenv (get s 2))))
                 ((= tag "ClassDecl")
                  (let ((cn (get s 2)))
                    (let ((nm (get cn 2)) (cls (ji-class cn yenv)))
@@ -3558,7 +3512,6 @@
         (do (rawset st "yvals" nil)
             (rawset st "assign" nil)
             (rawset st "yclose" nil)
-            (if (rawget rep "env") (rawset st "env" (rawget rep "env")))
             (ji-gen-step-loop st body is-async)))))
 
 (define (ji-gen-step-loop st body is-async)
@@ -3577,7 +3530,6 @@
                           (do (rawset st "tstack" (rawget tf "prev"))
                               (rawset st "body" (rawget tf "bstmts"))
                               (rawset st "pc" (rawget tf "bpc"))
-                              (rawset st "env" (rawget tf "benv"))
                               (ji-gen-step-loop st body is-async))))
                   (do (rawset st "done" #t) (ji-gen-wrap-res is-async ES-UNDEF #t))))
             ((get cur pc) st body is-async cur nil)))))
@@ -3594,21 +3546,21 @@
                   (ji-gen-return-unwind st value body is-async))))
         (do (rawset st "done" #t) (ji-gen-wrap-res is-async value #t)))))
 
-(define (ji-gen-stmt s pc st body is-async cur)
-  (let ((tag (get s 1)) (env (rawget st "env")))
+(define (ji-gen-stmt s pc st body is-async cur env)
+  (let ((tag (get s 1)))
     (js-tick)
     (rawset st "pc" (+ pc 1))
     (cond ((= tag "Try")
            (ji-gen-try-frame st s cur pc env #f)
-           (rawset st "body" (ji-gen-plan (get s 2) #f))
+           (rawset st "body" (ji-gen-plan (get s 2) #f env))
            (rawset st "pc" 1)
            (ji-gen-step-loop st body is-async))
           ((ji-gen-yield-info s)
            (let ((yi (ji-gen-yield-info s)))
              (let ((ye (get yi 1)) (an (get yi 2)))
                (if (and (not (= (get ye 3) 1)) (ji-ast-any? (get ye 2) #t))
-                   (ji-gen-step-replay st body is-async ye (ji-gen-setter s an env st "env") env pc #f)
-                   (do (rawset st "assign" (ji-gen-setter s an env st "env"))
+                   (ji-gen-step-replay st body is-async ye (ji-gen-setter s an env) env pc #f)
+                   (do (rawset st "assign" (ji-gen-setter s an env))
                        (let ((raw-v (if (get ye 2) (ji-expr (get ye 2) env) ES-UNDEF)))
                          (if (= (get ye 3) 1)
                              (let ((rec (ji-iter-open raw-v is-async)))
@@ -3625,14 +3577,13 @@
              (if (and re (ji-ast-any? re #t))
                  (ji-gen-step-replay st body is-async re nil env pc #t)
                  (let ((rv (if re (ji-expr re env) ES-UNDEF)))
-                   (rawset st "done" #t)
-                   (ji-gen-wrap-res is-async (if is-async (ji-await-val rv) rv) #t)))))
+                   (ji-gen-return-unwind st (if is-async (ji-await-val rv) rv) body is-async)))))
           ((= tag "VarDecl")
            (if (ji-ast-any? s #t)
                (ji-gen-step-replay-stmt st body is-async s env pc)
                (do (if (= (get s 2) "var")
                        (ji-decls-set (get s 3) 1 env #f)
-                       (rawset st "env" (ji-gen-step-decls (get s 3) 1 env (get s 2))))
+                       (ji-init-lex-decls (get s 3) 1 env (get s 2)))
                    (ji-gen-step-loop st body is-async))))
           ((and (= tag "ClassDecl") (ji-ast-any? s #t))
            (ji-gen-step-replay-stmt st body is-async s env pc))
@@ -3644,18 +3595,18 @@
                (let ((left (get s 2)))
                  (rawset fo "replay" (ji-ast-any? left #t))
                  (rawset fo "bind"
-                   (fn (val scope) (ji-assign-loop-var left val scope))))
-               (rawset fo "bstmts" (ji-gen-plan (get (get s 4) 2) #t)) (rawset fo "bpc" 0) (rawset fo "benv" env)
+                   (fn (val replay) (ji-gen-iteration left (get (get s 4) 2) env val replay))))
+               (rawset fo "bpc" 0)
                (rawset st "forof" fo)
                (ji-gen-step-forof st body is-async))))
           ((= tag "While")
            (if (es-to-bool (ji-expr (get s 2) env))
                (let ((tf (table)))
                  (rawset tf "prev" (rawget st "tstack"))
-                 (rawset tf "bstmts" cur) (rawset tf "bpc" pc) (rawset tf "benv" env)
+                 (rawset tf "bstmts" cur) (rawset tf "bpc" pc)
                  (rawset tf "phase" "fin")
                  (rawset st "tstack" tf)
-                 (rawset st "body" (ji-gen-plan (get (get s 3) 2) #f))
+                 (rawset st "body" (ji-gen-plan (get (get s 3) 2) #f env))
                  (rawset st "pc" 1)))
            (ji-gen-step-loop st body is-async))
           ((or (= tag "FuncDecl") (= tag "Empty"))
@@ -3674,8 +3625,7 @@
         (let ((phase (rawget tf "phase")) (cb (rawget tf "cb")) (fb (rawget tf "fb")))
           (cond ((and (= phase "try") cb)
                  (rawset tf "phase" "catch") (rawset st "done" #f)
-                 (rawset st "env" ((rawget tf "catch") err))
-                 (rawset st "body" cb)
+                 (rawset st "body" (cb err))
                  (rawset st "pc" 1)
                  (ji-gen-step-loop st body is-async))
                 ((and (not (= phase "fin")) fb)
@@ -3686,7 +3636,6 @@
                  (rawset st "tstack" (rawget tf "prev"))
                  (rawset st "body" (rawget tf "bstmts"))
                  (rawset st "pc" (rawget tf "bpc"))
-                 (rawset st "env" (rawget tf "benv"))
                  (ji-gen-loop-unwind st err body is-async)))))))
 
 (define (ji-gen-run st body is-async run)
@@ -3703,7 +3652,7 @@
         (if ok res (do (rawset st "del" nil) (rawset st "done" #t) (es-promise-reject (es-normalize-err res)))))
       (run)))
 
-(define (ji-gen-attach-step gen stmts body body-env is-async)
+(define (ji-gen-attach-step gen body is-async)
   (let ((st (table)))
     (rawset st "pc" 0) (rawset st "done" #f) (rawset st "del" nil)
     (rawset st "yvals" nil) (rawset st "assign" nil)
@@ -3712,10 +3661,7 @@
         (ji-gen-run st body is-async (fn ()
           (if (rawget st "done")
               (ji-gen-wrap-res is-async ES-UNDEF #t)
-              (do (if (= (rawget st "pc") 0)
-                      (let ((he (ji-gen-step-hoist stmts 1 body-env)))
-                        (rawset st "env" (ji-init-block-fns stmts 1 he))
-                        (rawset st "pc" 1)))
+              (do (if (= (rawget st "pc") 0) (rawset st "pc" 1))
                   (if (rawget st "del")
                       (let ((dr (ji-gen-step-del st is-async ga)))
                         (if dr dr (if (rawget st "forof") (ji-gen-step-forof st body is-async) (ji-gen-step-loop st body is-async))))
@@ -3796,7 +3742,7 @@
 
 (define (ji-make-gen-fn name params body env is-async)
   (let ((base-proto (ji-gen-base-proto is-async)) (self-box (table))
-        (plan (if (ji-gen-can-step? body 1 #f) (ji-gen-plan body #f) nil))
+        (stepped (ji-gen-can-step? body 1 #f))
         (is-strict (ji-fn-strict? body env)) (fenv (ji-fn-env body env)))
     (let ((f (ji-set-fn-proto
                (ji-fn-finish
@@ -3812,8 +3758,9 @@
                            (ji-init-params params 1 args body-env)
                            (let ((fp (es-obj-get (rawget self-box "f") "prototype")))
                              (es-set-proto gen (if (es-object-or-fn? fp) fp base-proto)))
-                           (if plan
-                               (ji-gen-attach-step gen body plan body-env is-async)
+                           (if stepped
+                               (let ((scope (js-hoist-stmts body 1 body-env #t)))
+                                 (ji-gen-attach-step gen (ji-gen-plan body #f scope) is-async))
                                (ji-gen-attach-eager gen buf body body-env is-async)))))))
                  name params is-strict #f)
                (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
@@ -3824,13 +3771,14 @@
 (define (ji-async-gen-fn name params body env) (ji-make-gen-fn name params body env #t))
 
 (define (ji-make-arrow params body expr-body env is-async)
-  (let ((saved-g (if ES-R (rawget ES-R "global") nil)))
+  (let ((saved-g (if ES-R (rawget ES-R "global") nil))
+        (aenv (if (= expr-body 1) env (ji-fn-env body env))))
     (let ((f (es-fn-wrap-native
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
                                 (let ((plc (ji-param-lex params 1 nil)))
-                                  (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? env JI-STRICT) params (list JI-PARAMS plc env)))))
+                                  (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? aenv JI-STRICT) params (list JI-PARAMS plc aenv)))))
                                     (ji-init-params params 1 args env2)
                                     (if (= expr-body 1) (ji-expr body env2) (ic-body body env2)))))))))
                    (if is-async

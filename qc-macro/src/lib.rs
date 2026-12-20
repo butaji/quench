@@ -22,11 +22,11 @@ pub(crate) mod reader;
 
 // Shared expander tests use the runtime's module paths.
 #[cfg(test)]
-#[path = "../../src/qc/purity.rs"]
-pub(crate) mod purity;
+#[path = "../../src/qc/mutations.rs"]
+pub(crate) mod mutations;
 #[cfg(test)]
 mod qc {
-    pub(crate) use super::{purity, reader};
+    pub(crate) use super::{mutations, reader};
 }
 #[path = "../../src/hash.rs"]
 mod hash;

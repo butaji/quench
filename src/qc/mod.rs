@@ -13,6 +13,7 @@ pub mod mix;
 pub mod mixrt;
 pub mod image;
 pub mod library;
+mod mutations;
 pub mod native;
 pub mod par;
 pub mod point;
