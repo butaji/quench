@@ -131,9 +131,8 @@
   (let ((x (get q 2)))
     (if (and (= x QE-NIL) (not (quoted-str? q))) nil x)))
 ; A bare item's datum: the symbol nil is nil.
-(define (qe-datum t) (if (= t QE-NIL) nil t))
 (define (qe-literal t)
-  (qe-const (if (qe-quote? t) (qe-quoted-datum t) (qe-datum t))))
+  (qe-const (if (qe-quote? t) (qe-quoted-datum t) (if (= t QE-NIL) nil t))))
 ; `(at LINE e)`, unshadowed.
 (define (qe-at-form? e)
   (and (qe-head? e "at") (= (len e) 3) (qe-int? (get e 2)) (not (qe-bound? "at"))))
@@ -446,10 +445,10 @@
           ((not (= (qe-nargs x from) (get f QE-F-ARITY))) #f)
           ((qe-captured-from 0) #f)
           ((not (>= (qe-resolve head) QE-UPVAL)) #f)
-          (else (let ((m (qe-mark)) (first (qe-mark)) (i 0) (n (qe-nargs x from)))
+          (else (let ((m (qe-mark)) (i 0) (n (get f QE-F-ARITY)))
                   (qe-operands x from n #f #f)
                   (while (< i n)
-                    (qe-emit (op-code "Move") i (+ first i) 0 0)
+                    (qe-emit (op-code "Move") i (+ m i) 0 0)
                     (set! i (+ i 1)))
                   (qe-patch-to (qe-jump) 0)
                   (qe-restore m)
@@ -903,7 +902,7 @@
         (let ((alias (qe-alias-of name e)))
           (if alias
               (qe-push-local name alias #t)
-              (let ((r (if (and (>= dst 0) result (= result name)) dst (qe-temp))))
+              (let ((r (if (and result (= result name)) dst (qe-temp))))
                 (qe-bind name e r x 3)))))
       (set! i (+ i 1)))
     (qe-body-from x 3 dst)

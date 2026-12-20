@@ -145,6 +145,29 @@ fn second_projection_of_lua_interp_is_the_first() {
     assert_eq!(by(Projection::Second), by(Projection::First));
 }
 
+/// Specialization is pure with respect to its static Lua tree: projecting the same rooted chunk
+/// twice must leave the tree intact and produce byte-for-byte identical residuals. This catches
+/// accidental mutation in either the interpreter's annotations or cogen's compiler state.
+#[law]
+fn lua_projection_is_repeatable_and_preserves_chunk() {
+    let mut vm = lua_vm(b"1");
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, SAMPLE, "purity.lua").unwrap();
+        let chunk = r.push(vm, chunk);
+        let before = crate::qc::mix::text(vm, chunk);
+        let p1 = residual_of(vm, r, Projection::First, chunk).unwrap();
+        let first = text(vm, p1);
+        let after_p1 = text(vm, chunk);
+        let p2 = residual_of(vm, r, Projection::Second, chunk).unwrap();
+        let second = text(vm, p2);
+        assert_eq!(after_p1, before, "P1 changed the static Lua chunk");
+        assert_eq!(text(vm, chunk), before, "P2 changed the static Lua chunk");
+        assert_eq!(first, second, "P1/P2 residual mismatch");
+        let again = residual_of(vm, r, Projection::First, chunk).unwrap();
+        assert_eq!(text(vm, again), first, "repeated P1 changed its residual");
+    });
+}
+
 /// The corpus by the first projection, a report on request (QL_P1): the second projection makes
 /// the same residuals (`second_projection_of_lua_interp_is_the_first`) and runs the corpus.
 #[test]

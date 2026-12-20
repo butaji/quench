@@ -9,146 +9,9 @@ use super::project::{self, QC_INTERP as QC};
 use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, specialize};
 use crate::js;
 use crate::laws;
-use crate::block::{Atom, Blocks, Head, Kind, Ref};
-use crate::qc::reader::read_data;
+use super::typed::{Residues, try_residues};
 
 laws! {
-
-/// What the typed-residue count found in one residual: the residues, by the generic operation.
-#[derive(Debug, Default)]
-pub(crate) struct Residues {
-    pub total: usize,
-    pub by_op: std::collections::BTreeMap<String, usize>,
-}
-
-/// The generic operations of a residual: the universal value representation's dispatch. An
-/// operation in this list is a residue when every one of its operands has a statically known type.
-const GENERIC_OPS: &[&str] = &[
-    "+", "-", "*", "/", "//", "%", "^", "<", ">", "<=", ">=", "=", "!=", "..", "kind", "es-add", "es-sub", "es-mul",
-    "es-to-num", "es-to-str", "es-to-bool", "es-typeof", "jf-to-num", "jf-to-str", "jf-to-bool",
-];
-
-/// Operations whose result is a boolean whatever their operands: comparisons and `not`. (`kind`
-/// is not one: its result is a tag, but it is itself the dispatch on a value of unknown type.)
-const TYPED_RESULT_OPS: &[&str] = &["<", ">", "<=", ">=", "=", "!=", "not"];
-
-fn is_literal(b: &Blocks, r: Ref) -> bool {
-    matches!(b.atom(r), Atom::Str(_) | Atom::Int(_) | Atom::Float(_) | Atom::Bool(_) | Atom::Nil)
-}
-
-fn is_int_literal(b: &Blocks, r: Ref) -> bool {
-    matches!(b.atom(r), Atom::Int(_))
-}
-
-/// Whether a binding's type is statically known in the scope it is walked in: `known` names
-/// are literal-typed or typed-result bindings never assigned by `set!`.
-#[derive(Default)]
-struct Scope {
-    known: std::collections::HashSet<Ref>,
-    assigned: std::collections::HashSet<Ref>,
-}
-
-impl Scope {
-    /// The static type of `e`: a literal, a known binding, or a typed-result operation whose
-    /// operands make the result static (`+`, `-`, `*` need every operand known).
-    fn is_known(&self, b: &Blocks, e: Ref) -> bool {
-        if is_literal(b, e) {
-            return true;
-        }
-        if e.kind() == Kind::Sym {
-            return self.known.contains(&e) && !self.assigned.contains(&e);
-        }
-        let Some(items) = b.list(e) else { return false };
-        match items.first().and_then(|&r| b.sym(r)) {
-            Some("at" | "do") => items.last().is_some_and(|&x| self.is_known(b, x)),
-            Some(h) if TYPED_RESULT_OPS.contains(&h) => true,
-            Some("+" | "-" | "*") => items.len() > 1 && items[1..].iter().all(|&x| self.is_known(b, x)),
-            _ => false,
-        }
-    }
-
-    /// Walks `e` (under the bindings it has), counting the residues in it.
-    fn walk(&mut self, b: &Blocks, e: Ref, out: &mut Residues) {
-        let Some(items) = b.list(e) else { return };
-        let head = items.first().and_then(|&r| b.sym(r)).unwrap_or("");
-        match head {
-            "quote" => {}
-            "let" => {
-                let bindings = items.get(1).and_then(|&r| b.list(r)).unwrap_or(&[]);
-                let mut bound = Vec::new();
-                for &binding in bindings {
-                    if let Some(pair) = b.list(binding)
-                        && let [name, init] = pair
-                    {
-                        self.walk(b, *init, out);
-                        bound.push((*name, self.is_known(b, *init)));
-                    }
-                }
-                let saved = self.known.clone();
-                for (name, k) in bound {
-                    if k {
-                        self.known.insert(name);
-                    } else {
-                        self.known.remove(&name);
-                    }
-                }
-                items[2..].iter().for_each(|&x| self.walk(b, x, out));
-                self.known = saved;
-            }
-            "for" => {
-                let Some(spec) = items.get(1).and_then(|&r| b.list(r)) else { return };
-                spec.iter().skip(1).for_each(|&p| self.walk(b, p, out));
-                let (Some(&var), Some(&start)) = (spec.first(), spec.get(1)) else { return };
-                if var.kind() != Kind::Sym {
-                    return;
-                }
-                let step_is_int = spec.get(3).is_none_or(|&step| is_int_literal(b, step));
-                let saved = self.known.clone();
-                if is_int_literal(b, start) && step_is_int {
-                    self.known.insert(var);
-                } else {
-                    self.known.remove(&var);
-                }
-                items[2..].iter().for_each(|&x| self.walk(b, x, out));
-                self.known = saved;
-            }
-            "fn" | "define" => {
-                let saved = self.known.clone();
-                let params = items.get(1).and_then(|&sig| b.list(sig)).unwrap_or_default();
-                for &p in params.iter().skip(if head == "define" { 1 } else { 0 }) {
-                    if p.kind() == Kind::Sym {
-                        self.known.remove(&p);
-                    }
-                }
-                items.get(2..).unwrap_or_default().iter().for_each(|&x| self.walk(b, x, out));
-                self.known = saved;
-            }
-            _ => {
-                if GENERIC_OPS.contains(&head) && items.len() > 1 && items[1..].iter().all(|&x| self.is_known(b, x)) {
-                    out.total += 1;
-                    *out.by_op.entry(head.to_string()).or_default() += 1;
-                }
-                items.iter().for_each(|&x| self.walk(b, x, out));
-            }
-        }
-    }
-}
-
-/// Every symbol a `set!` in the residual assigns: such a binding's type is not static.
-fn assigned_names(b: &Blocks, e: Ref, out: &mut std::collections::HashSet<Ref>) {
-    if let Some(items) = b.list(e) {
-        if let [h, name, ..] = items
-            && b.sym(*h) == Some("set!")
-            && name.kind() == Kind::Sym
-        {
-            out.insert(*name);
-        }
-        if items.first().is_some_and(|&h| h == Ref::head(Head::Quote)) {
-            return;
-        }
-        items.iter().for_each(|&x| assigned_names(b, x, out));
-    }
-}
 
 /// The typed residues of a residual: each generic operation (`GENERIC_OPS`) whose operands all
 /// have a statically known type, that is, a literal, a binding of a literal or of a typed-result
@@ -156,18 +19,6 @@ fn assigned_names(b: &Blocks, e: Ref, out: &mut std::collections::HashSet<Ref>) 
 /// should be the typed operation the interpreter's facts give, not the universal one.
 pub(crate) fn residues(text: &str) -> Residues {
     try_residues(text).unwrap_or_else(|e| panic!("typed residue parse: {e}"))
-}
-
-fn try_residues(text: &str) -> Result<Residues, String> {
-    let mut blocks = Blocks::default();
-    let forms = read_data(&mut blocks, text.as_bytes())?;
-    let forms = blocks.list(forms).expect("reader returns a list of forms");
-    let mut assigned = std::collections::HashSet::new();
-    forms.iter().for_each(|&f| assigned_names(&blocks, f, &mut assigned));
-    let mut scope = Scope { known: Default::default(), assigned };
-    let mut out = Residues::default();
-    forms.iter().for_each(|&f| scope.walk(&blocks, f, &mut out));
-    Ok(out)
 }
 
 /// The JS interpreter's first projection on one program: its value, the instruction count of the
@@ -907,6 +758,15 @@ fn typed_residues() {
 #[cfg(test)]
 mod typed_residue_tests {
     use super::{residues, try_residues};
+
+    #[test]
+    fn residue_facts_follow_lexical_bindings_and_ignore_quoted_code() {
+        assert_eq!(residues("(let ((x 1)) (fn (x) (set! x 2)) (+ x 3))").total, 1);
+        assert_eq!(residues("(let ((x 1)) (+ x 3) (fn () (set! x 2)))").total, 0);
+        assert_eq!(residues("(let ((x 1)) '(set! x (+ 2 3)) (+ x 4))").total, 1);
+        assert_eq!(residues("(for (i start n step) (+ 1 2) (+ i 1))").total, 1);
+        assert_eq!(residues("(+ (int+ 1 2) (float/ 3 4))").total, 1);
+    }
 
     #[test]
     fn counts_generic_operations_on_statically_typed_operands() {

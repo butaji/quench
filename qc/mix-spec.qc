@@ -55,7 +55,6 @@
     (put! st "pending" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
-    (put! st "ints" (table))
     (put! st "fnd" 0)
     (put! st "wd" 0)
     (put! st "facts" (table))
@@ -148,8 +147,20 @@
         hit)
       (bound-by? binds c)))
 
+; A fresh list of constants has no observable effect if its binding
+; disappears. Inspect only literal arguments, since operands can call out.
+(define (discardable? c)
+  (or (constant? c)
+      (and (= (kind c) "table") (= (get c 1) "list")
+           (let ((i 2) (ok #t))
+             (while (and ok (<= i (len c)))
+               (set! ok (constant? (get c i)))
+               (set! i (+ i 1)))
+             ok))))
+
 (define (wrap-let binds body st)
-  (if (= (len binds) 0)
+  (if (or (= (len binds) 0)
+          (and (= (len binds) 1) (constant? body) (discardable? (get (get binds 1) 2))))
       body
       (if (applies-binds? binds body st)
           (let ((out (tuple0)) (k 1) (i 1))
@@ -358,28 +369,29 @@
 ; integers (int+ int- int*), and a division of numbers the float one (float/). Each gives the
 ; generic operation's value on those operands.
 (define INT-HEADS (tag-set '("int+" "int-" "int*")))
-(define (int-op-of f) (cond ((= f "+") "int+") ((= f "-") "int-") ((= f "*") "int*") (else #f)))
-
-; Whether residual code c is an integer: an integer literal, a variable known to hold one (a for
-; variable or a let of integer code, never assigned), or typed integer code.
-(define (int-code? c st)
+(define INT-VARIANTS (let ((t (table))) (put! t "+" "int+") (put! t "-" "int-") (put! t "*" "int*") t))
+; Numeric facts follow immutable lets and typed results. Generic arithmetic can change
+; representation, so only the typed heads establish a result kind.
+(define (numeric-kind c st)
   (let ((k (kind c)))
-    (cond ((= k "int") #t)
-          ((= k "string") (and (get (get st "ints") c) (not (get (get st "mut") c))))
-          ((= k "table") (get INT-HEADS (get c 1)))
+    (cond ((number-kind? k) k)
+          ((= k "string") (let ((fact (get (get st "facts") c))) (and (number-kind? fact) fact)))
+          ((= k "table") (cond ((get INT-HEADS (get c 1)) "int")
+                               ((= (get c 1) "float/") "float")
+                               (else #f)))
           (else #f))))
 
-(define (num-code? c st) (or (= (kind c) "float") (int-code? c st)))
+(define (int-code? c st) (= (numeric-kind c st) "int"))
 
 (define (typed-prim op args st)
-  (cond ((and (= (len args) 2) (int-op-of op) (int-code? (get args 1) st) (int-code? (get args 2) st))
-         (lead (int-op-of op) args))
-        ((and (= op "/") (= (len args) 2) (num-code? (get args 1) st) (num-code? (get args 2) st))
+  (cond ((and (= (len args) 2) (get INT-VARIANTS op) (int-code? (get args 1) st) (int-code? (get args 2) st))
+         (lead (get INT-VARIANTS op) args))
+        ((and (= op "/") (= (len args) 2) (numeric-kind (get args 1) st) (numeric-kind (get args 2) st))
          (lead "float/" args))
         ((and (= op "es-binop") (= (len args) 3) (constant? (get args 1))
-              (get NUM-OPS (const-value (get args 1))) (num-code? (get args 2) st) (num-code? (get args 3) st))
+              (get NUM-OPS (const-value (get args 1))) (numeric-kind (get args 2) st) (numeric-kind (get args 3) st))
          (lead (numeric-head (const-value (get args 1)) (get args 2) (get args 3) st) (rest-of args)))
-        ((and (= op "es-to-numeric") (= (len args) 1) (num-code? (get args 1) st))
+        ((and (= op "es-to-numeric") (= (len args) 1) (numeric-kind (get args 1) st))
          (get args 1))
         ((and (= op "es-update-val") (= (len args) 2) (constant? (get args 1)) (int-code? (get args 2) st))
          (let ((u (const-value (get args 1))))
@@ -387,7 +399,7 @@
                  ((= u "--") (code2 "int-" (get args 2) 1))
                  (else (lead op args)))))
         ((and (= op "es-assign-op") (= (len args) 3) (constant? (get args 1))
-              (get ASSIGN-BASE (const-value (get args 1))) (num-code? (get args 2) st) (num-code? (get args 3) st))
+              (get ASSIGN-BASE (const-value (get args 1))) (numeric-kind (get args 2) st) (numeric-kind (get args 3) st))
          (let ((b (get ASSIGN-BASE (const-value (get args 1)))))
            (code2 (numeric-head b (get args 2) (get args 3) st) (get args 2) (get args 3))))
         (else (lead op args))))
@@ -405,8 +417,6 @@
                   (put! t "<" "<") (put! t "<=" "<=") (put! t ">" ">") (put! t ">=" ">=")
                   (put! t "===" "=") (put! t "==" "=")
                   t))
-(define INT-VARIANTS (let ((t (table))) (put! t "+" "int+") (put! t "-" "int-") (put! t "*" "int*") t))
-
 (define (numeric-head sym a b st)
   (let ((iv (get INT-VARIANTS sym)))
     (if (and iv (int-code? a st) (int-code? b st)) iv (get NUM-OPS sym))))
@@ -433,14 +443,22 @@
         ((= t "THROW") (sd-throw e env st))
         (else (sd-values e t env st))))
 
+; A let or unfolded argument retains its numeric kind for the binding’s lifetime.
+(define (fresh-binding st assigned c)
+  (let ((v (fresh st assigned)))
+    (if (not assigned)
+        (let ((k (numeric-kind c st))) (if k (put! (get st "facts") v k))))
+    v))
+
 ; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
     (if (and (get e 6) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
-        (let ((v (fresh st (get e 5))))
-          (if (and (not (get e 5)) (int-code? c st)) (put! (get st "ints") v #t))
-          (code2 "let" (code0 (code v c)) (sx (get e 4) (assoc env (get e 2) v) st))))))
+        (let ((v (fresh-binding st (get e 5) c)))
+          (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
+            (if (and (constant? body) (discardable? c)) body
+                (code2 "let" (code0 (code v c)) body)))))))
 
 ; A static part runs for its effect; a dynamic part is residual, a nested do's parts and a static
 ; test's branch its own, and a constant left out where its value is unused. The environment after
@@ -507,7 +525,7 @@
 ; ("FOR" slot start limit step body): the loop variable a fresh residual variable.
 (define (sd-for e env st)
   (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st))))
-    (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "ints") (get h 1) #t))
+    (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "facts") (get h 1) "int"))
     (code2 "for" h (sx (get e 6) (assoc env (get e 2) (get h 1)) (loop-context st)))))
 
 ; ---- calls ----
@@ -542,7 +560,7 @@
         (let ((c (sx a env st)))
           (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
-              (let ((v (fresh st (get (get f F-ASSIGNED) i))))
+              (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))
                 (put! env2 slot v))))
         (put! env2 slot (sv a env st)))))

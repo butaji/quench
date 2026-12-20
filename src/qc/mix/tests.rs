@@ -9,10 +9,10 @@ laws! {
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
 /// and the residual entry function.
 pub(super) fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
-    let residual = project::specialize(vm, src, entry, division, svals, "t").unwrap_or_else(|e| panic!("{e}"));
+    let residual = project::specialize(vm, src, entry, division, svals, "t").unwrap_or_else(|e| panic!("specializing {entry}: {e}"));
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+    let proto = compile_projected(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
     vm.root_forever(f);
     (shown_text, f)
@@ -77,6 +77,12 @@ pub(super) const QC_PROGRAMS: &[(&str, &str)] = &[
     ("(define (pick x) (cond ((< x 0) 'neg) ((= x 0) 'zero) (else 'pos))) (.. (pick -1) (pick 0) (pick 3))", "negzeropos"),
     ("(or nil #f 7)", "7"),
     ("(define (loop n acc) (if (= n 0) acc (loop (- n 1) (+ acc 2)))) (loop 1000 0)", "2000"),
+    ("(define (sum-for n) (let ((s 0)) (for (i 1 n) (set! s (+ s i))) s)) (sum-for 10)", "55"),
+    ("(define (typed n) (let ((s 0)) (for (i 1 n) (set! s (int+ (int* i 2) 1))) s)) (typed 3)", "7"),
+    ("(define (stop n) (let ((s 0)) (while (< s n) (set! s (+ s 1)) (if (= s 3) (break))) s)) (stop 10)", "3"),
+    ("(define (many a ...) (return* a (get-va 0) (va-from 1))) (many 1 2 3 4)", "1"),
+    ("(letrec* ((even (fn (n) (if (= n 0) #t (odd (- n 1))))) (odd (fn (n) (if (= n 0) #f (even (- n 1)))))) (even 20))", "true"),
+    ("(define (pair x) (return x (+ x 1))) (let-values ((a b) (pair 3)) (+ a b))", "7"),
 ];
 
 fn annotate(vm: &mut Vm, src: &str, entry: &str, division: &[bool]) -> Value {
@@ -90,7 +96,7 @@ pub(super) fn generate(vm: &mut Vm, f: Value, sval: Value, prefix: &str) -> Valu
 /// Residual program data compiled and run: the entry function it returns.
 pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
     let text = text(vm, residual);
-    let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let proto = compile_projected(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{text}"));
     let f = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{text}"))[0];
     vm.root_forever(f);
     f
@@ -222,7 +228,7 @@ fn a_guard_is_proved_once_per_region() {
     let (text, f) = specialize(&mut vm, qc, src, "f", &[true], &[]);
     assert_eq!(text.matches("(kind %1)").count(), 1, "{text}");
     let t = entry_of(&text);
-    assert_eq!(text, format!("(define ({t} %1) (if (= (kind %1) \"int\") (+ %1 %1) 2))\n{t}\n"));
+    assert_eq!(text, format!("(define ({t} %1) (if (= (kind %1) \"int\") (int+ %1 %1) 2))\n{t}\n"));
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "10");
     let s = vm.string(b"s");
     assert_eq!(run(&mut vm, f, &[s]), "2");
@@ -249,6 +255,44 @@ fn generated_compiler_size_is_proportional_to_its_interpreter() {
         let src = sources(interp.source).unwrap().len();
         let made = project::compiler(interp).unwrap().blocks.len();
         assert!(made <= SIZE_RATIO * src, "cogen({}) is {made} bytes, over {SIZE_RATIO} x {src}", interp.name);
+    }
+}
+
+/// Raised copies disappear without moving reads across a write or changing quoted data.
+#[law]
+fn raised_copies_respect_writes_and_literals() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (body, expected) in [
+        (r#"(let ((%2 %1)) (.. "%2" %2))"#, "%25"),
+        ("(let ((%2 %1)) (do (set! %1 9) %2))", "5"),
+        ("(let ((%2 %1)) (do (set! %2 9) %1))", "5"),
+        ("(let ((%2 %1)) (do ((fn () (set! %1 9))) %2))", "5"),
+        ("(let ((%2 #f)) (if %2 1 2))", "2"),
+    ] {
+        let src = format!("(define (entry %1) {body}) entry");
+        let forms = data(&mut vm, &src).unwrap();
+        let residual = pinned(&mut vm, |vm, r| project::raised(vm, r, forms));
+        let code = text(&mut vm, residual);
+        if !body.contains("set!") {
+            assert!(!code.contains("(let "), "{code}");
+        }
+        let f = load_residual(&mut vm, qc, residual);
+        assert_eq!(run(&mut vm, f, &[Value::int(5)]), expected, "{code}");
+    }
+}
+
+/// A float division stays typed through an immutable let, allowing a following division to
+/// specialize too. Nested division carries the same fact directly in residual code.
+#[law]
+fn division_results_propagate_numeric_facts() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for expr in ["(/ (/ i 2) 3)", "(let ((q (/ i 2))) (/ q 3))"] {
+        let src = format!("(define (nested n) (let ((s 0)) (for (i 1 n) (set! s {expr})) s))");
+        let (text, f) = specialize(&mut vm, qc, &src, "nested", &[true], &[]);
+        assert_eq!(text.matches("(float/").count(), 2, "{text}");
+        assert_eq!(super::jones::residues(&text).total, 0, "{text}");
+        let result = vm.call(f, &[Value::int(12)]).unwrap()[0];
+        assert_eq!(result.as_float(), 2.0, "{text}");
     }
 }
 }

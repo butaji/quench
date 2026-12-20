@@ -9,6 +9,8 @@ use crate::vm::Vm;
 
 
 const PROGRAMS: &[(&str, &str)] = &[
+    // The first integer above the signed 48-bit payload needs a heap box.
+    ("(define (wide x y) (and (= (int+ x y) (+ x y)) (= (int- x y) (- x y)) (= (int* y x) (* y x)))) (wide 140737488355328 1)", "true"),
     ("(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 20)", "6765"),
     ("(define (counter) (let ((n 0)) (fn () (set! n (+ n 1)) n))) (let ((c (counter))) (c) (c) (c))", "3"),
     ("(let ((i 0) (s 0)) (while (< i 100) (set! s (+ s i)) (set! i (+ i 1))) s)", "4950"),

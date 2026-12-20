@@ -41,15 +41,17 @@
 ; The closure of a function with parameters ps[i..] and body `body`: each parameter a cell, the
 ; environment extended in order (fn-cells: mix-resolve.qc).
 (define (ic-fn ps i body env)
-  (fn-cells (ic-params ps i env) #f (fn (cs) (ic-body body (ic-bind (ic-params ps i env) cs 1 env)))))
+  (let ((params (ic-params ps i env)))
+    (fn-cells params #f (fn (cs) (ic-body body (ic-bind params cs 1 env))))))
 
 ; A vararg function: as ic-fn, and its varargs bound to "..." in the environment, one value that
 ; specialization makes the function's own (...).
 (define (ic-fn-va ps i body env)
-  (fn-cells (ic-params ps i env) #t
-    (fn (cs ...)
-      (let ((va (call* va-pack (...))))
-        (ic-body body (ic-extend (ic-bind (ic-params ps i env) cs 1 env) "..." va))))))
+  (let ((params (ic-params ps i env)))
+    (fn-cells params #t
+      (fn (cs ...)
+        (let ((va (call* va-pack (...))))
+          (ic-body body (ic-extend (ic-bind params cs 1 env) "..." va)))))))
 
 ; The fixed parameters ps[i..] (a trailing "..." is QuenchCode's vararg mark) as the static list
 ; (name mut rest).
@@ -61,9 +63,6 @@
 ; env extended by each parameter of `params` bound to its cell cs[j..], in order.
 (define (ic-bind params cs j env)
   (if (not params) env (ic-bind (get params 3) cs (+ j 1) (ic-extend env (get params 1) (get cs j)))))
-
-; Argument i of a call whose arguments are es[first..].
-(define (ic-arg es first i env) (ic-ev (get es (+ first (- i 1))) env))
 
 ; The values of the arguments es[i..], one each, in order: a chain mix folds into the direct call
 ; of them (mix-prelude.qc).
@@ -82,6 +81,7 @@
 
 (define (ic-prim2 op a b)
   (cond ((= op "+") (+ a b)) ((= op "-") (- a b)) ((= op "*") (* a b)) ((= op "/") (/ a b))
+        ((= op "int+") (int+ a b)) ((= op "int-") (int- a b)) ((= op "int*") (int* a b)) ((= op "float/") (float/ a b))
         ((= op "//") (// a b)) ((= op "%") (% a b)) ((= op "^") (^ a b)) ((= op "&") (& a b))
         ((= op "|") (| a b)) ((= op "~") (~ a b)) ((= op "<<") (<< a b)) ((= op ">>") (>> a b))
         ((= op "=") (= a b)) ((= op "<") (< a b)) ((= op "<=") (<= a b)) ((= op ">") (> a b))

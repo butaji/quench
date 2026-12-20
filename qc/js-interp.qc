@@ -12,7 +12,7 @@
     "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" "ji-hoist-bind-stmt" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" "ji-switch-find" "ji-switch-run"
-    "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
+    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     "ji-fn" "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-mark-consts"
@@ -896,7 +896,19 @@
           (let ((env0 (if (ji-has-use-strict? stmts 1)
                           (list JI-STRICT #t base-env)
                           base-env)))
-            (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) nil #f))))))
+            (if (ji-expressions? stmts 1)
+                (ji-expressions stmts 1 env0)
+                (ji-hoist stmts 1 (ji-hoist-lex stmts 1 env0) nil #f)))))))
+
+; An expression-only script introduces no bindings, disposal scope or
+; statement escapes. Its completion is the final expression's value.
+(define (ji-expressions? stmts i)
+  (and (<= i (len stmts)) (= (get (get stmts i) 1) "ExprStmt")
+       (or (= i (len stmts)) (ji-expressions? stmts (+ i 1)))))
+
+(define (ji-expressions stmts i env)
+  (let ((v (ji-expr (get (get stmts i) 2) env)))
+    (if (= i (len stmts)) v (ji-expressions stmts (+ i 1) env))))
 
 (define (ji-run-in script cur-path)
   (let ((stmts (get script 2)))
