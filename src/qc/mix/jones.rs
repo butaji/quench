@@ -551,6 +551,11 @@ fn js_object_environment_lookup() {
 #[law]
 fn js_with_scope_order() {
     check_js_projections(&[
+        ("let x=1,r,n=0;with({x:7,get [Symbol.unscopables](){return {x:++n===1};}}){r=x+':'+x;}r;", "1:7"),
+        ("let o={x:4,f(){return this.x;}},g;with(o){g=()=>f();}o.x=8;g();", "8"),
+        ("let x=2,g,o={x:4};with(o){g=()=>x;}let a=g();delete o.x;a+':'+g();", "4:2"),
+        // Both HasBinding and GetBindingValue call HasProperty on a with object.
+        ("let n=0,r;with(new Proxy({x:4},{has(t,k){if(k==='x')n++;return k in t;}})){r=x;}n;", "2"),
         ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),
         ("let x=2,o={};with(o){x+=(o.x=5);} x+':'+o.x;", "7:5"),
         ("let r; with({'%js-evars':true,x:4,f(){return this.x;}}){r=f();} r;", "4"),
@@ -819,6 +824,11 @@ fn js_named_and_ordinary_jump_targets() {
 #[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let r;try{throw {a:3,b:4};}catch({a,b}){r=a*10+b;}r;", "34"),
+        ("let r;for(let a=1,[b,c]=[a+1,3];a<2;a++){r=a*100+b*10+c;}r;", "123"),
+        ("function* g(){for(const x of [3]){try{throw x;}catch(y){yield y+1;}}}g().next().value;", "4"),
+        ("let r=0;for(let [a,b] of [[2,3],[4,5]]){r+=a*b;}r;", "26"),
+        ("let r;for(const x in {foo:4})r=x;r;", "foo"),
         ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
         ("let f=[],u=[]; for(let i=0,init=()=>i;i<2;u.push(()=>i),i++){f.push(()=>i);f.push(init);} f.map(g=>g()).join(',')+':'+u.map(g=>g()).join(',');", "0,0,1,0:1,2"),
         ("let f=[]; outer: for(let i=0;i<3;i++){for(let j=0;j<2;j++){if(j) continue outer; f.push(()=>i);}} f.map(g=>g()).join(',');", "0,1,2"),

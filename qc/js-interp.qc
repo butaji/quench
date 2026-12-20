@@ -16,7 +16,7 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
+    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) ("ji-init-pat" 1) "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
@@ -204,14 +204,20 @@
 
 ; Only sloppy code creates with/eval object scopes. A strict closure
 ; inside one crosses its strict marker before reaching the object.
+; Inspect a receiver only at an object scope. The with cell holds the
+; original object, while HasBinding must run again on every reference.
 (define (ji-resolve-from env name strict)
   (if env
-      (let ((key (get env 1)) (obj (get env 2)))
-        (cond ((= key name) env)
-              ((and (= key JI-EVARS) (not (= (rawget obj name) nil)))
-               (list key obj strict))
-              ((and (= key JI-WITH) (ji-with-binding? obj name)) (list key obj strict))
-              (else (ji-resolve-from (get env 3) name (or strict (= key JI-STRICT))))))
+      (let ((key (get env 1)))
+        (let ((ref
+                (cond ((= key name) env)
+                      ((or (= key JI-WITH) (= key JI-EVARS))
+                       (let ((binding (get env 2)) (with-object (= key JI-WITH)))
+                         (let ((obj (if with-object (cell-get binding) binding)))
+                           (if (if with-object (ji-with-binding? obj name) (not (= (rawget obj name) nil)))
+                               (list key obj strict) nil))))
+                      (else nil))))
+          (if ref ref (ji-resolve-from (get env 3) name (or strict (= key JI-STRICT))))))
       nil))
 
 ; Eval declarations belong to this activation, regardless of intervening
@@ -1777,7 +1783,7 @@
         ((= tag "Throw") (fail (es-err-wrap (ji-expr (get s 2) env))))
         ((= tag "Try") (ji-try s env ret brk cont))
         ((= tag "With")
-         (let ((obj (es-to-object (ji-expr (get s 2) env))))
+         (let ((obj (cell (es-to-object (ji-expr (get s 2) env)) JI-WITH #f)))
            (ji-last-reset)
            (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH obj env) ret brk cont nil))))
              (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
@@ -1834,7 +1840,8 @@
   (let ((is-let (= vkind "let"))
         (layout (ji-lex-names-decls decls 1 nil (not is-let)))
         (env (ji-bind-layout layout outer #t)))
-    (ji-init-lex-decls decls 1 env vkind #f)
+    ; The layout prepends names, so the final declarator is at the head.
+    (ji-init-lex-decls decls 1 env vkind "head")
     (if is-let
         (ji-for-loop s outer ret layout (ji-for-clone-env layout env nil) cbox)
         (ji-for-loop s env ret nil nil cbox))))
@@ -1973,7 +1980,7 @@
             (ji-assign-pat pat val env)
             (do (if (or (= vkind "using") (= vkind "await using"))
                     (ji-register-dispose env val (= vkind "await using")))
-                (ji-init-pat pat val env #f))))
+                (ji-init-pat pat val env "head"))))
       (ji-assign-target left val env)))
 
 ; All switch clauses share one lexical environment.
@@ -2000,7 +2007,8 @@
             (if (or (= vkind "using") (= vkind "await using"))
                 (ji-register-dispose env val (= vkind "await using")))
             (if (and init (= (kind pat) "string")) (ji-set-fn-name val init pat))
-            (if (= scope "script") (ji-init-pat pat val env #t) (ji-init-pat pat val env #f))
+            (ji-init-pat pat val env
+              (if (and (= scope "head") (not (= j (len decls)))) #f scope))
             (ji-init-lex-decls decls (+ j 1) env vkind scope))))))
 
 (define (ji-switch-init-fns cases i env)
@@ -2087,7 +2095,7 @@
         (if (and catch-body (not ok) (not (ji-is-control-unwind? res)))
             (let-values ((cok cres) (pcall (fn ()
               (let ((cenv (ji-tdz-pat param env (= (kind param) "table"))))
-                (if param (ji-init-pat param (es-normalize-err res) cenv #f))
+                (if param (ji-init-pat param (es-normalize-err res) cenv "head"))
                 (ji-stmts catch-body 1 cenv ret brk cont ES-UNDEF #f)))))
               (ji-try-complete finish cok cres))
             (ji-try-complete finish ok res))))))
@@ -2119,21 +2127,25 @@
                 (rawset nd "enumerable" #f) (rawset nd "configurable" #t)
                 (rawset descs "name" nd) (rawset v "name" name)))))))
 
-(define (ji-init-pat pat val env script)
-  (cond ((not pat) nil)
-        ((= (kind pat) "string")
-         (if script (es-global-lex-init pat val)
-             (ji-set-if! (ji-lookup-local env pat) val)))
-        ((= (get pat 1) "DefaultPat")
-         (let ((v (if (es-undef? val) (ji-expr (get pat 3) env) val)))
-           (if (and (es-undef? val) (= (kind (get pat 2)) "string"))
-               (ji-set-fn-name v (get pat 3) (get pat 2)))
-           (ji-init-pat (get pat 2) v env script)))
-        ((= (get pat 1) "ArrPat") (ji-init-arr-iter (get pat 2) 1 (get pat 3) (ji-iter-open val #f) env script))
-        ((= (get pat 1) "ObjPat")
-         (if (es-nullish? val) (es-throw-type-error "Cannot destructure null or undefined")
-             (ji-init-obj-pat (get pat 2) 1 (get pat 3) val env nil script)))
-        (else nil)))
+; Only a single identifier can consume the head binding directly. Nested
+; patterns can bind multiple names, so only script scope propagates.
+(define (ji-init-pat pat val env mode)
+  (let ((script (if (= mode "script") "script" #f)))
+    (cond ((not pat) nil)
+          ((= (kind pat) "string")
+           (cond (script (es-global-lex-init pat val))
+                 ((= mode "head") (ji-set-if! (get env 2) val))
+                 (else (ji-set-if! (ji-lookup-local env pat) val))))
+          ((= (get pat 1) "DefaultPat")
+           (let ((v (if (es-undef? val) (ji-expr (get pat 3) env) val)))
+             (if (and (es-undef? val) (= (kind (get pat 2)) "string"))
+                 (ji-set-fn-name v (get pat 3) (get pat 2)))
+             (ji-init-pat (get pat 2) v env script)))
+          ((= (get pat 1) "ArrPat") (ji-init-arr-iter (get pat 2) 1 (get pat 3) (ji-iter-open val #f) env script))
+          ((= (get pat 1) "ObjPat")
+           (if (es-nullish? val) (es-throw-type-error "Cannot destructure null or undefined")
+               (ji-init-obj-pat (get pat 2) 1 (get pat 3) val env nil script)))
+          (else nil))))
 
 (define (ji-iter-open val is-async)
   (if (es-nullish? val)
@@ -3369,7 +3381,7 @@
         (rawset tf "cb"
           (fn (err)
             (let ((scope (ji-tdz-pat pat env (= (kind pat) "table"))))
-              (if pat (ji-init-pat pat (es-normalize-err err) scope #f))
+              (if pat (ji-init-pat pat (es-normalize-err err) scope "head"))
               (ji-gen-plan (get s 4) in-loop scope)))))
     (if fin (rawset tf "fb" (ji-gen-plan fin in-loop env)))
     (rawset owner "tstack" tf)))
