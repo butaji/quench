@@ -714,16 +714,17 @@
   (at-from (list (cond ((not (st? (get e 2))) dyn-tag) ((st? e) static-tag) (else mixed-tag))) e 2 fi))
 
 (define (slot-flags fi slots key)
-  (let ((out (table)) (i 1))
-    (while (<= i (len slots))
-      (push out (if (get (get fi key) (get slots i)) #t #f))
-      (set! i (+ i 1)))
-    out))
+  (slot-flags-from (get fi key) slots 1 (list)))
+
+(define (slot-flags-from facts slots i flags)
+  (if (> i (len slots)) flags
+      (slot-flags-from facts slots (+ i 1)
+                       (conj flags (if (get facts (get slots i)) #t #f)))))
 
 (define (at-let e fi)
   (let ((slot (get e 2)) (assigned (if (get (get fi "assigned") (get e 2)) #t #f)))
     (if (dyn? fi slot)
-        (list "LETD" slot (annot (get e 3) fi) (annot (get e 4) fi) assigned (not assigned))
+        (list "LETD" slot (annot (get e 3) fi) (annot (get e 4) fi) assigned)
         (list (if (st? e) "LET" "LETS") slot (annot (get e 3) fi) (annot (get e 4) fi)))))
 
 ; The memoized variants, by division key (f@SD..): one memoized variant is residual, not every
@@ -785,19 +786,14 @@
     "gget" (fn (e fi) (list "GGET" (annot (get e 2) fi)))
     "gset" (fn (e fi) (list "GSET" (annot (get e 2) fi) (annot (get e 3) fi))))))
 
+(define (parameter-slots n i slots)
+  (if (> i n) slots (parameter-slots n (+ i 1) (conj slots i))))
+
 ; The two-level function record of fi (mix-spec.qc's F- fields); its body is annotated later.
 (define (fn-record fi)
-  (let ((slots (table)) (i 1))
-    (while (<= i (get fi "nparams"))
-      (push slots i)
-      (set! i (+ i 1)))
-    (list (get fi "name") slots (slot-flags fi slots "bt") nil (slot-flags fi slots "assigned")
-          (let ((subst (slot-flags fi slots "assigned")) (j 1))
-            (while (<= j (len subst))
-              (put! subst j (not (get subst j)))
-              (set! j (+ j 1)))
-            subst)
-          (get fi "pure"))))
+  (let ((slots (parameter-slots (get fi "nparams") 1 (list))))
+    (list (get fi "name") slots (slot-flags fi slots "bt") nil
+          (slot-flags fi slots "assigned") (get fi "pure"))))
 
 ; ---- purity: a function whose body, and every function it calls, writes nothing ----
 

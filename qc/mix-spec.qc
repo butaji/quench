@@ -12,9 +12,9 @@
 ; nodes after it read (sv-env), so no callee writes its caller's environment.
 ;
 ; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
-; assigned flags (its residual variable is set!), per-parameter substitution flags (a residual
-; atom may stand for it), and whether its body writes nothing (so even a variable some set!
-; writes may stand for a parameter, read late as QuenchCode reads an operand).
+; assigned flags and whether its body writes nothing. Only an unassigned binding can
+; be replaced by its argument. In a pure body even a mutable variable can stand for
+; such a parameter because the body cannot change it before the read.
 ;
 ; Residual variables are "%n"; residual functions "prefix%n". Neither can be a Lua or a
 ; subject-program name.
@@ -24,8 +24,7 @@
 (define F-DYN 3)
 (define F-BODY 4)
 (define F-ASSIGNED 5)
-(define F-SUBST 6)
-(define F-PURE 7)
+(define F-PURE 6)
 
 (define (tag-set names) (tags-from names 1 (table)))
 (define (tags-from names i tags)
@@ -333,19 +332,22 @@
   (cond ((= t "UNF") (sd-unfold e env st))
         ((= t "MEMO") (sd-memo e env st))
         ((= t "PD") (fold (get e 2) (sx-list e 3 env st) st))
-        ((= t "DCALL") (typed-call (head (sx (get e 2) env st)) (sx-list e 3 env st)))
+        ((= t "DCALL") (typed-call (head (sx (get e 2) env st)) (sx-list e 3 env st) st))
         ((= t "FN") (sd-fn e env st))
         ((= t "FNC") (sd-fnc e env st))
         ((= t "GGET") (sd-gget e env st))
         ((= t "GSET") (code2 "set!" (sv (get e 2) env st) (sx (get e 3) env st)))
         (else (sd-logic e t env st))))
 
-; A call of a generic function whose argument has a static kind is its typed function: a JS
-; conversion of a number constant to a string is the number's own (the string dispatch is then
-; never taken).
-(define (typed-call f args)
-  (if (and (= f "es-to-str") (= (len args) 1) (or (= (kind (get args 1)) "int") (= (kind (get args 1)) "float")))
-      (lead "es-num-to-str" args)
+; Preserve the JS number formatter. Strings are already converted and
+; boolean literals have fixed spellings. Other values may invoke guest code.
+(define (typed-call f args st)
+  (if (and (= f "es-to-str") (= (len args) 1))
+      (let ((arg (get args 1)))
+        (cond ((numeric-kind arg st) (lead "es-num-to-str" args))
+              ((and (constant? arg) (= (kind (const-value arg)) "string")) arg)
+              ((= (kind arg) "boolean") (code1 "quote" (if arg "true" "false")))
+              (else (lead f args))))
       (lead f args)))
 
 ; A primitive over residual operands of known kinds is its typed operation: integer arithmetic on
@@ -428,10 +430,10 @@
         (let ((k (numeric-kind c st))) (if k (put! (get st "facts") v k))))
     v))
 
-; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
+; ("LETD" slot init body assigned): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
-    (if (and (get e 6) (atom? c #f st))
+    (if (and (not (get e 5)) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh-binding st (get e 5) c)))
           (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
@@ -536,7 +538,7 @@
   (let ((slot (get (get f F-SLOTS) i)))
     (if (get (get f F-DYN) i)
         (let ((c (sx a env st)))
-          (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
+          (if (and (not (get (get f F-ASSIGNED) i)) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
               (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))

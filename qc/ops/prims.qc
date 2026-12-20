@@ -2,7 +2,7 @@
 ;   (defprim NAME KIND RUST-FUNCTION COST [BODY])
 ; RUST-FUNCTION is a function of src/vm/prim (or a Vm runtime method) as the ops module names it;
 ; a row with a BODY writes it as (PATH PARAM-TYPE... RET-TYPE), the signature its Rust function is
-; printed with from the body (qc-macro/src/defop/prim.rs, the types in its vocabulary);
+; printed with from the body (qc/rust-prims.qc, the types in its vocabulary);
 ; COST is its fast path's Ir on x86-64, the number a composition's cost is summed from: measured
 ; (callgrind, per execution over AWFY) as the Ir of an op built on it less the Move op's operand
 ; decode, store and dispatch (7 Ir), or read off the printed handler for prims no hot op isolates.

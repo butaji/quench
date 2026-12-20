@@ -15,6 +15,7 @@
 (define ES-TAG-KEY (table))
 (define ES-PROTO-KEY (table))
 (define ES-FN-CODE (table))
+(define ES-EVAL-KEY (table))
 (define ES-DESCS-KEY (table))
 (define ES-KEYS-KEY (table))
 (define ES-KEYS-SEQ (table))
@@ -1464,11 +1465,12 @@
                                   (rawset o pk dv)
                                   (record "value" dv "writable" w "enumerable" e "configurable" c)))))
                     (es-track-key o pk) (rawset descs pk nd) o))
-                (let ((arr-len-val (if (and (es-arr? o) (= pk "length") has-val) (es-arr-check-len v) nil))
-                      (cur-cfg (not (= (rawget cur "configurable") #f)))
-                      (cur-enu (not (= (rawget cur "enumerable") #f)))
-                      (cur-acc (es-desc-is-accessor? cur))
-                      (nz (fn (x) (if (es-nil? x) ES-UNDEF x))))
+                (let ((arr-len-val (if (and (es-arr? o) (= pk "length") has-val) (es-arr-check-len v) nil)))
+                  (let ((cur (let ((c2 (rawget descs pk))) (if (es-nil? c2) cur c2)))
+                        (cur-cfg (not (= (rawget (let ((c2 (rawget descs pk))) (if (es-nil? c2) cur c2)) "configurable") #f)))
+                        (cur-enu (not (= (rawget (let ((c2 (rawget descs pk))) (if (es-nil? c2) cur c2)) "enumerable") #f)))
+                        (cur-acc (es-desc-is-accessor? (let ((c2 (rawget descs pk))) (if (es-nil? c2) cur c2))))
+                        (nz (fn (x) (if (es-nil? x) ES-UNDEF x))))
                   (unless cur-cfg
                     (when (and has-cfg c) (es-throw-type-error "Cannot redefine property: configurable"))
                     (when (and has-enu (not (= e cur-enu))) (es-throw-type-error "Cannot redefine property: enumerable"))
@@ -1508,7 +1510,7 @@
                           (if is-acc-desc (rawset rev pk nil)
                               (do (when has-val (let ((sync (rawget ES-R "args-sync"))) (when (es-fn? sync) (sync mc v))))
                                   (when (and has-wri (not w)) (rawset rev pk nil))))))))
-                  o)))))))))))))))))))
+                  o))))))))))))))))))))
 
 (define (es-def-legacy-acc this p fn-val kind)
   (let ((o (es-to-object this)))
@@ -1620,7 +1622,14 @@
 
 (define (es-fn-realm-of o)
   (js-tick)
-  (cond ((es-proxy? o) (es-fn-realm-of (rawget o ES-PROXY-TARGET))) ((es-js-fn? o) (rawget o ES-FN-REALM)) (else nil)))
+  (cond ((es-proxy? o)
+         (when (rawequal (rawget o ES-PROXY-REVOKED) #t)
+           (es-throw-type-error "Cannot perform 'GetFunctionRealm' on a proxy that has been revoked"))
+         (es-fn-realm-of (rawget o ES-PROXY-TARGET)))
+        ((and (es-js-fn? o) (not (es-nil? (rawget o ES-BOUND-TARGET))))
+         (es-fn-realm-of (rawget o ES-BOUND-TARGET)))
+        ((es-js-fn? o) (rawget o ES-FN-REALM))
+        (else nil)))
 
 (define (es-realm-fallback-proto nt ctor fallback)
   (let ((fr (es-fn-realm-of nt)))
@@ -1644,7 +1653,7 @@
               (if (es-nil? x) (rawget ES-R "new-target") x))))
     (let ((nt-proto (if (es-fn? nt)
                         (let ((p (es-obj-get nt "prototype")))
-                          (if (es-object-or-fn? p) p (es-realm-fallback-proto nt obj fallback)))
+                          (if (es-object-or-fn? p) p (es-realm-fallback-proto nt nil fallback)))
                         fallback)))
       (rawset obj ES-PROTO-KEY nt-proto)
       obj)))
@@ -2196,16 +2205,19 @@
     ; ---- Object constructor ----
     (let ((ObjectCtor (es-def-ctor global "Object" obj-proto
             (fn (this args)
-              (let ((v (es-arg args 0)))
-                (let ((box (fn (pr) (let ((o (es-obj-new-proto pr))) (rawset o ES-PRIM-VAL v) o))))
-                  (cond ((es-nullish? v) (es-obj-new))
-                        ((es-object-or-fn? v) v)
-                        ((es-str? v) (es-init-str-obj (es-obj-new-proto str-proto) v))
-                        ((es-num? v) (box num-proto))
-                        ((es-bool? v) (box bool-proto))
-                        ((es-sym? v) (box sym-proto))
-                        ((es-bigint? v) (box (rawget ES-R "BigInt.prototype")))
-                        (else (es-obj-new)))))) 1)))
+              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                (if (and (not (es-nil? nt)) (not (es-undef? nt)) (not (rawequal nt (rawget global "Object"))))
+                    this
+                    (let ((v (es-arg args 0)))
+                      (let ((box (fn (pr) (let ((o (es-obj-new-proto pr))) (rawset o ES-PRIM-VAL v) o))))
+                        (cond ((es-nullish? v) (es-obj-new))
+                              ((es-object-or-fn? v) v)
+                              ((es-str? v) (es-init-str-obj (es-obj-new-proto str-proto) v))
+                              ((es-num? v) (box num-proto))
+                              ((es-bool? v) (box bool-proto))
+                              ((es-sym? v) (box sym-proto))
+                              ((es-bigint? v) (box (rawget ES-R "BigInt.prototype")))
+                              (else (es-obj-new)))))))) 1)))
       (es-def-method ObjectCtor "keys" (fn (this args) (es-enum-own-props (es-to-object (es-arg args 0)) "key")) 1)
       (es-def-method ObjectCtor "getOwnPropertyNames" (fn (this args) (es-own-keys (es-to-object (es-arg args 0)) #f #t)) 1)
       (es-def-method ObjectCtor "getOwnPropertySymbols"
@@ -2924,12 +2936,10 @@
     (es-def-method global "decodeURI" (fn (this args) (js-decode-uri (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURIComponent" (fn (this args) (js-decode-uri-component (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "print" (fn (this args) (es-print (es-arg args 0))) 1)
-    (es-def-method global "eval"
-      (fn (this args)
-        (let ((v (es-arg args 0)))
-          (if (not (es-str? v))
-              v
-              (ji-run (js-parse v #f))))) 1)
+    ; Keep the realm's intrinsic independent of the writable global property.
+    ; A saved reference can still be direct eval after that property changes.
+    (rawset global ES-EVAL-KEY
+      (es-def-method global "eval" (fn (this args) (ji-global-eval global args)) 1))
 
     ; ---- BigInt ----
     (let ((bi-proto (es-obj-new-proto obj-proto))
@@ -4354,7 +4364,7 @@
 (define (es-arr-with-loop src out k val i len)
   (js-tick) (if (>= i len) out (do (es-def-data-desc out (es-num-to-str i) (if (= i k) val (es-obj-get src (es-num-to-str i))) #t #t #t) (es-arr-with-loop src out k val (+ i 1) len))))
 (define (es-arr-copy-within-write dst tmp offset i n)
-  (js-tick) (when (< i n) (let ((sk (es-num-to-str i)) (dk (es-num-to-str (+ offset i)))) (if (es-has-own tmp sk) (es-obj-set-with dst dk (es-obj-get tmp sk) #t) (es-obj-delete dst dk)) (es-arr-copy-within-write dst tmp offset (+ i 1) n))))
+  (js-tick) (when (< i n) (let ((sk (es-num-to-str i)) (dk (es-num-to-str (+ offset i)))) (if (es-has-own tmp sk) (es-obj-set-with dst dk (es-obj-get tmp sk) #t) (es-arr-del-throw dst dk)) (es-arr-copy-within-write dst tmp offset (+ i 1) n))))
 (define (es-arr-fill-loop a val i end) (js-tick) (when (< i end) (es-obj-set-with a (es-num-to-str i) val #t) (es-arr-fill-loop a val (+ i 1) end)))
 
 (define (es-arr-flat-into a depth i len out k cb t)
