@@ -248,19 +248,19 @@ impl<'p> Printer<'p> {
         }
     }
 
-    /// `goto PC`, `enter NEXT` or `leave NEXT` (a (pc, base) pair; the frame ended) and `done`.
+    /// `goto PC`, `enter NEXT` (a (pc, base) pair), and `done` or `leave` (the frame returned).
     fn end(&mut self, name: &str, args: &[Ref]) -> R<T> {
         match name {
             "goto" => {
                 let (pre, pc) = self.operand(args[0])?;
                 Ok(pre.add(dispatch(pc, t().id("base"))))
             }
-            "enter" | "leave" => {
+            "enter" => {
                 let (pre, to) = self.operand(args[0])?;
                 let part = |n: usize| to.clone().p(".").lit(Literal::usize_unsuffixed(n));
                 Ok(pre.add(dispatch(part(0), part(1))))
             }
-            "done" => Ok(t().id("return").add(status("Done")).p(";")),
+            "done" | "leave" => Ok(t().id("return").add(status("Done")).p(";")),
             other => Err(format!("qc_ops!: {}: unknown end {other}", self.op)),
         }
     }

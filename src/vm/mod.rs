@@ -24,6 +24,7 @@ pub(crate) mod ops;
 
 mod roots;
 mod run;
+mod stack;
 #[cfg(feature = "clif")]
 pub mod wire;
 #[cfg(feature = "clif")]
@@ -118,8 +119,11 @@ pub struct Vm {
     depth: usize,
     /// The error being raised.
     pub(crate) err: Value,
-    /// Results of the boundary frame that just returned.
-    pub(crate) nret: usize,
+    /// The native stack's floor for composed calls (`stack::floor`), set by the outermost call.
+    pub(crate) floor: usize,
+    /// The native stack segments past the thread's stack, the ones in use first (`stack::Segment`).
+    pub(crate) segments: Vec<stack::Segment>,
+    pub(crate) segment: usize,
     pub(crate) nested: u32,
     /// Frame pushes so far (one per call: `enter_frame`, `enter_rust_frame`).
     pub(crate) calls: u64,
@@ -175,7 +179,9 @@ impl Vm {
             scoped: Vec::new(),
             depth: 0,
             err: Value::NIL,
-            nret: 0,
+            floor: 0,
+            segments: Vec::new(),
+            segment: 0,
             nested: 0,
             calls: 0,
             names,

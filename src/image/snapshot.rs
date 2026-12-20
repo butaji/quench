@@ -6,22 +6,22 @@ use super::arena::Arena;
 use super::layout::{HEAP_START, Header, MAGIC, QDATA_BASE, QDATA_RESERVE};
 use crate::vm::Vm;
 
-const PROT_READ: i32 = 1;
-const PROT_WRITE: i32 = 2;
-pub(super) const MAP_PRIVATE: i32 = 0x02;
+pub(crate) const PROT_READ: i32 = 1;
+pub(crate) const PROT_WRITE: i32 = 2;
+pub(crate) const MAP_PRIVATE: i32 = 0x02;
 #[cfg(target_os = "linux")]
-pub(super) const MAP_ANONYMOUS: i32 = 0x20;
+pub(crate) const MAP_ANONYMOUS: i32 = 0x20;
 #[cfg(target_os = "macos")]
-pub(super) const MAP_ANONYMOUS: i32 = 0x1000;
+pub(crate) const MAP_ANONYMOUS: i32 = 0x1000;
 #[cfg(target_os = "linux")]
-const MAP_NORESERVE: i32 = 0x4000;
+pub(crate) const MAP_NORESERVE: i32 = 0x4000;
 #[cfg(target_os = "linux")]
 const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
 #[cfg(target_os = "macos")]
 const MAP_FIXED: i32 = 0x0010;
 
 unsafe extern "C" {
-    pub(super) fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    pub(crate) fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
 }
 
 /// Reserves the `.qdata` range in this process (zero pages, committed as they are touched).

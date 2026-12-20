@@ -1,0 +1,338 @@
+//! Thread-safe SharedArrayBuffer backing store and Atomics primitives (zero `unsafe`).
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::value::Value;
+use crate::vm::{Args, N, Vm};
+
+use super::rt::{farg, ret1, str_arg};
+
+type Waiter = Arc<(Mutex<bool>, Condvar)>;
+
+struct SabState {
+    bytes: Vec<u8>,
+    waiters: HashMap<usize, VecDeque<Waiter>>,
+}
+
+pub struct SharedBuf {
+    state: Mutex<SabState>,
+}
+
+static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+static SABS: LazyLock<Mutex<HashMap<i64, Arc<SharedBuf>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn get_sab(id: i64) -> Option<Arc<SharedBuf>> {
+    SABS.lock().ok()?.get(&id).cloned()
+}
+
+fn iarg(vm: &Vm, a: Args, i: usize) -> i64 {
+    match Vm::number(vm.arg(a, i)) {
+        Some(N::I(n)) => n,
+        Some(N::F(f)) => f as i64,
+        None => 0,
+    }
+}
+
+fn barg(vm: &Vm, a: Args, i: usize) -> bool {
+    vm.arg(a, i) == Value::TRUE
+}
+
+fn read_u64_le(bytes: &[u8], off: usize, bpe: usize) -> u64 {
+    let mut v = 0u64;
+    for i in 0..bpe {
+        if let Some(&b) = bytes.get(off + i) {
+            v |= (b as u64) << (i * 8);
+        }
+    }
+    v
+}
+
+fn write_u64_le(bytes: &mut [u8], off: usize, bpe: usize, val: u64) {
+    for i in 0..bpe {
+        if let Some(slot) = bytes.get_mut(off + i) {
+            *slot = (val >> (i * 8)) as u8;
+        }
+    }
+}
+
+fn sign_extend(raw: u64, bpe: usize, signed: bool) -> i64 {
+    if !signed {
+        return raw as i64;
+    }
+    match bpe {
+        1 => (raw as u8 as i8) as i64,
+        2 => (raw as u16 as i16) as i64,
+        4 => (raw as u32 as i32) as i64,
+        _ => raw as i64,
+    }
+}
+
+fn parse_u64_arg(vm: &Vm, a: Args, i: usize, signed: bool, is_bigint: bool) -> u64 {
+    if !is_bigint {
+        return iarg(vm, a, i) as u64;
+    }
+    let s = str_arg(vm, a, i);
+    if signed {
+        s.parse::<i128>().map(|v| v as u64).unwrap_or(0)
+    } else {
+        s.parse::<u128>().map(|v| v as u64).unwrap_or(0)
+    }
+}
+
+fn ret_val(vm: &mut Vm, a: Args, raw: u64, bpe: usize, signed: bool, is_bigint: bool) -> Result<usize, Value> {
+    if is_bigint {
+        let s = if signed { (raw as i64).to_string() } else { raw.to_string() };
+        let v = vm.string(s.as_bytes());
+        ret1(vm, a, v)
+    } else {
+        let v = vm.int(sign_extend(raw, bpe, signed));
+        ret1(vm, a, v)
+    }
+}
+
+pub(super) fn js_sab_new(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let len = iarg(vm, a, 0).max(0) as usize;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let buf = Arc::new(SharedBuf {
+        state: Mutex::new(SabState { bytes: vec![0u8; len], waiters: HashMap::new() }),
+    });
+    if let Ok(mut map) = SABS.lock() {
+        map.insert(id, buf);
+    }
+    let v = vm.int(id);
+    ret1(vm, a, v)
+}
+
+pub(super) fn js_sab_load(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let bpe = iarg(vm, a, 2).clamp(1, 8) as usize;
+    let signed = barg(vm, a, 3);
+    let is_bigint = barg(vm, a, 4);
+    let raw = get_sab(id)
+        .and_then(|s| s.state.lock().ok().map(|st| read_u64_le(&st.bytes, off, bpe)))
+        .unwrap_or(0);
+    ret_val(vm, a, raw, bpe, signed, is_bigint)
+}
+
+pub(super) fn js_sab_store(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let bpe = iarg(vm, a, 2).clamp(1, 8) as usize;
+    let signed = barg(vm, a, 4);
+    let is_bigint = barg(vm, a, 5);
+    let val = parse_u64_arg(vm, a, 3, signed, is_bigint);
+    if let Some(s) = get_sab(id)
+        && let Ok(mut st) = s.state.lock()
+    {
+        write_u64_le(&mut st.bytes, off, bpe, val);
+    }
+    ret_val(vm, a, val, bpe, signed, is_bigint)
+}
+
+pub(super) fn js_sab_rmw(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let bpe = iarg(vm, a, 2).clamp(1, 8) as usize;
+    let op = iarg(vm, a, 3);
+    let signed = barg(vm, a, 6);
+    let is_bigint = barg(vm, a, 7);
+    let val = parse_u64_arg(vm, a, 4, signed, is_bigint);
+    let exp = parse_u64_arg(vm, a, 5, signed, is_bigint);
+    let mask = if bpe == 8 { u64::MAX } else { (1u64 << (bpe * 8)) - 1 };
+    let mut old = 0u64;
+    if let Some(s) = get_sab(id)
+        && let Ok(mut st) = s.state.lock()
+    {
+        old = read_u64_le(&st.bytes, off, bpe);
+        let next = match op {
+            0 => val,
+            1 => old.wrapping_add(val),
+            2 => old.wrapping_sub(val),
+            3 => old & val,
+            4 => old | val,
+            5 => old ^ val,
+            6 => if (old & mask) == (exp & mask) { val } else { old },
+            _ => old,
+        };
+        write_u64_le(&mut st.bytes, off, bpe, next & mask);
+    }
+    ret_val(vm, a, old, bpe, signed, is_bigint)
+}
+
+pub(super) fn js_sab_wait(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let timeout_ms = farg(vm, a, 3);
+    let is_i64 = barg(vm, a, 4);
+    let bpe = if is_i64 { 8 } else { 4 };
+    let mask = if bpe == 8 { u64::MAX } else { 0xFFFF_FFFF };
+    let exp = parse_u64_arg(vm, a, 2, true, is_i64) & mask;
+    let Some(sab) = get_sab(id) else {
+        let v = vm.string(b"not-equal");
+        return ret1(vm, a, v);
+    };
+    let waiter: Waiter = Arc::new((Mutex::new(false), Condvar::new()));
+    {
+        let Ok(mut st) = sab.state.lock() else {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        };
+        let cur = read_u64_le(&st.bytes, off, bpe) & mask;
+        if cur != exp {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        }
+        if !timeout_ms.is_nan() && timeout_ms <= 0.0 {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        }
+        st.waiters.entry(off).or_default().push_back(Arc::clone(&waiter));
+    }
+    let woken = {
+        let (mtx, cv) = &*waiter;
+        let Ok(guard) = mtx.lock() else {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        };
+        if timeout_ms.is_nan() || timeout_ms.is_infinite() {
+            let dur = Duration::from_secs(2);
+            match cv.wait_timeout_while(guard, dur, |w| !*w) {
+                Ok((g, _)) => *g,
+                Err(e) => *e.into_inner().0,
+            }
+        } else {
+            let dur = Duration::from_secs_f64((timeout_ms / 1000.0).max(0.0).min(2.0));
+            match cv.wait_timeout_while(guard, dur, |w| !*w) {
+                Ok((g, _)) => *g,
+                Err(e) => *e.into_inner().0,
+            }
+        }
+    };
+    if !woken
+        && let Ok(mut st) = sab.state.lock()
+        && let Some(q) = st.waiters.get_mut(&off)
+    {
+        q.retain(|w| !Arc::ptr_eq(w, &waiter));
+    }
+    let v = vm.string(if woken { b"ok" } else { b"timed-out" });
+    ret1(vm, a, v)
+}
+
+pub(super) fn js_sab_notify(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let count_f = farg(vm, a, 2);
+    let max_wake = if count_f.is_nan() {
+        0usize
+    } else if count_f.is_infinite() {
+        if count_f.is_sign_positive() { usize::MAX } else { 0 }
+    } else {
+        count_f.trunc().max(0.0) as usize
+    };
+    let mut woken = 0i64;
+    if max_wake > 0
+        && let Some(sab) = get_sab(id)
+        && let Ok(mut st) = sab.state.lock()
+        && let Some(q) = st.waiters.get_mut(&off)
+    {
+        while (woken as usize) < max_wake
+            && let Some(w) = q.pop_front()
+        {
+            if let Ok(mut flag) = w.0.lock() {
+                *flag = true;
+                w.1.notify_one();
+                woken += 1;
+            }
+        }
+    }
+    let v = vm.int(woken);
+    ret1(vm, a, v)
+}
+
+struct AsyncWaiterEntry {
+    sab: Arc<SharedBuf>,
+    off: usize,
+    waiter: Waiter,
+    deadline: Option<Instant>,
+}
+
+static NEXT_WAITER_ID: AtomicI64 = AtomicI64::new(1);
+static ASYNC_WAITERS: LazyLock<Mutex<HashMap<i64, AsyncWaiterEntry>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn js_sab_wait_async(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let timeout_ms = farg(vm, a, 3);
+    let is_i64 = barg(vm, a, 4);
+    let bpe = if is_i64 { 8 } else { 4 };
+    let mask = if bpe == 8 { u64::MAX } else { 0xFFFF_FFFF };
+    let exp = parse_u64_arg(vm, a, 2, true, is_i64) & mask;
+    let Some(sab) = get_sab(id) else {
+        let v = vm.string(b"not-equal");
+        return ret1(vm, a, v);
+    };
+    let waiter: Waiter = Arc::new((Mutex::new(false), Condvar::new()));
+    {
+        let Ok(mut st) = sab.state.lock() else {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        };
+        let cur = read_u64_le(&st.bytes, off, bpe) & mask;
+        if cur != exp {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        }
+        if !timeout_ms.is_nan() && timeout_ms <= 0.0 {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        }
+        st.waiters.entry(off).or_default().push_back(Arc::clone(&waiter));
+    }
+    let deadline = if timeout_ms.is_nan() || timeout_ms.is_infinite() {
+        None
+    } else {
+        Some(Instant::now() + Duration::from_secs_f64((timeout_ms / 1000.0).max(0.0).min(2.0)))
+    };
+    let wid = NEXT_WAITER_ID.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut map) = ASYNC_WAITERS.lock() {
+        map.insert(wid, AsyncWaiterEntry { sab, off, waiter, deadline });
+    }
+    let v = vm.int(wid);
+    ret1(vm, a, v)
+}
+
+pub(super) fn js_sab_wait_poll(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let wid = iarg(vm, a, 0);
+    let status = {
+        let Ok(mut map) = ASYNC_WAITERS.lock() else {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        };
+        let Some(ent) = map.get(&wid) else {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        };
+        let woken = ent.waiter.0.lock().map(|g| *g).unwrap_or(false);
+        if woken {
+            map.remove(&wid);
+            b"ok".as_slice()
+        } else if ent.deadline.is_some_and(|d| Instant::now() >= d) {
+            if let Some(ent) = map.remove(&wid)
+                && let Ok(mut st) = ent.sab.state.lock()
+                && let Some(q) = st.waiters.get_mut(&ent.off)
+            {
+                q.retain(|w| !Arc::ptr_eq(w, &ent.waiter));
+            }
+            b"timed-out".as_slice()
+        } else {
+            b"pending".as_slice()
+        }
+    };
+    let v = vm.string(status);
+    ret1(vm, a, v)
+}

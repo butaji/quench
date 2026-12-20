@@ -1,13 +1,13 @@
-//! Call and return prims. A Lua callee runs in the same dispatch chain (its frame pushed, no Rust
-//! recursion); a native runs as a Rust call and the chain continues after it. The frame prims take
-//! the caller's resume point `next` and record it themselves: the one place a frame link word
-//! (LuaJIT-style: one word per Lua frame instead of its `Ci` record) replaces the record.
+//! Call and return prims. A call is composition: a Lua callee's frame is pushed and its chain runs
+//! to its return (`run`), a native runs as a Rust call, and either way the caller goes on after
+//! it. The frame prims take the caller's position `next` and record it themselves.
 
 use crate::heap::func::Func;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
 use crate::vm::wire::coded_prim;
-use crate::vm::frame::{BOUNDARY, MULTI, Next};
+use crate::vm::frame::{MULTI, Next};
+use crate::vm::run::{Status, execute};
 
 impl Vm {
 
@@ -21,9 +21,8 @@ impl Vm {
     }
 
     coded_prim! {
-        /// Calls the value at `func`; the caller resumes at `next` (in the frame at `base`). Where the
-        /// chain continues.
-        fn invoke => invoke_typed(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<Next, ()> {
+        /// Calls the value at `func` (from the frame at `base`, at `next`) to its return.
+        fn invoke => invoke_typed(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<(), ()> {
             self.save(next);
             // SAFETY: the callee is a register of the frame.
             let f = unsafe { *func };
@@ -33,27 +32,61 @@ impl Vm {
             let fp = f.as_ptr::<Func>();
             // SAFETY: a live function.
             match unsafe { (*fp).native() } {
-                None => self.push_lua(fp, func, nargs, want as i32),
+                None => {
+                    self.push_lua(fp, func, nargs, want as i32)?;
+                    self.run_typed()
+                }
                 Some(nf) => {
                     self.call_native(nf, func, nargs, want as i32)?;
                     self.gc_point();
-                    Ok((next, base))
+                    Ok(())
                 }
             }
         }
     }
 
     #[cold]
-    fn invoke_meta(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<Next, ()> {
+    fn invoke_meta(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize, want: i64) -> Result<(), ()> {
         let n = self.call_meta(func, nargs)?;
         self.invoke_typed(next, base, func, n, want)
     }
 
     coded_prim! {
-        /// Returns `n` results at `src` from the running frame (whose base is `base`): where the caller
-        /// continues, or None when a boundary frame returned.
+        /// Runs the chain of the frame just pushed to its return: a call's composition. Past the
+        /// native stack's floor, the chain runs on the next segment.
         #[inline(always)]
-        fn ret_frame => ret_frame_typed(&mut self, base: *mut Value, src: *const Value, n: usize) -> Option<Next> {
+        fn run => run_typed(&mut self) -> Result<(), ()> {
+            let here = 0u8;
+            let status = if (&raw const here as usize) < self.floor { self.run_on_segment() } else { execute(self) };
+            match status {
+                Status::Done => Ok(()),
+                Status::Error => Err(()),
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn run_on_segment(&mut self) -> Status {
+        if self.segment == self.segments.len() {
+            self.segments.push(crate::vm::stack::Segment::new());
+        }
+        let (at, floor) = (self.segment, self.floor);
+        self.segment += 1;
+        self.floor = self.segments[at].floor();
+        let mut status = Status::Error;
+        let seg = self.segments[at];
+        seg.run(&mut || status = execute(self));
+        self.segment -= 1;
+        self.floor = floor;
+        status
+    }
+
+    coded_prim! {
+        /// Returns `n` results at `src` from the running frame (whose base is `base`) to its caller's
+        /// slots, the record popped.
+        #[inline(always)]
+        fn ret_frame => ret_frame_typed(&mut self, base: *mut Value, src: *const Value, n: usize) -> Result<(), ()> {
             // SAFETY: the running frame and its caller are live; results fit below the frame's top.
             unsafe {
                 if self.open_top >= base.cast_const() {
@@ -64,19 +97,14 @@ impl Vm {
                 std::ptr::copy(src, dst, n);
                 self.adjust(dst, n, want);
                 self.ci = ci.sub(1);
-                if want == BOUNDARY {
-                    self.nret = n;
-                    return None;
-                }
-                let c = self.ci;
-                Some(((*c).pc, (*c).base))
+                Ok(())
             }
         }
     }
 
     coded_prim! {
         /// A tail call of the value at `func`: the running frame is replaced by the callee's. Where the
-        /// chain continues, or None when a native's results returned from a boundary frame.
+        /// chain continues, or None when a native's results returned (the frame has ended).
         fn tail => tail_typed(&mut self, next: *const u64, base: *mut Value, func: *mut Value, nargs: usize) -> Result<Option<Next>, ()> {
             self.save(next);
             // SAFETY: the callee is a register of the frame; the running frame is live.
@@ -90,7 +118,8 @@ impl Vm {
                 if let Some(nf) = (*fp).native() {
                     self.call_native(nf, func, nargs, MULTI)?;
                     let n = self.mtop.offset_from(func) as usize;
-                    return Ok(self.ret_frame_typed(base, func, n));
+                    self.ret_frame_typed(base, func, n)?;
+                    return Ok(None);
                 }
                 if self.open_top >= base.cast_const() {
                     self.close_upvals(base);
@@ -111,7 +140,7 @@ impl Vm {
         /// The generic-for call: R[a+4], R[a+5], R[a+6] = R[a], R[a+1], R[a+2]; called with 2
         /// arguments for c results.
         #[inline(always)]
-        fn tfor_call => tfor_call_typed(&mut self, next: *const u64, base: *mut Value, a: usize, c: usize) -> Result<Next, ()> {
+        fn tfor_call => tfor_call_typed(&mut self, next: *const u64, base: *mut Value, a: usize, c: usize) -> Result<(), ()> {
             // SAFETY: registers a..a+7 of the frame (the generic for's state and its call slots).
             let func = unsafe {
                 let func = base.add(a + 4);

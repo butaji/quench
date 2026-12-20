@@ -158,8 +158,6 @@ struct Walk<'a> {
     targets: &'a BTreeSet<u64>,
     /// A register or memory word was written, or a call made, on the walk so far.
     wrote: Flag<bool>,
-    /// The cell enters a continuation (`enter`): a call's callee returns to the next cell by its word.
-    enters: Flag<bool>,
     /// What the frame's memory must hold (`Liveness::frame`): a cold handler's Blocks are walked as
     /// the code they are, and a restart reads these (the op's own reads); else both leave.
     restart: Option<&'a Regs>,
@@ -386,8 +384,12 @@ impl Walk<'_> {
     }
 
     /// `goto PC` (a region cell's entry when its pc is a constant of the region), `enter` (a dynamic
-    /// continuation), `leave` (the caller's, the frame ended) and `done` (the handler returns).
+    /// continuation), and `done` or `leave` (the chain ends; after `leave`, the frame returned).
     fn end(&self, name: &str, args: &[Ref], failed: bool) -> Sum {
+        // No register is read after: the handler returns.
+        if let "done" | "leave" = name {
+            return Sum { outs: BTreeMap::new(), ..Sum::default() };
+        }
         let Some(&pc) = args.first() else { return Sum::exit(Exit::Dynamic) };
         let reads = self.expr(pc, failed);
         let exit = match name {
@@ -395,12 +397,6 @@ impl Walk<'_> {
                 Some(a) if self.targets.contains(&a) => Exit::Cell(a),
                 _ => Exit::Dynamic,
             },
-            "enter" => {
-                self.enters.set(true);
-                Exit::Dynamic
-            }
-            // The handler returns, or the frame ends: no register is read after.
-            "done" | "leave" => return Sum::then(reads, Sum { outs: BTreeMap::new(), ..Sum::default() }),
             _ => Exit::Dynamic,
         };
         Sum::then(reads, Sum::exit(exit))
@@ -418,10 +414,11 @@ pub struct Liveness {
     pub frame: FastMap<u64, Regs>,
     /// The registers some destination of the region names: the ones its code may hold dirty.
     pub written: BTreeSet<usize>,
-    /// The cells entered from outside the region's code, besides the function's first: a loop
-    /// head (the running frame enters its loop there) and the cell after one that enters a
-    /// continuation (a callee returns there).
+    /// The cells entered from outside the region's code, besides the function's first: the loop
+    /// heads (the running frame enters its loop there).
     pub entries: BTreeSet<u64>,
+    /// The function makes closures: an upvalue may reach its registers.
+    pub captures: bool,
 }
 
 /// Both liveness maps of a region's cells (`Liveness`).
@@ -429,7 +426,8 @@ pub fn analyze(host: &Host, prog: &Program, cells: &[RegionCell]) -> R<Liveness>
     let (written, entries) = (std::cell::RefCell::new(BTreeSet::new()), std::cell::RefCell::new(BTreeSet::new()));
     let kinds = fixpoint(host, prog, cells, false, &written, &entries)?;
     let frame = fixpoint(host, prog, cells, true, &written, &entries)?;
-    Ok(Liveness { kinds, frame, written: written.into_inner(), entries: entries.into_inner() })
+    let captures = cells.iter().any(|c| c.op.starts_with("Closure"));
+    Ok(Liveness { kinds, frame, written: written.into_inner(), entries: entries.into_inner(), captures })
 }
 
 /// The registers each cell of a region may read before writing, live at its entry: a fixed point
@@ -443,12 +441,9 @@ fn fixpoint(host: &Host, prog: &Program, cells: &[RegionCell], memory: bool, wri
         let body = prog.op(&c.op).ok_or_else(|| format!("no Block for {}", c.op))?;
         let cl = cell(host, prog, body);
         let walk = |restart: Option<&Regs>| {
-            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), enters: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
+            let w = Walk { host, prog, addr: c.addr as u64, words: c.words, konst_at: cl.konst_at, targets: &targets, wrote: Flag::new(false), restart, captures, written: std::cell::RefCell::new(BTreeSet::new()) };
             let s = w.block(body, false);
             written.borrow_mut().extend(w.written.into_inner());
-            if w.enters.get() {
-                entries.borrow_mut().insert(c.addr as u64 + (c.words * size_of::<u64>()) as u64);
-            }
             s
         };
         // A restart runs the op again from its start: it reads what the op reads.

@@ -153,7 +153,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     // index; a pc outside the table, or not a cell's start, traps.
     let first = cells.iter().map(|c| c.addr).min().ok_or("a region without cells")?;
     let last = cells.iter().map(|c| c.addr).max().ok_or("a region without cells")?;
-    // The cells entered from outside: the first (a call's), the loop heads and call returns
+    // The cells entered from outside: the first (a call's), the loop heads
     // (`Liveness::entries`), and a revertible cell (entered only through its word). Any other cell
     // keeps its handler, and its own Block is printed only if a dispatch of the region needs it.
     let entries: FastSet<usize> = cells.iter().filter(|c| c.addr == first || revertible(&c.op) || live.entries.contains(&(c.addr as u64))).map(|c| c.addr).collect();

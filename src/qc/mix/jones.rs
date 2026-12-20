@@ -332,6 +332,11 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("try { throw 42; } catch (e) { e + 1; }", "43"),
     ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok"),
     ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
+    ("class A { x = 1; } new A().x;", "1"),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", "2"),
+    ("class A { static s = 3; } A.s;", "3"),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4"),
+    ("class A { ['k'] = 5 } new A().k;", "5"),
 ];
 
 /// Each JS program's first projection, made once per process: its value as a string, the residual's
@@ -471,7 +476,7 @@ fn js_second_projection() {
     let mut vm = js_vm();
     vm.rooted(|vm, r| {
         let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc").expect("load jsc");
-        for &(src, want) in &JS_CORPUS[..4] {
+        for &(src, want) in JS_CORPUS {
             let ast = js::source(vm, src, "test.js").expect("parse");
             vm.root_forever(ast);
             let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));

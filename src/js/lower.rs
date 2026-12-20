@@ -435,6 +435,36 @@ impl Lower<'_> {
                     let zero = self.b.int(0);
                     members.push(self.node("MemberDef", &[kr, Ref::NIL, body, one, zero]));
                 }
+                ClassElement::AccessorProperty(ap) => {
+                    let (key, computed) = self.prop_key(&ap.key, ap.computed)?;
+                    let val = self.opt_expr(ap.value.as_ref())?;
+                    let slot = self.priv_tag(&format!("__acc_{}", members.len()));
+                    let st = self.flag(ap.r#static);
+                    let cp = self.flag(computed);
+                    let z = self.b.int(0);
+                    let fkr = self.tag("field");
+                    members.push(self.node("MemberDef", &[fkr, slot, val, st, z]));
+                    let this_r = self.node("This", &[]);
+                    let get_mem = self.member(this_r, slot, false, false);
+                    let ret_stmt = self.node("Return", &[get_mem]);
+                    let get_body = self.list(vec![ret_stmt]);
+                    let empty_p = self.list(Vec::new());
+                    let get_fn = self.node("FuncExpr", &[Ref::NIL, empty_p, get_body, z, z]);
+                    let gkr = self.tag("get");
+                    members.push(self.node("MemberDef", &[gkr, key, get_fn, st, cp]));
+                    let pn = self.tag("value");
+                    let set_p = self.list(vec![pn]);
+                    let this_s = self.node("This", &[]);
+                    let set_mem = self.member(this_s, slot, false, false);
+                    let eq = self.tag("=");
+                    let val_id = self.node("Ident", &[pn]);
+                    let assign = self.node("Assign", &[eq, set_mem, val_id]);
+                    let expr_s = self.node("ExprStmt", &[assign]);
+                    let set_body = self.list(vec![expr_s]);
+                    let set_fn = self.node("FuncExpr", &[Ref::NIL, set_p, set_body, z, z]);
+                    let skr = self.tag("set");
+                    members.push(self.node("MemberDef", &[skr, key, set_fn, st, cp]));
+                }
                 other => return Err(format!("js: unsupported class element {:?}", std::mem::discriminant(other))),
             }
         }
