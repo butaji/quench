@@ -335,9 +335,12 @@
           (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
 
 (define (ji-member-get obj key is-computed env)
-  (if (ji-priv-key? key is-computed)
-      (ji-priv-get obj key env)
-      (es-obj-get obj key)))
+  (cond ((ji-priv-key? key is-computed) (ji-priv-get obj key env))
+        ((and (= key "caller") (es-fn? obj) (not (rawget obj "[[Strict]]"))
+              (= (rawget obj ES-BOUND-TARGET) nil) (not (rawequal (rawget obj ES-IS-CTOR) #f)))
+         (let ((stk (rawget ES-R "call-stack")) (dep (rawget ES-R "call-depth")))
+           (if (and (es-tbl? stk) (es-num? dep)) (ji-caller-find stk dep obj) ES-NULL)))
+        (else (es-obj-get obj key))))
 
 (define (ji-member-set obj key is-computed val env)
   (if (ji-priv-key? key is-computed)
@@ -442,19 +445,7 @@
 
 (define (ji-install-caller)
   (if (and ES-R (not (rawget ES-R "args-sync")))
-      (rawset ES-R "args-sync" (fn (c v) (cell-set! c v))))
-  (let ((fp (rawget ES-R "Function.prototype")))
-    (if (and (es-object-or-fn? fp) (not (rawget fp "[[JiCaller]]")))
-        (let ((d (table)))
-          (rawset fp "[[JiCaller]]" #t)
-          (rawset d "get" (es-fn-wrap-native (fn (this-fn a)
-            (if (or (not (es-fn? this-fn)) (rawget this-fn "[[Strict]]") (not (= (rawget this-fn ES-BOUND-TARGET) nil)) (rawequal (rawget this-fn ES-IS-CTOR) #f))
-                (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")
-                (let ((stk (rawget ES-R "call-stack")) (dep (rawget ES-R "call-depth")))
-                  (if (and (es-tbl? stk) (es-num? dep)) (ji-caller-find stk dep this-fn) ES-NULL)))) "" 0))
-          (rawset d "enumerable" #f)
-          (rawset d "configurable" #t)
-          (es-define-prop fp "caller" d)))))
+      (rawset ES-R "args-sync" (fn (c v) (cell-set! c v)))))
 
 ; Indirect eval enters the defining realm without the caller's bindings.
 (define (ji-global-eval global args)

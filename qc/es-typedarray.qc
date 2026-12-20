@@ -1429,7 +1429,7 @@
           (let ((e (rawget ts i)))
             (unless (es-nil? e)
               (if (> (rawget e "due") now) (rawset pending "v" #t)
-                  (do (rawset ts i nil) (es-fn-call (rawget e "cb") ES-UNDEF (es-args-0))))))
+                  (do (rawset ts i nil) (rawset pending "v" #t) (es-fn-call (rawget e "cb") ES-UNDEF (es-args-0))))))
           (loop (+ i 1)))))
     (es-drain-jobs)
     (rawget pending "v")))
