@@ -454,6 +454,21 @@ fn js_eval_intrinsic_identity() {
     ]);
 }
 
+#[law]
+fn js_with_scope_order() {
+    check_js_projections(&[
+        ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),
+        ("let x=2,o={};with(o){x+=(o.x=5);} x+':'+o.x;", "7:5"),
+        ("let r; with({'%js-evars':true,x:4,f(){return this.x;}}){r=f();} r;", "4"),
+        ("function f(undefined){return typeof undefined+':'+undefined;} f(7);", "number:7"),
+        ("let o={x:1},r; with(o){let x=2; with({}){x+=3;} r=x;} r+':'+o.x;", "5:1"),
+        ("let r; with({f(){return 1}}){let f=()=>2; with({}){r=f();}} r;", "2"),
+        ("let r; with({x:1}){let x=2; with({x:3,[Symbol.unscopables]:{x:true}}){r=()=>x;}} r();", "2"),
+        ("let r; with({x:1}){with({x:4,f(){return this.x;}}){r=f();}} r;", "4"),
+        ("function f(){with({}){eval('var x=7');}return x;} f()+':'+typeof x;", "7:undefined"),
+    ]);
+}
+
 const JS_DYN: &[(&str, &str)] = &[
     (r#"let x = 1; let result = 'miss'; try { eval('var x = 2'); } catch (e) { result = e.name; } result + ':' + x;"#, "SyntaxError:1"),
     ("function f(){let x=2; const read=()=>x; eval('x=7'); return read();} f();", "7"),

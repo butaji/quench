@@ -15,7 +15,7 @@
   (each (i a args) (jc-expr a (+ base (+ 1 i))))
   (emit jc-p "Call" base (+ 2 (len args)) 2 0))
 (define (jc-small-int? e) (and (= (get e 1) "Num") (= (kind (get e 2)) "int") (>= (get e 2) -32767) (<= (get e 2) 32767)))
-(define (jc-nullish-lit? e) (or (= (get e 1) "Null") (and (= (get e 1) "Ident") (= (get e 2) "undefined"))))
+(define (jc-nullish-lit? e) (or (= (get e 1) "Null") (and (= (get e 1) "Ident") (jc-global-undefined? (get e 2)))))
 (define (jc-likely-num? e) (and e (let ((t (get e 1))) (or (= t "Num") (= t "Update") (and (= t "Binary") (not (= (get e 2) "+")))))))
 (define (jc-num-zero? e) (and (= (get e 1) "Num") (= (get e 2) 0)))
 (define (jc-emit-cmp op a b c)
