@@ -916,6 +916,8 @@
                           (else (re-advance-if-empty! r s u (es-to-str (es-obj-get m "0")))
                                 (re-iter-result m #f)))))))))
 (define (re-proto-match-all ctor re-iter-proto this s args)
+  (let ((ip (rawget ES-R "Iterator.prototype")))
+    (unless (es-nil? ip) (rawset re-iter-proto ES-PROTO-KEY ip)))
   (let ((c (es-species-ctor this ctor)) (flags (es-to-str (es-obj-get this "flags"))))
     (let ((m (es-new c (es-args-2 this flags))) (it (es-obj-new-proto re-iter-proto)))
       (re-set-li! m (es-to-len (es-obj-get this "lastIndex")))
