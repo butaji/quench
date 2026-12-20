@@ -180,71 +180,78 @@
   (an (get e 4) fi dl))
 
 (define (any-dyn-param g)
-  (let ((d #f) (i 1))
-    (while (<= i (get g "nparams"))
-      (if (dyn? g i) (set! d #t))
-      (set! i (+ i 1)))
-    d))
+  (dyn-param-from? g 1))
+
+(define (dyn-param-from? g i)
+  (and (<= i (get g "nparams"))
+       (or (dyn? g i) (dyn-param-from? g (+ i 1)))))
 
 (define (same-scc? f g)
   (let ((fb (get f "base")) (gb (get g "base")))
     (and (get (get REACH fb) gb) (get (get REACH gb) fb))))
 
-; Polyvariant: a call goes to the variant of its callee for the binding times of its arguments
-; (named "f@SD..."), so a function called with a static argument at one site and a dynamic one at
-; another is specialized at the first, not made dynamic everywhere.
+; A division records the binding time of each argument in source order.
+; Analyze every argument before deciding whether recursion generalizes it.
+(define (argument-times e fi dl i times)
+  (if (> i (len e)) times
+      (argument-times e fi dl (+ i 1) (conj times (an (get e i) fi dl)))))
+
+(define (unbounded-mask e fi i mask)
+  (if (> i (len e)) mask
+      (unbounded-mask e fi (+ i 1) (conj mask (not (bounded-arg? (get e i) fi))))))
+
+(define (apply-mask times mask i out)
+  (if (> i (len times)) out
+      (apply-mask times mask (+ i 1) (conj out (or (get mask i) (get times i))))))
+
+; Store each generalized pattern once, in discovery order. The mask and
+; original division remain independent even when several patterns match.
+(define (record-generalization gens times mask)
+  (let ((raised (apply-mask times mask 1 (list))))
+    (let ((key (pattern raised)))
+      (let ((id (.. key "/" (pattern mask))))
+        (if (not (get gens id))
+            (do (mark gens id) (push gens (list mask key)))))
+      raised)))
+
+; A call with the same division after generalization must join the same
+; variant. Apply rules in order to preserve the previous fixed-point walk.
+(define (generalized-times gens i times)
+  (if (> i (len gens)) times
+      (let ((rule (get gens i)))
+        (let ((raised (apply-mask times (get rule 1) 1 (list))))
+          (generalized-times gens (+ i 1) (if (= (pattern raised) (get rule 2)) raised times))))))
+
+(define (note-dynamic-args times some i)
+  (if (<= i (len times))
+      (do (if (get times i) (mark some i))
+          (note-dynamic-args times some (+ i 1)))))
+
+(define (force-written-args e fi g i)
+  (if (<= i (len e))
+      (do (if (written? g (- i 2)) (force (get e i) fi))
+          (force-written-args e fi g (+ i 1)))))
+
+; A declared descent on a known input can unfold even when another
+; variant generalized that input while walking dynamic program text.
 (define (an-call e fi dl)
-  (let ((g0 (get FNS (get e 2))) (bts (list)) (i 3) (key nil) (target (get e 2)))
+  (let ((target (get e 2)) (g0 (get FNS target)) (base (get g0 "base")))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " target)))
-    (while (<= i (len e))
-      (push bts (an (get e i) fi dl))
-      (set! i (+ i 1)))
-    ; A memoized call generalizes its unbounded arguments. A call whose arguments become that
-    ; pattern when the same parameters are generalized goes to the generalized variant too: a
-    ; static argument there would only peel one copy of the callee for the first call.
-    ; A declared descent on a known input can unfold even when another
-    ; variant generalized that input while walking dynamic program text.
-    (let ((base (get g0 "base")))
-      (let ((slot (get STRUCT base))
-            (descends (if (= (kind slot) "int") (not (get bts slot)) (and slot (static-structure? g0 bts))))
-            (recur (and (not descends)
-                        (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE base))))
-            (gens (get GEN base)) (some (get SOME-DYN base)))
-        (if recur
-            (let ((p (list)))
-              (set! i 1)
-              (while (<= i (len bts))
-                (let ((u (not (bounded-arg? (get e (+ i 2)) fi))))
-                  (push p u)
-                  (if u (put! bts i #t)))
-                (set! i (+ i 1)))
-              (let ((id (.. (pattern bts) "/" (pattern p))))
-                (if (not (get gens id)) (do (put! gens id #t) (push gens (list p (pattern bts))) (set! CHANGED #t))))))
-        (set! i 1)
-        (while (and (not descends) (<= i (len gens)))
-          (let ((p (get (get gens i) 1)) (j 1) (raised (copy bts)))
-            (while (<= j (len bts))
-              (if (get p j) (put! raised j #t))
-              (set! j (+ j 1)))
-            (if (= (pattern raised) (get (get gens i) 2)) (set! bts raised)))
-          (set! i (+ i 1)))
-        (set! i 1)
-        (while (<= i (len bts))
-          (if (and (get bts i) (not (get some i)))
-              (do (put! some i #t) (set! CHANGED #t)))
-          (set! i (+ i 1)))
-        (set! key (.. target "@" (pattern bts)))
-        (let ((g (variant g0 key bts e fi)))
-          (put! SITE e g)
-          (set! i 3)
-          (while (<= i (len e))
-            (if (written? g (- i 2)) (force (get e i) fi))
-            (set! i (+ i 1)))
-          (let ((memo (or recur (shared-helper? g))))
-            (put! MEMO e memo)
-            (if (and memo (not (get g "memoized"))) (do (put! g "memoized" #t) (set! CHANGED #t)))
-            (if memo (generalize e fi g))
-            (or memo (get g "res") (any-dyn-param g))))))))
+    (let ((times (argument-times e fi dl 3 (list)))
+          (slot (get STRUCT base))
+          (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
+          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE base))))
+          (gens (get GEN base))
+          (initial (if recur (record-generalization gens times (unbounded-mask e fi 3 (list))) times))
+          (bts (if descends times (generalized-times gens 1 initial))))
+      (note-dynamic-args bts (get SOME-DYN base) 1)
+      (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
+        (put! SITE e g)
+        (force-written-args e fi g 3)
+        (let ((memo (or recur (shared-helper? g))))
+          (put! MEMO e memo)
+          (if memo (do (mark g "memoized") (generalize e fi g)))
+          (or memo (get g "res") (any-dyn-param g)))))))
 
 ; Whether a call to STRUCTURAL g0 walks static structure: every parameter it descends (passes parts
 ; of on, itself or through its callees) is static, and one is. Only such a call unfolds whatever the
@@ -252,11 +259,13 @@
 ; or a list whose bound is dynamic) is memoized like any other recursion. (A call with only some of
 ; its walked structure static unfolds a loop whose bound is dynamic forever.)
 (define (static-structure? g0 bts)
-  (let ((walked (get g0 "walked")) (i 1) (s #f) (d #f))
-    (while (<= i (len bts))
-      (if (get walked i) (do (set! s #t) (if (get bts i) (set! d #t))))
-      (set! i (+ i 1)))
-    (and s (not d))))
+  (static-walk? (get g0 "walked") bts 1 #f))
+
+(define (static-walk? walked bts i found)
+  (cond ((> i (len bts)) found)
+        ((not (get walked i)) (static-walk? walked bts (+ i 1) found))
+        ((get bts i) #f)
+        (else (static-walk? walked bts (+ i 1) #t))))
 
 ; The parameters whose parts core term e passes on, into `out`: a call's argument that is a part of
 ; a parameter (a get chain on it, or on a local bound to one: `al` maps such a local's slot to its
@@ -303,20 +312,16 @@
 
 ; Binding times (or a set of positions) as a pattern "SD..".
 (define (pattern bts)
-  (let ((k "") (i 1))
-    (while (<= i (len bts))
-      (set! k (.. k (if (get bts i) "D" "S")))
-      (set! i (+ i 1)))
-    k))
+  (pattern-from bts 1 (len bts) ""))
 
-; A variant's name by its final division: variants whose arguments rose to the same binding
-; times are one function.
+(define (pattern-from bts i n key)
+  (if (> i n) key
+      (pattern-from bts (+ i 1) n (.. key (if (get bts i) "D" "S")))))
+
+; Final divisions use a sparse slot table. Only parameter slots belong to
+; the key, even when a later local has been made dynamic.
 (define (division-key g)
-  (let ((k (.. (get g "base") "@")) (i 1))
-    (while (<= i (get g "nparams"))
-      (set! k (.. k (if (dyn? g i) "D" "S")))
-      (set! i (+ i 1)))
-    k))
+  (pattern-from (get g "bt") 1 (get g "nparams") (.. (get g "base") "@")))
 
 ; The variants annotated: the entry, then each as an annotated call first reaches it.
 (define ANNOTATED nil)
