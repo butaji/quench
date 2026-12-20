@@ -43,7 +43,7 @@ use frame::Ci;
 pub use api::str_bytes_of;
 pub use arith::{Arith, N};
 pub use roots::Roots;
-pub(crate) use arith::{Order, raw_eq};
+pub(crate) use arith::Order;
 pub use arith::{float_to_int, to_int};
 pub use error::type_name;
 
