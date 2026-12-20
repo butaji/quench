@@ -11,7 +11,46 @@ use crate::block::Ref;
 
 use super::lower::{KeyKind, Lower};
 
+fn binary_op(op: BinaryOperator) -> &'static str {
+    match op {
+        BinaryOperator::Addition => "+",
+        BinaryOperator::Subtraction => "-",
+        BinaryOperator::Multiplication => "*",
+        BinaryOperator::Division => "/",
+        BinaryOperator::Remainder => "%",
+        BinaryOperator::Exponential => "**",
+        BinaryOperator::StrictEquality => "===",
+        BinaryOperator::StrictInequality => "!==",
+        BinaryOperator::Equality => "==",
+        BinaryOperator::Inequality => "!=",
+        BinaryOperator::LessThan => "<",
+        BinaryOperator::LessEqualThan => "<=",
+        BinaryOperator::GreaterThan => ">",
+        BinaryOperator::GreaterEqualThan => ">=",
+        BinaryOperator::BitwiseAnd => "&",
+        BinaryOperator::BitwiseOR => "|",
+        BinaryOperator::BitwiseXOR => "^",
+        BinaryOperator::ShiftLeft => "<<",
+        BinaryOperator::ShiftRight => ">>",
+        BinaryOperator::ShiftRightZeroFill => ">>>",
+        BinaryOperator::In => "in",
+        BinaryOperator::Instanceof => "instanceof",
+    }
+}
+
 impl Lower<'_> {
+    /// Bound traversal depth for every syntax walker. Only the list of
+    /// steps is split. The interpreter threads the accumulator left to right.
+    fn binary_steps(&mut self, steps: &[Ref]) -> Ref {
+        if steps.len() == 1 {
+            return steps[0];
+        }
+        let (a, b) = steps.split_at(steps.len() / 2);
+        let left = self.binary_steps(a);
+        let right = self.binary_steps(b);
+        self.node("BinSteps", &[left, right])
+    }
+
     pub(super) fn expr(&mut self, e: &Expression<'_>) -> Result<Ref, String> {
         match e {
             Expression::NumericLiteral(n) => {
@@ -104,34 +143,29 @@ impl Lower<'_> {
                 Ok(self.node("Unary", &[op_ref, arg]))
             }
             Expression::BinaryExpression(bin) => {
-                let op = match bin.operator {
-                    BinaryOperator::Addition => "+",
-                    BinaryOperator::Subtraction => "-",
-                    BinaryOperator::Multiplication => "*",
-                    BinaryOperator::Division => "/",
-                    BinaryOperator::Remainder => "%",
-                    BinaryOperator::Exponential => "**",
-                    BinaryOperator::StrictEquality => "===",
-                    BinaryOperator::StrictInequality => "!==",
-                    BinaryOperator::Equality => "==",
-                    BinaryOperator::Inequality => "!=",
-                    BinaryOperator::LessThan => "<",
-                    BinaryOperator::LessEqualThan => "<=",
-                    BinaryOperator::GreaterThan => ">",
-                    BinaryOperator::GreaterEqualThan => ">=",
-                    BinaryOperator::BitwiseAnd => "&",
-                    BinaryOperator::BitwiseOR => "|",
-                    BinaryOperator::BitwiseXOR => "^",
-                    BinaryOperator::ShiftLeft => "<<",
-                    BinaryOperator::ShiftRight => ">>",
-                    BinaryOperator::ShiftRightZeroFill => ">>>",
-                    BinaryOperator::In => "in",
-                    BinaryOperator::Instanceof => "instanceof",
-                };
-                let op_ref = self.tag(op);
-                let l = self.expr(&bin.left)?;
-                let r = self.expr(&bin.right)?;
-                Ok(self.node("Binary", &[op_ref, l, r]))
+                // Keep the first operation intact. The rest form an ordered
+                // sequence of updates to its value, never reassociated operands.
+                let mut first = &**bin;
+                let mut rest = Vec::new();
+                while let Expression::BinaryExpression(left) = &first.left {
+                    rest.push((first.operator, &first.right));
+                    first = left;
+                }
+                let op = self.tag(binary_op(first.operator));
+                let lhs = self.expr(&first.left)?;
+                let rhs = self.expr(&first.right)?;
+                let seed = self.node("Binary", &[op, lhs, rhs]);
+                if rest.is_empty() {
+                    return Ok(seed);
+                }
+                let mut steps = Vec::with_capacity(rest.len());
+                for (operator, arg) in rest.into_iter().rev() {
+                    let op = self.tag(binary_op(operator));
+                    let rhs = self.expr(arg)?;
+                    steps.push(self.node("BinStep", &[op, rhs]));
+                }
+                let steps = self.binary_steps(&steps);
+                Ok(self.node("BinaryChain", &[seed, steps]))
             }
             Expression::LogicalExpression(log) => {
                 let op = match log.operator {

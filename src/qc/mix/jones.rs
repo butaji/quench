@@ -737,6 +737,13 @@ fn js_class_addresses_preserve_receivers_and_brands() {
 #[law]
 fn js_literal_and_chain_scopes_keep_their_receivers() {
     check_js_projections(&[
+        ("let log='';function v(k){log+=k;return {valueOf(){log+=k*2;return k}}}let n=v(1)+v(3)+v(5)+v(7);n+':'+log;", "16:1326510714"),
+        ("let x=1e16;x-x+1;", "1"),
+        ("let x=1;x+2+'3'+4+5;", "3345"),
+        ("function f(x){return x+2-3+4-5+6;}f(10);", "14"),
+        ("let l='';function v(x){l+=x;return x}function* g(){return v(1)+v(2)+(yield 3)+v(4)+(yield 5)+v(6);}let i=g();i.next();i.next(3);i.next(5).value+':'+l;", "21:1246"),
+        ("let n=0;function bad(){throw 7;}try{n=1+2+bad()+(n=99)}catch(e){n+=e;}n;", "7"),
+        ("let x=3;x+1<5===true;", "true"),
         ("let o={__proto__:{x:9},m(){return {x:super.x,y:()=>super.x};}};let r=o.m();r.x+':'+r.y();", "9:9"),
         ("let o={__proto__:{x:4},m(){return {__proto__:{x:7},get y(){return super.x;},z(){return super.x;}};}};let r=o.m();r.y+':'+r.z();", "7:7"),
         ("function f(k,x,rest){let o={[k]:()=>x,...rest};return [o[k](),, ...[o.y],x].join(':');}f('a',3,{y:5});", "3::5:3"),
