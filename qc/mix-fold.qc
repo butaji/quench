@@ -37,6 +37,16 @@
 
 (define (liftable? v) (or (get SCALARS (kind v)) (= (kind v) "string") (= v nil)))
 
+; Concatenation can have any arity. Fold only when every operand is a
+; literal string, preserving the evaluation of all other operands.
+(define (fold-concat args)
+  (let ((s "") (i 1))
+    (while (and s (<= i (len args)))
+      (let ((c (get args i)))
+        (set! s (and (constant? c) (= (kind (const-value c)) "string") (.. s (const-value c)))))
+      (set! i (+ i 1)))
+    (if s (lift s) (lead ".." args))))
+
 ; The residual primitive `op` over residual operands `args`.
 (define (fold op args st)
   (cond ((get STABLE op) (fold-stable op args st))
@@ -44,6 +54,7 @@
         ((= op "call*") (spread args st))
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
         ((and (get FOLDABLE op) (<= (len args) 2) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
+        ((= op "..") (fold-concat args))
         ((pure-call? op args) (fold-pure op args st))
         ((and (= op "=") (refuted? (get args 1) (get args 2) st)) #f)
         (else (typed-prim op args st))))
