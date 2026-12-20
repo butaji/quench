@@ -1260,7 +1260,8 @@
                                     ((and (= oname (rawget this "[[TypedArrayName]]")) (<= (* cc bpe) 4096))
                                      (es-ta-flush-to-buf sb)
                                      (es-ta-copy-bytes (es-ta-get-bytes db) (es-ta-get-bytes sb) (rawget o "[[ByteOffset]]") (+ (rawget this "[[ByteOffset]]") (* st bpe)) 0 (* cc bpe))
-                                     (rawset db "[[LastTA]]" nil))
+                                     (rawset db "[[LastTA]]" nil)
+                                     (es-ta-load-from-buf o db oname bpe (rawget o "[[ByteOffset]]") 0 cc))
                                     (else (es-ta-sync-from-buf this) (es-ta-copy-mapped-at o oname (es-arr-slice-from-obj this st cur-en (es-arr-new)) 0 0 cc)))))
                           (when (and (< cc cnt) (not (es-ta-is-oob? o))) (es-ta-zero-fill o oname cc cnt))))) o))))) 2)
         (es-def-method-nc ta-proto "subarray"

@@ -4342,7 +4342,8 @@
   (cond ((and (es-undef? a) (es-undef? b)) 0)
         ((es-undef? a) 1)
         ((es-undef? b) -1)
-        ((es-fn? cmp) (es-to-num (es-fn-call cmp ES-UNDEF (es-args-2 a b))))
+        ((es-fn? cmp) (let ((v (es-to-num (es-fn-call cmp ES-UNDEF (es-args-2 a b)))))
+                        (if (es-nan? v) 0 v)))
         (else (js-str-cmp (es-to-str a) (es-to-str b)))))
 
 (define (es-arr-sort-spec arr n cmp)

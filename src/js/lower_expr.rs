@@ -212,7 +212,7 @@ impl Lower<'_> {
                     break;
                 }
                 let paren = (a.span.start as usize) < lstart || (k > 0 && b[k - 1] == b'(');
-                let target = self.assign_target_paren(&a.left, paren)?;
+                let target = self.assign_target_paren(&a.left, paren, false)?;
                 let val = self.expr(&a.right)?;
                 Ok(self.node("Assign", &[op_ref, target, val]))
             }
@@ -394,7 +394,10 @@ impl Lower<'_> {
         }
         let cooked_arr = self.str_arr(cooked);
         let raw_arr = self.str_arr(raw);
-        let tmpl_obj = self.node("TagTmpl", &[cooked_arr, raw_arr]);
+        // The specializer rebuilds AST nodes as tables, so cache template objects by a
+        // parse-unique site index stored in the node rather than by node identity.
+        let site_id = self.b.int(i64::from(self.b.nodes()));
+        let tmpl_obj = self.node("TagTmpl", &[cooked_arr, raw_arr, site_id]);
         let mut args = Vec::with_capacity(1 + tt.quasi.expressions.len());
         args.push(tmpl_obj);
         for ex in &tt.quasi.expressions {
@@ -421,10 +424,14 @@ impl Lower<'_> {
     }
 
     pub(super) fn assign_target(&mut self, t: &AssignmentTarget<'_>) -> Result<Ref, String> {
-        self.assign_target_paren(t, false)
+        self.assign_target_paren(t, false, false)
     }
 
-    fn assign_target_paren(&mut self, t: &AssignmentTarget<'_>, parenthesized: bool) -> Result<Ref, String> {
+    fn pattern_target(&mut self, t: &AssignmentTarget<'_>) -> Result<Ref, String> {
+        self.assign_target_paren(t, false, true)
+    }
+
+    fn assign_target_paren(&mut self, t: &AssignmentTarget<'_>, parenthesized: bool, in_pattern: bool) -> Result<Ref, String> {
         match t {
             AssignmentTarget::AssignmentTargetIdentifier(id) => {
                 let r = self.tag(id.name.as_str());
@@ -440,7 +447,7 @@ impl Lower<'_> {
                 if let Expression::Identifier(id) = &m.object
                     && id.name == "__qc_webcompat_lhs__"
                 {
-                    if self.strict { return Err("Cannot assign to this expression".into()); }
+                    if self.strict || in_pattern { return Err("Cannot assign to this expression".into()); }
                     let inner = self.expr(&m.expression)?;
                     return Ok(self.node("WebCompatCallTarget", &[inner]));
                 }
@@ -462,7 +469,7 @@ impl Lower<'_> {
                     });
                 }
                 let rest = match &arr.rest {
-                    Some(r) => self.assign_target(&r.target)?,
+                    Some(r) => self.pattern_target(&r.target)?,
                     None => Ref::NIL,
                 };
                 let er = self.list(elems);
@@ -488,7 +495,7 @@ impl Lower<'_> {
                     }
                 }
                 let rest = match &obj.rest {
-                    Some(r) => self.assign_target(&r.target)?,
+                    Some(r) => self.pattern_target(&r.target)?,
                     None => Ref::NIL,
                 };
                 let pr = self.list(props);
@@ -501,11 +508,11 @@ impl Lower<'_> {
     fn maybe_default_target(&mut self, t: &AssignmentTargetMaybeDefault<'_>) -> Result<Ref, String> {
         match t {
             AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(d) => {
-                let left = self.assign_target(&d.binding)?;
+                let left = self.pattern_target(&d.binding)?;
                 let def = self.expr(&d.init)?;
                 Ok(self.node("DefaultTarget", &[left, def]))
             }
-            other => self.assign_target(other.as_assignment_target().ok_or("js: unsupported default target")?),
+            other => self.pattern_target(other.as_assignment_target().ok_or("js: unsupported default target")?),
         }
     }
 
