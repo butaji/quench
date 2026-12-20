@@ -98,6 +98,19 @@ fn reassigned_projection_is_not_a_structural_alias() {
 }
 
 #[law]
+fn assigned_parameters_and_locals_keep_distinct_bindings() {
+    let src = "(define (change y)
+                 (let ((z y))
+                   (set! y (+ y 1))
+                   (set! z (+ z 2))
+                   (+ (* y 10) z)))
+               (define (run x) (+ (* (change x) 10) x))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "453");
+}
+
+#[law]
 fn written_persistent_copy_is_allocated_in_the_residual() {
     // Lifting a folded list preserves only its array part. Retain the named field too.
     let src = r#"(define (run x) (put! (assoc (list 1) "field" 2) 1 x) x)"#;
