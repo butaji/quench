@@ -55,6 +55,45 @@ fn js_string_conversion_respects_known_kinds() {
 
 const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))";
 
+/// Two recursive groups share a leaf and have an edge in only one direction.
+#[law]
+fn call_components_preserve_cycle_boundaries() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let src = "(define (entry x) (list (a x) (c x) (leaf x)))
+               (define (a x) (b x))
+               (define (b x) (if x (a x) (c x)))
+               (define (c x) (d x))
+               (define (d x) (if x (c x) (leaf x)))
+               (define (leaf x) (leaf x))
+               (define (unused x) (a x))";
+    for root in ["entry", "c"] {
+        let forms = data(&mut vm, src).unwrap();
+        call(&mut vm, "collect", &[forms]).unwrap();
+        let entry = vm.string(root.as_bytes());
+        call(&mut vm, "reachable", &[entry]).unwrap();
+        let labels = vm.get_global("COMPONENTS");
+        let [entry, a, b, c, d, leaf, unused] = ["entry", "a", "b", "c", "d", "leaf", "unused"].map(|name| {
+            let key = vm.string(name.as_bytes());
+            vm.get(labels, key)
+        });
+        assert_eq!(unused, Value::NIL);
+        assert_eq!(a, b);
+        assert_eq!(c, d);
+        assert_ne!(c, Value::NIL);
+        assert_ne!(leaf, Value::NIL);
+        assert_ne!(c, leaf);
+        if root == "entry" {
+            assert_ne!(entry, Value::NIL);
+            assert_ne!(a, Value::NIL);
+            assert_ne!(entry, a);
+            assert_ne!(a, c);
+        } else {
+            assert_eq!(entry, Value::NIL);
+            assert_eq!(a, Value::NIL);
+        }
+    }
+}
+
 #[law]
 fn power_unfolds_to_straight_line_code() {
     let (mut vm, qc) = vm_with_mix().unwrap();
