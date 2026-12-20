@@ -44,15 +44,16 @@ test = false
 name = "qx"
 path = "src/bin/qx/main.rs"
 
-# The one optimized profile: every build, bench and distribution binary. No LTO, incremental, four
-# codegen units: a one-line Rust edit rebuilds in 15 to 20 s on 4 cores, and a cold build takes about 90 s.
+# The one optimized profile: every build, bench and distribution binary. No LTO (thin local LTO across
+# codegen units), incremental, 256 codegen units: a one-line Rust edit rebuilds in 6 to 20 s on 4 cores
+# (the generated Lua compiler's unit is the long pole: it re-optimizes whenever a table prim changes).
 # Its Ir on the five AWFY runs is 0.3% to 1.8% above the former fat-LTO profile (`lto = "fat"`: 170 s per
 # edit, 217 s cold), short of the 0.5% goal. Symbols only (`debug = 0`): callgrind and `qx prof`
 # attribute costs by symbol, and nothing reads line tables.
 [profile.release]
 opt-level = 3
 lto = false
-codegen-units = 4
+codegen-units = 256
 incremental = true
 panic = "abort"
 debug = 0
