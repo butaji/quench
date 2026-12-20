@@ -529,6 +529,14 @@ fn js_runtime_property_keys() {
 #[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
+        ("function f(x){var x; return x;} f(7);", "7"),
+        ("function f(arguments=7){var arguments; return arguments;} f()+':'+f(4);", "7:4"),
+        ("function f(){let a=()=>arguments[0], b=()=>{var arguments;return typeof arguments;};return a()+':'+b();} f(8);", "8:undefined"),
+        ("let saved; async function f(){var arguments; saved=arguments[0];} f(9); saved;", "9"),
+        ("function* g(){var arguments; yield arguments[0];} g(5).next().value;", "5"),
+        ("function f(){var arguments; return arguments[0];} f(8);", "8"),
+        ("function f(x){function g(){var x; return typeof x;} return g()+':'+x;} f(9);", "undefined:9"),
+        ("function f(x){eval('var x=4'); return (delete x)+':'+x;} f(3);", "false:4"),
         ("function f({x},...r){{function x(){} function r(){}}return x+r[0];} f({x:7},2);", "9"),
         ("function f(a){{function arguments(){}} return arguments[0];} f(6);", "6"),
         ("function f(x){{function y(){return x;}}return y();} f(4);", "4"),
@@ -539,6 +547,16 @@ fn js_parameter_and_completion_scopes() {
         ("let log=''; function f(){try{return 4;}catch(e){log+='C';}finally{log+='F';}} f()+log;", "4F"),
         ("function f(){try{throw 1;}catch(e){return e+1;}finally{return 9;}} f();", "9"),
         ("let x=0; try{try{throw 2;}finally{x=3;}}catch(e){x+=e;} x;", "5"),
+    ]);
+}
+
+#[law]
+fn js_loop_binding_layouts() {
+    check_js_projections(&[
+        ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
+        ("let f=[],u=[]; for(let i=0,init=()=>i;i<2;u.push(()=>i),i++){f.push(()=>i);f.push(init);} f.map(g=>g()).join(',')+':'+u.map(g=>g()).join(',');", "0,0,1,0:1,2"),
+        ("let f=[]; outer: for(let i=0;i<3;i++){for(let j=0;j<2;j++){if(j) continue outer; f.push(()=>i);}} f.map(g=>g()).join(',');", "0,1,2"),
+        ("let sum=0; for(let {}={};sum<3;sum++){} sum;", "3"),
     ]);
 }
 
