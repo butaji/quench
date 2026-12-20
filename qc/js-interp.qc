@@ -1204,7 +1204,10 @@
 (define (ji-gvar-apply facts)
   (if facts
       (do (if (not (get facts 2)) (ji-mark-script-var (get facts 1)))
-          (if (not (es-global-has (get facts 1))) (es-global-set (get facts 1) ES-UNDEF))
+          (if (not (es-global-has (get facts 1)))
+              (if (get facts 2)
+                  (es-global-set (get facts 1) ES-UNDEF)
+                  (es-def-data-desc (es-global) (get facts 1) ES-UNDEF #t #t #f)))
           (ji-gvar-apply (get facts 3)))))
 
 (define (ji-hoist-bind stmts i all-stmts env ret is-fn)
