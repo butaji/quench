@@ -14,7 +14,7 @@ use crate::clif::R;
 use crate::clif::cx::revertible;
 use crate::clif::host::Host;
 use crate::clif::jit::cell;
-use crate::clif::model::{Kind, OFFSET_OF, SIZE_OF, Program};
+use crate::clif::{OFFSET_OF, SIZE_OF, model::{Kind, Program}};
 use crate::clif::region::RegionCell;
 
 /// A set of registers, one bit each. Registers from 256 on are not kept apart: a set given one

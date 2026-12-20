@@ -1,7 +1,5 @@
-//! The Block model shared by every printer of `qc/ops/*.qc`: the Rust one (`qc_ops!`, this crate)
-//! and the Cranelift one (`dev-clif`, which includes this file by path). Pure data and no output
-//! syntax: the program read into its Block store, Blocks inlined and bound, and the facts every
-//! printer derives from them.
+//! The native and primitive printers share this Block model with Cranelift.
+//! It holds the program, instantiated Blocks and primitive signatures.
 
 use std::collections::HashMap;
 
@@ -223,64 +221,6 @@ impl Program {
         let (params, body) = self.blocks.get(name).cloned().ok_or_else(|| format!("blocks: no block {name}"))?;
         let bound = self.bind(body, &params, &items[2..]);
         self.inline(bound)
-    }
-
-    /// Calls `out` with the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
-    #[allow(dead_code)]
-    pub fn leaves(&self, b: Ref, out: &mut dyn FnMut(&str, &str)) {
-        let Some(items) = self.b.list(b) else { return };
-        match (self.b.form(b), items) {
-            // `(let (NAME VALUE) BODY)`: the binding names a value, it is no leaf.
-            (Some(("let", &[binding, body])), _) => {
-                self.b.list(binding).unwrap_or_default().iter().skip(1).for_each(|&v| self.leaves(v, out));
-                self.leaves(body, out);
-            }
-            (Some((kind, &[field, ..])), _) if kind.len() == 1 && self.b.sym(field).is_some() => {
-                out(kind, self.b.sym(field).unwrap_or_default());
-            }
-            _ => items.iter().for_each(|&i| self.leaves(i, out)),
-        }
-    }
-}
-
-/// A constant a Block or a prim body names: a Rust path (`Arith::Add`), a field's offset or a
-/// type's size, and the key a printer looks it up by.
-#[allow(dead_code)]
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub enum Const {
-    Path(String),
-    Offset(String, String),
-    Size(String),
-}
-
-/// The heads of the constant forms `(offset-of TYPE FIELD)` and `(size-of TYPE)`.
-#[allow(dead_code)]
-pub const OFFSET_OF: &str = "offset-of";
-#[allow(dead_code)]
-pub const SIZE_OF: &str = "size-of";
-
-impl Const {
-    #[allow(dead_code)]
-    pub fn key(&self) -> String {
-        match self {
-            Const::Path(p) => p.clone(),
-            Const::Offset(ty, f) => format!("{OFFSET_OF} {ty} {f}"),
-            Const::Size(ty) => format!("{SIZE_OF} {ty}"),
-        }
-    }
-}
-
-impl Program {
-    /// The constants `b` names.
-    #[allow(dead_code)]
-    pub fn consts(&self, b: Ref, out: &mut Vec<Const>) {
-        let s = |r: Ref| self.b.sym(r).map(str::to_string);
-        match (self.b.sym(b), self.b.form(b)) {
-            (Some(p), _) if p.contains("::") => out.push(Const::Path(p.to_string())),
-            (_, Some((OFFSET_OF, &[ty, f]))) if s(ty).is_some() && s(f).is_some() => out.push(Const::Offset(s(ty).unwrap_or_default(), s(f).unwrap_or_default())),
-            (_, Some((SIZE_OF, &[ty]))) if s(ty).is_some() => out.push(Const::Size(s(ty).unwrap_or_default())),
-            _ => self.b.list(b).unwrap_or_default().iter().for_each(|&i| self.consts(i, out)),
-        }
     }
 
     /// Records each primitive's number of Rust arguments from its uses; a use that disagrees is an error.
