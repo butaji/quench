@@ -475,20 +475,30 @@ fn kernel_mix_power() {
     assert_eq!(got, "243", "power residual at x = 3");
 }
 
-/// P1 = mix(eval, program) with x dynamic, for the program `(fn (x) (fact x))`: the residual runs
-/// to the direct program's value for x = 5 and x = 10. Whether the residual still dispatches on the
-/// interpreter is not part of this law (see qc/kernel/mix.qc).
+/// The evaluator's own names: a P1 residual that mentions one still runs the interpreter.
+const EVALUATOR_NAMES: &[&str] = &[
+    "ev", "ev-list", "ev-let", "ev-shift", "apply-args", "make-fn", "init-all", "lookup", "extend", "ops", "op-row",
+    "len", "fill-at", "index-of", "names-of", "fail",
+];
+
+/// P1 = mix(eval, program) with x dynamic, for the program `(fn (x) (fact x))`, the interpreter run on
+/// the program. The residual runs to the direct value for x = 5 and x = 10, has no `%kind` and no
+/// `(quote fn)` test, no name of the evaluator, and prints in at most three times the program's size.
 fn kernel_mix_p1() {
     const FACT: &str = "(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))";
-    let program = format!(
-        "(let ((run {})) ((run (quote {FACT})) x))",
-        compiled(EVALUATOR)
-    );
+    let program = format!("(let ((run {})) ((run (quote {FACT})) x))", compiled(EVALUATOR));
     let residual = mix_residual(&program, "()").unwrap_or_else(|e| panic!("mix failed: {e}"));
-    for x in [5, 10] {
-        let direct_value = direct(&format!("(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fact {x}))"));
-        let got = run_residual(&residual, &format!("(x {x})"));
-        assert_eq!(got, direct_value, "P1 residual at x = {x}");
+    let printed = ql::kernel::show(&residual);
+    let tokens: Vec<&str> = printed.split(|c: char| c.is_whitespace() || c == '(' || c == ')').filter(|t| !t.is_empty()).collect();
+    let base = |t: &str| t.split('%').next().unwrap_or_default().to_owned();
+    assert!(!tokens.contains(&"%kind"), "P1 residual tests a kind: {printed}");
+    assert!(!printed.contains("(quote fn)"), "P1 residual compares to fn: {printed}");
+    let named: Vec<&&str> = tokens.iter().filter(|t| EVALUATOR_NAMES.contains(&base(t).as_str())).collect();
+    assert!(named.is_empty(), "P1 residual has evaluator names {named:?}: {printed}");
+    let program_size = direct(&format!("(quote {FACT})")).len();
+    assert!(printed.len() <= 3 * program_size, "P1 residual has {} bytes, the program {program_size}: {printed}", printed.len());
+    for (x, want) in [(5, "120"), (10, "3628800")] {
+        assert_eq!(run_residual(&residual, &format!("(x {x})")), want, "P1 residual at x = {x}");
     }
 }
 
