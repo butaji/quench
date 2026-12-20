@@ -6,10 +6,10 @@
 ; ji-run-program, which runs against the current realm.
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-bind" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
     "ji-hoist-var" ("ji-hoist-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     ("ji-var-order" 1) "ji-gvar-apply"
-    "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
+    "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-cells" 1) ("ji-for-save" 2) ("ji-for-restore" 1) "ji-forin" "ji-forof" "ji-switch" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-exprs" 1) ("ji-address-stmts" 1) ("ji-address-cases" 1) ("ji-frame-at" 1)
@@ -36,7 +36,7 @@
   ("ji-declare-script-lex" S)
   ("ji-run-in" S D)
   ("ji-hoist" S S S D S)
-  ("ji-hoist-bind" S S S S D S)
+  ("ji-hoist-plan" S S S S)
   ("ji-hoist-finish" S S D S S)
   ("ji-hoist-init" S S S S D S S)
   ("ji-stmts" S S S D D D D S)
@@ -44,7 +44,7 @@
   ("ji-stmt" S S D D D D)
   ("ji-stmt-2" S S S D D D)
   ("ji-decls-set" S S S S)
-  ("ji-hoist-var" S S S)
+  ("ji-hoist-var" S S S S)
   ("ji-hoist-vars" S S S)
   ("ji-var-order" S S)
   ("js-hoist-stmts" S S S S)
@@ -54,7 +54,6 @@
   ("ji-hoist-lex" S S S)
   ("ji-is-global-scope" S S)
   ("ji-has-local?" S S)
-  ("ji-hoist-bind-stmt" S S S)
   ("ji-b33-target" S S)
   ("ji-b33-bind" S S S)
   ("ji-script-targets" S)
@@ -1212,15 +1211,20 @@
 
 ; Flatten declaration patterns once in syntax order. The binding pass
 ; sees names only and reuses existing parameter and var cells.
-(define (ji-hoist-var name env is-fn)
-  (if (or (ji-is-global-scope env is-fn) (ji-has-local? env name) (ji-evars-mode? env))
+; Functions share parameter and var cells. In eval a function declaration
+; may shadow an outer local. Modules already have their own binding.
+(define (ji-hoist-var name env is-fn tag)
+  (if (or (ji-is-global-scope env is-fn) (ji-evars-mode? env)
+          (and (= tag "Labeled") (ic-has? env JI-STRICT))
+          (and (or (not tag) (and (= tag "FuncDecl") (ic-has? env JI-MOD-BOX)))
+               (ji-has-local? env name)))
       env
       (let ((c (cell ES-UNDEF name #t))) (list name c env))))
 
 ; Allocate in source order. A repeated name reuses the first cell.
 (define (ji-hoist-vars names env is-fn)
   (if (not names) env
-      (ji-hoist-vars (get names 3) (ji-hoist-var (get names 1) env is-fn) is-fn)))
+      (ji-hoist-vars (get names 3) (ji-hoist-var (get names 1) env is-fn (get names 2)) is-fn)))
 
 ; The shared declaration walker traverses statements. Patterns use
 ; the same name collector as lexical declarations, without guest cells.
@@ -1288,7 +1292,7 @@
                   (else
                    (let ((next (if (and (ji-evars-mode? outer) (not (ji-has-local? outer name)))
                                    (let ((c (cell ES-UNDEF name #t))) (list name c outer))
-                                   (ji-hoist-var name outer (= scope "function")))))
+                                   (ji-hoist-var name outer (= scope "function") #f))))
                      (list next (list offset (ji-b33-target next name) targets))))))))))
 
 (define (ji-b33-stmt s st lex is-fn in-blk)
@@ -1327,7 +1331,10 @@
 ; and functions with configurable descriptors. Blocks use #f.
 (define (ji-hoist stmts i env ret scope)
   (if (= scope "global-eval") (ji-gvar-apply (ji-var-order (js-hoist-stmts stmts i nil #t) nil)))
-  (ji-hoist-bind stmts i stmts env ret scope))
+  (let ((is-fn (or (= scope "function") (= scope "generator")))
+        (plan (ji-var-order (ji-hoist-plan stmts i nil is-fn) nil)))
+    (ji-hoist-finish stmts (ji-hoist-vars plan env is-fn) ret scope
+                     (ji-b33-enter stmts nil nil is-fn #f))))
 
 ; Global property creation and conflict checks observe declaration order.
 (define (ji-var-order names out)
@@ -1346,45 +1353,19 @@
       (do (ji-gvar-declare (get facts 1) (get facts 2))
           (ji-gvar-apply (get facts 3)))))
 
-(define (ji-hoist-bind stmts i all-stmts env ret scope)
-  (let ((is-fn (or (= scope "function") (= scope "generator"))))
-    (if (> i (len stmts))
-        (ji-hoist-finish all-stmts env ret scope (ji-b33-enter all-stmts nil nil is-fn #f))
-        (let ((next (ji-hoist-bind-stmt (get stmts i) env is-fn)))
-          (ji-hoist-bind stmts (+ i 1) all-stmts next ret scope)))))
-
-; Scope checks select the next environment. The remaining syntax is
-; identical in every branch and is specialized once by ji-hoist-bind.
-(define (ji-hoist-bind-stmt s env is-fn)
-  (let ((tag (get s 1)))
-    (cond ((and (= tag "ExportNamed") (get s 2))
-           (let ((d (get s 2)))
-             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-has-local? env (get d 2))))
-                 (let ((c (cell ES-UNDEF (get d 2) #t)))
-                   (list (get d 2) c env))
-                 (ji-hoist-vars (ji-var-order (js-hoist-stmt d nil #f) nil) env is-fn))))
-          ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
-           (let ((d (get s 2)))
-             (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-has-local? env (get d 2))))
-                 (let ((c (cell ES-UNDEF (get d 2) #t)))
-                   (list (get d 2) c env))
-                 env)))
-          ; A function declaration shares the var or parameter binding.
-          ; Split parameter scopes have already installed their body copies.
-          ((and is-fn (ji-labeled-function? s))
-           (ji-hoist-var (get (ji-unwrap-label s) 2) env #t))
-          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-mode? env) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-has-local? env (get s 2)))))
-           env)
-          ((= tag "FuncDecl")
-           (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
-             (list name c env)))
-          ((and (= tag "Labeled") (ji-labeled-function? s) (not (ic-has? env JI-STRICT)))
-           (let ((us (ji-unwrap-label s)))
-             (if (or (ji-is-global-scope env is-fn) (ji-evars-mode? env))
-                 env
-                 (let ((name (get us 2)) (c (cell ES-UNDEF (get us 2) #t)))
-                   (list name c env)))))
-          (else (ji-hoist-vars (ji-var-order (js-hoist-stmt s nil #f) nil) env is-fn)))))
+; Keep top-level functions interleaved with var declarations in source
+; order. Nested block functions are handled separately by Annex B.
+(define (ji-hoist-plan stmts i names is-fn)
+  (if (> i (len stmts)) names
+      (let ((s (get stmts i)) (tag (get s 1))
+            (exported (and (or (= tag "ExportNamed") (= tag "ExportDefault")) (get s 2)))
+            (d (or exported s)))
+        (ji-hoist-plan stmts (+ i 1)
+          (cond ((ji-labeled-function? d)
+                 (list (get (ji-unwrap-label d) 2)
+                       (if (or is-fn exported) #f tag) names))
+                ((= tag "ExportDefault") names)
+                (else (js-hoist-stmt d names #f))) is-fn))))
 
 ; Only a syntactic candidate needs the enclosing strictness. Keep the
 ; declaration continuation shared when the runtime scope is unknown.
@@ -2786,7 +2767,7 @@
 (define (ji-eval-strict-vars vars env)
   (if (not vars) env
       (do (js-tick)
-          (ji-eval-strict-vars (get vars 3) (ji-hoist-var (get vars 1) env #t)))))
+          (ji-eval-strict-vars (get vars 3) (ji-hoist-var (get vars 1) env #t #f)))))
 
 (define (ji-eval-strict-bind-fns stmts i env)
   (if (> i (len stmts)) env
