@@ -226,6 +226,7 @@ impl Program {
     }
 
     /// Calls `out` with the operand leaves `(KIND FIELD ...)` of `b` (kind k, j, s, r ...), in order.
+    #[allow(dead_code)]
     pub fn leaves(&self, b: Ref, out: &mut dyn FnMut(&str, &str)) {
         let Some(items) = self.b.list(b) else { return };
         match (self.b.form(b), items) {
@@ -244,6 +245,7 @@ impl Program {
 
 /// A constant a Block or a prim body names: a Rust path (`Arith::Add`), a field's offset or a
 /// type's size, and the key a printer looks it up by.
+#[allow(dead_code)]
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub enum Const {
     Path(String),
@@ -252,10 +254,13 @@ pub enum Const {
 }
 
 /// The heads of the constant forms `(offset-of TYPE FIELD)` and `(size-of TYPE)`.
+#[allow(dead_code)]
 pub const OFFSET_OF: &str = "offset-of";
+#[allow(dead_code)]
 pub const SIZE_OF: &str = "size-of";
 
 impl Const {
+    #[allow(dead_code)]
     pub fn key(&self) -> String {
         match self {
             Const::Path(p) => p.clone(),
@@ -267,6 +272,7 @@ impl Const {
 
 impl Program {
     /// The constants `b` names.
+    #[allow(dead_code)]
     pub fn consts(&self, b: Ref, out: &mut Vec<Const>) {
         let s = |r: Ref| self.b.sym(r).map(str::to_string);
         match (self.b.sym(b), self.b.form(b)) {
