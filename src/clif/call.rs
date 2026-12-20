@@ -282,7 +282,7 @@ impl Cx<'_, '_> {
             // A register below `a` the path did not write keeps the kind its version entered with.
             let (path, mut env) = (&self.path, crate::clif::cx::kinds_of(std::mem::take(&mut k.env)));
             for (&r, &kind) in &path.entry {
-                if r < a && r < path.wrote_from && !path.written.contains(&r) {
+                if r < a && r < path.wrote_from && !path.written.contains(r) {
                     env.entry(r).or_insert(kind);
                 }
             }

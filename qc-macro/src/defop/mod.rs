@@ -116,7 +116,7 @@ fn operands_fn(p: &Program) -> R<T> {
     let mut arms = Vec::new();
     for (op, body) in generic(p) {
         let mut leaves = Vec::new();
-        p.leaves(*body, &mut leaves);
+        p.leaves(*body, &mut |kind, field| leaves.push((kind.to_string(), field.to_string())));
         variant_leaves(p, op, *body)?;
         let konst: BTreeSet<&String> = leaves.iter().filter(|(kind, _)| kind == "k").map(|(_, f)| f).collect();
         let has = |k: &str| t().id(if leaves.iter().any(|(kind, _)| kind == k) { "true" } else { "false" });
@@ -134,9 +134,13 @@ fn operands_fn(p: &Program) -> R<T> {
 /// A variant runs in its op's cells: its operand leaves must be the op's.
 fn variant_leaves(p: &Program, op: &str, body: Ref) -> R<()> {
     let kinds = |b: Ref| {
-        let mut l = Vec::new();
-        p.leaves(b, &mut l);
-        l.into_iter().filter(|(k, _)| matches!(k.as_str(), "k" | "j" | "s")).collect::<BTreeSet<_>>()
+        let mut l = BTreeSet::new();
+        p.leaves(b, &mut |k, f| {
+            if matches!(k, "k" | "j" | "s") {
+                l.insert((k.to_string(), f.to_string()));
+            }
+        });
+        l
     };
     let own = kinds(body);
     for (name, v) in p.ops.iter().filter(|(name, _)| name.split(':').next() == Some(op) && name.contains(':')) {

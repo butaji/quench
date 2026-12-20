@@ -31,12 +31,16 @@ pub struct Cell {
 }
 
 pub fn cell(host: &Host, prog: &Program, body: Ref) -> Cell {
-    let mut ls = Vec::new();
-    prog.leaves(body, &mut ls);
-    let has = |k: &str| usize::from(ls.iter().any(|(kind, _)| kind == k));
+    let (mut jumps, mut konst, mut cached) = (false, false, false);
+    prog.leaves(body, &mut |kind, _| match kind {
+        "j" => jumps = true,
+        "k" => konst = true,
+        "s" => cached = true,
+        _ => {}
+    });
     let (head, site_words) = (host.layout.head, host.layout.site_words);
-    let (jumps, konst, cached) = (has("j"), has("k"), has("s"));
-    Cell { words: head + jumps + konst + cached * site_words, konst_at: head + jumps }
+    let jumps = usize::from(jumps);
+    Cell { words: head + jumps + usize::from(konst) + usize::from(cached) * site_words, konst_at: head + jumps }
 }
 
 pub fn handler_sig(module: &Unit, params: usize) -> ir::Signature {
