@@ -2002,15 +2002,21 @@
           (es-throw-type-error "Assignment to constant variable.")
           (do (es-global-lex-init name val) #t))))
 
-(define (es-global-get name)
+; Both identifier reads and typeof search the global object's prototype
+; chain. Only a missing name is tolerated by typeof. TDZ and getter
+; exceptions must propagate from the same lookup.
+(define (es-global-read name allow-missing)
   (let ((lv (es-global-lex-value name)))
-    (if (not (es-nil? lv))
-        lv
-        (let ((g (rawget ES-R "global")))
-          (if (es-has-own g name)
-              (es-obj-get g name)
-              (es-throw-ref-error (.. name " is not defined")))))))
+    (if (not (es-nil? lv)) lv
+        (let ((g (es-global)))
+          (cond ((es-in name g) (es-obj-get g name))
+                (allow-missing ES-UNDEF)
+                (else (es-throw-ref-error (.. name " is not defined"))))))))
 
+(define (es-global-get name) (es-global-read name #f))
+(define (es-typeof-global name) (es-typeof (es-global-read name #t)))
+
+; Declaration checks only consider the realm's own bindings.
 (define (es-global-has name)
   (let ((lex (rawget ES-R "lex")))
     (or (and lex (not (es-nil? (rawget lex name))))
@@ -2041,15 +2047,6 @@
     (rawset p "[[PromiseState]]" "rejected")
     (rawset p "[[PromiseResult]]" err)
     p))
-
-(define (es-typeof-global name)
-  (let ((lv (es-global-lex-value name)))
-    (if (not (es-nil? lv))
-        (es-typeof lv)
-        (let ((g (rawget ES-R "global")))
-          (if (es-has-own g name)
-              (es-typeof (es-obj-get g name))
-              "undefined")))))
 
 ; ---- operator dispatch ----
 

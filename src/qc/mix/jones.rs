@@ -515,6 +515,22 @@ fn js_resolved_binding_write_rules() {
 }
 
 #[law]
+fn js_object_environment_lookup() {
+    check_js_projections(&[
+        ("Object.prototype.inherited=12;let a;with({inherited:7,[Symbol.unscopables]:{inherited:true}}){a=typeof inherited+':'+inherited;}a==='number:12';", "true"),
+        ("let n=0;Object.defineProperty(Object.prototype,'prop',{get(){n++;return 9;},configurable:true});let t=typeof prop;t==='number'&&n===1;", "true"),
+        ("let n=0;let obj={x:2,get [Symbol.unscopables](){return {x:++n===1}}}; let x=1,r;with(obj){r=x+':'+x;}r==='1:2'&&n===2;", "true"),
+        ("let r;with({}){r=typeof neverDeclared;}r==='undefined';", "true"),
+        ("let obj={x:1}; let r; with(obj){r=delete x;}r&&!('x' in obj);", "true"),
+        ("let r;try{with(null){r=1;}}catch(e){r=e instanceof TypeError;}r===true;", "true"),
+        ("let r;with('abc'){r=length;}r===3;", "true"),
+        ("let r=false;Object.defineProperty(Object.prototype,'bad',{get(){throw 17;},configurable:true});try{with({[Symbol.unscopables]:{bad:true}}){typeof bad;}}catch(e){r=e===17;}r;", "true"),
+        ("let r=false;try{with({}){typeof later;}}catch(e){r=e instanceof ReferenceError;} let later;r;", "true"),
+        ("let r;with({f(){return this;},[Symbol.unscopables]:{f:true}}){r=f();}function f(){'use strict';return this;}r===undefined;", "true"),
+    ]);
+}
+
+#[law]
 fn js_with_scope_order() {
     check_js_projections(&[
         ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),

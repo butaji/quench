@@ -212,10 +212,12 @@
                 (ji-has-use-strict? stmts (+ i 1)))
             #f))))
 
-(define (ji-has-prop obj key)
-  (if (not (es-object-or-fn? obj))
-      #f
-      (es-in key obj)))
+; WithBindingObject is always an object. Its visibility can change
+; between references, including via a proxy or an unscopables getter.
+(define (ji-with-binding? obj name)
+  (and (es-in name obj)
+       (let ((skip (es-obj-get obj (es-well-known-sym "unscopables"))))
+         (not (and (es-object-or-fn? skip) (es-to-bool (es-obj-get skip name)))))))
 
 ; Lexical references are binding nodes. Object references carry the
 ; receiver and strictness of the use site. A global has no node.
@@ -231,11 +233,9 @@
   (if env
       (let ((key (get env 1)) (obj (get env 2)))
         (cond ((= key name) env)
-              ((and (= key JI-EVARS) (not (= (rawget obj name) nil))) (list key obj strict))
-              ((and (= key JI-WITH) (ji-has-prop obj name)
-                    (let ((skip (es-obj-get obj (es-well-known-sym "unscopables"))))
-                      (not (and (es-object-or-fn? skip) (es-to-bool (es-obj-get skip name))))))
+              ((and (= key JI-EVARS) (not (= (rawget obj name) nil)))
                (list key obj strict))
+              ((and (= key JI-WITH) (ji-with-binding? obj name)) (list key obj strict))
               (else (ji-resolve-from (get env 3) name (or strict (= key JI-STRICT))))))
       nil))
 
@@ -1828,14 +1828,12 @@
         ((= tag "Throw") (fail (es-err-wrap (ji-expr (get s 2) env))))
         ((= tag "Try") (ji-try s env ret brk cont))
         ((= tag "With")
-         (let ((raw-obj (ji-expr (get s 2) env)))
-           (if (es-nullish? raw-obj) (es-throw-type-error "Cannot convert undefined or null to object"))
-           (let ((obj (if (es-object-or-fn? raw-obj) raw-obj (es-to-object raw-obj))))
-             (ji-last-reset)
-             (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH obj env) ret brk cont))))
-               (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
-                   (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
-               (if ok res (fail res))))))
+         (let ((obj (es-to-object (ji-expr (get s 2) env))))
+           (ji-last-reset)
+           (let-values ((ok res) (pcall (fn () (ji-stmt (get s 3) (list JI-WITH obj env) ret brk cont))))
+             (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
+                 (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
+             (if ok res (fail res)))))
         ((= tag "VarDecl")
          (if (= (get s 2) "var") (do (ji-decls-set (get s 3) 1 env #f) ES-UNDEF)
              (do (ji-init-lex-decls (get s 3) 1 (ji-hoist-lex-inner (list s) 1 env) (get s 2) #f) ES-UNDEF)))
@@ -1959,7 +1957,7 @@
                   (js-tick)
                   (let ((key (es-arg keys (cell-get i))))
                     (cell-set! i (+ (cell-get i) 1))
-                    (if (if (es-object-or-fn? obj) (ji-has-prop obj key) #t)
+                    (if (if (es-object-or-fn? obj) (es-in key obj) #t)
                         (with-break (fn (c)
                           (cell-set! cbox c)
                           (ji-last-reset)
@@ -2636,19 +2634,14 @@
                     (do (rawset o k nv) (rawset d "value" nv)))))))))
 
 (define (ji-read-ref ref name)
-  (cond ((not ref)
-         (let ((lex (rawget ES-R "lex")))
-           (if (and lex (not (es-nil? (rawget lex name))))
-               (es-global-get name)
-               (let ((g (es-global)))
-                 (if (es-in name g) (es-obj-get g name) (es-global-get name))))))
+  (cond ((not ref) (es-global-get name))
         ((= (get ref 1) name)
          (let ((c (get ref 2)))
            (let ((v (cell-get c)))
              (if (= v JI-TDZ)
                  (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
                  v))))
-        ((and (= (get ref 1) JI-WITH) (not (ji-has-prop (get ref 2) name)))
+        ((and (= (get ref 1) JI-WITH) (not (es-in name (get ref 2))))
          (if (get ref 3) (es-throw-ref-error (.. name " is not defined")) ES-UNDEF))
         (else (es-obj-get (get ref 2) name))))
 
@@ -2735,7 +2728,7 @@
         ((= (get ref 1) name) (ji-assign-cell ref name rv env))
         (else
          (let ((obj (get ref 2)) (strict (get ref 3)))
-           (if (and (= (get ref 1) JI-WITH) (not (ji-has-prop obj name)) strict)
+           (if (and (= (get ref 1) JI-WITH) (not (es-in name obj)) strict)
                (es-throw-ref-error (.. name " is not defined"))
                (es-obj-set-with obj name rv strict)))))
   rv)
