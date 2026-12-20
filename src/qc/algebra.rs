@@ -62,11 +62,20 @@ pub fn load(vm: &mut Vm) -> Result<(), String> {
 
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
 fn model_sources() -> Result<Vec<String>, String> {
-    let mut files: Vec<String> = std::fs::read_dir(root().join(OPS_DIR))
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| Some(format!("{OPS_DIR}/{}", e.ok()?.file_name().to_str()?)))
-        .filter(|f| f.ends_with(".qc"))
-        .collect();
+    let dir = root().join(OPS_DIR);
+    let mut entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut files: Vec<String> = entries.try_fold(Vec::new(), |mut files, entry| -> Result<_, String> {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = entry.file_name();
+        if !name.as_encoded_bytes().ends_with(b".qc") {
+            return Ok(files);
+        }
+        let name = name
+            .into_string()
+            .map_err(|name| format!("{}: non-UTF-8 .qc filename {name:?}", dir.display()))?;
+        files.push(format!("{OPS_DIR}/{name}"));
+        Ok(files)
+    })?;
     files.sort();
     std::iter::once(BUDGETS.to_string()).chain(files).map(|f| source(&f)).collect()
 }
