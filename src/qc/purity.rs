@@ -15,7 +15,7 @@ const LIMITS: &[(&str, Counts)] = &[
     ("qc/mix-bta.qc", [54, 20, 51, 0, 0, 0]),
     ("qc/mix-fold.qc", [0, 0, 3, 0, 0, 0]),
     ("qc/mix-prelude.qc", [0, 0, 3, 1, 0, 4]),
-    ("qc/mix-resolve.qc", [11, 4, 10, 0, 0, 0]),
+    ("qc/mix-resolve.qc", [2, 0, 3, 0, 0, 0]),
     ("qc/mix-spec.qc", [33, 20, 33, 0, 0, 0]),
     ("qc/qc-interp.qc", [0, 2, 1, 1, 0, 2]),
 ];

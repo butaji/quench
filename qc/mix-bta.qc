@@ -233,9 +233,9 @@
   (let ((target (get e 2)) (g0 (get FNS target)) (base (get g0 "base")))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " target)))
     (let ((times (argument-times e fi dl 3 (list)))
-          (slot (get STRUCT base))
+          (slot (declared "STRUCTURAL" base))
           (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
-          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE base))))
+          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
           (gens (get GEN base))
           (initial (if recur (record-generalization gens times (unbounded-mask e fi 3 (list))) times))
           (bts (if descends times (generalized-times gens 1 initial))))
@@ -830,7 +830,7 @@
   (bt-note (assoc report 2 (assoc (get report 2) node #t)) key line node))
 
 (define (bt-declared-s? g k)
-  (let ((sig (get SIGS (get g "base"))))
+  (let ((sig (declared "BT-SIGS" (get g "base"))))
     (and sig (= (get sig (+ k 1)) "S"))))
 
 ; A term as text, abbreviated to `depth` levels of operations.
@@ -888,7 +888,7 @@
 ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
 (define (bt-sig-shape sig report)
   (let ((name (get sig 1)) (f (get FNS name))
-        (checked (if (same-point? sig (get SIGS name)) report
+        (checked (if (same-point? sig (declared "BT-SIGS" name)) report
                      (bt-sig-error report (.. "BT-SIGS: conflicting declarations for " name)))))
     (bt-sig-entries sig 2
       (cond ((not f) (bt-sig-error checked (.. "BT-SIGS: no function " name)))
@@ -903,8 +903,8 @@
             (bt-sig-error report (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))))))
 
 (define (bt-signatures i report)
-  (if (> i (len SIG-LIST)) report
-      (bt-signatures (+ i 1) (bt-sig-shape (get SIG-LIST i) report))))
+  (if (> i (len (bt-declarations))) report
+      (bt-signatures (+ i 1) (bt-sig-shape (get (bt-declarations) i) report))))
 
 ; Finish every caller before attributing unmatched parameters to their bodies.
 (define (bt-functions i entry report)

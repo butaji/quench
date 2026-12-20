@@ -169,7 +169,7 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
     let division = list(vm, &[Value::FALSE]);
     let prefix = vm.string(prefix.as_bytes());
     call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    let declarations = vm.get_global("SIG-LIST");
+    let declarations = call(vm, "bt-declarations", &[])?;
     if vm.items(declarations).is_empty() {
         return Err("missing binding-time declarations".into());
     }
@@ -194,6 +194,33 @@ fn ordinary_arguments_are_not_dynamic_program_text() {
     for (source, expected) in [("ji-direct-eval", Value::TRUE), ("ji-copy-data-props-loop", Value::FALSE)] {
         let root = boot::datum(&mut vm, format!(r#"("intrinsic" nil "es-arg" "{source}")"#).as_bytes());
         assert_eq!(call(&mut vm, "bt-text-root?", &[root]).unwrap(), expected);
+    }
+}
+
+#[law]
+fn resolver_merges_declarations_only_within_a_program() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let source = r#"
+        (define STRUCTURAL '("walk" ("visit" 1)))
+        (define MEMOIZED '("first"))
+        (define STRUCTURAL '(("visit" 2) "descend"))
+        (define MEMOIZED '("second"))
+    "#;
+    for (program, populated) in [(source, true), ("(define (identity x) x)", false)] {
+        let forms = data(&mut vm, program).unwrap();
+        call(&mut vm, "collect", &[forms]).unwrap();
+        for (group, name, expected) in [
+            ("STRUCTURAL", "walk", Value::TRUE),
+            ("STRUCTURAL", "visit", Value::int(2)),
+            ("STRUCTURAL", "descend", Value::TRUE),
+            ("MEMOIZED", "first", Value::TRUE),
+            ("MEMOIZED", "second", Value::TRUE),
+        ] {
+            let group = vm.string(group.as_bytes());
+            let name = vm.string(name.as_bytes());
+            let value = call(&mut vm, "declared", &[group, name]).unwrap();
+            assert_eq!(value, if populated { expected } else { Value::NIL });
+        }
     }
 }
 
