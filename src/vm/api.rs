@@ -246,7 +246,7 @@ impl Vm {
         arith::to_number(v)
     }
     pub fn raw_equal(a: Value, b: Value) -> bool {
-        arith::raw_eq(a, b)
+        super::prim::raw_eq(a, b)
     }
     pub fn arith_value(&mut self, op: arith::Arith, a: Value, b: Value) -> Result<Value, Value> {
         self.arith_typed(op, a, b).map_err(|()| self.err)
