@@ -968,12 +968,19 @@
 
 ; A script's var names are not env entries: the global object gets them in ji-gvar-apply, from the
 ; static list ji-gvar-stmts makes. Hoisting itself only binds the names that are not global.
+(define (ji-evars-mode? env)
+  (if (not env) #f
+      (let ((k (get env 1)))
+        (cond ((or (= k JI-THIS) (= k JI-PARAMS)) #f)
+              ((= k "%js-evars-mode") #t)
+              (else (ji-evars-mode? (get env 3)))))))
+
 (define (ji-hoist-pat pat env is-fn is-tdz)
   (cond ((not pat) env)
         ((= (kind pat) "string")
          (if (ji-is-global-scope env is-fn)
              env
-             (if (or (ji-lookup-local env pat) (ic-has? env "%js-evars-mode"))
+             (if (or (ji-lookup-local env pat) (ji-evars-mode? env))
                  env
                  (if is-tdz
                      (let ((c (cell JI-TDZ pat #t))) (list pat c env))
@@ -1101,7 +1108,7 @@
                        (if (ji-is-global-scope cur-env is-fn)
                            (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
                                  (list name (ic-has? cur-env JI-IN-EVAL) (get st 3)))
-                           (let ((env2 (if (and (ic-has? cur-env "%js-evars-mode") (not (ji-lookup-local cur-env name)))
+                           (let ((env2 (if (and (ji-evars-mode? cur-env) (not (ji-lookup-local cur-env name)))
                                            (let ((c (cell ES-UNDEF name #t))) (list name c cur-env))
                                            (ji-hoist-pat name cur-env is-fn #f))))
                              (list env2 (assoc (get st 2) s (ji-b33-target env2 name)) (get st 3)))))
@@ -1207,17 +1214,17 @@
   (let ((tag (get s 1)))
     (cond ((and (= tag "ExportNamed") (get s 2))
            (let ((d (get s 2)))
-             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ic-has? env "%js-evars-mode")) (not (ji-lookup-local env (get d 2))))
+             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-lookup-local env (get d 2))))
                  (let ((c (cell ES-UNDEF (get d 2) #t)))
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
                  (ji-hoist-bind stmts (+ i 1) all-stmts (js-hoist-stmt d env is-fn) ret is-fn))))
           ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
            (let ((d (get s 2)))
-             (if (and (not (ji-is-global-scope env is-fn)) (not (ic-has? env "%js-evars-mode")) (not (ji-lookup-local env (get d 2))))
+             (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-lookup-local env (get d 2))))
                  (let ((c (cell ES-UNDEF (get d 2) #t)))
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
                  (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))))
-          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ic-has? env "%js-evars-mode") (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-lookup-local env (get s 2)))))
+          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-mode? env) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-lookup-local env (get s 2)))))
            (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))
           ((= tag "FuncDecl")
            (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
@@ -1225,7 +1232,7 @@
           ((and (= tag "Labeled") (not (ic-has? env JI-STRICT))
                 (let ((us (ji-unwrap-label s))) (and us (= (get us 1) "FuncDecl") (get us 2))))
            (let ((us (ji-unwrap-label s)))
-             (if (or (ji-is-global-scope env is-fn) (ic-has? env "%js-evars-mode"))
+             (if (or (ji-is-global-scope env is-fn) (ji-evars-mode? env))
                  (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn)
                  (let ((name (get us 2)) (c (cell ES-UNDEF (get us 2) #t)))
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))))
