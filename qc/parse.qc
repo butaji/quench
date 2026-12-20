@@ -17,8 +17,9 @@
 (define TLINE 1)
 (define TSTART 1)
 (define TEND 1)
-; A short string's decoded bytes, while it is scanned.
-(define LX-BUF "")
+; A string's decoded pieces, while it is scanned: joined once at its end, so a string of n bytes
+; costs n bytes, not one copy per escape.
+(define LX-BUF (table))
 
 ; Keywords and symbols are tests on their text: a table costs its puts at every startup, and a scan
 ; asks each name and symbol only once.
@@ -50,7 +51,9 @@
 (define (lx-hex-value c) (if (lx-digit? c) (- c 48) (- (if (>= c 97) c (+ c 32)) 87)))
 (define (lx-newline? c) (or (= c 10) (= c 13)))
 (define (lx-space? c) (or (= c 32) (= c 9) (= c 11) (= c 12)))
-(define (lx-add! b) (set! LX-BUF (.. LX-BUF (str-char b))))
+(define (lx-put! s) (put! LX-BUF (+ (len LX-BUF) 1) s))
+(define (lx-add! b) (lx-put! (str-char b)))
+(define (lx-buf) (str-join LX-BUF "" (len LX-BUF)))
 
 ; ---- errors ----
 
@@ -65,7 +68,7 @@
 
 ; A failed string escape: quotes the delimiter, the decoded bytes and the raw bytes esc..last.
 (define (lx-string-error esc last msg)
-  (lx-raise msg (.. "'" (lx-text TSTART TSTART) LX-BUF (lx-text esc last) "'")))
+  (lx-raise msg (.. "'" (lx-text TSTART TSTART) (lx-buf) (lx-text esc last) "'")))
 
 ; `ok`, or a string error at the escape esc, quoting through the byte at LX-POS.
 (define (lx-check ok esc msg)
@@ -203,19 +206,19 @@
 ; line break reads as \n; `keep` collects the body into LX-BUF.
 (define (lx-long-body! level keep)
   (let ((first-line LX-LINE) (go #t))
-    (set! LX-BUF "")
+    (set! LX-BUF (table))
     (if (lx-newline? (lx-at LX-POS)) (lx-newline!) #f)
     (while go
       (let ((q (str-cspan LX-SRC LX-POS LONG-STOPS)))
-        (if keep (set! LX-BUF (.. LX-BUF (lx-text LX-POS (- q 1)))) #f)
+        (if keep (lx-put! (lx-text LX-POS (- q 1))) #f)
         (set! LX-POS q)
         (cond ((> q LX-N)
                (lx-eof-error (.. "unfinished long " (if keep "string" "comment") " (starting at line " (to-str first-line) ")")))
               ((= (lx-at q) 93)
                (if (lx-long-closes? level)
                    (set! go #f)
-                   (do (set! LX-POS (+ LX-POS 1)) (if keep (set! LX-BUF (.. LX-BUF "]")) #f))))
-              (else (lx-newline!) (if keep (set! LX-BUF (.. LX-BUF (str-char 10))) #f)))))))
+                   (do (set! LX-POS (+ LX-POS 1)) (if keep (lx-put! "]") #f))))
+              (else (lx-newline!) (if keep (lx-add! 10) #f)))))))
 
 ; At `--`: a long comment, or one to the end of the line.
 (define (lx-comment!)
@@ -230,7 +233,7 @@
   (let ((level (lx-long-open!)))
     (cond ((>= level 0)
            (lx-long-body! level #t)
-           (lx-set! "<string>" LX-BUF))
+           (lx-set! "<string>" (lx-buf)))
           ((= (lx-at (+ LX-POS 1)) 61)
            (let ((p (+ LX-POS 1)))
              (while (= (lx-at p) 61) (set! p (+ p 1)))
@@ -243,12 +246,12 @@
 ; ---- short strings ----
 
 (define (lx-string! delim)
-  (set! LX-BUF "")
+  (set! LX-BUF (table))
   (set! LX-POS (+ LX-POS 1))
   (let ((go #t))
     (while go
       (let ((q (str-cspan LX-SRC LX-POS STRING-STOPS)))
-        (set! LX-BUF (.. LX-BUF (lx-text LX-POS (- q 1))))
+        (lx-put! (lx-text LX-POS (- q 1)))
         (set! LX-POS q)
         (let ((c (lx-at q)))
           (cond ((> q LX-N) (lx-eof-error "unfinished string"))
@@ -256,7 +259,7 @@
                 ((= c delim) (set! LX-POS (+ LX-POS 1)) (set! go #f))
                 ((or (= c 34) (= c 39)) (set! LX-POS (+ LX-POS 1)) (lx-add! c))
                 (else (lx-string-error LX-POS (- LX-POS 1) "unfinished string"))))))
-    (lx-set! "<string>" LX-BUF)))
+    (lx-set! "<string>" (lx-buf))))
 
 ; At the backslash esc: decodes one escape into LX-BUF.
 (define (lx-escape! esc)
@@ -331,7 +334,7 @@
           (set! v (>> v 6))
           (set! fm (>> fm 1))
           (if (<= v fm) (set! go #f) #f))
-        (set! LX-BUF (.. LX-BUF (str-char (& (+ (<< (~ fm) 1) v) 255)) tails)))))
+        (lx-put! (.. (str-char (& (+ (<< (~ fm) 1) v) 255)) tails)))))
 
 ; ---- the cursor ----
 
