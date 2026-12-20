@@ -1538,7 +1538,10 @@
           (ji-declare-script-lex layout)
           (ji-gvar-apply vars)
           (ji-script-targets candidates)
-          (ji-hoist-init stmts 1 (or (ji-address-stmts stmts 1 levels (list) #t) stmts)
+          (ji-hoist-init stmts 1
+            (if (ji-ast-has-using? stmts)
+                stmts
+                (or (ji-address-stmts stmts 1 levels (list) #t) stmts))
             (if candidates (list JI-B33 candidates env) env) nil "script" nil levels)))))
 
 ; Bind local cells in declaration order. Global var creation follows the
