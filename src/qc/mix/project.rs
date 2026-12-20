@@ -47,7 +47,7 @@ pub const JS_INTERP: Interpreter = Interpreter {
 /// binding-time rules, beside it until it covers the whole language.
 pub const JS2_INTERP: Interpreter = Interpreter {
     name: "js2",
-    source: &["qc/interp-core.qc", "qc/js-interp2.qc"],
+    source: &["qc/interp-core.qc", "qc/js-interp2.qc", "qc/js2-syntax.qc"],
     entry: "jt-run",
     program: "jt-run-program",
 };
