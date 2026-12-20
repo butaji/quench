@@ -342,9 +342,10 @@
 ; Preserve the JS number formatter. Strings are already converted and
 ; boolean literals have fixed spellings. Other values may invoke guest code.
 (define (typed-call f args st)
-  (if (and (= f "es-to-str") (= (len args) 1))
+  (if (and (= (len args) 1) (or (= f "es-to-str") (= f "es-to-bool")))
       (let ((arg (get args 1)))
-        (cond ((numeric-kind arg st) (lead "es-num-to-str" args))
+        (cond ((= f "es-to-bool") (if (= (kind arg) "boolean") arg (lead f args)))
+              ((numeric-kind arg st) (lead "es-num-to-str" args))
               ((and (constant? arg) (= (kind (const-value arg)) "string")) arg)
               ((= (kind arg) "boolean") (code1 "quote" (if arg "true" "false")))
               (else (lead f args))))

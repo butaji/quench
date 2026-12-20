@@ -29,6 +29,17 @@ pub(super) fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
 }
 
 #[law]
+fn js_boolean_conversion_preserves_false_and_unknown_values() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run x) (if (es-to-bool #f) 1 (if (es-to-bool #t) 2 3)))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(!code.contains("es-to-bool"), "{code}");
+    assert_eq!(run(&mut vm, f, &[Value::int(0)]), "2");
+    let (code, _) = specialize(&mut vm, qc, "(define (run x) (es-to-bool x))", "run", &[true], &[]);
+    assert!(code.contains("(es-to-bool %1)"), "{code}");
+}
+
+#[law]
 fn js_string_conversion_respects_known_kinds() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for (arg, expected) in [(r#""ok""#, "ok"), ("#f", "false"), ("#t", "true")] {
