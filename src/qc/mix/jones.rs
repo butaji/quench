@@ -646,12 +646,33 @@ fn js_class_addresses_preserve_receivers_and_brands() {
 }
 
 #[law]
+fn js_literal_and_chain_scopes_keep_their_receivers() {
+    check_js_projections(&[
+        ("let o={__proto__:{x:9},m(){return {x:super.x,y:()=>super.x};}};let r=o.m();r.x+':'+r.y();", "9:9"),
+        ("let o={__proto__:{x:4},m(){return {__proto__:{x:7},get y(){return super.x;},z(){return super.x;}};}};let r=o.m();r.y+':'+r.z();", "7:7"),
+        ("function f(k,x,rest){let o={[k]:()=>x,...rest};return [o[k](),, ...[o.y],x].join(':');}f('a',3,{y:5});", "3::5:3"),
+        ("function f(o,k,x){return (o?.[k])(x);} f({n:4,m(x){return this.n+x;}},'m',3);", "7"),
+        ("function f(o,k){let i=0;let a=o?.[k]?.(++i);return i+':'+a;}f(null,'x')+':'+f({x:n=>n+4},'x');", "0:undefined:1:5"),
+        ("function f(o,k){return delete o?.[k];}let o={x:2};f(null,'x')+':'+f(o,'x')+':'+('x' in o);", "true:true:false"),
+        ("let n=0,o=null;let v=(o?.a.b)?.(++n);v+':'+n+':'+delete o?.a.b;", "undefined:0:true"),
+        ("let n=0,o={get a(){n++;return {v:4,m(x){return this.v+x;}};}};(o?.a.m)(3)+':'+n;", "7:1"),
+        ("let o={v:false};Object.defineProperty(o,'x',{configurable:false});o?.v+':'+delete o?.x;", "false:false"),
+        ("function f(o,k,x){return o?.[k?.name]?.(x);}f({a:x=>x+1},{name:'a'},3);", "4"),
+        ("class C{#n=4;m(x){return this?.f?.(()=>this.#n+x);}f(g){return g();}}new C().m(2);", "6"),
+    ]);
+}
+
+#[law]
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
         "function sum(xs){let s=0;for(const x of xs){s+=x;}return s;}sum([1,2]);",
         "function count(o){let n=0;for(let k in o){n+=o[k];}return n;}count({x:1});",
+        "function f(x){return [x,,x+1];}f(2);",
+        "function f(x,k){return {[k]:x};}f(2,'y');",
+        "function f(o,k){return o?.[k];}f({y:2},'y');",
+        "function f(x){return `v=${x}`;}f(2);",
         "let f=x=>(x+1,x?x+2:x-2);f(3);",
         "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
         "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
