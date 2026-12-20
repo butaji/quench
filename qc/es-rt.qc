@@ -1256,7 +1256,11 @@
 
 (define (es-unbox-prim v pred msg)
   (cond ((pred v) v)
-        ((and (es-obj? v) (pred (rawget v ES-PRIM-VAL))) (rawget v ES-PRIM-VAL))
+        ((and (es-obj? v)
+              (not (and (not (es-nil? (rawget ES-R "Date.prototype")))
+                        (es-proto-has (rawget v ES-PROTO-KEY) (rawget ES-R "Date.prototype"))))
+              (pred (rawget v ES-PRIM-VAL)))
+         (rawget v ES-PRIM-VAL))
         (else (es-throw-type-error msg))))
 
 (define (es-require-obj v name)

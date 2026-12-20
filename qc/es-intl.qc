@@ -743,6 +743,7 @@
                  (let ((p0 (es-arg parts 0)) (p2 (es-arg parts 2)))
                    (.. (if (= abs-v 1) p0 (.. p0 "s")) " per " p2))
                  (if (= abs-v 1) unit (.. unit "s")))))
+          ((and (= disp "short") (= unit "day")) (if (= abs-v 1) "day" "days"))
           ((not (es-nil? u)) u)
           (else (intl-get-or INTL-UNIT-SYMS unit unit)))))
 
@@ -1437,7 +1438,7 @@
 
 (define (intl-dur-unit-label unit style abs-v)
   (cond ((= style "narrow") (rawget INTL-DUR-NARROW unit))
-        ((= style "long") (if (= abs-v 1) unit (.. unit "s")))
+        ((or (= style "long") (and (= style "short") (= unit "day"))) (if (= abs-v 1) unit (.. unit "s")))
         (else (rawget INTL-DUR-SHORT unit))))
 
 (define (intl-dur-push-unit out val unit style display neg sep-style)

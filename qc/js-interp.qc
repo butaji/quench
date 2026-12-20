@@ -3050,11 +3050,14 @@
     (if (and (not is-strict) self-fn)
         (es-def-non-enum o "callee" self-fn)
         (if is-strict
-            (let ((tte (es-fn-wrap-native
-                         (fn (t a)
-                           (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
-                         "" 0)))
-              (es-def-desc o "callee" tte tte #f #f))))
+            (let ((cached (rawget ES-R "%ThrowTypeError%")))
+              (let ((tte (if (es-fn? cached) cached
+                             (let ((nf (es-fn-wrap-native
+                                         (fn (t a)
+                                           (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
+                                         "" 0)))
+                               (rawset ES-R "%ThrowTypeError%" nf) nf))))
+                (es-def-desc o "callee" tte tte #f #f)))))
     o))
 
 (define (ji-params-env params i env)
