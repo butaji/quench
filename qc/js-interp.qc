@@ -956,7 +956,7 @@
                            (let ((stmts (rawget rec "stmts")) (e2 (rawget rec "env")))
                              (if (and stmts e2)
                                  (with-return (fn (ret) (ji-hoist-finish stmts e2 ret "module"))))))))
-              (if ok (ji-mod-body-success rec) (ji-mod-rec-fail rec res)))))))
+              (if ok (ji-mod-body-success rec) (ji-mod-rec-fail rec (es-normalize-err res))))))))
 
 (define (ji-mod-gate-ok rec)
   (if (not (rawget rec "failed"))
@@ -977,7 +977,7 @@
     (if (es-tbl? deps)
         (let ((dn (es-arr-len deps)))
           (let ((loop (fn (self i)
-                        (if (< i dn)
+                        (if (and (< i dn) (not (rawget bad "v")))
                             (do
                               (let ((dep (es-arg deps i)))
                                 (if (and (es-tbl? dep) (not (rawequal dep rec)))
@@ -1044,9 +1044,9 @@
   (if (es-tbl? rec)
       (let ((prev-err (rawget rec "err")))
         (if (and (not (es-nil? prev-err)) (rawget rec "failed"))
-            (fail prev-err)
+            (fail (es-err-wrap prev-err))
             (let ((p (ji-mod-eval-start rec)))
-              (if (rawget rec "failed") (fail (rawget rec "err")))))
+              (if (rawget rec "failed") (fail (es-err-wrap (rawget rec "err"))))))
         nil)
       nil))
 
