@@ -2566,7 +2566,10 @@
             (let ((cal (rawget t "[[CAL]]")) (c (get-ymd t)))
               (if (or (es-nil? (tm-cal-ep cal)) (= cal "buddhist") (= cal "roc"))
                   (tm-day-of-year (es-arg c 0) (es-arg c 1) (es-arg c 2))
-                  (let ((cy (tm-iso-to-cal cal (es-arg c 0) (es-arg c 1) (es-arg c 2))))
+                  (let ((cy (let ((cc (rawget t "[[CYMD]]")))
+                              (if (not (es-nil? cc)) cc
+                                  (let ((res (tm-iso-to-cal cal (es-arg c 0) (es-arg c 1) (es-arg c 2))))
+                                    (rawset t "[[CYMD]]" res) res)))))
                     (let ((ny (tm-cal-to-iso cal (es-arg cy 0) 1 1)))
                       (+ (- (tm-days-from-civil (es-arg c 0) (es-arg c 1) (es-arg c 2))
                             (tm-days-from-civil (es-arg ny 0) (es-arg ny 1) (es-arg ny 2))) 1)))))))
