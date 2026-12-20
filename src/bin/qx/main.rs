@@ -22,7 +22,7 @@
 
 mod dev;
 
-use dev::{cost, diff, generate, js, kernel, laws, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, kernel, laws, luatree, prim, prof, quench, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -55,6 +55,7 @@ fn main() {
         "test262" => test262::command(rest),
         "js" => js::command(rest),
         "kernel" => kernel::command(rest),
+        "luatree" => luatree::command(rest),
         "rss" => rss::command(rest),
         #[cfg(feature = "lint")]
         "lint" => lint::command(rest),

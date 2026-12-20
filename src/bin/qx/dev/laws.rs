@@ -14,6 +14,7 @@ use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
+use super::luatree;
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
 
@@ -214,7 +215,14 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
-const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface), ("meta", kernel_meta), ("meta_tower", kernel_meta_tower)];
+const KERNEL: &[RustLaw] = &[
+    ("corpus", kernel_corpus),
+    ("surface", kernel_surface),
+    ("meta", kernel_meta),
+    ("meta_tower", kernel_meta_tower),
+    ("lua_small", kernel_lua_small),
+    ("lua_richards", kernel_lua_richards),
+];
 
 /// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
 const CORPUS: &str = "qc/kernel/tests/";
@@ -324,4 +332,46 @@ fn surface_value(surface: &str, text: &str) -> Result<String, String> {
     let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
     let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
     Ok(ql::kernel::show(&ql::kernel::run_source(term.as_bytes())?))
+}
+
+/// The Lua chunk `src`, run on the kernel by `qc/kernel/lua.qc` (compiled in) with the arguments 1 1 1:
+/// the text it printed, or the error pair the kernel shows.
+fn lua_output(src: &[u8], name: &str) -> String {
+    let tree = luatree::kq_tree(src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let program = format!("{}\n(lua-run (quote {tree}) (quote (1 1 1)))", compiled("qc/kernel/lua.qc"));
+    surface_value(compiled("qc/kernel/surface.qc"), &program).unwrap_or_else(|e| format!("error: {e}"))
+}
+
+/// Each Lua program of `qc/kernel/lua-tests` prints what its first line `-- => ` says: its printed
+/// lines separated by `\n` (written as an escape), tabs as `\t`, and a final newline.
+fn kernel_lua_small() {
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua-tests");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(DIR).expect("qc/kernel/lua-tests").map(|e| e.expect("entry").path()).collect();
+    paths.sort();
+    assert!(paths.len() >= 10, "the Lua corpus has {} programs, at least 10 expected", paths.len());
+    let mut failed = Vec::new();
+    for path in &paths {
+        let src = std::fs::read(path).expect("a Lua test");
+        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let first = String::from_utf8_lossy(&src).lines().next().unwrap_or_default().to_owned();
+        let Some(want) = first.strip_prefix("-- => ") else {
+            failed.push(format!("{name}: no `-- => ` first line"));
+            continue;
+        };
+        let want = format!("{}\n", want.replace("\\n", "\n").replace("\\t", "\t"));
+        let got = lua_output(&src, &name);
+        if got != want {
+            failed.push(format!("{name}: want {want:?}, got {got:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// AWFY Richards (bench/awfy/richards.lua) on the kernel, one iteration, printing its expected output.
+fn kernel_lua_richards() {
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
+    let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
+    let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
+    let got = lua_output(&src, "richards.lua");
+    assert!(got == want, "richards: got {got:?}, want {want:?}");
 }
