@@ -19,7 +19,7 @@
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
-    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn"
+    "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-loop-env" "ji-push-cont-labels" "ji-param-layout"
     ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
@@ -51,6 +51,7 @@
   ("js-hoist-decl" S S S)
   ("ji-hoist-lex" S S S)
   ("ji-is-global-scope" S S)
+  ("ji-has-local?" S S)
   ("ji-hoist-bind-stmt" S S S S S D S)
   ("ji-b33-add-lex" S S S S)
   ("ji-b33-target" S S)
@@ -787,19 +788,19 @@
         (cond ((and (= tag "ExportNamed") (get s 2))
                (let ((d (get s 2)))
                  (if (and (= (get d 1) "FuncDecl") (get d 2))
-                     (if (ji-lookup-local env (get d 2))
+                     (if (ji-has-local? env (get d 2))
                          (ji-mod-hoist-vf stmts (+ i 1) env)
                          (let ((c (cell ES-UNDEF (get d 2) #t)))
                            (ji-mod-hoist-vf stmts (+ i 1) (list (get d 2) c env))))
                      (ji-mod-hoist-vf stmts (+ i 1) (js-hoist-stmt d env #f)))))
               ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
                (let ((n (get (get s 2) 2)))
-                 (if (ji-lookup-local env n)
+                 (if (ji-has-local? env n)
                      (ji-mod-hoist-vf stmts (+ i 1) env)
                      (let ((c (cell ES-UNDEF n #t)))
                        (ji-mod-hoist-vf stmts (+ i 1) (list n c env))))))
               ((and (= tag "FuncDecl") (get s 2))
-               (if (ji-lookup-local env (get s 2))
+               (if (ji-has-local? env (get s 2))
                    (ji-mod-hoist-vf stmts (+ i 1) env)
                    (let ((c (cell ES-UNDEF (get s 2) #t)))
                      (ji-mod-hoist-vf stmts (+ i 1) (list (get s 2) c env)))))
@@ -1018,7 +1019,7 @@
         ((= (kind pat) "string")
          (if (ji-is-global-scope env is-fn)
              env
-             (if (or (ji-lookup-local env pat) (ji-evars-mode? env))
+             (if (or (ji-has-local? env pat) (ji-evars-mode? env))
                  env
                  (if is-tdz
                      (let ((c (cell JI-TDZ pat #t))) (list pat c env))
@@ -1123,7 +1124,7 @@
                        (if (ji-is-global-scope cur-env is-fn)
                            (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
                                  (list name (ic-has? cur-env JI-IN-EVAL) (get st 3)))
-                           (let ((env2 (if (and (ji-evars-mode? cur-env) (not (ji-lookup-local cur-env name)))
+                           (let ((env2 (if (and (ji-evars-mode? cur-env) (not (ji-has-local? cur-env name)))
                                            (let ((c (cell ES-UNDEF name #t))) (list name c cur-env))
                                            (ji-hoist-pat name cur-env is-fn #f))))
                              (list env2 (assoc (get st 2) s (ji-b33-target env2 name)) (get st 3)))))
@@ -1229,17 +1230,17 @@
   (let ((tag (get s 1)))
     (cond ((and (= tag "ExportNamed") (get s 2))
            (let ((d (get s 2)))
-             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-lookup-local env (get d 2))))
+             (if (and (= (get d 1) "FuncDecl") (get d 2) (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-has-local? env (get d 2))))
                  (let ((c (cell ES-UNDEF (get d 2) #t)))
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
                  (ji-hoist-bind stmts (+ i 1) all-stmts (js-hoist-stmt d env is-fn) ret is-fn))))
           ((and (= tag "ExportDefault") (= (get (get s 2) 1) "FuncDecl") (get (get s 2) 2))
            (let ((d (get s 2)))
-             (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-lookup-local env (get d 2))))
+             (if (and (not (ji-is-global-scope env is-fn)) (not (ji-evars-mode? env)) (not (ji-has-local? env (get d 2))))
                  (let ((c (cell ES-UNDEF (get d 2) #t)))
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list (get d 2) c env) ret is-fn))
                  (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))))
-          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-mode? env) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-lookup-local env (get s 2)))))
+          ((and (= tag "FuncDecl") (or (ji-is-global-scope env is-fn) (ji-evars-mode? env) (and (not is-fn) (ic-has? env JI-MOD-BOX) (ji-has-local? env (get s 2)))))
            (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn))
           ((= tag "FuncDecl")
            (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
@@ -1444,12 +1445,21 @@
                    (if (and wo (rawget wo "%js-evars")) (rawset wo name f)))))
         (if (not (ic-has? env "arguments")) (ji-set-global name f)))))))
 
+(define (ji-local-boundary? k)
+  (or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments") (= k "%js-blk")))
+
+; Presence is a fact about scope, independent of the cell in a matching entry.
+(define (ji-has-local? env name)
+  (and env
+       (let ((k (get env 1)))
+         (or (= k name) (and (not (ji-local-boundary? k)) (ji-has-local? (get env 3) name))))))
+
 (define (ji-lookup-local env name)
   (if (not env)
       nil
       (let ((k (get env 1)))
         (cond ((= k name) (get env 2))
-              ((or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments") (= k "%js-blk")) nil)
+              ((ji-local-boundary? k) nil)
               (else (ji-lookup-local (get env 3) name))))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
@@ -2427,9 +2437,9 @@
                ((= (get arg 1) "Ident")
                 (let ((name (get arg 2)))
                   (let ((wo (ji-with-obj env name)) (sv (rawget (es-global) "[[JiVars]]")))
-                    (cond ((and wo (rawget wo "%js-evars") (ji-lookup-local env name)) #f)
+                    (cond ((and wo (rawget wo "%js-evars") (ji-has-local? env name)) #f)
                           (wo (es-obj-delete wo name))
-                          ((ic-lookup env name) #f)
+                          ((ic-has? env name) #f)
                           ((and (es-tbl? sv) (rawget sv name)) #f)
                           (else (es-obj-delete (es-global) name))))))
                (else (do (ji-expr arg env) #t))))
@@ -3014,6 +3024,12 @@
           (let ((pat (if (and pattern (= (get p 1) "Rest")) (get p 2) p)))
             (ji-param-layout params (+ i 1) (ji-lex-names-pat pat names #f) (or complex pattern)))))))
 
+; Put the implicit arguments binding inside the parameter boundary so
+; var hoisting finds it. Formal parameters are added above it. Arrows
+; install only the boundary and inherit arguments through normal lookup.
+(define (ji-arguments-env layout ac outer)
+  (list "arguments" ac (list JI-PARAMS (get layout 1) outer)))
+
 ; Only the cell initializer needs the run-time object. The parameter syntax
 ; and strictness decide whether the lexical environment has a with binding.
 (define (ji-param-eval-stack prev)
@@ -3116,7 +3132,7 @@
                              (evb (if has-eval (es-obj-new) nil)) (prev-w (ic-lookup fenv JI-WITH)))
                          (let ((amc (cell amap JI-ARGS-MAP #t))
                                (wc-eval (cell (if evb (list evb (if prev-w (cell-get prev-w) nil)) nil) JI-WITH #t))
-                               (base (ji-param-eval-env is-strict layout (list JI-PARAMS (get layout 1) (list JI-NEW-TARGET nc (list "arguments" ac (list JI-THIS tc fenv)))))))
+                               (base (ji-param-eval-env is-strict layout (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-THIS tc fenv))))))
                            (if (and evb (not (get layout 2))) (rawset evb "%js-evars" #t))
                            (let ((run-env (if (and has-eval (not (get layout 2))) (list JI-WITH wc-eval base) base)))
                              (if (and (not is-strict) (not (get layout 2)))
@@ -3126,8 +3142,10 @@
                                        (ic-body body env2)))
                                  (let ((env2 (ji-params-env params 1 run-env)))
                                    (ji-init-params params 1 args env2)
-                                   (let ((bac (cell (cell-get ac) "arguments" #t)))
-                                     (ic-body body (if (get layout 2) (list "arguments" bac env2) env2))))))))))))))
+                                   (ic-body body
+                                     (if (and (get layout 2) (not (ic-has? (get layout 1) "arguments")))
+                                         (let ((bac (cell (cell-get ac) "arguments" #t))) (list "arguments" bac env2))
+                                         env2)))))))))))))
                name params is-strict #f)))
       (rawset self-box "f" f) f)))
 
@@ -3142,7 +3160,7 @@
               (let ((tc (cell this-val JI-THIS #t)) (aobj (ji-make-args args is-strict nil))
                     (amap (table)) (rev (table)))
                 (let ((ac (cell aobj "arguments" #t)) (amc (cell amap JI-ARGS-MAP #t))
-                      (base (ji-param-eval-env is-strict layout (list JI-PARAMS (get layout 1) (list "arguments" ac (list JI-THIS tc fenv))))))
+                      (base (ji-param-eval-env is-strict layout (ji-arguments-env layout ac (list JI-THIS tc fenv)))))
                   (if (and (not is-strict) (not (get layout 2)))
                       (do (rawset aobj JI-ARGS-MAP rev)
                           (let ((env2 (ji-params-env params 1 (list JI-ARGS-MAP amc base))))
@@ -3714,7 +3732,7 @@
                          (tc (cell this-val JI-THIS #t)) (ac (cell (ji-make-args args is-strict nil) "arguments" #t))
                          (gc (cell buf JI-GEN #t)) (agc (cell #t JI-ASYNC-GEN #t))
                          (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
-                     (let ((base-env (list JI-PARAMS (get layout 1) (list JI-NEW-TARGET nc (list JI-GEN gc (list "arguments" ac (list JI-THIS tc fenv)))))))
+                     (let ((base-env (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-GEN gc (list JI-THIS tc fenv))))))
                        (let ((benv (ji-param-eval-env is-strict layout (if is-async (list JI-ASYNC-GEN agc base-env) base-env))))
                          (let ((body-env (ji-params-env params 1 benv)))
                            (ji-init-params params 1 args body-env)

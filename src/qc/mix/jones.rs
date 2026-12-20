@@ -529,6 +529,14 @@ fn js_runtime_property_keys() {
 #[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
+        ("function f(x){var x; return x;} f(7);", "7"),
+        ("function f(arguments=7){var arguments; return arguments;} f()+':'+f(4);", "7:4"),
+        ("function f(){let a=()=>arguments[0], b=()=>{var arguments;return typeof arguments;};return a()+':'+b();} f(8);", "8:undefined"),
+        ("let saved; async function f(){var arguments; saved=arguments[0];} f(9); saved;", "9"),
+        ("function* g(){var arguments; yield arguments[0];} g(5).next().value;", "5"),
+        ("function f(){var arguments; return arguments[0];} f(8);", "8"),
+        ("function f(x){function g(){var x; return typeof x;} return g()+':'+x;} f(9);", "undefined:9"),
+        ("function f(x){eval('var x=4'); return (delete x)+':'+x;} f(3);", "false:4"),
         ("function f({x},...r){{function x(){} function r(){}}return x+r[0];} f({x:7},2);", "9"),
         ("function f(a){{function arguments(){}} return arguments[0];} f(6);", "6"),
         ("function f(x){{function y(){return x;}}return y();} f(4);", "4"),
