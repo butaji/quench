@@ -158,30 +158,14 @@
     (let ((pat (get d 2)))
       (when (= (kind pat) "string") (jc-declare-var pat is-top)))))
 
-(define (jc-hoist-stmts stmts is-top)
-  (each (s stmts) (jc-hoist-stmt s is-top)))
+(define (js-hoist-decl s env is-top)
+  (match s
+    ((VarDecl _ ds) (jc-hoist-decls ds is-top))
+    ((FuncDecl name) (when name (jc-declare-var name is-top))))
+  env)
 
-(define (jc-hoist-stmt s is-top)
-  (when s
-    (match s
-      ((VarDecl _ ds) (jc-hoist-decls ds is-top))
-      ((FuncDecl name) (when name (jc-declare-var name is-top)))
-      ((Block body) (jc-hoist-stmts body is-top))
-      ((If _ t f) (jc-hoist-stmt t is-top) (jc-hoist-stmt f is-top))
-      ((While _ body) (jc-hoist-stmt body is-top))
-      ((DoWhile _ body) (jc-hoist-stmt body is-top))
-      ((Labeled _ body) (jc-hoist-stmt body is-top))
-      ((For (VarDecl _ ds) _ _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((For _ _ _ body) (jc-hoist-stmt body is-top))
-      ((ForIn (VarDecl _ ds) _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((ForIn _ _ body) (jc-hoist-stmt body is-top))
-      ((ForOf (VarDecl _ ds) _ body) (jc-hoist-decls ds is-top) (jc-hoist-stmt body is-top))
-      ((ForOf _ _ body) (jc-hoist-stmt body is-top))
-      ((Switch _ cs) (each (c cs) (jc-hoist-stmts (get c 3) is-top)))
-      ((Try b _ c f)
-       (jc-hoist-stmts b is-top)
-       (when c (jc-hoist-stmts c is-top))
-       (when f (jc-hoist-stmts f is-top))))))
+(define (jc-hoist-stmts stmts is-top)
+  (js-hoist-stmts stmts 1 nil is-top))
 
 (define (jc-emit-hoisted-fns stmts)
   (each (s stmts)

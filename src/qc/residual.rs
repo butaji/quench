@@ -3,11 +3,11 @@
 //! made the QuenchCode emitter's input in the VM's store, the forms `reader` would read from
 //! the data's text, without the text.
 //!
-//! A residual form is a Block node, made by the `code` primitive (primitives.rs) from its items.
-//! A node at or above `code_from` (the store's size when the generated compiler ran) is code
-//! already and is used as it is; a node below it is source data, whose strings a code position
-//! makes literals. A heap table (a list grown by code-open and code-add!, a tuple) is converted
-//! when it becomes an item of a node.
+//! A residual form is a Block node, made by the `code` primitive (primitives.rs) from its items, or
+//! grown by `put!` past its end (`code-add!`). A node at or above `code_from` (the store's size when
+//! the generated compiler ran) is code already and is used as it is; a node below it is source data,
+//! whose strings a code position makes literals. A heap table (a list, a tuple) is converted when it
+//! becomes an item of a node.
 
 use crate::block::{Atom, Blocks, Head, Kind, Ref};
 use crate::heap::str::{NO_SYM, Str};
@@ -103,6 +103,13 @@ fn block(code_from: u32, b: &mut Blocks, r: Ref, mode: Mode) -> Ref {
         None if matches!(b.atom(r), Atom::Str(_)) => b.node_of(&[Ref::head(Head::Quote), r]),
         None => r,
     }
+}
+
+/// A fresh node of the items of `r` (a node), each as `form` makes it in code: a copy to change.
+pub fn copy_node(code_from: u32, b: &mut Blocks, r: Ref) -> Ref {
+    let items = b.items(r.payload()).to_vec();
+    let refs: Vec<Ref> = items.into_iter().map(|x| block(code_from, b, x, Mode::Code)).collect();
+    b.node_of(&refs)
 }
 
 /// Definition `d`'s names node: `(define sig body (names v n ...))` has one, the variables' display

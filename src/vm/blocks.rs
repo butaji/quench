@@ -56,11 +56,28 @@ impl Vm {
         self.blocks.items(b.payload() as u32).len()
     }
 
-    /// `b[k] = v` of the Block `b`. Nil past the items is already there, as in a list; Err when
-    /// `b` has no item `k` for another value or `v` is not source data.
+    /// `b[k] = v` of the Block `b`. Past its last item, `v` (nil is nothing) is appended as a residual
+    /// item, as `code` makes one (`residual::form`): how residual forms are built. Nil past the
+    /// items is already there, as in a list; Err when `b` has no item `k` for another value or `v`
+    /// is not source data.
     pub fn block_put(&mut self, b: Value, k: Value, v: Value) -> Result<(), Value> {
-        let r = self.block_ref(v);
         let i = k.as_int().wrapping_sub(FIRST) as usize;
+        if k.is_int() && i == self.block_len(b) {
+            if !v.is_nil() {
+                let r = crate::qc::residual::form(self.host.code_from, &mut self.blocks, v, crate::qc::residual::Mode::Code);
+                self.adopt_syms();
+                self.blocks.grow(b.payload() as u32, r);
+            }
+            return Ok(());
+        }
+        if b.payload() as u32 >= self.host.code_from && k.is_int() && i < self.block_len(b) {
+            // A residual node's item is code, as `code` makes it.
+            let r = crate::qc::residual::form(self.host.code_from, &mut self.blocks, v, crate::qc::residual::Mode::Code);
+            self.adopt_syms();
+            self.blocks.set_item(b.payload() as u32, i, r);
+            return Ok(());
+        }
+        let r = self.block_ref(v);
         match r {
             Some(r) if k.is_int() && self.blocks.set_item(b.payload() as u32, i, r) => Ok(()),
             Some(Ref::NIL) if k.is_int() && i >= self.block_len(b) => Ok(()),

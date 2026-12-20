@@ -9,10 +9,10 @@
 ; ---- residual code builders ----
 ; The one place residual code is made. mix's residual forms (let, if, do, set!, copies of nodes,
 ; tuples of values) are built only through these, so the representation can change here alone.
-; A residual form is a Block node the primitive `code` makes of its items (residual.rs); an
-; incremental form a table grown by code-add! (converted when it becomes an item), a tuple a
-; headless table, and a residual argument list a (table). Fixed arity (not varargs), so mix can
-; specialize them; each body is one application, so mix unfolds them away.
+; A residual form is a Block node the primitive `code` makes of its items (residual.rs). A residual
+; list grown by code-add! (a list's `put!` past its end) is a Block node (code-table), or a table
+; converted when it becomes an item (code-open's head, a tuple). Fixed arity (not varargs), so mix
+; can specialize them; each body is one application, so mix unfolds them away.
 (define (code0 head) (code head))
 (define (code1 head a) (code head a))
 (define (code2 head a b) (code head a b))
@@ -24,7 +24,7 @@
 (define (tuple2 a b) (list a b))
 (define (tuple3 a b c) (list a b c))
 (define (tuple4 a b c d) (list a b c d))
-(define (code-table) (table))
+(define (code-table) (code))
 
 ; Stable facts (mix-fold.qc): read as any global or field; written through stable-set! and
 ; stable-put!, which revert each residual function folded under the fact to its generic version.

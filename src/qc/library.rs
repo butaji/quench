@@ -17,6 +17,7 @@ use crate::qc::builder::MAX_REGS;
 use crate::proto::Proto;
 use crate::qc::par::compile::compile_all;
 use crate::qc::{boot, native, primitives};
+use crate::qc::mix::shown;
 use crate::value::Value;
 use crate::vm::{Args, NativeFn, Roots, Vm};
 
@@ -165,7 +166,7 @@ impl Loader {
         let f = boot::run(vm, proto)?.first().copied().ok_or("the library module has no value")?;
         let f = roots.push(vm, f);
         let input = self.input(vm, roots, path, &m.imports)?;
-        let out = vm.call(f, &[input]).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        let out = vm.call(f, &[input]).map_err(|e| format!("{path}: {}", shown(vm, e)))?;
         let t = out.first().copied().ok_or("the library module returns no exports")?;
         let t = roots.push(vm, t);
         self.tables.push(t);
@@ -180,19 +181,15 @@ impl Loader {
         let input = vm.table();
         let input = roots.push(vm, input);
         let k = vm.int(PRIMS_SLOT as i64);
-        vm.set(input, k, self.prims).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+        vm.set(input, k, self.prims).map_err(|e| format!("{path}: {}", shown(vm, e)))?;
         for (j, e) in imports.iter().enumerate() {
             let from = vm.int(e.2 as i64 + 1);
             let v = vm.get(self.tables[e.1], from);
             let k = vm.int((j + FIRST_IMPORT_SLOT) as i64);
-            vm.set(input, k, v).map_err(|e| format!("{path}: {}", show(vm, e)))?;
+            vm.set(input, k, v).map_err(|e| format!("{path}: {}", shown(vm, e)))?;
         }
         Ok(input)
     }
-}
-
-fn show(vm: &mut Vm, e: Value) -> String {
-    String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
 /// The module of each of `files`, in load order: each imports the exports of the files before it.
@@ -253,7 +250,7 @@ mod tests {
         let src = b"return select('#', 1, nil, 3), math.floor(2.5), select(2, pcall(function() return table.concat(nil) end))";
         let f = load::load(&mut vm, src, "t").unwrap();
         let r = vm.call(f, &[]).unwrap();
-        let shown: Vec<String> = r.iter().map(|&v| String::from_utf8_lossy(&vm.print_value(v)).into_owned()).collect();
+        let shown: Vec<String> = r.iter().map(|&v| crate::qc::mix::shown(&mut vm, v)).collect();
         assert_eq!(shown, ["3", "2", "t:1: bad argument #1 to 'concat' (table expected, got nil)"]);
     }
 }

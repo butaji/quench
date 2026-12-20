@@ -102,9 +102,9 @@
 ; ---- queries ----
 
 ; An op's cost: one dispatch to the next cell, and its Block's fast path with the prims that end
-; a chain (goto, enter, done) free, as that dispatch pays for whichever it takes.
+; a chain (goto, enter, leave, done) free, as that dispatch pays for whichever it takes.
 (define DISPATCH "goto")
-(define OP-CTX (record-of (list "free" (record-of '("goto" #t "enter" #t "done" #t)))))
+(define OP-CTX (record-of (list "free" (record-of '("goto" #t "enter" #t "leave" #t "done" #t)))))
 (define (cost-of op) (+ (get PRIM-COST DISPATCH) (hylo COST OPS (get OP-BLOCKS op) OP-CTX)))
 
 ; Block b, when its static cost is within n Ir; else the build fails.
@@ -129,5 +129,5 @@
 (define (deps-loop c b ctx) (set-union c b))
 (define DEPS (record-of '("prim" "deps-leaf" "seq-unit" "no-set" "seq-cat" "set-union" "call-unit" "no-set"
                           "call-cat" "set-union" "if" "deps-if" "loop" "deps-loop")))
-(define (block-deps b) (joined-list (set-names (hylo DEPS OPS b nil))))
-(define (joined-list names) ((get table "sort") names) names)
+(define (block-deps b) (set-names (hylo DEPS OPS b nil)))
+(define (op-deps name) (block-deps (get OP-BLOCKS name)))

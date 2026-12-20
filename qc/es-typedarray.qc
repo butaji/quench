@@ -637,14 +637,6 @@
                                        (es-ta-coerce-num tname (op old v))) v)))
                     (rawset ta (es-num-to-str idx) nv) old))))))))))
 
-(define (es-atomics-wait-prep args)
-  (let ((ta (es-arg args 0)))
-    (let ((name (es-atomics-validate-ta ta #t #f)))
-      (es-ta-require (es-ta-is-sab? (rawget ta "[[ViewedArrayBuffer]]")) "Atomics.wait/waitAsync requires a SharedArrayBuffer")
-      (let ((idx (es-atomics-validate-access ta (es-arg args 1))))
-        (let ((val (es-atomics-coerce-val name (es-arg args 2))) (to-arg (es-arg args 3)))
-          (es-args-2 (es-ta-val-eq (es-atomics-read ta name idx) val) (if (es-undef? to-arg) ES-INF (es-to-num to-arg))))))))
-
 ; ---- TypedArray constructor & instance helpers ----
 
 (define (es-ta-new-instance proto ctor-name bpe buf byte-off byte-len len)

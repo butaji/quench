@@ -18,7 +18,6 @@
 ; until super() returns. Private names are environment entries "#x" whose cells hold a token made
 ; per class evaluation; an object's private members sit in a bag keyed by the token.
 
-(define JI-NT-STACK (table))
 (define JC-HOME "%js2-home")
 (define JC-FN "%js2-fn")
 (define JC-CLS "%js2-cls")
@@ -100,9 +99,6 @@
 
 (define (jc-super-obj? x) (= (jt-tag x) "Super"))
 
-; Whether a member or property key is a private name: a non-computed key "#x".
-(define (jc-priv? key comp)
-  (and (= comp 0) (= (kind key) "string") (= (js-str-char-at key 0) "#")))
 
 ; The static member or expression is one the class machinery handles: a super property, or a
 ; private name (its object and key come from the environment's private names).
