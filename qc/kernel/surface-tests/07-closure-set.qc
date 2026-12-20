@@ -1,0 +1,6 @@
+; => (1 2 3)
+(define (make-counter)
+  (let ((n 0))
+    (fn () (begin (set! n (+ n 1)) n))))
+(define c (make-counter))
+(list (c) (c) (c))
