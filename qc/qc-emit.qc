@@ -352,7 +352,6 @@
       (qe-op-into dst (op-code "LoadNil") 0 0 0)))
 
 ; A sequence: every form from index from for its effect but the last, which goes to dst.
-(define (qe-body forms dst) (qe-body-from forms 1 dst))
 (define (qe-body-from forms from dst)
   (let ((n (len forms)) (i from))
     (if (> from n)

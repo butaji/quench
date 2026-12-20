@@ -401,13 +401,6 @@
   (let ((p (es-to-prim-num v)))
     (if (es-bigint? p) p (es-to-num p))))
 
-(define (es-num-binop a b num-fn bi-fn)
-  (let ((pa (es-to-numeric a)))
-    (let ((pb (es-to-numeric b)))
-      (cond ((and (es-bigint? pa) (es-bigint? pb)) (bi-fn (es-bigint-to-num pa) (es-bigint-to-num pb)))
-            ((or (es-bigint? pa) (es-bigint? pb)) (es-throw-type-error "Cannot mix BigInt and other types"))
-            (else (num-fn pa pb))))))
-
 (define (es-sub a b)
   (let ((pa (es-to-numeric a)))
     (let ((pb (es-to-numeric b)))
@@ -3909,15 +3902,6 @@
           (js-tick)
           (cond ((< i m) (es-obj-set-with arr (es-num-to-str i) (es-arg items i) #t) (loop (+ i 1)))
                 ((< i n) (es-obj-delete arr (es-num-to-str i)) (loop (+ i 1)))))))))
-
-(define (es-map-set m k v)
-  (let ((items (rawget m ES-MAP-KEY)))
-    (let loop ((i 0) (n (es-arr-len items)))
-      (js-tick)
-      (if (>= i n) (es-arr-push items (es-args-2 k v))
-          (let ((pair (es-arg items i)))
-            (if (es-same-value-zero (es-arg pair 0) k) (rawset pair "1" v) (loop (+ i 1) n)))))
-    m))
 
 (define (es-json-prop-list arr i n out)
   (js-tick)
