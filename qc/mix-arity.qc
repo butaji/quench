@@ -235,7 +235,7 @@
 (define (ar-raise-let c v t f sigs cand s)
   (let ((w (ar-local f cand s v)))
     (if w
-        (ar-let-parts (ar-parts v w 1 (tuple0)) (ar-init-parts t w f sigs cand s) (ar-raise (get c 3) f sigs cand s) 1)
+        (bind-args (ar-parts v w 1 (tuple0)) (ar-init-parts t w f sigs cand s) 1 nil (ar-raise (get c 3) f sigs cand s))
         (ar-raise-from c 1 f sigs cand s))))
 
 ; Initializer t's w components, raised: a tuple's, padded, or the replaced candidate's own with
@@ -259,10 +259,6 @@
 
 (define (ar-raise-rest c i f sigs cand s out)
   (if (> i (len c)) out (ar-raise-rest c (+ i 1) f sigs cand s (conj out (ar-raise (get c i) f sigs cand s)))))
-
-; (let ((v_i c_i)) ...) nested in order around body.
-(define (ar-let-parts vs cs body i)
-  (if (> i (len vs)) body (code2 "let" (tuple1 (tuple2 (get vs i) (get cs i))) (ar-let-parts vs cs body (+ i 1)))))
 
 (define (ar-raise-args c i sig f sigs cand s out)
   (if (> i (len c))

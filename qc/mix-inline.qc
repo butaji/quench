@@ -142,9 +142,14 @@
 
 ; The body with each parameter renamed (not standing for its argument) bound to its argument.
 (define (bind-args sig c i names body)
-  (cond ((> i (len sig)) body)
-        ((= (get names (get sig i)) (get c i)) (bind-args sig c (+ i 1) names body))
-        (else (code2 "let" (tuple1 (tuple2 (get names (get sig i)) (get c i))) (bind-args sig c (+ i 1) names body)))))
+  (bind-args-into sig c i names body (tuple0)))
+
+(define (bind-args-into sig c i names body binds)
+  (if (> i (len sig))
+      (if (= (len binds) 0) body (code2 "let" binds body))
+      (let ((v (if names (get names (get sig i)) (get sig i))) (x (get c i)))
+        (bind-args-into sig c (+ i 1) names body
+                        (if (and names (= v x)) binds (conj binds (tuple2 v x)))))))
 
 ; Name -> new name of each variable code c binds, into `out`.
 (define (binders c out tag)
