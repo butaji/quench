@@ -52,6 +52,12 @@ fn seed_lua_compiler_is_cogen_of_lua_interp() {
     check_generated(super::lua_cost::LUA_COMPILER, &project::LUA_INTERP);
 }
 
+#[law]
+fn seed_js_compiler_is_cogen_of_js_interp() {
+    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), crate::js::GEN_PATH);
+    check_generated(&path, &project::JS_INTERP);
+}
+
 /// Per function (depth first): instructions of `a` and `b`, which must have one shape.
 fn pairs(a: &Proto, b: &Proto, out: &mut Vec<(String, usize, usize)>) {
     out.push((b.name.clone(), a.code.len(), b.code.len()));

@@ -89,7 +89,7 @@ target/release/qx build                           # writes the runtime to target
 
 The repository is one Cargo package, `qx`: the library `ql` (`src/lib.rs`), the bootstrap `quench-exp`, and the developer tools `qx`, `peak-rss`, `test262` and `quench-js` (`src/bin/`). The engine is pure Rust.
 
-Copy `target/quench` to the target machine with the same OS and CPU capabilities. QX emits one set of native handlers and freezes separate QC, Lua and JS startup heaps. Quench selects a heap by script extension, with Lua as the default. QX generates the JS compiler from the interpreter through the third and second Futamura projections. Quench runs that compiler on each input script. The separate `qx js` command still uses the direct compiler. Pass `--no-jit` before the script to disable runtime tiering.
+Copy `target/quench` to the target machine with the same OS and CPU capabilities. QX emits one set of native handlers and freezes separate QC, Lua and JS startup heaps. Quench selects a heap by script extension, with Lua as the default. QX generates the JS compiler from the interpreter through the third and second Futamura projections. Quench runs that compiler on each input script. The separate `qx js` command runs the same generated compiler (`qc/gen/js-compiler.qc`). Pass `--no-jit` before the script to disable runtime tiering.
 
 ```sh
 ./target/quench app.qc

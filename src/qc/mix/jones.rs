@@ -106,14 +106,6 @@ pub(crate) fn val_str(vm: &mut Vm, v: Value) -> String {
     String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
 }
 
-/// Instruction count for the same direct compiler used by the JS CLI.
-fn js_compile_instructions(src: &str) -> Result<usize, String> {
-    let mut vm = js::fast_vm()?;
-    let ast = js::source(&mut vm, src, "test.js")?;
-    let proto = js::compile_fast(&mut vm, ast)?;
-    Ok(instructions(&proto))
-}
-
 /// The JS corpus: programs with their expected values. The first four are the original
 /// former `futamura_p1_matches_direct` test; the rest cover functions, closures, objects, arrays, loops
 /// and try/catch.
@@ -140,6 +132,33 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("class A { ['k'] = 5 } new A().k;", "5"),
 ];
 
+/// The instruction count of the direct compiler (js-compile, deleted with the fast VM) on each
+/// JS_CORPUS program, frozen when that compiler was retired. `js_first_projection` requires P1 to
+/// stay at or under it; the bound is never raised.
+const JS_DIRECT_BOUND: &[(&str, usize)] = &[
+    ("1 + 2 * 3;", 4),
+    ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", 27),
+    ("function make(n) { return () => { n = n + 1; return n; }; } let inc = make(5); inc(); inc();", 27),
+    ("let o = { a: 1 }; o.b = 2; let arr = [10, 20, 30]; o.a + o.b + arr[1] + arr.length;", 34),
+    ("let add = (x, y) => x + y; add(3, 4);", 14),
+    ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", 18),
+    ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", 14),
+    ("function sum(n) { let s = 0; let i = 0; while (i < n) { i = i + 1; s = s + i; } return s; } sum(100);", 28),
+    ("let arr = [1, 2, 3, 4]; let t = 0; for (let i = 0; i < arr.length; i++) { t += arr[i]; } t;", 36),
+    ("let o = {}; for (let i = 0; i < 3; i++) { o[i] = i * i; } o[2] + o[1];", 34),
+    ("let p = { x: { y: 5 } }; p.x.y * 2;", 24),
+    ("function counter() { let n = 0; return () => { n = n + 1; return n; }; } let k = counter(); k(); k(); k();", 32),
+    ("try { throw 42; } catch (e) { e + 1; }", 13),
+    ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", 39),
+    ("let x = 5; x > 3 ? 'big' : 'small';", 8),
+    ("class A { x = 1; } new A().x;", 8),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", 8),
+    ("class A { static s = 3; } A.s;", 3),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", 8),
+    ("class A { ['k'] = 5 } new A().k;", 8),
+];
+
+
 // Keep cost collection opt-in even when projection laws run first or alone.
 // A validation memo has no instruction count and cannot satisfy a cost query.
 type JsProjection<T> = Result<(String, T, String), String>;
@@ -159,7 +178,7 @@ fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
 
 /// The JS programs' first projections against the direct compiler, one outcome per program: the
 /// row it prints (None when a run fails), its failures, and whether its residual is over
-/// js-compile's instruction count.
+/// the direct bound (`JS_DIRECT_BOUND`).
 fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
     let kind = "js";
     crate::parallel::map(JS_CORPUS, |&(src, want)| {
@@ -178,15 +197,14 @@ fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
         if p1.0 != direct {
             bad.push(format!("{kind} P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
-        let jc = match js_compile_instructions(src) {
-            Ok(n) => n,
-            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")], false),
+        let Some(&(_, jc)) = JS_DIRECT_BOUND.iter().find(|(s, _)| *s == src) else {
+            return (None, vec![format!("no JS_DIRECT_BOUND row for `{src}`")], false);
         };
         let over = p1.1 > jc;
         if over {
-            bad.push(format!("{kind} P1 {} > js-compile {jc} on `{src}`", p1.1));
+            bad.push(format!("{kind} P1 {} > direct bound {jc} on `{src}`", p1.1));
         }
-        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
+        let row = format!("P1 {:>6}  bound {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
         (Some(row), bad, over)
     })
 }
@@ -199,7 +217,7 @@ fn js_first_projection() {
     let outcomes = js_first_outcomes();
     let rows: Vec<String> = outcomes.iter().filter_map(|(row, _, _)| row.clone()).collect();
     let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad, _)| bad).collect();
-    eprintln!("{kind} first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
+    eprintln!("{kind} first projection, instructions (residual vs direct bound):\n{}", rows.join("\n"));
     assert!(bad.is_empty(), "{} {kind} programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
 }
 
