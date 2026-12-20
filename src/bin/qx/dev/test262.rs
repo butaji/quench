@@ -854,12 +854,8 @@ fn run_one(
                 run_harness(vm, *h)?;
             }
         }
-        if meta.module {
-            let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-            CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
-        } else {
-            CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
-        }
+        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
         let r = run_file(vm, &full_src, rel, meta.module);
         CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
         r
