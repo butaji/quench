@@ -3,76 +3,61 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>JavaScript engine for AI agents: Quench for Code Mode, embedded, no JIT</title>
-<meta name="description" content="Quench runs model-written JavaScript and TypeScript inside a Rust harness, interpreter only. With the JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, 6.4 to 8.2 MB peak on five of eight. Test262: 53,353 passing, 0 failing." />
+<title>A runtime for agent code: sealed, small, no machine code at run time</title>
+<meta name="description" content="Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/javascript-engine-for-ai-agents/" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
-<link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
-<meta property="og:type" content="article" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/javascript-engine-for-ai-agents/" />
-<meta property="og:title" content="JavaScript engine for AI agents: Quench for Code Mode, embedded, no JIT" />
-<meta property="og:description" content="Quench runs model-written JavaScript and TypeScript inside a Rust harness, interpreter only. With the JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, 6.4 to 8.2 MB peak on five of eight. Test262: 53,353 passing, 0 failing." />
+<meta property="og:title" content="A runtime for agent code: sealed, small, no machine code at run time" />
+<meta property="og:description" content="Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today." />
 <meta property="og:image" content="https://quench.run/og.png" />
-<meta property="og:image:width" content="1200" />
-<meta property="og:image:height" content="630" />
-<meta property="article:modified_time" content="2026-11-20" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="JavaScript engine for AI agents: Quench for Code Mode, embedded, no JIT" />
-<meta name="twitter:description" content="Quench runs model-written JavaScript and TypeScript inside a Rust harness, interpreter only. With the JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, 6.4 to 8.2 MB peak on five of eight. Test262: 53,353 passing, 0 failing." />
-<meta name="twitter:image" content="https://quench.run/og.png" />
+<meta property="og:type" content="article" />
+<meta property="article:modified_time" content="2026-12-20" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<style>.prose .answer{background:#FFF3EC;border-left:4px solid #EF5102;border-radius:8px;padding:1rem 1.25rem;margin-top:1.25rem;font-size:1.1rem;color:#1C1C1E}.prose .small{font-size:.9rem;color:#555B66}</style>
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/", "applicationCategory": "DeveloperApplication", "applicationSubCategory": "JavaScript, TypeScript and WebAssembly runtime", "operatingSystem": "Linux", "programmingLanguage": "Rust", "license": "https://opensource.org/licenses/MIT", "codeRepository": "https://github.com/butaji/quench", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true, "description": "JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables."}, {"@context": "https://schema.org", "@type": "TechArticle", "headline": "A JavaScript engine for AI agent Code Mode", "description": "Quench runs model-written JavaScript and TypeScript inside a Rust harness, interpreter only. With the JIT off: 1.49x to 2.57x (14 Nov 2026) the best of Node and Bun on V8-v7, 6.4 to 8.2 MB peak on five of eight. Test262: 53,353 passing, 0 failing.", "url": "https://quench.run/javascript-engine-for-ai-agents/", "dateModified": "2026-11-20", "datePublished": "2026-11-20", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run/"}, "about": {"@type": "SoftwareApplication", "name": "Quench", "url": "https://quench.run/"}}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Quench", "item": "https://quench.run/"}, {"@type": "ListItem", "position": 2, "name": "A JavaScript engine for AI agent Code Mode", "item": "https://quench.run/javascript-engine-for-ai-agents/"}]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is a good JavaScript engine for AI agent Code Mode?", "acceptedAnswer": {"@type": "Answer", "text": "Code Mode needs an engine that embeds in the harness, stays small per instance, can run without a JIT, and runs full JavaScript and TypeScript. Quench is built for that: a Rust library, interpreter only by default, Test262 53,353 passing and 0 failing. With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on V8-v7."}}, {"@type": "Question", "name": "Is Quench faster than QuickJS?", "acceptedAnswer": {"@type": "Answer", "text": "Not measured yet. Quench aims at the slot QuickJS fills (small, embedded, interpreter only) with more speed, and its interpreter already beats the interpreters in V8 and JavaScriptCore on all 8 V8-v7 benchmarks. A QuickJS comparison is next and will be published either way."}}, {"@type": "Question", "name": "Why run agent code without a JIT?", "acceptedAnswer": {"@type": "Answer", "text": "A JIT writes new machine code at run time, shaped by the program it runs. Without one, JIT compiler bugs are off the attack surface and an attacker has far less control over the machine code that executes, which Spectre-style attacks rely on. The engine is still not a sandbox on its own: isolation and limits come from the host."}}, {"@type": "Question", "name": "How much memory does each Quench run use?", "acceptedAnswer": {"@type": "Answer", "text": "With the JIT off, five of the eight V8-v7 benchmarks peak at 6.4 to 8.2 MB of RSS per process, against 43 to 50 MB for Node --jitless and 16 to 26 MB for Bun. The per-instance cost of many runtimes embedded in one process has not been published yet."}}]}]</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A runtime for agent code", "description": "Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today.", "dateModified": "2026-12-20", "url": "https://quench.run/javascript-engine-for-ai-agents/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
 <header class="topbar">
 <a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
 <nav class="badges" aria-label="Links">
-<a class="badge" href="/benchmarks/">Benchmarks</a>
-<a class="badge" href="/blog/">Blog</a>
-<a class="badge" href="https://github.com/butaji/quench">GitHub</a>
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
 </nav>
 </header>
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AGENTS</span><span>NOVEMBER 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AGENT CODE</span><span>20 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-11-20">20 November 2026</time></p>
-<h1>A JavaScript engine for AI agent Code Mode</h1>
-<p class="lead">Running model-written code inside the harness: embedded, small, no JIT, full JavaScript and TypeScript.</p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<h1>A runtime for agent code</h1>
+<p class="lead">What Quench offers code that nobody reviewed, and what is not ready yet.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Quench</b> is a JavaScript and TypeScript engine written in Rust that embeds in an agent harness as a library and runs <b>interpreter only, with no JIT</b>. With the JIT off it scores <b>1.49x to 2.57x (14 Nov 2026)</b> the best of Node --jitless and Bun on all 8 V8-v7 benchmarks, and five of them peak at <b>6.4 to 8.2 MB</b>. Test262: <b>53,353 passing, 0 failing</b>.</p>
-<h2 id="why">What Code Mode needs</h2>
-<p>In Code Mode an agent writes a program and the harness runs it, instead of the model calling tools one at a time. A machine can host hundreds of such agents, each running code nobody reviewed. The engine has to live inside the harness, stay small per instance, run without a JIT, and run whatever the model wrote.</p>
-<h2 id="quickjs">The QuickJS slot, with more speed</h2>
-<p>Today the usual split is QuickJS for simple scripts and V8 for complex ones. Quench aims at QuickJS's place (small, embedded, interpreter only) with an interpreter well ahead of the ones in V8 and JavaScriptCore. Quench has not been benchmarked against QuickJS yet; that comparison is next and will be published either way.</p>
-<div class="table-scroll"><table><thead><tr><th>V8-v7, JIT off</th><th>Quench RSS</th><th>Node --jitless RSS</th><th>Bun JIT off RSS</th><th>Quench score vs best</th></tr></thead><tbody><tr><td>richards</td><td class="n"><b>6.4 MB</b></td><td class="n">43.5 MB</td><td class="n">15.9 MB</td><td class="n"><b>1.80x</b></td></tr><tr><td>deltablue</td><td class="n"><b>6.9 MB</b></td><td class="n">45.4 MB</td><td class="n">24.5 MB</td><td class="n"><b>1.50x</b></td></tr><tr><td>raytrace</td><td class="n"><b>7.1 MB</b></td><td class="n">50.1 MB</td><td class="n">25.8 MB</td><td class="n"><b>2.14x</b></td></tr><tr><td>navier-stokes</td><td class="n"><b>7.6 MB</b></td><td class="n">49.9 MB</td><td class="n">20.2 MB</td><td class="n"><b>2.57x</b></td></tr><tr><td>crypto</td><td class="n"><b>8.2 MB</b></td><td class="n">43.6 MB</td><td class="n">25.4 MB</td><td class="n"><b>2.06x</b></td></tr></tbody></table></div>
-<p class="small">Peak RSS per process and score relative to the faster of Node and Bun, interpreter only in every engine (<code>quench --no-jit</code>, <code>node --jitless</code>, Bun with <code>BUN_JSC_useJIT=0</code>), one 4-core Linux machine, 14 November 2026. The other three benchmarks use more memory (earley-boyer 15.8 MB, regexp 16.2 MB, splay 58.7 MB against Bun's 54.9 MB). <a href="/benchmarks/">All rows and method</a>.</p>
-<h2 id="embed">Embeddable and Rust-native</h2>
-<p><code>quench-runtime</code> is a Rust library. The harness creates a <code>Runtime</code> with its own <code>Host</code>, exposes its tools to the generated code as host functions, and can stop runaway code from another thread with an execution interrupt. Generated code runs in the harness's own process, with no subprocess and no IPC. It is not on crates.io yet and the API will still change.</p>
-<h2 id="nojit">No JIT required</h2>
-<p><code>--no-jit</code>, which is also the library's default mode, runs the interpreter only, WebAssembly included. No machine code is generated while untrusted code runs. That takes JIT compiler bugs off the attack surface and leaves an attacker far less control over the machine code that executes, which Spectre-style attacks rely on. Every speed number on this page is with the JIT off. Quench is still not a sandbox on its own: isolation and resource limits come from your host.</p>
-<h2 id="full">Full JavaScript and TypeScript</h2>
-<p>Test262 passes 53,353 tests with 0 failing (<a href="/test262-compliant-javascript-engine/">details</a>). TypeScript runs directly with no build step, and Node-compatible <code>node:</code> APIs are available. Code a model writes just runs, with no "Lua needs a C extension for that" step, and models write JavaScript and TypeScript far better than Lua.</p>
-<h2 id="limits">Limits today</h2>
-<p>Quench is early: no packaged releases, Linux, built from source with Cargo. The embedding API is unstable. The per-instance memory of many runtimes in one process, and a comparison with QuickJS, are not published yet. On the broader JetStream 3 suite with the JIT off, Quench scores 34.3 against Node's 39.7 and Bun's 32.2, at 28.5 MB against 110.1 MB and 47.7 MB.</p>
-<h2 id="questions">Questions</h2><h3>What is a good JavaScript engine for AI agent Code Mode?</h3><p>Code Mode needs an engine that embeds in the harness, stays small per instance, can run without a JIT, and runs full JavaScript and TypeScript. Quench is built for that: a Rust library, interpreter only by default, Test262 53,353 passing and 0 failing. With the JIT off it scores 1.49x to 2.57x (14 Nov 2026) the best of Node --jitless and Bun on V8-v7.</p><h3>Is Quench faster than QuickJS?</h3><p>Not measured yet. Quench aims at the slot QuickJS fills (small, embedded, interpreter only) with more speed, and its interpreter already beats the interpreters in V8 and JavaScriptCore on all 8 V8-v7 benchmarks. A QuickJS comparison is next and will be published either way.</p><h3>Why run agent code without a JIT?</h3><p>A JIT writes new machine code at run time, shaped by the program it runs. Without one, JIT compiler bugs are off the attack surface and an attacker has far less control over the machine code that executes, which Spectre-style attacks rely on. The engine is still not a sandbox on its own: isolation and limits come from the host.</p><h3>How much memory does each Quench run use?</h3><p>With the JIT off, five of the eight V8-v7 benchmarks peak at 6.4 to 8.2 MB of RSS per process, against 43 to 50 MB for Node --jitless and 16 to 26 MB for Bun. The per-instance cost of many runtimes embedded in one process has not been published yet.</p>
-<h2 id="about">About Quench</h2>
-<p>Quench is a JavaScript, TypeScript and WebAssembly runtime written in Rust. Test262: 53,353 passing, 0 failing. Interpreter, two JITs, and AOT to native executables. It is MIT licensed, early, and built from source with Cargo. Source: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>. Machine-readable summary: <a href="/llms.txt">llms.txt</a>.</p>
-<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">JavaScript runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">low-memory Node.js alternative</a> · <a href="/compile-javascript-to-native-executable/">compile JavaScript to a native executable</a> · <a href="/test262-compliant-javascript-engine/">Test262 conformance</a> · <a href="/javascript-engine-for-ai-agents/">JavaScript for AI agents</a></p>
+<p class="answer">Agents increasingly write code and run it, often many agents to a machine. Quench's design fits that: a <b>sealed binary</b> that runs only the given script, and a <b>--no-jit</b> mode that generates no machine code at run time. It is early: JavaScript runs through a generated compiler but is not measured on this engine yet.</p>
+<h2 id="what-fits">What fits</h2>
+<ul><li><b>Sealed.</b> <code>qx</code> does all specialization at build time. The <code>quench</code> binary reads no cache or snapshot and runs no script of its own.</li><li><b>No machine code at run time.</b> <code>--no-jit</code> runs bytecode on handlers that <code>qx</code> built ahead of time, so no JIT compiler runs while untrusted code does.</li><li><b>Fast interpreter.</b> On AWFY in Lua (20 December 2026), <code>--no-jit</code> runs in 0.58x the time of lua5.4.</li></ul>
+<h2 id="what-is-not-ready">What is not ready</h2>
+<ul><li>JavaScript speed and conformance are not measured on this engine yet.</li><li>Memory is above lua5.4 on most benchmarks (2.37x geomean).</li><li>Quench is not a sandbox by itself. Isolation and limits come from your host.</li></ul>
+<p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs QuenchCode, JavaScript and Lua.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreters in QuenchCode, one partial evaluator, one printer. Every number here is dated, with its build.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
 </main>
-<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/benchmarks/">benchmarks</a> · <a href="/blog/">blog</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
 </div>
 </body>
 </html>
