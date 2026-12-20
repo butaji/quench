@@ -887,10 +887,13 @@
 (define (ji-check-script-lex ln)
   (if ln
       (do (js-tick)
-          (let ((sv (rawget (es-global) "[[JiVars]]")))
-            (if (and (es-tbl? sv) (rawget sv (get ln 1)))
-                (es-throw-syntax-error (.. "Identifier '" (get ln 1) "' has already been declared"))
-                (ji-check-script-lex (get ln 3)))))))
+          (let ((nm (get ln 1)) (g (es-global)))
+            (let ((sv (rawget g "[[JiVars]]")) (gl (rawget ES-R "lex")) (d (es-get-own-desc g nm)))
+              (if (or (and (es-tbl? sv) (rawget sv nm))
+                      (and (es-tbl? gl) (not (= (rawget gl nm) nil)))
+                      (and (not (es-nil? d)) (= (rawget d "configurable") #f)))
+                  (es-throw-syntax-error (.. "Identifier '" nm "' has already been declared"))
+                  (ji-check-script-lex (get ln 3))))))))
 
 (define (ji-run-program script)
   (let ((stmts (get script 2)))
@@ -951,6 +954,7 @@
                                  (ji-mod-populate-star ns mod-box cur-path cache)
                                  e2)))
                            (do (ji-check-script-lex (ji-lex-names-stmts stmts 1 nil))
+                               (ji-eval-check-global-ext (ji-gvar-stmts stmts 1 #f nil) stmts 1)
                                (ji-hoist-lex stmts 1 env0)))))
               (ji-hoist stmts 1 env nil #f))))))))
 
@@ -2230,8 +2234,19 @@
   (if (> i (len props))
       (if rest (ji-assign-pat rest (ji-obj-rest obj excluded) env))
       (let ((p (get props i)))
-        (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2)))))
-          (ji-assign-pat (get p 3) (es-obj-get obj key) env)
+        (let ((key (ji-prop-key (if (= (get p 4) 1) (ji-expr (get p 2) env) (get p 2))))
+              (tgt (get p 3)))
+          (let ((id (cond ((= (kind tgt) "string") tgt)
+                          ((and (= (kind tgt) "table") (= (get tgt 1) "DefaultPat") (= (kind (get tgt 2)) "string")) (get tgt 2))
+                          (else nil))))
+            (if id
+                (let ((wo (ji-with-obj env id)) (raw-v (es-obj-get obj key)))
+                  (let ((v (if (and (= (kind tgt) "table") (es-undef? raw-v)) (ji-expr (get tgt 3) env) raw-v)))
+                    (if (and (= (kind tgt) "table") (es-undef? raw-v)) (ji-set-fn-name v (get tgt 3) id))
+                    (if wo (ji-with-set wo id v env)
+                        (let ((c (ic-lookup env id)))
+                          (if c (ji-assign-cell c id v env) (ji-set-global id v))))))
+                (ji-assign-pat tgt (es-obj-get obj key) env)))
           (ji-assign-obj-pat props (+ i 1) rest obj env (list key excluded))))))
 
 ; ---- expressions ----

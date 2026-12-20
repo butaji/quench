@@ -204,6 +204,7 @@ fn futamura_p2_p3_compiler_matches_direct() {
     use crate::value::Value;
     crate::on_big_stack(|| {
         let by_cogen = project::compiler(&JS_INTERP).expect("P3: cogen(js-interp)");
+        let mut direct_vm = js_vm();
         let mut vm = js_vm();
         let cases = [
             ("1 + 2 * 3;", "7"),
@@ -216,8 +217,8 @@ fn futamura_p2_p3_compiler_matches_direct() {
             for (src, expected) in cases {
                 let ast = super::source(vm, src, "test.js").expect("parse");
                 vm.root_forever(ast);
-                let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
-                let ds = val_str(vm, d);
+                let d = eval_direct(&mut direct_vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
+                let ds = val_str(&mut direct_vm, d);
                 let residual = project::generate(vm, r, compile, ast, "js").expect("jsc generate");
                 let shown_text = text(vm, residual);
                 let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
