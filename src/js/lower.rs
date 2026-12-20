@@ -68,6 +68,12 @@ impl Lower<'_> {
         let body = self.fn_body(f.body.as_deref())?;
         let is_gen = self.flag(f.generator);
         let is_async = self.flag(f.r#async);
+        // Annex B links the hoist and execution passes by declaration.
+        // Specialization can reconstruct the same node in different tables.
+        if tag == "FuncDecl" {
+            let offset = self.b.int(i64::from(f.span.start));
+            return Ok(self.node(tag, &[name, params, body, is_gen, is_async, offset]));
+        }
         Ok(self.node(tag, &[name, params, body, is_gen, is_async]))
     }
 
