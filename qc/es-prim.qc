@@ -292,7 +292,7 @@
                           (eff-r (if is-hex 16 radix)))
                       (let ((v (jp-parse-int-loop s2 1 (JP-STR-LEN s2) eff-r 0.0 #f)))
                         (if (js-float-is-nan v) JP-NAN
-                            (jp-as-js-num (if neg (- 0.0 v) v))))))))))))))
+                            (if neg (if (= v 0) -0.0 (jp-as-js-num (- 0.0 v))) (jp-as-js-num v))))))))))))))
 
 (define (jp-scan-digits s i n)
   (js-tick)
