@@ -288,6 +288,8 @@ fn cell_transfer_through_residual_bindings_preserves_identity() {
         "(let ((y x)) c)",
         "(let ((d (cell x))) (let ((y (cell-get d))) c))",
         "(with-return (fn (k) c))",
+        "(let-values ((a) c) a)",
+        "(let ((va (call* va-pack (...)))) c)",
         "(let-values ((ok y) (pcall (fn () x))) c)",
     ] {
         let src = format!(r#"
@@ -557,6 +559,37 @@ fn resolver_does_not_project_through_shadowed_list() {
     let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
     assert_eq!(run(&mut vm, f, &[Value::int(31)]), "31");
     assert!(code.contains("table") || code.contains("put!"), "shadowed list call was projected: {code}");
+}
+
+#[law]
+fn cell_transfer_preserves_iterator_state_and_control() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run x)
+                 (let ((state (cell x)) (ctl (cell 9)))
+                   (forin (v) ((fn (s k) (cell-set! s (cell-get k)) nil) state ctl) nil)
+                   (cell-get state)))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9", "{code}");
+}
+
+#[law]
+fn cell_transfer_lifts_every_return_operand() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run x) (let ((c (cell x))) (with-return (fn (k) (call* throw k c x c)))))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    let out = vm.call(f, &[Value::int(7)]).unwrap();
+    assert_eq!(out.len(), 3, "{code}");
+    assert_eq!(out[0], out[2], "{code}");
+    assert_eq!(vm.get(out[0], Value::int(1)), out[1], "{code}");
+}
+
+#[law]
+fn cell_transfer_lifts_entry_result_without_dynamic_parameters() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run) (let ((c (cell 7))) c))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[], &[]);
+    let out = vm.call(f, &[]).unwrap()[0];
+    assert_eq!(vm.get(out, Value::int(1)), Value::int(7), "{code}");
 }
 
 #[law]
