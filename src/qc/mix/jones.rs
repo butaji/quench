@@ -625,6 +625,92 @@ fn js2_second_projection() {
     });
 }
 
+/// The features the staged interpreter adds to stage 1 (qc/js2-syntax.qc), each program with its
+/// value, which js-interp gives too (checked by js2_features).
+const JS2_FEATURES: &[(&str, &str)] = &[
+    (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
+    (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),
+    (r#"let t = 0; switch (3) { case 1: let k = 1; break; default: t = 7; } t;"#, "7"),
+    (r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#, "y"),
+    (r#"let n = 0; for (let i = 0; i < 4; i++) { switch (i) { case 1: continue; default: n += i; } } n;"#, "5"),
+    (r#"let s = ''; for (let k in { a: 1, b: 2 }) s += k; s;"#, "ab"),
+    (r#"let s = ''; for (var k in { a: 1, b: 2, c: 3 }) { if (k === 'b') continue; if (k === 'c') break; s += k; } s;"#, "a"),
+    (r#"let s = ''; for (const i in ['x', 'y']) s += i; s;"#, "01"),
+    (r#"function P() { this.x = 1; } P.prototype.y = 2; let s = ''; for (const k in new P()) s += k; s;"#, "xy"),
+    (r#"let t = 0; for (const v of [1, 2, 3]) t += v; t;"#, "6"),
+    (r#"let s = ''; for (const ch of 'abc') s = ch + s; s;"#, "cba"),
+    (r#"let closed = 0; const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: false }; }, return() { closed = 1; return {}; } }; } }; for (const v of it) { if (v === 2) break; } closed;"#, "1"),
+    (r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#, "x1y1"),
+    (r#"const [a, , b = 5, ...r] = [1, 2, undefined, 4, 5]; const { x, y: { z }, ...rest } = { x: 1, y: { z: 2 }, w: 3 }; a + b + z + x + r.length + rest.w;"#, "14"),
+    (r#"function f({ a, b = 2 }, [c, d]) { return a + b + c + d; } f({ a: 1 }, [3, 4]);"#, "10"),
+    (r#"let p = 1, q = 2; [p, q] = [q, p]; ({ x: p, y: q = 9 } = { x: 5 }); p * 10 + q;"#, "59"),
+    (r#"let s = 0; for (const [k, v] of [[1, 2], [3, 4]]) s += k * v; s;"#, "14"),
+    (r#"let s = ''; for (let { n } of [{ n: 'p' }, { n: 'q' }]) s += n; s;"#, "pq"),
+    (r#"try { throw { m: 'hi' }; } catch ({ m }) { m + '!'; }"#, "hi!"),
+    (r#"const o = { _v: 1, get v() { return this._v * 10; }, set v(x) { this._v = x; } }; o.v = 4; o.v;"#, "40"),
+    (r#"const a = { x: 1 }; const b = { ...a, y: 2 }; b.x + b.y;"#, "3"),
+    (r#"const k = 'zz'; const o = { [k + '1']: 5, m(a) { return a + 1; } }; o.zz1 + o.m(2);"#, "8"),
+    (r#"const o = { a: { b: () => 7 } }; let n = null; (o.a?.b()) + (n?.x ?? 'd') + (o.q?.r.s === undefined ? 'u' : 'v') + (o.f?.() ?? 'z');"#, "7duz"),
+    (r#"let a = null; a ??= 3; let b = 0; b ||= 4; let c = 1; c &&= 9; a + b + c;"#, "16"),
+    (r#"/a(b+)c/.exec('xabbc')[1];"#, "bb"),
+    (r#"let x = (1, 2, 3); let e = 2; e **= 3; x + e + 2 ** 3 ** 2;"#, "523"),
+    (r#"function tag(s, ...v) { return s[0] + v[0] + s[1]; } const n = 4; tag`a${n}b`;"#, "a4b"),
+    (r#"function F() { this.t = new.target === F; } function G() { return new.target === undefined; } new F().t + ':' + G();"#, "true:true"),
+    (r#"function sum(a, b, c) { return a + b + c; } const xs = [1, 2]; sum(...xs, 3) + Math.max(...[1, 5, 2]);"#, "11"),
+    (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
+];
+
+/// Programs of JS2_FEATURES that the first projection does not yet give the value of, and that are
+/// checked by direct evaluation only: an escape out of a for-of's body (the iterator's close is a
+/// pcall, and the mix refuses an escape across a function, as js2_second_projection does), and a
+/// switch whose skipped case holds a break and whose last case gives the completion value.
+const JS2_P1_UNSUPPORTED: &[&str] = &[
+    r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#,
+    r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#,
+];
+
+/// The staged interpreter's features beyond stage 1, each program's value: js-interp gives the same
+/// value (checked here), and so do the staged interpreter's direct evaluation and its first
+/// projection (except JS2_P1_UNSUPPORTED). (The second projection of the staged interpreter is not
+/// yet available: see js2_second_projection.)
+#[law]
+fn js2_features() {
+    let outcomes = crate::parallel::map(JS2_FEATURES, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut vm = js_vm();
+        match eval_direct(&mut vm, src) {
+            Ok(v) => {
+                let old = val_str(&mut vm, v);
+                if old != want {
+                    bad.push(format!("js-interp gives {old} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js-interp failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(v) if v == want => {}
+            Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        if !JS2_P1_UNSUPPORTED.contains(&src) {
+            let mut vm = js2_vm();
+            match js2_p1_counted(&mut vm, src) {
+                Ok((value, _, _)) => {
+                    let p1 = val_str(&mut vm, value);
+                    if p1 != want {
+                        bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
+                    }
+                }
+                Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+            }
+        }
+        bad
+    });
+    let bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    assert!(bad.is_empty(), "{} js2 feature checks failed:\n{}", bad.len(), bad.join("\n"));
+}
+
 /// The first projection of qc-interp has no interpreter left in it: no residual names an
 /// interpreter function (`qi-*`), only the guest program's own operations.
 #[law]

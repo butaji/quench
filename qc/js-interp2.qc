@@ -31,11 +31,11 @@
     "jt-copy-names" "jt-decl-names" "jt-decl-set" "jt-decls" "jt-default" "jt-delete"
     "jt-dowhile" "jt-expr" "jt-expr-named" "jt-finally" "jt-find-kids" "jt-find?" "jt-fn-init"
     "jt-fn-length" "jt-fn-value" "jt-for" "jt-for-cells" "jt-for-copy" "jt-for-loop"
-    "jt-for-plain" "jt-ident" "jt-if" "jt-init-marks" "jt-invoke" "jt-iter" "jt-keep?"
+    "jt-for-plain" "jt-ident" "jt-if" "jt-init-marks" "jt-invoke" "jt-invoke-this" "jt-iter" "jt-keep?"
     "jt-labeled" "jt-labeled-body" "jt-lex-cells" "jt-lex-marks" "jt-logical" "jt-make-args"
     "jt-mark" "jt-member" "jt-member-key" "jt-member?" "jt-mut?" "jt-name" "jt-named-fn-expr"
     "jt-neg" "jt-new" "jt-obj-props" "jt-object" "jt-opt-expr" "jt-param-has?" "jt-params-bind"
-    "jt-pat-name" "jt-prop-key" "jt-put-cell" "jt-put-name" "jt-run" "jt-run-program"
+    "jt-prop-key" "jt-put-cell" "jt-put-name" "jt-run" "jt-run-program"
     "jt-scope-cells" "jt-scope-fns" "jt-scope-run" "jt-script-vars" "jt-seq" "jt-sloppy-this"
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
     "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-unwind?" "jt-update"
@@ -100,13 +100,14 @@
   ("jt-for-plain" S S D D S)
   ("jt-ident" S S)
   ("jt-if" S S D D D D)
-  ("jt-init-marks" S S S)
+  ("jt-init-marks" S S)
   ("jt-invoke" S S S S D D)
+  ("jt-invoke-this" S S S S D D)
   ("jt-iter" S S D D S D)
   ("jt-keep?" S D)
   ("jt-labeled" S S S D D D D S)
   ("jt-labeled-body" S S D D D D S)
-  ("jt-lex-cells" S S S S S S S D D D D)
+  ("jt-lex-cells" S S S S S S D D D D)
   ("jt-lex-marks" S S S)
   ("jt-logical" S S S S)
   ("jt-make-args" D)
@@ -124,7 +125,6 @@
   ("jt-opt-expr" S S)
   ("jt-param-has?" S S S)
   ("jt-params-bind" S S D S S)
-  ("jt-pat-name" S)
   ("jt-prop-key" D)
   ("jt-put-cell" S S D S)
   ("jt-put-name" S D S)
@@ -166,6 +166,8 @@
 (define (ic-mut? name env) (jt-member? name (ic-facts env)))
 
 (define JT-TDZ (table))
+; The runtime's new-target stack (es-new-with-target keeps it; js-interp.qc defines it too, but not here).
+(define JI-NT-STACK (table))
 (define JT-FACTS "%js2-facts")
 (define JT-THIS "%js2-this")
 (define JT-STRICT "%js2-strict")
@@ -185,15 +187,11 @@
 
 (define (jt-add name xs) (if (jt-member? name xs) xs (list name xs)))
 
-; The name a pattern binds: a plain name, or the name of a default or rest pattern.
-(define (jt-pat-name p)
-  (if (= (kind p) "string") p (get p 2)))
-
 ; Whether the parameter list ps (1-indexed patterns) binds the name n, from index i on.
 (define (jt-param-has? n ps i)
   (cond ((not ps) #f)
         ((> i (len ps)) #f)
-        ((= (jt-pat-name (get ps i)) n) #t)
+        ((jt-member? n (jt2-pat-names (get ps i) nil)) #t)
         (else (jt-param-has? n ps (+ i 1)))))
 
 ; ---- the static pass: the assigned names (a set, for mutability), the var names of a body, the
@@ -210,10 +208,10 @@
     (cond ((= tag "Assign") (jt-add-target (get x 3) acc))
           ((= tag "Update") (jt-add-target (get x 4) acc))
           ((and (= tag "VarDecl") (= (get x 2) "var")) (jt-decl-names (get x 3) 1 acc))
+          ((and (or (= tag "ForIn") (= tag "ForOf")) (not (= (jt-tag (get x 2)) "VarDecl"))) (jt-add-target (get x 2) acc))
           (else acc))))
 
-(define (jt-add-target t acc)
-  (if (= (jt-tag t) "Ident") (jt-add (get t 2) acc) acc))
+(define (jt-add-target t acc) (jt2-pat-names t acc))
 
 (define (jt-assigned-kids x i acc)
   (if (> i (len x)) acc (jt-assigned-kids x (+ i 1) (jt-assigned-walk (get x i) acc))))
@@ -233,7 +231,7 @@
   (if (> i (len x)) acc (jt-vars-kids x (+ i 1) (jt-vars (get x i) acc))))
 
 (define (jt-decl-names ds i acc)
-  (if (> i (len ds)) acc (jt-decl-names ds (+ i 1) (jt-add (get (get ds i) 2) acc))))
+  (if (> i (len ds)) acc (jt-decl-names ds (+ i 1) (jt2-pat-names (get (get ds i) 2) acc))))
 
 ; Whether `this` (what = "This") or `arguments` (what = "arguments") is used in x: arrows inherit
 ; them, other functions have their own.
@@ -244,6 +242,7 @@
               ((= tag "FuncDecl") #f)
               ((and (= what "This") (= tag "This")) #t)
               ((and (= what "arguments") (= tag "Ident") (= (get x 2) "arguments")) #t)
+              ((and (= what "new.target") (= tag "Meta") (= (get x 2) "new.target")) #t)
               (else (jt-uses-kids x 1 what))))
       #f))
 
@@ -316,13 +315,13 @@
 ; The environment after the lexical declarations of a statement that have been initialized.
 (define (jt-stmt-env s env)
   (if (and (= (jt-tag s) "VarDecl") (not (= (get s 2) "var")))
-      (jt-init-marks (get s 3) 1 env)
+      (jt-init-marks (jt-decl-names (get s 3) 1 nil) env)
       env))
 
-(define (jt-init-marks ds i env)
-  (if (> i (len ds))
+(define (jt-init-marks ns env)
+  (if (not ns)
       env
-      (jt-init-marks ds (+ i 1) (jt-mark (.. "%init:" (get (get ds i) 2)) #t env))))
+      (jt-init-marks (get ns 2) (jt-mark (.. "%init:" (get ns 1)) #t env))))
 
 ; The continue escapes of the labels lbls (a cons list) bound to c: `continue L` in a loop with
 ; the label L.
@@ -400,6 +399,9 @@
           ((= tag "Arrow") (jt-fn-value e env nil))
           ((= tag "Object") (jt-object (get e 2) env))
           ((= tag "Array") (jt-arr (get e 2) env))
+          ((= tag "RegExp") (jt2-regexp e))
+          ((= tag "Meta") (jt2-meta e env))
+          ((= tag "Chain") (jt2-chain e env))
           (else (fail (.. "js2: the expression " tag " is not in stage 1"))))))
 
 (define (jt-binary op l r env)
@@ -461,9 +463,8 @@
   (if (= (get e 4) 1) (jt-expr (get e 3) env) (get e 3)))
 
 (define (jt-member e env)
-  (if (= (get e 5) 1)
-      (fail "js2: optional chaining is not in stage 1")
-      (let ((obj (jt-expr (get e 2) env)))
+  (let ((obj (jt-expr (get e 2) env)))
+    (do (jt2-opt-short e obj env)
         (es-obj-get obj (jt-member-key e env)))))
 
 (define (jt-update op prefix target env)
@@ -495,11 +496,11 @@
 
 ; An assignment's value and store, by the target: a name or a member.
 (define (jt-assign op target ve env)
-  (if (= (jt-tag target) "Ident")
-      (jt-assign-ident op (get target 2) ve env)
-      (if (= (jt-tag target) "Member")
-          (jt-assign-member op target ve env)
-          (fail "js2: an assignment to this target is not in stage 1"))))
+  (let ((tag (jt-tag target)))
+    (cond ((= tag "Ident") (jt-assign-ident op (get target 2) ve env))
+          ((= tag "Member") (jt-assign-member op target ve env))
+          ((or (= tag "ArrTarget") (= tag "ObjTarget")) (jt2-assign-pat ve target env))
+          (else (fail "js2: an assignment to this target is not in stage 1")))))
 
 (define (jt-keep? op old)
   (cond ((= op "&&=") (not (es-to-bool old)))
@@ -549,15 +550,12 @@
                 (jt-args as (+ i 1) env arr))))))
 
 (define (jt-call e env)
-  (if (= (get e 4) 1)
-      (fail "js2: optional chaining is not in stage 1")
-      (let ((callee (get e 2)))
-        (if (= (jt-tag callee) "Member")
-            (let ((obj (jt-expr (get callee 2) env)))
-              (let ((f (es-obj-get obj (jt-member-key callee env))))
-                (es-fn-call f obj (jt-args (get e 3) 1 env (es-arr-new)))))
-            (let ((f (jt-expr callee env)))
-              (es-fn-call f ES-UNDEF (jt-args (get e 3) 1 env (es-arr-new))))))))
+  (let ((callee (get e 2)))
+    (if (= (jt-tag callee) "Member")
+        (let ((obj (jt-expr (get callee 2) env)))
+          (do (jt2-opt-short callee obj env)
+              (jt2-call-with (es-obj-get obj (jt-member-key callee env)) obj e env)))
+        (jt2-call-with (jt-expr callee env) ES-UNDEF e env))))
 
 (define (jt-new e env)
   (let ((ctor (jt-expr (get e 2) env)))
@@ -571,15 +569,8 @@
 (define (jt-obj-props o ps i env)
   (if (> i (len ps))
       nil
-      (let ((p (get ps i)))
-        (if (= (jt-tag p) "SpreadProp")
-            (fail "js2: a spread property is not in stage 1")
-            (if (not (= (get p 5) "init"))
-                (fail "js2: getters and setters are not in stage 1")
-                (let ((key (jt-prop-key (if (= (get p 4) 1) (jt-expr (get p 2) env) (get p 2)))))
-                  (let ((v (if (= (get p 4) 1) (jt-expr (get p 3) env) (jt-expr-named (get p 3) env (get p 2)))))
-                    (do (es-def-data-desc o key v #t #t #t)
-                        (jt-obj-props o ps (+ i 1) env)))))))))
+      (do (jt2-prop o (get ps i) env)
+          (jt-obj-props o ps (+ i 1) env))))
 
 (define (jt-arr elems env)
   (let ((a (es-arr-new)))
@@ -668,13 +659,11 @@
   (if (> i (len ds))
       nil
       (let ((d (get ds i)))
-        (let ((n (get d 2)) (init (get d 3)))
-          (if (not (= (kind n) "string"))
-              (fail "js2: destructuring declarations are not in stage 1")
-              (do (if (or init (not (= vk "var")))
-                      (jt-decl-set n (if init (jt-expr-named init env n) ES-UNDEF) env)
-                      nil)
-                  (jt-decls ds (+ i 1) env vk)))))))
+        (let ((p (get d 2)) (init (get d 3)))
+          (do (if (or init (not (= vk "var")))
+                  (jt2-bind p (if init (jt-expr-named init env (jt2-name-of p)) ES-UNDEF) env "init")
+                  nil)
+              (jt-decls ds (+ i 1) env vk))))))
 
 ; ---- statements. A statement returns the completion value it leaves: its own value, or `last` for
 ; a statement with none (a declaration, an empty one).
@@ -696,6 +685,9 @@
           ((= tag "For") (jt-for s env ret last nil))
           ((= tag "Labeled") (jt-labeled (get s 2) (get s 3) env ret brk cont last nil))
           ((= tag "Try") (jt-try s env ret brk cont last))
+          ((= tag "Switch") (jt2-switch s env ret brk cont))
+          ((= tag "ForIn") (jt2-forin s env ret nil))
+          ((= tag "ForOf") (jt2-forof s env ret nil))
           (else (fail (.. "js2: the statement " tag " is not in stage 1"))))))
 
 ; A statement list from index i: each statement in the environment its predecessors leave.
@@ -763,6 +755,8 @@
     (cond ((= tag "While") (jt-while body env ret last lbls))
           ((= tag "DoWhile") (jt-dowhile body env ret last lbls))
           ((= tag "For") (jt-for body env ret last lbls))
+          ((= tag "ForIn") (jt2-forin body env ret lbls))
+          ((= tag "ForOf") (jt2-forof body env ret lbls))
           ((= tag "Labeled") (jt-labeled (get body 2) (get body 3) env ret brk cont last lbls))
           (else (jt-stmt body env ret brk cont last)))))
 
@@ -791,18 +785,24 @@
 (define (jt-catch-body s env ret brk cont last err)
   (let ((p (get s 3)))
     (if p
-        (let ((c (cell err p (ic-mut? p env))))
-          (jt-block (get s 4) (ic-extend env p c) ret brk cont last))
+        (jt2-catch-cells (jt2-pat-names p nil) p env err s ret brk cont last)
         (jt-block (get s 4) env ret brk cont last))))
 
 ; A call of a function: its environment (with `this` when the body uses it), its arguments object
 ; when it uses `arguments`, its parameters, then its body. Each stage calls the next directly.
 (define (jt-invoke ps body arrow env raw args)
   (let ((fenv (if (jt-strict? body 1) (jt-mark JT-STRICT #t env) env)))
-    (if (and (not arrow) (or (jt-uses? body "This") (jt-uses? ps "This")))
-        (let ((tc (cell (if (ic-has? fenv JT-STRICT) raw (jt-sloppy-this raw)) JT-THIS #f)))
-          (jt-args-stage ps body arrow (ic-extend fenv JT-THIS tc) args))
-        (jt-args-stage ps body arrow fenv args))))
+    (if arrow
+        (jt-invoke-this ps body arrow fenv raw args)
+        (let ((nc (cell (jt2-take-nt) JT2-NT #f)))
+          (jt-invoke-this ps body arrow (ic-extend fenv JT2-NT nc) raw args)))))
+
+; A call's `this` (when the body uses it) and its arguments' bindings, in the environment of the call.
+(define (jt-invoke-this ps body arrow env raw args)
+  (if (and (not arrow) (or (jt-uses? body "This") (jt-uses? ps "This")))
+      (let ((tc (cell (if (ic-has? env JT-STRICT) raw (jt-sloppy-this raw)) JT-THIS #f)))
+        (jt-args-stage ps body arrow (ic-extend env JT-THIS tc) args))
+      (jt-args-stage ps body arrow env args)))
 
 (define (jt-args-stage ps body arrow env args)
   (if (and (not arrow) (or (jt-uses? body "arguments") (jt-uses? ps "arguments")))
@@ -829,21 +829,7 @@
 
 ; The parameters from index i on, each a cell of its argument (or its default), in order; then the body.
 (define (jt-params-bind ps i args env body)
-  (if (> i (len ps))
-      (jt-body-run ps body env)
-      (let ((p (get ps i)) (idx (- i 1)))
-        (cond ((= (kind p) "string")
-               (let ((c (cell (es-arg args idx) p (ic-mut? p env))))
-                 (jt-params-bind ps (+ i 1) args (ic-extend env p c) body)))
-              ((= (jt-tag p) "DefaultPat")
-               (let ((n (get p 2)))
-                 (let ((c (cell (jt-default (es-arg args idx) (get p 3) env) n (ic-mut? n env))))
-                   (jt-params-bind ps (+ i 1) args (ic-extend env n c) body))))
-              ((= (jt-tag p) "Rest")
-               (let ((n (get p 2)))
-                 (let ((c (cell (es-arr-slice-from args idx (es-arr-len args)) n (ic-mut? n env))))
-                   (jt-params-bind ps (+ i 1) args (ic-extend env n c) body))))
-              (else (fail "js2: destructuring parameters are not in stage 1"))))))
+  (jt2-params-cells (jt2-param-names ps i nil) ps i env args body))
 
 (define (jt-default v def env)
   (if (= v ES-UNDEF) (jt-expr def env) v))
@@ -874,19 +860,19 @@
       (let ((s (get stmts i)))
         (let ((tag (jt-tag s)))
           (cond ((and (= tag "VarDecl") (not (= (get s 2) "var")))
-                 (jt-lex-cells (get s 3) 1 (get s 2) env stmts i top ret brk cont last))
+                 (jt-lex-cells (jt-decl-names (get s 3) 1 nil) (get s 2) env stmts i top ret brk cont last))
                 ((and (= tag "FuncDecl") (not top))
                  (let ((n (get s 2)))
                    (let ((c (cell ES-UNDEF n #t)))
                      (jt-scope-cells stmts (+ i 1) (ic-extend env n c) top ret brk cont last))))
                 (else (jt-scope-cells stmts (+ i 1) env top ret brk cont last)))))))
 
-(define (jt-lex-cells ds j vk env stmts i top ret brk cont last)
-  (if (> j (len ds))
+(define (jt-lex-cells ns vk env stmts i top ret brk cont last)
+  (if (not ns)
       (jt-scope-cells stmts (+ i 1) env top ret brk cont last)
-      (let ((n (get (get ds j) 2)))
+      (let ((n (get ns 1)))
         (let ((c (cell JT-TDZ n #t)))
-          (jt-lex-cells ds (+ j 1) vk (jt-lex-marks n vk (ic-extend env n c)) stmts i top ret brk cont last)))))
+          (jt-lex-cells (get ns 2) vk (jt-lex-marks n vk (ic-extend env n c)) stmts i top ret brk cont last)))))
 
 (define (jt-scope-run stmts env top ret brk cont last)
   (do (jt-scope-fns stmts 1 env top)
@@ -900,20 +886,20 @@
 (define (jt-for s env ret last lbls)
   (let ((init (get s 2)))
     (cond ((and init (= (jt-tag init) "VarDecl") (not (= (get init 2) "var")))
-           (jt-for-cells s (get init 3) 1 (get init 2) env ret last lbls))
+           (jt-for-cells s (get init 3) (jt-decl-names (get init 3) 1 nil) (get init 2) env ret last lbls))
           ((and init (= (jt-tag init) "VarDecl"))
            (do (jt-decls (get init 3) 1 env "var")
                (jt-for-plain s env ret last lbls)))
           (init (do (jt-expr init env) (jt-for-plain s env ret last lbls)))
           (else (jt-for-plain s env ret last lbls)))))
 
-(define (jt-for-cells s ds j vk env ret last lbls)
-  (if (> j (len ds))
+(define (jt-for-cells s ds ns vk env ret last lbls)
+  (if (not ns)
       (do (jt-decls ds 1 env vk)
-          (jt-for-loop s (jt-init-marks ds 1 env) (if (jt-closure? s) (jt-decl-names ds 1 nil) nil) vk ret last lbls))
-      (let ((n (get (get ds j) 2)))
+          (jt-for-loop s (jt-init-marks (jt-decl-names ds 1 nil) env) (if (jt-closure? s) (jt-decl-names ds 1 nil) nil) vk ret last lbls))
+      (let ((n (get ns 1)))
         (let ((c (cell JT-TDZ n #t)))
-          (jt-for-cells s ds (+ j 1) vk (jt-lex-marks n vk (ic-extend env n c)) ret last lbls)))))
+          (jt-for-cells s ds (get ns 2) vk (jt-lex-marks n vk (ic-extend env n c)) ret last lbls)))))
 
 (define (jt-for-loop s env names vk ret last lbls)
   (if names
