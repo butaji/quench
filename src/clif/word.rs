@@ -3,7 +3,7 @@
 //! `i64`, a compare's outcome is the `i8` Cranelift gives it, floats are `f64`.
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, types};
+use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, ValueDef, types};
 
 use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, Learn, WORD, WORD_SHIFT, meet_known};
 use crate::clif::model::{OFFSET_OF, SIZE_OF};
@@ -155,6 +155,8 @@ impl Cx<'_, '_> {
                 }
                 if self.known.slot_addr.contains_key(&a) {
                     self.known.wrote_slot();
+                } else if self.in_heap(a) {
+                    self.known.wrote_heap();
                 } else {
                     self.known.wrote();
                 }
@@ -396,6 +398,22 @@ impl Cx<'_, '_> {
                 }
             }
             _ => None,
+        }
+    }
+
+    /// Whether the address `a` is a word of a heap object: a value's payload (a `band` with the
+    /// payload mask) plus constant offsets. The frame is the VM's stack, no object of the heap.
+    fn in_heap(&self, a: Value) -> bool {
+        let dfg = &self.b.func.dfg;
+        let mut a = dfg.resolve_aliases(a);
+        loop {
+            let ValueDef::Result(i, _) = dfg.value_def(a) else { return false };
+            let args = dfg.inst_args(i);
+            match dfg.insts[i].opcode() {
+                Opcode::Iadd if self.constant(args[1]).is_some() => a = args[0],
+                Opcode::Band => return args.iter().any(|&x| self.constant(x) == Some(crate::value::PAYLOAD_MASK as i64)),
+                _ => return false,
+            }
         }
     }
 
