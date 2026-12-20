@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::value::Value;
 use crate::vm::{Args, N, Vm};
@@ -250,5 +250,89 @@ pub(super) fn js_sab_notify(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         }
     }
     let v = vm.int(woken);
+    ret1(vm, a, v)
+}
+
+struct AsyncWaiterEntry {
+    sab: Arc<SharedBuf>,
+    off: usize,
+    waiter: Waiter,
+    deadline: Option<Instant>,
+}
+
+static NEXT_WAITER_ID: AtomicI64 = AtomicI64::new(1);
+static ASYNC_WAITERS: LazyLock<Mutex<HashMap<i64, AsyncWaiterEntry>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn js_sab_wait_async(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let id = iarg(vm, a, 0);
+    let off = iarg(vm, a, 1).max(0) as usize;
+    let timeout_ms = farg(vm, a, 3);
+    let is_i64 = barg(vm, a, 4);
+    let bpe = if is_i64 { 8 } else { 4 };
+    let mask = if bpe == 8 { u64::MAX } else { 0xFFFF_FFFF };
+    let exp = parse_u64_arg(vm, a, 2, true, is_i64) & mask;
+    let Some(sab) = get_sab(id) else {
+        let v = vm.string(b"not-equal");
+        return ret1(vm, a, v);
+    };
+    let waiter: Waiter = Arc::new((Mutex::new(false), Condvar::new()));
+    {
+        let Ok(mut st) = sab.state.lock() else {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        };
+        let cur = read_u64_le(&st.bytes, off, bpe) & mask;
+        if cur != exp {
+            let v = vm.string(b"not-equal");
+            return ret1(vm, a, v);
+        }
+        if !timeout_ms.is_nan() && timeout_ms <= 0.0 {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        }
+        st.waiters.entry(off).or_default().push_back(Arc::clone(&waiter));
+    }
+    let deadline = if timeout_ms.is_nan() || timeout_ms.is_infinite() {
+        None
+    } else {
+        Some(Instant::now() + Duration::from_secs_f64((timeout_ms / 1000.0).max(0.0).min(2.0)))
+    };
+    let wid = NEXT_WAITER_ID.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut map) = ASYNC_WAITERS.lock() {
+        map.insert(wid, AsyncWaiterEntry { sab, off, waiter, deadline });
+    }
+    let v = vm.int(wid);
+    ret1(vm, a, v)
+}
+
+pub(super) fn js_sab_wait_poll(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let wid = iarg(vm, a, 0);
+    let status = {
+        let Ok(mut map) = ASYNC_WAITERS.lock() else {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        };
+        let Some(ent) = map.get(&wid) else {
+            let v = vm.string(b"timed-out");
+            return ret1(vm, a, v);
+        };
+        let woken = ent.waiter.0.lock().map(|g| *g).unwrap_or(false);
+        if woken {
+            map.remove(&wid);
+            b"ok".as_slice()
+        } else if ent.deadline.is_some_and(|d| Instant::now() >= d) {
+            if let Some(ent) = map.remove(&wid)
+                && let Ok(mut st) = ent.sab.state.lock()
+                && let Some(q) = st.waiters.get_mut(&ent.off)
+            {
+                q.retain(|w| !Arc::ptr_eq(w, &ent.waiter));
+            }
+            b"timed-out".as_slice()
+        } else {
+            b"pending".as_slice()
+        }
+    };
+    let v = vm.string(status);
     ret1(vm, a, v)
 }

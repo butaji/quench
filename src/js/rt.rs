@@ -84,6 +84,8 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-sab-rmw", super::sab::js_sab_rmw),
     ("js-sab-wait", super::sab::js_sab_wait),
     ("js-sab-notify", super::sab::js_sab_notify),
+    ("js-sab-wait-async", super::sab::js_sab_wait_async),
+    ("js-sab-wait-poll", super::sab::js_sab_wait_poll),
     ("js-weak-table", js_weak_table),
 ];
 

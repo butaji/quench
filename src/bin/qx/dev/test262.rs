@@ -84,6 +84,13 @@ fn agent_start(vm: &mut Vm, a: Args) -> Result<usize, Value> {
                 if drain.is(TAG_FUNC) {
                     let _ = wvm.call(drain, &[]);
                 }
+                let poll = wvm.get_global("es-ta-poll-async");
+                let wstart = Instant::now();
+                while poll.is(TAG_FUNC) && !hub2.shutdown.load(Ordering::SeqCst) && wstart.elapsed() < Duration::from_millis(2000) {
+                    let pending = matches!(wvm.call(poll, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+                    if !pending { break; }
+                    thread::sleep(Duration::from_millis(2));
+                }
             }
             clear_limits();
             AGENT_HUB.with(|c| *c.borrow_mut() = None);
@@ -806,13 +813,24 @@ fn run_one(
         r
     })();
 
-    clear_limits();
-    hub.shutdown_and_join();
-    AGENT_HUB.with(|c| *c.borrow_mut() = None);
-    let async_done_ok = exec_res.is_ok() && meta.is_async && {
+    let mut async_done_ok = exec_res.is_ok() && meta.is_async && {
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
     };
+    if exec_res.is_ok() && meta.is_async && !async_done_ok {
+        let poll_fn = vm.get_global("es-ta-poll-async");
+        let done_fn = vm.get_global("es-done-status");
+        let start = Instant::now();
+        while !async_done_ok && poll_fn.is(TAG_FUNC) && start.elapsed() < Duration::from_millis(timeout_ms) {
+            let pending = matches!(vm.call(poll_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+            async_done_ok = done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
+            if async_done_ok || !pending { break; }
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    clear_limits();
+    hub.shutdown_and_join();
+    AGENT_HUB.with(|c| *c.borrow_mut() = None);
     vm.blocks.truncate(mark);
     vm.collect_soon();
 
