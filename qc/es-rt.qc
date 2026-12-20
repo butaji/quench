@@ -1878,6 +1878,36 @@
         ((rawequal cur target) #t)
         (else (es-proto-has-trap (if (es-proxy? cur) (es-get-proto cur) (rawget cur ES-PROTO-KEY)) target))))
 
+; Collect for-in candidates in prototype order. An own non-enumerable
+; property still shadows an inherited one. The loop checks for deletions
+; before binding each key because the body can mutate the receiver.
+(define (es-for-in-keys obj)
+  (let ((out (es-arr-new)))
+    (es-for-in-collect obj out (table))
+    out))
+
+(define (es-for-in-add-keys obj out seen ks i n)
+  (if (< i n)
+      (do (js-tick)
+          (let ((k (es-arg ks i)))
+            (if (and (= (kind k) "string") (= (rawget seen k) nil))
+                (let ((d (es-get-own-desc obj k)))
+                  (rawset seen k #t)
+                  (if (and (or (= d nil) (not (= (rawget d "enumerable") #f)))
+                           (not (and (= k "__proto__") (= obj (rawget ES-R "Object.prototype")))))
+                      (es-arr-push out k)))))
+          (es-for-in-add-keys obj out seen ks (+ i 1) n))))
+
+(define (es-for-in-collect obj out seen)
+  (if (es-object-or-fn? obj)
+      (let ((ks (es-own-keys obj #f #t)))
+        (es-for-in-add-keys obj out seen ks 0 (es-arr-len ks))
+        (let ((p (es-get-proto obj)))
+          (if (and (es-object-or-fn? p) (not (= p obj)))
+              (do (js-tick) (es-for-in-collect p out seen)))))
+      (if (not (es-nullish? obj))
+          (es-for-in-collect (es-to-object obj) out seen))))
+
 ; ---- own keys helper ----
 
 (define (es-own-keys o include-syms include-non-enum)
