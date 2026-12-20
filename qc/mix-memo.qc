@@ -60,7 +60,8 @@
         (if (= (len (get next 1)) 0)
             (defs-of done 1 defs)
             (spec-rounds fns prefix (get next 1) (get next 2) (defs-of done 1 defs) 1 (list))))
-      (spec-rounds fns prefix pending seen defs (+ i 1) (conj done (spec-entry fns prefix (get pending i))))))
+      (do (push done (spec-entry fns prefix (get pending i)))
+          (spec-rounds fns prefix pending seen defs (+ i 1) done))))
 
 ; The points the results `done` reached that `seen` has not: (those points, seen with them). Two
 ; points sharing a name share their text, or the hash collided.
@@ -74,14 +75,14 @@
   (if (> j (len ps))
       (list next seen)
       (let ((p (get ps j)))
-        (cond ((not (get seen (get p 3))) (reached-from ps (+ j 1) (assoc seen (get p 3) (get p 4)) (conj next p)))
+        (cond ((not (get seen (get p 3))) (do (put! seen (get p 3) (get p 4)) (push next p) (reached-from ps (+ j 1) seen next)))
               ((same-point? (get seen (get p 3)) (get p 4)) (reached-from ps (+ j 1) seen next))
               (else (fail (.. "mix: two program points are named " (get p 3))))))))
 
 (define (defs-of done i defs)
   (if (> i (len done)) defs (defs-of done (+ i 1) (concat-lists defs (get (get done i) 1) 1))))
 
-(define (concat-lists a b j) (if (> j (len b)) a (concat-lists (conj a (get b j)) b (+ j 1))))
+(define (concat-lists a b j) (if (> j (len b)) a (do (push a (get b j)) (concat-lists a b (+ j 1)))))
 
 ; ---- trivial residual functions, always unfolded ----
 

@@ -12,7 +12,6 @@ root=$(cd "$here/.." && pwd)
 source "$here/lib.sh"
 out=${1:-$here/pairs.txt}
 
-bench_profile=dev-fast
 export CARGO_TARGET_DIR=$root/target/prof
 engine=$(bench_bin quench-exp --features qx/prof) || exit 2
 

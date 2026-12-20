@@ -123,13 +123,13 @@ struct Job {
     cells: Vec<RegionCell>,
 }
 
-/// The compiling thread's queue, started with the first job.
+/// The compiling threads' queue, started with the first job: the workers take jobs off it in turn.
 static QUEUE: OnceLock<Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
 
-/// The jobs sent to the compiling thread and not yet placed or dropped.
+/// The jobs sent to the compiling threads and not yet placed or dropped.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 
-/// Waits until the compiling thread has placed or dropped every region asked for so far: what runs
+/// Waits until the compiling threads have placed or dropped every region asked for so far: what runs
 /// next runs on them, as a run's later iterations would.
 pub fn settle() {
     while PENDING.load(Ordering::Acquire) > 0 {
@@ -137,45 +137,53 @@ pub fn settle() {
     }
 }
 
-/// Sends `job` to the compiling thread.
+/// The compiling threads: one per core, at most `MAX_WORKERS`.
+const MAX_WORKERS: usize = 4;
+
+/// Shared unfolded `Source` used when `install` set none (built once, `Unfold` VM dropped at once).
+static SHARED_SOURCE: OnceLock<Result<Source, String>> = OnceLock::new();
+
+/// A compiling thread: takes the next job off the queue, compiles its region and places it. Each
+/// region is compiled from the same source whichever thread takes it, so the regions made do not
+/// depend on the order the jobs run in.
+fn compile_worker(jobs: std::sync::Arc<Mutex<std::sync::mpsc::Receiver<Job>>>) {
+    crate::image::alloc::system_thread();
+    COMPILING.set(true);
+    loop {
+        let Ok(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).recv() else { break };
+        let src = SOURCE.get().or_else(|| SHARED_SOURCE.get_or_init(build_source).as_ref().ok());
+        let code = src.and_then(|s| crate::clif::region::compile_region(&s.host, &s.prog, &job.cells).ok());
+        let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
+        // A job whose function was freed or asked again since is dropped, and its code with it.
+        if let Some(t) = guard.as_mut()
+            && t.jobs.get(&job.func).is_some_and(|j| j.0 == job.id)
+            && let Some((_, words)) = t.jobs.remove(&job.func)
+        {
+            place(t, job.func, code, &words);
+        }
+        drop(guard);
+        PENDING.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Sends `job` to the compiling threads, which start with the first job.
 fn submit(job: Job) {
     PENDING.fetch_add(1, Ordering::AcqRel);
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("ql-regions".into())
-            .stack_size(64 << 20)
-            .spawn(move || {
-                crate::image::alloc::system_thread();
-                COMPILING.set(true);
-                let mut own: Option<Result<(Source, Unfold), String>> = None;
-                for job in rx {
-                    let code = match SOURCE.get() {
-                        Some(src) => crate::clif::region::compile_region(&src.host, &src.prog, &job.cells).ok(),
-                        None => match own.get_or_insert_with(build_source) {
-                            Ok((src, unfold)) => unfold
-                                .ensure(&mut src.prog, job.cells.iter().map(|c| c.op.as_str()))
-                                .and_then(|()| crate::clif::region::compile_region(&src.host, &src.prog, &job.cells))
-                                .ok(),
-                            Err(_) => None,
-                        },
-                    };
-                    let mut guard = TIERS.lock().unwrap_or_else(|e| e.into_inner());
-                    // A job whose function was freed or asked again since is dropped, and its code with it.
-                    if let Some(t) = guard.as_mut()
-                        && t.jobs.get(&job.func).is_some_and(|j| j.0 == job.id)
-                        && let Some((_, words)) = t.jobs.remove(&job.func)
-                    {
-                        place(t, job.func, code, &words);
-                    }
-                    drop(guard);
-                    PENDING.fetch_sub(1, Ordering::AcqRel);
-                }
-            })
-            .expect("the region compiling thread");
+        let jobs = std::sync::Arc::new(Mutex::new(rx));
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_WORKERS);
+        for i in 0..workers {
+            let jobs = jobs.clone();
+            std::thread::Builder::new()
+                .name(format!("ql-regions-{i}"))
+                .stack_size(16 << 20)
+                .spawn(move || compile_worker(jobs))
+                .expect("a region compiling thread");
+        }
         Mutex::new(tx)
     });
-    // A closed queue (its thread gone) leaves the function as it is.
+    // A closed queue (its threads gone) leaves the function as it is.
     if queue.lock().unwrap_or_else(|e| e.into_inner()).send(job).is_err() {
         PENDING.fetch_sub(1, Ordering::AcqRel);
     }
@@ -268,10 +276,10 @@ fn unstub(t: &mut Tiers, func: usize) {
     }
 }
 
-/// The compiling thread's own source, for its first job when `install` set none: no op unfolded yet.
-fn build_source() -> Result<(Source, Unfold), String> {
-    let (prog, unfold) = Unfold::new(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
-    Ok((Source { host: host(), prog }, unfold))
+/// Builds the shared unfolded `Source` once when `install` set none; the `Unfold` VM drops here.
+fn build_source() -> Result<Source, String> {
+    let prog = unfolded(&[super::ops::SOURCE.as_bytes().to_vec()], UNFOLD_TEXT)?;
+    Ok(Source { host: host(), prog })
 }
 
 /// Each installed handler's name by its address.
@@ -344,6 +352,7 @@ fn variants() -> Vec<(Op, Fact)> {
 }
 
 /// The handler word of `op`'s cell: the compiled one, else `release`.
+#[inline]
 pub fn handler_word(op: usize, release: usize) -> usize {
     BODIES.get().map_or(release, |b| b[op])
 }

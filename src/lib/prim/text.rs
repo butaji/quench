@@ -18,6 +18,7 @@ tag_tests! {
     is_function => TAG_FUNC;
 }
 
+#[inline]
 pub fn is_nil(_vm: &mut Vm, a: &[Value]) -> Res {
     Ok(Value::bool(arg(a, 0).is_nil()))
 }

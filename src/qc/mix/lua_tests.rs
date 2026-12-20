@@ -207,9 +207,7 @@ fn hand_instructions(name: &str) -> usize {
 /// optimality: the residual prints the expected output in no more instructions than lua.qc's.
 pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
     let want = std::fs::read_to_string(format!("{AWFY_DIR}/{name}.expected")).unwrap();
-    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
-    let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
-    let got = projection_counted(&mut vm, by, &src, &format!("{name}.lua"));
+    let got = awfy_projected(by, name);
     match got {
         Ok((_, got, n)) => {
             let ceiling = hand_instructions(name);
@@ -221,9 +219,39 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 
 /// The residual text of an AWFY program through a projection: its typed-residue count's input.
 pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
-    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
-    let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
-    projection_counted(&mut vm, by, &src, &format!("{name}.lua")).map(|(text, _, _)| text)
+    awfy_projected(by, name).map(|(text, _, _)| text)
+}
+
+/// An AWFY program's projection: the residual's text, what it prints and its instruction count.
+type Projected = Result<(String, String, usize), String>;
+
+/// Each AWFY program's projection, made once per process: the laws read the same residuals.
+static AWFY_PROJECTED: Memo<Projected> = Memo::new();
+
+/// The projection of AWFY program `name` by `by`, made on first use (the cell is taken under the
+/// lock, and made outside it, so programs project in parallel).
+fn awfy_projected(by: Projection, name: &str) -> Projected {
+    AWFY_PROJECTED.get(format!("{}{name}", label(by)), || {
+        let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
+        let mut vm = lua_vm(if name == "cd" { b"2" } else { b"1" });
+        projection_counted(&mut vm, by, &src, &format!("{name}.lua"))
+    })
+}
+
+/// A value made once per process under its key, shared by the tests that read it. A key's value is
+/// made by the first test that asks for it, and the others wait for it: the work is done once.
+pub(super) struct Memo<V>(std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<std::sync::OnceLock<V>>>>>);
+
+impl<V: Clone> Memo<V> {
+    pub(super) const fn new() -> Memo<V> {
+        Memo(std::sync::Mutex::new(None))
+    }
+
+    /// The value under `key`, made by `make` if none is yet (outside the lock, so keys make in parallel).
+    pub(super) fn get(&self, key: String, make: impl FnOnce() -> V) -> V {
+        let cell = self.0.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).entry(key).or_default().clone();
+        cell.get_or_init(make).clone()
+    }
 }
 
 fn label(by: Projection) -> &'static str {

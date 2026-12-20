@@ -27,8 +27,8 @@ enum Route {
 pub struct Fix {
     flush: Vec<usize>,
     load: Vec<usize>,
-    /// The registers the version holds as f64s, and all it holds.
-    floats: std::collections::BTreeSet<usize>,
+    /// The registers the version holds raw (`Frame::raw`), and all it holds.
+    raw: std::collections::BTreeMap<usize, crate::clif::cx::Kind>,
     held: std::collections::BTreeSet<usize>,
 }
 
@@ -83,8 +83,9 @@ impl Cx<'_, '_> {
         let mut vals = Vec::with_capacity(args.len() + 1);
         for &a in args {
             let v = self.operand(a)?;
-            // A float word passed as a word: its bits move out of the float register.
-            if self.known.unboxed.contains_key(&v) {
+            // A float word passed as a word: its bits move out of the float register. (An int's
+            // box is counted where live code reads it: `Cx::count_at`.)
+            if self.known.unboxed.get(&v).is_some_and(|&f| self.b.func.dfg.value_type(f) == types::F64) {
                 self.count(|c| &mut c.rep);
             }
             vals.push(v);
@@ -191,9 +192,14 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// `goto PC`, `enter NEXT` and `done`.
+    /// `goto PC`, `enter NEXT`, `leave NEXT` and `done`.
     fn end(&mut self, name: &str, args: &[Ref]) -> R<()> {
         match name {
+            // The frame has ended: its dirty registers are never read again.
+            "leave" => {
+                self.known.frame.dirty.clear();
+                return self.end("enter", args);
+            }
             "goto" => {
                 let pc = self.operand(args[0])?;
                 self.dispatch(pc, self.base);
@@ -382,9 +388,11 @@ impl Cx<'_, '_> {
         self.b.ins().jump(to, &[]);
     }
 
-    /// The Block of the region's cell at `addr` for the kinds and frame the path holds now: a
-    /// version made on first use, or past `MAX_VERSIONS` the cell's own Block (which assumes no
-    /// kinds and reads every register from memory), with `true`: memory is written first.
+    /// The Block of the region's cell at `addr` for the kinds and frame the path holds now: the
+    /// most specific version made that the path's facts entail (every kind it assumes the path
+    /// proves, every register it holds raw one of that kind; a version assuming nothing only past
+    /// `MAX_VERSIONS`), else one made on first use, or past the cap the cell's own Block (which
+    /// assumes no kinds and reads every register from memory).
     pub fn version(&mut self, addr: u64) -> Option<(Block, Fix)> {
         let r = self.region?;
         let mut v = r.versions.borrow_mut();
@@ -398,33 +406,35 @@ impl Cx<'_, '_> {
         // A path loads what it lacks of it and writes back a dirty register the region's code does
         // not name (a raw store's); one nothing reads again is dropped.
         let mut frame = held(r.live, addr);
-        // A register the version knows a float is held as an f64.
-        frame.floats = frame.cached.iter().copied().filter(|k| self.known.env.get(k) == Some(&Reg::Kind(crate::clif::cx::Kind::Float))).collect();
+        // A register the version knows the kind of is held in its kind's representation.
+        frame.raw = frame.cached.iter().filter_map(|&r| match self.known.env.get(&r) {
+            Some(&Reg::Kind(k)) => Some((r, k)),
+            _ => None,
+        }).collect();
         let alive = r.live.frame.get(&addr);
         let flush: Vec<usize> = self.known.frame.dirty.iter().copied().filter(|&k| alive.is_none_or(|l| l.contains(k)) && !frame.dirty.contains(&k)).collect();
         let load: Vec<usize> = frame.cached.difference(&self.known.frame.cached).copied().collect();
-        let fix = Fix { flush, load, floats: frame.floats.clone(), held: frame.cached.clone() };
+        let fix = Fix { flush, load, raw: frame.raw.clone(), held: frame.cached.clone() };
         let entry = (env, frame.clone());
         if let Some(&b) = v.blocks.get(&(addr, entry.clone())) {
             return Some((b, fix));
         }
-        if made >= MAX_VERSIONS {
-            // Past the cap, the most specific version made that the path's facts entail: every
-            // kind it assumes the path proves, every register it holds as an f64 a proven float.
-            let float = Reg::Kind(crate::clif::cx::Kind::Float);
+        {
             let entails = |(e, f): &Entry| {
                 f.cached == frame.cached
                     && e.iter().all(|(k, kind)| self.known.env.get(k) == Some(kind))
-                    && f.floats.iter().all(|k| self.known.env.get(k) == Some(&float))
+                    && f.raw.iter().all(|(k, &kind)| self.known.env.get(k) == Some(&Reg::Kind(kind)))
             };
-            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.floats).cmp(&(y.0.len(), &y.0, &y.1.floats)));
+            let best = v.blocks.iter().filter(|((a, e), _)| *a == addr && (made >= MAX_VERSIONS || !e.0.is_empty()) && entails(e)).max_by(|((_, x), _), ((_, y), _)| (x.0.len(), &x.0, &x.1.raw).cmp(&(y.0.len(), &y.0, &y.1.raw)));
             if let Some(((_, (_, f)), &b)) = best {
-                return Some((b, Fix { floats: f.floats.clone(), ..fix }));
+                return Some((b, Fix { raw: f.raw.clone(), ..fix }));
             }
+        }
+        if made >= MAX_VERSIONS {
             // None made yet: the cell's own Block, assuming no kinds (a cell not entered from
             // outside gets it only here).
-            let own = Frame { floats: Default::default(), ..frame };
-            let fix = Fix { floats: Default::default(), ..fix };
+            let own = Frame { raw: Default::default(), ..frame };
+            let fix = Fix { raw: Default::default(), ..fix };
             let b = self.b.create_block();
             v.blocks.insert((addr, (Env::new(), own.clone())), b);
             v.pending.push((addr, (Env::new(), own), b));
@@ -443,7 +453,7 @@ impl Cx<'_, '_> {
         for &r in &fix.load {
             self.reg_read(r);
         }
-        self.fit_floats(&fix.floats, &fix.held);
+        self.fit_raw(&fix.raw, &fix.held);
     }
 
     /// Direct `FuncRef` for the primitive `name` taking `n` words and returning one.

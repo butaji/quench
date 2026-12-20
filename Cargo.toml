@@ -22,6 +22,7 @@ oxc_parser = "0.153.0"
 oxc_semantic = "0.153.0"
 oxc_span = "0.153.0"
 oxc_regular_expression = "0.153.0"
+memchr = "2"
 # Dev only, feature `clif`: the Cranelift printer of the op Blocks (`qx run --clif`).
 cranelift-codegen = { version = "0.137", optional = true }
 cranelift-frontend = { version = "0.137", optional = true }
@@ -43,14 +44,18 @@ test = false
 name = "qx"
 path = "src/bin/qx/main.rs"
 
-# Distribution and official numbers only (fat LTO: 80-100 s per one-line edit). Every loop builds
-# `release-thin` (src/bin/qx/dev/build.rs LOOP_PROFILE; bench/lib.sh): see README "Development loop".
+# The one optimized profile: every build, bench and distribution binary. No LTO, incremental, four
+# codegen units: a one-line Rust edit rebuilds in 15 to 20 s on 4 cores, and a cold build takes about 90 s.
+# Its Ir on the five AWFY runs is 0.3% to 1.8% above the former fat-LTO profile (`lto = "fat"`: 170 s per
+# edit, 217 s cold), short of the 0.5% goal. Symbols only (`debug = 0`): callgrind and `qx prof`
+# attribute costs by symbol, and nothing reads line tables.
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = false
+codegen-units = 4
+incremental = true
 panic = "abort"
-debug = 1
+debug = 0
 
 [features]
 # The runtime runs on the Cranelift handlers its image carries; `qx` includes `lint`.
@@ -65,32 +70,6 @@ workspace = true
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-
-# The feedback loop for the rare Rust edit: no LTO, incremental, light optimization.
-[profile.dev-fast]
-inherits = "dev"
-opt-level = 1
-lto = false
-incremental = true
-debug-assertions = true
-# Symbols only, as release-thin: `qx prof` reads callgrind's function names, not line tables.
-debug = 0
-# The VM's integer arithmetic wraps as in release (`lt_num`'s `i.abs()` of i64::MIN would panic).
-overflow-checks = false
-
-# The loop profile: a rebuild in seconds, no LTO, incremental. `qx prim`, `qx watch` and every bench
-# script measure it. Its Ir is not the release's (call-heavy primitives read up to 50% higher), so the
-# official numbers are taken on `release` (QX_PROFILE=release bench/measure.sh).
-# 256 codegen units: an edit recompiles a smaller unit (a code edit to the lib, 3.3 s to 2.5 s;
-# a clean build, 53 s to 17 s, on 4 cores).
-[profile.release-thin]
-inherits = "release"
-lto = "off"
-codegen-units = 256
-incremental = true
-# No debuginfo (inherited `debug = 1` from release): callgrind and `qx prof` attribute costs by
-# symbol, the ELF symbol table stays, and nothing reads line tables. Halves the target after a test run.
-debug = 0
 
 # One fact, one home at the code level: second lookups, copies and eagerly built values, and the
 # hand-written forms clippy has a lint for. `cargo clippy --all-targets` is clean for these.
@@ -133,3 +112,4 @@ opt-level = 3
 # vendor/VENDOR.md). Everything else is the crates.io 0.137.5 source, unchanged.
 [patch.crates-io]
 cranelift-codegen = { path = "vendor/cranelift-codegen" }
+

@@ -332,51 +332,139 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("try { throw 42; } catch (e) { e + 1; }", "43"),
     ("function f(x) { try { if (x < 0) throw 'neg'; return 'ok'; } catch (e) { return e; } } f(-1) + f(1);", "negok"),
     ("let x = 5; x > 3 ? 'big' : 'small';", "big"),
+    ("class A { x = 1; } new A().x;", "1"),
+    ("class A { x = 1; y = this.x + 1; } new A().y;", "2"),
+    ("class A { static s = 3; } A.s;", "3"),
+    ("class A { #p = 4; get p() { return this.#p; } } new A().p;", "4"),
+    ("class A { ['k'] = 5 } new A().k;", "5"),
 ];
+
+/// Each JS program's first projection, made once per process: its value as a string, the residual's
+/// instruction count and text. The laws read the same residuals, in a VM of their own.
+static JS_P1: super::lua_tests::Memo<Result<(String, usize, String), String>> = super::lua_tests::Memo::new();
+
+fn js_p1(src: &str) -> Result<(String, usize, String), String> {
+    JS_P1.get(src.to_string(), || {
+        let mut vm = js_vm();
+        eval_p1_counted(&mut vm, src).map(|(v, n, text)| (val_str(&mut vm, v), n, text))
+    })
+}
 
 /// The first projection of js-interp against the JS direct compiler, per program: the value
 /// equals direct interpretation's, and the residual's instruction count is at most js-compile's.
 #[law]
 fn js_first_projection() {
-    let mut bad = Vec::new();
-    let mut rows = Vec::new();
-    for &(src, want) in JS_CORPUS {
+    let outcomes = crate::parallel::map(JS_CORPUS, |&(src, want)| {
         let mut vm = js_vm();
         let direct = match eval_direct(&mut vm, src) {
             Ok(v) => val_str(&mut vm, v),
-            Err(e) => {
-                bad.push(format!("direct failed on `{src}`: {e}"));
-                continue;
-            }
+            Err(e) => return (None, vec![format!("direct failed on `{src}`: {e}")]),
         };
         if direct != want {
-            bad.push(format!("direct gives {direct} on `{src}`, want {want}"));
-            continue;
+            return (None, vec![format!("direct gives {direct} on `{src}`, want {want}")]);
         }
-        let p1 = match eval_p1_counted(&mut vm, src) {
-            Ok((v, n, _)) => (val_str(&mut vm, v), n),
-            Err(e) => {
-                bad.push(format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or("")));
-                continue;
-            }
+        let p1 = match js_p1(src) {
+            Ok((v, n, _)) => (v, n),
+            Err(e) => return (None, vec![format!("P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
         };
+        let mut bad = Vec::new();
         if p1.0 != direct {
             bad.push(format!("P1 gives {} on `{src}`, direct {direct}", p1.0));
         }
         let jc = match js_compile_instructions(src) {
             Ok(n) => n,
-            Err(e) => {
-                bad.push(format!("js-compile failed on `{src}`: {e}"));
-                continue;
-            }
+            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
         };
         if p1.1 > jc {
             bad.push(format!("P1 {} > js-compile {jc} on `{src}`", p1.1));
         }
-        rows.push(format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64));
-    }
+        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
+        (Some(row), bad)
+    });
+    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
+    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
     eprintln!("js first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
     assert!(bad.is_empty(), "{} JS programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The binding-time violations of an interpreter's declarations (its BT-SIGS, checked by mix-bta.qc
+/// after the analysis, one line each): mix's analysis of `entry` with the program's first parameter
+/// static, `svals` its static argument. The analysis does not depend on the static argument.
+fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefix: &str) -> Result<Vec<String>, String> {
+    let entry = vm.string(entry.as_bytes());
+    let division = list(vm, &[Value::FALSE]);
+    let prefix = vm.string(prefix.as_bytes());
+    call(vm, "mix", &[prog, entry, division, svals, prefix])?;
+    let text = call(vm, "bt-violations-text", &[])?;
+    Ok(String::from_utf8_lossy(vm.str_bytes(text).unwrap_or(b"")).lines().map(str::to_string).collect())
+}
+
+/// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
+/// function, reason, term and class). Returns the static-path count (class "static": not rooted in
+/// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
+/// (by class) to /tmp/bt-roots.txt.
+fn report_bt_roots(vm: &mut Vm) -> usize {
+    let g = vm.get_global("BT-ROOTS");
+    let text = String::from_utf8_lossy(vm.str_bytes(g).unwrap_or(b"")).into_owned();
+    // (class, function, reason, term) -> count
+    let mut counts = std::collections::BTreeMap::<(String, String, String, String), usize>::new();
+    let mut stat = 0usize;
+    let mut text_n = 0usize;
+    for line in text.lines() {
+        let Some((head, class)) = line.rsplit_once('\t') else { continue };
+        let mut f = head.splitn(3, '\t');
+        if class == "text" { text_n += 1 } else { stat += 1 }
+        let key = (
+            class.to_string(),
+            f.next().unwrap_or("").to_string(),
+            f.next().unwrap_or("").to_string(),
+            f.next().unwrap_or("").chars().take(80).collect::<String>(),
+        );
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    let mut rows: Vec<((String, String, String, String), usize)> = counts.into_iter().collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    let line = |((c, f, k, t), n): &((String, String, String, String), usize)| format!("{n:>4}  {c}  {f}  [{k}]  {t}\n");
+    let all: String = rows.iter().map(line).collect();
+    if let Err(e) = std::fs::write("/tmp/bt-roots.txt", &all) {
+        eprintln!("cannot write /tmp/bt-roots.txt: {e}");
+    }
+    let top: String = rows.iter().filter(|r| r.0 .0 == "static").take(15).map(line).collect();
+    eprintln!("static-path violations: {stat}\ndynamic-text variants: {text_n} (roots in dynamic program text: es-arg, js-parse)\ntop 15 static-path roots:\n{top}");
+    stat
+}
+
+/// The binding-time declarations of js-interp hold on the static paths: no parameter it declares
+/// static (S in BT-SIGS) is dynamic in mix's analysis for a reason other than dynamic program text
+/// (eval's argument, the parse of run-time source). Those dynamic-text violations are legitimate and
+/// reported as dynamic-text variants; the static-path ones must reach 0. The violations are the worklist.
+#[law]
+fn js_binding_time_types() {
+    use super::project::JS_INTERP;
+    let mut vm = js_vm();
+    let (src, _) = JS_CORPUS[0];
+    let ast = js::source(&mut vm, src, "test.js").expect("parse");
+    vm.root_forever(ast);
+    let prog = data(&mut vm, &sources(JS_INTERP.source).expect("js-interp source")).expect("js-interp data");
+    let svals = list(&mut vm, &[ast]);
+    let lines = bt_violation_lines(&mut vm, prog, JS_INTERP.program, svals, "js").unwrap_or_else(|e| panic!("mix on js-interp: {}", e.lines().next().unwrap_or("")));
+    eprintln!("js binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    let stat = report_bt_roots(&mut vm);
+    assert!(stat == 0, "{stat} static-path binding-time violations in js-interp's declarations");
+}
+
+/// The binding-time declarations of lua-interp hold (its BT-SIGS, as js-interp's do): no parameter
+/// it declares static is dynamic in mix's analysis.
+#[law]
+fn lua_binding_time_types() {
+    use super::lua_cost::{LUA_INTERP, lua_vm};
+    let mut vm = lua_vm(b"");
+    let chunk = crate::lua::load::source(&mut vm, b"print(1 + 2)", "test.lua").expect("parse");
+    vm.root_forever(chunk);
+    let prog = data(&mut vm, &LUA_INTERP).expect("lua-interp data");
+    let svals = list(&mut vm, &[chunk]);
+    let lines = bt_violation_lines(&mut vm, prog, "li-run", svals, "lua").unwrap_or_else(|e| panic!("mix on lua-interp: {}", e.lines().next().unwrap_or("")));
+    assert!(lines.is_empty(), "{} binding-time violations in lua-interp's declarations:\n{}", lines.len(), lines.join("\n"));
 }
 
 /// The second projection on js-interp, by cogen: the JS compiler generated by P3 compiles and runs
@@ -388,7 +476,7 @@ fn js_second_projection() {
     let mut vm = js_vm();
     vm.rooted(|vm, r| {
         let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc").expect("load jsc");
-        for &(src, want) in &JS_CORPUS[..4] {
+        for &(src, want) in JS_CORPUS {
             let ast = js::source(vm, src, "test.js").expect("parse");
             vm.root_forever(ast);
             let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
@@ -517,11 +605,11 @@ fn typed_residues() {
         let (text, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
         rows.push((format!("QC P1  {src}"), residues(&text)));
     }
-    for &(src, _) in JS_CORPUS {
-        let mut vm = js_vm();
-        let (_, _, text) = eval_p1_counted(&mut vm, src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
-        rows.push((format!("JS P1  {src}"), residues(&text)));
-    }
+    let js = crate::parallel::map(JS_CORPUS, |&(src, _)| {
+        let (_, _, text) = js_p1(src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
+        (format!("JS P1  {src}"), residues(&text))
+    });
+    rows.extend(js);
     for (by, label) in [(Projection::First, "Lua P1"), (Projection::Second, "Lua P2")] {
         let texts = crate::parallel::map(&awfy_names(), |name| (name.clone(), awfy_residual_text(by, name)));
         for (name, text) in texts {

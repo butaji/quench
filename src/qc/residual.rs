@@ -64,6 +64,7 @@ fn items(t: Value) -> &'static [Value] {
 
 /// The node of the residual items `all` (a list's, or a primitive's arguments): up to the first
 /// nil. `(quote x)` is the string literal for a string in code, else x as data.
+#[inline]
 pub fn node(code_from: u32, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
     let n = all.iter().position(|v| v.is_nil()).unwrap_or(all.len());
     match all[..n] {
