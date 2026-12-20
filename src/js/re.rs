@@ -374,6 +374,10 @@ pub(super) fn js_re_prop_match(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 
 pub(super) fn js_re_match_prop_all(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let (name, val, neg) = (str_arg(vm, a, 0), str_arg(vm, a, 1), vm.arg(a, 2).truthy());
+    if !neg && val.is_empty() && let Some(bytes) = vm.str_bytes(vm.arg(a, 3))
+        && let Some(ok) = re_props::match_emoji_all(&name, bytes) {
+        return ret1(vm, a, Value::bool(ok));
+    }
     let Some(ranges) = lookup_prop(&name, &val) else { return ret1(vm, a, Value::NIL); };
     let Some(bytes) = vm.str_bytes(vm.arg(a, 3)) else { return ret1(vm, a, Value::bool(false)); };
     if bytes.is_empty() { return ret1(vm, a, Value::bool(false)); }
