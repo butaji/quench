@@ -609,7 +609,7 @@
   (let ((exec (es-obj-get r "exec")))
     (if (es-js-fn? exec)
         (let ((res (es-fn-call exec r (es-args-1 s))))
-          (if (or (es-null? res) (es-obj? res)) res
+          (if (or (es-null? res) (es-object-or-fn? res)) res
               (es-throw-type-error "RegExp exec method returned something other than an Object or null")))
         (if (not (es-nil? (rawget r ES-RE-AST))) (es-re-exec r s)
             (es-throw-type-error "RegExp.prototype.exec called on non-RegExp")))))

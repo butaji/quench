@@ -80,6 +80,10 @@ fn agent_start(vm: &mut Vm, a: Args) -> Result<usize, Value> {
             if let Ok(ast) = js::source_with_mode(&mut wvm, &code, "agent.js", false) {
                 let ji_run = wvm.get_global(JS_INTERP.entry);
                 let _ = wvm.call(ji_run, &[ast]);
+                let drain = wvm.get_global("es-drain-jobs");
+                if drain.is(TAG_FUNC) {
+                    let _ = wvm.call(drain, &[]);
+                }
             }
             clear_limits();
             AGENT_HUB.with(|c| *c.borrow_mut() = None);
@@ -151,6 +155,10 @@ fn agent_receive_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         if fn_call.is(TAG_FUNC) && args_fn.is(TAG_FUNC) {
             if let Ok(ar) = vm.call(args_fn, &[sab]) && let Some(&args1) = ar.first() {
                 let _ = vm.call(fn_call, &[cb, Value::NIL, args1]);
+                let drain = vm.get_global("es-drain-jobs");
+                if drain.is(TAG_FUNC) {
+                    let _ = vm.call(drain, &[]);
+                }
             }
         }
     }
