@@ -50,6 +50,8 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(&a[0], &a[1]))))),
     ("%kind", 1, |a| Ok(Value::Sym(super::intern(kind(&a[0]))))),
     ("%symcat", 2, |a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(&a[0])?, sym(&a[1])?))))),
+    ("%symbytes", 1, |a| Ok(Value::Sym(super::intern(&bytes_text(&a[0])?)))),
+    ("%symbyte", 2, |a| Ok(Value::Int(sym(&a[0])?.as_bytes().get(usize::try_from(int(&a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b))))),
     ("%car", 1, |a| Ok(pair(&a[0])?.0.clone())),
     ("%cdr", 1, |a| Ok(pair(&a[0])?.1.clone())),
     ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone()))))),
@@ -65,9 +67,25 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     }),
 ];
 
-/// The op named `name`: its operand count and function.
-pub fn find(name: &str) -> Option<&'static (&'static str, usize, OpFn)> {
-    OPS.iter().find(|(n, _, _)| *n == name)
+/// The index in `OPS` of the op named `name`: the bytecode opcode of that op.
+pub fn find(name: &str) -> Option<usize> {
+    OPS.iter().position(|(n, _, _)| *n == name)
+}
+
+/// The inlined int form of a two-operand int row (comparisons give 1 or 0), for the bytecode VM.
+pub fn int_fast(name: &str) -> Option<fn(i64, i64) -> i64> {
+    Some(match name {
+        "%add" => i64::wrapping_add,
+        "%sub" => i64::wrapping_sub,
+        "%mul" => i64::wrapping_mul,
+        "%and" => |x, y| x & y,
+        "%or" => |x, y| x | y,
+        "%xor" => |x, y| x ^ y,
+        "%lt" => |x, y| i64::from(x < y),
+        "%le" => |x, y| i64::from(x <= y),
+        "%eq" => |x, y| i64::from(x == y),
+        _ => return None,
+    })
 }
 
 fn int(v: &Value) -> Result<i64, String> {
@@ -98,6 +116,14 @@ fn slot<'a>(p: &'a Value, i: &Value) -> Result<(&'a RefCell<Vec<Value>>, usize),
     Ok((cells, at))
 }
 
+/// The text of a list of byte codes (a Lua string's bytes as KQ ints).
+fn bytes_text(v: &Value) -> Result<String, String> {
+    let mut text = Vec::new();
+    let mut rest = v;
+    while let Value::Pair(p) = rest { text.push(u8::try_from(int(&p.0)?).map_err(|_| "symbol byte out of range")?); rest = &p.1; }
+    String::from_utf8(text).map_err(|_| "symbol bytes are not UTF-8".into())
+}
+
 fn sym(v: &Value) -> Result<&str, String> {
     match v {
         Value::Sym(s) => Ok(&**s),
@@ -117,7 +143,7 @@ fn kind(v: &Value) -> &'static str {
         Value::Int(_) => "int",
         Value::Float(_) => "float",
         Value::Block(_) => "ptr",
-        Value::Closure(_) | Value::Cont(_) => "fn",
+        Value::Closure(_) | Value::Cont(_) | Value::Clo(_) | Value::Kont(_) => "fn",
         Value::Sym(_) => "sym",
         Value::Nil => "nil",
         Value::Pair(_) => "list",
@@ -135,6 +161,8 @@ fn same(a: &Value, b: &Value) -> bool {
         (Value::Block(x), Value::Block(y)) => Rc::ptr_eq(x, y),
         (Value::Closure(x), Value::Closure(y)) => Rc::ptr_eq(x, y),
         (Value::Cont(x), Value::Cont(y)) => Rc::ptr_eq(x, y),
+        (Value::Clo(x), Value::Clo(y)) => Rc::ptr_eq(x, y),
+        (Value::Kont(x), Value::Kont(y)) => Rc::ptr_eq(x, y),
         _ => false,
     }
 }

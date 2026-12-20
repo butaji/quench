@@ -14,6 +14,7 @@ use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
+use super::luatree;
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
 
@@ -223,6 +224,11 @@ const KERNEL: &[RustLaw] = &[
     ("mix_power", kernel_mix_power),
     ("mix_p1", kernel_mix_p1),
     ("loc_cap", kernel_loc_cap),
+    ("bc_corpus", bc_corpus),
+    ("bc_agrees_surface", bc_agrees_surface),
+    ("lua_small", kernel_lua_small),
+    ("lua_richards", kernel_lua_richards),
+    ("lua_richards_bc", kernel_lua_richards_bc),
 ];
 
 /// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
@@ -283,6 +289,16 @@ fn kernel_corpus() {
     check_corpus(direct);
 }
 
+/// The KQ corpus run as bytecode (`src/kernel/bc`, `bcvm`).
+fn bc_corpus() {
+    check_corpus(bytecode);
+}
+
+/// The value the bytecode path shows for `program`, a KQ expression.
+fn bytecode(program: &str) -> String {
+    ql::kernel::run_bc_source(program.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+}
+
 /// The KQ corpus run by the KQ evaluator in `qc/kernel/eval.qc` on the Rust kernel.
 fn kernel_meta() {
     check_corpus(meta_run);
@@ -310,8 +326,18 @@ fn kernel_meta_tower() {
 }
 
 /// The QC surface forms (`qc/kernel/surface.qc`, compiled in): each program of `qc/kernel/surface-tests`
-/// is expanded to a KQ term by `expand`, run in the kernel, and its printed value is its first line's.
+/// is expanded to a KQ term by `expand` on the kernel, run in the kernel, and its printed value is its first line's.
 fn kernel_surface() {
+    check_surface(ql::kernel::run_source);
+}
+
+/// The surface corpus with each expanded term run as bytecode instead.
+fn bc_agrees_surface() {
+    check_surface(ql::kernel::run_bc_source);
+}
+
+/// Each surface program's printed value, its term run by `run`, is its first line's.
+fn check_surface(run: fn(&[u8]) -> Result<ql::kernel::Value, String>) {
     const PREFIX: &str = "qc/kernel/surface-tests/";
     let surface = compiled("qc/kernel/surface.qc");
     let tests: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
@@ -322,7 +348,7 @@ fn kernel_surface() {
             failed.push(format!("{path}: no `; => ` first line"));
             continue;
         };
-        let got = surface_value(surface, text).unwrap_or_else(|e| format!("error: {e}"));
+        let got = surface_value(surface, text, run).unwrap_or_else(|e| format!("error: {e}"));
         if got != want {
             failed.push(format!("{path}: want {want}, got {got}"));
         }
@@ -331,11 +357,62 @@ fn kernel_surface() {
 }
 
 /// The printed value of the surface program `text`: `expand` (`surface`, a KQ expression) turns the
-/// quoted program into a KQ term, which the kernel then evaluates.
-fn surface_value(surface: &str, text: &str) -> Result<String, String> {
+/// quoted program into a KQ term on the kernel, which `run` then evaluates.
+fn surface_value(surface: &str, text: &str, run: fn(&[u8]) -> Result<ql::kernel::Value, String>) -> Result<String, String> {
     let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
     let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
-    Ok(ql::kernel::show(&ql::kernel::run_source(term.as_bytes())?))
+    Ok(ql::kernel::show(&run(term.as_bytes())?))
+}
+
+/// The Lua chunk `src`, run on the kernel by `qc/kernel/lua.qc` (compiled in) with the arguments 1 1 1:
+/// the text it printed, or the error pair the kernel shows.
+fn lua_output(src: &[u8], name: &str, run: fn(&[u8]) -> Result<ql::kernel::Value, String>) -> String {
+    let tree = luatree::kq_tree(src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let program = format!("{}\n(lua-run (quote {tree}) (quote (1 1 1)))", compiled("qc/kernel/lua.qc"));
+    surface_value(compiled("qc/kernel/surface.qc"), &program, run).unwrap_or_else(|e| format!("error: {e}"))
+}
+
+/// Each Lua program of `qc/kernel/lua-tests` prints what its first line `-- => ` says: its printed
+/// lines separated by `\n` (written as an escape), tabs as `\t`, and a final newline.
+fn kernel_lua_small() {
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua-tests");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(DIR).expect("qc/kernel/lua-tests").map(|e| e.expect("entry").path()).collect();
+    paths.sort();
+    assert!(paths.len() >= 10, "the Lua corpus has {} programs, at least 10 expected", paths.len());
+    let mut failed = Vec::new();
+    for path in &paths {
+        let src = std::fs::read(path).expect("a Lua test");
+        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let first = String::from_utf8_lossy(&src).lines().next().unwrap_or_default().to_owned();
+        let Some(want) = first.strip_prefix("-- => ") else {
+            failed.push(format!("{name}: no `-- => ` first line"));
+            continue;
+        };
+        let want = format!("{}\n", want.replace("\\n", "\n").replace("\\t", "\t"));
+        let got = lua_output(&src, &name, ql::kernel::run_source);
+        if got != want {
+            failed.push(format!("{name}: want {want:?}, got {got:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// AWFY Richards (bench/awfy/richards.lua) on the kernel, one iteration, printing its expected output.
+fn kernel_lua_richards() {
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
+    let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
+    let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
+    let got = lua_output(&src, "richards.lua", ql::kernel::run_source);
+    assert!(got == want, "richards: got {got:?}, want {want:?}");
+}
+
+/// AWFY Richards as above, run by the bytecode projection (`ql::kernel::run_bc_source`).
+fn kernel_lua_richards_bc() {
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
+    let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
+    let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
+    let got = lua_output(&src, "richards.lua", ql::kernel::run_bc_source);
+    assert!(got == want, "richards (bytecode): got {got:?}, want {want:?}");
 }
 
 /// The partial evaluator `qc/kernel/mix.qc` (a surface-QC program), expanded to KQ and run on the
