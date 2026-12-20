@@ -288,6 +288,14 @@ fn imported_namespace_shares_hoisted_cells() {
 }
 
 #[test]
+fn module_rejects_conflicting_slots_before_linking() {
+    let mut vm = js_vm();
+    for src in ["export let x; var x = 1;", "import {x} from './dep.mjs'; var x;"] {
+        assert!(super::source_with_mode(&mut vm, src, "main.mjs", true).is_err(), "{src}");
+    }
+}
+
+#[test]
 fn dynamic_import_uses_referring_module_and_cache() {
     use crate::qc::mix::{call, load_source};
     let mut vm = js_vm();
