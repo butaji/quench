@@ -6,6 +6,7 @@ use crate::hash::FastMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::*;
+use super::analysis::{analysis, install};
 use crate::block::Blocks;
 use crate::hash::hash_bytes;
 use crate::qc::reader::read_all;
@@ -206,10 +207,17 @@ pub unsafe fn generating_extension_unchecked(vm: &mut Vm, r: &mut Roots, ann: Va
 }
 
 /// P1 uses the same interpreter entry and division as the generated compiler.
-/// The caller must root the result if it survives another call into the VM.
+/// The caller must root the result if it survives another call into the VM. The annotation is the
+/// interpreter's binding-time analysis, computed once (`analysis`) and installed into this VM.
 pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<Value, String> {
     vm.with_roots(&[input], |vm| {
-        specialize(vm, &sources(interp.source)?, interp.program, &INTERP_DIVISION, &[input], interp.name)
+        let state = analysis(vm, interp.name, &sources(interp.source)?, interp.program, &INTERP_DIVISION)?;
+        vm.rooted(|vm, r| {
+            let ann = install(vm, r, &state)?;
+            let svals = list(vm, &[input]);
+            let prefix = vm.string(interp.name.as_bytes());
+            call(vm, "specialize", &[ann, svals, prefix])
+        })
     })
 }
 
