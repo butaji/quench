@@ -328,10 +328,14 @@
   (if (if rev? (< i 1) (> i n)) (cont pos caps)
       (re-match-dir (get terms i) subj slen pos fl caps
         (fn (p2 c2) (re-m-seq terms (if rev? (- i 1) (+ i 1)) n subj slen p2 fl c2 cont rev?)) rev?)))
+(define ES-RE-LT (record 0 10 1 13 2 8232 3 8233))
+(define (re-next-lt subj p slen)
+  (let loop ((i 0) (best slen))
+    (if (>= i 4) best
+        (let ((k (js-str-index-of subj (js-str-from-char-code (rawget ES-RE-LT i)) p)))
+          (loop (+ i 1) (if (and (>= k 0) (< k best)) k best))))))
 (define (re-dot-greedy-from p slen subj s? min-p caps cont)
-  (let ((end (let scan ((i p))
-               (js-tick)
-               (if (or (>= i slen) (and (not s?) (re-is-lineterm (js-str-char-code-at subj i)))) i (scan (+ i 1))))))
+  (let ((end (if s? slen (re-next-lt subj p slen))))
     (let bt ((i end))
       (js-tick)
       (if (< i min-p) nil
