@@ -540,6 +540,11 @@
                e)))
         (else e)))
 
+; A truthy left operand can be the result of or, including a cell
+; or escape. Only a falsey value short-circuits and. The condition
+; of an if is never returned by the conditional itself.
+(define (result-start tag) (if (= tag "or") 2 3))
+
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
   (let ((t (get e 1)))
@@ -548,7 +553,7 @@
            (let ((field (field-source e fi)))
              (holds? (if (= field e) (get e 3) field) fi k)))
           ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
-          ((or (= t "if") (= t "and") (= t "or")) (holds-from? e 3 fi k))
+          ((or (= t "if") (= t "and") (= t "or")) (holds-from? e (result-start t) fi k))
           ((= t "do") (holds? (get e (len e)) fi k))
           ((or (= t "let") (= t "cell") (= t "steal")) (holds? (get e 4) fi k))
           ((= t "at") (holds? (get e 3) fi k))
@@ -575,7 +580,8 @@
   (let ((t (get e 1)))
     (cond ((= t "var") (raise fi (get e 2) #t "boxed" (list e consumer) fi))
           ((= t "prim") (mark NFORCED e))
-          ((or (= t "if") (= t "and") (= t "or")) (each-from e 3 (fn (c) (lifted-kind c fi k consumer))))
+          ((or (= t "if") (= t "and") (= t "or"))
+           (each-from e (result-start t) (fn (c) (lifted-kind c fi k consumer))))
           ((= t "do") (lifted-kind (get e (len e)) fi k consumer))
           ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k consumer))
           ((= t "at") (lifted-kind (get e 3) fi k consumer))
@@ -605,7 +611,8 @@
            (call-cell-flow e fi (get SITE e) 3))
 
           ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi e)))))
-          ((or (= t "if") (= t "and") (= t "or")) (if d (each-from e 3 (fn (c) (lifted c fi e)))))
+          ((or (= t "if") (= t "and") (= t "or"))
+           (if d (each-from e (result-start t) (fn (c) (lifted c fi e)))))
           ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi e)))
     (if (not (= t "const")) (each-from e 2 (fn (c) (if (pair? c) (cell-flow c fi)))))))
 

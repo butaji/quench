@@ -266,6 +266,21 @@ fn cell_transfer_preserves_argument_value_across_slot_numbers() {
 }
 
 #[law]
+fn cell_transfer_through_short_circuit_preserves_identity() {
+    for fallback in ["nil", "x"] {
+        let src = format!(r#"
+            (define (run x)
+              (let ((c (cell x)))
+                (let ((pair (list (or c {fallback}) x)))
+                  (cell-set! c 9)
+                  (cell-get (get pair 1)))))"#);
+        let (mut vm, qc) = vm_with_mix().unwrap();
+        let (_, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9", "{src}");
+    }
+}
+
+#[law]
 fn cell_transfer_across_memoized_call_preserves_identity() {
     let src = r#"
         (define MEMOIZED '("store"))

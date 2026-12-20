@@ -812,6 +812,10 @@ fn js_eval_declarations_target_the_active_variable_scope() {
 #[law]
 fn js_eval_parameter_phase_ends_before_body() {
     check_js_projections(&[
+        ("function f(arguments){eval('var arguments=7');return arguments;}f(2);", "7"),
+        ("function f(x=eval('var arguments; 3')){return x;}f();", "3"),
+        ("function f(x=eval('function x(){}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
+        ("function f(x=eval('switch(0){case 1:var x;}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
         ("function* g(n=1){yield 1;eval('var n=3');yield n;}let a=g();a.next();a.next().value;", "3"),
         ("function* g(n=1){yield 1;eval('var arguments=3');yield arguments;}let a=g();a.next();a.next().value;", "3"),
         ("let f=(n=1)=>eval('var n=3;n');f();", "3"),
@@ -1086,6 +1090,10 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("function* g(a){let owner=arguments;yield a;arguments={};a+=1;yield owner[0];}let p=g(2),q=g(8);p.next();q.next();p.next().value+':'+q.next().value;", "3:9"),
+        ("function* g(a,a){yield a;a=7;yield arguments[0]+':'+arguments[1];}let p=g(3),q=g(3,4);p.next();q.next();p.next().value+':'+q.next().value;", "3:undefined:3:7"),
+        ("function* g(a=1){a=7;yield arguments[0];}g(3).next().value;", "3"),
+        ("let n=0;function* g(a=eval('++n')){yield a;}let p=g();n+':'+p.next().value;", "1:1"),
         ("let n=0;function* g(){using x=yield 1;yield n;}let it=g();it.next();let v=it.next({[Symbol.dispose](){n++;}}).value;it.next();it.next();v+':'+n;", "0:1"),
         ("function* g(){let x=7;try{let [x=yield 2,y=x+1]=[];yield x+y;}finally{yield x;}}let it=g();it.next();it.next(4).value+':'+it.next().value;", "9:7"),
         ("let n=0; function* g(){using x={[Symbol.dispose](){n++;}}; yield n;} let it=g(); let before=it.next().value; it.next(); it.next(); before+':'+n;", "0:1"),
@@ -1163,6 +1171,8 @@ fn js_annex_b_targets_belong_to_their_parse() {
 #[law]
 fn js_caller_tracks_innermost_activation() {
     check_js_projections(&[
+        ("function probe(){return probe.caller;}function tail(n){'use strict';return n?tail(n-1):probe();}function outer(){let blocked=false;try{tail(3);}catch(e){blocked=e instanceof TypeError;}return blocked&&probe()===outer;}outer();", "true"),
+        ("function probe(){return probe.caller;}function tail(){'use strict';return Math.abs(-3);}function outer(){return tail()===3&&probe()===outer;}outer();", "true"),
         ("function f(n){if(!n)return f.caller===f;let ok=f(0);return ok&&f.caller===g;} function g(){return f(1);} g()&&f.caller===null;", "true"),
         ("function f(){throw 1;} function g(){try{f();}catch(e){}return f.caller===null&&g.caller===h;} function h(){return g();} h();", "true"),
         ("function f(){return f.caller;} function g(){'use strict';return f();} let r=false;try{g();}catch(e){r=e instanceof TypeError;} r&&f.caller===null;", "true"),
@@ -1216,6 +1226,9 @@ fn js_mapped_arguments_descriptor_lifetime() {
 #[law]
 fn js_hoisted_binding_identity() {
     check_js_projections(&[
+        ("function f(a){let read=()=>[a,b,c,d].join(':');if(false){var {x:[a,b],...c}=null;}try{var [,d]=[1,4];}finally{var b=2;}return read();}f(7);", "7:2::4"),
+        ("function f(){'use strict';return eval('var a=2;let get=()=>a;var [a]=[9];get()');}f();", "9"),
+        ("function f(){let r=()=>x;switch(0){case 1:var x=2;}for(var {x} of [{x:8}]){}return r();}f();", "8"),
         ("function f(a){function a(){return 2}return typeof a+':'+(arguments[0]===a)}f(1);", "function:true"),
         ("function f(a=1){function a(){return 2}return typeof a+':'+(arguments[0]===a)}f();", "function:false"),
         ("function f(a){function a(){return 2}a=9;return arguments[0]}f(1);", "9"),
