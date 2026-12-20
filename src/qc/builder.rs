@@ -91,7 +91,17 @@ impl Builder {
         self.proto.code[pc] = Ins::new(op, a, i.b() as u16, i.c() as u16, i.d() as u16);
     }
 
-    pub fn constant(&mut self, v: Value) -> Result<u16, String> {
+    pub(crate) fn constant(&mut self, v: Value) -> Result<u16, String> {
+        // SAFETY: compiler primitives pass only Values owned by the compiling VM.
+        unsafe { self.constant_unchecked(v) }
+    }
+
+    /// Adds a raw Value as a prototype constant.
+    ///
+    /// # Safety
+    /// If the resulting prototype is loaded into a VM, every heap pointer in `v` must be live and
+    /// owned by that VM.
+    pub unsafe fn constant_unchecked(&mut self, v: Value) -> Result<u16, String> {
         if let Some(&i) = self.const_index.get(&v.0) {
             return Ok(i);
         }

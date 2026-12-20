@@ -4,9 +4,12 @@
 //! is a compiler whose output is the first projection's. `qx laws jones/`.
 
 use super::*;
-use super::lua_tests::{Outcome, Program, Projection, awfy_names, corpus_names, report_awfy, run_program};
-use super::project::{self, QC_INTERP as QC};
-use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, specialize};
+use super::lua_tests::{Memo, Outcome, Program, Projection, awfy_names, awfy_residual_text, corpus_names, report_awfy, run_program};
+use super::project::{self, Interpreter, QC_INTERP as QC};
+use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, specialize, third_projection_gaps};
+use crate::block::{Atom, Blocks, Ref};
+use crate::qc::reader::read_all;
+use std::collections::HashSet;
 use crate::js;
 use crate::laws;
 use super::typed::{Residues, try_residues};
@@ -111,23 +114,23 @@ fn js_direct_str(vm: &mut Vm, src: &str) -> Result<String, String> {
     eval_direct(vm, src).map(|v| val_str(vm, v))
 }
 
-/// The first projection of js-interp against the JS direct compiler, per program: the value
-/// equals direct interpretation's, and the residual's instruction count is at most js-compile's.
-#[law]
-fn js_first_projection() {
+/// The JS programs' first projections against the direct compiler, one outcome per program: the
+/// row it prints (None when a run fails), its failures, and whether its residual is over
+/// js-compile's instruction count.
+fn js_first_outcomes() -> Vec<(Option<String>, Vec<String>, bool)> {
     let kind = "js";
-    let outcomes = crate::parallel::map(JS_CORPUS, |&(src, want)| {
+    crate::parallel::map(JS_CORPUS, |&(src, want)| {
         let mut vm = js_vm();
         let direct = match js_direct_str(&mut vm, src) {
             Ok(v) => v,
-            Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+            Err(e) => return (None, vec![format!("{kind} direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))], false),
         };
         if direct != want {
-            return (None, vec![format!("{kind} direct gives {direct} on `{src}`, want {want}")]);
+            return (None, vec![format!("{kind} direct gives {direct} on `{src}`, want {want}")], false);
         }
         let p1 = match js_p1(src) {
             Ok(p1) => p1,
-            Err(e) => return (None, vec![format!("{kind} P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+            Err(e) => return (None, vec![format!("{kind} P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))], false),
         };
         let mut bad = Vec::new();
         if p1.0 != direct {
@@ -135,16 +138,25 @@ fn js_first_projection() {
         }
         let jc = match js_compile_instructions(src) {
             Ok(n) => n,
-            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
+            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")], false),
         };
-        if p1.1 > jc {
+        let over = p1.1 > jc;
+        if over {
             bad.push(format!("{kind} P1 {} > js-compile {jc} on `{src}`", p1.1));
         }
         let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", p1.1, jc, p1.1 as f64 / jc.max(1) as f64);
-        (Some(row), bad)
-    });
-    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
-    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
+        (Some(row), bad, over)
+    })
+}
+
+/// The first projection of js-interp against the JS direct compiler, per program: the value
+/// equals direct interpretation's, and the residual's instruction count is at most js-compile's.
+#[law]
+fn js_first_projection() {
+    let kind = "js";
+    let outcomes = js_first_outcomes();
+    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _, _)| row.clone()).collect();
+    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad, _)| bad).collect();
     eprintln!("{kind} first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
     assert!(bad.is_empty(), "{} {kind} programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
 }
@@ -157,7 +169,7 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
     let division = list(vm, &[Value::FALSE]);
     let prefix = vm.string(prefix.as_bytes());
     call(vm, "mix", &[prog, entry, division, svals, prefix])?;
-    let declarations = vm.get_global("SIG-LIST");
+    let declarations = call(vm, "bt-declarations", &[])?;
     if vm.items(declarations).is_empty() {
         return Err("missing binding-time declarations".into());
     }
@@ -185,6 +197,33 @@ fn ordinary_arguments_are_not_dynamic_program_text() {
     }
 }
 
+#[law]
+fn resolver_merges_declarations_only_within_a_program() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let source = r#"
+        (define STRUCTURAL '("walk" ("visit" 1)))
+        (define MEMOIZED '("first"))
+        (define STRUCTURAL '(("visit" 2) "descend"))
+        (define MEMOIZED '("second"))
+    "#;
+    for (program, populated) in [(source, true), ("(define (identity x) x)", false)] {
+        let forms = data(&mut vm, program).unwrap();
+        call(&mut vm, "collect", &[forms]).unwrap();
+        for (group, name, expected) in [
+            ("STRUCTURAL", "walk", Value::TRUE),
+            ("STRUCTURAL", "visit", Value::int(2)),
+            ("STRUCTURAL", "descend", Value::TRUE),
+            ("MEMOIZED", "first", Value::TRUE),
+            ("MEMOIZED", "second", Value::TRUE),
+        ] {
+            let group = vm.string(group.as_bytes());
+            let name = vm.string(name.as_bytes());
+            let value = call(&mut vm, "declared", &[group, name]).unwrap();
+            assert_eq!(value, if populated { expected } else { Value::NIL });
+        }
+    }
+}
+
 /// A later dynamic declaration cannot silently erase an earlier static contract.
 #[law]
 fn conflicting_binding_time_declarations_are_reported() {
@@ -197,6 +236,30 @@ fn conflicting_binding_time_declarations_are_reported() {
     let svals = list(&mut vm, &[Value::int(1)]);
     let lines = bt_violation_lines(&mut vm, prog, "identity", svals, "test").unwrap();
     assert!(lines.iter().any(|s| s.contains("conflicting declarations for identity")), "{lines:?}");
+}
+
+/// Signature errors have no source node. They still need one root per
+/// diagnostic and must disappear on the next analysis in the same VM.
+#[law]
+fn binding_report_is_local_to_one_analysis() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    for (declarations, expected) in [
+        (r#"(("missing" S) ("identity" S X))"#, &[
+            "BT-SIGS: no function missing",
+            "BT-SIGS: identity declares 2 parameters, has 1",
+            "BT-SIGS: identity entry 2 is not S or D",
+        ][..]),
+        (r#"(("identity" S))"#, &[][..]),
+    ] {
+        let source = format!("(define BT-SIGS '{declarations}) (define (identity x) x)");
+        let prog = data(&mut vm, &source).unwrap();
+        vm.root_forever(prog);
+        let svals = list(&mut vm, &[Value::int(1)]);
+        let lines = bt_violation_lines(&mut vm, prog, "identity", svals, "test").unwrap();
+        assert_eq!(lines, expected);
+        let roots = vm.get_global("BT-ROOTS");
+        assert_eq!(vm.str_bytes(roots).unwrap(), b"BT-SIGS\tsignature\t\tstatic\n".repeat(expected.len()));
+    }
 }
 
 /// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
@@ -307,6 +370,13 @@ fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
 /// and cogen(interpreter)(source). Only the compiler is shared between scripts.
 /// The generated code runs in a reset realm with the same host setup as P1.
 fn check_js_projections(corpus: &[(&str, &str)]) {
+    let gaps = js_projection_gaps(corpus);
+    assert!(gaps.is_empty(), "{} JS projection failures:\n{}", gaps.len(), gaps.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>().join("\n"));
+}
+
+/// The JS projections' failures on `corpus`, each tagged: "equiv" when P2's residual text is not
+/// P1's, "typed" when P2 keeps typed residues, "run" when P2 does not give the expected value.
+fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let interp = &project::JS_INTERP;
     let compiler = project::compiler(interp).expect("cogen(js-interp)");
     let first = crate::parallel::map(corpus, |&(src, want)| {
@@ -319,29 +389,49 @@ fn check_js_projections(corpus: &[(&str, &str)]) {
     });
     let mut vm = js_vm();
     let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler.blocks, "jsc"));
+    let mut gaps = Vec::new();
     for (&(src, want), p1) in corpus.iter().zip(first) {
         vm.rooted(|vm, r| {
             call(vm, "es-realm-reset", &[]).expect("reset JS realm");
             let ast = js::source(vm, src, "test.js").expect("parse");
             let ast = r.push(vm, ast);
-            let residual = project::generate(vm, r, compile, ast, interp.name).unwrap_or_else(|e| panic!("P2 on {src}: {e}"));
-            let residual = r.push(vm, residual);
+            let residual = match project::generate(vm, r, compile, ast, interp.name) {
+                Ok(residual) => r.push(vm, residual),
+                Err(e) => return gaps.push(("run", format!("P2 on {src}: {e}"))),
+            };
             let p2 = text(vm, residual);
             if let Some((at, a, b)) = first_text_mismatch(&p1, &p2) {
-                panic!("P1 and P2 differ at byte {at} on {src}, P1 {a:?}, P2 {b:?}");
+                gaps.push(("equiv", format!("P1 and P2 differ at byte {at} on {src}, P1 {a:?}, P2 {b:?}")));
             }
             // Equal residual text makes this a check of both projections.
             let typed = residues(&p2);
-            assert_eq!(typed.total, 0, "typed residues on {src}: {:?}", typed.by_op);
-            let proto = boot::residual(vm, residual, "test.js").expect("compile P2");
+            if typed.total != 0 {
+                gaps.push(("typed", format!("typed residues on {src}: {:?}", typed.by_op)));
+            }
+            let proto = match boot::residual(vm, residual, "test.js") {
+                Ok(proto) => proto,
+                Err(e) => return gaps.push(("run", format!("compile P2 on {src}: {e}"))),
+            };
             call(vm, "ji-install-caller", &[]).expect("install JS caller");
-            let values = boot::run(vm, proto).unwrap_or_else(|e| panic!("P2 run on {src}: {e}"));
-            assert_eq!(val_str(vm, values.first().copied().unwrap_or(Value::NIL)), want, "P2 on {src}");
+            match boot::run(vm, proto) {
+                Ok(values) => {
+                    let got = val_str(vm, values.first().copied().unwrap_or(Value::NIL));
+                    if got != want {
+                        gaps.push(("run", format!("P2 gives {got} on {src}, want {want}")));
+                    }
+                }
+                Err(e) => gaps.push(("run", format!("P2 run on {src}: {e}"))),
+            }
         });
     }
+    gaps
 }
 
 const JS_DYN: &[(&str, &str)] = &[
+    (r#"let x = 1; let result = 'miss'; try { eval('var x = 2'); } catch (e) { result = e.name; } result + ':' + x;"#, "SyntaxError:1"),
+    ("function f(){let x=2; const read=()=>x; eval('x=7'); return read();} f();", "7"),
+    ("function f(){let x=2; const read=eval('()=>x'); x=8; return read();} f();", "8"),
+    ("function f(){let x={}; return eval(x)===x;} f();", "true"),
     (r#"let o = { a: 1, b: 2 }; let r = ''; with (o) { r = a + b; } r;"#, "3"),
     (r#"var o = { x: 1 }; var x = 'outer'; with (o) { x = 5; } o.x + ':' + x;"#, "5:outer"),
     (r#"let o = { x: 1 }; with (o) { var y = x + 1; } y;"#, "2"),
@@ -372,6 +462,9 @@ const JS_DYN: &[(&str, &str)] = &[
 ];
 
 const JS_CLASS: &[(&str, &str)] = &[
+    ("let C=9; let r; { let read=()=>C; class C {} r=read()===C; } r && C===9;", "true"),
+    ("function* g(){ let read=()=>C; yield 1; class C {} yield read()===C; } [...g()].join(',');", "1,true"),
+    ("function* g(){ for(let i of [1]) { class C {} yield typeof C; } } g().next().value;", "function"),
     ("class A { m(x) { return x * 2; } } new A().m(21);", "42"),
     ("class P { constructor(a, b) { this.a = a; this.b = b; } sum() { return this.a + this.b; } } new P(3, 4).sum();", "7"),
     ("class S { static twice(n) { return n * 2; } } S.twice(5);", "10"),
@@ -411,6 +504,7 @@ const JS_CLASS: &[(&str, &str)] = &[
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let n=0; function* g(){using x={[Symbol.dispose](){n++;}}; yield n;} let it=g(); let before=it.next().value; it.next(); it.next(); before+':'+n;", "0:1"),
         ("function* g(){let x=7; for(let y of [0]){let x=x; yield x;}} let r=false; try{g().next();} catch(e){r=e instanceof ReferenceError;} r;", "true"),
         ("function* g(){let x=9; for(let i of [1,2]){let x=i; yield x;} yield x;} [...g()].join(',');", "1,2,9"),
         ("function* g(){let x=9; try {const x=yield 1; yield x;} finally {yield x;} } let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "4:9"),
@@ -421,7 +515,55 @@ fn js_generator_scopes() {
     ]);
 }
 
+#[law]
+fn js_runtime_property_keys() {
+    check_js_projections(&[
+        ("let s=Symbol('k'), t=Symbol('k'); let {[s]:a,...r}={[s]:1,[t]:2}; a+':'+(s in r)+':'+r[t];", "1:false:2"),
+        ("let i=0, x, r; ({[++i]:x,...r}={1:4,2:7}); i+':'+x+':'+(1 in r)+':'+r[2];", "1:4:false:7"),
+        ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),
+        ("let n=0; const o={set x(v){n++;}, ...{x:3}}; n+':'+o.x;", "0:3"),
+        ("let o={...{['__proto__']:4}}; Object.hasOwn(o,'__proto__')+':'+o.__proto__;", "true:4"),
+    ]);
+}
+
+#[law]
+fn js_parameter_and_completion_scopes() {
+    check_js_projections(&[
+        ("function f(x){var x; return x;} f(7);", "7"),
+        ("function f(arguments=7){var arguments; return arguments;} f()+':'+f(4);", "7:4"),
+        ("function f(){let a=()=>arguments[0], b=()=>{var arguments;return typeof arguments;};return a()+':'+b();} f(8);", "8:undefined"),
+        ("let saved; async function f(){var arguments; saved=arguments[0];} f(9); saved;", "9"),
+        ("function* g(){var arguments; yield arguments[0];} g(5).next().value;", "5"),
+        ("function f(){var arguments; return arguments[0];} f(8);", "8"),
+        ("function f(x){function g(){var x; return typeof x;} return g()+':'+x;} f(9);", "undefined:9"),
+        ("function f(x){eval('var x=4'); return (delete x)+':'+x;} f(3);", "false:4"),
+        ("function f({x},...r){{function x(){} function r(){}}return x+r[0];} f({x:7},2);", "9"),
+        ("function f(a){{function arguments(){}} return arguments[0];} f(6);", "6"),
+        ("function f(x){{function y(){return x;}}return y();} f(4);", "4"),
+        ("function f(x){eval('var y=x+1'); return ()=>y;} const a=f(1), b=f(6); a()+':'+b();", "2:7"),
+        ("function f(x){x++;return arguments[0];} function g(x=0){x++;return arguments[0];} f(3)+':'+g(3);", "4:3"),
+        ("let f=({x},...rest)=>()=>++x+rest.length; let a=f({x:1},0), b=f({x:7}); a()+':'+b()+':'+a();", "3:8:4"),
+        ("function f(x){ {function x(){return 0;}} return x; } f(7);", "7"),
+        ("let log=''; function f(){try{return 4;}catch(e){log+='C';}finally{log+='F';}} f()+log;", "4F"),
+        ("function f(){try{throw 1;}catch(e){return e+1;}finally{return 9;}} f();", "9"),
+        ("let x=0; try{try{throw 2;}finally{x=3;}}catch(e){x+=e;} x;", "5"),
+    ]);
+}
+
+#[law]
+fn js_loop_binding_layouts() {
+    check_js_projections(&[
+        ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
+        ("let f=[],u=[]; for(let i=0,init=()=>i;i<2;u.push(()=>i),i++){f.push(()=>i);f.push(init);} f.map(g=>g()).join(',')+':'+u.map(g=>g()).join(',');", "0,0,1,0:1,2"),
+        ("let f=[]; outer: for(let i=0;i<3;i++){for(let j=0;j<2;j++){if(j) continue outer; f.push(()=>i);}} f.map(g=>g()).join(',');", "0,1,2"),
+        ("let sum=0; for(let {}={};sum<3;sum++){} sum;", "3"),
+    ]);
+}
+
 const JS_FEATURES: &[(&str, &str)] = &[
+    (r#"var target = 0; let result = 0; { const base = 10; function target({ a: [x = base, ...rest] }) { const n = x + rest.length; try { n = 0; } catch (e) { return n + ':' + e.name; } } result = target({ a: [undefined, 1, 2] }); } result + ':' + typeof target;"#, "12:TypeError:function"),
+    ("let x=9; let r; try { let f=()=>x; let x=3; r=f(); } finally { let f=()=>x; let x=4; r+=f(); } r+x;", "16"),
+    ("function f(){let e=8; let r; try{throw 2;}catch(e){r=e;} return r+e;} f();", "10"),
     ("let y=7; let r=false; try {for(let x=y,y=2;false;){} } catch(e){r=e instanceof ReferenceError;} r;", "true"),
     ("let x=9; let r=0; for(const [x] of [[1]]){for(const [x]=[4];;){try{x=5;}catch(e){r=x;} break;}} r+x;", "13"),
     ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
@@ -536,12 +678,16 @@ fn qc_second_projection() {
     }
 }
 
+/// Each AWFY program's first projection: its report line and whether it keeps the law.
+fn lua_first_lines() -> Vec<(String, bool)> {
+    crate::parallel::map(&awfy_names(), |name| report_awfy(Projection::First, name))
+}
+
 /// The first projection of lua-interp on AWFY: the residual prints the expected output in no more
 /// instructions than lua.qc's compile of the same program.
 #[law]
 fn lua_first_projection() {
-    let names = awfy_names();
-    let results = crate::parallel::map(&names, |name| report_awfy(Projection::First, name));
+    let results = lua_first_lines();
     let lines: Vec<String> = results.iter().map(|(line, _)| line.clone()).collect();
     eprintln!("P1 on AWFY (instructions vs lua.qc):\n{}", lines.join("\n"));
     let unlawful: Vec<&String> = results.iter().filter(|(_, ok)| !ok).map(|(line, _)| line).collect();
@@ -614,6 +760,435 @@ fn typed_residues() {
     assert_eq!(total, 0, "the residuals keep {total} typed residues (generic operations on statically typed operands)");
 }
 
+
+// The typed Jones table: the five bullets of typed Jones optimality per front end. Each cell is a
+// count of what its bullet forbids, so every cell must be zero.
+
+/// A front end of the table: its interpreter, and the name its residual functions carry (`qc%…`).
+#[derive(Clone, Copy)]
+enum FrontEnd {
+    Qc,
+    Js,
+    Lua,
+}
+
+impl FrontEnd {
+    const ALL: [FrontEnd; 3] = [FrontEnd::Qc, FrontEnd::Js, FrontEnd::Lua];
+
+    fn name(self) -> &'static str {
+        match self {
+            FrontEnd::Qc => "qc",
+            FrontEnd::Js => "js",
+            FrontEnd::Lua => "lua",
+        }
+    }
+
+    fn interp(self) -> &'static Interpreter {
+        match self {
+            FrontEnd::Qc => &QC,
+            FrontEnd::Js => &project::JS_INTERP,
+            FrontEnd::Lua => &project::LUA_INTERP,
+        }
+    }
+
+    /// The P1 residuals over the front end's law corpus, as (program, residual text), made once.
+    fn p1(self) -> Result<Vec<(String, String)>, String> {
+        TJ_P1.get(self.name().to_string(), || match self {
+            FrontEnd::Qc => qc_p1_texts(),
+            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _)| js_p1(src).map(|(_, _, t)| (src.to_string(), t))).into_iter().collect(),
+            FrontEnd::Lua => crate::parallel::map(&awfy_names(), |n| awfy_residual_text(Projection::First, n).map(|t| (n.clone(), t))).into_iter().collect(),
+        })
+    }
+
+    /// Bullet 1: the static-path binding-time violations of the interpreter's declarations.
+    fn bt_static(self) -> Result<usize, String> {
+        match self {
+            FrontEnd::Qc => {
+                let (mut vm, _) = vm_with_mix()?;
+                let program = data(&mut vm, QC_PROGRAMS[0].0)?;
+                vm.root_forever(program);
+                let interp = data(&mut vm, &QC_INTERP)?;
+                vm.root_forever(interp);
+                let svals = list(&mut vm, &[program]);
+                bt_static_count(&mut vm, interp, QC.program, svals, QC.name)
+            }
+            FrontEnd::Js => {
+                let mut vm = js_vm();
+                let (src, _) = JS_CORPUS[0];
+                let ast = js::source(&mut vm, src, "test.js")?;
+                vm.root_forever(ast);
+                let prog = data(&mut vm, &sources(project::JS_INTERP.source)?)?;
+                let svals = list(&mut vm, &[ast]);
+                bt_static_count(&mut vm, prog, project::JS_INTERP.program, svals, "js")
+            }
+            FrontEnd::Lua => {
+                use super::lua_cost::{LUA_INTERP, lua_vm};
+                let mut vm = lua_vm(b"");
+                let chunk = crate::lua::load::source(&mut vm, b"print(1 + 2)", "test.lua")?;
+                vm.root_forever(chunk);
+                let prog = data(&mut vm, &LUA_INTERP)?;
+                let svals = list(&mut vm, &[chunk]);
+                bt_static_count(&mut vm, prog, "li-run", svals, "lua")
+            }
+        }
+    }
+
+    /// Bullet 2: the generic operations on statically typed operands, summed over the P1 residuals.
+    fn typed(self) -> Result<usize, String> {
+        Ok(self.p1()?.iter().map(|(_, t)| residues(t).total).sum())
+    }
+
+    /// Bullets 3 and 4: the dispatch and boxing each P1 residual keeps, one entry per program.
+    fn residual_metrics(self) -> Result<Vec<(String, Dispatch)>, String> {
+        let names = source_names(self.interp())?;
+        self.p1()?.iter().map(|(p, t)| Ok((p.clone(), residual_dispatch(&names, self.name(), t)?))).collect()
+    }
+
+    /// Bullet 5: the P2 residuals that differ from P1 (for JS, every P2 gap of `js_projection_gaps`).
+    fn p2_gaps(self) -> Result<usize, String> {
+        match self {
+            FrontEnd::Qc => {
+                let p1 = self.p1()?;
+                let (mut vm, _) = vm_with_mix()?;
+                let compiler = project::mixed_compiler(&QC)?.blocks;
+                let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
+                Ok(p1.iter().filter(|(src, t)| {
+                    let prog = data(&mut vm, src).unwrap_or_else(|e| panic!("{e}"));
+                    let residual = generate(&mut vm, compile, prog, QC.name);
+                    text(&mut vm, residual) != *t
+                }).count())
+            }
+            FrontEnd::Js => Ok(js_projection_gaps(JS_CORPUS).len()),
+            FrontEnd::Lua => {
+                let p1 = self.p1()?;
+                let differ = crate::parallel::map(&p1, |(name, t)| awfy_residual_text(Projection::Second, name).map_or(true, |p2| p2 != *t));
+                Ok(differ.iter().filter(|&&d| d).count())
+            }
+        }
+    }
+
+    /// Bullet 6 (JS and Lua): the programs whose P1 is over the direct compiler's bound. QC has no
+    /// bound of its own: its first projection is checked to equal the direct compiler's instructions.
+    fn bound_over(self) -> Option<usize> {
+        match self {
+            FrontEnd::Qc => None,
+            FrontEnd::Js => Some(js_first_outcomes().iter().filter(|(row, _, over)| *over || row.is_none()).count()),
+            FrontEnd::Lua => Some(lua_first_lines().iter().filter(|(_, ok)| !*ok).count()),
+        }
+    }
+}
+
+/// The P1 residuals of the QC corpus.
+fn qc_p1_texts() -> Result<Vec<(String, String)>, String> {
+    let (mut vm, _) = vm_with_mix()?;
+    QC_PROGRAMS
+        .iter()
+        .map(|&(src, _)| {
+            let prog = data(&mut vm, src)?;
+            let residual = project::first(&mut vm, &QC, prog)?;
+            Ok((src.to_string(), text(&mut vm, residual)))
+        })
+        .collect()
+}
+
+/// The static-path count of a binding-time check: its violations, classified by mix's root report.
+fn bt_static_count(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefix: &str) -> Result<usize, String> {
+    let lines = bt_violation_lines(vm, prog, entry, svals, prefix)?;
+    Ok(report_bt_roots(vm, lines.len()))
+}
+
+/// Each front end's P1 residuals, made once per process.
+static TJ_P1: Memo<Result<Vec<(String, String)>, String>> = Memo::new();
+
+/// What a residual keeps of its interpreter. The walkers are calls to functions the interpreter's
+/// sources define (other than env operations), and to the residual's own specializations of them
+/// (named `prefix%hash`); the env operations are calls by name; the tags are string compares
+/// against an AST tag; the fields are integer-index reads (`get` of a node's field); the boxes are
+/// cells nothing assigns with `cell-set!` (approximation: by binding name, no shadowing).
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub(crate) struct Dispatch {
+    pub walkers: usize,
+    pub env: usize,
+    pub tags: usize,
+    pub fields: usize,
+    pub boxes: usize,
+}
+
+impl Dispatch {
+    fn dispatch(&self) -> usize {
+        self.walkers + self.env + self.tags + self.fields
+    }
+}
+
+impl std::ops::AddAssign for Dispatch {
+    fn add_assign(&mut self, o: Dispatch) {
+        self.walkers += o.walkers;
+        self.env += o.env;
+        self.tags += o.tags;
+        self.fields += o.fields;
+        self.boxes += o.boxes;
+    }
+}
+
+/// The operations that read or write an environment by name: interp-core's, and each language's
+/// own wrappers (`ji-lookup`, `li-var`, `li-set`, `li-fact`, `qi-set`).
+const ENV_OPS: &[&str] = &[
+    "ic-lookup", "ic-has?", "ic-extend", "ic-facts", "ic-var", "ic-set", "ic-bind", "ji-lookup", "li-var", "li-set", "li-fact", "qi-set",
+];
+
+/// The names an interpreter's sources define, and the AST tags they compare (`(= tag "Name")`).
+#[derive(Default)]
+pub(crate) struct SourceNames {
+    defined: HashSet<String>,
+    tags: HashSet<String>,
+}
+
+fn source_names(interp: &Interpreter) -> Result<SourceNames, String> {
+    let src = sources(interp.source)?;
+    let mut b = Blocks::default();
+    let program = read_all(&mut b, src.as_bytes())?;
+    let mut names = SourceNames::default();
+    let mut stack = vec![program];
+    while let Some(e) = stack.pop() {
+        let Some(items) = b.list(e) else { continue };
+        stack.extend_from_slice(items);
+        match b.form(e) {
+            Some(("define", [head, ..])) => {
+                if let Some((name, _)) = b.form(*head) {
+                    names.defined.insert(name.to_string());
+                }
+            }
+            Some(("=", [x, y])) => {
+                for (tag, lit) in [(x, y), (y, x)] {
+                    if let (true, Some(s)) = (is_tag_expr(&b, *tag), str_lit(&b, *lit)) {
+                        names.tags.insert(String::from_utf8_lossy(s).into_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(names)
+}
+
+/// The bytes of a string literal: a bare string (in quoted data) or the `(quote "s")` the reader
+/// makes of a string in source.
+fn str_lit(b: &Blocks, e: Ref) -> Option<&[u8]> {
+    match b.atom(e) {
+        Atom::Str(s) => Some(s),
+        _ => match b.quoted(e).map(|x| b.atom(x)) {
+            Some(Atom::Str(s)) => Some(s),
+            _ => None,
+        },
+    }
+}
+
+/// Whether `e` reads an AST tag: the symbol `tag`, `(get x 1)` (a node's tag), or `(ast-tag x)`.
+fn is_tag_expr(b: &Blocks, e: Ref) -> bool {
+    b.sym(e) == Some("tag")
+        || matches!(b.form(e), Some(("get", [_, k])) if matches!(b.atom(*k), Atom::Int(1)))
+        || matches!(b.form(e), Some(("ast-tag", _)))
+}
+
+/// What a residual keeps of its interpreter (see `Dispatch`), read from its Blocks: quoted data is
+/// not code, and a binder's own names (a definition's name, its parameters, a let's bound names) are
+/// not calls. A specialized interpreter function (`prefix%hash`) is a walker: its body's AST reads
+/// count as fields. `prefix` is the front end's name.
+fn residual_dispatch(names: &SourceNames, prefix: &str, text: &str) -> Result<Dispatch, String> {
+    let mut b = Blocks::default();
+    let program = read_all(&mut b, text.as_bytes())?;
+    let specialized = format!("{prefix}%");
+    // The residual's entry is its last form, a bare name: the program itself, not a walker.
+    let entry = b.list(program).and_then(|forms| forms.last().copied()).and_then(|e| b.sym(e));
+    let is_walker_name = |s: &str| Some(s) != entry && s.strip_prefix(&specialized).is_some_and(|rest| rest.chars().any(char::is_alphabetic));
+    let mut d = Dispatch::default();
+    let (mut cells, mut bound_cells, mut assigned) = (0usize, Vec::new(), HashSet::new());
+    let mut stack = vec![(program, false)];
+    while let Some((e, in_walker)) = stack.pop() {
+        let Some(items) = b.list(e) else { continue };
+        let Some((head, args)) = b.form(e) else {
+            stack.extend(items.iter().map(|&x| (x, in_walker)));
+            continue;
+        };
+        if head == "quote" {
+            continue;
+        }
+        if ENV_OPS.contains(&head) {
+            d.env += 1;
+        } else if names.defined.contains(head) || is_walker_name(head) {
+            d.walkers += 1;
+        }
+        match head {
+            "cell" => cells += 1,
+            "cell-set!" => {
+                if let Some(name) = args.first().and_then(|&n| b.sym(n)) {
+                    assigned.insert(name.to_string());
+                }
+            }
+            "=" if tag_compare(&b, names, args) => d.tags += 1,
+            "get" | "rawget" if in_walker && matches!(args, [_, k] if matches!(b.atom(*k), Atom::Int(_))) => d.fields += 1,
+            _ => {}
+        }
+        // Binders: their names are not calls, and their bound cells are recorded.
+        let mut kids: Vec<(Ref, bool)> = Vec::new();
+        match head {
+            "define" | "fn" => {
+                let walker = in_walker || (head == "define" && args.first().and_then(|&spec| b.form(spec)).is_some_and(|(name, _)| is_walker_name(name)));
+                kids.extend(args.get(1..).unwrap_or_default().iter().map(|&x| (x, walker)));
+            }
+            "let" | "let*" | "letrec*" => {
+                for &pair in args.first().and_then(|&spec| b.list(spec)).unwrap_or_default() {
+                    if let Some(&[name, init]) = b.list(pair) {
+                        kids.push((init, in_walker));
+                        if let (Some(("cell", _)), Some(name)) = (b.form(init), b.sym(name)) {
+                            bound_cells.push(name.to_string());
+                        }
+                    }
+                }
+                kids.extend(args.get(1..).unwrap_or_default().iter().map(|&x| (x, in_walker)));
+            }
+            "for" => {
+                kids.extend(args.first().and_then(|&spec| b.list(spec)).and_then(|s| s.get(1..)).unwrap_or_default().iter().map(|&x| (x, in_walker)));
+                kids.extend(args.get(1..).unwrap_or_default().iter().map(|&x| (x, in_walker)));
+            }
+            _ => kids.extend(args.iter().map(|&x| (x, in_walker))),
+        }
+        stack.extend(kids);
+    }
+    let assigned_bindings = bound_cells.iter().filter(|n| assigned.contains(*n)).count();
+    d.boxes = cells.saturating_sub(assigned_bindings);
+    Ok(d)
+}
+
+/// Whether the arguments of an `=` compare an AST tag with a tag name: one operand is a node's tag
+/// read `(get x 1)` or a tag variable (`tag%n`, the interpreter's own `tag`), the other a name the
+/// interpreter's sources compare tags with.
+fn tag_compare(b: &Blocks, names: &SourceNames, args: &[Ref]) -> bool {
+    let tag_operand = |&e: &Ref| b.sym(e).is_some_and(|s| s.starts_with("tag%")) || matches!(b.form(e), Some(("get", [_, k])) if matches!(b.atom(*k), Atom::Int(1)));
+    let name_operand = |&e: &Ref| str_lit(b, e).is_some_and(|s| names.tags.contains(&*String::from_utf8_lossy(s)));
+    matches!(args, [x, y] if (tag_operand(x) && name_operand(y)) || (name_operand(x) && tag_operand(y)))
+}
+
+/// The dispatch and boxing of a front end's residuals, summed over its programs.
+fn total(metrics: &[(String, Dispatch)]) -> Dispatch {
+    metrics.iter().fold(Dispatch::default(), |mut acc, (_, d)| {
+        acc += *d;
+        acc
+    })
+}
+
+/// Dispatch and boxing of a front end's P1 residuals must be zero: no walker, env operation, tag
+/// compare or AST read survives, and no cell is unassigned.
+fn residual_law(fe: FrontEnd, boxing: bool) {
+    let metrics = fe.residual_metrics().unwrap_or_else(|e| panic!("{e}"));
+    let total = total(&metrics);
+    let lines: Vec<String> = metrics
+        .iter()
+        .filter(|(_, d)| if boxing { d.boxes != 0 } else { d.dispatch() != 0 })
+        .map(|(p, d)| format!("{p}: walkers {} env {} tags {} fields {} boxes {}", d.walkers, d.env, d.tags, d.fields, d.boxes))
+        .collect();
+    let (count, what) = if boxing { (total.boxes, "unassigned cells (boxing)") } else { (total.dispatch(), "interpreter dispatch") };
+    assert!(count == 0, "{} residual has {count} {what}:\n{}", fe.name(), lines.join("\n"));
+}
+
+#[law]
+fn qc_residual_dispatch() {
+    residual_law(FrontEnd::Qc, false);
+}
+
+#[law]
+fn js_residual_dispatch() {
+    residual_law(FrontEnd::Js, false);
+}
+
+#[law]
+fn lua_residual_dispatch() {
+    residual_law(FrontEnd::Lua, false);
+}
+
+#[law]
+fn qc_residual_boxing() {
+    residual_law(FrontEnd::Qc, true);
+}
+
+#[law]
+fn js_residual_boxing() {
+    residual_law(FrontEnd::Js, true);
+}
+
+#[law]
+fn lua_residual_boxing() {
+    residual_law(FrontEnd::Lua, true);
+}
+
+/// One front end's row of the table.
+struct TableRow {
+    name: &'static str,
+    bt: usize,
+    typed: usize,
+    dispatch: Dispatch,
+    bound: Option<usize>,
+    p2: usize,
+    p3: usize,
+}
+
+impl TableRow {
+    fn of(fe: FrontEnd, p3: &[(&'static str, String)]) -> Result<TableRow, String> {
+        let dispatch = total(&fe.residual_metrics()?);
+        Ok(TableRow {
+            name: fe.name(),
+            bt: fe.bt_static()?,
+            typed: fe.typed()?,
+            dispatch,
+            bound: fe.bound_over(),
+            p2: fe.p2_gaps()?,
+            p3: p3.iter().filter(|(tag, _)| *tag == fe.name() || *tag == "cogen").count(),
+        })
+    }
+
+    /// Each cell that is not zero, as a failure line.
+    fn failures(&self) -> Vec<String> {
+        let cells = [
+            ("BT static-path violations", self.bt),
+            ("typed residues", self.typed),
+            ("dispatch", self.dispatch.dispatch()),
+            ("boxing", self.dispatch.boxes),
+            ("P1 bound over", self.bound.unwrap_or(0)),
+            ("P1==P2 gaps", self.p2),
+            ("P3 fixed point", self.p3),
+        ];
+        cells.iter().filter(|(_, n)| *n != 0).map(|(what, n)| format!("{}: {what} {n}", self.name)).collect()
+    }
+}
+
+/// The typed Jones table: one row per front end, every cell a count that must be zero. A front end
+/// whose measurement fails is a failure of its row.
+#[law]
+fn typed_jones_table() {
+    let p3 = third_projection_gaps();
+    let mut rows = Vec::new();
+    let mut failures = Vec::new();
+    for fe in FrontEnd::ALL {
+        match TableRow::of(fe, &p3) {
+            Ok(row) => rows.push(row),
+            Err(e) => failures.push(format!("{}: measurement failed: {}", fe.name(), e.lines().next().unwrap_or(""))),
+        }
+    }
+    let mut out = String::from("typed Jones table (every cell must be 0)\n");
+    out += "front  BT-static  typed  dispatch(walk env tag fld)  boxing  P1-bound  P1==P2  P3\n";
+    for r in &rows {
+        let bound = r.bound.map_or("n/a".to_string(), |n| n.to_string());
+        out += &format!(
+            "{:<6} {:>9} {:>6}  {:>8} ({} {} {} {})  {:>6}  {:>8}  {:>6}  {:>3}\n",
+            r.name, r.bt, r.typed, r.dispatch.dispatch(), r.dispatch.walkers, r.dispatch.env, r.dispatch.tags, r.dispatch.fields,
+            r.dispatch.boxes, bound, r.p2, r.p3,
+        );
+        failures.extend(r.failures());
+    }
+    eprintln!("{out}");
+    assert!(failures.is_empty(), "typed Jones table has non-zero cells:\n{}", failures.join("\n"));
+}
+
 }
 
 #[cfg(test)]
@@ -647,6 +1222,39 @@ mod typed_residue_tests {
     fn quoted_set_does_not_assign_runtime_bindings() {
         assert_eq!(residues("(let ((x 1)) '(set! x 2) (+ x 2))").total, 1);
         assert_eq!(residues("(let ((x 1)) (quote (set! x 2)) (+ x 2))").total, 1);
+    }
+
+    fn names(tags: &[&str]) -> super::SourceNames {
+        super::SourceNames { defined: ["ic-lookup".to_string()].into(), tags: tags.iter().map(|t| t.to_string()).collect() }
+    }
+
+    #[test]
+    fn residual_boxes_are_cells_nothing_assigns() {
+        let n = names(&[]);
+        let boxed = super::residual_dispatch(&n, "qc", "(let ((c (cell 1))) (cell-get c))").unwrap();
+        assert_eq!((boxed.boxes, boxed.dispatch()), (1, 0));
+        let assigned = super::residual_dispatch(&n, "qc", "(let ((c (cell 1))) (cell-set! c 2) (cell-get c))").unwrap();
+        assert_eq!(assigned.boxes, 0);
+        assert_eq!(super::residual_dispatch(&n, "qc", "(cell 1)").unwrap().boxes, 1);
+    }
+
+    #[test]
+    fn residual_dispatch_counts_walkers_tags_and_ast_reads_not_definitions() {
+        let n = names(&["Binary"]);
+        // The entry is the program, not a walker; the walker's body reads a node and dispatches.
+        let text = "(define (qc%ab x) (if (= (get x 1) \"Binary\") (get x 2) 0)) \
+                    (define (qc%zz) (qc%ab 1)) qc%zz";
+        let d = super::residual_dispatch(&n, "qc", text).unwrap();
+        assert_eq!((d.walkers, d.tags, d.fields), (1, 1, 2), "{d:?}");
+        // A program's own table read and its char compare are not interpreter dispatch.
+        let program = "(define (qc%zz) (let ((t (table))) (if (= (get t 1) \"n\") 1 (get t 2)))) qc%zz";
+        assert_eq!(super::residual_dispatch(&n, "qc", program).unwrap().dispatch(), 0);
+        // An interpreter-defined function called in the residual is a walker; env operations count apart.
+        let calls = "(ic-lookup e \"x\")";
+        let c = super::residual_dispatch(&n, "qc", calls).unwrap();
+        assert_eq!((c.env, c.walkers), (1, 0));
+        let calls = "(ic-lookup e \"x\") (ic-lookup2 e)";
+        assert_eq!(super::residual_dispatch(&n, "qc", calls).unwrap().env, 1);
     }
 
     #[test]

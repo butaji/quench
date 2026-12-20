@@ -13,7 +13,8 @@ use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
 use crate::qc::vm_heap::kind as kind_name;
-pub use crate::qc::point::hash36;
+pub(crate) use crate::qc::point::hash36;
+pub use crate::qc::point::hash36_unchecked;
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::Vm;
 
@@ -48,6 +49,7 @@ macro_rules! for_primitives {
             "conj" conj,
             "copy" copy,
             "slice" slice,
+            "text-split" text_split,
             "hash36" hash36,
             "code" code,
             "table-new" table_new,
@@ -61,7 +63,8 @@ pub(crate) use for_primitives;
 /// every value it filled.
 macro_rules! prim_natives {
     ($table:ident ; $($kind:ident $name:literal $f:path),* $(,)?) => {
-        pub const $table: &[(&str, $crate::vm::NativeFn)] = &[$(($name, $crate::qc::primitives::prim_native!($kind $f))),*];
+        #[allow(dead_code)] // The generated native image table may be consumed by linker tooling.
+        pub(crate) const $table: &[(&str, $crate::vm::NativeFn)] = &[$(($name, $crate::qc::primitives::prim_native!($kind $f))),*];
     };
 }
 pub(crate) use prim_natives;
@@ -97,13 +100,13 @@ for_primitives!(natives);
 
 /// `(code head x...)`: the residual form of head and items x..., as a Block node of the store (its
 /// items converted as residual.rs converts them).
-pub fn table_new(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn table_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let narr = int(vm, a, 0)?.max(0) as usize;
     let nrec = int(vm, a, 1)?.max(0) as usize;
     Ok(vm.heap.table_value(narr, nrec))
 }
 
-pub fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
     let r = crate::qc::residual::node(&vm.host, &mut vm.blocks, a, crate::qc::residual::Mode::Code);
     vm.adopt_syms();
     Ok(vm.block_value(r))
@@ -186,11 +189,11 @@ fn bytes(vm: &Vm, v: Value) -> Vec<u8> {
 
 /// The string argument `i` as text ("" when it is not a string).
 fn text(a: &[Value], i: usize) -> std::borrow::Cow<'_, str> {
-    String::from_utf8_lossy(crate::vm::str_bytes_of(arg(a, i)).unwrap_or_default())
+    String::from_utf8_lossy(crate::vm::str_bytes_of_trusted(arg(a, i)).unwrap_or_default())
 }
 
 /// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
-pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
     let name = text(a, 0).into_owned();
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
@@ -211,13 +214,13 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 /// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on the
 /// fact `holder.slot`; retiring that fact rebinds it to `generic` (`vm/depend.rs`).
-pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
     vm.depend_slot(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3), arg(a, 4))?;
     Ok(Value::NIL)
 }
 
 /// `(set-line p line)`: the source line of the instructions emitted next.
-pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let line = int(vm, a, 1)?;
     builder(vm, h).set_line(line as u32);
@@ -225,7 +228,7 @@ pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(note p pc slot kind name)`: operand `slot` of the instruction at `pc` is the `kind` `name`.
-pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
     let kind = VarKind::from_name(vm.str_bytes(arg(a, 3)).unwrap_or_default()).ok_or_else(|| error(vm, "note: unknown kind"))?;
@@ -234,7 +237,7 @@ pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(emit p op a b c d)`: op is an opcode (as the compilers resolve constant names) or a name.
-pub fn emit(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn emit(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let op = match vm.str_bytes(arg(a, 1)) {
         Some(name) => op_named(name),
@@ -245,7 +248,7 @@ pub fn emit(vm: &mut Vm, a: &[Value]) -> Result1 {
     int_value(builder(vm, h).emit(op, ra as u8, b, c, d))
 }
 
-pub fn patch_d(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn patch_d(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, d) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
     let b = builder(vm, h);
@@ -254,12 +257,12 @@ pub fn patch_d(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(proto-pc p)`: the pc the next instruction gets, where a jump lands.
-pub fn proto_pc(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn proto_pc(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     int_value(builder(vm, h).pc())
 }
 
-pub fn constant(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn constant(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let v = arg(a, 1);
     let k = builder(vm, h).constant(v).map_err(|e| error(vm, &e))?;
@@ -269,7 +272,7 @@ pub fn constant(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(child p q)`: q, finished, becomes p's nested prototype; its handle is spent.
-pub fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
     let (h, q) = (handle(vm, a, 0)?, handle(vm, a, 1)?);
     let (proto, row_q) = take(vm, q)?;
     let i = builder(vm, h).child(proto).map_err(|e| error(vm, &e))?;
@@ -279,7 +282,7 @@ pub fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(patch-a p pc a)`: operand a of the instruction at pc is a.
-pub fn patch_a(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn patch_a(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, operand) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
     let b = builder(vm, h);
@@ -287,14 +290,14 @@ pub fn patch_a(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(Value::NIL)
 }
 
-pub fn upval(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn upval(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let desc = UpvalDesc { in_stack: arg(a, 1).truthy(), index: int(vm, a, 2)? as u8 };
     let i = builder(vm, h).upval(desc).map_err(|e| error(vm, &e))?;
     int_value(i as usize)
 }
 
-pub fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (regs, sites) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
     let b = builder(vm, h);
@@ -319,13 +322,24 @@ fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
 }
 
 /// Takes a finished prototype out of QuenchCode's hands, for Rust (the image, the fixpoint).
-pub fn take_proto(vm: &mut Vm, handle: Value) -> Option<Proto> {
+pub(crate) fn take_proto(vm: &mut Vm, handle: Value) -> Option<Proto> {
+    // SAFETY: internal callers pass a live compiler handle from this VM and consume the Proto
+    // before allowing collection of its constants.
+    unsafe { take_proto_unchecked(vm, handle) }
+}
+
+/// Takes a compiler handle's raw prototype and root row out of the VM's compiler tables.
+///
+/// # Safety
+/// `handle` must identify a live compiler builder in `vm`. Any heap constants in the returned
+/// prototype are owned by `vm` and must be rooted or loaded into that same VM before collection.
+pub unsafe fn take_proto_unchecked(vm: &mut Vm, handle: Value) -> Option<Proto> {
     let h = handle.is_int().then(|| handle.as_int() as usize)?;
     let live = vm.host.prim_builders.slots.get(h).is_some_and(Option::is_some);
     if live { take(vm, h).ok().map(|(p, _)| p) } else { None }
 }
 
-pub fn proto_load(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn proto_load(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let p = take(vm, h)?.0;
     Ok(vm.load(Box::new(p)))
@@ -333,40 +347,40 @@ pub fn proto_load(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 /// `(quoted-str? q)`: whether the datum of the quote form q is a string literal (a string, not the
 /// symbol a residual quotes for nil).
-pub fn quoted_str(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn quoted_str(vm: &mut Vm, a: &[Value]) -> Result1 {
     let v = arg(a, 0);
     let is_str = v.tag() == TAG_BLOCK && vm.blocks.items(v.payload() as u32).get(1).is_some_and(|r| r.kind() == crate::block::Kind::Str);
     Ok(Value::bool(is_str))
 }
 
 /// `(source-name s)`: the name `s` has before its uniquing suffix (`x%7` is `x`).
-pub fn source_name(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn source_name(vm: &mut Vm, a: &[Value]) -> Result1 {
     let s = text(a, 0).into_owned();
     let base = s.rfind('%').map_or(s.as_str(), |i| &s[..i]).to_owned();
     Ok(vm.string(base.as_bytes()))
 }
 
-pub fn op_code(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn op_code(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.str_bytes(arg(a, 0)).and_then(op_named).map_or(Value::NIL, |op| Value::int(op as i64)))
 }
 
 /// `(qc-read source)`: the forms of `source` as compiler input data (see `reader`).
-pub fn qc_read(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn qc_read(vm: &mut Vm, a: &[Value]) -> Result1 {
     let src = bytes(vm, arg(a, 0));
     crate::qc::boot::source(vm, &src).map_err(|e| vm.string(e.as_bytes()))
 }
 
-pub fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn kind(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.name_value(kind_name(arg(a, 0))))
 }
 
-pub fn fail(_vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn fail(_vm: &mut Vm, a: &[Value]) -> Result1 {
     Err(arg(a, 0))
 }
 
 /// `(copy t)`: a new table with `t`'s entries (any other value is itself). The compiler copies
 /// only a value it cannot prove unique (`expand/unique.rs`).
-pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     let t = arg(a, 0);
     if let Some(id) = t.record_id() { return Ok(vm.copy_record(id)); }
     if t.tag() != TAG_TABLE {
@@ -378,13 +392,27 @@ pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 /// `(slice x i j)`: a new table of the items i to j of `x` (a table or a Block), read as `get`
 /// reads them: nil past its items, so the table holds j - i + 1 slots, its nils among them.
-pub fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
     let x = arg(a, 0);
     let (i, j) = (int(vm, a, 1)?, int(vm, a, 2)?);
     let n = (j - i + 1).max(0) as usize;
     let out = vm.heap.table_value(n, 0);
     for k in 0..n {
         let v = vm.index_value(x, Value::int(i + k as i64))?;
+        vm.set(out, Value::int(k as i64 + 1), v)?;
+    }
+    Ok(out)
+}
+
+/// `text-split(s, sep)`: the parts of the text `s` (a string or a name) between the byte `sep`, as
+/// a table of strings (the printers of qc/rust-ops.qc split an op's `OP:FACT` name with it).
+pub fn text_split(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let src = bytes(vm, arg(a, 0));
+    let sep = bytes(vm, arg(a, 1)).first().copied().unwrap_or(b':');
+    let parts: Vec<Vec<u8>> = src.split(|&b| b == sep).map(<[u8]>::to_vec).collect();
+    let out = vm.heap.table_value(parts.len(), 0);
+    for (k, part) in parts.iter().enumerate() {
+        let v = vm.string(part);
         vm.set(out, Value::int(k as i64 + 1), v)?;
     }
     Ok(out)
@@ -413,13 +441,13 @@ fn update_copy(vm: &mut Vm, c: Value, key: Value, value: Value) -> Result1 {
 }
 
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
-pub fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
     let c = copy_for_update(vm, a)?;
     update_copy(vm, c, arg(a, 1), arg(a, 2))
 }
 
 /// `(conj l v)`: `l` with `v` appended, a new table.
-pub fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
+pub(crate) fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
     let c = copy_for_update(vm, a)?;
     let n = if c.tag() == TAG_BLOCK { vm.block_len(c) } else { vm.raw_len(c).unwrap_or(0) };
     let end = n as i64 + 1;

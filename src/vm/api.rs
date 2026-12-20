@@ -2,16 +2,43 @@
 //! by themselves: a collection runs only inside `call` (and the calls natives make), so a value held
 //! across one must be in a root (`root_forever` or a scope), on the stack (a native's arguments) or reachable from a root.
 
-use super::arith::{self, N};
+use super::arith::{self, N, Order};
 use super::{Args, Name, NativeFn, Vm};
 use crate::heap::str::Str;
 use crate::heap::table::{Grow, NotAKey, Table};
 use crate::proto::Proto;
 use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 
+// Public raw-Value entry points are unsafe. The safe methods with their short names are only
+// visible inside this crate, where callers are responsible for keeping Values VM-local and live.
+macro_rules! trusted_mut {
+    ($name:ident => $unchecked:ident ($($arg:ident: $ty:ty),*) -> $ret:ty) => {
+        pub(crate) fn $name(&mut self, $($arg: $ty),*) -> $ret {
+            // SAFETY: in-crate runtime paths pass Values owned by this VM and obey rooting rules.
+            unsafe { self.$unchecked($($arg),*) }
+        }
+    };
+}
+macro_rules! trusted_ref {
+    ($name:ident => $unchecked:ident ($($arg:ident: $ty:ty),*) -> $ret:ty) => {
+        pub(crate) fn $name(&self, $($arg: $ty),*) -> $ret {
+            // SAFETY: in-crate runtime paths pass Values owned by this VM and obey rooting rules.
+            unsafe { self.$unchecked($($arg),*) }
+        }
+    };
+}
+
 impl Vm {
     /// The main chunk of `proto`: a closure (any upvalues it declares start closed, nil).
-    pub fn load(&mut self, proto: Box<Proto>) -> Value {
+    pub(crate) fn load(&mut self, proto: Box<Proto>) -> Value {
+        // SAFETY: in-crate loaders build prototypes from this VM's own Values.
+        unsafe { self.load_unchecked(proto) }
+    }
+    /// Loads a prototype containing raw Values into this VM.
+    ///
+    /// # Safety
+    /// Every heap value in `proto` and its nested prototypes must be live and owned by this VM.
+    pub unsafe fn load_unchecked(&mut self, proto: Box<Proto>) -> Value {
         let f = self.heap.load_fun(proto);
         // SAFETY: just loaded.
         let upvals = unsafe { &(*f).upvals };
@@ -26,12 +53,29 @@ impl Vm {
     }
 
     /// Calls `f` with `args`: its results, or the error value.
-    pub fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
-        self.call_with(f, args, <[Value]>::to_vec)
+    ///
+    /// # Safety
+    /// Every heap value in `f` and `args` must be live and owned by this VM. A value that must
+    /// survive a collection during the call must also be reachable from a root.
+    pub(crate) fn call(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.call_unchecked(f, args) }
+    }
+    pub unsafe fn call_unchecked(&mut self, f: Value, args: &[Value]) -> Result<Vec<Value>, Value> {
+        // SAFETY: forwarded from this function's caller.
+        unsafe { self.call_with_unchecked(f, args, <[Value]>::to_vec) }
     }
 
     /// Calls `f` and hands its results, read in place on the stack, to `take`.
-    pub fn call_with<T>(&mut self, f: Value, args: &[Value], take: impl FnOnce(&[Value]) -> T) -> Result<T, Value> {
+    ///
+    /// # Safety
+    /// Every heap value in `f` and `args` must be live and owned by this VM. A value that must
+    /// survive a collection during the call must also be reachable from a root.
+    pub(crate) fn call_with<T>(&mut self, f: Value, args: &[Value], take: impl FnOnce(&[Value]) -> T) -> Result<T, Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.call_with_unchecked(f, args, take) }
+    }
+    pub unsafe fn call_with_unchecked<T>(&mut self, f: Value, args: &[Value], take: impl FnOnce(&[Value]) -> T) -> Result<T, Value> {
         let func = self.scratch();
         // SAFETY: the free area is above every live frame; the write is checked against the end.
         unsafe {
@@ -71,7 +115,15 @@ impl Vm {
         self.heap.int(i)
     }
     /// The function value of native `f`: one per Rust function, so identity is preserved.
-    pub fn native(&mut self, f: NativeFn) -> Value {
+    ///
+    /// # Safety
+    /// The native must only return heap values owned by the VM passed to it, and must follow the
+    /// same rooting rules as other raw `Value` APIs.
+    pub(crate) fn native(&mut self, f: NativeFn) -> Value {
+        // SAFETY: in-crate native functions obey this VM's raw Value contract.
+        unsafe { self.native_unchecked(f) }
+    }
+    pub unsafe fn native_unchecked(&mut self, f: NativeFn) -> Value {
         let key = f as usize;
         if let Some(&v) = self.natives.get(&key) {
             return v;
@@ -82,23 +134,51 @@ impl Vm {
     }
 
     /// Raw `t[k] = v`; Err: a nil or NaN key, or `t` is not a table.
+    ///
+    /// # Safety
+    /// Every heap value in `t`, `k`, and `v` must be live and owned by this VM.
     #[inline]
-    pub fn set(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
+    pub(crate) fn set(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.set_unchecked(t, k, v) }
+    }
+    pub unsafe fn set_unchecked(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
         if !t.is(TAG_TABLE) {
             return Err(self.error_msg("table expected"));
         }
         self.raw_set(t, k, v, Grow::Create).map_err(|()| self.err)
     }
     /// Raw `t[k]` (nil when `t` is not a table).
-    pub fn get(&mut self, t: Value, k: Value) -> Value {
+    ///
+    /// # Safety
+    /// Every heap value in `t` and `k` must be live and owned by this VM.
+    pub(crate) fn get(&mut self, t: Value, k: Value) -> Value {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.get_unchecked(t, k) }
+    }
+    pub unsafe fn get_unchecked(&mut self, t: Value, k: Value) -> Value {
         if t.is(TAG_TABLE) { self.raw_get(t, k) } else { Value::NIL }
     }
     /// `t[k]` with `__index`.
-    pub fn index_value(&mut self, t: Value, k: Value) -> Result<Value, Value> {
+    ///
+    /// # Safety
+    /// Every heap value in `t` and `k` must be live and owned by this VM.
+    pub(crate) fn index_value(&mut self, t: Value, k: Value) -> Result<Value, Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.index_value_unchecked(t, k) }
+    }
+    pub unsafe fn index_value_unchecked(&mut self, t: Value, k: Value) -> Result<Value, Value> {
         self.index_typed(t, k).map_err(|()| self.err)
     }
     /// `t[k] = v` with `__newindex`.
-    pub fn newindex_value(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
+    ///
+    /// # Safety
+    /// Every heap value in `t`, `k`, and `v` must be live and owned by this VM.
+    pub(crate) fn newindex_value(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.newindex_value_unchecked(t, k, v) }
+    }
+    pub unsafe fn newindex_value_unchecked(&mut self, t: Value, k: Value, v: Value) -> Result<(), Value> {
         self.newindex_typed(t, k, v, Grow::Follow).map_err(|()| self.err)
     }
     /// Allocates a new empty ephemeron table (`weak_keys = true`).
@@ -108,17 +188,41 @@ impl Vm {
         unsafe { (*t.as_ptr::<Table>()).weak_keys = true };
         t
     }
-    /// Raw `#v` of a table (its border) or a string (safe via branded `NoGc` token).
-    pub fn raw_len(&self, v: Value) -> Option<usize> {
+    trusted_ref!(raw_len => raw_len_unchecked (v: Value) -> Option<usize>);
+    /// Raw `#v` of a table or string, accepting an unchecked Value from Rust.
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    ///
+    /// ```compile_fail
+    /// use ql::Vm;
+    /// let mut owner = Vm::new();
+    /// let receiver = Vm::new();
+    /// let value = owner.table();
+    /// let _ = receiver.raw_len_unchecked(value);
+    /// ```
+    pub unsafe fn raw_len_unchecked(&self, v: Value) -> Option<usize> {
         let gc = self.no_gc();
-        match v.typed(gc) {
-            crate::heap::handle::TypedValue::Table(t) => Some(t.as_ref(gc).len()),
-            crate::heap::handle::TypedValue::Str(s) => Some(s.bytes(gc).len()),
+        // SAFETY: forwarded from this function's caller.
+        match unsafe { v.typed(gc) } {
+            crate::heap::handle::TypedValue::Table(t) => {
+                // SAFETY: forwarded from this function's caller.
+                Some(unsafe { t.as_ref(gc) }.len())
+            }
+            crate::heap::handle::TypedValue::Str(s) => {
+                // SAFETY: forwarded from this function's caller.
+                Some(unsafe { s.bytes(gc) }.len())
+            }
             _ => None,
         }
     }
+    trusted_mut!(next => next_unchecked (t: Value, k: Value) -> Result<Option<(Value, Value)>, Value>);
     /// The entry after key `k` of table `t` (`next`); Err for a key not in the table.
-    pub fn next(&mut self, t: Value, k: Value) -> Result<Option<(Value, Value)>, Value> {
+    ///
+    /// # Safety
+    /// `t` must be a live table owned by this VM, and `k` must be an immediate or a live value
+    /// owned by this VM.
+    pub unsafe fn next_unchecked(&mut self, t: Value, k: Value) -> Result<Option<(Value, Value)>, Value> {
         let k = self.norm_key(k).unwrap_or(Value::NIL);
         if let Some(id) = t.record_id() {
             return self.record_next(id, k).map_err(|NotAKey| self.error_at("invalid key to 'next'"));
@@ -132,31 +236,55 @@ impl Vm {
             Err(NotAKey) => Err(self.error_at("invalid key to 'next'")),
         }
     }
-    pub fn get_metatable(&self, v: Value) -> Value {
+    trusted_ref!(get_metatable => get_metatable_unchecked (v: Value) -> Value);
+    /// Returns the metatable of a raw Value.
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn get_metatable_unchecked(&self, v: Value) -> Value {
         let m = self.metatable(v);
         if m.is_null() { Value::NIL } else { Value::ptr(TAG_TABLE, m) }
     }
+    trusted_mut!(set_metatable => set_metatable_unchecked (t: Value, m: Value) -> ());
     /// Sets table `t`'s metatable (`m` a table or nil).
-    pub fn set_metatable(&mut self, t: Value, m: Value) {
+    ///
+    /// # Safety
+    /// `t` and non-nil `m` must be live tables owned by this VM.
+    pub unsafe fn set_metatable_unchecked(&mut self, t: Value, m: Value) {
         assert!(t.is(TAG_TABLE) && (m.is_nil() || m.is(TAG_TABLE)), "invalid metatable operands");
         // SAFETY: t is a table and m is a table or nil.
         unsafe { (*t.as_ptr::<Table>()).set_meta(&mut self.heap.shapes, if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
     }
-    /// The metatable of every string (the string library sets it).
-    pub fn set_string_metatable(&mut self, m: Value) {
+    trusted_mut!(set_string_metatable => set_string_metatable_unchecked (m: Value) -> ());
+    /// Sets the metatable of every string in this VM.
+    ///
+    /// # Safety
+    /// A non-nil `m` must be a live table owned by this VM.
+    pub unsafe fn set_string_metatable_unchecked(&mut self, m: Value) {
         self.string_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
-    /// The metatable of every function (optional; used by JS for function properties).
-    pub fn set_func_metatable(&mut self, m: Value) {
+    trusted_mut!(set_func_metatable => set_func_metatable_unchecked (m: Value) -> ());
+    /// Sets the metatable of every function in this VM.
+    ///
+    /// # Safety
+    /// A non-nil `m` must be a live table owned by this VM.
+    pub unsafe fn set_func_metatable_unchecked(&mut self, m: Value) {
         self.func_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
-    /// The metatable of every number (optional; used by JS for Number.prototype methods).
-    pub fn set_num_metatable(&mut self, m: Value) {
+    trusted_mut!(set_num_metatable => set_num_metatable_unchecked (m: Value) -> ());
+    /// Sets the metatable of every number in this VM.
+    ///
+    /// # Safety
+    /// A non-nil `m` must be a live table owned by this VM.
+    pub unsafe fn set_num_metatable_unchecked(&mut self, m: Value) {
         self.num_meta = if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() };
     }
+    trusted_mut!(metafield => metafield_unchecked (v: Value, name: &str) -> Value);
     /// Metafield `name` of `v`'s metatable (nil if none).
-    #[inline]
-    pub fn metafield(&mut self, v: Value, name: &str) -> Value {
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn metafield_unchecked(&mut self, v: Value, name: &str) -> Value {
         let m = self.metatable(v);
         if m.is_null() {
             return Value::NIL;
@@ -169,7 +297,12 @@ impl Vm {
     pub fn globals(&self) -> Value {
         Value::ptr(TAG_TABLE, self.globals)
     }
-    pub fn set_global(&mut self, name: &str, v: Value) {
+    trusted_mut!(set_global => set_global_unchecked (name: &str, v: Value) -> ());
+    /// Sets a global to a raw Value.
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn set_global_unchecked(&mut self, name: &str, v: Value) {
         let k = self.heap.str(name.as_bytes());
         // SAFETY: the globals table is live.
         unsafe { (*self.globals).set_str(&mut self.heap, k, v, Grow::Create) };
@@ -179,20 +312,35 @@ impl Vm {
         // SAFETY: the globals table is live.
         unsafe { (*self.globals).get_str(k) }
     }
-    pub fn register_native(&mut self, name: &str, f: NativeFn) {
+    trusted_mut!(register_native => register_native_unchecked (name: &str, f: NativeFn) -> ());
+    /// Registers a native function as a global.
+    ///
+    /// # Safety
+    /// `f` must only return heap values owned by this VM and must follow the rooting rules for raw
+    /// values.
+    pub unsafe fn register_native_unchecked(&mut self, name: &str, f: NativeFn) {
+        // SAFETY: forwarded from this function's caller.
         let v = self.native(f);
+        // SAFETY: `v` was just created by this VM.
         self.set_global(name, v);
     }
 
+    trusted_ref!(arg => arg_unchecked (a: Args, i: usize) -> Value);
     /// Argument `i` of a native call (nil past the end).
-    #[inline]
-    pub fn arg(&self, a: Args, i: usize) -> Value {
+    ///
+    /// # Safety
+    /// `a` must describe a live native argument area of this VM.
+    pub unsafe fn arg_unchecked(&self, a: Args, i: usize) -> Value {
         // SAFETY: a native's arguments are on the stack.
         if i < a.n { unsafe { *self.stack.add(a.base + i) } } else { Value::NIL }
     }
+    trusted_mut!(ret => ret_unchecked (a: Args, vals: &[Value]) -> usize);
     /// Writes a native call's results; returns their count. They may overwrite the arguments.
-    #[inline]
-    pub fn ret(&mut self, a: Args, vals: &[Value]) -> usize {
+    ///
+    /// # Safety
+    /// `a` must describe a live native call and every heap value in `vals` must be live and owned
+    /// by this VM.
+    pub unsafe fn ret_unchecked(&mut self, a: Args, vals: &[Value]) -> usize {
         let dst = self.slot(a.base - 1);
         // SAFETY: inside the reservation (checked).
         unsafe {
@@ -202,30 +350,45 @@ impl Vm {
         }
         vals.len()
     }
+    trusted_ref!(args => args_unchecked (a: Args) -> &[Value]);
     /// A native's arguments in place. They stay put for the native's whole run: a call it makes
     /// lays its frames above them.
-    #[inline]
-    pub fn args(&self, a: Args) -> &[Value] {
+    ///
+    /// # Safety
+    /// `a` must describe a live native argument area of this VM.
+    pub unsafe fn args_unchecked(&self, a: Args) -> &[Value] {
         // SAFETY: `a` names live stack slots inside the reservation.
         unsafe { std::slice::from_raw_parts(self.slot(a.base), a.n) }
     }
+    trusted_mut!(ret_args => ret_args_unchecked (a: Args, from: usize) -> usize);
     /// Returns the native's own arguments from the `from`-th (0-based) on, moved in place.
-    pub fn ret_args(&mut self, a: Args, from: usize) -> usize {
+    ///
+    /// # Safety
+    /// `a` must describe a live native argument area of this VM.
+    pub unsafe fn ret_args_unchecked(&mut self, a: Args, from: usize) -> usize {
         let n = a.n.saturating_sub(from);
         // SAFETY: the arguments are on the stack; the results go just below them.
         unsafe { std::ptr::copy(self.slot(a.base + from), self.slot(a.base - 1), n) };
         n
     }
+    trusted_mut!(ret_flagged => ret_flagged_unchecked (a: Args, n: usize) -> usize);
     /// Returns `true` and the `n` results a `call_at` of the native's first argument left in place.
-    pub fn ret_flagged(&mut self, a: Args, n: usize) -> usize {
+    ///
+    /// # Safety
+    /// `a` must describe a live native argument area of this VM.
+    pub unsafe fn ret_flagged_unchecked(&mut self, a: Args, n: usize) -> usize {
         // SAFETY: the slot below the arguments is the native's own (where its results go).
         unsafe { *self.slot(a.base - 1) = Value::TRUE };
         n + 1
     }
+    trusted_mut!(call_at => call_at_unchecked (func: usize, nargs: usize) -> Result<usize, Value>);
     /// Calls the value at stack index `func` with the `nargs` values above it, in place: the result
     /// count (results from `func`) or the error. (`pcall` runs its function this way.) The callee
     /// reads as called from Rust (`enter_rust_frame`).
-    pub fn call_at(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
+    ///
+    /// # Safety
+    /// `func` and the following `nargs` stack slots must be initialized values owned by this VM.
+    pub unsafe fn call_at_unchecked(&mut self, func: usize, nargs: usize) -> Result<usize, Value> {
         let caller = self.ci;
         self.enter_rust_frame();
         let n = self.call_slot(self.slot(func), nargs);
@@ -233,34 +396,104 @@ impl Vm {
         n
     }
     /// The value at stack index `i` (results of `call_at`).
-    pub fn stack_get(&self, i: usize) -> Value {
+    ///
+    /// # Safety
+    /// `i` must name an initialized stack slot of this VM.
+    pub unsafe fn stack_get_unchecked(&self, i: usize) -> Value {
         // SAFETY: inside the reservation.
         unsafe { *self.slot(i) }
     }
+    trusted_ref!(str_bytes => str_bytes_unchecked (v: Value) -> Option<&[u8]>);
     /// The bytes of a string value.
-    #[inline]
-    pub fn str_bytes(&self, v: Value) -> Option<&[u8]> {
+    ///
+    /// # Safety
+    /// If `v` is a string, it must be live and owned by this VM.
+    pub unsafe fn str_bytes_unchecked(&self, v: Value) -> Option<&[u8]> {
+        // SAFETY: forwarded from this function's caller.
         str_bytes_of(v)
     }
 
     /// The number of `v` (no string coercion).
     #[inline]
-    pub fn number(v: Value) -> Option<N> {
+    pub(crate) fn number(v: Value) -> Option<N> {
         arith::number(v)
     }
-    /// The number of `v`, numeric strings converted.
-    pub fn to_number(v: Value) -> Option<N> {
+    /// Reads an immediate or a raw big-integer Value as a number.
+    ///
+    /// # Safety
+    /// If `v` has the big-integer tag, it must be a live big integer.
+    pub unsafe fn number_unchecked(v: Value) -> Option<N> {
+        arith::number(v)
+    }
+    /// The number of `v`, converting numeric strings as arithmetic does.
+    pub(crate) fn to_number(v: Value) -> Option<N> {
         arith::to_number(v)
     }
-    pub fn raw_equal(a: Value, b: Value) -> bool {
+    /// Reads an immediate or raw heap Value as a number, converting numeric strings.
+    ///
+    /// # Safety
+    /// If `v` has a big-integer or string tag, it must be a live object.
+    pub unsafe fn to_number_unchecked(v: Value) -> Option<N> {
+        arith::to_number(v)
+    }
+    pub(crate) fn raw_equal(a: Value, b: Value) -> bool {
+        // SAFETY: internal callers pass live Values owned by the VM that produced them.
+        unsafe { Self::raw_equal_unchecked(a, b) }
+    }
+    /// Compares raw Values for primitive equality (`rawequal`).
+    ///
+    /// # Safety
+    /// Any big-integer Value must be live. Raw pointer identity comparisons are otherwise
+    /// independent of a VM.
+    pub unsafe fn raw_equal_unchecked(a: Value, b: Value) -> bool {
         super::prim::raw_eq(a, b)
     }
-    pub fn concat_values(&mut self, vs: &[Value]) -> Result<Value, Value> {
+    /// Applies an arithmetic operation to raw Values.
+    ///
+    /// # Safety
+    /// Every heap value in `a` and `b` must be live and owned by this VM.
+    pub unsafe fn arith_value_unchecked(&mut self, op: arith::Arith, a: Value, b: Value) -> Result<Value, Value> {
+        self.arith_typed(op, a, b).map_err(|()| self.err)
+    }
+    /// Compares raw Values using their equality metamethod.
+    ///
+    /// # Safety
+    /// Every heap value in `a` and `b` must be live and owned by this VM.
+    pub unsafe fn equal_value_unchecked(&mut self, a: Value, b: Value) -> Result<bool, Value> {
+        self.equal_typed(a, b).map_err(|()| self.err)
+    }
+    /// Compares raw Values using their less-than metamethod.
+    ///
+    /// # Safety
+    /// Every heap value in `a` and `b` must be live and owned by this VM.
+    pub unsafe fn less_than_unchecked(&mut self, a: Value, b: Value) -> Result<bool, Value> {
+        self.order_typed(Order::Lt, a, b).map_err(|()| self.err)
+    }
+    /// Compares raw Values using their less-than-or-equal metamethod.
+    ///
+    /// # Safety
+    /// Every heap value in `a` and `b` must be live and owned by this VM.
+    pub unsafe fn less_equal_unchecked(&mut self, a: Value, b: Value) -> Result<bool, Value> {
+        self.order_typed(Order::Le, a, b).map_err(|()| self.err)
+    }
+    pub(crate) fn concat_values(&mut self, vs: &[Value]) -> Result<Value, Value> {
+        // SAFETY: in-crate callers pass live values owned by this VM.
+        unsafe { self.concat_values_unchecked(vs) }
+    }
+    /// Concatenates raw Values.
+    ///
+    /// # Safety
+    /// Every heap value in `vs` must be live and owned by this VM.
+    pub unsafe fn concat_values_unchecked(&mut self, vs: &[Value]) -> Result<Value, Value> {
         self.concat(vs).map_err(|()| self.err)
     }
 
+    trusted_ref!(raw_tostring => raw_tostring_unchecked (v: Value, out: &mut Vec<u8>) -> ());
     /// The text `tostring` gives `v` without `__tostring`/`__name`.
-    pub fn raw_tostring(&self, v: Value, out: &mut Vec<u8>) {
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn raw_tostring_unchecked(&self, v: Value, out: &mut Vec<u8>) {
         if Self::append_text(v, out) {
             return;
         }
@@ -274,8 +507,12 @@ impl Vm {
         };
         out.extend_from_slice(s.as_bytes());
     }
+    trusted_mut!(tostring => tostring_unchecked (v: Value) -> Result<Value, Value>);
     /// `tostring(v)`, with `__tostring` and `__name`.
-    pub fn tostring(&mut self, v: Value) -> Result<Value, Value> {
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn tostring_unchecked(&mut self, v: Value) -> Result<Value, Value> {
         let h = self.metamethod(v, Name::ToString);
         if !h.is_nil() {
             let r = self.call_mm(h, &[v]).map_err(|()| self.err)?;
@@ -292,8 +529,12 @@ impl Vm {
         }
         Ok(self.heap.str_value(&out))
     }
+    trusted_mut!(print_value => print_value_unchecked (v: Value) -> Vec<u8>);
     /// `tostring(v)` as bytes (an error of `__tostring` gives its message).
-    pub fn print_value(&mut self, v: Value) -> Vec<u8> {
+    ///
+    /// # Safety
+    /// If `v` is a heap value, it must be live and owned by this VM.
+    pub unsafe fn print_value_unchecked(&mut self, v: Value) -> Vec<u8> {
         match self.tostring(v) {
             // SAFETY: `tostring` returns a live string value.
             Ok(s) => unsafe { Str::bytes(s.as_ptr()) }.to_vec(),
@@ -325,10 +566,18 @@ impl Vm {
     }
 }
 
-/// The bytes of `v` when it is a string: `Vm::str_bytes` without the VM, so a store the VM lends
-/// out can be read alongside it.
+/// The bytes of `v` when it is a string for trusted in-crate callers.
 #[inline]
-pub fn str_bytes_of<'a>(v: Value) -> Option<&'a [u8]> {
+pub(crate) fn str_bytes_of<'a>(v: Value) -> Option<&'a [u8]> {
+    // SAFETY: in-crate callers pass live strings owned by their VM.
+    unsafe { str_bytes_of_unchecked(v) }
+}
+
+/// The bytes of a raw string Value, without requiring a VM handle.
+///
+/// # Safety
+/// If `v` is a string, it must be live until the returned slice is no longer used.
+pub unsafe fn str_bytes_of_unchecked<'a>(v: Value) -> Option<&'a [u8]> {
     // SAFETY: a string value references a live string.
     v.is(TAG_STR).then(|| unsafe { Str::bytes(v.as_ptr()) })
 }

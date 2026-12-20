@@ -9,11 +9,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::{shown, TrustedVmRaw};
 use ql::block::Blocks;
 use ql::js;
 use ql::qc::boot;
 use ql::qc::mix::project::{self, JS_INTERP};
-use ql::qc::mix::{shown, vm_with_mix};
+use ql::qc::mix::vm_with_mix;
 use ql::value::{TAG_FUNC, Value};
 use ql::vm::{Args, Vm};
 
@@ -56,6 +57,7 @@ impl AgentHub {
 
 thread_local! {
     static CUR_MOD_PATH: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) };
+    static CUR_IS_MODULE: RefCell<bool> = const { RefCell::new(false) };
     static AGENT_HUB: RefCell<Option<Arc<AgentHub>>> = const { RefCell::new(None) };
     static AGENT_BC_IDX: RefCell<usize> = const { RefCell::new(0) };
 }
@@ -110,12 +112,14 @@ fn agent_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let len_key = vm.string(b"[[ByteLength]]");
     let sab_id_v = vm.call(get_sab_id, &[obj, id_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
     let len_v = vm.call(get_sab_id, &[obj, len_key]).ok().and_then(|r| r.first().copied()).unwrap_or(Value::NIL);
-    let sab_id = match Vm::number(sab_id_v) {
+    // SAFETY: the values came from calls on this VM and are live here.
+    let sab_id = match unsafe { Vm::number_unchecked(sab_id_v) } {
         Some(ql::vm::N::I(n)) => n,
         Some(ql::vm::N::F(f)) => f as i64,
         None => 0,
     };
-    let byte_len = match Vm::number(len_v) {
+    // SAFETY: the values came from calls on this VM and are live here.
+    let byte_len = match unsafe { Vm::number_unchecked(len_v) } {
         Some(ql::vm::N::I(n)) => n.max(0) as usize,
         Some(ql::vm::N::F(f)) => f.max(0.0) as usize,
         None => 0,
@@ -197,7 +201,9 @@ fn agent_get_report(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn agent_sleep(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let ms = match Vm::number(vm.arg(a, 0)) {
+    let ms_value = vm.arg(a, 0);
+    // SAFETY: a native callback receives live arguments from this VM.
+    let ms = match unsafe { Vm::number_unchecked(ms_value) } {
         Some(ql::vm::N::I(n)) => n.max(0) as u64,
         Some(ql::vm::N::F(f)) => f.max(0.0).min(10_000.0) as u64,
         None => 0,
@@ -264,6 +270,11 @@ fn mod_cur_path(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     Ok(vm.ret(a, &[v]))
 }
 
+fn mod_is_module(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let b = CUR_IS_MODULE.with(|m| *m.borrow());
+    Ok(vm.ret(a, &[Value::bool(b)]))
+}
+
 fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
@@ -287,6 +298,9 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let abs_str = abs.to_string_lossy().into_owned();
     let src = std::fs::read_to_string(&abs).map_err(|_| {
         vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
+    })?;
+    check_module_resolution(&abs, &src, &mut FastSet::default()).map_err(|err| {
+        vm.string(format!("SyntaxError: {err}").as_bytes())
     })?;
     let ast = js::source_with_mode(vm, &src, &abs_str, true).map_err(|err| {
         vm.string(err.as_bytes())
@@ -432,6 +446,7 @@ fn make_vm(sources: &[(String, &str)]) -> Vm {
     ql::lib::open_all(&mut vm);
     ql::js::open(&mut vm);
     vm.register_native("js-mod-cur-path", mod_cur_path);
+    vm.register_native("js-mod-is-module", mod_is_module);
     vm.register_native("js-mod-load-ast", mod_load_ast);
     vm.register_native("js-agent-start", agent_start);
     vm.register_native("js-agent-broadcast", agent_broadcast);
@@ -530,6 +545,7 @@ fn collect_pat_names(b: &Blocks, r: ql::block::Ref, out: &mut FastMap<String, St
 #[derive(Default)]
 struct ModInfo {
     imports: Vec<(String, String)>,
+    local_imports: FastMap<String, (String, String)>,
     local_exports: FastMap<String, String>,
     reexports: FastMap<String, (String, String)>,
     star_exports: Vec<String>,
@@ -553,9 +569,12 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
                     if let Some(list) = b.list(args[1]) {
                         for &sp in list {
                             if let Some(si) = b.list(sp) && si.len() >= 3
-                                && let Some(imp) = b_str(&b, si[2]) && imp != "*"
+                                && let (Some(loc), Some(imp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
                             {
-                                info.imports.push((spec.to_string(), imp.to_string()));
+                                info.local_imports.insert(loc.to_string(), (spec.to_string(), imp.to_string()));
+                                if imp != "*" {
+                                    info.imports.push((spec.to_string(), imp.to_string()));
+                                }
                             }
                         }
                     }
@@ -565,7 +584,7 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
                 if let Some(spec) = b_str(&b, args[0]) {
                     info.specs.push(spec.to_string());
                     if let Some(exp) = b_str(&b, args[1]) {
-                        info.local_exports.insert(exp.to_string(), "*ns*".to_string());
+                        info.reexports.insert(exp.to_string(), (spec.to_string(), "*".to_string()));
                     } else {
                         info.star_exports.push(spec.to_string());
                     }
@@ -644,11 +663,18 @@ fn resolve_export(
     if !resolve_set.insert(key) {
         return ExpRes::None;
     }
+    if export_name == "*" {
+        return ExpRes::Found(mod_path.to_path_buf(), "*".to_string());
+    }
     let Some(info) = graph.get(mod_path) else { return ExpRes::None };
+    let Some(dir) = mod_path.parent() else { return ExpRes::None };
     if let Some(local) = info.local_exports.get(export_name) {
+        if let Some((spec, imp_name)) = info.local_imports.get(local) {
+            let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
+            return resolve_export(&target, imp_name, graph, resolve_set);
+        }
         return ExpRes::Found(mod_path.to_path_buf(), local.clone());
     }
-    let Some(dir) = mod_path.parent() else { return ExpRes::None };
     if let Some((spec, remote)) = info.reexports.get(export_name) {
         let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
         return resolve_export(&target, remote, graph, resolve_set);
@@ -741,10 +767,13 @@ fn compile_harness(vm: &mut Vm, compiler: Option<Value>, code: &str, name: &str)
     vm.root_forever(ast);
     if let Some(compile) = compiler {
         let compiled = vm.rooted(|vm, r| {
-            let residual = project::generate(vm, r, compile, ast, "js")?;
-            let proto = boot::residual(vm, residual, name)?;
+            // SAFETY: the compiler and AST are live Values rooted in this VM's active scope.
+            let residual = unsafe { project::generate_unchecked(vm, r, compile, ast, "js") }?;
+            // SAFETY: the residual was produced by the compiler in this VM.
+            let proto = unsafe { boot::residual_unchecked(vm, residual, name) }?;
             let main = vm.load(Box::new(proto));
-            Ok::<Value, String>(r.push(vm, main))
+            // SAFETY: the loaded function belongs to this VM and the root scope is active.
+            Ok::<Value, String>(unsafe { r.push_unchecked(vm, main) })
         });
         if let Ok(main) = compiled {
             vm.root_forever(main);
@@ -854,14 +883,12 @@ fn run_one(
                 run_harness(vm, *h)?;
             }
         }
-        if meta.module {
-            let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-            CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
-        } else {
-            CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
-        }
+        let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        CUR_MOD_PATH.with(|p| *p.borrow_mut() = abs);
+        CUR_IS_MODULE.with(|m| *m.borrow_mut() = meta.module);
         let r = run_file(vm, &full_src, rel, meta.module);
         CUR_MOD_PATH.with(|p| p.borrow_mut().clear());
+        CUR_IS_MODULE.with(|m| *m.borrow_mut() = false);
         r
     })();
 

@@ -70,11 +70,7 @@ impl Lower<'_> {
             }
             Expression::ImportExpression(im) => {
                 let src_e = self.expr(&im.source)?;
-                let prom = self.tag("Promise");
-                let resolve = self.tag("resolve");
-                let prom_id = self.node("Ident", &[prom]);
-                let callee = self.member(prom_id, resolve, false, false);
-                Ok(self.js_call(callee, vec![src_e]))
+                Ok(self.node("ImportExpr", &[src_e]))
             }
             Expression::ThisExpression(_) => Ok(self.node("This", &[])),
             Expression::Super(_) => Ok(self.node("Super", &[])),

@@ -103,6 +103,7 @@ There is one optimized profile, `release`: no LTO, four codegen units, increment
 - `qx watch` rebuilds `qx` and the bootstrap under `release` and re-executes the new `qx`.
 - `bench/check.sh`, `bench/measure.sh`, `bench/prims.sh`, `bench/prims-asm.sh` and `bench/clif-ir.sh` build what they run through `bench/lib.sh`.
 - `qx prof` builds its counting build (`prof` feature) under `release` in `target/prof`.
+- The interpreter's handlers are `src/vm/ops_gen.rs`, printed by `qc/rust-ops.qc` from the op forms in `qc/ops/*.qc`. A change to `qc/ops` is: edit, `qx gen` (with the build you have), rebuild. The `generated_handlers_are_current` test fails until `qx gen` has run.
 
 Official numbers are taken on the same profile. Numbers taken before this profile change (fat LTO, or the former `release-thin`) are not comparable to the current ones.
 

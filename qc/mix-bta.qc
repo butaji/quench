@@ -27,7 +27,6 @@
 ; The cause graph: REASON["variant/slot"] = (kind, the key of the slot it comes from or nil, the root
 ; term's text, the function the root is in). Recorded at the transition only (first reason).
 (define REASON nil)
-(define BT-NODES nil)
 (define BT-ROOTS "")
 
 ; A raise makes slot dynamic for reason `kind` at term t, which lives in src (fi, or the caller for
@@ -51,16 +50,15 @@
 
 ; (pred, term): pred is the slot key of a dynamic variable leaf of t in src, nil at a root.
 (define (leaf-of t src)
-  (let ((i 2) (c nil))
-    (cond ((= (get t 1) "var")
-           (if (dyn? src (get t 2)) (list (.. (get src "name") "/" (get t 2)) t) (list nil t)))
-          (else
-           (while (and (not c) (<= i (len t)))
-             (if (and (pair? (get t i)) (get NBT (get t i))) (set! c (get t i)))
-             (set! i (+ i 1)))
-           (if (and c (not (and (= (get t 1) "prim") (get ALWAYS-DYNAMIC (get t 2)))))
-               (leaf-of c src)
-               (list nil t))))))
+  (cond ((= (get t 1) "var")
+         (if (dyn? src (get t 2)) (list (.. (get src "name") "/" (get t 2)) t) (list nil t)))
+        ((and (= (get t 1) "prim") (get ALWAYS-DYNAMIC (get t 2))) (list nil t))
+        (else (leaf-child t src 2))))
+
+(define (leaf-child t src i)
+  (cond ((> i (len t)) (list nil t))
+        ((and (pair? (get t i)) (get NBT (get t i))) (leaf-of (get t i) src))
+        (else (leaf-child t src (+ i 1)))))
 
 (define (level dl d) (if d (+ dl 1) dl))
 
@@ -70,11 +68,12 @@
     d))
 
 (define (an-from e i fi dl)
-  (let ((d #f))
-    (while (<= i (len e))
-      (if (an (get e i) fi dl) (set! d #t))
-      (set! i (+ i 1)))
-    d))
+  (an-children e i fi dl #f))
+
+; Every child must be annotated even after the first dynamic operand.
+(define (an-children e i fi dl d)
+  (if (> i (len e)) d
+      (an-children e (+ i 1) fi dl (if (an (get e i) fi dl) #t d))))
 
 (define (an-if e fi dl)
   (let ((c (an (get e 2) fi dl)))
@@ -85,9 +84,8 @@
   (let ((slot (get e 2)))
     (if (written? fi slot) (force (get e 3) fi))
     (let ((i (an (get e 3) fi dl)))
-      (if (and (not (get (get fi "bounded") slot)) (bounded-arg? (get e 3) fi))
-          (do (put! (get fi "bounded") slot #t)
-              (set! CHANGED #t)))
+      (put! (get fi "initializers") slot (get e 3))
+      (if (bounded-arg? (get e 3) fi) (mark (get fi "bounded") slot))
       (raise fi slot i "bound" (get e 3) fi)
       (put! (get fi "dlv") slot dl)
       (let ((b (an (get e 4) fi dl)))
@@ -96,7 +94,6 @@
 (define (an-set e fi dl)
   (if (written? fi (get e 2)) (force (get e 3) fi))
   (let ((x (an (get e 3) fi dl)) (slot (get e 2)))
-    (if (not (get (get fi "assigned") slot)) (do (put! (get fi "assigned") slot #t) (set! CHANGED #t)))
     (raise fi slot (or x (> dl (or (get (get fi "dlv") slot) 0))) (if x "bound" "control") (if x (get e 3) (list "var" slot)) fi)
     (dyn? fi slot)))
 
@@ -140,13 +137,9 @@
           (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)
-  (let ((slots (get e 2)) (i 1))
-    (while (<= i (len slots))
-      (raise fi (get slots i) #t "fnparam" e fi)
-      (put! (get fi "dlv") (get slots i) (+ dl 1))
-      (set! i (+ i 1)))
-    (an (get e 3) fi (+ dl 1))
-    #t))
+  (bind-dynamic-slots e fi (+ dl 1) "fnparam" 1)
+  (an (get e 3) fi (+ dl 1))
+  #t)
 
 ; The parameter list is static; the slot of the cells static, set at the body's level.
 (define (an-fnc e fi dl)
@@ -181,71 +174,78 @@
   (an (get e 4) fi dl))
 
 (define (any-dyn-param g)
-  (let ((d #f) (i 1))
-    (while (<= i (get g "nparams"))
-      (if (dyn? g i) (set! d #t))
-      (set! i (+ i 1)))
-    d))
+  (dyn-param-from? g 1))
+
+(define (dyn-param-from? g i)
+  (and (<= i (get g "nparams"))
+       (or (dyn? g i) (dyn-param-from? g (+ i 1)))))
 
 (define (same-scc? f g)
   (let ((fb (get f "base")) (gb (get g "base")))
     (and (get (get REACH fb) gb) (get (get REACH gb) fb))))
 
-; Polyvariant: a call goes to the variant of its callee for the binding times of its arguments
-; (named "f@SD..."), so a function called with a static argument at one site and a dynamic one at
-; another is specialized at the first, not made dynamic everywhere.
+; A division records the binding time of each argument in source order.
+; Analyze every argument before deciding whether recursion generalizes it.
+(define (argument-times e fi dl i times)
+  (if (> i (len e)) times
+      (argument-times e fi dl (+ i 1) (conj times (an (get e i) fi dl)))))
+
+(define (unbounded-mask e fi i mask)
+  (if (> i (len e)) mask
+      (unbounded-mask e fi (+ i 1) (conj mask (not (bounded-arg? (get e i) fi))))))
+
+(define (apply-mask times mask i out)
+  (if (> i (len times)) out
+      (apply-mask times mask (+ i 1) (conj out (or (get mask i) (get times i))))))
+
+; Store each generalized pattern once, in discovery order. The mask and
+; original division remain independent even when several patterns match.
+(define (record-generalization gens times mask)
+  (let ((raised (apply-mask times mask 1 (list))))
+    (let ((key (pattern raised)))
+      (let ((id (.. key "/" (pattern mask))))
+        (if (not (get gens id))
+            (do (mark gens id) (push gens (list mask key)))))
+      raised)))
+
+; A call with the same division after generalization must join the same
+; variant. Apply rules in order to preserve the previous fixed-point walk.
+(define (generalized-times gens i times)
+  (if (> i (len gens)) times
+      (let ((rule (get gens i)))
+        (let ((raised (apply-mask times (get rule 1) 1 (list))))
+          (generalized-times gens (+ i 1) (if (= (pattern raised) (get rule 2)) raised times))))))
+
+(define (note-dynamic-args times some i)
+  (if (<= i (len times))
+      (do (if (get times i) (mark some i))
+          (note-dynamic-args times some (+ i 1)))))
+
+(define (force-written-args e fi g i)
+  (if (<= i (len e))
+      (do (if (written? g (- i 2)) (force (get e i) fi))
+          (force-written-args e fi g (+ i 1)))))
+
+; A declared descent on a known input can unfold even when another
+; variant generalized that input while walking dynamic program text.
 (define (an-call e fi dl)
-  (let ((g0 (get FNS (get e 2))) (bts (list)) (i 3) (key nil) (target (get e 2)))
+  (let ((target (get e 2)) (g0 (get FNS target)) (base (get g0 "base")))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " target)))
-    (while (<= i (len e))
-      (push bts (an (get e i) fi dl))
-      (set! i (+ i 1)))
-    ; A memoized call generalizes its unbounded arguments. A call whose arguments become that
-    ; pattern when the same parameters are generalized goes to the generalized variant too: a
-    ; static argument there would only peel one copy of the callee for the first call.
-    ; A declared descent on a known input can unfold even when another
-    ; variant generalized that input while walking dynamic program text.
-    (let ((base (get g0 "base")))
-      (let ((slot (get STRUCT base))
-            (descends (if (= (kind slot) "int") (not (get bts slot)) (and slot (static-structure? g0 bts))))
-            (recur (and (not descends)
-                        (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE base))))
-            (gens (get GEN base)) (some (get SOME-DYN base)))
-        (if recur
-            (let ((p (list)))
-              (set! i 1)
-              (while (<= i (len bts))
-                (let ((u (not (bounded-arg? (get e (+ i 2)) fi))))
-                  (push p u)
-                  (if u (put! bts i #t)))
-                (set! i (+ i 1)))
-              (let ((id (.. (pattern bts) "/" (pattern p))))
-                (if (not (get gens id)) (do (put! gens id #t) (push gens (list p (pattern bts))) (set! CHANGED #t))))))
-        (set! i 1)
-        (while (and (not descends) (<= i (len gens)))
-          (let ((p (get (get gens i) 1)) (j 1) (raised (copy bts)))
-            (while (<= j (len bts))
-              (if (get p j) (put! raised j #t))
-              (set! j (+ j 1)))
-            (if (= (pattern raised) (get (get gens i) 2)) (set! bts raised)))
-          (set! i (+ i 1)))
-        (set! i 1)
-        (while (<= i (len bts))
-          (if (and (get bts i) (not (get some i)))
-              (do (put! some i #t) (set! CHANGED #t)))
-          (set! i (+ i 1)))
-        (set! key (.. target "@" (pattern bts)))
-        (let ((g (variant g0 key bts e fi)))
-          (put! SITE e g)
-          (set! i 3)
-          (while (<= i (len e))
-            (if (written? g (- i 2)) (force (get e i) fi))
-            (set! i (+ i 1)))
-          (let ((memo (or recur (shared-helper? g))))
-            (put! MEMO e memo)
-            (if (and memo (not (get g "memoized"))) (do (put! g "memoized" #t) (set! CHANGED #t)))
-            (if memo (generalize e fi g))
-            (or memo (get g "res") (any-dyn-param g))))))))
+    (let ((times (argument-times e fi dl 3 (list)))
+          (slot (declared "STRUCTURAL" base))
+          (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
+          (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
+          (gens (get GEN base))
+          (initial (if recur (record-generalization gens times (unbounded-mask e fi 3 (list))) times))
+          (bts (if descends times (generalized-times gens 1 initial))))
+      (note-dynamic-args bts (get SOME-DYN base) 1)
+      (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
+        (put! SITE e g)
+        (force-written-args e fi g 3)
+        (let ((memo (or recur (shared-helper? g))))
+          (put! MEMO e memo)
+          (if memo (do (mark g "memoized") (generalize e fi g)))
+          (or memo (get g "res") (any-dyn-param g)))))))
 
 ; Whether a call to STRUCTURAL g0 walks static structure: every parameter it descends (passes parts
 ; of on, itself or through its callees) is static, and one is. Only such a call unfolds whatever the
@@ -253,71 +253,84 @@
 ; or a list whose bound is dynamic) is memoized like any other recursion. (A call with only some of
 ; its walked structure static unfolds a loop whose bound is dynamic forever.)
 (define (static-structure? g0 bts)
-  (let ((walked (get g0 "walked")) (i 1) (s #f) (d #f))
-    (while (<= i (len bts))
-      (if (get walked i) (do (set! s #t) (if (get bts i) (set! d #t))))
-      (set! i (+ i 1)))
-    (and s (not d))))
+  (static-walk? (get g0 "walked") bts 1 #f))
 
-; The parameters whose parts core term e passes on, into `out`: a call's argument that is a part of
-; a parameter (a get chain on it, or on a local bound to one: `al` maps such a local's slot to its
-; parameter), or that is passed on unchanged to a parameter its callee passes parts of. #t when it
-; found a new one.
-(define (scan-walked e out np al)
-  (let ((new #f))
-    (if (pair? e)
-        (let ((t (get e 1)) (i 2))
-          (if (= t "call")
-              (let ((w (get (get FNS (get e 2)) "walked")) (j 3))
-                (while (<= j (len e))
-                  (let ((p (walk-root (get e j) al np)))
-                    (if (and p (or (get-chain? (get e j)) (and w (get w (- j 2)))) (not (get out p)))
-                        (do (put! out p #t) (set! new #t))))
-                  (set! j (+ j 1)))))
-          (if (= t "let")
-              ; The bound value is scanned, then the local becomes its parameter's alias for the body.
-              (do (if (scan-walked (get e 3) out np al) (set! new #t))
-                  (let ((r (walk-root (get e 3) al np))) (if r (put! al (get e 2) r)))
-                  (if (scan-walked (get e 4) out np al) (set! new #t)))
-              (if (not (= t "const"))
-                  (while (<= i (len e))
-                    (if (scan-walked (get e i) out np al) (set! new #t))
-                    (set! i (+ i 1)))))))
-    new))
+(define (static-walk? walked bts i found)
+  (cond ((> i (len bts)) found)
+        ((not (get walked i)) (static-walk? walked bts (+ i 1) found))
+        ((get bts i) #f)
+        (else (static-walk? walked bts (+ i 1) #t))))
+
+; A walk is a projection from a parameter passed to a call, or an
+; unchanged argument forwarded to a position the callee walks. An alias
+; remembers both the original parameter and whether a projection occurred.
+(define (scan-walked e out g aliases)
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) out)
+        ((= (get e 1) "let")
+         (let ((init (get e 3)) (root (walk-root init aliases g))
+               (next (scan-walked init out g aliases)))
+           (scan-walked (get e 4) next g (if root (assoc aliases (get e 2) root) aliases))))
+        ((= (get e 1) "call")
+         (let ((walked (get (get FNS (get e 2)) "walked")))
+           (walk-children e 3 (walk-arguments e 3 out g aliases walked) g aliases)))
+        (else (walk-children e 2 out g aliases))))
+
+(define (walk-children e i out g aliases)
+  (if (> i (len e)) out
+      (walk-children e (+ i 1) (scan-walked (get e i) out g aliases) g aliases)))
+
+(define (walk-arguments e i out g aliases walked)
+  (if (> i (len e)) out
+      (let ((root (walk-root (get e i) aliases g)))
+        (walk-arguments e (+ i 1)
+          (if (and root (or (get root 2) (and walked (get walked (- i 2)))) (not (get out (get root 1))))
+              (assoc out (get root 1) #t) out)
+          g aliases walked))))
 
 (define (get-chain? a) (and (pair? a) (= (get a 1) "prim") (= (get a 2) "get")))
 
-; The parameter (1..np) a term is a part of, or a local aliasing one; nil for any other term.
-(define (walk-root a al np)
+(define (walk-root a aliases g)
   (cond ((not (pair? a)) nil)
-        ((= (get a 1) "var") (if (<= (get a 2) np) (get a 2) (get al (get a 2))))
-        ((get-chain? a) (walk-root (get a 3) al np))
+        ((= (get a 1) "var")
+         (let ((slot (get a 2)))
+           (cond ((get (get g "assigned") slot) nil)
+                 ((<= slot (get g "nparams")) (list slot #f))
+                 (else (get aliases slot)))))
+        ((get-chain? a)
+         (let ((base (walk-root (get a 3) aliases g)))
+           (if base (list (get base 1) #t) nil)))
         (else nil)))
 
-; Each function's walked parameters, to the fixpoint through calls.
+; The position sets only grow. Compare membership rather than table
+; identity, since persistent updates can copy an unchanged accumulator.
+(define (walk-grew? old next n)
+  (and (> n 0)
+       (or (and (get next n) (not (get old n)))
+           (walk-grew? old next (- n 1)))))
+
 (define (walked-params names)
-  (each-fn names (fn (g) (put! g "walked" (table))))
-  (let ((more #t))
-    (while more
-      (set! more #f)
-      (each-fn names (fn (g) (if (scan-walked (get g "core") (get g "walked") (get g "nparams") (table)) (set! more #t)))))))
+  (if (walk-round names 1 #f) (walked-params names)))
+
+(define (walk-round names i changed)
+  (if (> i (len names)) changed
+      (let ((g (get FNS (get names i))) (old (get g "walked"))
+            (next (scan-walked (get g "core") (or old (list)) g (list)))
+            (grew (or (not old) (walk-grew? old next (get g "nparams")))))
+        (if grew (put! g "walked" next))
+        (walk-round names (+ i 1) (or changed grew)))))
 
 ; Binding times (or a set of positions) as a pattern "SD..".
 (define (pattern bts)
-  (let ((k "") (i 1))
-    (while (<= i (len bts))
-      (set! k (.. k (if (get bts i) "D" "S")))
-      (set! i (+ i 1)))
-    k))
+  (pattern-from bts 1 (len bts) ""))
 
-; A variant's name by its final division: variants whose arguments rose to the same binding
-; times are one function.
+(define (pattern-from bts i n key)
+  (if (> i n) key
+      (pattern-from bts (+ i 1) n (.. key (if (get bts i) "D" "S")))))
+
+; Final divisions use a sparse slot table. Only parameter slots belong to
+; the key, even when a later local has been made dynamic.
 (define (division-key g)
-  (let ((k (.. (get g "base") "@")) (i 1))
-    (while (<= i (get g "nparams"))
-      (set! k (.. k (if (dyn? g i) "D" "S")))
-      (set! i (+ i 1)))
-    k))
+  (pattern-from (get g "bt") 1 (get g "nparams") (.. (get g "base") "@")))
 
 ; The variants annotated: the entry, then each as an annotated call first reaches it.
 (define ANNOTATED nil)
@@ -336,11 +349,11 @@
 ; carries its own binding time.
 (define (variant g0 key bts e fi)
   (or (get VARIANTS key)
-      (let ((g (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi"))) (i 1))
+      (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
+            (base (assoc info "base" (get g0 "base")))
+            (facts (assoc (assoc base "pure" (get g0 "pure")) "helper" (get g0 "helper")))
+            (g (assoc facts "assigned" (get g0 "assigned"))) (i 1))
         (resolve-fn g)
-        (put! g "base" (get g0 "base"))
-        (put! g "pure" (get g0 "pure"))
-        (put! g "helper" (get g0 "helper"))
         (while (<= i (len bts))
           (if (get bts i) (do (put! (get g "bt") i #t) (put! REASON (.. key "/" i) (arg-cause e i fi))))
           (set! i (+ i 1)))
@@ -365,32 +378,42 @@
 (define (shared-helper? g)
   (let ((helper (get g "helper")) (n (get g "nparams")))
     (and helper (> n 0)
-         (let ((d #t) (i 1) (some (get SOME-DYN (get g "base"))))
-           (while (<= i n)
-             (if (not (or (dyn? g i) (and (= helper "loop") (get some i)))) (set! d #f))
-             (set! i (+ i 1)))
-           d))))
+         (all-dynamic? g 1 n (and (= helper "loop") (get SOME-DYN (get g "base")))))))
+
+(define (all-dynamic? g i n some)
+  (or (> i n)
+      (and (or (dyn? g i) (and some (get some i))) (all-dynamic? g (+ i 1) n some))))
 
 (define LOOPS (tag-set '("while" "for" "loop" "forin" "forinc")))
 (define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn" "fnc")))
 
-; Record loops, conditional nodes and non-local effects in the core term.
-(define (scan-helper e seen)
-  (if (pair? e)
-      (let ((t (get e 1)) (i 2))
-        (if (get LOOPS t) (put! seen "loop" #t))
-        (if (= t "if") (put! seen "branches" (+ 1 (or (get seen "branches") 0))))
-        (if (get NONLOCAL t) (put! seen "nonlocal" #t))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (scan-helper (get e i) seen)
-              (set! i (+ i 1)))))))
+; Variant resolution numbers the same bindings in the same order. Compute
+; the assigned slots and helper classification once on the source function.
+; Even a write after a recursive call invalidates a proposed alias.
+(define (source-facts e facts)
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) facts)
+        (else
+         (let ((t (get e 1)))
+           (source-children e 2
+             (cond ((= t "set") (assoc facts "assigned" (assoc (get facts "assigned") (get e 2) #t)))
+                   ((get NONLOCAL t) (assoc facts "nonlocal" #t))
+                   ((get LOOPS t) (assoc facts "loop" #t))
+                   ((= t "if") (assoc facts "branches" (+ 1 (get facts "branches"))))
+                   (else facts)))))))
 
-(define (helper? g)
-  (let ((seen (table)))
-    (scan-helper (get g "core") seen)
-    (and (not (get seen "nonlocal"))
-         (if (get seen "loop") "loop" (>= (or (get seen "branches") 0) 4)))))
+(define (source-children e i facts)
+  (if (> i (len e)) facts
+      (source-children e (+ i 1) (source-facts (get e i) facts))))
+
+(define (prepare-function g)
+  (let ((facts (source-facts (get g "core") (record-of (list "assigned" (list) "branches" 0))))
+        (name (get g "name")))
+    (put! g "assigned" (get facts "assigned"))
+    (put! g "helper" (and (not (get facts "nonlocal"))
+                          (if (get facts "loop") "loop" (>= (get facts "branches") 4))))
+    (put! g "base" name)
+    (put! GEN name (table))
+    (put! SOME-DYN name (table))))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
 ; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
@@ -421,11 +444,14 @@
 
 ; Variables a let-values or a forin binds: dynamic, set at level `dl`.
 (define (an-slots e fi dl)
-  (let ((i 1) (slots (get e 2)))
-    (while (<= i (len slots))
-      (raise fi (get slots i) #t "slots" e fi)
-      (put! (get fi "dlv") (get slots i) dl)
-      (set! i (+ i 1)))))
+  (bind-dynamic-slots e fi dl "slots" 1))
+
+(define (bind-dynamic-slots e fi dl reason i)
+  (if (<= i (len (get e 2)))
+      (let ((slot (get (get e 2) i)))
+        (raise fi slot #t reason e fi)
+        (put! (get fi "dlv") slot dl)
+        (bind-dynamic-slots e fi dl reason (+ i 1)))))
 
 (define (an-forin e fi dl)
   (an (get e 3) fi dl)
@@ -490,15 +516,35 @@
   (if (not (get (holders fi k) slot))
       (do (put! (holders fi k) slot #t) (set! CHANGED #t))))
 
-; Operations whose result holds their operands: a cell put in one is carried with it. (What a
-; get takes out of a structure is its own value: a cell read from an environment is static
-; exactly when the environment is.)
+; A constructor carries its operands. A lookup can carry any cell or escape
+; from its container unless its exact field is known.
 (define CARRIERS (tag-set '("list" "assoc" "conj" "copy" "list*")))
+
+; Follow only immutable lexical aliases and projections of literal lists.
+; Initializers can refer only to earlier bindings. Unknown indices, calls and
+; writes keep the conservative whole-container rule.
+(define (field-source e fi)
+  (cond ((= (get e 1) "var")
+         (let ((slot (get e 2)))
+           (let ((init (get (get fi "initializers") slot)))
+             (if (and init (not (get (get fi "assigned") slot)) (not (written? fi slot)))
+                 (field-source init fi) e))))
+        ((get-chain? e)
+         (let ((base (field-source (get e 3) fi)) (key (get e 4)))
+           (if (and (= (get base 1) "prim") (= (get base 2) "list")
+                    (= (get key 1) "const") (= (kind (get key 2)) "int")
+                    (> (get key 2) 0) (<= (get key 2) (- (len base) 2)))
+               (field-source (get base (+ (get key 2) 2)) fi)
+               e)))
+        (else e)))
 
 ; Whether e's value may hold a cell (k "cell") or an escape (k "esc").
 (define (holds? e fi k)
   (let ((t (get e 1)))
     (cond ((= t "var") (get (holders fi k) (get e 2)))
+          ((get-chain? e)
+           (let ((field (field-source e fi)))
+             (holds? (if (= field e) (get e 3) field) fi k)))
           ((= t "prim") (and (get CARRIERS (get e 2)) (holds-from? e 3 fi k)))
           ((or (= t "if") (= t "and") (= t "or")) (holds-from? e 3 fi k))
           ((= t "do") (holds? (get e (len e)) fi k))
@@ -508,15 +554,13 @@
           (else #f))))
 
 (define (holds-from? e i fi k)
-  (let ((c #f))
-    (while (<= i (len e))
-      (if (and (pair? (get e i)) (holds? (get e i) fi k)) (set! c #t))
-      (set! i (+ i 1)))
-    c))
+  (and (<= i (len e))
+       (or (and (pair? (get e i)) (holds? (get e i) fi k))
+           (holds-from? e (+ i 1) fi k))))
 
-; Child e of a residual context: a static one holding a cell or an escape is made dynamic. Passed
-; into another residual function (a memoized call), only an escape must be: a cell there is read
-; only through the environment it was made in.
+; A memoized callee is emitted as a separate function with its own lexical
+; scope. A cell or escape from the caller must cross that boundary as a
+; runtime argument, even when an unfolded helper forwarded it unchanged.
 (define (lifted e fi)
   (lifted-kind e fi "cell")
   (lifted-kind e fi "esc"))
@@ -537,14 +581,14 @@
           ((and (= t "call") (get SITE e)) (mark (get SITE e) "res-boxed")))))
 
 (define (box-from e i fi k)
-  (while (<= i (len e))
-    (lifted-kind (get e i) fi k)
-    (set! i (+ i 1))))
+  (if (<= i (len e))
+      (do (lifted-kind (get e i) fi k)
+          (box-from e (+ i 1) fi k))))
 
 (define (lifted-from e i fi)
-  (while (<= i (len e))
-    (lifted (get e i) fi)
-    (set! i (+ i 1))))
+  (if (<= i (len e))
+      (do (lifted (get e i) fi)
+          (lifted-from e (+ i 1) fi))))
 
 (define (mark-holds fi dest slot e)
   (if (holds? e fi "cell") (mark-holder dest slot "cell"))
@@ -562,44 +606,47 @@
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
           ((and (= t "call") (get SITE e))
-           (let ((g (get SITE e)) (i 3))
-             (while (<= i (len e))
-               (mark-holds fi g (- i 2) (get e i))
-               (cond ((dyn? g (- i 2)) (lifted (get e i) fi))
-                     ((get MEMO e) (lifted-kind (get e i) fi "esc")))
-               (set! i (+ i 1)))))
+           (call-cell-flow e fi (get SITE e) 3))
+
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
           ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
-    (if (not (= t "const"))
-        (let ((i 2))
-          (while (<= i (len e))
-            (if (pair? (get e i)) (cell-flow (get e i) fi))
-            (set! i (+ i 1)))))))
+    (if (not (= t "const")) (child-cell-flow e fi 2))))
 
-; The escapes term e throws to that are made outside it: run-time escapes.
+(define (call-cell-flow e fi g i)
+  (if (<= i (len e))
+      (do (mark-holds fi g (- i 2) (get e i))
+          (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
+          (call-cell-flow e fi g (+ i 1)))))
+
+(define (child-cell-flow e fi i)
+  (if (<= i (len e))
+      (do (if (pair? (get e i)) (cell-flow (get e i) fi))
+          (child-cell-flow e fi (+ i 1)))))
+
+; Only throws targeting an escape outside this term cross a runtime boundary.
+; Collect all local targets before visiting throws, independent of child order.
 (define (box-outer-escapes e fi)
-  (let ((inner (table)))
-    (escapes-made e inner)
-    (escapes-thrown e inner fi)))
+  (escapes-thrown e (escapes-made e (list)) fi))
 
 (define (escapes-made e out)
-  (if (pair? e)
-      (let ((t (get e 1)) (i 2))
-        (if (= t "esc") (put! out (get e 3) #t))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (escapes-made (get e i) out)
-              (set! i (+ i 1)))))))
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) out)
+        (else (escapes-made-from e 2 (if (= (get e 1) "esc") (assoc out (get e 3) #t) out)))))
+
+(define (escapes-made-from e i out)
+  (if (> i (len e)) out
+      (escapes-made-from e (+ i 1) (escapes-made (get e i) out))))
 
 (define (escapes-thrown e inner fi)
   (if (pair? e)
-      (let ((t (get e 1)) (i 2))
+      (let ((t (get e 1)))
         (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t "escape" e fi))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (escapes-thrown (get e i) inner fi)
-              (set! i (+ i 1)))))))
+        (if (not (= t "const")) (escapes-thrown-from e 2 inner fi)))))
+
+(define (escapes-thrown-from e i inner fi)
+  (if (<= i (len e))
+      (do (escapes-thrown (get e i) inner fi)
+          (escapes-thrown-from e (+ i 1) inner fi))))
 
 ; A function's result: a cell in it marks the function; a residual result is lifted.
 (define (fn-cell-flow fi)
@@ -766,11 +813,8 @@
         (else (writes-from? e 2))))
 
 (define (writes-from? e i)
-  (let ((w #f))
-    (while (and (not w) (<= i (len e)))
-      (set! w (writes? (get e i)))
-      (set! i (+ i 1)))
-    w))
+  (and (<= i (len e))
+       (or (writes? (get e i)) (writes-from? e (+ i 1)))))
 
 ; Purity as a greatest fixpoint: every function starts pure; a write makes it impure.
 (define (purity names)
@@ -795,19 +839,22 @@
 ; the argument term as text), or "function.param <- (its body)" when no call passes it dynamic (a
 ; set! under dynamic control, a cell, an escape). BT-VIOLATIONS lists them in analysis order, one per
 ; function, parameter, caller and argument: the first variant's line stands for the rest.
-(define BT-VIOLATIONS nil)
-(define BT-SEEN nil)
-(define BT-HIT nil)
+(define BT-VIOLATIONS "")
 
-; Records a violation: `key` names it across variants, `line` shows its first variant.
-(define (bt-note key line node)
-  (if (not (get BT-SEEN key))
-      (do (put! BT-SEEN key #t)
-          (push BT-VIOLATIONS line)
-          (push BT-NODES node))))
+; A report carries the deduplication keys, parameters hit by calls, and
+; the two rendered columns. Record a hit even if another variant already
+; supplied the displayed line, so it cannot later become a body violation.
+(define (bt-note report key line node)
+  (if (get (get report 1) key) report
+      (list (assoc (get report 1) key #t) (get report 2)
+            (.. (get report 3) line "\n")
+            (.. (get report 4) (bt-root-line (bt-root node))))))
+
+(define (bt-call-note report key line node)
+  (bt-note (assoc report 2 (assoc (get report 2) node #t)) key line node))
 
 (define (bt-declared-s? g k)
-  (let ((sig (get SIGS (get g "base"))))
+  (let ((sig (declared "BT-SIGS" (get g "base"))))
     (and sig (= (get sig (+ k 1)) "S"))))
 
 ; A term as text, abbreviated to `depth` levels of operations.
@@ -829,76 +876,82 @@
 
 ; A call's arguments that make its callee's declared-S parameter dynamic: a dynamic argument, or
 ; (in a memoized call) one that is not bounded and so is generalized.
-(define (bt-call e fi)
-  (let ((h (get SITE e)) (k 1))
-    (while (<= k (get h "nparams"))
-      (if (and (bt-declared-s? h k) (dyn? h k))
-          (let ((a (get e (+ k 2))))
-            (if (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi))))
-                (do (put! BT-HIT (.. (get h "name") "#" k) #t)
-                    (bt-note (.. (get h "base") "." (get (get h "params") (+ k 1)) " <- " (get fi "base") ": " (bt-show a 2))
-                             (.. (get h "name") "." (get (get h "params") (+ k 1)) " <- " (get fi "name") ": " (bt-show a 2))
-                             (.. (get h "name") "/" k))))))
-      (set! k (+ k 1)))))
+(define (bt-call e fi h k report)
+  (if (> k (get h "nparams")) report
+      (let ((a (get e (+ k 2))))
+        (bt-call e fi h (+ k 1)
+          (if (and (bt-declared-s? h k) (dyn? h k)
+                   (or (get NBT a) (and (get MEMO e) (not (bounded-arg? a fi)))))
+              (let ((suffix (.. "." (get (get h "params") (+ k 1)) " <- ")) (arg (.. ": " (bt-show a 2))))
+                (bt-call-note report (.. (get h "base") suffix (get fi "base") arg)
+                              (.. (get h "name") suffix (get fi "name") arg)
+                              (.. (get h "name") "/" k)))
+              report)))))
 
-(define (bt-calls e fi)
-  (if (pair? e)
-      (do (if (and (= (get e 1) "call") (get SITE e)) (bt-call e fi))
-          (if (not (= (get e 1) "const"))
-              (let ((i 2))
-                (while (<= i (len e))
-                  (bt-calls (get e i) fi)
-                  (set! i (+ i 1))))))))
+(define (bt-calls e fi report)
+  (if (or (not (pair? e)) (= (get e 1) "const")) report
+      (bt-children e fi 2
+        (if (and (= (get e 1) "call") (get SITE e))
+            (bt-call e fi (get SITE e) 1 report) report))))
 
-(define (bt-body g entry)
-  (let ((k 1))
-    (while (<= k (get g "nparams"))
-      (if (and (bt-declared-s? g k) (dyn? g k) (not (get BT-HIT (.. (get g "name") "#" k))))
-          (let ((cause (if (= g entry) "(the division)" "(its body)")))
-            (bt-note (.. (get g "base") "." (get (get g "params") (+ k 1)) " <- " cause)
-                     (.. (get g "name") "." (get (get g "params") (+ k 1)) " <- " cause)
-                     (.. (get g "name") "/" k))))
-      (set! k (+ k 1)))))
+(define (bt-children e fi i report)
+  (if (> i (len e)) report
+      (bt-children e fi (+ i 1) (bt-calls (get e i) fi report))))
 
-; A declaration names a function of the program, with one S or D per parameter.
-(define (bt-sig-shape sig)
-  (let ((f (get FNS (get sig 1))) (k 2))
-    ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
-    (if (not (same-point? sig (get SIGS (get sig 1))))
-        (let ((m (.. "BT-SIGS: conflicting declarations for " (get sig 1)))) (bt-note m m "")))
-    (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m "")))
-          ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
-           (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
-             (bt-note m m ""))))
-    (while (<= k (len sig))
-      (if (not (or (= (get sig k) "S") (= (get sig k) "D")))
-          (let ((m (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))) (bt-note m m "")))
-      (set! k (+ k 1)))))
+(define (bt-body g entry k report)
+  (if (> k (get g "nparams")) report
+      (bt-body g entry (+ k 1)
+        (if (and (bt-declared-s? g k) (dyn? g k) (not (get (get report 2) (.. (get g "name") "/" k))))
+            (let ((suffix (.. "." (get (get g "params") (+ k 1)) " <- " (if (= g entry) "(the division)" "(its body)"))))
+              (bt-note report (.. (get g "base") suffix) (.. (get g "name") suffix) (.. (get g "name") "/" k)))
+            report))))
+
+(define (bt-sig-error report message)
+  (bt-note report message message ""))
+
+; Lookup uses the final row, so a conflicting earlier declaration must be reported.
+(define (bt-sig-shape sig report)
+  (let ((name (get sig 1)) (f (get FNS name))
+        (checked (if (same-point? sig (declared "BT-SIGS" name)) report
+                     (bt-sig-error report (.. "BT-SIGS: conflicting declarations for " name)))))
+    (bt-sig-entries sig 2
+      (cond ((not f) (bt-sig-error checked (.. "BT-SIGS: no function " name)))
+            ((not (= (len sig) (len (get f "params"))))
+             (bt-sig-error checked (.. "BT-SIGS: " name " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))
+            (else checked)))))
+
+(define (bt-sig-entries sig k report)
+  (if (> k (len sig)) report
+      (bt-sig-entries sig (+ k 1)
+        (if (or (= (get sig k) "S") (= (get sig k) "D")) report
+            (bt-sig-error report (.. "BT-SIGS: " (get sig 1) " entry " (- k 1) " is not S or D"))))))
+
+(define (bt-signatures i report)
+  (if (> i (len (bt-declarations))) report
+      (bt-signatures (+ i 1) (bt-sig-shape (get (bt-declarations) i) report))))
+
+; Finish every caller before attributing unmatched parameters to their bodies.
+(define (bt-functions i entry report)
+  (if (> i (len LIVE)) report
+      (let ((g (get FNS (get LIVE i))))
+        (bt-functions (+ i 1) entry
+          (if entry (bt-body g entry 1 report) (bt-calls (get g "core") g report))))))
 
 (define (bt-check entry)
-  (set! BT-VIOLATIONS (list))
-  (set! BT-SEEN (table))
-  (set! BT-HIT (table))
-  (set! BT-NODES (list))
-  (each-fn LIVE (fn (g) (bt-calls (get g "core") g)))
-  (each-fn LIVE (fn (g) (bt-body g entry)))
-  (let ((i 1))
-    (while (<= i (len SIG-LIST))
-      (bt-sig-shape (get SIG-LIST i))
-      (set! i (+ i 1))))
-  (set! BT-ROOTS (bt-roots-text)))
+  (let ((calls (bt-functions 1 nil (list (list) (list) "" "")))
+        (report (bt-signatures 1 (bt-functions 1 entry calls))))
+    (set! BT-VIOLATIONS (get report 3))
+    (set! BT-ROOTS (get report 4))))
 
-; The root of a violation at node (variant/slot): follows the edges of its reason to a slot with
-; no dynamic source, or a cycle. A declaration violation has no node.
 (define (bt-root node)
-  (let ((seen (table)) (r (if (= node "") nil (get REASON node))))
-    (while (and r (get r 2) (not (get seen (get r 2))))
-      (put! seen (get r 2) #t)
-      (set! r (get REASON (get r 2))))
-    (cond ((= node "") (list "signature" nil "" "BT-SIGS"))
-          ((not r) (list "unknown" nil "" node))
-          ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
-          (else r))))
+  (if (= node "") (list "signature" nil "" "BT-SIGS")
+      (bt-follow node (get REASON node) (list))))
+
+(define (bt-follow node r seen)
+  (cond ((not r) (list "unknown" nil "" node))
+        ((not (get r 2)) r)
+        ((get seen (get r 2)) (list "cycle" nil (get r 3) (get r 4)))
+        (else (bt-follow node (get REASON (get r 2)) (assoc seen (get r 2) #t)))))
 
 ; Only direct eval consumes its argument as program text. Reading an ordinary
 ; argument (including a property key) must not exempt its downstream uses.
@@ -909,21 +962,10 @@
 
 ; One line per violation: its root's function, reason, term and class: "text" (dynamic program
 ; text, legitimately dynamic) or "static" (the law counts these: they must reach 0).
-(define (bt-roots-text)
-  (let ((s "") (i 1))
-    (while (<= i (len BT-NODES))
-      (let ((r (bt-root (get BT-NODES i))))
-        (set! s (.. s (get r 4) "\t" (get r 1) "\t" (get r 3) "\t" (if (bt-text-root? r) "text" "static") "\n")))
-      (set! i (+ i 1)))
-    s))
+(define (bt-root-line r)
+  (.. (get r 4) "\t" (get r 1) "\t" (get r 3) "\t" (if (bt-text-root? r) "text" "static") "\n"))
 
-; The violations as text, one a line (what the laws print).
-(define (bt-violations-text)
-  (let ((s "") (i 1))
-    (while (<= i (len BT-VIOLATIONS))
-      (set! s (.. s (get BT-VIOLATIONS i) "\n"))
-      (set! i (+ i 1)))
-    s))
+(define (bt-violations-text) BT-VIOLATIONS)
 
 ; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
 ; each dynamic parameter): (entry record, memoized records).
@@ -941,7 +983,7 @@
     (purity names)
     (set! GEN (table))
     (set! SOME-DYN (table))
-    (each-fn names (fn (g) (put! g "helper" (helper? g)) (put! g "base" (get g "name")) (put! GEN (get g "name") (table)) (put! SOME-DYN (get g "name") (table))))
+    (each-fn names prepare-function)
     (walked-params names)
     (set! LIVE (list entry))
     (let ((key (.. entry "@")))

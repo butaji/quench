@@ -6,7 +6,7 @@ use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{InstBuilder, InstructionData, MemFlagsData, Opcode, Type, Value, ValueDef, types};
 
 use crate::clif::cx::{Arm, Cx, Fact, FLOAT_BELOW, Known, Kind, Learn, WORD, WORD_SHIFT, meet_known};
-use crate::clif::model::{OFFSET_OF, SIZE_OF};
+use crate::clif::{OFFSET_OF, SIZE_OF};
 use crate::clif::R;
 use crate::block::{Atom, Ref};
 use crate::value::{PAYLOAD_BITS, TAG_INT, TAG_MIN, TAG_TABLE};

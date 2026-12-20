@@ -47,14 +47,13 @@
                         "stable" "stable-field" "method" "list*" "int+" "int-" "int*" "float/" "es-binop")))
 (define N-ARY (tag-set '("list" "table")))
 
-; The program being analyzed: function infos by name, constant names, structural functions.
+; Resolution and analysis extend the function registry. The declaration
+; index is read-only once collection has finished.
 (define FNS nil)
-(define CONSTS nil)
-(define STRUCT nil)
-(define MEMOIZE nil)
-; The declared binding-time signatures by function name, and in program order.
-(define SIGS nil)
-(define SIG-LIST nil)
+(define DECLS nil)
+
+(define (bt-declarations) (get DECLS "rows"))
+(define (declared group name) (get (get DECLS group) name))
 
 (define (lookup sc name)
   (cond ((not sc) nil)
@@ -81,7 +80,7 @@
     (cond ((= e "nil") (list "const" nil))
           ; The source name rides along for diagnostics (mix-bta.qc's violation reports).
           (slot (assoc (list "var" slot) "name" e))
-          ((get CONSTS e) (list "glob" e))
+          ((declared "constants" e) (list "glob" e))
           ((get FNS e) (bta-error (.. "a function as a value: " (form-text e))))
           (else (list "ext" e)))))
 
@@ -288,61 +287,60 @@
 
 ; The function info of a define whose parameters are params and body f[bi..].
 (define (fn-info name params f bi)
-  (record-of (list "name" name "params" params "form" f "bi" bi "nslots" 0
+  (record-of (list "name" name "params" params "form" f "bi" bi
+                   "nslots" (- (len params) 1) "nparams" (- (len params) 1)
                    "calls" (table) "callset" (table) "bt" (table) "dlv" (table)
-                   "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
+                   "initializers" (table) "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
 
-; Collects the program's functions and constants into FNS, CONSTS, STRUCT, MEMOIZE and SIGS.
+; Fold definitions in source order before publishing either index. Keep
+; function records separate from declarations because analysis adds variants.
 (define (collect prog)
-  (set! FNS (table))
-  (set! CONSTS (table))
-  (set! STRUCT (table))
-  (set! MEMOIZE (table))
-  (set! SIGS (table))
-  (set! SIG-LIST (list))
-  (collect-from prog 1))
+  (let ((empty (record-of (list "constants" (list) "STRUCTURAL" (list) "MEMOIZED" (list)
+                                "BT-SIGS" (list) "rows" (list))))
+        (indices (collect-from prog 1 (list) empty)))
+    (set! FNS (get indices 1))
+    (set! DECLS (get indices 2))))
 
-; The definitions of prog[i..].
-(define (collect-from prog i)
-  (while (<= i (len prog))
-    (let ((d (get prog i)))
-      (if (and (pair? d) (= (get d 1) "define")) (collect-define d)))
-    (set! i (+ i 1))))
+(define (collect-from prog i functions decls)
+  (if (> i (len prog)) (list functions decls)
+      (let ((d (get prog i)))
+        (if (and (pair? d) (= (get d 1) "define"))
+            (let ((target (get d 2)) (x (get d 3)))
+              (cond ((pair? target)
+                     (let ((name (get target 1)))
+                       (collect-from prog (+ i 1) (assoc functions name (fn-info name target d 3)) decls)))
+                    ((fn-form? x)
+                     (collect-from prog (+ i 1) (assoc functions target (fn-info target (prepend target (get x 2)) x 3)) decls))
+                    (else (collect-from prog (+ i 1) functions (collect-constant decls target x)))))
+            (collect-from prog (+ i 1) functions decls)))))
 
-(define (collect-define d)
-  (let ((target (get d 2)) (x (get d 3)))
-    (cond ((pair? target) (put! FNS (get target 1) (fn-info (get target 1) target d 3)))
-          ((fn-form? x) (put! FNS target (fn-info target (prepend target (get x 2)) x 3)))
-          (else (put! CONSTS target #t)
-                (cond ((= target "STRUCTURAL") (add-names STRUCT (get x 2)))
-                      ((= target "MEMOIZED") (add-names MEMOIZE (get x 2)))
-                      ((= target "BT-SIGS") (add-sigs (get x 2))))))))
+(define (collect-constant decls target x)
+  (let ((next (assoc decls "constants" (assoc (get decls "constants") target #t))))
+    (cond ((= target "STRUCTURAL") (assoc next target (add-structural (get x 2) 1 (get next target))))
+          ((= target "MEMOIZED") (assoc next target (tags-from (get x 2) 1 (get next target))))
+          ((= target "BT-SIGS") (add-sigs (get x 2) 1 next))
+          (else next))))
 
-; BT-SIGS' rows: each function's name, then its parameters' binding times, in program order.
-(define (add-sigs rows)
-  (let ((i 1))
-    (while (<= i (len rows))
-      (put! SIGS (get (get rows i) 1) (get rows i))
-      (push SIG-LIST (get rows i))
-      (set! i (+ i 1)))))
+; Lookup uses the last declaration. Retain every row for conflict checks.
+(define (add-sigs rows i decls)
+  (if (> i (len rows)) decls
+      (let ((row (get rows i)) (index (assoc (get decls "BT-SIGS") (get row 1) row)))
+        (add-sigs rows (+ i 1)
+          (assoc (assoc decls "BT-SIGS" index) "rows" (conj (get decls "rows") row))))))
 
-; STRUCTURAL and MEMOIZED may be defined by each part of a program: the parts' lists add up.
-(define (add-names t names)
-  (let ((i 1))
-    (while (<= i (len names))
-      ; A structural declaration may identify the decreasing parameter:
-      ; (name position). Other parameters can be dynamic even when walked.
+; A structural declaration can name the decreasing parameter explicitly.
+(define (add-structural names i index)
+  (if (> i (len names)) index
       (let ((n (get names i)))
-        (if (and (= t STRUCT) (pair? n))
-            (put! t (get n 1) (get n 2))
-            (put! t n #t)))
-      (set! i (+ i 1)))))
+        (add-structural names (+ i 1)
+          (if (pair? n) (assoc index (get n 1) (get n 2)) (assoc index n #t))))))
 
-; Resolves function fi: its parameters are slots 1..n.
+; Top-level parameters occupy slots 1..n. As before only nested function
+; parameters and multiple-value binders are candidates for stealing.
+(define (parameter-scope target i sc)
+  (if (> i (len target)) sc
+      (parameter-scope target (+ i 1) (list (get target i) (- i 1) sc))))
+
 (define (resolve-fn fi)
-  (let ((target (get fi "params")) (sc nil) (i 2))
-    (while (<= i (len target))
-      (set! sc (list (get target i) (new-slot fi) sc))
-      (set! i (+ i 1)))
-    (put! fi "nparams" (- (len target) 1))
+  (let ((target (get fi "params")) (sc (parameter-scope target 2 nil)))
     (put! fi "core" (rs-body (get fi "form") (get fi "bi") sc fi (table)))))

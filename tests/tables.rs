@@ -234,16 +234,19 @@ fn many_dynamic_keys_make_a_dictionary() {
     let t = vm.table();
     for i in 0..200 {
         let k = vm.string(format!("k{i}").as_bytes());
-        vm.set(t, k, Value::int(i)).unwrap();
+        // SAFETY: `t` and `k` are live Values owned by `vm`.
+        unsafe { vm.set_unchecked(t, k, Value::int(i)) }.unwrap();
     }
     for i in (0..200).step_by(2) {
         let k = vm.string(format!("k{i}").as_bytes());
-        vm.set(t, k, Value::NIL).unwrap();
+        // SAFETY: `t` and `k` are live Values owned by `vm`.
+        unsafe { vm.set_unchecked(t, k, Value::NIL) }.unwrap();
     }
     let k = vm.string(b"k77");
-    assert_eq!(vm.get(t, k).as_int(), 77);
+    // SAFETY: `t` and `k` are live Values owned by `vm`.
+    assert_eq!(unsafe { vm.get_unchecked(t, k) }.as_int(), 77);
     let (mut n, mut key) = (0, Value::NIL);
-    while let Some((k, _)) = vm.next(t, key).unwrap() {
+    while let Some((k, _)) = unsafe { vm.next_unchecked(t, key) }.unwrap() {
         n += 1;
         key = k;
     }
@@ -271,8 +274,9 @@ fn numeric_for_loops_cover_floats_and_edges() {
             a.op(Return1, 0, 0, 0, 0);
         });
         let t = run(&mut vm, p, &[]).unwrap()[0];
-        let n = vm.raw_len(t).unwrap();
-        (1..=n).map(|i| { let v = vm.get(t, Value::int(i as i64)); text(&mut vm, v) }).collect()
+        // SAFETY: `t` and each integer key are live values from this VM.
+        let n = unsafe { vm.raw_len_unchecked(t) }.unwrap();
+        (1..=n).map(|i| { let v = unsafe { vm.get_unchecked(t, Value::int(i as i64)) }; text(&mut vm, v) }).collect()
     };
     let (i, f) = (Value::int, Value::float);
     assert_eq!(run_for(i(1), i(3), i(1)), ["1", "2", "3"]);

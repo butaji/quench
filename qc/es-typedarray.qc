@@ -377,7 +377,9 @@
 
 (define (es-ta-copy-checked dst name src i n)
   (let loop ((j i))
-    (when (< j n) (js-tick) (es-ta-set-checked dst name j (es-ta-to-elem name (es-arg src j))) (loop (+ j 1)))))
+    (when (< j n) (js-tick) (es-ta-set-checked dst name j (es-ta-to-elem name (es-arg src j))) (loop (+ j 1))))
+  (let ((buf (rawget dst "[[ViewedArrayBuffer]]")))
+    (when (and (es-obj? buf) (not (es-ta-is-oob? dst))) (rawset buf "[[LastTA]]" dst))))
 
 (define (es-ta-copy-coerced dst name src i n)
   (if (es-arr? src) (es-ta-copy-coerced-arr dst name src i n) (es-ta-copy-coerced-obj dst name src i n)))

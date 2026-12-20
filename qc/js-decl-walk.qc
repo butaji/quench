@@ -22,3 +22,15 @@
               ((= tag "Switch") (js-hoist-cases (get s 3) 1 env flag))
               ((= tag "Try") (js-hoist-stmts (get s 5) 1 (js-hoist-stmts (get s 4) 1 (js-hoist-stmts (get s 2) 1 env flag) flag) flag))
               (else env)))))
+
+; A conservative syntactic query. Nested functions can refer to outer bindings,
+; so both callers search the complete tree, including nested function bodies.
+(define (js-uses-ident? node target)
+  (and (= (kind node) "table")
+       (or (and (= (get node 1) "Ident") (= (get node 2) target))
+           (js-uses-ident-list? node 1 target))))
+
+(define (js-uses-ident-list? node i target)
+  (and (<= i (len node))
+       (or (js-uses-ident? (get node i) target)
+           (js-uses-ident-list? node (+ i 1) target))))

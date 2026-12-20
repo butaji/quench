@@ -13,7 +13,8 @@ use crate::block::{Atom, Blocks, Head, Kind, Ref};
 use crate::heap::str::{NO_SYM, Str};
 use crate::heap::table::Table;
 use crate::value::{TAG_BLOCK, TAG_STR, TAG_TABLE, Value};
-use crate::vm::{N, Vm, str_bytes_of};
+use crate::vm::host::Host;
+use crate::vm::{N, Vm, str_bytes_of_trusted as str_bytes_of};
 
 /// Whether a datum is code, where a string literal is `(quote "s")`, or quoted data.
 #[derive(Clone, Copy, PartialEq)]
@@ -40,13 +41,24 @@ pub unsafe fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
 
 /// `v` as a form of `b`: a string a symbol, a node as `block` makes it, a table as `node` makes
 /// its items.
-pub fn form(host: &crate::vm::host::Host, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
+pub(crate) fn form(host: &Host, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
+    // SAFETY: internal callers pass values from the VM paired with `b`.
+    unsafe { form_unchecked(host, b, v, mode) }
+}
+
+/// Converts a raw Value to residual Blocks data.
+///
+/// # Safety
+/// Heap values in `v` must be live and belong to the VM whose Block store is `b`.
+pub unsafe fn form_unchecked(host: &Host, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
     if v.is(TAG_STR) {
         // SAFETY: a string value references a live string.
         return Ref::of(Kind::Sym, unsafe { sym(b, v.as_ptr()) });
     }
     match (v.tag(), Vm::number(v)) {
-        (TAG_BLOCK, _) if let Some(id) = v.record_id() => node(host, b, host.records.as_ref().unwrap().items(id), mode),
+        (TAG_BLOCK, _) if let Some(id) = v.record_id() => {
+            node(host, b, host.records.as_ref().expect("record Value requires scratch records").items(id), mode)
+        }
         (TAG_BLOCK, _) => block(host.code_from, b, Ref::node(v.payload() as u32), mode),
         (TAG_TABLE, _) => node(host, b, items(v), mode),
         (_, Some(N::I(i))) => b.int(i),
@@ -66,7 +78,16 @@ fn items(t: Value) -> &'static [Value] {
 /// The node of the residual items `all` (a list's, or a primitive's arguments): up to the first
 /// nil. `(quote x)` is the string literal for a string in code, else x as data.
 #[inline]
-pub fn node(host: &crate::vm::host::Host, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
+pub(crate) fn node(host: &Host, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
+    // SAFETY: internal callers pass values from the VM paired with `b`.
+    unsafe { node_unchecked(host, b, all, mode) }
+}
+
+/// Converts raw node items to residual Blocks data.
+///
+/// # Safety
+/// Every heap value in `all` must be live and belong to the VM whose Block store is `b`.
+pub unsafe fn node_unchecked(host: &Host, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
     let n = all.iter().position(|v| v.is_nil()).unwrap_or(all.len());
     match all[..n] {
         [q, x] if str_bytes_of(q) == Some(QUOTE) => {
@@ -168,7 +189,17 @@ pub fn unnamed(b: &mut Blocks, d: Ref) -> Ref {
 /// The residual program `r` (definitions, then the entry's name) as the forms of its entry's
 /// chunk: the other definitions, then the entry's body. A definition's names rename its variables
 /// and are left out.
-pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
+pub(crate) fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
+    // SAFETY: internal callers pair `r` and `b` with the owning VM.
+    unsafe { chunk_unchecked(vm, b, r) }
+}
+
+/// Converts a raw residual program Value into its entry chunk.
+///
+/// # Safety
+/// `r` and every heap value reachable from it must be live and owned by `vm`; `b` must be the
+/// Block store associated with that VM.
+pub unsafe fn chunk_unchecked(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
     let mut items = vm.items(r);
     let host = &vm.host;
     let entry = items.pop().and_then(|e| str_bytes_of(e).map(<[u8]>::to_vec));

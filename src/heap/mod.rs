@@ -2,7 +2,7 @@
 //! collected by mark and sweep (`gc`). Values refer to objects by address (`value.rs`). The loaded
 //! prototypes (`Fun`) are the heap's too, boxed, and live while something reaches them.
 //! Every store into a heap object goes through its typed methods here (`Table::set*`, `Func::set_upval`,
-//! `UpVal::set`), never through a raw pointer taken outside this module; the handlers' raw stores
+//! `UpVal::close`), never through a raw pointer taken outside this module; the handlers' raw stores
 //! are the `store-*` words of `qc/ops/prims.qc`, so a write barrier goes in those and these.
 
 pub mod arena;
@@ -31,26 +31,26 @@ use crate::vm::fun::Fun;
 
 pub struct Heap {
     /// Every object's memory; its byte count is the heap's size.
-    pub arena: Arena,
-    pub strs: Interner,
-    pub shapes: Shapes,
-    pub tables: ObjList<Table>,
-    pub funcs: ObjList<Func>,
-    pub upvals: ObjList<UpVal>,
-    pub bigints: FastMap<i64, *mut BigInt>,
+    pub(crate) arena: Arena,
+    pub(crate) strs: Interner,
+    pub(crate) shapes: Shapes,
+    pub(crate) tables: ObjList<Table>,
+    pub(crate) funcs: ObjList<Func>,
+    pub(crate) upvals: ObjList<UpVal>,
+    pub(crate) bigints: FastMap<i64, *mut BigInt>,
     /// Every loaded prototype, nested ones too: each is freed by the sweep once unmarked.
-    pub funs: Vec<*mut Fun>,
+    pub(crate) funs: Vec<*mut Fun>,
     /// Heap allocations so far (new strings, tables, functions, upvalues, big integers).
-    pub allocs: u64,
+    pub(crate) allocs: u64,
     /// A collection is due when the arena's bytes pass this.
-    pub threshold: usize,
+    pub(crate) threshold: usize,
     /// Reusable GC marking worklists: cleared and kept across collections for 0-alloc marking.
-    pub mark_gray: Vec<Value>,
-    pub mark_funs: Vec<*const Fun>,
+    pub(crate) mark_gray: Vec<Value>,
+    pub(crate) mark_funs: Vec<*const Fun>,
     /// Reusable weak-table worklist for ephemeron fixpoint marking.
-    pub mark_weak: Vec<*const Table>,
+    pub(crate) mark_weak: Vec<*const Table>,
     /// Hard memory ceiling in bytes (`0` = unlimited).
-    pub heap_limit: usize,
+    pub(crate) heap_limit: usize,
 }
 
 /// The heap size below which no collection runs.
@@ -90,14 +90,14 @@ impl Heap {
     pub fn over_limit(&self) -> bool {
         self.heap_limit > 0 && self.accounted() > self.heap_limit
     }
-    pub fn take_marker(&mut self) -> gc::Marker {
+    pub(crate) fn take_marker(&mut self) -> gc::Marker {
         gc::Marker::new(
             std::mem::take(&mut self.mark_gray),
             std::mem::take(&mut self.mark_funs),
             std::mem::take(&mut self.mark_weak),
         )
     }
-    pub fn put_marker(&mut self, m: gc::Marker) {
+    pub(crate) fn put_marker(&mut self, m: gc::Marker) {
         let (gray, funs, weak) = m.into_parts();
         self.mark_gray = gray;
         self.mark_funs = funs;
@@ -157,7 +157,7 @@ impl Heap {
     }
     /// A function with room for `nup` upvalues, all null until the caller places them (before
     /// anything can collect).
-    pub fn func(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> *mut Func {
+    pub(crate) fn func(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> *mut Func {
         let p = self.arena.alloc(Func::size(nup)).cast::<Func>();
         self.allocs += 1;
         // SAFETY: a fresh block sized for the header and `nup` upvalues.
@@ -168,21 +168,21 @@ impl Heap {
         self.funcs.push(p);
         p
     }
-    pub fn func_value(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Value {
+    pub(crate) fn func_value(&mut self, fun: *const Fun, native: Option<NativeFn>, nup: usize) -> Value {
         Value::ptr(TAG_FUNC, self.func(fun, native, nup))
     }
     /// Loads prototype `p` and its nested ones; the heap owns the made `Fun`s.
-    pub fn load_fun(&mut self, p: Box<Proto>) -> *mut Fun {
+    pub(crate) fn load_fun(&mut self, p: Box<Proto>) -> *mut Fun {
         Fun::load(p, &mut self.funs)
     }
-    pub fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
+    pub(crate) fn upval(&mut self, slot: *mut Value) -> *mut UpVal {
         let p = self.arena.boxed(UpVal { marked: false, v: slot, closed: Value::NIL });
         self.allocs += 1;
         self.upvals.push(p);
         p
     }
     /// A closed upvalue holding `v` (its variable is its own field).
-    pub fn upval_closed(&mut self, v: Value) -> *mut UpVal {
+    pub(crate) fn upval_closed(&mut self, v: Value) -> *mut UpVal {
         let p = self.upval(std::ptr::null_mut());
         // SAFETY: just made; its variable is its own field.
         unsafe {

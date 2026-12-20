@@ -51,11 +51,20 @@ fn clif_handlers_run() {
     ql::js::open(&mut vm);
     let js_srcs = ql::js::sources().expect("js sources");
     ql::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
-    let ast = ql::js::source(&mut vm, "1 + 2 * 3;", "clif.js").expect("parse");
-    let res = vm.with_roots(&[ast], |vm| {
-        ql::qc::mix::call(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast]).expect("run js on clif handlers")
-    });
-    assert_eq!(res, Value::int(7));
+    // Addition can stay integral. es-mul promotes to double to preserve signed zero.
+    for (source, expected) in [
+        ("1 + 6;", Value::int(7)),
+        ("1 + 2 * 3;", Value::float(7.0)),
+        ("0 * -1;", Value::float(-0.0)),
+    ] {
+        let ast = ql::js::source(&mut vm, source, "clif.js").expect("parse");
+        // SAFETY: `ast` was created by `vm` and remains live throughout the call.
+        let res = unsafe { vm.with_roots_unchecked(&[ast], |vm| {
+            ql::qc::mix::call_unchecked(vm, ql::qc::mix::project::JS_INTERP.entry, &[ast])
+                .expect("run js on clif handlers")
+        }) };
+        assert_eq!(res, expected, "{source}");
+    }
     // The compiling thread may still be reading the code of this VM's functions: it must finish
     // before the VM (and its code) is dropped.
     ql::vm::clif::settle();

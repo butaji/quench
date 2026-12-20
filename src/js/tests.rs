@@ -204,6 +204,7 @@ fn futamura_p2_p3_compiler_matches_direct() {
     use crate::value::Value;
     crate::on_big_stack(|| {
         let by_cogen = project::compiler(&JS_INTERP).expect("P3: cogen(js-interp)");
+        let mut direct_vm = js_vm();
         let mut vm = js_vm();
         let cases = [
             ("1 + 2 * 3;", "7"),
@@ -216,8 +217,8 @@ fn futamura_p2_p3_compiler_matches_direct() {
             for (src, expected) in cases {
                 let ast = super::source(vm, src, "test.js").expect("parse");
                 vm.root_forever(ast);
-                let d = eval_direct(vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
-                let ds = val_str(vm, d);
+                let d = eval_direct(&mut direct_vm, src).unwrap_or_else(|e| panic!("direct failed on `{src}`: {e}"));
+                let ds = val_str(&mut direct_vm, d);
                 let residual = project::generate(vm, r, compile, ast, "js").expect("jsc generate");
                 let shown_text = text(vm, residual);
                 let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
@@ -257,4 +258,23 @@ fn imported_namespace_shares_hoisted_cells() {
     let path = vm.string(b"main.mjs");
     let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
     assert_eq!(val_str(&mut vm, value), "1:2:2");
+}
+
+#[test]
+fn dynamic_import_uses_referring_module_and_cache() {
+    use crate::qc::mix::{call, load_source};
+    let mut vm = js_vm();
+    let dep = super::source_with_mode(&mut vm, "export let x = 1; export function inc(){ x++; }", "dep.mjs", true).unwrap();
+    vm.set_global("test-module-ast", dep);
+    load_source(&mut vm, r#"(define (js-mod-load-ast spec base)
+        (if (not (= base "dir/main.mjs")) (fail "wrong referring module"))
+        (return spec test-module-ast))"#, "test-loader").unwrap();
+    let main = super::source_with_mode(&mut vm,
+        "import * as ns from './dep.mjs'; function load(x){ return import(x); }
+         ns.inc(); const again = await load('./dep.mjs'); (ns === again) + ':' + again.x;",
+        "dir/main.mjs", true).unwrap();
+    vm.root_forever(main);
+    let path = vm.string(b"dir/main.mjs");
+    let value = call(&mut vm, "ji-run-in", &[main, path]).unwrap();
+    assert_eq!(val_str(&mut vm, value), "true:2");
 }

@@ -112,9 +112,25 @@ pub fn fast_vm() -> Result<Vm, String> {
 }
 
 /// Compile one parsed program in the fast realm. Keep its AST alive across compiler calls.
-pub fn compile_fast(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
+pub(crate) fn compile_fast(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
     let handle = vm.with_roots(&[ast], |vm| crate::qc::mix::call(vm, "js-compile", &[ast]))?;
     crate::qc::primitives::take_proto(vm, handle).ok_or_else(|| "js-compile: no prototype".into())
+}
+
+/// Compile a raw AST Value in the fast realm.
+///
+/// # Safety
+/// `ast` must be a live Value owned by `vm`. If it is a Block, it must refer to a valid AST node
+/// in `vm`'s Block store.
+///
+/// ```compile_fail
+/// use ql::{Vm, js};
+/// let mut vm = Vm::new();
+/// let ast = js::source(&mut vm, "", "test.js").unwrap();
+/// let _ = js::compile_fast(&mut vm, ast);
+/// ```
+pub unsafe fn compile_fast_unchecked(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
+    compile_fast(vm, ast)
 }
 
 fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {

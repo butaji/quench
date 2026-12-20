@@ -20,6 +20,13 @@ mod error;
 mod frame;
 mod gc;
 mod meta;
+#[allow(
+    non_snake_case,
+    unused_variables,
+    unused_unsafe,
+    dead_code,
+    clippy::all
+)]
 pub(crate) mod ops;
 
 mod roots;
@@ -39,22 +46,48 @@ use crate::heap::table::Table;
 use crate::value::Value;
 use frame::Ci;
 
-pub use api::str_bytes_of;
+pub use api::str_bytes_of_unchecked;
+pub(crate) use api::str_bytes_of as str_bytes_of_trusted;
 pub use arith::{Arith, N};
 pub use roots::Roots;
 pub(crate) use arith::Order;
-pub use arith::{float_to_int, to_int};
+pub use arith::{float_to_int, to_int_unchecked};
+pub(crate) use arith::to_int;
 pub use error::type_name;
 
-/// A native call's arguments: `n` values on the VM stack from `base`. A native writes its results
-/// with `Vm::ret` (over the callee slot and the arguments) and returns how many it wrote.
+/// A native call's stack window. `base` and `n` are private because a fabricated window could
+/// make a native read or write outside the VM stack. Native callbacks receive a valid window only
+/// while the VM is invoking them; callbacks that keep or reuse it must uphold that lifetime.
 #[derive(Clone, Copy, Debug)]
 pub struct Args {
-    pub base: usize,
-    pub n: usize,
+    pub(crate) base: usize,
+    pub(crate) n: usize,
 }
 
-/// A builtin: Ok(number of results written by `Vm::ret`) or Err(the Lua error value).
+impl Args {
+    /// The first stack slot of this native call's arguments.
+    #[inline]
+    pub fn base(self) -> usize {
+        self.base
+    }
+
+    /// The number of arguments in this native call.
+    #[inline]
+    pub fn len(self) -> usize {
+        self.n
+    }
+
+    /// Whether this native call has no arguments.
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        self.n == 0
+    }
+}
+
+/// A builtin callback: `Ok` is the number of results written by the callback, or `Err` is its
+/// error Value. Registration and raw callback invocation require an unsafe contract: callbacks
+/// must use the active VM's argument window, return only live Values owned by that VM, and obey
+/// its rooting rules.
 pub type NativeFn = fn(&mut Vm, Args) -> Result<usize, Value>;
 
 macro_rules! names {
@@ -134,7 +167,7 @@ pub struct Vm {
     pub blocks: crate::block::Blocks,
     /// `block_strs[s]`: symbol `s` of `blocks` as a heap string, interned once (`adopt_syms`).
     pub(crate) block_strs: Vec<Value>,
-    pub host: host::Host,
+    pub(crate) host: host::Host,
 }
 
 fn reserve<T>(n: usize) -> *mut T {

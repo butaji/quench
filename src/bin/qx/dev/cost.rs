@@ -39,7 +39,9 @@ fn walk(heap: &mut Vm, b: &ql::block::Blocks, costs: &OpCosts, p: &Proto, parent
     let base = if parent.is_empty() { name.to_string() } else { format!("{parent}/{name}") };
     let twins = out.iter().filter(|r| r.path.split('#').next() == Some(&base)).count();
     let path = if twins == 0 { base.clone() } else { format!("{base}#{}", twins + 1) };
-    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p, costs), listing: disasm::own(heap, b, p) });
+    // SAFETY: `p` was compiled by this session VM and its constants remain owned by `heap`.
+    let listing = unsafe { disasm::own_unchecked(heap, b, p) };
+    out.push(Report { path, ins: p.code.len(), cost: proto_cost(p, costs), listing });
     p.protos.iter().for_each(|c| walk(heap, b, costs, c, &base, out));
 }
 

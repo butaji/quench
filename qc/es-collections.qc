@@ -12,6 +12,7 @@
 (define ES-FINREG-KEY (table))
 (define ES-SET-ITER-KEY (table))
 (define ES-MAP-ITER-KEY (table))
+(define ES-HELPER-STATE-KEY (table))
 
 ; ---- Branding, descriptor & validation helpers ----
 
@@ -80,19 +81,9 @@
 
 (define (es-make-guarded-helper state step-fn close-fn)
   (rawset state "done" #f) (rawset state "running" #f) (rawset state "started" #f)
+  (rawset state "step" step-fn) (rawset state "close" close-fn)
   (let ((it (es-obj-new-proto (es-helper-proto))))
-    (es-def-method-nc it "next"
-      (fn (st-this st-args)
-        (es-iter-run-guarded state (fn ()
-          (rawset state "started" #t)
-          (if (rawget state "done") (es-iter-result ES-UNDEF #t) (step-fn state))))) 0)
-    (es-def-method-nc it "return"
-      (fn (st-this st-args)
-        (when (rawget state "running") (es-throw-type-error "Generator is already running"))
-        (unless (rawget state "done")
-          (rawset state "done" #t)
-          (if (rawget state "started") (es-iter-run-guarded state (fn () (close-fn state))) (close-fn state)))
-        (es-iter-result ES-UNDEF #t)) 0)
+    (rawset it ES-HELPER-STATE-KEY state)
     it))
 
 (define (es-install-coll-iter-proto iter-proto key tag)
@@ -710,6 +701,21 @@
         (rawset ES-R "WrapForValidIterator.prototype" wrap-iter-proto)
         (rawset ES-R "IteratorHelper.prototype" helper-iter-proto)
         (es-def-ro-tag helper-iter-proto "Iterator Helper")
+        (es-def-method-nc helper-iter-proto "next"
+          (fn (this args)
+            (let ((state (es-slot this ES-HELPER-STATE-KEY "IteratorHelper.prototype.next called on incompatible receiver")))
+              (es-iter-run-guarded state (fn ()
+                (rawset state "started" #t)
+                (if (rawget state "done") (es-iter-result ES-UNDEF #t) ((rawget state "step") state)))))) 0)
+        (es-def-method-nc helper-iter-proto "return"
+          (fn (this args)
+            (let ((state (es-slot this ES-HELPER-STATE-KEY "IteratorHelper.prototype.return called on incompatible receiver")))
+              (when (rawget state "running") (es-throw-type-error "Generator is already running"))
+              (unless (rawget state "done")
+                (rawset state "done" #t)
+                (let ((cf (rawget state "close")))
+                  (if (rawget state "started") (es-iter-run-guarded state (fn () (cf state))) (cf state))))
+              (es-iter-result ES-UNDEF #t))) 0)
         (es-def-method-nc wrap-iter-proto "next"
           (fn (this args)
             (let ((it (es-slot this ES-WRAP-ITER-KEY "WrapForValidIterator.prototype.next called on incompatible receiver"))

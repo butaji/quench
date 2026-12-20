@@ -15,12 +15,13 @@
 //! qx test262 [opts]                run Test262 in parallel
 //! qx js [--check|--clif|--ast] FILE.js     run JavaScript
 //! qx rss CMD ARGS...               print peak resident set size in KB
+//! qx gen                          src/vm/ops_gen.rs printed from qc/ops by qc/rust-ops.qc
 //! qx lint                         the single-source gate: repeated facts across Rust and QuenchCode
 //! ```
 
 mod dev;
 
-use dev::{cost, diff, js, laws, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, laws, prim, prof, quench, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -49,6 +50,7 @@ fn main() {
         "laws" => laws::command(rest),
         laws::ONE => laws::one(rest),
         "diff" => diff::command(rest),
+        "gen" => generate::command(rest),
         "repl" => repl::command(rest),
         "prof" => prof::command(rest),
         "prim" => prim::command(rest),

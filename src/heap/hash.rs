@@ -53,7 +53,7 @@ impl Hash {
         self.used() == 0
     }
     #[inline]
-    pub fn ents(&self) -> &[Entry] {
+    pub(crate) fn ents(&self) -> &[Entry] {
         if self.0.is_null() {
             return &[];
         }
@@ -70,7 +70,7 @@ impl Hash {
     }
     /// The entry index of `k`, if present.
     #[inline]
-    pub fn find(&self, k: Value) -> Option<usize> {
+    pub(crate) fn find(&self, k: Value) -> Option<usize> {
         if self.is_empty() {
             return None;
         }
@@ -89,11 +89,11 @@ impl Hash {
         }
     }
     #[inline]
-    pub fn get(&self, k: Value) -> Value {
+    pub(crate) fn get(&self, k: Value) -> Value {
         self.find(k).map_or(Value::NIL, |i| self.ents()[i].1)
     }
     /// `self[k] = v`.
-    pub fn set(&mut self, arena: &mut Arena, k: Value, v: Value) {
+    pub(crate) fn set(&mut self, arena: &mut Arena, k: Value, v: Value) {
         if let Some(i) = self.find(k) {
             self.ents_mut()[i].1 = v;
             return;
@@ -136,7 +136,7 @@ impl Hash {
     }
     /// A copy of the part in a block of its own: the same entries at the same places, so
     /// iteration visits them in the same order.
-    pub fn duplicate(&self, arena: &mut Arena) -> Hash {
+    pub(crate) fn duplicate(&self, arena: &mut Arena) -> Hash {
         if self.0.is_null() {
             return Hash::EMPTY;
         }
@@ -150,14 +150,14 @@ impl Hash {
         h
     }
     /// Frees the block.
-    pub fn free(self, arena: &mut Arena) {
+    pub(crate) fn free(self, arena: &mut Arena) {
         if !self.0.is_null() {
             // SAFETY: a live block of this size, which leaves the table with `self`.
             unsafe { arena.free(self.0.cast(), block_size((*self.0).cap as usize)) }
         }
     }
     /// The first live entry at or after index `i`.
-    pub fn next_from(&self, i: usize) -> Option<Entry> {
+    pub(crate) fn next_from(&self, i: usize) -> Option<Entry> {
         self.ents().get(i..)?.iter().copied().find(|e| !e.1.is_nil())
     }
 }

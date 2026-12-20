@@ -9,7 +9,6 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::op::{COUNT, NAMES};
 use super::PROF_TAG;
-use super::frame::fun;
 use super::run::HANDLERS;
 use crate::value::Value;
 
@@ -34,13 +33,23 @@ fn table() -> &'static [(u64, usize)] {
 }
 
 /// Counts the dispatch to the handler `word` (a cell's first word) in the frame at `base`.
-pub fn count(word: u64, base: *mut Value) {
+pub(crate) fn count(word: u64, base: *mut Value) {
+    // SAFETY: dispatch passes a live frame base and handler word from the active VM.
+    unsafe { count_unchecked(word, base) }
+}
+
+/// Counts a dispatch at a raw frame base.
+///
+/// # Safety
+/// `base` must point to the live base slot of a VM frame for the whole call.
+pub unsafe fn count_unchecked(word: u64, base: *mut Value) {
     let t = table();
     if let Ok(i) = t.binary_search_by_key(&word, |&(a, _)| a) {
         let op = t[i].1;
         PAIRS[PREV.swap(op, Relaxed)][op].fetch_add(1, Relaxed);
     }
-    let f = fun(base);
+    // SAFETY: required by this function's contract.
+    let f = unsafe { super::frame::fun_unchecked(base) };
     let mut funs = FUNS.lock().expect("the function counts");
     funs.get_or_insert_default().entry(std::ptr::from_ref(f) as usize).or_insert_with(|| (if f.name.is_empty() { ANONYMOUS.to_string() } else { f.name.clone() }, 0)).1 += 1;
 }

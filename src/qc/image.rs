@@ -19,7 +19,17 @@ const INT: u8 = 2;
 const BLOCK: u8 = 3;
 
 /// The image of `p`, whose quoted data are nodes of `b`.
-pub fn write(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> Vec<u8> {
+pub(crate) fn write(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> Vec<u8> {
+    // SAFETY: in-crate callers serialize prototypes built from this heap and Block store.
+    unsafe { write_unchecked(heap, b, p) }
+}
+
+/// Serializes a raw prototype and its source-data constants into an embedded image.
+///
+/// # Safety
+/// Every heap pointer in `p`'s constants must be live and owned by `heap`; block references must
+/// be valid in `b`.
+pub unsafe fn write_unchecked(heap: &mut dyn Heap, b: &Blocks, p: &Proto) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     proto(&mut Writer { heap, b }, p, &mut out);
     out
@@ -70,7 +80,8 @@ fn constant(w: &mut Writer, k: Value, out: &mut Vec<u8>) {
         out.push(BLOCK);
         return bytes(text.as_bytes(), out);
     }
-    match w.heap.source(k) {
+    // SAFETY: the image writer's caller guarantees prototype constants are live in its heap.
+    match unsafe { w.heap.source(k) } {
         Some(Source::Str(s)) => {
             out.push(STR);
             bytes(&s, out);

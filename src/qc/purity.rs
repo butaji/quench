@@ -9,13 +9,13 @@ use super::mutations::{self, Counts, scan};
 const LIMITS: &[(&str, Counts)] = &[
     ("qc/interp-core.qc", [0, 0, 0, 1, 0, 1]),
     (crate::js::COMPILE_SOURCE, [1, 0, 3, 0, 0, 0]),
-    ("qc/js-interp.qc", [0, 7, 0, 43, 0, 0]),
+    ("qc/js-interp.qc", [0, 7, 0, 37, 0, 0]),
     (crate::js::SCOPE_SOURCE, [4, 0, 12, 0, 0, 0]),
     ("qc/lua-interp.qc", [0, 3, 3, 1, 0, 1]),
-    ("qc/mix-bta.qc", [109, 50, 62, 0, 0, 0]),
+    ("qc/mix-bta.qc", [43, 15, 44, 0, 0, 0]),
     ("qc/mix-fold.qc", [0, 0, 3, 0, 0, 0]),
     ("qc/mix-prelude.qc", [0, 0, 3, 1, 0, 4]),
-    ("qc/mix-resolve.qc", [11, 4, 10, 0, 0, 0]),
+    ("qc/mix-resolve.qc", [2, 0, 3, 0, 0, 0]),
     ("qc/mix-spec.qc", [33, 20, 33, 0, 0, 0]),
     ("qc/qc-interp.qc", [0, 2, 1, 1, 0, 2]),
 ];

@@ -9,8 +9,10 @@ use ql::{Args, Vm};
 
 /// Runs the main chunk `p` with `args`.
 pub fn run(vm: &mut Vm, p: Box<Proto>, args: &[Value]) -> Result<Vec<Value>, Value> {
-    let f = vm.load(p);
-    vm.call(f, args)
+    // SAFETY: test prototypes and argument Values are built from this VM.
+    let f = unsafe { vm.load_unchecked(p) };
+    // SAFETY: `f` and `args` are live values owned by this VM.
+    unsafe { vm.call_unchecked(f, args) }
 }
 
 pub fn ints(vs: &[Value]) -> Vec<i64> {
@@ -18,55 +20,70 @@ pub fn ints(vs: &[Value]) -> Vec<i64> {
 }
 
 pub fn text(vm: &mut Vm, v: Value) -> String {
-    String::from_utf8(vm.print_value(v)).unwrap()
+    // SAFETY: tests pass values returned by this VM.
+    String::from_utf8(unsafe { vm.print_value_unchecked(v) }).unwrap()
 }
 
 /// A native `error(v)`.
 pub fn error(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    Err(vm.arg(a, 0))
+    // SAFETY: `a` is the active native argument window.
+    Err(unsafe { vm.arg_unchecked(a, 0) })
 }
 
 /// A native `next(t, k)`.
 pub fn next(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (t, k) = (vm.arg(a, 0), vm.arg(a, 1));
-    Ok(match vm.next(t, k)? {
-        Some((k, v)) => vm.ret(a, &[k, v]),
-        None => vm.ret(a, &[Value::NIL]),
+    // SAFETY: `a` is the active native argument window.
+    let (t, k) = unsafe { (vm.arg_unchecked(a, 0), vm.arg_unchecked(a, 1)) };
+    // SAFETY: the arguments came from this VM, and the results are returned into the same window.
+    Ok(match unsafe { vm.next_unchecked(t, k) }? {
+        Some((k, v)) => unsafe { vm.ret_unchecked(a, &[k, v]) },
+        None => unsafe { vm.ret_unchecked(a, &[Value::NIL]) },
     })
 }
 
 /// A native returning its arguments (multiple results).
 pub fn echo(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let vs: Vec<Value> = (0..a.n).map(|i| vm.arg(a, i)).collect();
-    Ok(vm.ret(a, &vs))
+    // SAFETY: `a` is the active native argument window.
+    let vs: Vec<Value> = (0..a.len()).map(|i| unsafe { vm.arg_unchecked(a, i) }).collect();
+    // SAFETY: the results came from this VM's active native arguments.
+    Ok(unsafe { vm.ret_unchecked(a, &vs) })
 }
 
 /// A native `pcall(f, ...)` in place.
 pub fn pcall(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    match vm.call_at(a.base, a.n - 1) {
+    // SAFETY: `a` is the active native argument window.
+    match unsafe { vm.call_at_unchecked(a.base(), a.len() - 1) } {
         Ok(n) => {
             let mut vs = vec![Value::TRUE];
-            vs.extend((0..n).map(|i| vm.stack_get(a.base + i)));
-            Ok(vm.ret(a, &vs))
+            vs.extend((0..n).map(|i| unsafe { vm.stack_get_unchecked(a.base() + i) }));
+            // SAFETY: results are the active call's stack values.
+            Ok(unsafe { vm.ret_unchecked(a, &vs) })
         }
-        Err(e) => Ok(vm.ret(a, &[Value::FALSE, e])),
+        // SAFETY: `e` is the error Value returned by this VM.
+        Err(e) => Ok(unsafe { vm.ret_unchecked(a, &[Value::FALSE, e]) }),
     }
 }
 
 /// A native `setmetatable(t, m)`.
 pub fn setmetatable(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let (t, m) = (vm.arg(a, 0), vm.arg(a, 1));
-    vm.set_metatable(t, m);
-    Ok(vm.ret(a, &[t]))
+    // SAFETY: `a` is the active native argument window.
+    let (t, m) = unsafe { (vm.arg_unchecked(a, 0), vm.arg_unchecked(a, 1)) };
+    // SAFETY: `t` and `m` came from the same active VM call.
+    unsafe { vm.set_metatable_unchecked(t, m) };
+    // SAFETY: `t` is a value from this VM's active arguments.
+    Ok(unsafe { vm.ret_unchecked(a, &[t]) })
 }
 
 pub fn vm() -> Vm {
     let mut vm = Vm::new();
-    vm.register_native("error", error);
-    vm.register_native("next", next);
-    vm.register_native("echo", echo);
-    vm.register_native("pcall", pcall);
-    vm.register_native("setmetatable", setmetatable);
+    // SAFETY: each callback only reads and returns values from its invoking VM.
+    unsafe {
+        vm.register_native_unchecked("error", error);
+        vm.register_native_unchecked("next", next);
+        vm.register_native_unchecked("echo", echo);
+        vm.register_native_unchecked("pcall", pcall);
+        vm.register_native_unchecked("setmetatable", setmetatable);
+    }
     vm
 }
 

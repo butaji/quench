@@ -37,4 +37,4 @@ fn from(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 /// The natives by name, registered with the compiler's primitives.
-pub const NATIVES: &[(&str, NativeFn)] = &[(COUNT, count), (GET, get), (FROM, from)];
+pub(crate) const NATIVES: &[(&str, NativeFn)] = &[(COUNT, count), (GET, get), (FROM, from)];

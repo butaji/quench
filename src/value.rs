@@ -47,9 +47,21 @@ pub const NIL_BITS: u64 = boxed(TAG_CONST, 0);
 pub const FALSE_BITS: u64 = boxed(TAG_CONST, 1);
 pub const TRUE_BITS: u64 = boxed(TAG_CONST, 2);
 
+/// A NaN-boxed Quench value. Its raw word and raw arithmetic constructor are private so safe code
+/// cannot forge a heap pointer.
+///
+/// ```compile_fail
+/// use ql::value::Value;
+/// let forged = Value(0);
+/// ```
+///
+/// ```compile_fail
+/// use ql::value::Value;
+/// let forged = Value::computed(f64::from_bits(0xfffb_0000_0000_0001));
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(transparent)]
-pub struct Value(pub u64);
+pub struct Value(pub(crate) u64);
 
 impl Value {
     pub const NIL: Value = Value(NIL_BITS);
@@ -77,12 +89,6 @@ impl Value {
     #[inline(always)]
     pub const fn is_float(self) -> bool {
         self.tag() < TAG_MIN
-    }
-    /// An arithmetic result over float words: its own bits. Every float word is canonical or a
-    /// NaN word, so a NaN the hardware makes from them is a NaN word too (`CANON_NAN`).
-    #[inline(always)]
-    pub const fn computed(f: f64) -> Value {
-        Value(f.to_bits())
     }
     #[inline(always)]
     pub fn float(f: f64) -> Value {
@@ -135,7 +141,7 @@ impl Value {
 
     /// A heap reference: `tag` with the object's address.
     #[inline(always)]
-    pub fn ptr<T>(tag: u64, p: *const T) -> Value {
+    pub(crate) fn ptr<T>(tag: u64, p: *const T) -> Value {
         debug_assert!((p as u64) <= PAYLOAD_MASK);
         Value(boxed(tag, p as u64))
     }

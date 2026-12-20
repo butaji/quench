@@ -25,7 +25,8 @@ fn run_qc(file: &str, args: &[String]) -> Result<Session, String> {
     // Compiled before `arg` is set: a compiler built from disk runs in the program's globals.
     let proto = s.compile_qc(&src, file)?;
     set_arg(&mut s.vm, args);
-    let values = ql::qc::boot::run(&mut s.vm, proto)?;
+    // SAFETY: the prototype was compiled by this session's VM.
+    let values = unsafe { ql::qc::boot::run_unchecked(&mut s.vm, proto) }?;
     if let Some(&v) = values.first().filter(|&&v| v != Value::NIL) {
         let text = s.show(v);
         s.vm.write(text.as_bytes());
