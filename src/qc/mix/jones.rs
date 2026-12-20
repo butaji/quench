@@ -418,6 +418,7 @@ const JS_CLASS: &[(&str, &str)] = &[
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let n=0; function* g(){using x={[Symbol.dispose](){n++;}}; yield n;} let it=g(); let before=it.next().value; it.next(); it.next(); before+':'+n;", "0:1"),
         ("function* g(){let x=7; for(let y of [0]){let x=x; yield x;}} let r=false; try{g().next();} catch(e){r=e instanceof ReferenceError;} r;", "true"),
         ("function* g(){let x=9; for(let i of [1,2]){let x=i; yield x;} yield x;} [...g()].join(',');", "1,2,9"),
         ("function* g(){let x=9; try {const x=yield 1; yield x;} finally {yield x;} } let a=g(); a.next(); a.next(4).value+':'+a.next().value;", "4:9"),
