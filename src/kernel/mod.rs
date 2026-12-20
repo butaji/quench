@@ -8,6 +8,7 @@ mod machine;
 mod ops;
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::block::{Atom, Blocks, Ref};
@@ -16,6 +17,10 @@ use machine::Frame;
 use ops::OpFn;
 
 pub type Name = Rc<str>;
+
+thread_local! {
+    static SYMS: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
+}
 
 /// A KQ value. Booleans are the symbols `#t` and `#f`; only the int 0 and `#f` are false.
 #[derive(Clone)]
@@ -108,8 +113,17 @@ pub fn show(v: &Value) -> String {
     }
 }
 
-fn sym(s: &str) -> Name {
-    Rc::from(s)
+/// The interned symbol `s`: equal symbols share one `Rc`, so symbol equality is pointer equality.
+fn intern(s: &str) -> Name {
+    SYMS.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(n) = t.get(s) {
+            return n.clone();
+        }
+        let n: Name = Rc::from(s);
+        t.insert(n.clone());
+        n
+    })
 }
 
 fn lit(v: Value) -> Rc<Term> {
@@ -121,9 +135,9 @@ fn compile(b: &Blocks, r: Ref) -> Result<Rc<Term>, String> {
     match b.atom(r) {
         Atom::Int(i) => Ok(lit(Value::Int(i))),
         Atom::Float(f) => Ok(lit(Value::Float(f))),
-        Atom::Bool(t) => Ok(lit(Value::Sym(sym(if t { "#t" } else { "#f" })))),
+        Atom::Bool(t) => Ok(lit(Value::Sym(intern(if t { "#t" } else { "#f" })))),
         Atom::Nil => Ok(lit(Value::Nil)),
-        Atom::Sym(_) => Ok(Rc::new(Term::Var(sym(b.sym(r).unwrap_or_default())))),
+        Atom::Sym(_) => Ok(Rc::new(Term::Var(intern(b.sym(r).unwrap_or_default())))),
         Atom::Str(_) => Err("KQ has no string literals".into()),
         Atom::Node(_) => node(b, b.list(r).unwrap_or_default()),
     }
@@ -140,12 +154,12 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
     let malformed = |form: &str| format!("malformed {form}");
     match (b.sym(head), args) {
         (Some("fn"), &[params, body]) => {
-            let names = b.list(params).unwrap_or_default().iter().map(|&p| Ok(sym(b.sym(p).ok_or("parameter is not a symbol")?))).collect::<Result<Vec<_>, String>>()?;
+            let names = b.list(params).unwrap_or_default().iter().map(|&p| Ok(intern(b.sym(p).ok_or("parameter is not a symbol")?))).collect::<Result<Vec<_>, String>>()?;
             Ok(Rc::new(Term::Fn(names.into(), compile(b, body)?)))
         }
         (Some("let"), &[binds, body]) => {
             let pairs = b.list(binds).unwrap_or_default().iter().map(|&p| match b.list(p) {
-                Some(&[x, e]) => Ok((sym(b.sym(x).ok_or("binding is not a symbol")?), e)),
+                Some(&[x, e]) => Ok((intern(b.sym(x).ok_or("binding is not a symbol")?), e)),
                 _ => Err(malformed("let binding")),
             }).collect::<Result<Vec<_>, String>>()?;
             let names: Vec<Name> = pairs.iter().map(|(n, _)| n.clone()).collect();
@@ -155,7 +169,7 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
         (Some("if"), &[c, t, e]) => Ok(Rc::new(Term::If(compile(b, c)?, compile(b, t)?, compile(b, e)?))),
         (Some("quote"), &[d]) => Ok(lit(datum(b, d)?)),
         (Some("reset"), &[body]) => Ok(Rc::new(Term::Reset(compile(b, body)?))),
-        (Some("shift"), &[k, body]) => Ok(Rc::new(Term::Shift(sym(b.sym(k).ok_or_else(|| malformed("shift"))?), compile(b, body)?))),
+        (Some("shift"), &[k, body]) => Ok(Rc::new(Term::Shift(intern(b.sym(k).ok_or_else(|| malformed("shift"))?), compile(b, body)?))),
         (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
         (Some(name), _) if name.starts_with('%') => {
             let (_, arity, f) = ops::find(name).ok_or_else(|| format!("unknown op {name}"))?;
@@ -173,9 +187,9 @@ fn datum(b: &Blocks, r: Ref) -> Result<Value, String> {
     match b.atom(r) {
         Atom::Int(i) => Ok(Value::Int(i)),
         Atom::Float(f) => Ok(Value::Float(f)),
-        Atom::Bool(t) => Ok(Value::Sym(sym(if t { "#t" } else { "#f" }))),
+        Atom::Bool(t) => Ok(Value::Sym(intern(if t { "#t" } else { "#f" }))),
         Atom::Nil => Ok(Value::Nil),
-        Atom::Sym(_) => Ok(Value::Sym(sym(b.sym(r).unwrap_or_default()))),
+        Atom::Sym(_) => Ok(Value::Sym(intern(b.sym(r).unwrap_or_default()))),
         Atom::Str(_) => Err("KQ has no string literals".into()),
         Atom::Node(_) => b.list(r).unwrap_or_default().iter().rev().try_fold(Value::Nil, |tail, &x| Ok(Value::Pair(Rc::new((datum(b, x)?, tail))))),
     }
