@@ -3476,7 +3476,7 @@
           (let ((evb (if eval-strict nil (ji-evars-object eenv)))
                 (global (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))))
             (if evb (ji-evars-set-all pvars evb))
-            (if global (ji-eval-check-global-ext pvars stmts 1))
+            (if global (ji-check-global-decls pvars stmts))
             (with-return (fn (ret)
               (ji-last-reset)
               (cond (eval-strict

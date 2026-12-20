@@ -437,7 +437,7 @@ fn parse_meta(src: &str) -> Meta {
     let mut m = Meta::default();
     let Some(yaml) = src.find("/*---").and_then(|i| src[i + 5..].split_once("---*/").map(|(y, _)| y)) else { return m; };
     let mut section = "";
-    for raw_line in yaml.lines() {
+    for raw_line in yaml.split(['\n', '\r']) {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
         if !raw_line.starts_with(char::is_whitespace) {

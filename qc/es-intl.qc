@@ -1288,9 +1288,9 @@
            (let ((tm (rawget raw-val "[[TM]]")) (ds (rawget dtf "[[DateStyle]]"))
                  (ts (rawget dtf "[[TimeStyle]]")))
              (when (= tm "ZDT") (es-throw-type-error "Temporal.ZonedDateTime is not supported"))
-             (when (and (not (es-undef? ts)) (or (= tm "PD") (= tm "PMD") (= tm "PYM")))
+             (when (and (not (es-undef? ts)) (es-undef? ds) (or (= tm "PD") (= tm "PMD") (= tm "PYM")))
                (es-throw-type-error "timeStyle is not supported for this Temporal type"))
-             (when (and (not (es-undef? ds)) (= tm "PT"))
+             (when (and (not (es-undef? ds)) (es-undef? ts) (= tm "PT"))
                (es-throw-type-error "dateStyle is not supported for Temporal.PlainTime"))
              (if (and (= tm "INST") (not (es-nil? (rawget raw-val "[[NS]]"))))
                  (let ((f (intl-dtf-from-epoch (+ (ES-MATH-FLOOR (/ (rawget raw-val "[[NS]]") 1000000)) off))))
@@ -2086,7 +2086,7 @@
                                    (if (intl-sup-has? "calendar" cc) cc
                                        (let ((uc (if (es-nil? u-ca) "gregory" u-ca)))
                                          (if (intl-sup-has? "calendar" uc) uc "gregory"))))))
-                      (eff-ns (if (intl-sup-ns? ns) ns
+                      (eff-ns (if (if (= ns u-nu) (intl-sup-ns? ns) (intl-sup-has? "numberingSystem" ns)) ns
                                   (let ((un (if (es-nil? u-nu) "latn" u-nu)))
                                     (if (intl-sup-ns? un) un "latn")))))
                   (intl-set-brand! o dtf-proto "Intl.DateTimeFormat"
