@@ -1134,6 +1134,8 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let inner;function* g(){yield (inner=function*(){if(true)yield 2;},yield 1);yield* inner();}let i=g();[i.next().value,i.next(3).value,i.next().value].join(':');", "1:3:2"),
+        ("function* g(){try{return [yield 1,(()=>{throw 7})()];}catch(e){return [e,yield 2];}}let i=g();i.next();let v=i.next(8).value;v+':'+i.next(9).value.join(':');", "2:7:9"),
         ("function* g(x){try{throw x;}catch(e){yield x+e;}finally{yield x;}}[...g(3)].join(':');", "6:3"),
         ("function* g(x){try{throw x;}catch(e){yield x+e;}}[...g(3)].join(':');", "6"),
         ("function* g(x){let k=()=>x;let y=(yield 1)+x;return k()+y;}let a=g(3);a.next();a.next(2).value;", "8"),
