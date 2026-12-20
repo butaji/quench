@@ -1584,6 +1584,27 @@
 
 ; ---- functions, new, instanceof ----
 
+; Only mapped arguments expose their function through callee.
+(define (es-copy-args-elems o args i n)
+  (if (< i n)
+      (do (js-tick)
+          (es-def-data-desc o (es-to-str i) (es-arg args i) #t #t #t)
+          (es-copy-args-elems o args (+ i 1) n))))
+
+(define (es-arguments-object args callee)
+  (let ((n (es-arg-len args))
+        (o (es-obj-new)))
+    (es-copy-args-elems o args 0 n)
+    (es-def-data-desc o "length" n #t #f #t)
+    (es-def-data-desc o (es-well-known-sym "iterator")
+      (es-obj-get (rawget ES-R "Array.prototype") (es-well-known-sym "iterator")) #t #f #t)
+    (es-def-data-desc o (es-well-known-sym "toStringTag") "Arguments" #t #f #t)
+    (if callee
+        (es-def-non-enum o "callee" callee)
+        (let ((tte (rawget ES-R "%ThrowTypeError%")))
+          (es-def-desc o "callee" tte tte #f #f)))
+    o))
+
 (define (es-def-fn-meta f name length)
   (es-def-data-desc f "length" (if (es-num? length) length 0) #f #f #t)
   (es-def-data-desc f "name" (if (es-str? name) name "") #f #f #t)
@@ -1977,31 +1998,46 @@
 
 (define (es-global) (rawget ES-R "global"))
 
-(define (es-global-lex-set name val is-const)
+; A realm's declarative record is shared by scripts and indirect eval.
+; The sentinel is distinct from every guest value, including undefined.
+(define ES-LEX-TDZ (table))
+
+(define (es-global-lex-declare name is-const)
+  (rawset (rawget ES-R "lex") name ES-LEX-TDZ)
+  (if is-const (rawset (rawget ES-R "lex-const") name #t)))
+
+(define (es-global-lex-init name val)
+  (rawset (rawget ES-R "lex") name val)
+  val)
+
+(define (es-global-lex-value name)
   (let ((lex (rawget ES-R "lex")))
-    (if lex (rawset lex name val))
-    (if (and is-const (rawget ES-R "lex-const"))
-        (rawset (rawget ES-R "lex-const") name #t))
-    val))
+    (let ((v (if lex (rawget lex name) nil)))
+      (if (rawequal v ES-LEX-TDZ)
+          (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
+          v))))
 
 (define (es-global-lex-assign name val)
-  (let ((lex (rawget ES-R "lex")))
-    (if (and lex (not (es-nil? (rawget lex name))))
-        (if (rawget (rawget ES-R "lex-const") name)
-            (es-throw-type-error "Assignment to constant variable.")
-            (do (rawset lex name val) #t))
-        #f)))
+  (if (es-nil? (es-global-lex-value name)) #f
+      (if (rawget (rawget ES-R "lex-const") name)
+          (es-throw-type-error "Assignment to constant variable.")
+          (do (es-global-lex-init name val) #t))))
 
-(define (es-global-get name)
-  (let ((lex (rawget ES-R "lex")))
-    (let ((lv (if lex (rawget lex name) nil)))
-      (if (not (es-nil? lv))
-          lv
-          (let ((g (rawget ES-R "global")))
-            (if (es-has-own g name)
-                (es-obj-get g name)
-                (es-throw-ref-error (.. name " is not defined"))))))))
+; Both identifier reads and typeof search the global object's prototype
+; chain. Only a missing name is tolerated by typeof. TDZ and getter
+; exceptions must propagate from the same lookup.
+(define (es-global-read name allow-missing)
+  (let ((lv (es-global-lex-value name)))
+    (if (not (es-nil? lv)) lv
+        (let ((g (es-global)))
+          (cond ((es-in name g) (es-obj-get g name))
+                (allow-missing ES-UNDEF)
+                (else (es-throw-ref-error (.. name " is not defined"))))))))
 
+(define (es-global-get name) (es-global-read name #f))
+(define (es-typeof-global name) (es-typeof (es-global-read name #t)))
+
+; Declaration checks only consider the realm's own bindings.
 (define (es-global-has name)
   (let ((lex (rawget ES-R "lex")))
     (or (and lex (not (es-nil? (rawget lex name))))
@@ -2032,16 +2068,6 @@
     (rawset p "[[PromiseState]]" "rejected")
     (rawset p "[[PromiseResult]]" err)
     p))
-
-(define (es-typeof-global name)
-  (let ((lex (rawget ES-R "lex")))
-    (let ((lv (if lex (rawget lex name) nil)))
-      (if (not (es-nil? lv))
-          (es-typeof lv)
-          (let ((g (rawget ES-R "global")))
-            (if (es-has-own g name)
-                (es-typeof (es-obj-get g name))
-                "undefined"))))))
 
 ; ---- operator dispatch ----
 
@@ -2157,6 +2183,9 @@
 ; ---- realm initialization ----
 
 (define (es-realm-reset)
+  ; Give the initial realm the same stable identity as a created realm.
+  ; A callback into it must see its own lexical bindings.
+  (when (es-nil? (rawget ES-R "in-create-realm")) (rawset ES-R "cur-realm" (table)))
   (let ((rp (fn (k) (let ((t (table))) (rawset ES-R k t) t))))
     (let ((obj-proto (rp "Object.prototype")) (fn-proto (rp "Function.prototype"))
           (arr-proto (rp "Array.prototype")) (str-proto (rp "String.prototype"))
@@ -2164,6 +2193,9 @@
           (sym-proto (rp "Symbol.prototype")) (err-proto (rp "Error.prototype"))
           (global (rp "global")))
       (rp "lex") (rp "lex-const")
+      ; Lazy prototypes contain methods bound to the previous realm.
+      (rawset ES-R "Generator.prototype" nil) (rawset ES-R "AsyncGenerator.prototype" nil)
+      (rawset ES-R "AsyncIterator.prototype" nil)
       (rawset ES-R "ArrayIterator.prototype" nil) (rawset ES-R "StringIterator.prototype" nil)
       (when (es-nil? (rawget ES-R "in-create-realm")) (rawset ES-R "sym-reg" nil))
       (rawset obj-proto ES-TAG-KEY ES-KIND-OBJ) (rawset obj-proto ES-PROTO-KEY ES-NULL)
@@ -2362,15 +2394,15 @@
               (rawset bf ES-PROTO-KEY (es-get-proto this))
               (rawset bf ES-IS-CTOR (not (and (es-tbl? this) (rawequal (rawget this ES-IS-CTOR) #f))))
               bf)))) 1)
-    (let ((throw-poison (let ((existing (rawget ES-R "%ThrowTypeError%")))
-                          (if (not (es-nil? existing)) existing
-                              (let ((nf (es-fn-wrap-native
-                                          (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")) "" 0)))
-                                (es-define-prop nf "length" (record "value" 0 "writable" #f "enumerable" #f "configurable" #f))
-                                (es-define-prop nf "name" (record "value" "" "writable" #f "enumerable" #f "configurable" #f))
-                                (rawset nf ES-EXT-KEY #f)
-                                (rawset ES-R "%ThrowTypeError%" nf)
-                                nf)))))
+    ; Each realm owns one %ThrowTypeError% shared by Function.prototype
+    ; and unmapped arguments. A reset replaces the function and its realm.
+    (let ((throw-poison (es-fn-wrap-native
+                          (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"))
+                          "" 0)))
+      (es-define-prop throw-poison "length" (record "value" 0 "writable" #f "enumerable" #f "configurable" #f))
+      (es-define-prop throw-poison "name" (record "value" "" "writable" #f "enumerable" #f "configurable" #f))
+      (rawset throw-poison ES-EXT-KEY #f)
+      (rawset ES-R "%ThrowTypeError%" throw-poison)
       (es-define-prop fn-proto "caller" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t))
       (es-define-prop fn-proto "arguments" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t)))
     (es-def-method fn-proto "toString"
@@ -4511,33 +4543,37 @@
   (or (= k "sym-reg") (= k "sym-seq") (= k "wks")
       (= k "done-called") (= k "done-err")
       (= k "args-sync") (= k "drain-jobs") (= k "enqueue-job")
-      (= k "call-stack") (= k "call-depth") (= k "eval-indirect")
+      (= k "call-stack") (= k "eval-indirect")
       (= k "in-create-realm") (= k "cur-realm")
       (and (es-str? k) (= (ES-STR-SUB k 1 8) "install-"))))
 
-(define (es-realm-collect-keys k out)
+(define (es-realm-collect-keys src k out)
   (js-tick)
-  (let-values ((nk nv) (ES-NEXT ES-R k))
+  (let-values ((nk nv) (ES-NEXT src k))
     (if (es-nil? nk)
         out
         (do (if (not (es-realm-shared-key? nk)) (es-arr-push out nk))
-            (es-realm-collect-keys nk out)))))
+            (es-realm-collect-keys src nk out)))))
 
-(define (es-realm-snap-into snap)
-  (let ((ks (es-realm-collect-keys nil (es-arr-new))))
+; Replacing state must also forget deleted keys. Keep the identity captured
+; by functions stable in both directions of a realm switch.
+(define (es-realm-copy dst src)
+  (let ((ks (es-realm-collect-keys dst nil (es-arr-new))))
     (let loop ((i 0) (n (es-arr-len ks)))
-      (js-tick) (if (>= i n) snap (let ((k (es-arg ks i))) (rawset snap k (rawget ES-R k)) (loop (+ i 1) n))))))
-(define (es-realm-snap) (es-realm-snap-into (table)))
-(define (es-realm-load snap)
-  (let ((ks (es-realm-collect-keys nil (es-arr-new))))
-    (let loop ((i 0) (n (es-arr-len ks)))
-      (js-tick) (when (< i n) (rawset ES-R (es-arg ks i) nil) (loop (+ i 1) n))))
+      (js-tick) (when (< i n) (rawset dst (es-arg ks i) nil) (loop (+ i 1) n))))
   (let loop ((k nil))
-    (js-tick) (let-values ((nk nv) (ES-NEXT snap k)) (unless (es-nil? nk) (rawset ES-R nk nv) (loop nk)))))
+    (js-tick)
+    (let-values ((nk nv) (ES-NEXT src k))
+      (if (es-nil? nk) dst
+          (do (unless (es-realm-shared-key? nk) (rawset dst nk nv))
+              (loop nk))))))
+(define (es-realm-snap) (es-realm-copy (rawget ES-R "cur-realm") ES-R))
+(define (es-realm-load snap) (es-realm-copy ES-R snap))
 (define (es-realm-with snap thunk)
   (let ((prev (es-realm-snap)) (prev-cur (rawget ES-R "cur-realm")))
     (es-realm-load snap) (rawset ES-R "cur-realm" snap)
     (let-values ((ok res) (pcall thunk))
+      (es-realm-snap)
       (es-realm-load prev) (rawset ES-R "cur-realm" prev-cur) (if ok res (fail res)))))
 
 (define (es-create-realm h)
@@ -4549,7 +4585,7 @@
     (rawset ES-R "cur-realm" cs)
     (let-values ((ok res) (pcall (fn () (es-realm-reset))))
       (rawset ES-R "in-create-realm" nil)
-      (if ok (es-realm-snap-into cs))
+      (if ok (es-realm-copy cs ES-R))
       (es-realm-load prev)
       (rawset ES-R "cur-realm" prev-cur)
       (if (not ok) (fail res))

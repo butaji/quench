@@ -430,13 +430,25 @@
         (let ((k (numeric-kind c st))) (if k (put! (get st "facts") v k))))
     v))
 
+; Keep the initializer in its original binding so its effects run once.
+; After it returns, an immutable local can stand for a literal result of
+; its final expression. Never duplicate an allocation or a quoted object.
+(define (binding-value v c assigned)
+  (cond (assigned v)
+        ((and (constant? c) (liftable? (const-value c))) c)
+        ((and (= (kind c) "table")
+              (or (and (= (get c 1) "do") (> (len c) 1))
+                  (and (= (get c 1) "let") (> (len c) 2))))
+         (binding-value v (get c (len c)) #f))
+        (else v)))
+
 ; ("LETD" slot init body assigned): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
     (if (and (not (get e 5)) (atom? c st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh-binding st (get e 5) c)))
-          (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
+          (let ((body (sx (get e 4) (assoc env (get e 2) (binding-value v c (get e 5))) st)))
             (if (and (constant? body) (discardable? c)) body
                 (code2 "let" (code0 (code v c)) body)))))))
 
@@ -542,7 +554,7 @@
               (put! env2 slot c)
               (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))
-                (put! env2 slot v))))
+                (put! env2 slot (binding-value v c (get (get f F-ASSIGNED) i))))))
         (put! env2 slot (sv a env st)))))
 
 ; ("MEMO" f args...): a call of f specialized to its static arguments, the program point

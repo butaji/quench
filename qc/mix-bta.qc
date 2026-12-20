@@ -22,6 +22,8 @@
 ; Function name -> representative of its strongly connected component.
 (define COMPONENTS nil)
 
+(define (set-dlv! fi slot dl) (put! (get fi "dlv") slot dl))
+
 (define (dyn? fi slot) (if (get (get fi "bt") slot) #t #f))
 
 ; The cause graph: REASON["variant/slot"] = (kind, the key of the slot it comes from or nil, the root
@@ -35,7 +37,7 @@
   (if (and d (not (dyn? fi slot)))
       (do (put! (get fi "bt") slot #t)
           (put! REASON (.. (get fi "name") "/" slot) (cause kind t src))
-          (set! CHANGED #t))))
+          (touch-rec fi))))
 
 ; A reason: a dynamic variable or call argument is an edge to its slot; any other dynamic term is
 ; followed to its dynamic child, and a term with none (an intrinsic one, a static generalized arg)
@@ -87,7 +89,7 @@
       (put! (get fi "initializers") slot (get e 3))
       (if (bounded-arg? (get e 3) fi) (mark (get fi "bounded") slot))
       (raise fi slot i "bound" (get e 3) fi)
-      (put! (get fi "dlv") slot dl)
+      (set-dlv! fi slot dl)
       (let ((b (an (get e 4) fi dl)))
         (or i b (dyn? fi slot))))))
 
@@ -144,7 +146,7 @@
 ; The parameter list is static; the slot of the cells static, set at the body's level.
 (define (an-fnc e fi dl)
   (an-params e fi dl)
-  (put! (get fi "dlv") (get e 2) (+ dl 1))
+  (set-dlv! fi (get e 2) (+ dl 1))
   (an (get e 5) fi (+ dl 1))
   #t)
 
@@ -153,7 +155,7 @@
 (define (an-letvc e fi dl)
   (an-params e fi dl)
   (an (get e 4) fi dl)
-  (put! (get fi "dlv") (get e 2) dl)
+  (set-dlv! fi (get e 2) dl)
   (an (get e 5) fi dl)
   #t)
 
@@ -162,7 +164,7 @@
   (an (get e 4) fi dl)
   (an (get e 5) fi dl)
   (an (get e 6) fi dl)
-  (put! (get fi "dlv") (get e 2) (+ dl 1))
+  (set-dlv! fi (get e 2) (+ dl 1))
   (an (get e 7) fi (+ dl 1))
   #t)
 
@@ -170,7 +172,7 @@
   (an (get e 5) fi dl)
   (an (get e 6) fi dl)
   (an (get e 3) fi dl)
-  (put! (get fi "dlv") (get e 2) dl)
+  (set-dlv! fi (get e 2) dl)
   (an (get e 4) fi dl))
 
 (define (any-dyn-param g)
@@ -200,12 +202,12 @@
 
 ; Store each generalized pattern once, in discovery order. The mask and
 ; original division remain independent even when several patterns match.
-(define (record-generalization gens times mask)
+(define (record-generalization base gens times mask)
   (let ((raised (apply-mask times mask 1 (list))))
     (let ((key (pattern raised)))
       (let ((id (.. key "/" (pattern mask))))
         (if (not (get gens id))
-            (do (mark gens id) (push gens (list mask key)))))
+            (do (mark gens id) (touch-name base) (push gens (list mask key)))))
       raised)))
 
 ; A call with the same division after generalization must join the same
@@ -216,10 +218,10 @@
         (let ((raised (apply-mask times (get rule 1) 1 (list))))
           (generalized-times gens (+ i 1) (if (= (pattern raised) (get rule 2)) raised times))))))
 
-(define (note-dynamic-args times some i)
+(define (note-dynamic-args base times some i)
   (if (<= i (len times))
-      (do (if (get times i) (mark some i))
-          (note-dynamic-args times some (+ i 1)))))
+      (do (if (and (get times i) (not (get some i))) (do (mark some i) (touch-name base)))
+          (note-dynamic-args base times some (+ i 1)))))
 
 (define (force-written-args e fi g i)
   (if (<= i (len e))
@@ -236,17 +238,17 @@
           (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
           (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
           (gens (get GEN base))
-          (initial (if recur (record-generalization gens times (unbounded-mask e fi 3 (list))) times))
+          (initial (if recur (record-generalization base gens times (unbounded-mask e fi 3 (list))) times))
           (bts (if descends times (generalized-times gens 1 initial))))
-      (note-dynamic-args bts (get SOME-DYN base) 1)
+      (note-dynamic-args base bts (get SOME-DYN base) 1)
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
-        (put! SITE e g)
+        (register-call e fi g)
         (force-written-args e fi g 3)
         ; A dynamic sibling can justify sharing a loop, but must not
         ; override this site's known structural descent.
         (let ((memo (or recur (and (not descends) (shared-helper? g)))))
           (put! MEMO e memo)
-          (if memo (do (mark g "memoized") (generalize e fi g)))
+          (if memo (do (mark-callee g "memoized") (generalize e fi g)))
           (or memo (get g "res") (any-dyn-param g)))))))
 
 ; Whether a call to STRUCTURAL g0 walks static structure: every parameter it descends (passes parts
@@ -359,8 +361,7 @@
         (record-arguments key bts e fi 1)
         (put! VARIANTS key g)
         (put! FNS key g)
-        (push LIVE key)
-        (set! CHANGED #t)
+        (go-live! g key)
         g)))
 
 (define (record-arguments key bts e fi i)
@@ -446,7 +447,7 @@
   (an (get e 4) fi dl)
   (an (get e 5) fi dl)
   (raise fi (get e 2) #t "loop" e fi)
-  (put! (get fi "dlv") (get e 2) (+ dl 1))
+  (set-dlv! fi (get e 2) (+ dl 1))
   (an (get e 6) fi (+ dl 1))
   #t)
 
@@ -458,7 +459,7 @@
   (if (<= i (len (get e 2)))
       (let ((slot (get (get e 2) i)))
         (raise fi slot #t reason e fi)
-        (put! (get fi "dlv") slot dl)
+        (set-dlv! fi slot dl)
         (bind-dynamic-slots e fi dl reason (+ i 1)))))
 
 (define (an-forin e fi dl)
@@ -522,7 +523,7 @@
 
 (define (mark-holder fi slot k)
   (if (not (get (holders fi k) slot))
-      (do (put! (holders fi k) slot #t) (set! CHANGED #t))))
+      (do (put! (holders fi k) slot #t) (touch-rec fi))))
 
 ; A constructor carries its operands. A lookup can carry any cell or escape
 ; from its container unless its exact field is known.
@@ -586,7 +587,7 @@
           ((= t "do") (lifted-kind (get e (len e)) fi k))
           ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k))
           ((= t "at") (lifted-kind (get e 3) fi k))
-          ((and (= t "call") (get SITE e)) (mark (get SITE e) "res-boxed")))))
+          ((and (= t "call") (get SITE e)) (mark-callee (get SITE e) "res-boxed")))))
 
 (define (box-from e i fi k)
   (if (<= i (len e))
@@ -977,11 +978,62 @@
 
 (define (bt-violations-text) BT-VIOLATIONS)
 
+; The fixpoint is a worklist over the live functions. A walk reads the state of its own function, of
+; the variants its call terms go to (SITE), and the GEN and SOME-DYN tables of the names it calls. So a
+; change to a function's state dirties the function and the callers that reach it (its "callers");
+; a change to a name's GEN or SOME-DYN dirties every variant of the name. A walk of a clean function
+; would change nothing, so the passes walk only dirty functions, in LIVE order: the same transitions
+; in the same order as the full round-robin sweep.
+(define DIRTY-A (table))
+(define DIRTY-B (table))
+; Base name -> its variants (LIVE).
+(define VARS nil)
+
+(define (dirty-key! key)
+  (do (put! DIRTY-A key #t) (put! DIRTY-B key #t)))
+
+; A variant's callers: the functions whose call terms go to it (recorded when they go).
+(define (touch-rec g)
+  (do (dirty-key! (get g "name")) (visit-queue (get g "callers") 1 (fn (c) (dirty-key! (get c "name"))))))
+
+(define (touch-name n) (visit-queue (or (get VARS n) (list)) 1 touch-rec))
+
+; A call term now goes to g: its walker is g's caller.
+(define (register-call e fi g)
+  (let ((old (get SITE e)))
+    (if (or (not old) (not (= (get old "name") (get g "name"))))
+        (do (put! SITE e g) (push (get g "callers") fi)))))
+
+; A mark on a callee's table, or a call's res-boxed: the callee's state changed.
+(define (mark-callee g k)
+  (if (not (get g k))
+      (do (put! g k #t) (touch-rec g))))
+
+(define (go-live! g key)
+  (do (put! g "callers" (list))
+      (push LIVE key)
+      (put! VARS (get g "base") (conj (or (get VARS (get g "base")) (list)) g))
+      (dirty-key! key)))
+
+; One pass: the dirty functions of `keys` in order. A walk that changed its own state touches it.
+(define (pass keys dirty visit i)
+  (if (<= i (len keys))
+      (let ((key (get keys i)))
+        (if (get dirty key)
+            (do (put! dirty key #f)
+                (set! CHANGED #f)
+                (visit (get FNS key))
+                (if CHANGED (touch-rec (get FNS key)))))
+        (pass keys dirty visit (+ i 1)))))
+
+(define (dirty-left? keys i)
+  (and (<= i (len keys))
+       (or (get DIRTY-A (get keys i)) (get DIRTY-B (get keys i)) (dirty-left? keys (+ i 1)))))
+
 (define (analyze-round)
-  (set! CHANGED #f)
-  (each-fn LIVE an-fn-body)
-  (each-fn LIVE fn-cell-flow)
-  (if CHANGED (analyze-round)))
+  (pass LIVE DIRTY-A an-fn-body 1)
+  (pass LIVE DIRTY-B fn-cell-flow 1)
+  (if (dirty-left? LIVE 1) (analyze-round)))
 
 ; The two-level program of `prog` for entry function `entry` with `division` (a list: #t for
 ; each dynamic parameter): (entry record, memoized records).
@@ -995,12 +1047,14 @@
   (set! REASON (table))
   (set! VARIANTS (table))
   (set! SITE (table))
+  (set! VARS (table))
   (let ((names (reachable entry)) (fi (get FNS entry)))
     (set! GEN (table))
     (set! SOME-DYN (table))
     (each-fn names prepare-function)
     (walked-params names)
-    (set! LIVE (list entry))
+    (set! LIVE (list))
+    (go-live! fi entry)
     (apply-division fi division 1)
     (put! VARIANTS (.. entry "@" (pattern division)) fi)
     (analyze-round)

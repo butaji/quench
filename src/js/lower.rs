@@ -10,6 +10,14 @@ use oxc_ast::ast::{
 
 use crate::block::{Blocks, Ref};
 
+/// The key slot of Member and MemberDef distinguishes syntax even when
+/// the public string and the private name have identical spelling.
+pub(super) enum KeyKind {
+    Literal = 0,
+    Computed = 1,
+    Private = 2,
+}
+
 pub(super) struct Lower<'a> {
     pub(super) b: &'a mut Blocks,
 }
@@ -77,8 +85,8 @@ impl Lower<'_> {
         Ok(self.node(tag, &[name, params, body, is_gen, is_async]))
     }
 
-    pub(super) fn member(&mut self, obj: Ref, prop: Ref, computed: bool, optional: bool) -> Ref {
-        let comp = self.flag(computed);
+    pub(super) fn member(&mut self, obj: Ref, prop: Ref, kind: KeyKind, optional: bool) -> Ref {
+        let comp = self.b.int(kind as i64);
         if optional {
             let opt = self.b.int(1);
             self.node("Member", &[obj, prop, comp, opt])
@@ -384,9 +392,9 @@ impl Lower<'_> {
             BindingPattern::ObjectPattern(obj) => {
                 let mut props = Vec::with_capacity(obj.properties.len());
                 for p in &obj.properties {
-                    let (key, computed) = self.prop_key(&p.key, p.computed)?;
+                    let (key, kind) = self.prop_key(&p.key, p.computed)?;
                     let val = self.binding_pat(&p.value)?;
-                    let comp = self.flag(computed);
+                    let comp = self.b.int(kind as i64);
                     props.push(self.node("PropPat", &[key, val, comp]));
                 }
                 let rest = match &obj.rest {
@@ -423,10 +431,11 @@ impl Lower<'_> {
         let super_ref = self.opt_expr(super_class)?;
         let mut ctor = Ref::NIL;
         let mut members = Vec::new();
+        let mut backing_slots = Vec::new();
         for el in elements {
             match el {
                 ClassElement::MethodDefinition(m) => {
-                    let (key, computed) = self.prop_key(&m.key, m.computed)?;
+                    let (key, key_kind) = self.prop_key(&m.key, m.computed)?;
                     let fn_node = self.fn_node("FuncExpr", &m.value, false)?;
                     let kind = match m.kind {
                         MethodDefinitionKind::Constructor => {
@@ -439,15 +448,15 @@ impl Lower<'_> {
                     };
                     let kr = self.tag(kind);
                     let st = self.flag(m.r#static);
-                    let cp = self.flag(computed);
+                    let cp = self.b.int(key_kind as i64);
                     members.push(self.node("MemberDef", &[kr, key, fn_node, st, cp]));
                 }
                 ClassElement::PropertyDefinition(p) => {
-                    let (key, computed) = self.prop_key(&p.key, p.computed)?;
+                    let (key, kind) = self.prop_key(&p.key, p.computed)?;
                     let val = self.opt_expr(p.value.as_ref())?;
                     let kr = self.tag("field");
                     let st = self.flag(p.r#static);
-                    let cp = self.flag(computed);
+                    let cp = self.b.int(kind as i64);
                     members.push(self.node("MemberDef", &[kr, key, val, st, cp]));
                 }
                 ClassElement::StaticBlock(sb) => {
@@ -458,16 +467,19 @@ impl Lower<'_> {
                     members.push(self.node("MemberDef", &[kr, Ref::NIL, body, one, zero]));
                 }
                 ClassElement::AccessorProperty(ap) => {
-                    let (key, computed) = self.prop_key(&ap.key, ap.computed)?;
+                    let (key, kind) = self.prop_key(&ap.key, ap.computed)?;
                     let val = self.opt_expr(ap.value.as_ref())?;
-                    let slot = self.priv_tag(&format!("__acc_{}", members.len()));
+                    // Backing storage has no source identifier, even for direct eval.
+                    let slot = self.tag(&format!("%accessor:{}", members.len()));
+                    backing_slots.push(slot);
                     let st = self.flag(ap.r#static);
-                    let cp = self.flag(computed);
+                    let cp = self.b.int(kind as i64);
                     let z = self.b.int(0);
                     let fkr = self.tag("field");
-                    members.push(self.node("MemberDef", &[fkr, slot, val, st, z]));
+                    let private = self.b.int(KeyKind::Private as i64);
+                    members.push(self.node("MemberDef", &[fkr, slot, val, st, private]));
                     let this_r = self.node("This", &[]);
-                    let get_mem = self.member(this_r, slot, false, false);
+                    let get_mem = self.member(this_r, slot, KeyKind::Private, false);
                     let ret_stmt = self.node("Return", &[get_mem]);
                     let get_body = self.list(vec![ret_stmt]);
                     let empty_p = self.list(Vec::new());
@@ -477,7 +489,7 @@ impl Lower<'_> {
                     let pn = self.tag("value");
                     let set_p = self.list(vec![pn]);
                     let this_s = self.node("This", &[]);
-                    let set_mem = self.member(this_s, slot, false, false);
+                    let set_mem = self.member(this_s, slot, KeyKind::Private, false);
                     let eq = self.tag("=");
                     let val_id = self.node("Ident", &[pn]);
                     let assign = self.node("Assign", &[eq, set_mem, val_id]);
@@ -497,6 +509,7 @@ impl Lower<'_> {
             let key = match el {
                 ClassElement::MethodDefinition(m) => Some(&m.key),
                 ClassElement::PropertyDefinition(p) => Some(&p.key),
+                ClassElement::AccessorProperty(a) => Some(&a.key),
                 _ => None,
             };
             if let Some(PropertyKey::PrivateIdentifier(id)) = key {
@@ -505,7 +518,8 @@ impl Lower<'_> {
                 }
             }
         }
-        let priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        let mut priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        priv_tags.extend(backing_slots);
         let pr = self.list(priv_tags);
         Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr]))
     }

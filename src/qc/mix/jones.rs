@@ -405,7 +405,7 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
             // Equal residual text makes this a check of both projections.
             let typed = residues(&p2);
             if typed.total != 0 {
-                gaps.push(("typed", format!("typed residues on {src}: {:?}", typed.by_op)));
+                gaps.push(("typed", format!("typed residues on {src}: {:?}, first expression {}", typed.by_op, typed.first)));
             }
             let proto = match boot::residual(vm, residual, "test.js") {
                 Ok(proto) => proto,
@@ -424,6 +424,100 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
         });
     }
     gaps
+}
+
+#[law]
+fn js_eval_bindings_belong_to_each_activation() {
+    check_js_projections(&[
+        ("function* g(n){eval('var x=n');yield ()=>x;yield ++x;} let a=g(2),b=g(8),f=a.next().value,h=b.next().value; a.next(); f()+':'+h()+':'+typeof x;", "3:8:undefined"),
+        ("let f=n=>{eval('var x=n');return ()=>++x;};let a=f(1),b=f(5);a()+':'+b()+':'+a()+':'+typeof x;", "2:6:3:undefined"),
+        ("let r=0;async function f(n){eval('var x=n');r=x;} f(7); r+':'+typeof x;", "7:undefined"),
+        ("function* g(){'use strict';eval('var x=3');yield typeof x;} g().next().value;", "undefined"),
+        ("function f(n=eval('var x=4; x')){return n+x;} f();", "8"),
+    ]);
+}
+
+#[law]
+fn js_script_lexicals_share_realm_storage() {
+    check_js_projections(&[
+        ("let x=1; if(true) function x(){} x;", "1"),
+        ("let x=2; let r=$262.createRealm();r.global.f=()=>++x;let y=r.evalScript('let x=9;f()');x+':'+y+':'+r.evalScript('x');", "3:3:9"),
+        ("let x=1; const read=()=>x; x++; let before=(0,eval)('x'); (0,eval)('x=9'); before+':'+read()+':'+x;", "2:9:9"),
+        ("let {a,b:[c]}={a:2,b:[5]}; (0,eval)('a+=c'); a+':'+c;", "7:5"),
+        ("let x=1;{let x=3; (0,eval)('x=8'); x++;} x+':'+delete x+':'+('x' in globalThis);", "8:false:false"),
+        ("let r=false; try{(0,eval)('typeof x');}catch(e){r=e instanceof ReferenceError;} let x=1; r;", "true"),
+        ("const [x]=[1];let caught=false;try{(0,eval)('x=4');}catch(e){caught=e instanceof TypeError;} caught&&x===1;", "true"),
+        ("class C{} let get=()=>C; (0,eval)('C=7'); get();", "7"),
+    ]);
+}
+
+#[law]
+fn js_block_declarations_share_eval_scope() {
+    check_js_projections(&[
+        ("function outer(){ {function f(){} try{eval('var f=4');}catch(e){return e instanceof SyntaxError;}}return false;} outer();", "true"),
+        ("function outer(){switch(1){case 1:try{eval('var f');}catch(e){return e instanceof SyntaxError && f()===7;}break;case 2:function f(){return 7;}}return false;} outer();", "true"),
+        ("function outer(){switch(1){case 1:try{eval('var x');}catch(e){return e instanceof SyntaxError;}break;case 2:let x;}return false;} outer();", "true"),
+        ("function* g(){let x=3;yield 1;try{eval('var x');}catch(e){yield e instanceof SyntaxError;}} let a=g();a.next();a.next().value;", "true"),
+        ("function* g(){function f(){return 2;}yield 1;eval('var f');yield f()===2;} let a=g();a.next();a.next().value;", "true"),
+        ("function outer(){let val;{function a(){return b();}function b(){return 3;}val=a;}{function b(){return 9;}}return val()===3;}outer();", "true"),
+    ]);
+}
+
+#[law]
+fn js_parameter_closures_keep_their_own_bindings() {
+    check_js_projections(&[
+        ("function f(x=1,g=()=>x){var x;x++;return x+':'+g();} f();", "2:1"),
+        ("function f(x=1,g=()=>x){x=3;return g();} f();", "3"),
+        ("function f(x=1,g=()=>x){if(false){var x;}x=5;return g();} f();", "1"),
+        ("function* f(x=1,g=()=>x){var x=3;yield g();} f().next().value;", "1"),
+        ("let r;async function f(x=1,g=()=>x){var x=3;r=g();} f();r;", "1"),
+        ("const f=(x=1,g=()=>x)=>{var x=3;return g();};f();", "1"),
+        ("class C{constructor(x=1,g=()=>x){var x=3;this.x=g();}}new C().x;", "1"),
+        ("let g;function f({[(g=()=>x,'k')]:x}){var x=4;return x+':'+g();}f({k:1});", "4:1"),
+        ("function f([x=2],g=()=>x){var [x]=[4];return x+':'+g();}f([]);", "4:2"),
+        ("function f(a=0,g=()=>arguments[0]){arguments=[3];return g();}f(4);", "3"),
+        ("function f(a=0,g=()=>arguments[0]){var arguments=[3];return g();}f(4);", "4"),
+    ]);
+}
+
+#[law]
+fn js_eval_declarations_target_the_active_variable_scope() {
+    check_js_projections(&[
+        ("function f(x=1,g=()=>x){eval('var x=3');return (delete x)+':'+x+':'+g();}f();", "true:1:1"),
+        ("function f(x=1,g=()=>x){eval('function x(){return 2}');return x()+':'+g();}f();", "2:1"),
+        ("let x=1;function f(){eval('function x(){return 2}');return x();}f()+':'+x;", "2:1"),
+        (r#"let f=(x=1,g=()=>x)=>eval("var x=3;x+':'+g()");f();"#, "3:1"),
+        ("function f(a){eval('var arguments');return arguments[0];}f(7);", "7"),
+        ("function f(x){eval('var x=3');return x+':'+arguments[0];}f(2);", "3:3"),
+    ]);
+}
+
+#[law]
+fn js_eval_parameter_phase_ends_before_body() {
+    check_js_projections(&[
+        ("function* g(n=1){yield 1;eval('var n=3');yield n;}let a=g();a.next();a.next().value;", "3"),
+        ("function* g(n=1){yield 1;eval('var arguments=3');yield arguments;}let a=g();a.next();a.next().value;", "3"),
+        ("let f=(n=1)=>eval('var n=3;n');f();", "3"),
+        ("function f(n=(()=>eval('var n=3;n'))()){return n;}f();", "3"),
+    ]);
+}
+
+#[law]
+fn js_eval_conflicts_follow_loop_and_catch_bindings() {
+    check_js_projections(&[
+        ("function f(){for(let i=0;i<1;i++){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){for(let i of [1]){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){for(let i in {x:1}){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){try{throw {x:3};}catch({x}){try{eval('var x');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){try{throw 3;}catch(x){eval('var x');return x===3;}} f();", "true"),
+        ("function f(){try{for(let x of eval('var x;[1]')){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+        ("function f(){try{for(let x=eval('var x;1');false;){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+        ("function f({x}){eval('var x=2');return x===2;} f({x:1});", "true"),
+        ("function f(){for(const {x} of [{x:1}]){try{eval('var x');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function* f(){for(let i of [1]){yield i;try{eval('var i');}catch(e){yield e instanceof SyntaxError;}}}let a=f();a.next(); a.next().value;", "true"),
+        ("function f(){for(let i=0;i<1;i++){let x=eval(\"'use strict';var i=9;i\");return i===0&&x===9;}return false;} f();", "true"),
+        ("function f(){try{for(let i=0;i<1;eval('var i'),i++){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+    ]);
 }
 
 #[law]
@@ -468,8 +562,29 @@ fn js_resolved_binding_write_rules() {
 }
 
 #[law]
+fn js_object_environment_lookup() {
+    check_js_projections(&[
+        ("Object.prototype.inherited=12;let a;with({inherited:7,[Symbol.unscopables]:{inherited:true}}){a=typeof inherited+':'+inherited;}a==='number:12';", "true"),
+        ("let n=0;Object.defineProperty(Object.prototype,'prop',{get(){n++;return 9;},configurable:true});let t=typeof prop;t==='number'&&n===1;", "true"),
+        ("let n=0;let obj={x:2,get [Symbol.unscopables](){return {x:++n===1}}}; let x=1,r;with(obj){r=x+':'+x;}r==='1:2'&&n===2;", "true"),
+        ("let r;with({}){r=typeof neverDeclared;}r==='undefined';", "true"),
+        ("let obj={x:1}; let r; with(obj){r=delete x;}r&&!('x' in obj);", "true"),
+        ("let r;try{with(null){r=1;}}catch(e){r=e instanceof TypeError;}r===true;", "true"),
+        ("let r;with('abc'){r=length;}r===3;", "true"),
+        ("let r=false;Object.defineProperty(Object.prototype,'bad',{get(){throw 17;},configurable:true});try{with({[Symbol.unscopables]:{bad:true}}){typeof bad;}}catch(e){r=e===17;}r;", "true"),
+        ("let r=false;try{with({}){typeof later;}}catch(e){r=e instanceof ReferenceError;} let later;r;", "true"),
+        ("let r;with({f(){return this;},[Symbol.unscopables]:{f:true}}){r=f();}function f(){'use strict';return this;}r===undefined;", "true"),
+    ]);
+}
+
+#[law]
 fn js_with_scope_order() {
     check_js_projections(&[
+        ("let x=1,r,n=0;with({x:7,get [Symbol.unscopables](){return {x:++n===1};}}){r=x+':'+x;}r;", "1:7"),
+        ("let o={x:4,f(){return this.x;}},g;with(o){g=()=>f();}o.x=8;g();", "8"),
+        ("let x=2,g,o={x:4};with(o){g=()=>x;}let a=g();delete o.x;a+':'+g();", "4:2"),
+        // Both HasBinding and GetBindingValue call HasProperty on a with object.
+        ("let n=0,r;with(new Proxy({x:4},{has(t,k){if(k==='x')n++;return k in t;}})){r=x;}n;", "2"),
         ("let x=1,n=0;with(new Proxy({},{has(o,k){if(k==='x')n++;return false;}})){x++;} x+':'+n;", "2:1"),
         ("let x=2,o={};with(o){x+=(o.x=5);} x+':'+o.x;", "7:5"),
         ("let r; with({'%js-evars':true,x:4,f(){return this.x;}}){r=f();} r;", "4"),
@@ -571,6 +686,26 @@ fn js_generator_scopes() {
 }
 
 #[law]
+fn js_private_scope_precedes_class_initialization() {
+    check_js_projections(&[
+        ("class C{accessor x=3; #__acc_0=4; read(){return this.x+this.#__acc_0;}} new C().read();", "7"),
+        ("class C{static check(){return eval('#x in this');} #x;} C.check();", "false"),
+        ("class A{ #x=1; test(){let a=this;class B{static found=#x in a; #x;} return B.found;} } new A().test();", "false"),
+        ("class A{static found=#x in this;static #x=1;static has(){return #x in this;}} A.found+':'+A.has();", "false:true"),
+        ("function make(){return class{#x;has(o){return #x in o;}}} let A=make(),B=make();new A().has(new B());", "false"),
+    ]);
+}
+
+#[law]
+fn js_private_names_distinct_from_public_hash_keys() {
+    check_js_projections(&[
+        ("class C{ '#x'=2; #x=3; read(o){o.#x++;return o?.#x;} } let c=new C(); c.read(c)+':'+c['#x'];", "4:2"),
+        ("class C{ static '#x'=5; static #x=7; static read(){this.#x=9;return this.#x;} } C.read()+':'+C['#x'];", "9:5"),
+        ("class C{ '#m'(){return 1;} #m(){return 2;} run(){return this.#m()+this['#m']();} } new C().run();", "3"),
+    ]);
+}
+
+#[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
         ("let n=0,o=null; o?.[++n]; o?.[++n](); n;", "0"),
@@ -581,6 +716,55 @@ fn js_runtime_property_keys() {
         ("function f(k,{[k]:v,...r}){return v+':'+Object.keys(r).join(',');} f('a',{a:1,b:2});", "1:b"),
         ("let n=0; const o={set x(v){n++;}, ...{x:3}}; n+':'+o.x;", "0:3"),
         ("let o={...{['__proto__']:4}}; Object.hasOwn(o,'__proto__')+':'+o.__proto__;", "true:4"),
+    ]);
+}
+
+#[law]
+fn js_arguments_callee_follows_parameter_layout() {
+    check_js_projections(&[
+        ("function f(a=1){try{arguments.callee;}catch(e){return e instanceof TypeError;}return false;} f();", "true"),
+        ("function f(...a){return Object.getOwnPropertyDescriptor(arguments,'callee').get===Object.getOwnPropertyDescriptor(Function.prototype,'caller').get;} f();", "true"),
+        ("function* f(a){yield arguments.callee===f;} f().next().value;", "true"),
+        ("let x;async function f(){x=arguments.callee===f;} f(); x;", "true"),
+        ("let r=false;try{(()=>{}).caller;}catch(e){r=e instanceof TypeError;} r;", "true"),
+        ("'use strict';let r=false;try{(async()=>{}).caller;}catch(e){r=e instanceof TypeError;} r;", "true"),
+        (r#"let r=$262.createRealm();let p=Object.getOwnPropertyDescriptor(Function.prototype,'caller').get;p!==r.evalScript("Object.getOwnPropertyDescriptor(Function.prototype,'caller').get");"#, "true"),
+    ]);
+}
+
+#[law]
+fn js_annex_b_targets_belong_to_their_parse() {
+    check_js_projections(&[
+        // The two block functions start at identical source offsets.
+        (r#"               {function g(){return 1;}} eval("'use strict';  {function g(){return 2;}}");g();"#, "1"),
+        ("function g(){switch(1){case 1:{function f(){}}break;case 2:let f;}return typeof f;} g();", "undefined"),
+        ("function g(){switch(1){case 1:{function f(){}}break;case 2:function f(){}}return typeof f;} g();", "function"),
+    ]);
+}
+
+#[law]
+fn js_caller_tracks_innermost_activation() {
+    check_js_projections(&[
+        ("function f(n){if(!n)return f.caller===f;let ok=f(0);return ok&&f.caller===g;} function g(){return f(1);} g()&&f.caller===null;", "true"),
+        ("function f(){throw 1;} function g(){try{f();}catch(e){}return f.caller===null&&g.caller===h;} function h(){return g();} h();", "true"),
+        ("function f(){return f.caller;} function g(){'use strict';return f();} let r=false;try{g();}catch(e){r=e instanceof TypeError;} r&&f.caller===null;", "true"),
+        ("function f(){return h();} function h(){return f['caller']===g;} function g(){return f();} g();", "true"),
+    ]);
+}
+
+#[law]
+fn js_arguments_materialize_only_when_observable() {
+    let mut vm = js_vm();
+    let src = "function f(x){return x+1;} f(4);";
+    let (v, (), code) = eval_p1(&mut vm, src, |_| ()).unwrap();
+    assert_eq!(val_str(&mut vm, v), "5");
+    assert!(!code.contains("\"Arguments\"") && !code.contains("\"callee\""), "{code}");
+    check_js_projections(&[
+        ("function f(x=arguments[1]){return x;} f(undefined,7);", "7"),
+        ("function f(x){return ()=>arguments[0];} f(9)();", "9"),
+        ("function f(x){x++;return eval('arguments[0]');} f(5);", "6"),
+        ("function* f(){yield ()=>arguments.length;} f(1,2).next().value();", "2"),
+        ("class C{constructor(x=arguments[1]){this.x=x;}} new C(undefined,3).x;", "3"),
     ]);
 }
 
@@ -626,6 +810,12 @@ fn js_hoisted_scope_and_argument_mapping() {
 #[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
+        ("let f=(a,b,c)=>()=>a+':'+b+':'+c;let first=f(1,2);f(3,4,5);first();", "1:2:undefined"),
+        ("class C{constructor(a,b,c){this.read=()=>a+':'+b+':'+c;}} new C(1,2,3).read();", "1:2:3"),
+        ("const f=({x:a=1},[b=a],...r)=>a+b+r[0];f({},[],3);", "5"),
+        ("class C{constructor({x:a=3},...r){this.s=a+r[0];}} new C({},5).s;", "8"),
+        ("const f=(x=y,y=1)=>x; let t=false;try{f();}catch(e){t=e instanceof ReferenceError;} t;", "true"),
+        ("function* g([x],{y=x},...r){yield y+r[0];}g([5],{},6).next().value;", "11"),
         ("function f(x){var x; return x;} f(7);", "7"),
         ("function f(arguments=7){var arguments; return arguments;} f()+':'+f(4);", "7:4"),
         ("function f(){let a=()=>arguments[0], b=()=>{var arguments;return typeof arguments;};return a()+':'+b();} f(8);", "8:undefined"),
@@ -648,8 +838,26 @@ fn js_parameter_and_completion_scopes() {
 }
 
 #[law]
+fn js_named_and_ordinary_jump_targets() {
+    check_js_projections(&[
+        ("let n=0;while(n<3){n++;outer:{break;}n+=10;}n;", "1"),
+        ("let n=0;outer:for(let i=0;i<4;i++){inner:{if(i===1)break outer;if(i===0)break inner;}n++;}n;", "1"),
+        ("let a=[];outer:inner:for(let i=0;i<4;i++){a.push(()=>i);if(i===0)continue inner;if(i===1)continue outer;break outer;}a.map(f=>f()).join(',');", "0,1,2"),
+        ("let a=[];a1:a2:for(let x of [1,2,3]){for(let y of [4,5]){a.push(x+y);if(x===1)continue a1;if(x===2)continue a2;}}a.join(',');", "5,6,7,8"),
+        ("let s='';outer:for(let k in {a:1,b:2}){for(;;){s+=k;continue outer;}}s;", "ab"),
+        ("let n=0;outer:do{n++;if(n<3)continue outer;break;}while(true);n;", "3"),
+        ("let i=0;outer:while(i<3){i++;try{continue outer;}finally{if(i===2)break outer;}}i;", "2"),
+    ]);
+}
+
+#[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let r;try{throw {a:3,b:4};}catch({a,b}){r=a*10+b;}r;", "34"),
+        ("let r;for(let a=1,[b,c]=[a+1,3];a<2;a++){r=a*100+b*10+c;}r;", "123"),
+        ("function* g(){for(const x of [3]){try{throw x;}catch(y){yield y+1;}}}g().next().value;", "4"),
+        ("let r=0;for(let [a,b] of [[2,3],[4,5]]){r+=a*b;}r;", "26"),
+        ("let r;for(const x in {foo:4})r=x;r;", "foo"),
         ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
         ("let f=[],u=[]; for(let i=0,init=()=>i;i<2;u.push(()=>i),i++){f.push(()=>i);f.push(init);} f.map(g=>g()).join(',')+':'+u.map(g=>g()).join(',');", "0,0,1,0:1,2"),
         ("let f=[]; outer: for(let i=0;i<3;i++){for(let j=0;j<2;j++){if(j) continue outer; f.push(()=>i);}} f.map(g=>g()).join(',');", "0,1,2"),

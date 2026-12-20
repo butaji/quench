@@ -100,13 +100,15 @@ fn cogen_from(snapshot: &MixSnapshot) -> Result<Generated, String> {
     let mix = snapshot.hash();
     let p = Provenance { interpreter: "mix", route: Route::Mix, mix_hash: mix, source_hash: mix };
     memoized(p, || {
-        let (mut vm, _) = vm_with_mix_snapshot(snapshot)?;
-        vm.rooted(|vm, r| {
-            let ann = annotate(vm, r, snapshot.spec(), SPEC_ENTRY, &SPEC_DIVISION)?;
-            let g = generating_extension_from_spec(vm, r, snapshot.spec(), ann, COGEN)?;
-            let g = raised(vm, r, g)?;
-            let residual = text(vm, g);
-            Ok(format!("{}{residual}", statics(&residual, &[snapshot.spec()])))
+        boot::cached_text("cogen", snapshot.text(), || {
+            let (mut vm, _) = vm_with_mix_snapshot(snapshot)?;
+            vm.rooted(|vm, r| {
+                let ann = annotate(vm, r, snapshot.spec(), SPEC_ENTRY, &SPEC_DIVISION)?;
+                let g = generating_extension_from_spec(vm, r, snapshot.spec(), ann, COGEN)?;
+                let g = raised(vm, r, g)?;
+                let residual = text(vm, g);
+                Ok(format!("{}{residual}", statics(&residual, &[snapshot.spec()])))
+            })
         })
     })
 }
@@ -126,20 +128,23 @@ fn build_compiler(interp: &Interpreter, route: Route) -> Result<Generated, Strin
     let src = sources(interp.source)?;
     let p = Provenance { interpreter: interp.name, route, mix_hash: snapshot.hash(), source_hash: hash_bytes(src.as_bytes()) };
     memoized(p, || {
-        let cogen = if route == Route::Cogen { Some(cogen_from(&snapshot)?) } else { None };
-        let (mut vm, _) = vm_with_mix_snapshot(&snapshot)?;
-        vm.rooted(|vm, r| {
-            load_source(vm, &src, interp.name)?;
-            let f = cogen.as_ref().map(|g| load_blocks(vm, r, &g.blocks, COGEN)).transpose()?;
-            let ann = annotate(vm, r, &src, interp.program, &INTERP_DIVISION)?;
-            let prefix = format!("{}c", interp.name);
-            let c = match f {
-                Some(f) => generate(vm, r, f, ann, &prefix)?,
-                None => generating_extension_from_spec(vm, r, snapshot.spec(), ann, &prefix)?,
-            };
-            let c = raised(vm, r, c)?;
-            let residual = text(vm, c);
-            Ok(format!("{}{residual}", statics(&residual, &[snapshot.spec(), &src])))
+        let key = format!("{}{src}", snapshot.text());
+        boot::cached_text(&format!("gen-{}-{route:?}", interp.name), &key, || {
+            let cogen = if route == Route::Cogen { Some(cogen_from(&snapshot)?) } else { None };
+            let (mut vm, _) = vm_with_mix_snapshot(&snapshot)?;
+            vm.rooted(|vm, r| {
+                load_source(vm, &src, interp.name)?;
+                let f = cogen.as_ref().map(|g| load_blocks(vm, r, &g.blocks, COGEN)).transpose()?;
+                let ann = annotate(vm, r, &src, interp.program, &INTERP_DIVISION)?;
+                let prefix = format!("{}c", interp.name);
+                let c = match f {
+                    Some(f) => generate(vm, r, f, ann, &prefix)?,
+                    None => generating_extension_from_spec(vm, r, snapshot.spec(), ann, &prefix)?,
+                };
+                let c = raised(vm, r, c)?;
+                let residual = text(vm, c);
+                Ok(format!("{}{residual}", statics(&residual, &[snapshot.spec(), &src])))
+            })
         })
     })
 }
@@ -244,7 +249,7 @@ pub unsafe fn raised_unchecked(vm: &mut Vm, r: &mut Roots, residual: Value) -> R
 
 /// Residual Blocks compiled by the QuenchCode emitter and run: their entry function, rooted in `r`.
 pub fn load_blocks(vm: &mut Vm, r: &mut Roots, blocks: &str, name: &str) -> Result<Value, String> {
-    let proto = boot::bootstrap(vm, blocks.as_bytes(), name)?;
+    let proto = boot::cached(vm, &format!("blocks-{name}"), blocks, |vm| boot::bootstrap(vm, blocks.as_bytes(), name))?;
     let f = boot::run(vm, proto)?[0];
     Ok(r.push(vm, f))
 }

@@ -22,7 +22,7 @@ use crate::clif::cx::{Cx, Env, Frame, Known, Path, Region, Versions, held, rever
 use crate::clif::host::Host;
 use crate::clif::live::analyze;
 use crate::clif::jit::{Cell, Declared, HANDLER_PARAMS, Jit, Piece, cell, handler_sig};
-use crate::clif::model::Program;
+use crate::op::model::Program;
 
 /// One cell of a function: its op's Block (the handler's name), its address and its words.
 pub struct RegionCell {

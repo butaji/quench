@@ -51,10 +51,13 @@ fn clif_handlers_run() {
     ql::js::open(&mut vm);
     let js_srcs = ql::js::sources().expect("js sources");
     ql::js::load(&mut vm, &js_srcs).expect("load js on clif handlers");
-    // Addition can stay integral. es-mul promotes to double to preserve signed zero.
+    // Integral products stay integral unless the sign of zero requires a double.
     for (source, expected) in [
         ("1 + 6;", Value::int(7)),
-        ("1 + 2 * 3;", Value::float(7.0)),
+        ("1 + 2 * 3;", Value::int(7)),
+        ("1.5 * 3;", Value::float(4.5)),
+        ("0 * 1;", Value::int(0)),
+        ("-1 * 0;", Value::float(-0.0)),
         ("0 * -1;", Value::float(-0.0)),
     ] {
         let ast = ql::js::source(&mut vm, source, "clif.js").expect("parse");

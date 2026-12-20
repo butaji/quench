@@ -13,7 +13,7 @@ use crate::clif::form::Cold;
 use crate::clif::live::{Liveness, Regs};
 
 use crate::clif::host::Host;
-use crate::clif::model::Program;
+use crate::op::model::Program;
 use crate::clif::R;
 use crate::block::{Atom, Ref};
 use crate::value::{PAYLOAD_BITS, PAYLOAD_MASK, TAG_INT, TAG_MIN};

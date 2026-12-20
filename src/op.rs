@@ -16,6 +16,8 @@
 
 use crate::block::Head;
 
+pub mod model;
+
 /// An op's name as the sources spell it: its variant's name, unless the table gives another.
 macro_rules! op_name {
     ($name:ident) => {

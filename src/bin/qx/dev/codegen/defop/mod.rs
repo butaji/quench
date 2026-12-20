@@ -21,7 +21,7 @@ use crate::dev::codegen::emit::R;
 use ql::qc::reader::read_all;
 use crate::dev::codegen::tokens::{T, t};
 
-pub use ql::clif::model::{Kind, Program};
+pub use ql::op::model::{Kind, Program};
 
 /// The typed payload decode of a coded call, as the native printer writes it.
 fn decode(o: &T, ty: T) -> T {
