@@ -67,6 +67,7 @@ const NATIVES: &[(&str, NativeFn)] = &[
     ("js-math-cbrt", js_math_cbrt),
     ("js-str-len", js_str_len), ("js-str-char-code-at", js_str_char_code_at),
     ("js-str-from-char-code", js_str_from_char_code), ("js-str-from-code-point", js_str_from_code_point),
+    ("js-str-from-char-code-arr", js_str_from_char_code_arr), ("js-str-from-code-point-arr", js_str_from_code_point_arr),
     ("js-str-index-of", js_str_index_of), ("js-str-last-index-of", js_str_last_index_of),
     ("js-str-slice", js_str_slice), ("js-str-to-lower", js_str_to_lower),
     ("js-str-to-upper", js_str_to_upper), ("js-str-trim", js_str_trim),
@@ -303,6 +304,48 @@ fn js_str_from_char_code(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     }).collect();
     ret_str(vm, a, out.as_bytes())
 }
+
+fn js_str_from_arr(vm: &mut Vm, a: Args, cp: bool) -> Result<usize, Value> {
+    let arr = vm.arg(a, 0);
+    let len_k = vm.heap.str_value(b"length");
+    let n = match Vm::number(vm.raw_get(arr, len_k)) {
+        Some(N::I(i)) => i.max(0) as usize,
+        Some(N::F(f)) => f.max(0.0) as usize,
+        None => 0,
+    };
+    let mut out = String::with_capacity(n);
+    for i in 0..n {
+        let mut num_buf = [0u8; 20];
+        let mut pos = 20;
+        let mut x = i;
+        if x == 0 {
+            pos -= 1;
+            num_buf[pos] = b'0';
+        } else {
+            while x > 0 {
+                pos -= 1;
+                num_buf[pos] = b'0' + (x % 10) as u8;
+                x /= 10;
+            }
+        }
+        let k = vm.heap.str_value(&num_buf[pos..]);
+        let v = vm.raw_get(arr, k);
+        let f = match Vm::number(v) { Some(N::I(k)) => k as f64, Some(N::F(x)) => x, None => f64::NAN };
+        if cp {
+            if !f.is_finite() || f.fract() != 0.0 || !(0.0..=0x10FFFF as f64).contains(&f) {
+                return Err(js_err(vm, "RangeError", "Invalid code point"));
+            }
+            out.push(char::from_u32(f as u32).unwrap_or('\u{fffd}'));
+        } else {
+            let u = if f.is_finite() { f.trunc().rem_euclid(65536.0) as u16 } else { 0 };
+            out.push(char::from_u32(u as u32).unwrap_or('\u{fffd}'));
+        }
+    }
+    ret_str(vm, a, out.as_bytes())
+}
+
+fn js_str_from_char_code_arr(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_from_arr(vm, a, false) }
+fn js_str_from_code_point_arr(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_from_arr(vm, a, true) }
 
 fn js_str_from_code_point(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let mut out = String::new();

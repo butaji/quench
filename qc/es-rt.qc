@@ -715,7 +715,10 @@
 
 (define (es-get-descs o) (if (es-object-or-fn? o) (rawget o ES-DESCS-KEY) nil))
 (define (es-internal-key? k)
-  (and (es-str? k) (or (= k "#isRawJSON") (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91)))))
+  (and (es-str? k)
+       (or (= k "#isRawJSON")
+           (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91))
+           (and (>= (ES-STR-LEN k) 4) (= (ES-STR-SUB k 1 4) "%js-")))))
 (define (es-track-key o pk)
   (when (and (es-object-or-fn? o)
              (or (es-sym? pk) (and (es-str? pk) (not (es-internal-key? pk)) (es-nil? (es-arr-idx-key pk)))))
