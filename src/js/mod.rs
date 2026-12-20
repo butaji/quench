@@ -23,8 +23,8 @@ mod wtf8;
 pub use rt::open;
 use lower::Lower;
 
-pub(crate) const COMPILE_SOURCE: &str = "qc/js-compile.qc";
-pub(crate) const SCOPE_SOURCE: &str = "qc/js-scope.qc";
+/// The generated JS compiler: cogen(js-interp), the second projection, as the Lua one is (`qc/gen/lua-compiler.qc`).
+pub const GEN_PATH: &str = "qc/gen/js-compiler.qc";
 const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
 const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
 
@@ -64,17 +64,24 @@ fn load_source(vm: &mut Vm, text: &str, name: &str, runtime: &str) -> Result<(),
 
 /// Every source used to generate the compiler or populate its startup realm.
 pub fn projection_inputs() -> impl Iterator<Item = &'static str> {
-    mix::mix_paths().chain([mix::BLOCK]).chain(RUNTIME.iter().map(|&(p, _)| p)).chain(project::JS_INTERP.source.iter().copied())
+    mix::mix_paths().chain([mix::BLOCK, GEN_PATH]).chain(RUNTIME.iter().map(|&(p, _)| p)).chain(project::JS_INTERP.source.iter().copied())
 }
 
-/// Finish P3 and P2 before QX switches to the image allocator. Only the
-/// resulting compiler and the target runtime belong in the startup heap.
+/// The startup heap's compiler text is read before QX switches to the image allocator; the
+/// compiler and the target runtime are then the startup heap.
 pub fn prepare_image() -> Result<impl FnOnce() -> Result<(Vm, Value), String>, String> {
-    let compiler = crate::on_big_stack(|| project::compiler(&project::JS_INTERP))?;
-    Ok(move || startup(&compiler.blocks))
+    let text = crate::qc::algebra::source(GEN_PATH)?;
+    Ok(move || startup(&text))
 }
 
-fn startup(blocks: &str) -> Result<(Vm, Value), String> {
+/// A VM with the runtime loaded and the generated compiler (`GEN_PATH`) rooted, with the compiler.
+fn compiled_vm() -> Result<(Vm, Value), String> {
+    startup(&crate::qc::algebra::source(GEN_PATH)?)
+}
+
+/// A VM with the libraries, the runtime and the compiler loaded from `blocks` (the generated
+/// compiler's text), and the compiler's value rooted.
+pub(crate) fn startup(blocks: &str) -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     crate::lib::open_all(&mut vm);
     crate::qc::primitives::register(&mut vm);
@@ -103,85 +110,14 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
     })
 }
 
-/// Opens the direct JS compiler in a VM whose Quench primitives and library are already installed.
-/// `load` supplies the caller's source path and error formatting for each compiler source.
-pub fn open_fast_compiler(
-    vm: &mut Vm,
-    mut load: impl FnMut(&mut Vm, &str, &str) -> Result<(), String>,
-) -> Result<Value, String> {
-    open(vm);
-    let global = vm.globals();
-    vm.set_global("_G", global);
-    for &(path, name) in &[ES_PRIM, ("qc/js-fast-rt.qc", "js-fast-rt")] {
-        load(vm, path, name)?;
-    }
-    for (g, f) in [
-        ("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)),
-        ("JS-STR-META", Vm::set_string_metatable),
-        ("JS-NUM-META", Vm::set_num_metatable),
-    ] {
-        let m = vm.get_global(g);
-        f(vm, m);
-    }
-    for &(path, name) in &[("qc/js-re.qc", "js-re"), ES_RE] {
-        load(vm, path, name)?;
-    }
-    let re_init = vm.get_global("jf-re-init-fast");
-    vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
-    for &(path, name) in &[("qc/js-decl-walk.qc", "js-decl-walk"), (SCOPE_SOURCE, "js-scope"), (COMPILE_SOURCE, "js-compile")] {
-        load(vm, path, name)?;
-    }
-    Ok(global)
-}
-
-fn load_fast(vm: &mut Vm, path: &str, name: &str) -> Result<(), String> {
-    let text = crate::qc::algebra::source(path)?;
-    load_source(vm, &text, name, "js-fast").map_err(|e| format!("{path}: {e}"))
-}
-
-/// The direct compiler and its realm, shared by the CLI and projection comparisons.
-pub fn fast_vm() -> Result<Vm, String> {
-    crate::qc::disk::adopt()?;
-    let mut vm = Vm::new();
-    crate::lib::open_all(&mut vm);
-    crate::qc::primitives::register(&mut vm);
-    open_fast_compiler(&mut vm, load_fast)?;
-    Ok(vm)
-}
-
-/// Compile one parsed program in the fast realm. Keep its AST alive across compiler calls.
-pub(crate) fn compile_fast(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
-    let handle = vm.with_roots(&[ast], |vm| crate::qc::mix::call(vm, "js-compile", &[ast]))?;
-    crate::qc::primitives::take_proto(vm, handle).ok_or_else(|| "js-compile: no prototype".into())
-}
-
-/// Compile a raw AST Value in the fast realm.
-///
-/// # Safety
-/// `ast` must be a live Value owned by `vm`. If it is a Block, it must refer to a valid AST node
-/// in `vm`'s Block store.
-///
-/// ```compile_fail
-/// use ql::{Vm, js};
-/// let mut vm = Vm::new();
-/// let ast = js::source(&mut vm, "", "test.js").unwrap();
-/// let _ = js::compile_fast(&mut vm, ast);
-/// ```
-pub unsafe fn compile_fast_unchecked(vm: &mut Vm, ast: Value) -> Result<crate::proto::Proto, String> {
-    compile_fast(vm, ast)
-}
-
-/// Compile and execute one AST in the direct compiler's realm.
-///
-/// # Safety
-/// `ast` must be a live Value owned by `vm`. If it is a Block, it must refer to a valid AST node
-/// in `vm`'s Block store.
-pub unsafe fn run_fast_ast(vm: &mut Vm, ast: Value) -> Result<(), String> {
-    // SAFETY: the caller guarantees that `ast` is a live value from this VM.
-    let proto = unsafe { compile_fast_unchecked(vm, ast)? };
-    let f = vm.load(Box::new(proto));
-    let global = vm.globals();
-    vm.call(f, &[global]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
+/// Runs a script as the Lua CLI runs one: its residual program from the generated compiler, the
+/// second projection of js-interp, runs in a fresh realm of the runtime.
+pub fn run_script(path: &str, src: &str) -> Result<(), String> {
+    let (mut vm, compiler) = compiled_vm()?;
+    // SAFETY: `compiled_vm` roots `compiler` in `vm`.
+    let result = unsafe { run_projected(&mut vm, compiler, src, path) };
+    vm.flush();
+    result
 }
 
 fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {
