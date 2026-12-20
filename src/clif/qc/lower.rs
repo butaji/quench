@@ -7,7 +7,8 @@
 //! variables (parameters, `let`, `set!`), `let`, `do`, `if`, `while`, `return`, the operators
 //! `+ - * < <= > >= =` (binary), calls of the unit's own `define`s (direct calls, by their `FuncId`),
 //! and kernel primitives `(prim NAME ARGS...)` (the host's callee table, called through its shim). A
-//! `Repr::Value` function takes the VM as its first word, bound to the name `vm`.
+//! `Repr::Value` function takes the VM as its first word, bound to the name `vm`, and its string
+//! literals are the Values interned at build time (`Strs`).
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlagsData, Signature, Value, types};
@@ -43,6 +44,9 @@ pub enum Repr {
     Value,
 }
 
+/// The string literals of a unit, interned at build time: each literal's bytes and its Value word.
+pub type Strs = FastMap<Vec<u8>, u64>;
+
 /// The state of one function being lowered.
 pub struct Lower<'a, 'b, 'f> {
     pub b: &'a mut FunctionBuilder<'b>,
@@ -50,6 +54,7 @@ pub struct Lower<'a, 'b, 'f> {
     pub unit: &'f Unit,
     pub funcs: &'f FastMap<String, Callee>,
     pub kernels: &'f FastMap<String, Kernel>,
+    pub strs: &'f Strs,
     pub repr: Repr,
     /// The VM of a Value function: its first word, passed on to every call.
     vm: Option<Value>,
@@ -128,9 +133,10 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         unit: &'f Unit,
         funcs: &'f FastMap<String, Callee>,
         kernels: &'f FastMap<String, Kernel>,
+        strs: &'f Strs,
         repr: Repr,
     ) -> Self {
-        Lower { b, store, unit, funcs, kernels, repr, vm: None, scope: Vec::new(), open: true, fail: None }
+        Lower { b, store, unit, funcs, kernels, strs, repr, vm: None, scope: Vec::new(), open: true, fail: None }
     }
 
     /// Binds the parameters of `d` to the function's block parameters: for a Value function the VM
@@ -264,6 +270,11 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
             Atom::Nil => Ok(self.nil()),
             Atom::Bool(b) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::bool(b).0 as i64)),
             Atom::Float(f) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::float(f).0 as i64)),
+            Atom::Str(s) => match (self.repr, self.strs.get(s)) {
+                (Repr::Value, Some(&bits)) => Ok(self.b.ins().iconst(types::I64, bits as i64)),
+                (Repr::Value, None) => Err(format!("qc clif: the string {s:?} is not interned")),
+                (Repr::Word, _) => Err("qc clif: a string is a value, outside the word subset".into()),
+            },
             Atom::Sym(_) => {
                 let name = store.sym(e).ok_or("qc clif: a symbol")?;
                 match (self.lookup(name), name) {
@@ -286,6 +297,12 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
 
     fn form(&mut self, e: Ref) -> R<Value> {
         let store = self.store;
+        if let Some(datum) = store.quoted(e) {
+            return match store.atom(datum) {
+                Atom::Str(_) => self.expr(datum),
+                _ => Err(format!("qc clif: a quoted datum outside the string subset: {}", text(store, e))),
+            };
+        }
         let Some((head, args)) = store.form(e) else {
             return Err(format!("qc clif: not a form: {}", text(store, e)));
         };

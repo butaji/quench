@@ -14,7 +14,10 @@ use crate::clif::R;
 use crate::clif::code::{self, FuncId, Linked, Unit};
 use crate::hash::FastMap;
 use crate::vm::ops::callees;
-use lower::{Callee, Kernel, Lower, Repr, defines, entry as entry_body, entry_signature, signature};
+use crate::block::Atom;
+use crate::value::{TAG_STR, Value};
+use crate::vm::Vm;
+use lower::{Callee, Kernel, Lower, Repr, Strs, defines, entry as entry_body, entry_signature, signature};
 
 /// The source of `src` read and expanded the way `qx gen` reads a native module (no prim ops):
 /// the store and the top-level forms of the expansion.
@@ -45,17 +48,42 @@ pub struct Compiled {
 
 /// Compiles every `define` of `src` over integer words (see `lower`) into the global code arena.
 pub fn compile(src: &[u8]) -> R<Compiled> {
-    build(src, Repr::Word)
+    build(src, Repr::Word, None)
 }
 
-/// Compiles every `define` of `src` over the VM's Values, each with its native entry.
-pub fn compile_values(src: &[u8]) -> R<Compiled> {
-    build(src, Repr::Value)
+/// Compiles every `define` of `src` over the VM's Values, each with its native entry. The string
+/// literals are interned in `vm`'s heap as fixed strings, which never move or die.
+pub fn compile_values(src: &[u8], vm: &mut Vm) -> R<Compiled> {
+    build(src, Repr::Value, Some(vm))
 }
 
-fn build(src: &[u8], repr: Repr) -> R<Compiled> {
+/// Interns the string literals of `forms` as fixed strings of `vm`: each one's Value word.
+fn intern_strings(vm: &mut Vm, store: &Blocks, forms: &[Ref]) -> Strs {
+    fn walk(vm: &mut Vm, store: &Blocks, r: Ref, out: &mut Strs) {
+        match store.atom(r) {
+            Atom::Str(s) if !out.contains_key(s) => {
+                let bits = Value::ptr(TAG_STR, vm.heap.fixed_str(s)).0;
+                out.insert(s.to_vec(), bits);
+            }
+            Atom::Node(_) => {
+                for &item in store.list(r).unwrap_or_default() {
+                    walk(vm, store, item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Strs::default();
+    for &f in forms {
+        walk(vm, store, f, &mut out);
+    }
+    out
+}
+
+fn build(src: &[u8], repr: Repr, vm: Option<&mut Vm>) -> R<Compiled> {
     let (store, forms) = expand(src)?;
     let defs = defines(&store, &forms)?;
+    let strs = vm.map_or_else(Strs::default, |vm| intern_strings(vm, &store, &forms));
     let table = callees::table();
     let mut unit = Unit::new(make_isa()?, table.iter().map(|c| (format!("ql_prim_{}", c.name), c.addr)));
     let mut kernels: FastMap<String, Kernel> = FastMap::default();
@@ -84,7 +112,7 @@ fn build(src: &[u8], repr: Repr) -> R<Compiled> {
             b.append_block_params_for_function_params(entry);
             b.switch_to_block(entry);
             let args = b.block_params(entry).to_vec();
-            let mut lw = Lower::new(&mut b, &store, &unit, &funcs, &kernels, repr);
+            let mut lw = Lower::new(&mut b, &store, &unit, &funcs, &kernels, &strs, repr);
             lw.params(d, &args);
             let v = lw.body(d.body).map_err(|e| format!("{}: {e}", d.name))?;
             lw.finish(v);
@@ -162,6 +190,22 @@ mod tests {
     }
 
     #[test]
+    fn string_literals_are_interned_at_build() {
+        use crate::value::Value;
+        let mut vm = Vm::new();
+        let c = compile_values(b"
+(define (s) \"abc\")
+(define (n) (prim rt-len vm \"hello\"))
+", &mut vm).expect("compile");
+        let mut slot = [0];
+        assert_eq!(entry_n(&c, &mut vm, "s", &mut slot, 0), 0);
+        assert_eq!(Value(slot[0]), vm.heap.str_value(b"abc"), "the literal is the interned string");
+        let mut args = [0];
+        assert_eq!(entry_n(&c, &mut vm, "n", &mut args, 0), 0);
+        assert_eq!(Value(args[0]), Value::int(5));
+    }
+
+    #[test]
     fn kernel_calls_branch_on_their_coded_tag() {
         use crate::value::Value;
         let mut vm = Vm::new();
@@ -169,7 +213,7 @@ mod tests {
 (define (tlen t) (prim rt-len vm t))
 (define (tget t k) (prim rt-get vm t k))
 (define (twice t) (+ (tlen t) (tlen t)))
-").expect("compile");
+", &mut vm).expect("compile");
         let t = vm.new_table(0, 0);
         let mut args = [t.0];
         assert_eq!(entry(&c, &mut vm, "tlen", &mut args), 0);
@@ -199,7 +243,7 @@ mod tests {
 (define (lt a b) (< a b))
 (define (pick a b) (if (= a b) nil (- a b)))
 (define (ret) (return false))
-").expect("compile");
+", vm).expect("compile");
         let mut args = [Value::int(20).0];
         assert_eq!(entry(&c, vm, "fib", &mut args), 0);
         assert_eq!(Value(args[0]), Value::int(6765));
