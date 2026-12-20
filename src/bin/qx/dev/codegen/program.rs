@@ -12,8 +12,8 @@ use ql::qc::reader::read_all;
 use crate::dev::codegen::tokens::{T, call, ident, rt, t, tried};
 
 /// The Rust of one program: its files (`paths`, relative to the crate root) in order, and its
-/// primitives (name, Rust function).
-pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<TokenStream> {
+/// primitives (name, Rust function). Its pieces, in file order: whole items, each formatted alone.
+pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<Vec<TokenStream>> {
     let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in paths {
         let full = crate::dev::codegen::source_path(path);
@@ -32,7 +32,9 @@ pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<TokenStream> {
     e.native_names = defnatives(&b, &forms);
     e.single = crate::dev::codegen::single::single_valued(&b, &forms, &e.prims);
     let body = e.body(&forms, false)?;
-    Ok(assemble(&mut e, body).add(prim_natives(&declared)).add(prim_ops(&op_rows)).into())
+    let mut pieces = assemble(&mut e, body);
+    pieces.push(prim_natives(&declared).add(prim_ops(&op_rows)));
+    Ok(pieces.into_iter().map(Into::into).collect())
 }
 
 /// A `(defprim NAME KIND (PARAM...) RUST-FUNCTION COST)` row (`qc/lib/prims.qc`).
@@ -84,7 +86,9 @@ fn prim_natives(declared: &[Defprim]) -> T {
     t().path(&["crate", "qc", "primitives", "prim_natives"]).p("!").brace(rows)
 }
 
-fn assemble(e: &mut Emit, init_body: T) -> T {
+/// The program's items, in pieces: the head (its uses, constants, `init`, dispatch, natives and
+/// `install`), then each of its function groups (`groups`).
+fn assemble(e: &mut Emit, init_body: T) -> Vec<T> {
     let uses = t()
         .id("use")
         .path(&["crate", "value", "Value"])
@@ -104,7 +108,7 @@ fn assemble(e: &mut Emit, init_body: T) -> T {
     let multi = e.facts.multi;
     let mut out = uses.add(konst_struct(e.strings.len(), e.data.len()));
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
-    out.add(groups(&e.items))
+    std::iter::once(out).chain(groups(&e.items)).collect()
 }
 
 /// The token trees of about one group's functions: each group is a module of its own, which rustc
@@ -114,19 +118,19 @@ const GROUP_TOKENS: usize = 20000;
 
 /// The program's functions in order, in modules `g0`, `g1`, ... of about `GROUP_TOKENS` each. Each
 /// module sees the program's top level (`use super::*`), and the top level re-exports the functions.
-fn groups(items: &[T]) -> T {
-    let mut out = t();
+fn groups(items: &[T]) -> Vec<T> {
+    let mut out = Vec::new();
     let (mut group, mut size, mut index) = (t(), 0, 0);
     for item in items {
         group = group.add(item.clone());
         size += item.size();
         if size >= GROUP_TOKENS {
-            out = out.add(group_module(index, std::mem::take(&mut group)));
+            out.push(group_module(index, std::mem::take(&mut group)));
             (size, index) = (0, index + 1);
         }
     }
     if size > 0 {
-        out = out.add(group_module(index, group));
+        out.push(group_module(index, group));
     }
     out
 }

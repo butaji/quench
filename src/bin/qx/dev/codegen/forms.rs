@@ -9,6 +9,11 @@ use crate::dev::codegen::tokens::{T, block, ident, rt, t, tried, value};
 /// The generic for's iterator operands: function, state and control.
 const ITERATOR: usize = 3;
 
+/// A labelled block `'name: { body }`, whose `break 'name value` leaves it with a value.
+fn labelled_block(name: &str, body: T) -> T {
+    t().label(name).p(":").brace(body)
+}
+
 /// `let _ = e;`: an expression run for its effect.
 fn effect(e: T) -> T {
     t().id("let").id("_").p("=").add(e).p(";")
@@ -221,31 +226,42 @@ impl<'f> Emit<'f> {
         Ok(t().brace(t().id("if").paren(test).brace(a).id("else").brace(b)))
     }
 
+    /// `cond`: each clause's `if` leaves the labelled block with its body's value; the `else` clause
+    /// (or NIL) is the block's value otherwise. The clauses are flat, not nested in `else`s: rustfmt
+    /// takes time exponential in the depth of nested blocks.
     fn cond(&mut self, clauses: &'f [Ref], tail: bool) -> R<T> {
-        let Some((&clause, rest)) = clauses.split_first() else { return Ok(value("NIL")) };
-        let (&test, body) = self.list(clause)?.split_first().ok_or("qc native: an empty cond clause")?;
-        if self.src.sym(test) == Some("else") {
-            return self.body(body, tail);
+        let lp = self.fresh("cond");
+        let mut arms = t();
+        let mut other = value("NIL");
+        for &clause in clauses {
+            let (&test, body) = self.list(clause)?.split_first().ok_or("qc native: an empty cond clause")?;
+            if self.src.sym(test) == Some("else") {
+                other = self.body(body, tail)?;
+                break;
+            }
+            let test = self.test(test)?;
+            let then = self.body(body, tail)?;
+            arms = arms.add(t().id("if").paren(test).brace(t().id("break").label(&lp).add(then)));
         }
-        let test = self.test(test)?;
-        let then = self.body(body, tail)?;
-        let other = self.cond(rest, tail)?;
-        Ok(t().brace(t().id("if").paren(test).brace(then).id("else").brace(other)))
+        Ok(labelled_block(&lp, arms.add(other)))
     }
 
-    /// `and` (`all`) or `or` for a value: the first operand that decides, else the last.
-    /// `and` (`all`) or `or`; its last operand is in tail position when the form is.
+    /// `and` (`all`) or `or` for a value: the first operand that decides, else the last. Each operand
+    /// leaves the labelled block when it decides; rustfmt takes time exponential in nesting depth,
+    /// so the operands are a flat sequence.
     fn logic(&mut self, all: bool, operands: &[Ref], tail: bool) -> R<T> {
-        let Some((&first, rest)) = operands.split_first() else { return Ok(value(if all { "TRUE" } else { "FALSE" })) };
-        let x = self.expr(first, tail && rest.is_empty())?;
-        if rest.is_empty() {
-            return Ok(x);
+        let Some((&last, init)) = operands.split_last() else { return Ok(value(if all { "TRUE" } else { "FALSE" })) };
+        let lp = self.fresh("logic");
+        let mut stmts = t();
+        for &operand in init {
+            let x = self.expr(operand, false)?;
+            let (s, n) = self.anf(vec![x]);
+            let truthy = n[0].clone().p(".").id("truthy").paren(t());
+            let decides = if all { t().p("!").add(truthy) } else { truthy };
+            stmts = stmts.add(s).add(t().id("if").add(decides).brace(t().id("break").label(&lp).add(n[0].clone())));
         }
-        let (stmts, n) = self.anf(vec![x]);
-        let more = self.logic(all, rest, tail)?;
-        let truthy = n[0].clone().p(".").id("truthy").paren(t());
-        let (yes, no) = if all { (more, n[0].clone()) } else { (n[0].clone(), more) };
-        Ok(block(stmts, t().id("if").add(truthy).brace(yes).id("else").brace(no)))
+        let last = self.expr(last, tail)?;
+        Ok(labelled_block(&lp, stmts.add(last)))
     }
 
     fn set(&mut self, name: &str, v: Ref) -> R<T> {
