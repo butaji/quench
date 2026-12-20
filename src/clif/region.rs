@@ -208,8 +208,12 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         for c in cells {
             let addr = c.addr as u64;
             // A revertible cell has no versions: a jump to its Block would skip a revert (cx.rs).
+            // A cell whose site no run has filled is no cell of the region: a path to it leaves
+            // for its handler, which fills the site (`unfilled`).
             let Some(&block) = own.get(&addr) else {
-                v.made.insert(addr, 0);
+                if !unfilled(host, prog, c) {
+                    v.made.insert(addr, 0);
+                }
                 continue;
             };
             v.blocks.insert((addr, (Env::new(), own_frame(&live, c))), block);
@@ -279,6 +283,19 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     let target = jit.module.target_config();
     b.finalize(target);
     Ok((work, census.get(), entries))
+}
+
+/// A cell of a cached op whose site's first way is empty: no run has reached it, so nothing is known
+/// of the tables it meets. The region leaves for its handler there rather than print the site's
+/// generic probe.
+fn unfilled(host: &Host, prog: &Program, c: &RegionCell) -> bool {
+    let Some(body) = prog.op(&c.op) else { return false };
+    let mut ls = Vec::new();
+    prog.leaves(body, &mut ls);
+    let ways = host.konst("offset-of crate::vm::site::Site ways").zip(host.konst("offset-of crate::vm::site::Way shape"));
+    let Some((ways, shape)) = ways.filter(|_| ls.iter().any(|(k, _)| k == "s")) else { return false };
+    let at = host.layout.site + (ways + shape) as usize / size_of::<u64>();
+    c.image.get(at) == Some(&0)
 }
 
 /// The values the function's effects need: what its stores, calls, branches and traps read,
