@@ -581,6 +581,20 @@ fn js_mapped_arguments_follow_the_resolved_parameter() {
 }
 
 #[law]
+fn js_declaration_targets_follow_scope_kind() {
+    check_js_projections(&[
+        ("function f(x){var x=9;return arguments[0];} function g(x=0){var x=9;return arguments[0];} f(1)+':'+g(1);", "9:1"),
+        ("let arguments=1; {function published(){return 7;}} globalThis.published()+arguments;", "8"),
+        ("let f=()=>{{function local(){return 3;}} return local();}; f()+':'+typeof globalThis.local;", "3:undefined"),
+        ("function f(x,arguments){var x;return x+arguments;} f(4,5);", "9"),
+        ("function f(x){{function x(){return 0;}}{function g(){return x;}}return g();} f(7);", "7"),
+        ("function f(){let a; {function g(){return 1;}a=g;} {function g(){return 2;}} return a()+':'+g();} f();", "1:2"),
+        ("eval('var v=3;function read(){return v;}let onlyHere=7;'); read()+':'+typeof onlyHere+':'+(delete globalThis.v);", "3:undefined:true"),
+        ("'use strict'; {function hidden(){}} typeof hidden;", "undefined"),
+    ]);
+}
+
+#[law]
 fn js_hoisted_scope_and_argument_mapping() {
     check_js_projections(&[
         ("let arguments=6; var a=7; function f(){return a;} arguments+globalThis.a+globalThis.f();", "20"),
