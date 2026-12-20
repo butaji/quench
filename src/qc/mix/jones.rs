@@ -432,6 +432,10 @@ fn js_generator_scopes() {
 #[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
+        ("function f({x},...r){{function x(){} function r(){}}return x+r[0];} f({x:7},2);", "9"),
+        ("function f(a){{function arguments(){}} return arguments[0];} f(6);", "6"),
+        ("function f(x){{function y(){return x;}}return y();} f(4);", "4"),
+        ("function f(x){eval('var y=x+1'); return ()=>y;} const a=f(1), b=f(6); a()+':'+b();", "2:7"),
         ("function f(x){x++;return arguments[0];} function g(x=0){x++;return arguments[0];} f(3)+':'+g(3);", "4:3"),
         ("let f=({x},...rest)=>()=>++x+rest.length; let a=f({x:1},0), b=f({x:7}); a()+':'+b()+':'+a();", "3:8:4"),
         ("function f(x){ {function x(){return 0;}} return x; } f(7);", "7"),

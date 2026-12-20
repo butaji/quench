@@ -51,16 +51,15 @@
 
 ; (pred, term): pred is the slot key of a dynamic variable leaf of t in src, nil at a root.
 (define (leaf-of t src)
-  (let ((i 2) (c nil))
-    (cond ((= (get t 1) "var")
-           (if (dyn? src (get t 2)) (list (.. (get src "name") "/" (get t 2)) t) (list nil t)))
-          (else
-           (while (and (not c) (<= i (len t)))
-             (if (and (pair? (get t i)) (get NBT (get t i))) (set! c (get t i)))
-             (set! i (+ i 1)))
-           (if (and c (not (and (= (get t 1) "prim") (get ALWAYS-DYNAMIC (get t 2)))))
-               (leaf-of c src)
-               (list nil t))))))
+  (cond ((= (get t 1) "var")
+         (if (dyn? src (get t 2)) (list (.. (get src "name") "/" (get t 2)) t) (list nil t)))
+        ((and (= (get t 1) "prim") (get ALWAYS-DYNAMIC (get t 2))) (list nil t))
+        (else (leaf-child t src 2))))
+
+(define (leaf-child t src i)
+  (cond ((> i (len t)) (list nil t))
+        ((and (pair? (get t i)) (get NBT (get t i))) (leaf-of (get t i) src))
+        (else (leaf-child t src (+ i 1)))))
 
 (define (level dl d) (if d (+ dl 1) dl))
 
@@ -70,11 +69,12 @@
     d))
 
 (define (an-from e i fi dl)
-  (let ((d #f))
-    (while (<= i (len e))
-      (if (an (get e i) fi dl) (set! d #t))
-      (set! i (+ i 1)))
-    d))
+  (an-children e i fi dl #f))
+
+; Every child must be annotated even after the first dynamic operand.
+(define (an-children e i fi dl d)
+  (if (> i (len e)) d
+      (an-children e (+ i 1) fi dl (if (an (get e i) fi dl) #t d))))
 
 (define (an-if e fi dl)
   (let ((c (an (get e 2) fi dl)))
@@ -139,13 +139,9 @@
           (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)
-  (let ((slots (get e 2)) (i 1))
-    (while (<= i (len slots))
-      (raise fi (get slots i) #t "fnparam" e fi)
-      (put! (get fi "dlv") (get slots i) (+ dl 1))
-      (set! i (+ i 1)))
-    (an (get e 3) fi (+ dl 1))
-    #t))
+  (bind-dynamic-slots e fi (+ dl 1) "fnparam" 1)
+  (an (get e 3) fi (+ dl 1))
+  #t)
 
 ; The parameter list is static; the slot of the cells static, set at the body's level.
 (define (an-fnc e fi dl)
@@ -425,11 +421,14 @@
 
 ; Variables a let-values or a forin binds: dynamic, set at level `dl`.
 (define (an-slots e fi dl)
-  (let ((i 1) (slots (get e 2)))
-    (while (<= i (len slots))
-      (raise fi (get slots i) #t "slots" e fi)
-      (put! (get fi "dlv") (get slots i) dl)
-      (set! i (+ i 1)))))
+  (bind-dynamic-slots e fi dl "slots" 1))
+
+(define (bind-dynamic-slots e fi dl reason i)
+  (if (<= i (len (get e 2)))
+      (let ((slot (get (get e 2) i)))
+        (raise fi slot #t reason e fi)
+        (put! (get fi "dlv") slot dl)
+        (bind-dynamic-slots e fi dl reason (+ i 1)))))
 
 (define (an-forin e fi dl)
   (an (get e 3) fi dl)
@@ -584,43 +583,47 @@
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
           ((and (= t "call") (get SITE e))
-           (let ((g (get SITE e)) (i 3))
-             (while (<= i (len e))
-               (mark-holds fi g (- i 2) (get e i))
-               (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
-               (set! i (+ i 1)))))
+           (call-cell-flow e fi (get SITE e) 3))
+
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
           ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
-    (if (not (= t "const"))
-        (let ((i 2))
-          (while (<= i (len e))
-            (if (pair? (get e i)) (cell-flow (get e i) fi))
-            (set! i (+ i 1)))))))
+    (if (not (= t "const")) (child-cell-flow e fi 2))))
 
-; The escapes term e throws to that are made outside it: run-time escapes.
+(define (call-cell-flow e fi g i)
+  (if (<= i (len e))
+      (do (mark-holds fi g (- i 2) (get e i))
+          (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
+          (call-cell-flow e fi g (+ i 1)))))
+
+(define (child-cell-flow e fi i)
+  (if (<= i (len e))
+      (do (if (pair? (get e i)) (cell-flow (get e i) fi))
+          (child-cell-flow e fi (+ i 1)))))
+
+; Only throws targeting an escape outside this term cross a runtime boundary.
+; Collect all local targets before visiting throws, independent of child order.
 (define (box-outer-escapes e fi)
-  (let ((inner (table)))
-    (escapes-made e inner)
-    (escapes-thrown e inner fi)))
+  (escapes-thrown e (escapes-made e (list)) fi))
 
 (define (escapes-made e out)
-  (if (pair? e)
-      (let ((t (get e 1)) (i 2))
-        (if (= t "esc") (put! out (get e 3) #t))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (escapes-made (get e i) out)
-              (set! i (+ i 1)))))))
+  (cond ((or (not (pair? e)) (= (get e 1) "const")) out)
+        (else (escapes-made-from e 2 (if (= (get e 1) "esc") (assoc out (get e 3) #t) out)))))
+
+(define (escapes-made-from e i out)
+  (if (> i (len e)) out
+      (escapes-made-from e (+ i 1) (escapes-made (get e i) out))))
 
 (define (escapes-thrown e inner fi)
   (if (pair? e)
-      (let ((t (get e 1)) (i 2))
+      (let ((t (get e 1)))
         (if (and (or (= t "throw") (= t "throw*")) (not (get inner (get e 2)))) (raise fi (get e 2) #t "escape" e fi))
-        (if (not (= t "const"))
-            (while (<= i (len e))
-              (escapes-thrown (get e i) inner fi)
-              (set! i (+ i 1)))))))
+        (if (not (= t "const")) (escapes-thrown-from e 2 inner fi)))))
+
+(define (escapes-thrown-from e i inner fi)
+  (if (<= i (len e))
+      (do (escapes-thrown (get e i) inner fi)
+          (escapes-thrown-from e (+ i 1) inner fi))))
 
 ; A function's result: a cell in it marks the function; a residual result is lifted.
 (define (fn-cell-flow fi)
