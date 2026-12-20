@@ -143,9 +143,7 @@
 
 (define (ic-ev e env) (ji-expr e env))
 (define (ic-body body env)
-  (with-return (fn (ret)
-    (let ((ipc (cell #f JI-IN-PARAM #t)))
-      (ji-hoist body 1 (list JI-IN-PARAM ipc env) ret "function")))))
+  (with-return (fn (ret) (ji-hoist body 1 env ret "function"))))
 (define (ic-mut? name env) #t)
 (define JI-THIS "%js-this")
 (define JI-GEN "%js-gen")
@@ -3027,14 +3025,14 @@
               (let ((stmts (ji-eval-parse v is-strict env)))
                 (if (ji-has-using? stmts 1) (es-throw-syntax-error "'using' declaration is not allowed at top level of eval"))
                 (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1)))
-                      (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (ipc (ic-lookup env JI-IN-PARAM)))
+                      (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (in-param (ji-lookup-local env JI-IN-PARAM)))
                   (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
                       (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
-                  (if (and (not eval-strict) (or (and plc (ic-has? plc "arguments")) (and ipc (cell-get ipc) (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
+                  (if (and (not eval-strict) (or (and plc (ic-has? plc "arguments")) (and in-param (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
                       (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
                   (let ((pvars (js-hoist-stmts stmts 1 nil #t))
                         (iec (cell #t JI-IN-EVAL #t)))
-                    (if (and (not eval-strict) plc ipc (cell-get ipc)) (ji-check-eval-param-conflict pvars plc))
+                    (if (and (not eval-strict) plc in-param) (ji-check-eval-param-conflict pvars plc))
                     (if (not eval-strict) (ji-check-eval-lex-conflict pvars env))
                     (let ((eenv (if (and eval-strict (not is-strict)) (list JI-IN-EVAL iec (list JI-STRICT #t env)) (list JI-IN-EVAL iec env))))
                       (let ((evb (if eval-strict nil (ji-evars-object eenv)))
@@ -3249,10 +3247,10 @@
                  (ji-params-env params (+ i 1) (list p pc env))))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
                (ji-tdz-pat (get p 2) env #f))
-              (else
-               (let ((ipc (cell #t JI-IN-PARAM #t)))
-                 (ji-params-env params (+ i 1) (ji-tdz-pat p (list JI-IN-PARAM ipc env) #f))))))))
+              (else (ji-params-env params (+ i 1) (ji-tdz-pat p env #f)))))))
 
+; Restrict parameter conflicts to the initializer. Its body and nested
+; functions get their own declaration rules, even after suspension.
 (define (ji-init-params params i args env)
   (if (<= i (len params))
       (let ((p (get params i)) (idx (- i 1)))
@@ -3260,9 +3258,9 @@
                (ji-set-if! (ji-lookup-local env p) (es-arg args idx))
                (ji-init-params params (+ i 1) args env))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
-               (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arr-len args)) env #f))
+               (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arr-len args)) (list JI-IN-PARAM #t env) #f))
               (else
-               (ji-init-pat p (es-arg args idx) env #f)
+               (ji-init-pat p (es-arg args idx) (list JI-IN-PARAM #t env) #f)
                (ji-init-params params (+ i 1) args env))))))
 
 ; Layout names are in reverse source order. Keep only the last index

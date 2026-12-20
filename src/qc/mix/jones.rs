@@ -464,6 +464,16 @@ fn js_block_declarations_share_eval_scope() {
 }
 
 #[law]
+fn js_eval_parameter_phase_ends_before_body() {
+    check_js_projections(&[
+        ("function* g(n=1){yield 1;eval('var n=3');yield n;}let a=g();a.next();a.next().value;", "3"),
+        ("function* g(n=1){yield 1;eval('var arguments=3');yield arguments;}let a=g();a.next();a.next().value;", "3"),
+        ("let f=(n=1)=>eval('var n=3;n');f();", "3"),
+        ("function f(n=(()=>eval('var n=3;n'))()){return n;}f();", "3"),
+    ]);
+}
+
+#[law]
 fn js_eval_scope_scan() {
     let mut vm = js_vm();
     for (src, expected) in [
