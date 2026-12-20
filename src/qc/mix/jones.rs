@@ -550,6 +550,16 @@ fn js_parameter_and_completion_scopes() {
     ]);
 }
 
+#[law]
+fn js_loop_binding_layouts() {
+    check_js_projections(&[
+        ("let a=[],i=8; for(let [i,j]=[0,2],k=3;i<3;i++,j+=2){k++;a.push(()=>i+10*j+100*k);} i+':'+a.map(f=>f()).join(',');", "8:420,541,662"),
+        ("let f=[],u=[]; for(let i=0,init=()=>i;i<2;u.push(()=>i),i++){f.push(()=>i);f.push(init);} f.map(g=>g()).join(',')+':'+u.map(g=>g()).join(',');", "0,0,1,0:1,2"),
+        ("let f=[]; outer: for(let i=0;i<3;i++){for(let j=0;j<2;j++){if(j) continue outer; f.push(()=>i);}} f.map(g=>g()).join(',');", "0,1,2"),
+        ("let sum=0; for(let {}={};sum<3;sum++){} sum;", "3"),
+    ]);
+}
+
 const JS_FEATURES: &[(&str, &str)] = &[
     (r#"var target = 0; let result = 0; { const base = 10; function target({ a: [x = base, ...rest] }) { const n = x + rest.length; try { n = 0; } catch (e) { return n + ':' + e.name; } } result = target({ a: [undefined, 1, 2] }); } result + ':' + typeof target;"#, "12:TypeError:function"),
     ("let x=9; let r; try { let f=()=>x; let x=3; r=f(); } finally { let f=()=>x; let x=4; r+=f(); } r+x;", "16"),
