@@ -131,14 +131,14 @@
 (define (es-date-leap-year? y) (or (= (es-mod y 400) 0) (and (= (es-mod y 4) 0) (not (= (es-mod y 100) 0)))))
 (define (es-date-days-in-month y m) (match m (2 (if (es-date-leap-year? y) 29 28)) (4 30) (6 30) (9 30) (11 30) (_ 31)))
 
-(define (es-date-parse-tz s pos len)
+(define (es-date-parse-tz s pos len bare-ok)
   (if (>= pos len) (es-args-2 #t 0)
       (let ((ch (js-str-char-at s pos)))
         (cond ((or (= ch "Z") (= ch "z")) (es-args-2 (= (+ pos 1) len) 0))
               ((or (= ch "+") (= ch "-"))
                (let ((sign (if (= ch "+") -1 1)) (hh (es-date-parse-digits s (+ pos 1) 2 0)) (p1 (+ pos 3)))
                  (cond ((or (< hh 0) (> hh 23)) (es-args-2 #f 0))
-                       ((>= p1 len) (es-args-2 #t (* sign (* hh 3600000))))
+                       ((>= p1 len) (es-args-2 bare-ok (* sign (* hh 3600000))))
                        (else (let ((p2 (if (= (js-str-char-at s p1) ":") (+ p1 1) p1)))
                                (let ((mm (es-date-parse-digits s p2 2 0)))
                                  (if (or (< mm 0) (> mm 59) (not (= (+ p2 2) len))) (es-args-2 #f 0)
@@ -160,7 +160,7 @@
             (>= p1 len) (not (= (js-str-char-at s p1) ":"))) ES-NAN
         (let ((mi (es-date-parse-digits s (+ p1 1) 2 0)) (sp (es-date-parse-opt s (+ p1 3) len #f)))
           (let ((sec (es-arg sp 0)) (mp (es-date-parse-opt s (es-arg sp 1) len #t)))
-            (let ((ms (es-arg mp 0)) (tz (es-date-parse-tz s (es-arg mp 1) len)))
+            (let ((ms (es-arg mp 0)) (tz (es-date-parse-tz s (es-arg mp 1) len #f)))
               (if (or (< mi 0) (> mi 59) (< sec 0) (< ms 0)
                       (and (= hh 24) (or (> mi 0) (> sec 0) (> ms 0))) (not (es-arg tz 0))) ES-NAN
                   (let ((base (es-date-ms-from-parts y (- m 1) d hh mi sec ms)))
@@ -210,7 +210,7 @@
                       (es-date-parse-month-name (js-str-slice s 4 7)) (es-date-parse-digits s 8 2 0) 16 19 22)))
           (if (not (es-date-finite? base)) ES-NAN
               (if (and (>= len 33) (= (js-str-slice s 25 28) "GMT"))
-                  (let ((tz (es-date-parse-tz (js-str-slice s 28 33) 0 5)))
+                  (let ((tz (es-date-parse-tz (js-str-slice s 28 33) 0 5 #t)))
                     (if (not (es-arg tz 0)) base (es-date-time-clip (+ base (es-arg tz 1)))))
                   base))))))
 
@@ -221,10 +221,47 @@
       (es-date-parse-hms-base s (es-date-parse-digits s 12 4 0)
         (es-date-parse-month-name (js-str-slice s 8 11)) (es-date-parse-digits s 5 2 0) 17 20 23)))
 
+; Implementation-defined fallback: [+-]Y{1,6}-M{1,2}-D{1,2}[ H{1,2}:m{1,2}[:s{1,2}[.f]]][tz]
+(define (es-date-num s p mx)
+  (let loop ((q p) (a 0))
+    (js-tick)
+    (let ((cc (if (< q (js-str-len s)) (js-str-char-code-at s q) 0)))
+      (if (and (< (- q p) mx) (>= cc 48) (<= cc 57)) (loop (+ q 1) (+ (* a 10) (- cc 48)))
+          (es-args-2 (if (= q p) -1 a) q)))))
+
+(define (es-date-at? s p ch) (and (< p (js-str-len s)) (= (js-str-char-at s p) ch)))
+
+(define (es-date-parse-loose-time s p len y m d)
+  (let ((hr (es-date-num s p 2)))
+    (let ((mn (es-date-num s (+ (es-arg hr 1) 1) 2)) (has-m (es-date-at? s (es-arg hr 1) ":")))
+      (let ((has-s (es-date-at? s (es-arg mn 1) ":")))
+        (let ((sc (if has-s (es-date-num s (+ (es-arg mn 1) 1) 2) (es-args-2 0 (es-arg mn 1)))))
+          (let ((fr (if (and has-s (es-date-at? s (es-arg sc 1) ".")) (es-date-parse-frac s (+ (es-arg sc 1) 1) len 0 0)
+                        (es-args-2 (es-arg sc 1) 0))))
+            (let ((hh (es-arg hr 0)) (mi (es-arg mn 0)) (sec (es-arg sc 0)) (ms (es-arg fr 1))
+                  (tz (es-date-parse-tz s (es-arg fr 0) len #t)))
+              (if (or (not has-m) (< hh 0) (> hh 24) (< mi 0) (> mi 59) (< sec 0) (> sec 59) (not (es-arg tz 0))
+                      (and (= hh 24) (> (+ (+ mi sec) ms) 0))) ES-NAN
+                  (let ((base (es-date-ms-from-parts y (- m 1) d hh mi sec ms)))
+                    (if (es-date-finite? base) (es-date-time-clip (+ base (es-arg tz 1))) ES-NAN))))))))))
+
+(define (es-date-parse-loose s)
+  (let ((len (js-str-len s)) (neg (es-date-at? s 0 "-")))
+    (let ((yr (es-date-num s (if (or neg (es-date-at? s 0 "+")) 1 0) 6)))
+      (let ((mo (es-date-num s (+ (es-arg yr 1) 1) 2)))
+        (let ((dy (es-date-num s (+ (es-arg mo 1) 1) 2)))
+          (let ((y (if neg (- 0 (es-arg yr 0)) (es-arg yr 0))) (m (es-arg mo 0)) (d (es-arg dy 0)) (p (es-arg dy 1)))
+            (cond ((or (< (es-arg yr 0) 0) (not (es-date-at? s (es-arg yr 1) "-")) (not (es-date-at? s (es-arg mo 1) "-"))
+                       (< m 1) (> m 12) (< d 1) (> d (es-date-days-in-month y m))) ES-NAN)
+                  ((>= p len) (es-date-ms-from-parts y (- m 1) d 0 0 0 0))
+                  ((es-date-at? s p " ") (es-date-parse-loose-time s (+ p 1) len y m d))
+                  (else ES-NAN))))))))
+
+(define (es-date-or r s f) (if (es-nan? r) (f s) r))
+
 (define (es-date-parse v)
   (let ((s (js-str-trim (es-to-str v))))
-    (let ((r (es-date-parse-iso s)))
-      (if (not (es-nan? r)) r (let ((r2 (es-date-parse-tostring s))) (if (not (es-nan? r2)) r2 (es-date-parse-utc s)))))))
+    (es-date-or (es-date-or (es-date-or (es-date-parse-iso s) s es-date-parse-tostring) s es-date-parse-utc) s es-date-parse-loose)))
 
 (define (es-date-utc-from-args args)
   (let ((argc (es-arg-len args)))

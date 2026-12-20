@@ -193,7 +193,8 @@
           (if (<= n 512)
               (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
                     (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
-                  (rawset buf "[[LastTA]]" ta)))))))
+                  (rawset buf "[[LastTA]]" ta))
+              (do (es-ta-flush-to-buf buf) (rawset buf "[[LastTA]]" nil)))))))
 
 (define (es-ta-check-not-detached o)
   (es-ta-require (not (es-ta-is-oob? o)) "Cannot perform operation on a detached or out-of-bounds TypedArray")
@@ -359,11 +360,11 @@
 
 ; ---- TypedArray hot array loops ----
 
-(define (es-ta-zero-fill o name i n) (if (< i n) (es-ta-fill-loop o (es-ta-zero-val name) i n)))
+(define (es-ta-zero-fill o name i n) (if (< i n) (es-ta-fill-loop o name (es-ta-zero-val name) i n)))
 
-(define (es-ta-fill-loop o val i end)
+(define (es-ta-fill-loop o name val i end)
   (let loop ((j i))
-    (when (< j end) (js-tick) (rawset o (es-num-to-str j) val) (loop (+ j 1)))))
+    (when (< j end) (js-tick) (es-ta-write-raw o name j val) (loop (+ j 1)))))
 
 (define (es-ta-write-raw dst name i cv)
   (let ((sid (es-ta-sab-id dst)))
@@ -1223,7 +1224,7 @@
             (let ((st (es-norm-idx (es-arg args 1) len 0))
                   (en (if (es-undef? (es-arg args 2)) len (es-norm-idx (es-arg args 2) len len))))
               (es-ta-check-not-detached this)
-              (let ((real-en (jp-min en (es-ta-get-len this)))) (when (< st real-en) (es-ta-fill-loop this val st real-en))) this))))
+              (let ((real-en (jp-min en (es-ta-get-len this)))) (when (< st real-en) (es-ta-fill-loop this (rawget this "[[TypedArrayName]]") val st real-en))) this))))
         (es-ta-def-ta-m ta-proto "copyWithin" 2 #t (fn (this args)
           (let ((len (es-ta-get-len this)))
             (let ((to (es-norm-idx (es-arg args 0) len 0)) (from (es-norm-idx (es-arg args 1) len 0))
