@@ -22,7 +22,8 @@
     "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
     "jt2-obj-props" "jt2-obj-rest" "jt2-opt-short" "jt2-pat-names" "jt2-pat-names-rest"
     "jt2-prop" "jt2-prop-key" "jt2-prop-value" "jt2-put-member" "jt2-regexp" "jt2-short"
-    "jt2-stmt-cells" "jt2-switch" "jt2-take-nt" "jt2-to-obj" "jt2-assign-pat" "jt2-param-names" "jt2-params-cells" "jt2-catch-cells" "jt2-head-cells" "jt2-lex-cells" "jt2-case-cells" "jt2-stmt-cells"))
+    "jt2-stmt-cells" "jt2-switch" "jt2-to-obj" "jt2-assign-pat" "jt2-param-names" "jt2-params-cells" "jt2-catch-cells" "jt2-head-cells" "jt2-lex-cells" "jt2-case-cells" "jt2-stmt-cells"
+    "jt2-simple-params?" "jt2-simple-name" "jt2-simple-cells"))
 
 ; Binding-time declarations (as js-interp2.qc's): S = static, D = dynamic.
 (define BT-SIGS
@@ -35,6 +36,9 @@
   ("jt2-bind-arr" S D S S)
   ("jt2-bind-name" S D S S)
   ("jt2-params-set" S S D S)
+  ("jt2-simple-params?" S S)
+  ("jt2-simple-name" S)
+  ("jt2-simple-cells" S S S D S)
   ("jt2-loop-set" S D S)
   ("jt2-iter-with" S S D D D S D)
   ("jt2-switch-run" D S S D D)
@@ -89,7 +93,6 @@
   ("jt2-regexp" S)
   ("jt2-short" S)
   ("jt2-switch" S S D D D)
-  ("jt2-take-nt")
   ("jt2-to-obj" D)))
 
 ; ---- the names a pattern binds (static): a binding pattern (a name, or a pattern node) or an
@@ -162,6 +165,22 @@
 
 (define (jt2-const-mark n mode env)
   (if (= mode "const") (jt-mark (.. "%const:" n) #t env) env))
+
+; Whether the parameters from index i on are all plain names (no pattern, default or rest): each is
+; then a cell made holding its argument, with no earlier placeholder to set.
+(define (jt2-simple-params? ps i)
+  (cond ((> i (len ps)) #t)
+        ((or (= (kind (get ps i)) "string") (= (jt-tag (get ps i)) "Ident")) (jt2-simple-params? ps (+ i 1)))
+        (else #f)))
+
+(define (jt2-simple-name p) (if (= (kind p) "string") p (get p 2)))
+
+(define (jt2-simple-cells ps i env args body)
+  (if (> i (len ps))
+      (jt-body-run ps body env)
+      (let ((n (jt2-simple-name (get ps i))))
+        (let ((c (cell (es-arg args (- i 1)) n #t)))
+          (jt2-simple-cells ps (+ i 1) (ic-extend env n c) args body)))))
 
 ; The parameters' values bound into their cells: a rest parameter takes the arguments from its index.
 (define (jt2-params-set ps i args env)
@@ -446,7 +465,7 @@
     (let ((v (if (= (get p 4) 1) (jt-expr (get p 3) env) (jt-expr-named (get p 3) env (get p 2)))))
       (if (and (= (get p 4) 0) (= key "__proto__"))
           (es-obj-set o key v)
-          (es-def-data-desc o key v #t #t #t)))))
+          (es-def-enum o key v)))))
 
 (define (jt2-copy-spread o src)
   (if (es-nullish? src)
@@ -543,12 +562,5 @@
 
 (define JT2-NT "%js2-nt")
 (define JT2-CHAIN "%js2-chain")
-
-; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
-; clears it so that the calls its body makes see undefined.
-(define (jt2-take-nt)
-  (let ((v (rawget ES-R "new-target")))
-    (do (rawset ES-R "new-target" ES-UNDEF)
-        (if (= v nil) ES-UNDEF v))))
 
 (define (jt2-regexp e) (es-regexp-new (get e 2) (get e 3)))

@@ -1194,6 +1194,8 @@
     v))
 
 (define (es-def-const o k v) (es-def-data-desc o k v #f #f #f))
+; An ordinary data property: writable, enumerable and configurable (an object literal's, a field's).
+(define (es-def-enum o k v) (es-def-data-desc o k v #t #t #t))
 (define (es-def-ro-tag o tag) (es-def-data-desc o (es-well-known-sym "toStringTag") tag #f #f #t))
 
 (define (es-is-ctor? v)
@@ -1613,6 +1615,95 @@
       (rawset obj ES-PROTO-KEY nt-proto)
       obj)))
 
+; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
+; clears it so that the calls its body makes see undefined.
+(define (es-take-new-target)
+  (let ((v (rawget ES-R "new-target")))
+    (do (rawset ES-R "new-target" ES-UNDEF)
+        (if (= v nil) ES-UNDEF v))))
+
+; Private members (ECMA-262 PrivateElementFind and friends): a token per private name, a bag per object.
+(define (es-priv-bag obj create)
+  (if (not (es-tbl? obj))
+      nil
+      (let ((b (rawget obj "[[PrivateFields]]")))
+        (if (and (= b nil) create)
+            (let ((nb (table)))
+              (do (rawset obj "[[PrivateFields]]" nb) nb))
+            b))))
+
+(define (es-priv-lookup obj tok)
+  (if (not (es-object-or-fn? obj))
+      nil
+      (let ((bag (rawget obj "[[PrivateFields]]")))
+        (if (= bag nil) nil (rawget bag tok)))))
+
+(define (es-priv-def obj tok kind val)
+  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
+      (es-throw-type-error "Cannot add private member to non-extensible object")
+      nil)
+  (let ((bag (es-priv-bag obj #t)))
+    (let ((entry (rawget bag tok)))
+      (let ((has (not (= entry nil))))
+        (if (or (and has (or (= kind "field") (= kind "method")))
+                (and has (and (= kind "get") (not (= (rawget entry "get") nil))))
+                (and has (and (= kind "set") (not (= (rawget entry "set") nil)))))
+            (es-throw-type-error "Cannot initialize private member twice on the same object")
+            nil)
+        (let ((e (if has entry (table))))
+          (do (cond ((= kind "get") (rawset e "get" val))
+                    ((= kind "set") (rawset e "set" val))
+                    ((= kind "method") (do (rawset e "v" val) (rawset e "has-v" #t) (rawset e "pm" #t)))
+                    (else (do (rawset e "v" val) (rawset e "has-v" #t))))
+              (rawset bag tok e)))))))
+
+(define (es-priv-get obj tok key)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
+          ((rawget e "has-v") (rawget e "v"))
+          ((not (= (rawget e "get") nil)) (es-fn-call (rawget e "get") obj (es-arr-new)))
+          (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
+
+(define (es-priv-set obj tok key val)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot write private member " key " to an object whose class did not declare it")))
+          ((rawget e "pm") (es-throw-type-error (.. "Private method " key " is not writable")))
+          ((rawget e "has-v") (do (rawset e "v" val) val))
+          ((not (= (rawget e "set") nil))
+           (let ((a (es-arr-new))) (do (es-arr-push a val) (es-fn-call (rawget e "set") obj a) val)))
+          (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
+
+; `#x in o`: whether the object o has the private member of token tok.
+(define (es-priv-has obj tok)
+  (if (not (es-object-or-fn? obj))
+      (es-throw-type-error "Cannot use 'in' operator to search for private name in primitive")
+      (let ((bag (es-priv-bag obj #f)))
+        (if (es-tbl? bag) (not (= (rawget bag tok) nil)) #f))))
+
+; Class evaluation helpers: the new.target check of a class constructor, the freezing and hiding of
+; definitions, and the prototype of a derived class.
+(define (es-hide-member target key)
+  (let ((d (rawget (es-ensure-descs target) key)))
+    (if (es-tbl? d) (rawset d "enumerable" #f) nil)))
+
+(define (es-no-new-target?)
+  (let ((v (rawget JI-NT-STACK "v"))) (or (es-nil? v) (es-undef? v))))
+
+(define (es-heritage sc)
+  (cond ((es-null? sc) ES-NULL)
+        ((not (es-is-ctor? sc)) (es-throw-type-error "Class extends value is not a constructor or null"))
+        (else
+         (let ((pp (es-obj-get sc "prototype")))
+           (if (or (es-null? pp) (es-object-or-fn? pp))
+               pp
+               (es-throw-type-error "Class extends value does not have valid prototype property"))))))
+
+(define (es-freeze-proto fobj)
+  (let ((ds (es-get-descs fobj)))
+    (if (es-tbl? ds)
+        (let ((pd (rawget ds "prototype"))) (if (es-tbl? pd) (rawset pd "writable" #f) nil))
+        nil)))
+
 (define (es-new-with-target ctor args new-target)
   (cond ((es-proxy? ctor)
          (let ((trap (es-proxy-trap ctor "construct")) (target (rawget ctor ES-PROXY-TARGET))
@@ -1909,6 +2000,12 @@
   (if (= op "++")
       (+ (es-to-num old) 1)
       (- (es-to-num old) 1)))
+
+; The new value of an update (++ or --) of old, a numeric or a bigint (its step is one bigint).
+(define (es-update-val op old)
+  (if (es-bigint? old)
+      (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1"))
+      (es-update-op op old)))
 
 (define (es-print v)
   (ES-IO-WRITE (es-to-str v))
