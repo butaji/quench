@@ -1,7 +1,6 @@
-//! Lua 5.4 source to its syntax tree, built in the Block store.
-//!
-//! The tree is Blocks (`block`): a node is `(tag line kid...)`, its head a `Head`; the tags and their
-//! children, in order (Str: a string atom; a list's or names' items follow its line):
+//! Lua 5.4 source to its syntax tree: parsed by the QuenchCode parser (qc/parse.qc, qc/lua-grammar.qc),
+//! natively compiled. A tree is a table: a node is `{tag, line, kid...}`; the tags and their children,
+//! in order (a list's or names' items follow its line; a string is a string value):
 //!
 //! ```text
 //! chunk      block
@@ -39,32 +38,10 @@
 //! paren      e
 //! ```
 
-mod expr;
-mod lex;
 pub mod load;
-mod parse;
-mod string;
-mod tokens;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]
 mod awfy_tests;
-
-use crate::block::{Blocks, Ref};
-
-/// Parses a chunk into `b`. Errors read as lua5.4's: `chunkname:line: message near 'token'`.
-pub fn parse(b: &mut Blocks, src: &[u8], chunkname: &str) -> Result<Ref, String> {
-    parse::Parser::new(b, src, chunkname)?.chunk()
-}
-
-/// A tree as an s-expression without lines: `(tag kid ...)`, strings quoted.
-pub fn sexp(b: &Blocks, r: Ref) -> String {
-    let mut out = String::new();
-    b.write(r, LINE_KIDS, &mut out);
-    out
-}
-
-/// Children every Lua node starts with: its line.
-const LINE_KIDS: usize = 1;

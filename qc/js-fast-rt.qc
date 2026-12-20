@@ -193,7 +193,7 @@
 (define (jf-try-call try-fn catch-fn finally-fn)
   (let-values ((ok res) (pcall try-fn))
     (if (and (not ok) (jf-fn? catch-fn))
-        (let-values ((f-ok f-res) (pcall catch-fn res)) (jf-try-finish f-ok f-res finally-fn))
+        (let-values ((f-ok f-res) (pcall catch-fn nil res)) (jf-try-finish f-ok f-res finally-fn))
         (jf-try-finish ok res finally-fn))))
 
 (define (jf-try-finish ok res finally-fn)

@@ -556,7 +556,9 @@
     (cond ((or (= t "cell") (= t "steal")) (mark-holder fi (get e 2) "cell") (if (= t "cell") (lifted (get e 3) fi)))
           ((= t "esc") (mark-holder fi (get e 3) "esc")
                        (if (dyn? fi (get e 3)) (box-outer-escapes (get e 4) fi)))
-          ((or (= t "fn") (= t "fnc")) (box-outer-escapes e fi))
+          ((or (= t "fn") (= t "fnc"))
+           (do (box-outer-escapes e fi)
+               (lifted (get e (if (= t "fn") 3 5)) fi)))
           ((or (= t "let") (= t "set")) (mark-holds fi fi (get e 2) (get e 3))
                                         (if (dyn? fi (get e 2)) (lifted (get e 3) fi)))
           ((and (= t "call") (get SITE e))
@@ -569,8 +571,6 @@
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
           ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
-    (if (= t "fn") (lifted (get e 3) fi))
-    (if (= t "fnc") (lifted (get e 5) fi))
     (if (not (= t "const"))
         (let ((i 2))
           (while (<= i (len e))
@@ -900,11 +900,12 @@
           ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
           (else r))))
 
-; A root is dynamic program text when it is an intrinsic run-time source of program text: the eval
-; argument (es-arg) or the parse of a run-time source (js-parse). The cause graph already follows a
-; dynamic variable back to its root, so every violation downstream of such text has such a root.
+; Only direct eval consumes its argument as program text. Reading an ordinary
+; argument (including a property key) must not exempt its downstream uses.
 (define (bt-text-root? r)
-  (and (= (get r 1) "intrinsic") (or (= (get r 3) "es-arg") (= (get r 3) "js-parse"))))
+  (and (= (get r 1) "intrinsic")
+       (or (= (get r 3) "js-parse")
+           (and (= (get r 3) "es-arg") (= (get r 4) "ji-direct-eval")))))
 
 ; One line per violation: its root's function, reason, term and class: "text" (dynamic program
 ; text, legitimately dynamic) or "static" (the law counts these: they must reach 0).

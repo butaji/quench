@@ -9,6 +9,51 @@
                      "qi-let-values" "qi-set-values" "qi-forin" "qi-forin-body" "qi-va-view" "ic-ev" "ic-body"
                      "qi-cells" "qi-inits"))
 
+; Check every syntax walk against the same binding-time contract as JS and Lua.
+; Names, forms, indices and lexical layout are static. Iterator values,
+; argument cells, function values and return escapes can be dynamic.
+(define BT-SIGS
+  '(("qi-run" S)
+    ("qi-ev" S S)
+    ("qi-body" S S S)
+    ("qi-form" S S)
+    ("qi-has?" S S S)
+    ("qi-va-view" S S S)
+    ("qi-special" S S S)
+    ("qi-for" S S)
+    ("qi-while" S S)
+    ("qi-fn" S S S S)
+    ("qi-return" D S S)
+    ("qi-return-values" D S S)
+    ("qi-list*" S S)
+    ("qi-let-values" S S S)
+    ("qi-set-values" S S S)
+    ("qi-forin" S S)
+    ("qi-forin-body" S S D D D S)
+    ("qi-define-or-exit" S S S)
+    ("qi-cond" S S S)
+    ("qi-logic" S S S S)
+    ("qi-let" S S S S)
+    ("qi-letrec" S S)
+    ("qi-cells" S S S)
+    ("qi-inits" S S S)
+    ("qi-prim" S S S)
+    ("qi-list" S S)
+    ("qi-concat" S S)
+    ("ic-ev" S S)
+    ("ic-body" S S)
+    ("ic-lookup" S S)
+    ("ic-var" S S)
+    ("ic-set" S D S)
+    ("ic-fn" S S S S)
+    ("ic-fn-va" S S S S)
+    ("ic-params" S S S)
+    ("ic-bind" S D S S)
+    ("ic-vals" S S S)
+    ("ic-vals*" S S S)
+    ("ic-call" D S S S)
+    ("ic-call*" D S S S)))
+
 (define (ic-ev e env) (qi-ev e env))
 ; A function's body, where (return e) leaves it with e: an escape only when the body returns, so
 ; a guest tail call stays one.

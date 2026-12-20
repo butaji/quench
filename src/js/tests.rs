@@ -240,3 +240,21 @@ fn direct_compiler_runs_in_its_own_realm() {
     vm.call(entry, &[global]).unwrap();
     assert_eq!(vm.get_global("answer"), Value::int(42));
 }
+
+#[test]
+fn imported_namespace_shares_hoisted_cells() {
+    use crate::qc::mix::load_source;
+    let mut vm = js_vm();
+    let dep = super::source_with_mode(&mut vm,
+        "export let x = 1; export function inc(){ x++; } export default function read(){ return x; }",
+        "dep.mjs", true).unwrap();
+    vm.set_global("test-module-ast", dep);
+    load_source(&mut vm, "(define (js-mod-load-ast spec base) (return spec test-module-ast))", "test-loader").unwrap();
+    let main = super::source_with_mode(&mut vm,
+        "import * as ns from 'dep.mjs'; let a = ns.x; ns.inc(); a + ':' + ns.x + ':' + ns.default();",
+        "main.mjs", true).unwrap();
+    vm.root_forever(main);
+    let path = vm.string(b"main.mjs");
+    let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
+    assert_eq!(val_str(&mut vm, value), "1:2:2");
+}

@@ -157,8 +157,32 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
     let division = list(vm, &[Value::FALSE]);
     let prefix = vm.string(prefix.as_bytes());
     call(vm, "mix", &[prog, entry, division, svals, prefix])?;
+    let declarations = vm.get_global("SIG-LIST");
+    if vm.items(declarations).is_empty() {
+        return Err("missing binding-time declarations".into());
+    }
     let text = call(vm, "bt-violations-text", &[])?;
-    Ok(String::from_utf8_lossy(vm.str_bytes(text).unwrap_or(b"")).lines().map(str::to_string).collect())
+    let bytes = vm.str_bytes(text).ok_or("missing binding-time diagnostics")?;
+    Ok(String::from_utf8_lossy(bytes).lines().map(str::to_string).collect())
+}
+
+#[law]
+fn missing_binding_time_declarations_fail_validation() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let prog = data(&mut vm, "(define (identity x) x)").unwrap();
+    vm.root_forever(prog);
+    let svals = list(&mut vm, &[Value::int(1)]);
+    let err = bt_violation_lines(&mut vm, prog, "identity", svals, "test").unwrap_err();
+    assert_eq!(err, "missing binding-time declarations");
+}
+
+#[law]
+fn ordinary_arguments_are_not_dynamic_program_text() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    for (source, expected) in [("ji-direct-eval", Value::TRUE), ("ji-copy-data-props-loop", Value::FALSE)] {
+        let root = boot::datum(&mut vm, format!(r#"("intrinsic" nil "es-arg" "{source}")"#).as_bytes());
+        assert_eq!(call(&mut vm, "bt-text-root?", &[root]).unwrap(), expected);
+    }
 }
 
 /// A later dynamic declaration cannot silently erase an earlier static contract.
@@ -179,15 +203,16 @@ fn conflicting_binding_time_declarations_are_reported() {
 /// function, reason, term and class). Returns the static-path count (class "static": not rooted in
 /// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
 /// (by class) to /tmp/bt-roots.txt.
-fn report_bt_roots(vm: &mut Vm) -> usize {
+fn report_bt_roots(vm: &mut Vm, violations: usize) -> usize {
     let g = vm.get_global("BT-ROOTS");
-    let text = String::from_utf8_lossy(vm.str_bytes(g).unwrap_or(b"")).into_owned();
+    let text = String::from_utf8_lossy(vm.str_bytes(g).expect("missing binding-time root report")).into_owned();
     // (class, function, reason, term) -> count
     let mut counts = std::collections::BTreeMap::<(String, String, String, String), usize>::new();
     let mut stat = 0usize;
     let mut text_n = 0usize;
     for line in text.lines() {
-        let Some((head, class)) = line.rsplit_once('\t') else { continue };
+        let (head, class) = line.rsplit_once('\t').expect("missing binding-time root class");
+        assert!(matches!(class, "text" | "static"), "unknown root class {class}");
         let mut f = head.splitn(3, '\t');
         if class == "text" { text_n += 1 } else { stat += 1 }
         let key = (
@@ -198,6 +223,7 @@ fn report_bt_roots(vm: &mut Vm) -> usize {
         );
         *counts.entry(key).or_insert(0) += 1;
     }
+    assert_eq!(stat + text_n, violations, "each binding-time violation must have a root");
     let mut rows: Vec<((String, String, String, String), usize)> = counts.into_iter().collect();
     rows.sort_by(|a, b| b.1.cmp(&a.1));
     let line = |((c, f, k, t), n): &((String, String, String, String), usize)| format!("{n:>4}  {c}  {f}  [{k}]  {t}\n");
@@ -206,7 +232,7 @@ fn report_bt_roots(vm: &mut Vm) -> usize {
         eprintln!("cannot write /tmp/bt-roots.txt: {e}");
     }
     let top: String = rows.iter().filter(|r| r.0 .0 == "static").take(15).map(line).collect();
-    eprintln!("static-path violations: {stat}\ndynamic-text variants: {text_n} (roots in dynamic program text: es-arg, js-parse)\ntop 15 static-path roots:\n{top}");
+    eprintln!("static-path violations: {stat}\ndynamic-text variants: {text_n} (roots in direct eval or parsed runtime source)\ntop 15 static-path roots:\n{top}");
     stat
 }
 
@@ -225,8 +251,21 @@ fn js_binding_time_types() {
     let svals = list(&mut vm, &[ast]);
     let lines = bt_violation_lines(&mut vm, prog, JS_INTERP.program, svals, "js").unwrap_or_else(|e| panic!("mix on js-interp: {}", e.lines().next().unwrap_or("")));
     eprintln!("js binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    let stat = report_bt_roots(&mut vm);
+    let stat = report_bt_roots(&mut vm, lines.len());
     assert!(stat == 0, "{stat} static-path binding-time violations in js-interp's declarations");
+}
+
+/// Static syntax and lexical layout must survive every reachable QC walker.
+#[law]
+fn qc_binding_time_types() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let program = data(&mut vm, QC_PROGRAMS[0].0).unwrap();
+    vm.root_forever(program);
+    let interp = data(&mut vm, &QC_INTERP).unwrap();
+    vm.root_forever(interp);
+    let svals = list(&mut vm, &[program]);
+    let lines = bt_violation_lines(&mut vm, interp, QC.program, svals, QC.name).unwrap();
+    assert!(lines.is_empty(), "QC binding-time violations\n{}", lines.join("\n"));
 }
 
 /// The binding-time declarations of lua-interp hold (its BT-SIGS, as js-interp's do): no parameter
@@ -369,6 +408,12 @@ const JS_CLASS: &[(&str, &str)] = &[
 ];
 
 const JS_FEATURES: &[(&str, &str)] = &[
+    ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
+    ("let x = 9; for (let x in {a: 1}) {} x;", "9"),
+    ("let x = 9; let s = 0; for (const [x] of [[1], [2]]) { try { x = 3; } catch (e) { s += x; } } s + x;", "12"),
+    ("let n = 0; switch (1) { case 1: const [a] = [7]; case 2: try { a = 9; } catch (e) { n = a; } } n;", "7"),
+    ("let n; switch (1) { case 1: n = f(); break; case 2: function f(){return g();} function g(){return 8;} } n;", "8"),
+    ("let eq; { let before = fn; function fn() {} eq = before === fn; } eq;", "true"),
     ("let x, y; [, x, , y] = [1, 2, 3, 4]; x + y;", "6"),
     (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
     (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),

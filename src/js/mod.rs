@@ -21,6 +21,8 @@ pub mod rt;
 pub use rt::open;
 use lower::Lower;
 
+pub(crate) const COMPILE_SOURCE: &str = "qc/js-compile.qc";
+pub(crate) const SCOPE_SOURCE: &str = "qc/js-scope.qc";
 const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
 const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
 
@@ -86,8 +88,8 @@ pub fn open_fast_compiler(
     vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
     for (path, name) in [
         ("qc/js-decl-walk.qc", "js-decl-walk"),
-        ("qc/js-scope.qc", "js-scope"),
-        ("qc/js-compile.qc", "js-compile"),
+        (SCOPE_SOURCE, "js-scope"),
+        (COMPILE_SOURCE, "js-compile"),
     ] {
         load(vm, path, name)?;
     }
