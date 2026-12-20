@@ -713,7 +713,10 @@
 
 (define (es-get-descs o) (if (es-object-or-fn? o) (rawget o ES-DESCS-KEY) nil))
 (define (es-internal-key? k)
-  (and (es-str? k) (or (= k "#isRawJSON") (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91)))))
+  (and (es-str? k)
+       (or (= k "#isRawJSON")
+           (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91))
+           (and (>= (ES-STR-LEN k) 4) (= (ES-STR-SUB k 1 4) "%js-")))))
 (define (es-track-key o pk)
   (when (and (es-object-or-fn? o)
              (or (es-sym? pk) (and (es-str? pk) (not (es-internal-key? pk)) (es-nil? (es-arr-idx-key pk)))))
@@ -1185,6 +1188,8 @@
     v))
 
 (define (es-def-const o k v) (es-def-data-desc o k v #f #f #f))
+; An ordinary data property: writable, enumerable and configurable (an object literal's, a field's).
+(define (es-def-enum o k v) (es-def-data-desc o k v #t #t #t))
 (define (es-def-ro-tag o tag) (es-def-data-desc o (es-well-known-sym "toStringTag") tag #f #f #t))
 
 (define (es-is-ctor? v)
@@ -1253,9 +1258,6 @@
               (pred (rawget v ES-PRIM-VAL)))
          (rawget v ES-PRIM-VAL))
         (else (es-throw-type-error msg))))
-
-(define (es-require-obj v name)
-  (if (not (es-object-or-fn? v)) (es-throw-type-error (.. name " called on non-object")) v))
 
 (define (es-regexp-obj? v)
   (and (es-obj? v)
@@ -1359,11 +1361,6 @@
              (es-throw-type-error "Cannot perform 'IsArray' on a proxy that has been revoked")
              (es-is-array? (rawget v ES-PROXY-TARGET))))
         (else (es-arr? v))))
-
-(define (es-require-fn v name)
-  (if (not (es-fn? v))
-      (es-throw-type-error (.. (es-safe-str v) " is not a function (" name ")"))
-      v))
 
 (define (es-require-coercible v)
   (if (es-nullish? v)
@@ -1605,6 +1602,95 @@
                         fallback)))
       (rawset obj ES-PROTO-KEY nt-proto)
       obj)))
+
+; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
+; clears it so that the calls its body makes see undefined.
+(define (es-take-new-target)
+  (let ((v (rawget ES-R "new-target")))
+    (do (rawset ES-R "new-target" ES-UNDEF)
+        (if (= v nil) ES-UNDEF v))))
+
+; Private members (ECMA-262 PrivateElementFind and friends): a token per private name, a bag per object.
+(define (es-priv-bag obj create)
+  (if (not (es-tbl? obj))
+      nil
+      (let ((b (rawget obj "[[PrivateFields]]")))
+        (if (and (= b nil) create)
+            (let ((nb (table)))
+              (do (rawset obj "[[PrivateFields]]" nb) nb))
+            b))))
+
+(define (es-priv-lookup obj tok)
+  (if (not (es-object-or-fn? obj))
+      nil
+      (let ((bag (rawget obj "[[PrivateFields]]")))
+        (if (= bag nil) nil (rawget bag tok)))))
+
+(define (es-priv-def obj tok kind val)
+  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
+      (es-throw-type-error "Cannot add private member to non-extensible object")
+      nil)
+  (let ((bag (es-priv-bag obj #t)))
+    (let ((entry (rawget bag tok)))
+      (let ((has (not (= entry nil))))
+        (if (or (and has (or (= kind "field") (= kind "method")))
+                (and has (and (= kind "get") (not (= (rawget entry "get") nil))))
+                (and has (and (= kind "set") (not (= (rawget entry "set") nil)))))
+            (es-throw-type-error "Cannot initialize private member twice on the same object")
+            nil)
+        (let ((e (if has entry (table))))
+          (do (cond ((= kind "get") (rawset e "get" val))
+                    ((= kind "set") (rawset e "set" val))
+                    ((= kind "method") (do (rawset e "v" val) (rawset e "has-v" #t) (rawset e "pm" #t)))
+                    (else (do (rawset e "v" val) (rawset e "has-v" #t))))
+              (rawset bag tok e)))))))
+
+(define (es-priv-get obj tok key)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
+          ((rawget e "has-v") (rawget e "v"))
+          ((not (= (rawget e "get") nil)) (es-fn-call (rawget e "get") obj (es-arr-new)))
+          (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
+
+(define (es-priv-set obj tok key val)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot write private member " key " to an object whose class did not declare it")))
+          ((rawget e "pm") (es-throw-type-error (.. "Private method " key " is not writable")))
+          ((rawget e "has-v") (do (rawset e "v" val) val))
+          ((not (= (rawget e "set") nil))
+           (let ((a (es-arr-new))) (do (es-arr-push a val) (es-fn-call (rawget e "set") obj a) val)))
+          (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
+
+; `#x in o`: whether the object o has the private member of token tok.
+(define (es-priv-has obj tok)
+  (if (not (es-object-or-fn? obj))
+      (es-throw-type-error "Cannot use 'in' operator to search for private name in primitive")
+      (let ((bag (es-priv-bag obj #f)))
+        (if (es-tbl? bag) (not (= (rawget bag tok) nil)) #f))))
+
+; Class evaluation helpers: the new.target check of a class constructor, the freezing and hiding of
+; definitions, and the prototype of a derived class.
+(define (es-hide-member target key)
+  (let ((d (rawget (es-ensure-descs target) key)))
+    (if (es-tbl? d) (rawset d "enumerable" #f) nil)))
+
+(define (es-no-new-target?)
+  (let ((v (rawget JI-NT-STACK "v"))) (or (es-nil? v) (es-undef? v))))
+
+(define (es-heritage sc)
+  (cond ((es-null? sc) ES-NULL)
+        ((not (es-is-ctor? sc)) (es-throw-type-error "Class extends value is not a constructor or null"))
+        (else
+         (let ((pp (es-obj-get sc "prototype")))
+           (if (or (es-null? pp) (es-object-or-fn? pp))
+               pp
+               (es-throw-type-error "Class extends value does not have valid prototype property"))))))
+
+(define (es-freeze-proto fobj)
+  (let ((ds (es-get-descs fobj)))
+    (if (es-tbl? ds)
+        (let ((pd (rawget ds "prototype"))) (if (es-tbl? pd) (rawset pd "writable" #f) nil))
+        nil)))
 
 (define (es-new-with-target ctor args new-target)
   (cond ((es-proxy? ctor)
@@ -1902,6 +1988,12 @@
   (if (= op "++")
       (+ (es-to-num old) 1)
       (- (es-to-num old) 1)))
+
+; The new value of an update (++ or --) of old, a numeric or a bigint (its step is one bigint).
+(define (es-update-val op old)
+  (if (es-bigint? old)
+      (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1"))
+      (es-update-op op old)))
 
 (define (es-print v)
   (ES-IO-WRITE (es-to-str v))
@@ -2498,8 +2590,8 @@
                   (if is-new
                       (es-init-str-obj this v)
                       v)))) 1)))
-      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-str-from-args js-str-from-char-code args)) 1)
-      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-str-from-args js-str-from-code-point args)) 1)
+      (es-def-method StringCtor "fromCharCode" (fn (this args) (js-str-from-char-code-arr (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
+      (es-def-method StringCtor "fromCodePoint" (fn (this args) (js-str-from-code-point-arr (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
       (es-def-method StringCtor "raw"
         (fn (this args)
           (let ((tmpl (es-require-coercible (es-arg args 0))))
@@ -2827,12 +2919,19 @@
                       (pat-is-re (es-is-regexp? (es-arg args 0))))
                   (if (and (not is-new) pat-is-re (es-undef? flags)
                            (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor"))) pat
-                      (let ((r (es-regexp-new pat flags pat-is-re)))
-                        (when is-new
-                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
-                            (when (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
-                              (let ((p (es-obj-get nt "prototype"))) (when (es-object-or-fn? p) (rawset r ES-PROTO-KEY p))))))
-                        r)))) 2)))
+                      (let ((has-slot (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
+                        (let ((p-arg (if (and pat-is-re has-slot) (rawget pat ES-RE-SRC) pat))
+                              (f-arg (if (and pat-is-re has-slot (es-undef? flags)) (rawget pat ES-RE-FLAGS-STR) flags))
+                              (pass-re (if (and pat-is-re has-slot) #f pat-is-re)))
+                          (let ((nt-p (if is-new
+                                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
+                                            (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
+                                                (let ((p (es-obj-get nt "prototype"))) (if (es-object-or-fn? p) p nil))
+                                                nil))
+                                          nil)))
+                            (let ((r (es-regexp-new p-arg f-arg pass-re)))
+                              (when (not (es-nil? nt-p)) (rawset r ES-PROTO-KEY nt-p))
+                              r))))))) 2)))
         (rawset RegExpCtor ES-DEFER-NT-PROTO #t)
         (es-def-method RegExpCtor "escape"
           (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)
@@ -4168,7 +4267,12 @@
       (es-arr-unshift-shift a (- i 1) k))))
 (define (es-arr-unshift-copy a args i k) (js-tick) (when (< i k) (es-obj-set-with a (es-num-to-str i) (es-arg args i) #t) (es-arr-unshift-copy a args (+ i 1) k)))
 (define (es-arr-del-tail o i len) (js-tick) (when (< i len) (es-obj-delete o (es-num-to-str i)) (es-arr-del-tail o (+ i 1) len)))
-(define (es-arr-write-at dst src offset i n) (js-tick) (when (< i n) (es-obj-set-with dst (es-num-to-str (+ offset i)) (es-arg src i) #t) (es-arr-write-at dst src offset (+ i 1) n)))
+(define (es-arr-write-at dst src offset i n)
+  (js-tick)
+  (when (< i n)
+    (let ((sk (es-num-to-str i)) (dk (es-num-to-str (+ offset i))))
+      (if (es-has-own src sk) (es-obj-set-with dst dk (es-obj-get src sk) #t) (es-arr-del-throw dst dk))
+      (es-arr-write-at dst src offset (+ i 1) n))))
 (define (es-arr-last-index-of a target i)
   (js-tick) (cond ((< i 0) -1) ((and (es-arr-has a (es-num-to-str i)) (es-strict-eq (es-obj-get a i) target)) i) (else (es-arr-last-index-of a target (- i 1)))))
 (define (es-arr-reduce-right-find-init a cb i) (es-arr-reduce-step a cb (+ i 1) #t #f ES-UNDEF))
@@ -4210,25 +4314,6 @@
     (es-require-coercible flags)
     (when (< (js-str-index-of (es-to-str flags) "g" 0) 0)
       (es-throw-type-error (.. fn-name " called with a non-global RegExp argument")))))
-
-(define (es-str-from-range f nums lo hi)
-  (js-tick)
-  (let ((len (- hi lo)))
-    (cond ((<= len 0) "")
-          ((= len 1) (f (es-arg nums lo)))
-          ((= len 2) (f (es-arg nums lo) (es-arg nums (+ lo 1))))
-          ((= len 3) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2))))
-          ((= len 4) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3))))
-          ((= len 5) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4))))
-          ((= len 6) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4)) (es-arg nums (+ lo 5))))
-          (else
-           (let ((mid (+ lo (es-idiv len 2))))
-             (.. (es-str-from-range f nums lo mid) (es-str-from-range f nums mid hi)))))))
-
-(define (es-str-from-args f args)
-  (let ((n (es-arg-len args)))
-    (let ((nums (es-map-to-num args 0 n (es-arr-new))))
-      (es-str-from-range f nums 0 n))))
 
 (define (es-map-to-num args i n out)
   (js-tick) (if (>= i n) out (do (es-arr-push out (es-to-num (es-arg args i))) (es-map-to-num args (+ i 1) n out))))

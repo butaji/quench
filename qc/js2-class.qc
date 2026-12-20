@@ -18,7 +18,6 @@
 ; until super() returns. Private names are environment entries "#x" whose cells hold a token made
 ; per class evaluation; an object's private members sit in a bag keyed by the token.
 
-(define JI-NT-STACK (table))
 (define JC-HOME "%js2-home")
 (define JC-FN "%js2-fn")
 (define JC-CLS "%js2-cls")
@@ -31,14 +30,14 @@
   '("jc-assign-special" "jc-block-rec" "jc-call-member" "jc-class" "jc-class-build" "jc-class-in"
     "jc-ctor-base" "jc-ctor-code" "jc-ctor-derived" "jc-ctor-env" "jc-decl-stmt" "jc-default-base"
     "jc-default-derived" "jc-def-member" "jc-define-field" "jc-derived-result" "jc-field-fn"
-    "jc-field-rec" "jc-freeze-proto" "jc-heritage" "jc-hide" "jc-init-inst" "jc-key-name" "jc-marker"
+    "jc-field-rec" "jc-init-inst" "jc-key-name" "jc-marker"
     "jc-member" "jc-member-def" "jc-members" "jc-meta" "jc-method-def" "jc-method-value"
     "jc-named-expr" "jc-new-target" "jc-pass" "jc-pass-member?" "jc-pm-rec" "jc-prefix"
-    "jc-priv-assign" "jc-priv-bag" "jc-priv-def" "jc-priv-env" "jc-priv-fill" "jc-priv-get" "jc-priv-has"
-    "jc-priv-in" "jc-priv-in?" "jc-priv-lookup" "jc-priv-set" "jc-priv-table" "jc-priv-tok" "jc-priv?"
-    "jc-run-rec" "jc-scope-class" "jc-special-member?" "jc-super-base" "jc-super-call"
+    "jc-priv-assign" "jc-priv-env" "jc-priv-fill"
+    "jc-priv-in" "jc-priv-in?" "jc-priv-table" "jc-priv-tok" "jc-priv?"
+    "jc-run-member" "jc-scope-class" "jc-special-member?" "jc-super-base" "jc-super-call"
     "jc-super-get" "jc-super-obj?" "jc-super-set" "jc-super-update" "jc-this-check" "jc-update-special"
-    "jc-no-new?" "jc-logical-op?"))
+    "jc-logical-op?"))
 
 (define BT-SIGS
   '(
@@ -56,13 +55,10 @@
   ("jc-default-base" S D D)
   ("jc-default-derived" S D)
   ("jc-def-member" D D S D)
-  ("jc-define-field" D D D)
+  ("jc-define-field" D D D D S S)
   ("jc-derived-result" D D)
   ("jc-field-fn" S S)
-  ("jc-field-rec" S D S D S D)
-  ("jc-freeze-proto" D)
-  ("jc-heritage" D)
-  ("jc-hide" D D)
+  ("jc-field-rec" S D S S D S D)
   ("jc-init-inst" D S)
   ("jc-key-name" D S)
   ("jc-logical-op?" S)
@@ -74,25 +70,19 @@
   ("jc-method-def" S S D D S S D S D)
   ("jc-method-value" S S D)
   ("jc-named-expr" S S D)
-  ("jc-pass" D S S D S)
-  ("jc-pass-member?" S S)
+  ("jc-pass" D S S D S S)
+  ("jc-pass-member?" S S S)
   ("jc-pm-rec" D S D)
   ("jc-prefix" S)
   ("jc-priv-assign" S S S S)
-  ("jc-priv-bag" D S)
-  ("jc-priv-def" D D D D)
   ("jc-priv-env" S S D S)
   ("jc-priv-fill" S S D)
   ("jc-priv-table" S)
-  ("jc-priv-get" D D D)
-  ("jc-priv-has" D D)
   ("jc-priv-in" S S)
   ("jc-priv-in?" S S)
-  ("jc-priv-lookup" D D)
-  ("jc-priv-set" D D D D)
   ("jc-priv-tok" S S)
   ("jc-priv?" D S S)
-  ("jc-run-rec" D D)
+  ("jc-run-member" D S D S)
   ("jc-scope-class" S S S S D D D D)
   ("jc-special-member?" S S)
   ("jc-super-base" S)
@@ -109,9 +99,6 @@
 
 (define (jc-super-obj? x) (= (jt-tag x) "Super"))
 
-; Whether a member or property key is a private name: a non-computed key "#x".
-(define (jc-priv? key comp)
-  (and (= comp 0) (= (kind key) "string") (= (js-str-char-at key 0) "#")))
 
 ; The static member or expression is one the class machinery handles: a super property, or a
 ; private name (its object and key come from the environment's private names).
@@ -123,10 +110,10 @@
 ; The name of a function defined under a property key (a string, or a symbol's description), with
 ; a prefix ("get " or "set "), or nil when the key has none.
 (define (jc-key-name key prefix)
-  (let ((base (cond ((es-sym? key)
+  (let ((base (cond ((= (kind key) "string") key)
+                    ((es-sym? key)
                      (let ((d (rawget key ES-SYM-DESC)))
                        (if (or (es-undef? d) (= d nil)) "" (.. "[" d "]"))))
-                    ((= (kind key) "string") key)
                     (else nil))))
     (if base (if prefix (.. prefix base) base) nil)))
 
@@ -139,7 +126,7 @@
 (define (jc-priv-env privs i pcell env)
   (if (> i (len privs))
       env
-      (jc-priv-env privs (+ i 1) pcell (ic-extend env (.. "%priv:" (get privs i)) pcell))))
+      (jc-priv-env privs (+ i 1) pcell (jt-mark (.. "%priv:" (get privs i)) pcell env))))
 
 (define (jc-priv-table privs)
   (let ((ptab (table))) (do (jc-priv-fill privs 1 ptab) ptab)))
@@ -157,69 +144,12 @@
   (let ((tab (cell-get (ic-lookup env (.. "%priv:" key)))))
     (rawget tab key)))
 
-(define (jc-priv-bag obj create)
-  (if (not (es-tbl? obj))
-      nil
-      (let ((b (rawget obj "[[PrivateFields]]")))
-        (if (and (= b nil) create)
-            (let ((nb (table)))
-              (do (rawset obj "[[PrivateFields]]" nb) nb))
-            b))))
-
-(define (jc-priv-lookup obj tok)
-  (if (not (es-object-or-fn? obj))
-      nil
-      (let ((bag (rawget obj "[[PrivateFields]]")))
-        (if (= bag nil) nil (rawget bag tok)))))
-
-(define (jc-priv-def obj tok kind val)
-  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
-      (es-throw-type-error "Cannot add private member to non-extensible object")
-      nil)
-  (let ((bag (jc-priv-bag obj #t)))
-    (let ((entry (rawget bag tok)))
-      (let ((has (not (= entry nil))))
-        (if (or (and has (or (= kind "field") (= kind "method")))
-                (and has (and (= kind "get") (not (= (rawget entry "get") nil))))
-                (and has (and (= kind "set") (not (= (rawget entry "set") nil)))))
-            (es-throw-type-error "Cannot initialize private member twice on the same object")
-            nil)
-        (let ((e (if has entry (table))))
-          (do (cond ((= kind "get") (rawset e "get" val))
-                    ((= kind "set") (rawset e "set" val))
-                    ((= kind "method") (do (rawset e "v" val) (rawset e "has-v" #t) (rawset e "pm" #t)))
-                    (else (do (rawset e "v" val) (rawset e "has-v" #t))))
-              (rawset bag tok e)))))))
-
-(define (jc-priv-get obj tok key)
-  (let ((e (jc-priv-lookup obj tok)))
-    (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
-          ((rawget e "has-v") (rawget e "v"))
-          ((not (= (rawget e "get") nil)) (es-fn-call (rawget e "get") obj (es-arr-new)))
-          (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
-
-(define (jc-priv-set obj tok key val)
-  (let ((e (jc-priv-lookup obj tok)))
-    (cond ((not e) (es-throw-type-error (.. "Cannot write private member " key " to an object whose class did not declare it")))
-          ((rawget e "pm") (es-throw-type-error (.. "Private method " key " is not writable")))
-          ((rawget e "has-v") (do (rawset e "v" val) val))
-          ((not (= (rawget e "set") nil))
-           (let ((a (es-arr-new))) (do (es-arr-push a val) (es-fn-call (rawget e "set") obj a) val)))
-          (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
-
-; `#x in o`: whether the object o has the private member of token tok.
-(define (jc-priv-has obj tok)
-  (if (not (es-object-or-fn? obj))
-      (es-throw-type-error "Cannot use 'in' operator to search for private name in primitive")
-      (let ((bag (jc-priv-bag obj #f)))
-        (if (es-tbl? bag) (not (= (rawget bag tok) nil)) #f))))
-
 (define (jc-priv-in? e env)
   (and (= (get e 2) "in") (= (jt-tag (get e 3)) "PrivStr")))
 
 (define (jc-priv-in e env)
   (let ((tok (jc-priv-tok (get (get e 3) 2) env)))
-    (jc-priv-has (jt-expr (get e 4) env) tok)))
+    (es-priv-has (jt-expr (get e 4) env) tok)))
 
 ; ---- member access: super properties and private names ----
 
@@ -233,7 +163,7 @@
   (if (jc-super-obj? (get e 2))
       (jc-super-get e env)
       (let ((obj (jt-expr (get e 2) env)))
-        (jc-priv-get obj (jc-priv-tok (get e 3) env) (get e 3)))))
+        (es-priv-get obj (jc-priv-tok (get e 3) env) (get e 3)))))
 
 ; A call of a member: super.m(...) calls with this, obj.#m(...) with obj.
 (define (jc-call-member callee args env)
@@ -241,7 +171,7 @@
       (let ((f (jc-super-get callee env)))
         (es-fn-call f (jt-this env) (jt-args args 1 env (es-arr-new))))
       (let ((obj (jt-expr (get callee 2) env)))
-        (let ((f (jc-priv-get obj (jc-priv-tok (get callee 3) env) (get callee 3))))
+        (let ((f (es-priv-get obj (jc-priv-tok (get callee 3) env) (get callee 3))))
           (es-fn-call f obj (jt-args args 1 env (es-arr-new)))))))
 
 (define (jc-super-set op target ve env)
@@ -261,13 +191,13 @@
 (define (jc-priv-assign op target ve env)
   (let ((obj (jt-expr (get target 2) env)) (key (get target 3)))
     (let ((tok (jc-priv-tok key env)))
-      (cond ((= op "=") (jc-priv-set obj tok key (jt-expr ve env)))
+      (cond ((= op "=") (es-priv-set obj tok key (jt-expr ve env)))
             ((jc-logical-op? op)
-             (let ((old (jc-priv-get obj tok key)))
-               (if (jt-keep? op old) old (jc-priv-set obj tok key (jt-expr ve env)))))
+             (let ((old (es-priv-get obj tok key)))
+               (if (jt-keep? op old) old (es-priv-set obj tok key (jt-expr ve env)))))
             (else
-             (let ((old (jc-priv-get obj tok key)))
-               (jc-priv-set obj tok key (es-assign-op op old (jt-expr ve env)))))))))
+             (let ((old (es-priv-get obj tok key)))
+               (es-priv-set obj tok key (es-assign-op op old (jt-expr ve env)))))))))
 
 (define (jc-assign-special op target ve env)
   (if (jc-super-obj? (get target 2))
@@ -276,8 +206,8 @@
 
 (define (jc-super-update op prefix target env)
   (let ((base (jc-super-base env)) (this (jt-this env)) (key (jt-prop-key (jt-member-key target env))))
-    (let ((old (jt-to-numeric (es-obj-get-recv base key this))))
-      (let ((nv (jt-update-val op old)))
+    (let ((old (es-to-numeric (es-obj-get-recv base key this))))
+      (let ((nv (es-update-val op old)))
         (do (es-obj-set-recv base key nv this #t)
             (if (= prefix 1) nv old))))))
 
@@ -286,9 +216,9 @@
       (jc-super-update op prefix target env)
       (let ((obj (jt-expr (get target 2) env)) (key (get target 3)))
         (let ((tok (jc-priv-tok key env)))
-          (let ((old (jt-to-numeric (jc-priv-get obj tok key))))
-            (let ((nv (jt-update-val op old)))
-              (do (jc-priv-set obj tok key nv)
+          (let ((old (es-to-numeric (es-priv-get obj tok key))))
+            (let ((nv (es-update-val op old)))
+              (do (es-priv-set obj tok key nv)
                   (if (= prefix 1) nv old))))))))
 
 ; ---- new.target and this ----
@@ -310,9 +240,8 @@
 ; ---- named evaluation: a function or class value named by a run-time name (or none) ----
 
 (define (jc-named-expr e env nm)
-  (cond ((not nm) (jt-expr e env))
-        ((and (= (jt-tag e) "Class") (not (get e 2))) (jc-class e env nm))
-        ((jt-anon-fn? e) (jt-fn-value e env nm))
+  (cond ((and (= (jt-tag e) "Class") (not (get e 2))) (jc-class e env nm))
+        ((jt-anon-fn? e) (if nm (jt-fn-value e env nm) (jt-expr e env)))
         (else (jt-expr e env))))
 
 ; ---- functions: methods, field initializers, static blocks ----
@@ -328,23 +257,21 @@
 (define (jc-field-fn init fenv)
   (fn (tv nm)
     (let ((tc (cell tv JT-THIS #f)))
-      (jc-named-expr init (ic-extend fenv JT-THIS tc) nm))))
+      (jc-named-expr init (jt-mark JT-THIS tc fenv) nm))))
 
 ; A static block's record: its body run with the class as `this`.
 (define (jc-block-rec body cenv fobj)
   (let ((r (table)) (home (cell fobj JC-HOME #f)))
-    (do (rawset r "b" #t)
-        (rawset r "f" (fn (tv nm)
+    (do (rawset r "f" (fn (tv nm)
                         (let ((tc (cell tv JT-THIS #f)))
-                          (jt-body-run (list) body (ic-extend (ic-extend cenv JC-HOME home) JT-THIS tc)))))
+                          (jt-body-run (list) body (jt-mark JT-THIS tc (jt-mark JC-HOME home cenv))))))
         r)))
 
 ; A field's record: its key, its name, its private token (or nil) and its initializer (or nil).
-(define (jc-field-rec init key priv target cenv ptab)
+(define (jc-field-rec init key comp priv target cenv ptab)
   (let ((r (table)) (home (cell target JC-HOME #f)))
-    (let ((fenv (ic-extend cenv JC-HOME home)))
-    (do (rawset r "k" key)
-        (rawset r "n" (jc-key-name key nil))
+    (let ((fenv (jt-mark JC-HOME home cenv)))
+    (do (if (= comp 1) (do (rawset r "k" key) (rawset r "n" (jc-key-name key nil))) nil)
         (if priv (rawset r "t" (rawget ptab key)) nil)
         (if init (rawset r "f" (jc-field-fn init fenv)) nil)
         r))))
@@ -352,28 +279,21 @@
 ; An instance private method's record: installed on each instance before its fields.
 (define (jc-pm-rec tok kind mv)
   (let ((r (table)))
-    (do (rawset r "pm" #t) (rawset r "t" tok) (rawset r "k" kind) (rawset r "v" mv) r)))
-
-(define (jc-hide target key)
-  (let ((d (rawget (es-ensure-descs target) key)))
-    (if (es-tbl? d) (rawset d "enumerable" #f) nil)))
+    (do (rawset r "t" tok) (rawset r "k" kind) (rawset r "v" mv) r)))
 
 ; A public method or accessor, defined on target, non-enumerable (as the object literal's are not).
 (define (jc-def-member target key kind mv)
-  (cond ((= kind "get") (do (es-def-getter target key mv) (jc-hide target key)))
-        ((= kind "set") (do (es-def-setter target key mv) (jc-hide target key)))
+  (cond ((= kind "get") (do (es-def-getter target key mv) (es-hide-member target key)))
+        ((= kind "set") (do (es-def-setter target key mv) (es-hide-member target key)))
         (else (es-def-non-enum target key mv))))
 
 (define (jc-method-def m i recs key priv is-static target cenv ptab)
   (let ((kind (get m 2)))
     (let ((home (cell target JC-HOME #f)))
-      (let ((mv (jc-method-value (get m 4) (ic-extend cenv JC-HOME home) (jc-key-name key (jc-prefix kind)))))
-        (if priv
-            (let ((tok (rawget ptab key)))
-              (if is-static
-                  (do (jc-priv-def target tok kind mv) (rawset recs i (table)))
-                  (rawset recs i (jc-pm-rec tok kind mv))))
-            (do (jc-def-member target key kind mv) (rawset recs i (table))))))))
+      (let ((mv (jc-method-value (get m 4) (jt-mark JC-HOME home cenv) (jc-key-name key (jc-prefix kind)))))
+        (cond ((not priv) (jc-def-member target key kind mv))
+              (is-static (es-priv-def target (rawget ptab key) kind mv))
+              (else (rawset recs i (jc-pm-rec (rawget ptab key) kind mv))))))))
 
 (define (jc-member-def m i recs cenv fobj proto ptab)
   (if (= (get m 2) "static-block")
@@ -386,7 +306,7 @@
                     (es-throw-type-error "Classes may not have a static property named 'prototype'")
                     nil)
                 (if (= (get m 2) "field")
-                    (rawset recs i (jc-field-rec (get m 4) key priv target cenv ptab))
+                    (rawset recs i (jc-field-rec (get m 4) key comp priv target cenv ptab))
                     (jc-method-def m i recs key priv is-static target cenv ptab))))))))
 
 ; The members from index i on: each defines its method, or sets its record cell.
@@ -400,34 +320,40 @@
 
 ; Whether member m takes part in the pass of mode: "priv" (an instance private method or accessor),
 ; "field" (an instance field) or "static" (a static field or static block).
-(define (jc-pass-member? m mode)
-  (cond ((= mode "static")
-         (and (= (get m 5) 1) (or (= (get m 2) "field") (= (get m 2) "static-block"))))
-        ((= mode "priv")
-         (and (not (= (get m 5) 1)) (or (= (get m 2) "method") (or (= (get m 2) "get") (= (get m 2) "set")))))
-        ((= mode "field") (and (not (= (get m 5) 1)) (= (get m 2) "field")))
-        (else #f)))
+(define (jc-pass-member? m mode cenv)
+  (let ((is-static (= (get m 5) 1)))
+    (cond ((= mode "static") (and is-static (or (= (get m 2) "field") (= (get m 2) "static-block"))))
+          ((= mode "priv")
+           (and (not is-static) (jc-priv? (get m 3) (get m 6) cenv)
+                (or (= (get m 2) "method") (= (get m 2) "get") (= (get m 2) "set"))))
+          ((= mode "field") (and (not is-static) (= (get m 2) "field")))
+          (else #f))))
 
-(define (jc-define-field this rec f)
-  (let ((val (if f (f this (rawget rec "n")) ES-UNDEF)) (tok (rawget rec "t")))
-    (if (es-nil? tok)
-        (es-def-data-desc this (rawget rec "k") val #t #t #t)
-        (jc-priv-def this tok "field" val))))
+; A field's definition on this: its value from its initializer (if the member has one), under its
+; key, or as a private field of its token when priv.
+(define (jc-define-field this rec key name init priv)
+  (let ((val (if init ((rawget rec "f") this name) ES-UNDEF)))
+    (if priv
+        (es-priv-def this (rawget rec "t") "field" val)
+        (es-def-enum this key val))))
 
-; A record: a static block's (b), an instance private method's (pm), a field's (k), or the empty
-; record of a member that needs none.
-(define (jc-run-rec this rec)
-  (cond ((rawget rec "b") (do ((rawget rec "f") this nil) nil))
-        ((rawget rec "pm") (jc-priv-def this (rawget rec "t") (rawget rec "k") (rawget rec "v")))
-        ((rawget rec "k") (jc-define-field this rec (rawget rec "f")))
-        (else nil)))
+; A member's record run at a pass: a static block's body, a field's definition, or an instance
+; private method's installation. The member decides which, as the pass's mode and its kind are static.
+(define (jc-run-member this m rec cenv)
+  (cond ((= (get m 2) "static-block") (do ((rawget rec "f") this nil) nil))
+        ((= (get m 2) "field")
+         (if (= (get m 6) 1)
+             (jc-define-field this rec (rawget rec "k") (rawget rec "n") (get m 4) #f)
+             (jc-define-field this rec (get m 3) (jc-key-name (get m 3) nil) (get m 4) (jc-priv? (get m 3) 0 cenv))))
+        (else (es-priv-def this (rawget rec "t") (rawget rec "k") (rawget rec "v")))))
 
-; The records of the members from index i on that take part in the pass of mode, in order.
-(define (jc-pass this ms i recs mode)
+; The members from index i on that take part in the pass of mode: their records run in order.
+(define (jc-pass this ms i recs mode cenv)
   (if (> i (len ms))
       nil
-      (do (if (jc-pass-member? (get ms i) mode) (jc-run-rec this (rawget recs i)) nil)
-          (jc-pass this ms (+ i 1) recs mode))))
+      (let ((m (get ms i)))
+        (do (if (jc-pass-member? m mode cenv) (jc-run-member this m (rawget recs i) cenv) nil)
+            (jc-pass this ms (+ i 1) recs mode cenv)))))
 
 (define (jc-marker env key)
   (cond ((not env) nil)
@@ -437,29 +363,26 @@
 ; The instance's private methods, then its fields, as its class's pass runs them.
 (define (jc-init-inst this env)
   (let ((ms (jc-marker env JC-CLS)) (recs (cell-get (ic-lookup env JC-RECS))))
-    (do (jc-pass this ms 1 recs "priv")
-        (jc-pass this ms 1 recs "field"))))
+    (do (jc-pass this ms 1 recs "priv" env)
+        (jc-pass this ms 1 recs "field" env))))
 
 ; ---- constructors ----
 
-(define (jc-no-new?)
-  (let ((v (rawget JI-NT-STACK "v"))) (or (es-nil? v) (es-undef? v))))
-
 ; A base class's constructor body: the instance's fields, then the body with `this` bound.
 (define (jc-ctor-base ps body env raw args)
-  (if (jc-no-new?)
+  (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (let ((nc (cell (rawget JI-NT-STACK "v") JC-NEW-TARGET #f)) (tc (cell raw JT-THIS #t)))
-        (let ((fenv (ic-extend (ic-extend env JC-NEW-TARGET nc) JT-THIS tc)))
+        (let ((fenv (jt-mark JT-THIS tc (jt-mark JC-NEW-TARGET nc env))))
           (do (jc-init-inst raw fenv)
               (jt-args-stage ps body #f fenv args))))))
 
 ; A derived class's constructor body: `this` is in its TDZ until super() binds it.
 (define (jc-ctor-derived ps body env args)
-  (if (jc-no-new?)
+  (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (let ((nc (cell (rawget JI-NT-STACK "v") JC-NEW-TARGET #f)) (tc (cell JT-TDZ JT-THIS #t)))
-        (let ((fenv (ic-extend (ic-extend env JC-NEW-TARGET nc) JT-THIS tc)))
+        (let ((fenv (jt-mark JT-THIS tc (jt-mark JC-NEW-TARGET nc env))))
           (jc-derived-result (jt-args-stage ps body #f fenv args) tc)))))
 
 (define (jc-derived-result rv tc)
@@ -472,12 +395,12 @@
         (else (es-throw-type-error "Derived constructors may only return object or undefined"))))
 
 (define (jc-default-base env raw args)
-  (if (jc-no-new?)
+  (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (do (jc-init-inst raw env) raw)))
 
 (define (jc-default-derived env args)
-  (if (jc-no-new?)
+  (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (let ((parent (es-get-proto (cell-get (ic-lookup env JC-FN)))))
         (let ((sr (es-new-with-target parent args (rawget JI-NT-STACK "v"))))
@@ -501,31 +424,16 @@
           (else (fn (raw args) (jc-default-base envc raw args))))))
 
 (define (jc-ctor-env env2 hc fc rcell ms hasx)
-  (let ((e (ic-extend (ic-extend (ic-extend (ic-extend env2 JC-HOME hc) JC-FN fc) JC-RECS rcell) JC-CLS ms)))
-    (if hasx (ic-extend e JC-DERIVED #t) e)))
+  (let ((e (jt-mark JC-CLS ms (jt-mark JC-RECS rcell (jt-mark JC-FN fc (jt-mark JC-HOME hc env2))))))
+    (if hasx (jt-mark JC-DERIVED #t e) e)))
 
 ; The prototype parent of a class extending sc: null, or sc's prototype (which must be an object).
-(define (jc-heritage sc)
-  (cond ((es-null? sc) ES-NULL)
-        ((not (es-is-ctor? sc)) (es-throw-type-error "Class extends value is not a constructor or null"))
-        (else
-         (let ((pp (es-obj-get sc "prototype")))
-           (if (or (es-null? pp) (es-object-or-fn? pp))
-               pp
-               (es-throw-type-error "Class extends value does not have valid prototype property"))))))
-
-(define (jc-freeze-proto fobj)
-  (let ((ds (es-get-descs fobj)))
-    (if (es-tbl? ds)
-        (let ((pd (rawget ds "prototype"))) (if (es-tbl? pd) (rawset pd "writable" #f) nil))
-        nil)))
-
 ; A class's evaluation after its heritage: the constructor, then the prototype's members, the class
 ; binding, and the static elements.
 (define (jc-class-build e env1 cc def-name hasx sc)
   (let ((ms (get e 5)) (ctor (get e 4)) (cname (get e 2)))
     (let ((ptab (jc-priv-table (get e 6))))
-    (do (let ((pcell (cell ptab JC-PRIVS #f)) (pp (if hasx (jc-heritage sc) nil)))
+    (do (let ((pcell (cell ptab JC-PRIVS #f)) (pp (if hasx (es-heritage sc) nil)))
           (let ((env2 (jc-priv-env (get e 6) 1 pcell env1)))
             (let ((recs (table)) (fc (cell ES-UNDEF JC-FN #t)) (hc (cell ES-UNDEF JC-HOME #t)))
               (let ((rcell (cell recs JC-RECS #f)))
@@ -538,10 +446,10 @@
                           (if hasx (es-set-proto proto pp) nil)
                           (if (and hasx (not (es-null? sc))) (es-set-proto fobj sc) nil)
                           (rawset fobj "[[Strict]]" #t)
-                          (jc-freeze-proto fobj)
+                          (es-freeze-proto fobj)
                           (jc-members ms 1 recs envc fobj proto ptab)
                           (if cc (cell-set! cc fobj) nil)
-                          (jc-pass fobj ms 1 recs "static")
+                          (jc-pass fobj ms 1 recs "static" envc)
                           fobj))))))))))))
 
 (define (jc-class-in e env1 cc def-name)

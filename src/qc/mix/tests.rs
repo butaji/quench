@@ -39,6 +39,14 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
+#[law]
+fn cell_transfer_preserves_argument_value_across_slot_numbers() {
+    let src = "(define (expose c x) (list c x)) (define (run x) (let ((c (cell x))) (let ((pair (expose c x))) (cell-set! c 9) (cell-get (get pair 1)))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9");
+}
+
 pub(super) static QC_INTERP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sources(QC.source).unwrap());
 
 /// Guest programs for qc-interp, with their values.

@@ -30,7 +30,6 @@
 (define QE-RESULTS 4096)
 ; The registers of a numeric for below its variable (index, count, step), and of a generic for
 ; (iterator, state, control, closing value) below its variables.
-(define QE-FOR-STATE 3)
 (define QE-FORIN-STATE 4)
 (define QE-FORIN-CLOSING 3)
 ; The operand slots of a note (object, second, callee: `slot` in src/proto.rs).
@@ -204,7 +203,7 @@
 (define (qe-push-local name reg alias)
   (qe-enter name)
   (let ((n (+ (get QE-F QE-F-NVARS) 1)))
-    (put! (get QE-F QE-F-VARS) n (list name reg #f alias))
+    (put! (get QE-F QE-F-VARS) n (code name reg #f alias))
     (put! QE-F QE-F-NVARS n)))
 
 ; The register level of the first n locals: the next register after them.

@@ -107,10 +107,6 @@ impl Heap {
     pub fn collect_soon(&mut self) {
         self.threshold = 0;
     }
-    #[inline]
-    pub fn gc_due(&self) -> bool {
-        self.accounted() > self.threshold
-    }
     /// The bytes the heap accounts for: its objects, and the machine code of the regions alive (which
     /// their owning prototypes free, `vm::clif`).
     #[inline]

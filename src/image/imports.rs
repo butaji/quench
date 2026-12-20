@@ -195,10 +195,3 @@ pub const SECTION: &str = ".qimports";
 #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__qimports"))]
 #[cfg_attr(not(target_os = "macos"), unsafe(link_section = ".qimports"))]
 pub static IMPORTS: Imports = Imports { magic: MAGIC, abi: ABI, count: COUNT, entries: entries() };
-
-/// The ABI hash of the table in `section`, the `.qimports` bytes of a bootstrap.
-pub fn abi_of(section: &[u8]) -> Option<u64> {
-    let magic = section.get(..MAGIC.len())?;
-    let abi = section.get(MAGIC.len()..MAGIC.len() + size_of::<u64>())?;
-    (magic == MAGIC).then(|| u64::from_le_bytes(abi.try_into().expect("8 bytes")))
-}

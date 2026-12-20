@@ -95,18 +95,6 @@ pub fn set_field(vm: &mut Vm, t: Value, key: &str, v: Value) {
     vm.set(t, k, v).expect("library keys are strings");
 }
 
-/// `t[i]` through metamethods, with an integer key.
-pub fn geti(vm: &mut Vm, t: Value, i: i64) -> Result<Value, Value> {
-    let k = vm.int(i);
-    vm.index_value(t, k)
-}
-
-/// `t[i] = v` through metamethods, with an integer key.
-pub fn seti(vm: &mut Vm, t: Value, i: i64, v: Value) -> Result<(), Value> {
-    let k = vm.int(i);
-    vm.newindex_value(t, k, v)
-}
-
 /// `#v` through `__len` (`luaL_len`): an integer length, or the error for a value with none.
 pub fn len_of(vm: &mut Vm, v: Value) -> Result<i64, Value> {
     let hook = vm.metafield(v, "__len");

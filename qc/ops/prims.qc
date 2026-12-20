@@ -231,7 +231,7 @@
         (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
                 (ne (is-table x) (is-table y)))
             (some 0) (none)))))
-; Primitive equality (arith.rs raw_eq): equal words are equal unless a NaN; unequal words are
+; Primitive equality (rawequal, `prim::raw_eq`): equal words are equal unless a NaN; unequal words are
 ; equal only as numbers (number, eq_num): an int or a BigInt (its i64 on the heap), a float exact
 ; to an integer when it is integral within the i64 range (float_to_int).
 (defword (numeric? x) (or (is-number x) (is-tag x crate::value::TAG_BIGINT)))

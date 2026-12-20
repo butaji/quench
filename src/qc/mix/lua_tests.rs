@@ -45,13 +45,13 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
         let chunk = r.push(vm, chunk);
         let residual = residual_of(vm, r, by, chunk)?;
         let shown_text = text(vm, residual);
-        let proto = compile_residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
+        let proto = boot::residual(vm, residual, name).map_err(|e| format!("{e}\n{shown_text}"))?;
         let count = instructions(&proto);
-        let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
         vm.out.clear();
-        let ran = vm.call(main, &[]);
+        let ran = boot::run(vm, proto);
         let out = String::from_utf8_lossy(&vm.out).into_owned();
-        ran.map(|_| (shown_text.clone(), out.clone(), count)).map_err(|e| format!("{}\n--- output ---\n{out}\n{shown_text}", shown(vm, e)))
+        ran.map_err(|e| format!("{e}\n--- output ---\n{out}\n{shown_text}"))?;
+        Ok((shown_text, out, count))
     })
 }
 
