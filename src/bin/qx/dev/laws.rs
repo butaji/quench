@@ -32,6 +32,7 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("differential", ql::qc::mix::differential::LAWS),
     ("emit", ql::qc::emit_tests::LAWS),
     ("jones", ql::qc::mix::jones::LAWS),
+    ("kernel", KERNEL),
 ];
 
 /// `qx laws --affected BLOCK...`: only the laws that depend on these Blocks.
@@ -210,3 +211,26 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 
 /// Lines of a failing law's output `qx laws` shows beyond its first.
 const FAIL_LINES: usize = 12;
+
+/// The KQ kernel's laws (`src/kernel`).
+const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus)];
+
+/// The KQ corpus (`qc/kernel/tests`, compiled in): each program's printed value is its first line's
+/// `; => ` value.
+fn kernel_corpus() {
+    const PREFIX: &str = "qc/kernel/tests/";
+    let mut failed = Vec::new();
+    let programs: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
+    for (path, text) in &programs {
+        let Some(want) = text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim) else {
+            failed.push(format!("{path}: no `; => ` first line"));
+            continue;
+        };
+        let got = ql::kernel::run_source(text.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v));
+        if got != want {
+            failed.push(format!("{path}: want {want}, got {got}"));
+        }
+    }
+    assert!(programs.len() >= 25, "the KQ corpus has {} programs, at least 25 expected", programs.len());
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

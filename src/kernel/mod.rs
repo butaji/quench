@@ -1,0 +1,181 @@
+//! KQ, the kernel language: closures, `let` (letrec*), `if`, quoted data, delimited continuations
+//! (`reset`, `shift`) and the machine ops of `ops`. A program is read by the QuenchCode reader and
+//! converted once into a `Term`; `machine` evaluates it with an explicit continuation stack, so no
+//! evaluation recurses on the Rust stack.
+
+mod machine;
+mod ops;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::block::{Atom, Blocks, Ref};
+use crate::qc::reader::read_all;
+use machine::Frame;
+use ops::OpFn;
+
+pub type Name = Rc<str>;
+
+/// A KQ value. Booleans are the symbols `#t` and `#f`; only the int 0 and `#f` are false.
+#[derive(Clone)]
+pub enum Value {
+    Int(i64),
+    Float(f64),
+    Sym(Name),
+    Nil,
+    Pair(Rc<(Value, Value)>),
+    Block(Rc<RefCell<Vec<Value>>>),
+    Closure(Rc<Closure>),
+    Cont(Rc<Vec<Frame>>),
+}
+
+pub struct Closure {
+    params: Rc<[Name]>,
+    body: Rc<Term>,
+    env: Link,
+}
+
+/// The bindings of one `let` (or one application of a closure), chained to the enclosing ones.
+pub struct Env {
+    names: Rc<[Name]>,
+    vals: RefCell<Vec<Value>>,
+    up: Link,
+}
+
+pub type Link = Option<Rc<Env>>;
+
+/// A converted program. `App` and `Op` hold their operands in order, the head of `App` first.
+pub enum Term {
+    Lit(Value),
+    Var(Name),
+    Fn(Rc<[Name]>, Rc<Term>),
+    Let(Rc<[Name]>, Rc<[Rc<Term>]>, Rc<Term>),
+    If(Rc<Term>, Rc<Term>, Rc<Term>),
+    Reset(Rc<Term>),
+    Shift(Name, Rc<Term>),
+    App(Rc<[Rc<Term>]>),
+    Op(OpFn, Rc<[Rc<Term>]>),
+}
+
+impl Term {
+    fn operands(&self) -> &[Rc<Term>] {
+        match self {
+            Term::App(xs) | Term::Op(_, xs) => xs,
+            _ => &[],
+        }
+    }
+}
+
+impl Value {
+    fn truthy(&self) -> bool {
+        !matches!(self, Value::Int(0)) && !matches!(self, Value::Sym(s) if &**s == "#f")
+    }
+}
+
+/// Reads the single program of `src` and runs it; its final value.
+pub fn run_source(src: &[u8]) -> Result<Value, String> {
+    let mut b = Blocks::default();
+    let forms = read_all(&mut b, src)?;
+    let [form] = b.list(forms).unwrap_or_default() else {
+        return Err("a program is one expression".into());
+    };
+    machine::run(compile(&b, *form)?)
+}
+
+/// A value as the program's output shows it.
+pub fn show(v: &Value) -> String {
+    match v {
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => format!("{f:?}"),
+        Value::Sym(s) => s.to_string(),
+        Value::Nil => "()".into(),
+        Value::Pair(_) => {
+            let mut parts = Vec::new();
+            let mut rest = v;
+            while let Value::Pair(p) = rest {
+                parts.push(show(&p.0));
+                rest = &p.1;
+            }
+            if !matches!(rest, Value::Nil) {
+                parts.push(format!(". {}", show(rest)));
+            }
+            format!("({})", parts.join(" "))
+        }
+        Value::Block(b) => format!("#<block {}>", b.borrow().len()),
+        Value::Closure(_) => "#<fn>".into(),
+        Value::Cont(_) => "#<cont>".into(),
+    }
+}
+
+fn sym(s: &str) -> Name {
+    Rc::from(s)
+}
+
+fn lit(v: Value) -> Rc<Term> {
+    Rc::new(Term::Lit(v))
+}
+
+/// Converts the form at `r` into a `Term`.
+fn compile(b: &Blocks, r: Ref) -> Result<Rc<Term>, String> {
+    match b.atom(r) {
+        Atom::Int(i) => Ok(lit(Value::Int(i))),
+        Atom::Float(f) => Ok(lit(Value::Float(f))),
+        Atom::Bool(t) => Ok(lit(Value::Sym(sym(if t { "#t" } else { "#f" })))),
+        Atom::Nil => Ok(lit(Value::Nil)),
+        Atom::Sym(_) => Ok(Rc::new(Term::Var(sym(b.sym(r).unwrap_or_default())))),
+        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Node(_) => node(b, b.list(r).unwrap_or_default()),
+    }
+}
+
+fn compile_all(b: &Blocks, refs: &[Ref]) -> Result<Rc<[Rc<Term>]>, String> {
+    Ok(refs.iter().map(|&r| compile(b, r)).collect::<Result<Vec<_>, String>>()?.into())
+}
+
+fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
+    let Some((&head, args)) = items.split_first() else {
+        return Ok(lit(Value::Nil));
+    };
+    let malformed = |form: &str| format!("malformed {form}");
+    match (b.sym(head), args) {
+        (Some("fn"), &[params, body]) => {
+            let names = b.list(params).unwrap_or_default().iter().map(|&p| Ok(sym(b.sym(p).ok_or("parameter is not a symbol")?))).collect::<Result<Vec<_>, String>>()?;
+            Ok(Rc::new(Term::Fn(names.into(), compile(b, body)?)))
+        }
+        (Some("let"), &[binds, body]) => {
+            let pairs = b.list(binds).unwrap_or_default().iter().map(|&p| match b.list(p) {
+                Some(&[x, e]) => Ok((sym(b.sym(x).ok_or("binding is not a symbol")?), e)),
+                _ => Err(malformed("let binding")),
+            }).collect::<Result<Vec<_>, String>>()?;
+            let names: Vec<Name> = pairs.iter().map(|(n, _)| n.clone()).collect();
+            let inits = pairs.iter().map(|&(_, e)| compile(b, e)).collect::<Result<Vec<_>, String>>()?;
+            Ok(Rc::new(Term::Let(names.into(), inits.into(), compile(b, body)?)))
+        }
+        (Some("if"), &[c, t, e]) => Ok(Rc::new(Term::If(compile(b, c)?, compile(b, t)?, compile(b, e)?))),
+        (Some("quote"), &[d]) => Ok(lit(datum(b, d)?)),
+        (Some("reset"), &[body]) => Ok(Rc::new(Term::Reset(compile(b, body)?))),
+        (Some("shift"), &[k, body]) => Ok(Rc::new(Term::Shift(sym(b.sym(k).ok_or_else(|| malformed("shift"))?), compile(b, body)?))),
+        (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
+        (Some(name), _) if name.starts_with('%') => {
+            let (_, arity, f) = ops::find(name).ok_or_else(|| format!("unknown op {name}"))?;
+            if *arity != args.len() {
+                return Err(format!("{name} takes {arity} operands, got {}", args.len()));
+            }
+            Ok(Rc::new(Term::Op(*f, compile_all(b, args)?)))
+        }
+        _ => Ok(Rc::new(Term::App(compile_all(b, items)?))),
+    }
+}
+
+/// The value of a quoted datum: symbols, numbers, and lists as chains of pairs.
+fn datum(b: &Blocks, r: Ref) -> Result<Value, String> {
+    match b.atom(r) {
+        Atom::Int(i) => Ok(Value::Int(i)),
+        Atom::Float(f) => Ok(Value::Float(f)),
+        Atom::Bool(t) => Ok(Value::Sym(sym(if t { "#t" } else { "#f" }))),
+        Atom::Nil => Ok(Value::Nil),
+        Atom::Sym(_) => Ok(Value::Sym(sym(b.sym(r).unwrap_or_default()))),
+        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Node(_) => b.list(r).unwrap_or_default().iter().rev().try_fold(Value::Nil, |tail, &x| Ok(Value::Pair(Rc::new((datum(b, x)?, tail))))),
+    }
+}

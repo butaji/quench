@@ -1,0 +1,132 @@
+//! The machine ops (`%name`), one table of (name, operand count, function). The count is checked when
+//! a program is converted, so a function sees exactly its operands; a wrong operand type is a fault.
+
+use std::cell::RefCell;
+use std::io::Write;
+use std::rc::Rc;
+
+use super::{Value, show};
+
+pub type OpFn = fn(&[Value]) -> Result<Value, String>;
+
+/// Each op's name, its operand count, and its function.
+pub const OPS: &[(&str, usize, OpFn)] = &[
+    ("%add", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_add(int(&a[1])?)))),
+    ("%sub", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_sub(int(&a[1])?)))),
+    ("%mul", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_mul(int(&a[1])?)))),
+    ("%div", 2, |a| Ok(Value::Int(int(&a[0])?.checked_div(int(&a[1])?).ok_or("division by zero")?))),
+    ("%rem", 2, |a| Ok(Value::Int(int(&a[0])?.checked_rem(int(&a[1])?).ok_or("division by zero")?))),
+    ("%and", 2, |a| Ok(Value::Int(int(&a[0])? & int(&a[1])?))),
+    ("%or", 2, |a| Ok(Value::Int(int(&a[0])? | int(&a[1])?))),
+    ("%xor", 2, |a| Ok(Value::Int(int(&a[0])? ^ int(&a[1])?))),
+    ("%shl", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_shl(int(&a[1])? as u32)))),
+    ("%shr", 2, |a| Ok(Value::Int(int(&a[0])?.wrapping_shr(int(&a[1])? as u32)))),
+    ("%neg", 1, |a| Ok(Value::Int(int(&a[0])?.wrapping_neg()))),
+    ("%lt", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? < int(&a[1])?)))),
+    ("%le", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? <= int(&a[1])?)))),
+    ("%eq", 2, |a| Ok(Value::Int(i64::from(int(&a[0])? == int(&a[1])?)))),
+    ("%fadd", 2, |a| Ok(Value::Float(flt(&a[0])? + flt(&a[1])?))),
+    ("%fsub", 2, |a| Ok(Value::Float(flt(&a[0])? - flt(&a[1])?))),
+    ("%fmul", 2, |a| Ok(Value::Float(flt(&a[0])? * flt(&a[1])?))),
+    ("%fdiv", 2, |a| Ok(Value::Float(flt(&a[0])? / flt(&a[1])?))),
+    ("%flt", 2, |a| Ok(Value::Int(i64::from(flt(&a[0])? < flt(&a[1])?)))),
+    ("%feq", 2, |a| Ok(Value::Int(i64::from(flt(&a[0])? == flt(&a[1])?)))),
+    ("%i2f", 1, |a| Ok(Value::Float(int(&a[0])? as f64))),
+    ("%f2i", 1, |a| Ok(Value::Int(flt(&a[0])? as i64))),
+    ("%alloc", 1, |a| {
+        let n = usize::try_from(int(&a[0])?).map_err(|_| "negative block size")?;
+        Ok(Value::Block(Rc::new(RefCell::new(vec![Value::Int(0); n]))))
+    }),
+    ("%load", 2, |a| {
+        let (cells, i) = slot(&a[0], &a[1])?;
+        Ok(cells.borrow()[i].clone())
+    }),
+    ("%store", 3, |a| {
+        let (cells, i) = slot(&a[0], &a[1])?;
+        cells.borrow_mut()[i] = a[2].clone();
+        Ok(a[2].clone())
+    }),
+    ("%len", 1, |a| Ok(Value::Int(block(&a[0])?.borrow().len() as i64))),
+    ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(&a[0], &a[1]))))),
+    ("%kind", 1, |a| Ok(Value::Sym(Rc::from(kind(&a[0]))))),
+    ("%car", 1, |a| Ok(pair(&a[0])?.0.clone())),
+    ("%cdr", 1, |a| Ok(pair(&a[0])?.1.clone())),
+    ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone()))))),
+    ("%null?", 1, |a| Ok(Value::Int(i64::from(matches!(a[0], Value::Nil))))),
+    ("%write", 2, |a| {
+        let text = show(&a[1]);
+        if int(&a[0])? == 2 { eprintln!("{text}") } else { println!("{text}") }
+        Ok(Value::Int(0))
+    }),
+    ("%exit", 1, |a| {
+        let _ = std::io::stdout().flush();
+        std::process::exit(int(&a[0])? as i32)
+    }),
+];
+
+/// The op named `name`: its operand count and function.
+pub fn find(name: &str) -> Option<&'static (&'static str, usize, OpFn)> {
+    OPS.iter().find(|(n, _, _)| *n == name)
+}
+
+fn int(v: &Value) -> Result<i64, String> {
+    match v {
+        Value::Int(i) => Ok(*i),
+        other => Err(format!("expected an int, got {}", show(other))),
+    }
+}
+
+fn flt(v: &Value) -> Result<f64, String> {
+    match v {
+        Value::Float(f) => Ok(*f),
+        other => Err(format!("expected a float, got {}", show(other))),
+    }
+}
+
+fn block(v: &Value) -> Result<&RefCell<Vec<Value>>, String> {
+    match v {
+        Value::Block(cells) => Ok(cells),
+        other => Err(format!("expected a heap block, got {}", show(other))),
+    }
+}
+
+/// The cells of block `p` and the index `i` into them, checked.
+fn slot<'a>(p: &'a Value, i: &Value) -> Result<(&'a RefCell<Vec<Value>>, usize), String> {
+    let cells = block(p)?;
+    let at = usize::try_from(int(i)?).ok().filter(|&k| k < cells.borrow().len()).ok_or("block index out of range")?;
+    Ok((cells, at))
+}
+
+fn pair(v: &Value) -> Result<&(Value, Value), String> {
+    match v {
+        Value::Pair(p) => Ok(p),
+        other => Err(format!("expected a pair, got {}", show(other))),
+    }
+}
+
+fn kind(v: &Value) -> &'static str {
+    match v {
+        Value::Int(_) => "int",
+        Value::Float(_) => "float",
+        Value::Block(_) => "ptr",
+        Value::Closure(_) | Value::Cont(_) => "fn",
+        Value::Sym(_) => "sym",
+        Value::Nil => "nil",
+        Value::Pair(_) => "list",
+    }
+}
+
+/// Identity for heap values and pairs; value equality for numbers and symbols.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Float(x), Value::Float(y)) => x == y,
+        (Value::Sym(x), Value::Sym(y)) => x == y,
+        (Value::Nil, Value::Nil) => true,
+        (Value::Pair(x), Value::Pair(y)) => Rc::ptr_eq(x, y),
+        (Value::Block(x), Value::Block(y)) => Rc::ptr_eq(x, y),
+        (Value::Closure(x), Value::Closure(y)) => Rc::ptr_eq(x, y),
+        (Value::Cont(x), Value::Cont(y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
