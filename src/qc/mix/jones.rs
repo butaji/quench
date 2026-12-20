@@ -848,6 +848,43 @@ fn js_mapped_arguments_descriptor_lifetime() {
     ]);
 }
 
+/// Hoisted functions reuse mapped parameters unless parameter expressions
+/// have already split the body from the parameter environment.
+#[law]
+fn js_hoisted_binding_identity() {
+    check_js_projections(&[
+        ("function f(a){function a(){return 2}return typeof a+':'+(arguments[0]===a)}f(1);", "function:true"),
+        ("function f(a=1){function a(){return 2}return typeof a+':'+(arguments[0]===a)}f();", "function:false"),
+        ("function f(a){function a(){return 2}a=9;return arguments[0]}f(1);", "9"),
+        ("function f(a){function a(){return 2}arguments[0]=9;return a}f(1);", "9"),
+        ("function f(a){eval('function a(){return 3}');return arguments[0]===a&&a()===3}f(1);", "true"),
+        ("function* f(a){function a(){return 2}yield a===arguments[0]}f(1).next().value;", "true"),
+        ("function f(a=1,g=()=>a){function a(){return 2}return g()+':'+a()}f();", "1:2"),
+        ("function f(a){function a(){return 1}var a;function a(){return 2}return arguments[0]()===2}f(9);", "true"),
+        ("function f(a){let b=2;function a(){return b};return arguments[0]()}f(9);", "2"),
+        ("function f(a,g=()=>a){function a(){return 2}return g()+':'+a()}f(4);", "4:2"),
+        ("function f(a){let x=arguments;function a(){return 3}return x[0]()}f(1);", "3"),
+        ("function f(a,a){function a(){return 3}return arguments[0]+arguments[1]()}f(1,2);", "4"),
+    ]);
+}
+
+#[law]
+fn js_lexical_layout_initialization() {
+    check_js_projections(&[
+        ("function f(a){let [x,{y}]=[1,{y:2}];var z=4;function g(){return x+y+z+a}return g()}f(3);", "10"),
+        ("function f(a){let g=()=>a;{let x=a,y=()=>x;x++;a=y();}return g()}f(3);", "4"),
+        ("function f(a){let x; { function a(){return 1;} x=a(); } return a+':'+x}f(3);", "3:1"),
+        ("function f(){let g=()=>x;let y=2,x=y+1;return g()}f();", "3"),
+        ("function f(){let z=1;{let a=z,b=a+1;class C{static get(){return b}}return C.get()}}f();", "2"),
+        ("function f(){for(let a=1,[b,c]=[a,2];a<2;a++){return a+b+c}}f();", "4"),
+        ("function f(){var v=5;let a=1,[x,{b:y}]=[2,{b:3}],z=x+y;return v+a+z}f();", "11"),
+        ("function f(){function g(){return x}let x=g()}let ok=false;try{f()}catch(e){ok=e instanceof ReferenceError}ok;", "true"),
+        ("function f(a){let g;{let y=a;g=()=>y;eval('a=4')}return g()+a}f(2);", "6"),
+        ("function f(){let x=1;{let y=x;function h(){return y}}return h()}f();", "1"),
+        ("function f(){using a={[Symbol.dispose](){}};let x=2,y=x+1;return y;} f();", "3"),
+    ]);
+}
+
 #[law]
 fn js_mapped_arguments_follow_the_resolved_parameter() {
     check_js_projections(&[
