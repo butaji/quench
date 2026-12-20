@@ -1260,7 +1260,9 @@
   (if (not (es-object-or-fn? v)) (es-throw-type-error (.. name " called on non-object")) v))
 
 (define (es-regexp-obj? v)
-  (and (es-obj? v) (rawequal (rawget v ES-PROTO-KEY) (rawget ES-R "RegExp.prototype"))))
+  (and (es-obj? v)
+       (or (rawequal (rawget v ES-PROTO-KEY) (rawget ES-R "RegExp.prototype"))
+           (not (es-nil? (rawget v ES-RE-AST))))))
 
 (define (es-is-regexp? v)
   (if (not (es-object-or-fn? v))
@@ -2833,6 +2835,7 @@
                             (when (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
                               (let ((p (es-obj-get nt "prototype"))) (when (es-object-or-fn? p) (rawset r ES-PROTO-KEY p))))))
                         r)))) 2)))
+        (rawset RegExpCtor ES-DEFER-NT-PROTO #t)
         (es-def-method RegExpCtor "escape"
           (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)
         (es-def-species RegExpCtor)))
