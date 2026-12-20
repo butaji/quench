@@ -422,6 +422,8 @@ fn js_generator_scopes() {
 }
 
 const JS_FEATURES: &[(&str, &str)] = &[
+    ("let y=7; let r=false; try {for(let x=y,y=2;false;){} } catch(e){r=e instanceof ReferenceError;} r;", "true"),
+    ("let x=9; let r=0; for(const [x] of [[1]]){for(const [x]=[4];;){try{x=5;}catch(e){r=x;} break;}} r+x;", "13"),
     ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
     ("let x = 9; for (let x in {a: 1}) {} x;", "9"),
     ("let x = 9; let s = 0; for (const [x] of [[1], [2]]) { try { x = 3; } catch (e) { s += x; } } s + x;", "12"),

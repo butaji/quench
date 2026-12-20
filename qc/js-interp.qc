@@ -57,7 +57,8 @@
   ("ji-b33-cases" S S S S S)
   ("ji-b33-stmt" S S S S S)
   ("ji-for" S S S D D)
-  ("ji-for-decls" S S S S S D D S)
+  ("ji-for-decls" S S S D D S)
+  ("ji-init-lex-decls" S S S S)
   ("ji-for-loop" S S D D S)
   ("ji-forin" S S S S D D)
   ("ji-forof" S S S S S D D)
@@ -1679,12 +1680,9 @@
                  ((or (= vk "using") (= vk "await using"))
                   (let ((items (es-arr-new)))
                     (let ((dc (cell items JI-DISPOSE #t)))
-                      (let-values ((ok res) (pcall (fn () (ji-for-decls (get init 3) 1 s (list JI-DISPOSE dc env) env ret brk vk))))
+                      (let-values ((ok res) (pcall (fn () (ji-for-decls (get init 3) s (list JI-DISPOSE dc env) ret brk vk))))
                         (ji-dispose-all items (- (es-arr-len items) 1) (not ok) res) res))))
-                 (else
-                  (let ((bc (cell #t "%js-blk" #t)))
-                    (let ((fenv (ji-lex-decls (get init 3) 1 (list "%js-blk" bc env))))
-                      (ji-for-decls (get init 3) 1 s fenv env ret brk vk)))))))
+                 (else (ji-for-decls (get init 3) s env ret brk vk)))))
         (else (ji-expr init env) (ji-for-loop s env ret brk nil))))
 
 (define (ji-for-env-names cur stop acc)
@@ -1701,24 +1699,12 @@
           (let ((nc (cell (if old-c (cell-get old-c) ES-UNDEF) nm #t)))
             (ji-for-clone-env (get names 2) src-env (list nm nc dst-env)))))))
 
-(define (ji-for-decls decls j s env base-env ret brk vkind)
-  (if (> j (len decls))
-      (ji-for-loop s env ret brk (if (= vkind "let") (ji-for-env-names env base-env nil) nil))
-      (let ((d (get decls j)) (is-const (or (= vkind "const") (= vkind "using") (= vkind "await using")))
-            (is-using (or (= vkind "using") (= vkind "await using"))) (is-async-u (= vkind "await using")))
-        (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-            (if is-using (ji-register-dispose env val is-async-u))
-            (if (= (kind pat) "string")
-                (let ((ex (ji-lookup-local env pat)))
-                  (if ex
-                      (do (cell-set! ex val)
-                          (ji-for-decls decls (+ j 1) s (if is-const (list (.. "%js-const:" pat) ex env) env) base-env ret brk vkind))
-                      (let ((c (cell val pat #t)))
-                        (ji-for-decls decls (+ j 1) s (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env)) base-env ret brk vkind))))
-                (let ((env2 (ji-lex-pat pat env)))
-                  (ji-init-pat pat val env2)
-                  (ji-for-decls decls (+ j 1) s env2 base-env ret brk vkind))))))))
+; Allocate the whole loop head before evaluating any initializer. Only let
+; bindings are copied for the next iteration, never the outer scope.
+(define (ji-for-decls decls s outer ret brk vkind)
+  (let ((env (ji-tdz-decls decls 1 outer (not (= vkind "let")))))
+    (ji-init-lex-decls decls 1 env vkind)
+    (ji-for-loop s env ret brk (if (= vkind "let") (ji-for-env-names env outer nil) nil))))
 
 (define (ji-for-copy-back names src-env dst-env)
   (if names
@@ -1911,7 +1897,7 @@
               (ji-prepend-env (ji-hoist-lex-inner (get c 3) 1 nil) env)
               env)))))
 
-; Switch cases and generator steps initialize cells allocated on scope entry.
+; Loop heads, switch cases and generator steps initialize cells allocated on scope entry.
 ; Keep the binding identity across fall-through and suspension.
 (define (ji-init-lex-decls decls j env vkind)
   (if (<= j (len decls))
