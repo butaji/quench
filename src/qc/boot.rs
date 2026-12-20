@@ -9,6 +9,7 @@ use crate::block::Ref;
 use crate::hash::hash_bytes;
 use crate::proto::Proto;
 use crate::qc::image;
+use crate::qc::mix::shown;
 use crate::qc::primitives::take_proto;
 use crate::qc::expand::expand_all;
 use crate::qc::primitives;
@@ -16,14 +17,10 @@ use crate::qc::reader::{read_all, read_data};
 use crate::value::Value;
 use crate::vm::{Roots, Vm};
 
-fn error(vm: &mut Vm, e: Value) -> String {
-    String::from_utf8_lossy(&vm.print_value(e)).into_owned()
-}
-
 /// Runs a chunk: its results.
 pub fn run(vm: &mut Vm, p: Proto) -> Result<Vec<Value>, String> {
     let f = vm.load(Box::new(p));
-    vm.call(f, &[]).map_err(|e| error(vm, e))
+    vm.call(f, &[]).map_err(|e| shown(vm, e))
 }
 
 /// The generated QuenchCode compiler's path, relative to the crate root.
@@ -202,7 +199,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) {
 /// as it is now is source data, which the residual keeps as it is).
 pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
     vm.host.code_from = vm.blocks.nodes();
-    let r = vm.call(f, args).map_err(|e| error(vm, e))?;
+    let r = vm.call(f, args).map_err(|e| shown(vm, e))?;
     r.first().copied().ok_or_else(|| "qc: no residual program".into())
 }
 
@@ -210,7 +207,7 @@ pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> 
 /// nodes are dropped from the store once compiled.
 pub fn compile_data(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
     let svals = vm.table();
-    vm.set(svals, Value::int(1), program).map_err(|e| error(vm, e))?;
+    vm.set(svals, Value::int(1), program).map_err(|e| shown(vm, e))?;
     let prefix = vm.string(b"qc%");
     let mark = vm.blocks.mark();
     let r = generate(vm, qc, &[svals, prefix])?;
@@ -239,7 +236,7 @@ pub fn emitter(vm: &mut Vm) -> Result<Value, String> {
     if vm.host.prim_roots.is_nil() {
         primitives::register(vm);
     }
-    let f = crate::qc::native::emit::install(vm).map_err(|e| error(vm, e))?;
+    let f = crate::qc::native::emit::install(vm).map_err(|e| shown(vm, e))?;
     vm.set_global(EMITTER, f);
     Ok(f)
 }
@@ -250,7 +247,7 @@ pub fn emit_expanded(vm: &mut Vm, forms: Ref, name: &str) -> Result<Proto, Strin
     let entry = emitter(vm)?;
     let forms = vm.block_value(forms);
     let name = vm.string(name.as_bytes());
-    let handle = vm.call(entry, &[forms, name]).map_err(|e| error(vm, e))?.first().copied().unwrap_or(Value::NIL);
+    let handle = vm.call(entry, &[forms, name]).map_err(|e| shown(vm, e))?.first().copied().unwrap_or(Value::NIL);
     take_proto(vm, handle).ok_or_else(|| "qc: the QuenchCode compiler made no prototype".to_string())
 }
 
