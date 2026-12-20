@@ -464,6 +464,35 @@ fn js_block_declarations_share_eval_scope() {
 }
 
 #[law]
+fn js_parameter_closures_keep_their_own_bindings() {
+    check_js_projections(&[
+        ("function f(x=1,g=()=>x){var x;x++;return x+':'+g();} f();", "2:1"),
+        ("function f(x=1,g=()=>x){x=3;return g();} f();", "3"),
+        ("function f(x=1,g=()=>x){if(false){var x;}x=5;return g();} f();", "1"),
+        ("function* f(x=1,g=()=>x){var x=3;yield g();} f().next().value;", "1"),
+        ("let r;async function f(x=1,g=()=>x){var x=3;r=g();} f();r;", "1"),
+        ("const f=(x=1,g=()=>x)=>{var x=3;return g();};f();", "1"),
+        ("class C{constructor(x=1,g=()=>x){var x=3;this.x=g();}}new C().x;", "1"),
+        ("let g;function f({[(g=()=>x,'k')]:x}){var x=4;return x+':'+g();}f({k:1});", "4:1"),
+        ("function f([x=2],g=()=>x){var [x]=[4];return x+':'+g();}f([]);", "4:2"),
+        ("function f(a=0,g=()=>arguments[0]){arguments=[3];return g();}f(4);", "3"),
+        ("function f(a=0,g=()=>arguments[0]){var arguments=[3];return g();}f(4);", "4"),
+    ]);
+}
+
+#[law]
+fn js_eval_declarations_target_the_active_variable_scope() {
+    check_js_projections(&[
+        ("function f(x=1,g=()=>x){eval('var x=3');return (delete x)+':'+x+':'+g();}f();", "true:1:1"),
+        ("function f(x=1,g=()=>x){eval('function x(){return 2}');return x()+':'+g();}f();", "2:1"),
+        ("let x=1;function f(){eval('function x(){return 2}');return x();}f()+':'+x;", "2:1"),
+        (r#"let f=(x=1,g=()=>x)=>eval("var x=3;x+':'+g()");f();"#, "3:1"),
+        ("function f(a){eval('var arguments');return arguments[0];}f(7);", "7"),
+        ("function f(x){eval('var x=3');return x+':'+arguments[0];}f(2);", "3:3"),
+    ]);
+}
+
+#[law]
 fn js_eval_parameter_phase_ends_before_body() {
     check_js_projections(&[
         ("function* g(n=1){yield 1;eval('var n=3');yield n;}let a=g();a.next();a.next().value;", "3"),
