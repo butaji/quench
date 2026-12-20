@@ -1386,8 +1386,8 @@
   (if (not env)
       nil
       (let ((k (get env 1)))
-        (cond ((or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments") (= k "%js-blk")) nil)
-              ((= k name) (get env 2))
+        (cond ((= k name) (get env 2))
+              ((or (= k JI-THIS) (= k JI-PARAMS) (= k "arguments") (= k "%js-blk")) nil)
               (else (ji-lookup-local (get env 3) name))))))
 
 (define (ji-stmts-inner stmts i env ret brk cont last is-top)
@@ -3106,7 +3106,8 @@
                                      (ic-body body env2)))
                                (let ((env2 (ji-params-env params 1 run-env)))
                                  (ji-init-params params 1 args env2)
-                                 (ic-body body env2))))))))))
+                                 (let ((bac (cell (cell-get ac) "arguments" #t)))
+                                   (ic-body body (if (ji-params-has-pat? params 1) (list "arguments" bac env2) env2))))))))))))
                name params is-strict #f)))
       (rawset self-box "f" f) f)))
 

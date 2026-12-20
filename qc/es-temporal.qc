@@ -3263,8 +3263,19 @@
       (es-def-method DUR "compare" (fn (t a)
         (let ((x (tm-to-dur dur-proto (es-arg a 0))) (y (tm-to-dur dur-proto (es-arg a 1))) (opts (tm-get-opts (es-arg a 2))))
           (let ((rel (tm-validate-relativeto (es-obj-get opts "relativeTo") pdt-proto zdt-proto)))
-            (if (and (es-undef? rel) (or (tm-has-cal? x #f) (tm-has-cal? y #f)))
-                (es-throw-range-error "Calendar units require relativeTo in Duration.compare")
+            (cond ((and (= (rawget x "[[years]]") (rawget y "[[years]]"))
+                        (= (rawget x "[[months]]") (rawget y "[[months]]"))
+                        (= (rawget x "[[weeks]]") (rawget y "[[weeks]]"))
+                        (= (rawget x "[[days]]") (rawget y "[[days]]"))
+                        (= (rawget x "[[hours]]") (rawget y "[[hours]]"))
+                        (= (rawget x "[[minutes]]") (rawget y "[[minutes]]"))
+                        (= (rawget x "[[seconds]]") (rawget y "[[seconds]]"))
+                        (= (rawget x "[[milliseconds]]") (rawget y "[[milliseconds]]"))
+                        (= (rawget x "[[microseconds]]") (rawget y "[[microseconds]]"))
+                        (= (rawget x "[[nanoseconds]]") (rawget y "[[nanoseconds]]"))) 0)
+                  ((and (es-undef? rel) (or (tm-has-cal? x #f) (tm-has-cal? y #f)))
+                   (es-throw-range-error "Calendar units require relativeTo in Duration.compare"))
+                  (else
                 (let ((rel-ymd (tm-rel-ymd rel)))
                   (if (not (es-nil? rel-ymd))
                       (let ((dd-of (fn (d)
@@ -3280,7 +3291,7 @@
                       (let ((cy (tm-cmp (rawget x "[[years]]") (rawget y "[[years]]"))))
                         (if (not (= cy 0)) cy
                             (let ((cm (tm-cmp (rawget x "[[months]]") (rawget y "[[months]]"))))
-                              (if (not (= cm 0)) cm (tm-cmp (tm-dur-total-ns x) (tm-dur-total-ns y)))))))))))) 2))
+                              (if (not (= cm 0)) cm (tm-cmp (tm-dur-total-ns x) (tm-dur-total-ns y))))))))))))) 2))
 
     ; Instant
     (tm-def-bgetter inst-proto "INST" "Instant" "epochMilliseconds" (fn (t) (es-idiv (rawget t "[[NS]]") 1000000)))

@@ -2197,7 +2197,12 @@
         (if (not (es-fn? this))
             (es-throw-type-error "Function.prototype.toString requires that 'this' be a Function"))
         (let ((nm (rawget this "name")))
-          (.. "function " (if (and (es-str? nm) (es-ident-name? nm 1 (ES-STR-LEN nm))) nm "") "() { [native code] }"))) 0)
+          (let ((disp (cond ((not (es-str? nm)) "")
+                            ((es-ident-name? nm 1 (ES-STR-LEN nm)) nm)
+                            ((and (>= (ES-STR-LEN nm) 3) (= (ES-STR-BYTE nm 1) 91) (= (ES-STR-BYTE nm (ES-STR-LEN nm)) 93)) nm)
+                            ((and (>= (ES-STR-LEN nm) 5) (or (= (ES-STR-SUB nm 1 4) "get ") (= (ES-STR-SUB nm 1 4) "set "))) nm)
+                            (else ""))))
+            (.. "function " disp "() { [native code] }")))) 0)
 
     (es-def-const fn-proto (es-well-known-sym "hasInstance")
       (es-fn-wrap-native (fn (this args) (es-ordinary-has-instance this (es-arg args 0))) "[Symbol.hasInstance]" 1))
@@ -3147,9 +3152,11 @@
     (let ((n (es-arg-len args)))
       (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1)))))
             (params (es-join-params args 0 (- n 1) "")))
-        (js-parse (.. "(" prefix " anonymous(" params "){})") #f)
-        (let ((ast (js-parse (.. "(" prefix " anonymous(" params "){\n" body "\n})") #f)))
-          (ji-expr (get (get (get ast 2) 1) 2) nil))))))
+        (js-parse (.. "(" prefix "(" params "){})") #f)
+        (let ((ast (js-parse (.. "(" prefix "(" params "){\n" body "\n})") #f)))
+          (let ((f (ji-expr (get (get (get ast 2) 1) 2) nil)))
+            (when (es-fn? f) (es-def-data-desc f "name" "anonymous" #f #f #t))
+            f))))))
 
 (define (es-join-params args i n acc)
   (if (>= i n) acc
