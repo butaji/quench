@@ -275,9 +275,30 @@ fn mod_is_module(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     Ok(vm.ret(a, &[Value::bool(b)]))
 }
 
+fn js_str_lit(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let attr_type = vm.str_bytes(vm.arg(a, 2)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     if !spec.starts_with("./") && !spec.starts_with("../") {
         let e = vm.string(format!("SyntaxError: cannot resolve bare module specifier {spec}").as_bytes());
         return Err(e);
@@ -299,6 +320,18 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let src = std::fs::read_to_string(&abs).map_err(|_| {
         vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
     })?;
+    if attr_type == "json" {
+        let json_mod = format!("export default JSON.parse({});", js_str_lit(&src));
+        let ast = js::source_with_mode(vm, &json_mod, &abs_str, true).map_err(|err| vm.string(err.as_bytes()))?;
+        let pv = vm.string(abs_str.as_bytes());
+        return Ok(vm.ret(a, &[pv, ast]));
+    }
+    if !attr_type.is_empty() {
+        return Err(vm.string(format!("TypeError: unsupported import attribute type '{attr_type}'").as_bytes()));
+    }
+    if abs.extension().and_then(|e| e.to_str()) == Some("json") {
+        return Err(vm.string(b"TypeError: JSON module requires type: \"json\" attribute"));
+    }
     check_module_resolution(&abs, &src, &mut FastSet::default()).map_err(|err| {
         vm.string(format!("SyntaxError: {err}").as_bytes())
     })?;
@@ -550,6 +583,7 @@ struct ModInfo {
     reexports: FastMap<String, (String, String)>,
     star_exports: Vec<String>,
     specs: Vec<String>,
+    json_specs: FastSet<String>,
 }
 
 fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
@@ -566,6 +600,9 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
             Some("Import") if args.len() >= 2 => {
                 if let Some(spec) = b_str(&b, args[0]) {
                     info.specs.push(spec.to_string());
+                    if args.get(3).and_then(|&r| b_str(&b, r)) == Some("json") {
+                        info.json_specs.insert(spec.to_string());
+                    }
                     if let Some(list) = b.list(args[1]) {
                         for &sp in list {
                             if let Some(si) = b.list(sp) && si.len() >= 3
@@ -705,6 +742,7 @@ fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>)
     }
     let info = parse_mod_info(&abs, src)?;
     let specs = info.specs.clone();
+    let json_specs = info.json_specs.clone();
     graph.insert(abs.clone(), info);
     let Some(dir) = abs.parent() else { return Ok(abs) };
     for spec in specs {
@@ -712,6 +750,13 @@ fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>)
             return Err(format!("cannot resolve bare module specifier {spec}"));
         }
         let target = dir.join(&spec);
+        let t_abs = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        if json_specs.contains(&spec) {
+            let mut jinfo = ModInfo::default();
+            jinfo.local_exports.insert("default".to_string(), "*default*".to_string());
+            graph.entry(t_abs).or_insert(jinfo);
+            continue;
+        }
         let fixture = std::fs::read_to_string(&target).map_err(|_| format!("cannot resolve module {spec}"))?;
         load_mod_graph(&target, &fixture, graph)?;
     }

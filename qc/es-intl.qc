@@ -1436,7 +1436,7 @@
                          (or (= tm "PT") (not (es-undef? ts)) has-time-opt dflt-time?))
                 (let ((h (rawget f "h")) (mi (rawget f "mi")) (s (rawget f "s"))
                       (hc (if (es-undef? (rawget dtf "[[HourCycle]]")) (intl-default-hc (rawget dtf "[[Locale]]")) (rawget dtf "[[HourCycle]]")))
-                      (show-h (or (not (es-undef? ts)) (not (es-undef? opt-h)) dflt-time?)))
+                      (show-h (or (and (= tm "PT") (not has-time-opt)) (not (es-undef? ts)) (not (es-undef? opt-h)) dflt-time?)))
                   (when (> (es-arr-len out) 0) (intl-push-part out "literal" ", "))
                   (when show-h
                     (let ((hv (cond ((= hc "h23") (es-pad-zero h 2))

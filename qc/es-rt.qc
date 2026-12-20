@@ -684,6 +684,7 @@
                ((= (ES-STR-SUB res 1 13) "SyntaxError:") (es-make-error "SyntaxError" (ES-STR-SUB res 14 (ES-STR-LEN res))))
                ((= (ES-STR-SUB res 1 15) "ReferenceError:") (es-make-error "ReferenceError" (ES-STR-SUB res 16 (ES-STR-LEN res))))
                ((= (ES-STR-SUB res 1 9) "URIError:") (es-make-error "URIError" (ES-STR-SUB res 10 (ES-STR-LEN res))))
+               ((= (ES-STR-SUB res 1 6) "Error:") (es-make-error "Error" (ES-STR-SUB res 7 (ES-STR-LEN res))))
                (else res)))
         (else res)))
 
@@ -1809,7 +1810,7 @@
   (js-tick)
   (cond ((or (es-nullish? cur) (es-nil? cur) (not (es-tbl? cur))) #f)
         ((rawequal cur target) #t)
-        (else (es-proto-has (rawget cur ES-PROTO-KEY) target))))
+        (else (es-proto-has (if (es-proxy? cur) (es-get-proto cur) (rawget cur ES-PROTO-KEY)) target))))
 
 ; ---- own keys helper ----
 
@@ -3339,18 +3340,18 @@
 (define (es-make-fn-ctor prefix)
   (fn (this args)
     (let ((n (es-arg-len args)))
-      (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1)))))
-            (params (es-join-params args 0 (- n 1) "")))
-        (js-parse (.. "(" prefix "(" params "\n){})") #f)
-        (let ((ast (js-parse (.. "(" prefix "(" params "\n){\n" body "\n})") #f)))
-          (let ((f (ji-expr (get (get (get ast 2) 1) 2) nil)))
-            (when (es-fn? f)
-              (es-def-data-desc f "name" "anonymous" #f #f #t)
-              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
-                (when (not (es-nil? nt))
-                  (rawset f ES-NEW-TGT-KEY nt)
-                  (es-apply-nt-proto f (rawget f ES-PROTO-KEY)))))
-            f))))))
+      (let ((params (es-join-params args 0 (- n 1) "")))
+        (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1))))))
+          (js-parse (.. "(" prefix "(" params "\n){})") #f)
+          (let ((ast (js-parse (.. "(" prefix "(" params "\n){\n" body "\n})") #f)))
+            (let ((f (ji-expr (get (get (get ast 2) 1) 2) nil)))
+              (when (es-fn? f)
+                (es-def-data-desc f "name" "anonymous" #f #f #t)
+                (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                  (when (not (es-nil? nt))
+                    (rawset f ES-NEW-TGT-KEY nt)
+                    (es-apply-nt-proto f (rawget f ES-PROTO-KEY)))))
+              f)))))))
 
 (define (es-join-params args i n acc)
   (if (>= i n) acc

@@ -3,7 +3,7 @@
 use oxc_ast::ast::{
     ArrayExpressionElement, ArrowFunctionBody, AssignmentOperator, AssignmentTarget,
     AssignmentTargetMaybeDefault, AssignmentTargetProperty, BinaryOperator, ChainElement,
-    Expression, LogicalOperator, ObjectPropertyKind, PropertyKey, PropertyKind,
+    Expression, ImportPhase, LogicalOperator, ObjectPropertyKind, PropertyKey, PropertyKind,
     SimpleAssignmentTarget, UnaryOperator, UpdateOperator,
 };
 
@@ -71,7 +71,8 @@ impl Lower<'_> {
             Expression::ImportExpression(im) => {
                 let src_e = self.expr(&im.source)?;
                 let opts = self.opt_expr(im.options.as_ref())?;
-                Ok(self.node("ImportExpr", &[src_e, opts]))
+                let defer = self.flag(matches!(im.phase, Some(ImportPhase::Defer)));
+                Ok(self.node("ImportExpr", &[src_e, opts, defer]))
             }
             Expression::ThisExpression(_) => Ok(self.node("This", &[])),
             Expression::Super(_) => Ok(self.node("Super", &[])),
