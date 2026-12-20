@@ -255,7 +255,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             declared: &mut *declared,
             shim_refs: std::mem::take(&mut shim_refs),
             handler_sig: sig_ref,
-            path: Path { restart: Some(body.clone()), ..Path::default() },
+            path: Path { restart: Some(body.clone()), entry: known.0.clone(), wrote_from: usize::MAX, ..Path::default() },
             tail: true,
             fields: Vec::new(),
             region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
