@@ -212,11 +212,33 @@ pub unsafe fn generating_extension_unchecked(vm: &mut Vm, r: &mut Roots, ann: Va
 pub(super) fn first(vm: &mut Vm, interp: &Interpreter, input: Value) -> Result<Value, String> {
     vm.with_roots(&[input], |vm| {
         let state = analysis(vm, interp.name, &sources(interp.source)?, interp.program, &INTERP_DIVISION)?;
+        let ann = installed(vm, &state)?;
+        let svals = list(vm, &[input]);
+        let prefix = vm.string(interp.name.as_bytes());
+        call(vm, "specialize", &[ann, svals, prefix])
+    })
+}
+
+/// The annotation of `state` in `vm`, installed once per VM and kept (rooted) for the VM's later
+/// projections. A projection leaves the annotation as it found it, so every run reads the same one.
+fn installed(vm: &mut Vm, state: &Arc<String>) -> Result<Value, String> {
+    if let Some((then, ann)) = &vm.host.installed && Arc::ptr_eq(then, state) {
+        return Ok(*ann);
+    }
+    let ann = vm.rooted(|vm, r| install(vm, r, state))?;
+    vm.root_forever(ann);
+    vm.host.installed = Some((state.clone(), ann));
+    Ok(ann)
+}
+
+/// The text of a residual `residual` once raised (`raised`), made once per text of the residual and
+/// of mix's sources: raising is a pure function of both, so its text is kept beside the executable.
+pub(crate) fn raised_text(vm: &mut Vm, residual: Value) -> Result<String, String> {
+    let key = format!("{}\n{}", MixSnapshot::read()?.text(), text(vm, residual));
+    boot::cached_text("raised", &key, || {
         vm.rooted(|vm, r| {
-            let ann = install(vm, r, &state)?;
-            let svals = list(vm, &[input]);
-            let prefix = vm.string(interp.name.as_bytes());
-            call(vm, "specialize", &[ann, svals, prefix])
+            let raised = raised(vm, r, residual)?;
+            Ok(text(vm, raised))
         })
     })
 }

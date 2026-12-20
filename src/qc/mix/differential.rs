@@ -138,16 +138,27 @@ fn seed_reproduces_itself() {
     })
     .unwrap();
     assert!(seed_cogen == cogen_cached, "the seed-compiled mix generates cogen");
-    let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
-    load_generated(&mut vm, g, &qc_interp, "qc-interp");
-    let ann_int = pinned(&mut vm, |vm, r| project::annotate(vm, r, &qc_interp, "qi-run", &[false]));
-    let again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_int, "qcc");
-    let residual = text(&mut vm, again);
-    let seed = format!("{}{}{residual}", generated_header(project::QC_INTERP.name), statics(&residual, &[&spec, &qc_interp]));
+    // The two checks below run the seed-compiled cogen and compiler on their inputs. Each result is a
+    // function of exactly those inputs (the seed, mix's sources, the specializer and qc-interp), so it
+    // is kept under their content and the checks reuse it.
+    let inputs = format!("{}\n{mix}\n{spec}\n{qc_interp}", std::fs::read_to_string(SEED_PATH).unwrap());
+    let seed = boot::cached_text("seed-made-by-seed", &inputs, || {
+        let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
+        load_generated(&mut vm, g, &qc_interp, "qc-interp");
+        let ann_int = pinned(&mut vm, |vm, r| project::annotate(vm, r, &qc_interp, "qi-run", &[false]));
+        let again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_int, "qcc");
+        let residual = text(&mut vm, again);
+        Ok(format!("{}{}{residual}", generated_header(project::QC_INTERP.name), statics(&residual, &[&spec, &qc_interp])))
+    })
+    .unwrap();
     assert!(std::fs::read_to_string(SEED_PATH).ok() == Some(seed), "the seed's own compilation of mix and qc-interp makes the seed");
-    let cogen_again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_spec, "cogen");
-    let cogen_residual = text(&mut vm, cogen_again);
-    let cogen_made = format!("{}{cogen_residual}", statics(&cogen_residual, &[&spec]));
+    let cogen_made = boot::cached_text("seed-made-cogen", &inputs, || {
+        let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
+        let cogen_again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_spec, "cogen");
+        let residual = text(&mut vm, cogen_again);
+        Ok(format!("{}{residual}", statics(&residual, &[&spec])))
+    })
+    .unwrap();
     assert!(cogen_made == cogen_cached, "cogen compiled by the seed is cogen's fixed point");
 }
 

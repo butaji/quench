@@ -660,9 +660,9 @@ pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
     let ann_spec = annotate(&mut vm, &sources(SPEC).unwrap(), "specialize", &[false, true, true]);
     let p2 = generate(&mut vm, cogen_f, ann_int, "qcc");
-    let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
-    let again = pinned(&mut vm, |vm, r| project::raised(vm, r, again));
-    let again_text = text(&mut vm, again);
+    let again = pinned(&mut vm, |vm, _| Ok(generate(vm, cogen_f, ann_spec, "cogen")));
+    let again_text = project::raised_text(&mut vm, again).unwrap();
+    let again = pinned(&mut vm, |vm, _| data(vm, &again_text));
     if !cogen.ends_with(&again_text) {
         gaps.push(("cogen", "cogen(spec) is not cogen".to_string()));
     }

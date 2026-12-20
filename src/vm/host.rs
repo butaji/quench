@@ -22,6 +22,9 @@ pub struct Host {
     /// compiler that last ran (`boot::generate`): code is used as it is, not converted.
     pub(crate) code_from: u32,
     pub(crate) records: Option<crate::qc::records::Records>,
+    /// The binding-time annotation installed in this VM last, with the state it was installed from
+    /// (`mix::project::first`), rooted; reused while the state is the same.
+    pub(crate) installed: Option<(std::sync::Arc<String>, Value)>,
 }
 
 impl Default for Host {
@@ -41,6 +44,7 @@ impl Host {
             defs: Defs::new(),
             code_from: 0,
             records: None,
+            installed: None,
         }
     }
 }
