@@ -259,3 +259,22 @@ fn imported_namespace_shares_hoisted_cells() {
     let value = crate::qc::mix::call(&mut vm, "ji-run-in", &[main, path]).unwrap();
     assert_eq!(val_str(&mut vm, value), "1:2:2");
 }
+
+#[test]
+fn dynamic_import_uses_referring_module_and_cache() {
+    use crate::qc::mix::{call, load_source};
+    let mut vm = js_vm();
+    let dep = super::source_with_mode(&mut vm, "export let x = 1; export function inc(){ x++; }", "dep.mjs", true).unwrap();
+    vm.set_global("test-module-ast", dep);
+    load_source(&mut vm, r#"(define (js-mod-load-ast spec base)
+        (if (not (= base "dir/main.mjs")) (fail "wrong referring module"))
+        (return spec test-module-ast))"#, "test-loader").unwrap();
+    let main = super::source_with_mode(&mut vm,
+        "import * as ns from './dep.mjs'; function load(x){ return import(x); }
+         ns.inc(); const again = await load('./dep.mjs'); (ns === again) + ':' + again.x;",
+        "dir/main.mjs", true).unwrap();
+    vm.root_forever(main);
+    let path = vm.string(b"dir/main.mjs");
+    let value = call(&mut vm, "ji-run-in", &[main, path]).unwrap();
+    assert_eq!(val_str(&mut vm, value), "true:2");
+}
