@@ -12,7 +12,7 @@ const LIMITS: &[(&str, Counts)] = &[
     ("qc/js-interp.qc", [0, 7, 0, 37, 0, 0]),
     (crate::js::SCOPE_SOURCE, [4, 0, 12, 0, 0, 0]),
     ("qc/lua-interp.qc", [0, 3, 3, 1, 0, 1]),
-    ("qc/mix-bta.qc", [77, 36, 56, 0, 0, 0]),
+    ("qc/mix-bta.qc", [67, 28, 54, 0, 0, 0]),
     ("qc/mix-fold.qc", [0, 0, 3, 0, 0, 0]),
     ("qc/mix-prelude.qc", [0, 0, 3, 1, 0, 4]),
     ("qc/mix-resolve.qc", [11, 4, 10, 0, 0, 0]),
