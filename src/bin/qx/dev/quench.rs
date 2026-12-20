@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use super::session::{GEN_PATH, root};
 use ql::image::{self, Language};
+use ql::qc::algebra::{self, Stamp};
 use ql::value::Value;
 
 /// The binary written when no `-o` is given, under the crate root.
@@ -65,20 +66,60 @@ pub fn snapshot(args: &[String]) -> Result<(), String> {
     return Err(format!("cannot freeze {language:?} at {path} without clif ({code})"));
     #[cfg(feature = "clif")]
     {
-        let data = image::snapshot::build(&crate::ALLOC, || match language {
-            Language::Qc => ql::qc::boot::startup(),
-            Language::Js => Ok((ql::js::fast_vm()?, Value::NIL)),
-            Language::Lua => Ok((ql::lua::load::startup(&ql::qc::algebra::source(GEN_PATH)?)?, Value::NIL)),
-        })?;
+        let alloc = &crate::ALLOC;
+        let data = match language {
+            Language::Qc => image::snapshot::build(alloc, ql::qc::boot::startup),
+            Language::Js => image::snapshot::build(alloc, ql::js::prepare_image()?),
+            Language::Lua => image::snapshot::build(alloc, || {
+                Ok((ql::lua::load::startup(&ql::qc::algebra::source(GEN_PATH)?)?, Value::NIL))
+            }),
+        }?;
         std::fs::write(path, data).map_err(|e| e.to_string())
     }
 }
 
+/// A worker reads sources separately from the cache lookup. Check the
+/// original stamps before publishing, even if an edit was reverted mid-build.
+struct HeapInputs {
+    language: Language,
+    key: String,
+    files: Vec<(&'static str, Stamp)>,
+}
+
+impl HeapInputs {
+    fn read(language: Language, code: &str) -> Result<Self, String> {
+        let mut paths = ql::qc::native::stdlib::SOURCES.iter().map(|(p, _)| *p).collect::<Vec<_>>();
+        paths.push(ql::qc::boot::SEED_PATH);
+        match language {
+            Language::Qc => {}
+            Language::Js => paths.extend(ql::js::projection_inputs()),
+            Language::Lua => paths.push(GEN_PATH),
+        }
+        let mut h = std::hash::DefaultHasher::new();
+        code.hash(&mut h);
+        let mut files = Vec::new();
+        for path in paths {
+            files.push((path, algebra::stamp(path)?));
+            read(&root().join(path))?.hash(&mut h);
+        }
+        Ok(Self { language, key: format!("{:016x}", h.finish()), files })
+    }
+
+    fn verify(&self) -> Result<(), String> {
+        for &(path, stamp) in &self.files {
+            if algebra::stamp(path)? != stamp {
+                return Err(format!("{path} changed during image generation, discarding the incomplete build"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The startup heap QX builds for one language.
-fn qdata(qx: &Path, language: Language, cache: &Path, inputs: &str, code: &Path) -> Result<Vec<u8>, String> {
-    let lang = language.extension();
+fn qdata(qx: &Path, cache: &Path, inputs: &HeapInputs, code: &Path) -> Result<Vec<u8>, String> {
+    let lang = inputs.language.extension();
     let prefix = format!("{QDATA_PREFIX}{lang}-");
-    let cached = cache.join(format!("{prefix}{inputs}"));
+    let cached = cache.join(format!("{prefix}{}", inputs.key));
     if let Ok(bytes) = std::fs::read(&cached) {
         return Ok(bytes);
     }
@@ -87,18 +128,32 @@ fn qdata(qx: &Path, language: Language, cache: &Path, inputs: &str, code: &Path)
     if !out.status.success() {
         return Err(format!("{lang} image ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim_end()));
     }
+    if let Err(e) = inputs.verify() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, &cached).map_err(|e| e.to_string())?;
     ql::qc::boot::drop_stale(&cached, &prefix);
     read(&cached)
 }
 
-/// Builds OUT; false when it was already up to date. The image's key is the bootstrap's content
-/// and the sources'; OUT's is the image's, the code's and the writer's.
+/// Held until the owning build returns. Profile cleanup cannot unlink a
+/// worker's input, and writers of the same output publish one matching stamp.
+fn lock(path: &Path) -> Result<std::fs::File, String> {
+    let file = std::fs::File::options().create(true).append(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(file)
+}
+
+/// Build one image per input set. Profiles keep independent intermediate
+/// files, while the output stamp is shared across profiles.
 pub fn build(out: &Path) -> Result<bool, String> {
-    let cache = root().join(CACHE_DIR);
-    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    let boot_bytes = read(&bootstrap()?)?;
     let worker = std::env::current_exe().map_err(|e| e.to_string())?;
+    let stamps = root().join(CACHE_DIR);
+    let cache = stamps.join(key(&[worker.as_os_str().as_encoded_bytes()]));
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    let _profile = lock(&cache.join("build.lock"))?;
+    let boot_bytes = read(&bootstrap()?)?;
     let qx = read(&worker)?;
     let ops = ql::qc::algebra::handler_sources()?;
     let unfold = read(&root().join(ql::qc::algebra::UNFOLD))?;
@@ -118,27 +173,18 @@ pub fn build(out: &Path) -> Result<bool, String> {
             bytes
         }
     };
-    let common = ql::qc::native::stdlib::SOURCES.iter().map(|(p, _)| *p).chain([ql::qc::boot::SEED_PATH]);
-    let texts = common.map(|p| read(&root().join(p))).collect::<Result<Vec<_>, _>>()?;
-    let mut keys = Vec::new();
-    for language in Language::ALL {
-        let paths = match language {
-            Language::Qc => vec![],
-            Language::Js => ql::js::FAST_SOURCES.iter().map(|(p, _)| *p).collect(),
-            Language::Lua => vec![GEN_PATH],
-        };
-        let inputs = paths.into_iter().map(|p| read(&root().join(p))).collect::<Result<Vec<_>, _>>()?;
-        let parts = std::iter::once(code_key.as_bytes()).chain(texts.iter().chain(&inputs).map(Vec::as_slice)).collect::<Vec<_>>();
-        keys.push((language, key(&parts)));
-    }
-    let built = key(&keys.iter().map(|(_, k)| k.as_bytes()).collect::<Vec<_>>());
-    let stamp = cache.join(format!("out-{}", key(&[out.as_os_str().as_encoded_bytes()])));
+    let inputs = Language::ALL.into_iter().map(|lang| HeapInputs::read(lang, &code_key)).collect::<Result<Vec<_>, _>>()?;
+    let built = key(&inputs.iter().map(|i| i.key.as_bytes()).collect::<Vec<_>>());
+    let absolute = std::path::absolute(out).map_err(|e| e.to_string())?;
+    let stamp = stamps.join(format!("out-{}", key(&[absolute.as_os_str().as_encoded_bytes()])));
+    let _output = lock(&stamp.with_extension("lock"))?;
     if out.exists() && std::fs::read_to_string(&stamp).is_ok_and(|k| k == built) {
         return Ok(false);
     }
-    let heaps = keys.into_iter().map(|(lang, inputs)| {
-        qdata(&worker, lang, &cache, &inputs, &code_path).map(|data| (lang, data))
+    let heaps = inputs.iter().map(|i| {
+        qdata(&worker, &cache, i, &code_path).map(|data| (i.language, data))
     }).collect::<Result<Vec<_>, _>>()?;
+    inputs.iter().try_for_each(HeapInputs::verify)?;
     let exe = image::executable(&boot_bytes, &code, &heaps)?;
     write_atomic(out, &exe, EXECUTABLE)?;
     sign(out)?;

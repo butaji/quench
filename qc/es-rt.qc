@@ -64,7 +64,6 @@
 (define ES-MATH-ATAN (get math "atan"))
 (define ES-MATH-EXP (get math "exp"))
 (define ES-MATH-LOG (get math "log"))
-(define ES-IO-WRITE (get io "write"))
 (define ES-NEXT next)
 
 ; ---- low-level type predicates ----
@@ -2149,9 +2148,8 @@
       (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1"))
       (es-update-op op old)))
 
-(define (es-print v)
-  (ES-IO-WRITE (es-to-str v))
-  (ES-IO-WRITE "\n")
+(define (es-print this args)
+  (es-print-line (es-arg-len args) (fn (i) (es-to-str (es-arg args i))))
   ES-UNDEF)
 
 ; ---- iterator helper (arrays, strings, custom Symbol.iterator) ----
@@ -3064,7 +3062,11 @@
     (es-def-method global "encodeURIComponent" (fn (this args) (js-encode-uri-component (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURI" (fn (this args) (js-decode-uri (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "decodeURIComponent" (fn (this args) (js-decode-uri-component (es-to-str (es-arg args 0)))) 1)
-    (es-def-method global "print" (fn (this args) (es-print (es-arg args 0))) 1)
+    (es-def-method global "print" es-print 1)
+    (let ((console (es-obj-new)))
+      (es-def-method console "log" es-print 1)
+      (es-def-method console "error" es-print 1)
+      (es-def-non-enum global "console" console))
     ; Keep the realm's intrinsic independent of the writable global property.
     ; A saved reference can still be direct eval after that property changes.
     (rawset global ES-EVAL-KEY

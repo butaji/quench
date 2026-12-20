@@ -56,7 +56,7 @@ pub struct Header {
     pub arena: super::arena::Arena,
     /// The startup VM, ready to run a script.
     pub vm: *mut Vm,
-    /// Pinned QC compiler in a QC heap, nil elsewhere.
+    /// Pinned compiler for QC or JS. Lua keeps its generator in globals.
     pub compiler: crate::value::Value,
 }
 

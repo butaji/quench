@@ -44,11 +44,16 @@ fn built_image_runs_qc_lua_and_javascript() {
     assert_eq!(String::from_utf8_lossy(&run_qc.stdout), "42\n");
 
     let js = dir.join("script.js");
-    std::fs::write(&js, "console.log('hello from image');\n").expect("write JavaScript");
+    // A super getter must see the instance, including when used as a callee.
+    std::fs::write(&js, r#"
+        class A { get m() { let n = this.x; return function() { return n + this.x; }; } }
+        class B extends A { run() { this.x = 4; return super.m(); } }
+        console.log('hello from image', new B().run());
+    "#).expect("write JavaScript");
     for args in [&["script.js"][..], &["--no-jit", "script.js"][..]] {
         let run = Command::new(&image).args(args).current_dir(&dir).output().expect("run JavaScript on the built image");
         assert_eq!(run.status.code(), Some(0), "JS {:?} exited abnormally: {:?}: {}", args, run.status, String::from_utf8_lossy(&run.stderr));
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image\n");
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image 8\n");
     }
 
     std::fs::write(&js, "const = ;\n").expect("write invalid JavaScript");

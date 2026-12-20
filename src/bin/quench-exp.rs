@@ -60,13 +60,12 @@ fn run(image: Option<&'static mut Vm>, args: &[&[u8]]) -> Result<(), String> {
     r
 }
 
-fn run_js(vm: &mut Vm, args: &[&[u8]]) -> Result<(), String> {
+fn run_js(vm: &mut Vm, compiler: ql::value::Value, args: &[&[u8]]) -> Result<(), String> {
     let [file] = args else { return Err("usage: quench [--no-jit] script.js".into()) };
     let path = std::path::Path::new(std::ffi::OsStr::from_bytes(file));
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let ast = ql::js::source(vm, &src, &path.to_string_lossy())?;
-    // SAFETY: the AST was just parsed into this VM.
-    let result = unsafe { ql::js::run_fast_ast(vm, ast) };
+    // SAFETY: QX pinned this generating extension in the selected JS heap.
+    let result = unsafe { ql::js::run_projected(vm, compiler, &src, &path.to_string_lossy()) };
     vm.flush();
     result
 }
@@ -147,7 +146,7 @@ extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     let r = match image {
         Some(_) if args.first() == Some(&b"--image".as_slice()) => Err("usage: quench [--no-jit] script".into()),
         Some((vm, compiler)) => match language {
-            Language::Js => run_js(vm, &args),
+            Language::Js => run_js(vm, compiler, &args),
             Language::Lua => run(Some(vm), &args),
             Language::Qc => {
                 // SAFETY: QX pinned this compiler in this image's VM.

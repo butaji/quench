@@ -41,7 +41,7 @@ pub(super) struct MixSnapshot {
 }
 
 /// The paths of mix's sources in load order.
-fn mix_paths() -> impl Iterator<Item = &'static str> {
+pub(crate) fn mix_paths() -> impl Iterator<Item = &'static str> {
     MIX.iter().flat_map(|group| group.iter().copied())
 }
 

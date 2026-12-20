@@ -7,7 +7,7 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 
 use crate::block::{Blocks, Ref};
-use crate::qc::boot;
+use crate::qc::{boot, mix::{self, project}};
 use crate::value::Value;
 use crate::vm::Vm;
 
@@ -28,18 +28,6 @@ pub(crate) const SCOPE_SOURCE: &str = "qc/js-scope.qc";
 const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
 const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
 
-/// Sources used by the direct JS compiler, in load order. Consumers that cache the fast
-/// compiler should derive their key from this list so it stays in step with `fast_vm`.
-pub const FAST_SOURCES: [(&str, &str); 7] = [
-    ES_PRIM,
-    ("qc/js-fast-rt.qc", "js-fast-rt"),
-    ("qc/js-re.qc", "js-re"),
-    ES_RE,
-    ("qc/js-decl-walk.qc", "js-decl-walk"),
-    (SCOPE_SOURCE, "js-scope"),
-    (COMPILE_SOURCE, "js-compile"),
-];
-
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
 pub const RUNTIME: [(&str, &str); 9] = [
     ES_PRIM,
@@ -54,12 +42,11 @@ pub const RUNTIME: [(&str, &str); 9] = [
 ];
 
 pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
-    use crate::qc::mix::project::JS_INTERP;
     let mut out = RUNTIME
         .iter()
         .map(|&(path, name)| Ok((crate::qc::algebra::source(path)?, name)))
         .collect::<Result<Vec<_>, String>>()?;
-    out.push((crate::qc::algebra::sources(JS_INTERP.source)?, "js-interp"));
+    out.push((crate::qc::algebra::sources(project::JS_INTERP.source)?, "js-interp"));
     Ok(out)
 }
 
@@ -75,6 +62,47 @@ fn load_source(vm: &mut Vm, text: &str, name: &str, runtime: &str) -> Result<(),
     vm.call(f, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
 }
 
+/// Every source used to generate the compiler or populate its startup realm.
+pub fn projection_inputs() -> impl Iterator<Item = &'static str> {
+    mix::mix_paths().chain([mix::BLOCK]).chain(RUNTIME.iter().map(|&(p, _)| p)).chain(project::JS_INTERP.source.iter().copied())
+}
+
+/// Finish P3 and P2 before QX switches to the image allocator. Only the
+/// resulting compiler and the target runtime belong in the startup heap.
+pub fn prepare_image() -> Result<impl FnOnce() -> Result<(Vm, Value), String>, String> {
+    let compiler = crate::on_big_stack(|| project::compiler(&project::JS_INTERP))?;
+    Ok(move || startup(&compiler.blocks))
+}
+
+fn startup(blocks: &str) -> Result<(Vm, Value), String> {
+    let mut vm = Vm::new();
+    crate::lib::open_all(&mut vm);
+    crate::qc::primitives::register(&mut vm);
+    crate::qc::mixrt::register(&mut vm);
+    boot::emitter(&mut vm)?;
+    open(&mut vm);
+    load_source(&mut vm, &crate::qc::algebra::source(mix::PRELUDE)?, "mix-prelude", "js")?;
+    load(&mut vm, &sources()?)?;
+    let compiler = vm.rooted(|vm, r| project::load_blocks(vm, r, blocks, "jsc"))?;
+    vm.root_forever(compiler);
+    Ok((vm, compiler))
+}
+
+/// Run a script through the pinned second projection, with the same residual
+/// emitter used by the JS projection laws.
+///
+/// # Safety
+/// The compiler must be the rooted value produced by `prepare_image` for this VM.
+pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str) -> Result<(), String> {
+    vm.rooted(|vm, r| {
+        let ast = source(vm, src, name)?;
+        let ast = r.push(vm, ast);
+        let program = project::generate(vm, r, compiler, ast, project::JS_INTERP.name)?;
+        let proto = boot::residual(vm, program, name)?;
+        boot::run(vm, proto).map(drop)
+    })
+}
+
 /// Opens the direct JS compiler in a VM whose Quench primitives and library are already installed.
 /// `load` supplies the caller's source path and error formatting for each compiler source.
 pub fn open_fast_compiler(
@@ -84,7 +112,7 @@ pub fn open_fast_compiler(
     open(vm);
     let global = vm.globals();
     vm.set_global("_G", global);
-    for &(path, name) in &FAST_SOURCES[..2] {
+    for &(path, name) in &[ES_PRIM, ("qc/js-fast-rt.qc", "js-fast-rt")] {
         load(vm, path, name)?;
     }
     for (g, f) in [
@@ -95,12 +123,12 @@ pub fn open_fast_compiler(
         let m = vm.get_global(g);
         f(vm, m);
     }
-    for &(path, name) in &FAST_SOURCES[2..4] {
+    for &(path, name) in &[("qc/js-re.qc", "js-re"), ES_RE] {
         load(vm, path, name)?;
     }
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
-    for &(path, name) in &FAST_SOURCES[4..] {
+    for &(path, name) in &[("qc/js-decl-walk.qc", "js-decl-walk"), (SCOPE_SOURCE, "js-scope"), (COMPILE_SOURCE, "js-compile")] {
         load(vm, path, name)?;
     }
     Ok(global)

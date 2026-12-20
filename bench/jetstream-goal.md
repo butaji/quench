@@ -29,10 +29,10 @@ the same units on every engine. Do not subtract a baseline.
 ## Before measurements
 
 1. **Establish one source of semantics.** [QX](../src/bin/qx/dev/quench.rs) emits
-   shared handlers and freezes three startup heaps. The JS heap currently
-   contains the direct compiler used by `qx js`. Replace it in QX with the
-   validated generated compiler, include its projection inputs in the cache
-   key and test provenance through [Quench](../src/bin/quench-exp.rs). Use shared operation
+   shared handlers and freezes three startup heaps. QX generates the JS compiler
+   through P3 and P2 and keys the JS heap on the mix, interpreter and runtime
+   sources. Verify this route through [Quench](../src/bin/quench-exp.rs)
+   against the projection laws before collecting results. Use shared operation
    definitions for Rust, LLVM and Cranelift. Verify each lowering against
    the same execution cases, including exceptions, overflow and aliasing.
 2. **Keep program structure static.** In [the JS interpreter](../qc/js-interp.qc),
