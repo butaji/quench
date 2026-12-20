@@ -869,13 +869,14 @@
 (define INTL-KPH-LONG (intl-tbl-from-pairs "zh-TW:每小時/公里 ja-JP:時速/キロメートル ko-KR:시속/킬로미터"))
 
 (define (intl-nf-format-parts nf raw-x)
-  (let ((x (es-to-num raw-x)) (style (rawget nf "[[Style]]")) (notation (rawget nf "[[Notation]]"))
+  (let ((rv (if (es-bigint? raw-x) (let ((s (rawget raw-x ES-PRIM-VAL))) (if (> (js-str-len s) 15) s (es-bigint-to-num raw-x))) raw-x)))
+  (let ((x (es-to-num rv)) (style (rawget nf "[[Style]]")) (notation (rawget nf "[[Notation]]"))
         (sign-disp (rawget nf "[[SignDisplay]]")) (use-grp (rawget nf "[[UseGrouping]]"))
         (min-int (rawget nf "[[MinInt]]")) (min-frac (rawget nf "[[MinFrac]]")) (max-frac (rawget nf "[[MaxFrac]]"))
         (min-sig (rawget nf "[[MinSig]]")) (max-sig (rawget nf "[[MaxSig]]")) (mode (rawget nf "[[RoundingMode]]"))
         (rinc (rawget nf "[[RoundingIncrement]]")) (loc (rawget nf "[[Locale]]")) (cur (rawget nf "[[Currency]]"))
         (cur-disp (rawget nf "[[CurrencyDisplay]]")) (cur-sign (rawget nf "[[CurrencySign]]")) (out (es-arr-new)))
-    (let ((ds (intl-nf-dec-str-parts raw-x style notation sign-disp use-grp min-int min-frac max-frac min-sig max-sig loc out)))
+    (let ((ds (intl-nf-dec-str-parts rv style notation sign-disp use-grp min-int min-frac max-frac min-sig max-sig loc out)))
       (if (not (es-nil? ds)) (intl-map-parts-ns ds (rawget nf "[[NumberingSystem]]") 0 (es-arr-len ds))
     (if (es-nan? x)
         (do (when (= sign-disp "always") (intl-push-part out "plusSign" "+"))
@@ -969,7 +970,7 @@
                                                                    ((and is-de (= u "kilometer-per-hour") (= ud "long")) "Kilometer pro Stunde")
                                                                    (else (intl-unit-symbol u ud (intl-abs x)))))))
                               (when (and show-sign acct?) (intl-push-part out "literal" ")"))
-                              (intl-map-parts-ns out (rawget nf "[[NumberingSystem]]") 0 (es-arr-len out)))))))))))))))))
+                              (intl-map-parts-ns out (rawget nf "[[NumberingSystem]]") 0 (es-arr-len out))))))))))))))))))
 
 ; ---- List, RelativeTime, Segmenter, DisplayNames helpers ----
 
@@ -1186,7 +1187,7 @@
           (let ((n (js-str-len str)))
             (if (>= i n) (do (rawset res "value" ES-UNDEF) (rawset res "done" #t) res)
                 (let ((word? (and (= g "word") (intl-is-alnum (js-str-char-code-at str i)))))
-                  (let ((end (if word? (intl-seg-word-end str (+ i 1) n) (+ i 1)))
+                  (let ((end (if word? (intl-seg-word-end str (+ i 1) n) (rawget (intl-seg-bounds str i) "e")))
                         (seg (es-obj-new)))
                     (rawset this "[[Index]]" end)
                     (rawset seg "segment" (js-str-slice str i end))
@@ -2465,7 +2466,7 @@
             (fn (this args)
               (let ((x (es-unbox-prim this es-bigint? "BigInt.prototype.toLocaleString requires that 'this' be a BigInt"))
                     (nf (es-new nf-ctor args)))
-                (let ((p (intl-nf-format-parts nf (let ((s (rawget x ES-PRIM-VAL))) (if (> (js-str-len s) 15) s (es-bigint-to-num x))))))
+                (let ((p (intl-nf-format-parts nf x)))
                   (intl-parts-to-str p 0 (es-arr-len p) "")))) 0))))
 
     (rawset global "Intl" intl)))
