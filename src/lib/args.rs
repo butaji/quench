@@ -1,7 +1,7 @@
 //! Argument checks, as lauxlib's `luaL_check*`: a failure is the error value Lua raises for it.
 
 pub use super::arg_error;
-use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
+use crate::value::{TAG_FUNC, TAG_STR, Value};
 use crate::vm::{Args, N, Vm, to_int, type_name};
 
 pub type LibResult<T> = Result<T, Value>;
@@ -21,11 +21,6 @@ pub fn check_any(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
     }
 }
 
-pub fn check_table(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
-    let v = vm.arg(a, i);
-    if v.is(TAG_TABLE) { Ok(v) } else { Err(type_error(vm, a, i, f, "table")) }
-}
-
 pub fn check_function(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Value> {
     let v = vm.arg(a, i);
     if v.is(TAG_FUNC) { Ok(v) } else { Err(type_error(vm, a, i, f, "function")) }
@@ -41,11 +36,6 @@ pub fn check_bytes(vm: &mut Vm, a: Args, i: usize, f: &str) -> LibResult<Vec<u8>
         return Ok(s.to_vec());
     }
     Err(type_error(vm, a, i, f, "string"))
-}
-
-/// Argument `i` as bytes, or `default` when it is absent or nil (`luaL_optlstring`).
-pub fn opt_bytes(vm: &mut Vm, a: Args, i: usize, f: &str, default: &[u8]) -> LibResult<Vec<u8>> {
-    if vm.arg(a, i).is_nil() { Ok(default.to_vec()) } else { check_bytes(vm, a, i, f) }
 }
 
 /// The number `v` denotes as a library argument: an integer stays one, and a string converts to
@@ -65,11 +55,6 @@ pub fn number_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<N, Value
 /// Argument `i` as a float (`luaL_checknumber`).
 pub fn float_arg(vm: &mut Vm, a: Args, i: usize, name: &str) -> Result<f64, Value> {
     number_arg(vm, a, i, name).map(|n| n.float())
-}
-
-/// Argument `i` as a float, or `default` when it is absent or nil (`luaL_optnumber`).
-pub fn float_opt(vm: &mut Vm, a: Args, i: usize, name: &str, default: f64) -> Result<f64, Value> {
-    if vm.arg(a, i).is_nil() { Ok(default) } else { float_arg(vm, a, i, name) }
 }
 
 /// Argument `i` as an integer (`luaL_checkinteger`): integers, integral floats, numeric strings.

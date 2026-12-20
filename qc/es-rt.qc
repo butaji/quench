@@ -1261,9 +1261,6 @@
          (rawget v ES-PRIM-VAL))
         (else (es-throw-type-error msg))))
 
-(define (es-require-obj v name)
-  (if (not (es-object-or-fn? v)) (es-throw-type-error (.. name " called on non-object")) v))
-
 (define (es-regexp-obj? v)
   (and (es-obj? v)
        (or (rawequal (rawget v ES-PROTO-KEY) (rawget ES-R "RegExp.prototype"))
@@ -1366,11 +1363,6 @@
              (es-throw-type-error "Cannot perform 'IsArray' on a proxy that has been revoked")
              (es-is-array? (rawget v ES-PROXY-TARGET))))
         (else (es-arr? v))))
-
-(define (es-require-fn v name)
-  (if (not (es-fn? v))
-      (es-throw-type-error (.. (es-safe-str v) " is not a function (" name ")"))
-      v))
 
 (define (es-require-coercible v)
   (if (es-nullish? v)
