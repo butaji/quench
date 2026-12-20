@@ -453,13 +453,12 @@
                   (if (and (es-tbl? stk) (es-num? dep)) (ji-caller-find stk dep this-fn) ES-NULL)))) "" 0))
           (rawset d "enumerable" #f)
           (rawset d "configurable" #t)
-          (es-define-prop fp "caller" d))))
-  (let ((g (es-global)))
-    (if (and (es-object-or-fn? g) (not (rawget g "[[JiEval]]")))
-        (do (rawset g "[[JiEval]]" #t)
-            (es-def-method g "eval" (fn (this args)
-              (let ((tc (cell g JI-THIS #t)))
-                (ji-direct-eval args (list JI-THIS tc (list JI-MUTS nil nil))))) 1)))))
+          (es-define-prop fp "caller" d)))))
+
+; Indirect eval enters the defining realm without the caller's bindings.
+(define (ji-global-eval global args)
+  (let ((tc (cell global JI-THIS #t)))
+    (ji-direct-eval args (list JI-THIS tc (list JI-MUTS nil nil)))))
 
 (define (ji-has-module? stmts i)
   (if (or (not stmts) (> i (len stmts))) #f
@@ -2952,7 +2951,7 @@
                               (ji-expr callee env)))))
                (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                (let ((a (ji-args args 1 (es-arr-new) env)))
-                 (if (and is-id (not (= is-opt 1)) (= (get callee 2) "eval") (es-global-has "eval") (= f (es-global-get "eval")))
+                 (if (and is-id (not (= is-opt 1)) (= (get callee 2) "eval") (rawequal f (rawget (es-global) ES-EVAL-KEY)))
                      (ji-direct-eval a env)
                      (let ((tv (if (and wo (not (rawget wo "%js-evars"))) wo ES-UNDEF)) (prev-nt (rawget JI-NT-STACK "v")))
                        (rawset JI-NT-STACK "v" ES-UNDEF)

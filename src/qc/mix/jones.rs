@@ -427,6 +427,19 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     gaps
 }
 
+#[law]
+fn js_eval_intrinsic_identity() {
+    check_js_projections(&[
+        ("let other=$262.createRealm();other.global.tag=8;function f(eval){let tag=7;return eval('tag');} f(other.global.eval);", "8"),
+        ("let other=$262.createRealm(); let saved=other.global.eval; other.evalScript('0'); saved===other.global.eval;", "true"),
+        ("globalThis.eval = s => 'custom:' + s; eval('1+2');", "custom:1+2"),
+        ("let saved=eval; globalThis.eval=()=>0; function f(eval){let x=7;return eval('x');} f(saved);", "7"),
+        ("function f(){let x=9;return eval((globalThis.eval=()=>0,'x'));} f();", "9"),
+        ("let n=0, saved=eval; Object.defineProperty(globalThis,'eval',{get(){n++;return saved;}}); function f(){let x=5;return eval('x');} f()+':'+n;", "5:1"),
+        ("function f(){let hidden=8;return eval?.('typeof hidden')+':'+(0,eval)('typeof hidden');} f();", "undefined:undefined"),
+    ]);
+}
+
 const JS_DYN: &[(&str, &str)] = &[
     (r#"let x = 1; let result = 'miss'; try { eval('var x = 2'); } catch (e) { result = e.name; } result + ':' + x;"#, "SyntaxError:1"),
     ("function f(){let x=2; const read=()=>x; eval('x=7'); return read();} f();", "7"),
