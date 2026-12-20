@@ -155,6 +155,17 @@ pub fn bools(vm: &mut Vm, flags: &[bool]) -> Value {
     list(vm, &v)
 }
 
+/// Applies mix to `src`'s `entry`, with `division` (#t dynamic) and `svals`, using residual prefix.
+/// The returned value is not rooted; the caller chooses its lifetime.
+pub fn specialize(vm: &mut Vm, src: &str, entry: &str, division: &[bool], svals: &[Value], prefix: &str) -> Result<Value, String> {
+    let prog = data(vm, src)?;
+    let entry = vm.string(entry.as_bytes());
+    let division = bools(vm, division);
+    let svals = list(vm, svals);
+    let prefix = vm.string(prefix.as_bytes());
+    call(vm, "mix", &[prog, entry, division, svals, prefix])
+}
+
 // The helpers below root each value they make in the caller's scope `r`: a value they return is
 // live for as long as that scope is, and a caller that holds one across a call opens the scope.
 
@@ -174,12 +185,7 @@ pub fn generating_extension(vm: &mut Vm, r: &mut Roots, ann: Value, prefix: &str
 }
 
 fn generating_extension_from_spec(vm: &mut Vm, r: &mut Roots, spec_src: &str, ann: Value, prefix: &str) -> Result<Value, String> {
-    let spec = data(vm, spec_src)?;
-    let entry = vm.string(SPEC_ENTRY.as_bytes());
-    let division = bools(vm, &SPEC_DIVISION);
-    let svals = list(vm, &[ann]);
-    let prefix = vm.string(prefix.as_bytes());
-    let g = call(vm, "mix", &[spec, entry, division, svals, prefix])?;
+    let g = specialize(vm, spec_src, SPEC_ENTRY, &SPEC_DIVISION, &[ann], prefix)?;
     Ok(r.push(vm, g))
 }
 

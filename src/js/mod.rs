@@ -36,11 +36,16 @@ pub const RUNTIME: [(&str, &str); 9] = [
 
 pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
     use crate::qc::mix::project::JS_INTERP;
+    sources_for(&JS_INTERP, "js-interp")
+}
+
+/// The JS runtime plus an interpreter's source, loaded under `chunk`.
+pub fn sources_for(interpreter: &crate::qc::mix::project::Interpreter, chunk: &'static str) -> Result<Vec<(String, &'static str)>, String> {
     let mut out = RUNTIME
         .iter()
         .map(|&(path, name)| Ok((crate::qc::algebra::source(path)?, name)))
         .collect::<Result<Vec<_>, String>>()?;
-    out.push((crate::qc::algebra::sources(JS_INTERP.source)?, "js-interp"));
+    out.push((crate::qc::algebra::sources(interpreter.source)?, chunk));
     Ok(out)
 }
 
@@ -54,6 +59,35 @@ fn load_source(vm: &mut Vm, text: &str, name: &str) -> Result<(), String> {
     let proto = boot::cached(vm, &kind, text, |vm| boot::bootstrap(vm, text.as_bytes(), name))?;
     let f = vm.load(Box::new(proto));
     vm.call(f, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))
+}
+
+/// Opens the direct JS compiler in a VM whose Quench primitives and library are already installed.
+/// `load` supplies the caller's source path and error formatting for each compiler source.
+pub fn open_fast_compiler(
+    vm: &mut Vm,
+    mut load: impl FnMut(&mut Vm, &str, &str) -> Result<(), String>,
+) -> Result<Value, String> {
+    open(vm);
+    let global = vm.globals();
+    vm.set_global("_G", global);
+    load(vm, "qc/es-prim.qc", "es-prim")?;
+    load(vm, "qc/js-fast-rt.qc", "js-fast-rt")?;
+    for (g, f) in [
+        ("JS-FN-META", Vm::set_func_metatable as fn(&mut Vm, _)),
+        ("JS-STR-META", Vm::set_string_metatable),
+        ("JS-NUM-META", Vm::set_num_metatable),
+    ] {
+        let m = vm.get_global(g);
+        f(vm, m);
+    }
+    load(vm, "qc/js-re.qc", "js-re")?;
+    load(vm, "qc/es-re.qc", "es-re")?;
+    let re_init = vm.get_global("jf-re-init-fast");
+    vm.call(re_init, &[]).map(drop).map_err(|e| crate::qc::mix::shown(vm, e))?;
+    load(vm, "qc/js-decl-walk.qc", "js-decl-walk")?;
+    load(vm, "qc/js-scope.qc", "js-scope")?;
+    load(vm, "qc/js-compile.qc", "js-compile")?;
+    Ok(global)
 }
 
 fn node(b: &mut Blocks, tag: &str, kids: &[Ref]) -> Ref {

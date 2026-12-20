@@ -21,12 +21,7 @@ pub(super) enum Projection {
 fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
         Projection::First => {
-            let prog = data(vm, &LUA_INTERP)?;
-            let entry = vm.string(b"li-run");
-            let division = list(vm, &[Value::FALSE]);
-            let svals = list(vm, &[chunk]);
-            let prefix = vm.string(b"lua");
-            call(vm, "mix", &[prog, entry, division, svals, prefix])?
+            super::project::specialize(vm, &LUA_INTERP, "li-run", &[false], &[chunk], "lua")?
         }
         Projection::Second => {
             // The generator the VM installed: a second native install would split its constants.

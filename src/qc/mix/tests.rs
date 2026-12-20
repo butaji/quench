@@ -9,13 +9,7 @@ laws! {
 /// Specializes `src`'s `entry` with `division` (#t dynamic) to `svals`: the residual program text
 /// and the residual entry function.
 pub(super) fn specialize(vm: &mut Vm, qc: Value, src: &str, entry: &str, division: &[bool], svals: &[Value]) -> (String, Value) {
-    let prog = data(vm, src).unwrap();
-    let entry = vm.string(entry.as_bytes());
-    let division: Vec<Value> = division.iter().map(|&d| if d { Value::TRUE } else { Value::FALSE }).collect();
-    let division = list(vm, &division);
-    let svals = list(vm, svals);
-    let prefix = vm.string(b"t");
-    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix]).unwrap_or_else(|e| panic!("{e}"));
+    let residual = project::specialize(vm, src, entry, division, svals, "t").unwrap_or_else(|e| panic!("{e}"));
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
     let proto = compile_data(vm, qc, residual, "residual").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
@@ -80,10 +74,6 @@ pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 /// projection's compiler, and cogen of the specializer is cogen again.
 #[law]
 fn third_projection_is_cogen() {
-    // The two routes to the second projection's compiler are independent: they run beside the
-    // checks of cogen on this thread.
-    let by_cogen = crate::big_stack().spawn(|| project::compiler(&QC)).expect("spawn");
-    let mixed = crate::big_stack().spawn(|| project::mixed_compiler(&QC)).expect("spawn");
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
@@ -99,9 +89,20 @@ fn third_projection_is_cogen() {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
         assert!(!t.contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
-    let by_cogen = by_cogen.join().unwrap();
-    let by_mix = mixed.join().unwrap();
-    assert_eq!(by_cogen.unwrap().blocks, by_mix.unwrap().blocks, "cogen(qc-interp) is the second projection's compiler");
+    for (name, interp) in [
+        ("qc", &QC),
+        ("lua", &project::LUA_INTERP),
+        ("js", &project::JS_INTERP),
+        ("js2", &project::JS2_INTERP),
+    ] {
+        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
+        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
+        let by_cogen = by_cogen.join().unwrap().unwrap_or_else(|e| panic!("cogen({name}-interp): {e}"));
+        let by_mix = by_mix.join().unwrap().unwrap_or_else(|e| panic!("mix({name}-interp): {e}"));
+        assert!(by_cogen.blocks == by_mix.blocks,
+                "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)",
+                by_cogen.blocks.len(), by_mix.blocks.len());
+    }
 }
 
 fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
