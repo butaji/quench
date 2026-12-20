@@ -4,7 +4,7 @@
 //! is a compiler whose output is the first projection's. `qx laws jones/`.
 
 use super::*;
-use super::lua_tests::{Memo, Outcome, Program, Projection, awfy_names, awfy_residual_text, corpus_names, report_awfy, run_program};
+use super::lua_tests::{Memo, Projection, awfy_names, awfy_residual_text, report_awfy};
 use super::project::{self, Interpreter, QC_INTERP as QC};
 use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, specialize, third_projection_gaps};
 use crate::block::{Atom, Blocks, Ref};
@@ -1661,29 +1661,16 @@ fn lua_first_projection() {
     assert!(unlawful.is_empty(), "P1 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
 }
 
-/// The second projection on lua-interp, by cogen: the Lua compiler, run on tests/lua and AWFY. The
-/// AWFY programs go first (the longest), and both kinds run as one parallel batch.
+/// The second projection on lua-interp, by cogen: the Lua compiler, run on the AWFY programs (the
+/// longest first, as one parallel batch). tests/lua runs under every tier in
+/// `corpus_runs_the_same_under_every_tier`.
 #[law]
 fn lua_second_projection() {
-    let by = Projection::Second;
-    let jobs: Vec<Program> = awfy_names().into_iter().map(Program::Awfy).chain(corpus_names().into_iter().map(Program::Corpus)).collect();
-    let (mut pass, mut fail, mut lines, mut unlawful) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for o in crate::parallel::map(&jobs, |p| run_program(by, p)) {
-        match o {
-            Outcome::Corpus(Ok(name)) => pass.push(name),
-            Outcome::Corpus(Err(why)) => fail.push(why),
-            Outcome::Awfy(line, lawful) => {
-                if !lawful {
-                    unlawful.push(line.clone());
-                }
-                lines.push(line);
-            }
-        }
-    }
-    eprintln!("P2 on tests/lua: {} pass, {} fail\n{}", pass.len(), fail.len(), fail.join("\n"));
+    let reports = crate::parallel::map(&awfy_names(), |n| report_awfy(Projection::Second, n));
+    let lines: Vec<String> = reports.iter().map(|(line, _)| line.clone()).collect();
+    let unlawful: Vec<&String> = reports.iter().filter(|(_, lawful)| !lawful).map(|(line, _)| line).collect();
     eprintln!("P2 on AWFY:\n{}", lines.join("\n"));
-    assert!(fail.is_empty(), "P2 fails on tests/lua");
-    assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
+    assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"));
 }
 
 /// Inspect residual code for generic operations whose operands have statically known
