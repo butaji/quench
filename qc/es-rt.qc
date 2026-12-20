@@ -4960,6 +4960,10 @@
       (rawset ES-R "ShadowRealm" ShadowRealmCtor)
       (rawset ES-R "ShadowRealm.prototype" sr-proto))))
 
+(define (es-remove-done)
+  (let ((g (rawget ES-R "global")))
+    (if (es-tbl? g) (es-obj-delete g "$DONE"))))
+
 (define (es-done-status)
   (let ((drain (rawget ES-R "drain-jobs"))) (when (es-fn? drain) (drain)))
   (and (= (rawget ES-R "done-called") #t) (es-undef? (rawget ES-R "done-err"))))

@@ -1195,7 +1195,8 @@
               (if (not (= existing nil))
                   existing
                   (let ((stmts (get ast 2))
-                      (mod-box (table)))
+                        (rec (table))
+                        (mod-box (table)))
                   (rawset rec "path" abs)
                   (rawset rec "stmts" stmts)
                   (rawset rec "box" mod-box)

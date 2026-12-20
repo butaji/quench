@@ -983,6 +983,12 @@ fn run_one(
     let hub = AgentHub::new(Arc::clone(js_sources));
     AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub)));
     install_agent_js(vm);
+    if !meta.is_async {
+        let rm = vm.get_global("es-remove-done");
+        if rm.is(TAG_FUNC) {
+            let _ = vm.call(rm, &[]);
+        }
+    }
     ql::js::sab::set_can_block(!meta.can_block_is_false);
     ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
     ql::js::rt::set_deadline_ms(timeout_ms);
