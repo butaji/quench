@@ -505,7 +505,10 @@ pub(crate) fn js2_vm() -> Vm {
         .map(|&(path, name)| (crate::qc::algebra::source(path).expect("runtime source"), name))
         .collect();
     srcs.push((sources(JS2_INTERP.source).expect("js2 sources"), "js-interp2"));
+    srcs.push((sources(&["qc/js2-dyn.qc"]).expect("js2 run-time sources"), "js2-dyn"));
     js::load(&mut vm, &srcs).expect("load the JS sources");
+    let install = vm.get_global("jt2-install-eval");
+    vm.call(install, &[]).map_err(|e| shown(&mut vm, e)).expect("install eval");
     vm
 }
 
@@ -680,6 +683,10 @@ const JS2_FEATURES: &[(&str, &str)] = &[
     (r#"let s = ''; for (const ch of 'abc') s = ch + s; s;"#, "cba"),
     (r#"let closed = 0; const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: false }; }, return() { closed = 1; return {}; } }; } }; for (const v of it) { if (v === 2) break; } closed;"#, "1"),
     (r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#, "x1y1"),
+    (r#"let s = ''; L: for (const a of ['x', 'y']) { s += a; if (a === 'x') continue L; } s;"#, "xy"),
+    (r#"let s = 0; try { I: for (let i = 0; i < 3; i++) { s += i; continue I; } throw 1; } catch (e) { s += 10; } s;"#, "13"),
+    (r#"let s = ''; for (const a of ['x', 'y']) { try { s += a; if (a === 'x') continue; break; } finally { s += '!'; } } s;"#, "x!y!"),
+    (r#"function g() { let s = ''; for (const a of ['x', 'y']) { try { return a; } finally { s += 'f'; } } return s; } g();"#, "x"),
     (r#"const [a, , b = 5, ...r] = [1, 2, undefined, 4, 5]; const { x, y: { z }, ...rest } = { x: 1, y: { z: 2 }, w: 3 }; a + b + z + x + r.length + rest.w;"#, "14"),
     (r#"function f({ a, b = 2 }, [c, d]) { return a + b + c + d; } f({ a: 1 }, [3, 4]);"#, "10"),
     (r#"let p = 1, q = 2; [p, q] = [q, p]; ({ x: p, y: q = 9 } = { x: 5 }); p * 10 + q;"#, "59"),
@@ -699,18 +706,9 @@ const JS2_FEATURES: &[(&str, &str)] = &[
     (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
 ];
 
-/// Programs of JS2_FEATURES that the first projection does not yet give the value of, and that are
-/// checked by direct evaluation only: an escape out of a for-of's body (the iterator's close is a
-/// pcall, and the mix refuses an escape across a function, as js2_second_projection does), and a
-/// switch whose skipped case holds a break and whose last case gives the completion value.
-const JS2_P1_UNSUPPORTED: &[&str] = &[
-    r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#,
-    r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#,
-];
-
 /// The staged interpreter's features beyond stage 1, each program's value: js-interp gives the same
 /// value (checked here), and so do the staged interpreter's direct evaluation and its first
-/// projection (except JS2_P1_UNSUPPORTED). (The second projection of the staged interpreter is not
+/// projection. (The second projection of the staged interpreter is not
 /// yet available: see js2_second_projection.)
 #[law]
 fn js2_features() {
@@ -732,22 +730,90 @@ fn js2_features() {
             Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
             Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
-        if !JS2_P1_UNSUPPORTED.contains(&src) {
-            let mut vm = js2_vm();
-            match js2_p1_counted(&mut vm, src) {
-                Ok((value, _, _)) => {
-                    let p1 = val_str(&mut vm, value);
-                    if p1 != want {
-                        bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
-                    }
+        let mut vm = js2_vm();
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, _)) => {
+                let p1 = val_str(&mut vm, value);
+                if p1 != want {
+                    bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
                 }
-                Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
             }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
         bad
     });
     let bad: Vec<String> = outcomes.into_iter().flatten().collect();
     assert!(bad.is_empty(), "{} js2 feature checks failed:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The dynamic features of the staged interpreter (with, direct and indirect eval, new Function): each
+/// program's value, which js-interp gives too (checked by js2_dynamic).
+const JS2_DYN: &[(&str, &str)] = &[
+    (r#"let o = { a: 1, b: 2 }; let r = ''; with (o) { r = a + b; } r;"#, "3"),
+    (r#"var o = { x: 1 }; var x = 'outer'; with (o) { x = 5; } o.x + ':' + x;"#, "5:outer"),
+    (r#"let o = { x: 1 }; with (o) { var y = x + 1; } y;"#, "2"),
+    (r#"let q = 'let'; let o = { q: 'obj' }; let r; with (o) { r = q; } r;"#, "obj"),
+    (r#"let o = {}; let s; with (o) { s = typeof zz + typeof o; } s;"#, "undefinedobject"),
+    (r#"let o = { t: 3 }; let s = ''; with (o) { s = typeof t; } s;"#, "number"),
+    (r#"let o = { f() { return this.v; }, v: 'vv' }; let r; with (o) { r = f(); } r;"#, "vv"),
+    (r#"function f(a) { let o = { a: 'obj' }; with (o) { return a; } } f('param');"#, "obj"),
+    (r#"let o1 = { p: 1 }; let o2 = { q: 2 }; let r; with (o1) { with (o2) { r = p + q; } } r;"#, "3"),
+    (r#"let o = { z: 'obj' }; let r; with (o) { let z = 'let'; r = z; } r;"#, "let"),
+    (r#"let r; with ([1]) { r = typeof values; } r;"#, "undefined"),
+    (r#"let o = {}; with (o) { newv = 4; } newv;"#, "4"),
+    (r#"let x = 1; eval('x + 1');"#, "2"),
+    (r#"function f() { let a = 2; return eval('a * 3'); } f();"#, "6"),
+    (r#"function f() { eval('var y = 4'); return y; } f(); "#, "4"),
+    (r#"function f() { eval('var y = 4'); } f(); typeof y;"#, "undefined"),
+    (r#"var g = 1; eval('var h = g + 1'); h;"#, "2"),
+    (r#"var gv = 'G'; function f() { let gv = 'L'; return (0, eval)('gv'); } f();"#, "G"),
+    (r#"function f() { 'use strict'; eval('var z = 1'); return typeof z; } f();"#, "undefined"),
+    (r#"function f() { eval('"use strict"; var w = 7; w'); return typeof w; } f();"#, "undefined"),
+    (r#"eval('var q = 2; q * 10');"#, "20"),
+    (r#"function f() { let c = 1; eval('c = 9'); return c; } f();"#, "9"),
+    (r#"new Function('a', 'b', 'return a + b')(2, 3);"#, "5"),
+    (r#"Function('return 7')();"#, "7"),
+    (r#"var tv = 'outer'; function f() { eval('var tv = "inner"'); return tv; } f() + tv;"#, "innerouter"),
+    (r#"function f() { eval('function inner() { return 8; }'); return inner(); } f();"#, "8"),
+];
+
+/// The dynamic features give the old interpreter's values: each program of JS2_DYN is run by
+/// js-interp (eval_direct), by js2's direct evaluation and by its first projection, and each gives its
+/// value.
+#[law]
+fn js2_dynamic() {
+    let outcomes = crate::parallel::map(JS2_DYN, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut old = js_vm();
+        match eval_direct(&mut old, src) {
+            Ok(v) => {
+                let got = val_str(&mut old, v);
+                if got != want {
+                    bad.push(format!("js-interp gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js-interp failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(got) if got == want => {}
+            Ok(got) => bad.push(format!("js2 direct gives {got} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, _)) => {
+                let got = val_str(&mut vm, value);
+                if got != want {
+                    bad.push(format!("js2 P1 gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        bad
+    });
+    let bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    assert!(bad.is_empty(), "{} dynamic checks failed:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The result of running a residual's program in `vm`, as a string.

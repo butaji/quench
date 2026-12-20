@@ -130,7 +130,7 @@
 (define (jc-priv-env privs i pcell env)
   (if (> i (len privs))
       env
-      (jc-priv-env privs (+ i 1) pcell (ic-extend env (.. "%priv:" (get privs i)) pcell))))
+      (jc-priv-env privs (+ i 1) pcell (jt-mark (.. "%priv:" (get privs i)) pcell env))))
 
 (define (jc-priv-table privs)
   (let ((ptab (table))) (do (jc-priv-fill privs 1 ptab) ptab)))
@@ -261,20 +261,20 @@
 (define (jc-field-fn init fenv)
   (fn (tv nm)
     (let ((tc (cell tv JT-THIS #f)))
-      (jc-named-expr init (ic-extend fenv JT-THIS tc) nm))))
+      (jc-named-expr init (jt-mark JT-THIS tc fenv) nm))))
 
 ; A static block's record: its body run with the class as `this`.
 (define (jc-block-rec body cenv fobj)
   (let ((r (table)) (home (cell fobj JC-HOME #f)))
     (do (rawset r "f" (fn (tv nm)
                         (let ((tc (cell tv JT-THIS #f)))
-                          (jt-body-run (list) body (ic-extend (ic-extend cenv JC-HOME home) JT-THIS tc)))))
+                          (jt-body-run (list) body (jt-mark JT-THIS tc (jt-mark JC-HOME home cenv))))))
         r)))
 
 ; A field's record: its key, its name, its private token (or nil) and its initializer (or nil).
 (define (jc-field-rec init key comp priv target cenv ptab)
   (let ((r (table)) (home (cell target JC-HOME #f)))
-    (let ((fenv (ic-extend cenv JC-HOME home)))
+    (let ((fenv (jt-mark JC-HOME home cenv)))
     (do (if (= comp 1) (do (rawset r "k" key) (rawset r "n" (jc-key-name key nil))) nil)
         (if priv (rawset r "t" (rawget ptab key)) nil)
         (if init (rawset r "f" (jc-field-fn init fenv)) nil)
@@ -294,7 +294,7 @@
 (define (jc-method-def m i recs key priv is-static target cenv ptab)
   (let ((kind (get m 2)))
     (let ((home (cell target JC-HOME #f)))
-      (let ((mv (jc-method-value (get m 4) (ic-extend cenv JC-HOME home) (jc-key-name key (jc-prefix kind)))))
+      (let ((mv (jc-method-value (get m 4) (jt-mark JC-HOME home cenv) (jc-key-name key (jc-prefix kind)))))
         (cond ((not priv) (jc-def-member target key kind mv))
               (is-static (es-priv-def target (rawget ptab key) kind mv))
               (else (rawset recs i (jc-pm-rec (rawget ptab key) kind mv))))))))
@@ -377,7 +377,7 @@
   (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (let ((nc (cell (rawget JI-NT-STACK "v") JC-NEW-TARGET #f)) (tc (cell raw JT-THIS #t)))
-        (let ((fenv (ic-extend (ic-extend env JC-NEW-TARGET nc) JT-THIS tc)))
+        (let ((fenv (jt-mark JT-THIS tc (jt-mark JC-NEW-TARGET nc env))))
           (do (jc-init-inst raw fenv)
               (jt-args-stage ps body #f fenv args))))))
 
@@ -386,7 +386,7 @@
   (if (es-no-new-target?)
       (es-throw-type-error "Class constructor cannot be invoked without 'new'")
       (let ((nc (cell (rawget JI-NT-STACK "v") JC-NEW-TARGET #f)) (tc (cell JT-TDZ JT-THIS #t)))
-        (let ((fenv (ic-extend (ic-extend env JC-NEW-TARGET nc) JT-THIS tc)))
+        (let ((fenv (jt-mark JT-THIS tc (jt-mark JC-NEW-TARGET nc env))))
           (jc-derived-result (jt-args-stage ps body #f fenv args) tc)))))
 
 (define (jc-derived-result rv tc)
@@ -428,8 +428,8 @@
           (else (fn (raw args) (jc-default-base envc raw args))))))
 
 (define (jc-ctor-env env2 hc fc rcell ms hasx)
-  (let ((e (ic-extend (ic-extend (ic-extend (ic-extend env2 JC-HOME hc) JC-FN fc) JC-RECS rcell) JC-CLS ms)))
-    (if hasx (ic-extend e JC-DERIVED #t) e)))
+  (let ((e (jt-mark JC-CLS ms (jt-mark JC-RECS rcell (jt-mark JC-FN fc (jt-mark JC-HOME hc env2))))))
+    (if hasx (jt-mark JC-DERIVED #t e) e)))
 
 ; The prototype parent of a class extending sc: null, or sc's prototype (which must be an object).
 ; A class's evaluation after its heritage: the constructor, then the prototype's members, the class
