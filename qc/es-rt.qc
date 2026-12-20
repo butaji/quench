@@ -3476,7 +3476,7 @@
               (ji-last-reset)
               (cond (eval-strict
                      (let ((senv (ji-hoist-lex stmts 1 (ji-local-vars stmts (list JI-PARAMS nil eenv)))))
-                       (ji-hoist-init stmts 1 stmts senv ret "strict-eval" nil)))
+                       (ji-hoist-init stmts 1 stmts senv ret "strict-eval" nil nil)))
                     (evb (ji-hoist stmts 1 (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
                     (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret
                                    (if global "global-eval" "eval"))))))))))))
