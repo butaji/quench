@@ -2147,14 +2147,18 @@
 
 (define (ji-try s env ret brk cont)
   (let ((body (get s 2)) (catch-body (get s 4)) (finally-body (get s 5))
-        (has-finally (not (= finally-body nil))))
+        (has-finally (not (= finally-body nil)))
+        (outer-env (if (and env (= (get env 1) JI-TCO-OK)) (get env 3) env))
+        (tail-env (if (and env (= (get env 1) JI-TCO-OK))
+                      (list JI-TCO-OK (ic-lookup outer-env JI-TCO-OK) outer-env)
+                      env)))
     (let ((finish (if has-finally
-                      (fn () (ji-last-reset) (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
+                      (fn () (ji-last-reset) (ji-stmts finally-body 1 tail-env ret brk cont ES-UNDEF #f))
                       nil)))
       (let-values ((ok res) (pcall (fn () (ji-stmts body 1 env ret brk cont ES-UNDEF #f))))
         (if (and catch-body (not ok) (not (ji-is-control-unwind? res)))
             (let-values ((cok cres) (pcall (fn ()
-              (ji-stmts catch-body 1 (ji-catch-env s env res) ret brk cont ES-UNDEF #f))))
+              (ji-stmts catch-body 1 (ji-catch-env s (if has-finally env tail-env) res) ret brk cont ES-UNDEF #f))))
               (ji-try-complete has-finally finish cok cres))
             (ji-try-complete has-finally finish ok res))))))
 
