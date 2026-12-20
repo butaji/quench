@@ -3,6 +3,18 @@
 ; Purity: NO set!, while, put!, cell-set!, vector-set!, global-set!.
 ; Strictly binary + - * /; (js-tick) in every loop.
 
+; Shared by the runtime (es-rt.qc) and the fast VM (js-fast-rt.qc): one definition of each
+; sentinel table and kind predicate. Both VMs load this file first.
+(define ES-R (table))
+(define ES-IS-CTOR (table))
+(define ES-PROTO-KEY (table))
+(define (es-nil? v) (= v nil))
+(define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
+(define (es-bool? v) (= (kind v) "boolean"))
+(define (es-str? v) (= (kind v) "string"))
+(define (es-tbl? v) (= (kind v) "table"))
+(define (es-raw-fn? v) (= (kind v) "function"))
+
 (define JP-STR-LEN (get string "len"))
 (define JP-STR-SUB (get string "sub"))
 (define JP-STR-BYTE (get string "byte"))

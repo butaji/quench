@@ -13,7 +13,6 @@
 
 ; Internal metadata keys (unique tables so JS property names can never collide).
 (define ES-TAG-KEY (table))
-(define ES-PROTO-KEY (table))
 (define ES-FN-CODE (table))
 (define ES-EVAL-KEY (table))
 (define ES-DESCS-KEY (table))
@@ -32,7 +31,6 @@
 (define ES-BOUND-TARGET (table))
 (define ES-HTML-DDA (table))
 (define (es-html-dda? v) (and (es-tbl? v) (rawequal (rawget v ES-HTML-DDA) #t)))
-(define ES-IS-CTOR (table))
 (define ES-PROXY-TARGET (table))
 (define ES-PROXY-HANDLER (table))
 (define ES-PROXY-REVOKED (table))
@@ -47,7 +45,6 @@
 (define ES-KIND-BIGINT "bigint")
 
 ; Single mutable realm holder (table mutated via rawset -> 100% pure QuenchCode).
-(define ES-R (table))
 (rawset ES-R "sym-seq" 0)
 
 ; Cached Lua stdlib helpers.
@@ -75,13 +72,7 @@
 (define (es-undef? v) (rawequal v ES-UNDEF))
 (define (es-null? v) (rawequal v ES-NULL))
 (define (es-nullish? v) (or (rawequal v ES-UNDEF) (rawequal v ES-NULL)))
-(define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
 (define (es-int? v) (= (kind v) "int"))
-(define (es-str? v) (= (kind v) "string"))
-(define (es-bool? v) (= (kind v) "boolean"))
-(define (es-tbl? v) (= (kind v) "table"))
-(define (es-raw-fn? v) (= (kind v) "function"))
-(define (es-nil? v) (= v nil))
 (define (es-nan? v) (and (es-num? v) (not (= v v))))
 
 (define (es-sym? v) (and (es-tbl? v) (rawequal (rawget v ES-TAG-KEY) ES-KIND-SYM)))
