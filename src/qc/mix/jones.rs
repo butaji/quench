@@ -964,7 +964,13 @@ fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
 
 #[law]
 fn js_switch_and_pattern_walks_follow_syntax() {
+    let src = "function hash(k){switch(typeof k){case 'number':if((k|0)==k)return k;case 'string':return 1;default:return 0;}}hash(31);";
+    let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
+    assert!(!code.contains("\"continue\"") && !code.contains("\"normal\""), "unexpected switch completion table: {code}");
     check_js_projections(&[
+        (src, "31"),
+        ("let s='';switch(3){case (s+='a',1):s+='x';default:s+='d';case (s+='b',2):s+='y';}s;", "abdy"),
+        ("let i=0;while(i<4){switch(++i){case 1:try{continue;}finally{i++;}case 3:if(i===3)break;default:i+=10;}}i;", "14"),
         ("function f(x){switch(x){case 1:let x=4;case 2:return x;}}f(1);", "4"),
         ("let x=3;let r;try{switch(0){case x:break;default:let x=4;}}catch(e){r=e.name;}r;", "ReferenceError"),
         ("let x=2;let f;switch(x){case 2:f=()=>x;default:const [x]=[8];}f()+':'+x;", "8:2"),
@@ -1494,6 +1500,10 @@ fn js_named_and_ordinary_jump_targets() {
 #[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let n=0,t=0;do{n++;}while(++t<1);while(++t<2)n++;n+':'+t;", "1:2"),
+        ("let n=0,t=0;do{n++;if(n===2)continue;if(n===4)break;}while(++t<10);n+':'+t;", "4:3"),
+        ("let i=0,s=0;for(i=1;i<4;i++)s+=i;for(const x=3;s<10;)s+=x;s;", "12"),
+        ("function f(n){for(var i=0;;++i)if(i===n)return i;}f(17);", "17"),
         ("let fs=[];for(const {x:[a,b=a+1]} of [{x:[2]},{x:[5]}])fs.push(()=>a+b);fs[0]()+':'+fs[1]();", "5:11"),
         ("function* g(){for(let [a=yield 3,b=a+1] of [[]])yield a+b;}let it=g();it.next().value+':'+it.next(6).value;", "3:13"),
         ("let o=Object.create({x:1,y:2});Object.defineProperty(o,'x',{value:3});o.a=4;o.b=5;let r='';for(let k in o){r+=k;delete o.b;}r;", "ay"),

@@ -23,7 +23,7 @@
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-replay-value" 1) ("ji-gen-replay-values" 1) ("ji-gen-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" ("ji-gen-attach-eager" 3) ("ji-make-gen-fn" 3) "ji-gen-cursor" "ji-gen-step-replay" "ji-gen-step-del"
-    "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
+    "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" ("ji-stmts-transfer?" 1) ("ji-cases-transfer?" 1) ("ji-stmt-transfer?" 1) ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
     ("ji-layout-cell" 1) ("ji-bind-layout" 1) ("ji-layout-index" 1) ("ji-layout-suffix" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" ("ji-param-eval-env" 3) "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
@@ -148,7 +148,7 @@
   ("js-uses-ident-list?" S S S S)
   ("ji-using-decl?" S)
   ("ji-has-using?" S S)
-  ("ji-stmts-has-ret?" S S)
+  ("ji-stmts-transfer?" S S S)
   ("ji-hoist-init-fn" S S S S)
   ("ji-pattern" S D S S S S)
   ("ji-pattern-value" D S S S S)
@@ -1556,19 +1556,19 @@
   (if (and (= i 1) (not scope))
       (let ((layout (ji-lex-names-stmts stmts 1 nil #t)))
         (let ((inner (ji-enter-lex layout env #t)))
-          (ji-init-block-fns layout inner inner)
+          (ji-init-block-fns layout 0 inner)
           (ji-stmts-ready stmts i inner ret brk cont last scope layout)))
       (ji-stmts-ready stmts i env ret brk cont last scope nil)))
 
 ; The layout and frame have the same order, newest declaration first.
 ; Initialize in source order. Every closure captures the full frame,
 ; including declarations later in the block or another switch clause.
-(define (ji-init-block-fns layout frame env)
+(define (ji-init-block-fns layout depth env)
   (if layout
-      (do (ji-init-block-fns (get layout 3) (get frame 3) env)
+      (do (ji-init-block-fns (get layout 3) (+ depth 1) env)
           (let ((decl (get layout 4)))
             (if decl
-                (ji-store-binding frame (ji-make-func decl env nil)))))))
+                (ji-store-binding (ji-frame-at depth env) (ji-make-func decl env nil)))))))
 
 (define (ji-stmts-ready stmts i env ret brk cont last scope layout)
   (if (and (= i 1) (ji-has-using? stmts 1))
@@ -1717,28 +1717,11 @@
                (if (and (not ok) (ji-is-control-unwind? res) (not (rawget JI-LAST-BOX "has")))
                    (do (rawset JI-LAST-BOX "has" #t) (rawset JI-LAST-BOX "v" ES-UNDEF)))
                (if ok res (fail res)))))
+          ; Normalize loop shape once. Only do-while skips its first test.
           ((= tag "While")
-           (let ((last (cell ES-UNDEF "%wh" #t)))
-             (ji-last-reset)
-             (with-break (fn (k)
-               (while (es-to-bool (ji-expr (get s 2) env))
-                 (js-tick)
-                 (with-break (fn (c) (ji-set-if! cbox c) (ji-last-reset) (cell-set! last (ji-stmt (get s 3) env ret k c nil))))
-                 (ji-last-drain last))))
-             (ji-last-drain last)
-             (cell-get last)))
+           (ji-for (list tag nil (get s 2) nil (get s 3)) env ret cbox))
           ((= tag "DoWhile")
-           (let ((last (cell ES-UNDEF "%dw" #t)))
-             (ji-last-reset)
-             (with-break (fn (k)
-               (let ((go (cell #t "%do" #t)))
-                 (while (cell-get go)
-                   (js-tick)
-                   (with-break (fn (c) (ji-set-if! cbox c) (ji-last-reset) (cell-set! last (ji-stmt (get s 2) env ret k c nil))))
-                   (ji-last-drain last)
-                   (cell-set! go (es-to-bool (ji-expr (get s 3) env)))))))
-             (ji-last-drain last)
-             (cell-get last)))
+           (ji-for (list tag nil (get s 3) nil (get s 2)) env ret cbox))
           ((= tag "For")
            (ji-for s env ret cbox))
           ((or (= tag "ForIn") (= tag "ForOf"))
@@ -1816,17 +1799,11 @@
 
 (define (ji-for s env ret cbox)
   (let ((init (get s 2)))
-    (cond ((not init) (ji-for-loop s env ret nil nil cbox))
-          ((= (get init 1) "VarDecl")
-           (let ((vk (get init 2)))
-             (cond ((= vk "var") (do (ji-init-decls (get init 3) 1 env "var" #f #f) (ji-for-loop s env ret nil nil cbox)))
-                   ((ji-using-decl? init)
-                    (let ((items (es-arr-new)))
-                      (let ((dc (cell items JI-DISPOSE #t)))
-                        (let-values ((ok res) (pcall (fn () (ji-for-decls s (list JI-DISPOSE dc env) ret cbox))))
-                          (ji-dispose-scope items (not ok) res) res))))
-                   (else (ji-for-decls s env ret cbox)))))
-          (else (ji-expr init env) (ji-for-loop s env ret nil nil cbox)))))
+    (if (and init (ji-using-decl? init))
+        (let ((items (es-arr-new)) (dc (cell items JI-DISPOSE #t)))
+          (let-values ((ok res) (pcall (fn () (ji-for-decls s (list JI-DISPOSE dc env) ret cbox))))
+            (ji-dispose-scope items (not ok) res) res))
+        (ji-for-decls s env ret cbox))))
 
 ; Private carry cells have no lexical parent. Keep them in layout
 ; order and transfer values without sharing an iteration's bindings.
@@ -1848,40 +1825,52 @@
         (let ((fresh (cell (cell-get slot) name #t)))
           (list name fresh tail "let")))))
 
+; Only lexical declarations add bindings. The resolver and execution
+; both use the same layout for the initializer, test, body and update.
 (define (ji-for-layout init)
-  (ji-lex-names-decls (get init 3) 1 nil (not (= (get init 2) "let"))))
+  (if (and init (= (get init 1) "VarDecl") (not (= (get init 2) "var")))
+      (ji-lex-names-decls (get init 3) 1 nil (not (= (get init 2) "let")))))
 
 ; Allocate the entire head before running any initializer. An initializer
 ; closure retains this environment, separate from the private carry cells.
 (define (ji-for-decls s outer ret cbox)
-  (let ((init (get s 2)) (vkind (get init 2)) (is-let (= vkind "let"))
+  (let ((init (get s 2))
+        (kind (if (and init (= (get init 1) "VarDecl")) (get init 2)))
         (layout (or (get s "layout") (ji-for-layout init)))
         (env (ji-bind-layout layout outer #t nil)))
-    (ji-init-decls (get init 3) 1 env vkind #f layout)
-    (if is-let
-        (let ((carry (ji-for-cells layout)))
-          (ji-for-save env carry)
-          (ji-for-loop s outer ret layout carry cbox))
-        (ji-for-loop s env ret nil nil cbox))))
+    (cond (kind (ji-init-decls (get init 3) 1 env kind #f layout))
+          (init (ji-expr init env)))
+    (let ((fresh (if (= kind "let") layout))
+          (carry (ji-for-cells fresh)))
+      (ji-for-save env carry)
+      (ji-for-loop s (if fresh outer env) ret fresh carry cbox))))
 
-; The update, test and body share a fresh environment each iteration.
+; A let head shares fresh cells across the update, test and body of one
+; iteration. Only a loop with an update or a trailing test needs to track
+; its first iteration. Only jumps need a per-iteration continue target.
 (define (ji-for-loop s outer ret layout carry cbox)
-  (let ((last (cell ES-UNDEF "%fl" #t))
-        (first (cell #t "%first" #t)) (more (cell #t "%more" #t)))
+  (let ((test (get s 3)) (update (get s 4)) (body (get s 5))
+        (post (= (get s 1) "DoWhile")) (jumps (ji-stmt-transfer? body #t))
+        (last (cell ES-UNDEF "%fl" #t)) (first (cell #t "%first" #t)))
     (ji-last-reset)
     (with-break (fn (k)
-      (while (cell-get more)
+      (while #t
         (let ((iter-env (ji-for-restore layout carry outer)))
-          (if (and (get s 4) (not (cell-get first))) (ji-expr (get s 4) iter-env))
-          (cell-set! first #f)
-          (if (if (get s 3) (es-to-bool (ji-expr (get s 3) iter-env)) #t)
-              (do
-                (js-tick)
-                (with-break (fn (c) (ji-set-if! cbox c) (ji-last-reset) (cell-set! last (ji-stmt (get s 5) iter-env ret k c nil))))
-                (ji-last-drain last)
-                (ji-for-save iter-env carry))
-              (cell-set! more #f))))))
-    (ji-last-drain last)
+          (if (and update (not (cell-get first))) (ji-expr update iter-env))
+          (if (and test (not (and post (cell-get first)))
+                   (not (es-to-bool (ji-expr test iter-env))))
+              (throw k nil))
+          (if (or update post) (cell-set! first #f))
+          (js-tick)
+          (if jumps
+              (do (with-break (fn (c)
+                    (ji-set-if! cbox c)
+                    (ji-last-reset)
+                    (cell-set! last (ji-stmt body iter-env ret k c nil))))
+                  (ji-last-drain last))
+              (cell-set! last (ji-stmt body iter-env ret k nil nil)))
+          (ji-for-save iter-env carry)))))
+    (if jumps (ji-last-drain last))
     (cell-get last)))
 
 ; Catch parameters precede the block's own lexical declarations.
@@ -1994,25 +1983,30 @@
       (ji-register-dispose env val (= vkind "await using"))))
 
 (define (ji-switch-body val cases senv ret cont layout)
-  (ji-init-block-fns layout senv senv)
+  (ji-init-block-fns layout 0 senv)
   (let ((match-idx (ji-switch-find val cases 1 0 senv)))
-    (if (> match-idx 0)
-        (let ((result (table)))
-          (ji-last-reset)
-          (with-break (fn (c2)
-            (rawset result "continue" #t)
-            (with-break (fn (k)
-              (rawset result "value"
-                (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) ES-UNDEF layout))
-              (rawset result "normal" #t)))
-            (rawset result "continue" #f)))
-          ; A jump bypasses the normal return, including inside a block.
-          ; The statement walker saved the last completion before the jump.
-          (cond ((rawget result "continue") (throw cont nil))
-                ((rawget result "normal") (rawget result "value"))
-                ((rawget JI-LAST-BOX "has") (ji-last-reset) (rawget JI-LAST-BOX "v"))
-                (else ES-UNDEF)))
-        ES-UNDEF)))
+    (cond ((= match-idx 0) ES-UNDEF)
+          ; A switch without break or continue needs no completion table
+          ; or escape handlers. Returns already target the enclosing call.
+          ((not (ji-cases-transfer? cases 1 #t))
+           (ji-last-reset)
+           (ji-switch-run cases 1 match-idx senv ret nil nil ES-UNDEF layout))
+          (else
+           (let ((result (table)))
+             (ji-last-reset)
+             (with-break (fn (c2)
+               (rawset result "continue" #t)
+               (with-break (fn (k)
+                 (rawset result "value"
+                   (ji-switch-run cases 1 match-idx senv ret k (if cont c2 nil) ES-UNDEF layout))
+                 (rawset result "normal" #t)))
+               (rawset result "continue" #f)))
+             ; A jump bypasses the normal return, including inside a block.
+             ; The statement walker saved the last completion before the jump.
+             (cond ((rawget result "continue") (throw cont nil))
+                   ((rawget result "normal") (rawget result "value"))
+                   ((rawget JI-LAST-BOX "has") (ji-last-reset) (rawget JI-LAST-BOX "v"))
+                   (else ES-UNDEF)))))))
 
 (define (ji-switch s env ret cont)
   (let ((val (ji-expr (get s 2) env)) (cases (get s 3))
@@ -2782,29 +2776,32 @@
                 (do (js-tick) (ji-priv-decls par seen acc2))
                 acc2))))))
 
-(define (ji-cases-has-ret? cases i)
+; Walk statement positions only. Nested functions own their escapes.
+; A nested loop may conservatively retain a switch's jump handlers.
+(define (ji-cases-transfer? cases i jumps)
   (if (> i (len cases)) #f
-      (or (ji-stmts-has-ret? (get (get cases i) 3) 1)
-          (ji-cases-has-ret? cases (+ i 1)))))
+      (or (ji-stmts-transfer? (get (get cases i) 3) 1 jumps)
+          (ji-cases-transfer? cases (+ i 1) jumps))))
 
-(define (ji-stmt-has-ret? s)
+(define (ji-stmt-transfer? s jumps)
   (if (not (= (kind s) "table")) #f
       (let ((tag (get s 1)))
-        (cond ((= tag "Return") #t)
-              ((= tag "Block") (ji-stmts-has-ret? (get s 2) 1))
-              ((= tag "If") (or (ji-stmt-has-ret? (get s 3)) (and (get s 4) (ji-stmt-has-ret? (get s 4)))))
-              ((= tag "DoWhile") (ji-stmt-has-ret? (get s 2)))
-              ((or (= tag "While") (= tag "With") (= tag "Labeled")) (ji-stmt-has-ret? (get s 3)))
-              ((= tag "For") (ji-stmt-has-ret? (get s 5)))
-              ((or (= tag "ForIn") (= tag "ForOf")) (ji-stmt-has-ret? (get s 4)))
-              ((= tag "Switch") (ji-cases-has-ret? (get s 3) 1))
-              ((= tag "Try") (or (ji-stmts-has-ret? (get s 2) 1) (and (get s 4) (ji-stmts-has-ret? (get s 4) 1)) (and (get s 5) (ji-stmts-has-ret? (get s 5) 1))))
+        (cond ((= tag "Return") (not jumps))
+              ((or (= tag "Break") (= tag "Continue")) jumps)
+              ((= tag "Block") (ji-stmts-transfer? (get s 2) 1 jumps))
+              ((= tag "If") (or (ji-stmt-transfer? (get s 3) jumps) (and (get s 4) (ji-stmt-transfer? (get s 4) jumps))))
+              ((= tag "DoWhile") (ji-stmt-transfer? (get s 2) jumps))
+              ((or (= tag "While") (= tag "With") (= tag "Labeled")) (ji-stmt-transfer? (get s 3) jumps))
+              ((= tag "For") (ji-stmt-transfer? (get s 5) jumps))
+              ((or (= tag "ForIn") (= tag "ForOf")) (ji-stmt-transfer? (get s 4) jumps))
+              ((= tag "Switch") (ji-cases-transfer? (get s 3) 1 jumps))
+              ((= tag "Try") (or (ji-stmts-transfer? (get s 2) 1 jumps) (and (get s 4) (ji-stmts-transfer? (get s 4) 1 jumps)) (and (get s 5) (ji-stmts-transfer? (get s 5) 1 jumps))))
               (else #f)))))
 
-(define (ji-stmts-has-ret? stmts i)
+(define (ji-stmts-transfer? stmts i jumps)
   (if (> i (len stmts)) #f
-      (or (ji-stmt-has-ret? (get stmts i))
-          (ji-stmts-has-ret? stmts (+ i 1)))))
+      (or (ji-stmt-transfer? (get stmts i) jumps)
+          (ji-stmts-transfer? stmts (+ i 1) jumps))))
 
 (define (ji-eval-has-ctx? env target max-nt)
   (js-tick)
@@ -2831,14 +2828,14 @@
                     (let ((body (if in-derived
                                     (get (get cls 4) 4)
                                     (let ((ms (get cls 5))) (get (get (get ms (len ms)) 4) 4)))))
-                      (if (ji-stmts-has-ret? body 1)
+                      (if (ji-stmts-transfer? body 1 #f)
                           (es-throw-syntax-error "Illegal return statement"))
                       body)))))
             (if in-nt
                 (let ((src (.. (if is-strict "function _() {\n\"use strict\";\n" "function _() {\n") v "\n}")))
                   (let ((pstmts (get (js-parse src #f) 2)))
                     (let ((body (get (get pstmts 1) 4)))
-                      (if (ji-stmts-has-ret? body 1)
+                      (if (ji-stmts-transfer? body 1 #f)
                           (es-throw-syntax-error "Illegal return statement"))
                       body)))
                 (get (js-parse (if is-strict (.. "\"use strict\";\n" v) v) #f) 2)))))))
@@ -3334,9 +3331,12 @@
              (if (and body (or (not (get s 4)) handler) (or (not (get s 5)) finish))
                  (let ((node (list tag body (get s 3) handler finish)))
                    (if layout (assoc node "layout" layout) node)))))
-          ((= tag "While")
-           (let ((body (ji-address-stmt (get s 3) levels)))
-             (if body (list tag (ji-address-expr a levels) body))))
+          ((or (= tag "While") (= tag "DoWhile"))
+           (let ((post (= tag "DoWhile"))
+                 (body (ji-address-stmt (if post a (get s 3)) levels)))
+             (if body
+                 (if post (list tag body (ji-address-expr (get s 3) levels))
+                     (list tag (ji-address-expr a levels) body)))))
           ((= tag "If")
            (let ((yes (ji-address-stmt (get s 3) levels))
                  (no (if (get s 4) (ji-address-stmt (get s 4) levels))))
@@ -3355,7 +3355,7 @@
           ((= tag "For")
            ; Cloning the loop head changes cell identity, never its layout.
            (let ((decl (and a (= (get a 1) "VarDecl")))
-                 (layout (if (and decl (not (= (get a 2) "var"))) (ji-for-layout a)))
+                 (layout (ji-for-layout a))
                  (inner (ji-lex-levels layout levels))
                  (init (if decl (ji-address-stmt a inner) (ji-address-expr a levels)))
                  (body (ji-address-stmt (get s 5) inner)))
@@ -3466,7 +3466,7 @@
           ; The ordinary loop handles its own breaks and continues.
           ; It can run as a single step only if neither suspension nor
           ; a return from the surrounding generator can cross that step.
-          ((and (= tag "For") (not (ji-ast-any? s #t)) (not (ji-stmt-has-ret? s))) found)
+          ((and (= tag "For") (not (ji-ast-any? s #t)) (not (ji-stmt-transfer? s #f))) found)
           ((= tag "ForOf")
            (or (ji-gen-scan (ji-gen-loop-stmts (get s 4)) 1 (ji-ast-any? (get s 2) #t)) nil))
           ((and (= tag "While") (= (get (get s 3) 1) "Block")
@@ -3490,7 +3490,7 @@
     (if using (rawset owner "dispose" items))
     (if left (ji-init-loop-var left val scope))
     (let ((layout (ji-lex-names-stmts stmts 1 nil #t)) (env (ji-enter-lex layout scope #t)))
-      (ji-init-block-fns layout env env)
+      (ji-init-block-fns layout 0 env)
       (ji-gen-plan-from stmts 1 1 env layout (table) 1))))
 
 ; A suspended declarator must not reinitialize earlier bindings. Give
