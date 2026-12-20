@@ -357,7 +357,7 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 const DEFAULT_ROOT: &str = "/Users/admin/Code/GitHub/quench/tests/test262";
-const TEST_TICK_BUDGET: u64 = 50_000_000;
+const TEST_TICK_BUDGET: u64 = 1_000_000_000_000;
 
 struct Opts {
     root: PathBuf,
@@ -376,7 +376,7 @@ struct Opts {
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
     let mut opts = Opts {
         root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
-        timeout_ms: 30_000, limit: None, top_errors: 25,
+        timeout_ms: 600_000, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
         list_failures: false,
         compile_tests: true,

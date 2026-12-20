@@ -2008,7 +2008,7 @@
                        (when (and (not target-ext) (> ln tn))
                          (es-throw-type-error "'ownKeys' on proxy: trap returned extra keys for non-extensible target")))
                      out))))))
-        ((es-ta-obj? o) (es-ta-own-keys o include-syms))
+        ((es-ta-obj? o) (es-sort-own-keys o (es-ta-own-keys o include-syms)))
         (else
          (let ((out (es-arr-new)))
            (if (es-object-or-fn? o)
