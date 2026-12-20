@@ -4,9 +4,9 @@
 //! and taking its prototype.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::block::Ref;
-use crate::hash::hash_bytes;
 use crate::proto::Proto;
 use crate::qc::image;
 use crate::qc::mix::shown;
@@ -145,8 +145,8 @@ fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
 }
 
 /// The prototype `make` compiles from `text` (its whole input): its image when one was written for
-/// this text by this executable (the compilers and the image format are the executable's), else
-/// `make`'s, whose image is then written for the next run.
+/// this text by this executable's build (`build_key`), else `make`'s, whose image is then written
+/// for the next run.
 pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
     if let Some(p) = image_of(vm, kind, text) {
         return Ok(p);
@@ -157,9 +157,9 @@ pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) ->
 }
 
 /// The text `make` produces from `text` (its whole input), kept beside the executable's images:
-/// read back when this executable made it for this text, else made and kept.
+/// read back when this build made it for this text, else made and kept.
 pub fn cached_text(kind: &str, text: &str, make: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
-    if let Some(kept) = image_path(kind, text).and_then(|(path, _)| std::fs::read_to_string(path).ok()) {
+    if let Some(kept) = read_image(kind, text).and_then(|bytes| String::from_utf8(bytes).ok()) {
         return Ok(kept);
     }
     let made = make()?;
@@ -169,28 +169,95 @@ pub fn cached_text(kind: &str, text: &str, make: impl FnOnce() -> Result<String,
 
 /// The prototype of the image written for `text`, if there is one.
 pub fn image_of(vm: &mut Vm, kind: &str, text: &str) -> Option<Proto> {
-    let bytes = std::fs::read(image_path(kind, text)?.0).ok()?;
+    let bytes = read_image(kind, text)?;
     vm.with_blocks(|vm, b| image::read(vm, b, &bytes)).ok()
 }
 
-/// Writes `bytes` as the image of `text`, replacing its source's stale ones.
+/// Writes `bytes` as the image of `text`, under this build's key; the cache then keeps at most
+/// `MAX_BYTES`, evicting the least recently written entries first.
 pub fn keep(kind: &str, text: &str, bytes: &[u8]) {
-    if let Some((path, source)) = image_path(kind, text) {
-        write_atomically(&path, bytes);
-        drop_stale(&path, &source);
+    let Some(path) = image_path(kind, text) else { return };
+    let mut entry = build_key().to_le_bytes().to_vec();
+    entry.extend_from_slice(bytes);
+    write_atomically(&path, &entry);
+    if let Some(dir) = path.parent() {
+        evict(dir);
     }
 }
 
-/// Where the image of `text` made by the running executable lives, and the prefix its source's
-/// images share: beside the executable, named by its kind, the text's hash and length, then the
-/// executable's size and modification time.
-fn image_path(kind: &str, text: &str) -> Option<(PathBuf, String)> {
+/// The bytes of the image of `text` when it was written by this build (the key matches), if any.
+fn read_image(kind: &str, text: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(image_path(kind, text)?).ok()?;
+    let (key, body) = bytes.split_first_chunk::<8>()?;
+    (u64::from_le_bytes(*key) == build_key()).then(|| body.to_vec())
+}
+
+/// Where the image of `text` lives: beside the executable, named by its kind and the text's
+/// 64-bit hash and length. One entry per text, overwritten when the build changes.
+fn image_path(kind: &str, text: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let meta = exe.metadata().ok()?;
-    let stamp = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let source = format!("{kind}-{:08x}-{}-", hash_bytes(text.as_bytes()), text.len());
-    let path = exe.parent()?.join(IMAGES).join(format!("{source}{}-{stamp}.img", meta.len()));
-    Some((path, source))
+    let name = format!("{kind}-{:016x}-{}.img", fnv64(&[text.as_bytes()]), text.len());
+    Some(exe.parent()?.join(IMAGES).join(name))
+}
+
+/// The key of the images this build reads and writes: the formats they are written in and the
+/// generated code that reads and writes them, by their stamps (which hash their inputs). The
+/// QuenchCode texts an image is made from are keyed by their own content (`image_path`), so an
+/// image is current exactly while its texts and this key are.
+fn build_key() -> u64 {
+    static KEY: OnceLock<u64> = OnceLock::new();
+    *KEY.get_or_init(|| {
+        let stamp = |text: &'static str| text.lines().nth(1).unwrap_or_default().as_bytes();
+        fnv64(&[
+            include_bytes!("../proto.rs"),
+            include_bytes!("image.rs"),
+            include_bytes!("../vm/ops.rs"),
+            stamp(include_str!("../vm/ops_gen.rs")),
+            stamp(include_str!("../vm/prims_gen.rs")),
+            stamp(include_str!("native/emit.rs")),
+            stamp(include_str!("native/forms.rs")),
+            stamp(include_str!("native/luagen.rs")),
+            stamp(include_str!("native/luaparse.rs")),
+            stamp(include_str!("native/stdlib.rs")),
+            stamp(include_str!("native/values.rs")),
+        ])
+    })
+}
+
+/// FNV-1a over the parts, each followed by a separator.
+fn fnv64(parts: &[&[u8]]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for &b in part.iter().chain(&[0xff]) {
+            hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// The most bytes the image directory keeps.
+const MAX_BYTES: u64 = 256 << 20;
+
+/// Removes the oldest entries of `dir` until its images total at most `MAX_BYTES`.
+fn evict(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, len, path) in files {
+        if total <= MAX_BYTES {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
 }
 
 /// Removes the entries of a cache directory whose names start with `prefix` other than `kept` and
