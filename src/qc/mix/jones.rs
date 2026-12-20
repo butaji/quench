@@ -523,6 +523,84 @@ fn js_block_declarations_share_eval_scope() {
 }
 
 #[law]
+fn js_parameter_addresses_preserve_scope_and_aliases() {
+    check_js_projections(&[
+        ("let add=(x,y)=>x+y;add(3,4);", "7"),
+        ("function f(a,b,a){a+=b;return a+':'+arguments[0]+':'+arguments[2];}f(2,3,5);", "8:2:8"),
+        ("function f(x){arguments[0]=4;return x++ + ':' + x + ':' + arguments[0];}f(1);", "4:5:5"),
+        ("let f;let o={x:9,y:3};with(o){f=x=>x+y;}o.y=7;f(2);", "9"),
+        ("let f=(x,y)=>x?.value+y;f({value:5},3);", "8"),
+        ("function f(x){return (delete x)+':'+typeof x;}f(4);", "false:number"),
+        ("function f(g,x){return g(x)+g(x+1);}f(a=>2*a,3);", "14"),
+        ("function f(x,k){x[k]++;return x[k]+x.b;}f({a:2,b:4},'a');", "7"),
+        ("function f(x){eval('x=8');return x;}f(1);", "8"),
+        ("function f(x){x++;var y=x;return y+x;}f(2);", "6"),
+        ("function f(x){return x ? x-1 : 0;}f(0);", "0"),
+    ]);
+}
+
+#[law]
+fn js_lexical_addresses_preserve_scope_and_captures() {
+    check_js_projections(&[
+        ("function f(a){let x=a+1;{const y=x+1;let a=y+2;x+=a;}return x+':'+a;}f(2);", "9:2"),
+        ("function f(n){let s=0;for(let i=0,j=1;i<n;i++){let k=i+j;if(i===1)continue;s+=k;}return s;}f(4);", "8"),
+        ("let fs=[];for(let i=0;i<3;i++){let x=i*10;fs.push(n=>{x+=n;return x+i;});}fs[0](2)+':'+fs[1](3)+':'+fs[0](4);", "2:14:6"),
+        ("function make(x){let z=3;return y=>w=>x+y+z+w;}make(1)(2)(4);", "10"),
+        ("function make(a){let b=2;return x=>{'use strict';let c=a+b;return c+x;};}make(4)(5);", "11"),
+        ("function make(a){return a=>{let b=a+1;return ()=>b+a;};}make(5)(3)();", "7"),
+        ("function make(a){let x=a;return ()=>{eval('var x=7');return x;};}make(1)();", "7"),
+        ("function f(x){let y=x;{var z=2;}return y+z+x;}f(4);", "10"),
+        ("function f(x){let g=()=>x;function x(){return 8;}return g()();}f(3);", "8"),
+        ("function f(x){let g=()=>x;{let x=22;return g()+x;}}f(4);", "26"),
+        ("function f(n){let x=y;let y=n;return x;}let r;try{f(1);}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("function f(x){const k=x;k++;return k;}let r;try{f(1);}catch(e){r=e.name;}r;", "TypeError"),
+        ("'use strict';let n=0;for(let i=0;i<3;i++){n+=i;}n;", "3"),
+        ("let x=9;for(let i=0;i<2;i++){const x=i+1;globalThis.r=()=>x;}x+':'+r();", "9:2"),
+    ]);
+}
+
+#[law]
+fn js_catch_addresses_preserve_completion_and_scope() {
+    check_js_projections(&[
+        ("function f(x){let g;try{let x=6;throw x;}catch(x){let y=2;g=()=>x+y;}finally{x++;}return g()+':'+x;}f(3);", "8:4"),
+        ("function f(k){try{throw {n:4};}catch({[k]:x,y=x+1}){let z=3;return ()=>x+y+z;}}f('n')();", "12"),
+        ("let r;try{try{throw {};}catch({a=b,b=1}){r=a;}}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("function f(x){try{throw 2;}catch{let y=x+1;return y;}finally{x=0;}}f(7);", "8"),
+        ("function f(x){try{return x;}finally{let y=x+1;return y;}}f(2);", "3"),
+        ("function f(x){try{throw 1;}catch(x){return ()=>++x;}finally{x=9;}}let g=f(3);g()+':'+g();", "2:3"),
+        ("let s=0;for(let i=0;i<4;i++){try{if(i===1)continue;if(i===3)break;throw i;}catch(e){s+=e;}finally{s+=10;}}s;", "42"),
+        ("function* g(){try{yield 1;}catch({a,b=a+2}){yield a+b;}finally{yield 9;}}let t=g();t.next();t.throw({a:3}).value+':'+t.next().value;", "8:9"),
+        ("function f(a){try{throw 2;}catch(e){var b=e;return a+b;}}f(5);", "7"),
+    ]);
+}
+
+#[law]
+fn js_local_addresses_eliminate_environment_walks() {
+    let names = source_names(&project::JS_INTERP).unwrap();
+    for src in [
+        "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
+        "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
+        "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
+        "try{throw 42;}catch(e){e+1;}",
+        "function f(x){try{if(x<0)throw 'neg';return 'ok';}catch(e){return e;}}f(-1)+f(1);",
+        "let o={};for(let i=0;i<3;i++){o[i]=i*i;}o[2]+o[1];",
+        "class A{['k']=5;}new A().k;",
+    ] {
+        let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
+        let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+        assert_eq!(dispatch.dispatch(), 0, "{src}: {code}");
+    }
+}
+
+#[law]
+fn js_parameter_reads_eliminate_environment_walks() {
+    let names = source_names(&project::JS_INTERP).unwrap();
+    let (_, (), code) = eval_p1(&mut js_vm(), "let add=(x,y)=>x+y;add(3,4);", |_| ()).unwrap();
+    let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+    assert_eq!(dispatch.dispatch(), 0, "{code}");
+}
+
+#[law]
 fn js_arrow_and_constructor_parameter_layouts() {
     check_js_projections(&[
         ("function outer(x){return ((y,z)=>{y++;return arguments[0]+':'+y+':'+z;})(2);}outer(7);", "7:3:undefined"),
@@ -835,6 +913,10 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        ("let o=Object.freeze({k:2});o.k=3;o.k++;", "2"),
+        ("'use strict';let o=Object.freeze({k:2}),r;try{o.k++;}catch(e){r=e.name;}r;", "TypeError"),
+        ("let n=0,s=Symbol(),k={[Symbol.toPrimitive](){n++;return s;}};class C{[k]=3;}new C()[s]+':'+n;", "3:1"),
+        ("let o={[null]:1,[undefined]:2,[true]:3,[-0]:4};o.null+o.undefined+o.true+o[0];", "10"),
         ("let n=0,o=null; o?.[++n]; o?.[++n](); n;", "0"),
         ("let n=0,o={v:3,m(){return this.v;}}; o[(++n,'m')]()+':'+o.m()+':'+n;", "3:3:1"),
         ("let n=0;class C{[++n](){return 4;} #x=3;read(){return this.#x;}} let c=new C();c[1]()+':'+c.read()+':'+n;", "4:3:1"),
