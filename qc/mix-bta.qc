@@ -64,18 +64,21 @@
 
 (define (level dl d) (if d (+ dl 1) dl))
 
+; The children of e from position i on: fold-from threads f's result through them in order, each-from
+; calls f on each.
+(define (fold-from e i f acc)
+  (if (> i (len e)) acc (fold-from e (+ i 1) f (f (get e i) acc))))
+(define (each-from e i f)
+  (if (<= i (len e)) (do (f (get e i)) (each-from e (+ i 1) f))))
+
 (define (an e fi dl)
   (let ((d ((get AN (get e 1)) e fi dl)))
     (put! NBT e d)
     d))
 
-(define (an-from e i fi dl)
-  (an-children e i fi dl #f))
-
 ; Every child must be annotated even after the first dynamic operand.
-(define (an-children e i fi dl d)
-  (if (> i (len e)) d
-      (an-children e (+ i 1) fi dl (if (an (get e i) fi dl) #t d))))
+(define (an-from e i fi dl)
+  (fold-from e i (fn (c d) (if (an c fi dl) #t d)) #f))
 
 (define (an-if e fi dl)
   (let ((c (an (get e 2) fi dl)))
@@ -139,7 +142,7 @@
           (else (or d (get NFORCED e) #f)))))
 
 (define (an-fn e fi dl)
-  (bind-dynamic-slots e fi (+ dl 1) "fnparam" 1)
+  (bind-dynamic-slots e fi (+ dl 1) "fnparam")
   (an (get e 3) fi (+ dl 1))
   #t)
 
@@ -188,13 +191,11 @@
 
 ; A division records the binding time of each argument in source order.
 ; Analyze every argument before deciding whether recursion generalizes it.
-(define (argument-times e fi dl i times)
-  (if (> i (len e)) times
-      (argument-times e fi dl (+ i 1) (conj times (an (get e i) fi dl)))))
+(define (argument-times e fi dl)
+  (fold-from e 3 (fn (c times) (conj times (an c fi dl))) (list)))
 
-(define (unbounded-mask e fi i mask)
-  (if (> i (len e)) mask
-      (unbounded-mask e fi (+ i 1) (conj mask (not (bounded-arg? (get e i) fi))))))
+(define (unbounded-mask e fi)
+  (fold-from e 3 (fn (c mask) (conj mask (not (bounded-arg? c fi)))) (list)))
 
 (define (apply-mask times mask i out)
   (if (> i (len times)) out
@@ -223,27 +224,25 @@
       (do (if (and (get times i) (not (get some i))) (do (mark some i) (touch-name base)))
           (note-dynamic-args base times some (+ i 1)))))
 
-(define (force-written-args e fi g i)
-  (if (<= i (len e))
-      (do (if (written? g (- i 2)) (force (get e i) fi))
-          (force-written-args e fi g (+ i 1)))))
+(define (force-written-args e fi g)
+  (fold-from e 3 (fn (c k) (do (if (written? g k) (force c fi)) (+ k 1))) 1))
 
 ; A declared descent on a known input can unfold even when another
 ; variant generalized that input while walking dynamic program text.
 (define (an-call e fi dl)
   (let ((target (get e 2)) (g0 (get FNS target)) (base (get g0 "base")))
     (if (not (= (- (len e) 2) (get g0 "nparams"))) (bta-error (.. "wrong argument count to " target)))
-    (let ((times (argument-times e fi dl 3 (list)))
+    (let ((times (argument-times e fi dl))
           (slot (declared "STRUCTURAL" base))
           (descends (if (= (kind slot) "int") (not (get times slot)) (and slot (static-structure? g0 times))))
           (recur (and (not descends) (or (and (> dl 0) (same-scc? fi g0)) (declared "MEMOIZED" base))))
           (gens (get GEN base))
-          (initial (if recur (record-generalization base gens times (unbounded-mask e fi 3 (list))) times))
+          (initial (if recur (record-generalization base gens times (unbounded-mask e fi)) times))
           (bts (if descends times (generalized-times gens 1 initial))))
       (note-dynamic-args base bts (get SOME-DYN base) 1)
       (let ((g (variant g0 (.. target "@" (pattern bts)) bts e fi)))
         (register-call e fi g)
-        (force-written-args e fi g 3)
+        (force-written-args e fi g)
         ; A dynamic sibling can justify sharing a loop, but must not
         ; override this site's known structural descent.
         (let ((memo (or recur (and (not descends) (shared-helper? g)))))
@@ -276,12 +275,8 @@
            (scan-walked (get e 4) next g (if root (assoc aliases (get e 2) root) aliases))))
         ((= (get e 1) "call")
          (let ((walked (get (get FNS (get e 2)) "walked")))
-           (walk-children e 3 (walk-arguments e 3 out g aliases walked) g aliases)))
-        (else (walk-children e 2 out g aliases))))
-
-(define (walk-children e i out g aliases)
-  (if (> i (len e)) out
-      (walk-children e (+ i 1) (scan-walked (get e i) out g aliases) g aliases)))
+           (fold-from e 3 (fn (c o) (scan-walked c o g aliases)) (walk-arguments e 3 out g aliases walked))))
+        (else (fold-from e 2 (fn (c o) (scan-walked c o g aliases)) out))))
 
 (define (walk-arguments e i out g aliases walked)
   (if (> i (len e)) out
@@ -400,16 +395,13 @@
   (cond ((or (not (pair? e)) (= (get e 1) "const")) facts)
         (else
          (let ((t (get e 1)))
-           (source-children e 2
+           (fold-from e 2 source-facts
              (cond ((= t "set") (assoc facts "assigned" (assoc (get facts "assigned") (get e 2) #t)))
                    ((get NONLOCAL t) (assoc facts "nonlocal" #t))
                    ((get LOOPS t) (assoc facts "loop" #t))
                    ((= t "if") (assoc facts "branches" (+ 1 (get facts "branches"))))
                    (else facts)))))))
 
-(define (source-children e i facts)
-  (if (> i (len e)) facts
-      (source-children e (+ i 1) (source-facts (get e i) facts))))
 
 (define (prepare-function g)
   (let ((facts (source-facts (get g "core") (record-of (list "assigned" (list) "branches" 0))))
@@ -453,14 +445,11 @@
 
 ; Variables a let-values or a forin binds: dynamic, set at level `dl`.
 (define (an-slots e fi dl)
-  (bind-dynamic-slots e fi dl "slots" 1))
+  (bind-dynamic-slots e fi dl "slots"))
 
-(define (bind-dynamic-slots e fi dl reason i)
-  (if (<= i (len (get e 2)))
-      (let ((slot (get (get e 2) i)))
-        (raise fi slot #t reason e fi)
-        (set-dlv! fi slot dl)
-        (bind-dynamic-slots e fi dl reason (+ i 1)))))
+; The variables a binder makes (function parameters, let-values, forin): dynamic, set at level `dl`.
+(define (bind-dynamic-slots e fi dl reason)
+  (each-from (get e 2) 1 (fn (slot) (raise fi slot #t reason e fi) (set-dlv! fi slot dl))))
 
 (define (an-forin e fi dl)
   (an (get e 3) fi dl)
@@ -563,9 +552,7 @@
           (else #f))))
 
 (define (holds-from? e i fi k)
-  (and (<= i (len e))
-       (or (and (pair? (get e i)) (holds? (get e i) fi k))
-           (holds-from? e (+ i 1) fi k))))
+  (fold-from e i (fn (c r) (or r (and (pair? c) (holds? c fi k)))) #f))
 
 ; A memoized callee is emitted as a separate function with its own lexical
 ; scope. A cell or escape from the caller must cross that boundary as a
@@ -583,21 +570,12 @@
   (let ((t (get e 1)))
     (cond ((= t "var") (raise fi (get e 2) #t "boxed" e fi))
           ((= t "prim") (mark NFORCED e))
-          ((or (= t "if") (= t "and") (= t "or")) (box-from e 3 fi k))
+          ((or (= t "if") (= t "and") (= t "or")) (each-from e 3 (fn (c) (lifted-kind c fi k))))
           ((= t "do") (lifted-kind (get e (len e)) fi k))
           ((or (= t "let") (= t "cell") (= t "steal")) (lifted-kind (get e 4) fi k))
           ((= t "at") (lifted-kind (get e 3) fi k))
           ((and (= t "call") (get SITE e)) (mark-callee (get SITE e) "res-boxed")))))
 
-(define (box-from e i fi k)
-  (if (<= i (len e))
-      (do (lifted-kind (get e i) fi k)
-          (box-from e (+ i 1) fi k))))
-
-(define (lifted-from e i fi)
-  (if (<= i (len e))
-      (do (lifted (get e i) fi)
-          (lifted-from e (+ i 1) fi))))
 
 ; A target is the escape itself, including a forwarded parameter or alias.
 ; An aggregate containing an escape may still have a static lexical layout.
@@ -621,10 +599,10 @@
           ((and (= t "call") (get SITE e))
            (call-cell-flow e fi (get SITE e) 3))
 
-          ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
-          ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
+          ((or (= t "prim") (= t "dcall")) (if d (each-from e (if (= t "prim") 3 2) (fn (c) (lifted c fi)))))
+          ((or (= t "if") (= t "and") (= t "or")) (if d (each-from e 3 (fn (c) (lifted c fi)))))
           ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
-    (if (not (= t "const")) (child-cell-flow e fi 2))))
+    (if (not (= t "const")) (each-from e 2 (fn (c) (if (pair? c) (cell-flow c fi)))))))
 
 (define (call-cell-flow e fi g i)
   (if (<= i (len e))
@@ -632,10 +610,6 @@
           (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
           (call-cell-flow e fi g (+ i 1)))))
 
-(define (child-cell-flow e fi i)
-  (if (<= i (len e))
-      (do (if (pair? (get e i)) (cell-flow (get e i) fi))
-          (child-cell-flow e fi (+ i 1)))))
 
 ; Only throws targeting an escape outside this term cross a runtime boundary.
 ; Collect all local targets before visiting throws, independent of child order.
@@ -644,11 +618,7 @@
 
 (define (escapes-made e out)
   (cond ((or (not (pair? e)) (= (get e 1) "const")) out)
-        (else (escapes-made-from e 2 (if (= (get e 1) "esc") (assoc out (get e 3) #t) out)))))
-
-(define (escapes-made-from e i out)
-  (if (> i (len e)) out
-      (escapes-made-from e (+ i 1) (escapes-made (get e i) out))))
+        (else (fold-from e 2 escapes-made (if (= (get e 1) "esc") (assoc out (get e 3) #t) out)))))
 
 (define (escapes-thrown e inner fi)
   (if (pair? e)
@@ -658,12 +628,7 @@
         (if (and (or (= t "throw") (= t "throw*") (and (= t "var") (get (holders fi "target") (get e 2))))
                  (not (get inner (get e 2))))
             (raise fi (get e 2) #t "escape" e fi))
-        (if (not (= t "const")) (escapes-thrown-from e 2 inner fi)))))
-
-(define (escapes-thrown-from e i inner fi)
-  (if (<= i (len e))
-      (do (escapes-thrown (get e i) inner fi)
-          (escapes-thrown-from e (+ i 1) inner fi))))
+        (if (not (= t "const")) (each-from e 2 (fn (c) (escapes-thrown c inner fi)))))))
 
 ; A function's result: a cell in it marks the function; a residual result is lifted.
 (define (fn-cell-flow fi)
@@ -733,19 +698,14 @@
   t)
 
 (define (at-from out e i fi)
-  (if (> i (len e)) out
-      (at-from (conj out (annot (get e i) fi)) e (+ i 1) fi)))
+  (fold-from e i (fn (c o) (conj o (annot c fi))) out))
 
 (define (at-mixed e fi static-tag mixed-tag dyn-tag)
   (at-from (list (cond ((not (st? (get e 2))) dyn-tag) ((st? e) static-tag) (else mixed-tag))) e 2 fi))
 
 (define (slot-flags fi slots key)
-  (slot-flags-from (get fi key) slots 1 (list)))
-
-(define (slot-flags-from facts slots i flags)
-  (if (> i (len slots)) flags
-      (slot-flags-from facts slots (+ i 1)
-                       (conj flags (if (get facts (get slots i)) #t #f)))))
+  (let ((facts (get fi key)))
+    (fold-from slots 1 (fn (s flags) (conj flags (if (get facts s) #t #f))) (list))))
 
 (define (at-let e fi)
   (let ((slot (get e 2)) (assigned (if (get (get fi "assigned") (get e 2)) #t #f)))
@@ -902,13 +862,9 @@
 
 (define (bt-calls e fi report)
   (if (or (not (pair? e)) (= (get e 1) "const")) report
-      (bt-children e fi 2
+      (fold-from e 2 (fn (c r) (bt-calls c fi r))
         (if (and (= (get e 1) "call") (get SITE e))
             (bt-call e fi (get SITE e) 1 report) report))))
-
-(define (bt-children e fi i report)
-  (if (> i (len e)) report
-      (bt-children e fi (+ i 1) (bt-calls (get e i) fi report))))
 
 (define (bt-body g entry k report)
   (if (> k (get g "nparams")) report
