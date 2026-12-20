@@ -151,6 +151,7 @@ impl Cx<'_, '_> {
                 self.b.ins().store(flags(), v, a, 0);
                 if at.is_some() {
                     self.invalidate();
+                    self.path.wrote_from = 0;
                 }
                 if self.known.slot_addr.contains_key(&a) {
                     self.known.wrote_slot();
@@ -165,6 +166,7 @@ impl Cx<'_, '_> {
                 if frame {
                     self.flush();
                     self.invalidate();
+                    self.path.wrote_from = 0;
                 }
                 self.words(n, |c, off| {
                     let to = c.b.ins().iadd(at, off);
@@ -194,6 +196,9 @@ impl Cx<'_, '_> {
                 if self.frame_ptr(to).is_some() || self.frame_ptr(from).is_some() {
                     self.flush();
                     self.invalidate();
+                }
+                if self.frame_ptr(to).is_some() {
+                    self.path.wrote_from = 0;
                 }
                 self.words(n, |c, off| {
                     let (src, dst) = (c.b.ins().iadd(from, off), c.b.ins().iadd(to, off));
