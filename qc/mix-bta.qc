@@ -882,12 +882,19 @@
           ((get r 2) (list "cycle" nil (get r 3) (get r 4)))
           (else r))))
 
-; One line per violation: its root's function, reason and term (the law counts them).
+; A root is dynamic program text when it is an intrinsic run-time source of program text: the eval
+; argument (es-arg) or the parse of a run-time source (js-parse). The cause graph already follows a
+; dynamic variable back to its root, so every violation downstream of such text has such a root.
+(define (bt-text-root? r)
+  (and (= (get r 1) "intrinsic") (or (= (get r 3) "es-arg") (= (get r 3) "js-parse"))))
+
+; One line per violation: its root's function, reason, term and class: "text" (dynamic program
+; text, legitimately dynamic) or "static" (the law counts these: they must reach 0).
 (define (bt-roots-text)
   (let ((s "") (i 1))
     (while (<= i (len BT-NODES))
       (let ((r (bt-root (get BT-NODES i))))
-        (set! s (.. s (get r 4) "\t" (get r 1) "\t" (get r 3) "\n")))
+        (set! s (.. s (get r 4) "\t" (get r 1) "\t" (get r 3) "\t" (if (bt-text-root? r) "text" "static") "\n")))
       (set! i (+ i 1)))
     s))
 
