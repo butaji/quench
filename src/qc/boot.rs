@@ -156,6 +156,17 @@ pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) ->
     Ok(proto)
 }
 
+/// The text `make` produces from `text` (its whole input), kept beside the executable's images:
+/// read back when this executable made it for this text, else made and kept.
+pub fn cached_text(kind: &str, text: &str, make: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    if let Some(kept) = image_path(kind, text).and_then(|(path, _)| std::fs::read_to_string(path).ok()) {
+        return Ok(kept);
+    }
+    let made = make()?;
+    keep(kind, text, made.as_bytes());
+    Ok(made)
+}
+
 /// The prototype of the image written for `text`, if there is one.
 pub fn image_of(vm: &mut Vm, kind: &str, text: &str) -> Option<Proto> {
     let bytes = std::fs::read(image_path(kind, text)?.0).ok()?;
