@@ -946,9 +946,9 @@
 (define (ji-run-in script cur-path)
   (if ES-R
       (do (rawset ES-R "%dyn-import" ji-dynamic-import)
-          (if (not (es-tbl? (rawget ES-R "%mod-cache"))) (rawset ES-R "%mod-cache" (table)))))
+          (rawset ES-R "%mod-cache" (table))))
   (let ((stmts (get script 2)))
-    (let ((is-mod (or (not (es-nil? cur-path)) (ji-has-module? stmts 1))))
+    (let ((is-mod (ji-has-module? stmts 1)))
       (let ((this-cell (if is-mod (cell ES-UNDEF JI-THIS #t) nil))
             (base-env (list JI-MUTS nil nil)))
         (let ((env0 (if (or is-mod (ji-has-use-strict? stmts 1))

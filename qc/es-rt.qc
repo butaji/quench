@@ -2715,9 +2715,9 @@
       (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype.valueOf requires that 'this' be a Symbol")) 0)
     (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto
             (fn (this args)
-              (let ((nt (rawget ES-R "new-target")))
-                (if (and (not (es-nil? nt)) (not (es-undef? nt)))
-                    (es-throw-type-error "Symbol is not a constructor")))
+              (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
+                (when (and (not (es-nil? nt)) (not (es-undef? nt)))
+                  (es-throw-type-error "Symbol is not a constructor")))
               (es-sym-new (es-arg args 0))) 0)))
       (let ((wks (js-str-split "iterator asyncIterator toPrimitive toStringTag hasInstance species isConcatSpreadable match matchAll replace search split unscopables dispose asyncDispose" " ")))
         (let loop ((i 1) (n (rawlen wks)))
@@ -2927,7 +2927,7 @@
       (rawset ES-R "BigInt.prototype" bi-proto)
       (let ((BigIntCtor (es-fn-wrap-native
               (fn (this args)
-                (let ((nt (rawget ES-R "new-target")))
+                (let ((nt (if (es-object-or-fn? this) (rawget this ES-NEW-TGT-KEY) nil)))
                   (when (and (not (es-nil? nt)) (not (es-undef? nt))) (es-throw-type-error "BigInt is not a constructor")))
                 (let ((p (let ((v (es-arg args 0))) (if (es-object-or-fn? v) (es-to-prim v "number") v))))
                   (if (not (es-num? p)) (es-to-bigint p)
