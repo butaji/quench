@@ -39,6 +39,50 @@ fn power_unfolds_to_straight_line_code() {
     assert_eq!(run(&mut vm, f, &[Value::int(5)]), "125");
 }
 
+/// A let-bound projection is the same decreasing argument as a direct get.
+/// The recursive call is under dynamic control, so losing that fact would
+/// make the specializer leave a call to the walker in the residual.
+#[law]
+fn structural_walk_follows_projection_aliases() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let xs = boot::datum(&mut vm, b"(7 (8 (9 #f)))");
+    vm.root_forever(xs);
+    let mut forms = Vec::new();
+    for step in ["(walk (get xs 2) skip)", "(let ((tail (get xs 2)) (rest tail)) (walk rest skip))"] {
+        let source = format!(r#"
+            (define STRUCTURAL '("walk"))
+            (define (walk xs skip)
+              (if xs (if skip {step} (get xs 1)) 0))"#);
+        let (text, f) = specialize(&mut vm, qc, &source, "walk", &[false, true], &[xs]);
+        assert_eq!(run(&mut vm, f, &[Value::FALSE]), "7");
+        assert_eq!(run(&mut vm, f, &[Value::TRUE]), "0");
+        forms.push(text);
+    }
+    assert_eq!(forms[0], forms[1]);
+}
+
+#[law]
+fn reassigned_projection_is_not_a_structural_alias() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let source = r#"
+        (define (read x) (get x 1))
+        (define (choose xs flag)
+          (let ((tail (get xs 2)))
+            (if flag (set! tail (list 4)))
+            (read tail)))"#;
+    let xs = boot::datum(&mut vm, b"(7 (8))");
+    vm.root_forever(xs);
+    let (_, f) = specialize(&mut vm, qc, source, "choose", &[false, true], &[xs]);
+    assert_eq!(run(&mut vm, f, &[Value::FALSE]), "8");
+    assert_eq!(run(&mut vm, f, &[Value::TRUE]), "4");
+    let functions = vm.get_global("FNS");
+    let choose = vm.string(b"choose");
+    let walked = vm.string(b"walked");
+    let info = vm.get(functions, choose);
+    let positions = vm.get(info, walked);
+    assert_eq!(vm.get(positions, Value::int(1)), Value::NIL);
+}
+
 #[law]
 fn written_persistent_copy_is_allocated_in_the_residual() {
     // Lifting a folded list preserves only its array part. Retain the named field too.
