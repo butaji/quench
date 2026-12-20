@@ -222,6 +222,7 @@ const KERNEL: &[RustLaw] = &[
     ("mix_identity", kernel_mix_identity),
     ("mix_power", kernel_mix_power),
     ("mix_p1", kernel_mix_p1),
+    ("loc_cap", kernel_loc_cap),
 ];
 
 /// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
@@ -428,4 +429,28 @@ fn kernel_mix_p1() {
         let got = run_residual(&residual, &format!("(x {x})"));
         assert_eq!(got, direct_value, "P1 residual at x = {x}");
     }
+}
+
+/// The new core's line cap: the kernel's Rust sources and its `qc/kernel` programs (subdirectories
+/// excluded), counted together, stay within this many lines.
+const LOC_CAP: usize = 3500;
+
+/// The kernel's Rust sources, listed explicitly: `src/kernel/*.rs` at the time of the law.
+const KERNEL_RS: &[&str] = &[
+    include_str!("../../../kernel/machine.rs"),
+    include_str!("../../../kernel/mod.rs"),
+    include_str!("../../../kernel/ops.rs"),
+    include_str!("../../../kernel/tests.rs"),
+];
+
+/// Lines of the kernel: its Rust sources and the `qc/kernel/*.qc` programs compiled in.
+fn kernel_loc_cap() {
+    const DIR: &str = "qc/kernel/";
+    let rs: usize = KERNEL_RS.iter().map(|src| src.lines().count()).sum();
+    let qc: usize = ql::qc::built::FILES
+        .iter()
+        .filter(|(p, _)| p.strip_prefix(DIR).is_some_and(|rest| !rest.contains('/')))
+        .map(|(_, src)| src.lines().count())
+        .sum();
+    assert!(rs + qc <= LOC_CAP, "the kernel is {} lines ({rs} Rust, {qc} QC), the cap is {LOC_CAP}", rs + qc);
 }
