@@ -1015,8 +1015,9 @@ fn run_one(
                 Ok::<Value, String>(unsafe { r.push_unchecked(vm, main) })
             });
             if let Ok(main) = compiled {
-                vm.root_forever(main);
-                return vm.call(main, &[]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e));
+                return vm.with_roots(&[main], |vm| {
+                    vm.call(main, &[]).map(drop).map_err(|e| extract_err_name_and_msg(vm, e))
+                });
             }
         }
         vm.with_roots(&[ast], |vm| run_ast(vm, ast))
