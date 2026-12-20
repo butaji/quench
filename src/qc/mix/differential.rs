@@ -53,8 +53,7 @@ fn seed_lua_compiler_is_cogen_of_lua_interp() {
 
 #[law]
 fn seed_js_compiler_is_cogen_of_js_interp() {
-    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), crate::js::GEN_PATH);
-    check_generated(&path, &project::JS_INTERP);
+    check_generated(&project::JS_INTERP);
 }
 
 /// Per function (depth first): instructions of `a` and `b`, which must have one shape.
