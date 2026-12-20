@@ -97,7 +97,7 @@
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
   ("ji-call-params" D S S D)
-  ("ji-init-params" S S D S)
+  ("ji-init-params" S D S)
   ("ji-simple-params" S D S D)
   ("ji-pattern-layout" S S)
   ("ji-simple-layout" S S S)
@@ -3157,14 +3157,13 @@
 ; Both plans contain (target argument-index rest). Simple arrow and class
 ; parameters are unique and their bindings follow the slots in lockstep.
 ; Patterns evaluate left to right in the entire parameter environment.
-(define (ji-init-params plan complex args env)
+(define (ji-init-params plan args env)
   (if plan
       (let ((p (get plan 1)) (idx (get plan 2)) (rest (get plan 3)))
-        (cond ((not complex) (ji-set-if! (get env 2) (es-arg args idx)))
-              ((and (= (kind p) "table") (= (get p 1) "Rest"))
-               (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env #f))
-              (else (ji-init-pat p (es-arg args idx) env #f)))
-        (ji-init-params rest complex args (if complex env (get env 3))))))
+        (if (and (= (kind p) "table") (= (get p 1) "Rest"))
+            (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arg-len args)) env #f)
+            (ji-init-pat p (es-arg args idx) env #f))
+        (ji-init-params rest args env))))
 
 ; Layout names are in reverse source order. Keep only the last index
 ; for each formal, even if the caller supplies fewer actual arguments.
@@ -3200,7 +3199,7 @@
 (define (ji-call-params args layout base owner)
   (if (get layout 2)
       (let ((env (ji-bind-layout (get layout 1) base #f)))
-        (ji-init-params (get layout 3) #t args (list JI-IN-PARAM #t env))
+        (ji-init-params (get layout 3) args (list JI-IN-PARAM #t env))
         (ji-param-eval-env (get layout 5) env (get layout 4)))
       (ji-simple-params (get layout 3) args base owner)))
 
@@ -3820,10 +3819,9 @@
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
-                                (let ((env2 (ji-bind-layout (get layout 1) (ji-param-eval-env has-eval (list JI-PARAMS (get layout 1) aenv) nil) #f)))
-                                  (ji-init-params (get layout 3) (get layout 2) args (if (get layout 2) (list JI-IN-PARAM #t env2) env2))
-                                  (let ((scope (ji-param-eval-env (get layout 5) env2 (get layout 4))))
-                                    (if (= expr-body 1) (ji-expr body scope) (ic-body body scope)))))))))
+                                (let ((base (ji-param-eval-env has-eval (list JI-PARAMS (get layout 1) aenv) nil))
+                                      (scope (ji-call-params args layout base nil)))
+                                  (if (= expr-body 1) (ji-expr body scope) (ic-body body scope))))))))
                    (if is-async
                        (let-values ((ok res) (pcall run))
                          (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))
@@ -3930,9 +3928,8 @@
                                         (ifc (cell (if is-derived (fn (tv) (ji-init-inst-fields tv members 1 ctor-cenv pmap mkeys mtoks mvals)) nil) JI-INIT-FIELDS #t))
                                         (hc (cell (es-obj-get (cell-get cc) "prototype") "%js-home" #t)))
                                     (let ((base-cenv (list "%js-home" hc (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (ji-arguments-env layout ac (list JI-THIS tc ctor-cenv)))))))
-                                      (let ((env2 (ji-bind-layout (get layout 1) (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv) #f)))
-                                        (ji-init-params (get layout 3) (get layout 2) args (if (get layout 2) (list JI-IN-PARAM #t env2) env2))
-                                        (let ((rv (ic-body cbody (ji-bind-layout (get layout 4) env2 "copy"))))
+                                      (let ((env2 (ji-call-params args layout (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv) nil)))
+                                        (let ((rv (ic-body cbody env2)))
                                           (if (and super-expr (not (es-undef? rv)) (not (es-object-or-fn? rv)))
                                               (es-throw-type-error "Derived constructors may only return object or undefined"))
                                           (if (and super-expr (not (cell-get sdc)) (not (es-object-or-fn? rv)))
