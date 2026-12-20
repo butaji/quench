@@ -8,8 +8,8 @@
 
 (define STRUCTURAL
   '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-stmts-inner" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
-    "ji-pat-fold" "ji-pat-fold-list" "ji-hoist-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
-    "ji-lex-pat" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
+    "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
+    "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" "ji-hoist-bind-stmt" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" "ji-switch-find" "ji-switch-run"
     "ji-expr" "ji-expr-2" "ji-expr-3" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
@@ -19,7 +19,7 @@
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn" "ji-gen-step-hoist"
-    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-decls" "ji-lex-names-stmts" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"))
+    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" "ji-lex-names-stmts" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -39,8 +39,8 @@
   ("ji-decls" S S S S S D D D D S S)
   ("ji-decls-set" S S S S)
   ("ji-hoist-pat" S S S S)
-  ("ji-pat-fold" S S S S S)
-  ("ji-pat-fold-list" S S S S S S S S S)
+  ("ji-hoist-arr-pat" S S S S S S)
+  ("ji-hoist-obj-pat" S S S S S S)
   ("ji-hoist-decls-direct" S S S S S)
   ("js-hoist-stmts" S S S S)
   ("js-hoist-cases" S S S S)
@@ -334,7 +334,23 @@
 
 ; ---- entry ----
 
-(define (ji-lex-names-pat pat acc) (ji-pat-fold pat acc "names" nil nil))
+(define (ji-lex-names-pat pat acc)
+  (cond ((not pat) acc)
+        ((= (kind pat) "string") (list pat #t acc))
+        ((= (get pat 1) "DefaultPat") (ji-lex-names-pat (get pat 2) acc))
+        ((= (get pat 1) "ArrPat") (ji-lex-names-arr (get pat 2) 1 (get pat 3) acc))
+        ((= (get pat 1) "ObjPat") (ji-lex-names-obj (get pat 2) 1 (get pat 3) acc))
+        (else acc)))
+
+(define (ji-lex-names-arr elems i rest acc)
+  (if (> i (len elems))
+      (if rest (ji-lex-names-pat rest acc) acc)
+      (ji-lex-names-arr elems (+ i 1) rest (ji-lex-names-pat (get elems i) acc))))
+
+(define (ji-lex-names-obj props i rest acc)
+  (if (> i (len props))
+      (if rest (ji-lex-names-pat rest acc) acc)
+      (ji-lex-names-obj props (+ i 1) rest (ji-lex-names-pat (get (get props i) 3) acc))))
 
 (define (ji-lex-names-decls decls j acc)
   (if (> j (len decls))
@@ -958,35 +974,55 @@
 
 ; A script's var names are not env entries: the global object gets them in ji-gvar-apply, from the
 ; static list ji-gvar-stmts makes. Hoisting itself only binds the names that are not global.
-(define (ji-pat-fold pat acc mode scope-flag tdz?)
-  (if (not pat) acc
-      (if (= (kind pat) "string")
-          (cond ((= mode "names") (list pat #t acc))
-                ((= mode "gvar") (list pat scope-flag acc))
-                ((= mode "lex") (if (ji-lookup-local acc pat) acc (let ((c (cell JI-TDZ pat #t))) (list pat c acc))))
-                ((= mode "hoist")
-                 (if (ji-is-global-scope acc scope-flag) acc
-                     (if (or (ji-lookup-local acc pat) (ic-has? acc "%js-evars-mode")) acc
-                         (let ((c (cell (if tdz? JI-TDZ ES-UNDEF) pat #t))) (list pat c acc)))))
-                (else acc))
-          (let ((tag (get pat 1)))
-            (cond ((= tag "DefaultPat") (ji-pat-fold (get pat 2) acc mode scope-flag tdz?))
-                  ((or (= tag "ArrPat") (= tag "ObjPat"))
-                   (ji-pat-fold-list (get pat 2) 1 (len (get pat 2)) (get pat 3) (= tag "ObjPat") acc mode scope-flag tdz?))
-                  (else acc))))))
+(define (ji-hoist-pat pat env is-fn is-tdz)
+  (cond ((not pat) env)
+        ((= (kind pat) "string")
+         (if (ji-is-global-scope env is-fn)
+             env
+             (if (or (ji-lookup-local env pat) (ic-has? env "%js-evars-mode"))
+                 env
+                 (if is-tdz
+                     (let ((c (cell JI-TDZ pat #t))) (list pat c env))
+                     (let ((c (cell ES-UNDEF pat #t))) (list pat c env))))))
+        ((= (get pat 1) "DefaultPat")
+         (ji-hoist-pat (get pat 2) env is-fn is-tdz))
+        ((= (get pat 1) "ArrPat")
+         (ji-hoist-arr-pat (get pat 2) 1 (get pat 3) env is-fn is-tdz))
+        ((= (get pat 1) "ObjPat")
+         (ji-hoist-obj-pat (get pat 2) 1 (get pat 3) env is-fn is-tdz))
+        (else env)))
 
-; The gvar fold visits right-to-left because it prepends facts in source declaration order.
-(define (ji-pat-fold-list items i n rest is-obj acc mode scope-flag tdz?)
-  (if (> i n) (if rest (ji-pat-fold rest acc mode scope-flag tdz?) acc)
-      (let ((item (if is-obj (get (get items i) 3) (get items i))))
-        (if (= mode "gvar")
-            (ji-pat-fold item
-              (ji-pat-fold-list items (+ i 1) n rest is-obj acc mode scope-flag tdz?) mode scope-flag tdz?)
-            (ji-pat-fold-list items (+ i 1) n rest is-obj
-              (ji-pat-fold item acc mode scope-flag tdz?) mode scope-flag tdz?)))))
+(define (ji-hoist-arr-pat elems i rest env is-fn is-tdz)
+  (if (> i (len elems))
+      (if rest (ji-hoist-pat rest env is-fn is-tdz) env)
+      (ji-hoist-arr-pat elems (+ i 1) rest (ji-hoist-pat (get elems i) env is-fn is-tdz) is-fn is-tdz)))
 
-(define (ji-hoist-pat pat env is-fn is-tdz) (ji-pat-fold pat env "hoist" is-fn is-tdz))
-(define (ji-lex-pat pat env) (ji-pat-fold pat env "lex" nil nil))
+(define (ji-hoist-obj-pat props i rest env is-fn is-tdz)
+  (if (> i (len props))
+      (if rest (ji-hoist-pat rest env is-fn is-tdz) env)
+      (ji-hoist-obj-pat props (+ i 1) rest (ji-hoist-pat (get (get props i) 3) env is-fn is-tdz) is-fn is-tdz)))
+
+; A lexical declaration (let, const, class, a catch parameter): its names bind in env as cells in the
+; temporal dead zone, unless the scope already binds them. Unlike a var, no with object or eval
+; scope takes it, so this walk asks nothing at run time and its env stays static.
+(define (ji-lex-pat pat env)
+  (cond ((not pat) env)
+        ((= (kind pat) "string")
+         (if (ji-lookup-local env pat) env (let ((c (cell JI-TDZ pat #t))) (list pat c env))))
+        ((= (get pat 1) "DefaultPat") (ji-lex-pat (get pat 2) env))
+        ((= (get pat 1) "ArrPat") (ji-lex-arr (get pat 2) 1 (get pat 3) env))
+        ((= (get pat 1) "ObjPat") (ji-lex-obj (get pat 2) 1 (get pat 3) env))
+        (else env)))
+
+(define (ji-lex-arr elems i rest env)
+  (if (> i (len elems))
+      (if rest (ji-lex-pat rest env) env)
+      (ji-lex-arr elems (+ i 1) rest (ji-lex-pat (get elems i) env))))
+
+(define (ji-lex-obj props i rest env)
+  (if (> i (len props))
+      (if rest (ji-lex-pat rest env) env)
+      (ji-lex-obj props (+ i 1) rest (ji-lex-pat (get (get props i) 3) env))))
 
 (define (ji-lex-decls decls j env)
   (if (> j (len decls))
@@ -1104,7 +1140,23 @@
 ; The script's var names, in declaration order, as the static list (name eval-flag rest): the walk
 ; of ji-gvar-stmt, which the global object's effects (ji-gvar-apply) follow. The walk is pure, so
 ; the env walk that hoists the lexical names keeps no effect in its values.
-(define (ji-gvar-pat pat ev after) (ji-pat-fold pat after "gvar" ev nil))
+(define (ji-gvar-pat pat ev after)
+  (cond ((not pat) after)
+        ((= (kind pat) "string") (list pat ev after))
+        ((= (get pat 1) "DefaultPat") (ji-gvar-pat (get pat 2) ev after))
+        ((= (get pat 1) "ArrPat") (ji-gvar-arr (get pat 2) 1 (get pat 3) ev after))
+        ((= (get pat 1) "ObjPat") (ji-gvar-obj (get pat 2) 1 (get pat 3) ev after))
+        (else after)))
+
+(define (ji-gvar-arr elems i rest ev after)
+  (if (> i (len elems))
+      (if rest (ji-gvar-pat rest ev after) after)
+      (ji-gvar-pat (get elems i) ev (ji-gvar-arr elems (+ i 1) rest ev after))))
+
+(define (ji-gvar-obj props i rest ev after)
+  (if (> i (len props))
+      (if rest (ji-gvar-pat rest ev after) after)
+      (ji-gvar-pat (get (get props i) 3) ev (ji-gvar-obj props (+ i 1) rest ev after))))
 
 (define (ji-gvar-decls decls j ev after)
   (if (> j (len decls))
@@ -3512,6 +3564,12 @@
             (do (rawset st "del" nil) (rawset st "done" #t)
                 (if is-async (es-promise-reject (es-normalize-err res)) (fail res)))))))
 
+(define (ji-gen-pcall st is-async run)
+  (if is-async
+      (let-values ((ok res) (pcall run))
+        (if ok res (do (rawset st "del" nil) (rawset st "done" #t) (es-promise-reject (es-normalize-err res)))))
+      (run)))
+
 (define (ji-gen-attach-step gen body body-env is-async)
   (let ((st (table)))
     (rawset st "pc" 0) (rawset st "done" #f) (rawset st "del" nil)
@@ -3650,6 +3708,7 @@
              (ji-fn-length params 1))))
     (if is-async (ji-set-fn-proto f "AsyncFunction.prototype") f)))
 
+(define (ji-async-arrow params body expr-body env) (ji-make-arrow params body expr-body env #t))
 (define (ji-arrow params body expr-body env) (ji-make-arrow params body expr-body env #f))
 
 (define (ji-init-inst-privs this-val members i mtoks mvals)

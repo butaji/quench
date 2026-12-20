@@ -40,7 +40,7 @@
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
     "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-update"
     "jt-update-val" "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"
-    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-try-body" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
+    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-try-body" "jt-thunk-escs" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
     "jt-tbody" "jt-fin-fail" "jt-leave-fin" "jt-leave" "jt-disp" "jt-esc-throw"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced; the convention of
@@ -165,6 +165,7 @@
   ("jt-esc-name" S S)
   ("jt-try-body" S S)
   ("jt-thunk" S S S D D D D D D)
+  ("jt-thunk-escs" S S S)
   ("jt-tf" S S D D D D S S D D)
   ("jt-tf-in" S S D S D D D D S S D D)
   ("jt-tf-env" S D S)
@@ -838,10 +839,16 @@
 ; The statements of a try ("try") or of its catch ("catch").
 (define (jt-try-body s which) (if (= which "try") (get s 2) (get s 4)))
 
+(define (jt-thunk-escs s which env)
+  (let ((names (jt-esc-names (jt-try-body s which) nil)))
+    (if (and (= (kind which) "table") (= (get which 1) "forof"))
+        (jt2-forof-escs names env (get which 2))
+        names)))
+
 ; The thunk: the body's frames. The outer escapes are passed in only so that the closure that calls
 ; it makes them run-time escapes (mix boxes the escapes a closure refers to); it binds none of them.
 (define (jt-thunk s which env st err last ret brk cont)
-  (let ((L (jt-esc-names (jt-try-body s which) nil)))
+  (let ((L (jt-thunk-escs s which env)))
     (if (jt-member? "ret" L)
         (with-return (fn (rl) (jt-tf L env st rl nil nil s which err last)))
         (jt-tf L env st nil nil nil s which err last))))
@@ -872,7 +879,9 @@
 (define (jt-tbody s which env ret brk cont err last)
   (if (= which "try")
       (jt-block (get s 2) env ret brk cont last)
-      (jt-catch-body s env ret brk cont last err)))
+      (if (and (= (kind which) "table") (= (get which 1) "forof"))
+          (jt2-forof-loop s err env ret (get which 2))
+          (jt-catch-body s env ret brk cont last err))))
 
 (define (jt-fin-fail s env ret brk cont err)
   (do (jt-finally (get s 5) env ret brk cont) (fail err)))
@@ -882,10 +891,10 @@
       (jt-leave s which env ret brk cont st r)))
 
 (define (jt-leave s which env ret brk cont st r)
-  (let ((tag (cell-get st)))
+  (let ((tag (cell-get st)) (L (jt-thunk-escs s which env)))
     (cond ((= tag "%nat") r)
-          ((= tag "") (jt-esc-throw "ret" r env ret brk cont))
-          (else (jt-disp (jt-esc-names (jt-try-body s which) nil) tag r env ret brk cont)))))
+          ((= tag "") (if (jt-member? "ret" L) (jt-esc-throw "ret" r env ret brk cont) r))
+          (else (jt-disp L tag r env ret brk cont)))))
 
 (define (jt-disp L tag w env ret brk cont)
   (cond ((not L) w)
@@ -893,7 +902,7 @@
         (else (jt-disp (get L 2) tag w env ret brk cont))))
 
 (define (jt-esc-throw name w env ret brk cont)
-  (cond ((= name "ret") (throw ret w))
+  (cond ((= name "ret") (if ret (throw ret w) w))
         ((= name "brk") (throw brk w))
         ((= name "cont") (throw cont w))
         (else (let ((k (ic-lookup env name))) (throw k w)))))
