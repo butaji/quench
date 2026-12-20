@@ -40,8 +40,26 @@ fn power_unfolds_to_straight_line_code() {
 }
 
 #[law]
+fn written_persistent_copy_is_allocated_in_the_residual() {
+    // Lifting a folded list preserves only its array part. Retain the named field too.
+    let src = r#"(define (run x) (put! (assoc (list 1) "field" 2) 1 x) x)"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (text, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(text.contains("field"), "{text}");
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3");
+}
+
+#[law]
 fn cell_transfer_preserves_argument_value_across_slot_numbers() {
     let src = "(define (expose c x) (list c x)) (define (run x) (let ((c (cell x))) (let ((pair (expose c x))) (cell-set! c 9) (cell-get (get pair 1)))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9");
+}
+
+#[law]
+fn cell_transfer_lifts_function_result() {
+    let src = "(define (run x) (let ((c (cell x))) (let ((f (fn () c))) (let ((out (f))) (cell-set! c 9) (cell-get out)))))";
     let (mut vm, qc) = vm_with_mix().unwrap();
     let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
     assert_eq!(run(&mut vm, f, &[Value::int(3)]), "9");

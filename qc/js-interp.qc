@@ -7,7 +7,7 @@
 ; ji-run-program, the realm being installed by the host (ji-install-caller).
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-hoist-blk-fns" "ji-stmts-ready" "ji-stmts-inner" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" "ji-hoist-bind" "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-unwrap-label" "ji-hoist-blk-fns" "ji-stmts-ready" "ji-stmts-inner" "ji-stmt" "ji-stmt-2" "ji-decls" "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" "ji-hoist-bind-stmt" "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
@@ -1354,7 +1354,7 @@
 
 (define (ji-unwrap-label s)
   (if (and s (= (get s 1) "Labeled"))
-      (do (js-tick) (ji-unwrap-label (get s 3)))
+      (ji-unwrap-label (get s 3))
       s))
 
 (define (ji-stmts stmts i env ret brk cont last is-top)
@@ -1664,18 +1664,16 @@
 (define (ji-for-env-names cur stop acc)
   (if (or (not cur) (= cur stop))
       acc
-      (do (js-tick)
-          (let ((k (get cur 1)))
-            (ji-for-env-names (get cur 3) stop (if (and (= (kind k) "string") (not (= k JI-LEX))) (list k acc) acc))))))
+      (let ((k (get cur 1)))
+        (ji-for-env-names (get cur 3) stop (if (and (= (kind k) "string") (not (= k JI-LEX))) (list k acc) acc)))))
 
 (define (ji-for-clone-env names src-env dst-env)
   (if (not names)
       dst-env
-      (do (js-tick)
-          (let ((nm (get names 1)))
-            (let ((old-c (ic-lookup src-env nm)))
-              (let ((nc (cell (if old-c (cell-get old-c) ES-UNDEF) nm #t)))
-                (ji-for-clone-env (get names 2) src-env (list nm nc dst-env))))))))
+      (let ((nm (get names 1)))
+        (let ((old-c (ic-lookup src-env nm)))
+          (let ((nc (cell (if old-c (cell-get old-c) ES-UNDEF) nm #t)))
+            (ji-for-clone-env (get names 2) src-env (list nm nc dst-env)))))))
 
 (define (ji-for-decls decls j s env base-env ret brk vkind)
   (if (> j (len decls))
@@ -1699,19 +1697,25 @@
           (if (and sc dc) (cell-set! dc (cell-get sc))))
         (ji-for-copy-back (get names 2) src-env dst-env))))
 
+; The carry cells are private. Each test and body shares its fresh bindings with
+; the preceding update. A closure over the initializer keeps its own bindings.
 (define (ji-for-loop s for-env ret brk let-names)
   (let ((cbox (cell nil "%cb" #t)) (last (cell ES-UNDEF "%fl" #t))
-        (cur-env (cell (if let-names (ji-for-clone-env let-names for-env for-env) for-env) "%cfe" #t)))
+        (first (cell #t "%first" #t)) (more (cell #t "%more" #t))
+        (carry (ji-for-clone-env let-names for-env for-env)))
     (ji-last-reset)
     (with-break (fn (k)
-      (while (if (get s 3) (es-to-bool (ji-expr (get s 3) (cell-get cur-env))) #t)
-        (js-tick)
-        (let ((iter-env (cell-get cur-env)))
-          (let ((benv (ji-loop-env iter-env cbox)))
-            (with-break (fn (c) (cell-set! cbox c) (ji-last-reset) (cell-set! last (ji-stmt (get s 5) benv ret k c))))
-            (ji-last-drain last)
-            (if let-names (cell-set! cur-env (ji-for-clone-env let-names iter-env for-env)))
-            (if (get s 4) (ji-expr (get s 4) (cell-get cur-env))))))))
+      (while (cell-get more)
+        (let ((iter-env (ji-for-clone-env let-names carry for-env)))
+          (if (and (not (cell-get first)) (get s 4)) (ji-expr (get s 4) iter-env))
+          (cell-set! first #f)
+          (if (if (get s 3) (es-to-bool (ji-expr (get s 3) iter-env)) #t)
+              (let ((benv (ji-loop-env iter-env cbox)))
+                (js-tick)
+                (with-break (fn (c) (cell-set! cbox c) (ji-last-reset) (cell-set! last (ji-stmt (get s 5) benv ret k c))))
+                (ji-last-drain last)
+                (ji-for-copy-back let-names iter-env carry))
+              (cell-set! more #f))))))
     (ji-last-drain last)
     (cell-get last)))
 
@@ -3037,13 +3041,17 @@
           #t
           (ji-params-has-pat? params (+ i 1)))))
 
+; Only the cell initializer needs the run-time object. The parameter syntax
+; and strictness decide whether the lexical environment has a with binding.
+(define (ji-param-eval-stack prev)
+  (let ((evb (es-obj-new)))
+    (rawset evb "%js-evars" #t)
+    (list evb (if prev (cell-get prev) nil))))
+
 (define (ji-param-eval-env is-strict params env)
   (if (and (not is-strict) (ji-params-has-pat? params 1))
-      (let ((evb (es-obj-new))
-            (prev (ic-lookup env JI-WITH)))
-        (rawset evb "%js-evars" #t)
-        (let ((wc (cell (list evb (if prev (cell-get prev) nil)) JI-WITH #t)))
-          (list JI-WITH wc env)))
+      (let ((wc (cell (ji-param-eval-stack (ic-lookup env JI-WITH)) JI-WITH #t)))
+        (list JI-WITH wc env))
       env))
 
 (define (ji-copy-args-elems o args i n)

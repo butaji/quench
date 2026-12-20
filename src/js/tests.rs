@@ -108,6 +108,8 @@ fn direct_core_semantics() {
         ("typeof undefined;", "undefined"),
         ("let x = 10; { let x = 20; x; } x;", "10"),
         ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15"),
+        ("let f; let a = []; for (let i = 0, g = () => i; i < 3; ++i) { f = g; a.push(() => i); } f() + ':' + a[0]() + a[1]() + a[2]();", "0:012"),
+        ("let u = []; for (let i = 0; i < 2; u.push(() => i), ++i) { continue; } u[0]() + ':' + u[1]();", "1:2"),
         ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4"),
         ("let a = null ?? 42; let b = false || 7; let d = true && 9; a + b + d;", "58"),
         ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
