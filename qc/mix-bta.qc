@@ -514,9 +514,9 @@
       (set! i (+ i 1)))
     c))
 
-; Child e of a residual context: a static one holding a cell or an escape is made dynamic. Passed
-; into another residual function (a memoized call), only an escape must be: a cell there is read
-; only through the environment it was made in.
+; A memoized callee is emitted as a separate function with its own lexical
+; scope. A cell or escape from the caller must cross that boundary as a
+; runtime argument, even when an unfolded helper forwarded it unchanged.
 (define (lifted e fi)
   (lifted-kind e fi "cell")
   (lifted-kind e fi "esc"))
@@ -565,8 +565,7 @@
            (let ((g (get SITE e)) (i 3))
              (while (<= i (len e))
                (mark-holds fi g (- i 2) (get e i))
-               (cond ((dyn? g (- i 2)) (lifted (get e i) fi))
-                     ((get MEMO e) (lifted-kind (get e i) fi "esc")))
+               (if (or (dyn? g (- i 2)) (get MEMO e)) (lifted (get e i) fi))
                (set! i (+ i 1)))))
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
