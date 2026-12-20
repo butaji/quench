@@ -59,11 +59,13 @@ pub fn concat(vm: &mut Vm, vs: &[Value]) -> R {
 
 #[inline(always)]
 pub fn table(vm: &mut Vm) -> Value {
+    if let Some(records) = &mut vm.host.records { return records.push(&[]); }
     vm.table()
 }
 
 /// A table of `items` from 1, by raw integer-key sets (a hole stays a hole: {nil, 2} has 2 at key 2).
 pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
+    if let Some(records) = &mut vm.host.records { return records.push(items); }
     let t = vm.table_with(items.len(), 0);
     // SAFETY: `t` is the table made above, and nothing collects until it is returned.
     let table = unsafe { &mut *t.as_ptr::<Table>() };
@@ -82,6 +84,7 @@ pub fn cell(vm: &mut Vm, v: Value) -> Value {
 /// when the array part holds it, else the generic read.
 #[inline(always)]
 fn raw_item(vm: &mut Vm, t: Value, i: i64) -> Value {
+    if let Some(id) = t.record_id() { return vm.record_get(id, Value::int(i)); }
     if t.is(TAG_TABLE) {
         // SAFETY: a table value references a live table.
         if let Some(&v) = unsafe { &*t.as_ptr::<Table>() }.arr().get((i as usize).wrapping_sub(1)) {
@@ -99,6 +102,10 @@ pub fn cell_get(vm: &mut Vm, c: Value) -> Value {
 /// Stores into a cell: a raw integer-key set on the table.
 #[inline(always)]
 pub fn cell_set(vm: &mut Vm, c: Value, v: Value) {
+    if let Some(id) = c.record_id() {
+        let _ = vm.record_put(id, Value::int(FIRST), v);
+        return;
+    }
     if c.is(TAG_TABLE) {
         // SAFETY: a table value references a live table.
         unsafe { &mut *c.as_ptr::<Table>() }.set_int(&mut vm.heap, FIRST, v);

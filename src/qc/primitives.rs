@@ -106,8 +106,7 @@ pub fn table_new(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 pub fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let code_from = vm.host.code_from;
-    let r = crate::qc::residual::node(code_from, &mut vm.blocks, a, crate::qc::residual::Mode::Code);
+    let r = crate::qc::residual::node(&vm.host, &mut vm.blocks, a, crate::qc::residual::Mode::Code);
     vm.adopt_syms();
     Ok(vm.block_value(r))
 }
@@ -214,9 +213,9 @@ pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
 }
 
 /// `(depend! holder slot target key generic)`: the residual bound at `target.key` relies on the
-/// fact `holder.slot`; a write to `holder` rebinds it to `generic` (`vm/depend.rs`).
+/// fact `holder.slot`; retiring that fact rebinds it to `generic` (`vm/depend.rs`).
 pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
-    vm.depend(arg(a, 0), arg(a, 2), arg(a, 3), arg(a, 4))?;
+    vm.depend_slot(arg(a, 0), arg(a, 1), arg(a, 2), arg(a, 3), arg(a, 4))?;
     Ok(Value::NIL)
 }
 
@@ -372,6 +371,7 @@ pub fn fail(_vm: &mut Vm, a: &[Value]) -> Result1 {
 /// only a value it cannot prove unique (`expand/unique.rs`).
 pub fn copy(vm: &mut Vm, a: &[Value]) -> Result1 {
     let t = arg(a, 0);
+    if let Some(id) = t.record_id() { return Ok(vm.copy_record(id)); }
     if t.tag() != TAG_TABLE {
         return Ok(t);
     }
@@ -393,17 +393,33 @@ pub fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(out)
 }
 
+/// `t` copied to change: a table copied, a Block a fresh node of its items (`residual::copy_node`).
+fn copy_for_update(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let t = arg(a, 0);
+    if t.record_id().is_some() || t.tag() != TAG_BLOCK {
+        return copy(vm, a);
+    }
+    let r = crate::qc::residual::copy_node(vm.host.code_from, &mut vm.blocks, crate::block::Ref::node(t.payload() as u32));
+    vm.adopt_syms();
+    Ok(vm.block_value(r))
+}
+
+fn update(vm: &mut Vm, t: Value, k: Value, v: Value) -> Result<(), Value> {
+    if t.is(TAG_BLOCK) { vm.block_put(t, k, v) } else { vm.set(t, k, v) }
+}
+
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
 pub fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let c = copy(vm, a)?;
-    vm.set(c, arg(a, 1), arg(a, 2))?;
+    let c = copy_for_update(vm, a)?;
+    update(vm, c, arg(a, 1), arg(a, 2))?;
     Ok(c)
 }
 
 /// `(conj l v)`: `l` with `v` appended, a new table.
 pub fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let c = copy(vm, a)?;
-    let end = vm.raw_len(c).unwrap_or(0) as i64 + 1;
-    vm.set(c, Value::int(end), arg(a, 1))?;
+    let c = copy_for_update(vm, a)?;
+    let n = if c.tag() == TAG_BLOCK { vm.block_len(c) } else { vm.raw_len(c).unwrap_or(0) };
+    let end = n as i64 + 1;
+    update(vm, c, Value::int(end), arg(a, 1))?;
     Ok(c)
 }

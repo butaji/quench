@@ -60,13 +60,22 @@ fn projection_counted(vm: &mut Vm, by: Projection, src: &[u8], name: &str) -> Re
     })
 }
 
-/// tests/lua and bench/awfy, by file stem, sorted.
-const CORPUS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lua");
+/// The conformance scripts and their expected outputs, relative to the repository root.
+pub const CORPUS_DIR: &str = "tests/lua/";
 
+pub fn corpus_programs() -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut paths = std::fs::read_dir(crate::root().join(CORPUS_DIR))?
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "lua"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    Ok(paths)
+}
 
-/// The corpus's programs, and the AWFY programs (those QL_AWFY names, or all).
 pub(super) fn corpus_names() -> Vec<String> {
-    stems(CORPUS_DIR)
+    corpus_programs().expect("Lua corpus").iter()
+        .filter_map(|path| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect()
 }
 
 pub(super) fn awfy_names() -> Vec<String> {
@@ -99,8 +108,9 @@ pub(super) fn run_program(by: Projection, p: &Program) -> Outcome {
 
 /// A tests/lua program through a projection: its name when it prints its expected output.
 fn check_corpus(by: Projection, name: &str) -> Result<String, String> {
-    let want = std::fs::read_to_string(format!("{CORPUS_DIR}/{name}.expected")).unwrap_or_default();
-    let src = std::fs::read(format!("{CORPUS_DIR}/{name}.lua")).unwrap();
+    let dir = crate::root().join(CORPUS_DIR);
+    let want = std::fs::read_to_string(dir.join(format!("{name}.expected"))).unwrap_or_default();
+    let src = std::fs::read(dir.join(format!("{name}.lua"))).unwrap();
     let mut vm = lua_vm(b"1");
     match projection_counted(&mut vm, by, &src, &format!("{name}.lua")) {
         Ok((_, got, _)) if got == want => Ok(name.to_string()),
@@ -157,7 +167,7 @@ fn first_projection_on_tests_lua() {
 #[test]
 fn probe_residual() {
     if let Ok(name) = std::env::var("QL_PROBE") {
-        let path = if name.contains('/') { name.clone() } else { format!("{}/tests/lua/{name}.lua", env!("CARGO_MANIFEST_DIR")) };
+        let path = if name.contains('/') { name.clone() } else { format!("{}/{CORPUS_DIR}{name}.lua", env!("CARGO_MANIFEST_DIR")) };
         let src = std::fs::read(path).unwrap();
         let mut vm = lua_vm(b"1");
         match first_projection(&mut vm, &src, &name) {

@@ -13,7 +13,7 @@ use crate::clif::region::{Code, RegionCell};
 use crate::clif::{Field, Host, HostCallee, Layout, Program};
 
 use super::Vm;
-use super::code::{A_BYTE, B_HALF, C_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
+use super::code::{A_BYTE, B_HALF, C_HALF, D_HALF, HEAD, I, SITE, SITE_WORDS, jumps, words};
 use super::frame::Ci;
 use super::ops::{callees, specialized};
 use super::run::Status;
@@ -387,6 +387,7 @@ fn host() -> Host {
             a: field(A_BYTE, 1),
             b: field(B_HALF * half, half as u8),
             c: field(C_HALF * half, half as u8),
+            d: field(D_HALF * half, half as u8),
             vm_ci: std::mem::offset_of!(Vm, ci) as i32,
             ci_pc: std::mem::offset_of!(Ci, pc) as i32,
             ci_base: std::mem::offset_of!(Ci, base) as i32,

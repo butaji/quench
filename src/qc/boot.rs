@@ -194,6 +194,14 @@ fn write_atomically(path: &Path, bytes: &[u8]) {
 /// as it is now is source data, which the residual keeps as it is).
 pub fn generate(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Value, String> {
     vm.host.code_from = vm.blocks.nodes();
+    let native = vm.host.program_entries[super::native::Program::LuaGen as usize];
+    if f == native && !native.is_nil() {
+        let outer = vm.host.records.replace(Default::default());
+        let result = vm.call(f, args).map_err(|e| shown(vm, e));
+        let records = std::mem::replace(&mut vm.host.records, outer).expect("native compiler records");
+        let result = result?.first().copied().ok_or("qc: no residual program")?;
+        return records.materialize(vm, result).map_err(|e| shown(vm, e));
+    }
     let r = vm.call(f, args).map_err(|e| shown(vm, e))?;
     r.first().copied().ok_or_else(|| "qc: no residual program".into())
 }

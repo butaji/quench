@@ -28,8 +28,6 @@
 (define (es-throw-type-error msg) (fail (.. "TypeError: " msg)))
 (define (es-arg args i) (if (jf-tbl? args) (rawget args i) nil))
 (define (es-arr-new) (jf-arr0))
-(define (es-args-1 a) (let ((r (es-arr-new))) (es-arr-push r a) r))
-(define (es-args-2 a b) (let ((r (es-arr-new))) (es-arr-push r a) (es-arr-push r b) r))
 (define (es-to-uint32 v) (let ((n (jf-to-i32 v))) (if (< n 0) (+ n 4294967296) n)))
 (define (es-iter-result val done) (let ((o (table))) (rawset o "value" val) (rawset o "done" done) o))
 (define (es-hex-val b) (cond ((and (>= b 48) (<= b 57)) (- b 48)) ((and (>= b 65) (<= b 70)) (- b 55)) ((and (>= b 97) (<= b 102)) (- b 87)) (else -1)))

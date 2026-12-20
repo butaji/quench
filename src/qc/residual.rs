@@ -3,11 +3,11 @@
 //! made the QuenchCode emitter's input in the VM's store, the forms `reader` would read from
 //! the data's text, without the text.
 //!
-//! A residual form is a Block node, made by the `code` primitive (primitives.rs) from its items.
-//! A node at or above `code_from` (the store's size when the generated compiler ran) is code
-//! already and is used as it is; a node below it is source data, whose strings a code position
-//! makes literals. A heap table (a list grown by code-open and code-add!, a tuple) is converted
-//! when it becomes an item of a node.
+//! A residual form is a Block node, made by the `code` primitive (primitives.rs) from its items, or
+//! grown by `put!` past its end (`code-add!`). A node at or above `code_from` (the store's size when
+//! the generated compiler ran) is code already and is used as it is; a node below it is source data,
+//! whose strings a code position makes literals. A heap table (a list, a tuple) is converted when it
+//! becomes an item of a node.
 
 use crate::block::{Atom, Blocks, Head, Kind, Ref};
 use crate::heap::str::{NO_SYM, Str};
@@ -40,14 +40,15 @@ pub unsafe fn sym(b: &mut Blocks, s: *mut Str) -> u32 {
 
 /// `v` as a form of `b`: a string a symbol, a node as `block` makes it, a table as `node` makes
 /// its items.
-pub fn form(code_from: u32, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
+pub fn form(host: &crate::vm::host::Host, b: &mut Blocks, v: Value, mode: Mode) -> Ref {
     if v.is(TAG_STR) {
         // SAFETY: a string value references a live string.
         return Ref::of(Kind::Sym, unsafe { sym(b, v.as_ptr()) });
     }
     match (v.tag(), Vm::number(v)) {
-        (TAG_BLOCK, _) => block(code_from, b, Ref::node(v.payload() as u32), mode),
-        (TAG_TABLE, _) => node(code_from, b, items(v), mode),
+        (TAG_BLOCK, _) if let Some(id) = v.record_id() => node(host, b, host.records.as_ref().unwrap().items(id), mode),
+        (TAG_BLOCK, _) => block(host.code_from, b, Ref::node(v.payload() as u32), mode),
+        (TAG_TABLE, _) => node(host, b, items(v), mode),
         (_, Some(N::I(i))) => b.int(i),
         (_, Some(N::F(f))) => b.float(f),
         _ if v.is_nil() => Ref::head(Head::Nil),
@@ -65,21 +66,21 @@ fn items(t: Value) -> &'static [Value] {
 /// The node of the residual items `all` (a list's, or a primitive's arguments): up to the first
 /// nil. `(quote x)` is the string literal for a string in code, else x as data.
 #[inline]
-pub fn node(code_from: u32, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
+pub fn node(host: &crate::vm::host::Host, b: &mut Blocks, all: &[Value], mode: Mode) -> Ref {
     let n = all.iter().position(|v| v.is_nil()).unwrap_or(all.len());
     match all[..n] {
         [q, x] if str_bytes_of(q) == Some(QUOTE) => {
             let quoted = match x.is(TAG_STR) {
                 // SAFETY: a string value references a live string.
                 true if mode == Mode::Code => Ref::of(Kind::Str, unsafe { sym(b, x.as_ptr()) }),
-                _ => form(code_from, b, x, Mode::Data),
+                _ => form(host, b, x, Mode::Data),
             };
             b.node_of(&[Ref::head(Head::Quote), quoted])
         }
         _ => {
             let base = b.base();
             for &x in &all[..n] {
-                let r = form(code_from, b, x, mode);
+                let r = form(host, b, x, mode);
                 b.push(r);
             }
             b.close(base)
@@ -103,6 +104,13 @@ fn block(code_from: u32, b: &mut Blocks, r: Ref, mode: Mode) -> Ref {
         None if matches!(b.atom(r), Atom::Str(_)) => b.node_of(&[Ref::head(Head::Quote), r]),
         None => r,
     }
+}
+
+/// A fresh node of the items of `r` (a node), each as `form` makes it in code: a copy to change.
+pub fn copy_node(code_from: u32, b: &mut Blocks, r: Ref) -> Ref {
+    let items = b.items(r.payload()).to_vec();
+    let refs: Vec<Ref> = items.into_iter().map(|x| block(code_from, b, x, Mode::Code)).collect();
+    b.node_of(&refs)
 }
 
 /// Definition `d`'s names node: `(define sig body (names v n ...))` has one, the variables' display
@@ -161,13 +169,13 @@ pub fn unnamed(b: &mut Blocks, d: Ref) -> Ref {
 /// chunk: the other definitions, then the entry's body. A definition's names rename its variables
 /// and are left out.
 pub fn chunk(vm: &mut Vm, b: &mut Blocks, r: Value) -> Ref {
-    let code_from = vm.host.code_from;
     let mut items = vm.items(r);
+    let host = &vm.host;
     let entry = items.pop().and_then(|e| str_bytes_of(e).map(<[u8]>::to_vec));
     let mut forms = Vec::with_capacity(items.len());
     let mut body = Vec::new();
     for d in items {
-        let d = form(code_from, b, d, Mode::Code);
+        let d = form(host, b, d, Mode::Code);
         let def = match names_node(b, d) {
             Some(n) => {
                 let names = renames(b, n);

@@ -130,6 +130,18 @@ impl Value {
         Value(boxed(TAG_BLOCK, n as u64))
     }
 
+    // Block node indices occupy only the low 32 bits. Higher payloads name
+    // transient compiler records, never nodes in the source or residual store.
+    const RECORD: u64 = 1 << u32::BITS;
+
+    pub(crate) fn record(id: usize) -> Value {
+        Value(boxed(TAG_BLOCK, Self::RECORD + id as u64))
+    }
+
+    pub(crate) fn record_id(self) -> Option<usize> {
+        (self.is(TAG_BLOCK) && self.payload() >= Self::RECORD).then(|| (self.payload() - Self::RECORD) as usize)
+    }
+
     /// A heap reference: `tag` with the object's address.
     #[inline(always)]
     pub fn ptr<T>(tag: u64, p: *const T) -> Value {

@@ -382,6 +382,9 @@
 (defprim set-list act Vm::set_list 12)
 
 ; Frame data: upvalues, closures, varargs.
+; Last argument of a fixed-arity call, b includes the callee.
+(defprim last-arg act (prim::last_arg slot usize usize value unit) 4
+  (fn (base a b v) (store (reg base a (isub b 1)) v)))
 (defprim nil-fill act (prim::nil_fill slot usize usize unit) 9 (fn (base a n) (fill (reg base a 0) (iadd n 1) crate::value::NIL_BITS)))
 ; ---- upvalues: the running closure sits just below the frame's base (vm/frame.rs), its upvalue
 ; pointers just after its header (heap/func.rs) ----
@@ -488,10 +491,11 @@
 ; math.sqrt (the standard library's native) of one number, one result wanted: the root.
 (defprim native-sqrt opt (prim::native_sqrt value value usize i64 opt-value) 6
   (fn (f x nargs want)
-    (if (is-tag f crate::value::TAG_FUNC)
-        (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
-            (if (and (and (eq nargs 1) (eq want 1)) (is-number x))
-                (some (box-float (fsqrt (number x))))
+    ; Arity and wanted results are constants for fixed calls. Reject them before reading f.
+    (if (and (eq nargs 1) (eq want 1))
+        (if (is-tag f crate::value::TAG_FUNC)
+            (if (eq (frozen (iadd (address f) (offset-of crate::heap::func::Func native))) crate::image::imports::MATH_SQRT)
+                (if (is-number x) (some (box-float (fsqrt (number x)))) (none))
                 (none))
             (none))
         (none))))

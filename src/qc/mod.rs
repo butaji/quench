@@ -20,6 +20,7 @@ pub mod primitives;
 pub mod purity;
 pub mod reader;
 pub mod residual;
+pub(crate) mod records;
 pub mod rt;
 pub mod varargs;
 pub mod vm_heap;

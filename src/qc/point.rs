@@ -20,6 +20,7 @@ fn hash(vm: &mut Vm, v: Value) -> u64 {
         return u64::from(hash_bytes(s));
     }
     match v.tag() {
+        TAG_BLOCK if let Some(id) = v.record_id() => record_items(vm, id),
         TAG_BLOCK => vm.blocks.content_hash(Ref::node(v.payload() as u32)),
         TAG_TABLE => {
             let id = vm.string(ID);
@@ -32,13 +33,38 @@ fn hash(vm: &mut Vm, v: Value) -> u64 {
     }
 }
 
+/// Scratch records can carry sparse integer and named fields alongside their positional prefix.
+/// Include those entries in point names too, so distinct static records do not collide merely
+/// because their dense prefixes match.
+fn record_items(vm: &mut Vm, id: usize) -> u64 {
+    let (items, fields) = {
+        let records = vm.host.records.as_ref().expect("scratch record is live");
+        (records.items(id).to_vec(), records.fields(id))
+    };
+    let mut h = mix(TAG_TABLE, items.len() as u64);
+    for item in items {
+        h = mix(h, hash(vm, item));
+    }
+    if fields.is(TAG_TABLE) {
+        let mut at = Value::NIL;
+        while let Some((key, value)) = vm.next(fields, at).expect("valid scratch field table") {
+            h = mix(h, hash(vm, key));
+            h = mix(h, hash(vm, value));
+            at = key;
+        }
+    }
+    h
+}
+
 /// A list by its length and items.
 fn items(vm: &mut Vm, t: Value) -> u64 {
     let items = vm.items(t);
-    items.iter().fold(mix(TAG_TABLE, items.len() as u64), |h, &x| {
-        let x = hash(vm, x);
-        mix(h, x)
-    })
+    items
+        .iter()
+        .fold(mix(TAG_TABLE, items.len() as u64), |h, &x| {
+            let x = hash(vm, x);
+            mix(h, x)
+        })
 }
 
 /// `(hash36 v)`: the content name of `v`, its hash in base 36.
@@ -47,7 +73,9 @@ pub fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
     let mut h = (h ^ (h >> HALF_BITS)) as u32;
     let mut digits = Vec::new();
     loop {
-        digits.push(char::from_digit(h % NAME_RADIX, NAME_RADIX).expect("a digit below the radix") as u8);
+        digits.push(
+            char::from_digit(h % NAME_RADIX, NAME_RADIX).expect("a digit below the radix") as u8,
+        );
         h /= NAME_RADIX;
         if h == 0 {
             break;

@@ -93,6 +93,8 @@ fn parse_and_early_errors() {
 fn direct_core_semantics() {
     let mut vm = js_vm();
     let cases = [
+        ("function* g(n) { let x = n + 1; yield x; return x + 1; } let it = g(4); it.next().value + it.next().value;", "11"),
+        ("function* g() { yield 1; } let it = g(); it.return(42).value;", "42"),
         ("1 + 2 * 3;", "7"),
         ("\"1\" + 2;", "12"),
         ("true + 1;", "2"),

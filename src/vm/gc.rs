@@ -43,6 +43,7 @@ impl Vm {
         if !self.num_meta.is_null() {
             m.value(Value::ptr(TAG_TABLE, self.num_meta));
         }
+        if let Some(records) = &self.host.records { records.roots(&mut m); }
         m.values(&self.pinned);
         self.scoped[..self.depth].iter().for_each(|seg| m.values(seg));
         m.values(&self.block_strs);
