@@ -150,6 +150,14 @@ pub(super) fn load_residual(vm: &mut Vm, qc: Value, residual: Value) -> Value {
 /// projection's compiler, and cogen of the specializer is cogen again.
 #[law]
 fn third_projection_is_cogen() {
+    let gaps = third_projection_gaps();
+    assert!(gaps.is_empty(), "the third projection fails:\n{}", gaps.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>().join("\n"));
+}
+
+/// The third projection's failures, each tagged with the interpreter it concerns ("cogen" for
+/// mix's own fixed point, which every front end shares).
+pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
+    let mut gaps = Vec::new();
     let (mut vm, _) = vm_with_mix().unwrap();
     let cogen = project::cogen().unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
@@ -160,21 +168,30 @@ fn third_projection_is_cogen() {
     let again = generate(&mut vm, cogen_f, ann_spec, "cogen");
     let again = pinned(&mut vm, |vm, r| project::raised(vm, r, again));
     let again_text = text(&mut vm, again);
-    assert!(cogen.ends_with(&again_text), "cogen(spec) is cogen");
+    if !cogen.ends_with(&again_text) {
+        gaps.push(("cogen", "cogen(spec) is not cogen".to_string()));
+    }
     for (name, r, t) in [("compiler", p2, text(&mut vm, p2)), ("cogen", again, again_text)] {
-        assert!(is_block_program(&mut vm, r), "{name} is a Block program");
-        assert!(!t.contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
+        if !is_block_program(&mut vm, r) {
+            gaps.push(("cogen", format!("{name} is not a Block program")));
+        }
+        if t.contains("(quote ((") {
+            gaps.push(("cogen", format!("{name} quotes a nested Block: code is data, unencoded")));
+        }
     }
     for interp in project::INTERPRETERS {
         let name = interp.name;
         let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
         let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
-        let by_cogen = by_cogen.join().unwrap().unwrap_or_else(|e| panic!("cogen({name}-interp): {e}"));
-        let by_mix = by_mix.join().unwrap().unwrap_or_else(|e| panic!("mix({name}-interp): {e}"));
-        assert!(by_cogen.blocks == by_mix.blocks,
-                "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)",
-                by_cogen.blocks.len(), by_mix.blocks.len());
+        match (by_cogen.join().unwrap(), by_mix.join().unwrap()) {
+            (Ok(a), Ok(b)) if a.blocks != b.blocks => gaps.push((name, format!(
+                "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)", a.blocks.len(), b.blocks.len()))),
+            (Ok(_), Ok(_)) => {}
+            (Err(e), _) => gaps.push((name, format!("cogen({name}-interp): {e}"))),
+            (_, Err(e)) => gaps.push((name, format!("mix({name}-interp): {e}"))),
+        }
     }
+    gaps
 }
 
 fn is_block_program(vm: &mut Vm, prog: Value) -> bool {
