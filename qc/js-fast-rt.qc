@@ -164,12 +164,6 @@
       (let loop ((i 1)) (when (<= i n) (rawset a (- i 1) (get args i)) (loop (+ i 1))))
       (rawset a "length" n)) a))
 
-(define (jf-obj-new ...)
-  (let ((o (table)) (args (call* JS-PACK (...))))
-    (setmetatable o JS-OBJ-MT)
-    (let ((n (get args "n")))
-      (let loop ((i 1)) (when (< i n) (rawset o (get args i) (get args (+ i 1))) (loop (+ i 2))))) o))
-
 (define (jf-get-prop obj key)
   (cond ((jf-fn? obj)
          (if (= key "prototype") (jf-fn-proto obj)

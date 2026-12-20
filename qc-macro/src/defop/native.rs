@@ -164,24 +164,14 @@ impl<'p> Inline<'p> {
     }
 
     fn call(&mut self, f: &str, args: &[Ref]) -> R<(T, T)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
+        let (pre, exprs) = super::leaf::operands(args, |a| self.operand(a))?;
         Ok((pre, super::leaf::path(f).paren(t().commas(exprs))))
     }
 
     /// A call of a prim that returns a code (`vm/wire.rs`): the code, and the slot `o` its payload
     /// is read from, declared with the operands' statements.
     fn coded(&mut self, f: &str, args: &[Ref]) -> R<(T, T, T)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
+        let (pre, mut exprs) = super::leaf::operands(args, |a| self.operand(a))?;
         let o = format!("o_{}", self.fresh);
         self.fresh += 1;
         let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");

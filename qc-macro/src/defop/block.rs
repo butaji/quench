@@ -295,13 +295,7 @@ impl<'p> Printer<'p> {
 
     /// The hoisted operands' statements and their expressions.
     fn operands(&mut self, args: &[Ref]) -> R<(T, Vec<T>)> {
-        let (mut pre, mut exprs) = (t(), Vec::new());
-        for &a in args {
-            let (p, e) = self.operand(a)?;
-            pre = pre.add(p);
-            exprs.push(e);
-        }
-        Ok((pre, exprs))
+        super::leaf::operands(args, |a| self.operand(a))
     }
 
     /// An operand: a leaf, or a nested value prim bound to a fresh local first.
