@@ -84,16 +84,18 @@
           ((get FNS e) (bta-error (.. "a function as a value: " (form-text e))))
           (else (list "ext" e)))))
 
+; A declared helper is an analysis boundary, even for a transparent body.
+(define (rs-transparent? h)
+  (and (not (declared "BT-SIGS" h)) (not (declared "MEMOIZED" h))
+       (not (declared "STRUCTURAL" h))))
+
 (define (rs-form e sc fi fp)
   (let ((h (get e 1)) (free (and (sym? (get e 1)) (not (lookup sc (get e 1))))))
     (cond ((and free (get RS-SPECIAL h)) ((get RS-SPECIAL h) e sc fi fp))
           ((and free (get FNS h))
            (let ((index (get (get FNS h) "projection")))
-             ; A declared call is an analysis boundary. A named get
-             ; definition also shadows the primitive in the helper.
              (if (and index (= (len e) 2) (not (get FNS "get"))
-                      (not (declared "BT-SIGS" h)) (not (declared "MEMOIZED" h))
-                      (not (declared "STRUCTURAL" h)))
+                      (rs-transparent? h))
                  (rs-normalize-tuple-get
                    (list "prim" "get" (rs (get e 2) sc fi fp) (list "const" index)) fi)
                  (rs-args (list "call" h) e sc fi fp))))
@@ -102,12 +104,19 @@
              (if (= h "get") (rs-normalize-tuple-get term fi) term)))
           (else (rs-args (list "dcall" (rs h sc fi fp)) e sc fi fp)))))
 
+; A forwarding constructor and primitive list have the same operand
+; positions. Only bypass the call when the consumer proves nonescape.
+(define (rs-tuple? term)
+  (let ((tag (get term 1)) (h (get term 2)))
+    (or (and (= tag "prim") (= h "list"))
+        (and (= tag "call") (get (get FNS h) "tuple-constructor")
+             (= (get (get FNS h) "nparams") (- (len term) 2))
+             (not (get FNS "list")) (rs-transparent? h)))))
+
 (define (rs-normalize-tuple-get e fi)
-  ; Only primitive get/list survive resolution in this shape. With a
-  ; literal in-range index, the fresh container itself cannot escape.
   (let ((tuple (get e 3)) (key (get e 4)))
     (if (and (= (get e 1) "prim") (= (get e 2) "get") (= (len e) 4)
-             (pair? tuple) (= (get tuple 1) "prim") (= (get tuple 2) "list")
+             (pair? tuple) (rs-tuple? tuple)
              (pair? key) (= (get key 1) "const") (= (kind (get key 2)) "int")
              (> (get key 2) 0) (<= (get key 2) (- (len tuple) 2)))
         (let ((index (get key 2)))
@@ -177,7 +186,7 @@
 ; Speculate with the next slot numbers, committing them only on success.
 (define (rs-local slot init body fi)
   (let ((last (get fi "nslots")))
-    (let ((out (and (= (get init 1) "prim") (= (get init 2) "list")
+    (let ((out (and (rs-tuple? init)
                     (rs-project body slot (- (len init) 2) last))))
       (if (and out (not (= out body)))
           (rs-field-lets init 3 out fi)
@@ -364,9 +373,23 @@
                  (= (get body 2) arg) (= (kind (get body 3)) "int"))
             (get body 3)))))
 
+; Match exactly (list p1 ... pn), in order and without shadowing.
+(define (rs-tuple-constructor? params f bi)
+  (let ((body (get f bi)))
+    (and (= bi (len f)) (pair? body) (= (get body 1) "list")
+         (= (len body) (len params)) (rs-forwarded-fields? params body 2))))
+
+(define (rs-forwarded-fields? params body i)
+  (if (> i (len params)) #t
+      (let ((p (get params i)))
+        (and (sym? p) (not (= p "list")) (not (= p "nil"))
+             (= p (get body i)) (not (occurs-from? p params (+ i 1)))
+             (rs-forwarded-fields? params body (+ i 1))))))
+
 ; The function info of a define whose parameters are params and body f[bi..].
 (define (fn-info name params f bi)
   (record-of (list "name" name "params" params "form" f "bi" bi
+                   "tuple-constructor" (rs-tuple-constructor? params f bi)
                    "projection" (or (projection-index params f bi) #f)
                    "nslots" (- (len params) 1) "nparams" (- (len params) 1)
                    "bt" (table) "dlv" (table)
