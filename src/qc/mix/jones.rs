@@ -649,6 +649,7 @@ fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
+        "let f=x=>(x+1,x?x+2:x-2);f(3);",
         "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
         "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
         "try{throw 42;}catch(e){e+1;}",
@@ -751,6 +752,35 @@ fn js_eval_scope_scan() {
         let name = boot::datum(&mut vm, br#""eval""#);
         assert_eq!(call(&mut vm, "js-uses-ident?", &[ast, name, Value::TRUE]).unwrap(), expected, "{src}");
     }
+}
+
+/// Only the runtime string enters PerformEval. The enclosing program
+/// specializes once and supplies the activation of each call.
+#[law]
+fn js_eval_runtime_source_preserves_the_callers_cells() {
+    let mut vm = js_vm();
+    let src = "function f(source,x){eval(source);return x;} f('x+=2',3)+':'+f('x*=3',4);";
+    let (v, (), code) = eval_p1(&mut vm, src, |_| ()).unwrap();
+    assert_eq!(val_str(&mut vm, v), "5:12");
+    assert!(code.contains("es-perform-eval"), "{code}");
+    assert!(!code.contains("js-parse") && !code.contains("ji-eval-parse"), "{code}");
+}
+
+#[law]
+fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
+    check_js_projections(&[
+        ("'use strict';let s='';function add(x){s+=x;return s;}function f(){return (add('a'),add('b'),add('c'));}f();", "abc"),
+        ("'use strict';let i=1;let inc=x=>x+1;let f=x=>(i+=x,inc(i));f(3)+':'+i;", "5:4"),
+        ("let i=1;let y=(i++,i*=3,i+1);i+':'+y;", "6:7"),
+    ]);
+}
+
+#[law]
+fn js_switch_and_pattern_walks_follow_syntax() {
+    check_js_projections(&[
+        ("function f(x){let n=0; switch(x){case ++n:n+=3;break;default:n+=5;case ++n:n+=7;}return n;} f(1)+':'+f(2)+':'+f(3);", "4:9:14"),
+        ("function f(xs){let [{a=2,...o},,b,...tail]=xs;return a+o.c+b+tail[0];} f([{c:4},0,6,8]);", "20"),
+    ]);
 }
 
 #[law]
