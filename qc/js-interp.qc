@@ -6,13 +6,14 @@
 ; ji-run-program, the realm being installed by the host (ji-install-caller).
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" ("ji-hoist-bind" 1) "ji-hoist-init" "ji-stmts" "ji-unwrap-label" "ji-hoist-blk-fns" "ji-stmts-ready" ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" ("ji-hoist-bind" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) "ji-stmts" "ji-unwrap-label" "ji-hoist-blk-fns" "ji-stmts-ready" ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 2) "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
     "ji-for" "ji-for-decls" "ji-for-loop" "ji-for-env-names" "ji-for-clone-env" "ji-for-copy-back" "ji-forin" "ji-forof" "ji-switch" ("ji-switch-hoist-cases" 1) "ji-switch-hoist-stmts" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" "ji-switch-body" "ji-switch-find" "ji-switch-run"
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" "ji-call" "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
+    ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
@@ -33,6 +34,7 @@
   ("ji-run-in" S D)
   ("ji-hoist" S S S D S)
   ("ji-hoist-bind" S S S S D S)
+  ("ji-hoist-finish" S S D S)
   ("ji-hoist-init" S S S S D S)
   ("ji-stmts" S S S D D D D S)
   ("ji-stmts-inner" S S S D D D D S)
@@ -120,6 +122,8 @@
   ("ji-enter-lex" S S)
   ("ji-tdz-pat" S S S)
   ("ji-lex-decl" S)
+  ("js-uses-ident?" S S)
+  ("js-uses-ident-list?" S S S)
   ("ji-has-using?" S S)
   ("ji-stmts-has-ret?" S S)
   ("ji-hoist-init-fn" S S S)
@@ -929,20 +933,19 @@
   (let ((v (ji-expr (get (get stmts i) 2) env)))
     (if (= i (len stmts)) v (ji-expressions stmts (+ i 1) env))))
 
-(define (ji-dynamic-import spec-val env)
+; Only the module context crosses the runtime loader boundary. Lexical
+; bindings, including caller-local cells, belong to the referring function.
+(define (ji-dynamic-import spec-val mb)
   (let-values ((ok res) (pcall (fn ()
-                          (let ((spec (es-to-str spec-val))
-                                (mbc (ic-lookup env JI-MOD-BOX)))
-                            (let ((mb (if mbc (cell-get mbc) nil)))
-                              (let ((base-path (if (and (es-tbl? mb) (es-tbl? (rawget mb "rec")))
-                                                   (rawget (rawget mb "rec") "path")
-                                                   (if js-mod-cur-path (js-mod-cur-path) nil)))
-                                    (cache (if (and (es-tbl? mb) (es-tbl? (rawget mb "cache")))
-                                               (rawget mb "cache")
-                                               (rawget ES-R "%mod-cache"))))
-                                (if (not cache) (es-throw-syntax-error "Dynamic import not supported"))
-                                (let ((rec (ji-mod-load-rec spec base-path cache)))
-                                  (rawget rec "ns"))))))))
+    (let ((spec (es-to-str spec-val)))
+      (let ((base-path (if (and (es-tbl? mb) (es-tbl? (rawget mb "rec")))
+                           (rawget (rawget mb "rec") "path")
+                           (if js-mod-cur-path (js-mod-cur-path) nil)))
+            (cache (if (and (es-tbl? mb) (es-tbl? (rawget mb "cache")))
+                       (rawget mb "cache")
+                       (rawget ES-R "%mod-cache"))))
+        (if (not cache) (es-throw-syntax-error "Dynamic import not supported"))
+        (rawget (ji-mod-load-rec spec base-path cache) "ns"))))))
     (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res)))))
 
 (define (ji-run-in script cur-path)
@@ -1118,7 +1121,9 @@
       (let ((tag (get s 1)))
         (cond ((and (= tag "FuncDecl") in-blk (not (= (get s 5) 1)) (not (= (get s 6) 1)))
                (let ((name (get s 2)))
-                 (if (and name (not (ic-has? lex name)) (not (and is-fn (= name "arguments"))))
+                 (if (and name (not (ic-has? lex name))
+                          (not (and is-fn (or (= name "arguments")
+                                              (ic-has? (ic-lookup (get st 1) JI-PARAMS) name)))))
                      (let ((cur-env (get st 1)))
                        (if (ji-is-global-scope cur-env is-fn)
                            (list cur-env (assoc (get st 2) s JI-B33-GLOBAL)
@@ -1253,25 +1258,14 @@
                    (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))))
           (else (ji-hoist-bind stmts (+ i 1) all-stmts (js-hoist-stmt s env is-fn) ret is-fn)))))
 
-; The B.3.3 pass of a script and of a function body are separate functions: a script's env stays
-; static (its lexical names are none but the script's own), a function's reads its parameters.
+; The declaration walk starts with an empty lexical layout. Parameter
+; conflicts matter only at a block function, never while collecting names.
 (define (ji-hoist-finish all-stmts env ret is-fn)
   (if (ic-has? env JI-STRICT)
       (ji-hoist-init all-stmts 1 all-stmts env ret is-fn)
-      (if is-fn
-          (ji-hoist-b33-fn all-stmts env ret)
-          (ji-hoist-b33-script all-stmts env ret))))
-
-(define (ji-hoist-b33-script all-stmts env ret)
-  (let ((st (ji-b33-enter all-stmts (list env (list) nil) nil #f #f)))
-    (ji-b33-apply (get st 3))
-    (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret #f)))
-
-(define (ji-hoist-b33-fn all-stmts env ret)
-  (let ((plx (ic-lookup env JI-PARAMS)))
-    (let ((st (ji-b33-enter all-stmts (list env (list) nil) plx #t #f)))
-      (ji-b33-apply (get st 3))
-      (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret #t))))
+      (let ((st (ji-b33-enter all-stmts (list env (list) nil) nil is-fn #f)))
+        (ji-b33-apply (get st 3))
+        (ji-hoist-init all-stmts 1 all-stmts (list JI-B33 (get st 2) (get st 1)) ret is-fn))))
 
 (define (ji-make-func s env)
   (let ((name (get s 2)))
@@ -2340,7 +2334,7 @@
          (let ((sv (ji-expr (get e 2) env))
                (f (if ES-R (rawget ES-R "%dyn-import") nil)))
            (if f
-               (f sv env)
+               (let ((mbc (ic-lookup env JI-MOD-BOX))) (f sv (if mbc (cell-get mbc) nil)))
                (es-promise-reject (es-make-error "SyntaxError" "Dynamic import not supported")))))
         ((= tag "Yield")
          (let ((raw-v (if (get e 2) (ji-expr (get e 2) env) ES-UNDEF))
@@ -2701,9 +2695,6 @@
                (cond ((= tag "Yield") #t)
                      ((or (= tag "FuncExpr") (= tag "FuncDecl") (= tag "Arrow")) #f)
                      (else (ji-ast-any-list node 1 #t))))
-              ((= want "eval")
-               (cond ((and (= tag "Ident") (= (get node 2) "eval")) #t)
-                     (else (ji-ast-any-list node 1 "eval"))))
               (else
                (cond ((= tag "Ident") (= (get node 2) "arguments"))
                      ((or (= tag "FuncExpr") (= tag "FuncDecl")) #f)
@@ -3113,7 +3104,7 @@
   (let ((layout (ji-param-layout params 1 nil #f))
         (is-strict (ji-fn-strict? body env)) (self-box (table)) (fenv (ji-fn-env body env))
         (saved-g (if ES-R (rawget ES-R "global") nil))
-        (has-eval (and (not (ji-fn-strict? body env)) (ji-ast-any? body "eval"))))
+        (has-eval (and (not (ji-fn-strict? body env)) (js-uses-ident? body "eval"))))
     (let ((f (ji-fn-finish
                (fn (raw-this args)
                  (ji-with-global saved-g (fn ()
