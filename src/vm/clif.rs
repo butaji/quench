@@ -395,6 +395,8 @@ fn host() -> Host {
             c: field(C_HALF * half, half as u8),
             vm_ci: std::mem::offset_of!(Vm, ci) as i32,
             ci_pc: std::mem::offset_of!(Ci, pc) as i32,
+            ci_base: std::mem::offset_of!(Ci, base) as i32,
+            vm_floor: std::mem::offset_of!(Vm, floor) as i32,
         },
         done: Status::Done as i64,
         error: Status::Error as i64,

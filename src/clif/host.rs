@@ -27,9 +27,12 @@ pub struct Layout {
     pub a: Field,
     pub b: Field,
     pub c: Field,
-    /// Byte offsets: `Vm::ci`, then `Ci::pc` (the resume point).
+    /// Byte offsets: `Vm::ci`, `Ci::pc` (the resume point), `Ci::base`, and `Vm::floor` (the native
+    /// stack's floor for composed calls).
     pub vm_ci: i32,
     pub ci_pc: i32,
+    pub ci_base: i32,
+    pub vm_floor: i32,
 }
 
 pub struct Host {

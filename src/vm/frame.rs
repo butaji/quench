@@ -11,7 +11,6 @@
 //! ```
 
 use super::fun::Fun;
-use super::run::{Status, execute};
 use super::{Args, MAX_NESTED, Name, Vm};
 use crate::heap::func::{Func, UpVal};
 use crate::proto::slot;
@@ -19,8 +18,6 @@ use crate::value::{TAG_FUNC, Value};
 
 /// Results wanted: all of them (`Call` c = 0).
 pub const MULTI: i32 = -1;
-/// Results wanted by a call from Rust: all of them, and the dispatch chain ends at the return.
-pub const BOUNDARY: i32 = -2;
 
 #[repr(C)]
 pub struct Ci {
@@ -29,7 +26,7 @@ pub struct Ci {
     pub pc: *const u64,
     /// Where its results go: its callee slot.
     pub ret: *mut Value,
-    /// Results wanted (`MULTI`, `BOUNDARY` or a count).
+    /// Results wanted (`MULTI` or a count).
     pub want: i32,
     /// Variable arguments, below the closure's copy under `base`.
     pub nvar: u32,
@@ -212,6 +209,9 @@ impl Vm {
             return Err(self.error_at("stack overflow (nested calls)"));
         }
         let (ci, free) = (self.ci, self.free);
+        if self.nested == 0 {
+            self.floor = super::stack::floor();
+        }
         self.nested += 1;
         let r = self.call_slot_in(func, &mut nargs);
         self.nested -= 1;
@@ -251,11 +251,10 @@ impl Vm {
             // SAFETY: `mtop` is at or above `func` after a call.
             return Ok(unsafe { self.mtop.offset_from(func) } as usize);
         }
-        self.push_lua(fp, func, *nargs, BOUNDARY)?;
-        match execute(self) {
-            Status::Done => Ok(self.nret),
-            Status::Error => Err(()),
-        }
+        self.push_lua(fp, func, *nargs, MULTI)?;
+        self.run_typed()?;
+        // SAFETY: `mtop` is at or above `func` after a return.
+        Ok(unsafe { self.mtop.offset_from(func) } as usize)
     }
 
     /// The open upvalue of slot `v`, made if there is none.

@@ -266,9 +266,12 @@
 (defprim pick-word val (prim::pick_word word code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
-; Continues in the caller: the frame has ended, and no code reads its registers again.
-(defprim leave end dispatch 3)
+; The running frame has returned: its chain ends, and no code reads its registers again.
+(defprim leave end Status::Done 1)
 (defprim done end Status::Done 1)
+; Runs the chain of the frame just pushed to its return (a call's composition): an error, or a
+; native stack too deep for another, is the caller's error.
+(defprim run frame (Vm::run unit) 6)
 
 ; Tables.
 (defprim globals val (Vm::globals_value vm value) 1
@@ -492,7 +495,7 @@
                 (none))
             (none))
         (none))))
-(defprim invoke frame (Vm::invoke code slot slot usize i64 next) 30)
+(defprim invoke try-act (Vm::invoke code slot slot usize i64 unit) 30)
 ; A tail call of a Lua closure taking no variable arguments, from a frame without open upvalues
 ; or variable arguments, that fits: the callee and its arguments move down over the frame (a
 ; forward copy), the missing parameters are nil, and the record is the callee's: where it starts.
@@ -510,36 +513,34 @@
                        (store (ci-base ci) base)
                        (some (fun-entry fun) base)))))))))
 (defprim tail frame (Vm::tail code slot slot usize opt-next) 40)
-(defprim tfor-call frame (Vm::tfor_call code slot usize usize next) 30)
-; A return to a Lua caller with no upvalue open in the frame and a fixed count wanted: the results
-; copied down, the rest nil-filled, the record popped, where the caller resumes. Otherwise the
-; runtime (ret-frame-rt: closing upvalues, multiple results, a boundary frame).
-(defprim ret-frame opt (prim::ret_frame_fast vm slot pslot usize opt-next) 12
+(defprim tfor-call try-act (Vm::tfor_call code slot usize usize unit) 30)
+; A return with no upvalue open in the frame and a fixed count wanted: the results copied down,
+; the rest nil-filled, the record popped. Otherwise the runtime (ret-frame-rt: closing upvalues,
+; all results wanted).
+(defprim ret-frame test (prim::ret_frame_fast vm slot pslot usize bool) 12
   (fn (vm base src n)
     (let (ci (load (vm-ci vm)))
       (let (want (load32 (ci-want ci)))
         (if (or (not (ult (vm-open-top vm) base)) (not (ult want 2147483648)))
-            (none)
+            0
             (let (dst (load (ci-ret ci)))
-              (let (caller (isub ci (size-of crate::vm::frame::Ci)))
-                (seq (copy dst src n)
-                     (fill (item dst n) (select (ugt want n) (isub want n) 0) crate::value::NIL_BITS)
-                     (store (vm-ci vm) caller)
-                     (some (load (ci-pc caller)) (load (ci-base caller)))))))))))
-(defprim ret-frame-rt opt (Vm::ret_frame slot pslot usize opt-next) 12)
-; A return of at most one value to a Lua caller wanting exactly that many, no upvalue open in the
-; frame: the record popped, where the caller resumes.
-(defprim ret-fast opt (Vm::ret_fast vm slot pslot usize opt-next) 10
+              (seq (copy dst src n)
+                   (fill (item dst n) (select (ugt want n) (isub want n) 0) crate::value::NIL_BITS)
+                   (store (vm-ci vm) (isub ci (size-of crate::vm::frame::Ci)))
+                   1)))))))
+(defprim ret-frame-rt try-act (Vm::ret_frame slot pslot usize unit) 12)
+; A return of at most one value to a caller wanting exactly that many, no upvalue open in the
+; frame: the record popped.
+(defprim ret-fast test (Vm::ret_fast vm slot pslot usize bool) 10
   (fn (vm base src n)
     (let (ci (load (vm-ci vm)))
       (if (or (or (ugt n 1) (not (ult (vm-open-top vm) base)))
               (ne (load32 (ci-want ci)) n))
-          (none)
+          0
           (let (dst (load (ci-ret ci)))
-            (let (caller (isub ci (size-of crate::vm::frame::Ci)))
-              (seq (if (eq n 0) 0 (store dst (load src)))
-                   (store (vm-ci vm) caller)
-                   (some (load (ci-pc caller)) (load (ci-base caller))))))))))
+            (seq (if (eq n 0) 0 (store dst (load src)))
+                 (store (vm-ci vm) (isub ci (size-of crate::vm::frame::Ci)))
+                 1))))))
 
 ; Loops.
 (defprim int? test (Value::is_int value bool) 2 (fn (x) (is-int x)))
