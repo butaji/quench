@@ -24,7 +24,7 @@
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-replay-value" 1) ("ji-gen-replay-values" 1) ("ji-gen-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" ("ji-gen-attach-eager" 3) ("ji-make-gen-fn" 3) "ji-gen-cursor" "ji-gen-step-replay" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
-    ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
+    ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" ("ji-param-eval-env" 3) "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -127,7 +127,7 @@
   ("ji-function-levels" S S S S)
   ("ji-address-body" S S S S)
   ("ji-var-slots" S S S)
-  ("ji-body-copies" S S)
+  ("ji-body-copies" S S S S)
   ("ji-activation-layout" S S S)
   ("ji-needs-arguments?" S S S)
   ("ji-param-eval-env" S S S)
@@ -430,9 +430,7 @@
 (define (ji-bind-layout layout outer mode)
   (if (not layout) outer
       (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer mode)))
-        (let ((c (cell (if (= mode "copy")
-                           (let ((source (ji-lookup-local outer name))) (cell-get source))
-                           (if (= mode "var") ES-UNDEF JI-TDZ)) name #t)))
+        (let ((c (cell (if (= mode "var") ES-UNDEF JI-TDZ) name #t)))
           (if (= mode #t) (list name c env (if (get layout 2) "const" "let")) (list name c env))))))
 
 ; A block function is a lexical declaration even when Annex B also
@@ -2978,10 +2976,14 @@
 
 ; A var in the body gets a fresh copy of a same-named parameter after
 ; initialization. A mere assignment still reaches the parameter itself.
-(define (ji-body-copies names vars)
+; Record source depths in the initialized parameter frame. The implicit
+; arguments binding sits below all formals, including those without copies.
+(define (ji-body-copies names vars depth copy-args)
   (if names
-      (let ((name (get names 1)) (rest (ji-body-copies (get names 3) vars)))
-        (if (ic-has? vars name) (list name #f rest) rest))))
+      (let ((name (get names 1))
+            (rest (ji-body-copies (get names 3) vars (+ depth 1) copy-args)))
+        (if (ic-has? vars name) (list name depth rest) rest))
+      (if copy-args (list "arguments" depth nil))))
 
 ; Keep syntax in the function's layout. Slots 4 to 7 are the body
 ; copies, body and parameter eval flags, and the strict directive.
@@ -2995,10 +2997,13 @@
         (names (get layout 1))
         (split (and (get layout 2) (ji-param-exprs-from? params 1)))
         (body-eval (js-uses-ident? body "eval" #t))
-        (bindings (if (and own-args (not (ic-has? names "arguments")))
+        (implicit-args (and own-args (not (ic-has? names "arguments"))))
+        (bindings (if implicit-args
                       (list "arguments" #f names) names))
         (plan (ji-hoist-plan body 1 nil #t))
-        (copies (if split (ji-body-copies bindings plan)))
+        ; Class constructors are strict and cannot declare var arguments.
+        (copies (if split (ji-body-copies names plan 0
+                            (and implicit-args (= role "function") (ic-has? plan "arguments")))))
         (slots (ji-var-slots (ji-var-order plan nil) bindings nil)))
     (let ((param-eval (or (and (not split) body-eval) (js-uses-ident? params "eval" #t))))
       (list names (get layout 2) (get layout 3) copies
@@ -3028,11 +3033,18 @@
 (define (ji-needs-arguments? params body has-eval)
   (or has-eval (js-uses-ident? params "arguments" #f) (js-uses-ident? body "arguments" #f)))
 
+; Read from the original frame even when direct eval adds a link
+; between the parameters and the fresh body bindings.
 (define (ji-param-eval-env has-eval env copies)
-  (let ((outer (if (and has-eval (not (ic-has? env JI-STRICT)))
-                   (let ((evb (es-obj-new))) (list JI-EVARS evb env))
-                   env)))
-    (ji-bind-layout copies outer "copy")))
+  (if copies
+      (let ((outer (ji-param-eval-env has-eval env (get copies 3)))
+            (name (get copies 1))
+            (source (get (ji-frame-at (get copies 2) env) 2))
+            (c (cell (cell-get source) name #t)))
+        (list name c outer))
+      (if (and has-eval (not (ic-has? env JI-STRICT)))
+          (let ((evb (es-obj-new))) (list JI-EVARS evb env))
+          env)))
 
 (define (ji-make-args args layout is-strict self-box)
   (es-arguments-object args

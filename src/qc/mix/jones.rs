@@ -622,6 +622,13 @@ fn js_block_declarations_share_eval_scope() {
 #[law]
 fn js_parameter_addresses_preserve_scope_and_aliases() {
     check_js_projections(&[
+        // Body vars copy initialized values while default closures retain the formals.
+        ("function f({x},y=3,g=()=>x+y){var x,y;x++;y++;return x+y+':'+g();}f({x:2});", "7:5"),
+        ("function f(x=4,g=()=>x){var x;eval('x=7');return x+':'+g();}f();", "7:4"),
+        ("function f(x=1,g=()=>arguments){var arguments,x;return (arguments===g())+':'+x;}f();", "true:1"),
+        ("function f(arguments=5,g=()=>arguments){var arguments;arguments++;return arguments+g();}f();", "11"),
+        ("function* f(x=3,g=()=>x){var x;yield ++x+g();}f().next().value;", "7"),
+        ("class C{constructor(x=4,g=()=>x){var x;this.v=++x+g();}}new C().v;", "9"),
         ("'use strict';function f(){let o=Object.freeze({});o.x=2;}let n;try{f()}catch(e){n=e.name};n;", "TypeError"),
         ("function f(){let o=Object.freeze({});o.x=2;return o.x;};String(f());", "undefined"),
         ("'use strict';function* g(){yield (()=>{missing=1;})();}let a;try{g().next()}catch(e){a=e.name};a;", "ReferenceError"),
@@ -818,9 +825,14 @@ fn js_reset_vm_behaves_like_a_fresh_one() {
 #[law]
 fn js_parameter_reads_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
-    let (_, (), code) = eval_p1(&mut js_vm(), "let add=(x,y)=>x+y;add(3,4);", |_| ()).unwrap();
-    let dispatch = residual_dispatch(&names, "js", &code).unwrap();
-    assert_eq!(dispatch.dispatch(), 0, "{code}");
+    for source in [
+        "let add=(x,y)=>x+y;add(3,4);",
+        "let f=(x=1,y=2)=>{var x;return x+y;};f();",
+    ] {
+        let (_, (), code) = eval_p1(&mut js_vm(), source, |_| ()).unwrap();
+        let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+        assert_eq!(dispatch.dispatch(), 0, "{source}: {code}");
+    }
 }
 
 #[law]
