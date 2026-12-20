@@ -10,7 +10,7 @@
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 1) ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
-    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-clone-env" 1) ("ji-for-copy-back" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" "ji-switch-body" "ji-switch-find" "ji-switch-run"
+    "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-clone-env" 1) ("ji-for-copy-back" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" ("ji-switch-body" 2) ("ji-switch-find" 2) ("ji-switch-run" 1)
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-args" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
     ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
@@ -18,7 +18,7 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) ("ji-private-levels" 1) ("ji-address-members" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) ("ji-init-pat" 1) "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" ("ji-catch-env" 1)
+    "ji-try" ("ji-call-params" 2) ("ji-init-params" 1) ("ji-pattern-layout" 1) ("ji-simple-params" 1) ("ji-simple-layout" 1) ("ji-init-pat" 1) ("ji-init-obj-pat" 1) ("ji-init-arr-iter" 1) "ji-loop-var-env" "ji-init-loop-var" ("ji-catch-env" 1)
     "ji-assign-target" ("ji-destructure" 1) ("ji-assign-arr-iter" 1) ("ji-assign-obj-pat" 1) "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
@@ -2972,37 +2972,11 @@
                       body)))
                 (get (js-parse (if is-strict (.. "\"use strict\";\n" v) v) #f) 2)))))))
 
+; The current activation supplies strictness and captured bindings.
+; Runtime input is a different program from the script being specialized.
 (define (ji-direct-eval a env)
-  (if (= (es-arg-len a) 0) ES-UNDEF
-      (let ((v (es-arg a 0)))
-        (if (not (es-str? v)) v
-            (let ((is-strict (ic-has? env JI-STRICT)))
-              (let ((stmts (ji-eval-parse v is-strict env)))
-                (if (ji-has-using? stmts 1) (es-throw-syntax-error "'using' declaration is not allowed at top level of eval"))
-                (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1)))
-                      (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (in-param (ji-lookup-local env JI-IN-PARAM)))
-                  (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
-                      (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
-                  (if (and (not eval-strict) (or (and plc (ic-has? plc "arguments")) (and in-param (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
-                      (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
-                  (let ((pvars (js-hoist-stmts stmts 1 nil #t)))
-                    (if (and (not eval-strict) plc in-param) (ji-check-eval-param-conflict pvars plc))
-                    (if (not eval-strict) (ji-check-eval-lex-conflict pvars env))
-                    ; Eval parses a fresh source. Its offsets cannot name outer Annex B targets.
-                    (let ((eenv (list JI-B33 nil (if (and eval-strict (not is-strict)) (list JI-STRICT #t env) env))))
-                      (let ((evb (if eval-strict nil (ji-evars-object eenv)))
-                            (global (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))))
-                        (if evb (ji-evars-set-all pvars evb))
-                        (if global (ji-eval-check-global-ext pvars stmts 1))
-                        (with-return (fn (ret)
-                          (ji-last-reset)
-                          (cond (eval-strict
-                                 (let ((senv (ji-hoist-lex stmts 1 (ji-eval-strict-bind-fns stmts 1 (ji-eval-strict-vars pvars (list JI-PARAMS nil eenv))))))
-                                   (ji-eval-strict-init-fns stmts 1 senv)
-                                   (ji-stmts stmts 1 senv ret nil nil ES-UNDEF "eval")))
-                                (evb (ji-hoist stmts 1 (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
-                                (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret
-                                               (if global "global-eval" "eval"))))))))))))))))
+  (let ((v (es-arg a 0)))
+    (if (es-str? v) (es-perform-eval v (ic-has? env JI-STRICT) env) v)))
 
 (define (ji-super-this sr this-val super-cls)
   (if (not (es-object-or-fn? sr)) this-val

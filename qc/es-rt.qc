@@ -3414,6 +3414,37 @@
                  (es-ident-name? s (+ i 1) n)
                  #f))))))
 
+; PerformEval for string input. Like the Function constructor, this
+; parses runtime source and executes it in the realm that owns eval.
+; Direct calls supply the caller's environment, indirect calls a global one.
+(define (es-perform-eval v is-strict env)
+  (let ((stmts (ji-eval-parse v is-strict env)))
+    (if (ji-has-using? stmts 1) (es-throw-syntax-error "'using' declaration is not allowed at top level of eval"))
+    (let ((eval-strict (or is-strict (ji-has-use-strict? stmts 1)))
+          (inf (ic-lookup env JI-IN-FIELD)) (plc (ic-lookup env JI-PARAMS)) (in-param (ji-lookup-local env JI-IN-PARAM)))
+      (if (and inf (cell-get inf) (ji-ast-any? stmts #f))
+          (es-throw-syntax-error "'arguments' is not allowed in class field initializer"))
+      (if (and (not eval-strict) (or (and plc (ic-has? plc "arguments")) (and in-param (ic-has? env "arguments"))) (ji-eval-has-var-args? stmts 1))
+          (es-throw-syntax-error "Identifier 'arguments' has already been declared"))
+      (let ((pvars (js-hoist-stmts stmts 1 nil #t)))
+        (if (and (not eval-strict) plc in-param) (ji-check-eval-param-conflict pvars plc))
+        (if (not eval-strict) (ji-check-eval-lex-conflict pvars env))
+        ; Eval parses a fresh source. Its offsets cannot name outer Annex B targets.
+        (let ((eenv (list JI-B33 nil (if (and eval-strict (not is-strict)) (list JI-STRICT #t env) env))))
+          (let ((evb (if eval-strict nil (ji-evars-object eenv)))
+                (global (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))))
+            (if evb (ji-evars-set-all pvars evb))
+            (if global (ji-eval-check-global-ext pvars stmts 1))
+            (with-return (fn (ret)
+              (ji-last-reset)
+              (cond (eval-strict
+                     (let ((senv (ji-hoist-lex stmts 1 (ji-eval-strict-bind-fns stmts 1 (ji-eval-strict-vars pvars (list JI-PARAMS nil eenv))))))
+                       (ji-eval-strict-init-fns stmts 1 senv)
+                       (ji-stmts stmts 1 senv ret nil nil ES-UNDEF "eval")))
+                    (evb (ji-hoist stmts 1 (ji-hoist-lex stmts 1 (list "%js-evars-mode" #t eenv)) ret "eval"))
+                    (else (ji-hoist stmts 1 (ji-hoist-lex stmts 1 eenv) ret
+                                   (if global "global-eval" "eval"))))))))))))
+
 (define (es-make-fn-ctor prefix)
   (fn (this args)
     (let ((n (es-arg-len args)))
