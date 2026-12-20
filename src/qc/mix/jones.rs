@@ -686,6 +686,29 @@ fn js_runtime_property_keys() {
 }
 
 #[law]
+fn js_arguments_callee_follows_parameter_layout() {
+    check_js_projections(&[
+        ("function f(a=1){try{arguments.callee;}catch(e){return e instanceof TypeError;}return false;} f();", "true"),
+        ("function f(...a){return Object.getOwnPropertyDescriptor(arguments,'callee').get===Object.getOwnPropertyDescriptor(Function.prototype,'caller').get;} f();", "true"),
+        ("function* f(a){yield arguments.callee===f;} f().next().value;", "true"),
+        ("let x;async function f(){x=arguments.callee===f;} f(); x;", "true"),
+        ("let r=false;try{(()=>{}).caller;}catch(e){r=e instanceof TypeError;} r;", "true"),
+        ("'use strict';let r=false;try{(async()=>{}).caller;}catch(e){r=e instanceof TypeError;} r;", "true"),
+        (r#"let r=$262.createRealm();let p=Object.getOwnPropertyDescriptor(Function.prototype,'caller').get;p!==r.evalScript("Object.getOwnPropertyDescriptor(Function.prototype,'caller').get");"#, "true"),
+    ]);
+}
+
+#[law]
+fn js_annex_b_targets_belong_to_their_parse() {
+    check_js_projections(&[
+        // The two block functions start at identical source offsets.
+        (r#"               {function g(){return 1;}} eval("'use strict';  {function g(){return 2;}}");g();"#, "1"),
+        ("function g(){switch(1){case 1:{function f(){}}break;case 2:let f;}return typeof f;} g();", "undefined"),
+        ("function g(){switch(1){case 1:{function f(){}}break;case 2:function f(){}}return typeof f;} g();", "function"),
+    ]);
+}
+
+#[law]
 fn js_caller_tracks_innermost_activation() {
     check_js_projections(&[
         ("function f(n){if(!n)return f.caller===f;let ok=f(0);return ok&&f.caller===g;} function g(){return f(1);} g()&&f.caller===null;", "true"),

@@ -1584,6 +1584,27 @@
 
 ; ---- functions, new, instanceof ----
 
+; Only mapped arguments expose their function through callee.
+(define (es-copy-args-elems o args i n)
+  (if (< i n)
+      (do (js-tick)
+          (es-def-data-desc o (es-to-str i) (es-arg args i) #t #t #t)
+          (es-copy-args-elems o args (+ i 1) n))))
+
+(define (es-arguments-object args callee)
+  (let ((n (es-arg-len args))
+        (o (es-obj-new)))
+    (es-copy-args-elems o args 0 n)
+    (es-def-data-desc o "length" n #t #f #t)
+    (es-def-data-desc o (es-well-known-sym "iterator")
+      (es-obj-get (rawget ES-R "Array.prototype") (es-well-known-sym "iterator")) #t #f #t)
+    (es-def-data-desc o (es-well-known-sym "toStringTag") "Arguments" #t #f #t)
+    (if callee
+        (es-def-non-enum o "callee" callee)
+        (let ((tte (rawget ES-R "%ThrowTypeError%")))
+          (es-def-desc o "callee" tte tte #f #f)))
+    o))
+
 (define (es-def-fn-meta f name length)
   (es-def-data-desc f "length" (if (es-num? length) length 0) #f #f #t)
   (es-def-data-desc f "name" (if (es-str? name) name "") #f #f #t)
@@ -2373,15 +2394,15 @@
               (rawset bf ES-PROTO-KEY (es-get-proto this))
               (rawset bf ES-IS-CTOR (not (and (es-tbl? this) (rawequal (rawget this ES-IS-CTOR) #f))))
               bf)))) 1)
-    (let ((throw-poison (let ((existing (rawget ES-R "%ThrowTypeError%")))
-                          (if (not (es-nil? existing)) existing
-                              (let ((nf (es-fn-wrap-native
-                                          (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions")) "" 0)))
-                                (es-define-prop nf "length" (record "value" 0 "writable" #f "enumerable" #f "configurable" #f))
-                                (es-define-prop nf "name" (record "value" "" "writable" #f "enumerable" #f "configurable" #f))
-                                (rawset nf ES-EXT-KEY #f)
-                                (rawset ES-R "%ThrowTypeError%" nf)
-                                nf)))))
+    ; Each realm owns one %ThrowTypeError% shared by Function.prototype
+    ; and unmapped arguments. A reset replaces the function and its realm.
+    (let ((throw-poison (es-fn-wrap-native
+                          (fn (t a) (es-throw-type-error "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"))
+                          "" 0)))
+      (es-define-prop throw-poison "length" (record "value" 0 "writable" #f "enumerable" #f "configurable" #f))
+      (es-define-prop throw-poison "name" (record "value" "" "writable" #f "enumerable" #f "configurable" #f))
+      (rawset throw-poison ES-EXT-KEY #f)
+      (rawset ES-R "%ThrowTypeError%" throw-poison)
       (es-define-prop fn-proto "caller" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t))
       (es-define-prop fn-proto "arguments" (record "get" throw-poison "set" throw-poison "enumerable" #f "configurable" #t)))
     (es-def-method fn-proto "toString"
