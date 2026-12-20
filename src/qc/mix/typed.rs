@@ -9,6 +9,7 @@ use std::collections::HashSet;
 #[derive(Debug, Default)]
 pub(crate) struct Residues {
     pub total: usize,
+    pub first: String,
     pub by_op: std::collections::BTreeMap<String, usize>,
 }
 
@@ -115,6 +116,9 @@ impl Scope {
             known &= self.walk(b, x);
         }
         if known && GENERIC_OPS.contains(&head) && let Some(out) = &mut self.out {
+            if out.total == 0 {
+                b.write(e, 0, &mut out.first);
+            }
             out.total += 1;
             *out.by_op.entry(head.to_string()).or_default() += 1;
         }

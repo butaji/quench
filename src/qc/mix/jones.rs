@@ -405,7 +405,7 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
             // Equal residual text makes this a check of both projections.
             let typed = residues(&p2);
             if typed.total != 0 {
-                gaps.push(("typed", format!("typed residues on {src}: {:?}", typed.by_op)));
+                gaps.push(("typed", format!("typed residues on {src}: {:?}, first expression {}", typed.by_op, typed.first)));
             }
             let proto = match boot::residual(vm, residual, "test.js") {
                 Ok(proto) => proto,

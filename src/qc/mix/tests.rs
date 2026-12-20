@@ -259,6 +259,22 @@ fn cell_transfer_keeps_unrelated_fields_static() {
 }
 
 #[law]
+fn literal_results_keep_initializer_effects_and_later_assignments() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = r#"
+        (define (choose key x)
+          (if (= key "m") x 0))
+        (define (run x)
+          (let ((v (do (global-set! "effect" x) 7)))
+            (set! v (+ x 1))
+            (choose (let ((ignored (global-set! "effect" (+ (global-get "effect") 1)))) "m")
+                    (+ v (global-get "effect")))))"#;
+    let (text, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "8", "{text}");
+    assert!(!text.contains("(= ") && !text.contains("(if "), "{text}");
+}
+
+#[law]
 fn unfolded_arguments_snapshot_mutable_values_before_later_writes() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for src in [
@@ -267,6 +283,7 @@ fn unfolded_arguments_snapshot_mutable_values_before_later_writes() {
              (global-set! "arg-state" x)
              (first (global-get "arg-state") (global-set! "arg-state" 42)))"#,
         "(define (first a b) a) (define (run x) (first x (set! x 42)))",
+        r#"(define (run x) (let ((v (do (global-set! "arg-state" x) x))) (set! x 42) v))"#,
         "(define (capture a) (fn () a)) (define (run x) (let ((f (capture x))) (set! x 42) (f)))",
     ] {
         let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
