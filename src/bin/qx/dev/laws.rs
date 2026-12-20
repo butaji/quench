@@ -15,7 +15,6 @@ use ql::proto::Proto;
 use ql::qc::algebra::sources;
 use ql::qc::mix::{BLOCK, MIX, PRELUDE};
 
-use super::opcost::OpCosts;
 use super::session::{Session, root};
 
 /// A Rust law: its name and function.
@@ -188,7 +187,7 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
 /// Runs the laws that depend on any of `blocks` through the op dependency graph: a law is
 /// affected when its program executes an op that is, or is built on, one of them.
 pub fn run_affected(blocks: &[BlockId]) -> Result<(), String> {
-    let affected = OpCosts::load()?.affected_ops(blocks);
+    let affected = ql::qc::algebra::Algebras::load()?.affected_ops(blocks)?;
     let mut s = Session::with_disk_lua()?;
     let mut selected = Vec::new();
     for (name, law) in all() {
