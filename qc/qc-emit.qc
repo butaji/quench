@@ -100,13 +100,12 @@
 (define (qe-const v) (const (qe-p) v))
 (define (qe-jump) (qe-emit (op-code "Jmp") 0 0 0 0))
 (define (qe-patch-to pc target) (patch-d (qe-p) pc (- target (+ pc 1))))
-(define (qe-land js) (qe-patch-all js (qe-pc)))
-(define (qe-land-one pc) (qe-patch-to pc (qe-pc)))
-(define (qe-patch-all js target)
-  (let ((i 1))
+(define (qe-land js)
+  (let ((target (qe-pc)) (i 1))
     (while (<= i (len js))
       (qe-patch-to (get js i) target)
       (set! i (+ i 1)))))
+(define (qe-land-one pc) (qe-patch-to pc (qe-pc)))
 (define (qe-push js pc) (put! js (+ (len js) 1) pc) js)
 
 ; ---- forms: the node of a form, its head and arguments ----
@@ -808,16 +807,17 @@
       (qe-land-one done))))
 
 (define (qe-if x dst)
-  (qe-arity "if" (qe-argc x) 2 3)
-  (let ((has-other (or (= (qe-argc x) 3) (not (= dst QE-EFFECT))))
-        (no (qe-test (qe-arg x 1) #f (code))))
-    (qe-expr (qe-arg x 2) dst)
-    (if has-other
-        (let ((done (if (= dst QE-TAIL) #f (qe-jump))))
-          (qe-land no)
-          (qe-expr (if (= (qe-argc x) 3) (qe-arg x 3) QE-NIL) dst)
-          (if done (qe-land-one done)))
-        (qe-land no))))
+  (let ((n (qe-argc x)))
+    (qe-arity "if" n 2 3)
+    (let ((has-other (or (= n 3) (not (= dst QE-EFFECT))))
+          (no (qe-test (qe-arg x 1) #f (code))))
+      (qe-expr (qe-arg x 2) dst)
+      (if has-other
+          (let ((done (if (= dst QE-TAIL) #f (qe-jump))))
+            (qe-land no)
+            (qe-expr (if (= n 3) (qe-arg x 3) QE-NIL) dst)
+            (if done (qe-land-one done)))
+          (qe-land no)))))
 
 ; `and` (all) or `or` for a value: each operand into the destination until one decides.
 (define (qe-logic all x dst)

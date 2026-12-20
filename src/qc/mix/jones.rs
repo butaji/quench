@@ -513,6 +513,7 @@ const JS2_DYN: &[(&str, &str)] = &[
     (r#"function f() { eval('"use strict"; var w = 7; w'); return typeof w; } f();"#, "undefined"),
     (r#"eval('var q = 2; q * 10');"#, "20"),
     (r#"function f() { let c = 1; eval('c = 9'); return c; } f();"#, "9"),
+    (r#"let x = 1; function mutate() { eval('x = 8'); } mutate(); x;"#, "8"),
     (r#"new Function('a', 'b', 'return a + b')(2, 3);"#, "5"),
     (r#"Function('return 7')();"#, "7"),
     (r#"var tv = 'outer'; function f() { eval('var tv = "inner"'); return tv; } f() + tv;"#, "innerouter"),
@@ -643,6 +644,11 @@ const JS2_FEATURES: &[(&str, &str)] = &[
     (r#"function F() { this.t = new.target === F; } function G() { return new.target === undefined; } new F().t + ':' + G();"#, "true:true"),
     (r#"function sum(a, b, c) { return a + b + c; } const xs = [1, 2]; sum(...xs, 3) + Math.max(...[1, 5, 2]);"#, "11"),
     (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
+    (r#"let x = 1; function change() { x = 9; } change(); x;"#, "9"),
+    (r#"let x = 1; { let x = 2; } x;"#, "1"),
+    (r#"let x = 6; function read() { return x; } read();"#, "6"),
+    (r#"let result = 'miss'; function read() { return x; } try { read(); } catch (e) { result = 'tdz'; } let x = 6; result;"#, "tdz"),
+    (r#"const x = 1; let result = 'miss'; try { x = 2; } catch (e) { result = 'const'; } result;"#, "const"),
 ];
 
 /// Checks one staged-interpreter corpus against the old interpreter, direct staged evaluation, P1
