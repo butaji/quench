@@ -22,7 +22,7 @@
     "ji-unary"
     "ic-ev" ("ic-body" 1) "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
-    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-replay-value" 1) ("ji-gen-replay-values" 1) ("ji-gen-stmt" 1) ("ji-gen-return-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-del"
+    ("ji-gen-iteration" 2) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-replay-value" 1) ("ji-gen-replay-values" 1) ("ji-gen-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" ("ji-gen-attach-eager" 3) ("ji-make-gen-fn" 3) "ji-gen-step-replay" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
     ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -85,7 +85,15 @@
   ("ji-new" S S S)
   ("ji-args" S S D S)
   ("ji-make-func" S S S)
-  ("ji-make-gen-fn" S S S S S)
+  ("ji-make-gen-fn" S S S S S S)
+  ("ji-gen-scan" S S S)
+  ("ji-gen-yield-info" S)
+  ("ji-gen-replay-node" S S)
+  ("ji-gen-replay-value" S)
+  ("ji-gen-replay-values" S S S)
+  ("ji-gen-replay-declaration" S)
+  ("ji-ast-any?" S S)
+  ("ji-ast-any-list" S S S)
   ("ji-make-arrow" S S S S S S)
   ("ji-class" S S)
   ("ji-class-members" D D S S S D D D D)
@@ -2026,12 +2034,14 @@
   (ji-try-fin has-finally finish (and (not ok) (ji-is-control-unwind? res)))
   (if ok res (fail res)))
 
+(define (ji-protected-env env) (list JI-TCO-OK "n" env))
+
 (define (ji-try s env ret brk cont)
   (let ((body (get s 2)) (catch-body (get s 4)) (finally-body (get s 5))
         (has-finally (not (= finally-body nil)))
         ; Block tail calls only while this try still has work to do.
         ; The finalizer and a catch without a finalizer inherit the caller.
-        (protected (list JI-TCO-OK "n" env)))
+        (protected (ji-protected-env env)))
     (let ((finish (if has-finally
                       (fn () (ji-last-reset) (ji-stmts finally-body 1 env ret brk cont ES-UNDEF #f))
                       nil)))
@@ -2376,15 +2386,13 @@
 
 (define (ji-expr-3 tag e env)
   (cond ((= tag "GenSaved")
-         (let ((operand (get e 2)))
-           (if (ji-ast-any? operand #t) (ji-expr operand env)
-               (let ((c (ic-lookup env JI-YREP)) (rep (cell-get c))
-                     (i (rawget rep "i")) (vals (rawget rep "vals")))
-                 (rawset rep "i" (+ i 1))
-                 (if (< i (es-arr-len vals)) (es-arg vals i)
-                     (let ((v (ji-expr operand env)))
-                       (es-arr-push vals v)
-                       v))))))
+         (let ((c (ic-lookup env JI-YREP)) (rep (cell-get c))
+               (i (rawget rep "i")) (vals (rawget rep "vals")))
+           (rawset rep "i" (+ i 1))
+           (if (< i (es-arr-len vals)) (es-arg vals i)
+               (let ((v (ji-expr (get e 2) env)))
+                 (es-arr-push vals v)
+                 v))))
         ((= tag "Chain")
          (let ((v (ji-chain (get e 2) env "value"))) (if (= v nil) ES-UNDEF v)))
         ((= tag "Await") (ji-await-val (ji-expr (get e 2) env)))
@@ -2681,12 +2689,14 @@
         (if (= (rawget evb k) nil) (rawset evb k ES-UNDEF))
         (do (js-tick) (ji-evars-set-all (get vars 3) evb)))))
 
+; A finite syntax walk is part of specialization. Charge the execution
+; budget at the statement boundary, outside this static predicate.
 (define (ji-ast-any-list node i want-yield)
   (if (> i (len node))
       #f
       (if (ji-ast-any? (get node i) want-yield)
           #t
-          (do (js-tick) (ji-ast-any-list node (+ i 1) want-yield)))))
+          (ji-ast-any-list node (+ i 1) want-yield))))
 
 (define (ji-ast-any? node want)
   (if (not (= (kind node) "table"))
@@ -3144,6 +3154,7 @@
                (list tag (ji-address-exprs a 1 levels (list))))
               ((or (= tag "Spread") (= tag "SpreadProp"))
                (list tag (ji-address-expr a levels)))
+              ((= tag "Yield") (list tag (ji-address-expr a levels) (get e 3)))
               ((= tag "Prop")
                (list tag (if (= (get e 4) 1) (ji-address-expr a levels) a)
                      (ji-address-expr (get e 3) levels) (get e 4) (get e 5)))
@@ -3276,8 +3287,11 @@
                  (let ((loop (list tag init (ji-address-expr (get s 3) inner) (ji-address-expr (get s 4) inner) body)))
                    (if layout (assoc loop "layout" layout) loop))))))))
 
+; Replay metadata is added only while resuming an expression. It has
+; no lexical address, including when a nested function captures it.
 (define (ji-frame-at depth env)
-  (if (= depth 0) env (ji-frame-at (- depth 1) (get env 3))))
+  (let ((frame (if (= (get env 1) JI-YREP) (get env 3) env)))
+    (if (= depth 0) frame (ji-frame-at (- depth 1) (get frame 3)))))
 
 (define (ji-ident-ref e env write)
   (let ((depth (get e "depth")) (name (get e 2)))
@@ -3299,15 +3313,17 @@
   (let-values ((ok res) (pcall run))
     (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res)))))
 
-; Plan ordinary and async calls together. Only an ordinary function has
-; a new.target slot, a synchronous caller frame and a tail-call target.
+; All function kinds share the same local layout and address pass.
+; Generators have a distinct outer prefix, so retain dynamic lookup
+; beyond their own activation.
 (define (ji-make-func node env outer)
   (let ((name (get node 2)) (params (get node 3)) (body (get node 4))
-        (async (= (get node 6) 1)))
-    (if (= (get node 5) 1) (ji-make-gen-fn name params body env async)
-        (let ((layout (ji-activation-layout params body "function"))
-              (code (ji-address-body body #f layout (ji-function-levels layout outer async)))
-              (is-strict (or (and outer (get outer 4)) (ji-fn-strict? layout env)))
+        (generator (= (get node 5) 1)) (async (= (get node 6) 1))
+        (layout (ji-activation-layout params body "function"))
+        (levels (if (not generator) (ji-function-levels layout outer async)))
+        (code (ji-address-body body #f layout levels)))
+    (if generator (ji-make-gen-fn name params code env async layout)
+        (let ((is-strict (or (and outer (get outer 4)) (ji-fn-strict? layout env)))
               (fenv (ji-fn-env layout env))
               (self-box (if (or (not async) (get layout 9)) (table)))
               (saved-g (if (and (not async) ES-R) (rawget ES-R "global"))))
@@ -3397,9 +3413,12 @@
             (decls (if (= (get node 1) "VarDecl") (get node 3)))
             (split (and decls (> (len decls) 1)))
             (more (and split (< j (len decls))))
-            (s (if split (list "VarDecl" (get node 2) (list (get decls j))) node)))
+            (s (if split (list "VarDecl" (get node 2) (list (get decls j))) node))
+            (yi (ji-gen-yield-info s))
+            (replay (ji-gen-replay-node s yi)))
+        (js-tick)
         (rawset steps pc
-          (fn (st body is-async cur owner) (ji-gen-stmt s pc st body is-async cur owner env layout)))
+          (fn (st body is-async cur owner) (ji-gen-stmt s pc st body is-async cur owner env layout yi replay)))
         (ji-gen-plan-from stmts (if more i (+ i 1)) (if more (+ j 1) 1)
                           env layout steps (+ pc 1)))))
 
@@ -3421,16 +3440,17 @@
 ; Both kinds of resume frame keep the parent steps and a catch binder. No catch
 ; pattern is recovered from a mutable frame when an exception arrives.
 (define (ji-gen-try-frame owner s steps pc env)
-  (let ((tf (table)) (fin (get s 5)))
+  (let ((tf (table)) (fin (get s 5)) (protected (ji-protected-env env)))
     (rawset tf "prev" (rawget owner "tstack"))
     (rawset tf "bstmts" steps)
     (rawset tf "bpc" (+ pc 1))
     (rawset tf "phase" "try")
     (if (get s 4)
         (rawset tf "cb"
-          (fn (err) (ji-gen-plan (get s 4) (ji-catch-env s env err)))))
+          (fn (err) (ji-gen-plan (get s 4) (ji-catch-env s (if fin protected env) err)))))
     (if fin (rawset tf "fb" (ji-gen-plan fin env)))
-    (rawset owner "tstack" tf)))
+    (rawset owner "tstack" tf)
+    (rawset owner "body" (ji-gen-plan (get s 2) protected))))
 
 (define (ji-gen-step-del st body is-async ga)
   (let ((rec (rawget st "del")))
@@ -3456,13 +3476,20 @@
 (define (ji-gen-replay-value e)
   (if e
       (let ((tag (get e 1)) (a (get e 2)))
-        (cond ((= tag "PrivStr") e)
+        (cond ((or (= tag "PrivStr") (= tag "Hole")) e)
+              ; Materialize the spread before suspension. The source may
+              ; mutate and an iterator must not be consumed a second time.
+              ((= tag "Spread")
+               (if (ji-ast-any? a #t)
+                   (list tag (ji-gen-replay-value a))
+                   (list tag (list "GenSaved" (list "Array" (list e))))))
               ((= tag "Yield") (list tag (ji-gen-replay-value a) (get e 3)))
               ((or (= tag "Binary") (= tag "Logical"))
                (list tag a (ji-gen-replay-value (get e 3)) (ji-gen-replay-value (get e 4))))
               ((= tag "Cond")
                (list tag (ji-gen-replay-value a) (ji-gen-replay-value (get e 3)) (ji-gen-replay-value (get e 4))))
-              ((= tag "Seq") (list tag (ji-gen-replay-values a 1 (list))))
+              ((or (= tag "Seq") (= tag "Array")) (list tag (ji-gen-replay-values a 1 (list))))
+              ((ji-ast-any? e #t) e)
               (else (list "GenSaved" e))))))
 
 (define (ji-gen-replay-values exprs i out)
@@ -3476,6 +3503,19 @@
             (list "VarDecl" (get s 2) (list (list "Declarator" (get d 2) (ji-gen-replay-value init))))
             s))
       s))
+
+; Only syntax determines whether a step needs replay. Prepare its
+; operands once, alongside the program counter and the direct yield plan.
+(define (ji-gen-replay-node s yi)
+  (let ((tag (get s 1)) (value (get s 2)))
+    (cond (yi
+           (let ((ye (get yi 1)))
+             (if (and (not (= (get ye 3) 1)) (ji-ast-any? (get ye 2) #t))
+                 (ji-gen-replay-value ye))))
+          ((or (= tag "ExprStmt") (= tag "Return"))
+           (if (and value (ji-ast-any? value #t)) (ji-gen-replay-value value)))
+          ((and (ji-runtime-declaration? tag) (ji-ast-any? s #t))
+           (ji-gen-replay-declaration s)))))
 
 ; A replay cursor belongs to one resume. Its completed values belong to
 ; this suspension and survive until completion or abrupt unwinding.
@@ -3491,8 +3531,8 @@
       (rawset rep "k" yk)
       (let ((yrc (cell rep JI-YREP #t)) (yenv (list JI-YREP yrc env)))
         (if (ji-runtime-declaration? (get node 1))
-            (ji-init-declaration (ji-gen-replay-declaration node) yenv #f (list JI-YREP #f layout))
-            (let ((value (ji-expr (ji-gen-replay-value node) yenv)))
+            (ji-init-declaration node yenv #f (list JI-YREP #f layout))
+            (let ((value (ji-expr node yenv)))
               (if is-ret (rawset rep "rv" value) (if setter (setter value))))))))
     (if (rawget rep "y")
         (do (rawset (or (rawget st "forof") st) "pc" pc)
@@ -3620,44 +3660,33 @@
               ((= op "throw") (fail value))
               (else (ji-gen-finish st #f nil) (ji-gen-wrap-res is-async value #t)))))))
 
-(define (ji-gen-return-stmt s pc st body is-async env)
-  (let ((re (get s 2)))
-    (if (and re (ji-ast-any? re #t))
-        (ji-gen-step-replay st body is-async re nil env pc #t nil)
-        (ji-gen-return st body is-async (if re (ji-expr re env) ES-UNDEF)))))
-
-(define (ji-gen-stmt s pc st body is-async cur owner env layout)
+(define (ji-gen-stmt s pc st body is-async cur owner env layout yi replay)
   (let ((tag (get s 1)))
     (js-tick)
     (rawset owner "pc" (+ pc 1))
     (cond ((= tag "Try")
            (ji-gen-try-frame owner s cur pc env)
-           (rawset owner "body" (ji-gen-plan (get s 2) env))
            (rawset owner "pc" 1)
            (ji-gen-resume st body is-async))
-          ((ji-gen-yield-info s)
-           (let ((yi (ji-gen-yield-info s)))
-             (let ((ye (get yi 1)) (an (get yi 2)))
-               (if (and (not (= (get ye 3) 1)) (ji-ast-any? (get ye 2) #t))
-                   (ji-gen-step-replay st body is-async ye (ji-gen-setter s an env layout) env pc #f nil)
-                   (do (rawset st "assign" (ji-gen-setter s an env layout))
-                       (let ((raw-v (if (get ye 2) (ji-expr (get ye 2) env) ES-UNDEF)))
-                         (if (= (get ye 3) 1)
-                             (let ((rec (ji-iter-open raw-v is-async)))
-                               (rawset st "del" rec)
-                               (rawset st "del-ret" (get yi 3))
-                               (let ((dr (ji-gen-step-del st body is-async (es-args-1 ES-UNDEF))))
-                                 (if dr dr (ji-gen-resume st body is-async))))
-                             (let ((v (if is-async (ji-await-val raw-v) raw-v)))
-                               (ji-gen-wrap-res is-async v #f)))))))))
-          ((and (= tag "ExprStmt") (ji-ast-any? (get s 2) #t))
-           (ji-gen-step-replay st body is-async (get s 2) nil env pc #f nil))
-          ((= tag "Return") (ji-gen-return-stmt s pc st body is-async env))
+          (replay
+           (ji-gen-step-replay st body is-async replay
+             (if yi (ji-gen-setter s (get yi 2) env layout)) env pc (= tag "Return") layout))
+          (yi
+           (let ((ye (get yi 1)))
+             (rawset st "assign" (ji-gen-setter s (get yi 2) env layout))
+             (let ((raw-v (if (get ye 2) (ji-expr (get ye 2) env) ES-UNDEF)))
+               (if (= (get ye 3) 1)
+                   (let ((rec (ji-iter-open raw-v is-async)))
+                     (rawset st "del" rec)
+                     (rawset st "del-ret" (get yi 3))
+                     (let ((dr (ji-gen-step-del st body is-async (es-args-1 ES-UNDEF))))
+                       (if dr dr (ji-gen-resume st body is-async))))
+                   (ji-gen-wrap-res is-async (if is-async (ji-await-val raw-v) raw-v) #f)))))
+          ((= tag "Return")
+           (ji-gen-return st body is-async (if (get s 2) (ji-expr (get s 2) env) ES-UNDEF)))
           ((ji-runtime-declaration? tag)
-           (if (ji-ast-any? s #t)
-               (ji-gen-step-replay st body is-async s nil env pc #f layout)
-               (do (ji-init-declaration s env #f layout)
-                   (ji-gen-resume st body is-async))))
+           (ji-init-declaration s env #f layout)
+           (ji-gen-resume st body is-async))
           ((= tag "ForOf")
            (let ((is-fa (= (get s 5) 1)) (left (ji-loop-head (get s 2))))
              (let ((rec (ji-iter-open (ji-expr (get s 3) (ji-loop-var-env left env)) is-fa))
@@ -3847,11 +3876,10 @@
     (rawset gen "[[GenOps]]" ops)
     gen)))
 
-(define (ji-make-gen-fn name params body env is-async)
-  (let ((layout (ji-activation-layout params body "function"))
-        (base-proto (ji-gen-base-proto is-async)) (self-box (table))
-        (stepped (ji-gen-scan body 1 #f))
-        (has-using (ji-has-using? body 1))
+(define (ji-make-gen-fn name params code env is-async layout)
+  (let ((base-proto (ji-gen-base-proto is-async)) (self-box (table))
+        (stepped (ji-gen-scan code 1 #f))
+        (has-using (ji-has-using? code 1))
         (is-strict (ji-fn-strict? layout env)) (fenv (ji-fn-env layout env)))
     (let ((f (ji-set-fn-proto
                (ji-fn-finish
@@ -3869,8 +3897,8 @@
                                (let ((items (if has-using (es-arr-new) nil)))
                                  (let ((dc (cell items JI-DISPOSE #t)))
                                    (let ((senv (if has-using (list JI-DISPOSE dc body-env) body-env)))
-                                     (ji-gen-attach-step gen (ji-hoist-finish body senv nil "generator") is-async items))))
-                               (ji-gen-attach-eager gen buf body body-env is-async)))))))
+                                     (ji-gen-attach-step gen (ji-hoist-finish code senv nil "generator") is-async items))))
+                               (ji-gen-attach-eager gen buf code body-env is-async)))))))
                  name params is-strict #f)
                (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
       (let ((fp (es-obj-new-proto base-proto))) (es-def-data-desc f "prototype" fp #t #f #f))
