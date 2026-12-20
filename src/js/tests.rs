@@ -11,7 +11,7 @@ fn es_rt_is_pure() {
     super::sources().expect("the JS runtime is pure QuenchCode");
 }
 
-/// The declared pure operations of the runtime (qc/es-rt.qc: ES-PURE-FNS and ES-PURE-OPS), which mix
+/// The declared pure operations of the runtime (qc/mix-fold.qc: ES-PURE-FNS and ES-PURE-OPS), which mix
 /// folds at specialization time: on scalar operands each one returns, returns the same value again,
 /// and throws on none of them. A throw would move a run-time error to specialization time, and a
 /// second, different result would make the fold wrong.
@@ -34,7 +34,7 @@ fn es_pure_ops_are_pure_on_scalars() {
     let fns = names(&mut vm, "ES-PURE-FNS");
     let ops = names(&mut vm, "ES-PURE-OPS");
     assert!(fns.len() >= 14 && ops.len() >= 18, "the declared pure sets are read: {fns:?} {ops:?}");
-    // mix-fold.qc keeps its own copies (PURE-FNS, PURE-OPS, static tables): each declared name is in them.
+    // The lookup tables must cover every declared operation.
     for (global, declared) in [("PURE-FNS", &fns), ("PURE-OPS", &ops)] {
         let t = vm.get_global(global);
         for name in declared {

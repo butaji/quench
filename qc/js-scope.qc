@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-scope.qc: Function, register, jump, local, upvalue, and hoisting state for qc/js-compile.qc.
 
 (define JC-GLOBAL -1)
@@ -75,19 +74,19 @@
     (put! jc-f JC-F-NVARS n)
     r))
 
+(define (jc-find-name entries name i stop step)
+  (cond ((= i stop) nil)
+        ((= (get (get entries i) 1) name) i)
+        (else (jc-find-name entries name (+ i step) stop step))))
+
 (define (jc-local-of f name)
-  (let ((vars (get f JC-F-VARS)) (i (get f JC-F-NVARS)) (hit nil))
-    (while (and (> i 0) (not hit))
-      (if (= (get (get vars i) 1) name) (set! hit (get vars i)))
-      (set! i (- i 1)))
-    hit))
+  (let ((vars (get f JC-F-VARS)))
+    (let ((i (jc-find-name vars name (get f JC-F-NVARS) 0 -1)))
+      (and i (get vars i)))))
 
 (define (jc-up-of f name)
-  (let ((ups (get f JC-F-UPNAMES)) (i 1) (n (get f JC-F-NUP)) (hit nil))
-    (while (and (<= i n) (not hit))
-      (if (= (get (get ups i) 1) name) (set! hit (- i 1)))
-      (set! i (+ i 1)))
-    hit))
+  (let ((i (jc-find-name (get f JC-F-UPNAMES) name 1 (+ (get f JC-F-NUP) 1) 1)))
+    (and i (- i 1))))
 
 (define (jc-add-up f name in-stack idx)
   (let ((n (get f JC-F-NUP)))
@@ -178,13 +177,11 @@
            (jc-restore m)))))))
 
 (define (jc-uses-ident? node target)
-  (if (not (= (kind node) "table")) #f
-      (if (and (= (get node 1) "Ident") (= (get node 2) target)) #t
-          (let ((i 1) (n (len node)) (found #f))
-            (while (and (<= i n) (not found))
-              (if (jc-uses-ident? (get node i) target) (set! found #t))
-              (set! i (+ i 1)))
-            found))))
+  (and (= (kind node) "table")
+       (or (and (= (get node 1) "Ident") (= (get node 2) target))
+           (let loop ((i 1))
+             (and (<= i (len node))
+                  (or (jc-uses-ident? (get node i) target) (loop (+ i 1))))))))
 
 (define (jc-param-name p)
   (if (= (kind p) "string") p (if (and p (= (get p 1) "DefaultPat") (= (kind (get p 2)) "string")) (get p 2) "")))

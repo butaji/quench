@@ -121,11 +121,8 @@ fn third_projection_is_cogen() {
         assert!(is_block_program(&mut vm, r), "{name} is a Block program");
         assert!(!t.contains("(quote (("), "{name} quotes no nested Block: code is data, unencoded");
     }
-    for (name, interp) in [
-        ("qc", &QC),
-        ("lua", &project::LUA_INTERP),
-        ("js", &project::JS_INTERP),
-    ] {
+    for interp in project::INTERPRETERS {
+        let name = interp.name;
         let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
         let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
         let by_cogen = by_cogen.join().unwrap().unwrap_or_else(|e| panic!("cogen({name}-interp): {e}"));

@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-fold.qc: the facts mix folds into residual code, part of the specializer (mix-spec.qc).
 ; A residual operation folds when what it reads is a fact of one of three binding times:
 ;
@@ -29,23 +28,23 @@
         (else c)))
 
 (define (all-constant? args)
-  (let ((all #t) (i 1))
-    (while (and all (<= i (len args)))
-      (set! all (constant? (get args i)))
-      (set! i (+ i 1)))
-    all))
+  (all-constant-from? args 1))
+
+(define (all-constant-from? args i)
+  (or (> i (len args))
+      (and (constant? (get args i)) (all-constant-from? args (+ i 1)))))
 
 (define (liftable? v) (or (get SCALARS (kind v)) (= (kind v) "string") (= v nil)))
 
 ; Concatenation can have any arity. Fold only when every operand is a
 ; literal string, preserving the evaluation of all other operands.
-(define (fold-concat args)
-  (let ((s "") (i 1))
-    (while (and s (<= i (len args)))
+(define (fold-concat args) (fold-concat-from args 1 ""))
+(define (fold-concat-from args i s)
+  (if (> i (len args)) (lift s)
       (let ((c (get args i)))
-        (set! s (and (constant? c) (= (kind (const-value c)) "string") (.. s (const-value c)))))
-      (set! i (+ i 1)))
-    (if s (lift s) (lead ".." args))))
+        (if (and (constant? c) (= (kind (const-value c)) "string"))
+            (fold-concat-from args (+ i 1) (.. s (const-value c)))
+            (lead ".." args)))))
 
 ; The residual primitive `op` over residual operands `args`.
 (define (fold op args st)
@@ -61,16 +60,19 @@
 
 ; ---- pure runtime calls ----
 
-; A call of a pure runtime operation over scalar constants: its value at specialization time. The
-; operations are those of ES-PURE-FNS and ES-PURE-OPS in qc/es-rt.qc (the runtime's declared
-; purity, checked by src/js/tests.rs, which also checks that these tables hold the declared names).
-; es-binop is pure for the operators of PURE-OPS only. The runtime is loaded only where a JS subject is; a call
-; of a name it does not define is never folded.
-(define PURE-FNS
-  (tag-set '("es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
-             "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop")))
-(define PURE-OPS
-  (tag-set '("+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>")))
+; The pure operations: no effect, deterministic, and no throw on scalar operands (numbers, strings,
+; booleans). mix folds a call of one of them whose operands are all such scalars at specialization
+; time, so the residual carries its value (qc/mix-fold.qc, pure-call?). es-binop is pure for the
+; operators of ES-PURE-OPS. src/js/tests.rs checks each one on sample scalars (the purity is checked,
+; not assumed). es-mod is left out: its operand may be zero where a run-time error is raised.
+(define ES-PURE-FNS
+  (list "es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
+        "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop"))
+(define ES-PURE-OPS
+  (list "+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>"))
+
+(define PURE-FNS (tag-set ES-PURE-FNS))
+(define PURE-OPS (tag-set ES-PURE-OPS))
 (define SCALAR-KINDS (tag-set '("int" "float" "boolean" "string")))
 
 (define (pure-call? op args)
@@ -79,11 +81,13 @@
        (or (not (= op "es-binop")) (get PURE-OPS (const-value (get args 1))))))
 
 (define (scalar-constants? args)
-  (let ((all #t) (i 1))
-    (while (and all (<= i (len args)))
-      (set! all (and (constant? (get args i)) (get SCALAR-KINDS (kind (const-value (get args i))))))
-      (set! i (+ i 1)))
-    all))
+  (scalar-constants-from? args 1))
+
+(define (scalar-constants-from? args i)
+  (or (> i (len args))
+      (and (constant? (get args i))
+           (get SCALAR-KINDS (kind (const-value (get args i))))
+           (scalar-constants-from? args (+ i 1)))))
 
 ; The value of the pure call at specialization time (the runtime's own function, so its value is
 ; the one the residual call would give). The function is the runtime's, loaded where a JS subject is.
@@ -123,14 +127,12 @@
 
 ; args but the last, then chain c's items from index i.
 (define (spliced args c i)
-  (let ((out (tuple0)) (j 1))
-    (while (< j (len args))
-      (code-add! out (get args j))
-      (set! j (+ j 1)))
-    (while (<= i (len c))
-      (code-add! out (get c i))
-      (set! i (+ i 1)))
-    out))
+  (concat-lists (spliced-prefix args 1 (tuple0)) c i))
+
+(define (spliced-prefix args i tail)
+  (if (>= i (len args)) tail
+      (spliced-prefix args (+ i 1) (conj tail (get args i)))))
+
 
 ; The direct call (f args...) of call (f args...): a list's builder its primitive, a method a send.
 (define (direct call st)
@@ -146,12 +148,7 @@
         ((= (get call 1) "return*") call)
         (else (prepend "call*" call))))
 
-(define (rest-of t)
-  (let ((out (tuple0)) (i 2))
-    (while (<= i (len t))
-      (code-add! out (get t i))
-      (set! i (+ i 1)))
-    out))
+(define (rest-of t) (concat-lists (tuple0) t 2))
 
 ; Whether op cannot fail on the constant operands: folding never moves a run-time error (a
 ; string in arithmetic, a fractional bitwise operand, a mixed comparison) to specialization time.
@@ -238,11 +235,12 @@
     (if (= op "stable-field") (add-dep (.. g "." (const-value (get args 2))) st))))
 
 (define (add-dep key st)
-  (let ((deps (get st "deps")) (i 1) (hit #f))
-    (while (<= i (len deps))
-      (if (= (get deps i) key) (set! hit #t))
-      (set! i (+ i 1)))
-    (if (not hit) (push deps key))))
+  (let ((deps (get st "deps")))
+    (if (not (has-dep? deps key 1)) (push deps key))))
+
+(define (has-dep? deps key i)
+  (and (<= i (len deps))
+       (or (= (get deps i) key) (has-dep? deps key (+ i 1)))))
 
 ; ("GGET" name): a constant name is the global itself.
 (define (sd-gget e env st)
@@ -256,9 +254,12 @@
   (put! st "stable" #t)
   (push (get st "defs") (spec-def f key name st))
   (if (> (len (get st "deps")) 0)
-      (let ((gname (.. name "%g")) (deps (get st "deps")) (i 1))
+      (let ((gname (.. name "%g")) (deps (get st "deps")))
         (put! st "stable" #f)
         (push (get st "defs") (spec-def f key gname st))
-        (while (<= i (len deps))
-          (push (get st "defs") (code3 "depend!" (lift (get deps i)) (lift name) gname))
-          (set! i (+ i 1))))))
+        (spec-fn-depend deps 1 name gname st))))
+
+(define (spec-fn-depend deps i name gname st)
+  (if (<= i (len deps))
+      (do (push (get st "defs") (code3 "depend!" (lift (get deps i)) (lift name) gname))
+          (spec-fn-depend deps (+ i 1) name gname st))))

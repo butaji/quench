@@ -14,7 +14,6 @@ use super::session::{GEN_PATH, Session, is_lua, root};
 /// The revision that means the working tree.
 const WORKTREE: &str = ".";
 const UNIFIED: &str = "-u";
-const COMPILER_NAME: &str = "lua-compiler";
 
 /// `path` of the crate as `rev` has it.
 fn source(rev: &str, path: &str) -> Result<String, String> {
@@ -35,7 +34,7 @@ fn functions(rev: &str, file: Option<&str>) -> Result<Vec<Report>, String> {
     match file {
         None => {
             let mut s = Session::new()?;
-            let p = s.compile_qc(lua_text.as_bytes(), COMPILER_NAME)?;
+            let p = s.compile_qc(lua_text.as_bytes(), GEN_PATH)?;
             Ok(reports(&mut s.vm, &p, &costs))
         }
         Some(f) if is_lua(f) => {

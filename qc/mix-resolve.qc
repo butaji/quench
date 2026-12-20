@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; mix-resolve.qc (loaded after mix-spec.qc, whose helpers it uses): mix's subject programs as core terms. A subject program is QuenchCode source
 ; data: top-level (define (f params...) body...) functions and (define NAME e) constants; the
 ; constant STRUCTURAL lists the functions whose recursion descends a static structure, so their
@@ -68,12 +67,9 @@
 
 ; Whether symbol x occurs in any of t[i..].
 (define (occurs-from? x t i)
-  (let ((hit #f))
-    (while (and (not hit) (<= i (len t)))
-      (let ((y (get t i)))
-        (set! hit (or (= y x) (and (pair? y) (occurs-from? x y 1)))))
-      (set! i (+ i 1)))
-    hit))
+  (and (<= i (len t))
+       (let ((y (get t i)))
+         (or (= y x) (and (pair? y) (occurs-from? x y 1)) (occurs-from? x t (+ i 1))))))
 
 (define (rs e sc fi fp)
   (cond ((pair? e) (if (= (len e) 0) (bta-error "() is not an expression") (rs-form e sc fi fp)))
@@ -84,7 +80,7 @@
   (let ((slot (lookup sc e)))
     (cond ((= e "nil") (list "const" nil))
           ; The source name rides along for diagnostics (mix-bta.qc's violation reports).
-          (slot (let ((v (list "var" slot))) (put! v "name" e) v))
+          (slot (assoc (list "var" slot) "name" e))
           ((get CONSTS e) (list "glob" e))
           ((get FNS e) (bta-error (.. "a function as a value: " (form-text e))))
           (else (list "ext" e)))))
@@ -103,20 +99,14 @@
 (define (rs-args out e sc fi fp) (rs-from out e 2 sc fi fp))
 
 (define (rs-from out e i sc fi fp)
-  (while (<= i (len e))
-    (push out (rs (get e i) sc fi fp))
-    (set! i (+ i 1)))
-  out)
+  (if (> i (len e)) out
+      (rs-from (conj out (rs (get e i) sc fi fp)) e (+ i 1) sc fi fp)))
 
 ; The forms e[i..] as one term.
 (define (rs-body e i sc fi fp)
   (cond ((> i (len e)) (list "const" nil))
         ((= i (len e)) (rs (get e i) sc fi fp))
-        (else (let ((out (list "do")))
-                (while (<= i (len e))
-                  (push out (rs (get e i) sc fi fp))
-                  (set! i (+ i 1)))
-                out))))
+        (else (rs-from (list "do") e i sc fi fp))))
 
 (define (rs-if e sc fi fp)
   (list "if" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp)
@@ -198,14 +188,13 @@
 
 ; New slots for `names`: (slots, the scope they extend, them as steal candidates).
 (define (bind-names names sc fi)
-  (let ((slots (table)) (inner sc) (fp (table)) (i 1))
-    (while (and (<= i (len names)) (not (= (get names i) "...")))
-      (let ((s (new-slot fi)))
-        (push slots s)
-        (put! fp s #t)
-        (set! inner (list (get names i) s inner)))
-      (set! i (+ i 1)))
-    (list slots inner fp)))
+  (bind-from names 1 sc fi (list) (table)))
+
+(define (bind-from names i sc fi slots fp)
+  (if (or (> i (len names)) (= (get names i) "..."))
+      (list slots sc fp)
+      (let ((slot (new-slot fi)))
+        (bind-from names (+ i 1) (list (get names i) slot sc) fi (conj slots slot) (assoc fp slot #t)))))
 
 ; (let-values ((names...) e) body...) and (forin (names...) (f s ctl) body...): the names are
 ; steal candidates in the body, as parameters are.
@@ -244,75 +233,64 @@
 ; (for (x start limit step) body...): x a new local, a steal candidate in the body as a parameter
 ; is in a function's.
 (define (rs-for e sc fi fp)
-  (let ((h (get e 2)) (slot (new-slot fi)) (fp2 (table)))
-    (put! fp2 slot #t)
+  (let ((h (get e 2)) (slot (new-slot fi)) (fp2 (assoc (table) slot #t)))
     (list "for" slot (rs (get h 2) sc fi fp) (rs (get h 3) sc fi fp) (rs (if (= (len h) 4) (get h 4) 1) sc fi fp)
           (rs-body e 3 (list (get h 1) slot sc) fi fp2))))
 
-(define RS-SPECIAL (table))
-(put! RS-SPECIAL "quote" (fn (e sc fi fp) (list "const" (get e 2))))
-(put! RS-SPECIAL "if" rs-if)
-(put! RS-SPECIAL "cond" (fn (e sc fi fp) (rs-cond e 2 sc fi fp)))
-(put! RS-SPECIAL "and" (fn (e sc fi fp) (rs-logic "and" e 2 sc fi fp)))
-(put! RS-SPECIAL "or" (fn (e sc fi fp) (rs-logic "or" e 2 sc fi fp)))
-(put! RS-SPECIAL "do" (fn (e sc fi fp) (rs-body e 2 sc fi fp)))
-(put! RS-SPECIAL "let" (fn (e sc fi fp) (rs-let e 1 sc fi fp)))
-(put! RS-SPECIAL "set!" rs-set)
-; A residual loop may be specialized again. Keep its break in the loop, even
-; when the test is static, just as for a subject written with with-break.
-(put! RS-SPECIAL "while" (fn (e sc fi fp)
-  (list (if (occurs-from? "break" e 3) "loop" "while") (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
-(put! RS-SPECIAL "break" (fn (e sc fi fp) (list "prim" "break")))
-(put! RS-SPECIAL "fn" rs-fn)
-(put! RS-SPECIAL "fn-cells" rs-fn-cells)
-(put! RS-SPECIAL "values-cells" rs-values-cells)
-(put! RS-SPECIAL "forin-cells" rs-forin-cells)
-(put! RS-SPECIAL "for" rs-for)
-(put! RS-SPECIAL "at" (fn (e sc fi fp) (list "at" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
-(put! RS-SPECIAL "forin" rs-forin)
-(put! RS-SPECIAL "let-values" rs-letv)
-(put! RS-SPECIAL "call*" rs-call*)
 ; A view of a function's varargs: its subject form, over the vararg local, is the residual form h.
 (define (rs-va-view h) (fn (e sc fi fp) (rs-from (list "vaview" h (local-slot (get e 2) sc)) e 3 sc fi fp)))
-(put! RS-SPECIAL "va-all" (rs-va-view "..."))
-(put! RS-SPECIAL "va-count" (rs-va-view "nargs"))
-(put! RS-SPECIAL "va-get" (rs-va-view "get-va"))
-(put! RS-SPECIAL "va-rest" (rs-va-view "va-from"))
-(put! RS-SPECIAL "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding")))
 ; A form whose first operand names a local (a cell, an escape): a computed one is let-bound first.
 (define (on-local f)
   (fn (e sc fi fp)
     (if (sym? (get e 2))
         (f e sc fi fp)
         (rs (list "let" (list (list "local%" (get e 2))) (if (= (len e) 2) (list (get e 1) "local%") (list (get e 1) "local%" (get e 3)))) sc fi fp))))
-(put! RS-SPECIAL "cell-get" (on-local (fn (e sc fi fp) (list "cget" (local-slot (get e 2) sc)))))
-(put! RS-SPECIAL "cell-set!" (on-local (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp)))))
-(put! RS-SPECIAL "with-return" (fn (e sc fi fp) (rs-escape "ret" e sc fi fp)))
-(put! RS-SPECIAL "with-break" (fn (e sc fi fp) (rs-escape "brk" e sc fi fp)))
-(put! RS-SPECIAL "with-goto" (fn (e sc fi fp) (rs-escape "jmp" e sc fi fp)))
-(put! RS-SPECIAL "throw" (on-local (fn (e sc fi fp) (list "throw" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp)))))
-(put! RS-SPECIAL "global-get" (fn (e sc fi fp) (list "gget" (rs (get e 2) sc fi fp))))
-(put! RS-SPECIAL "global-set!" (fn (e sc fi fp) (list "gset" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))
+
+(define RS-SPECIAL
+  (record-of (list
+    "quote" (fn (e sc fi fp) (list "const" (get e 2)))
+    "if" rs-if
+    "cond" (fn (e sc fi fp) (rs-cond e 2 sc fi fp))
+    "and" (fn (e sc fi fp) (rs-logic "and" e 2 sc fi fp))
+    "or" (fn (e sc fi fp) (rs-logic "or" e 2 sc fi fp))
+    "do" (fn (e sc fi fp) (rs-body e 2 sc fi fp))
+    "let" (fn (e sc fi fp) (rs-let e 1 sc fi fp))
+    "set!" rs-set
+    ; A residual loop may be specialized again. Keep its break in the loop, even
+    ; when the test is static, just as for a subject written with with-break.
+    "while" (fn (e sc fi fp)
+      (list (if (occurs-from? "break" e 3) "loop" "while") (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp)))
+    "break" (fn (e sc fi fp) (list "prim" "break"))
+    "fn" rs-fn
+    "fn-cells" rs-fn-cells
+    "values-cells" rs-values-cells
+    "forin-cells" rs-forin-cells
+    "for" rs-for
+    "at" (fn (e sc fi fp) (list "at" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp)))
+    "forin" rs-forin
+    "let-values" rs-letv
+    "call*" rs-call*
+    "va-all" (rs-va-view "...")
+    "va-count" (rs-va-view "nargs")
+    "va-get" (rs-va-view "get-va")
+    "va-rest" (rs-va-view "va-from")
+    "cell" (fn (e sc fi fp) (bta-error "a cell is made only as a let binding"))
+    "cell-get" (on-local (fn (e sc fi fp) (list "cget" (local-slot (get e 2) sc))))
+    "cell-set!" (on-local (fn (e sc fi fp) (list "cset" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
+    "with-return" (fn (e sc fi fp) (rs-escape "ret" e sc fi fp))
+    "with-break" (fn (e sc fi fp) (rs-escape "brk" e sc fi fp))
+    "with-goto" (fn (e sc fi fp) (rs-escape "jmp" e sc fi fp))
+    "throw" (on-local (fn (e sc fi fp) (list "throw" (local-slot (get e 2) sc) (rs (get e 3) sc fi fp))))
+    "global-get" (fn (e sc fi fp) (list "gget" (rs (get e 2) sc fi fp)))
+    "global-set!" (fn (e sc fi fp) (list "gset" (rs (get e 2) sc fi fp) (rs (get e 3) sc fi fp))))))
 
 ; ---- the program ----
 
 ; The function info of a define whose parameters are params and body f[bi..].
 (define (fn-info name params f bi)
-  (let ((fi (table)))
-    (put! fi "name" name)
-    (put! fi "params" params)
-    (put! fi "form" f)
-    (put! fi "bi" bi)
-    (put! fi "nslots" 0)
-    (put! fi "calls" (table))
-    (put! fi "callset" (table))
-    (put! fi "bt" (table))
-    (put! fi "dlv" (table))
-    (put! fi "assigned" (table))
-    (put! fi "bounded" (table))
-    (put! fi "written" (table))
-    (put! fi "res" #f)
-    fi))
+  (record-of (list "name" name "params" params "form" f "bi" bi "nslots" 0
+                   "calls" (table) "callset" (table) "bt" (table) "dlv" (table)
+                   "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
 
 ; Collects the program's functions and constants into FNS, CONSTS, STRUCT, MEMOIZE and SIGS.
 (define (collect prog)

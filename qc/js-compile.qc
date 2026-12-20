@@ -1,4 +1,3 @@
-;; legacy: mutates
 ; js-compile.qc: Data-driven JS AST -> `ql::proto::Proto` bytecode compiler (after qc/js-scope.qc).
 ; Entry: (js-compile script-ast) -> prototype handle.
 

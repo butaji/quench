@@ -12,8 +12,7 @@ use std::time::{Duration, Instant};
 
 use ql::op::NAMES;
 use ql::proto::Proto;
-use ql::qc::algebra::sources;
-use ql::qc::mix::{BLOCK, MIX, PRELUDE};
+use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
@@ -35,8 +34,6 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("jones", ql::qc::mix::jones::LAWS),
 ];
 
-/// qc-interp, the subject program the mix laws run, beside the mix sources.
-const INTERP: &str = "qc/qc-interp.qc";
 /// `qx laws --affected BLOCK...`: only the laws that depend on these Blocks.
 const AFFECTED: &str = "--affected";
 const LUA_PREFIX: &str = "lua";
@@ -168,8 +165,7 @@ fn ops_run(s: &mut Session, law: &Law) -> Result<BTreeSet<String>, String> {
     let proto = match law {
         Law::Lua(path) => s.compile_lua(&std::fs::read(path).map_err(|e| e.to_string())?, "law")?,
         Law::Rust(_) => {
-            let src = sources(&[MIX.concat().as_slice(), &[PRELUDE, BLOCK, INTERP]].concat())?;
-            s.compile_qc(src.as_bytes(), "mix")?
+            s.compile_sources(&[MIX.concat().as_slice(), &[BLOCK], QC_INTERP.source].concat(), "mix")?
         }
     };
     ops_of(&proto, &mut ops);

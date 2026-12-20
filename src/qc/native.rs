@@ -133,20 +133,26 @@ pub mod stdlib {
     }
 }
 
-/// forms.qc, the loop and call forms' test program, compiled natively.
-#[cfg(test)]
-pub mod forms {
-    const SLOT: usize = super::Program::Forms as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/forms.qc");
+// Keep the native compiler, emitter and projection tests on identical guest inputs.
+macro_rules! guest_programs {
+    ($($name:ident => ($slot:ident, $path:tt)),+ $(,)?) => {
+        pub(crate) const GUEST_PROGRAMS: &[(&str, &str)] = &[
+            $((stringify!($name), include_str!(concat!("../../", $path)))),+
+        ];
+        $(
+            #[cfg(test)]
+            pub mod $name {
+                pub const SOURCE: &[u8] = include_bytes!(concat!("../../", $path));
+                const SLOT: usize = super::Program::$slot as usize;
+                use crate::qc::primitives::for_primitives;
+                use qc_macro::qc_program;
+                for_primitives!(qc_program, $path);
+            }
+        )+
+    };
 }
 
-/// values.qc, the multiple-value and goto forms' test program, compiled natively.
-#[cfg(test)]
-pub mod values {
-    const SLOT: usize = super::Program::Values as usize;
-    use crate::qc::primitives::for_primitives;
-    use qc_macro::qc_program;
-    for_primitives!(qc_program, "src/qc/values.qc");
+guest_programs! {
+    forms => (Forms, "tests/data/qc/forms.qc"),
+    values => (Values, "tests/data/qc/values.qc"),
 }
