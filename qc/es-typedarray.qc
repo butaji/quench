@@ -189,11 +189,9 @@
   (let ((buf (rawget ta "[[ViewedArrayBuffer]]")))
     (if (and (es-obj? buf) (or (es-obj? (rawget buf "[[LastTA]]")) (not (es-nil? (rawget buf "[[Bytes]]"))))
              (not (rawequal (rawget buf "[[LastTA]]") ta)) (not (es-ta-is-oob? ta)))
-        (let ((n (es-ta-get-len ta)))
-          (if (<= n 512)
-              (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
-                    (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
-                  (rawset buf "[[LastTA]]" ta)))))))
+        (do (es-ta-load-from-buf ta buf (rawget ta "[[TypedArrayName]]")
+              (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 (es-ta-get-len ta))
+            (rawset buf "[[LastTA]]" ta)))))
 
 (define (es-ta-check-not-detached o)
   (es-ta-require (not (es-ta-is-oob? o)) "Cannot perform operation on a detached or out-of-bounds TypedArray")
@@ -299,8 +297,7 @@
   (if (and (es-obj? ta) (es-ta-obj? ta))
       (let ((name (rawget ta "[[TypedArrayName]]")) (bpe (rawget ta "[[BytesPerElement]]"))
             (off (rawget ta "[[ByteOffset]]")) (len (es-ta-get-len ta)) (bytes (es-ta-get-bytes ab)))
-        (if (<= (* len bpe) 4096)
-            (if (= bpe 1) (es-ta-flush-b1 ta bytes off 0 len) (es-ta-flush-gen ta bytes name bpe off 0 len))))))
+        (if (= bpe 1) (es-ta-flush-b1 ta bytes off 0 len) (es-ta-flush-gen ta bytes name bpe off 0 len)))))
 
 (define (es-ta-flush-to-buf ab) (es-ta-flush-ta (rawget ab "[[LastTA]]") ab))
 
@@ -609,11 +606,21 @@
   (if (> (+ get-idx elem-size) (es-dv-view-byte-len dv)) (es-throw-range-error "Offset is outside the bounds of the DataView")
       (+ (rawget dv "[[ByteOffset]]") get-idx)))
 
+; DataView reads and writes share the byte store. Publish the previous
+; typed view once on handoff. The next typed access reloads lazily.
+(define (es-dv-bytes view)
+  (let ((ab (rawget view "[[ViewedArrayBuffer]]")))
+    (when (es-obj? (rawget ab "[[LastTA]]"))
+      (es-ta-flush-to-buf ab)
+      (rawset ab "[[LastTA]]" nil))
+    (es-ta-get-bytes ab)))
+
 (define (es-dv-make-getter elem-size use-ta-bool reader)
   (fn (this args) (es-ta-require-dv this "DataView getter requires a DataView receiver")
     (let ((get-idx (es-ta-to-index (es-arg args 0)))
           (le (if use-ta-bool (es-ta-to-bool (es-arg args 1)) (es-to-bool (es-arg args 1)))))
-      (reader (es-ta-get-bytes (rawget this "[[ViewedArrayBuffer]]")) (es-dv-bounds-check this get-idx elem-size) le))))
+      (let ((pos (es-dv-bounds-check this get-idx elem-size)))
+        (reader (es-dv-bytes this) pos le)))))
 
 (define (es-dv-make-setter elem-size is-bigint use-ta-bool writer)
   (fn (this args) (es-ta-require-dv this "DataView setter requires a DataView receiver")
@@ -621,14 +628,8 @@
     (let ((get-idx (es-ta-to-index (es-arg args 0))) (raw-val (es-arg args 1))
           (le (if use-ta-bool (es-ta-to-bool (es-arg args 2)) (es-to-bool (es-arg args 2)))))
       (let ((val (if is-bigint (es-ta-to-bigint raw-val) (es-to-num raw-val))))
-        (let ((pos (es-dv-bounds-check this get-idx elem-size)) (ab (rawget this "[[ViewedArrayBuffer]]")))
-          (writer (es-ta-get-bytes ab) pos val le)
-          (let ((ta (rawget ab "[[LastTA]]")))
-            (if (and (es-obj? ta) (es-ta-obj? ta) (not (es-ta-is-oob? ta)))
-                (let ((n (es-ta-get-len ta)))
-                  (if (<= n 512) (do (rawset ab "[[LastTA]]" nil)
-                                     (es-ta-load-from-buf ta ab (rawget ta "[[TypedArrayName]]") (rawget ta "[[BytesPerElement]]") (rawget ta "[[ByteOffset]]") 0 n)
-                                     (rawset ab "[[LastTA]]" ta)))))) ES-UNDEF)))))
+        (let ((pos (es-dv-bounds-check this get-idx elem-size)))
+          (writer (es-dv-bytes this) pos val le) ES-UNDEF)))))
 
 ; ---- Atomics helpers ----
 
@@ -766,7 +767,9 @@
                                        (let ((n (if auto (es-idiv bl bpe) nl)))
                                          (rawset o "[[ViewedArrayBuffer]]" a0) (rawset o "[[ByteOffset]]" off) (rawset o "[[ByteLength]]" bl)
                                          (rawset o "[[ArrayLength]]" n) (rawset o "[[AutoLength]]" (and auto (es-ta-is-resizable? a0)))
-                                         (if (<= n 512) (es-ta-load-from-buf o a0 name bpe off 0 n)) (rawset a0 "[[LastTA]]" o))))))))
+                                         (if (or (<= n 512) (es-obj? (rawget a0 "[[LastTA]]")) (rawget a0 "[[Bytes]]"))
+                                             (es-ta-load-from-buf o a0 name bpe off 0 n))
+                                         (rawset a0 "[[LastTA]]" o))))))))
                             ((es-ta-obj? a0)
                              (es-apply-nt-proto o proto) (es-ta-check-not-detached a0)
                              (es-ta-init-from-src o ab-proto name bpe a0 (es-ta-get-len a0)))

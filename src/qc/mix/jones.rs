@@ -1254,6 +1254,10 @@ fn js_private_names_distinct_from_public_hash_keys() {
 #[law]
 fn js_runtime_property_keys() {
     check_js_projections(&[
+        // Both kinds of view share bytes across offsets and ownership changes.
+        ("let b=new ArrayBuffer(16),a=new Uint8Array(b,4,8),d=new DataView(b,3);a[0]=42;d.setUint8(2,9);a[0]+':'+a[1]+':'+d.getUint8(1);", "42:9:42"),
+        ("let b=new ArrayBuffer(5000),a=new Uint8Array(b),d=new DataView(b);a[4999]=77;let x=d.getUint8(4999);d.setUint8(4096,8);x+':'+a[4096]+':'+new Uint8Array(b)[4999];", "77:8:77"),
+        ("let a=new Float64Array(600),d=new DataView(a.buffer);a[599]=3.25;let x=d.getFloat64(4792,true);d.setFloat64(0,-2.5,true);x+':'+a[0];", "3.25:-2.5"),
         ("let o=Object.freeze({k:2});delete o.k;", "false"),
         ("'use strict';let o=Object.freeze({k:2}),n=0;try{delete o?.[(++n,'k')]}catch(e){e.name+':'+n;}", "TypeError:1"),
         ("let n=0,o=null;delete o?.[++n];n;", "0"),
