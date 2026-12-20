@@ -299,6 +299,9 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let src = std::fs::read_to_string(&abs).map_err(|_| {
         vm.string(format!("SyntaxError: cannot read module {spec}").as_bytes())
     })?;
+    check_module_resolution(&abs, &src, &mut FastSet::default()).map_err(|err| {
+        vm.string(format!("SyntaxError: {err}").as_bytes())
+    })?;
     let ast = js::source_with_mode(vm, &src, &abs_str, true).map_err(|err| {
         vm.string(err.as_bytes())
     })?;

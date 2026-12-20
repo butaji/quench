@@ -3040,7 +3040,7 @@
     (es-def-data-desc o "length" n #t #f #t)
     (es-def-data-desc o (es-well-known-sym "iterator")
       (es-obj-get (rawget ES-R "Array.prototype") (es-well-known-sym "iterator")) #t #f #t)
-    (es-def-ro-tag o "Arguments")
+    (es-def-data-desc o (es-well-known-sym "toStringTag") "Arguments" #t #f #t)
     (if (and (not is-strict) self-fn)
         (es-def-non-enum o "callee" self-fn)
         (if is-strict
