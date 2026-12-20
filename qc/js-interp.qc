@@ -16,7 +16,7 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
+    "ji-try" ("ji-call-params" 1) "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
@@ -97,7 +97,6 @@
   ("ji-tmpl" S S S D)
   ("ji-try" S S D D D)
   ("ji-call-params" S D S S S D)
-  ("ji-params-env" S S S)
   ("ji-init-params" S S D S)
   ("ji-simple-params" S D S D D)
   ("ji-simple-layout" S S S)
@@ -3148,17 +3147,8 @@
   (es-arguments-object args
     (if (or (get layout 2) is-strict) nil (rawget self-box "f"))))
 
-(define (ji-params-env params i env)
-  (if (> i (len params))
-      env
-      (let ((p (get params i)))
-        (cond ((= (kind p) "string")
-               (let ((pc (cell JI-TDZ p #t)))
-                 (ji-params-env params (+ i 1) (list p pc env))))
-              ((and (= (kind p) "table") (= (get p 1) "Rest"))
-               (ji-tdz-pat (get p 2) env #f))
-              (else (ji-params-env params (+ i 1) (ji-tdz-pat p env #f)))))))
-
+; The layout allocates every parameter before any initializer runs.
+; Only initialization needs to walk the original patterns.
 ; Restrict parameter conflicts to the initializer. Its body and nested
 ; functions get their own declaration rules, even after suspension.
 (define (ji-init-params params i args env)
@@ -3206,7 +3196,7 @@
 ; parameters can bind their values directly from the captured layout.
 (define (ji-call-params params args layout is-strict base aobj)
   (if (get layout 2)
-      (let ((env (ji-params-env params 1 base)))
+      (let ((env (ji-bind-layout (get layout 1) base #f)))
         (ji-init-params params 1 args env)
         env)
       (let ((owner (if is-strict nil aobj)) (rev (if owner (table) nil)))
@@ -3851,7 +3841,7 @@
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
-                                (let ((env2 (ji-params-env params 1 (ji-param-eval-env (and has-eval (ic-has? aenv JI-STRICT)) has-eval (list JI-PARAMS (get layout 1) aenv)))))
+                                (let ((env2 (ji-bind-layout (get layout 1) (ji-param-eval-env (and has-eval (ic-has? aenv JI-STRICT)) has-eval (list JI-PARAMS (get layout 1) aenv)) #f)))
                                   (ji-init-params params 1 args env2)
                                   (if (= expr-body 1) (ji-expr body env2) (ic-body body env2))))))))
                    (if is-async
@@ -3960,7 +3950,7 @@
                                         (ifc (cell (if is-derived (fn (tv) (ji-init-inst-fields tv members 1 ctor-cenv pmap mkeys mtoks mvals)) nil) JI-INIT-FIELDS #t))
                                         (hc (cell (es-obj-get (cell-get cc) "prototype") "%js-home" #t)))
                                     (let ((base-cenv (list "%js-home" hc (list JI-NEW-TARGET nc (list JI-INIT-FIELDS ifc (ji-arguments-env layout ac (list JI-THIS tc ctor-cenv)))))))
-                                      (let ((env2 (ji-params-env cparams 1 (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv))))
+                                      (let ((env2 (ji-bind-layout (get layout 1) (if super-expr (list JI-SUPER-DONE sdc base-cenv) base-cenv) #f)))
                                         (ji-init-params cparams 1 args env2)
                                         (let ((rv (ic-body cbody env2)))
                                           (if (and super-expr (not (es-undef? rv)) (not (es-object-or-fn? rv)))
