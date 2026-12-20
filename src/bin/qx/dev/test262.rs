@@ -1076,6 +1076,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
                     let mut core_harness = parse_core(&mut vm, compiler);
                     let mut harness_cache = FastMap::default();
                     let mut local = Stats::default();
+                    let mut ran = 0usize;
                     loop {
                         let idx = next_idx.fetch_add(1, Ordering::Relaxed);
                         if idx >= tests.len() { break; }
@@ -1111,6 +1112,13 @@ pub fn command(args: &[String]) -> Result<(), String> {
                         let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
                         if done % 1000 == 0 || done == tests.len() {
                             eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
+                        }
+                        ran += 1;
+                        if ran % 400 == 0 {
+                            vm = make_vm(&js_sources);
+                            compiler = load_compiler(&mut vm);
+                            core_harness = parse_core(&mut vm, compiler);
+                            harness_cache.clear();
                         }
                     }
                     global_stats.lock().unwrap().merge(local);
