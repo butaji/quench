@@ -6,7 +6,7 @@
 ; ji-run-program, the realm being installed by the host (ji-install-caller).
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" ("ji-hoist-bind" 1) "ji-hoist-init" "ji-hoist-decls" "ji-stmts" "ji-unwrap-label" "ji-hoist-blk-fns" "ji-stmts-ready" ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) ("ji-decls" 1) "ji-decls-set"
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-hoist" ("ji-hoist-bind" 1) "ji-hoist-init" "ji-stmts" "ji-unwrap-label" "ji-hoist-blk-fns" "ji-stmts-ready" ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2) ("ji-decls" 1) "ji-decls-set"
     "ji-hoist-pat" "ji-hoist-arr-pat" "ji-hoist-obj-pat" "ji-hoist-decls-direct" "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     "ji-lex-pat" "ji-lex-arr" "ji-lex-obj" "ji-lex-decls" "ji-gvar-pat" "ji-gvar-arr" "ji-gvar-obj" "ji-gvar-decls" "ji-gvar-stmts" "ji-gvar-cases" "ji-gvar-stmt" "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-hoist-bind-stmt" 2) "ji-b33-add-lex" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
@@ -16,12 +16,12 @@
     "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
     "ji-try" "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-decls" "ji-tdz-arr" "ji-tdz-obj" "ji-tdz-pat" "ji-for-head-env"
-    "ji-assign-target" "ji-unary" "ji-with"
+    "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
-    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" "ji-lex-names-stmts" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"
-    ("ji-lex-fold" 1) ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-params-has-pat?" "ji-ast-any?" "ji-ast-any-list"))
+    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-init-fn" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"
+    ("ji-lex-names-stmts" 1) ("ji-lex-bind" 1) ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-params-has-pat?" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -109,16 +109,16 @@
   ("ji-has-module?" S S)
   ("ji-has-use-strict?" S S)
   ("ji-hoist-lex-inner" S S S)
-  ("ji-lex-names-pat" S S)
-  ("ji-lex-names-arr" S S S S)
-  ("ji-lex-names-obj" S S S S)
-  ("ji-lex-names-decls" S S S)
+  ("ji-lex-names-pat" S S S)
+  ("ji-lex-names-arr" S S S S S)
+  ("ji-lex-names-obj" S S S S S)
+  ("ji-lex-names-decls" S S S S)
   ("ji-lex-names-stmts" S S S)
-  ("ji-lex-fold" S S S S)
   ("ji-lex-decl" S)
   ("ji-has-using?" S S)
   ("ji-stmts-has-ret?" S S)
   ("ji-hoist-init-fn" S S S)
+  ("ji-lex-bind" S S)
   ("ji-init-pat" S D S)))
 
 ; ---- hooks required by qc/interp-core.qc ----
@@ -349,63 +349,68 @@
 
 ; ---- entry ----
 
-(define (ji-lex-names-pat pat acc)
+(define (ji-lex-names-pat pat decl-kind acc)
   (cond ((not pat) acc)
-        ((= (kind pat) "string") (list pat #t acc))
-        ((= (get pat 1) "DefaultPat") (ji-lex-names-pat (get pat 2) acc))
-        ((= (get pat 1) "ArrPat") (ji-lex-names-arr (get pat 2) 1 (get pat 3) acc))
-        ((= (get pat 1) "ObjPat") (ji-lex-names-obj (get pat 2) 1 (get pat 3) acc))
+        ((= (kind pat) "string") (list pat decl-kind acc))
+        ((= (get pat 1) "DefaultPat") (ji-lex-names-pat (get pat 2) decl-kind acc))
+        ((= (get pat 1) "ArrPat") (ji-lex-names-arr (get pat 2) 1 (get pat 3) decl-kind acc))
+        ((= (get pat 1) "ObjPat") (ji-lex-names-obj (get pat 2) 1 (get pat 3) decl-kind acc))
         (else acc)))
 
-(define (ji-lex-names-arr elems i rest acc)
+(define (ji-lex-names-arr elems i rest decl-kind acc)
   (if (> i (len elems))
-      (if rest (ji-lex-names-pat rest acc) acc)
-      (ji-lex-names-arr elems (+ i 1) rest (ji-lex-names-pat (get elems i) acc))))
+      (if rest (ji-lex-names-pat rest decl-kind acc) acc)
+      (ji-lex-names-arr elems (+ i 1) rest decl-kind (ji-lex-names-pat (get elems i) decl-kind acc))))
 
-(define (ji-lex-names-obj props i rest acc)
+(define (ji-lex-names-obj props i rest decl-kind acc)
   (if (> i (len props))
-      (if rest (ji-lex-names-pat rest acc) acc)
-      (ji-lex-names-obj props (+ i 1) rest (ji-lex-names-pat (get (get props i) 3) acc))))
+      (if rest (ji-lex-names-pat rest decl-kind acc) acc)
+      (ji-lex-names-obj props (+ i 1) rest decl-kind (ji-lex-names-pat (get (get props i) 3) decl-kind acc))))
 
-(define (ji-lex-names-decls decls j acc)
+(define (ji-lex-names-decls decls j decl-kind acc)
   (if (> j (len decls))
       acc
-      (ji-lex-names-decls decls (+ j 1) (ji-lex-names-pat (get (get decls j) 2) acc))))
+      (ji-lex-names-decls decls (+ j 1) decl-kind (ji-lex-names-pat (get (get decls j) 2) decl-kind acc))))
 
-; Both lexical passes see the same declarations, including classes exported by default.
+; Unwrap exported declarations before collecting lexical names.
 (define (ji-lex-decl s)
   (let ((tag (get s 1)))
     (cond ((and (= tag "ExportNamed") (get s 2)) (get s 2))
           ((and (= tag "ExportDefault") (= (get (get s 2) 1) "ClassDecl")) (get s 2))
           (else s))))
 
-(define (ji-lex-fold stmts i acc names?)
+(define (ji-lex-names-stmts stmts i acc)
   (if (> i (len stmts))
       acc
       (let ((d (ji-lex-decl (get stmts i))))
         (let ((tag (get d 1)))
           (cond ((and (= tag "VarDecl") (not (= (get d 2) "var")))
-                 (ji-lex-fold stmts (+ i 1)
-                   (if names? (ji-lex-names-decls (get d 3) 1 acc) (ji-tdz-decls (get d 3) 1 acc (not (= (get d 2) "let")))) names?))
+                 (ji-lex-names-stmts stmts (+ i 1)
+                   (ji-lex-names-decls (get d 3) 1 (get d 2) acc)))
                 ((= tag "ClassDecl")
                  (let ((name (get (get d 2) 2)))
-                   (ji-lex-fold stmts (+ i 1)
-                     (cond ((not name) acc)
-                           (names? (list name #t acc))
-                           ((ic-has? acc name) acc)
-                           (else (let ((c (cell JI-TDZ name #t))) (list name c acc)))) names?)))
-                (else (ji-lex-fold stmts (+ i 1) acc names?)))))))
+                   (ji-lex-names-stmts stmts (+ i 1) (if name (list name "class" acc) acc))))
+                (else (ji-lex-names-stmts stmts (+ i 1) acc)))))))
 
-(define (ji-lex-names-stmts stmts i acc) (ji-lex-fold stmts i acc #t))
-(define (ji-hoist-lex-inner stmts i env) (ji-lex-fold stmts i env #f))
+; Names are collected in reverse order; binding the tail first preserves scope layout.
+(define (ji-lex-bind plan env)
+  (if (not plan)
+      env
+      (let ((name (get plan 1)) (decl-kind (get plan 2)) (base (ji-lex-bind (get plan 3) env)))
+        (cond ((= decl-kind "class")
+               (if (ic-has? base name) base (ji-tdz-pat name base #f)))
+              (else (ji-tdz-pat name base (not (= decl-kind "let"))))))))
+
+(define (ji-hoist-lex-inner stmts i env)
+  (ji-lex-bind (ji-lex-names-stmts stmts i nil) env))
 
 (define (ji-hoist-lex stmts i env)
-  (let ((env2 (ji-hoist-lex-inner stmts i env))
-        (ln (ji-lex-names-stmts stmts i nil)))
+  (let ((ln (ji-lex-names-stmts stmts i nil)))
     (if ln
-        (let ((lc (cell ln JI-LEX #t)))
+        (let ((env2 (ji-lex-bind ln env))
+              (lc (cell ln JI-LEX #t)))
           (list JI-LEX lc env2))
-        env2)))
+        env)))
 
 (define (ji-caller-find stk i target)
   (if (<= i 0) ES-NULL
