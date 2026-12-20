@@ -39,7 +39,7 @@ impl Vm {
             let t = self.heap.table(0, 4);
             if mt.is(TAG_TABLE) {
                 // SAFETY: `t` and `mt` are live tables.
-                unsafe { (*t).set_meta(mt.as_ptr::<Table>()) };
+                unsafe { (*t).set_meta(&mut self.heap, mt.as_ptr::<Table>()) };
             }
             Ok(Value::ptr(TAG_TABLE, t))
         }

@@ -8,6 +8,9 @@
 
 use std::path::Path;
 
+/// The Lua conformance programs and their expected outputs, relative to the crate root.
+pub const LUA_TESTS_DIR: &str = "tests/lua";
+
 pub mod asm;
 #[cfg(feature = "clif")]
 pub mod clif;

@@ -18,7 +18,16 @@ mod expand;
 mod op;
 #[path = "../../src/qc/reader.rs"]
 #[allow(dead_code)]
-mod reader;
+pub(crate) mod reader;
+
+// Shared expander tests use the runtime's module paths.
+#[cfg(test)]
+#[path = "../../src/qc/purity.rs"]
+pub(crate) mod purity;
+#[cfg(test)]
+mod qc {
+    pub(crate) use super::{purity, reader};
+}
 #[path = "../../src/hash.rs"]
 mod hash;
 #[path = "../../src/block/mod.rs"]

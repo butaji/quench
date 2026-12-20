@@ -51,9 +51,8 @@
 (define (new-state prefix)
   (let ((st (table)))
     (put! st "prefix" prefix)
-    (put! st "n" 0)
+    (put! st "supply" (list 0))
     (put! st "pending" (table))
-    (put! st "reached" (table))
     (put! st "defs" (table))
     (put! st "mut" (table))
     (put! st "ints" (table))
@@ -89,10 +88,15 @@
 ; A fresh residual variable named for messages: "x%7" for a variable the source calls x (no name:
 ; "%7").
 (define (fresh-named st assigned name)
-  (let ((v (.. (or name "") "%" (+ (get st "n") 1))))
-    (put! st "n" (+ (get st "n") 1))
-    (if assigned (put! (get st "mut") v #t))
-    v))
+  ; Nested lexical contexts share one supply of distinct residual names.
+  (let ((supply (get st "supply")))
+    (let ((n (+ (get supply 1) 1)))
+      (put! supply 1 n)
+      (mark-assigned st (.. (or name "") "%" n) assigned))))
+
+(define (mark-assigned st v assigned)
+  (if assigned (put! (get st "mut") v #t))
+  v)
 
 ; ---- residual values ----
 
@@ -261,6 +265,9 @@
 
 (define (flush-lets prev cur body st)
   (put! st "lets" prev)
+  (wrap-lets cur body))
+
+(define (wrap-lets cur body)
   (if (> (len cur) 0) (code2 "let" cur body) body))
 
 ; The environment after static node e runs for its effect: a set! rebinds its variable for the
@@ -458,22 +465,18 @@
       (set! env (push-part out (get e 3) env st)))
     out))
 
+; Loop depth belongs to the body alone. Siblings see their original context.
+(define (loop-context st) (assoc st "wd" (+ (get st "wd") 1)))
+
 (define (sd-while e env st)
-  (let ((c (sx (get e 2) env st)) (wd (get st "wd")))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 3) env st)))
-      (put! st "wd" wd)
-      (code2 "while" c body))))
+  (let ((c (sx (get e 2) env st)))
+    (code2 "while" c (sx (get e 3) env (loop-context st)))))
 
 ; ("FOR" slot start limit step body): the loop variable a fresh residual variable.
 (define (sd-for e env st)
-  (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st)))
-        (wd (get st "wd")))
+  (let ((h (tuple4 (fresh st #f) (sx (get e 3) env st) (sx (get e 4) env st) (sx (get e 5) env st))))
     (if (and (not (get e 7)) (int-code? (get h 2) st) (int-code? (get h 4) st)) (put! (get st "ints") (get h 1) #t))
-    (put! st "wd" (+ wd 1))
-    (let ((body (sx (get e 6) (assoc env (get e 2) (get h 1)) st)))
-      (put! st "wd" wd)
-      (code2 "for" h body))))
+    (code2 "for" h (sx (get e 6) (assoc env (get e 2) (get h 1)) (loop-context st)))))
 
 ; ---- calls ----
 
@@ -528,7 +531,9 @@
           (code-add! args (sx (get e (+ i 2)) env st))
           (push key (static-key (sv (get e (+ i 2)) env st))))
       (set! i (+ i 1)))
-    (flush-lets prev cur (lead (memo-name (get f F-NAME) key st) args) st)))
+    (let ((p (memo-point (get f F-NAME) key (get st "prefix"))))
+      (push (get st "pending") p)
+      (flush-lets prev cur (lead (get p 3) args) st))))
 
 ; ---- escapes (functions and cells: mix-cells.qc) ----
 
@@ -595,7 +600,7 @@
     (put! st "names" (code-open "names"))
     (put! st "lets" (code-table))
     (let ((raw (sx (get f F-BODY) env st)) (names (get st "names")) (lets (get st "lets")))
-      (let ((body (if (> (len lets) 0) (code2 "let" lets raw) raw)))
+      (let ((body (wrap-lets lets raw)))
         (if (> (len names) 1)
             (code3 "define" (prepend name params) body names)
             (code2 "define" (prepend name params) body))))))

@@ -162,4 +162,28 @@ fn seed_compiles_itself() {
     }
 }
 
+/// P3 cache keys name the exact mix and interpreter inputs, and both projection routes agree.
+#[law]
+fn compiler_provenance_tracks_inputs_and_projection_route() {
+    let mix_hash = crate::hash::hash_bytes(sources(&MIX.concat()).unwrap().as_bytes());
+    let cogen = project::cogen().unwrap();
+    assert_eq!(cogen.provenance.interpreter, "mix");
+    assert_eq!(cogen.provenance.route, project::Route::Mix);
+    assert_eq!(cogen.provenance.mix_hash, mix_hash);
+    assert_eq!(cogen.provenance.source_hash, mix_hash);
+
+    for interp in [&project::QC_INTERP, &project::LUA_INTERP, &project::JS_INTERP, &project::JS2_INTERP] {
+        let source_hash = crate::hash::hash_bytes(sources(interp.source).unwrap().as_bytes());
+        let by_cogen = project::compiler(interp).unwrap();
+        let by_mix = project::mixed_compiler(interp).unwrap();
+        for (generated, route) in [(&by_cogen, project::Route::Cogen), (&by_mix, project::Route::Mix)] {
+            assert_eq!(generated.provenance.interpreter, interp.name);
+            assert_eq!(generated.provenance.route, route, "{}", interp.name);
+            assert_eq!(generated.provenance.mix_hash, mix_hash, "{}", interp.name);
+            assert_eq!(generated.provenance.source_hash, source_hash, "{}", interp.name);
+        }
+        assert_eq!(by_cogen.blocks, by_mix.blocks, "P3 and direct P2 disagree for {}", interp.name);
+    }
+}
+
 }

@@ -9,7 +9,6 @@ use super::project::{self, QC_INTERP as QC};
 use super::tests::{QC_INTERP, QC_PROGRAMS, generate, load_residual, run, specialize};
 use crate::js;
 use crate::laws;
-use crate::qc::primitives;
 use crate::block::{Atom, Blocks, Head, Kind, Ref};
 use crate::qc::reader::read_data;
 
@@ -224,27 +223,11 @@ pub(crate) fn val_str(vm: &mut Vm, v: Value) -> String {
     String::from_utf8_lossy(vm.str_bytes(s).unwrap_or(b"")).into_owned()
 }
 
-/// One QuenchCode compiler source loaded from the crate root with its chunk name.
-fn load_qc(vm: &mut Vm, file: &str, name: &str) -> Result<(), String> {
-    let path = crate::root().join(file);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let proto = boot::cached(vm, &format!("js-fast-{name}"), &text, |vm| boot::bootstrap(vm, text.as_bytes(), name))?;
-    let f = vm.load(Box::new(proto));
-    vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
-}
-
-/// The JS direct compiler (qc/js-compile.qc, set up as `quench-js` sets it up): the instruction
-/// count of the prototype it compiles `src` to.
+/// Instruction count for the same direct compiler used by the JS CLI.
 fn js_compile_instructions(src: &str) -> Result<usize, String> {
-    crate::qc::disk::adopt()?;
-    let mut vm = Vm::new();
-    primitives::register(&mut vm);
-    crate::lib::open_all(&mut vm);
-    js::open_fast_compiler(&mut vm, load_qc)?;
+    let mut vm = js::fast_vm()?;
     let ast = js::source(&mut vm, src, "test.js")?;
-    let compile_fn = vm.get_global("js-compile");
-    let res = vm.with_roots(&[ast], |vm| vm.call(compile_fn, &[ast]).map_err(|e| shown(vm, e)))?;
-    let proto = primitives::take_proto(&mut vm, res.first().copied().unwrap_or(Value::NIL)).ok_or("js-compile: no prototype")?;
+    let proto = js::compile_fast(&mut vm, ast)?;
     Ok(instructions(&proto))
 }
 
@@ -355,6 +338,20 @@ fn bt_violation_lines(vm: &mut Vm, prog: Value, entry: &str, svals: Value, prefi
     Ok(String::from_utf8_lossy(vm.str_bytes(text).unwrap_or(b"")).lines().map(str::to_string).collect())
 }
 
+/// A later dynamic declaration cannot silently erase an earlier static contract.
+#[law]
+fn conflicting_binding_time_declarations_are_reported() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let prog = data(&mut vm, r#"
+        (define BT-SIGS '(("identity" S)))
+        (define BT-SIGS '(("identity" D)))
+        (define (identity x) x)
+    "#).unwrap();
+    let svals = list(&mut vm, &[Value::int(1)]);
+    let lines = bt_violation_lines(&mut vm, prog, "identity", svals, "test").unwrap();
+    assert!(lines.iter().any(|s| s.contains("conflicting declarations for identity")), "{lines:?}");
+}
+
 /// The cause graph of the last analysis (mix-bta.qc's BT-ROOTS, one line a violation: its root's
 /// function, reason, term and class). Returns the static-path count (class "static": not rooted in
 /// dynamic program text). Prints the counts, the top 15 static-path roots, and writes every root
@@ -430,7 +427,7 @@ fn js_second_projection() {
     let mut vm = js_vm();
     second_projection(&mut vm, &project::JS_INTERP, JS_CORPUS, "jsc", "", |vm, src| {
         eval_direct(vm, src).map(|v| val_str(vm, v))
-    }, js_p1);
+    });
 }
 
 fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
@@ -454,7 +451,6 @@ fn second_projection(
     compiler_name: &str,
     label: &str,
     mut direct_eval: impl FnMut(&mut Vm, &str) -> Result<String, String>,
-    p1_eval: fn(&str) -> Result<(String, usize, String), String>,
 ) {
     let by_cogen = project::compiler(interpreter).unwrap_or_else(|e| panic!("P3: cogen({}): {e}", interpreter.name));
     vm.rooted(|vm, r| {
@@ -463,12 +459,13 @@ fn second_projection(
             let ast = js::source(vm, src, "test.js").expect("parse");
             vm.root_forever(ast);
             let direct = direct_eval(vm, src).unwrap_or_else(|e| panic!("{label}direct failed on `{src}`: {e}"));
+            let first = project::first(vm, interpreter, ast).unwrap_or_else(|e| panic!("{label}P1 failed on `{src}`: {e}"));
+            let first_text = text(vm, first);
             let residual = project::generate(vm, r, compile, ast, interpreter.name).expect("compiler generate");
             let shown_text = text(vm, residual);
             let typed = residues(&shown_text);
             assert!(typed.total == 0, "{label}P2 residual has {} typed residues {:?} on `{src}`", typed.total, typed.by_op);
-            let p1_text = p1_eval(src).unwrap_or_else(|e| panic!("{label}P1 failed on `{src}`: {e}")).2;
-            if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1_text, &shown_text) {
+            if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&first_text, &shown_text) {
                 panic!("{label}P2 residual differs from P1 at byte {at} on `{src}`; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
             }
             let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
@@ -610,7 +607,7 @@ fn js2_binding_time_types() {
 #[law]
 fn js2_second_projection() {
     let mut vm = js2_vm();
-    second_projection(&mut vm, &project::JS2_INTERP, JS_CORPUS, "jsc2", "js2 ", |vm, src| js2_direct(vm, src), js2_p1);
+    second_projection(&mut vm, &project::JS2_INTERP, JS_CORPUS, "jsc2", "js2 ", |vm, src| js2_direct(vm, src));
 }
 
 /// The features the staged interpreter adds to stage 1 (qc/js2-syntax.qc), each program with its
@@ -669,17 +666,28 @@ fn js2_check_corpus(corpus: &[(&str, &str)], kind: &str) {
             Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
             Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
-        match js2_p1_counted(&mut vm, src) {
-            Ok((value, _, p1_text)) => {
-                let p1 = val_str(&mut vm, value);
-                if p1 != want {
-                    bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
-                }
-                let typed = residues(&p1_text);
-                if typed.total != 0 {
-                    bad.push(format!("js2 P1 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
-                }
+        let ast = match js::source(&mut vm, src, "test.js") {
+            Ok(ast) => ast,
+            Err(e) => {
+                bad.push(format!("js2 P1 parse failed on `{src}`: {e}"));
+                return bad;
             }
+        };
+        let p1 = match project::first(&mut vm, &project::JS2_INTERP, ast) {
+            Ok(p1) => p1,
+            Err(e) => {
+                bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or("")));
+                return bad;
+            }
+        };
+        let p1_text = text(&mut vm, p1);
+        let typed = residues(&p1_text);
+        if typed.total != 0 {
+            bad.push(format!("js2 P1 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
+        }
+        match js2_run_residual(&mut vm, p1) {
+            Ok(got) if got == want => {}
+            Ok(got) => bad.push(format!("js2 P1 gives {got} on `{src}`, want {want}")),
             Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
         }
         bad
@@ -709,6 +717,14 @@ fn js2_check_corpus(corpus: &[(&str, &str)], kind: &str) {
             let typed = residues(&p2_text);
             if typed.total != 0 {
                 bad.push(format!("js2 P2 keeps {} typed residues {:?} on `{src}`", typed.total, typed.by_op));
+            }
+            if let Ok(p1) = project::first(vm, &project::JS2_INTERP, ast) {
+                let p1_text = text(vm, p1);
+                if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1_text, &p2_text) {
+                    bad.push(format!("js2 P2 residual differs from P1 at byte {at} on `{src}`; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}"));
+                }
+            } else {
+                bad.push(format!("js2 P1 failed while checking P2 equality on `{src}`"));
             }
             // Each program runs in a fresh realm, as the direct and P1 checks do (one VM each).
             call(vm, "es-realm-reset", &[]).expect("es-realm-reset");
@@ -832,44 +848,42 @@ fn lua_second_projection() {
     assert!(unlawful.is_empty(), "P2 is not Jones-optimal on AWFY (residual instructions <= lua.qc's):\n{}", unlawful.join("\n"));
 }
 
-/// Typed Jones: the first projection keeps every type the interpreter's facts give, so the
-/// residual never falls back to the universal value representation for a statically typed value.
-/// A typed residue is a generic operation (`GENERIC_OPS`: arithmetic, comparison, `kind`, a generic
-/// conversion) whose operands all have a statically known type: a literal; a binding of a literal,
-/// of a comparison or `not`, or of arithmetic on known operands, never assigned by `set!`; a
-/// `for` control variable with integer literal start and step; or a comparison or `not` itself.
-/// `kind` is counted as a residue when its argument is known, but its result is not a known type,
-/// so the test on it is not counted twice. Counted over QC P1 (`QC_PROGRAMS`), JS P1 (`JS_CORPUS`),
-/// and Lua P1 and P2 on AWFY, and printed per program. The law asserts 0 over all of them.
-/// Not yet counted: cells that never need boxing (no capture analysis), and tag dispatch on a
-/// static tag beyond these operations.
+/// Inspect residual code for generic operations whose operands have statically known
+/// types. This checks literals, immutable bindings, typed results and integer loop indices.
+/// It does not establish absence of unnecessary boxes or all static tag dispatch.
+/// Neither execution of AWFY nor instruction counting is required for this law.
 #[law]
 fn typed_residues() {
     use super::lua_tests::awfy_residual_text;
-    let (mut vm, qc) = vm_with_mix().unwrap();
-    load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
+    let (mut vm, _) = vm_with_mix().unwrap();
     let mut rows: Vec<(String, Residues)> = Vec::new();
     for &(src, _) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
-        let (text, _) = specialize(&mut vm, qc, &QC_INTERP, "qi-run", &[false], &[prog]);
-        rows.push((format!("QC P1  {src}"), residues(&text)));
+        let residual = project::first(&mut vm, &QC, prog).unwrap();
+        rows.push((format!("QC P1  {src}"), residues(&text(&mut vm, residual))));
     }
     let js = crate::parallel::map(JS_CORPUS, |&(src, _)| {
-        let (_, _, text) = js_p1(src).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
-        (format!("JS P1  {src}"), residues(&text))
+        let mut vm = js_vm();
+        let ast = js::source(&mut vm, src, "test.js").unwrap_or_else(|e| panic!("JS parse on `{src}`: {e}"));
+        let residual = project::first(&mut vm, &project::JS_INTERP, ast).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {e}"));
+        (format!("JS P1  {src}"), residues(&text(&mut vm, residual)))
     });
     rows.extend(js);
     let js2 = crate::parallel::map(JS_CORPUS, |&(src, _)| {
-        let (_, _, text) = js2_p1(src).unwrap_or_else(|e| panic!("JS2 P1 on `{src}`: {}", e.lines().next().unwrap_or("")));
-        (format!("JS2 P1 {src}"), residues(&text))
+        let mut vm = js2_vm();
+        let ast = js::source(&mut vm, src, "test.js").unwrap_or_else(|e| panic!("JS2 parse on `{src}`: {e}"));
+        let residual = project::first(&mut vm, &project::JS2_INTERP, ast).unwrap_or_else(|e| panic!("JS2 P1 on `{src}`: {e}"));
+        (format!("JS2 P1 {src}"), residues(&text(&mut vm, residual)))
     });
     rows.extend(js2);
     let lua = crate::parallel::map(&awfy_names(), |name| {
-        (name.clone(), awfy_residual_text(Projection::First, name), awfy_residual_text(Projection::Second, name))
+        let p1 = awfy_residual_text(Projection::First, name);
+        let p2 = awfy_residual_text(Projection::Second, name);
+        (name.clone(), p1, p2)
     });
     for (name, p1, p2) in lua {
-        let p1 = p1.unwrap_or_else(|e| panic!("Lua P1 on {name}: {}", e.lines().next().unwrap_or("")));
-        let p2 = p2.unwrap_or_else(|e| panic!("Lua P2 on {name}: {}", e.lines().next().unwrap_or("")));
+        let p1 = p1.unwrap_or_else(|e| panic!("Lua P1 residual text on {name}: {}", e.lines().next().unwrap_or("")));
+        let p2 = p2.unwrap_or_else(|e| panic!("Lua P2 residual text on {name}: {}", e.lines().next().unwrap_or("")));
         if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1, &p2) {
             panic!("Lua P2 residual differs from P1 at byte {at} on {name}; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
         }
@@ -877,7 +891,7 @@ fn typed_residues() {
         rows.push((format!("Lua P2  {name}"), residues(&p2)));
     }
     let lines: Vec<String> = rows.iter().map(|(label, r)| format!("{label}: {} typed residues {:?}", r.total, r.by_op)).collect();
-    eprintln!("typed residues per program (generic operations on statically typed operands):\n{}", lines.join("\n"));
+    eprintln!("typed residues per residual (generic operations on statically typed operands):\n{}", lines.join("\n"));
     let total: usize = rows.iter().map(|(_, r)| r.total).sum();
     assert_eq!(total, 0, "the residuals keep {total} typed residues (generic operations on statically typed operands)");
 }
@@ -898,6 +912,8 @@ mod typed_residue_tests {
         assert_eq!(residues("(= (kind \"s\") \"string\")").total, 1);
         assert_eq!(residues("(for (i 1 n) (+ i 1))").total, 1);
         assert_eq!(residues("(for (i 1 n) (+ i n))").total, 0);
+        assert_eq!(residues("(for (i (start) n) (+ 1 2))").total, 1);
+        assert_eq!(residues("(for (i 1 n (step)) (+ i 1))").total, 0);
     }
 
     #[test]

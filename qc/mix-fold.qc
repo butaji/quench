@@ -196,12 +196,9 @@
   (if (not (guard-test? c st))
       (sx (get e i) env st)
       (let ((facts (get st "facts")) (x (get (get c 2) 2)) (k (get (get c 3) 2)))
-        (let ((key (if holds x (.. x " " k))) (old nil))
-          (set! old (get facts key))
-          (put! facts key (if holds k #t))
-          (let ((r (sx (get e i) env st)))
-            (put! facts key old)
-            r)))))
+        (let ((key (if holds x (.. x " " k))))
+          (let ((branch (assoc facts key (if holds k #t))))
+            (sx (get e i) env (assoc st "facts" branch)))))))
 
 ; ---- stable facts ----
 

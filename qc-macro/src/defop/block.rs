@@ -46,7 +46,7 @@ fn status(s: &str) -> T {
 }
 
 /// The payload of a coded call's code `c` and slot `o`, decoded as `ty`.
-fn decode(o: &T, ty: T) -> T {
+pub(super) fn decode(o: &T, ty: T) -> T {
     t().p("<").add(ty).id("as").path(&["crate", "vm", "wire", "Decode"]).p(">").p("::").id("decode").paren(t().id("c").p(",").p("&").add(o.clone()))
 }
 

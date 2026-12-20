@@ -33,9 +33,8 @@ fn captured(capture: &Path, run: impl FnOnce()) -> String {
 }
 
 /// Each Lua program of `tests/lua` with its lua5.4 `.expected` output, in name order.
-fn lua_corpus() -> Vec<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lua");
-    let mut paths: Vec<_> = std::fs::read_dir(&dir).expect("tests/lua").filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "lua")).collect();
+fn lua_corpus(dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir).expect(ql::LUA_TESTS_DIR).filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "lua")).collect();
     paths.sort();
     paths
 }
@@ -71,11 +70,11 @@ fn clif_handlers_run() {
     // same handlers: its output is the program's `.expected`. The VMs live for the process, as
     // `quench-exp`'s do.
     // Run from the corpus's directory, as its `.expected` files name the scripts (`bench/check.sh`).
-    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lua");
+    let corpus = ql::root().join(ql::LUA_TESTS_DIR);
     std::env::set_current_dir(&corpus).expect("the corpus directory");
     let capture = std::env::temp_dir().join(format!("clif-handlers-{}.out", std::process::id()));
     let mut failed = Vec::new();
-    for script in lua_corpus() {
+    for script in lua_corpus(&corpus) {
         let expected = std::fs::read_to_string(script.with_extension("expected")).expect("the expected output");
         let name = script.file_name().expect("a file").to_string_lossy().into_owned();
         let out = captured(&capture, || {

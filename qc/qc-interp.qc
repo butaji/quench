@@ -47,12 +47,10 @@
           ((and (= (kind h) "string") (get QI-PRIMS h) (not (ic-lookup env h))) (qi-prim h e env))
           (else (ic-call (qi-ev h env) e 2 env)))))
 
-(define (qi-tags names)
-  (let ((t (table)) (i 1))
-    (while (<= i (len names))
-      (put! t (get names i) #t)
-      (set! i (+ i 1)))
-    t))
+(define (qi-tags-loop names i tags)
+  (if (> i (len names)) tags
+      (qi-tags-loop names (+ i 1) (assoc tags (get names i) #t))))
+(define (qi-tags names) (qi-tags-loop names 1 (table)))
 
 (define QI-SPECIAL (qi-tags '("quote" "if" "cond" "and" "or" "do" "let" "set!" "while" "define" "fn"
                               "return" "break" "for" "send" "call*" "return*" "list*" "let-values"

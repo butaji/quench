@@ -11,6 +11,7 @@
 //!   so callers through that binding run the generic code with no per-use check.
 
 use crate::heap::str::Str;
+use crate::heap::Heap;
 use crate::heap::table::Table;
 use crate::value::{TAG_STR, TAG_TABLE, Value};
 use crate::vm::Vm;
@@ -35,19 +36,23 @@ impl Dep {
         let i = ranges.partition_point(|&(start, _)| start <= at);
         i > 0 && at < ranges[i - 1].1
     }
+    /// Invalidates a cached site without heap access.
+    pub fn invalidate_site(self) {
+        let Dep::Site(s) = self else { return };
+        // SAFETY: a site lives as long as its prototype; freed code drops these dependents.
+        unsafe { (*s).forget() }
+    }
     /// Re-points the dependent at its generic form.
-    pub fn invalidate(self) {
+    pub fn invalidate(self, heap: &mut Heap) {
         match self {
-            // SAFETY: a site lives as long as its prototype, which lives as long as the table
-            // holding this dependent (`Heap::sweep` drops the dependents of freed code).
-            Dep::Site(s) => unsafe { (*s).forget() },
+            Dep::Site(_) => self.invalidate_site(),
             // SAFETY: a cell lives as long as its prototype (as `Site`); a cached op's has a site.
             Dep::Cell(c) => unsafe {
                 (*I(c).site()).forget();
                 generic(c);
             },
             // SAFETY: a rebind's target is kept alive by its holder (`gc`); the key exists there.
-            Dep::Rebind { target, key, generic } => unsafe { (*target).replace_str(key, generic) },
+            Dep::Rebind { target, key, generic } => unsafe { (*target).replace_str(heap, key, generic) },
         }
     }
 }

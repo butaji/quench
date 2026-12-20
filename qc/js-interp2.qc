@@ -88,7 +88,6 @@
   ("jt-cont-env" S D S)
   ("jt-continue" S S D D)
   ("jt-copy-args" D D D D)
-  ("jt-copy-back" S S D)
   ("jt-copy-iter" S S S S D S S D S)
   ("jt-copy-names" S S S S S S D S S D S)
   ("jt-decl-names" S S S)
