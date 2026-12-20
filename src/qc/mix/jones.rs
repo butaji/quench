@@ -670,6 +670,40 @@ const JS_CLASS: &[(&str, &str)] = &[
     ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
 ];
 
+/// An identifier reference keeps its use site's strictness. Resolving an
+/// unbound name precedes RHS evaluation, while PutValue follows it.
+#[law]
+fn js_global_write_references() {
+    check_js_projections(&[
+        ("'use strict'; Object.prototype.inheritedGlobal=3; inheritedGlobal+=2; globalThis.inheritedGlobal===5&&Object.prototype.inheritedGlobal===3;", "true"),
+        ("'use strict';let n=0;Object.defineProperty(Object.prototype,'myProp',{get(){n++;return 3;},set(v){n+=v},configurable:true});myProp++;n;", "5"),
+        ("'use strict';let r=false;try{missingName=(globalThis.missingName=1)}catch(e){r=e instanceof ReferenceError}r&&missingName===1;", "true"),
+        ("'use strict';globalThis.a=1;let r=false;try{a=(delete globalThis.a,2)}catch(e){r=e instanceof ReferenceError}r&&!('a' in globalThis);", "true"),
+        ("'use strict';let r;try{({a:undeclared}={get a(){globalThis.undeclared=3;return 5;}})}catch(e){r=e instanceof ReferenceError}r&&undeclared===3;", "true"),
+        ("function f(){'use strict';return function g(){g=1;}}let ok=false;try{f()()}catch(e){ok=e instanceof TypeError}ok;", "true"),
+        ("let r=false,o={x:1};with(o){let f=function(){'use strict';x=(delete o.x,4)};try{f()}catch(e){r=e instanceof ReferenceError}}r&&!('x' in o);", "true"),
+    ]);
+}
+
+/// Simple targets resolve before the corresponding source read. Nested
+/// patterns begin resolving their children once they receive the value.
+#[law]
+fn js_destructuring_reference_order() {
+    check_js_projections(&[
+        ("let x=0,o={x:1};with(o){({a:x}={get a(){delete o.x;return 5;}})}x===0&&o.x===5;", "true"),
+        ("let x=0,o={x:1};with(o){[x]={[Symbol.iterator](){return this},next(){delete o.x;return {value:4}}}}x===0&&o.x===4;", "true"),
+        ("let x=0,o={x:1};with(o){[...x]={[Symbol.iterator](){return this},next(){delete o.x;return {done:true}}}}x===0&&o.x.length===0;", "true"),
+        ("let x=0,o={x:1};with(o){({...x}={get a(){delete o.x;return 4;}})}x===0&&o.x.a===4;", "true"),
+        ("let a,b,c,r;[a,,b=4,...r]=[2,3,undefined,8,9];({k:c=5}={});[a,b,c,...r].join(',');", "2,4,5,8,9"),
+        ("let obj={},log=[];function key(){log.push(1);return 'x'}[obj[key()]=5]={[Symbol.iterator](){return this},next(){log.push(2);return {done:true}}};[...log,obj.x].join(',');", "1,2,5"),
+        ("let a,b;({a=()=>0,x:[b]}={x:[2]});a.name==='a'&&b===2;", "true"),
+        ("let x=0,log=[];function key(){throw 4}try{[x[key()]]={[Symbol.iterator](){return this},next(){log.push(2);return {value:2}},return(){log.push(3);return {}}}}catch(e){log.push(e)}log.join(',');", "3,4"),
+        ("var {a,b=2}={a:1};var [c,d]=[3,4];a+b+c+d;", "10"),
+        ("let x=0;for([x] of [[1],[2]]){}x;", "2"),
+        ("let x=0;let r=([x]=[1]);r[0]===1&&x===1;", "true"),
+    ]);
+}
+
 /// Abrupt resumes must unwind inside-out, even across another suspension.
 #[law]
 fn js_generator_completions() {
