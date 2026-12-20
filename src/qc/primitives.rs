@@ -49,6 +49,7 @@ macro_rules! for_primitives {
             "conj" conj,
             "copy" copy,
             "slice" slice,
+            "text-split" text_split,
             "hash36" hash36,
             "code" code,
             "table-new" table_new,
@@ -398,6 +399,20 @@ pub(crate) fn slice(vm: &mut Vm, a: &[Value]) -> Result1 {
     let out = vm.heap.table_value(n, 0);
     for k in 0..n {
         let v = vm.index_value(x, Value::int(i + k as i64))?;
+        vm.set(out, Value::int(k as i64 + 1), v)?;
+    }
+    Ok(out)
+}
+
+/// `text-split(s, sep)`: the parts of the text `s` (a string or a name) between the byte `sep`, as
+/// a table of strings (the printers of qc/rust-ops.qc split an op's `OP:FACT` name with it).
+pub fn text_split(vm: &mut Vm, a: &[Value]) -> Result1 {
+    let src = bytes(vm, arg(a, 0));
+    let sep = bytes(vm, arg(a, 1)).first().copied().unwrap_or(b':');
+    let parts: Vec<Vec<u8>> = src.split(|&b| b == sep).map(<[u8]>::to_vec).collect();
+    let out = vm.heap.table_value(parts.len(), 0);
+    for (k, part) in parts.iter().enumerate() {
+        let v = vm.string(part);
         vm.set(out, Value::int(k as i64 + 1), v)?;
     }
     Ok(out)

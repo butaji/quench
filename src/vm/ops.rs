@@ -1,7 +1,7 @@
-//! The handlers, one per opcode, printed by `qc_ops!` from their Block definitions in qc/ops/*.qc
-//! (the one home of each op's meaning) over the prims of `prim`. Also printed from there:
-//! `handler(op)` (the dispatch table's entries), `operands(op)` (each cell's layout) and `PRIMS`.
-//! The paths the Blocks name resolve here.
+//! The handlers, one per opcode: `ops_gen.rs`, printed by `qc/rust-ops.qc` from the Block definitions in
+//! qc/ops/*.qc (`qx gen`; a stale file fails `cargo test`). Also printed there: `handler(op)` (the
+//! dispatch table's entries), `operands(op)` (each cell's layout), `specialized` and `PRIMS`. The paths
+//! the Blocks name resolve here.
 
 use super::Vm;
 use super::arith::{Arith, Order};
@@ -22,4 +22,4 @@ impl Vm {
     }
 }
 
-qc_macro::qc_ops!();
+include!("ops_gen.rs");

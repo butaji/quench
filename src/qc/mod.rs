@@ -20,6 +20,7 @@ pub mod point;
 pub mod primitives;
 pub mod purity;
 pub mod reader;
+pub mod rust_ops;
 pub mod residual;
 pub(crate) mod records;
 pub mod rt;
