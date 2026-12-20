@@ -152,11 +152,7 @@
 (define (discardable? c)
   (or (constant? c)
       (and (= (kind c) "table") (= (get c 1) "list")
-           (let ((i 2) (ok #t))
-             (while (and ok (<= i (len c)))
-               (set! ok (constant? (get c i)))
-               (set! i (+ i 1)))
-             ok))))
+           (all-constant? (rest-of c)))))
 
 (define (wrap-let binds body st)
   (if (or (= (len binds) 0)
@@ -365,7 +361,7 @@
 ; integers (int+ int- int*), and a division of numbers the float one (float/). Each gives the
 ; generic operation's value on those operands.
 (define INT-HEADS (tag-set '("int+" "int-" "int*")))
-(define INT-VARIANTS (let ((t (table))) (put! t "+" "int+") (put! t "-" "int-") (put! t "*" "int*") t))
+(define INT-VARIANTS (record-of '("+" "int+" "-" "int-" "*" "int*")))
 ; Numeric facts follow immutable lets and typed results. Generic arithmetic can change
 ; representation, so only the typed heads establish a result kind.
 (define (numeric-kind c st)
@@ -400,19 +396,15 @@
            (code2 (numeric-head b (get args 2) (get args 3) st) (get args 2) (get args 3))))
         (else (lead op args))))
 
-(define ASSIGN-BASE (let ((t (table)))
-                      (put! t "+=" "+") (put! t "-=" "-") (put! t "*=" "*") (put! t "/=" "/")
-                      t))
+(define ASSIGN-BASE (record-of '("+=" "+" "-=" "-" "*=" "*" "/=" "/")))
 
 ; The runtime's operators on two numbers, and the VM operation each is on them (the runtime's
 ; es-add of numbers is `+`, es-lt of numbers `<`, es-strict-eq of numbers `=`, es-div of numbers
 ; the float division, `float/`; the int variants of + - * when both are integers). The residual
 ; then calls no runtime function: es-binop over a number operator is the VM operator of its kind.
-(define NUM-OPS (let ((t (table)))
-                  (put! t "+" "+") (put! t "-" "-") (put! t "*" "*") (put! t "/" "float/")
-                  (put! t "<" "<") (put! t "<=" "<=") (put! t ">" ">") (put! t ">=" ">=")
-                  (put! t "===" "=") (put! t "==" "=")
-                  t))
+(define NUM-OPS (record-of '("+" "+" "-" "-" "*" "*" "/" "float/"
+                             "<" "<" "<=" "<=" ">" ">" ">=" ">="
+                             "===" "=" "==" "=")))
 (define (numeric-head sym a b st)
   (let ((iv (get INT-VARIANTS sym)))
     (if (and iv (int-code? a st) (int-code? b st)) iv (get NUM-OPS sym))))
@@ -565,7 +557,7 @@
 ; (f, static values) memoized in the seen list.
 ; A static nil in a memo key: a list holds no nil (its length would end there), so nil is this
 ; record, named by its own id like a two-level node (point.rs).
-(define NIL-KEY (let ((t (table))) (put! t "id" "nil%") t))
+(define NIL-KEY (record-of '("id" "nil%")))
 (define (static-key v) (if (= v nil) NIL-KEY v))
 (define (static-of-key v) (if (= v NIL-KEY) nil v))
 
@@ -608,7 +600,7 @@
 
 ; ("ESCD" kind slot body): a run-time escape (mixrt.rs): (with-return (fn (k) body)), its body a
 ; residual function of its own.
-(define ESCAPE-MAKERS (let ((t (table))) (put! t "ret" "with-return") (put! t "brk" "with-break") (put! t "jmp" "with-goto") t))
+(define ESCAPE-MAKERS (record-of '("ret" "with-return" "brk" "with-break" "jmp" "with-goto")))
 
 (define (sd-run-escape e env st)
   (let ((k (fresh st #f)) (params (code-table)))

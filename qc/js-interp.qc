@@ -3288,25 +3288,29 @@
                (ji-gen-can-step? stmts (+ i 1) #t))
               (else #f)))))
 
+; Walk the declarations independently of the suspended environment. Only
+; syntax determines the next index, even when an initializer changes the scope.
 (define (ji-gen-step-decls decls j env vkind)
-  (if (> j (len decls))
-      env
-      (let ((d (get decls j)) (is-const (= vkind "const")))
-        (let ((pat (get d 2)) (init (get d 3)))
-          (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
-            (if (= (kind pat) "string")
-                (let ((ec (ic-lookup env pat)))
-                  (if init (ji-set-fn-name val init pat))
-                  (if ec
-                      (do (cell-set! ec val)
-                          (let ((e2 (if is-const (list (.. "%js-const:" pat) ec env) env)))
-                            (ji-gen-step-decls decls (+ j 1) e2 vkind)))
-                      (let ((c (cell val pat #t)))
-                        (let ((e2 (if is-const (list (.. "%js-const:" pat) c (list pat c env)) (list pat c env))))
-                          (ji-gen-step-decls decls (+ j 1) e2 vkind)))))
-                (let ((env2 (ji-lex-pat pat env)))
-                  (ji-init-pat pat val env2)
-                  (ji-gen-step-decls decls (+ j 1) env2 vkind))))))))
+  (while (<= j (len decls))
+    (let ((d (get decls j)))
+      (set! env (ji-gen-step-decl (get d 2) (get d 3) env (= vkind "const"))))
+    (set! j (+ j 1)))
+  env)
+
+(define (ji-gen-step-decl pat init env is-const)
+  (let ((val (if init (ji-expr-named init env (if (= (kind pat) "string") pat nil)) ES-UNDEF)))
+    (if (= (kind pat) "string")
+        (let ((ec (ic-lookup env pat)))
+          (if init (ji-set-fn-name val init pat))
+          (if ec
+              (do (cell-set! ec val)
+                  (if is-const (list (.. "%js-const:" pat) ec env) env))
+              (let ((c (cell val pat #t)))
+                (let ((next (list pat c env)))
+                  (if is-const (list (.. "%js-const:" pat) c next) next)))))
+        (let ((next (ji-lex-pat pat env)))
+          (ji-init-pat pat val next)
+          next))))
 
 (define (ji-gen-step-hoist stmts i env)
   (if (> i (len stmts))

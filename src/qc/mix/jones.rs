@@ -24,16 +24,21 @@ pub(crate) fn residues(text: &str) -> Residues {
 /// The JS interpreter's first projection on one program: its value, the instruction count of the
 /// residual (its chunk and nested functions) and the residual's text.
 pub(crate) fn eval_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
+    eval_p1(vm, src, instructions)
+}
+
+// Projection validation runs the same residual without requesting an instruction count.
+fn eval_p1<T>(vm: &mut Vm, src: &str, inspect: impl FnOnce(&Proto) -> T) -> Result<(Value, T, String), String> {
     let ast = js::source(vm, src, "test.js")?;
     vm.root_forever(ast);
     let residual = project::first(vm, &project::JS_INTERP, ast)?;
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
     let proto = boot::residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
-    let count = instructions(&proto);
+    let info = inspect(&proto);
     call(vm, "ji-install-caller", &[])?;
     let res = boot::run(vm, proto).map_err(|e| format!("{}\n{shown_text}", e))?;
-    Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
+    Ok((res.first().copied().unwrap_or(Value::NIL), info, shown_text))
 }
 
 pub(crate) fn js_vm() -> Vm {
@@ -268,8 +273,9 @@ fn check_js_projections(corpus: &[(&str, &str)]) {
     let first = crate::parallel::map(corpus, |&(src, want)| {
         let direct = js_direct_str(&mut js_vm(), src).unwrap_or_else(|e| panic!("direct on {src}: {e}"));
         assert_eq!(direct, want, "direct on {src}");
-        let (value, _, code) = js_p1(src).unwrap_or_else(|e| panic!("P1 on {src}: {e}"));
-        assert_eq!(value, want, "P1 on {src}");
+        let mut vm = js_vm();
+        let (value, (), code) = eval_p1(&mut vm, src, |_| ()).unwrap_or_else(|e| panic!("P1 on {src}: {e}"));
+        assert_eq!(val_str(&mut vm, value), want, "P1 on {src}");
         code
     });
     let mut vm = js_vm();
@@ -363,6 +369,7 @@ const JS_CLASS: &[(&str, &str)] = &[
 ];
 
 const JS_FEATURES: &[(&str, &str)] = &[
+    ("let x, y; [, x, , y] = [1, 2, 3, 4]; x + y;", "6"),
     (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
     (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),
     (r#"let t = 0; switch (3) { case 1: let k = 1; break; default: t = 7; } t;"#, "7"),
