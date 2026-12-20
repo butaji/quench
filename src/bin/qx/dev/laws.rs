@@ -214,20 +214,50 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
-const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface)];
+const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface), ("meta", kernel_meta), ("meta_tower", kernel_meta_tower)];
 
-/// The KQ corpus (`qc/kernel/tests`, compiled in): each program's printed value is its first line's
-/// `; => ` value.
-fn kernel_corpus() {
-    const PREFIX: &str = "qc/kernel/tests/";
+/// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
+const CORPUS: &str = "qc/kernel/tests/";
+const EVALUATOR: &str = "qc/kernel/eval.qc";
+
+/// The KQ corpus (`qc/kernel/tests`, compiled in): (path, source) in name order.
+fn corpus() -> Vec<(&'static str, &'static str)> {
+    ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(CORPUS)).copied().collect()
+}
+
+/// The value a program's first line `; => ` names.
+fn expected(text: &str) -> Option<&str> {
+    text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim)
+}
+
+/// The compiled-in source of `path`.
+fn compiled(path: &str) -> &'static str {
+    ql::qc::built::FILES.iter().find(|(p, _)| *p == path).map_or_else(|| panic!("{path} is not compiled in"), |(_, s)| s)
+}
+
+/// The value the Rust kernel shows for `program`, a KQ expression, run as `(let ((run EVALUATOR))
+/// (run (quote PROGRAM) () identity))`: the evaluator is itself a KQ expression, so this runs it
+/// on the Rust kernel.
+fn meta_run(program: &str) -> String {
+    let src = format!("(let ((run {}\n)) (run (quote {program}\n) (quote ()) (fn (v) v)))", compiled(EVALUATOR));
+    ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+}
+
+/// The value the Rust kernel shows for `program`, a KQ expression.
+fn direct(program: &str) -> String {
+    ql::kernel::run_source(program.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+}
+
+/// Each corpus program, run by `run`, shows its first line's `; => ` value.
+fn check_corpus(run: fn(&str) -> String) {
     let mut failed = Vec::new();
-    let programs: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
+    let programs = corpus();
     for (path, text) in &programs {
-        let Some(want) = text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim) else {
+        let Some(want) = expected(text) else {
             failed.push(format!("{path}: no `; => ` first line"));
             continue;
         };
-        let got = ql::kernel::run_source(text.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v));
+        let got = run(text);
         if got != want {
             failed.push(format!("{path}: want {want}, got {got}"));
         }
@@ -236,18 +266,47 @@ fn kernel_corpus() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// The KQ corpus (`qc/kernel/tests`, compiled in) on the Rust kernel.
+fn kernel_corpus() {
+    check_corpus(direct);
+}
+
+/// The KQ corpus run by the KQ evaluator in `qc/kernel/eval.qc` on the Rust kernel.
+fn kernel_meta() {
+    check_corpus(meta_run);
+}
+
+/// The evaluator running the evaluator: `EVALUATOR` runs a program that is itself `EVALUATOR`
+/// running the test program. Each shows the value the Rust kernel shows for the test program alone.
+fn kernel_meta_tower() {
+    const TOWER: &[(&str, &str)] = &[
+        ("(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fact 5))", "120"),
+        ("(let ((make (fn (n) (fn (m) (%add n m)))) (add5 (make 5))) (add5 10))", "15"),
+        ("(reset (%add 1 (shift k (%add (k 10) (k 20)))))", "32"),
+    ];
+    let evaluator = compiled(EVALUATOR);
+    let mut failed = Vec::new();
+    for (program, want) in TOWER {
+        let inner = format!("(let ((run2 {evaluator}\n)) (run2 (quote {program}\n) (quote ()) (fn (v) v)))");
+        let tower = meta_run(&inner);
+        let alone = direct(program);
+        if alone != *want || tower != *want {
+            failed.push(format!("{program}: want {want}, direct {alone}, tower {tower}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// The QC surface forms (`qc/kernel/surface.qc`, compiled in): each program of `qc/kernel/surface-tests`
 /// is expanded to a KQ term by `expand`, run in the kernel, and its printed value is its first line's.
 fn kernel_surface() {
-    const SURFACE: &str = "qc/kernel/surface.qc";
     const PREFIX: &str = "qc/kernel/surface-tests/";
-    let files = &ql::qc::built::FILES;
-    let (_, surface) = files.iter().find(|(p, _)| *p == SURFACE).expect("qc/kernel/surface.qc is compiled in");
-    let tests: Vec<_> = files.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
+    let surface = compiled("qc/kernel/surface.qc");
+    let tests: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
     assert!(tests.len() >= 20, "the surface corpus has {} programs, at least 20 expected", tests.len());
     let mut failed = Vec::new();
     for (path, text) in &tests {
-        let Some(want) = text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim) else {
+        let Some(want) = expected(text) else {
             failed.push(format!("{path}: no `; => ` first line"));
             continue;
         };
