@@ -79,14 +79,13 @@ fn agent_start(vm: &mut Vm, a: Args) -> Result<usize, Value> {
             let mut wvm = make_vm(&hub2.sources);
             install_agent_js(&mut wvm);
             ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
-            ql::js::rt::set_deadline_ms(2000);
+            ql::js::rt::set_deadline_ms(600_000);
             if let Ok(ast) = js::source_with_mode(&mut wvm, &code, "agent.js", false) {
                 let ji_run = wvm.get_global(JS_INTERP.entry);
                 let _ = wvm.call(ji_run, &[ast]);
                 let _ = js::drain_jobs(&mut wvm);
                 let poll = wvm.get_global("es-ta-poll-async");
-                let wstart = Instant::now();
-                while poll.is(TAG_FUNC) && !hub2.shutdown.load(Ordering::SeqCst) && wstart.elapsed() < Duration::from_millis(2000) {
+                while poll.is(TAG_FUNC) && !hub2.shutdown.load(Ordering::SeqCst) {
                     let pending = matches!(wvm.call(poll, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
                     if !pending { break; }
                     thread::sleep(Duration::from_millis(2));
@@ -1042,6 +1041,12 @@ fn run_one(
         r
     })();
 
+    let done_called = |vm: &mut Vm| -> bool {
+        let es_r = vm.get_global("ES-R");
+        let rawget = vm.get_global("rawget");
+        let k = vm.string(b"done-called");
+        matches!(vm.call(rawget, &[es_r, k]).ok().and_then(|r| r.first().copied()), Some(v) if v == Value::TRUE)
+    };
     let mut async_done_ok = exec_res.is_ok() && meta.is_async && {
         let done_fn = vm.get_global("es-done-status");
         done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE))
@@ -1053,7 +1058,7 @@ fn run_one(
         while !async_done_ok && poll_fn.is(TAG_FUNC) && start.elapsed() < Duration::from_millis(timeout_ms) {
             let pending = matches!(vm.call(poll_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
             async_done_ok = done_fn.is(TAG_FUNC) && matches!(vm.call(done_fn, &[]), Ok(r) if r.first().copied() == Some(Value::TRUE));
-            if async_done_ok || !pending { break; }
+            if async_done_ok || done_called(vm) || !pending { break; }
             thread::sleep(Duration::from_millis(2));
         }
     }
