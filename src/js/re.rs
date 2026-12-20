@@ -17,7 +17,12 @@ fn validate_re_flags(flags: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-struct ReLower<'a> { b: &'a mut Blocks, caps: i64 }
+struct ReLower<'a> { b: &'a mut Blocks, caps: i64, unicode: bool, err: Option<&'static str> }
+
+fn split_surr(cp: u32) -> (i64, i64) {
+    let sub = cp - 0x10000;
+    ((0xD800 + (sub >> 10)) as i64, (0xDC00 + (sub & 0x3FF)) as i64)
+}
 
 impl ReLower<'_> {
     fn tag(&mut self, s: &str) -> Ref { self.b.string(s.as_bytes()) }
@@ -47,10 +52,28 @@ impl ReLower<'_> {
     fn term(&mut self, t: &oxc_regular_expression::ast::Term<'_>) -> Ref {
         use oxc_regular_expression::ast::{BoundaryAssertionKind as B, CharacterClassContentsKind as K, LookAroundAssertionKind as L, Modifier, Term};
         match t {
-            Term::Character(c) => { let cp = self.b.int(c.value as i64); self.node("Char", &[cp]) }
+            Term::Character(c) => {
+                if !self.unicode && c.value >= 0x10000 {
+                    let (hi, lo) = split_surr(c.value);
+                    let (hr, lr) = (self.b.int(hi), self.b.int(lo));
+                    let (ch, cl) = (self.node("Char", &[hr]), self.node("Char", &[lr]));
+                    let tr = self.b.node_of(&[ch, cl]);
+                    self.node("Seq", &[tr])
+                } else { let cp = self.b.int(c.value as i64); self.node("Char", &[cp]) }
+            }
             Term::Dot(_) => self.node("Dot", &[]),
             Term::BoundaryAssertion(ba) => {
-                let k = self.tag(match ba.kind { B::Start | B::StartBuffer => "^", B::End | B::EndBuffer | B::EndBufferOptionalNewline => "$", B::Boundary => "b", B::NegativeBoundary => "B" });
+                let s = match ba.kind {
+                    B::Start => "^",
+                    B::End => "$",
+                    B::Boundary => "b",
+                    B::NegativeBoundary => "B",
+                    B::StartBuffer | B::EndBuffer | B::EndBufferOptionalNewline => {
+                        self.err = Some("Invalid escape");
+                        "^"
+                    }
+                };
+                let k = self.tag(s);
                 self.node("Anchor", &[k])
             }
             Term::CharacterClass(cc) => {
@@ -96,7 +119,15 @@ impl ReLower<'_> {
     fn class_el(&mut self, el: &oxc_regular_expression::ast::CharacterClassContents<'_>) -> Ref {
         use oxc_regular_expression::ast::CharacterClassContents as C;
         match el {
-            C::Character(c) => { let (lo, hi) = (self.b.int(c.value as i64), self.b.int(c.value as i64)); self.node("Range", &[lo, hi]) }
+            C::Character(c) => {
+                if !self.unicode && c.value >= 0x10000 {
+                    let (hi, lo) = split_surr(c.value);
+                    let (hr, lr) = (self.b.int(hi), self.b.int(lo));
+                    let (rh, rl) = (self.node("Range", &[hr, hr]), self.node("Range", &[lr, lr]));
+                    let (neg, kr, rr) = (self.b.int(0), self.tag("u"), self.b.node_of(&[rh, rl]));
+                    self.node("NestedClass", &[neg, kr, rr])
+                } else { let (lo, hi) = (self.b.int(c.value as i64), self.b.int(c.value as i64)); self.node("Range", &[lo, hi]) }
+            }
             C::CharacterClassRange(r) => { let (lo, hi) = (self.b.int(r.min.value as i64), self.b.int(r.max.value as i64)); self.node("Range", &[lo, hi]) }
             C::CharacterClassEscape(ce) => self.short_esc(ce.kind),
             C::UnicodePropertyEscape(pe) => self.prop_node(pe),
@@ -147,8 +178,10 @@ pub(super) fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(&flags), oxc_regular_expression::Options::default())
         .parse().map_err(|e| js_syntax_err(vm, &e.to_string()))?;
-    let mut lower = ReLower { b: &mut vm.blocks, caps: 0 };
+    let unicode = flags.contains('u') || flags.contains('v');
+    let mut lower = ReLower { b: &mut vm.blocks, caps: 0, unicode, err: None };
     let body = lower.disj(&parsed.body);
+    if let Some(msg) = lower.err { return Err(js_syntax_err(vm, msg)); }
     let caps_r = lower.b.int(lower.caps);
     let root = lower.node("Re", &[caps_r, body]);
     vm.adopt_syms();

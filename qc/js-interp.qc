@@ -13,7 +13,7 @@
     "ji-for" "ji-for-decls" "ji-for-loop" ("ji-for-clone-env" 1) ("ji-for-copy-back" 1) "ji-forin" "ji-forof" "ji-switch" "ji-switch-init-fns" ("ji-init-lex-decls" 1) "ji-init-class" "ji-switch-body" "ji-switch-find" "ji-switch-run"
     ("ji-param-levels" 1) ("ji-lex-levels" 1) ("ji-address-scope" 1) ("ji-address-stmt" 1) ("ji-address-decls" 1)
     ("ji-address-expr" 1) ("ji-address-args" 1) ("ji-address-stmts" 1) ("ji-frame-at" 1)
-    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
+    ("ji-expr" 1) ("ji-expr-2" 2) ("ji-expr-3" 2) ("ji-tail-expr" 1) "ji-expressions" "ji-expressions?" "ji-logical" "ji-assign" "ji-update" ("ji-call" 1) "ji-new" "ji-args"
     ("ji-make-func" 1) "ji-fn" "ji-async-fn" "ji-gen-fn" "ji-async-gen-fn"
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) ("ji-private-levels" 1) ("ji-address-members" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
@@ -1790,13 +1790,37 @@
 
 (define JI-TCO-OK "%js-tco-ok")
 
+(define (ji-tail-expr e env)
+  (let ((tag (get e 1)))
+    (cond ((and (= tag "Call") (not (= (get e 4) 1))) (ji-call e env #t))
+          ((= tag "Cond")
+           (if (es-to-bool (ji-expr (get e 2) env))
+               (ji-tail-expr (get e 3) env)
+               (ji-tail-expr (get e 4) env)))
+          ((= tag "Logical")
+           (let ((op (get e 2)) (lv (ji-expr (get e 3) env)))
+             (cond ((= op "&&") (if (es-to-bool lv) (ji-tail-expr (get e 4) env) lv))
+                   ((= op "||") (if (es-to-bool lv) lv (ji-tail-expr (get e 4) env)))
+                   ((= op "??") (if (es-nullish? lv) (ji-tail-expr (get e 4) env) lv))
+                   (else (ji-expr e env)))))
+          ((= tag "Seq")
+           (let ((es (get e 2)) (n (len (get e 2))))
+             (if (= n 0)
+                 ES-UNDEF
+                 (let ((loop (fn (self i)
+                         (if (< i n)
+                             (do (js-tick) (ji-expr (get es i) env) (self self (+ i 1)))
+                             (ji-tail-expr (get es n) env)))))
+                   (loop loop 1)))))
+          (else (ji-expr e env)))))
+
 (define (ji-stmt-2 tag s env ret brk cont)
   (cond ((= tag "Return")
          (let ((re (get s 2)))
-           (if (and re (= (get re 1) "Call") (not (= (get re 4) 1))
+           (if (and re
                     (ic-has? env JI-STRICT) (= (ic-lookup env JI-TCO-OK) "y")
                     (not (ic-has? env JI-DISPOSE)))
-               (throw ret (ji-call re env #t))
+               (throw ret (ji-tail-expr re env))
                (throw ret (if re (ji-expr re env) ES-UNDEF)))))
         ((or (= tag "Break") (= tag "Continue"))
          (let ((lbl (get s 2)) (is-break (= tag "Break")))
@@ -4023,7 +4047,11 @@
                               (ji-with-global saved-g (fn ()
                                 (let ((base (ji-param-eval-env has-eval (list JI-PARAMS (get layout 1) aenv) nil))
                                       (scope (ji-call-params args layout base nil)))
-                                  (if (= expr-body 1) (ji-expr code scope) (ic-body code scope))))))))
+                                  (if (= expr-body 1)
+                                      (if (and (not is-async) (ic-has? scope JI-STRICT) (not (ic-has? scope JI-DISPOSE)))
+                                          (ji-tail-expr code scope)
+                                          (ji-expr code scope))
+                                      (ic-body code scope))))))))
                    (if is-async
                        (let-values ((ok res) (pcall run))
                          (if ok (es-promise-resolve res) (es-promise-reject (es-normalize-err res))))
