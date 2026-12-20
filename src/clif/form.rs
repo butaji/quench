@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{Block, InstBuilder, Value};
 
 use crate::vm::wire::SOME;
 use crate::clif::cx::{Cx, Edge, Learn, Path, Reg, kinds_of, meet_known};
-use crate::clif::model::Kind;
+use crate::op::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
 

@@ -16,7 +16,7 @@ use crate::clif::code::{Arena, FuncId, Sites, Unit};
 use crate::clif::cx::{Cx, Known, Path};
 use crate::clif::host::Host;
 use crate::block::Ref;
-use crate::clif::model::Program;
+use crate::op::model::Program;
 
 /// Parameters of a handler: vm, pc, base.
 pub const HANDLER_PARAMS: usize = 3;

@@ -6,7 +6,7 @@ use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
 use crate::clif::cx::{Arm, Choice, Cx, Entry, Env, Frame, MAX_VERSIONS, Reg, SLOT_W1, WORD, held};
 use crate::clif::jit::{HANDLER_PARAMS, handler_sig};
 use crate::clif::live::may_point;
-use crate::clif::model::Kind;
+use crate::op::model::Kind;
 use crate::clif::R;
 use crate::block::Ref;
 use crate::vm::wire::{Callee, Return, ERR};
