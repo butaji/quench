@@ -16,7 +16,7 @@
 (define STRUCTURAL
   '("jt-copy-back" "jt2-accessor" "jt2-obj-prop" "jt2-excluded?" "jt2-default-expr" "jt2-arr-elems" "jt2-bind" "jt2-bind-arr" "jt2-bind-name" "jt2-bind-obj" "jt2-const-mark" "jt2-params-set" "jt2-loop-set" "jt2-iter-with" "jt2-switch-run"
     "jt2-call-with" "jt2-case-cells" "jt2-case-fns" "jt2-case-find" "jt2-case-run" "jt2-chain" "jt2-copy-props" "jt2-copy-spread" "jt2-default" "jt2-default-index"
-    "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof"
+    "jt-unwind?" "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof"
     "jt2-forof-loop" "jt2-has-key" "jt2-head-mode" "jt2-init-prop" "jt2-iter-close"
     "jt2-iter-close-quiet" "jt2-iter-open" "jt2-iter-rest" "jt2-iter-step"
     "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
@@ -61,6 +61,7 @@
   ("jt2-forin-add" D D D D)
   ("jt2-forin-keys" D D D)
   ("jt2-forin-loop" S D D S D S)
+  ("jt-unwind?" D)
   ("jt2-forof" S S D S)
   ("jt2-forof-loop" S D S D S)
   ("jt2-has-key" D D)
@@ -73,7 +74,6 @@
   ("jt2-iter-step" D)
   ("jt2-list-names" S S S)
   ("jt2-list-props" S S S)
-  ( S S)
   ("jt2-name-of" S)
   ("jt2-obj-props" S S S D S S D)
   ("jt2-obj-prop" S S S D S S D D)
@@ -400,6 +400,10 @@
 
 ; ---- for-of: the iterator is closed when the loop is left early (a break, a return, a labelled
 ; jump out, a throw); an error of the iterator itself leaves it done, so nothing is closed.
+
+; An escape (break/continue/return out of the loop) unwinds as a tagless table carrying "n".
+(define (jt-unwind? res)
+  (and (es-tbl? res) (not (es-err? res)) (= (rawget res ES-TAG-KEY) nil) (not (= (rawget res "n") nil))))
 
 (define (jt2-forof s env ret lbls)
   (let ((rec (jt2-iter-open (jt-expr (get s 3) env))))
