@@ -29,6 +29,17 @@ pub(super) fn run(vm: &mut Vm, f: Value, args: &[Value]) -> String {
 }
 
 #[law]
+fn js_boolean_conversion_preserves_false_and_unknown_values() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let src = "(define (run x) (if (es-to-bool #f) 1 (if (es-to-bool #t) 2 3)))";
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert!(!code.contains("es-to-bool"), "{code}");
+    assert_eq!(run(&mut vm, f, &[Value::int(0)]), "2");
+    let (code, _) = specialize(&mut vm, qc, "(define (run x) (es-to-bool x))", "run", &[true], &[]);
+    assert!(code.contains("(es-to-bool %1)"), "{code}");
+}
+
+#[law]
 fn js_string_conversion_respects_known_kinds() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     for (arg, expected) in [(r#""ok""#, "ok"), ("#f", "false"), ("#t", "true")] {
@@ -95,6 +106,18 @@ fn reassigned_projection_is_not_a_structural_alias() {
     let info = vm.get(functions, choose);
     let positions = vm.get(info, walked);
     assert_eq!(vm.get(positions, Value::int(1)), Value::NIL);
+}
+
+/// The throw is in an unfolded helper, outside the closure's syntax tree.
+#[law]
+fn forwarded_escape_crossing_a_closure_uses_runtime_target() {
+    let src = "(define (exit-to k v) (throw k v))
+               (define (run x)
+                 (with-return (fn (k)
+                   (let ((f (fn (v) (exit-to k v)))) (f x) 0))))";
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (_, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(17)]), "17");
 }
 
 #[law]

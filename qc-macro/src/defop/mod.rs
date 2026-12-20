@@ -10,6 +10,7 @@
 //!   row's ARGs (a family without rows is the op FAMILY itself).
 
 mod leaf;
+#[path = "../../../src/clif/model.rs"]
 pub mod model;
 /// The ops' files, in the order their forms are read: the one list the native printer and `qx gen`
 /// (`src/qc/rust_ops.rs`, which includes it by path) read them by.
