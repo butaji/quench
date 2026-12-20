@@ -26,7 +26,7 @@
   '("ic-ev" "ic-body" "ic-mut?" "jt-add" "jt-add-target" "jt-anon-fn?" "jt-args" "jt-args-stage"
     "jt-arr" "jt-arr-elems" "jt-arrow-body" "jt-assign" "jt-assign-ident" "jt-assign-member"
     "jt-assigned-here" "jt-assigned-kids" "jt-assigned-walk" "jt-binary" "jt-block"
-    "jt-body-run" "jt-break" "jt-call" "jt-catch" "jt-catch-body" "jt-cell-read"
+    "jt-body-run" "jt-break" "jt-call" "jt-catch-body" "jt-cell-read"
     "jt-closure-kids" "jt-closure?" "jt-const?" "jt-cont-env" "jt-continue" "jt-copy-iter"
     "jt-copy-names" "jt-decl-names" "jt-decl-set" "jt-decls" "jt-default" "jt-delete"
     "jt-dowhile" "jt-expr" "jt-expr-named" "jt-finally" "jt-find-kids" "jt-find?" "jt-fn-init"
@@ -38,8 +38,10 @@
     "jt-pat-name" "jt-prop-key" "jt-put-cell" "jt-put-name" "jt-run" "jt-run-program"
     "jt-scope-cells" "jt-scope-fns" "jt-scope-run" "jt-script-vars" "jt-seq" "jt-sloppy-this"
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
-    "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-unwind?" "jt-update"
-    "jt-update-val" "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"))
+    "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-update"
+    "jt-update-val" "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"
+    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-try-body" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
+    "jt-tbody" "jt-fin-fail" "jt-leave-fin" "jt-leave" "jt-disp" "jt-esc-throw"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced; the convention of
 ; lua-interp.qc): S = must be static (AST, environment shape, names, indices, flags, label lists),
@@ -68,7 +70,6 @@
   ("jt-body-run" S S S)
   ("jt-break" S S D D)
   ("jt-call" S S)
-  ("jt-catch" S S D D D D D)
   ("jt-catch-body" S S D D D D D)
   ("jt-cell-read" S S S)
   ("jt-closure-kids" S S)
@@ -149,7 +150,6 @@
   ("jt-try" S S D D D D)
   ("jt-typeof" S S)
   ("jt-unary" S S S)
-  ("jt-unwind?" D)
   ("jt-update" S S S S)
   ("jt-update-val" S D)
   ("jt-uses-kids" S S S)
@@ -157,7 +157,21 @@
   ("jt-var-cells" S S S S D)
   ("jt-vars" S S)
   ("jt-vars-kids" S S S)
-  ("jt-while" S S D D S)))
+  ("jt-while" S S D D S)
+  ("jt-esc-names" S S)
+  ("jt-esc-kids" S S S)
+  ("jt-esc-name" S S)
+  ("jt-try-body" S S)
+  ("jt-thunk" S S S D D D D D D)
+  ("jt-tf" S S D D D D S S D D)
+  ("jt-tf-in" S S D S D D D D S S D D)
+  ("jt-tf-env" S D S)
+  ("jt-tbody" S S S D D D D D)
+  ("jt-fin-fail" S S D D D D)
+  ("jt-leave-fin" S S S D D D D D)
+  ("jt-leave" S S S D D D D D)
+  ("jt-disp" S D D S D D D)
+  ("jt-esc-throw" S D S D D D)))
 
 ; ---- the hooks interp-core.qc calls, and the names the walker shares with it ----
 
@@ -766,27 +780,112 @@
           ((= tag "Labeled") (jt-labeled (get body 2) (get body 3) env ret brk cont last lbls))
           (else (jt-stmt body env ret brk cont last)))))
 
-(define (jt-unwind? res)
-  (and (es-tbl? res) (not (es-err? res)) (= (rawget res ES-TAG-KEY) nil) (not (= (rawget res "n") nil))))
-
 (define (jt-finally fin env ret brk cont)
   (if fin (jt-block fin env ret brk cont ES-UNDEF) nil))
 
-; try, catch, finally: the escapes and errors of the block pass through the finally.
+; try, catch, finally. A try or catch body runs in a pcall thunk, and no escape may cross the thunk's
+; function (mix: an escape crosses a function). So the thunk makes its own escapes for the ones its
+; body can take (jt-esc-names: "ret", "brk", "cont" unlabelled, "%brk:L" and "%cont:L" labelled).
+; The return escape is the thunk's tail (mix compiles it as a return from the thunk, so it returns
+; the value raw); the others are break frames, and the frame a body leaves sets the state cell st
+; to its name, while a body that completes sets st to "%nat". After pcall the statement reads st:
+; "" is the return (its value is the pcall's value), "%nat" completes with it, and a name dispatches
+; that break or continue outward. The outer escapes reach the thunk as arguments: a closure that refers
+; to an escape makes it a run-time escape, so the dispatch never throws a static escape from a helper
+; (mix's crossing check). finally runs before the dispatch, and a pending error is rethrown after it.
 (define (jt-try s env ret brk cont last)
-  (let-values ((ok res) (pcall (fn () (jt-block (get s 2) env ret brk cont last))))
-    (if ok
-        (do (jt-finally (get s 5) env ret brk cont) res)
-        (if (jt-unwind? res)
-            (do (jt-finally (get s 5) env ret brk cont) (fail res))
-            (if (get s 4)
-                (jt-catch s env ret brk cont last res)
-                (do (jt-finally (get s 5) env ret brk cont) (fail res)))))))
+  (let ((st (cell "" "%st" #t)))
+    (let-values ((ok res) (pcall (fn () (jt-thunk s "try" env st nil last ret brk cont))))
+      (if ok
+          (jt-leave-fin s "try" env ret brk cont st res)
+          (if (get s 4)
+              (do (cell-set! st "")
+                  (let-values ((cok cres) (pcall (fn () (jt-thunk s "catch" env st (es-normalize-err res) last ret brk cont))))
+                    (if cok
+                        (jt-leave-fin s "catch" env ret brk cont st cres)
+                        (jt-fin-fail s env ret brk cont cres))))
+              (jt-fin-fail s env ret brk cont res))))))
 
-(define (jt-catch s env ret brk cont last res)
-  (let-values ((cok cres) (pcall (fn () (jt-catch-body s env ret brk cont last (es-normalize-err res)))))
-    (do (jt-finally (get s 5) env ret brk cont)
-        (if cok cres (fail cres)))))
+; The escape names a statement list may take out of itself (nested functions take their own).
+(define (jt-esc-names x acc)
+  (if (= (kind x) "table")
+      (let ((tag (jt-tag x)))
+        (cond ((= tag "FuncExpr") acc)
+              ((= tag "FuncDecl") acc)
+              ((= tag "Arrow") acc)
+              ((= tag "Return") (jt-esc-kids x 1 (jt-add "ret" acc)))
+              ((= tag "Break") (jt-esc-kids x 1 (jt-add (jt-esc-name "brk" (get x 2)) acc)))
+              ((= tag "Continue") (jt-esc-kids x 1 (jt-add (jt-esc-name "cont" (get x 2)) acc)))
+              (else (jt-esc-kids x 1 acc))))
+      acc))
+
+(define (jt-esc-kids x i acc)
+  (if (> i (len x)) acc (jt-esc-kids x (+ i 1) (jt-esc-names (get x i) acc))))
+
+(define (jt-esc-name k l) (if l (.. "%" k ":" l) k))
+
+; The statements of a try ("try") or of its catch ("catch").
+(define (jt-try-body s which) (if (= which "try") (get s 2) (get s 4)))
+
+; The thunk: the body's frames. The outer escapes are passed in only so that the closure that calls
+; it makes them run-time escapes (mix boxes the escapes a closure refers to); it binds none of them.
+(define (jt-thunk s which env st err last ret brk cont)
+  (let ((L (jt-esc-names (jt-try-body s which) nil)))
+    (if (jt-member? "ret" L)
+        (with-return (fn (rl) (jt-tf L env st rl nil nil s which err last)))
+        (jt-tf L env st nil nil nil s which err last))))
+
+; The break frames L (a cons list of names, outermost first), then the body. "ret" is the thunk's
+; own return escape, bound by jt-thunk. A frame is a local escape: the body it binds sees it, and the
+; frame's return (its escape left it) sets the state when the body has not completed.
+(define (jt-tf L env st ret brk cont s which err last)
+  (if (not L)
+      (let ((c (jt-tbody s which env ret brk cont err last)))
+        (do (cell-set! st "%nat") c))
+      (let ((name (get L 1)))
+        (if (= name "ret")
+            (jt-tf (get L 2) env st ret brk cont s which err last)
+            (let ((w (with-break (fn (k) (jt-tf-in (get L 2) name k env st ret brk cont s which err last)))))
+              (do (if (= (cell-get st) "") (cell-set! st name) nil) w))))))
+
+(define (jt-tf-in L name k env st ret brk cont s which err last)
+  (jt-tf L (jt-tf-env name k env) st ret
+         (if (= name "brk") k brk) (if (= name "cont") k cont)
+         s which err last))
+
+(define (jt-tf-env name k env)
+  (cond ((= name "brk") env)
+        ((= name "cont") env)
+        (else (jt-mark name k env))))
+
+(define (jt-tbody s which env ret brk cont err last)
+  (if (= which "try")
+      (jt-block (get s 2) env ret brk cont last)
+      (jt-catch-body s env ret brk cont last err)))
+
+(define (jt-fin-fail s env ret brk cont err)
+  (do (jt-finally (get s 5) env ret brk cont) (fail err)))
+
+(define (jt-leave-fin s which env ret brk cont st r)
+  (do (jt-finally (get s 5) env ret brk cont)
+      (jt-leave s which env ret brk cont st r)))
+
+(define (jt-leave s which env ret brk cont st r)
+  (let ((tag (cell-get st)))
+    (cond ((= tag "%nat") r)
+          ((= tag "") (jt-esc-throw "ret" r env ret brk cont))
+          (else (jt-disp (jt-esc-names (jt-try-body s which) nil) tag r env ret brk cont)))))
+
+(define (jt-disp L tag w env ret brk cont)
+  (cond ((not L) w)
+        ((= (get L 1) tag) (jt-esc-throw (get L 1) w env ret brk cont))
+        (else (jt-disp (get L 2) tag w env ret brk cont))))
+
+(define (jt-esc-throw name w env ret brk cont)
+  (cond ((= name "ret") (throw ret w))
+        ((= name "brk") (throw brk w))
+        ((= name "cont") (throw cont w))
+        (else (let ((k (ic-lookup env name))) (throw k w)))))
 
 (define (jt-catch-body s env ret brk cont last err)
   (let ((p (get s 3)))
@@ -963,6 +1062,9 @@
     (let ((env0 (list JT-FACTS #f #f (jt-assigned-walk stmts nil))))
       (let ((env1 (if (jt-strict? stmts 1) (jt-mark JT-STRICT #t env0) env0)))
         (do (jt-script-vars (jt-vars stmts nil))
-            (jt-scope-cells stmts 1 env1 #t nil nil nil ES-UNDEF))))))
+            ; the script's own return escape, never thrown: a try's closure refers to ret, and a nil
+            ; escape there is not one mix can box (as a function's return escape is never nil)
+            (with-return (fn (ret)
+              (jt-scope-cells stmts 1 env1 #t ret nil nil ES-UNDEF))))))))
 
 (define (jt-run script) (jt-run-program script))
