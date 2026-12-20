@@ -18,7 +18,8 @@ impl Blocks {
     /// The items of node `n`: its head, then its children.
     #[inline]
     pub fn items(&self, n: u32) -> &[Ref] {
-        &self.items[self.spans[n as usize] as usize..self.spans[n as usize + 1] as usize]
+        let (s, e) = self.ranges[n as usize];
+        &self.items[s as usize..e as usize]
     }
     #[inline]
     pub fn head(&self, n: u32) -> Option<Ref> {
@@ -31,8 +32,9 @@ impl Blocks {
     }
     /// Replaces item `i`; false when the node has no such item.
     pub fn set_item(&mut self, n: u32, i: usize, r: Ref) -> bool {
-        let at = self.spans[n as usize] as usize + i;
-        let fits = at < self.spans[n as usize + 1] as usize;
+        let (s, e) = self.ranges[n as usize];
+        let at = s as usize + i;
+        let fits = at < e as usize;
         if fits {
             self.items[at] = r;
         }
