@@ -5,6 +5,7 @@
 pub mod build;
 pub mod cost;
 pub mod diff;
+pub mod generate;
 pub mod js;
 pub mod laws;
 #[cfg(feature = "lint")]

@@ -7,8 +7,14 @@
 
 use std::collections::HashMap;
 
-use super::block::payload_of;
 use super::{Kind, Program, decode};
+
+/// The payload type of the prim `name` at a use of `kind`: its row's result, the payload of an `opt`.
+fn payload_of(program: &Program, op: &str, name: crate::block::Ref, kind: Kind) -> crate::emit::R<crate::tokens::T> {
+    let name = program.sym(name)?;
+    let sig = program.prims.get(name).and_then(|p| p.sig.as_ref()).ok_or_else(|| format!("qc native: {op}: {name} has no result type"))?;
+    super::prim::slot_payload(kind, &sig.ret)
+}
 use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};

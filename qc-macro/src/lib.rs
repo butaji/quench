@@ -96,16 +96,6 @@ fn compile_error(msg: &str) -> TokenStream {
     tokens::t().id("compile_error").p("!").paren(tokens::t().lit(proc_macro::Literal::string(msg))).p(";").into()
 }
 
-/// `qc_ops!()`: the interpreter's handlers printed from their Block definitions
-/// (`defop::SOURCES`).
-#[proc_macro]
-pub fn qc_ops(_input: TokenStream) -> TokenStream {
-    match defop::expand() {
-        Ok(ts) => ts,
-        Err(e) => compile_error(&e),
-    }
-}
-
 /// `qc_prims!()`: the primitives' Rust functions, printed from the bodies of their `defprim` rows
 /// in `qc/ops/prims.qc` (`defop/prim.rs`), in the module the invocation is in.
 #[proc_macro]
