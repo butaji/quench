@@ -649,6 +649,22 @@ fn js_block_declarations_share_eval_scope() {
 #[law]
 fn js_parameter_addresses_preserve_scope_and_aliases() {
     check_js_projections(&[
+        ("'use strict';function f(){let o=Object.freeze({});o.x=2;}let n;try{f()}catch(e){n=e.name};n;", "TypeError"),
+        ("function f(){let o=Object.freeze({});o.x=2;return o.x;};String(f());", "undefined"),
+        ("'use strict';function* g(){yield (()=>{missing=1;})();}let a;try{g().next()}catch(e){a=e.name};a;", "ReferenceError"),
+        ("let x=4;function f(){x+=1;return x;};f()+x;", "10"),
+        ("let log='';function g(){log+='g';return 7;}function f(){'use strict';using x={[Symbol.dispose](){log+='d';}};let a=()=>g();let n=a();log+='r';return n;};f()+':'+log;", "7:grd"),
+        // Receiver, new.target and arguments share the activation prefix across closures.
+        ("function F(x){this.y=()=>new.target===F&&this.x;this.x=x;};new F(7).y();", "7"),
+        ("function* g(x){yield [this.x,arguments[0],new.target===undefined].join(':');};g.call({x:4},6).next().value;", "4:6:true"),
+        ("class A{#x=5;*g(n){yield this.#x+n;yield (()=>this.#x)();}};[...new A().g(4)].join(':');", "9:5"),
+        ("function* g(x){'use strict';let f=()=>arguments[0]+this.y;yield f()+x;};g.call({y:3},5).next().value;", "13"),
+        ("let f=()=>{'use strict';return ()=>{absent=2;};};let v;try{f()()}catch(e){v=e.name};v;", "ReferenceError"),
+        ("function f(x){return ()=>()=>this.a+x+arguments[0];};f.call({a:2},3)()();", "8"),
+        ("let f=()=>{let x=8;return ()=>x;};f()();", "8"),
+        ("function f(x){'use strict';return ()=>{let a={};Object.freeze(a);a.x=x;};}let v;try{f(1)()}catch(e){v=e.name};v;", "TypeError"),
+        ("function f(x){return ()=>{eval('var y=2');return x+y;};};f(8)();", "10"),
+        ("function* g(x){let a=()=>this.y;let b=(yield a())+x;return b+arguments[0];}let i=g.call({y:3},4);i.next().value+':'+i.next(5).value;", "3:13"),
         ("let f=({x:[a,b=a+1]},...rest)=>()=>a+b+rest[0];let g=f({x:[1]},3),h=f({x:[4]},5);g()+':'+h();", "6:14"),
         ("let add=(x,y)=>x+y;add(3,4);", "7"),
         ("function f(a,b,a){a+=b;return a+':'+arguments[0]+':'+arguments[2];}f(2,3,5);", "8:2:8"),
@@ -766,6 +782,8 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function F(){this.f=()=>new.target===F;}new F().f();",
+        "function f(x){return ()=>this.a+x+arguments[0];}f.call({a:2},3)();",
         "function f(n){var s=1;for(var i=0;i<n;i++)s+=i;return s;}f(4);",
         "function f(k){let n=0;switch(k){case 1:let x=k+2;n=x;default:n+=k;}return n;}f(1);",
         "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
@@ -1152,6 +1170,8 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let inner;function* g(){yield (inner=function*(){if(true)yield 2;},yield 1);yield* inner();}let i=g();[i.next().value,i.next(3).value,i.next().value].join(':');", "1:3:2"),
+        ("function* g(){try{return [yield 1,(()=>{throw 7})()];}catch(e){return [e,yield 2];}}let i=g();i.next();let v=i.next(8).value;v+':'+i.next(9).value.join(':');", "2:7:9"),
         ("function* g(x){try{throw x;}catch(e){yield x+e;}finally{yield x;}}[...g(3)].join(':');", "6:3"),
         ("function* g(x){try{throw x;}catch(e){yield x+e;}}[...g(3)].join(':');", "6"),
         ("function* g(x){let k=()=>x;let y=(yield 1)+x;return k()+y;}let a=g(3);a.next();a.next(2).value;", "8"),

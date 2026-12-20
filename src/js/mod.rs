@@ -138,7 +138,20 @@ fn fmt_diags<E: std::fmt::Display>(filename: &str, diags: &[E]) -> String {
     diags.iter().map(|e| format!("{filename}: {e}")).collect::<Vec<_>>().join("\n")
 }
 
+/// Parses and lowers `src`. The parser's checks and the lowering recurse once per nested
+/// expression, so a long chain (a minified bundle's `a + b + ...`) overflows the 8 MB main stack:
+/// the work runs on a `BIG_STACK` thread.
 pub fn parse_with_mode(b: &mut Blocks, src: &str, filename: &str, is_module: bool) -> Result<Ref, String> {
+    std::thread::scope(|s| {
+        crate::big_stack()
+            .spawn_scoped(s, || parse_on_big_stack(b, src, filename, is_module))
+            .expect("spawn parse thread")
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
+fn parse_on_big_stack(b: &mut Blocks, src: &str, filename: &str, is_module: bool) -> Result<Ref, String> {
     let allocator = Allocator::default();
     let source_type = if is_module { SourceType::mjs() } else { SourceType::script() };
     let opts = ParseOptions { parse_regular_expression: true, ..ParseOptions::default() };
