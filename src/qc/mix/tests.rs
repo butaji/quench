@@ -59,7 +59,11 @@ const POWER: &str = "(define (power x n) (if (= n 0) 1 (* x (power x (- n 1)))))
 #[law]
 fn call_components_preserve_cycle_boundaries() {
     let (mut vm, _) = vm_with_mix().unwrap();
-    let src = "(define (entry x) (list (a x) (c x) (leaf x)))
+    // Repeated calls share one edge. Neither quoted core data nor a
+    // shadowed local call makes the top-level definition reachable.
+    let src = "(define (entry x)
+                 (let ((unused (fn (y) y)))
+                   (list (a x) (c x) (leaf x) (a x) (unused x) '(call unused))))
                (define (a x) (b x))
                (define (b x) (if x (a x) (c x)))
                (define (c x) (d x))
