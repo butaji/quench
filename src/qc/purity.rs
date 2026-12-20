@@ -57,8 +57,8 @@ mod tests {
     #[test]
     fn remaining_counts_can_only_shrink() {
         for &(path, limits) in super::LIMITS {
-            let text = std::fs::read(crate::root().join(path)).unwrap();
-            let left = super::scan(path, &text, limits).unwrap();
+            let text = crate::qc::algebra::source(path).unwrap();
+            let left = super::scan(path, text.as_bytes(), limits).unwrap();
             assert_eq!(left, [0; super::MUTATING.len()], "reduce {path} limits by {left:?}");
             assert_ne!(limits, [0; super::MUTATING.len()], "remove {path}");
         }

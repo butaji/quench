@@ -32,8 +32,8 @@ fn decode(o: &T, ty: T) -> T {
 pub fn load() -> R<Program> {
     let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in sources::SOURCES {
-        let src = std::fs::read(crate::dev::codegen::source_path(path)).map_err(|e| format!("qc/ops: {path}: {e}"))?;
-        let file = read_all(&mut b, &src)?;
+        let src = crate::dev::tree::text(path).map_err(|e| format!("qc/ops: {e}"))?;
+        let file = read_all(&mut b, src.as_bytes())?;
         forms.extend_from_slice(b.items(file.payload()));
     }
     Program::read(b, &forms)

@@ -11,13 +11,14 @@ use crate::block::Blocks;
 use crate::hash::hash_bytes;
 use crate::qc::reader::read_all;
 use crate::vm::Roots;
+use crate::qc::algebra::{Reader, source};
 
 /// A language's definition: its interpreter over the shared core, the entry that runs a program
 /// (the host's run: it may set up the realm), and the function mix specializes (the program alone,
 /// with any realm already installed by the host: `program`).
 pub struct Interpreter {
     pub name: &'static str,
-    /// Its sources, read from disk when used.
+    /// Its sources (the built copies, or the builder's reader of the tree).
     pub source: &'static [&'static str],
     pub entry: &'static str,
     pub program: &'static str,
@@ -61,8 +62,8 @@ pub(crate) fn generated_header(name: &str) -> String {
 }
 
 /// The text of `interp`'s generated compiler, as committed: its header, then cogen's residual.
-pub fn generated_text(interp: &Interpreter) -> Result<String, String> {
-    Ok(format!("{}{}", generated_header(interp.name), compiler(interp)?.blocks))
+pub fn generated_text(interp: &Interpreter, read: Reader) -> Result<String, String> {
+    Ok(format!("{}{}", generated_header(interp.name), compiler(interp, read)?.blocks))
 }
 
 /// An interpreter's division: its one argument, the program, static.
@@ -110,8 +111,8 @@ fn memoized(p: Provenance, make: impl FnOnce() -> Result<String, String>) -> Res
 }
 
 /// The third projection: mix specialized to its own two-level program.
-pub fn cogen() -> Result<Generated, String> {
-    let snapshot = MixSnapshot::read()?;
+pub fn cogen(read: Reader) -> Result<Generated, String> {
+    let snapshot = MixSnapshot::read(read)?;
     cogen_from(&snapshot)
 }
 
@@ -133,18 +134,18 @@ fn cogen_from(snapshot: &MixSnapshot) -> Result<Generated, String> {
 }
 
 /// The second projection, by the third: cogen applied to the interpreter's two-level program.
-pub fn compiler(interp: &Interpreter) -> Result<Generated, String> {
-    build_compiler(interp, Route::Cogen)
+pub fn compiler(interp: &Interpreter, read: Reader) -> Result<Generated, String> {
+    build_compiler(interp, Route::Cogen, read)
 }
 
 /// The second projection by mix itself; both routes share the same input snapshot and finish.
-pub fn mixed_compiler(interp: &Interpreter) -> Result<Generated, String> {
-    build_compiler(interp, Route::Mix)
+pub fn mixed_compiler(interp: &Interpreter, read: Reader) -> Result<Generated, String> {
+    build_compiler(interp, Route::Mix, read)
 }
 
-fn build_compiler(interp: &Interpreter, route: Route) -> Result<Generated, String> {
-    let snapshot = MixSnapshot::read()?;
-    let src = sources(interp.source)?;
+fn build_compiler(interp: &Interpreter, route: Route, read: Reader) -> Result<Generated, String> {
+    let snapshot = MixSnapshot::read(read)?;
+    let src = interp.source.iter().map(|p| read(p)).collect::<Result<String, String>>()?;
     let p = Provenance { interpreter: interp.name, route, mix_hash: snapshot.hash(), source_hash: hash_bytes(src.as_bytes()) };
     memoized(p, || {
         let key = format!("{}{src}", snapshot.text());
@@ -275,7 +276,7 @@ fn annotation_replacement_reuses_one_root_and_survives_install_errors() {
 /// The text of a residual `residual` once raised (`raised`), made once per text of the residual and
 /// of mix's sources: raising is a pure function of both, so its text is kept beside the executable.
 pub(crate) fn raised_text(vm: &mut Vm, residual: Value) -> Result<String, String> {
-    let key = format!("{}\n{}", MixSnapshot::read()?.text(), text(vm, residual));
+    let key = format!("{}\n{}", MixSnapshot::read(&source)?.text(), text(vm, residual));
     boot::cached_text("raised", &key, || {
         vm.rooted(|vm, r| {
             let raised = raised(vm, r, residual)?;

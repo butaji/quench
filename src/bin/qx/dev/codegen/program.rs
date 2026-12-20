@@ -15,9 +15,8 @@ use crate::dev::codegen::tokens::{T, call, ident, rt, t, tried};
 pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<Vec<TokenStream>> {
     let (mut b, mut forms) = (Blocks::default(), Vec::new());
     for path in paths {
-        let full = crate::dev::codegen::source_path(path);
-        let src = std::fs::read(&full).map_err(|e| format!("qx gen: {}: {e}", full.display()))?;
-        let file = read_all(&mut b, &src)?;
+        let src = crate::dev::tree::text(path)?;
+        let file = read_all(&mut b, src.as_bytes())?;
         forms.extend_from_slice(b.items(file.payload()));
     }
     let (declared, forms) = defprims(&b, forms)?;
@@ -26,7 +25,7 @@ pub fn expand(paths: &[&str], prims: Vec<(String, String)>) -> R<Vec<TokenStream
     let rows = declared.iter().map(|p| (p.name.clone(), p.function.clone()));
     let prims: HashMap<String, String> = prims.into_iter().chain(rows).collect();
     let names: Vec<&str> = prims.keys().map(String::as_str).collect();
-    let facts = ql::qc::rust_ops::analyze(&b, &forms, &names)?;
+    let facts = ql::qc::rust_ops::analyze(&b, &forms, &names, &crate::dev::tree::read)?;
     let ops = crate::dev::codegen::defop::load()?;
     let mut e = Emit::new(&facts, &b, &ops, prims);
     e.multi_prims = declared.iter().filter(|p| p.all).map(|p| p.name.clone()).collect();

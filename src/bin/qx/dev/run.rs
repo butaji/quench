@@ -1,5 +1,5 @@
 //! `qx run FILE.qc|FILE.lua [args]`: a program from disk, run on the bytecode VM. Lua runs as
-//! `quench-exp` runs it, under the Lua compiler built from `qc/lua-*.qc` now; QuenchCode prints
+//! `quench-exp` runs it, under the Lua compiler this binary carries; QuenchCode prints
 //! the value of its last form, if it has one.
 
 use super::session::{Session, is_lua};
@@ -11,7 +11,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
 }
 
 fn run_lua(args: &[String]) -> Result<Session, String> {
-    let mut s = Session::with_disk_lua()?;
+    let mut s = Session::with_built_lua()?;
     ql::lua::load::run_script(&mut s.vm, args)?;
     Ok(s)
 }

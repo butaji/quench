@@ -654,7 +654,7 @@ fn third_projection_is_cogen() {
 pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     let mut gaps = Vec::new();
     let (mut vm, _) = vm_with_mix().unwrap();
-    let cogen = project::cogen().unwrap().blocks;
+    let cogen = project::cogen(&crate::qc::algebra::source).unwrap().blocks;
     let cogen_f = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &cogen, "cogen"));
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
     let ann_int = annotate(&mut vm, &QC_INTERP, "qi-run", &[false]);
@@ -676,8 +676,8 @@ pub(super) fn third_projection_gaps() -> Vec<(&'static str, String)> {
     }
     for interp in project::INTERPRETERS {
         let name = interp.name;
-        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp)).expect("spawn");
-        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp)).expect("spawn");
+        let by_cogen = crate::big_stack().spawn(move || project::compiler(interp, &crate::qc::algebra::source)).expect("spawn");
+        let by_mix = crate::big_stack().spawn(move || project::mixed_compiler(interp, &crate::qc::algebra::source)).expect("spawn");
         match (by_cogen.join().unwrap(), by_mix.join().unwrap()) {
             (Ok(a), Ok(b)) if a.blocks != b.blocks => gaps.push((name, format!(
                 "cogen({name}-interp) differs from mix's compiler ({} vs {} bytes)", a.blocks.len(), b.blocks.len()))),
@@ -790,9 +790,9 @@ fn a_guard_is_proved_once_per_region() {
 /// under its provenance.
 #[law]
 fn entry_point_prints_the_compiler_cogen_makes() {
-    let g = project::compiler(&QC).unwrap();
+    let g = project::compiler(&QC, &crate::qc::algebra::source).unwrap();
     assert_eq!(g.provenance.interpreter, "qc");
-    assert_eq!(project::compiler(&QC).unwrap().blocks, g.blocks, "memoized by provenance");
+    assert_eq!(project::compiler(&QC, &crate::qc::algebra::source).unwrap().blocks, g.blocks, "memoized by provenance");
 }
 
 /// Bound on a generated compiler's size: cogen(interp) is at most this many times its
@@ -805,7 +805,7 @@ const SIZE_RATIO: usize = 9;
 fn generated_compiler_size_is_proportional_to_its_interpreter() {
     for interp in [&QC, &project::LUA_INTERP] {
         let src = sources(interp.source).unwrap().len();
-        let made = project::compiler(interp).unwrap().blocks.len();
+        let made = project::compiler(interp, &crate::qc::algebra::source).unwrap().blocks.len();
         assert!(made <= SIZE_RATIO * src, "cogen({}) is {made} bytes, over {SIZE_RATIO} x {src}", interp.name);
     }
 }

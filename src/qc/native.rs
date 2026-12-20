@@ -40,10 +40,9 @@ pub(crate) fn install_once(
     }
 }
 
-/// The generated Lua compiler's text and path: the program the `luagen` module compiles natively, and
-/// the text a startup compares a disk copy against.
+/// The generated Lua compiler's text: the program the `luagen` module compiles natively.
 pub const GEN_TEXT: &str = luagen::SOURCES[0].1;
-/// The generated Lua compiler's path under the crate root, as a disk session reads it.
+/// The generated Lua compiler's path under the crate root.
 pub const GEN_PATH: &str = luagen::SOURCES[0].0;
 
 /// The generated programs, one module each (`qx gen`).
@@ -56,13 +55,8 @@ pub mod forms;
 #[cfg(test)]
 pub mod values;
 
-/// Registers the standard library's natives and runs its top-level forms: the native library, or the
-/// bytecode of the sources a dev session adopted from disk (`disk`).
+/// Registers the standard library's natives and runs its top-level forms.
 pub fn open_stdlib(vm: &mut crate::vm::Vm) {
-    if let Some(files) = crate::qc::disk::stdlib() {
-        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-        return crate::qc::library::open(vm, &files).unwrap_or_else(|e| panic!("qc/lib: {e}"));
-    }
     crate::lib::register(vm, stdlib::NATIVES);
     stdlib::install_fresh(vm).expect("the standard library installs");
 }

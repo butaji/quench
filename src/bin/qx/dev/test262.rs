@@ -1029,7 +1029,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
 
     let js_sources = Arc::new(ql::js::sources().expect("read the JS sources"));
     let p2_blocks: Arc<Option<String>> = Arc::new(
-        ql::on_big_stack(|| project::compiler(&JS_INTERP))
+        ql::on_big_stack(|| project::compiler(&JS_INTERP, &ql::qc::algebra::source))
             .ok()
             .map(|g| g.blocks),
     );

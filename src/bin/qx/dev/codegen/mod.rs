@@ -24,6 +24,7 @@ use std::path::PathBuf;
 use proc_macro2::{TokenStream, TokenTree};
 
 use emit::R;
+use super::tree;
 
 /// The checked-in copies of the generated modules: `src/qc/native/NAME.rs`.
 pub const OUTPUT_DIR: &str = "src/qc/native";
@@ -146,7 +147,7 @@ fn flatten(tokens: TokenStream, out: &mut Vec<TokenTree>) {
 pub fn write_all() -> R<()> {
     for m in MODULES {
         let path = output_path(m.name);
-        let stamp = ql::qc::rust_ops::stamp(&inputs(m))?;
+        let stamp = ql::qc::rust_ops::stamp(&inputs(m), &tree::text)?;
         if !ql::qc::rust_ops::is_current(&path, &stamp) {
             let text = render(m, &stamp)?;
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -163,7 +164,7 @@ mod tests {
     #[test]
     fn native_modules_are_current() {
         for m in MODULES {
-            let stamp = ql::qc::rust_ops::stamp(&inputs(m)).expect("stamp");
+            let stamp = ql::qc::rust_ops::stamp(&inputs(m), &tree::text).expect("stamp");
             assert!(ql::qc::rust_ops::is_current(&output_path(m.name), &stamp), "{} is stale: run `qx gen`", output_path(m.name).display());
         }
     }

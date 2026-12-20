@@ -15,8 +15,6 @@ fn programs() -> impl Iterator<Item = (&'static str, String)> {
         .chain(crate::qc::native::GUEST_PROGRAMS.iter().map(|&(name, text)| (name, text.to_owned())))
 }
 
-/// The seed: the QuenchCode compiler cogen makes of qc-interp, committed as generated.
-const SEED_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/", crate::qc::boot::seed_path!());
 
 /// The generating extension of `ann`: (specialize ann svals prefix) to `ann`.
 fn extension(vm: &mut Vm, run: impl Fn(&mut Vm, &[Value]) -> Value, ann: Value, prefix: &str) -> Value {
@@ -27,18 +25,16 @@ fn extension(vm: &mut Vm, run: impl Fn(&mut Vm, &[Value]) -> Value, ann: Value, 
     pinned(vm, |vm, r| project::raised(vm, r, g))
 }
 
-/// The committed file of `interp`'s generated compiler (`project::GENERATED`).
-fn generated_file(interp: &project::Interpreter) -> std::path::PathBuf {
+/// The compiled-in copy of `interp`'s generated compiler (`project::GENERATED`), as `qx gen` committed it.
+fn committed(interp: &project::Interpreter) -> &'static str {
     let (_, path) = project::GENERATED.iter().find(|(i, _)| i.name == interp.name).unwrap_or_else(|| panic!("no generated file for {}", interp.name));
-    crate::root().join(path)
+    crate::qc::algebra::built_text(path).unwrap()
 }
 
 /// The committed compiler is cogen(ann(interp)), as `qx gen` writes it: the laws only check it.
 fn check_generated(interp: &project::Interpreter) {
-    let path = generated_file(interp);
-    let text = project::generated_text(interp).unwrap();
-    let committed = std::fs::read_to_string(&path).unwrap();
-    assert!(committed == text, "{} is cogen(ann({}-interp)): run qx gen", path.display(), interp.name);
+    let text = project::generated_text(interp, &source).unwrap();
+    assert!(committed(interp) == text, "the committed {}-interp compiler is cogen(ann({}-interp)): run qx gen", interp.name, interp.name);
 }
 
 #[law]
@@ -127,7 +123,7 @@ fn seed_reproduces_itself() {
     mixrt::register(&mut vm);
     let (spec, qc_interp) = (sources(SPEC).unwrap(), sources(project::QC_INTERP.source).unwrap());
     // Cogen is the cached artifact of mix's sources (`project::cogen`), which the seed must make again.
-    let cogen_cached = project::cogen().unwrap().blocks;
+    let cogen_cached = project::cogen(&crate::qc::algebra::source).unwrap().blocks;
     let mix = sources(&MIX.concat()).unwrap();
     load_generated(&mut vm, g, &mix, "mix");
     load_generated(&mut vm, g, &source(PRELUDE).unwrap(), "mix-prelude");
@@ -135,7 +131,7 @@ fn seed_reproduces_itself() {
     // The cogen the seed-compiled mix generates: cached by the seed's and mix's content, so it is
     // made again only when either changes.
     let spec_fn = vm.get_global("specialize");
-    let seed_cogen = boot::cached_text("seed-cogen", &format!("{}\n{mix}", std::fs::read_to_string(SEED_PATH).unwrap()), || {
+    let seed_cogen = boot::cached_text("seed-cogen", &format!("{}\n{mix}", boot::SEED), || {
         let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
         let residual = text(&mut vm, cogen);
         Ok(format!("{}{residual}", statics(&residual, &[&spec])))
@@ -145,7 +141,7 @@ fn seed_reproduces_itself() {
     // The two checks below run the seed-compiled cogen and compiler on their inputs. Each result is a
     // function of exactly those inputs (the seed, mix's sources, the specializer and qc-interp), so it
     // is kept under their content and the checks reuse it.
-    let inputs = format!("{}\n{mix}\n{spec}\n{qc_interp}", std::fs::read_to_string(SEED_PATH).unwrap());
+    let inputs = format!("{}\n{mix}\n{spec}\n{qc_interp}", boot::SEED);
     let seed = boot::cached_text("seed-made-by-seed", &inputs, || {
         let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
         load_generated(&mut vm, g, &qc_interp, "qc-interp");
@@ -155,7 +151,7 @@ fn seed_reproduces_itself() {
         Ok(format!("{}{}{residual}", project::generated_header(project::QC_INTERP.name), statics(&residual, &[&spec, &qc_interp])))
     })
     .unwrap();
-    assert!(std::fs::read_to_string(SEED_PATH).ok() == Some(seed), "the seed's own compilation of mix and qc-interp makes the seed");
+    assert!(boot::SEED == seed, "the seed's own compilation of mix and qc-interp makes the seed");
     let cogen_made = boot::cached_text("seed-made-cogen", &inputs, || {
         let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
         let cogen_again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_spec, "cogen");
@@ -170,7 +166,7 @@ fn seed_reproduces_itself() {
 #[law]
 fn seed_compiles_itself() {
     let (mut vm, g) = seed_vm();
-    let seed = std::fs::read_to_string(SEED_PATH).unwrap();
+    let seed = boot::SEED;
     let g2 = load_generated(&mut vm, g, &seed, "qc-compiler");
     for (name, src) in programs().filter(|(name, _)| *name != "forms") {
         assert!(generate(&mut vm, g2, &src) == generate(&mut vm, g, &src), "{name}");
@@ -181,7 +177,7 @@ fn seed_compiles_itself() {
 #[law]
 fn compiler_provenance_tracks_inputs_and_projection_route() {
     let mix_hash = crate::hash::hash_bytes(sources(&MIX.concat()).unwrap().as_bytes());
-    let cogen = project::cogen().unwrap();
+    let cogen = project::cogen(&crate::qc::algebra::source).unwrap();
     assert_eq!(cogen.provenance.interpreter, "mix");
     assert_eq!(cogen.provenance.route, project::Route::Mix);
     assert_eq!(cogen.provenance.mix_hash, mix_hash);
@@ -189,8 +185,8 @@ fn compiler_provenance_tracks_inputs_and_projection_route() {
 
     for interp in project::INTERPRETERS {
         let source_hash = crate::hash::hash_bytes(sources(interp.source).unwrap().as_bytes());
-        let by_cogen = project::compiler(interp).unwrap();
-        let by_mix = project::mixed_compiler(interp).unwrap();
+        let by_cogen = project::compiler(interp, &crate::qc::algebra::source).unwrap();
+        let by_mix = project::mixed_compiler(interp, &crate::qc::algebra::source).unwrap();
         for (generated, route) in [(&by_cogen, project::Route::Cogen), (&by_mix, project::Route::Mix)] {
             assert_eq!(generated.provenance.interpreter, interp.name);
             assert_eq!(generated.provenance.route, route, "{}", interp.name);

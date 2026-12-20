@@ -8,7 +8,7 @@ pub struct OpCosts {
     costs: FastMap<String, u32>,
 }
 impl OpCosts {
-    /// The op costs from the on-disk QC algebra.
+    /// The op costs from the QC algebra this binary carries.
     pub fn load() -> Result<OpCosts, String> {
         let (costs, _) = Algebras::load()?.op_costs()?;
         Ok(OpCosts { costs: costs.into_iter().collect() })

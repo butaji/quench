@@ -1,12 +1,13 @@
 //! The category-theory foundations of QuenchCode's Blocks (qc/fold.qc): one recursion scheme
 //! (`hylo`, with `fold` and `unfold` its two halves) and the domains it folds into, each an
-//! algebra given as data (qc/algebras.qc), read from disk with the op Blocks and the prims' costs
-//! (qc/ops/*.qc, the static model's one home) so an edit needs no rebuild.
+//! algebra given as data (qc/algebras.qc), with the op Blocks and the prims' costs (qc/ops/*.qc, the
+//! static model's one home). Every source is the copy compiled into the binary (`built`, the table
+//! `qx gen` writes): an edit to qc/ takes effect after `qx gen` and a rebuild.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use crate::root;
+use crate::qc::built;
 use crate::qc::mix::{call, data, load_source};
 use crate::qc::{mixrt, primitives};
 use crate::value::Value;
@@ -22,44 +23,34 @@ pub const STATE: &str = "qc/state.qc";
 pub const BUDGETS: &str = "qc/budgets.qc";
 /// The Block generator the algebra and state laws draw their cases from.
 pub const GEN: &str = "src/qc/algebra/gen.qc";
-/// The static unfolding of the prim Blocks, run by QuenchCode on a VM of its own: read from disk,
-/// so an edit needs no rebuild.
+/// The static unfolding of the prim Blocks, run by QuenchCode on a VM of its own.
 pub const UNFOLD: &str = "qc/unfold-prims.qc";
 /// Op Blocks shared by the handler generator and Cranelift.
 pub const OPS_DIR: &str = "qc/ops";
 
-/// A file's stamp: its modification time and length. A text read under a stamp is current while the
-/// file keeps it, so an edit is seen on the next read and an unchanged file is not read again.
-pub type Stamp = (std::time::SystemTime, u64);
+/// Reads a QuenchCode source by its path under the crate root. The binary and its laws read the copy
+/// compiled in (`source`); the builder (`qx gen`) passes the reader of the tree to the generators.
+pub type Reader<'a> = &'a dyn Fn(&str) -> Result<String, String>;
 
-/// The stamp of a crate file.
-pub fn stamp(path: &str) -> Result<Stamp, String> {
-    let meta = std::fs::metadata(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
-    Ok((meta.modified().map_err(|e| format!("{path}: {e}"))?, meta.len()))
+/// A QuenchCode source as the binary carries it: the copy compiled in (`built::FILES`).
+pub fn built_text(path: &str) -> Result<&'static str, String> {
+    built::FILES.iter().find(|(p, _)| *p == path).map(|(_, text)| *text).ok_or_else(|| format!("{path}: not compiled into this binary (run `qx gen`, then cargo build)"))
 }
 
-/// Each source read this process, with the stamp it was read under and its text.
-type Sources = crate::hash::FastMap<String, (Stamp, std::sync::Arc<str>)>;
-static SOURCES: std::sync::OnceLock<std::sync::Mutex<Sources>> = std::sync::OnceLock::new();
-
-/// A QuenchCode source of the crate as it is on disk now: an edit needs no rebuild. A file is read
-/// and checked (`purity::check`) again only when its stamp changed.
+/// A QuenchCode source of the crate, as the binary carries it.
 pub fn source(path: &str) -> Result<String, String> {
-    let cache = SOURCES.get_or_init(Default::default);
-    let now = stamp(path)?;
-    if let Some((_, text)) = cache.lock().expect("the source cache").get(path).filter(|(then, _)| *then == now) {
-        return Ok(text.to_string());
-    }
-    let text = std::fs::read_to_string(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
-    crate::qc::purity::check(path, &text)?;
-    let text: std::sync::Arc<str> = text.into();
-    cache.lock().expect("the source cache").insert(path.to_string(), (now, text.clone()));
-    Ok(text.to_string())
+    built_text(path).map(str::to_string)
 }
 
-/// QuenchCode sources of the crate, concatenated in order, as they are on disk now.
+/// QuenchCode sources of the crate, concatenated in order, as the binary carries them.
 pub fn sources(paths: &[&str]) -> Result<String, String> {
     paths.iter().map(|p| source(p)).collect()
+}
+
+/// The op files (`OPS_DIR`'s `.qc` files), in name order, as the binary carries them.
+fn op_files() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    let dir = format!("{OPS_DIR}/");
+    built::FILES.iter().filter(move |(p, _)| p.starts_with(dir.as_str()) && p.ends_with(".qc"))
 }
 
 /// The fields of the op model (`ops-model`), each bound as the global of its name.
@@ -71,7 +62,7 @@ const MODEL: [&str; 6] = ["OP-BLOCKS", "OP-NAMES", "DEFBLOCKS", "PRIM-KIND", "PR
 pub fn load(vm: &mut Vm) -> Result<(), String> {
     ALGEBRAS.iter().try_for_each(|p| load_source(vm, &source(p)?, p).map(drop))?;
     vm.rooted(|vm, roots| {
-        let forms = data(vm, &model_sources()?.concat())?;
+        let forms = data(vm, &model_sources().concat())?;
         let model = call(vm, "ops-model", &[forms])?;
         let model = roots.push(vm, model);
         for field in MODEL {
@@ -84,36 +75,17 @@ pub fn load(vm: &mut Vm) -> Result<(), String> {
 }
 
 /// The op Blocks used for handler generation, in the same order for QX and dev runs.
-pub fn handler_sources() -> Result<Vec<Vec<u8>>, String> {
-    let dir = std::env::var_os("QX_OPS").map(std::path::PathBuf::from).unwrap_or_else(|| root().join(OPS_DIR));
-    let mut ops: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.map(|e| e.map(|f| f.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
-    ops.retain(|p| p.extension().is_some_and(|x| x == "qc"));
-    ops.sort();
-    ops.iter().map(|p| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))).collect()
+pub fn handler_sources() -> Vec<Vec<u8>> {
+    op_files().map(|(_, text)| text.as_bytes().to_vec()).collect()
 }
 
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
-fn model_sources() -> Result<Vec<String>, String> {
-    let dir = root().join(OPS_DIR);
-    let mut entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut files: Vec<String> = entries.try_fold(Vec::new(), |mut files, entry| -> Result<_, String> {
-        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
-        let name = entry.file_name();
-        if !name.as_encoded_bytes().ends_with(b".qc") {
-            return Ok(files);
-        }
-        let name = name
-            .into_string()
-            .map_err(|name| format!("{}: non-UTF-8 .qc filename {name:?}", dir.display()))?;
-        files.push(format!("{OPS_DIR}/{name}"));
-        Ok(files)
-    })?;
-    files.sort();
-    std::iter::once(BUDGETS.to_string()).chain(files).map(|f| source(&f)).collect()
+fn model_sources() -> Vec<&'static str> {
+    std::iter::once(built_text(BUDGETS).expect("the budgets are compiled in")).chain(op_files().map(|(_, text)| *text)).collect()
 }
 
 /// The algebras for a builder, as Rust calls: a VM with the compiler primitives, the scheme, the
-/// algebras, the budgets and the op Blocks, all read from disk.
+/// algebras, the budgets and the op Blocks, as the binary carries them.
 pub struct Algebras {
     pub vm: Vm,
 }

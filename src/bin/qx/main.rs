@@ -1,6 +1,6 @@
-//! `qx`: the instant feedback loop. QuenchCode and Lua run from disk on the bytecode VM, and the
-//! Lua compiler is the generated one (`qc/gen/lua-compiler.qc`) as it is on disk at start, so no
-//! edit to a `.qc` or `.lua` file waits for rustc.
+//! `qx`: the instant feedback loop. QuenchCode and Lua run on the bytecode VM, and the Lua compiler
+//! is the natively compiled generated one (`qc/gen/lua-compiler.qc`) this binary carries. Edits to
+//! `qc/` take effect after `qx gen` and a rebuild; a `.qc` or `.lua` program file needs no rustc.
 //!
 //! ```text
 //! qx build [-o OUT]               the runtime binary: the bootstrap and its image
@@ -38,10 +38,6 @@ fn main() {
         eprintln!("usage: qx build|watch|run|cost|laws|diff|repl|prof|prim ...");
         std::process::exit(FAILURE);
     };
-    if let Err(e) = ql::qc::disk::adopt() {
-        eprintln!("qx: {e}");
-        std::process::exit(FAILURE);
-    }
     let result = match cmd.as_str() {
         quench::WORKER => quench::snapshot(rest),
         "build" => quench::command(rest),

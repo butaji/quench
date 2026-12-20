@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::block::{Blocks, HEAD_TEXT, Head, Ref};
 use crate::op::{BINARY, UNARY, comparison, lookup};
-use crate::qc::algebra::source;
+use crate::qc::algebra::Reader;
 use crate::qc::mix::{call, data, list, load_source};
 use crate::qc::{mixrt, primitives};
 use crate::root;
@@ -31,21 +31,21 @@ pub const PRIMS_OUTPUT: &str = "src/vm/prims_gen.rs";
 pub const UNFOLDED_OUTPUT: &str = "src/vm/ops_unfolded.rs";
 
 /// A VM with the printers loaded, and the op forms: the text of the op files, read.
-fn printing(vm: &mut Vm) -> Result<crate::value::Value, String> {
+fn printing(vm: &mut Vm, read: Reader) -> Result<crate::value::Value, String> {
     primitives::register(vm);
     mixrt::register(vm);
     for printer in PRINTERS {
-        load_source(vm, &source(printer)?, printer)?;
+        load_source(vm, &read(printer)?, printer)?;
     }
-    let text = SOURCES.iter().map(|p| source(p)).collect::<Result<String, String>>()?;
+    let text = SOURCES.iter().map(|p| read(p)).collect::<Result<String, String>>()?;
     data(vm, &text)
 }
 
 /// The text a printer's entry returns on the op forms (and the op file names, when it takes them).
-fn printed(entry: &str, with_paths: bool) -> Result<Vec<u8>, String> {
+fn printed(entry: &str, with_paths: bool, read: Reader) -> Result<Vec<u8>, String> {
     let mut vm = Vm::new();
     vm.rooted(|vm, roots| {
-        let forms = printing(vm)?;
+        let forms = printing(vm, read)?;
         let forms = roots.push(vm, forms);
         let args = if with_paths {
             let names: Vec<_> = SOURCES.iter().map(|p| vm.string(p.as_bytes())).collect();
@@ -60,14 +60,14 @@ fn printed(entry: &str, with_paths: bool) -> Result<Vec<u8>, String> {
 }
 
 /// The op handlers' file, as rustfmt formats it, with its header and stamp.
-fn render(stamp: &str) -> Result<String, String> {
-    let printed = printed("rust-ops", true)?;
+fn render(stamp: &str, read: Reader) -> Result<String, String> {
+    let printed = printed("rust-ops", true, read)?;
     format(&String::from_utf8(printed).map_err(|e| e.to_string())?).map(|f| format!("{}{f}", header("qc/ops", stamp)))
 }
 
 /// The primitives' file, as rustfmt formats it, with its header and stamp.
-fn render_prims(stamp: &str) -> Result<String, String> {
-    let printed = printed("rust-prims", false)?;
+fn render_prims(stamp: &str, read: Reader) -> Result<String, String> {
+    let printed = printed("rust-prims", false, read)?;
     format(&String::from_utf8(printed).map_err(|e| e.to_string())?).map(|f| format!("{}{f}", header("qc/ops", stamp)))
 }
 
@@ -79,14 +79,15 @@ pub fn header(from: &str, stamp: &str) -> String {
 /// The stamp of a generated file's inputs (crate-relative paths): FNV-1a over each input's path and
 /// bytes, and over the generator's own sources, which the outputs depend on. Hex, so it is stable
 /// across machines and checkouts.
-pub fn stamp(inputs: &[&str]) -> Result<String, String> {
-    let mut files: Vec<PathBuf> = inputs.iter().map(|p| root().join(p)).collect();
-    files.extend(generator_files()?);
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for file in files {
+pub fn stamp(inputs: &[&str], read: Reader) -> Result<String, String> {
+    let mut files: Vec<(String, Vec<u8>)> = inputs.iter().map(|p| read(p).map(|text| (p.to_string(), text.into_bytes()))).collect::<Result<_, _>>()?;
+    for file in generator_files()? {
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let name = file.strip_prefix(root()).unwrap_or(&file).as_os_str().as_encoded_bytes();
-        for &b in name.iter().chain(&[0u8]).chain(&bytes) {
+        files.push((file.strip_prefix(root()).unwrap_or(&file).display().to_string(), bytes));
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for (name, bytes) in files {
+        for &b in name.as_bytes().iter().chain(&[0u8]).chain(&bytes) {
             hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
         }
     }
@@ -155,7 +156,7 @@ fn operator_names() -> Vec<&'static str> {
 
 /// The analysis of `forms` (a program's expanded top-level forms, of `b`) with the primitives named
 /// `prims`: `qc/rust-facts.qc` walks the forms, read as data, and its events and tables are read here.
-pub fn analyze(b: &Blocks, forms: &[Ref], prims: &[&str]) -> Result<Analysis, String> {
+pub fn analyze(b: &Blocks, forms: &[Ref], prims: &[&str], read: Reader) -> Result<Analysis, String> {
     let text: Vec<String> = forms
         .iter()
         .map(|&f| {
@@ -169,7 +170,7 @@ pub fn analyze(b: &Blocks, forms: &[Ref], prims: &[&str]) -> Result<Analysis, St
     vm.rooted(|vm, roots| {
         primitives::register(vm);
         mixrt::register(vm);
-        load_source(vm, &source(ANALYSIS)?, ANALYSIS)?;
+        load_source(vm, &read(ANALYSIS)?, ANALYSIS)?;
         let text = data(vm, &text.join("\n"))?;
         let text = roots.push(vm, text);
         let prims = data(vm, &prims.join(" "))?;
@@ -258,33 +259,33 @@ pub fn is_current(path: &Path, stamp: &str) -> bool {
 }
 
 /// Writes the op handlers' and the primitives' files, each if its stamp changed (`qx gen`).
-pub fn write_printed() -> Result<(), String> {
+pub fn write_printed(read: Reader) -> Result<(), String> {
     let inputs: Vec<&str> = PRINTERS.iter().chain(SOURCES).copied().collect();
-    let stamp = stamp(&inputs)?;
-    for (path, text) in [(OUTPUT, render(&stamp)?), (PRIMS_OUTPUT, render_prims(&stamp)?)] {
+    let stamp = stamp(&inputs, read)?;
+    for (path, text) in [(OUTPUT, render(&stamp, read)?), (PRIMS_OUTPUT, render_prims(&stamp, read)?)] {
         let full = root().join(path);
         if !is_current(&full, &stamp) {
             std::fs::write(&full, text).map_err(|e| format!("{}: {e}", full.display()))?;
         }
     }
     let full = root().join(UNFOLDED_OUTPUT);
-    let stamp = unfolded_stamp()?;
+    let stamp = unfolded_stamp(read)?;
     if !is_current(&full, &stamp) {
-        std::fs::write(&full, render_unfolded(&stamp)?).map_err(|e| format!("{}: {e}", full.display()))?;
+        std::fs::write(&full, render_unfolded(&stamp, read)?).map_err(|e| format!("{}: {e}", full.display()))?;
     }
     Ok(())
 }
 
 /// The stamp of the unfolded ops: the op files and the unfolding.
-fn unfolded_stamp() -> Result<String, String> {
-    stamp(&SOURCES.iter().chain(&[crate::qc::algebra::UNFOLD]).copied().collect::<Vec<_>>())
+fn unfolded_stamp(read: Reader) -> Result<String, String> {
+    stamp(&SOURCES.iter().chain(&[crate::qc::algebra::UNFOLD]).copied().collect::<Vec<_>>(), read)
 }
 
 /// The unfolded ops' file: the op files' ops, each unfolded by `qc/unfold-prims.qc` here, at build
 /// time, so a run reads them as printed.
-fn render_unfolded(stamp: &str) -> Result<String, String> {
-    let sources = SOURCES.iter().map(|p| source(p).map(String::into_bytes)).collect::<Result<Vec<_>, String>>()?;
-    let text = crate::vm::clif::unfolded_text(&sources, &source(crate::qc::algebra::UNFOLD)?)?;
+fn render_unfolded(stamp: &str, read: Reader) -> Result<String, String> {
+    let sources = SOURCES.iter().map(|p| read(p).map(String::into_bytes)).collect::<Result<Vec<_>, String>>()?;
+    let text = crate::vm::clif::unfolded_text(&sources, &read(crate::qc::algebra::UNFOLD)?)?;
     if text.contains("\"#") {
         return Err("unfolded ops: the text holds \"#".into());
     }
@@ -328,9 +329,9 @@ mod tests {
     #[test]
     fn generated_files_are_current() {
         let inputs: Vec<&str> = PRINTERS.iter().chain(SOURCES).copied().collect();
-        let stamp = stamp(&inputs).expect("stamp");
+        let stamp = stamp(&inputs, &crate::qc::algebra::source).expect("stamp");
         assert!(is_current(&root().join(OUTPUT), &stamp), "{OUTPUT} is stale: run `qx gen`");
         assert!(is_current(&root().join(PRIMS_OUTPUT), &stamp), "{PRIMS_OUTPUT} is stale: run `qx gen`");
-        assert!(is_current(&root().join(UNFOLDED_OUTPUT), &unfolded_stamp().expect("stamp")), "{UNFOLDED_OUTPUT} is stale: run `qx gen`");
+        assert!(is_current(&root().join(UNFOLDED_OUTPUT), &unfolded_stamp(&crate::qc::algebra::source).expect("stamp")), "{UNFOLDED_OUTPUT} is stale: run `qx gen`");
     }
 }

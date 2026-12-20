@@ -68,7 +68,7 @@ fn eval_lua(vm: &mut Vm, line: &str) -> Result<Vec<Value>, String> {
 
 pub fn command(args: &[String]) -> Result<(), String> {
     let lua = args.first().is_some_and(|a| a == FLAG_LUA);
-    let mut s = if lua { Session::with_disk_lua()? } else { Session::new()? };
+    let mut s = if lua { Session::with_built_lua()? } else { Session::new()? };
     let mut lines = std::io::stdin().lock().lines().map_while(Result::ok);
     while let Some(text) = entry(&mut lines, lua) {
         let result = if lua { eval_lua(&mut s.vm, &text) } else { eval_qc(&mut s, &text) };

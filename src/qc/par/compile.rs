@@ -4,7 +4,7 @@
 
 use crate::parallel::{Queue, workers};
 use crate::proto::Proto;
-use crate::qc::{boot, disk, image};
+use crate::qc::{boot, image};
 use crate::vm::Vm;
 
 use super::pool;
@@ -13,7 +13,7 @@ use super::worker::Worker;
 /// The prototypes of `sources`, each compiled as chunk `name` by the QuenchCode compiler (images
 /// of kind `kind`): each source's own error, in input order.
 pub fn compile_all(vm: &mut Vm, kind: &str, name: &str, sources: &[String]) -> Vec<Result<Proto, String>> {
-    let key = |src: &str| format!("{}{src}", disk::seed());
+    let key = |src: &str| format!("{}{src}", boot::SEED);
     let mut protos: Vec<Option<Result<Proto, String>>> = sources.iter().map(|s| boot::image_of(vm, kind, &key(s)).map(Ok)).collect();
     let missing: Vec<String> = sources.iter().zip(&protos).filter(|(_, p)| p.is_none()).map(|(s, _)| s.clone()).collect();
     let mut images = images(vm, &missing, name).into_iter();

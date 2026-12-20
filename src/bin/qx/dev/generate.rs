@@ -9,14 +9,16 @@ use ql::qc::mix::project;
 use ql::qc::rust_ops::write_printed;
 
 use super::codegen;
+use super::tree;
 
 pub fn command(args: &[String]) -> Result<(), String> {
     if !args.is_empty() {
         return Err("usage: qx gen".into());
     }
     let compilers = write_compilers()?;
-    write_printed()?;
+    write_printed(&tree::read)?;
     codegen::write_all()?;
+    tree::write_table()?;
     if compilers {
         eprintln!("qx gen: a generated compiler changed; run qx gen again (each is made by the compiler on disk)");
     }
@@ -28,7 +30,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
 fn write_compilers() -> Result<bool, String> {
     let mut changed = false;
     for (interp, path) in project::GENERATED {
-        let text = project::generated_text(interp)?;
+        let text = project::generated_text(interp, &tree::read)?;
         let file = ql::root().join(path);
         if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
             std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;

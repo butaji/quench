@@ -1,5 +1,5 @@
-//! The tooling lane behind the `qx` binary: QuenchCode and Lua loaded from disk at run time, so an
-//! edit to a `.qc` or `.lua` file needs no rustc. Everything here calls the library's own entry
+//! The tooling lane behind the `qx` binary: QuenchCode and Lua programs loaded from disk at run time,
+//! so a `.qc` or `.lua` program file needs no rustc. Everything here calls the library's own entry
 //! points (`qc::boot`, `lua::load`, `qc::disasm`); it adds no second compiler or loader.
 
 pub mod build;
@@ -21,6 +21,7 @@ pub mod rss;
 pub mod run;
 pub mod session;
 pub mod test262;
+pub mod tree;
 pub mod valgrind;
 pub mod watch;
 

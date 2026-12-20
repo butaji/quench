@@ -535,7 +535,7 @@ fn check_js_projections(corpus: &[(&str, &str)]) {
 /// P1's, "typed" when P2 keeps typed residues, "run" when P2 does not give the expected value.
 fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let interp = &project::JS_INTERP;
-    let compiler = project::compiler(interp).expect("cogen(js-interp)");
+    let compiler = project::compiler(interp, &crate::qc::algebra::source).expect("cogen(js-interp)");
     let first = crate::parallel::map(corpus, |&(src, want)| {
         let direct = js_direct_memo(src).unwrap_or_else(|e| panic!("direct on {src}: {e}"));
         assert_eq!(direct, want, "direct on {src}");
@@ -1578,7 +1578,7 @@ fn qc_first_projection() {
 fn qc_second_projection() {
     let (mut vm, qc) = vm_with_mix().unwrap();
     load_source(&mut vm, &QC_INTERP, "qc-interp").unwrap();
-    let compiler = project::mixed_compiler(&QC).unwrap().blocks;
+    let compiler = project::mixed_compiler(&QC, &crate::qc::algebra::source).unwrap().blocks;
     let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
     for &(src, want) in QC_PROGRAMS {
         let prog = data(&mut vm, src).unwrap();
@@ -1763,7 +1763,7 @@ impl FrontEnd {
             FrontEnd::Qc => {
                 let p1 = self.p1()?;
                 let (mut vm, _) = vm_with_mix()?;
-                let compiler = project::mixed_compiler(&QC)?.blocks;
+                let compiler = project::mixed_compiler(&QC, &crate::qc::algebra::source)?.blocks;
                 let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler, "qcc"));
                 Ok(p1.iter().filter(|(src, t)| {
                     let prog = data(&mut vm, src).unwrap_or_else(|e| panic!("{e}"));

@@ -1,9 +1,8 @@
 //! `qx watch [-o OUT]`: the dev loop. Each edit gives its laws' results, one line each, as they
-//! finish. A Lua program of `tests/lua` (or its `.expected`) runs alone under OUT. A QuenchCode
-//! source read from disk rebuilds OUT (only its image, when it is the Lua compiler's or the library's) and runs the
-//! laws it can affect. A Rust source, or a QuenchCode source rustc compiles in (the bootstrap's
-//! dep-info lists it), first rebuilds this `qx` and the bootstrap incrementally, then the new `qx`
-//! takes the round over.
+//! finish. A Lua program of `tests/lua` (or its `.expected`) runs alone under OUT. A Rust source, or
+//! a QuenchCode source (every one is compiled into the binary), first runs `qx gen` and rebuilds this
+//! `qx` and the bootstrap incrementally, then the new `qx` takes the round over and runs the laws the
+//! change affects.
 
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -12,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::build::{loop_qx, rebuild_self};
 use super::laws::report_matching;
 use super::quench::{bootstrap, build, out_path};
-use super::session::{GEN_PATH, root};
+use super::session::root;
 use ql::qc::mix::lua_tests::CORPUS_DIR;
 
 /// The trees watched under the crate root, and the extensions of their sources.
@@ -161,19 +160,18 @@ mod tests {
     }
 }
 
-/// The non-Rust files rustc compiles in: the bootstrap's dep-info, less the generated Lua compiler's and
-/// the standard library's sources and the seed, which OUT's image and the session read from disk.
+/// The non-Rust files rustc compiles in: the bootstrap's dep-info, relative to the crate root.
 fn compiled_in() -> Vec<String> {
     let deps = bootstrap().and_then(|b| std::fs::read_to_string(b.with_extension("d")).map_err(|e| e.to_string()));
     let prefix = format!("{}/", root().display());
     let rel = |d: &str| d.strip_prefix(&prefix).map(str::to_string);
-    deps.unwrap_or_default().split_whitespace().filter_map(rel).filter(|d| d != ql::qc::boot::SEED_PATH && d != GEN_PATH && !ql::qc::native::stdlib::SOURCES.iter().any(|(p, _)| *p == d)).collect()
+    deps.unwrap_or_default().split_whitespace().filter_map(rel).collect()
 }
 
 fn need(path: &str, compiled_in: &[String]) -> Need {
     match () {
         _ if path.starts_with(CORPUS_DIR) => Need::Nothing,
-        _ if path.ends_with(".rs") || compiled_in.iter().any(|d| d == path) => Need::Rustc,
+        _ if path.ends_with(".rs") || path.starts_with("qc/") || path.starts_with("src/qc/") || compiled_in.iter().any(|d| d == path) => Need::Rustc,
         _ => Need::Image,
     }
 }
@@ -196,6 +194,9 @@ fn selects(pattern: &str, law: &str) -> bool {
 /// rest of the round. Returns only when the rebuild failed (after its line).
 fn rustc(args: &[String], changes: &[String]) {
     let start = Instant::now();
+    if let Err(e) = super::generate::command(&[]) {
+        return println!("qx gen failed: {e}");
+    }
     if let Err(e) = rebuild_self() {
         let first = e.lines().find(|l| l.starts_with("error")).unwrap_or("rustc failed");
         return println!("rustc failed in {} ms: {first}", start.elapsed().as_millis());

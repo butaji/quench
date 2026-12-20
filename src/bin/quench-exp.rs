@@ -87,7 +87,7 @@ fn dev_run(mut args: Vec<&[u8]>) -> Vec<&[u8]> {
     if let Some(mode) = mode {
         let flag = String::from_utf8_lossy(args.remove(0)).into_owned();
         let start = std::time::Instant::now();
-        match ql::qc::algebra::handler_sources().and_then(|s| mode(&s)) {
+        match mode(&ql::qc::algebra::handler_sources()) {
             Ok(done) if std::env::var_os("QX_TIMING").is_some() => eprintln!("{done} in {:.1} ms", start.elapsed().as_secs_f64() * 1e3),
             Ok(_) => {}
             Err(e) => std::process::exit(fail(&format!("{flag}: {e}"))),

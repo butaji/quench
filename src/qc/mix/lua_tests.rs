@@ -347,7 +347,7 @@ fn first_projection_on_awfy() {
 #[test]
 fn generated_compiler_probe() {
     let Ok(name) = std::env::var("QL_GE") else { return };
-    let blocks = std::fs::read_to_string(crate::root().join(super::project::LUA_COMPILER_PATH)).unwrap();
+    let blocks = crate::qc::algebra::source(super::project::LUA_COMPILER_PATH).unwrap();
     let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).unwrap();
     let mut vm = lua_vm(b"1");
     vm.rooted(|vm, r| {

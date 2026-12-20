@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::session::{GEN_PATH, root};
 use ql::image::{self, Language};
-use ql::qc::algebra::{self, Stamp};
+use ql::qc::algebra;
 use ql::value::Value;
 
 /// The binary written when no `-o` is given, under the crate root.
@@ -78,12 +78,10 @@ pub fn snapshot(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// A worker reads sources separately from the cache lookup. Check the
-/// original stamps before publishing, even if an edit was reverted mid-build.
+/// The inputs of one language's startup heap: the sources the binary carries for it, and the code.
 struct HeapInputs {
     language: Language,
     key: String,
-    files: Vec<(&'static str, Stamp)>,
 }
 
 impl HeapInputs {
@@ -97,21 +95,10 @@ impl HeapInputs {
         }
         let mut h = std::hash::DefaultHasher::new();
         code.hash(&mut h);
-        let mut files = Vec::new();
         for path in paths {
-            files.push((path, algebra::stamp(path)?));
-            read(&root().join(path))?.hash(&mut h);
+            algebra::built_text(path)?.hash(&mut h);
         }
-        Ok(Self { language, key: format!("{:016x}", h.finish()), files })
-    }
-
-    fn verify(&self) -> Result<(), String> {
-        for &(path, stamp) in &self.files {
-            if algebra::stamp(path)? != stamp {
-                return Err(format!("{path} changed during image generation, discarding the incomplete build"));
-            }
-        }
-        Ok(())
+        Ok(Self { language, key: format!("{:016x}", h.finish()) })
     }
 }
 
@@ -127,10 +114,6 @@ fn qdata(qx: &Path, cache: &Path, inputs: &HeapInputs, code: &Path) -> Result<Ve
     let out = Command::new(qx).arg(WORKER).arg(&tmp).arg(lang).arg(code).output().map_err(|e| format!("{}: {e}", qx.display()))?;
     if !out.status.success() {
         return Err(format!("{lang} image ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim_end()));
-    }
-    if let Err(e) = inputs.verify() {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
     }
     std::fs::rename(&tmp, &cached).map_err(|e| e.to_string())?;
     ql::qc::boot::drop_stale(&cached, &prefix);
@@ -155,8 +138,8 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let _profile = lock(&cache.join("build.lock"))?;
     let boot_bytes = read(&bootstrap()?)?;
     let qx = read(&worker)?;
-    let ops = ql::qc::algebra::handler_sources()?;
-    let unfold = read(&root().join(ql::qc::algebra::UNFOLD))?;
+    let ops = algebra::handler_sources();
+    let unfold = algebra::built_text(algebra::UNFOLD)?.as_bytes().to_vec();
     let parts: Vec<_> = [qx.as_slice(), boot_bytes.as_slice(), unfold.as_slice()].into_iter().chain(ops.iter().map(Vec::as_slice)).collect();
     let code_key = key(&parts);
     let code_path = cache.join(format!("handlers-{code_key}{}", image::layout::CODE_SUFFIX));
@@ -184,7 +167,6 @@ pub fn build(out: &Path) -> Result<bool, String> {
     let heaps = inputs.iter().map(|i| {
         qdata(&worker, &cache, i, &code_path).map(|data| (i.language, data))
     }).collect::<Result<Vec<_>, _>>()?;
-    inputs.iter().try_for_each(HeapInputs::verify)?;
     let exe = image::executable(&boot_bytes, &code, &heaps)?;
     write_atomic(out, &exe, EXECUTABLE)?;
     sign(out)?;
