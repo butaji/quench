@@ -10,6 +10,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use ql::LUA_TESTS_DIR;
 use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::algebra::sources;
@@ -34,8 +35,6 @@ const MODULES: &[(&str, &[RustLaw])] = &[
     ("jones", ql::qc::mix::jones::LAWS),
 ];
 
-/// Where the Lua conformance programs and their expected output are, under the crate root.
-const LUA_DIR: &str = "tests/lua";
 /// qc-interp, the subject program the mix laws run, beside the mix sources.
 const INTERP: &str = "qc/qc-interp.qc";
 /// `qx laws --affected BLOCK...`: only the laws that depend on these Blocks.
@@ -54,7 +53,7 @@ fn all() -> Vec<(String, Law)> {
         .iter()
         .flat_map(|(m, ls)| ls.iter().map(move |(n, _)| (format!("{m}/{n}"), Law::Rust(format!("{m}/{n}")))))
         .collect();
-    let mut programs: Vec<PathBuf> = std::fs::read_dir(root().join(LUA_DIR))
+    let mut programs: Vec<PathBuf> = std::fs::read_dir(root().join(LUA_TESTS_DIR))
         .into_iter()
         .flatten()
         .filter_map(|e| Some(e.ok()?.path()))
@@ -98,7 +97,7 @@ fn command_for(law: &Law, binary: Option<&Path>) -> Result<Command, String> {
             if via.is_none() {
                 cmd.arg("run");
             }
-            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().unwrap_or(&root().join(LUA_DIR)))
+            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().unwrap_or(&root().join(LUA_TESTS_DIR)))
         }
     };
     Ok(cmd)

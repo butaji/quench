@@ -510,3 +510,7 @@
                                (34 "\\\"") (92 "\\\\") (8 "\\b") (9 "\\t") (10 "\\n") (12 "\\f") (13 "\\r")
                                (_ (if (< b 32) (.. "\\u00" (jp-hex2-digits JP-DIGITS b)) (JP-STR-CHAR b))))))
                      (loop (+ i 1) (.. acc ch))))))))))
+
+; Both runtimes provide their own array representation.
+(define (es-args-1 a) (let ((r (es-arr-new))) (es-arr-push r a) r))
+(define (es-args-2 a b) (let ((r (es-arr-new))) (es-arr-push r a) (es-arr-push r b) r))

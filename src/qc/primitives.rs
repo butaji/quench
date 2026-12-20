@@ -9,8 +9,6 @@
 //! constants it holds are kept alive by a root table pinned in the VM (`root_forever`), one row per
 //! handle, so a collection during compilation cannot free them.
 
-use std::cell::RefCell;
-
 use crate::op::Op;
 use crate::proto::{Proto, UpvalDesc, VarKind};
 use crate::qc::builder::{Builder, op_named};
@@ -112,20 +110,18 @@ pub fn code(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.block_value(r))
 }
 
-/// The builders of the VM that registered the primitives last on this thread.
-struct Builders {
+/// The builders of each VM's QuenchCode compiler.
+#[derive(Default)]
+pub(crate) struct Builders {
     slots: Vec<Option<Builder>>,
     /// Builders whose prototypes were taken: their buffers start the next prototypes.
     spare: Vec<Builder>,
 }
 
-/// A `#[thread_local]` static: no lazy initialization and no destructor to register at first use.
-#[thread_local]
-static BUILDERS: RefCell<Builders> = const { RefCell::new(Builders { slots: Vec::new(), spare: Vec::new() }) };
-
-/// `f` over the builders of this thread's VM.
-fn builders<R>(f: impl FnOnce(&mut Builders) -> R) -> R {
-    f(&mut BUILDERS.borrow_mut())
+impl Builders {
+    pub(crate) const fn new() -> Builders {
+        Builders { slots: Vec::new(), spare: Vec::new() }
+    }
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.
@@ -133,7 +129,7 @@ pub fn register(vm: &mut Vm) {
     let roots = vm.table();
     vm.root_forever(roots);
     vm.host.prim_roots = roots;
-    builders(|b| *b = Builders { slots: Vec::new(), spare: Vec::new() });
+    vm.host.prim_builders = Builders::new();
     for &(name, f) in PRIMITIVES.iter().chain(super::varargs::NATIVES) {
         vm.register_native(name, f);
     }
@@ -167,12 +163,12 @@ fn field(vm: &mut Vm, a: &[Value], i: usize) -> Result<u16, Value> {
 
 fn handle(vm: &mut Vm, a: &[Value], i: usize) -> Result<usize, Value> {
     let h = int(vm, a, i)? as usize;
-    let live = builders(|b| b.slots.get(h).is_some_and(Option::is_some));
+    let live = vm.host.prim_builders.slots.get(h).is_some_and(Option::is_some);
     if live { Ok(h) } else { Err(error(vm, "not a prototype under construction")) }
 }
 
-fn with<T>(h: usize, f: impl FnOnce(&mut Builder) -> T) -> T {
-    builders(|b| f(b.slots[h].as_mut().expect("a live handle")))
+fn builder(vm: &mut Vm, h: usize) -> &mut Builder {
+    vm.host.prim_builders.slots[h].as_mut().expect("a live handle")
 }
 
 /// The root table's row for handle `h`.
@@ -190,23 +186,24 @@ fn bytes(vm: &Vm, v: Value) -> Vec<u8> {
 }
 
 /// The string argument `i` as text ("" when it is not a string).
-fn text<'v>(vm: &'v Vm, a: &[Value], i: usize) -> std::borrow::Cow<'v, str> {
-    String::from_utf8_lossy(vm.str_bytes(arg(a, i)).unwrap_or_default())
+fn text(a: &[Value], i: usize) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(crate::vm::str_bytes_of(arg(a, i)).unwrap_or_default())
 }
 
 /// `(proto-new name params vararg chunk)`: a new prototype of chunk `chunk`.
 pub fn proto_new(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let name = text(vm, a, 0).into_owned();
+    let name = text(a, 0).into_owned();
     let params = int(vm, a, 1)? as u8;
     let vararg = arg(a, 2).truthy();
-    let source = text(vm, a, 3).into_owned();
-    let h = builders(|b| {
+    let source = text(a, 3).into_owned();
+    let h = {
+        let b = &mut vm.host.prim_builders;
         let mut builder = b.spare.pop().unwrap_or_default();
         builder.start(&name, params, vararg);
         builder.proto.source = source;
         b.slots.push(Some(builder));
         b.slots.len() - 1
-    });
+    };
     let row = vm.table();
     let roots = vm.host.prim_roots;
     vm.set(roots, Value::int(h as i64), row)?;
@@ -224,7 +221,7 @@ pub fn depend(vm: &mut Vm, a: &[Value]) -> Result1 {
 pub fn set_line(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let line = int(vm, a, 1)?;
-    with(h, |b| b.set_line(line as u32));
+    builder(vm, h).set_line(line as u32);
     Ok(Value::NIL)
 }
 
@@ -233,8 +230,7 @@ pub fn note(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, slot) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
     let kind = VarKind::from_name(vm.str_bytes(arg(a, 3)).unwrap_or_default()).ok_or_else(|| error(vm, "note: unknown kind"))?;
-    let name = text(vm, a, 4);
-    with(h, |b| b.note(pc, slot, kind, &name));
+    builder(vm, h).note(pc, slot, kind, &text(a, 4));
     Ok(Value::NIL)
 }
 
@@ -247,26 +243,27 @@ pub fn emit(vm: &mut Vm, a: &[Value]) -> Result1 {
     };
     let op = op.ok_or_else(|| error(vm, "emit: unknown op"))?;
     let [ra, b, c, d] = [field(vm, a, 2)?, field(vm, a, 3)?, field(vm, a, 4)?, field(vm, a, 5)?];
-    int_value(with(h, |bl| bl.emit(op, ra as u8, b, c, d)))
+    int_value(builder(vm, h).emit(op, ra as u8, b, c, d))
 }
 
 pub fn patch_d(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, d) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
-    with(h, |b| (pc < b.pc()).then(|| b.patch_d(pc, d))).ok_or_else(|| error(vm, "patch-d: no such pc"))?;
+    let b = builder(vm, h);
+    (pc < b.pc()).then(|| b.patch_d(pc, d)).ok_or_else(|| error(vm, "patch-d: no such pc"))?;
     Ok(Value::NIL)
 }
 
 /// `(proto-pc p)`: the pc the next instruction gets, where a jump lands.
 pub fn proto_pc(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
-    int_value(with(h, |b| b.pc()))
+    int_value(builder(vm, h).pc())
 }
 
 pub fn constant(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let v = arg(a, 1);
-    let k = with(h, |b| b.constant(v)).map_err(|e| error(vm, &e))?;
+    let k = builder(vm, h).constant(v).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
     vm.set(row, Value::int(k as i64 + 1), v)?;
     int_value(k as usize)
@@ -276,7 +273,7 @@ pub fn constant(vm: &mut Vm, a: &[Value]) -> Result1 {
 pub fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
     let (h, q) = (handle(vm, a, 0)?, handle(vm, a, 1)?);
     let (proto, row_q) = take(vm, q)?;
-    let i = with(h, |b| b.child(proto)).map_err(|e| error(vm, &e))?;
+    let i = builder(vm, h).child(proto).map_err(|e| error(vm, &e))?;
     let row = roots_of(vm, h);
     vm.set(row, Value::int(-(q as i64)), row_q)?;
     int_value(i as usize)
@@ -286,25 +283,24 @@ pub fn child(vm: &mut Vm, a: &[Value]) -> Result1 {
 pub fn patch_a(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (pc, operand) = (int(vm, a, 1)? as usize, field(vm, a, 2)? as u8);
-    with(h, |b| (pc < b.pc()).then(|| b.patch_a(pc, operand))).ok_or_else(|| error(vm, "patch-a: no such pc"))?;
+    let b = builder(vm, h);
+    (pc < b.pc()).then(|| b.patch_a(pc, operand)).ok_or_else(|| error(vm, "patch-a: no such pc"))?;
     Ok(Value::NIL)
 }
 
 pub fn upval(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let desc = UpvalDesc { in_stack: arg(a, 1).truthy(), index: int(vm, a, 2)? as u8 };
-    let i = with(h, |b| b.upval(desc)).map_err(|e| error(vm, &e))?;
+    let i = builder(vm, h).upval(desc).map_err(|e| error(vm, &e))?;
     int_value(i as usize)
 }
 
 pub fn finish(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = handle(vm, a, 0)?;
     let (regs, sites) = (int(vm, a, 1)? as usize, field(vm, a, 2)?);
-    with(h, |b| {
-        b.proto.sites = sites;
-        b.reserve(regs)
-    })
-    .map_err(|e| error(vm, &e))?;
+    let b = builder(vm, h);
+    b.proto.sites = sites;
+    b.reserve(regs).map_err(|e| error(vm, &e))?;
     Ok(Value::NIL)
 }
 
@@ -313,19 +309,20 @@ fn take(vm: &mut Vm, h: usize) -> Result<(Proto, Value), Value> {
     let row = roots_of(vm, h);
     let roots = vm.host.prim_roots;
     vm.set(roots, Value::int(h as i64), Value::NIL)?;
-    let p = builders(|b| {
+    let p = {
+        let b = &mut vm.host.prim_builders;
         let mut builder = b.slots[h].take().expect("a live handle");
         let p = builder.finish();
         b.spare.push(builder);
         p
-    });
+    };
     Ok((p, row))
 }
 
 /// Takes a finished prototype out of QuenchCode's hands, for Rust (the image, the fixpoint).
 pub fn take_proto(vm: &mut Vm, handle: Value) -> Option<Proto> {
     let h = handle.is_int().then(|| handle.as_int() as usize)?;
-    let live = builders(|b| b.slots.get(h).is_some_and(Option::is_some));
+    let live = vm.host.prim_builders.slots.get(h).is_some_and(Option::is_some);
     if live { take(vm, h).ok().map(|(p, _)| p) } else { None }
 }
 
@@ -345,7 +342,7 @@ pub fn quoted_str(vm: &mut Vm, a: &[Value]) -> Result1 {
 
 /// `(source-name s)`: the name `s` has before its uniquing suffix (`x%7` is `x`).
 pub fn source_name(vm: &mut Vm, a: &[Value]) -> Result1 {
-    let s = text(vm, a, 0).into_owned();
+    let s = text(a, 0).into_owned();
     let base = s.rfind('%').map_or(s.as_str(), |i| &s[..i]).to_owned();
     Ok(vm.string(base.as_bytes()))
 }
@@ -404,11 +401,21 @@ fn copy_for_update(vm: &mut Vm, a: &[Value]) -> Result1 {
     Ok(vm.block_value(r))
 }
 
+/// Update the private copy using its own storage representation. A Block stores
+/// residual items and uses the same conversion rules as a QuenchCode put!.
+fn update_copy(vm: &mut Vm, c: Value, key: Value, value: Value) -> Result1 {
+    if c.is(TAG_BLOCK) {
+        vm.block_put(c, key, value)?;
+    } else {
+        vm.set(c, key, value)?;
+    }
+    Ok(c)
+}
+
 /// `(assoc t k v)`: `t` with `k` set to `v`, a new table.
 pub fn assoc(vm: &mut Vm, a: &[Value]) -> Result1 {
     let c = copy_for_update(vm, a)?;
-    vm.set(c, arg(a, 1), arg(a, 2))?;
-    Ok(c)
+    update_copy(vm, c, arg(a, 1), arg(a, 2))
 }
 
 /// `(conj l v)`: `l` with `v` appended, a new table.
@@ -416,6 +423,5 @@ pub fn conj(vm: &mut Vm, a: &[Value]) -> Result1 {
     let c = copy_for_update(vm, a)?;
     let n = if c.tag() == TAG_BLOCK { vm.block_len(c) } else { vm.raw_len(c).unwrap_or(0) };
     let end = n as i64 + 1;
-    vm.set(c, Value::int(end), arg(a, 1))?;
-    Ok(c)
+    update_copy(vm, c, Value::int(end), arg(a, 1))
 }

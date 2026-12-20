@@ -133,7 +133,7 @@ impl Vm {
     /// Sets table `t`'s metatable (`m` a table or nil).
     pub fn set_metatable(&mut self, t: Value, m: Value) {
         // SAFETY: callers pass a table, and a table or nil.
-        unsafe { (*t.as_ptr::<Table>()).set_meta(if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
+        unsafe { (*t.as_ptr::<Table>()).set_meta(&mut self.heap, if m.is_nil() { std::ptr::null_mut() } else { m.as_ptr() }) }
     }
     /// The metatable of every string (the string library sets it).
     pub fn set_string_metatable(&mut self, m: Value) {

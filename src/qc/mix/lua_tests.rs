@@ -2,7 +2,7 @@
 //! compiled by the QuenchCode emitter.
 
 use super::*;
-use super::lua_cost::{AWFY_DIR, LUA_INTERP, lua_vm, stems};
+use super::lua_cost::{AWFY_DIR, lua_vm, stems};
 use crate::vm::Roots;
 use crate::laws;
 
@@ -20,9 +20,7 @@ pub(super) enum Projection {
 /// The residual program of `chunk` by the projection, rooted in `r`.
 fn residual_of(vm: &mut Vm, r: &mut Roots, by: Projection, chunk: Value) -> Result<Value, String> {
     let residual = match by {
-        Projection::First => {
-            super::project::specialize(vm, &LUA_INTERP, "li-run", &[false], &[chunk], "lua")?
-        }
+        Projection::First => project::first(vm, &project::LUA_INTERP, chunk)?,
         Projection::Second => {
             // The generator the VM installed: a second native install would split its constants.
             let f = crate::lua::load::generator(vm);
@@ -214,7 +212,14 @@ pub(super) fn report_awfy(by: Projection, name: &str) -> (String, bool) {
 
 /// The residual text of an AWFY program through a projection: its typed-residue count's input.
 pub(super) fn awfy_residual_text(by: Projection, name: &str) -> Result<String, String> {
-    awfy_projected(by, name).map(|(text, _, _)| text)
+    let src = std::fs::read(format!("{AWFY_DIR}/{name}.lua")).map_err(|e| e.to_string())?;
+    let mut vm = lua_vm(b"1");
+    vm.rooted(|vm, r| {
+        let chunk = crate::lua::load::source(vm, &src, &format!("{name}.lua"))?;
+        let chunk = r.push(vm, chunk);
+        let residual = residual_of(vm, r, by, chunk)?;
+        Ok(text(vm, residual))
+    })
 }
 
 /// An AWFY program's projection: the residual's text, what it prints and its instruction count.

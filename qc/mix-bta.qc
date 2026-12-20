@@ -641,7 +641,7 @@
 (define (annot e fi) (stamp ((get AT (get e 1)) e fi)))
 
 ; Each two-level node and function record is named by its program's entry and its number: the
-; static key of a memoized call reads a node by its name (mix-memo.qc's memo-name), not its contents.
+; static key of a memoized call reads a node by its name (mix-memo.qc's memo-point), not its contents.
 (define NODES 0)
 (define NODE-PREFIX nil)
 
@@ -855,6 +855,9 @@
 ; A declaration names a function of the program, with one S or D per parameter.
 (define (bt-sig-shape sig)
   (let ((f (get FNS (get sig 1))) (k 2))
+    ; Lookup uses the final row, so a conflicting earlier declaration must be reported.
+    (if (not (same-point? sig (get SIGS (get sig 1))))
+        (let ((m (.. "BT-SIGS: conflicting declarations for " (get sig 1)))) (bt-note m m "")))
     (cond ((not f) (let ((m (.. "BT-SIGS: no function " (get sig 1)))) (bt-note m m "")))
           ((not (= (- (len sig) 1) (- (len (get f "params")) 1)))
            (let ((m (.. "BT-SIGS: " (get sig 1) " declares " (- (len sig) 1) " parameters, has " (- (len (get f "params")) 1))))

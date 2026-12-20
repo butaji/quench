@@ -21,51 +21,51 @@ fn instructions(p: &Proto) -> usize {
 /// (qc/ and qc/gen/ files, the standard library, and the Lua compiler's residual of each AWFY
 /// program, `awfy/NAME`), captured before that compiler was deleted.
 pub const CEILINGS: &[(&str, usize)] = &[
-    ("qc/lib/prims.qc", 506),
-    ("qc/lib/args.qc", 207),
-    ("qc/lib/math.qc", 571),
-    ("qc/lib/base.qc", 523),
-    ("qc/lib/table.qc", 343),
-    ("qc/lib/string.qc", 334),
-    ("qc/lib/sort.qc", 311),
-    ("qc/algebras.qc", 953),
-    ("qc/block.qc", 272),
-    ("qc/budgets.qc", 35),
-    ("qc/es-collections.qc", 5565),
-    ("qc/es-date.qc", 2344),
-    ("qc/es-intl.qc", 12660),
-    ("qc/es-prim.qc", 2606),
-    ("qc/es-promise.qc", 2294),
-    ("qc/es-re.qc", 6056),
-    ("qc/es-rt.qc", 25419),
-    ("qc/es-temporal.qc", 23159),
-    ("qc/es-typedarray.qc", 8938),
-    ("qc/fold.qc", 515),
-    ("qc/interp-core.qc", 329),
-    ("qc/js-compile.qc", 3012),
-    ("qc/js-fast-rt.qc", 2542),
-    ("qc/js-interp.qc", 15333),
-    ("qc/js-re.qc", 558),
-    ("qc/js-scope.qc", 983),
-    ("qc/lua-interp.qc", 2209),
-    ("qc/mix-arity.qc", 1770),
-    ("qc/mix-bta.qc", 3067),
-    ("qc/mix-cells.qc", 241),
-    ("qc/mix-fold.qc", 784),
-    ("qc/mix-inline.qc", 862),
-    ("qc/mix-memo.qc", 987),
-    ("qc/mix-prelude.qc", 327),
-    ("qc/mix-resolve.qc", 1602),
-    ("qc/mix-spec.qc", 1818),
-    ("qc/mix-values.qc", 320),
-    ("qc/ops-view.qc", 620),
-    ("qc/qc-emit.qc", 5364),
-    ("qc/qc-interp.qc", 1107),
-    ("qc/src-view.qc", 523),
-    ("qc/state.qc", 323),
-    ("qc/unfold-prims.qc", 1490),
-    ("qc/gen/lua-compiler.qc", 16828),
-    ("qc/gen/qc-compiler.qc", 12730),
+    ("lib/prims", 506),
+    ("lib/args", 207),
+    ("lib/math", 571),
+    ("lib/base", 523),
+    ("lib/table", 343),
+    ("lib/string", 334),
+    ("lib/sort", 311),
+    ("algebras", 953),
+    ("block", 272),
+    ("budgets", 35),
+    ("es-collections", 5565),
+    ("es-date", 2344),
+    ("es-intl", 12660),
+    ("es-prim", 2606),
+    ("es-promise", 2294),
+    ("es-re", 6056),
+    ("es-rt", 25419),
+    ("es-temporal", 23159),
+    ("es-typedarray", 8938),
+    ("fold", 515),
+    ("interp-core", 329),
+    ("js-compile", 3012),
+    ("js-fast-rt", 2542),
+    ("js-interp", 15333),
+    ("js-re", 558),
+    ("js-scope", 983),
+    ("lua-interp", 2209),
+    ("mix-arity", 1770),
+    ("mix-bta", 3067),
+    ("mix-cells", 241),
+    ("mix-fold", 784),
+    ("mix-inline", 862),
+    ("mix-memo", 987),
+    ("mix-prelude", 327),
+    ("mix-resolve", 1602),
+    ("mix-spec", 1818),
+    ("mix-values", 320),
+    ("ops-view", 620),
+    ("qc-emit", 5364),
+    ("qc-interp", 1107),
+    ("src-view", 523),
+    ("state", 323),
+    ("unfold-prims", 1490),
+    ("gen/lua-compiler", 16828),
+    ("gen/qc-compiler", 12730),
     ("awfy/bounce", 1232),
     ("awfy/cd", 2765),
     ("awfy/deltablue", 2531),
@@ -82,9 +82,9 @@ pub const CEILINGS: &[(&str, usize)] = &[
     ("awfy/towers", 224),
 ];
 
-/// The frozen ceiling of the source `name`, if it has one.
-fn ceiling(name: &str) -> Option<usize> {
-    CEILINGS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+/// Source IDs are relative to qc/ without the extension, or awfy/NAME.
+fn source_id(path: &str) -> &str {
+    path.strip_prefix("qc/").and_then(|s| s.strip_suffix(".qc")).unwrap_or(path)
 }
 
 /// The QuenchCode `text`, compiled by the QuenchCode compiler: its instruction count.
@@ -136,20 +136,22 @@ fn emit_within_frozen_ceilings() {
     for path in ["src/qc/forms.qc", "src/qc/values.qc"] {
         sources.push((path.to_string(), std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()));
     }
+    let mut remaining: std::collections::BTreeMap<_, _> = CEILINGS.iter().copied().collect();
+    assert_eq!(remaining.len(), CEILINGS.len(), "duplicate instruction budget");
     let mut over = Vec::new();
-    for (path, text) in &sources {
-        let n = compiled(text, path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        if ceiling(path).is_some_and(|c| n > c) {
-            over.push(format!("{path} {n} > {}", ceiling(path).unwrap()));
+    let mut check = |path: &str, n: usize| {
+        if let Some(limit) = remaining.remove(source_id(path)) && n > limit {
+            over.push(format!("{path} {n} > {limit}"));
         }
+    };
+    for (path, text) in &sources {
+        check(path, compiled(text, path).unwrap_or_else(|e| panic!("{path}: {e}")));
     }
     for name in stems(AWFY_DIR) {
-        let n = awfy_instructions(&name).unwrap_or_else(|e| panic!("awfy/{name}: {e}"));
         let key = format!("awfy/{name}");
-        if ceiling(&key).is_some_and(|c| n > c) {
-            over.push(format!("{key} {n} > {}", ceiling(&key).unwrap()));
-        }
+        check(&key, awfy_instructions(&name).unwrap_or_else(|e| panic!("{key}: {e}")));
     }
+    assert!(remaining.is_empty(), "missing budgeted sources: {remaining:?}");
     eprintln!("qc sources: {}, ceilings: {}", sources.len(), CEILINGS.len());
     assert!(over.is_empty(), "instructions over the frozen ceilings: {}", over.join("; "));
 }

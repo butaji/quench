@@ -80,7 +80,7 @@ fn handler_sources() -> Result<Vec<PathBuf>, String> {
     let dir = root().join(ql::qc::algebra::OPS_DIR);
     let mut ops: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| Some(e.ok()?.path())).collect();
     ops.sort();
-    ops.push(root().join(ql::vm::clif::UNFOLD));
+    ops.push(root().join(ql::qc::algebra::UNFOLD));
     Ok(ops)
 }
 
