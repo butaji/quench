@@ -19,7 +19,7 @@
     "ji-assign-target" "ji-unary" "ji-with"
     "ic-ev" "ic-body" "ic-mut?" "ji-member?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" "ji-lookup-local" "ji-init-b33-fn"
-    "ji-gen-step-hoist" "ji-gen-plan-from" "ji-gen-stmt" "ji-gen-forof-stmt" "ji-gen-step-init-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
+    "ji-gen-step-hoist" "ji-gen-plan-from" "ji-gen-stmt" "ji-gen-forof-stmt" "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" "ji-lex-names-stmts" "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" "ji-hoist-init-fn" "ji-decls-set" "ji-loop-env" "ji-push-cont-labels" "ji-param-lex"
     "ji-lex-fold" "ji-switch-stmts" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-params-has-pat?" "ji-ast-any?" "ji-ast-any-list"))
 
@@ -1364,15 +1364,26 @@
 
 ; Keep the statements inside the scope of each lexical cell, so hoisting never
 ; returns an environment containing mutable closures into the syntax walk.
+; Allocate every binding before making closures so forward and mutual references
+; capture the same complete block environment, including in resumed generators.
+(define (ji-init-block-fns stmts i env)
+  (if (> i (len stmts))
+      env
+      (let ((s (ji-unwrap-label (get stmts i))))
+        (if (and s (= (get s 1) "FuncDecl") (get s 2))
+            (let ((c (ic-lookup env (get s 2))) (f (ji-make-func s env)))
+              (cell-set! c f)))
+        (ji-init-block-fns stmts (+ i 1) env))))
+
 (define (ji-hoist-blk-fns stmts i env ret brk cont last)
   (if (> i (len stmts))
-      (ji-stmts-ready stmts 1 env ret brk cont last #f)
+      (do (ji-init-block-fns stmts 1 env)
+          (ji-stmts-ready stmts 1 env ret brk cont last #f))
       (let ((s (ji-unwrap-label (get stmts i))))
         (do (js-tick)
             (if (and s (= (get s 1) "FuncDecl") (get s 2))
                 (let ((fc (cell ES-UNDEF (get s 2) #t)))
                   (let ((env2 (list (get s 2) fc env)))
-                    (cell-set! fc (ji-make-func s env2))
                     (ji-hoist-blk-fns stmts (+ i 1) env2 ret brk cont last)))
                 (ji-hoist-blk-fns stmts (+ i 1) env ret brk cont last))))))
 
@@ -3244,28 +3255,20 @@
 (define (ji-gen-step-hoist stmts i env)
   (if (> i (len stmts))
       env
-      (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
-        (cond ((= tag "FuncDecl")
-               (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
-                 (ji-gen-step-hoist stmts (+ i 1) (list name c env))))
-              ((= tag "VarDecl")
-               (ji-gen-step-hoist stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t (not (= (get s 2) "var")))))
-              ((= tag "ClassDecl")
-               (let ((nm (get (get s 2) 2)))
-                 (if (and nm (not (ji-lookup-local env nm)))
-                     (let ((c (cell JI-TDZ nm #t)))
-                       (ji-gen-step-hoist stmts (+ i 1) (list nm c env)))
-                     (ji-gen-step-hoist stmts (+ i 1) env))))
-              (else (ji-gen-step-hoist stmts (+ i 1) env))))))
-
-(define (ji-gen-step-init-fns stmts i env)
-  (if (> i (len stmts))
-      env
-      (let ((s (get stmts i)))
-        (if (= (get s 1) "FuncDecl")
-            (let ((c (ic-lookup env (get s 2))) (f (ji-make-func s env)))
-              (cell-set! c f)))
-        (ji-gen-step-init-fns stmts (+ i 1) env))))
+      (let ((s (ji-unwrap-label (get stmts i))))
+        (let ((tag (get s 1)))
+          (cond ((= tag "FuncDecl")
+                 (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
+                   (ji-gen-step-hoist stmts (+ i 1) (list name c env))))
+                ((= tag "VarDecl")
+                 (ji-gen-step-hoist stmts (+ i 1) (ji-hoist-decls-direct (get s 3) 1 env #t (not (= (get s 2) "var")))))
+                ((= tag "ClassDecl")
+                 (let ((nm (get (get s 2) 2)))
+                   (if (and nm (not (ji-lookup-local env nm)))
+                       (let ((c (cell JI-TDZ nm #t)))
+                         (ji-gen-step-hoist stmts (+ i 1) (list nm c env)))
+                       (ji-gen-step-hoist stmts (+ i 1) env))))
+                (else (ji-gen-step-hoist stmts (+ i 1) env)))))))
 
 ; Resumption selects a closure by program counter. The closure retains its statement
 ; and source position, so reading the counter never turns syntax into run-time data.
@@ -3319,10 +3322,7 @@
                       (ji-init-pat pat (es-normalize-err err) scope)
                       scope)
                     env)))))
-    (if fin
-        (do (rawset tf "fb" (ji-gen-plan fin in-loop))
-            (rawset tf "finish"
-              (fn () (with-return (fn (ret) (ji-stmts fin 1 env ret nil nil ES-UNDEF #f)))))))
+    (if fin (rawset tf "fb" (ji-gen-plan fin in-loop)))
     (rawset owner "tstack" tf)))
 
 (define (ji-gen-step-del st is-async ga)
@@ -3485,12 +3485,6 @@
                  (ji-gen-step-forof st body is-async)
                  (ji-gen-forof-unwind fo res st body is-async)))))))
 
-(define (ji-gen-run-fin tf)
-  (if tf
-      (let ((finish (rawget tf "finish")) (phase (rawget tf "phase")))
-        (if (and finish (not (= phase "fin"))) (finish))
-        (ji-gen-run-fin (rawget tf "prev")))))
-
 (define (ji-gen-step-replay-stmt st body is-async s env pc)
   (let ((vals (let ((old (rawget st "yvals"))) (if old old (es-arr-new))))
         (rep (table))
@@ -3531,13 +3525,28 @@
                   (if (and (not (= (rawget tf "phase") "fin")) (rawget tf "fb"))
                       (do (rawset tf "phase" "fin") (rawset st "body" (rawget tf "fb")) (rawset st "pc" 1)
                           (ji-gen-step-loop st body is-async))
-                      (do (rawset st "tstack" (rawget tf "prev"))
-                          (rawset st "body" (rawget tf "bstmts"))
-                          (rawset st "pc" (rawget tf "bpc"))
-                          (rawset st "env" (rawget tf "benv"))
-                          (ji-gen-step-loop st body is-async)))
+                      (if (rawget tf "has-ret")
+                          (do (rawset st "tstack" (rawget tf "prev"))
+                              (ji-gen-return-unwind st (rawget tf "ret") body is-async))
+                          (do (rawset st "tstack" (rawget tf "prev"))
+                              (rawset st "body" (rawget tf "bstmts"))
+                              (rawset st "pc" (rawget tf "bpc"))
+                              (rawset st "env" (rawget tf "benv"))
+                              (ji-gen-step-loop st body is-async))))
                   (do (rawset st "done" #t) (ji-gen-wrap-res is-async ES-UNDEF #t))))
             ((get cur pc) st body is-async cur nil)))))
+
+(define (ji-gen-return-unwind st value body is-async)
+  (let ((tf (rawget st "tstack")))
+    (if tf
+        (let ((fb (rawget tf "fb")))
+          (if (and fb (not (= (rawget tf "phase") "fin")))
+              (do (rawset tf "phase" "fin") (rawset tf "has-ret" #t) (rawset tf "ret" value)
+                  (rawset st "body" fb) (rawset st "pc" 1)
+                  (ji-gen-step-loop st body is-async))
+              (do (rawset st "tstack" (rawget tf "prev"))
+                  (ji-gen-return-unwind st value body is-async))))
+        (do (rawset st "done" #t) (ji-gen-wrap-res is-async value #t)))))
 
 (define (ji-gen-stmt s pc st body is-async cur)
   (let ((tag (get s 1)) (env (rawget st "env")))
@@ -3649,7 +3658,7 @@
               (ji-gen-wrap-res is-async ES-UNDEF #t)
               (do (if (= (rawget st "pc") 0)
                       (let ((he (ji-gen-step-hoist stmts 1 body-env)))
-                        (rawset st "env" (ji-gen-step-init-fns stmts 1 he))
+                        (rawset st "env" (ji-init-block-fns stmts 1 he))
                         (rawset st "pc" 1)))
                   (if (rawget st "del")
                       (let ((dr (ji-gen-step-del st is-async ga)))
@@ -3661,14 +3670,13 @@
     (let ((fwd (fn (method ga)
                  (let ((del (rawget st "del")) (arg-a (es-args-1 (es-arg ga 0))))
                    (if (not del)
-                       (do (let ((fo (rawget st "forof")) (yc (rawget st "yclose")) (tf (rawget st "tstack")))
+                       (do (let ((fo (rawget st "forof")) (yc (rawget st "yclose")))
                              (if fo (do (rawset st "forof" nil) (ji-iter-close (rawget fo "rec") #f)))
-                             (if yc (do (rawset st "yclose" nil) (if (= method "return") (ji-iter-close yc #f) (ji-iter-close-quiet yc))))
-                             (if (and tf (= method "return")) (do (rawset st "tstack" nil) (ji-gen-run-fin tf))))
-                           (rawset st "done" #t)
+                             (if yc (do (rawset st "yclose" nil) (if (= method "return") (ji-iter-close yc #f) (ji-iter-close-quiet yc)))))
                            (if (= method "return")
-                               (ji-gen-wrap-res is-async (es-arg ga 0) #t)
-                               (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0))))))
+                               (ji-gen-return-unwind st (es-arg ga 0) body is-async)
+                               (do (rawset st "done" #t)
+                                   (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0)))))))
                        (ji-gen-run st body is-async (fn ()
                          (let ((it (rawget del "it")) (mfn (es-obj-get (rawget del "it") method)))
                            (if (not (es-fn? mfn))

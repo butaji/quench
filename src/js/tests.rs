@@ -91,8 +91,8 @@ fn parse_and_early_errors() {
 
 #[test]
 fn direct_core_semantics() {
-    let mut vm = js_vm();
     let cases = [
+        ("{ let answer = first(); function first(){return second()} function second(){return 42} answer; }", "42"),
         ("function* a(){for(let x of [2,4]){yield x; yield x+1;}} [...a()].join(',');", "2,3,4,5"),
         ("function* b(){return yield* [1,2];} let t=b();t.next().value+','+t.next().value+','+t.next().done;", "1,2,true"),
         ("function f(x){ { let x=9;x=4; } return arguments[0]; } f(3);", "3"),
@@ -121,6 +121,7 @@ fn direct_core_semantics() {
         ("new Date(2020, 0, 15).toISOString();", "2020-01-15T00:00:00.000Z"),
     ];
     for (src, expected) in cases {
+        let mut vm = js_vm();
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         let got = val_str(&mut vm, v);
         assert_eq!(got, expected, "direct eval of `{src}`");
@@ -129,8 +130,11 @@ fn direct_core_semantics() {
 
 #[test]
 fn generator_resume_and_for_of_finally_cleanup() {
-    let mut vm = js_vm();
     let cases = [
+        (
+            "function* g(){try { yield 3; } finally { yield 4; }} let q=g(); q.next().value+','+q.return(42).value+','+q.next().value;",
+            "3,4,42",
+        ),
         (
             "function* g() { let a = yield 1; const b = yield a; return a + b; } let it = g(); it.next(); it.next(10).value + ':' + it.next(2).value;",
             "10:12",
@@ -157,6 +161,7 @@ fn generator_resume_and_for_of_finally_cleanup() {
         ),
     ];
     for (src, expected) in cases {
+        let mut vm = js_vm();
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         assert_eq!(val_str(&mut vm, v), expected, "direct generator eval of `{src}`");
     }
