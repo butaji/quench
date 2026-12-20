@@ -2829,12 +2829,19 @@
                       (pat-is-re (es-is-regexp? (es-arg args 0))))
                   (if (and (not is-new) pat-is-re (es-undef? flags)
                            (es-same-value (rawget ES-R "RegExp") (es-obj-get pat "constructor"))) pat
-                      (let ((r (es-regexp-new pat flags pat-is-re)))
-                        (when is-new
-                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
-                            (when (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
-                              (let ((p (es-obj-get nt "prototype"))) (when (es-object-or-fn? p) (rawset r ES-PROTO-KEY p))))))
-                        r)))) 2)))
+                      (let ((has-slot (and (es-tbl? pat) (not (es-nil? (rawget pat ES-RE-AST))))))
+                        (let ((p-arg (if (and pat-is-re has-slot) (rawget pat ES-RE-SRC) pat))
+                              (f-arg (if (and pat-is-re has-slot (es-undef? flags)) (rawget pat ES-RE-FLAGS-STR) flags))
+                              (pass-re (if (and pat-is-re has-slot) #f pat-is-re)))
+                          (let ((nt-p (if is-new
+                                          (let ((nt (rawget this ES-NEW-TGT-KEY)))
+                                            (if (and (es-fn? nt) (not (rawequal nt (rawget ES-R "RegExp"))))
+                                                (let ((p (es-obj-get nt "prototype"))) (if (es-object-or-fn? p) p nil))
+                                                nil))
+                                          nil)))
+                            (let ((r (es-regexp-new p-arg f-arg pass-re)))
+                              (when (not (es-nil? nt-p)) (rawset r ES-PROTO-KEY nt-p))
+                              r))))))) 2)))
         (rawset RegExpCtor ES-DEFER-NT-PROTO #t)
         (es-def-method RegExpCtor "escape"
           (fn (this args) (let ((ef (rawget ES-R "re-escape"))) (if (not (es-nil? ef)) (ef (es-arg args 0)) (es-to-str (es-arg args 0))))) 1)
