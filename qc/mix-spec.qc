@@ -12,9 +12,9 @@
 ; nodes after it read (sv-env), so no callee writes its caller's environment.
 ;
 ; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
-; assigned flags and whether its body writes nothing. Only an unassigned binding can
-; be replaced by its argument. In a pure body even a mutable variable can stand for
-; such a parameter because the body cannot change it before the read.
+; assigned flags. A mutable argument needs a snapshot even when the
+; callee never writes. Later arguments may write before the call, and
+; a returned closure may read the parameter after its caller writes.
 ;
 ; Residual variables are "%n"; residual functions "prefix%n". Neither can be a Lua or a
 ; subject-program name.
@@ -24,7 +24,6 @@
 (define F-DYN 3)
 (define F-BODY 4)
 (define F-ASSIGNED 5)
-(define F-PURE 6)
 
 (define (tag-set names) (tags-from names 1 (table)))
 (define (tags-from names i tags)
@@ -98,10 +97,10 @@
 ; (lift v): a static value as residual code, in mix-values.qc.
 
 ; Whether residual code `c` may be copied for a variable: a constant or a variable, which no
-; set! may write unless `pure`.
-(define (atom? c pure st)
+; set! may write.
+(define (atom? c st)
   (let ((k (kind c)))
-    (cond ((= k "string") (or pure (not (get (get st "mut") c))))
+    (cond ((= k "string") (not (get (get st "mut") c)))
           ((= k "table") (= (get c 1) "quote"))
           (else #t))))
 
@@ -434,7 +433,7 @@
 ; ("LETD" slot init body assigned): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
-    (if (and (not (get e 5)) (atom? c #f st))
+    (if (and (not (get e 5)) (atom? c st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh-binding st (get e 5) c)))
           (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
@@ -539,7 +538,7 @@
   (let ((slot (get (get f F-SLOTS) i)))
     (if (get (get f F-DYN) i)
         (let ((c (sx a env st)))
-          (if (and (not (get (get f F-ASSIGNED) i)) (atom? c (get f F-PURE) st))
+          (if (and (not (get (get f F-ASSIGNED) i)) (atom? c st))
               (put! env2 slot c)
               (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))

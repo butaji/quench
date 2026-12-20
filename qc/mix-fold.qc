@@ -238,10 +238,11 @@
   (and (<= i (len deps))
        (or (= (get deps i) key) (has-dep? deps key (+ i 1)))))
 
-; ("GGET" name): a constant name is the global itself.
+; A known name can be emitted directly, but its value may change before
+; a later read. Preserve snapshots across writes and opaque calls.
 (define (sd-gget e env st)
   (let ((n (sx (get e 2) env st)))
-    (if (constant? n) (const-value n) (code1 "global-get" n))))
+    (if (constant? n) (mark-assigned st (const-value n) #t) (code1 "global-get" n))))
 
 ; Function f specialized to `key` as `name`, under stable facts: when it relied on any, its
 ; generic version `name%g` too, and each dependency registered.

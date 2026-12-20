@@ -235,6 +235,69 @@ fn cell_transfer_keeps_unrelated_fields_static() {
 }
 
 #[law]
+fn unfolded_arguments_snapshot_mutable_values_before_later_writes() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for src in [
+        r#"(define (first a b) a)
+           (define (run x)
+             (global-set! "arg-state" x)
+             (first (global-get "arg-state") (global-set! "arg-state" 42)))"#,
+        "(define (first a b) a) (define (run x) (first x (set! x 42)))",
+        "(define (capture a) (fn () a)) (define (run x) (let ((f (capture x))) (set! x 42) (f)))",
+    ] {
+        let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3", "{src}\n{code}");
+    }
+}
+
+#[law]
+fn resolver_splits_local_tuple_fields_in_evaluation_order() {
+    let src = r#"
+        (define (run x)
+          (let ((t (list (global-set! "tuple-state" x)
+                         (global-get "tuple-state")
+                         (global-set! "tuple-state" (+ x 1))
+                         7)))
+            (if (= (get t 4) 7)
+                (+ (+ (get t 2) (get t 2)) (global-get "tuple-state"))
+                0)))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "10");
+    assert!(!code.contains("(get ") && !code.contains("(list ") && !code.contains("(if "), "{code}");
+}
+
+#[law]
+fn resolver_captures_fields_once_and_preserves_object_identity() {
+    let src = r#"
+        (define (run x)
+          (let ((t (list x (table))))
+            (let ((read (fn () (get t 1))))
+              (set! x 42)
+              (put! (get t 2) 1 (read))
+              (get (get t 2) 1))))"#;
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    let (code, f) = specialize(&mut vm, qc, src, "run", &[true], &[]);
+    assert_eq!(run(&mut vm, f, &[Value::int(3)]), "3", "{code}");
+    assert!(!code.contains("(list "), "{code}");
+}
+
+#[law]
+fn resolver_keeps_escaping_and_reassigned_tuples() {
+    let (mut vm, qc) = vm_with_mix().unwrap();
+    for (body, want) in [
+        ("(let ((a t)) (put! a 2 x) (get t 2))", "2"),
+        ("(set! t (list x 5)) (get t 2)", "5"),
+        ("(let ((write (fn (a) (put! a 2 6)))) (write t) (get t 2))", "6"),
+        ("(get t x)", "7"),
+    ] {
+        let src = format!("(define (run x) (let ((t (list x 7))) {body}))");
+        let (code, f) = specialize(&mut vm, qc, &src, "run", &[true], &[]);
+        assert_eq!(run(&mut vm, f, &[Value::int(2)]), want, "{src}\n{code}");
+    }
+}
+
+#[law]
 fn resolver_projects_nonescaping_literal_tuple_fields() {
     let src = "(define (run x) (get (list 4 x 8) 2))";
     let (mut vm, qc) = vm_with_mix().unwrap();

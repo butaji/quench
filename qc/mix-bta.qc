@@ -351,7 +351,7 @@
   (or (get VARIANTS key)
       (let ((info (fn-info key (get g0 "params") (get g0 "form") (get g0 "bi")))
             (base (assoc info "base" (get g0 "base")))
-            (facts (assoc (assoc base "pure" (get g0 "pure")) "helper" (get g0 "helper")))
+            (facts (assoc base "helper" (get g0 "helper")))
             (g (assoc (assoc facts "assigned" (get g0 "assigned")) "bt" (copy bts))))
         (resolve-fn g)
         (record-arguments key bts e fi 1)
@@ -816,37 +816,7 @@
 (define (fn-record fi)
   (let ((slots (parameter-slots (get fi "nparams") 1 (list))))
     (list (get fi "name") slots (slot-flags fi slots "bt") nil
-          (slot-flags fi slots "assigned") (get fi "pure"))))
-
-; ---- purity: a function whose body, and every function it calls, writes nothing ----
-
-(define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin" "forinc")))
-(define IMPURE-PRIMS (tag-set '("break" "put!" "method" "call*")))
-
-(define (writes? e)
-  (cond ((not (pair? e)) #f)
-        ((get IMPURE (get e 1)) #t)
-        ((and (= (get e 1) "prim") (get IMPURE-PRIMS (get e 2))) #t)
-        ((and (= (get e 1) "call") (not (get (get FNS (get e 2)) "pure"))) #t)
-        ((or (= (get e 1) "fn") (= (get e 1) "fnc") (= (get e 1) "const")) #f)
-        (else (writes-from? e 2))))
-
-(define (writes-from? e i)
-  (and (<= i (len e))
-       (or (writes? (get e i)) (writes-from? e (+ i 1)))))
-
-; Purity as a greatest fixpoint: every function starts pure; a write makes it impure.
-(define (purity names)
-  (each-fn names (fn (g) (put! g "pure" #t)))
-  (purity-round names 1 #f))
-
-(define (purity-round names i changed)
-  (if (> i (len names))
-      (if changed (purity-round names 1 #f))
-      (let ((g (get FNS (get names i))))
-        (if (and (get g "pure") (writes? (get g "core")))
-            (do (put! g "pure" #f) (purity-round names (+ i 1) #t))
-            (purity-round names (+ i 1) changed)))))
+          (slot-flags fi slots "assigned"))))
 
 ; ---- the analysis ----
 
@@ -1024,7 +994,6 @@
   (set! VARIANTS (table))
   (set! SITE (table))
   (let ((names (reachable entry)) (fi (get FNS entry)))
-    (purity names)
     (set! GEN (table))
     (set! SOME-DYN (table))
     (each-fn names prepare-function)
