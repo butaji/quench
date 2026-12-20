@@ -149,7 +149,7 @@
 (define (discardable? c)
   (or (constant? c)
       (and (= (kind c) "table") (= (get c 1) "list")
-           (all-constant? (rest-of c)))))
+           (all-constant-from? c 2))))
 
 (define (wrap-let binds body st)
   (if (or (= (len binds) 0)
@@ -250,11 +250,12 @@
 
 (define (sv-cell e env st)
   (let ((c (sx (get e 3) env st)) (mut (sv (get e 6) env st)))
-    (if (and (not mut) (get NUMBER-KINDS (kind c)))
-        (sv (get e 4) (assoc env (get e 2) (list "cell" c)) st)
-        (let ((v (fresh-named st mut (sv (get e 5) env st))))
-          (code-add! (get st "lets") (code v c))
-          (sv (get e 4) (assoc env (get e 2) (list "cell" v)) st)))))
+    (let ((value (if (and (not mut) (get NUMBER-KINDS (kind c)))
+                     c
+                     (let ((v (fresh-named st mut (sv (get e 5) env st))))
+                       (code-add! (get st "lets") (code v c))
+                       v))))
+      (sv (get e 4) (assoc env (get e 2) (list "cell" value)) st))))
 
 (define (flush-lets prev cur body st)
   (put! st "lets" prev)
@@ -370,9 +371,12 @@
          (lead (get INT-VARIANTS op) args))
         ((and (= op "/") (= (len args) 2) (numeric-kind (get args 1) st) (numeric-kind (get args 2) st))
          (lead "float/" args))
-        ((and (= op "es-binop") (= (len args) 3) (constant? (get args 1))
-              (get NUM-OPS (const-value (get args 1))) (numeric-kind (get args 2) st) (numeric-kind (get args 3) st))
-         (lead (numeric-head (const-value (get args 1)) (get args 2) (get args 3) st) (rest-of args)))
+        ((and (or (= op "es-binop") (= op "es-assign-op")) (= (len args) 3) (constant? (get args 1)))
+         (let ((token (const-value (get args 1))) (a (get args 2)) (b (get args 3)))
+           (let ((sym (if (= op "es-assign-op") (get ASSIGN-BASE token) token)))
+             (if (and sym (get NUM-OPS sym) (numeric-kind a st) (numeric-kind b st))
+                 (code2 (numeric-head sym a b st) a b)
+                 (lead op args)))))
         ((and (= op "es-to-numeric") (= (len args) 1) (numeric-kind (get args 1) st))
          (get args 1))
         ((and (= op "es-update-val") (= (len args) 2) (constant? (get args 1)) (int-code? (get args 2) st))
@@ -380,10 +384,6 @@
            (cond ((= u "++") (code2 "int+" (get args 2) 1))
                  ((= u "--") (code2 "int-" (get args 2) 1))
                  (else (lead op args)))))
-        ((and (= op "es-assign-op") (= (len args) 3) (constant? (get args 1))
-              (get ASSIGN-BASE (const-value (get args 1))) (numeric-kind (get args 2) st) (numeric-kind (get args 3) st))
-         (let ((b (get ASSIGN-BASE (const-value (get args 1)))))
-           (code2 (numeric-head b (get args 2) (get args 3) st) (get args 2) (get args 3))))
         (else (lead op args))))
 
 (define ASSIGN-BASE (record-of '("+=" "+" "-=" "-" "*=" "*" "/=" "/")))
@@ -464,7 +464,7 @@
              (set! i (+ i 1)))))
         (else (code-add! out c))))
 
-; Avoid set! env for dynamic prefixes so arity raising can still refute the environment.
+; Avoid set! env for dynamic prefixes so arity raising can split tuple components.
 (define (simple-dynamic? p)
   (and (not (static? p)) (not (= (get p 1) "DOD")) (not (= (get p 1) "IFS"))))
 
