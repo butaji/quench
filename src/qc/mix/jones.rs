@@ -523,6 +523,31 @@ fn js_block_declarations_share_eval_scope() {
 }
 
 #[law]
+fn js_parameter_addresses_preserve_scope_and_aliases() {
+    check_js_projections(&[
+        ("let add=(x,y)=>x+y;add(3,4);", "7"),
+        ("function f(a,b,a){a+=b;return a+':'+arguments[0]+':'+arguments[2];}f(2,3,5);", "8:2:8"),
+        ("function f(x){arguments[0]=4;return x++ + ':' + x + ':' + arguments[0];}f(1);", "4:5:5"),
+        ("let f;let o={x:9,y:3};with(o){f=x=>x+y;}o.y=7;f(2);", "9"),
+        ("let f=(x,y)=>x?.value+y;f({value:5},3);", "8"),
+        ("function f(x){return (delete x)+':'+typeof x;}f(4);", "false:number"),
+        ("function f(g,x){return g(x)+g(x+1);}f(a=>2*a,3);", "14"),
+        ("function f(x,k){x[k]++;return x[k]+x.b;}f({a:2,b:4},'a');", "7"),
+        ("function f(x){eval('x=8');return x;}f(1);", "8"),
+        ("function f(x){x++;var y=x;return y+x;}f(2);", "6"),
+        ("function f(x){return x ? x-1 : 0;}f(0);", "0"),
+    ]);
+}
+
+#[law]
+fn js_parameter_reads_eliminate_environment_walks() {
+    let names = source_names(&project::JS_INTERP).unwrap();
+    let (_, (), code) = eval_p1(&mut js_vm(), "let add=(x,y)=>x+y;add(3,4);", |_| ()).unwrap();
+    let dispatch = residual_dispatch(&names, "js", &code).unwrap();
+    assert_eq!(dispatch.dispatch(), 0, "{code}");
+}
+
+#[law]
 fn js_arrow_and_constructor_parameter_layouts() {
     check_js_projections(&[
         ("function outer(x){return ((y,z)=>{y++;return arguments[0]+':'+y+':'+z;})(2);}outer(7);", "7:3:undefined"),
