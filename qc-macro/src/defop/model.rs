@@ -44,11 +44,13 @@ pub struct Prim {
     /// The Rust signature a row declares: its parameter and result types (`qc/rust-prims.qc`).
     pub sig: Option<Sig>,
     /// The machine body `(fn (PARAM...) EXPR)`: its parameters and expression.
+    #[allow(dead_code)]
     pub body: Option<(Vec<String>, Ref)>,
 }
 
 /// A primitive's Rust signature as its row names it: the parameter types, then the result.
 pub struct Sig {
+    #[allow(dead_code)]
     pub params: Vec<String>,
     pub ret: String,
 }
