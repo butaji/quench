@@ -5,7 +5,7 @@
 //! `false` are the VM's constants, and the function returns a status with its value (0, or 1 when an
 //! operation is outside the subset: a non-number operand, an integer past 48 bits). Forms: literals,
 //! variables (parameters, `let`, `set!`), `let`, `do`, `if`, `while`, `return`, the operators
-//! `+ - * < <= > >= =` (binary), calls of the unit's own `define`s (direct calls, by their `FuncId`),
+//! `+ - * < <= > >= =` (binary), `break` out of the innermost `while`, calls of the unit's own `define`s (direct calls, by their `FuncId`),
 //! and kernel primitives `(prim NAME ARGS...)` (the host's callee table, called through its shim). A
 //! `Repr::Value` function takes the VM as its first word, bound to the name `vm`, and its string
 //! literals are the Values interned at build time (`Strs`).
@@ -65,6 +65,8 @@ pub struct Lower<'a, 'b, 'f> {
     open: bool,
     /// The block that returns status 1 (Value repr): the target of every failed operation.
     fail: Option<Block>,
+    /// The exits of the `while`s being lowered, innermost last: a `break` jumps to the last.
+    exits: Vec<Block>,
 }
 
 /// The parameters of a `define`: its name, its parameter names and its body forms.
@@ -137,7 +139,7 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         strs: &'f Strs,
         repr: Repr,
     ) -> Self {
-        Lower { b, store, unit, funcs, kernels, strs, repr, vm: None, scope: Vec::new(), open: true, fail: None }
+        Lower { b, store, unit, funcs, kernels, strs, repr, vm: None, scope: Vec::new(), open: true, fail: None, exits: Vec::new() }
     }
 
     /// Binds the parameters of `d` to the function's block parameters: for a Value function the VM
@@ -346,7 +348,13 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         match store.atom(e) {
             Atom::Int(i) => self.int_word(i),
             Atom::Nil => Ok(self.nil()),
-            Atom::Bool(b) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::bool(b).0 as i64)),
+            Atom::Bool(b) => {
+                let bits = match self.repr {
+                    Repr::Word => i64::from(b),
+                    Repr::Value => vl::Value::bool(b).0 as i64,
+                };
+                Ok(self.b.ins().iconst(types::I64, bits))
+            }
             Atom::Float(f) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::float(f).0 as i64)),
             Atom::Str(s) => match (self.repr, self.strs.get(s)) {
                 (Repr::Value, Some(&bits)) => Ok(self.b.ins().iconst(types::I64, bits as i64)),
@@ -396,6 +404,11 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
             ("prim", [name, args @ ..]) => self.kernel(*name, args),
             ("if", [c, then, rest @ ..]) => self.if_form(*c, *then, rest.first().copied()),
             ("while", [c, body @ ..]) => self.while_form(*c, body),
+            ("break", []) => {
+                let exit = *self.exits.last().ok_or("qc clif: break outside a while")?;
+                self.jump(exit);
+                Ok(self.nil())
+            }
             ("return", [v]) => {
                 let v = self.expr(*v)?;
                 self.ret(v);
@@ -625,7 +638,10 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         self.branch(cond, run, exit);
         self.b.switch_to_block(run);
         self.open = true;
-        self.body(body)?;
+        self.exits.push(exit);
+        let r = self.body(body);
+        self.exits.pop();
+        r?;
         if self.open {
             let cond = self.test(c)?;
             self.branch(cond, run, exit);

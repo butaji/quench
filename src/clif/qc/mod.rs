@@ -234,6 +234,16 @@ mod tests {
     }
 
     #[test]
+    fn break_leaves_the_innermost_loop() {
+        let c = compile(b"
+(define (repeat-until n) (let ((i 0)) (while #t (set! i (+ i 1)) (if (>= i n) (break))) i))
+(define (nested n) (let ((s 0) (i 0)) (while (< i n) (let ((j 0)) (while #t (set! j (+ j 1)) (if (> j 2) (break)))) (set! s (+ s 1)) (set! i (+ i 1)) (if (= i 3) (break))) s))
+").expect("compile");
+        assert_eq!(f1(&c, "repeat-until")(5), 5);
+        assert_eq!(f1(&c, "nested")(10), 3);
+    }
+
+    #[test]
     fn values_lower_tagged_operators_and_fail_outside_the_subset() {
         use crate::value::Value;
         let mut vm = Vm::new();
