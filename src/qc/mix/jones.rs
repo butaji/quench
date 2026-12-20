@@ -493,6 +493,138 @@ fn js_second_projection() {
     });
 }
 
+/// The staged JS interpreter (stage 1, qc/js-interp2.qc) runs over the runtime, in a VM of its own:
+/// the runtime and the staged interpreter's sources, its entry `jt-run` for direct evaluation.
+pub(crate) fn js2_vm() -> Vm {
+    use super::project::JS2_INTERP;
+    let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
+    crate::lib::open_all(&mut vm);
+    js::open(&mut vm);
+    let mut srcs: Vec<(String, &str)> = js::RUNTIME
+        .iter()
+        .map(|&(path, name)| (crate::qc::algebra::source(path).expect("runtime source"), name))
+        .collect();
+    srcs.push((sources(JS2_INTERP.source).expect("js2 sources"), "js-interp2"));
+    js::load(&mut vm, &srcs).expect("load the JS sources");
+    vm
+}
+
+/// The programs the staged interpreter's stage-1 laws cover: the corpus without its classes.
+fn js2_corpus() -> Vec<(&'static str, &'static str)> {
+    JS_CORPUS.iter().copied().filter(|(src, _)| !src.contains("class ")).collect()
+}
+
+/// Direct evaluation by the staged interpreter (its entry on the program's AST), the value as a string.
+fn js2_direct(vm: &mut Vm, src: &str) -> Result<String, String> {
+    use super::project::JS2_INTERP;
+    let ast = js::source(vm, src, "test.js")?;
+    vm.root_forever(ast);
+    let v = call(vm, JS2_INTERP.entry, &[ast])?;
+    Ok(val_str(vm, v))
+}
+
+/// The first projection of the staged interpreter on one program: its value, the residual's
+/// instruction count and text (as `eval_p1_counted`, for JS2's entry).
+fn js2_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
+    use super::project::JS2_INTERP;
+    let ast = js::source(vm, src, "test.js")?;
+    vm.root_forever(ast);
+    let interp = sources(JS2_INTERP.source)?;
+    let prog = data(vm, &interp)?;
+    let entry = vm.string(JS2_INTERP.program.as_bytes());
+    let division = list(vm, &[Value::FALSE]);
+    let svals = list(vm, &[ast]);
+    let prefix = vm.string(b"js2");
+    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
+    vm.root_forever(residual);
+    let shown_text = text(vm, residual);
+    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
+    let count = instructions(&proto);
+    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
+    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
+    Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
+}
+
+/// The staged interpreter's first projection, per program of the stage-1 corpus: its value equals
+/// direct evaluation's, and the residual's instruction count is at most js-compile's.
+#[law]
+fn js2_first_projection() {
+    let corpus = js2_corpus();
+    let outcomes = crate::parallel::map(&corpus[..], |&(src, want)| {
+        let mut vm = js2_vm();
+        let direct = match js2_direct(&mut vm, src) {
+            Ok(v) => v,
+            Err(e) => return (None, vec![format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+        };
+        if direct != want {
+            return (None, vec![format!("js2 direct gives {direct} on `{src}`, want {want}")]);
+        }
+        let (value, n, _) = match js2_p1_counted(&mut vm, src) {
+            Ok(r) => r,
+            Err(e) => return (None, vec![format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+        };
+        let p1 = val_str(&mut vm, value);
+        let mut bad = Vec::new();
+        if p1 != direct {
+            bad.push(format!("js2 P1 gives {p1} on `{src}`, direct {direct}"));
+        }
+        let jc = match js_compile_instructions(src) {
+            Ok(n) => n,
+            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
+        };
+        if n > jc {
+            bad.push(format!("js2 P1 {n} > js-compile {jc} on `{src}`"));
+        }
+        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", n, jc, n as f64 / jc.max(1) as f64);
+        (Some(row), bad)
+    });
+    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
+    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
+    eprintln!("js2 first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
+    assert!(bad.is_empty(), "{} JS2 programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The binding-time declarations of the staged interpreter hold on the static paths (as js_binding_time_types).
+#[law]
+fn js2_binding_time_types() {
+    use super::project::JS2_INTERP;
+    let mut vm = js2_vm();
+    let (src, _) = JS_CORPUS[0];
+    let ast = js::source(&mut vm, src, "test.js").expect("parse");
+    vm.root_forever(ast);
+    let prog = data(&mut vm, &sources(JS2_INTERP.source).expect("js2 source")).expect("js2 data");
+    let svals = list(&mut vm, &[ast]);
+    let lines = bt_violation_lines(&mut vm, prog, JS2_INTERP.program, svals, "js2").unwrap_or_else(|e| panic!("mix on js2: {}", e.lines().next().unwrap_or("")));
+    eprintln!("js2 binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    let stat = report_bt_roots(&mut vm);
+    assert!(stat == 0, "{stat} static-path binding-time violations in js2-interp's declarations");
+}
+
+/// The second projection on the staged interpreter, by cogen: the compiler it yields runs the
+/// stage-1 corpus identically to direct evaluation.
+#[law]
+fn js2_second_projection() {
+    use super::project::JS2_INTERP;
+    let by_cogen = project::compiler(&JS2_INTERP).expect("P3: cogen(js2-interp)");
+    let mut vm = js2_vm();
+    vm.rooted(|vm, r| {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc2").expect("load jsc2");
+        for (src, want) in js2_corpus() {
+            let ast = js::source(vm, src, "test.js").expect("parse");
+            vm.root_forever(ast);
+            let direct = js2_direct(vm, src).unwrap_or_else(|e| panic!("js2 direct failed on `{src}`: {e}"));
+            let residual = project::generate(vm, r, compile, ast, "js2").expect("jsc2 generate");
+            let shown_text = text(vm, residual);
+            let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+            let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
+            let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+            let got = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
+            assert_eq!(direct, want, "js2 direct mismatch on `{src}`");
+            assert_eq!(got, direct, "js2 P2/P3 compiler mismatch on `{src}`");
+        }
+    });
+}
+
 /// The first projection of qc-interp has no interpreter left in it: no residual names an
 /// interpreter function (`qi-*`), only the guest program's own operations.
 #[law]
