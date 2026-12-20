@@ -1,8 +1,7 @@
 //! The binding-time analysis of an interpreter, computed once. bta is a pure function of mix's
-//! sources, the interpreter's sources, its entry and its division, so the state it leaves for
-//! specialization (the annotation it returns, and the globals `specialize` reads) is written once
-//! as text: each table and each Block node by its id in discovery order, entries and items as
-//! tokens. A VM installs the text in time linear in its size, with the tables and nodes it names
+//! sources, the interpreter's sources, its entry and its division, so the annotation it returns is
+//! written once as text: each table and each Block node by its id in discovery order, entries and
+//! items as tokens. A VM installs the text in time linear in its size, with the tables and nodes it names
 //! rebuilt as they were (shared ones shared, children before parents).
 
 use std::fmt::Write;
@@ -15,10 +14,6 @@ use crate::hash::FastMap;
 use crate::heap::table::Table;
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{Roots, Vm};
-
-/// The globals bta sets that specialization reads (mix-spec, mix-fold, mix-resolve): their values,
-/// with the annotation, are the state.
-const STATE: [&str; 3] = ["MEMO", "VARIANTS", "FNS"];
 
 /// The analysis of `src` for `entry` and `division`, as state text: made by bta in `vm` when it is
 /// not kept for these sources and mix's (in memory or beside the executable), else read back.
@@ -36,19 +31,14 @@ pub(super) fn analysis(vm: &mut Vm, name: &str, src: &str, entry: &str, division
     })
 }
 
-/// The state text of the annotation `ann` and the globals `STATE`. Its lines: the roots (the
-/// annotation, then each global), then each string once (`$` and its escaped bytes), then each
-/// table (`id` and its entries as key and value tokens), then each Block node (`n` and its id, then
-/// its items).
+/// The state text of the annotation `ann`, the only thing specialization reads from bta's run (the
+/// globals bta sets are its own bookkeeping). Its lines: the root, then each string once (`$` and
+/// its escaped bytes), then each table (`id` and its entries as key and value tokens), then each
+/// Block node (`n` and its id, then its items).
 pub(super) fn write(vm: &mut Vm, ann: Value) -> Result<String, String> {
-    let mut roots = vec![ann];
-    roots.extend(STATE.iter().map(|n| vm.get_global(n)));
     let mut w = Writer::default();
     let mut head = String::new();
-    for v in roots {
-        w.token(vm, v, &mut head)?;
-        head.push(' ');
-    }
+    w.token(vm, ann, &mut head)?;
     // Tables and nodes are named as they are met, so each loop visits its queue in id order.
     let mut body = String::new();
     let mut i = 0;
@@ -99,8 +89,8 @@ pub(super) fn write(vm: &mut Vm, ann: Value) -> Result<String, String> {
     Ok(out)
 }
 
-/// Installs the state `text` into `vm`: its globals set to the strings, tables and nodes it names,
-/// and its annotation returned, rooted in `r`.
+/// Installs the state `text` into `vm`: the strings, tables and nodes it names, and its annotation
+/// returned, rooted in `r`.
 pub(super) fn install(vm: &mut Vm, r: &mut Roots, text: &str) -> Result<Value, String> {
     let (head, rest) = text.split_once('\n').ok_or("the state has no roots")?;
     let mut strings: Vec<Vec<u8>> = Vec::new();
@@ -140,10 +130,7 @@ pub(super) fn install(vm: &mut Vm, r: &mut Roots, text: &str) -> Result<Value, S
     }
     vm.adopt_syms();
     let st = Names { tabs: &tabs, strs: &str_vals, nodes: &nodes };
-    let roots = head.split(' ').filter(|t| !t.is_empty()).map(|t| decode(vm, t, &st)).collect::<Result<Vec<_>, _>>()?;
-    if roots.len() != STATE.len() + 1 {
-        return Err("the state's roots do not match".into());
-    }
+    let root = decode(vm, head, &st)?;
     for (&(line, _), &t) in table_lines.iter().zip(&tabs) {
         let mut tokens = line.split(' ').skip(1);
         while let Some(k) = tokens.next() {
@@ -152,10 +139,7 @@ pub(super) fn install(vm: &mut Vm, r: &mut Roots, text: &str) -> Result<Value, S
             vm.set(t, k, v).map_err(|_| "a state key is not a key")?;
         }
     }
-    for (name, &v) in STATE.iter().zip(&roots[1..]) {
-        vm.set_global(name, v);
-    }
-    Ok(roots[0])
+    Ok(root)
 }
 
 /// A key's place in the state's canonical order: by kind, then by value (tables and nodes by

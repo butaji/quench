@@ -122,13 +122,12 @@ fn seed_reproduces_itself() {
     let (mut vm, g) = seed_vm();
     mixrt::register(&mut vm);
     let (spec, qc_interp) = (sources(SPEC).unwrap(), sources(project::QC_INTERP.source).unwrap());
+    // Cogen is the cached artifact of mix's sources (`project::cogen`), which the seed must make again.
+    let cogen_cached = project::cogen().unwrap().blocks;
     load_generated(&mut vm, g, &sources(&MIX.concat()).unwrap(), "mix");
     load_generated(&mut vm, g, &source(PRELUDE).unwrap(), "mix-prelude");
     let ann_spec = pinned(&mut vm, |vm, r| project::annotate(vm, r, &spec, "specialize", &[false, true, true]));
-    let spec_fn = vm.get_global("specialize");
-    let cogen = extension(&mut vm, |vm, a| vm.call(spec_fn, &[ann_spec, a[0], a[1]]).map(|r| r[0]).unwrap(), ann_spec, "cogen");
-    let cogen_text = text(&mut vm, cogen);
-    let cogen_f = load_generated(&mut vm, g, &cogen_text, "cogen");
+    let cogen_f = load_generated(&mut vm, g, &cogen_cached, "cogen");
     load_generated(&mut vm, g, &qc_interp, "qc-interp");
     let ann_int = pinned(&mut vm, |vm, r| project::annotate(vm, r, &qc_interp, "qi-run", &[false]));
     let again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_int, "qcc");
@@ -136,7 +135,9 @@ fn seed_reproduces_itself() {
     let seed = format!("{}{}{residual}", generated_header(project::QC_INTERP.name), statics(&residual, &[&spec, &qc_interp]));
     assert!(std::fs::read_to_string(SEED_PATH).ok() == Some(seed), "the seed's own compilation of mix and qc-interp makes the seed");
     let cogen_again = extension(&mut vm, |vm, a| vm.call(cogen_f, a).map(|r| r[0]).unwrap(), ann_spec, "cogen");
-    assert!(text(&mut vm, cogen_again) == cogen_text, "cogen compiled by the seed is cogen's fixed point");
+    let cogen_residual = text(&mut vm, cogen_again);
+    let cogen_made = format!("{}{cogen_residual}", statics(&cogen_residual, &[&spec]));
+    assert!(cogen_made == cogen_cached, "cogen compiled by the seed is cogen's fixed point");
 }
 
 /// The seed compiled by itself compiles as the seed does.

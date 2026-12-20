@@ -43,13 +43,49 @@ fn eval_p1<T>(vm: &mut Vm, src: &str, inspect: impl FnOnce(&Proto) -> T) -> Resu
     Ok((res.first().copied().unwrap_or(Value::NIL), info, shown_text))
 }
 
-pub(crate) fn js_vm() -> Vm {
+thread_local! {
+    /// The JS VMs this thread has finished with: each is reset to a fresh realm when leased again.
+    static JS_VMS: std::cell::RefCell<Vec<Vm>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A JS VM leased from this thread's pool (`js_vm`); it returns to the pool when dropped, unless
+/// the thread is panicking, when its state is not trusted.
+pub(crate) struct JsVm(Option<Vm>);
+
+impl std::ops::Deref for JsVm {
+    type Target = Vm;
+    fn deref(&self) -> &Vm {
+        self.0.as_ref().expect("a leased JS VM")
+    }
+}
+
+impl std::ops::DerefMut for JsVm {
+    fn deref_mut(&mut self) -> &mut Vm {
+        self.0.as_mut().expect("a leased JS VM")
+    }
+}
+
+impl Drop for JsVm {
+    fn drop(&mut self) {
+        if let Some(vm) = self.0.take().filter(|_| !std::thread::panicking()) {
+            let _ = JS_VMS.try_with(|pool| pool.borrow_mut().push(vm));
+        }
+    }
+}
+
+/// A JS VM in a fresh realm with mix and the JS runtime loaded: a VM this thread has finished
+/// with, reset, or else a new one. Building one costs far more than resetting it.
+pub(crate) fn js_vm() -> JsVm {
+    if let Some(mut vm) = JS_VMS.with(|pool| pool.borrow_mut().pop()) {
+        call(&mut vm, "es-realm-reset", &[]).expect("reset JS realm");
+        return JsVm(Some(vm));
+    }
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     crate::lib::open_all(&mut vm);
     js::open(&mut vm);
     let srcs = js::sources().expect("read the JS sources");
     js::load(&mut vm, &srcs).expect("load the JS sources");
-    vm
+    JsVm(Some(vm))
 }
 
 pub(crate) fn eval_direct(vm: &mut Vm, src: &str) -> Result<Value, String> {
