@@ -569,6 +569,19 @@ fn js_runtime_property_keys() {
 }
 
 #[law]
+fn js_hoisted_scope_and_argument_mapping() {
+    check_js_projections(&[
+        ("let arguments=6; var a=7; function f(){return a;} arguments+globalThis.a+globalThis.f();", "20"),
+        ("class C {constructor(x){var a=x;this.v=a+arguments[0];}} new C(3).v+':'+typeof a;", "6:undefined"),
+        ("function f(x){'use strict'; {function y(){}} x++; return typeof y+':'+arguments[0];} f(3);", "undefined:3"),
+        ("function f(x){return g(); function g(){return x+1;} function g(){return x+2;}} f(3);", "5"),
+        ("function f(x){arguments[0]=7; return x;} function g(x=1){arguments[0]=7;return x;} f(3)+':'+g(3);", "7:3"),
+        ("function f(x){'use strict'; eval('var y=2'); return typeof y;} f(3);", "undefined"),
+        ("let a,b; async function f(x){x++;a=arguments[0];} async function g(x){'use strict';x++;b=arguments[0];} f(4); g(4); a+':'+b;", "5:4"),
+    ]);
+}
+
+#[law]
 fn js_parameter_and_completion_scopes() {
     check_js_projections(&[
         ("function f(x){var x; return x;} f(7);", "7"),
