@@ -1,11 +1,9 @@
 //! The QuenchCode op Blocks (qc/ops/*.qc) printed as Cranelift IR and compiled in memory.
 //!
-//! The native printer and Cranelift share the Block model in `qc-macro/src/defop/model.rs`.
+//! The native printer (qc-macro) and Cranelift share the Block model in `model.rs`.
 //! The Rust interpreter handlers come from the same op forms via `qc/rust-ops.qc`.
 //! Cranelift has one rule per Block form, primitive kind and operand leaf.
 
-#[path = "../../qc-macro/src/defop/model.rs"]
-#[allow(dead_code)]
 mod model;
 use crate::hash::FastMap;
 use crate::qc::reader;
