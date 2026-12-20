@@ -48,3 +48,21 @@ pub fn load(name: &str) -> R<(Program, T)> {
     Ok((Program::read(b, &forms)?, source))
 }
 
+
+#[test]
+fn primitive_contract_includes_body_and_uses() {
+    fn check(src: &[u8]) -> Result<(), String> {
+        let mut b = Blocks::default();
+        let file = read_all(&mut b, src)?;
+        let forms = b.items(file.payload()).to_vec();
+        Program::read(b, &forms).map(drop)
+    }
+
+    let err = check(b"(defprim id val (id value value) 1 (fn (x y) x))").unwrap_err();
+    assert!(err.contains("declares 1 arguments but its body binds 2"), "{err}");
+    let err = check(b"(defprim id val (id value value) 1 (fn (x) x)) (defop (foo) (prim id dst))").unwrap_err();
+    assert!(err.contains("expects 1 arguments but received 0"), "{err}");
+    let err = check(b"(defprim id val id 1) (defop (foo) (prim id))").unwrap_err();
+    assert!(err.contains("needs a destination"), "{err}");
+    check(b"(defprim id val (id value value) 1 (fn (x) x)) (defop (foo) (prim id dst x))").unwrap();
+}

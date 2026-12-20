@@ -1,4 +1,4 @@
-//! The native and primitive printers share this Block model with Cranelift.
+//! The native printer shares this Block model with Cranelift.
 //! It holds the program, instantiated Blocks and primitive signatures.
 
 use std::collections::HashMap;
@@ -44,13 +44,11 @@ pub struct Prim {
     /// The Rust signature a row declares: its parameter and result types (`qc/rust-prims.qc`).
     pub sig: Option<Sig>,
     /// The machine body `(fn (PARAM...) EXPR)`: its parameters and expression.
-    #[allow(dead_code)]
     pub body: Option<(Vec<String>, Ref)>,
 }
 
 /// A primitive's Rust signature as its row names it: the parameter types, then the result.
 pub struct Sig {
-    #[allow(dead_code)]
     pub params: Vec<String>,
     pub ret: String,
 }
@@ -182,8 +180,16 @@ impl Program {
             }
             _ => return Err(format!("blocks: {name}: more than one body")),
         };
+        // Validate even unused definitions. A call site cannot establish the
+        // contract between the Rust signature and the unfolded machine body.
+        let prim = Prim { path, kind, arity: None, sig, body };
+        if let (Some(sig), Some((params, _))) = (&prim.sig, &prim.body) {
+            if sig.params.len() != params.len() {
+                return Err(format!("blocks: prim {name} declares {} arguments but its body binds {}", sig.params.len(), params.len()));
+            }
+        }
         self.costs.push((name.clone(), cost));
-        self.prims.insert(name, Prim { path, kind, arity: None, sig, body });
+        self.prims.insert(name, prim);
         Ok(())
     }
 
@@ -236,6 +242,14 @@ impl Program {
         }
         for (name, n) in seen {
             let prim = self.prims.get_mut(&name).ok_or_else(|| format!("blocks: no prim {name}"))?;
+            // Inlined calls bind operands directly. For out-of-line calls
+            // rust-ops.qc checks the ABI including implicit VM arguments.
+            if let Some((params, _)) = &prim.body {
+                let expected = params.len();
+                if n != expected {
+                    return Err(format!("blocks: prim {name} expects {expected} arguments but received {n}"));
+                }
+            }
             match prim.arity {
                 Some(m) if m != n => return Err(format!("blocks: prim {name} used with {m} and {n} arguments")),
                 _ => prim.arity = Some(n),
@@ -276,7 +290,8 @@ impl Program {
         let args = &items[2..];
         let dst = stmt && matches!(prim.kind, Kind::Val | Kind::Opt | Kind::Refine | Kind::Try | Kind::Frame);
         if prim.kind != Kind::End {
-            out.push((name.to_string(), args.len() - usize::from(dst)));
+            let n = args.len().checked_sub(usize::from(dst)).ok_or_else(|| format!("blocks: prim {name} needs a destination"))?;
+            out.push((name.to_string(), n));
         }
         for &a in args {
             if self.head(a) == Some("prim") {

@@ -12,9 +12,9 @@
 ; nodes after it read (sv-env), so no callee writes its caller's environment.
 ;
 ; A function record: name, parameter slots, per-parameter dynamic flags, body, per-parameter
-; assigned flags (its residual variable is set!), per-parameter substitution flags (a residual
-; atom may stand for it), and whether its body writes nothing (so even a variable some set!
-; writes may stand for a parameter, read late as QuenchCode reads an operand).
+; assigned flags and whether its body writes nothing. Only an unassigned binding can
+; be replaced by its argument. In a pure body even a mutable variable can stand for
+; such a parameter because the body cannot change it before the read.
 ;
 ; Residual variables are "%n"; residual functions "prefix%n". Neither can be a Lua or a
 ; subject-program name.
@@ -24,8 +24,7 @@
 (define F-DYN 3)
 (define F-BODY 4)
 (define F-ASSIGNED 5)
-(define F-SUBST 6)
-(define F-PURE 7)
+(define F-PURE 6)
 
 (define (tag-set names) (tags-from names 1 (table)))
 (define (tags-from names i tags)
@@ -431,10 +430,10 @@
         (let ((k (numeric-kind c st))) (if k (put! (get st "facts") v k))))
     v))
 
-; ("LETD" slot init body assigned subst): an atom stands for the variable when it may.
+; ("LETD" slot init body assigned): an atom stands for the variable when it may.
 (define (sd-let e env st)
   (let ((c (sx (get e 3) env st)))
-    (if (and (get e 6) (atom? c #f st))
+    (if (and (not (get e 5)) (atom? c #f st))
         (sx (get e 4) (assoc env (get e 2) c) st)
         (let ((v (fresh-binding st (get e 5) c)))
           (let ((body (sx (get e 4) (assoc env (get e 2) v) st)))
@@ -539,7 +538,7 @@
   (let ((slot (get (get f F-SLOTS) i)))
     (if (get (get f F-DYN) i)
         (let ((c (sx a env st)))
-          (if (and (get (get f F-SUBST) i) (atom? c (get f F-PURE) st))
+          (if (and (not (get (get f F-ASSIGNED) i)) (atom? c (get f F-PURE) st))
               (put! env2 slot c)
               (let ((v (fresh-binding st (get (get f F-ASSIGNED) i) c)))
                 (code-add! binds (code v c))

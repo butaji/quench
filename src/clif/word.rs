@@ -226,7 +226,12 @@ impl Cx<'_, '_> {
         // is never a register's; anywhere else in the frame, memory is brought up to date first.
         if let ("load" | "load32", &[a]) = (head, &vals[..]) && let Some(at) = self.frame_ptr(a) {
             match at {
-                Some(off) if head == "load" && off >= 0 && off % WORD == 0 => return Ok(self.reg_read((off / WORD) as usize)),
+                Some(off) if head == "load" && off >= 0 && off % WORD == 0 => {
+                    let r = (off / WORD) as usize;
+                    let v = self.reg_read(r);
+                    self.read_known(r, v);
+                    return Ok(v);
+                }
                 Some(off) if off < 0 => {}
                 _ => self.flush(),
             }

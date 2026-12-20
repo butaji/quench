@@ -99,8 +99,7 @@ const JS_CORPUS: &[(&str, &str)] = &[
     ("class A { ['k'] = 5 } new A().k;", "5"),
 ];
 
-/// Each JS program's first projection, made once per process: its value as a string, the residual's
-/// instruction count and text. The laws read the same residuals, in a VM of their own.
+/// Counted execution for the P1 cost bound. Structural laws use FrontEnd::p1 instead.
 static JS_P1: super::lua_tests::Memo<Result<(String, usize, String), String>> = super::lua_tests::Memo::new();
 
 fn js_p1(src: &str) -> Result<(String, usize, String), String> {
@@ -761,13 +760,9 @@ fn typed_residues() {
         let residual = project::first(&mut vm, &QC, prog).unwrap();
         rows.push((format!("QC P1  {src}"), residues(&text(&mut vm, residual))));
     }
-    let js = crate::parallel::map(JS_CORPUS, |&(src, _)| {
-        let mut vm = js_vm();
-        let ast = js::source(&mut vm, src, "test.js").unwrap_or_else(|e| panic!("JS parse on `{src}`: {e}"));
-        let residual = project::first(&mut vm, &project::JS_INTERP, ast).unwrap_or_else(|e| panic!("JS P1 on `{src}`: {e}"));
-        (format!("JS P1  {src}"), residues(&text(&mut vm, residual)))
-    });
-    rows.extend(js);
+    for (src, code) in FrontEnd::Js.p1().unwrap() {
+        rows.push((format!("JS P1  {src}"), residues(&code)));
+    }
     let lua = crate::parallel::map(&awfy_names(), |name| {
         let p1 = awfy_residual_text(Projection::First, name);
         let p2 = awfy_residual_text(Projection::Second, name);
@@ -823,7 +818,12 @@ impl FrontEnd {
     fn p1(self) -> Result<Vec<(String, String)>, String> {
         TJ_P1.get(self.name().to_string(), || match self {
             FrontEnd::Qc => qc_p1_texts(),
-            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _)| js_p1(src).map(|(_, _, t)| (src.to_string(), t))).into_iter().collect(),
+            FrontEnd::Js => crate::parallel::map(JS_CORPUS, |&(src, _)| {
+                let mut vm = js_vm();
+                let ast = js::source(&mut vm, src, "test.js").map_err(|e| format!("JS parse on `{src}`: {e}"))?;
+                let residual = project::first(&mut vm, &project::JS_INTERP, ast).map_err(|e| format!("JS P1 on `{src}`: {e}"))?;
+                Ok((src.to_string(), text(&mut vm, residual)))
+            }).into_iter().collect(),
             FrontEnd::Lua => crate::parallel::map(&awfy_names(), |n| awfy_residual_text(Projection::First, n).map(|t| (n.clone(), t))).into_iter().collect(),
         })
     }
