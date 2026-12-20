@@ -642,7 +642,12 @@
 (define (tm-opt-exact-int v def) (if (es-undef? v) def (tm-req-exact-int v "field")))
 
 (define (tm-req-bigint-ns v)
-  (cond ((es-bigint? v) (es-str-to-num (rawget v ES-PRIM-VAL)))
+  (cond ((es-bigint? v)
+         (let ((s (rawget v ES-PRIM-VAL)))
+           (let ((as (if (and (> (ES-STR-LEN s) 0) (= (ES-STR-BYTE s 1) 45)) (ES-STR-SUB s 2 (ES-STR-LEN s)) s)))
+             (when (or (> (ES-STR-LEN as) 22) (and (= (ES-STR-LEN as) 22) (> as "8640000000000000000000")))
+               (es-throw-range-error (.. "epochNanoseconds out of range: " s))))
+           (es-str-to-num s)))
         ((es-str? v) (let ((n (es-str-to-num v)))
                        (if (es-nan? n) (es-throw-syntax-error (.. "Cannot convert " v " to a BigInt")) n)))
         ((es-bool? v) (if v 1 0))
@@ -880,7 +885,8 @@
                                (es-throw-range-error (.. "ISO string " tz " with a sub-minute offset is not a valid time zone"))
                                (if (not (es-nil? lb))
                                    (let ((ann (tm-extract-ann-loop tz lb n #f)))
-                                     (if (and (= (ES-STR-LEN ann) 3) (= (tm-ascii-lower-str ann 1 3 "") "utc")) "UTC" ann))
+                                     (if (and (= (ES-STR-LEN ann) 3) (= (tm-ascii-lower-str ann 1 3 "") "utc")) "UTC"
+                                         (if (es-fn? intl-canon-timezone) (intl-canon-timezone ann) ann)))
                                    (if (not (es-nil? op))
                                        (ES-STR-SUB tz op lim)
                                        (if (or (not (es-nil? (tm-find-byte tz 11 lim 90)))
@@ -900,8 +906,7 @@
                               (.. "Etc/GMT" (ES-STR-SUB lc 8 n))
                               (match lc
                                 ("utc" "UTC") ("etc/utc" "Etc/UTC") ("etc/gmt" "Etc/GMT") ("gmt" "GMT")
-                                ("africa/cairo" "Africa/Cairo")
-                                (_ tz))))))))))
+                                (_ (if (es-fn? intl-canon-timezone) (intl-canon-timezone tz) tz)))))))))))
 
 ; ---- ISO 8601 annotation & date/time/instant/duration parsers ----
 
@@ -2194,6 +2199,12 @@
              (if (and (not (tm-has-byte-before-bracket? v 1 n (fn (c) (or (= c 84) (= c 116) (= c 32) (= c 90) (= c 122)))))
                       (not (es-nil? (tm-find-byte v 1 n 91))))
                  (let ((d (tm-parse-date-str v)))
+                   (let ((day (tm-days-from-civil (es-arg d 0) (es-arg d 1) (es-arg d 2)))
+                         (fx (tm-tz-fixed-off tz)))
+                     (when (or (< day -100000000) (> day 100000000)
+                               (and (= day -100000000) (not (es-nil? fx)) (> fx 0))
+                               (and (= day 100000000) (not (es-nil? fx)) (< fx 0)))
+                       (es-throw-range-error "ZonedDateTime out of range"))
                    (let ((sod (tm-tz-start-of-day tz (es-arg d 0) (es-arg d 1) (es-arg d 2))))
                      (let ((fd (ES-MATH-FLOOR (/ sod 86400000000000))))
                        (let ((rn (- sod (* fd 86400000000000))))
@@ -2201,7 +2212,7 @@
                            (es-throw-range-error "ZonedDateTime out of range"))
                          (let ((o (tm-with-cal (tm-make-zdt proto sod tz) cal)))
                            (when (> (ES-MATH-ABS fd) 106000) (rawset o "[[NS-BIG]]" #t))
-                           (rawset o "[[NS-BI]]" (tm-bi-from-day-ns fd rn)) o)))))
+                           (rawset o "[[NS-BI]]" (tm-bi-from-day-ns fd rn)) o))))))
                  (let ((off-opt (if (es-object-or-fn? opts) (let ((ov (rawget opts "offset"))) (if (es-str? ov) ov "reject")) "reject"))
                        (dm (if (es-object-or-fn? opts) (let ((dv (rawget opts "disambiguation"))) (if (es-str? dv) dv "compatible")) "compatible")))
                    (let ((p (tm-parse-instant-str v #t #t off-opt dm)))
