@@ -106,7 +106,38 @@ fn assemble(e: &mut Emit, init_body: T, paths: &[String]) -> T {
     let multi = e.facts.multi;
     let mut out = uses.add(track).add(konst_struct(e.strings.len(), e.data.len()));
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
-    e.items.iter().fold(out, |acc, item| acc.add(item.clone()))
+    out.add(groups(&e.items))
+}
+
+/// The token trees of about one group's functions: each group is a module of its own, which rustc
+/// gives codegen units of its own, so LLVM optimizes the groups in parallel, and an edit re-optimizes
+/// only the groups whose inlined callees changed.
+const GROUP_TOKENS: usize = 20000;
+
+/// The program's functions in order, in modules `g0`, `g1`, ... of about `GROUP_TOKENS` each. Each
+/// module sees the program's top level (`use super::*`), and the top level re-exports the functions.
+fn groups(items: &[T]) -> T {
+    let mut out = t();
+    let (mut group, mut size, mut index) = (t(), 0, 0);
+    for item in items {
+        group = group.add(item.clone());
+        size += item.size();
+        if size >= GROUP_TOKENS {
+            out = out.add(group_module(index, std::mem::take(&mut group)));
+            (size, index) = (0, index + 1);
+        }
+    }
+    if size > 0 {
+        out = out.add(group_module(index, group));
+    }
+    out
+}
+
+/// Module `g{index}` holding `functions`, and the top level's `use` of its functions.
+fn group_module(index: usize, functions: T) -> T {
+    let name = format!("g{index}");
+    let body = t().id("use").id("super").p("::").p("*").p(";").add(functions);
+    t().id("mod").id(&name).brace(body).id("use").id("self").p("::").id(&name).p("::").p("*").p(";")
 }
 
 /// Each `defnative`'s VM native, `NAME_native`, which calls its function's entry directly, and
