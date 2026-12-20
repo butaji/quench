@@ -146,24 +146,26 @@ impl Lower<'_> {
                 let mut specs = Vec::new();
                 if let Some(list) = &imp.specifiers {
                     for sp in list {
-                        let (loc, im) = match sp {
+                        let (loc, im, is_ns) = match sp {
                             ImportDeclarationSpecifier::ImportSpecifier(s) => {
-                                (s.local.name.as_str(), s.imported.name().as_str())
+                                (s.local.name.as_str(), s.imported.name().as_str(), false)
                             }
                             ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
-                                (s.local.name.as_str(), "default")
+                                (s.local.name.as_str(), "default", false)
                             }
                             ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
-                                (s.local.name.as_str(), "*")
+                                (s.local.name.as_str(), "*", true)
                             }
                         };
                         let lr = self.tag(loc);
                         let ir = self.tag(im);
-                        specs.push(self.node("ImpSpec", &[lr, ir]));
+                        let nf = self.flag(is_ns);
+                        specs.push(self.node("ImpSpec", &[lr, ir, nf]));
                     }
                 }
                 let sp = self.list(specs);
                 let defer = self.flag(matches!(imp.phase, Some(ImportPhase::Defer)));
+                let source = self.flag(matches!(imp.phase, Some(ImportPhase::Source)));
                 let attr_type = imp.with_clause.as_ref().and_then(|wc| {
                     wc.with_entries
                         .iter()
@@ -174,7 +176,7 @@ impl Lower<'_> {
                         .map(|e| e.value.value.as_str())
                 });
                 let attr = self.opt_tag(attr_type);
-                Ok(self.node("Import", &[src, sp, defer, attr]))
+                Ok(self.node("Import", &[src, sp, defer, attr, source]))
             }
             Statement::ExportAllDeclaration(e) => {
                 let src = self.tag(e.source.value.as_str());

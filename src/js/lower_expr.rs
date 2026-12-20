@@ -119,7 +119,8 @@ impl Lower<'_> {
                 let src_e = self.expr(&im.source)?;
                 let opts = self.opt_expr(im.options.as_ref())?;
                 let defer = self.flag(matches!(im.phase, Some(ImportPhase::Defer)));
-                Ok(self.node("ImportExpr", &[src_e, opts, defer]))
+                let source = self.flag(matches!(im.phase, Some(ImportPhase::Source)));
+                Ok(self.node("ImportExpr", &[src_e, opts, defer, source]))
             }
             Expression::ThisExpression(_) => Ok(self.node("This", &[])),
             Expression::Super(_) => Ok(self.node("Super", &[])),
