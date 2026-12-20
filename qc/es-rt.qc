@@ -715,7 +715,10 @@
 
 (define (es-get-descs o) (if (es-object-or-fn? o) (rawget o ES-DESCS-KEY) nil))
 (define (es-internal-key? k)
-  (and (es-str? k) (or (= k "#isRawJSON") (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91)))))
+  (and (es-str? k)
+       (or (= k "#isRawJSON")
+           (and (= (ES-STR-BYTE k 1) 91) (= (ES-STR-BYTE k 2) 91))
+           (and (>= (ES-STR-LEN k) 4) (= (ES-STR-SUB k 1 4) "%js-")))))
 (define (es-track-key o pk)
   (when (and (es-object-or-fn? o)
              (or (es-sym? pk) (and (es-str? pk) (not (es-internal-key? pk)) (es-nil? (es-arr-idx-key pk)))))
@@ -1187,6 +1190,8 @@
     v))
 
 (define (es-def-const o k v) (es-def-data-desc o k v #f #f #f))
+; An ordinary data property: writable, enumerable and configurable (an object literal's, a field's).
+(define (es-def-enum o k v) (es-def-data-desc o k v #t #t #t))
 (define (es-def-ro-tag o tag) (es-def-data-desc o (es-well-known-sym "toStringTag") tag #f #f #t))
 
 (define (es-is-ctor? v)
@@ -1608,6 +1613,95 @@
       (rawset obj ES-PROTO-KEY nt-proto)
       obj)))
 
+; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
+; clears it so that the calls its body makes see undefined.
+(define (es-take-new-target)
+  (let ((v (rawget ES-R "new-target")))
+    (do (rawset ES-R "new-target" ES-UNDEF)
+        (if (= v nil) ES-UNDEF v))))
+
+; Private members (ECMA-262 PrivateElementFind and friends): a token per private name, a bag per object.
+(define (es-priv-bag obj create)
+  (if (not (es-tbl? obj))
+      nil
+      (let ((b (rawget obj "[[PrivateFields]]")))
+        (if (and (= b nil) create)
+            (let ((nb (table)))
+              (do (rawset obj "[[PrivateFields]]" nb) nb))
+            b))))
+
+(define (es-priv-lookup obj tok)
+  (if (not (es-object-or-fn? obj))
+      nil
+      (let ((bag (rawget obj "[[PrivateFields]]")))
+        (if (= bag nil) nil (rawget bag tok)))))
+
+(define (es-priv-def obj tok kind val)
+  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
+      (es-throw-type-error "Cannot add private member to non-extensible object")
+      nil)
+  (let ((bag (es-priv-bag obj #t)))
+    (let ((entry (rawget bag tok)))
+      (let ((has (not (= entry nil))))
+        (if (or (and has (or (= kind "field") (= kind "method")))
+                (and has (and (= kind "get") (not (= (rawget entry "get") nil))))
+                (and has (and (= kind "set") (not (= (rawget entry "set") nil)))))
+            (es-throw-type-error "Cannot initialize private member twice on the same object")
+            nil)
+        (let ((e (if has entry (table))))
+          (do (cond ((= kind "get") (rawset e "get" val))
+                    ((= kind "set") (rawset e "set" val))
+                    ((= kind "method") (do (rawset e "v" val) (rawset e "has-v" #t) (rawset e "pm" #t)))
+                    (else (do (rawset e "v" val) (rawset e "has-v" #t))))
+              (rawset bag tok e)))))))
+
+(define (es-priv-get obj tok key)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot read private member " key " from an object whose class did not declare it")))
+          ((rawget e "has-v") (rawget e "v"))
+          ((not (= (rawget e "get") nil)) (es-fn-call (rawget e "get") obj (es-arr-new)))
+          (else (es-throw-type-error (.. "Private member " key " was defined without a getter"))))))
+
+(define (es-priv-set obj tok key val)
+  (let ((e (es-priv-lookup obj tok)))
+    (cond ((not e) (es-throw-type-error (.. "Cannot write private member " key " to an object whose class did not declare it")))
+          ((rawget e "pm") (es-throw-type-error (.. "Private method " key " is not writable")))
+          ((rawget e "has-v") (do (rawset e "v" val) val))
+          ((not (= (rawget e "set") nil))
+           (let ((a (es-arr-new))) (do (es-arr-push a val) (es-fn-call (rawget e "set") obj a) val)))
+          (else (es-throw-type-error (.. "Private member " key " is not writable"))))))
+
+; `#x in o`: whether the object o has the private member of token tok.
+(define (es-priv-has obj tok)
+  (if (not (es-object-or-fn? obj))
+      (es-throw-type-error "Cannot use 'in' operator to search for private name in primitive")
+      (let ((bag (es-priv-bag obj #f)))
+        (if (es-tbl? bag) (not (= (rawget bag tok) nil)) #f))))
+
+; Class evaluation helpers: the new.target check of a class constructor, the freezing and hiding of
+; definitions, and the prototype of a derived class.
+(define (es-hide-member target key)
+  (let ((d (rawget (es-ensure-descs target) key)))
+    (if (es-tbl? d) (rawset d "enumerable" #f) nil)))
+
+(define (es-no-new-target?)
+  (let ((v (rawget JI-NT-STACK "v"))) (or (es-nil? v) (es-undef? v))))
+
+(define (es-heritage sc)
+  (cond ((es-null? sc) ES-NULL)
+        ((not (es-is-ctor? sc)) (es-throw-type-error "Class extends value is not a constructor or null"))
+        (else
+         (let ((pp (es-obj-get sc "prototype")))
+           (if (or (es-null? pp) (es-object-or-fn? pp))
+               pp
+               (es-throw-type-error "Class extends value does not have valid prototype property"))))))
+
+(define (es-freeze-proto fobj)
+  (let ((ds (es-get-descs fobj)))
+    (if (es-tbl? ds)
+        (let ((pd (rawget ds "prototype"))) (if (es-tbl? pd) (rawset pd "writable" #f) nil))
+        nil)))
+
 (define (es-new-with-target ctor args new-target)
   (cond ((es-proxy? ctor)
          (let ((trap (es-proxy-trap ctor "construct")) (target (rawget ctor ES-PROXY-TARGET))
@@ -1904,6 +1998,12 @@
   (if (= op "++")
       (+ (es-to-num old) 1)
       (- (es-to-num old) 1)))
+
+; The new value of an update (++ or --) of old, a numeric or a bigint (its step is one bigint).
+(define (es-update-val op old)
+  (if (es-bigint? old)
+      (es-binop (if (= op "++") "+" "-") old (es-bigint-new "1"))
+      (es-update-op op old)))
 
 (define (es-print v)
   (ES-IO-WRITE (es-to-str v))
@@ -2500,8 +2600,8 @@
                   (if is-new
                       (es-init-str-obj this v)
                       v)))) 1)))
-      (es-def-method StringCtor "fromCharCode" (fn (this args) (es-str-from-args js-str-from-char-code args)) 1)
-      (es-def-method StringCtor "fromCodePoint" (fn (this args) (es-str-from-args js-str-from-code-point args)) 1)
+      (es-def-method StringCtor "fromCharCode" (fn (this args) (js-str-from-char-code-arr (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
+      (es-def-method StringCtor "fromCodePoint" (fn (this args) (js-str-from-code-point-arr (es-map-to-num args 0 (es-arg-len args) (es-arr-new)))) 1)
       (es-def-method StringCtor "raw"
         (fn (this args)
           (let ((tmpl (es-require-coercible (es-arg args 0))))
@@ -4224,25 +4324,6 @@
     (es-require-coercible flags)
     (when (< (js-str-index-of (es-to-str flags) "g" 0) 0)
       (es-throw-type-error (.. fn-name " called with a non-global RegExp argument")))))
-
-(define (es-str-from-range f nums lo hi)
-  (js-tick)
-  (let ((len (- hi lo)))
-    (cond ((<= len 0) "")
-          ((= len 1) (f (es-arg nums lo)))
-          ((= len 2) (f (es-arg nums lo) (es-arg nums (+ lo 1))))
-          ((= len 3) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2))))
-          ((= len 4) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3))))
-          ((= len 5) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4))))
-          ((= len 6) (f (es-arg nums lo) (es-arg nums (+ lo 1)) (es-arg nums (+ lo 2)) (es-arg nums (+ lo 3)) (es-arg nums (+ lo 4)) (es-arg nums (+ lo 5))))
-          (else
-           (let ((mid (+ lo (es-idiv len 2))))
-             (.. (es-str-from-range f nums lo mid) (es-str-from-range f nums mid hi)))))))
-
-(define (es-str-from-args f args)
-  (let ((n (es-arg-len args)))
-    (let ((nums (es-map-to-num args 0 n (es-arr-new))))
-      (es-str-from-range f nums 0 n))))
 
 (define (es-map-to-num args i n out)
   (js-tick) (if (>= i n) out (do (es-arr-push out (es-to-num (es-arg args i))) (es-map-to-num args (+ i 1) n out))))

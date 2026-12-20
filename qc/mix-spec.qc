@@ -447,13 +447,13 @@
         (else (code-add! out c))))
 
 (define (sd-do e env st)
-  (let ((out (code-open "do")))
+  (let ((out (code0 "do")))
     (code-add! out (sx (get e (len e)) (push-parts out e 1 env st) st))
     (if (= (len out) 2) (get out 2) out)))
 
 ; ("WHILES" test body): a static test, so the loop unrolls.
 (define (sd-unroll e env st)
-  (let ((out (code-open "do")))
+  (let ((out (code0 "do")))
     (while (sv (get e 2) env st)
       (set! env (push-part out (get e 3) env st)))
     out))
@@ -534,14 +534,26 @@
 
 
 ; ("ESC" kind slot body): kind "ret" (the body of a function), "brk" (around a while) or "jmp" (a
-; region a throw leaves). An escape is (kind fnd wd label): a throw to it is a return, a break
+; region a throw leaves). An escape is (kind fnd wd label result): a throw to it is a return, a break
 ; when it wraps the innermost loop, else a goto to the label after its region, made at first use.
+; A break that carries a value (any but the nil of a Lua break) stores it in the region's result, a
+; variable made at first use, and goes to the label: the region then yields the value it carries, or
+; the value its body leaves when it completes.
 (define ESC-LABEL 4)
+(define ESC-RESULT 5)
 
 (define (sd-escape e env st)
   (let ((k (list (get e 2) (get st "fnd") (+ (get st "wd") 1))))
     (let ((body (sx (get e 4) (assoc env (get e 3) k) st)))
-      (if (get k ESC-LABEL) (code2 "do" body (code1 "label" (get k ESC-LABEL))) body))))
+      (let ((lbl (get k ESC-LABEL)) (r (get k ESC-RESULT)))
+        (cond (r (code2 "let" (code0 (code r 0)) (code3 "do" (code2 "set!" r body) (code1 "label" lbl) r)))
+              (lbl (code2 "do" body (code1 "label" lbl)))
+              (else body))))))
+
+; The escape's slot i (its label, or its result variable), made at first use: the label first.
+(define (esc-slot k i mut st)
+  (if (not (get k i)) (put! k i (fresh st mut)))
+  (get k i))
 
 ; ("ESCD" kind slot body): a run-time escape (mixrt.rs): (with-return (fn (k) body)), its body a
 ; residual function of its own.
@@ -553,12 +565,15 @@
     (code1 (get ESCAPE-MAKERS (get e 2)) (fn-residual params (get e 4) (assoc env (get e 3) k) st))))
 
 (define (sd-throw e env st)
-  (let ((k (get env (get e 2))))
+  (let ((k (get env (get e 2))) (v (get e 3)))
     (if (not (= (get k 2) (get st "fnd"))) (fail "mix: an escape crosses a function"))
-    (cond ((= (get k 1) "ret") (code1 "return" (sx (get e 3) env st)))
+    (cond ((= (get k 1) "ret") (code1 "return" (sx v env st)))
+          ((and (= (get k 1) "brk") (not (= (get v 2) nil)))
+           (let ((lbl (esc-slot k ESC-LABEL #f st)))
+             (let ((r (esc-slot k ESC-RESULT #t st)))
+               (code2 "do" (code2 "set!" r (sx v env st)) (code1 "goto" lbl)))))
           ((and (= (get k 1) "brk") (= (get k 3) (get st "wd"))) (code0 "break"))
-          (else (if (not (get k ESC-LABEL)) (put! k ESC-LABEL (fresh st #f)))
-                (code1 "goto" (get k ESC-LABEL))))))
+          (else (code1 "goto" (esc-slot k ESC-LABEL #f st))))))
 
 ; ---- the specializer ----
 

@@ -15,14 +15,15 @@
 
 (define STRUCTURAL
   '("jt-copy-back" "jt2-accessor" "jt2-obj-prop" "jt2-excluded?" "jt2-default-expr" "jt2-arr-elems" "jt2-bind" "jt2-bind-arr" "jt2-bind-name" "jt2-bind-obj" "jt2-const-mark" "jt2-params-set" "jt2-loop-set" "jt2-iter-with" "jt2-switch-run"
-    "jt2-call-with" "jt2-case-cells" "jt2-case-fns" "jt2-case-find" "jt2-case-run" "jt2-case-stmts" "jt2-chain" "jt2-copy-props" "jt2-copy-spread" "jt2-default" "jt2-default-index" "jt2-forof-escs" "jt2-forof-local-cont?"
-    "jt-unwind?" "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof"
+    "jt2-call-with" "jt2-case-cells" "jt2-case-fns" "jt2-case-find" "jt2-case-run" "jt2-chain" "jt2-copy-props" "jt2-copy-spread" "jt2-default" "jt2-default-index"
+    "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof" "jt2-forof-tf" "jt2-forof-thunk" "jt2-outer-names" "jt2-with" "jt2-direct-eval" "jt2-scope-obj" "jt2-eval-names" "jt2-eval-define"
     "jt2-forof-loop" "jt2-has-key" "jt2-head-mode" "jt2-init-prop" "jt2-iter-close"
     "jt2-iter-close-quiet" "jt2-iter-open" "jt2-iter-rest" "jt2-iter-step"
     "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
     "jt2-obj-props" "jt2-obj-rest" "jt2-opt-short" "jt2-pat-names" "jt2-pat-names-rest"
     "jt2-prop" "jt2-prop-key" "jt2-prop-value" "jt2-put-member" "jt2-regexp" "jt2-short"
-    "jt2-stmt-cells" "jt2-switch" "jt2-take-nt" "jt2-to-obj" "jt2-assign-pat" "jt2-param-names" "jt2-params-cells" "jt2-catch-cells" "jt2-head-cells" "jt2-lex-cells" "jt2-case-cells" "jt2-stmt-cells"))
+    "jt2-stmt-cells" "jt2-switch" "jt2-to-obj" "jt2-assign-pat" "jt2-param-names" "jt2-params-cells" "jt2-catch-cells" "jt2-head-cells" "jt2-lex-cells" "jt2-case-cells" "jt2-stmt-cells"
+    "jt2-simple-params?" "jt2-simple-name" "jt2-simple-cells"))
 
 ; Binding-time declarations (as js-interp2.qc's): S = static, D = dynamic.
 (define BT-SIGS
@@ -35,6 +36,9 @@
   ("jt2-bind-arr" S D S S)
   ("jt2-bind-name" S D S S)
   ("jt2-params-set" S S D S)
+  ("jt2-simple-params?" S S)
+  ("jt2-simple-name" S)
+  ("jt2-simple-cells" S S S D S)
   ("jt2-loop-set" S D S)
   ("jt2-iter-with" S S D D D S D)
   ("jt2-switch-run" D S S D D)
@@ -51,9 +55,6 @@
   ("jt2-case-fns" S S S)
   ("jt2-case-find" D S S S S)
   ("jt2-case-run" S S D S D D D D)
-  ("jt2-case-stmts" S S S D D D D)
-  ("jt2-forof-escs" S S S)
-  ("jt2-forof-local-cont?" S S)
   ("jt2-chain" S S)
   ("jt2-copy-props" D D D D)
   ("jt2-copy-spread" D D)
@@ -64,7 +65,14 @@
   ("jt2-forin-add" D D D D)
   ("jt2-forin-keys" D D D)
   ("jt2-forin-loop" S D D S D S)
-  ("jt-unwind?" D)
+  ("jt2-forof-tf" S S D D S D S)
+  ("jt2-forof-thunk" S D S D D S)
+  ("jt2-outer-names" S S)
+  ("jt2-with" S S D D D D)
+  ("jt2-direct-eval" D S)
+  ("jt2-scope-obj" S)
+  ("jt2-eval-names" S S)
+  ("jt2-eval-define" D S S)
   ("jt2-forof" S S D S)
   ("jt2-forof-loop" S D S D S)
   ("jt2-has-key" D D)
@@ -92,7 +100,6 @@
   ("jt2-regexp" S)
   ("jt2-short" S)
   ("jt2-switch" S S D D D)
-  ("jt2-take-nt")
   ("jt2-to-obj" D)))
 
 ; ---- the names a pattern binds (static): a binding pattern (a name, or a pattern node) or an
@@ -165,6 +172,22 @@
 
 (define (jt2-const-mark n mode env)
   (if (= mode "const") (jt-mark (.. "%const:" n) #t env) env))
+
+; Whether the parameters from index i on are all plain names (no pattern, default or rest): each is
+; then a cell made holding its argument, with no earlier placeholder to set.
+(define (jt2-simple-params? ps i)
+  (cond ((> i (len ps)) #t)
+        ((or (= (kind (get ps i)) "string") (= (jt-tag (get ps i)) "Ident")) (jt2-simple-params? ps (+ i 1)))
+        (else #f)))
+
+(define (jt2-simple-name p) (if (= (kind p) "string") p (get p 2)))
+
+(define (jt2-simple-cells ps i env args body)
+  (if (> i (len ps))
+      (jt-body-run ps body env)
+      (let ((n (jt2-simple-name (get ps i))))
+        (let ((c (cell (es-arg args (- i 1)) n #t)))
+          (jt2-simple-cells ps (+ i 1) (ic-extend env n c) args body)))))
 
 ; The parameters' values bound into their cells: a rest parameter takes the arguments from its index.
 (define (jt2-params-set ps i args env)
@@ -402,19 +425,36 @@
             nil)))))
 
 ; ---- for-of: the iterator is closed when the loop is left early (a break, a return, a labelled
-; jump out, a throw); an error of the iterator itself leaves it done, so nothing is closed.
-
-; An escape (break/continue/return out of the loop) unwinds as a tagless table carrying "n".
-(define (jt-unwind? res)
-  (and (es-tbl? res) (not (es-err? res)) (= (rawget res ES-TAG-KEY) nil) (not (= (rawget res "n") nil))))
+; jump out, a throw); an error of the iterator itself leaves it done, so nothing is closed. The loop
+; runs in a pcall thunk, and no escape may cross the thunk's function (mix): the thunk takes the
+; outer escapes its body can take locally (as jt-try's thunk does, its frames), and the state st
+; says, after the close, which of them the loop left by (jt-leave-st dispatches it outward).
 
 (define (jt2-forof s env ret lbls)
-  (let ((rec (jt2-iter-open (jt-expr (get s 3) env))) (st (cell "" "%fo-st" #t)) (which (list "forof" lbls)))
-    (let-values ((ok res) (pcall (fn () (jt-thunk s which env st rec ES-UNDEF ret nil nil))))
+  (let ((rec (jt2-iter-open (jt-expr (get s 3) env))) (st (cell "" "%st" #t)))
+    (let-values ((ok res) (pcall (fn () (jt2-forof-thunk s rec env st ret lbls))))
       (if ok
-          (do (jt2-iter-close rec) (jt-leave s which env ret nil nil st res))
-          (do (if (jt-unwind? res) (jt2-iter-close rec) (jt2-iter-close-quiet rec))
-              (fail res))))))
+          (do (jt2-iter-close rec) (jt-leave-st (jt2-outer-names (get s 4) env) st res env ret nil nil))
+          (do (jt2-iter-close-quiet rec) (fail res))))))
+
+; The thunk's own return escape is always there (its body's, or never thrown): the dispatch's
+; return throws to the escape of the enclosing function, so no escape of the thunk is ever nil.
+(define (jt2-forof-thunk s rec env st ret lbls)
+  (with-return (fn (rl) (jt2-forof-tf (jt2-outer-names (get s 4) env) env st rl s rec lbls))))
+
+; The frames of the outer escapes L (a cons list of names), then the loop; a frame the loop leaves by
+; sets the state to its name, and a loop that completes sets it to "%nat".
+(define (jt2-forof-tf L env st ret s rec lbls)
+  (if (not L)
+      (let ((c (jt2-forof-loop s rec env ret lbls)))
+        (do (cell-set! st "%nat") c))
+      (let ((name (get L 1)))
+        (let ((w (with-break (fn (k) (jt2-forof-tf (get L 2) (jt-mark name k env) st ret s rec lbls)))))
+          (do (if (= (cell-get st) "") (cell-set! st name) nil) w)))))
+
+; The escapes of a loop body that leave the loop (jt-esc-bound: not its own break, continue and return).
+(define (jt2-outer-names body env)
+  (jt-esc-bound (jt-esc-names body nil) env #t))
 
 (define (jt2-forof-loop s rec env ret lbls)
   (let ((lc (cell ES-UNDEF "%fol" #t)))
@@ -426,6 +466,39 @@
               nil
               (cell-set! lc (jt2-iter-with s env v ret k lbls (cell-get lc))))))
       (cell-get lc)))))
+
+; ---- with: the body runs in an object scope of the object (ToObject of the expression); its names
+; that the object has resolve to its properties (jt-obj-scope).
+
+(define (jt2-with s env ret brk cont last)
+  (let ((o (jt2-to-obj (jt-expr (get s 2) env))))
+    (let ((c (cell o JT-WITH #f)))
+      (jt-stmt (get s 3) (jt-mark JT-WITH c env) ret brk cont last))))
+
+; ---- direct eval: the source runs in the caller's scope (js2-dyn.qc runs it, on the names of the
+; static chain, as the properties of an object scope); its var declarations go to the caller's
+; variable object. A binding's accessors are closures over the caller's environment.
+
+(define (jt2-direct-eval args env)
+  (jt2-eval-run (es-arg args 0) (jt2-scope-obj env) (jt-vars-obj env) (ic-has? env JT-STRICT)))
+
+(define (jt2-scope-obj env)
+  (let ((o (es-obj-new)))
+    (do (jt2-eval-define o (jt2-eval-names env nil) env) o)))
+
+; The keys of the static chain (its names, and its markers, which no identifier can be), each once.
+(define (jt2-eval-names env acc)
+  (cond ((not env) acc)
+        ((get env 5) (jt2-eval-names (get env 3) acc))
+        (else (jt2-eval-names (get env 3) (jt-add (get env 1) acc)))))
+
+(define (jt2-eval-define o ns env)
+  (if (not ns)
+      nil
+      (let ((n (get ns 1)))
+        (do (es-def-getter o n (jt2-accessor (es-fn-wrap-native (fn (this args) (jt-ident n env)) n 0)))
+            (es-def-setter o n (jt2-accessor (es-fn-wrap-native (fn (this args) (jt-put-name n (es-arg args 0) env) ES-UNDEF) n 1)))
+            (jt2-eval-define o (get ns 2) env)))))
 
 ; ---- object literals: accessors, spread properties, and the data properties of stage 1.
 
@@ -449,7 +522,7 @@
     (let ((v (if (= (get p 4) 1) (jt-expr (get p 3) env) (jt-expr-named (get p 3) env (get p 2)))))
       (if (and (= (get p 4) 0) (= key "__proto__"))
           (es-obj-set o key v)
-          (es-def-data-desc o key v #t #t #t)))))
+          (es-def-enum o key v)))))
 
 (define (jt2-copy-spread o src)
   (if (es-nullish? src)
@@ -462,7 +535,7 @@
 (define (jt2-chain e env)
   (with-break (fn (ck)
     (let ((c (cell ck JT2-CHAIN #t)))
-      (jt-expr (get e 2) (ic-extend env JT2-CHAIN c))))))
+      (jt-expr (get e 2) (jt-mark JT2-CHAIN c env))))))
 
 (define (jt2-short env)
   (throw (cell-get (ic-lookup env JT2-CHAIN)) ES-UNDEF))
@@ -515,9 +588,10 @@
           (jt2-case-fns cases (+ i 1) env))))
 
 (define (jt2-switch-run disc cases senv ret cont)
-  (let ((m (jt2-case-find disc cases 1 senv (jt2-default-index cases 1))) (lc (cell ES-UNDEF "%swc" #t)))
-    (do (with-goto (fn (k) (jt2-case-run cases 1 m senv ret k cont lc)))
-        (cell-get lc))))
+  (let ((m (jt2-case-find disc cases 1 senv (jt2-default-index cases 1))))
+    (if (> m 0)
+        (with-break (fn (k) (jt2-case-run cases 1 m senv ret k cont ES-UNDEF)))
+        ES-UNDEF)))
 
 (define (jt2-default-index cases i)
   (if (> i (len cases))
@@ -533,45 +607,17 @@
           i
           (jt2-case-find disc cases (+ i 1) senv dflt))))
 
-; The statements of the cases from static index i, when dynamic start m has been reached.
-(define (jt2-case-run cases i m senv ret brk cont lc)
+; The statements of the cases from index m on, in order, the completion value threaded through.
+(define (jt2-case-run cases i m senv ret brk cont last)
   (if (> i (len cases))
-      (cell-get lc)
-      (do (if (and (> m 0) (>= i m)) (jt2-case-stmts (get (get cases i) 3) 1 senv ret brk cont lc) nil)
-          (jt2-case-run cases (+ i 1) m senv ret brk cont lc))))
-
-(define (jt2-case-stmts stmts i senv ret brk cont lc)
-  (if (> i (len stmts))
-      (cell-get lc)
-      (do (cell-set! lc (jt-stmt (get stmts i) senv ret brk cont (cell-get lc)))
-          (jt2-case-stmts stmts (+ i 1) senv ret brk cont lc))))
-
-; For-of's thunk only needs exits that actually target an outer escape. Its own unlabelled
-; break/continue and continues to one of its labels are handled inside the iterator loop.
-(define (jt2-forof-escs names env lbls)
-  (if (not names) nil
-      (let ((name (get names 1)))
-        (if (and (not (= name "brk")) (not (= name "cont"))
-                 (or (= name "ret") (and (ic-has? env name) (not (jt2-forof-local-cont? name lbls)))))
-            (list name (jt2-forof-escs (get names 2) env lbls))
-            (jt2-forof-escs (get names 2) env lbls)))))
-
-(define (jt2-forof-local-cont? name lbls)
-  (if (not lbls) #f
-      (if (= name (.. "%cont:" (get lbls 1))) #t
-          (jt2-forof-local-cont? name (get lbls 2)))))
+      last
+      (jt2-case-run cases (+ i 1) m senv ret brk cont
+        (if (>= i m) (jt-stmts (get (get cases i) 3) 1 senv ret brk cont last) last))))
 
 ; ---- new.target: a non-arrow function takes the constructor that `new` set (and clears the
 ; stack); it binds that value when its body, or its parameters, use new.target.
 
 (define JT2-NT "%js2-nt")
 (define JT2-CHAIN "%js2-chain")
-
-; A non-arrow call takes the new.target that `new` set in the realm (es-new-with-target), and
-; clears it so that the calls its body makes see undefined.
-(define (jt2-take-nt)
-  (let ((v (rawget ES-R "new-target")))
-    (do (rawset ES-R "new-target" ES-UNDEF)
-        (if (= v nil) ES-UNDEF v))))
 
 (define (jt2-regexp e) (es-regexp-new (get e 2) (get e 3)))
