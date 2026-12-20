@@ -214,11 +214,22 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 const FAIL_LINES: usize = 12;
 
 /// The KQ kernel's laws (`src/kernel`).
-const KERNEL: &[RustLaw] = &[("corpus", kernel_corpus), ("surface", kernel_surface), ("meta", kernel_meta), ("meta_tower", kernel_meta_tower)];
+const KERNEL: &[RustLaw] = &[
+    ("corpus", kernel_corpus),
+    ("surface", kernel_surface),
+    ("meta", kernel_meta),
+    ("meta_tower", kernel_meta_tower),
+    ("mix_identity", kernel_mix_identity),
+    ("mix_power", kernel_mix_power),
+    ("mix_p1", kernel_mix_p1),
+];
 
 /// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
 const CORPUS: &str = "qc/kernel/tests/";
 const EVALUATOR: &str = "qc/kernel/eval.qc";
+/// The partial evaluator (a surface-QC program) and the surface forms it is expanded with.
+const MIX_SRC: &str = "qc/kernel/mix.qc";
+const SURFACE: &str = "qc/kernel/surface.qc";
 
 /// The KQ corpus (`qc/kernel/tests`, compiled in): (path, source) in name order.
 fn corpus() -> Vec<(&'static str, &'static str)> {
@@ -324,4 +335,97 @@ fn surface_value(surface: &str, text: &str) -> Result<String, String> {
     let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
     let term = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
     Ok(ql::kernel::show(&ql::kernel::run_source(term.as_bytes())?))
+}
+
+/// The partial evaluator `qc/kernel/mix.qc` (a surface-QC program), expanded to KQ and run on the
+/// Rust kernel: `mix` of `program` under `division` (a KQ list of (name value) pairs; names not
+/// listed are dynamic) is the residual term, returned as its value.
+fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
+    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
+    let mix = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
+    let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
+    ql::kernel::run_source(call.as_bytes())
+}
+
+/// The value of a residual term run with `bindings` (a KQ let list) around it.
+fn run_residual(residual: &ql::kernel::Value, bindings: &str) -> String {
+    let src = format!("(let ({bindings}) {})", ql::kernel::show(residual));
+    ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+}
+
+/// The surface-QC partial evaluator's mix of `program` under `division`, run with no inputs.
+fn mix_run(program: &str) -> String {
+    mix_residual(program, "()").map_or_else(|e| format!("error: {e}"), |r| run_residual(&r, ""))
+}
+
+/// Mix with nothing static, then the residual run: each corpus program shows its `; =>` value.
+fn kernel_mix_identity() {
+    check_corpus(mix_run);
+}
+
+/// The elements of a proper list.
+fn items(v: &ql::kernel::Value) -> Vec<ql::kernel::Value> {
+    let mut out = Vec::new();
+    let mut rest = v;
+    while let ql::kernel::Value::Pair(p) = rest {
+        out.push(p.0.clone());
+        rest = &p.1;
+    }
+    out
+}
+
+/// The forms of a residual term that are not plain data, applications, or `if`: each call head and
+/// each `if` found in it (`quote` data is skipped; let binders are names, not calls).
+fn residual_faults(v: &ql::kernel::Value, out: &mut Vec<String>) {
+    let ql::kernel::Value::Pair(_) = v else { return };
+    let parts = items(v);
+    match parts.first().map(ql::kernel::show).as_deref() {
+        Some("quote") => {}
+        Some("let") => {
+            for b in items(&parts[1]) {
+                residual_faults(&items(&b)[1], out);
+            }
+            parts[2..].iter().for_each(|x| residual_faults(x, out));
+        }
+        Some("fn") => parts[2..].iter().for_each(|x| residual_faults(x, out)),
+        Some("if") => {
+            out.push("if".into());
+            parts[1..].iter().for_each(|x| residual_faults(x, out));
+        }
+        Some(h) if h.starts_with('%') || matches!(h, "reset" | "shift") => parts[1..].iter().for_each(|x| residual_faults(x, out)),
+        Some(h) => {
+            out.push(format!("call {h}"));
+            parts[1..].iter().for_each(|x| residual_faults(x, out));
+        }
+        None => parts.iter().for_each(|x| residual_faults(x, out)),
+    }
+}
+
+/// `(power x n)` with n = 5 static: the residual is multiplications of x only (no call, no `if`),
+/// and it runs to 3^5 for x = 3.
+fn kernel_mix_power() {
+    const POWER: &str = "(let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))";
+    let residual = mix_residual(POWER, "((n 5))").unwrap_or_else(|e| panic!("mix failed: {e}"));
+    let mut faults = Vec::new();
+    residual_faults(&residual, &mut faults);
+    assert!(faults.is_empty(), "the residual of power has {faults:?}: {}", ql::kernel::show(&residual));
+    let got = run_residual(&residual, "(x 3)");
+    assert_eq!(got, "243", "power residual at x = 3");
+}
+
+/// P1 = mix(eval, program) with x dynamic, for the program `(fn (x) (fact x))`: the residual runs
+/// to the direct program's value for x = 5 and x = 10. Whether the residual still dispatches on the
+/// interpreter is not part of this law (see qc/kernel/mix.qc).
+fn kernel_mix_p1() {
+    const FACT: &str = "(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))";
+    let program = format!(
+        "(let ((run {})) (run (quote {FACT}) (quote ()) (fn (c) (c (%cons x (quote ())) (fn (v mk) v) (quote ())))))",
+        compiled(EVALUATOR)
+    );
+    let residual = mix_residual(&program, "()").unwrap_or_else(|e| panic!("mix failed: {e}"));
+    for x in [5, 10] {
+        let direct_value = direct(&format!("(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fact {x}))"));
+        let got = run_residual(&residual, &format!("(x {x})"));
+        assert_eq!(got, direct_value, "P1 residual at x = {x}");
+    }
 }
