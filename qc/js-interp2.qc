@@ -40,7 +40,8 @@
     "jt-stmt" "jt-stmt-env" "jt-stmts" "jt-strict?" "jt-tag" "jt-tdz?" "jt-test" "jt-this"
     "jt-tmpl" "jt-to-numeric" "jt-try" "jt-typeof" "jt-unary" "jt-update"
     "jt-update-val" "jt-uses-kids" "jt-uses?" "jt-var-cells" "jt-vars" "jt-vars-kids" "jt-while"
-    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-esc-bound" "jt-labelled?" "jt-try-body" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
+    "jt-esc-names" "jt-esc-kids" "jt-esc-name" "jt-esc-bound" "jt-labelled?" "jt-try-body" "jt-obj-scope" "jt-obj-has?"
+    "jt-has-eval?" "jt-has-eval-kids" "jt-vars-obj" "jt-thunk" "jt-tf" "jt-tf-in" "jt-tf-env"
     "jt-tbody" "jt-fin-fail" "jt-leave-fin" "jt-leave" "jt-leave-st" "jt-disp" "jt-esc-throw"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced; the convention of
@@ -174,6 +175,11 @@
   ("jt-leave" S S S D D D D D)
   ("jt-leave-st" S D D S D D D)
   ("jt-esc-bound" S S S)
+  ("jt-obj-scope" S S)
+  ("jt-obj-has?" D S)
+  ("jt-has-eval?" S)
+  ("jt-has-eval-kids" S S)
+  ("jt-vars-obj" S)
   ("jt-labelled?" S)
   ("jt-disp" S D D S D D D)
   ("jt-esc-throw" S D S D D D)))
@@ -190,6 +196,12 @@
 (define JT-FACTS "%js2-facts")
 (define JT-THIS "%js2-this")
 (define JT-STRICT "%js2-strict")
+; An object scope: a with statement's object (its cell holds the object). A name the object has
+; resolves to its property before any binding outside the scope.
+(define JT-WITH "%js2-with")
+; A function's variable object when its body has a direct eval: the var declarations of eval go to it,
+; and it is an object scope like a with's (jt-obj-scope).
+(define JT-VARS "%js2-vars")
 
 ; ---- static helpers: a node's tag (a string), lists as (item rest) cons lists ----
 
@@ -315,7 +327,7 @@
 (define (jt-mut? name env) (jt-member? name (ic-facts env)))
 
 ; An entry keyed `key` with value v, on env, carrying env's facts.
-(define (jt-mark key v env) (list key v env (ic-facts env)))
+(define (jt-mark key v env) (list key v env (or (ic-facts env) #f) #t))
 
 ; Whether a read of the binding `name` may find it in its TDZ: the nearest of its TDZ marker
 ; (yes), its initialized marker or the binding itself (no).
@@ -354,10 +366,30 @@
 ; ---- reading and writing names ----
 
 (define (jt-ident name env)
-  (let ((c (ic-lookup env name)))
-    (if c
-        (jt-cell-read c name env)
-        (if (= name "undefined") ES-UNDEF (es-global-get name)))))
+  (let ((o (jt-obj-scope env name)))
+    (if o
+        (es-obj-get o name)
+        (let ((c (ic-lookup env name)))
+          (if c
+              (jt-cell-read c name env)
+              (if (= name "undefined") ES-UNDEF (es-global-get name)))))))
+
+; The object of the nearest object scope of env that has the property name, when that scope comes
+; before the binding of name (nil when none does). Only the scopes on the static chain are looked at,
+; so a name with no object scope on its way to its binding is read as before.
+(define (jt-obj-scope env name)
+  (cond ((not env) nil)
+        ((= (get env 1) name) nil)
+        ((or (= (get env 1) JT-WITH) (= (get env 1) JT-VARS))
+         (let ((o (cell-get (get env 2))))
+           (if (jt-obj-has? o name) o (jt-obj-scope (get env 3) name))))
+        (else (jt-obj-scope (get env 3) name))))
+
+; Whether the object o has the property name, not as one of its unscopables.
+(define (jt-obj-has? o name)
+  (and (es-in name o)
+       (let ((u (es-obj-get o (es-well-known-sym "unscopables"))))
+         (not (and (es-object-or-fn? u) (es-to-bool (es-obj-get u name)))))))
 
 (define (jt-cell-read c name env)
   (if (jt-tdz? env name)
@@ -371,12 +403,15 @@
 
 ; Stores v into the name, returning v: a binding's cell, or the global object's property.
 (define (jt-put-name name v env)
-  (let ((c (ic-lookup env name)))
-    (if c
-        (jt-put-cell c name v env)
-        (if (ic-has? env JT-STRICT)
-            (if (es-global-has name) (es-global-set name v) (es-throw-ref-error (.. name " is not defined")))
-            (es-global-set name v)))))
+  (let ((o (jt-obj-scope env name)))
+    (if o
+        (do (es-obj-set-with o name v (ic-has? env JT-STRICT)) v)
+        (let ((c (ic-lookup env name)))
+          (if c
+              (jt-put-cell c name v env)
+              (if (ic-has? env JT-STRICT)
+                  (if (es-global-has name) (es-global-set name v) (es-throw-ref-error (.. name " is not defined")))
+                  (es-global-set name v)))))))
 
 (define (jt-put-cell c name v env)
   (cond ((jt-const? env name)
@@ -393,7 +428,7 @@
 ; A declaration's initialization: its own binding (lexical or hoisted var), or the global object's.
 (define (jt-decl-set n v env)
   (let ((c (ic-lookup env n)))
-    (if c (cell-set! c v) (es-global-set n v))))
+    (if c (cell-set! c v) (jt-put-name n v env))))
 
 ; ---- expressions ----
 
@@ -452,7 +487,7 @@
 (define (jt-typeof arg env)
   (if (= (jt-tag arg) "Ident")
       (let ((name (get arg 2)))
-        (if (ic-lookup env name)
+        (if (or (jt-obj-scope env name) (ic-lookup env name))
             (es-typeof (jt-ident name env))
             (es-typeof-global name)))
       (es-typeof (jt-expr arg env))))
@@ -588,6 +623,14 @@
            (let ((obj (jt-expr (get callee 2) env)))
              (do (jt2-opt-short callee obj env)
                  (jt2-call-with (es-obj-get obj (jt-member-key callee env)) obj e env))))
+          ((= (jt-tag callee) "Ident")
+           (let ((o (jt-obj-scope env (get callee 2))))
+             (if o
+                 (jt2-call-with (es-obj-get o (get callee 2)) o e env)
+                 (let ((f (jt-expr callee env)))
+                   (if (and (= (get callee 2) "eval") (= f (rawget ES-R "js2-eval")))
+                       (jt2-direct-eval (jt-args (get e 3) 1 env (es-arr-new)) env)
+                       (jt2-call-with f ES-UNDEF e env))))))
           (else (jt2-call-with (jt-expr callee env) ES-UNDEF e env)))))
 
 (define (jt-new e env)
@@ -677,7 +720,9 @@
 (define (jt-fn-init s env top)
   (let ((n (get s 2)))
     (if top
-        (es-global-set n (jt-fn-value s env n))
+        (if (= top #t)
+            (es-global-set n (jt-fn-value s env n))
+            (es-obj-set top n (jt-fn-value s env n)))
         (cell-set! (ic-lookup env n) (jt-fn-value s env n)))))
 
 ; A script's var names: undefined on the global object, unless it has them already.
@@ -722,6 +767,7 @@
           ((= tag "Switch") (jt2-switch s env ret brk cont))
           ((= tag "ForIn") (jt2-forin s env ret nil))
           ((= tag "ForOf") (jt2-forof s env ret nil))
+          ((= tag "With") (jt2-with s env ret brk cont last))
           (else (fail (.. "js2: the statement " tag " is not in stage 1"))))))
 
 ; A statement list from index i: each statement in the environment its predecessors leave.
@@ -926,13 +972,13 @@
     (if arrow
         (jt-invoke-this ps body arrow fenv raw args)
         (let ((nc (cell (jt2-take-nt) JT2-NT #f)))
-          (jt-invoke-this ps body arrow (ic-extend fenv JT2-NT nc) raw args)))))
+          (jt-invoke-this ps body arrow (jt-mark JT2-NT nc fenv) raw args)))))
 
 ; A call's `this` (when the body uses it) and its arguments' bindings, in the environment of the call.
 (define (jt-invoke-this ps body arrow env raw args)
   (if (and (not arrow) (or (jt-uses? body "This") (jt-uses? ps "This")))
       (let ((tc (cell (if (ic-has? env JT-STRICT) raw (jt-sloppy-this raw)) JT-THIS #f)))
-        (jt-args-stage ps body arrow (ic-extend env JT-THIS tc) args))
+        (jt-args-stage ps body arrow (jt-mark JT-THIS tc env) args))
       (jt-args-stage ps body arrow env args)))
 
 (define (jt-args-stage ps body arrow env args)
@@ -969,7 +1015,10 @@
 ; lexical and function declarations, then its statements. Falling off its end returns undefined.
 (define (jt-body-run ps body env)
   (with-return (fn (ret)
-    (jt-var-cells (jt-vars body nil) ps body env ret))))
+    (if (jt-has-eval? body)
+        (let ((c (cell (es-obj-new) JT-VARS #f)))
+          (jt-var-cells (jt-vars body nil) ps body (jt-mark JT-VARS c env) ret))
+        (jt-var-cells (jt-vars body nil) ps body env ret)))))
 
 (define (jt-var-cells names ps body env ret)
   (if (not names)
@@ -1073,13 +1122,33 @@
               (jt-copy-back names outer ienv))
           (throw k (cell-get lc)))))
 
+; ---- direct eval: a function whose body has an eval call has a variable object (JT-VARS); the names
+; of the static chain that a direct eval sees (jt2-scope-obj) are the properties of an object scope.
+
+(define (jt-has-eval? x)
+  (if (= (kind x) "table")
+      (let ((tag (jt-tag x)))
+        (cond ((or (= tag "FuncExpr") (= tag "FuncDecl") (= tag "Arrow") (= tag "Class")) #f)
+              ((and (= tag "Call") (= (jt-tag (get x 2)) "Ident") (= (get (get x 2) 2) "eval")) #t)
+              (else (jt-has-eval-kids x 1))))
+      #f))
+
+(define (jt-has-eval-kids x i)
+  (if (> i (len x)) #f (or (jt-has-eval? (get x i)) (jt-has-eval-kids x (+ i 1)))))
+
+; The variable object of the nearest function whose body has a direct eval, or nil (the global object).
+(define (jt-vars-obj env)
+  (cond ((not env) nil)
+        ((= (get env 1) JT-VARS) (cell-get (get env 2)))
+        (else (jt-vars-obj (get env 3)))))
+
 ; ---- the entries ----
 
 ; A script's run: its var names on the global object, its let and const bindings and functions,
 ; then its statements. Its completion value is the value of its last statement that has one.
 (define (jt-run-program script)
   (let ((stmts (get script 2)))
-    (let ((env0 (list JT-FACTS #f #f (jt-assigned-walk stmts nil))))
+    (let ((env0 (list JT-FACTS #f #f (jt-assigned-walk stmts nil) #t)))
       (let ((env1 (if (jt-strict? stmts 1) (jt-mark JT-STRICT #t env0) env0)))
         (do (jt-script-vars (jt-vars stmts nil))
             ; the script's own return escape, never thrown: a try's closure refers to ret, and a nil

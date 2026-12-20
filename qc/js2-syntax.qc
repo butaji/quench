@@ -16,7 +16,7 @@
 (define STRUCTURAL
   '("jt-copy-back" "jt2-accessor" "jt2-obj-prop" "jt2-excluded?" "jt2-default-expr" "jt2-arr-elems" "jt2-bind" "jt2-bind-arr" "jt2-bind-name" "jt2-bind-obj" "jt2-const-mark" "jt2-params-set" "jt2-loop-set" "jt2-iter-with" "jt2-switch-run"
     "jt2-call-with" "jt2-case-cells" "jt2-case-fns" "jt2-case-find" "jt2-case-run" "jt2-chain" "jt2-copy-props" "jt2-copy-spread" "jt2-default" "jt2-default-index"
-    "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof" "jt2-forof-tf" "jt2-forof-thunk" "jt2-outer-names"
+    "jt2-forin" "jt2-forin-add" "jt2-forin-keys" "jt2-forin-loop" "jt2-forof" "jt2-forof-tf" "jt2-forof-thunk" "jt2-outer-names" "jt2-with" "jt2-direct-eval" "jt2-scope-obj" "jt2-eval-names" "jt2-eval-define"
     "jt2-forof-loop" "jt2-has-key" "jt2-head-mode" "jt2-init-prop" "jt2-iter-close"
     "jt2-iter-close-quiet" "jt2-iter-open" "jt2-iter-rest" "jt2-iter-step"
     "jt2-list-names" "jt2-list-props" "jt2-name-of" "jt2-new-target-env"
@@ -64,6 +64,11 @@
   ("jt2-forof-tf" S S D D S D S)
   ("jt2-forof-thunk" S D S D D S)
   ("jt2-outer-names" S S)
+  ("jt2-with" S S D D D D)
+  ("jt2-direct-eval" D S)
+  ("jt2-scope-obj" S)
+  ("jt2-eval-names" S S)
+  ("jt2-eval-define" D S S)
   ("jt2-forof" S S D S)
   ("jt2-forof-loop" S D S D S)
   ("jt2-has-key" D D)
@@ -443,6 +448,39 @@
               (cell-set! lc (jt2-iter-with s env v ret k lbls (cell-get lc))))))
       (cell-get lc)))))
 
+; ---- with: the body runs in an object scope of the object (ToObject of the expression); its names
+; that the object has resolve to its properties (jt-obj-scope).
+
+(define (jt2-with s env ret brk cont last)
+  (let ((o (jt2-to-obj (jt-expr (get s 2) env))))
+    (let ((c (cell o JT-WITH #f)))
+      (jt-stmt (get s 3) (jt-mark JT-WITH c env) ret brk cont last))))
+
+; ---- direct eval: the source runs in the caller's scope (js2-dyn.qc runs it, on the names of the
+; static chain, as the properties of an object scope); its var declarations go to the caller's
+; variable object. A binding's accessors are closures over the caller's environment.
+
+(define (jt2-direct-eval args env)
+  (jt2-eval-run (es-arg args 0) (jt2-scope-obj env) (jt-vars-obj env) (ic-has? env JT-STRICT)))
+
+(define (jt2-scope-obj env)
+  (let ((o (es-obj-new)))
+    (do (jt2-eval-define o (jt2-eval-names env nil) env) o)))
+
+; The keys of the static chain (its names, and its markers, which no identifier can be), each once.
+(define (jt2-eval-names env acc)
+  (cond ((not env) acc)
+        ((get env 5) (jt2-eval-names (get env 3) acc))
+        (else (jt2-eval-names (get env 3) (jt-add (get env 1) acc)))))
+
+(define (jt2-eval-define o ns env)
+  (if (not ns)
+      nil
+      (let ((n (get ns 1)))
+        (do (es-def-getter o n (jt2-accessor (es-fn-wrap-native (fn (this args) (jt-ident n env)) n 0)))
+            (es-def-setter o n (jt2-accessor (es-fn-wrap-native (fn (this args) (jt-put-name n (es-arg args 0) env) ES-UNDEF) n 1)))
+            (jt2-eval-define o (get ns 2) env)))))
+
 ; ---- object literals: accessors, spread properties, and the data properties of stage 1.
 
 (define (jt2-prop o p env)
@@ -478,7 +516,7 @@
 (define (jt2-chain e env)
   (with-break (fn (ck)
     (let ((c (cell ck JT2-CHAIN #t)))
-      (jt-expr (get e 2) (ic-extend env JT2-CHAIN c))))))
+      (jt-expr (get e 2) (jt-mark JT2-CHAIN c env))))))
 
 (define (jt2-short env)
   (throw (cell-get (ic-lookup env JT2-CHAIN)) ES-UNDEF))
