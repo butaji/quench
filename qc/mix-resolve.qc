@@ -290,7 +290,7 @@
 (define (fn-info name params f bi)
   (record-of (list "name" name "params" params "form" f "bi" bi "nslots" 0
                    "calls" (table) "callset" (table) "bt" (table) "dlv" (table)
-                   "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
+                   "initializers" (table) "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
 
 ; Collects the program's functions and constants into FNS, CONSTS, STRUCT, MEMOIZE and SIGS.
 (define (collect prog)
