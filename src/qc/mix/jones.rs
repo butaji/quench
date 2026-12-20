@@ -598,6 +598,7 @@ fn js_lexical_addresses_preserve_scope_and_captures() {
 #[law]
 fn js_catch_addresses_preserve_completion_and_scope() {
     check_js_projections(&[
+        ("function f(x){try{throw 2;}catch(e){return ()=>x+e;}}f(7)();", "9"),
         ("function f(x){let g;try{let x=6;throw x;}catch(x){let y=2;g=()=>x+y;}finally{x++;}return g()+':'+x;}f(3);", "8:4"),
         ("function f(k){try{throw {n:4};}catch({[k]:x,y=x+1}){let z=3;return ()=>x+y+z;}}f('n')();", "12"),
         ("let r;try{try{throw {};}catch({a=b,b=1}){r=a;}}catch(e){r=e.name;}r;", "ReferenceError"),
@@ -649,6 +650,8 @@ fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function sum(n){let s=0;let i=0;while(i<n){i=i+1;s=s+i;}return s;}sum(10);",
+        "function sum(xs){let s=0;for(const x of xs){s+=x;}return s;}sum([1,2]);",
+        "function count(o){let n=0;for(let k in o){n+=o[k];}return n;}count({x:1});",
         "let f=x=>(x+1,x?x+2:x-2);f(3);",
         "let s=0;for(let i=1;i<=5;i++){s+=i;}s;",
         "function make(n){return ()=>{n=n+1;return n;};}let inc=make(5);inc();inc();",
@@ -1224,6 +1227,12 @@ fn js_named_and_ordinary_jump_targets() {
 #[law]
 fn js_loop_binding_layouts() {
     check_js_projections(&[
+        ("let o=Object.create({x:1,y:2});Object.defineProperty(o,'x',{value:3});o.a=4;o.b=5;let r='';for(let k in o){r+=k;delete o.b;}r;", "ay"),
+        ("function f(xs){let a=[];for(let x of xs){a.push(()=>++x);}return a;}let a=f([2,7]);a[0]()+':'+a[1]()+':'+a[0]();", "3:8:4"),
+        ("function f(xs){for(let xs of xs){} }try{f([1]);}catch(e){e.name;}", "ReferenceError"),
+        ("function f(o){let a=[];for(const k in o){a.push(()=>k);}return a[0]()+a[1]();} f({a:0,b:0});", "ab"),
+        ("function* g(xs){for(let x of xs){yield ()=>x;}}let it=g([4,9]),a=it.next().value,b=it.next().value;a()+':'+b();", "4:9"),
+        ("let f=[];for(let i=0,j=2;i<3;i++,j+=2){f.push(()=>i+j);if(i===1)continue;j++;}f.map(g=>g()).join(',');", "3,6,10"),
         ("let r;try{throw {a:3,b:4};}catch({a,b}){r=a*10+b;}r;", "34"),
         ("let r;for(let a=1,[b,c]=[a+1,3];a<2;a++){r=a*100+b*10+c;}r;", "123"),
         ("function* g(){for(const x of [3]){try{throw x;}catch(y){yield y+1;}}}g().next().value;", "4"),
