@@ -251,6 +251,27 @@ fn binding_report_keeps_declared_accessor_calls() {
     assert!(lines[0].starts_with("second@D.xs <- entry"), "{lines:?}");
 }
 
+/// The source of a boxed slot and the operation that requires it at
+/// runtime must both survive forwarding through a static parameter.
+#[law]
+fn binding_report_names_boxing_consumer() {
+    let (mut vm, _) = vm_with_mix().unwrap();
+    let prog = data(&mut vm, r#"
+        (define BT-SIGS '(("publish" S)))
+        (define (entry s) (let ((c (cell s))) (publish c)))
+        (define (publish binding) (list binding (table)))
+    "#).unwrap();
+    vm.root_forever(prog);
+    let svals = list(&mut vm, &[Value::int(1)]);
+    let lines = bt_violation_lines(&mut vm, prog, "entry", svals, "test").unwrap();
+    let roots = vm.get_global("BT-ROOTS");
+    let report = std::str::from_utf8(vm.str_bytes(roots).unwrap()).unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(report.lines().count(), lines.len());
+    assert!(report.lines().any(|r| r == "entry\tboxed\tc in (publish c)\tstatic"), "{report}");
+    assert!(report.lines().any(|r| r == "publish\tboxed\tbinding in (list binding (table))\tstatic"), "{report}");
+}
+
 /// Two calls can share a division without sharing the source of their
 /// dynamic arguments. The compiler must preserve both explanations even
 /// when the first argument was parsed at runtime.
@@ -569,6 +590,9 @@ fn js_script_lexicals_share_realm_storage() {
 #[law]
 fn js_block_declarations_share_eval_scope() {
     check_js_projections(&[
+        ("let r;{function f(){return 1;}r=f();function f(){return 2;}}r+':'+f();", "2:2"),
+        ("let r;switch(1){case 1:let x=4;r=f;break;case 2:function f(){return x+g();}default:function g(){return 3;}}r();", "7"),
+        ("function* g(){for(let i of [2,5]){yield f;function f(){return i;}}}let [a,b]=g();a()+':'+b();", "2:5"),
         ("function outer(){ {function f(){} try{eval('var f=4');}catch(e){return e instanceof SyntaxError;}}return false;} outer();", "true"),
         ("function outer(){switch(1){case 1:try{eval('var f');}catch(e){return e instanceof SyntaxError && f()===7;}break;case 2:function f(){return 7;}}return false;} outer();", "true"),
         ("function outer(){switch(1){case 1:try{eval('var x');}catch(e){return e instanceof SyntaxError;}break;case 2:let x;}return false;} outer();", "true"),
@@ -687,6 +711,7 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 fn js_local_addresses_eliminate_environment_walks() {
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
+        "function f(k){let n=0;switch(k){case 1:let x=k+2;n=x;default:n+=k;}return n;}f(1);",
         "function sum(xs){let s=0;for(const [a,b] of xs){s+=a+b;}return s;}sum([[1,2]]);",
         "function f(xs){let s=0;for(let {x:a,y:b} of xs){s+=a+b;}return s;}f([{x:1,y:2}]);",
         "function f({a,b}){return a+b;}f({a:1,b:2});",
@@ -709,6 +734,15 @@ fn js_local_addresses_eliminate_environment_walks() {
         let dispatch = residual_dispatch(&names, "js", &code).unwrap();
         assert_eq!(dispatch.dispatch(), 0, "{src}: {code}");
     }
+}
+
+/// Isolate the installation from calls by name. Creating the binding
+/// must not retain a dynamic object-environment search in the residual.
+#[law]
+fn js_block_function_initialization_uses_layout() {
+    let src = "(function(){'use strict';{function f(){return 7;}}return 1;})();";
+    let (_, (), code) = eval_p1(&mut js_vm(), src, |_| ()).unwrap();
+    assert!(!code.contains("JI-WITH"), "{code}");
 }
 
 /// A pooled JS VM, reset and leased again, answers a probe as a fresh one does after a program
@@ -842,6 +876,15 @@ fn js_sequence_only_forwards_tail_position_to_the_last_operand() {
 #[law]
 fn js_switch_and_pattern_walks_follow_syntax() {
     check_js_projections(&[
+        ("function f(x){switch(x){case 1:let x=4;case 2:return x;}}f(1);", "4"),
+        ("let x=3;let r;try{switch(0){case x:break;default:let x=4;}}catch(e){r=e.name;}r;", "ReferenceError"),
+        ("let x=2;let f;switch(x){case 2:f=()=>x;default:const [x]=[8];}f()+':'+x;", "8:2"),
+        ("switch(1){case 1:1;{2;break;}}", "2"),
+        ("switch(1){case 1:1;{}case 2:let x=4;break;}", "1"),
+        ("switch(1){case 1:1;if(true)break;}", "undefined"),
+        ("switch(1){case 1:1;let t=(()=>{9;})();break;}", "1"),
+        ("switch(1){case 1:1;case 2:let t=(()=>{9;})();break;}", "1"),
+        ("let r=0;for(let i=0;i<3;i++){switch(i){case 1:continue;default:r+=i;}r+=3;}r;", "8"),
         ("function f(x){let n=0; switch(x){case ++n:n+=3;break;default:n+=5;case ++n:n+=7;}return n;} f(1)+':'+f(2)+':'+f(3);", "4:9:14"),
         ("function f(xs){let [{a=2,...o},,b,...tail]=xs;return a+o.c+b+tail[0];} f([{c:4},0,6,8]);", "20"),
     ]);
