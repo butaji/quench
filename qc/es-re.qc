@@ -662,6 +662,7 @@
                 (loop (+ i 1) (if (es-undef? v) last-p val)))))))
     (rawset out "index" s) (rawset out "input" subj) (rawset out "groups" ES-UNDEF)
     out))
+(define ES-RE-GNAMES-0 (record "n" 0))
 (define (es-re-exec re subj)
   (let ((s (es-to-str subj))
         (raw-last (es-to-len (es-obj-get re "lastIndex"))))
@@ -673,7 +674,7 @@
           (let ((g (rawget ft "g")) (y (rawget ft "y"))
                 (cg (rawget re ES-RE-GNAMES)) (cp (rawget re ES-RE-GNAMES-PAT)))
             (let ((gnames (if (and (not (es-nil? cg)) (= cp pat)) cg
-                              (let ((ng (re-parse-group-names pat)))
+                              (let ((ng (if (re-has-flag? pat "(?<") (re-parse-group-names pat) ES-RE-GNAMES-0)))
                                 (rawset re ES-RE-GNAMES ng) (rawset re ES-RE-GNAMES-PAT pat) ng)))
                   (start (if (or g y) raw-last 0)))
               (let ((fast (if (and js-re-exec-fast has-slots (not (rawget ft "d")) (not y) (not (re-u-fl? ft))

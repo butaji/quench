@@ -205,7 +205,11 @@
 
 (define (es-ta-get-elem ta i)
   (if (or (es-ta-is-oob? ta) (>= i (es-ta-get-len ta))) ES-UNDEF
-      (let ((v (rawget ta (es-num-to-str i)))) (if (es-nil? v) (es-ta-zero-val (rawget ta "[[TypedArrayName]]")) v))))
+      (let ((name (rawget ta "[[TypedArrayName]]")) (sid (es-ta-sab-id ta)))
+        (if (and (not (es-nil? sid)) (es-ta-is-int-name? name))
+            (es-ta-sab-wrap name (js-sab-load sid (es-ta-sab-off ta i) (rawget ta "[[BytesPerElement]]")
+                                              (es-ta-is-signed-name? name) (es-ta-is-bigint-name? name)))
+            (let ((v (rawget ta (es-num-to-str i)))) (if (es-nil? v) (es-ta-zero-val name) v))))))
 
 ; ---- Byte encoding/decoding (shared by DataView & TypedArray buffer sync) ----
 
@@ -379,7 +383,7 @@
   (if (es-arr? src) (es-ta-copy-coerced-arr dst name src i n) (es-ta-copy-coerced-obj dst name src i n)))
 
 (define (es-ta-copy-arr-at dst name src idx)
-  (let ((k (es-num-to-str idx))) (let ((v (rawget src k))) (rawset dst k (es-ta-to-elem name (if (es-nil? v) ES-UNDEF v))))))
+  (let ((v (rawget src (es-num-to-str idx)))) (es-ta-write-raw dst name idx (es-ta-to-elem name (if (es-nil? v) ES-UNDEF v)))))
 
 (define (es-ta-copy-coerced-arr dst name src i n)
   (let loop ((j i))
@@ -387,7 +391,7 @@
 
 (define (es-ta-copy-coerced-obj dst name src i n)
   (let loop ((j i))
-    (when (< j n) (js-tick) (let ((k (es-num-to-str j))) (rawset dst k (es-ta-to-elem name (es-obj-get src k)))) (loop (+ j 1)))))
+    (when (< j n) (js-tick) (es-ta-write-raw dst name j (es-ta-to-elem name (es-obj-get src (es-num-to-str j)))) (loop (+ j 1)))))
 
 (define (es-ta-copy-mapped dst name src mapfn this-arg i n)
   (let loop ((j i))
@@ -1219,13 +1223,14 @@
         (es-ta-def-ta-m ta-proto "with" 2 #f (fn (this args)
           (let ((len (es-ta-get-len this)) (rel (es-to-int-or-inf (es-arg args 0))) (name (rawget this "[[TypedArrayName]]")))
             (let ((val (es-ta-to-elem name (es-arg args 1))) (actual (if (>= rel 0) rel (+ len rel))))
-              (es-ta-check-not-detached this)
-              (when (or (< actual 0) (>= actual (es-ta-get-len this))) (es-throw-range-error "Invalid index in TypedArray.prototype.with"))
+              (when (or (es-ta-is-oob? this) (< actual 0) (>= actual (es-ta-get-len this))) (es-throw-range-error "Invalid index in TypedArray.prototype.with"))
+              (es-ta-sync-from-buf this)
               (let ((o (es-ta-make-copy-ta this len)))
                 (es-ta-copy-mapped-at o name (es-arr-slice-from-obj this 0 len (es-arr-new)) 0 0 len)
                 (when (< actual len) (rawset o (es-num-to-str actual) val)) o)))))
         (es-ta-def-ta-m ta-proto "join" 1 #f (fn (this args)
-          (es-ta-join this (if (es-undef? (es-arg args 0)) "," (es-to-str (es-arg args 0))) 0 (es-ta-get-len this) "")))
+          (let ((len (es-ta-get-len this)))
+            (es-ta-join this (if (es-undef? (es-arg args 0)) "," (es-to-str (es-arg args 0))) 0 len ""))))
         (es-ta-def-ta-m ta-proto "reverse" 0 #t (fn (this args) (es-arr-reverse this 0 (- (es-ta-get-len this) 1)) this))
         (es-def-method-nc ta-proto "sort"
           (fn (this args) (es-ta-require-ta this "sort")
