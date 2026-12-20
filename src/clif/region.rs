@@ -116,7 +116,12 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
     let mut agreed = None;
     let (mut work, made, entries) = loop {
         let mut d = declared.clone();
-        let (work, made, entries, arrived) = build(jit, host, prog, cells, &mut d, entry, agreed.clone())?;
+        let (work, made, entries, mut arrived, outside) = build(jit, host, prog, cells, &mut d, entry, agreed.clone())?;
+        // What the paths inside agree on keys a cell; an entry's own paths, knowing nothing, only
+        // where no path inside reaches it.
+        for (c, e) in outside {
+            arrived.entry(c).or_insert(e);
+        }
         // Met with what was agreed before: the keys only shrink, so the prints end.
         let met: FastMap<u64, Env> = match &agreed {
             Some(a) => {
@@ -159,7 +164,7 @@ fn compile_in(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell]) 
 /// then every version of every cell. A cell's first version is its own Block (no kinds assumed),
 /// the one the switch enters; a dispatch with kinds makes the version of those kinds, printed
 /// after the ones before it, until none is pending. Returns the cold handlers the cells named.
-fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId, agreed: Option<FastMap<u64, Env>>) -> R<(Vec<Work>, Census, FastSet<usize>, FastMap<u64, Env>)> {
+fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], declared: &mut Declared, entry: FuncId, agreed: Option<FastMap<u64, Env>>) -> R<(Vec<Work>, Census, FastSet<usize>, FastMap<u64, Env>, FastMap<u64, Env>)> {
     let live = analyze(host, prog, cells)?;
     jit.ctx.func.signature = handler_sig(&jit.module, HANDLER_PARAMS);
     let mut b = FunctionBuilder::new(&mut jit.ctx.func, &mut jit.fctx);
@@ -281,9 +286,17 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             region: Some(Region { versions: &versions, addr, image: &c.image, entry, live: &live, census: &census }),
             known: Known { env: known.0, frame: known.1, ..Known::default() },
         };
-        let flow = cx.seq(&body, false)?;
-        if !flow.ends {
-            cx.dispatch_next();
+        let entered = own.get(&addr) == Some(&block);
+        cx.path.outside = entered || versions.borrow().outside_made.contains(&block);
+        // The first print learns what the paths from the function's first cell bring a loop head:
+        // a loop entered there knowing nothing leaves for the handler.
+        let probe = entered && c.addr != first && !revertible(&c.op) && versions.borrow().agreed.is_none();
+        let edge = entered && (cx.enter_proved(addr, &body)? || probe && cx.leave_full(&body)?);
+        if !edge {
+            let flow = cx.seq(&body, false)?;
+            if !flow.ends {
+                cx.dispatch_next();
+            }
         }
         let Cx { b: next, colds, shim_refs: refs, .. } = cx;
         b = next;
@@ -302,8 +315,10 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
     census.set(c);
     let target = jit.module.target_config();
     b.finalize(target);
-    let arrived = std::mem::take(&mut versions.borrow_mut().arrived);
-    Ok((work, census.get(), entries, arrived))
+    let mut v = versions.borrow_mut();
+    let (arrived, outside) = (std::mem::take(&mut v.arrived), std::mem::take(&mut v.outside));
+    drop(v);
+    Ok((work, census.get(), entries, arrived, outside))
 }
 
 /// A cell of a cached op whose site's first way is empty: no run has reached it, so nothing is known

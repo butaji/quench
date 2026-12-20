@@ -381,6 +381,8 @@ pub struct Versions {
     /// The kinds every path into each cell had, met over the paths: this print's, and the first
     /// print's that keys this one (a version keeps only kinds all its cell's paths agree on).
     pub arrived: FastMap<u64, Env>,
+    pub outside: FastMap<u64, Env>,
+    pub outside_made: crate::hash::FastSet<Block>,
     pub agreed: Option<FastMap<u64, Env>>,
 }
 
@@ -457,6 +459,8 @@ pub struct Path {
     pub entry: Env,
     pub written: Regs,
     pub wrote_from: usize,
+    /// The path is a cell's own, entered from outside the region (`Versions::outside`).
+    pub outside: bool,
 }
 
 impl Path {
@@ -944,12 +948,13 @@ impl Cx<'_, '_> {
             self.store(w, self.base, (r as i64 * WORD) as i32);
             return;
         }
-        match self.known.unboxed.get(&w).copied() {
+        // A float is held as its f64; an int as its word, which its arithmetic reads directly
+        // (`top`: the payload in the word's high bits).
+        match self.known.unboxed.get(&w).copied().filter(|&v| self.b.func.dfg.value_type(v) == types::F64) {
             Some(v) => {
-                let k = if self.b.func.dfg.value_type(v) == types::F64 { Kind::Float } else { Kind::Int };
-                let rv = self.var_of(r, Some(k));
+                let rv = self.var_of(r, Some(Kind::Float));
                 self.b.def_var(rv, v);
-                self.known.frame.raw.insert(r, k);
+                self.known.frame.raw.insert(r, Kind::Float);
             }
             None => {
                 let var = self.reg_var(r);
