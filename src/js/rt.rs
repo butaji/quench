@@ -29,18 +29,6 @@ macro_rules! unary_f64 {
         }
     };
 }
-macro_rules! str_op {
-    ($name:ident, |$s:ident| $body:expr) => {
-        fn $name(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-            let bytes = {
-                let $s = str_arg(vm, a, 0);
-                let out = $body;
-                out.as_bytes().to_vec()
-            };
-            ret_str(vm, a, &bytes)
-        }
-    };
-}
 macro_rules! str_slice_op {
     ($name:ident, |$s:ident| $body:expr) => {
         fn $name(vm: &mut Vm, a: Args) -> Result<usize, Value> {
@@ -268,8 +256,38 @@ unary_f64!(js_math_cbrt, |x| x.cbrt());
 
 // ---- contiguous UTF-8/UTF-16 bulk string primitives ----
 
-str_op!(js_str_to_lower, |s| s.to_lowercase());
-str_op!(js_str_to_upper, |s| s.to_uppercase());
+fn js_str_case_map(vm: &mut Vm, a: Args, upper: bool) -> Result<usize, Value> {
+    let raw = raw_bytes(vm, a, 0).to_vec();
+    let units = super::wtf8::decode_utf16(&raw);
+    let mut out = Vec::with_capacity(raw.len());
+    let mut seg = String::new();
+    let flush = |seg: &mut String, out: &mut Vec<u8>| {
+        if seg.is_empty() { return; }
+        let mapped = if upper { seg.to_uppercase() } else { seg.to_lowercase() };
+        out.extend_from_slice(mapped.as_bytes());
+        seg.clear();
+    };
+    let mut i = 0;
+    while i < units.len() {
+        let u = units[i];
+        if (0xD800..=0xDBFF).contains(&u) && i + 1 < units.len() && (0xDC00..=0xDFFF).contains(&units[i + 1]) {
+            let cp = 0x10000 + (((u - 0xD800) as u32) << 10) + ((units[i + 1] - 0xDC00) as u32);
+            if let Some(c) = char::from_u32(cp) { seg.push(c); }
+            i += 2;
+        } else if (0xD800..=0xDFFF).contains(&u) {
+            flush(&mut seg, &mut out);
+            super::wtf8::push_code_unit(&mut out, u);
+            i += 1;
+        } else {
+            if let Some(c) = char::from_u32(u as u32) { seg.push(c); }
+            i += 1;
+        }
+    }
+    flush(&mut seg, &mut out);
+    ret_str(vm, a, &out)
+}
+fn js_str_to_lower(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_case_map(vm, a, false) }
+fn js_str_to_upper(vm: &mut Vm, a: Args) -> Result<usize, Value> { js_str_case_map(vm, a, true) }
 str_slice_op!(js_str_trim, |s| s.trim_matches(is_es_ws));
 str_slice_op!(js_str_trim_start, |s| s.trim_start_matches(is_es_ws));
 str_slice_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
