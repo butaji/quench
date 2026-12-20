@@ -151,7 +151,7 @@ fn global_object_semantics() {
 #[test]
 fn futamura_p2_p3_compiler_matches_direct() {
     use crate::qc::boot;
-    use crate::qc::mix::{compile_residual, project, shown, text};
+    use crate::qc::mix::{project, text};
     use crate::qc::mix::project::JS_INTERP;
     use crate::value::Value;
     crate::on_big_stack(|| {
@@ -172,9 +172,8 @@ fn futamura_p2_p3_compiler_matches_direct() {
                 let ds = val_str(vm, d);
                 let residual = project::generate(vm, r, compile, ast, "js").expect("jsc generate");
                 let shown_text = text(vm, residual);
-                let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
-                let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-                let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+                let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+                let res = boot::run(vm, proto).unwrap_or_else(|e| panic!("{}\n{shown_text}", e));
                 let cs = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
                 assert_eq!(ds, expected, "direct mismatch on `{src}`");
                 assert_eq!(cs, ds, "P2/P3 compiler mismatch on `{src}`");

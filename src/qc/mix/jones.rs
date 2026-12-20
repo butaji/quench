@@ -189,14 +189,13 @@ fn eval_interpreter_p1_counted(
     let residual = project::specialize(vm, &interp, interpreter.program, &[false], &[ast], interpreter.name)?;
     vm.root_forever(residual);
     let shown_text = text(vm, residual);
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
+    let proto = boot::residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
     let count = instructions(&proto);
-    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
     if let Some(name) = install_caller {
         let install = vm.get_global(name);
         vm.call(install, &[]).map_err(|e| shown(vm, e))?;
     }
-    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
+    let res = boot::run(vm, proto).map_err(|e| format!("{}\n{shown_text}", e))?;
     Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
 }
 
@@ -472,9 +471,8 @@ fn second_projection(
             if let Some((at, p1_excerpt, p2_excerpt)) = first_text_mismatch(&p1_text, &shown_text) {
                 panic!("{label}P2 residual differs from P1 at byte {at} on `{src}`; P1 {p1_excerpt:?}, P2 {p2_excerpt:?}");
             }
-            let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
-            let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
-            let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+            let proto = boot::residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+            let res = boot::run(vm, proto).unwrap_or_else(|e| panic!("{}\n{shown_text}", e));
             let got = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
             assert_eq!(direct, want, "{label}direct mismatch on `{src}`");
             assert_eq!(got, direct, "{label}P2/P3 compiler mismatch on `{src}`");
@@ -733,9 +731,8 @@ fn js2_features() {
 
 /// The result of running a residual's program in `vm`, as a string.
 fn js2_run_residual(vm: &mut Vm, residual: Value) -> Result<String, String> {
-    let proto = compile_residual(vm, residual, "test.js").map_err(|e| e.to_string())?;
-    let main = boot::run(vm, proto).map_err(|e| e.to_string())?[0];
-    let res = vm.call(main, &[]).map_err(|e| shown(vm, e))?;
+    let proto = boot::residual(vm, residual, "test.js")?;
+    let res = boot::run(vm, proto)?;
     Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
 }
 
