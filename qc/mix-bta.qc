@@ -23,7 +23,7 @@
 ; Function name -> the set of function names its calls reach.
 (define REACH nil)
 
-(define (dyn? fi slot) (get (get fi "bt") slot))
+(define (dyn? fi slot) (if (get (get fi "bt") slot) #t #f))
 
 ; The cause graph: REASON["variant/slot"] = (kind, the key of the slot it comes from or nil, the root
 ; term's text, the function the root is in). Recorded at the transition only (first reason).
@@ -560,8 +560,7 @@
                (set! i (+ i 1)))))
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
-          ((= t "do") (if d (lifted (get e (len e)) fi)))
-          ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
+          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
     (if (= t "fn") (lifted (get e 3) fi))
     (if (= t "fnc") (lifted (get e 5) fi))
     (if (not (= t "const"))
