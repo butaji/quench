@@ -452,6 +452,18 @@ fn js_script_lexicals_share_realm_storage() {
 }
 
 #[law]
+fn js_block_declarations_share_eval_scope() {
+    check_js_projections(&[
+        ("function outer(){ {function f(){} try{eval('var f=4');}catch(e){return e instanceof SyntaxError;}}return false;} outer();", "true"),
+        ("function outer(){switch(1){case 1:try{eval('var f');}catch(e){return e instanceof SyntaxError && f()===7;}break;case 2:function f(){return 7;}}return false;} outer();", "true"),
+        ("function outer(){switch(1){case 1:try{eval('var x');}catch(e){return e instanceof SyntaxError;}break;case 2:let x;}return false;} outer();", "true"),
+        ("function* g(){let x=3;yield 1;try{eval('var x');}catch(e){yield e instanceof SyntaxError;}} let a=g();a.next();a.next().value;", "true"),
+        ("function* g(){function f(){return 2;}yield 1;eval('var f');yield f()===2;} let a=g();a.next();a.next().value;", "true"),
+        ("function outer(){let val;{function a(){return b();}function b(){return 3;}val=a;}{function b(){return 9;}}return val()===3;}outer();", "true"),
+    ]);
+}
+
+#[law]
 fn js_eval_scope_scan() {
     let mut vm = js_vm();
     for (src, expected) in [
