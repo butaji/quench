@@ -2830,13 +2830,20 @@
           (es-throw-syntax-error "Identifier 'arguments' has already been declared")
           (do (js-tick) (ji-check-eval-vars-args (get vars 3))))))
 
+; The parse of run-time text, caught as (ok result). The text is an argument (not a captured
+; variable), so the binding-time analysis sees the parse as derived from it. Multiple values do
+; not cross a call, so the pair is a list.
+(define (ji-eval-try v env)
+  (let-values ((ok res) (pcall (fn () (ji-eval-parse v #f env))))
+    (list ok res)))
+
 (define (ji-direct-eval a env)
   (let ((v (es-arg a 0)))
     (if (es-str? v)
         (do (if (and (ic-has? env JI-IN-PARAM) (not (ic-has? env JI-STRICT)) (ic-has? env JI-NEW-TARGET))
-                (let-values ((ok pstmts) (pcall (fn () (ji-eval-parse v #f env))))
-                  (if ok
-                      (ji-check-eval-vars-args (ji-hoist-plan pstmts 1 nil #t)))))
+                (let ((tried (ji-eval-try v env)))
+                  (if (get tried 1)
+                      (ji-check-eval-vars-args (ji-hoist-plan (get tried 2) 1 nil #t)))))
             (es-perform-eval v (ic-has? env JI-STRICT) env))
         v)))
 
