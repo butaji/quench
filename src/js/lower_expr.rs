@@ -73,7 +73,7 @@ impl Lower<'_> {
             }
             Expression::NullLiteral(_) => Ok(self.node("Null", &[])),
             Expression::RegExpLiteral(re) => {
-                let pat = self.tag(re.regex.pattern.text.as_str());
+                let pat = self.restored_tag(re.regex.pattern.text.as_str());
                 let flags = self.tag(&re.regex.flags.to_string());
                 Ok(self.node("RegExp", &[pat, flags]))
             }
@@ -304,7 +304,11 @@ impl Lower<'_> {
             Expression::TemplateLiteral(tl) => {
                 let mut parts = Vec::with_capacity(tl.quasis.len() + tl.expressions.len());
                 for (i, q) in tl.quasis.iter().enumerate() {
-                    let sr = if let Some(c) = q.value.cooked.as_ref()
+                    let sr = if super::wtf8::has_sentinel(q.value.raw.as_str(), self.surrogate_base) {
+                        let bytes = super::wtf8::unescape_js_str(q.value.raw.as_str(), false);
+                        let bytes = super::wtf8::restore_surrogates(&bytes, self.surrogate_base);
+                        self.b.string(&bytes)
+                    } else if let Some(c) = q.value.cooked.as_ref()
                         && c.contains('\u{FFFD}')
                         && q.value.raw.contains("\\u")
                     {
@@ -371,15 +375,21 @@ impl Lower<'_> {
         for q in &tt.quasi.quasis {
             cooked.push(match &q.value.cooked {
                 Some(c) => {
-                    let s = self.tag(c.as_str());
-                    self.node("Str", &[s])
+                    let v = if super::wtf8::has_sentinel(q.value.raw.as_str(), self.surrogate_base) {
+                        let bytes = super::wtf8::unescape_js_str(q.value.raw.as_str(), false);
+                        let bytes = super::wtf8::restore_surrogates(&bytes, self.surrogate_base);
+                        self.b.string(&bytes)
+                    } else {
+                        self.tag(c.as_str())
+                    };
+                    self.node("Str", &[v])
                 }
                 None => {
                     let u = self.tag("undefined");
                     self.node("Ident", &[u])
                 }
             });
-            let r = self.tag(q.value.raw.as_str());
+            let r = self.restored_tag(q.value.raw.as_str());
             raw.push(self.node("Str", &[r]));
         }
         let cooked_arr = self.str_arr(cooked);

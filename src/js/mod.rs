@@ -211,9 +211,13 @@ fn fmt_diags<E: std::fmt::Display>(filename: &str, diags: &[E]) -> String {
 /// expression, so a long chain (a minified bundle's `a + b + ...`) overflows the 8 MB main stack:
 /// the work runs on a `BIG_STACK` thread.
 pub fn parse_with_mode(b: &mut Blocks, src: &str, filename: &str, is_module: bool) -> Result<Ref, String> {
+    parse_with_mode_base(b, src, filename, is_module, None)
+}
+
+fn parse_with_mode_base(b: &mut Blocks, src: &str, filename: &str, is_module: bool, surrogate_base: Option<u32>) -> Result<Ref, String> {
     std::thread::scope(|s| {
         crate::big_stack()
-            .spawn_scoped(s, || parse_on_big_stack(b, src, filename, is_module))
+            .spawn_scoped(s, || parse_on_big_stack_base(b, src, filename, is_module, surrogate_base))
             .expect("spawn parse thread")
             .join()
             .unwrap_or_else(|e| std::panic::resume_unwind(e))
@@ -312,7 +316,7 @@ fn rewrite_let_labels(src: &str) -> Cow<'_, str> {
     }
     if out == b { Cow::Borrowed(src) } else { Cow::Owned(String::from_utf8(out).unwrap_or_else(|_| src.to_string())) }
 }
-fn parse_on_big_stack(b: &mut Blocks, src: &str, filename: &str, is_module: bool) -> Result<Ref, String> {
+fn parse_on_big_stack_base(b: &mut Blocks, src: &str, filename: &str, is_module: bool, surrogate_base: Option<u32>) -> Result<Ref, String> {
     let mut owned: Option<String> = match rewrite_let_labels(src) {
         Cow::Borrowed(_) => None,
         Cow::Owned(s) => Some(s),
@@ -353,7 +357,7 @@ fn parse_on_big_stack(b: &mut Blocks, src: &str, filename: &str, is_module: bool
             return Err(fmt_diags(filename, &sem.diagnostics));
         }
         let strict = is_module || ret.program.directives.iter().any(|d| d.expression.value == "use strict");
-        let mut lower = Lower { b, src: text, strict };
+        let mut lower = Lower { b, src: text, strict, surrogate_base };
         let stmts = lower.stmts_with_directives(&ret.program.directives, &ret.program.body)?;
         return Ok(lower.node("Script", &[stmts]));
     }
@@ -365,6 +369,14 @@ pub fn source(vm: &mut Vm, src: &str, filename: &str) -> Result<Value, String> {
 
 pub fn source_with_mode(vm: &mut Vm, src: &str, filename: &str, is_module: bool) -> Result<Value, String> {
     let tree = parse_with_mode(&mut vm.blocks, src, filename, is_module)?;
+    vm.adopt_syms();
+    Ok(vm.block_value(tree))
+}
+
+/// Parse WTF-8 source bytes, preserving lone surrogate code units through the host parser.
+pub fn source_bytes_with_mode(vm: &mut Vm, src: &[u8], filename: &str, is_module: bool) -> Result<Value, String> {
+    let (text, base) = wtf8::source_text(src);
+    let tree = parse_with_mode_base(&mut vm.blocks, &text, filename, is_module, base)?;
     vm.adopt_syms();
     Ok(vm.block_value(tree))
 }

@@ -135,8 +135,8 @@ fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 }
 
 fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let src = str_arg(vm, a, 0).into_owned();
-    super::source_with_mode(vm, &src, "<eval>", vm.arg(a, 1) == Value::TRUE)
+    let src = vm.str_bytes(vm.arg(a, 0)).unwrap_or(b"").to_vec();
+    super::source_bytes_with_mode(vm, &src, "<eval>", vm.arg(a, 1) == Value::TRUE)
         .map_err(|msg| js_syntax_err(vm, &msg))
         .and_then(|ast| ret1(vm, a, ast))
 }

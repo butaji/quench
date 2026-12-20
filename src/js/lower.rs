@@ -23,6 +23,7 @@ pub(super) struct Lower<'a> {
     pub(super) b: &'a mut Blocks,
     pub(super) src: &'a str,
     pub(super) strict: bool,
+    pub(super) surrogate_base: Option<u32>,
 }
 
 impl Lower<'_> {
@@ -53,16 +54,28 @@ impl Lower<'_> {
         Ok(self.list(out))
     }
 
-    pub(super) fn string_lit_ref(&mut self, s: &StringLiteral<'_>) -> Ref {
-        if s.value.contains('\u{FFFD}')
-            && let Some(raw) = &s.raw
-            && raw.contains("\\u")
-        {
-            let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+    pub(super) fn restored_tag(&mut self, s: &str) -> Ref {
+        if super::wtf8::has_sentinel(s, self.surrogate_base) {
+            let bytes = super::wtf8::restore_surrogates(s.as_bytes(), self.surrogate_base);
             self.b.string(&bytes)
         } else {
-            self.tag(s.value.as_str())
+            self.tag(s)
         }
+    }
+
+    pub(super) fn string_lit_ref(&mut self, s: &StringLiteral<'_>) -> Ref {
+        if let Some(raw) = &s.raw {
+            if super::wtf8::has_sentinel(raw.as_str(), self.surrogate_base) {
+                let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+                let bytes = super::wtf8::restore_surrogates(&bytes, self.surrogate_base);
+                return self.b.string(&bytes);
+            }
+            if s.value.contains('\u{FFFD}') && raw.contains("\\u") {
+                let bytes = super::wtf8::unescape_js_str(raw.as_str(), true);
+                return self.b.string(&bytes);
+            }
+        }
+        self.restored_tag(s.value.as_str())
     }
 
     pub(super) fn directives_use_strict(dirs: &[oxc_ast::ast::Directive<'_>]) -> bool {
@@ -91,7 +104,8 @@ impl Lower<'_> {
         } else {
             &[]
         };
-        self.b.string(slice)
+        let bytes = super::wtf8::restore_surrogates(slice, self.surrogate_base);
+        self.b.string(&bytes)
     }
 
     pub(super) fn fn_body(&mut self, body: Option<&FunctionBody<'_>>) -> Result<Ref, String> {

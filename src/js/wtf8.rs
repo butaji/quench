@@ -43,6 +43,122 @@ pub(super) fn push_code_point(out: &mut Vec<u8>, cp: u32) {
     }
 }
 
+
+/// Convert WTF-8 JS source bytes to valid UTF-8 for the host parser. Unpaired surrogate
+/// code units cannot be represented in Rust `str`, so map them injectively into a
+/// reserved supplementary private-use window absent from the source; lowering restores
+/// the exact WTF-8 bytes wherever they reach a JS value or regular expression pattern.
+pub(super) fn source_text(bytes: &[u8]) -> (std::borrow::Cow<'_, str>, Option<u32>) {
+    if bytes.is_ascii() {
+        return (std::borrow::Cow::Borrowed(std::str::from_utf8(bytes).unwrap_or("")), None);
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return (std::borrow::Cow::Borrowed(s), None);
+    }
+    let surr = |b: &[u8], i: usize| -> Option<u16> {
+        if i + 2 < b.len()
+            && b[i] == 0xED
+            && (0xA0..=0xBF).contains(&b[i + 1])
+            && (0x80..=0xBF).contains(&b[i + 2])
+        {
+            Some((0xD000u16 | (((b[i + 1] & 0x3F) as u16) << 6) | ((b[i + 2] & 0x3F) as u16)) as u16)
+        } else {
+            None
+        }
+    };
+    let mut base = 0xF0000u32;
+    while base <= 0x10F800 {
+        let mut hit = false;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if surr(bytes, i).is_some() {
+                i += 3;
+                continue;
+            }
+            let b0 = bytes[i];
+            let len = if b0 < 0x80 { 1 } else if b0 & 0xE0 == 0xC0 { 2 }
+                else if b0 & 0xF0 == 0xE0 { 3 } else if b0 & 0xF8 == 0xF0 { 4 } else { 1 };
+            let end = (i + len).min(bytes.len());
+            if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
+                if let Some(c) = s.chars().next() {
+                    let cp = c as u32;
+                    if cp >= base && cp < base + 0x800 {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            i = end;
+        }
+        if !hit {
+            break;
+        }
+        base += 0x800;
+    }
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if let Some(u) = surr(bytes, i) {
+            if let Some(c) = char::from_u32(base + (u - 0xD800) as u32) {
+                out.push(c);
+            }
+            i += 3;
+        } else if let Ok(s) = std::str::from_utf8(&bytes[i..]) {
+            out.push_str(s);
+            break;
+        } else {
+            let v = std::str::from_utf8(&bytes[i..]).err().unwrap();
+            let valid = v.valid_up_to();
+            if valid > 0 {
+                out.push_str(std::str::from_utf8(&bytes[i..i + valid]).unwrap());
+                i += valid;
+            } else {
+                out.push('\u{FFFD}');
+                i += v.error_len().unwrap_or(1);
+            }
+        }
+    }
+    (std::borrow::Cow::Owned(out), Some(base))
+}
+
+pub(super) fn has_sentinel(s: &str, base: Option<u32>) -> bool {
+    let Some(base) = base else { return false; };
+    s.chars().any(|c| {
+        let cp = c as u32;
+        cp >= base && cp < base + 0x800
+    })
+}
+
+/// Restore sentinel characters to WTF-8 lone surrogate bytes.
+pub(super) fn restore_surrogates(bytes: &[u8], base: Option<u32>) -> Vec<u8> {
+    let Some(base) = base else { return bytes.to_vec(); };
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b0 = bytes[i];
+        if b0 < 0x80 {
+            out.push(b0);
+            i += 1;
+            continue;
+        }
+        let len = if b0 & 0xE0 == 0xC0 { 2 } else if b0 & 0xF0 == 0xE0 { 3 } else if b0 & 0xF8 == 0xF0 { 4 } else { 1 };
+        let end = (i + len).min(bytes.len());
+        if let Ok(s) = std::str::from_utf8(&bytes[i..end]) {
+            if let Some(c) = s.chars().next() {
+                let cp = c as u32;
+                if cp >= base && cp < base + 0x800 {
+                    push_code_point(&mut out, 0xD800 + (cp - base));
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        out.push(b0);
+        i += 1;
+    }
+    out
+}
+
 /// Decode WTF-8 bytes into UTF-16 code units, preserving lone surrogates.
 pub(super) fn decode_utf16(bytes: &[u8]) -> Vec<u16> {
     if bytes.is_ascii() {
