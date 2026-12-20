@@ -523,6 +523,17 @@ fn js_block_declarations_share_eval_scope() {
 }
 
 #[law]
+fn js_arrow_and_constructor_parameter_layouts() {
+    check_js_projections(&[
+        ("function outer(x){return ((y,z)=>{y++;return arguments[0]+':'+y+':'+z;})(2);}outer(7);", "7:3:undefined"),
+        ("let pair=(x,y)=>[()=>++x,()=>y];let a=pair(1,2),b=pair(4,5);a[0]()+':'+b[0]()+':'+a[1]();", "2:5:2"),
+        ("class C{constructor(x,y){x++;this.v=arguments[0]+':'+x+':'+y;}}new C(2).v;", "2:3:undefined"),
+        ("class B{constructor(x){this.x=x;}}class D extends B{constructor(a,b){super(b);this.y=a;}}let d=new D(3,4);d.x+':'+d.y;", "4:3"),
+        ("let f=({x},...xs)=>x+xs[0];f({x:2},3);", "5"),
+    ]);
+}
+
+#[law]
 fn js_parameter_closures_keep_their_own_bindings() {
     check_js_projections(&[
         ("function f(x=1,g=()=>x){var x;x++;return x+':'+g();} f();", "2:1"),
