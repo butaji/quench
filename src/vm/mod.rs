@@ -97,6 +97,10 @@ macro_rules! names {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub enum Name { $($id),* }
+        impl Name {
+            /// Every name, in declaration order: `ALL[n as usize] == n`.
+            pub(crate) const ALL: &'static [Name] = &[$(Name::$id),*];
+        }
         const NAME_TEXT: &[&str] = &[$($s),*];
     };
 }

@@ -60,9 +60,9 @@ impl Vm {
         self.block_len(v)
     }
 
-    /// The `__len` metamethod of `v`, nil when it has none, for the `#` primitive body.
-    pub(crate) extern "rust-preserve-none" fn len_metamethod(&mut self, v: Value) -> Value {
-        self.metamethod(v, Name::Len)
+    /// The metamethod of event `n` (a `Name`, as its index) of `v`, nil when it has none.
+    pub(crate) extern "rust-preserve-none" fn metamethod_of(&mut self, v: Value, n: usize) -> Value {
+        self.metamethod(v, Name::ALL[n])
     }
 
     coded_prim! {
