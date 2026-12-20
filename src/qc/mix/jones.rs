@@ -304,6 +304,7 @@ fn js_compile_instructions(src: &str) -> Result<usize, String> {
     load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| shown(&mut vm, e))?;
+    load_qc(&mut vm, "qc/js-decl-walk.qc", "js-decl-walk")?;
     load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
     load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
     let ast = js::source(&mut vm, src, "test.js")?;
@@ -491,6 +492,331 @@ fn js_second_projection() {
             assert_eq!(got, direct, "P2/P3 compiler mismatch on `{src}`");
         }
     });
+}
+
+/// The staged JS interpreter (stage 1, qc/js-interp2.qc) runs over the runtime, in a VM of its own:
+/// the runtime and the staged interpreter's sources, its entry `jt-run` for direct evaluation.
+pub(crate) fn js2_vm() -> Vm {
+    use super::project::JS2_INTERP;
+    let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
+    crate::lib::open_all(&mut vm);
+    js::open(&mut vm);
+    let mut srcs: Vec<(String, &str)> = js::RUNTIME
+        .iter()
+        .map(|&(path, name)| (crate::qc::algebra::source(path).expect("runtime source"), name))
+        .collect();
+    srcs.push((sources(JS2_INTERP.source).expect("js2 sources"), "js-interp2"));
+    js::load(&mut vm, &srcs).expect("load the JS sources");
+    vm
+}
+
+/// The programs the staged interpreter's laws cover: the whole corpus, its classes included.
+fn js2_corpus() -> Vec<(&'static str, &'static str)> {
+    JS_CORPUS.iter().copied().collect()
+}
+
+/// The staged interpreter's classes: programs whose values the old interpreter (js-interp's class
+/// code) gives, each checked by the old interpreter, js2 direct evaluation, its first projection and
+/// its second projection (cogen).
+const JS2_CLASS: &[(&str, &str)] = &[
+    ("class A { m(x) { return x * 2; } } new A().m(21);", "42"),
+    ("class P { constructor(a, b) { this.a = a; this.b = b; } sum() { return this.a + this.b; } } new P(3, 4).sum();", "7"),
+    ("class S { static twice(n) { return n * 2; } } S.twice(5);", "10"),
+    ("class G { constructor() { this._v = 1; } get v() { return this._v * 10; } set v(x) { this._v = x; } } let g = new G(); g.v = 4; g.v;", "40"),
+    ("let k = 'hi'; class C { [k + '!']() { return 'ok'; } } new C()['hi!']();", "ok"),
+    ("class A { constructor(x) { this.x = x; } f() { return this.x + 1; } } class B extends A { constructor(x) { super(x * 2); } f() { return super.f() * 10; } } new B(5).f();", "110"),
+    ("class A { constructor(x) { this.x = x; } } class B extends A {} new B(9).x;", "9"),
+    ("class A { get q() { return 'a'; } } class B extends A { get q() { return super.q + 'b'; } } new B().q;", "ab"),
+    ("class A { static n = 2; static { A.m = A.n * 5; } } A.m;", "10"),
+    ("class A { #f() { return 7; } g() { return this.#f() + 1; } } new A().g();", "8"),
+    ("class A { static #s = 3; static get() { return A.#s; } } A.get();", "3"),
+    ("class A { #p = 1; static has(o) { return #p in o; } } A.has(new A()) + ' ' + A.has({});", "true false"),
+    ("class A { #v = 1; get #g() { return this.#v + 1; } set #g(x) { this.#v = x; } run() { this.#g = 5; return this.#g; } } new A().run();", "6"),
+    ("class A { constructor() { this.t = new.target === B; } } class B extends A {} new B().t;", "true"),
+    ("let r = 'no'; try { D1; } catch (e) { r = 'yes'; } class D1 {} r;", "yes"),
+    ("let E = class { hi() { return 'hi'; } }; new E().hi() + E.name;", "hiE"),
+    ("const K = class Inner { who() { return Inner.name; } }; new K().who();", "Inner"),
+    ("class A { constructor() { this.n = 3; } f() { let g = () => this.n * 2; return g(); } } new A().f();", "6"),
+    ("class A {} class B extends A { constructor() { let r; try { this.q; } catch (e) { r = 'tdz'; } super(); this.r = r; } } new B().r;", "tdz"),
+    ("class A { x = 5; f = () => this.x; } let a = new A(); let f = a.f; f();", "5"),
+    ("class A {} let r = 'no'; try { A(); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static s() { return 'S'; } } class B extends A {} B.s();", "S"),
+    ("class A {} class B extends A {} new B() instanceof A;", "true"),
+    ("class A { a = 1; b = this.a + 1; constructor() { this.c = this.b + 1; } } new A().c;", "3"),
+    ("class A { constructor() { this.base = 1; } } class B extends A { x = this.base + 1; } new B().x;", "2"),
+    ("class A { #p = 1; static read(o) { return o.#p; } } let r = 'no'; try { A.read({}); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static { this.z = 9; } } A.z;", "9"),
+    ("let out = 0; for (let i = 0; i < 3; i++) { class Q { v = i; } out += new Q().v; } out;", "3"),
+    ("class A { static f(x) { return x + 1; } } class B extends A { static f(x) { return super.f(x) * 2; } } B.f(3);", "8"),
+    ("class A { get p() { return 1; } } Object.getOwnPropertyDescriptor(A.prototype, 'p').get.name;", "get p"),
+    ("class A { f = class {}; } new A().f.name;", "f"),
+    ("class A {} class B extends A { m() { super.v = 3; return this.v; } } new B().m();", "3"),
+    ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
+];
+
+/// Direct evaluation by the staged interpreter (its entry on the program's AST), the value as a string.
+fn js2_direct(vm: &mut Vm, src: &str) -> Result<String, String> {
+    use super::project::JS2_INTERP;
+    let ast = js::source(vm, src, "test.js")?;
+    vm.root_forever(ast);
+    let v = call(vm, JS2_INTERP.entry, &[ast])?;
+    Ok(val_str(vm, v))
+}
+
+/// The first projection of the staged interpreter on one program: its value, the residual's
+/// instruction count and text (as `eval_p1_counted`, for JS2's entry).
+fn js2_p1_counted(vm: &mut Vm, src: &str) -> Result<(Value, usize, String), String> {
+    use super::project::JS2_INTERP;
+    let ast = js::source(vm, src, "test.js")?;
+    vm.root_forever(ast);
+    let interp = sources(JS2_INTERP.source)?;
+    let prog = data(vm, &interp)?;
+    let entry = vm.string(JS2_INTERP.program.as_bytes());
+    let division = list(vm, &[Value::FALSE]);
+    let svals = list(vm, &[ast]);
+    let prefix = vm.string(b"js2");
+    let residual = call(vm, "mix", &[prog, entry, division, svals, prefix])?;
+    vm.root_forever(residual);
+    let shown_text = text(vm, residual);
+    let proto = compile_residual(vm, residual, "test.js").map_err(|e| format!("{e}\n{shown_text}"))?;
+    let count = instructions(&proto);
+    let main = boot::run(vm, proto).map_err(|e| format!("{e}\n{shown_text}"))?[0];
+    let res = vm.call(main, &[]).map_err(|e| format!("{}\n{shown_text}", shown(vm, e)))?;
+    Ok((res.first().copied().unwrap_or(Value::NIL), count, shown_text))
+}
+
+/// The staged interpreter's first projection, per program of the stage-1 corpus: its value equals
+/// direct evaluation's, and the residual's instruction count is at most js-compile's.
+#[law]
+fn js2_first_projection() {
+    let corpus = js2_corpus();
+    let outcomes = crate::parallel::map(&corpus[..], |&(src, want)| {
+        let mut vm = js2_vm();
+        let direct = match js2_direct(&mut vm, src) {
+            Ok(v) => v,
+            Err(e) => return (None, vec![format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+        };
+        if direct != want {
+            return (None, vec![format!("js2 direct gives {direct} on `{src}`, want {want}")]);
+        }
+        let (value, n, _) = match js2_p1_counted(&mut vm, src) {
+            Ok(r) => r,
+            Err(e) => return (None, vec![format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))]),
+        };
+        let p1 = val_str(&mut vm, value);
+        let mut bad = Vec::new();
+        if p1 != direct {
+            bad.push(format!("js2 P1 gives {p1} on `{src}`, direct {direct}"));
+        }
+        let jc = match js_compile_instructions(src) {
+            Ok(n) => n,
+            Err(e) => return (None, vec![format!("js-compile failed on `{src}`: {e}")]),
+        };
+        if n > jc {
+            bad.push(format!("js2 P1 {n} > js-compile {jc} on `{src}`"));
+        }
+        let row = format!("P1 {:>6}  js-compile {:>6}  ratio {:>6.2}  {src}", n, jc, n as f64 / jc.max(1) as f64);
+        (Some(row), bad)
+    });
+    let rows: Vec<String> = outcomes.iter().filter_map(|(row, _)| row.clone()).collect();
+    let bad: Vec<String> = outcomes.into_iter().flat_map(|(_, bad)| bad).collect();
+    eprintln!("js2 first projection, instructions (residual vs js-compile):\n{}", rows.join("\n"));
+    assert!(bad.is_empty(), "{} JS2 programs not Jones-optimal:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The binding-time declarations of the staged interpreter hold on the static paths (as js_binding_time_types).
+#[law]
+fn js2_binding_time_types() {
+    use super::project::JS2_INTERP;
+    let mut vm = js2_vm();
+    let (src, _) = JS_CORPUS[0];
+    let ast = js::source(&mut vm, src, "test.js").expect("parse");
+    vm.root_forever(ast);
+    let prog = data(&mut vm, &sources(JS2_INTERP.source).expect("js2 source")).expect("js2 data");
+    let svals = list(&mut vm, &[ast]);
+    let lines = bt_violation_lines(&mut vm, prog, JS2_INTERP.program, svals, "js2").unwrap_or_else(|e| panic!("mix on js2: {}", e.lines().next().unwrap_or("")));
+    eprintln!("js2 binding-time violations: {} (first 40 shown)\n{}", lines.len(), lines.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    let stat = report_bt_roots(&mut vm);
+    assert!(stat == 0, "{stat} static-path binding-time violations in js2-interp's declarations");
+}
+
+/// The second projection on the staged interpreter, by cogen: the compiler it yields runs the
+/// stage-1 corpus identically to direct evaluation.
+#[law]
+fn js2_second_projection() {
+    use super::project::JS2_INTERP;
+    let by_cogen = project::compiler(&JS2_INTERP).expect("P3: cogen(js2-interp)");
+    let mut vm = js2_vm();
+    vm.rooted(|vm, r| {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc2").expect("load jsc2");
+        for (src, want) in js2_corpus() {
+            let ast = js::source(vm, src, "test.js").expect("parse");
+            vm.root_forever(ast);
+            let direct = js2_direct(vm, src).unwrap_or_else(|e| panic!("js2 direct failed on `{src}`: {e}"));
+            let residual = project::generate(vm, r, compile, ast, "js2").expect("jsc2 generate");
+            let shown_text = text(vm, residual);
+            let proto = compile_residual(vm, residual, "test.js").unwrap_or_else(|e| panic!("{e}\n{shown_text}"));
+            let main = boot::run(vm, proto).unwrap_or_else(|e| panic!("{e}\n{shown_text}"))[0];
+            let res = vm.call(main, &[]).unwrap_or_else(|e| panic!("{}\n{shown_text}", shown(vm, e)));
+            let got = val_str(vm, res.first().copied().unwrap_or(Value::NIL));
+            assert_eq!(direct, want, "js2 direct mismatch on `{src}`");
+            assert_eq!(got, direct, "js2 P2/P3 compiler mismatch on `{src}`");
+        }
+    });
+}
+
+/// The features the staged interpreter adds to stage 1 (qc/js2-syntax.qc), each program with its
+/// value, which js-interp gives too (checked by js2_features).
+const JS2_FEATURES: &[(&str, &str)] = &[
+    (r#"function f(x) { let r = ''; switch (x) { case 1: r += 'a'; case 2: r += 'b'; break; case 3: r += 'c'; default: r += 'd'; } return r; } f(1) + '|' + f(2) + '|' + f(3) + '|' + f(9);"#, "ab|b|cd|d"),
+    (r#"function g(x) { switch (x) { case 1: return 'a'; default: return 'd'; case 2: return 'b'; } } g(2) + g(1) + g(5);"#, "bad"),
+    (r#"let t = 0; switch (3) { case 1: let k = 1; break; default: t = 7; } t;"#, "7"),
+    (r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#, "y"),
+    (r#"let n = 0; for (let i = 0; i < 4; i++) { switch (i) { case 1: continue; default: n += i; } } n;"#, "5"),
+    (r#"let s = ''; for (let k in { a: 1, b: 2 }) s += k; s;"#, "ab"),
+    (r#"let s = ''; for (var k in { a: 1, b: 2, c: 3 }) { if (k === 'b') continue; if (k === 'c') break; s += k; } s;"#, "a"),
+    (r#"let s = ''; for (const i in ['x', 'y']) s += i; s;"#, "01"),
+    (r#"function P() { this.x = 1; } P.prototype.y = 2; let s = ''; for (const k in new P()) s += k; s;"#, "xy"),
+    (r#"let t = 0; for (const v of [1, 2, 3]) t += v; t;"#, "6"),
+    (r#"let s = ''; for (const ch of 'abc') s = ch + s; s;"#, "cba"),
+    (r#"let closed = 0; const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: false }; }, return() { closed = 1; return {}; } }; } }; for (const v of it) { if (v === 2) break; } closed;"#, "1"),
+    (r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#, "x1y1"),
+    (r#"const [a, , b = 5, ...r] = [1, 2, undefined, 4, 5]; const { x, y: { z }, ...rest } = { x: 1, y: { z: 2 }, w: 3 }; a + b + z + x + r.length + rest.w;"#, "14"),
+    (r#"function f({ a, b = 2 }, [c, d]) { return a + b + c + d; } f({ a: 1 }, [3, 4]);"#, "10"),
+    (r#"let p = 1, q = 2; [p, q] = [q, p]; ({ x: p, y: q = 9 } = { x: 5 }); p * 10 + q;"#, "59"),
+    (r#"let s = 0; for (const [k, v] of [[1, 2], [3, 4]]) s += k * v; s;"#, "14"),
+    (r#"let s = ''; for (let { n } of [{ n: 'p' }, { n: 'q' }]) s += n; s;"#, "pq"),
+    (r#"try { throw { m: 'hi' }; } catch ({ m }) { m + '!'; }"#, "hi!"),
+    (r#"const o = { _v: 1, get v() { return this._v * 10; }, set v(x) { this._v = x; } }; o.v = 4; o.v;"#, "40"),
+    (r#"const a = { x: 1 }; const b = { ...a, y: 2 }; b.x + b.y;"#, "3"),
+    (r#"const k = 'zz'; const o = { [k + '1']: 5, m(a) { return a + 1; } }; o.zz1 + o.m(2);"#, "8"),
+    (r#"const o = { a: { b: () => 7 } }; let n = null; (o.a?.b()) + (n?.x ?? 'd') + (o.q?.r.s === undefined ? 'u' : 'v') + (o.f?.() ?? 'z');"#, "7duz"),
+    (r#"let a = null; a ??= 3; let b = 0; b ||= 4; let c = 1; c &&= 9; a + b + c;"#, "16"),
+    (r#"/a(b+)c/.exec('xabbc')[1];"#, "bb"),
+    (r#"let x = (1, 2, 3); let e = 2; e **= 3; x + e + 2 ** 3 ** 2;"#, "523"),
+    (r#"function tag(s, ...v) { return s[0] + v[0] + s[1]; } const n = 4; tag`a${n}b`;"#, "a4b"),
+    (r#"function F() { this.t = new.target === F; } function G() { return new.target === undefined; } new F().t + ':' + G();"#, "true:true"),
+    (r#"function sum(a, b, c) { return a + b + c; } const xs = [1, 2]; sum(...xs, 3) + Math.max(...[1, 5, 2]);"#, "11"),
+    (r#"const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); fs[0]() + fs[2]();"#, "2"),
+];
+
+/// Programs of JS2_FEATURES that the first projection does not yet give the value of, and that are
+/// checked by direct evaluation only: an escape out of a for-of's body (the iterator's close is a
+/// pcall, and the mix refuses an escape across a function, as js2_second_projection does), and a
+/// switch whose skipped case holds a break and whose last case gives the completion value.
+const JS2_P1_UNSUPPORTED: &[&str] = &[
+    r#"switch (2) { case 1: 'x'; break; case 2: 'y'; }"#,
+    r#"let s = ''; outer: for (const a of ['x', 'y']) { for (const b of ['1', '2']) { if (b === '2') continue outer; s += a + b; } } s;"#,
+];
+
+/// The staged interpreter's features beyond stage 1, each program's value: js-interp gives the same
+/// value (checked here), and so do the staged interpreter's direct evaluation and its first
+/// projection (except JS2_P1_UNSUPPORTED). (The second projection of the staged interpreter is not
+/// yet available: see js2_second_projection.)
+#[law]
+fn js2_features() {
+    let outcomes = crate::parallel::map(JS2_FEATURES, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut vm = js_vm();
+        match eval_direct(&mut vm, src) {
+            Ok(v) => {
+                let old = val_str(&mut vm, v);
+                if old != want {
+                    bad.push(format!("js-interp gives {old} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js-interp failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(v) if v == want => {}
+            Ok(v) => bad.push(format!("js2 direct gives {v} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        if !JS2_P1_UNSUPPORTED.contains(&src) {
+            let mut vm = js2_vm();
+            match js2_p1_counted(&mut vm, src) {
+                Ok((value, _, _)) => {
+                    let p1 = val_str(&mut vm, value);
+                    if p1 != want {
+                        bad.push(format!("js2 P1 gives {p1} on `{src}`, want {want}"));
+                    }
+                }
+                Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+            }
+        }
+        bad
+    });
+    let bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    assert!(bad.is_empty(), "{} js2 feature checks failed:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The result of running a residual's program in `vm`, as a string.
+fn js2_run_residual(vm: &mut Vm, residual: Value) -> Result<String, String> {
+    let proto = compile_residual(vm, residual, "test.js").map_err(|e| e.to_string())?;
+    let main = boot::run(vm, proto).map_err(|e| e.to_string())?[0];
+    let res = vm.call(main, &[]).map_err(|e| shown(vm, e))?;
+    Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
+}
+
+/// The staged interpreter's classes: each program's value is the old interpreter's (eval_direct on
+/// JS_INTERP), and js2 gives it by direct evaluation, by its first projection and by its second
+/// projection (the cogen compiler, over the whole list in one VM).
+#[law]
+fn js2_classes() {
+    use super::project::JS2_INTERP;
+    let outcomes = crate::parallel::map(JS2_CLASS, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut old = js_vm();
+        match eval_direct(&mut old, src) {
+            Ok(v) => {
+                let got = val_str(&mut old, v);
+                if got != want {
+                    bad.push(format!("old interpreter gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("old interpreter failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(got) if got == want => {}
+            Ok(got) => bad.push(format!("js2 direct gives {got} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, _)) => {
+                let got = val_str(&mut vm, value);
+                if got != want {
+                    bad.push(format!("js2 P1 gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        bad
+    });
+    let mut bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    let by_cogen = project::compiler(&JS2_INTERP).expect("P3: cogen(js2-interp)");
+    let mut vm = js2_vm();
+    vm.rooted(|vm, r| {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc2c").expect("load jsc2c");
+        for &(src, want) in JS2_CLASS {
+            let ast = js::source(vm, src, "test.js").expect("parse");
+            vm.root_forever(ast);
+            let residual = match project::generate(vm, r, compile, ast, "js2") {
+                Ok(x) => x,
+                Err(e) => {
+                    bad.push(format!("jsc2c generate failed on `{src}`: {e}"));
+                    continue;
+                }
+            };
+            match js2_run_residual(vm, residual) {
+                Ok(got) if got == want => {}
+                Ok(got) => bad.push(format!("js2 P2 gives {got} on `{src}`, want {want}")),
+                Err(e) => bad.push(format!("js2 P2 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} class programs wrong:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The first projection of qc-interp has no interpreter left in it: no residual names an

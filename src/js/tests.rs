@@ -3,11 +3,79 @@
 //! `jones/js_first_projection` (src/qc/mix/jones.rs).
 
 use crate::qc::mix::jones::{eval_direct, js_vm, val_str};
+use crate::value::Value;
 
 #[test]
 fn es_rt_is_pure() {
     // Reading a source checks it pure (`purity::check`).
     super::sources().expect("the JS runtime is pure QuenchCode");
+}
+
+/// The declared pure operations of the runtime (qc/es-rt.qc: ES-PURE-FNS and ES-PURE-OPS), which mix
+/// folds at specialization time: on scalar operands each one returns, returns the same value again,
+/// and throws on none of them. A throw would move a run-time error to specialization time, and a
+/// second, different result would make the fold wrong.
+#[test]
+fn es_pure_ops_are_pure_on_scalars() {
+    use crate::qc::mix::call;
+    fn names(vm: &mut crate::vm::Vm, global: &str) -> Vec<String> {
+        let t = vm.get_global(global);
+        let mut out = Vec::new();
+        let mut i = 1;
+        loop {
+            let v = vm.get(t, Value::int(i));
+            let Some(bytes) = vm.str_bytes(v) else { break };
+            out.push(String::from_utf8_lossy(bytes).into_owned());
+            i += 1;
+        }
+        out
+    }
+    let mut vm = js_vm();
+    let fns = names(&mut vm, "ES-PURE-FNS");
+    let ops = names(&mut vm, "ES-PURE-OPS");
+    assert!(fns.len() >= 14 && ops.len() >= 18, "the declared pure sets are read: {fns:?} {ops:?}");
+    // mix-fold.qc keeps its own copies (PURE-FNS, PURE-OPS, static tables): each declared name is in them.
+    for (global, declared) in [("PURE-FNS", &fns), ("PURE-OPS", &ops)] {
+        let t = vm.get_global(global);
+        for name in declared {
+            let k = vm.string(name.as_bytes());
+            assert!(vm.get(t, k) != Value::NIL, "mix-fold's {global} lacks the declared pure `{name}`");
+        }
+    }
+    let mut samples = vec![Value::int(0), Value::int(3), Value::int(-7), Value::float(0.0), Value::float(-0.0), Value::float(2.5), Value::float(f64::NAN), Value::float(f64::INFINITY), Value::TRUE, Value::FALSE];
+    for s in ["", "a", "12"] {
+        samples.push(vm.string(s.as_bytes()));
+    }
+    for name in &fns {
+        let arity = if name == "es-typeof" { 1 } else if name == "es-binop" { 3 } else { 2 };
+        let mut argsets: Vec<Vec<Value>> = Vec::new();
+        if name == "es-binop" {
+            for op in &ops {
+                let o = vm.string(op.as_bytes());
+                for &a in &samples {
+                    for &b in &samples {
+                        argsets.push(vec![o, a, b]);
+                    }
+                }
+            }
+        } else {
+            for &a in &samples {
+                if arity == 1 {
+                    argsets.push(vec![a]);
+                }
+                for &b in &samples {
+                    if arity == 2 {
+                        argsets.push(vec![a, b]);
+                    }
+                }
+            }
+        }
+        for args in argsets {
+            let first = call(&mut vm, name, &args).unwrap_or_else(|e| panic!("{name} throws on scalars: {}", e.lines().next().unwrap_or("")));
+            let second = call(&mut vm, name, &args).expect("a second call");
+            assert_eq!(val_str(&mut vm, first), val_str(&mut vm, second), "{name} is not deterministic");
+        }
+    }
 }
 
 #[test]

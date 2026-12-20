@@ -44,8 +44,57 @@
         ((= op "call*") (spread args st))
         ((and (= op "kind") (get (get st "facts") (get args 1))) (lift (get (get st "facts") (get args 1))))
         ((and (get FOLDABLE op) (<= (len args) 2) (all-constant? args) (total? op args)) (lift (fold-prim op args)))
+        ((pure-call? op args) (fold-pure op args st))
         ((and (= op "=") (refuted? (get args 1) (get args 2) st)) #f)
         (else (typed-prim op args st))))
+
+; ---- pure runtime calls ----
+
+; A call of a pure runtime operation over scalar constants: its value at specialization time. The
+; operations are those of ES-PURE-FNS and ES-PURE-OPS in qc/es-rt.qc (the runtime's declared
+; purity, checked by src/js/tests.rs, which also checks that these tables hold the declared names).
+; es-binop is pure for the operators of PURE-OPS only. The runtime is loaded only where a JS subject is; a call
+; of a name it does not define is never folded.
+(define PURE-FNS
+  (tag-set '("es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
+             "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop")))
+(define PURE-OPS
+  (tag-set '("+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>")))
+(define SCALAR-KINDS (tag-set '("int" "float" "boolean" "string")))
+
+(define (pure-call? op args)
+  (and (get PURE-FNS op)
+       (scalar-constants? args)
+       (or (not (= op "es-binop")) (get PURE-OPS (const-value (get args 1))))))
+
+(define (scalar-constants? args)
+  (let ((all #t) (i 1))
+    (while (and all (<= i (len args)))
+      (set! all (and (constant? (get args i)) (get SCALAR-KINDS (kind (const-value (get args i))))))
+      (set! i (+ i 1)))
+    all))
+
+; The value of the pure call at specialization time (the runtime's own function, so its value is
+; the one the residual call would give). The function is the runtime's, loaded where a JS subject is.
+(define (pure-value f op args)
+  (let ((a (const-value (get args 1)))
+        (b (if (> (len args) 1) (const-value (get args 2)) nil))
+        (c (if (> (len args) 2) (const-value (get args 3)) nil)))
+    (cond ((= (len args) 1) (f a))
+          ((= (len args) 2) (f a b))
+          (else (f a b c)))))
+
+; A value residual code can spell: a scalar, finite (NaN and the infinities are left to run time).
+(define (pure-foldable? v)
+  (or (= (kind v) "string") (= (kind v) "boolean") (= (kind v) "int")
+      (and (= (kind v) "float") (= (- v v) 0))))
+
+(define (fold-pure op args st)
+  (let ((f (global-get op)))
+    (if (= f nil)
+        (typed-prim op args st)
+        (let ((v (pure-value f op args)))
+          (if (pure-foldable? v) (lift v) (typed-prim op args st))))))
 
 ; ---- argument chains ----
 

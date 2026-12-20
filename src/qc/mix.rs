@@ -29,18 +29,55 @@ pub const PRELUDE: &str = "qc/mix-prelude.qc";
 /// The source-level Block grammar (`block-program?`).
 pub const BLOCK: &str = "qc/block.qc";
 
+/// One consistent read of mix's inputs, with byte slices for its prelude and specializer.
+pub(super) struct MixSnapshot {
+    text: String,
+    prelude_end: usize,
+    spec_end: usize,
+    hash: u32,
+}
+
+impl MixSnapshot {
+    fn read() -> Result<Self, String> {
+        let mut text = source(PRELUDE)?;
+        let prelude_end = text.len();
+        for path in MIX[0].iter().skip(1) {
+            text.push_str(&source(path)?);
+        }
+        let spec_end = text.len();
+        for group in MIX.iter().skip(1) {
+            for path in *group {
+                text.push_str(&source(path)?);
+            }
+        }
+        let hash = crate::hash::hash_bytes(text.as_bytes());
+        Ok(Self { text, prelude_end, spec_end, hash })
+    }
+
+    fn text(&self) -> &str { &self.text }
+    fn prelude(&self) -> &str { &self.text[..self.prelude_end] }
+    fn spec(&self) -> &str { &self.text[..self.spec_end] }
+    fn hash(&self) -> u32 { self.hash }
+}
+
 pub fn shown(vm: &mut Vm, e: Value) -> String {
     String::from_utf8_lossy(&vm.print_value(e)).into_owned()
 }
 
 /// A VM with the compiler primitives, mix's runtime, mix and the QuenchCode compiler: its generating function.
 pub fn vm_with_mix() -> Result<(Vm, Value), String> {
+    let snapshot = MixSnapshot::read()?;
+    vm_with_mix_snapshot(&snapshot)
+}
+
+/// A VM loaded from the caller's source snapshot, so a projection uses one consistent build input.
+pub(super) fn vm_with_mix_snapshot(snapshot: &MixSnapshot) -> Result<(Vm, Value), String> {
     let mut vm = Vm::new();
     primitives::register(&mut vm);
     mixrt::register(&mut vm);
     let qc = boot::pinned_compiler(&mut vm)?;
-    load_source(&mut vm, &sources(&MIX.concat())?, "mix")?;
-    load_source(&mut vm, &source(PRELUDE)?, "mix-prelude")?;
+    load_source(&mut vm, snapshot.text(), "mix")?;
+    load_source(&mut vm, snapshot.prelude(), "mix-prelude")?;
     load_source(&mut vm, &source(BLOCK)?, "block")?;
     Ok((vm, qc))
 }
