@@ -66,6 +66,7 @@ pub(crate) const NATIVES: &[(&str, NativeFn)] = &[
     ("js-math-expm1", js_math_expm1), ("js-math-log1p", js_math_log1p),
     ("js-math-cbrt", js_math_cbrt),
     ("js-str-len", js_str_len), ("js-str-char-code-at", js_str_char_code_at),
+    ("js-str-eq", js_str_eq), ("js-str-cmp", js_str_cmp),
     ("js-str-from-char-code", js_str_from_char_code), ("js-str-from-code-point", js_str_from_code_point),
     ("js-str-from-char-code-arr", js_str_from_char_code_arr), ("js-str-from-code-point-arr", js_str_from_code_point_arr),
     ("js-str-index-of", js_str_index_of), ("js-str-last-index-of", js_str_last_index_of),
@@ -275,6 +276,26 @@ str_slice_op!(js_str_trim_end, |s| s.trim_end_matches(is_es_ws));
 
 fn raw_bytes<'a>(vm: &'a Vm, a: Args, i: usize) -> &'a [u8] { vm.str_bytes(vm.arg(a, i)).unwrap_or(b"") }
 fn js_str_len(vm: &mut Vm, a: Args) -> Result<usize, Value> { ret_int(vm, a, super::wtf8::count_utf16(raw_bytes(vm, a, 0)) as i64) }
+
+/// JS string equality compares UTF-16 code units, not WTF-8 bytes: adjacent surrogate
+/// halves and a merged scalar are the same string.
+fn js_str_equal_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a == b { return true; }
+    if a.is_ascii() || b.is_ascii() { return false; }
+    super::wtf8::decode_utf16(a) == super::wtf8::decode_utf16(b)
+}
+
+fn js_str_eq(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let (x, y) = (raw_bytes(vm, a, 0), raw_bytes(vm, a, 1));
+    ret1(vm, a, if js_str_equal_bytes(x, y) { Value::TRUE } else { Value::FALSE })
+}
+
+fn js_str_cmp(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let (x, y) = (raw_bytes(vm, a, 0), raw_bytes(vm, a, 1));
+    let ord = if x.is_ascii() && y.is_ascii() { x.cmp(y) }
+              else { super::wtf8::decode_utf16(x).cmp(&super::wtf8::decode_utf16(y)) };
+    ret_int(vm, a, match ord { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 })
+}
 
 fn js_str_char_code_at(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let raw = raw_bytes(vm, a, 0);

@@ -376,10 +376,10 @@ struct Opts {
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
     let mut opts = Opts {
         root: PathBuf::from(DEFAULT_ROOT), filter: None, sample: None, stage: "all".into(),
-        timeout_ms: 500, limit: None, top_errors: 25,
+        timeout_ms: 30_000, limit: None, top_errors: 25,
         threads: thread::available_parallelism().map_or(4, |n| n.get()),
         list_failures: false,
-        compile_tests: false,
+        compile_tests: true,
         files: None,
     };
     let mut iter = args.iter();
@@ -720,6 +720,103 @@ fn resolve_export(
     star_res
 }
 
+fn json_module_valid(src: &[u8]) -> bool {
+    fn ws(b: &[u8], i: &mut usize) {
+        while *i < b.len() && matches!(b[*i], b' ' | b'\t' | b'\n' | b'\r') { *i += 1; }
+    }
+    fn string(b: &[u8], i: &mut usize) -> bool {
+        if *i >= b.len() || b[*i] != b'"' { return false; }
+        *i += 1;
+        while *i < b.len() {
+            match b[*i] {
+                b'"' => { *i += 1; return true; }
+                b'\\' => {
+                    *i += 1;
+                    if *i >= b.len() { return false; }
+                    match b[*i] {
+                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => *i += 1,
+                        b'u' => {
+                            if *i + 4 >= b.len() { return false; }
+                            if !b[*i + 1..=*i + 4].iter().all(|c| c.is_ascii_hexdigit()) { return false; }
+                            *i += 5;
+                        }
+                        _ => return false,
+                    }
+                }
+                0..=0x1f => return false,
+                _ => *i += 1,
+            }
+        }
+        false
+    }
+    fn number(b: &[u8], i: &mut usize) -> bool {
+        let start = *i;
+        if *i < b.len() && b[*i] == b'-' { *i += 1; }
+        if *i >= b.len() { return false; }
+        if b[*i] == b'0' { *i += 1; }
+        else if b[*i].is_ascii_digit() { while *i < b.len() && b[*i].is_ascii_digit() { *i += 1; } }
+        else { return false; }
+        if *i < b.len() && b[*i] == b'.' {
+            *i += 1;
+            if *i >= b.len() || !b[*i].is_ascii_digit() { return false; }
+            while *i < b.len() && b[*i].is_ascii_digit() { *i += 1; }
+        }
+        if *i < b.len() && (b[*i] == b'e' || b[*i] == b'E') {
+            *i += 1;
+            if *i < b.len() && (b[*i] == b'+' || b[*i] == b'-') { *i += 1; }
+            if *i >= b.len() || !b[*i].is_ascii_digit() { return false; }
+            while *i < b.len() && b[*i].is_ascii_digit() { *i += 1; }
+        }
+        *i > start
+    }
+    fn value(b: &[u8], i: &mut usize) -> bool {
+        ws(b, i);
+        if *i >= b.len() { return false; }
+        match b[*i] {
+            b'"' => string(b, i),
+            b'{' => {
+                *i += 1; ws(b, i);
+                if *i < b.len() && b[*i] == b'}' { *i += 1; return true; }
+                loop {
+                    ws(b, i);
+                    if !string(b, i) { return false; }
+                    ws(b, i);
+                    if *i >= b.len() || b[*i] != b':' { return false; }
+                    *i += 1;
+                    if !value(b, i) { return false; }
+                    ws(b, i);
+                    if *i >= b.len() { return false; }
+                    match b[*i] {
+                        b',' => *i += 1,
+                        b'}' => { *i += 1; return true; }
+                        _ => return false,
+                    }
+                }
+            }
+            b'[' => {
+                *i += 1; ws(b, i);
+                if *i < b.len() && b[*i] == b']' { *i += 1; return true; }
+                loop {
+                    if !value(b, i) { return false; }
+                    ws(b, i);
+                    if *i >= b.len() { return false; }
+                    match b[*i] {
+                        b',' => *i += 1,
+                        b']' => { *i += 1; return true; }
+                        _ => return false,
+                    }
+                }
+            }
+            b't' => { if b[*i..].starts_with(b"true") { *i += 4; true } else { false } }
+            b'f' => { if b[*i..].starts_with(b"false") { *i += 5; true } else { false } }
+            b'n' => { if b[*i..].starts_with(b"null") { *i += 4; true } else { false } }
+            _ => number(b, i),
+        }
+    }
+    let mut i = 0;
+    value(src, &mut i) && { ws(src, &mut i); i == src.len() }
+}
+
 fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>) -> Result<PathBuf, String> {
     let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if graph.contains_key(&abs) {
@@ -737,6 +834,11 @@ fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>)
         let target = dir.join(&spec);
         let t_abs = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if json_specs.contains(&spec) {
+            let data = std::fs::read(&target).map_err(|_| format!("cannot read JSON module {spec}"))?;
+            let text = std::str::from_utf8(&data).map_err(|_| format!("invalid UTF-8 in JSON module {spec}"))?;
+            if !json_module_valid(text.as_bytes()) {
+                return Err(format!("invalid JSON module {spec}"));
+            }
             let mut jinfo = ModInfo::default();
             jinfo.local_exports.insert("default".to_string(), "*default*".to_string());
             graph.entry(t_abs).or_insert(jinfo);

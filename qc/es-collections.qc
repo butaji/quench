@@ -150,12 +150,12 @@
                (es-wrap-if-needed obj))))))
 
 (define (es-open-iterable init)
-  (cond ((es-object-or-fn? init)
+  (cond ((es-nullish? init) (es-throw-type-error "value is not iterable"))
+        ((es-str? init) (es-make-arr-iter (es-str-to-arr init 0 (js-str-len init) (es-arr-new))))
+        (else
          (let ((it-fn (es-obj-get init (es-well-known-sym "iterator"))))
            (es-require-fn it-fn "value is not iterable")
-           (es-require-obj (es-fn-call it-fn init (es-args-0)) "iterator is not an object")))
-        ((es-str? init) (es-make-arr-iter (es-str-to-arr init 0 (js-str-len init) (es-arr-new))))
-        (else (es-throw-type-error "value is not iterable"))))
+           (es-require-obj (es-fn-call it-fn init (es-args-0)) "iterator is not an object")))))
 
 ; ---- Live cursor & shared array deletion helpers ----
 
