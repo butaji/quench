@@ -474,6 +474,24 @@ fn js_eval_parameter_phase_ends_before_body() {
 }
 
 #[law]
+fn js_eval_conflicts_follow_loop_and_catch_bindings() {
+    check_js_projections(&[
+        ("function f(){for(let i=0;i<1;i++){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){for(let i of [1]){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){for(let i in {x:1}){try{eval('var i=7');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){try{throw {x:3};}catch({x}){try{eval('var x');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function f(){try{throw 3;}catch(x){eval('var x');return x===3;}} f();", "true"),
+        ("function f(){try{for(let x of eval('var x;[1]')){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+        ("function f(){try{for(let x=eval('var x;1');false;){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+        ("function f({x}){eval('var x=2');return x===2;} f({x:1});", "true"),
+        ("function f(){for(const {x} of [{x:1}]){try{eval('var x');}catch(e){return e instanceof SyntaxError;}}return false;} f();", "true"),
+        ("function* f(){for(let i of [1]){yield i;try{eval('var i');}catch(e){yield e instanceof SyntaxError;}}}let a=f();a.next(); a.next().value;", "true"),
+        ("function f(){for(let i=0;i<1;i++){let x=eval(\"'use strict';var i=9;i\");return i===0&&x===9;}return false;} f();", "true"),
+        ("function f(){try{for(let i=0;i<1;eval('var i'),i++){}}catch(e){return e instanceof SyntaxError;}return false;} f();", "true"),
+    ]);
+}
+
+#[law]
 fn js_eval_scope_scan() {
     let mut vm = js_vm();
     for (src, expected) in [

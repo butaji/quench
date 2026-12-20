@@ -16,12 +16,12 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" ("ji-private-layout" 1) "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
+    "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-root" 1) ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
-    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
+    "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
     ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-needs-eval?" "ji-needs-arguments?" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
@@ -117,7 +117,6 @@
   ("ic-fn" S S S S)
   ("ji-has-module?" S S)
   ("ji-has-use-strict?" S S)
-  ("ji-hoist-lex-inner" S S S)
   ("ji-param-layout" S S S S)
   ("ji-needs-eval?" S S)
   ("ji-needs-arguments?" S S S)
@@ -127,7 +126,7 @@
   ("ji-lex-names-obj" S S S S S)
   ("ji-lex-names-decls" S S S S)
   ("ji-lex-names-stmts" S S S S)
-  ("ji-bind-layout" S S)
+  ("ji-bind-layout" S S S)
   ("ji-enter-lex" S S S)
   ("ji-tdz-pat" S S S)
   ("ji-lex-decl" S)
@@ -167,7 +166,6 @@
 (define JI-ARGS-MAP "%js-amap")
 (define (ji-set-if! c v) (if c (cell-set! c v)))
 (if ES-R (rawset ES-R "args-sync" (fn (c v) (cell-set! c v))))
-(define JI-LEX "%js-lex")
 (define JI-CHAIN-BRK "%js-chain-brk")
 (define JI-YREP "%js-yrep")
 (define JI-TDZ (table))
@@ -418,25 +416,21 @@
                    (list (get (ji-unwrap-label d) 2) #f acc))
                   (else acc)) block)))))
 
-; Lexical references are (name cell outer [mode ...]). A missing mode
-; means mutable. The write rule belongs to the binding, so resolving a
-; shadowing name never needs a second walk for its attributes.
-(define (ji-bind-layout layout outer)
+; References are (name cell outer [mode ...]). The lexical mode records
+; both the write rule and whether a var declaration in eval conflicts.
+; Parameters and simple catch names are mutable without that restriction.
+(define (ji-bind-layout layout outer lexical)
   (if (not layout) outer
-      (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer)))
+      (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer lexical)))
         (let ((c (cell JI-TDZ name #t)))
-          (if (get layout 2) (list name c env "const") (list name c env))))))
-
-(define (ji-hoist-lex-inner stmts i env)
-  (ji-bind-layout (ji-lex-names-stmts stmts i nil #f) env))
+          (if lexical (list name c env (if (get layout 2) "const" "let")) (list name c env))))))
 
 ; A block function is a lexical declaration even when Annex B also
 ; publishes it in an outer scope. Direct eval must see the same names
 ; as closures. A block without declarations needs no environment.
 (define (ji-enter-lex layout env block)
   (if layout
-      (let ((lc (cell layout JI-LEX #t)))
-        (list JI-LEX lc (ji-bind-layout layout (if block (list "%js-blk" nil env) env))))
+      (ji-bind-layout layout (if block (list "%js-blk" nil env) env) #t)
       env))
 
 (define (ji-hoist-lex stmts i env)
@@ -1836,7 +1830,7 @@
              (if ok res (fail res)))))
         ((= tag "VarDecl")
          (if (= (get s 2) "var") (do (ji-decls-set (get s 3) 1 env #f) ES-UNDEF)
-             (do (ji-init-lex-decls (get s 3) 1 (ji-hoist-lex-inner (list s) 1 env) (get s 2) #f) ES-UNDEF)))
+             (do (ji-init-lex-decls (get s 3) 1 (ji-hoist-lex (list s) 1 env) (get s 2) #f) ES-UNDEF)))
         ((= tag "ClassDecl") (ji-class (get s 2) env))
         ((= tag "FuncDecl")
          (let ((name (get s 2)) (bc (ic-lookup env JI-B33)))
@@ -1871,7 +1865,7 @@
       (let ((name (get layout 1)) (old (get src 2))
             (tail (ji-for-clone-env (get layout 3) (get src 3) outer)))
         (let ((fresh (cell (cell-get old) name #t)))
-          (list name fresh tail)))))
+          (list name fresh tail "let")))))
 
 (define (ji-for-copy-back layout src dst)
   (if layout
@@ -1884,7 +1878,7 @@
 (define (ji-for-decls decls s outer ret vkind)
   (let ((is-let (= vkind "let"))
         (layout (ji-lex-names-decls decls 1 nil (not is-let)))
-        (env (ji-bind-layout layout outer)))
+        (env (ji-bind-layout layout outer #t)))
     (ji-init-lex-decls decls 1 env vkind #f)
     (if is-let
         (ji-for-loop s outer ret layout (ji-for-clone-env layout env nil))
@@ -1932,18 +1926,15 @@
       (if (not (es-nullish? obj))
           (ji-forin-keys (es-to-object obj) out seen))))
 
-(define (ji-tdz-pat pat env immutable)
-  (ji-bind-layout (ji-lex-names-pat pat nil immutable) env))
-
-(define (ji-for-head-env left env)
-  (if (and (= (get left 1) "VarDecl") (not (= (get left 2) "var")))
-      (ji-tdz-pat (get (get (get left 3) 1) 2) env #f)
-      env))
+; Parameters and simple catch identifiers allow var redeclarations.
+; A destructuring catch binds lexical names, just like a loop head.
+(define (ji-tdz-pat pat env lexical)
+  (ji-bind-layout (ji-lex-names-pat pat nil #f) env lexical))
 
 (define (ji-forin left right body env ret)
   (if (and (= (get left 1) "VarDecl") (= (get left 2) "var"))
       (ji-decls-set (get left 3) 1 env #f))
-  (let ((obj (ji-expr right (ji-for-head-env left env)))
+  (let ((obj (ji-expr right (ji-loop-var-env left env)))
         (last (cell ES-UNDEF "%fil" #t)))
     (if (not (es-nullish? obj))
         (let ((keys (es-arr-new))
@@ -1979,7 +1970,7 @@
 (define (ji-forof left right body is-await env ret)
   (let ((is-a (= is-await 1))
         (last (cell ES-UNDEF "%fol" #t)))
-    (let ((rec (ji-iter-open (ji-expr right (ji-for-head-env left env)) is-a))
+    (let ((rec (ji-iter-open (ji-expr right (ji-loop-var-env left env)) is-a))
           (cbox (cell nil "%cb" #t)))
       (let ((benv (ji-loop-env env cbox)))
         (let-values ((ok res)
@@ -2020,7 +2011,7 @@
 ; shadowed names. Only initialization consumes the dynamic iterator value.
 (define (ji-loop-var-env left env)
   (if (and (= (get left 1) "VarDecl") (not (= (get left 2) "var")))
-      (ji-tdz-pat (get (get (get left 3) 1) 2) env (not (= (get left 2) "let")))
+      (ji-hoist-lex (list left) 1 env)
       env))
 
 (define (ji-init-loop-var left val env)
@@ -2143,7 +2134,7 @@
       (let-values ((ok res) (pcall (fn () (ji-stmts body 1 env ret brk cont ES-UNDEF #f))))
         (if (and catch-body (not ok) (not (ji-is-control-unwind? res)))
             (let-values ((cok cres) (pcall (fn ()
-              (let ((cenv (ji-tdz-pat param env #f)))
+              (let ((cenv (ji-tdz-pat param env (= (kind param) "table"))))
                 (if param (ji-init-pat param (es-normalize-err res) cenv #f))
                 (ji-stmts catch-body 1 cenv ret brk cont ES-UNDEF #f)))))
               (ji-try-complete finish cok cres))
@@ -2489,14 +2480,14 @@
             (es-throw-syntax-error (.. "Identifier '" name "' has already been declared")))
         (do (js-tick) (ji-check-eval-param-conflict (get vars 3) penv)))))
 
+; Consult the binding itself so cloned loop cells and nested patterns
+; cannot diverge from a separate list of conflict names.
 (define (ji-check-eval-lex-conflict vars env)
   (if (and vars env)
-      (let ((k (get env 1)))
+      (let ((k (get env 1)) (mode (get env 4)))
         (cond ((or (= k JI-PARAMS) (= k JI-THIS)) nil)
-              ((= k JI-LEX)
-               (do (ji-check-eval-param-conflict vars (cell-get (get env 2)))
-                   (js-tick)
-                   (ji-check-eval-lex-conflict vars (get env 3))))
+              ((and (or (= mode "let") (= mode "const")) (ic-has? vars k))
+               (es-throw-syntax-error (.. "Identifier '" k "' has already been declared")))
               (else (do (js-tick) (ji-check-eval-lex-conflict vars (get env 3))))))))
 
 (define (ji-expr-3 tag e env)
@@ -3457,7 +3448,7 @@
     (if (get s 4)
         (rawset tf "cb"
           (fn (err)
-            (let ((scope (ji-tdz-pat pat env #f)))
+            (let ((scope (ji-tdz-pat pat env (= (kind pat) "table"))))
               (if pat (ji-init-pat pat (es-normalize-err err) scope #f))
               (ji-gen-plan (get s 4) in-loop scope)))))
     (if fin (rawset tf "fb" (ji-gen-plan fin in-loop env)))
@@ -3738,7 +3729,7 @@
                    (ji-gen-step-loop st body is-async))))
           ((and (= tag "ForOf") (= (get (get s 4) 1) "Block"))
            (let ((is-fa (= (get s 5) 1)))
-             (let ((rec (ji-iter-open (ji-expr (get s 3) (ji-for-head-env (get s 2) env)) is-fa))
+             (let ((rec (ji-iter-open (ji-expr (get s 3) (ji-loop-var-env (get s 2) env)) is-fa))
                    (fo (table)))
                (rawset fo "rec" rec) (rawset fo "is-fa" is-fa)
                (let ((left (get s 2)))
