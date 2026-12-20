@@ -13,7 +13,7 @@ use crate::block::{Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{self, FuncId, Linked, Unit};
 use crate::hash::FastMap;
-use lower::{Callee, Lower, defines, signature};
+use lower::{Callee, Lower, Repr, defines, entry as entry_body, entry_signature, signature};
 
 /// The source of `src` read and expanded the way `qx gen` reads a native module (no prim ops):
 /// the store and the top-level forms of the expansion.
@@ -35,37 +35,49 @@ fn make_isa() -> R<OwnedTargetIsa> {
 }
 
 /// The compiled functions of a source: each `define`'s name and its address in the global arena.
+/// For the Value repr the address is the native entry, `(args, nargs) -> status`.
 pub struct Compiled {
     pub addrs: FastMap<String, usize>,
     /// The linked block (kept: the code lives as long as the arena says).
     pub linked: Linked,
 }
 
-/// Compiles every `define` of `src` (integer words, see `lower`) into the global code arena.
+/// Compiles every `define` of `src` over integer words (see `lower`) into the global code arena.
 pub fn compile(src: &[u8]) -> R<Compiled> {
+    build(src, Repr::Word)
+}
+
+/// Compiles every `define` of `src` over the VM's Values, each with its native entry.
+pub fn compile_values(src: &[u8]) -> R<Compiled> {
+    build(src, Repr::Value)
+}
+
+fn build(src: &[u8], repr: Repr) -> R<Compiled> {
     let (store, forms) = expand(src)?;
     let defs = defines(&store, &forms)?;
     let mut unit = Unit::new(make_isa()?, []);
     let mut funcs: FastMap<String, Callee> = FastMap::default();
-    let mut ids: Vec<(FuncId, usize)> = Vec::new();
     for d in &defs {
-        let sig = signature(&unit, d.params.len());
+        let sig = signature(&unit, d.params.len(), repr);
         let id = unit.declare(d.name, &sig);
         funcs.insert(d.name.to_string(), Callee { id, arity: d.params.len() });
-        ids.push((id, d.params.len()));
     }
+    let entries: Vec<FuncId> = match repr {
+        Repr::Word => Vec::new(),
+        Repr::Value => defs.iter().map(|d| unit.declare(&format!("{}$entry", d.name), &entry_signature(&unit))).collect(),
+    };
     let mut fctx = FunctionBuilderContext::new();
     for d in &defs {
         let callee = funcs[d.name];
         let mut ctx = Context::new();
-        ctx.func.signature = signature(&unit, d.params.len());
+        ctx.func.signature = signature(&unit, d.params.len(), repr);
         {
             let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
             let entry = b.create_block();
             b.append_block_params_for_function_params(entry);
             b.switch_to_block(entry);
             let args = b.block_params(entry).to_vec();
-            let mut lw = Lower::new(&mut b, &store, &unit, &funcs);
+            let mut lw = Lower::new(&mut b, &store, &unit, &funcs, repr);
             lw.params(d, &args);
             let v = lw.body(d.body).map_err(|e| format!("{}: {e}", d.name))?;
             lw.finish(v);
@@ -75,9 +87,24 @@ pub fn compile(src: &[u8]) -> R<Compiled> {
         }
         unit.define(callee.id, &mut ctx).map_err(|e| format!("{}: {e}", d.name))?;
     }
+    for (d, &id) in defs.iter().zip(&entries) {
+        let mut ctx = Context::new();
+        ctx.func.signature = entry_signature(&unit);
+        {
+            let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+            entry_body(&mut b, &unit, funcs[d.name]);
+            b.seal_all_blocks();
+            let target = unit.target_config();
+            b.finalize(target);
+        }
+        unit.define(id, &mut ctx).map_err(|e| format!("{}$entry: {e}", d.name))?;
+    }
     let mut arena = code::global();
     let linked = unit.link(&mut arena)?;
-    let addrs = defs.iter().map(|d| (d.name.to_string(), linked.addr(funcs[d.name].id))).collect();
+    let addrs = match repr {
+        Repr::Word => defs.iter().map(|d| (d.name.to_string(), linked.addr(funcs[d.name].id))).collect(),
+        Repr::Value => defs.iter().zip(&entries).map(|(d, &id)| (d.name.to_string(), linked.addr(id))).collect(),
+    };
     drop(arena);
     Ok(Compiled { addrs, linked })
 }
@@ -111,6 +138,62 @@ mod tests {
         assert_eq!(f1(&c, "sum")(100), 4950);
         assert_eq!(f1(&c, "root")(0), 7);
         assert_eq!(f2(&c, "pick")(3, 9), 6);
+    }
+
+    /// The native entry of `name` over `args`: its status, and the value it stored at `args[0]`.
+    fn entry(c: &Compiled, name: &str, args: &mut [u64]) -> i64 {
+        entry_n(c, name, args, args.len())
+    }
+
+    /// As `entry`, with `nargs` given apart from the slots (`args` has room for the value).
+    fn entry_n(c: &Compiled, name: &str, args: &mut [u64], nargs: usize) -> i64 {
+        // SAFETY: the entry of a Value-repr compile takes (args, nargs) and reads `nargs` words of `args`,
+        // which has at least one slot for the value.
+        let f: extern "C" fn(*mut u64, i64) -> i64 = unsafe { std::mem::transmute(c.addrs[name]) };
+        f(args.as_mut_ptr(), nargs as i64)
+    }
+
+    #[test]
+    fn values_lower_tagged_operators_and_fail_outside_the_subset() {
+        use crate::value::Value;
+        let c = compile_values(b"
+(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(define (sum n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s i)) (set! i (+ i 1))) s))
+(define (sq a) (* a a))
+(define (half a) (* a 0.5))
+(define (lt a b) (< a b))
+(define (pick a b) (if (= a b) nil (- a b)))
+(define (ret) (return false))
+").expect("compile");
+        let mut args = [Value::int(20).0];
+        assert_eq!(entry(&c, "fib", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::int(6765));
+        let mut args = [Value::int(100).0];
+        assert_eq!(entry(&c, "sum", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::int(4950));
+        let mut args = [Value::int(1 << 30).0];
+        assert_eq!(entry(&c, "sq", &mut args), 1, "a product past 48 bits fails");
+        let mut args = [Value::int(7).0];
+        assert_eq!(entry(&c, "sq", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::int(49));
+        let mut args = [Value::float(3.0).0];
+        assert_eq!(entry(&c, "half", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::float(1.5));
+        let mut args = [Value::int(1).0];
+        assert_eq!(entry(&c, "half", &mut args), 1, "an int and a float is outside the subset");
+        let mut args = [Value::NIL.0];
+        assert_eq!(entry(&c, "sq", &mut args), 1, "a nil operand fails");
+        let mut args = [Value::int(2).0, Value::int(5).0];
+        assert_eq!(entry(&c, "lt", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::TRUE);
+        let mut args = [Value::int(4).0, Value::int(4).0];
+        assert_eq!(entry(&c, "pick", &mut args), 0);
+        assert_eq!(Value(args[0]), Value::NIL, "the if's nil branch");
+        let mut args = [Value::int(4).0];
+        assert_eq!(entry(&c, "pick", &mut args), 2, "one argument for two parameters");
+        let mut slot = [Value::NIL.0];
+        assert_eq!(entry_n(&c, "ret", &mut slot, 0), 0);
+        assert_eq!(Value(slot[0]), Value::FALSE);
     }
 }
 

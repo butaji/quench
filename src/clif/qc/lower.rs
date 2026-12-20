@@ -1,17 +1,21 @@
-//! The expanded QuenchCode forms of a `define` lowered to one Cranelift function. The first cut
-//! takes the integer subset: every word is an `i64` (no tags, no Value), `nil` is 0, a comparison
-//! is a 0 or 1. Forms: integer literals, variables (parameters, `let`, `set!`), `let`, `do`, `if`,
-//! `while`, `return`, the operators `+ - * < <= > >= =` (binary), and calls of the unit's own
-//! `define`s (direct calls, by their `FuncId`).
+//! The expanded QuenchCode forms of a `define` lowered to one Cranelift function. Two representations
+//! of a word. `Repr::Word` is the integer subset: every word is an `i64`, `nil` is 0, a comparison is
+//! a 0 or 1, and the function returns the value. `Repr::Value` is the VM's `Value`: NaN-boxed words
+//! (`crate::value`), the integer and float operators check their operands' tags, `nil`, `true` and
+//! `false` are the VM's constants, and the function returns a status with its value (0, or 1 when an
+//! operation is outside the subset: a non-number operand, an integer past 48 bits). Forms: literals,
+//! variables (parameters, `let`, `set!`), `let`, `do`, `if`, `while`, `return`, the operators
+//! `+ - * < <= > >= =` (binary), and calls of the unit's own `define`s (direct calls, by their `FuncId`).
 
-use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, Value, types};
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, MemFlagsData, Signature, Value, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::hash::FastMap;
+use crate::value as vl;
 
 /// A `define` of the unit: its function and its arity.
 #[derive(Clone, Copy)]
@@ -20,16 +24,26 @@ pub struct Callee {
     pub arity: usize,
 }
 
+/// What a word is: a bare integer, or a tagged `Value` (and the function returns a status with it).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Repr {
+    Word,
+    Value,
+}
+
 /// The state of one function being lowered.
 pub struct Lower<'a, 'b, 'f> {
     pub b: &'a mut FunctionBuilder<'b>,
     pub store: &'f Blocks,
     pub unit: &'f Unit,
     pub funcs: &'f FastMap<String, Callee>,
+    pub repr: Repr,
     /// The variables in scope, innermost last.
     scope: Vec<(String, Variable)>,
     /// Whether the current block takes instructions (false after a `return`, a jump or a branch).
     open: bool,
+    /// The block that returns status 1 (Value repr): the target of every failed operation.
+    fail: Option<Block>,
 }
 
 /// The parameters of a `define`: its name, its parameter names and its body forms.
@@ -61,13 +75,14 @@ fn text(store: &Blocks, r: Ref) -> String {
     s
 }
 
-/// The binary operators: the comparisons yield a condition, the arithmetic a word.
+/// The binary operators: the comparisons yield a condition (both its integer and its float form),
+/// the arithmetic a word.
 #[derive(Clone, Copy)]
 enum Op {
     Add,
     Sub,
     Mul,
-    Cmp(IntCC),
+    Cmp(IntCC, FloatCC),
 }
 
 fn op(name: &str) -> Option<Op> {
@@ -75,18 +90,25 @@ fn op(name: &str) -> Option<Op> {
         "+" => Op::Add,
         "-" => Op::Sub,
         "*" => Op::Mul,
-        "<" => Op::Cmp(IntCC::SignedLessThan),
-        "<=" => Op::Cmp(IntCC::SignedLessThanOrEqual),
-        ">" => Op::Cmp(IntCC::SignedGreaterThan),
-        ">=" => Op::Cmp(IntCC::SignedGreaterThanOrEqual),
-        "=" => Op::Cmp(IntCC::Equal),
+        "<" => Op::Cmp(IntCC::SignedLessThan, FloatCC::LessThan),
+        "<=" => Op::Cmp(IntCC::SignedLessThanOrEqual, FloatCC::LessThanOrEqual),
+        ">" => Op::Cmp(IntCC::SignedGreaterThan, FloatCC::GreaterThan),
+        ">=" => Op::Cmp(IntCC::SignedGreaterThanOrEqual, FloatCC::GreaterThanOrEqual),
+        "=" => Op::Cmp(IntCC::Equal, FloatCC::Equal),
         _ => return None,
     })
 }
 
+/// The words a float is below: every tag at or above `TAG_MIN` is not a float.
+const FLOAT_LIMIT: i64 = (vl::TAG_MIN << vl::PAYLOAD_BITS) as i64;
+/// The top 16 bits of an integer word (`TAG_INT`), as a mask over the tag.
+const INT_TAG: i64 = (vl::TAG_INT << vl::PAYLOAD_BITS) as i64;
+/// A payload's shift: the payload sign-extends from `PAYLOAD_BITS`.
+const SIGN_SHIFT: i64 = (64 - vl::PAYLOAD_BITS) as i64;
+
 impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
-    pub fn new(b: &'a mut FunctionBuilder<'b>, store: &'f Blocks, unit: &'f Unit, funcs: &'f FastMap<String, Callee>) -> Self {
-        Lower { b, store, unit, funcs, scope: Vec::new(), open: true }
+    pub fn new(b: &'a mut FunctionBuilder<'b>, store: &'f Blocks, unit: &'f Unit, funcs: &'f FastMap<String, Callee>, repr: Repr) -> Self {
+        Lower { b, store, unit, funcs, repr, scope: Vec::new(), open: true, fail: None }
     }
 
     /// Binds the parameters of `d` to the entry's values.
@@ -98,29 +120,65 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         }
     }
 
-    /// A body: its forms in order, the last one's value (0 for none).
+    /// A body: its forms in order, the last one's value (`nil` for none).
     pub fn body(&mut self, forms: &[Ref]) -> R<Value> {
         let mut last = None;
         for &f in forms {
             last = Some(self.expr(f)?);
         }
-        Ok(match last {
-            Some(v) => v,
-            None => self.zero(),
-        })
-    }
-
-    /// The function's end: returns the body's value if the body falls through.
-    pub fn finish(&mut self, value: Value) {
-        if self.open {
-            self.b.ins().return_(&[value]);
-            self.open = false;
+        match last {
+            Some(v) => Ok(v),
+            None => Ok(self.nil()),
         }
     }
 
-    fn zero(&mut self) -> Value {
+    /// The function's end: returns the body's value if the body falls through, then the fail block.
+    pub fn finish(&mut self, value: Value) {
+        if self.open {
+            self.ret(value);
+        }
+        if let Some(f) = self.fail {
+            self.b.switch_to_block(f);
+            let st = self.b.ins().iconst(types::I64, 1);
+            let nil = self.b.ins().iconst(types::I64, vl::NIL_BITS as i64);
+            self.b.ins().return_(&[st, nil]);
+        }
+    }
+
+    /// Returns `v` from the function: its word, or a status 0 with it.
+    fn ret(&mut self, v: Value) {
+        match self.repr {
+            Repr::Word => {
+                self.b.ins().return_(&[v]);
+            }
+            Repr::Value => {
+                let ok = self.b.ins().iconst(types::I64, 0);
+                self.b.ins().return_(&[ok, v]);
+            }
+        };
+        self.open = false;
+    }
+
+    /// The block a failed operation leaves to.
+    fn fail_block(&mut self) -> Block {
+        match self.fail {
+            Some(f) => f,
+            None => {
+                let f = self.b.create_block();
+                self.fail = Some(f);
+                f
+            }
+        }
+    }
+
+    /// The value `nil`: 0 as a word, the VM's nil as a Value.
+    fn nil(&mut self) -> Value {
         self.ensure_open();
-        self.b.ins().iconst(types::I64, 0)
+        let bits = match self.repr {
+            Repr::Word => 0,
+            Repr::Value => vl::NIL_BITS as i64,
+        };
+        self.b.ins().iconst(types::I64, bits)
     }
 
     /// A block the next instruction goes into: the current one, or a fresh unreachable one after a
@@ -145,17 +203,43 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         self.open = false;
     }
 
+    /// Continues after a call's status: 0 goes on, anything else leaves to the fail block.
+    fn check(&mut self, status: Value) {
+        let (bad, ok) = (self.fail_block(), self.b.create_block());
+        self.b.ins().brif(status, bad, &[], ok, &[]);
+        self.b.switch_to_block(ok);
+        self.open = true;
+    }
+
+    /// An integer literal as a word of this repr.
+    fn int_word(&mut self, i: i64) -> R<Value> {
+        let bits = match self.repr {
+            Repr::Word => i,
+            Repr::Value if vl::Value::int_fits(i) => vl::Value::int(i).0 as i64,
+            Repr::Value => return Err(format!("qc clif: the integer {i} is past 48 bits, not in the value subset")),
+        };
+        Ok(self.b.ins().iconst(types::I64, bits))
+    }
+
     /// An expression as a word.
     pub fn expr(&mut self, e: Ref) -> R<Value> {
         self.ensure_open();
         let store = self.store;
         match store.atom(e) {
-            Atom::Int(i) => Ok(self.b.ins().iconst(types::I64, i)),
-            Atom::Nil => Ok(self.zero()),
+            Atom::Int(i) => self.int_word(i),
+            Atom::Nil => Ok(self.nil()),
+            Atom::Bool(b) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::bool(b).0 as i64)),
+            Atom::Float(f) if self.repr == Repr::Value => Ok(self.b.ins().iconst(types::I64, vl::Value::float(f).0 as i64)),
             Atom::Sym(_) => {
                 let name = store.sym(e).ok_or("qc clif: a symbol")?;
-                let var = self.lookup(name)?;
-                Ok(self.b.use_var(var))
+                match (self.lookup(name), name) {
+                    (Ok(var), _) => Ok(self.b.use_var(var)),
+                    (Err(_), "nil") => Ok(self.nil()),
+                    (Err(_), "true" | "false") if self.repr == Repr::Value => {
+                        Ok(self.b.ins().iconst(types::I64, vl::Value::bool(name == "true").0 as i64))
+                    }
+                    (Err(e), _) => Err(e),
+                }
             }
             Atom::Node(_) => self.form(e),
             other => Err(format!("qc clif: no lowering for the atom {other:?}")),
@@ -178,27 +262,22 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
                 let v = self.expr(*value)?;
                 let var = self.lookup(store.sym(*name).ok_or("qc clif: set! wants a name")?)?;
                 self.b.def_var(var, v);
-                Ok(self.zero())
+                Ok(self.nil())
             }
             ("if", [c, then, rest @ ..]) => self.if_form(*c, *then, rest.first().copied()),
             ("while", [c, body @ ..]) => self.while_form(*c, body),
             ("return", [v]) => {
                 let v = self.expr(*v)?;
-                self.b.ins().return_(&[v]);
-                self.open = false;
-                Ok(self.zero())
+                self.ret(v);
+                Ok(self.nil())
             }
             (name, [l, r]) if op(name).is_some() => {
                 let (l, r) = (self.expr(*l)?, self.expr(*r)?);
-                Ok(match op(name).ok_or("qc clif: an operator")? {
-                    Op::Add => self.b.ins().iadd(l, r),
-                    Op::Sub => self.b.ins().isub(l, r),
-                    Op::Mul => self.b.ins().imul(l, r),
-                    Op::Cmp(cc) => {
-                        let c = self.b.ins().icmp(cc, l, r);
-                        self.b.ins().uextend(types::I64, c)
-                    }
-                })
+                let o = op(name).ok_or("qc clif: an operator")?;
+                match self.repr {
+                    Repr::Word => Ok(self.word_op(o, l, r)),
+                    Repr::Value => Ok(self.value_op(o, l, r)),
+                }
             }
             (name, args) => {
                 let callee = *self.funcs.get(name).ok_or_else(|| format!("qc clif: no lowering for ({name} ...)"))?;
@@ -208,9 +287,117 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
                 let vals = args.iter().map(|&a| self.expr(a)).collect::<R<Vec<_>>>()?;
                 let fref = self.unit.func_ref(callee.id, self.b.func);
                 let call = self.b.ins().call(fref, &vals);
-                Ok(self.b.inst_results(call)[0])
+                let res = self.b.inst_results(call).to_vec();
+                match self.repr {
+                    Repr::Word => Ok(res[0]),
+                    Repr::Value => {
+                        self.check(res[0]);
+                        Ok(res[1])
+                    }
+                }
             }
         }
+    }
+
+    /// A word operator: plain machine arithmetic on the words.
+    fn word_op(&mut self, o: Op, l: Value, r: Value) -> Value {
+        match o {
+            Op::Add => self.b.ins().iadd(l, r),
+            Op::Sub => self.b.ins().isub(l, r),
+            Op::Mul => self.b.ins().imul(l, r),
+            Op::Cmp(cc, _) => {
+                let c = self.b.ins().icmp(cc, l, r);
+                self.b.ins().uextend(types::I64, c)
+            }
+        }
+    }
+
+    /// The payload of an integer word, sign-extended from the payload's bits.
+    fn unbox(&mut self, w: Value) -> Value {
+        let s = self.b.ins().ishl_imm_s(w, SIGN_SHIFT);
+        self.b.ins().sshr_imm_s(s, SIGN_SHIFT)
+    }
+
+    /// A binary operator on two Values. Two integers: the operator on their payloads; an arithmetic
+    /// result must fit 48 bits, or the operation fails. Two floats: the float operator. Anything else
+    /// (a mixed pair, a non-number) fails. The result is a Value word, merged through a variable.
+    fn value_op(&mut self, o: Op, l: Value, r: Value) -> Value {
+        let out = self.b.declare_var(types::I64);
+        let (int_bb, not_int, float_bb, done) = (self.b.create_block(), self.b.create_block(), self.b.create_block(), self.b.create_block());
+        let both = self.b.ins().band(l, r);
+        let tags = self.b.ins().band_imm_s(both, !vl::PAYLOAD_MASK as i64);
+        let both_int = self.b.ins().icmp_imm_s(IntCC::Equal, tags, INT_TAG);
+        self.b.ins().brif(both_int, int_bb, &[], not_int, &[]);
+
+        // Integers.
+        self.b.switch_to_block(int_bb);
+        let (a, c) = (self.unbox(l), self.unbox(r));
+        match o {
+            Op::Cmp(cc, _) => {
+                let cond = self.b.ins().icmp(cc, a, c);
+                let (t, f) = (self.b.ins().iconst(types::I64, vl::TRUE_BITS as i64), self.b.ins().iconst(types::I64, vl::FALSE_BITS as i64));
+                let v = self.b.ins().select(cond, t, f);
+                self.b.def_var(out, v);
+                self.b.ins().jump(done, &[]);
+            }
+            Op::Add | Op::Sub | Op::Mul => {
+                let (res, overflow) = match o {
+                    Op::Add => (self.b.ins().iadd(a, c), None),
+                    Op::Sub => (self.b.ins().isub(a, c), None),
+                    _ => {
+                        let (res, of) = self.b.ins().smul_overflow(a, c);
+                        (res, Some(of))
+                    }
+                };
+                // Integers held unboxed: -2^47 <= res < 2^47, i.e. res + 2^47 unsigned below 2^48.
+                let shifted = self.b.ins().iadd_imm_s(res, 1 << (vl::PAYLOAD_BITS - 1));
+                let mut ok = self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, shifted, 1 << vl::PAYLOAD_BITS);
+                if let Some(of) = overflow {
+                    let no_of = self.b.ins().icmp_imm_s(IntCC::Equal, of, 0);
+                    ok = self.b.ins().band(ok, no_of);
+                }
+                let (boxed_bb, fail) = (self.b.create_block(), self.fail_block());
+                self.b.ins().brif(ok, boxed_bb, &[], fail, &[]);
+                self.b.switch_to_block(boxed_bb);
+                let v = self.b.ins().bor_imm_s(res, INT_TAG);
+                self.b.def_var(out, v);
+                self.b.ins().jump(done, &[]);
+            }
+        }
+
+        // Not two integers: two floats, or a failure.
+        self.b.switch_to_block(not_int);
+        let lt = self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, l, FLOAT_LIMIT);
+        let rt = self.b.ins().icmp_imm_s(IntCC::UnsignedLessThan, r, FLOAT_LIMIT);
+        let both_float = self.b.ins().band(lt, rt);
+        let fail = self.fail_block();
+        self.b.ins().brif(both_float, float_bb, &[], fail, &[]);
+
+        self.b.switch_to_block(float_bb);
+        let flags = MemFlagsData::trusted();
+        let fa = self.b.ins().bitcast(types::F64, flags, l);
+        let fc = self.b.ins().bitcast(types::F64, flags, r);
+        let v = match o {
+            Op::Cmp(_, fcc) => {
+                let cond = self.b.ins().fcmp(fcc, fa, fc);
+                let (t, f) = (self.b.ins().iconst(types::I64, vl::TRUE_BITS as i64), self.b.ins().iconst(types::I64, vl::FALSE_BITS as i64));
+                self.b.ins().select(cond, t, f)
+            }
+            Op::Add | Op::Sub | Op::Mul => {
+                let res = match o {
+                    Op::Add => self.b.ins().fadd(fa, fc),
+                    Op::Sub => self.b.ins().fsub(fa, fc),
+                    _ => self.b.ins().fmul(fa, fc),
+                };
+                self.b.ins().bitcast(types::I64, flags, res)
+            }
+        };
+        self.b.def_var(out, v);
+        self.b.ins().jump(done, &[]);
+
+        self.b.switch_to_block(done);
+        self.open = true;
+        self.b.use_var(out)
     }
 
     fn let_form(&mut self, bindings: &Ref, body: &[Ref]) -> R<Value> {
@@ -238,8 +425,7 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
 
     /// `(if c then else?)` as a value: the branches meet in a merge block with a variable.
     fn if_form(&mut self, c: Ref, then: Ref, other: Option<Ref>) -> R<Value> {
-        let cond = self.expr(c)?;
-        let cond = self.b.ins().icmp_imm_u(IntCC::NotEqual, cond, 0);
+        let cond = self.test(c)?;
         let (t, f, merge) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         let out = self.b.declare_var(types::I64);
         self.branch(cond, t, f);
@@ -252,7 +438,7 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         self.open = true;
         let fv = match other {
             Some(e) => self.expr(e)?,
-            None => self.zero(),
+            None => self.nil(),
         };
         self.b.def_var(out, fv);
         self.jump(merge);
@@ -262,7 +448,7 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
     }
 
     /// `(while c body...)`, rotated: the test runs before the loop and again at the foot of the
-    /// body, so each iteration takes one branch back; its value is 0.
+    /// body, so each iteration takes one branch back; its value is nil.
     fn while_form(&mut self, c: Ref, body: &[Ref]) -> R<Value> {
         let (run, exit) = (self.b.create_block(), self.b.create_block());
         let cond = self.test(c)?;
@@ -276,20 +462,77 @@ impl<'a, 'b, 'f> Lower<'a, 'b, 'f> {
         }
         self.b.switch_to_block(exit);
         self.open = true;
-        Ok(self.zero())
+        Ok(self.nil())
     }
 
-    /// A condition as a flag: nonzero is true.
+    /// A condition as a flag. A word is true unless it is 0; a Value is true unless it is `nil` or
+    /// `false`.
     fn test(&mut self, c: Ref) -> R<Value> {
         let v = self.expr(c)?;
-        Ok(self.b.ins().icmp_imm_u(IntCC::NotEqual, v, 0))
+        Ok(match self.repr {
+            Repr::Word => self.b.ins().icmp_imm_s(IntCC::NotEqual, v, 0),
+            Repr::Value => {
+                let not_false = self.b.ins().icmp_imm_s(IntCC::NotEqual, v, vl::FALSE_BITS as i64);
+                let not_nil = self.b.ins().icmp_imm_s(IntCC::NotEqual, v, vl::NIL_BITS as i64);
+                self.b.ins().band(not_false, not_nil)
+            }
+        })
     }
 }
 
-/// The signature of a function of `arity` words: each word in, one word out.
-pub fn signature(unit: &Unit, arity: usize) -> cranelift_codegen::ir::Signature {
+/// The signature of a function of `arity` words: each word in; out, one word (`Repr::Word`), or a
+/// status and a Value (`Repr::Value`).
+pub fn signature(unit: &Unit, arity: usize, repr: Repr) -> Signature {
     let mut sig = unit.make_signature();
     sig.params = vec![AbiParam::new(types::I64); arity];
+    sig.returns = match repr {
+        Repr::Word => vec![AbiParam::new(types::I64)],
+        Repr::Value => vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+    };
+    sig
+}
+
+/// The native entry's signature: `(args, nargs) -> status`.
+pub fn entry_signature(unit: &Unit) -> Signature {
+    let mut sig = unit.make_signature();
+    sig.params = vec![AbiParam::new(types::I64); 2];
     sig.returns = vec![AbiParam::new(types::I64)];
     sig
+}
+
+/// The native entry of a Value-repr `define`, `(args, nargs) -> status`: `args` points at the
+/// arguments' words and has room for one word, which holds the value on status 0. Status 2 is a
+/// wrong argument count; otherwise the body's status (1 when an operation fails) is returned and
+/// `args` is left as the arguments.
+pub fn entry(b: &mut FunctionBuilder, unit: &Unit, callee: Callee) {
+    let start = b.create_block();
+    b.append_block_params_for_function_params(start);
+    b.switch_to_block(start);
+    let params = b.block_params(start).to_vec();
+    let (ptr, n) = (params[0], params[1]);
+    let (body, wrong, fail, store) = (b.create_block(), b.create_block(), b.create_block(), b.create_block());
+    let right = b.ins().icmp_imm_s(IntCC::Equal, n, callee.arity as i64);
+    b.ins().brif(right, body, &[], wrong, &[]);
+
+    b.switch_to_block(wrong);
+    let st = b.ins().iconst(types::I64, 2);
+    b.ins().return_(&[st]);
+
+    b.switch_to_block(body);
+    let mut words = Vec::with_capacity(callee.arity);
+    for i in 0..callee.arity {
+        words.push(b.ins().load(types::I64, MemFlagsData::trusted(), ptr, (i * 8) as i32));
+    }
+    let fref = unit.func_ref(callee.id, b.func);
+    let call = b.ins().call(fref, &words);
+    let res = b.inst_results(call).to_vec();
+    b.ins().brif(res[0], fail, &[], store, &[]);
+
+    b.switch_to_block(fail);
+    b.ins().return_(&[res[0]]);
+
+    b.switch_to_block(store);
+    b.ins().store(MemFlagsData::trusted(), res[1], ptr, 0);
+    let ok = b.ins().iconst(types::I64, 0);
+    b.ins().return_(&[ok]);
 }
