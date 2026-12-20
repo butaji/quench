@@ -16,12 +16,12 @@
     ("js-uses-ident?" 1) ("js-uses-ident-list?" 1)
     "ji-arrow" "ji-class" "ji-class-members" "ji-init-inst-privs" "ji-init-inst-fields" "ji-init-static-fields"
     "ji-obj" "ji-obj-props" "ji-arr" "ji-arr-elems" "ji-seq" "ji-tmpl"
-    "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" "ji-init-params-amap" "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
+    "ji-try" ("ji-call-params" 1) "ji-params-env" "ji-init-params" ("ji-simple-params" 1) ("ji-simple-layout" 1) "ji-init-pat" "ji-init-obj-pat" "ji-init-arr-iter" "ji-loop-var-env" "ji-init-loop-var" "ji-tdz-pat" "ji-for-head-env"
     "ji-assign-target" "ji-unary"
     "ic-ev" "ic-body" "ic-mut?"
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-ref" 1) ("ji-evars-object" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-scope" 1) ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-stmt" 1) ("ji-gen-forof-stmt" 1) "ji-init-block-fns" "ji-gen-can-step?" "ji-gen-can-step-try?" "ji-gen-is-yield-stmt?" "ji-gen-yield-info" "ji-gen-attach-step" "ji-gen-attach-eager" "ji-make-gen-fn" "ji-gen-step-replay" "ji-gen-step-replay-stmt" "ji-gen-step-del"
-    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" "ji-param-layout"
+    "ji-has-module?" "ji-has-use-strict?" "ji-hoist-lex-inner" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" "ji-hoist-decls-direct" ("ji-hoist-init-fn" 1) "ji-loop-env" "ji-push-cont-labels" ("ji-param-layout" 1)
     ("ji-bind-layout" 1) "ji-enter-lex" ("ji-switch-stmts" 1) "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-sync-args-map" "ji-param-eval-env" "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
@@ -96,7 +96,8 @@
   ("ji-call-params" S D S S S D)
   ("ji-params-env" S S S)
   ("ji-init-params" S S D S)
-  ("ji-init-params-amap" S S D S D D D)
+  ("ji-simple-params" S D S D D)
+  ("ji-simple-layout" S S S)
   ("ji-assign-target" S D S)
   ("ji-exclude-key" S D D)
   ("ji-unary" S S S)
@@ -2620,21 +2621,17 @@
           ((= op "??") (if (es-nullish? lv) (ji-expr r env) lv))
           (else (es-throw-syntax-error (.. "unknown logical op " op))))))
 
-(define (ji-sync-args-map env name c nv)
-  (let ((amc (ic-lookup env JI-ARGS-MAP)))
-    (if amc
-        (let ((m (rawget (cell-get amc) name)))
-          (if (and (not (= m nil)) (= (rawget m "c") c))
-              (let ((o (rawget m "o"))
-                    (k (rawget m "k")))
-                (if (not (= (rawget o k) nil))
-                    (let ((d (rawget (es-ensure-descs o) k)))
-                      (if (and (not (= d nil))
-                               (= (rawget d "get") nil)
-                               (= (rawget d "set") nil)
-                               (not (= (rawget d "writable") #f)))
-                          (do (rawset o k nv)
-                              (rawset d "value" nv)))))))))))
+; Simple parameter nodes retain their original arguments object and index.
+; Deletion or redefinition severs the reverse link, even if a later write
+; recreates a property with the same key.
+(define (ji-sync-args-map ref nv)
+  (let ((o (get ref 4)))
+    (if o
+        (let ((k (get ref 5)) (rev (rawget o JI-ARGS-MAP)))
+          (if (and rev (= (rawget rev k) (get ref 2)))
+              (let ((d (rawget (es-ensure-descs o) k)))
+                (if (and d (not (= (rawget d "writable") #f)))
+                    (do (rawset o k nv) (rawset d "value" nv)))))))))
 
 (define (ji-read-ref ref name env)
   (cond ((not ref)
@@ -2653,17 +2650,18 @@
          (if (ic-has? env JI-STRICT) (es-throw-ref-error (.. name " is not defined")) ES-UNDEF))
         (else (es-obj-get (get ref 2) name))))
 
-(define (ji-assign-cell c name nv env)
-  (if (= (cell-get c) JI-TDZ)
-      (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
-      (let ((cc (ic-lookup env (.. "%js-const:" name))))
-        (if (and cc (= c cc))
-            (es-throw-type-error "Assignment to constant variable.")
-            (let ((ro (ic-lookup env (.. "%js-ro:" name))))
-              (if (and ro (= c ro))
-                  (if (ic-has? env JI-STRICT)
-                      (es-throw-type-error "Assignment to constant variable."))
-                  (do (cell-set! c nv) (ji-sync-args-map env name c nv))))))))
+(define (ji-assign-cell ref name nv env)
+  (let ((c (get ref 2)))
+    (if (= (cell-get c) JI-TDZ)
+        (es-throw-ref-error (.. "Cannot access '" name "' before initialization"))
+        (let ((cc (ic-lookup env (.. "%js-const:" name))))
+          (if (and cc (= c cc))
+              (es-throw-type-error "Assignment to constant variable.")
+              (let ((ro (ic-lookup env (.. "%js-ro:" name))))
+                (if (and ro (= c ro))
+                    (if (ic-has? env JI-STRICT)
+                        (es-throw-type-error "Assignment to constant variable."))
+                    (do (cell-set! c nv) (ji-sync-args-map ref nv)))))))))
 
 (define (ji-assign-name name nv env)
   (ji-put-ref (ji-resolve-ref env name) name nv env))
@@ -2736,7 +2734,7 @@
                  (if (not (es-global-lex-assign name rv))
                      (es-obj-set-with (es-global) name rv #t)))
              (ji-set-global name rv)))
-        ((= (get ref 1) name) (ji-assign-cell (get ref 2) name rv env))
+        ((= (get ref 1) name) (ji-assign-cell ref name rv env))
         (else
          (let ((obj (get ref 2)) (strict (ic-has? env JI-STRICT)))
            (if (and (= (get ref 1) JI-WITH) (not (ji-has-prop obj name)) strict)
@@ -3181,11 +3179,11 @@
             np)))))
 
 ; Names for Annex B and direct eval, and whether parameters are non-simple.
-; Capture this immutable layout at function creation. Only ji-params-env
-; allocates argument cells, once for each invocation.
+; Capture names and simple parameter indices at function creation. Each
+; invocation gets fresh cells, including when a closure retains a binding.
 (define (ji-param-layout params i names complex)
   (if (> i (len params))
-      (list names complex)
+      (list names complex (if complex nil (ji-simple-layout names (- (len params) 1) (list))))
       (let ((p (get params i)))
         (let ((pattern (= (kind p) "table")))
           (let ((pat (if (and pattern (= (get p 1) "Rest")) (get p 2) p)))
@@ -3247,26 +3245,37 @@
                (let ((ipc (cell #t JI-IN-PARAM #t)))
                  (ji-params-env params (+ i 1) (ji-tdz-pat p (list JI-IN-PARAM ipc env) #f))))))))
 
-(define (ji-init-params-amap params i args env aobj amap rev)
+(define (ji-init-params params i args env)
   (if (<= i (len params))
       (let ((p (get params i)) (idx (- i 1)))
         (cond ((= (kind p) "string")
-               (let ((pc (ji-lookup-local env p)))
-                 (if pc
-                     (do (cell-set! pc (es-arg args idx))
-                         (if (and aobj (< idx (es-arg-len args)))
-                             (let ((sk (es-to-str idx)) (m (table)))
-                               (rawset m "o" aobj) (rawset m "k" sk) (rawset m "c" pc)
-                               (rawset amap p m) (rawset rev sk pc))))))
-               (ji-init-params-amap params (+ i 1) args env aobj amap rev))
+               (ji-set-if! (ji-lookup-local env p) (es-arg args idx))
+               (ji-init-params params (+ i 1) args env))
               ((and (= (kind p) "table") (= (get p 1) "Rest"))
                (ji-init-pat (get p 2) (es-arr-slice-from args idx (es-arr-len args)) env))
               (else
                (ji-init-pat p (es-arg args idx) env)
-               (ji-init-params-amap params (+ i 1) args env aobj amap rev))))))
+               (ji-init-params params (+ i 1) args env))))))
 
-(define (ji-init-params params i args env)
-  (ji-init-params-amap params i args env nil nil nil))
+; Layout names are in reverse source order. Keep only the last index
+; for each formal, even if the caller supplies fewer actual arguments.
+(define (ji-simple-layout names i seen)
+  (if (not names) nil
+      (let ((p (get names 1)) (rest (get names 3)))
+        (if (get seen p)
+            (ji-simple-layout rest (- i 1) seen)
+            (list p i (ji-simple-layout rest (- i 1) (assoc seen p #t)))))))
+
+(define (ji-simple-params slots args env owner rev)
+  (if (not slots) env
+      (let ((p (get slots 1)) (i (get slots 2)))
+        (let ((pc (cell (es-arg args i) p #t)) (mapped (and rev (< i (es-arg-len args)))))
+          (let ((next (if mapped
+                          (let ((key (es-to-str i)))
+                            (rawset rev key pc)
+                            (list p pc env owner key))
+                          (list p pc env))))
+            (ji-simple-params (get slots 3) args next owner rev))))))
 
 (define (ji-with-global saved-g thunk)
   (let ((cur-g (if ES-R (rawget ES-R "global") nil)))
@@ -3277,18 +3286,16 @@
               (rawset ES-R "global" cur-g)
               (if ok res (fail res)))))))
 
-; Only sloppy functions with simple parameters map the arguments object.
-; Keep parameter initialization and the body outside the runtime choice.
+; Complex parameters require a TDZ and ordered evaluation. Simple
+; parameters can bind their values directly from the captured layout.
 (define (ji-call-params params args layout is-strict base aobj)
-  (let ((mapped (and (not (get layout 2)) (not is-strict)))
-        (amap (if mapped (table) nil)) (rev (if mapped (table) nil))
-        (scope (if mapped
-                   (let ((amc (cell amap JI-ARGS-MAP #t)))
-                     (rawset aobj JI-ARGS-MAP rev) (list JI-ARGS-MAP amc base))
-                   base))
-        (env (ji-params-env params 1 scope)))
-    (ji-init-params-amap params 1 args env (if mapped aobj nil) amap rev)
-    env))
+  (if (get layout 2)
+      (let ((env (ji-params-env params 1 base)))
+        (ji-init-params params 1 args env)
+        env)
+      (let ((owner (if is-strict nil aobj)) (rev (if owner (table) nil)))
+        (if owner (rawset owner JI-ARGS-MAP rev))
+        (ji-simple-params (get layout 3) args base owner rev))))
 
 (define (ji-fn name params body env)
   (let ((layout (ji-param-layout params 1 nil #f))
@@ -3889,8 +3896,7 @@
                          (nc (cell (rawget JI-NT-STACK "v") JI-NEW-TARGET #t)))
                      (let ((base-env (ji-arguments-env layout ac (list JI-NEW-TARGET nc (list JI-GEN gc (list JI-THIS tc fenv))))))
                        (let ((benv (ji-param-eval-env is-strict layout (if is-async (list JI-ASYNC-GEN agc base-env) base-env))))
-                         (let ((body-env (ji-params-env params 1 benv)))
-                           (ji-init-params params 1 args body-env)
+                         (let ((body-env (ji-call-params params args layout is-strict benv (cell-get ac))))
                            (let ((fp (es-obj-get (rawget self-box "f") "prototype")))
                              (es-set-proto gen (if (es-object-or-fn? fp) fp base-proto)))
                            (if stepped
