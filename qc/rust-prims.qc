@@ -418,22 +418,22 @@
           (let ((st (rp-fn-params m (get body 2) params sparams 1 ty (table) "" "" nil n)))
             (let ((decl (get st 1)) (lets (get st 2)) (recv (get st 4)) (fn-n (get st 5)))
               (let ((coded (ro-opt? sret)))
-                (let ((decl2 (if coded (ro-cs (list decl (if (= decl "") "" ",") "out: *mut crate::vm::wire::Out<" (ro-slot-payload (get prim "kind") sret) ">")) decl)))
+                (let ((decl2 decl))
                   (let ((decl3 (ro-cs (list (if (ro-nil? recv) "" (ro-cs (list recv ","))) decl2))))
                     (let ((r (rp-lower m (get st 3) (get body 2) (rp-body-ty sret) fn-n)))
                       (let ((out (rp-fn-out (get prim "kind") sret (get r 1))))
                         (let ((text (ro-cs (list "#[inline(always)] pub(crate) fn " (get segs (len segs)) "(" decl3 ")"
-                                                 (cond (coded " -> u64") ((= sret "unit") "") (else (.. " -> " (ro-rust-ty sret)))) " { " lets (rp-unparen out) " }"))))
+                                                 (cond (coded " -> crate::vm::abi::Coded") ((= sret "unit") "") (else (.. " -> " (ro-rust-ty sret)))) " { " lets (rp-unparen out) " }"))))
                           (list (rp-wrap ty text) (get r 3)))))))))))))))
 
-; A printed function's result: a coded result (an Option) is put to the out parameter, the others are
-; the word of the result's type.
+; A printed function's result: a coded result (an Option or a Result) is its `Coded`; the others are
+; the word of the result's type. A frame's base is the running frame's, so a `next` is its pc alone.
 (define (rp-fn-out kind sret code)
   (cond ((= sret "opt-next")
-           (ro-cs (list "crate::vm::wire::Wire::put(" (rp-p code) ".map(|(a,b)|(" (rp-from-word "code" "a") "," (rp-from-word "slot" "b") ")), out)")))
-          ((and (ro-opt? sret) (= (ro-strip sret) "value")) (ro-cs (list "crate::vm::wire::Wire::put(" (rp-p code) ".map(crate::value::Value), out)")))
+           (ro-cs (list "crate::vm::abi::Wire::coded(" (rp-p code) ".map(|(a, _)| " (rp-from-word "code" "a") "))")))
+          ((and (ro-opt? sret) (= (ro-strip sret) "value")) (ro-cs (list "crate::vm::abi::Wire::coded(" (rp-p code) ".map(crate::value::Value))")))
           ((ro-opt? sret)
-           (ro-cs (list "crate::vm::wire::Wire::put(" (rp-p code) ".map(|w| " (rp-from-word (ro-strip sret) "w") "), out)")))
+           (ro-cs (list "crate::vm::abi::Wire::coded(" (rp-p code) ".map(|w| " (rp-from-word (ro-strip sret) "w") "))")))
           ((or (= sret "bool") (= sret "unit")) code)
           (else (rp-from-word sret code))))
 

@@ -1,7 +1,7 @@
 //! Metatables and indexing: raw access with key normalization, `__index`/`__newindex` chains,
 //! metamethod calls, and the inline-cache fills of the cached ops (`site.rs`).
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::proto::slot;
 use super::depend::Dep;
 use super::code::{generic, specialize};

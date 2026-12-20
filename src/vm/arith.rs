@@ -1,7 +1,7 @@
 //! Lua 5.4 number semantics: integer and float arithmetic, string coercion, exact mixed
 //! comparisons, and the metamethod fallbacks of arithmetic, comparison and concatenation.
 
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::proto::slot;
 use super::{Name, Vm};
 use crate::heap::func::BigInt;

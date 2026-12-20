@@ -271,7 +271,7 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
             vm,
             pc: static_pc,
             base,
-            slot: None,
+            
             temps: FastMap::default(),
             vars: Vec::new(),
             proved: Vec::new(),

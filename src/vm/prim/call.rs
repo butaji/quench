@@ -5,7 +5,7 @@
 use crate::heap::func::Func;
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
-use crate::vm::wire::coded_prim;
+use crate::vm::abi::coded_prim;
 use crate::vm::frame::{MULTI, Next};
 use crate::vm::run::{Status, execute};
 

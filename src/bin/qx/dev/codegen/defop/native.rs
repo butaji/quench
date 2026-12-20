@@ -16,7 +16,7 @@ fn payload_of(program: &Program, op: &str, name: ql::block::Ref, kind: Kind) -> 
     slot_payload(kind, &sig.ret)
 }
 
-/// The Rust type of a coded result's payload, as its signature names it (`vm/wire.rs`).
+/// The Rust type of a coded result's payload, as its signature names it (`vm/abi.rs`).
 fn payload_ty(sym: &str) -> crate::dev::codegen::emit::R<crate::dev::codegen::tokens::T> {
     Ok(match sym {
         "value" => t().path(&["crate", "value", "Value"]),
@@ -126,10 +126,10 @@ impl<'p> Inline<'p> {
         }))
     }
 
-    /// `match CALL { NONE => other, c => { dst = payload; then } }`: an `opt` guard.
+    /// `match CALL.tag { NONE => other, _ => { dst = payload; then } }`: an `opt` guard.
     fn unwrapped(&mut self, call: T, o: &T, ty: T, dst: Ref, then_code: T, else_code: T) -> R<T> {
-        let some = t().id("c").p("=>").brace(self.store(dst, decode(o, ty))?.add(then_code));
-        Ok(t().id("match").add(call).brace(t().path(&["crate", "vm", "wire", "NONE"]).p("=>").brace(else_code).add(some)))
+        let some = t().id("_").p("=>").brace(self.store(dst, decode(o, ty))?.add(then_code));
+        Ok(t().id("match").add(call).p(".").id("tag").brace(t().path(&["crate", "vm", "abi", "NONE"]).p("=>").brace(else_code).add(some)))
     }
 
     fn callee(&self, name: Ref) -> R<(Kind, String)> {
@@ -192,15 +192,14 @@ impl<'p> Inline<'p> {
         Ok((pre, super::leaf::path(f).paren(t().commas(exprs))))
     }
 
-    /// A call of a prim that returns a code (`vm/wire.rs`): the code, and the slot `o` its payload
-    /// is read from, declared with the operands' statements.
+    /// A call of a prim that returns a coded result (`vm/abi.rs`): the result is a local `o`, declared
+    /// with the operands' statements; its tag and payload are read from it. (call, o).
     fn coded(&mut self, f: &str, args: &[Ref]) -> R<(T, T, T)> {
-        let (pre, mut exprs) = super::leaf::operands(args, |a| self.operand(a))?;
+        let (pre, exprs) = super::leaf::operands(args, |a| self.operand(a))?;
         let o = format!("o_{}", self.fresh);
         self.fresh += 1;
-        let slot = t().id("let").id("mut").id(&o).p("=").path(&["crate", "vm", "wire", "Out", "default"]).paren(t()).p(";");
-        exprs.push(t().p("&").id("mut").id(&o));
-        Ok((pre.add(slot), super::leaf::path(f).paren(t().commas(exprs)), t().id(&o)))
+        let slot = t().id("let").id(&o).p("=").add(super::leaf::path(f).paren(t().commas(exprs))).p(";");
+        Ok((pre.add(slot), t().id(&o), t().id(&o)))
     }
 
     fn operand(&mut self, a: Ref) -> R<(T, T)> {
@@ -241,14 +240,14 @@ impl<'p> Inline<'p> {
     }
 }
 
-/// `match CALL { ERR => return Err(vm.err), _ => {} }`: a coded `Result` with no payload.
+/// `match CALL.tag { ERR => return Err(vm.err), _ => {} }`: a coded `Result` with no payload.
 fn failed(call: T) -> T {
-    let err = t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
-    t().id("match").add(call).brace(err.id("_").p("=>").brace(t()))
+    let err = t().path(&["crate", "vm", "abi", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
+    t().id("match").add(call).p(".").id("tag").brace(err.id("_").p("=>").brace(t()))
 }
 
-/// `match CALL { ERR => return Err(vm.err), c => payload }`: an error leaves its value in `vm.err`.
+/// `match CALL.tag { ERR => return Err(vm.err), _ => payload }`: an error leaves its value in `vm.err`.
 fn tried(call: T, o: &T, ty: T) -> T {
-    let err = t().path(&["crate", "vm", "wire", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
-    t().id("match").add(call).brace(err.id("c").p("=>").add(decode(o, ty)))
+    let err = t().path(&["crate", "vm", "abi", "ERR"]).p("=>").id("return").id("Err").paren(t().id("vm").p(".").id("err")).p(",");
+    t().id("match").add(call).p(".").id("tag").brace(err.id("_").p("=>").add(decode(o, ty)))
 }
