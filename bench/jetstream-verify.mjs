@@ -11,6 +11,7 @@ import {modes, plans, source} from "./jetstream-suite.mjs";
 // These plans are self-contained scripts. Other workloads may need host
 // resources, additional setup or a different validation contract.
 const probes = new Map([
+    ["hash-map", ""], // run() throws on a wrong lookup total, key sum or value sum.
     ["octane-code-load", "return salt;"],
     ["proxy-mobx", ""],
     ["proxy-vue", ""],
