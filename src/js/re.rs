@@ -148,17 +148,47 @@ impl ReLower<'_> {
     }
 }
 
-fn wtf8_to_re_pat(bytes: &[u8]) -> String {
+fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
     let mut out = String::with_capacity(bytes.len());
-    let mut i = 0;
+    let (mut i, mut in_cls) = (0usize, false);
     while i < bytes.len() {
         let b0 = bytes[i];
         if b0 == 0xED && i + 2 < bytes.len() && (0xA0..=0xBF).contains(&bytes[i + 1]) && (0x80..=0xBF).contains(&bytes[i + 2]) {
             let u = 0xD000u32 | (((bytes[i + 1] & 0x3F) as u32) << 6) | ((bytes[i + 2] & 0x3F) as u32);
             use std::fmt::Write;
-            let _ = write!(out, "\\u{u:04X}");
+            let _ = if unicode { write!(out, "\\u{{{u:04X}}}") } else { write!(out, "\\u{u:04X}") };
             i += 3;
+        } else if b0 == b'\\' && i + 1 < bytes.len() {
+            let b1 = bytes[i + 1];
+            if in_cls && b1 == b'c' {
+                if i + 2 < bytes.len() && bytes[i + 2].is_ascii_alphabetic() {
+                    use std::fmt::Write;
+                    let _ = write!(out, "\\x{:02X}", bytes[i + 2] & 0x1F);
+                    i += 3;
+                } else if unicode {
+                    return Err("Invalid escape");
+                } else {
+                    out.push('\\');
+                    out.push('c');
+                    i += 2;
+                }
+            } else {
+                out.push('\\');
+                if b1 == 0xED && i + 3 < bytes.len() && (0xA0..=0xBF).contains(&bytes[i + 2]) && (0x80..=0xBF).contains(&bytes[i + 3]) {
+                    let u = 0xD000u32 | (((bytes[i + 2] & 0x3F) as u32) << 6) | ((bytes[i + 3] & 0x3F) as u32);
+                    use std::fmt::Write;
+                    let _ = if unicode { write!(out, "u{{{u:04X}}}") } else { write!(out, "u{u:04X}") };
+                    i += 4;
+                } else if b1 < 0x80 {
+                    out.push(b1 as char);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
         } else if b0 < 0x80 {
+            if b0 == b'[' { in_cls = true; }
+            else if b0 == b']' { in_cls = false; }
             out.push(b0 as char);
             i += 1;
         } else {
@@ -168,17 +198,20 @@ fn wtf8_to_re_pat(bytes: &[u8]) -> String {
             i = end;
         }
     }
-    out
+    Ok(out)
 }
 
 pub(super) fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
-    let pat = vm.str_bytes(vm.arg(a, 0)).map(wtf8_to_re_pat).unwrap_or_default();
     let flags = str_arg(vm, a, 1).into_owned();
+    let unicode = flags.contains('u') || flags.contains('v');
+    let pat = match vm.str_bytes(vm.arg(a, 0)) {
+        Some(b) => wtf8_to_re_pat(b, unicode).map_err(|msg| js_syntax_err(vm, msg))?,
+        None => String::new(),
+    };
     if let Err(msg) = validate_re_flags(&flags) { return Err(js_syntax_err(vm, msg)); }
     let allocator = oxc_allocator::Allocator::default();
     let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(&flags), oxc_regular_expression::Options::default())
         .parse().map_err(|e| js_syntax_err(vm, &e.to_string()))?;
-    let unicode = flags.contains('u') || flags.contains('v');
     let mut lower = ReLower { b: &mut vm.blocks, caps: 0, unicode, err: None };
     let body = lower.disj(&parsed.body);
     if let Some(msg) = lower.err { return Err(js_syntax_err(vm, msg)); }
