@@ -2,8 +2,8 @@
 //! and there are exactly two ways to make one; the vectors holding them are private to `vm`, so no
 //! other code can push, pop or truncate them:
 //!
-//! - scoped (`with_roots`, `rooted`): rooted until the scope returns. The scope truncates itself
-//!   after its closure returns, on every path, so an early `?` inside it cannot leak a root.
+//! - scoped (`with_roots`, `rooted`): rooted until the scope returns or unwinds. An early `?` or
+//!   panic cannot leave a scoped root behind.
 //! - pinned (`root_forever`): rooted for as long as the VM lives. Only for values installed once
 //!   per VM; a value made per call must be scoped.
 //!
@@ -18,6 +18,31 @@ use crate::value::Value;
 pub struct Roots {
     owner: *const Vm,
     seg: usize,
+}
+
+/// Restores one scoped-root segment on normal return or unwind.
+struct ScopeGuard {
+    vm: *mut Vm,
+    /// The stack allocation is a stable identity for this VM across moves/swaps of the `Vm` value.
+    owner_stack: *mut Value,
+    seg: usize,
+}
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        // SAFETY: the guard is created from a live VM and dropped after the scoped closure has
+        // returned or unwound, so its exclusive borrow has ended. The callback must keep the
+        // owning VM in place while the scope is active; the stack check avoids touching a
+        // different VM if a callback replaces or swaps the value at this address.
+        unsafe {
+            let vm = &mut *self.vm;
+            if vm.stack != self.owner_stack || vm.depth <= self.seg || self.seg >= vm.scoped.len() {
+                return;
+            }
+            vm.scoped[self.seg].clear();
+            vm.depth = self.seg;
+        }
+    }
 }
 
 impl Roots {
@@ -37,9 +62,8 @@ impl Roots {
 }
 
 impl Vm {
-    /// Calls `f` with `vals` rooted, and unroots them when `f` returns, whatever it returned. (A
-    /// panic that unwinds out of `f` leaves the scope open: such a VM must be discarded, as
-    /// test262 does with the VM of a test that panics.)
+    /// Calls `f` with `vals` rooted, and unroots them when `f` returns or unwinds, whatever it
+    /// returned. The closure must keep this VM in place until the scope ends.
     ///
     /// # Safety
     /// Every pointer value in `vals` must be live and owned by this VM. Values created during
@@ -52,7 +76,8 @@ impl Vm {
     ///
     /// # Safety
     /// Every pointer value in `vals` must be live and owned by this VM. Values created during `f`
-    /// must be rooted before any collection can occur.
+    /// must be rooted before any collection can occur. `f` must keep this VM in place until it
+    /// returns; scopes are stored directly in the VM and cannot follow a value moved out by `f`.
     pub unsafe fn with_roots_unchecked<R>(&mut self, vals: &[Value], f: impl FnOnce(&mut Vm) -> R) -> R {
         let seg = self.depth;
         if seg == self.scoped.len() {
@@ -60,13 +85,18 @@ impl Vm {
         }
         self.scoped[seg].extend_from_slice(vals);
         self.depth = seg + 1;
+        let guard = ScopeGuard {
+            vm: self,
+            owner_stack: self.stack,
+            seg,
+        };
         let r = f(self);
-        self.scoped[seg].clear();
-        self.depth = seg;
+        drop(guard);
         r
     }
 
-    /// Calls `f` in a scope that roots what it pushes onto its `Roots` until it returns.
+    /// Calls `f` in a scope that roots what it pushes onto its `Roots` until it returns or unwinds.
+    /// The closure must keep this VM in place until the scope ends.
     pub fn rooted<R>(&mut self, f: impl FnOnce(&mut Vm, &mut Roots) -> R) -> R {
         self.with_roots(&[], |vm| {
             let mut roots = Roots { owner: vm, seg: vm.depth - 1 };
@@ -134,6 +164,7 @@ impl Vm {
 mod tests {
     use crate::value::Value;
     use crate::vm::Vm;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
 
     /// Nothing is left in any scope: no open scope, and every scope's roots cleared.
     fn no_scope_left(vm: &Vm) -> bool {
@@ -180,6 +211,51 @@ mod tests {
             vm.root_forever(t);
         });
         assert_eq!(vm.pinned.len(), before + 1, "the pinned root survives its scope");
+        assert!(no_scope_left(&vm));
+    }
+
+    #[test]
+    fn panic_unwind_clears_scope_and_vm_can_be_reused() {
+        let mut vm = Vm::new();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            vm.rooted(|vm, roots| {
+                let value = vm.string(b"unwind-root");
+                roots.push(vm, value);
+                panic!("test root-scope unwind");
+            });
+        }));
+        assert!(panic.is_err());
+        assert!(no_scope_left(&vm), "unwinding left scoped roots behind");
+
+        vm.rooted(|vm, roots| {
+            let value = vm.string(b"reuse-after-unwind");
+            roots.push(vm, value);
+            assert_eq!(vm.depth, 1);
+        });
+        assert!(
+            no_scope_left(&vm),
+            "a reused VM did not close its next scope"
+        );
+    }
+
+    #[test]
+    fn caught_nested_panic_restores_parent_scope() {
+        let mut vm = Vm::new();
+        vm.rooted(|vm, outer| {
+            let parent = vm.string(b"parent-root");
+            outer.push(vm, parent);
+            let panic = catch_unwind(AssertUnwindSafe(|| {
+                vm.rooted(|vm, inner| {
+                    let child = vm.string(b"child-root");
+                    inner.push(vm, child);
+                    panic!("test nested root-scope unwind");
+                });
+            }));
+            assert!(panic.is_err());
+            assert_eq!(vm.depth, 1, "the outer scope stayed open");
+            assert_eq!(vm.scoped[0], [parent], "the outer root stayed live");
+            assert!(vm.scoped[1].is_empty(), "the nested scope was cleared");
+        });
         assert!(no_scope_left(&vm));
     }
 
