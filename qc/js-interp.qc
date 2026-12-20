@@ -24,7 +24,7 @@
     "ic-lookup" "ic-has?" "ic-vals" "ic-vals*" "ic-params" "ic-bind" "ic-fn" ("ji-resolve-from" 1) ("ji-evars-object" 1) ("ji-eval-var-ref" 1) "ji-has-local?" "ji-lookup-local" "ji-init-b33-fn"
     ("ji-gen-plan" 1) ("ji-gen-plan-from" 1) ("ji-gen-replay-value" 1) ("ji-gen-replay-values" 1) ("ji-gen-stmt" 1) ("ji-init-block-fns" 1) "ji-gen-loop-stmts" "ji-gen-scan" "ji-gen-scan-stmt" "ji-gen-yield-info" "ji-gen-attach-step" ("ji-gen-attach-eager" 3) ("ji-make-gen-fn" 3) "ji-gen-cursor" "ji-gen-step-replay" "ji-gen-step-del"
     "ji-has-module?" "ji-has-use-strict?" "ji-lex-names-pat" "ji-lex-names-arr" "ji-lex-names-obj" "ji-lex-names-decls" ("ji-lex-names-stmts" 1) "ji-has-using?" "ji-stmts-has-ret?" ("ji-hoist-init-fn" 1) ("ji-param-layout" 1) ("ji-param-exprs?" 1) ("ji-param-exprs-from?" 1) ("ji-body-copies" 1) ("ji-activation-layout" 1)
-    ("ji-layout-cell" 1) ("ji-bind-layout" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" ("ji-param-eval-env" 3) "ji-ast-any?" "ji-ast-any-list"))
+    ("ji-layout-cell" 1) ("ji-bind-layout" 1) ("ji-layout-index" 1) ("ji-layout-suffix" 1) "ji-enter-lex" "ji-hoist-cases-lex" "ji-assign-name" "ji-assign-cell" "ji-put-ref" "ji-store-binding" "ji-needs-arguments?" ("ji-param-eval-env" 3) "ji-ast-any?" "ji-ast-any-list"))
 
 ; Binding-time declarations (checked by mix-bta.qc, never enforced): each walker's parameters in
 ; order, S = must be static (AST, environment shape, indices, flags, names), D = may be dynamic (a
@@ -137,7 +137,9 @@
   ("ji-lex-names-decls" S S S S)
   ("ji-lex-names-stmts" S S S S)
   ("ji-layout-cell" S S S)
-  ("ji-bind-layout" S S S)
+  ("ji-bind-layout" S S S S)
+  ("ji-layout-index" S S S)
+  ("ji-layout-suffix" S S)
   ("ji-enter-lex" S S S)
   ("ji-catch-env" S S D)
   ("ji-lex-decl" S)
@@ -433,21 +435,38 @@
                    (let ((decl (ji-unwrap-label d))) (list (get decl 2) #f acc decl)))
                   (else acc)) block)))))
 
+; A missing search key asks for the width of the whole layout.
+(define (ji-layout-index layout name depth)
+  (cond ((not layout) (if (not name) depth))
+        ((= (get layout 1) name) depth)
+        (else (ji-layout-index (get layout 3) name (+ depth 1)))))
+
+(define (ji-layout-suffix count layout)
+  (if (= count 0) layout (ji-layout-suffix (- count 1) (get layout 3))))
+
 ; References are (name cell outer [mode ...]). The lexical mode records
 ; both the write rule and whether a var declaration in eval conflicts.
 ; Parameters and simple catch names are mutable without that restriction.
-(define (ji-bind-layout layout outer mode)
-  (if (not layout) outer
-      (let ((name (get layout 1)) (env (ji-bind-layout (get layout 3) outer mode)))
-        (let ((c (cell (if (= mode "var") ES-UNDEF JI-TDZ) name #t)))
-          (if (= mode #t) (list name c env (if (get layout 2) "const" "let")) (list name c env))))))
+; Split the static layout to keep residual let nesting logarithmic.
+; Bind the outer half first to preserve allocation and shadowing order.
+(define (ji-bind-layout layout outer mode count)
+  (let ((width (or count (ji-layout-index layout nil 0))))
+    (cond ((= width 0) outer)
+          ((= width 1)
+           (let ((name (get layout 1))
+                 (c (cell (if (= mode "var") ES-UNDEF JI-TDZ) name #t)))
+             (if (= mode #t) (list name c outer (if (get layout 2) "const" "let")) (list name c outer))))
+          (else
+           (let ((half (// width 2))
+                 (base (ji-bind-layout (ji-layout-suffix half layout) outer mode (- width half))))
+             (ji-bind-layout layout base mode half))))))
 
 ; A block function is a lexical declaration even when Annex B also
 ; publishes it in an outer scope. Direct eval must see the same names
 ; as closures. A block without declarations needs no environment.
 (define (ji-enter-lex layout env block)
   (if layout
-      (ji-bind-layout layout (if block (list JI-BLOCK nil env) env) #t)
+      (ji-bind-layout layout (if block (list JI-BLOCK nil env) env) #t nil)
       env))
 
 (define (ji-hoist-lex stmts i env)
@@ -1246,8 +1265,8 @@
     (if c c name)))
 
 ; Annex B.3.3 candidates in reverse declaration order. The syntax walk
-; needs lexical names and offsets only. Parameter conflicts and the
-; target cells belong to the later binding step.
+; starts with the formal names in function scope. Only the target cells
+; depend on the activation.
 (define (ji-b33-stmts stmts i st b-lex sub-lex is-fn in-blk)
   (if (or (not stmts) (> i (len stmts)))
       st
@@ -1305,7 +1324,6 @@
         (let ((st (ji-b33-bind (get candidates 3) env scope)))
           (let ((outer (get st 1)) (targets (get st 2)))
             (cond (global (list outer (list offset name targets)))
-                  ((and (= scope "function") (ic-has? (ic-lookup outer JI-PARAMS) name)) st)
                   (else
                    (let ((next (if (and (ji-evars-mode? outer) (not (ji-has-local? outer name)))
                                    (let ((c (cell ES-UNDEF name #t))) (list name c outer))
@@ -1356,7 +1374,7 @@
 (define (ji-local-vars stmts env)
   (let ((plan (ji-hoist-plan stmts 1 nil #t))
         (slots (ji-var-slots (ji-var-order plan nil) nil nil)))
-    (ji-bind-layout slots env "var")))
+    (ji-bind-layout slots env "var" nil)))
 
 ; Global property creation and conflict checks observe declaration order.
 (define (ji-var-order names out)
@@ -1393,7 +1411,8 @@
 ; declaration continuation shared when the runtime scope is unknown.
 (define (ji-hoist-finish all-stmts env ret scope)
   (let ((is-fn (or (= scope "function") (= scope "generator")))
-        (candidates (ji-b33-enter all-stmts nil nil is-fn #f))
+        (candidates (if is-fn (get all-stmts "annex-b")
+                        (ji-b33-enter all-stmts nil nil #f #f)))
         (prepared
           (if (and candidates (not (ic-has? env JI-STRICT)))
               (let ((st (ji-b33-bind candidates env (if (= scope "generator") "function" scope))))
@@ -1834,7 +1853,7 @@
 (define (ji-for-decls s outer ret cbox)
   (let ((init (get s 2)) (vkind (get init 2)) (is-let (= vkind "let"))
         (layout (or (get s "layout") (ji-for-layout init)))
-        (env (ji-bind-layout layout outer #t)))
+        (env (ji-bind-layout layout outer #t nil)))
     (ji-init-decls (get init 3) 1 env vkind #f layout)
     (if is-let
         (let ((carry (ji-for-cells layout)))
@@ -1872,7 +1891,7 @@
   (let ((pat (get s 3)))
     (if (not pat) env
         (let ((layout (ji-catch-layout s))
-              (scope (ji-bind-layout layout env (= (kind pat) "table"))))
+              (scope (ji-bind-layout layout env (= (kind pat) "table") nil)))
           (ji-pattern pat (es-normalize-err err) scope layout nil #f)
           scope))))
 
@@ -1947,7 +1966,7 @@
 
 (define (ji-loop-var-env left env)
   (let ((layout (get left "layout")))
-    (if layout (ji-bind-layout layout env #t) env)))
+    (if layout (ji-bind-layout layout env #t nil) env)))
 
 (define (ji-init-loop-var left val env)
   (if (= (get left 1) "VarDecl")
@@ -2081,9 +2100,8 @@
 ; Layout and environment have the same prefix. Compare syntax names
 ; while specializing, leaving only a fixed path to each declaration cell.
 (define (ji-layout-cell layout env name)
-  (if (not layout) nil
-      (if (= (get layout 1) name) (get env 2)
-          (ji-layout-cell (get layout 3) (get env 3) name))))
+  (let ((depth (ji-layout-index layout name 0)))
+    (if depth (get (ji-frame-at depth env) 2))))
 
 ; Reuse the full layout at every leaf, including nested defaults.
 (define (ji-iter-open val is-async)
@@ -2779,7 +2797,8 @@
         (cond ((= tag "Return") #t)
               ((= tag "Block") (ji-stmts-has-ret? (get s 2) 1))
               ((= tag "If") (or (ji-stmt-has-ret? (get s 3)) (and (get s 4) (ji-stmt-has-ret? (get s 4)))))
-              ((or (= tag "While") (= tag "DoWhile") (= tag "With") (= tag "Labeled")) (ji-stmt-has-ret? (get s 3)))
+              ((= tag "DoWhile") (ji-stmt-has-ret? (get s 2)))
+              ((or (= tag "While") (= tag "With") (= tag "Labeled")) (ji-stmt-has-ret? (get s 3)))
               ((= tag "For") (ji-stmt-has-ret? (get s 5)))
               ((or (= tag "ForIn") (= tag "ForOf")) (ji-stmt-has-ret? (get s 4)))
               ((= tag "Switch") (ji-cases-has-ret? (get s 3) 1))
@@ -3115,12 +3134,12 @@
                   outer)))
     ; Finish all parameter expressions before exposing body declarations.
     (let ((params (if (get layout 2)
-                      (let ((frame (ji-bind-layout (get layout 1) base #f)))
+                      (let ((frame (ji-bind-layout (get layout 1) base #f nil)))
                         (ji-init-params (get layout 3) args (list JI-IN-PARAM #t frame)
                                         (list JI-IN-PARAM #f (get layout 1)) nil)
                         (ji-param-eval-env (get layout 5) frame (get layout 4) strict))
                       (ji-init-params (get layout 3) args base nil (if strict nil aobj)))))
-      (ji-bind-layout (get layout 10) params "var"))))
+      (ji-bind-layout (get layout 10) params "var" nil))))
 
 ; Track each name's level from the outside in. A new binding changes
 ; the height, but no outer name needs renumbering. Both parameters and
@@ -3221,13 +3240,23 @@
 ; Dynamic scope or unsupported statements cancel the entire address pass.
 ; Keep the same declaration plan even when references need runtime lookup.
 (define (ji-address-body body expr layout outer)
-  (if (or (get layout 5) (and (get layout 10) (get layout 6))) body
-      (let ((base (or outer (list 0 (list))))
-            (levels (if (get layout 2)
-                        (ji-lex-levels (get layout 4) (ji-lex-levels (get layout 1) base))
-                        (ji-lex-levels (get layout 3) base))))
-        (if expr (ji-address-expr body levels)
-            (or (ji-address-scope body (ji-lex-levels (get layout 10) levels) #f) body)))))
+  (let ((dynamic (or (get layout 5) (and (get layout 10) (get layout 6))))
+        (code (if dynamic body
+                  (let ((base (or outer (list 0 (list))))
+                        (levels (if (get layout 2)
+                                    (ji-lex-levels (get layout 4) (ji-lex-levels (get layout 1) base))
+                                    (ji-lex-levels (get layout 3) base))))
+                    (if expr (ji-address-expr body levels)
+                        (or (ji-address-scope body (ji-lex-levels (get layout 10) levels) #f) body)))))
+        ; Parameter conflicts are lexical even if direct eval disables
+        ; addressing. Class constructors and static blocks are strict.
+        (candidates (if (not (or expr (get layout 7) (ji-known-strict outer)))
+                        (ji-b33-enter body nil (get layout 1) #t #f))))
+    ; Raw source blocks have only numbered slots. If addressing was
+    ; skipped, copy their statements before attaching named metadata.
+    (if candidates
+        (assoc (if (= code body) (ji-address-stmts body 1 nil (list)) code) "annex-b" candidates)
+        code)))
 
 (define (ji-address-scope body levels block)
   (let ((layout (ji-lex-names-stmts body 1 nil block))
@@ -3236,7 +3265,7 @@
 
 (define (ji-address-stmts body i levels out)
   (if (> i (len body)) out
-      (let ((s (ji-address-stmt (get body i) levels)))
+      (let ((s (if levels (ji-address-stmt (get body i) levels) (get body i))))
         (if s (ji-address-stmts body (+ i 1) levels (assoc out i s))))))
 
 (define (ji-address-cases cases i levels out)
@@ -3315,8 +3344,13 @@
                  (let ((loop (list tag init (ji-address-expr (get s 3) inner) (ji-address-expr (get s 4) inner) body)))
                    (if layout (assoc loop "layout" layout) loop))))))))
 
+; Divide the fixed path for the same reason as ji-bind-layout. Each
+; half returns one frame, releasing its temporaries before the next.
 (define (ji-frame-at depth env)
-  (if (= depth 0) env (ji-frame-at (- depth 1) (get env 3))))
+  (cond ((= depth 0) env)
+        ((= depth 1) (get env 3))
+        (else (let ((half (// depth 2)))
+                (ji-frame-at (- depth half) (ji-frame-at half env))))))
 
 (define (ji-ident-ref e env write)
   (let ((depth (get e "depth")) (name (get e 2)))
@@ -3410,6 +3444,10 @@
            (let ((body (ji-gen-scan (get s 2) 1 found))
                  (caught (ji-gen-scan (get s 4) 1 body)))
              (ji-gen-scan (get s 5) 1 caught)))
+          ; The ordinary loop handles its own breaks and continues.
+          ; It can run as a single step only if neither suspension nor
+          ; a return from the surrounding generator can cross that step.
+          ((and (= tag "For") (not (ji-ast-any? s #t)) (not (ji-stmt-has-ret? s))) found)
           ((= tag "ForOf")
            (or (ji-gen-scan (ji-gen-loop-stmts (get s 4)) 1 (ji-ast-any? (get s 2) #t)) nil))
           ((and (= tag "While") (= (get (get s 3) 1) "Block")

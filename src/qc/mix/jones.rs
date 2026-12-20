@@ -767,6 +767,13 @@ fn js_literal_and_chain_scopes_keep_their_receivers() {
 
 #[law]
 fn js_local_addresses_eliminate_environment_walks() {
+    // Wide bundle scopes exceed the register file if each nested let
+    // retains one temporary per binding or per lexical hop.
+    for kind in ["var", "const"] {
+        let names = (0..300).map(|i| format!("x{i}={i}")).collect::<Vec<_>>().join(",");
+        let src = format!("(function(){{{kind} {names};return ()=>x0+x127+x299;}})()();");
+        check_js_projections(&[(&src, "426")]);
+    }
     let names = source_names(&project::JS_INTERP).unwrap();
     for src in [
         "function f(o){return delete o.x;}f({x:1});",
@@ -1185,6 +1192,8 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        // One request fills one buffer. A finite bound makes an eager regression observable.
+        ("let writes=0;function* files(){let n=0;while(n<3){let b=new Uint8Array(4);for(let i=0;i<b.length;i++){b[i]=i+n;writes++}n++;yield b}}let g=files(),v=g.next().value;g.return();writes+':'+v[3];", "4:3"),
         ("let inner;function* g(){yield (inner=function*(){if(true)yield 2;},yield 1);yield* inner();}let i=g();[i.next().value,i.next(3).value,i.next().value].join(':');", "1:3:2"),
         ("function* g(){try{return [yield 1,(()=>{throw 7})()];}catch(e){return [e,yield 2];}}let i=g();i.next();let v=i.next(8).value;v+':'+i.next(9).value.join(':');", "2:7:9"),
         ("function* g(x){try{throw x;}catch(e){yield x+e;}finally{yield x;}}[...g(3)].join(':');", "6:3"),
@@ -1281,6 +1290,9 @@ fn js_arguments_callee_follows_parameter_layout() {
 #[law]
 fn js_annex_b_targets_belong_to_their_parse() {
     check_js_projections(&[
+        ("function g({x}){{function x(){}}return x;}g({x:7});", "7"),
+        ("let g=(x=7)=>{eval('var y=2');{function x(){} function z(){return y}}return x+z()};g();", "9"),
+        ("function* g(x){{function x(){} function y(){return 3}}yield x+y();}g(4).next().value;", "7"),
         ("function g(){if(true)function f(){return f;}return f()===f;}g();", "true"),
         ("function g(){let v;{v=f;function f(){}}return v===f;}g();", "true"),
         // The two block functions start at identical source offsets.

@@ -140,6 +140,9 @@ fn js_generator_scan_distinguishes_plain_and_unsupported_blocks() {
         ("try {} catch(e) { yield e; } finally {}", Value::TRUE),
         ("try { yield 1; } finally { if (true) {} }", Value::NIL),
         ("yield 1; for (let x of []) {}", Value::NIL),
+        ("while(true){for(let i=0;i<2;i++){} yield 1;}", Value::TRUE),
+        ("yield 1; for(;;){yield 2;}", Value::NIL),
+        ("yield 1; for(;;){do{return 2}while(false)}", Value::NIL),
         ("for (let x of []) { yield x; }", Value::TRUE),
     ] {
         let src = format!("function* g(){{{body}}}");
