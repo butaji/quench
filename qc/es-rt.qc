@@ -28,6 +28,8 @@
 (define ES-BOUND-THIS (table))
 (define ES-BOUND-ARGS (table))
 (define ES-BOUND-TARGET (table))
+(define ES-HTML-DDA (table))
+(define (es-html-dda? v) (and (es-tbl? v) (rawequal (rawget v ES-HTML-DDA) #t)))
 (define ES-IS-CTOR (table))
 (define ES-PROXY-TARGET (table))
 (define ES-PROXY-HANDLER (table))
@@ -97,6 +99,7 @@
 
 (define (es-typeof v)
   (cond ((rawequal v ES-UNDEF) "undefined") ((rawequal v ES-NULL) "object")
+        ((es-html-dda? v) "undefined")
         ((es-bool? v) "boolean") ((es-num? v) "number") ((es-str? v) "string")
         ((es-sym? v) "symbol") ((es-bigint? v) "bigint") ((es-fn? v) "function")
         ((es-tbl? v) "object") (else "undefined")))
@@ -104,7 +107,7 @@
 ; ---- conversions (ECMA-262 §7.1) ----
 
 (define (es-to-bool v)
-  (cond ((es-nullish? v) #f) ((es-bool? v) v)
+  (cond ((or (es-nullish? v) (es-html-dda? v)) #f) ((es-bool? v) v)
         ((es-num? v) (and (not (= v 0)) (not (es-nan? v))))
         ((es-str? v) (> (ES-STR-LEN v) 0))
         ((es-bigint? v) (not (= (rawget v ES-PRIM-VAL) "0")))
@@ -226,7 +229,7 @@
                    (if (> n 0) -1 1))))))))
 
 (define (es-abstract-eq a b)
-  (cond ((and (es-nullish? a) (es-nullish? b)) #t)
+  (cond ((and (or (es-nullish? a) (es-html-dda? a)) (or (es-nullish? b) (es-html-dda? b))) #t)
         ((or (es-nullish? a) (es-nullish? b)) #f)
         ((and (es-bigint? a) (es-bigint? b)) (es-strict-eq a b))
         ((and (es-bigint? a) (es-num? b)) (let ((c (es-bi-cmp-num a b))) (and (not (es-nil? c)) (= c 0))))
@@ -2142,6 +2145,7 @@
                 (bname (.. "bound " (if (es-str? tn) tn ""))))
             (let ((bf (es-fn-wrap-native (fn (t a) ES-UNDEF) bname tlen)))
               (rawset bf ES-BOUND-TARGET this) (rawset bf ES-BOUND-THIS bt) (rawset bf ES-BOUND-ARGS ba)
+              (rawset bf ES-PROTO-KEY (es-get-proto this))
               (rawset bf ES-IS-CTOR (not (and (es-tbl? this) (rawequal (rawget this ES-IS-CTOR) #f))))
               bf)))) 1)
     (let ((throw-poison (es-fn-wrap-native
@@ -2910,6 +2914,9 @@
               (when (es-obj? ab) (rawset ab "[[Detached]]" #t) (rawset ab "[[ByteLength]]" 0) (rawset ab "byteLength" 0))
               ES-UNDEF)) 1)
         (es-def-method h "createRealm" (fn (this args) (es-create-realm h)) 0)
+        (let ((dda (es-fn-wrap-native (fn (t a) ES-NULL) "" 0)))
+          (rawset dda ES-HTML-DDA #t)
+          (rawset h "IsHTMLDDA" dda))
         (rawset global "$262" h))
       (when (es-nil? (rawget ES-R "in-create-realm")) (rawset ES-R "done-called" #f) (rawset ES-R "done-err" ES-UNDEF))
       (rawset global "$DONE" global)
@@ -3096,6 +3103,7 @@
     (let ((n (es-arg-len args)))
       (let ((body (if (= n 0) "" (es-to-str (es-arg args (- n 1)))))
             (params (es-join-params args 0 (- n 1) "")))
+        (js-parse (.. "(" prefix " anonymous(" params "){})") #f)
         (let ((ast (js-parse (.. "(" prefix " anonymous(" params "){\n" body "\n})") #f)))
           (ji-expr (get (get (get ast 2) 1) 2) nil))))))
 
@@ -3363,15 +3371,13 @@
                 ((= ov 1)
                  (if (js-float-is-finite (+ hi half-max))
                      (es-fsum-round-red partials (es-fsum-reduce partials n half-max 0.0))
-                     (let ((flt-max 1.7976931348623157e308))
-                       (let ((diff (es-fsum-finalize (es-fsum-add-loop partials 0 n (- half-max flt-max) (es-arr-new)) 0 #f)))
-                         (if (< diff (^ 2.0 970.0)) flt-max ES-INF)))))
+                     (let ((diff (es-fsum-finalize (es-fsum-add-loop partials 0 n (- (^ 2.0 970.0) half-max) (es-arr-new)) 0 #f)))
+                       (if (< diff 0.0) 1.7976931348623157e308 ES-INF))))
                 (else
                  (if (js-float-is-finite (- hi half-max))
                      (es-fsum-round-red partials (es-fsum-reduce partials n (- half-max) 0.0))
-                     (let ((flt-max 1.7976931348623157e308))
-                       (let ((diff (es-fsum-finalize (es-fsum-add-loop partials 0 n (- flt-max half-max) (es-arr-new)) 0 #f)))
-                         (if (> diff (- (^ 2.0 970.0))) (- flt-max) ES-NEG-INF))))))))))
+                     (let ((diff (es-fsum-finalize (es-fsum-add-loop partials 0 n (- half-max (^ 2.0 970.0)) (es-arr-new)) 0 #f)))
+                       (if (> diff 0.0) -1.7976931348623157e308 ES-NEG-INF)))))))))
 
 (define (es-math-sum-iter it next-fn partials ov has-nan has-pos-inf has-neg-inf all-neg-zero)
   (js-tick)
