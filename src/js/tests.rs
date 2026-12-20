@@ -23,7 +23,7 @@ fn es_pure_ops_are_pure_on_scalars() {
         let mut out = Vec::new();
         let mut i = 1;
         loop {
-            let v = vm.get(t, Value::int(i));
+            let v = vm.index_value(t, Value::int(i)).expect("pure operation list");
             let Some(bytes) = vm.str_bytes(v) else { break };
             out.push(String::from_utf8_lossy(bytes).into_owned());
             i += 1;

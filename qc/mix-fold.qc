@@ -66,10 +66,10 @@
 ; operators of ES-PURE-OPS. src/js/tests.rs checks each one on sample scalars (the purity is checked,
 ; not assumed). es-mod is left out: its operand may be zero where a run-time error is raised.
 (define ES-PURE-FNS
-  (list "es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
-        "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop"))
+  '("es-add" "es-sub" "es-mul" "es-div" "es-lt" "es-le" "es-gt" "es-ge"
+    "es-strict-eq" "es-strict-neq" "es-abstract-eq" "es-abstract-neq" "es-typeof" "es-binop"))
 (define ES-PURE-OPS
-  (list "+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>"))
+  '("+" "-" "*" "/" "<" "<=" ">" ">=" "===" "!==" "==" "!=" "&" "|" "^" "<<" ">>" ">>>"))
 
 (define PURE-FNS (tag-set ES-PURE-FNS))
 (define PURE-OPS (tag-set ES-PURE-OPS))
@@ -77,11 +77,8 @@
 
 (define (pure-call? op args)
   (and (get PURE-FNS op)
-       (scalar-constants? args)
+       (scalar-constants-from? args 1)
        (or (not (= op "es-binop")) (get PURE-OPS (const-value (get args 1))))))
-
-(define (scalar-constants? args)
-  (scalar-constants-from? args 1))
 
 (define (scalar-constants-from? args i)
   (or (> i (len args))
@@ -91,25 +88,24 @@
 
 ; The value of the pure call at specialization time (the runtime's own function, so its value is
 ; the one the residual call would give). The function is the runtime's, loaded where a JS subject is.
-(define (pure-value f op args)
+(define (pure-value f args)
   (let ((a (const-value (get args 1)))
-        (b (if (> (len args) 1) (const-value (get args 2)) nil))
-        (c (if (> (len args) 2) (const-value (get args 3)) nil)))
+        (b (const-value (get args 2)))
+        (c (const-value (get args 3))))
     (cond ((= (len args) 1) (f a))
           ((= (len args) 2) (f a b))
           (else (f a b c)))))
 
 ; A value residual code can spell: a scalar, finite (NaN and the infinities are left to run time).
 (define (pure-foldable? v)
-  (or (= (kind v) "string") (= (kind v) "boolean") (= (kind v) "int")
-      (and (= (kind v) "float") (= (- v v) 0))))
+  (let ((k (kind v)))
+    (and (get SCALAR-KINDS k)
+         (or (not (= k "float")) (= (- v v) 0)))))
 
 (define (fold-pure op args st)
   (let ((f (global-get op)))
-    (if (= f nil)
-        (typed-prim op args st)
-        (let ((v (pure-value f op args)))
-          (if (pure-foldable? v) (lift v) (typed-prim op args st))))))
+    (let ((v (if f (pure-value f args) nil)))
+      (if (pure-foldable? v) (lift v) (typed-prim op args st)))))
 
 ; ---- argument chains ----
 
@@ -160,7 +156,7 @@
     (cond ((or (= op "=") (= op "not") (= op "kind")) #t)
           ((get BITWISE op) (and (= a "int") (= b "int")))
           ((or (= op "/") (= op "float/")) (and (number-kind? a) (number-kind? b) (not (= (const-value (get args (len args))) 0))))
-          ((= op "..") (and (or (= a "string") (get SCALARS a)) (or (= b "string") (get SCALARS b))
+          ((= op "..") (and (get SCALAR-KINDS a) (get SCALAR-KINDS b)
                             (not (= a "boolean")) (not (= b "boolean"))))
           ((get ORDERS op) (or (and (= a "string") (= b "string")) (and (number-kind? a) (number-kind? b))))
           (else (and (number-kind? a) (number-kind? b))))))
