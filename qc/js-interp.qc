@@ -3012,6 +3012,15 @@
                                             (if (= ip nil) (rawget ES-R "Object.prototype") ip))))))
             (rawset ES-R k np)
             (es-def-ro-tag np (if is-async "AsyncGenerator" "Generator"))
+            (let ((dispatch (fn (slot)
+                              (fn (gt ga)
+                                (let ((ops (if (es-tbl? gt) (rawget gt "[[GenOps]]") nil)))
+                                  (if (es-tbl? ops)
+                                      ((rawget ops slot) gt ga)
+                                      (es-throw-type-error (.. (if is-async "AsyncGenerator.prototype." "Generator.prototype.") " method called on incompatible receiver"))))))))
+              (es-def-method np "next" (dispatch "next") 1)
+              (es-def-method np "return" (dispatch "return") 1)
+              (es-def-method np "throw" (dispatch "throw") 1))
             (let ((gfp (rawget ES-R (if is-async "AsyncGeneratorFunction.prototype" "GeneratorFunction.prototype"))))
               (if (and (not (= gfp nil)) (= (rawget gfp "prototype") nil))
                   (es-def-data-desc gfp "prototype" np #f #f #t)))
@@ -3636,10 +3645,10 @@
       (run)))
 
 (define (ji-gen-attach-step gen body is-async dispose-items)
-  (let ((st (table)))
+  (let ((st (table)) (ops (table)))
     (rawset st "pc" 0) (rawset st "done" #f) (rawset st "del" nil)
     (rawset st "yvals" nil) (rawset st "assign" nil) (rawset st "dispose" dispose-items)
-    (es-def-method gen "next"
+    (rawset ops "next"
       (fn (gt ga)
         (ji-gen-run st body is-async (fn ()
           (if (rawget st "done")
@@ -3651,7 +3660,7 @@
                       (do (if (rawget st "yvals")
                               (es-arr-push (rawget st "yvals") (es-arg ga 0))
                               (ji-gen-assign st (es-arg ga 0)))
-                          (if (rawget st "forof") (ji-gen-step-forof st body is-async) (ji-gen-step-loop st body is-async))))))))) 0)
+                          (if (rawget st "forof") (ji-gen-step-forof st body is-async) (ji-gen-step-loop st body is-async))))))))))
     (let ((fwd (fn (method ga)
                  (let ((del (rawget st "del")) (arg-a (es-args-1 (es-arg ga 0))))
                    (if (not del)
@@ -3683,17 +3692,17 @@
                                              (do (ji-gen-assign st v)
                                                  (ji-gen-step-loop st body is-async))))
                                        (if is-async (ji-gen-wrap-res #t (es-obj-get r "value") #f) r)))))))))))))
-      (es-def-method gen "return" (fn (gt ga) (fwd "return" ga)) 1)
-      (es-def-method gen "throw" (fn (gt ga) (fwd "throw" ga)) 1))
-    (if is-async (es-def-method gen (es-well-known-sym "asyncIterator") (fn (gt ga) gen) 0))
+      (rawset ops "return" (fn (gt ga) (fwd "return" ga)))
+      (rawset ops "throw" (fn (gt ga) (fwd "throw" ga))))
+    (rawset gen "[[GenOps]]" ops)
     gen))
 
 (define (ji-gen-attach-eager gen buf body body-env is-async)
-  (let ((started (table)) (idx (table)) (ret-box (table)) (err-box (table)))
+  (let ((started (table)) (idx (table)) (ret-box (table)) (err-box (table)) (ops (table)))
     (rawset started "v" #f) (rawset idx "i" 0)
     (rawset ret-box "v" ES-UNDEF) (rawset ret-box "has" #f)
     (rawset err-box "e" ES-UNDEF) (rawset err-box "has" #f)
-    (es-def-method gen "next"
+    (rawset ops "next"
       (fn (gt ga)
         (let ((run-body (fn ()
                           (if (not (rawget started "v"))
@@ -3713,14 +3722,14 @@
                       (es-promise-reject ev))
                     (let ((rv (if (rawget ret-box "has") (rawget ret-box "v") ES-UNDEF)))
                       (rawset ret-box "has" #f) (rawset ret-box "v" ES-UNDEF)
-                      (ji-gen-wrap-res is-async rv #t))))))) 0)
-    (es-def-method gen "return"
+                      (ji-gen-wrap-res is-async rv #t))))))))
+    (rawset ops "return"
       (fn (gt ga)
         (rawset started "v" #t) (rawset idx "i" (es-arr-len buf)) (rawset ret-box "has" #f)
-        (ji-gen-wrap-res is-async (es-arg ga 0) #t)) 1)
-    (es-def-method gen "throw"
-      (fn (gt ga) (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0))))) 1)
-    (if is-async (es-def-method gen (es-well-known-sym "asyncIterator") (fn (gt ga) gen) 0))
+        (ji-gen-wrap-res is-async (es-arg ga 0) #t)))
+    (rawset ops "throw"
+      (fn (gt ga) (if is-async (es-promise-reject (es-arg ga 0)) (fail (es-err-wrap (es-arg ga 0))))))
+    (rawset gen "[[GenOps]]" ops)
     gen))
 
 (define (ji-make-gen-fn name params body env is-async)
