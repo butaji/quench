@@ -1134,6 +1134,11 @@ fn js_generator_completions() {
 #[law]
 fn js_generator_scopes() {
     check_js_projections(&[
+        ("let n=0;function* g(){return [++n,yield 4,n];}let i=g();i.next();i.next(8).value.join(':');", "1:8:1"),
+        ("let a=[2];function* g(){return [...a,,yield 1];}let it=g();it.next();a[0]=7;let b=it.next(3).value;b.join(':')+':'+(1 in b);", "2::3:false"),
+        ("function* g(x){let y=x;yield y;y++;yield y;}[...g(2)].join(':');", "2:3"),
+        ("function* g(x){yield x+(yield 1);}let i=g(5);i.next();i.next(4).value;", "9"),
+        ("function* g(x){try{yield x;}finally{yield x+1;}}[...g(2)].join(':');", "2:3"),
         ("let n=0;function* g(){yield (n++,yield ++n);}let i=g();[i.next().value,i.next(7).value,i.next().done,n].join(',');", "2,7,true,2"),
         ("let n=0;function* g(){let a=++n,b=yield a,c=++n;return [a,b,c,n].join(',');}let i=g();i.next();i.next(7).value;", "1,7,2,2"),
         ("let n=0;function* g(){return ++n+(yield ++n)+(yield ++n);}let i=g();[i.next().value,i.next(5).value,i.next(7).value,n].join(',');", "2,3,13,3"),
