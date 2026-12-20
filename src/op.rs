@@ -36,6 +36,7 @@ macro_rules! ops {
         pub const COUNT: usize = NAMES.len();
         impl Op {
             /// The op of `code`; `None` when it names none.
+            #[inline]
             pub const fn from_u8(code: u8) -> Option<Op> {
                 const ALL: &[Op] = &[$(Op::$name),*];
                 if (code as usize) < ALL.len() { Some(ALL[code as usize]) } else { None }

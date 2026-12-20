@@ -85,6 +85,7 @@ impl Arena {
         unsafe { f.write(Free { next: self.free[c] }) };
         self.free[c] = f;
     }
+    #[inline]
     fn carve(&mut self, size: usize) -> *mut u8 {
         if (self.end as usize) - (self.bump as usize) < size {
             self.refill();

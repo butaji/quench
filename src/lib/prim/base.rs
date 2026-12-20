@@ -72,12 +72,14 @@ pub fn get_metatable(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(vm.get_metatable(arg(a, 0)))
 }
 
+#[inline]
 pub fn set_metatable(vm: &mut Vm, a: &[Value]) -> Res {
     vm.set_metatable(arg(a, 0), arg(a, 1));
     Ok(arg(a, 0))
 }
 
 /// `(metafield v key)`: the field `key` (a string) of `v`'s metatable, or nil.
+#[inline]
 pub fn metafield(vm: &mut Vm, a: &[Value]) -> Res {
     let mt = vm.get_metatable(arg(a, 0));
     Ok(if mt.is_nil() { Value::NIL } else { vm.get(mt, arg(a, 1)) })

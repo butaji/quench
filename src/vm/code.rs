@@ -57,6 +57,7 @@ const fn konst_field(op: Op) -> Option<Field> {
     OPERANDS[op as usize].konst
 }
 
+#[inline]
 pub const fn jumps(op: Op) -> bool {
     OPERANDS[op as usize].jumps
 }
@@ -71,6 +72,7 @@ pub const fn words(op: Op) -> usize {
 }
 
 /// Offset of the constant in a cell of `op`.
+#[inline]
 pub const fn konst_at(op: Op) -> usize {
     HEAD + jumps(op) as usize
 }
@@ -149,6 +151,7 @@ fn handler_word(op: Op) -> u64 {
 }
 
 #[cfg(feature = "clif")]
+#[inline]
 fn handler_word(op: Op) -> u64 {
     super::clif::handler_word(op as usize, HANDLERS[op as usize] as usize) as u64
 }
@@ -157,6 +160,7 @@ fn handler_word(op: Op) -> u64 {
 ///
 /// # Safety
 /// `c` must point to a live, translated cell whose first word is writable.
+#[inline]
 pub unsafe fn generic(c: *mut u64) {
     // SAFETY: `c` is a translated cell, per this function's contract.
     let op = Op::from_u8(I(c).ins().code()).expect("a translated cell's op");
@@ -169,6 +173,7 @@ pub unsafe fn generic(c: *mut u64) {
 ///
 /// # Safety
 /// As [`generic`].
+#[inline]
 unsafe fn put(c: *mut u64, h: u64) {
     #[cfg(feature = "clif")]
     // SAFETY: as this function's contract.

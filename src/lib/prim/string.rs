@@ -22,6 +22,7 @@ pub fn to_str(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(vm.string(&text))
 }
 
+#[inline]
 pub fn len(vm: &mut Vm, a: &[Value]) -> Res {
     Ok(Value::int(bytes(vm, a, 0).len() as i64))
 }
@@ -47,6 +48,7 @@ fn intern_piece(vm: &mut Vm, s: Value, r: std::ops::Range<usize>, edit: impl FnO
 }
 
 /// `(str-sub s i j)`: bytes `i..=j` (empty when `i > j`).
+#[inline]
 pub fn sub(vm: &mut Vm, a: &[Value]) -> Res {
     let (i, j) = (int(vm, a, 1), int(vm, a, 2));
     let r = if i <= j { i as usize - 1..j as usize } else { 0..0 };

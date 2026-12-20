@@ -208,8 +208,12 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         for c in cells {
             let addr = c.addr as u64;
             // A revertible cell has no versions: a jump to its Block would skip a revert (cx.rs).
+            // A cell whose site no run has filled is no cell of the region: a path to it leaves
+            // for its handler, which fills the site (`unfilled`).
             let Some(&block) = own.get(&addr) else {
-                v.made.insert(addr, 0);
+                if !unfilled(host, prog, c) {
+                    v.made.insert(addr, 0);
+                }
                 continue;
             };
             v.blocks.insert((addr, (Env::new(), own_frame(&live, c))), block);
@@ -267,9 +271,52 @@ fn build(jit: &mut Jit, host: &Host, prog: &Program, cells: &[RegionCell], decla
         work.extend(colds.into_iter().map(|k| Work { name: k.name, body: k.body, op: c.op.clone(), cell: cl }));
     }
     b.seal_all_blocks();
+    // A check or move is residue where live code reads its value (`Cx::count_at`).
+    let read = live_values(b.func);
+    let mut c = census.get();
+    for (v, f) in &versions.borrow().counted {
+        if read.contains(v) {
+            *f(&mut c) += 1;
+        }
+    }
+    census.set(c);
     let target = jit.module.target_config();
     b.finalize(target);
     Ok((work, census.get(), entries))
+}
+
+/// A cell of a cached op whose site's first way is empty: no run has reached it, so nothing is known
+/// of the tables it meets. The region leaves for its handler there rather than print the site's
+/// generic probe.
+fn unfilled(host: &Host, prog: &Program, c: &RegionCell) -> bool {
+    let Some(body) = prog.op(&c.op) else { return false };
+    let mut ls = Vec::new();
+    prog.leaves(body, &mut ls);
+    let ways = host.konst("offset-of crate::vm::site::Site ways").zip(host.konst("offset-of crate::vm::site::Way shape"));
+    let Some((ways, shape)) = ways.filter(|_| ls.iter().any(|(k, _)| k == "s")) else { return false };
+    let at = host.layout.site + (ways + shape) as usize / size_of::<u64>();
+    c.image.get(at) == Some(&0)
+}
+
+/// The values the function's effects need: what its stores, calls, branches and traps read,
+/// and, back through the computations, what those read.
+fn live_values(func: &cranelift_codegen::ir::Function) -> FastSet<cranelift_codegen::ir::Value> {
+    let dfg = &func.dfg;
+    let effect = |i| {
+        let op = dfg.insts[i].opcode();
+        op.is_branch() || op.is_terminator() || op.is_call() || op.is_return() || op.can_store() || op.can_trap() || op.other_side_effects() || dfg.inst_results(i).is_empty()
+    };
+    let mut live = FastSet::default();
+    let mut work: Vec<_> = func.layout.blocks().flat_map(|bl| func.layout.block_insts(bl)).filter(|&i| effect(i)).collect();
+    while let Some(i) = work.pop() {
+        for v in dfg.inst_values(i) {
+            let v = dfg.resolve_aliases(v);
+            if live.insert(v) && let cranelift_codegen::ir::ValueDef::Result(d, _) = dfg.value_def(v) {
+                work.push(d);
+            }
+        }
+    }
+    live
 }
 
 /// The frame a cell's own Block holds (`cx::held`): none for a revertible cell, entered from its

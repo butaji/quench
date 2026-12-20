@@ -13,7 +13,7 @@
 //! table that has the shape, and needs no check of the words it loads.
 
 use super::str::Str;
-use crate::value::{TAG_INT, TAG_MIN, Value};
+use crate::value::{TAG_MIN, Value};
 
 pub struct Shape {
     keys: *const Vec<*mut Str>,
@@ -29,13 +29,14 @@ pub struct Shape {
     variants: Vec<(u32, u64, *const Shape)>,
 }
 
-/// A slot's or the items' kind: every table of the shape holds there an integer, a float, a table,
-/// or any word; `KIND_NONE`, no item yet.
+/// A slot's or the items' kind: every table of the shape holds there a float, a word of one tag
+/// (the kind is the tag: an integer, a table, a function, a string), or any word; `KIND_NONE`,
+/// no item yet.
 pub const KIND_NONE: u64 = 0;
-pub const KIND_INT: u64 = 1;
 pub const KIND_FLOAT: u64 = 2;
 pub const KIND_ANY: u64 = 3;
-pub const KIND_TABLE: u64 = 4;
+pub const KIND_INT: u64 = crate::value::TAG_INT;
+pub const KIND_TABLE: u64 = crate::value::TAG_TABLE;
 
 /// The variant of a shape that differs in its items' kind (`Shape::variants`).
 const ITEMS: u32 = u32::MAX;
@@ -44,10 +45,10 @@ const ITEMS: u32 = u32::MAX;
 #[inline(always)]
 pub fn kind_of(v: Value) -> u64 {
     match v.tag() {
-        TAG_INT => KIND_INT,
-        crate::value::TAG_TABLE => KIND_TABLE,
         t if t < TAG_MIN => KIND_FLOAT,
-        _ => KIND_ANY,
+        // Nil and booleans share a tag a later store rarely keeps; a big integer is any number.
+        crate::value::TAG_CONST | crate::value::TAG_BIGINT => KIND_ANY,
+        t => t,
     }
 }
 
@@ -171,6 +172,7 @@ impl Shapes {
     ///
     /// # Safety
     /// `s` must point to a live, non-dictionary shape made by `Shapes`, and `i` be below its length.
+    #[inline]
     pub unsafe fn fit(&mut self, s: *const Shape, i: usize, v: Value) -> *const Shape {
         // SAFETY: as this function's contract.
         if unsafe { Shape::fits(s, i, v) } { s } else { unsafe { self.variant(s, i as u32, KIND_ANY) } }
@@ -180,6 +182,7 @@ impl Shapes {
     ///
     /// # Safety
     /// `s` must point to a live shape made by `Shapes`.
+    #[inline]
     pub unsafe fn fit_item(&mut self, s: *const Shape, empty: bool, v: Value) -> *const Shape {
         // SAFETY: as this function's contract.
         unsafe {

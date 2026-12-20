@@ -5,17 +5,19 @@
 const ORDER: &str = "link/hot.order";
 
 fn main() {
-    println!("cargo::rerun-if-changed={ORDER}");
+    // The absolute path, not `ORDER`: cargo resolves a relative `rerun-if-changed` against the package
+    // root, but the link argument below names the file of this checkout. A cached build script that
+    // names another checkout's file (say, a deleted /tmp copy) reruns when that file is gone.
+    let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let order = format!("{dir}/{ORDER}");
+    println!("cargo::rerun-if-changed={order}");
     // The ordering is an lld option (bfd rejects it). x86-64 Linux links with lld: rustc's default
     // there, and `-fuse-ld=lld` in .cargo/config.toml for musl. Other Linux targets keep their linker.
     let lld = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
     if lld {
-        let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
-            println!("cargo::rustc-link-arg-bins=-Wl,--symbol-ordering-file,{dir}/{ORDER}");
-            // A name the binary does not define (a profile of another build) is not an error.
-            println!("cargo::rustc-link-arg-bins=-Wl,--no-warn-symbol-ordering");
-        }
+        println!("cargo::rustc-link-arg-bins=-Wl,--symbol-ordering-file,{order}");
+        // A name the binary does not define (a profile of another build) is not an error.
+        println!("cargo::rustc-link-arg-bins=-Wl,--no-warn-symbol-ordering");
     }
 }

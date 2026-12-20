@@ -248,14 +248,14 @@ impl<'p> Printer<'p> {
         }
     }
 
-    /// `goto PC`, `enter NEXT` (a (pc, base) pair) and `done`.
+    /// `goto PC`, `enter NEXT` or `leave NEXT` (a (pc, base) pair; the frame ended) and `done`.
     fn end(&mut self, name: &str, args: &[Ref]) -> R<T> {
         match name {
             "goto" => {
                 let (pre, pc) = self.operand(args[0])?;
                 Ok(pre.add(dispatch(pc, t().id("base"))))
             }
-            "enter" => {
+            "enter" | "leave" => {
                 let (pre, to) = self.operand(args[0])?;
                 let part = |n: usize| to.clone().p(".").lit(Literal::usize_unsuffixed(n));
                 Ok(pre.add(dispatch(part(0), part(1))))

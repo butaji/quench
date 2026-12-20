@@ -266,6 +266,8 @@
 (defprim pick-word val (prim::pick_word word code code code) 3 (fn (c a b) (select (flag c) a b)))
 (defprim goto end dispatch 3)
 (defprim enter end dispatch 3)
+; Continues in the caller: the frame has ended, and no code reads its registers again.
+(defprim leave end dispatch 3)
 (defprim done end Status::Done 1)
 
 ; Tables.
@@ -390,12 +392,10 @@
 ; Slot I of shape SH may hold V: its kind (`Shape::kinds`, fixed for the shape's life) is any word
 ; or V's kind. A store that does not fit is the runtime's, which moves the table to a wider shape.
 (defword (slot-kind sh i) (frozen (item (iadd sh (offset-of crate::heap::shape::Shape kinds)) i)))
-; V is of kind K: one test of its tag, none for any word.
+; V is of kind K: one test of its tag (a float's, or the tag K is), none for any word.
 (defword (of-kind k v)
   (if (eq k crate::heap::shape::KIND_ANY) 1
-      (if (eq k crate::heap::shape::KIND_INT) (is-int v)
-          (if (eq k crate::heap::shape::KIND_FLOAT) (is-float v)
-              (if (eq k crate::heap::shape::KIND_TABLE) (is-table v) 0)))))
+      (if (eq k crate::heap::shape::KIND_FLOAT) (is-float v) (is-tag v k))))
 (defword (fits sh i v) (of-kind (slot-kind sh i) v))
 ; Every array item of a table of shape SH may be V (`Shape::items`); a store that may not is the
 ; runtime's, which moves the table to a shape that holds it.

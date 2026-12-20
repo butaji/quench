@@ -82,7 +82,7 @@ fn baselines(rebase: bool) -> Result<BTreeMap<String, (f64, f64)>, String> {
     Ok(base)
 }
 
-/// The engine to measure: built from the tree under `LOOP_PROFILE` (incremental), never the fat-LTO one.
+/// The engine to measure: built from the tree under `LOOP_PROFILE`, the one optimized profile.
 pub fn engine() -> Result<PathBuf, String> {
     build_engine()
 }

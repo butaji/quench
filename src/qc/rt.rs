@@ -311,6 +311,7 @@ pub fn one(r: &Results) {
 }
 
 /// Returns `vals`: the first (nil when none), with all of them in `r`.
+#[inline]
 pub fn set(r: &Results, vals: &[Value]) -> Value {
     r.with_buf(|buf| {
         buf.clear();
@@ -354,6 +355,7 @@ pub fn list_all(vm: &mut Vm, r: &Results, fixed: &[Value], first: Value) -> Valu
 }
 
 /// A program closure's results for the VM: all of them when its return was multi-valued.
+#[inline]
 pub fn ret(vm: &mut Vm, a: Args, r: &Results, first: Value) -> usize {
     let n = r.n.replace(ONE);
     if n == ONE { vm.ret(a, &[first]) } else { vm.ret(a, &r.values()[..n]) }
