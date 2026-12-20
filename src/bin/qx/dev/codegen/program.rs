@@ -105,7 +105,7 @@ fn assemble(e: &mut Emit, init_body: T) -> Vec<T> {
     let uses = block_paths.iter().fold(uses, |acc, p| acc.p("#").bracket(t().id("allow").paren(t().id("unused_imports"))).id("use").path(p).p(";"));
     let lambdas = e.functions();
     let multi = e.facts.multi;
-    let mut out = uses.add(konst_struct(e.strings.len(), e.data.len()));
+    let mut out = uses.add(konst_struct(e.strings.len(), e.data.len(), e.sites));
     out = out.add(init(init_body)).add(dispatch(lambdas)).add(call_native(multi)).add(natives(e, multi)).add(install(e));
     std::iter::once(out).chain(groups(&e.items)).collect()
 }
@@ -182,10 +182,26 @@ fn vm_param() -> T {
     t().id("vm").p(":").p("&").id("mut").id("Vm")
 }
 
-fn konst_struct(strings: usize, data: usize) -> T {
+/// The program's constants struct, its copy (`duplicate`: the same constants renamed by a VM copy,
+/// fresh caches and results) and its release of the caches (`Drop`, which a leaked original never runs).
+fn konst_struct(strings: usize, data: usize, sites: usize) -> T {
     let array = |n: usize| t().bracket(t().id("Value").p(";").usize(n));
     let fields = t().id("s").p(":").add(array(strings)).p(",").id("d").p(":").add(array(data)).p(",").id("meta").p(":").id("Value").p(",").id("g").p(":").id("usize").p(",").id("sites").p(":").p("*").id("mut").path(&["crate", "vm", "site", "Site"]).p(",").id("res").p(":").path(&["rt", "Results"]);
+    let fresh = t().id("K").brace(t().commas([
+        t().id("s").p(":").id("self").p(".").id("s").p(".").id("map").paren(ident("rename")),
+        t().id("d").p(":").id("self").p(".").id("d").p(".").id("map").paren(ident("rename")),
+        t().id("meta").p(":").id("rename").paren(t().id("self").p(".").id("meta")),
+        t().id("g").p(":").id("self").p(".").id("g"),
+        t().id("sites").p(":").add(call(&["rt", "sites"], [t().usize(sites)])),
+        t().id("res").p(":").add(call(&["rt", "Results", "new"], [])),
+    ]));
+    let params = t().p("&").id("self").p(",").id("rename").p(":").p("&").id("dyn").id("Fn").paren(t().id("Value")).p("->").id("Value");
+    let duplicate = t().id("pub").id("fn").id("duplicate").paren(params).p("->").id("K").brace(fresh);
+    let release = t().id("unsafe").brace(call(&["drop"], [call(&["Box", "from_raw"], [call(&["std", "ptr", "slice_from_raw_parts_mut"], [t().id("self").p(".").id("sites"), t().usize(sites)])])]));
+    let drop_impl = t().id("impl").id("Drop").id("for").id("K").brace(t().id("fn").id("drop").paren(t().p("&").id("mut").id("self")).brace(release));
     t().p("#").bracket(t().id("allow").paren(t().id("dead_code"))).id("pub").id("struct").id("K").brace(fields)
+        .add(t().id("impl").id("K").brace(duplicate))
+        .add(drop_impl)
 }
 
 fn init(body: T) -> T {

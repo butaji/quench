@@ -25,6 +25,9 @@ pub struct Host {
     /// The binding-time annotation installed in this VM last, with the state it was installed from
     /// (`mix::project::first`) and the reusable pinned slot holding its root.
     pub(crate) installed: Option<(std::sync::Arc<String>, usize)>,
+    /// The natively compiled programs' constants this VM owns, copies made by `Vm::duplicate`:
+    /// each is released with the VM.
+    pub(crate) copies: Vec<Box<dyn std::any::Any>>,
 }
 
 impl Default for Host {
@@ -45,6 +48,7 @@ impl Host {
             code_from: 0,
             records: None,
             installed: None,
+            copies: Vec::new(),
         }
     }
 }

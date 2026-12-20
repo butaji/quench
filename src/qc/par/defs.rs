@@ -10,6 +10,7 @@ const NONE: u32 = u32::MAX;
 const SEEDED: u32 = 1 << (u32::BITS - 1);
 
 /// The top-level definitions loaded, in load order, and each symbol's last.
+#[derive(Clone)]
 pub struct Defs {
     forms: Vec<Ref>,
     by_sym: Vec<u32>,

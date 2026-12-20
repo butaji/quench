@@ -45,46 +45,34 @@ fn eval_p1<T>(vm: &mut Vm, src: &str, inspect: impl FnOnce(&Proto) -> T) -> Resu
 }
 
 thread_local! {
-    /// The JS VMs this thread has finished with: each is reset to a fresh realm when leased again.
-    static JS_VMS: std::cell::RefCell<Vec<Vm>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The JS realm this thread leases copies of: built once, and never leased itself.
+    static JS_TEMPLATE: std::cell::OnceCell<Vm> = const { std::cell::OnceCell::new() };
 }
 
-/// A JS VM leased from this thread's pool (`js_vm`); it returns to the pool when dropped, unless
-/// the thread is panicking, when its state is not trusted.
-pub(crate) struct JsVm(Option<Vm>);
+/// A JS VM leased from this thread: a copy of the template realm (mix and the JS runtime loaded),
+/// which is freed when the lease is dropped.
+pub(crate) struct JsVm(Vm);
 
 impl std::ops::Deref for JsVm {
     type Target = Vm;
     fn deref(&self) -> &Vm {
-        self.0.as_ref().expect("a leased JS VM")
+        &self.0
     }
 }
 
 impl std::ops::DerefMut for JsVm {
     fn deref_mut(&mut self) -> &mut Vm {
-        self.0.as_mut().expect("a leased JS VM")
+        &mut self.0
     }
 }
 
-impl Drop for JsVm {
-    fn drop(&mut self) {
-        if let Some(vm) = self.0.take().filter(|_| !std::thread::panicking()) {
-            let _ = JS_VMS.try_with(|pool| pool.borrow_mut().push(vm));
-        }
-    }
-}
-
-/// A JS VM in a fresh realm with mix and the JS runtime loaded: a VM this thread has finished
-/// with, reset, or else a new one. Building one costs far more than resetting it.
+/// A JS VM in a fresh realm: a copy of this thread's template, which costs far less than a
+/// realm built from its sources (`fresh_js_vm`).
 pub(crate) fn js_vm() -> JsVm {
-    if let Some(mut vm) = JS_VMS.with(|pool| pool.borrow_mut().pop()) {
-        call(&mut vm, "es-realm-reset", &[]).expect("reset JS realm");
-        return JsVm(Some(vm));
-    }
-    JsVm(Some(fresh_js_vm()))
+    JS_TEMPLATE.with(|t| JsVm(t.get_or_init(fresh_js_vm).duplicate()))
 }
 
-/// A JS VM built in a fresh realm, never leased: what a reset one must behave like.
+/// A JS VM built in a fresh realm, never copied: what a copy of the template must behave like.
 fn fresh_js_vm() -> Vm {
     let (mut vm, _) = vm_with_mix().expect("vm_with_mix");
     crate::lib::open_all(&mut vm);
@@ -498,7 +486,7 @@ fn first_text_mismatch(a: &str, b: &str) -> Option<(usize, String, String)> {
 
 /// Every source goes through the host interpreter, mix(interpreter, source)
 /// and cogen(interpreter)(source). Only the compiler is shared between scripts.
-/// The generated code runs in a reset realm with the same host setup as P1.
+/// The generated code runs in a copy of the base realm with the same host setup as P1.
 fn check_js_projections(corpus: &[(&str, &str)]) {
     let gaps = js_projection_gaps(corpus);
     assert!(gaps.is_empty(), "{} JS projection failures:\n{}", gaps.len(), gaps.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>().join("\n"));
@@ -516,12 +504,15 @@ fn js_projection_gaps(corpus: &[(&str, &str)]) -> Vec<(&'static str, String)> {
         assert_eq!(value, want, "P1 on {src}");
         code
     });
-    let mut vm = js_vm();
-    let compile = pinned(&mut vm, |vm, r| project::load_blocks(vm, r, &compiler.blocks, "jsc"));
+    let mut base = js_vm();
+    pinned(&mut base, |vm, r| project::load_blocks(vm, r, &compiler.blocks, "jsc"));
+    let compile_at = base.pinned_len() - 1;
     let mut gaps = Vec::new();
     for (&(src, want), p1) in corpus.iter().zip(first) {
+        // Each program runs in a copy of the base realm, which holds the compiler.
+        let mut vm = base.duplicate();
+        let compile = vm.pinned_at(compile_at);
         vm.rooted(|vm, r| {
-            call(vm, "es-realm-reset", &[]).expect("reset JS realm");
             let ast = js::source(vm, src, "test.js").expect("parse");
             let ast = r.push(vm, ast);
             let residual = match project::generate(vm, r, compile, ast, interp.name) {
@@ -825,10 +816,10 @@ fn js_block_function_initialization_uses_layout() {
     assert!(!code.contains("JI-WITH"), "{code}");
 }
 
-/// A pooled JS VM, reset and leased again, answers a probe as a fresh one does after a program
-/// that mutates globals and prototypes: the pool cannot leak state across tests.
+/// A JS VM copied from the template answers a probe as a fresh one does after a program that
+/// mutates globals and prototypes: the template is never run, so no lease leaks state into another.
 #[law]
-fn js_reset_vm_behaves_like_a_fresh_one() {
+fn js_copied_vm_behaves_like_a_fresh_one() {
     const DIRTY: &str = "globalThis.leaked = 1; var declared = 2; Object.prototype.polluted = 3; Array.prototype.polluted = 4; 0;";
     const PROBE: &str = "[typeof leaked, typeof declared, typeof Object.prototype.polluted, typeof Array.prototype.polluted, [1].map(x => x + 1)[0]].join(',')";
     let want = js_direct_str(&mut fresh_js_vm(), PROBE).unwrap();
@@ -837,8 +828,8 @@ fn js_reset_vm_behaves_like_a_fresh_one() {
         js_direct_str(&mut used, DIRTY).unwrap();
         assert_ne!(js_direct_str(&mut used, PROBE).unwrap(), want, "the dirty VM shows its mutations");
     }
-    let mut reused = js_vm();
-    assert_eq!(js_direct_str(&mut reused, PROBE).unwrap(), want, "a reset VM behaves like a fresh one");
+    let mut copied = js_vm();
+    assert_eq!(js_direct_str(&mut copied, PROBE).unwrap(), want, "a copied VM behaves like a fresh one");
 }
 
 #[law]

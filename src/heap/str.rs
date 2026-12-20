@@ -136,6 +136,10 @@ impl Interner {
         self.count = live.len();
         live.into_iter().for_each(|s| Self::insert(&mut self.slots, s));
     }
+    /// Every interned string.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = *mut Str> + '_ {
+        self.slots.iter().copied().filter(|s| !s.is_null())
+    }
     /// Frees every string.
     pub fn free_all(&mut self, arena: &mut Arena) {
         for s in std::mem::take(&mut self.slots).into_iter().filter(|s| !s.is_null()) {

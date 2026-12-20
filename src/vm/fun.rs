@@ -19,8 +19,9 @@ pub struct Fun {
     /// The cell a call runs before the first: the translating handler, then this `Fun`. It stays,
     /// so a frame laid before the translation still finds the code.
     stub: [u64; code::HEAD],
-    /// The instructions not yet translated (empty once `code` is).
-    ins: Box<[Ins]>,
+    /// The instructions, as loaded: the source a copy of this prototype translates again
+    /// (`duplicate`). An image drops them once it is translated (`prepare_image`).
+    pub(crate) ins: Box<[Ins]>,
     pub code: Box<[u64]>,
     /// The word offset of each instruction's cell (and the code's end).
     starts: Box<[u32]>,
@@ -75,6 +76,36 @@ impl Fun {
         funs.push(f);
         f
     }
+    /// A new prototype with this one's code, flags and names, and constants `consts` (the caller's
+    /// renaming of this one's): untranslated, with no nested prototypes yet, which the caller sets
+    /// (`protos`). Its code is translated at its first call, as a loaded one's is.
+    pub(crate) fn duplicate(&self, consts: Box<[Value]>) -> *mut Fun {
+        let f = Box::into_raw(Box::new(Fun {
+            entry: std::ptr::null(),
+            stub: [stub_handler() as u64, 0],
+            ins: self.ins.clone(),
+            code: Box::default(),
+            starts: Box::default(),
+            consts,
+            protos: Box::default(),
+            marked: false,
+            upvals: self.upvals.clone(),
+            params: self.params,
+            fixed: self.fixed,
+            regs: self.regs,
+            lines: self.lines.clone(),
+            notes: self.notes.clone(),
+            names: self.names.clone(),
+            name: self.name.clone(),
+            source: self.source.clone(),
+        }));
+        // SAFETY: just made; the stub names its Fun, whose box does not move.
+        unsafe {
+            (*f).stub[code::HEAD - 1] = f as u64;
+            (*f).entry = (*f).stub.as_ptr();
+        }
+        f
+    }
     /// The address range of the translated code (empty until the first call).
     pub(crate) fn code_range(&self) -> (usize, usize) {
         let start = self.code.as_ptr() as usize;
@@ -86,7 +117,6 @@ impl Fun {
             (self.code, self.starts) = code::translate(&self.ins, &self.consts, &self.name);
             #[cfg(feature = "clif")]
             super::clif::mark_function(&mut self.code, &self.starts);
-            self.ins = Box::default();
             self.entry = self.code.as_ptr();
         }
     }
@@ -158,6 +188,7 @@ impl Vm {
             // SAFETY: the heap owns each live function and startup has no active frames.
             let fun = unsafe { &mut *ptr };
             fun.translate();
+            fun.ins = Box::default();
             fun.stub.fill(0);
         }
     }

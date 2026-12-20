@@ -9,6 +9,7 @@ const EMPTY: u32 = u32::MAX;
 /// Starting capacity of the lookup table (a power of two).
 const SLOTS_MIN: usize = 256;
 
+#[derive(Clone)]
 pub struct Syms {
     bytes: Vec<u8>,
     /// `ends[s]`: the end of symbol `s` in `bytes`; it starts where symbol `s - 1` ends.

@@ -149,6 +149,20 @@ impl Hash {
         }
         h
     }
+    /// Places every entry again by its key's hash, in the same block: a key hashed by its address
+    /// (any key but a string) is placed by the address it has now, after its renaming.
+    pub(crate) fn reseat(&mut self) {
+        if self.0.is_null() {
+            return;
+        }
+        let old: Vec<Entry> = self.ents().to_vec();
+        self.ents_mut().fill((Value::NIL, Value::NIL));
+        // SAFETY: the block is live.
+        unsafe { (*self.0).used = 0 };
+        for (k, v) in old.into_iter().filter(|e| !e.0.is_nil()) {
+            self.insert(k, v);
+        }
+    }
     /// Frees the block.
     pub(crate) fn free(self, arena: &mut Arena) {
         if !self.0.is_null() {
