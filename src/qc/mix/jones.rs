@@ -509,10 +509,49 @@ pub(crate) fn js2_vm() -> Vm {
     vm
 }
 
-/// The programs the staged interpreter's stage-1 laws cover: the corpus without its classes.
+/// The programs the staged interpreter's laws cover: the whole corpus, its classes included.
 fn js2_corpus() -> Vec<(&'static str, &'static str)> {
-    JS_CORPUS.iter().copied().filter(|(src, _)| !src.contains("class ")).collect()
+    JS_CORPUS.iter().copied().collect()
 }
+
+/// The staged interpreter's classes: programs whose values the old interpreter (js-interp's class
+/// code) gives, each checked by the old interpreter, js2 direct evaluation, its first projection and
+/// its second projection (cogen).
+const JS2_CLASS: &[(&str, &str)] = &[
+    ("class A { m(x) { return x * 2; } } new A().m(21);", "42"),
+    ("class P { constructor(a, b) { this.a = a; this.b = b; } sum() { return this.a + this.b; } } new P(3, 4).sum();", "7"),
+    ("class S { static twice(n) { return n * 2; } } S.twice(5);", "10"),
+    ("class G { constructor() { this._v = 1; } get v() { return this._v * 10; } set v(x) { this._v = x; } } let g = new G(); g.v = 4; g.v;", "40"),
+    ("let k = 'hi'; class C { [k + '!']() { return 'ok'; } } new C()['hi!']();", "ok"),
+    ("class A { constructor(x) { this.x = x; } f() { return this.x + 1; } } class B extends A { constructor(x) { super(x * 2); } f() { return super.f() * 10; } } new B(5).f();", "110"),
+    ("class A { constructor(x) { this.x = x; } } class B extends A {} new B(9).x;", "9"),
+    ("class A { get q() { return 'a'; } } class B extends A { get q() { return super.q + 'b'; } } new B().q;", "ab"),
+    ("class A { static n = 2; static { A.m = A.n * 5; } } A.m;", "10"),
+    ("class A { #f() { return 7; } g() { return this.#f() + 1; } } new A().g();", "8"),
+    ("class A { static #s = 3; static get() { return A.#s; } } A.get();", "3"),
+    ("class A { #p = 1; static has(o) { return #p in o; } } A.has(new A()) + ' ' + A.has({});", "true false"),
+    ("class A { #v = 1; get #g() { return this.#v + 1; } set #g(x) { this.#v = x; } run() { this.#g = 5; return this.#g; } } new A().run();", "6"),
+    ("class A { constructor() { this.t = new.target === B; } } class B extends A {} new B().t;", "true"),
+    ("let r = 'no'; try { D1; } catch (e) { r = 'yes'; } class D1 {} r;", "yes"),
+    ("let E = class { hi() { return 'hi'; } }; new E().hi() + E.name;", "hiE"),
+    ("const K = class Inner { who() { return Inner.name; } }; new K().who();", "Inner"),
+    ("class A { constructor() { this.n = 3; } f() { let g = () => this.n * 2; return g(); } } new A().f();", "6"),
+    ("class A {} class B extends A { constructor() { let r; try { this.q; } catch (e) { r = 'tdz'; } super(); this.r = r; } } new B().r;", "tdz"),
+    ("class A { x = 5; f = () => this.x; } let a = new A(); let f = a.f; f();", "5"),
+    ("class A {} let r = 'no'; try { A(); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static s() { return 'S'; } } class B extends A {} B.s();", "S"),
+    ("class A {} class B extends A {} new B() instanceof A;", "true"),
+    ("class A { a = 1; b = this.a + 1; constructor() { this.c = this.b + 1; } } new A().c;", "3"),
+    ("class A { constructor() { this.base = 1; } } class B extends A { x = this.base + 1; } new B().x;", "2"),
+    ("class A { #p = 1; static read(o) { return o.#p; } } let r = 'no'; try { A.read({}); } catch (e) { r = 'err'; } r;", "err"),
+    ("class A { static { this.z = 9; } } A.z;", "9"),
+    ("let out = 0; for (let i = 0; i < 3; i++) { class Q { v = i; } out += new Q().v; } out;", "3"),
+    ("class A { static f(x) { return x + 1; } } class B extends A { static f(x) { return super.f(x) * 2; } } B.f(3);", "8"),
+    ("class A { get p() { return 1; } } Object.getOwnPropertyDescriptor(A.prototype, 'p').get.name;", "get p"),
+    ("class A { f = class {}; } new A().f.name;", "f"),
+    ("class A {} class B extends A { m() { super.v = 3; return this.v; } } new B().m();", "3"),
+    ("let key = 'st'; class A { static [key]() { return 'dyn'; } } A.st();", "dyn"),
+];
 
 /// Direct evaluation by the staged interpreter (its entry on the program's AST), the value as a string.
 fn js2_direct(vm: &mut Vm, src: &str) -> Result<String, String> {
@@ -623,6 +662,74 @@ fn js2_second_projection() {
             assert_eq!(got, direct, "js2 P2/P3 compiler mismatch on `{src}`");
         }
     });
+}
+
+/// The result of running a residual's program in `vm`, as a string.
+fn js2_run_residual(vm: &mut Vm, residual: Value) -> Result<String, String> {
+    let proto = compile_residual(vm, residual, "test.js").map_err(|e| e.to_string())?;
+    let main = boot::run(vm, proto).map_err(|e| e.to_string())?[0];
+    let res = vm.call(main, &[]).map_err(|e| shown(vm, e))?;
+    Ok(val_str(vm, res.first().copied().unwrap_or(Value::NIL)))
+}
+
+/// The staged interpreter's classes: each program's value is the old interpreter's (eval_direct on
+/// JS_INTERP), and js2 gives it by direct evaluation, by its first projection and by its second
+/// projection (the cogen compiler, over the whole list in one VM).
+#[law]
+fn js2_classes() {
+    use super::project::JS2_INTERP;
+    let outcomes = crate::parallel::map(JS2_CLASS, |&(src, want)| {
+        let mut bad = Vec::new();
+        let mut old = js_vm();
+        match eval_direct(&mut old, src) {
+            Ok(v) => {
+                let got = val_str(&mut old, v);
+                if got != want {
+                    bad.push(format!("old interpreter gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("old interpreter failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        let mut vm = js2_vm();
+        match js2_direct(&mut vm, src) {
+            Ok(got) if got == want => {}
+            Ok(got) => bad.push(format!("js2 direct gives {got} on `{src}`, want {want}")),
+            Err(e) => bad.push(format!("js2 direct failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        match js2_p1_counted(&mut vm, src) {
+            Ok((value, _, _)) => {
+                let got = val_str(&mut vm, value);
+                if got != want {
+                    bad.push(format!("js2 P1 gives {got} on `{src}`, want {want}"));
+                }
+            }
+            Err(e) => bad.push(format!("js2 P1 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+        }
+        bad
+    });
+    let mut bad: Vec<String> = outcomes.into_iter().flatten().collect();
+    let by_cogen = project::compiler(&JS2_INTERP).expect("P3: cogen(js2-interp)");
+    let mut vm = js2_vm();
+    vm.rooted(|vm, r| {
+        let compile = project::load_blocks(vm, r, &by_cogen.blocks, "jsc2c").expect("load jsc2c");
+        for &(src, want) in JS2_CLASS {
+            let ast = js::source(vm, src, "test.js").expect("parse");
+            vm.root_forever(ast);
+            let residual = match project::generate(vm, r, compile, ast, "js2") {
+                Ok(x) => x,
+                Err(e) => {
+                    bad.push(format!("jsc2c generate failed on `{src}`: {e}"));
+                    continue;
+                }
+            };
+            match js2_run_residual(vm, residual) {
+                Ok(got) if got == want => {}
+                Ok(got) => bad.push(format!("js2 P2 gives {got} on `{src}`, want {want}")),
+                Err(e) => bad.push(format!("js2 P2 failed on `{src}`: {}", e.lines().next().unwrap_or(""))),
+            }
+        }
+    });
+    assert!(bad.is_empty(), "{} class programs wrong:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The first projection of qc-interp has no interpreter left in it: no residual names an

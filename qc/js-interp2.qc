@@ -24,10 +24,10 @@
 
 (define STRUCTURAL
   '("ic-ev" "ic-body" "ic-mut?" "jt-add" "jt-add-target" "jt-anon-fn?" "jt-args" "jt-args-stage"
-    "jt-arr" "jt-arr-elems" "jt-arrow-body" "jt-assign" "jt-assign-ident" "jt-assign-member"
+    "jt-arr" "jt-arr-elems" "jt-arrow-body" "jt-assign" "jt-assign-ident" "jt-assign-member" "jt-assign-plain"
     "jt-assigned-here" "jt-assigned-kids" "jt-assigned-walk" "jt-binary" "jt-block"
     "jt-body-run" "jt-break" "jt-call" "jt-catch" "jt-catch-body" "jt-cell-read"
-    "jt-closure-kids" "jt-closure?" "jt-const?" "jt-cont-env" "jt-continue" "jt-copy-iter"
+    "jt-closure-kids" "jt-closure?" "jt-const?" "jt-cont-env" "jt-continue" "jt-copy-back" "jt-copy-iter"
     "jt-copy-names" "jt-decl-names" "jt-decl-set" "jt-decls" "jt-default" "jt-delete"
     "jt-dowhile" "jt-expr" "jt-expr-named" "jt-finally" "jt-find-kids" "jt-find?" "jt-fn-init"
     "jt-fn-length" "jt-fn-value" "jt-for" "jt-for-cells" "jt-for-copy" "jt-for-loop"
@@ -60,6 +60,7 @@
   ("jt-assign" S S S S)
   ("jt-assign-ident" S S S S)
   ("jt-assign-member" S S S S)
+  ("jt-assign-plain" S S S S)
   ("jt-assigned-here" S S)
   ("jt-assigned-kids" S S S)
   ("jt-assigned-walk" S S)
@@ -77,6 +78,7 @@
   ("jt-cont-env" S D S)
   ("jt-continue" S S D D)
   ("jt-copy-args" D D D D)
+  ("jt-copy-back" S S D)
   ("jt-copy-iter" S S S S D S S D S)
   ("jt-copy-names" S S S S S S D S S D S)
   ("jt-decl-names" S S S)
@@ -92,7 +94,7 @@
   ("jt-find?" S S)
   ("jt-fn-init" S S S)
   ("jt-fn-length" S S)
-  ("jt-fn-value" S S S)
+  ("jt-fn-value" S S D)
   ("jt-for" S S D D S)
   ("jt-for-cells" S S S S S D D S)
   ("jt-for-copy" S S S S D D S)
@@ -115,7 +117,7 @@
   ("jt-member-key" S S)
   ("jt-member?" S S)
   ("jt-mut?" S S)
-  ("jt-name" S)
+  ("jt-name" D)
   ("jt-named-fn-expr" S S)
   ("jt-neg" D)
   ("jt-new" S S)
@@ -225,6 +227,7 @@
         (cond ((= tag "FuncExpr") acc)
               ((= tag "FuncDecl") acc)
               ((= tag "Arrow") acc)
+              ((= tag "Class") acc)
               ((and (= tag "VarDecl") (= (get x 2) "var")) (jt-decl-names (get x 3) 1 acc))
               (else (jt-vars-kids x 1 acc))))
       acc))
@@ -236,13 +239,13 @@
   (if (> i (len ds)) acc (jt-decl-names ds (+ i 1) (jt-add (get (get ds i) 2) acc))))
 
 ; Whether `this` (what = "This") or `arguments` (what = "arguments") is used in x: arrows inherit
-; them, other functions have their own.
+; them, other functions have their own. A super reference uses `this` (its receiver), too.
 (define (jt-uses? x what)
   (if (= (kind x) "table")
       (let ((tag (jt-tag x)))
         (cond ((= tag "FuncExpr") #f)
               ((= tag "FuncDecl") #f)
-              ((and (= what "This") (= tag "This")) #t)
+              ((and (= what "This") (or (= tag "This") (= tag "Super"))) #t)
               ((and (= what "arguments") (= tag "Ident") (= (get x 2) "arguments")) #t)
               (else (jt-uses-kids x 1 what))))
       #f))
@@ -255,6 +258,7 @@
   (if (= (kind x) "table")
       (let ((tag (jt-tag x)))
         (cond ((= tag "FuncExpr") #t)
+              ((= tag "Class") #t)
               ((= tag "FuncDecl") #t)
               ((= tag "Arrow") #t)
               (else (jt-closure-kids x 1))))
@@ -315,9 +319,9 @@
 
 ; The environment after the lexical declarations of a statement that have been initialized.
 (define (jt-stmt-env s env)
-  (if (and (= (jt-tag s) "VarDecl") (not (= (get s 2) "var")))
-      (jt-init-marks (get s 3) 1 env)
-      env))
+  (cond ((and (= (jt-tag s) "VarDecl") (not (= (get s 2) "var"))) (jt-init-marks (get s 3) 1 env))
+        ((= (jt-tag s) "ClassDecl") (jt-mark (.. "%init:" (get (get s 2) 2)) #t env))
+        (else env)))
 
 (define (jt-init-marks ds i env)
   (if (> i (len ds))
@@ -347,7 +351,7 @@
 
 (define (jt-this env)
   (let ((tc (ic-lookup env JT-THIS)))
-    (if tc (cell-get tc) (es-global))))
+    (if tc (jc-this-check (cell-get tc) env) (es-global))))
 
 ; Stores v into the name, returning v: a binding's cell, or the global object's property.
 (define (jt-put-name name v env)
@@ -388,6 +392,7 @@
           ((= tag "Template") (jt-tmpl (get e 2) 1 env ""))
           ((= tag "Seq") (jt-seq (get e 2) 1 env ES-UNDEF))
           ((= tag "Unary") (jt-unary (get e 2) (get e 3) env))
+          ((and (= tag "Binary") (jc-priv-in? e env)) (jc-priv-in e env))
           ((= tag "Binary") (jt-binary (get e 2) (get e 3) (get e 4) env))
           ((= tag "Logical") (jt-logical (get e 2) (get e 3) (get e 4) env))
           ((= tag "Cond") (if (es-to-bool (jt-expr (get e 2) env)) (jt-expr (get e 3) env) (jt-expr (get e 4) env)))
@@ -400,6 +405,8 @@
           ((= tag "Arrow") (jt-fn-value e env nil))
           ((= tag "Object") (jt-object (get e 2) env))
           ((= tag "Array") (jt-arr (get e 2) env))
+          ((= tag "Class") (jc-class e env nil))
+          ((= tag "Meta") (jc-meta e env))
           (else (fail (.. "js2: the expression " tag " is not in stage 1"))))))
 
 (define (jt-binary op l r env)
@@ -461,10 +468,12 @@
   (if (= (get e 4) 1) (jt-expr (get e 3) env) (get e 3)))
 
 (define (jt-member e env)
-  (if (= (get e 5) 1)
-      (fail "js2: optional chaining is not in stage 1")
-      (let ((obj (jt-expr (get e 2) env)))
-        (es-obj-get obj (jt-member-key e env)))))
+  (if (jc-special-member? e env)
+      (jc-member e env)
+      (if (= (get e 5) 1)
+          (fail "js2: optional chaining is not in stage 1")
+          (let ((obj (jt-expr (get e 2) env)))
+            (es-obj-get obj (jt-member-key e env))))))
 
 (define (jt-update op prefix target env)
   (if (= (jt-tag target) "Ident")
@@ -474,12 +483,14 @@
             (do (jt-put-name name nv env)
                 (if (= prefix 1) nv old)))))
       (if (= (jt-tag target) "Member")
-          (let ((obj (jt-expr (get target 2) env)))
-            (let ((key (jt-prop-key (jt-member-key target env))))
-              (let ((old (jt-to-numeric (es-obj-get obj key))))
-                (let ((nv (jt-update-val op old)))
-                  (do (es-obj-set-with obj key nv (ic-has? env JT-STRICT))
-                      (if (= prefix 1) nv old))))))
+          (if (jc-special-member? target env)
+              (jc-update-special op prefix target env)
+              (let ((obj (jt-expr (get target 2) env)))
+                (let ((key (jt-prop-key (jt-member-key target env))))
+                  (let ((old (jt-to-numeric (es-obj-get obj key))))
+                    (let ((nv (jt-update-val op old)))
+                      (do (es-obj-set-with obj key nv (ic-has? env JT-STRICT))
+                          (if (= prefix 1) nv old)))))))
           (fail "js2: an update of this target is not in stage 1"))))
 
 (define (jt-to-numeric v)
@@ -515,6 +526,11 @@
                 (jt-put-name name (es-assign-op op old (jt-expr ve env)) env)))))
 
 (define (jt-assign-member op target ve env)
+  (if (jc-special-member? target env)
+      (jc-assign-special op target ve env)
+      (jt-assign-plain op target ve env)))
+
+(define (jt-assign-plain op target ve env)
   (let ((obj (jt-expr (get target 2) env)))
     (let ((key (jt-prop-key (jt-member-key target env))))
       (cond ((= op "=")
@@ -530,8 +546,7 @@
                     (let ((v (es-assign-op op old (jt-expr ve env))))
                       (do (es-obj-set-with obj key v (ic-has? env JT-STRICT)) v))))))))
 
-(define (jt-expr-named e env name)
-  (if (and name (jt-anon-fn? e)) (jt-fn-value e env name) (jt-expr e env)))
+(define (jt-expr-named e env name) (jc-named-expr e env name))
 
 (define (jt-anon-fn? e)
   (or (= (jt-tag e) "Arrow") (and (= (jt-tag e) "FuncExpr") (not (get e 2)))))
@@ -552,12 +567,15 @@
   (if (= (get e 4) 1)
       (fail "js2: optional chaining is not in stage 1")
       (let ((callee (get e 2)))
-        (if (= (jt-tag callee) "Member")
-            (let ((obj (jt-expr (get callee 2) env)))
-              (let ((f (es-obj-get obj (jt-member-key callee env))))
-                (es-fn-call f obj (jt-args (get e 3) 1 env (es-arr-new)))))
-            (let ((f (jt-expr callee env)))
-              (es-fn-call f ES-UNDEF (jt-args (get e 3) 1 env (es-arr-new))))))))
+        (cond ((= (jt-tag callee) "Super") (jc-super-call e env))
+              ((jc-special-member? callee env) (jc-call-member callee (get e 3) env))
+              ((= (jt-tag callee) "Member")
+               (let ((obj (jt-expr (get callee 2) env)))
+                 (let ((f (es-obj-get obj (jt-member-key callee env))))
+                   (es-fn-call f obj (jt-args (get e 3) 1 env (es-arr-new))))))
+              (else
+               (let ((f (jt-expr callee env)))
+                 (es-fn-call f ES-UNDEF (jt-args (get e 3) 1 env (es-arr-new)))))))))
 
 (define (jt-new e env)
   (let ((ctor (jt-expr (get e 2) env)))
@@ -687,6 +705,7 @@
           ((= tag "If") (jt-if s env ret brk cont last))
           ((= tag "Empty") last)
           ((= tag "FuncDecl") last)
+          ((= tag "ClassDecl") (do (jc-decl-stmt s env) last))
           ((= tag "Return") (throw ret (if (get s 2) (jt-expr (get s 2) env) ES-UNDEF)))
           ((= tag "Throw") (fail (es-err-wrap (jt-expr (get s 2) env))))
           ((= tag "Break") (jt-break (get s 2) env brk last))
@@ -875,6 +894,7 @@
         (let ((tag (jt-tag s)))
           (cond ((and (= tag "VarDecl") (not (= (get s 2) "var")))
                  (jt-lex-cells (get s 3) 1 (get s 2) env stmts i top ret brk cont last))
+                ((= tag "ClassDecl") (jc-scope-class stmts i env top ret brk cont last))
                 ((and (= tag "FuncDecl") (not top))
                  (let ((n (get s 2)))
                    (let ((c (cell ES-UNDEF n #t)))
@@ -946,6 +966,14 @@
           (jt-copy-names names (get ns 2) vk outer
                          (if (= vk "const") (jt-mark (.. "%const:" n) #t (ic-extend env n ci)) (ic-extend env n ci))
                          s k lc ff ret lbls)))))
+
+; The names' cells of the iteration (ienv) write back into the loop's outer cells (the mutable ones).
+(define (jt-copy-back ns outer ienv)
+  (if (not ns)
+      nil
+      (let ((n (get ns 1)))
+        (do (if (ic-mut? n outer) (cell-set! (ic-lookup outer n) (cell-get (ic-lookup ienv n))) nil)
+            (jt-copy-back (get ns 2) outer ienv)))))
 
 (define (jt-copy-iter names outer ienv s k lc ff ret lbls)
   (do (if (cell-get ff) (cell-set! ff #f) (jt-opt-expr (get s 4) ienv))

@@ -3,7 +3,7 @@
 use oxc_ast::ast::{
     Argument, BindingPattern, CatchParameter, ClassElement, Declaration,
     ExportDefaultDeclarationKind, Expression, ForStatementInit, ForStatementLeft, Function,
-    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, Statement,
+    FunctionBody, ImportDeclarationSpecifier, MethodDefinitionKind, PropertyKey, Statement,
     VariableDeclaration, VariableDeclarationKind,
 };
 
@@ -439,7 +439,23 @@ impl Lower<'_> {
             }
         }
         let mr = self.list(members);
-        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr]))
+        // The class's private names ("#x" tags, each once, in order): the static scope of its private members.
+        let mut privs: Vec<&str> = Vec::new();
+        for el in elements {
+            let key = match el {
+                ClassElement::MethodDefinition(m) => Some(&m.key),
+                ClassElement::PropertyDefinition(p) => Some(&p.key),
+                _ => None,
+            };
+            if let Some(PropertyKey::PrivateIdentifier(id)) = key {
+                if !privs.contains(&id.name.as_str()) {
+                    privs.push(id.name.as_str());
+                }
+            }
+        }
+        let priv_tags: Vec<Ref> = privs.iter().map(|n| self.priv_tag(n)).collect();
+        let pr = self.list(priv_tags);
+        Ok(self.node("Class", &[name_ref, super_ref, ctor, mr, pr]))
     }
 
 }
