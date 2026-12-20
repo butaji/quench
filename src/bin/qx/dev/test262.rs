@@ -545,6 +545,7 @@ fn collect_pat_names(b: &Blocks, r: ql::block::Ref, out: &mut FastMap<String, St
 #[derive(Default)]
 struct ModInfo {
     imports: Vec<(String, String)>,
+    local_imports: FastMap<String, (String, String)>,
     local_exports: FastMap<String, String>,
     reexports: FastMap<String, (String, String)>,
     star_exports: Vec<String>,
@@ -568,9 +569,12 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
                     if let Some(list) = b.list(args[1]) {
                         for &sp in list {
                             if let Some(si) = b.list(sp) && si.len() >= 3
-                                && let Some(imp) = b_str(&b, si[2]) && imp != "*"
+                                && let (Some(loc), Some(imp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
                             {
-                                info.imports.push((spec.to_string(), imp.to_string()));
+                                info.local_imports.insert(loc.to_string(), (spec.to_string(), imp.to_string()));
+                                if imp != "*" {
+                                    info.imports.push((spec.to_string(), imp.to_string()));
+                                }
                             }
                         }
                     }
@@ -580,7 +584,7 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
                 if let Some(spec) = b_str(&b, args[0]) {
                     info.specs.push(spec.to_string());
                     if let Some(exp) = b_str(&b, args[1]) {
-                        info.local_exports.insert(exp.to_string(), "*ns*".to_string());
+                        info.reexports.insert(exp.to_string(), (spec.to_string(), "*".to_string()));
                     } else {
                         info.star_exports.push(spec.to_string());
                     }
@@ -659,11 +663,18 @@ fn resolve_export(
     if !resolve_set.insert(key) {
         return ExpRes::None;
     }
+    if export_name == "*" {
+        return ExpRes::Found(mod_path.to_path_buf(), "*".to_string());
+    }
     let Some(info) = graph.get(mod_path) else { return ExpRes::None };
+    let Some(dir) = mod_path.parent() else { return ExpRes::None };
     if let Some(local) = info.local_exports.get(export_name) {
+        if let Some((spec, imp_name)) = info.local_imports.get(local) {
+            let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
+            return resolve_export(&target, imp_name, graph, resolve_set);
+        }
         return ExpRes::Found(mod_path.to_path_buf(), local.clone());
     }
-    let Some(dir) = mod_path.parent() else { return ExpRes::None };
     if let Some((spec, remote)) = info.reexports.get(export_name) {
         let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
         return resolve_export(&target, remote, graph, resolve_set);

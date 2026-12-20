@@ -1250,6 +1250,7 @@
                        (d (intl-get-or raw-val "[[D]]" 1)))
                    (record "y" y "m" m "d" d "h" (intl-get-or raw-val "[[H]]" 0)
                            "mi" (intl-get-or raw-val "[[MI]]" 0) "s" (intl-get-or raw-val "[[S]]" 0)
+                           "ms" (intl-get-or raw-val "[[MS]]" 0)
                            "dow" (intl-dow y m d) "tm" tm)))))
           (else (intl-dtf-from-epoch (+ (intl-dtf-validate-time-clip (es-to-num raw-val)) off))))))
 

@@ -2127,7 +2127,7 @@
       (rawset err-proto ES-TAG-KEY ES-KIND-OBJ) (rawset err-proto ES-PROTO-KEY obj-proto)
       (rawset err-proto "name" "Error") (rawset err-proto "message" "")
       (rawset global ES-TAG-KEY ES-KIND-OBJ) (rawset global ES-PROTO-KEY obj-proto)
-      (rawset global "globalThis" global)
+      (es-def-non-enum global "globalThis" global)
     (es-def-data-desc global "undefined" ES-UNDEF #f #f #f)
     (es-def-data-desc global "NaN" ES-NAN #f #f #f)
     (es-def-data-desc global "Infinity" ES-INF #f #f #f)
@@ -2248,7 +2248,7 @@
                   (js-tick)
                   (if (>= i n) out
                       (let ((k (es-arg ks i)))
-                        (let ((d (es-get-own-desc to k))) (unless (es-nil? d) (rawset out k (es-desc-obj d))))
+                        (let ((d (es-get-own-desc to k))) (unless (es-nil? d) (es-track-key out k) (rawset out k (es-desc-obj d))))
                         (loop (+ i 1) n)))))))) 1)
       (es-def-method ObjectCtor "fromEntries"
         (fn (this args)
