@@ -343,6 +343,9 @@ fn check_js_projections(corpus: &[(&str, &str)]) {
 
 const JS_DYN: &[(&str, &str)] = &[
     (r#"let x = 1; let result = 'miss'; try { eval('var x = 2'); } catch (e) { result = e.name; } result + ':' + x;"#, "SyntaxError:1"),
+    ("function f(){let x=2; const read=()=>x; eval('x=7'); return read();} f();", "7"),
+    ("function f(){let x=2; const read=eval('()=>x'); x=8; return read();} f();", "8"),
+    ("function f(){let x={}; return eval(x)===x;} f();", "true"),
     (r#"let o = { a: 1, b: 2 }; let r = ''; with (o) { r = a + b; } r;"#, "3"),
     (r#"var o = { x: 1 }; var x = 'outer'; with (o) { x = 5; } o.x + ':' + x;"#, "5:outer"),
     (r#"let o = { x: 1 }; with (o) { var y = x + 1; } y;"#, "2"),
@@ -373,6 +376,9 @@ const JS_DYN: &[(&str, &str)] = &[
 ];
 
 const JS_CLASS: &[(&str, &str)] = &[
+    ("let C=9; let r; { let read=()=>C; class C {} r=read()===C; } r && C===9;", "true"),
+    ("function* g(){ let read=()=>C; yield 1; class C {} yield read()===C; } [...g()].join(',');", "1,true"),
+    ("function* g(){ for(let i of [1]) { class C {} yield typeof C; } } g().next().value;", "function"),
     ("class A { m(x) { return x * 2; } } new A().m(21);", "42"),
     ("class P { constructor(a, b) { this.a = a; this.b = b; } sum() { return this.a + this.b; } } new P(3, 4).sum();", "7"),
     ("class S { static twice(n) { return n * 2; } } S.twice(5);", "10"),
@@ -424,6 +430,8 @@ fn js_generator_scopes() {
 
 const JS_FEATURES: &[(&str, &str)] = &[
     (r#"var target = 0; let result = 0; { const base = 10; function target({ a: [x = base, ...rest] }) { const n = x + rest.length; try { n = 0; } catch (e) { return n + ':' + e.name; } } result = target({ a: [undefined, 1, 2] }); } result + ':' + typeof target;"#, "12:TypeError:function"),
+    ("let x=9; let r; try { let f=()=>x; let x=3; r=f(); } finally { let f=()=>x; let x=4; r+=f(); } r+x;", "16"),
+    ("function f(){let e=8; let r; try{throw 2;}catch(e){r=e;} return r+e;} f();", "10"),
     ("let y=7; let r=false; try {for(let x=y,y=2;false;){} } catch(e){r=e instanceof ReferenceError;} r;", "true"),
     ("let x=9; let r=0; for(const [x] of [[1]]){for(const [x]=[4];;){try{x=5;}catch(e){r=x;} break;}} r+x;", "13"),
     ("let x = 9; let f = []; for (let x of [1, 2]) f.push(() => x); x * 100 + f[0]() * 10 + f[1]();", "912"),
