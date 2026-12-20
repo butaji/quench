@@ -814,6 +814,8 @@
                      (es-nil? (es-canon-num-idx nk)))
             (es-arr-push out nk))
           (loop nk))))
+    (let ((descs (rawget o ES-DESCS-KEY)))
+      (unless (es-nil? descs) (es-own-desc-keys-loop o descs include-syms #t nil out)))
     (when include-syms
       (let loop ((k nil))
         (js-tick)
