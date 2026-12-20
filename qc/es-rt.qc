@@ -1592,7 +1592,7 @@
                          (rawset cur "value" nil) (rawset cur "writable" nil) (rawset o pk nil))
                         ((not (es-nil? arr-len-val))
                          (let ((old-len (es-arr-len o)))
-                           (let ((final-len (if (< arr-len-val old-len) (es-arr-trunc-down o (- old-len 1) arr-len-val) arr-len-val)))
+                           (let ((final-len (if (< arr-len-val old-len) (es-arr-trunc-down o arr-len-val) arr-len-val)))
                              (rawset o "length" final-len) (rawset cur "value" final-len)
                              (when has-wri (rawset cur "writable" w))
                              (es-mark-arr-proto-dirty o) (rawset descs pk cur)

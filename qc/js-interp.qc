@@ -6,7 +6,7 @@
 ; ji-run-program, which runs against the current realm.
 
 (define STRUCTURAL
-  '("ji-run" "ji-run-program" "ji-run-in" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2)
+  '("ji-run" "ji-run-program" "ji-run-in" "ji-init-dyn-import" ("ji-check-script-lex" 1) ("ji-declare-script-lex" 1) ("ji-hoist" 1) ("ji-hoist-plan" 1) ("ji-hoist-finish" 1) ("ji-hoist-init" 1) ("ji-stmts" 1) "ji-unwrap-label" ("ji-stmts-ready" 1) ("ji-stmts-inner" 1) ("ji-stmt" 1) ("ji-stmt-2" 2)
     "ji-hoist-var" ("ji-hoist-vars" 1) ("ji-local-vars" 1) "js-hoist-stmts" "js-hoist-cases" "js-hoist-stmt" "js-hoist-decl"
     ("ji-var-order" 1) "ji-gvar-apply"
     "ji-hoist-lex" "ji-is-global-scope" ("ji-b33-bind" 1) ("ji-script-targets" 1) ("ji-script-body" 1) ("ji-check-global-decls" 2) ("ji-check-global-vars" 1) ("ji-check-global-fns" 1) "ji-check-global-name" "ji-b33-target" "ji-b33-enter" "ji-b33-stmts" "ji-b33-cases" "ji-b33-stmt"
@@ -35,6 +35,7 @@
   ("ji-run-program" S)
   ("ji-declare-script-lex" S)
   ("ji-run-in" S D)
+  ("ji-init-dyn-import" S)
   ("ji-hoist" S S S D S)
   ("ji-hoist-plan" S S S S)
   ("ji-hoist-finish" S S D S)
@@ -1380,13 +1381,17 @@
               (rawget cap "promise"))
             (es-promise-reject (es-normalize-err res))))))
 
+(define (ji-init-dyn-import cur-path)
+  (let ((cp (if (and (es-nil? cur-path) js-mod-cur-path) (js-mod-cur-path) cur-path)))
+    (if ES-R
+        (do (rawset ES-R "%dyn-import" ji-dynamic-import)
+            (rawset ES-R "%dyn-import-base" cp)
+            (rawset ES-R "%mod-cache" (table))
+            (if (not (es-nil? cp))
+                (rawset ES-R "%mod-base-path" cp))))))
+
 (define (ji-run-in script cur-path)
-  (if ES-R
-      (do (rawset ES-R "%dyn-import" ji-dynamic-import)
-          (rawset ES-R "%dyn-import-base" cur-path)
-          (rawset ES-R "%mod-cache" (table))
-          (if (not (es-nil? cur-path))
-              (rawset ES-R "%mod-base-path" cur-path))))
+  (ji-init-dyn-import cur-path)
   (let ((stmts (get script 2)))
     (let ((is-mod (or (and js-mod-is-module (js-mod-is-module)) (ji-has-module? stmts 1))))
       (if (not is-mod) (ji-script-body stmts)
