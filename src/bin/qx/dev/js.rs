@@ -1,4 +1,4 @@
-//! Standalone JS CLI for `v2-experimental` (`qc/js-fast-rt.qc` + `qc/js-scope.qc` + `qc/js-compile.qc`).
+//! Standalone JS CLI for `v2-experimental` (`qc/js-fast-rt.qc` + `qc/js-decl-walk.qc` + `qc/js-scope.qc` + `qc/js-compile.qc`).
 //! Pass `--ast` to run the full ECMA-262 AST-walking interpreter (`qc/es-*.qc` + `qc/js-interp.qc`).
 
 use std::time::Instant;
@@ -65,6 +65,7 @@ fn run_fast(path: &str, src: &str, clif: bool) -> Result<(), String> {
     load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| String::from_utf8_lossy(&vm.print_value(e)).into_owned())?;
+    load_qc(&mut vm, "qc/js-decl-walk.qc", "js-decl-walk")?;
     load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
     load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
     let t1 = Instant::now();

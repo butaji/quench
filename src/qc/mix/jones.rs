@@ -304,6 +304,7 @@ fn js_compile_instructions(src: &str) -> Result<usize, String> {
     load_qc(&mut vm, "qc/es-re.qc", "es-re")?;
     let re_init = vm.get_global("jf-re-init-fast");
     vm.call(re_init, &[]).map(drop).map_err(|e| shown(&mut vm, e))?;
+    load_qc(&mut vm, "qc/js-decl-walk.qc", "js-decl-walk")?;
     load_qc(&mut vm, "qc/js-scope.qc", "js-scope")?;
     load_qc(&mut vm, "qc/js-compile.qc", "js-compile")?;
     let ast = js::source(&mut vm, src, "test.js")?;

@@ -38,7 +38,7 @@ pub const LUA_INTERP: Interpreter = Interpreter {
 
 pub const JS_INTERP: Interpreter = Interpreter {
     name: "js",
-    source: &["qc/interp-core.qc", "qc/js-interp.qc"],
+    source: &["qc/interp-core.qc", "qc/js-decl-walk.qc", "qc/js-interp.qc"],
     entry: "ji-run",
     program: "ji-run-program",
 };
