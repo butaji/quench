@@ -264,25 +264,23 @@ impl Vm {
     }
 }
 
-pub fn lt_num(a: N, b: N) -> bool {
-    match (a, b) {
-        (N::I(x), N::I(y)) => x < y,
-        (N::F(x), N::F(y)) => x < y,
-        (N::I(i), N::F(f)) if i.unsigned_abs() < FLOAT_EXACT as u64 => (i as f64) < f,
-        (N::I(i), N::F(f)) => float_to_int_rounded(f.ceil()).map_or(f > 0.0, |c| i < c),
-        (N::F(f), N::I(i)) if i.unsigned_abs() < FLOAT_EXACT as u64 => f < i as f64,
-        (N::F(f), N::I(i)) => float_to_int_rounded(f.floor()).map_or(f < 0.0, |c| c < i),
-    }
+/// `x < y` when `lt`, else `x <= y`.
+#[inline]
+fn holds<T: PartialOrd>(lt: bool, x: T, y: T) -> bool {
+    if lt { x < y } else { x <= y }
 }
 
-pub fn le_num(a: N, b: N) -> bool {
+/// `a < b` (`ord` is `Lt`) or `a <= b` over numbers. A float beyond the exact integer range is
+/// compared with the integer it rounds to on the side that keeps the comparison exact.
+pub fn order_num(ord: Order, a: N, b: N) -> bool {
+    let lt = ord == Order::Lt;
     match (a, b) {
-        (N::I(x), N::I(y)) => x <= y,
-        (N::F(x), N::F(y)) => x <= y,
-        (N::I(i), N::F(f)) if i.unsigned_abs() < FLOAT_EXACT as u64 => (i as f64) <= f,
-        (N::I(i), N::F(f)) => float_to_int_rounded(f.floor()).map_or(f > 0.0, |c| i <= c),
-        (N::F(f), N::I(i)) if i.unsigned_abs() < FLOAT_EXACT as u64 => f <= i as f64,
-        (N::F(f), N::I(i)) => float_to_int_rounded(f.ceil()).map_or(f < 0.0, |c| c <= i),
+        (N::I(x), N::I(y)) => holds(lt, x, y),
+        (N::F(x), N::F(y)) => holds(lt, x, y),
+        (N::I(i), N::F(f)) if i.unsigned_abs() < FLOAT_EXACT as u64 => holds(lt, i as f64, f),
+        (N::I(i), N::F(f)) => float_to_int_rounded(if lt { f.ceil() } else { f.floor() }).map_or(f > 0.0, |c| holds(lt, i, c)),
+        (N::F(f), N::I(i)) if i.unsigned_abs() < FLOAT_EXACT as u64 => holds(lt, f, i as f64),
+        (N::F(f), N::I(i)) => float_to_int_rounded(if lt { f.floor() } else { f.ceil() }).map_or(f < 0.0, |c| holds(lt, c, i)),
     }
 }
 
@@ -318,7 +316,7 @@ impl Vm {
         #[cold]
         fn order => order_typed(&mut self, ord: Order, a: Value, b: Value) -> Result<bool, ()> {
             if let (Some(x), Some(y)) = (number(a), number(b)) {
-                return Ok(if ord == Order::Lt { lt_num(x, y) } else { le_num(x, y) });
+                return Ok(order_num(ord, x, y));
             }
             if a.is(TAG_STR) && b.is(TAG_STR) {
                 // SAFETY: `a` and `b` are string values, so their pointers are live strings.

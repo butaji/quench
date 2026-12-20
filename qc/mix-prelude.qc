@@ -49,9 +49,6 @@
 (define (stable-set! name v) (global-set! name v) (invalidate! name))
 (define (stable-put! name k v) (put! (global-get name) k v) (invalidate! (.. name "." k)))
 
-; A method call o:name(args): residual, the VM's self call (send).
-(define (method o name ...) (call* (get o name) o (...)))
-
 ; A function's varargs as one value, and all of them again (Lua's table.pack and table.unpack).
 (define (va-pack ...) (call* (get table "pack") (...)))
 (define (va-all va) (va-rest va 0))
@@ -65,7 +62,8 @@
 
 ; A call's arguments as a chain of values, one each: (call* f a (call* vals%cons b
 ; (vals%none))) is (f a b), as mix folds it (mix-fold.qc); a list's builder and a method call
-; as functions. Their names hold a "%", so no subject program defines them.
+; as functions (send%of is a method call o:name(args): the VM's self call). Their names hold a "%",
+; so no subject program defines them.
 (define (vals%cons x ...) (return* x (...)))
 (define (vals%none ...) (return* (...)))
 (define (list%of ...) (list* (...)))
