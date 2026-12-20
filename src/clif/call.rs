@@ -192,9 +192,14 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// `goto PC`, `enter NEXT` and `done`.
+    /// `goto PC`, `enter NEXT`, `leave NEXT` and `done`.
     fn end(&mut self, name: &str, args: &[Ref]) -> R<()> {
         match name {
+            // The frame has ended: its dirty registers are never read again.
+            "leave" => {
+                self.known.frame.dirty.clear();
+                return self.end("enter", args);
+            }
             "goto" => {
                 let pc = self.operand(args[0])?;
                 self.dispatch(pc, self.base);
