@@ -195,6 +195,16 @@
                (intl-col-fold s tbl (+ i 3) n (.. acc (if (es-nil? tbl) "ä" (intl-get-or tbl "ä" "ä")) (js-str-from-char-code 774))))
               (else (intl-col-fold s tbl (+ i 1) n (.. acc (if (es-nil? tbl) ch (intl-get-or tbl ch ch)))))))))
 
+(define (intl-col-cmp x y)
+  (let ((lx (js-str-to-lower x)) (ly (js-str-to-lower y)))
+    (cond ((< lx ly) -1)
+          ((> lx ly) 1)
+          ((= x y) 0)
+          (else (let ((cx (js-str-char-code-at x 0)) (cy (js-str-char-code-at y 0)))
+                  (cond ((and (>= cx 65) (<= cx 90) (= cy (+ cx 32))) 1)
+                        ((and (>= cy 65) (<= cy 90) (= cx (+ cy 32))) -1)
+                        ((< x y) -1)
+                        (else 1)))))))
 (define (intl-col-key s sens usage col loc igp)
   (let ((s1 (if igp (intl-strip-punct s 0 (js-str-len s) "") s))
         (tbl (cond ((or (= sens "base") (= sens "case")) INTL-COL-BASE)
@@ -1766,8 +1776,7 @@
               (fn (t a)
                 (let ((x (intl-col-key (es-to-str (es-arg a 0)) sens usage col loc igp))
                       (y (intl-col-key (es-to-str (es-arg a 1)) sens usage col loc igp)))
-                  (let ((lx (js-str-to-lower x)) (ly (js-str-to-lower y)))
-                    (cond ((< lx ly) -1) ((> lx ly) 1) ((< x y) -1) ((> x y) 1) (else 0))))) "" 2))))
+                  (intl-col-cmp x y))) "" 2))))
       (intl-def-resolved col-proto "Intl.Collator" col-pairs 7)
       (intl-def-svc intl "Collator" col-proto
         (fn (this args)
@@ -2407,8 +2416,7 @@
                            (rawget col "[[Collation]]") (rawget col "[[Locale]]") (rawget col "[[IgnorePunctuation]]")))
                       (y (intl-col-key t (rawget col "[[Sensitivity]]") (rawget col "[[Usage]]")
                            (rawget col "[[Collation]]") (rawget col "[[Locale]]") (rawget col "[[IgnorePunctuation]]"))))
-                  (let ((lx (js-str-to-lower x)) (ly (js-str-to-lower y)))
-                    (cond ((< lx ly) -1) ((> lx ly) 1) ((< x y) -1) ((> x y) 1) (else 0)))))) 1))))
+                  (intl-col-cmp x y)))) 1))))
 
     (rawset global "Intl" intl)))
 
