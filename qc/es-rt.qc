@@ -4189,6 +4189,8 @@
                       (i (rawget this "[[IterIdx]]"))
                       (k (rawget this "[[IterKind]]"))
                       (res (es-obj-new)))
+                  (when (and (not (es-nil? a)) (es-ta-obj? a) (not (es-nil? es-ta-check-not-detached)))
+                    (es-ta-check-not-detached a))
                   (if (or (es-nil? a) (>= i (es-to-len (es-obj-get a "length"))))
                       (do (rawset this "[[IterArr]]" nil) (rawset res "value" ES-UNDEF) (rawset res "done" #t) res)
                       (let ((v (match k ("key" i) ("key+value" (es-args-2 i (es-obj-get a i))) (_ (es-obj-get a i)))))

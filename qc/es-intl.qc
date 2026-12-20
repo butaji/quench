@@ -1400,7 +1400,7 @@
               (when (and (not (= tm "PMD")) (not (es-undef? (rawget dtf "[[Era]]"))) (not (or (= (rawget dtf "[[Calendar]]") "chinese") (= (rawget dtf "[[Calendar]]") "dangi"))))
                 (intl-push-part out "literal" " ")
                 (intl-push-part out "era" (intl-dtf-era (rawget dtf "[[Calendar]]") (rawget f "y")))))
-            (let ((dflt-time? (and (or (= tm "PDT") (= tm "PT")) (es-undef? ds) (es-undef? ts) (not has-date-opt) (not has-time-opt))))
+            (let ((dflt-time? (and (or (= tm "PDT") (= tm "PT") (= tm "INST") (= tm "ZDT")) (es-undef? ds) (es-undef? ts) (not has-date-opt) (not has-time-opt))))
               (when (and (not (= tm "PD")) (not (= tm "PMD")) (not (= tm "PYM"))
                          (or (= tm "PT") (not (es-undef? ts)) has-time-opt dflt-time?))
                 (let ((h (rawget f "h")) (mi (rawget f "mi")) (s (rawget f "s"))
