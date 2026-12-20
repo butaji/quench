@@ -2920,6 +2920,7 @@
                           (if (and (not eval-strict) (not evb) (ji-is-global-scope eenv #f))
                               (ji-eval-check-global-ext pvars stmts 1))
                           (with-return (fn (ret)
+                            (ji-last-reset)
                             (cond (eval-strict
                                    (let ((senv (ji-hoist-lex stmts 1 (ji-eval-strict-bind-fns stmts 1 (ji-eval-strict-vars pvars (list JI-PARAMS nil eenv))))))
                                      (ji-eval-strict-init-fns stmts 1 senv)
@@ -3625,8 +3626,7 @@
              (if (and re (ji-ast-any? re #t))
                  (ji-gen-step-replay st body is-async re nil env pc #t)
                  (let ((rv (if re (ji-expr re env) ES-UNDEF)))
-                   (rawset st "done" #t)
-                   (ji-gen-wrap-res is-async (if is-async (ji-await-val rv) rv) #t)))))
+                   (ji-gen-return-unwind st (if is-async (ji-await-val rv) rv) body is-async)))))
           ((= tag "VarDecl")
            (if (ji-ast-any? s #t)
                (ji-gen-step-replay-stmt st body is-async s env pc)
@@ -3824,13 +3824,14 @@
 (define (ji-async-gen-fn name params body env) (ji-make-gen-fn name params body env #t))
 
 (define (ji-make-arrow params body expr-body env is-async)
-  (let ((saved-g (if ES-R (rawget ES-R "global") nil)))
+  (let ((saved-g (if ES-R (rawget ES-R "global") nil))
+        (aenv (if (= expr-body 1) env (ji-fn-env body env))))
     (let ((f (es-fn-wrap-native
                (fn (this-val args)
                  (let ((run (fn ()
                               (ji-with-global saved-g (fn ()
                                 (let ((plc (ji-param-lex params 1 nil)))
-                                  (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? env JI-STRICT) params (list JI-PARAMS plc env)))))
+                                  (let ((env2 (ji-params-env params 1 (ji-param-eval-env (ic-has? aenv JI-STRICT) params (list JI-PARAMS plc aenv)))))
                                     (ji-init-params params 1 args env2)
                                     (if (= expr-body 1) (ji-expr body env2) (ic-body body env2)))))))))
                    (if is-async
