@@ -1376,6 +1376,14 @@
     (es-drain-jobs)
     (rawget pending "v")))
 
+(define (es-ta-poll-promise v)
+  (let loop ((k 0))
+    (js-tick)
+    (when (and (< k 1000) (= (rawget v "[[PromiseState]]") "pending"))
+      (when (and (es-ta-poll-async) (= (rawget v "[[PromiseState]]") "pending"))
+        (js-agent-sleep 2)
+        (loop (+ k 1))))))
+
 (define (es-ta-install-agent agent)
   (rawset ES-R "async-waiters" (table)) (rawset ES-R "async-waiters-n" 0)
   (rawset ES-R "timers" (table)) (rawset ES-R "timers-n" 0)
