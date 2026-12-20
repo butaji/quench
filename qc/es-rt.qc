@@ -2425,7 +2425,7 @@
 
     (let ((StringCtor (es-def-ctor global "String" str-proto
             (fn (this args)
-              (let ((is-new (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) str-proto))))
+              (let ((is-new (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) str-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))))
                 (let ((v (cond ((= (es-arg-len args) 0) "")
                                ((and (not is-new) (es-sym? (es-arg args 0))) (es-sym-desc-str (es-arg args 0)))
                                (else (es-to-str (es-arg args 0))))))
@@ -2477,7 +2477,7 @@
                 (let ((v (cond ((= (es-arg-len args) 0) 0)
                                ((es-bigint? a0) (es-bigint-to-num a0))
                                (else (es-to-num a0)))))
-                  (if (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) num-proto))
+                  (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) num-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
                       (do (rawset this ES-PRIM-VAL v) this)
                       v)))) 1)))
       (es-def-const NumberCtor "NaN" ES-NAN) (es-def-const NumberCtor "POSITIVE_INFINITY" ES-INF)
@@ -2500,7 +2500,7 @@
     (es-def-ctor global "Boolean" bool-proto
       (fn (this args)
         (let ((v (es-to-bool (es-arg args 0))))
-          (if (and (es-obj? this) (not (rawequal this global)) (rawequal (rawget this ES-PROTO-KEY) bool-proto))
+          (if (and (es-obj? this) (not (rawequal this global)) (or (rawequal (rawget this ES-PROTO-KEY) bool-proto) (not (es-nil? (rawget this ES-NEW-TGT-KEY)))))
               (do (rawset this ES-PRIM-VAL v) this)
               v))) 1)
 

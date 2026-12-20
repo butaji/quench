@@ -1783,7 +1783,11 @@
 
 (define (ji-bind-pat pat val env k)
   (cond ((not pat) (k env))
-        ((= (kind pat) "string") (let ((c (cell val pat #t))) (k (list pat c env))))
+        ((= (kind pat) "string")
+         (let ((ec (let ((lc (ji-lookup-local env pat))) (if (and lc (= (cell-get lc) JI-TDZ)) lc nil))))
+           (if ec
+               (do (cell-set! ec val) (k env))
+               (let ((c (cell val pat #t))) (k (list pat c env))))))
         ((= (get pat 1) "DefaultPat")
          (let ((target (get pat 2)) (init (get pat 3)))
            (if (and (es-undef? val) (= (kind target) "string"))
@@ -2005,7 +2009,7 @@
           ((= tag "Unary") (ji-unary (get e 2) (get e 3) env))
           ((= tag "Binary")
            (let ((op (get e 2)) (lhs (get e 3)) (rhs (get e 4)))
-             (if (and (= op "in") (= (get lhs 1) "Str") (ji-priv-key? (get lhs 2) 0))
+             (if (and (= op "in") (= (get lhs 1) "PrivStr"))
                  (let ((pc (ic-lookup env JI-PRIV-MAP)))
                    (let ((tok (if pc (ji-priv-resolve (cell-get pc) (get lhs 2)) nil)))
                      (if tok
@@ -2014,7 +2018,7 @@
                                (es-throw-type-error "Cannot use 'in' operator to search for private name in primitive")
                                (let ((bag (ji-priv-bag obj #f)))
                                  (and (es-tbl? bag) (not (= (rawget bag tok) nil))))))
-                         (es-binop op (ji-expr lhs env) (ji-expr rhs env)))))
+                         (es-binop op (get lhs 2) (ji-expr rhs env)))))
                  (es-binop op (ji-expr lhs env) (ji-expr rhs env)))))
           (else (ji-expr-2 tag e env)))))
 
