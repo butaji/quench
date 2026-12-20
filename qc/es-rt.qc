@@ -4418,6 +4418,8 @@
             (es-def-ro-tag p "Array Iterator")
             (es-def-method p "next"
               (fn (this args)
+                (when (or (not (es-obj? this)) (es-nil? (rawget this "[[IterKind]]")))
+                  (es-throw-type-error "ArrayIterator.prototype.next requires an Array Iterator"))
                 (let ((a (rawget this "[[IterArr]]"))
                       (i (rawget this "[[IterIdx]]"))
                       (k (rawget this "[[IterKind]]"))
