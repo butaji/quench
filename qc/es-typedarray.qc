@@ -1244,6 +1244,7 @@
         (es-def-method-nc ta-proto "slice"
           (fn (this args)
             (es-ta-require-ta this "TypedArray.prototype.slice")
+            (es-ta-require (not (es-ta-is-oob? this)) "Cannot perform operation on a detached or out-of-bounds TypedArray")
             (let ((len (es-ta-get-len this)))
               (let ((st (es-norm-idx (es-arg args 0) len 0))
                     (en (if (es-undef? (es-arg args 1)) len (es-norm-idx (es-arg args 1) len len))))
