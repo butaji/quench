@@ -96,10 +96,7 @@
                       (not (declared "STRUCTURAL" h)))
                  (rs-normalize-tuple-get
                    (list "prim" "get" (rs (get e 2) sc fi fp) (list "const" index)) fi)
-                 (do (if (not (get (get fi "callset") h))
-                         (do (put! (get fi "callset") h #t)
-                             (push (get fi "calls") h)))
-                     (rs-args (list "call" h) e sc fi fp)))))
+                 (rs-args (list "call" h) e sc fi fp))))
           ((and free (get PRIMS h))
            (let ((term (rs-args (list "prim" h) e sc fi fp)))
              (if (= h "get") (rs-normalize-tuple-get term fi) term)))
@@ -372,8 +369,8 @@
   (record-of (list "name" name "params" params "form" f "bi" bi
                    "projection" (or (projection-index params f bi) #f)
                    "nslots" (- (len params) 1) "nparams" (- (len params) 1)
-                   "calls" (table) "callset" (table) "bt" (table) "dlv" (table)
-                   "initializers" (table) "assigned" (table) "bounded" (table) "written" (table) "res" #f)))
+                   "bt" (table) "dlv" (table)
+                   "initializers" (table) "bounded" (table) "written" (table) "res" #f)))
 
 ; Fold definitions in source order before publishing either index. Keep
 ; function records separate from declarations because analysis adds variants.
@@ -426,4 +423,5 @@
 
 (define (resolve-fn fi)
   (let ((target (get fi "params")) (sc (parameter-scope target 2 nil)))
-    (put! fi "core" (rs-body (get fi "form") (get fi "bi") sc fi (table)))))
+    (let ((body (rs-body (get fi "form") (get fi "bi") sc fi (table))))
+      (assoc fi "core" body))))
