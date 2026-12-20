@@ -107,7 +107,7 @@ pub fn open(vm: &mut Vm) {
 #[inline] fn utf16(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
 #[inline] fn to_int_or_zero(f: f64) -> f64 { if f.is_nan() { 0.0 } else { f.trunc() } }
 
-fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
+pub(super) fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
     let prefix = format!("{kind}: ");
     let clean = msg.strip_prefix(&prefix).unwrap_or(msg);
     let (make, wrap) = (vm.get_global("es-make-error"), vm.get_global("es-err-wrap"));

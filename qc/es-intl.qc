@@ -21,7 +21,7 @@
   (let ((a (intl-words (rawget INTL-SUPPORTED-TBL key)))) (intl-in-arr? a val 0 (es-arr-len a))))
 
 (define (intl-set-brand! o proto brand loc)
-  (rawset o ES-PROTO-KEY proto) (rawset o "[[Brand]]" brand) (rawset o "[[Locale]]" loc) o)
+  (when (es-nil? (rawget o ES-PROTO-KEY)) (rawset o ES-PROTO-KEY proto)) (rawset o "[[Brand]]" brand) (rawset o "[[Locale]]" loc) o)
 
 (define (intl-pt-map s i n drop-eur? acc)
   (js-tick)
@@ -1631,7 +1631,7 @@
                                                (cond ((es-undef? cf) "") ((or (= cf "true") (= cf "")) "-kf") (else (.. "-kf-" cf)))
                                                kn-ext (if (es-undef? ns) "" (.. "-nu-" ns))) "")))
                             (let ((all-ext (intl-insert-u-ext non-u u-ext)))
-                              (rawset this ES-PROTO-KEY loc-proto)
+                              (when (es-nil? (rawget this ES-PROTO-KEY)) (rawset this ES-PROTO-KEY loc-proto))
                               (rawset this "[[LocaleTag]]" (if (= all-ext "") base (.. base "-" all-ext)))
                               (rawset this "[[BaseName]]" base) (rawset this "[[Language]]" (rawget info "language"))
                               (rawset this "[[Script]]" (rawget info "script")) (rawset this "[[Region]]" (rawget info "region"))

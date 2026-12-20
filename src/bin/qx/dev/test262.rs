@@ -344,6 +344,7 @@ struct Meta {
     raw: bool,
     module: bool,
     is_async: bool,
+    can_block_is_false: bool,
     includes: Vec<String>,
 }
 
@@ -360,6 +361,7 @@ fn set_flag(m: &mut Meta, f: &str) {
         "raw" => m.raw = true,
         "module" => m.module = true,
         "async" => m.is_async = true,
+        "CanBlockIsFalse" => m.can_block_is_false = true,
         _ => {}
     }
 }
@@ -823,6 +825,7 @@ fn run_one(
     let hub = AgentHub::new(Arc::clone(js_sources));
     AGENT_HUB.with(|c| *c.borrow_mut() = Some(Arc::clone(&hub)));
     install_agent_js(vm);
+    ql::js::sab::set_can_block(!meta.can_block_is_false);
     ql::js::rt::set_tick_budget(TEST_TICK_BUDGET);
     ql::js::rt::set_deadline_ms(timeout_ms);
 
@@ -878,6 +881,7 @@ fn run_one(
         }
     }
     clear_limits();
+    ql::js::sab::set_can_block(true);
     hub.shutdown_and_join();
     AGENT_HUB.with(|c| *c.borrow_mut() = None);
     vm.blocks.truncate(mark);
