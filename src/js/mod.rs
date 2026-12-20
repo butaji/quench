@@ -18,6 +18,7 @@ mod re_fast;
 mod re_fast_api;
 pub mod sab;
 pub mod rt;
+mod tz;
 pub use rt::open;
 use lower::Lower;
 
