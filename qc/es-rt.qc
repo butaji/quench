@@ -4511,7 +4511,7 @@
   (or (= k "sym-reg") (= k "sym-seq") (= k "wks")
       (= k "done-called") (= k "done-err")
       (= k "args-sync") (= k "drain-jobs") (= k "enqueue-job")
-      (= k "call-stack") (= k "call-depth") (= k "eval-indirect")
+      (= k "call-stack") (= k "eval-indirect")
       (= k "in-create-realm") (= k "cur-realm")
       (and (es-str? k) (= (ES-STR-SUB k 1 8) "install-"))))
 

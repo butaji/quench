@@ -616,6 +616,16 @@ fn js_runtime_property_keys() {
 }
 
 #[law]
+fn js_caller_tracks_innermost_activation() {
+    check_js_projections(&[
+        ("function f(n){if(!n)return f.caller===f;let ok=f(0);return ok&&f.caller===g;} function g(){return f(1);} g()&&f.caller===null;", "true"),
+        ("function f(){throw 1;} function g(){try{f();}catch(e){}return f.caller===null&&g.caller===h;} function h(){return g();} h();", "true"),
+        ("function f(){return f.caller;} function g(){'use strict';return f();} let r=false;try{g();}catch(e){r=e instanceof TypeError;} r&&f.caller===null;", "true"),
+        ("function f(){return h();} function h(){return f['caller']===g;} function g(){return f();} g();", "true"),
+    ]);
+}
+
+#[law]
 fn js_arguments_materialize_only_when_observable() {
     let mut vm = js_vm();
     let src = "function f(x){return x+1;} f(4);";
