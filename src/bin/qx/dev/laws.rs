@@ -10,13 +10,13 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use ql::LUA_TESTS_DIR;
 use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::algebra::sources;
 use ql::qc::mix::{BLOCK, MIX, PRELUDE};
 
-use super::session::{Session, root};
+use super::session::Session;
+use ql::qc::mix::lua_tests::corpus_programs;
 
 /// A Rust law: its name and function.
 pub type RustLaw = (&'static str, fn());
@@ -53,14 +53,7 @@ fn all() -> Vec<(String, Law)> {
         .iter()
         .flat_map(|(m, ls)| ls.iter().map(move |(n, _)| (format!("{m}/{n}"), Law::Rust(format!("{m}/{n}")))))
         .collect();
-    let mut programs: Vec<PathBuf> = std::fs::read_dir(root().join(LUA_TESTS_DIR))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "lua"))
-        .collect();
-    programs.sort();
-    for p in programs {
+    for p in corpus_programs().unwrap_or_default() {
         let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         laws.push((format!("{LUA_PREFIX}/{stem}"), Law::Lua(p)));
     }
@@ -97,7 +90,7 @@ fn command_for(law: &Law, binary: Option<&Path>) -> Result<Command, String> {
             if via.is_none() {
                 cmd.arg("run");
             }
-            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().unwrap_or(&root().join(LUA_TESTS_DIR)))
+            cmd.arg(path.file_name().unwrap_or_default()).current_dir(path.parent().expect("script in the Lua corpus"))
         }
     };
     Ok(cmd)

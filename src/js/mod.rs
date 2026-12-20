@@ -23,6 +23,7 @@ use lower::Lower;
 
 const ES_PRIM: (&str, &str) = ("qc/es-prim.qc", "es-prim");
 const ES_RE: (&str, &str) = ("qc/es-re.qc", "es-re");
+
 /// The engine's QuenchCode runtime in load order, each file with the chunk name it loads under.
 pub const RUNTIME: [(&str, &str); 9] = [
     ES_PRIM,
@@ -38,16 +39,11 @@ pub const RUNTIME: [(&str, &str); 9] = [
 
 pub fn sources() -> Result<Vec<(String, &'static str)>, String> {
     use crate::qc::mix::project::JS_INTERP;
-    sources_for(&JS_INTERP, "js-interp")
-}
-
-/// The JS runtime plus an interpreter's source, loaded under `chunk`.
-pub fn sources_for(interpreter: &crate::qc::mix::project::Interpreter, chunk: &'static str) -> Result<Vec<(String, &'static str)>, String> {
     let mut out = RUNTIME
         .iter()
         .map(|&(path, name)| Ok((crate::qc::algebra::source(path)?, name)))
         .collect::<Result<Vec<_>, String>>()?;
-    out.push((crate::qc::algebra::sources(interpreter.source)?, chunk));
+    out.push((crate::qc::algebra::sources(JS_INTERP.source)?, "js-interp"));
     Ok(out)
 }
 

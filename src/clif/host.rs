@@ -20,6 +20,7 @@ pub struct Layout {
     pub a: Field,
     pub b: Field,
     pub c: Field,
+    pub d: Field,
     /// Byte offsets: `Vm::ci`, `Ci::pc` (the resume point), `Ci::base`, and `Vm::floor` (the native
     /// stack's floor for composed calls).
     pub vm_ci: i32,
@@ -56,6 +57,7 @@ impl Host {
             "a" => Some(self.layout.a),
             "b" => Some(self.layout.b),
             "c" => Some(self.layout.c),
+            "d" => Some(self.layout.d),
             _ => None,
         }
     }

@@ -20,7 +20,7 @@ pub const MIX: [&[&str]; 4] = [
     &[PRELUDE, "qc/mix-spec.qc", "qc/mix-memo.qc", "qc/mix-fold.qc", "qc/mix-values.qc", "qc/mix-cells.qc", FOLD],
     &["qc/mix-resolve.qc"],
     &["qc/mix-bta.qc"],
-    &["qc/mix-arity.qc", "qc/mix-inline.qc"],
+    &["qc/mix-arity.qc", "qc/mix-inline.qc", "qc/mix-copy.qc"],
 ];
 /// The specializer alone: the subject program of the second and third projections.
 pub const SPEC: &[&str] = MIX[0];
@@ -119,6 +119,21 @@ pub fn list(vm: &mut Vm, items: &[Value]) -> Value {
     t
 }
 
+/// Feed a residual back to the generated compiler as source. A definition's trailing
+/// display names belong to the emitter. As source they would be a call to `names`.
+pub(crate) fn compile_projected(vm: &mut Vm, qc: Value, program: Value, name: &str) -> Result<Proto, String> {
+    let mut forms = vm.items(program);
+    for form in &mut forms {
+        if form.is(TAG_BLOCK) {
+            let node = Ref::node(form.payload() as u32);
+            let code = residual::unnamed(&mut vm.blocks, node);
+            *form = vm.block_value(code);
+        }
+    }
+    let source = list(vm, &forms);
+    boot::compile_data(vm, qc, source, name)
+}
+
 /// Program data as QuenchCode text: a string is a symbol, `(quote "s")` a string literal.
 pub fn text(vm: &mut Vm, program: Value) -> String {
     let mut out = String::new();
@@ -184,3 +199,4 @@ pub mod differential;
 pub mod lua_tests;
 /// Jones optimality per projection: the first projections are the programs, the second a compiler.
 pub mod jones;
+mod typed;

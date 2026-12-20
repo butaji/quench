@@ -7,8 +7,8 @@
 
 use std::collections::HashMap;
 
-use super::block::{decode, payload_of};
-use super::{Kind, Program};
+use super::block::payload_of;
+use super::{Kind, Program, decode};
 use crate::block::{Atom, Ref};
 use crate::emit::R;
 use crate::tokens::{T, t};
@@ -194,9 +194,9 @@ impl<'p> Inline<'p> {
         match p.b.form(a) {
             Some(("prim", items)) => self.nested(items),
             Some(("t", &[n])) => Ok((t(), t().id(&super::leaf::temp(p.int(n)?)))),
-            // A jump's flag: a native jump is taken when its condition holds.
-            Some(("n", _)) => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
-            Some(("r" | "k" | "s", &[f])) => {
+            // A native jump is taken when its condition holds.
+            Some(("n", &[f])) if p.sym(f)? == "c" => Ok((t(), t().lit(proc_macro::Literal::usize_unsuffixed(0)))),
+            Some(("r" | "i" | "n" | "k" | "s", &[f])) => {
                 let f = p.sym(f)?;
                 let e = self.env.get(f).ok_or_else(|| format!("qc native: {}: field {f} is not bound", self.op))?;
                 Ok((t(), e.clone()))

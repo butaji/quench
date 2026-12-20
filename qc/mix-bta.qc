@@ -109,7 +109,7 @@
   (let ((a (an (get e 2) fi dl)))
     (or (an (get e 3) fi (level dl a)) a)))
 
-; A table something writes (put!) is dynamic: (table) always, a (list ...) that is written, the
+; A table something writes (put!) is dynamic: (table) always, a constructed or copied table that is written, the
 ; variable holding one (and so what it is bound or set to, or passed as) and the value it was
 ; read from. (A static table a function returns and its caller writes fails as residual.)
 (define NFORCED nil)
@@ -123,7 +123,7 @@
   (let ((t (get e 1)))
     (cond ((= t "var") (raise fi (get e 2) #t "forced" e fi) (mark (get fi "written") (get e 2)))
           ((and (= t "prim") (= (get e 2) "get")) (force (get e 3) fi))
-          ((and (= t "prim") (= (get e 2) "list")) (mark NFORCED e))
+          ((and (= t "prim") (get CARRIERS (get e 2))) (mark NFORCED e))
           ((= t "if") (force (get e 3) fi) (force (get e 4) fi))
           ((or (= t "let") (= t "cell") (= t "steal")) (force (get e 4) fi))
           ((= t "do") (force (get e (len e)) fi)))))
@@ -131,7 +131,7 @@
 (define (written? fi slot) (get (get fi "written") slot))
 
 ; A new table is residual; a stable fact folds when residual, under its dependency.
-(define ALWAYS-DYNAMIC (tag-set '("table" "stable" "stable-field" "method" "call*" "list*")))
+(define ALWAYS-DYNAMIC (tag-set '("break" "table" "stable" "stable-field" "method" "call*" "list*")))
 
 (define (an-prim e fi dl)
   (let ((d (an-from e 3 fi dl)))
@@ -202,7 +202,11 @@
     ; A memoized call generalizes its unbounded arguments. A call whose arguments become that
     ; pattern when the same parameters are generalized goes to the generalized variant too: a
     ; static argument there would only peel one copy of the callee for the first call.
-    (let ((recur (and (not (and (get STRUCT (get g0 "base")) (static-structure? g0 bts)))
+    ; A declared descent on a known input can unfold even when another
+    ; variant generalized that input while walking dynamic program text.
+    (let ((slot (get STRUCT (get g0 "base")))
+          (descends (if (= (kind slot) "int") (not (get bts slot)) (and slot (static-structure? g0 bts))))
+          (recur (and (not descends)
                       (or (and (> dl 0) (same-scc? fi g0)) (get MEMOIZE (get g0 "base")))))
           (gens (get GEN (get g0 "base"))))
       (if recur
@@ -215,15 +219,14 @@
               (set! i (+ i 1)))
             (let ((id (.. (pattern bts) "/" (pattern p))))
               (if (not (get gens id)) (do (put! gens id #t) (push gens (list p (pattern bts))) (set! CHANGED #t))))))
-      (if (not (and (get STRUCT (get g0 "base")) (static-structure? g0 bts)))
-          (do (set! i 1)
-              (while (<= i (len gens))
-                (let ((p (get (get gens i) 1)) (j 1) (raised (copy bts)))
-                  (while (<= j (len bts))
-                    (if (get p j) (put! raised j #t))
-                    (set! j (+ j 1)))
-                  (if (= (pattern raised) (get (get gens i) 2)) (set! bts raised)))
-                (set! i (+ i 1)))))
+      (set! i 1)
+      (while (and (not descends) (<= i (len gens)))
+        (let ((p (get (get gens i) 1)) (j 1) (raised (copy bts)))
+          (while (<= j (len bts))
+            (if (get p j) (put! raised j #t))
+            (set! j (+ j 1)))
+          (if (= (pattern raised) (get (get gens i) 2)) (set! bts raised)))
+        (set! i (+ i 1)))
       (set! i 1)
       (while (<= i (len bts))
         (if (and (get bts i) (not (get (get SOME-DYN (get g0 "base")) i)))
@@ -353,27 +356,27 @@
           ((bounded-arg? a fi) (list "adopt" nil (.. "pattern of " (get e 2)) (get fi "base")))
           (else (cause "gen" a fi)))))
 
-; A shared helper: a function with a loop, every parameter dynamic, and no effect outside its own
-; frame a residual function could not have (globals, escapes). Its call is memoized: one residual
-; function serves every site, instead of its loop unfolded at each (it has no static argument to
-; specialize, so unfolding only copies it).
+; A loop or a decision tree with no static arguments can be shared across
+; call sites. Only loops use the union of divisions for termination. For a
+; decision tree require this particular variant to be fully dynamic, so a
+; static discriminant still selects its branch during specialization.
 (define (shared-helper? g)
   (and (get g "helper") (> (get g "nparams") 0)
        (let ((d #t) (i 1) (some (get SOME-DYN (get g "base"))))
          (while (<= i (get g "nparams"))
-           (if (not (or (dyn? g i) (get some i))) (set! d #f))
+           (if (not (or (dyn? g i) (and (= (get g "helper") "loop") (get some i)))) (set! d #f))
            (set! i (+ i 1)))
          d)))
 
 (define LOOPS (tag-set '("while" "for" "loop" "forin" "forinc")))
 (define NONLOCAL (tag-set '("gget" "gset" "throw" "throw*" "esc" "fn" "fnc")))
 
-; Whether core term e has a loop (into #t at "loop") and no non-local effect (into #t at
-; "nonlocal"), recorded in `seen`.
+; Record loops, conditional nodes and non-local effects in the core term.
 (define (scan-helper e seen)
   (if (pair? e)
       (let ((t (get e 1)) (i 2))
         (if (get LOOPS t) (put! seen "loop" #t))
+        (if (= t "if") (put! seen "branches" (+ 1 (or (get seen "branches") 0))))
         (if (get NONLOCAL t) (put! seen "nonlocal" #t))
         (if (not (= t "const"))
             (while (<= i (len e))
@@ -383,7 +386,8 @@
 (define (helper? g)
   (let ((seen (table)))
     (scan-helper (get g "core") seen)
-    (and (get seen "loop") (not (get seen "nonlocal")))))
+    (and (not (get seen "nonlocal"))
+         (if (get seen "loop") "loop" (>= (or (get seen "branches") 0) 4)))))
 
 ; Whether argument a never grows a static value along a recursion: a constant, a part of a value,
 ; or a parameter of the caller passed on unchanged (Glenstrup and Jones: in-situ non-increasing).
@@ -560,9 +564,8 @@
                (set! i (+ i 1)))))
           ((or (= t "prim") (= t "dcall")) (if d (lifted-from e (if (= t "prim") 3 2) fi)))
           ((or (= t "if") (= t "and") (= t "or")) (if d (lifted-from e 3 fi)))
-          ((= t "do") (if d (lifted (get e (len e)) fi)))
-          ((or (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi))
-          ((= t "fn") (lifted (get e 3) fi)))
+          ((or (and (= t "do") d) (= t "cset") (= t "throw") (= t "gset")) (lifted (get e (len e)) fi)))
+    (if (= t "fn") (lifted (get e 3) fi))
     (if (= t "fnc") (lifted (get e 5) fi))
     (if (not (= t "const"))
         (let ((i 2))
@@ -747,7 +750,7 @@
 ; ---- purity: a function whose body, and every function it calls, writes nothing ----
 
 (define IMPURE (tag-set '("set" "cset" "gset" "dcall" "throw" "throw*" "forin" "forinc")))
-(define IMPURE-PRIMS (tag-set '("put!" "method" "call*")))
+(define IMPURE-PRIMS (tag-set '("break" "put!" "method" "call*")))
 
 (define (writes? e)
   (cond ((not (pair? e)) #f)

@@ -246,7 +246,7 @@
 (define (rs-for e sc fi fp)
   (let ((h (get e 2)) (slot (new-slot fi)) (fp2 (table)))
     (put! fp2 slot #t)
-    (list "for" slot (rs (get h 2) sc fi fp) (rs (get h 3) sc fi fp) (rs (get h 4) sc fi fp)
+    (list "for" slot (rs (get h 2) sc fi fp) (rs (get h 3) sc fi fp) (rs (if (= (len h) 4) (get h 4) 1) sc fi fp)
           (rs-body e 3 (list (get h 1) slot sc) fi fp2))))
 
 (define RS-SPECIAL (table))
@@ -258,7 +258,11 @@
 (put! RS-SPECIAL "do" (fn (e sc fi fp) (rs-body e 2 sc fi fp)))
 (put! RS-SPECIAL "let" (fn (e sc fi fp) (rs-let e 1 sc fi fp)))
 (put! RS-SPECIAL "set!" rs-set)
-(put! RS-SPECIAL "while" (fn (e sc fi fp) (list "while" (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
+; A residual loop may be specialized again. Keep its break in the loop, even
+; when the test is static, just as for a subject written with with-break.
+(put! RS-SPECIAL "while" (fn (e sc fi fp)
+  (list (if (occurs-from? "break" e 3) "loop" "while") (rs (get e 2) sc fi fp) (rs-body e 3 sc fi fp))))
+(put! RS-SPECIAL "break" (fn (e sc fi fp) (list "prim" "break")))
 (put! RS-SPECIAL "fn" rs-fn)
 (put! RS-SPECIAL "fn-cells" rs-fn-cells)
 (put! RS-SPECIAL "values-cells" rs-values-cells)
@@ -348,7 +352,12 @@
 (define (add-names t names)
   (let ((i 1))
     (while (<= i (len names))
-      (put! t (get names i) #t)
+      ; A structural declaration may identify the decreasing parameter:
+      ; (name position). Other parameters can be dynamic even when walked.
+      (let ((n (get names i)))
+        (if (and (= t STRUCT) (pair? n))
+            (put! t (get n 1) (get n 2))
+            (put! t n #t)))
       (set! i (+ i 1)))))
 
 ; Resolves function fi: its parameters are slots 1..n.

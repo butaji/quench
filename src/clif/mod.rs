@@ -118,7 +118,7 @@ pub fn emit(host: &Host, prog: &Program, base: usize) -> R<Vec<u8>> {
 /// Maps `image` (an emitted image) at `base`, readable, writable and executable, as the host's
 /// loader does for its code segment. The mapping stays for the process's life.
 pub fn map_image(base: usize, image: &[u8]) -> R<()> {
-    let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(1 << 12), 0).map_err(|e| e.to_string())?;
+    let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
     let at = arena.alloc(image.len()).map_err(|e| e.to_string())?;
     // SAFETY: the arena was just mapped at `base` for at least `image.len()` bytes.
     code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), at.addr as *mut u8, image.len()) });

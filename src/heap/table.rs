@@ -272,15 +272,33 @@ impl Table {
     }
     /// Invalidates what relies on this table's string keys or metatable.
     #[inline]
-    pub fn touch(&mut self, heap: &mut Heap) {
+    pub fn touch(&mut self, shapes: &mut Shapes) {
         if self.watched() {
-            self.take_watchers().into_iter().for_each(|dep| dep.invalidate(heap));
+            self.take_watchers().into_iter().for_each(|d| d.invalidate(shapes));
         }
+    }
+    /// Invalidates broad dependencies and dependencies on this string slot, preserving unrelated
+    /// slot-specific watchers.
+    #[inline]
+    fn touch_str(&mut self, shapes: &mut Shapes, key: *mut Str) {
+        if !self.watched() {
+            return;
+        }
+        let field = Value::ptr(TAG_STR, key);
+        if self.watchers().iter().all(|d| d.reads(field)) {
+            return self.touch(shapes);
+        }
+        // Detach the affected readers before rebinding. A rebind may write back to this
+        // holder and must still see the other readers, without borrowing the list twice.
+        // SAFETY: the watched table owns the live list and retains at least one reader.
+        let watchers = unsafe { &mut *self.watchers };
+        let retired: Vec<_> = watchers.extract_if(.., |d| d.reads(field)).collect();
+        retired.into_iter().for_each(|d| d.invalidate(shapes));
     }
     /// Tells a dead table's cache sites; its rebinds stay (their targets may be dead too, and a
     /// dead holder is never written again).
     #[inline]
-    pub fn die(&mut self) {
+    pub fn die(&mut self, _shapes: &mut Shapes) {
         self.take_watchers().into_iter().for_each(Dep::invalidate_site);
     }
     /// Drops the dependents that point into the code of prototypes being freed (`dead`: sorted
@@ -301,32 +319,35 @@ impl Table {
             ws.push(d);
         }
     }
-    /// Overwrites an existing string key, widening its slot kind if needed. Absent keys stay absent.
+    /// Overwrites the existing string key `k` in place; absent keys stay absent.
     ///
     /// # Safety
     /// `k` must be a live string, and `self`'s shape must be live (permanent).
-    pub unsafe fn replace_str(&mut self, heap: &mut Heap, k: *mut Str, v: Value) {
-        self.touch(heap);
+    pub unsafe fn replace_str(&mut self, shapes: &mut Shapes, k: *mut Str, v: Value) {
+        self.touch_str(shapes, k);
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
             if let Some(e) = self.hash.find(Value::ptr(TAG_STR, k)) {
                 self.hash.ents_mut()[e].1 = v;
             }
         } else {
-            // SAFETY: the table is shaped and the key is live.
-            unsafe { self.replace_slot(&mut heap.shapes, k, v) };
+            // SAFETY: the key and shape are live.
+            unsafe { self.overwrite_slot(shapes, k, v) };
         }
     }
 
+    /// A memo can be rebound from a typed value to nil. Its shape must admit the new
+    /// value just as for any other write to an existing field.
     /// # Safety
-    /// The table has a live non-dictionary shape and `k` is a live string.
+    /// The key and the table's non-dictionary shape must be live.
     #[inline]
-    unsafe fn replace_slot(&mut self, shapes: &mut Shapes, k: *mut Str, v: Value) -> bool {
+    unsafe fn overwrite_slot(&mut self, shapes: &mut Shapes, k: *mut Str, v: Value) -> bool {
+        // SAFETY: the key and shape are live.
         let slot = unsafe { Shape::find(self.shape, k) };
         if slot == NO_SLOT {
             return false;
         }
-        // SAFETY: widening a slot kind preserves the keys and their offsets.
+        // SAFETY: widening preserves the index of this existing slot.
         unsafe {
             self.shape = shapes.fit(self.shape, slot as usize, v);
             debug_assert!(Shape::fits(self.shape, slot as usize, v));
@@ -420,13 +441,13 @@ impl Table {
     /// # Safety
     /// `k` must be a live string.
     pub unsafe fn set_str(&mut self, heap: &mut Heap, k: *mut Str, v: Value, grow: Grow) {
-        self.touch(heap);
+        self.touch_str(&mut heap.shapes, k);
         // SAFETY: shapes are permanent.
         if unsafe { (*self.shape).dict } {
             return self.hash.set(&mut heap.arena, Value::ptr(TAG_STR, k), v);
         }
-        // SAFETY: the table is shaped and the key is live.
-        if unsafe { self.replace_slot(&mut heap.shapes, k, v) } || v.is_nil() {
+        // SAFETY: the key is live and the shape is not a dictionary.
+        if unsafe { self.overwrite_slot(&mut heap.shapes, k, v) } || v.is_nil() {
             return;
         }
         // SAFETY: a table's shape and the key `k` are live, permanent pointers.
@@ -474,8 +495,8 @@ impl Table {
         }
     }
     #[inline]
-    pub fn set_meta(&mut self, heap: &mut Heap, m: *mut Table) {
-        self.touch(heap);
+    pub fn set_meta(&mut self, shapes: &mut Shapes, m: *mut Table) {
+        self.touch(shapes);
         self.meta = m;
     }
 

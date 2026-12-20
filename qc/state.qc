@@ -34,11 +34,15 @@
 ; A read records x in the frame, unless x is demoted or a volatile memo: then the computation is
 ; volatile (its result is not cached, so it depends on nothing).
 (define (read! frame x)
-  (if frame
-      (if (or (demoted? x) (and (getmetatable x) (get (getmetatable x) "volatile")))
-          (heap-set frame "volatile" #t)
-          (heap-set frame (+ (len frame) 1) x)))
-  (get x "val"))
+  (let ((v (peek x)))
+    ; A memo miss can discover volatility while computing (through a demoted child). Inspect after
+    ; the actual read so this frame cannot cache a parent based on a volatile child.
+    (if frame
+        (let ((mt (getmetatable x)))
+          (if (or (demoted? x) (and mt (get mt "volatile")))
+              (heap-set frame "volatile" #t)
+              (heap-set frame (+ (len frame) 1) x))))
+    v))
 
 ; An input's new value: its readers are dirtied (the VM pushes it), whether or not it changed.
 (define (write! x v)

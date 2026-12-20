@@ -91,8 +91,14 @@ fn parse_and_early_errors() {
 
 #[test]
 fn direct_core_semantics() {
-    let mut vm = js_vm();
     let cases = [
+        ("{ let answer = first(); function first(){return second()} function second(){return 42} answer; }", "42"),
+        ("function* a(){for(let x of [2,4]){yield x; yield x+1;}} [...a()].join(',');", "2,3,4,5"),
+        ("function* b(){return yield* [1,2];} let t=b();t.next().value+','+t.next().value+','+t.next().done;", "1,2,true"),
+        ("function f(x){ { let x=9;x=4; } return arguments[0]; } f(3);", "3"),
+        ("function* g(){yield* [1,2]; yield 3;} [...g()].join(',');", "1,2,3"),
+        ("function* g(n) { let x = n + 1; yield x; return x + 1; } let it = g(4); it.next().value + it.next().value;", "11"),
+        ("function* g() { yield 1; } let it = g(); it.return(42).value;", "42"),
         ("1 + 2 * 3;", "7"),
         ("\"1\" + 2;", "12"),
         ("true + 1;", "2"),
@@ -102,6 +108,8 @@ fn direct_core_semantics() {
         ("typeof undefined;", "undefined"),
         ("let x = 10; { let x = 20; x; } x;", "10"),
         ("let s = 0; for (let i = 1; i <= 5; i++) { s += i; } s;", "15"),
+        ("let f; let a = []; for (let i = 0, g = () => i; i < 3; ++i) { f = g; a.push(() => i); } f() + ':' + a[0]() + a[1]() + a[2]();", "0:012"),
+        ("let u = []; for (let i = 0; i < 2; u.push(() => i), ++i) { continue; } u[0]() + ':' + u[1]();", "1:2"),
         ("let c = 0; while (c < 10) { c++; if (c === 4) break; } c;", "4"),
         ("let a = null ?? 42; let b = false || 7; let d = true && 9; a + b + d;", "58"),
         ("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } fib(10);", "55"),
@@ -115,6 +123,7 @@ fn direct_core_semantics() {
         ("new Date(2020, 0, 15).toISOString();", "2020-01-15T00:00:00.000Z"),
     ];
     for (src, expected) in cases {
+        let mut vm = js_vm();
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         let got = val_str(&mut vm, v);
         assert_eq!(got, expected, "direct eval of `{src}`");
@@ -123,8 +132,11 @@ fn direct_core_semantics() {
 
 #[test]
 fn generator_resume_and_for_of_finally_cleanup() {
-    let mut vm = js_vm();
     let cases = [
+        (
+            "function* g(){try { yield 3; } finally { yield 4; }} let q=g(); q.next().value+','+q.return(42).value+','+q.next().value;",
+            "3,4,42",
+        ),
         (
             "function* g() { let a = yield 1; const b = yield a; return a + b; } let it = g(); it.next(); it.next(10).value + ':' + it.next(2).value;",
             "10:12",
@@ -151,6 +163,7 @@ fn generator_resume_and_for_of_finally_cleanup() {
         ),
     ];
     for (src, expected) in cases {
+        let mut vm = js_vm();
         let v = eval_direct(&mut vm, src).unwrap_or_else(|e| panic!("failed on `{src}`: {e}"));
         assert_eq!(val_str(&mut vm, v), expected, "direct generator eval of `{src}`");
     }

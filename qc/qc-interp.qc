@@ -56,7 +56,7 @@
                               "return" "break" "for" "send" "call*" "return*" "list*" "let-values"
                               "set-values!" "forin" "letrec*")))
 (define QI-PRIMS (qi-tags '("+" "-" "*" "/" "//" "%" "^" "&" "|" "~" "<<" ">>" "=" "<" "<=" ">" ">="
-                            "not" "len" "get" "put!" ".." "list" "table")))
+                            "not" "len" "get" "put!" ".." "list" "table" "int+" "int-" "int*" "float/")))
 
 (define QI-RETURNS (qi-tags '("return" "return*")))
 (define QI-BREAK (qi-tags '("break")))
@@ -209,10 +209,10 @@
   (let ((n (- (len e) 1)))
     (cond ((= op "list") (qi-list e env))
           ((= op "table") (table))
-          ((= op "put!") (put! (ic-arg e 2 1 env) (ic-arg e 2 2 env) (ic-arg e 2 3 env)))
+          ((= op "put!") (put! (ic-ev (get e 2) env) (ic-ev (get e 3) env) (ic-ev (get e 4) env)))
           ((= op "..") (qi-concat e env))
-          ((= n 1) (ic-prim1 op (ic-arg e 2 1 env)))
-          (else (ic-prim2 op (ic-arg e 2 1 env) (ic-arg e 2 2 env))))))
+          ((= n 1) (ic-prim1 op (ic-ev (get e 2) env)))
+          (else (ic-prim2 op (ic-ev (get e 2) env) (ic-ev (get e 3) env))))))
 
 (define (qi-list e env) (call* list%of (ic-vals e 2 env)))
 
