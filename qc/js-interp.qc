@@ -1232,6 +1232,13 @@
           ((= tag "FuncDecl")
            (let ((name (get s 2)) (c (cell ES-UNDEF (get s 2) #t)))
              (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))
+          ((and (= tag "Labeled") (not (ic-has? env JI-STRICT))
+                (let ((us (ji-unwrap-label s))) (and us (= (get us 1) "FuncDecl") (get us 2))))
+           (let ((us (ji-unwrap-label s)))
+             (if (or (ji-is-global-scope env is-fn) (ic-has? env "%js-evars-mode"))
+                 (ji-hoist-bind stmts (+ i 1) all-stmts env ret is-fn)
+                 (let ((name (get us 2)) (c (cell ES-UNDEF (get us 2) #t)))
+                   (ji-hoist-bind stmts (+ i 1) all-stmts (list name c env) ret is-fn)))))
           (else (ji-hoist-bind stmts (+ i 1) all-stmts (js-hoist-stmt s env is-fn) ret is-fn)))))
 
 ; The B.3.3 pass of a script and of a function body are separate functions: a script's env stays
@@ -1298,6 +1305,10 @@
       (let ((s (get stmts i)) (tag (get (get stmts i) 1)))
         (cond ((= tag "FuncDecl")
                (ji-hoist-init-fn s env is-fn)
+               (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn))
+              ((and (= tag "Labeled") (not (ic-has? env JI-STRICT))
+                    (let ((us (ji-unwrap-label s))) (and us (= (get us 1) "FuncDecl") (get us 2))))
+               (ji-hoist-init-fn (ji-unwrap-label s) env is-fn)
                (ji-hoist-init stmts (+ i 1) all-stmts env ret is-fn))
               ((and (= tag "ExportNamed") (get s 2) (= (get (get s 2) 1) "FuncDecl"))
                (ji-hoist-init-fn (get s 2) env is-fn)
@@ -1919,8 +1930,13 @@
                   (ji-init-pat pat val env2)
                   (ji-switch-decls decls (+ j 1) env2 vkind))))))))
 
+(define (ji-hoist-cases-fns cases i env)
+  (if (> i (len cases)) env
+      (do (js-tick)
+          (ji-hoist-cases-fns cases (+ i 1) (ji-hoist-blk-fns (get (get cases i) 3) 1 env)))))
+
 (define (ji-switch disc cases env ret brk cont)
-  (let ((val (ji-expr disc env)) (senv (ji-hoist-cases-lex cases 1 env)))
+  (let ((val (ji-expr disc env)) (senv (ji-hoist-cases-fns cases 1 (ji-hoist-cases-lex cases 1 env))))
     (let ((match-idx (ji-switch-find val cases 1 0 senv)))
       (if (> match-idx 0)
           (let ((last (table)) (cont-hit (table)))
@@ -2448,7 +2464,8 @@
                ((= (get arg 1) "Ident")
                 (let ((name (get arg 2)))
                   (let ((wo (ji-with-obj env name)) (sv (rawget (es-global) "[[JiVars]]")))
-                    (cond (wo (es-obj-delete wo name))
+                    (cond ((and wo (rawget wo "%js-evars") (ji-lookup-local env name)) #f)
+                          (wo (es-obj-delete wo name))
                           ((ic-lookup env name) #f)
                           ((and (es-tbl? sv) (rawget sv name)) #f)
                           (else (es-obj-delete (es-global) name))))))
@@ -2725,7 +2742,7 @@
 
 (define (ji-evars-init-fns stmts i evb env)
   (if (<= i (len stmts))
-      (let ((s (get stmts i)))
+      (let ((s (ji-unwrap-label (get stmts i))))
         (js-tick)
         (if (and (= (get s 1) "FuncDecl") (get s 2))
             (let ((nm (get s 2)) (f (ji-make-func s env)))
