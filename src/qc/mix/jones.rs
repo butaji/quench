@@ -709,6 +709,11 @@ fn js_script_functions_keep_live_bindings() {
 #[law]
 fn js_class_addresses_preserve_receivers_and_brands() {
     check_js_projections(&[
+        ("class A{get m(){let x=this.n;return function(){return x+this.n;};}}class B extends A{run(){this.n=4;return super.m();}}new B().run();", "8"),
+        ("class A{m(){return 1;}}class B extends A{run(){return super[(Object.setPrototypeOf(B.prototype,{m(){return 9;}}),'m')]();}}new B().run();", "9"),
+        ("let n=0;class A{}class B extends A{constructor(){try{super[++n];}catch(e){}super();}}new B();n;", "0"),
+        ("class A{get x(){return this.n;}set x(v){this.n=v;}}class B extends A{m(){this.n=2;let i=0;let old=super[(i++,'x')]++;super.x+=4;return old+':'+this.n+':'+i;}}new B().m();", "2:7:1"),
+        ("class A{get x(){return 1;}set x(v){this.n=v;}}class B extends A{m(){let n=0;super.x||=++n;[super.x]=[8];return n+':'+this.n;}}new B().m();", "0:8"),
         ("class C{#x=1;m(a){return ()=>a+this.#x;}}let r=new C().m(5);r();", "6"),
         ("class C{#x=1;inc(v){'use strict';let x=v;this.#x+=x;return this.#x;}}new C().inc(6);", "7"),
         ("class A{#x=2;read(){return class B{read(o){return o.#x;}};}}let a=new A();let B=a.read();new B().read(a);", "2"),
@@ -1207,6 +1212,8 @@ fn js_arguments_callee_follows_parameter_layout() {
 #[law]
 fn js_annex_b_targets_belong_to_their_parse() {
     check_js_projections(&[
+        ("function g(){if(true)function f(){return f;}return f()===f;}g();", "true"),
+        ("function g(){let v;{v=f;function f(){}}return v===f;}g();", "true"),
         // The two block functions start at identical source offsets.
         (r#"               {function g(){return 1;}} eval("'use strict';  {function g(){return 2;}}");g();"#, "1"),
         ("function g(){switch(1){case 1:{function f(){}}break;case 2:let f;}return typeof f;} g();", "undefined"),

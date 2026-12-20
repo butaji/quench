@@ -27,7 +27,7 @@ use dev::lint;
 
 /// `qx` runs laws and par-map workers on many threads (`pool_alloc`).
 #[global_allocator]
-static ALLOC: ql::pool_alloc::PoolAlloc = ql::pool_alloc::PoolAlloc;
+static ALLOC: ql::image::alloc::ImageAlloc<ql::pool_alloc::PoolAlloc> = ql::image::alloc::ImageAlloc::with_fallback(ql::pool_alloc::PoolAlloc);
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
@@ -43,6 +43,7 @@ fn main() {
         std::process::exit(FAILURE);
     }
     let result = match cmd.as_str() {
+        quench::WORKER => quench::snapshot(rest),
         "build" => quench::command(rest),
         "watch" => watch::command(rest),
         "run" => run::command(rest),

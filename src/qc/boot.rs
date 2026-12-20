@@ -72,6 +72,40 @@ pub fn pinned_compiler_of(vm: &mut Vm, seed: &str) -> Result<Value, String> {
     Ok(f)
 }
 
+/// A VM and its disk-current QuenchCode compiler, as used by a fresh qx session.
+pub fn startup() -> Result<(Vm, Value), String> {
+    let mut vm = Vm::new();
+    primitives::register(&mut vm);
+    super::mixrt::register(&mut vm);
+    let seed = super::algebra::source(SEED_PATH)?;
+    let qc = pinned_compiler_of(&mut vm, &seed)?;
+    Ok((vm, qc))
+}
+
+/// Runs a QuenchCode script file, including Lua-style `arg` setup and printing its first result.
+/// The caller retains ownership of the VM and is responsible for flushing it.
+///
+/// # Safety
+/// `qc` must be a live QuenchCode compiler function owned by `vm`.
+pub unsafe fn run_script(vm: &mut Vm, qc: Value, args: &[&[u8]]) -> Result<(), String> {
+    let script = args.first().ok_or("usage: FILE.qc [args]")?;
+    let name = String::from_utf8_lossy(script);
+    let path = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(script);
+    let src = std::fs::read(path).map_err(|e| format!("cannot open {name}: {e}"))?;
+    crate::qc::purity::check(&name, &String::from_utf8_lossy(&src))?;
+    // SAFETY: the caller guarantees `qc` belongs to `vm`.
+    let proto = unsafe { compile_unchecked(vm, qc, &src, &name) }?;
+    crate::lua::load::set_arg(vm, args);
+    // SAFETY: the prototype was compiled by this VM from its live compiler and source.
+    let values = unsafe { run_unchecked(vm, proto) }?;
+    if let Some(&value) = values.first().filter(|&&v| v != Value::NIL) {
+        let text = shown(vm, value);
+        vm.write(text.as_bytes());
+        vm.write(b"\n");
+    }
+    Ok(())
+}
+
 /// QuenchCode source read into the VM's Block store: the list of its forms as compiler input.
 pub fn source(vm: &mut Vm, src: &[u8]) -> Result<Value, String> {
     let forms = read_all(&mut vm.blocks, src)?;

@@ -1,13 +1,7 @@
-//! `qx build` writes a runtime binary that runs a Lua program: the image path, end to end. The
-//! bootstrap `quench-exp` it needs is built beside `qx` by the same cargo invocation.
+//! `qx build` writes one runtime image for QuenchCode, Lua, and JavaScript.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// The binary's directory: `qx` and the bootstrap `quench-exp` are both in it.
-fn bin_dir() -> PathBuf {
-    Path::new(env!("CARGO_BIN_EXE_qx")).parent().expect("qx has a directory").to_path_buf()
-}
 
 /// A scratch directory for this test's files, empty.
 fn scratch() -> PathBuf {
@@ -17,25 +11,51 @@ fn scratch() -> PathBuf {
     dir
 }
 
-/// The Lua programs the built image runs, each beside its lua5.4 `.expected` output: the image
-/// must carry every startup cell (the QuenchCode stdlib's included), not only the VM.
+/// The Lua programs the built image runs, each beside its lua5.4 `.expected` output.
 const PROGRAMS: &[&str] = &["tests/lua/table_sort.lua", "tests/lua/arith_bitwise.lua"];
 
 #[test]
-fn built_image_runs_lua_programs() {
-    let boot = bin_dir().join("quench-exp");
+fn built_image_runs_qc_lua_and_javascript() {
+    let boot = Path::new(env!("CARGO_BIN_EXE_qx")).parent().expect("qx has a directory").join("quench-exp");
     assert!(boot.exists(), "the bootstrap {} is missing: build the workspace (cargo test --workspace)", boot.display());
     let dir = scratch();
     let image = dir.join("quench");
     let built = Command::new(env!("CARGO_BIN_EXE_qx")).arg("build").arg("-o").arg(&image).output().expect("run qx build");
     assert!(built.status.success(), "qx build failed: {}", String::from_utf8_lossy(&built.stderr));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+    let image_mode = Command::new(&image).arg("--image").current_dir(&dir).output().expect("probe image mode");
+    assert!(!image_mode.status.success(), "shipped image accepted --image mode");
+    assert!(String::from_utf8_lossy(&image_mode.stderr).contains("usage:"), "unexpected --image diagnostic: {}", String::from_utf8_lossy(&image_mode.stderr));
+
     for program in PROGRAMS {
-        let lua = root.join(program);
-        let run = Command::new(&image).arg(lua.file_name().expect("a file")).current_dir(lua.parent().expect("a directory")).output().expect("run the built image");
-        assert_eq!(run.status.code(), Some(0), "{program}: the image exited abnormally: {:?}", run.status);
-        let expected = std::fs::read_to_string(lua.with_extension("expected")).expect("the expected output");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(program);
+        let lua = dir.join(source.file_name().expect("a file"));
+        std::fs::copy(&source, &lua).expect("copy Lua fixture into scratch directory");
+        let expected = std::fs::read_to_string(source.with_extension("expected")).expect("the expected output");
+        let run = Command::new(&image).arg(lua.file_name().expect("a file")).current_dir(&dir).output().expect("run Lua on the built image");
+        assert_eq!(run.status.code(), Some(0), "{program}: the image exited abnormally: {:?}: {}", run.status, String::from_utf8_lossy(&run.stderr));
         assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{program}");
     }
+
+    let qc = dir.join("script.qc");
+    std::fs::write(&qc, "(+ 20 22)\n").expect("write QuenchCode");
+    let run_qc = Command::new(&image).arg("script.qc").current_dir(&dir).output().expect("run QuenchCode on the built image");
+    assert_eq!(run_qc.status.code(), Some(0), "QC image exited abnormally: {:?}: {}", run_qc.status, String::from_utf8_lossy(&run_qc.stderr));
+    assert_eq!(String::from_utf8_lossy(&run_qc.stdout), "42\n");
+
+    let js = dir.join("script.js");
+    std::fs::write(&js, "console.log('hello from image');\n").expect("write JavaScript");
+    for args in [&["script.js"][..], &["--no-jit", "script.js"][..]] {
+        let run = Command::new(&image).args(args).current_dir(&dir).output().expect("run JavaScript on the built image");
+        assert_eq!(run.status.code(), Some(0), "JS {:?} exited abnormally: {:?}: {}", args, run.status, String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "hello from image\n");
+    }
+
+    std::fs::write(&js, "const = ;\n").expect("write invalid JavaScript");
+    let invalid = Command::new(&image).arg("script.js").current_dir(&dir).output().expect("run invalid JavaScript");
+    assert!(!invalid.status.success(), "JS image accepted invalid source");
+    let diagnostic = String::from_utf8_lossy(&invalid.stderr);
+    assert!(diagnostic.contains("script.js:"), "expected a parse error, got: {diagnostic}");
+
     let _ = std::fs::remove_dir_all(&dir);
 }

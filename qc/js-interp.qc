@@ -1550,11 +1550,20 @@
       (ji-set-global name f)
       (do (cell-set! target f) (ji-publish-eval-fn env name f))))
 
-; Publish the existing closure, preserving identity and earlier writes.
-(define (ji-init-b33-fn s env)
+; A block already instantiated its closure. A bare conditional declaration
+; creates a private self binding only if hoisting selected a target.
+(define (ji-init-b33-fn s env instantiated)
   (let ((name (get s 2)) (bc (ic-lookup env JI-B33)))
     (let ((tc (ic-lookup bc (get s 7))))
-      (if tc (ji-publish-b33 tc env name (cell-get (ic-lookup env name)))))))
+      (if tc
+          (let ((f (if instantiated (cell-get (ic-lookup env name))
+                       (let ((fc (cell ES-UNDEF name #t)))
+                         (let ((closure (ji-make-func s (if name (list name fc env) env) nil)))
+                           (cell-set! fc closure)
+                           closure)))))
+            (ji-publish-b33 tc env name f)
+            f)
+          ES-UNDEF))))
 
 (define (ji-local-boundary? k)
   (or (= k JI-THIS) (= k JI-PARAMS) (= k JI-BLOCK)))
@@ -1591,7 +1600,7 @@
               ((or (= tag "Import") (= tag "ExportNamed") (= tag "ExportAll") (= tag "ExportFrom"))
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
               ((= tag "FuncDecl")
-               (if (not scope) (ji-init-b33-fn s env))
+               (if (not scope) (ji-init-b33-fn s env #t))
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
               ((= tag "Empty")
                (ji-stmts-inner stmts (+ i 1) env ret brk cont last scope mode))
@@ -1764,16 +1773,7 @@
            (ji-init-decls (get s 3) 1 scope vkind #f #f)
            ES-UNDEF))
         ((= tag "ClassDecl") (ji-class (get s 2) env))
-        ((= tag "FuncDecl")
-         (let ((name (get s 2)) (bc (ic-lookup env JI-B33)))
-           (let ((tc (ic-lookup bc (get s 7))))
-             (if tc
-                 (let ((fc (cell ES-UNDEF name #t)))
-                   (let ((f (ji-make-func s (if name (list name fc env) env) nil)))
-                     (cell-set! fc f)
-                     (ji-publish-b33 tc env name f)
-                     f))
-                 ES-UNDEF))))
+        ((= tag "FuncDecl") (ji-init-b33-fn s env #f))
         (else (es-throw-syntax-error (.. "unsupported statement " tag)))))
 
 (define (ji-for s env ret cbox)
@@ -2160,7 +2160,7 @@
            (let ((base (get target 2)))
              (if (= (get base 1) "Super")
                  (let ((sr (ji-super-ref target env)))
-                   (es-obj-set-recv (get sr 1) (get sr 3) (ji-pattern-value source deferred init env nil) (get sr 2) (ic-has? env JI-STRICT)))
+                   (ji-super-put sr (ji-pattern-value source deferred init env nil)))
                  (let ((obj (ji-expr base env))
                        (key (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3))))
                    (ji-member-set obj key target (ji-pattern-value source deferred init env nil) env)))))
@@ -2237,12 +2237,7 @@
           ((= tag "Hole") ES-UNDEF)
           ((= tag "ThisSlot")
            (let ((tc (get (ji-frame-at (get e 2) env) 2))) (cell-get tc)))
-          ((= tag "This")
-           (let ((sc (ic-lookup env JI-SUPER-DONE)))
-             (if (and sc (not (cell-get sc)))
-                 (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor")))
-           (let ((tc (ic-lookup env JI-THIS)))
-             (if tc (cell-get tc) (es-global))))
+          ((= tag "This") (ji-this-value env))
           ((= tag "Meta")
            (cond ((= (get e 2) "new.target")
                   (let ((nc (ic-lookup env JI-NEW-TARGET)))
@@ -2353,15 +2348,14 @@
                    (ji-delete-prop obj (if (= (get inner 4) 1) (ji-expr (get inner 3) cenv) (get inner 3)) env)
                    (list (ji-read-member obj inner cenv) obj)))))))))
 
-(define (ji-super-base env)
+(define (ji-uninitialized-this)
+  (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor"))
+
+(define (ji-this-value env)
   (let ((sc (ic-lookup env JI-SUPER-DONE)))
-    (if (and sc (not (cell-get sc)))
-        (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor")))
-  (let ((hc (ic-lookup env JI-HOME)))
-    (if hc
-        (es-get-proto (cell-get hc))
-        (let ((tc (ic-lookup env JI-THIS)))
-          (if tc (es-get-proto (es-get-proto (cell-get tc))) ES-UNDEF)))))
+    (if (and sc (not (cell-get sc))) (ji-uninitialized-this)))
+  (let ((tc (ic-lookup env JI-THIS)))
+    (if tc (cell-get tc) (es-global))))
 
 (define (ji-check-eval-param-conflict vars penv)
   (if vars
@@ -2450,12 +2444,7 @@
         ((= tag "Member")
          (let ((target (get e 2)))
            (if (= (get target 1) "Super")
-               (let ((sc (ic-lookup env JI-SUPER-DONE)))
-                 (if (and sc (not (cell-get sc)))
-                     (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor"))
-                 (let ((key (if (= (get e 4) 1) (ji-expr (get e 3) env) (get e 3))))
-                   (let ((obj (ji-super-base env)) (tc (ic-lookup env JI-THIS)))
-                     (es-obj-get-recv obj key (if tc (cell-get tc) ES-UNDEF)))))
+               (ji-super-get (ji-super-ref e env))
                (let ((obj (ji-expr target env)))
                  (if (and (= (get e 5) 1) (es-nullish? obj)) (ji-chain-short env))
                  (ji-read-member obj e env)))))
@@ -2486,8 +2475,7 @@
                 (let ((v (ji-chain (get arg 2) env "delete"))) (if (= v nil) #t v)))
                ((= (get arg 1) "Member")
                 (if (= (get (get arg 2) 1) "Super")
-                    (do (ji-super-base env)
-                        (if (= (get arg 4) 1) (ji-expr (get arg 3) env))
+                    (do (ji-super-ref arg env)
                         (es-throw-ref-error "Unsupported reference to 'super'"))
                     (let ((obj (ji-expr (get arg 2) env)))
                       (ji-delete-prop obj (if (= (get arg 4) 1) (ji-expr (get arg 3) env) (get arg 3)) env))))
@@ -2547,9 +2535,21 @@
 (define (ji-assign-name name nv env)
   (ji-put-ref (ji-resolve-write env name) name nv env))
 
+; GetThisBinding precedes the computed key. The key expression can
+; change the home object's prototype before GetSuperBase reads it.
 (define (ji-super-ref target env)
-  (let ((base (ji-super-base env)) (tc (ic-lookup env JI-THIS)))
-    (list base (if tc (cell-get tc) ES-UNDEF) (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3)))))
+  (let ((receiver (ji-this-value env))
+        (key (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3)))
+        (home (ic-lookup env JI-HOME)))
+    (list (es-get-proto (if home (cell-get home) (es-get-proto receiver)))
+          receiver key (ic-has? env JI-STRICT))))
+
+(define (ji-super-get sr)
+  (es-obj-get-recv (get sr 1) (get sr 3) (get sr 2)))
+
+(define (ji-super-put sr value)
+  (es-obj-set-recv (get sr 1) (get sr 3) value (get sr 2) (get sr 4))
+  value)
 
 (define (ji-logical-op? op) (or (= op "&&=") (= op "||=") (= op "??=")))
 (define (ji-logical-keep? op old)
@@ -2605,17 +2605,12 @@
            (let ((tn (get target 2)))
              (if (= (get tn 1) "Super")
                  (let ((sr (ji-super-ref target env)))
-                   (cond ((= op "=")
-                          (let ((nv (ji-expr val-expr env)))
-                            (es-obj-set-recv (get sr 1) (get sr 3) nv (get sr 2) (ic-has? env JI-STRICT)) nv))
-                         ((ji-logical-op? op)
-                          (let ((old (es-obj-get-recv (get sr 1) (get sr 3) (get sr 2))))
-                            (if (ji-logical-keep? op old) old
-                                (let ((nv (ji-expr val-expr env)))
-                                  (es-obj-set-recv (get sr 1) (get sr 3) nv (get sr 2) (ic-has? env JI-STRICT)) nv))))
-                         (else
-                          (let ((nv (es-assign-op op (es-obj-get-recv (get sr 1) (get sr 3) (get sr 2)) (ji-expr val-expr env))))
-                            (es-obj-set-recv (get sr 1) (get sr 3) nv (get sr 2) (ic-has? env JI-STRICT)) nv))))
+                   (if (= op "=")
+                       (ji-super-put sr (ji-expr val-expr env))
+                       (let ((old (ji-super-get sr)) (logical (ji-logical-op? op)))
+                         (if (and logical (ji-logical-keep? op old)) old
+                             (let ((rhs (ji-expr val-expr env)))
+                               (ji-super-put sr (if logical rhs (es-assign-op op old rhs))))))))
                  (let ((obj (ji-expr tn env))
                        (raw-k (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3))))
                    (if (= op "=")
@@ -2647,9 +2642,9 @@
            (let ((tn (get target 2)))
              (if (= (get tn 1) "Super")
                  (let ((sr (ji-super-ref target env)))
-                   (let ((old (ji-to-numeric (es-obj-get-recv (get sr 1) (get sr 3) (get sr 2)))))
+                   (let ((old (ji-to-numeric (ji-super-get sr))))
                      (let ((nv (ji-update-val op old)))
-                       (es-obj-set-recv (get sr 1) (get sr 3) nv (get sr 2) (ic-has? env JI-STRICT))
+                       (ji-super-put sr nv)
                        (if (= prefix 1) nv old))))
                  (let ((obj (ji-expr tn env)) (raw-k (if (= (get target 4) 1) (ji-expr (get target 3) env) (get target 3))))
                    (let ((key (if (and (= (get target 4) 1) (not (es-nullish? obj))) (ji-prop-key raw-k) raw-k)))
@@ -2824,21 +2819,11 @@
 
 ; The current activation supplies strictness and captured bindings.
 ; Runtime input is a different program from the script being specialized.
-(define (ji-check-eval-vars-args vars)
-  (if vars
-      (if (= (get vars 1) "arguments")
-          (es-throw-syntax-error "Identifier 'arguments' has already been declared")
-          (do (js-tick) (ji-check-eval-vars-args (get vars 3))))))
-
+; PerformEval parses once and checks declarations against the actual
+; parameter names. An implicit arguments object is not a formal parameter.
 (define (ji-direct-eval a env)
   (let ((v (es-arg a 0)))
-    (if (es-str? v)
-        (do (if (and (ic-has? env JI-IN-PARAM) (not (ic-has? env JI-STRICT)) (ic-has? env JI-NEW-TARGET))
-                (let-values ((ok pstmts) (pcall (fn () (ji-eval-parse v #f env))))
-                  (if ok
-                      (ji-check-eval-vars-args (ji-hoist-plan pstmts 1 nil #t)))))
-            (es-perform-eval v (ic-has? env JI-STRICT) env))
-        v)))
+    (if (es-str? v) (es-perform-eval v (ic-has? env JI-STRICT) env) v)))
 
 (define (ji-super-this sr this-val super-cls)
   (if (not (es-object-or-fn? sr)) this-val
@@ -2876,15 +2861,15 @@
              (es-fn-call f (if ref (get ref 2) ES-UNDEF) (ji-args args 1 (es-arr-new) env))))
           ((= (get callee 1) "Member")
            (let ((target (get callee 2)) (is-super (= (get (get callee 2) 1) "Super")))
-             (let ((obj (if is-super (ji-super-base env) (ji-expr target env)))
-                   (this-val (if is-super (let ((tc (ic-lookup env JI-THIS))) (if tc (cell-get tc) (es-global))) nil)))
+             (let ((sr (if is-super (ji-super-ref callee env)))
+                   (obj (if is-super (get sr 2) (ji-expr target env))))
                (if (and (= (get callee 5) 1) (es-nullish? obj)) (ji-chain-short env))
-               (let ((f (ji-read-member obj callee env)))
+               (let ((f (if is-super (ji-super-get sr) (ji-read-member obj callee env))))
                  (if (and (= is-opt 1) (es-nullish? f)) (ji-chain-short env))
                  (let ((a (ji-args args 1 (es-arr-new) env)))
                    (if (and tail (not is-super))
                        (es-tco-make f obj a)
-                       (es-fn-call f (if is-super this-val obj) a)))))))
+                       (es-fn-call f obj a)))))))
           (else
            (let ((is-id (= (get callee 1) "Ident")))
              (let ((ref (if is-id (ji-ident-binding callee env) nil)))
@@ -4048,7 +4033,7 @@
                                           (if (and super-expr (not (es-undef? rv)) (not (es-object-or-fn? rv)))
                                               (es-throw-type-error "Derived constructors may only return object or undefined"))
                                           (if (and super-expr (not (cell-get sdc)) (not (es-object-or-fn? rv)))
-                                              (es-throw-ref-error "Must call super constructor in derived class before accessing 'this' or returning from derived constructor"))
+                                              (ji-uninitialized-this))
                                           (if (and super-expr (es-undef? rv)) (cell-get tc) rv)))))) cname (ji-fn-length cparams 1)))
                               (es-fn-wrap (fn (this-val args)
                                 (if (es-undef? (rawget JI-NT-STACK "v"))
