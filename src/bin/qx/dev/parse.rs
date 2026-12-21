@@ -202,7 +202,7 @@ pub fn diff(args: &[String]) -> Result<(), String> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|s| {
         for _ in 0..threads {
-            s.spawn(|| {
+            ql::big_stack().spawn_scoped(s, || {
                 let Ok(p) = parser_in(lang, root) else { return };
                 loop {
                     let i = next.fetch_add(BATCH, Ordering::Relaxed);
@@ -234,7 +234,7 @@ pub fn diff(args: &[String]) -> Result<(), String> {
                         }
                     }
                 }
-            });
+            }).expect("spawn parse-diff thread");
         }
     });
     parser_in(lang, root)?;
