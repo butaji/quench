@@ -131,6 +131,7 @@ impl Vm {
     }
 
     /// Applies `f` to the arguments in the registers from `at` on.
+    #[inline(always)]
     fn apply(&mut self, f: Value, at: usize) -> Result<Flow, String> {
         let n = self.regs.len() - at;
         match f {
@@ -191,6 +192,7 @@ impl Vm {
     }
 
     /// Pushes the values of `args` as the next registers; returns where they start.
+    #[inline(always)]
     fn push_args(&mut self, args: &[Arg]) -> usize {
         let at = self.regs.len();
         args.iter().for_each(|a| self.regs.push(self.load(a)));
