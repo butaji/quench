@@ -21,7 +21,7 @@
 (define memo-defs (quote ()))
 (define seen (quote ()))
 (define unfolds 0)
-(define CALLS-LIMIT 40)
+(define CALLS-LIMIT 4)
 (define UNFOLD-BUDGET 2000)
 
 (define (pair? x) (%eq? (%kind x) (quote list)))
@@ -162,7 +162,13 @@
   (cond ((%eq? (%kind v) (quote int)) v)
         ((if (%eq? (%kind v) (quote list)) (proper? v) (%eq? (%kind v) (quote nil))) (list (quote quote) v))
         ((%eq? (%kind v) (quote list)) (val (emit (list (quote %cons) (lift-const (%car v)) (lift-const (%cdr v))))))
+        ((if (%eq? (%kind v) (quote sym)) (sym-unsafe? v 0) 0) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
         (else (list (quote quote) v))))
+; a symbol whose text does not read back (empty, a blank, a paren) is residual as its bytes
+(define (sym-unsafe? v i)
+  (let ((c (%symbyte v i)))
+    (if (%lt c 0) (%eq i 0) (if (%lt c 33) 1 (if (%eq c 40) 1 (if (%eq c 41) 1 (sym-unsafe? v (%add i 1))))))))
+(define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
 (define (proper? v) (if (%eq? (%kind v) (quote list)) (proper? (%cdr v)) (%null? v)))
 (define (lift a)
   (cond ((static? a) (lift-const (val a)))
@@ -302,7 +308,7 @@
 (define (apply-G name group args)
   (let ((d (assoc-name name (%car group))))
     (let ((params (nth d 1)) (body (nth d 2)))
-      (if (rec? body (%car group))
+      (if (rec? name body (%car group))
           (if (spine-ok? args)
               (if (%lt unfolds UNFOLD-BUDGET)
                   (unfold-rec name group params body args)
@@ -336,9 +342,16 @@
                                        (if (pair? (memo-get key memo-table)) 0 (begin (set! memo-table t0) (set! memo-defs d0)))
                                        (memo-call name group params body args 0))
                                 r)))))))))
-(define (rec? body defs)
-  (let ((ss (syms body (quote ()))))
-    (if (%null? defs) 0 (if (mem? (nth (%car defs) 0) ss) 1 (rec? body (%cdr defs))))))
+; a fn is recursive when its body reaches its own name through the group's fn bodies
+(define (rec? name body defs) (reach (syms body (quote ())) name defs (quote ())))
+(define (reach todo name defs seen)
+  (if (%null? todo) 0
+      (let ((x (%car todo)))
+        (if (%eq? x name) 1
+            (if (mem? x seen) (reach (%cdr todo) name defs seen)
+                (let ((d (assoc-name x defs)))
+                  (reach (app (%cdr todo) (if (pair? d) (syms (nth d 2) (quote ())) (quote ())))
+                         name defs (%cons x seen))))))))
 
 (define (apply-F f args)
   (sp (nth f 2) (app (bind (nth f 1) args) (nth f 3))))
@@ -399,6 +412,8 @@
         ((%eq? h (quote %f2i)) (all-kind? vs (quote float)))
         ((%eq? h (quote %car)) (all-kind? vs (quote list)))
         ((%eq? h (quote %cdr)) (all-kind? vs (quote list)))
+        ((%eq? h (quote %symcat)) (all-kind? vs (quote sym)))
+        ((%eq? h (quote %symbyte)) (if (all-kind? (list (arg vs 0)) (quote sym)) (%eq? (%kind (arg vs 1)) (quote int)) 0))
         (else 1)))
 (define (sp-op h args)
   (let ((ent (op-entry h)))
@@ -444,12 +459,16 @@
 (define (sp-shift e env)
   (let ((k (fresh (nth e 1))))
     (emit (list (quote shift) k (sp-term (nth e 2) (%cons (%cons (nth e 1) (abs-r k)) env))))))
+; a residual condition: the virtual blocks the branches can reach are materialized first, so the
+; branches' stores are residual and no scope is rolled back
+(define (virt-blocks xs) (if (%null? xs) (quote ()) (if (if (%eq? (%kind (%car xs)) (quote ptr)) (virt? (%car xs)) 0) (%cons (%car xs) (virt-blocks (%cdr xs))) (virt-blocks (%cdr xs)))))
 (define (sp-if e env)
   (let ((c (sp (nth e 1) env)))
     (cond ((is c (quote R))
+           (begin (materialize-all (virt-blocks (rl-env env (quote ()))))
            (settle (fn ()
              (let ((t (sp-term (nth e 2) env)) (f (sp-term (nth e 3) env)))
-               (emit (list (quote if) (val c) t f))))))
+               (emit (list (quote if) (val c) t f)))))))
           ((static? c) (if (truthy? (val c)) (sp (nth e 3) env) (sp (nth e 2) env)))
           (else (sp (nth e 2) env)))))
 

@@ -9,7 +9,7 @@ use std::process::Command;
 use ql::kernel::{Value, show};
 
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
-use super::lua_kernel::{compiled, expand, kq_term};
+use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::luatree;
 use ql::qc::built;
 
@@ -17,6 +17,8 @@ use ql::qc::built;
 struct Program {
     name: String,
     term: String,
+    /// The term with the Lua arguments as a run-time value (`argv`, free): what P1 specializes.
+    p1: Option<String>,
     want: Option<String>,
 }
 
@@ -48,20 +50,42 @@ fn mix(term: &str) -> String {
     mix_residual(term, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&show(&r)))
 }
 
-/// A tier: it runs a KQ program's text and shows its outcome.
-type Tier = fn(&str) -> String;
+/// P1: the residual of the Lua program with its arguments dynamic, run with them bound at run time.
+fn p1(p: &Program) -> String {
+    let Some(term) = &p.p1 else { return "error: no P1 term".into() };
+    match mix_residual(term, "()") {
+        Ok(r) => cek(&format!("(let ((argv (quote ({}))))\n{})", LUA_ARGS.join(" "), show(&r))),
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+fn on_cek(p: &Program) -> String {
+    cek(&p.term)
+}
+fn on_bc(p: &Program) -> String {
+    bc(&p.term)
+}
+fn on_meta(p: &Program) -> String {
+    meta_run(&p.term)
+}
+fn on_mix(p: &Program) -> String {
+    mix(&p.term)
+}
+
+/// A tier: it runs a program and shows its outcome.
+type Tier = fn(&Program) -> String;
 /// A corpus loader: its programs.
 type Load = fn() -> Result<Vec<Program>, String>;
 
 /// The tiers, by name. P1 (mix residual on bytecode) is one more row here, once it runs.
-const TIERS: &[(&str, Tier)] = &[("cek", cek), ("meta", meta_run), ("bc", bc), ("mix", mix)];
+const TIERS: &[(&str, Tier)] = &[("cek", on_cek), ("meta", on_meta), ("bc", on_bc), ("mix", on_mix), ("p1", p1)];
 
 /// The corpora: name, loader, and the tiers that run it.
 const CORPORA: &[(&str, Load, &[&str])] = &[
     ("kq", kq, &["cek", "meta", "bc", "mix"]),
     ("surface", surface, &["cek", "meta", "bc"]),
-    ("lua", lua, &["cek", "bc"]),
-    ("awfy", awfy, &["cek", "bc"]),
+    ("lua", lua, &["cek", "bc", "p1"]),
+    ("awfy", awfy, &["cek", "bc", "p1"]),
     ("random", random, &["meta", "bc"]),
 ];
 
@@ -78,14 +102,14 @@ fn header(name: &str, text: &str, tag: &str) -> Result<String, String> {
 fn kq() -> Result<Vec<Program>, String> {
     files("qc/kernel/tests/")
         .into_iter()
-        .map(|(p, t)| Ok(Program { name: p.into(), term: t.into(), want: Some(header(p, t, "; => ")?) }))
+        .map(|(p, t)| Ok(Program { name: p.into(), term: t.into(), p1: None, want: Some(header(p, t, "; => ")?) }))
         .collect()
 }
 
 fn surface() -> Result<Vec<Program>, String> {
     files("qc/kernel/surface-tests/")
         .into_iter()
-        .map(|(p, t)| Ok(Program { name: p.into(), term: expand(t)?, want: Some(header(p, t, "; => ")?) }))
+        .map(|(p, t)| Ok(Program { name: p.into(), term: expand(t)?, p1: None, want: Some(header(p, t, "; => ")?) }))
         .collect()
 }
 
@@ -93,7 +117,7 @@ fn surface() -> Result<Vec<Program>, String> {
 /// its `\n` and `\t` escapes read as newlines and tabs, and a final newline.
 fn lua_program(name: &str, src: &[u8], want: String) -> Result<Program, String> {
     let tree = luatree::kq_tree(src, name)?;
-    Ok(Program { name: name.into(), term: kq_term(&tree, LUA_ARGS)?, want: Some(want) })
+    Ok(Program { name: name.into(), term: kq_term(&tree, LUA_ARGS)?, p1: Some(kq_term_with(&tree, "argv")?), want: Some(want) })
 }
 
 fn lua() -> Result<Vec<Program>, String> {
@@ -125,7 +149,7 @@ fn random() -> Result<Vec<Program>, String> {
     let mut out = Vec::new();
     let mut rest = &terms;
     while let Value::Pair(p) = rest {
-        out.push(Program { name: format!("random/{}", out.len()), term: show(&p.0), want: None });
+        out.push(Program { name: format!("random/{}", out.len()), term: show(&p.0), p1: None, want: None });
         rest = &p.1;
     }
     Ok(out)
@@ -142,7 +166,7 @@ pub fn cells() -> Result<Vec<Cell>, String> {
             let (tier, run) = TIERS.iter().find(|(t, _)| t == row).ok_or_else(|| format!("no tier {row}"))?;
             let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
             for (p, want) in programs.iter().zip(&wants) {
-                let got = run(&p.term);
+                let got = run(p);
                 if got == *want {
                     cell.pass += 1;
                 } else {

@@ -43,8 +43,10 @@
 (define (toint v) (if (flt? v) (%f2i v) v))
 
 ; ---- tables: raw access over the entry list, metatables, and __index ----
-(define (mktable)
+; a Lua table is created at run time: reset keeps its allocation and stores residual
+(define (table0)
   (let ((t (%alloc 2))) (%store t 0 (quote ())) (%store t 1 (quote ())) t))
+(define (mktable) (reset (table0)))
 (define (entry es k)
   (if (%null? es) (quote ())
       (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
@@ -144,9 +146,16 @@
 
 ; ---- expressions: each compiles to (fn (env) value); cxm to (fn (env) list of values); sc is the scope ----
 (define (cx-const v) (fn (env) v))
+; a library name is a static value of the compile: its closure is specialized where it is called.
+; Any other global is read from the run-time table G.
+(define (lib-entry name lib)
+  (if (%null? lib) 0 (if (%eq? (%car (%car lib)) name) (%car lib) (lib-entry name (%cdr lib)))))
 (define (cx-name name sc)
   (let ((i (slot-of name sc)))
-    (if (%lt i 0) (fn (env) (rawget G name)) (fn (env) (%load (env-box env i) 0)))))
+    (if (%lt i 0)
+        (let ((hit (lib-entry name LIB)))
+          (if (%eq? (%kind hit) (quote list)) (cx-const (%cdr hit)) (fn (env) (rawget G name))))
+        (fn (env) (%load (env-box env i) 0)))))
 (define (cx-index e sc)
   (let ((o (cx (kid e 1) sc)) (k (cx (kid e 2) sc)))
     (fn (env) (let ((ov (o env))) (index ov (k env))))))
@@ -311,24 +320,30 @@
   (if (%null? vs) (quote ())
       (let ((n (%alloc 2)))
         (begin (%store n 0 i) (%store n 1 (first vs)) (%cons n (arg-entries (rest-of vs) (%add i 1)))))))
+(define BIT
+  (let ((b (table0)))
+    (begin (rawset b (quote band) (fn (xs) (list1 (%and (toint (first xs)) (toint (nth-arg xs 1))))))
+           (rawset b (quote bxor) (fn (xs) (list1 (%xor (toint (first xs)) (toint (nth-arg xs 1))))))
+           b)))
+; the library: name and static value. print writes to OUT; setmetatable writes the table's word 1.
+(define LIB
+  (list (%cons (quote bit) BIT)
+        (%cons (quote _VERSION) (%symbytes (quote (76 117 97 32 53 46 49))))
+        (%cons (quote print)
+               (fn (xs) (begin (set! OUT (%symcat (%symcat OUT (print-text xs)) NL)) (quote ()))))
+        (%cons (quote tostring) (fn (xs) (list1 (tostr (first xs)))))
+        (%cons (quote tonumber) (fn (xs) (list1 (if (num? (first xs)) (first xs) (quote ())))))
+        (%cons (quote setmetatable)
+               (fn (xs) (begin (%store (first xs) 1 (nth-arg xs 1)) (list1 (first xs)))))
+        (%cons (quote error) (fn (xs) (lua-error (first xs))))
+        (%cons (quote assert) (fn (xs) (if (truthy? (first xs)) xs (lua-error (nth-arg xs 1)))))))
+; the globals and the arg table are created at run time; the argument count is a residual 1, so the
+; arg entries are one memoized residual loop over the arguments
 (define (mkglobals args)
-  (let ((g (mktable)) (argt (mktable)) (bit (mktable)))
-    (%store argt 0 (arg-entries args 1))
-    (rawset g (quote arg) argt)
-    (rawset g (quote _VERSION) (%symbytes (quote (76 117 97 32 53 46 49))))
-    (rawset g (quote bit) bit)
-    (rawset bit (quote band) (fn (xs) (list1 (%and (toint (first xs)) (toint (nth-arg xs 1))))))
-    (rawset bit (quote bxor) (fn (xs) (list1 (%xor (toint (first xs)) (toint (nth-arg xs 1))))))
-    (rawset g (quote print)
-            (fn (xs) (begin (set! OUT (%symcat (%symcat OUT (print-text xs)) NL)) (quote ()))))
-    (rawset g (quote tostring) (fn (xs) (list1 (tostr (first xs)))))
-    (rawset g (quote tonumber) (fn (xs) (list1 (if (num? (first xs)) (first xs) (quote ())))))
-    (rawset g (quote setmetatable)
-            (fn (xs) (begin (%store (first xs) 1 (nth-arg xs 1)) (list1 (first xs)))))
-    (rawset g (quote error) (fn (xs) (lua-error (first xs))))
-    (rawset g (quote assert)
-            (fn (xs) (if (truthy? (first xs)) xs (lua-error (nth-arg xs 1)))))
-    g))
+  (let ((g (mktable)) (argt (mktable)))
+    (begin (%store argt 0 (arg-entries args (reset 1)))
+           (rawset g (quote arg) argt)
+           g)))
 (define (lua-run tree args)
   (reset (begin (set! G (mkglobals args))
                 (set! OUT (%symbytes (quote ())))
