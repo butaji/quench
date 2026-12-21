@@ -87,6 +87,7 @@ const CORPORA: &[(&str, Load, &[&str])] = &[
     ("residual", residual, &["cek", "bc"]),
     ("surface", surface, &["cek", "meta", "bc"]),
     ("lua", lua, &["cek", "bc", "p1"]),
+    ("lua-prims", lua_prims, &["cek", "bc", "p1"]),
     ("js", js, &["cek", "bc"]),
     ("awfy", awfy_p1, &["cek", "bc", "p1"]),
     ("awfy-slow", awfy_slow, &["cek", "bc"]),
@@ -134,8 +135,17 @@ fn lua_program(name: &str, src: &[u8], want: String, args: &[&str]) -> Result<Pr
 }
 
 fn lua() -> Result<Vec<Program>, String> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua-tests");
-    let mut paths: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    lua_dir("lua-tests")
+}
+
+/// The one-line microbenchmarks of richards' hot operations (`qc/kernel/lua-prims`).
+fn lua_prims() -> Result<Vec<Program>, String> {
+    lua_dir("lua-prims")
+}
+
+fn lua_dir(sub: &str) -> Result<Vec<Program>, String> {
+    let dir = format!("{}/qc/kernel/{sub}", env!("CARGO_MANIFEST_DIR"));
+    let mut paths: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
     paths.sort();
     paths
         .iter()
