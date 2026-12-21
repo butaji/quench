@@ -1,14 +1,6 @@
-; lang.qc: the core Lua and JS are both written on, in surface QC (expanded by surface.qc). A language
-; file is loaded after it and defines the rows where the two differ:
-;   (truthy? v)            v's truth value
-;   (text-sym? v)          whether a symbol that is not a boolean is a string
-;   (tostr v)              v's text
-;   (binop op)             the function of two values for an operator symbol, or #f
-;   (call f this args)     calls the function value f with this and the list args
-;   (cx-global name)       the closure reading a name in no scope; (set-global name v) writes one
-; Everything else is shared: lists, values, text, scopes and env boxes, the signals of a statement, and
-; the skeleton of expressions, branches, loops, calls and function literals.
-; A function literal's frame holds its names (the this slot first when lead), then its locals, unset.
+; lang.qc: the core that Lua and JS are both written on, in surface QC. A language file defines the rows where
+; they differ: (truthy? v), (text-sym? v), (tostr v), (binop op), (call f this args), (cx-global name) and
+; (set-global name v). A function literal's frame holds its names (this first when lead), then its locals.
 
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
 (define NL (%symbytes (quote (10)))) (define EMPTY (%symbytes (quote ())))
@@ -29,20 +21,21 @@
 ; Sizes are literals (a top-level number define reads as nil here). A JS object's word 4 is an int: no index.
 (define (entry es k)
   (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
-(define (index? o) (%eq? (%kind (%load o 4)) (quote ptr)))
 (define (more? xs n) (if (%null? xs) #f (if (%lt n 1) #t (more? (%cdr xs) (%sub n 1)))))
 (define (bucket-of ix k) (%add 1 (%and (%hash k) (%sub (%len ix) 2))))
 (define (find o k)
   (let ((ix (%load o 4)))
     (if (%eq? (%kind ix) (quote ptr)) (entry (%load ix (bucket-of ix k)) k) (entry (%load o 0) k))))
-(define (get-own o k) (let ((e (find o k))) (if (%null? e) (quote ()) (%load e 1))))
+(define (ent-val es k) (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%load (%car es) 1) (ent-val (%cdr es) k))))
+(define (get-own o k)
+  (let ((ix (%load o 4))) (ent-val (if (%eq? (%kind ix) (quote ptr)) (%load ix (bucket-of ix k)) (%load o 0)) k)))
 (define (set-own o k v)
   (let ((e (find o k)))
     (if (%null? e) (add-own o k v) (%store e 1 v))))
 (define (add-own o k v)
   (let ((n (%alloc 2)))
     (%store n 0 k) (%store n 1 v)
-    (cond ((index? o) (index-add o n))
+    (cond ((%eq? (%kind (%load o 4)) (quote ptr)) (index-add o n))
           ((if (%null? (%load o 4)) (more? (%load o 0) 8) #f)
            (begin (%store o 4 (index-put (relink (%load o 0) (new-index 16)) n)) (%store o 0 (quote ()))))
           (else (%store o 0 (%cons n (%load o 0)))))))
@@ -59,7 +52,6 @@
 
 ; ---- values ----
 (define (int? v) (%eq? (%kind v) (quote int)))
-(define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flt? v) (%eq? (%kind v) (quote float)))
 (define (num? v) (if (int? v) #t (flt? v)))
 (define (str? v)
@@ -95,8 +87,9 @@
 (define (push-vals names vals env)
   (cond ((%null? names) env)
         ((%eq? (%car names) VA) (%cons (box vals) env))
-        ((%null? vals) (push-vals (%cdr names) vals (%cons (box (quote ())) env)))
-        (else (push-vals (%cdr names) (%cdr vals) (%cons (box (%car vals)) env)))))
+        (else (let ((c (%alloc 1)))
+                (begin (%store c 0 (if (%null? vals) (quote ()) (%car vals)))
+                       (push-vals (%cdr names) (if (%null? vals) vals (%cdr vals)) (%cons c env)))))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))
@@ -106,27 +99,29 @@
           ((%eq? i 0) (fn (env) (%load (%car env) 0)))
           ((%eq? i 1) (fn (env) (%load (%car (%cdr env)) 0)))
           ((%eq? i 2) (fn (env) (%load (%car (%cdr (%cdr env))) 0)))
+          ((%eq? i 3) (fn (env) (%load (%car (%cdr (%cdr (%cdr env)))) 0)))
           (else (fn (env) (%load (env-box env i) 0))))))
 ; the writer of a name: (fn (env v))
 (define (cx-set name sc)
   (let ((i (slot-of name sc)))
     (if (%lt i 0) (fn (env v) (set-global name v)) (fn (env v) (%store (env-box env i) 0 v)))))
-(define (cx-one e sc) (let ((h (cx e sc))) (fn (env) (list1 (h env)))))
+(define (cx-one e sc) (let ((h (cx e sc))) (fn (env) (%cons (h env) (quote ())))))
 ; the values of es, the last one compiled by last (a list of values each)
 (define (cx-list es sc last)
   (cond ((%null? es) (fn (env) (quote ())))
         ((%null? (%cdr es)) (last (%car es) sc))
         (else (let ((h (cx (%car es) sc)) (t (cx-list (%cdr es) sc last)))
                 (fn (env) (let ((v (h env))) (%cons v (t env))))))))
-(define (cx-apply f as) (fn (env) (let ((fv (f env))) (call fv (quote ()) (as env)))))
+(define (cx-apply f as) (fn (env) (let ((fv (f env))) (call fv (quote ()) (if as (as env) (quote ()))))))
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))
+(define (cx-bink f a k) (fn (env) (f (a env) k)))
 (define (cx-and a b) (fn (env) (let ((x (a env))) (if (truthy? x) (b env) x))))
 (define (cx-or a b) (fn (env) (let ((x (a env))) (if (truthy? x) x (b env)))))
 (define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
 ; a function literal: its frame holds the names (lead: the call's this first) and the locals, unset
 (define (cx-fn lead names locals run)
   (fn (env) (fn (this args)
-    (let ((r (run (push-vals locals (quote ()) (push-vals names (if lead (%cons this args) args) env)))))
+    (let ((r (run (let ((e (push-vals names (if lead (%cons this args) args) env))) (if (%null? locals) e (push-vals locals (quote ()) e))))))
       (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f) (%cdr r) (quote ()))))))
 
 ; ---- statements: (fn (env) signal); a signal is normal, break, continue, or (return . values) ----
