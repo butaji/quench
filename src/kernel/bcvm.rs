@@ -165,6 +165,7 @@ impl Vm {
     }
 
     /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op.
+    #[inline(always)]
     fn prim(&self, op: u16, args: &[Arg]) -> Result<Value, String> {
         let env = self.cur.env.borrow();
         let at = |a: &Arg| match a {
