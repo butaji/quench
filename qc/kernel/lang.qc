@@ -24,38 +24,42 @@
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (bool c) (if c #t #f))
 
-; ---- objects and tables: word 0 is the entries, a list of 2-word blocks [key value]. Past 8 entries a Lua
-; table moves them to word 4, a hash index [count, bucket 1 .. bucket B] (B a power of 2, each bucket a list).
-; Sizes are literals (a top-level number define reads as nil here). A JS object's word 4 is an int: no index.
-(define (entry es k)
-  (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
-(define (index? o) (%eq? (%kind (%load o 4)) (quote ptr)))
-(define (more? xs n) (if (%null? xs) #f (if (%lt n 1) #t (more? (%cdr xs) (%sub n 1)))))
-(define (bucket-of ix k) (%add 1 (%and (%hash k) (%sub (%len ix) 2))))
-(define (find o k)
-  (let ((ix (%load o 4)))
-    (if (%eq? (%kind ix) (quote ptr)) (entry (%load ix (bucket-of ix k)) k) (entry (%load o 0) k))))
-(define (get-own o k) (let ((e (find o k))) (if (%null? e) (quote ()) (%load e 1))))
+; ---- objects and tables: word 0 is the entries, a body [count, key 1, value 1 .. key C, value C] of C slots
+; (C a power of 2; the sizes are literals, a top-level number reads as nil here), open-addressed by %hash,
+; or () while the object has none. A key is never removed: a nil value marks a dead slot, so a probe
+; still passes it. A body keeps a quarter of its slots free (a body of 2 may be full, and a probe gives up
+; after C slots); a fuller one doubles, keeping its live slots. A JS object's word 4 is its length.
+(define (cap b) (%div (%sub (%len b) 1) 2))
+(define (key-at b i) (%load b (%add 1 (%mul 2 i))))
+(define (probe b k i n)
+  (cond ((%lt n 1) -1)
+        ((%null? (key-at b i)) -1)
+        ((%eq? (key-at b i) k) (%add 2 (%mul 2 i)))
+        (else (probe b k (%and (%add i 1) (%sub (cap b) 1)) (%sub n 1)))))
+; the word of k's value in o's body, or -1 when o has no entry for k
+(define (vslot o k)
+  (let ((b (%load o 0)))
+    (if (%null? b) -1 (probe b k (%and (%hash k) (%sub (cap b) 1)) (cap b)))))
+(define (get-own o k) (let ((w (vslot o k))) (if (%lt w 0) (quote ()) (%load (%load o 0) w))))
 (define (set-own o k v)
-  (let ((e (find o k)))
-    (if (%null? e) (add-own o k v) (%store e 1 v))))
-(define (add-own o k v)
-  (let ((n (%alloc 2)))
-    (%store n 0 k) (%store n 1 v)
-    (cond ((index? o) (index-add o n))
-          ((if (%null? (%load o 4)) (more? (%load o 0) 8) #f)
-           (begin (%store o 4 (index-put (relink (%load o 0) (new-index 16)) n)) (%store o 0 (quote ()))))
-          (else (%store o 0 (%cons n (%load o 0)))))))
-(define (new-index b) (fill-nil (%alloc (%add b 1)) 1))
+  (let ((w (vslot o k))) (if (%lt w 0) (put-raw (room o) k v) (%store (%load o 0) w v))))
 (define (fill-nil ix i) (if (%lt i (%len ix)) (begin (%store ix i (quote ())) (fill-nil ix (%add i 1))) ix))
-(define (index-put ix n)
-  (let ((b (bucket-of ix (%load n 0)))) (%store ix 0 (%add 1 (%load ix 0))) (%store ix b (%cons n (%load ix b))) ix))
-(define (relink es ix) (if (%null? es) ix (relink (%cdr es) (index-put ix (%car es)))))
-(define (relink-buckets old ix i) (if (%lt i (%len old)) (relink-buckets old (relink (%load old i) ix) (%add i 1)) ix))
-; n joins o's index; a full index first doubles its buckets
-(define (index-add o n)
-  (let ((ix (%load o 4)))
-    (%store o 4 (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
+(define (new-body n) (fill-nil (%alloc (%add 1 (%mul 2 n))) 1))
+(define (free-slot b i) (if (%null? (key-at b i)) i (free-slot b (%and (%add i 1) (%sub (cap b) 1)))))
+(define (put-raw b k v)
+  (let ((i (free-slot b (%and (%hash k) (%sub (cap b) 1)))))
+    (begin (%store b (%add 1 (%mul 2 i)) k) (%store b (%add 2 (%mul 2 i)) v) (%store b 0 (%add 1 (%load b 0))))))
+; o's body with a free slot for one more key: made, or doubled when it has no quarter left free
+(define (room o)
+  (let ((b (%load o 0)))
+    (cond ((%null? b) (let ((nb (new-body 2))) (begin (%store o 0 nb) nb)))
+          ((%le (%add 1 (%load b 0)) (%sub (cap b) (%div (cap b) 4))) b)
+          (else (let ((nb (rehash b (new-body (%mul 2 (cap b))) 0))) (begin (%store o 0 nb) nb))))))
+(define (rehash b nb i)
+  (if (%lt i (cap b))
+      (let ((k (key-at b i)) (v (%load b (%add 2 (%mul 2 i)))))
+        (begin (if (%null? k) 0 (if (%null? v) 0 (put-raw nb k v))) (rehash b nb (%add i 1))))
+      nb))
 
 ; ---- values ----
 (define (int? v) (%eq? (%kind v) (quote int)))
