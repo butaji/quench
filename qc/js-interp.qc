@@ -5717,7 +5717,10 @@
                       ((and (= pkind "init") (= (get p 4) 0) (= key "__proto__"))
                        (if (or (es-null? val) (es-object-or-fn? val)) (es-set-proto o val)))
                       ((or (= pkind "init") (= pkind "method"))
-                       (do (es-track-key o key) (rawset o key val) val))
+                       (let ((ds (rawget o ES-DESCS-KEY)))
+                         (if (and (es-tbl? ds) (not (es-nil? (rawget ds key))))
+                             (es-def-data-desc o key val #t #t #t)
+                             (do (es-track-key o key) (rawset o key val) val))))
                       (else (es-def-data-desc o key val #t #t #t))))))
         (ji-obj-props o props (+ i 1) env))))
 
