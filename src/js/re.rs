@@ -205,22 +205,27 @@ fn wtf8_to_re_pat(bytes: &[u8], unicode: bool) -> Result<String, &'static str> {
     Ok(out)
 }
 
+/// The Blocks tree `("Re" CAPS BODY)` of the RegExp `pat` (WTF-8 bytes) with `flags`, parsed by OXC: the
+/// tree `qc/js-regex.qc`'s `js-regex-parse` builds, and the input of `re_fast`'s matcher. Its error message
+/// for a syntax error.
+pub fn re_tree(b: &mut Blocks, pat: &[u8], flags: &str) -> Result<Ref, String> {
+    let unicode = flags.contains('u') || flags.contains('v');
+    let pat = wtf8_to_re_pat(pat, unicode).map_err(str::to_owned)?;
+    validate_re_flags(flags).map_err(str::to_owned)?;
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(flags), oxc_regular_expression::Options::default())
+        .parse().map_err(|e| e.to_string())?;
+    let mut lower = ReLower { b, caps: 0, unicode, err: None };
+    let body = lower.disj(&parsed.body);
+    if let Some(msg) = lower.err { return Err(msg.to_owned()); }
+    let caps_r = lower.b.int(lower.caps);
+    Ok(lower.node("Re", &[caps_r, body]))
+}
+
 pub(super) fn js_re_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let flags = str_arg(vm, a, 1).into_owned();
-    let unicode = flags.contains('u') || flags.contains('v');
-    let pat = match vm.str_bytes(vm.arg(a, 0)) {
-        Some(b) => wtf8_to_re_pat(b, unicode).map_err(|msg| js_syntax_err(vm, msg))?,
-        None => String::new(),
-    };
-    if let Err(msg) = validate_re_flags(&flags) { return Err(js_syntax_err(vm, msg)); }
-    let allocator = oxc_allocator::Allocator::default();
-    let parsed = oxc_regular_expression::LiteralParser::new(&allocator, &pat, Some(&flags), oxc_regular_expression::Options::default())
-        .parse().map_err(|e| js_syntax_err(vm, &e.to_string()))?;
-    let mut lower = ReLower { b: &mut vm.blocks, caps: 0, unicode, err: None };
-    let body = lower.disj(&parsed.body);
-    if let Some(msg) = lower.err { return Err(js_syntax_err(vm, msg)); }
-    let caps_r = lower.b.int(lower.caps);
-    let root = lower.node("Re", &[caps_r, body]);
+    let pat = vm.str_bytes(vm.arg(a, 0)).map(<[u8]>::to_vec).unwrap_or_default();
+    let root = re_tree(&mut vm.blocks, &pat, &flags).map_err(|msg| js_syntax_err(vm, &msg))?;
     vm.adopt_syms();
     let val = vm.block_value(root);
     ret1(vm, a, val)

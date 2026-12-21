@@ -24,6 +24,7 @@ pub mod rt;
 mod tz;
 mod wtf8;
 pub use rt::open;
+pub use re::re_tree;
 use lower::Lower;
 
 /// The generated JS compiler: cogen(js-interp), the second projection, as the Lua one is (`qc/gen/lua-compiler.qc`).

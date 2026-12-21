@@ -13,6 +13,7 @@ pub mod kernel;
 pub mod laws;
 pub mod lua_kernel;
 pub mod parse;
+pub mod re_diff;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod lpt;

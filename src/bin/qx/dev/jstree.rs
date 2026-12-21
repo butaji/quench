@@ -7,7 +7,7 @@ use ql::block::{Blocks, Ref};
 use super::lua_kernel::{expand, spec};
 
 /// Appends the KQ text of `r` to `out`.
-fn put(b: &Blocks, r: Ref, out: &mut String) {
+pub fn put(b: &Blocks, r: Ref, out: &mut String) {
     match b.atom(r) {
         Atom::Node(_) => {
             out.push('(');

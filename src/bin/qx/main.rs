@@ -19,6 +19,7 @@
 //! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax.qc + LANG-syntax.qc)
 //! qx parse-diff LANG FILE...      those trees against the oracle front end, in parallel
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
+//! qx re-diff FILE|@LIST             the RegExps of JS files: the QC pattern parser against OXC, trees as KQ data
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
 //! qx oracle                       every corpus on every tier, diffed against its oracle; the Test262 sample
@@ -29,7 +30,7 @@
 
 mod dev;
 
-use dev::{cost, diff, generate, js, jstree, kernel, laws, lua_kernel, oracle, parse, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, jstree, kernel, laws, lua_kernel, oracle, parse, prim, prof, quench, re_diff, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -70,6 +71,7 @@ fn main() {
         "parse" => parse::command(rest),
         "parse-diff" => parse::diff(rest),
         "jstree" => jstree::command(rest),
+        "re-diff" => re_diff::command(rest),
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
         "kq-p1" => lua_kernel::p1_command(rest),
