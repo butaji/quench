@@ -343,7 +343,17 @@
                                        (memo-call name group params body args 0))
                                 r)))))))))
 ; a fn is recursive when its body reaches its own name through the group's fn bodies
-(define (rec? name body defs) (reach (syms body (quote ())) name defs (quote ())))
+(define rec-cache (quote ()))
+(define (rec? name body defs)
+  (let ((hit (rec-entry name body rec-cache)))
+    (if (pair? hit) (nth hit 2)
+        (let ((r (reach (syms body (quote ())) name defs (quote ()))))
+          (begin (set! rec-cache (%cons (list name body r) rec-cache)) r)))))
+(define (rec-entry name body table)
+  (if (%null? table) 0
+      (if (if (%eq? (%car (%car table)) name) (equal? (nth (%car table) 1) body) 0)
+          (%car table)
+          (rec-entry name body (%cdr table)))))
 (define (reach todo name defs seen)
   (if (%null? todo) 0
       (let ((x (%car todo)))
@@ -556,6 +566,7 @@
     (set! unfolds 0)
     (set! active (quote ()))
     (set! repeated (quote ()))
+    (set! rec-cache (quote ()))
     (let ((main (scope-term (fn () (lift (sp term (divenv division)))))))
       (let ((r (inline-all memo-defs main)))
         (let ((defs (map (fn (d) (list (nth d 0) (nth d 1) (tidy (nth d 2)))) (%car r))) (m (tidy (nth r 1))))
