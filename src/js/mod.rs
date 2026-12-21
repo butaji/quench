@@ -379,18 +379,57 @@ pub fn source(vm: &mut Vm, src: &str, filename: &str) -> Result<Value, String> {
 /// property lookups), or code that can create such code at run time (`eval`, `Function`).
 fn legacy_observe_needed(b: &crate::block::Blocks, root: crate::block::Ref) -> bool {
     use crate::block::Atom;
+    let atom_str = |r: crate::block::Ref| match b.atom(r) {
+        Atom::Sym(s) | Atom::Str(s) => Some(s),
+        _ => None,
+    };
     let mut stack = vec![root];
     while let Some(r) = stack.pop() {
-        match b.atom(r) {
-            Atom::Node(n) => stack.extend_from_slice(b.items(n)),
-            Atom::Sym(s) | Atom::Str(s) => {
-                if s == b"arguments" || s == b"caller" || s == b"eval" || s == b"Function" || s == b"with"
-                    || s.windows(9).any(|w| w == b"arguments") || s.windows(6).any(|w| w == b"caller")
-                {
+        let Some(items) = b.list(r) else { continue };
+        let Some(head) = items.first().and_then(|&h| atom_str(h)) else {
+            // An untagged list (statements, arguments, parameters, ...).
+            stack.extend_from_slice(items);
+            continue;
+        };
+        if head == b"With" {
+            return true;
+        }
+        if head == b"Ident" {
+            if items.get(1).and_then(|&k| atom_str(k)).is_some_and(|s| {
+                s == b"eval" || s == b"Function"
+            }) {
+                return true;
+            }
+            continue;
+        }
+        if head == b"Member" {
+            let computed = matches!(items.get(3).map(|&k| b.atom(k)), Some(Atom::Int(1)));
+            if let Some(&prop) = items.get(2) {
+                let key = if computed {
+                    b.list(prop)
+                        .filter(|p| p.first().and_then(|&h| atom_str(h)) == Some(&b"Str"[..]))
+                        .and_then(|p| p.get(1).and_then(|&k| atom_str(k)))
+                } else {
+                    atom_str(prop)
+                };
+                if key.is_some_and(|s| s == b"arguments" || s == b"caller" || s == b"eval" || s == b"Function") {
                     return true;
                 }
             }
-            _ => {}
+        }
+        if head == b"Str" {
+            continue;
+        }
+        for (i, &k) in items.iter().enumerate().skip(1) {
+            let skip = match head {
+                b"FuncDecl" => i == 7,
+                b"FuncExpr" | b"Method" => i == 6,
+                b"Arrow" => i == 5,
+                _ => false,
+            };
+            if !skip {
+                stack.push(k);
+            }
         }
     }
     false

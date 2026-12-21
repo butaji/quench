@@ -134,6 +134,7 @@ pub(crate) struct JsFastKeys {
     ta_name: Value,
     length: Value,
     undef: Value,
+    num_str: Value,
 }
 
 impl JsFastKeys {
@@ -150,6 +151,7 @@ impl JsFastKeys {
             ta_name: f(self.ta_name),
             length: f(self.length),
             undef: f(self.undef),
+            num_str: f(self.num_str),
         }
     }
 }
@@ -166,25 +168,66 @@ fn js_fast_keys(vm: &mut Vm) -> JsFastKeys {
     let descs = vm.get_global("ES-DESCS-KEY");
     let proxy_revoked = vm.get_global("ES-PROXY-REVOKED");
     let undef = vm.get_global("ES-UNDEF");
+    let num_str = vm.get_global("ES-NUM-STR");
     let ta_name = vm.string(b"[[TypedArrayName]]");
     let length = vm.string(b"length");
-    let k = JsFastKeys { tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef };
-    for v in [tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef] {
+    let k = JsFastKeys { tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef, num_str };
+    for v in [tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef, num_str] {
         vm.root_forever(v);
     }
     vm.host.js_fast_keys = Some(k);
     k
 }
 
+/// A JS property key for a table lookup: an interned string, or for a non-negative integral
+/// number the cached decimal key; nil asks for the general `es-obj-get`/`set` path.
+fn js_fast_key(vm: &mut Vm, keys: &JsFastKeys, k: Value) -> Value {
+    if k.is(TAG_STR) {
+        return k;
+    }
+    let n = if k.is_int() {
+        let n = k.as_int();
+        if !(0..65536).contains(&n) { return Value::NIL; }
+        n
+    } else if k.is_float() {
+        let f = k.as_float();
+        if !(f.is_finite() && f >= 0.0 && f < 65536.0 && f.fract() == 0.0) { return Value::NIL; }
+        f as i64
+    } else {
+        return Value::NIL;
+    };
+    let slot = Value::int(n + 1);
+    let hit = vm.get(keys.num_str, slot);
+    if !hit.is_nil() {
+        return hit;
+    }
+    let mut buf = [0u8; 24];
+    let mut i = buf.len();
+    let mut x = n;
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (x % 10) as u8;
+        x /= 10;
+        if x == 0 { break; }
+    }
+    let s = vm.string(&buf[i..]);
+    let _ = vm.set(keys.num_str, slot, s);
+    s
+}
+
 /// `(js-fast-get o k)`: an ordinary table's own or inherited data property for string key
 /// `k`, ES-UNDEF when the chain ends, or nil to ask `es-obj-get` for an exotic case.
 fn js_fast_get(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let o = vm.arg(a, 0);
-    let k = vm.arg(a, 1);
-    if !o.is(TAG_TABLE) || !k.is(TAG_STR) {
+    let raw_k = vm.arg(a, 1);
+    if !o.is(TAG_TABLE) {
         return ret1(vm, a, Value::NIL);
     }
     let keys = js_fast_keys(vm);
+    let k = js_fast_key(vm, &keys, raw_k);
+    if k.is_nil() {
+        return ret1(vm, a, Value::NIL);
+    }
     let mut cur = o;
     loop {
         if cur.is_nil() {
@@ -215,12 +258,16 @@ fn js_fast_get(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 /// #t; nil leaves the assignment to `es-obj-set-with` (new keys, accessors, arrays' length).
 fn js_fast_set(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let o = vm.arg(a, 0);
-    let k = vm.arg(a, 1);
+    let raw_k = vm.arg(a, 1);
     let v = vm.arg(a, 2);
-    if !o.is(TAG_TABLE) || !k.is(TAG_STR) {
+    if !o.is(TAG_TABLE) {
         return ret1(vm, a, Value::NIL);
     }
     let keys = js_fast_keys(vm);
+    let k = js_fast_key(vm, &keys, raw_k);
+    if k.is_nil() {
+        return ret1(vm, a, Value::NIL);
+    }
     let tag = vm.get(o, keys.tag);
     if tag != keys.kind_obj && tag != keys.kind_arr && tag != keys.kind_fn {
         return ret1(vm, a, Value::NIL);
