@@ -15,6 +15,7 @@ pub mod luatree;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod opcost;
+pub mod oracle;
 pub mod perf;
 pub mod prim;
 pub mod prof;

@@ -13,28 +13,17 @@ pub fn compiled(path: &str) -> &'static str {
     ql::qc::built::FILES.iter().find(|(p, _)| *p == path).map_or_else(|| panic!("{path} is not compiled in"), |(_, s)| s)
 }
 
-/// The printed value of the surface program `text`: `expand` (`surface`, a KQ expression) turns the
-/// quoted program into a KQ term on the kernel, which `run` then evaluates.
-pub fn surface_value(surface: &str, text: &str, run: fn(&[u8]) -> Result<Value, String>) -> Result<String, String> {
-    let expansion = format!("(let ((expand {surface})) (expand (quote ({text}))))");
-    let term = show(&ql::kernel::run_source(expansion.as_bytes())?);
-    Ok(show(&run(term.as_bytes())?))
+/// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
+pub fn expand(text: &str) -> Result<String, String> {
+    let expansion = format!("(let ((expand {})) (expand (quote ({text}))))", compiled("qc/kernel/surface.qc"));
+    Ok(show(&ql::kernel::run_source(expansion.as_bytes())?))
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the arguments `args` as its `arg`
 /// table: `lua.qc`'s definitions and the call, expanded by `surface.qc`. An argument is read as a KQ
 /// datum, so a number is an int and anything else a symbol.
-fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
-    let program = format!("{}\n(lua-run (quote {tree}) (quote ({})))", compiled("qc/kernel/lua.qc"), args.join(" "));
-    let expansion = format!("(let ((expand {})) (expand (quote ({program}))))", compiled("qc/kernel/surface.qc"));
-    Ok(show(&ql::kernel::run_source(expansion.as_bytes())?))
-}
-
-/// The output of the Lua chunk `src` run with `args` by `run`, or `error: MESSAGE` when a stage fails.
-pub fn output(src: &[u8], name: &str, args: &[&str], run: fn(&[u8]) -> Result<Value, String>) -> String {
-    let tree = luatree::kq_tree(src, name).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let term = kq_term(&tree, args).unwrap_or_else(|e| format!("error: {e}"));
-    run(term.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| show(&v))
+pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
+    expand(&format!("{}\n(lua-run (quote {tree}) (quote ({})))", compiled("qc/kernel/lua.qc"), args.join(" ")))
 }
 
 /// Runs `f`, returning its result and the time it took.

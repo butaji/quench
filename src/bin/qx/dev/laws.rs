@@ -14,7 +14,7 @@ use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
-use super::lua_kernel::{compiled, output, surface_value};
+use super::lua_kernel::compiled;
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
 
@@ -214,47 +214,27 @@ fn report(selected: Vec<(String, Law)>, binary: Option<&Path>, detail: usize) ->
 /// Lines of a failing law's output `qx laws` shows beyond its first.
 const FAIL_LINES: usize = 12;
 
-/// The KQ kernel's laws (`src/kernel`).
+/// The KQ kernel's laws (`src/kernel`), and the oracle: every corpus on every tier (`qx oracle`).
 /// The arguments of the Lua laws' chunks: the richards sizes, 1 1 1.
-const LUA_ARGS: &[&str] = &["1", "1", "1"];
+pub(super) const LUA_ARGS: &[&str] = &["1", "1", "1"];
 
 const KERNEL: &[RustLaw] = &[
-    ("corpus", kernel_corpus),
-    ("surface", kernel_surface),
-    ("meta", kernel_meta),
+    ("oracle", kernel_oracle),
     ("meta_tower", kernel_meta_tower),
-    ("mix_identity", kernel_mix_identity),
     ("mix_power", kernel_mix_power),
     ("mix_p1", kernel_mix_p1),
     ("loc_cap", kernel_loc_cap),
-    ("bc_corpus", bc_corpus),
-    ("bc_agrees_surface", bc_agrees_surface),
-    ("lua_small", kernel_lua_small),
-    ("lua_richards", kernel_lua_richards),
-    ("lua_richards_bc", kernel_lua_richards_bc),
 ];
 
-/// The KQ corpus directory among the compiled-in sources, and the evaluator written in KQ.
-const CORPUS: &str = "qc/kernel/tests/";
 const EVALUATOR: &str = "qc/kernel/eval.qc";
 /// The partial evaluator (a surface-QC program) and the surface forms it is expanded with.
 const MIX_SRC: &str = "qc/kernel/mix.qc";
 const SURFACE: &str = "qc/kernel/surface.qc";
 
-/// The KQ corpus (`qc/kernel/tests`, compiled in): (path, source) in name order.
-fn corpus() -> Vec<(&'static str, &'static str)> {
-    ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(CORPUS)).copied().collect()
-}
-
-/// The value a program's first line `; => ` names.
-fn expected(text: &str) -> Option<&str> {
-    text.lines().next().and_then(|l| l.strip_prefix("; => ")).map(str::trim)
-}
-
 
 /// The value the Rust kernel shows for `program`, a KQ expression, run as `(let ((run EVALUATOR))
 /// (run (quote PROGRAM)))`: the evaluator is itself a KQ expression, so this runs it on the Rust kernel.
-fn meta_run(program: &str) -> String {
+pub(super) fn meta_run(program: &str) -> String {
     let src = format!("(let ((run {}\n)) (run (quote {program}\n)))", compiled(EVALUATOR));
     ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
 }
@@ -262,44 +242,6 @@ fn meta_run(program: &str) -> String {
 /// The value the Rust kernel shows for `program`, a KQ expression.
 fn direct(program: &str) -> String {
     ql::kernel::run_source(program.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
-}
-
-/// Each corpus program, run by `run`, shows its first line's `; => ` value.
-fn check_corpus(run: fn(&str) -> String) {
-    let mut failed = Vec::new();
-    let programs = corpus();
-    for (path, text) in &programs {
-        let Some(want) = expected(text) else {
-            failed.push(format!("{path}: no `; => ` first line"));
-            continue;
-        };
-        let got = run(text);
-        if got != want {
-            failed.push(format!("{path}: want {want}, got {got}"));
-        }
-    }
-    assert!(programs.len() >= 25, "the KQ corpus has {} programs, at least 25 expected", programs.len());
-    assert!(failed.is_empty(), "{}", failed.join("\n"));
-}
-
-/// The KQ corpus (`qc/kernel/tests`, compiled in) on the Rust kernel.
-fn kernel_corpus() {
-    check_corpus(direct);
-}
-
-/// The KQ corpus run as bytecode (`src/kernel/bc`, `bcvm`).
-fn bc_corpus() {
-    check_corpus(bytecode);
-}
-
-/// The value the bytecode path shows for `program`, a KQ expression.
-fn bytecode(program: &str) -> String {
-    ql::kernel::run_bc_source(program.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
-}
-
-/// The KQ corpus run by the KQ evaluator in `qc/kernel/eval.qc` on the Rust kernel.
-fn kernel_meta() {
-    check_corpus(meta_run);
 }
 
 /// The evaluator running the evaluator: `EVALUATOR` runs a program that is itself `EVALUATOR`
@@ -323,86 +265,10 @@ fn kernel_meta_tower() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// The QC surface forms (`qc/kernel/surface.qc`, compiled in): each program of `qc/kernel/surface-tests`
-/// is expanded to a KQ term by `expand` on the kernel, run in the kernel, and its printed value is its first line's.
-fn kernel_surface() {
-    check_surface(ql::kernel::run_source);
-}
-
-/// The surface corpus with each expanded term run as bytecode instead.
-fn bc_agrees_surface() {
-    check_surface(ql::kernel::run_bc_source);
-}
-
-/// Each surface program's printed value, its term run by `run`, is its first line's.
-fn check_surface(run: fn(&[u8]) -> Result<ql::kernel::Value, String>) {
-    const PREFIX: &str = "qc/kernel/surface-tests/";
-    let surface = compiled("qc/kernel/surface.qc");
-    let tests: Vec<_> = ql::qc::built::FILES.iter().filter(|(p, _)| p.starts_with(PREFIX)).collect();
-    assert!(tests.len() >= 20, "the surface corpus has {} programs, at least 20 expected", tests.len());
-    let mut failed = Vec::new();
-    for (path, text) in &tests {
-        let Some(want) = expected(text) else {
-            failed.push(format!("{path}: no `; => ` first line"));
-            continue;
-        };
-        let got = surface_value(surface, text, run).unwrap_or_else(|e| format!("error: {e}"));
-        if got != want {
-            failed.push(format!("{path}: want {want}, got {got}"));
-        }
-    }
-    assert!(failed.is_empty(), "{}", failed.join("\n"));
-}
-
-
-
-/// Each Lua program of `qc/kernel/lua-tests` prints what its first line `-- => ` says: its printed
-/// lines separated by `\n` (written as an escape), tabs as `\t`, and a final newline.
-fn kernel_lua_small() {
-    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua-tests");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(DIR).expect("qc/kernel/lua-tests").map(|e| e.expect("entry").path()).collect();
-    paths.sort();
-    assert!(paths.len() >= 10, "the Lua corpus has {} programs, at least 10 expected", paths.len());
-    let mut failed = Vec::new();
-    for path in &paths {
-        let src = std::fs::read(path).expect("a Lua test");
-        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let first = String::from_utf8_lossy(&src).lines().next().unwrap_or_default().to_owned();
-        let Some(want) = first.strip_prefix("-- => ") else {
-            failed.push(format!("{name}: no `-- => ` first line"));
-            continue;
-        };
-        let want = format!("{}\n", want.replace("\\n", "\n").replace("\\t", "\t"));
-        let got = output(&src, &name, LUA_ARGS, ql::kernel::run_source);
-        if got != want {
-            failed.push(format!("{name}: want {want:?}, got {got:?}"));
-        }
-    }
-    assert!(failed.is_empty(), "{}", failed.join("\n"));
-}
-
-/// AWFY Richards (bench/awfy/richards.lua) on the kernel, one iteration, printing its expected output.
-fn kernel_lua_richards() {
-    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
-    let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
-    let got = output(&src, "richards.lua", LUA_ARGS, ql::kernel::run_source);
-    assert!(got == want, "richards: got {got:?}, want {want:?}");
-}
-
-/// AWFY Richards as above, run by the bytecode projection (`ql::kernel::run_bc_source`).
-fn kernel_lua_richards_bc() {
-    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let src = std::fs::read(format!("{DIR}/richards.lua")).expect("richards.lua");
-    let want = std::fs::read_to_string(format!("{DIR}/richards.expected")).expect("richards.expected");
-    let got = output(&src, "richards.lua", LUA_ARGS, ql::kernel::run_bc_source);
-    assert!(got == want, "richards (bytecode): got {got:?}, want {want:?}");
-}
-
 /// The partial evaluator `qc/kernel/mix.qc` (a surface-QC program), expanded to KQ and run on the
 /// Rust kernel: `mix` of `program` under `division` (a KQ list of (name value) pairs; names not
 /// listed are dynamic) is the residual term, returned as its value.
-fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
+pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
     let mix = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
     let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
@@ -413,16 +279,6 @@ fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, Stri
 fn run_residual(residual: &ql::kernel::Value, bindings: &str) -> String {
     let src = format!("(let ({bindings}) {})", ql::kernel::show(residual));
     ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
-}
-
-/// The surface-QC partial evaluator's mix of `program` under `division`, run with no inputs.
-fn mix_run(program: &str) -> String {
-    mix_residual(program, "()").map_or_else(|e| format!("error: {e}"), |r| run_residual(&r, ""))
-}
-
-/// Mix with nothing static, then the residual run: each corpus program shows its `; =>` value.
-fn kernel_mix_identity() {
-    check_corpus(mix_run);
 }
 
 /// The elements of a proper list.
@@ -473,6 +329,13 @@ fn kernel_mix_power() {
     assert!(faults.is_empty(), "the residual of power has {faults:?}: {}", ql::kernel::show(&residual));
     let got = run_residual(&residual, "(x 3)");
     assert_eq!(got, "243", "power residual at x = 3");
+}
+
+/// Every corpus program on every tier of its row agrees with its oracle (`qx oracle`'s cells, none empty).
+fn kernel_oracle() {
+    let cells = super::oracle::cells().unwrap_or_else(|e| panic!("oracle: {e}"));
+    let bad: Vec<String> = cells.iter().filter(|c| c.pass != c.total || c.total == 0).map(|c| format!("{}/{}: {}/{}", c.corpus, c.tier, c.pass, c.total)).collect();
+    assert!(bad.is_empty(), "cells not total: {}", bad.join(", "));
 }
 
 /// The evaluator's own names: a P1 residual that mentions one still runs the interpreter.
