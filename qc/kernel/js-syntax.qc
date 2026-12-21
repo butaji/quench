@@ -837,6 +837,11 @@
 (define (ee-lexical-stmt? x)
   (if (%eq? (ee-tag x) (quote ClassDecl)) 1
       (if (%eq? (ee-tag x) (quote VarDecl)) (if (%eq? (ee-sym (kid x 0)) (quote var)) 0 1) 0)))
+; `new` on an import call, or on a member expression that starts with one
+(define (ee-new-import? x)
+  (if (ee-node? x)
+      (if (%eq? (ee-tag x) (quote ImportExpr)) 1 (if (%eq? (ee-tag x) (quote Member)) (ee-new-import? (kid x 0)) 0))
+      0))
 (define (ee-iter? s) (if (ee-node? s) (ee-loop-tag? (ee-tag (ee-inner s))) 0))
 (define (ee-modtag? t)
   (if (%eq? t (quote Import)) 1 (if (%eq? t (quote ExportNamed)) 1 (if (%eq? t (quote ExportDefault)) 1 (if (%eq? t (quote ExportAll)) 1 (%eq? t (quote ExportFrom)))))))
@@ -971,7 +976,7 @@
           ((%eq? t (quote Call))
            (if (ee-super? (kid x 0)) (if (nth cx 3) 0 (ee-bad)) (ee-expr (kid x 0) cx))
            (ee-exprs (kid x 1) cx))
-          ((%eq? t (quote New)) (if (if (ee-node? (kid x 0)) (%eq? (ee-tag (kid x 0)) (quote ImportExpr)) 0) (ee-bad) 0) (ee-expr (kid x 0) cx) (ee-exprs (kid x 1) cx))
+          ((%eq? t (quote New)) (if (ee-new-import? (kid x 0)) (ee-bad) 0) (ee-expr (kid x 0) cx) (ee-exprs (kid x 1) cx))
           ((%eq? t (quote Meta)) (if (%eq? (ee-sym (kid x 0)) (quote new.target)) (if (nth cx 1) 0 (ee-bad)) 0))
           ((%eq? t (quote Template)) (ee-exprs (kid x 0) cx))
           ((%eq? t (quote Chain)) (ee-expr (kid x 0) cx))
