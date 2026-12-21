@@ -127,8 +127,7 @@ fn run_all(selected: &[(String, Law)], binary: Option<&Path>, mut done: impl FnM
             let send = send.clone();
             let (next, order) = (&next, &order);
             s.spawn(move || {
-                loop {
-                    let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let t = Instant::now();
                     let r = check(&selected[i].1, binary);
                     // The receiver lives until every worker has finished.
