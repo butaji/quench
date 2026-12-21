@@ -23,6 +23,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("qc/js-interp.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/js-interp.qc"))),
     ("qc/kernel.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel.qc"))),
     ("qc/kernel/eval.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/eval.qc"))),
+    ("qc/kernel/gen.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/gen.qc"))),
     ("qc/kernel/infer-tests/01-int-arith.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer-tests/01-int-arith.qc"))),
     ("qc/kernel/infer-tests/02-int-neg-sub.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer-tests/02-int-neg-sub.qc"))),
     ("qc/kernel/infer-tests/03-int-range-join.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer-tests/03-int-range-join.qc"))),
