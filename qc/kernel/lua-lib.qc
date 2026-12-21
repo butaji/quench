@@ -9,7 +9,7 @@
 (define (argc xs) (dlen xs))
 (define (sym-codes s) (codes-range s 0 (slen s 0)))
 (define (lib-type-name v)
-  (cond ((%null? v) (quote nil))
+  (cond ((%null? v) (quote "nil"))
         ((if (%eq? v #t) #t (%eq? v #f)) (quote boolean))
         ((num? v) (quote number))
         ((str? v) (quote string))

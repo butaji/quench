@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use ql::kernel::{Value, show};
+use ql::kernel::{Value, show, text};
 
 use super::parse;
 
@@ -64,9 +64,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let (v, run) = timed(program)?;
     eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?}");
     if let Value::Pair(p) = &v && matches!(&p.0, Value::Sym(s) if &**s == "error") {
-        return Err(show(&p.1));
+        return Err(text(&p.1));
     }
-    print!("{}", show(&v));
+    print!("{}", text(&v));
     Ok(())
 }
 

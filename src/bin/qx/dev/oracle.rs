@@ -6,7 +6,7 @@
 
 use std::process::Command;
 
-use ql::kernel::{Value, show};
+use ql::kernel::{Value, show, text};
 
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
@@ -35,7 +35,7 @@ pub struct Cell {
 
 /// The outcome of a run as the output shows it: the value, or `error: MESSAGE`.
 fn outcome(r: Result<Value, String>) -> String {
-    r.map_or_else(|e| format!("error: {e}"), |v| show(&v))
+    r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
 }
 
 fn cek(term: &str) -> String {

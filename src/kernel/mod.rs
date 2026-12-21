@@ -80,10 +80,25 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
 }
 
 /// A value as the program's output shows it.
+/// Whether a symbol must print as a string literal to read back as the same symbol: it is empty, holds
+/// a delimiter or a space, reads as a number, a boolean or nil, or starts with `#`.
+fn needs_literal(s: &str) -> bool {
+    s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
+}
+
+/// A value as its text: a symbol's name as it is (a Lua string's bytes), anything else as `show` prints it.
+pub fn text(v: &Value) -> String {
+    match v {
+        Value::Sym(s) => s.to_string(),
+        _ => show(v),
+    }
+}
+
 pub fn show(v: &Value) -> String {
     match v {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => format!("{f:?}"),
+        Value::Sym(s) if needs_literal(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
         Value::Sym(s) => s.to_string(),
         Value::Nil => "()".into(),
         Value::Pair(_) => {
@@ -122,7 +137,7 @@ fn compile(b: &Blocks, r: Ref) -> Result<Rc<Term>, String> {
         Atom::Bool(t) => Ok(lit(Value::Sym(intern(if t { "#t" } else { "#f" })))),
         Atom::Nil => Ok(lit(Value::Nil)),
         Atom::Sym(_) => Ok(Rc::new(Term::Var(intern(b.sym(r).unwrap_or_default())))),
-        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Str(s) => Ok(lit(Value::Sym(intern(&String::from_utf8_lossy(s))))),
         Atom::Node(_) => node(b, b.list(r).unwrap_or_default()),
     }
 }
@@ -178,7 +193,7 @@ fn datum(b: &Blocks, r: Ref) -> Result<Value, String> {
         Atom::Bool(t) => Ok(Value::Sym(intern(if t { "#t" } else { "#f" }))),
         Atom::Nil => Ok(Value::Nil),
         Atom::Sym(_) => Ok(Value::Sym(intern(b.sym(r).unwrap_or_default()))),
-        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Str(s) => Ok(Value::Sym(intern(&String::from_utf8_lossy(s)))),
         Atom::Node(_) => b.list(r).unwrap_or_default().iter().rev().try_fold(Value::Nil, |tail, &x| Ok(Value::Pair(Rc::new((datum(b, x)?, tail))))),
     }
 }

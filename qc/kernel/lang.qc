@@ -70,8 +70,12 @@
 (define (digit-codes n acc)
   (let ((acc2 (%cons (%add 48 (%rem n 10)) acc)))
     (if (%lt n 10) acc2 (digit-codes (%div n 10) acc2))))
+; the digits of a negative n, taken negative so that the least integer has them too
+(define (neg-digit-codes n acc)
+  (let ((acc2 (%cons (%sub 48 (%rem n 10)) acc)))
+    (if (%lt n -9) (neg-digit-codes (%div n 10) acc2) acc2)))
 (define (int-codes n)
-  (if (%lt n 0) (%cons 45 (digit-codes (%neg n) (quote ()))) (digit-codes n (quote ()))))
+  (if (%lt n 0) (%cons 45 (neg-digit-codes n (quote ()))) (digit-codes n (quote ()))))
 (define (slen s i) (if (%lt (%symbyte s i) 0) i (slen s (%add i 1))))
 (define (str-lt a b i)
   (let ((x (%symbyte a i)) (y (%symbyte b i)))
