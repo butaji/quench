@@ -55,7 +55,7 @@
 
 ; ---- errors ----
 (define (js-error msg) (fail (cat (list CHUNK (tk1 58) (tk1 32) msg))))
-(define (lex-error) (js-error (words (quote (Invalid or unexpected token)))))
+(define (lex-error) (js-error (quote Invalid-or-unexpected-token)))
 
 ; ---- blanks, line terminators, comments ----
 (define (lx-skip-one)

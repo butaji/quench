@@ -40,7 +40,7 @@
 (define (name-is? s) (if (is? (quote <name>)) (if (%eq? TV s) (not NAME-ESC) 0) 0))
 (define (eat? t) (if (is? t) (begin (next!) 1) 0))
 (define (want! t) (if (is? t) (next!) (unexpected)))
-(define (unexpected) (js-error (words (quote (Unexpected token)))))
+(define (unexpected) (js-error (quote Unexpected-token)))
 ; a statement's end: `;`, or one inserted before `}`, the end, or a line break
 (define (semi!) (if (eat? SEMI) 0 (if (if (is? (quote })) 1 (if (is? (quote <eof>)) 1 NL-BEFORE)) 0 (unexpected))))
 (define (ident-name!)   ; any name or keyword after `.` or as a property key: its symbol
@@ -445,10 +445,25 @@
 ; ---- cover grammars: an expression read as a binding pattern or an assignment target ----
 (define (to-pattern e)
   (cond ((is-tag? e (quote Ident)) (kid e 0))
-        ((is-tag? e (quote Assign)) (n2 (quote DefaultPat) (to-pattern (kid e 1)) (kid e 2)))
+        ((is-tag? e (quote Assign)) (if (same-list? (kid e 0) (str-of (quote =))) (n2 (quote DefaultPat) (target-pat (kid e 1)) (kid e 2)) (unexpected)))
         ((is-tag? e (quote Array)) (elements (kid e 0) (quote ArrPat) to-pattern))
         ((is-tag? e (quote Object)) (props (kid e 0) (quote ObjPat) (quote PropPat) to-pattern))
         (else (unexpected))))
+; a target (already converted by to-target) read again as a binding pattern: the default's left side
+(define (target-pat t)
+  (cond ((is-tag? t (quote Ident)) (kid t 0))
+        ((is-tag? t (quote DefaultTarget)) (n2 (quote DefaultPat) (target-pat (kid t 0)) (kid t 1)))
+        ((is-tag? t (quote ArrTarget)) (n2 (quote ArrPat) (map-elem-pat (kid t 0)) (opt-target-pat (kid t 1))))
+        ((is-tag? t (quote ObjTarget)) (n2 (quote ObjPat) (map-prop-pat (kid t 0)) (opt-target-pat (kid t 1))))
+        (else (unexpected))))
+(define (opt-target-pat t) (if (%null? t) t (target-pat t)))
+(define (map-elem-pat xs) (if (%null? xs) xs (%cons (if (%eq? (%car xs) (quote #f)) (quote #f) (target-pat (%car xs))) (map-elem-pat (%cdr xs)))))
+(define (map-prop-pat xs)
+  (if (%null? xs) xs
+      (let ((p (%car xs)))
+        (%cons (let ((v (target-pat (kid p 1))) (d (kid p 3)))
+                 (n3 (quote PropPat) (kid p 0) (if (%null? d) v (n2 (quote DefaultPat) v d)) (kid p 2)))
+               (map-prop-pat (%cdr xs))))))
 (define (to-target e)
   (cond ((is-tag? e (quote Ident)) (n2 (quote Ident) (kid e 0) (paren? e)))
         ((is-tag? e (quote Member)) e)
