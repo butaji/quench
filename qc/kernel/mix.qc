@@ -47,9 +47,8 @@
 (define (pos x xs i) (if (%null? xs) (%neg 1) (if (%eq? (%car xs) x) i (pos x (%cdr xs) (%add i 1)))))
 
 ; abstract values
-(define (tag a) (%car a))
 (define (val a) (nth a 1))
-(define (is a t) (%eq? (tag a) t))
+(define (is a t) (%eq? (%car a) t))
 (define (static? a) (is a (quote S)))
 (define (abs-s v) (list (quote S) v))
 (define (abs-r x) (list (quote R) x))
@@ -87,7 +86,6 @@
       (%symcat (num->sym (%div n 10)) (nth digits (%rem n 10)))))
 (define (fresh base)
   (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (num->sym nctr)))))
-(define (fresh-list xs) (map fresh xs))
 
 ; virtual blocks: a host block of 2 + n words (its residual name, its creation stamp, then the slots);
 ; the undo log holds (blk index old) for each store
@@ -104,14 +102,11 @@
 (define (put! b i v)
   (begin (set! undo (%cons (list b i (%load b i)) undo)) (%store b i v)))
 (define (sget b i) (%load b (%add i 2)))
-(define (sput! b i v) (put! b (%add i 2) v))
 (define (ent-b e) (%car e))
-(define (ent-i e) (%car (%cdr e)))
-(define (ent-old e) (%car (%cdr (%cdr e))))
 (define (undo-to m)
   (if (%eq? undo m) 0
       (let ((e (%car undo)))
-        (begin (%store (ent-b e) (ent-i e) (ent-old e)) (set! undo (%cdr undo)) (undo-to m)))))
+        (begin (%store (ent-b e) (%car (%cdr e)) (%car (%cdr (%cdr e)))) (set! undo (%cdr undo)) (undo-to m)))))
 ; the older blocks (stamp before s) whose slots or residual name were set since the log was m
 (define (dirty-from xs m s acc)
   (if (%eq? xs m) acc
@@ -178,12 +173,12 @@
            (val (emit (list (quote %cons) x y)))))
         ((is a (quote B)) (materialize (val a)))
         ((is a (quote F)) (val (lift-fn (nth a 1) (nth a 2) (nth a 3))))
-        (else (let ((d (assoc-name (nth a 1) (%car (nth a 2)))))
+        (else (let ((d (g-def a)))
                 (val (lift-fn (nth d 1) (nth d 2) (app (gents (nth a 2)) (g-env a))))))))
 ; the environment a let-bound fn closes over: only the names its body uses, so a dynamic value that
 ; the body does not touch does not make it residual
-(define (g-def a) (assoc-name (nth a 1) (%car (nth a 2))))
-(define (g-env a) (restrict (nth (nth a 2) 1) (nth (g-def a) 4)))
+(define (g-def a) (nth a 3))
+(define (g-env a) (nth a 4))
 ; the free names of a KQ term, binders excluded (duplicates kept; dedupe makes them a set)
 (define (dedupe xs) (dedupe-into xs (quote ())))
 (define (dedupe-into xs acc) (if (%null? xs) acc (dedupe-into (%cdr xs) (add1 (%car xs) acc))))
@@ -203,9 +198,9 @@
 (define (without xs ys) (if (%null? xs) (quote ()) (if (mem? (%car xs) ys) (without (%cdr xs) ys) (%cons (%car xs) (without (%cdr xs) ys)))))
 (define (lift-fn params body cap)
   (begin
-    (mark-captured cap)
+    (mark-blocks (rl-env cap (quote ())))
     (settle (fn ()
-      (let ((ps (fresh-list params)))
+      (let ((ps (map fresh params)))
         (let ((t (scope-term (fn () (lift (sp body (app (bind params (map abs-r ps)) cap)))))))
           (emit (list (quote fn) ps t))))))))
 
@@ -217,25 +212,23 @@
         ((is a (quote P)) (rl (nth a 2) (rl (val a) acc)))
         ((is a (quote F)) (rl-env (nth a 3) acc))
         ((is a (quote G)) (rl-env (g-env a) acc))
-        (else (rl-blk (val a) acc))))
-(define (rl-blk b acc)
-  (if (virt? b)
-      (if (mem? b acc) acc (rl-slots b 0 (%cons b acc)))
-      (%cons (%load b 0) acc)))
+        (else (let ((b (val a)))
+                (if (virt? b) (if (mem? b acc) acc (rl-slots b 0 (%cons b acc))) (%cons (%load b 0) acc))))))
 (define (rl-slots b i acc) (if (%lt i (blk-n b)) (rl-slots b (%add i 1) (rl (sget b i) acc)) acc))
 (define (rl-env env acc) (if (%null? env) acc (rl-env (%cdr env) (rl (%cdr (%car env)) acc))))
 (define (rl-list xs acc) (if (%null? xs) acc (rl-list (%cdr xs) (rl (%car xs) acc))))
-(define (has-names? xs) (if (%null? (names-only xs)) 0 1))
 (define (names-only xs)
   (if (%null? xs) (quote ())
       (if (sym? (%car xs)) (%cons (%car xs) (names-only (%cdr xs))) (names-only (%cdr xs)))))
-(define (mark-captured env) (mark-blocks (rl-env env (quote ()))))
 (define (mark-blocks xs)
   (if (%null? xs) 0
       (begin (if (if (%eq? (%kind (%car xs)) (quote ptr)) (virt? (%car xs)) 0) (materialize (%car xs)) 0)
              (mark-blocks (%cdr xs)))))
-(define (gents group)
-  (map (fn (d) (%cons (nth d 0) (list (quote G) (nth d 0) group))) (%car group)))
+(define (gents group) (gents-zip (%car group) (nth group 2) group))
+(define (gents-zip ds es group)
+  (if (%null? ds) (quote ())
+      (%cons (%cons (nth (%car ds) 0) (list (quote G) (nth (%car ds) 0) group (%car ds) (%car es)))
+             (gents-zip (%cdr ds) (%cdr es) group))))
 
 ; the static skeleton of an abstract value: dynamic names become holes numbered by hs; a virtual
 ; block is keyed by its contents, and a block seen again earlier in the key by its number
@@ -265,12 +258,20 @@
 
 ; memoized residual functions. A memo entry is (key name). A function with more than CALLS-LIMIT
 ; keys is generalized: its further calls pass every argument as a residual value.
-(define (memo-get key table)
+; the memo table: (hash key g) entries, a lookup compares hashes and deep-compares only equal ones
+(define (hkey x h)
+  (cond ((%eq? (%kind x) (quote list)) (hkey (%cdr x) (hkey (%car x) (%add h 7))))
+        ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h 31) (%rem x 1000003)) 1000000007))
+        ((%eq? (%kind x) (quote sym)) (hbytes x 0 h))
+        (else (%rem (%add (%mul h 31) 3) 1000000007))))
+(define (hbytes x i h)
+  (if (%eq i 3) h (hbytes x (%add i 1) (%rem (%add (%mul h 31) (%add 1 (%symbyte x i))) 1000000007))))
+(define (memo-get h key table)
   (if (%null? table) 0
-      (if (equal? (%car (%car table)) key) (%car table) (memo-get key (%cdr table)))))
+      (if (if (%eq h (%car (%car table))) (equal? (nth (%car table) 1) key) 0) (%car table) (memo-get h key (%cdr table)))))
 (define (count-name name table)
   (if (%null? table) 0
-      (%add (if (%eq? (%car (%car (%car table))) name) 1 0) (count-name name (%cdr table)))))
+      (%add (if (%eq? (%car (nth (%car table) 1)) name) 1 0) (count-name name (%cdr table)))))
 (define (gen-arg a)
   (cond ((is a (quote R)) a)
         ((is a (quote F)) (abs-fn (lift a)))
@@ -282,13 +283,13 @@
   (settle (fn ()
     (let ((hs (dedupe (names-only (rl-env (nth group 1) (rl-list args (quote ())))))))
       (let ((key (memo-key name group id args hs)))
-        (let ((hit (memo-get key memo-table)))
-          (if (pair? hit) (emit-call (nth hit 1) hs)
+        (let ((hit (memo-get (hkey key 0) key memo-table)))
+          (if (pair? hit) (emit-call (nth hit 2) hs)
               (if (if gen? 0 (%lt CALLS-LIMIT (count-name name memo-table)))
                   (memo-call name group params body id (map gen-arg args) 1)
                   (let ((g (fresh (quote f))))
                     (begin
-                      (set! memo-table (%cons (list key g) memo-table))
+                      (set! memo-table (%cons (list (hkey key 0) key g) memo-table))
                       (if (%lt 500 (len memo-defs)) (fail (quote too-many-residual-functions)) 0)
                       (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
                         (begin
@@ -304,10 +305,10 @@
 (define (spine-ok? xs) (if (%null? xs) 1 (if (spine-ok-1? (%car xs)) (spine-ok? (%cdr xs)) 0)))
 (define (unfold-G params body group args)
   (sp body (app (bind params args) (app (gents group) (nth group 1)))))
-(define (apply-G name group args)
-  (let ((d (assoc-name name (%car group))))
-    (let ((params (nth d 1)) (body (nth d 2)) (id (nth d 3)))
-      (if (rec? name body (%car group))
+(define (apply-G f args)
+  (let ((group (list (%car (nth f 2)) (nth f 4) (nth (nth f 2) 2))) (name (nth f 1)))
+    (let ((params (nth (nth f 3) 1)) (body (nth (nth f 3) 2)) (id (nth (nth f 3) 3)))
+      (if (rec? id name body (%car group))
           (if (spine-ok? args)
               (if (%lt unfolds UNFOLD-BUDGET)
                   (unfold-rec name group params body id args)
@@ -338,21 +339,18 @@
                             (if (has-key? key repeated (len repeated))
                                 (begin (set! repeated (del-key key repeated))
                                        (undo-to m) (set! buf b0)
-                                       (if (pair? (memo-get key memo-table)) 0 (begin (set! memo-table t0) (set! memo-defs d0)))
+                                       (if (pair? (memo-get (hkey key 0) key memo-table)) 0 (begin (set! memo-table t0) (set! memo-defs d0)))
                                        (memo-call name group params body id args 0))
                                 r)))))))))
 ; a fn is recursive when its body reaches its own name through the group's fn bodies
-(define rec-cache (quote ()))
-(define (rec? name body defs)
-  (let ((hit (rec-entry name body rec-cache)))
-    (if (pair? hit) (nth hit 2)
+; the recursion flag of each fn node, by its id in recv: 0 unknown, 1 recursive, 2 not
+(define recv (quote ()))
+(define (rec? id name body defs)
+  (let ((f (%load recv id)))
+    (if (%eq f 0)
         (let ((r (reach (syms body (quote ())) name defs (quote ()))))
-          (begin (set! rec-cache (%cons (list name body r) rec-cache)) r)))))
-(define (rec-entry name body table)
-  (if (%null? table) 0
-      (if (if (%eq? (%car (%car table)) name) (%eq? (nth (%car table) 1) body) 0)
-          (%car table)
-          (rec-entry name body (%cdr table)))))
+          (begin (%store recv id (if r 1 2)) r))
+        (%eq f 1))))
 (define (reach todo name defs seen)
   (if (%null? todo) 0
       (let ((x (%car todo)))
@@ -362,11 +360,9 @@
                   (reach (app (%cdr todo) (if (pair? d) (syms (nth d 2) (quote ())) (quote ())))
                          name defs (%cons x seen))))))))
 
-(define (apply-F f args)
-  (sp (nth f 2) (app (bind (nth f 1) args) (nth f 3))))
 (define (sp-app f args)
-  (cond ((is f (quote F)) (apply-F f args))
-        ((is f (quote G)) (apply-G (nth f 1) (nth f 2) args))
+  (cond ((is f (quote F)) (sp (nth f 2) (app (bind (nth f 1) args) (nth f 3))))
+        ((is f (quote G)) (apply-G f args))
         ((is f (quote R)) (emit (%cons (val f) (map lift args))))
         (else (fail (quote not-a-function)))))
 
@@ -404,7 +400,7 @@
            (if (is a (quote B)) (if (static? b) (if (virt? (val a)) (sget (val a) (val b)) 0) 0) 0))
           ((%eq? h (quote %store))
            (if (is a (quote B))
-               (if (static? b) (if (virt? (val a)) (begin (sput! (val a) (val b) (arg args 2)) (arg args 2)) 0) 0)
+               (if (static? b) (if (virt? (val a)) (begin (put! (val a) (%add (val b) 2) (arg args 2)) (arg args 2)) 0) 0)
                0))
           (else 0))))
 ; an operation folds only where it cannot fault: a branch the dynamic code may never take must not
@@ -463,8 +459,8 @@
 (define (sp-fn e env)
   (let ((params (nth e 1)) (body (nth e 2)))
     (let ((cap (restrict env (nth e 4))))
-      (if (has-names? (rl-env cap (quote ()))) (abs-fn (val (lift-fn params body cap)))
-          (list (quote F) params body cap (nth e 3))))))
+      (if (%null? (names-only (rl-env cap (quote ())))) (list (quote F) params body cap (nth e 3))
+          (abs-fn (val (lift-fn params body cap)))))))
 (define (sp-shift e env)
   (let ((k (fresh (nth e 1))))
     (emit (list (quote shift) k (sp-term (nth e 2) (%cons (%cons (nth e 1) (abs-r k)) env))))))
@@ -480,6 +476,7 @@
 ; let: the fn bindings form one group, whose members see each other and the non-fn bindings;
 ; the non-fn bindings are evaluated in order before the group, so a non-fn init sees only the
 ; fns of its let through the group's outer captures.
+(define (mkgroup defs genv) (list defs genv (map (fn (d) (restrict genv (nth d 4))) defs)))
 (define (fn-defs bs)
   (if (%null? bs) (quote ())
       (let ((b (%car bs)) (rest (fn-defs (%cdr bs))))
@@ -505,9 +502,9 @@
   (let ((bs (nth e 1)) (body (nth e 2)))
     (let ((used (dedupe (fvs (%cons body bs) (quote ())))))
       (let ((defs (fn-defs bs)))
-        (let ((g0 (list defs (restrict env used))))
+        (let ((g0 (mkgroup defs (restrict env used))))
           (let ((vals (nonfn-values (nonfn-binds bs) (app (unset-names (nonfn-binds bs)) (app (gents g0) (restrict env used))))))
-            (let ((group (list defs (restrict (app vals (restrict env used)) used))))
+            (let ((group (mkgroup defs (restrict (app vals (restrict env used)) used))))
               (sp body (app (gents group) (nth group 1))))))))))
 
 ; the post-pass: a residual fn that does not call itself is substituted for at its call sites, so a
@@ -538,16 +535,13 @@
               (peel graph (%cdr pool) (%cons (%car pool) kept))
               (peel graph pool2 kept))))))
 (define inl-memo (quote ()))
-(define (rw-call? t defs live)
-  (if (sym? (%car t)) (if (mem? (%car t) live) 0 (pair? (assoc-name (%car t) defs))) 0))
 (define (rewrite t defs live)
   (if (pair? t)
       (if (%eq? (%car t) (quote quote)) t
-          (if (rw-call? t defs live) (inline-call t defs live)
+          (if (if (sym? (%car t)) (if (mem? (%car t) live) 0 (pair? (assoc-name (%car t) defs))) 0)
+              (subst (expansion (%car t) defs live) (zip (nth (assoc-name (%car t) defs) 1) (%cdr t)))
               (map (fn (x) (rewrite x defs live)) t)))
       t))
-(define (inline-call t defs live)
-  (subst (expansion (%car t) defs live) (zip (nth (assoc-name (%car t) defs) 1) (%cdr t))))
 (define (expansion h defs live)
   (let ((hit (assoc-name h inl-memo)))
     (if (pair? hit) (%cdr hit)
@@ -595,6 +589,7 @@
                   (begin (set! fn-count (%add fn-count 1)) (list (quote fn) (nth t 1) body fn-count fv))))
               (map tag-fns t)))
       t))
+(define (tag-ids t) (let ((tt (tag-fns t))) (begin (set! recv (%alloc (%add fn-count 1))) tt)))
 (define (mix term division)
   (begin
     (set! fn-count 0)
@@ -607,8 +602,7 @@
     (set! unfolds 0)
     (set! active (quote ()))
     (set! repeated (quote ()))
-    (set! rec-cache (quote ()))
-    (let ((main (scope-term (fn () (lift (sp (tag-fns term) (divenv division)))))))
+    (let ((main (scope-term (fn () (lift (sp (tag-ids term) (divenv division)))))))
       (let ((r (inline-all memo-defs main)))
         (let ((defs (map (fn (d) (list (nth d 0) (nth d 1) (tidy (nth d 2)))) (%car r))) (m (tidy (nth r 1))))
           (if (%null? defs) m (list (quote let) (fn-binds-of defs) m)))))))
