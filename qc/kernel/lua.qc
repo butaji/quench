@@ -20,7 +20,8 @@
 (define BREAK (quote break))
 (define RET (quote return))
 (define NL (%symbytes (quote (10))))
-(define TAB (%symbytes (quote (9))))
+; a tab is a fn: a library fn reached through LIB's closures must not name a non-fn binding of the chunk's let
+(define (tab-text) (%symbytes (quote (9))))
 
 ; ---- lists and nodes ----
 (define (first xs) (if (%null? xs) (quote ()) (%car xs)))
@@ -314,7 +315,7 @@
 (define (print-text args)
   (if (%null? args) (quote ())
       (if (%null? (%cdr args)) (tostr (%car args))
-          (%symcat (%symcat (tostr (%car args)) TAB) (print-text (%cdr args))))))
+          (%symcat (%symcat (tostr (%car args)) (tab-text)) (print-text (%cdr args))))))
 ; the arg table's entries are built as one list, so no older table is written under the dynamic list
 (define (arg-entries vs i)
   (if (%null? vs) (quote ())

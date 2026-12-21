@@ -459,16 +459,12 @@
 (define (sp-shift e env)
   (let ((k (fresh (nth e 1))))
     (emit (list (quote shift) k (sp-term (nth e 2) (%cons (%cons (nth e 1) (abs-r k)) env))))))
-; a residual condition: the virtual blocks the branches can reach are materialized first, so the
-; branches' stores are residual and no scope is rolled back
-(define (virt-blocks xs) (if (%null? xs) (quote ()) (if (if (%eq? (%kind (%car xs)) (quote ptr)) (virt? (%car xs)) 0) (%cons (%car xs) (virt-blocks (%cdr xs))) (virt-blocks (%cdr xs)))))
 (define (sp-if e env)
   (let ((c (sp (nth e 1) env)))
     (cond ((is c (quote R))
-           (begin (materialize-all (virt-blocks (rl-env env (quote ()))))
            (settle (fn ()
              (let ((t (sp-term (nth e 2) env)) (f (sp-term (nth e 3) env)))
-               (emit (list (quote if) (val c) t f)))))))
+               (emit (list (quote if) (val c) t f))))))
           ((static? c) (if (truthy? (val c)) (sp (nth e 3) env) (sp (nth e 2) env)))
           (else (sp (nth e 2) env)))))
 
