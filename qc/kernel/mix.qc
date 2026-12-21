@@ -21,12 +21,15 @@
 (define memo-defs (quote ()))
 (define seen (quote ()))
 (define unfolds 0)
-(define CALLS-LIMIT 40)
+(define GEN-AFTER 2)
+(define dyn-ctl 0)
+(define growth (quote ()))
 (define UNFOLD-BUDGET 2000)
 
 (define (pair? x) (%eq? (%kind x) (quote list)))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
-(define (fail msg) (begin (%write 2 msg) (%exit 1)))
+; a failed mix aborts to mix's reset: its value is (mix-error MSG), which the caller reports
+(define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (nth xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
 (define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
@@ -263,12 +266,18 @@
 (define (skel-env env hs)
   (map (fn (e) (%cons (%car e) (skel (%cdr e) hs))) env))
 ; a fn is keyed by its id (tag-fns numbers every fn node), never by its body
+; the holes of a call: the dynamic names of its arguments and of every environment the group reaches
+(define (call-holes group args) (dedupe (names-only (rl-envs (nth group 2) (rl-env (nth group 1) (rl-list args (quote ())))))))
+(define (rl-envs envs acc) (if (%null? envs) acc (rl-envs (%cdr envs) (rl-env (%car envs) acc))))
 (define (memo-key name group id args hs)
   (begin (set! seen (quote ()))
-         (list name (map (fn (a) (skel a hs)) args) id (skel-env (nth group 1) hs))))
+         (list name (map (fn (a) (skel a hs)) args) id (skel-env (nth group 1) hs) (map (fn (e) (skel-env e hs)) (nth group 2)))))
 
-; memoized residual functions. A memo entry is (key name). A function with more than CALLS-LIMIT
-; keys is generalized: its further calls pass every argument as a residual value.
+; memoized residual functions: a memo entry is (hash key g). Under dynamic control only (dyn-ctl > 0,
+; set in the branches of a residual if) a new key is generalized: mode 1 when an earlier key of its
+; function differs only in static atomic leaves (ints, symbols), which become residual; mode 2 when the
+; key's argument skeleton is larger than any earlier one, once the function has GEN-AFTER variants,
+; so its arguments all become residual. The call is then specialized again, so one variant per shape.
 ; the memo table: (hash key g) entries, a lookup compares hashes and deep-compares only equal ones
 (define (hkey x h)
   (cond ((%eq? (%kind x) (quote list)) (hkey (%cdr x) (hkey (%car x) (%add h 7))))
@@ -280,9 +289,38 @@
 (define (memo-get h key table)
   (if (%null? table) 0
       (if (if (%eq h (%car (%car table))) (equal? (nth (%car table) 1) key) 0) (%car table) (memo-get h key (%cdr table)))))
-(define (count-name name table)
+; growth: (name . argument size) per variant made, never rolled back
+(define (variants name xs) (if (%null? xs) 0 (%add (if (%eq? (%car (%car xs)) name) 1 0) (variants name (%cdr xs)))))
+(define (largest name xs)
+  (if (%null? xs) 0
+      (if (%eq? (%car (%car xs)) name) (bigger (%cdr (%car xs)) (largest name (%cdr xs))) (largest name (%cdr xs)))))
+(define (bigger a b) (if (%lt a b) b a))
+(define (ksize x) (if (pair? x) (%add 1 (%add (ksize (%car x)) (ksize (%cdr x)))) 1))
+; a key with each static atomic leaf (S int) or (S sym) read as one hole
+(define (gkey x)
+  (cond ((%eq? (%kind x) (quote list))
+         (if (if (%eq? (%car x) (quote S)) (mem? (%kind (%car (%cdr x))) (quote (int sym))) 0)
+             (quote (S *))
+             (%cons (gkey (%car x)) (gkey (%cdr x)))))
+        (else x)))
+(define (same-gkey? name gk table)
   (if (%null? table) 0
-      (%add (if (%eq? (%car (nth (%car table) 1)) name) 1 0) (count-name name (%cdr table)))))
+      (let ((k (nth (%car table) 1)))
+        (if (if (%eq? (%car k) name) (equal? (gkey k) gk) 0) 1 (same-gkey? name gk (%cdr table))))))
+; the generalization mode of a call under dynamic control: 0 none, 1 atomic leaves, 2 every argument
+(define (gen-mode name key)
+  (if (%lt 0 dyn-ctl)
+      (if (same-gkey? name (gkey key) memo-table) 1
+          (if (%le GEN-AFTER (variants name growth)) (if (%lt (largest name growth) (ksize (nth key 1))) 2 0) 0))
+      0))
+(define (gen-leaves a)
+  (cond ((static? a) (if (mem? (%kind (val a)) (quote (int sym))) (emit (lift-const (val a))) a))
+        ((is a (quote P)) (list (quote P) (gen-leaves (val a)) (gen-leaves (nth a 2))))
+        ((is a (quote F)) (list (quote F) (nth a 1) (nth a 2) (map (fn (e) (%cons (%car e) (gen-leaves (%cdr e)))) (nth a 3)) (nth a 4)))
+        (else a)))
+; the residual branches of an if on a dynamic condition are dynamic control
+(define (under-dyn f)
+  (begin (set! dyn-ctl (%add dyn-ctl 1)) (let ((r (f))) (begin (set! dyn-ctl (%sub dyn-ctl 1)) r))))
 (define (gen-arg a)
   (cond ((is a (quote R)) a)
         ((is a (quote F)) (abs-fn (lift a)))
@@ -292,20 +330,21 @@
 (define (emit-call g hs) (emit (%cons g hs)))
 (define (memo-call name group params body id args gen?)
   (settle (fn ()
-    (let ((hs (dedupe (names-only (rl-env (nth group 1) (rl-list args (quote ())))))))
+    (let ((hs (call-holes group args)))
       (let ((key (memo-key name group id args hs)))
         (let ((hit (memo-get (hkey key 0) key memo-table)))
           (if (pair? hit) (emit-call (nth hit 2) hs)
-              (if (if gen? 0 (%lt CALLS-LIMIT (count-name name memo-table)))
-                  (memo-call name group params body id (map gen-arg args) 1)
-                  (let ((g (fresh (quote f))))
-                    (begin
-                      (set! memo-table (%cons (list (hkey key 0) key g) memo-table))
-                      (if (%lt 500 (len memo-defs)) (fail (quote too-many-residual-functions)) 0)
-                      (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
-                        (begin
-                          (set! memo-defs (%cons (list g hs term) memo-defs))
-                          (emit-call g hs)))))))))))))
+              (let ((mode (if gen? 0 (gen-mode name key))))
+                (if (%eq mode 1) (memo-call name group params body id (map gen-leaves args) 1)
+                    (if (%eq mode 2) (memo-call name group params body id (map gen-arg args) 1)
+                        (let ((g (fresh (quote f))))
+                          (begin
+                            (set! growth (%cons (%cons name (ksize (nth key 1))) growth))
+                            (set! memo-table (%cons (list (hkey key 0) key g) memo-table))
+                            (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
+                              (begin
+                                (set! memo-defs (%cons (list g hs term) memo-defs))
+                                (emit-call g hs)))))))))))))))
 
 ; a recursive call whose arguments have no residual value outside blocks unfolds, until
 ; UNFOLD-BUDGET unfoldings have run in this mix; after that it is residualized
@@ -338,7 +377,7 @@
 (define (del-key key xs)
   (if (%null? xs) (quote ()) (if (equal? (%car xs) key) (del-key key (%cdr xs)) (%cons (%car xs) (del-key key (%cdr xs))))))
 (define (unfold-rec name group params body id args)
-  (let ((hs (dedupe (names-only (rl-env (nth group 1) (rl-list args (quote ())))))))
+  (let ((hs (call-holes group args)))
     (let ((key (memo-key name group id args hs)))
       (if (has-key? key active ACTIVE-WINDOW)
           (begin (set! repeated (%cons key repeated)) (memo-call name group params body id args 0))
@@ -485,7 +524,7 @@
   (let ((c (sp (nth e 1) env)))
     (cond ((is c (quote R))
            (settle (fn ()
-             (let ((t (sp-term (nth e 2) env)) (f (sp-term (nth e 3) env)))
+             (let ((t (under-dyn (fn () (sp-term (nth e 2) env)))) (f (under-dyn (fn () (sp-term (nth e 3) env)))))
                (emit (list (quote if) (val c) t f))))))
           ((static? c) (if (truthy? (val c)) (sp (nth e 3) env) (sp (nth e 2) env)))
           (else (sp (nth e 2) env)))))
@@ -611,7 +650,7 @@
       t))
 (define (tag-ids t) (let ((tt (tag-fns t))) (begin (set! recv (%alloc (%add fn-count 1))) tt)))
 (define (mix term division)
-  (begin
+  (reset (begin
     (set! fn-count 0)
     (set! dyn-allocs (quote ()))
     (set! escaped (quote ()))
@@ -622,10 +661,12 @@
     (set! memo-table (quote ()))
     (set! memo-defs (quote ()))
     (set! unfolds 0)
+    (set! growth (quote ()))
+    (set! dyn-ctl 0)
     (set! active (quote ()))
     (set! repeated (quote ()))
     (let ((main (scope-term (fn () (lift (sp (tag-ids term) (divenv division)))))))
       (let ((r (inline-all memo-defs main)))
         (let ((defs (map (fn (d) (list (nth d 0) (nth d 1) (tidy (nth d 2)))) (%car r))) (m (tidy (nth r 1))))
-          (if (%null? defs) m (list (quote let) (fn-binds-of defs) m)))))))
+          (if (%null? defs) m (list (quote let) (fn-binds-of defs) m))))))))
 mix

@@ -272,7 +272,11 @@ pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
     let mix = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
     let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
-    ql::kernel::run_source(call.as_bytes())
+    let v = ql::kernel::run_source(call.as_bytes())?;
+    match &v {
+        ql::kernel::Value::Pair(p) if matches!(&p.0, ql::kernel::Value::Sym(s) if &**s == "mix-error") => Err(items(&p.1).first().map_or_else(String::new, ql::kernel::show)),
+        _ => Ok(v),
+    }
 }
 
 /// The value of a residual term run with `bindings` (a KQ let list) around it.
