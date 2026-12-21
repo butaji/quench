@@ -376,6 +376,8 @@ struct Opts {
     list_failures: bool,
     compile_tests: bool,
     files: Option<PathBuf>,
+    recycle: usize,
+    stats_every: usize,
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
@@ -386,6 +388,8 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
         list_failures: false,
         compile_tests: true,
         files: None,
+        recycle: 0,
+        stats_every: 0,
     };
     let mut iter = args.iter();
     while let Some(flag) = iter.next() {
@@ -408,6 +412,8 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "--limit" => opts.limit = Some(val.parse().map_err(|_| "--limit must be usize".to_string())?),
             "--top-errors" => opts.top_errors = val.parse().map_err(|_| "--top-errors must be usize".to_string())?,
             "--threads" => opts.threads = val.parse().map_err(|_| "--threads must be usize".to_string())?,
+            "--recycle" => opts.recycle = val.parse().map_err(|_| "--recycle must be usize".to_string())?,
+            "--stats" => opts.stats_every = val.parse().map_err(|_| "--stats must be usize".to_string())?,
             other => return Err(format!("unknown option: {other}")),
         }
     }
@@ -1178,6 +1184,8 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let timeout_ms = opts.timeout_ms;
     let list_failures = opts.list_failures;
     let compile_tests = opts.compile_tests;
+    let recycle = opts.recycle;
+    let stats_every = opts.stats_every;
 
     let handles: Vec<_> = (0..n_threads)
         .map(|_| {
@@ -1250,7 +1258,11 @@ pub fn command(args: &[String]) -> Result<(), String> {
                             eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                         }
                         ran += 1;
-                        if ran % 400 == 0 {
+                        if stats_every > 0 && ran % stats_every == 0 {
+                            let st = vm.heap_stats();
+                            eprintln!("STATS ran={ran} arena={} tables={} funcs={} funs={} strs={} shapes={} pinned={} blocks={} syms={} block_strs={}", st.arena_bytes, st.tables, st.funcs, st.funs, st.strs, st.shapes, st.pinned, st.block_nodes, st.block_syms, st.block_strs);
+                        }
+                        if recycle > 0 && ran % recycle == 0 {
                             vm = make_vm(&js_sources);
                             compiler = load_compiler(&mut vm);
                             core_harness = parse_core(&mut vm, compiler);

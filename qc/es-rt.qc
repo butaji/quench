@@ -2343,6 +2343,9 @@
 ; ---- realm initialization ----
 
 (define (es-realm-reset)
+  ; Drop the previous realm's roots before the reset allocates: a collection
+  ; triggered while installing the fresh realm must not retain the old one.
+  (es-realm-clear ES-R)
   ; Give the initial realm the same stable identity as a created realm.
   ; A callback into it must see its own lexical bindings.
   (when (es-nil? (rawget ES-R "in-create-realm")) (rawset ES-R "cur-realm" (table)))
@@ -4829,10 +4832,12 @@
 
 ; Replacing state must also forget deleted keys. Keep the identity captured
 ; by functions stable in both directions of a realm switch.
-(define (es-realm-copy dst src)
+(define (es-realm-clear dst)
   (let ((ks (es-realm-collect-keys dst nil (es-arr-new))))
     (let loop ((i 0) (n (es-arr-len ks)))
-      (js-tick) (when (< i n) (rawset dst (es-arg ks i) nil) (loop (+ i 1) n))))
+      (js-tick) (when (< i n) (rawset dst (es-arg ks i) nil) (loop (+ i 1) n)))))
+(define (es-realm-copy dst src)
+  (es-realm-clear dst)
   (let loop ((k nil))
     (js-tick)
     (let-values ((nk nv) (ES-NEXT src k))
