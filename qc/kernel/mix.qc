@@ -21,7 +21,7 @@
 (define memo-defs (quote ()))
 (define seen (quote ()))
 (define unfolds 0)
-(define CALLS-LIMIT 4)
+(define CALLS-LIMIT 40)
 (define UNFOLD-BUDGET 2000)
 
 (define (pair? x) (%eq? (%kind x) (quote list)))
