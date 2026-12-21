@@ -375,7 +375,9 @@ const LOC_CAP: usize = 3500;
 
 /// The kernel's Rust sources, listed explicitly: `src/kernel/*.rs` at the time of the law.
 const KERNEL_RS: &[&str] = &[
-    include_str!("../../../kernel/machine.rs"),
+    include_str!("../../../kernel/bc.rs"),
+    include_str!("../../../kernel/bcvm.rs"),
+    include_str!("../../../kernel/heap.rs"),
     include_str!("../../../kernel/mod.rs"),
     include_str!("../../../kernel/ops.rs"),
     include_str!("../../../kernel/tests.rs"),
