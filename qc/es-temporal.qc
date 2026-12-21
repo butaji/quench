@@ -3025,7 +3025,9 @@
         (let ((r1 (es-arg res 0)) (r2 (es-arg res 1))
               (startdate (es-arg res 2)) (enddate (es-arg res 3)))
           (let ((startns
-                 (if (= r1 0) origin-ns
+                 (if (and (= (es-arg startdate 0) 0) (= (es-arg startdate 1) 0)
+                          (= (es-arg startdate 2) 0) (= (es-arg startdate 3) 0))
+                     origin-ns
                      (let ((c (tm-date-add-simple oy om od startdate)))
                        (tm-local-epoch-ns tz (es-arg c 0) (es-arg c 1) (es-arg c 2) oh omi os oms ous ons)))))
             (let ((c (tm-date-add-simple oy om od enddate)))

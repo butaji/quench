@@ -1281,7 +1281,7 @@
                               (if auto (rawset o "[[AutoLength]]" #t))
                               (when (es-nil? (rawget buf "[[SabId]]"))
                                 (if (es-ta-is-oob? this) (if (<= new-len 512) (es-ta-load-from-buf o buf name bpe new-off 0 new-len))
-                                    (do (es-arr-write-at o (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len) (es-ta-flush-ta this buf)))
+                                    (do (es-ta-copy-mapped-at o name (es-arr-slice-from-obj this st en (es-arr-new)) 0 0 new-len) (es-ta-flush-ta this buf)))
                                 (if (> new-len 0) (rawset buf "[[LastTA]]" o)))
                               o))
                         (let ((inst (es-new ctor (if auto (es-args-2 buf new-off) (es-args-3 buf new-off new-len)))))

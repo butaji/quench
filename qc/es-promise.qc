@@ -393,9 +393,11 @@
             (rawset out "reject" (rawget cap "reject")) out)) 0)
       (es-def-method-nc PromCtor "try"
         (fn (this args)
-          (let ((cap (es-prom-new-cap this)) (f (es-arg args 0)) (rest (es-arr-slice-from args 1 (es-arg-len args))))
+          (let ((f (es-arg args 0)) (rest (es-arr-slice-from args 1 (es-arg-len args))))
             (let-values ((ok res) (pcall (fn () (es-fn-call f ES-UNDEF rest))))
-              (es-prom-cap-call cap (if ok "resolve" "reject") (if ok res (es-normalize-err res)))))) 1)
+              (if ok
+                  (es-prom-resolve-cap this res)
+                  (es-prom-cap-call (es-prom-new-cap this) "reject" (es-normalize-err res)))))) 1)
       (es-install-async-iters obj-proto PromCtor)))
   global)
 
