@@ -236,7 +236,7 @@ const SURFACE: &str = "qc/kernel/surface.qc";
 /// (run (quote PROGRAM)))`: the evaluator is itself a KQ expression, so this runs it on the Rust kernel.
 pub(super) fn meta_run(program: &str) -> String {
     let src = format!("(let ((run {}\n)) (run (quote {program}\n)))", compiled(EVALUATOR));
-    ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
+    ql::kernel::run_bc_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
 }
 
 /// The value the Rust kernel shows for `program`, a KQ expression.
@@ -270,9 +270,9 @@ fn kernel_meta_tower() {
 /// listed are dynamic) is the residual term, returned as its value.
 pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
-    let mix = ql::kernel::show(&ql::kernel::run_source(expansion.as_bytes())?);
+    let mix = ql::kernel::show(&ql::kernel::run_bc_source(expansion.as_bytes())?);
     let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
-    let v = ql::kernel::run_source(call.as_bytes())?;
+    let v = ql::kernel::run_bc_source(call.as_bytes())?;
     match &v {
         ql::kernel::Value::Pair(p) if matches!(&p.0, ql::kernel::Value::Sym(s) if &**s == "mix-error") => Err(items(&p.1).first().map_or_else(String::new, ql::kernel::show)),
         _ => Ok(v),
