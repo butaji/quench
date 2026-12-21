@@ -624,7 +624,7 @@
                       (cls-method! a static async gen acc auto k)
                       (cls-field! static async gen acc auto k count))))))))))
 (define (static-block-member!)
-  (let ((b (let ((f IN-FN)) (set! IN-FN 1) (let ((r (block-body!))) (set! IN-FN f) r))))
+  (let ((b (let ((f IN-FN) (g IN-GEN)) (set! IN-FN 1) (set! IN-GEN 0) (let ((r (block-body!))) (set! IN-FN f) (set! IN-GEN g) r))))
     (nd (quote MemberDef) (list (str-of (quote static-block)) (quote ()) b 1 0))))
 (define (cls-method! a static async gen acc auto k)
   (if auto (unexpected) 0)
@@ -676,7 +676,7 @@
   (if (if async 1 (if gen 1 (if acc 1 0))) (unexpected) 0)
   (if (cls-named? k (quote constructor)) (unexpected) 0)
   (if (if static (cls-named? k (quote prototype)) 0) (unexpected) 0)
-  (let ((v (if (eat? (quote =)) (let ((f IN-FN)) (set! IN-FN 1) (let ((r (assign-expr!))) (set! IN-FN f) r)) (quote ()))))
+  (let ((v (if (eat? (quote =)) (let ((f IN-FN) (g IN-GEN)) (set! IN-FN 1) (set! IN-GEN 0) (let ((r (assign-expr!))) (set! IN-FN f) (set! IN-GEN g) r)) (quote ()))))
     (semi!)
     (if auto
         (cls-auto (%car k) (%cdr k) v static count)
