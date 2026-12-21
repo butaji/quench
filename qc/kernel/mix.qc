@@ -87,21 +87,22 @@
 (define (fresh base)
   (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (num->sym nctr)))))
 
-; virtual blocks: a host block of 2 + n words (its residual name, its creation stamp, then the slots);
-; the undo log holds (blk index old) for each store
-(define (new-block n)
-  (let ((b (%alloc (%add n 2))))
+; virtual blocks: a host block of 3 + n words (its residual name, its creation stamp, its allocation
+; site, then the slots); the undo log holds (blk index old) for each store
+(define (new-block n site)
+  (let ((b (%alloc (%add n 3))))
     (begin (set! bstamp (%add bstamp 1))
            (%store b 1 bstamp)
+           (%store b 2 site)
            (init-slots b 0 n)
            (list (quote B) b))))
 (define (init-slots b i n)
-  (if (%lt i n) (begin (%store b (%add i 2) (abs-s 0)) (init-slots b (%add i 1) n)) 0))
-(define (blk-n b) (%sub (%len b) 2))
+  (if (%lt i n) (begin (%store b (%add i 3) (abs-s 0)) (init-slots b (%add i 1) n)) 0))
+(define (blk-n b) (%sub (%len b) 3))
 (define (virt? b) (%eq? (%load b 0) 0))
 (define (put! b i v)
   (begin (set! undo (%cons (list b i (%load b i)) undo)) (%store b i v)))
-(define (sget b i) (%load b (%add i 2)))
+(define (sget b i) (%load b (%add i 3)))
 (define (ent-b e) (%car e))
 (define (undo-to m)
   (if (%eq? undo m) 0
@@ -115,19 +116,26 @@
           (if (%lt (%load (ent-b e) 1) s) (add1 (ent-b e) acc) acc)))))
 (define (materialize-all bs) (if (%null? bs) 0 (begin (materialize (%car bs)) (materialize-all (%cdr bs)))))
 ; runs f; if it stored to an older virtual block, rolls back, materializes that block before the
-; scope, and runs f again
+; scope, and runs f again. If it let a block it created escape, that block's site becomes dynamic
+; (never virtual again, so no memo key carries it) and f runs again.
 (define (settle f)
-  (let ((m undo) (b0 buf) (s (%add bstamp 1)) (t0 memo-table) (d0 memo-defs))
+  (let ((m undo) (b0 buf) (s (%add bstamp 1)) (t0 memo-table) (d0 memo-defs) (e0 escaped))
     (let ((r (f)))
-      (let ((dirty (dirty-from undo m s (quote ()))))
-        (if (%null? dirty) r
-            (begin (undo-to m) (set! buf b0) (set! memo-table t0) (set! memo-defs d0)
-                   (materialize-all dirty) (settle f)))))))
+      (let ((dirty (dirty-from undo m s (quote ())))
+            (sites (own-escapes escaped e0 s (quote ()))))
+        (if (if (%null? dirty) (%null? sites) 0) r
+            (begin (undo-to m) (set! buf b0) (set! memo-table t0) (set! memo-defs d0) (set! escaped e0)
+                   (set! dyn-allocs (app sites dyn-allocs)) (materialize-all dirty) (settle f)))))))
+; the sites of the blocks escaped since e0 that the scope created (stamp s or later)
+(define (own-escapes xs e0 s acc)
+  (if (%eq? xs e0) acc
+      (own-escapes (%cdr xs) e0 s (if (%lt (%load (%car xs) 1) s) acc (%cons (%load (%car xs) 2) acc)))))
 ; a virtual block becomes a residual %alloc, its slots stored in order; afterwards its name stands for it
 (define (materialize b)
   (if (virt? b)
       (let ((x (fresh (quote blk))))
         (begin (put! b 0 x)
+               (set! escaped (%cons b escaped))
                (set! buf (%cons (list x (list (quote %alloc) (blk-n b))) buf))
                (store-all b x 0 (blk-n b))
                x))
@@ -157,9 +165,12 @@
   (cond ((%eq? (%kind v) (quote int)) v)
         ((if (%eq? (%kind v) (quote list)) (proper? v) (%eq? (%kind v) (quote nil))) (list (quote quote) v))
         ((%eq? (%kind v) (quote list)) (val (emit (list (quote %cons) (lift-const (%car v)) (lift-const (%cdr v))))))
-        ((if (%eq? (%kind v) (quote sym)) (sym-unsafe? v 0) 0) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
+        ((if (%eq? (%kind v) (quote sym)) (if (nil-text? v) 1 (sym-unsafe? v 0)) 0) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
         (else (list (quote quote) v))))
-; a symbol whose text does not read back (empty, a blank, a paren) is residual as its bytes
+; a symbol whose text does not read back (empty, a blank, a paren, or nil, which reads as the nil value)
+; is residual as its bytes
+(define (nil-text? v)
+  (if (%eq (%symbyte v 0) 110) (if (%eq (%symbyte v 1) 105) (if (%eq (%symbyte v 2) 108) (%lt (%symbyte v 3) 0) 0) 0) 0))
 (define (sym-unsafe? v i)
   (let ((c (%symbyte v i)))
     (if (%lt c 0) (%eq i 0) (if (%lt c 33) 1 (if (%eq c 40) 1 (if (%eq c 41) 1 (sym-unsafe? v (%add i 1))))))))
@@ -400,7 +411,7 @@
            (if (is a (quote B)) (if (static? b) (if (virt? (val a)) (sget (val a) (val b)) 0) 0) 0))
           ((%eq? h (quote %store))
            (if (is a (quote B))
-               (if (static? b) (if (virt? (val a)) (begin (put! (val a) (%add (val b) 2) (arg args 2)) (arg args 2)) 0) 0)
+               (if (static? b) (if (virt? (val a)) (begin (put! (val a) (%add (val b) 3) (arg args 2)) (arg args 2)) 0) 0)
                0))
           (else 0))))
 ; an operation folds only where it cannot fault: a branch the dynamic code may never take must not
@@ -420,10 +431,16 @@
         ((%eq? h (quote %symcat)) (all-kind? vs (quote sym)))
         ((%eq? h (quote %symbyte)) (if (all-kind? (list (arg vs 0)) (quote sym)) (%eq? (%kind (arg vs 1)) (quote int)) 0))
         (else 1)))
+; the allocation sites that escaped (settle): dynamic from birth, residual %alloc, never virtual, so no
+; memo key carries their contents; the blocks materialized so far, newest first
+(define dyn-allocs (quote ()))
+(define escaped (quote ()))
 (define (sp-op h args)
   (let ((ent (op-entry h)))
     (cond ((%eq? h (quote %alloc))
-           (if (static? (arg args 0)) (new-block (val (arg args 0))) (sp-op-dyn h args)))
+           (if (if (static? (arg args 0)) (if (mem? (val (arg args 1)) dyn-allocs) 0 1) 0)
+               (new-block (val (arg args 0)) (val (arg args 1)))
+               (sp-op-dyn h (list (arg args 0)))))
           ((%eq (nth ent 1) 1)
            (if (all-static? args)
                (let ((vs (map val args)))
@@ -577,8 +594,8 @@
       (let ((x (nth (%car bs) 0)) (e (tidy (nth (%car bs) 1))))
         (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
             (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
-; every fn node gets its id and free names as its 3rd and 4th elements (sp reads them, the source
-; term is walked once here)
+; every fn node gets its id and free names as its 3rd and 4th elements, every %alloc its site id as its
+; last operand (sp reads them, the source term is walked once here; ids come from one counter)
 (define fn-count 0)
 (define (tag-fns t)
   (if (pair? t)
@@ -587,12 +604,17 @@
               (let ((fv (dedupe (fvs t (quote ())))))
                 (let ((body (tag-fns (nth t 2))))
                   (begin (set! fn-count (%add fn-count 1)) (list (quote fn) (nth t 1) body fn-count fv))))
-              (map tag-fns t)))
+              (if (%eq? (%car t) (quote %alloc))
+                  (let ((site (%add fn-count 1)))
+                    (begin (set! fn-count site) (app (map tag-fns t) (list site))))
+                  (map tag-fns t))))
       t))
 (define (tag-ids t) (let ((tt (tag-fns t))) (begin (set! recv (%alloc (%add fn-count 1))) tt)))
 (define (mix term division)
   (begin
     (set! fn-count 0)
+    (set! dyn-allocs (quote ()))
+    (set! escaped (quote ()))
     (set! buf (quote ()))
     (set! nctr 0)
     (set! bstamp 0)
