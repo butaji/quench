@@ -110,7 +110,7 @@
         ((if (name-is? (quote using)) (using-ahead?) 0) (unexpected))
         ((if (is? (quote await)) (await-using-ahead?) 0) (unexpected))
         ((is? (quote class)) (unexpected))
-        ((if (name-is? (quote let)) (sub-let-bad?) 0) (unexpected))
+        ((if (name-is? (quote let)) (let-decl?) 0) (if (sub-let-bad?) (unexpected) (expr-stmt!)))
         ((is? (quote function)) (if (if (%eq ctx 1) (if STRICT 0 (not (peek? (quote *)))) 0) (statement!) (unexpected)))
         ((if (name-is? (quote async)) (async-function-next?) 0) (unexpected))
         (else (statement!))))
@@ -478,7 +478,7 @@
     (n1 (quote Template) (cooked-list (%car pr) 0))))
 (define (cooked-list ps tagged)
   (if (%null? ps) ps
-      (%cons (if (%eq? (%car ps) (quote #f)) (if tagged (n1 (quote Ident) (str-of (quote undefined))) (unexpected)) (str-bytes (%car ps)))
+      (%cons (if (%eq? (%car ps) (quote #f)) (if tagged (n1 (quote Ident) (str-of (quote undefined))) (unexpected)) (n1 (quote Str) (str-bytes (%car ps))))
              (if (%null? (%cdr ps)) (quote ()) (%cons (%car (%cdr ps)) (cooked-list (%cdr (%cdr ps)) tagged))))))
 (define (tagged! callee)
   (let ((site TSTART) (pr (template-parts!)))
@@ -586,7 +586,7 @@
   (if (is-tag? e (quote Assign))
       (if (same-list? (kid e 0) (str-of (quote =))) (n2 (quote DefaultTarget) (to-target-plain (kid e 1)) (kid e 2)) (unexpected))
       (to-target e)))
-(define (to-target-plain t) (if (is-tag? t (quote Ident)) (n1 (quote Ident) (kid t 0)) t))
+(define (to-target-plain t) (if (is-tag? t (quote Ident)) (n2 (quote Ident) (kid t 0) 0) t))
 ; Array elements: Hole is an elision (#f), a last Spread the rest
 (define (elements xs t f)
   (let ((out (quote ())) (rest (quote ())))
