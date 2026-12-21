@@ -47,6 +47,15 @@
 (rawset ES-R "sym-seq" 0)
 ; Small integer to string cache for property keys and array slots.
 (define ES-NUM-STR (table))
+(define (es-frame-new n parent)
+  (let ((t (table)))
+    (if (not (es-nil? parent)) (rawset t 1 parent))
+    (es-frame-fill t 2 n)
+    t))
+(define (es-frame-fill t i n)
+  (if (> i (+ n 1)) t
+      (do (rawset t i ES-UNDEF)
+          (es-frame-fill t (+ i 1) n))))
 (define ES-NUM-STR-MAX 8192)
 
 ; Cached Lua stdlib helpers.
