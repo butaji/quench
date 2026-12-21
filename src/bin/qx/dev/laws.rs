@@ -14,6 +14,7 @@ use ql::op::NAMES;
 use ql::proto::Proto;
 use ql::qc::mix::{BLOCK, MIX, project::QC_INTERP};
 
+use super::lpt::Times;
 use super::lua_kernel::compiled;
 use super::session::Session;
 use ql::qc::mix::lua_tests::corpus_programs;
@@ -113,30 +114,38 @@ fn check(law: &Law, binary: Option<&Path>) -> Result<(), String> {
 /// A law's outcome: which of the selected it is, how long it took, and why it failed.
 type Outcome = (usize, Duration, Result<(), String>);
 
-/// Runs every selected law on all cores, handing each outcome to `done` as it finishes.
+/// Runs every selected law on all cores, longest first (`lpt`), handing each outcome to `done` as it
+/// finishes.
 fn run_all(selected: &[(String, Law)], binary: Option<&Path>, mut done: impl FnMut(Outcome)) {
+    let mut times = Times::load(TIMES);
+    let order = times.order(&selected.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let (send, outcomes) = std::sync::mpsc::channel();
     std::thread::scope(|s| {
         for _ in 0..workers {
             let send = send.clone();
-            let next = &next;
+            let (next, order) = (&next, &order);
             s.spawn(move || {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((_, law)) = selected.get(i) else { break };
+                while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let t = Instant::now();
-                    let r = check(law, binary);
+                    let r = check(&selected[i].1, binary);
                     // The receiver lives until every worker has finished.
                     let _ = send.send((i, t.elapsed(), r));
                 }
             });
         }
         drop(send);
-        outcomes.iter().for_each(&mut done);
+        outcomes.iter().for_each(|o: Outcome| {
+            times.record(&selected[o.0].0, o.1);
+            done(o)
+        });
     });
+    times.save();
 }
+
+/// The laws' times, by name, for the order they run in.
+const TIMES: &str = "laws";
 
 pub fn command(args: &[String]) -> Result<(), String> {
     if let [flag, blocks @ ..] = args && flag == AFFECTED {

@@ -15,6 +15,7 @@ pub mod lua_kernel;
 pub mod parse;
 #[cfg(feature = "lint")]
 pub mod lint;
+pub mod lpt;
 pub mod opcost;
 pub mod oracle;
 pub mod perf;

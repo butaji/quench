@@ -6,7 +6,7 @@
 ; Shared by the runtime (es-rt.qc) and the fast VM (js-fast-rt.qc): one definition of each
 ; sentinel table and kind predicate. Both VMs load this file first.
 (define ES-R (table))
-(define ES-IS-CTOR (table))
+(define ES-IS-CTOR "\xffjs-ctor")
 (define ES-PROTO-KEY "\xffjs-proto")
 (define (es-nil? v) (= v nil))
 (define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
@@ -607,5 +607,7 @@
                      (loop (+ i 1) (.. acc ch))))))))))
 
 ; Each runtime supplies its own array operations.
-(define (es-args-1 a) (let ((r (es-arr-new))) (es-arr-push r a) r))
-(define (es-args-2 a b) (let ((r (es-args-1 a))) (es-arr-push r b) r))
+(define (es-args-1 a)
+  (record ES-TAG-KEY ES-KIND-ARR ES-PROTO-KEY (rawget ES-R "Array.prototype") "0" a "length" 1))
+(define (es-args-2 a b)
+  (record ES-TAG-KEY ES-KIND-ARR ES-PROTO-KEY (rawget ES-R "Array.prototype") "0" a "1" b "length" 2))
