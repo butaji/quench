@@ -177,6 +177,8 @@ pub struct Vm {
     pub(crate) host: host::Host,
     /// A copy (`Vm::duplicate`): its reservations are kept for the next copy when it is dropped.
     pub(crate) copied: bool,
+    /// Direct-mapped (shape pointer, key pointer, slot) cache for dynamic string-key table reads.
+    pub(crate) str_cache: [(usize, usize, u32); 512],
 }
 
 /// `n` slots of `T`, zeroed: zeroed memory is a valid `Value` (0.0) and `Ci` (all null/zero).
@@ -243,6 +245,7 @@ impl Vm {
             block_strs: Vec::new(),
             host: host::Host::new(),
             copied: false,
+            str_cache: [(0, 0, 0); 512],
         };
         Ci::base_level(cis, stack);
         let mut vm = vm;
