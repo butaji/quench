@@ -16,6 +16,7 @@
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44)) (define BQ (tk1 96))
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
+(define LAST-NAME (quote ()))   ; the symbol of the name token scanned last (a keyword's TV is ())
 (define KEYWORDS (quote (await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
   typeof var void while with yield)))
@@ -94,7 +95,7 @@
         ((if (%eq c 34) 1 (%eq c 39)) (string! c))
         ((%eq c 96) (adv! 1) (template-scan!))
         ((%eq c 35) (adv! 1) (if (if (id-start? (cp-at POS)) 1 (%eq (cur) 92))
-                                 (begin (name-token!) (set-token! (quote <private>) (%symcat (tk1 35) TV))) (lex-error)))
+                                 (begin (name-token!) (set-token! (quote <private>) (%symcat (tk1 35) LAST-NAME))) (lex-error)))
         ((%le 128 c) (if (id-start? (cp-at POS)) (name-token!) (lex-error)))
         (else (let ((k (punct! PUNCT)))
                 (cond ((%null? k) (lex-error))
@@ -119,6 +120,7 @@
               (else (let ((cp (cp-at POS))) (if (id-part? cp) (begin (put-cp! cp) (adv! CP-LEN)) (set! go 0))))))
       (set! first 0)))
   (let ((s (%symbytes (buf-bytes))))
+    (set! LAST-NAME s)
     (if (if (not NAME-ESC) (mem? s KEYWORDS) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
 ; after \u: XXXX or {X...}, its code point
 (define (unicode-escape!)
