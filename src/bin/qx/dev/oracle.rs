@@ -181,14 +181,14 @@ fn awfy(names: &[&str]) -> Result<Vec<Program>, String> {
         .collect()
 }
 
-/// The AWFY benchmarks whose P1 residual runs on the CEK and whose mix takes under a minute: all tiers.
+/// The AWFY benchmarks whose P1 residual runs on the CEK and whose mix takes under 20 s: all tiers.
 fn awfy_p1() -> Result<Vec<Program>, String> {
-    awfy(&["list", "mandelbrot", "nbody", "permute", "queens", "storage", "towers"])
+    awfy(&["bounce", "list", "mandelbrot", "nbody", "permute", "queens", "richards", "sieve", "storage", "towers"])
 }
 
-/// The AWFY benchmarks whose P1 mix takes over a minute (or whose residual is not run): cek and bc.
+/// The AWFY benchmarks whose P1 mix takes over 20 s (or whose residual is not run): cek and bc.
 fn awfy_slow() -> Result<Vec<Program>, String> {
-    awfy(&["bounce", "cd", "deltablue", "json", "richards", "sieve"])
+    awfy(&["cd", "deltablue", "json"])
 }
 
 /// The random corpus: the terms of `qc/kernel/gen.qc`'s 200 programs, which the CEK runs to a list.
