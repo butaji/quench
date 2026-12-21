@@ -17,11 +17,11 @@
 (define (set-global name v) (set-own G name v))
 
 ; ---- tables: raw access is tget and tset; metatables and __index ----
-; a Lua table: word 0 and word 4 its entries (keys other than 1..n; see lang.qc), word 1 its metatable,
+; a Lua table: word 0 its entries (keys other than 1..n; see lang.qc), word 1 its metatable,
 ; word 2 the array part (a block holding the values of keys 1..n), word 3 n. A table is created at run
 ; time: reset keeps its allocation and stores residual.
 (define (table0)
-  (let ((t (%alloc 5))) (%store t 0 (quote ())) (%store t 1 (quote ())) (%store t 2 (quote ())) (%store t 3 0) (%store t 4 (quote ())) t))
+  (let ((t (%alloc 4))) (%store t 0 (quote ())) (%store t 1 (quote ())) (%store t 2 (quote ())) t))
 (define (mktable) (reset (table0)))
 (define (fill-items t vs i)
   (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
@@ -47,25 +47,23 @@
             (begin (ta-copy b nb 0 n) (%store t 2 nb) nb))))))
 (define (ta-copy from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (ta-copy from to (%add i 1) n)) 0))
 (define (ta-take t)
-  (let ((e (find t (%add (%load t 3) 1))))
-    (if (%null? e) 0
-        (let ((v (%load e 1)))
-          (if (%null? v) 0 (begin (%store e 1 (quote ())) (ta-push t v)))))))
+  (let ((w (vslot t (%add (%load t 3) 1))))
+    (if (%lt w 0) 0
+        (let ((v (%load (%load t 0) w)))
+          (if (%null? v) 0 (begin (%store (%load t 0) w (quote ())) (ta-push t v)))))))
 ; a table's own entry first, then its metatable's __index (a table is indexed again, a fn called)
 (define (index t k)
   (if (%eq? (%kind t) (quote ptr))
-      (let ((ix (%load t 4)))
-        (let ((v (if (if (%eq? (%kind k) (quote int)) (if (%lt 0 k) (%le k (%load t 3)) #f) #f)
-                     (%load (%load t 2) (%sub k 1))
-                     (ent-val (if (%eq? (%kind ix) (quote ptr)) (%load ix (%add 1 (%and (%hash k) (%sub (%len ix) 2)))) (%load t 0)) k))))
-          (if (%null? v) (index-meta t k) v)))
+      (let ((v (if (if (%eq? (%kind k) (quote int)) (if (%lt 0 k) (%le k (%load t 3)) #f) #f)
+                   (%load (%load t 2) (%sub k 1))
+                   (get-own t k))))
+        (if (%null? v) (index-meta t k) v))
       (cond ((str? t) (get-own STRLIB k))
             (else (lua-error (quote index-of-non-table))))))
 (define (index-meta t k)
   (let ((mt (%load t 1)))
     (if (%null? mt) (quote ())
-        (let* ((ix (%load mt 4))
-               (h (ent-val (if (%eq? (%kind ix) (quote ptr)) (%load ix (%add 1 (%and (%hash (quote __index)) (%sub (%len ix) 2)))) (%load mt 0)) (quote __index))))
+        (let ((h (get-own mt (quote __index))))
           (cond ((%null? h) (quote ()))
                 ((%eq? (%kind h) (quote ptr)) (index h k))
                 (else (first (call h (quote ()) (%cons t (list1 k))))))))))
