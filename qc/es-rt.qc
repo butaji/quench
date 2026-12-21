@@ -2245,6 +2245,7 @@
 (define ES-LEX-TDZ (table))
 
 (define (es-global-lex-declare name is-const)
+  (rawset ES-R "has-lex" #t)
   (rawset (rawget ES-R "lex") name ES-LEX-TDZ)
   (if is-const (rawset (rawget ES-R "lex-const") name #t)))
 

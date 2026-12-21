@@ -167,6 +167,9 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
         let ast = vm.block_value(tree);
         let ast = r.push(vm, ast);
         let program = project::generate(vm, r, compiler, ast, project::JS_INTERP.name)?;
+        if std::env::var_os("QX_DUMP_RESIDUAL").is_some() {
+            eprintln!("{}", crate::qc::mix::text(vm, program));
+        }
         let proto = boot::residual(vm, program, name)?;
         let main = vm.load(Box::new(proto));
         set_fast_frames(vm, Some(fast));
