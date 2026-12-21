@@ -44,9 +44,7 @@
           (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0)
           0)
       (%eq? a b)))
-(define (map f xs)
-  (if (%null? xs) (quote ())
-      (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs))))))
+(define (map f xs) (if (%null? xs) (quote ()) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs))))))
 (define (pos x xs i) (if (%null? xs) (%neg 1) (if (%eq? (%car xs) x) i (pos x (%cdr xs) (%add i 1)))))
 
 ; abstract values
@@ -84,9 +82,7 @@
 
 ; fresh residual names: base%n, n spelled with the digit symbols d0..d9.
 (define digits (quote (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9)))
-(define (num->sym n)
-  (if (%lt n 10) (nth digits n)
-      (%symcat (num->sym (%div n 10)) (nth digits (%rem n 10)))))
+(define (num->sym n) (if (%lt n 10) (nth digits n) (%symcat (num->sym (%div n 10)) (nth digits (%rem n 10)))))
 (define (fresh base)
   (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (num->sym nctr)))))
 
@@ -119,40 +115,27 @@
           (if (%lt (%load (ent-b e) 1) s) (add1 (ent-b e) acc) acc)))))
 (define (materialize-all bs) (if (%null? bs) 0 (begin (materialize (%car bs)) (materialize-all (%cdr bs)))))
 ; runs f; if it stored to an older virtual block, rolls back, materializes that block before the
-; scope, and runs f again. If it let a block it created escape, that block's site becomes dynamic
-; (never virtual again, so no memo key carries it) and f runs again.
+; scope, and runs f again.
 (define (settle f)
-  (let ((m undo) (b0 buf) (s (%add bstamp 1)) (t0 memo-table) (d0 memo-defs) (e0 escaped))
+  (let ((m undo) (b0 buf) (s (%add bstamp 1)) (t0 memo-table) (d0 memo-defs))
     (let ((r (f)))
-      (let ((dirty (dirty-from undo m s (quote ())))
-            (sites (own-escapes escaped e0 s (quote ()))))
-        (if (if (%null? dirty) (%null? sites) 0) r
-            (begin (undo-to m) (set! buf b0) (set! memo-table t0) (set! memo-defs d0) (set! escaped e0)
-                   (set! dyn-allocs (app sites dyn-allocs)) (materialize-all dirty) (settle f)))))))
-; the sites of the blocks escaped since e0 that the scope created (stamp s or later)
-(define (own-escapes xs e0 s acc)
-  (if (%eq? xs e0) acc
-      (own-escapes (%cdr xs) e0 s (if (%lt (%load (%car xs) 1) s) acc (%cons (%load (%car xs) 2) acc)))))
+      (let ((dirty (dirty-from undo m s (quote ()))))
+        (if (%null? dirty) r
+            (begin (undo-to m) (set! buf b0) (set! memo-table t0) (set! memo-defs d0)
+                   (materialize-all dirty) (settle f)))))))
 ; a virtual block becomes a residual %alloc, its slots stored in order; afterwards its name stands for it
 (define (materialize b)
   (if (virt? b)
       (let ((x (fresh (quote blk))))
         (begin (put! b 0 x)
-               (set! escaped (%cons b escaped))
                (set! buf (%cons (list x (list (quote %alloc) (blk-n b))) buf))
                (store-all b x 0 (blk-n b))
                x))
       (%load b 0)))
-(define (store-all b x i n)
-  (if (%lt i n)
-      (let ((t (lift (sget b i))))
-        (begin (emit (list (quote %store) x i t)) (store-all b x (%add i 1) n)))
-      0))
+(define (store-all b x i n) (if (%lt i n) (let ((t (lift (sget b i)))) (begin (emit (list (quote %store) x i t)) (store-all b x (%add i 1) n))) 0))
 
 ; residual emission and scopes
-(define (emit e)
-  (let ((n (fresh (quote v))))
-    (begin (set! buf (%cons (list n e) buf)) (abs-r n))))
+(define (emit e) (let ((n (fresh (quote v)))) (begin (set! buf (%cons (list n e) buf)) (abs-r n))))
 (define (scope-term f)
   (let ((saved buf))
     (begin
@@ -231,9 +214,7 @@
 (define (rl-slots b i acc) (if (%lt i (blk-n b)) (rl-slots b (%add i 1) (rl (sget b i) acc)) acc))
 (define (rl-env env acc) (if (%null? env) acc (rl-env (%cdr env) (rl (%cdr (%car env)) acc))))
 (define (rl-list xs acc) (if (%null? xs) acc (rl-list (%cdr xs) (rl (%car xs) acc))))
-(define (names-only xs)
-  (if (%null? xs) (quote ())
-      (if (sym? (%car xs)) (%cons (%car xs) (names-only (%cdr xs))) (names-only (%cdr xs)))))
+(define (names-only xs) (if (%null? xs) (quote ()) (if (sym? (%car xs)) (%cons (%car xs) (names-only (%cdr xs))) (names-only (%cdr xs)))))
 (define (mark-blocks xs)
   (if (%null? xs) 0
       (begin (if (if (%eq? (%kind (%car xs)) (quote ptr)) (virt? (%car xs)) 0) (materialize (%car xs)) 0)
@@ -273,12 +254,9 @@
   (begin (set! seen (quote ()))
          (list name (map (fn (a) (skel a hs)) args) id (skel-env (nth group 1) hs) (map (fn (e) (skel-env e hs)) (nth group 2)))))
 
-; memoized residual functions: a memo entry is (hash key g). Under dynamic control only (dyn-ctl > 0,
-; set in the branches of a residual if) a new key is generalized: mode 1 when an earlier key of its
-; function differs only in static atomic leaves (ints, symbols), which become residual; mode 2 when the
-; key's argument skeleton is larger than any earlier one, once the function has GEN-AFTER variants,
-; so its arguments all become residual. The call is then specialized again, so one variant per shape.
-; the memo table: (hash key g) entries, a lookup compares hashes and deep-compares only equal ones
+; memoized residual functions: a memo entry is (hash key g). Under dynamic control (dyn-ctl > 0) a new key is
+; generalized: mode 1 if an earlier key of its function differs only in static atomic leaves (they become
+; residual), mode 2 if its argument skeleton outgrows every earlier one once the function has GEN-AFTER variants.
 (define (hkey x h)
   (cond ((%eq? (%kind x) (quote list)) (hkey (%cdr x) (hkey (%car x) (%add h 7))))
         ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h 31) (%rem x 1000003)) 1000000007))
@@ -291,27 +269,21 @@
       (if (if (%eq h (%car (%car table))) (equal? (nth (%car table) 1) key) 0) (%car table) (memo-get h key (%cdr table)))))
 ; growth: (name . argument size) per variant made, never rolled back
 (define (variants name xs) (if (%null? xs) 0 (%add (if (%eq? (%car (%car xs)) name) 1 0) (variants name (%cdr xs)))))
-(define (largest name xs)
-  (if (%null? xs) 0
-      (if (%eq? (%car (%car xs)) name) (bigger (%cdr (%car xs)) (largest name (%cdr xs))) (largest name (%cdr xs)))))
-(define (bigger a b) (if (%lt a b) b a))
+(define (largest name xs) (if (%null? xs) 0 (let ((r (largest name (%cdr xs)))) (if (if (%eq? (%car (%car xs)) name) (%lt r (%cdr (%car xs))) 0) (%cdr (%car xs)) r))))
 (define (ksize x) (if (pair? x) (%add 1 (%add (ksize (%car x)) (ksize (%cdr x)))) 1))
 ; a key with each static atomic leaf (S int) or (S sym) read as one hole
 (define (gkey x)
-  (cond ((%eq? (%kind x) (quote list))
-         (if (if (%eq? (%car x) (quote S)) (mem? (%kind (%car (%cdr x))) (quote (int sym))) 0)
-             (quote (S *))
-             (%cons (gkey (%car x)) (gkey (%cdr x)))))
-        (else x)))
+  (if (%eq? (%kind x) (quote list))
+      (if (if (%eq? (%car x) (quote S)) (mem? (%kind (%car (%cdr x))) (quote (int sym))) 0) (quote (S *)) (%cons (gkey (%car x)) (gkey (%cdr x))))
+      x))
 (define (same-gkey? name gk table)
   (if (%null? table) 0
-      (let ((k (nth (%car table) 1)))
-        (if (if (%eq? (%car k) name) (equal? (gkey k) gk) 0) 1 (same-gkey? name gk (%cdr table))))))
+      (let ((k (nth (%car table) 1))) (if (if (%eq? (%car k) name) (equal? (gkey k) gk) 0) 1 (same-gkey? name gk (%cdr table))))))
 ; the generalization mode of a call under dynamic control: 0 none, 1 atomic leaves, 2 every argument
 (define (gen-mode name key)
   (if (%lt 0 dyn-ctl)
       (if (same-gkey? name (gkey key) memo-table) 1
-          (if (%le GEN-AFTER (variants name growth)) (if (%lt (largest name growth) (ksize (nth key 1))) 2 0) 0))
+          (if (if (%le GEN-AFTER (variants name growth)) (%lt (largest name growth) (ksize (nth key 1))) 0) 2 0))
       0))
 (define (gen-leaves a)
   (cond ((static? a) (if (mem? (%kind (val a)) (quote (int sym))) (emit (lift-const (val a))) a))
@@ -319,8 +291,7 @@
         ((is a (quote F)) (list (quote F) (nth a 1) (nth a 2) (map (fn (e) (%cons (%car e) (gen-leaves (%cdr e)))) (nth a 3)) (nth a 4)))
         (else a)))
 ; the residual branches of an if on a dynamic condition are dynamic control
-(define (under-dyn f)
-  (begin (set! dyn-ctl (%add dyn-ctl 1)) (let ((r (f))) (begin (set! dyn-ctl (%sub dyn-ctl 1)) r))))
+(define (under-dyn f) (begin (set! dyn-ctl (%add dyn-ctl 1)) (let ((r (f))) (begin (set! dyn-ctl (%sub dyn-ctl 1)) r))))
 (define (gen-arg a)
   (cond ((is a (quote R)) a)
         ((is a (quote F)) (abs-fn (lift a)))
@@ -335,23 +306,18 @@
         (let ((hit (memo-get (hkey key 0) key memo-table)))
           (if (pair? hit) (emit-call (nth hit 2) hs)
               (let ((mode (if gen? 0 (gen-mode name key))))
-                (if (%eq mode 1) (memo-call name group params body id (map gen-leaves args) 1)
-                    (if (%eq mode 2) (memo-call name group params body id (map gen-arg args) 1)
-                        (let ((g (fresh (quote f))))
-                          (begin
-                            (set! growth (%cons (%cons name (ksize (nth key 1))) growth))
-                            (set! memo-table (%cons (list (hkey key 0) key g) memo-table))
-                            (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
-                              (begin
-                                (set! memo-defs (%cons (list g hs term) memo-defs))
-                                (emit-call g hs)))))))))))))))
+                (if (%lt 0 mode) (memo-call name group params body id (map (fn (a) (if (%eq mode 1) (gen-leaves a) (gen-arg a))) args) 1)
+                    (make-variant name group params body id args key hs))))))))))
+(define (make-variant name group params body id args key hs)
+  (let ((g (fresh (quote f))))
+    (begin (set! growth (%cons (%cons name (ksize (nth key 1))) growth))
+           (set! memo-table (%cons (list (hkey key 0) key g) memo-table))
+           (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
+             (begin (set! memo-defs (%cons (list g hs term) memo-defs)) (emit-call g hs))))))
 
 ; a recursive call whose arguments have no residual value outside blocks unfolds, until
 ; UNFOLD-BUDGET unfoldings have run in this mix; after that it is residualized
-(define (spine-ok-1? a)
-  (cond ((is a (quote R)) 0)
-        ((is a (quote P)) (if (spine-ok-1? (val a)) (spine-ok-1? (nth a 2)) 0))
-        (else 1)))
+(define (spine-ok-1? a) (cond ((is a (quote R)) 0) ((is a (quote P)) (if (spine-ok-1? (val a)) (spine-ok-1? (nth a 2)) 0)) (else 1)))
 (define (spine-ok? xs) (if (%null? xs) 1 (if (spine-ok-1? (%car xs)) (spine-ok? (%cdr xs)) 0)))
 (define (unfold-G params body group args)
   (sp body (app (bind params args) (app (gents group) (nth group 1)))))
@@ -470,14 +436,10 @@
         ((%eq? h (quote %symcat)) (all-kind? vs (quote sym)))
         ((%eq? h (quote %symbyte)) (if (all-kind? (list (arg vs 0)) (quote sym)) (%eq? (%kind (arg vs 1)) (quote int)) 0))
         (else 1)))
-; the allocation sites that escaped (settle): dynamic from birth, residual %alloc, never virtual, so no
-; memo key carries their contents; the blocks materialized so far, newest first
-(define dyn-allocs (quote ()))
-(define escaped (quote ()))
 (define (sp-op h args)
   (let ((ent (op-entry h)))
     (cond ((%eq? h (quote %alloc))
-           (if (if (static? (arg args 0)) (if (mem? (val (arg args 1)) dyn-allocs) 0 1) 0)
+           (if (static? (arg args 0))
                (new-block (val (arg args 0)) (val (arg args 1)))
                (sp-op-dyn h (list (arg args 0)))))
           ((%eq (nth ent 1) 1)
@@ -487,10 +449,7 @@
                      (sp-op-dyn h args)))
                (sp-op-dyn h args)))
           (else (sp-op-dyn h args)))))
-(define (sp-op-dyn h args)
-  (let ((p (partial h args)))
-    (if (%eq? (%kind p) (quote list)) p
-        (emit (%cons h (map lift args))))))
+(define (sp-op-dyn h args) (let ((p (partial h args))) (if (%eq? (%kind p) (quote list)) p (emit (%cons h (map lift args))))))
 
 (define (sp e env)
   (if (pair? e) (sp-list e env)
@@ -499,9 +458,7 @@
               (if (%eq? e (quote #f)) (abs-s e)
                   (let ((hit (assoc-name e env))) (if (%eq? (%kind hit) (quote list)) (%cdr hit) (abs-r e)))))
           (abs-s e))))
-(define (sp-all xs env)
-  (if (%null? xs) (quote ())
-      (let ((a (sp (%car xs) env)) (rest (sp-all (%cdr xs) env))) (%cons a rest))))
+(define (sp-all xs env) (if (%null? xs) (quote ()) (let ((a (sp (%car xs) env)) (rest (sp-all (%cdr xs) env))) (%cons a rest))))
 (define (sp-list e env)
   (let ((h (%car e)))
     (cond ((%eq? h (quote quote)) (abs-s (nth e 1)))
@@ -517,9 +474,7 @@
     (let ((cap (restrict env (nth e 4))))
       (if (%null? (names-only (rl-env cap (quote ())))) (list (quote F) params body cap (nth e 3))
           (abs-fn (val (lift-fn params body cap)))))))
-(define (sp-shift e env)
-  (let ((k (fresh (nth e 1))))
-    (emit (list (quote shift) k (sp-term (nth e 2) (%cons (%cons (nth e 1) (abs-r k)) env))))))
+(define (sp-shift e env) (let ((k (fresh (nth e 1)))) (emit (list (quote shift) k (sp-term (nth e 2) (%cons (%cons (nth e 1) (abs-r k)) env))))))
 (define (sp-if e env)
   (let ((c (sp (nth e 1) env)))
     (cond ((is c (quote R))
@@ -652,8 +607,6 @@
 (define (mix term division)
   (reset (begin
     (set! fn-count 0)
-    (set! dyn-allocs (quote ()))
-    (set! escaped (quote ()))
     (set! buf (quote ()))
     (set! nctr 0)
     (set! bstamp 0)
