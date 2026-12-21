@@ -24,15 +24,37 @@
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (bool c) (if c #t #f))
 
-; ---- objects and tables: word 0 is the entries, a list of 2-word blocks [key value] ----
+; ---- objects and tables: word 0 is the entries, a list of 2-word blocks [key value]. Past 8 entries a Lua
+; table moves them to word 4, a hash index [count, bucket 1 .. bucket B] (B a power of 2, each bucket a list).
+; Sizes are literals (a top-level number define reads as nil here). A JS object's word 4 is an int: no index.
 (define (entry es k)
   (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
-(define (get-own o k) (let ((e (entry (%load o 0) k))) (if (%null? e) (quote ()) (%load e 1))))
+(define (index? o) (%eq? (%kind (%load o 4)) (quote ptr)))
+(define (more? xs n) (if (%null? xs) #f (if (%lt n 1) #t (more? (%cdr xs) (%sub n 1)))))
+(define (bucket-of ix k) (%add 1 (%and (%hash k) (%sub (%len ix) 2))))
+(define (find o k)
+  (if (index? o) (let ((ix (%load o 4))) (entry (%load ix (bucket-of ix k)) k)) (entry (%load o 0) k)))
+(define (get-own o k) (let ((e (find o k))) (if (%null? e) (quote ()) (%load e 1))))
 (define (set-own o k v)
-  (let ((e (entry (%load o 0) k)))
-    (if (%null? e)
-        (let ((n (%alloc 2))) (%store n 0 k) (%store n 1 v) (%store o 0 (%cons n (%load o 0))))
-        (%store e 1 v))))
+  (let ((e (find o k)))
+    (if (%null? e) (add-own o k v) (%store e 1 v))))
+(define (add-own o k v)
+  (let ((n (%alloc 2)))
+    (%store n 0 k) (%store n 1 v)
+    (cond ((index? o) (index-add o n))
+          ((if (%null? (%load o 4)) (more? (%load o 0) 8) #f)
+           (begin (%store o 4 (index-put (relink (%load o 0) (new-index 16)) n)) (%store o 0 (quote ()))))
+          (else (%store o 0 (%cons n (%load o 0)))))))
+(define (new-index b) (fill-nil (%alloc (%add b 1)) 1))
+(define (fill-nil ix i) (if (%lt i (%len ix)) (begin (%store ix i (quote ())) (fill-nil ix (%add i 1))) ix))
+(define (index-put ix n)
+  (let ((b (bucket-of ix (%load n 0)))) (%store ix 0 (%add 1 (%load ix 0))) (%store ix b (%cons n (%load ix b))) ix))
+(define (relink es ix) (if (%null? es) ix (relink (%cdr es) (index-put ix (%car es)))))
+(define (relink-buckets old ix i) (if (%lt i (%len old)) (relink-buckets old (relink (%load old i) ix) (%add i 1)) ix))
+; n joins o's index; a full index first doubles its buckets
+(define (index-add o n)
+  (let ((ix (%load o 4)))
+    (%store o 4 (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
 
 ; ---- values ----
 (define (int? v) (%eq? (%kind v) (quote int)))

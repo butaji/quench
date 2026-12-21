@@ -43,6 +43,7 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%store", 3, |a| { let (cells, i) = slot(a[0], a[1])?; cells.borrow_mut()[i] = a[2].clone(); Ok(a[2].clone()) }, Shape::Store),
     ("%len", 1, |a| Ok(Value::Int(block(a[0])?.borrow().len() as i64)), Shape::Plain),
     ("%eq?", 2, |a| Ok(Value::Int(i64::from(same(a[0], a[1])))), Shape::Plain),
+    ("%hash", 1, |a| Ok(Value::Int(hash(a[0]))), Shape::Plain),
     ("%kind", 1, |a| Ok(Value::Sym(kind(a[0]))), Shape::Plain),
     ("%symcat", 2, |a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(a[0])?, sym(a[1])?)))), Shape::Plain),
     ("%symbytes", 1, |a| Ok(Value::Sym(super::intern(&bytes_text(a[0])?))), Shape::Plain),
@@ -112,6 +113,22 @@ fn kind(v: &Value) -> Name {
         Value::Pair(_) => 6,
     };
     KINDS.with(|k| k[i].clone())
+}
+
+/// A hash that agrees with `same`: an int is itself, a symbol hashes its bytes (the same in every run),
+/// a heap value its address (stable while it lives), a float or nil 0.
+fn hash(v: &Value) -> i64 {
+    match v {
+        Value::Int(i) => *i,
+        Value::Sym(s) => s.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) as i64,
+        Value::Block(b) => Rc::as_ptr(b) as *const () as usize as i64,
+        Value::Pair(p) => Rc::as_ptr(p) as *const () as usize as i64,
+        Value::Closure(c) => Rc::as_ptr(c) as *const () as usize as i64,
+        Value::Cont(c) => Rc::as_ptr(c) as *const () as usize as i64,
+        Value::Clo(c) => Rc::as_ptr(c) as *const () as usize as i64,
+        Value::Kont(c) => Rc::as_ptr(c) as *const () as usize as i64,
+        Value::Float(_) | Value::Nil => 0,
+    }
 }
 
 /// Identity for heap values and pairs; value equality for numbers and symbols.
