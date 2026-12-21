@@ -220,9 +220,18 @@ impl Vm {
     /// drop glue (an out-of-line call per instruction) is skipped.
     #[inline]
     fn set(&mut self, r: u16, v: Value) {
-        let old = std::mem::replace(&mut self.regs[self.base + r as usize], v);
-        if matches!(old, Value::Int(_) | Value::Float(_) | Value::Nil) {
-            std::mem::forget(old);
+        std::mem::replace(&mut self.regs[self.base + r as usize], v).release();
+    }
+}
+
+impl Value {
+    /// Drops the value; a number or nil has no drop glue, so the out-of-line drop call is skipped.
+    #[inline(always)]
+    fn release(self) {
+        if matches!(self, Value::Int(_) | Value::Float(_) | Value::Nil) {
+            std::mem::forget(self);
+        } else {
+            drop(self);
         }
     }
 }
