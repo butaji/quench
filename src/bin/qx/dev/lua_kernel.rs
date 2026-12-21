@@ -19,6 +19,11 @@ pub fn expand(text: &str) -> Result<String, String> {
     Ok(show(&ql::kernel::run_source(expansion.as_bytes())?))
 }
 
+/// The program text of a language file: the shared core `lang.qc`, then the language's own file.
+pub fn spec(path: &str) -> String {
+    format!("{}\n{}", compiled("qc/kernel/lang.qc"), compiled(path))
+}
+
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the arguments `args` as its `arg`
 /// table: `lua.qc`'s definitions and the call, expanded by `surface.qc`. An argument is read as a KQ
 /// datum, so a number is an int and anything else a symbol.
@@ -28,7 +33,7 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
 pub fn kq_term_with(tree: &str, argv: &str) -> Result<String, String> {
-    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", compiled("qc/kernel/lua.qc")))
+    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", spec("qc/kernel/lua.qc")))
 }
 
 /// Runs `f`, returning its result and the time it took.
