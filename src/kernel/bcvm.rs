@@ -84,10 +84,7 @@ impl Vm {
                 let f = self.load(f);
                 let at = self.push_args(args);
                 // The arguments move down over the frame they replace.
-                for i in 0..args.len() {
-                    self.regs.swap(self.base + i, at + i);
-                }
-                self.regs.truncate(self.base + args.len());
+                self.regs.drain(self.base..at);
                 if let (Value::Kont(_), Some(e)) = (&f, self.frames.last_mut()) {
                     e.delim = true;
                 }
@@ -185,7 +182,7 @@ impl Vm {
     }
 
     /// The int an operand holds, read without copying it.
-    #[inline]
+    #[inline(always)]
     fn int_of(&self, a: &Arg) -> Option<i64> {
         match a {
             Arg::Reg(r) => int(&self.regs[self.base + *r as usize]),
@@ -194,7 +191,7 @@ impl Vm {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn truthy(&self, a: &Arg) -> bool {
         match a {
             Arg::Reg(r) => self.regs[self.base + *r as usize].truthy(),
@@ -202,7 +199,7 @@ impl Vm {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn load(&self, a: &Arg) -> Value {
         match a {
             Arg::Reg(r) => self.regs[self.base + *r as usize].clone(),
