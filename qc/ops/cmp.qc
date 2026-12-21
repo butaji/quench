@@ -47,3 +47,6 @@
 (defop (Jmp) (prim goto (j d)))
 
 (defop (Not) (prim not (r a) (r b)))
+
+; R[a] = the kind name of R[b], as its interned string value.
+(defop (Kind) (prim kind-of (r a) vm (r b)))

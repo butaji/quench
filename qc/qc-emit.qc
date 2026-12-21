@@ -1291,6 +1291,7 @@
 (put! QE-UNARY "~" (op-code "BNot"))
 (put! QE-UNARY "not" (op-code "Not"))
 (put! QE-UNARY "len" (op-code "Len"))
+(put! QE-UNARY "kind" (op-code "Kind"))
 
 (put! QE-WITH-CONSTANT "+" (op-code "AddK"))
 (put! QE-WITH-CONSTANT "-" (op-code "SubK"))

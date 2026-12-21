@@ -240,6 +240,7 @@
 (defprim arith-int opt (prim::arith_int arith value value opt-value) 9
   (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
 (defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
+(defprim kind-of val (crate::vm::prim::kind_of vm value value) 4)
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
     (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))
