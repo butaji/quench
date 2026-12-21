@@ -68,6 +68,13 @@ impl Vm {
                 };
                 self.set(*dst, v)
             }
+            Insn::Flt2 { op, f, dst, a, b } => {
+                let v = match (self.flt_of(a), self.flt_of(b)) {
+                    (Some(x), Some(y)) => f(x, y),
+                    _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                };
+                self.set(*dst, v)
+            }
             Insn::Make { dst, code, caps } => {
                 let env = RefCell::new(caps.iter().map(|a| self.load(a)).collect());
                 self.set(*dst, Value::Clo(Rc::new(Clo { code: code.clone(), env })))
@@ -197,6 +204,15 @@ impl Vm {
             Arg::Reg(r) => int(&self.regs[self.base + *r as usize]),
             Arg::Const(k) => int(&self.cur.code.consts[*k as usize]),
             Arg::Env(i) => int(&self.cur.env.borrow()[*i as usize]),
+        }
+    }
+
+    #[inline(always)]
+    fn flt_of(&self, a: &Arg) -> Option<f64> {
+        match a {
+            Arg::Reg(r) => match &self.regs[self.base + *r as usize] { Value::Float(f) => Some(*f), _ => None },
+            Arg::Const(k) => match &self.cur.code.consts[*k as usize] { Value::Float(f) => Some(*f), _ => None },
+            Arg::Env(i) => match &self.cur.env.borrow()[*i as usize] { Value::Float(f) => Some(*f), _ => None },
         }
     }
 

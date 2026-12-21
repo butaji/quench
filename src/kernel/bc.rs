@@ -24,6 +24,8 @@ pub enum Insn {
     Int2 { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, b: Arg },
     /// An int row whose second operand is an int constant `imm`.
     IntImm { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, imm: i64 },
+    /// A two-operand float row (`ops::float_fast`), with its inlined function `f`.
+    Flt2 { op: u16, f: fn(f64, f64) -> Value, dst: u16, a: Arg, b: Arg },
     Make { dst: u16, code: Rc<Code>, caps: Box<[Arg]> },
     Patch { clo: u16, slot: u16, src: u16 },
     Fail(Name),
@@ -123,14 +125,17 @@ impl Fun {
             }
             Term::Op(i, xs) => {
                 let args = self.args(xs);
-                let imm = |b: &Arg| match b {
-                    Arg::Const(k) => match self.consts[*k as usize] { Value::Int(i) => Some(i), _ => None },
+                let name = ops::OPS[*i].0;
+                let op = *i as u16;
+                let imm = match &args[..] {
+                    [_, Arg::Const(k)] => match self.consts[*k as usize] { Value::Int(n) => Some(n), _ => None },
                     _ => None,
                 };
-                match (ops::int_fast(ops::OPS[*i].0), &args[..]) {
-                    (Some(f), [a, b]) if imm(b).is_some() => Insn::IntImm { op: *i as u16, f, dst, a: a.clone(), imm: imm(b).unwrap_or_default() },
-                    (Some(f), [a, b]) => Insn::Int2 { op: *i as u16, f, dst, a: a.clone(), b: b.clone() },
-                    _ => Insn::Prim { op: *i as u16, dst, args },
+                match (ops::int_fast(name), ops::float_fast(name), &args[..], imm) {
+                    (Some(f), _, [a, _], Some(imm)) => Insn::IntImm { op, f, dst, a: a.clone(), imm },
+                    (Some(f), _, [a, b], None) => Insn::Int2 { op, f, dst, a: a.clone(), b: b.clone() },
+                    (_, Some(f), [a, b], _) => Insn::Flt2 { op, f, dst, a: a.clone(), b: b.clone() },
+                    _ => Insn::Prim { op, dst, args },
                 }
             }
             Term::Reset(body) => Insn::Reset { dst, f: self.closure(&[], body) },
