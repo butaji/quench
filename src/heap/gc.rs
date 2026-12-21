@@ -119,9 +119,14 @@ impl Marker {
             self.funs.push(f);
         }
     }
-    /// Traces until nothing gray is left, then resolves ephemeron (`weak_keys`) tables to fixpoint.
+    /// Traces until nothing gray is left, resolving ephemeron (`weak_keys`) tables.
+    /// Each weak entry is visited once: an entry whose key is not marked yet waits in
+    /// `pending` by key address; when that key is later marked and drained, its values
+    /// are marked. This is linear in live weak entries even for long key/value chains.
     #[inline]
     pub fn drain(&mut self) {
+        let mut pending: crate::hash::FastMap<u64, Vec<Value>> = Default::default();
+        let mut weak_i = 0usize;
         loop {
             while !self.funs.is_empty() || !self.gray.is_empty() {
                 if let Some(f) = self.funs.pop() {
@@ -130,6 +135,11 @@ impl Marker {
                     self.values(&f.consts);
                     f.protos.iter().for_each(|&p| self.fun(p));
                 } else if let Some(v) = self.gray.pop() {
+                    if let Some(vals) = pending.remove(&v.payload()) {
+                        for val in vals {
+                            self.value(val);
+                        }
+                    }
                     // SAFETY: gray objects are live.
                     unsafe {
                         if v.is(TAG_TABLE) {
@@ -142,23 +152,26 @@ impl Marker {
                     }
                 }
             }
-            let mut progress = false;
-            for i in 0..self.weak.len() {
+            if weak_i < self.weak.len() {
                 // SAFETY: weak tables in `self.weak` are marked and live.
-                let t = unsafe { &*self.weak[i] };
+                let t = unsafe { &*self.weak[weak_i] };
+                weak_i += 1;
                 for &(k, v) in t.hash().ents() {
-                    // SAFETY: all objects in live table entries have valid mark bits.
-                    if !k.is_nil() && !v.is_nil() && unsafe { is_marked(k) && !is_marked(v) } {
+                    if k.is_nil() || v.is_nil() {
+                        continue;
+                    }
+                    // SAFETY: entries of a live weak table hold live-or-unmarked objects.
+                    if unsafe { is_marked(k) } {
                         self.value(v);
-                        progress = true;
+                    } else {
+                        pending.entry(k.payload()).or_default().push(v);
                     }
                 }
+                continue;
             }
-            if !progress {
-                self.weak.clear();
-                break;
-            }
+            break;
         }
+        self.weak.clear();
     }
     fn table(&mut self, t: &Table) {
         if !t.meta().is_null() {
@@ -206,16 +219,18 @@ impl Heap {
         // SAFETY: the marks are as `Marker` left them; the prototypes are live.
         let mut dead: Vec<(usize, usize)> = self.funs.iter().filter(|&&f| unsafe { !(*f).marked }).map(|&f| unsafe { (*f).code_range() }).collect();
         dead.sort_unstable();
-        // Ephemeron sweep: clear weak-table entries whose keys are unmarked before any object is freed.
+        // Ephemeron sweep: clear weak-table entries whose keys are unmarked before any object is freed,
+        // then compact the cleared slots out of the hash part.
         // SAFETY: marks are finalized and no object has been freed yet.
         unsafe {
             self.tables.iter().for_each(|t| {
-                if (*t).marked && (*t).weak_keys {
-                    (*t).retain_weak_entries(|k| is_marked(k));
+                if (*t).marked && (*t).weak_keys && (*t).retain_weak_entries(|k| is_marked(k)) {
+                    (*t).compact_hash(a);
                 }
             });
         }
         self.strs.sweep(a);
+        let finalizers = &mut self.finalizers;
         // SAFETY: the lists hold live objects; each freed object leaves its list.
         unsafe {
             self.tables.retain(|t| {
@@ -225,6 +240,7 @@ impl Heap {
                     }
                     return true;
                 }
+                finalizers.remove(&(t as usize));
                 (*t).die(&mut self.shapes);
                 Table::free(t, a);
                 false

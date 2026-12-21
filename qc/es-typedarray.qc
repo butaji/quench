@@ -155,6 +155,12 @@
 (define (es-ta-make-buf proto slot byte-len max-len)
   (let ((o (es-obj-new-proto proto)))
     (rawset o slot #t) (rawset o "[[ByteLength]]" byte-len) (rawset o "[[Detached]]" #f)
+    (when (= slot "[[SharedArrayBufferData]]")
+      (let ((sid (js-sab-new byte-len)))
+        (rawset o "[[SabId]]" sid)
+        (rawset o "[[Bytes]]" (table))
+        (rawset (rawget o "[[Bytes]]") "#sab" sid)
+        (js-sab-bind o sid)))
     (unless (es-nil? max-len) (rawset o "[[MaxByteLength]]" max-len)) o))
 
 (define (es-ta-get-max-byte-len opts)
@@ -171,8 +177,10 @@
     (rawset this slot #t) (rawset this "[[ByteLength]]" byte-len) (rawset this "[[Detached]]" #f)
     (rawset this "[[Bytes]]" (table))
     (when (= slot "[[SharedArrayBufferData]]")
-      (rawset this "[[SabId]]" (js-sab-new byte-len))
-      (rawset (rawget this "[[Bytes]]") "#sab" (rawget this "[[SabId]]")))
+      (let ((sid (js-sab-new byte-len)))
+        (rawset this "[[SabId]]" sid)
+        (rawset (rawget this "[[Bytes]]") "#sab" sid)
+        (js-sab-bind this sid)))
     (if (not (es-nil? max-len)) (rawset this "[[MaxByteLength]]" max-len)) this))
 
 (define (es-ta-is-oob? view)
@@ -1494,6 +1502,7 @@
     (rawset o "[[Detached]]" #f)
     (rawset o "[[SabId]]" id)
     (rawset o "[[Bytes]]" (table))
+    (js-sab-bind o id)
     o))
 
 (define (es-ta-poll-async)

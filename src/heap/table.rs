@@ -270,11 +270,21 @@ impl Table {
     }
 
     /// Clears hash-part entries whose key is dead according to `keep` (ephemeron sweep).
-    pub fn retain_weak_entries(&mut self, mut keep: impl FnMut(Value) -> bool) {
+    /// Returns whether any entry was cleared.
+    pub fn retain_weak_entries(&mut self, mut keep: impl FnMut(Value) -> bool) -> bool {
+        let mut removed = false;
         for ent in self.hash.ents_mut() {
             if !ent.0.is_nil() && !ent.1.is_nil() && !keep(ent.0) {
                 ent.1 = Value::NIL;
+                removed = true;
             }
+        }
+        removed
+    }
+    /// Rebuilds the hash part without cleared weak entries, shrinking its capacity.
+    pub fn compact_hash(&mut self, arena: &mut Arena) {
+        if !self.hash.is_empty() {
+            self.hash.rehash(arena);
         }
     }
 

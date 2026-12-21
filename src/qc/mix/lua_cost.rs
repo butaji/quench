@@ -106,7 +106,7 @@ fn generated_work(name: &str) -> u64 {
             let mark = vm.blocks.mark();
             let residual = project::generate(vm, roots, f, chunk, "lua").unwrap_or_else(|e| panic!("{e}"));
             _ = boot::residual(vm, residual, name).unwrap_or_else(|e| panic!("{e}"));
-            vm.blocks.truncate(mark);
+            vm.truncate_blocks(mark);
         })
     })
 }

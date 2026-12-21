@@ -92,6 +92,7 @@ pub struct Mark {
     items: usize,
     wide: usize,
     stack: usize,
+    syms: usize,
 }
 
 #[derive(Clone)]

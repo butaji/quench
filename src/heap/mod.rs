@@ -51,6 +51,8 @@ pub struct Heap {
     pub(crate) mark_weak: Vec<*const Table>,
     /// Hard memory ceiling in bytes (`0` = unlimited).
     pub(crate) heap_limit: usize,
+    /// Finalizers attached to tables, dropped when their table is swept.
+    pub(crate) finalizers: FastMap<usize, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 /// The heap size below which no collection runs.
@@ -81,6 +83,7 @@ impl Heap {
             mark_funs: Vec::new(),
             mark_weak: Vec::new(),
             heap_limit: 0,
+            finalizers: FastMap::default(),
         }
     }
     pub fn set_heap_limit(&mut self, bytes: usize) {

@@ -16,6 +16,28 @@ impl Vm {
         }
     }
 
+    /// Truncates the Block store and the VM's symbol cache back to `mark`. Every live
+    /// AST that remains must predate `mark`; strings that cached a dropped symbol id
+    /// are reset so they re-intern if converted again.
+    pub fn truncate_blocks(&mut self, mark: crate::block::Mark) {
+        let old = self.blocks.syms.len();
+        let syms = self.blocks.truncate_symbols(mark);
+        if self.block_strs.len() > syms {
+            self.block_strs.truncate(syms);
+        }
+        if syms < old {
+            // SAFETY: the interner holds live strings of this VM.
+            unsafe {
+                for p in self.heap.strs.iter() {
+                    let sym = (*p).sym;
+                    if sym != crate::heap::str::NO_SYM && sym as usize >= syms {
+                        (*p).sym = crate::heap::str::NO_SYM;
+                    }
+                }
+            }
+        }
+    }
+
     /// Runs `f` with the store out of the VM, so `f` reads the store while it uses the VM (a
     /// compiler reading source and making constants); the store's nodes stay the VM's.
     pub fn with_blocks<T>(&mut self, f: impl FnOnce(&mut Vm, &mut Blocks) -> T) -> T {

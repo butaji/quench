@@ -20,7 +20,7 @@ use ql::vm::{Args, Vm};
 
 struct AgentHub {
     sources: Arc<Vec<(String, &'static str)>>,
-    broadcasts: Mutex<Vec<(i64, usize)>>,
+    broadcasts: Mutex<Vec<(i64, usize, Option<Arc<ql::js::sab::SharedBuf>>)>>,
     bc_cv: Condvar,
     reports: Mutex<VecDeque<String>>,
     handles: Mutex<Vec<JoinHandle<()>>>,
@@ -124,7 +124,7 @@ fn agent_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         && let Some(hub) = cur_hub()
         && let Ok(mut bcs) = hub.broadcasts.lock()
     {
-        bcs.push((sab_id, byte_len));
+        bcs.push((sab_id, byte_len, ql::js::sab::clone_sab(vm, sab_id)));
         hub.bc_cv.notify_all();
     }
     Ok(vm.ret(a, &[Value::NIL]))
@@ -144,12 +144,15 @@ fn agent_receive_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         }
         if bcs.len() > idx {
             AGENT_BC_IDX.with(|c| *c.borrow_mut() = idx + 1);
-            Some(bcs[idx])
+            Some(bcs[idx].clone())
         } else {
             None
         }
     };
-    if let Some((sab_id, byte_len)) = entry {
+    if let Some((sab_id, byte_len, handle)) = entry {
+        if let Some(handle) = handle {
+            ql::js::sab::install_sab(vm, sab_id, handle);
+        }
         let mk_sab = vm.get_global("es-ta-wrap-sab");
         let sab = if mk_sab.is(TAG_FUNC) {
             let id_v = vm.int(sab_id);
@@ -1005,7 +1008,7 @@ fn run_one(
     clear_limits();
     let reset = vm.get_global("es-realm-reset");
     if reset.is(TAG_FUNC) && let Err(e) = vm.call(reset, &[]) {
-        vm.blocks.truncate(mark);
+        vm.truncate_blocks(mark);
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
@@ -1101,7 +1104,8 @@ fn run_one(
     ql::js::sab::set_can_block(true);
     hub.shutdown_and_join();
     AGENT_HUB.with(|c| *c.borrow_mut() = None);
-    vm.blocks.truncate(mark);
+    ql::js::sab::clear(vm);
+    vm.truncate_blocks(mark);
     vm.collect_soon();
 
     match (neg_phase, exec_res) {

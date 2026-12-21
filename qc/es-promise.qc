@@ -22,7 +22,7 @@
                       (rawset q h nil) (rawset ES-R "jobs-head" (+ h 1))
                       (job) (loop (+ guard 1)))))))))))
       (rawset ES-R "draining-jobs" #f)
-      (unless ok (fail err)))))
+      (unless ok (es-jobs-reset) (fail err)))))
 
 (define (es-prom? v) (and (es-tbl? v) (not (es-nil? (rawget v "[[PromiseState]]")))))
 (define (es-prom-box v) (record "v" v))

@@ -124,7 +124,7 @@ pub fn load(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Value, Value> {
 pub fn compile(vm: &mut Vm, src: &[u8], chunkname: &str) -> Result<Proto, Value> {
     let mark = vm.blocks.mark();
     let proto = translate(vm, src, chunkname);
-    vm.blocks.truncate(mark);
+    vm.truncate_blocks(mark);
     proto
 }
 

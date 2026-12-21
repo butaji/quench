@@ -112,7 +112,7 @@ fn awfy_instructions(name: &str) -> Result<usize, String> {
         let residual = roots.push(vm, residual);
         let mark = vm.blocks.mark();
         let p = boot::residual(vm, residual, name);
-        vm.blocks.truncate(mark);
+        vm.truncate_blocks(mark);
         p.map(|p| instructions(&p))
     })
 }

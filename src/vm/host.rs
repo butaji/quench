@@ -28,6 +28,9 @@ pub struct Host {
     /// The natively compiled programs' constants this VM owns, copies made by `Vm::duplicate`:
     /// each is released with the VM.
     pub(crate) copies: Vec<Box<dyn std::any::Any>>,
+    /// Host resources owned by this VM's JS runtime (SharedArrayBuffer stores,
+    /// async Atomics waiters). Released when the VM is dropped.
+    pub(crate) js_sab: Option<Box<crate::js::sab::Registry>>,
 }
 
 impl Default for Host {
@@ -49,6 +52,7 @@ impl Host {
             records: None,
             installed: None,
             copies: Vec::new(),
+            js_sab: None,
         }
     }
 }

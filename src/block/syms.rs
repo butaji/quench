@@ -97,6 +97,32 @@ impl Syms {
         s
     }
 
+    /// Drops every symbol at or after `len`, rebuilding the lookup table.
+    pub fn truncate(&mut self, len: usize) {
+        if len >= self.ends.len() {
+            return;
+        }
+        self.bytes.truncate(if len == 0 { 0 } else { self.ends[len - 1] as usize });
+        self.ends.truncate(len);
+        self.hashes.truncate(len);
+        let words = len.div_ceil(WORD);
+        self.text.truncate(words);
+        let rem = len % WORD;
+        if rem != 0 && let Some(last) = self.text.last_mut() {
+            *last &= (1u64 << rem) - 1;
+        }
+        let cap = len.saturating_mul(4).next_power_of_two().max(SLOTS_MIN);
+        self.slots = vec![EMPTY; cap];
+        let mask = cap - 1;
+        for (s, &h) in self.hashes.iter().enumerate() {
+            let mut i = h as usize & mask;
+            while self.slots[i] != EMPTY {
+                i = (i + 1) & mask;
+            }
+            self.slots[i] = s as u32;
+        }
+    }
+
     fn grow(&mut self) {
         let mut slots = vec![EMPTY; self.slots.len() << 1];
         let mask = slots.len() - 1;
@@ -108,5 +134,27 @@ impl Syms {
             slots[i] = s as u32;
         }
         self.slots = slots;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_reuses_symbol_ids_and_rebuilds_lookup() {
+        let mut s = Syms::default();
+        let a = s.intern(b"alpha");
+        let b = s.intern(b"beta");
+        let c = s.intern(b"gamma");
+        assert_eq!((a, b, c), (0, 1, 2));
+        let mark = 2;
+        s.truncate(mark);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s.bytes(a), b"alpha");
+        assert_eq!(s.bytes(b), b"beta");
+        assert_eq!(s.intern(b"gamma"), 2, "a new symbol reuses the truncated suffix");
+        assert_eq!(s.intern(b"alpha"), a, "remaining symbols keep their ids");
+        assert_eq!(s.bytes(2), b"gamma");
     }
 }

@@ -120,6 +120,11 @@ impl Vm {
                 n.copy_closed(&*u, &|v| rename(&map, v));
             }
         }
+        for (&old, data) in self.heap.finalizers.iter() {
+            if let Some(&new) = map.get(&old) {
+                heap.finalizers.insert(new, std::sync::Arc::clone(data));
+            }
+        }
         heap.allocs = self.heap.allocs;
         heap.threshold = self.heap.threshold;
         heap.heap_limit = self.heap.heap_limit;
@@ -155,6 +160,7 @@ impl Vm {
         vm.host.defs = self.host.defs.clone();
         vm.host.code_from = self.host.code_from;
         vm.host.installed = self.host.installed.clone();
+        vm.host.js_sab = self.host.js_sab.as_ref().map(|r| Box::new((**r).clone()));
         for (slot, &p) in self.host.programs.iter().enumerate() {
             if p.is_null() {
                 continue;

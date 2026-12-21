@@ -74,6 +74,13 @@ impl Vm {
         }
     }
 
+    /// Attaches host-owned data to a live table; it is dropped when the table is swept.
+    pub(crate) fn set_finalizer<T: std::any::Any + Send + Sync + 'static>(&mut self, obj: Value, data: T) {
+        if obj.is(TAG_TABLE) {
+            self.heap.finalizers.insert(obj.as_ptr::<Table>() as usize, std::sync::Arc::new(data));
+        }
+    }
+
     /// The main chunk of `proto`: a closure (any upvalues it declares start closed, nil).
     pub(crate) fn load(&mut self, proto: Box<Proto>) -> Value {
         // SAFETY: in-crate loaders build prototypes from this VM's own Values.
@@ -142,6 +149,11 @@ impl Vm {
     /// Collects at the next safe point: the data of a finished phase (a load) is dead.
     pub fn collect_soon(&mut self) {
         self.heap.collect_soon();
+    }
+    /// Collects immediately. Only at a safe point (a native call or dispatch loop),
+    /// where every live value is rooted on the stack or in a root scope.
+    pub fn collect_now(&mut self) {
+        self.collect();
     }
     #[inline]
     pub fn string(&mut self, s: &[u8]) -> Value {

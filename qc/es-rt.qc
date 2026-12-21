@@ -3386,7 +3386,7 @@
               ES-UNDEF)) 1)
         (es-def-method h "createRealm" (fn (this args) (es-create-realm h)) 0)
         (es-def-data-desc h "AbstractModuleSource" (rawget ES-R "AbstractModuleSource") #t #f #t)
-        (es-def-method h "gc" (fn (this args) ES-UNDEF) 0)
+        (es-def-method h "gc" (fn (this args) (js-gc) ES-UNDEF) 0)
         (let ((dda (es-fn-wrap-native (fn (t a) ES-NULL) "" 0)))
           (rawset dda ES-HTML-DDA #t)
           (rawset h "IsHTMLDDA" dda))
