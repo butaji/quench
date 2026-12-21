@@ -11,15 +11,16 @@
 (define ES-NEG-INF (/ -1.0 0.0))
 (define ES-NO-PROP (table))
 
-; Internal metadata keys. The hot ones are reserved "%js-" strings so generated code can
-; use literal-key inline caches; es-internal-key? hides them from enumeration. The rest are
+; Internal metadata keys. The hot ones are literal strings starting with byte 0xFF (not a
+; valid WTF-8 string byte, so guest JS can never spell one) so generated code can use
+; literal-key inline caches; es-internal-key? hides them from enumeration. The rest are
 ; unique tables that no JS property name can collide with.
-(define ES-TAG-KEY "%js-tag")
+(define ES-TAG-KEY "\xffjs-tag")
 (define ES-FN-CODE (table))
 (define ES-EVAL-KEY (table))
-(define ES-DESCS-KEY (table))
+(define ES-DESCS-KEY "\xffjs-descs")
 (define ES-ARG-LINK (table))
-(define ES-KEYS-KEY "%js-keys")
+(define ES-KEYS-KEY "\xffjs-keys")
 (define ES-KEYS-SEQ (table))
 (define ES-EXT-KEY (table))
 (define ES-ERR-KEY (table))
@@ -767,7 +768,8 @@
   (if (not (es-str? k))
       #f
       (let ((n (ES-STR-LEN k)) (b (ES-STR-BYTE k 1)))
-        (or (and (= b 91) (>= n 2) (= (ES-STR-BYTE k 2) 91))
+        (or (= b 255)
+            (and (= b 91) (>= n 2) (= (ES-STR-BYTE k 2) 91))
             (and (= b 37) (>= n 4) (= (ES-STR-SUB k 1 4) "%js-"))
             (and (= b 35) (= k "#isRawJSON"))))))
 (define (es-track-key o pk)
@@ -775,7 +777,7 @@
     (when (and (es-object-or-fn? o)
                (if (= kp "string")
                    (let ((b (ES-STR-BYTE pk 1)))
-                     (and (not (= b 35)) (not (= b 37)) (not (= b 91))
+                     (and (not (= b 35)) (not (= b 37)) (not (= b 91)) (not (= b 255))
                           (or (not (and b (>= b 48) (<= b 57)))
                               (es-nil? (es-arr-idx-key pk)))))
                    (and (= kp "table") (rawequal (get pk ES-TAG-KEY) ES-KIND-SYM))))
@@ -807,7 +809,7 @@
 (define (es-ensure-descs o)
   (let ((d (rawget o ES-DESCS-KEY)))
     (if (es-nil? d)
-        (let ((nd (table))) (rawset o ES-DESCS-KEY nd) (heap-set o "%js-descs" #t) nd)
+        (let ((nd (table))) (rawset o ES-DESCS-KEY nd) nd)
         d)))
 (define (es-ta-obj? o) (and (es-tbl? o) (not (es-nil? (rawget o "[[TypedArrayName]]"))) (es-obj? o)))
 (define (es-ta-is-bigint-obj? o)

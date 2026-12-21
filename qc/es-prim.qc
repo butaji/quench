@@ -7,7 +7,7 @@
 ; sentinel table and kind predicate. Both VMs load this file first.
 (define ES-R (table))
 (define ES-IS-CTOR (table))
-(define ES-PROTO-KEY "%js-proto")
+(define ES-PROTO-KEY "\xffjs-proto")
 (define (es-nil? v) (= v nil))
 (define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
 (define (es-nan? v) (and (es-num? v) (not (= v v))))
