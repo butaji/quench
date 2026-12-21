@@ -22,6 +22,8 @@ pub enum Insn {
     Prim { op: u16, dst: u16, args: Box<[Arg]> },
     /// A two-operand int row (`ops::int_fast`), with its inlined function `f`.
     Int2 { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, b: Arg },
+    /// An int row whose second operand is an int constant `imm`.
+    IntImm { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, imm: i64 },
     Make { dst: u16, code: Rc<Code>, caps: Box<[Arg]> },
     Patch { clo: u16, slot: u16, src: u16 },
     Fail(Name),
@@ -121,7 +123,12 @@ impl Fun {
             }
             Term::Op(i, xs) => {
                 let args = self.args(xs);
+                let imm = |b: &Arg| match b {
+                    Arg::Const(k) => match self.consts[*k as usize] { Value::Int(i) => Some(i), _ => None },
+                    _ => None,
+                };
                 match (ops::int_fast(ops::OPS[*i].0), &args[..]) {
+                    (Some(f), [a, b]) if imm(b).is_some() => Insn::IntImm { op: *i as u16, f, dst, a: a.clone(), imm: imm(b).unwrap_or_default() },
                     (Some(f), [a, b]) => Insn::Int2 { op: *i as u16, f, dst, a: a.clone(), b: b.clone() },
                     _ => Insn::Prim { op: *i as u16, dst, args },
                 }

@@ -43,6 +43,7 @@ pub fn run(top: Rc<Code>) -> Result<Value, String> {
 }
 
 impl Vm {
+    #[inline(always)]
     fn exec(&mut self, insn: &Insn) -> Result<Flow, String> {
         match insn {
             Insn::Load { dst, src } => {
@@ -57,6 +58,13 @@ impl Vm {
                 let v = match (self.int_of(a), self.int_of(b)) {
                     (Some(x), Some(y)) => Value::Int(f(x, y)),
                     _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                };
+                self.set(*dst, v)
+            }
+            Insn::IntImm { op, f, dst, a, imm } => {
+                let v = match self.int_of(a) {
+                    Some(x) => Value::Int(f(x, *imm)),
+                    None => OPS[*op as usize].2(&[&self.load(a), &Value::Int(*imm)])?,
                 };
                 self.set(*dst, v)
             }
