@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::ops::OPS;
+use super::ops::{OPS, OpFn};
 use super::{Closure, Env, Link, Name, Term, Value};
 
 /// What a returned value does, by the frame it returns into.
@@ -44,7 +44,7 @@ pub fn run(term: Rc<Term>) -> Result<Value, String> {
 fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
     Ok(match &*t {
         Term::Lit(v) => Ctl::Ret(v.clone()),
-        Term::Var(n) => Ctl::Ret(lookup(&env, n)?),
+        Term::Var(a, n) => Ctl::Ret(lookup(&env, *a, n)?),
         Term::Fn(params, body) => Ctl::Ret(Value::Closure(Rc::new(Closure { params: params.clone(), body: body.clone(), env }))),
         Term::App(_) | Term::Op(..) => collect(t.clone(), env, Vec::with_capacity(t.operands().len()), stack)?,
         Term::If(c, then, other) => match atom(c, &env)? {
@@ -55,7 +55,7 @@ fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
             }
         },
         Term::Let(names, inits, body) => {
-            let frame = Rc::new(Env { names: names.clone(), vals: RefCell::new(vec![Value::Nil; names.len()]), up: env });
+            let frame = Rc::new(Env { vals: RefCell::new(vec![Value::Nil; names.len()]), up: env });
             match inits.first() {
                 Some(init) => {
                     stack.push(Frame::Bind { inits: inits.clone(), body: body.clone(), env: frame.clone(), i: 0 });
@@ -68,11 +68,11 @@ fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
             stack.push(Frame::Marker);
             Ctl::Eval(body.clone(), env)
         }
-        Term::Shift(k, body) => {
+        Term::Shift(_, body) => {
             let at = stack.iter().rposition(|f| matches!(f, Frame::Marker)).ok_or("shift outside reset")?;
             let mut captured = stack.split_off(at);
             captured.remove(0);
-            let frame = Rc::new(Env { names: Rc::from([k.clone()]), vals: RefCell::new(vec![Value::Cont(Rc::new(captured))]), up: env });
+            let frame = Rc::new(Env { vals: RefCell::new(vec![Value::Cont(Rc::new(captured))]), up: env });
             Ctl::Eval(body.clone(), Some(frame))
         }
     })
@@ -82,7 +82,7 @@ fn eval(t: Rc<Term>, env: Link, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
 fn atom(t: &Term, env: &Link) -> Result<Option<Value>, String> {
     Ok(match t {
         Term::Lit(v) => Some(v.clone()),
-        Term::Var(n) => Some(lookup(env, n)?),
+        Term::Var(a, n) => Some(lookup(env, *a, n)?),
         _ => None,
     })
 }
@@ -101,7 +101,7 @@ fn collect(node: Rc<Term>, env: Link, mut vals: Vec<Value>, stack: &mut Vec<Fram
         }
     }
     match &*node {
-        Term::Op(i, _) => Ok(Ctl::Ret((OPS[*i].2)(&vals.iter().collect::<Vec<_>>())?)),
+        Term::Op(i, _) => Ok(Ctl::Ret(call_op(OPS[*i].2, &vals)?)),
         _ => {
             let f = vals.remove(0);
             apply(f, vals, stack)
@@ -109,10 +109,20 @@ fn collect(node: Rc<Term>, env: Link, mut vals: Vec<Value>, stack: &mut Vec<Fram
     }
 }
 
+/// Runs an op on its operands. Ops take at most three, so the operand refs live on the stack.
+fn call_op(f: OpFn, vals: &[Value]) -> Result<Value, String> {
+    match vals {
+        [] => f(&[]),
+        [a] => f(&[a]),
+        [a, b] => f(&[a, b]),
+        [a, b, c, ..] => f(&[a, b, c]),
+    }
+}
+
 fn apply(f: Value, args: Vec<Value>, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
     match f {
         Value::Closure(c) if c.params.len() == args.len() => {
-            let frame = Env { names: c.params.clone(), vals: RefCell::new(args), up: c.env.clone() };
+            let frame = Env { vals: RefCell::new(args), up: c.env.clone() };
             Ok(Ctl::Eval(c.body.clone(), Some(Rc::new(frame))))
         }
         Value::Cont(saved) if args.len() == 1 => {
@@ -145,13 +155,12 @@ fn resume(f: Frame, v: Value, stack: &mut Vec<Frame>) -> Result<Ctl, String> {
     }
 }
 
-fn lookup(env: &Link, name: &Name) -> Result<Value, String> {
+/// The value at a static address: `d` frames outward from `env`, then slot `i`.
+fn lookup(env: &Link, addr: Option<(usize, usize)>, name: &Name) -> Result<Value, String> {
+    let (d, i) = addr.ok_or_else(|| format!("unbound {name}"))?;
     let mut at = env.as_deref();
-    while let Some(e) = at {
-        if let Some(i) = e.names.iter().position(|n| Rc::ptr_eq(n, name)) {
-            return Ok(e.vals.borrow()[i].clone());
-        }
-        at = e.up.as_deref();
+    for _ in 0..d {
+        at = at.and_then(|e| e.up.as_deref());
     }
-    Err(format!("unbound {name}"))
+    at.map(|e| e.vals.borrow()[i].clone()).ok_or_else(|| format!("unbound {name}"))
 }

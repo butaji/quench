@@ -131,28 +131,38 @@ fn random() -> Result<Vec<Program>, String> {
     Ok(out)
 }
 
+/// One cell: a tier's output for each program of a corpus, compared with the program's oracle.
+fn run_cell(corpus: &'static str, tier: &'static str, run: Tier, programs: &[Program], wants: &[String]) -> Cell {
+    let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
+    for (p, want) in programs.iter().zip(wants) {
+        let got = run(&p.term);
+        if got == *want {
+            cell.pass += 1;
+        } else {
+            cell.diffs.push(format!("{}: want {want}, got {got}", p.name));
+        }
+    }
+    cell
+}
+
 /// Every corpus, each tier of its row: the cells, in table order. The oracle of a corpus program is
-/// its expected output, else the CEK's.
+/// its expected output, else the CEK's. Each cell runs on its own thread (a run interns its symbols
+/// on its thread), so the cells share the cores.
 pub fn cells() -> Result<Vec<Cell>, String> {
-    let mut out = Vec::new();
+    let mut corpora = Vec::new();
     for (corpus, load, rows) in CORPORA {
         let programs = load()?;
         let wants: Vec<String> = programs.iter().map(|p| p.want.clone().unwrap_or_else(|| cek(&p.term))).collect();
-        for row in *rows {
-            let (tier, run) = TIERS.iter().find(|(t, _)| t == row).ok_or_else(|| format!("no tier {row}"))?;
-            let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
-            for (p, want) in programs.iter().zip(&wants) {
-                let got = run(&p.term);
-                if got == *want {
-                    cell.pass += 1;
-                } else {
-                    cell.diffs.push(format!("{}: want {want}, got {got}", p.name));
-                }
-            }
-            out.push(cell);
-        }
+        let tiers = rows.iter().map(|row| TIERS.iter().find(|(t, _)| t == row).copied().ok_or_else(|| format!("no tier {row}"))).collect::<Result<Vec<_>, _>>()?;
+        corpora.push((*corpus, programs, wants, tiers));
     }
-    Ok(out)
+    Ok(std::thread::scope(|s| {
+        let handles: Vec<_> = corpora
+            .iter()
+            .flat_map(|(corpus, programs, wants, tiers)| tiers.iter().map(move |&(tier, run)| s.spawn(move || run_cell(corpus, tier, run, programs, wants))))
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("a cell panicked")).collect()
+    }))
 }
 
 /// The Test262 sample: the JS runner's filter and root, run as `qx test262` (its pass and total).
