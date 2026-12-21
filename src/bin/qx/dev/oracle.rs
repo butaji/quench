@@ -59,6 +59,7 @@ const TIERS: &[(&str, Tier)] = &[("cek", cek), ("meta", meta_run), ("bc", bc), (
 /// The corpora: name, loader, and the tiers that run it.
 const CORPORA: &[(&str, Load, &[&str])] = &[
     ("kq", kq, &["cek", "meta", "bc", "mix"]),
+    ("residual", residual, &["cek", "bc"]),
     ("surface", surface, &["cek", "meta", "bc"]),
     ("lua", lua, &["cek", "bc"]),
     ("awfy", awfy, &["cek", "bc"]),
@@ -77,6 +78,15 @@ fn header(name: &str, text: &str, tag: &str) -> Result<String, String> {
 
 fn kq() -> Result<Vec<Program>, String> {
     files("qc/kernel/tests/")
+        .into_iter()
+        .map(|(p, t)| Ok(Program { name: p.into(), term: t.into(), want: Some(header(p, t, "; => ")?) }))
+        .collect()
+}
+
+/// Hand-written residuals of AWFY-shaped code: the bytecode and the CEK run them (the mix tier would
+/// specialize their static loops at compile time, which takes minutes).
+fn residual() -> Result<Vec<Program>, String> {
+    files("qc/kernel/residual/")
         .into_iter()
         .map(|(p, t)| Ok(Program { name: p.into(), term: t.into(), want: Some(header(p, t, "; => ")?) }))
         .collect()
