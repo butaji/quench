@@ -3585,7 +3585,13 @@
         ; intervening bindings to check, but global checks still apply.
         (if (and (not eval-strict) (or (and plc in-param) (not (and env (= (get env 1) JI-THIS)))))
             (let ((names (ji-eval-var-names stmts 1 pvars)))
-              (if (and plc in-param) (ji-check-eval-param-conflict names plc))
+              (if in-param
+                  (do (ji-check-eval-param-conflict names plc)
+                      ; The implicit arguments binding of a non-arrow function lives
+                      ; in the parameter environment, so a direct eval var cannot
+                      ; declare it while parameter initializers run.
+                      (if (and (ji-has-local? env "arguments") (ic-has? names "arguments"))
+                          (es-throw-syntax-error "Identifier 'arguments' has already been declared"))))
               (ji-check-eval-lex-conflict names env)))
         ; Eval parses a fresh source. Its offsets cannot name outer Annex B targets.
         (let ((eenv (list JI-B33 nil (if (and eval-strict (not is-strict)) (list JI-STRICT #t env) env))))
