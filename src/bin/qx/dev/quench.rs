@@ -74,8 +74,61 @@ pub fn snapshot(args: &[String]) -> Result<(), String> {
                 Ok((ql::lua::load::startup(&ql::qc::algebra::source(GEN_PATH)?)?, Value::NIL))
             }),
         }?;
-        std::fs::write(path, data).map_err(|e| e.to_string())
+        std::fs::write(path, pack_qdata(data)).map_err(|e| e.to_string())
     }
+}
+
+/// A cached `.qdata`'s file form: the magic, the original length, then its nonzero page runs
+/// (`offset`, `len`, bytes). The startup heaps reserve far more than they use (the VM's stack and
+/// frames, and zeroed free blocks); omitting zero pages keeps the cache files small without
+/// touching the executable's own segment layout.
+const QDATA_CACHE_MAGIC: &[u8; 8] = b"QLQDAT1\0";
+
+fn pack_qdata(raw: &[u8]) -> Vec<u8> {
+    let page = image::layout::PAGE;
+    let mut out = QDATA_CACHE_MAGIC.to_vec();
+    out.extend((raw.len() as u64).to_le_bytes());
+    let pages = raw.chunks(page).collect::<Vec<_>>();
+    let mut i = 0;
+    while i < pages.len() {
+        if pages[i].iter().all(|&b| b == 0) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < pages.len() && !pages[i].iter().all(|&b| b == 0) {
+            i += 1;
+        }
+        let offset = start * page;
+        let bytes = &raw[offset..(i * page).min(raw.len())];
+        out.extend((offset as u64).to_le_bytes());
+        out.extend((bytes.len() as u64).to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
+    out
+}
+
+fn unpack_qdata(packed: &[u8]) -> Result<Vec<u8>, String> {
+    if !packed.starts_with(QDATA_CACHE_MAGIC) {
+        return Ok(packed.to_vec());
+    }
+    let rest = &packed[QDATA_CACHE_MAGIC.len()..];
+    let total = u64::from_le_bytes(rest.get(..8).ok_or("qdata: truncated length")?.try_into().expect("8 bytes")) as usize;
+    let mut raw = vec![0u8; total];
+    let mut at = &rest[8..];
+    while !at.is_empty() {
+        if at.len() < 16 {
+            return Err("qdata: truncated run header".into());
+        }
+        let off = u64::from_le_bytes(at[..8].try_into().expect("8 bytes")) as usize;
+        let len = u64::from_le_bytes(at[8..16].try_into().expect("8 bytes")) as usize;
+        at = &at[16..];
+        let bytes = at.get(..len).ok_or("qdata: truncated run")?;
+        at = &at[len..];
+        let dst = raw.get_mut(off..off + len).ok_or("qdata: run out of range")?;
+        dst.copy_from_slice(bytes);
+    }
+    Ok(raw)
 }
 
 /// The inputs of one language's startup heap: the sources the binary carries for it, and the code.
@@ -108,7 +161,7 @@ fn qdata(qx: &Path, cache: &Path, inputs: &HeapInputs, code: &Path) -> Result<Ve
     let prefix = format!("{QDATA_PREFIX}{lang}-");
     let cached = cache.join(format!("{prefix}{}", inputs.key));
     if let Ok(bytes) = std::fs::read(&cached) {
-        return Ok(bytes);
+        return unpack_qdata(&bytes);
     }
     let tmp = cached.with_extension(format!("tmp-{}", std::process::id()));
     let out = Command::new(qx).arg(WORKER).arg(&tmp).arg(lang).arg(code).output().map_err(|e| format!("{}: {e}", qx.display()))?;
@@ -117,7 +170,7 @@ fn qdata(qx: &Path, cache: &Path, inputs: &HeapInputs, code: &Path) -> Result<Ve
     }
     std::fs::rename(&tmp, &cached).map_err(|e| e.to_string())?;
     ql::qc::boot::drop_stale(&cached, &prefix);
-    read(&cached)
+    unpack_qdata(&read(&cached)?)
 }
 
 /// Held until the owning build returns. Profile cleanup cannot unlink a

@@ -137,6 +137,70 @@ impl Arena {
         // SAFETY: as the contract.
         unsafe { self.free(p.cast(), size_of::<T>()) }
     }
+
+    /// Frees the chunks with no live block and zeros every free block of the rest, clearing the
+    /// free lists. A startup heap then stores only live object bytes in its image; the runtime
+    /// arena starts with empty free lists and allocates new chunks as needed.
+    pub(crate) fn zero_free_for_image(&mut self) {
+        let n = self.chunks.len();
+        if n == 0 {
+            return;
+        }
+        // Locate each free block's chunk by its range, without assuming allocation order.
+        let mut bases: Vec<(usize, usize)> = self.chunks.iter().enumerate().map(|(i, &p)| (p as usize, i)).collect();
+        bases.sort_unstable();
+        let chunk_of = |p: *mut u8| {
+            let at = p as usize;
+            let i = bases.partition_point(|&(b, _)| b <= at);
+            (i > 0).then(|| bases[i - 1]).filter(|&(b, _ci)| at < b + CHUNK).map(|(b, ci)| (ci, b))
+        };
+        let mut free_bytes = vec![0usize; n];
+        for (c, &head) in self.free.iter().enumerate().skip(1) {
+            let mut p = head;
+            while !p.is_null() {
+                // SAFETY: a free block holds the link to the next block of its class.
+                let next = unsafe { (*p).next };
+                if let Some((ci, _)) = chunk_of(p.cast()) {
+                    free_bytes[ci] += c * GRAIN;
+                }
+                p = next;
+            }
+        }
+        let cur = self.chunks.iter().position(|&p| self.bump >= p && self.bump <= p.wrapping_add(CHUNK));
+        let mut drop = vec![false; n];
+        for i in 0..n {
+            let tail = if Some(i) == cur { self.end as usize - self.bump as usize } else { 0 };
+            drop[i] = free_bytes[i] + tail == CHUNK;
+        }
+        for (c, &head) in self.free.iter().enumerate().skip(1) {
+            let mut p = head;
+            while !p.is_null() {
+                // SAFETY: a free block holds the link to the next block of its class.
+                let next = unsafe { (*p).next };
+                if let Some((ci, _)) = chunk_of(p.cast()) {
+                    if !drop[ci] {
+                        // SAFETY: a free block of class `c` holds `c` grains of bytes.
+                        unsafe { (p as *mut u8).write_bytes(0, c * GRAIN) };
+                    }
+                }
+                p = next;
+            }
+        }
+        self.free = [null_mut(); CLASSES + 1];
+        let old = std::mem::take(&mut self.chunks);
+        for (i, p) in old.into_iter().enumerate() {
+            if drop[i] {
+                if Some(i) == cur {
+                    self.bump = null_mut();
+                    self.end = null_mut();
+                }
+                // SAFETY: a chunk was allocated with `large(CHUNK)` by `refill`.
+                unsafe { std::alloc::dealloc(p, large(CHUNK)) };
+            } else {
+                self.chunks.push(p);
+            }
+        }
+    }
 }
 
 impl Drop for Arena {

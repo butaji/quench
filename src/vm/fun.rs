@@ -130,10 +130,22 @@ impl Fun {
         let i = self.notes.partition_point(|n| n.pc < at);
         self.notes[i..].iter().take_while(|n| n.pc == at).find(|n| n.slot == slot).map(|n| (n.kind, n.name(&self.names)))
     }
-    /// The index of the instruction before `pc` (a saved resume point).
+    /// The index of the instruction before `pc` (a saved resume point). An image drops `starts`
+    /// after translating; the few calls that ask (error messages) walk the cells instead.
     fn at_before(&self, pc: *const u64) -> Option<usize> {
         let at = (pc as usize).wrapping_sub(self.code.as_ptr() as usize) / size_of::<u64>();
-        self.starts.partition_point(|&s| (s as usize) < at).checked_sub(1)
+        if !self.starts.is_empty() {
+            return self.starts.partition_point(|&s| (s as usize) < at).checked_sub(1);
+        }
+        let (mut word, mut n, mut last) = (0usize, 0usize, None);
+        while word < self.code.len() && word < at {
+            last = Some(n);
+            // SAFETY: `word` is inside the translated code, so it starts a cell.
+            let op = crate::op::Op::from_u8(unsafe { code::I(self.code.as_ptr().add(word)) }.ins().code())?;
+            word += code::words(op);
+            n += 1;
+        }
+        last
     }
     pub fn vararg(&self) -> bool {
         self.fixed != usize::MAX
@@ -189,6 +201,7 @@ impl Vm {
             let fun = unsafe { &mut *ptr };
             fun.translate();
             fun.ins = Box::default();
+            fun.starts = Box::default();
             fun.stub.fill(0);
         }
     }

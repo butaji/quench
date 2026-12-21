@@ -66,8 +66,16 @@ pub fn build<A>(alloc: &ImageAlloc<A>, startup: impl FnOnce() -> Result<(Vm, cra
     let result = startup().map(|(mut vm, compiler)| {
         vm.collect();
         vm.prepare_image();
+        // The dead object bytes of the collected heap and the dead blocks of the image arena
+        // become zero pages: the image holds neither, and mapping it touches neither.
+        vm.heap.arena.zero_free_for_image();
         (Box::into_raw(Box::new(vm)), compiler)
     });
+    if result.is_ok() {
+        // SAFETY: the reservation stays mapped for this process; no allocation is served after
+        // this, so the free lists stay empty and the zeroed blocks stay zero.
+        unsafe { (*arena).zero_free() };
+    }
     alloc.serve(std::ptr::null_mut());
     let (vm, compiler) = result?;
     if !super::imports::only_imports() {

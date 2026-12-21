@@ -175,8 +175,30 @@ fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
 
 /// The prototype `make` compiles from `text` (its whole input): its image when one was written for
 /// this text by this executable's build (`build_key`), else `make`'s, whose image is then written
-/// for the next run.
-pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
+/// for the next run and read back. A miss compiles on a temporary VM whose allocations stay outside
+/// the image arena, so a cold build's startup heap is exactly a warm build's and never retains the
+/// parser's or emitter's working Block trees.
+pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String> + Send) -> Result<Proto, String> {
+    if let Some(p) = image_of(vm, kind, text) {
+        return Ok(p);
+    }
+    let bytes = std::thread::scope(|s| {
+        s.spawn(|| -> Result<Vec<u8>, String> {
+            crate::image::alloc::system_thread();
+            let mut temp = Vm::new();
+            let proto = make(&mut temp)?;
+            let bytes = temp.with_blocks(|temp, b| image::write(temp, b, &proto));
+            keep(kind, text, &bytes);
+            Ok(bytes)
+        })
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })?;
+    vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
+}
+
+/// `cached`, compiling and keeping the definitions in `vm` for `par-map`'s workers (mix's chunks).
+pub(crate) fn cached_defined(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String>) -> Result<Proto, String> {
     if let Some(p) = image_of(vm, kind, text) {
         return Ok(p);
     }
@@ -216,9 +238,50 @@ pub fn keep(kind: &str, text: &str, bytes: &[u8]) {
 
 /// The bytes of the image of `text` when it was written by this build (the key matches), if any.
 fn read_image(kind: &str, text: &str) -> Option<Vec<u8>> {
-    let bytes = std::fs::read(image_path(kind, text)?).ok()?;
-    let (key, body) = bytes.split_first_chunk::<8>()?;
-    (u64::from_le_bytes(*key) == build_key()).then(|| body.to_vec())
+    let mut bytes = read_temp(image_path(kind, text)?)?;
+    if bytes.len() < 8 {
+        return None;
+    }
+    let key = u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes"));
+    if key != build_key() {
+        return None;
+    }
+    bytes.copy_within(8.., 0);
+    bytes.truncate(bytes.len() - 8);
+    Some(bytes)
+}
+
+/// A file's bytes in a temporary buffer that stays out of the image arena: image files are only
+/// read while decoding a prototype and dropped before the snapshot, so allocating them from the
+/// arena would leave their rounded blocks in the image's high-water mark.
+/// Buffers larger than the thread pool's classes allocate from `System`; their layout matches
+/// `Vec<u8>`'s (alignment 1, capacity = length), so the global allocator's fallback frees them.
+fn read_temp(path: PathBuf) -> Option<Vec<u8>> {
+    use std::alloc::GlobalAlloc;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+    if len == 0 {
+        return Some(Vec::new());
+    }
+    // Small files stay in the ordinary allocator, whose fallback classes own their layout.
+    if len <= 512 {
+        let mut bytes = vec![0; len];
+        file.read_exact(&mut bytes).ok()?;
+        return Some(bytes);
+    }
+    let layout = std::alloc::Layout::array::<u8>(len).ok()?;
+    // SAFETY: a nonzero byte layout; the block is handed to a `Vec` of its exact capacity and
+    // released through the global allocator (whose fallback is `System` for blocks this large).
+    let p = unsafe { std::alloc::System.alloc(layout) };
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: `p` is a fresh block of `len` bytes, alignment 1, and every byte is initialized by
+    // `read_exact` before the Vec is dropped.
+    let mut bytes = unsafe { Vec::from_raw_parts(p, len, len) };
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// Where the image of `text` lives: beside the executable, named by its kind and the text's

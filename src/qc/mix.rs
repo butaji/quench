@@ -114,7 +114,7 @@ fn load_chunk(vm: &mut Vm, src: &str, name: &str) -> Result<(), String> {
             vm.host.defs.record(&vm.blocks, forms, false);
             proto
         }
-        None => boot::cached(vm, &kind, src, |vm| boot::bootstrap(vm, src.as_bytes(), name))?,
+        None => boot::cached_defined(vm, &kind, src, |vm| boot::bootstrap(vm, src.as_bytes(), name))?,
     };
     let f = vm.load(Box::new(proto));
     vm.call(f, &[]).map(drop).map_err(|e| shown(vm, e))
