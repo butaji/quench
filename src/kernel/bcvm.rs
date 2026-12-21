@@ -54,18 +54,21 @@ impl<'a> Vm<'a> {
                 return self.put(*dst, r);
             }
             Insn::IntRR { op, f, dst, a, b } => {
-                let v = match (self.reg_int(*a), self.reg_int(*b)) {
-                    (Some(x), Some(y)) => Ok(Value::Int(f(x, y))),
-                    _ => self.prim(*op, &[Arg::Reg(*a), Arg::Reg(*b)], false),
-                };
+                if let (Some(x), Some(y)) = (self.reg_int(*a), self.reg_int(*b)) { self.set(*dst, Value::Int(f(x, y))); return Flow::Next }
+                let v = self.prim(*op, &[Arg::Reg(*a), Arg::Reg(*b)], false);
                 return self.put(*dst, v);
             }
             Insn::IntRI { op, f, dst, a, imm } => {
-                let v = match self.reg_int(*a) {
-                    Some(x) => Ok(Value::Int(f(x, *imm))),
-                    None => OPS[*op as usize].2(&mut self.heap, &[&self.regs[self.base + *a as usize], &Value::Int(*imm)]),
-                };
+                if let Some(x) = self.reg_int(*a) { self.set(*dst, Value::Int(f(x, *imm))); return Flow::Next }
+                let v = OPS[*op as usize].2(&mut self.heap, &[&self.regs[self.base + *a as usize], &Value::Int(*imm)]);
                 return self.put(*dst, v);
+            }
+            Insn::Br { op, f, a, b, to } => {
+                let c = match (self.int_of(a), self.int_of(b)) {
+                    (Some(x), Some(y)) => Ok(f(x, y) != 0),
+                    _ => self.prim(*op, &[a.clone(), b.clone()], true).map(|v| v.truthy()),
+                };
+                return match c { Ok(t) => { if !t { self.pc = *to } Flow::Next } Err(e) => self.fault(e) };
             }
             Insn::Flt2 { op, f, dst, a, b } => {
                 let v = match (self.flt_of(a), self.flt_of(b)) {
@@ -99,9 +102,7 @@ impl<'a> Vm<'a> {
                 let f = self.load(f);
                 let at = self.push_args(args);
                 // The arguments move down over the frame they replace.
-                let k = self.regs.len() - at;
-                for i in 0..k { self.regs.swap(self.base + i, at + i) }
-                self.regs.truncate(self.base + k);
+                self.regs.drain(self.base..at);
                 return self.apply(f, self.base);
             }
             Insn::Ret(src) => {
@@ -159,7 +160,7 @@ impl<'a> Vm<'a> {
         match self.heap.get(p) {
             Obj::Clo(c, _) if codes[*c as usize].params == n => {
                 let code = &codes[*c as usize];
-                self.regs.resize_with(at + code.nregs, || Value::Nil);
+                for _ in n..code.nregs { self.regs.push(Value::Nil) }
                 (self.base, self.pc, self.cur, self.code) = (at, 0, p, code);
                 Flow::Next
             }

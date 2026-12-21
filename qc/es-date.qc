@@ -13,7 +13,7 @@
       (let ((tr (es-trunc t))) (if (= tr 0) 0 tr))))
 
 (define (es-date-require this)
-  (rawget (es-require-slot this ES-DATE-BRAND "this is not a Date object") ES-PRIM-VAL))
+  (get (es-require-slot this ES-DATE-BRAND "this is not a Date object") ES-PRIM-VAL))
 
 (define (es-days-from-civil y m d)
   (let ((y1 (if (<= m 2) (- y 1) y)) (mp (+ m (if (> m 2) -3 9))))
@@ -280,9 +280,9 @@
 (define (es-date-ordinary-to-prim obj hint)
   (let ((m1 (if (= hint "string") "toString" "valueOf")) (m2 (if (= hint "string") "valueOf" "toString")))
     (let ((r1 (es-date-try-prim obj m1)))
-      (if (and (not (rawequal r1 ES-NO-PROP)) (es-prim? r1)) r1
+      (if (and (not (= r1 ES-NO-PROP)) (es-prim? r1)) r1
           (let ((r2 (es-date-try-prim obj m2)))
-            (if (and (not (rawequal r2 ES-NO-PROP)) (es-prim? r2)) r2
+            (if (and (not (= r2 ES-NO-PROP)) (es-prim? r2)) r2
                 (es-throw-type-error "Cannot convert object to primitive value")))))))
 
 (define (es-date-set-desc obj key val writable enumerable configurable)
@@ -348,7 +348,7 @@
             (fn (this args)
               (let ((v (es-date-require this)))
                 (if (not (es-date-finite? v)) "Invalid Date"
-                    (let ((intl (rawget global "Intl")))
+                    (let ((intl (get global "Intl")))
                       (let ((dtf-ctor (if (es-object-or-fn? intl) (es-obj-get intl "DateTimeFormat") ES-UNDEF)))
                         (if (not (es-fn? dtf-ctor)) (fallback v)
                             (let ((loc (es-arg args 0)) (opts (es-arg args 1)))
@@ -380,8 +380,8 @@
                       (cond ((= argc 0) (js-date-now))
                             ((= argc 1)
                              (let ((v (es-arg args 0)))
-                               (if (and (es-object-or-fn? v) (not (es-nil? (rawget v ES-DATE-BRAND))))
-                                   (es-date-time-clip (rawget v ES-PRIM-VAL))
+                               (if (and (es-object-or-fn? v) (not (es-nil? (get v ES-DATE-BRAND))))
+                                   (es-date-time-clip (get v ES-PRIM-VAL))
                                    (let ((pv (es-to-prim v "default")))
                                      (if (es-str? pv) (es-date-parse pv) (es-date-time-clip (es-to-num pv)))))))
                             (else (es-date-utc-from-args args))))

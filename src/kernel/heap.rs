@@ -22,10 +22,11 @@ pub enum Obj {
 
 /// The objects, the free handles, and the arena size from which a collection may run.
 #[derive(Default)]
-pub struct Heap { objs: Vec<Obj>, free: Vec<Ptr>, limit: usize }
+pub struct Heap { objs: Vec<Obj>, free: Vec<Ptr>, live: usize, limit: usize }
 
 impl Heap {
     pub fn alloc(&mut self, o: Obj) -> Ptr {
+        self.live += 1;
         match self.free.pop() {
             Some(p) => { self.objs[p as usize] = o; p }
             None => { self.objs.push(o); (self.objs.len() - 1) as Ptr }
@@ -38,9 +39,9 @@ impl Heap {
     #[inline]
     pub fn get_mut(&mut self, p: Ptr) -> &mut Obj { &mut self.objs[p as usize] }
 
-    /// Whether the arena must grow and is past its limit: a collection then reuses the freed slots.
+    /// Whether the objects allocated since the last collection, with the survivors, reach the limit.
     #[inline]
-    pub fn due(&self) -> bool { self.free.is_empty() && self.objs.len() >= self.limit.max(1 << 14) }
+    pub fn due(&self) -> bool { self.live >= self.limit }
 
     /// The cells of the block `v` refers to.
     #[inline]
@@ -82,7 +83,8 @@ impl Heap {
             if !m { *o = Obj::Free }
             if matches!(o, Obj::Free) { self.free.push(i as Ptr) }
         }
-        self.limit = 2 * (self.objs.len() - self.free.len()) + pairs.len();
+        self.live = self.objs.len() - self.free.len();
+        self.limit = (2 * self.live + pairs.len()).max(1 << 14);
     }
 }
 

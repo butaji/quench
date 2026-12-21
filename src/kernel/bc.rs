@@ -30,6 +30,8 @@ pub enum Insn {
     IntRR { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, b: u16 },
     /// An int row whose first operand is a register and second an int constant.
     IntRI { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, imm: i64 },
+    /// The test of an `if` on an int row: a jump to `to` when the row's result is 0, stored nowhere.
+    Br { op: u16, f: fn(i64, i64) -> i64, a: Arg, b: Arg, to: usize },
     /// A two-operand float row, with its inlined function `f`.
     Flt2 { op: u16, f: fn(f64, f64) -> Value, dst: u16, a: Arg, b: Arg },
     Make { dst: u16, code: u32, caps: Box<[Arg]> },
@@ -43,6 +45,9 @@ pub enum Insn {
     Reset { dst: u16, f: Arg },
     Shift { dst: u16, f: Arg },
 }
+
+/// The int ops whose operands may be swapped.
+const COMMUTATIVE: &[&str] = &["%add", "%mul", "%and", "%or", "%xor", "%eq"];
 
 /// A compiled function: its parameter count, register count (parameters first), constants, code.
 pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[Value]>, pub insns: Box<[Insn]> }
@@ -123,8 +128,7 @@ impl Fun<'_> {
             }
             Term::Let(ns, inits, body) => { let mark = self.binds(ns, inits); self.into(body, dst); self.scope.truncate(mark); return }
             Term::If(c, a, b) => {
-                let c = self.arg(c);
-                let jf = self.jump(Insn::JumpIfFalse { c, to: 0 });
+                let jf = self.branch(c);
                 self.into(a, dst);
                 let j = self.jump(Insn::Jump { to: 0 });
                 self.patch(jf);
@@ -137,8 +141,10 @@ impl Fun<'_> {
                 Insn::Call { dst, f, args: self.args(&xs[1..]) }
             }
             Term::Op(i, xs) => {
-                let args = self.args(xs);
+                let mut args = self.args(xs);
                 let shape = ops::OPS[*i].3;
+                // A commutative int op with its constant first reads as the register-constant row.
+                if let ops::Shape::Int(_) = shape && COMMUTATIVE.contains(&ops::OPS[*i].0) && let [Arg::Const(_), Arg::Reg(_)] = args[..] { args.swap(0, 1) }
                 let imm = match &args[..] {
                     [_, Arg::Const(k)] => match self.consts[*k as usize] { Value::Int(n) => Some(n), _ => None },
                     _ => None,
@@ -162,12 +168,21 @@ impl Fun<'_> {
         self.insns.push(insn);
     }
 
+    /// The jump taken when `c` is false (its target is set by `patch`).
+    fn branch(&mut self, c: &Term) -> usize {
+        if let Term::Op(i, xs) = c && let ops::Shape::Int(f) = ops::OPS[*i].3 {
+            let args = self.args(xs);
+            return self.jump(Insn::Br { op: *i as u16, f, a: args[0].clone(), b: args[1].clone(), to: 0 });
+        }
+        let c = self.arg(c);
+        self.jump(Insn::JumpIfFalse { c, to: 0 })
+    }
+
     /// Emits the code of `t` in tail position: it returns `t`'s value, and a call is a `TailCall`.
     fn tail(&mut self, t: &Term) {
         match t {
             Term::If(c, a, b) => {
-                let c = self.arg(c);
-                let jf = self.jump(Insn::JumpIfFalse { c, to: 0 });
+                let jf = self.branch(c);
                 self.tail(a);
                 self.patch(jf);
                 self.tail(b);
@@ -191,7 +206,7 @@ impl Fun<'_> {
     /// Sets the jump at `at` to the next instruction.
     fn patch(&mut self, at: usize) {
         let here = self.insns.len();
-        if let Insn::Jump { to } | Insn::JumpIfFalse { to, .. } = &mut self.insns[at] {
+        if let Insn::Jump { to } | Insn::JumpIfFalse { to, .. } | Insn::Br { to, .. } = &mut self.insns[at] {
             *to = here
         }
     }

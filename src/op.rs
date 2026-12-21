@@ -220,6 +220,8 @@ ops! {
     KernelCall1,
     /// KernelMove a b c, then a unary tail call of R[a]
     KernelTail1,
+    /// R[a] = kind of R[b] (its interned string name)
+    Kind,
 }
 
 impl Op {

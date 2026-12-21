@@ -80,6 +80,7 @@ impl Vm {
         if self.heap.bigints.is_empty() { self.heap.bigints = crate::hash::FastMap::default(); }
         if self.heap.finalizers.is_empty() { self.heap.finalizers = crate::hash::FastMap::default(); }
         self.host.prim_builders.after_image_adopt();
+        self.str_cache = [(0, 0, 0); 512];
     }
 
     /// Attaches host-owned data to a live table; it is dropped when the table is swept.
