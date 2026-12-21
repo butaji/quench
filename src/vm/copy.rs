@@ -161,6 +161,9 @@ impl Vm {
         vm.host.code_from = self.host.code_from;
         vm.host.installed = self.host.installed.clone();
         vm.host.js_sab = self.host.js_sab.as_ref().map(|r| Box::new((**r).clone()));
+        if let Some(k) = self.host.js_fast_keys {
+            vm.host.js_fast_keys = Some(k.renamed(|v| rename(&map, v)));
+        }
         for (slot, &p) in self.host.programs.iter().enumerate() {
             if p.is_null() {
                 continue;

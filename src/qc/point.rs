@@ -6,7 +6,7 @@
 
 use super::primitives::Result1;
 use crate::block::Ref;
-use crate::hash::{HALF_BITS, hash_bytes, mix};
+use crate::hash::{hash_bytes64, mix};
 use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::Vm;
 
@@ -17,7 +17,7 @@ const NAME_RADIX: u32 = 36;
 
 fn hash(vm: &mut Vm, v: Value) -> u64 {
     if let Some(s) = vm.str_bytes(v) {
-        return u64::from(hash_bytes(s));
+        return hash_bytes64(s);
     }
     match v.tag() {
         TAG_BLOCK if let Some(id) = v.record_id() => record_items(vm, id),
@@ -79,13 +79,13 @@ pub(crate) fn hash36(vm: &mut Vm, a: &[Value]) -> Result1 {
 /// Every heap pointer in `a` must be live and owned by `vm`.
 pub unsafe fn hash36_unchecked(vm: &mut Vm, a: &[Value]) -> Result1 {
     let h = hash(vm, super::primitives::arg(a, 0));
-    let mut h = (h ^ (h >> HALF_BITS)) as u32;
+    let mut h = (h ^ (h >> 44)) & ((1u64 << 44) - 1);
     let mut digits = Vec::new();
     loop {
         digits.push(
-            char::from_digit(h % NAME_RADIX, NAME_RADIX).expect("a digit below the radix") as u8,
+            char::from_digit((h % u64::from(NAME_RADIX)) as u32, NAME_RADIX).expect("a digit below the radix") as u8,
         );
-        h /= NAME_RADIX;
+        h /= u64::from(NAME_RADIX);
         if h == 0 {
             break;
         }

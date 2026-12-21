@@ -31,6 +31,8 @@ pub struct Host {
     /// Host resources owned by this VM's JS runtime (SharedArrayBuffer stores,
     /// async Atomics waiters). Released when the VM is dropped.
     pub(crate) js_sab: Option<Box<crate::js::sab::Registry>>,
+    /// The JS runtime's ordinary-object fast-path keys, once a fast native ran on this VM.
+    pub(crate) js_fast_keys: Option<crate::js::rt::JsFastKeys>,
 }
 
 impl Default for Host {
@@ -53,6 +55,7 @@ impl Host {
             installed: None,
             copies: Vec::new(),
             js_sab: None,
+            js_fast_keys: None,
         }
     }
 }

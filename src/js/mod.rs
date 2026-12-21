@@ -9,7 +9,7 @@ use oxc_parser::{ParseOptions, Parser};
 use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 
-use crate::block::{Blocks, Ref};
+use crate::block::{Atom, Blocks, Kind, Ref};
 use crate::qc::{boot, mix::{self, project}};
 use crate::value::{TAG_FUNC, Value};
 use crate::vm::Vm;
@@ -163,6 +163,7 @@ pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str)
     vm.rooted(|vm, r| {
         let tree = parse_with_mode(&mut vm.blocks, src, name, false)?;
         let fast = !legacy_observe_needed(&vm.blocks, tree);
+        mark_fast_nodes(&mut vm.blocks, tree, fast);
         vm.adopt_syms();
         let ast = vm.block_value(tree);
         let ast = r.push(vm, ast);
@@ -395,6 +396,26 @@ fn legacy_observe_needed(b: &crate::block::Blocks, root: crate::block::Ref) -> b
     false
 }
 
+/// Appends the compile-time fast-frame choice to every function node in `r`, so the
+/// projected compiler selects one frame representation instead of emitting both.
+fn mark_fast_nodes(b: &mut Blocks, r: Ref, fast: bool) {
+    if r.kind() != Kind::Node {
+        return;
+    }
+    let kids: Vec<Ref> = b.items(r.payload()).to_vec();
+    let head_atom = kids.first().is_some_and(|&h| matches!(b.atom(h), Atom::Str(_) | Atom::Sym(_)));
+    let is_fn = kids.first().is_some_and(|&h| match b.atom(h) {
+        Atom::Str(s) | Atom::Sym(s) => matches!(s, b"FuncDecl" | b"FuncExpr" | b"Arrow" | b"Method"),
+        _ => false,
+    });
+    for &k in kids.iter().skip(usize::from(head_atom)) {
+        mark_fast_nodes(b, k, fast);
+    }
+    if is_fn && kids.len() == 8 && r.kind() == Kind::Node {
+        b.grow(r.payload(), if fast { Ref::FALSE } else { Ref::TRUE });
+    }
+}
+
 /// Tells the runtime whether the running script can observe legacy function frames. `None` leaves
 /// the current setting (a safe nested parse keeps the enclosing script's setting).
 fn set_fast_frames(vm: &mut Vm, fast: Option<bool>) {
@@ -409,9 +430,11 @@ fn set_fast_frames(vm: &mut Vm, fast: Option<bool>) {
 
 pub fn source_with_mode(vm: &mut Vm, src: &str, filename: &str, is_module: bool) -> Result<Value, String> {
     let tree = parse_with_mode(&mut vm.blocks, src, filename, is_module)?;
-    if legacy_observe_needed(&vm.blocks, tree) {
+    let fast = !legacy_observe_needed(&vm.blocks, tree);
+    if !fast {
         set_fast_frames(vm, Some(false));
     }
+    mark_fast_nodes(&mut vm.blocks, tree, fast);
     vm.adopt_syms();
     Ok(vm.block_value(tree))
 }
@@ -420,9 +443,11 @@ pub fn source_with_mode(vm: &mut Vm, src: &str, filename: &str, is_module: bool)
 pub fn source_bytes_with_mode(vm: &mut Vm, src: &[u8], filename: &str, is_module: bool) -> Result<Value, String> {
     let (text, base) = wtf8::source_text(src);
     let tree = parse_with_mode_base(&mut vm.blocks, &text, filename, is_module, base)?;
-    if legacy_observe_needed(&vm.blocks, tree) {
+    let fast = !legacy_observe_needed(&vm.blocks, tree);
+    if !fast {
         set_fast_frames(vm, Some(false));
     }
+    mark_fast_nodes(&mut vm.blocks, tree, fast);
     vm.adopt_syms();
     Ok(vm.block_value(tree))
 }

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::value::{TAG_FUNC, Value};
+use crate::value::{TAG_FUNC, TAG_STR, TAG_TABLE, Value};
 use crate::vm::{Args, N, NativeFn, Vm};
 
 use super::re::{is_es_ws, js_re_parse, js_re_prop_match};
@@ -48,6 +48,7 @@ pub(crate) const NATIVES: &[(&str, NativeFn)] = &[
     ("js-parse", js_parse), ("js-tick", js_tick), ("js-date-now", js_date_now),
     ("js-f64-bits", js_f64_bits), ("js-bits-f64", js_bits_f64),
     ("js-f32-bits", js_f32_bits), ("js-bits-f32", js_bits_f32),
+    ("js-fast-get", js_fast_get), ("js-fast-set", js_fast_set),
     ("js-parse-f64", js_parse_f64),
     ("js-num-to-str", js_num_to_str), ("js-f64-fixed", js_f64_fixed),
     ("js-f64-exp", js_f64_exp), ("js-f64-prec", js_f64_prec),
@@ -118,6 +119,123 @@ pub(super) fn js_err(vm: &mut Vm, kind: &str, msg: &str) -> Value {
 #[inline] pub(super) fn js_syntax_err(vm: &mut Vm, msg: &str) -> Value { js_err(vm, "SyntaxError", msg) }
 
 // ---- host, OXC parser, tick budget & CPU bitcasts ----
+
+/// Sentinel keys the ordinary-object fast paths compare against, cached per VM beside the
+/// interned strings they are held by (each pinned at first use so a collection keeps them).
+#[derive(Clone, Copy)]
+pub(crate) struct JsFastKeys {
+    tag: Value,
+    kind_obj: Value,
+    kind_arr: Value,
+    kind_fn: Value,
+    proto: Value,
+    descs: Value,
+    proxy_revoked: Value,
+    ta_name: Value,
+    length: Value,
+    undef: Value,
+}
+
+impl JsFastKeys {
+    /// The same keys with every heap value passed through `f` (a VM copy renames pointers).
+    pub(crate) fn renamed(&self, f: impl Fn(Value) -> Value) -> Self {
+        JsFastKeys {
+            tag: f(self.tag),
+            kind_obj: f(self.kind_obj),
+            kind_arr: f(self.kind_arr),
+            kind_fn: f(self.kind_fn),
+            proto: f(self.proto),
+            descs: f(self.descs),
+            proxy_revoked: f(self.proxy_revoked),
+            ta_name: f(self.ta_name),
+            length: f(self.length),
+            undef: f(self.undef),
+        }
+    }
+}
+
+fn js_fast_keys(vm: &mut Vm) -> JsFastKeys {
+    if let Some(k) = vm.host.js_fast_keys {
+        return k;
+    }
+    let tag = vm.get_global("ES-TAG-KEY");
+    let kind_obj = vm.get_global("ES-KIND-OBJ");
+    let kind_arr = vm.get_global("ES-KIND-ARR");
+    let kind_fn = vm.get_global("ES-KIND-FN");
+    let proto = vm.get_global("ES-PROTO-KEY");
+    let descs = vm.get_global("ES-DESCS-KEY");
+    let proxy_revoked = vm.get_global("ES-PROXY-REVOKED");
+    let undef = vm.get_global("ES-UNDEF");
+    let ta_name = vm.string(b"[[TypedArrayName]]");
+    let length = vm.string(b"length");
+    let k = JsFastKeys { tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef };
+    for v in [tag, kind_obj, kind_arr, kind_fn, proto, descs, proxy_revoked, ta_name, length, undef] {
+        vm.root_forever(v);
+    }
+    vm.host.js_fast_keys = Some(k);
+    k
+}
+
+/// `(js-fast-get o k)`: an ordinary table's own or inherited data property for string key
+/// `k`, ES-UNDEF when the chain ends, or nil to ask `es-obj-get` for an exotic case.
+fn js_fast_get(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let o = vm.arg(a, 0);
+    let k = vm.arg(a, 1);
+    if !o.is(TAG_TABLE) || !k.is(TAG_STR) {
+        return ret1(vm, a, Value::NIL);
+    }
+    let keys = js_fast_keys(vm);
+    let mut cur = o;
+    loop {
+        if cur.is_nil() {
+            return ret1(vm, a, keys.undef);
+        }
+        if !cur.is(TAG_TABLE) {
+            return ret1(vm, a, Value::NIL);
+        }
+        let tag = vm.get(cur, keys.tag);
+        if tag != keys.kind_obj && tag != keys.kind_arr && tag != keys.kind_fn {
+            return ret1(vm, a, Value::NIL);
+        }
+        if !vm.get(cur, keys.proxy_revoked).is_nil() || !vm.get(cur, keys.ta_name).is_nil() {
+            return ret1(vm, a, Value::NIL);
+        }
+        if !vm.get(cur, keys.descs).is_nil() {
+            return ret1(vm, a, Value::NIL);
+        }
+        let v = vm.get(cur, k);
+        if !v.is_nil() {
+            return ret1(vm, a, v);
+        }
+        cur = vm.get(cur, keys.proto);
+    }
+}
+
+/// `(js-fast-set o k v)`: stores an existing own data property of an ordinary table, answering
+/// #t; nil leaves the assignment to `es-obj-set-with` (new keys, accessors, arrays' length).
+fn js_fast_set(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    let o = vm.arg(a, 0);
+    let k = vm.arg(a, 1);
+    let v = vm.arg(a, 2);
+    if !o.is(TAG_TABLE) || !k.is(TAG_STR) {
+        return ret1(vm, a, Value::NIL);
+    }
+    let keys = js_fast_keys(vm);
+    let tag = vm.get(o, keys.tag);
+    if tag != keys.kind_obj && tag != keys.kind_arr && tag != keys.kind_fn {
+        return ret1(vm, a, Value::NIL);
+    }
+    if k == keys.length
+        || !vm.get(o, keys.proxy_revoked).is_nil()
+        || !vm.get(o, keys.ta_name).is_nil()
+        || !vm.get(o, keys.descs).is_nil()
+        || vm.get(o, k).is_nil()
+    {
+        return ret1(vm, a, Value::NIL);
+    }
+    let _ = vm.set(o, k, v);
+    ret1(vm, a, Value::TRUE)
+}
 
 fn js_date_now(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64);

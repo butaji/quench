@@ -21,6 +21,19 @@ pub fn mix(h: u64, x: u64) -> u64 {
 }
 
 #[inline]
+pub fn hash_bytes64(b: &[u8]) -> u64 {
+    let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
+    let (chunks, rest) = b.as_chunks::<WORD>();
+    for &c in chunks {
+        h = (h ^ u64::from_le_bytes(c)).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1);
+    }
+    let mut tail = [0u8; WORD];
+    tail[..rest.len()].copy_from_slice(rest);
+    h = (h ^ u64::from_le_bytes(tail)).wrapping_mul(GOLDEN);
+    h ^ (h >> HALF_BITS)
+}
+
+#[inline]
 pub fn hash_bytes(b: &[u8]) -> u32 {
     let mut h = (b.len() as u64).wrapping_mul(GOLDEN);
     let (chunks, rest) = b.as_chunks::<WORD>();
