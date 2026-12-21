@@ -22,7 +22,7 @@
 (define ES-ARG-LINK (table))
 (define ES-KEYS-KEY "\xffjs-keys")
 (define ES-KEYS-SEQ (table))
-(define ES-EXT-KEY (table))
+(define ES-EXT-KEY "\xffjs-ext")
 (define ES-ERR-KEY (table))
 (define ES-PRIM-VAL (table))
 (define ES-SYM-ID (table))
@@ -61,7 +61,7 @@
   (if (> i (+ n 1)) t
       (do (rawset t i ES-UNDEF)
           (es-frame-fill t (+ i 1) n))))
-(define ES-NUM-STR-MAX 8192)
+(define ES-NUM-STR-MAX 65536)
 
 ; Cached Lua stdlib helpers.
 (define ES-STR-LEN (get string "len"))
