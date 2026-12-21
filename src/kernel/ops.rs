@@ -55,7 +55,15 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%null?", 1, |_, a| Ok(Value::Int(i64::from(matches!(a[0], Value::Nil)))), Shape::Plain),
     ("%write", 2, |_, a| { if int(a[0])? == 2 { eprintln!("{}", show(a[1])) } else { println!("{}", show(a[1])) } Ok(Value::Int(0)) }, Shape::Plain),
     ("%exit", 1, |_, a| { let _ = std::io::stdout().flush(); std::process::exit(int(a[0])? as i32) }, Shape::Plain),
+    ("%now", 0, |_, _| Ok(Value::Int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64))), Shape::Plain),
+    ("%clock", 0, |_, _| Ok(Value::Float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
 ];
+
+/// The process's clock: the time since the first call of `%clock`.
+fn clock_start() -> &'static std::time::Instant {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now)
+}
 
 /// The index in `OPS` of the op named `name`: the bytecode opcode of that op.
 pub fn find(name: &str) -> Option<usize> {

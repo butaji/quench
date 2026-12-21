@@ -31,9 +31,16 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
     kq_term_with(tree, &format!("(quote ({}))", args.join(" ")))
 }
 
+/// The program text of the Lua language: the shared core, the number text, the pattern matcher and the
+/// libraries, then Lua's own semantics.
+pub fn lua_spec() -> String {
+    let files = ["qc/kernel/lang.qc", "qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc"];
+    files.iter().map(|f| compiled(f)).collect::<Vec<_>>().join("\n")
+}
+
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
 pub fn kq_term_with(tree: &str, argv: &str) -> Result<String, String> {
-    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", spec("qc/kernel/lua.qc")))
+    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", lua_spec()))
 }
 
 /// Runs `f`, returning its result and the time it took.
