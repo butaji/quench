@@ -33,7 +33,8 @@
 (define (more? xs n) (if (%null? xs) #f (if (%lt n 1) #t (more? (%cdr xs) (%sub n 1)))))
 (define (bucket-of ix k) (%add 1 (%and (%hash k) (%sub (%len ix) 2))))
 (define (find o k)
-  (if (index? o) (let ((ix (%load o 4))) (entry (%load ix (bucket-of ix k)) k)) (entry (%load o 0) k)))
+  (let ((ix (%load o 4)))
+    (if (%eq? (%kind ix) (quote ptr)) (entry (%load ix (bucket-of ix k)) k) (entry (%load o 0) k))))
 (define (get-own o k) (let ((e (find o k))) (if (%null? e) (quote ()) (%load e 1))))
 (define (set-own o k v)
   (let ((e (find o k)))
@@ -58,12 +59,12 @@
 
 ; ---- values ----
 (define (int? v) (%eq? (%kind v) (quote int)))
+(define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flt? v) (%eq? (%kind v) (quote float)))
 (define (num? v) (if (int? v) #t (flt? v)))
 (define (str? v)
   (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (if (%eq? v #f) #f (text-sym? v))) #f))
 (define (tofloat v) (if (int? v) (%i2f v) v))
-(define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 
 ; ---- text: codes of ints, string length and order, and the text of a list of values ----
 (define (digit-codes n acc)
@@ -94,13 +95,18 @@
 (define (push-vals names vals env)
   (cond ((%null? names) env)
         ((%eq? (%car names) VA) (%cons (box vals) env))
-        (else (push-vals (%cdr names) (rest-of vals) (%cons (box (first vals)) env)))))
+        ((%null? vals) (push-vals (%cdr names) vals (%cons (box (quote ())) env)))
+        (else (push-vals (%cdr names) (%cdr vals) (%cons (box (%car vals)) env)))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))
 (define (cx-var name sc)
   (let ((i (slot-of name sc)))
-    (if (%lt i 0) (cx-global name) (fn (env) (%load (env-box env i) 0)))))
+    (cond ((%lt i 0) (cx-global name))
+          ((%eq? i 0) (fn (env) (%load (%car env) 0)))
+          ((%eq? i 1) (fn (env) (%load (%car (%cdr env)) 0)))
+          ((%eq? i 2) (fn (env) (%load (%car (%cdr (%cdr env))) 0)))
+          (else (fn (env) (%load (env-box env i) 0))))))
 ; the writer of a name: (fn (env v))
 (define (cx-set name sc)
   (let ((i (slot-of name sc)))
@@ -121,7 +127,7 @@
 (define (cx-fn lead names locals run)
   (fn (env) (fn (this args)
     (let ((r (run (push-vals locals (quote ()) (push-vals names (if lead (%cons this args) args) env)))))
-      (if (ret? r) (%cdr r) (quote ()))))))
+      (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f) (%cdr r) (quote ()))))))
 
 ; ---- statements: (fn (env) signal); a signal is normal, break, continue, or (return . values) ----
 (define (cs-seq run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))
