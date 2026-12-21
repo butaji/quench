@@ -63,7 +63,9 @@
         ((is a (quote F)) (fs-env (nth a 3)))
         ((is a (quote G)) (fs-env (g-env a)))
         (else 0)))
-(define (fs-env env) (if (%null? env) 1 (if (fs? (%cdr (%car env))) (fs-env (%cdr env)) 0)))
+(define (fs-env env) (if (%null? env) 1 (if (fs-bind? (%cdr (%car env))) (fs-env (%cdr env)) 0)))
+; a captured scalar (a slot index, a counter) is bounded by its scope: it does not make a closure non-FS
+(define (fs-bind? a) (if (static? a) (if (mem? (%kind (val a)) (quote (int sym))) 1 (fs? a)) (fs? a)))
 (define (all-fs? xs) (if (%null? xs) 1 (if (fs? (%car xs)) (all-fs? (%cdr xs)) 0)))
 (define (abs-r x) (list (quote R) x))
 (define (abs-fn x) (list (quote R) x (quote fn)))
@@ -330,9 +332,11 @@
            (let ((term (scope-term (fn () (lift (sp body (app (bind params args) (app (gents group) (nth group 1)))))))))
              (begin (set! memo-defs (%cons (list g hs term) memo-defs)) (emit-call g hs))))))
 
-; a recursive call whose arguments have no residual value outside blocks unfolds, until
-; UNFOLD-BUDGET unfoldings with a non-FS argument have run in this mix; after that it is residualized.
-; A call with only FS arguments (finite program data) is not counted, so the static program unfolds whole.
+; a recursive call unfolds when its arguments have no residual value outside blocks, or under static control
+; (dyn-ctl = 0): the static program decides its end, so a dynamic argument on the spine is no obstacle there.
+; Under dynamic control it unfolds until UNFOLD-BUDGET unfoldings with a non-FS argument have run in this mix;
+; after that it is residualized. Static unfolds are not budgeted: a static counter (an index walk) ends with the
+; program, and a static recursion costs what the static program costs.
 (define (spine-ok-1? a) (cond ((is a (quote R)) 0) ((is a (quote P)) (if (spine-ok-1? (val a)) (spine-ok-1? (nth a 2)) 0)) (else 1)))
 (define (spine-ok? xs) (if (%null? xs) 1 (if (spine-ok-1? (%car xs)) (spine-ok? (%cdr xs)) 0)))
 (define (unfold-G params body group args)
@@ -341,11 +345,13 @@
   (let ((group (list (%car (nth f 2)) (nth f 4) (nth (nth f 2) 2))) (name (nth f 1)))
     (let ((params (nth (nth f 3) 1)) (body (nth (nth f 3) 2)) (id (nth (nth f 3) 3)))
       (if (rec? id name body (%car group))
-          (if (spine-ok? args)
-              (if (if (%lt unfolds UNFOLD-BUDGET) 1 (all-fs? args))
-                  (unfold-rec name group params body id args)
-                  (memo-call name group params body id (map gen-arg args) 1))
-              (memo-call name group params body id args 0))
+          (if (%lt 0 dyn-ctl)
+              (if (spine-ok? args)
+                  (if (if (%lt unfolds UNFOLD-BUDGET) 1 (all-fs? args))
+                      (unfold-rec name group params body id args)
+                      (memo-call name group params body id (map gen-arg args) 1))
+                  (memo-call name group params body id args 0))
+              (unfold-rec name group params body id args))
           (unfold-G params body group args)))))
 ; a recursive call unfolds unless its static key is already being unfolded further up: then the same
 ; static recursion would repeat without end. The outer unfolding of a repeated key is then undone
@@ -365,7 +371,7 @@
           (begin (set! repeated (%cons key repeated)) (memo-call name group params body id args 0))
           (let ((saved active) (m undo) (b0 buf) (t0 memo-table) (d0 memo-defs))
             (begin (set! active (%cons key active))
-                   (set! unfolds (if (all-fs? args) unfolds (%add unfolds 1)))
+                   (set! unfolds (if (%lt 0 dyn-ctl) (if (all-fs? args) unfolds (%add unfolds 1)) unfolds))
                    (let ((r (unfold-G params body group args)))
                      (begin (set! active saved)
                             (if (has-key? key repeated (len repeated))
