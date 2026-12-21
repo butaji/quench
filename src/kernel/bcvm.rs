@@ -226,10 +226,14 @@ impl Vm {
 
     #[inline(always)]
     fn load(&self, a: &Arg) -> Value {
-        match a {
-            Arg::Reg(r) => self.regs[self.base + *r as usize].clone(),
-            Arg::Env(i) => self.cur.env.borrow()[*i as usize].clone(),
-            Arg::Const(k) => self.cur.code.consts[*k as usize].clone(),
+        let v = match a {
+            Arg::Reg(r) => &self.regs[self.base + *r as usize],
+            Arg::Const(k) => &self.cur.code.consts[*k as usize],
+            Arg::Env(i) => return self.cur.env.borrow()[*i as usize].clone(),
+        };
+        match v {
+            Value::Int(i) => Value::Int(*i),
+            other => other.clone(),
         }
     }
 
