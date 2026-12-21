@@ -8,6 +8,7 @@ pub mod cost;
 pub mod diff;
 pub mod generate;
 pub mod js;
+pub mod jstree;
 pub mod kernel;
 pub mod laws;
 pub mod lua_kernel;

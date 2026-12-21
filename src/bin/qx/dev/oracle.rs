@@ -10,6 +10,7 @@ use ql::kernel::{Value, show};
 
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term};
+use super::jstree;
 use super::luatree;
 use ql::qc::built;
 
@@ -61,6 +62,7 @@ const CORPORA: &[(&str, Load, &[&str])] = &[
     ("kq", kq, &["cek", "meta", "bc", "mix"]),
     ("surface", surface, &["cek", "meta", "bc"]),
     ("lua", lua, &["cek", "bc"]),
+    ("js", js, &["cek", "bc"]),
     ("awfy", awfy, &["cek", "bc"]),
     ("random", random, &["meta", "bc"]),
 ];
@@ -107,6 +109,23 @@ fn lua() -> Result<Vec<Program>, String> {
             let src = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
             let line = header(&name, &String::from_utf8_lossy(&src), "-- => ")?;
             lua_program(&name, &src, format!("{}\n", line.replace("\\n", "\n").replace("\\t", "\t")))
+        })
+        .collect()
+}
+
+/// The JS scripts of `qc/kernel/js-tests`: each one's KQ term (`jstree`, then `js.qc`) and its expected output.
+fn js() -> Result<Vec<Program>, String> {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/js-tests");
+    let mut paths: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let src = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+            let line = header(&name, &String::from_utf8_lossy(&src), "// => ")?;
+            let tree = jstree::kq_tree(&src, &name)?;
+            Ok(Program { name, term: jstree::kq_term(&tree)?, want: Some(format!("{}\n", line.replace("\\n", "\n"))) })
         })
         .collect()
 }

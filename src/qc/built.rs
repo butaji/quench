@@ -53,6 +53,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("qc/kernel/infer-tests/27-shadowing.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer-tests/27-shadowing.qc"))),
     ("qc/kernel/infer-tests/28-reset-no-shift.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer-tests/28-reset-no-shift.qc"))),
     ("qc/kernel/infer.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/infer.qc"))),
+    ("qc/kernel/js.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/js.qc"))),
     ("qc/kernel/lua.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/lua.qc"))),
     ("qc/kernel/mix.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/mix.qc"))),
     ("qc/kernel/surface-tests/01-define-fib.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/surface-tests/01-define-fib.qc"))),

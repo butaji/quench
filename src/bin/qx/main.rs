@@ -16,6 +16,8 @@
 //! qx js [--check] FILE.js           run JavaScript (the generated compiler, qc/gen/js-compiler.qc)
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
 //! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
+//! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
+//! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
 //! qx oracle                       every corpus on every tier, diffed against its oracle; the Test262 sample
 //! qx rss CMD ARGS...               print peak resident set size in KB
@@ -25,7 +27,7 @@
 
 mod dev;
 
-use dev::{cost, diff, generate, js, kernel, laws, lua_kernel, luatree, oracle, prim, prof, quench, repl, rss, run, test262, watch};
+use dev::{cost, diff, generate, js, jstree, kernel, laws, lua_kernel, luatree, oracle, prim, prof, quench, repl, rss, run, test262, watch};
 #[cfg(feature = "lint")]
 use dev::lint;
 
@@ -60,6 +62,8 @@ fn main() {
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
         "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
         "luatree" => luatree::command(rest),
+        "jstree" => jstree::command(rest),
+        "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
         "oracle" => oracle::command(rest),
         "rss" => rss::command(rest),
