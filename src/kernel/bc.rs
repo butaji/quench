@@ -20,6 +20,7 @@ pub enum Arg {
 pub enum Insn {
     Load { dst: u16, src: Arg },
     /// A generic op; `env` says an operand is a captured variable, so the captured variables are borrowed.
+    /// `env` says an operand is a captured variable, which the VM copies out of the heap first.
     Prim { op: u16, dst: u16, args: Box<[Arg]>, env: bool },
     /// `%load p i`, a `Shape::Load` op row.
     Get { dst: u16, p: Arg, i: Arg },
@@ -88,7 +89,7 @@ impl Fun<'_> {
     fn arg(&mut self, t: &Term) -> Arg {
         let known = match t {
             Term::Lit(v) => return self.konst(v.clone()),
-            Term::Var(_, n) => self.lookup(n),
+            Term::Var(n) => self.lookup(n),
             _ => None,
         };
         known.unwrap_or_else(|| {
@@ -112,7 +113,7 @@ impl Fun<'_> {
     fn emit(&mut self, t: &Term, dst: u16) {
         let insn = match t {
             Term::Lit(v) => Insn::Load { dst, src: self.konst(v.clone()) },
-            Term::Var(_, n) => match self.lookup(n) {
+            Term::Var(n) => match self.lookup(n) {
                 Some(src) => Insn::Load { dst, src },
                 None => Insn::Fail(n.clone()),
             },
@@ -261,7 +262,7 @@ impl Fun<'_> {
 fn free_vars(t: &Term, bound: &mut Vec<Name>, out: &mut Vec<Name>) {
     match t {
         Term::Lit(_) => {}
-        Term::Var(_, n) => {
+        Term::Var(n) => {
             if !bound.iter().any(|b| Rc::ptr_eq(b, n)) && !out.iter().any(|o| Rc::ptr_eq(o, n)) {
                 out.push(n.clone());
             }
