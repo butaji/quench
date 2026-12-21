@@ -5,12 +5,15 @@
 //! on the JS path, so its row is the sample of the existing runner.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use ql::kernel::{Value, show};
 
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::jstree;
+use super::lpt::Times;
 use super::parse;
 use ql::qc::algebra;
 
@@ -203,23 +206,10 @@ fn random() -> Result<Vec<Program>, String> {
     Ok(out)
 }
 
-/// One cell: a tier's output for each program of a corpus, compared with the program's oracle.
-fn run_cell(corpus: &'static str, tier: &'static str, run: Tier, programs: &[Program], wants: &[String]) -> Cell {
-    let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
-    for (p, want) in programs.iter().zip(wants) {
-        let got = run(p);
-        if got == *want {
-            cell.pass += 1;
-        } else {
-            cell.diffs.push(format!("{}: want {want}, got {got}", p.name));
-        }
-    }
-    cell
-}
-
 /// Every corpus, each tier of its row: the cells, in table order. The oracle of a corpus program is
-/// its expected output, else the CEK's. Each cell runs on its own thread (a run interns its symbols
-/// on its thread), so the cells share the cores.
+/// its expected output, else the CEK's. Each run of a program on a tier is one job; the jobs share
+/// the cores longest first (`lpt`), each on a thread of its own (a run interns its symbols on its
+/// thread).
 pub fn cells() -> Result<Vec<Cell>, String> {
     let mut corpora = Vec::new();
     for (corpus, load, rows) in CORPORA {
@@ -228,14 +218,63 @@ pub fn cells() -> Result<Vec<Cell>, String> {
         let tiers = rows.iter().map(|row| TIERS.iter().find(|(t, _)| t == row).copied().ok_or_else(|| format!("no tier {row}"))).collect::<Result<Vec<_>, _>>()?;
         corpora.push((*corpus, programs, wants, tiers));
     }
-    Ok(std::thread::scope(|s| {
-        let handles: Vec<_> = corpora
-            .iter()
-            .flat_map(|(corpus, programs, wants, tiers)| tiers.iter().map(move |&(tier, run)| s.spawn(move || run_cell(corpus, tier, run, programs, wants))))
+    // A job: its corpus, its tier in the corpus's row, its program.
+    let jobs: Vec<(usize, usize, usize)> = corpora
+        .iter()
+        .enumerate()
+        .flat_map(|(c, (_, programs, _, tiers))| (0..tiers.len()).flat_map(move |t| (0..programs.len()).map(move |p| (c, t, p))))
+        .collect();
+    let key = |&(c, t, p): &(usize, usize, usize)| format!("{} {} {}", corpora[c].0, corpora[c].3[t].0, corpora[c].1[p].name);
+    let mut times = Times::load(TIMES);
+    let order = times.order(&jobs.iter().map(key).collect::<Vec<_>>());
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    // Each job's output and time, by job.
+    let ran: Vec<(usize, String, Duration)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut out = Vec::new();
+                    while let Some(&j) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let (c, t, p) = jobs[j];
+                        // A fresh thread per run: a run interns its symbols on its thread.
+                        let at = Instant::now();
+                        let got = std::thread::scope(|run| run.spawn(|| (corpora[c].3[t].1)(&corpora[c].1[p])).join().expect("a run panicked"));
+                        out.push((j, got, at.elapsed()));
+                    }
+                    out
+                })
+            })
             .collect();
-        handles.into_iter().map(|h| h.join().expect("a cell panicked")).collect()
-    }))
+        handles.into_iter().flat_map(|h| h.join().expect("an oracle worker panicked")).collect()
+    });
+    let mut got = vec![String::new(); jobs.len()];
+    for (j, out, took) in ran {
+        times.record(&key(&jobs[j]), took);
+        got[j] = out;
+    }
+    times.save();
+    let mut cells = Vec::new();
+    let mut j = 0;
+    for (corpus, programs, wants, tiers) in &corpora {
+        for &(tier, _) in tiers {
+            let mut cell = Cell { corpus, tier, pass: 0, total: programs.len(), diffs: Vec::new() };
+            for (p, want) in programs.iter().zip(wants) {
+                if got[j] == *want {
+                    cell.pass += 1;
+                } else {
+                    cell.diffs.push(format!("{}: want {want}, got {}", p.name, got[j]));
+                }
+                j += 1;
+            }
+            cells.push(cell);
+        }
+    }
+    Ok(cells)
 }
+
+/// The oracle jobs' times, by `corpus tier program`, for the order they run in.
+const TIMES: &str = "oracle";
 
 /// The Test262 sample: the JS runner's filter and root, run as `qx test262` (its pass and total).
 const TEST262_ROOT: &str = "/home/user/test262";
