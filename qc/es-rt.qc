@@ -3372,6 +3372,7 @@
                   (let ((o (es-init-err this agg-proto (es-arg args 1) (es-arg args 2))))
                     (es-def-non-enum o "errors" (let ((l (es-to-iterable-arr (es-arg args 0)))) (if (rawequal l (es-arg args 0)) (es-arr-slice-from-obj l 0 (es-arr-len l) (es-arr-new)) l))) o)) 2)))
           (rawset AggCtor ES-PROTO-KEY (rawget global "Error"))))
+      (es-install-module-source global obj-proto)
       (let ((h (es-obj-new)))
         (rawset h "global" global)
         (es-def-method h "evalScript" (fn (this args) (ji-run (js-parse (es-to-str (es-arg args 0)) #f))) 1)
@@ -3381,6 +3382,7 @@
               (when (es-obj? ab) (rawset ab "[[Detached]]" #t) (rawset ab "[[ByteLength]]" 0) (rawset ab "byteLength" 0))
               ES-UNDEF)) 1)
         (es-def-method h "createRealm" (fn (this args) (es-create-realm h)) 0)
+        (es-def-data-desc h "AbstractModuleSource" (rawget ES-R "AbstractModuleSource") #t #f #t)
         (es-def-method h "gc" (fn (this args) ES-UNDEF) 0)
         (let ((dda (es-fn-wrap-native (fn (t a) ES-NULL) "" 0)))
           (rawset dda ES-HTML-DDA #t)
@@ -4867,11 +4869,41 @@
       (rawset r "global" (rawget cs "global"))
       (rawset r "detachArrayBuffer" (rawget h "detachArrayBuffer"))
       (rawset r "createRealm" (rawget h "createRealm"))
+      (es-def-data-desc r "AbstractModuleSource" (rawget cs "AbstractModuleSource") #t #f #t)
       (es-def-method r "evalScript"
         (fn (t2 a2)
           (let ((src (es-to-str (es-arg a2 0))))
             (es-realm-with cs (fn () (ji-run (js-parse src #f)))))) 1)
       r)))
+
+; ---- AbstractModuleSource / ModuleSource (source phase imports) ----
+
+(define (es-module-source-new class-name)
+  (let ((o (es-obj-new-proto (rawget ES-R "ModuleSource.prototype"))))
+    (rawset o "[[ModuleSourceClassName]]" class-name)
+    o))
+
+(define (es-install-module-source global obj-proto)
+  (let ((abs-proto (es-obj-new-proto obj-proto))
+        (abs-ctor (es-fn-wrap
+                    (fn (this args nt)
+                      (es-throw-type-error "AbstractModuleSource cannot be constructed"))
+                    "AbstractModuleSource" 0)))
+    (es-def-data-desc abs-ctor "prototype" abs-proto #f #f #f)
+    (es-def-data-desc abs-proto "constructor" abs-ctor #t #f #t)
+    (es-def-desc abs-proto (es-well-known-sym "toStringTag")
+      (es-fn-wrap-native
+        (fn (this args)
+          (let ((cn (if (es-object-or-fn? this)
+                        (rawget this "[[ModuleSourceClassName]]")
+                        nil)))
+            (if (es-str? cn) cn ES-UNDEF)))
+        "get [Symbol.toStringTag]" 0)
+      nil #f #t)
+    (let ((ms-proto (es-obj-new-proto abs-proto)))
+      (rawset ES-R "ModuleSource.prototype" ms-proto))
+    (rawset ES-R "AbstractModuleSource" abs-ctor)
+    (rawset ES-R "AbstractModuleSource.prototype" abs-proto)))
 
 ; ---- ShadowRealm (ECMA-262 ShadowRealm proposal) ----
 
@@ -4935,7 +4967,11 @@
       (let ((dyn (if (es-fn? ji-dynamic-import) ji-dynamic-import (rawget ES-R "%dyn-import"))))
         (if (not (es-fn? dyn))
             (es-fa-rej cap (es-make-error "TypeError" "Dynamic import not supported"))
-            (let-values ((ok-i p) (pcall (fn () (es-realm-with sr-realm (fn () (dyn spec nil ES-UNDEF #f))))))
+            (let-values ((ok-i p) (pcall (fn () (es-realm-with sr-realm (fn ()
+                              (let ((p (dyn spec nil ES-UNDEF #f)))
+                                (let ((drain (rawget ES-R "drain-jobs")))
+                                  (when (es-fn? drain) (drain)))
+                                p))))))
               (if (not ok-i)
                   (es-fa-rej cap (es-make-error "TypeError" (.. "ShadowRealm importValue failed: " (es-safe-str (es-normalize-err p)))))
                   (let ((on-ok (fn (ns)
