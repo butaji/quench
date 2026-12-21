@@ -88,6 +88,19 @@ pub fn int_fast(name: &str) -> Option<fn(i64, i64) -> i64> {
     })
 }
 
+/// The inlined float form of a two-operand float row (comparisons give 1 or 0), for the bytecode VM.
+pub fn float_fast(name: &str) -> Option<fn(f64, f64) -> Value> {
+    Some(match name {
+        "%fadd" => |x, y| Value::Float(x + y),
+        "%fsub" => |x, y| Value::Float(x - y),
+        "%fmul" => |x, y| Value::Float(x * y),
+        "%fdiv" => |x, y| Value::Float(x / y),
+        "%flt" => |x, y| Value::Int(i64::from(x < y)),
+        "%feq" => |x, y| Value::Int(i64::from(x == y)),
+        _ => return None,
+    })
+}
+
 fn int(v: &Value) -> Result<i64, String> {
     match v {
         Value::Int(i) => Ok(*i),

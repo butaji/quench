@@ -43,6 +43,7 @@ pub fn run(top: Rc<Code>) -> Result<Value, String> {
 }
 
 impl Vm {
+    #[inline(always)]
     fn exec(&mut self, insn: &Insn) -> Result<Flow, String> {
         match insn {
             Insn::Load { dst, src } => {
@@ -56,6 +57,20 @@ impl Vm {
             Insn::Int2 { op, f, dst, a, b } => {
                 let v = match (self.int_of(a), self.int_of(b)) {
                     (Some(x), Some(y)) => Value::Int(f(x, y)),
+                    _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                };
+                self.set(*dst, v)
+            }
+            Insn::IntImm { op, f, dst, a, imm } => {
+                let v = match self.int_of(a) {
+                    Some(x) => Value::Int(f(x, *imm)),
+                    None => OPS[*op as usize].2(&[&self.load(a), &Value::Int(*imm)])?,
+                };
+                self.set(*dst, v)
+            }
+            Insn::Flt2 { op, f, dst, a, b } => {
+                let v = match (self.flt_of(a), self.flt_of(b)) {
+                    (Some(x), Some(y)) => f(x, y),
                     _ => self.prim(*op, &[a.clone(), b.clone()])?,
                 };
                 self.set(*dst, v)
@@ -84,10 +99,7 @@ impl Vm {
                 let f = self.load(f);
                 let at = self.push_args(args);
                 // The arguments move down over the frame they replace.
-                for i in 0..args.len() {
-                    self.regs.swap(self.base + i, at + i);
-                }
-                self.regs.truncate(self.base + args.len());
+                self.regs.drain(self.base..at);
                 if let (Value::Kont(_), Some(e)) = (&f, self.frames.last_mut()) {
                     e.delim = true;
                 }
@@ -119,6 +131,7 @@ impl Vm {
     }
 
     /// Applies `f` to the arguments in the registers from `at` on.
+    #[inline(always)]
     fn apply(&mut self, f: Value, at: usize) -> Result<Flow, String> {
         let n = self.regs.len() - at;
         match f {
@@ -160,6 +173,7 @@ impl Vm {
     }
 
     /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op.
+    #[inline(always)]
     fn prim(&self, op: u16, args: &[Arg]) -> Result<Value, String> {
         let env = self.cur.env.borrow();
         let at = |a: &Arg| match a {
@@ -178,6 +192,7 @@ impl Vm {
     }
 
     /// Pushes the values of `args` as the next registers; returns where they start.
+    #[inline(always)]
     fn push_args(&mut self, args: &[Arg]) -> usize {
         let at = self.regs.len();
         args.iter().for_each(|a| self.regs.push(self.load(a)));
@@ -185,7 +200,7 @@ impl Vm {
     }
 
     /// The int an operand holds, read without copying it.
-    #[inline]
+    #[inline(always)]
     fn int_of(&self, a: &Arg) -> Option<i64> {
         match a {
             Arg::Reg(r) => int(&self.regs[self.base + *r as usize]),
@@ -194,7 +209,16 @@ impl Vm {
         }
     }
 
-    #[inline]
+    #[inline(always)]
+    fn flt_of(&self, a: &Arg) -> Option<f64> {
+        match a {
+            Arg::Reg(r) => match &self.regs[self.base + *r as usize] { Value::Float(f) => Some(*f), _ => None },
+            Arg::Const(k) => match &self.cur.code.consts[*k as usize] { Value::Float(f) => Some(*f), _ => None },
+            Arg::Env(i) => match &self.cur.env.borrow()[*i as usize] { Value::Float(f) => Some(*f), _ => None },
+        }
+    }
+
+    #[inline(always)]
     fn truthy(&self, a: &Arg) -> bool {
         match a {
             Arg::Reg(r) => self.regs[self.base + *r as usize].truthy(),
@@ -202,22 +226,31 @@ impl Vm {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn load(&self, a: &Arg) -> Value {
-        match a {
-            Arg::Reg(r) => self.regs[self.base + *r as usize].clone(),
-            Arg::Env(i) => self.cur.env.borrow()[*i as usize].clone(),
-            Arg::Const(k) => self.cur.code.consts[*k as usize].clone(),
-        }
+        let v = match a {
+            Arg::Reg(r) => &self.regs[self.base + *r as usize],
+            Arg::Const(k) => &self.cur.code.consts[*k as usize],
+            Arg::Env(i) => return self.cur.env.borrow()[*i as usize].clone(),
+        };
+        if let Value::Int(i) = v { Value::Int(*i) } else { v.clone() }
     }
 
-    /// Stores `v` in register `r`. A number or nil being overwritten has nothing to drop, so its
-    /// drop glue (an out-of-line call per instruction) is skipped.
+    /// Stores `v` in register `r`.
     #[inline]
     fn set(&mut self, r: u16, v: Value) {
-        let old = std::mem::replace(&mut self.regs[self.base + r as usize], v);
-        if matches!(old, Value::Int(_) | Value::Float(_) | Value::Nil) {
-            std::mem::forget(old);
+        std::mem::replace(&mut self.regs[self.base + r as usize], v).release();
+    }
+}
+
+impl Value {
+    /// Drops the value; a number or nil has no drop glue, so the out-of-line drop call is skipped.
+    #[inline(always)]
+    fn release(self) {
+        if matches!(self, Value::Int(_) | Value::Float(_) | Value::Nil) {
+            std::mem::forget(self);
+        } else {
+            drop(self);
         }
     }
 }

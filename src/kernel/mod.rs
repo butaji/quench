@@ -17,7 +17,7 @@ use crate::block::{Atom, Blocks, Ref};
 use crate::qc::reader::read_all;
 use machine::Frame;
 
-pub type Name = Rc<str>;
+pub type Name = Rc<String>;
 
 thread_local! {
     static SYMS: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
@@ -131,10 +131,10 @@ pub fn show(v: &Value) -> String {
 fn intern(s: &str) -> Name {
     SYMS.with(|t| {
         let mut t = t.borrow_mut();
-        if let Some(n) = t.get(s) {
+        if let Some(n) = t.get(&s.to_string()) {
             return n.clone();
         }
-        let n: Name = Rc::from(s);
+        let n: Name = Rc::new(s.to_string());
         t.insert(n.clone());
         n
     })
@@ -208,7 +208,7 @@ fn node(b: &Blocks, items: &[Ref], sc: &mut Scope) -> Result<Rc<Term>, String> {
         (Some("reset"), &[body]) => Ok(Rc::new(Term::Reset(compile(b, body, sc)?))),
         (Some("shift"), &[k, body]) => {
             let k = intern(b.sym(k).ok_or_else(|| malformed("shift"))?);
-            Ok(Rc::new(Term::Shift(k.clone(), under(b, Rc::from([k]), body, sc)?)))
+            Ok(Rc::new(Term::Shift(k.clone(), under(b, Rc::new([k]), body, sc)?)))
         }
         (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
         (Some(name), _) if name.starts_with('%') => {

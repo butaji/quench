@@ -1,0 +1,10 @@
+; => 4999950000
+(let ((r (%alloc 3))
+      (step (fn (i)
+              (if (%lt i 100000)
+                  (let ((u (%store r 0 (%add (%load r 0) (%load r 1))))
+                        (v (%store r 1 (%add (%load r 1) 1)))
+                        (w (%store r 2 (%add (%load r 2) 1))))
+                    (step (%add i 1)))
+                  (%load r 0)))))
+  (step 0))
