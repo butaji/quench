@@ -63,7 +63,7 @@
 (define (binding-name!)
   (if (is? (quote <name>)) (let ((s TV)) (if (if (bad-name? s) 1 (if LEX-DECL (%eq? s (quote let)) 0)) (unexpected) 0) (next!) (str-of s))
       (if (if (is? (quote yield)) (not (if STRICT 1 IN-GEN)) 0) (begin (next!) (str-of (quote yield)))
-          (if (if (is? (quote await)) (not (if IN-ASYNC 1 (%eq? GOAL (quote module)))) 0) (begin (next!) (str-of (quote await)))
+          (if (if (is? (quote await)) (not (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC))) 0) (begin (next!) (str-of (quote await)))
               (unexpected)))))
 
 ; ---- programs, directives, statement lists ----
@@ -72,6 +72,7 @@
     (src-open! bytes (%symbytes name))
     (set! GOAL goal) (set! STRICT (%eq? goal (quote module))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
+    (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))
     (next!)
     (let ((body (directives-then (fn () (stmts-until (quote <eof>))))))
       (n1 (quote Script) body)))))
@@ -203,7 +204,7 @@
 (define (using-ahead?)
   (let ((m (mark)))
     (next!)
-    (let ((r (if (is? (quote <name>)) (not NL-BEFORE) 0))) (reset! m) r)))
+    (let ((r (if (if (is? (quote <name>)) 1 (is? (quote await))) (not NL-BEFORE) 0))) (reset! m) r)))
 (define (await-using-ahead?)
   (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) (not IN-FN) 0))
       (let ((m (mark)))
@@ -282,7 +283,7 @@
   (next!)
   (let ((gen (eat? (quote *))))
     (let ((name (if (is? LP) (quote ())
-                    (let ((g IN-GEN) (s IN-ASYNC)) (set! IN-GEN gen) (set! IN-ASYNC async) (let ((n (binding-name!))) (set! IN-GEN g) (set! IN-ASYNC s) n)))))
+                    (let ((g IN-GEN) (s IN-ASYNC) (st IN-STATIC)) (set! IN-GEN gen) (set! IN-ASYNC async) (set! IN-STATIC 0) (let ((n (binding-name!))) (set! IN-GEN g) (set! IN-ASYNC s) (set! IN-STATIC st) n)))))
       (function-rest! (quote FuncExpr) name a async gen 0))))
 ; from `(`: params, body, and the node; src runs from a to the closing }
 (define (function-rest! kind name a async gen method)
@@ -558,7 +559,7 @@
 (define (method-word-ahead?)
   (let ((m (mark)))
     (next!)
-    (let ((r (if (if (is? COMMA) 1 (if (is? (quote :)) 1 (if (is? LP) 1 (if (is? (quote })) 1 (is? (quote =)))))) 0 (not NL-BEFORE))))
+    (let ((r (if (if (is? COMMA) 1 (if (is? (quote :)) 1 (if (is? LP) 1 (if (is? (quote })) 1 (if (is? SEMI) 1 (is? (quote =))))))) 0 (not NL-BEFORE))))
       (reset! m) r)))
 ; a property key: (key . key-kind)
 (define (prop-key!)
