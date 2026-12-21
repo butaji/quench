@@ -17,7 +17,6 @@
 (define PUNCT (punct-table (%cons LP (%cons RP (%cons SEMI (%cons COMMA
   (quote (... // << >> == ~= <= >= :: .. + - * / % ^ # & ~ | < > = { } [ ] : .))))))))
 (define (keyword? s) (mem? s KEYWORDS))
-(define (mem? x xs) (if (%null? xs) 0 (if (%eq? x (%car xs)) 1 (mem? x (%cdr xs)))))
 (define (name-byte? c) (if (alpha? c) 1 (digit? c)))
 ; ---- messages: words joined by spaces, (q X) quoted ----
 (define (words xs) (if (%null? xs) (%symbytes (quote ())) (if (%null? (%cdr xs)) (word (%car xs)) (cat (list (word (%car xs)) (tk1 32) (words (%cdr xs)))))))
@@ -377,7 +376,7 @@
   (cond ((test? (quote ...)) 1)
         ((not (is? (quote <name>))) (ps-error (words (quote (<name> or (q ...) expected)))))
         (else (set! PARAMS (%cons (name!) PARAMS)) (if (test? COMMA) (params-more!) 0))))
-(define (lua-parse bytes chunk)
+(define (lua-parse bytes chunk goal)
   (parse-run (fn ()
     (src-open! bytes (%symbytes chunk))
     (set! DEPTH 0) (set! VARARG 1) (set! PARAMS (quote ()))

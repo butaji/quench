@@ -50,6 +50,8 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%symbyte", 2, |a| Ok(Value::Int(sym(a[0])?.as_bytes().get(usize::try_from(int(a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b)))), Shape::Plain),
     // The float a decimal numeral spells (digits, a point, an exponent), correctly rounded; () when it spells none.
     ("%sym2f", 1, |a| Ok(sym(a[0])?.parse::<f64>().ok().filter(|_| sym(a[0]).is_ok_and(|t| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c)))).map_or(Value::Nil, Value::Float)), Shape::Plain),
+    // A float's shortest round-trip digits in scientific form, `D.DDDeE` (Rust's `{:e}`).
+    ("%fsci", 1, |a| Ok(Value::Sym(super::intern(&format!("{:e}", flt(a[0])?)))), Shape::Plain),
     ("%car", 1, |a| Ok(pair(a[0])?.0.clone()), Shape::Plain),
     ("%cdr", 1, |a| Ok(pair(a[0])?.1.clone()), Shape::Plain),
     ("%cons", 2, |a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone())))), Shape::Plain),
