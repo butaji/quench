@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::bc::{Arg, Code, Insn};
-use super::ops::OPS;
+use super::ops::{OPS, block};
 use super::{Value, show};
 
 /// A closure: its code, and the values it captured.
@@ -50,14 +50,23 @@ impl Vm {
                 let v = self.load(src);
                 self.set(*dst, v)
             }
-            Insn::Prim { op, dst, args } => {
-                let v = self.prim(*op, args)?;
+            Insn::Prim { op, dst, args, env } => {
+                let v = self.prim(*op, args, *env)?;
                 self.set(*dst, v)
+            }
+            Insn::Get { dst, p, i } => {
+                let v = self.get(p, i)?;
+                self.set(*dst, v)
+            }
+            Insn::Put { dst, p, i, v } => {
+                let x = self.load(v);
+                self.put(p, i, x.clone())?;
+                self.set(*dst, x)
             }
             Insn::Int2 { op, f, dst, a, b } => {
                 let v = match (self.int_of(a), self.int_of(b)) {
                     (Some(x), Some(y)) => Value::Int(f(x, y)),
-                    _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                    _ => self.prim(*op, &[a.clone(), b.clone()], true)?,
                 };
                 self.set(*dst, v)
             }
@@ -71,7 +80,7 @@ impl Vm {
             Insn::Flt2 { op, f, dst, a, b } => {
                 let v = match (self.flt_of(a), self.flt_of(b)) {
                     (Some(x), Some(y)) => f(x, y),
-                    _ => self.prim(*op, &[a.clone(), b.clone()])?,
+                    _ => self.prim(*op, &[a.clone(), b.clone()], true)?,
                 };
                 self.set(*dst, v)
             }
@@ -172,13 +181,36 @@ impl Vm {
         self.set(k.live.ret, v);
     }
 
-    /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op.
+    /// The block `p` and the checked index `i` of a block cell.
     #[inline(always)]
-    fn prim(&self, op: u16, args: &[Arg]) -> Result<Value, String> {
-        let env = self.cur.env.borrow();
+    fn cell(&self, p: &Arg, i: &Arg) -> Result<(Value, usize), String> {
+        let i = self.int_of(i).and_then(|i| usize::try_from(i).ok()).ok_or("block index out of range")?;
+        Ok((self.load(p), i))
+    }
+
+    #[inline]
+    fn get(&self, p: &Arg, i: &Arg) -> Result<Value, String> {
+        let (p, i) = self.cell(p, i)?;
+        let v = block(&p)?.borrow().get(i).cloned();
+        v.ok_or_else(|| "block index out of range".into())
+    }
+
+    #[inline]
+    fn put(&self, p: &Arg, i: &Arg, x: Value) -> Result<(), String> {
+        let (p, i) = self.cell(p, i)?;
+        let mut cells = block(&p)?.borrow_mut();
+        *cells.get_mut(i).ok_or("block index out of range")? = x;
+        Ok(())
+    }
+
+    /// Runs op `op` on the operands, borrowed in place: no copy of a value crosses into the op. The
+    /// captured variables are borrowed only when `env` says an operand is one.
+    #[inline(always)]
+    fn prim(&self, op: u16, args: &[Arg], env: bool) -> Result<Value, String> {
+        let env = env.then(|| self.cur.env.borrow());
         let at = |a: &Arg| match a {
             Arg::Reg(r) => &self.regs[self.base + *r as usize],
-            Arg::Env(i) => &env[*i as usize],
+            Arg::Env(i) => &env.as_ref().map_or(&[][..], |e| &e[..])[*i as usize],
             Arg::Const(k) => &self.cur.code.consts[*k as usize],
         };
         let f = OPS[op as usize].2;
@@ -247,11 +279,7 @@ impl Value {
     /// Drops the value; a number or nil has no drop glue, so the out-of-line drop call is skipped.
     #[inline(always)]
     fn release(self) {
-        if matches!(self, Value::Int(_) | Value::Float(_) | Value::Nil) {
-            std::mem::forget(self);
-        } else {
-            drop(self);
-        }
+        if matches!(self, Value::Int(_) | Value::Float(_) | Value::Nil) { std::mem::forget(self) } else { drop(self) }
     }
 }
 
