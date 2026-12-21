@@ -161,11 +161,15 @@ fn thrown_text(vm: &mut Vm, err: Value) -> String {
 /// The compiler must be the rooted value produced by `prepare_image` for this VM.
 pub unsafe fn run_projected(vm: &mut Vm, compiler: Value, src: &str, name: &str) -> Result<(), String> {
     vm.rooted(|vm, r| {
-        let ast = source(vm, src, name)?;
+        let tree = parse_with_mode(&mut vm.blocks, src, name, false)?;
+        let fast = !legacy_observe_needed(&vm.blocks, tree);
+        vm.adopt_syms();
+        let ast = vm.block_value(tree);
         let ast = r.push(vm, ast);
         let program = project::generate(vm, r, compiler, ast, project::JS_INTERP.name)?;
         let proto = boot::residual(vm, program, name)?;
         let main = vm.load(Box::new(proto));
+        set_fast_frames(vm, Some(fast));
         vm.call(main, &[]).map(drop).map_err(|e| thrown_text(vm, e))
     })?;
     drain_jobs(vm)
@@ -366,8 +370,45 @@ pub fn source(vm: &mut Vm, src: &str, filename: &str) -> Result<Value, String> {
     source_with_mode(vm, src, filename, false)
 }
 
+/// Whether code in this lowered tree can observe legacy function frames: the implicit `arguments`
+/// binding, `Function.prototype.arguments`, `Function.prototype.caller`, `with` (its dynamic
+/// property lookups), or code that can create such code at run time (`eval`, `Function`).
+fn legacy_observe_needed(b: &crate::block::Blocks, root: crate::block::Ref) -> bool {
+    use crate::block::Atom;
+    let mut stack = vec![root];
+    while let Some(r) = stack.pop() {
+        match b.atom(r) {
+            Atom::Node(n) => stack.extend_from_slice(b.items(n)),
+            Atom::Sym(s) | Atom::Str(s) => {
+                if s == b"arguments" || s == b"caller" || s == b"eval" || s == b"Function" || s == b"with"
+                    || s.windows(9).any(|w| w == b"arguments") || s.windows(6).any(|w| w == b"caller")
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Tells the runtime whether the running script can observe legacy function frames. `None` leaves
+/// the current setting (a safe nested parse keeps the enclosing script's setting).
+fn set_fast_frames(vm: &mut Vm, fast: Option<bool>) {
+    let Some(fast) = fast else { return };
+    let realm = vm.get_global("ES-R");
+    if realm.is_nil() {
+        return;
+    }
+    let key = vm.string(b"@fast-frames");
+    let _ = vm.set(realm, key, if fast { Value::TRUE } else { Value::NIL });
+}
+
 pub fn source_with_mode(vm: &mut Vm, src: &str, filename: &str, is_module: bool) -> Result<Value, String> {
     let tree = parse_with_mode(&mut vm.blocks, src, filename, is_module)?;
+    if legacy_observe_needed(&vm.blocks, tree) {
+        set_fast_frames(vm, Some(false));
+    }
     vm.adopt_syms();
     Ok(vm.block_value(tree))
 }
@@ -376,6 +417,9 @@ pub fn source_with_mode(vm: &mut Vm, src: &str, filename: &str, is_module: bool)
 pub fn source_bytes_with_mode(vm: &mut Vm, src: &[u8], filename: &str, is_module: bool) -> Result<Value, String> {
     let (text, base) = wtf8::source_text(src);
     let tree = parse_with_mode_base(&mut vm.blocks, &text, filename, is_module, base)?;
+    if legacy_observe_needed(&vm.blocks, tree) {
+        set_fast_frames(vm, Some(false));
+    }
     vm.adopt_syms();
     Ok(vm.block_value(tree))
 }
