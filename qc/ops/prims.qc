@@ -240,6 +240,7 @@
 (defprim arith-int opt (prim::arith_int arith value value opt-value) 9
   (fn (op x y) (if (both-int x y) (int-arith op x y) (none))))
 (defprim arith-num opt (prim::arith_num arith value value opt-value) 9 (fn (op x y) (if (and (is-number x) (is-number y)) (float-arith op (number x) (number y)) (none))))
+(defprim kind-of val (crate::vm::prim::kind_of vm value value) 4)
 (defprim eq opt (prim::eq value value opt-bool) 12
   (fn (x y)
     (if (eq x y) (some (word (ne (bor x crate::value::SIGN_BIT) crate::value::NAN_WORD)))
@@ -247,7 +248,9 @@
         ; or two tables (__eq): decided when both are integers, either is a string, or one only
         ; is a table.
         (if (or (or (both-int x y) (or (is-tag x crate::value::TAG_STR) (is-tag y crate::value::TAG_STR)))
-                (ne (is-table x) (is-table y)))
+                (or (ne (is-table x) (is-table y))
+                    (and (is-table x) (and (is-table y)
+                         (and (eq (table-meta (address x)) 0) (eq (table-meta (address y)) 0))))))
             (some 0) (none)))))
 ; Primitive equality (rawequal, `prim::raw_eq`): equal words are equal unless a NaN; unequal words are
 ; equal only as numbers (number, eq_num): an int or a BigInt (its i64 on the heap), a float exact
@@ -342,9 +345,9 @@
                   (if (dictionary? (way0 s)) (bind (at (dict-entry tp (way0 s))) (if (eq v crate::value::NIL_BITS) (none) (seq (store-entry at v) (some)))) (none)))
               (none)))
         (none))))
-; The raw value of string key K in table T (nil when absent): the shape's slot or the dictionary's
-; entry (table.rs str_get).
-(defprim str-get val (prim::str_get value value value) 24)
+; The raw value of string key K in table T (nil when absent) through the VM's direct-mapped
+; shape/key slot cache (table.rs str_get_cached).
+(defprim str-get-cached val (crate::vm::prim::str_get_cached vm value value value) 8)
 ; The item I of Block T (nil past its items): the Block's own read, through the VM.
 (defprim block-get val (crate::vm::Vm::block_get vm value value value) 12)
 ; T[I] for a string key (its raw value; nil is the answer when T has no metatable) or an integer
@@ -361,7 +364,7 @@
                       (if (ne v crate::value::NIL_BITS) (some v) (absent tp)))
                     (none))))
             (if (is-tag i crate::value::TAG_STR)
-                (let (v (prim str-get t i))
+                (let (v (prim str-get-cached vm t i))
                   (if (ne v crate::value::NIL_BITS) (some v) (absent (address t))))
                 (none)))
         ; A Block's item (nil past its items), read in place rather than by the runtime.

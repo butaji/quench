@@ -2,15 +2,43 @@
 //! constructors and `#`, and their runtime fallbacks.
 
 use crate::vm::abi::coded_prim;
+use crate::heap::shape::{NO_SLOT, Shape};
+use crate::heap::str::Str;
 use crate::heap::table::Table;
 use crate::value::{TAG_TABLE, Value};
 use crate::vm::{Name, Vm};
 
-/// The raw value of the string key `k` in table `t` (nil when absent): `Table::get_str`.
+/// `t[k]` for a string key through the VM's direct-mapped shape/key slot cache.
 #[inline(always)]
-pub(crate) extern "rust-preserve-none" fn str_get(t: Value, k: Value) -> Value {
+pub(crate) extern "rust-preserve-none" fn str_get_cached(vm: &mut Vm, t: Value, k: Value) -> Value {
+    if !t.is(TAG_TABLE) {
+        return Value::NIL;
+    }
     // SAFETY: a table value references a live table; a string value references a live string.
-    unsafe { (*t.as_ptr::<Table>()).get_str(k.as_ptr()) }
+    let tab = unsafe { &*t.as_ptr::<Table>() };
+    let shape = tab.shape();
+    // SAFETY: shapes are permanent.
+    if unsafe { (*shape).dict } {
+        return unsafe { tab.get_str(k.as_ptr::<Str>()) };
+    }
+    let sh = shape as usize;
+    let kp = k.as_ptr::<Str>() as usize;
+    let idx = (sh.rotate_left(7) ^ kp.rotate_left(3)) >> 4 & 511;
+    let e = vm.str_cache[idx];
+    let slot = if e.0 == sh && e.1 == kp {
+        e.2
+    } else {
+        // SAFETY: `shape` and the key are live and permanent.
+        let s = unsafe { Shape::find(shape, k.as_ptr::<Str>()) };
+        vm.str_cache[idx] = (sh, kp, s);
+        s
+    };
+    if slot == NO_SLOT {
+        Value::NIL
+    } else {
+        // SAFETY: `slot` is a slot of the live shaped table's shape.
+        unsafe { *tab.slots().get_unchecked(slot as usize) }
+    }
 }
 
 
