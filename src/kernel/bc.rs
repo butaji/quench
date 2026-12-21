@@ -1,7 +1,7 @@
-//! The bytecode printer: a KQ term to register code, one `Code` per `fn`. Closure conversion: a
-//! closure's free variables are captured by index into its environment vector; `let` variables and
-//! parameters are registers. `letrec` allocates its closures first, then patches their captured
-//! registers after each stage. An op is a `Prim` (or `Int2`) whose opcode is its index in `ops::OPS`.
+//! The bytecode printer: a KQ term to register code, one `Code` per `fn`, in an arena. A closure's free
+//! variables are captured by index into its environment vector; `let` variables and parameters are
+//! registers. `letrec` allocates its closures first, then patches their captured registers after each
+//! stage. An op is a `Prim` whose opcode is its index in `ops::OPS`; int and float rows specialize it.
 //! `reset` and `shift` take their bodies as closures, so the VM runs them as frames.
 
 use std::rc::Rc;
@@ -25,13 +25,13 @@ pub enum Insn {
     Get { dst: u16, p: Arg, i: Arg },
     /// `%store p i v`, a `Shape::Store` op row: it stores `v` and leaves it in `dst`.
     Put { dst: u16, p: Arg, i: Arg, v: Arg },
-    /// A two-operand int row, with its inlined function `f`.
-    Int2 { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, b: Arg },
-    /// An int row whose second operand is an int constant `imm`.
-    IntImm { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: Arg, imm: i64 },
+    /// An int row whose operands are both registers.
+    IntRR { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, b: u16 },
+    /// An int row whose first operand is a register and second an int constant.
+    IntRI { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, imm: i64 },
     /// A two-operand float row, with its inlined function `f`.
     Flt2 { op: u16, f: fn(f64, f64) -> Value, dst: u16, a: Arg, b: Arg },
-    Make { dst: u16, code: Rc<Code>, caps: Box<[Arg]> },
+    Make { dst: u16, code: u32, caps: Box<[Arg]> },
     Patch { clo: u16, slot: u16, src: u16 },
     Fail(Name),
     Jump { to: usize },
@@ -46,22 +46,26 @@ pub enum Insn {
 /// A compiled function: its parameter count, register count (parameters first), constants, code.
 pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[Value]>, pub insns: Box<[Insn]> }
 
-/// The code of a whole program: a function of no parameters and no captures.
-pub fn compile(term: &Term) -> Rc<Code> {
-    Rc::new(Fun::code(&[], &[], term))
+/// The code of a whole program: the arena of its functions, and the index of the program's function.
+pub fn compile(term: &Term) -> (Vec<Code>, u32) {
+    let mut codes = Vec::new();
+    let top = Fun::code(&mut codes, &[], &[], term);
+    (codes, top)
 }
 
-/// The state of one function being printed; `scope` holds the names in scope, innermost last.
-struct Fun { insns: Vec<Insn>, consts: Vec<Value>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
+/// The state of one function being printed; `scope` holds the names in scope, innermost last, and
+/// `codes` is the arena the functions are added to.
+struct Fun<'a> { codes: &'a mut Vec<Code>, insns: Vec<Insn>, consts: Vec<Value>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
 
-impl Fun {
-    /// The code of a function of `params` that captures `caps`: captured name `i` is `Env(i)`.
-    fn code(params: &[Name], caps: &[Name], body: &Term) -> Code {
-        let mut f = Fun { insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
+impl Fun<'_> {
+    /// The index of the code of a function of `params` that captures `caps`: captured name `i` is `Env(i)`.
+    fn code(codes: &mut Vec<Code>, params: &[Name], caps: &[Name], body: &Term) -> u32 {
+        let mut f = Fun { codes, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
         f.scope.extend(params.iter().enumerate().map(|(i, p)| (p.clone(), Arg::Reg(i as u16))));
         f.scope.extend(caps.iter().enumerate().map(|(i, n)| (n.clone(), Arg::Env(i as u16))));
         f.tail(body);
-        Code { params: params.len(), nregs: f.nregs, consts: f.consts.into(), insns: f.insns.into() }
+        f.codes.push(Code { params: params.len(), nregs: f.nregs, consts: f.consts.into(), insns: f.insns.into() });
+        (f.codes.len() - 1) as u32
     }
 
     /// A fresh register. Registers are a stack: `into` frees its temporaries when it returns.
@@ -98,7 +102,7 @@ impl Fun {
         xs.iter().map(|x| self.arg(x)).collect()
     }
 
-    /// Emits the code of `t`, leaving its value in register `dst`.
+    /// Emits the code of `t`, leaving its value in register `dst`; its temporaries are freed after.
     fn into(&mut self, t: &Term, dst: u16) {
         let mark = self.top;
         self.emit(t, dst);
@@ -116,12 +120,7 @@ impl Fun {
                 self.closure_into(ps, body, dst);
                 return;
             }
-            Term::Let(ns, inits, body) => {
-                let mark = self.binds(ns, inits);
-                self.into(body, dst);
-                self.scope.truncate(mark);
-                return;
-            }
+            Term::Let(ns, inits, body) => { let mark = self.binds(ns, inits); self.into(body, dst); self.scope.truncate(mark); return }
             Term::If(c, a, b) => {
                 let c = self.arg(c);
                 let jf = self.jump(Insn::JumpIfFalse { c, to: 0 });
@@ -145,10 +144,10 @@ impl Fun {
                 };
                 let op = *i as u16;
                 match (shape, &args[..], imm) {
+                    (ops::Shape::Int(f), [Arg::Reg(a), Arg::Reg(b)], _) => Insn::IntRR { op, f, dst, a: *a, b: *b },
+                    (ops::Shape::Int(f), [Arg::Reg(a), _], Some(imm)) => Insn::IntRI { op, f, dst, a: *a, imm },
                     (ops::Shape::Load, [p, i], _) => Insn::Get { dst, p: p.clone(), i: i.clone() },
                     (ops::Shape::Store, [p, i, v], _) => Insn::Put { dst, p: p.clone(), i: i.clone(), v: v.clone() },
-                    (ops::Shape::Int(f), [a, _], Some(imm)) => Insn::IntImm { op, f, dst, a: a.clone(), imm },
-                    (ops::Shape::Int(f), [a, b], None) => Insn::Int2 { op, f, dst, a: a.clone(), b: b.clone() },
                     (ops::Shape::Flt(f), [a, b], _) => Insn::Flt2 { op, f, dst, a: a.clone(), b: b.clone() },
                     _ => {
                         let env = args.iter().any(|a| matches!(a, Arg::Env(_)));
@@ -172,20 +171,13 @@ impl Fun {
                 self.patch(jf);
                 self.tail(b);
             }
-            Term::Let(ns, inits, body) => {
-                let mark = self.binds(ns, inits);
-                self.tail(body);
-                self.scope.truncate(mark);
-            }
+            Term::Let(ns, inits, body) => { let mark = self.binds(ns, inits); self.tail(body); self.scope.truncate(mark) }
             Term::App(xs) => {
                 let f = self.arg(&xs[0]);
                 let args = self.args(&xs[1..]);
                 self.insns.push(Insn::TailCall { f, args });
             }
-            _ => {
-                let a = self.arg(t);
-                self.insns.push(Insn::Ret(a));
-            }
+            _ => { let a = self.arg(t); self.insns.push(Insn::Ret(a)) }
         }
     }
 
@@ -251,9 +243,9 @@ impl Fun {
         let caps: Vec<(Name, Arg)> = free.into_iter().filter_map(|n| self.lookup(&n).map(|a| (n, a))).collect();
         let from_regs = caps.iter().enumerate().filter_map(|(s, (_, a))| if let Arg::Reg(r) = a { Some((s as u16, *r)) } else { None }).collect();
         let names: Vec<Name> = caps.iter().map(|(n, _)| n.clone()).collect();
-        let code = Fun::code(params, &names, body);
+        let code = Fun::code(self.codes, params, &names, body);
         let caps = caps.into_iter().map(|(_, a)| a).collect();
-        self.insns.push(Insn::Make { dst, code: Rc::new(code), caps });
+        self.insns.push(Insn::Make { dst, code, caps });
         from_regs
     }
 
