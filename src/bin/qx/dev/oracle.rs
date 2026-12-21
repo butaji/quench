@@ -12,7 +12,7 @@ use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::jstree;
 use super::luatree;
-use ql::qc::built;
+use ql::qc::algebra;
 
 /// One program of a corpus: its name, its KQ term's text, and its expected output (None: the CEK's).
 struct Program {
@@ -93,9 +93,9 @@ const CORPORA: &[(&str, Load, &[&str])] = &[
     ("random", random, &["meta", "bc"]),
 ];
 
-/// The compiled-in files under `prefix`, in name order.
+/// The sources under `prefix`, in name order.
 fn files(prefix: &str) -> Vec<(&'static str, &'static str)> {
-    built::FILES.iter().filter(|(p, _)| p.starts_with(prefix)).copied().collect()
+    algebra::built_files().iter().filter(|(p, _)| p.starts_with(prefix)).copied().collect()
 }
 
 /// The value after `tag` on a file's first line, which every program of a corpus must have.

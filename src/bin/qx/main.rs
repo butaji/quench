@@ -44,6 +44,10 @@ fn main() {
         eprintln!("usage: qx build|watch|run|cost|laws|diff|repl|prof|prim ...");
         std::process::exit(FAILURE);
     };
+    #[cfg(feature = "clif")]
+    if matches!(cmd.as_str(), "gen" | "js" | "laws" | "test262" | "cost" | "oracle" | "diff" | "repl" | "watch") {
+        ql::vm::clif::tier_native();
+    }
     let result = match cmd.as_str() {
         quench::WORKER => quench::snapshot(rest),
         "build" => quench::command(rest),

@@ -8,9 +8,9 @@ use ql::kernel::{Value, show};
 
 use super::luatree;
 
-/// The compiled-in source of `path`.
+/// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::built::FILES.iter().find(|(p, _)| *p == path).map_or_else(|| panic!("{path} is not compiled in"), |(_, s)| s)
+    ql::qc::algebra::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.

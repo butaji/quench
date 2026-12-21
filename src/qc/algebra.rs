@@ -1,13 +1,12 @@
 //! The category-theory foundations of QuenchCode's Blocks (qc/fold.qc): one recursion scheme
 //! (`hylo`, with `fold` and `unfold` its two halves) and the domains it folds into, each an
 //! algebra given as data (qc/algebras.qc), with the op Blocks and the prims' costs (qc/ops/*.qc, the
-//! static model's one home). Every source is the copy compiled into the binary (`built`, the table
-//! `qx gen` writes): an edit to qc/ takes effect after `qx gen` and a rebuild.
+//! static model's one home). Sources are read from the tree under the crate root (qc/ and src/qc/)
+//! and cached for the process: a QuenchCode edit takes effect without rebuilding Rust.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use crate::qc::built;
 use crate::qc::mix::{call, data, load_source};
 use crate::qc::primitives;
 use crate::value::Value;
@@ -32,12 +31,57 @@ pub const OPS_DIR: &str = "qc/ops";
 /// compiled in (`source`); the builder (`qx gen`) passes the reader of the tree to the generators.
 pub type Reader<'a> = &'a dyn Fn(&str) -> Result<String, String>;
 
-/// A QuenchCode source as the binary carries it: the copy compiled in (`built::FILES`).
+/// A QuenchCode source, read from the tree once and cached for the process.
 pub fn built_text(path: &str) -> Result<&'static str, String> {
-    built::FILES.iter().find(|(p, _)| *p == path).map(|(_, text)| *text).ok_or_else(|| format!("{path}: not compiled into this binary (run `qx gen`, then cargo build)"))
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(&text) = cache.lock().expect("source cache").get(path) {
+        return Ok(text);
+    }
+    let file = crate::root().join(path);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let text: &'static str = Box::leak(text.into_boxed_str());
+    cache.lock().expect("source cache").insert(path.to_string(), text);
+    Ok(text)
 }
 
-/// A QuenchCode source of the crate, as the binary carries it.
+/// Every QuenchCode source under qc/ and src/qc/, path-sorted, cached for the process.
+pub fn built_files() -> &'static [(&'static str, &'static str)] {
+    use std::sync::OnceLock;
+    static FILES: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    FILES.get_or_init(|| {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("read qc source directory") {
+                let path = entry.expect("read qc source entry").path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|x| x == "qc") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        for dir in ["qc", "src/qc"] {
+            walk(&crate::root().join(dir), &mut paths);
+        }
+        let root = crate::root();
+        let mut rels: Vec<String> = paths
+            .into_iter()
+            .map(|p| p.strip_prefix(root).unwrap_or(&p).to_string_lossy().into_owned())
+            .collect();
+        rels.sort();
+        rels.into_iter()
+            .map(|rel| {
+                let text = built_text(&rel).expect("read qc source");
+                (Box::leak(rel.into_boxed_str()) as &'static str, text)
+            })
+            .collect()
+    })
+}
+
+/// A QuenchCode source of the crate.
 pub fn source(path: &str) -> Result<String, String> {
     built_text(path).map(str::to_string)
 }
@@ -47,10 +91,10 @@ pub fn sources(paths: &[&str]) -> Result<String, String> {
     paths.iter().map(|p| source(p)).collect()
 }
 
-/// The op files (`OPS_DIR`'s `.qc` files), in name order, as the binary carries them.
-fn op_files() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+/// The op files (`OPS_DIR`'s `.qc` files), in name order.
+fn op_files() -> Vec<(&'static str, &'static str)> {
     let dir = format!("{OPS_DIR}/");
-    built::FILES.iter().filter(move |(p, _)| p.starts_with(dir.as_str()) && p.ends_with(".qc"))
+    built_files().iter().filter(|(p, _)| p.starts_with(dir.as_str()) && p.ends_with(".qc")).copied().collect()
 }
 
 /// The fields of the op model (`ops-model`), each bound as the global of its name.
@@ -76,12 +120,12 @@ pub fn load(vm: &mut Vm) -> Result<(), String> {
 
 /// The op Blocks used for handler generation, in the same order for QX and dev runs.
 pub fn handler_sources() -> Vec<Vec<u8>> {
-    op_files().map(|(_, text)| text.as_bytes().to_vec()).collect()
+    op_files().into_iter().map(|(_, text)| text.as_bytes().to_vec()).collect()
 }
 
 /// qc/budgets.qc and every op file of `OPS_DIR`, in name order.
 fn model_sources() -> Vec<&'static str> {
-    std::iter::once(built_text(BUDGETS).expect("the budgets are compiled in")).chain(op_files().map(|(_, text)| *text)).collect()
+    std::iter::once(built_text(BUDGETS).expect("the budgets")).chain(op_files().into_iter().map(|(_, text)| text)).collect()
 }
 
 /// The algebras for a builder, as Rust calls: a VM with the compiler primitives, the scheme, the

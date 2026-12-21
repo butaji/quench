@@ -1,9 +1,9 @@
 //! The laws of KQ's analyses (qc/kernel/infer.qc): each corpus program types as its first line says.
 
 use crate::laws;
-use crate::qc::algebra::source;
+use crate::qc::algebra::{built_files, source};
 use crate::qc::mix::{call, data, load_source, shown};
-use crate::qc::{built, primitives};
+use crate::qc::primitives;
 use crate::vm::Vm;
 
 laws! {
@@ -23,7 +23,7 @@ fn infer_vm() -> Vm {
 /// The corpus programs in name order, as the binary carries them: each one's path, the printed
 /// type its first line expects, and its source.
 fn corpus() -> Vec<(&'static str, String, &'static str)> {
-    built::FILES
+    built_files()
         .iter()
         .filter(|(path, _)| path.starts_with(CORPUS))
         .map(|(path, src)| {

@@ -18,7 +18,6 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let compilers = write_compilers()?;
     write_printed(&tree::read)?;
     codegen::write_all()?;
-    tree::write_table()?;
     if compilers {
         eprintln!("qx gen: a generated compiler changed; run qx gen again (each is made by the compiler on disk)");
     }
