@@ -12,7 +12,7 @@ pub mod jstree;
 pub mod kernel;
 pub mod laws;
 pub mod lua_kernel;
-pub mod luatree;
+pub mod parse;
 #[cfg(feature = "lint")]
 pub mod lint;
 pub mod opcost;

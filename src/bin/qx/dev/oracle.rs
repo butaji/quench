@@ -11,7 +11,7 @@ use ql::kernel::{Value, show};
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::jstree;
-use super::luatree;
+use super::parse;
 use ql::qc::algebra;
 
 /// One program of a corpus: its name, its KQ term's text, and its expected output (None: the CEK's).
@@ -129,7 +129,7 @@ fn surface() -> Result<Vec<Program>, String> {
 /// The Lua chunk `src`'s KQ term, and its output's expected text: the first line's `-- => ` value,
 /// its `\n` and `\t` escapes read as newlines and tabs, and a final newline.
 fn lua_program(name: &str, src: &[u8], want: String, args: &[&str]) -> Result<Program, String> {
-    let tree = luatree::kq_tree(src, name)?;
+    let tree = parse::tree("lua", src, name)?;
     Ok(Program { name: name.into(), term: kq_term(&tree, args)?, p1: Some(kq_term_with(&tree, "argv")?), want: Some(want) })
 }
 

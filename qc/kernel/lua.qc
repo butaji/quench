@@ -1,5 +1,5 @@
 ; Lua semantics on the core lang.qc, in surface QC (expanded by surface.qc). (lua-run TREE ARGS) runs the
-; Lua chunk TREE (qc/kernel/lua-tree.lua's KQ text, quoted) with ARGS, a list of values, as its `arg`
+; Lua chunk TREE (qc/kernel/lua-syntax.qc's tree, quoted) with ARGS, a list of values, as its `arg`
 ; table. It returns the text the chunk's print calls wrote, or (error . MESSAGE) when the chunk raised one.
 ;
 ; Values: nil is the empty list (); booleans are the symbols #t and #f; integers and floats are the KQ

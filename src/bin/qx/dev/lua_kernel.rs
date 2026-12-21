@@ -1,4 +1,4 @@
-//! The Lua edge on the kernel: a chunk's tree (`luatree`, the parse), its program (`lua.qc` and
+//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/lua-syntax.qc), its program (`lua.qc` and
 //! `surface.qc`, the expansion) and the run. `qx kq-lua FILE.lua [ARGS...]` runs a chunk as bytecode
 //! and prints its output; the laws run the same path with the kernel or the bytecode VM.
 
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ql::kernel::{Value, show};
 
-use super::luatree;
+use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
@@ -51,7 +51,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
-    let (tree, parse) = timed(|| luatree::kq_tree(&src, file))?;
+    let (tree, parse) = timed(|| parse::tree("lua", &src, file))?;
     let (term, expand) = timed(|| kq_term(&tree, &rest))?;
     let (program, compile) = timed(|| ql::kernel::compile_bc(term.as_bytes()))?;
     let (v, run) = timed(program)?;
@@ -71,7 +71,7 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
         return Err("usage: qx kq-p1 FILE.lua".into());
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-    let tree = luatree::kq_tree(&src, file)?;
+    let tree = parse::tree("lua", &src, file)?;
     let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
     println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), show(&residual));
