@@ -233,14 +233,10 @@ impl Vm {
             Arg::Const(k) => &self.cur.code.consts[*k as usize],
             Arg::Env(i) => return self.cur.env.borrow()[*i as usize].clone(),
         };
-        match v {
-            Value::Int(i) => Value::Int(*i),
-            other => other.clone(),
-        }
+        if let Value::Int(i) = v { Value::Int(*i) } else { v.clone() }
     }
 
-    /// Stores `v` in register `r`. A number or nil being overwritten has nothing to drop, so its
-    /// drop glue (an out-of-line call per instruction) is skipped.
+    /// Stores `v` in register `r`.
     #[inline]
     fn set(&mut self, r: u16, v: Value) {
         std::mem::replace(&mut self.regs[self.base + r as usize], v).release();

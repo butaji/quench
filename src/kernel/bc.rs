@@ -126,16 +126,15 @@ impl Fun {
             Term::Op(i, xs) => {
                 let args = self.args(xs);
                 let name = ops::OPS[*i].0;
-                let op = *i as u16;
                 let imm = match &args[..] {
                     [_, Arg::Const(k)] => match self.consts[*k as usize] { Value::Int(n) => Some(n), _ => None },
                     _ => None,
                 };
                 match (ops::int_fast(name), ops::float_fast(name), &args[..], imm) {
-                    (Some(f), _, [a, _], Some(imm)) => Insn::IntImm { op, f, dst, a: a.clone(), imm },
-                    (Some(f), _, [a, b], None) => Insn::Int2 { op, f, dst, a: a.clone(), b: b.clone() },
-                    (_, Some(f), [a, b], _) => Insn::Flt2 { op, f, dst, a: a.clone(), b: b.clone() },
-                    _ => Insn::Prim { op, dst, args },
+                    (Some(f), _, [a, _], Some(imm)) => Insn::IntImm { op: *i as u16, f, dst, a: a.clone(), imm },
+                    (Some(f), _, [a, b], None) => Insn::Int2 { op: *i as u16, f, dst, a: a.clone(), b: b.clone() },
+                    (_, Some(f), [a, b], _) => Insn::Flt2 { op: *i as u16, f, dst, a: a.clone(), b: b.clone() },
+                    _ => Insn::Prim { op: *i as u16, dst, args },
                 }
             }
             Term::Reset(body) => Insn::Reset { dst, f: self.closure(&[], body) },
