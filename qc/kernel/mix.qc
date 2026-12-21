@@ -51,7 +51,20 @@
 (define (val a) (nth a 1))
 (define (is a t) (%eq? (%car a) t))
 (define (static? a) (is a (quote S)))
-(define (abs-s v) (list (quote S) v))
+; from-input (FS) bit of a static value: 1 for program data (quotes, literals, the division) and for the
+; structural results of ops on FS values; 0 for arithmetic, string and fn results, which may grow without
+; bound in a recursion. An abstract value is FS when its static leaves are: a pair of FS parts, a fn whose
+; captured bindings are all FS.
+(define (abs-s v) (list (quote S) v 1))
+(define (abs-d v) (list (quote S) v 0))
+(define (fs? a)
+  (cond ((static? a) (%eq (nth a 2) 1))
+        ((is a (quote P)) (if (fs? (val a)) (fs? (nth a 2)) 0))
+        ((is a (quote F)) (fs-env (nth a 3)))
+        ((is a (quote G)) (fs-env (g-env a)))
+        (else 0)))
+(define (fs-env env) (if (%null? env) 1 (if (fs? (%cdr (%car env))) (fs-env (%cdr env)) 0)))
+(define (all-fs? xs) (if (%null? xs) 1 (if (fs? (%car xs)) (all-fs? (%cdr xs)) 0)))
 (define (abs-r x) (list (quote R) x))
 (define (abs-fn x) (list (quote R) x (quote fn)))
 (define (kind-tag a) (if (%null? (%cdr (%cdr a))) 0 (nth a 2)))
@@ -228,7 +241,7 @@
 ; the static skeleton of an abstract value: dynamic names become holes numbered by hs; a virtual
 ; block is keyed by its contents, and a block seen again earlier in the key by its number
 (define (skel a hs)
-  (cond ((static? a) a)
+  (cond ((static? a) (list (quote S) (val a)))
         ((is a (quote R)) (list (quote H) (pos (val a) hs 0) (kind-tag a)))
         ((is a (quote P)) (list (quote P) (skel (val a) hs) (skel (nth a 2) hs)))
         ((is a (quote F)) (list (quote F) (nth a 1) (nth a 4) (skel-env (nth a 3) hs)))
@@ -285,15 +298,17 @@
       (if (same-gkey? name (gkey key) memo-table) 1
           (if (if (%le GEN-AFTER (variants name growth)) (%lt (largest name growth) (ksize (nth key 1))) 0) 2 0))
       0))
+; mode 1 makes the atomic static leaves that are not FS residual; mode 2 makes every other leaf residual
 (define (gen-leaves a)
-  (cond ((static? a) (if (mem? (%kind (val a)) (quote (int sym))) (emit (lift-const (val a))) a))
+  (cond ((static? a) (if (if (mem? (%kind (val a)) (quote (int sym))) (%eq (nth a 2) 0) 0) (emit (lift-const (val a))) a))
         ((is a (quote P)) (list (quote P) (gen-leaves (val a)) (gen-leaves (nth a 2))))
         ((is a (quote F)) (list (quote F) (nth a 1) (nth a 2) (map (fn (e) (%cons (%car e) (gen-leaves (%cdr e)))) (nth a 3)) (nth a 4)))
         (else a)))
 ; the residual branches of an if on a dynamic condition are dynamic control
 (define (under-dyn f) (begin (set! dyn-ctl (%add dyn-ctl 1)) (let ((r (f))) (begin (set! dyn-ctl (%sub dyn-ctl 1)) r))))
 (define (gen-arg a)
-  (cond ((is a (quote R)) a)
+  (cond ((fs? a) a)
+        ((is a (quote R)) a)
         ((is a (quote F)) (abs-fn (lift a)))
         ((is a (quote G)) (abs-fn (lift a)))
         ((is a (quote B)) (abs-r (lift a)))
@@ -436,6 +451,8 @@
         ((%eq? h (quote %symcat)) (all-kind? vs (quote sym)))
         ((%eq? h (quote %symbyte)) (if (all-kind? (list (arg vs 0)) (quote sym)) (%eq? (%kind (arg vs 1)) (quote int)) 0))
         (else 1)))
+(define (static-result h args v)
+  (if (if (mem? h (quote (%car %cdr %cons %null? %kind %eq? %eq %lt %le %symbyte))) (all-fs? args) 0) (abs-s v) (abs-d v)))
 (define (sp-op h args)
   (let ((ent (op-entry h)))
     (cond ((%eq? h (quote %alloc))
@@ -445,7 +462,7 @@
           ((%eq (nth ent 1) 1)
            (if (all-static? args)
                (let ((vs (map val args)))
-                 (if (safe? h vs) (abs-s ((nth ent 2) (arg vs 0) (arg vs 1) (arg vs 2)))
+                 (if (safe? h vs) (static-result h args ((nth ent 2) (arg vs 0) (arg vs 1) (arg vs 2)))
                      (sp-op-dyn h args)))
                (sp-op-dyn h args)))
           (else (sp-op-dyn h args)))))
