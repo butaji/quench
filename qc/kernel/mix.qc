@@ -331,7 +331,8 @@
              (begin (set! memo-defs (%cons (list g hs term) memo-defs)) (emit-call g hs))))))
 
 ; a recursive call whose arguments have no residual value outside blocks unfolds, until
-; UNFOLD-BUDGET unfoldings have run in this mix; after that it is residualized
+; UNFOLD-BUDGET unfoldings with a non-FS argument have run in this mix; after that it is residualized.
+; A call with only FS arguments (finite program data) is not counted, so the static program unfolds whole.
 (define (spine-ok-1? a) (cond ((is a (quote R)) 0) ((is a (quote P)) (if (spine-ok-1? (val a)) (spine-ok-1? (nth a 2)) 0)) (else 1)))
 (define (spine-ok? xs) (if (%null? xs) 1 (if (spine-ok-1? (%car xs)) (spine-ok? (%cdr xs)) 0)))
 (define (unfold-G params body group args)
@@ -341,7 +342,7 @@
     (let ((params (nth (nth f 3) 1)) (body (nth (nth f 3) 2)) (id (nth (nth f 3) 3)))
       (if (rec? id name body (%car group))
           (if (spine-ok? args)
-              (if (%lt unfolds UNFOLD-BUDGET)
+              (if (if (%lt unfolds UNFOLD-BUDGET) 1 (all-fs? args))
                   (unfold-rec name group params body id args)
                   (memo-call name group params body id (map gen-arg args) 1))
               (memo-call name group params body id args 0))
@@ -364,7 +365,7 @@
           (begin (set! repeated (%cons key repeated)) (memo-call name group params body id args 0))
           (let ((saved active) (m undo) (b0 buf) (t0 memo-table) (d0 memo-defs))
             (begin (set! active (%cons key active))
-                   (set! unfolds (%add unfolds 1))
+                   (set! unfolds (if (all-fs? args) unfolds (%add unfolds 1)))
                    (let ((r (unfold-G params body group args)))
                      (begin (set! active saved)
                             (if (has-key? key repeated (len repeated))
