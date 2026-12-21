@@ -27,10 +27,18 @@ pub fn hash_bytes64(b: &[u8]) -> u64 {
     for &c in chunks {
         h = (h ^ u64::from_le_bytes(c)).wrapping_mul(GOLDEN).rotate_left(HALF_BITS - 1);
     }
+    // Break the chunk/tail cancellation in short ids before adding the tail.
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
     let mut tail = [0u8; WORD];
     tail[..rest.len()].copy_from_slice(rest);
     h = (h ^ u64::from_le_bytes(tail)).wrapping_mul(GOLDEN);
-    h ^ (h >> HALF_BITS)
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
 }
 
 #[inline]

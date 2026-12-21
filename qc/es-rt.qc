@@ -38,6 +38,7 @@
 (define ES-PROXY-HANDLER (table))
 (define ES-PROXY-REVOKED (table))
 (define ES-FN-REALM (table))
+(define ES-FAST-CODE (table))
 (define ES-DEFER-NT-PROTO "%js-defer-nt-proto")
 
 (define ES-KIND-OBJ "object")
@@ -1857,10 +1858,12 @@
          (let ((bound (rawget f ES-BOUND-TARGET)))
            (if (not (es-nil? bound))
                (es-fn-call-raw bound (rawget f ES-BOUND-THIS) (es-arr-concat-two (rawget f ES-BOUND-ARGS) args) new-target)
-               (let ((code (rawget f ES-FN-CODE)) (fr (rawget f ES-FN-REALM)))
+               (let ((code (rawget f ES-FN-CODE)) (fr (rawget f ES-FN-REALM))
+                     (fc (rawget f ES-FAST-CODE)))
                  (if (and (not (es-nil? fr)) (not (rawequal fr (rawget ES-R "cur-realm"))))
-                     (es-realm-with fr (fn () (es-tco-resolve (code this-val args new-target))))
-                     (code this-val args new-target))))))
+                     (es-realm-with fr (fn () (es-tco-resolve
+                       (if fc (call* fc this-val args) (code this-val args new-target)))))
+                     (if fc (call* fc this-val args) (code this-val args new-target)))))))
         ((es-raw-fn? f) (es-call-raw-fn f args))
         (else (es-throw-type-error (.. (es-safe-str f) " is not a function")))))
 
@@ -1874,10 +1877,14 @@
            (= (rawget f ES-PROXY-REVOKED) nil)
            (let ((fr (rawget f ES-FN-REALM)))
              (or (= fr nil) (rawequal fr (rawget ES-R "cur-realm")))))
-      (let ((r (do (js-tick) ((rawget f ES-FN-CODE) this-val args ES-UNDEF))))
-        (if (and (= (kind r) "table") (rawequal (get r 1) ES-TCO-KEY))
-            (es-tco-resolve r)
-            r))
+      (let ((fc (rawget f ES-FAST-CODE)))
+        (let ((r (do (js-tick)
+                     (if fc
+                         (call* fc this-val args)
+                         ((rawget f ES-FN-CODE) this-val args ES-UNDEF)))))
+          (if (and (= (kind r) "table") (rawequal (get r 1) ES-TCO-KEY))
+              (es-tco-resolve r)
+              r)))
       (es-fn-call-with-target f this-val args ES-UNDEF)))
 
 (define (es-call-raw-fn f args)
