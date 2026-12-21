@@ -1817,7 +1817,7 @@
         (if (= bag nil) nil (rawget bag tok)))))
 
 (define (es-priv-def obj tok kind val)
-  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
+  (if (and (es-object-or-fn? obj) (not (es-proxy-is-ext obj)))
       (es-throw-type-error "Cannot add private member to non-extensible object")
       nil)
   (let ((bag (es-priv-bag obj #t)))
