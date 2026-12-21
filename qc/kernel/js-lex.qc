@@ -50,7 +50,7 @@
   (if (%lt cp 128) (space? cp)
       (if (%eq cp 160) 1 (if (%eq cp 65279) 1 (if (%eq cp 5760) 1 (if (in? cp 8192 8202) 1
         (if (%eq cp 8239) 1 (if (%eq cp 8287) 1 (%eq cp 12288)))))))))
-(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (not (if (js-space? cp) 1 (ls-ps? cp)))))
+(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (in? cp 8204 8205) 0 (not (if (js-space? cp) 1 (ls-ps? cp))))))
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
 ; ---- errors ----
@@ -149,6 +149,7 @@
 (define (number!)
   (set! LEGACY 0)
   (let ((c (cur)) (x (next)))
+    (if (if (%eq c 48) (%eq x 95) 0) (lex-error) 0)
     (if (if (%eq c 48) (mem? x (quote (120 88 111 79 98 66))) 0)
         (radix-number! (cond ((if (%eq x 120) 1 (%eq x 88)) 16) ((if (%eq x 111) 1 (%eq x 79)) 8) (else 2)))
         (if (if (%eq c 48) (digit? x) 0) (legacy-number!) (decimal-number!))))
