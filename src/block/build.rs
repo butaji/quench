@@ -81,7 +81,7 @@ impl Blocks {
     }
 
     pub fn mark(&self) -> Mark {
-        Mark { nodes: self.ranges.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len() }
+        Mark { nodes: self.ranges.len(), items: self.items.len(), wide: self.wide.len(), stack: self.stack.len(), syms: self.syms.len() }
     }
     /// Drops every node, wide atom and pending item made after `m`; symbols stay interned.
     pub fn truncate(&mut self, m: Mark) {
@@ -89,5 +89,12 @@ impl Blocks {
         self.items.truncate(m.items);
         self.wide.truncate(m.wide);
         self.stack.truncate(m.stack);
+    }
+    /// Drops the nodes and the symbols made after `m`; the VM must also release its
+    /// symbol-to-string cache and clear cached symbol ids on strings.
+    pub fn truncate_symbols(&mut self, m: Mark) -> usize {
+        self.truncate(m);
+        self.syms.truncate(m.syms);
+        self.syms.len()
     }
 }

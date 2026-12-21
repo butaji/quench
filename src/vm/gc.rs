@@ -186,6 +186,45 @@ mod tests {
     }
 
     #[test]
+    fn table_finalizer_drops_when_table_is_collected() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Marker(Arc<AtomicUsize>);
+        impl Drop for Marker {
+            fn drop(&mut self) { self.0.fetch_add(1, Ordering::SeqCst); }
+        }
+        let mut vm = Vm::new();
+        let dropped = Arc::new(AtomicUsize::new(0));
+        {
+            let t = vm.table();
+            vm.set_finalizer(t, Marker(Arc::clone(&dropped)));
+        }
+        vm.collect();
+        assert_eq!(dropped.load(Ordering::SeqCst), 1, "the finalizer must run when its table is swept");
+    }
+
+    #[test]
+    fn ephemeron_chain_resolves_in_one_collection() {
+        let mut vm = Vm::new();
+        let wt = vm.weak_table();
+        let head = vm.table();
+        vm.root_forever(wt);
+        vm.root_forever(head);
+        let mut key = head;
+        let mut chain = Vec::new();
+        for _ in 0..2000 {
+            let val = vm.table();
+            vm.set(wt, key, val).expect("weak map entry");
+            chain.push((key, val));
+            key = val;
+        }
+        vm.collect();
+        for (k, v) in &chain {
+            assert_eq!(vm.get(wt, *k), *v, "a marked key must retain its ephemeron value");
+        }
+    }
+
+    #[test]
     fn watchers_do_not_duplicate() {
         let mut vm = Vm::new();
         let holder = vm.table();

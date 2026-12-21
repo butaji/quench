@@ -28,7 +28,59 @@ macro_rules! trusted_ref {
     };
 }
 
+/// A snapshot of the VM's retained memory, for diagnostics (`qx test262 --stats`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HeapStats {
+    pub arena_bytes: usize,
+    pub threshold: usize,
+    pub allocs: u64,
+    pub tables: usize,
+    pub funcs: usize,
+    pub upvals: usize,
+    pub bigints: usize,
+    pub funs: usize,
+    pub strs: usize,
+    pub shapes: usize,
+    pub pinned: usize,
+    pub block_nodes: u32,
+    pub block_syms: usize,
+    pub block_strs: usize,
+    pub mark_gray_cap: usize,
+    pub mark_funs_cap: usize,
+    pub mark_weak_cap: usize,
+}
+
 impl Vm {
+    /// Counts and sizes of the objects this VM retains, without collecting.
+    pub fn heap_stats(&self) -> HeapStats {
+        HeapStats {
+            arena_bytes: self.heap.arena.bytes,
+            threshold: self.heap.threshold,
+            allocs: self.heap.allocs,
+            tables: self.heap.tables.iter().count(),
+            funcs: self.heap.funcs.iter().count(),
+            upvals: self.heap.upvals.iter().count(),
+            bigints: self.heap.bigints.len(),
+            funs: self.heap.funs.len(),
+            strs: self.heap.strs.len(),
+            shapes: self.heap.shapes.len(),
+            pinned: self.pinned.len(),
+            block_nodes: self.blocks.nodes(),
+            block_syms: self.blocks.syms.len(),
+            block_strs: self.block_strs.len(),
+            mark_gray_cap: self.heap.mark_gray.capacity(),
+            mark_funs_cap: self.heap.mark_funs.capacity(),
+            mark_weak_cap: self.heap.mark_weak.capacity(),
+        }
+    }
+
+    /// Attaches host-owned data to a live table; it is dropped when the table is swept.
+    pub(crate) fn set_finalizer<T: std::any::Any + Send + Sync + 'static>(&mut self, obj: Value, data: T) {
+        if obj.is(TAG_TABLE) {
+            self.heap.finalizers.insert(obj.as_ptr::<Table>() as usize, std::sync::Arc::new(data));
+        }
+    }
+
     /// The main chunk of `proto`: a closure (any upvalues it declares start closed, nil).
     pub(crate) fn load(&mut self, proto: Box<Proto>) -> Value {
         // SAFETY: in-crate loaders build prototypes from this VM's own Values.
@@ -97,6 +149,11 @@ impl Vm {
     /// Collects at the next safe point: the data of a finished phase (a load) is dead.
     pub fn collect_soon(&mut self) {
         self.heap.collect_soon();
+    }
+    /// Collects immediately. Only at a safe point (a native call or dispatch loop),
+    /// where every live value is rooted on the stack or in a root scope.
+    pub fn collect_now(&mut self) {
+        self.collect();
     }
     #[inline]
     pub fn string(&mut self, s: &[u8]) -> Value {

@@ -120,6 +120,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("qc/kernel/tests/38-float-compare.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/tests/38-float-compare.qc"))),
     ("qc/kernel/tests/39-kind-list.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/tests/39-kind-list.qc"))),
     ("qc/kernel/tests/40-reset-no-shift.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/tests/40-reset-no-shift.qc"))),
+    ("qc/kernel/tests/41-letrec-self-unset.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/kernel/tests/41-letrec-self-unset.qc"))),
     ("qc/lib/args.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/lib/args.qc"))),
     ("qc/lib/base.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/lib/base.qc"))),
     ("qc/lib/math.qc", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/qc/lib/math.qc"))),

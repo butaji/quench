@@ -6,7 +6,6 @@
 //! `u`/`v` mode, which mirrors ECMAScript matching units and preserves WTF-8 lone surrogates.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use oxc_regular_expression::ast::{
     BoundaryAssertionKind as B, CharacterClassContents, CharacterClassContentsKind as K,
@@ -715,34 +714,107 @@ fn find_into(p: &Prog, s: &[u32], from: usize, sc: &mut Scratch) -> bool {
     false
 }
 
+impl Scratch {
+    fn trim(&mut self) {
+        const CAP: usize = 1 << 18;
+        if self.stack.capacity() > CAP { self.stack.shrink_to(CAP); }
+        if self.undo.capacity() > CAP { self.undo.shrink_to(CAP); }
+        if self.m_undo.capacity() > CAP { self.m_undo.shrink_to(CAP); }
+        if self.marks.capacity() > CAP { self.marks.shrink_to(CAP); }
+        if self.saves.capacity() > CAP { self.saves.shrink_to(CAP); }
+    }
+}
+
 pub(super) fn find_exec(p: &Prog, s: &[u32], from: usize) -> Option<Vec<isize>> {
     SCRATCH.with(|cell| {
         let mut sc = cell.borrow_mut();
-        find_into(p, s, from, &mut sc).then(|| sc.saves.clone())
+        let out = find_into(p, s, from, &mut sc).then(|| sc.saves.clone());
+        sc.trim();
+        out
     })
 }
 
 pub(super) fn find_test(p: &Prog, s: &[u32], from: usize) -> bool {
-    SCRATCH.with(|cell| find_into(p, s, from, &mut cell.borrow_mut()))
+    SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        let out = find_into(p, s, from, &mut sc);
+        sc.trim();
+        out
+    })
 }
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
-    static CACHE: RefCell<HashMap<String, Vec<(String, Option<Prog>)>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<RegexCache> = RefCell::new(RegexCache::default());
+}
+
+const CACHE_MAX_ENTRIES: usize = 1024;
+const CACHE_MAX_BYTES: usize = 8 << 20;
+
+struct CacheEntry {
+    pat: String,
+    flags: String,
+    prog: Option<Prog>,
+    bytes: usize,
+    used: u64,
+}
+
+#[derive(Default)]
+struct RegexCache {
+    entries: Vec<CacheEntry>,
+    bytes: usize,
+    tick: u64,
+}
+
+impl RegexCache {
+    fn retain_recent(&mut self) {
+        while self.entries.len() > CACHE_MAX_ENTRIES || self.bytes > CACHE_MAX_BYTES {
+            let Some((i, _)) = self.entries.iter().enumerate().min_by_key(|(_, e)| e.used) else {
+                break;
+            };
+            let e = self.entries.swap_remove(i);
+            self.bytes = self.bytes.saturating_sub(e.bytes);
+        }
+    }
+}
+
+impl Prog {
+    fn retained_bytes(&self) -> usize {
+        size_of::<Prog>()
+            + self.code.capacity() * size_of::<Insn>()
+            + self.classes.capacity() * size_of::<CClass>()
+            + self.classes.iter().map(|c| c.ranges.capacity() * size_of::<(u32, u32)>()).sum::<usize>()
+            + self.prefix.capacity() * size_of::<u32>()
+    }
 }
 
 pub(super) fn with_prog<R>(pat: &str, flags: &str, f: impl FnOnce(&Prog) -> R) -> Option<R> {
     CACHE.with(|c| {
-        let mut map = c.borrow_mut();
-        let list = map.entry(pat.to_owned()).or_default();
-        let idx = match list.iter().position(|(fl, _)| fl == flags) {
-            Some(i) => i,
-            None => {
-                let compiled = compile_prog(pat, flags);
-                list.push((flags.to_owned(), compiled));
-                list.len() - 1
-            }
-        };
-        list[idx].1.as_ref().map(f)
+        let mut cache = c.borrow_mut();
+        cache.tick = cache.tick.wrapping_add(1);
+        let tick = cache.tick;
+        if let Some(e) = cache.entries.iter_mut().find(|e| e.pat == pat && e.flags == flags) {
+            e.used = tick;
+            return e.prog.as_ref().map(f);
+        }
+        let prog = compile_prog(pat, flags);
+        let bytes = size_of::<CacheEntry>()
+            + pat.len()
+            + flags.len()
+            + prog.as_ref().map_or(0, Prog::retained_bytes);
+        if bytes <= CACHE_MAX_BYTES {
+            cache.entries.push(CacheEntry {
+                pat: pat.to_owned(),
+                flags: flags.to_owned(),
+                prog,
+                bytes,
+                used: tick,
+            });
+            cache.bytes += bytes;
+            cache.retain_recent();
+            cache.entries.iter().find(|e| e.pat == pat && e.flags == flags && e.used == tick).and_then(|e| e.prog.as_ref()).map(f)
+        } else {
+            prog.as_ref().map(f)
+        }
     })
 }

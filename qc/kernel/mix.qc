@@ -500,12 +500,14 @@
       (let ((a (sp (nth (%car bs) 1) env)))
         (let ((entry (%cons (nth (%car bs) 0) a)))
           (%cons entry (nonfn-values (%cdr bs) (%cons entry env)))))))
+; a let's names are unset while its non-fn initializers run (KQ's let is letrec*): each reads nil
+(define (unset-names bs) (if (%null? bs) (quote ()) (%cons (%cons (nth (%car bs) 0) (abs-s (quote ()))) (unset-names (%cdr bs)))))
 (define (sp-let e env)
   (let ((bs (nth e 1)) (body (nth e 2)))
     (let ((used (fvs (%cons body bs) (quote ()))))
       (let ((defs (fn-defs bs)))
         (let ((g0 (list defs (restrict env used))))
-          (let ((vals (nonfn-values (nonfn-binds bs) (app (gents g0) (restrict env used)))))
+          (let ((vals (nonfn-values (nonfn-binds bs) (app (unset-names (nonfn-binds bs)) (app (gents g0) (restrict env used))))))
             (let ((group (list defs (restrict (app vals (restrict env used)) used))))
               (sp body (app (gents group) (nth group 1))))))))))
 

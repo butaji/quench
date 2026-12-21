@@ -223,7 +223,11 @@ fn load_tz(name: &str) -> Option<TzData> {
         }
         let path = Path::new(ZONEINFO).join(name);
         let parsed = std::fs::read(path).ok().and_then(|bytes| parse_tzif(&bytes));
-        cache.borrow_mut().insert(name.to_string(), parsed.clone());
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(name.to_string(), parsed.clone());
         parsed
     })
 }

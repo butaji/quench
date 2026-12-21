@@ -901,7 +901,7 @@ fn js_eval_parameter_phase_ends_before_body() {
         ("'use strict';let f=(x=eval('var a=3;1'))=>{eval('var b=4');return typeof a+':'+typeof b};f();", "undefined:undefined"),
         ("let f=()=>{'use strict';eval('var a=1');return typeof a};f();", "undefined"),
         ("function f(arguments){eval('var arguments=7');return arguments;}f(2);", "7"),
-        ("function f(x=eval('var arguments; 3')){return x;}f();", "3"),
+        ("function f(x=eval('var arguments; 3')){return x;}try{f();}catch(e){e.name;}", "SyntaxError"),
         ("function f(x=eval('function x(){}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
         ("function f(x=eval('switch(0){case 1:var x;}')){}try{f();}catch(e){e.name;}", "SyntaxError"),
         ("function* g(n=1){yield 1;eval('var n=3');yield n;}let a=g();a.next();a.next().value;", "3"),

@@ -73,7 +73,7 @@ impl Fun {
     fn arg(&mut self, t: &Term) -> Arg {
         let known = match t {
             Term::Lit(v) => return self.konst(v.clone()),
-            Term::Var(n) => self.lookup(n),
+            Term::Var(_, n) => self.lookup(n),
             _ => None,
         };
         known.unwrap_or_else(|| {
@@ -91,7 +91,7 @@ impl Fun {
     fn into(&mut self, t: &Term, dst: u16) {
         let insn = match t {
             Term::Lit(v) => Insn::Load { dst, src: self.konst(v.clone()) },
-            Term::Var(n) => match self.lookup(n) {
+            Term::Var(_, n) => match self.lookup(n) {
                 Some(src) => Insn::Load { dst, src },
                 None => Insn::Fail(n.clone()),
             },
@@ -230,7 +230,7 @@ impl Fun {
 fn free_vars(t: &Term, bound: &mut Vec<Name>, out: &mut Vec<Name>) {
     match t {
         Term::Lit(_) => {}
-        Term::Var(n) => {
+        Term::Var(_, n) => {
             if !bound.iter().any(|b| Rc::ptr_eq(b, n)) && !out.iter().any(|o| Rc::ptr_eq(o, n)) {
                 out.push(n.clone());
             }

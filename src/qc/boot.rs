@@ -365,7 +365,7 @@ pub unsafe fn compile_data_unchecked(vm: &mut Vm, qc: Value, program: Value, nam
     let mark = vm.blocks.mark();
     let r = generate(vm, qc, &[svals, prefix])?;
     let proto = residual(vm, r, name);
-    vm.blocks.truncate(mark);
+    vm.truncate_blocks(mark);
     proto
 }
 

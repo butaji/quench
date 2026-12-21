@@ -76,10 +76,12 @@ pub(crate) const NATIVES: &[(&str, NativeFn)] = &[
     ("js-sab-notify", super::sab::js_sab_notify),
     ("js-sab-wait-async", super::sab::js_sab_wait_async),
     ("js-sab-wait-poll", super::sab::js_sab_wait_poll),
+    ("js-sab-bind", super::sab::js_sab_bind),
     ("js-tz-offset-sec", super::tz::js_tz_offset_sec),
     ("js-tz-possible-offsets", super::tz::js_tz_possible_offsets),
     ("js-tz-transition", super::tz::js_tz_transition),
     ("js-weak-table", js_weak_table),
+    ("js-gc", js_gc),
 ];
 
 pub fn open(vm: &mut Vm) {
@@ -132,6 +134,11 @@ fn js_parse(vm: &mut Vm, a: Args) -> Result<usize, Value> {
 fn js_weak_table(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let t = vm.weak_table();
     Ok(vm.ret(a, &[t]))
+}
+
+fn js_gc(vm: &mut Vm, a: Args) -> Result<usize, Value> {
+    vm.collect_now();
+    Ok(vm.ret(a, &[Value::NIL]))
 }
 
 fn js_tick(vm: &mut Vm, a: Args) -> Result<usize, Value> {

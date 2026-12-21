@@ -1181,14 +1181,15 @@
            (rawset o pk v)
            (when (>= k (es-arr-len o)) (rawset o "length" (+ k 1)))
            v))
-        ((and (es-ta-obj? o) (es-str? (es-prop-key k)) (not (es-nil? (es-canon-num-idx (es-prop-key k)))))
-         (let ((pk (es-prop-key k)))
-           (let ((ni (es-canon-num-idx pk)))
-             (cond ((rawequal recv o) (es-ta-set-elem-rt o pk ni v))
-                   ((not (es-ta-valid-idx? o ni)) v)
-                   (else (es-set-on-recv recv pk v strict))))))
         (else
          (let ((pk (es-prop-key k)) (descs (rawget o ES-DESCS-KEY)))
+          (if (and (es-ta-obj? o) (es-str? pk) (not (es-nil? (es-canon-num-idx pk))))
+              (let ((ni (es-canon-num-idx pk)))
+                (cond ((es-ta-is-immutable? (rawget o "[[ViewedArrayBuffer]]"))
+                       (es-set-fail strict "Cannot set property of an immutable typed array" v))
+                      ((rawequal recv o) (es-ta-set-elem-rt o pk ni v))
+                      ((not (es-ta-valid-idx? o ni)) v)
+                      (else (es-set-on-recv recv pk v strict))))
            (let ((d (if (es-nil? descs) nil (rawget descs pk)))
                  (use-desc (fn (desc own?)
                              (let ((setter (rawget desc "set")))
@@ -1218,7 +1219,7 @@
                                               (let ((nl (+ idx 1)) (ld (if (es-nil? descs) nil (rawget descs "length"))))
                                                 (rawset o "length" nl)
                                                 (unless (es-nil? ld) (rawset ld "value" nl))))))))
-                                v)))))))))))
+                                v))))))))))))
 
 (define (es-obj-set-with o k v strict) (es-obj-set-recv o k v o strict))
 
@@ -1816,7 +1817,7 @@
         (if (= bag nil) nil (rawget bag tok)))))
 
 (define (es-priv-def obj tok kind val)
-  (if (and (es-object-or-fn? obj) (rawequal (rawget obj ES-EXT-KEY) #f))
+  (if (and (es-object-or-fn? obj) (not (es-proxy-is-ext obj)))
       (es-throw-type-error "Cannot add private member to non-extensible object")
       nil)
   (let ((bag (es-priv-bag obj #t)))
@@ -2342,6 +2343,9 @@
 ; ---- realm initialization ----
 
 (define (es-realm-reset)
+  ; Drop the previous realm's roots before the reset allocates: a collection
+  ; triggered while installing the fresh realm must not retain the old one.
+  (es-realm-clear ES-R)
   ; Give the initial realm the same stable identity as a created realm.
   ; A callback into it must see its own lexical bindings.
   (when (es-nil? (rawget ES-R "in-create-realm")) (rawset ES-R "cur-realm" (table)))
@@ -2568,7 +2572,14 @@
               (let ((disp (cond ((not (es-str? nm)) "")
                                 ((es-ident-name? nm 1 (ES-STR-LEN nm)) nm)
                                 ((and (>= (ES-STR-LEN nm) 3) (= (ES-STR-BYTE nm 1) 91) (= (ES-STR-BYTE nm (ES-STR-LEN nm)) 93)) nm)
-                                ((and (>= (ES-STR-LEN nm) 5) (or (= (ES-STR-SUB nm 1 4) "get ") (= (ES-STR-SUB nm 1 4) "set "))) nm)
+                                ((and (>= (ES-STR-LEN nm) 5)
+                                      (or (= (ES-STR-SUB nm 1 4) "get ") (= (ES-STR-SUB nm 1 4) "set "))
+                                      (let ((n (ES-STR-LEN nm)) (sl (- (ES-STR-LEN nm) 4)))
+                                        (or (es-ident-name? nm 5 n)
+                                            (and (>= sl 3)
+                                                 (= (ES-STR-BYTE nm 5) 91)
+                                                 (= (ES-STR-BYTE nm n) 93)))))
+                                 nm)
                                 (else ""))))
                 (.. "function " disp "() { [native code] }")))))) 0)
 
@@ -3364,6 +3375,7 @@
                   (let ((o (es-init-err this agg-proto (es-arg args 1) (es-arg args 2))))
                     (es-def-non-enum o "errors" (let ((l (es-to-iterable-arr (es-arg args 0)))) (if (rawequal l (es-arg args 0)) (es-arr-slice-from-obj l 0 (es-arr-len l) (es-arr-new)) l))) o)) 2)))
           (rawset AggCtor ES-PROTO-KEY (rawget global "Error"))))
+      (es-install-module-source global obj-proto)
       (let ((h (es-obj-new)))
         (rawset h "global" global)
         (es-def-method h "evalScript" (fn (this args) (ji-run (js-parse (es-to-str (es-arg args 0)) #f))) 1)
@@ -3373,7 +3385,8 @@
               (when (es-obj? ab) (rawset ab "[[Detached]]" #t) (rawset ab "[[ByteLength]]" 0) (rawset ab "byteLength" 0))
               ES-UNDEF)) 1)
         (es-def-method h "createRealm" (fn (this args) (es-create-realm h)) 0)
-        (es-def-method h "gc" (fn (this args) ES-UNDEF) 0)
+        (es-def-data-desc h "AbstractModuleSource" (rawget ES-R "AbstractModuleSource") #t #f #t)
+        (es-def-method h "gc" (fn (this args) (js-gc) ES-UNDEF) 0)
         (let ((dda (es-fn-wrap-native (fn (t a) ES-NULL) "" 0)))
           (rawset dda ES-HTML-DDA #t)
           (rawset h "IsHTMLDDA" dda))
@@ -3577,7 +3590,13 @@
         ; intervening bindings to check, but global checks still apply.
         (if (and (not eval-strict) (or (and plc in-param) (not (and env (= (get env 1) JI-THIS)))))
             (let ((names (ji-eval-var-names stmts 1 pvars)))
-              (if (and plc in-param) (ji-check-eval-param-conflict names plc))
+              (if in-param
+                  (do (ji-check-eval-param-conflict names plc)
+                      ; The implicit arguments binding of a non-arrow function lives
+                      ; in the parameter environment, so a direct eval var cannot
+                      ; declare it while parameter initializers run.
+                      (if (and (ji-has-local? env "arguments") (ic-has? names "arguments"))
+                          (es-throw-syntax-error "Identifier 'arguments' has already been declared"))))
               (ji-check-eval-lex-conflict names env)))
         ; Eval parses a fresh source. Its offsets cannot name outer Annex B targets.
         (let ((eenv (list JI-B33 nil (if (and eval-strict (not is-strict)) (list JI-STRICT #t env) env))))
@@ -4813,10 +4832,12 @@
 
 ; Replacing state must also forget deleted keys. Keep the identity captured
 ; by functions stable in both directions of a realm switch.
-(define (es-realm-copy dst src)
+(define (es-realm-clear dst)
   (let ((ks (es-realm-collect-keys dst nil (es-arr-new))))
     (let loop ((i 0) (n (es-arr-len ks)))
-      (js-tick) (when (< i n) (rawset dst (es-arg ks i) nil) (loop (+ i 1) n))))
+      (js-tick) (when (< i n) (rawset dst (es-arg ks i) nil) (loop (+ i 1) n)))))
+(define (es-realm-copy dst src)
+  (es-realm-clear dst)
   (let loop ((k nil))
     (js-tick)
     (let-values ((nk nv) (ES-NEXT src k))
@@ -4853,11 +4874,41 @@
       (rawset r "global" (rawget cs "global"))
       (rawset r "detachArrayBuffer" (rawget h "detachArrayBuffer"))
       (rawset r "createRealm" (rawget h "createRealm"))
+      (es-def-data-desc r "AbstractModuleSource" (rawget cs "AbstractModuleSource") #t #f #t)
       (es-def-method r "evalScript"
         (fn (t2 a2)
           (let ((src (es-to-str (es-arg a2 0))))
             (es-realm-with cs (fn () (ji-run (js-parse src #f)))))) 1)
       r)))
+
+; ---- AbstractModuleSource / ModuleSource (source phase imports) ----
+
+(define (es-module-source-new class-name)
+  (let ((o (es-obj-new-proto (rawget ES-R "ModuleSource.prototype"))))
+    (rawset o "[[ModuleSourceClassName]]" class-name)
+    o))
+
+(define (es-install-module-source global obj-proto)
+  (let ((abs-proto (es-obj-new-proto obj-proto))
+        (abs-ctor (es-fn-wrap
+                    (fn (this args nt)
+                      (es-throw-type-error "AbstractModuleSource cannot be constructed"))
+                    "AbstractModuleSource" 0)))
+    (es-def-data-desc abs-ctor "prototype" abs-proto #f #f #f)
+    (es-def-data-desc abs-proto "constructor" abs-ctor #t #f #t)
+    (es-def-desc abs-proto (es-well-known-sym "toStringTag")
+      (es-fn-wrap-native
+        (fn (this args)
+          (let ((cn (if (es-object-or-fn? this)
+                        (rawget this "[[ModuleSourceClassName]]")
+                        nil)))
+            (if (es-str? cn) cn ES-UNDEF)))
+        "get [Symbol.toStringTag]" 0)
+      nil #f #t)
+    (let ((ms-proto (es-obj-new-proto abs-proto)))
+      (rawset ES-R "ModuleSource.prototype" ms-proto))
+    (rawset ES-R "AbstractModuleSource" abs-ctor)
+    (rawset ES-R "AbstractModuleSource.prototype" abs-proto)))
 
 ; ---- ShadowRealm (ECMA-262 ShadowRealm proposal) ----
 
@@ -4921,7 +4972,11 @@
       (let ((dyn (if (es-fn? ji-dynamic-import) ji-dynamic-import (rawget ES-R "%dyn-import"))))
         (if (not (es-fn? dyn))
             (es-fa-rej cap (es-make-error "TypeError" "Dynamic import not supported"))
-            (let-values ((ok-i p) (pcall (fn () (es-realm-with sr-realm (fn () (dyn spec nil ES-UNDEF #f))))))
+            (let-values ((ok-i p) (pcall (fn () (es-realm-with sr-realm (fn ()
+                              (let ((p (dyn spec nil ES-UNDEF #f)))
+                                (let ((drain (rawget ES-R "drain-jobs")))
+                                  (when (es-fn? drain) (drain)))
+                                p))))))
               (if (not ok-i)
                   (es-fa-rej cap (es-make-error "TypeError" (.. "ShadowRealm importValue failed: " (es-safe-str (es-normalize-err p)))))
                   (let ((on-ok (fn (ns)

@@ -20,7 +20,7 @@ use ql::vm::{Args, Vm};
 
 struct AgentHub {
     sources: Arc<Vec<(String, &'static str)>>,
-    broadcasts: Mutex<Vec<(i64, usize)>>,
+    broadcasts: Mutex<Vec<(i64, usize, Option<Arc<ql::js::sab::SharedBuf>>)>>,
     bc_cv: Condvar,
     reports: Mutex<VecDeque<String>>,
     handles: Mutex<Vec<JoinHandle<()>>>,
@@ -124,7 +124,7 @@ fn agent_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         && let Some(hub) = cur_hub()
         && let Ok(mut bcs) = hub.broadcasts.lock()
     {
-        bcs.push((sab_id, byte_len));
+        bcs.push((sab_id, byte_len, ql::js::sab::clone_sab(vm, sab_id)));
         hub.bc_cv.notify_all();
     }
     Ok(vm.ret(a, &[Value::NIL]))
@@ -144,12 +144,15 @@ fn agent_receive_broadcast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
         }
         if bcs.len() > idx {
             AGENT_BC_IDX.with(|c| *c.borrow_mut() = idx + 1);
-            Some(bcs[idx])
+            Some(bcs[idx].clone())
         } else {
             None
         }
     };
-    if let Some((sab_id, byte_len)) = entry {
+    if let Some((sab_id, byte_len, handle)) = entry {
+        if let Some(handle) = handle {
+            ql::js::sab::install_sab(vm, sab_id, handle);
+        }
         let mk_sab = vm.get_global("es-ta-wrap-sab");
         let sab = if mk_sab.is(TAG_FUNC) {
             let id_v = vm.int(sab_id);
@@ -292,6 +295,12 @@ fn mod_load_ast(vm: &mut Vm, a: Args) -> Result<usize, Value> {
     let spec = vm.str_bytes(vm.arg(a, 0)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let base = vm.str_bytes(vm.arg(a, 1)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
     let attr_type = vm.str_bytes(vm.arg(a, 2)).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    if spec == "<module source>" {
+        let ast = js::source_with_mode(vm, "", "<module source>", true)
+            .map_err(|err| vm.string(err.as_bytes()))?;
+        let pv = vm.string(b"<module source>");
+        return Ok(vm.ret(a, &[pv, ast]));
+    }
     if !spec.starts_with("./") && !spec.starts_with("../") {
         let e = vm.string(format!("SyntaxError: cannot resolve bare module specifier {spec}").as_bytes());
         return Err(e);
@@ -370,6 +379,8 @@ struct Opts {
     list_failures: bool,
     compile_tests: bool,
     files: Option<PathBuf>,
+    recycle: usize,
+    stats_every: usize,
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
@@ -380,6 +391,8 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
         list_failures: false,
         compile_tests: true,
         files: None,
+        recycle: 0,
+        stats_every: 0,
     };
     let mut iter = args.iter();
     while let Some(flag) = iter.next() {
@@ -402,6 +415,8 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "--limit" => opts.limit = Some(val.parse().map_err(|_| "--limit must be usize".to_string())?),
             "--top-errors" => opts.top_errors = val.parse().map_err(|_| "--top-errors must be usize".to_string())?,
             "--threads" => opts.threads = val.parse().map_err(|_| "--threads must be usize".to_string())?,
+            "--recycle" => opts.recycle = val.parse().map_err(|_| "--recycle must be usize".to_string())?,
+            "--stats" => opts.stats_every = val.parse().map_err(|_| "--stats must be usize".to_string())?,
             other => return Err(format!("unknown option: {other}")),
         }
     }
@@ -563,6 +578,7 @@ fn collect_pat_names(b: &Blocks, r: ql::block::Ref, out: &mut FastMap<String, St
 struct ModInfo {
     imports: Vec<(String, String)>,
     local_imports: FastMap<String, (String, String)>,
+    source_locals: FastSet<String>,
     local_exports: FastMap<String, String>,
     reexports: FastMap<String, (String, String)>,
     star_exports: Vec<String>,
@@ -584,6 +600,10 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
             Some("Import") if args.len() >= 2 => {
                 if let Some(spec) = b_str(&b, args[0]) {
                     info.specs.push(spec.to_string());
+                    let is_source = matches!(
+                        args.get(4).map(|&r| b.atom(r)),
+                        Some(ql::block::Atom::Int(1)) | Some(ql::block::Atom::Bool(true))
+                    );
                     if matches!(args.get(3).and_then(|&r| b_str(&b, r)), Some("json" | "text" | "bytes")) {
                         info.json_specs.insert(spec.to_string());
                     }
@@ -593,7 +613,9 @@ fn parse_mod_info(path: &Path, src: &str) -> Result<ModInfo, String> {
                                 && let (Some(loc), Some(imp)) = (b_str(&b, si[1]), b_str(&b, si[2]))
                             {
                                 info.local_imports.insert(loc.to_string(), (spec.to_string(), imp.to_string()));
-                                if imp != "*" {
+                                if is_source {
+                                    info.source_locals.insert(loc.to_string());
+                                } else if imp != "*" {
                                     info.imports.push((spec.to_string(), imp.to_string()));
                                 }
                             }
@@ -691,6 +713,13 @@ fn resolve_export(
     let Some(dir) = mod_path.parent() else { return ExpRes::None };
     if let Some(local) = info.local_exports.get(export_name) {
         if let Some((spec, imp_name)) = info.local_imports.get(local) {
+            if info.source_locals.contains(local) {
+                if spec == "<module source>" {
+                    return ExpRes::Found(PathBuf::from("<module source>"), "source".to_string());
+                }
+                let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
+                return ExpRes::Found(target, "source".to_string());
+            }
             let Ok(target) = std::fs::canonicalize(dir.join(spec)) else { return ExpRes::None };
             return resolve_export(&target, imp_name, graph, resolve_set);
         }
@@ -827,6 +856,10 @@ fn load_mod_graph(path: &Path, src: &str, graph: &mut FastMap<PathBuf, ModInfo>)
     graph.insert(abs.clone(), info);
     let Some(dir) = abs.parent() else { return Ok(abs) };
     for spec in specs {
+        if spec == "<module source>" {
+            graph.entry(PathBuf::from("<module source>")).or_insert_with(ModInfo::default);
+            continue;
+        }
         if !spec.starts_with("./") && !spec.starts_with("../") {
             return Err(format!("cannot resolve bare module specifier {spec}"));
         }
@@ -975,7 +1008,7 @@ fn run_one(
     clear_limits();
     let reset = vm.get_global("es-realm-reset");
     if reset.is(TAG_FUNC) && let Err(e) = vm.call(reset, &[]) {
-        vm.blocks.truncate(mark);
+        vm.truncate_blocks(mark);
         vm.collect_soon();
         return (false, Some(format!("es-realm-reset failed: {}", shown(vm, e))));
     }
@@ -1071,7 +1104,8 @@ fn run_one(
     ql::js::sab::set_can_block(true);
     hub.shutdown_and_join();
     AGENT_HUB.with(|c| *c.borrow_mut() = None);
-    vm.blocks.truncate(mark);
+    ql::js::sab::clear(vm);
+    vm.truncate_blocks(mark);
     vm.collect_soon();
 
     match (neg_phase, exec_res) {
@@ -1154,6 +1188,8 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let timeout_ms = opts.timeout_ms;
     let list_failures = opts.list_failures;
     let compile_tests = opts.compile_tests;
+    let recycle = opts.recycle;
+    let stats_every = opts.stats_every;
 
     let handles: Vec<_> = (0..n_threads)
         .map(|_| {
@@ -1226,7 +1262,11 @@ pub fn command(args: &[String]) -> Result<(), String> {
                             eprintln!("progress: {done} / {} ({:.1}s)", tests.len(), t0.elapsed().as_secs_f64());
                         }
                         ran += 1;
-                        if ran % 400 == 0 {
+                        if stats_every > 0 && ran % stats_every == 0 {
+                            let st = vm.heap_stats();
+                            eprintln!("STATS ran={ran} arena={} tables={} funcs={} funs={} strs={} shapes={} pinned={} blocks={} syms={} block_strs={}", st.arena_bytes, st.tables, st.funcs, st.funs, st.strs, st.shapes, st.pinned, st.block_nodes, st.block_syms, st.block_strs);
+                        }
+                        if recycle > 0 && ran % recycle == 0 {
                             vm = make_vm(&js_sources);
                             compiler = load_compiler(&mut vm);
                             core_harness = parse_core(&mut vm, compiler);

@@ -45,11 +45,13 @@
 
 (define (intl-get-or tbl key def) (let ((v (rawget tbl key))) (if (es-nil? v) def v)))
 
+(define (intl-res-set o k v) (rawset o k v) (es-track-key o k) v)
+
 (define (intl-copy-slots dst src pairs i n)
   (js-tick)
   (if (>= i n) dst
       (let ((p (js-str-split (es-arg pairs i) ":")))
-        (rawset dst (rawget p 1) (rawget src (rawget p 2)))
+        (intl-res-set dst (rawget p 1) (rawget src (rawget p 2)))
         (intl-copy-slots dst src pairs (+ i 1) n))))
 
 (define (intl-copy-defined dst src pairs i n)
@@ -57,7 +59,7 @@
   (if (>= i n) dst
       (let ((p (js-str-split (es-arg pairs i) ":")))
         (let ((v (rawget src (rawget p 2))))
-          (if (not (es-undef? v)) (rawset dst (rawget p 1) v))
+          (if (not (es-undef? v)) (intl-res-set dst (rawget p 1) v))
           (intl-copy-defined dst src pairs (+ i 1) n)))))
 
 ; ---- Static specification tables ----
@@ -2041,8 +2043,8 @@
                               (let ((n (es-str-to-num fw))) (if (= n 0) 7 n)))
                              (else (intl-week-region-first-day r)))))
                     (else (intl-week-region-first-day r)))))
-      (rawset o "firstDay" fd)
-      (rawset o "weekend" (intl-week-region-weekend r))
+      (intl-res-set o "firstDay" fd)
+      (intl-res-set o "weekend" (intl-week-region-weekend r))
       o)))
 
 (define (intl-locale-script-for-info this)
@@ -2064,7 +2066,7 @@
                      ((intl-in-arr? INTL-RTL-SCRIPTS sc 0 (es-arr-len INTL-RTL-SCRIPTS)) "rtl")
                      ((intl-in-arr? INTL-LTR-SCRIPTS sc 0 (es-arr-len INTL-LTR-SCRIPTS)) "ltr")
                      (else ES-UNDEF))))
-      (rawset o "direction" dir)
+      (intl-res-set o "direction" dir)
       o)))
 
 (define (intl-u-put-opt kv keys key val)
@@ -2294,12 +2296,12 @@
               (intl-copy-slots o self (intl-words "currency:[[Currency]] currencyDisplay:[[CurrencyDisplay]] currencySign:[[CurrencySign]]") 0 3))
             (when (not (es-undef? (rawget self "[[Unit]]")))
               (intl-copy-slots o self (intl-words "unit:[[Unit]] unitDisplay:[[UnitDisplay]]") 0 2))
-            (rawset o "minimumIntegerDigits" (rawget self "[[MinInt]]"))
+            (intl-res-set o "minimumIntegerDigits" (rawget self "[[MinInt]]"))
             (if (not (es-undef? (rawget self "[[MinSig]]")))
                 (intl-copy-slots o self (intl-words "minimumSignificantDigits:[[MinSig]] maximumSignificantDigits:[[MaxSig]]") 0 2)
                 (intl-copy-slots o self (intl-words "minimumFractionDigits:[[MinFrac]] maximumFractionDigits:[[MaxFrac]]") 0 2))
             (intl-copy-slots o self (intl-words "useGrouping:[[UseGrouping]] notation:[[Notation]]") 0 2)
-            (when (= (rawget self "[[Notation]]") "compact") (rawset o "compactDisplay" (rawget self "[[CompactDisplay]]")))
+            (when (= (rawget self "[[Notation]]") "compact") (intl-res-set o "compactDisplay" (rawget self "[[CompactDisplay]]")))
             (intl-copy-slots o self (intl-words "signDisplay:[[SignDisplay]] roundingIncrement:[[RoundingIncrement]] roundingMode:[[RoundingMode]] roundingPriority:[[RoundingPriority]] trailingZeroDisplay:[[TrailingZeroDisplay]]") 0 5) o)) 0)
       (intl-def-svc intl "NumberFormat" nf-proto
         (fn (this args nt)
@@ -2439,16 +2441,16 @@
             (intl-copy-slots o self (intl-words "locale:[[Locale]] calendar:[[Calendar]] numberingSystem:[[NumberingSystem]] timeZone:[[TimeZone]]") 0 4)
             (if (or (not (es-undef? (rawget self "[[TimeStyle]]"))) (not (es-undef? (rawget self "[[Hour]]"))))
                 (let ((ehc (if (es-undef? hc) (intl-default-hc (rawget self "[[Locale]]")) hc)))
-                  (rawset o "hourCycle" ehc)
-                  (rawset o "hour12" (or (= ehc "h11") (= ehc "h12")))))
+                  (intl-res-set o "hourCycle" ehc)
+                  (intl-res-set o "hour12" (or (= ehc "h11") (= ehc "h12")))))
             (intl-copy-defined o self INTL-DTF-OPT-DEF1 0 5)
             (if (and (es-undef? (rawget self "[[DateStyle]]")) (es-undef? (rawget self "[[TimeStyle]]")))
                 (let ((no-comp (and (es-undef? (rawget self "[[Weekday]]")) (es-undef? (rawget self "[[Year]]")) (es-undef? (rawget self "[[Month]]")) (es-undef? (rawget self "[[Day]]"))
                                     (es-undef? (rawget self "[[DayPeriod]]")) (es-undef? (rawget self "[[Hour]]")) (es-undef? (rawget self "[[Minute]]"))
                                     (es-undef? (rawget self "[[Second]]")) (es-undef? (rawget self "[[FractionalSecondDigits]]")))))
-                  (if no-comp (do (rawset o "year" "numeric") (rawset o "month" "numeric") (rawset o "day" "numeric")))
+                  (if no-comp (do (intl-res-set o "year" "numeric") (intl-res-set o "month" "numeric") (intl-res-set o "day" "numeric")))
                   (intl-copy-defined o self INTL-DTF-OPT-DEF2 0 7)))
-            (if (not (es-undef? (rawget self "[[TimeZoneName]]"))) (rawset o "timeZoneName" (rawget self "[[TimeZoneName]]")))
+            (if (not (es-undef? (rawget self "[[TimeZoneName]]"))) (intl-res-set o "timeZoneName" (rawget self "[[TimeZoneName]]")))
             o))) 0)
       (intl-def-svc intl "DateTimeFormat" dtf-proto
         (fn (this args nt)
@@ -2545,10 +2547,10 @@
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.PluralRules")
           (let ((o (intl-copy-slots (es-obj-new) this pr-pairs 0 6)) (loc (rawget this "[[Locale]]")))
-            (when (= (rawget this "[[Notation]]") "compact") (rawset o "compactDisplay" (rawget this "[[CompactDisplay]]")))
-            (when (not (es-undef? (rawget this "[[MinSig]]"))) (rawset o "minimumSignificantDigits" (rawget this "[[MinSig]]")))
-            (when (not (es-undef? (rawget this "[[MaxSig]]"))) (rawset o "maximumSignificantDigits" (rawget this "[[MaxSig]]")))
-            (rawset o "pluralCategories"
+            (when (= (rawget this "[[Notation]]") "compact") (intl-res-set o "compactDisplay" (rawget this "[[CompactDisplay]]")))
+            (when (not (es-undef? (rawget this "[[MinSig]]"))) (intl-res-set o "minimumSignificantDigits" (rawget this "[[MinSig]]")))
+            (when (not (es-undef? (rawget this "[[MaxSig]]"))) (intl-res-set o "maximumSignificantDigits" (rawget this "[[MaxSig]]")))
+            (intl-res-set o "pluralCategories"
               (let ((l2 (if (>= (js-str-len loc) 2) (js-str-slice loc 0 2) "")))
                 (let ((cs (if (= (rawget this "[[Type]]") "cardinal") (rawget pr-cats l2) ES-NIL)))
                   (if (es-nil? cs) (intl-words "one other") (es-arr-from-raw-tbl (js-str-split cs "_"))))))
@@ -2705,7 +2707,7 @@
         (fn (this args)
           (intl-require-slot this "[[Locale]]" "Intl.DisplayNames")
           (let ((o (intl-copy-slots (es-obj-new) this dn-pairs 0 4)))
-            (if (= (rawget this "[[Type]]") "language") (rawset o "languageDisplay" (rawget this "[[LanguageDisplay]]"))) o)) 0)
+            (if (= (rawget this "[[Type]]") "language") (intl-res-set o "languageDisplay" (rawget this "[[LanguageDisplay]]"))) o)) 0)
       (intl-def-svc intl "DisplayNames" dn-proto
         (fn (this args nt)
           (es-require-new nt "Intl.DisplayNames")
@@ -2731,7 +2733,7 @@
           (intl-require-slot this "[[Locale]]" "Intl.DurationFormat")
           (let ((o (intl-copy-slots (es-obj-new) this INTL-DUR-RESOLVED-PAIRS 0 23))
                 (fd (rawget this "[[fractionalDigits]]")))
-            (if (not (es-undef? fd)) (rawset o "fractionalDigits" fd)) o)) 0)
+            (if (not (es-undef? fd)) (intl-res-set o "fractionalDigits" fd)) o)) 0)
       (intl-def-svc intl "DurationFormat" df-proto
         (fn (this args nt)
           (es-require-new nt "Intl.DurationFormat")

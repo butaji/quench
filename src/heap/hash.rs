@@ -118,7 +118,7 @@ impl Hash {
         // SAFETY: the block is live (it has room).
         unsafe { (*self.0).used += 1 };
     }
-    fn rehash(&mut self, arena: &mut Arena) {
+    pub(crate) fn rehash(&mut self, arena: &mut Arena) {
         let live = self.ents().iter().filter(|e| !e.1.is_nil()).count();
         let cap = ((live + 1) * 2).next_power_of_two().max(HASH_MIN);
         let old = std::mem::replace(self, Hash::alloc(arena, cap));
