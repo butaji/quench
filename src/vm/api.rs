@@ -74,6 +74,14 @@ impl Vm {
         }
     }
 
+    /// Re-seats empty hash-table sentinels copied from the build process into an image.
+    pub(crate) fn after_image_adopt(&mut self) {
+        if self.natives.is_empty() { self.natives = crate::hash::FastMap::default(); }
+        if self.heap.bigints.is_empty() { self.heap.bigints = crate::hash::FastMap::default(); }
+        if self.heap.finalizers.is_empty() { self.heap.finalizers = crate::hash::FastMap::default(); }
+        self.host.prim_builders.after_image_adopt();
+    }
+
     /// Attaches host-owned data to a live table; it is dropped when the table is swept.
     pub(crate) fn set_finalizer<T: std::any::Any + Send + Sync + 'static>(&mut self, obj: Value, data: T) {
         if obj.is(TAG_TABLE) {

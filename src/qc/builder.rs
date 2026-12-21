@@ -34,6 +34,13 @@ fn index(n: usize, what: &str) -> Result<u16, String> {
 }
 
 impl Builder {
+    /// Rebuilds an empty hash map whose empty-table sentinel would otherwise point into
+    /// the bootstrap process that built an image.
+    pub(crate) fn after_image_adopt(&mut self) {
+        if self.const_index.is_empty() {
+            self.const_index = FastMap::default();
+        }
+    }
     pub fn new(name: &str, params: u8, vararg: bool) -> Builder {
         let mut b = Builder::default();
         b.start(name, params, vararg);

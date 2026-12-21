@@ -87,8 +87,11 @@ pub fn adopt(alloc: &ImageAlloc, language: Language, #[cfg_attr(not(feature = "c
     }
     // The per-process part of the startup: Lua seeds its generator from the clock and the pid.
     crate::lib::random::seed_from_clock();
-    // SAFETY: the image's VM, built in place.
-    Some((unsafe { &mut *h.vm }, h.compiler))
+    // SAFETY: the image's VM, built in place; empty hash tables carry a process-local sentinel
+    // that must be re-seated where the image is adopted.
+    let vm = unsafe { &mut *h.vm };
+    vm.after_image_adopt();
+    Some((vm, h.compiler))
 }
 
 /// Zero runs at least this long are left out of the file (mapped as zero pages instead); shorter

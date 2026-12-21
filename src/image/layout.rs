@@ -4,12 +4,23 @@
 
 use crate::vm::Vm;
 
-/// The page the image's segments are aligned to.
+/// The page the image's segments are aligned to. Apple Silicon maps files only at 16 KiB
+/// boundaries, so `mmap` of a trailer segment needs the host's larger page there.
+#[cfg(target_os = "macos")]
+pub const PAGE: usize = 1 << 14;
+#[cfg(not(target_os = "macos"))]
 pub const PAGE: usize = 1 << 12;
-/// `.qcode`: native code, read and execute.
+/// `.qcode`: native code, read and execute. macOS arm64 loads the executable itself at
+/// 0x1_0000_0000, so that OS uses free ranges above it.
+#[cfg(not(target_os = "macos"))]
 pub const QCODE_BASE: usize = 0x1_0000_0000;
+#[cfg(target_os = "macos")]
+pub const QCODE_BASE: usize = 0x3_0000_0000;
 /// `.qdata`: the startup heap, read and write, private.
+#[cfg(not(target_os = "macos"))]
 pub const QDATA_BASE: usize = 0x2_0000_0000;
+#[cfg(target_os = "macos")]
+pub const QDATA_BASE: usize = 0x3_1000_0000;
 /// The address space of `.qdata`: the image, then the zero pages the arena continues into at run
 /// time (reserved, committed as they are touched).
 pub const QDATA_RESERVE: usize = 1 << 30;

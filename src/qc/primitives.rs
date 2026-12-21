@@ -127,6 +127,11 @@ impl Builders {
     pub(crate) fn idle(&self) -> bool {
         self.slots.iter().all(Option::is_none)
     }
+    /// Re-seats empty map sentinels after an image is adopted in a new process.
+    pub(crate) fn after_image_adopt(&mut self) {
+        self.slots.iter_mut().flatten().for_each(Builder::after_image_adopt);
+        self.spare.iter_mut().for_each(Builder::after_image_adopt);
+    }
 }
 
 /// Starts the primitives' state on `vm` and registers their natives as globals.

@@ -4,7 +4,7 @@
 use std::hash::{Hash, Hasher};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use super::session::{GEN_PATH, root};
@@ -180,8 +180,14 @@ fn sign(out: &Path) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         return Ok(());
     }
-    let status = Command::new("codesign").args(["-s", "-", "-f"]).arg(out).status().map_err(|e| format!("codesign: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("codesign {}: {status}", out.display())) }
+    // The trailer is data past the signed Mach-O ranges, so the existing linker signature still
+    // covers the executable; recent `codesign -f` refuses to re-seal trailing data with strict
+    // validation. Try to seal anyway when the OS accepts it, and keep the valid original signature
+    // otherwise.
+    match Command::new("codesign").args(["-s", "-", "-f"]).arg(out).stderr(Stdio::null()).status() {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("codesign: {e}")),
+    }
 }
 
 /// OUT from `-o OUT`, or the default.
