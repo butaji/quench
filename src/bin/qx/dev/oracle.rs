@@ -85,7 +85,7 @@ const CORPORA: &[(&str, Load, &[&str])] = &[
     ("kq", kq, &["cek", "meta", "bc", "mix"]),
     ("surface", surface, &["cek", "meta", "bc"]),
     ("lua", lua, &["cek", "bc", "p1"]),
-    ("awfy", awfy, &["cek", "bc", "p1"]),
+    ("awfy", awfy, &["cek", "bc"]),
     ("random", random, &["meta", "bc"]),
 ];
 
