@@ -1,2 +1,2 @@
-; :: fn(top) -> int [-inf, +inf] ! {} {}
+; :: fn(top) -> int [-inf, +inf] ! {} {} | returned
 (fn (x) (%add x 1))

@@ -7,6 +7,8 @@
 ; (its result fact) and "e" (its latent effects).
 ;
 ; EFFECTS is a bit set: E-STATE (%store, %alloc), E-CTL (shift), E-IO (%write, %exit).
+; LIFETIMES: each allocation site (%alloc, %cons, fn) has a level, local, returned, captured or stored
+; (see the escape section), printed after " | " in program order.
 ; Evaluating a term returns (list FACT EFFECTS CALLS). CALLS lists (name args) for each call of a
 ; variable: the let that binds name joins them into that function's parameters (monovariant).
 ;
@@ -40,7 +42,9 @@
 
 (define (inf-repeat f n i acc) (if (> i n) acc (inf-repeat f n (+ i 1) (conj acc f))))
 
-(define (inf-join a b)
+(define (inf-join a b) (inf-with-sites (inf-join-kind a b) (inf-site-union (inf-sites a) (inf-sites b))))
+
+(define (inf-join-kind a b)
   (cond ((inf-is? a "bot") b)
         ((inf-is? b "bot") a)
         ((or (inf-is? a "top") (inf-is? b "top")) INF-TOP)
@@ -60,7 +64,10 @@
 (define (inf-join-lists xs ys i acc)
   (if (> i (len xs)) acc (inf-join-lists xs ys (+ i 1) (conj acc (inf-join (get xs i) (get ys i))))))
 
-(define (inf-eq a b)
+; Sites only grow in a join, so equal counts are equal sets.
+(define (inf-eq a b) (and (= (len (inf-sites a)) (len (inf-sites b))) (inf-eq-kind a b)))
+
+(define (inf-eq-kind a b)
   (cond ((not (= (get a "k") (get b "k"))) #f)
         ((inf-is? a "fn") (and (= (get a "e") (get b "e")) (inf-eq (get a "r") (get b "r")) (inf-eq-lists (get a "p") (get b "p") 1)))
         (else (and (= (get a "lo") (get b "lo")) (= (get a "hi") (get b "hi")) (= (get a "v") (get b "v"))))))
@@ -72,7 +79,7 @@
 
 (define (inf-widen-fact f)
   (cond ((inf-is? f "int") INF-INT)
-        ((inf-is? f "fn") (inf-fn (inf-widen-lists (get f "p") 1 (list)) (inf-widen-fact (get f "r")) (get f "e")))
+        ((inf-is? f "fn") (inf-with-sites (inf-fn (inf-widen-lists (get f "p") 1 (list)) (inf-widen-fact (get f "r")) (get f "e")) (inf-sites f)))
         (else f)))
 
 (define (inf-widen-lists xs i acc)
@@ -90,6 +97,71 @@
         ((inf-is? f "sym") (if (= (get f "v") nil) #t (= (get f "v") "#f")))
         ((inf-is? f "top") #t)
         (else #f)))
+
+; ---- escape: where an allocation's value goes ----
+; A value's fact carries its sites (the terms %alloc, %cons and fn that made it) in "s". A flow out of
+; its frame or into the heap is an event (site (level)) in the CALLS list. A site's lifetime is the
+; highest level of its events, LOCAL when it has none. RETURNED: out of a frame. CAPTURED: into a
+; closure or a continuation. STORED: into the heap, or to an unknown callee or top parameter.
+(define ESC-LOCAL 1)
+(define ESC-RETURNED 2)
+(define ESC-CAPTURED 3)
+(define ESC-STORED 4)
+(define ESC-NAMES (list "local" "returned" "captured" "stored"))
+(define INF-STORE-ARGS (assoc (assoc (table) "%store" (list 3)) "%cons" (list 1 2)))
+
+(define (inf-sites f) (if (= (get f "s") nil) (list) (get f "s")))
+(define (inf-with-sites f s) (assoc f "s" s))
+(define (inf-site-union a b) (inf-site-add b 1 a))
+(define (inf-site-add b i acc)
+  (if (> i (len b)) acc (inf-site-add b (+ i 1) (if (inf-in? (get b i) acc) acc (conj acc (get b i))))))
+(define (inf-stores name) (if (= (get INF-STORE-ARGS name) nil) (list) (get INF-STORE-ARGS name)))
+
+(define (inf-mark sites level) (inf-mark-from sites level 1 (list)))
+(define (inf-mark-from sites level i acc)
+  (if (> i (len sites)) acc (inf-mark-from sites level (+ i 1) (conj acc (list (get sites i) (list level))))))
+; The events of the sites of the facts at the indices idxs (those in range).
+(define (inf-mark-facts facts idxs level i acc)
+  (cond ((> i (len idxs)) acc)
+        ((> (get idxs i) (len facts)) (inf-mark-facts facts idxs level (+ i 1) acc))
+        (else (inf-mark-facts facts idxs level (+ i 1) (inf-cat acc (inf-mark (inf-sites (get facts (get idxs i))) level))))))
+(define (inf-mark-all facts level i acc)
+  (if (> i (len facts)) acc (inf-mark-all facts level (+ i 1) (inf-cat acc (inf-mark (inf-sites (get facts i)) level)))))
+
+; The arguments passed to a top parameter (an escaped fn's, or an unknown callee's) are stored.
+(define (inf-escaping-args ps facts i acc)
+  (cond ((> i (len facts)) acc)
+        ((inf-is? (get ps i) "top") (inf-escaping-args ps facts (+ i 1) (inf-cat acc (inf-mark (inf-sites (get facts i)) ESC-STORED))))
+        (else (inf-escaping-args ps facts (+ i 1) acc))))
+
+; Every term under t, quoted data excluded, in order.
+(define (inf-walk t acc)
+  (if (and (= (kind t) "table") (not (= (get t 1) "quote"))) (inf-walk-kids t 1 (conj acc t)) acc))
+(define (inf-walk-kids t i acc) (if (> i (len t)) acc (inf-walk-kids t (+ i 1) (inf-walk (get t i) acc))))
+(define (inf-site? t) (and (= (kind t) "table") (or (= (get t 1) "%alloc") (= (get t 1) "%cons") (= (get t 1) "fn"))))
+(define (inf-site-terms ts i acc)
+  (cond ((> i (len ts)) acc)
+        ((inf-site? (get ts i)) (inf-site-terms ts (+ i 1) (conj acc (get ts i))))
+        (else (inf-site-terms ts (+ i 1) acc))))
+
+; The names a term uses (its strings, quoted data excluded).
+(define (inf-used t acc)
+  (cond ((= (kind t) "string") (conj acc t))
+        ((and (= (kind t) "table") (not (= (get t 1) "quote"))) (inf-used-kids t 1 acc))
+        (else acc)))
+(define (inf-used-kids t i acc) (if (> i (len t)) acc (inf-used-kids t (+ i 1) (inf-used (get t i) acc))))
+
+; The sites of the facts of the names body uses: what a closure over body captures.
+(define (inf-env-sites env body) (inf-names-sites env (inf-used body (list)) 1 (list)))
+(define (inf-names-sites env names i acc)
+  (if (> i (len names)) acc (inf-names-sites env names (+ i 1) (inf-site-union acc (inf-sites (inf-var (get names i) env))))))
+
+; A closure: its fact is its own site and the sites it captures. Its body's value leaves the frame.
+(define (inf-closure site ps r env body)
+  (let ((caps (inf-env-sites env body)))
+    (inf-res (inf-with-sites (inf-fn ps (inf-ty r) (inf-eff r)) (inf-site-union (list site) caps))
+             0
+             (inf-cat (inf-cat (inf-calls r) (inf-mark (inf-sites (inf-ty r)) ESC-RETURNED)) (inf-mark caps ESC-CAPTURED)))))
 
 ; ---- int ranges, as the transfer functions of the ops ----
 
@@ -214,7 +286,7 @@
 (define (inf-form t env)
   (let ((h (get t 1)))
     (cond ((= h "quote") (inf-quote (get t 2)))
-          ((= h "fn") (inf-lit (get t 2) (get t 3) env))
+          ((= h "fn") (inf-lit t env))
           ((= h "let") (inf-let (get t 2) (get t 3) env))
           ((= h "if") (inf-if (get t 2) (get t 3) (get t 4) env))
           ((= h "reset") (inf-reset (get t 2) env))
@@ -231,10 +303,9 @@
         (else (inf-res INF-TOP E-ALL INF-NO-CALLS))))
 
 ; A closure written where it is used: its parameters are unknown.
-(define (inf-lit params body env)
-  (let ((ps (inf-repeat INF-TOP (len params) 1 (list))))
-    (let ((r (inf-ev body (inf-bind env params ps 1))))
-      (inf-res (inf-fn ps (inf-ty r) (inf-eff r)) 0 (inf-calls r)))))
+(define (inf-lit t env)
+  (let ((ps (inf-repeat INF-TOP (len (get t 2)) 1 (list))))
+    (inf-closure t ps (inf-ev (get t 3) (inf-bind env (get t 2) ps 1)) env (get t 3))))
 
 (define (inf-bind env names facts i)
   (if (> i (len names)) env (inf-bind (assoc env (get names i) (get facts i)) names facts (+ i 1))))
@@ -243,10 +314,12 @@
   (let ((r (inf-ev body env)))
     (inf-res (inf-ty r) (& (inf-eff r) E-NOT-CTL) (inf-calls r))))
 
-; The continuation is unknown; the shift's value reaches the reset's, so its type is top.
+; The continuation is unknown; the shift's value reaches the reset's, so its type is top. The
+; continuation holds the frames up to its reset, so any site of the program may be in it: all are
+; captured (the program's sites are the fact "%sites" of the root environment).
 (define (inf-shift k body env)
   (let ((r (inf-ev body (assoc env k INF-TOP))))
-    (inf-res INF-TOP (| (inf-eff r) E-CTL) (inf-calls r))))
+    (inf-res INF-TOP (| (inf-eff r) E-CTL) (inf-cat (inf-calls r) (inf-mark (inf-sites (inf-var "%sites" env)) ESC-CAPTURED)))))
 
 (define (inf-if c th el env)
   (let ((rc (inf-ev c env)))
@@ -273,7 +346,10 @@
 
 (define (inf-op row t env)
   (let ((a (inf-args t env 2 (list) 0 INF-NO-CALLS)))
-    (inf-op-value row (get a 1) (get a 2) (get a 3))))
+    (let ((r (inf-op-value row (get a 1) (get a 2) (inf-cat (get a 3) (inf-mark-facts (get a 1) (inf-stores (get row 1)) ESC-STORED 1 (list))))))
+      (if (or (= (get row 3) "ptr") (= (get row 3) "list"))
+          (inf-res (inf-with-sites (inf-ty r) (list t)) (inf-eff r) (inf-calls r))
+          r))))
 
 (define (inf-op-value row facts eff calls)
   (let ((kinds (get row 2)) (res (get row 3)) (e (| eff (get row 4))))
@@ -305,10 +381,10 @@
 (define (inf-call f facts eff calls)
   (cond ((inf-is? f "fn")
          (if (= (len (get f "p")) (len facts))
-             (inf-res (get f "r") (| eff (get f "e")) calls)
-             (inf-res INF-TOP E-ALL calls)))
+             (inf-res (get f "r") (| eff (get f "e")) (inf-cat calls (inf-escaping-args (get f "p") facts 1 (list))))
+             (inf-res INF-TOP E-ALL (inf-cat calls (inf-mark-all facts ESC-STORED 1 (list))))))
         ((inf-is? f "bot") (inf-res INF-BOT eff calls))
-        (else (inf-res INF-TOP E-ALL calls))))
+        (else (inf-res INF-TOP E-ALL (inf-cat calls (inf-mark-all facts ESC-STORED 1 (list)))))))
 
 ; ---- let: the fixpoint over its names ----
 
@@ -364,9 +440,9 @@
       (let ((expr (inf-expr binds i)))
         (if (inf-fn-form? expr)
             (let ((ps (get (get E (get names i)) "p")))
-              (let ((r (inf-ev (get expr 3) (inf-bind envp (get expr 2) ps 1))))
+              (let ((c (inf-closure expr ps (inf-ev (get expr 3) (inf-bind envp (get expr 2) ps 1)) envp (get expr 3))))
                 (inf-bind-all binds names envp E (+ i 1)
-                              (conj vals (inf-fn ps (inf-ty r) (inf-eff r))) eff (inf-cat calls (inf-calls r)))))
+                              (conj vals (inf-ty c)) eff (inf-cat calls (inf-calls c)))))
             (let ((r (inf-ev expr envp)))
               (inf-bind-all binds names envp E (+ i 1)
                             (conj vals (inf-ty r)) (| eff (inf-eff r)) (inf-cat calls (inf-calls r))))))))
@@ -377,7 +453,7 @@
       acc
       (let ((x (get names i)) (v (get vals i)))
         (let ((v2 (if (inf-fn-form? (inf-expr binds i))
-                      (inf-fn (inf-calls-join (get (get E x) "p") x calls 1) (get v "r") (get v "e"))
+                      (inf-with-sites (inf-fn (inf-calls-join (get (get E x) "p") x calls 1) (get v "r") (get v "e")) (inf-sites v))
                       v)))
           (inf-new-env binds names vals E calls (+ i 1) (assoc acc x (inf-join (get E x) v2)))))))
 
@@ -438,9 +514,28 @@
 
 ; ---- the program, and its printed form ----
 
+; The program: its fact, effects, and events (its value leaves the program).
 (define (infer t)
-  (let ((r (inf-ev t (table))))
-    (list (inf-ty r) (inf-eff r))))
+  (let ((r (inf-ev t (assoc (table) "%sites" (inf-with-sites INF-TOP (inf-site-terms (inf-walk t (list)) 1 (list)))))))
+    (list (inf-ty r) (inf-eff r) (inf-cat (inf-calls r) (inf-mark (inf-sites (inf-ty r)) ESC-RETURNED)))))
+
+; The lifetime of a site: the highest level of its events, LOCAL when none.
+(define (inf-level-of site calls i lv)
+  (if (> i (len calls))
+      lv
+      (let ((en (get calls i)))
+        (inf-level-of site calls (+ i 1) (if (= (get en 1) site) (inf-max lv (get (get en 2) 1)) lv)))))
+(define (inf-max a b) (if (> a b) a b))
+
+; The lifetimes of the program's sites, in order, names separated by ", ".
+(define (inf-level-names sites calls i acc)
+  (if (> i (len sites))
+      acc
+      (let ((name (get ESC-NAMES (inf-level-of (get sites i) calls 1 ESC-LOCAL))))
+        (inf-level-names sites calls (+ i 1) (if (= acc "") name (.. acc (.. ", " name)))))))
+(define (inf-show-lifetimes t calls)
+  (let ((sites (inf-site-terms (inf-walk t (list)) 1 (list))))
+    (if (= (len sites) 0) "" (.. " | " (inf-level-names sites calls 1 "")))))
 
 (define (inf-show-bound b default) (if (= b nil) default (tostring b)))
 
@@ -469,7 +564,7 @@
 ; The printed (TYPE EFFECTS) of a term.
 (define (infer-show t)
   (let ((r (infer t)))
-    (.. (inf-show (get r 1)) (.. " " (inf-show-eff (get r 2))))))
+    (.. (inf-show (get r 1)) (.. " " (.. (inf-show-eff (get r 2)) (inf-show-lifetimes t (get r 3)))))))
 
 ; The printed form of a file's program: its first form.
 (define (infer-file forms) (infer-show (get forms 1)))
