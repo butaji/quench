@@ -88,7 +88,8 @@ const CORPORA: &[(&str, Load, &[&str])] = &[
     ("surface", surface, &["cek", "meta", "bc"]),
     ("lua", lua, &["cek", "bc", "p1"]),
     ("js", js, &["cek", "bc"]),
-    ("awfy", awfy, &["cek", "bc", "p1"]),
+    ("awfy", awfy_p1, &["cek", "bc", "p1"]),
+    ("awfy-slow", awfy_slow, &["cek", "bc"]),
     ("random", random, &["meta", "bc"]),
 ];
 
@@ -127,9 +128,9 @@ fn surface() -> Result<Vec<Program>, String> {
 
 /// The Lua chunk `src`'s KQ term, and its output's expected text: the first line's `-- => ` value,
 /// its `\n` and `\t` escapes read as newlines and tabs, and a final newline.
-fn lua_program(name: &str, src: &[u8], want: String) -> Result<Program, String> {
+fn lua_program(name: &str, src: &[u8], want: String, args: &[&str]) -> Result<Program, String> {
     let tree = luatree::kq_tree(src, name)?;
-    Ok(Program { name: name.into(), term: kq_term(&tree, LUA_ARGS)?, p1: Some(kq_term_with(&tree, "argv")?), want: Some(want) })
+    Ok(Program { name: name.into(), term: kq_term(&tree, args)?, p1: Some(kq_term_with(&tree, "argv")?), want: Some(want) })
 }
 
 fn lua() -> Result<Vec<Program>, String> {
@@ -142,7 +143,7 @@ fn lua() -> Result<Vec<Program>, String> {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let src = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
             let line = header(&name, &String::from_utf8_lossy(&src), "-- => ")?;
-            lua_program(&name, &src, format!("{}\n", line.replace("\\n", "\n").replace("\\t", "\t")))
+            lua_program(&name, &src, format!("{}\n", line.replace("\\n", "\n").replace("\\t", "\t")), LUA_ARGS)
         })
         .collect()
 }
@@ -164,12 +165,30 @@ fn js() -> Result<Vec<Program>, String> {
         .collect()
 }
 
-/// AWFY Richards, one iteration, against its expected output file.
-fn awfy() -> Result<Vec<Program>, String> {
+/// The AWFY Lua benchmarks `names` (bench/awfy), one iteration each, against their expected output
+/// files. cd's inner count is its aircraft count, whose smallest verified size is 10.
+fn awfy(names: &[&str]) -> Result<Vec<Program>, String> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/bench/awfy");
-    let src = std::fs::read(format!("{dir}/richards.lua")).map_err(|e| e.to_string())?;
-    let want = std::fs::read_to_string(format!("{dir}/richards.expected")).map_err(|e| e.to_string())?;
-    Ok(vec![lua_program("richards.lua", &src, want)?])
+    names
+        .iter()
+        .map(|name| {
+            let file = format!("{name}.lua");
+            let src = std::fs::read(format!("{dir}/{file}")).map_err(|e| e.to_string())?;
+            let want = std::fs::read_to_string(format!("{dir}/{name}.expected")).map_err(|e| e.to_string())?;
+            let args: &[&str] = if *name == "cd" { &["1", "10", "1"] } else { LUA_ARGS };
+            lua_program(&file, &src, want, args)
+        })
+        .collect()
+}
+
+/// The AWFY benchmarks whose P1 residual runs on the CEK and whose mix takes under a minute: all tiers.
+fn awfy_p1() -> Result<Vec<Program>, String> {
+    awfy(&["list", "mandelbrot", "nbody", "permute", "queens", "storage", "towers"])
+}
+
+/// The AWFY benchmarks whose P1 mix takes over a minute (or whose residual is not run): cek and bc.
+fn awfy_slow() -> Result<Vec<Program>, String> {
+    awfy(&["bounce", "cd", "deltablue", "json", "richards", "sieve"])
 }
 
 /// The random corpus: the terms of `qc/kernel/gen.qc`'s 200 programs, which the CEK runs to a list.

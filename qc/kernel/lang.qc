@@ -66,8 +66,13 @@
   (if (%null? sc) -1
       (if (%eq? (%car sc) name) 0 (let ((i (slot-of name (%cdr sc)))) (if (%lt i 0) i (%add i 1))))))
 (define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
+; a function's vararg name VA is its last name: it takes the values left over
+(define VA (quote vararg-list))
+(define (snoc xs x) (if (%null? xs) (list1 x) (%cons (%car xs) (snoc (%cdr xs) x))))
 (define (push-vals names vals env)
-  (if (%null? names) env (push-vals (%cdr names) (rest-of vals) (%cons (box (first vals)) env))))
+  (cond ((%null? names) env)
+        ((%eq? (%car names) VA) (%cons (box vals) env))
+        (else (push-vals (%cdr names) (rest-of vals) (%cons (box (first vals)) env)))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))

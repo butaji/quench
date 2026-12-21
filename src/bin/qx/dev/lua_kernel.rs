@@ -62,3 +62,18 @@ pub fn command(args: &[String]) -> Result<(), String> {
     print!("{}", show(&v));
     Ok(())
 }
+
+/// `qx kq-p1 FILE.lua`: the P1 residual of the chunk with its arguments dynamic, as a KQ program that
+/// binds `argv` to the Lua arguments of the oracle and runs the residual (`qx kq-run` runs it). The
+/// mix's wall time goes to stderr.
+pub fn p1_command(args: &[String]) -> Result<(), String> {
+    let [file] = args else {
+        return Err("usage: qx kq-p1 FILE.lua".into());
+    };
+    let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let tree = luatree::kq_tree(&src, file)?;
+    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    eprintln!("mix {mix:?}");
+    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), show(&residual));
+    Ok(())
+}

@@ -65,6 +65,7 @@ fn main() {
         "jstree" => jstree::command(rest),
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
+        "kq-p1" => lua_kernel::p1_command(rest),
         "oracle" => oracle::command(rest),
         "rss" => rss::command(rest),
         #[cfg(feature = "lint")]
