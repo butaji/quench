@@ -12,7 +12,7 @@ use super::project::annotate;
 use crate::block::{Kind, Ref};
 use crate::hash::FastMap;
 use crate::heap::table::Table;
-use crate::value::{TAG_BLOCK, TAG_TABLE, Value};
+use crate::value::{TAG_BIGINT, TAG_BLOCK, TAG_TABLE, Value};
 use crate::vm::{Roots, Vm};
 
 /// The analysis of `src` for `entry` and `division`, as state text: made by bta in `vm` when it is
@@ -204,6 +204,10 @@ impl Writer {
             let _ = write!(out, "i{}", v.as_int());
         } else if v.is_float() {
             let _ = write!(out, "d{:x}", v.as_float().to_bits());
+        } else if v.is(TAG_BIGINT) {
+            // A wide integer is a number like any other: read back by `vm.int`, which boxes it again.
+            // SAFETY: a big integer value references a live big integer.
+            let _ = write!(out, "i{}", unsafe { (*v.as_ptr::<crate::heap::func::BigInt>()).v });
         } else if v.is(TAG_TABLE) {
             let next = self.tables.len();
             let id = *self.table_ids.entry(v.as_ptr::<Table>() as usize).or_insert(next);

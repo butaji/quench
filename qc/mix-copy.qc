@@ -42,7 +42,7 @@
 (define (share-count-all defs i counts)
   (if (> i (len defs)) counts
       (let ((d (get defs i)))
-        (share-count-all defs (+ i 1) (if (share-def? d) (share-count (get d 3) (share-ctx d) counts) counts)))))
+        (share-count-all defs (+ i 1) (if (share-def? d) (get (share-count (get d 3) (share-ctx d) counts) 1) counts)))))
 
 (define (share-def? d) (and (= (get d 1) "define") (= (len d) 3)))
 
@@ -111,26 +111,18 @@
 (define (share-assigns-from c i asg)
   (if (> i (len c)) asg (share-assigns-from c (+ i 1) (share-assigns (get c i) asg))))
 
-; Whether code c holds a form that may not move into a function.
-(define (share-blocked? c)
-  (cond ((= (kind c) "string") (= c "..."))
-        ((not (= (kind c) "table")) #f)
-        ((get SHARE-ESCAPES (get c 1)) #t)
-        (else (share-blocked-from? c 1))))
+; Each walk is post-order and returns, with its result, two facts of the subterm as it was: whether
+; it holds a form that may not move into a function (a "..." name, or a head in SHARE-ESCAPES,
+; quote among them) and its size in nodes. A node's facts come from its items' facts in one step, so
+; a walk is linear in the code, not in the code times its depth.
 
-(define (share-blocked-from? c i)
-  (and (<= i (len c)) (or (share-blocked? (get c i)) (share-blocked-from? c (+ i 1)))))
+; Whether a leaf (any non-table) may not move: the varargs name.
+(define (share-leaf-blocked? c) (if (= (kind c) "string") (= c "...") #f))
 
-(define (share-size c)
-  (if (not (= (kind c) "table")) 0 (+ 1 (share-size-from c 1))))
-
-(define (share-size-from c i)
-  (if (> i (len c)) 0 (+ (share-size (get c i)) (share-size-from c (+ i 1)))))
-
-; The probe of subterm c in context ctx: its state with the key of c under "key", or #f when c
-; is too small or cannot be shared.
-(define (share-probe c ctx)
-  (if (or (share-blocked? c) (< (share-size c) SHARE-MIN)) #f
+; The probe of subterm c, not blocked and of `size` nodes, in context ctx: its state with the key of
+; c under "key", or #f when c is too small or cannot be shared.
+(define (share-probe c ctx size)
+  (if (< size SHARE-MIN) #f
       (let ((r (share-enc c (share-state ctx c))))
         (if (get (get r 2) "bad") #f (assoc (get r 2) "key" (get r 1))))))
 
@@ -188,19 +180,29 @@
   (let ((n (get counts key)))
     (assoc counts key (if (= n nil) 1 (+ n 1)))))
 
-; The occurrences a count sees are those the rewrite reaches (below).
+; A node's own escape: its head in SHARE-ESCAPES.
+(define (share-escapes? c) (if (get SHARE-ESCAPES (get c 1)) #t #f))
+
+; The occurrences a count sees are those the rewrite reaches (below). Each count is
+; (list counts blocked size), the facts of c.
 (define (share-count c ctx counts)
-  (if (or (not (= (kind c) "table")) (= (get c 1) "quote")) counts
-      (let ((st (share-probe c ctx)))
-        (share-kids-count c 1 ctx (if st (share-bump counts (get st "key")) counts) 0))))
+  (cond ((not (= (kind c) "table")) (list counts (share-leaf-blocked? c) 0))
+        ((= (get c 1) "quote") (list counts #t 0))
+        (else
+         (let ((r (share-kids-count c 1 ctx counts 0 (share-escapes? c) 1)))
+           (if (get r 2) r
+               (let ((st (share-probe c ctx (get r 3))))
+                 (if st (list (share-bump (get r 1) (get st "key")) #f (get r 3)) r)))))))
 
 (define (share-keep-count c ctx counts kids)
-  (if (or (not (= (kind c) "table")) (= (get c 1) "quote")) counts
-      (share-kids-count c 1 ctx counts kids)))
+  (cond ((not (= (kind c) "table")) (list counts (share-leaf-blocked? c) 0))
+        ((= (get c 1) "quote") (list counts #t 0))
+        (else (share-kids-count c 1 ctx counts kids (share-escapes? c) 1))))
 
-(define (share-kids-count c i ctx counts mode)
-  (if (> i (len c)) counts
-      (share-kids-count c (+ i 1) ctx (share-kid-count c i ctx counts mode) mode)))
+(define (share-kids-count c i ctx counts mode blocked size)
+  (if (> i (len c)) (list counts blocked size)
+      (let ((r (share-kid-count c i ctx counts mode)))
+        (share-kids-count c (+ i 1) ctx (get r 1) mode (or blocked (get r 2)) (+ size (get r 3))))))
 
 (define (share-kid-count c i ctx counts mode)
   (cond ((= mode 1) (share-keep-count (get c i) ctx counts 2))
@@ -216,25 +218,33 @@
   (let ((h (get c 1)))
     (or (= h "let") (= h "fn") (= h "forin") (= h "let-values") (= h "for") (= h "set-values!"))))
 
-; (list code state): c with each shared occurrence replaced by its call. An occurrence's own code
-; is left for the next round.
+; (list code state blocked size): c with each shared occurrence replaced by its call, and the facts
+; of c as it was. An occurrence's own code is left for the next round. Its items are rewritten first
+; (the walk is post-order); an occurrence drops their rewrite and keeps the state from before them,
+; so the result is the top-down rewrite's.
 (define (share-rewrite c ctx counts rw)
-  (if (or (not (= (kind c) "table")) (= (get c 1) "quote")) (list c rw)
-      (let ((st (share-probe c ctx)))
-        (if (and st (share-worth? st counts (share-size c)))
-            (share-occur c st rw)
-            (share-kids c 1 ctx counts rw 0 (tuple0) #f)))))
+  (cond ((not (= (kind c) "table")) (list c rw (share-leaf-blocked? c) 0))
+        ((= (get c 1) "quote") (list c rw #t 0))
+        (else
+         (let ((r (share-kids c 1 ctx counts rw 0 (tuple0) #f (share-escapes? c) 1)))
+           (if (get r 3) r
+               (let ((st (share-probe c ctx (get r 4))))
+                 (if (and st (share-worth? st counts (get r 4)))
+                     (let ((o (share-occur c st rw))) (list (get o 1) (get o 2) #f (get r 4)))
+                     r)))))))
 
 (define (share-keep c ctx counts rw mode)
-  (if (or (not (= (kind c) "table")) (= (get c 1) "quote")) (list c rw)
-      (share-kids c 1 ctx counts rw mode (tuple0) #f)))
+  (cond ((not (= (kind c) "table")) (list c rw (share-leaf-blocked? c) 0))
+        ((= (get c 1) "quote") (list c rw #t 0))
+        (else (share-kids c 1 ctx counts rw mode (tuple0) #f (share-escapes? c) 1))))
 
-; (list node state): c with its items rewritten by the mode's rules; c itself when none changed.
-(define (share-kids c i ctx counts rw mode out changed)
-  (if (> i (len c)) (list (if changed out c) rw)
+; (list node state blocked size): c with its items rewritten by the mode's rules; c itself when none
+; changed.
+(define (share-kids c i ctx counts rw mode out changed blocked size)
+  (if (> i (len c)) (list (if changed out c) rw blocked size)
       (let ((r (share-kid c i ctx counts rw mode)))
         (share-kids c (+ i 1) ctx counts (get r 2) mode (conj out (get r 1))
-                    (or changed (not (= (get r 1) (get c i))))))))
+                    (or changed (not (= (get r 1) (get c i)))) (or blocked (get r 3)) (+ size (get r 4))))))
 
 (define (share-kid c i ctx counts rw mode)
   (cond ((= mode 1) (share-keep (get c i) ctx counts rw 2))

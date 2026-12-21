@@ -179,20 +179,19 @@ fn seed_proto(vm: &mut Vm, seed: &str) -> Result<Proto, String> {
 /// the image arena, so a cold build's startup heap is exactly a warm build's and never retains the
 /// parser's or emitter's working Block trees.
 pub fn cached(vm: &mut Vm, kind: &str, text: &str, make: impl FnOnce(&mut Vm) -> Result<Proto, String> + Send) -> Result<Proto, String> {
-    if let Some(p) = image_of(vm, kind, text) {
-        return Ok(p);
-    }
-    let bytes = std::thread::scope(|s| {
-        s.spawn(|| -> Result<Vec<u8>, String> {
-            crate::image::alloc::system_thread();
-            let mut temp = Vm::new();
-            let proto = make(&mut temp)?;
-            let bytes = temp.with_blocks(|temp, b| image::write(temp, b, &proto));
-            keep(kind, text, &bytes);
-            Ok(bytes)
+    let bytes = made_once(kind, text, || read_image(kind, text), || {
+        std::thread::scope(|s| {
+            s.spawn(|| -> Result<Vec<u8>, String> {
+                crate::image::alloc::system_thread();
+                let mut temp = Vm::new();
+                let proto = make(&mut temp)?;
+                let bytes = temp.with_blocks(|temp, b| image::write(temp, b, &proto));
+                keep(kind, text, &bytes);
+                Ok(bytes)
+            })
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
         })
-        .join()
-        .unwrap_or_else(|e| std::panic::resume_unwind(e))
     })?;
     vm.with_blocks(|vm, b| image::read(vm, b, &bytes))
 }
@@ -210,12 +209,36 @@ pub(crate) fn cached_defined(vm: &mut Vm, kind: &str, text: &str, make: impl FnO
 /// The text `make` produces from `text` (its whole input), kept beside the executable's images:
 /// read back when this build made it for this text, else made and kept.
 pub fn cached_text(kind: &str, text: &str, make: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
-    if let Some(kept) = read_image(kind, text).and_then(|bytes| String::from_utf8(bytes).ok()) {
-        return Ok(kept);
+    let kept = || read_image(kind, text).and_then(|bytes| String::from_utf8(bytes).ok());
+    made_once(kind, text, kept, || {
+        let made = make()?;
+        keep(kind, text, made.as_bytes());
+        Ok(made)
+    })
+}
+
+/// The entry of `text` read back by `kept`, else made by `make` (which keeps it) by one maker at a time
+/// across every process and thread sharing the cache: a maker holds the entry's lock while it makes it,
+/// and whoever waited on the lock reads what it kept instead of making the entry again.
+fn made_once<T>(kind: &str, text: &str, kept: impl Fn() -> Option<T>, make: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if let Some(v) = kept() {
+        return Ok(v);
     }
-    let made = make()?;
-    keep(kind, text, made.as_bytes());
-    Ok(made)
+    let lock = image_path(kind, text).and_then(|path| {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        let file = std::fs::File::create(path.with_extension("lock")).ok()?;
+        file.lock().ok()?;
+        Some(file)
+    });
+    if lock.is_some()
+        && let Some(v) = kept()
+    {
+        return Ok(v);
+    }
+    // The lock (if any) is released when `lock` drops, after `make` has kept the entry.
+    let made = make();
+    drop(lock);
+    made
 }
 
 /// The prototype of the image written for `text`, if there is one.
