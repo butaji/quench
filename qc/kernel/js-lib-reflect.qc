@@ -41,7 +41,7 @@
 (define (px-kind t) (if (callable? t) (if (constructor? t) (quote normal) (quote native)) 0))
 (define (px-make t h)
   (let ((d (%alloc 2)) (o (mkobj NULL (quote proxy) (quote ()))))
-    (begin (%store d 0 t) (%store d 1 h) (%store o 3 d) (%store o 5 (px-kind t)) o)))
+    (begin (%store d 0 t) (%store d 1 h) (%store o 3 d) (%store o 5 (px-kind t)) (mark-index o 0) o)))
 (define (proxy-create t h) (if (if (obj? t) (obj? h) #f) (px-make t h) (throw-type (quote not-object))))
 (define (px-revoke p) (begin (%store (%load p 3) 0 NULL) (%store (%load p 3) 1 NULL) (quote ())))
 (define (proxy-revocable r t h)

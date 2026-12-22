@@ -185,7 +185,7 @@
         (told (app (findings (EVAL) prog r) (value-finding p prog (list (quote fn) (quote (x)) r)))))))
 (define (value-finding p prog res)
   (let ((outs (run-jobs (map (fn (c) (run-term (cat (list (nth p 0) (%car c))) (with-map (shown-on (%cdr c) (nth p 3))))) (list (%cons (quote -prog) prog) (%cons (quote -res) res))))))
-    (if (%eq? (nth outs 0) (nth outs 1)) (quote ()) (list (list (quote value) (%symcat (shorten (nth outs 1)) (%symcat (quote " not ") (shorten (nth outs 0)))))))))
+    (if (%eq? (nth outs 0) (nth outs 1)) (quote ()) (list (list (quote value) (%symcat (text-or-empty (shorten (nth outs 1))) (%symcat (quote " not ") (text-or-empty (shorten (nth outs 0))))))))))
 (define (told fs) (if (%null? fs) #t (cat (map (fn (f) (cat (list (nth f 0) (quote ": ") (nth f 1) (quote "; ")))) fs))))
 (define (cases-tails xs n) (if (%null? xs) (quote ()) (%cons (%cons (%car xs) n) (cases-tails (%cdr xs) (- n 1)))))
 (define (residual-p1-laws img)

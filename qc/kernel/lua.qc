@@ -13,7 +13,6 @@
 (define (frame-pos this i) (let ((r (nth this i))) (if (%null? r) EMPTY (if (c-pos? (%car r)) EMPTY (pos-text (%car r))))))
 
 (define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
-(define (text-sym? v) #t)
 (define (fn? v) (%eq? (%kind v) (quote fn)))
 (define (type-name v) (lib-type-name v))
 (define (type-slot v)

@@ -68,6 +68,4 @@
 (define (with-realm r go) (%seg-bind (run-rec r (cur-caller) (primary) (cur-world)) (fn (u) (go))))
 (define (with-caller f go) (%seg-bind (run-rec (cur-realm) f (primary) (cur-world)) (fn (u) (go))))
 (define (now-slot slot) (%load (cur-realm) slot))
-(define PRIVKEY (quote privkey))
-(define (mk-privkey name) (let ((k (%alloc 3))) (begin (%store k 0 PRIVKEY) (%store k 1 name) (%store k 2 0) k)))
-(define REALM-KEY (let ((k (%alloc 3))) (begin (%store k 0 (quote privkey)) (%store k 1 (quote realm)) (%store k 2 0) k)))
+(define REALM-KEY (mk-privkey (quote realm)))

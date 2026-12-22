@@ -32,7 +32,7 @@
  QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS READS JOINED JOIN-AT NCELLS SET-IDS TEST-SETS NSETS SELECTORS STATED-ROWS SHAPES TAKES GIVES FITTED PROOF-READ FNS FN-NAMES MAIN-VALS HERE BRANCH FILLED DEFS
  WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE ADDRESSED CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
  PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
-  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN NEW-FNS WEIGHTS COPY-LIMIT ORIGIN LIVE PAUSES FIELDS)
+  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN NEW-FNS WEIGHTS COPY-LIMIT ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
@@ -138,7 +138,7 @@
                (begin (rn-pops! cx xs) res))))))
 
 (define (beta t) (let ((u (parts beta t))) (if (head? u (quote call)) (applied u (cadr u) (cddr u)) u)))
-(define (applied u f as) (if (head? f (quote fn)) (if (%eq (len (cadr f)) (len as)) (list (quote let) (zip2 (cadr f) as) (caddr f)) u) u))
+(define (applied u f as) (if (head? f (quote fn)) (cond ((%eq (%eq (len (cadr f)) (len as)) 0) u) ((%null? as) (caddr f)) (else (list (quote let) (zip2 (cadr f) as) (caddr f)))) u))
 
 (define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (anf cx t k)

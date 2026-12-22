@@ -3,3 +3,4 @@
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
+(define (id-num x) (if (%eq? (%kind x) (quote int)) x 0))

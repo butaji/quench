@@ -33,6 +33,8 @@
  (type fnbinds (seq (pair sym (pair fnterm nil)))) (gives keep-fns fnbinds) (gives minus-fns binds) (takes minus-fns binds)
  (type kindof (pair (lits kind-of) (pair sym (pair int (pair term (pair term nil))))))
  (type kindform (or nil kindof)) (gives kind-form kindform) (gives kind-if kindform) (gives kind-parts kindform) (takes kind-branch _ kindof _ _)
+ (type renames (seq (pair sym sym)))
+ (takes named-makers term names) (gives named-makers term) (takes made-name bind sym) (gives made-name sym) (takes named-made term sym renames) (gives named-made term) (gives name-in-term sym)
  (takes global-val _ sym _) (takes global-store! _ sym) (takes loaded _ sym _) (takes sym-val _ sym) (gives const-in value))
 ((mix slow)
  (type lterm (or (pair (lits K) (pair top nil)) (pair (lits V) (pair int nil)) lamnode

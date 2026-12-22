@@ -7,7 +7,7 @@
 (define (ty-make rm r buf off len)
   (let ((d (%alloc 5)))
     (begin (%store d 0 r) (%store d 1 (ty-ab-bytes buf)) (%store d 2 off) (%store d 3 len) (%store d 4 buf)
-           (mkobj (kind-proto rm r) (quote typed) d))))
+           (let ((o (mkobj (kind-proto rm r) (quote typed) d))) (begin (mark-index o 0) o)))))
 (define (ty-len o)
   (if (ty-oob? o) 0
       (let ((d (ty-d o)))
@@ -273,7 +273,7 @@
   (if (str? k)
       (let ((c (%symbyte k 0)))
         (if (cond ((%le 48 c) (if (%le c 57) 1 (if (%eq? c 73) 1 (%eq? c 78)))) ((%eq? c 45) 1) (else 0))
-            (if (%eq? k "-0") 1 (%eq? (to-string (to-number k)) k))
+            (if (%eq? k "-0") 1 (%eq? (number-text (str-num k)) k))
             0))
       0))
 (define (typed-entry o k)
