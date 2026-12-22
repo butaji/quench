@@ -4,7 +4,7 @@
     ((bta-extern) (bta-extern (nth in 1) (nth in 2)))
     ((mix) (mix (nth in 1) (nth in 2)))
     (else (mix-extern (nth in 1) (nth in 2))))))))
-(define (paren xs) (%symcat "(" (%symcat (cat (map (fn (x) (%symcat x " ")) xs)) ")")))
+(define (paren xs) (%symcat "(" (%symcat (cat (map (fn (x) (%symcat (text-or-empty x) " ")) xs)) ")")))
 (define (written name t) (let ((f (tmp name))) (begin (%sys-write f t) f)))
 (define (text-job img name data) (list (%symcat (dir-of (qx)) (quote quench)) img (written name data)))
 (define (js-applied out) (nth (%car (nth (%car (read-data out)) 2)) 2))
