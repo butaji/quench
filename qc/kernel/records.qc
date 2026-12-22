@@ -81,7 +81,7 @@
 (define (plain-set! cx s i v) (cond ((union? s) (cell-grow! cx (write-cell cx s (if (index? i) i (quote rest))) v)) ((if (index? i) (has-word? s i) 1) (word-put! cx s i v)) (else 0)))
 (define (in-maker? cx m) (mem? (base (%load cx UNIT-NAME)) (map (fn (d) (%car (%car d))) (tag-maker cx m))))
 (define (tag-put! cx s i rows v f ls)
-  (if (pair? ls) (map (fn (l) (let ((r (tag-row cx rows l))) (if r (decl-put! cx s i r v) 0))) ls) (report! cx f s (quote unknown-tag))))
+  (if (pair? ls) (map (fn (l) (let ((r (tag-row cx rows l))) (if r (decl-put! cx s i r v) 0))) ls) (begin (report! cx f s (quote unknown-tag)) (map (fn (r) (decl-put! cx s i (%cdr r) v)) rows))))
 (define (tag-maker cx m) (if (maker? cx m) (rows-for m (maker-rows cx) -2) (quote ())))
 (define (maker-tags! cx b as)
   (let ((ds (tag-maker cx (base (b-unit b)))))
