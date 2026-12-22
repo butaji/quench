@@ -30,9 +30,7 @@
            (if (%null? out) (quote ()) (begin (%store JOB-OUT 0 (%cdr out)) (%car out))))))
 ; runs the queued jobs in order until the queue is empty (after the script)
 (define (run-jobs)
-  (let ((job (pm-dequeue))) (if (%null? job) 0 (begin (pm-try job) (run-jobs)))))
-; a thunk's result (OK . v), or (THROWN . e) when it threw
-(define (pm-try thunk) (reset (%cons OK (thunk))))
+  (let ((job (pm-dequeue))) (if (%null? job) 0 (begin (guarded job) (run-jobs)))))
 
 ; ---- promises: states, resolution, reactions
 (define (pm-new proto)
@@ -53,13 +51,13 @@
 (define (pm-resolve p v)
   (if (%eq? v p) (pm-settle p (quote rejected) (make-error TYPEERRP (quote chaining-cycle)))
       (if (obj? v)
-          (let ((r (pm-try (fn () (js-get v (quote then))))))
+          (let ((r (guarded (fn () (js-get v (quote then))))))
             (if (%eq? (%car r) OK)
                 (if (callable? (%cdr r)) (pm-enqueue (fn () (pm-thenable p v (%cdr r)))) (pm-settle p (quote fulfilled) v))
                 (pm-settle p (quote rejected) (%cdr r))))
           (pm-settle p (quote fulfilled) v))))
 (define (pm-thenable p v th)
-  (let* ((rs (pm-resolvers p)) (r (pm-try (fn () (js-call th v (list (%load rs 0) (%load rs 1)))))))
+  (let* ((rs (pm-resolvers p)) (r (guarded (fn () (js-call th v (list (%load rs 0) (%load rs 1)))))))
     (if (%eq? (%car r) THROWN) (js-call (%load rs 1) (quote ()) (list1 (%cdr r))) 0)))
 ; the resolve and reject functions of p (a block [resolve reject]) sharing one already-resolved flag
 (define (pm-resolvers p)
@@ -77,7 +75,7 @@
         (if (%eq? s (quote fulfilled)) (pm-enqueue (pm-rx-thunk rf #t (%load d 1)))
             (pm-enqueue (pm-rx-thunk rr #f (%load d 1)))))))
 (define (pm-rx-job rx ful v)
-  (let ((r (pm-try (fn () (pm-rx-handle rx ful v)))))
+  (let ((r (guarded (fn () (pm-rx-handle rx ful v)))))
     (if (%null? (%load rx 0)) (quote ())
         (if (%eq? (%car r) OK) (pm-cap-resolve (%load rx 0) (%cdr r)) (pm-cap-reject (%load rx 0) (%cdr r))))))
 (define (pm-rx-handle rx ful v)
@@ -122,7 +120,7 @@
       (let ((ex (first args)))
         (if (callable? ex)
             (let* ((p (pm-new (proto-from nt PROMP))) (rs (pm-resolvers p)))
-              (begin (let ((r (pm-try (fn () (js-call ex (quote ()) (list (%load rs 0) (%load rs 1)))))))
+              (begin (let ((r (guarded (fn () (js-call ex (quote ()) (list (%load rs 0) (%load rs 1)))))))
                        (if (%eq? (%car r) THROWN) (js-call (%load rs 1) (quote ()) (list1 (%cdr r))) 0))
                      p))
             (throw-type (quote promise-resolver-not-callable))))))
@@ -155,10 +153,10 @@
 ; ---- Promise.all, allSettled, any, race
 (define (pm-combine C iterable mode)
   (let* ((cap (pm-new-cap C))
-         (r (pm-try (fn () (pm-resolve-and-iter C iterable)))))
+         (r (guarded (fn () (pm-resolve-and-iter C iterable)))))
     (begin
       (if (%eq? (%car r) THROWN) (pm-cap-reject cap (%cdr r))
-          (let* ((pres (%car (%cdr r))) (rec (%cdr (%cdr r))) (q (pm-try (fn () (pm-comb-next C cap pres rec mode (mkarray (quote ())) (box 1) 0)))))
+          (let* ((pres (%car (%cdr r))) (rec (%cdr (%cdr r))) (q (guarded (fn () (pm-comb-next C cap pres rec mode (mkarray (quote ())) (box 1) 0)))))
             (if (%eq? (%car q) THROWN)
                 (begin (if (%load rec 2) 0 (iter-close-quiet rec #f)) (pm-cap-reject cap (%cdr q)))
                 0)))
@@ -213,7 +211,7 @@
 ; ---- await and async functions
 ; a promise for v (PromiseResolve(%Promise%, v)), then cont with (NEXT . x) or (THROW . x) as a job
 (define (pm-await v cont)
-  (let ((r (pm-try (fn () (pm-promise-resolve (%load PROMCTOR 0) v)))))
+  (let ((r (guarded (fn () (pm-promise-resolve (%load PROMCTOR 0) v)))))
     (if (%eq? (%car r) OK)
         (pm-then-core (%cdr r) (fn (x) (cont NEXT x)) (fn (x) (cont THROW x)) (quote ()) #t)
         (cont THROW (%cdr r)))))
@@ -242,7 +240,7 @@
   (fn (this args nt) (if (cls? this (quote afsync)) (af-step this mode args) (pm-rejected (make-error TYPEERRP (quote incompatible-receiver))))))
 (define (af-step this mode args)
   (let ((p (pm-new PROMP)) (rec (%load this 3)))
-    (let ((r (pm-try (fn () (af-invoke rec mode args p)))))
+    (let ((r (guarded (fn () (af-invoke rec mode args p)))))
       (begin
         (if (%eq? (%car r) THROWN) (pm-settle p (quote rejected) (%cdr r))
             (if (%null? (%cdr r)) 0 (af-continue (%cdr r) rec p (not (%eq? mode RETURN)))))
@@ -262,9 +260,9 @@
 (define (af-obj r) (if (obj? r) r (throw-type (quote iterator-result-not-object))))
 ; AsyncFromSyncIteratorContinuation: the value's promise, then the iterator result as p settles
 (define (af-continue res rec p close?)
-  (let ((d (pm-try (fn () (%cons (truthy? (js-get res (quote done))) (js-get res (quote value)))))))
+  (let ((d (guarded (fn () (%cons (truthy? (js-get res (quote done))) (js-get res (quote value)))))))
     (if (%eq? (%car d) THROWN) (pm-settle p (quote rejected) (%cdr d))
-        (let* ((done (%car (%cdr d))) (v (%cdr (%cdr d))) (w (pm-try (fn () (pm-promise-resolve (%load PROMCTOR 0) v)))))
+        (let* ((done (%car (%cdr d))) (v (%cdr (%cdr d))) (w (guarded (fn () (pm-promise-resolve (%load PROMCTOR 0) v)))))
           (if (%eq? (%car w) OK)
               (pm-then-core (%cdr w)
                             (fn (x) (pm-resolve p (iter-result x done)))
@@ -414,10 +412,10 @@
 
 ; ---- Promise.allKeyed and allSettledKeyed: the enumerable own properties of an object, by key
 (define (pm-keyed C obj mode)
-  (let* ((cap (pm-new-cap C)) (r (pm-try (fn () (pm-keyed-start C obj)))))
+  (let* ((cap (pm-new-cap C)) (r (guarded (fn () (pm-keyed-start C obj)))))
     (begin
       (if (%eq? (%car r) THROWN) (pm-cap-reject cap (%cdr r))
-          (let ((q (pm-try (fn () (pm-keyed-loop cap (%car (%cdr r)) (%cdr (%cdr r)) mode C)))))
+          (let ((q (guarded (fn () (pm-keyed-loop cap (%car (%cdr r)) (%cdr (%cdr r)) mode C)))))
             (if (%eq? (%car q) THROWN) (pm-cap-reject cap (%cdr q)) 0)))
       (%load cap 0))))
 ; (resolve . (key . value) pairs) of the object, or a TypeError

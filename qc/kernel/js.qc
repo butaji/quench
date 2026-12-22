@@ -79,8 +79,7 @@
 (define NULL (%alloc 1)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
-(define THROWN (quote error)) (define OK (quote ok)) (define YIELD (quote yield)) (define DONE (%alloc 1))
-(define BRK (quote brk)) (define CNT (quote cnt))
+(define YIELD (quote yield)) (define DONE (%alloc 1))
 
 (define SEQ (box 0))
 (define GLOBAL-LEX (box (quote ())))
@@ -91,17 +90,8 @@
   (if (%null? xs) (quote ())
       (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
           (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
-(define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
-(define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
-; machine predicates give 1 or 0: (bool p) is the JS boolean of one
-; merge sort by (less a b)
-(define (sort xs less) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (sort-merge (sort (sort-half xs) less) (sort (drop xs (%div (len xs) 2)) less) less))))
-(define (sort-half xs) (take xs (%div (len xs) 2)))
-(define (take xs n) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))))
-(define (sort-merge a b less)
-  (cond ((%null? a) b) ((%null? b) a)
-        ((less (%car b) (%car a)) (%cons (%car b) (sort-merge a (%cdr b) less)))
-        (else (%cons (%car a) (sort-merge (%cdr a) b less)))))
+; the JS sort is the shared stable sort (lib/sort.qc's lsort); its less is a truth value
+(define (sort xs less) (lsort xs less))
 
 ; ---- the tree: a node is (tag-text item...), a name (str byte...) ----
 (define (name-of s) (if (pair? s) (%symbytes (%cdr s)) s)) (define (tag e) (name-of (%car e)))
@@ -244,7 +234,7 @@
         (if (%lt d r) (radix-digits (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) NOTNUM))))
 
 ; ---- errors ----
-(define (js-throw v) (shift k (%cons THROWN v)))
+(define (js-throw v) (raise v))
 (define (throw-error proto msg) (js-throw (make-error proto msg)))
 (define (throw-type msg) (throw-error TYPEERRP msg))
 (define (throw-ref name) (throw-error REFERRP name))
@@ -1219,7 +1209,7 @@
                                         (fn (env) (begin (s1 env (c env)) NORMAL))))
           ((%eq? t (quote Return)) (let ((v (cx-opt (kid-or s 1) sc))) (fn (env) (%cons RET (v env)))))
           ((%eq? t (quote If)) (cx-branch (cx (kid s 1) sc) (cstmt-opt (kid s 2) sc) (cstmt-opt (kid-or s 3) sc)))
-          ((%eq? t (quote While)) (let ((c (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) sc))) (fn (env) (js-loop-while c b env labels))))
+          ((%eq? t (quote While)) (let ((c (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) sc))) (fn (env) (loop-while c b env labels))))
           ((%eq? t (quote DoWhile)) (let ((b (cstmt-opt (kid s 1) sc)) (c (cx (kid s 2) sc))) (fn (env) (loop-do c b env labels))))
           ((%eq? t (quote For)) (cs-for s sc labels))
           ((%eq? t (quote ForIn)) (cs-for-in s sc labels))
@@ -1247,21 +1237,6 @@
 (define (cs-labeled s sc labels)
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))
     (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r)))))
-; a loop body's signal: GO on to the next iteration, or the loop's own result
-(define GO (quote go))
-(define (loop-sig r labels)
-  (cond ((%eq? r NORMAL) GO) ((%eq? r CONT) GO) ((%eq? r BREAK) NORMAL)
-        ((pair? r) (cond ((%eq? (%car r) CNT) (if (mem? (%cdr r) labels) GO r))
-                         ((%eq? (%car r) BRK) (if (mem? (%cdr r) labels) NORMAL r))
-                         (else r)))
-        (else r)))
-(define (js-loop-while c b env labels)
-  (if (truthy? (c env))
-      (let ((s (loop-sig (b env) labels))) (if (%eq? s GO) (js-loop-while c b env labels) s))
-      NORMAL))
-(define (loop-do c b env labels)
-  (let ((s (loop-sig (b env) labels)))
-    (if (%eq? s GO) (if (truthy? (c env)) (loop-do c b env labels) NORMAL) s)))
 ; for: a let/const head gets a fresh copy of its bindings for each iteration
 (define (cs-for s sc labels)
   (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (sc2 (bind-names ns sc))
@@ -1372,7 +1347,7 @@
   (let ((o (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) (%cons (%cons (quote %with) (quote with)) sc))))
     (fn (env) (let ((ov (o env))) (b (%cons (box (to-object ov)) env))))))
 ; try: the block runs under a reset; a thrown value is (THROWN . v), a suspension passes outward
-(define (try-run b env) (try-handle (reset (let ((r (b env))) (%cons OK r)))))
+(define (try-run b env) (try-handle (guarded (fn () (b env)))))
 (define (try-handle r)
   (if (%eq? (%car r) YIELD)
       (let ((v (%car (%cdr r))) (k (%cdr (%cdr r))))
