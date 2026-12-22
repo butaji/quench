@@ -69,7 +69,7 @@
       (let ((q (%div (ushr u 1) 5))) (tcat (int-text q) (tfrom (list1 (digit-char (%sub u (%mul q 10)))))))
       (int-text u)))
 (define (fmt-decimal sp n signed)
-  (let* ((neg (if signed (< n 0) #f)) (mag (if neg (%neg n) n)))
+  (let* ((neg (if signed (< n 0) #f)) (mag (if neg (%sub 0 n) n)))
     (pad-num sp (if signed (sign-text sp neg) "") (prec-digits (udec-text mag) sp (= n 0)) (not (has-prec? sp)))))
 (define (ubase-codes v bits acc)
   (if (= v 0) acc (ubase-codes (ushr v bits) bits (%cons (digit-char (%and v (%sub (%shl 1 bits) 1))) acc))))
