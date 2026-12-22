@@ -1,4 +1,4 @@
-(define PLACES 89) (define GIFTS 90) (define OWNERS 91) (define SEEN 92) (define SEEN-ANYWHERE 93) (define AT-FN 94) (define SITE-NAMES 95)
+(define PLACES 90) (define GIFTS 91) (define OWNERS 92) (define SEEN 93) (define SEEN-ANYWHERE 94) (define AT-FN 95) (define SITE-NAMES 96)
 (define (bad? f need) (if (%eq (%and (f-kinds f) (%xor ANY need)) 0) 0 1))
 (define (note-gifts! cx what at names fs)
   (case what
@@ -42,7 +42,7 @@
         ((%eq? (%car t) (quote let)) (blame-term cx a (caddr t) need))
         ((%eq? (%car t) (quote if)) (else-blame (blame-tail cx a (caddr t) need) (fn () (blame-tail cx a (cadddr t) need))))
         ((%eq? (%car t) (quote call)) (blame-call cx (cadr t) need))
-        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (caddr t)) need))
+        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (index-of cx (caddr t))) need))
         ((%eq? (%car t) (quote %store)) (blame cx (cadddr t) need))
         (else (list (quote op) (%car t)))))
 (define (tail-fact cx t)
@@ -88,7 +88,7 @@
 (define (has-site? cx i f) (if (known-sites? f) (mem-int? cx i (f-sites f)) 0))
 (define (mem-int? cx i xs) (if (%null? xs) 0 (if (%eq (root cx (%car xs)) i) 1 (mem-int? cx i (%cdr xs)))))
 (define (types-of term)
-  (let ((cx (printer-context 7 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (prep cx (prune-top term)) 0)
+  (let ((cx (printer-context 7 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (prep cx (prune-top (rename cx term))) 0)
          (%store cx GIFTS (tab-new 4096)) (%store cx OWNERS (tab-new RENAME-SIZE)) (own-params! cx) (name-sites! cx)
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))

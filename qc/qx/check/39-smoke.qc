@@ -14,3 +14,9 @@
 (define (smoke name r needle at)
   (list name (if (if (= (nth r 0) 0) (if (< 0 (%byte-len (nth r at))) (has-text? needle (nth r at)) #f) #f) #t
                  (cat (list (quote "printed ") (shorten (nth r 2)) (quote " ") (shorten (nth r 3)))))))
+(define (CRASH-JOBS) (quote ((sh -c "echo testing; exit 1") (sh -c "printf 'testing\nerror: segmentation fault'; exit 1") (sh -c "echo testing; kill -SEGV $$") (sh -c "exec sleep 5"))))
+(define (crash-laws)
+  (let ((rs (run-within (map (fn (j) (%cons 1000 j)) (CRASH-JOBS)) (law-limit))))
+    (list (list (quote crash-counts-as-failed)
+                (let ((bad (keep (fn (r) (if (crashed? r) (passes? (quote ok) (outcome r)) #t)) rs)))
+                  (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
