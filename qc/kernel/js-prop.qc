@@ -81,7 +81,7 @@
           ((if (data-desc? d) (accessor? e) #f)
            (begin (%store e 1 (%load d 0)) (%store e 2 (%and fl (%or 2 4))) (apply-desc-bits e d)))
           (else (begin
-                  (if (desc-has? d 16) (%store e 1 (%load d 0)) 0)
+                  (if (desc-has? d 16) (begin (%store e 1 (%load d 0)) (%store e 2 (%and fl 15))) 0)
                   (if (desc-has? d 32) (%store (%load e 1) 0 (%load d 1)) 0)
                   (if (desc-has? d 64) (%store (%load e 1) 1 (%load d 2)) 0)
                   (apply-desc-bits e d))))))

@@ -92,7 +92,7 @@
   (let ((t (PARSE src path (quote module))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
-        (mod-register path (kid t 1)))))
+        (begin (note-callers! t) (mod-register path (kid t 1))))))
 (define (mod-typed key path type src)
   (let ((rec (mod-block key (mod-namespace) (quote ()))))
     (begin (tbl-put! (mods-tbl) key rec) (mod-synth rec (type-value type src)) rec)))

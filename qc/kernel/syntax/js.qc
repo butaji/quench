@@ -66,7 +66,7 @@
     (next!)
     (let ((body (cls-top-check (directives-then (fn () (stmts-until (quote <eof>)))))))
       (early-check! body goal)
-      (n1 (quote Script) body)))))
+      (n2 (quote Script) body (if (%lt -1 (%find src "caller" 0)) 1 (if (%lt -1 (%find src ".arguments" 0)) 1 0)))))))
 (define (directives-then rest)
   (let ((ds (quote ())) (go 1) (strict 0) (legacy-seen 0))
     (while (if go (is? (quote <string>)) 0)
