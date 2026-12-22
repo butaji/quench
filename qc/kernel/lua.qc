@@ -320,7 +320,7 @@
 ; a function literal: a level of its names (CALLER, the parameters, VA) above a BOUNDARY, so a name past it is an upvalue
 (define (cx-func e sc)
   (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
-         (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (cblock (%cdr (kid e 3)) lsc)))))
+         (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (no-labels (fn () (cblock (%cdr (kid e 3)) lsc)))))))
     (if (%null? cells)
         (fn (env) (fn (this args) (ret-vals (run env (%cons this args)))))
         (let ((n (%add 1 (count cells))))

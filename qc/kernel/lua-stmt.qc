@@ -1,5 +1,5 @@
 ; lua-stmt.qc: Lua's statements in surface QC, on lua.qc's expressions. A statement compiles to (fn (env) signal);
-; a signal is NORMAL, BREAK, CONT, (RET . values), or (GOTO NAME): a block owning the label resumes at its tail.
+; a signal is NORMAL, BREAK, CONT, (RET . values), or (GOTO . LABEL): the block owning the label resumes at its tail.
 
 (define GOTO (quote goto))
 
@@ -18,10 +18,16 @@
         ((%eq? (%car s) (quote localfunc)) (if cell (bind-cells (list1 (kid s 1)) sc) (bind1 (kid s 1) sc)))
         (else sc)))
 (define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
-; the block's code on its scopes scs; end runs after its last statement
+; the block's code on its scopes scs; end runs after its last statement. Its labels are made before its
+; statements compile, so a goto names its label's block at compile time: LABEL is [owner, tail], owner the
+; block's token, tail filled once the block's tails exist.
 (define (cblock-end ss scs end)
-  (let* ((ts (block-tails ss scs end)) (labels (label-entries ss ts)))
-    (if (%null? labels) (%car ts) (fn (env) (goto-run labels (%car ts) env)))))
+  (let* ((token (%alloc 1)) (cells (label-cells ss token)) (outer (%load LABELS 0)))
+    (begin (%store LABELS 0 (cat cells outer))
+           (let ((ts (block-tails ss scs end)))
+             (begin (%store LABELS 0 outer)
+                    (fill-labels ss ts cells)
+                    (if (%null? cells) (%car ts) (fn (env) (goto-run token (%car ts) env))))))))
 ; the tails of ss: the code from each statement on, the last one end
 (define (block-tails ss scs end)
   (if (%null? ss) (list1 end)
@@ -31,22 +37,31 @@
   (cond ((%eq? (%car s) (quote local)) (cs-local s sc post))
         ((%eq? (%car s) (quote localfunc)) (cs-localfunc s post))
         (else (cstmt s sc))))
-; the labels of ss as (NAME . TAIL), TAIL the code from the label on
-(define (label-entries ss ts)
-  (if (%null? ss) (quote ())
-      (let ((more (label-entries (%cdr ss) (%cdr ts))))
-        (if (%eq? (%car (%car ss)) (quote label)) (%cons (%cons (kid (%car ss) 1) (%car ts)) more) more))))
+; the labels visible where a statement compiles, innermost first: (NAME . LABEL)
+(define LABELS (box (quote ())))
+(define (label-cells ss token)
+  (cond ((%null? ss) (quote ()))
+        ((%eq? (%car (%car ss)) (quote label))
+         (let ((c (%alloc 2))) (begin (%store c 0 token) (%cons (%cons (kid (%car ss) 1) c) (label-cells (%cdr ss) token)))))
+        (else (label-cells (%cdr ss) token))))
+; each label of ss gets its tail; cells are the labels' (NAME . LABEL) in the same order
+(define (fill-labels ss ts cells)
+  (cond ((%null? ss) 0)
+        ((%eq? (%car (%car ss)) (quote label))
+         (begin (%store (%cdr (%car cells)) 1 (%car ts)) (fill-labels (%cdr ss) (%cdr ts) (%cdr cells))))
+        (else (fill-labels (%cdr ss) (%cdr ts) cells))))
+; a function's body sees no label of the code around it
+(define (no-labels f) (let ((outer (%load LABELS 0))) (begin (%store LABELS 0 (quote ())) (let ((r (f))) (begin (%store LABELS 0 outer) r)))))
 
-; ---- goto: the block owning the label takes the signal (GOTO NAME), and resumes at the label's tail on its env
-(define (cs-goto s sc) (let ((sig (%cons GOTO (list1 (kid s 1))))) (fn (env) sig)))
+; ---- goto: the signal (GOTO . LABEL) goes out to the label's block, which resumes the label's tail on its env
+(define (cs-goto s sc)
+  (let ((hit (lib-entry (kid s 1) (%load LABELS 0))))
+    (if (%eq? hit 0) (lua-error (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
 (define (goto-sig? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) GOTO) #f))
-; runs tail t; a goto to one of the labels resumes its tail, else the signal goes on outward
-(define (goto-run labels t env)
+; runs tail t; a goto to a label of this block (its owner is token) resumes the label's tail, else goes on outward
+(define (goto-run token t env)
   (let ((r (t env)))
-    (if (goto-sig? r)
-        (let ((hit (lib-entry (kid r 1) labels)))
-          (if (%eq? hit 0) r (goto-run labels (%cdr hit) env)))
-        r)))
+    (if (if (goto-sig? r) (%eq? (%load (%cdr r) 0) token) #f) (goto-run token (%load (%cdr r) 1) env) r)))
 
 ; ---- the statements
 ; a local's values are computed in the scope before it, into its slots of the current level (post's newest)
