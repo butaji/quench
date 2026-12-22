@@ -31,7 +31,7 @@
     (if (if (%null? sh) #t (has-nil? vs)) (record-slow c ks vs o) (begin (%store o T-SLOTS (words-of vs (%alloc (shape-count sh)) 0)) (%store o T-SHAPE sh) o))))
 (define (record-slow c ks vs o)
   (begin (fill-own o ks vs) (if (if (same? (%load o T-SHAPE) DICT) #f (not (has-nil? vs))) (%store c 0 (%load o T-SHAPE)) 0) o))
-(define (fill-own o ks vs) (if (%null? ks) 0 (begin (if (%null? (%car vs)) 0 (set-own o (%car ks) (%car vs))) (fill-own o (%cdr ks) (%cdr vs)))))
+(define (fill-own o ks vs) (if (if (%null? ks) 1 (%null? vs)) 0 (begin (if (%null? (%car vs)) 0 (set-own o (%car ks) (%car vs))) (fill-own o (%cdr ks) (%cdr vs)))))
 (define (has-nil? vs) (cond ((%null? vs) #f) ((%null? (%car vs)) #t) (else (has-nil? (%cdr vs)))))
 (define (words-of vs b i) (if (%null? vs) b (begin (%store b i (%car vs)) (words-of (%cdr vs) b (%add i 1)))))
 (define (cache-fill c sh k) (let ((i (shape-slot sh k))) (begin (%store c 0 sh) (%store c 1 i) i)))

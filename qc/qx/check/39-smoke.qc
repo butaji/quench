@@ -10,7 +10,7 @@
                   (smoke (quote prof-p1-runs) (nth rs 1) (quote " instructions; lua5.4 ") 3)
                   (smoke (quote run-runs) (nth rs 2) (quote "500500") 2)
                   (smoke (quote test262-runs) (nth rs 3) (quote "test262: 1 / 1 passed") 2))
-            (map (fn (i) (let ((w (nth (SHOW-WORDS) i))) (smoke (%symcat (quote show-) (%symcat (%car w) (if (has-text? (quote .lua) (nth w 1)) (quote -lua) (quote -qc)))) (nth rs (+ i 4)) (quote "") 2))) (range 0 (len (SHOW-WORDS))))))
+            (map (fn (p) (let ((w (%car p))) (smoke (%symcat (quote show-) (%symcat (%car w) (if (has-text? (quote .lua) (nth w 1)) (quote -lua) (quote -qc)))) (%cdr p) (quote "") 2))) (zip (SHOW-WORDS) (drop rs 4)))))
 (define (smoke name r needle at)
   (list name (if (if (= (nth r 0) 0) (if (< 0 (%byte-len (nth r at))) (has-text? needle (nth r at)) #f) #f) #t
                  (cat (list (quote "printed ") (shorten (nth r 2)) (quote " ") (shorten (nth r 3)))))))
