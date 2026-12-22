@@ -117,7 +117,7 @@
 (define (cx-var-undefined sc) (if (%null? (resolve (quote undefined) sc 0)) (cx-const (quote ())) (cx-var (quote undefined) sc)))
 (define (cx-this sc)
   (let ((r (resolve-bind (quote this) sc 0)))
-    (if (%null? r) (cx-const G)
+    (if (%null? r) (cx-const (if (module-sc? sc) (quote ()) G))
         (let ((j (%car r))) (fn (env) (let ((v (%load (kid env j) 0))) (if (%eq? v TDZ) (throw-ref (quote this-unbound)) v)))))))
 (define (cx-meta e sc)
   (if (%eq? (name-of (kid e 1)) (quote new.target))

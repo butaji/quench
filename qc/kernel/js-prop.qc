@@ -7,6 +7,7 @@
 (define (js-define o k d)
   (cond ((%eq? (%load o 2) (quote proxy)) (PROXY-DEFINE o k d))
         ((%eq? (%load o 2) (quote margs)) (margs-define o k d))
+        ((%eq? (%load o 2) (quote module)) (module-define o k d))
         ((typed-absorbs? o k) (typed-define o k d))
         ((%eq? (%load o 2) (quote array)) (arr-define o k d))
         (else (ord-define o k d))))
