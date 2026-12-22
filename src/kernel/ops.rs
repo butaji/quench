@@ -148,9 +148,9 @@ fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     Ok(text)
 }
 
-/// The bytes of the symbol (string) `w`.
+/// The bytes of the symbol (string) `w`; the booleans are the symbols `#t` and `#f`, as `%kind` says.
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
-    if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
+    if w == W::TRUE { Ok(b"#t") } else if w == W::FALSE { Ok(b"#f") } else if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
 }
 
 /// The index in `KINDS` of the kind of `w`.
