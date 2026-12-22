@@ -5,6 +5,7 @@
   (let* ((P (plain-object-in r))
          (C (ctor I (quote DateTimeFormat) 0 P (fn (this args nt) (dtf-construct P (intl-avail) args nt)))))
     (begin
+      (%store r (R-DTFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (dtf-bound (dtf-this this)))) (quote ()) 4)
       (def-builtins P (list (bi (quote formatToParts) 1 (quote any) (quote (any)) (fn (t a) (mkarray (map dtf-part-object (dtf-parts-of (dtf-this t) a)))))
@@ -19,7 +20,7 @@
 (define (dtf-this this) (intl-this-of this (quote intl-datetimeformat)))
 
 (define (dtf-construct P AV args nt)
-  (let ((o (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-datetimeformat))))
+  (let ((o (intl-make (if (%null? nt) P (proto-from-slot nt (R-DTFP))) (quote intl-datetimeformat))))
     (begin (dtf-init! o AV (arg args 0) (arg args 1)) o)))
 (define (dtf-init! o AV locales opts)
   (let* ((tags (intl-canon-list locales)) (ops (intl-options opts)))

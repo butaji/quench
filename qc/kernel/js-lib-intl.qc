@@ -205,4 +205,4 @@
       (install-intl-services r I)
       I)))
 (define (install-intl-services r I)
-  (begin (install-intl-locale I) (install-intl-collator r I) (install-intl-plural r I) (install-intl-list I) (install-intl-number r I) (install-intl-datetime r I) (install-intl-display I) (install-intl-relative I) (install-intl-segmenter I) (install-intl-duration I) I))
+  (begin (install-intl-locale r I) (install-intl-collator r I) (install-intl-plural r I) (install-intl-list r I) (install-intl-number r I) (install-intl-datetime r I) (install-intl-display r I) (install-intl-relative r I) (install-intl-segmenter r I) (install-intl-duration r I) I))

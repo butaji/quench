@@ -4,6 +4,7 @@
   (let* ((P (plain-object-in r))
          (C (ctor I (quote NumberFormat) 0 P (fn (this args nt) (nf-construct P nt (arg args 0) (arg args 1))))))
     (begin
+      (%store r (R-NFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.NumberFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (nf-bound (nf-this this)))) (quote ()) 4)
       (def-builtins P (list (bi (quote formatToParts) 1 (quote any) (quote (any)) (fn (t a) (nf-to-parts (nf-this t) a)))
@@ -16,7 +17,7 @@
 
 
 (define (nf-construct P nt locales opts)
-  (nf-init! (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-number-format))
+  (nf-init! (intl-make (if (%null? nt) P (proto-from-slot nt (R-NFP))) (quote intl-number-format))
             (intl-canon-list locales) (intl-options opts)))
 (define (nf-init! o req opts)
   (begin
