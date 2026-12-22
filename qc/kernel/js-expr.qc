@@ -276,7 +276,7 @@
                          (fn (env) (let* ((ov (o env)) (kv (k env)) (x (v env))) (js-put ov (to-key kv) x strict)))))))
           ((%eq? tt (quote Ident)) (let* ((n (name-of (kid t 1))) (rb (cx-ref-base n sc)) (rp (ref-put n sc))) (fn (env) (let* ((b (rb env)) (x (v env))) (begin (rp env b x) x)))))
           ((if (%eq? tt (quote ArrTarget)) #t (%eq? tt (quote ObjTarget))) (let ((p (cx-pattern t sc (quote assign)))) (fn (env) (let ((x (v env))) (begin (p env x) x)))))
-          (else (let ((c (cx-opt (kid-or t 1) sc))) (fn (env) (begin (c env) (v env) (throw-ref (quote bad-target)))))))))
+          (else (let ((c (cx-opt (kid-or t 1) sc))) (fn (env) (begin (c env) (throw-ref (quote bad-target)))))))))
 (define (cx-args es sc)
   (cond ((%null? es) (fn (env) (quote ())))
         ((%eq? (tag (%car es)) (quote Spread))

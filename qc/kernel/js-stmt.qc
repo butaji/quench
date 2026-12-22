@@ -107,6 +107,7 @@
                                       (if (%eq? (kid t 3) 2) (let ((pk (priv-ref (name-of (kid t 2)) sc))) (fn (env v) (private-set (o env) (pk env) v)))
                                           (fn (env v) (let* ((ov (o env)) (kv (k env))) (js-put ov (to-key kv) v strict))))))
           ((%eq? tt (quote DefaultTarget)) (cx-pattern t sc (quote assign)))
+          ((%eq? tt (quote WebCompatCallTarget)) (let ((c (cx-opt (kid-or t 1) sc))) (fn (env v) (begin (c env) (throw-ref (quote bad-target))))))
           (else (cx-pattern t sc (quote assign))))))
 (define (head-lex head) (if (if (%eq? (tag head) (quote VarDecl)) (not (%eq? (decl-kind head) (quote var))) #f) (lexical-decls (list1 head)) (quote ())))
 (define (cs-for-in s sc labels)
