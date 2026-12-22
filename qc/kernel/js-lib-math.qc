@@ -66,9 +66,7 @@
   (cond ((any? finf? xs) POSINF)
         ((any? fnan? xs) NOTNUM)
         (else (let ((m (math-fold math-max-step 0.0 (map fabs xs))))
-                (if (%feq m 0.0) 0.0 (%fmul m (%fsqrt (math-sumsq xs m 0.0))))))))
-(define (math-sumsq xs m acc)
-  (if (%null? xs) acc (let ((q (%fdiv (%car xs) m))) (math-sumsq (%cdr xs) m (%fadd acc (%fmul q q))))))
+                (if (%feq m 0.0) 0.0 (%fmul m (%fsqrt (fold (fn (x acc) (let ((q (%fdiv x m))) (%fadd acc (%fmul q q)))) 0.0 xs))))))))
 
 (define (math-f16round x)
   (if (if (fnan? x) #t (if (finf? x) #t (%feq x 0.0))) x

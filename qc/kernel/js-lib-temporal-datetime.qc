@@ -71,7 +71,7 @@
 (define (dt-from-bag v ov) (dt-from-fields (read-fields v (quote iso8601) DATETIME-FIELDS) (quote iso8601) ov))
 (define (dt-from-value v o)
   (cond ((cls? v TDT-CLASS) (after-overflow o (dt-slots v)))
-        ((cls? v PD-CLASS) (after-overflow o (dt-compose (app (block->list (pd-slots v) 3) TDT-TIME-ZERO) (pd-cal-of v))))
+        ((cls? v PD-CLASS) (begin (overflow-opt o) (dt-cal-block (dt-check (block->list (pd-slots v) 3) TDT-TIME-ZERO) (pd-cal-of v))))
         ((cls? v ZDT-CLASS) (after-overflow o (dt-compose (zdt-fields v) (zdt-cal v))))
         ((str? v) (after-overflow o (dt-parse-string v)))
         ((obj? v) (let* ((c (bag-cal v)) (F (read-fields v c DATETIME-FIELDS)) (ov (overflow-opt o)))
