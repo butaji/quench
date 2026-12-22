@@ -118,7 +118,7 @@
 (define (plain s) (if (pairs? s) (quote list) s))
 (define (join-part a b) (if (equal? a b) a 1))
 (define (one-leaf a b) (if (if (%eq? a 1) (%eq? b 1) 0) (quote list) (%cons a b)))
-(define (part st a) (if (const? st a) (leaf-part st (cval st a)) 1))
+(define (leaf-in st a) (if (const? st a) (leaf-part st (cval st a)) 1))
 (define (leaf-part st v) (if (%eq? (%kind v) (quote list)) 1 (list (lift-const st v))))
 (define (shape-of st cx t)
   (cond ((const? st t) (datum-shape st (cval st t)))
@@ -134,7 +134,7 @@
   (cond
     ((%eq? h (quote let)) (begin (if (single-let? t) (fresh-words st cx (%car (nth t 1)) (nth t 2)) 0) (each (fn (b) (named-fn cx b)) (nth t 1)) (each (fn (b) (let ((s (shape-of st cx (nth b 1)))) (shape-put (%load cx SHAPES) (%car b) (if (single-let? t) s (if (%eq? s (quote fn)) s (quote none)))))) (nth t 1)) (shape-of st cx (nth t 2))))
     ((%eq? h (quote if)) (case (outcome st (shape-of st cx (nth t 1))) ((never) (quote never)) ((yes) (shape-of st cx (nth t 2))) ((no) (shape-of st cx (nth t 3))) (else (join-shapes st (shape-of st cx (nth t 2)) (shape-of st cx (nth t 3))))))
-    ((%eq? h (quote %cons)) (begin (each (fn (t) (shape-of st cx t)) (%cdr t)) (one-leaf (part st (nth t 1)) (part st (nth t 2)))))
+    ((%eq? h (quote %cons)) (begin (each (fn (t) (shape-of st cx t)) (%cdr t)) (one-leaf (leaf-in st (nth t 1)) (leaf-in st (nth t 2)))))
     ((%eq? h (quote %exit)) (quote never))
     ((%eq? h (quote shift)) (begin (shape-of st cx (nth t 2)) (if (%eq (occ (nth t 1) (nth t 2)) 0) (quote never) (quote none))))
     ((%eq? h (quote fn)) (begin (if (%null? (nth t 1)) (shape-of st cx (nth t 2)) (shape-lambda st cx (kin cx t) t)) (quote fn)))

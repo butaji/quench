@@ -335,4 +335,4 @@
       (unbound-check (%cdr fs)
                      (if (%eq? (%symbyte (%car (%car fs)) 0) 37) acc
                          (%cons (list (%car (%car fs)) (quote unbound) (list (%car (%car fs)) (quote "is bound nowhere: not in the program, its environment or the prelude, so using it can't work")) (quote "define it, or pass it in")) acc)))))
-(define (open? term) (if (tag? term (quote fn)) (let ((ps (part-at term 1))) (if (pair? ps) (%eq? (%car ps) (quote %open)) #f)) #f))
+(define (open? term) (if (tag? term (quote fn)) (let ((ps (part term 1))) (if (pair? ps) (%eq? (%car ps) (quote %open)) #f)) #f))
