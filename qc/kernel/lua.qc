@@ -496,7 +496,7 @@
            (set-own g (quote arg) argt)
            g)))
 (define (main-chunk tree)
-  (let ((fx (tree-facts tree))) (begin (%store SEEN-FACTS 0 fx) (chunk-fn-at tree (%symcat (quote "@") (kid tree 2)) (quote ()) fx #f))))
+  (let* ((b (tree-bits tree 0)) (fx (bits-facts b))) (begin (%store SEEN-FACTS 0 fx) (chunk-fn-at tree (%symcat (quote "@") (kid tree 2)) (quote ()) fx #f (bit-on? b ENV-BIT)))))
 (define (lua-run tree args)
   (let ((r (reset (begin (on-overflow (fn () (raise (quote "stack overflow"))))
                          (set! G (mkglobals args))
