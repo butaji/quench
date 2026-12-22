@@ -5,7 +5,7 @@
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
 //! bound as `lua-parser-fn`: the quench binary's Lua entry), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
-//! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK)
+//! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK), `residual` (that residual itself)
 //! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
 //! term with `argv` free, the subject of P1).
 
@@ -94,6 +94,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
                 Err(e) => format!("error: {e}"),
             }
         }
+        "residual" => mix_residual(&free.ok_or("residual is a Lua chunk's P1")?, "()").map_or_else(|e| format!("error: {e}"), |r| write(&r)),
         "term" => t,
         "free" => free.ok_or("free prints a Lua chunk's term with argv free")?,
         _ => return Err(format!("no tier {tier}")),
