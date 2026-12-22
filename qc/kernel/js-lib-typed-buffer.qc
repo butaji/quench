@@ -13,6 +13,7 @@
 (define (ty-ab-max ab) (%load (obj-data ab) 2))
 (define (ty-detached? ab) (%eq? (%load (obj-data ab) 3) 1))
 (define (ty-immutable? ab) (%eq? (%load (obj-data ab) 4) 1))
+(define (ty-imm-check ab) (if (ty-immutable? ab) (throw-type (quote immutable-ArrayBuffer)) 0))
 (define (ty-imm-new n) (let ((out (ty-buf-new (quote arraybuffer) (%load TY 0) n -1))) (begin (%store (obj-data out) 4 1) out)))
 (define (ty-buffer? v) (if (cls? v (quote arraybuffer)) #t (cls? v (quote sharedarraybuffer))))
 (define (ty-live ab) (if (ty-detached? ab) (throw-type (quote detached-ArrayBuffer)) ab))
