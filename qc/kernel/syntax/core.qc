@@ -31,6 +31,7 @@
 (define (tk1 c) (%symbytes (%cons c (quote ()))))
 (define (list-of-text s) (codes-from s 0))
 (define (int-text n) (if (%lt n 0) (%symcat (tk1 45) (int-text (%sub 0 n))) (%symbytes (digit-codes n (quote ())))))
+(define (fld xs i) (if (%eq? i 0) (%car xs) (fld (%cdr xs) (%sub i 1))))
 (define (cat xs) (if (%null? xs) (%symbytes (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
 (define BUF (quote ()))
 (define (buf-reset!) (set! BUF (quote ())))

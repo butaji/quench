@@ -386,10 +386,10 @@
       (facts-init n) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! SELF (arr n 0)) (set! WORLD (arr n 0)) (set! SLEAF (arr n 0)) (set! DSTAMP (arr n 0)) (set! LEAF (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
       (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0)) (set! CELLK (arr n 0)) (set! CELLI (arr n 0))
-      (let* ((root (lab term 0))
+      (let* ((root (lab term 0)) (sset (name-set snames))
              (inputs (map (fn (f)
                             (let ((id (%cdr f)) (name (%car f)))
-                              (let ((is-static (if (mem? name snames) 1 0)))
+                              (let ((is-static (if (%eq? (%kind (hm-get sset name)) (quote list)) 1 0)))
                                 (begin (%store A1 id (if is-static DAT DYN))
                                        (list id name is-static))))) FREES)))
         (begin
