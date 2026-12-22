@@ -287,9 +287,8 @@
   (let ((w (bx a)))
     (let ((p (ptr-of w)))
       (str-guard w p
-        (fn () (let ((h (vl (list (quote load) (quote i64) (TRUSTED) p (%mul 8 (STR-HASH))))))
-          (branch-word (vl (list (quote icmp) (quote ne) (vl (list (quote band) h (k! 281474976710655))) (k! 0)))
-            (fn () h) slow)))
+        (fn () (let ((h (vl (list (quote band) (vl (list (quote load) (quote i64) (TRUSTED) p (%mul 8 (STR-HASH)))) (k! (%sub (%shl 1 (TAG-SHIFT)) 1))))))
+          (branch-word (vl (list (quote icmp) (quote ne) h (k! 0))) (fn () (box (TAG-INT) h)) slow)))
         slow))))
 (define (sym-body ps) (byte-read (%car ps) (cadr ps) (fn () (int-of (shim-op (quote %symbyte) ps)))))
 (define (len-body ps) (byte-len (%car ps) (fn () (shim-op (quote %byte-len) ps))))
