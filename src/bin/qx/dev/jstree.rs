@@ -1,7 +1,7 @@
 //! The JS edge of the new core: a script's tree from the JS front end (`ql::js::parse`) as KQ quoted
 //! data: a node a list of its items, a string (a tag, a name, a literal's text) (str BYTE...).
 
-use ql::block::read::Atom;
+use ql::block::Atom;
 use ql::block::{Blocks, Ref};
 
 use super::lua_kernel::{compiled, expand, spec};

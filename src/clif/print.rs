@@ -27,7 +27,7 @@
 use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
-use crate::hash::{FastMap, FastSet};
+use std::collections::{HashMap, HashSet};
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{self, AbiParam, AliasRegionData, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
@@ -54,7 +54,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 /// A unit's functions by name, and the census: per class, the counted values live code reads.
 pub struct Printed {
     pub funcs: Vec<(String, FuncId)>,
-    pub census: FastMap<String, usize>,
+    pub census: HashMap<String, usize>,
 }
 
 /// Prints every `func` of `unit` (a form of `b`) into `module`, compiled.
@@ -68,12 +68,12 @@ pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Printed> {
         ids.push((name.to_string(), module.declare(name, &signature(b, *sig, module)?)));
     }
     let (mut ctx, mut fctx) = (Context::new(), FunctionBuilderContext::new());
-    let mut census = FastMap::default();
+    let mut census = HashMap::new();
     for (&f, &(_, id)) in funcs.iter().zip(&ids) {
         let items = kids(b, f, "func")?;
         ctx.func.signature = signature(b, items[1], module)?;
         let builder = FunctionBuilder::new(&mut ctx.func, &mut fctx);
-        let mut p = Fn { b, builder, module, vals: FastMap::default(), blocks: FastMap::default(), vars: FastMap::default(), sigs: FastMap::default(), refs: FastMap::default(), counted: Vec::new() };
+        let mut p = Fn { b, builder, module, vals: HashMap::new(), blocks: HashMap::new(), vars: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new(), counted: Vec::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", text(b, items[0])))?;
         let Fn { mut builder, counted, .. } = p;
         builder.seal_all_blocks();
@@ -91,13 +91,13 @@ pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Printed> {
 }
 
 /// The values live code reads: what an effect (a branch, call, store, trap) needs, transitively.
-fn live_values(func: &ir::Function) -> FastSet<Value> {
+fn live_values(func: &ir::Function) -> HashSet<Value> {
     let dfg = &func.dfg;
     let effect = |i| {
         let op = dfg.insts[i].opcode();
         op.is_branch() || op.is_terminator() || op.is_call() || op.is_return() || op.can_store() || op.can_trap() || op.other_side_effects() || dfg.inst_results(i).is_empty()
     };
-    let mut live = FastSet::default();
+    let mut live = HashSet::new();
     let mut work: Vec<_> = func.layout.blocks().flat_map(|bl| func.layout.block_insts(bl)).filter(|&i| effect(i)).collect();
     while let Some(i) = work.pop() {
         for v in dfg.inst_values(i) {
@@ -112,7 +112,7 @@ fn live_values(func: &ir::Function) -> FastSet<Value> {
 
 fn text(b: &Blocks, r: Ref) -> String {
     let mut s = String::new();
-    b.write(r, 0, &mut s);
+    b.write(r, &mut s);
     s
 }
 
@@ -198,11 +198,11 @@ struct Fn<'a, 'f> {
     b: &'a Blocks,
     builder: FunctionBuilder<'f>,
     module: &'a mut Unit,
-    vals: FastMap<&'a str, Value>,
-    blocks: FastMap<&'a str, ir::Block>,
-    vars: FastMap<&'a str, Variable>,
-    sigs: FastMap<Ref, ir::SigRef>,
-    refs: FastMap<&'a str, ir::FuncRef>,
+    vals: HashMap<&'a str, Value>,
+    blocks: HashMap<&'a str, ir::Block>,
+    vars: HashMap<&'a str, Variable>,
+    sigs: HashMap<Ref, ir::SigRef>,
+    refs: HashMap<&'a str, ir::FuncRef>,
     counted: Vec<(String, Value)>,
 }
 
@@ -541,8 +541,7 @@ mod tests {
     #[test]
     fn prints_and_runs_fib() {
         let mut b = Blocks::default();
-        let file = crate::qc::reader::read_all(&mut b, FIB.as_bytes()).unwrap();
-        let unit = b.items(file.payload())[0];
+        let unit = b.of_value(&crate::kernel::read(FIB.as_bytes()).unwrap()[0]);
         let mut module = Unit::new(isa().unwrap(), []);
         let printed = print(&b, unit, &mut module).unwrap();
         let linked = module.link(&mut crate::clif::code::global()).unwrap();

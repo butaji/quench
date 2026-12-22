@@ -25,7 +25,7 @@ use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 
-use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// The page size blocks of the global arena are rounded to, shared with image layout.
 /// The page code is mapped and protected in. Apple Silicon maps files only at 16 KiB boundaries.
@@ -291,8 +291,8 @@ struct Decl {
 pub struct Unit {
     isa: OwnedTargetIsa,
     decls: Vec<Decl>,
-    names: FastMap<String, FuncId>,
-    shims: FastMap<String, usize>,
+    names: HashMap<String, FuncId>,
+    shims: HashMap<String, usize>,
     bodies: Vec<Option<Body>>,
 }
 
@@ -315,7 +315,7 @@ impl Linked {
 impl Unit {
     /// An empty unit for `isa`, whose shims are the host's functions at the given addresses.
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: FastMap::default(), shims: shims.into_iter().collect(), bodies: Vec::new() }
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new() }
     }
 
     /// The target's frontend config (pointer width and the like).

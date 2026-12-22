@@ -3,7 +3,7 @@
 
 use crate::clif::R;
 use crate::clif::code::{self, Arena, Sites};
-use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// The magic a code image starts with. Then the handler count and the offset of the shim table, one
 /// `u32` each, and one `u32` offset per handler from the image's base; the code; and the shim table:
@@ -37,7 +37,7 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
     // Nothing runs the compiled code: the arena's mapping goes with it.
     drop(arena);
     let mut names: Vec<&str> = Vec::new();
-    let mut index = FastMap::default();
+    let mut index = HashMap::new();
     let mut sites = Vec::with_capacity(shims.len());
     for (site, name) in &shims {
         let at = site - base;
