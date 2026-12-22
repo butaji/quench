@@ -138,7 +138,7 @@
 (define (ae-call c f as ctx nodes)
   (cond ((if (dyn? f) (begin (if (set-bit c DCALL) (note-why c f as) 0) 1) (bit? c DCALL))
          (begin (force f) (map force as) DYN))
-        ((%null? (nth f 1)) BOT)
+        ((if (%null? (nth f 1)) 1 (any-bot? as)) BOT)
         ((extern-call? f as) (begin (note-why c f as) (set-bit c DCALL) DYN))
         (else (begin
           (%store A1 c f)
@@ -228,7 +228,7 @@
   (if (any-unknown? ks) 0
       (case h ((%null?) (list (if (%null? (%car (%car ks))) 1 0)))
               ((%eq?) (list (if (%eq? (%car (%car ks)) (%car (nth ks 1))) 1 0)))
-              ((%eq) (list (if (%eq (%car (%car ks)) (%car (nth ks 1))) 1 0)))
+              ((%eq) (if (all? (fn (k) (%eq? (%kind (%car k)) (quote int))) ks) (list (if (%eq (%car (%car ks)) (%car (nth ks 1))) 1 0)) 0))
               (else 0))))
 (define (any-unknown? ks) (if (%null? ks) 0 (if (%eq? (%kind (%car ks)) (quote list)) (any-unknown? (%cdr ks)) 1)))
 (define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
