@@ -256,6 +256,12 @@
   (begin (facts-init (%add 16 (tsize term)))
          (let* ((t (lab term 0)) (sums (map summary (fun-binds GROUPS (quote ()))))
                 (ws (walked-table sums)))
-           (let go ((ss sums) (acc (groups-check GROUPS (arity-check t))))
+           (let go ((ss sums) (acc (groups-check GROUPS (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))))))
              (if (%null? ss) acc (go (%cdr ss) (each-rule (RULES) (%car ss) ws acc)))))))
 (define (n-of xs n) (if (%null? xs) n (n-of (%cdr xs) (%add n 1))))
+(define (unbound-check fs acc)
+  (if (%null? fs) acc
+      (unbound-check (%cdr fs)
+                     (if (%eq? (%symbyte (%car (%car fs)) 0) 37) acc
+                         (%cons (list (%car (%car fs)) (quote unbound) (list (%car (%car fs)) (quote "is bound nowhere: not in the program, its environment or the prelude, so using it can't work")) (quote "define it, or pass it in")) acc)))))
+(define (open? term) (if (tag? term (quote fn)) (if (%null? (nth term 1)) #f (%eq? (%car (nth term 1)) (quote %open))) #f))

@@ -1,5 +1,5 @@
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
-(define (LIB) (map (fn (n) (%symcat (quote qc/kernel/lib/) (%symcat n (quote .qc)))) (quote (list table f64 math num-text text sort sbig calendar ucd uni-index re))))
+(define (LIB) (append (%cons (quote qc/kernel/lang.qc) (%cons (quote qc/kernel/lib/f64.qc) (map (fn (n) (%symcat (quote qc/kernel/lib/) n)) (keep (fn (n) (if (suffix? (quote .qc) n) (if (%eq? n (quote f64.qc)) #f #t) #f)) (%sys-list (quote qc/kernel/lib)))))) (map (fn (n) (%symcat (quote qc/kernel/) (%symcat n (quote .qc)))) (quote (lua-num lua-pat lua lua-stmt lua-table lua-iter lua-debug lua-load lua-gc lua-io lua-lib lua-require lua-str lua-fmt lua-co)))))
 (define (CORPORA)
   (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (bin)) (quote (1 1 1)))
         (list (quote awfy-slow) (quote bench/awfy/) (quote lua) (quote (deltablue json)) (quote expected) (quote (bin)) (quote (1 1 1)))
@@ -17,7 +17,7 @@
   (case key
     ((awfy awfy-slow awfy-cd) (append (LUA) (quote (bench/awfy/))))
     ((lua54) (append (LUA) (quote (tests/lua54/))))
-    ((laws) (append (CORE) (quote (qc/kernel/laws.qc qc/kernel/lib/))))
+    ((laws) (append (CORE) (quote (qc/kernel/laws.qc qc/kernel/lib/ qc/kernel/lang.qc qc/kernel/lua))))
     ((residual) (append (CORE) (quote (qc/kernel/residual/))))
     ((heap) (append (CORE) (quote (qc/kernel/heap.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
