@@ -64,8 +64,9 @@
     (%cons (quote AnnexCopy) (list1 (if (plain-fn? s) (if (annex-ok? n group sc) n (quote ())) (quote ()))))))
 (define (cx-annex-copy n sc)
   (if (%null? n) (fn (env) NORMAL)
-      (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set n (var-tail sc)) (var-depth sc 0))))
-        (fn (env) (begin (wr env (rd env)) NORMAL)))))
+      (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set n (var-tail sc)) (var-depth sc 0))) (g (global-var-scope? sc)))
+        (fn (env) (begin (if (if g (tbl-has? (%load GLOBAL-LEX 0) n) #f) 0 (wr env (rd env))) NORMAL)))))
+(define (global-var-scope? sc) (let ((t (var-tail sc))) (if (%null? t) #f (%null? (var-tail (%cdr t))))))
 
 (define (eval-annex ss sc lex vars)
   (keep (fn (n) (if (mem? n vars) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex))))
