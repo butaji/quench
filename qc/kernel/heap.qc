@@ -207,3 +207,6 @@
 (heap-boot (gc-set S-REFILL heap-refill))
 (on-overflow (fn (f) (gc-set S-OVERFLOW f)))
 (on-nomem (fn (f) (gc-set S-NOMEM f)))
+(HEAP-FIRST 67108864)
+(heap-cap! (fn (bytes) (let ((lo (gc-st S-HEAP-LO))) (gc-set S-HEAP-HI (%add lo (if (%lt bytes HEAP-RESERVE) bytes HEAP-RESERVE))))))
+(heap-first! (fn () (heap-cap! HEAP-FIRST)))
