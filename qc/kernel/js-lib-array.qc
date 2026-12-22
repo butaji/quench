@@ -295,7 +295,7 @@
            (ary-set-len! o (%add n c))
            (%add n c))))
 (define (ap-to-reversed this args nt)
-  (let* ((o (to-object this)) (n (ary-len o))) (begin (ary-check-index! n) (mkarray (ary-gather o 0 n 1 #f (quote ()))))))
+  (let* ((o (to-object this)) (n (ary-len o))) (begin (ary-check-index! n) (mkarray (rev (ary-gather o (%sub n 1) -1 -1 #f (quote ())))))))
 (define (ap-to-sorted this args nt)
   (let* ((cmp (ary-comparator (arg args 0))) (o (to-object this)) (n (ary-len o)))
     (begin (ary-check-index! n) (mkarray (ary-sorted o n cmp #f)))))
