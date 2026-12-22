@@ -4,7 +4,6 @@
 (define (codes-range s a b) (tcodes s a b))
 (define (in-range? c a b) (re-in? c a b))
 (define (space? c) (re-class? (quote space) c))
-(define (list2 a b) (%cons a (list1 b)))
 (define (list4 a b c d) (%cons a (%cons b (%cons c (list1 d)))))
 (define (rev-into xs acc) (rev-onto xs acc))
 (define (ushr v s) (if (%lt s 1) v (%and (%shr v s) (%sub (%shl 1 (%sub 64 s)) 1))))

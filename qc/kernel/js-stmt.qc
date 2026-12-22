@@ -226,7 +226,7 @@
                 (if (callable? m) (%cons x m) (throw-type (quote not-callable)))))))
 (define (using-method x async)
   (let ((m (if async (js-get x SYM-ASYNCDISPOSE) (quote ()))))
-    (if (nullish? m) (js-get x SYM-DISPOSE) m)))
+    (if (nullish? m) (let ((s (js-get x SYM-DISPOSE))) (if (if async (callable? s) #f) (undef-result s) s)) m)))
 (define (using-call res async)
   (let ((r (if (%cdr res) (js-call (%cdr res) (%car res) (quote ())) (quote ()))))
     (if async (await-value r) 0)))
