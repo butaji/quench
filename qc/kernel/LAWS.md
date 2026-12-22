@@ -31,10 +31,12 @@ once every QC program in the tree passes it. The check belongs to the build: qx 
 | Rule | What it refuses | Fast form |
 |---|---|---|
 | append-in-loop | A loop (a function that calls itself) passes on an append walk of its own parameter: `(loop ... (snoc acc x))`, `(loop ... (app acc ys))`. Each pass copies the accumulator. | Cons onto the front and reverse once at the end, or fill a block. |
+| copy-in-loop | A loop passes on a joined or cut copy of its own text: `(loop ... (%symcat s x))`, `(loop ... (%slice s 1 n))`. Each pass copies the whole text. | Cons the parts and join them once at the end, or pass a position instead of a cut text. |
 | search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`) a list it passes on unchanged in every call of itself. Zips (two walked lists), structural compares and fixed-depth calls (a constant counter) are not counted. | Build a set or table once before the loop (`tbl-set-of`, `tbl-new` in lib/table.qc), or search once and pass on what you need. |
 | fixed-table-search | A membership test (an `if`/`cond` test, through `not`/`and`/`or`) that searches a list fixed in the text: a quoted list or a define of one. | `case` on the literal keys: one hash, a binary tree of int compares, one byte compare; it folds away for a static key in mix. |
 | bound-twice | A name bound twice in one let group. The top-level defines of all the files of one program are one group: a define in one file silently replaced one in another (def-consts broke Math and Number). | Rename one. |
 | early-read | A value of a let group that reads a value of the group not bound yet (itself or a later one: `(let ((a (+ a 1))) ...)`), or calls a function of the group that reads a value of the group when called: functions see the group's values as nil until the group is done. | Bind it in an outer let, order the values, or pass the value in as an argument. |
+| outside-write | A function that writes to something it didn't create: a top-level variable or table, directly or through a call that writes its argument. Filling a block the function made itself is fine. Until the count is 0, a program is refused when it has more such writes than its pushed version (merge base with origin/v2-experimental); at 0 every one is refused. `qx show writes [PROGRAM]` lists them. | Take the value as a parameter and return the changed one, or make the block in the function that fills it. |
 
 ## Rules next, in ICE order
 
