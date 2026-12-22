@@ -197,6 +197,13 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
     Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
 }
 
+/// The KQ term of `main`, a surface program over the Lua language, with the Lua parser bound as
+/// `lua-parser-fn`: the quench binary's Lua entry (qc/qx/lua-main.qc).
+pub fn main_term(main: &str) -> Result<String, String> {
+    let run = expand(&format!("{}\n{main}", lua_spec()))?;
+    Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
+}
+
 /// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
 /// matcher, its semantics, then its libraries.
 pub fn lua_spec() -> String {

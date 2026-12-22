@@ -43,7 +43,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("usage: qx kq-js FILE.js".into());
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-    let v = ql::kernel::run_bc_source(kq_term(&kq_tree(&src, file)?)?.as_bytes())?;
+    let v = ql::kernel::run_source(kq_term(&kq_tree(&src, file)?)?.as_bytes())?;
     print!("{}", ql::kernel::show(&v));
     Ok(())
 }

@@ -45,6 +45,18 @@
 (STR-LEN 1)
 (STR-HASH 2)
 (STR-BYTES 3)
+; An object (a Lua table): its shape (shape.qc), metatable, array part (the values of keys 1..n), n, and
+; named values: a block by slot (SLOTS-MIN at first, doubled), or a hash body once the shape is DICT (lang.qc).
+(T-SHAPE 0)
+(T-META 1)
+(T-ARRAY 2)
+(T-N 3)
+(T-SLOTS 4)
+(T-WORDS 5)
+(SLOTS-MIN 4)
+(SHAPE-MAX 32)
+(SHAPE-FANOUT 64)
+(SHAPE-LIMIT 65536)
 ; A frame of the VM's frame stack is 3 value words: its closure, its resume pc (an int), and an int
 ; packing its register base, the register that receives the return value, and its delimiter flag.
 (FRAME-WORDS 3)
