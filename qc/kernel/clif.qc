@@ -476,7 +476,7 @@
           (map resolve v))))))
       v))
 (define (fobj-index name) (%cdr (tab-get fobj name)))
-(define (block-size n) (pow2-ge (if (%lt n 4) 4 n) 4))
+(define (block-size n) (if (%lt n 4) 4 (let ((p (pow2-ge n 1))) (let ((q (%shr (%mul 3 p) 2))) (if (%lt q n) p q)))))
 (define (place! cursor gs)
   (if (%null? gs) cursor
       (let ((g (%car gs)))
