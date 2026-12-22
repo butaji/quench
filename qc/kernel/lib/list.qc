@@ -17,7 +17,6 @@
 (define (not-null? v) (if (%null? v) #f #t))
 (define (lib-entry name lib)
   (if (%null? lib) 0 (if (%eq? (%car (%car lib)) name) (%car lib) (lib-entry name (%cdr lib)))))
-(define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
 (define (table? v) (%eq? (%kind v) (quote ptr)))
 (define (finite-num? a) (if (fnan? a) #f (if (finf? a) #f #t)))
 (define (lib-io-read xs) (list1 (quote ())))

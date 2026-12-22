@@ -491,3 +491,4 @@
   (cond ((nth fx 2) (fn-reg! (self-closure (fn (cell) (fn (this args) (ret-vals (frame-call-fn (%load cell 0) run ev (argsf this args)))))) info ev))
         ((nth fx 3) (fn-reg! (fn (this args) (ret-vals (run ev (argsf this args)))) info ev))
         (else (fn (this args) (ret-vals (run ev (argsf this args)))))))
+(define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
