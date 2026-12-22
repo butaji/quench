@@ -51,4 +51,3 @@
       (types-lost (map (fn (i) (let ((r (nth rs i))) (list (%car r) (nth r 1) (nth r 2) (%car (%sys-parse (nth outs i)))))) (range 0 (len rs)))))))
 (define (p1-types runs res)
   (types-lost (map (fn (i) (let ((c (nth (nth runs i) 1))) (list (cat (list (quote p1) (sp) (%car c))) (nth c 3) (quote (%hash 0)) (nth res i)))) (range 0 (len runs)))))
-(define (typed-main) (begin (each say-law (typed-laws)) 0))
