@@ -342,7 +342,7 @@
               ((%eq? h (quote str)) (str-bits (%symbytes (%cdr t)) acc))
               (else (items-bits t acc))))
       acc))
-(define (str-bits s acc) (bits-or (if (%lt LONG-STR (%byte-len s)) (%cons (%car acc) (str-add (%cdr acc) s)) acc) (fact-bit s)))
+(define (str-bits s acc) (bits-or (let ((h (%hash s))) (if (%null? (str-find (%cdr acc) s h)) (%cons (%car acc) (str-add (%cdr acc) s h)) acc)) (fact-bit s)))
 (define (items-bits xs acc) (if (cons? xs) (items-bits (%cdr xs) (tree-bits (%car xs) acc)) acc))
 (define (bit-on? b m) (if (%eq? (%and b m) 0) #f #t))
 (define (bits-facts b) (list4 (bit-on? b 1) (bit-on? b 2) (bit-on? b 4) (bit-on? b 16)))
