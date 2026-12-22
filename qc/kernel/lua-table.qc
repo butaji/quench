@@ -53,6 +53,8 @@
 (define (index t k) (index-loop t k NOSITE 0))
 (define (index-apply o k d) (index-loop o k d 0))
 (define (field-get c t k d) (if (table? t) (let ((i (cached-slot c t k))) (if (%lt i 0) (index-loop t k d 0) (slot-get c t k d i))) (index-loop t k d 0)))
+(define (field-set c t k v d) (if (table? t) (let ((i (cached-slot c t k))) (if (%lt i 0) (set-index-loop t k v d 0) (slot-set t k v d i))) (set-index-loop t k v d 0)))
+(define (slot-set t k v d i) (let ((b (%load t T-SLOTS))) (if (%null? (%load b i)) (set-index-loop t k v d 0) (if (%null? v) (set-index-loop t k v d 0) (%store b i v)))))
 (define (slot-get c t k d i) (let ((v (%load (%load t T-SLOTS) i))) (if (%null? v) (index-loop t k d 0) v)))
 (define (index-loop t k d n)
   (if (table? t)
