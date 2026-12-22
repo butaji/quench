@@ -99,30 +99,30 @@
 ; ---- isFinite on a number ----
 (define (finite-value? n) (if (int? n) #t (if (nan? n) #f (not (finf? n)))))
 
-; ---- the global functions, rows (NAME LENGTH RUN) ----
+; ---- the global functions: builtin rows (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc); the conversions are the spec's order ----
 (define (global-rows)
-  (list (list (quote encodeURI) 1 (fn (this args nt) (uri-encode (to-string (arg args 0)) URI-ESCAPE-KEEP)))
-        (list (quote encodeURIComponent) 1 (fn (this args nt) (uri-encode (to-string (arg args 0)) URI-UNRESERVED)))
-        (list (quote decodeURI) 1 (fn (this args nt) (uri-decode (to-string (arg args 0)) URI-RESERVED-SET)))
-        (list (quote decodeURIComponent) 1 (fn (this args nt) (uri-decode (to-string (arg args 0)) NO-KEEP)))
-        (list (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))
-        (list (quote parseFloat) 1 (fn (this args nt) (parse-float-text (to-string (arg args 0)))))
-        (list (quote isNaN) 1 (fn (this args nt) (bool (nan? (to-number (arg args 0))))))
-        (list (quote isFinite) 1 (fn (this args nt) (bool (finite-value? (to-number (arg args 0))))))))
+  (list (bi "encodeURI" 1 (quote any) (quote (str)) (fn (t s) (uri-encode s URI-ESCAPE-KEEP)))
+        (bi "encodeURIComponent" 1 (quote any) (quote (str)) (fn (t s) (uri-encode s URI-UNRESERVED)))
+        (bi "decodeURI" 1 (quote any) (quote (str)) (fn (t s) (uri-decode s URI-RESERVED-SET)))
+        (bi "decodeURIComponent" 1 (quote any) (quote (str)) (fn (t s) (uri-decode s NO-KEEP)))
+        (bi "parseInt" 2 (quote any) (quote (str int32)) (fn (t s r) (parse-int s r)))
+        (bi "parseFloat" 1 (quote any) (quote (str)) (fn (t s) (parse-float-text s)))
+        (bi "isNaN" 1 (quote any) (quote (num)) (fn (t n) (bool (nan? n))))
+        (bi "isFinite" 1 (quote any) (quote (num)) (fn (t n) (bool (finite-value? n))))))
 
 ; ---- Boolean: the constructor, and the prototype's rows ----
 (define (boolean-ctor this args nt)
   (let ((b (bool (truthy? (arg args 0)))))
     (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from nt BOOLP)) o)))))
 (define (boolean-proto-rows)
-  (list (list (quote toString) 0 (fn (this args nt) (if (this-bool this) (quote true) (quote false))))
-        (list (quote valueOf) 0 (fn (this args nt) (this-bool this)))))
+  (list (bi "toString" 0 (quote bool) (quote ()) (fn (t) (if t (quote true) (quote false))))
+        (bi "valueOf" 0 (quote bool) (quote ()) (fn (t) t))))
 
 (define (install-global g)
   (begin
     (def-data g (quote globalThis) g 5)
     (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0) (def-data g (quote undefined) (quote ()) 0)
-    (def-rows g (global-rows))
+    (def-builtins g (global-rows))
     (ctor g (quote Boolean) 1 BOOLP boolean-ctor)
-    (def-rows BOOLP (boolean-proto-rows))
+    (def-builtins BOOLP (boolean-proto-rows))
     g))
