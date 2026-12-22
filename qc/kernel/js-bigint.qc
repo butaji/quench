@@ -5,7 +5,7 @@
 (define (big-sign v) (%load v 1))
 (define (big-limbs v) (%load v 2))
 (define (big-block sign m)
-  (let ((b (%alloc 3))) (begin (%store b 0 (quote bigint)) (%store b 1 sign) (%store b 2 m) b)))
+  (let ((b (%alloc 3))) (begin (%store b 0 (quote bigint)) (%store b 1 (if (%eq? sign 0) 0 1)) (%store b 2 m) b)))
 (define (big-of sign m)
   (let ((n (mag-norm m))) (big-block (if (mag-zero? n) 0 sign) n)))
 (define (big-zero) (big-block 0 (%alloc 0)))
