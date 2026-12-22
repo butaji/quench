@@ -3,8 +3,8 @@
          (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function r args "function"))) (if (%null? nt) f (begin (set-proto f (proto-from-slot nt (R-FUNCP))) f)))))))
     (begin
       (def-data fp (quote length) 0 4) (def-data fp (quote name) EMPTY 4)
-      (def-data GENFUNCP SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
-      (def-data ASYNCFUNCP SYM-TOSTRINGTAG (quote AsyncFunction) 4)
+      (def-data (%load r (R-GENFUNCP)) SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
+      (def-data (%load r (R-ASYNCFUNCP)) SYM-TOSTRINGTAG (quote AsyncFunction) 4)
       (def-builtins fp (function-proto-rows))
       (let ((thrower (make-throw-type-error)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
