@@ -301,7 +301,7 @@
                        (rx-results rx s #t (%cons r acc)))))))
 (define (rx-replaced results s rv)
   (let ((pieces (rx-pieces results s rv 0 (quote ()))))
-    (tjoin (rev pieces) EMPTY js-size-fail)))
+    (tjoin (rev pieces) EMPTY)))
 (define (rx-pieces results s rv next acc)
   (if (%null? results) (%cons (tsub s next (tlen s)) acc)
       (let* ((r (%car results)) (matched (rx-match-text r)) (pu (tclip (to-integer (js-get r (quote index))) 0 (u16-len s)))

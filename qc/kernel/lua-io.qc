@@ -254,7 +254,7 @@
                   (%cons (quote yday) (date-yday c)) (%cons (quote wday) (%add 1 (date-wday c))) (%cons (quote isdst) #f))))
 (define (date-text fmt c)
   (let loop ((cs (sym-codes fmt)) (acc (quote ())))
-    (cond ((%null? cs) (tjoin (rev-into acc (quote ())) "" lua-size-fail))
+    (cond ((%null? cs) (tjoin (rev-into acc (quote ())) ""))
           ((if (%eq? (%car cs) 37) (%null? (%cdr cs)) #f) (date-spec 0 c))
           ((%eq? (%car cs) 37)
            (loop (%cdr (%cdr cs)) (%cons (date-spec (%car (%cdr cs)) c) acc)))
