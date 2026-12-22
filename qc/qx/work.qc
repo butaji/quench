@@ -11,3 +11,4 @@
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (begin (%write 1 "a number was expected in what was read") (%exit 1))))
 (define (one-in s) (part-in (%sys-parse s) 0))
 (define (text-or-empty v) (if (%eq? (%kind v) (quote sym)) v ""))
+(define (tail-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) d (tail-in (%cdr d) (- i 1)))) (quote ())))
