@@ -95,7 +95,7 @@
 (define (cfn-args-copy simple args? locals sc1 sc2)
   (if simple #f
       (if args?
-          (if (mem? (quote arguments) (map sc-name locals))
+          (if (any? (fn (d) (if (%eq? (sc-name d) (quote arguments)) (not (tdz-kind? (sc-kind d))) #f)) locals)
               (let ((rd (cx-var (quote arguments) sc1)) (wr (cx-set (quote arguments) sc2)))
                 (fn (e2 e3) (wr e3 (rd e2))))
               #f)
