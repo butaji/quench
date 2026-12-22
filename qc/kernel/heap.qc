@@ -10,7 +10,8 @@
          (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0)))
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
-     (if ok (gc-set S-IN-REFILL 0) (gc-spent n)))))
+     (if ok (gc-ready (gc-set S-IN-REFILL 0)) (gc-spent n)))))
+(gc-ready (fn (z) (if (%null? (%cdr gc-fin)) 0 (let ((h (%car gc-hook))) (if (%null? h) 0 (h))))))
 (gc-spent
  (fn (n)
    (let ((h (gc-st S-NOMEM)))
@@ -177,6 +178,8 @@
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
 (gc-fin (%cons (quote ()) (quote ())))
+(gc-hook (%cons (quote ()) (quote ())))
+(heap-on-ready! (fn (f) (gc-put! gc-hook PAIR-CAR f)))
 (heap-finalize! (fn (o) (gc-put! gc-fin PAIR-CAR (%cons o (%car gc-fin)))))
 (heap-ready! (fn () (let ((r (%cdr gc-fin)) (z (gc-put! gc-fin PAIR-CDR (quote ())))) r)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
