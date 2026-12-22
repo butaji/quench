@@ -1,7 +1,7 @@
 (define (COMPILERS-MAIN) (list (quote let) (list (list (quote in) (IN)))
   (say-term (quote (case (%car in)
     ((self) (let ((ann (bta (nth in 1) (quote (ann))))) (begin (%sys-write (nth in 2) (%sys-show ann)) (mix (nth in 1) (list (list (quote ann) ann))))))
-    ((bta-extern) (begin (set! EXTERN 1) (bta (cut-top (nth in 1)) (nth in 2))))
+    ((bta-extern) (bta-extern (nth in 1) (nth in 2)))
     ((mix) (mix (nth in 1) (nth in 2)))
     (else (mix-extern (nth in 1) (nth in 2))))))))
 (define (paren xs) (%symcat "(" (%symcat (cat (map (fn (x) (%symcat x " ")) xs)) ")")))
