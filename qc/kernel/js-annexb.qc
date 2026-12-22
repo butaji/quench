@@ -13,8 +13,8 @@
         (else (annexb-wrapped t s outer))))
 (define (annexb-in-of? t) (if (%eq? t (quote ForIn)) #t (%eq? t (quote ForOf))))
 (define (annexb-try s outer)
-  (app (annexb-block (kid s 1) outer)
-       (app (annexb-block (kid s 3) (app (catch-conflicts (kid s 2)) outer)) (annexb-block (kid s 4) outer))))
+  (app (annexb-stmt (kid s 1) outer)
+       (app (annexb-stmt (kid s 3) (app (catch-conflicts (kid s 2)) outer)) (annexb-stmt (kid s 4) outer))))
 (define (annexb-wrapped t s outer)
   (case t
     ((While) (annexb-stmt (kid s 2) outer))

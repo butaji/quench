@@ -154,7 +154,7 @@
               ((%eq? t (quote Switch)) (cases-vars (kid s 2)))
               (else (nest-vars s t))))))
 (define (decl-vars s) (if (%eq? (decl-kind s) (quote var)) (declarator-names (kid s 2)) (quote ())))
-(define (try-vars s) (app (var-names (kid s 1)) (app (var-names (kid s 3)) (var-names (kid s 4)))))
+(define (try-vars s) (app (stmt-vars (kid s 1)) (app (stmt-vars (kid s 3)) (stmt-vars (kid s 4)))))
 (define (nest-vars s t)
   (cond ((%eq? t (quote Block)) (var-names (kid s 1)))
         ((%eq? t (quote If)) (app (stmt-vars (kid s 2)) (stmt-vars (kid-or s 3))))
