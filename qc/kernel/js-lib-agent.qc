@@ -50,7 +50,7 @@
 (define (ag-park reg) (shift k (%cons AGPARK (%cons k reg))))
 (define (ag-yield) (shift k (%cons AGYIELD k)))
 (define (ag-pause) (if (ag-current?) (ag-yield) (ag-tick)))
-(define (ag-tick) (if (%null? (%load AG-LIST 0)) 0 (ag-round)))
+(define (ag-tick) (if (if (%null? (%load AG-LIST 0)) (%null? (%load AT-WAITERS 0)) #f) 0 (ag-round)))
 (define (ag-round)
   (let ((tasks (rev (%load AG-RUNQ 0))))
     (begin (%store AG-RUNQ 0 (quote ())) (ag-run-all tasks) (at-expire))))
