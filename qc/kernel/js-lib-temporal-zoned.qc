@@ -70,7 +70,7 @@
         (zdt-make-proto (proto-from-slot nt (R-ZDTP)) ns id cal))))
 (define (zdt-offset-of id ns)
   (if (zdt-fixed? id) (zdt-parse-off id)
-      (* ZDT-SEC-NS (tz-off-at (tz-items (tz-state) (tz-canon id)) (zdt-floor-secs ns)))))
+      (* ZDT-SEC-NS (tz-off-at (tz-items (tz-state) (tz-target id)) (zdt-floor-secs ns)))))
 (define (zdt-off o) (zdt-offset-of (zdt-id o) (zdt-ns o)))
 (define (zdt-wall-split o) (inst-split (sb-add (zdt-ns o) (sb-of (zdt-off o)))))
 (define (zdt-fields o)
