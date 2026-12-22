@@ -18,7 +18,7 @@ use super::parse;
 const EVALUATOR: &str = "qc/kernel/eval.qc";
 /// The one mix: the specializer and its residual cleanup, then the binding-time analysis whose `mix`
 /// drives them.
-const MIX_SRC: [&str; 4] = ["qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/facts.qc", "qc/kernel/bta.qc"];
+const MIX_SRC: [&str; 7] = ["qc/kernel/lib/list.qc", "qc/kernel/lib/math.qc", "qc/kernel/lib/sbig.qc", "qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/facts.qc", "qc/kernel/bta.qc"];
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
@@ -54,7 +54,8 @@ pub const LUA_ARGS: &[&str] = &["1", "1", "1"];
 fn term(kind: &str, file: &str, args: &[&str]) -> Result<(String, Option<String>), String> {
     if kind == "random" {
         let i: usize = file.parse().map_err(|_| format!("random: {file} is not an index"))?;
-        let all = ql::kernel::run_source(expand(compiled("qc/kernel/gen.qc"))?.as_bytes())?;
+        let text = [compiled("qc/kernel/lib/list.qc"), compiled("qc/kernel/lib/math.qc"), compiled("qc/kernel/gen.qc")].join("\n");
+        let all = ql::kernel::run_source(expand(&text)?.as_bytes())?;
         let mut rest = &all;
         for _ in 0..i {
             let Value::Pair(p) = rest else { break };

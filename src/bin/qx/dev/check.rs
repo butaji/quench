@@ -20,12 +20,35 @@ pub fn run(file: &str, args: &[String]) -> Result<(), String> {
     }
 }
 
-/// The program in `path`: the file, or a folder's .qc files one after another in name order.
+/// The lib files a qx program loads ahead of its own text (the shared list, number and text cores it uses).
+fn libs_of(path: &str) -> &'static [&'static str] {
+    const LIST: &str = "qc/kernel/lib/list.qc";
+    const F64: &str = "qc/kernel/lib/f64.qc";
+    const NUM_TEXT: &str = "qc/kernel/lib/num-text.qc";
+    const TEXT: &str = "qc/kernel/lib/text.qc";
+    match path.trim_end_matches('/') {
+        "qc/qx/check" | "qc/qx/shape.qc" => &[LIST, F64, NUM_TEXT, TEXT],
+        "qc/qx/build.qc" => &[LIST, F64, NUM_TEXT],
+        _ => &[],
+    }
+}
+
+/// The program in `path`: the file, or a folder's .qc files one after another in name order, after its libs.
 fn program_text(path: &str) -> Result<String, String> {
-    let Ok(dir) = std::fs::read_dir(path) else { return super::source::checked_text(path) };
-    let mut files: Vec<_> = dir.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
-    files.sort();
-    files.iter().map(|f| super::source::checked_text(&f.to_string_lossy())).collect::<Result<Vec<_>, _>>().map(|t| t.join("\n"))
+    let own = match std::fs::read_dir(path) {
+        Err(_) => super::source::checked_text(path)?,
+        Ok(dir) => {
+            let mut files: Vec<_> = dir.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "qc")).collect();
+            files.sort();
+            files.iter().map(|f| super::source::checked_text(&f.to_string_lossy())).collect::<Result<Vec<_>, _>>()?.join("\n")
+        }
+    };
+    let mut parts = Vec::new();
+    for lib in libs_of(path) {
+        parts.push(super::source::built_text(lib)?.to_string());
+    }
+    parts.push(own);
+    Ok(parts.join("\n"))
 }
 
 pub fn qc(args: &[String]) -> Result<(), String> {

@@ -1,4 +1,4 @@
-; check.qc: the checks of qc/kernel/unfold.qc. Run: qx kq-surf qc/kernel/lib/table.qc qc/kernel/unfold.qc qc/kernel/unfold-tests/check.qc
+; check.qc: the checks of qc/kernel/unfold.qc. Run: qx kq-surf qc/kernel/lib/table.qc qc/kernel/lib/list.qc qc/kernel/unfold.qc qc/kernel/unfold-tests/check.qc
 ; The result is one #t per check, in order: (a) the helper and recursion shape, (b) shadowing, (c) arguments
 ; evaluated once and in order, and the simple-argument substitutions.
 (define (check got want) (tbl-equal? got want))

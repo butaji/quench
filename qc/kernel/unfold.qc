@@ -1,6 +1,6 @@
 ; unfold.qc: the one shared unfold rule of QC (qc/kernel/LAWS.md: one-line helper calls). (unfold TERM) takes a
 ; KQ term (data: the 7 forms of src/kernel/mod.rs node) and returns an equivalent KQ term in which calls of small
-; non-recursive functions are replaced by their bodies. Needs lib/table.qc.
+; non-recursive functions are replaced by their bodies. Needs lib/table.qc and lib/list.qc.
 ;
 ; A let binding (F (fn (P...) BODY)) is a candidate when BODY has at most UNFOLD-MAX-NODES nodes and holds no fn,
 ; let, reset, shift or quote of a list. The candidates of one let group are unfoldable when every call in their
@@ -23,13 +23,10 @@
 (define (UNFOLD-MAX-NODES) 16)
 
 ; ---- term shape
-(define (u-pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
-(define (u-sym? x) (%eq? (%kind x) (quote sym)))
 (define (u-no? x) (%eq? x #f))
-(define (u-nth xs i) (if (%eq? i 0) (%car xs) (u-nth (%cdr xs) (%sub i 1))))
-(define (u-head? e name) (if (u-pair? e) (if (u-sym? (%car e)) (%eq? (%car e) name) #f) #f))
-(define (u-atom? a) (if (u-pair? a) #f (if (%null? a) #f #t)))
-(define (u-list-datum? x) (if (u-pair? x) #t (%null? x)))
+(define (u-head? e name) (if (pair? e) (if (sym? (%car e)) (%eq? (%car e) name) #f) #f))
+(define (u-atom? a) (if (pair? a) #f (if (%null? a) #f #t)))
+(define (u-list-datum? x) (if (pair? x) #t (%null? x)))
 ; an argument that substitutes for its parameter: a symbol, a number, or (quote ATOM)
 (define (u-simple? a) (if (u-atom? a) #t (if (u-head? a (quote quote)) (u-atom? (u-nth a 1)) #f)))
 
@@ -38,7 +35,7 @@
   (let ((t (tbl-new 0)))
     (begin (tbl-put! t (quote fn) 1) (tbl-put! t (quote let) 2) (tbl-put! t (quote shift) 3)
            (tbl-put! t (quote reset) 4) (tbl-put! t (quote if) 5) t)))
-(define (u-tag ft e) (if (u-sym? (%car e)) (tbl-get ft (%car e) 0) 0))
+(define (u-tag ft e) (if (sym? (%car e)) (tbl-get ft (%car e) 0) 0))
 
 ; ---- sizes: the nodes of a body (every list and atom), or #f when it holds a fn, let, reset, shift, or a quote
 ; of a list
@@ -48,7 +45,7 @@
         (if (u-no? a) #f (if (u-no? b) #f (%add a b))))))
 (define (u-size-list e ft) (let ((s (u-sum e ft))) (if (u-no? s) #f (%add 1 s))))
 (define (u-size e ft)
-  (if (u-pair? e)
+  (if (pair? e)
       (if (u-head? e (quote quote))
           (if (u-list-datum? (u-nth e 1)) #f 3)
           (case (u-tag ft e)
@@ -60,14 +57,14 @@
 ; ---- the symbols of a term not under quote (the free names of a body, with its parameters removed later), and
 ; the symbols in call position (the heads of applications)
 (define (u-syms e acc)
-  (cond ((u-pair? e) (if (u-head? e (quote quote)) acc (u-syms-all e acc)))
-        ((u-sym? e) (%cons e acc))
+  (cond ((pair? e) (if (u-head? e (quote quote)) acc (u-syms-all e acc)))
+        ((sym? e) (%cons e acc))
         (else acc)))
 (define (u-syms-all es acc) (if (%null? es) acc (u-syms-all (%cdr es) (u-syms (%car es) acc))))
 (define (u-heads e acc)
-  (if (u-pair? e)
+  (if (pair? e)
       (if (u-head? e (quote quote)) acc
-          (u-heads-all e (if (u-sym? (%car e)) (%cons (%car e) acc) acc)))
+          (u-heads-all e (if (sym? (%car e)) (%cons (%car e) acc) acc)))
       acc))
 (define (u-heads-all es acc) (if (%null? es) acc (u-heads-all (%cdr es) (u-heads (%car es) acc))))
 
@@ -75,7 +72,6 @@
 (define (u-state)
   (let ((s (%alloc 4)))
     (begin (%store s 0 (tbl-new 0)) (%store s 1 (tbl-new 0)) (%store s 2 1) (%store s 3 (u-forms)) s)))
-(define (u-ft st) (%load st 3))
 (define (u-serial! st)
   (let ((n (%load st 2))) (begin (%store st 2 (%add n 1)) n)))
 (define (u-env-get st x) (tbl-get (%load st 0) x #f))
@@ -95,8 +91,8 @@
   (if (%null? es) (quote ())
       (%cons (u-walk (%car es) st sfx) (u-map (%cdr es) st sfx))))
 (define (u-walk e st sfx)
-  (if (u-pair? e)
-      (if (u-sym? (%car e))
+  (if (pair? e)
+      (if (sym? (%car e))
           (if (u-head? e (quote quote)) e
               (case (u-tag (u-ft st) e)
                 ((1) (u-fn e st sfx))
@@ -131,7 +127,7 @@
          (new-body (u-walk (u-nth e 2) st sfx)))
     (begin (u-restore! st saved) (list (quote let) new-bs new-body))))
 (define (u-fn-binding? b)
-  (if (u-pair? b) (if (u-sym? (u-nth b 0)) (u-head? (u-nth b 1) (quote fn)) #f) #f))
+  (if (pair? b) (if (sym? (u-nth b 0)) (u-head? (u-nth b 1) (quote fn)) #f) #f))
 ; the candidate record (NAME PARAMS BODY CALLS) of binding b, or #f; CALLS are the group members it calls
 (define (u-cand b grp ft)
   (if (u-fn-binding? b)
@@ -202,8 +198,8 @@
               (begin (tbl-put! sub p f)
                      (%cons (list f a) (u-prep (%cdr ps) (%cdr args) sfx sub))))))))
 (define (u-subst e sub)
-  (cond ((u-sym? e) (tbl-get sub e e))
-        ((u-pair? e) (if (u-head? e (quote quote)) e (u-subst-all e sub)))
+  (cond ((sym? e) (tbl-get sub e e))
+        ((pair? e) (if (u-head? e (quote quote)) e (u-subst-all e sub)))
         (else e)))
 (define (u-subst-all es sub)
   (if (%null? es) (quote ()) (%cons (u-subst (%car es) sub) (u-subst-all (%cdr es) sub))))

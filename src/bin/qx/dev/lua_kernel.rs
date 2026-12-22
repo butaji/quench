@@ -30,7 +30,7 @@ const EXPANDED: &str = "target/qx-expand";
 pub fn expand_once(name: &str, text: &str) -> Result<String, String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
-    (compiled("qc/kernel/surface.qc"), compiled("qc/kernel/slow.qc"), compiled("qc/kernel/lib/table.qc"), text).hash(&mut h);
+    (compiled("qc/kernel/surface.qc"), compiled("qc/kernel/slow.qc"), compiled("qc/kernel/lib/table.qc"), compiled("qc/kernel/lib/list.qc"), text).hash(&mut h);
     let dir = super::root().join(EXPANDED);
     let file = dir.join(format!("{name}.{:016x}.kq", h.finish()));
     if let Ok(term) = std::fs::read_to_string(&file) {
@@ -57,7 +57,7 @@ fn check(text: &str) -> Result<(), String> {
     use std::hash::{Hash, Hasher};
     let defs = definitions(text);
     let mut h = std::hash::DefaultHasher::new();
-    (compiled("qc/kernel/lib/table.qc"), compiled("qc/kernel/slow.qc"), &defs).hash(&mut h);
+    (compiled("qc/kernel/lib/table.qc"), compiled("qc/kernel/lib/list.qc"), compiled("qc/kernel/slow.qc"), &defs).hash(&mut h);
     let key = format!("{:016x}", h.finish());
     let record = super::root().join(CHECKED);
     if std::fs::read_to_string(&record).is_ok_and(|r| r.lines().any(|l| l == key)) {
@@ -104,7 +104,7 @@ fn expand_quoted(text: &str) -> Result<String, String> {
 fn checker() -> Result<&'static str, String> {
     static CHECKER: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
     CHECKER.get_or_init(|| {
-        let src = quote_strings(&format!("{}\n{}", compiled("qc/kernel/lib/table.qc"), compiled("qc/kernel/slow.qc")));
+        let src = quote_strings(&format!("{}\n{}\n{}", compiled("qc/kernel/lib/table.qc"), compiled("qc/kernel/lib/list.qc"), compiled("qc/kernel/slow.qc")));
         let term = expand_quoted(&format!("{src}\nslow-check"))?;
         let own = ql::kernel::run_source(format!("({term} (quote ({src})))").as_bytes())?;
         if matches!(own, Value::Nil) { Ok(term) } else { Err(refusal(&own, &src)) }

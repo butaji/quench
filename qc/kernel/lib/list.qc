@@ -16,3 +16,13 @@
 (define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
+; from dup-build
+(define (e-pids e) (cadr e))
+(define (u-ft st) (%load st 3))
+(define (u-nth xs i) (if (%eq? i 0) (%car xs) (u-nth (%cdr xs) (%sub i 1))))
+(define (car-of b) (if (pair? b) (%car b) b))
+(define (reverse xs) (rev-onto xs (quote ())))
+(define (assoc-name x env) (if (%null? env) 0 (if (%eq? (%car (%car env)) x) (%car env) (assoc-name x (%cdr env)))))
+(define (has? f xs) (if (%null? xs) #f (if (f (%car xs)) #t (has? f (%cdr xs)))))
+(define (range i n) (if (< i n) (%cons i (range (+ i 1) n)) (quote ())))
+(define (sum xs) (if (%null? xs) 0 (+ (%car xs) (sum (%cdr xs)))))

@@ -1,6 +1,6 @@
 ; slow.qc: the rules by which qx refuses to build slow QC (qc/kernel/LAWS.md). (slow-check FORMS) takes
 ; a program's top-level forms (QC source, or a KQ term in a list), quoted, and returns its violations,
-; each a list (FUNCTION RULE WHAT FIX); () when the program passes. Needs lib/table.qc.
+; each a list (FUNCTION RULE WHAT FIX); () when the program passes. Needs lib/table.qc and lib/list.qc.
 ;
 ; One walk of each function's body gives its summary; every rule is a row that reads summaries only, so
 ; a new rule adds a row and not a pass. A function is a (define (NAME PARAM...) BODY...) or a let binding
@@ -9,30 +9,25 @@
 ; tail that is a list when P ends (app, snoc); a search walk allocates nothing (len, nth, mem?, assq).
 
 ; ---- functions
-(define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
-(define (sym? x) (%eq? (%kind x) (quote sym)))
-(define (not x) (if x #f #t))
-(define (second x) (%car (%cdr x)))
 (define (quoted? e) (if (pair? e) (case (%car e) ((quote quasiquote) #t) (else #f)) #t))
-(define (fn-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (second f)) #f) #f))
-(define (fn-bind? b) (if (pair? b) (if (sym? (%car b)) (if (pair? (%cdr b)) (fn-form? (second b)) #f) #f) #f))
+(define (fn-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (cadr f)) #f) #f))
+(define (fn-bind? b) (if (pair? b) (if (sym? (%car b)) (if (pair? (%cdr b)) (fn-form? (cadr b)) #f) #f) #f))
 (define (fn-form? e) (if (pair? e) (if (%eq? (%car e) (quote fn)) (pair? (%cdr e)) #f) #f))
 
 ; every function of the forms es, consed onto acc: (NAME PARAMS BODY), BODY a list of expressions
 (define (fns-in es acc) (if (pair? es) (fns-in (%cdr es) (fns-of (%car es) acc)) acc))
 (define (fns-of e acc)
   (cond ((quoted? e) acc)
-        ((fn-def? e) (fns-in (%cdr (%cdr e)) (%cons (list (%car (second e)) (%cdr (second e)) (%cdr (%cdr e))) acc)))
+        ((fn-def? e) (fns-in (%cdr (%cdr e)) (%cons (list (%car (cadr e)) (%cdr (cadr e)) (%cdr (%cdr e))) acc)))
         ((%eq? (%car e) (quote let))
-         (if (sym? (second e))
-             (fns-in (%cdr e) (%cons (list (second e) (map car-of (arg-of (%cdr e) 1)) (%cdr (%cdr (%cdr e)))) acc))
-             (fns-in (%cdr e) (let-fns (second e) acc))))
+         (if (sym? (cadr e))
+             (fns-in (%cdr e) (%cons (list (cadr e) (map car-of (arg-of (%cdr e) 1)) (%cdr (%cdr (%cdr e)))) acc))
+             (fns-in (%cdr e) (let-fns (cadr e) acc))))
         (else (fns-in e acc))))
-(define (car-of b) (if (pair? b) (%car b) b))
 (define (let-fns bs acc)
   (cond ((not (pair? bs)) acc)
         ((fn-bind? (%car bs))
-         (let ((b (%car bs))) (let-fns (%cdr bs) (%cons (list (%car b) (second (second b)) (%cdr (%cdr (second b)))) acc))))
+         (let ((b (%car bs))) (let-fns (%cdr bs) (%cons (list (%car b) (cadr (cadr b)) (%cdr (%cdr (cadr b)))) acc))))
         (else (let-fns (%cdr bs) acc))))
 
 ; ---- summaries: one walk of a body. A summary is a block: name, params, the argument lists of its calls
@@ -45,7 +40,7 @@
 (define (S-WORDS) 5)
 (define (summary f)
   (let ((s (%alloc (S-WORDS))))
-    (begin (%store s (S-NAME) (%car f)) (%store s (S-PARAMS) (second f))
+    (begin (%store s (S-NAME) (%car f)) (%store s (S-PARAMS) (cadr f))
            (%store s (S-SELF) (quote ())) (%store s (S-APPS) (quote ())) (%store s (S-TESTS) (quote ()))
            (scan-all (%car (%cdr (%cdr f))) s) s)))
 (define (push! s slot x) (%store s slot (%cons x (%load s slot))))
@@ -63,7 +58,7 @@
 
 ; ---- walks: name -> (POSITIONS KIND), KIND append, search or other
 (define (arg-of args i) (cond ((not (pair? args)) 0) ((%eq i 0) (%car args)) (else (arg-of (%cdr args) (%sub i 1)))))
-(define (op-of? op p a) (if (pair? a) (if (%eq? (%car a) op) (if (pair? (%cdr a)) (%eq? (second a) p) #f) #f) #f))
+(define (op-of? op p a) (if (pair? a) (if (%eq? (%car a) op) (if (pair? (%cdr a)) (%eq? (cadr a) p) #f) #f) #f))
 (define (some? f xs) (cond ((%null? xs) #f) ((f (%car xs)) #t) (else (some? f (%cdr xs)))))
 (define (walked s)
   (let go ((ps (%load s (S-PARAMS))) (i 0) (acc (quote ())))
@@ -116,7 +111,7 @@
 ; the arguments of the application a at the positions its head walks, when the head is a walk of kind
 (define (walked-args a kind ws)
   (let ((w (tbl-get ws (%car a) #f)))
-    (if (if w (%eq? (second w) kind) #f) (map (fn (i) (arg-of (%cdr a) i)) (%car w)) (quote ()))))
+    (if (if w (%eq? (cadr w) kind) #f) (map (fn (i) (arg-of (%cdr a) i)) (%car w)) (quote ()))))
 
 ; ---- rule rows: each (s ws) -> violations of the function of summary s
 (define (violation s rule what fix) (list (%load s (S-NAME)) rule what fix))
@@ -179,10 +174,10 @@
 (define (fixed-table? x ws)
   (cond ((sym? x) (table-name? x ws))
         ((not (pair? x)) #f)
-        ((%eq? (%car x) (quote quote)) (pair? (second x)))
+        ((%eq? (%car x) (quote quote)) (pair? (cadr x)))
         ((%null? (%cdr x)) (table-name? (%car x) ws))
         (else #f)))
-(define (table-name? x ws) (let ((w (tbl-get ws x #f))) (if w (%eq? (second w) (quote table)) #f)))
+(define (table-name? x ws) (let ((w (tbl-get ws x #f))) (if w (%eq? (cadr w) (quote table)) #f)))
 ; top-level defines of a quoted list, (define N (quote (...))) or (define (N) (quote (...))): name -> table
 (define (tables-in forms ws)
   (cond ((not (pair? forms)) ws)
@@ -190,8 +185,8 @@
         (else (tables-in (%cdr forms) ws))))
 (define (table-def f)
   (if (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (%cdr (%cdr f))) #f) #f)
-      (let ((h (second f)) (v (%car (%cdr (%cdr f)))))
-        (if (if (pair? v) (if (%eq? (%car v) (quote quote)) (pair? (second v)) #f) #f)
+      (let ((h (cadr f)) (v (%car (%cdr (%cdr f)))))
+        (if (if (pair? v) (if (%eq? (%car v) (quote quote)) (pair? (cadr v)) #f) #f)
             (cond ((sym? h) h) ((if (pair? h) (%null? (%cdr h)) #f) (%car h)) (else #f))
             #f))
       #f))
@@ -199,9 +194,7 @@
 (define (RULES) (list append-in-loop search-in-loop fixed-table-search))
 
 ; ---- the check
-(define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
-(define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
-(define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (rev ((%car rules) s ws) acc))))
+(define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (rev-onto ((%car rules) s ws) acc))))
 (define (slow-check forms)
   (let ((ss (map summary (fns-in forms (quote ())))))
     (let ((ws (tables-in forms (walks ss))) (rules (RULES)))
@@ -212,21 +205,21 @@
 ; functions see its values as nil until the group is done, so a value may not call a function of the group
 ; that reads (itself or through other functions of the group) a value of the group. A name is bound once.
 ; A binding is (NAME #t PARAMS BODY) for a function and (NAME #f EXPR) for a value.
-(define (bind-of n e) (if (fn-form? e) (list n #t (second e) (%cdr (%cdr e))) (list n #f e)))
+(define (bind-of n e) (if (fn-form? e) (list n #t (cadr e) (%cdr (%cdr e))) (list n #f e)))
 (define (top-binds forms)
   (cond ((not (pair? forms)) (quote ()))
-        ((fn-def? (%car forms)) (let ((f (%car forms))) (%cons (list (%car (second f)) #t (%cdr (second f)) (%cdr (%cdr f))) (top-binds (%cdr forms)))))
-        ((value-def? (%car forms)) (%cons (bind-of (second (%car forms)) (arg-of (%car forms) 2)) (top-binds (%cdr forms))))
+        ((fn-def? (%car forms)) (let ((f (%car forms))) (%cons (list (%car (cadr f)) #t (%cdr (cadr f)) (%cdr (%cdr f))) (top-binds (%cdr forms)))))
+        ((value-def? (%car forms)) (%cons (bind-of (cadr (%car forms)) (arg-of (%car forms) 2)) (top-binds (%cdr forms))))
         (else (top-binds (%cdr forms)))))
-(define (value-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (if (sym? (second f)) (pair? (%cdr (%cdr f))) #f) #f) #f))
+(define (value-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (if (sym? (cadr f)) (pair? (%cdr (%cdr f))) #f) #f) #f))
 (define (let-binds bs) (if (pair? bs) (if (pair? (%car bs)) (%cons (bind-of (%car (%car bs)) (arg-of (%car bs) 1)) (let-binds (%cdr bs))) (let-binds (%cdr bs))) (quote ())))
 ; every let group below the forms es
 (define (groups-in es acc) (if (pair? es) (groups-in (%cdr es) (groups-of (%car es) acc)) acc))
 (define (groups-of e acc)
   (cond ((quoted? e) acc)
-        ((if (%eq? (%car e) (quote let)) (pair? (second e)) #f) (groups-in (%cdr (%cdr e)) (groups-in (map car-of-cdr (second e)) (group-check (let-binds (second e)) acc))))
+        ((if (%eq? (%car e) (quote let)) (pair? (cadr e)) #f) (groups-in (%cdr (%cdr e)) (groups-in (map car-of-cdr (cadr e)) (group-check (let-binds (cadr e)) acc))))
         (else (groups-in e acc))))
-(define (car-of-cdr b) (if (pair? b) (if (pair? (%cdr b)) (second b) b) b))
+(define (car-of-cdr b) (if (pair? b) (if (pair? (%cdr b)) (cadr b) b) b))
 (define (group-check bs acc)
   (let ((names (tbl-new 0)) (vals (tbl-new 0)))
     (let ((found (dups bs names vals acc)))
@@ -237,17 +230,17 @@
         ((tbl-has? names (%car (%car bs)))
          (dups (%cdr bs) names vals (%cons (list (%car (%car bs)) (quote bound-twice) (list (%car (%car bs)) (quote "is bound twice in one group, so which one a call means depends on the tier"))
                                                 (quote "rename one of them")) acc)))
-        (else (begin (tbl-put! names (%car (%car bs)) (%car bs)) (if (second (%car bs)) vals (tbl-put! vals (%car (%car bs)) #t)) (dups (%cdr bs) names vals acc)))))
+        (else (begin (tbl-put! names (%car (%car bs)) (%car bs)) (if (cadr (%car bs)) vals (tbl-put! vals (%car (%car bs)) #t)) (dups (%cdr bs) names vals acc)))))
 ; the functions of the group that read a value of the group when called (not in the fns they make), themselves
 ; or through a call: NAME -> #t or #f
 (define (tainted bs names vals)
   (let ((t (tbl-new 0)))
-    (begin (map (fn (b) (if (second b) (taint! (%car b) names vals t) #f)) bs) t)))
+    (begin (map (fn (b) (if (cadr b) (taint! (%car b) names vals t) #f)) bs) t)))
 (define (taint! n names vals t)
   (if (tbl-has? t n) (tbl-get t n #f)
       (let ((b (tbl-get names n #f)))
         (begin (tbl-put! t n #f)
-               (let ((r (if (if b (second b) #f) (reads-any? (outer-syms-in (%cdr (%cdr b)) (quote ())) (binders-of b) names vals t) #f)))
+               (let ((r (if (if b (cadr b) #f) (reads-any? (outer-syms-in (%cdr (%cdr b)) (quote ())) (binders-of b) names vals t) #f)))
                  (begin (tbl-put! t n r) r))))))
 (define (reads-any? xs bound names vals t)
   (cond ((%null? xs) #f)
@@ -264,15 +257,15 @@
 (define (binders-of b) (tbl-set-of (binds-in (%cdr (%cdr b)) (syms-of (arg-of b 2) (quote ())))))
 (define (binds-in e acc)
   (cond ((quoted? e) acc)
-        ((%eq? (%car e) (quote fn)) (binds-in (%cdr e) (syms-of (second e) acc)))
-        ((%eq? (%car e) (quote let)) (binds-in (%cdr e) (if (sym? (second e)) (%cons (second e) (let-names (arg-of e 2) acc)) (let-names (second e) acc))))
+        ((%eq? (%car e) (quote fn)) (binds-in (%cdr e) (syms-of (cadr e) acc)))
+        ((%eq? (%car e) (quote let)) (binds-in (%cdr e) (if (sym? (cadr e)) (%cons (cadr e) (let-names (arg-of e 2) acc)) (let-names (cadr e) acc))))
         (else (let go ((e e) (acc acc)) (if (pair? e) (go (%cdr e) (binds-in (%car e) acc)) acc)))))
 (define (let-names bs acc) (if (pair? bs) (let-names (%cdr bs) (%cons (car-of (%car bs)) acc)) acc))
 ; a value whose expression, outside any fn it makes, reads a value of the group not bound yet (itself or a
 ; later one), or calls a function that reads a value of the group. pending: value names not bound yet
 (define (early-reads bs t pending acc)
   (cond ((%null? bs) acc)
-        ((second (%car bs)) (early-reads (%cdr bs) t pending acc))
+        ((cadr (%car bs)) (early-reads (%cdr bs) t pending acc))
         (else (let ((n (%car (%car bs))) (e (arg-of (%car bs) 2)))
                 (let ((found (early-calls n e t (unbound-reads n (outer-syms e (quote ())) pending acc))))
                   (begin (tbl-put! pending n #f) (early-reads (%cdr bs) t pending found)))))))
@@ -310,14 +303,14 @@
 (define (same-in file forms seen found)
   (cond ((not (pair? forms)) found)
         ((helper-def? (%car forms))
-         (let* ((f (%car forms)) (name (%car (second f))) (key (fn-shape name (%cdr (second f)) (%cdr (%cdr f)))) (first (tbl-get-by seen key #f tbl-term-hash tbl-equal?)))
+         (let* ((f (%car forms)) (name (%car (cadr f))) (key (fn-shape name (%cdr (cadr f)) (%cdr (%cdr f)))) (first (tbl-get-by seen key #f tbl-term-hash tbl-equal?)))
            (if first
-               (same-in file (%cdr forms) seen (%cons (list name (quote same-body) (list name (quote "in") file (quote "is the same function as") (second first) (quote "in") (%car first))
+               (same-in file (%cdr forms) seen (%cons (list name (quote same-body) (list name (quote "in") file (quote "is the same function as") (cadr first) (quote "in") (%car first))
                                                            (quote "keep one copy in qc/kernel/lib and call it")) found))
                (begin (tbl-put-by! seen key (list file name) tbl-term-hash tbl-equal?) (same-in file (%cdr forms) seen found)))))
         (else (same-in file (%cdr forms) seen found))))
 (define (helper-def? f)
-  (if (fn-def? f) (if (pair? (%cdr (second f))) #t (pair? (arg-of f 2))) #f))
+  (if (fn-def? f) (if (pair? (%cdr (cadr f))) #t (pair? (arg-of f 2))) #f))
 ; a function with its binders renamed by position: (PARAMS BODY), each binder a (%V . i)
 (define (fn-shape name params body)
   (let ((m (tbl-new 0)) (k (%alloc 1)))

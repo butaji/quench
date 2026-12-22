@@ -144,10 +144,11 @@ fn layout_defines() -> Result<String, String> {
 
 const SURFACE: &str = include_str!("../../qc/kernel/surface.qc");
 const CLIF: &str = include_str!("../../qc/kernel/clif.qc");
+const LIST: &str = include_str!("../../qc/kernel/lib/list.qc");
 
 /// The lowering, expanded: clif.qc's term (a KQ fn of a program's datum and the state's address).
 fn lowering() -> Result<String, String> {
-    let expansion = format!("(let ((expand {SURFACE}\n)) (expand (quote ({}\n{CLIF}\n))))", layout_defines()?);
+    let expansion = format!("(let ((expand {SURFACE}\n)) (expand (quote ({}\n{LIST}\n{CLIF}\n))))", layout_defines()?);
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 
