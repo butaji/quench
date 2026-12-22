@@ -60,7 +60,7 @@
         (else (throw-type (quote not-a-year-month)))))
 (define (ym-from-string s)
   (let ((r (iso-parse s)))
-    (if (iso-cal-ok? (%load r ISO-CAL)) (ym-checked (%load r ISO-Y) (%load r ISO-M) 1 (quote iso8601)) (iso-bad))))
+    (if (if (= (%load r ISO-Z) 0) (iso-cal-ok? (%load r ISO-CAL)) #f) (ym-checked (%load r ISO-Y) (%load r ISO-M) 1 (quote iso8601)) (iso-bad))))
 (define (ym-code-sym mc) (%symcat (to-string mc) ""))
 (define (ym-code-index c cy mc) (ym-code-scan c cy (ym-code-sym mc) 1))
 (define (ym-code-scan c cy s m)
