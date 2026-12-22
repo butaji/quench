@@ -107,15 +107,32 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
-fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function)], known: usize) -> Result<Vec<(FuncId, Body)>, String> {
+fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function)], names: &[String], ops: &[String]) -> Result<Vec<(FuncId, Body)>, String> {
     let mut ctx = Context::new();
     let mut out = Vec::with_capacity(part.len());
     for (id, func) in part {
         ctx.func = func.clone();
-        out.push((*id, compile(isa, &mut ctx, known)?));
+        out.push((*id, stored(isa, &mut ctx, names, ops)?));
         ctx.clear();
     }
     Ok(out)
+}
+
+const KINDS: [Reloc; 6] = [Reloc::Abs8, Reloc::Abs4, Reloc::X86PCRel4, Reloc::X86CallPCRel4, Reloc::X86CallPLTRel4, Reloc::Arm64Call];
+
+fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names: &[String], ops: &[String]) -> Result<Body, String> {
+    let mut shape = ctx.func.clone();
+    let callees: Vec<&str> = ctx.func.params.user_named_funcs().iter().map(|(r, n)| { shape.params.reset_user_func_name(r, UserExternalName::new(0, 0)); names.get(n.index as usize).map_or("", |s| s.as_str()) }).collect();
+    let used: std::collections::BTreeSet<&str> = ctx.func.srclocs.values().filter_map(|l| ops.get(l.expand(Default::default()).bits() as usize)).map(|s| s.as_str()).collect();
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let key = (shape.display().to_string(), callees, used, std::fs::metadata(&exe).and_then(|m| m.modified()).ok());
+    let file = exe.with_file_name("qx-fn").join(format!("{:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), key)));
+    if let Some(body) = std::fs::read(&file).ok().and_then(|b| Body::read(&b, &ctx.func)) {
+        return Ok(body);
+    }
+    let body = compile(isa, ctx, names.len())?;
+    let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
+    Ok(body)
 }
 
 fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known: usize) -> Result<Body, String> {
@@ -132,15 +149,32 @@ fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known
         if name.namespace != 0 || name.index as usize >= known {
             return Err(format!("{}: a reference to an unknown function", ctx.func.name));
         }
-        relocs.push((r.offset, r.kind, name.index, r.addend));
+        relocs.push((r.offset, r.kind, name.index, r.addend, reff.as_u32()));
     }
     Ok(Body { code, relocs, runs })
 }
 
 struct Body {
     code: Vec<u8>,
-    relocs: Vec<(u32, Reloc, FuncId, i64)>,
+    relocs: Vec<(u32, Reloc, FuncId, i64, u32)>,
     runs: Vec<(u32, u32)>,
+}
+
+impl Body {
+    fn words(&self) -> Vec<u8> {
+        let kind = |k: Reloc| KINDS.iter().position(|&x| x == k).unwrap_or(usize::MAX) as u64;
+        let ws = [self.code.len() as u64, self.relocs.len() as u64, self.runs.len() as u64].into_iter().chain(self.relocs.iter().flat_map(|r| [r.0 as u64, kind(r.1), r.4 as u64, r.3 as u64])).chain(self.runs.iter().flat_map(|r| [r.0 as u64, r.1 as u64]));
+        ws.flat_map(u64::to_le_bytes).chain(self.code.iter().copied()).collect()
+    }
+
+    fn read(b: &[u8], func: &Function) -> Option<Body> {
+        let w = |i: usize| Some(u64::from_le_bytes(b.get(8 * i..8 * i + 8)?.try_into().ok()?));
+        let (n, nr, nu) = (w(0)? as usize, w(1)? as usize, w(2)? as usize);
+        let relocs = (0..nr).map(|i| Some((w(3 + 4 * i)? as u32, *KINDS.get(w(4 + 4 * i)? as usize)?, func.params.user_named_funcs().get(ir::UserExternalNameRef::from_u32(w(5 + 4 * i)? as u32))?.index, w(6 + 4 * i)? as i64, w(5 + 4 * i)? as u32))).collect::<Option<_>>()?;
+        let runs = (0..nu).map(|i| Some((w(3 + 4 * nr + 2 * i)? as u32, w(4 + 4 * nr + 2 * i)? as u32))).collect::<Option<_>>()?;
+        let at = 8 * (3 + 4 * nr + 2 * nu);
+        Some(Body { code: b.get(at..at + n)?.to_vec(), relocs, runs })
+    }
 }
 
 struct Decl {
@@ -228,9 +262,10 @@ impl Unit {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get());
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
-        let known = self.decls.len();
+        let names: Vec<String> = self.decls.iter().map(|d| d.name.clone()).collect();
+        let (names, ops) = (&names, &self.ops);
         let bodies: Vec<Result<Vec<(FuncId, Body)>, String>> = std::thread::scope(|s| {
-            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, known))).collect();
+            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
             parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect()
         });
         for part in bodies {
@@ -272,7 +307,7 @@ impl Unit {
     fn shim_sites(&self, base: usize, offs: &[usize]) -> Result<Sites, String> {
         let mut sites = Sites::new();
         for (i, b) in self.bodies.iter().enumerate() {
-            for &(offset, kind, target, _) in b.iter().flat_map(|b| &b.relocs) {
+            for &(offset, kind, target, _, _) in b.iter().flat_map(|b| &b.relocs) {
                 let d = &self.decls[target as usize];
                 if d.shim.is_some() {
                     if kind != Reloc::Abs8 {
@@ -290,7 +325,7 @@ impl Unit {
             let Some(b) = b else { continue };
             let at = base + offs[i];
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
-            for &(offset, kind, target, addend) in &b.relocs {
+            for &(offset, kind, target, addend, _) in &b.relocs {
                 let site = at + offset as usize;
                 let what = (addrs[target as usize] as i64 + addend) as isize;
                 apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
