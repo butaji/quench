@@ -367,7 +367,7 @@
     (fn (o env) (let* ((kv (k env)) (x (v env kv))) (begin (def-data o kv x 7) (rest o env))))))
 (define (cx-named-dyn e sc) (let ((c (cx-named e (quote %dyn) sc))) (fn (env kv) (let ((f (c env))) (begin (set-fn-name f kv (quote ())) f)))))
 (define (set-fn-name f k prefix)
-  (let ((n (if (jsym? k) (let ((d (%load k 1))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))) (key-text k))))
+  (let ((n (name-text k)))
     (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (if (%null? prefix) n (%symcat (%symcat prefix (space-text)) n)) 4) 0)))
 (define (has-own-name-slot? f) (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
 (define (copy-data-props o v skip)
