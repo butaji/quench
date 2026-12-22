@@ -190,7 +190,7 @@
 (define (install-bigint g)
   (let ((f (native (quote BigInt) 1 (fn (this args nt) (bigint-call args nt)))))
     (begin (def-data f (quote prototype) BIGINTP 0) (def-data BIGINTP (quote constructor) f 5)
-           (def-rows BIGINTP (bigint-proto-rows)) (def-data g (quote BigInt) f 5) f)))
+           (def-rows BIGINTP (bigint-proto-rows)) (install-bigint-statics f) (def-data g (quote BigInt) f 5) f)))
 (define (bigint-call args nt)
   (if (%null? nt)
       (let ((p (to-primitive (arg args 0) (quote number))))

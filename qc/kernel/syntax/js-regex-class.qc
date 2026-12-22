@@ -60,7 +60,8 @@
       (if (if (%eq cp 8204) 1 (%eq cp 8205)) 1 (rx-in-ranges? cp (quote idc) RX-IDC))))
 
 (define (rx-class-node neg els) (rx-items-node neg (rx-class-items els)))
-(define (rx-items-node neg items) (list (if RX-U (quote ucls) (quote set)) neg items))
+(define (rx-items-node neg items)
+  (if RX-U (list (quote ucls) neg items (if RX-I 1 0)) (list (quote set) neg items)))
 (define (rx-class-items els) (if (%null? els) (quote ()) (rx-cat-list (rx-el-items (%car els)) (rx-class-items (%cdr els)))))
 (define (rx-el-items el)
   (let ((h (%car el)))
