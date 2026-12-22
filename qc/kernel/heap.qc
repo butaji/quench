@@ -47,7 +47,7 @@
          (ms (%add ms0 8))
          (fs (gc-fin-save ms0))
          (wz (%poke (gc-weak-cnt) 0))
-         (t1 (gc-words (gc-st S-REGS-LO) (%sub (gc-st S-REGS-TOP) 8) ms lo fr lines e))
+         (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t2 (gc-words (gc-st S-FRAMES-LO) (%sub (gc-st S-FRAMES-TOP) 8) t1 lo fr lines e))
          (t3 (gc-words (%add (%state) (%shl S-REFILL 3)) (%add (%state) (%shl S-OVERFLOW 3)) t2 lo fr lines e))
          (t4 (gc-words (gc-st S-GLOBALS-LO) (%sub (gc-st S-GLOBALS-HI) 8) t3 lo fr lines e))
@@ -62,6 +62,10 @@
          (ss (gc-set S-SPENT 0))
          (sc (gc-set S-SCAN lo)))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
+(gc-regs
+ (fn (rl rt top lo fr lines e)
+   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%peek (%sub rl 16))))
+     (if (%eq pl 0) t (gc-regs pl (%peek (%sub rl 8)) t lo fr lines e)))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((z (%poke l 0.0))) (gc-zero (%add l 8) end)) 0)))
 (gc-words
  (fn (p last top lo fr lines e)

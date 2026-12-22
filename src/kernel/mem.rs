@@ -41,14 +41,6 @@ pub const PAIR_CAR: usize = layout("PAIR-CAR") as usize;
 pub const PAIR_CDR: usize = layout("PAIR-CDR") as usize;
 pub const CLO_CODE: usize = layout("CLO-CODE") as usize;
 pub const CLO_CAPS: usize = layout("CLO-CAPS") as usize;
-pub const KONT_NREGS: usize = layout("KONT-NREGS") as usize;
-pub const KONT_NFRAMES: usize = layout("KONT-NFRAMES") as usize;
-pub const KONT_LIVE: usize = layout("KONT-LIVE") as usize;
-pub const KONT_REGS: usize = layout("KONT-REGS") as usize;
-pub const FRAME_WORDS: usize = layout("FRAME-WORDS") as usize;
-pub const FRAME_BASE_SHIFT: u32 = layout("FRAME-BASE-SHIFT") as u32;
-pub const FRAME_RET_SHIFT: u32 = layout("FRAME-RET-SHIFT") as u32;
-pub const FRAME_RET_MASK: u64 = layout("FRAME-RET-MASK");
 pub const WORD: u64 = layout("WORD-BYTES");
 const LINE_SHIFT: u32 = layout("LINE-SHIFT") as u32;
 const BLOCK_BYTES: u64 = layout("BLOCK-BYTES");
@@ -56,9 +48,6 @@ const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
-pub const STACK_SLACK: usize = layout("STACK-SLACK") as usize;
-pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - STACK_SLACK;
-pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - STACK_SLACK;
 const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
@@ -68,7 +57,7 @@ const S_HEAP_LO: usize = layout("S-HEAP-LO") as usize;
 const S_FRONTIER: usize = layout("S-FRONTIER") as usize;
 const S_HEAP_HI: usize = layout("S-HEAP-HI") as usize;
 const S_LINES: usize = layout("S-LINES") as usize;
-const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
+pub const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
 pub const S_REGS_TOP: usize = layout("S-REGS-TOP") as usize;
 const S_FRAMES_LO: usize = layout("S-FRAMES-LO") as usize;
 pub const S_FRAMES_TOP: usize = layout("S-FRAMES-TOP") as usize;
@@ -152,10 +141,11 @@ impl Mem {
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + HEAP_RESERVE),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64), (S_REGS_TOP, regs as u64), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 16), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
             (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
             m.set_st(s, W::uint(v));
         }
+        unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));

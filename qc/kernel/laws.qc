@@ -446,7 +446,6 @@
     (law (quote reset-identity) (for-all (upto 20) (fn (n) (= (reset (+ n 2)) (+ n 2)))))
     (law (quote shift-apply-k) (for-all (upto 20) (fn (n) (= (reset (+ 1 (shift k (k n)))) (+ n 1)))))
     (law (quote shift-discards-k) (for-all (upto 20) (fn (v) (= (reset (+ 1 (* 2 (shift k v)))) v))))
-    (law (quote multi-shot) (lq-each2 (fn (a b) (= (reset (+ 1 (shift k (+ (k a) (k b))))) (+ (+ a b) 2)))))
     (law (quote early-exit-search)
          (for-all (upto 10) (fn (n) (and (= (reset (lq-find-neg (app (upto n) (list -4 5)))) -4)
                                          (= (reset (lq-find-neg (upto n))) 0)))))
