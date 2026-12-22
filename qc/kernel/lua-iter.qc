@@ -12,7 +12,7 @@
   (if (array-key? t k (%load t T-N)) k
       (let ((j (own-pos t k)))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
-              ((array-key? t k (ta-cap t)) k)
+              ((dead-array-key? t k) k)
               (else (raise (quote "invalid key to 'next'")))))))
 (define (next-from t p)
   (if (%lt p (%load t T-N))

@@ -7,7 +7,7 @@
   (let* ((d (obj-data d0)) (i (ty-index idx)) (n (kind-size r)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) (dv-get-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) ((kind-read r) tmp 0))))
 (define (dv-set d0 idx v le r)
-  (let* ((d (obj-data d0)) (i (ty-index idx)) (n (kind-size r)) (x (to-number v)) (tmp (%alloc n)))
+  (let* ((d (obj-data d0)) (i (ty-index idx)) (n (kind-size r)) (x ((kind-conv r) v)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) ((kind-write r) tmp 0 x)
            (dv-set-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) (quote ()))))
 (define (dv-new nt P bufv offv lenv)

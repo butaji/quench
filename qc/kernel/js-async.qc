@@ -89,8 +89,9 @@
             (let ((s (js-get c SYM-SPECIES)))
               (if (nullish? s) dflt (if (constructor? s) s (throw-type (quote species-not-constructor)))))
             (throw-type (quote constructor-not-object))))))
+(define (pm-own? x c) (if (cls? x (quote promise)) (same-value (js-get x (quote constructor)) c) #f))
 (define (pm-promise-resolve c x)
-  (if (if (cls? x (quote promise)) (same-value (js-get x (quote constructor)) c) #f) x
+  (if (pm-own? x c) x
       (let ((cap (pm-new-cap c))) (begin (pm-cap-resolve cap x) (%load cap 0)))))
 
 (define (pm-construct args nt)
@@ -338,6 +339,11 @@
           (let ((v (js-get r (quote value)))) (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM v) k))))))
       (throw-type (quote iterator-result-not-object))))
 
+(define (pm-try C args)
+  (let* ((cap (pm-new-cap C)) (r (guarded (fn () (js-call (first args) (quote ()) (if (%null? args) args (%cdr args)))))))
+    (cond ((%eq? (%car r) THROWN) (begin (pm-cap-reject cap (%cdr r)) (%load cap 0)))
+          ((pm-own? (%cdr r) C) (%cdr r))
+          (else (begin (pm-cap-resolve cap (%cdr r)) (%load cap 0))))))
 (define (install-promise g)
   (let ((P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt)))))
     (begin
@@ -350,6 +356,7 @@
       (def-method PROMP (quote finally) (native (quote finally) 1 (fn (this args nt) (pm-finally this (first args)))))
       (def-method P (quote resolve) (native (quote resolve) 1 (fn (this args nt) (pm-static-resolve this (first args)))))
       (def-method P (quote reject) (native (quote reject) 1 (fn (this args nt) (pm-static-reject this (first args)))))
+      (def-method P (quote try) (native (quote try) 1 (fn (this args nt) (pm-try this args))))
       (def-method P (quote withResolvers) (native (quote withResolvers) 0 (fn (this args nt) (pm-with-resolvers this))))
       (def-method P (quote all) (native (quote all) 1 (fn (this args nt) (pm-combine this (first args) (quote all)))))
       (def-method P (quote allSettled) (native (quote allSettled) 1 (fn (this args nt) (pm-combine this (first args) (quote settled)))))

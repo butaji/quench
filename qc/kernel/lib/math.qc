@@ -94,15 +94,31 @@
 (define (pow-axis-val x yneg yi) (let* ((z (let ((a (fabs x))) (if yneg (%fdiv 1.0 a) a)))) (cond ((%le 0 (%fbits x)) z) ((if (%eq
   (ahi x) 0x3ff00000) (%eq yi 0) #f) (m-nan)) ((%eq yi 1) (fneg z)) (else z))))
 (define (pow-huge x y ix iy sg)
-(let ((yneg (neg-bit? y))) (cond ((if (%lt 0x43f00000 iy) (%le ix 0x3fefffff) #f) (if yneg FINF 0.0)) ((if (%lt 0x43f00000 iy)
-  (%le 0x3ff00000 ix) #f) (if yneg 0.0 FINF)) ((%lt ix 0x3fefffff) (%fmul sg (if yneg FINF 0.0))) ((%lt 0x3ff00000 ix) (%fmul sg
-  (if yneg 0.0 FINF))) (else #f))))
-(define (pow-special x y) (let* ((hy (hiw y)) (iy (ahi y)) (ix (ahi x)) (yi (pow-yisint x y)) (yneg (neg-bit? y)) (ly0 (%eq (lo32
-  y) 0)) (lx0 (%eq (lo32 x) 0))) (cond ((%feq y 0.0) 1.0) ((%feq x 1.0) 1.0) ((or (fnan? x) (fnan? y)) (%fadd x y)) ((and ly0 (%eq
-  iy 0x7ff00000)) (pow-inf-y x y ix)) ((and ly0 (%eq iy 0x3ff00000)) (if yneg (%fdiv 1.0 x) x)) ((and ly0 (%eq hy 0x40000000))
-  (%fmul x x)) ((and ly0 (%eq hy 0x3fe00000) (%le 0 (%fbits x))) (%fsqrt x)) ((and lx0 (or (%eq ix 0x7ff00000) (%eq ix 0) (%eq ix
-  0x3ff00000))) (pow-axis-val x yneg yi)) ((and (neg-bit? x) (%eq yi 0)) (m-nan)) ((%lt 0x41e00000 iy) (pow-huge x y ix iy
-  (pow-sign x yi))) (else #f))))
+  (let ((yneg (neg-bit? y))) (if (%lt 0x43f00000 iy) (pow-huge-big ix yneg) (pow-huge-small ix yneg sg))))
+(define (pow-huge-big ix yneg) (cond ((%le ix 0x3fefffff) (if yneg FINF 0.0)) ((%le 0x3ff00000 ix) (if yneg 0.0 FINF)) (else #f)))
+(define (pow-huge-small ix yneg sg) (cond ((%lt ix 0x3fefffff) (%fmul sg (if yneg FINF 0.0))) ((%lt 0x3ff00000 ix) (%fmul sg (if yneg 0.0 FINF))) (else #f)))
+(define (pow-special x y) (cond ((%feq y 0.0) 1.0) ((%feq x 1.0) 1.0) ((or (fnan? x) (fnan? y)) (%fadd x y)) (else (pow-special-rest x y))))
+(define (pow-special-rest x y)
+  (let ((yi (pow-yisint x y)))
+    (cond ((pow-yexact? x y) (pow-yexact x y))
+          ((pow-xexact? x) (pow-axis-val x (neg-bit? y) yi))
+          ((and (neg-bit? x) (%eq yi 0)) (m-nan))
+          ((%lt 0x41e00000 (ahi y)) (pow-huge x y (ahi x) (ahi y) (pow-sign x yi)))
+          (else #f))))
+(define (pow-yexact? x y)
+  (let ((hy (hiw y)) (iy (ahi y)))
+    (and (%eq (lo32 y) 0)
+         (or (%eq iy 0x7ff00000) (%eq iy 0x3ff00000) (%eq hy 0x40000000)
+             (and (%eq hy 0x3fe00000) (%le 0 (%fbits x)))))))
+(define (pow-yexact x y)
+  (let ((hy (hiw y)) (iy (ahi y)))
+    (cond ((%eq iy 0x7ff00000) (pow-inf-y x y (ahi x)))
+          ((%eq iy 0x3ff00000) (if (neg-bit? y) (%fdiv 1.0 x) x))
+          ((%eq hy 0x40000000) (%fmul x x))
+          (else (%fsqrt x)))))
+(define (pow-xexact? x)
+  (let ((ix (ahi x)))
+    (and (%eq (lo32 x) 0) (or (%eq ix 0x7ff00000) (%eq ix 0) (%eq ix 0x3ff00000)))))
 (define (pow-near1 ax)
 (let* ((t (%fsub ax 1.0)) (w (%fmul (%fmul t t) (%fsub 0.5 (%fmul t (%fsub 0.3333333333333333333333 (%fmul t 0.25)))))) (u (%fmul
   POW-IVLN2H t)) (v (%fsub (%fmul t POW-IVLN2L) (%fmul w POW-IVLN2))) (t1 (zero-lo (%fadd u v)))) (list t1 (%fsub v (%fsub t1
@@ -299,12 +315,21 @@
   4.0)) (else (%fdiv (%fmul -3.0 PI-HI) 4.0))))
 (define (atan2-combine m z) (cond ((%eq m 0) z) ((%eq m 1) (fneg z)) ((%eq m 2) (%fsub PI-HI (%fsub z PI-LO))) (else (%fsub (%fsub
   z PI-LO) PI-HI))))
-(define (m-atan2 y x) (let* ((ix (hiw x)) (iy (hiw y)) (m (%or (%and (%shr iy 31) 1) (%and (%shr ix 30) 2))) (ax (ahi x)) (ay (ahi
-  y))) (cond ((or (fnan? x) (fnan? y)) (%fadd x y)) ((%eq (%or (%sub ix 0x3ff00000) (lo32 x)) 0) (m-atan y)) ((%eq (%or ay (lo32
-  y)) 0) (cond ((%le m 1) y) ((%eq m 2) PI-HI) (else (fneg PI-HI)))) ((%eq (%or ax (lo32 x)) 0) (atan2-half m)) ((%eq ax
-  0x7ff00000) (if (%eq ay 0x7ff00000) (atan2-inf m) (cond ((%eq m 0) 0.0) ((%eq m 1) -0.0) ((%eq m 2) PI-HI) (else (fneg
-  PI-HI))))) ((%lt (%add ax 0x4000000) ay) (atan2-half m)) ((%eq ay 0x7ff00000) (atan2-half m)) (else (let ((z (if (if (%eq (%and
-  m 2) 0) #f (%lt (%add ay 0x4000000) ax)) 0.0 (m-atan (fabs (%fdiv y x)))))) (atan2-combine m z))))))
+(define (m-atan2 y x)
+  (let* ((ix (hiw x)) (iy (hiw y)) (m (%or (%and (%shr iy 31) 1) (%and (%shr ix 30) 2))) (ax (ahi x)) (ay (ahi y)))
+    (cond ((or (fnan? x) (fnan? y)) (%fadd x y))
+          ((%eq (%or (%sub ix 0x3ff00000) (lo32 x)) 0) (m-atan y))
+          ((%eq (%or ay (lo32 y)) 0) (atan2-yzero m y))
+          ((%eq (%or ax (lo32 x)) 0) (atan2-half m))
+          ((%eq ax 0x7ff00000) (atan2-xinf m ay))
+          ((%lt (%add ax 0x4000000) ay) (atan2-half m))
+          ((%eq ay 0x7ff00000) (atan2-half m))
+          (else (atan2-general m x y)))))
+(define (atan2-yzero m y) (cond ((%le m 1) y) ((%eq m 2) PI-HI) (else (fneg PI-HI))))
+(define (atan2-xinf m ay) (if (%eq ay 0x7ff00000) (atan2-inf m) (cond ((%eq m 0) 0.0) ((%eq m 1) -0.0) ((%eq m 2) PI-HI) (else (fneg PI-HI)))))
+(define (atan2-general m x y)
+  (let ((ax (ahi x)) (ay (ahi y)))
+    (let ((z (if (if (%eq (%and m 2) 0) #f (%lt (%add ay 0x4000000) ax)) 0.0 (m-atan (fabs (%fdiv y x)))))) (atan2-combine m z))))
 
 (define LN2-FULL 0.693147180559945309417232121458176568)
 (define KLN2 (%bitsf 0x40962066151add8b))
