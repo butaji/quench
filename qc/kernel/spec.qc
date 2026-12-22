@@ -20,7 +20,6 @@
 (define (dedupe xs) (dedupe-into xs (quote ())))
 (define (dedupe-into xs acc) (if (%null? xs) acc (dedupe-into (%cdr xs) (add1 (%car xs) acc))))
 (define (assoc-name x env) (if (%null? env) 0 (if (%eq? (%car (%car env)) x) (%car env) (assoc-name x (%cdr env)))))
-(define (pos x xs i) (if (%null? xs) (%neg 1) (if (%eq? (%car xs) x) i (pos x (%cdr xs) (%add i 1)))))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
       (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
@@ -144,11 +143,16 @@
           (else (lift-fn v (entry (nth v 1) lt) lt)))))
 (define (lift-all vs lt) (map (fn (v) (lift v lt)) vs))
 
-; memo keys: the static skeleton of values, residual code becoming holes (each distinct one once)
-(define holes (quote ()))
-(define seen (quote ()))
+; memo keys: the static skeleton of values, residual code becoming holes (a name once, by the
+; table hnames); holes is newest first, nholes its length
+(define holes (quote ())) (define nholes 0) (define hnames 0)
+(define KEY-SLOTS 16)
 (define (hole c)
-  (let ((i (pos c holes 0))) (if (%lt i 0) (begin (set! holes (app holes (list c))) (list (quote H) (%sub (len holes) 1))) (list (quote H) i))))
+  (let ((hit (if (%eq? (%kind c) (quote sym)) (hm-get hnames c) 0)))
+    (if hit (list (quote H) (%cdr hit))
+        (let ((i nholes))
+          (begin (if (%eq? (%kind c) (quote sym)) (hm-put hnames c i) 0)
+                 (set! holes (%cons c holes)) (set! nholes (%add i 1)) (list (quote H) i))))))
 ;; a closure's skeleton keys its captured cells: a cell met again (a letrec cycle, or a cell two
 ;; closures share) is (X i), i its visit order, so identity lives on cells (blocks), never on values
 (define (skel v lt)
@@ -157,13 +161,17 @@
           ((%eq? t (quote S)) v)
           ((%eq? t (quote P)) (list (quote P) (skel (nth v 1) lt) (skel (nth v 2) lt)))
           (else (list (quote F) (nth v 1) (map (fn (b) (skel-cell (%cdr b) lt)) (nth v 2)))))))
+;; a cell met holds (seen% i) until the key is made (seen logs (cell . value) to put back)
+(define seen (quote ())) (define nseen 0)
 (define (skel-cell c lt)
-  (let ((i (pos c seen 0)))
-    (if (%lt i 0) (begin (set! seen (%cons c seen)) (list (quote C) (skel (%load c 0) lt)))
-        (list (quote X) (%sub (len seen) (%add i 1))))))
+  (let ((v (%load c 0)))
+    (if (%eq? (%car v) (quote seen%)) (list (quote X) (nth v 1))
+        (begin (set! seen (%cons (%cons c v) seen)) (%store c 0 (list (quote seen%) nseen)) (set! nseen (%add nseen 1))
+               (list (quote C) (skel v lt))))))
+(define (unmark cs) (if (%null? cs) 0 (begin (%store (%car (%car cs)) 0 (%cdr (%car cs))) (unmark (%cdr cs)))))
 ; the value of a skeleton with holes named by names (a block: hole i is names[i]); made is the
-; cells rebuilt so far, newest first
-(define made (quote ()))
+; cells rebuilt so far by visit order (a table), nmade their count
+(define made 0) (define nmade 0)
 (define (as-block xs) (fill-block (%alloc (len xs)) 0 xs))
 (define (fill-block b i xs) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-block b (%add i 1) (%cdr xs)))))
 (define (rebuild k names lt)
@@ -173,8 +181,8 @@
           ((%eq? t (quote P)) (list (quote P) (rebuild (nth k 1) names lt) (rebuild (nth k 2) names lt)))
           (else (list (quote F) (nth k 1) (zip-cells (e-fvs (entry (nth k 1) lt)) (nth k 2) names lt))))))
 (define (rebuild-cell k names lt)
-  (if (%eq? (%car k) (quote X)) (nth made (%sub (len made) (%add (nth k 1) 1)))
-      (let ((c (%alloc 1))) (begin (set! made (%cons c made)) (%store c 0 (rebuild (nth k 1) names lt)) c))))
+  (if (%eq? (%car k) (quote X)) (%cdr (hm-get made (nth k 1)))
+      (let ((c (%alloc 1))) (begin (hm-put made nmade c) (set! nmade (%add nmade 1)) (%store c 0 (rebuild (nth k 1) names lt)) c))))
 (define (zip-cells ids ks names lt)
   (if (%null? ids) (quote ()) (let ((c (rebuild-cell (%car ks) names lt))) (%cons (%cons (%car ids) c) (zip-cells (%cdr ids) (%cdr ks) names lt)))))
 (define (rebuild-all ks names lt) (map (fn (k) (rebuild k names lt)) ks))
@@ -203,7 +211,7 @@
 ; (name hash hole-count body-of), waits in pending: body-of is a fn of the hole names
 (define pending (quote ()))
 (define (variant key body-of)
-  (let ((h (hkey key 0)) (hs holes))
+  (let ((h (hkey key 0)) (hs (reverse holes)))
     (let ((hit (memo-get h key memo)))
       (if hit (emit (%cons (nth hit 2) hs))
           (let ((g (key-name key h)))
@@ -212,7 +220,7 @@
                    (emit (%cons g hs))))))))
 ; runs a unit from a fresh state; its def joins defs
 (define (spec-unit u)
-  (begin (set! nctr 0) (set! buf (quote ())) (set! unit (%car u)) (set! made (quote ()))
+  (begin (set! nctr 0) (set! buf (quote ())) (set! unit (%car u)) (set! made (hm-new KEY-SLOTS)) (set! nmade 0)
     (let ((names (fresh-n (nth u 2))))
       (set! defs (%cons (list (%car u) names ((nth u 3) names) (nth u 1)) defs)))))
 (define (fresh-n n) (if (%eq n 0) (quote ()) (let ((x (fresh (quote h)))) (%cons x (fresh-n (%sub n 1))))))
@@ -228,7 +236,9 @@
 (define (merge-defs a b)
   (if (%null? a) b (if (%null? b) a
       (if (%le (nth (%car a) 3) (nth (%car b) 3)) (%cons (%car a) (merge-defs (%cdr a) b)) (%cons (%car b) (merge-defs a (%cdr b)))))))
-(define (keyed f) (begin (set! holes (quote ())) (set! seen (quote ())) (f)))
+(define (keyed f)
+  (begin (set! holes (quote ())) (set! nholes 0) (set! hnames (hm-new KEY-SLOTS)) (set! seen (quote ())) (set! nseen 0)
+    (let ((k (f))) (begin (unmark seen) k))))
 (define (fresh-all xs) (map (fn (x) (fresh (quote p))) xs))
 (define (dyns ids) (map (fn (q) (list (quote R) q)) ids))
 ; a static closure as code: the call of its residual maker, specialized once per captured skeleton
