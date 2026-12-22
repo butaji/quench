@@ -159,7 +159,9 @@
           (if (%eq? (%car out) OK)
               (if (%eq? (%cdr out) GO) (for-of-loop iter bind b env kinds labels async use)
                   (begin (iter-close iter async) (%cdr out)))
-              (begin (iter-close-quiet iter async) (js-throw (%cdr out))))))))
+              (for-of-abrupt iter async (%cdr out)))))))
+(define (for-of-abrupt iter async x)
+  (if (gen-return-marker? x) (begin (iter-close iter async) (js-throw x)) (begin (iter-close-quiet iter async) (js-throw x))))
 (define (for-of-body bind b e2 r labels use)
   (if use
       (let ((x (begin (bind e2 r) 0)))
