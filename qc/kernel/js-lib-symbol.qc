@@ -11,10 +11,10 @@
   (let ((s (mksym k)))
     (begin (tbl-put! (sym-keys) k s) (tbl-put! (sym-names) s k) s)))
 (define (sym-key-for s)
-  (if (jsym? s) (tbl-get (sym-names) s (quote ())) (throw-type (quote keyFor-requires-symbol))))
+  (if (jsym? s) (tbl-get (sym-names) s (quote ())) (throw-type (quote incompatible-receiver))))
 (define (sym-new nt desc)
   (if (%null? nt) (mksym (if (%null? desc) (quote ()) (to-string desc)))
-      (throw-type (quote Symbol-is-not-a-constructor))))
+      (throw-type (quote not-constructor))))
 (define (symbol-text s) (%symcat (%symcat (%symbytes (quote (83 121 109 98 111 108 40))) (let ((d (%load s 1))) (if (%null? d) EMPTY d))) (%symbytes (quote (41)))))
 
 (define (symbol-static-rows)

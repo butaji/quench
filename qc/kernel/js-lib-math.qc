@@ -94,7 +94,7 @@
 
 (define (iterable-values v) (if (if (obj? v) #t (str? v)) (iterate-list v) (throw-type (quote not-iterable))))
 (define (sum-precise vs)
-  (if (math-any? (fn (v) (not (num? v))) vs) (throw-type (quote sumPrecise-non-number))
+  (if (math-any? (fn (v) (not (num? v))) vs) (throw-type (quote not-number))
       (sum-floats (map tofloat vs))))
 (define (sum-floats xs)
   (cond ((math-any? fnan? xs) NOTNUM)
