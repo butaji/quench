@@ -91,7 +91,7 @@
   (let ((from (blocks! cx (prep cx (prune-top term)) 0))) (begin
          (%store cx GIFTS (tab-new 4096)) (%store cx OWNERS (tab-new RENAME-SIZE)) (own-params! cx) (name-sites! cx)
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
-         (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
+         (walk-again! cx)
          (%store cx WATCH 0)
          (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 7) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (caddr p)))))))) (places-once (%load cx PLACES) from (tab-new 4096))))))))
 (define (places-once ps from seen)

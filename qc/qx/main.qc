@@ -291,9 +291,9 @@
 
 (define (cmd-build ws)
   (let* ((t0 (%sys-clock)) (both (if (%null? ws) #f (%eq? (%car ws) "--with-js")))
-         (args (if both (%cdr ws) ws)) (langs (if both (quote ("lua" "js")) (quote ("lua"))))
+         (args (if both (%cdr ws) ws)) (langs (if both (quote (("lua" "lua") ("js mjs" "js"))) (quote (("lua" "lua")))))
          (o (if (%null? args) (in-root "target/quench") (%car args))))
-    (begin (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (list l (main-image l))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+    (begin (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (list (%car l) (main-image (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (cmd-show ws)
