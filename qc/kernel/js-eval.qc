@@ -120,5 +120,5 @@
          (dyn-ctor r (R-AGENFUNCP) (quote AsyncGeneratorFunction) "async function*")
          (dyn-ctor r (R-ASYNCFUNCP) (quote AsyncFunction) "async function")))
 (define (dyn-ctor r slot name kw)
-  (let ((f (mkfn-in r (quote ctor) (fn (this args nt) (let ((g (dynamic-function r args kw))) (if (%null? nt) g (begin (set-proto g (proto-from-slot nt slot)) g)))))))
+  (let ((f (mkfn-in r (quote ctor) (fn (this args nt) (let ((g (dynamic-function r args kw))) (if (%null? nt) g (begin (set-proto g (proto-from-slot nt slot)) g)))) name 1)))
     (begin (def-data f (quote prototype) (%load r slot) 0) (def-data (%load r slot) (quote constructor) f 4))))
