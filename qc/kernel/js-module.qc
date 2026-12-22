@@ -308,7 +308,7 @@
 (define (mod-defer-ns rec)
   (let ((c (%load rec 13)))
     (if (%null? c) (begin (%store rec 13 (mod-ns-object "Deferred Module" rec)) (%load rec 13)) c)))
-(define (mod-deferred? o) (not (%null? (%load o 3))))
+(define (mod-deferred? o) (if (%eq? (%load o 2) (quote module)) (not (%null? (%load o 3))) #f))
 (define (deferred-trigger? k) (if (jsym? k) #f (not (%eq? k (quote then)))))
 (define (deferred-entry o k)
   (let ((rec (%load o 3)))
