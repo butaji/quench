@@ -57,7 +57,7 @@
           (tcat (tsub base 0 (%add k 1)) (tsub spec skip (tlen spec)))))))
 (define (mod-block w path ns deps)
   (let ((r (%alloc 20)))
-    (begin (%store r 0 (if (%eq? (%kind path) (quote sym)) path (throw-syntax (quote mod-path)))) (%store r 1 (quote new)) (%store r 2 ns) (%store r 3 deps) (%store r 4 (quote ()))
+    (begin (%store r 0 path) (%store r 1 (quote new)) (%store r 2 ns) (%store r 3 deps) (%store r 4 (quote ()))
            (%store r 5 (quote ())) (%store r 6 (quote ())) (%store r 7 (tbl-new 0)) (%store r 8 (tbl-new 0))
            (%store r 9 (quote ())) (%store r 10 (quote ())) (%store r 11 (quote ())) (%store r 12 0) (%store r 13 (quote ())) (%store r 14 0) (%store r 15 0) (%store r 16 (quote ())) (%store r 17 w) (%store r 18 (quote ())) (%store r 19 0) r)))
 (define (mod-load w path)
