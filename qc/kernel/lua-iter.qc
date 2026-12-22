@@ -13,7 +13,7 @@
       (let ((j (hash-pos t k)))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((dead-array-key? t k) k)
-              (else (raise (quote "invalid key to 'next'")))))))
+              (else (lua-raise (quote "invalid key to 'next'")))))))
 (define (next-from t p)
   (if (%lt p (%load t T-N))
       (let ((v (%load (%load t T-ARRAY) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))

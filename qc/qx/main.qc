@@ -164,7 +164,7 @@
 
 (define (IMAGES) (in-root "target/qx-image"))
 (define (image-sources lang)
-  (append (in-roots (list "qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc" (cat (list "qc/qx/" lang "-main.qc"))))
+  (append (in-roots (list "qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc" "qc/kernel/clif.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc" (cat (list "qc/qx/" lang "-main.qc"))))
           (append (map (fn (f) (in-root f)) (%car (lang-row (if (%eq? lang "js") (quote js-front) lang))))
                   (spec-files (if (%eq? lang "js") (JS-FILES) (LUA-FILES))))))
 (define (main-term lang) (let ((f (list (in-root (cat (list "qc/qx/" lang "-main.qc")))))) (if (%eq? lang "js") (js-term! f (quote ())) (lua-term! f (quote ())))))
