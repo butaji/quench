@@ -10,7 +10,7 @@
 (define (om-val-at g i) (%load (%load g 1) (%add 1 (%mul 2 i))))
 (define (om-live? g i) (not (%eq? (om-key-at g i) g)))
 (define NAN-KEY (%alloc 1))
-(define (om-norm v) (if (flt? v) (cond ((fnan? v) v) ((%feq v (%i2f (%f2i v))) (%f2i v)) (else v)) v))
+(define (om-norm v) (if (flt? v) (if (neg-zero? v) 0 (num-norm v)) v))
 (define (om-ikey v) (if (flt? v) (if (fnan? v) NAN-KEY v) v))
 (define (om-hash k) (if (flt? k) (%hash (%fbits k)) (%hash k)))
 (define (om-eq a b) (%eq? a b))

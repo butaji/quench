@@ -132,7 +132,7 @@
         (let ((i (to-integer n)))
           (cond ((int? i) (dtf-clip-int i))
                 ((if (%feq i POSINF) #t (%feq i NINF)) (throw-range (quote invalid-time-value)))
-                (else (dtf-clip-int (%f2i i))))))))
+                (else (let ((k (f2int i))) (if (%null? k) (throw-range (quote invalid-time-value)) (dtf-clip-int k)))))))))
 (define (dtf-clip-int i) (if (%lt (dtf-abs i) (dtf-max-time)) i (throw-range (quote invalid-time-value))))
 
 (define (dtf-part type v) (%cons type (%cons v (quote ()))))
