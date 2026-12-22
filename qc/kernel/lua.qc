@@ -9,7 +9,7 @@
 (define BOUNDARY -7003)
 (define CALLER (quote %caller))
 (define CHUNK-TAG (quote %chunk))
-(define NOSITE (%cons EMPTY EMPTY))
+(define NOSITE (%cons (quote ()) EMPTY))
 (define (frame-pos this i) (let ((r (nth this i))) (if (%null? r) EMPTY (if (c-pos? (%car r)) EMPTY (pos-text (%car r))))))
 
 (define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
@@ -79,7 +79,7 @@
         (else (upvalue? n (%cdr sc)))))
 (define (chunk-of sc) (%cdr (%cdr (%cdr (scope-root sc)))))
 (define (pos-at line sc) (if (stripped? sc) STRIPPED-POS (%cons (%car (chunk-of sc)) line)))
-(define (pos-text p) (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": ")))
+(define (pos-text p) (if (%null? p) EMPTY (%symcat (%symcat (%car p) ":") (%symcat (tostr (%cdr p)) ": "))))
 (define (c-pos? p) (%eq? (%car p) DBG-C-NAME))
 (define (same-pos? a b) (if (pair? a) (if (%eq? (%cdr a) (%cdr b)) (%eq? (%car a) (%car b)) #f) #f))
 (define (pos-of e sc) (pos-at (last-of e) sc))
