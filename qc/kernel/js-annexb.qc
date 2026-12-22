@@ -1,6 +1,7 @@
 (define (annexb-body body) (annexb-names body (pair-names (lexical-decls body))))
 (define (annexb-names ss outer)
-  (if (%null? ss) (quote ()) (app (annexb-stmt (%car ss) outer) (annexb-names (%cdr ss) outer))))
+  (if (%null? ss) ss
+      (let ((ns (annexb-stmt (%car ss) outer))) (if (%null? ns) (annexb-names (%cdr ss) outer) (app ns (annexb-names (%cdr ss) outer))))))
 (define (annexb-stmt s outer)
   (if (%null? s) (quote ()) (annexb-tagged (tag s) s outer)))
 (define (annexb-tagged t s outer)
@@ -55,7 +56,8 @@
           (if (mem? n (pair-names (lexical-decls group))) #f (var-first? n (var-tail sc) (eval-scope? sc))))))
 
 (define (hoist-block ss group sc)
-  (app (keep is-fn ss) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss)))
+  (app (keep is-fn ss) (annex-copies ss group sc)))
+(define (annex-copies ss group sc) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss))
 (define (annex-copy-of s group sc)
   (let ((n (name-of (kid (fn-node s) 1))))
     (%cons (quote AnnexCopy) (list1 (if (plain-fn? s) (if (annex-ok? n group sc) n (quote ())) (quote ()))))))

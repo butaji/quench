@@ -2,7 +2,7 @@
 (define (new-id) (begin (set! NID (%add NID 1)) (%store LINE NID CURLINE) NID))
 (define INITN 0) (define INFO 0) (define ENCL 0) (define NAMEOF 0) (define LINE 0) (define CURLINE 0)
 (define FREES (quote ()))
-(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0)
+(define DEPS 0) (define DSEEN 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0)
 (define SCOPE 0) (define GROUPS (quote ()))
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
@@ -11,11 +11,27 @@
 (define (facts-init n)
   (begin (set! NID 0) (set! FREES (quote ())) (set! CURLINE 0) (set! RUN 0) (set! STAMP 0) (set! Q (quote ())) (set! GROUPS (quote ()))
          (set! INITN (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! NAMEOF (arr n 0)) (set! LINE (arr n 0))
-         (set! DEPS (arr n (quote ()))) (set! INQ (arr n 0)) (set! SEENRD (arr n 0)) (set! MARK (arr n 0))
+         (set! DEPS (arr n (quote ()))) (set! DSEEN 0) (set! INQ (arr n 0)) (set! SEENRD (arr n 0)) (set! MARK (arr n 0))
          (set! SCOPE (arr (pow2-above n 8) (quote ())))))
 
 (define (enq u) (if (%eq (%load INQ u) 1) 0 (begin (%store INQ u 1) (set! Q (%cons u Q)))))
-(define (rd arr id) (begin (if (%eq (%load SEENRD id) RUN) 0 (begin (%store SEENRD id RUN) (%store DEPS id (%cons CUR (%load DEPS id))))) (%load arr id)))
+(define (subscribed? id u xs)
+  (if (%null? xs) 0
+      (let ((edge (%car xs)))
+        (if (if (%eq (%car edge) id) (%eq (%cdr edge) u) 0)
+            1 (subscribed? id u (%cdr xs))))))
+(define (subscribe id u)
+  (begin
+    (if (%eq? DSEEN 0) (set! DSEEN (arr (pow2-above (%len DEPS) 8) (quote ()))) 0)
+    (let* ((b (%and (%add (%mul id 33) u) (%sub (%len DSEEN) 1)))
+           (edges (%load DSEEN b)))
+      (if (subscribed? id u edges) 0
+          (begin (%store DSEEN b (%cons (%cons id u) edges))
+                 (%store DEPS id (%cons u (%load DEPS id))))))))
+(define (rd arr id)
+  (begin (if (%eq (%load SEENRD id) RUN) 0
+             (begin (%store SEENRD id RUN) (subscribe id CUR)))
+         (%load arr id)))
 (define (drain-with run)
   (if (%null? Q) 0
       (let ((u (%car Q))) (begin (set! Q (%cdr Q)) (%store INQ u 2) (set! CUR u) (set! RUN (%add RUN 1)) (run u) (drain-with run)))))
