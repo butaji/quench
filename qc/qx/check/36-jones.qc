@@ -13,6 +13,31 @@
 (define (kept-work p) (+ (nth p 0) (nth p 2)))
 (define (kept-tests p) (nth p 3))
 (define (past measure base ps twins i) (let ((b (measure base))) (sum (map (fn (p) (let ((d (- (- (measure (%car p)) b) (nth (%cdr p) i)))) (if (< d 0) 0 d))) (zip ps twins)))))
+(define (GROWTH-UNIT)
+  (quote ("local t@ = {n = @, name = 'unit @', list = {1, 2, 3}}"
+          "function t@:add(a, b)"
+          "  if a < b then self.n = self.n + a else self.n = self.n - b end"
+          "  return self.n"
+          "end"
+          "for i = 1, #t@.list do"
+          "  t@.n = t@:add(i, t@.list[i]) .. ''"
+          "end"
+          "print(t@.name, t@.n)")))
+(define (unit-text i) (concat-map (fn (l) (list (join-with (itos i) (parts-at l 0 0)) (text (quote (10))))) (GROWTH-UNIT)))
+(define (parts-at l from i)
+  (let ((c (%symbyte l i)))
+    (cond ((< c 0) (list (%slice l from i))) ((= c 64) (%cons (%slice l from i) (parts-at l (+ i 1) (+ i 1)))) (else (parts-at l from (+ i 1))))))
+(define (join-with x ps) (cat (%cons (%car ps) (concat-map (fn (p) (list x p)) (%cdr ps)))))
+(define (growth-file n) (let ((f (cat (list (quote /tmp/qx-check-growth-) (itos n) (quote .lua))))) (begin (%sys-write f (cat (concat-map unit-text (range 0 n)))) f)))
+(define (p1-bytes r) (if (= (nth r 0) 0) (%byte-len (nth r 2)) -1))
+(define (P1-LINE-MOST) 1000)
+(define (P1-REAL) (quote bench/awfy/json.lua))
+(define (growth-laws)
+  (let* ((n 12) (files (list (growth-file n) (growth-file (* 2 n)) (growth-file (* 4 n)) (P1-REAL) (%symcat (JONES-DIR) "00-empty.lua")))
+         (bs (map p1-bytes (run-all (map (fn (f) (list (qx) (quote show) (quote p1) f)) files)))) (ok (not (any? (fn (b) (< b 0)) bs)))
+         (lines-in (fn (f) (lines (bytes (%sys-read f))))) (a (%car bs)) (b (nth bs 1)) (c (nth bs 2)))
+    (list (list (quote p1-size-linear) (cond ((not ok) (quote not-measured)) ((< (* 21 (- b a)) (* 10 (- c b))) (cat (list (itos n) (quote " units more: ") (itos (- b a)) (quote " bytes; ") (itos (* 2 n)) (quote " more: ") (itos (- c b))))) (else #t)))
+          (list (quote p1-bytes-per-line) (cond ((not ok) (quote not-measured)) ((< (P1-LINE-MOST) (/ (- (nth bs 3) (nth bs 4)) (lines-in (P1-REAL)))) (cat (list (itos (/ (- (nth bs 3) (nth bs 4)) (lines-in (P1-REAL)))) (quote " bytes a line, at most ") (itos (P1-LINE-MOST))))) (else #t))))))
 (define (jones-laws)
   (let* ((rs (run-all (app (TWIN-JOBS) (JONES-JOBS)))) (n (len (JONES))) (twins (map twin (take rs n))) (ps (map jones-pair (drop rs n)))
          (ok (not (any? (fn (p) (%null? p)) (app twins ps))))
