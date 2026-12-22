@@ -73,6 +73,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
                 let refill = mem().st(super::mem::S_REFILL);
                 let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
                 apply(refill.0, W::uint(bytes).0);
+                seg_spare(None);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
                 }
@@ -320,8 +321,8 @@ fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
     Ok(Done(m, w))
 }
 
-const SEG_STACK: usize = 64 << 20;
-const SEG_REGS: usize = 16 << 20;
+const SEG_STACK: usize = 256 << 20;
+const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 
@@ -409,12 +410,20 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
     let h = mem().st(super::mem::S_OVERFLOW);
     let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
+    if mem().st(super::mem::S_IN_REFILL).payload() == 1 { return seg_spare(Some(seg_with(id, |s| s.base + SEG_PAGE + SEG_REGS))) }
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
     let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
     mem().set_st(super::mem::S_REGS_TOP, lo);
     let mut dead = 0u64;
     unsafe { seg_switch(&mut dead, to, 0) };
+}
+
+fn seg_spare(open: Option<usize>) {
+    thread_local! { static SPARE: Cell<Option<usize>> = const { Cell::new(None) }; }
+    let protect = |at: usize, how| { unsafe { libc::mprotect(at as *mut libc::c_void, SEG_PAGE, how) }; };
+    if let Some(at) = SPARE.replace(open) { if open.is_some() { die("the collector ran out of stack") } protect(at, libc::PROT_NONE) }
+    if let Some(at) = open { protect(at, libc::PROT_READ | libc::PROT_WRITE) }
 }
 
 fn seg_guard() {
