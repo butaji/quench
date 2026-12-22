@@ -122,7 +122,7 @@
         ((table? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
         ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) name) #f) (%cons d (%cdr (%car sc))))
         (else (addr-at name (%cdr sc) d))))
-(define (up env d) (if (%eq? d 0) env (up (%load env 0) (%sub d 1))))
+(define (up env d) (if (%eq d 0) env (up (%load env 0) (%sub d 1))))
 (define (fresh k sc acc) (if (%eq? k 0) acc (fresh (%sub k 1) (%cdr sc) (%cons (%car sc) acc))))
 (define VA (quote vararg-list))
 (define (snoc xs x) (if (%null? xs) (list1 x) (%cons (%car xs) (snoc (%cdr xs) x))))
