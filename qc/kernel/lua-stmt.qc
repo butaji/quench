@@ -1,63 +1,63 @@
 ; lua-stmt.qc: Lua's statements in surface QC, on lua.qc's expressions. A statement compiles to (fn (env) signal);
-; a signal is NORMAL, BREAK, CONT, (RET . values), or (GOTO NAME DEPTH . ENV): a goto names its label, and carries
-; the env at the goto and the length of its scope (DEPTH). A block owning the label resumes at the label's tail,
-; with the env cut to the label's scope.
+; a signal is NORMAL, BREAK, CONT, (RET . values), or (GOTO NAME): a block owning the label resumes at its tail.
 
 (define GOTO (quote goto))
 
-; ---- blocks: a block is a chain of tails, one per statement, each run on the env of its statement
-(define (cblock ss sc) (cblock-end ss sc (fn (env) NORMAL)))
-; the block's code; end runs after its last statement, on the env the block ends with
-(define (cblock-end ss sc end)
-  (let* ((ts (block-tails ss sc end)) (labels (label-entries ss sc ts)))
+; ---- blocks: a block is a chain of tails, one per statement; its scopes are computed once, the scope before
+; each statement and after the last (a local's bindings take slots of the enclosing level, so each must be made once)
+(define (cblock ss sc) (cblock-end ss (block-scopes ss sc) (fn (env) NORMAL)))
+; A local after a label of its block can run again in the same frame (a goto back), so each run makes it a new
+; variable: its slot holds a box (a cell binding, slot negated), made afresh by the local statement.
+(define (block-scopes ss sc) (block-scopes-at ss sc #f))
+(define (block-scopes-at ss sc cell)
+  (if (%null? ss) (list1 sc)
+      (let ((s (%car ss)))
+        (%cons sc (block-scopes-at (%cdr ss) (next-sc s sc cell) (if cell #t (%eq? (%car s) (quote label))))))))
+(define (next-sc s sc cell)
+  (cond ((%eq? (%car s) (quote local)) (if cell (bind-cells (%cdr (kid s 1)) sc) (bind-sc (%cdr (kid s 1)) sc)))
+        ((%eq? (%car s) (quote localfunc)) (if cell (bind-cells (list1 (kid s 1)) sc) (bind1 (kid s 1) sc)))
+        (else sc)))
+(define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
+; the block's code on its scopes scs; end runs after its last statement
+(define (cblock-end ss scs end)
+  (let* ((ts (block-tails ss scs end)) (labels (label-entries ss ts)))
     (if (%null? labels) (%car ts) (fn (env) (goto-run labels (%car ts) env)))))
 ; the tails of ss: the code from each statement on, the last one end
-(define (block-tails ss sc end)
+(define (block-tails ss scs end)
   (if (%null? ss) (list1 end)
-      (let ((rest (block-tails (%cdr ss) (next-sc (%car ss) sc) end)))
-        (%cons (stmt-tail (%car ss) sc (%car rest)) rest))))
-(define (stmt-tail s sc next)
-  (cond ((%eq? (%car s) (quote local)) (let ((mk (cs-local s sc))) (fn (env) (next (mk env)))))
-        ((%eq? (%car s) (quote localfunc)) (let ((mk (cs-localfunc s sc))) (fn (env) (next (mk env)))))
-        (else (cs-seq (cstmt s sc) next))))
-; the scope after statement s
-(define (next-sc s sc)
-  (cond ((%eq? (%car s) (quote local)) (bind-sc (%cdr (kid s 1)) sc))
-        ((%eq? (%car s) (quote localfunc)) (%cons (kid s 1) sc))
-        (else sc)))
-(define (block-scope ss sc) (if (%null? ss) sc (block-scope (%cdr ss) (next-sc (%car ss) sc))))
-; the labels of ss as (NAME DEPTH . TAIL): DEPTH the scope length at the label, TAIL the code from it
-(define (label-entries ss sc ts)
+      (let ((rest (block-tails (%cdr ss) (%cdr scs) end)))
+        (%cons (cs-seq (stmt (%car ss) (%car scs) (%car (%cdr scs))) (%car rest)) rest))))
+(define (stmt s sc post)
+  (cond ((%eq? (%car s) (quote local)) (cs-local s sc post))
+        ((%eq? (%car s) (quote localfunc)) (cs-localfunc s post))
+        (else (cstmt s sc))))
+; the labels of ss as (NAME . TAIL), TAIL the code from the label on
+(define (label-entries ss ts)
   (if (%null? ss) (quote ())
-      (let ((more (label-entries (%cdr ss) (next-sc (%car ss) sc) (%cdr ts))))
-        (if (%eq? (%car (%car ss)) (quote label))
-            (%cons (%cons (kid (%car ss) 1) (%cons (scope-len sc) (%car ts))) more)
-            more))))
-(define (scope-len sc) (if (%null? sc) 0 (%add 1 (scope-len (%cdr sc)))))
+      (let ((more (label-entries (%cdr ss) (%cdr ts))))
+        (if (%eq? (%car (%car ss)) (quote label)) (%cons (%cons (kid (%car ss) 1) (%car ts)) more) more))))
 
-; ---- goto: the block owning the label takes the signal, and resumes at the label's tail
-(define (cs-goto s sc)
-  (let ((name (kid s 1)) (d (scope-len sc)))
-    (fn (env) (%cons GOTO (%cons name (%cons d env))))))
+; ---- goto: the block owning the label takes the signal (GOTO NAME), and resumes at the label's tail on its env
+(define (cs-goto s sc) (let ((sig (%cons GOTO (list1 (kid s 1))))) (fn (env) sig)))
 (define (goto-sig? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) GOTO) #f))
 ; runs tail t; a goto to one of the labels resumes its tail, else the signal goes on outward
 (define (goto-run labels t env)
   (let ((r (t env)))
     (if (goto-sig? r)
         (let ((hit (lib-entry (kid r 1) labels)))
-          (if (%eq? hit 0) r
-              (goto-run labels (%cdr (%cdr hit)) (drop-env (%cdr (%cdr (%cdr r))) (%sub (kid r 2) (%car (%cdr hit)))))))
+          (if (%eq? hit 0) r (goto-run labels (%cdr hit) env)))
         r)))
-(define (drop-env env n) (if (%lt n 1) env (drop-env (%cdr env) (%sub n 1))))
 
 ; ---- the statements
-(define (cs-local s sc)
-  (let ((names (%cdr (kid s 1))) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
-    (fn (env) (push-vals names (vs env) env))))
-(define (cs-localfunc s sc)
-  (let ((f (cx (kid s 2) (%cons (kid s 1) sc))))
-    (fn (env) (let* ((b (box (quote ()))) (env2 (%cons b env)))
-                (%store b 0 (f env2)) env2))))
+; a local's values are computed in the scope before it, into its slots of the current level (post's newest)
+(define (cs-local s sc post)
+  (let* ((names (%cdr (kid s 1))) (es (fresh (count names) post (quote ()))) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
+    (fn (env) (begin (fill env es (vs env)) NORMAL))))
+(define (cs-localfunc s post)
+  (let ((i (%cdr (%car post))) (f (cx (kid s 2) post)))
+    (if (%lt i 0)
+        (fn (env) (let ((c (box (quote ())))) (begin (%store env (%neg i) c) (%store c 0 (f env)) NORMAL)))
+        (fn (env) (begin (%store env i (f env)) NORMAL)))))
 (define (setter t sc)
   (if (%eq? (%car t) (quote name))
       (cx-set (kid t 1) sc)
@@ -96,11 +96,13 @@
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
         (else (cx-branch (cx (%car ks) sc) (cblock (%cdr (%car (%cdr ks))) sc)
                          (cs-if (%cdr (%cdr ks)) sc)))))
+; a loop's body is a level: each round runs on a fresh frame, so a closure keeps that round's locals
 (define (cs-while s sc)
-  (let ((c (cx (kid s 1) sc)) (b (cblock (%cdr (kid s 2)) sc)))
+  (let ((c (cx (kid s 1) sc)) (b (level-run0 sc (fn (lsc) (cblock (%cdr (kid s 2)) lsc)))))
     (fn (env) (loop-while c b env))))
 (define (cs-repeat s sc)
-  (let* ((ss (%cdr (kid s 1))) (c (cx (kid s 2) (block-scope ss sc))) (b (cblock-end ss sc (until-end c))))
+  (let* ((ss (%cdr (kid s 1)))
+         (b (level-run0 sc (fn (lsc) (let ((scs (block-scopes ss lsc))) (cblock-end ss scs (until-end (cx (kid s 2) (last-of scs)))))))))
     (fn (env) (repeat-loop b env))))
 ; the body's end is the until test, in the body's scope; CONT goes round again
 (define (until-end c) (fn (env) (if (truthy? (c env)) NORMAL CONT)))
@@ -109,19 +111,19 @@
     (if (%eq? r CONT) (repeat-loop b env) (if (%eq? r BREAK) NORMAL r))))
 (define (cs-forin s sc)
   (let ((names (%cdr (kid s 1))) (es (cx-list (%cdr (kid s 2)) sc cxm))
-        (b (cblock (%cdr (kid s 3)) (bind-sc (%cdr (kid s 1)) sc))))
+        (b (level-run sc (%cdr (kid s 1)) (fn (lsc) (cblock (%cdr (kid s 3)) lsc)))))
     (fn (env) (let ((vs (es env)))
                 (forin-loop (first vs) (nth-arg vs 1) (nth-arg vs 2) names b env)))))
 ; the iterator f is called with the state and the control value until it gives nil
 (define (forin-loop f st ctl names b env)
   (let ((rs (call f (quote ()) (list2 st ctl))))
     (if (%null? (first rs)) NORMAL
-        (let ((r (b (push-vals names rs env))))
+        (let ((r (b env rs)))
           (if (go-on? r) (forin-loop f st (first rs) names b env)
               (if (%eq? r BREAK) NORMAL r))))))
 (define (cs-fornum s sc)
   (let ((start (cx (kid s 2) sc)) (limit (cx (kid s 3) sc)) (here (%cons (pos-of s sc) EMPTY))
-        (step (cx-step (kid s 4) sc)) (b (cblock (%cdr (kid s 5)) (%cons (kid s 1) sc))))
+        (step (cx-step (kid s 4) sc)) (b (level-run1 sc (kid s 1) (fn (lsc) (cblock (%cdr (kid s 5)) lsc)))))
     (fn (env) (let* ((i0 (start env)) (lim (limit env)) (st (step env))) (for-start i0 lim st b env here)))))
 (define (cx-step x sc) (if (%eq? (%kind x) (quote list)) (cx x sc) (cx-const 1)))
 ; the numeric for: an integer loop when the start and the step are integers, else a float loop
@@ -147,7 +149,7 @@
         (if (%eq? l (quote skip)) NORMAL (int-loop i l st b env)))))
 (define (int-loop i lim st b env)
   (if (if (%lt 0 st) (%le i lim) (%le lim i))
-      (let ((r (b (%cons (box i) env))))
+      (let ((r (b env i)))
         (if (go-on? r) (if (int-more? i lim st) (int-loop (%add i st) lim st b env) NORMAL)
             (if (%eq? r BREAK) NORMAL r)))
       NORMAL))
@@ -163,7 +165,7 @@
         (flt-loop (tofloat i) (tofloat lim) (tofloat st) (lua-lt 0 st) b env))))
 (define (flt-loop i lim st up b env)
   (if (if up (lua-le i lim) (lua-le lim i))
-      (let ((r (b (%cons (box i) env))))
+      (let ((r (b env i)))
         (if (go-on? r) (flt-loop (lua-add i st) lim st up b env) (if (%eq? r BREAK) NORMAL r)))
       NORMAL))
 

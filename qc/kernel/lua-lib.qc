@@ -488,6 +488,5 @@
 (define (first-line cs)
   (cond ((%null? cs) cs) ((%eq? (%car cs) 10) (sym-codes (quote "..."))) (else (%cons (%car cs) (first-line (%cdr cs))))))
 (define (chunk-fn t)
-  (let* ((names (list2 CALLER VA))
-         (mk (cx-fn #t names (quote ()) (cblock (%cdr (kid t 1)) (bind-sc names (%cons BOUNDARY (list1 (%cons CHUNK-TAG (kid t 2)))))))))
-    (mk (%cons (box (quote ())) (quote ())))))
+  (let ((run (level-run (list2 BOUNDARY (%cons CHUNK-TAG (kid t 2))) (list2 CALLER VA) (fn (lsc) (cblock (%cdr (kid t 1)) lsc)))))
+    (fn (this args) (ret-vals (run (quote ()) (%cons this args))))))
