@@ -339,3 +339,5 @@
             (begin (map ann-copy COPIED)
             (list a LT (map (fn (f) (list (%cdr f) (%car f) (mem? (%car f) snames))) FREES)))))))))
 (define (mix term division) (spec (bta term (map (fn (d) (%car d)) division)) division))
+; the same with each round of units run in reverse order (law mix-order: the same residual)
+(define (mix-reversed term division) (spec-rounds (bta term (map (fn (d) (%car d)) division)) division 1))
