@@ -26,7 +26,7 @@
     (begin (tset FIN-SEQ o (quote ())) (tset FIN-ORDER n (quote ())))))
 (define (fin-call o)
   (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) 0 (call h this (list1 o)))))
-             (quote ()) (quote ())))
+             (quote ()) (quote ()) XP-NONE))
 (define (fin-run! xs)
   (if (%null? xs) 0
       (begin (fin-forget! (%car xs)) (fin-call (%car xs)) (fin-run! (%cdr xs)))))
