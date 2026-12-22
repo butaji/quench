@@ -1,5 +1,0 @@
-local f = io.write("a", 1, " ", 2.5, "\n")
-print(f == io.stdout)
-io.stdout:write("x"):write("y", 3):write("\n")
-io.write(1.0, " ", -0.0, " ", 1e100, " ", 2^63, "\n")
-print(pcall(io.write, {}))

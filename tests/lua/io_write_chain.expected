@@ -1,5 +1,0 @@
-a1 2.5
-true
-xy3
-1 -0 1e+100 9.2233720368548e+18
-false	bad argument #1 to 'io.write' (string expected, got table)

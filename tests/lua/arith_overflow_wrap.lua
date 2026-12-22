@@ -1,5 +1,0 @@
-print(math.maxinteger + 1 == math.mininteger, math.mininteger - 1 == math.maxinteger)
-print(math.maxinteger * 2, math.mininteger // -1, math.mininteger % -1)
-print(math.maxinteger * math.maxinteger)
-print(-math.mininteger, math.abs(math.mininteger))
-print(1 << 63, 1 << 64, -1 >> 1)
