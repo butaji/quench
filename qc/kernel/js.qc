@@ -949,17 +949,17 @@
 (define (cx-ch e sc)
   (let ((t (tag e)))
     (cond ((if (%eq? t (quote Member)) (not (%eq? (tag (kid e 1)) (quote Super))) #f)
-           (let ((o (cx-ch (kid e 1) sc)) (k (member-key e sc)) (op (opt? e 4)) (priv (%eq? (kid e 3) 2)) (pn (name-of (kid e 2))))
+           (let ((o (cx-ch (kid e 1) sc)) (k (member-key e sc)) (op (opt? e 4)) (priv (%eq? (kid e 3) 2)) (pk (priv-ref (name-of (kid e 2)) sc)))
              (fn (env) (let ((ov (o env)))
                          (if (%eq? ov SHORT) SHORT (if (if op (nullish? ov) #f) SHORT
-                             (if priv (private-get ov (private-key pn env)) (js-get ov (to-key (k env))))))))))
+                             (if priv (private-get ov (pk env)) (js-get ov (to-key (k env))))))))))
           ((%eq? t (quote Call))
            (let ((c (kid e 1)) (as (cx-args (kid e 2) sc)) (op (opt? e 3)))
              (if (if (%eq? (tag c) (quote Member)) (not (%eq? (tag (kid c 1)) (quote Super))) #f)
-                 (let ((o (cx-ch (kid c 1) sc)) (k (member-key c sc)) (mop (opt? c 4)) (priv (%eq? (kid c 3) 2)) (pn (name-of (kid c 2))))
+                 (let ((o (cx-ch (kid c 1) sc)) (k (member-key c sc)) (mop (opt? c 4)) (priv (%eq? (kid c 3) 2)) (pk (priv-ref (name-of (kid c 2)) sc)))
                    (fn (env) (let ((ov (o env)))
                                (if (%eq? ov SHORT) SHORT (if (if mop (nullish? ov) #f) SHORT
-                                   (let ((f (if priv (private-get ov (private-key pn env)) (js-get ov (to-key (k env))))))
+                                   (let ((f (if priv (private-get ov (pk env)) (js-get ov (to-key (k env))))))
                                      (if (if op (nullish? f) #f) SHORT (js-call f ov (as env)))))))))
                  (let ((f (cx-ch c sc)))
                    (fn (env) (let ((fv (f env))) (if (%eq? fv SHORT) SHORT (if (if op (nullish? fv) #f) SHORT (js-call fv (quote ()) (as env))))))))))
@@ -1024,8 +1024,8 @@
           ((if (%eq? ct (quote Member)) (%eq? (tag (kid callee 1)) (quote Super)) #f)
            (let ((g (cx-super-get callee sc)) (th (cx-this sc))) (fn (env) (let ((f (g env))) (js-call f (th env) (as env))))))
           ((if (%eq? ct (quote Member)) (%eq? (kid callee 3) 2) #f)
-           (let ((o (cx (kid callee 1) sc)) (pn (name-of (kid callee 2))))
-             (fn (env) (let* ((ov (o env)) (f (private-get ov (private-key pn env)))) (js-call f ov (as env))))))
+           (let ((o (cx (kid callee 1) sc)) (pk (priv-ref (name-of (kid callee 2)) sc)))
+             (fn (env) (let* ((ov (o env)) (f (private-get ov (pk env)))) (js-call f ov (as env))))))
           ((%eq? ct (quote Member))
            (let ((o (cx (kid callee 1) sc)) (k (member-key callee sc)))
              (fn (env) (let* ((ov (o env)) (kv (k env)) (f (js-get (coercible ov) (to-key kv)))) (js-call f ov (as env))))))
@@ -1296,7 +1296,7 @@
   (let ((tt (tag t)))
     (cond ((%eq? tt (quote Ident)) (cx-set (name-of (kid t 1)) sc))
           ((%eq? tt (quote Member)) (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (strict (strict? sc)))
-                                      (if (%eq? (kid t 3) 2) (let ((pn (name-of (kid t 2)))) (fn (env v) (private-set (o env) (private-key pn env) v)))
+                                      (if (%eq? (kid t 3) 2) (let ((pk (priv-ref (name-of (kid t 2)) sc))) (fn (env v) (private-set (o env) (pk env) v)))
                                           (fn (env v) (let* ((ov (o env)) (kv (k env))) (js-put ov (to-key kv) v strict))))))
           ((%eq? tt (quote DefaultTarget)) (cx-pattern t sc (quote assign)))
           (else (cx-pattern t sc (quote assign))))))
@@ -1531,7 +1531,7 @@
               (else (js-throw (suppressed-ctor () (list (%cdr d) (%cdr r) "An error was suppressed during disposal.") ())))))))
 
 ; ---- classes, private names, super, patterns: js-lib.qc and later sections define
-; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set private-key
+; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set
 ; cx-super-get cx-super-store cx-super-rmw cx-super-call cx-pattern cx-tagged
 
 ; ---- the realm ----
