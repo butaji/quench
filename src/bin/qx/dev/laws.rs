@@ -126,12 +126,17 @@ const KERNEL: &[RustLaw] = &[
     ("meta_tower", kernel_meta_tower),
     ("mix_power", kernel_mix_power),
     ("mix_p1", kernel_mix_p1),
+    ("offline_power", kernel_offline_power),
+    ("offline_p1", kernel_offline_p1),
+    ("offline_p2", kernel_offline_p2),
     ("loc_cap", kernel_loc_cap),
 ];
 
 const EVALUATOR: &str = "qc/kernel/eval.qc";
 /// The partial evaluator (a surface-QC program) and the surface forms it is expanded with.
 const MIX_SRC: &str = "qc/kernel/mix.qc";
+/// The offline mix (replacing MIX_SRC): the specializer, then the binding-time analysis ending in `mix`.
+const OFFLINE_SRC: [&str; 2] = ["qc/kernel/spec.qc", "qc/kernel/bta.qc"];
 const SURFACE: &str = "qc/kernel/surface.qc";
 
 
@@ -172,10 +177,25 @@ fn kernel_meta_tower() {
 /// Rust kernel: `mix` of `program` under `division` (a KQ list of (name value) pairs; names not
 /// listed are dynamic) is the residual term, returned as its value.
 pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
-    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
-    let mix = ql::kernel::write(&ql::kernel::run_bc_source(expansion.as_bytes())?);
+    residual_by(&[MIX_SRC], program, division)
+}
+
+/// The KQ term of the surface sources `files` (concatenated) followed by `tail`, expanded by SURFACE.
+fn expanded(files: &[&str], tail: &str) -> Result<String, String> {
+    let text: Vec<&str> = files.iter().map(|f| compiled(f)).collect();
+    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{tail}\n))))", compiled(SURFACE), text.join("\n"));
+    Ok(ql::kernel::write(&ql::kernel::run_bc_source(expansion.as_bytes())?))
+}
+
+/// `mix` of the sources `files` (whose expansion is the mix closure) on `program` under `division`.
+fn residual_by(files: &[&str], program: &str, division: &str) -> Result<ql::kernel::Value, String> {
+    let mix = expanded(files, "")?;
     let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
-    let v = ql::kernel::run_bc_source(call.as_bytes())?;
+    no_mix_error(ql::kernel::run_bc_source(call.as_bytes())?)
+}
+
+/// A mix result, or the message of its `(mix-error msg)`.
+fn no_mix_error(v: ql::kernel::Value) -> Result<ql::kernel::Value, String> {
     match &v {
         ql::kernel::Value::Pair(p) if matches!(&p.0, ql::kernel::Value::Sym(s) if &**s == "mix-error") => Err(items(&p.1).first().map_or_else(String::new, ql::kernel::show)),
         _ => Ok(v),
@@ -270,6 +290,56 @@ fn kernel_mix_p1() {
     for (x, want) in [(5, "120"), (10, "3628800")] {
         assert_eq!(run_residual(&residual, &format!("(x {x})")), want, "P1 residual at x = {x}");
     }
+}
+
+/// `kernel_mix_power` on the offline mix.
+fn kernel_offline_power() {
+    const POWER: &str = "(let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))";
+    let residual = residual_by(&OFFLINE_SRC, POWER, "((n 5))").unwrap_or_else(|e| panic!("mix failed: {e}"));
+    let mut faults = Vec::new();
+    residual_faults(&residual, &mut faults);
+    assert!(faults.is_empty(), "the residual of power has {faults:?}: {}", ql::kernel::show(&residual));
+    assert_eq!(run_residual(&residual, "(x 3)"), "243", "power residual at x = 3");
+}
+
+const FACT: &str = "(let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))";
+/// The evaluator applied to the program `prog`, a free name: P1 has it static, P2 compiles it.
+fn eval_on_prog() -> String {
+    format!("(let ((run {})) ((run prog) x))", compiled(EVALUATOR))
+}
+
+/// Typed Jones optimality of P1 on the offline mix: mix(eval, fact) is fact itself, one recursive fn of
+/// the same shape: no frame, no evaluator name, no closure of an op, no larger than the program.
+fn kernel_offline_p1() {
+    let residual = residual_by(&OFFLINE_SRC, &eval_on_prog(), &format!("((prog {FACT}))")).unwrap_or_else(|e| panic!("mix failed: {e}"));
+    let printed = ql::kernel::show(&residual);
+    for bad in ["%alloc", "%load", "%store", "%kind", "(quote fn)"] {
+        assert!(!printed.contains(bad), "P1 residual has {bad}: {printed}");
+    }
+    let tokens: Vec<&str> = printed.split(|c: char| c.is_whitespace() || c == '(' || c == ')').filter(|t| !t.is_empty()).collect();
+    assert_eq!(tokens.iter().filter(|t| **t == "fn").count(), 1, "P1 residual has one fn: {printed}");
+    let program = FACT.split_whitespace().count();
+    assert!(printed.split_whitespace().count() <= program, "P1 residual is larger than the program: {printed}");
+    for (x, want) in [(5, "120"), (10, "3628800")] {
+        assert_eq!(run_residual(&residual, &format!("(x {x})")), want, "P1 residual at x = {x}");
+    }
+}
+
+/// P2 on the offline mix: the compiler mix(spec, ann(eval)), made by mix applied to its own specializer,
+/// compiles fact to exactly mix(eval, fact).
+fn kernel_offline_p2() {
+    let spec = expanded(&OFFLINE_SRC[..1], "(spec ann svals)").unwrap_or_else(|e| panic!("expand: {e}"));
+    let mix = expanded(&OFFLINE_SRC, "").unwrap_or_else(|e| panic!("expand: {e}"));
+    let bta = expanded(&OFFLINE_SRC, "bta").unwrap_or_else(|e| panic!("expand: {e}"));
+    let ann = format!("(let ((bta {bta}\n)) (bta (quote {}\n) (quote (prog))))", eval_on_prog());
+    let ann = ql::kernel::write(&ql::kernel::run_bc_source(ann.as_bytes()).unwrap_or_else(|e| panic!("bta: {e}")));
+    let call = format!("(let ((mix {mix}\n)) (mix (quote {spec}\n) (quote ((ann {ann})))))");
+    let compiler = ql::kernel::run_bc_source(call.as_bytes()).unwrap_or_else(|e| panic!("P2: {e}"));
+    let compiler = ql::kernel::write(&no_mix_error(compiler).unwrap_or_else(|e| panic!("P2 mix: {e}")));
+    let compiled = format!("(let ((svals (quote ((prog {FACT}))))) {compiler})");
+    let target = ql::kernel::run_bc_source(compiled.as_bytes()).unwrap_or_else(|e| panic!("compiler: {e}"));
+    let p1 = residual_by(&OFFLINE_SRC, &eval_on_prog(), &format!("((prog {FACT}))")).unwrap_or_else(|e| panic!("P1: {e}"));
+    assert_eq!(ql::kernel::write(&target), ql::kernel::write(&p1), "the P2 compiler's target differs from P1");
 }
 
 /// The new core's line cap: the kernel's Rust sources and its `qc/kernel` programs (subdirectories
