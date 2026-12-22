@@ -62,7 +62,7 @@
 (define (settled-check p) (if (%null? p) 0 (if (%eq? (%load (%load p 3) 0) (quote rejected)) (js-throw (%load (%load p 3) 1)) 0)))
 (define (js-run tree) (js-run-with (fn () (script-run PRIMARY (kid tree 1)) (quote ()))))
 (define (js-run-with body)
-  (let ((r (reset (begin (set! G (mkglobals)) (%store PRIMARY (R-GLOBAL-LEX) (tbl-new 0)) (%store GLOBAL-LEX 0 (realm-lex PRIMARY))
+  (let ((r (reset (begin (on-overflow (fn (u) (throw-error RANGEERRP (quote "Maximum call stack size exceeded")))) (set! G (mkglobals)) (%store PRIMARY (R-GLOBAL-LEX) (tbl-new 0)) (%store GLOBAL-LEX 0 (realm-lex PRIMARY))
                          (set! OUT EMPTY)
                          (%cons OK (let ((p (body))) (begin (run-jobs) (settled-check p) OUT)))))))
     (if (%eq? (%car r) OK) (%cdr r) (%cons THROWN (%symcat (%symcat OUT (%symbytes (quote (85 110 99 97 117 103 104 116 32)))) (thrown-text (%cdr r)))))))

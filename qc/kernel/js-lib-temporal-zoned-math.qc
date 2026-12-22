@@ -11,7 +11,7 @@
         (bi "until" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-diff-of (zdt-of t) v o #f)))
         (bi "since" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-diff-of (zdt-of t) v o #t)))
         (bi "round" 1 (quote any) (quote (any)) (fn (t v) (zdt-round (zdt-of t) v)))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (zdt-text (zdt-of t))))))
+        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (zdt-text (zdt-of t) EMPTY)))))
 (define (zdt-with o v opts)
   (begin (if (obj? v) 0 (throw-type (quote with-not-object)))
          (if (if (%null? (js-get v (quote timeZone))) (%null? (js-get v (quote calendar))) #f) 0 (throw-type (quote with-tz-or-calendar)))

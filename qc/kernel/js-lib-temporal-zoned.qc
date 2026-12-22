@@ -87,6 +87,7 @@
 (define (zdt-own-getter-rows)
   (list (bi "timeZoneId" 0 (quote any) (quote ()) (fn (t) (zdt-id (zdt-of t))))
         (bi "offset" 0 (quote any) (quote ()) (fn (t) (zdt-off-text (zdt-off (zdt-of t)))))
+        (bi "weekOfYear" 0 (quote any) (quote ()) (fn (t) (iso-week (pd-slots (zdt-as-date (zdt-of t))))))
         (bi "offsetNanoseconds" 0 (quote any) (quote ()) (fn (t) (zdt-off (zdt-of t))))
         (bi "epochMilliseconds" 0 (quote any) (quote ()) (fn (t) (sb-int (inst-ms-floor (zdt-ns (zdt-of t))))))
         (bi "epochNanoseconds" 0 (quote any) (quote ()) (fn (t) (sb->big (zdt-ns (zdt-of t)))))
