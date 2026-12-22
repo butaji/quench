@@ -196,7 +196,7 @@
          (cmake (if (%null? ctor) #f (cfn-ctor (if has-super (quote %home-dctor) (quote %home-ctor)) (kid ctor 2) (kid ctor 3) sc-c)))
          (nparams (if (%null? ctor) 0 (param-count (kid ctor 2))))
          (plans (map (fn (m) (cx-class-member m sc-c)) (kid e 4)))
-         (fname (cond ((not (%null? cname)) cname) ((%null? name) EMPTY) (else name))))
+         (fname (cond ((not (%null? (kid e 1))) (public-name (kid e 1))) ((%null? name) EMPTY) (else name))))
     (let ((cp (list privs cname has-super hc cmake nparams plans (slot-index (quote %ctor) sc-c 0)
                     (slot-index (quote %fields) sc-c 0) (if (%null? cname) 0 (slot-index cname sc-c 0)) fname)))
       (fn (env) (class-run cp env)))))
