@@ -8,7 +8,7 @@
   (let ((files (shape-files ch)))
     (let* ((parts (keep (fn (p) (not (%null? p))) (deal files 4))) (rs (run-all (map (fn (fs) (app (list (qx) (quote check) (quote shape-form)) fs)) parts))))
       (let ((lines (concat-map (fn (p) (let ((r (%cdr p)))
-                                              (if (= (nth r 0) 0) (map text (split-lines (bytes (nth r 2))))
+                                              (if (= (int-in (nth r 0)) 0) (map text (split-lines (bytes (nth r 2))))
                                                   (list (%symcat (%car p) (quote ": unreadable lines > 500 lines > 40 complexity"))))))
                                     (zip (map (fn (p) (%car p)) parts) rs))))
         (map (fn (k) (let ((bad (keep (fn (l) (has-text? (nth k 1) l)) lines)))

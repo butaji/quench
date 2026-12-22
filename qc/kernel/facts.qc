@@ -10,7 +10,6 @@
 (define COPIED 75) (define CALLS 76) (define LT 77) (define TOPS 78) (define LOOSE 79) (define LEANS 80) (define OWN 81) (define BY-NAME 82)
 (define FACTS-FIELDS 83)
 (define (new-id fx) (begin (%store fx NID (%add (%load fx NID) 1)) (%store (%load fx LINE) (%load fx NID) (%load fx CURLINE)) (%load fx NID)))
-(define (id-num x) (if (%eq? (%kind x) (quote int)) x 0))
 (define (row-at b i) (let ((x (%load b (id-num i)))) (if (%eq? (%kind x) (quote list)) x (quote ()))))
 (define (head-of xs) (if (%eq? (%kind xs) (quote list)) (%car xs) 0))
 

@@ -165,7 +165,7 @@
               (else (list (quote ambiguous) (quote ()) (quote ()) (quote ())))))))
 (define (mod-namespace) (mod-ns-object (quote Module) (quote ())))
 (define (mod-ns-object tag data)
-  (let ((ns (mkobj NULL (quote module) data))) (begin (def-data ns SYM-TOSTRINGTAG tag 0) (%store ns 6 (%and (%load ns 6) (%xor -1 1))) ns)))
+  (let ((ns (mkobj NULL (quote module) data))) (begin (mark-index ns 0) (def-data ns SYM-TOSTRINGTAG tag 0) (%store ns 6 (%and (%load ns 6) (%xor -1 1))) ns)))
 (define (module-entry o k)
   (if (mod-deferred? o) (deferred-entry o k)
       (let ((e (find o k)))
