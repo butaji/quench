@@ -158,7 +158,7 @@
         ((is? (quote debugger)) (next!) (semi!) (n0 (quote Empty)))
         ((is? (quote import)) (if (if (peek? LP) 1 (peek? (quote .))) (expr-stmt!) (if top (import-decl!) (unexpected))))
         ((is? (quote export)) (if top (export-decl!) (unexpected)))
-        ((if (is? (quote <name>)) (peek? (quote :)) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
+        ((if (is? (quote <name>)) (if (after-name-may? 58) (peek? (quote :)) 0) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
         ((if (is? (quote await)) (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC)) 0 (peek? (quote :))) 0)
          (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote await)) (sub-stmt! 1))))
         ((if (is? (quote yield)) (if (not IN-GEN) (not STRICT) 0) 0) (if (peek? (quote :)) (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote yield)) (sub-stmt! 1))) (expr-stmt!)))
@@ -673,6 +673,11 @@
       (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
             ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
             (else (%lt 127 c))))))
+; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
+(define (after-name-may? ch)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c 47) 1 (%lt 127 c))))))
 ; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
 (define (arrow-skip?)
   (if (is? LP) 0
