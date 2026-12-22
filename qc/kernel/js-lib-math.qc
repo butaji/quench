@@ -78,7 +78,7 @@
 (define (f16-quantum ax) (let ((qe (+ (%cdr (fdecompose ax)) F16-QE-OFFSET))) (if (< qe F16-MIN-QE) F16-MIN-QE qe)))
 (define (f16-int y)
   (let* ((n (ffloor y)) (fr (%fsub y n)))
-    (if (if (%flt 0.5 fr) #t (if (%feq fr 0.5) (%eq? (%and (%f2i n) 1) 1) #f)) (%fadd n 1.0) n)))
+    (if (if (%flt 0.5 fr) #t (if (%feq fr 0.5) (%eq? (%and (f->int n) 1) 1) #f)) (%fadd n 1.0) n)))
 
 (define RNG-SEED 88172645463325252) (define RNG-MUL 6364136223846793005) (define RNG-INC 1442695040888963407)
 (define RNG-MASK 9007199254740991)
