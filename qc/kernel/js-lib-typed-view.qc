@@ -1,13 +1,8 @@
-; js-lib-typed-view.qc: DataView (typed family): the view record [buffer bytes byteOffset byteLength] and the getX / setX rows,
-; one pair per element kind of the kind table (js-lib-typed.qc), each row derived from its kind; Float16 is added after them.
-
 (define (dv-check d i n) (if (%lt (%sub (%load d 3) i) n) (throw-range (quote Offset-outside-DataView)) 0))
-; the byte at k of a value (little-endian: k; big-endian: from the top)
 (define (dv-pos k n le) (if le k (%sub (%sub n 1) k)))
 (define (dv-get-loop bytes base tmp n le k) (if (%lt k n) (begin (%store tmp k (%load bytes (%add base (dv-pos k n le)))) (dv-get-loop bytes base tmp n le (%add k 1))) 0))
 (define (dv-set-loop bytes base tmp n le k) (if (%lt k n) (begin (%store bytes (%add base (dv-pos k n le)) (%load tmp k)) (dv-set-loop bytes base tmp n le (%add k 1))) 0))
 (define (dv-live d) (if (ty-detached? (%load d 0)) (throw-type (quote detached-ArrayBuffer)) d))
-; the getX of kind r: d is the DataView (its row checks the receiver); the index converts before the endianness
 (define (dv-get d0 idx le r)
   (let* ((d (obj-data d0)) (i (ty-index idx)) (n (kind-size r)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) (dv-get-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) ((kind-read r) tmp 0))))
@@ -15,7 +10,6 @@
   (let* ((d (obj-data d0)) (i (ty-index idx)) (n (kind-size r)) (x (to-number v)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) ((kind-write r) tmp 0 x)
            (dv-set-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) (quote ()))))
-; new DataView(buffer, byteOffset, byteLength): the prototype from new.target comes last, after the checks
 (define (dv-new nt P bufv offv lenv)
   (if (ty-buffer? bufv)
       (let* ((bl (ty-ab-len bufv)) (off (ty-index offv)))
@@ -26,7 +20,6 @@
                           (begin (%store d 0 bufv) (%store d 1 (ty-ab-bytes bufv)) (%store d 2 off) (%store d 3 n)
                                  (mkobj (proto-from nt P) (quote dataview) d)))))))
       (throw-type (quote DataView-needs-ArrayBuffer))))
-; the rows of one kind: getX (byteOffset) and setX (byteOffset, value, littleEndian)
 (define (dv-rows r)
   (list (bi (%symcat "get" (kind-base r)) 1 (quote dataview) (quote (any any)) (fn (d i le) (dv-get d i le r)))
         (bi (%symcat "set" (kind-base r)) 2 (quote dataview) (quote (any any any)) (fn (d i v le) (dv-set d i v le r)))))

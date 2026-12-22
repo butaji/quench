@@ -1,8 +1,3 @@
-; js-lib-typed-atomics.qc: the Atomics object (typed family) over integer element kinds only (no BigInt kinds). One realm has
-; one agent, so nothing ever waits: wait returns "timed-out" or "not-equal" and notify wakes nobody.
-; Every function is a builtin row (js-lib.qc): the this word is any (Atomics ignores its receiver); the operands convert
-; inside the algorithm, in spec order (the typed array is validated first, then the index, then the value).
-
 (define (at-ta v waitable)
   (if (tv? v)
       (if (at-int-kind? (kind-base (ty-kind v)) waitable) v (throw-type (quote Atomics-needs-integer-typed-array)))
@@ -13,11 +8,9 @@
       (case name ((Int8 Uint8 Int16 Uint16 Int32 Uint32) 1) (else 0))))
 (define (at-index ta v)
   (let ((i (ty-index v))) (if (%lt i (ty-len ta)) i (throw-range (quote Atomics-index-out-of-range)))))
-; read-modify-write: f gives the new element from the old one and the operand; the old element is the result
 (define (at-rmw ta0 iv vv f)
   (let* ((ta (at-ta ta0 #f)) (i (at-index ta iv)) (v (to-int32 vv)) (old (ty-get ta i)))
     (begin (ty-put ta i (f old v)) old)))
-; the value an element of this kind holds after a store of v (wraps to the element's width)
 (define (at-norm ta v)
   (let* ((r (ty-kind ta)) (tmp (%alloc (kind-size r))))
     (begin ((kind-write r) tmp 0 v) ((kind-read r) tmp 0))))

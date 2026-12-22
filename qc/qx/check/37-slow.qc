@@ -1,4 +1,3 @@
-; ---- slow-code rules: each program of qc/kernel/slow-tests/ is refused by the rule named, or () runs ----
 (define (SLOW-DIR) (quote qc/kernel/slow-tests/))
 (define (SLOW-CASES)
   (quote ((01-append-snoc.qc append-in-loop)

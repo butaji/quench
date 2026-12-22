@@ -1,7 +1,4 @@
-; js-lib-intl-collator.qc: Intl.Collator on the kernel (ECMA-402), over the core in js-lib-intl.qc. Slots live in
-; the object's table (brand intl-collator); compare is a cached bound function; String localeCompare uses a collator.
-
-(define COL-NONE (%alloc 1))           ; an option or extension value that was not given
+(define COL-NONE (%alloc 1))
 (define COL-LANGS
   (quote ("af" "am" "ar" "as" "az" "be" "bg" "bn" "bs" "ca" "cs" "cy" "da" "de" "el" "en" "es" "et" "eu" "fa" "fi"
           "fil" "fr" "ga" "gl" "gu" "he" "hi" "hr" "hu" "hy" "id" "is" "it" "ja" "ka" "kk" "km" "kn" "ko" "ky" "lo"
@@ -19,7 +16,6 @@
       (def-builtins STRP (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
       I)))
 
-; ---- construction (InitializeCollator) ----
 (define (col-ctor P AV args nt)
   (let ((o (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-collator))))
     (begin (col-init! o AV (arg args 0) (arg args 1)) o)))
@@ -45,14 +41,12 @@
         ((col-type-sub? (%car xs)) (col-all-subs? (%cdr xs)))
         (else #f)))
 (define (col-type-sub? t) (if (intl-all? t intl-alnum?) (intl-in-range? (%byte-len t) 3 8) #f))
-; the options that feed ResolveLocale, as a JS object with the keys co, kn and kf
 (define (col-ext-obj co-raw num-raw cf-raw)
   (let ((o (plain-object)))
     (begin (col-put-if o "co" co-raw) (col-put-if o "kn" (col-bool-str num-raw)) (col-put-if o "kf" cf-raw) o)))
 (define (col-put-if o k v) (if (%eq? v COL-NONE) 0 (def-data o k v 7)))
 (define (col-bool-str v) (cond ((%eq? v COL-NONE) v) (v "true") (else "false")))
 
-; ---- the resolved slots: the locale, its collation, numeric and caseFirst values, ignorePunctuation ----
 (define (col-finish! o rec usage sens igp-raw)
   (let* ((tag (intl-rec-locale rec)) (subs (intl-base-subtags (intl-split tag))) (lang (%car subs))
          (kv (intl-rec-kv rec)) (own (intl-ext-values (intl-split tag)))
@@ -70,7 +64,6 @@
       (intl-slot! o (quote numeric) (bool (%eq? kn "true")))
       (intl-slot! o (quote caseFirst) (if (%null? kf) "false" kf))
       o)))
-; an extension value stays in the resolved locale only when the requested tag itself carries it, unchanged
 (define (col-kept own key v) (if (%null? v) v (if (%eq? (tbl-get own key (quote ())) v) v (quote ()))))
 (define (col-fold-mode lang usage sens co)
   (cond ((if (%eq? sens "base") #t (%eq? sens "case")) "acc")
@@ -80,7 +73,6 @@
 (define (col-locale subs ext) (if (%null? ext) (intl-join subs) (intl-join (app subs (%cons "u" ext)))))
 (define (col-ext co kf kn) (app (col-kv-subs "co" co) (app (col-kv-subs "kf" kf) (col-kv-subs "kn" kn))))
 (define (col-kv-subs key v) (cond ((%null? v) (quote ())) ((%eq? v "true") (list1 key)) (else (list key v))))
-; a collation option the locale does not support falls back to the tag's own collation
 (define (col-co-pick lang v own-v)
   (let ((c (col-co-val lang v))) (if (%null? c) (col-co-val lang own-v) c)))
 (define (col-co-val lang co)
@@ -92,7 +84,6 @@
 (define (col-kf-val v) (if (case v (("upper" "lower" "false") 1) (else 0)) v (quote ())))
 (define (col-kn-val v) (cond ((%eq? v "true") v) ((%eq? v "false") v) (else (quote ()))))
 
-; ---- the instance: brand check, resolvedOptions, the bound compare ----
 (define (collator-this this) (intl-this-of this (quote intl-collator)))
 (define (col-resolved o)
   (let ((r (plain-object)))
@@ -112,7 +103,6 @@
     (col-compare o x y)))
 (define (col-str-this v) (if (nullish? v) (throw-type (quote locale-compare-on-nullish)) (to-string v)))
 
-; ---- CompareStrings: keys first (punctuation, accents by sensitivity), then the case-aware order ----
 (define (col-compare o x y)
   (let* ((sens (intl-slot o (quote sensitivity))) (igp (intl-slot o (quote igp))) (mode (intl-slot o (quote fold))))
     (col-cmp-keys (col-key x igp mode) (col-key y igp mode) (col-casey? sens))))
@@ -123,7 +113,6 @@
 (define (col-cmp-keys x y casey?)
   (let* ((lx (intl-lower x)) (ly (intl-lower y)) (p (col-cmp-at lx ly 0 (%byte-len lx) (%byte-len ly))))
     (if (if (%eq? p 0) casey? #f) (col-tie x y) p)))
-; equal ignoring case: the lowercase form sorts first
 (define (col-tie x y)
   (let* ((cx (%symbyte x 0)) (cy (%symbyte y 0)) (raw (col-cmp-at x y 0 (%byte-len x) (%byte-len y))))
     (cond ((if (col-upper? cx) (%eq? cy (%add cx 32)) #f) 1)
@@ -136,11 +125,9 @@
         (else (let ((a (%symbyte x i)) (b (%symbyte y i)))
                 (cond ((%lt a b) -1) ((%lt b a) 1) (else (col-cmp-at x y (%add i 1) nx ny)))))))
 
-; ---- key transforms on byte codes: punctuation and Latin-1 accents ----
 (define (col-punct-code? c)
   (cond ((%eq? c 32) #t) ((%lt c 33) #f) ((%lt c 48) #t) ((%lt c 58) #f) ((%lt c 65) #t)
         ((%lt c 91) #f) ((%lt c 97) #t) ((%lt c 123) #f) ((%lt c 127) #t) (else #f)))
-; a UTF-8 lead byte 195 (U+00C0..U+00FF) with a Latin letter behind it folds to the ASCII letter
 (define (col-fold cs)
   (cond ((%null? cs) cs)
         ((%eq? (%car cs) 195) (col-fold-latin cs))
@@ -149,7 +136,6 @@
   (let* ((rest (%cdr cs)) (l (if (%null? rest) 0 (col-letter-of (%car rest)))))
     (if (%eq? l 0) (%cons (%car cs) (col-fold rest)) (%cons l (col-fold (%cdr rest))))))
 (define (col-letter-of b) (if (if (%le 128 b) (%le b 191) #f) (col-letter (%add b 64)) 0))
-; the phonebook order: a, o, u with an umlaut sort as the letter then e (ä as ae)
 (define (col-umlaut cs)
   (cond ((%null? cs) cs)
         ((%eq? (%car cs) 195) (col-umlaut-pair cs))

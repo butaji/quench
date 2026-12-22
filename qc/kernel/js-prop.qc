@@ -1,12 +1,9 @@
-; property descriptors: a 4-word block [value getter setter fields], fields the flags plus HAS bits
-
 (define (data-desc v fl) (mkdesc v (quote ()) (quote ()) (%or fl (%or 16 (%or 128 (%or 256 512))))))
 (define (mkdesc v g s f) (let ((d (%alloc 4))) (%store d 0 v) (%store d 1 g) (%store d 2 s) (%store d 3 f) d))
 (define (desc-has? d b) (%eq? (%and (%load d 3) b) b))
 (define (desc-flag? d b) (%eq? (%and (%load d 3) b) b))
 (define (accessor-desc? d) (if (desc-has? d 32) #t (desc-has? d 64)))
 (define (data-desc? d) (if (desc-has? d 16) #t (desc-has? d 128)))
-; [[DefineOwnProperty]]: ValidateAndApplyPropertyDescriptor; arrays check indices and length
 (define (js-define o k d)
   (cond ((%eq? (%load o 2) (quote proxy)) (PROXY-DEFINE o k d))
         ((typed-absorbs? o k) (typed-define o k d))
@@ -31,7 +28,6 @@
         (else (ord-define o k d))))
 (define (plain-desc? d) (if (desc-has? d 16) (if (desc-flag? d 1) (if (desc-flag? d 2) (if (desc-flag? d 4) (if (desc-has? d 128) (if (desc-has? d 256) (desc-has? d 512) #f) #f) #f) #f) #f) #f))
 (define (desc-value d cur) (if (desc-has? d 16) (%load d 0) (if (%null? cur) (quote ()) (%load cur 1))))
-; whether defining d over the current entry cur (or none) is allowed
 (define (ord-check cur d)
   (if (%null? cur) #t
       (if (has-flag? cur 4) #t
@@ -71,7 +67,6 @@
 (define (apply-desc-bits e d)
   (begin (set-bit e 1 (desc-has? d 128) (desc-flag? d 1)) (set-bit e 2 (desc-has? d 256) (desc-flag? d 2)) (set-bit e 4 (desc-has? d 512) (desc-flag? d 4))))
 (define (set-bit e b has on) (if has (%store e 2 (if on (%or (%load e 2) b) (%and (%load e 2) (%xor -1 b)))) 0))
-; the proxy hooks: js-lib.qc's Proxy defines them; until then a proxy is an ordinary object
 (define (PROXY-GET o k r) (proxy-hook 0 (list (quote get) o k r)))
 (define (PROXY-SET o k x r) (proxy-hook 0 (list (quote set) o k x r)))
 (define (PROXY-HAS o k) (proxy-hook 0 (list (quote has) o k)))

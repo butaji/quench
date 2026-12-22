@@ -1,6 +1,5 @@
 (define (EVAL) (%load REALM 0)) (define (ARRAYITER-NEXT) (%load REALM 1)) (define (ARRAY-VALUES) (%load REALM 2))
 (define (make-eval) (native (quote eval) 1 (fn (this args nt) (indirect-eval-value (first args)))))
-; the array iterator: next walks the array by index until its length
 (define (make-arrayiter-next)
   (native (quote next) 0
     (fn (this args nt)
@@ -29,11 +28,9 @@
       (install-dynamic-ctors)
       (install-bigint g)
       g)))
-; the text of an uncaught value: an error's name and message, or the value's text
 (define (thrown-text v)
   (let ((r (reset (%cons OK (if (obj? v) (%symcat (%symcat (to-string (js-get v (quote name))) (%symbytes (quote (58 32)))) (to-string (js-get v (quote message)))) (to-string v))))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
-; eval and Function parse with the JS front end the run was given (PARSE): (PARSE TEXT NAME GOAL) is a tree
 (define PARSE ())
 (define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
 (define (js-run tree)
@@ -41,7 +38,6 @@
                          (set! OUT EMPTY)
                          (%cons OK (begin (script-run (kid tree 1)) (run-jobs) OUT))))))
     (if (%eq? (%car r) OK) (%cdr r) (%cons THROWN (%symcat (%symcat OUT (%symbytes (quote (85 110 99 97 117 103 104 116 32)))) (thrown-text (%cdr r)))))))
-; a script: var and function names are properties of the global object, the rest a script frame
 (define (script-run ss)
   (let* ((sc (strict-sc ss (quote ()))) (lex (keep (fn (d) (pair? d)) (lexical-decls ss)))
          (vars (uniq (app (var-names ss) (app (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))) (if (strict? sc) (quote ()) (annexb-body ss))))))

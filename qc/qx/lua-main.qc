@@ -1,6 +1,3 @@
-; The quench binary's Lua entry: `quench FILE.lua ARGS...` reads the chunk, parses it with the Lua front
-; end (bound as lua-parser-fn by the image), and runs it with ARGS as its `arg` strings. The value is the
-; chunk's output text, or (error . MESSAGE).
 (define (quench-lua parse)
   (let ((argv (%cdr (%sys-args))))
     (let ((file (%car argv)) (src (%sys-read (%car argv))))

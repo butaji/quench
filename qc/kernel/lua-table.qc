@@ -1,8 +1,3 @@
-; lua-table.qc: Lua tables on the values of lua.qc: raw access (norm-key, raw-get, tset), the array part, and
-; the metatable steps of indexing and assignment (index, set-index). A table is the object of layout.qc.
-
-; a Lua table: the object of layout.qc, its own entries being the keys other than 1..n (see lang.qc).
-; A table is created at run time: reset keeps its allocation and stores residual.
 (define (table0)
   (let ((t (%alloc T-WORDS)))
     (begin (%store t T-SHAPE ROOT) (%store t T-META (quote ())) (%store t T-ARRAY (quote ()))
@@ -11,7 +6,6 @@
 (define (fill-items t vs i)
   (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
 (define (tset t k v) (tset-at NOSITE t k v))
-; t[k0] = v at the site s: a nil or NaN key is an error there
 (define (tset-at s t k0 v)
   (let* ((k (norm-key k0)) (n (%load t T-N)))
     (if (%null? k) (lua-error-at s (quote "table index is nil")) 0)
@@ -19,16 +13,13 @@
     (if (if (int? k) (if (%lt 0 k) (%le k (%add n 1)) #f) #f)
         (if (%lt k (%add n 1)) (ta-put t (%sub k 1) v) (if (%null? v) (set-own t k v) (ta-push t v)))
         (set-own t k v))))
-; slot i of the array part is set; a nil in the last slot shrinks n past the nils before it
 (define (ta-put t i v)
   (begin (%store (%load t T-ARRAY) i v)
          (if (if (%null? v) (%eq? i (%sub (%load t T-N) 1)) #f) (%store t T-N (ta-trim (%load t T-ARRAY) i)) 0)))
 (define (ta-trim b m) (if (if (%lt 0 m) (%null? (%load b (%sub m 1))) #f) (ta-trim b (%sub m 1)) m))
-; the value v is appended as slot n+1, then the entry of key n+2 (if any) joins the array part
 (define (ta-push t v)
   (let ((n (%load t T-N)))
     (begin (%store (ta-room t n) n v) (%store t T-N (%add n 1)) (ta-take t))))
-; the slots of the array part's block (0 before it exists)
 (define (ta-cap t) (let ((b (%load t T-ARRAY))) (if (%null? b) 0 (%len b))))
 (define (ta-room t n)
   (let ((b (%load t T-ARRAY)) (cap (ta-cap t)))
@@ -38,8 +29,6 @@
 (define (ta-take t)
   (let* ((k (%add (%load t T-N) 1)) (v (get-own t k)))
     (if (%null? v) 0 (begin (set-own t k (quote ())) (ta-push t v)))))
-; a table's own entry (raw), then its metatable's __index (a table is indexed again, a fn called)
-; a float key with an integer value is that integer
 (define (norm-key k) (if (flt? k) (if (%feq k (%i2f (%f2i k))) (%f2i k) k) k))
 (define (raw-get t k0)
   (let ((k (norm-key k0)))
@@ -67,4 +56,3 @@
                   (else (set-index h k v d))))
           (tset-at d t k v))
       (kind-error (quote "index a ") t d)))
-

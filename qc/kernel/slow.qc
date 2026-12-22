@@ -1,16 +1,3 @@
-; slow.qc: the rules by which qx refuses to build slow QC (qc/kernel/LAWS.md). (slow-check TERM) takes a
-; program's KQ term (surface.qc's expansion, a datum) and returns its violations, each a list
-; (FUNCTION RULE WHAT FIX); () when the program passes. Needs lib/table.qc, words.qc and facts.qc.
-;
-; facts.qc labels the term and holds its node tables: GROUPS (the let groups, whose lambda bindings are the
-; functions), INITN, NAMEOF, FREES. A function's summary is a fold of its body's nodes (fold-nodes does not
-; enter nested lambdas). A loop is a function that calls itself. A walk is a parameter a loop passes on as
-; (%cdr P); an append walk copies P cell by cell, (%cons (%car P) (SELF ..)), onto a tail that is a list when
-; P ends (app, snoc); a search walk allocates nothing (len, nth, mem?, assq). Every rule is a row over the
-; summaries and walks, so a new rule adds a row and not a pass.
-
-; ---- labeled nodes (facts.qc): (A c f args), (O op c args), (I c test then else), (V id), (L l ids body fvs),
-; (K v), (T binds body), (R t), (H k t)
 (define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
 (define (not x) (if x #f #t))
 (define (some? f xs) (cond ((%null? xs) #f) ((f (%car xs)) #t) (else (some? f (%cdr xs)))))
@@ -26,18 +13,14 @@
 (define (call-head n) (if (tag? n (quote A)) (var-id (nth n 2)) 0))
 (define (int-const? n) (if (tag? n (quote K)) (%eq? (%kind (nth n 1)) (quote int)) #f))
 (define (lam? e) (tag? e (quote L)))
-; the call of id: (A c (V id) args)
 (define (call-of? id n) (if (tag? n (quote A)) (%eq (call-head n) id) #f))
 (define (name-of id)
   (let ((n (%load NAMEOF id))) (if (%eq? (%kind n) (quote sym)) n (free-name id FREES))))
 (define (free-name id fs) (if (%null? fs) 0 (if (%eq (%cdr (%car fs)) id) (%car (%car fs)) (free-name id (%cdr fs)))))
 (define ALLOC-OPS (tbl-set-of (quote (%cons %alloc %symcat %symbytes %bytes-new))))
-; an op that allocates, or a lambda (a closure)
 (define (alloc-node? n)
   (if (tag? n (quote L)) #t (if (tag? n (quote O)) (tbl-has? ALLOC-OPS (op-name n)) #f)))
 
-; ---- functions and summaries. A function is a binding (ID L) of a let group to a lambda L; its summary is
-; (ID PARAMS NODES CALLS): NODES the nodes of its body, CALLS the argument lists of its calls of itself
 (define (fun-binds gs acc)
   (if (%null? gs) acc (fun-binds (%cdr gs) (fun-binds-in (nth (%car gs) 1) acc))))
 (define (fun-binds-in bs acc)
@@ -53,9 +36,6 @@
 (define (sum-tests s) (keep (fn (n) (tag? n (quote I))) (sum-nodes s)))
 (define (sum-apps s) (keep (fn (n) (if (tag? n (quote A)) #t (tag? n (quote O)))) (sum-nodes s)))
 
-; ---- walks: the walk table ws, keyed by a function's id: (AT KIND COUNTERS), AT the positions (last first)
-; of the parameters a call of itself passes on as (%cdr P), KIND append, zip, other or search, COUNTERS the
-; positions a call counts with (%sub P N) or (%add P N)
 (define (walk-of ws id) (tbl-get ws id #f))
 (define (walk-kind? w k) (if w (%eq? (nth w 1) k) #f))
 (define (walked-args a kind ws)
@@ -81,7 +61,6 @@
           ((pair? (%cdr at)) (quote zip))
           ((some? alloc-node? (sum-nodes s)) (quote other))
           (else (quote search)))))
-; a copy: (%cons (%car P) (SELF ..)) in the body, and a test (%null? P) whose then-branch ends the list
 (define (appends? s p)
   (if (some? (fn (a) (copy-cons? s p a)) (sum-apps s))
       (some? (fn (i) (if (op-on? (quote %null?) p (nth i 2)) (list-tail? p (nth i 3)) #f)) (sum-tests s))
@@ -104,9 +83,7 @@
                    (tbl-put! ws (sum-id s) (list at (walk-kind s at) (counters s))))
                (walk-each (%cdr ss) ws)))))
 
-; ---- rule rows: each (s ws) -> violations of the function of summary s
 (define (violation s rule what fix) (list (name-of (sum-id s)) rule what fix))
-; append-in-loop: argument i of a call of itself is an append walk of its own parameter i
 (define (append-in-loop s ws)
   (let go ((ps (sum-params s)) (i 0) (acc (quote ())))
     (cond ((%null? ps) acc)
@@ -119,7 +96,6 @@
 (define (appended? p a ws)
   (if (tag? a (quote A)) (some? (fn (x) (%eq (var-id x) p)) (walked-args a (quote append) ws)) #f))
 
-; search-in-loop: a loop searches, in every pass, a list it passes on unchanged to the next pass
 (define (search-in-loop s ws)
   (let ((kept (kept-params s)))
     (let go ((as (keep (fn (n) (if (tag? n (quote A)) (not (call-of? (sum-id s) n)) #f)) (sum-nodes s))) (acc (quote ())))
@@ -134,7 +110,6 @@
                                            (quote "search once before the loop and pass on what you need, or keep it in a table (lib/table.qc) or a block"))
                                 acc)))
           (else (go (%cdr xs) acc)))))
-; the parameters every call of itself passes on unchanged (none when it doesn't call itself)
 (define (kept-params s)
   (let ((t (tbl-new 0)) (calls (sum-calls s)))
     (let go ((ps (sum-params s)) (i 0))
@@ -142,13 +117,10 @@
             ((if (%null? calls) #f (all? (fn (args) (%eq (var-id (arg-at args i)) (%car ps))) calls))
              (begin (tbl-put! t (%car ps) #t) (go (%cdr ps) (%add i 1))))
             (else (go (%cdr ps) (%add i 1)))))))
-; a call that counts from a constant (nth xs 1): it reaches a fixed depth, a constant cost
 (define (fixed-depth? a ws)
   (let ((w (walk-of ws (call-head a))))
     (if w (some? (fn (i) (int-const? (arg-at (args-of a) i))) (nth w 2)) #f)))
 
-; fixed-table-search: a search walk over a list fixed in the program text, a quoted list or a define of one
-; that is used as a test (of if or cond, or under not, and or or): a membership test
 (define (fixed-table-search s ws)
   (let go ((as (test-calls s)) (acc (quote ())))
     (if (%null? as) acc
@@ -161,7 +133,6 @@
                                        (quote "dispatch with case on the literal keys"))
                             acc)))
         (else (fixed-args a (%cdr xs) s acc))))
-; the calls a function's tests make, looking through not, and and or (their parts are tests too); each once
 (define (test-calls s)
   (let ((seen (tbl-new 0)))
     (keep (fn (a) (if (tbl-has? seen (nth a 1)) #f (begin (tbl-put! seen (nth a 1) #t) #t)))
@@ -175,7 +146,6 @@
          (let ((t (%car ts)))
            (test-apps (%cdr ts) (test-apps (list (nth (%car (nth t 1)) 1) (nth (nth t 2) 4)) acc))))
         (else (test-apps (%cdr ts) acc))))
-; the expansions of and and or (surface.qc): (if a b 0), and (let ((or% a)) (if or% or% rest)); their parts are tests
 (define (and-shape? t)
   (if (tag? t (quote I)) (if (tag? (nth t 4) (quote K)) (if (%eq? (%kind (nth (nth t 4) 1)) (quote int)) (%eq (nth (nth t 4) 1) 0) #f) #f) #f))
 (define (or-shape? t)
@@ -193,7 +163,6 @@
         ((tag? x (quote V)) (table-id? (var-id x)))
         ((tag? x (quote A)) (if (%null? (args-of x)) (table-id? (call-head x)) #f))
         (else #f)))
-; a table: a quoted list, or a function of no parameters that returns one (define N (quote ...)), (define (N) ...)
 (define (table-id? id) (table-term? (%load INITN id)))
 (define (table-term? e)
   (cond ((tag? e (quote K)) (pair? (nth e 1)))
@@ -206,14 +175,8 @@
 
 (define (RULES) (list append-in-loop search-in-loop fixed-table-search))
 
-; ---- the check
 (define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (app ((%car rules) s ws) acc))))
 
-; ---- let groups: a group is letrec*: its functions see its values as nil until the group is done, so a value
-; may not call a function of the group that reads (itself or through other functions of the group) a value of
-; the group. A name is bound once. ctx = (FNS VALS TAINT PENDING): FNS and VALS the binder ids of the group's
-; functions and values, TAINT[id] whether a function of the group reads a value of the group when called, and
-; PENDING[id] the values not bound yet.
 (define (group-check g acc)
   (let* ((bs (nth g 1)) (ctx (group-ctx bs)))
     (early-reads bs ctx (dups bs (tbl-new 0) acc))))
@@ -227,8 +190,6 @@
         (begin (if (lam? (nth b 1)) (tbl-put! fns (%car b) #t)
                    (begin (tbl-put! vals (%car b) #t) (tbl-put! pend (%car b) #t)))
                (group-kinds (%cdr bs) fns vals pend)))))
-; names bound twice: the later binding is reported. _ is exempt: surface.qc names the sequencing and boxing
-; binders it makes _ (a let of several boxed variables has one per variable), and no call means one of them.
 (define (dups bs names acc)
   (cond ((%null? bs) acc)
         ((%eq? (name-of (%car (%car bs))) (quote _)) (dups (%cdr bs) names acc))
@@ -238,8 +199,6 @@
                                               (quote "rename one of them"))
                                         acc))))
         (else (begin (tbl-put! names (name-of (%car (%car bs))) #t) (dups (%cdr bs) names acc)))))
-; a value whose expression reads a value of the group not bound yet (itself or a later one), or calls a
-; function that reads a value of the group. The values and functions of e are its nodes outside lambdas.
 (define (early-reads bs ctx acc)
   (cond ((%null? bs) acc)
         ((lam? (nth (%car bs) 1)) (early-reads (%cdr bs) ctx acc))
@@ -263,7 +222,6 @@
                              acc)))
         (else (early-calls n (%cdr ns) ctx acc))))
 (define (call-head-in-group? n ctx) (if (tag? n (quote A)) (tbl-has? (nth ctx 0) (call-head n)) #f))
-; does the function of id read a value of the group when called (through the functions of the group it calls)
 (define (taint? id ctx)
   (let ((memo (nth ctx 2)))
     (if (tbl-has? memo id) (tbl-get memo id #f)
@@ -276,7 +234,6 @@
           (if (tbl-has? (nth ctx 0) (var-id n)) (taint? (var-id n) ctx) #f))
       #f))
 
-; ---- the check of a program
 (define (groups-check gs acc) (if (%null? gs) acc (groups-check (%cdr gs) (group-check (%car gs) acc))))
 (define (slow-check term)
   (begin (facts-init (%add 16 (tsize term)))

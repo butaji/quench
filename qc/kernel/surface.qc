@@ -1,7 +1,3 @@
-; The QC surface language as a static stage on KQ. (expand PROG) takes a quoted program, its list of
-; top-level forms, and returns one KQ term: a letrec of the top-level defines whose body is the
-; expressions in sequence. A variable that some set! assigns anywhere is boxed: a 1-word %alloc block,
-; read with %load and written with %store (assignment conversion, the State effect).
 (let ((pair? (fn (x) (%eq? (%kind x) (quote list))))
       (sym? (fn (x) (%eq? (%kind x) (quote sym))))
       (nth (fn (xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
@@ -13,8 +9,6 @@
       (rev (fn (xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc)))))
       (mem? (fn (x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs))))))
       (assq (fn (k al) (if (%null? al) 0 (if (%eq? (%car (%car al)) k) (%car al) (assq k (%cdr al))))))
-      ; a hashed table of an alist: a block of buckets (power-of-two count, about 2 per entry), each the
-      ; alist of its keys, so a lookup is one hash and a bucket of about one entry
       (pow2 (fn (n k) (if (%lt k n) (pow2 n (%mul k 2)) k)))
       (bucket (fn (t k) (%load t (%and (%hash k) (%sub (%len t) 1)))))
       (fill (fn (t al) (if (%null? al) t (let ((_ (%store t (%and (%hash (%car (%car al))) (%sub (%len t) 1)) (%cons (%car al) (bucket t (%car (%car al))))))) (fill t (%cdr al))))))
@@ -32,8 +26,6 @@
              (if (%null? es) 0
                  (if (%null? (%cdr es)) (%car es)
                      (l3 (quote let) (l1 (l2 (quote _) (%car es))) (seq (%cdr es)))))))
-      ; case: (case KEY ((LIT ...) BODY...) ... (else BODY...)). Expansion-time tables: an entry is
-      ; (HASH LIT INDEX), a group is (HASH entry...) kept sorted by hash; a clause's index is its position.
       (len (fn (xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs))))))
       (else? (fn (c) (%eq? (%car c) (quote else))))
       (seen? (fn (x es) (if (%null? es) 0 (if (%eq? (nth (%car es) 1) x) 1 (seen? x (%cdr es))))))
@@ -54,7 +46,6 @@
       (groups (fn (es gs) (if (%null? es) gs (groups (%cdr es) (ins (%car es) gs)))))
       (bodies (fn (cs i)
                 (if (%null? cs) (quote ()) (%cons (%cons i (%cdr (%car cs))) (bodies (%cdr cs) (%add i 1))))))
-      ; a balanced binary tree over xs (n items): leaf for one item, else (node KEY-ITEM LEFT RIGHT)
       (tree (fn (xs n leaf node)
               (if (%eq n 1) (leaf (%car xs))
                   (let ((h (%div n 2)) (right (drop xs (%div n 2))))
@@ -79,9 +70,6 @@
                       (if (%eq? (%car e) (quote set!)) (walk (drop e 2) (%cons (nth e 1) acc))
                           (walk e acc)))
                   acc)))
-      ; dead top-level bindings: a binding whose init is a fn or a quote has no effect, so it is kept only
-      ; when the body, an effectful init, or a kept init names it (names in quoted data don't count); one
-      ; walk of each kept init, a hashed table of entries (NAME INIT FLAG), FLAG a 1-word block
       (pure? (fn (e) (if (pair? e) (mem? (%car e) (quote (fn quote))) 1)))
       (named (fn (t k) (keep (fn (en) (%eq? (%car en) k)) (bucket t k))))
       (mark (fn (t x)
@@ -131,9 +119,6 @@
                                      (if op (opx e op) (app e)))))
                              (app e)))))
                (app (fn (e) (map ex e)))
-               ; (+ a b c ...) is ((a + b) + c) ...: the arithmetic ops fold left over two or more operands;
-               ; any other op takes exactly two. A form with other operand counts is refused: expanding it faults,
-               ; naming the form.
                (opx (fn (e op)
                       (if (if (pair? (drop e 3)) (mem? (%car e) (quote (+ - * /))) 0)
                           (opx (%cons (%car e) (%cons (l3 (%car e) (nth e 1) (nth e 2)) (drop e 3))) op)
@@ -211,8 +196,6 @@
                (h-shift (fn (e) (l3 (quote shift) (nth e 1) (seq (map ex (drop e 2))))))
                (h-qq (fn (e) (qq (nth e 1))))
                (h-list (fn (e) (listout (map ex (drop e 1)))))
-               ; KEY once, its hash once; FIND: a tree over the sorted hashes gives the clause index (else: n);
-               ; SELECT: a tree over the indexes 0..n picks the body, so each body is emitted once.
                (h-case (fn (e)
                          (let ((cls (keep (fn (c) (if (else? c) 0 1)) (drop e 2)))
                                (els (keep else? (drop e 2)))

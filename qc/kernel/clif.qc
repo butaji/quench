@@ -1,33 +1,9 @@
-; clif.qc: the kernel's terms to machine forms (src/clif/print.rs prints them as Cranelift IR). One
-; lowering for every language: it sees only KQ (fn, let, if, quote, reset, shift, %ops), as mix leaves
-; it. (lower TERM STATE TABLE) returns (DATA CODES (unit FUNC...)): word i of the static block at
-; TABLE is the host's word for entry i of DATA (a quoted datum, an op's name), or for (i FN) in CODES
-; a static closure of the closed fn FN; `main` of the system convention runs TERM and returns its value.
-;
-; Passes, each a fold over the term: rename (every binder a fresh name, so names are unique), anf (every
-; operand an atom: a name, a literal, a quote), then print (one machine function per fn, closure
-; converted: a fn is a CLO object [header][code address][captures...], a call loads the address).
-;
-; Values are the heap's words (qc/kernel/layout.qc, NaN-boxed): a float is its bits; INT, SYM, NIL and
-; PTR carry a 16-bit tag over a 48-bit payload. An op checks its operands' tags inline and faults
-; (kq_fault, the interpreter's message) on a wrong one; an int result past 48 bits is boxed (kq_box64).
-; Every name a fn binds has a slot in its frame on the register stack, stored when bound, so the
-; collector sees every live value at an allocation or a call.
-;
-
-; The layout's constants (TAG-*, K-*, HDR-*, PAIR-*, CLO-*, S-*) come first: src/kernel/native.rs
-; defines each binding of qc/kernel/layout.qc as a constant fn, (TAG-INT) and so on.
-
-; ---- lists ----
 (define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
 (define (app xs ys) (if (%null? xs) ys (%cons (%car xs) (app (%cdr xs) ys))))
 (define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
 (define (reverse xs) (rev xs (quote ())))
 (define (map f xs) (if (%null? xs) (quote ()) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs))))))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs)))))
-; union and minus over name lists: a list of at most SCAN-MAX names is scanned (mem?); when both sides
-; are longer, membership in ys is a hashed table of ys (its entries holding 1), so the captures of a big
-; term cost their length, not their product
 (define SCAN-MAX 8)
 (define TAB-MIN 8)
 (define HOLES-SIZE 1024)
@@ -36,7 +12,6 @@
 (define GLOBALS-SIZE 4096)
 (define (at-most? xs n) (if (%null? xs) 1 (if (%lt n 1) 0 (at-most? (%cdr xs) (%sub n 1)))))
 (define (scan-ok? xs ys) (if (at-most? xs SCAN-MAX) 1 (at-most? ys SCAN-MAX)))
-; (xs is free of duplicates, as every such list is, so each of its names is new or in ys alone)
 (define (union xs ys) (if (%null? xs) ys (if (scan-ok? xs ys) (union-scan xs ys ys) (union-tab xs ys (tab-of ys)))))
 (define (union-scan xs acc ys) (if (%null? xs) acc (union-scan (%cdr xs) (if (mem? (%car xs) ys) acc (%cons (%car xs) acc)) ys)))
 (define (union-tab xs acc t) (if (%null? xs) acc (union-tab (%cdr xs) (if (tab-get t (%car xs)) acc (%cons (%car xs) acc)) t)))
@@ -56,14 +31,9 @@
 
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
-; fresh names: base%n, n written as the float text of the counter
 (define nctr 0)
 (define (fresh base) (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (%f2sym (%i2f nctr))))))
 
-; ---- rename: every binder fresh, so a name means one binding everywhere ----
-; a name bound twice in one group or parameter list means its last binding, as in the interpreter.
-; The scope is rn: a table of each name to a block whose word 0 is the stack of its fresh names (the
-; newest first); a binder pushes its name for its scope and pops it after
 (define rn 0)
 (define (rn-stack x) (let ((e (tab-get rn x))) (if e (%load (%cdr e) 0) (quote ()))))
 (define (rn-push! x nx)
@@ -100,18 +70,14 @@
 (define (zip xs ys) (if (%null? xs) (quote ()) (%cons (%cons (%car xs) (%car ys)) (zip (%cdr xs) (%cdr ys)))))
 (define (zip2 xs ys) (if (%null? xs) (quote ()) (%cons (list (%car xs) (%car ys)) (zip2 (%cdr xs) (%cdr ys)))))
 
-; ---- beta: a fn applied where it is made, ((fn PS BODY) AS...), is a let of its parameters (after
-; rename every name is unique, so no argument sees a parameter) ----
 (define (beta t)
   (cond ((head? t (quote quote)) t)
         ((pair? t) (let ((u (map beta t))) (if (applied-fn? u) (list (quote let) (zip2 (cadr (%car u)) (%cdr u)) (caddr (%car u))) u)))
         (else t)))
 (define (applied-fn? u) (if (head? (%car u) (quote fn)) (%eq (len (cadr (%car u))) (len (%cdr u))) 0))
 
-; ---- anf: operands are atoms; a compound operand is let-bound to a fresh name first ----
 (define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (special? t) (if (pair? t) (mem? (%car t) (quote (quote fn let if reset shift))) 0))
-; (anf t k): t normalized, k given its value (an atom or a simple form) builds the rest
 (define (anf t k)
   (cond ((atom? t) (k t))
         ((%eq? (%car t) (quote fn)) (k (list (quote fn) (cadr t) (anf-tail (caddr t)))))
@@ -136,11 +102,6 @@
   (if (%null? ts) (k (quote ()))
       (anf-atom (%car ts) (fn (a) (anf-list (%cdr ts) (fn (as) (k (%cons a as))))))))
 
-; ---- cps: a program that shifts runs in continuation-passing style (a KQ -> KQ fold) ----
-; A fn takes its continuation first; every call is a tail call, so the machine stack holds only
-; the direct calls of a reset (its body run with the identity continuation, which returns) and of a
-; captured continuation applied (it runs up to its reset's identity and returns there). `shift k e`
-; binds k to (fn (k2 v) (k2 (K v))), K the continuation at the shift, called directly: multi-shot.
 (define (shifts? t)
   (if (pair? t) (if (%eq? (%car t) (quote quote)) 0 (if (%eq? (%car t) (quote shift)) 1 (any-shifts? t))) 0))
 (define (any-shifts? ts) (if (%null? ts) 0 (if (shifts? (%car ts)) 1 (any-shifts? (%cdr ts)))))
@@ -172,10 +133,6 @@
 (define (head-of t) (if (pair? t) (%car t) 0))
 (define (cps-bind b) (list (%car b) (if (direct? (%car b)) (direct-fn (cadr b)) (cps-simple (cadr b)))))
 
-; ---- selective cps: a fn that cannot reach a shift stays in direct style ----
-; A named fn is direct when its body holds no shift or reset and calls only ops and direct fns (the
-; greatest such set, by fixpoint). Direct calls are plain calls; a direct fn used as a value is its
-; wrapper (fn (k . ps) (k (f . ps))), so unknown calls always see the continuation convention.
 (define direct (quote ()))
 (define dtab 0)
 (define (set-direct! xs) (begin (set! direct xs) (set! dtab (tab-of xs))))
@@ -205,7 +162,6 @@
       (let ((rest (keep-direct (%cdr bs))))
         (if (body-direct? (caddr (cadr (%car bs)))) (%cons (%car (%car bs)) rest) rest))))
 (define (find-direct t) (let ((bs (fn-binds t))) (begin (set-direct! (map (fn (b) (%car b)) bs)) (direct-fix bs))))
-; direct fns used as values, and the term with each such use its wrapper
 (define wrapped (quote ()))
 (define (wrapper-of x) (let ((w (lookup x wrapped))) (if w (%cdr w) (let ((n (fresh (quote w)))) (begin (set! wrapped (%cons (%cons x n) wrapped)) n)))))
 (define (wrap-uses t)
@@ -218,7 +174,6 @@
         ((head? t (quote call)) (%cons (quote call) (%cons (if (direct? (cadr t)) (cadr t) (wrap-uses (cadr t))) (map wrap-uses (cddr t)))))
         ((pair? t) (map wrap-uses t))
         (else t)))
-; the wrappers of a group's direct fns that are used as values (wrap-uses of the body has named them)
 (define (wrappers bs)
   (if (%null? bs) (quote ())
       (let ((b (%car bs)) (rest (wrappers (%cdr bs))))
@@ -226,7 +181,6 @@
           (if w (let ((ps (map (fn (p) (fresh (quote a))) (cadr (cadr b)))))
                   (%cons (list (%cdr w) (list (quote fn) ps (%cons (quote call) (%cons (%car b) ps)))) rest))
               rest)))))
-; a direct fn: its body stays in direct style; the fns it makes as values are in cps
 (define (direct-fn f) (list (quote fn) (cadr f) (direct-body (caddr f))))
 (define (direct-body t)
   (cond ((head? t (quote fn)) (cps-fn t))
@@ -235,9 +189,6 @@
         ((head? t (quote if)) (list (quote if) (cadr t) (direct-body (caddr t)) (direct-body (cadddr t))))
         (else t)))
 (define (all-simple? bs) (if (%null? bs) 1 (if (simple? (cadr (%car bs))) (all-simple? (%cdr bs)) 0)))
-; before cps a let is made sequential, as the interpreter runs it: the fns are one letrec, then each
-; value its own let. A fn sees a value of its group through a box (%alloc 1) holding nil until every
-; value of the group is bound, then the value (the interpreter's patch of the group's captures).
 (define (seq-lets t)
   (cond ((head? t (quote quote)) t)
         ((head? t (quote let))
@@ -251,7 +202,6 @@
         (else t)))
 (define (minus-fns bs) (if (%null? bs) (quote ()) (if (head? (cadr (%car bs)) (quote fn)) (minus-fns (%cdr bs)) (%cons (%car bs) (minus-fns (%cdr bs))))))
 (define (keep-captured vals names) (if (%null? vals) (quote ()) (if (mem? (%car (%car vals)) names) (%cons (%car (%car vals)) (keep-captured (%cdr vals) names)) (keep-captured (%cdr vals) names))))
-; the names of vals that a fn of fns has free
 (define (captured-vals vals fns)
   (let ((vn (map (fn (v) (%car v)) vals)))
     (keep-captured vals (free-list-p (map (fn (b) (cadr b)) fns) (fn (x) (mem? x vn))))))
@@ -264,17 +214,12 @@
   (if (%null? boxes) body
       (list (quote let) (map (fn (b) (list (%cdr b) (list (quote %alloc) 1))) boxes)
             (wrap-stores (map (fn (b) (%cons (quote ()) (%cdr b))) boxes) body))))
-; each (value . box): the box set to the value
 (define (wrap-stores boxes body)
   (if (%null? boxes) body
       (list (quote let) (list (list (fresh (quote _)) (list (quote %store) (%cdr (%car boxes)) 0 (%car (%car boxes))))) (wrap-stores (%cdr boxes) body))))
 (define (wrap-fns fns body) (if (%null? fns) body (list (quote let) fns body)))
 (define (wrap-vals vals body) (if (%null? vals) body (list (quote let) (list (%car vals)) (wrap-vals (%cdr vals) body))))
 
-; ---- free names of a normalized term that p holds (p: name -> 1 or 0) ----
-; union and minus decide each name alone, so the result is the free names' list filtered by p, in
-; the order the whole free names would have: a fn's closure and a let's captures need only those
-; names, so the sets stay as small as the captures, not as the term's free names
 (define (free-p t p)
   (cond ((sym? t) (if (mem? t (quote (#t #f))) (quote ()) (if (p t) (list t) (quote ()))))
         ((pair? t)
@@ -288,7 +233,6 @@
         (else (quote ()))))
 (define (free-list-p ts p) (if (%null? ts) (quote ()) (union (free-p (%car ts) p) (free-list-p (%cdr ts) p))))
 
-; ---- the machine form being printed: the current block's instructions (reversed), the finished blocks ----
 (define funcs (quote ()))
 (define blocks (quote ()))
 (define cur (quote ()))
@@ -296,7 +240,6 @@
 (define (emit! i) (set! cur (%cons i cur)))
 (define (vl xs) (let ((v (fresh (quote v)))) (begin (emit! (%cons (quote =) (%cons v xs))) v)))
 (define (close!) (set! blocks (%cons (app cur-head (reverse cur)) blocks)))
-; starts block label with params (a cold block when cold is 1); the current one must be terminated
 (define (start! label params cold)
   (begin (close!) (set! cur (quote ())) (set! cur-head (if cold (list (quote block) label params (quote cold)) (list (quote block) label params)))))
 (define (label! base) (fresh base))
@@ -305,8 +248,6 @@
 (define (sig-of n) (list (quote tail) (i64s (%add n 1)) (quote (i64))))
 (define (i64s n) (if (%eq n 0) (quote ()) (%cons (quote i64) (i64s (%sub n 1)))))
 
-; ---- words ----
-; a constant operand: the printer makes an int operand its i64 constant
 (define (k! n) n)
 (define (tag-word tag) (%shl tag (TAG-SHIFT)))
 (define (tag-of w) (vl (list (quote ushr) w (k! (TAG-SHIFT)))))
@@ -319,7 +260,6 @@
 (define (NIL-WORD) (%add (tag-word (TAG-CONST)) (C-NIL)))
 (define (ieq a b) (vl (list (quote icmp) (quote eq) a b)))
 
-; a branch on c: on to a fresh block when it holds, else to a cold block that faults with code
 (define (check! c code) (check-of! c code (k! 0)))
 (define (check-of! c code w)
   (let ((ok (label! (quote ok))) (bad (label! (quote bad))))
@@ -328,14 +268,11 @@
            (emit! (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) w))
            (emit! (quote (trap 1)))
            (start! ok (quote ()) 0))))
-; a name no binding holds faults when it is read, as in the interpreter
 (define (unbound a)
   (begin (emit! (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! (F-UNBOUND)) (k! (sym-id a))))
          (k! (NIL-WORD))))
-; fault codes (the interpreter's messages, src/kernel/native.rs); F-FN + 16 n: a call of n operands
 (define (F-INT) 1) (define (F-FLOAT) 2) (define (F-BLOCK) 3) (define (F-INDEX) 4) (define (F-DIV) 5) (define (F-PAIR) 6) (define (F-FN) 7) (define (F-UNBOUND) 8)
 
-; an int word's i64: the payload of an INT word, or a boxed INT64's word (kq_unbox64 faults on any other)
 (define (int-of w)
   (let ((fast (label! (quote int))) (slow (label! (quote int64))) (join (label! (quote ival))) (r (fresh (quote i))))
     (begin (emit! (list (quote brif) (ieq (tag-of w) (k! (TAG-INT))) (list fast) (list slow)))
@@ -345,7 +282,6 @@
            (emit! (list (quote jump) (list join (payload w))))
            (start! join (list r) 0)
            r)))
-; an i64 as a word: INT when it fits 48 bits, else a boxed INT64 (kq_box64)
 (define (int-word i)
   (let ((fast (label! (quote fits))) (slow (label! (quote wide))) (join (label! (quote iword))) (r (fresh (quote w))))
     (begin (emit! (list (quote brif) (ieq (payload i) i) (list fast) (list slow)))
@@ -357,14 +293,12 @@
            r)))
 (define (float-of w) (begin (check-of! (vl (list (quote icmp) (quote ult) (tag-of w) (k! (TAG-MIN)))) (F-FLOAT) w) (vl (list (quote bitcast) (quote f64) w))))
 (define (float-word f) (vl (list (quote bitcast) (quote i64) f)))
-; the address of the object of kind kind w points to (faults with code otherwise)
 (define (object-of w kind code)
   (begin (check-of! (ieq (tag-of w) (k! (TAG-PTR))) code w)
          (let ((p (ptr-of w)))
            (begin (check-of! (ieq (vl (list (quote band) (vl (list (quote load) (quote i64) (TRUSTED) p 0)) (k! 255))) (k! kind)) code w) p))))
 (define (header-size p) (vl (list (quote band) (vl (list (quote ushr) (vl (list (quote load) (quote i64) (TRUSTED) p 0)) (k! (HDR-SIZE-SHIFT)))) (k! (HDR-SIZE-MASK)))))
 
-; ---- allocation: the bump pointer of the state block (INT words holding addresses), kq_refill when full ----
 (define state 0)
 (define (state-word i) (vl (list (quote load) (quote i64) (TRUSTED) (k! state) (%mul 8 i))))
 (define (alloc-words n kind)
@@ -381,7 +315,6 @@
                (emit! (list (quote store) (TRUSTED) (box (TAG-INT) (vl (list (quote bor) (vl (list (quote ishl) n (k! (HDR-SIZE-SHIFT)))) (k! kind)))) r 0))
                r)))))
 
-; ---- the frame: a slot on the register stack per name the fn binds, in the order they are bound ----
 (define frame-base 0)
 (define frame-size 0)
 (define frame-next 0)
@@ -396,13 +329,8 @@
          (emit! (list (quote store) (TRUSTED) (box (TAG-INT) (vl (list (quote iadd) frame-base (k! (%mul 8 (len names)))))) (k! state) (%mul 8 (S-REGS-TOP))))))
 (define (frame-leave!) (emit! (list (quote store) (TRUSTED) (box (TAG-INT) frame-base) (k! state) (%mul 8 (S-REGS-TOP)))))
 
-; ---- printing a fn ----
-; env: the names in scope, a hashed table of (name . value) entries (the newest first in its bucket); a
-; name of no binding is a fault
 (define env 0)
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
-; a table for n entries: a block of buckets by %hash (a power of two, at least twice n), each bucket the
-; list of its (name . value) entries, newest first (a fresh block's words are the int 0: an empty bucket)
 (define (tab-new n) (%alloc (pow2-ge (%mul 2 n) TAB-MIN)))
 (define (tab-slot t x) (%and (%hash x) (%sub (%len t) 1)))
 (define (tab-bucket t x) (let ((es (%load t (tab-slot t x)))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
@@ -427,18 +355,14 @@
         ((pair? d) (static d))
         ((sym? d) (if (mem? d (quote (#t #f))) (atom-val d) (static d)))
         (else (atom-val d))))
-; a quoted symbol or list: its word in the host's static table
 (define table 0)
 (define (static d) (table-word (sym-id d)))
 (define (table-word i) (vl (list (quote load) (quote i64) (quote (trusted readonly)) table (%mul 8 (%add i 1)))))
-; a closed fn's closure is static too: a table entry the host fills with its code's address
 (define codes (quote ()))
 (define (static-closure name) (table-word (code-entry! name)))
 (define (code-entry! name) (let ((i (sym-id (list (quote %code) name)))) (begin (set! codes (%cons (list i name) codes)) i)))
-; the data the unit quotes and the op names it calls, by index
 (define syms (quote ()))
 (define nsyms 0)
-; the id of a datum or op name: its index in the order they were first seen (symtab: datum -> id)
 (define symtab 0)
 (define (sym-id s)
   (let ((e (tab-get symtab s)))
@@ -448,7 +372,6 @@
   (let ((p (alloc-words (k! 2) (K-PAIR))))
     (begin (emit! (list (quote store) (TRUSTED) a p (%mul 8 (PAIR-CAR)))) (emit! (list (quote store) (TRUSTED) d p (%mul 8 (PAIR-CDR)))) (box (TAG-PTR) p))))
 
-; (tail t): t's value returned; (value t): its value word in the current block
 (define (tail t)
   (cond ((head? t (quote let)) (begin (lets (cadr t)) (tail (caddr t))))
         ((head? t (quote if))
@@ -463,7 +386,6 @@
                     (emit! (app (list (quote return_call_indirect) (sig-of (len as)) code f) as))))))
         (else (let ((v (value t))) (begin (frame-leave!) (emit! (list (quote return) v)))))))
 (define (cddr x) (%cdr (%cdr x)))
-; a branch on a value's truth: false is the int 0 and the symbol #f
 (define (branch! v th el)
   (let ((c (vl (list (quote band) (vl (list (quote icmp) (quote ne) v (k! (tag-word (TAG-INT))))) (vl (list (quote icmp) (quote ne) v (k! (FALSE-WORD))))))))
     (emit! (list (quote brif) c (list th) (list el)))))
@@ -489,10 +411,6 @@
         (else (fail (list (quote form) t)))))
 (define (app-call code f as) (vl (app (list (quote call_indirect) (sig-of (len as)) code f) as)))
 
-; let (letrec*), as the interpreter runs it: every name of the group reads nil until it is bound; the
-; fns are allocated first, then each value is bound in order. A closure sees its group's fns once they
-; are all allocated, and the group's values once they are all bound (its captures are patched then):
-; a capture of a name not bound yet is a hole until that patch.
 (define (lets bs) (if in-main (main-lets bs) (local-lets bs)))
 (define (local-lets bs)
   (let ((fns (keep-fns bs)) (vals (minus-fns bs)))
@@ -502,10 +420,6 @@
            (map (fn (b) (bind! (%car b) (value (cadr b)))) vals)
            (map patch! vals)
            0)))
-; ---- globals: what kq.main binds (it runs once) lives in the static table, so a fn reads it there and
-; captures none of it: kq.main's fns are static closures, its values table slots the collector scans
-; (S-GLOBALS-LO/HI). As in local-lets, a fn sees the group's values once they are all bound.
-; gtab: name -> (0 . i), the static closure at entry i, or (1 . i), the value slot at entry i
 (define gtab 0)
 (define in-main 0)
 (define (main-lets bs)
@@ -519,13 +433,11 @@
   (let ((name (fresh (quote fn))))
     (begin (set! pending (%cons (list name t (quote ())) pending))
            (let ((i (code-entry! name))) (begin (tab-put! gtab x (%cons 0 i)) (env-put! x (table-word i)))))))
-; an entry of the table that the host starts as nil (the datum ()), not shared with any datum
 (define (global-slot!) (let ((i nsyms)) (begin (set! syms (%cons (quote ()) syms)) (set! nsyms (%add nsyms 1)) i)))
 (define (global-store! x) (emit! (list (quote store) (TRUSTED) (atom-val x) table (%mul 8 (%add (%cdr (%cdr (tab-get gtab x))) 1)))))
 (define (global-val g)
   (if (%eq (%car g) 0) (table-word (%cdr g)) (vl (list (quote load) (quote i64) (TRUSTED) table (%mul 8 (%add (%cdr g) 1))))))
 (define (keep-fns bs) (if (%null? bs) (quote ()) (if (head? (cadr (%car bs)) (quote fn)) (%cons (%car bs) (keep-fns (%cdr bs))) (keep-fns (%cdr bs)))))
-; holes: (name (closure-address . offset) ...) for the captures waiting on name
 (define holes 0)
 (define (hole-list x) (let ((h (tab-get holes x))) (if h (%cdr h) (quote ()))))
 (define (patch! b)
@@ -537,8 +449,6 @@
 (define (hole! x at) (tab-put! holes x (%cons at (hole-list x))))
 (define (unset? x) (let ((b (env-get x))) (if b (head? (%cdr b) (quote unset)) 0)))
 
-; a fn's closure: a CLO object holding its code's address and its captures, in (free fn) order
-; a fn's captures are its free names that a binding holds (a name none holds faults at its use, inside)
 (define (closure t)
   (let ((caps (free-p t local?)) (name (fresh (quote fn))))
     (begin (set! pending (%cons (list name t caps) pending))
@@ -552,15 +462,12 @@
 (define pending (quote ()))
 (define (local? x) (if (tab-get gtab x) 0 (env-bound? x)))
 
-; the names a term binds (its frame's slots)
 (define (bound t)
   (cond ((head? t (quote let)) (app (map (fn (b) (%car b)) (cadr t)) (app (bound-list (map (fn (b) (if (head? (cadr b) (quote fn)) 0 (cadr b))) (cadr t))) (bound (caddr t)))))
         ((head? t (quote if)) (app (bound (caddr t)) (bound (cadddr t))))
         (else (quote ()))))
 (define (bound-list ts) (if (%null? ts) (quote ()) (app (bound (%car ts)) (bound-list (%cdr ts)))))
 
-; prints the fn (name t caps): (fn PARAMS BODY), entered with its closure and its arguments
-; a name's value: its value name, or for a capture (cap . i) a load from the fn's closure where it is read
 (define (bound-val v)
   (if (head? v (quote unset)) (k! (NIL-WORD)) (if (pair? v) (vl (list (quote load) (quote i64) (TRUSTED) (ptr-of cur-self) (%mul 8 (%add (CLO-CAPS) (%cdr v))))) v)))
 (define cur-self 0)
@@ -576,14 +483,12 @@
              (map-i (fn (c i) (env-put! c (%cons (quote cap) i))) caps 0)
              (tail (caddr t))
              (close!)
-             ; a finished function is handed over as its text: one string, nothing for the collector to walk
              (set! funcs (%cons (%sys-show (%cons (quote func) (%cons name (%cons (sig-of (len ps)) (reverse blocks))))) funcs))))))
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
 (define (drain!)
   (if (%null? pending) 0
       (let ((p (%car pending))) (begin (set! pending (%cdr pending)) (print-fn (%car p) (cadr p) (caddr p)) (drain!)))))
 
-; ---- the ops ----
 (define (int2 a b f) (int-word (f (int-of a) (int-of b))))
 (define (cmp cc a b) (bool->word (vl (list (quote icmp) cc (int-of a) (int-of b)))))
 (define (flt2 a b op) (float-word (vl (list op (float-of a) (float-of b)))))
@@ -591,7 +496,6 @@
 (define (divide op a b)
   (let ((x (int-of a)) (y (int-of b)))
     (begin (check! (vl (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
-           ; i64::MIN / -1 overflows: Rust's checked_div gives the same error as division by zero
            (check! (vl (list (quote bor) (vl (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl (list (quote icmp) (quote ne) y (k! (%neg 1)))))) (F-DIV))
            (int-word (vl (list op x y))))))
 (define (block-slot p i)
@@ -642,11 +546,9 @@
           ((%eq? name (quote %poke)) (begin (emit! (list (quote store) (TRUSTED) b (int-of a) 0)) b))
           ((%eq? name (quote %peek8)) (box (TAG-INT) (vl (list (quote uload8) (TRUSTED) (int-of a) 0))))
           ((%eq? name (quote %poke8)) (begin (emit! (list (quote istore8) (TRUSTED) (int-of b) (int-of a) 0)) b))
-          ; every other op runs as the interpreter's op table has it (kq_opN, src/kernel/native.rs)
           (else (shim (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (k! (sym-id name)) as))))))
 (define (num->sym-digits n) (%symbytes (list (%add 48 n))))
 
-; a new block's words are the int 0 (the interpreter's %alloc)
 (define (fill! o n)
   (let ((head (label! (quote fill))) (body (label! (quote fill-body))) (done (label! (quote filled))) (i (fresh (quote i))))
     (begin (emit! (list (quote jump) (list head (k! 0))))
@@ -657,8 +559,6 @@
            (emit! (list (quote jump) (list head (vl (list (quote iadd) i (k! 1))))))
            (start! done (quote ()) 0))))
 
-; ---- the unit ----
-; the term to print: in continuation-passing style when it shifts, else with each reset its body
 (define cps-mode 0)
 (define (lower-term t)
   (if (shifts? t)
@@ -689,7 +589,6 @@
                                  (list (quote =) (quote r) (quote call) (sig-of 0) (quote kq.main) (quote none))
                                  (list (quote return) (quote r))))
                      (%cons host (%cons HALT funcs)))))))))))
-; kq.apply1 (system convention): the closure c called with x, for the host (the heap's refill closure)
 (define (apply1)
   (let ((m (%sub (%shl 1 (TAG-SHIFT)) 1)))
     (list (quote func) (quote kq.apply1) (quote (system (i64 i64) (i64)))
@@ -699,7 +598,6 @@
                      (list (quote =) (quote w) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
                      (quote (= code band w m)))
                (app (call-closure) (quote ((return r))))))))
-; in cps the closure takes the continuation first: the host's call ends at kq.halt (a static closure)
 (define (call-closure)
   (if cps-mode
       (let ((i (sym-id (list (quote %code) (quote kq.halt)))))

@@ -1,6 +1,3 @@
-; js-lib-intl-relative.qc: Intl.RelativeTimeFormat on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; The unit words are rows of js-lib-intl-relative-data.qc, read once at install into RTF-CELL: slot 0 the
-; prototype, 1 the available-locales table, 2 the numberingSystem values, 3 the English rows, 4 the Polish rows.
 (define RTF-CELL (%alloc 5))
 
 (define (install-intl-relative I)
@@ -25,7 +22,6 @@
 (define (rtf-fill t rows)
   (if (%null? rows) t (begin (tbl-put! t (%car (%car rows)) (%car rows)) (rtf-fill t (%cdr rows)))))
 
-; ---- the constructor: NewTarget, locales, options (localeMatcher, numberingSystem, style, numeric), then the slots ----
 (define (rtf-ctor this args nt)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (let* ((proto (proto-from nt (%load RTF-CELL 0)))
@@ -42,7 +38,6 @@
                (intl-slot! o (quote style) style)
                (intl-slot! o (quote numeric) numeric)
                o))))
-; the numberingSystem option: #f when undefined, else its lowercase form (a RangeError when not the type sequence)
 (define (rtf-numbering-option opts)
   (let ((v (intl-get-option opts "numberingSystem" (quote string) (quote ()) #f)))
     (cond ((%eq? v #f) #f)
@@ -55,9 +50,6 @@
         (else #f)))
 (define (rtf-subtag-ok? t) (if (intl-in-range? (%byte-len t) 3 8) (intl-all? t intl-alnum?) #f))
 
-; ResolveLocale for the nu key: the option wins when supported, else the tag's unicode extension when supported,
-; else latn. The extension stays in the locale only when its value is the one used.
-; Returns (LOCALE NUMBERING-SYSTEM). A tag with no English-only data still resolves to itself.
 (define (rtf-resolve locales opt)
   (let* ((tag (rtf-pick-tag locales (intl-first-match (%load RTF-CELL 1) locales)))
          (subs (intl-split (if (%null? tag) (intl-default-locale) tag)))
@@ -69,14 +61,11 @@
          (base (intl-base-subtags subs)))
     (list (intl-join (if keep (rev (%cons kw (%cons "nu" (%cons "u" (rev base))))) base)) value)))
 
-; the matched tag, else the first requested tag (the words fall back to English), else () for the default
 (define (rtf-pick-tag locales m)
   (cond ((not (%null? m)) m)
         ((%null? locales) m)
         (else (%car locales))))
 
-
-; ---- the brand, format, formatToParts and resolvedOptions ----
 (define (rtf-this this) (intl-this-of this (quote intl-relative-time-format)))
 (define (rtf-format this v u) (rtf-text (rtf-parts-of this v u)))
 (define (rtf-format-to-parts this v u) (mkarray (map rtf-part-object (rtf-parts-of this v u))))
@@ -88,13 +77,11 @@
            (def-data r (quote numberingSystem) (intl-slot o (quote nu)) 7)
            r)))
 
-; the parts of one call: ToNumber(value), ToString(unit), then the RangeErrors
 (define (rtf-parts-of this v u)
   (let* ((o (rtf-this this)) (n (to-number v)) (sing (rtf-unit-of (to-string u))))
     (begin (if (rtf-finite? n) 0 (throw-range (quote value-out-of-range)))
            (rtf-build o n sing))))
 (define (rtf-finite? n) (cond ((int? n) #t) ((nan? n) #f) ((%feq n POSINF) #f) ((%feq n NINF) #f) (else #t)))
-; the singular unit (a plural form loses its final s), or a RangeError when it is not a unit
 (define (rtf-unit-of s)
   (let* ((n (%byte-len s))
          (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (intl-drop-last (str-codes s 0))) s)))
@@ -106,7 +93,6 @@
          (auto (if (%eq? (intl-slot o (quote numeric)) "auto") (rtf-auto-text en (to-string n)) "")))
     (if (%lt 0 (%byte-len auto)) (list (rtf-part "literal" auto #f))
         (rtf-numeric-parts o n sing pl))))
-; the phrase of an auto value (0, 1 or -1 as their text), or "" when there is none
 (define (rtf-auto-text row key)
   (cond ((%eq? key "0") (rtf-at row 5))
         ((%eq? key "1") (rtf-at row 6))
@@ -124,7 +110,6 @@
       (rtf-cat-lists (list (rtf-part "literal" (if pl "za " "in ") #f))
                      (rtf-cat-lists nums (list (rtf-part "literal" (%symcat " " uw) #f))))))
 
-; ---- the unit words ----
 (define (rtf-unit-text style pl row one cat)
   (cond (pl (rtf-pl-text style row one cat))
         ((%eq? style "long") (%symcat (rtf-at row 0) (if one "" "s")))
@@ -138,12 +123,10 @@
         ((%eq? cat 2) (rtf-at row 2))
         ((%eq? cat 3) (rtf-at row 3))
         (else (rtf-at row 4))))
-; the Polish category of a number's text: 1 one, 2 few, 3 many, 4 other (a fraction)
 (define (rtf-pl-cat s one)
   (cond (one 1)
         ((rtf-has-code? (str-codes s 0) 46) 4)
         (else (rtf-pl-int-cat (rev (str-codes s 0))))))
-; the last digits first: few for 2..4 unless the tens digit is 1 (12..14)
 (define (rtf-pl-int-cat rd)
   (let ((d1 (%sub (%car rd) 48)) (d2 (if (%null? (%cdr rd)) 0 (%sub (%car (%cdr rd)) 48))))
     (if (if (intl-in-range? d1 2 4) (%eq? d2 1) #f) 3 (if (intl-in-range? d1 2 4) 2 3))))
@@ -154,7 +137,6 @@
 (define (rtf-neg? n) (if (int? n) (%lt n 0) (if (neg-zero? n) #t (%flt n 0.0))))
 (define (rtf-abs n) (if (rtf-neg? n) (js-neg n) n))
 
-; ---- the number: integer and group parts, then the decimal and fraction parts ----
 (define (rtf-num-parts s pl sing)
   (let ((codes (str-codes s 0)))
     (if (rtf-has-code? codes 101) (list (rtf-part "integer" s sing))
@@ -165,7 +147,6 @@
   (cond ((%null? codes) (quote ())) ((%eq? (%car codes) 46) (quote ())) (else (%cons (%car codes) (rtf-before-dot (%cdr codes))))))
 (define (rtf-after-dot codes)
   (cond ((%null? codes) (quote ())) ((%eq? (%car codes) 46) (%cdr codes)) (else (rtf-after-dot (%cdr codes)))))
-; groups of three from the right; Polish groups only from five digits (minimum grouping digits 2)
 (define (rtf-int-parts ip n pl sing)
   (let* ((grouped (if pl (%lt 4 n) (%lt 3 n)))
          (first (if grouped (if (%eq? (%rem n 3) 0) 3 (%rem n 3)) n)))
@@ -180,7 +161,6 @@
   (if (%null? fp) (quote ())
       (list (rtf-part "decimal" (if pl "," ".") sing) (rtf-part "fraction" (%symbytes fp) sing))))
 
-; ---- parts as (TYPE VALUE UNIT); a literal has no unit ----
 (define (rtf-part type value unit) (list type value unit))
 (define (rtf-part-unit p) (%car (%cdr (%cdr p))))
 (define (rtf-part-object p)

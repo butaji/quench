@@ -1,9 +1,3 @@
-; js-lib-intl-datetime.qc: Intl.DateTimeFormat on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; Slots (brand intl-datetimeformat) hold the resolved options under their JS names (locale, calendar,
-; numberingSystem, timeZone, hourCycle, weekday ... timeZoneName, dateStyle, timeStyle, offset in minutes,
-; bound); an absent option is () (intl-slot's miss). Month and weekday names are rows built once at install
-; into DTF-CELL. Patterns are en-US for every locale. Zones: only the offsets in dtf-zone-rows, no DST.
-
 (define DTF-CELL (%alloc 4))
 (define DTF-LANGS (quote ("ar" "bg" "ca" "cs" "da" "de" "el" "en" "es" "fi" "fr" "he" "hi" "hr" "hu" "id" "it" "ja" "ko" "nl" "no" "pl" "pt" "ro" "ru" "sk" "sv" "th" "tr" "uk" "vi" "zh")))
 (define DTF-MONTHS (quote ("January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December")))
@@ -13,7 +7,6 @@
 (define (dtf-ms-day) 86400000)
 (define (dtf-max-time) 8640000000000000)
 
-; ---- the installer ----
 (define (install-intl-datetime I)
   (let* ((P (plain-object)) (AV (tbl-set-of DTF-LANGS)) (ZT (intl-rows-table (dtf-zone-rows)))
          (C (ctor I (quote DateTimeFormat) 0 P (fn (this args nt) (dtf-construct P ZT AV args nt)))))
@@ -31,7 +24,6 @@
       (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
       I)))
 (define (dtf-vec xs n) (let ((v (%alloc n))) (begin (fill-vec-from v xs 0) v)))
-; the zone names keep the case of the table (no canonicalization beyond the case); offsets in minutes, no DST
 (define (dtf-zone-rows)
   (list (list "utc" (list "UTC" 0)) (list "etc/utc" (list "Etc/UTC" 0)) (list "etc/gmt" (list "Etc/GMT" 0)) (list "gmt" (list "GMT" 0))
         (list "asia/tokyo" (list "Asia/Tokyo" 540)) (list "asia/kolkata" (list "Asia/Kolkata" 330)) (list "america/new_york" (list "America/New_York" (%neg 300)))
@@ -39,7 +31,6 @@
         (list "europe/paris" (list "Europe/Paris" 60))))
 (define (dtf-this this) (intl-this-of this (quote intl-datetimeformat)))
 
-; ---- construction (InitializeDateTimeFormat) ----
 (define (dtf-construct P ZT AV args nt)
   (let ((o (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-datetimeformat))))
     (begin (dtf-init! o ZT AV (arg args 0) (arg args 1)) o)))
@@ -70,7 +61,6 @@
   (if (%null? s) (list "UTC" 0)
       (let ((z (tbl-get ZT (intl-lower s) #f)))
         (if (%eq? z #f) (throw-range (quote invalid-time-zone)) z))))
-; hour12 wins over hourCycle; the default cycle is 12-hour for English, 24-hour otherwise
 (define (dtf-hc h12 hcy lang)
   (cond ((not (%null? h12)) (if h12 "h12" "h23"))
         ((not (%null? hcy)) hcy)
@@ -94,7 +84,6 @@
     (dtf-opt! o ops (quote timeStyle) (quote ("full" "long" "medium" "short")))))
 (define (dtf-opt! o ops name values)
   (intl-slot! o name (intl-get-option ops name (quote string) values (quote ()))))
-; the styles fill in the components they stand for; with a style no component may be given
 (define (dtf-finish! o)
   (let ((ds (intl-slot o (quote dateStyle))) (ts (intl-slot o (quote timeStyle))))
     (begin
@@ -136,8 +125,6 @@
         ((%eq? ts "medium") (list "numeric" "2-digit" "2-digit" (quote ())))
         (else (list "numeric" "2-digit" (quote ()) (quote ())))))
 
-; ---- resolved options: the locale and the calendar and numbering system, the zone, the hour cycle, the
-; components (or the styles), in the spec's order ----
 (define (dtf-resolved o)
   (let ((r (plain-object)))
     (begin (dtf-put r "locale" (intl-slot o (quote locale))) (dtf-put r "calendar" (intl-slot o (quote calendar)))
@@ -155,12 +142,9 @@
 (define (dtf-put-fields r o names)
   (if (%null? names) r (begin (dtf-put r (%car names) (intl-slot o (%car names))) (dtf-put-fields r o (%cdr names)))))
 
-; ---- the fields of a time value in the zone: y, month (1-12), day, weekday (0 = Sunday), hour, minute,
-; second, millisecond ----
 (define (dtf-fdiv n d) (let ((q (%div n d))) (if (%lt n (%mul q d)) (%sub q 1) q)))
 (define (dtf-fmod n d) (%sub n (%mul (dtf-fdiv n d) d)))
 (define (dtf-abs n) (if (%lt n 0) (%neg n) n))
-; days since 1970-01-01 to (year month day), the proleptic Gregorian calendar
 (define (dtf-civil z0)
   (let* ((z (%add z0 719468)) (era (dtf-fdiv z 146097)) (doe (%sub z (%mul era 146097)))
          (yoe (%div (%sub (%add (%sub doe (%div doe 1460)) (%div doe 36524)) (%div doe 146096)) 365))
@@ -178,7 +162,6 @@
            (%store f 4 (%div ms-day 3600000)) (%store f 5 (%rem (%div ms-day 60000) 60))
            (%store f 6 (%rem (%div ms-day 1000) 60)) (%store f 7 (%rem ms-day 1000))
            f)))
-; TimeClip of a JS value: undefined is time zero (there is no clock here), a Date its time value
 (define (dtf-time-of v)
   (let ((n (cond ((%null? v) 0) ((cls? v (quote date)) (obj-data v)) (else (to-number v)))))
     (if (if (flt? n) (nan? n) #f) (throw-range (quote invalid-time-value))
@@ -188,10 +171,8 @@
                 (else (dtf-clip-int (%f2i i))))))))
 (define (dtf-clip-int i) (if (%lt (dtf-abs i) (dtf-max-time)) i (throw-range (quote invalid-time-value))))
 
-; ---- parts: (type value) pairs, a list of them per format ----
 (define (dtf-part type v) (%cons type (%cons v (quote ()))))
 (define (dtf-one type v) (%cons (dtf-part type v) (quote ())))
-; a then sep then b, where an empty side gives the other side
 (define (dtf-join a sep b)
   (cond ((%null? a) b) ((%null? b) a)
         (else (rev-onto (rev a) (%cons (dtf-part (quote literal) sep) b)))))
@@ -202,7 +183,6 @@
 (define (dtf-num-text style n) (if (%eq? style "2-digit") (dtf-pad (to-string n) 2) (to-string n)))
 (define (dtf-year-text yr f) (if (%eq? yr "2-digit") (dtf-pad (to-string (%rem (%load f 0) 100)) 2) (to-string (%load f 0))))
 (define (dtf-textual? style) (if (%eq? style "numeric") #f (if (%eq? style "2-digit") #f #t)))
-; a name from the rows: long, short, or narrow (its first letter); i is 0-based
 (define (dtf-word-of style long-slot short-slot i)
   (cond ((%eq? style "long") (%load (%load DTF-CELL long-slot) i))
         ((%eq? style "short") (%load (%load DTF-CELL short-slot) i))
@@ -210,7 +190,6 @@
 (define (dtf-month-text mo f)
   (if (dtf-textual? mo) (dtf-word-of mo 0 1 (%sub (%load f 1) 1)) (dtf-num-text mo (%load f 1))))
 
-; the date: weekday, then month day year in the locale's order (en-US: "Tuesday, March 5, 2024" or "3/5/2024")
 (define (dtf-date-part o f)
   (let* ((wd (intl-slot o (quote weekday))) (core (dtf-date-core o f)))
     (if (%null? wd) core
@@ -229,7 +208,6 @@
          (y (if (%null? yr) (quote ()) (dtf-one (quote year) (dtf-year-text yr f)))))
     (dtf-join (dtf-join m "/" d) "/" y)))
 
-; the clock: hour, minute, second, fraction; a minute is padded once an hour shows, a second once a minute does
 (define (dtf-clock o f)
   (let* ((hr (intl-slot o (quote hour))) (mn (intl-slot o (quote minute))) (sc (intl-slot o (quote second)))
          (fs (intl-slot o (quote fractionalSecondDigits)))
@@ -238,7 +216,6 @@
          (sp (if (%null? sc) (quote ()) (dtf-one (quote second) (if (%null? mn) (dtf-num-text sc (%load f 6)) (dtf-pad (to-string (%load f 6)) 2)))))
          (fp (if (%null? fs) (quote ()) (dtf-one (quote fractionalSecond) (%symbytes (dtf-take (str-codes (dtf-pad (to-string (%load f 7)) 3) 0) fs))))))
     (dtf-join (dtf-join (dtf-join hp ":" mp) ":" sp) "." fp)))
-; an hour is 12-hour (no padding) or 24-hour (padded), unless the option says 2-digit
 (define (dtf-hour-text hr hc h)
   (let ((v (if (dtf-h12? hc) (dtf-h12 h) h)))
     (dtf-num-text (if (if (%eq? hr "2-digit") #t (dtf-h12? hc)) hr "2-digit") v)))
@@ -249,7 +226,6 @@
 (define (dtf-time-part o f)
   (let* ((x (dtf-join (dtf-clock o f) " " (dtf-period o f))) (tzn (intl-slot o (quote timeZoneName))))
     (if (%null? tzn) x (dtf-join x " " (dtf-one (quote timeZoneName) (dtf-tz-text o tzn))))))
-; the zone name: UTC by its name, otherwise GMT with the offset
 (define (dtf-tz-text o style)
   (let ((utc (%eq? (intl-slot o (quote timeZone)) "UTC")) (off (intl-slot o (quote offset))))
     (cond ((if utc (%eq? style "short") #f) "UTC")
@@ -263,7 +239,6 @@
             (if (%eq? mm 0) (%symcat (%symcat "GMT" sign) (to-string hh))
                 (%symcat (%symcat "GMT" sign) (%symcat (to-string hh) (%symcat ":" (dtf-pad (to-string mm) 2)))))))))
 
-; the parts of a whole value: the date, the time, joined with ", " (" at " after a long date style)
 (define (dtf-layout o f)
   (let ((ds (intl-slot o (quote dateStyle))))
     (dtf-join (dtf-date-part o f) (if (%null? ds) ", " (if (%eq? ds "full") " at " (if (%eq? ds "long") " at " ", "))) (dtf-time-part o f))))
@@ -276,7 +251,6 @@
     (begin (def-data x (quote type) (%car (%cdr e)) 7) (def-data x (quote value) (%car (%cdr (%cdr e))) 7)
            (def-data x (quote source) (%car e) 7) x)))
 (define (dtf-untag e) (%cdr e))
-; the text of a list of parts: the codes of the values in order, built once
 (define (dtf-text parts) (%symbytes (rev (dtf-codes parts (quote ())))))
 (define (dtf-codes parts acc)
   (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (str-codes (%car (%cdr (%car parts))) 0) acc))))
@@ -285,7 +259,6 @@
   (if (dtf-has? o (quote bound)) (intl-slot o (quote bound))
       (intl-slot! o (quote bound) (native "" 1 (fn (this args nt) (dtf-format o (arg args 0)))))))
 
-; ---- ranges: the start parts, a shared en dash, the end parts; equal texts give one shared run ----
 (define (dtf-range-parts o x y)
   (if (if (%null? x) #t (%null? y)) (throw-type (quote undefined-date))
       (let ((a (dtf-parts-of o x)) (b (dtf-parts-of o y)))

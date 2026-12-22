@@ -1,13 +1,3 @@
-; js-lib-collections.qc: Map, Set, WeakMap, WeakSet, WeakRef and FinalizationRegistry on js.qc's object model,
-; over the shared hashed table (qc/kernel/lib/table.qc). Each method is a builtin row (bi NAME LENGTH THIS ARGS ALGO,
-; js-lib.qc) installed by def-builtins; THIS words this-map, this-set, ... (js-lib.qc) give the store. Helpers: om-
-; (the ordered store), mp-/st- (Map and Set methods), sr- (set records), wk- (weak ones).
-
-; ---- the ordered store: a header [generation] whose generation is
-; [index, entries, used, live, next, remap]. index (table.qc) maps a key to its entry's number; entries holds
-; key then value per entry, in insertion order, a deleted entry's key being the generation itself. A clear or a
-; compaction starts a new generation: the old one keeps next and remap (old entry number -> new; () after a
-; clear, when every number becomes 0), so an iterator holding (generation, number) moves to the new one.
 (define (om-new) (let ((h (%alloc 1))) (begin (%store h 0 (om-gen 8)) h)))
 (define (om-gen cap)
   (let ((g (%alloc 6)))
@@ -19,13 +9,11 @@
 (define (om-key-at g i) (%load (%load g 1) (%mul 2 i)))
 (define (om-val-at g i) (%load (%load g 1) (%add 1 (%mul 2 i))))
 (define (om-live? g i) (not (%eq? (om-key-at g i) g)))
-; SameValueZero keys: -0 and integral floats are ints, NaN is one key (NAN-KEY in the index)
 (define NAN-KEY (%alloc 1))
 (define (om-norm v) (if (flt? v) (cond ((fnan? v) v) ((%feq v (%i2f (%f2i v))) (%f2i v)) (else v)) v))
 (define (om-ikey v) (if (flt? v) (if (fnan? v) NAN-KEY v) v))
 (define (om-hash k) (if (flt? k) (%hash (%fbits k)) (%hash k)))
 (define (om-eq a b) (%eq? a b))
-; the live entry number of key k (normalized), or -1
 (define (om-find g k)
   (let ((i (tbl-get-by (%load g 0) (om-ikey k) -1 om-hash om-eq)))
     (if (%lt i 0) -1 (if (om-live? g i) i -1))))
@@ -39,7 +27,6 @@
     (begin (%store (%load g 1) (%mul 2 i) k) (%store (%load g 1) (%add 1 (%mul 2 i)) v)
            (%store g 2 (%add i 1)) (%store g 3 (%add (%load g 3) 1))
            (tbl-put-by! (%load g 0) (om-ikey k) i om-hash om-eq) 0)))
-; a generation with room for one more entry: the entries block doubled, or compacted when half are deleted
 (define (om-room! h)
   (let ((g (om-cur h)))
     (cond ((%lt (%load g 2) (om-cap g)) g)
@@ -49,7 +36,6 @@
 (define (om-compact! h g)
   (let ((ng (om-gen (om-cap g))) (remap (%alloc (%add 1 (%load g 2)))))
     (begin (om-move! g ng remap 0) (%store g 4 ng) (%store g 5 remap) (%store h 0 ng) ng)))
-; entries from i of g go to ng; remap i is the number in ng of the first live entry at or after i
 (define (om-move! g ng remap i)
   (begin (%store remap i (%load ng 2))
          (if (%lt i (%load g 2))
@@ -62,13 +48,10 @@
                (%store g 3 (%sub (%load g 3) 1)) #t))))
 (define (om-clear! h)
   (let ((g (om-cur h)) (ng (om-gen 8))) (begin (%store g 4 ng) (%store g 5 (quote ())) (%store h 0 ng) 0)))
-; a cursor (generation . number) moved to the current generation
 (define (om-settle g i)
   (if (%null? (%load g 4)) (%cons g i)
       (om-settle (%load g 4) (if (%null? (%load g 5)) 0 (%load (%load g 5) (if (%lt (%load g 2) i) (%load g 2) i))))))
-; the number of the first live entry of g at or after i, or -1
 (define (om-next-live g i) (cond ((%le (%load g 2) i) -1) ((om-live? g i) i) (else (om-next-live g (%add i 1)))))
-; (f key value) for each live entry, in order, entries added during the walk included
 (define (om-each h f) (om-each-from (om-cur h) 0 f))
 (define (om-each-from g0 i0 f)
   (let* ((c (om-settle g0 i0)) (g (%car c)) (i (om-next-live g (%cdr c))))
@@ -76,10 +59,8 @@
 (define (om-keys h) (let ((acc (box (quote ())))) (begin (om-each h (fn (k v) (%store acc 0 (%cons k (%load acc 0))))) (rev-list (%load acc 0) (quote ())))))
 (define (rev-list xs acc) (if (%null? xs) acc (rev-list (%cdr xs) (%cons (%car xs) acc))))
 
-; ---- receivers and arguments
 (define (col-fn f) (if (callable? f) f (throw-type (quote not-a-function))))
 (define (col-proto nt dflt) (if (%null? nt) (throw-type (quote constructor-requires-new)) (proto-from nt dflt)))
-; fills o from iterable through its adder method (Map: entries [k, v]; Set: values); a throw closes the iterator
 (define (col-fill o iterable adder pairs?)
   (if (nullish? iterable) o
       (let* ((add (js-get o adder)) (f (if (callable? add) add (throw-type (quote adder-not-callable)))) (rec (get-iterator iterable)))
@@ -96,7 +77,6 @@
     (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))
 (define (col-species g C) (def-accessor C SYM-SPECIES (native "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4))
 
-; ---- iterators: [generation, number, kind] (kind keys, values or entries); a finished one holds () ----
 (define (col-iter h proto kind) (let ((st (%alloc 3))) (begin (%store st 0 (om-cur h)) (%store st 1 0) (%store st 2 kind) (mkobj proto (quote colitr) st))))
 (define (col-iter-step proto this)
   (let ((st (if (if (cls? this (quote colitr)) (%eq? (%load this 1) proto) #f) (%load this 3) (throw-type (quote not-a-collection-iterator)))))
@@ -112,11 +92,9 @@
   (begin (def-builtins proto (list (bi "next" 0 (quote any) (quote ()) (fn (t) (col-iter-step proto t)))))
          (def-data proto SYM-TOSTRINGTAG tag 4)))
 
-; ---- Map
 (define MAPP (mkobj OBJP (quote object) (quote ())))
 (define (mp-ctor this args nt)
   (col-fill (mkobj (col-proto nt MAPP) (quote map) (om-new)) (arg args 0) (quote set) #t))
-; Map.groupBy(items, f): the items in lists by f's key, in first-seen order (items checked before f)
 (define (mp-group-by-run items f0)
   (let* ((rec (get-iterator (col-need-value items))) (f (col-fn f0)) (h (om-new)) (m (mkobj MAPP (quote map) h)))
     (begin (col-group h rec f 0) (om-each h (fn (k v) (om-set! h k (mkarray (rev-list v (quote ())))))) m)))
@@ -126,7 +104,6 @@
     (if (%eq? x DONE) 0
         (let ((key (om-norm (col-guard rec (fn () (js-call f (quote ()) (list x k)))))))
           (begin (om-set! h key (%cons x (om-get h key))) (col-group h rec f (%add k 1)))))))
-; getOrInsert(key, v) and getOrInsertComputed(key, f): the value at key, else v (or f(key)) stored there
 (define (om-or-insert h k v) (if (om-has? h k) (om-get h k) (begin (om-set! h k v) v)))
 (define (om-or-compute h k0 f)
   (let ((k (om-norm k0)))
@@ -155,14 +132,12 @@
            (install-col-iter MAPITERP "Map Iterator")
            M)))
 
-; ---- Set
 (define SETP (mkobj OBJP (quote object) (quote ())))
 (define (st-new) (mkobj SETP (quote set) (om-new)))
 (define (st-ctor this args nt)
   (col-fill (mkobj (col-proto nt SETP) (quote set) (om-new)) (arg args 0) (quote add) #f))
 (define (st-add! h v) (if (om-has? h v) 0 (om-set! h v (om-norm v))))
 
-; GetSetRecord: other's size (a number, not NaN; at least 0), has and keys (callable)
 (define (sr-of o)
   (if (not (obj? o)) (throw-type (quote set-like-not-object))
       (let* ((raw (js-get o (quote size))) (n (to-number raw)))
@@ -176,7 +151,6 @@
                                           (list o sz has keys)))))))))))
 (define (sr-size r) (nth r 1))
 (define (sr-has? r v) (truthy? (js-call (nth r 2) (nth r 0) (list v))))
-; (f v) for each value of other's keys iterator; f returns #t to stop (the iterator is closed then)
 (define (sr-each r f)
   (let ((it (js-call (nth r 3) (nth r 0) (quote ()))))
     (if (not (obj? it)) (throw-type (quote keys-not-object))
@@ -217,7 +191,6 @@
     (if (sr-small? h r)
         (om-every h (fn (k) (not (sr-has? r k))))
         (not (sr-each r (fn (v) (om-has? h v)))))))
-; the values of h at the call, each still present when its turn comes (the spec's index walk over a snapshot size)
 (define (om-each-snapshot h f) (om-each h (fn (k v) (f k))))
 (define (om-every h p) (om-every-from (om-cur h) 0 p))
 (define (om-every-from g0 i0 p)
@@ -250,8 +223,6 @@
            (install-col-iter SETITERP "Set Iterator")
            S)))
 
-;  ---- WeakMap, WeakSet, WeakRef, FinalizationRegistry: keys and targets are objects or symbols (CanBeHeldWeakly);
-; the collector keeps every target alive here, so a registry's cleanup never runs
 (define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (sym-registered? v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
 (define WEAKMAPP (mkobj OBJP (quote object) (quote ())))
@@ -273,9 +244,7 @@
         (bi "has" 1 (quote weakset) (quote (any)) (fn (h v) (if (wk-ok? v) (om-has? h v) #f)))))
 (define (wr-ctor this args nt)
   (let ((p (col-proto nt WEAKREFP))) (mkobj p (quote weakref) (wk-key (arg args 0)))))
-; deref: the target, which the store of a WeakRef holds (the collector keeps it alive here)
 (define (wr-rows) (list (bi "deref" 0 (quote weakref) (quote ()) (fn (target) target))))
-; a registry: [cleanup, cells], cells an ordered store of token -> list of held values (unregister by token)
 (define (fr-ctor this args nt)
   (let* ((p (col-proto nt FINREGP)) (st (%alloc 2)))
     (begin (%store st 0 (col-fn (arg args 0))) (%store st 1 (om-new)) (mkobj p (quote finreg) st))))

@@ -1,10 +1,7 @@
-; js-lib-temporal-duration.qc: Temporal.Duration. A duration is a block of ten fields in slot order years .. nanoseconds
-; (the unit slots of js-lib-temporal.qc). Time sums are exact signed integers (sbig.qc), days count as 24 hours.
 (define DUR-CLASS (quote temporal-duration))
 (define DUR-COUNT 10)
 (define DUR-PROTO (%alloc 1))
 (define DUR-NAMES (quote (years months weeks days hours minutes seconds milliseconds microseconds nanoseconds)))
-; the order a property bag is read in, each property with its slot
 (define DUR-READ-ORDER
   (quote ((days 3) (hours 4) (microseconds 8) (milliseconds 7) (minutes 5) (months 1)
           (nanoseconds 9) (seconds 6) (weeks 2) (years 0))))
@@ -18,7 +15,6 @@
 (define (dur-zeros) (fields->block (zeros-then (quote ()) DUR-COUNT)))
 (define (dur-copy b) (fields->block (block->list b DUR-COUNT)))
 
-; ---- validity: IsValidDuration ----
 (define (dur-valid b)
   (cond ((any-float? b 0) (throw-range (quote duration-out-of-range)))
         ((= (sign-mask b 0 0) (+ DUR-SIGN-POS DUR-SIGN-NEG)) (throw-range (quote duration-mixed-signs)))
@@ -30,36 +26,30 @@
 (define (abs-of n) (if (< n 0) (- 0 n) n))
 (define (any-float? b i)
   (cond ((= i DUR-COUNT) #f) ((flt? (%load b i)) #t) (else (any-float? b (+ i 1)))))
-; bit 1 when some field is positive, bit 2 when some is negative
 (define (sign-mask b i acc)
   (cond ((= i DUR-COUNT) acc)
         ((< 0 (%load b i)) (sign-mask b (+ i 1) (%or acc DUR-SIGN-POS)))
         ((< (%load b i) 0) (sign-mask b (+ i 1) (%or acc DUR-SIGN-NEG)))
         (else (sign-mask b (+ i 1) acc))))
-; the sign of the first nonzero field (0 when blank)
 (define (dur-sign b)
   (let ((m (sign-mask b 0 0)))
     (cond ((= m DUR-SIGN-POS) 1) ((= m DUR-SIGN-NEG) -1) (else 0))))
 (define (calendar-nonzero? b) (not (and (= 0 (%load b 0)) (and (= 0 (%load b 1)) (= 0 (%load b 2))))))
 
-; ---- exact time: slots from i to ns as one signed count of nanoseconds ----
 (define (slots-ns b i acc)
   (if (> i U-NS) acc
       (slots-ns b (+ i 1) (sb-add acc (sb-mul (sb-of (%load b i)) (sb-of (unit-ns i)))))))
 (define (dur-total b) (slots-ns b U-DAY (sb-of 0)))
 (define (dur-hms b) (slots-ns b U-HOUR (sb-of 0)))
-; the block of a balanced time count, with days taken from d
 (define (dur-balanced ns u)
   (fields->block (balance-time ns u)))
 
-; ---- reading JS values ----
 (define (read-dur-go o table base b seen)
   (if (%null? table) seen
       (let* ((e (%car table)) (v (js-get o (%car e))) (i (%car (%cdr e))))
         (if (%null? v)
             (begin (%store b i (%load base i)) (read-dur-go o (%cdr table) base b seen))
             (begin (%store b i (int-if-integral v)) (read-dur-go o (%cdr table) base b (+ seen 1)))))))
-; the fields of property bag o over base; TypeError when it names none
 (define (read-dur-object o base)
   (let* ((b (%alloc DUR-COUNT)) (seen (read-dur-go o DUR-READ-ORDER base b 0)))
     (if (= seen 0) (throw-type (quote duration-needs-a-field)) b)))
@@ -67,7 +57,6 @@
   (if (= i DUR-COUNT) b
       (let ((v (if (%null? xs) (quote ()) (%car xs))))
         (begin (%store b i (if (%null? v) 0 (int-if-integral v))) (args-go (cdr-safe xs) (+ i 1) b)))))
-; a Duration, a Duration-like object or an ISO string as a field block (ToTemporalDuration)
 (define (dur-from-value v)
   (dur-valid
    (cond ((cls? v DUR-CLASS) (dur-copy (%load v 3)))
@@ -75,7 +64,6 @@
          ((obj? v) (read-dur-object v (dur-zeros)))
          (else (throw-type (quote not-a-duration))))))
 
-; ---- the constructor and the static methods ----
 (define (dur-construct args nt)
   (if (%null? nt) (throw-type (quote Duration-requires-new))
       (let ((b (dur-valid (args-go args 0 (%alloc DUR-COUNT)))))
@@ -101,7 +89,6 @@
         (bi "compare" 2 (quote any) (quote (any any))
             (fn (t a b) (sb-cmp (dur-total (dur-from-value a)) (dur-total (dur-from-value b)))))))
 
-; ---- prototype methods ----
 (define (negate-field x) (- 0 x))
 (define (map-block b f) (fields->block (map f (block->list b DUR-COUNT))))
 (define (dur-method-rows)
@@ -118,8 +105,6 @@
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote Duration-not-primitive))))))
 (define (dur-with b o)
   (if (obj? o) (read-dur-object o b) (throw-type (quote with-not-object))))
-; add or subtract (sgn 1 or -1): calendar units are not allowed; the sum of the 24-hour totals balances
-; to the larger of the two largest units
 (define (dur-add-sub b other sgn)
   (let ((o (dur-from-value other)))
     (if (if (calendar-nonzero? b) #t (calendar-nonzero? o)) (throw-range (quote duration-add-needs-relativeTo))
@@ -128,7 +113,6 @@
           (dur-make (dur-proto) (dur-valid (dur-balanced ns lu)))))))
 (define (dur-largest-unit b i)
   (cond ((= i DUR-COUNT) U-NS) ((= (%load b i) 0) (dur-largest-unit b (+ i 1))) (else i)))
-; the options of round: a string names the smallest unit
 (define (round-bag v)
   (cond ((%null? v) (throw-type (quote round-needs-options)))
         ((str? v) (let ((o (plain-object))) (begin (def-data o (quote smallestUnit) v 7) o)))
@@ -154,12 +138,10 @@
         (else (check-increment s inc))))
 (define (dur-round-to b l s mode inc)
   (dur-make (dur-proto) (dur-valid (dur-balanced (sb-round (dur-total b) (sb-of (* inc (unit-ns s))) mode) l))))
-; the total in one unit (a string, or an object with a unit property), as a number
 (define (total-unit v)
   (cond ((str? v) v)
         ((obj? v) (let ((u (js-get v (quote unit)))) (if (%null? u) (throw-range (quote total-needs-unit)) (to-string u))))
         (else (throw-type (quote total-needs-options)))))
-; total: relativeTo is read before unit (the spec's read order). A calendar unit needs relativeTo; a time unit does not.
 (define (dur-total-in b v)
   (let* ((rel (dur-total-relative v))
          (u (unit-of (total-unit v))))
@@ -174,8 +156,6 @@
 (define (dur-exact-total b u)
   (let ((qr (sb-divmod (dur-total b) (sb-of (unit-ns u)))))
     (num-norm (%fadd (sb-float (%car qr)) (%fdiv (sb-float (%cdr qr)) (%i2f (unit-ns u)))))))
-; a calendar total from the date r: the whole units n that fit, plus the part of the next unit the rest covers
-; (the time part counts as days). The units are counted from r, so a month or year is a calendar month or year.
 (define (dur-cal-total b r u)
   (let* ((sg (dur-sign b)))
     (if (= sg 0) 0
@@ -196,7 +176,6 @@
         ((= u U-WEEK) (pd-add-iso r 0 0 n 0 (quote constrain)))
         (else (pd-add-iso r 0 0 0 n (quote constrain)))))
 
-; ---- toString ----
 (define DIGITS-AUTO -1)
 (define FRACTION-DIGITS 9)
 (define (digits-codes n k acc)
@@ -218,15 +197,12 @@
                (explicit (if (= su U-AUTO) (not (= fsd DIGITS-AUTO)) #t))
                (printed (dur-fold-subseconds (rounded-duration b (sb-of (dur-print-step digits)) mode))))
           (duration-text printed digits explicit)))))
-; the duration rounded to step (ns), balanced up to its largest unit but not into calendar units
 (define (rounded-duration b step mode)
   (let* ((lu (dur-largest-unit b 0))
          (t (fields->block (balance-time (sb-round (dur-total b) step mode) (if (< lu U-DAY) U-DAY lu)))))
     (begin (%store t U-YEAR (%load b U-YEAR)) (%store t U-MONTH (%load b U-MONTH)) (%store t U-WEEK (%load b U-WEEK))
            (dur-valid t))))
 (define (pow10 k) (if (= k 0) 1 (* 10 (pow10 (- k 1)))))
-; the rounding step of a text: 1 ns when the digits are automatic (the balance still moves subseconds up)
-; the subsecond fields (ms, us, ns) fold into seconds (truncated, same sign); the other fields stay as they are
 (define (dur-fold-subseconds t)
   (let* ((ss (sb-add (sb-mul (sb-of (%load t U-SECOND)) (sb-of SECOND-NS))
                      (sb-add (sb-mul (sb-of (%load t U-MS)) (sb-of MS-NS))
@@ -249,7 +225,6 @@
 (define (subsecond-ns t) (+ (* (abs-of (%load t U-MS)) MS-NS) (+ (* (abs-of (%load t U-US)) US-NS) (abs-of (%load t U-NS)))))
 (define (time-nonzero? t)
   (or (not (= 0 (%load t U-HOUR))) (or (not (= 0 (%load t U-MINUTE))) (or (not (= 0 (%load t U-SECOND))) (not (= 0 (subsecond-ns t)))))))
-; the fraction after the seconds, with digits places (DIGITS-AUTO: as many as needed, none when zero)
 (define (fraction-text sub digits)
   (let ((cs (digits-codes sub FRACTION-DIGITS (quote ()))))
     (cond ((= digits 0) EMPTY)
@@ -263,14 +238,12 @@
         (%symcat (int-text (abs-of (%load t U-SECOND))) (%symcat (fraction-text (subsecond-ns t) digits) (quote S)))
         EMPTY)))))
 (define (time-nonzero-secs? t) (or (not (= 0 (%load t U-SECOND))) (not (= 0 (subsecond-ns t)))))
-; the designator part: P, then the date, then T and the time when there is one to show, or when asked for
 (define (duration-text t digits explicit)
   (let ((timed (or explicit (or (not (dur-date-nonzero? t)) (time-nonzero? t)))))
     (%symcat (if (< (dur-sign t) 0) (%symbytes (quote (45 80))) (quote P))
     (%symcat (dur-date-text t)
     (if timed (%symcat (quote T) (time-text t digits explicit)) EMPTY)))))
 
-; ---- ISO 8601 duration strings: [+-]P[nY][nM][nW][nD][T[nH][nM][nS]] ----
 (define (dur-syntax) (throw-range (quote invalid-duration-string)))
 (define (dur-date-slot c)
   (cond ((or (= c 89) (= c 121)) U-YEAR) ((or (= c 77) (= c 109)) U-MONTH)
@@ -279,17 +252,14 @@
   (cond ((or (= c 72) (= c 104)) U-HOUR) ((or (= c 77) (= c 109)) U-MINUTE)
         ((or (= c 83) (= c 115)) U-SECOND) (else -1)))
 (define (digit-code? c) (if (<= 48 c) (<= c 57) #f))
-; the value of the digits from i: (END . VALUE), VALUE 0 when none
 (define (parse-digits s i acc)
   (let ((c (tcode s i)))
     (if (digit-code? c) (parse-digits s (+ i 1) (js-add-num (js-mul-num acc 10) (- c 48))) (%cons i acc))))
-; the fraction digits from i (at most 9): (END . (VALUE . DIGITS)), VALUE the digits as an int
 (define (parse-fraction s i acc n)
   (let ((c (tcode s i)))
     (cond ((digit-code? c) (if (<= FRACTION-DIGITS n) (dur-syntax) (parse-fraction s (+ i 1) (+ (* acc 10) (- c 48)) (+ n 1))))
           ((= n 0) (dur-syntax))
           (else (%cons i (%cons acc n))))))
-; the fractional part of a unit (time units and days only) is the unit's share in nanoseconds, balanced below it
 (define (store-fraction b slot whole frac)
   (let ((ns (sb-divmod (sb-mul (sb-of (%car frac)) (sb-of (unit-ns slot))) (sb-of (pow10 (%cdr frac))))))
     (begin (%store b slot whole) (store-balanced b (%car ns) (+ slot 1)))))
@@ -297,8 +267,6 @@
   (let ((bal (fields->block (balance-time ns u))))
     (copy-slots b bal u)))
 (define (copy-slots b src i) (if (> i LAST-UNIT) b (begin (%store b i (%load src i)) (copy-slots b src (+ i 1)))))
-; the components of one section from i, each a number then its designator; stops at the first
-; character that is no designator of this section: (END . COUNT)
 (define (scan-section s i b last count slot-of)
   (let* ((r (parse-digits s i 0)) (j (%car r)))
     (if (= j i) (%cons i count)
@@ -322,7 +290,6 @@
               (if (= (tcode s (%car t)) -1)
                   (if (= c0 45) (fields->block (map negate-field (block->list b DUR-COUNT))) b)
                   (dur-syntax)))))))
-; the time part after the date part at i: a T and its components, or nothing: (END . COUNT)
 (define (time-part s i b)
   (let ((c (tcode s i)))
     (cond ((if (= c 84) #t (= c 116)) (let ((r (scan-section s (+ i 1) b -1 0 time-slot)))

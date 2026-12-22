@@ -1,15 +1,7 @@
-; syntax/js.qc: ECMAScript's phrase grammar on syntax/core.qc, syntax/js-lex.qc and syntax/js-regex.qc, LL(1) with lexer modes (a `/` is
-; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse TEXT NAME GOAL)
-; is the tree js.qc and the JS compiler read, or (error . MESSAGE). The tree: a node is ((str TAG) kid...); a
-; name or a string (str BYTE...), flags ints 0/1, an absent kid (). Arrow parameters and assignment targets
-; are parsed as expressions and then read as patterns (the cover grammars).
-
-; ---- the parser's state ----
 (define STRICT 0) (define IN-FN 0) (define IN-GEN 0) (define IN-ASYNC 0) (define ALLOW-IN 1)
-(define PARENS 0)   ; the expression nodes written in parentheses: a hash set by identity
-(define SITE 0)              ; a tagged template's site: its source offset
+(define PARENS 0)
+(define SITE 0)
 
-; ---- nodes ----
 (define TAGS (%alloc 256))
 (define (tag s)
   (let ((b (%and (%hash s) 255)))
@@ -35,7 +27,6 @@
 (define (paren? e) (if (%eq? (%kind e) (quote list)) (memq? e (load-or-nil PARENS (%and (%hash e) 1023))) 0))
 (define (memq? x xs) (if (%null? xs) 0 (if (%eq? x (%car xs)) 1 (memq? x (%cdr xs)))))
 
-; ---- the token cursor, JS flavored ----
 (define (next!) (scan-js!))
 (define (esc-span? a p) (if (%lt a p) (if (%eq (at a) 92) 1 (esc-span? (%add a 1) p)) 0))
 (define (name-esc?) (esc-span? TSTART TEND))
@@ -44,17 +35,15 @@
 (define (eat? t) (if (is? t) (begin (next!) 1) 0))
 (define (want! t) (if (is? t) (next!) (unexpected)))
 (define (unexpected) (js-error (quote Unexpected-token)))
-; a statement's end: `;`, or one inserted before `}`, the end, or a line break
 (define (semi!) (if (eat? SEMI) 0 (if (if (is? (quote })) 1 (if (is? (quote <eof>)) 1 NL-BEFORE)) 0 (unexpected))))
-(define (ident-name!)   ; any name or keyword after `.` or as a property key: its symbol
+(define (ident-name!)
   (cond ((is? (quote <name>)) (let ((s TV)) (next!) s))
         ((js-keyword? TK) (let ((s TK)) (next!) s))
         (else (unexpected))))
-; a name token that may not be an identifier here: a reserved word spelled with an escape, or a strict-mode word
 (define (strict-reserved? x) (case x ((implements interface let package private protected public static yield) 1) (else 0)))
 (define (reserved? x) (case x ((break case catch class const continue debugger default delete do else enum export extends
   false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with) 1) (else 0)))
-(define IN-STATIC 0)   ; in a class static block: await is reserved there
+(define IN-STATIC 0)
 (define (bad-name? v)
   (cond ((reserved? v) 1)
         ((%eq? v (quote await)) (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC)) 1 0))
@@ -66,7 +55,6 @@
           (if (if (is? (quote await)) (not (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC))) 0) (begin (next!) (str-of (quote await)))
               (unexpected)))))
 
-; ---- programs, directives, statement lists ----
 (define (js-parse src name goal)
   (parse-run (fn ()
     (src-open! src name)
@@ -79,7 +67,6 @@
     (let ((body (cls-top-check (directives-then (fn () (stmts-until (quote <eof>)))))))
       (early-check! body goal)
       (n1 (quote Script) body)))))
-; a directive prologue then the statements: `use strict` turns STRICT on for the rest
 (define (directives-then rest)
   (let ((ds (quote ())) (go 1) (strict 0) (legacy-seen 0))
     (while (if go (is? (quote <string>)) 0)
@@ -111,10 +98,7 @@
     (rev xs (quote ()))))
 (define (block-body!) (want! (quote {)) (let ((b (stmts-until (quote })))) (next!) b))
 
-; ---- statements ----
 (define (statement!) (statement-of! 0))
-; a statement's body in a position where a declaration may not stand: ctx 1 (an if's branch, or a label's)
-; allows a plain sloppy function declaration as Annex B does
 (define (sub-stmt! ctx)
   (cond ((is? (quote const)) (unexpected))
         ((if (name-is? (quote using)) (using-ahead?) 0) (unexpected))
@@ -124,7 +108,6 @@
         ((is? (quote function)) (if (if (%eq ctx 1) (if STRICT 0 (not (peek? (quote *)))) 0) (statement!) (unexpected)))
         ((if (name-is? (quote async)) (async-function-next?) 0) (unexpected))
         (else (statement!))))
-; `let` then `[`, or a binding on the same line: a lexical declaration (not an expression statement)
 (define (sub-let-bad?)
   (let ((m (mark)))
     (next!)
@@ -167,7 +150,6 @@
 (define (expr-stmt!) (let ((e (expr!))) (semi!) (n1 (quote ExprStmt) e)))
 (define (paren-expr!) (want! LP) (let ((e (expr!))) (want! RP) e))
 (define (label-opt!) (if (if (is? (quote <name>)) (not NL-BEFORE) 0) (let ((l (str-of TV))) (next!) l) (quote ())))
-; `let` starts a declaration when a binding follows it ([, {, or a name)
 (define (let-decl?)
   (if (name-is? (quote let))
       (let ((m (mark)))
@@ -176,8 +158,7 @@
           (reset! m) r))
       0))
 (define (async-function-next?) (let ((m (mark))) (next!) (let ((r (if (is? (quote function)) (not NL-BEFORE) 0))) (reset! m) r)))
-(define LEX-DECL 0)   ; inside a let or const declaration: its bindings may not be named let
-; kind: var let const using await-using (the last two: `using x`, `await using x`)
+(define LEX-DECL 0)
 (define USING-BYTES (quote (117 115 105 110 103)))
 (define AWAIT-USING-BYTES (quote (97 119 97 105 116 32 117 115 105 110 103)))
 (define (kind-tag kind)
@@ -195,7 +176,6 @@
       (let ((d (n2 (quote VarDecl) (kind-tag kind) (rev ds (quote ())))))
         (if head 0 (check-inits! d))
         d))))
-; a declaration's initializer: every kind but var and let needs one; a using binding is a name only
 (define (check-inits! d) (check-inits-of! (kid d 1) (kid d 0)))
 (define (needs-init? kind) (if (same-list? kind (str-of (quote var))) 0 (not (same-list? kind (str-of (quote let))))))
 (define (using-kind? kind) (if (same-list? kind (str-bytes USING-BYTES)) 1 (same-list? kind (str-bytes AWAIT-USING-BYTES))))
@@ -205,12 +185,10 @@
         (if (if (%null? (kid x 1)) (needs-init? kind) 0) (unexpected) 0)
         (if (if (using-kind? kind) (pattern-node? (kid x 0)) 0) (unexpected) 0)
         (check-inits-of! (%cdr ds) kind))))
-; `using` then a binding name on the same line; `await using` likewise, in an async or module top-level context
 (define (using-ahead?)
   (let ((m (mark)))
     (next!)
     (let ((r (if (if (is? (quote <name>)) 1 (is? (quote await))) (not NL-BEFORE) 0))) (reset! m) r)))
-; `for (using of of`: `using` is the left-hand side (an identifier), the first `of` the keyword; `for (using of = x;;)` declares
 (define (using-of-ahead?)
   (let ((m (mark)))
     (next!)
@@ -248,7 +226,6 @@
                     (let ((u (if (is? RP) (quote ()) (expr!))))
                       (want! RP)
                       (n4 (quote For) init t u (sub-stmt! 0)))))))))
-; a for head's declaration: one binding; for-of none of them initialized; for-in only a sloppy var name
 (define (for-head-check! init of)
   (if (is-tag? init (quote VarDecl))
       (let ((ds (kid init 1)) (kind (kid init 0)))
@@ -285,8 +262,6 @@
     (next!)
     (n2 (quote Switch) d (rev cs (quote ())))))
 
-; ---- functions ----
-; `function` at TK; a: the start of the function's source (its `async`)
 (define (function-decl! a async)
   (next!)
   (let ((gen (eat? (quote *))))
@@ -298,7 +273,6 @@
     (let ((name (if (is? LP) (quote ())
                     (let ((g IN-GEN) (s IN-ASYNC) (st IN-STATIC)) (set! IN-GEN gen) (set! IN-ASYNC async) (set! IN-STATIC 0) (let ((n (binding-name!))) (set! IN-GEN g) (set! IN-ASYNC s) (set! IN-STATIC st) n)))))
       (function-rest! (quote FuncExpr) name a async gen 0))))
-; from `(`: params, body, and the node; src runs from a to the closing }
 (define (function-rest! kind name a async gen method)
   (let ((s STRICT) (f IN-FN) (g IN-GEN) (y IN-ASYNC) (i ALLOW-IN) (q IN-PARAMS) (st IN-STATIC))
     (set! IN-FN 1) (set! IN-GEN gen) (set! IN-ASYNC async) (set! ALLOW-IN 1) (set! IN-STATIC 0)
@@ -312,7 +286,6 @@
           (if (%eq? kind (quote FuncDecl))
               (nd kind (list name params body gen async a (src-text a end)))
               (nd kind (list name params body gen async (src-text a end) method))))))))
-; a getter takes no parameter, a setter one (not a rest one)
 (define (acc-check! acc f)
   (if acc
       (let ((ps (kid f 1)))
@@ -335,7 +308,6 @@
         ((is? (quote {)) (to-pattern (object-literal!)))
         (else (binding-name!))))
 
-; ---- expressions ----
 (define (expr!)
   (let ((e (assign-expr!)))
     (if (is? COMMA)
@@ -356,7 +328,7 @@
                                    (if (if (case op ((&&= ||= ??=) 1) (else 0)) (is-tag? lhs (quote Call)) 0) (unexpected) (to-simple-target lhs)))))
                    (n3 (quote Assign) (str-of op) target (assign-expr!))))
                lhs)))))
-(define IN-PARAMS 0)   ; in a formal parameter list: no yield or await expressions
+(define IN-PARAMS 0)
 (define (yield!)
   (if IN-PARAMS (unexpected) 0)
   (next!)
@@ -370,13 +342,11 @@
           (want! (quote :))
           (n3 (quote Cond) c t (assign-expr!)))
         c)))
-; binary operators by precedence; the left spine of plain binary operators is one BinaryChain
 (define (bin-prio t)
   (case t ((??) 1) ((||) 2) ((&&) 3) ((|) 4) ((^) 5) ((&) 6) ((== != === !==) 7) ((< > <= >= instanceof) 8)
         ((in) (if ALLOW-IN 8 0)) ((<< >> >>>) 9) ((+ -) 10) ((* / %) 11) ((**) 12) (else 0)))
 (define (logical? t) (case t ((&& || ??) 1) (else 0)))
 (define (logical-of? x t) (if (is-tag? x (quote Logical)) (if (paren? x) 0 (same-list? (kid x 0) (str-of t))) 0))
-; ?? takes no unparenthesized && or ||, and those take no unparenthesized ??
 (define (mixed-logical? op e r)
   (if (%eq? op (quote ??))
       (if (logical-of? e (quote &&)) 1 (if (logical-of? e (quote ||)) 1 (if (logical-of? r (quote &&)) 1 (logical-of? r (quote ||)))))
@@ -418,7 +388,6 @@
     (if (if (if (is? (quote ++)) 1 (is? (quote --))) (not NL-BEFORE) 0)
         (let ((op TK)) (next!) (n3 (quote Update) (str-of op) 0 (to-update-target e)))
         e)))
-; member, call, new, optional chains and tagged templates
 (define (lhs!)
   (let ((e (if (is? (quote new)) (new!) (primary!))))
     (suffixes! e 1)))
@@ -448,7 +417,6 @@
     (set! ALLOW-IN i)
     (next!)
     (rev xs (quote ()))))
-; `new import(...)` and `new import.defer`/`import.source` are errors; `new import.meta` is a member expression
 (define (new-import-bad?)
   (if (is? (quote import))
       (let ((m (mark)))
@@ -503,7 +471,6 @@
     (set! ALLOW-IN i)
     (want! RP)
     (n4 (quote ImportExpr) s o defer source)))
-; templates: Template (str e str e ... str); tagged: (Call (TagTmpl cooked raw site) ...)
 (define (template-parts!)
   (let ((parts (list (%car TV))) (raws (list (%cdr TV))) (go (not TMPL-END)))
     (next!)
@@ -530,7 +497,6 @@
 (define (every-other xs) (if (%null? xs) xs (%cons (%car xs) (if (%null? (%cdr xs)) (quote ()) (every-other (%cdr (%cdr xs)))))))
 (define (map-cooked xs) (if (%null? xs) xs (%cons (if (%eq? (%car xs) (quote #f)) (n1 (quote Ident) (str-of (quote undefined))) (n1 (quote Str) (str-bytes (%car xs)))) (map-cooked (%cdr xs)))))
 (define (map-str xs) (if (%null? xs) xs (%cons (n1 (quote Str) (str-bytes (%car xs))) (map-str (%cdr xs)))))
-; a spread element followed by a comma: not a rest element if the literal becomes a pattern
 (define TRAIL (quote ()))
 (define (trailed? x) (memq? x TRAIL))
 (define (array-literal!) (let ((i ALLOW-IN)) (set! ALLOW-IN 1) (let ((r (array-literal-body!))) (set! ALLOW-IN i) r)))
@@ -545,7 +511,6 @@
                         (begin (want! COMMA) (if (if (is-tag? e (quote Spread)) (is? (quote ])) 0) (set! TRAIL (%cons e TRAIL)) 0)))))))
     (next!)
     (n1 (quote Array) (rev xs (quote ())))))
-; object literals: Prop (key value key-kind kind), kind init shorthand method get set
 (define (object-literal!) (let ((i ALLOW-IN)) (set! ALLOW-IN 1) (let ((r (object-literal-body!))) (set! ALLOW-IN i) r)))
 (define (object-literal-body!)
   (next!)
@@ -574,13 +539,11 @@
                         ((if short (eat? (quote =)) 0) (n4 (quote Prop) (%car k) (n3 (quote Assign) (str-of (quote =)) (n2 (quote Ident) (str-of name) 0) (assign-expr!)) 0 (str-of (quote shorthand))))
                         (short (n4 (quote Prop) (%car k) (n1 (quote Ident) (str-of name)) 0 (str-of (quote shorthand))))
                         (else (unexpected)))))))))))
-; after async/get/set: whether a key (or * for async) follows, so the word is a modifier
 (define (method-word-ahead?)
   (let ((m (mark)))
     (next!)
     (let ((r (if (if (is? COMMA) 1 (if (is? (quote :)) 1 (if (is? LP) 1 (if (is? (quote })) 1 (if (is? SEMI) 1 (is? (quote =))))))) 0 (not NL-BEFORE))))
       (reset! m) r)))
-; a property key: (key . key-kind)
 (define (prop-key!)
   (cond ((is? (quote [)) (next!) (let ((e (assign-expr!))) (want! (quote ])) (%cons e 1)))
         ((is? (quote <string>)) (let ((v TV)) (next!) (%cons (str-bytes v) 0)))
@@ -589,14 +552,12 @@
         ((is? (quote <private>)) (let ((v TV)) (next!) (%cons (str-of v) 2)))
         (else (%cons (str-of (ident-name!)) 0))))
 
-; ---- cover grammars: an expression read as a binding pattern or an assignment target ----
 (define (to-pattern e)
   (cond ((is-tag? e (quote Ident)) (kid e 0))
         ((is-tag? e (quote Assign)) (if (same-list? (kid e 0) (str-of (quote =))) (n2 (quote DefaultPat) (target-pat (kid e 1)) (kid e 2)) (unexpected)))
         ((is-tag? e (quote Array)) (elements (kid e 0) (quote ArrPat) to-pattern))
         ((is-tag? e (quote Object)) (props (kid e 0) (quote ObjPat) (quote PropPat) to-pattern))
         (else (unexpected))))
-; a target (already converted by to-target) read again as a binding pattern: the default's left side
 (define (target-pat t)
   (cond ((is-tag? t (quote Ident)) (kid t 0))
         ((is-tag? t (quote DefaultTarget)) (n2 (quote DefaultPat) (target-pat (kid t 0)) (kid t 1)))
@@ -634,7 +595,6 @@
       (if (same-list? (kid e 0) (str-of (quote =))) (n2 (quote DefaultTarget) (to-target-plain (kid e 1)) (kid e 2)) (unexpected))
       (to-target e)))
 (define (to-target-plain t) (if (is-tag? t (quote Ident)) (n2 (quote Ident) (kid t 0) 0) t))
-; Array elements: Hole is an elision (#f), a last Spread the rest
 (define (elements xs t f)
   (let ((out (quote ())) (rest (quote ())))
     (while (not (%null? xs))
@@ -664,9 +624,6 @@
       (set! xs (%cdr xs)))
     (n2 t (rev out (quote ())) rest)))
 
-; ---- arrow functions: a name, or (...), then => on the same line ----
-; the source after the current name (past blanks and tabs) is `=>`, a comment's `//` or `/*`, or a non-ASCII byte:
-; only then can an arrow follow the name
 (define (name-may-arrow?)
   (let ((p TEND))
     (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
@@ -674,21 +631,17 @@
       (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
             ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
             (else (unclear-byte? c))))))
-; a byte after a name that may hold more of the token (a line break or other blank, a non-ASCII byte): the token scan decides
 (define (unclear-byte? c) (if (%lt 127 c) 1 (if (space? c) 1 (newline? c))))
-; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
 (define (after-name-may? ch) (after-name-may-be? ch -1 -1))
 (define (after-name-may-be? ch ch2 ch3)
   (let ((p TEND))
     (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
     (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (unclear-byte? c))))))))
-; a shorthand property's name is followed by , or } or = (one lookahead)
 (define (peek-short-follow?)
   (let ((m (mark)))
     (next!)
     (let ((r (if (is? COMMA) 1 (if (is? (quote })) 1 (is? (quote =))))))
       (reset! m) r)))
-; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
 (define (arrow-skip?)
   (if (is? LP) 0
       (if (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await))))
@@ -703,13 +656,11 @@
                      ((is? LP) (skip-parens!) (if (is? (quote =>)) (not NL-BEFORE) 0))
                      (else 0))))
         (reset! m) r))))
-; the tokens after an operand: a `/` there is division, elsewhere a regular expression literal
 (define (operand-end?)
   (case TK
     ((<name>) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
     ((<num> <string> <bigint> <regex> this null true false super) 1)
     (else (if (%eq? TK RP) 1 (if (%eq? TK (quote ])) 1 (if (%eq? TK (quote })) 1 (%eq? TK (quote <template>))))))))
-; the bracket and template tests read the token's first source byte: ( [ { open, ) ] } close, / a regex or division
 (define (skip-parens!)
   (let ((depth 0) (go 1) (after 0))
     (while go
@@ -723,7 +674,7 @@
         (if (%eq depth 0) (set! go 0) 0)))))
 (define (skip-template!) (let ((go (not TMPL-END))) (next!) (while go (skip-to-close!) (template-rest!) (set! go (not TMPL-END)) (next!))))
 (define (skip-to-close!) (let ((d 0)) (while (not (if (%eq d 0) (is? (quote })) 0)) (cond ((is? (quote {)) (set! d (%add d 1))) ((is? (quote })) (set! d (%sub d 1)))) (if (is? (quote <template>)) (skip-template!) (next!)))))
-(define ASYNC-HEAD 0)   ; inside an async arrow's parameters: nested arrows' await is reserved too
+(define ASYNC-HEAD 0)
 (define (arrow!)
   (let ((a TSTART) (async 0))
     (if (name-is? (quote async)) (let ((m (mark))) (next!) (if (is? (quote =>)) (reset! m) (set! async 1))) 0)
@@ -738,9 +689,6 @@
           (set! STRICT s) (set! IN-FN f) (set! IN-GEN g) (set! IN-ASYNC y) (set! IN-PARAMS q) (set! ASYNC-HEAD ah) (set! IN-STATIC st)
           (nd (quote Arrow) (list params (%car r) (%car (%cdr r)) async (src-text a (%cdr (%cdr r))))))))))
 
-; ---- classes ----
-; decl: 1 a class declaration (named), 2 an `export default` class (the name may be absent), 0 an expression.
-; PRIV-PENDING: private names used in the class bodies being parsed that no enclosing class declares so far.
 (define PRIV-PENDING (quote ()))
 (define CLASS-DEPTH 0)
 (define (class! decl)
@@ -774,12 +722,10 @@
                 (if (if (%eq depth 0) (not (%null? (top-unresolved (append outer left)))) 0) (unexpected) 0)
                 (set! PRIV-PENDING (append outer left))
                 (nd (quote Class) (list name super ctor mems privs (src-text a end)))))))))))
-; a class name that strict mode reserves: name is (str BYTE...) or ()
 (define (cls-reserved-name? name)
   (if (%null? name) 0
       (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
 (define CLS-TOP 0)
-; without a private name in the source, the walk finds no private reference and no error: skipped
 (define (cls-top-check body)
   (if PRIV-SEEN
       (begin (set! CLS-TOP 1)
@@ -788,7 +734,6 @@
                (if (%null? (top-unresolved r)) body (unexpected))))
       body))
 (define (cls-len xs) (if (%null? xs) 0 (%add 1 (cls-len (%cdr xs)))))
-; decorators (proposal syntax, no node in the tree): @ name(.name)* (args)?, or @ (expr)
 (define (decorators!)
   (while (eat? (quote @))
     (if (is? LP) (paren-expr!)
@@ -797,7 +742,6 @@
                (if (is? LP) (args!) 0)))))
 (define (mem-kind? m s) (same-list? (kid m 0) (str-of s)))
 (define (cls-named? k s) (if (%eq (%cdr k) 0) (same-list? (%car k) (str-of s)) 0))
-; a class key: (key . key-kind); a computed key is parsed with `in` allowed
 (define (cls-key!)
   (if (is? (quote [))
       (begin (next!)
@@ -805,7 +749,6 @@
                (set! ALLOW-IN 1)
                (let ((e (assign-expr!))) (set! ALLOW-IN i) (want! (quote ])) (%cons e 1))))
       (prop-key!)))
-; a modifier word (static, async, get, set, accessor) is one only when a member name (or *, {) follows it
 (define (cls-modifier? w)
   (if (name-is? w)
       (let ((m (mark)) (nl NL-BEFORE))
@@ -819,7 +762,6 @@
         ((if (%eq? w (quote async)) 1 (%eq? w (quote accessor))) (not NL-BEFORE))
         (else 1)))
 (define (cls-acc-word) (if (cls-modifier? (quote get)) (quote get) (if (cls-modifier? (quote set)) (quote set) 0)))
-; one member: (ctor . FuncExpr) or (members . list of MemberDef); count: the members before it
 (define (class-member! count)
   (let* ((a TSTART) (dec (if (is? (quote @)) (begin (decorators!) 1) 0)) (static (cls-modifier? (quote static))))
     (if static (begin (next!) (if dec 0 (set! a TSTART))) 0)
@@ -857,7 +799,6 @@
 (define (cls-strict-name? ns)
   (if (%null? ns) 0
       (if (if (same-list? (%car ns) (str-of (quote eval))) 1 (same-list? (%car ns) (str-of (quote arguments)))) 1 (cls-strict-name? (%cdr ns)))))
-; the names a binding pattern binds (a bare name, or the names inside DefaultPat, Rest, ArrPat, ObjPat)
 (define (cls-pats-names xs acc) (if (%null? xs) acc (cls-pats-names (%cdr xs) (cls-pat-names (%car xs) acc))))
 (define (cls-pat-names p acc)
   (if (%eq? (%kind p) (quote list))
@@ -888,7 +829,6 @@
     (if auto
         (cls-auto (%car k) (%cdr k) v static count)
         (%cons (quote members) (list (nd (quote MemberDef) (list (str-of (quote field)) (%car k) v static (%cdr k))))))))
-; auto accessor `accessor x = e`: a backing slot %accessor:N (N the members before it), and a getter and a setter on it
 (define (cls-auto key kk v static count)
   (let ((slot (str-of (%symcat (quote %accessor) (%symcat (tk1 58) (int-text count))))))
     (let ((mem (n3 (quote Member) (n0 (quote This)) slot 2)))
@@ -903,7 +843,6 @@
                                                                           0 0))
                                                static kk)))))))
 (define (ctor-priv-str) (str-of (%symcat (tk1 35) (quote constructor))))
-; the class's private names, each once in first-seen order (a get and a set of one staticness may pair), then its backing slots
 (define (cls-privs ms)
   (let ((names (quote ())) (slots (quote ())) (seen (quote ())) (xs ms))
     (while (not (%null? xs))
@@ -932,7 +871,6 @@
   (if (%null? seen) seen
       (if (same-list? (%car (%car seen)) k) (%cons (%cons k code) (%cdr seen))
           (%cons (%car seen) (cls-set k code (%cdr seen))))))
-; super calls and super properties, and `arguments`, in the members of a class (see cls-bad?)
 (define (cls-bad-members? ms ctor derived)
   (if (if (%null? ctor) 0 (cls-each (%cdr ctor) 1 derived 0)) 1 (cls-bad-mems ms)))
 (define (cls-bad-mems ms)
@@ -950,9 +888,6 @@
 (define (cls-each xs sp sc ar)
   (if (%null? xs) 0
       (if (cls-bad? (%car xs) sp sc ar) 1 (cls-each (%cdr xs) sp sc ar))))
-; sp: a super property is allowed, sc: a super call is allowed, ar: a mask (2: `arguments` is not allowed, 4: `await` is not a name,
-; 8: no return or await expression); a field has 2, a static block 14; an arrow keeps 2 (not 4: `await` is a name in an arrow), a non-arrow function has 0
-; a nested class is checked at its own end; a non-arrow function resets the flags
 (define (cls-bad? t sp sc ar)
   (if (%eq? (%kind t) (quote list))
       (if (%null? t) 0
@@ -973,8 +908,6 @@
         ((is-tag? t (quote FuncDecl)) (cls-each (%cdr t) 0 0 0))
         ((is-tag? t (quote FuncExpr)) (cls-each (%cdr t) (cls-nth-or0 (%cdr t) 6) 0 0))
         (else (cls-each (%cdr t) sp sc ar))))
-; the private names a class body uses (a Member with key-kind 2, a `#x in o`), not inside a nested class;
-; a delete of a private name or of an unqualified name is an error (the class body is strict)
 (define (cls-refs-list xs acc) (if (%null? xs) acc (cls-refs-list (%cdr xs) (cls-refs (%car xs) acc))))
 (define (cls-refs t acc)
   (if (%eq? (%kind t) (quote list))
@@ -996,9 +929,7 @@
               (cls-refs-list t acc)))
       acc))
 (define (str-in? s xs) (if (%null? xs) 0 (if (same-list? s (%car xs)) 1 (str-in? s (%cdr xs)))))
-; the names of xs not in privs (names are byte lists): privs go in a table once
 (define (unresolved xs privs) (unresolved-in xs (str-set privs (tbl-new 0))))
-; the names are keyed by their symbols (a table of symbols needs no list hash)
 (define (name-key n) (%symbytes (%cdr n)))
 (define (sym-hash x) (%hash x))
 (define (sym-same? a b) (if (%eq? a b) #t #f))
@@ -1008,9 +939,7 @@
       (if (tbl-get-by t (name-key (%car xs)) 0 sym-hash sym-same?) (unresolved-in (%cdr xs) t)
           (%cons (%car xs) (unresolved-in (%cdr xs) t)))))
 
-; ---- modules ----
 (define (module-name!) (if (is? (quote <string>)) (let ((v TV)) (if (lone-surrogate? v) (unexpected) 0) (next!) (str-bytes v)) (str-of (ident-name!))))
-; WTF-8 bytes of a lone surrogate: ED A0..BF xx
 (define (lone-surrogate? bs)
   (cond ((%null? bs) 0)
         ((if (%eq (%car bs) 237) (if (%null? (%cdr bs)) 0 (in? (%car (%cdr bs)) 160 191)) 0) 1)
@@ -1038,7 +967,6 @@
             (let ((attr (with-clause!)))
               (semi!)
               (nd (quote Import) (list s (rev specs (quote ())) defer attr source))))))))
-; `with { type: "json" }`: the type's value, or ()
 (define (with-clause!)
   (if (if (is? (quote with)) 1 (if (name-is? (quote assert)) (not NL-BEFORE) 0))
       (let ((ty (quote ())) (seen (quote ())))
@@ -1082,10 +1010,8 @@
         (else (n3 (quote ExportNamed) (statement!) (quote ()) (quote ())))))
 (define (function-decl-opt! a async) (function-decl! a async))
 
-; ---- numbers as property keys: JS Number::toString ----
 (define (num-text v)
   (if (%eq? (%kind v) (quote int)) (int-text v) (float-text v)))
-; from the shortest round-trip digits D and exponent E of f (%f2sym: D1.D2..eE): Number::toString's layout
 (define (float-text f)
   (cond ((%feq f (%fdiv 1.0 0.0)) (quote Infinity))
         (else (let ((t (list-of-text (%f2sym f))))
@@ -1097,7 +1023,6 @@
 (define (int-of-list xs) (int-acc xs 0))
 (define (int-acc xs a) (if (%null? xs) a (int-acc (%cdr xs) (%add (%mul a 10) (%sub (%car xs) 48)))))
 (define (zeros n tail) (if (%le n 0) tail (%cons 48 (zeros (%sub n 1) tail))))
-; ds the digits (k of them), n the decimal point's place: Number::toString (ECMA-262 6.1.6.1.20)
 (define (js-layout ds n)
   (let ((k (count ds 0)))
     (cond ((if (%le k n) (%le n 21) 0) (append ds (zeros (%sub n k) (quote ()))))
@@ -1107,9 +1032,6 @@
                         (%cons 101 (%cons (if (%lt n 1) 45 43) (list-of-text (int-text (if (%lt n 1) (%sub 1 n) (%sub n 1)))))))))))
 (define (take xs n) (if (%eq n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))))
 
-; ---- early errors (scope) ----
-; The static semantics that need scopes, checked on the finished tree: a pure walk, the tree is unchanged.
-; A context CX is a list: STRICT NEWTARGET SUPERPROP SUPERCALL NOARGS PRIVS LABELS BREAK CONTINUE RETURN.
 (define (ee-tag n) (%symbytes (%cdr (%car n))))
 (define (ee-list? x) (if (%null? x) 0 (%eq? (%kind x) (quote list))))
 (define (ee-node? x) (if (ee-list? x) (ee-list? (%car x)) 0))
@@ -1122,18 +1044,15 @@
   (let ((y (ee-sym s)))
     (if (if (nth cx 0) (ee-eval? y) 0) (ee-bad (quote Eval-or-arguments-binding)) (if (ee-reserved? y cx) (ee-bad (quote Reserved-word-as-binding)) 0))))
 (define (ee-reserved-word? x) (case x ((break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with) 1) (else 0)))
-; a name the grammar keeps as a keyword (an escaped one is a name, and an error here): yield and await by context
 (define (ee-reserved? y cx)
   (if (ee-reserved-word? y) 1
       (if (%eq? y (quote yield)) (if (if (nth cx 0) 1 (nth cx 10)) 1 0)
           (if (%eq? y (quote await)) (if (if (nth cx 11) 1 (nth cx 12)) 1 0) 0))))
 (define (ee-ident-target s cx) (if (if (nth cx 4) (%eq? (ee-sym s) (quote arguments)) 0) (ee-bad (quote arguments-in-class-field-or-static-block)) (ee-bind s cx)))
 (define (ee-name-bad? name strict) (if (if strict (ee-bare? name) 0) (ee-eval? (ee-sym name)) 0))
-; an entry of ps (name . x) whose name is in names: names go in a set once
 (define (ee-meets? ps names) (ee-meets-in? ps (tbl-set-of names)))
 (define (ee-meets-in? ps t) (if (%null? ps) 0 (if (tbl-has? t (%car (%car ps))) 1 (ee-meets-in? (%cdr ps) t))))
 (define (ee-dup-syms? xs) (if (%null? xs) 0 (if (memq? (%car xs) (%cdr xs)) 1 (ee-dup-syms? (%cdr xs)))))
-; a lexical entry (name . plain) clashes with a later entry of the same name, unless sloppy and both plain functions
 (define (ee-clash? e es sloppy)
   (if (%null? es) 0
       (if (%eq? (%car (%car es)) (%car e))
@@ -1147,7 +1066,6 @@
           (ee-clash-var-in? (%cdr vs) fs pn simple))))
 (define (ee-label-find l ls) (if (%null? ls) (quote ()) (if (%eq? l (%car (%car ls))) (%car ls) (ee-label-find l (%cdr ls)))))
 
-; ---- names of patterns: the bound names (binding and assignment patterns) ----
 (define (ee-pnames p acc)
   (cond ((ee-bare? p) (%cons (ee-sym p) acc))
         ((ee-node? p)
@@ -1163,7 +1081,6 @@
 (define (ee-pnames-list xs acc) (if (%null? xs) acc (ee-pnames-list (%cdr xs) (ee-pnames (%car xs) acc))))
 (define (ee-simple? ps) (if (%null? ps) 1 (if (ee-bare? (%car ps)) (ee-simple? (%cdr ps)) 0)))
 
-; ---- var-declared names of a statement list (not through functions): EE-VARS, and EE-FOROF the for-of ones ----
 (define EE-VARS (quote ()))
 (define EE-FOROF (quote ()))
 (define (ee-vars-of xs) (set! EE-VARS (quote ())) (set! EE-FOROF (quote ())) (ee-vars-list xs))
@@ -1195,7 +1112,6 @@
               (else 0)))
       0))
 
-; ---- lexically declared names: pairs (name . plain); mode 0 block, 1 function or script top, 2 module top ----
 (define (ee-add-name s plain out) (if (%null? s) out (%cons (%cons (ee-sym s) plain) out)))
 (define (ee-lex-names ns out) (if (%null? ns) out (ee-lex-names (%cdr ns) (%cons (%cons (%car ns) 0) out))))
 (define (ee-lex-decls ds out) (if (%null? ds) out (ee-lex-decls (%cdr ds) (ee-lex-names (ee-pnames (kid (%car ds) 0) (quote ())) out))))
@@ -1224,7 +1140,6 @@
       out))
 (define (ee-lex-list xs mode out) (if (%null? xs) out (ee-lex-list (%cdr xs) mode (ee-lex-stmt (%car xs) mode out))))
 (define (ee-lex xs mode) (ee-lex-list xs mode (quote ())))
-; the function declarations at the top of a function or script: var-like names
 (define (ee-fn-names xs acc) (if (%null? xs) acc (ee-fn-names (%cdr xs) (ee-fn-name-of (%car xs) acc))))
 (define (ee-fn-name-of s acc)
   (if (ee-node? s)
@@ -1234,13 +1149,11 @@
               (else acc)))
       acc))
 
-; ---- the scope checks: a block, a function or script top, a catch clause, a for head ----
 (define (ee-check-block xs strict)
   (let ((lex (ee-lex xs 0)))
     (if (ee-lex-dup? lex (if strict 0 1)) (ee-bad (quote Lexical-redeclaration)) 0)
     (ee-vars-of xs)
     (if (ee-meets? lex EE-VARS) (ee-bad (quote Lexical-redeclares-var)) 0)))
-; mode 1 a function body or script (function declarations are var-like), 2 a module; PARAMS the parameter names
 (define (ee-check-top xs mode params)
   (let ((lex (ee-lex xs mode)))
     (ee-vars-of xs)
@@ -1262,7 +1175,6 @@
         (if (ee-meets? lex EE-VARS) (ee-bad (quote Lexical-redeclares-var)) 0))
       0))
 
-; ---- statements ----
 (define (ee-stmts xs cx) (if (%null? xs) 0 (begin (ee-stmt (%car xs) cx) (ee-stmts (%cdr xs) cx))))
 (define (ee-loop cx) (ee-cx-set (ee-cx-set cx 7 1) 8 1))
 (define (ee-brk cx) (ee-cx-set cx 7 1))
@@ -1274,7 +1186,6 @@
 (define (ee-lexical-stmt? x)
   (if (%eq? (ee-tag x) (quote ClassDecl)) 1
       (if (%eq? (ee-tag x) (quote VarDecl)) (if (%eq? (ee-sym (kid x 0)) (quote var)) 0 1) 0)))
-; `new` on an import call, or on a member expression that starts with one
 (define (ee-new-import? x)
   (if (if (paren? x) 0 (ee-node? x))
       (if (%eq? (ee-tag x) (quote ImportExpr)) 1 (if (%eq? (ee-tag x) (quote Member)) (ee-new-import? (kid x 0)) 0))
@@ -1282,7 +1193,6 @@
 (define (ee-iter? s) (if (ee-node? s) (ee-loop-tag? (ee-tag (ee-inner s))) 0))
 (define (ee-modtag? t)
   (if (%eq? t (quote Import)) 1 (if (%eq? t (quote ExportNamed)) 1 (if (%eq? t (quote ExportDefault)) 1 (if (%eq? t (quote ExportAll)) 1 (%eq? t (quote ExportFrom)))))))
-; a statement that is the body of an if (IFFN: a sloppy plain function may be) or of a loop or with
 (define (ee-sub s cx iffn)
   (if (ee-node? s)
       (let ((t (ee-tag s)))
@@ -1357,7 +1267,6 @@
 (define (ee-cases cs cx)
   (if (%null? cs) 0
       (begin (ee-expr (kid (%car cs) 0) cx) (ee-stmts (kid (%car cs) 1) cx) (ee-cases (%cdr cs) cx))))
-; the top level: import and export are allowed here (the parser keeps them to modules)
 (define (ee-top xs cx)
   (if (%null? xs) 0
       (let ((s (%car xs)))
@@ -1401,7 +1310,6 @@
   (let ((d (kid s 0)))
     (if (%eq? (ee-tag d) (quote ExprStmt)) (ee-expr (kid d 0) cx) (ee-stmt d cx))))
 
-; ---- expressions ----
 (define (ee-super? x) (if (ee-node? x) (%eq? (ee-tag x) (quote Super)) 0))
 (define (ee-has-priv? s pss) (if (%null? pss) 0 (if (memq? s (%car pss)) 1 (ee-has-priv? s (%cdr pss)))))
 (define (ee-priv s cx) (if (ee-has-priv? (ee-sym s) (nth cx 5)) 0 (ee-bad (quote Private-name-not-declared))))
@@ -1455,7 +1363,6 @@
     (cond ((%eq kind 1) (ee-expr k cx))
           ((%eq kind 2) (ee-priv k cx))
           (else 0))))
-; assignment targets and binding patterns (one walk: Ident, Member, the Target and Pat forms)
 (define (ee-pat x cx)
   (cond ((ee-bare? x) (ee-bind x cx))
         ((ee-node? x)
@@ -1480,7 +1387,6 @@
           (if (%eq? (ee-sym (kid p 0)) (quote __proto__)) (%eq? (ee-sym (kid p 3)) (quote init)) 0)
           0)
       0))
-; the properties of an object literal (not a pattern); N counts the __proto__ entries
 (define (ee-props xs cx n)
   (if (%null? xs) n
       (let ((p (%car xs)))
@@ -1498,11 +1404,8 @@
         (ee-bad (quote Cover-initialized-name-not-a-pattern))
         (ee-expr v cx))))
 
-; ---- functions, arrows, classes ----
-; the context of a function: strict, new.target, super property and call, arguments, private names; arrows inherit
 (define (ee-fn-enter cx strict arrow sp sc gen async)
   (list strict (if arrow (nth cx 1) 1) sp sc (if arrow (nth cx 4) 0) (nth cx 5) (quote ()) 0 0 1 gen async (nth cx 12)))
-; the directive prologue: a `use strict` string statement (not parenthesized, not Seq-wrapped)
 (define (ee-use-strict? xs)
   (if (%null? xs) 0
       (let ((s (%car xs)))
@@ -1519,7 +1422,6 @@
           (let ((l (kid e 0))) (if (%null? (%cdr l)) (%eq? (ee-tag (%car l)) (quote Str)) 0))
           0)
       0))
-; a function: NAME PARAMS BODY (statements, or an expression when EB), kind by ARROW and METHOD; SP SC as allowed
 (define (ee-fn-core name params body gen async arrow method eb cx sp sc)
   (let* ((simple (ee-simple? params))
          (dir (if eb 0 (ee-use-strict? body)))
@@ -1541,7 +1443,6 @@
       (ee-fn-core (quote ()) (kid x 0) (list (n1 (quote ExprStmt) (kid x 1))) 0 (kid x 3) 1 0 1 cx (nth cx 2) (nth cx 3))
       (ee-fn-core (quote ()) (kid x 0) (kid x 1) 0 (kid x 3) 1 0 0 cx (nth cx 2) (nth cx 3))))
 (define (ee-method f cx sc) (ee-fn-core (kid f 0) (kid f 1) (kid f 2) (kid f 3) (kid f 4) 0 1 0 cx 1 sc))
-; class fields and static blocks: new.target, super property, and arguments not allowed; their own var scope
 (define (ee-field-cx cx) (list 1 1 1 0 1 (nth cx 5) (quote ()) 0 0 0 0 0 (nth cx 12)))
 (define (ee-field v cx) (if (ee-node? v) (ee-expr v (ee-field-cx cx)) 0))
 (define (ee-static-block body cx)
@@ -1565,9 +1466,6 @@
     (if (ee-node? (kid x 2)) (ee-method (kid x 2) pcx derived) 0)
     (ee-members (kid x 3) pcx)))
 
-; ---- the entry: the finished tree's program body (statements) and goal ----
-; an export list without `from` names bindings of the module: a declaration, an import, or a var
-; the names of lexical entries (name . plain), as a set
 (define (ee-key-set es t) (if (%null? es) t (ee-key-set (%cdr es) (tbl-put! t (%car (%car es)) #t))))
 (define (ee-export-locals xs lex vars)
   (if (%null? xs) 0
@@ -1580,15 +1478,12 @@
       (let ((y (ee-sym (kid (%car xs) 0))))
         (if (if (tbl-has? vars y) 0 (if (tbl-has? lex y) 0 1)) (ee-bad (quote Export-of-undeclared-binding)) 0)
         (ee-spec-locals (%cdr xs) lex vars))))
-; the goal of a direct eval: (eval STRICT NEW-TARGET SUPER-PROP SUPER-CALL NO-ARGUMENTS PRIVATE-NAMES), from its call site
 (define (goal-eval? g) (if (%eq? (%kind g) (quote list)) (if (%null? g) 0 (%eq? (%car g) (quote eval))) 0))
 (define (goal-flag g i) (if (goal-eval? g) (nth g i) 0))
-; the private names an eval sees from outside (byte lists, as cls-refs finds them): not unresolved at the top
 (define TOP-PRIVS (quote ()))
 (define (top-unresolved xs) (unresolved xs TOP-PRIVS))
 (define (goal-priv-texts xs) (if (%null? xs) (quote ()) (%cons (str-of (%car xs)) (goal-priv-texts (%cdr xs)))))
 (define (early-strict goal body) (if (%eq? goal (quote module)) 1 (if (goal-flag goal 1) 1 (ee-use-strict? body))))
-; the top level's context: a script's, or an eval's from its goal (list NT SP SC NOARGS PRIVS as ee-top's fields 1 to 5)
 (define (goal-cx goal strict)
   (if (goal-eval? goal)
       (list strict (goal-flag goal 2) (goal-flag goal 3) (goal-flag goal 4) (goal-flag goal 5) (list (nth goal 6)) (quote ()) 0 0 0 0 0 0)
@@ -1599,4 +1494,3 @@
     (if (%eq? goal (quote module)) (if (ee-dup-syms? (ee-export-names body (quote ()))) (ee-bad (quote Duplicate-export-name)) 0) 0)
     (if (%eq? goal (quote module)) (begin (ee-vars-of body) (ee-export-locals body (ee-key-set (ee-lex body 2) (tbl-new 0)) (tbl-set-of EE-VARS))) 0)
     (ee-top body (goal-cx goal strict))))
-; ---- end early errors ----

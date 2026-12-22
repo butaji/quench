@@ -1,6 +1,3 @@
-; ---- shape: the manifesto's limits on every QC file (qc/qx/shape.qc, one `qx run` per file) ----
-; Three laws, each the list of its breaches: a file over 500 lines, a top-level form over 40, a form
-; of cyclomatic complexity over 10. A file shape.qc can't read is a breach of all three.
 (define (qc-files) (keep (fn (f) (suffix? (quote .qc) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote qc) (quote -name) (quote *.qc))))))))))
 (define (split-lines bs)
   (let loop ((bs bs) (cur (quote ())) (acc (quote ())))

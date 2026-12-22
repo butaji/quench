@@ -1,25 +1,17 @@
-; js-bigint.qc: the BigInt value and its operators, the hooks js.qc calls (big?, big-*, num-*).
-; A BigInt is a 3-word block (tag sign limbs): tag is the symbol bigint, sign 0 or 1, limbs a
-; little-endian list of 24-bit limbs. Limbs are normalized: no zero top limb, and zero is sign 0 with
-; limbs (0). Products of two limbs (48 bits) and their carries stay inside the 53-bit safe range.
-
 (define BIG-BITS 24) (define BIG-BASE 16777216) (define BIG-MASK 16777215)
 (define BIGINTP (mkobj OBJP (quote bigint) 0))
 
-; ---- the value ----
 (define (big? v)
   (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote bigint)) #f) #f))
 (define (big-sign v) (%load v 1))
 (define (big-limbs v) (%load v 2))
 (define (big-block sign m)
   (let ((b (%alloc 3))) (begin (%store b 0 (quote bigint)) (%store b 1 sign) (%store b 2 m) b)))
-; the BigInt of a sign and any magnitude list: normalized, and zero is never negative
 (define (big-of sign m)
   (let ((n (mag-norm m))) (big-block (if (mag-zero? n) 0 sign) n)))
 (define (big-zero) (big-block 0 (list1 0)))
 (define (big-truthy? v) (if (big? v) (if (mag-zero? (big-limbs v)) #f #t) #t))
 
-; ---- magnitudes: little-endian limb lists ----
 (define (limb-of xs) (if (%null? xs) 0 (%car xs)))
 (define (last-limb xs) (if (%null? (%cdr xs)) (%car xs) (last-limb (%cdr xs))))
 (define (mag-zero? m) (if (%null? (%cdr m)) (%eq? (%car m) 0) #f))
@@ -30,7 +22,6 @@
   (if (if (%null? a) (if (%null? b) (%eq? c 0) #f) #f) (quote ())
       (let ((s (%add (%add (limb-of a) (limb-of b)) c)))
         (%cons (%and s BIG-MASK) (mag-add (rest-of a) (rest-of b) (%shr s BIG-BITS))))))
-; a - b - w, where a >= b
 (define (mag-sub a b w)
   (if (if (%null? a) (%null? b) #f) (quote ())
       (let ((d (%sub (%sub (limb-of a) (limb-of b)) w)))
@@ -44,25 +35,21 @@
   (if (%null? a) (quote ())
       (mag-add (mag-mul-small b (%car a) 0) (%cons 0 (mag-mul (%cdr a) b)) 0)))
 (define (mag-cmp a b) (mag-cmp-l a (len a) b (len b)))
-; the same with the lengths given (a search loop passes the same list on every step)
 (define (mag-cmp-l a la b lb)
   (cond ((%lt la lb) -1) ((%lt lb la) 1) (else (mag-cmp-top (rev a) (rev b)))))
 (define (mag-cmp-top a b)
   (cond ((%null? a) 0) ((%lt (%car a) (%car b)) -1) ((%lt (%car b) (%car a)) 1) (else (mag-cmp-top (%cdr a) (%cdr b)))))
-; (quotient . remainder int) for a small divisor d
 (define (mag-divsmall a d) (divsmall-rev (rev a) d 0 (quote ())))
 (define (divsmall-rev ms d r q)
   (if (%null? ms) (%cons (mag-norm q) r)
       (let ((t (%add (%mul r BIG-BASE) (%car ms))))
         (divsmall-rev (%cdr ms) d (%rem t d) (%cons (%div t d) q)))))
-; (quotient . remainder list) for a nonzero divisor b, by long division on the limbs
 (define (mag-divmod a b)
   (if (%lt (mag-cmp a b) 0) (%cons (list1 0) a) (div-loop (rev a) b (list1 0) (quote ()))))
 (define (div-loop ms b r q)
   (if (%null? ms) (%cons (mag-norm q) r)
       (let* ((r2 (mag-norm (%cons (%car ms) r))) (d (mag-digit r2 (len r2) b 0 BIG-MASK)))
         (div-loop (%cdr ms) b (mag-norm (mag-sub r2 (mag-mul-small b d 0) 0)) (%cons d q)))))
-; the largest d in [lo, hi] with b * d <= r (lr is r's length)
 (define (mag-digit r lr b lo hi)
   (if (%lt lo hi)
       (let ((mid (%shr (%add (%add lo hi) 1) 1)) (p (mag-mul-small b mid 0)))
@@ -74,7 +61,6 @@
         (if (%eq? (%and n 1) 0) h (mag-norm (mag-mul h m))))))
 (define (mag-shr m k)
   (%car (mag-divsmall (drop m (%div k BIG-BITS)) (%shl 1 (%rem k BIG-BITS)))))
-; a magnitude as an int, for exponents and shift counts: RangeError beyond two limbs
 (define (mag-int m)
   (if (%lt 2 (len m)) (throw-range (quote bigint-too-big))
       (%add (%mul (limb-of (rest-of m)) BIG-BASE) (%car m))))
@@ -83,7 +69,6 @@
 (define (float-limbs f)
   (if (%feq f 0.0) (quote ())
       (%cons (%f2i (%frem f 16777216.0)) (float-limbs (%ffloor (%fdiv f 16777216.0))))))
-; digits of m in radix r, least significant first
 (define (mag-digits m r)
   (if (mag-zero? m) (quote ())
       (let ((qr (mag-divsmall m r))) (%cons (%cdr qr) (mag-digits (%car qr) r)))))
@@ -91,23 +76,18 @@
   (if (%null? cs) acc
       (mag-fold (%cdr cs) r (mag-norm (mag-add (mag-mul-small acc r 0) (list1 (digit-val (%car cs))) 0)))))
 
-; ---- conversions to and from BigInt ----
 (define (jbig-of-int n)
   (let ((neg (%lt n 0))) (big-of (if neg 1 0) (int-limbs (if neg (%neg n) n)))))
 (define (big-of-float f)
   (let ((neg (%flt f 0.0))) (big-of (if neg 1 0) (float-limbs (if neg (%fsub 0.0 f) f)))))
-; an integral number (int, or a finite integral float) as a BigInt
 (define (big-of-num n) (if (int? n) (jbig-of-int n) (big-of-float n)))
 (define (big-integral? n)
   (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (if (%feq n NINF) #f (%feq (%ffloor n) n))))))
-; a literal's text (its decimal digits, as the parser gives every base)
 (define (big-lit s) (big-digits-of (str-codes s 0) 10))
-; digits of radix r (codes), a BigInt, or () when a digit is not in radix r or there are none
 (define (big-digits-of cs r)
   (if (if (%null? cs) #t (not (digits-valid? cs r))) (quote ()) (big-of 0 (mag-fold cs r (list1 0)))))
 (define (digits-valid? cs r)
   (cond ((%null? cs) #t) ((%lt (digit-val (%car cs)) r) (digits-valid? (%cdr cs) r)) (else #f)))
-; the radix a 0x, 0o or 0b prefix names (0 when there is none)
 (define (prefix-radix cs)
   (if (%null? cs) 0
       (if (%eq? (%car cs) 48)
@@ -115,7 +95,6 @@
 (define (radix-letter c)
   (cond ((if (%eq? c 120) #t (%eq? c 88)) 16) ((if (%eq? c 111) #t (%eq? c 79)) 8)
         ((if (%eq? c 98) #t (%eq? c 66)) 2) (else 0)))
-; StringToBigInt: a BigInt, or () when the text is not one
 (define (big-of-text s)
   (let* ((cs (trim-codes (str-codes s 0))) (r (prefix-radix cs)))
     (cond ((%null? cs) (big-zero))
@@ -125,14 +104,12 @@
           (else (big-signed-digits cs 0)))))
 (define (big-signed-digits cs sign)
   (let ((m (big-digits-of cs 10))) (if (%null? m) m (big-of sign (big-limbs m)))))
-; the text of a BigInt in radix r (2..36), lowercase digits, with a minus sign when negative
 (define (big-to-radix v r)
   (let ((ds (mag-digits (big-limbs v) r)))
     (%symbytes (app (if (%eq? (big-sign v) 1) (quote (45)) (quote ()))
                     (map digit-char (if (%null? ds) (list1 0) (rev ds)))))))
 (define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 
-; ---- arithmetic ----
 (define (jbig-add a b)
   (let ((sa (big-sign a)) (sb (big-sign b)))
     (if (%eq? sa sb) (big-of sa (mag-add (big-limbs a) (big-limbs b) 0))
@@ -158,10 +135,8 @@
     (cond ((%lt sa sb) 1) ((%lt sb sa) -1)
           ((%eq? sa 1) (%sub 0 (mag-cmp (big-limbs a) (big-limbs b))))
           (else (mag-cmp (big-limbs a) (big-limbs b))))))
-; both BigInts (a is one) and equal by value
 (define (big-same a b) (if (big? b) (%eq? (jbig-cmp a b) 0) #f))
 
-; ---- shifts: a << k multiplies, a >> k floors (two's complement semantics) ----
 (define (big-shift-count b)
   (let ((k (mag-int (big-limbs b)))) (if (%eq? (big-sign b) 1) (%neg k) k)))
 (define (jbig-shl a b)
@@ -174,14 +149,12 @@
   (if (%eq? (big-sign a) 0) (big-of 0 (mag-shr (big-limbs a) k))
       (big-of 1 (mag-add (mag-shr (mag-norm (mag-sub (big-limbs a) (list1 1) 0)) k) (list1 1) 0))))
 
-; ---- bitwise: two's complement over n limbs, n one more than the longer operand ----
 (define (limbs-zip f a b) (if (%null? a) (quote ()) (%cons (f (%car a) (%car b)) (limbs-zip f (%cdr a) (%cdr b)))))
 (define (limbs-invert xs) (map (fn (l) (%sub BIG-MASK l)) xs))
 (define (big-twos a n)
   (if (%eq? (big-sign a) 1)
       (limbs-invert (mag-pad (mag-norm (mag-sub (big-limbs a) (list1 1) 0)) n))
       (mag-pad (big-limbs a) n)))
-; the sign is the top bit of the top limb
 (define (big-from-twos r)
   (if (%lt (last-limb r) 8388608) (big-of 0 r) (big-of 1 (mag-add (limbs-invert r) (list1 1) 0))))
 (define (big-bitop f a b)
@@ -192,7 +165,6 @@
 (define (big-xor a b) (big-bitop (fn (x y) (%xor x y)) a b))
 (define (big-not a) (big-neg (jbig-add a (jbig-of-int 1))))
 
-; ---- comparison with numbers: -1, 0, 1, or () when NaN is involved ----
 (define (big-rel a b)
   (if (big? a) (if (big? b) (jbig-cmp a b) (big-rel-num a b))
       (let ((c (big-rel-num b a))) (if (%null? c) c (%sub 0 c)))))
@@ -202,15 +174,12 @@
         ((%feq n POSINF) -1) ((%feq n NINF) 1)
         (else (let* ((f (%ffloor n)) (c (jbig-cmp b (big-of-float f))))
                 (if (if (%eq? c 0) (%flt f n) #f) -1 c)))))
-; an operand of a comparison with a BigInt: a BigInt, a number, or () for a string that is no BigInt
 (define (big-operand v)
   (cond ((big? v) v) ((str? v) (big-of-text v)) (else (to-numeric v))))
-; a < b when one side is a BigInt (both primitive)
 (define (big-mixed-less x y)
   (let* ((a (big-operand x)) (b (big-operand y))
          (c (if (%null? a) (quote ()) (if (%null? b) (quote ()) (big-rel a b)))))
     (if (%null? c) (quote ()) (bool (%lt c 0)))))
-; == with a BigInt on one side and a primitive on the other
 (define (big-eq-prim a b) (if (big? a) (big-eq-other a b) (big-eq-other b a)))
 (define (big-eq-other x y)
   (cond ((num? y) (bool (%eq? (big-rel-num x y) 0)))
@@ -218,7 +187,6 @@
         ((bool-val? y) (js-eq x (to-number y)))
         (else #f)))
 
-; ---- the BigInt global and its prototype (minimal: what the language needs) ----
 (define (install-bigint g)
   (let ((f (native (quote BigInt) 1 (fn (this args nt) (bigint-call args nt)))))
     (begin (def-data f (quote prototype) BIGINTP 0) (def-data BIGINTP (quote constructor) f 5)
@@ -228,7 +196,6 @@
       (let ((p (to-primitive (arg args 0) (quote number))))
         (if (num? p) (if (big-integral? p) (big-of-num p) (throw-range (quote not-an-integer))) (to-big p)))
       (throw-type (quote bigint-not-a-constructor))))
-; ToBigInt for a primitive that is not a number
 (define (to-big p)
   (cond ((big? p) p) ((bool-val? p) (jbig-of-int (if p 1 0)))
         ((str? p) (let ((z (big-of-text p))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
