@@ -248,6 +248,7 @@
 (define (sc-root sc) (if (%null? (%cdr sc)) (%car sc) (sc-root (%cdr sc))))
 (define (hooked? sc) (%car (%car (%cdr (sc-root sc)))))
 (define (celled? sc) (nth (%car (%cdr (sc-root sc))) 1))
+(define (stripped? sc) (nth (%car (%cdr (sc-root sc))) 3))
 (define (locals-on? sc) (nth (%car (%cdr (sc-root sc))) 2))
 (define (hook-live? st bit)
   (if (%load st CO-BUSY) #f
@@ -464,5 +465,5 @@
         (list1 (first (call (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
 (define (compile-dumped t strip name envarg)
   (if strip
-      (begin (%store STRIP-MODE 0 #t) (let ((f (chunk-fn t STRIP-SOURCE envarg))) (begin (%store STRIP-MODE 0 #f) f)))
+      (chunk-fn-strip t STRIP-SOURCE envarg #t)
       (chunk-fn t name envarg)))
