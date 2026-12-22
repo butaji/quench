@@ -63,7 +63,7 @@
         (begin (%store (slots-room o (shape-count s)) (shape-count s) v) (%store o T-SHAPE t)))))
 (define (slots-room o n)
   (let ((b (%load o T-SLOTS)))
-    (if (if (%null? b) #f (%lt n (%len b))) b
+    (if (if (%eq? (%kind b) (quote ptr)) (%lt n (%len b)) #f) b
         (let ((nb (%alloc (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
           (begin (copy-words b nb 0 n) (%store o T-SLOTS nb) nb)))))
 (define (to-dict o)

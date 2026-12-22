@@ -8,8 +8,8 @@
 (define (tbl-body cap) (tbl-blank! (%alloc (%mul 2 cap)) 0))
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
 (define (tbl-new n)
-  (let ((t (%alloc 2)))
-    (begin (%store t 0 0) (%store t 1 (tbl-body (tbl-cap-for n 8))) t)))
+  (let* ((b (tbl-body (tbl-cap-for n 8))) (t (%alloc 2)))
+    (begin (%store t 0 0) (%store t 1 b) t)))
 
 (define (tbl-hit? b i) (if (%eq (%addr (%load b (%mul 2 i))) (%addr b)) #f #t))
 (define (tbl-probe b k i mask eq)
