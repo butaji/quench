@@ -115,7 +115,7 @@
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) any 1)
   (%sys-parse () data 1) (%sys-args () data 1) (%sys-list () data 1) (%sys-value () data 1) (%sys-result () column 1) (%sys-read () maybe-sym 1) (%sys-env () maybe-sym 1)
   (%sys-write () failure 1) (%sys-pack () failure 1) (%sys-run () int 1) (%sys-clock () int 1) (%sys-mtime () int 1) (%sys-allocated () int 1) (%sys-set-args () int 1) (%sys-count () int 1) (%sys-out () int 1)
-  (%sys-eval () truth 1) (%sys-load () truth 1) (%sys-save () truth 1) (%sys-cd () truth 1) (%sys-remove () truth 1) (%sys-lock () truth 1) (%sys-rename () truth 1) (%exit () never 1))))
+  (%sys-eval () truth 1) (%sys-load () truth 1) (%sys-save () truth 1) (%sys-cd () truth 1) (%sys-remove () truth 1) (%sys-lock () truth 1) (%sys-link () any 1) (%sys-rename () truth 1) (%exit () never 1))))
 (define DATA-KINDS 8143)
 (define (data-fact cx) (whole DATA-KINDS LEAST MOST (ANYWHERE) (list (%load cx DATA-SITE))))
 (define (column-fact cx i) (if (one-value? i) (case (f-lo i) ((2 3) (of-kind (quote sym))) (else INT)) (either cx INT (of-kind (quote sym)))))

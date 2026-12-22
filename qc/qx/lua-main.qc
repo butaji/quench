@@ -5,4 +5,4 @@
       (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
           (lua-run-p parse (fn () (parse (if pre (%symcat pre (%symcat " " (no-shebang src))) src) file (quote script))) (%cdr argv))))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
-(ran (quench-lua lua-parser-fn))
+(ran (started (fn () (quench-lua lua-parser-fn))))

@@ -40,7 +40,7 @@
 (define DEAD 64) (define MAIN-TERM 65) (define RAW 66) (define STATE-SITE 67) (define ADDRESSED 68) (define CHECKED-SLOTS 69) (define OPTAB 70)
 (define GTAB 71) (define IN-MAIN 72) (define GFN 73) (define TINY 74) (define INL-DEPTH 75) (define UNPRINTED 76) (define LOADS 77) (define HOLES 78)
 (define PENDING 79) (define FRAME 80) (define CUR-SELF 81) (define LOOP-HEAD 82) (define LOOP-NAME 83) (define LOOP-RAWN 84) (define LOOP-FLAGS 85)
-(define SHARED 86) (define UNIT-MODE 87) (define INIT-NAME 88)
+(define SHARED 86) (define OPEN 87) (define INIT-NAME 88)
 (define FIELDS 89)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
@@ -381,7 +381,7 @@
           (begin (ensure-group! cx (%load cx CUR-TOP))
                  (let ((r (%cdr (tab-get (%load cx GROUPS) (%load cx CUR-TOP)))))
                    (let ((k (%car r)))
-                     (begin (tab-put! (%load cx GROUPS) (%load cx CUR-TOP) (%cons (%add k 2) (%cons (quote ()) (%cons (code-word cx name) (%cdr r)))))
+                     (begin (tab-put! (%load cx GROUPS) (%load cx CUR-TOP) (%cons (%add k 2) (%cons (quote ()) (%cons (quote ()) (%cdr r)))))
                             (tab-put! (%load cx SLOTS) (%cons (%load cx CUR-TOP) key) k)
                             (%store cx CODES (%cons (list (list (quote %slot) (%load cx CUR-TOP) k) name) (%load cx CODES)))
                             k))))))))

@@ -187,10 +187,10 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "bc" => super::run_source(super::write(&term).as_bytes()),
         "forms" => super::native::lower(super::write(&term).as_bytes()).map(|t| sym(&t)),
         "image" => match items(&term).as_slice() {
-            [out, p] => super::native::image(super::write(p).as_bytes())
-                .and_then(|(b, map)| std::fs::write(text(out), b).and_then(|()| std::fs::write(format!("{}.map", text(out)), map)).map_err(|e| format!("{}: {e}", text(out))))
+            [out, p, world @ ..] => super::native::image(super::write(p).as_bytes(), world.first().unwrap_or(&Value::Nil))
+                .and_then(|made| [("", made.0), (".map", made.1.into_bytes()), (".links", made.2.into_bytes())].iter().filter(|f| !f.1.is_empty()).try_for_each(|(end, b)| std::fs::write(text(out) + end, b)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| Value::Int(0)),
-            _ => Err("%sys-eval image: TERM is (OUT PROGRAM)".into()),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM [WORLD])".into()),
         },
         "native" => {
             let argv: Vec<String> = items(&term).iter().map(text).collect();

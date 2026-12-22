@@ -88,7 +88,7 @@
 (define (has-site? cx i f) (if (known-sites? f) (mem-int? cx i (f-sites f)) 0))
 (define (mem-int? cx i xs) (if (%null? xs) 0 (if (%eq (root cx (%car xs)) i) 1 (mem-int? cx i (%cdr xs)))))
 (define (types-of term)
-  (let ((cx (printer-context 7 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (prep cx (prune-top (rename cx term))) 0)
+  (let ((cx (printer-context 7 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (prep cx (prune-top (rename cx term))))
          (%store cx GIFTS (tab-new 4096)) (%store cx OWNERS (tab-new RENAME-SIZE)) (own-params! cx) (name-sites! cx)
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
