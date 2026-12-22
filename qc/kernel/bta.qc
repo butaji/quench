@@ -1,4 +1,4 @@
-; bta.qc: the offline partial evaluator with spec.qc (replacing mix.qc). (mix TERM DIVISION) labels the KQ term TERM, infers the
+; bta.qc: the one mix, offline, with spec.qc. (mix TERM DIVISION) labels the KQ term TERM, infers the
 ; binding time of every node (bta), annotates it, and runs spec.qc's two-level interpreter on it.
 ;
 ; Abstract values (AV): (dt lams sites fs). dt: 0 no datum, 1 a static datum, 2 dynamic. lams: the static

@@ -1,4 +1,4 @@
-; spec.qc: the specializer of the one mix, a two-level interpreter of annotated KQ (mix.qc makes the
+; spec.qc: the specializer of the one mix, a two-level interpreter of annotated KQ (bta.qc makes the
 ; annotation). (spec ANN SVALS) is the residual KQ term of ANN = (ROOT LAMTAB FREES) under SVALS, the
 ; static free names' values ((name value) ...). Every choice it makes reads ANN only, so mix applied to
 ; spec with ANN static (P2) and to itself (P3) folds those choices away: compilers come out of mix.
