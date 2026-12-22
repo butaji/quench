@@ -51,13 +51,8 @@
 
 (define SEQ (box 0))
 
-(define (uniq xs) (uniq-go xs (tbl-new 0)))
 (define (need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
 (define (need-obj r) (if (obj? r) r (throw-type (quote not-object))))
-(define (uniq-go xs seen)
-  (if (%null? xs) (quote ())
-      (if (tbl-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
-          (begin (tbl-put! seen (%car xs) #t) (%cons (%car xs) (uniq-go (%cdr xs) seen))))))
 (define (sort xs less) (lsort xs less))
 
 (define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
