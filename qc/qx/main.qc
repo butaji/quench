@@ -26,7 +26,7 @@
 (define (err xs) (%sys-out 2 (%symcat (cat xs) (nl))))
 (define (fail msg) (begin (err (list "qx: " msg)) (say-steps) (%exit 1)))
 (define (EXE) (%car (%sys-args)))
-(define (ROOT) (%car (%cdr (%sys-args))))
+(define (ROOT) (let ((ws (%cdr (%sys-args)))) (if (%null? ws) "." (%car ws))))
 (define (WORDS) (%cdr (%cdr (%sys-args))))
 (define (in-root p) (cat (list (ROOT) "/" p)))
 (define (read-text f) (let ((t (%sys-read f))) (if (%null? t) (fail (cat (list f ": cannot read"))) t)))
