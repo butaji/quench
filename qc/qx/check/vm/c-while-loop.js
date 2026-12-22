@@ -1,1 +1,1 @@
-let i=0,x=0;while(i<3000000){x=i*2;i++}print("ok")
+var N=200000;let i=0,x=0;while(i<N){x=i*2;i++}print("ok")

@@ -204,7 +204,7 @@
          (plans (map (fn (m) (cx-class-member m sc-c)) (kid e 4)))
          (fname (cond ((not (%null? (kid e 1))) (public-name (kid e 1))) ((%null? name) EMPTY) (else name))))
     (let ((cp (list privs cname has-super hc cmake nparams plans (slot-index (quote %ctor) sc-c 0)
-                    (slot-index (quote %fields) sc-c 0) (if (%null? cname) 0 (slot-index cname sc-c 0)) fname (sc-realm sc) (src-of (kid-or e 6)))))
+                    (slot-index (quote %fields) sc-c 0) (if (%null? cname) 0 (slot-index cname sc-c 0)) fname (sc-realm sc) (kid-or e 6))))
       (fn (env) (class-run cp env)))))
 (define (cx-mkey m sc)
   (let ((kk (kid m 5)) (key (kid m 2)))

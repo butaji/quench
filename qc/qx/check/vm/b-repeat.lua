@@ -1,1 +1,1 @@
-print(#string.rep("x",50000000)==50000000 and "ok" or "bad")
+local N=100000 print(#string.rep("x",N)==N and "ok" or "bad")

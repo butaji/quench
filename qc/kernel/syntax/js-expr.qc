@@ -421,5 +421,5 @@
                      (begin (next!) (let ((b (directives-then (fn () (stmts-until (quote })))))) (let ((end TEND)) (next!) (%cons b (%cons 0 end)))))
                      (let ((e (assign-expr!))) (%cons e (%cons 1 PREV-END))))))
           (set! STRICT s) (set! IN-FN f) (set! IN-GEN g) (set! IN-ASYNC y) (set! IN-PARAMS q) (set! ASYNC-HEAD ah) (set! IN-STATIC st)
-          (nd (quote Arrow) (list params (%car r) (%car (%cdr r)) async (src-text a (%cdr (%cdr r))))))))))
+          (nd (quote Arrow) (list params (%car r) (%car (%cdr r)) async (text a (%cdr (%cdr r))))))))))
 

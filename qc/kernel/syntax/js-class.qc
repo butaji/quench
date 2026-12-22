@@ -38,7 +38,7 @@
       (set! CLASS-DEPTH depth)
       (if (if (%eq depth 0) (not (%null? (top-unresolved (app outer left)))) 0) (unexpected) 0)
       (set! PRIV-PENDING (app outer left))
-      (nd (quote Class) (list name super ctor mems privs (src-text a end))))))
+      (nd (quote Class) (list name super ctor mems privs (text a end))))))
 (define (cls-reserved-name? name)
   (if (%null? name) 0
       (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
