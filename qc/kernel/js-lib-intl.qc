@@ -75,14 +75,17 @@
     (cond ((if (%eq? n 4) (if (intl-all? t intl-alpha?) (%eq? rank 0) #f) #f)
            (intl-rest (%cdr subs) 1 -1 singles (%cons (intl-title t) out)))
           ((if (%eq? rank 0) #t (%eq? rank 1)) (intl-region-or-variant subs rank singles out))
-          ((intl-variant? t) (intl-rest (%cdr subs) 3 -1 singles (%cons (intl-lower t) out)))
+          ((intl-variant? t) (intl-variant-step subs singles out))
           (else -1))))
 (define (intl-region-or-variant subs rank singles out)
   (let* ((t (%car subs)) (n (slen t 0)))
     (cond ((if (%eq? n 2) (intl-all? t intl-alpha?) #f) (intl-rest (%cdr subs) 2 -1 singles (%cons (intl-upper t) out)))
           ((if (%eq? n 3) (intl-all? t intl-digit?) #f) (intl-rest (%cdr subs) 2 -1 singles (%cons t out)))
-          ((intl-variant? t) (intl-rest (%cdr subs) 3 -1 singles (%cons (intl-lower t) out)))
+          ((intl-variant? t) (intl-variant-step subs singles out))
           (else -1))))
+; a variant once (a repeated one is a RangeError: -1); variant strings never collide with the int singleton keys
+(define (intl-variant-step subs singles out)
+  (let ((k (intl-lower (%car subs)))) (if (tbl-has? singles k) -1 (begin (tbl-put! singles k #t) (intl-rest (%cdr subs) 3 -1 singles (%cons k out))))))
 (define (intl-variant? t)
   (let ((n (slen t 0)))
     (if (intl-all? t intl-alnum?)
@@ -150,10 +153,9 @@
 (define (intl-get-number-option o name mn mx fallback)
   (let ((v (js-get o name)))
     (if (%null? v) fallback
-        (let ((n (to-integer v)))
-          (cond ((not (int? n)) (throw-range (quote option-number-out-of-range)))
-                ((intl-in-range? n mn mx) n)
-                (else (throw-range (quote option-number-out-of-range))))))))
+        (let ((x (to-number v)))
+          (if (if (nan? x) #t (if (%eq? (js-lt x mn) #t) #t (%eq? (js-lt mx x) #t))) (throw-range (quote option-number-out-of-range))
+              (to-integer x))))))
 
 ; ---- locale resolution: lookup (strip the unicode extension, then drop subtags until a match) ----
 ; a record block: slot 0 the locale, slot 1 a table of the resolved unicode-extension values
