@@ -165,7 +165,7 @@
     (begin (each (fn (d) (define-or-throw o (%car d) (%cdr d)))
                  (keep pair? (map (fn (k) (let ((e (gopd src k))) (if (if (%null? e) #f (has-flag? e 2)) (%cons k (to-desc (js-get src k))) #f))) (own-keys src))))
            o)))
-(define (checked-prevent o) (if (prevent-extensions o) #t (throw-type (quote not-extensible))))
+(define (checked-prevent o) (if (try-prevent o) #t (throw-type (quote not-extensible))))
 (define (set-level o frozen)
   (begin (checked-prevent o)
          (each (fn (k) (let ((e (gopd o k)))
