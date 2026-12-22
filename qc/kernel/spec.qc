@@ -26,12 +26,15 @@
       (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
       (%eq? a b)))
 
-; residual names base%n, n spelled with the digit symbols d0..d9; the A-normal scope
+; residual names: base, the unit's tag, %n, n spelled with the digit symbols d0..d9; the A-normal
+; scope. A unit (the main term, or one residual function) owns nctr, buf and unit from its start,
+; so its code is a function of its memo key alone.
 (define nctr 0)
 (define buf (quote ()))
+(define unit (quote m))
 (define digits (quote (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9)))
 (define (num->sym n) (if (%lt n 10) (nth digits n) (%symcat (num->sym (%div n 10)) (nth digits (%rem n 10)))))
-(define (fresh base) (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (num->sym nctr)))))
+(define (fresh base) (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat unit (%symcat (quote %) (num->sym nctr))))))
 (define (emit e) (let ((n (fresh (quote v)))) (begin (set! buf (%cons (list n e) buf)) (list (quote R) n))))
 ; a scope also bounds a static fault: an op on static operands that fails (in a branch the run may
 ; never take) ends its scope's code with that op, so the residual faults exactly where the program would
@@ -179,32 +182,52 @@
 (define (skel-all vs lt) (map (fn (v) (skel v lt)) vs))
 (define (skel-cells cs lt) (map (fn (c) (skel-cell c lt)) cs))
 
-; residual functions: a memo entry is (hash key name); defs are (name params body)
+; residual functions: a memo entry is (hash key name); defs are (name params body hash)
 (define memo (quote ()))
 (define defs (quote ()))
-(define (hkey x h)
-  (cond ((%eq? (%kind x) (quote list)) (hkey (%cdr x) (hkey (%car x) (%add h 7))))
-        ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h 31) (%rem x 1000003)) 1000000007))
-        ((%eq? (%kind x) (quote sym)) (%rem (%add (%mul h 31) (%and (%hash x) 1048575)) 1000000007))
-        (else (%rem (%add (%mul h 31) 3) 1000000007))))
-; the memo: MEMO-SLOTS buckets of (hash key name) entries, the bucket chosen by the key's hash; a
-; fresh block's words are 0, an empty bucket (no fill loop: a static loop would unroll under mix)
+(define (hkey x h) (hkey-by x h 31 1000000007))
+(define (hkey-by x h m p)
+  (cond ((%eq? (%kind x) (quote list)) (hkey-by (%cdr x) (hkey-by (%car x) (%add h 7) m p) m p))
+        ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h m) (%rem x 1000003)) p))
+        ((%eq? (%kind x) (quote sym)) (%rem (%add (%mul h m) (%and (%hash x) 1048575)) p))
+        (else (%rem (%add (%mul h m) 3) p))))
+; a residual function's name is its key's two hashes (about 60 bits), whatever order units run in
+(define (key-name key h) (%symcat (quote f) (%symcat (num->sym h) (%symcat (quote %) (num->sym (hkey-by key 0 131 998244353))))))
 (define MEMO-SLOTS 4096)
 (define (memo-new) (%alloc MEMO-SLOTS))
 (define (bucket h) (%rem h MEMO-SLOTS))
 (define (memo-find h key es) (if (if (%eq? (%kind es) (quote list)) 0 1) 0 (if (if (%eq h (%car (%car es))) (equal? (nth (%car es) 1) key) 0) (%car es) (memo-find h key (%cdr es)))))
 (define (memo-get h key table) (memo-find h key (%load table (bucket h))))
 (define (memo-put h key g table) (let ((es (%load table (bucket h)))) (%store table (bucket h) (%cons (list h key g) (if (%eq? (%kind es) (quote int)) (quote ()) es)))))
-; the call of the residual function for key (its skeleton made with holes), made by body-of (a fn of
-; the hole names) when the key is new
+; the call of the residual function for key (its skeleton made with holes); a new key's unit,
+; (name hash hole-count body-of), waits in pending: body-of is a fn of the hole names
+(define pending (quote ()))
 (define (variant key body-of)
   (let ((h (hkey key 0)) (hs holes))
     (let ((hit (memo-get h key memo)))
       (if hit (emit (%cons (nth hit 2) hs))
-          (let ((g (fresh (quote f))) (names (map (fn (c) (fresh (quote h))) hs)))
+          (let ((g (key-name key h)))
             (begin (memo-put h key g memo)
-                   (let ((body (begin (set! made (quote ())) (body-of names))))
-                     (begin (set! defs (%cons (list g names body) defs)) (emit (%cons g hs))))))))))
+                   (set! pending (%cons (list g h (len hs) body-of) pending))
+                   (emit (%cons g hs))))))))
+; runs a unit from a fresh state; its def joins defs
+(define (spec-unit u)
+  (begin (set! nctr 0) (set! buf (quote ())) (set! unit (%car u)) (set! made (quote ()))
+    (let ((names (fresh-n (nth u 2))))
+      (set! defs (%cons (list (%car u) names ((nth u 3) names) (nth u 1)) defs)))))
+(define (fresh-n n) (if (%eq n 0) (quote ()) (let ((x (fresh (quote h)))) (%cons x (fresh-n (%sub n 1))))))
+; the units, a round at a time: each round runs the units the last one found, in order or reversed;
+; the residual is the same either way (law mix-order)
+(define (drain-units rev)
+  (if (%null? pending) 0
+      (let ((round (if (%eq rev 1) (reverse pending) pending)))
+        (begin (set! pending (quote ())) (map spec-unit round) (drain-units rev)))))
+; defs in hash order (a merge sort), so the residual does not depend on the order units ran in
+(define (by-hash ds) (if (%null? ds) ds (if (%null? (%cdr ds)) ds (let ((h (halves ds (quote ()) (quote ())))) (merge-defs (by-hash (%car h)) (by-hash (%cdr h)))))))
+(define (halves xs a b) (if (%null? xs) (%cons a b) (halves (%cdr xs) b (%cons (%car xs) a))))
+(define (merge-defs a b)
+  (if (%null? a) b (if (%null? b) a
+      (if (%le (nth (%car a) 3) (nth (%car b) 3)) (%cons (%car a) (merge-defs (%cdr a) b)) (%cons (%car b) (merge-defs a (%cdr b)))))))
 (define (keyed f) (begin (set! holes (quote ())) (set! seen (quote ())) (f)))
 (define (fresh-all xs) (map (fn (x) (fresh (quote p))) xs))
 (define (dyns ids) (map (fn (q) (list (quote R) q)) ids))
@@ -266,9 +289,10 @@
       (let ((x (%car frees)))
         (%cons (%cons (nth x 0) (cell (if (%eq (nth x 2) 1) (list (quote S) (%cdr (hm-get m (nth x 1)))) (list (quote R) (nth x 1)))))
                (env-of (%cdr frees) m)))))
-(define (spec ann svals)
+(define (spec ann svals) (spec-rounds ann svals 0))
+(define (spec-rounds ann svals rev)
   (reset (begin
-    (set! nctr 0) (set! buf (quote ())) (set! memo (memo-new)) (set! defs (quote ()))
+    (set! nctr 0) (set! buf (quote ())) (set! unit (quote m)) (set! memo (memo-new)) (set! defs (quote ())) (set! pending (quote ()))
     (let ((main (sp-term (nth ann 0) (init-env (nth ann 2) svals) (lam-trie (nth ann 1) 0))))
-      (finish defs main)))))
+      (begin (drain-units rev) (finish (by-hash defs) main))))))
 (define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
