@@ -183,8 +183,9 @@
           ((folds? h) (let ((row (assoc-name h HOST))) (if (kinds-ok? (nth row 1) vs) (cterm ((nth row 2) a (arg vs 1))) t)))
           (else t))))
 ;; v bound to e (simplified) around b (not yet): substitutions are decided before b is walked
+;; (only a fn can name itself: a residual binder is unique and no other binding is recursive)
 (define (simp-let v e b)
-  (let ((self (occ v e)))
+  (let ((self (if (fn? e) (occ v e) 0)))
     (let ((n (%sub (uses v) (%add self 1))))
       (cond ((if (%eq n 0) (if (atom? e) 1 (if (fn? e) 1 (pure-op? e))) 0) (begin (census e -1) (simp b)))
             ((if (atom? e) (%eq self 0) 0)
