@@ -1,11 +1,3 @@
-; eval.qc: the KQ evaluator written in KQ, in direct style. (run TERM) is the value of TERM, a KQ
-; program as data, in the top scope where #t and #f are bound. An environment is a list of frames
-; (names . block): names is the static name list of one let or one application, block holds their
-; values, so a lookup walks the names and loads at the position found. Interpreted reset and shift
-; are the host's: (reset X) is a host reset around (ev X env), and (shift k B) binds k to the host
-; continuation in the scope of B. Interpreted functions are host closures of fixed arity 0..4, made
-; by make-fn from the lambda term. The ops table is a list of (name . fn) rows, and an application
-; whose head names a row applies that row's host closure to its evaluated operands.
 (let ((ops
         (%cons (%cons (quote %eq) (fn (a b) (%eq a b)))
         (%cons (%cons (quote %sub) (fn (a b) (%sub a b)))

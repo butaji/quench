@@ -1,9 +1,3 @@
-; js-lib-error.qc: the Error family on js.qc's object model. The prototypes (ERRP, the native errors'
-; prototypes, AGGERRP) are defined in js.qc, since other code throws them; this file makes their
-; constructors and methods. (install-error g) fills Error, the native errors, AggregateError and
-; Error.isError, Error.prototype.toString and Error.prototype.stack.
-
-; the native errors as rows (NAME PROTOTYPE): each constructor's [[Prototype]] is Error
 (define (native-error-rows)
   (list (list (quote EvalError) EVALERRP) (list (quote RangeError) RANGEERRP) (list (quote ReferenceError) REFERRP)
         (list (quote SyntaxError) SYNTAXERRP) (list (quote TypeError) TYPEERRP) (list (quote URIError) URIERRP)))
@@ -42,7 +36,6 @@
   (let* ((n (js-get o (quote name))) (m (js-get o (quote message)))
          (ns (if (%null? n) (quote Error) (to-string n))) (ms (if (%null? m) EMPTY (to-string m))))
     (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns (%symbytes (quote (58 32)))) ms)))))
-; Error.prototype.stack: the text of an error instance, undefined for any other object
 (define (error-stack-get t)
   (cond ((not (obj? t)) (throw-type (quote not-an-object)))
         ((cls? t (quote error)) (error-text t))

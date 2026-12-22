@@ -1,8 +1,3 @@
-; lua-str.qc: Lua 5.4's string library on the shared core (qc/kernel/lib): positions, string.format, find,
-; match, gmatch and gsub on re.qc's matcher, the plain functions on text.qc, and the number text and parsing
-; (num-text.qc, text.qc) that tostring, tonumber and arithmetic on strings use. Lua's errors are raised here.
-
-; ---- names lua.qc and lua-lib.qc call: each a line on the shared core, or a plain helper
 (define INT52 4503599627370496)
 (define HMASK 4503599627370495)
 (define MININT (%shl 1 63))
@@ -20,9 +15,8 @@
 (define (bad-arg n fname detail)
   (lua-error (tcat (tcat "bad argument #" (int-text n)) (tcat " to '" (tcat (shown-fname fname) (tcat "' (" (tcat detail ")")))))))
 
-; ---- floats as text: the sign, then the body of |x| for the conversion letter (e, f or g)
 (define (float-sign x) (if (%lt (%fbits x) 0) "-" ""))
-(define (float-body a conv p alt)               ; a >= 0 (NaN too); conv e, f or g; p the precision; alt the # flag
+(define (float-body a conv p alt)
   (cond ((fnan? a) "nan")
         ((finf? a) "inf")
         ((%eq? conv 102) (if (if alt (%eq? p 0) #f) (tcat (fmt-f a 0) ".") (fmt-f a p)))
@@ -30,45 +24,43 @@
         (alt (g-alt a p))
         (else (fmt-g a p #f))))
 (define (point-after-first t) (tcat (tsub t 0 1) (tcat "." (tsub t 1 (tlen t)))))
-(define (g-alt a p)                             ; %#g keeps the trailing zeros; f or e style by the exponent
+(define (g-alt a p)
   (let* ((P (if (< p 1) 1 p)) (e (fmt-e a (- P 1) #f)) (X (exp-of-text e)))
     (if (if (< X P) (<= -4 X) #f) (fmt-f a (- (- P 1) X)) e)))
-(define (exp-of-text t)                         ; the exponent of an e-style text
+(define (exp-of-text t)
   (let ((k (tfind t "e" 0)))
     (let ((v (tdigits-go t (+ k 2) (tlen t) 10 0))) (if (= (tcode t (+ k 1)) 45) (- 0 v) v))))
 (define (float-text x conv p alt) (tcat (float-sign x) (float-body (fabs x) conv p alt)))
-(define (float-str x)                           ; tostring of a float: %.14g, and .0 when the text reads as an int
+(define (float-str x)
   (let ((t (float-text x 103 14 #f))) (sym-codes (if (int-like? t 0) (tcat t ".0") t))))
-(define (int-like? t k)                         ; the text from k on is only - and digits
+(define (int-like? t k)
   (let ((c (tcode t k)))
     (cond ((< c 0) #t) ((if (= c 45) #t (digit? c)) (int-like? t (+ k 1))) (else #f))))
 
-; ---- %a: glibc's hex float of a finite x >= 0, the text after 0x
-(define (hexf-parts a)                          ; (V . E): a = V * 2^(E - 52), V with its leading bit at 2^52
+(define (hexf-parts a)
   (if (%feq a 0.0) (%cons 0 0)
       (let ((d (fdecompose a)))
         (if (%lt (%car d) INT52) (%cons (%car d) -1022) (%cons (%car d) (%add (%cdr d) 52))))))
-(define (hexf-digits a p alt)                   ; p fraction digits (-1: all); alt keeps a point with none
+(define (hexf-digits a p alt)
   (let* ((pv (hexf-parts a)) (r (hexf-round (%car pv) p)) (fr (%cdr r))
          (point (if (%null? fr) alt #t)) (E (%cdr pv)))
     (tcat (tfrom (list1 (tdigit-char (%car r))))
           (tcat (if point "." "") (tcat (tfrom fr) (tcat "p" (tcat (if (< E 0) "-" "+") (int-text (if (< E 0) (- 0 E) E)))))))))
-(define (hexf-round v p)                        ; (LEAD . FRACTION-CODES) of V at p digits, rounded half to even
+(define (hexf-round v p)
   (cond ((%lt p 0) (%cons (%shr v 52) (strip-zeros (hex-codes-go (%and v HMASK) 13 (quote ())))))
         ((%lt 12 p) (%cons (%shr v 52) (app (hex-codes-go (%and v HMASK) 13 (quote ())) (hex-zeros (- p 13)))))
         (else (let ((q (hexf-q v (* 4 (- 13 p)))))
                 (%cons (%shr q (* 4 p)) (hex-codes-go (%and q (- (%shl 1 (* 4 p)) 1)) p (quote ())))))))
-(define (hexf-q v s)                            ; v >> s, rounded half to even
+(define (hexf-q v s)
   (let ((q (ushr v s)) (r (%and v (- (%shl 1 s) 1))) (half (%shl 1 (- s 1))))
     (if (if (< half r) #t (if (= r half) (= (%and q 1) 1) #f)) (+ q 1) q)))
-(define (hex-codes-go n k acc)                  ; k hex digit codes of n, most significant first
+(define (hex-codes-go n k acc)
   (if (< k 1) acc (hex-codes-go (%shr n 4) (- k 1) (%cons (tdigit-char (%and n 15)) acc))))
 (define (hex-zeros n) (if (< n 1) (quote ()) (%cons 48 (hex-zeros (- n 1)))))
 (define (strip-zeros cs) (rev-into (drop-zero-codes (rev-into cs (quote ()))) (quote ())))
 (define (drop-zero-codes xs) (if (if (%null? xs) #f (= (%car xs) 48)) (drop-zero-codes (%cdr xs)) xs))
 
-; ---- text to number (tonumber, and arithmetic on strings): spaces around, a sign, then a decimal or hex numeral
-(define (str->number s)                         ; the number of the string, or () when it is not a numeral
+(define (str->number s)
   (let* ((t (ttrim s tascii-space?)) (n (tlen t)) (k (sign-len t)) (neg (= (tcode t 0) 45)))
     (cond ((hex-prefix? t k n) (str-hex t (+ k 2) n neg))
           ((if (< k n) (all-digits? t k n) #f) (dec-number t k n neg))
@@ -77,16 +69,16 @@
 (define (hex-prefix? t k n)
   (if (< (+ k 1) n) (if (= (tcode t k) 48) (if (if (= (tcode t (+ k 1)) 120) #t (= (tcode t (+ k 1)) 88)) #t #f) #f) #f))
 (define (all-digits? t k n) (if (<= n k) #t (if (digit? (tcode t k)) (all-digits? t (+ k 1) n) #f)))
-(define (dec-number t k n neg)                  ; an integer that fits in 64 bits, else the float of its text
+(define (dec-number t k n neg)
   (let* ((z (first-nonzero t k n)) (cnt (- n z)) (lim (if neg "9223372036854775808" "9223372036854775807")))
     (if (if (< cnt 19) #t (if (= cnt 19) (<= (tcmp (tsub t z n) lim) 0) #f))
         (ttext->int t 0 n 10)
         (text->float t 0 n))))
 (define (first-nonzero t k n) (if (< k n) (if (= (tcode t k) 48) (first-nonzero t (+ k 1) n) k) n))
-(define (str-hex t p n neg)                  ; hex digits from p: a wrapping integer, else a hex float
+(define (str-hex t p n neg)
   (let ((iv (if (< (tdigit (tcode t p) 16) 0) (quote ()) (ttext->int t p n 16))))
     (if (%null? iv) (hex-float t p n neg) (if neg (%neg iv) iv))))
-(define (hex-float t p n neg)                   ; hex digits with a point and a p exponent; () when malformed
+(define (hex-float t p n neg)
   (let* ((si (hx-scan t p n (list3 0 0 0) #f)) (i1 (kid si 3))
          (dot (= (tcode t i1) 46))
          (sf (if dot (hx-scan t (+ i1 1) n si #t) si))
@@ -95,34 +87,31 @@
         (let ((ex (hx-exponent t (kid sf 3) n)))
           (if (%null? ex) (quote ())
               (let ((v (fscale (%i2f (kid sf 0)) (+ (kid sf 2) ex)))) (if neg (fneg v) v)))))))
-(define (hx-scan t i n st frac?)                ; the hex digits from i into the state (M T X): (M T X NEXT)
+(define (hx-scan t i n st frac?)
   (let ((d (if (< i n) (tdigit (tcode t i) 16) -1)))
     (if (< d 0) (list4 (kid st 0) (kid st 1) (kid st 2) i)
         (hx-scan t (+ i 1) n (hx-take st d frac?) frac?))))
-(define (hx-take st d frac?)                    ; a digit joins the significand while it has room (15 digits)
+(define (hx-take st d frac?)
   (let ((M (kid st 0)) (T (kid st 1)) (X (kid st 2)))
     (cond ((< T 15) (let ((M2 (+ (* M 16) d))) (list3 M2 (if (< 0 M2) (+ T 1) T) (if frac? (- X 4) X))))
           (frac? (list3 M T X))
           (else (list3 M T (+ X 4))))))
-(define (hx-exponent t i n)                     ; the binary exponent at i: 0 at the end, a p exponent, else ()
+(define (hx-exponent t i n)
   (let ((c (tcode t i)))
     (cond ((= i n) 0)
           ((if (= c 112) #t (= c 80)) (hx-exp t (+ i 1) n))
           (else (quote ())))))
-(define (hx-exp t j n)                          ; a signed decimal exponent from j that ends the text at n
+(define (hx-exp t j n)
   (let* ((sg (tcode t j)) (q (if (if (= sg 43) #t (= sg 45)) (+ j 1) j)) (v (tdigits-go t q n 10 0)))
     (if (if (<= n q) #t (%null? v)) (quote ()) (if (= sg 45) (- 0 v) v))))
 
-; ---- arguments, with Lua's checks and their messages
-
-; ---- string.sub, byte, char, len, upper, lower, rep, reverse
 (define (start-pos p len) (cond ((%lt 0 p) p) ((%eq? p 0) 1) ((%lt p (%neg len)) 1) (else (%add (%add len p) 1))))
 (define (end-pos p len) (cond ((%lt len p) len) ((%le 0 p) p) ((%lt p (%neg len)) 0) (else (%add (%add len p) 1))))
 (define (lib-sub xs)
   (let* ((s (want-text xs 0 'sub)) (len (tlen s))
          (i (start-pos (want-int xs 1 'sub) len)) (j (end-pos (int-arg-or xs 2 -1 'sub) len)))
     (list1 (tsub s (- i 1) j))))
-(define (lib-byte xs)                           ; the end defaults to the start as given, not as adjusted
+(define (lib-byte xs)
   (let* ((s (want-text xs 0 'byte)) (len (tlen s)) (pi (int-arg-or xs 1 1 'byte))
          (i (start-pos pi len)) (j (end-pos (int-arg-or xs 2 pi 'byte) len)))
     (tcodes s (- i 1) j)))
@@ -134,14 +123,13 @@
 (define (lib-upper xs) (list1 (tupper (want-text xs 0 'upper))))
 (define (lib-lower xs) (list1 (tlower (want-text xs 0 'lower))))
 (define (lib-reverse xs) (list1 (treverse (want-text xs 0 'reverse))))
-(define (lib-rep xs)                           ; the result is at most INT_MAX bytes (lstrlib's MAXSIZE)
+(define (lib-rep xs)
   (let* ((s (want-text xs 0 'rep)) (n (want-int xs 1 'rep)) (sep (text-arg-or xs 2 "" 'rep)))
     (cond ((%lt n 1) (list1 ""))
           ((%lt (%div 2147483647 n) (%add (tlen s) (tlen sep))) (lua-error "resulting string too large"))
           (else (list1 (trep s n sep))))))
 
-; ---- find, match, gmatch: a capture is a substring, or its 1-based position; raw captures are re.qc's
-(define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))   ; ^ $ * + ? . ( [ % -
+(define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))
 (define (pat-special? p k)
   (let ((c (tcode p k))) (cond ((< c 0) #f) ((special? c) #t) (else (pat-special? p (+ k 1))))))
 (define (cap-value s v) (if (%eq? (%kind v) (quote list)) (tsub s (%car v) (%cdr v)) (+ v 1)))
@@ -174,7 +162,6 @@
           (else (begin (%store pos 0 (kid r 1)) (%store last 0 (kid r 1))
                        (match-values s (kid r 0) (kid r 1) (kid r 2)))))))
 
-; ---- gsub: the Lua loop over re-at; a replacement is a template (%0..%9), a table's entry or a function's result
 (define (gsub-run xs)
   (let* ((s (want-text xs 0 'gsub)) (p (want-text xs 1 'gsub)) (repl (repl-arg xs)) (len (tlen s))
          (maxn (int-arg-or xs 3 (+ len 1) 'gsub)) (prog (lua-pat p)))
@@ -185,7 +172,7 @@
   (let ((v (nth-arg xs 2)))
     (if (if (str? v) #t (if (num? v) #t (if (table? v) #t (fn? v)))) v
         (want-error xs 2 'gsub "string/function/table"))))
-(define (gsub-loop prog s repl anchor len maxn src last n acc)   ; (SRC N ACC) when the scan stops
+(define (gsub-loop prog s repl anchor len maxn src last n acc)
   (if (not (< n maxn)) (list3 src n acc) (gsub-step prog s repl anchor len maxn src last n acc)))
 (define (gsub-step prog s repl anchor len maxn src last n acc)
   (let ((r (re-at prog s src)))
@@ -196,11 +183,11 @@
            (let ((acc2 (%cons (tcode s src) acc)))
              (if anchor (list3 (+ src 1) n acc2) (gsub-loop prog s repl anchor len maxn (+ src 1) last n acc2))))
           (else (list3 src n acc)))))
-(define (gsub-piece s a e raw repl acc)         ; the replacement of the match a..e, onto acc
+(define (gsub-piece s a e raw repl acc)
   (cond ((str? repl) (gsub-template s a e raw repl 0 acc))
         ((num? repl) (gsub-template s a e raw (tostr repl) 0 acc))
         (else (gsub-value s a e raw repl acc))))
-(define (gsub-template s a e raw t k acc)       ; the template from k: %% , %0 the match, %1..%9 the captures
+(define (gsub-template s a e raw t k acc)
   (let ((c (tcode t k)))
     (cond ((< c 0) acc)
           ((not (= c 37)) (gsub-template s a e raw t (+ k 1) (%cons c acc)))
@@ -209,11 +196,11 @@
                         ((= d 48) (gsub-template s a e raw t (+ k 2) (tpush-range s a e acc)))
                         ((digit? d) (gsub-template s a e raw t (+ k 2) (tpush (value-text (repl-cap s a e raw (- d 49))) acc)))
                         (else (lua-error "invalid use of '%' in replacement string"))))))))
-(define (repl-cap s a e raw i)                  ; capture i (0-based) of the match, or the whole match with no captures
+(define (repl-cap s a e raw i)
   (let ((vals (match-values s a e raw)))
     (if (< i (dlen vals)) (kid vals i) (lua-error (tcat "invalid capture index %" (int-text (+ i 1)))))))
 (define (value-text v) (if (int? v) (int-text v) v))
-(define (gsub-value s a e raw repl acc)         ; a table's entry or a function's result; nil or false keeps the match
+(define (gsub-value s a e raw repl acc)
   (let* ((vals (match-values s a e raw))
          (v (if (table? repl) (index repl (first vals)) (first (call repl (quote ()) vals)))))
     (cond ((if (%null? v) #t (%eq? v #f)) (tpush-range s a e acc))
@@ -221,31 +208,30 @@
           ((num? v) (tpush (tostr v) acc))
           (else (lua-error (tcat "invalid replacement value (a " (tcat (type-name v) ")")))))))
 
-; ---- string.format: %[flags][width][.precision]letter, each row of FMT-ROWS a conversion
-(define FMT-ROWS                                ; letter, kind, the flags it takes, whether it takes a precision
+(define FMT-ROWS
   (quote ((99 char "-" #f) (100 int "-+ 0" #t) (105 int "-+ 0" #t) (117 uint "-0" #t)
           (111 base "-#0" #t) (120 base "-#0" #t) (88 base "-#0" #t)
           (97 hexf "-+ #0" #t) (65 hexf "-+ #0" #t)
           (101 float "-+ #0" #t) (69 float "-+ #0" #t) (102 float "-+ #0" #t)
           (103 float "-+ #0" #t) (71 float "-+ #0" #t) (115 str "-" #t) (113 quoted "" #f) (112 pointer "-" #f))))
-(define (fmt-span? c) (case c ((45 43 32 35 48 49 50 51 52 53 54 55 56 57 46) #t) (else #f)))   ; - + space # 0-9 .
+(define (fmt-span? c) (case c ((45 43 32 35 48 49 50 51 52 53 54 55 56 57 46) #t) (else #f)))
 (define (fmt-row c rows)
   (cond ((%null? rows) (quote ())) ((%eq? (%car (%car rows)) c) (%car rows)) (else (fmt-row c (%cdr rows)))))
 (define (lib-format xs) (list1 (tbuild (format-go (want-text xs 0 'format) 0 xs 1 (quote ())))))
-(define (format-go f j xs i acc)                ; i: the next argument's index in xs
+(define (format-go f j xs i acc)
   (let ((c (tcode f j)))
     (cond ((< c 0) acc)
           ((not (= c 37)) (format-go f (+ j 1) xs i (%cons c acc)))
           ((= (tcode f (+ j 1)) 37) (format-go f (+ j 2) xs i (%cons 37 acc)))
           (else (let ((r (format-item f (+ j 1) xs i)))
                   (format-go f (%cdr r) xs (+ i 1) (tpush (%car r) acc)))))))
-(define (format-item f j xs i)                  ; the conversion whose spec starts at j: (TEXT . NEXT)
+(define (format-item f j xs i)
   (let* ((be (span-end f j)) (L (tcode f be)))
     (cond ((>= i (dlen xs)) (bad-arg (+ i 1) 'format "no value"))
           ((<= 22 (+ (- be j) 1)) (lua-error "invalid format (too long)"))
           (else (format-conv f j be L xs i)))))
 (define (span-end f k) (if (fmt-span? (tcode f k)) (span-end f (+ k 1)) k))
-(define (form-text f j be L)                    ; the spec as Lua names it in errors
+(define (form-text f j be L)
   (tcat "%" (tcat (tsub f j be) (if (< L 0) "" (tfrom (list1 L))))))
 (define (format-conv f j be L xs i)
   (let ((row (fmt-row L FMT-ROWS)))
@@ -256,19 +242,19 @@
                   (if (%null? sp)
                       (lua-error (tcat "invalid conversion '" (tcat (form-text f j be L) "' to 'format'")))
                       (%cons (render (kid row 1) sp xs i L) (+ be 1))))))))
-(define (fmt-spec f j be row)                   ; (FLAGS WIDTH PREC), PREC #f when absent; () when illegal for row
+(define (fmt-spec f j be row)
   (let* ((fl (flag-run f j be (tbl-set-of (sym-codes (kid row 2))) (quote ())))
          (w (dec-run f (%cdr fl) be 2 0))
          (pr (if (if (kid row 3) (%eq? (tcode f (%cdr w)) 46) #f) (dec-run f (+ (%cdr w) 1) be 2 0) (%cons #f (%cdr w)))))
     (if (if (%eq? (tcode f (%cdr fl)) 48) #f (%eq? (%cdr pr) be))
         (list3 (%car fl) (%car w) (%car pr))
         (quote ()))))
-(define (flag-run f k be allowed acc)           ; (FLAG-CODES . NEXT): the flags from k that the row allows
+(define (flag-run f k be allowed acc)
   (if (if (< k be) (tbl-has? allowed (tcode f k)) #f) (flag-run f (+ k 1) be allowed (%cons (tcode f k) acc)) (%cons acc k)))
-(define (dec-run f k be left v)                 ; (VALUE . NEXT): up to left decimal digits from k
+(define (dec-run f k be left v)
   (let ((c (if (< k be) (tcode f k) -1)))
     (if (if (< 0 left) (digit? c) #f) (dec-run f (+ k 1) be (- left 1) (+ (* v 10) (- c 48))) (%cons v k))))
-(define (render kind sp xs i L)                 ; the text of the argument i under the conversion
+(define (render kind sp xs i L)
   (cond ((%eq? kind (quote char)) (pad-num sp "" (tfrom (list1 (%and (want-int xs i 'format) 255))) #f))
         ((%eq? kind (quote int)) (fmt-decimal sp (want-int xs i 'format) #t))
         ((%eq? kind (quote uint)) (fmt-decimal sp (want-int xs i 'format) #f))
@@ -280,43 +266,43 @@
                 (if (if (spec-modified? sp) (pk-has-zero? s 0 (tlen s)) #f)
                     (bad-arg (+ i 1) 'format "string contains zeros")
                     (fmt-str sp s))))))
-(define (spec-modified? sp) (if (%null? (kid sp 0)) (if (%lt 0 (kid sp 1)) #t (has-prec? sp)) #t))   ; flags, width or precision
+(define (spec-modified? sp) (if (%null? (kid sp 0)) (if (%lt 0 (kid sp 1)) #t (has-prec? sp)) #t))
 (define (has-prec? sp) (not (%eq? (kid sp 2) #f)))
 (define (flag? sp c) (mem? c (kid sp 0)))
 (define (sign-text sp neg) (cond (neg "-") ((flag? sp 43) "+") ((flag? sp 32) " ") (else "")))
-(define (prec-digits d sp zero?)                ; at least prec digits; a zero with precision 0 has none
+(define (prec-digits d sp zero?)
   (cond ((not (has-prec? sp)) d)
         ((if (= (kid sp 2) 0) zero? #f) "")
         (else (tpad-start d (kid sp 2) "0"))))
-(define (udec-text u)                           ; the decimal digits of u as an unsigned 64-bit int
+(define (udec-text u)
   (if (< u 0)
       (let ((q (%div (ushr u 1) 5))) (tcat (int-text q) (tfrom (list1 (tdigit-char (%sub u (%mul q 10)))))))
       (int-text u)))
-(define (fmt-decimal sp n signed)               ; %d %i (signed) and %u
+(define (fmt-decimal sp n signed)
   (let* ((neg (if signed (< n 0) #f)) (mag (if neg (%neg n) n)))
     (pad-num sp (if signed (sign-text sp neg) "") (prec-digits (udec-text mag) sp (= n 0)) (not (has-prec? sp)))))
-(define (ubase-codes v bits acc)                ; the digit codes of v as unsigned in 2^bits, most significant first
+(define (ubase-codes v bits acc)
   (if (= v 0) acc (ubase-codes (ushr v bits) bits (%cons (tdigit-char (%and v (%sub (%shl 1 bits) 1))) acc))))
-(define (fmt-base sp n L)                       ; %o %x %X: the unsigned digits, the # prefix
+(define (fmt-base sp n L)
   (let* ((lo (lower-code L)) (bits (if (= lo 111) 3 4)) (alt (flag? sp 35)) (upper (upper-letter? L))
          (d0 (prec-digits (if (= n 0) "0" (tfrom (ubase-codes n bits (quote ())))) sp (= n 0)))
          (d1 (if (if (= lo 111) alt #f) (if (= (tcode d0 0) 48) d0 (tcat "0" d0)) d0))
          (prefix (if (if alt (if (= n 0) #f (not (= lo 111))) #f) (if upper "0X" "0x") "")))
     (pad-num sp prefix (if upper (tupper d1) d1) (not (has-prec? sp)))))
-(define (fmt-float sp x L)                      ; %e %f %g and upper case
+(define (fmt-float sp x L)
   (let* ((a (fabs x)) (p (if (has-prec? sp) (kid sp 2) 6)) (body (float-body a (lower-code L) p (flag? sp 35))))
     (pad-num sp (sign-text sp (%lt (%fbits x) 0)) (if (upper-letter? L) (tupper body) body) (finite-num? a))))
-(define (fmt-hexf sp x L)                       ; %a %A
+(define (fmt-hexf sp x L)
   (let* ((a (fabs x)) (fin (finite-num? a)) (p (if (has-prec? sp) (kid sp 2) -1))
          (sign (sign-text sp (%lt (%fbits x) 0)))
          (head (if fin (tcat sign "0x") sign))
          (body (if fin (hexf-digits a p (flag? sp 35)) (if (fnan? a) "nan" "inf"))))
     (if (upper-letter? L) (pad-num sp (tupper head) (tupper body) fin) (pad-num sp head body fin))))
-(define (fmt-pointer sp v)                      ; %p: the address of a table, function or string; (null) for the others
+(define (fmt-pointer sp v)
   (pad-num sp "" (if (if (table? v) #t (if (fn? v) #t (str? v))) (addr-text v) "(null)") #f))
-(define (fmt-str sp s)                          ; %s: cut to the precision, then padded
+(define (fmt-str sp s)
   (pad-num sp "" (if (has-prec? sp) (tsub s 0 (kid sp 2)) s) #f))
-(define (pad-num sp head body zero-ok)          ; head (sign, prefix) and body in the width: - left, zeros after head, or spaces
+(define (pad-num sp head body zero-ok)
   (let* ((w (kid sp 1)) (n (+ (tlen head) (tlen body))))
     (cond ((<= w n) (tcat head body))
           ((flag? sp 45) (tpad-end (tcat head body) w " "))
@@ -324,7 +310,7 @@
           (else (tpad-start (tcat head body) w " ")))))
 (define (lower-code c) (if (upper-letter? c) (+ c 32) c))
 (define (upper-letter? c) (in-range? c 65 90))
-(define (render-quoted xs i)                    ; %q: a literal that reads back as the value
+(define (render-quoted xs i)
   (let ((v (nth-arg xs i)))
     (cond ((str? v) (quoted-str v))
           ((int? v) (if (= v MININT) "0x8000000000000000" (int-text v)))
@@ -336,34 +322,32 @@
         ((fnan? x) "(0/0)")
         (else (tcat (float-sign x) (tcat "0x" (hexf-digits (fabs x) -1 #f))))))
 (define (quoted-str s) (tbuild (%cons 34 (quoted-go s 0 (list1 34)))))
-(define (quoted-go s k acc)                     ; the bytes of s escaped for a Lua literal, onto acc
+(define (quoted-go s k acc)
   (let ((c (tcode s k)))
     (cond ((< c 0) acc)
           ((if (= c 34) #t (if (= c 92) #t (= c 10))) (quoted-go s (+ k 1) (%cons c (%cons 92 acc))))
           ((if (< c 32) #t (= c 127)) (quoted-go s (+ k 1) (ctrl-escape c (tcode s (+ k 1)) acc)))
           (else (quoted-go s (+ k 1) (%cons c acc))))))
-(define (ctrl-escape c next acc)                ; a control byte as \ and its decimal, three digits before a digit
+(define (ctrl-escape c next acc)
   (let ((d (int-text c)))
     (tpush (if (digit? next) (tpad-start d 3 "0") d) (%cons 92 acc))))
 
-; ---- string.pack, string.unpack, string.packsize: lstrlib's format (options, sizes, alignment), with its errors.
-; H is a block of three words: 0 the little-endian flag (1 or 0), 1 the maximum alignment, 2 the total size so far.
 (define PK-MAXSIZE 2147483647)
-(define PK-FIXED                                ; letter, kind, size of the options with a fixed size
+(define PK-FIXED
   (quote ((98 int 1) (66 uint 1) (104 int 2) (72 uint 2) (108 int 8) (76 uint 8) (106 int 8) (74 uint 8)
           (84 uint 8) (102 float 4) (110 number 8) (100 double 8) (122 zstr 0) (120 padding 1)
           (88 paddalign 0) (32 nop 0))))
 (define (pk-new) (let ((h (%alloc 3))) (begin (%store h 0 1) (%store h 1 1) (%store h 2 0) h)))
 (define (pk-little H) (%eq? (%load H 0) 1))
-(define (pk-getnum f j df)                      ; (VALUE . NEXT): the decimal digits at j, else (df . j)
+(define (pk-getnum f j df)
   (if (digit? (tcode f j)) (pk-num-go f j 0) (%cons df j)))
 (define (pk-num-go f k a)
   (let ((a2 (%add (%mul a 10) (%sub (tcode f k) 48))))
     (if (if (digit? (tcode f (%add k 1))) (%le a2 214748363) #f) (pk-num-go f (%add k 1) a2) (%cons a2 (%add k 1)))))
-(define (pk-limit f j df)                       ; (SIZE . NEXT): an integral size in [1,16]
+(define (pk-limit f j df)
   (let* ((r (pk-getnum f j df)) (v (%car r)))
     (if (if (%lt v 1) #t (%lt 16 v)) (lua-error (tcat "integral size (" (tcat (int-text v) ") out of limits [1,16]"))) r)))
-(define (pk-option f j H)                       ; (KIND SIZE NEXT) of the option at j; the header options set H
+(define (pk-option f j H)
   (let* ((c (tcode f j)) (k (%add j 1)) (row (fmt-row c PK-FIXED)))
     (cond ((not (%null? row)) (list3 (kid row 1) (kid row 2) k))
           ((= c 105) (let ((r (pk-limit f k 4))) (list3 (quote int) (%car r) (%cdr r))))
@@ -376,54 +360,52 @@
           ((= c 61) (begin (%store H 0 1) (list3 (quote nop) 0 k)))
           ((= c 33) (let ((r (pk-limit f k 8))) (begin (%store H 1 (%car r)) (list3 (quote nop) 0 (%cdr r)))))
           (else (lua-error (tcat "invalid format option '" (tcat (tfrom (list1 c)) "'")))))))
-(define (pk-align-of f j H fname)               ; (ALIGN . NEXT): the option after X, whose size it aligns to
+(define (pk-align-of f j H fname)
   (if (%lt (tcode f j) 1) (bad-arg 1 fname "invalid next option for option 'X'")
       (let ((o (pk-option f j H)))
         (if (if (%eq? (kid o 0) (quote char)) #t (%eq? (kid o 1) 0)) (bad-arg 1 fname "invalid next option for option 'X'")
             (%cons (kid o 1) (kid o 2))))))
-(define (pk-pad kind size align total H fname nx)   ; (KIND SIZE NTOALIGN NEXT): the padding an option of this alignment needs
+(define (pk-pad kind size align total H fname nx)
   (if (if (%lt align 2) #t (%eq? kind (quote char))) (list4 kind size 0 nx)
       (let ((al (if (%lt (%load H 1) align) (%load H 1) align)))
         (if (%eq? (%and al (%sub al 1)) 0)
             (list4 kind size (%and (%sub al (%and total (%sub al 1))) (%sub al 1)) nx)
             (bad-arg 1 fname "format asks for alignment not power of 2")))))
-(define (pk-details f j H total fname)          ; (KIND SIZE NTOALIGN NEXT) of the option at j, its padding at total
+(define (pk-details f j H total fname)
   (let ((o (pk-option f j H)))
     (if (%eq? (kid o 0) (quote paddalign))
         (let ((a (pk-align-of f (kid o 2) H fname))) (pk-pad (kid o 0) (kid o 1) (%car a) total H fname (%cdr a)))
         (pk-pad (kid o 0) (kid o 1) (kid o 1) total H fname (kid o 2)))))
 (define (pk-zeros n) (if (%lt n 1) (quote ()) (%cons 0 (pk-zeros (%sub n 1)))))
 
-; ---- the bytes of an integer: byte i (least significant first) of v; pad above the eight bytes of v
 (define (pk-byte v i pad) (if (%lt i 8) (%and (ushr v (%mul i 8)) 255) pad))
 (define (pk-lsb v n i pad) (if (%lt i n) (%cons (pk-byte v i pad) (pk-lsb v n (%add i 1) pad)) (quote ())))
-(define (pk-bytes v n little pad)               ; the n bytes of v in the string's order
+(define (pk-bytes v n little pad)
   (let ((lsb (pk-lsb v n 0 pad))) (if little lsb (rev-onto lsb (quote ())))))
-(define (f32-bits x)                            ; the IEEE single of x (rounded), as its 32 bits
+(define (f32-bits x)
   (let* ((y (%f32 x)) (sign (if (%lt (%fbits y) 0) 2147483648 0)))
     (cond ((fnan? y) (%or sign 2143289344))
           ((finf? y) (%or sign 2139095040))
           ((%feq y 0.0) sign)
           (else (f32-finite-bits (fabs y) sign)))))
-(define (f32-finite-bits a sign)                ; a > 0, exact as a single
+(define (f32-finite-bits a sign)
   (let* ((d (fdecompose a)) (U (%add (%cdr d) 52)))
     (if (%le -126 U)
         (%or sign (%or (%shl (%add U 127) 23) (%shr (%sub (%car d) INT52) 29)))
         (%or sign (%f2i (fscale a 149))))))
-(define (f32-of-bits b)                         ; the double of the single with bits b
+(define (f32-of-bits b)
   (let* ((E (%and (%shr b 23) 255)) (F (%and b 8388607))
          (v (cond ((%eq? E 255) (if (%eq? F 0) FINF (%fsub FINF FINF)))
                   ((%eq? E 0) (fscale (%i2f F) -149))
                   (else (fscale (%i2f (%add F 8388608)) (%sub E 150))))))
     (if (%eq? (%and (%shr b 31) 1) 1) (fneg v) v)))
 
-; ---- pack
 (define (pk-has-zero? s k n) (if (<= n k) #f (if (= (tcode s k) 0) #t (pk-has-zero? s (+ k 1) n))))
-(define (pk-int-ok? v size signed)              ; the integer fits the size (sizes of 8 and more always do)
+(define (pk-int-ok? v size signed)
   (cond ((%le 8 size) #t)
         (signed (let ((lim (%shl 1 (%sub (%mul size 8) 1)))) (if (%lt v (%neg lim)) #f (%lt v lim))))
         (else (if (%lt v 0) #f (%lt v (%shl 1 (%mul size 8)))))))
-(define (pk-int xs ai H size signed acc)        ; (NEXT-ARG . ACC): an integer option, its argument at ai
+(define (pk-int xs ai H size signed acc)
   (let ((v (want-int xs ai 'pack)))
     (begin (if (pk-int-ok? v size signed) 0 (bad-arg (%add ai 1) 'pack (if signed "integer overflow" "unsigned overflow")))
            (%cons (%add ai 1) (rev-onto (pk-bytes v size (pk-little H) (if (if signed (%lt v 0) #f) 255 0)) acc)))))
@@ -442,7 +424,7 @@
     (begin (if (pk-has-zero? s 0 len) (bad-arg (%add ai 1) 'pack "string contains zeros") 0)
            (%store H 2 (%add (%load H 2) (%add len 1)))
            (%cons (%add ai 1) (%cons 0 (tpush s acc))))))
-(define (pk-item xs ai H kind size acc)         ; (NEXT-ARG . ACC): the bytes of one option
+(define (pk-item xs ai H kind size acc)
   (cond ((%eq? kind (quote int)) (pk-int xs ai H size #t acc))
         ((%eq? kind (quote uint)) (pk-int xs ai H size #f acc))
         ((%eq? kind (quote float)) (%cons (%add ai 1) (rev-onto (pk-bytes (f32-bits (want-float xs ai 'pack)) 4 (pk-little H) 0) acc)))
@@ -463,9 +445,8 @@
   (let* ((f (want-text xs 0 'pack)) (H (pk-new)))
     (list1 (tbuild (pk-pack-go f 0 xs 1 H (quote ()))))))
 
-; ---- unpack: the integer of size bytes at p (signed or not); a longer one must have its extra bytes all sign
 (define (pk-byte-at d p little size i) (tcode d (%add p (if little i (%sub (%sub size 1) i)))))
-(define (pk-read-go d p little size i res)      ; the low eight bytes, from byte i down to 0
+(define (pk-read-go d p little size i res)
   (if (%lt i 0) res (pk-read-go d p little size (%sub i 1) (%or (%shl res 8) (pk-byte-at d p little size i)))))
 (define (pk-high-ok? d p little size i mask)
   (cond ((%le size i) #t)
@@ -481,7 +462,7 @@
                  (lua-error (tcat (int-text size) "-byte integer does not fit into Lua Integer")))))
           (else res))))
 (define (pk-zend d k ld) (if (%lt k ld) (if (%eq? (tcode d k) 0) k (pk-zend d (%add k 1) ld)) k))
-(define (pk-un-item d ld p H kind size acc fname)   ; (NEXT-POS . ACC): the value of one option at p
+(define (pk-un-item d ld p H kind size acc fname)
   (let ((little (pk-little H)))
     (cond ((%eq? kind (quote int)) (%cons (%add p size) (%cons (pk-unpackint d p little size #t) acc)))
           ((%eq? kind (quote uint)) (%cons (%add p size) (%cons (pk-unpackint d p little size #f) acc)))
@@ -500,7 +481,7 @@
              (if (%lt e ld) (%cons (%add e 1) (%cons (tsub d p e) acc))
                  (bad-arg 2 fname "unfinished string for format 'z'"))))
           (else (%cons (%add p size) acc)))))
-(define (pk-unpack-go f j d ld pos H acc fname)  ; the values (in order) and the next position
+(define (pk-unpack-go f j d ld pos H acc fname)
   (if (%lt (tcode f j) 1) (rev-onto acc (list1 (%add pos 1)))
       (let* ((dt (pk-details f j H pos fname)) (size (kid dt 1)) (nt (kid dt 2)))
         (begin (if (%lt ld (%add pos (%add nt size))) (bad-arg 2 fname "data string too short") 0)
@@ -512,7 +493,6 @@
     (begin (if (%lt ld pos) (bad-arg 3 'unpack "initial position out of string") 0)
            (pk-unpack-go f 0 d ld pos (pk-new) (quote ()) 'unpack))))
 
-; ---- packsize: the size of the format, which may not have a variable-length option
 (define (pk-size-go f j H total)
   (if (%lt (tcode f j) 1) total
       (let* ((dt (pk-details f j H total 'packsize)) (size (%add (kid dt 1) (kid dt 2))))

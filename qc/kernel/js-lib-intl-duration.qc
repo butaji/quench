@@ -1,9 +1,4 @@
-; js-lib-intl-duration.qc: Intl.DurationFormat on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; A duration record is a block: slots 0..9 are the unit values (years .. nanoseconds) as lists of decimal
-; digits, least significant first, no leading zeros in the text (zero is ()), slot 10 the sign. Arithmetic
-; on those lists is exact. A part is (TYPE VALUE UNIT), UNIT () when none. The options are a block of
-; 20 slots: 2i the style of unit i, 2i+1 its display. Units: 0 years .. 9 nanoseconds.
-(define DF-CELL (%alloc 2))   ; 0 the prototype, 1 the available-locales table
+(define DF-CELL (%alloc 2))
 
 (define (install-intl-duration I)
   (let* ((dfp (plain-object)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
@@ -17,7 +12,6 @@
       (def-data dfp SYM-TOSTRINGTAG "Intl.DurationFormat" 4)
       I)))
 
-; ---- unit names by index ----
 (define (dur-name i)
   (case i ((0) "years") ((1) "months") ((2) "weeks") ((3) "days") ((4) "hours") ((5) "minutes") ((6) "seconds")
           ((7) "milliseconds") ((8) "microseconds") ((9) "nanoseconds") (else "")))
@@ -31,14 +25,12 @@
   (case i ((0) "y") ((1) "m") ((2) "w") ((3) "d") ((4) "h") ((5) "m") ((6) "s")
           ((7) "ms") ((8) "μs") ((9) "ns") (else "")))
 
-; ---- the constructor: the options in the spec's order ----
 (define (df-ctor this args nt)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (df-construct (proto-from nt (%load DF-CELL 0)) (arg args 0) (arg args 1))))
 (define (df-construct proto locales opts)
   (let ((req (intl-canon-list locales)) (o (intl-make proto (quote intl-durationformat))))
     (df-init! o req (df-options opts))))
-; GetOptionsObject: undefined gives an empty bag; an object is itself; anything else is a TypeError
 (define (df-options o)
   (if (%null? o) (intl-options o) (if (obj? o) o (throw-type (quote options-not-object)))))
 (define (df-init! o req opts)
@@ -53,7 +45,6 @@
         (intl-slot! o (quote units) (df-read-units opts style))
         (intl-slot! o (quote fd) (intl-get-number-option opts "fractionalDigits" 0 9 (quote ())))
         o))))
-; numberingSystem: a well formed value (3 to 8 alphanumerics); only latn is supported
 (define (df-numbering opts)
   (let ((s (intl-get-option opts "numberingSystem" (quote string) (quote ()) (quote ()))))
     (if (%null? s) "latn"
@@ -61,8 +52,6 @@
 (define (df-ns-ok? s)
   (if (%lt (%byte-len s) 3) #f (if (%lt 8 (%byte-len s)) #f (intl-all? s intl-alnum?))))
 
-; ---- unit styles and displays (GetDurationUnitOptions for each unit in turn) ----
-; defs: a block of the base defaults: 0 date units, 1 hours, 2 minutes and seconds, 3 the digital display
 (define (df-read-units opts style)
   (let ((digital (%eq? style "digital")) (defs (%alloc 4)))
     (begin
@@ -76,7 +65,7 @@
       (let* ((time? (%le 4 i)) (sub? (%le 7 i)) (fk (dur-name i))
              (had (if (%null? (js-get opts fk)) #f #t))
              (st (intl-get-option opts fk (quote string) (if time? (quote ("long" "short" "narrow" "numeric" "2-digit")) (quote ("long" "short" "narrow"))) (df-unit-default i defs prev))))
-        (if (df-bad-after-numeric? prev time? sub? st) (throw-range (quote invalid-style-after-numeric-unit)) 
+        (if (df-bad-after-numeric? prev time? sub? st) (throw-range (quote invalid-style-after-numeric-unit))
             (let ((dp (intl-get-option opts (%symcat fk "Display") (quote string) (quote ("auto" "always")) (df-disp-default had st sub? time? prev (%load defs 3)))))
               (begin
                 (%store blk (%mul 2 i) st)
@@ -95,7 +84,6 @@
         ((if time? (if sub? #f (if prev #t (if (df-numeric? st) #t (%eq? dig "always")))) #f) "always")
         (else "auto")))
 
-; ---- the instance ----
 (define (df-this this) (intl-this-of this (quote intl-durationformat)))
 (define (df-format this v)
   (dur-text (df-parts (df-this this) (df-record v))))
@@ -119,7 +107,6 @@
         (def-data o (%symcat (dur-name i) "Display") (%load U (%add 1 (%mul 2 i))) 7)
         (df-fill-units o U (%add i 1)))))
 
-; ---- ToDurationRecord: fields read in order; undefined is () (no value) ----
 (define (df-record v)
   (if (obj? v) (df-record-read v (df-read-values v (%alloc 10) 0))
       (throw-type (quote duration-not-object))))
@@ -136,13 +123,11 @@
 (define (df-record-read v vb)
   (let* ((neg (df-scan vb 0 #f #f #f)) (R (df-build vb (%alloc 11) 0 neg)))
     (begin (df-range-check R) R)))
-; the sign of the record; TypeError when no field is given, RangeError when signs mix
 (define (df-scan vb i pos neg any)
   (if (%eq? i 10) (df-verdict pos neg any)
       (let ((v (%load vb i)))
         (if (%null? v) (df-scan vb (%add i 1) pos neg any)
             (df-scan vb (%add i 1) (if (df-pos? v) #t pos) (if (df-neg? v) #t neg) #t)))))
-; signs of a number that is an int or a float (plain compares: no number text)
 (define (df-neg? v) (if (int? v) (%lt v 0) (%flt v 0.0)))
 (define (df-pos? v) (if (int? v) (%lt 0 v) (%flt 0.0 v)))
 (define (df-abs v) (if (df-neg? v) (if (int? v) (%neg v) (%fsub 0.0 v)) v))
@@ -154,7 +139,6 @@
       (let ((v (%load vb i)))
         (begin (%store R i (if (%null? v) (quote ()) (dur-lsb (df-abs v))))
                (df-build vb R (%add i 1) neg)))))
-; years, months and weeks below 2^32; the total in seconds below 2^53
 (define (df-range-check R)
   (if (dur-ge? (%load R 0) (dur-lsb 4294967296)) (throw-range (quote duration-value-out-of-range))
       (if (dur-ge? (%load R 1) (dur-lsb 4294967296)) (throw-range (quote duration-value-out-of-range))
@@ -164,12 +148,10 @@
   (dur-add (dur-add (dur-mul (%load R 3) 86400) (dur-mul (%load R 4) 3600))
            (dur-add (dur-add (dur-mul (%load R 5) 60) (%load R 6)) (dur-high (dur-nano R)))))
 
-; ---- exact digit lists ----
 (define (dur-lsb n)
   (if (int? n) (dur-from-msd (map (fn (c) (%sub c 48)) (int-codes n)))
       (let ((s (%f2sym n)))
         (dur-from-msd (if (dur-has-e? s 0) (dur-exp-digits s) (dur-plain-digits s 0))))))
-; a float's shortest text: mantissa and exponent, or plain digits (sci-exp needs the exponent to be there)
 (define (dur-exp-digits s)
   (let ((ds (map (fn (c) (%sub c 48)) (sci-digits s 0))))
     (app ds (df-zeros (%sub (%add (sci-exp s 0) 1) (len ds))))))
@@ -204,10 +186,8 @@
   (cond ((%null? x) #t) ((%lt (%car y) (%car x)) #t) ((%lt (%car x) (%car y)) #f) (else (dur-msd-ge (%cdr x) (%cdr y)))))
 (define (dur-one? D) (if (%null? D) #f (if (%null? (%cdr D)) (%eq? (%car D) 1) #f)))
 (define (dur-nz? D) (if (%null? D) #f #t))
-; the nanoseconds of the sub-second units, as one count
 (define (dur-nano R)
   (dur-add (dur-shift (%load R 7) 6) (dur-add (dur-shift (%load R 8) 3) (%load R 9))))
-; the digits as text: most significant first, padded to n digits
 (define (dur-txt D) (dur-txt-n D 1))
 (define (dur-txt-n D n)
   (if (%null? D) (%symbytes (dur-pad-codes (%sub n 1) (quote (48))))
@@ -217,7 +197,6 @@
 (define (dur-trim-codes cs) (rev (dur-drop-zero-codes (rev cs))))
 (define (dur-drop-zero-codes xs) (if (%null? xs) xs (if (%eq? (%car xs) 48) (dur-drop-zero-codes (%cdr xs)) xs)))
 
-; ---- the parts: the unit groups in order, then the separators of ListFormat's unit pattern ----
 (define (df-parts self R)
   (let* ((C (dur-ctx self R)) (parts (rev (dur-body C (quote ())))) (st (%load C 2)))
     (dur-fix parts 0 (%add (dur-count-seps parts 0) 1)
@@ -253,7 +232,6 @@
         (dur-bytes (%cdr ps) (dur-back s (%sub (%byte-len s) 1) acc)))))
 (define (dur-back s i acc) (if (%lt i 0) acc (dur-back s (%sub i 1) (%cons (%symbyte s i) acc))))
 (define (dur-push acc type v u) (%cons (list type v u) acc))
-; each unit's separator is a placeholder until the pattern is known
 (define (dur-fix parts k n pat)
   (if (%null? parts) (quote ())
       (let ((p (%car parts)))
@@ -263,7 +241,6 @@
 (define (dur-sep-of k n pat)
   (cond ((%eq? n 2) (%car pat)) ((%eq? k (%sub n 2)) (%car (%cdr (%cdr pat)))) (else (%car (%cdr pat)))))
 
-; one unit: its separator from the previous unit, the sign of the first, the number and the label
 (define (dur-unit acc i txt one? shown neg ustyle)
   (if shown
       (let* ((u (dur-name i))
@@ -280,20 +257,17 @@
         (else (dur-short i))))
 (define (dur-shown? udisp zero? textual?)
   (if (%eq? udisp "always") #t (if textual? #t (if zero? #f #t))))
-; unit i of the record, its own text and display
 (define (dur-one C acc i)
   (let* ((R (%load C 1)) (D (%load R i)) (U (%load C 0)))
     (dur-unit acc i (dur-group (dur-txt D)) (dur-one? D) (dur-shown? (dur-udp U i) (%null? D) #f) (%load R 10) (dur-ust U i))))
 (define (dur-range C acc i end)
   (if (%le end i) acc (dur-range C (dur-one C acc i) (%add i 1) end)))
-; a unit with a fraction: the text is the integer part, a point, the fraction (shown whatever the display)
 (define (dur-frac-unit C acc i frac)
   (let* ((R (%load C 1)) (D (%load R i)) (U (%load C 0)))
     (if (%null? frac)
         (dur-unit acc i (dur-group (dur-txt D)) (dur-one? D) (dur-shown? (dur-udp U i) (%null? D) #f) (%load R 10) (dur-ust U i))
         (dur-unit acc i (%symcat (dur-txt D) (%symcat "." (%symbytes frac))) #f #t (%load R 10) (dur-ust U i)))))
 
-; the clock layout: hours, minutes and seconds with colons, when one of them is numeric
 (define (dur-clock C acc h-num?)
   (let* ((R (%load C 1)) (U (%load C 0))
          (acc1 (if h-num? acc (dur-range C acc 4 5)))
@@ -316,14 +290,12 @@
          (a6 (dur-colon-if a5 (if show-m show-s #f))))
     (if has-sub (dur-sub-seconds C a6 show-s #t)
         (if show-s (dur-push a6 "integer" (dur-txt-n (%load R 6) 2) "second") a6))))
-; a list separator before a later unit, or the minus sign before the first one
 (define (dur-clock-lead acc neg)
   (if (%null? acc) (if neg (dur-push acc "minusSign" "-" "hour") acc) (dur-push acc "literal" ", " (quote ()))))
 (define (dur-colon-if acc on?) (if on? (dur-push acc "literal" ":" (quote ())) acc))
 (define (dur-minute-part acc R h-num? show-m)
   (let ((m (%load R 5)))
     (if show-m (dur-push acc "integer" (if h-num? (dur-txt-n m 2) (dur-txt m)) "minute") acc)))
-; the seconds with their fraction: the seconds plus the whole part of the sub-second count
 (define (dur-sub-seconds C acc show-s pad?)
   (let* ((R (%load C 1)) (sub (dur-nano R)) (sec (dur-add (%load R 6) (dur-high sub)))
          (codes (dur-frac-codes sub (%load C 3)))
@@ -333,7 +305,6 @@
   (let ((codes (map (fn (d) (%add d 48)) (rev (dur-fit sub 9)))))
     (if (%null? fd) (dur-trim-codes codes) (take codes fd))))
 
-; the plain layout: seconds (numeric or 2-digit) carry the sub-second units, or the units stand alone
 (define (dur-plain C acc)
   (let ((U (%load C 0)))
     (cond ((df-numeric? (dur-ust U 6)) (dur-sub-seconds C (dur-range C acc 4 6) #t #f))
@@ -346,7 +317,6 @@
                    (dur-trim-codes (str-codes (%symcat (dur-txt-n (%load R 8) 3) (dur-txt-n (%load R 9) 3)) 0)))))
 (define (dur-plain-ns C acc)
   (dur-frac-unit C (dur-range C acc 4 8) 8 (dur-trim-codes (str-codes (dur-txt-n (%load (%load C 1) 9) 3) 0))))
-; the thousands of a count of days and larger units, with ","
 (define (dur-group s) (%symbytes (dur-group-go (str-codes s 0) (len (str-codes s 0)) (len (str-codes s 0)))))
 (define (dur-group-go cs left n)
   (if (%null? cs) (quote ())

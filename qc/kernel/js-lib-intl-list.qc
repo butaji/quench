@@ -1,6 +1,3 @@
-; js-lib-intl-list.qc: Intl.ListFormat on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; The patterns are rows of js-lib-intl-list-data.qc, read once at install into LF-CELL: slot 0 the prototype,
-; slot 1 the available-locales table, slot 2 the pattern table keyed "LANG-TYPE-STYLE".
 (define LF-CELL (%alloc 3))
 
 (define (install-intl-list I)
@@ -23,10 +20,8 @@
       (let ((r (%car rows)))
         (begin (tbl-put! t (intl-join (list (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))))) (lf-pattern-of r))
                (lf-pattern-table (%cdr rows) t)))))
-; a row's pattern: (PAIR MIDDLE END)
 (define (lf-pattern-of r) (%cdr (%cdr (%cdr r))))
 
-; ---- the constructor: NewTarget, locales, options (in the spec's order), then the slots ----
 (define (lf-ctor this args nt)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (let* ((proto (proto-from nt (%load LF-CELL 0)))
@@ -42,19 +37,14 @@
                (intl-slot! o (quote style) style)
                (intl-slot! o (quote pattern) (lf-pattern (intl-rec-locale r) type style))
                o))))
-; GetOptionsObject: undefined gives an empty bag with no prototype; an object is itself; else TypeError
 (define (lf-options o)
   (if (if (%null? o) #t (obj? o)) (intl-options o) (throw-type (quote options-not-object))))
-; the pattern of the locale's language, else English
 (define (lf-pattern loc type style)
   (let ((tbl (%load LF-CELL 2)) (lang (%car (intl-split loc))))
     (let ((key (intl-join (list lang type style))))
       (if (tbl-has? tbl key) (tbl-get tbl key (quote ()))
           (tbl-get tbl (intl-join (list "en" type style)) (quote ()))))))
 
-; supportedLocalesOf: the locales with a pattern, as a JS array
-
-; ---- the instance methods ----
 (define (lf-this this) (intl-this-of this (quote intl-listformat)))
 (define (lf-format this v)
   (lf-cat (map lf-value (lf-parts-of (lf-this this) v))))
@@ -67,7 +57,6 @@
            (def-data o (quote style) (intl-slot self (quote style)) 7)
            o)))
 
-; StringListFromIterable: undefined gives no items; a non-string item closes the iterator and throws
 (define (lf-items v)
   (if (%null? v) (quote ()) (lf-collect (get-iterator v) (quote ()))))
 (define (lf-collect rec acc)
@@ -76,7 +65,6 @@
           ((str? v) (lf-collect rec (%cons v acc)))
           (else (begin (iter-close-quiet rec #f) (throw-type (quote iterable-not-string)))))))
 
-; the parts of a list: element, literal, element ...; the separator depends on the count and the position
 (define (lf-parts-of this v)
   (let ((items (lf-items v)) (pat (intl-slot this (quote pattern))))
     (lf-walk items 0 (lf-len items 0) pat (quote ()))))
@@ -97,7 +85,6 @@
            (def-data o (quote value) (lf-value p) 7)
            o)))
 
-; the concatenation of strings, built once: bytes are consed from the back, so no string is copied twice
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
 (define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (lf-bytes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
 (define (lf-bytes-back s i acc) (if (%lt i 0) acc (lf-bytes-back s (%sub i 1) (%cons (%symbyte s i) acc))))

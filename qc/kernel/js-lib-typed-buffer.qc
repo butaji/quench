@@ -1,11 +1,6 @@
-; js-lib-typed-buffer.qc: ArrayBuffer and SharedArrayBuffer (typed family): storage, the record of each buffer, its constructor,
-; resize and grow, slice, transfer, and the rows of both prototypes. A buffer's record is [bytes len max detached] (js-lib-typed.qc).
-
-; zero the bytes [i, n) of block b
 (define (ty-zero b i n) (if (%lt i n) (begin (%store b i 0) (ty-zero b (%add i 1) n)) 0))
 (define (ty-check-alloc n) (if (%lt 16777216 n) (throw-range (quote Array-buffer-allocation-failed)) 0))
 (define (ty-bytes-new n) (let ((b (%alloc n))) (begin (ty-zero b 0 n) b)))
-; the bytes hold max bytes when resizable, so a resize never moves them. Slot 4 is the immutable flag (1 once made immutable)
 (define (ty-buf-rec n max)
   (let ((d (%alloc 5)))
     (begin (%store d 0 (ty-bytes-new (if (%lt max 0) n max))) (%store d 1 n) (%store d 2 max) (%store d 3 0) (%store d 4 0) d)))
@@ -18,25 +13,19 @@
 (define (ty-ab-max ab) (%load (obj-data ab) 2))
 (define (ty-detached? ab) (%eq? (%load (obj-data ab) 3) 1))
 (define (ty-immutable? ab) (%eq? (%load (obj-data ab) 4) 1))
-; a fresh fixed-length immutable buffer of n zero bytes (the caller copies the bytes in)
 (define (ty-imm-new n) (let ((out (ty-buf-new (quote arraybuffer) (%load TY 0) n -1))) (begin (%store (obj-data out) 4 1) out)))
 (define (ty-buffer? v) (if (cls? v (quote arraybuffer)) #t (cls? v (quote sharedarraybuffer))))
 (define (ty-live ab) (if (ty-detached? ab) (throw-type (quote detached-ArrayBuffer)) ab))
 (define (ty-max-of ab) (if (ty-detached? ab) 0 (if (%lt (ty-ab-max ab) 0) (ty-ab-len ab) (ty-ab-max ab))))
-; the maxByteLength option of a constructor: -1 when absent (a fixed length buffer)
 (define (ty-max-opt o) (if (obj? o) (let ((m (js-get o (quote maxByteLength)))) (if (%null? m) -1 (ty-index m))) -1))
-; new ArrayBuffer(length, options) and SharedArrayBuffer(...): ToIndex of the length, then the option, then the prototype
-; from new.target (after the length check, as AllocateArrayBuffer does)
 (define (ty-buf-ctor c nt len opts)
   (if (%null? nt) (throw-type (quote Constructor-requires-new))
       (let* ((n (ty-index len)) (m (ty-max-opt opts)))
         (begin (if (if (%lt -1 m) (%lt m n) 0) (throw-range (quote length-above-maxByteLength)) 0)
                (ty-buf-new c (proto-from nt (ty-proto-of c)) n m)))))
-; set the length of a buffer; bytes past the new length are zero, so growing reads zeros
 (define (ty-set-len ab nl)
   (let* ((d (obj-data ab)) (old (%load d 1)) (b (%load d 0)))
     (begin (if (%lt nl old) (ty-zero b nl old) (ty-zero b old nl)) (%store d 1 nl))))
-; resize(newLength) of a resizable buffer; grow (grow-only) of a growable SharedArrayBuffer
 (define (ty-resize ab0 v grow-only)
   (begin (if (%lt (ty-ab-max ab0) 0) (throw-type (quote not-resizable)) 0)
          (let* ((nl (ty-index v)) (ab (ty-live ab0)))
@@ -44,7 +33,6 @@
                   (if grow-only (if (%lt nl (ty-ab-len ab)) (throw-range (quote grow-to-smaller-length)) 0) 0)
                   (ty-set-len ab nl)
                   (quote ())))))
-; SpeciesConstructor(o, default): o.constructor[Symbol.species], or the default when either is undefined
 (define (ty-species-ctor o dflt)
   (let ((c (js-get o (quote constructor))))
     (cond ((%null? c) dflt)
@@ -66,7 +54,6 @@
            (let ((n2 (ty-ab-len ab)))
              (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab) (%car sp) (if (%lt (%sub n2 (%car sp)) cnt) (%sub n2 (%car sp)) cnt)))
            out)))
-; transfer / transferToFixedLength: a new buffer takes the bytes; the old one is detached
 (define (ty-transfer ab0 ol c fixed imm)
   (let* ((nl0 (if (%null? ol) -1 (ty-index ol))) (ab (ty-live ab0)) (old (ty-ab-len ab))
          (nl (if (%lt nl0 0) old nl0)) (keep (if fixed -1 (ty-ab-max ab))))
@@ -77,7 +64,6 @@
                     (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab) 0 (if (%lt nl old) nl old))
                     (%store (obj-data ab) 3 1) (%store (obj-data ab) 1 0)
                     out)))))
-; sliceToImmutable(start, end): the bytes [start, end) in a new immutable buffer; detached after the conversions throws
 (define (ty-slice-immutable ab0 s e)
   (let* ((ab (ty-live ab0)) (n (ty-ab-len ab)) (sp (ty-span s e n)))
     (let* ((ab2 (ty-live ab)) (cnt (%sub (%cdr sp) (%car sp))) (out (ty-imm-new cnt)))
@@ -85,7 +71,6 @@
              (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab2) (%car sp) (if (%lt (%sub (ty-ab-len ab2) (%car sp)) cnt) (%sub (ty-ab-len ab2) (%car sp)) cnt))
              out))))
 
-; ---- the prototypes' accessors, and the install of both constructors ----
 (define (ty-buf-accessors P c)
   (begin
     (def-accessor P (quote byteLength) (native "get byteLength" 0 (bi-run c (quote ()) (fn (ab) (if (ty-detached? ab) 0 (ty-ab-len ab))))) (quote ()) 4)

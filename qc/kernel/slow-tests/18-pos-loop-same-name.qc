@@ -1,4 +1,3 @@
-; expect: () (two functions each with a named let called loop: the name is no walk, so no rule reads it)
 (define (sum-list xs)
   (let loop ((ys xs) (acc 0))
     (if (%null? ys) acc (loop (%cdr ys) (%add acc (%car ys))))))

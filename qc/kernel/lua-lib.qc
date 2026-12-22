@@ -1,6 +1,3 @@
-; lua-lib.qc: Lua 5.4's base, table, math, io and os libraries on the shared core, as data: a library is a table
-; of rows (name . function), a function taking this (unused) and its argument list, returning its result list.
-; Argument errors name the function as a Lua call site does ("insert"). LIB lists the globals.
 (define (argd xs i d) (nth-or xs i d))
 (define (argc xs) (dlen xs))
 (define (sym-codes s) (codes-range s 0 (%byte-len s)))
@@ -14,13 +11,9 @@
         (else (quote thread))))
 (define (emit! s) (set! OUT (%cons s OUT)))
 
-; ---- tables made at run time: entries (name . value) pairs
 (define (fill-kv t ps) (if (%null? ps) t (begin (set-own t (%car (%car ps)) (%cdr (%car ps))) (fill-kv t (%cdr ps)))))
 (define (mk-table ps) (fill-kv (table0) ps))
 
-
-
-; ---- arguments: Lua's checks and messages. n counts from 0; a message numbers the argument from 1.
 (define (got-name xs n) (if (%lt n (argc xs)) (type-name (nth xs n)) "no value"))
 (define (want-error xs n fname want)
   (bad-arg (%add n 1) fname (%symcat (%symcat want " expected, got ") (got-name xs n))))
@@ -33,7 +26,6 @@
 (define (want-num xs n fname)
   (let* ((v (nth xs n)) (x (if (str? v) (str->number v) v))) (if (num? x) x (want-error xs n fname "number"))))
 (define (want-float xs n fname) (tofloat (want-num xs n fname)))
-; the integer of x (an int, or a float with an exact integer value in range), else ()
 (define (int-value x)
   (cond ((int? x) x)
         ((if (flt? x) (in-int-range? x) #f) (if (%feq x (%i2f (%f2i x))) (%f2i x) (quote ())))
@@ -45,8 +37,6 @@
 (define (int-arg-or xs n d fname) (if (absent-arg? xs n) d (want-int xs n fname)))
 (define (text-arg-or xs n d fname) (if (absent-arg? xs n) d (want-text xs n fname)))
 
-; ---- base
-; print's text: each value as tostring gives it (__tostring applies), joined by tabs
 (define (join-text-meta sep xs)
   (if (%null? xs) EMPTY
       (if (%null? (%cdr xs)) (tostring-of (%car xs))
@@ -56,23 +46,21 @@
 (define (lib-tostring xs)
   (let* ((v (want-any xs 0 "tostring")) (h (meta-of v (quote __tostring))))
     (list1 (if (%null? h) (tostr-addr v) (tostring-result (first-call h (list1 v)))))))
-(define (tostring-result r)                     ; a __tostring result: a string, or a number as its text
+(define (tostring-result r)
   (cond ((str? r) r) ((num? r) (tostr r)) (else (lua-error "'__tostring' must return a string"))))
-(define (addr-text v)                           ; the address of a reference value as 0x and 14 hex digits
+(define (addr-text v)
   (tcat "0x" (tpad-start (tint->text (if (%ptr? v) (%addr v) (%hash v)) 16) 14 "0")))
-(define (tostr-addr v)                          ; a table or function as Lua prints it: its type and an address
+(define (tostr-addr v)
   (if (if (table? v) #t (%eq? (%kind v) (quote fn)))
       (let ((nm (if (table? v) (meta-of v (quote __name)) (quote ()))))
         (tcat (if (str? nm) nm (lib-type-name v)) (tcat ": " (addr-text v))))
       (tostr v)))
-; the integer in base b of s, with spaces around and an optional sign (the shared text parser)
 (define (base-number s b) (let ((t (ttrim s tascii-space?))) (ttext->int t 0 (tlen t) b)))
 (define (based-number xs)
   (let* ((s (want-str xs 0 "tonumber")) (b (want-int xs 1 "tonumber")))
     (if (if (%lt b 2) #t (%lt 36 b)) (bad-arg 2 "tonumber" "base out of range") (base-number s b))))
 (define (lib-tonumber xs)
   (list1 (if (absent-arg? xs 1) (arith-num (want-any xs 0 "tonumber")) (based-number xs))))
-; the Lua index of select's argument n, given m values after it: negative counts from the end
 (define (select-index n m) (cond ((%lt n 0) (%add (%add m 1) n)) ((%lt (%add m 1) n) (%add m 1)) (else n)))
 (define (lib-select xs)
   (let ((args (rest-of xs)))
@@ -99,7 +87,6 @@
            (if (%null? (meta-of t (quote __metatable))) 0 (raise (quote "cannot change a protected metatable")))
            (%store t T-META (nth xs 1))
            (list1 t))))
-; error(msg, level): a string gets the position of the call at that level (1: the caller of error), if any
 (define (lib-error xs this)
   (let ((m (first xs)) (lv (nth-or xs 1 1)))
     (raise (if (if (str? m) (%lt 0 lv) #f) (%symcat (nth-or this (%sub lv 1) EMPTY) m) m))))
@@ -115,7 +102,6 @@
 (define (lib-type xs) (list1 (lib-type-name (want-any xs 0 "type"))))
 (define (lib-collect xs) (list1 0))
 
-; ---- table: the sequence 1..#t, read and written through the metamethods (lua_geti and lua_seti)
 (define (shift-up t pos i)
   (if (%lt i (%add pos 1)) 0 (begin (set-index t i (index t (%sub i 1)) EMPTY) (shift-up t pos (%sub i 1)))))
 (define (lib-insert xs)
@@ -142,7 +128,7 @@
   (cond ((str? v) v)
         ((num? v) (tostr v))
         (else (raise (tjoin (list "invalid value (at index " (tostr i) ") in table for 'concat'") "")))))
-(define (concat-items t i j)                     ; i..j; stops at j, so that j = maxinteger does not wrap
+(define (concat-items t i j)
   (if (%lt j i) (quote ())
       (let ((p (concat-piece i (index t i))))
         (if (%eq? i j) (list1 p) (%cons p (concat-items t (%add i 1) j))))))
@@ -158,8 +144,6 @@
 (define (not-indexable? v) (if (table? v) #f (if (str? v) #f #t)))
 (define (lib-pack xs)
   (let ((t (mktable))) (begin (fill-items t xs 1) (set-own t (quote n) (argc xs)) (list1 t))))
-; table.sort: the quicksort of ltablib.c (auxsort, partition), its reads and writes in the same order, as
-; metamethods see them; the pivot is the middle element
 (define (sort-less? cmp a b)
   (if (%null? cmp) (cmp-apply (quote __lt) lua-lt a b NOSITE) (truthy? (first (call cmp (quote ()) (list2 a b))))))
 (define (sget t i) (index t i))
@@ -168,7 +152,6 @@
   (let* ((t (want-table xs 0 "sort")) (cmp (nth xs 1)) (n (lua-len t)))
     (begin (if (if (%null? cmp) #t (fn? cmp)) 0 (want-error xs 1 "sort" "function"))
            (sort-range t cmp 1 n) (quote ()))))
-; a[up] < a[lo] swaps them; with three or more, the middle's median, then the partition around it
 (define (sort-range t cmp lo up)
   (if (%lt lo up)
       (let ((a (sget t lo)) (b (sget t up)))
@@ -188,8 +171,6 @@
   (if (%lt (%sub q lo) (%sub up q))
       (begin (sort-range t cmp lo (%sub q 1)) (sort-range t cmp (%add q 1) up))
       (begin (sort-range t cmp (%add q 1) up) (sort-range t cmp lo (%sub q 1)))))
-;  i moves up past a[i] < pv, j down past pv < a[j] (each scan gives (index . value), read once); crossed,
-; the pivot goes to i
 (define (sort-partition t cmp up pv i j)
   (let* ((si (sort-scan-up t cmp pv (%add i 1) up)) (i2 (%car si))
          (sj (sort-scan-down t cmp pv (%sub j 1) i2)) (j2 (%car sj)))
@@ -206,8 +187,6 @@
     (if (sort-less? cmp pv v)
         (if (%lt j i) (raise (quote "invalid order function for sorting")) (sort-scan-down t cmp pv (%sub j 1) i))
         (%cons j v))))
-; ---- math: floats by the machine ops (%fsqrt, ffloor) and the m- functions of lib/math.qc
-; a float that fits an integer is that integer, else the float (lmathlib's pushnumint)
 (define (int-or-float f) (if (in-int-range? f) (%f2i f) f))
 (define (lua-floor-int x) (if (int? x) x (int-or-float (ffloor x))))
 (define (lua-ceil-int x) (if (int? x) x (int-or-float (fceil x))))
@@ -215,17 +194,14 @@
 (define (lib-ceil xs) (list1 (lua-ceil-int (want-num xs 0 "ceil"))))
 (define (lib-abs xs)
   (let ((x (want-num xs 0 "abs"))) (list1 (if (int? x) (if (%lt x 0) (%neg x) x) (fabs x)))))
-; the first argument, replaced by each later one that the better test (a, b) prefers
 (define (fold-best xs better)
   (let loop ((best (first xs)) (rest (rest-of xs)))
     (if (%null? rest) best
         (loop (if (truthy? (better best (%car rest))) (%car rest) best) (%cdr rest)))))
 (define (check-nums xs n fname) (if (%lt n (argc xs)) (begin (want-num xs n fname) (check-nums xs (%add n 1) fname)) 0))
-; the arguments of max and min, each checked as a number, the values as they are
 (define (checked-nums xs fname) (begin (want-any xs 0 fname) (check-nums xs 0 fname) xs))
 (define (lib-max xs) (list1 (fold-best (checked-nums xs "max") (fn (a b) (lua-lt a b)))))
 (define (lib-min xs) (list1 (fold-best (checked-nums xs "min") (fn (a b) (lua-lt b a)))))
-; lua.qc's ^ calls these for a fractional exponent
 (define (fexp x) (m-exp x))
 (define (flog x) (m-log x))
 (define (lib-sqrt xs) (list1 (%fsqrt (want-float xs 0 "sqrt"))))
@@ -242,7 +218,6 @@
 (define (lib-log xs)
   (let ((x (want-float xs 0 "log")))
     (list1 (if (absent-arg? xs 1) (m-log x) (log-base x (want-float xs 1 "log"))))))
-; fmod: integers truncate (a zero divisor is an error, -1 gives 0); floats as C's fmod
 (define (int-fmod a b)
   (cond ((%eq? b 0) (bad-arg 2 "fmod" "zero")) ((%eq? b -1) 0) (else (%rem a b))))
 (define (lib-fmod xs)
@@ -261,9 +236,8 @@
 (define MIN64 (%sub -9223372036854775807 1))
 (define MAX64 9223372036854775807)
 
-; xoshiro256** as lmathlib.c: the state is a block of four words
-(define RNG-FILL-WORD 255) (define RNG-DISCARDS 16) ; a seed's second word (Lua's 0xff), discards
-(define FLOAT-UNIT 1.1102230246251565e-16) ; 2^-53: a float in [0, 1) from 53 bits
+(define RNG-FILL-WORD 255) (define RNG-DISCARDS 16)
+(define FLOAT-UNIT 1.1102230246251565e-16)
 (define (rng-words b n) (rng-fill b n RNG-FILL-WORD))
 (define (rng-fill b n w) (begin (%store b 0 n) (%store b 1 w) (%store b 2 0) (%store b 3 0) b))
 (define RNG (rng-fill (%alloc 4) 0 RNG-FILL-WORD))
@@ -278,11 +252,9 @@
     res))
 (define (discard16 k) (if (%lt k 1) 0 (begin (rng-next) (discard16 (%sub k 1)))))
 (define (rng-seed n) (begin (rng-words RNG n) (discard16 RNG-DISCARDS)))
-; the smallest 2^b-1 not below n
 (define (smear n)
   (let* ((a (%or n (%shr n 1))) (b (%or a (%shr a 2))) (c (%or b (%shr b 4))) (d (%or c (%shr c 8))) (e (%or d (%shr d 16))))
     (%or e (%shr e 32))))
-; project ran into [0, n] as lmathlib does: the masked bits, redrawn while above n
 (define (project ran n)
   (if (%eq? (%and n (%add n 1)) 0) (%and ran n)
       (let ((lim (smear n)))
@@ -299,7 +271,6 @@
           (else (random-range rv (want-int xs 0 "random") (want-int xs 1 "random"))))))
 (define (lib-randomseed xs) (begin (rng-seed (if (absent-arg? xs 0) (%now) (want-int xs 0 "randomseed"))) (quote ())))
 
-; ---- io: io.write's text is a string as it is, an int in decimal, a float as %.14g; the file io.stdout
 (define (write-text v fname d)
   (cond ((str? v) v)
         ((int? v) (int-text v))
@@ -310,12 +281,10 @@
 (define (lib-io-write xs) (begin (write-values xs "write" 1) (list1 STDOUT)))
 (define (lib-file-write xs) (begin (write-values (rest-of xs) "write" 1) (list1 (first xs))))
 
-; ---- os: the clock, the time in seconds (UTC: the chunk has no time zone), and os.date's fields and text
 (define SECS-PER-DAY 86400) (define SECS-PER-HOUR 3600) (define SECS-PER-MIN 60)
 (define (lib-os-clock xs) (list1 (%clock)))
 (define (lib-os-exit xs) (%exit (argd xs 0 0)))
 (define (lib-os-time xs) (list1 (if (absent-arg? xs 0) (%now) (date-seconds (want-table xs 0 "time")))))
-; the field k of date table t, an integer (default d when absent)
 (define (date-field t k d)
   (let ((v (index t k)))
     (if (%null? v) (if (%null? d) (raise (%symcat (%symcat "field '" k) "' missing in date table")) d)
@@ -323,7 +292,6 @@
 (define (date-seconds t)
   (%add (%mul SECS-PER-DAY (cal-days-from-civil (date-field t "year" (quote ())) (date-field t "month" (quote ())) (date-field t "day" (quote ()))))
         (%add (%mul SECS-PER-HOUR (date-field t "hour" 12)) (%add (%mul SECS-PER-MIN (date-field t "min" 0)) (date-field t "sec" 0)))))
-; the civil date of a time in seconds: (year month day hour min sec)
 (define (civil-of secs)
   (let* ((z (%add (%div (%sub secs (%rem secs SECS-PER-DAY)) SECS-PER-DAY) CAL-EPOCH-SHIFT)) (era (%div z CAL-DAYS-PER-ERA)) (doe (%sub z (%mul era CAL-DAYS-PER-ERA)))
          (yoe (%div (%sub (%add (%sub doe (%div doe 1460)) (%div doe 36524)) (%div doe 146096)) 365))
@@ -334,7 +302,6 @@
 (define DATE-KEYS (quote (year month day hour min sec)))
 (define DATE-CONV (list (%cons 89 0) (%cons 109 1) (%cons 100 2) (%cons 72 3) (%cons 77 4) (%cons 83 5)))
 (define (date-table c) (mk-table (zip DATE-KEYS c)))
-; a format's %X (X a conversion letter of DATE-CONV) as two digits; other characters as they are
 (define (date-text fmt c)
   (let loop ((cs (sym-codes fmt)) (acc (quote ())))
     (cond ((%null? cs) (tjoin (rev-into acc (quote ())) ""))
@@ -348,7 +315,6 @@
   (let* ((fmt (text-arg-or xs 0 "%Y-%m-%d %H:%M:%S" "date")) (c (civil-of (if (absent-arg? xs 1) (%now) (want-int xs 1 "date")))))
     (list1 (if (%eq? (%symbyte fmt 0) 42) (date-table c) (date-text fmt c)))))
 
-; ---- table.move: src[f..e] to dst[t..], backwards when the ranges overlap upward
 (define (move-one src f t dst i) (set-index dst (%add t i) (index src (%add f i)) EMPTY))
 (define (move-fwd src f t dst i n) (if (%lt i n) (begin (move-one src f t dst i) (move-fwd src f t dst (%add i 1) n)) 0))
 (define (move-back src f t dst i) (if (%lt i 0) 0 (begin (move-one src f t dst i) (move-back src f t dst (%sub i 1)))))
@@ -365,7 +331,6 @@
                 (move-back src f t dst (%sub n 1)))))
       (list1 dst))))
 
-; ---- the libraries, by global name: rows (name . function); a row's function is looked up when called
 (define (fn-of f) (fn (this xs) (f xs)))
 (define (row k f) (%cons k (fn-of f)))
 (define BIT
@@ -391,7 +356,6 @@
                   (%cons (quote pack) (fn (this xs) (lib-pk-pack xs)))
                   (%cons (quote unpack) (fn (this xs) (lib-pk-unpack xs)))
                   (%cons (quote packsize) (fn (this xs) (lib-pk-packsize xs))))))
-; the metatable of strings: their __index is the string library
 (define STRMT (mk-table (list (%cons (quote __index) STRLIB))))
 (define TABLIB
   (mk-table (list (row 'insert lib-insert) (row 'remove lib-remove) (row 'concat lib-concat)
@@ -409,7 +373,6 @@
 (define OSLIB
   (mk-table (list (row 'time lib-os-time) (row 'clock lib-os-clock) (row 'date lib-os-date)
                   (row 'getenv lib-io-read) (row 'exit lib-os-exit))))
-; ---- utf8 (lutf8lib.c): code points in UTF-8; lax (the 4th argument) takes values to 2^31 - 1 and no surrogate check
 (define UTF8-MAXUNI 1114111) (define UTF8-MAXUTF 2147483647)
 (define UTF8-ERR "invalid UTF-8 code")
 (define (u-posrelat p len) (cond ((%le 0 p) p) ((%lt len (%neg p)) 0) (else (%add (%add len p) 1))))
@@ -417,13 +380,13 @@
 (define (u-strict? xs) (not (truthy? (nth-arg xs 3))))
 (define (u-surrogate? v) (if (%le 55296 v) (%le v 57343) #f))
 (define (u-limit n) (nth (quote (1099511627776 128 2048 65536 2097152 67108864)) n))
-(define (u-strict r strict)                     ; the pair (VALUE . NEXT) as it is, or () when strict refuses its value
+(define (u-strict r strict)
   (let ((v (%car r)))
     (if (if strict (if (%lt UTF8-MAXUNI v) #t (u-surrogate? v)) #f) (quote ()) r)))
-(define (u-decode s k strict)                   ; (VALUE . NEXT) of the sequence at k, () when it is invalid
+(define (u-decode s k strict)
   (let ((c (tcode s k)))
     (if (%lt c 128) (u-strict (%cons c (%add k 1)) strict) (u-seq s k c 0 0 strict))))
-(define (u-seq s k c count res strict)          ; reads the continuation bytes while the lead byte's bit 6 (shifted) is set
+(define (u-seq s k c count res strict)
   (if (= (%and (%shl c count) 64) 0) (u-check s k c count res strict)
       (let ((cc (tcode s (%add (%add k count) 1))))
         (if (u-cont? s (%add (%add k count) 1)) (u-seq s k c (%add count 1) (%or (%shl res 6) (%and cc 63)) strict) (quote ())))))
@@ -452,23 +415,23 @@
     (begin (if (%lt pi 1) (bad-arg 2 'codepoint "out of bounds") 0)
            (if (%lt len pe) (bad-arg 3 'codepoint "out of bounds") 0)
            (if (%lt pe pi) (quote ()) (u-cp-go s (%sub pi 1) pe (u-strict? xs) (quote ()))))))
-(define (u-enc-go x mfb acc)                    ; the bytes of x above 127: continuation bytes, then the lead byte
+(define (u-enc-go x mfb acc)
   (let* ((acc2 (%cons (%or 128 (%and x 63)) acc)) (x2 (%shr x 6)) (mfb2 (%shr mfb 1)))
     (if (%lt mfb2 x2) (u-enc-go x2 mfb2 acc2)
         (%cons (%and (%or (%shl (%xor mfb2 -1) 1) x2) 255) acc2))))
 (define (u-enc x) (if (%lt x 128) (list1 x) (u-enc-go x 63 (quote ()))))
-(define (u-chars xs i acc)                      ; the bytes of the code points in xs from i, reversed onto acc
+(define (u-chars xs i acc)
   (if (%le (argc xs) i) acc
       (let ((c (want-int xs i 'char)))
         (begin (if (if (%lt c 0) #t (%lt UTF8-MAXUTF c)) (bad-arg (%add i 1) 'char "value out of range") 0)
                (u-chars xs (%add i 1) (rev-onto (u-enc c) acc))))))
 (define (lib-utf8-char xs) (list1 (tbuild (u-chars xs 0 (quote ())))))
-(define (u-prev-back s q) (if (if (%lt 0 q) (u-cont? s q) #f) (u-prev-back s (%sub q 1)) q))   ; q, moved back past continuation bytes
+(define (u-prev-back s q) (if (if (%lt 0 q) (u-cont? s q) #f) (u-prev-back s (%sub q 1)) q))
 (define (u-prev s p) (u-prev-back s (%sub p 1)))
 (define (u-skip-fwd s q) (if (u-cont? s q) (u-skip-fwd s (%add q 1)) q))
 (define (u-back-n s p n) (if (if (%lt n 0) (%lt 0 p) #f) (u-back-n s (u-prev s p) (%add n 1)) (%cons p n)))
 (define (u-fwd s p n len) (if (if (%lt 0 n) (%lt p len) #f) (u-fwd s (u-skip-fwd s (%add p 1)) (%sub n 1) len) (%cons p n)))
-(define (u-offset s p n len)                    ; (POSITION . LEFT): the start of the n-th character counted from p
+(define (u-offset s p n len)
   (cond ((%eq? n 0) (%cons (u-prev-back s p) 0))
         ((u-cont? s p) (lua-error "initial position is a continuation byte"))
         ((%lt n 0) (u-back-n s p n))
@@ -479,7 +442,7 @@
     (begin (if (if (%lt p 0) #t (%lt len p)) (bad-arg 3 'offset "position out of bounds") 0)
            (let ((r (u-offset s p n len)))
              (list1 (if (%eq? (%cdr r) 0) (%add (%car r) 1) (quote ())))))))
-(define (u-iter ys strict)                      ; the iterator of codes: (POSITION CODE) of the next character, or ()
+(define (u-iter ys strict)
   (let* ((s (first ys)) (len (tlen s)) (n0 (nth-or ys 1 0)) (n (if (int? n0) n0 0)))
     (if (%lt n 0) (quote ())
         (let ((k (if (%lt n len) (u-skip-fwd s n) n)))
@@ -494,7 +457,6 @@
   (mk-table (list (row 'char lib-utf8-char) (row 'codepoint lib-utf8-codepoint) (row 'len lib-utf8-len)
                   (row 'offset lib-utf8-offset) (row 'codes lib-utf8-codes)
                   (%cons (quote charpattern) (%symbytes (quote (91 0 45 127 194 45 253 93 91 128 45 191 93 42)))))))
-; "lib.name" for the library function f whose field is fname, else ()
 (define (qualified-name f fname libs)
   (if (%null? libs) (quote ())
       (let ((e (%car libs)))
@@ -516,8 +478,6 @@
         (%cons (quote pcall) (fn (this xs) (lua-pcall xs this))) (row 'xpcall lib-xpcall) (row 'collectgarbage lib-collect)))
 (define (lib-gsub xs) (gsub-run xs))
 
-; ---- load: a chunk's text is parsed by the Lua front end the run was given (PARSE), then compiled as a
-; vararg function of no scope; a syntax error is (nil message)
 (define PARSE ())
 (define (lua-run-p parse tree args) (begin (set! PARSE parse) (lua-run tree args)))
 (define (lib-load xs)
@@ -529,7 +489,6 @@
                  (list2 (quote ()) (%cdr t))
                  (list1 (chunk-fn t)))))
           (else (list2 (quote ()) (quote "load: a function source is not supported"))))))
-; the chunk name's bytes: "=x" and "@x" are x, else [string "first line..."]
 (define (load-name s nm)
   (if (%null? nm)
       (app (sym-codes (quote "[string \"")) (app (first-line (sym-codes s)) (sym-codes (quote "\"]"))))

@@ -1,4 +1,3 @@
-; expect: append-in-loop (a named let loop appends to acc with snoc)
 (define (snoc xs x) (if (%null? xs) (list x) (%cons (%car xs) (snoc (%cdr xs) x))))
 (define (squares-of xs)
   (let loop ((ys xs) (acc (quote ())))

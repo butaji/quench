@@ -1,6 +1,3 @@
-; ---- functions ----
-; kinds: normal (callable, constructs), arrow, method (callable only), base and derived (class
-; constructors: construct only), gen, async, agen, native (callable), ctor (native, constructs)
 (define (mkfn kind run name nparams)
   (let ((f (mkobj FUNCP (quote function) run)))
     (begin (%store f 5 kind)
@@ -36,22 +33,16 @@
       (if (not (obj? v)) #f
           (let ((p (js-get f (quote prototype))))
             (if (obj? p) (proto-chain-has? (get-proto v) p) (throw-type (quote prototype-not-object)))))))
-; a bound function's run answers BOUND-TARGET (an unforgeable new.target) with its target
 (define BOUND-TARGET (%alloc 1))
 (define (bound-fn? f) (let ((k (%load f 5))) (if (%eq? k (quote bound)) #t (%eq? k (quote bctor)))))
 (define (bound-target f) ((%load f 3) (quote ()) (quote ()) BOUND-TARGET))
 (define (proto-chain-has? o p) (if (obj? o) (if (%eq? o p) #t (proto-chain-has? (get-proto o) p)) #f))
 
-
-; ---- functions: a literal's code ----
-; a parameter list is simple when every item is a bare name
 (define (simple-params? ps) (if (%null? ps) #t (if (str-node? (%car ps)) (simple-params? (%cdr ps)) #f)))
 (define (param-count ps) (if (%null? ps) 0 (let ((t (if (str-node? (%car ps)) (quote name) (tag (%car ps))))) (if (if (%eq? t (quote DefaultPat)) #t (%eq? t (quote Rest))) 0 (%add 1 (param-count (%cdr ps)))))))
 (define (params-names ps) (if (%null? ps) (quote ()) (app (pat-names (%car ps)) (params-names (%cdr ps)))))
 (define (uses-arguments? body) (tree-any? (fn (n) (if (str-node? (%car n)) (ident? n (quote arguments)) #f)) body))
 (define (uses-this? body) (tree-any? (fn (n) (if (str-node? (%car n)) (%eq? (tag n) (quote This)) #f)) body))
-; compiles a function: kind (normal arrow method gen async agen base derived), its params and body, and
-; whether the body is an expression; gives (fn (env home) closure-run), the closure (fn (this args nt))
 (define (cfn kind params body expr? name sc)
   (let* ((arrow (if (%eq? kind (quote arrow)) #t (%eq? kind (quote async-arrow))))
          (evalv (if (has-direct-eval? body) #t (has-direct-eval? params)))
@@ -61,7 +52,6 @@
          (own (if arrow (quote ()) (if (if expr? #f (if evalv #t (uses-arguments? (app params (list1 body))))) (if (mem? (quote arguments) (params-names params)) (quote (this %nt %home)) (quote (this %nt %home arguments))) (quote (this %nt %home)))))
          (pnames (uniq (params-names params)))
          (locals (if expr? (quote ()) (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (app (lexical-decls body) annex))))))
-         ; non-simple parameters are in their TDZ until bound, left to right (so let-kind names)
          (sc0v (if evalv (%cons (evalvars-mark) sc0) sc0))
          (sc1 (bind-names (map (fn (n) (%cons n (if (simple-params? params) (quote param) (quote let)))) pnames) (bind-names own sc0v)))
          (sc2 (%cons (var-mark) (bind-names locals (fn-mark kind sc1))))
@@ -77,13 +67,11 @@
                (e2 (if simple (push-args np args e1) (new-boxes np TDZ e1)))
                (e3 (push-locals lexs e2)))
           (begin (if init (init e2 args) 0)
-                 ; a generator binds its parameters at the call; its body runs from the first next()
                  (if gen (gen-start (fn () (let ((r (run e3))) (if (ret? r) (%cdr r) (quote ())))) kind)
                      (let ((r (run e3))) (if (ret? r) (%cdr r) (quote ()))))))))))
 (define (sloppy-this v) (if (nullish? v) G (if (obj? v) v (to-object v))))
 (define (push-args n args env) (if (%eq? n 0) env (push-args (%sub n 1) (rest-of args) (%cons (box (first args)) env))))
 (define (push-locals kinds env) (if (%null? kinds) env (push-locals (%cdr kinds) (%cons (box (if (tdz-kind? (%car kinds)) TDZ (quote ()))) env))))
-; a strict arguments object's callee is the %ThrowTypeError% accessor (the one Function.prototype.caller holds)
 (define (make-arguments args strict)
   (let ((o (mkobj OBJP (quote arguments) (quote ()))))
     (begin (fill-args o args 0) (def-data o (quote length) (len args) 5) (def-data o SYM-ITER (js-get ARRP (quote values)) 5)
@@ -91,14 +79,12 @@
            o)))
 (define (throw-type-error-fn) (%load (%load (own-entry FUNCP (quote caller)) 1) 0))
 (define (fill-args o xs i) (if (%null? xs) 0 (begin (def-data o i (%car xs) 7) (fill-args o (%cdr xs) (%add i 1)))))
-; non-simple parameters: (fn (env args)) binding each item: names, defaults, patterns, rest
 (define (cx-params ps sc)
   (if (%null? ps) (fn (env args) 0)
       (let* ((p (%car ps)) (rest (cx-params (%cdr ps) sc)))
         (cond ((str-node? p) (let ((s (cx-init (name-of p) sc))) (fn (env args) (begin (s env (first args)) (rest env (rest-of args))))))
               ((%eq? (tag p) (quote Rest)) (let ((b (cx-bind (kid p 1) sc))) (fn (env args) (b env (mkarray args)))))
               (else (let ((b (cx-bind p sc))) (fn (env args) (begin (b env (first args)) (rest env (rest-of args))))))))))
-; a binding target given a value: a name, a DefaultPat, or a pattern (cx-pattern, mode init)
 (define (cx-bind p sc)
   (cond ((str-node? p) (cx-init (name-of p) sc))
         ((%eq? (tag p) (quote DefaultPat))
@@ -110,7 +96,6 @@
   (cond (arrow (if async (quote async-arrow) (quote arrow)))
         ((if gen async #f) (quote agen)) (gen (quote gen)) (async (quote async))
         (method (quote method)) (else (quote normal))))
-; the function object of compiled code: its kind, prototype property, name, length
 (define (make-function kind run name nparams)
   (let ((f (mkfn (if (%eq? kind (quote async-arrow)) (quote arrow) (case kind ((async agen gen) (quote method)) (else kind))) run name nparams)))
     (begin
@@ -120,7 +105,6 @@
             ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow))) (%store f 1 ASYNCFUNCP))
             (else 0))
       f)))
-; the body runner for a kind: async functions wrap the plain closure's run (a generator's closure starts it, cfn)
 (define (wrap-kind kind run)
   (cond ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow))) (fn (this args nt) (async-start (fn () (run this args nt)))))
         (else run)))
@@ -136,7 +120,6 @@
   (let* ((kind (if (flag? (kid e 4)) (quote async-arrow) (quote arrow)))
          (mk (cfn kind (kid e 1) (kid e 2) (flag? (kid e 3)) name sc)) (np (param-count (kid e 1))) (n (if (%null? name) EMPTY name)))
     (fn (env) (make-function kind (wrap-kind kind (mk env (quote ()))) n np))))
-; a method of an object literal or class: (fn (env home key) function); kind get, set or method
 (define (cx-method e sc kind)
   (let* ((fk (fn-kind-of (flag? (kid e 4)) (flag? (kid e 5)) #f #t))
          (mk (cfn fk (kid e 2) (kid e 3) #f (quote ()) sc)) (np (param-count (kid e 2)))

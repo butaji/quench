@@ -1,6 +1,3 @@
-; => ()
-; laws.qc: the laws of QC and its library. A law is one property that must hold for many inputs, written
-; (law NAME OK): it gives () when OK holds, else (NAME). The file's value lists the laws that fail, so it is ().
 (define (law name ok) (if ok (quote ()) (list name)))
 (define (for-all xs p) (if (%null? xs) #t (if (p (%car xs)) (for-all (%cdr xs) p) #f)))
 (define (upto n) (let walk ((i (%sub n 1)) (acc (quote ()))) (if (%lt i 0) acc (walk (%sub i 1) (%cons i acc)))))
@@ -32,7 +29,7 @@
         (law (quote big-cmp-antisym) (for-all (upto 100) (fn (i) (let ((a (big-of-int i)) (b (big-of-int (%rem (* i 7) 13)))) (= (big-cmp a b) (- 0 (big-cmp b a)))))))
         (law (quote shortest-round-trip) (let ((rt (fn (x) (let* ((s (num-text-js x)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x)))))) (and (for-all xs rt) (for-all (map fneg xs) rt))))
         (law (quote shortest-edges) (and (= 0 (%cdr (float-shortest 0.1))) (= 1 (%car (%car (float-shortest 1e23)))) (= 24 (%cdr (float-shortest 1e23))) (= 5 (%car (%car (float-shortest 5e-324)))) (= -323 (%cdr (float-shortest 5e-324)))))
-        (law (quote float-digits-count) (for-all (upto 20) (fn (i) (let ((p (+ i 1))) (for-all (upto 40) (fn (j) (= p (len (%car (float-digits (%fdiv (%i2f j) 8.0) p)))))))))) 
+        (law (quote float-digits-count) (for-all (upto 20) (fn (i) (let ((p (+ i 1))) (for-all (upto 40) (fn (j) (= p (len (%car (float-digits (%fdiv (%i2f j) 8.0) p))))))))))
         (law (quote fixed-half-even) (for-all (upto 40) (fn (k) (let ((x (%fadd (%i2f k) 0.5))) (%eq? (fmt-f x 0) (int-text (if (= 0 (%rem k 2)) k (+ k 1))))))))
         (law (quote fixed-eighths-round-trip) (for-all (upto 200) (fn (i) (let* ((x (%fdiv (%i2f i) 8.0)) (s (fmt-f x 3))) (%feq (text->float s 0 (tlen s)) x)))))
         (law (quote e-round-trip-17) (let ((rt (fn (x) (let* ((s (fmt-e x 16 0)) (v (text->float s 0 (tlen s)))) (if (%null? v) #f (%feq v x)))))) (and (for-all xs rt) (for-all (map fneg xs) rt))))
@@ -61,13 +58,11 @@
         (law (quote text-replace) (for-all corpus (fn (s) (and (= (tlen (treplace s "" "-" #t)) (+ (* 2 (tlen s)) 1)) (%eq? (treplace s "X" "" #t) (tjoin (tsplit s "X") "")) (= (tlen (treplace s "X" "--" #t)) (+ (tlen s) (tcount s "X"))) (%eq? (treplace s "zz" "q" #t) s)))))
         (law (quote text-trim) (and (for-all ws (fn (s) (let ((r (ttrim s tascii-space?))) (and (%eq? r (ttrim-end (ttrim-start s tascii-space?) tascii-space?)) (%eq? (ttrim r tascii-space?) r) (tsuffix? s (ttrim-start s tascii-space?)) (tprefix? s (ttrim-end s tascii-space?)) (<= (tlen r) (tlen s)) (not (tascii-space? (tcode r 0))) (not (tascii-space? (tcode r (- (tlen r) 1))))))))
                                     (for-all (list 9 10 11 12 13 32) tascii-space?) (for-all (list 0 8 14 33 65 127) (fn (c) (not (tascii-space? c)))) (%eq? (ttrim "xxaxx" (fn (c) (= c 120))) "a")))
-        (law (quote text-pad) (for-all corpus (fn (s) (for-all (upto 13) (fn (n) (for-all (list "x" "12345" "ab" "") (fn (f) (let* ((ps (tpad-start s n f)) (pe (tpad-end s n f)) (want (if (if (<= n (tlen s)) #t (= 0 (tlen f))) (tlen s) n))) (and (= (tlen ps) want) (= (tlen pe) want) (tsuffix? ps s) (tprefix? pe s)))))))))) 
+        (law (quote text-pad) (for-all corpus (fn (s) (for-all (upto 13) (fn (n) (for-all (list "x" "12345" "ab" "") (fn (f) (let* ((ps (tpad-start s n f)) (pe (tpad-end s n f)) (want (if (if (<= n (tlen s)) #t (= 0 (tlen f))) (tlen s) n))) (and (= (tlen ps) want) (= (tlen pe) want) (tsuffix? ps s) (tprefix? pe s))))))))))
         (law (quote text-cmp) (and (for-all corpus (fn (a) (for-all corpus (fn (b) (let ((c (tcmp a b))) (and (= c (- 0 (tcmp b a))) (if (= c 0) (%eq? a b) (not (%eq? a b))) (= 0 (tcmp a a)) (if (tprefix? a b) (>= c 0) (if (tprefix? b a) (<= c 0) #t)))))))) (= 1 (tcmp "é" "z"))))
         (law (quote text-edge-long) (and (= 10000 (tlen (trep "ab" 5000 ""))) (= 5000 (tcount (trep "ab" 5000 "") "ab")) (= 1000 (len (tsplit (trep "ab" 1000 ",") ","))) (for-all (tsplit (trep "ab" 1000 ",") ",") (fn (q) (%eq? q "ab"))) (= 1 (tfind (trep "ab" 3000 "") "ba" 0)) (= 5998 (tfind-last (trep "ab" 3000 "") "ab" 99999)) (= 2998 (tlen (tsub (trep "abc" 1000 "") 1 2999))) (%eq? (tjoin (quote ()) "") "") (= -1 (tcode "a" 1))))
       )))))
 
-; lib laws: lists and sorting, tables and shapes, Lua patterns and re nodes, math. Each law is one property over
-; many inputs; the IEEE and Lua error texts are the only fixed facts.
 (define (lw-and a b) (if a b #f))
 (define (lw-min a b) (if (%lt a b) a b))
 (define (lw-iff a b) (if a (if b #t #f) (if b #f #t)))
@@ -81,7 +76,6 @@
 (define (lw-same? xs ys) (if (%null? xs) (%null? ys) (if (%null? ys) #f (if (%eq? (%car xs) (%car ys)) (lw-same? (%cdr xs) (%cdr ys)) #f))))
 (define (lw-words b i hi) (if (%le hi i) (quote ()) (%cons (%load b i) (lw-words b (%add i 1) hi))))
 
-; ---- sort.qc: vsort! and lsort are stable sorts of the words of a block; reverse and swap are involutions
 (define (lw-lcg s) (%and (%add (%mul s 1103515245) 12345) 2147483647))
 (define (lw-vals n s) (if (%eq n 0) (quote ()) (%cons (%rem (%shr s 8) 100000) (lw-vals (%sub n 1) (lw-lcg s)))))
 (define (lw-pairs n s i) (if (%eq n 0) (quote ()) (%cons (%cons (%rem (%shr s 8) 5) i) (lw-pairs (%sub n 1) (lw-lcg s) (%add i 1)))))
@@ -125,7 +119,6 @@
     (law (quote swap-involution) (for-all (list (list 10 0 9) (list 5 2 2) (list 7 1 6)) (fn (t) (lw-swap-ok? (%car t) (%car (%cdr t)) (%car (%cdr (%cdr t)))))))
     (law (quote lsort-empty) (%null? (lsort (quote ()) lw-lt))))))
 
-; ---- table.qc: a table maps any key by %eq? (or by tbl-term-hash and tbl-equal? for structure)
 (define (lw-tfill t xs) (if (%null? xs) t (lw-tfill (tbl-put! t (%car xs) (%mul (%car xs) (%car xs))) (%cdr xs))))
 (define (lw-tmod t xs) (if (%null? xs) t (lw-tmod (tbl-put! t (%rem (%car xs) 37) (%car xs)) (%cdr xs))))
 (define (lw-key i) (%symbytes (list (%add 97 (%div i 26)) (%add 97 (%rem i 26)))))
@@ -146,7 +139,6 @@
     (law (quote equal-tells-apart) (for-all (upto 200) (fn (i) (lw-and (if (tbl-equal? (lw-pk i) (lw-pk (%add i 1))) #f #t) (if (tbl-equal? (%cons i i) (list i i)) #f #t)))))
     (law (quote nil-and-false-are-keys) (let ((t (tbl-put! (tbl-put! (tbl-new 0) (quote ()) 7) #f 8))) (lw-and (%eq (tbl-count t) 2) (%eq (tbl-get t (quote ()) -1) 7)))))))
 
-; ---- Lua patterns (re.qc pat-*) and the re nodes: spans of classes agree with a byte scan
 (define (lw-first s i p) (let ((c (%symbyte s i))) (if (%lt c 0) -1 (if (p c) i (lw-first s (%add i 1) p)))))
 (define (lw-end s i p) (let ((c (%symbyte s i))) (if (%lt c 0) i (if (p c) (lw-end s (%add i 1) p) i))))
 (define (lw-digit? c) (if (%le 48 c) (%le c 57) #f))
@@ -172,7 +164,7 @@
     (lw-and (lw-iff (lw-hit? c "%a") (lw-alpha? c))
       (lw-and (lw-iff (lw-hit? c "%s") (lw-space? c))
         (lw-and (lw-iff (lw-hit? c "%A") (lw-iff #f (lw-alpha? c)))
-          (lw-iff (lw-hit? c "%w") (lw-if-or (lw-alpha? c) (lw-digit? c)))))))) 
+          (lw-iff (lw-hit? c "%w") (lw-if-or (lw-alpha? c) (lw-digit? c))))))))
 (define (lw-if-or a b) (if a #t (if b #t #f)))
 (define (lw-nest d) (%symbytes (app (list 120) (app (lw-rep 40 d) (app (lw-rep 41 d) (list 121))))))
 (define (lw-err-ok? p msg) (let ((r (pat-find "x" p 0))) (if (%null? r) #f (%eq? (%cdr r) msg))))
@@ -227,7 +219,6 @@
     (law (quote re-anchored-at-start) (for-all (lw-subjects) (fn (s) (for-all (lw-range 0 (%add 1 (lw-len-of s))) (fn (i) (lw-anch-ok? s i))))))
     (law (quote lua-messages-fixed) (%eq? (%cdr (pat-find "x" "a)" 0)) "invalid pattern capture")))))
 
-; ---- math.qc: one-ulp-ish agreement of identities; the IEEE special values are the fixed facts
 (define (lw-close? r w tol) (%flt (fabs (%fsub r w)) (%fmul tol (%fadd 1.0 (fabs w)))))
 (define (lw-grid) (lw-map (fn (i) (%fmul (%i2f (%sub i 100)) 0.37)) (upto 201)))
 (define (lw-small) (lw-map (fn (i) (%fmul (%i2f (%sub i 100)) 0.015)) (upto 201)))
@@ -288,8 +279,6 @@
   (laws-in (list (lw-sort-laws) (lw-table-laws) (lw-lua-laws-a) (lw-gsub-laws) (lw-re-laws)
                  (lw-math-exp) (lw-math-trig) (lw-math-hyper) (lw-math-rest))))
 
-; Laws of the QC language: kernel ops, control forms, closures, recursion, lists, arrays, reset/shift,
-; quasiquote, case. Replaces qc/kernel/tests/*.qc and qc/kernel/surface-tests/*.qc.
 (define (lq-each p) (for-all (upto 21) (fn (i) (p (- i 10)))))
 (define (lq-each2 p) (lq-each (fn (a) (lq-each (fn (b) (p a b))))))
 (define (lq-same a b) (cond ((%null? a) (%null? b)) ((%null? b) 0) ((= (%car a) (%car b)) (lq-same (%cdr a) (%cdr b))) (else 0)))

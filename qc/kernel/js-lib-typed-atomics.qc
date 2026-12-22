@@ -1,8 +1,3 @@
-; js-lib-typed-atomics.qc: the Atomics object (typed family) over the integer element kinds and the BigInt kinds (BigInt64, BigUint64; operands by ToBigInt, operators from js-bigint.qc). One realm has
-; one agent, so nothing ever waits: wait returns "timed-out" or "not-equal" and notify wakes nobody.
-; Every function is a builtin row (js-lib.qc): the this word is any (Atomics ignores its receiver); the operands convert
-; inside the algorithm, in spec order (the typed array is validated first, then the index, then the value).
-
 (define (at-ta v waitable)
   (if (tv? v)
       (if (at-int-kind? (kind-base (ty-kind v)) waitable) v (throw-type (quote Atomics-needs-integer-typed-array)))
@@ -13,15 +8,12 @@
       (case name ((Int8 Uint8 Int16 Uint16 Int32 Uint32 BigInt64 BigUint64) 1) (else 0))))
 (define (at-index ta v)
   (let ((i (ty-index v))) (if (%lt i (ty-len ta)) i (throw-range (quote Atomics-index-out-of-range)))))
-; the operand of an operation on ta: a BigInt for the BigInt kinds, else an int32
 (define (at-big? ta) (kind-big? (ty-kind ta)))
 (define (at-operand ta v) (if (at-big? ta) (to-big-int v) (to-int32 v)))
 (define (at-same? ta a b) (if (at-big? ta) (big-same a b) (%eq? a b)))
-; read-modify-write: f (number kinds) or g (BigInt kinds) gives the new element from the old one and the operand; the old element is the result
 (define (at-rmw ta0 iv vv f g)
   (let* ((ta (at-ta ta0 #f)) (i (at-index ta iv)) (v (at-operand ta vv)) (old (ty-get ta i)))
     (begin (ty-put ta i (if (at-big? ta) (g old v) (f old v))) old)))
-; the value an element of this kind holds after a store of v (wraps to the element's width)
 (define (at-norm ta v)
   (let* ((r (ty-kind ta)) (tmp (%alloc (kind-size r))))
     (begin ((kind-write r) tmp 0 v) ((kind-read r) tmp 0))))

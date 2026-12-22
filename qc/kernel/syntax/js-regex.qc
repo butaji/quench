@@ -1,20 +1,10 @@
-; syntax/js-regex.qc: ECMAScript's RegExp pattern grammar on js-lex.qc's source cursor, emitting the matcher's nodes
-; (qc/kernel/lib/re.qc). (js-regex-parse PATTERN FLAGS) takes the pattern and the flags as byte lists and returns
-; (NODE . NCAPS) with NODE (named ALIST BODY), or (error . MESSAGE). A regex literal's check is this parse with the
-; result dropped. Annex B for non-u patterns; u and v (UnicodeSetsMode) stricter. Pass 1 (rx-scan!) counts the
-; capture groups and collects their names; pass 2 builds the nodes with those known. RX-PATH holds the group names
-; on the path so far, newest first: an alternative starts from the names before its disjunction, so a name may
-; repeat across alternatives only. Class items and properties: js-regex-class.qc.
-
-; class element tags: the strings (str BYTE...) that head an element until its class is built
 (define T-Range (quote (str 82 97 110 103 101))) (define T-Short (quote (str 83 104 111 114 116)))
 (define T-Prop (quote (str 80 114 111 112))) (define T-NestedClass (quote (str 78 101 115 116 101 100 67 108 97 115 115)))
 (define T-StrDisj (quote (str 83 116 114 68 105 115 106)))
 
 (define RX-END 0) (define RX-U 0) (define RX-V 0) (define RX-NG 0) (define RX-ALL (quote ())) (define RX-PATH (quote ()))
 (define RX-CAPS 0) (define RX-QUANT 1) (define RX-MODE 0) (define RX-CLS 0)
-(define RX-I 0) (define RX-M 0) (define RX-S 0)                    ; the i, m and s flags in force (0 or 1)
-; non-u: the low surrogate of an astral character read in a class, waiting for its next unit (-1 none)
+(define RX-I 0) (define RX-M 0) (define RX-S 0)
 (define RX-LO -1)
 (define (rat p) (if (%lt p RX-END) (at p) -1))
 (define (rc) (rat POS))
@@ -24,8 +14,6 @@
 (define (rx-want! c) (if (%eq (rc) c) (adv! 1) (rx-err)))
 (define (rx-take xs k) (if (%le k 0) (quote ()) (%cons (%car xs) (rx-take (%cdr xs) (%sub k 1)))))
 (define (rx-cat-list a b) (if (%null? a) b (%cons (%car a) (rx-cat-list (%cdr a) b))))
-; sorted inclusive code point ranges (lo hi lo hi ...): a block of words built from the quoted list on first use and
-; kept in RX-TBL, searched by bisection. Needs only table.qc, so the parser program has it too.
 (define RX-TBL (tbl-new 4))
 (define (rx-memo key xs)
   (let ((v (tbl-get RX-TBL key #f)))
@@ -33,7 +21,7 @@
 (define (rx-count xs n) (if (%null? xs) n (rx-count (%cdr xs) (%add n 1))))
 (define (rx-fill b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (rx-fill b (%cdr xs) (%add i 1)))))
 (define (rx-block-of xs) (rx-fill (%alloc (rx-count xs 0)) xs 0))
-(define (rx-in-block? b c lo hi)                                   ; some range [lo, hi] of b (pairs) holds c
+(define (rx-in-block? b c lo hi)
   (if (%le hi lo) 0
       (let* ((mid (%shr (%add lo hi) 1)) (a (%load b (%mul 2 mid))) (z (%load b (%add (%mul 2 mid) 1))))
         (cond ((%lt c a) (rx-in-block? b c lo mid))
@@ -45,41 +33,37 @@
 (define (rx-same? a b) (if (%null? a) (%null? b) (if (%null? b) 0 (if (%eq (%car a) (%car b)) (rx-same? (%cdr a) (%cdr b)) 0))))
 (define (rx-error? r) (%eq? (%car r) (quote error)))
 
-; ---- nodes: the matcher's nodes, built directly. A class element (a range, a class escape, a property, a string
-; disjunction) is tagged (str BYTE...) until its class is built (js-regex-class.qc) ----
 (define (rx-node tag kids) (%cons tag kids))
 (define (rx-str bs) (%cons (quote str) bs))
 (define (rx-range a b) (rx-node T-Range (list a b)))
 (define (rx-chr-list bs) (if (%null? bs) (quote ()) (%cons (list (quote chr) (%car bs)) (rx-chr-list (%cdr bs)))))
 (define (rx-letter? v) (if (in? v 65 90) 1 (in? v 97 122)))
 (define (rx-other-case v) (if (in? v 65 90) (%add v 32) (%sub v 32)))
-(define (rx-ascii-node v)                                          ; under i a letter matches either case
+(define (rx-ascii-node v)
   (if (if RX-I (rx-letter? v) 0) (list (quote set) 0 (list (%cons v v) (%cons (rx-other-case v) (rx-other-case v))))
       (list (quote chr) v)))
-; a code point: a chr for an ASCII byte, else the seq of its UTF-8 bytes (the matcher reads bytes)
 (define (rx-char-node v)
   (if (%lt v 128) (rx-ascii-node v) (%cons (quote seq) (rx-chr-list (rx-utf8 v)))))
-(define (rx-dot-node)                                              ; u mode reads code points; its dot also leaves out U+2028/9
-  (cond (RX-S (if RX-U (list (quote uany)) (list (quote ucls) 1 (list (%cons 65536 1114111)))))   ; non-u: one BMP code point (astral left out)
+(define (rx-dot-node)
+  (cond (RX-S (if RX-U (list (quote uany)) (list (quote ucls) 1 (list (%cons 65536 1114111)))))
         (RX-U (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233))))
         (else (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233) (%cons 65536 1114111))))))
-(define (rx-none-node) (list (quote set) 0 (quote ())))            ; a construct the matcher does not model: no byte
+(define (rx-none-node) (list (quote set) 0 (quote ())))
 (define (rx-bit bits b) (if (%eq (%and bits b) 0) 0 1))
 (define (rx-set-flags! bits) (begin (set! RX-I (rx-bit bits 1)) (set! RX-M (rx-bit bits 2)) (set! RX-S (rx-bit bits 4))))
 (define (rx-flag-bits) (%or RX-I (%or (%mul RX-M 2) (%mul RX-S 4))))
 (define (rx-alts xs) (if (%null? (%cdr xs)) (%car xs) (list (quote alt) (%car xs) (rx-alts (%cdr xs)))))
 (define (rx-anchor c)
   (if (%eq c 94) (if RX-M (list (quote mbol)) (list (quote bol))) (if RX-M (list (quote meol)) (list (quote eol)))))
-(define (rx-esc-anchor b)                                          ; \A start, \z end, \Z end or before a final line end
+(define (rx-esc-anchor b)
   (case b ((65) (list (quote bol))) ((122) (list (quote eol))) ((90) (list (quote lteol))) (else (list (quote wordb) (if (%eq b 66) 1 0)))))
-(define (rx-names-alist xs) (rx-names-go xs (quote ())))            ; (SYMBOL . GROUP) per named group, in pattern order
-(define (rx-names-go xs acc)                                       ; xs is newest first: consing it reverses it back
+(define (rx-names-alist xs) (rx-names-go xs (quote ())))
+(define (rx-names-go xs acc)
   (if (%null? xs) acc
       (rx-names-go (%cdr xs) (%cons (%cons (%symbytes (rx-utf8-all (%car (%car xs)))) (%cdr (%car xs))) acc))))
-(define (rx-idx-of nm xs)                                          ; the group of name nm (code points), or -1
+(define (rx-idx-of nm xs)
   (cond ((%null? xs) -1) ((rx-same? nm (%car (%car xs))) (%cdr (%car xs))) (else (rx-idx-of nm (%cdr xs)))))
 
-; the UTF-8 bytes of code points, and of a string's code points without surrogates (as char::from_u32 drops them)
 (define (rx-utf8 cp)
   (cond ((%lt cp 128) (list cp))
         ((%lt cp 2048) (list (%or 192 (%shr cp 6)) (%or 128 (%and cp 63))))
@@ -90,7 +74,6 @@
   (if (%null? cps) cps (if (in? (%car cps) 55296 57343) (rx-no-surr (%cdr cps)) (%cons (%car cps) (rx-no-surr (%cdr cps))))))
 (define (rx-cps-str rcur) (rx-str (rx-utf8-all (rx-no-surr (rev rcur (quote ()))))))
 
-; ---- the entry: the pattern tree, its byte cursor saved and restored around the parse ----
 (define (js-regex-parse pat fl)
   (let ((src SRC) (n N) (pos POS))
     (let ((r (parse-run (fn () (rx-run pat fl)))))
@@ -111,7 +94,6 @@
 (define (rx-flags-of fl) (%or (mem? 105 fl) (%or (%mul (mem? 109 fl) 2) (%mul (mem? 115 fl) 4))))
 (define (rx-no-dup? fs) (if (%null? fs) 1 (if (mem? (%car fs) (%cdr fs)) 0 (rx-no-dup? (%cdr fs)))))
 
-; ---- pass 1: the capture groups and their names ----
 (define (rx-scan!)
   (set! POS 0) (set! RX-NG 0) (set! RX-ALL (quote ()))
   (while (%lt POS RX-END)
@@ -120,7 +102,6 @@
             ((%eq c 91) (rx-scan-class!))
             ((%eq c 40) (rx-scan-group!))
             (else (adv! 1))))))
-; a class at [ up to its ], nested in v mode
 (define (rx-scan-class!)
   (adv! 1)
   (let ((d 1))
@@ -137,8 +118,6 @@
           (adv! 1))
       (begin (set! RX-NG (%add RX-NG 1)) (adv! 1))))
 
-; ---- pass 2: the grammar, building the tree. Each function starts at its construct and stops after it ----
-; a disjunction: a Disj of its alternatives (each a Seq); RX-PATH ends as the names of every alternative joined
 (define (rx-disj!)
   (let ((seen RX-PATH) (out RX-PATH) (alts (quote ())) (go 1))
     (while go
@@ -154,8 +133,7 @@
     (while (if (%lt POS RX-END) (if (%eq (rc) 124) 0 (if (%eq (rc) 41) 0 1)) 0)
       (set! ts (rx-term! ts)))
     (%cons (quote seq) (rev ts (quote ())))))
-(define (rx-anchor-esc? b) (case b ((98 66) 1) ((65 122 90) RX-U) (else 0)))   ; \b \B, and \A \z \Z in u and v mode
-; one term onto the reversed list ts
+(define (rx-anchor-esc? b) (case b ((98 66) 1) ((65 122 90) RX-U) (else 0)))
 (define (rx-term! ts)
   (let ((c (rc)))
     (cond ((if (%eq c 94) 1 (%eq c 36)) (adv! 1) (%cons (rx-anchor c) ts))
@@ -163,7 +141,6 @@
            (let ((b (rc1))) (adv! 2) (%cons (rx-esc-anchor b) ts)))
           ((%eq c 40) (let ((g (rx-group!))) (%cons (if RX-QUANT (rx-quantified! g) g) ts)))
           (else (%cons (rx-quantified! (rx-atom! c)) ts)))))
-; a group at ( ; sets RX-QUANT to 1 when it can take a quantifier
 (define (rx-group!)
   (adv! 1)
   (if (%eq (rc) 63)
@@ -190,7 +167,6 @@
         (set! RX-CAPS (%add RX-CAPS 1))
         (let* ((idx RX-CAPS) (body (rx-body! 1)))
           (list (quote group) idx body)))))
-; (?ims-ims:...) at its first modifier: the body under the flags changed by the modifiers, then the flags restored
 (define (rx-mod-group!)
   (adv! 1)
   (let* ((mods (rx-modifiers!)) (outer (rx-flag-bits)))
@@ -200,7 +176,6 @@
       body)))
 (define (rx-body! q)
   (let ((d (rx-disj!))) (rx-want! 41) (set! RX-QUANT q) d))
-; (?ims-ims: at the first modifier: the add set and the remove set (as bits), disjoint, not both empty
 (define (rx-modifiers!)
   (let ((add (rx-mods!)) (rem 0))
     (if (%eq (rc) 45) (begin (adv! 1) (set! rem (rx-mods!))) 0)
@@ -216,7 +191,6 @@
         (set! bits (%or bits b)) (adv! 1)))
     bits))
 (define (rx-mod-bit c) (if (%eq c 105) 1 (if (%eq c 109) 2 (if (%eq c 115) 4 (rx-err)))))
-; a quantifier after an atom (or a group): its node around the atom, or the atom
 (define (rx-quantified! atom)
   (let ((c (rc)))
     (cond ((%eq c 42) (adv! 1) (rx-quant-node 0 -1 atom))
@@ -228,7 +202,6 @@
 (define (rx-quant-node lo hi atom)
   (let ((greedy (if (%eq (rc) 63) (begin (adv! 1) 0) 1)))
     (list (quote rep) atom lo hi greedy)))
-; the end (past the }) of a {n}, {n,} or {n,m} at p, or -1
 (define (rx-digits-end p) (if (digit? (rat p)) (rx-digits-end (%add p 1)) p))
 (define (rx-brace-end p)
   (let ((a (rx-digits-end (%add p 1))))
@@ -237,7 +210,6 @@
             (if (%eq (rat a) 44)
                 (let ((b (rx-digits-end (%add a 1)))) (if (%eq (rat b) 125) (%add b 1) -1))
                 -1)))))
-; consumes a valid braced quantifier at POS; its bounds (lo . hi), hi -1 for none
 (define (rx-quant-braced!)
   (let ((e (rx-brace-end POS)) (lo 0) (hi -1) (p (%add POS 1)))
     (while (digit? (rat p)) (set! lo (rx-add-digit lo (rat p))) (set! p (%add p 1)))
@@ -251,7 +223,6 @@
     (if (if (%lt hi 0) 0 (%lt hi lo)) (rx-err) 0)
     (set! POS e)
     (%cons lo hi)))
-; an atom at c (not a group): the nothing-to-repeat cases, lone braces and brackets, classes, escapes, characters
 (define (rx-atom! c)
   (cond ((%eq c 46) (adv! 1) (rx-dot-node))
         ((%eq c 91) (rx-class!))
@@ -260,10 +231,8 @@
         ((%eq c 123) (if RX-U (rx-err) (if (%lt (rx-brace-end POS) 0) (rx-char-at!) (rx-err))))
         ((if (%eq c 125) 1 (%eq c 93)) (if RX-U (rx-err) (rx-char-at!)))
         (else (rx-char-at!))))
-; the code point at POS, stepped over
 (define (rx-char-at!) (let ((v (cp-at POS))) (adv! CP-LEN) (rx-char-node v)))
 
-; ---- escapes outside a class: at the backslash ----
 (define (rx-escape!)
   (adv! 1)
   (let ((c (rc)))
@@ -271,10 +240,8 @@
           ((%eq c 107) (rx-kref!))
           ((in? c 49 57) (rx-decimal!))
           (else (rx-escape-term (rx-escape-value! 0))))))
-; the term of an escape value: a Char, or a class escape (-1: Class of its Short; -2: the Prop itself)
 (define (rx-escape-term v)
   (if (if (%eq v -1) 1 (%eq v -2)) (rx-class-node 0 (list RX-CLS)) (rx-char-node v)))
-; \k<name>: a reference in u mode or when the pattern has named groups; else the identity escape k
 (define (rx-kref!)
   (if (if RX-U 1 (not (%null? RX-ALL)))
       (begin (adv! 1) (rx-want! 60)
@@ -282,15 +249,11 @@
                (if (%lt idx 0) (rx-err) 0)
                (list (quote backref) idx RX-I)))
       (begin (adv! 1) (rx-char-node 107))))
-; \1 .. \9...: a backreference when the number is a group; else (not in u mode) a legacy octal or identity escape
 (define (rx-decimal!)
   (let ((a POS) (n 0))
     (while (digit? (rc)) (set! n (rx-add-digit n (rc))) (adv! 1))
     (if (%le n RX-NG) (list (quote backref) n RX-I)
         (if RX-U (rx-err) (begin (set! POS a) (rx-escape-term (rx-escape-value! 0)))))))
-; the value of the escape at the char after a backslash (POS there): its code point; -1 for a class escape
-; (\d \s \w, RX-CLS its Short) and -2 for a \p property (RX-CLS its Prop). cls is 1 inside a class (where \b is
-; backspace, \- is allowed and \c takes digits and _ outside u mode).
 (define (rx-escape-value! cls)
   (let ((c (rc)))
     (cond ((%lt c 0) (rx-err))
@@ -320,7 +283,6 @@
             (begin (adv! 1) c)
             (if (if cls (%eq c 45) 0) (begin (adv! 1) c) (rx-err)))
         (let ((v (cp-at POS))) (adv! CP-LEN) v))))
-; \c: a control letter; in a class outside u mode also a digit or _; else the backslash is a literal
 (define (rx-ctrl! cls)
   (let ((d (rc1)))
     (cond ((if (in? d 65 90) 1 (in? d 97 122)) (adv! 2) (%and d 31))
@@ -331,12 +293,10 @@
   (if (if (xdigit? (rc1)) (xdigit? (rc2)) 0)
       (let ((v (%add (%mul (xvalue (rc1)) 16) (xvalue (rc2))))) (adv! 3) v)
       (if RX-U (rx-err) (begin (adv! 1) 120))))
-; at the u: \uXXXX (both modes, u mode also \u{...} and surrogate pairs), else the identity escape u
 (define (rx-u-escape!)
   (cond (RX-U (adv! 1) (rx-unicode-cp!))
         ((%lt (rx-quad-at (%add POS 1)) 0) (adv! 1) 117)
         (else (let ((v (rx-quad-at (%add POS 1)))) (adv! 5) v))))
-; after \u: the code point of XXXX (a lead surrogate joins a following \uXXXX trail) or of {X...}
 (define (rx-unicode-cp!)
   (if (%eq (rc) 123)
       (begin (adv! 1) (rx-brace-cp!))
@@ -357,15 +317,12 @@
 (define (rx-quad-go p i v)
   (if (%eq i 4) v (if (xdigit? (rat (%add p i))) (rx-quad-go p (%add i 1) (%add (%mul v 16) (xvalue (rat (%add p i))))) -1)))
 (define (rx-hex4!) (let ((v (rx-quad-at POS))) (if (%lt v 0) (rx-err) (begin (adv! 4) v))))
-; \0 is NUL unless a digit follows (u mode: an error; else a legacy octal escape)
 (define (rx-zero!)
   (if (digit? (rc1))
       (if RX-U (rx-err) (rx-octal-val!))
       (begin (adv! 1) 0)))
-; up to three octal digits (the first 0-3) or two (the first 4-7): their value
 (define (rx-octal-val!)
   (let ((max (if (%lt (rc) 52) 3 2)) (v 0) (k 0))
     (while (if (%lt k max) (in? (rc) 48 55) 0)
       (set! v (%add (%mul v 8) (%sub (rc) 48))) (adv! 1) (set! k (%add k 1)))
     v))
-; \p{Name} and \p{Name=Value} in u mode, at the p: the Prop node (neg 1 for \P), checked as OXC does

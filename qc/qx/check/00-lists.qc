@@ -1,10 +1,3 @@
-; qx check: every check of Quench, one QC program on the kernel. A check is data: a corpus row names its
-; files, how a file becomes a term (its kind), where its expected output comes from, and the tiers that
-; must show it; a law is a function of the corpora's outputs. Jobs are processes (`qx job TIER KIND
-; FILE`), all run at once by %sys-run, each killed past LIMIT. `qx check WORD...` keeps the cells whose
-; corpus or tier is one of the words. The value is 0 when everything passed.
-
-; ---- lists and text ----
 (define (append xs ys) (if (%null? xs) ys (%cons (%car xs) (append (%cdr xs) ys))))
 (define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
 (define (keep f xs) (if (%null? xs) (quote ()) (if (f (%car xs)) (%cons (%car xs) (keep f (%cdr xs))) (keep f (%cdr xs)))))
@@ -18,7 +11,6 @@
 (define (range i n) (if (< i n) (%cons i (range (+ i 1) n)) (quote ())))
 (define (bytes s) (let loop ((i 0) (acc (quote ()))) (let ((b (%symbyte s i))) (if (< b 0) (rev acc (quote ())) (loop (+ i 1) (%cons b acc))))))
 (define (text bs) (%symbytes bs))
-; the text of the items in order; an item that is not text (a random program's number) is shown
 (define (cat xs) (if (%null? xs) (text (quote ())) (%symcat (as-text (%car xs)) (cat (%cdr xs)))))
 (define (as-text x) (if (%eq? (%kind x) (quote sym)) x (%sys-show x)))
 (define (digits n acc) (if (< n 10) (%cons (+ 48 n) acc) (digits (/ n 10) (%cons (+ 48 (- n (* 10 (/ n 10)))) acc))))

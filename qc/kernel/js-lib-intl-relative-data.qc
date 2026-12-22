@@ -1,6 +1,3 @@
-; js-lib-intl-relative-data.qc: RelativeTimeFormat unit words as static rows, one row per unit, built into tables by js-lib-intl-relative.qc.
-; English row: (UNIT SHORT-ONE SHORT-OTHER NARROW-ONE NARROW-OTHER AUTO-0 AUTO-1 AUTO--1); "" means no phrase.
-; Polish row: (UNIT ONE FEW MANY OTHER SHORT-ONE SHORT-OTHER NARROW-ONE NARROW-OTHER); "" means the four forms.
 (define (rtf-en-rows)
   (list (list "second" "sec." "sec." "sec." "sec." "now" "" "")
         (list "minute" "min." "min." "min." "min." "this minute" "" "")
@@ -19,5 +16,4 @@
         (list "month" "miesiąc" "miesiące" "miesięcy" "miesiąca" "mies." "mies." "mies." "mies.")
         (list "quarter" "kwartał" "kwartały" "kwartałów" "kwartału" "kw." "kw." "kw." "kw.")
         (list "year" "rok" "lata" "lat" "roku" "" "" "" "")))
-; the no-break space U+00A0 (Polish group separator)
 (define (rtf-nbsp) (%symbytes (quote (194 160))))

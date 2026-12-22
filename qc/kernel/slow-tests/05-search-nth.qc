@@ -1,4 +1,3 @@
-; expect: search-in-loop (pick-all reads table at a variable index with nth in every pass; table is passed on unchanged)
 (define (nth xs i) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (pick-all ks table acc)
   (if (%null? ks) acc (pick-all (%cdr ks) table (%cons (nth table (%car ks)) acc))))

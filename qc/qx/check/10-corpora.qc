@@ -1,16 +1,7 @@
-; ---- the corpora ----
-; (name dir kind files want tiers args [in-dir preamble skip]): in-dir runs each job in dir, on the file's name, as the
-; corpus's expected outputs (error messages name the script as given) assume; files is an extension (the dir's files ending in it) or a list of
-; stems; want is a header tag's bytes (its first line's value, then whether \n escapes and a final newline
-; apply), `expected` (the stem's .expected file), `bc` (the bytecode's output: the meta tier must agree), or
-; `ok` (the run passes when it shows no error and no timeout). preamble is Lua text put before each Lua file's
-; text on its first line (a Lua job only); skip lists the file names of the dir that the extension does not
-; take in (a corpus's driver files).
 (define (KQ-TAG) (quote ((59 32 61 62 32) #f)))
 (define (LUA-TAG) (quote ((45 45 32 61 62 32) #t)))
 (define (JS-TAG) (quote ((47 47 32 61 62 32) #t)))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
-; the library the laws file runs after, in dependency order
 (define (LIB) (map (fn (n) (%symcat (quote qc/kernel/lib/) (%symcat n (quote .qc)))) (quote (list table f64 math num-text text sort sbig calendar uni-data uni-index re))))
 (define (CORPORA)
   (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (bin)) (quote (1 1 1)))

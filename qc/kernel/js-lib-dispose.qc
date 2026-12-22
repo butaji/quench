@@ -1,7 +1,3 @@
-; js-lib-dispose.qc: explicit resource management on js.qc's object model and js-async.qc's promises:
-; SuppressedError, DisposableStack and AsyncDisposableStack. (install-dispose g) fills the globals.
-
-; ---- SuppressedError: an error with its error, suppressed and optional message own properties
 (define SUPPERRP (mkobj ERRP (quote object) (quote ())))
 (define SUPPERR-CTOR (%alloc 1))
 (define (suppressed-ctor this args nt)
@@ -17,12 +13,6 @@
            (def-data SUPPERRP (quote message) EMPTY 5)
            f)))
 
-
-; ---- the stacks: an object of class dstack (or astack) whose data block is [state entries]. state is pending
-; or disposed; entries is a list of resources, newest first, so a disposal walks it in reverse adoption order.
-; An entry is a block [method this args awaits?]; a disposal calls method with this and args. A method of ()
-; marks the null or undefined resource of an async stack, which only awaits. A completion is () when the
-; disposal ends normally, or (THROWN . error) when it ends abruptly.
 (define DSP (mkobj OBJP (quote object) (quote ())))
 (define ADSP (mkobj OBJP (quote object) (quote ())))
 (define (ds-this v cls) (if (cls? v cls) (%load v 3) (throw-type (quote not-a-disposable-stack))))
@@ -35,7 +25,6 @@
   (let ((e (%alloc 4))) (begin (%store e 0 m) (%store e 1 this) (%store e 2 args) (%store e 3 aw) e)))
 (define (ds-push b e) (%store b 1 (%cons e (%load b 1))))
 (define (ds-callable f) (if (callable? f) f (throw-type (quote not-a-function))))
-; the dispose method of v and whether it awaits: Symbol.asyncDispose for an async stack, else Symbol.dispose
 (define (ds-method v aw)
   (let ((am (if aw (js-get v SYM-ASYNCDISPOSE) (quote ()))))
     (if (nullish? am) (ds-sync-method v aw) (%cons (ds-callable am) #t))))
@@ -47,7 +36,6 @@
   (cond ((nullish? v) (if aw (ds-push b (ds-entry (quote ()) (quote ()) (quote ()) #t)) 0))
         ((obj? v) (let ((ma (ds-method v aw))) (ds-push b (ds-entry (%car ma) v (quote ()) (%cdr ma)))))
         (else (throw-type (quote not-an-object)))))
-; the methods' algorithms: the brand check of this comes first, then the arguments are used (no conversions)
 (define (ds-use this cls aw v)
   (begin (ds-add (ds-live (ds-this this cls)) v aw) v))
 (define (ds-adopt this cls aw v onDispose)
@@ -62,14 +50,12 @@
            (%store b 0 (quote disposed)) (%store b 1 (quote ()))
            (mkobj proto cls nb))))
 (define (ds-disposed this cls) (bool (%eq? (%load (ds-this this cls) 0) (quote disposed))))
-; disposing takes the entries and marks the stack disposed; a second dispose does nothing
 (define (ds-dispose this cls)
   (let ((b (ds-this this cls)))
     (if (%eq? (%load b 0) (quote disposed)) (quote ())
         (let ((ents (%load b 1)))
           (begin (%store b 0 (quote disposed)) (%store b 1 (quote ())) (ds-run ents (quote ()) #f #f))))))
 
-; ---- DisposeResources: each entry in turn, a throw combined into the completion as a SuppressedError
 (define (ds-run ents c needs awaited)
   (if (%null? ents) (ds-finish c needs awaited)
       (let ((en (%car ents)))
@@ -80,18 +66,15 @@
     (cond ((%eq? (%car r) THROWN) (ds-run rest (ds-suppress c (%cdr r)) (if (%load en 3) #t needs) awaited))
           ((%load en 3) (ds-await rest c (%cdr r)))
           (else (ds-run rest c needs awaited)))))
-; an async resource's result is awaited; its rejection is a throw of the completion
 (define (ds-await rest c res)
   (let ((w (try-run (fn (e) (await-value res)) #f)))
     (ds-run rest (if (%eq? (%car w) THROWN) (ds-suppress c (%cdr w)) c) #t #t)))
 (define (ds-suppress c e)
   (%cons THROWN (if (%null? c) e (suppressed-ctor () (list e (%cdr c) "An error was suppressed during disposal.") ()))))
-; an async disposal that awaited nothing awaits once, as the spec's last step of DisposeResources
 (define (ds-finish c needs awaited)
   (begin (if (if needs (not awaited) #f) (await-value (quote ())) 0)
          (if (%null? c) (quote ()) (js-throw (%cdr c)))))
 
-; ---- the rows
 (define (stack-rows cls aw proto dname)
   (list (bi "use" 1 (quote any) (quote (any)) (fn (t v) (ds-use t cls aw v)))
         (bi "adopt" 2 (quote any) (quote (any any)) (fn (t v f) (ds-adopt t cls aw v f)))

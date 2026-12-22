@@ -1,5 +1,3 @@
-; js-lib-object.qc: Object and Object.prototype on js.qc's object model. Every method is a builtin row
-; (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc); the descriptor conversions (ToPropertyDescriptor, FromPropertyDescriptor) live here too.
 (define (install-object g)
   (let ((O (ctor g (quote Object) 1 OBJP (fn (this args nt) (object-new (arg args 0) nt)))))
     (begin
@@ -17,19 +15,16 @@
   (begin (if (nullish? t) (throw-type (quote proto-on-nullish)) 0)
          (if (if (obj? t) (if (obj? p) #t (%eq? p NULL)) #f) (if (set-proto t p) 0 (throw-type (quote setPrototypeOf-failed))) 0)
          (quote ())))
-; Object.setPrototypeOf: RequireObjectCoercible, a prototype that is an object or null, then a non-object is returned as is
 (define (set-prototype-of o p)
   (cond ((nullish? o) (throw-type (quote setPrototypeOf-on-nullish)))
         ((if (obj? p) #f (not (%eq? p NULL))) (throw-type (quote prototype-not-object)))
         ((obj? o) (if (set-proto o p) o (throw-type (quote setPrototypeOf-failed))))
         (else o)))
-; Object.create(proto, properties)
 (define (create-object p ps)
   (if (if (obj? p) #t (%eq? p NULL))
       (let ((o (mkobj p (quote object) (quote ())))) (if (%null? ps) o (define-props o ps)))
       (throw-type (quote prototype-not-object))))
 
-; Object's static function rows: (bi NAME LENGTH THIS ARGS ALGO). Steps whose order is observable take any and convert inside.
 (define (object-static-rows)
   (list (bi "defineProperty" 3 (quote any) (quote (any any any))
             (fn (t o p d) (if (obj? o) (define-or-throw o (to-key p) (to-desc d)) (throw-type (quote defineProperty-on-non-object)))))
@@ -57,9 +52,6 @@
         (bi "hasOwn" 2 (quote any) (quote (obj key)) (fn (t o k) (bool (has-own? o k))))
         (bi "groupBy" 2 (quote any) (quote (any any)) (fn (t items cb) (object-group-by items cb)))))
 
-; Object.prototype's method rows. hasOwnProperty and propertyIsEnumerable take the key before ToObject(this): this is any.
-; Annex B accessor methods (__defineGetter__, __defineSetter__, __lookupGetter__, __lookupSetter__), in spec order:
-; ToObject(this), then the callable check, then ToPropertyKey; the lookup walks the chain with [[GetOwnProperty]] and [[GetPrototypeOf]]
 (define (ao-define-accessor t p f side)
   (let* ((o (to-object t)))
     (begin (if (callable? f) 0 (throw-type (quote getter-not-callable)))
@@ -85,7 +77,6 @@
         (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (js-call (js-get (to-object t) (quote toString)) t (quote ()))))
         (bi "valueOf" 0 (quote obj) (quote ()) (fn (t) t))))
 
-; the enumerable own string-keyed items of o, in key order: f gives each item from (object key)
 (define (own-enum-items o f)
   (let ((ob (to-object o))) (mkarray (enum-items ob (own-keys ob) f))))
 (define (enum-items ob ks f)
@@ -99,13 +90,11 @@
 (define (enum-value-item ob k) (js-get ob k))
 (define (enum-entry-item ob k) (mkarray (list (key-text k) (js-get ob k))))
 
-; Object.getOwnPropertyDescriptors: a fresh object from each own key to its descriptor object
 (define (own-descriptors o)
   (let ((ob (to-object o)) (out (plain-object)))
     (begin (for-each-key (own-keys ob) (fn (k) (let ((e (gopd ob k))) (if (%null? e) 0 (def-data out k (from-entry e) 7)))))
            out)))
 
-; Object.fromEntries: each entry of the iterable defines a data property; an abrupt entry closes the iterator
 (define (from-entries iterable)
   (if (nullish? iterable) (throw-type (quote from-nullish))
       (fill-from-entries (plain-object) (get-iterator iterable))))
@@ -121,7 +110,6 @@
       (let* ((k (js-get x 0)) (v (js-get x 1))) (def-data o (to-key k) v 7))
       (throw-type (quote entry-not-object))))
 
-; Object.groupBy: a null-prototype object from each callback key to the array of its items, in order; an abrupt callback closes the iterator
 (define (object-group-by items cb)
   (cond ((nullish? items) (throw-type (quote groupBy-nullish)))
         ((not (callable? cb)) (throw-type (quote groupBy-callback-not-callable)))
@@ -138,7 +126,6 @@
     (if (%null? a) (def-data g k (mkarray (list1 v)) 7)
         (js-put a (js-get a (quote length)) v #t))))
 
-; a descriptor object's fields as a descriptor block (ToPropertyDescriptor)
 (define (to-desc o)
   (if (not (obj? o)) (throw-type (quote descriptor-not-object))
       (let* ((f (desc-field o (quote enumerable) 2 256 0))
@@ -154,7 +141,6 @@
                   (%or f3 (%or (if hv 16 0) (%or (if hg 32 0) (if hs 64 0)))))))))
 (define (desc-field o name bit has acc)
   (if (js-has o name) (%or acc (%or has (if (truthy? (js-get o name)) bit 0))) acc))
-; an entry as a descriptor object (FromPropertyDescriptor)
 (define (from-entry e)
   (if (%null? e) (quote ())
       (let ((o (plain-object)))

@@ -1,24 +1,15 @@
-; js-lib-json.qc: the JSON object on js.qc's object model: parse (with reviver), stringify (replacer function or
-; list, space, toJSON, cycle check) and the rawJSON pair. The parser is recursive descent over the bytes of the text;
-; each parser returns (value . next position). The serializer writes into one accumulator of byte codes, in reverse,
-; and makes the string once at the end. Escape tables are blocks indexed by byte (built once, see JSON-UNESC).
-
-; ---- escape tables: (json-table KVS), KVS a flat list of (key value) pairs, every other byte is -1 ----
 (define (json-fill t i) (if (%lt i 128) (begin (%store t i -1) (json-fill t (%add i 1))) t))
 (define (json-set-pairs t kvs)
   (if (%null? kvs) t (begin (%store t (%car kvs) (%car (%cdr kvs))) (json-set-pairs t (%cdr (%cdr kvs))))))
 (define (json-table kvs) (json-set-pairs (json-fill (%alloc 128) 0) kvs))
 (define (json-code t c) (if (%lt c 0) -1 (if (%lt c 128) (%load t c) -1)))
-(define JSON-UNESC (json-table (quote (34 34 92 92 47 47 98 8 102 12 110 10 114 13 116 9))))  ; escape letter -> byte
-(define JSON-QESC (json-table (quote (34 34 92 92 8 98 12 102 10 110 13 114 9 116))))        ; byte -> escape letter
+(define JSON-UNESC (json-table (quote (34 34 92 92 47 47 98 8 102 12 110 10 114 13 116 9))))
+(define JSON-QESC (json-table (quote (34 34 92 92 8 98 12 102 10 110 13 114 9 116))))
 
-; ---- JSON.parse: (value . next) from each parser; positions are byte indexes, -1 past the end ----
 (define (jp-space? c) (if (%eq? c 32) 1 (if (%eq? c 10) 1 (if (%eq? c 13) 1 (%eq? c 9)))))
 (define (jp-ws s p) (if (jp-space? (%symbyte s p)) (jp-ws s (%add p 1)) p))
 (define (jp-digit? c) (if (%le 48 c) (%le c 57) #f))
 (define (jp-digits s p) (if (jp-digit? (%symbyte s p)) (jp-digits s (%add p 1)) p))
-; rec is 1 when a reviver is given: then each result is ((value . info) . next), info being the source text of a
-; primitive or the map of child nodes of an object or array; otherwise it is (value . next)
 (define (jp-value s p rec)
   (let* ((q (jp-ws s p)) (c (%symbyte s q)))
     (cond ((%lt c 0) (throw-syntax (quote unexpected-end-of-json-input)))
@@ -38,7 +29,6 @@
   (let ((c (%symbyte w k)))
     (if (%lt c 0) 1 (if (%eq? (%symbyte s (%add q k)) c) (jp-match s q w (%add k 1)) 0))))
 
-; a number: the JSON grammar checked here, the value by the kernel's decimal parser (str-num)
 (define (jp-need-digits s p) (if (jp-digit? (%symbyte s p)) (jp-digits s p) (throw-syntax (quote bad-number-in-json))))
 (define (jp-number s p)
   (let* ((a (if (%eq? (%symbyte s p) 45) (%add p 1) p))
@@ -53,7 +43,6 @@
           (jp-need-digits s (if (if (%eq? (%symbyte s q) 43) 1 (%eq? (%symbyte s q) 45)) (%add q 1) q)))
         c)))
 
-; a string: bytes pushed in reverse, escapes decoded to UTF-8 (a lone surrogate is U+FFFD, as sp-utf8 writes it)
 (define (jp-string s p) (jp-str s p (quote ())))
 (define (jp-str s p acc)
   (let ((c (%symbyte s p)))
@@ -62,13 +51,12 @@
           ((%eq? c 92) (let ((e (jp-escape s (%add p 1)))) (jp-str s (%cdr e) (sp-utf8 (%car e) acc))))
           ((%lt c 32) (throw-syntax (quote bad-control-character-in-string)))
           (else (jp-str s (%add p 1) (%cons c acc))))))
-; the code point of the escape whose letter is at p, and the position after it
 (define (jp-escape s p)
   (let ((c (%symbyte s p)))
     (cond ((%eq? c 117) (jp-unicode s (%add p 1)))
           ((%lt (json-code JSON-UNESC c) 0) (throw-syntax (quote bad-escape-in-json-string)))
           (else (%cons (json-code JSON-UNESC c) (%add p 1))))))
-(define (jp-hex s p k acc)                         ; k hex digits at p, or -1 if one is not a digit
+(define (jp-hex s p k acc)
   (if (%eq? k 0) acc
       (let ((d (digit-val (%symbyte s p))))
         (if (%lt d 16) (jp-hex s (%add p 1) (%sub k 1) (%add (%mul acc 16) d)) -1))))
@@ -77,7 +65,6 @@
     (cond ((%lt hi 0) (throw-syntax (quote bad-unicode-escape-in-json)))
           ((json-in? hi 55296 56319) (jp-low s (%add p 4) hi))
           (else (%cons hi (%add p 4))))))
-; a high surrogate joins a following \uDC00..\uDFFF escape; otherwise it stands alone
 (define (jp-low s p hi)
   (if (if (%eq? (%symbyte s p) 92) (%eq? (%symbyte s (%add p 1)) 117) #f)
       (let ((lo (jp-hex s (%add p 2) 4 0)))
@@ -87,11 +74,10 @@
       (%cons hi p)))
 (define (json-in? x a b) (if (%le a x) (%le x b) #f))
 
-; an object: members into a plain object, later duplicates replace earlier ones
 (define (jp-object s p rec)
   (let ((o (plain-object)) (m (if rec (plain-object) #f)) (q (jp-ws s p)))
     (if (%eq? (%symbyte s q) 125) (jp-done rec o m (%add q 1)) (jp-done rec o m (jp-member s q o m rec)))))
-(define (jp-member s p o m rec)                    ; a member at p; returns the position after the closing brace
+(define (jp-member s p o m rec)
   (let ((q (jp-ws s p)))
     (if (%eq? (%symbyte s q) 34)
         (let* ((k (jp-string s (%add q 1))) (r (jp-ws s (%cdr k))))
@@ -104,25 +90,21 @@
               (throw-syntax (quote expected-colon-in-json))))
         (throw-syntax (quote expected-property-name-in-json)))))
 
-; an array: elements pushed in reverse, then one mkarray
 (define (jp-array s p rec)
   (let ((q (jp-ws s p)) (m (if rec (plain-object) #f)))
     (if (%eq? (%symbyte s q) 93) (jp-done rec (mkarray (quote ())) m (%add q 1))
         (let ((r (jp-elems s q (quote ()) 0 m rec))) (jp-done rec (mkarray (rev (%car r))) m (%cdr r))))))
-(define (jp-elems s p acc i m rec)                 ; an element at p; returns (reversed elements . position after ])
+(define (jp-elems s p acc i m rec)
   (let* ((v (jp-value s p rec)) (acc2 (%cons (jp-val v rec) acc)) (e (jp-ws s (%cdr v))) (c (%symbyte s e)))
     (begin (if rec (def-data m i (%car v) 7) 0)
       (cond ((%eq? c 44) (jp-elems s (%add e 1) acc2 (%add i 1) m rec))
             ((%eq? c 93) (%cons acc2 (%add e 1)))
             (else (throw-syntax (quote expected-comma-or-bracket-in-json)))))))
 
-; the parsed value, or with rec the root node (value . info)
 (define (json-parse-text s rec)
   (let* ((v (jp-value s 0 rec)) (e (jp-ws s (%cdr v))))
     (if (%lt (%symbyte s e) 0) (%car v) (throw-syntax (quote unexpected-trailing-characters-in-json)))))
 
-; ---- JSON.parse reviver: InternalizeJSONProperty ----
-; node is the parsed node of holder[k] while the value is still the parsed one (else #f)
 (define (json-revive holder k reviver node)
   (let ((v (js-get holder k)))
     (begin (if (obj? v) (json-revive-each v (json-revive-keys v) reviver (json-kids v node)) 0)
@@ -135,21 +117,17 @@
                (json-revive-each o (%cdr ks) reviver kids)))))
 (define (json-kids v node) (if node (if (%eq? (%car node) v) (%cdr node) #f) #f))
 (define (json-kid kids k) (if kids (if (has-own? kids k) (js-get kids k) #f) #f))
-; the context: {source} for a primitive that is still the parsed value, else {}
 (define (json-context v node)
   (let ((c (plain-object)))
     (begin (if (json-src? v node) (def-data c (quote source) (%cdr node) 7) 0) c)))
 (define (json-src? v node)
   (if node (if (obj? v) #f (if (obj? (%cdr node)) #f (js-seq (%car node) v))) #f))
-; JSON.parse(text, reviver): the text is already a string (ToString first); the reviver is used when callable
 (define (json-parse s rv)
   (if (callable? rv)
       (let ((n (json-parse-text s 1)) (h (plain-object)))
         (begin (def-data h EMPTY (%car n) 7) (json-revive h EMPTY rv n)))
       (json-parse-text s 0)))
 
-; ---- JSON.stringify ----
-; the state block: 0 replacer function or (), 1 property list or #f, 2 gap codes, 3 stack of objects, 4 level
 (define (json-state rep sp)
   (let ((st (%alloc 5)))
     (begin (json-set-rep st rep) (%store st 2 (json-gap sp)) (%store st 3 (quote ())) (%store st 4 0) st)))
@@ -157,14 +135,13 @@
   (cond ((callable? rep) (begin (%store st 0 rep) (%store st 1 #f)))
         ((ary-is-array? rep) (begin (%store st 0 (quote ())) (%store st 1 (json-plist rep))))
         (else (begin (%store st 0 (quote ())) (%store st 1 #f)))))
-(define (json-gap sp0)                             ; the gap: min(10, n) spaces, or the first 10 bytes of a string
+(define (json-gap sp0)
   (let ((sp (json-unwrap sp0)))
     (cond ((num? sp) (json-spaces (json-count (to-integer sp))))
           ((str? sp) (tcodes sp 0 10))
           (else (quote ())))))
-(define (json-count n) (if (int? n) (tclip n 0 10) (if (%flt n 0.0) 0 10)))   ; ToIntegerOrInfinity, clipped to 0..10
+(define (json-count n) (if (int? n) (tclip n 0 10) (if (%flt n 0.0) 0 10)))
 (define (json-spaces n) (if (%lt n 1) (quote ()) (%cons 32 (json-spaces (%sub n 1)))))
-; the property list of an array replacer: strings and numbers (and their wrappers), in order, each key once
 (define (json-plist rep) (rev (json-plist-go rep 0 (to-length (js-get rep (quote length))) (plain-object) (quote ()))))
 (define (json-plist-go rep i n seen acc)
   (if (%lt i n)
@@ -182,7 +159,6 @@
     (begin (def-data h EMPTY v 7)
            (let ((v (jsn-value st h EMPTY)))
              (if (json-skip? v) (quote ()) (tbuild (json-ser-value st v (quote ()))))))))
-; SerializeJSONProperty's first steps: toJSON, the replacer function, then unwrapping of wrappers
 (define (jsn-value st h k)
   (let* ((v0 (js-get h k))
          (v1 (if (obj? v0) (jsn-tojson v0 k) v0))
@@ -201,7 +177,6 @@
       v))
 (define (json-skip? v) (if (%null? v) 1 (if (callable? v) 1 (jsym? v))))
 
-; values: each writer takes the state, a value that is not skipped, and the accumulator
 (define (json-ser-value st v acc)
   (cond ((num? v) (tpush (json-num-text v) acc))
         ((%eq? v NULL) (tpush "null" acc))
@@ -220,7 +195,6 @@
          (let ((acc2 (json-members st o (json-keys-of st o) (%cons 123 acc) #f)))
            (begin (json-leave st) acc2))))
 (define (json-keys-of st o) (if (%eq? (%load st 1) #f) (enum-keys o) (%load st 1)))
-; the members of o, each after the first with a comma; the closing brace ends the object
 (define (json-members st o keys acc comma)
   (if (%null? keys) (json-close st acc comma 125)
       (let* ((k (%car keys)) (v (jsn-value st o k)))
@@ -241,7 +215,6 @@
         (json-items st a (%add i 1) n (if (json-skip? v) (tpush "null" a1) (json-ser-value st v a1))))
       acc))
 
-; a separator before each member or element: a comma when comma, then a new line and the indent under a gap
 (define (json-sep st acc comma)
   (let ((a (if comma (%cons 44 acc) acc))) (if (json-gap-on? st) (json-indent st (%cons 10 a)) a)))
 (define (json-close st acc wrote close)
@@ -258,7 +231,6 @@
 (define (json-leave st) (%store st 3 (%cdr (%load st 3))))
 (define (json-on? xs o) (if (%null? xs) 0 (if (%eq? (%car xs) o) 1 (json-on? (%cdr xs) o))))
 
-; a JSON string: quoted, with the escape letters of JSON-QESC and \u00xx for other control bytes
 (define (json-quote acc s) (%cons 34 (json-quote-go s 0 (%cons 34 acc))))
 (define (json-quote-go s i acc)
   (let ((c (%symbyte s i)))
@@ -274,7 +246,6 @@
   (%cons (json-hexc (%and c 15)) (%cons (json-hexc (%shr c 4)) (%cons 48 (%cons 48 (%cons 117 (%cons 92 acc)))))))
 (define (json-hexc d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 
-; ---- rawJSON and isRawJSON ----
 (define (json-raw-json s)
   (let ()
     (begin

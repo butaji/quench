@@ -1,4 +1,3 @@
-; js-lib-temporal-plain.qc: Temporal.PlainDate on the ISO calendar. A date is a block [year month day].
 (define PD-CLASS (quote temporal-plain-date))
 (define PD-PROTO (%alloc 1))
 (define PD-COUNT 3)
@@ -11,7 +10,6 @@
 (define (pd-min-day) (cal-days-from-civil -271821 4 19))
 (define (pd-max-day) (cal-days-from-civil 275760 9 13))
 (define (pd-day-num b) (cal-days-from-civil (%load b PD-Y) (%load b PD-M) (%load b PD-D)))
-; the date of day number z as a block
 (define (pd-of-day z) (fields->block (cal-civil-from-days z)))
 (define (pd-make proto y m d) (mkobj proto PD-CLASS (pd-checked y m d)))
 (define (pd-checked y m d)
@@ -19,7 +17,6 @@
 (define (pd-in-range b)
   (let ((z (pd-day-num b)))
     (if (if (<= (pd-min-day) z) (<= z (pd-max-day)) #f) b (throw-range (quote date-out-of-range)))))
-; the date with its day clamped to the month (constrain) or refused (reject)
 (define (pd-regulate y m d overflow)
   (cond ((if (< m 1) #t (< 12 m)) (if (%eq? overflow (quote constrain)) (pd-regulate y (clip-int m 1 12) d overflow) (throw-range (quote month-out-of-range))))
         ((< d 1) (if (%eq? overflow (quote constrain)) (pd-regulate y m 1 overflow) (throw-range (quote day-out-of-range))))
@@ -27,7 +24,6 @@
          (if (%eq? overflow (quote constrain)) (pd-regulate y m (cal-days-in-month y m) overflow) (throw-range (quote day-out-of-range))))
         (else (pd-in-range (fields->block (%cons y (%cons m (%cons d (quote ())))))))))
 (define (clip-int n lo hi) (cond ((< n lo) lo) ((< hi n) hi) (else n)))
-; ToIntegerWithTruncation of a JS value: RangeError for NaN and the infinities
 (define (int-trunc v)
   (let ((n (to-number v)))
     (cond ((int? n) n)
@@ -41,13 +37,11 @@
   (if (%null? v) #t
       (if (%eq? (to-string v) (quote iso8601)) #t (throw-range (quote unsupported-calendar)))))
 
-; ---- the constructor and the static methods ----
 (define (pd-construct args nt)
   (if (%null? nt) (throw-type (quote PlainDate-requires-new))
       (let* ((y (int-trunc (arg args 0))) (m (int-trunc (arg args 1))) (d (int-trunc (arg args 2))))
         (begin (iso-calendar-arg (arg args 3))
                (pd-make (proto-from nt (pd-proto)) y m d)))))
-; a PlainDate, a property bag or an ISO string as a block (ToTemporalDate)
 (define (pd-from-value v ov)
   (cond ((cls? v PD-CLASS) (fields->block (block->list (%load v 3) PD-COUNT)))
         ((str? v) (parse-date-string v))
@@ -65,7 +59,6 @@
     (cond ((not (%null? m)) (int-trunc m))
           ((%null? mc) (throw-type (quote missing-date-field)))
           (else (month-of-code (to-string mc))))))
-; "M01".."M12" as its month, else RangeError
 (define (month-of-code s)
   (if (if (= (tlen s) 3) (if (= (tcode s 0) 77) (= (tcode s 1) 48) #f) #f)
       (let ((n (- (tcode s 2) 48))) (if (if (<= 1 n) (<= n 9) #f) n (throw-range (quote invalid-month-code))))
@@ -87,7 +80,6 @@
 (define (pd-make-copy b) (mkobj (pd-proto) PD-CLASS b))
 (define (cmp-days a b) (cond ((< (pd-day-num a) (pd-day-num b)) -1) ((< (pd-day-num b) (pd-day-num a)) 1) (else 0)))
 
-; ---- getters and text ----
 (define (month-code m) (%symbytes (%cons 77 (digits-codes m 2 (quote ())))))
 (define (iso-thursday dn) (+ dn (- 4 (cal-weekday dn))))
 (define (iso-week-year b) (%car (cal-civil-from-days (iso-thursday (pd-day-num b)))))
@@ -128,23 +120,18 @@
                              ((%eq? s (quote always)) CAL-SUFFIX) ((%eq? s (quote critical)) CAL-SUFFIX)
                              (else (throw-range (quote invalid-calendar-name)))))))
 
-; ---- arithmetic: AddISODate and the calendar difference ----
 (define (pd-check-day z) (if (if (<= (pd-min-day) z) (<= z (pd-max-day)) #f) (pd-of-day z) (throw-range (quote date-out-of-range))))
-; the date plus years, months, weeks and days (in that order of units; months constrain or refuse)
 (define (pd-add-iso b years months weeks days ov)
   (let* ((tm (+ (* (+ (%load b PD-Y) years) MONTHS-PER-YEAR) (+ (- (%load b PD-M) 1) months)))
          (y2 (cal-floor-div tm MONTHS-PER-YEAR))
          (m2 (+ 1 (cal-floor-mod tm MONTHS-PER-YEAR)))
          (mid (pd-regulate y2 m2 (%load b PD-D) ov)))
     (pd-check-day (+ (pd-day-num mid) (+ (* weeks CAL-WEEK-DAYS) days)))))
-; the 24-hour days of a duration's time part, counted from its day field
 (define (dur-days-total dur) (+ (%load dur U-DAY) (sb-int (%car (sb-divmod (dur-hms dur) (sb-of DAY-NS))))))
 (define (pd-add b dur ov sgn)
   (pd-add-iso b (* sgn (%load dur U-YEAR)) (* sgn (%load dur U-MONTH)) (* sgn (%load dur U-WEEK))
               (* sgn (dur-days-total dur)) ov))
-; sign of the comparison of two dates by day number
 (define (pd-date-sign a b) (cmp-days a b))
-; the years, months and days from one to two, with the largest unit lu (year, month, week or day)
 (define (pd-difference one two lu)
   (let ((sign (pd-date-sign two one)))
     (cond ((= sign 0) (dur-zeros))
@@ -155,7 +142,6 @@
   (let* ((days (- (pd-day-num two) (pd-day-num one)))
          (weeks (if (= lu U-WEEK) (%div days CAL-WEEK-DAYS) 0)))
     (diff-block 0 0 weeks (- days (* weeks CAL-WEEK-DAYS)))))
-; years first, then months, each taken while the date stays short of two; the days are what is left
 (define (calendar-difference one two sign lu)
   (let* ((years0 (fit-years one two sign))
          (rest0 (- (months-between one two) (* years0 MONTHS-PER-YEAR)))
@@ -173,7 +159,6 @@
   (if (overshoots? (pd-add-iso one years rest 0 0 (quote constrain)) two sign) (- rest sign) rest))
 (define (overshoots? mid two sign) (> (* sign (pd-date-sign mid two)) 0))
 
-; ---- with, add, until ----
 (define (pd-with b v o)
   (if (obj? v) 0 (throw-type (quote with-not-object)))
   (let* ((dd (js-get v (quote day))) (mo (js-get v (quote month))) (mc (js-get v (quote monthCode))) (yy (js-get v (quote year))))
@@ -216,8 +201,6 @@
         (bi "withCalendar" 1 (quote any) (quote (any))
             (fn (t v) (begin (iso-calendar-arg v) (pd-make-copy (pd-slots t)))))))
 
-
-; ---- ISO date strings: [+-]YYYYYY or YYYY, then -MM-DD or MMDD, then an optional time (no UTC designator) ----
 (define (fixed-digits s i n acc)
   (if (= n 0) acc
       (let ((c (tcode s i)))

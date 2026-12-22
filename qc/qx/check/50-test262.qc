@@ -1,9 +1,3 @@
-; ---- Test262: `qx check test262 [FILTER...]` ----
-; Each test under tests/test262/test/FILTER (a folder or a file; the sample when none) runs as a script on
-; the kernel (`qx show value`) once per mode its flags allow, after the harness (assert.js, sta.js, the async
-; printer, its includes). A test passes when no run shows an error (`(error`, `qx:`, `...Error:` up front)
-; and an async one prints Test262:AsyncTestComplete; a negative test passes when every run errs naming
-; its type (a parse-phase one only has to err). Options: see t262-opts.
 (define (T262) (quote tests/test262/))
 (define (T262-SAMPLE) (quote (built-ins/Array/prototype/map)))
 (define (T262-LIMIT) 20000)
@@ -14,7 +8,6 @@
 (define (blank? c) (mem? c (quote (32 9 13 10))))
 (define (skip-blank bs) (if (%null? bs) bs (if (blank? (%car bs)) (skip-blank (%cdr bs)) bs)))
 (define (word bs) (if (%null? bs) bs (let ((c (%car bs))) (if (if (blank? c) #t (mem? c (quote (44 93 91)))) (quote ()) (%cons c (word (%cdr bs)))))))
-; the names in "[a, b]" at the start of bs (after blanks)
 (define (bracket bs)
   (let ((b (skip-blank bs)))
     (if (if (%null? b) #t (if (= (%car b) 91) #f #t)) #f (bracket-items (%cdr b) (quote ())))))
@@ -24,13 +17,11 @@
         (if (= (%car r) 44) (bracket-items (%cdr r) acc)
             (let ((w (word r))) (bracket-items (drop-n r (len w)) (%cons (text w) acc)))))))
 (define (key-list key meta) (let ((t (find-tail (bytes key) meta))) (if t (bracket t) #f)))
-; the "- NAME.js" lines of bs, the YAML list form of includes
 (define (dash-lines bs acc)
   (if (%null? bs) (rev acc (quote ()))
       (let ((l (skip-blank (line bs))) (rest (let next ((b bs)) (if (%null? b) b (if (= (%car b) 10) (%cdr b) (next (%cdr b)))))))
         (dash-lines rest (if (if (%null? l) #f (= (%car l) 45)) (let ((w (word (skip-blank (%cdr l))))) (if (suffix? (quote .js) (text w)) (%cons (text w) acc) acc)) acc)))))
 (define (before needle hay) (if (%null? hay) hay (if (prefix? needle hay) (quote ()) (%cons (%car hay) (before needle (%cdr hay))))))
-; (includes flags negative): negative is (phase type) or #f
 (define (t262-meta src)
   (let ((m (let ((t (find-tail (bytes (quote /*---)) (bytes src)))) (if t (before (bytes (quote ---*/)) t) (quote ())))))
     (let ((inc (key-list (quote includes:) m)) (flags (key-list (quote flags:) m)) (neg (find-tail (bytes (quote negative:)) m)))
@@ -49,15 +40,11 @@
   (if (if (mem? (quote raw) flags) #t (mem? (quote noStrict) flags)) (list (text (quote ())))
       (if (mem? (quote onlyStrict) flags) (list (STRICT)) (list (text (quote ())) (STRICT)))))
 (define (STRICT) (%symcat (quote "\"use strict\";") (nl)))
-; the test files under a filter: a .js file itself, or a folder walked in byte order (fixtures skipped)
 (define (t262-walk path)
   (if (suffix? (quote .js) path) (if (has-text? (quote _FIXTURE) path) (quote ()) (list path))
       (let ((names (%sys-list (cat (list (T262) (quote test/) path)))))
         (append-all (map (fn (n) (t262-walk (cat (list path (quote /) n)))) names)))))
 (define (strip-slash p) (let ((r (rev (bytes p) (quote ())))) (if (if (%null? r) #f (= (%car r) 47)) (text (rev (%cdr r) (quote ()))) p)))
-; A test's runs: (path neg flags (job ...)); each job's script is written to its own temp file. A job runs the
-; script on the prebuilt JS image (`qx run`), or as bytecode (`qx show value`) with --bc; a module test runs
-; once, as a module (on the image only).
 (define (t262-case path i bc)
   (let* ((src (%sys-read (cat (list (T262) (quote test/) path)))) (m (t262-meta src)) (flags (nth m 1))
          (module (mem? (quote module) flags)) (pre (prelude flags (nth m 0))))
@@ -73,7 +60,6 @@
 (define (t262-err? out)
   (if (has-text? (quote "(error") out) #t
       (let ((bs (bytes out))) (if (prefix? (bytes (quote qx:)) bs) #t (if (find-tail (bytes (quote Error:)) (take bs 10)) #t #f)))))
-; a run's verdict: #t, or why it failed
 (define (t262-run-ok c out)
   (let ((neg (nth c 1)) (err (t262-err? out)))
     (if neg
@@ -82,12 +68,10 @@
 (define (t262-verdict c outs)
   (if (%null? (nth c 3)) (quote module)
       (let first ((os outs)) (if (%null? os) #t (let ((v (t262-run-ok c (%car os)))) (if (%eq? v #t) (first (%cdr os)) v))))))
-; a run's output; a run killed at the limit or ending with a nonzero status (a crash prints nothing) errs
 (define (t262-out r)
   (if (= (nth r 0) -1) (quote "(error timeout)")
       (if (= (nth r 0) 0) (%symcat (nth r 2) (nth r 3)) (cat (list (quote "(error exit ") (itos (nth r 0)) (quote ") ") (nth r 2) (nth r 3))))))
 (define (flat-line s) (text (map (fn (b) (if (= b 10) 32 (if (= b 9) 32 b))) (take (bytes s) 200))))
-; options before the filters: --list FILE (PASS/FAIL lines), --every N (every Nth file), --bc (bytecode, not the image)
 (define (t262-opts ws list-file every bc)
   (if (if (%null? ws) #f (%eq? (%car ws) (quote --list))) (t262-opts (%cdr (%cdr ws)) (%car (%cdr ws)) every bc)
       (if (if (%null? ws) #f (%eq? (%car ws) (quote --every))) (t262-opts (%cdr (%cdr ws)) list-file (%car (%sys-parse (%car (%cdr ws)))) bc)
@@ -104,7 +88,6 @@
            (say (list (quote "kernel test262: ") (itos pass) (quote " / ") (itos (len paths)) (quote " passed in ") (itos (- (%sys-clock) start)) (quote " ms")))
            0)))
 (define (t262-cases ps i bc) (if (%null? ps) ps (%cons (t262-case (%car ps) i bc) (t262-cases (%cdr ps) (+ i 1) bc))))
-; each case's verdict, its runs' results read from job j on
 (define (t262-verdicts cs j)
   (if (%null? cs) cs
       (let* ((c (%car cs)) (k (len (nth c 3))))

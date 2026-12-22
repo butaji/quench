@@ -1,12 +1,3 @@
-; spec.qc: the specializer of the one mix, a two-level interpreter of annotated KQ (bta.qc makes the
-; annotation). (spec ANN SVALS) is the residual KQ term of ANN = (ROOT LAMTAB FREES) under SVALS, the
-; static free names' values ((name value) ...). Every choice it makes reads ANN only, so mix applied to
-; spec with ANN static (P2) and to itself (P3) folds those choices away: compilers come out of mix.
-;
-; Values: (S v) static datum, (P a b) static pair, (F l env) static closure of lambda l, (R c) residual
-; code. An environment is a list of (id . cell), a cell a 1-word block holding a value. Residual code is
-; A-normal: each dynamic operation is a let binding in the current scope buf.
-
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
 (define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
@@ -20,9 +11,6 @@
       (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
       (%eq? a b)))
 
-; residual names: base, the unit's tag, %n, n spelled with the digit symbols d0..d9; the A-normal
-; scope. A unit (the main term, or one residual function) owns nctr, buf and unit from its start,
-; so its code is a function of its memo key alone.
 (define nctr 0)
 (define buf (quote ()))
 (define unit (quote m))
@@ -30,8 +18,6 @@
 (define (num->sym n) (if (%lt n 10) (nth digits n) (%symcat (num->sym (%div n 10)) (nth digits (%rem n 10)))))
 (define (fresh base) (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat unit (%symcat (quote %) (num->sym nctr))))))
 (define (emit e) (let ((n (fresh (quote v)))) (begin (set! buf (%cons (list n e) buf)) (list (quote R) n))))
-; a scope also bounds a static fault: an op on static operands that fails (in a branch the run may
-; never take) ends its scope's code with that op, so the residual faults exactly where the program would
 (define (scope-term f)
   (let ((saved buf))
     (begin (set! buf (quote ()))
@@ -49,22 +35,18 @@
         ((%eq? (%kind v) (quote list)) (%car (%cdr (emit (list (quote %cons) (lift-const (%car v)) (lift-const (%cdr v)))))))
         ((if (%eq? (%kind v) (quote sym)) (if (nil-text? v) 1 (sym-unsafe? v 0)) 0) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
         (else (list (quote quote) v))))
-; a symbol whose text does not read back (empty, a blank, a paren, or nil, which reads as the nil value)
-; is residual as its bytes
 (define (nil-text? v)
   (if (%eq (%symbyte v 0) 110) (if (%eq (%symbyte v 1) 105) (if (%eq (%symbyte v 2) 108) (%lt (%symbyte v 3) 0) 0) 0) 0))
 (define (sym-unsafe? v i)
   (let ((c (%symbyte v i)))
     (if (%lt c 0) (%eq i 0) (if (%lt c 33) 1 (if (%eq c 40) 1 (if (%eq c 41) 1 (sym-unsafe? v (%add i 1))))))))
 (define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
-; a quoted list reads back as itself when no symbol in it is unsafe
 (define (readable? v)
   (cond ((%eq? (%kind v) (quote list)) (if (readable? (%car v)) (readable? (%cdr v)) 0))
         ((%eq? (%kind v) (quote sym)) (if (nil-text? v) 0 (if (sym-unsafe? v 0) 0 1)))
         (else 1)))
 (define (proper? v) (if (%eq? (%kind v) (quote list)) (proper? (%cdr v)) (%null? v)))
 
-; values and environments
 (define (tag v) (%car v))
 (define (raw v) (if (%eq? (tag v) (quote S)) (%car (%cdr v)) (fail (list (quote not-static) v))))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
@@ -74,8 +56,6 @@
   (let ((t (tag v)))
     (if (%eq? t (quote S)) (let ((x (%car (%cdr v)))) (if (%eq? (%kind x) (quote int)) (if (%eq x 0) 0 1) (if (%eq? x (quote #f)) 0 1)))
         (if (%eq? t (quote R)) (fail (quote dynamic-test)) 1))))
-; lamtab entries: (l pids body fvs pdyn), in a static binary trie on the label's bits (low bit first),
-; so a lookup is a few static steps: it folds away when mix specializes spec
 (define (entry l lt) (if (%eq? (%car lt) (quote E)) (nth lt 1) (entry (%shr l 1) (if (%eq (%and l 1) 0) (nth lt 1) (nth lt 2)))))
 (define (bit-of e s) (%and (%shr (%car e) s) 1))
 (define (lam-trie es s)
@@ -83,19 +63,14 @@
    (if (%null? (%cdr es)) (list (quote E) (%car es))
       (list (quote N) (lam-trie (keep-bit es s 0) (%add s 1)) (lam-trie (keep-bit es s 1) (%add s 1))))))
 (define (keep-bit es s v) (if (%null? es) (quote ()) (if (%eq (bit-of (%car es) s) v) (%cons (%car es) (keep-bit (%cdr es) s v)) (keep-bit (%cdr es) s v))))
-; a closure's environment: its free variables' cells (shared, so letrec cells filled later are seen)
 (define (restrict ids env) (if (%null? ids) (quote ()) (%cons (%cons (%car ids) (cell-of (%car ids) env)) (restrict (%cdr ids) env))))
 (define (cell-of id env) (let ((e (assoc-name id env))) (if e (%cdr e) (fail (list (quote unbound) id)))))
 (define (e-pids e) (nth e 1)) (define (e-body e) (nth e 2)) (define (e-fvs e) (nth e 3)) (define (e-pdyn e) (nth e 4))
-; the body f runs: cs pairs each candidate label with the body (its own or a copy) the call runs;
-; The Trick: each test is on a static label
 (define (pick f cs lt)
   (if (%null? cs) (fail (quote no-candidate))
       (if (%eq (nth f 1) (%car (%car cs))) (entry (nth (%car cs) 1) lt) (pick f (%cdr cs) lt))))
 
-; static operations on values
 (define (kind-of v) (let ((t (tag v))) (if (%eq? t (quote S)) (%kind (raw v)) (if (%eq? t (quote P)) (quote list) (if (%eq? t (quote B)) (%kind (nth v 1)) (quote fn))))))
-; the static ops: (name operand-kinds fn); an operand of the wrong kind is a fault, never folded
 (define I2 (quote (int int))) (define F2 (quote (float float)))
 (define HOST
   (list (list (quote %add) I2 (fn (a b) (%add a b))) (list (quote %sub) I2 (fn (a b) (%sub a b)))
@@ -132,7 +107,6 @@
           ((%eq? h (quote %kind)) (list (quote S) (kind-of a)))
           ((%eq? h (quote %eq?)) (list (quote S) (if (%eq? (tag a) (quote S)) (if (%eq? (tag b) (quote S)) (%eq? (raw a) (raw b)) 0) (%eq? a b))))
           (else (list (quote S) (host h (map datum as)))))))
-; a static block (B block): made at specialization time, its words spec values (0: never stored)
 (define (blk-head? h) (case h ((%alloc %load %store %len) 1) (else 0)))
 (define (blk-op h a b as)
   (cond ((%eq? h (quote %alloc)) (list (quote B) (%alloc (raw a))))
@@ -140,10 +114,8 @@
         ((%eq? h (quote %len)) (list (quote S) (%len (nth a 1))))
         ((%eq? h (quote %load)) (let ((w (%load (nth a 1) (raw b)))) (if (%eq? (%kind w) (quote list)) w (list (quote S) 0))))
         (else (begin (%store (nth a 1) (raw b) (arg as 2)) (arg as 2)))))
-; a static value as one datum (a static pair's parts, all static)
 (define (datum v) (if (%eq? (tag v) (quote P)) (%cons (datum (nth v 1)) (datum (nth v 2))) (raw v)))
 
-; lifting a value into residual code
 (define (lift v lt)
   (let ((t (tag v)))
     (cond ((%eq? t (quote R)) (nth v 1))
@@ -153,8 +125,6 @@
           (else (lift-fn v (entry (nth v 1) lt) lt)))))
 (define (lift-all vs lt) (map (fn (v) (lift v lt)) vs))
 
-; memo keys: the static skeleton of values, residual code becoming holes (a name once, by the
-; table hnames); holes is newest first, nholes its length
 (define holes (quote ())) (define nholes 0) (define hnames 0)
 (define KEY-SLOTS 16)
 (define (hole c)
@@ -163,15 +133,12 @@
         (let ((i nholes))
           (begin (if (%eq? (%kind c) (quote sym)) (hm-put hnames c i) 0)
                  (set! holes (%cons c holes)) (set! nholes (%add i 1)) (list (quote H) i))))))
-;; a closure's skeleton keys its captured cells: a cell met again (a letrec cycle, or a cell two
-;; closures share) is (X i), i its visit order, so identity lives on cells (blocks), never on values
 (define (skel v lt)
   (let ((t (tag v)))
     (cond ((%eq? t (quote R)) (hole (nth v 1)))
           ((%eq? t (quote S)) v) ((%eq? t (quote B)) v)
           ((%eq? t (quote P)) (list (quote P) (skel (nth v 1) lt) (skel (nth v 2) lt)))
           (else (list (quote F) (nth v 1) (map (fn (b) (skel-cell (%cdr b) lt)) (nth v 2)))))))
-;; a cell met holds (seen% i) until the key is made (seen logs (cell . value) to put back)
 (define seen (quote ())) (define nseen 0)
 (define (skel-cell c lt)
   (let ((v (%load c 0)))
@@ -179,8 +146,6 @@
         (begin (set! seen (%cons (%cons c v) seen)) (%store c 0 (list (quote seen%) nseen)) (set! nseen (%add nseen 1))
                (list (quote C) (skel v lt))))))
 (define (unmark cs) (if (%null? cs) 0 (begin (%store (%car (%car cs)) 0 (%cdr (%car cs))) (unmark (%cdr cs)))))
-; the value of a skeleton with holes named by names (a block: hole i is names[i]); made is the
-; cells rebuilt so far by visit order (a table), nmade their count
 (define made 0) (define nmade 0)
 (define (as-block xs) (fill-block (%alloc (len xs)) 0 xs))
 (define (fill-block b i xs) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-block b (%add i 1) (%cdr xs)))))
@@ -200,7 +165,6 @@
 (define (skel-all vs lt) (map (fn (v) (skel v lt)) vs))
 (define (skel-cells cs lt) (map (fn (c) (skel-cell c lt)) cs))
 
-; residual functions: a memo entry is (hash key name); defs are (name params body hash)
 (define memo (quote ()))
 (define defs (quote ()))
 (define (hkey x h) (hkey-by x h 31 1000000007))
@@ -209,7 +173,6 @@
         ((%eq? (%kind x) (quote int)) (%rem (%add (%mul h m) (%rem x 1000003)) p))
         ((%eq? (%kind x) (quote sym)) (%rem (%add (%mul h m) (%and (%hash x) 1048575)) p))
         (else (%rem (%add (%mul h m) 3) p))))
-; a residual function's name is its key's two hashes (about 60 bits), whatever order units run in
 (define (key-name key h) (%symcat (quote f) (%symcat (num->sym h) (%symcat (quote %) (num->sym (hkey-by key 0 131 998244353))))))
 (define MEMO-SLOTS 4096)
 (define (memo-new) (%alloc MEMO-SLOTS))
@@ -217,8 +180,6 @@
 (define (memo-find h key es) (if (if (%eq? (%kind es) (quote list)) 0 1) 0 (if (if (%eq h (%car (%car es))) (equal? (nth (%car es) 1) key) 0) (%car es) (memo-find h key (%cdr es)))))
 (define (memo-get h key table) (memo-find h key (%load table (bucket h))))
 (define (memo-put h key g table) (let ((es (%load table (bucket h)))) (%store table (bucket h) (%cons (list h key g) (if (%eq? (%kind es) (quote int)) (quote ()) es)))))
-; the call of the residual function for key (its skeleton made with holes); a new key's unit,
-; (name hash hole-count body-of), waits in pending: body-of is a fn of the hole names
 (define pending (quote ()))
 (define (variant key body-of)
   (let ((h (hkey key 0)) (hs (reverse holes)))
@@ -228,19 +189,15 @@
             (begin (memo-put h key g memo)
                    (set! pending (%cons (list g h (len hs) body-of) pending))
                    (emit (%cons g hs))))))))
-; runs a unit from a fresh state; its def joins defs
 (define (spec-unit u)
   (begin (set! nctr 0) (set! buf (quote ())) (set! unit (%car u)) (set! made (hm-new KEY-SLOTS)) (set! nmade 0)
     (let ((names (fresh-n (nth u 2))))
       (set! defs (%cons (list (%car u) names ((nth u 3) names) (nth u 1)) defs)))))
 (define (fresh-n n) (if (%eq n 0) (quote ()) (let ((x (fresh (quote h)))) (%cons x (fresh-n (%sub n 1))))))
-; the units, a round at a time: each round runs the units the last one found, in order or reversed;
-; the residual is the same either way (law mix-order)
 (define (drain-units rev)
   (if (%null? pending) 0
       (let ((round (if (%eq rev 1) (reverse pending) pending)))
         (begin (set! pending (quote ())) (map spec-unit round) (drain-units rev)))))
-; defs in hash order (a merge sort), so the residual does not depend on the order units ran in
 (define (by-hash ds) (if (%null? ds) ds (if (%null? (%cdr ds)) ds (let ((h (halves ds (quote ()) (quote ())))) (merge-defs (by-hash (%car h)) (by-hash (%cdr h)))))))
 (define (halves xs a b) (if (%null? xs) (%cons a b) (halves (%cdr xs) b (%cons (%car xs) a))))
 (define (merge-defs a b)
@@ -251,14 +208,12 @@
     (let ((k (f))) (begin (unmark seen) k))))
 (define (fresh-all xs) (map (fn (x) (fresh (quote p))) xs))
 (define (dyns ids) (map (fn (q) (list (quote R) q)) ids))
-; a static closure as code: the call of its residual maker, specialized once per captured skeleton
 (define (lift-fn f e lt)
   (let ((sks (keyed (fn () (skel-cells (captured f e) lt)))))
     (nth (variant (list (quote L) (nth f 1) sks)
            (fn (names) (let ((cap (zip-cells (e-fvs e) sks (as-block names) lt)) (qs (fresh-all (e-pids e))))
                          (list (quote fn) qs (sp-term (e-body e) (bind (e-pids e) (dyns qs) cap) lt)))))
          1)))
-; a memoized call: dynamic parameters generalized, the rest keyed by skeleton
 (define (gen-args as pd lt) (if (%null? as) (quote ()) (%cons (if (%eq (%car pd) 1) (list (quote R) (lift (%car as) lt)) (%car as)) (gen-args (%cdr as) (%cdr pd) lt))))
 (define (mcall f cs as lt)
   (let ((e (pick f cs lt)))
@@ -270,11 +225,8 @@
                           (sp-term (e-body e) (bind (e-pids e) vs (zip-cells (e-fvs e) (%cdr sks) ns lt)) lt)))))))))
 (define (ucall f cs as lt) (let ((e (pick f cs lt))) (sp (e-body e) (bind (e-pids e) as (nth f 2)) lt)))
 
-; the two-level interpreter
 (define (sp-all ts env lt) (if (%null? ts) (quote ()) (let ((v (sp (%car ts) env lt))) (%cons v (sp-all (%cdr ts) env lt)))))
-; a let makes its fns first, then evaluates its other bindings in order (as the machine does)
 (define (lam-node? t) (%eq? (%car t) (quote lam)))
-;; env2 begins with the cells of bs, in order: init walks the two together
 (define (init bs cells env lt fns)
   (if (%null? bs) 0
       (begin (if (%eq (lam-node? (nth (%car bs) 1)) fns) (%store (%cdr (%car cells)) 0 (sp (nth (%car bs) 1) env lt)) 0)
@@ -301,7 +253,6 @@
           ((%eq? h (quote ucall)) (let ((f (sp (nth t 1) env lt))) (ucall f (nth t 2) (sp-all (nth t 3) env lt) lt)))
           (else (let ((f (sp (nth t 1) env lt))) (mcall f (nth t 2) (sp-all (nth t 3) env lt) lt))))))
 
-; svals by name in a symbol table
 (define (init-env frees svals) (env-of frees (hm-rows svals (hm-new (%add 1 (len svals))))))
 (define (hm-rows rows m) (if (%null? rows) m (begin (hm-put m (%car (%car rows)) (nth (%car rows) 1)) (hm-rows (%cdr rows) m))))
 (define (env-of frees m)

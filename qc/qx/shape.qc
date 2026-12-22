@@ -1,15 +1,9 @@
-; qx qc qc/qx/shape.qc FILE: the manifesto's shape limits on one QC file. Prints one line per breach,
-; "FILE:LINE NAME what", and nothing when the file keeps them: a file at most (FILE-LINES) lines, a
-; top-level form at most (FORM-LINES), and a form's cyclomatic complexity (1 + its decision points:
-; each if, when, unless, while, cond clause but else, and each and/or operand after the first) at most
-; (COMPLEXITY). A form starts at a line whose first byte is "(" once the form before it is closed.
 (define (FILE-LINES) 500)
 (define (FORM-LINES) 40)
 (define (COMPLEXITY) 10)
 (define (map f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))
 (define (sum xs) (if (%null? xs) 0 (+ (%car xs) (sum (%cdr xs)))))
 (define (len xs) (if (%null? xs) 0 (+ 1 (len (%cdr xs)))))
-; The file's lines, each a list of bytes, in order.
 (define (split src)
   (let loop ((i (- (%byte-len src) 1)) (cur (quote ())) (acc (quote ())))
     (if (< i 0) (%cons cur acc)
@@ -17,7 +11,6 @@
           (if (= b 10) (loop (- i 1) (quote ()) (%cons cur acc)) (loop (- i 1) (%cons b cur) acc))))))
 (define (text bs) (%symbytes bs))
 (define (starts-form? l) (if (%null? l) #f (= (%car l) 40)))
-; ((LINE . FORM-LINES-AS-BYTES) ...): each form's first line number and its lines, joined.
 (define (forms ls)
   (let loop ((ls ls) (n 1) (start 0) (open 0) (cur (quote ())) (acc (quote ())))
     (if (%null? ls) (reverse (if (= start 0) acc (%cons (list start (reverse cur)) acc)))
@@ -25,7 +18,6 @@
           (if (if (starts-form? l) (< open 1) #f)
               (loop (%cdr ls) (+ n 1) n (depth l) (list l) (if (= start 0) acc (%cons (list start (reverse cur)) acc)))
               (loop (%cdr ls) (+ n 1) start (+ open (depth l)) (if (= start 0) cur (%cons l cur)) acc))))))
-; The net open parens of a line (strings, chars and comments skipped).
 (define (depth l)
   (let walk ((l l) (d 0) (str #f))
     (if (%null? l) d
@@ -39,7 +31,6 @@
                 (else (walk (%cdr l) d #f)))))))
 (define (drop3 l) (if (%null? l) l (if (%null? (%cdr l)) (%cdr l) (if (%null? (%cdr (%cdr l))) (%cdr (%cdr l)) (%cdr (%cdr (%cdr l)))))))
 (define (reverse xs) (let loop ((xs xs) (acc (quote ()))) (if (%null? xs) acc (loop (%cdr xs) (%cons (%car xs) acc)))))
-; Lines of a form, its trailing blank and comment lines not counted.
 (define (code-line? l) (let skip ((l l)) (if (%null? l) #f (if (= (%car l) 32) (skip (%cdr l)) (if (= (%car l) 59) #f #t)))))
 (define (form-lines f) (let ((ls (reverse (nth f 1)))) (let drop ((ls ls)) (if (%null? ls) 0 (if (code-line? (%car ls)) (len ls) (drop (%cdr ls)))))))
 (define (nth xs i) (if (= i 0) (%car xs) (nth (%cdr xs) (- i 1))))

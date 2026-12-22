@@ -1,4 +1,3 @@
-; ---- statements: (fn (env) signal) ----
 (define (cblock ss sc)
   (let ((ns (lexical-decls ss)))
     (if (%null? ns) (cstmts (hoist-first ss) sc)
@@ -10,7 +9,6 @@
         (else (cs-seq (cstmt (%car ss) sc) (cstmts (%cdr ss) sc)))))
 (define (cstmt-opt s sc) (if (%null? s) (fn (env) NORMAL) (if (is-fn s) (cblock (list1 s) sc) (cstmt s sc))))
 (define (cstmt s sc) (cstmt-l s sc (quote ())))
-; s with the labels it carries (a loop takes them as its own)
 (define (cstmt-l s sc labels)
   (let ((t (tag s)))
     (case t
@@ -36,7 +34,6 @@
       ((Switch) (cs-switch s sc labels))
       ((With) (cs-with s sc))
       (else (csk-unsupported t)))))
-; the arms of cstmt-l that build their own code
 (define (csk-expr s sc) (let ((c (cx (kid s 1) sc))) (fn (env) (begin (c env) NORMAL))))
 (define (csk-funcdecl s sc)
   (let ((s1 (cx-init (name-of (kid s 1)) sc)) (f (cx-func (fn-decl-as-expr s) sc (name-of (kid s 1)))))
@@ -65,7 +62,6 @@
 (define (cs-labeled s sc labels)
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))
     (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r)))))
-; for: a let/const head gets a fresh copy of its bindings for each iteration
 (define (cs-for s sc labels)
   (let* ((init (kid s 1)) (ns (if (%null? init) (quote ()) (lexical-decls (list1 init)))) (sc2 (bind-names ns sc))
          (i (if (%null? init) (fn (env) NORMAL)
@@ -75,7 +71,6 @@
          (u (cx-opt (kid s 3) sc2)) (b (cstmt-opt (kid s 4) sc2)) (n (len ns)) (kinds (map sc-kind ns))
          (fresh (if (%null? ns) #f (not (%eq? (sc-kind (%car ns)) (quote const))))))
     (if (if (%null? init) #f (using-stmt? init))
-        ; a using head: its values are disposed once the loop is over
         (let ((run (cs-using-with (kid init 2) sc2 (using-async? init) (fn (e2) (loop-for t u b e2 labels n fresh (drop e2 n))))))
           (fn (env) (run (push-locals kinds env))))
         (fn (env) (let ((env2 (push-locals kinds env))) (begin (i env2) (loop-for t u b (if fresh (copy-frame env2 n env) env2) labels n fresh env)))))))
@@ -89,8 +84,6 @@
             (let ((env2 (if fresh (copy-frame env n outer) env))) (begin (u env2) (loop-for t u b env2 labels n fresh outer)))
             s))
       NORMAL))
-; for-in and for-of heads: a declaration (var, let, const: a pattern and its kind) or a target; the
-; binder (fn (env v)) runs in the iteration's frame
 (define (head-binder head sc)
   (if (%eq? (tag head) (quote VarDecl))
       (cx-bind (kid (%car (kid head 2)) 1) sc)
@@ -115,7 +108,6 @@
   (if (if (%eq? (tag head) (quote VarDecl)) (%eq? (decl-kind head) (quote var)) #f)
       (let ((d (%car (kid head 2)))) (if (%null? (kid-or d 2)) (fn (env) 0) (let ((s (cx-bind (kid d 1) sc)) (v (cx (kid d 2) sc))) (fn (env) (s env (v env))))))
       (fn (env) 0)))
-; the enumeration of o: its enumerable string keys, then its prototype's not yet seen, as they stand
 (define (for-in-loop o seen bind b env kinds labels)
   (if (obj? o)
       (let ((r (for-in-keys o (own-keys o) seen bind b env kinds labels)))
@@ -136,12 +128,10 @@
          (async (flag? (kid-or s 4))) (use (head-using head)))
     (fn (env) (let ((iter (if async (get-async-iterator (it (push-locals kinds env))) (get-iterator (it (push-locals kinds env))))))
                 (for-of-loop iter bind b env kinds labels async use)))))
-; a using head disposes each value at the end of its iteration: 'sync, 'async (await using), or #f
 (define (head-using head)
   (if (if (%eq? (tag head) (quote VarDecl)) (const-decl-kind? (decl-kind head)) #f)
       (if (await-using-kind? (decl-kind head)) (quote async) (quote sync))
       #f))
-; each step binds the next value in a fresh frame and runs the body; an abrupt exit closes the iterator
 (define (for-of-loop iter bind b env kinds labels async use)
   (let ((r (iter-step iter async)))
     (if (%eq? r DONE) NORMAL
@@ -174,7 +164,6 @@
 (define (cs-with s sc)
   (let ((o (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) (%cons (%cons (quote %with) (quote with)) sc))))
     (fn (env) (let ((ov (o env))) (b (%cons (box (to-object ov)) env))))))
-; try: the block runs under a reset; a thrown value is (THROWN . v), a suspension passes outward
 (define (try-run b env) (try-handle (guarded (fn () (b env)))))
 (define (try-handle r)
   (if (%eq? (%car r) YIELD)
@@ -185,8 +174,6 @@
 (define (gen-return-marker? v) (if (pair? v) (%eq? (%car v) GENRET) #f))
 (define (cs-try s sc)
   (let* ((b (cblock (kid s 1) sc)) (has-fin (not (%null? (kid-or s 4))))
-         ; the tree writes an empty catch body and no catch alike: a try has a catch or a finally, so with
-         ; neither a body, a parameter nor a finally it is an empty catch (try {} catch {} finally {} is the one miss)
          (has-catch (if (%null? (kid s 3)) (if (%null? (kid s 2)) (not has-fin) #t) #t))
          (param (kid s 2)) (pn (if (%null? param) (quote ()) (pat-names param)))
          (sc-c (bind-names (map (fn (n) (%cons n (if (str-node? param) (quote catch) (quote let)))) pn) sc))
@@ -204,14 +191,10 @@
             (completion r2))))))
 (define (completion r) (if (%eq? (%car r) OK) (%cdr r) (js-throw (%cdr r))))
 
-
-; ---- explicit resource management: a using declaration binds its value, and the rest of its statement list
-; runs under the value's disposal; the declarations of one statement are nested, the last one disposed first
 (define (using-stmt? s) (if (%eq? (tag s) (quote VarDecl)) (const-decl-kind? (decl-kind s)) #f))
 (define (const-decl-kind? k) (if (%eq? k (quote using)) #t (await-using-kind? k)))
 (define (using-async? s) (await-using-kind? (decl-kind s)))
 (define (cs-using-decls ds rest sc async) (cs-using-with ds sc async (cstmts rest sc)))
-; the declarations ds bind in turn, and body (compiled in their scope) runs under their disposal
 (define (cs-using-with ds sc async body)
   (if (%null? ds) body
       (let* ((d (%car ds)) (target (kid d 1)) (init (kid d 2))
@@ -219,8 +202,6 @@
              (inner (cs-using-with (%cdr ds) sc async body)))
         (fn (env) (let* ((x (v env)) (res (using-resource x async)))
                     (begin (s env x) (using-exit res (try-run inner env) async)))))))
-; the resource [value method] of x; null and undefined have no method (#f), and nothing to dispose unless
-; async, where the disposal still awaits; #f for null and undefined in a using
 (define (using-resource x async)
   (cond ((nullish? x) (if async (%cons x #f) #f))
         ((not (obj? x)) (throw-type (quote using-not-object)))
@@ -232,8 +213,6 @@
 (define (using-call res async)
   (let ((r (if (%cdr res) (js-call (%cdr res) (%car res) (quote ())) (quote ()))))
     (if async (await-value r) 0)))
-; the block's completion r, once res is disposed: a dispose error replaces a normal completion, and wraps
-; an error of the block in a SuppressedError (a generator's return passes on with the dispose error alone)
 (define (using-exit res r async)
   (if (not res) (completion r)
       (let ((d (try-run (fn (e) (begin (using-call res async) NORMAL)) 0)))
@@ -241,7 +220,3 @@
               ((%eq? (%car r) OK) (js-throw (%cdr d)))
               ((gen-return-marker? (%cdr r)) (js-throw (%cdr d)))
               (else (js-throw (suppressed-ctor () (list (%cdr d) (%cdr r) "An error was suppressed during disposal.") ())))))))
-
-; ---- classes, private names, super, patterns: js-lib.qc and later sections define
-; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set
-; cx-super-get cx-super-store cx-super-rmw cx-super-call cx-pattern cx-tagged

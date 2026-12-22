@@ -1,10 +1,3 @@
-; js-lib-typed-array.qc: %TypedArray% and its prototype, and the element constructors (one per kind of ty-kinds, js-lib-typed.qc).
-; A typed array's object data is [kind bytes byteOffset length buffer]; length -1 marks a length-tracking view.
-; Every method is a builtin row (js-lib.qc): the this word (typed) checks the receiver before any argument converts.
-; The methods %TypedArray%.prototype shares with Array.prototype are the installed Array.prototype functions (ty-delegate).
-; The hooks js.qc calls for integer-indexed objects (typed-entry, typed-set, typed-keys, typed-absorbs?, typed-delete,
-; typed-define) are here too.
-
 (define (ty-d o) (obj-data o))
 (define (ty-kind o) (%load (ty-d o) 0))
 (define (ty-bytes o) (%load (ty-d o) 1))
@@ -15,7 +8,6 @@
   (let ((d (%alloc 5)))
     (begin (%store d 0 r) (%store d 1 (ty-ab-bytes buf)) (%store d 2 off) (%store d 3 len) (%store d 4 buf)
            (mkobj (kind-proto r) (quote typed) d))))
-; a view of a detached buffer has length 0
 (define (ty-len o)
   (if (ty-oob? o) 0
       (let ((d (ty-d o)))
@@ -23,11 +15,9 @@
 (define (ty-alloc r n)
   (let ((sz (kind-size r))) (begin (ty-check-alloc (%mul n sz)) (ty-make r (ty-ab-new (%load TY 0) (%mul n sz)) 0 n))))
 (define (ty-get o k) (let ((r (ty-kind o))) ((kind-read r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))))))
-; Set of an index: the value converts first; an index out of range is then a no-op
 (define (ty-put o k x)
   (let* ((r (ty-kind o)) (v ((kind-conv r) x)))
     (if (ty-valid? o k) ((kind-write r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))) v) 0)))
-; the element list of a typed array (in order)
 (define (ty-list o) (ty-values o 0 (ty-len o) (quote ())))
 (define (ty-values o i n acc) (if (%lt i n) (ty-values o (%add i 1) n (%cons (ty-get o i) acc)) (rev acc)))
 (define (ty-from-list r xs)
@@ -35,7 +25,6 @@
 (define (ty-fill-list o i xs) (if (%null? xs) 0 (begin (ty-put o i (%car xs)) (ty-fill-list o (%add i 1) (%cdr xs)))))
 (define (ty-source-list a)
   (if (callable? (js-get a SYM-ITER)) (iterate-list a) (arr-list a)))
-; TypedArray.from / of: build with the receiver constructor, then set each element through [[Set]]
 (define (ty-build C xs)
   (let ((o (js-construct C (list (len xs)) C))) (begin (ty-fill-js o 0 xs) o)))
 (define (ty-fill-js o i xs) (if (%null? xs) 0 (begin (js-put o i (%car xs) #t) (ty-fill-js o (%add i 1) (%cdr xs)))))
@@ -45,7 +34,6 @@
     (ty-build C (if (%null? mf) xs (ty-mapped (ty-need-fn mf) ta xs 0)))))
 (define (ty-of C xs) (ty-build C xs))
 
-; ---- constructors: new X(), new X(length), new X(typedArray), new X(object), new X(buffer, byteOffset, length) ----
 (define (ty-construct r nt a b c)
   (let ((P (kind-proto r)))
     (if (%null? nt) (throw-type (quote Constructor-requires-new))
@@ -53,7 +41,6 @@
               ((ty-buffer? a) (ty-view-of r nt P a b c))
               ((tv? a) (ty-with-proto (proto-from nt P) (ty-from-list r (begin (ty-check-len a) (ty-list a)))))
               (else (ty-with-proto (proto-from nt P) (ty-from-object r a)))))))
-; an object that is not a typed array or buffer: its iterator, or else its length is allocated before any element is read
 (define (ty-from-object r a)
   (if (callable? (js-get a SYM-ITER)) (ty-from-list r (iterate-list a))
       (let* ((n (let ((i (ty-int-arg (js-get a (quote length))))) (if (%lt i 0) 0 i))) (o (ty-alloc r n)))
@@ -86,7 +73,6 @@
                     F)))))
 (define (kind-ctor r) (%load r 5))
 
-; ---- %TypedArray% ----
 (define (ty-install-base g)
   (let* ((TAP (%load TY 1))
          (TAF (native-ctor (quote TypedArray) 0 (bi-run (quote any) (quote ()) (fn (nt) (throw-type (quote Abstract-class-TypedArray-not-constructable)))))))
@@ -129,8 +115,6 @@
       (ty-delegate TAP (quote (toLocaleString toString)))
       (def-data TAP SYM-ITER (js-get TAP (quote values)) 5)
       TAF)))
-; the methods shared with Array.prototype: generic over any array-like, so they take the same function object
-; keys, values and entries: the receiver is validated first (ValidateTypedArray), then an Array Iterator over it
 (define (ty-iter o kind) (begin (ty-check-len o) (array-iterator o kind)))
 (define (ty-delegate o names)
   (ty-each-name names (fn (k) (def-data o k (js-get ARRP k) 5))))
@@ -165,7 +149,6 @@
       (let ((v (ty-ref o k)))
         (if (truthy? (js-call f ta (list v k o))) (ty-keep o f ta (%add k 1) n (%cons v acc)) (ty-keep o f ta (%add k 1) n acc)))
       (rev acc)))
-; sorting: a merge sort on the element list; gt a b is true when a sorts after b
 (define (ty-gt cmp r)
   (if (%null? cmp) (if (kind-big? r) (fn (a b) (%lt 0 (jbig-cmp a b))) (fn (a b) (ty-num-gt a b)))
       (fn (a b) (%flt 0.0 (tofloat (to-number (js-call cmp (quote ()) (list a b))))))))
@@ -213,7 +196,6 @@
     (if (%eq? n 0) -1
         (let ((r (ty-seek o (ty-rel from n 0) n 1 (fn (k v) (if (ty-valid? o k) (js-seq v x) 0)))))
           (if r (%car r) -1)))))
-; lastIndexOf: an absent fromIndex (more is ()) searches from the end; an undefined one is 0
 (define (ty-last-start more n)
   (if (%null? more) (%sub n 1)
       (let ((i (ty-int-arg (%car more)))) (if (%lt i 0) (%add n i) (ty-min i (%sub n 1))))))
@@ -241,7 +223,6 @@
 (define (ty-find-index o cb ta) (let ((r (ty-find-run o cb ta #f))) (if r (%car r) -1)))
 (define (ty-find-last o cb ta) (let ((r (ty-find-run o cb ta #t))) (if r (%cdr r) (quote ()))))
 (define (ty-find-last-index o cb ta) (let ((r (ty-find-run o cb ta #t))) (if r (%car r) -1)))
-; reduce: more is the list of the arguments after the callback (() when there is no initial value)
 (define (ty-reduce o cb more rev?)
   (let* ((n (ty-check-len o)) (f (ty-need-fn cb)) (init? (not (%null? more)))
          (step (if rev? -1 1)) (stop (if rev? -1 n)) (k0 (if rev? (%sub n 1) 0)))
@@ -266,18 +247,13 @@
         ((%flt (tofloat a) (tofloat b)) 0)
         (else (if (fneg0? (tofloat a)) 0 (if (fneg0? (tofloat b)) 1 0)))))
 
-; ---- the integer-indexed object: the element at k, the validity of k, the canonical numeric keys ----
 (define (ty-oob? o)
   (let* ((d (ty-d o)) (buf (%load d 4)))
     (if (ty-detached? buf) 1
         (let ((bl (ty-ab-len buf)) (off (%load d 2)) (n (%load d 3)))
           (if (%lt n 0) (%lt bl off) (%lt bl (%add off (%mul n (kind-size (%load d 0))))))))))
-; length -1 marks a length-tracking view: its length follows the buffer's length
-; IsValidIntegerIndex
 (define (ty-valid? o k) (if (int? k) (if (%lt k 0) 0 (%lt k (ty-len o))) 0))
-; the element at k, or undefined when k is not a valid index (Get on an integer-indexed object)
 (define (ty-ref o k) (if (ty-valid? o k) (ty-get o k) (quote ())))
-; CanonicalNumericIndexString: an integer key, or a string s with ToString(ToNumber(s)) = s, or "-0"
 (define (ty-canon? k)
   (if (str? k)
       (let ((c (%symbyte k 0)))
@@ -287,17 +263,13 @@
       0))
 (define (typed-entry o k)
   (if (int? k) (if (ty-valid? o k) (new-entry k (ty-get o k) 7) (quote ())) (if (ty-canon? k) (quote ()) (find o k))))
-; [[Set]] of a canonical numeric key: stored when the receiver is the typed array itself, else dropped (true) unless the index is valid
 (define (typed-set o k x recv)
   (if (typed-absorbs? o k)
       (if (%eq? o recv) (begin (ty-put o k x) #t) (if (ty-valid? o k) (set-walk o k x recv) #t))
       (set-walk o k x recv)))
 (define (typed-keys o) (if (cls? o (quote typed)) (count-keys 0 (ty-len o)) (quote ())))
-; the keys a typed array answers itself: no own entry and no walk of the prototype chain
 (define (typed-absorbs? o k) (if (cls? o (quote typed)) (if (int? k) 1 (ty-canon? k)) 0))
-; [[Delete]]: a valid index is not deletable; any other canonical numeric key is absent
 (define (typed-delete o k) (not (ty-valid? o k)))
-; [[DefineOwnProperty]] of a canonical numeric key: false unless valid and compatible; a value stores
 (define (typed-define o k d)
   (if (ty-valid? o k)
       (if (if (desc-has? d 512) (not (desc-flag? d 4)) 0) #f
@@ -307,11 +279,9 @@
                       (begin (if (desc-has? d 16) (ty-put o k (%load d 0)) 0) #t)))))
       #f))
 
-; ---- species and the stores of a whole list ----
 (define (ty-species-create o cargs)
   (let* ((C (ty-species-ctor o (kind-ctor (ty-kind o)))) (out (js-construct C cargs C)))
     (ty-species-check out cargs)))
-; TypedArraySpeciesCreate validation: a typed array, in bounds, and at least the requested length
 (define (ty-species-check out cargs)
   (begin (if (tv? out) 0 (throw-type (quote species-result-not-typed-array)))
          (if (ty-oob? out) (throw-type (quote species-result-out-of-bounds)) 0)
@@ -327,7 +297,6 @@
     (begin (if (%lt n (%add off sn)) (throw-range (quote offset-out-of-bounds)) 0)
            (ty-set-loop o off s 0 sn))))
 (define (ty-set-loop o off s k n) (if (%lt k n) (begin (ty-put o (%add off k) (js-get s k)) (ty-set-loop o off s (%add k 1) n)) 0))
-; (ty-seek o k end step f): the (k . v) of the first index from k (stepping, up to end) where (f k v) is true, or #f
 (define (ty-seek o k end step f)
   (if (if (%lt 0 step) (%le end k) (%le k end)) #f
       (let ((v (ty-ref o k))) (if (truthy? (f k v)) (%cons k v) (ty-seek o (%add k step) end step f)))))

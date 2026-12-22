@@ -1,5 +1,3 @@
-; js-lib-temporal.qc: the Temporal namespace and what its types share: options, units, field blocks, rounding.
-; Each type file (js-lib-temporal-*.qc) builds its constructor and prototype with these helpers.
 (define (install-temporal g)
   (let ((T (plain-object)))
     (begin (def-data T SYM-TOSTRINGTAG (temporal-tag (quote Temporal)) 4)
@@ -11,26 +9,21 @@
 (define (temporal-tag name) (%symcat (quote Temporal.) name))
 (define GET-PREFIX (%symbytes (quote (103 101 116 32))))
 (define (tm-getter o name run) (def-accessor o name (native (%symcat GET-PREFIX name) 0 run) (quote ()) 4))
-; getter rows: (bi NAME 0 THIS () ALGO), each installed as an accessor get NAME
 (define (def-getters o rows)
   (if (%null? rows) o
       (let ((r (%car rows)))
-        (begin (tm-getter o (%car r) (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))) 
+        (begin (tm-getter o (%car r) (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r)))))))
                (def-getters o (%cdr rows))))))
-; the field block of an object of class cls, or a TypeError
 (define (tm-slots o cls)
   (if (cls? o cls) (%load o 3) (throw-type (quote incompatible-receiver))))
 (define (tm-slot o cls i) (%load (tm-slots o cls) i))
 (define (tm-object proto cls fields)
   (mkobj proto cls (fields->block fields)))
-; a list of field values as a block, value i at slot i
 (define (fields->block xs) (block-fill (%alloc (len xs)) xs 0))
 (define (block-list b i acc) (if (< i 0) acc (block-list b (- i 1) (%cons (%load b i) acc))))
 (define (block->list b n) (block-list b (- n 1) (quote ())))
 (define (block-fill b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (block-fill b (%cdr xs) (+ i 1)))))
 
-; ---- JS values ----
-; a JS number as an int when it is integral, else a TypeError or RangeError
 (define (int-if-integral v)
   (let ((n (to-number v)))
     (cond ((int? n) (fix-zero n))
@@ -39,32 +32,26 @@
           ((%feq (%ffloor n) n) (fix-zero (num-norm n)))
           (else (throw-range (quote not-an-integer))))))
 (define (fix-zero n) (if (neg-zero? n) 0 n))
-; the value of a property that defaults to dflt when undefined
 (define (int-field o k dflt)
   (let ((v (js-get o k))) (if (%null? v) dflt (int-if-integral v))))
 (define (int-of-js v) (if (%null? v) 0 (int-if-integral v)))
 
-; ---- options ----
 (define (opt-get o k) (if (%null? o) (quote ()) (js-get o k)))
-; GetOptionsObject: undefined stands for an empty options bag, anything else must be an object
 (define (options-of v)
   (cond ((%null? v) v)
         ((obj? v) v)
         (else (throw-type (quote options-not-object)))))
-; the option k read through check (applied to its string), or dflt when undefined
 (define (read-option o k dflt check)
   (let ((v (opt-get o k))) (if (%null? v) dflt (check (to-string v)))))
 (define (read-int-option o k dflt lo hi)
   (let ((v (opt-get o k)))
     (if (%null? v) dflt (int-in-range (to-number v) lo hi))))
-; an integral number in [lo, hi], truncated; RangeError otherwise
 (define (int-in-range n lo hi)
   (cond ((nan? n) (throw-range (quote option-out-of-range)))
         ((int? n) (if (if (<= lo n) (<= n hi) #f) n (throw-range (quote option-out-of-range))))
         ((if (%flt n (%i2f lo)) #t (%flt (%i2f hi) n)) (throw-range (quote option-out-of-range)))
         (else (%f2i (%ffloor n)))))
 
-; ---- units: 0..9 are the field slots of a Duration; -1 is "auto" ----
 (define U-YEAR 0)
 (define U-MONTH 1)
 (define U-WEEK 2)
@@ -92,35 +79,28 @@
           ((%eq? u (quote second)) U-SECOND) ((%eq? u (quote millisecond)) U-MS)
           ((%eq? u (quote microsecond)) U-US) ((%eq? u (quote nanosecond)) U-NS)
           (else -1))))
-; a unit name as its slot, or RangeError
 (define (unit-of s) (let ((i (unit-index s))) (if (< i 0) (throw-range (quote invalid-unit)) i)))
 (define (unit-of-or-auto s) (if (%eq? s (quote auto)) U-AUTO (unit-of s)))
-; nanoseconds in one unit of a time slot (day and smaller)
 (define (unit-ns i)
   (cond ((= i U-DAY) DAY-NS) ((= i U-HOUR) HOUR-NS) ((= i U-MINUTE) MINUTE-NS) ((= i U-SECOND) SECOND-NS)
         ((= i U-MS) MS-NS) ((= i U-US) US-NS) (else 1)))
-; the largest of two unit slots (auto -1 is smaller than all)
 (define (larger-unit a b) (if (< a b) a b))
-; the most units of slot i in one unit of slot i-1 (RoundingIncrement limits)
 (define (max-increment i)
   (cond ((= i U-DAY) 1) ((= i U-HOUR) 24) ((or (= i U-MINUTE) (= i U-SECOND)) 60) (else 1000)))
 (define (check-increment i inc)
   (if (if (<= 1 inc) (<= inc (max-increment i)) #f) inc (throw-range (quote invalid-increment))))
 
-; ---- rounding ----
 (define (rounding-mode-of s)
   (cond ((%eq? s (quote ceil)) s) ((%eq? s (quote floor)) s) ((%eq? s (quote expand)) s)
         ((%eq? s (quote trunc)) s) ((%eq? s (quote halfCeil)) s) ((%eq? s (quote halfFloor)) s)
         ((%eq? s (quote halfExpand)) s) ((%eq? s (quote halfTrunc)) s) ((%eq? s (quote halfEven)) s)
         (else (throw-range (quote invalid-rounding-mode)))))
-; a signed integer rounded to a multiple of step (a positive signed integer), by the mode's rule
 (define (sb-round a step mode)
   (let* ((qr (sb-divmod a step)) (q (%car qr)) (r (%cdr qr)))
     (if (sb-zero? r) a
         (if (round-up? mode (sb-sgn a) q (sb-cmp (sb-abs (sb-mul r (sb-of 2))) step))
             (sb-mul (sb-add q (sb-of (sb-sgn a))) step)
             (sb-mul q step)))))
-; does the magnitude go up one step: s the sign of the value, q its truncated quotient, c = sign of 2|r| - step
 (define (round-up? mode s q c)
   (cond ((%eq? mode (quote expand)) #t)
         ((%eq? mode (quote trunc)) #f)
@@ -134,13 +114,10 @@
         ((%eq? mode (quote halfFloor)) (= s -1))
         (else (sb-odd? q))))
 
-; ---- balancing a signed nanosecond count over the time slots from unit u down to ns ----
-; the ten field values of a time count split over slots u..9 (slots below u are 0)
 (define (balance-time ns u) (zeros-then (balance-go ns u) u))
 (define (balance-go ns i)
   (if (> i LAST-UNIT) (quote ())
       (let ((qr (sb-divmod ns (sb-of (unit-ns i)))))
         (%cons (sb-js (%car qr)) (balance-go (%cdr qr) (+ i 1))))))
-; an exact count as a JS number: an int when safe, else the nearest double
 (define (sb-js a) (if (sb-abs-lt a TWO-POW-53) (sb-int a) (sb-float a)))
 (define (zeros-then xs u) (if (= u 0) xs (zeros-then (%cons 0 xs) (- u 1))))

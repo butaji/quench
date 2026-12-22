@@ -1,5 +1,3 @@
-; js-lib-intl-data.qc: static ECMA-402 data as rows, one row per datum. Built into hash tables by js-lib-intl.qc.
-; Values for Intl.supportedValuesOf: (KEY (VALUE ...)), each list sorted as the spec requires.
 (define (intl-value-rows)
   (list
     (list "calendar" (list "buddhist" "chinese" "coptic" "dangi" "ethioaa" "ethiopic" "gregory" "hebrew" "indian" "islamic-civil" "islamic-tbla" "islamic-umalqura" "iso8601" "japanese" "persian" "roc"))
@@ -9,7 +7,6 @@
     (list "timeZone" (list "America/Los_Angeles" "America/New_York" "Asia/Tokyo" "Etc/GMT+1" "Etc/GMT+10" "Etc/GMT+11" "Etc/GMT+12" "Etc/GMT+2" "Etc/GMT+3" "Etc/GMT+4" "Etc/GMT+5" "Etc/GMT+6" "Etc/GMT+7" "Etc/GMT+8" "Etc/GMT+9" "Etc/GMT-1" "Etc/GMT-10" "Etc/GMT-11" "Etc/GMT-12" "Etc/GMT-13" "Etc/GMT-14" "Etc/GMT-2" "Etc/GMT-3" "Etc/GMT-4" "Etc/GMT-5" "Etc/GMT-6" "Etc/GMT-7" "Etc/GMT-8" "Etc/GMT-9" "Europe/London" "Europe/Paris" "UTC"))
     (list "unit" (list "acre" "bit" "byte" "celsius" "centimeter" "day" "degree" "fahrenheit" "fluid-ounce" "foot" "gallon" "gigabit" "gigabyte" "gram" "hectare" "hour" "inch" "kilobit" "kilobyte" "kilogram" "kilometer" "liter" "megabit" "megabyte" "meter" "microsecond" "mile" "mile-scandinavian" "milliliter" "millimeter" "millisecond" "minute" "month" "nanosecond" "ounce" "percent" "petabyte" "pound" "second" "stone" "terabit" "terabyte" "week" "yard" "year"))
   ))
-; Grandfathered tags (lowercase) and their replacements: (FROM TO).
 (define (intl-gf-rows-a)
   (list
     (list "aar-x-private" "aa-x-private")
@@ -54,5 +51,4 @@
     (list "zh-xiang" "hsn")
     (list "zh-yue" "yue")
   ))
-; Tags Intl rejects although they are well formed (lowercase).
 (define (intl-bad-rows) (list "en-gb-oed" "no-bok" "no-nyn" "sgn-ils" "zh-min" "zh-min-nan"))

@@ -1,13 +1,7 @@
-; clean.qc: the residual cleanup of the one mix (spec.qc runs it on what it made): the memoized
-; functions inlined where used once, letrec frames and fixed blocks turned into variables, known
-; lambdas inlined, dead and single-use bindings folded, ops on constants folded.
-
 (define (finish ds main)
   (let ((r (inline-all ds main)))
     (let ((fs (map (fn (d) (list (%car d) (nth d 1) (tidy (nth d 2)))) (%car r))) (m (tidy (nth r 1))))
       (short-names (clean (if (%null? fs) m (list (quote let) (fn-binds-of fs) m)) 8)))))
-;; the residual's made names (a % past the first byte: unit-tagged, long) renamed v%n in the order they
-;; first occur, so the text is short and depends on the term alone
 (define (short-names t) (begin (set! RENAMES (hm-new 4096)) (set! NRENAMED 0) (rename-in t)))
 (define RENAMES 0) (define NRENAMED 0)
 (define (made-name? x) (if (%eq (%symbyte x 0) 37) 0 (has-pct? x 1)))
@@ -22,17 +16,12 @@
         (let ((y (begin (set! NRENAMED (%add NRENAMED 1)) (%symcat (quote v%) (num->sym NRENAMED)))))
           (begin (hm-put RENAMES x y) y)))))
 (define (zip xs ys) (if (%null? xs) (quote ()) (%cons (%cons (%car xs) (%car ys)) (zip (%cdr xs) (%cdr ys)))))
-; t with each name of the pairs al replaced by its term (through a symbol table)
 (define (subst t al) (subst-in t (hm-pairs al (hm-new (%add 1 (len al))))))
 (define (hm-pairs al m) (if (%null? al) m (begin (hm-put m (%car (%car al)) (%cdr (%car al))) (hm-pairs (%cdr al) m))))
 (define (subst-in t m)
   (cond ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) t (map (fn (x) (subst-in x m)) t)))
         ((%eq? (%kind t) (quote sym)) (let ((hit (hm-get m t))) (if (%eq? (%kind hit) (quote list)) (%cdr hit) t)))
         (else t)))
-; the memo defs are inlined where they are used: a def used at most once is expanded (no copies),
-; a def used more often stays a def, and a call cycle keeps one member (the feedback set), so the
-; expanded defs call each other acyclically and each expansion is computed once. A call's expansion
-; is its body with the parameters renamed to the call's arguments.
 (define (keep-if xs f) (if (%null? xs) (quote ()) (if (f (%car xs)) (%cons (%car xs) (keep-if (%cdr xs) f)) (keep-if (%cdr xs) f))))
 (define (concat-map f xs) (if (%null? xs) (quote ()) (app (f (%car xs)) (concat-map f (%cdr xs)))))
 (define (callees t names acc)
@@ -44,8 +33,6 @@
 (define (graph-into es m) (if (%null? es) m (begin (hm-put m (%car (%car es)) (nth (%car es) 1)) (graph-into (%cdr es) m))))
 (define (name-set xs) (hm-names xs 1 (hm-new (%add 1 (len xs)))))
 (define (any? f xs) (if (%null? xs) 0 (if (f (%car xs)) 1 (any? f (%cdr xs)))))
-; peels the pool: a def with no caller or no callee among the pool goes; a pool that is stuck on
-; a cycle moves its first member to kept. Returns kept. (gm: name -> callees; pool sets hashed)
 (define (peel gm pool kept)
   (let ((ps (name-set pool)))
     (let ((ts (name-set (concat-map (fn (n) (keep-if (succs gm n) (fn (m) (hm-get ps m)))) pool))))
@@ -54,10 +41,8 @@
             (if (%eq (len pool) (len pool2))
                 (peel gm (%cdr pool) (%cons (%car pool) kept))
                 (peel gm pool2 kept)))))))
-; symbol tables of n buckets, each a list of (name . value), by the name's hash
 (define HASH-MASK 1048575)
 (define (bucket-of m x) (%rem (%and (%hash x) HASH-MASK) (%len m)))
-;; a fresh block's words are 0: an empty bucket (no fill loop, which would unroll under mix)
 (define (hm-new n) (%alloc n))
 (define (hm-bucket m b) (let ((es (%load m b))) (if (%eq? (%kind es) (quote list)) es (quote ()))))
 (define (hm-get m x) (assoc-name x (hm-bucket m (bucket-of m x))))
@@ -94,10 +79,8 @@
                              (keep-if defs (fn (d) (hm-get lset (%car d)))))
                         (rewrite main dmap lset)))))))))))
 
-; the mixed program: a let of the memoized residual functions around the main residual
 (define (fn-binds-of defs)
   (map (fn (d) (list (%car d) (list (quote fn) (%car (%cdr d)) (%car (%cdr (%cdr d)))))) defs))
-; tidy: a let whose body is its own name is that binding's value
 (define (tidy t)
   (cond ((if (%eq? (%kind t) (quote list)) 0 1) t)
         ((%eq? (%car t) (quote quote)) t)
@@ -108,10 +91,7 @@
       (let ((x (%car (%car bs))) (e (tidy (%car (%cdr (%car bs))))))
         (if (if (%null? (%cdr bs)) (%eq? body x) 0) e
             (list (quote let) (list (list x e)) (tidy-let (%cdr bs) body))))))
-; every fn node gets its id and free names as its 3rd and 4th elements, every %alloc its site id as its
-; last operand (sp reads them, the source term is walked once here; ids come from one counter)
 
-; ---- residual cleanup: frames to variables, known lambdas inlined, a single use evaluated first takes its value ----
 (define (atom? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) 1))
 (define (occ x t)
   (cond ((%eq? (%kind t) (quote sym)) (if (%eq? t x) 1 0))
@@ -121,7 +101,6 @@
 (define PURE (quote (%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %cons %null? %symcat %symbytes %symbyte %hash)))
 (define (pure-op? e) (if (%eq? (%kind e) (quote list)) (mem? (%car e) PURE) 0))
 (define (single-let? t) (if (%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote let)) (%null? (%cdr (nth t 1))) 0) 0))
-; whether x is what t evaluates first (every operand before it is an atom)
 (define (first-use? x t)
   (cond ((%eq? t x) 1)
         ((if (%eq? (%kind t) (quote list)) 0 1) 0)
@@ -132,19 +111,15 @@
         ((%eq? (%car t) (quote reset)) 0) ((%eq? (%car t) (quote shift)) 0)
         (else (first-arg x (if (op-head? (%car t)) (%cdr t) t)))))
 (define (first-arg x as) (if (%null? as) 0 (if (%eq? (%car as) x) 1 (if (atom? (%car as)) (first-arg x (%cdr as)) (first-use? x (%car as))))))
-; the calls (v args...) in t rewritten by f
 (define (calls-to v t f)
   (cond ((if (%eq? (%kind t) (quote list)) 0 1) t)
         ((%eq? (%car t) (quote quote)) t)
         ((%eq? (%car t) v) (f (map (fn (x) (calls-to v x f)) (%cdr t))))
         (else (map (fn (x) (calls-to v x f)) t))))
-;; a call's expansion: the body with the parameters renamed to the arguments, when that copies no
-;; computation and keeps its order: every argument is an atom but at most one, whose parameter occurs once
 (define (beta v lam) (fn (as) (if (beta-ok? (nth lam 1) as (nth lam 2) 0) (subst (nth lam 2) (zip (nth lam 1) as)) (%cons v as))))
 (define (beta-ok? ps as body seen)
   (let ((p (lone-nonatom ps as 0)))
     (cond ((%eq? p 0) 1) ((%eq? p 1) 0) (else (%eq (occ p body) 1)))))
-;; the parameter of the one non-atom argument; 0 when every argument is an atom, 1 when two are not
 (define (lone-nonatom ps as found)
   (cond ((%null? as) found)
         ((atom? (%car as)) (lone-nonatom (%cdr ps) (%cdr as) found))
@@ -152,9 +127,6 @@
         (else 1)))
 (define (small-fn? e) (if (fn? e) (let ((b (nth e 2))) (if (pure-op? b) (all-atoms? (%cdr b)) 0)) 0))
 (define (all-atoms? xs) (if (%null? xs) 1 (if (atom? (%car xs)) (all-atoms? (%cdr xs)) 0)))
-; One simp pass: CENSUS counts each name's occurrences in the term (its binder too) (kept current as the pass rewrites:
-;; residual binders are unique), SUBS maps a name to the term that replaces it where it occurs, so a
-;; spine of lets is simplified in one walk instead of one walk per binding.
 (define CENSUS 0) (define SUBS 0)
 (define CENSUS-SLOTS 65536)
 (define (census t d)
@@ -169,7 +141,6 @@
         ((%eq? (%car t) (quote quote)) t)
         ((single-let? t) (simp-let (%car (%car (nth t 1))) (simp (nth (%car (nth t 1)) 1)) (nth t 2)))
         (else (rewrite-rules (map simp t)))))
-;; the residual folds are rows of rules.qc (if-known, car-cons, cdr-cons, fold-op)
 (define (const? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) (if (%eq? (%kind e) (quote sym)) 0 1)))
 (define (cval e) (if (%eq? (%kind e) (quote list)) (nth e 1) e))
 (define (cterm v)
@@ -179,7 +150,6 @@
         (else (list (quote %cons) (cterm (%car v)) (cterm (%cdr v))))))
 (define (all-const? es) (if (%null? es) 1 (if (const? (%car es)) (all-const? (%cdr es)) 0)))
 (define (cons-of? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote %cons)) 0))
-;; only ops whose result is a number or an existing datum fold (no new string, no pointer identity)
 (define (folds? h)
   (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
           (else 0)))
@@ -193,8 +163,6 @@
           ((%eq? h (quote %eq?)) (if (heap-kind? (%kind a)) t (if (heap-kind? (%kind (arg vs 1))) t (if (%eq? a (arg vs 1)) 1 0))))
           ((folds? h) (let ((row (assoc-name h HOST))) (if (kinds-ok? (nth row 1) vs) (cterm ((nth row 2) a (arg vs 1))) t)))
           (else t))))
-;; v bound to e (simplified) around b (not yet): substitutions are decided before b is walked
-;; (only a fn can name itself: a residual binder is unique and no other binding is recursive)
 (define (simp-let v e b)
   (let ((self (if (fn? e) (occ v e) 0)))
     (let ((n (%sub (uses v) (%add self 1))))
@@ -204,7 +172,6 @@
             ((if (fn? e) (%eq self 0) 0) (simp-fn v e (simp b) n))
             ((if (%eq n 1) (if (%eq self 0) (first-use? v b) 0) 0) (begin (hm-put SUBS v e) (simp b)))
             (else (list (quote let) (list (list v e)) (simp b)))))))
-;; a known lambda: a small one is inlined at every call, any other at its one call
 (define (simp-fn v e b n)
   (if (if (small-fn? e) 1 (%eq n 1))
       (let ((b2 (calls-to v b (beta v e))))
@@ -212,10 +179,6 @@
                (if (%eq (uses v) 1) (begin (census e -1) b2) (list (quote let) (list (list v e)) (if (small-fn? e) b2 b)))))
       (list (quote let) (list (list v e)) b)))
 
-; a block of static size whose every use is a load or store at a constant index, stored only on the
-; let spine where it is made, becomes variables: each load is the value stored last before it, and a
-; load inside a fn made before the slot's last store reads that last store (a letrec frame), provided
-; nothing between the two can call the fn
 (define (blk-uses-ok? b t)
   (cond ((%eq? t b) 0)
         ((if (%eq? (%kind t) (quote list)) 0 1) 1)
@@ -228,15 +191,12 @@
 (define (stores-in? b t)
   (if (%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (if (store-of? b t) 1 (any-stores? b t))) 0))
 (define (any-stores? b ts) (if (%null? ts) 0 (if (stores-in? b (%car ts)) 1 (any-stores? b (%cdr ts)))))
-; the spine of t: its single-let bindings in order, then its tail
 (define (spine t) (if (single-let? t) (%cons (%car (nth t 1)) (spine (nth t 2))) (list (list (quote %tail) t))))
 (define (unspine bs) (if (%null? (%cdr bs)) (nth (%car bs) 1) (list (quote let) (list (%car bs)) (unspine (%cdr bs)))))
 (define (spine-ok? b bs) (if (%null? bs) 1 (if (if (store-of? b (nth (%car bs) 1)) 0 (stores-in? b (nth (%car bs) 1))) 0 (spine-ok? b (%cdr bs)))))
 (define (slot k al) (let ((h (assoc-name k al))) (if h (%cdr h) 0)))
 (define (final-slots b bs al) (if (%null? bs) al (final-slots b (%cdr bs) (let ((e (nth (%car bs) 1))) (if (store-of? b e) (%cons (%cons (nth e 2) (nth e 3)) al) al)))))
 (define (harmless? e) (if (atom? e) 1 (if (fn? e) 1 (if (%eq? (%car e) (quote %alloc)) 1 (%eq? (%car e) (quote %store))))))
-; loads of b in e: cur outside fns; inside a fn made at this point, fin when the rest of the spine
-; up to the slot's last store is harmless, else cur when no store follows; 0 when neither holds
 (define (loads b e cur fin rest i infn)
   (cond ((if (%eq? (%kind e) (quote list)) 0 1) e)
         ((%eq? (%car e) (quote quote)) e)
@@ -245,7 +205,6 @@
            (if infn (if (late-ok? b k rest) (let ((v (slot k fin))) (begin (if (bound-after? v i) (set! LATE 1) 0) v)) (shift abort 0)) (slot k cur))))
         ((%eq? (%car e) (quote fn)) (list (quote fn) (nth e 1) (loads b (nth e 2) cur fin rest i 1)))
         (else (map (fn (x) (loads b x cur fin rest i infn)) e))))
-; every binding before the last store of slot k in rest is harmless
 (define (late-ok? b k rest)
   (if (%null? (stores-left b k rest)) 1 (all-harmless? (upto-last b k rest))))
 (define (stores-left b k bs) (if (%null? bs) (quote ()) (let ((e (nth (%car bs) 1))) (if (if (store-of? b e) (%eq (nth e 2) k) 0) bs (stores-left b k (%cdr bs))))))
@@ -265,9 +224,6 @@
         (let ((r (reset (begin (set! LATE 0) (set! SPOS (spine-positions bs)) (flat-or-nested (scal-spine b bs (quote ()) (final-slots b bs (quote ())) 0))))))
           (if (%eq? r 0) 0 r))
         0)))
-; a fn that reads a slot stored by a later binding (a letrec frame) needs that binding in scope: then the spine
-;; becomes one let (fns first, then the rest in order, as the frame was filled)
-;; (SPOS: each spine binder's position, so "bound by a later binding" is one lookup)
 (define LATE 0) (define SPOS 0)
 (define (spine-positions bs) (number-binders bs 0 (hm-new (%add 1 (len bs)))))
 (define (number-binders bs i m) (if (%null? bs) m (begin (hm-put m (%car (%car bs)) i) (number-binders (%cdr bs) (%add i 1) m))))
@@ -284,4 +240,3 @@
            (let ((r (scalarize b body))) (if (%eq? r 0) (list (quote let) (nth t 1) body) r))))
         (else (map frames t))))
 (define (clean t n) (if (%eq n 0) t (let ((t2 (simp-pass (frames t)))) (if (equal? t2 t) t (clean t2 (%sub n 1))))))
-

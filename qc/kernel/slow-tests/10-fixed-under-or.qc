@@ -1,4 +1,3 @@
-; expect: fixed-table-search (the test is (or (%eq? ...) (mem? ...)): the search of the fixed list under or)
 (define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
 (define (scan-vowels cs n)
   (if (%null? cs) n

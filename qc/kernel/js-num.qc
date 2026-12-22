@@ -1,5 +1,3 @@
-; ---- numbers: ints stay ints while exact, else floats ----
-
 (define (safe? n) (if (%lt n (%neg 9007199254740991)) #f (%le n 9007199254740991)))
 (define (neg-zero? v) (if (flt? v) (if (%feq v 0.0) (%flt (%fdiv 1.0 v) 0.0) #f) #f))
 (define (num-norm f)
@@ -53,7 +51,6 @@
             (wrap32 (%f2i (%frem (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%ffloor n)) 18446744073709551616.0)))))))
 (define (wrap32 n) (let ((u (%and n 4294967295))) (if (%lt u 2147483648) u (%sub u 4294967296))))
 (define (to-uint32 v) (%and (to-int32 v) 4294967295))
-; text of a number: ints by digits, floats by the shortest digits (%f2sym) in the JS layout
 (define (num-str v)
   (if (int? v) (%symbytes (int-codes v))
       (cond ((nan? v) (quote NaN)) ((%feq v POSINF) (quote Infinity)) ((%feq v NINF) (%symcat (quote -) (quote Infinity)))
@@ -75,7 +72,6 @@
            ((if (%lt -6 n) (%le n 0) #f) (%cons 48 (%cons 46 (app (zeros (%neg n)) ds))))
            (else (app (%cons (%car ds) (if (%null? (%cdr ds)) (quote ()) (%cons 46 (%cdr ds))))
                       (%cons 101 (%cons (if (%lt e 0) 45 43) (int-codes (if (%lt e 0) (%neg e) e))))))))))
-; a string's number: trimmed, empty is 0, hex/octal/binary, Infinity, or the decimal grammar
 (define (ws? c) (if (%eq? c 32) #t (if (if (%le 9 c) (%le c 13) #f) #t (%eq? c 160))))
 (define (str-codes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (str-codes s (%add i 1))))))
 (define (trim-codes cs) (rev (trim-left (rev (trim-left cs)))))

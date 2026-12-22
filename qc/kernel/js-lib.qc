@@ -1,23 +1,14 @@
-; js-lib.qc: the JS builtins on js.qc's object model, and the hooks js.qc leaves to them. (lib-install G)
-; fills the global object G once the realm's prototypes exist.
 (define (lib-install g)
   (begin (install-global g) (install-object g) (install-function g) (install-error g) (install-array g) (install-prims g) (install-math g) (install-date g) (install-promise g) (install-collections g) (install-symbol g) (install-iterator g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
-; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))
-;; ---- builtins as rows: (bi NAME LENGTH THIS ARGS ALGO) ----
-;; THIS is a word naming the check and conversion of this (this-conv); ARGS one word per argument in spec
-;; order (arg-conv), the last may be rest or rest-flt (the remaining arguments as a list). ALGO receives the
-;; converted this and the converted values (fixed arity, rest last) and does only the algorithm. Words are
-;; resolved once when the row is installed, so a run does no lookup: this check, conversions left to right, ALGO.
 (define (bi name n this-word arg-words algo) (list name n this-word arg-words algo))
 (define (def-builtins o rows)
   (if (%null? rows) o
       (let ((r (%car rows)))
         (begin (defn o (%car r) (%car (%cdr r)) (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r)))))))
                (def-builtins o (%cdr rows))))))
-; the native run of a row: the arity is static, so each shape is straight code
 (define (bi-run tw ws algo)
   (let ((tc (this-conv tw)) (cs (map arg-conv ws)))
     (cond ((%null? cs) (fn (this args nt) (algo (tc this))))
@@ -29,13 +20,10 @@
           (else
            (let ((c1 (%car cs)) (c2 (%car (%cdr cs))) (c3 (%car (%cdr (%cdr cs)))))
              (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (as (cdr-safe args)) (b (c2 as)) (c (c3 (cdr-safe as)))) (algo t a b c))))))))
-;; a constructor row (bc NAME LENGTH PROTO ARGS ALGO): ALGO receives new.target (() for a call) in place of
-;; this, then the converted values; (def-ctor g row) installs it as the global NAME with PROTO as its prototype
 (define (bc name n proto arg-words algo) (list name n proto arg-words algo))
 (define (def-ctor g r)
   (let ((run (bi-run (quote any) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))))
     (ctor g (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))) (fn (this args nt) (run nt args nt)))))
-; the check and conversion of this, by word
 (define (this-conv w)
   (case w
     ((any) (fn (v) v))
@@ -51,7 +39,6 @@
     ((typed) (fn (v) (if (cls? v (quote typed)) v (throw-type (quote not-a-typed-array)))))
     ((dataview) (fn (v) (if (cls? v (quote dataview)) v (throw-type (quote not-a-DataView)))))
     (else (throw-type (quote unknown-this-word)))))
-; the conversion of the first of the remaining arguments xs, by word (rest words take them all)
 (define (arg-conv w)
   (case w
     ((any) (fn (xs) (if (%null? xs) xs (%car xs))))
@@ -68,7 +55,6 @@
     ((rest) (fn (xs) xs))
     ((rest-flt) (fn (xs) (map (fn (v) (tofloat (to-number v))) xs)))
     (else (throw-type (quote unknown-arg-word)))))
-; constants are data too: rows (NAME VALUE), each a data property that is not writable, enumerable or configurable
 (define (def-consts o rows)
   (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-consts o (%cdr rows))))))
 (define (ctor g name n proto run)
@@ -94,7 +80,6 @@
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-a-number)))))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote not-a-boolean)))))
 (define (this-symbol v) (if (jsym? v) v (if (cls? v (quote symbol)) (%load v 3) (throw-type (quote not-a-symbol)))))
-; the receivers of the collection families: the store (or target, for WeakRef, or registry) under the object
 (define (this-map v) (if (cls? v (quote map)) (%load v 3) (throw-type (quote not-a-Map))))
 (define (this-set v) (if (cls? v (quote set)) (%load v 3) (throw-type (quote not-a-Set))))
 (define (this-weakmap v) (if (cls? v (quote weakmap)) (%load v 3) (throw-type (quote not-a-WeakMap))))

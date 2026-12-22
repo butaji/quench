@@ -1,13 +1,3 @@
-; syntax/qc.qc: QuenchCode's own reader, on the grammar core (syntax/core.qc), loaded after it as every
-; language is. The tree is the program as KQ data: lists, symbols, ints and floats.
-;   atoms     ints (-12, 0x1F), floats (1.5, 2e3), symbols, #t, #f, nil; a string is the symbol of its text
-;   prefixes  'x (quote x)  `x (quasiquote x)  ,x (unquote x)  ,@x (unquote-splicing x)
-;   comments  ; to the end of the line
-; As code a string reads as (quote SYMBOL), so a bare symbol is always a variable, and nil is the
-; symbol nil. Quoted data reads as written: nil is the empty list. A quasiquote's template is data,
-; its unquotes are code again. The Rust seed reader (src/kernel/read.rs) reads the same trees: it only
-; bootstraps this file, and `qx parse-diff qc` checks the two agree.
-; ---- tokens: <open> <close> <quote> <quasiquote> <unquote> <unquote-splicing> <string> <atom> <eof> ----
 (define (atom-byte? c) (if (%lt c 33) 0 (case c ((40 41 39 59 34 96 44) 0) (else 1))))
 (define (lx-skip-one)
   (let ((c (cur)))
@@ -24,7 +14,6 @@
     ((44) (adv! 1) (if (%eq (cur) 64) (begin (adv! 1) (set-token! (quote <unquote-splicing>) (quote ()))) (set-token! (quote <unquote>) (quote ()))))
     ((34) (adv! 1) (buf-reset!) (string-body!))
     (else (let ((b (span POS atom-byte?))) (set-token! (quote <atom>) (%cons POS b)) (set! POS b)))))
-; ---- strings: the bytes up to the closing quote, with \n \t \r \0 \\ \" \xHH ----
 (define (string-body!)
   (let ((c (cur)))
     (cond ((%lt c 0) (fail "unclosed string"))
@@ -39,8 +28,6 @@
            (let ((v (int-of (%add POS 1) (%add POS 3) 16))) (adv! 3) v))
           ((%lt c 0) (fail "unclosed string"))
           (else (fail "unknown escape")))))
-; ---- atoms: a numeral when it starts with a digit (after an optional -) and spells one; a decimal
-; int is any i64, the least one included ----
 (define (atom-value a b mode)
   (let ((s (text a b)))
     (cond ((if (%eq? s "nil") (not (%eq? mode (quote code))) 0) (quote ()))
@@ -56,7 +43,6 @@
              (signed neg (int-of (%add d 2) b 16)))
             ((if (all? d b digit?) (if (dec-fits? d b) 1 (if neg (%eq? (text d b) "9223372036854775808") 0)) 0) (signed neg (int-of d b 10)))
             (else (dec-float a b))))))
-; ---- forms; mode is code, data or template ----
 (define (under mode head)
   (cond ((%eq? mode (quote code)) (cond ((%eq? head (quote quote)) (quote data)) ((%eq? head (quote quasiquote)) (quote template)) (else mode)))
         ((%eq? mode (quote template)) (if (if (%eq? head (quote unquote)) 1 (%eq? head (quote unquote-splicing))) (quote code) mode))
@@ -72,7 +58,6 @@
                (list head (form (under mode head)))))
           ((is? (quote <string>)) (let ((s TV)) (scan!) (if (%eq? mode (quote code)) (list (quote quote) s) s)))
           (else (let ((t TV)) (scan!) (atom-value (%car t) (%cdr t) mode))))))
-; the items of a list up to its ')': the first in the list's mode, the rest in the mode its head gives
 (define (items outer mode acc first)
   (cond ((is? (quote <close>)) (scan!) (rev acc (quote ())))
         ((is? (quote <eof>)) (fail "unclosed '('"))

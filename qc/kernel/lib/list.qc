@@ -1,6 +1,3 @@
-; lib/list.qc: the list words every program shares, one copy each (qx refuses a second copy of a
-; function anywhere in qc/, qc/kernel/LAWS.md same-body). Lists are walked once; none of these is
-; called in a loop over the same list (search-in-loop).
 (define (rev-onto xs acc) (if (%null? xs) acc (rev-onto (%cdr xs) (%cons (%car xs) acc))))
 (define (rev xs) (rev-onto xs (quote ())))
 (define (app xs ys) (if (%null? xs) ys (%cons (%car xs) (app (%cdr xs) ys))))
@@ -17,7 +14,6 @@
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 
-; from dup-lua
 (define (not-null? v) (if (%null? v) #f #t))
 (define (lib-entry name lib)
   (if (%null? lib) 0 (if (%eq? (%car (%car lib)) name) (%car lib) (lib-entry name (%cdr lib)))))

@@ -1,4 +1,3 @@
-; ---- iteration: the protocol over Symbol.iterator; arrays with the built-in iterator take a fast path
 (define (get-iterator v)
   (let ((m (js-get v SYM-ITER)))
     (if (callable? m)
@@ -6,7 +5,6 @@
           (if (obj? it) (iter-record it (js-get it (quote next))) (throw-type (quote iterator-not-object))))
         (throw-type (quote not-iterable)))))
 (define (iter-record it next) (let ((r (%alloc 3))) (%store r 0 it) (%store r 1 next) (%store r 2 #f) r))
-; the next value, or DONE (a block of its own, so no value a program makes is it)
 (define (iter-step rec async)
   (let ((res (js-call (%load rec 1) (%load rec 0) (quote ()))))
     (let ((r (if async (await-value res) res)))
@@ -26,14 +24,12 @@
 (define (iter-result v done) (let ((o (plain-object))) (begin (def-data o (quote value) v 7) (def-data o (quote done) done 7) o)))
 (define (array-iter-pristine?) (%eq? (js-get ARRAYITERP (quote next)) (ARRAYITER-NEXT)))
 
-; ---- generators: the body runs under a reset; yield shifts out (YIELD v . k), resumed with (mode . x)
 (define (gen-start thunk kind)
   (let* ((st (%alloc 3)) (g (mkobj (proto-from-callee kind) (quote generator) st)))
     (begin (%store st 0 (quote start)) (%store st 1 thunk) (%store st 2 kind) g)))
 (define CUR-FN-PROTO (box (quote ())))
 (define (proto-from-callee kind) (let ((p (%load CUR-FN-PROTO 0))) (if (obj? p) p (if (%eq? kind (quote agen)) AGENP GENP))))
 (define NEXT (quote next)) (define THROW (quote throw)) (define RETURN (quote return))
-; one step of generator g resumed with mode and x: (value . done?) or a throw
 (define (gen-resume g mode x)
   (let* ((st (%load g 3)) (s (%load st 0)))
     (cond ((%eq? s (quote running)) (throw-type (quote generator-is-running)))
@@ -50,7 +46,6 @@
                  ((%eq? (%car r) DONE) (begin (%store st 0 (quote done)) (%cons (%cdr r) #t)))
                  (else (begin (%store st 0 (quote done))
                               (if (gen-return-marker? (%cdr r)) (%cons (%cdr (%cdr r)) #t) (js-throw (%cdr r)))))))))
-; a resumption value: x for next, a throw, or a return (thrown as a marker that only finally sees)
 (define (resume-value m)
   (cond ((%eq? (%car m) NEXT) (%cdr m)) ((%eq? (%car m) THROW) (js-throw (%cdr m)))
         (else (js-throw (%cons GENRET (%cdr m))))))
@@ -60,13 +55,11 @@
     (cond ((if deleg agen #f) (fn (env) (ag-yield-star (v env))))
           (deleg (fn (env) (yield-delegate (v env))))
           (else (fn (env) (yield-raw (v env)))))))
-; the nearest function's kind: each function's scope starts with a meta entry (%agen or %fn)
 (define (fn-mark kind sc) (%cons (%cons (if (%eq? kind (quote agen)) (quote %agen) (quote %fn)) (quote meta)) sc))
 (define (in-agen? sc)
   (if (%null? sc) #f
       (let ((n (sc-name (%car sc))))
         (if (%eq? n (quote %agen)) #t (if (%eq? n (quote %fn)) #f (in-agen? (%cdr sc)))))))
-; yield*: each inner step's result object passes out as it is; throw and return go to the inner iterator
 (define (yield-delegate v)
   (let ((rec (get-iterator v))) (delegate-loop rec (%cons NEXT (quote ())))))
 (define (delegate-loop rec m)
@@ -81,11 +74,9 @@
             (if (%eq? mode RETURN) (js-throw (%cons GENRET (js-get res (quote value)))) (js-get res (quote value)))
             (delegate-loop rec (shift k (%cons YIELD (%cons (%cons RAWRESULT res) k))))))))
 (define RAWRESULT (%alloc 1))
-; a generator object's next/throw/return: the iterator result
 (define (gen-method mode) (fn (this args nt) (if (cls? this (quote generator)) (gen-result (gen-resume this mode (first args))) (throw-type (quote not-a-generator)))))
 (define (gen-result r)
   (let ((v (%car r)))
     (if (if (pair? v) (%eq? (%car v) RAWRESULT) #f) (%cdr v) (iter-result v (%cdr r)))))
 
-; ---- the async hooks, defined by js-lib.qc's promises: (async-start thunk) (await-value v)
 (define (cx-await e sc) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))

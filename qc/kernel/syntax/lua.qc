@@ -1,35 +1,21 @@
-; syntax/lua.qc: Lua 5.4's lexical and phrase grammar on syntax/core.qc. (lua-parse TEXT CHUNK) is the chunk's tree
-; (lua.qc runs it) or (error . MESSAGE) with luac's message. A node is (tag kid...); L marks the one extra
-; trailing item, the int line of the node's first token, on every statement, index, call, method and operator node:
-;   chunk block NAME | block stat... | local (names N...) (list E...) L | attrib N const|close | assign (list T...) (list E...) L
-;   | callstat C L | if C B (C B)... [B] L | while C B L | repeat B C L | fornum N E E E|() B L | forin (names N...) (list E...) B L
-;   | function T F L | localfunc N F L | return (list E...) L | break L | goto N L | label N L | do B L | () | true | false
-;   | vararg | int I | float F | str BYTE... | func (names N...) #t|#f B | name N | index E E L | call E (list E...) L
-;   | method E N (list E...) L | OP l r L (binary, and, or) | neg|not|len|bnot E L | table (list E...) (list (field K V)...) | paren E
-; ---- the lexicon ----
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44))
-; nil reads as () in quoted data, so its keyword is spelled by its bytes
 (define NIL (%symbytes (quote (110 105 108))))
-; a keyword is its own token kind: one hash of the name, not a scan of the keyword list
 (define (keyword? s)
   (case s ((and break do else elseif end false for function goto if in local not or repeat
             return then true until while) 1)
     (else (%eq? s NIL))))
-; the end of the name starting at p: letters, digits and _ (one test per byte, no predicate call)
 (define (name-end p)
   (let ((c (%symbyte SRC p)))
     (if (if (%le 97 c) (%le c 122) 0) (name-end (%add p 1))
         (if (if (%le 65 c) (%le c 90) 0) (name-end (%add p 1))
             (if (if (%le 48 c) (%le c 57) 0) (name-end (%add p 1))
                 (if (%eq c 95) (name-end (%add p 1)) p))))))
-; the end of the blanks (space, tab, vertical tab, form feed) at p
 (define (blank-end p)
   (let ((c (%symbyte SRC p)))
     (if (%eq c 32) (blank-end (%add p 1))
         (if (%eq c 9) (blank-end (%add p 1))
             (if (%eq c 11) (blank-end (%add p 1))
                 (if (%eq c 12) (blank-end (%add p 1)) p))))))
-; ---- messages: words joined by spaces, (q X) quoted ----
 (define (words xs) (if (%null? xs) (%symbytes (quote ())) (if (%null? (%cdr xs)) (word (%car xs)) (cat (list (word (%car xs)) (tk1 32) (words (%cdr xs)))))))
 (define (word w) (if (%eq? (%kind w) (quote list)) (quoted (nth w 1)) w))
 (define (quoted s) (cat (list (tk1 39) s (tk1 39))))
@@ -56,7 +42,6 @@
         (else (ps-error (cat (list (token-name what) (tk1 32) (quote expected) (tk1 32) LP (words (quote (to close))) (tk1 32) (token-name who)
                                    (tk1 32) (words (quote (at line))) (tk1 32) (int-text line) RP))))))
 (define (name!) (if (is? (quote <name>)) (let ((n TV)) (scan!) n) (ps-error (words (quote (<name> expected))))))
-; ---- the scanner ----
 (define (lx-skip-one)
   (let ((c (%symbyte SRC POS)))
     (cond ((if (%eq c 10) 1 (%eq c 13)) (newline!) 1)
@@ -69,7 +54,6 @@
         ((if (%eq c 34) 1 (%eq c 39)) (string! c))
         ((%eq c 91) (bracket!))
         (else (let ((k (lua-punct!))) (if (%null? k) (begin (adv! 1) (set-token! (quote <char>) (quote ()))) (set-token! k (quote ())))))))
-; the punctuators by their first byte (a case, not a table built at each start): longest first
 (define (took n k) (begin (adv! n) k))
 (define (lua-punct!)
   (let ((c (cur)) (d (next)))
@@ -89,7 +73,6 @@
 (define (name-token!)
   (let* ((e (name-end (%add POS 1))) (s (text POS e)))
     (set! POS e) (if (keyword? s) (set-token! s (quote ())) (set-token! (quote <name>) s))))
-; ---- numerals (Lua's read_numeral then l_str2int / l_str2d) ----
 (define (numeral-end p hex) (let ((c (at p)))
     (cond ((if hex (if (%eq c 112) 1 (%eq c 80)) (if (%eq c 101) 1 (%eq c 69)))
            (numeral-end (%add p (if (if (%eq (at (%add p 1)) 43) 1 (%eq (at (%add p 1)) 45)) 2 1)) hex))
@@ -102,9 +85,7 @@
         (set! POS q) (let ((v (if hex (hex-numeral (%add TSTART 2) q) (dec-numeral TSTART q))))
           (if (%null? v) (lx-error (words (quote (malformed number)))) 0)
           (set-token! (if (%eq? (%kind v) (quote int)) (quote <int>) (quote <float>)) v))))))
-; a decimal numeral: an int when it is digits that fit, else a float
 (define (dec-numeral a b) (if (if (%eq (span a digit?) b) (dec-fits? a b) 0) (int-of a b 10) (dec-float a b)))
-; a hex numeral: digits wrap as an int; a point or exponent makes a float (mantissa * 2^exp)
 (define (hex-numeral a b) (if (%eq (span a xdigit?) b) (if (%lt a b) (int-of a b 16) (quote ())) (hex-float a b)))
 (define (hex-float a b)
   (let ((m 0.0) (e 0) (any 0) (p a) (dot 0) (ok 1))
@@ -123,7 +104,6 @@
             (set! ok 0))
         0)
     (if ok (%fmul m (pow2 e)) (quote ()))))
-; ---- long brackets, comments, strings ----
 (define (long-open!)
   (let ((p (span (%add POS 1) (fn (c) (%eq c 61)))))
     (if (%eq (at p) 91) (let ((level (%sub (%sub p POS) 1))) (set! POS (%add p 1)) level) -1)))
@@ -150,7 +130,6 @@
     (cond ((%le 0 level) (long-body! level 1) (set-token! (quote <string>) (buf-bytes)))
           ((%eq (next) 61) (set! POS (span (%add POS 1) (fn (c) (%eq c 61)))) (lx-error (words (quote (invalid long string delimiter)))))
           (else (adv! 1) (set-token! (quote [) (quote ()))))))
-; a string with no escape or line break is its source bytes, read once (no buffer copy); else the buffer path
 (define (plain-end p delim) (let ((c (at p)))
   (cond ((%eq c delim) p) ((if (%lt c 0) 1 (if (%eq c 92) 1 (newline? c))) -1) (else (plain-end (%add p 1) delim)))))
 (define (string! delim)
@@ -207,7 +186,6 @@
       (set! r (%add (%mul r 16) (xvalue (cur)))) (adv! 1))
     (check (%eq (cur) 125) esc (words (quote (missing (q })))))
     (adv! 1) (add-utf8! r)))
-; Lua's luaO_utf8esc: continuation bytes last-first, then the lead byte with the length marker
 (define (add-utf8! x)
   (if (%lt x 128) (buf-add! x)
       (let ((v x) (fm 63) (tails (quote ())) (go 1))
@@ -217,11 +195,7 @@
           (if (%le v fm) (set! go 0) 0))
         (buf-add! (%and (%add (%shl (%xor fm -1) 1) v) 255))
         (while (not (%null? tails)) (buf-add! (%car tails)) (set! tails (%cdr tails))))))
-; ---- the phrase grammar ----
 (define DEPTH 0) (define VARARG 1)
-; scope state: ACTIVE the active locals (name attrib), innermost first, NACT how many of them the function
-; has, BNACT the count at the current block's start, LABELS the visible labels (name line), PEND the pending
-; gotos of the current block (name line nact), oldest first; break is a goto named break
 (define ACTIVE (quote ())) (define NACT 0) (define BNACT 0) (define LABELS (quote ())) (define PEND (quote ()))
 (define FOR-STATE (%symbytes (quote (40 102 111 114 32 115 116 97 116 101 41))))
 (define (enter!) (set! DEPTH (%add DEPTH 1)) (if (%lt 200 DEPTH) (fail (at-line LINE (words (quote (C stack overflow))))) 0))
@@ -239,9 +213,6 @@
         (else (ps-error (words (quote (syntax error)))))))
 (define (chunk!)
   (let ((b (block! 0 (quote ())))) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) b CHUNK)))
-; a block: its locals (vars, declared at its start) end with it; a loop block resolves its breaks; the
-; pending gotos it leaves move out to the enclosing block, their level lowered to the block's. PEND holds
-; only this block's gotos while it is parsed: an enclosing block's pending gotos are not its to solve
 (define (block! loop? vars)
   (let ((act ACTIVE) (nact NACT) (labels LABELS) (bnact BNACT) (pend PEND))
     (set! BNACT NACT) (set! PEND (quote ()))
@@ -260,7 +231,6 @@
       (let ((d (%car ds)))
         (if (tag? d (quote attrib)) (declare! (nth d 1) (nth d 2)) (declare! d (quote ())))
         (declare-all! (%cdr ds)))))
-; the entry of name n in an entry list (a local's or a label's: the name first), () when none
 (define (find-name n xs)
   (cond ((%null? xs) (quote ())) ((%eq? (%car (%car xs)) n) (%car xs)) (else (find-name n (%cdr xs)))))
 (define (check-assign! n)
@@ -273,7 +243,6 @@
       (let ((g (%car gs))) (%cons (list (%car g) (nth g 1) n) (lower (%cdr gs) n)))))
 (define (add-pend! n line) (set! PEND (append-1 PEND (list n line NACT))))
 (define (solve! n lnact) (set! PEND (solve-list PEND n lnact)))
-; the pending gotos named n are resolved by a label at level lnact; one that would enter a local's scope is an error
 (define (solve-list gs n lnact)
   (if (%null? gs) (quote ())
       (let ((g (%car gs)))
@@ -311,7 +280,6 @@
                    (else (expr-stat!)))))
       (leave!)
       (if (%null? s) s (append-1 s line)))))
-; a label: its level is the block's when only ';' and labels follow it up to the block's end
 (define (label! line)
   (scan!)
   (let ((n (name!)))
@@ -412,7 +380,6 @@
           (while (test? COMMA) (set! ts (%cons (target! (suffixed!)) ts)))
           (expect! (quote =))
           (list (quote assign) (lst (rev ts (quote ()))) (expr-list!))))))
-; ---- expressions: precedence climbing (syntax.qc) over Lua's priority table ----
 (define (expr!) (enter!) (let ((e (climb 0))) (leave!) e))
 (define (expr-list!)
   (let ((xs (list (expr!))))
@@ -471,7 +438,6 @@
       (if (if (test? COMMA) 1 (test? SEMI)) 0 (set! go 0)))
     (check-match! (quote }) (quote {) line)
     (list (quote table) (lst (rev items (quote ()))) (lst (rev fields (quote ()))))))
-; whether the token after the current one is t, the lexer state saved in locals (no mark list)
 (define (lua-peek? t)
   (let ((p POS) (l LINE) (k TK) (v TV) (tl TLINE) (ts TSTART) (te TEND) (pe PREV-END) (pl PREV-LINE))
     (scan!)
@@ -499,7 +465,6 @@
             (undefined-gotos!)
             (set! NACT outer-nact) (set! LABELS outer-labels) (set! PEND outer-pend)
             (list (quote func) (%cons (quote names) vars) (if va (quote #t) (quote #f)) b)))))))
-; the parameters onto xs (kept in PARAMS); whether they end with ...
 (define PARAMS (quote ()))
 (define (params-more!)
   (cond ((test? (quote ...)) 1)

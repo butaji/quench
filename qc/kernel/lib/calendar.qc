@@ -1,27 +1,15 @@
-; calendar.qc: the proleptic Gregorian calendar and the day clock, shared by Date, Temporal and Intl. Every
-; function takes ints and returns ints (no floats: a caller with a Number that may be huge or fractional
-; rounds it first). Time is ms since 1970-01-01T00:00Z; a day number counts days from that epoch.
-;   (cal-floor-div a b) (cal-floor-mod a b)  floor division and its remainder, b > 0
-;   (cal-leap? y) (cal-days-in-year y) (cal-days-in-month y m)   m is 1..12
-;   (cal-valid-date? y m d)       y-m-d names a day (m 1..12, 1 <= d <= the month length)
-;   (cal-days-from-civil y m d)   day number of y-m-d (m 1..12, d any int, out-of-month days roll over)
-;   (cal-civil-from-days z)       the list (y m d) of day number z, m 1..12
-;   (cal-weekday z)               0 for Sunday .. 6 for Saturday
-;   (cal-day-of-ms t) (cal-ms-in-day t)     the day number of time t and ms since its midnight
-;   (cal-hour m) (cal-minute m) (cal-second m) (cal-milli m)  the clock fields of ms since midnight m
-
 (define CAL-ERA-YEARS 400)
 (define CAL-DAYS-PER-ERA 146097)
-(define CAL-EPOCH-SHIFT 719468)              ; days from 0000-03-01 to 1970-01-01
-(define CAL-WEEKDAY-OF-EPOCH 4)              ; 1970-01-01 was a Thursday
+(define CAL-EPOCH-SHIFT 719468)
+(define CAL-WEEKDAY-OF-EPOCH 4)
 (define CAL-WEEK-DAYS 7)
 (define CAL-YEAR-DAYS 365)
 (define CAL-LEAP-YEAR-DAYS 366)
 (define CAL-FEBRUARY 2)
 (define CAL-SHORTEST-MONTH 28)
-(define CAL-MONTH-BITS 2)                    ; a month's length minus CAL-SHORTEST-MONTH, in two bits
+(define CAL-MONTH-BITS 2)
 (define CAL-MONTH-MASK 3)
-(define CAL-MONTH-TABLE 15662003)            ; Jan lowest: 31 28 31 30 31 30 31 31 30 31 30 31
+(define CAL-MONTH-TABLE 15662003)
 (define CAL-MS-PER-DAY 86400000)
 (define CAL-MS-PER-HOUR 3600000)
 (define CAL-MS-PER-MIN 60000)
@@ -40,10 +28,9 @@
         (%add (%and (%shr CAL-MONTH-TABLE (%mul CAL-MONTH-BITS (%sub m 1))) CAL-MONTH-MASK)
               (if (%eq? m CAL-FEBRUARY) (if (cal-leap? y) 1 0) 0))))
 
-(define (cal-valid-date? y m d)              ; the day exists in the proleptic calendar (any year)
+(define (cal-valid-date? y m d)
   (if (if (%le 1 m) (%le m 12) #f) (if (%le 1 d) (%le d (cal-days-in-month y m)) #f) #f))
 
-; Howard Hinnant's days-from-civil: the year starts in March, so the month offset is (153 mp + 2) / 5
 (define (cal-days-from-civil y m d)
   (let* ((y1 (if (%le m 2) (%sub y 1) y))
          (era (cal-floor-div y1 CAL-ERA-YEARS))
@@ -53,7 +40,6 @@
          (doe (%add (%add (%mul yoe CAL-YEAR-DAYS) (%div yoe 4)) (%sub doy (%div yoe 100)))))
     (%sub (%add (%mul era CAL-DAYS-PER-ERA) doe) CAL-EPOCH-SHIFT)))
 
-; the inverse of cal-days-from-civil (Hinnant's civil-from-days)
 (define (cal-civil-from-days z)
   (let* ((z1 (%add z CAL-EPOCH-SHIFT))
          (era (cal-floor-div z1 CAL-DAYS-PER-ERA))

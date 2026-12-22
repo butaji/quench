@@ -1,38 +1,23 @@
-; js-async.qc: promises, the job queue, async functions, async generators and for-await, on js.qc's core
-; (loaded after it, like every qc/kernel/js-*.qc). (install-promise g) fills the global Promise, the
-; %Promise.prototype% (PROMP), and the async generator and async-from-sync prototypes.
-;
-; A promise is an object of class promise whose data block is [state result reactions]; reactions is a
-; list of (fulfil-reaction . reject-reaction), newest first. A reaction is [capability handler internal?]:
-; the handler is a JS value, or a QC function of the value when internal? (an await continuation). A
-; capability is [promise resolve reject]. An await suspends with (YIELD (AWAITM . v) . k); the driver
-; resumes k with (NEXT . x) or (THROW . x). An async generator's body yields (YIELD v . k) for a yield,
-; (YIELD (YSTARM . v) . k) for a yield* step (not awaited), and the driver resumes k with (mode . x).
-
 (define PROMP (mkobj OBJP (quote object) (quote ())))
 (define PROMCTOR (box (quote ())))
 (define AWAITM (%alloc 1)) (define YSTARM (%alloc 1)) (define PSTOP (%alloc 1))
 (define ASYNCITERP (mkobj OBJP (quote object) (quote ())))
 (define ASYNCFROMSYNCP (mkobj ASYNCITERP (quote object) (quote ())))
 (define JOB-IN (box (quote ()))) (define JOB-OUT (box (quote ())))
-; %AsyncGeneratorFunction.prototype% (AGENFUNCP) and its prototype %AsyncGeneratorPrototype% (AGENP)
 (define (install-agen-function)
   (let ((F (native-ctor (quote AsyncGeneratorFunction) 1 (fn (this args nt) (throw-type (quote async-generator-function-unsupported))))))
     (begin (def-data F (quote prototype) AGENFUNCP 0) (def-data AGENFUNCP (quote constructor) F 4)
            (def-data AGENFUNCP (quote prototype) AGENP 4) (def-data AGENP (quote constructor) AGENFUNCP 4)
            (def-data AGENFUNCP SYM-TOSTRINGTAG (quote AsyncGeneratorFunction) 4))))
 
-; ---- the job queue (FIFO): JOB-IN holds the newest jobs first, JOB-OUT the next ones in order
 (define (pm-enqueue job) (%store JOB-IN 0 (%cons job (%load JOB-IN 0))))
 (define (pm-dequeue)
   (begin (if (%null? (%load JOB-OUT 0)) (begin (%store JOB-OUT 0 (rev (%load JOB-IN 0))) (%store JOB-IN 0 (quote ()))) 0)
          (let ((out (%load JOB-OUT 0)))
            (if (%null? out) (quote ()) (begin (%store JOB-OUT 0 (%cdr out)) (%car out))))))
-; runs the queued jobs in order until the queue is empty (after the script)
 (define (run-jobs)
   (let ((job (pm-dequeue))) (if (%null? job) 0 (begin (guarded job) (run-jobs)))))
 
-; ---- promises: states, resolution, reactions
 (define (pm-new proto)
   (let ((d (%alloc 3)))
     (begin (%store d 0 (quote pending)) (%store d 1 (quote ())) (%store d 2 (quote ())) (mkobj proto (quote promise) d))))
@@ -47,7 +32,6 @@
   (if (%null? rs) 0
       (begin (pm-enqueue (pm-rx-thunk (if (%eq? state (quote fulfilled)) (%car (%car rs)) (%cdr (%car rs))) (%eq? state (quote fulfilled)) v))
              (pm-trigger (%cdr rs) state v))))
-; the resolve procedure: a thenable is assimilated by a job
 (define (pm-resolve p v)
   (if (%eq? v p) (pm-settle p (quote rejected) (make-error TYPEERRP (quote chaining-cycle)))
       (if (obj? v)
@@ -59,7 +43,6 @@
 (define (pm-thenable p v th)
   (let* ((rs (pm-resolvers p)) (r (guarded (fn () (js-call th v (list (%load rs 0) (%load rs 1)))))))
     (if (%eq? (%car r) THROWN) (js-call (%load rs 1) (quote ()) (list1 (%cdr r))) 0)))
-; the resolve and reject functions of p (a block [resolve reject]) sharing one already-resolved flag
 (define (pm-resolvers p)
   (let ((called (box #f)) (blk (%alloc 2)))
     (begin (%store blk 0 (native EMPTY 1 (fn (this args nt) (pm-once called (fn () (pm-resolve p (first args)))))))
@@ -68,7 +51,6 @@
 (define (pm-once flag f) (if (%load flag 0) (quote ()) (begin (%store flag 0 #t) (f) (quote ()))))
 (define (pm-rx cap h qc) (let ((r (%alloc 3))) (begin (%store r 0 cap) (%store r 1 h) (%store r 2 qc) r)))
 (define (pm-rx-thunk rx ful v) (fn () (pm-rx-job rx ful v)))
-; PerformPromiseThen: p's reactions with handlers on-f, on-r and the derived capability cap (or ())
 (define (pm-then-core p on-f on-r cap qc)
   (let* ((d (%load p 3)) (rf (pm-rx cap on-f qc)) (rr (pm-rx cap on-r qc)) (s (%load d 0)))
     (if (%eq? s (quote pending)) (%store d 2 (%cons (%cons rf rr) (%load d 2)))
@@ -84,10 +66,8 @@
         (if (callable? h) (js-call h (quote ()) (list1 v))
             (if ful v (js-throw v))))))
 
-; ---- capabilities
 (define (pm-cap-resolve cap x) (js-call (%load cap 1) (quote ()) (list1 x)))
 (define (pm-cap-reject cap x) (js-call (%load cap 2) (quote ()) (list1 x)))
-; NewPromiseCapability(C)
 (define (pm-new-cap c)
   (begin
     (if (constructor? c) 0 (throw-type (quote promise-capability-not-constructor)))
@@ -109,12 +89,10 @@
             (let ((s (js-get c SYM-SPECIES)))
               (if (nullish? s) dflt (if (constructor? s) s (throw-type (quote species-not-constructor)))))
             (throw-type (quote constructor-not-object))))))
-; PromiseResolve(C, x)
 (define (pm-promise-resolve c x)
   (if (if (cls? x (quote promise)) (same-value (js-get x (quote constructor)) c) #f) x
       (let ((cap (pm-new-cap c))) (begin (pm-cap-resolve cap x) (%load cap 0)))))
 
-; ---- the Promise constructor and prototype
 (define (pm-construct args nt)
   (if (%null? nt) (throw-type (quote promise-needs-new))
       (let ((ex (first args)))
@@ -150,7 +128,6 @@
     (begin (def-data o (quote promise) (%load cap 0) 7) (def-data o (quote resolve) (%load cap 1) 7)
            (def-data o (quote reject) (%load cap 2) 7) o)))
 
-; ---- Promise.all, allSettled, any, race
 (define (pm-combine C iterable mode)
   (let* ((cap (pm-new-cap C))
          (r (guarded (fn () (pm-resolve-and-iter C iterable)))))
@@ -164,7 +141,6 @@
 (define (pm-resolve-and-iter C iterable)
   (let ((pr (js-get C (quote resolve))))
     (if (callable? pr) (%cons pr (get-iterator iterable)) (throw-type (quote resolve-not-callable)))))
-; the next value, or PSTOP at the end; an error from next or value leaves the iterator done
 (define (pm-step rec)
   (let ((res (begin (%store rec 2 #t) (js-call (%load rec 1) (%load rec 0) (quote ())))))
     (if (obj? res)
@@ -208,8 +184,6 @@
         (else v)))
 (define (pm-status-obj st key v)
   (let ((o (plain-object))) (begin (def-data o (quote status) st 7) (def-data o key v 7) o)))
-; ---- await and async functions
-; a promise for v (PromiseResolve(%Promise%, v)), then cont with (NEXT . x) or (THROW . x) as a job
 (define (pm-await v cont)
   (let ((r (guarded (fn () (pm-promise-resolve (%load PROMCTOR 0) v)))))
     (if (%eq? (%car r) OK)
@@ -226,7 +200,6 @@
           (pm-await (%cdr (%car (%cdr r))) (fn (m y) (af-run p (fn () (k (%cons m y)))))))
         (if (%eq? (%car r) DONE) (pm-resolve p (%cdr r)) (pm-settle p (quote rejected) (%cdr r))))))
 
-; ---- async-from-sync iterators (CreateAsyncFromSyncIterator), for for-await over a sync iterable
 (define (get-async-iterator v)
   (let ((m (js-get v SYM-ASYNCITER)))
     (if (nullish? m) (af-wrap (get-iterator v))
@@ -245,7 +218,6 @@
         (if (%eq? (%car r) THROWN) (pm-settle p (quote rejected) (%cdr r))
             (if (%null? (%cdr r)) 0 (af-continue (%cdr r) rec p (not (%eq? mode RETURN)))))
         p))))
-; the sync result of the call, checked to be an object; () when the return settled p itself
 (define (af-invoke rec mode args p)
   (let ((it (%load rec 0)))
     (cond ((%eq? mode NEXT) (af-obj (js-call (%load rec 1) it args)))
@@ -258,7 +230,6 @@
              (if (nullish? m) (begin (pm-resolve p (iter-result (first args) #t)) (quote ()))
                  (af-obj (js-call m it args))))))))
 (define (af-obj r) (if (obj? r) r (throw-type (quote iterator-result-not-object))))
-; AsyncFromSyncIteratorContinuation: the value's promise, then the iterator result as p settles
 (define (af-continue res rec p close?)
   (let ((d (guarded (fn () (%cons (truthy? (js-get res (quote done))) (js-get res (quote value)))))))
     (if (%eq? (%car d) THROWN) (pm-settle p (quote rejected) (%cdr d))
@@ -270,9 +241,6 @@
                             (quote ()) #t)
               (begin (if (if close? (not done) #f) (iter-close-quiet rec #f) 0) (pm-settle p (quote rejected) (%cdr w))))))))
 
-; ---- async generators. js.qc makes an async generator with (gen-start thunk (quote agen)): a generator
-; object whose state block is [state k-or-thunk agen]. The request queue [front back] replaces the kind in
-; word 2 at first use. The states: start, suspended, running, done. A request is [mode value promise].
 (define (ag-gen? g)
   (if (cls? g (quote generator))
       (let ((w (%load (%load g 3) 2)))
@@ -317,7 +285,6 @@
                 (else
                  (let ((k (%load st 1)))
                    (begin (%store st 0 (quote running)) (ag-run g st (fn () (k (%cons mode x))))))))))))
-; a request on a completed generator: next gives done, throw rethrows, return awaits its value
 (define (ag-done-req g st mode x p)
   (cond ((%eq? mode NEXT) (begin (aq-pop g) (pm-resolve p (iter-result (quote ()) #t)) (ag-resume-next g)))
         ((%eq? mode THROW) (begin (aq-pop g) (pm-settle p (quote rejected) x) (ag-resume-next g)))
@@ -325,9 +292,6 @@
                      (pm-await x (fn (m y) (begin (%store st 0 (quote done)) (aq-pop g) (ag-settle-step p m y) (ag-resume-next g))))))))
 (define (ag-settle-step p m y)
   (if (%eq? m NEXT) (pm-resolve p (iter-result y #t)) (pm-settle p (quote rejected) y)))
-; one run of the body: a yield (YIELD v . k) awaits v first, an await (YIELD (AWAITM . v) . k) resumes
-; with its outcome, a yield* step (YIELD (YSTARM . v) . k) is not awaited, the end (DONE . v) completes
-; (an explicit return awaits its operand in the body, see js.qc's return)
 (define (ag-run g st go)
   (let ((r (reset (go))))
     (if (%eq? (%car r) YIELD)
@@ -340,7 +304,6 @@
   (if (ag-tagged? m AWAITM) (pm-await (%cdr m) (fn (mo y) (ag-run g st (fn () (k (%cons mo y))))))
       (if (ag-tagged? m YSTARM) (ag-deliver g st (%cdr m) k)
           (pm-await m (fn (mo y) (if (%eq? mo NEXT) (ag-deliver g st y k) (ag-run g st (fn () (k (%cons THROW y))))))))))
-; a yield: the head request gets the iterator result, and the next queued request resumes at once
 (define (ag-deliver g st y k)
   (let ((req (aq-head g)))
     (begin (aq-pop g) (%store st 1 k) (%store st 0 (quote suspended))
@@ -356,7 +319,6 @@
            (if (ag-genret? e) (pm-resolve (%load req 2) (iter-result (%cdr e) #t))
                (pm-settle (%load req 2) (quote rejected) e))
            (ag-resume-next g))))
-; yield* in an async generator: the inner async iterator's steps, each awaited; its values yield as they are
 (define (ag-yield-star v) (ag-ystep (get-async-iterator v) (%cons NEXT (quote ()))))
 (define (ag-ystep rec m)
   (let* ((it (%load rec 0)) (mode (%car m)) (x (%cdr m)))
@@ -373,11 +335,9 @@
   (if (obj? r)
       (if (truthy? (js-get r (quote done)))
           (let ((v (js-get r (quote value)))) (if ret? (js-throw (%cons GENRET v)) v))
-          ; the value is read before the shift: a shift's body runs outside its reset, so a throw there would skip the try
           (let ((v (js-get r (quote value)))) (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM v) k))))))
       (throw-type (quote iterator-result-not-object))))
 
-; ---- the globals: Promise, and the async prototypes
 (define (install-promise g)
   (let ((P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt)))))
     (begin
@@ -410,7 +370,6 @@
       (install-suppressed g)
       g)))
 
-; ---- Promise.allKeyed and allSettledKeyed: the enumerable own properties of an object, by key
 (define (pm-keyed C obj mode)
   (let* ((cap (pm-new-cap C)) (r (guarded (fn () (pm-keyed-start C obj)))))
     (begin
@@ -418,7 +377,6 @@
           (let ((q (guarded (fn () (pm-keyed-loop cap (%car (%cdr r)) (%cdr (%cdr r)) mode C)))))
             (if (%eq? (%car q) THROWN) (pm-cap-reject cap (%cdr q)) 0)))
       (%load cap 0))))
-; (resolve . (key . value) pairs) of the object, or a TypeError
 (define (pm-keyed-start C obj)
   (let ((pr (js-get C (quote resolve))))
     (begin (if (callable? pr) 0 (throw-type (quote resolve-not-callable)))

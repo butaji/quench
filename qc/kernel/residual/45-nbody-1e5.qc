@@ -1,4 +1,3 @@
-; => 862574
 (let ((step (fn (i x v)
               (if (%lt i 100000)
                   (let ((a (%fsub 0.0 x))

@@ -1,10 +1,8 @@
-; ---- operators ----
 (define (js-add a b)
   (if (if (int? a) (int? b) #f) (js-add-num a b)
       (let ((x (to-primitive a (quote ()))) (y (to-primitive b (quote ()))))
         (if (if (str? x) #t (str? y)) (str-cat (to-string x) (to-string y)) (numeric2 js-add-num jbig-add (to-numeric x) (to-numeric y))))))
 (define (arith2 f g) (fn (a b) (if (if (int? a) (int? b) #f) (f a b) (numeric2 f g (to-numeric a) (to-numeric b)))))
-; ToNumeric operands: both BigInt take g (the BigInt operator), both numbers take f, a mix throws
 (define (numeric2 f g x y)
   (if (big? x) (if (big? y) (g x y) (throw-type (quote mix-bigint-and-number)))
       (if (big? y) (throw-type (quote mix-bigint-and-number)) (f x y))))
@@ -21,7 +19,6 @@
 (define (num-neg x) (if (big? x) (big-neg x) (js-neg x)))
 (define (num-not x) (if (big? x) (big-not x) (%xor (to-int32 x) -1)))
 (define (num-step n inc) (if (big? n) (big-step n inc) (if inc (js-add-num n 1) (js-sub-num n 1))))
-; a < b: #t, #f, or () when undefined (NaN)
 (define (js-less a b left-first)
   (let* ((x (if left-first (to-primitive a (quote number)) (quote ()))) (y (to-primitive b (quote number)))
          (x2 (if left-first x (to-primitive a (quote number)))))
@@ -64,8 +61,6 @@
         ((%eq? t (quote instanceof)) (fn (a b) (bool (js-instanceof a b)))) ((%eq? t (quote in)) (fn (a b) (bool (js-in a b))))
         (else #f)))
 
-
-; ---- expressions: each compiles to (fn (env) value) ----
 (define (cx e sc)
   (let ((t (tag e)))
     (case t
@@ -104,7 +99,6 @@
       ((Super) (cxk-super))
       ((WebCompatCallTarget) (cxk-webcompat e sc))
       (else (cxk-unsupported t)))))
-; the arms of cx that build their own code: a literal, a chain's steps, a conditional, an array, a regexp
 (define (cxk-ident e sc) (let ((n (name-of (kid e 1)))) (if (%eq? n (quote undefined)) (cx-var-undefined sc) (cx-var n sc))))
 (define (cxk-num e sc) (cx-const (num-norm (kid e 1))))
 (define (cxk-bigint e sc) (cx-const (big-lit (name-of (kid e 1)))))
@@ -131,7 +125,6 @@
       (let ((h (cx (%car es) sc)) (t (cx-seq (%cdr es) sc)))
         (fn (env) (begin (h env) (t env))))))
 (define (cx-opt e sc) (if (%null? e) (cx-const (quote ())) (cx e sc)))
-; an anonymous function or class given the name its binding infers
 (define (cx-named e name sc)
   (if (pair? e)
       (let ((t (tag e)))
@@ -194,7 +187,6 @@
                     (fn (env) (let* ((ov (o env)) (kv (k env))) (js-get (coercible ov) (to-key kv))))
                     (fn (env) (js-get (o env) (k env))))))))
 (define (coercible v) (if (nullish? v) (throw-type (quote property-of-nullish)) v))
-; optional chains: a link gives SHORT once a ?. base is nullish, and the chain gives undefined
 (define (cx-chain e sc) (let ((x (cx-ch (kid e 1) sc))) (fn (env) (let ((v (x env))) (if (%eq? v SHORT) (quote ()) v)))))
 (define (opt? e i) (flag? (kid-or e i)))
 (define (cx-ch e sc)
@@ -218,7 +210,6 @@
 (define (cx-chain-delete e sc strict)
   (let ((o (cx-ch (kid e 1) sc)) (k (member-key e sc)) (op (opt? e 4)))
     (fn (env) (let ((ov (o env))) (if (%eq? ov SHORT) SHORT (if (if op (nullish? ov) #f) SHORT (js-delete (to-object ov) (to-key (k env)) strict)))))))
-; a reference: (getter . setter) over the target's base and key, evaluated once
 (define (cx-rmw t sc combine post)
   (cond ((%eq? (tag t) (quote Member))
          (if (%eq? (kid t 3) 2) (cx-private-rmw t sc combine post)
@@ -231,7 +222,6 @@
            (fn (env) (let* ((old (g env)) (new (combine old env)))
                        (begin (s env (%car new)) (if post (%cdr new) (%car new)))))))
         (else (let ((c (cx-opt (kid-or t 1) sc))) (fn (env) (begin (c env) (throw-ref (quote invalid-assignment-target))))))))
-; combine gives (new . old-as-number)
 (define (cx-update e sc)
   (let ((inc (%eq? (name-of (kid e 1)) (quote ++))) (post (%eq? (kid e 2) 0)))
     (cx-rmw (kid e 3) sc (fn (old env) (let ((n (to-numeric old))) (%cons (num-step n inc) n))) post)))
@@ -261,7 +251,6 @@
           ((%eq? tt (quote Ident)) (let ((s (cx-set (name-of (kid t 1)) sc))) (fn (env) (let ((x (v env))) (begin (s env x) x)))))
           ((if (%eq? tt (quote ArrTarget)) #t (%eq? tt (quote ObjTarget))) (let ((p (cx-pattern t sc (quote assign)))) (fn (env) (let ((x (v env))) (begin (p env x) x)))))
           (else (let ((c (cx-opt (kid-or t 1) sc))) (fn (env) (begin (c env) (v env) (throw-ref (quote invalid-assignment-target)))))))))
-; arguments: (fn (env) list), spreads expanded by iteration
 (define (cx-args es sc)
   (cond ((%null? es) (fn (env) (quote ())))
         ((%eq? (tag (%car es)) (quote Spread))
@@ -288,7 +277,6 @@
                    (fn (env) (let* ((fv (f env)) (this (wo env))) (js-call fv this (as env)))))
                  (let ((f (cx-var n sc))) (fn (env) (let ((fv (f env))) (js-call fv (quote ()) (as env))))))))
           (else (let ((f (cx callee sc))) (fn (env) (let ((fv (f env))) (js-call fv (quote ()) (as env)))))))))
-; the object of the innermost with holding name, or undefined
 (define (cx-with-base name sc)
   (let ((r (resolve name sc 0)))
     (if (if (pair? r) (%eq? (%cdr r) (quote with)) #f)
@@ -331,13 +319,11 @@
                     (else
                      (let ((v (if (anon-fn? (kid p 2)) (cx-named-dyn (kid p 2) sc) (let ((c (cx (kid p 2) sc))) (fn (env kv) (c env))))))
                        (fn (o env) (let* ((kv (k env)) (x (v env kv))) (begin (def-data o kv x 7) (rest o env))))))))))))
-; an anonymous function whose name is a run-time key: (fn (env key) function)
 (define (cx-named-dyn e sc) (let ((c (cx-named e (quote %dyn) sc))) (fn (env kv) (let ((f (c env))) (begin (set-fn-name f kv (quote ())) f)))))
 (define (set-fn-name f k prefix)
   (let ((n (if (jsym? k) (let ((d (%load k 1))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))) (key-text k))))
     (if (if (obj? f) (has-own-name-slot? f) #f) (def-data f (quote name) (if (%null? prefix) n (%symcat (%symcat prefix (space-text)) n)) 4) 0)))
 (define (has-own-name-slot? f) (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
-; own enumerable properties of v copied onto o, except the keys in skip
 (define (copy-data-props o v skip)
   (if (nullish? v) 0
       (let ((s (to-object v)))
