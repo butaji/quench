@@ -92,7 +92,6 @@
   (begin (def-builtins proto (list (bi "next" 0 (quote any) (quote ()) (fn (t) (col-iter-step proto t)))))
          (def-data proto SYM-TOSTRINGTAG tag 4)))
 
-(define MAPP (mkobj OBJP (quote object) (quote ())))
 (define (mp-ctor this args nt)
   (col-fill (mkobj (col-proto nt MAPP) (quote map) (om-new)) (arg args 0) (quote set) #t))
 (define (mp-group-by-run items f0)
@@ -132,7 +131,6 @@
            (install-col-iter MAPITERP "Map Iterator")
            M)))
 
-(define SETP (mkobj OBJP (quote object) (quote ())))
 (define (st-new) (mkobj SETP (quote set) (om-new)))
 (define (st-ctor this args nt)
   (col-fill (mkobj (col-proto nt SETP) (quote set) (om-new)) (arg args 0) (quote add) #f))
@@ -225,10 +223,6 @@
 
 (define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (sym-registered? v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
-(define WEAKMAPP (mkobj OBJP (quote object) (quote ())))
-(define WEAKSETP (mkobj OBJP (quote object) (quote ())))
-(define WEAKREFP (mkobj OBJP (quote object) (quote ())))
-(define FINREGP (mkobj OBJP (quote object) (quote ())))
 (define (wm-ctor this args nt) (col-fill (mkobj (col-proto nt WEAKMAPP) (quote weakmap) (om-new)) (arg args 0) (quote set) #t))
 (define (ws-ctor this args nt) (col-fill (mkobj (col-proto nt WEAKSETP) (quote weakset) (om-new)) (arg args 0) (quote add) #f))
 (define (wm-rows)

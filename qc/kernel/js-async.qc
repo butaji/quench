@@ -1,8 +1,5 @@
-(define PROMP (mkobj OBJP (quote object) (quote ())))
 (define PROMCTOR (box (quote ())))
 (define AWAITM (%alloc 1)) (define YSTARM (%alloc 1)) (define PSTOP (%alloc 1))
-(define ASYNCITERP (mkobj OBJP (quote object) (quote ())))
-(define ASYNCFROMSYNCP (mkobj ASYNCITERP (quote object) (quote ())))
 (define JOB-IN (box (quote ()))) (define JOB-OUT (box (quote ())))
 (define (install-agen-function)
   (let ((F (native-ctor (quote AsyncGeneratorFunction) 1 (fn (this args nt) (throw-type (quote unsupported))))))

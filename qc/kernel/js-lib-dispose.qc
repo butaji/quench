@@ -1,4 +1,3 @@
-(define SUPPERRP (mkobj ERRP (quote object) (quote ())))
 (define SUPPERR-CTOR (%alloc 1))
 (define (suppressed-ctor this args nt)
   (let ((o (mkobj (proto-from (if (%null? nt) (%load SUPPERR-CTOR 0) nt) SUPPERRP) (quote error) (quote ()))))
@@ -13,8 +12,6 @@
            (def-data SUPPERRP (quote message) EMPTY 5)
            f)))
 
-(define DSP (mkobj OBJP (quote object) (quote ())))
-(define ADSP (mkobj OBJP (quote object) (quote ())))
 (define (ds-this v cls) (if (cls? v cls) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (ds-live b) (if (%eq? (%load b 0) (quote disposed)) (throw-ref (quote disposed-stack)) b))
 (define (ds-new cls proto nt)
