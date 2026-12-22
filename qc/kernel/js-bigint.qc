@@ -200,7 +200,7 @@
 (define (big-pow a e)
   (if (%eq? (big-sign e) 1) (throw-range (quote bigint-negative-exponent))
       (let ((n (mag-int (big-limbs e))))
-        (big-of (%and (big-sign a) (%and n 1)) (mag-pow (big-limbs a) n)))))
+        (big-of (if (%eq? (%and n 1) 0) 0 (big-sign a)) (mag-pow (big-limbs a) n)))))
 (define (jbig-cmp a b)
   (let ((sa (big-sign a)) (sb (big-sign b)))
     (cond ((%lt sa sb) 1) ((%lt sb sa) -1)
