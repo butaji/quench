@@ -48,6 +48,11 @@ pub enum Term {
     Op(usize, Rc<[Rc<Term>]>),
 }
 
+/// The forms of `src` as the seed reader reads them (src/kernel/read.rs).
+pub fn read(src: &[u8]) -> Result<Vec<Value>, String> {
+    read::read_all(src)
+}
+
 /// The converted single program of `src`, inside the heap prelude's bindings.
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
