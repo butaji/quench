@@ -158,7 +158,8 @@
          (D (def-ctor-in r g (bc (quote Date) DT-UTC-ARGS proto (quote (rest))
               (fn (nt args)
                 (if (%null? nt) (date-fmt-str (%sys-clock))
-                    (mkobj (proto-from nt proto) (quote date) (date-value-args args))))))))
+                    (mkobj (proto-from-slot nt (R-DATEP)) (quote date) (date-value-args args))))))))
+    (%store r (R-DATEP) proto)
     (let ((utc (native (quote toUTCString) 0 (bi-run (quote any) (quote ()) (fn (t) (date-text-of t date-fmt-utc))))))
       (begin
         (def-builtins D (date-static-rows))
