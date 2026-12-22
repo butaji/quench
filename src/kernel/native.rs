@@ -309,14 +309,14 @@ fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
     m.load_statics(statics_len as usize, &mut image)?;
     drop(image);
     let shims = shims();
-    let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
+    let code = unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
     OPS.with(|o| *o.borrow_mut() = ops);
-    APPLY1.set(CODE_BASE as usize + entries[1]);
+    APPLY1.set(code.entry(1));
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = main();
-    drop(arena);
+    drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
@@ -386,7 +386,11 @@ fn seg_leave(id: usize, out: Out) -> ! {
 fn seg_new(f: u64) -> usize {
     let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-        if p == libc::MAP_FAILED { die("cannot map a stack segment") }
+        if p == libc::MAP_FAILED {
+            let h = mem().st(super::mem::S_OVERFLOW);
+            if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
+            die("cannot map a stack segment")
+        }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run };
         SEGS.with(|s| { let mut s = s.borrow_mut(); s.push(seg); s.len() - 1 })

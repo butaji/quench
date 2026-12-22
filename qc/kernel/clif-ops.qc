@@ -5,7 +5,7 @@
 (define (divide op a b)
   (let ((x (int-of a)) (y (int-of b)))
     (begin (check! (vl (list (quote icmp) (quote ne) y (k! 0))) (F-DIV))
-           (check! (vl (list (quote bor) (vl (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl (list (quote icmp) (quote ne) y (k! (%neg 1)))))) (F-DIV))
+           (check! (vl (list (quote bor) (vl (list (quote icmp) (quote ne) x (k! (%shl 1 63)))) (vl (list (quote icmp) (quote ne) y (k! (%sub 0 1)))))) (F-DIV))
            (raw-int (vl (list op x y))))))
 (define (block-slot p i)
   (let ((o (object-of p (K-BLOCK) (F-BLOCK))) (n (int-of i)))

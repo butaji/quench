@@ -77,7 +77,7 @@
         (list (quote %rem) (quote (int nz)) (fn (a b) (%rem a b))) (list (quote %and) I2 (fn (a b) (%and a b)))
         (list (quote %or) I2 (fn (a b) (%or a b))) (list (quote %xor) I2 (fn (a b) (%xor a b)))
         (list (quote %shl) I2 (fn (a b) (%shl a b))) (list (quote %shr) I2 (fn (a b) (%shr a b)))
-        (list (quote %neg) (quote (int)) (fn (a b) (%neg a))) (list (quote %lt) I2 (fn (a b) (%lt a b)))
+        (list (quote %neg) (quote (int)) (fn (a b) (%sub 0 a))) (list (quote %lt) I2 (fn (a b) (%lt a b)))
         (list (quote %le) I2 (fn (a b) (%le a b))) (list (quote %eq) I2 (fn (a b) (%eq a b)))
         (list (quote %fadd) F2 (fn (a b) (%fadd a b))) (list (quote %fsub) F2 (fn (a b) (%fsub a b)))
         (list (quote %fmul) F2 (fn (a b) (%fmul a b))) (list (quote %fdiv) F2 (fn (a b) (%fdiv a b)))

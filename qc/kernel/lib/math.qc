@@ -30,7 +30,7 @@
 (define (expm1-scaled x k e)
 (cond ((%eq k -1) (%fsub (%fmul 0.5 (%fsub x e)) 0.5)) ((%eq k 1) (if (%flt x -0.25) (%fmul -2.0 (%fsub e (%fadd x 0.5))) (%fadd
   1.0 (%fmul 2.0 (%fsub x e))))) ((if (%lt k 0) #t (%lt 56 k)) (%fsub (fscale (%fadd (%fsub x e) 1.0) k) 1.0)) ((%lt k 20) (fscale
-  (%fadd (%fsub x e) (%fsub 1.0 (fpow2 (%neg k)))) k)) (else (fscale (%fadd (%fsub x (%fadd e (fpow2 (%neg k)))) 1.0) k))))
+  (%fadd (%fsub x e) (%fsub 1.0 (fpow2 (%sub 0 k)))) k)) (else (fscale (%fadd (%fsub x (%fadd e (fpow2 (%sub 0 k)))) 1.0) k))))
 (define (expm1-core x) (let* ((r (expm1-reduce x)) (k (nth r 0)) (xr (nth r 1)) (c (nth r 2)) (hfx (%fmul 0.5 xr)) (hxs (%fmul
   xr hfx)) (r1 (%fadd 1.0 (%fmul hxs (poly hxs EXPM1-Q)))) (t (%fsub 3.0 (%fmul r1 hfx))) (e (%fmul hxs (%fdiv (%fsub r1 t) (%fsub
   6.0 (%fmul xr t)))))) (if (%eq k 0) (%fsub xr (%fsub (%fmul xr e) hxs)) (expm1-scaled xr k (%fsub (%fsub (%fmul xr (%fsub e c))
@@ -134,7 +134,7 @@
 (define (pow-exp2 sg pl ph0 j) (let* ((i (%and j 0x7fffffff)) (k0 (%sub (%shr i 20) 1023)) (big (%lt 0x3fe00000 i)) (n0 (if big
   (%add j (%shr 0x00100000 (%add k0 1))) 0)) (k (if big (%sub (%shr (%and n0 0x7fffffff) 20) 1023) k0)) (tt (if big (words (%and
   n0 (%xor (%shr 0xfffff k) -1)) 0) 0.0)) (n (if big (let ((m (%shr (%or (%and n0 0xfffff) 0x100000) (%sub 20 k)))) (if (%lt j 0)
-  (%neg m) m)) 0)) (ph (%fsub ph0 tt)) (t (zero-lo (%fadd pl ph))) (u (%fmul t POW-LG2H)) (v (%fadd (%fmul (%fsub pl (%fsub t ph))
+  (%sub 0 m) m)) 0)) (ph (%fsub ph0 tt)) (t (zero-lo (%fadd pl ph))) (u (%fmul t POW-LG2H)) (v (%fadd (%fmul (%fsub pl (%fsub t ph))
   POW-LG2) (%fmul t POW-LG2L))) (z (%fadd u v)) (w (%fsub v (%fsub z u))) (tz (%fmul z z)) (t1 (%fsub z (%fmul tz (poly tz
   POW-P)))) (r (%fsub (%fdiv (%fmul z t1) (%fsub t1 2.0)) (%fadd w (%fmul z w)))) (zz (%fsub 1.0 (%fsub r z))) (jj (%add (%shr
   (%fbits zz) 32) (%shl n 20)))) (%fmul sg (if (%le (%shr jj 20) 0) (fscale zz n) (set-hi zz jj)))))
@@ -199,10 +199,10 @@
 (define (rp-multiple ax) (cond ((%le ax 0x400f6a7a) (cond ((%eq (%and ax 0xfffff) 0x921fb) 0) ((%le ax 0x4002d97c) 1) (else 2)))
   ((%le ax 0x401c463b) (cond ((%le ax 0x4015fdbc) (if (%eq ax 0x4012d97c) 0 3)) ((%eq ax 0x401921fb) 0) (else 4))) (else 0)))
 (define (rem-pio2 x) (let* ((ax (ahi x)) (n (rp-multiple ax))) (cond ((%le 0x7ff00000 ax) (list 0 (m-nan) (m-nan))) ((%le
-  0x413921fb ax) (rp-large x ax)) ((%eq n 0) (rp-medium x)) (else (rp-small x (if (neg-bit? x) (%neg n) n))))))
+  0x413921fb ax) (rp-large x ax)) ((%eq n 0) (rp-medium x)) (else (rp-small x (if (neg-bit? x) (%sub 0 n) n))))))
 (define (rp-large x ax) (let* ((z0 (%bitsf (%or (%and (%fbits x) 0x000fffffffffffff) (%shl 1046 52)))) (t0 (%i2f (%f2i z0))) (z1
   (%fmul (%fsub z0 t0) TWO24)) (t1 (%i2f (%f2i z1))) (z2 (%fmul (%fsub z1 t1) TWO24)) (tx (list t0 t1 z2)) (nx (cond ((not-zero-f?
-  z2) 3) ((not-zero-f? t1) 2) (else 1))) (r (rpl-large (rp-take tx nx) (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%neg
+  z2) 3) ((not-zero-f? t1) 2) (else 1))) (r (rpl-large (rp-take tx nx) (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%sub 0
   (nth r 0)) (fneg (nth r 1)) (fneg (nth r 2))) r)))
 (define (not-zero-f? v) (if (%feq v 0.0) #f #t))
 (define (rp-take xs n) (if (%eq n 0) () (%cons (%car xs) (rp-take (%cdr xs) (%sub n 1)))))

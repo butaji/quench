@@ -1,6 +1,6 @@
 (define (dtf-fdiv n d) (let ((q (%div n d))) (if (%lt n (%mul q d)) (%sub q 1) q)))
 (define (dtf-fmod n d) (%sub n (%mul (dtf-fdiv n d) d)))
-(define (dtf-abs n) (if (%lt n 0) (%neg n) n))
+(define (dtf-abs n) (if (%lt n 0) (%sub 0 n) n))
 (define (dtf-civil z0)
   (let* ((z (%add z0 719468)) (era (dtf-fdiv z 146097)) (doe (%sub z (%mul era 146097)))
          (yoe (%div (%sub (%add (%sub doe (%div doe 1460)) (%div doe 36524)) (%div doe 146096)) 365))

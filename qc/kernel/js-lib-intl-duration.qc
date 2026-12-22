@@ -118,7 +118,7 @@
             (df-scan vb (%add i 1) (if (df-pos? v) #t pos) (if (df-neg? v) #t neg) #t)))))
 (define (df-neg? v) (if (int? v) (%lt v 0) (%flt v 0.0)))
 (define (df-pos? v) (if (int? v) (%lt 0 v) (%flt 0.0 v)))
-(define (df-abs v) (if (df-neg? v) (if (int? v) (%neg v) (%fsub 0.0 v)) v))
+(define (df-abs v) (if (df-neg? v) (if (int? v) (%sub 0 v) (%fsub 0.0 v)) v))
 (define (df-verdict pos neg any)
   (if any (if (if pos neg #f) (throw-range (quote duration-mixed-sign)) neg)
       (throw-type (quote duration-no-fields))))
