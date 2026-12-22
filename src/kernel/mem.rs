@@ -127,7 +127,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 /// The mapped regions of a run. The state block is the first words of the static region; the static
 /// region also holds the program's literals, which are never collected (they point only to literals).
-pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
 
 fn map(bytes: u64) -> *mut u8 {
     // SAFETY: an anonymous private mapping with no backing until touched; a failure is checked.

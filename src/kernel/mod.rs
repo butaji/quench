@@ -12,6 +12,9 @@ pub mod sys;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+
+/// The kernel's hash: fixed keys, so a run costs the same instructions every time.
+pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 use std::rc::Rc;
 
 use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
@@ -21,7 +24,7 @@ pub type Name = Rc<String>;
 thread_local! {
     /// The names of the program text, interned so scope lookup compares pointers (compile time only:
     /// a run's symbols are strings in its heap).
-    static NAMES: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
+    static NAMES: RefCell<HashSet<Name, Fixed>> = RefCell::new(HashSet::default());
 }
 
 /// A KQ value at the edge of a run: a literal of the program text, or what a run returns. In a run a
