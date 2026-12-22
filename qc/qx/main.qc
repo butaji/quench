@@ -195,7 +195,7 @@
 (define (js-term! files more) (begin (parser! (quote js-front) (ROOT) 3) (checked-expand! (append (spec-files (JS-FILES)) files) more 4) (js-front (kept 4))))
 (define (js-term tree path)
   (begin (parser! (quote js-front) (ROOT) 3)
-         (expand-once! "js-run-p" (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-run-p js-parser-fn js-tree js-path)))) 4)
+         (expand-once! "js-run-path" (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-run-p js-parser-fn js-tree js-path)))) 4)
          (js-front (list (kept 4) (quoted tree) (quoted path)))))
 ; the mix of term with nothing static, into slot
 (define (mix! term slot)
