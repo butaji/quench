@@ -15,7 +15,7 @@
   (let ((inner (sr-realm-of r this)))
     (if (str? src) (sr-eval r inner src) (throw-type-in r (quote not-string)))))
 (define (sr-eval r inner src)
-  (let ((ps (guarded (fn () (parse-script src (quote script))))))
+  (let ((ps (guarded (fn () (parse-script r src (quote script))))))
     (if (%eq? (%car ps) OK) (sr-run r inner (%cdr ps)) (throw-error (%load r (R-SYNTAXERRP)) (js-error-text (quote shadowrealm-failed))))))
 (define (sr-run r inner ss)
   (let ((res (guarded (fn () (eval-script ss (realm-sc inner) (quote ()))))))

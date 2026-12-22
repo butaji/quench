@@ -23,7 +23,7 @@
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
 (define (iter-result v done) (let ((o (plain-object))) (begin (def-data o (quote value) v 7) (def-data o (quote done) done 7) o)))
-(define (array-iter-pristine?) (%eq? (js-get ARRAYITERP (quote next)) (ARRAYITER-NEXT)))
+(define (array-iter-pristine?) (%eq? (js-get ARRAYITERP (quote next)) (%load REALM 1)))
 
 (define (gen-start thunk kind proto)
   (let* ((st (%alloc 3)) (g (mkobj proto (quote generator) st)))
@@ -51,7 +51,7 @@
 (define (yield-raw v) (resume-value (shift k (%cons YIELD (%cons v k)))))
 (define (cx-yield e sc)
   (let ((v (cx-opt (kid-or e 1) sc)) (deleg (flag? (kid-or e 2))) (agen (in-agen? sc)))
-    (cond ((if deleg agen #f) (fn (env) (ag-yield-star (v env))))
+    (cond ((if deleg agen #f) (fn (env) (ag-ystep (get-async-iterator (v env)) (%cons NEXT (quote ())))))
           (deleg (fn (env) (yield-delegate (v env))))
           (else (fn (env) (yield-raw (v env)))))))
 (define (fn-mark kind home sc) (%cons (%cons home (quote meta)) (%cons (%cons (if (%eq? kind (quote agen)) (quote %agen) (quote %fn)) (quote meta)) sc)))

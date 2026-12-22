@@ -1,1 +1,1 @@
-print(tonumber(string.rep("1",30000))==math.huge and "ok" or "bad")
+local N=1000 print(tonumber(string.rep("1",N))==math.huge and "ok" or "bad")

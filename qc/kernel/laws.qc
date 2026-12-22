@@ -302,7 +302,6 @@
 (define (lq-od n) (if (= n 0) 0 (lq-ev (- n 1))))
 (define (lq-ack m n) (cond ((= m 0) (+ n 1)) ((= n 0) (lq-ack (- m 1) 1)) (else (lq-ack (- m 1) (lq-ack m (- n 1))))))
 (define (lq-count n) (if (= n 0) 0 (+ 1 (lq-count (- n 1)))))
-(define (lq-make-counter) (let ((n 0)) (fn () (begin (set! n (+ n 1)) n))))
 (define (lq-make-pair) (let ((n 0)) (list (fn () (begin (set! n (+ n 1)) n)) (fn (k) (begin (set! n (+ n k)) n)))))
 (define (lq-sumsq n)
   (let ((a (%alloc n)) (fill (fn (i) (if (< i n) (begin (%store a i (* i i)) (fill (+ i 1))) 0)))
@@ -394,7 +393,7 @@
     (law (quote set-in-begin) (lq-each (fn (a) (= (let ((x a)) (begin (set! x (+ x 1)) (set! x (* x 10)) x)) (* 10 (+ a 1))))))
     (law (quote param-set) (lq-each (fn (n) (= ((fn (m) (set! m (+ m 1)) m) n) (+ n 1)))))
     (law (quote closure-counter)
-         (for-all (upto 30) (fn (k) (= (let ((c (lq-make-counter)))
+         (for-all (upto 30) (fn (k) (= (let ((c (let ((n 0)) (fn () (begin (set! n (+ n 1)) n)))))
                                          (let loop ((i 0) (last 0)) (if (= i k) last (loop (+ i 1) (c))))) k))))
     (law (quote closure-adder) (lq-each2 (fn (a b) (= (((fn (n) (fn (m) (+ n m))) a) b) (+ a b)))))
     (law (quote closures-share-state)
@@ -420,7 +419,6 @@
     (law (quote tail-loop-and-depth)
          (and (= (let ((loop (fn (n acc) (if (= n 0) acc (loop (- n 1) (+ acc 1)))))) (loop 1000000 0)) 1000000)
               (= (lq-count 100000) 100000))))))
-(define (lq-laws-loops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))))
 
 (define (lq-laws-data)
   (laws-in (list
@@ -453,6 +451,6 @@
     (law (quote case-fixed)
          (and (= (case 5 (else 8)) 8) (= (case 24 ((0) 1)) 0) (= (case 3 ((3 3) 300)) 300))))))
 
-(define (laws-qc) (laws-in (list (lq-laws-ops) (lq-laws-loops) (lq-laws-data))))
+(define (laws-qc) (laws-in (list (lq-laws-ops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
 
 (laws-in (list (laws-num) (laws-lib) (laws-qc)))

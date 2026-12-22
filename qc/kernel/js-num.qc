@@ -89,13 +89,11 @@
   (if (%null? cs) cs
       (let ((n (utf8-width (%car cs))))
         (if (space-cp? (if (%eq? n 1) (%car cs) (cp-of cs n))) (trim-left (drop cs n)) cs))))
-(define (cont-byte? c) (%eq? (%and c 192) 128))
 (define (trim-right rs)
   (if (%null? rs) rs
       (let ((n (seq-back rs 1)))
-        (if (space-cp? (cp-rev rs n)) (trim-right (drop rs n)) rs))))
-(define (seq-back rs n) (if (if (cont-byte? (%car rs)) (pair? (%cdr rs)) #f) (seq-back (%cdr rs) (%add n 1)) n))
-(define (cp-rev rs n) (if (%eq? n 1) (%car rs) (cp-of (rev (take rs n)) n)))
+        (if (space-cp? (if (%eq? n 1) (%car rs) (cp-of (rev (take rs n)) n))) (trim-right (drop rs n)) rs))))
+(define (seq-back rs n) (if (if (%eq? (%and (%car rs) 192) 128) (pair? (%cdr rs)) #f) (seq-back (%cdr rs) (%add n 1)) n))
 (define (str-num s)
   (let ((cs (trim-codes (str-codes s 0))))
     (cond ((%null? cs) 0)

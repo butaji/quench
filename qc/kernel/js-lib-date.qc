@@ -13,13 +13,13 @@
 (define (date-store o t) (begin (%store o 3 t) t))
 
 (define (date-fields t)
-  (let ((f (%alloc DT-FIELDS)) (day (cal-day-of-ms t)) (msd (cal-ms-in-day t)))
+  (let ((f (%alloc DT-FIELDS)) (day (cal-day-of-ms t)) (msd (cal-floor-mod t CAL-MS-PER-DAY)))
     (let ((ymd (cal-civil-from-days day)))
       (begin (%store f DT-YEAR (%car ymd))
              (%store f DT-MONTH (%sub (%car (%cdr ymd)) 1))
              (%store f DT-DAY (%car (%cdr (%cdr ymd))))
-             (%store f DT-HOUR (cal-hour msd)) (%store f DT-MINUTE (cal-minute msd))
-             (%store f DT-SECOND (cal-second msd)) (%store f DT-MILLI (cal-milli msd))
+             (%store f DT-HOUR (%div msd CAL-MS-PER-HOUR)) (%store f DT-MINUTE (%rem (%div msd CAL-MS-PER-MIN) CAL-MIN-PER-HOUR))
+             (%store f DT-SECOND (%rem (%div msd CAL-MS-PER-SEC) CAL-SEC-PER-MIN)) (%store f DT-MILLI (%rem msd CAL-MS-PER-SEC))
              f))))
 (define (date-weekday t) (cal-weekday (cal-day-of-ms t)))
 
@@ -158,7 +158,8 @@
          (D (def-ctor g (bc (quote Date) DT-UTC-ARGS proto (quote (rest))
               (fn (nt args)
                 (if (%null? nt) (date-fmt-str (%sys-clock))
-                    (mkobj (proto-from nt proto) (quote date) (date-value-args args))))))))
+                    (mkobj (proto-from-slot nt (R-DATEP)) (quote date) (date-value-args args))))))))
+    (%store r (R-DATEP) proto)
     (let ((utc (native (quote toUTCString) 0 (bi-run (quote any) (quote ()) (fn (t) (date-text-of t date-fmt-utc))))))
       (begin
         (def-builtins D (date-static-rows))
