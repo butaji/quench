@@ -135,7 +135,7 @@
                (len bad)))))
 (define (law-list staged qlaws ch)
   (if (picked? (quote law) (quote law))
-      (append (gated (quote rust) (quote laws) laws ch) (append (gated (quote mix) (quote mix) (fn () (mix-of (%car (%car staged)))) ch) (append (gated (quote residual-laws) (quote residual) residual-laws ch) (append (gated (quote shape) (quote shape) (fn () (shape-laws ch)) ch) (append (gated (quote slow) (quote slow) slow-laws ch) qlaws)))))
+      (append (gated (quote rust) (quote laws) laws ch) (append (gated (quote mix) (quote mix) (fn () (mix-of (%car (%car staged)))) ch) (append (gated (quote residual-laws) (quote residual) residual-laws ch) (append (gated (quote shape) (quote shape) (fn () (shape-laws ch)) ch) (append (gated (quote slow) (quote slow) slow-laws ch) (append (gated (quote quench) (quote prof) prof-laws ch) (append (gated (quote quench) (quote cache) cache-laws ch) qlaws)))))))
       (quote ())))
 (define (main-on cells ch)
   (let ((start (%sys-clock))

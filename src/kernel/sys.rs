@@ -66,6 +66,10 @@ pub fn items(v: &Value) -> Vec<Value> {
     out
 }
 
+fn bytes(m: &Mem, w: W) -> Vec<u8> {
+    if m.is(w, super::mem::K_STR) { super::mem::str_bytes(w).to_vec() } else { text(&lift(w)).into_bytes() }
+}
+
 fn arg(a: &[W], i: usize) -> String {
     text(&lift(a[i]))
 }
@@ -75,7 +79,7 @@ pub fn read(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 pub fn write(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    std::fs::write(arg(a, 0), arg(a, 1)).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))
+    std::fs::write(arg(a, 0), bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))
 }
 
 pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -266,8 +270,7 @@ pub fn cd(_: &Mem, a: &[W]) -> Result<W, Fault> {
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
-    let t = arg(a, 1);
-    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(t.as_bytes()) } else { std::io::stdout().write_all(t.as_bytes()) };
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
     Ok(W::ZERO)
 }
 
@@ -301,10 +304,6 @@ pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> {
 
 pub fn rename(_: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(if std::fs::rename(arg(a, 0), arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })
-}
-
-pub fn allocated(m: &Mem, _: &[W]) -> Result<W, Fault> {
-    m.mk_int(super::allocated_words() as i64)
 }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> {

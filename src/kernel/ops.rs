@@ -97,7 +97,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-mtime", 1, super::sys::mtime),
     ("%sys-save", 2, super::sys::save),
     ("%sys-remove", 1, super::sys::remove),
-    ("%sys-allocated", 0, super::sys::allocated),
+    ("%sys-allocated", 0, |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", 1, super::sys::lock),
     ("%sys-rename", 2, super::sys::rename),
     ("%now", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64))),

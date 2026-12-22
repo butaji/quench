@@ -6,4 +6,5 @@
           (let ((tree (parse (if pre (%symcat pre (%symcat " " (no-shebang src))) src) file (quote script))))
             (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) tree
                 (lua-run-p parse tree (%cdr argv))))))))
-(quench-lua lua-parser-fn)
+(define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
+(ran (quench-lua lua-parser-fn))
