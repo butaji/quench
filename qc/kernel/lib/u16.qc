@@ -104,3 +104,15 @@
         (else (u16-cps-acc (%cdr cps) (u16-utf8-push (%car cps) acc)))))
 (define (str-of-cps cps) (tbuild (u16-cps-acc cps (quote ()))))
 (define (str-of-units us) (str-of-cps us))
+; JS string concatenation: a trailing lone high surrogate of a meets a leading lone low surrogate of b
+; (both 3-byte WTF-8, lead byte ED) and they join into the one 4-byte character; otherwise plain bytes
+(define WTF8-SURROGATE-LEAD 237)
+(define (u16-3byte s i) (%or (%shl (%and (%symbyte s i) 15) 12) (%or (%shl (%and (%symbyte s (+ i 1)) 63) 6) (%and (%symbyte s (+ i 2)) 63))))
+(define (u16-ends-high? a n) (if (< n 3) 0 (if (%eq? (%symbyte a (- n 3)) WTF8-SURROGATE-LEAD) (u16-high? (u16-3byte a (- n 3))) 0)))
+(define (u16-starts-low? b) (if (%eq? (%symbyte b 0) WTF8-SURROGATE-LEAD) (u16-low? (u16-3byte b 0)) 0))
+(define (str-cat a b)
+  (let ((n (%byte-len a)))
+    (if (if (u16-ends-high? a n) (u16-starts-low? b) 0)
+        (%symcat (%symcat (u16-slice a 0 (- (u16-len a) 1)) (u16-cp-str (u16-pair (u16-3byte a (- n 3)) (u16-3byte b 0))))
+                 (u16-slice b 1 (u16-len b)))
+        (%symcat a b))))
