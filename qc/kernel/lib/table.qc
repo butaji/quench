@@ -58,11 +58,6 @@
 (define (tbl-keys t) (tbl-keys-go (%load t 1) 0 (quote ())))
 (define (tbl-fill t xs) (if (%null? xs) t (tbl-fill (tbl-put! t (%car xs) #t) (%cdr xs))))
 (define (tbl-set-of xs) (tbl-fill (tbl-new 0) xs))
-(define (uniq xs) (uniq-go xs (tbl-new 0)))
-(define (uniq-go xs seen)
-  (if (%null? xs) (quote ())
-      (if (tbl-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
-          (begin (tbl-put! seen (%car xs) #t) (%cons (%car xs) (uniq-go (%cdr xs) seen))))))
 
 (define (tbl-mix h x) (%and (%add (%mul h 31) x) 140737488355327))
 (define (tbl-spine h x)

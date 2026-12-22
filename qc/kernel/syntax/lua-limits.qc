@@ -83,6 +83,6 @@
         (let ((g (last-of left))) (ps-error-line t (cat (list "no visible label " (quoted (%car g)) " for <goto> at line " (int-text (fld g 1)))))))))
 
 (define (check-ups f cx t)
-  (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (tbl-set-of (map decl-name (cx-active cx))))) #f)
+  (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (nm-set-of (map decl-name (cx-active cx))))) #f)
       (ps-error-line t (%symcat "too many upvalues (limit is 255) in " (where-text (fld f 4)))) f))
-(define (outer-count f outer) (tbl-count (tbl-set-of (keep (fn (n) (tbl-has? outer n)) (map (fn (p) (%car p)) (free-names f))))))
+(define (outer-count f outer) (len (uniq (keep (fn (n) (nm-has? outer n)) (map (fn (p) (%car p)) (free-names f))))))
