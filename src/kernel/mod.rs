@@ -47,6 +47,10 @@ pub enum Term {
 
 pub fn read(src: &[u8]) -> Result<Vec<Value>, String> { read::read_all(src) }
 
+pub fn list(xs: impl IntoIterator<Item = Value, IntoIter: DoubleEndedIterator>) -> Value {
+    xs.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail))))
+}
+
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
@@ -68,7 +72,7 @@ fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new()))
 fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
 
 fn forms(text: &str) -> Result<Value, String> {
-    Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
+    Ok(list(read::read_all(text.as_bytes())?))
 }
 
 static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();

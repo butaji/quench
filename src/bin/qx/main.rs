@@ -1,5 +1,5 @@
 
-use ql::kernel::{Value, read, run_source, show, source, write};
+use ql::kernel::{Value, list, read, run_source, show, source, write};
 
 const DRIVER: [&str; 2] = ["qc/kernel/lib/table.qc", "qc/qx/main.qc"];
 const SURFACE: &str = "qc/kernel/surface.qc";
@@ -33,7 +33,7 @@ fn drive() -> Result<(), String> {
     for f in DRIVER {
         forms.extend(read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))?);
     }
-    let program = forms.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(std::rc::Rc::new((x, tail))));
+    let program = list(forms);
     let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&program), source(SURFACE)?);
     match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
         Value::Int(0) => Ok(()),

@@ -109,8 +109,7 @@ impl W {
     #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
     #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
     #[inline(always)] pub const fn is_ptr(self) -> bool { self.tag() == TAG_PTR }
-    #[inline(always)] pub const fn bool(b: bool) -> W { W::small_bit(b) }
-    #[inline(always)] const fn small_bit(b: bool) -> W { boxed(TAG_INT, b as u64) }
+    #[inline(always)] pub const fn bool(b: bool) -> W { boxed(TAG_INT, b as u64) }
     #[inline(always)] pub const fn truthy(self) -> bool { self.0 != W::ZERO.0 && self.0 != W::FALSE.0 }
     #[inline(always)] fn at(self) -> *mut u64 { self.payload() as *mut u64 }
 }
@@ -121,10 +120,6 @@ impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
 pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
-
-fn map(bytes: u64) -> *mut u8 {
-    map_at(0, bytes)
-}
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -149,11 +144,10 @@ impl Mem {
     }
 
     pub fn at(statics: u64) -> Mem {
-        let block = || -> u64 { BLOCK_BYTES };
-        let heap = map(HEAP_RESERVE + BLOCK_BYTES);
-        let lo = (heap as u64).next_multiple_of(block());
-        let lines = map(HEAP_RESERVE >> LINE_SHIFT);
-        let (statics, regs, frames, marks) = (map_at(statics, STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
+        let heap = map_at(0, HEAP_RESERVE + BLOCK_BYTES);
+        let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
+        let lines = map_at(0, HEAP_RESERVE >> LINE_SHIFT);
+        let (statics, regs, frames, marks) = (map_at(statics, STATIC_RESERVE), map_at(0, REGS_RESERVE), map_at(0, FRAMES_RESERVE), map_at(0, MARKS_RESERVE));
         let maps = [(heap, (HEAP_RESERVE + BLOCK_BYTES) as usize), (lines, (HEAP_RESERVE >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (frames, FRAMES_RESERVE as usize), (marks, MARKS_RESERVE as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }

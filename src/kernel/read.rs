@@ -1,7 +1,5 @@
 
-use std::rc::Rc;
-
-use super::{Value, intern};
+use super::{Value, intern, list};
 
 const DELIMITERS: &[u8] = b"()';\"`,";
 
@@ -43,10 +41,6 @@ pub fn read_all(src: &[u8]) -> Result<Vec<Value>, String> {
         forms.push(r.form()?);
     }
     Ok(forms)
-}
-
-fn list(items: Vec<Value>) -> Value {
-    items.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail))))
 }
 
 fn arity(items: &[Value], line: u32) -> Result<(), String> {

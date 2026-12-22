@@ -2,6 +2,7 @@
 use std::cell::Cell;
 
 use super::mem::{Fault, Mem, W};
+use super::sys::items;
 use super::{LAYOUT, Value, lift, show_w, source};
 use crate::clif::{code, print};
 
@@ -184,37 +185,27 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let _ = std::fs::remove_dir_all(&dir);
     let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
     match super::read::read_all(&text)?.pop() {
-        Some(Value::Pair(q)) => list(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
+        Some(Value::Pair(q)) => items(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
         _ => Err("clif: the lowerer wrote nothing".into()),
     }
 }
 
 fn decode(out: &Value) -> Result<Lowered, String> {
-    let parts = list(out);
+    let parts = items(out);
     if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
         return Err(format!("clif: {}", super::show(out)));
     }
     let [data, codes, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
-    let codes = list(codes).iter().map(|c| match c {
-        Value::Pair(p) => match (&p.0, list(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
+    let codes = items(codes).iter().map(|c| match c {
+        Value::Pair(p) => match (&p.0, items(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
         _ => Err("clif: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
-    let funcs = list(unit).into_iter().map(|f| match f {
+    let funcs = items(unit).into_iter().map(|f| match f {
         Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
         f => Ok(f),
     });
     let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
-    Ok(Lowered { data: list(data), codes, unit })
-}
-
-fn list(v: &Value) -> Vec<Value> {
-    let mut out = Vec::new();
-    let mut rest = v;
-    while let Value::Pair(p) = rest {
-        out.push(p.0.clone());
-        rest = &p.1;
-    }
-    out
+    Ok(Lowered { data: items(data), codes, unit })
 }
 
 pub fn lower(src: &[u8]) -> Result<String, String> {
@@ -282,10 +273,6 @@ struct Done(Mem, u64);
 unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
-
-pub fn run(src: &[u8]) -> Result<Value, String> {
-    run_image(image(src)?.0, Vec::new())
-}
 
 pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()

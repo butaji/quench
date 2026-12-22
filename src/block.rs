@@ -15,7 +15,6 @@ pub enum Ref {
 }
 
 impl Ref {
-    pub const NIL: Ref = Ref::Nil;
     pub const FALSE: Ref = Ref::Bool(false);
     pub const TRUE: Ref = Ref::Bool(true);
 }
@@ -37,18 +36,9 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    pub fn int(&mut self, i: i64) -> Ref {
-        Ref::Int(i)
-    }
-    pub fn float(&mut self, f: f64) -> Ref {
-        Ref::Float(f.to_bits())
-    }
     fn text(&mut self, b: &[u8]) -> u32 {
         self.texts.push(b.to_vec());
         self.texts.len() as u32 - 1
-    }
-    pub fn string(&mut self, b: &[u8]) -> Ref {
-        Ref::Str(self.text(b))
     }
     pub fn symbol(&mut self, b: &[u8]) -> Ref {
         Ref::Sym(self.text(b))
@@ -56,9 +46,6 @@ impl Blocks {
     pub fn node_of(&mut self, items: &[Ref]) -> Ref {
         self.nodes.push(items.to_vec());
         Ref::Node(self.nodes.len() as u32 - 1)
-    }
-    pub fn nodes(&self) -> u32 {
-        self.nodes.len() as u32
     }
 
     pub fn atom(&self, r: Ref) -> Atom<'_> {
