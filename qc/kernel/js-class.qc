@@ -1,0 +1,15 @@
+; js-class.qc: classes, private names and super on js.qc's core (loaded after it, like every qc/kernel/js-*.qc).
+
+(define (unsupported-cx what) (fn (env) (throw-syntax what)))
+(define (cx-class e sc name) (unsupported-cx (quote class-unsupported)))
+(define (cx-private-get e sc) (unsupported-cx (quote private-unsupported)))
+(define (cx-private-store t v sc) (unsupported-cx (quote private-unsupported)))
+(define (cx-private-rmw t sc combine post) (unsupported-cx (quote private-unsupported)))
+(define (cx-private-in e sc) (unsupported-cx (quote private-unsupported)))
+(define (private-get o k) (throw-syntax (quote private-unsupported)))
+(define (private-set o k v) (throw-syntax (quote private-unsupported)))
+(define (private-key name env) (throw-syntax (quote private-unsupported)))
+(define (cx-super-get e sc) (unsupported-cx (quote super-unsupported)))
+(define (cx-super-store t v sc) (unsupported-cx (quote super-unsupported)))
+(define (cx-super-rmw t sc combine post) (unsupported-cx (quote super-unsupported)))
+(define (cx-super-call e sc) (unsupported-cx (quote super-unsupported)))

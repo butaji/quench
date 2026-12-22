@@ -214,27 +214,4 @@
     (if (if (%lt base 2) #t (%lt 36 base)) NOTNUM
         (let ((v (int-prefix cs2 base (quote ())))) (if (%null? v) NOTNUM (if neg (js-neg v) v))))))
 (define (int-prefix cs r acc) (if (%null? cs) acc (let ((d (digit-val (%car cs)))) (if (%lt d r) (int-prefix (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) acc))))
-
-; ---- jobs and promises (stubs until the promise core lands) ----
-(define (run-jobs) 0)
-(define (async-start thunk) (throw-syntax (quote async-unsupported)))
-(define (await-value v) (throw-syntax (quote await-unsupported)))
-(define (get-async-iterator v) (throw-syntax (quote async-iteration-unsupported)))
 (define (REGEXP-NEW p f) (throw-syntax (quote regexp-unsupported)))
-
-; ---- classes, private names, super, patterns, tagged templates (stubs) ----
-(define (unsupported-cx what) (fn (env) (throw-syntax what)))
-(define (cx-class e sc name) (unsupported-cx (quote class-unsupported)))
-(define (cx-private-get e sc) (unsupported-cx (quote private-unsupported)))
-(define (cx-private-store t v sc) (unsupported-cx (quote private-unsupported)))
-(define (cx-private-rmw t sc combine post) (unsupported-cx (quote private-unsupported)))
-(define (cx-private-in e sc) (unsupported-cx (quote private-unsupported)))
-(define (private-get o k) (throw-syntax (quote private-unsupported)))
-(define (private-set o k v) (throw-syntax (quote private-unsupported)))
-(define (private-key name env) (throw-syntax (quote private-unsupported)))
-(define (cx-super-get e sc) (unsupported-cx (quote super-unsupported)))
-(define (cx-super-store t v sc) (unsupported-cx (quote super-unsupported)))
-(define (cx-super-rmw t sc combine post) (unsupported-cx (quote super-unsupported)))
-(define (cx-super-call e sc) (unsupported-cx (quote super-unsupported)))
-(define (cx-pattern p sc mode) (fn (env v) (throw-syntax (quote pattern-unsupported))))
-(define (cx-tagged e sc) (unsupported-cx (quote tagged-template-unsupported)))
