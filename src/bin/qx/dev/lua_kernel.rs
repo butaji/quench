@@ -84,7 +84,15 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
 /// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
 /// matcher, its semantics, then its libraries.
 pub fn lua_spec() -> String {
-    spec(&["qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc", "qc/kernel/lua-str.qc"])
+    spec(&[
+        "qc/kernel/lua-num.qc",
+        "qc/kernel/lua-pat.qc",
+        "qc/kernel/lua.qc",
+        "qc/kernel/lua-table.qc",
+        "qc/kernel/lua-iter.qc",
+        "qc/kernel/lua-lib.qc",
+        "qc/kernel/lua-str.qc",
+    ])
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
