@@ -1,4 +1,5 @@
 (data (Resume (made %seg-resume)) (Resume (v (pair sym int))))
+(data (Step bare) (Step (run (-> (sym int) int))))
 (define (ask) (shift k (%cons (quote yield) k)))
 (define (run) (reset (%cons (quote done) (%add (%cdr (ask)) 1))))
 (define (main) (let ((r (run))) (if (%eq? (%car r) (quote yield)) ((%cdr r) (%cons (quote next) 41)) 0)))
