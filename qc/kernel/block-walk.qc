@@ -164,7 +164,8 @@
   (let ((s (site cx i)))
     (cond ((%eq (%load s 0) u) 0) ((%eq? (union? s) 0) (join-member! cx u i))
           ((part? s) (if (mem-site? u (s-unions cx s)) 0 (begin (%store s 7 (%cons u (s-unions cx s))) (each (fn (m) (join-member! cx u m)) (s-members s)))))
-          (else (begin (merge! cx s (site cx u)) (each (fn (m) (join-member! cx u m)) (s-members s)))))))
+          ((tab-get (%load cx JOINED) (member-key u (%load s 0))) 0)
+          (else (begin (tab-put! (%load cx JOINED) (member-key u (%load s 0)) 1) (each (fn (m) (join-member! cx u m)) (s-members s)) (merge! cx s (site cx u)))))))
 (define (member-key u i) (%add (%mul (%add u 1) 1048576) i))
 (define (join-member! cx u i) (join-root! cx (root cx u) i))
 (define (join-root! cx u i)
@@ -248,7 +249,7 @@
 (define (cells-in! cx cs ds) (if (%null? cs) 0 (begin (cell-in! cx (%car cs) (%car ds)) (cells-in! cx (%cdr cs) (%cdr ds)))))
 (define (effect! cx b e)
   (if (%eq (%or e (b-effects b)) (b-effects b)) 0
-      (begin (%store b 5 (%or e (b-effects b))) (each (fn (u) (wake! cx u)) (%load (b-gives b) 2)) (each (fn (u) (effect! cx u e)) (%load b 8)))))
+      (begin (%store b 5 (%or e (b-effects b))) (each (fn (u) (wake! cx u)) (%load (b-gives b) 2)) (map (fn (u) (effect! cx u e)) (%load b 8)))))
 (define (keep-if p xs) (if (%null? xs) xs (if (p (%car xs)) (%cons (%car xs) (keep-if p (%cdr xs))) (keep-if p (%cdr xs)))))
 (define (s-block? s) (%eq (%load s 4) 1))
 (define (s-pair? s) (%eq (%load s 4) 3))
