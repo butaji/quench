@@ -370,7 +370,7 @@
                           k)))))))
 (define (blk-name g) (%symcat (quote blk:) g))
 (define (blk-ref g off) (list (quote %sym) (blk-name g) off))
-(define (blk-load k) (list (quote load) (quote i64) (quote (trusted readonly)) (blk-ref cur-top 0) (%mul 8 k)))
+(define (blk-load k) (list (quote load) (quote i64) (TRUSTED) (blk-ref cur-top 0) (%mul 8 k)))
 (define (static d)
   (let ((v (vl (blk-load (slot-of cur-top d d)))))
     (begin (if (sym? d) (tab-put! kconsts v d) 0) v)))

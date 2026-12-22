@@ -97,7 +97,7 @@
                (emit! (list (quote brif) (shared-call (quote kq.eq) eq-unlike (list a b)) (list th) (list el)))))))
 (define (static? w) (vl (list (quote icmp) (quote ult) (vl (list (quote isub) w (state-at))) (k! (STATIC-RESERVE)))))
 (define (known-truth t)
-  (cond ((%eq? (%kind t) (quote int)) (if (%eq t 0) 2 1)) ((%eq? t (quote #f)) 2) ((%eq? t (quote #t)) 1) ((head? t (quote quote)) 1) (else 0)))
+  (cond ((%eq? (%kind t) (quote int)) (if (%eq t 0) 2 1)) ((%eq? t (quote #f)) 2) ((%eq? t (quote #t)) 1) ((head? t (quote quote)) (if (%eq? (cadr t) (quote #f)) 2 (if (%eq? (cadr t) 0) 2 1))) (else 0)))
 (define (jump-on t th el)
   (let ((parts (test-parts t)) (known (known-truth t)))
     (cond ((%lt 0 known) (go! (if (%eq known 1) th el)))
