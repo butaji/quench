@@ -229,6 +229,7 @@
   (let* ((n? (if (%null? given) #f (%eq? (%car given) "-n"))) (n (if n? (%car (%sys-parse (%car (%cdr given)))) 40)) (ws (if n? (%cdr (%cdr given)) given)))
     (cond ((%null? ws) (fail "usage: qx prof [-n N] [STEP] FILE [ARGS...]"))
           ((%eq? (%car ws) "qx") (system-prof n (%cdr ws)))
+          ((%eq? (%car ws) "check") (begin (%sys-count #t #f) (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (qc-value (program-files "qc/qx/check/") (%cdr ws)) (%sys-count #f 11) (say-rows (by-name (sort-by-name (%sys-value 11)) (quote ())) n)))
           ((has-text? (cat (list " " (%car ws) " ")) (STEPS)) (qc-prof n? n ws))
           ((not (%null? (%sys-list (%car ws)))) (machine-prof n (%car ws) (%cdr ws)))
           ((%eq? (lang-of (%car ws)) (quote qc)) (qc-prof n? n (%cons "value" ws)))
