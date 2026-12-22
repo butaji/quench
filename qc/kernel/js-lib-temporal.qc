@@ -5,6 +5,7 @@
     (begin (def-data T SYM-TOSTRINGTAG (temporal-tag (quote Temporal)) 4)
            (install-duration T)
            (install-plain T)
+           (install-plain-time T)
            (def-data g (quote Temporal) T 5)
            g)))
 (define (temporal-tag name) (%symcat (quote Temporal.) name))
