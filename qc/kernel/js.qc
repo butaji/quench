@@ -364,7 +364,10 @@
         ((proto-cycle? p o) #f)
         (else (begin (%store o 1 p) #t))))
 (define (proto-cycle? p o) (if (obj? p) (if (%eq? p o) #t (if (%eq? (%load p 2) (quote proxy)) #f (proto-cycle? (%load p 1) o))) #f))
-(define (prevent-extensions o) (if (%eq? (%load o 2) (quote proxy)) (PROXY-PREVENTEXT o) (begin (%store o 6 (%and (%load o 6) (%xor -1 1))) #t)))
+(define (prevent-extensions o)
+  (cond ((%eq? (%load o 2) (quote proxy)) (PROXY-PREVENTEXT o))
+        ((if (%eq? (%load o 2) (quote typed)) (not (typed-fixed? o)) #f) #f)
+        (else (begin (%store o 6 (%and (%load o 6) (%xor -1 1))) #t))))
 (define (is-extensible o) (if (%eq? (%load o 2) (quote proxy)) (PROXY-ISEXT o) (extensible? o)))
 
 (define SYM-ITER (mksym (quote Symbol.iterator)))
