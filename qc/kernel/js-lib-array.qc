@@ -76,11 +76,6 @@
   (ary-del-from! o (ary-set-list! o 0 xs) n))
 (define (ary-del-from! o k n) (if (%le n k) 0 (begin (ary-del! o k) (ary-del-from! o (%add k 1) n))))
 
-(define (ary-is-array? v)
-  (cond ((array? v) 1)
-        ((if (obj? v) (%eq? (%load v 2) (quote proxy)) #f)
-         (if (%eq? (px-target v) NULL) (throw-type (quote proxy-revoked)) (ary-is-array? (px-target v))))
-        (else 0)))
 (define (ary-species o n)
   (if (ary-is-array? o) (ary-species-of (js-get o (quote constructor)) n) (ary-create n)))
 (define (ary-species-of c n)
