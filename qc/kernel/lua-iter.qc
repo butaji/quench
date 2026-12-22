@@ -9,33 +9,26 @@
   (let* ((i (%add 1 (nth-arg ys 1))) (v (index (first ys) i)))
     (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
 (define (list3 a b c) (%cons a (%cons b (list1 c))))
-; the keys of a table, dead ones (nil values) included: the indexes of its array block (those in the hash
-; are listed with its entries), then its hash entries' keys
-(define (key-order t) (cat (array-indexes t 1 (ta-cap t)) (entry-keys-of t)))
-(define (array-indexes t i n)
-  (if (%lt n i) (quote ())
-      (if (%lt (vslot t i) 0) (%cons i (array-indexes t (%add i 1) n)) (array-indexes t (%add i 1) n))))
-(define (entry-keys-of t) (let ((b (%load t 0))) (if (%null? b) (quote ()) (body-keys b (%sub (cap b) 1) (quote ())))))
-(define (body-keys b i acc)
-  (if (%lt i 0) acc (body-keys b (%sub i 1) (if (%null? (key-at b i)) acc (%cons (key-at b i) acc)))))
-; next: the key after k in key-order (the first one for nil), skipping keys with nil values
+; next walks a table by position: positions 0..n-1 are the array part (key p+1), positions from the array
+; block's size A on are the hash body's slots (A + slot). A key's position comes from its own slot (one probe),
+; so each step is O(1) amortized; a hash entry of an array key always holds nil, so no key is met twice.
 (define (lib-next xs)
-  (let* ((t (table-arg (first xs) (quote next))) (k (nth-arg xs 1))
-         (ks (first-live t (if (%null? k) (key-order t) (after-key (key-order t) (norm-key k))))))
-    (if (%null? ks) (list1 (quote ())) (%cons (%car ks) (list1 (raw-get t (%car ks)))))))
-(define (after-key ks k)
-  (if (%null? ks) (lua-error (quote "invalid key to 'next'"))
-      (if (%eq? (%car ks) k) (%cdr ks) (after-key (%cdr ks) k))))
-(define (first-live t ks)
-  (if (%null? ks) ks (if (%null? (raw-get t (%car ks))) (first-live t (%cdr ks)) ks)))
-; pairs: a __pairs metamethod's results, else next over the keys taken once; each call of the iterator moves
-; on to the next key with a value
+  (let* ((t (table-arg (first xs) (quote next))) (k (nth-arg xs 1)))
+    (next-from t (if (%null? k) 0 (key-pos t (norm-key k))))))
+(define (array-key? t k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
+; the position after key k: its array slot (a key of the array block cleared during the walk too), else
+; after its own entry's position (lang.qc)
+(define (key-pos t k)
+  (if (array-key? t k (%load t T-N)) k
+      (let ((j (own-pos t k)))
+        (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
+              ((array-key? t k (ta-cap t)) k)
+              (else (lua-error (quote "invalid key to 'next'")))))))
+(define (next-from t p)
+  (if (%lt p (%load t T-N))
+      (let ((v (%load (%load t T-ARRAY) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
+      (let ((e (own-from t (if (%lt p (ta-cap t)) 0 (%sub p (ta-cap t)))))) (if (%null? e) (list1 (quote ())) e))))
+; pairs: a __pairs metamethod's results, else next, t, nil
 (define (lib-pairs xs)
   (let* ((t (any-arg xs (quote pairs))) (h (meta-of t (quote __pairs))))
-    (if (%null? h) (let ((rem (box (key-order t)))) (list3 (fn (this ys) (pairs-next t rem)) t (quote ())))
-        (call h (quote ()) (list1 t)))))
-(define (pairs-next t rem)
-  (if (%null? (%load rem 0)) (list1 (quote ()))
-      (let* ((k (%car (%load rem 0))) (v (raw-get t k)))
-        (%store rem 0 (%cdr (%load rem 0)))
-        (if (%null? v) (pairs-next t rem) (%cons k (list1 v))))))
+    (if (%null? h) (list3 NEXT-FN t (quote ())) (call h (quote ()) (list1 t)))))

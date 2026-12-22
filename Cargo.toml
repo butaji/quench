@@ -25,6 +25,11 @@ libc = "0.2"
 name = "qx"
 path = "src/bin/qx/main.rs"
 
+# The seed of the quench binary: `qx build` appends the prebuilt QC programs to it.
+[[bin]]
+name = "quench"
+path = "src/bin/quench.rs"
+
 # The one optimized profile. No LTO, incremental, 256 codegen units: a one-line Rust edit rebuilds in
 # seconds. Symbols only (`debug = 0`): callgrind attributes costs by symbol.
 [profile.release]

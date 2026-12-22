@@ -130,11 +130,11 @@
                   ((< unb -25) sign)
                   (else
                    (let ((full (if (>= unb -14) mant (| mant (<< 1 52))))
-                         (shift (if (>= unb -14) 42 (- 28 unb)))
+                         (shift-n (if (>= unb -14) 42 (- 28 unb)))
                          (base (if (>= unb -14) (<< (+ unb 15) 10) 0)))
-                     (let ((q (>> full shift))
-                           (rem (& full (- (<< 1 shift) 1)))
-                           (half (<< 1 (- shift 1))))
+                     (let ((q (>> full shift-n))
+                           (rem (& full (- (<< 1 shift-n) 1)))
+                           (half (<< 1 (- shift-n 1))))
                        (let ((inc (if (or (> rem half) (and (= rem half) (= (& q 1) 1))) 1 0)))
                          (| sign (+ (+ base q) inc))))))))))))
 

@@ -31,7 +31,7 @@ fn parser_in(lang: &str, root: Option<&str>) -> Result<String, String> {
     let (_, files, entry) = LANGS.iter().find(|(n, _, _)| *n == lang).ok_or_else(|| format!("no language {lang}"))?;
     let text: Vec<String> = match root {
         None => files.iter().map(|f| compiled(f).to_owned()).collect(),
-        Some(r) => files.iter().map(|f| std::fs::read_to_string(format!("{r}/{f}")).map_err(|e| format!("{r}/{f}: {e}"))).collect::<Result<_, _>>()?,
+        Some(r) => files.iter().map(|f| super::source::checked_text(&format!("{r}/{f}"))).collect::<Result<_, _>>()?,
     };
     expand(&format!("{}\n{entry}", text.join("\n")))
 }
@@ -77,7 +77,7 @@ pub fn trees_with(parser: &str, inputs: &[Input<'_>]) -> Vec<Result<String, Stri
     let calls: Vec<String> = inputs.iter().map(call).collect();
     let list = calls.iter().rev().fold("(quote ())".to_owned(), |tail, c| format!("(%cons {c} {tail})"));
     let program = format!("((fn (p) {list}) {parser})");
-    match ql::kernel::run_bc_source(program.as_bytes()) {
+    match ql::kernel::run_source(program.as_bytes()) {
         Ok(v) => {
             let mut out = Vec::new();
             let mut rest = &v;

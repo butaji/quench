@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! qx check [WORD...]             every check (qc/qx/check.qc, on the kernel); WORDs pick corpora or tiers
+//! qx build [OUT]                 the quench binary (default target/quench): the seed and the prebuilt QC programs
 //! qx qc FILE [ARGS...]            a surface-QC program on the kernel, as bytecode
 //! qx job TIER KIND FILE [ARGS]    one program on one kernel tier: its outcome (a job of qx check)
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
@@ -40,9 +41,10 @@ fn command(args: &[String]) -> Result<(), String> {
     match cmd.as_str() {
         "check" => check::command(rest),
         "qc" => check::qc(rest),
+        "build" => check::build(rest),
         "job" => job::command(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
-        "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
+        "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_source),
         "kq-surf" => kernel::surface(rest),
         "parse" => parse::command(rest),
         "parse-diff" => parse::diff(rest),
