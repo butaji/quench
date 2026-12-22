@@ -52,6 +52,8 @@
 (define MAX-TAG-LOOP 2000)
 (define (index t k) (index-loop t k NOSITE 0))
 (define (index-apply o k d) (index-loop o k d 0))
+(define (field-get c t k d) (if (table? t) (let ((i (cached-slot c t k))) (if (%lt i 0) (index-loop t k d 0) (slot-get c t k d i))) (index-loop t k d 0)))
+(define (slot-get c t k d i) (let ((v (%load (%load t T-SLOTS) i))) (if (%null? v) (index-loop t k d 0) v)))
 (define (index-loop t k d n)
   (if (table? t)
       (let ((v (raw-get t k))) (if (%null? v) (index-with t (meta-of t (quote __index)) k n) v))

@@ -21,6 +21,9 @@
       r))
 
 (define (dict? o) (%eq? (%load o T-SHAPE) DICT))
+(define (key-cache) (let ((c (%alloc 2))) (begin (%store c 0 (quote ())) (%store c 1 -1) c)))
+(define (cached-slot c o k) (let ((sh (%load o T-SHAPE))) (if (%eq? sh (%load c 0)) (%load c 1) (cache-fill c sh k))))
+(define (cache-fill c sh k) (let ((i (shape-slot sh k))) (begin (%store c 0 sh) (%store c 1 i) i)))
 (define (get-own o k) (shaped-get o (%load o T-SHAPE) k))
 (define (shaped-get o sh k)
   (if (%eq? sh DICT) (body-get o k)
