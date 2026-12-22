@@ -175,7 +175,7 @@
 (define (ee-head x cx) (if (node? x) (if (%eq? (tag-of x) (quote VarDecl)) (ee-decl-stmt x cx) (ee-expr x cx)) 0))
 (define (ee-forin s cx)
   (let ((c2 (ee-for-open cx (kid s 0))))
-    (ee-head (kid s 0) c2)
+    (if (is-tag? (kid s 0) (quote VarDecl)) (ee-decl-stmt (kid s 0) c2) (ee-pat (kid s 0) c2))
     (ee-expr (kid s 1) c2)
     (ee-sub (kid s 2) (ee-loop c2) 0)))
 (define (ee-jump l cx cont)
