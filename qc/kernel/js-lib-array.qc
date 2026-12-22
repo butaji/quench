@@ -105,8 +105,14 @@
 (define (ary-del-from! o k n) (if (%le n k) 0 (begin (ary-del! o k) (ary-del-from! o (%add k 1) n))))
 
 ; ---- species and concatenation ----
+; IsArray: a proxy is an array when its target is; a revoked proxy throws
+(define (ary-is-array? v)
+  (cond ((array? v) 1)
+        ((if (obj? v) (%eq? (%load v 2) (quote proxy)) #f)
+         (if (%eq? (px-target v) NULL) (throw-type (quote proxy-revoked)) (ary-is-array? (px-target v))))
+        (else 0)))
 (define (ary-species o n)
-  (if (array? o) (ary-species-of (js-get o (quote constructor)) n) (ary-create n)))
+  (if (ary-is-array? o) (ary-species-of (js-get o (quote constructor)) n) (ary-create n)))
 (define (ary-species-of c n)
   (let ((s (if (obj? c) (ary-species-value c) c)))
     (cond ((%null? s) (ary-create n))
@@ -114,7 +120,7 @@
           (else (throw-type (quote species-not-a-constructor))))))
 (define (ary-species-value c) (let ((s (js-get c SYM-SPECIES))) (if (%eq? s NULL) (quote ()) s)))
 (define (ary-spreadable? e)
-  (if (obj? e) (let ((s (js-get e SYM-CONCAT))) (if (%null? s) (array? e) (truthy? s))) #f))
+  (if (obj? e) (let ((s (js-get e SYM-CONCAT))) (if (%null? s) (ary-is-array? e) (truthy? s))) #f))
 (define SYM-CONCAT (mksym (quote Symbol.isConcatSpreadable)))
 (define (ary-concat-items a es n)
   (if (%null? es) (begin (ary-set-len! a n) a)
@@ -130,7 +136,7 @@
         ((not (ary-has? src k)) (ary-flat-from t src n (%add k 1) i depth mapper ta))
         (else
          (let* ((v0 (ary-at src k)) (v (if (%null? mapper) v0 (js-call mapper ta (list v0 k src)))))
-           (if (if (ary-depth-pos? depth) (array? v) #f)
+           (if (if (ary-depth-pos? depth) (ary-is-array? v) #f)
                (let ((j (ary-flat-from t v (ary-len v) 0 i (ary-depth-dec depth) (quote ()) ta)))
                  (ary-flat-from t src n (%add k 1) j depth mapper ta))
                (begin (ary-check-safe! i) (ary-def! t i v)
@@ -317,7 +323,7 @@
   (let ((n (to-uint32 v))) (if (same-value-num n v) (ary-create n) (throw-range (quote invalid-array-length)))))
 ; the object a static builds: construct from c with args when c is a constructor, else ArrayCreate(n)
 (define (ary-make c args n) (if (constructor? c) (js-construct c args c) (ary-create n)))
-(define (as-is-array this args nt) (bool (array? (arg args 0))))
+(define (as-is-array this args nt) (bool (ary-is-array? (arg args 0))))
 (define (as-of this args nt)
   (let* ((n (len args)) (a (ary-make this (list n) n)))
     (begin (ary-def-list! a 0 args) (ary-set-len! a n) a)))
