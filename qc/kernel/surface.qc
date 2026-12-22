@@ -96,7 +96,8 @@
                      (let ((_ (mark-all t (keep (fn (en) (if (pure? (%car (%cdr en))) 0 1)) ens))))
                        (map (fn (en) (l2 (%car en) (%car (%cdr en)))) (keep (fn (en) (%eq (%load (%cdr (%cdr en)) 0) 1)) ens))))))))
       (boxed? (fn (bx x) (if (pair? bx) (if (%eq? (%car (%car bx)) x) (%cdr (%car bx)) (boxed? (%cdr bx) x)) (if (lookup bx x) 1 0))))
-      (scope (fn (bx xs body) (shadow bx xs (walk body (quote ())))))
+      (changed? (fn (bx x) (if (pair? bx) (changed? (%cdr bx) x) (lookup bx x))))
+      (scope (fn (bx xs body) (let ((ys (keep (fn (x) (if (sym? x) (changed? bx x) 0)) xs))) (if (%null? ys) bx (shadow bx ys (walk body (quote ())))))))
       (shadow (fn (bx xs st) (if (pair? xs) (shadow (%cons (%cons (%car xs) (mem? (%car xs) st)) bx) (%cdr xs) st) (end xs bx))))
       (var (fn (bx x) (if (boxed? bx x) (l3 (quote %load) x 0) x)))
       (bind-list
