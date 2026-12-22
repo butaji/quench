@@ -154,7 +154,7 @@
 (define (js-term! files more) (begin (parser! (quote js-front) (ROOT) 3) (checked-expand! (append (spec-files (JS-FILES)) files) more 4) (js-front (kept 4))))
 (define (js-term tree path)
   (begin (parser! (quote js-front) (ROOT) 3)
-         (expand-once! "js-run-path" (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-run-p js-parser-fn js-tree js-path)))) 4)
+         (expand-once! "js-run-path" (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-run-p js-parser-fn js-tree js-path (quote script))))) 4)
          (js-front (list (kept 4) (quoted tree) (quoted path)))))
 (define (mix! term slot)
   (begin (expand! (in-roots (quote ("qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
