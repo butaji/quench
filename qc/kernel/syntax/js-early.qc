@@ -13,9 +13,10 @@
 (define (ee-reserved? y cx)
   (if (ee-reserved-word? y) 1
       (if (%eq? y (quote yield)) (if (if (nth cx 0) 1 (nth cx 10)) 1 0)
-          (if (%eq? y (quote await)) (if (if (nth cx 11) 1 (nth cx 12)) 1 0) 0))))
+          (if (%eq? y (quote await)) (if (if (nth cx 11) 1 (nth cx 12)) 1 0)
+              (if (nth cx 0) (strict-reserved? y) 0)))))
 (define (ee-ident-target s cx) (if (if (nth cx 4) (%eq? (ee-sym s) (quote arguments)) 0) (ee-bad (quote arguments-in-class-field-or-static-block)) (ee-bind s cx)))
-(define (ee-name-bad? name strict) (if (if strict (ee-bare? name) 0) (ee-eval? (ee-sym name)) 0))
+(define (ee-name-bad? name strict) (if (if strict (ee-bare? name) 0) (if (ee-eval? (ee-sym name)) 1 (strict-reserved? (ee-sym name))) 0))
 (define (ee-meets? ps names) (ee-meets-in? ps (tbl-set-of names)))
 (define (ee-meets-in? ps t) (if (%null? ps) 0 (if (tbl-has? t (%car (%car ps))) 1 (ee-meets-in? (%cdr ps) t))))
 (define (ee-dup-syms? xs) (if (%null? xs) 0 (if (memq? (%car xs) (%cdr xs)) 1 (ee-dup-syms? (%cdr xs)))))
