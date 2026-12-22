@@ -158,7 +158,7 @@
       (if (%eq? was key) 0
           (begin (if (%null? old) 0 (expand-in! old extra #f 26 (quote ())))
                  (each (fn (rule) (let ((now (found-by rule key slot)) (then (if (%null? old) (quote ()) (found-by rule was 26))))
-                                    (if (< (count then 0) (count now 0)) (fail (refusal (rows-less now then) files)) 0)))
+                                    (if (%null? (grown-files (def-index) now then (fn (r) (%car r)))) 0 (fail (refusal (rows-less now then) files)))))
                        (COMPARED))))))
 (define (rows-less xs ys) (if (%null? ys) xs (rows-less (row-less xs (%sys-show (%car ys))) (%cdr ys))))
 (define (row-less xs y) (if (%null? xs) xs (if (%eq? (%sys-show (%car xs)) y) (%cdr xs) (%cons (%car xs) (row-less (%cdr xs) y)))))
@@ -269,7 +269,7 @@
 (define (PRINTER-FILES) (append (list "qc/kernel/surface.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/files.qc") (FILES (quote printer))))
 (define (main-image lang)
   (let* ((name (cat (list lang "-main"))) (recipe (main-term lang)))
-    (begin (if (< 0 (%sys-mtime (cat (list (IMAGES) "/" (image-file name recipe))))) 0 (guard-main! lang)) (cached-image name recipe))))
+    (let ((ok (cat (list (IMAGES) "/" (image-file name recipe) ".typed-" (itos (%hash (PUSHED))))))) (begin (if (< 0 (%sys-mtime ok)) 0 (guard-main! lang ok)) (cached-image name recipe)))))
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
 (define (image-in slots name recipe)
