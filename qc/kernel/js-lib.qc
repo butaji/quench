@@ -97,7 +97,7 @@
           ((%eq? c (quote arguments)) (quote Arguments)) ((%eq? c (quote date)) (quote Date)) ((%eq? c (quote regexp)) (quote RegExp))
           (else (quote Object)))))
 (define (install-function g)
-  (let ((F (ctor g (quote Function) 1 FUNCP (fn (this args nt) (throw-syntax (quote Function-constructor-unsupported))))))
+  (let ((F (ctor g (quote Function) 1 FUNCP (fn (this args nt) (dynamic-function args "function")))))
     (begin
       (def-data FUNCP (quote length) 0 4) (def-data FUNCP (quote name) EMPTY 4)
       (defn FUNCP (quote call) 1 (fn (this args nt) (js-call this (arg args 0) (rest-of args))))
