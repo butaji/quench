@@ -10,11 +10,11 @@
   (begin (if (known-sites? f) (map (fn (i) (address! cx i)) (f-sites f)) 0) (at-sites (fact 1 0 FIT-MOST) (f-sites f))))
 (define (address! cx i)
   (let ((s (site cx i)))
-    (if (if (s-block? s) (mem-site? i (%load cx ADDRESSED)) 1) 0
-        (begin (%store cx ADDRESSED (%cons i (%load cx ADDRESSED))) (map (fn (m) (address! cx m)) (s-members s))
+    (if (if (s-block? s) (addressed? s) 1) 0
+        (begin (%store s 16 1) (map (fn (m) (address! cx m)) (s-members s))
                (if (union? s) 0 (begin (cell-in! cx (%load cx RAW) (field-cell cx s (quote rest))) (cell-in! cx (%load cx RAW) (all-cell cx s)))) (map (fn (u) (wake! cx u)) (%load (%load cx RAW) 2))))))
 (define (places-of cx f) (begin (cell-read cx (%load cx RAW)) (keep-if (fn (i) (place? cx i)) (f-sites f))))
-(define (place? cx i) (if (%eq i (%load cx STATE-SITE)) 1 (mem-site? i (%load cx ADDRESSED))))
+(define (place? cx i) (if (%eq i (%load cx STATE-SITE)) 1 (addressed? (site cx i))))
 (define (mem-site? i is) (if (%null? is) 0 (if (%eq i (%car is)) 1 (mem-site? i (%cdr is)))))
 (define (byte-of cx a)
   (let ((e (tab-get (%load cx DEFS) a)))
