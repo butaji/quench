@@ -10,7 +10,7 @@ use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::algebra::built_text(path).unwrap_or_else(|e| panic!("{e}"))
+    ql::qc::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
