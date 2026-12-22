@@ -6,17 +6,26 @@
 ; a record [bytes len max detached] (max -1 for a fixed length); typed = [kind bytes byteOffset length buffer];
 ; dataview = [buffer bytes byteOffset length]. Integer-indexed access goes through js.qc's own-entry, obj-set and
 ; own-keys hooks (typed-entry, typed-set, typed-keys), defined in js-lib-typed-array.qc.
-; Kind row: [base-name size read write proto ctor]; read (fn (bytes off)) gives a JS value, write (fn (bytes off v)) stores one.
+; Kind row: [base-name size read write proto ctor content]; read (fn (bytes off)) gives a JS value, write (fn (bytes off v)) stores one, content is num or big (the conversion kind-conv).
 ; TY: 0 ArrayBuffer.prototype, 1 %TypedArray%.prototype, 2 DataView.prototype, 3 %TypedArray%, 4 SharedArrayBuffer.prototype.
 
 (define TY (%alloc 5))
 
 ; ---- kind table ----
-(define (kind-row base size rd wr) (let ((r (%alloc 6))) (begin (%store r 0 base) (%store r 1 size) (%store r 2 rd) (%store r 3 wr) (%store r 4 ()) (%store r 5 ()) r)))
+(define (kind-row base size rd wr) (kind-row-c base size rd wr (quote num)))
+; content: num (elements are Numbers, converted by ToNumber) or big (elements are BigInts, converted by ToBigInt)
+(define (kind-row-c base size rd wr c)
+  (let ((r (%alloc 7)))
+    (begin (%store r 0 base) (%store r 1 size) (%store r 2 rd) (%store r 3 wr) (%store r 4 ()) (%store r 5 ()) (%store r 6 c) r)))
 (define (kind-base r) (%load r 0))
 (define (kind-size r) (%load r 1))
 (define (kind-read r) (%load r 2))
 (define (kind-write r) (%load r 3))
+(define (kind-content r) (%load r 6))
+(define (kind-big? r) (%eq? (kind-content r) (quote big)))
+; the conversion a value takes before it is stored in an element of this kind
+(define (kind-conv r) (if (kind-big? r) to-big-int to-number))
+(define (to-big-int v) (to-big (to-primitive v (quote number))))
 (define (kind-proto r) (%load r 4))
 (define (kind-array-name r) (%symcat (kind-base r) "Array"))
 (define (ty-kinds)
@@ -28,7 +37,21 @@
         (kind-row (quote Int32) 4 (ty-rd-sint 4) (ty-wr-int 4))
         (kind-row (quote Uint32) 4 (ty-rd-uint-of 4) (ty-wr-int 4))
         (kind-row (quote Float32) 4 ty-rd-f32 ty-wr-f32)
-        (kind-row (quote Float64) 8 ty-rd-f64 ty-wr-f64)))
+        (kind-row (quote Float64) 8 ty-rd-f64 ty-wr-f64)
+        (kind-row-c (quote BigInt64) 8 ty-rd-big-s ty-wr-big (quote big))
+        (kind-row-c (quote BigUint64) 8 ty-rd-big-u ty-wr-big (quote big))))
+; 64-bit two's complement over 8 bytes as three limbs (24 + 24 + 16 bits, little-endian); the sign is the top bit
+(define (ty-rd-big b o signed)
+  (let ((u (big-of 0 (list (ty-rd-uint b o 3) (ty-rd-uint b (%add o 3) 3) (ty-rd-uint b (%add o 6) 2)))))
+    (if (if (%eq? signed 1) (%lt 32767 (ty-rd-uint b (%add o 6) 2)) 0) (jbig-sub u (big-two64)) u)))
+(define (ty-rd-big-s b o) (ty-rd-big b o 1))
+(define (ty-rd-big-u b o) (ty-rd-big b o 0))
+(define (big-two64) (big-of 0 (list 0 0 65536)))
+; the low 64 bits of a BigInt (big-twos gives its three-limb two's complement)
+(define (ty-wr-big b o v)
+  (let ((L (big-twos v 3)))
+    (begin (ty-wr-uint b o 3 (%car L)) (ty-wr-uint b (%add o 3) 3 (%car (%cdr L)))
+           (ty-wr-uint b (%add o 6) 2 (%and (%car (%cdr (%cdr L))) 65535)))))
 (define (ty-f16-row) (kind-row (quote Float16) 2 ty-rd-f16 ty-wr-f16))
 (define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
@@ -141,7 +164,7 @@
 ; the callback of an array-like method: callable, or a TypeError
 (define (ty-need-fn f) (if (callable? f) f (throw-type (quote not-a-function))))
 ; SameValueZero
-(define (ty-same-zero a b) (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (%eq? a b)))
+(define (ty-same-zero a b) (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (if (big? a) (big-same a b) (%eq? a b))))
 
 ; ---- install ----
 (define (install-typed g)
