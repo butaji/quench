@@ -49,7 +49,9 @@
 ; the shared list words (words.qc) come first
 (define (SPECIALIZER) (quote (qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc)))
 (define (OFFLINE) (append (SPECIALIZER) (quote (qc/kernel/facts.qc qc/kernel/bta.qc))))
-(define (leaves v) (if (%eq? (%kind v) (quote list)) (if (%null? v) 0 (+ (leaves (%car v)) (leaves (%cdr v)))) 1))
+; atoms in v; a list's spine is walked in a loop (a residual is a long list), only nesting recurses
+(define (leaves v) (if (%eq? (%kind v) (quote list)) (leaves-of v 0) 1))
+(define (leaves-of xs n) (if (%null? xs) n (if (%eq? (%kind xs) (quote list)) (leaves-of (%cdr xs) (+ n (leaves (%car xs)))) (+ n 1))))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10)
