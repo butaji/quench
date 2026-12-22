@@ -79,7 +79,7 @@
     (begin (thunk)
            (let ((ms (- (%sys-clock) t0)))
              (if (if (< ms 100) #f (%null? (%sys-env "QX_INNER"))) (err (list label " " (secs ms))) 0)))))
-(define (secs ms) (cat (list (itos (/ ms 1000)) "." (itos (/ (%rem ms 1000) 100)) (itos (/ (%rem ms 100) 100)) " s")))
+(define (secs ms) (cat (list (itos (/ ms 1000)) "." (itos (/ (%rem ms 1000) 100)) (itos (/ (%rem ms 100) 10)) " s")))
 (define (joined xs by) (if (%null? xs) "" (if (%null? (%cdr xs)) (%car xs) (cat (list (%car xs) by (joined (%cdr xs) by))))))
 (define (say-steps) (if (%null? (%sys-env "QX_INNER")) (err (list "qx: " (secs (- (%sys-clock) STARTED)))) 0))
 (define (mixed h x) (%rem (+ (* h 31) x) 140737488355327))
