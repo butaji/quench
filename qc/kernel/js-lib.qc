@@ -6,7 +6,7 @@
         ((if (obj? v) (%eq? (%load v 2) (quote proxy)) #f)
          (if (%eq? (%load (%load v 3) 0) NULL) (throw-type (quote proxy-revoked)) (ary-is-array? (%load (%load v 3) 0))))
         (else 0)))
-(define (defn o name n run) (def-method o name (native name n run)))
+(define (defn o name n run) (def-method o name (native (name-text name) n run)))
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))
 (define (bi name n this-word arg-words algo) (list name n this-word arg-words algo))
 (define (def-builtins o rows)
