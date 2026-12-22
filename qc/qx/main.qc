@@ -211,7 +211,7 @@
 (define (with-argv args term) (list (quote let) (list (list (quote argv) (quoted args))) term))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-term lang) (let ((f (list (in-root (cat (list "qc/qx/" lang "-main.qc")))))) (if (%eq? lang "js") (js-term! f (quote ())) (lua-term! f (quote ())))))
-(define (PRINTER-FILES) (list "qc/kernel/surface.qc" "qc/kernel/clif.qc" "qc/kernel/clif-print.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc"))
+(define (PRINTER-FILES) (append (list "qc/kernel/surface.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc" "qc/files.qc") (FILES (quote printer))))
 (define (main-image lang) (cached-image (cat (list lang "-main")) (main-term lang)))
 (define (cached-image name recipe)
   (memo (IMAGES) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img"))
@@ -387,5 +387,7 @@
         (case c
           ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r))
           (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show"))))))))
-(define (DRIVER) (in-roots (quote ("qc/kernel/lib/table.qc" "qc/qx/main.qc"))))
+(define (files-of g rows) (if (%eq? (%car (%car rows)) g) (%cdr (%car rows)) (files-of g (%cdr rows))))
+(define (FILES g) (files-of g (%car (%sys-parse (%sys-read (in-root "qc/files.qc"))))))
+(define (DRIVER) (in-roots (FILES (quote driver))))
 (if (ends? ".img" (EXE)) 0 (begin (expand-to! (DRIVER) (quote ()) #t 13) (dispatch (WORDS)) (say-steps) 0))
