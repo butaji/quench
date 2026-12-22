@@ -1,15 +1,19 @@
 ; => ((1 2 3 4 5 7 8 9) 39 8 1 9 1 9)
-; Insertion sort over a list, with the list helpers it needs.
-(define (insert x xs)
-  (cond ((%null? xs) (list x))
-        ((<= x (%car xs)) (%cons x xs))
-        (else (%cons (%car xs) (insert x (%cdr xs))))))
+; Merge sort over a list, with the list helpers it needs. (An insertion sort, inserting into the sorted
+; list in every pass, is quadratic and qx refuses it: append-in-loop.)
+(define (merge xs ys)
+  (cond ((%null? xs) ys)
+        ((%null? ys) xs)
+        ((<= (%car xs) (%car ys)) (%cons (%car xs) (merge (%cdr xs) ys)))
+        (else (%cons (%car ys) (merge xs (%cdr ys))))))
 
-(define (insertion-sort xs)
-  (let loop ((rest xs) (acc (quote ())))
-    (if (%null? rest)
-        acc
-        (loop (%cdr rest) (insert (%car rest) acc)))))
+(define (split xs as bs)
+  (if (%null? xs) (list as bs) (split (%cdr xs) bs (%cons (%car xs) as))))
+
+(define (merge-sort xs)
+  (if (if (%null? xs) 1 (%null? (%cdr xs))) xs
+      (let ((halves (split xs (quote ()) (quote ()))))
+        (merge (merge-sort (%car halves)) (merge-sort (%car (%cdr halves)))))))
 
 (define (length xs)
   (let loop ((ys xs) (n 0))
@@ -46,6 +50,6 @@
         (loop (%cdr ys) (if (> (%car ys) best) (%car ys) best)))))
 
 (define data (list 5 2 9 1 8 3 7 4))
-(define sorted (insertion-sort data))
+(define sorted (merge-sort data))
 (list sorted (sum sorted) (length sorted) (sorted? sorted) (%car (reverse sorted))
       (member? 7 sorted) (max-of data))

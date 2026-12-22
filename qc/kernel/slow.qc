@@ -94,8 +94,12 @@
     (let go ((ss ss))
       (if (%null? ss) t
           (let ((at (walked (%car ss))))
-            (begin (if (%null? at) t (tbl-put! t (%load (%car ss) (S-NAME)) (list at (walk-kind (%car ss) at alloc))))
+            (begin (walk-put! t (%load (%car ss) (S-NAME)) (if (%null? at) (AMBIGUOUS) (list at (walk-kind (%car ss) at alloc))))
                    (go (%cdr ss))))))))
+; a name that several functions have (named lets called loop) is no walk: which one a call means is not
+; read here
+(define (AMBIGUOUS) (list (quote ()) (quote other)))
+(define (walk-put! t name w) (tbl-put! t name (if (tbl-has? t name) (AMBIGUOUS) w)))
 ; the arguments of the application a at the positions its head walks, when the head is a walk of kind
 (define (walked-args a kind ws)
   (let ((w (tbl-get ws (%car a) #f)))
