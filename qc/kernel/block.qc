@@ -81,11 +81,9 @@
     (let ((k (%and (%and (f-kinds a) (f-kinds b)) (if (%null? ls) (%xor ANY (SYM)) ANY))))
     (whole k (hi-of (f-lo a) (f-lo b)) (lo-of (f-hi a) (f-hi b)) ls
           (cond ((%eq (%and k HELD) 0) (quote ())) ((known-sites? a) (f-sites a)) ((%null? (f-sites b)) (if (%eq k 1) (ANYWHERE) (quote ()))) (else (f-sites b)))))))
-(define (either cx a b) (begin (if (one-known? a b) (begin (leak! cx a) (leak! cx b)) 0) (both-ways cx a b)))
-(define (one-known? a b) (if (known-sites? a) (if (known-sites? b) 0 1) (known-sites? b)))
-(define (both-ways cx a b)
+(define (either cx a b)
   (whole (%or (f-kinds a) (f-kinds b)) (lo-of (f-lo a) (f-lo b)) (hi-of (f-hi a) (f-hi b)) (either-lits a b)
-        (if (if (known-sites? a) (known-sites? b) 0) (few-sites cx (merge-sites (f-sites a) (f-sites b))) (ANYWHERE))))
+        (if (if (known-sites? a) (known-sites? b) 0) (few-sites cx (merge-sites (f-sites a) (f-sites b))) (begin (leak! cx a) (leak! cx b) (ANYWHERE)))))
 (define (merge-sites xs ys)
   (cond ((%eq? xs ys) xs) ((%null? xs) ys) ((%null? ys) xs)
         ((%eq (%car xs) (%car ys)) (%cons (%car xs) (merge-sites (%cdr xs) (%cdr ys))))
@@ -97,10 +95,9 @@
 (define (int-fact? f) (%eq (f-kinds f) 1))
 (define (fits? f) (if (int-fact? f) (within? f FIT-LEAST FIT-MOST) 0))
 (define (widen old new)
-  (whole (f-kinds new)
-        (if (%lt (f-lo new) (f-lo old)) (if (%le FIT-LEAST (f-lo new)) FIT-LEAST LEAST) (f-lo new))
-        (if (%lt (f-hi old) (f-hi new)) (if (%le (f-hi new) FIT-MOST) FIT-MOST MOST) (f-hi new))
-        (f-lits new) (f-sites new)))
+  (let ((lo (f-lo new)) (hi (f-hi new)))
+    (whole (f-kinds new) (if (%lt lo (f-lo old)) (if (%le FIT-LEAST lo) FIT-LEAST LEAST) lo) (if (%lt (f-hi old) hi) (if (%le hi FIT-MOST) FIT-MOST MOST) hi)
+           (f-lits new) (f-sites new))))
 
 (define COLLECTS 1)
 (define OPS (quote (
