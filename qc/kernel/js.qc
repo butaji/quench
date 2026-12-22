@@ -1527,7 +1527,7 @@
         (cond ((%eq? (%car d) OK) (completion r))
               ((%eq? (%car r) OK) (js-throw (%cdr d)))
               ((gen-return-marker? (%cdr r)) (js-throw (%cdr d)))
-              (else (js-throw (make-suppressed (%cdr d) (%cdr r))))))))
+              (else (js-throw (suppressed-ctor () (list (%cdr d) (%cdr r) "An error was suppressed during disposal.") ())))))))
 
 ; ---- classes, private names, super, patterns: js-lib.qc and later sections define
 ; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set private-key
