@@ -1,4 +1,3 @@
-(define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
 (define (args-of n) (cadddr n))
 (define (arg-at args i) (if (%null? args) 0 (if (%eq i 0) (%car args) (arg-at (%cdr args) (%sub i 1)))))
 (define (arg0 n) (arg-at (args-of n) 0))
@@ -247,14 +246,15 @@
       #f))
 (define (alloc-reading? e g)
   (any? (fn (n) (if (alloc-node? n) (if (tag? n (quote O)) (any? (fn (m) (reads-var? m g)) (nodes-all (args-of n) (quote ()))) #f) #f)) (body-nodes e)))
+(define (any-alloc-reading? es g) (if (%null? es) #f (if (alloc-reading? (%car es) g) #t (any-alloc-reading? (%cdr es) g))))
 (define (rmw-across-alloc fx s cc)
   (begin
     (fold-left (fn (acc n) (let ((g (write-target n (%car cc))))
-                             (if (if (%eq g 0) #f (if (tbl-has? (cadr cc) g) (any? (fn (a) (alloc-reading? a g)) (args-of n)) #f))
+                             (if (if (%eq g 0) #f (if (tbl-has? (cadr cc) g) (any-alloc-reading? (args-of n) g) #f))
                                  (%cons (violation fx s (quote rmw-across-alloc) (list (name-of fx g) (quote "is read, then an allocation that can collect runs, then the old value is written back; the collector writes") (name-of fx g) (quote "too, so its change is lost"))
                                                    (quote "allocate first, then read the cell and write it")) acc)
                                  acc)))
-               (quote ()) (sum-nodes s))))
+               (quote ()) (sum-apps s))))
 
 (define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (app ((%car rules) s ws) acc))))
 
@@ -295,15 +295,14 @@
                                acc)))
         (else (unbound-reads fx n (%cdr ns) ctx acc))))
 (define (early-calls fx n ns ctx acc)
-  (cond ((%null? ns) acc)
-        ((if (call-head-in-group? (%car ns) ctx) (taint? fx (call-head (%car ns)) ctx) #f)
-         (early-calls fx n (%cdr ns) ctx
-                      (%cons (list n (quote early-read) (list n (quote "calls") (name-of fx (call-head (%car ns))) (quote "before its group is done, and it reads") (name-of fx (%car (group-reads fx (call-head (%car ns)) ctx))) (quote ", a value of the group, which is nil there until the group is done"))
-                                   (quote "pass the value in as an argument, or bind it in an outer let"))
-                             acc)))
-        (else (early-calls fx n (%cdr ns) ctx acc))))
+  (if (%null? ns) acc
+      (early-calls fx n (%cdr ns) ctx (early-call fx n (call-head (%car ns)) (if (call-head-in-group? (%car ns) ctx) (group-reads fx (call-head (%car ns)) ctx) (quote ())) acc))))
+(define (early-call fx n f reads acc)
+  (if (%null? reads) acc
+      (%cons (list n (quote early-read) (list n (quote "calls") (name-of fx f) (quote "before its group is done, and it reads") (name-of fx (%car reads)) (quote ", a value of the group, which is nil there until the group is done"))
+                   (quote "pass the value in as an argument, or bind it in an outer let"))
+             acc)))
 (define (call-head-in-group? n ctx) (if (tag? n (quote A)) (tbl-has? (%car ctx) (call-head n)) #f))
-(define (taint? fx id ctx) (not (%null? (group-reads fx id ctx))))
 (define (group-reads fx id ctx)
   (let ((memo (caddr ctx)))
     (if (tbl-has? memo id) (tbl-get memo id (quote ()))

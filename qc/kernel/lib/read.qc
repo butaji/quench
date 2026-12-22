@@ -6,3 +6,4 @@
 (define (name-in-term d) (if (sym? d) d (fail (list (quote not-a-name) d))))
 (define (names-in d) (if (pair? d) (let ((x (name-in-term (%car d)))) (%cons x (names-in (%cdr d)))) (quote ())))
 (define (binds-in d) (if (pair? d) (let ((b (%car d))) (%cons (list (name-in-term (part b 0)) (part b 1)) (binds-in (%cdr d)))) (quote ())))
+(define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
