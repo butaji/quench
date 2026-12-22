@@ -15,7 +15,7 @@
 (define (escaped? t) (%and (tmore t) 4))
 (define (tmpl-last? t) (%and (tmore t) 8))
 
-(define (js-src text script arrows arrows-end) (src-of text (list script arrows arrows-end)))
+(define (js-src text script) (src-of text (list script)))
 (define (script-src? s) (src-more s 0))
 (define (nx t) (lx-skip (tsrc t) (tend t) 0 (tend t)))
 (define (tok-first s) (lx-skip s 0 2 0))
