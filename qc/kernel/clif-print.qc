@@ -54,7 +54,7 @@
           (if t (begin (tab-put! pure x 0) (let ((r (if (allocs-in? x (caddr (%cdr t))) 0 1))) (begin (tab-put! pure x r) r))) 0)))))
 (define pure-self 0)
 (define (allocs-in? x t) (let ((o pure-self)) (begin (set! pure-self x) (let ((r (gc-point? t))) (begin (set! pure-self o) r)))))
-(define INLINE-COST 5)
+(define INLINE-COST 9)
 (define (tiny? x f)
   (if (%lt (inl-size (caddr f) 0) INLINE-COST) (if (mentions? x (caddr f)) 0 (list f (minus (free-p (caddr f) (fn (v) 1)) (cadr f)))) 0))
 (define (inl-size t n)
