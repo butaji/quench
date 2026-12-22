@@ -1,4 +1,4 @@
 one	one	integer
 big	big
 zero	zero
-nil	false	tests/lua/table_key_normalize.lua:8: table index is nil
+nil	false	table_key_normalize.lua:8: table index is nil
