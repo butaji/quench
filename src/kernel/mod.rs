@@ -23,6 +23,8 @@ use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
 pub type Name = Rc<String>;
 
 thread_local! {
+    /// The words the last run's objects took (layout.qc S-ALLOCATED).
+    static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The names of the program text, interned so scope lookup compares pointers (compile time only:
     /// a run's symbols are strings in its heap).
     static NAMES: RefCell<HashSet<Name, Fixed>> = RefCell::new(HashSet::default());
@@ -120,6 +122,9 @@ pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, 
         }
     })
 }
+
+/// The words the objects of this thread's last run took, headers included.
+pub fn allocated_words() -> u64 { ALLOCATED.get() }
 
 /// Reads the single program of `src` and runs it as bytecode; its final value.
 pub fn run_source(src: &[u8]) -> Result<Value, String> {

@@ -8,7 +8,7 @@
 //! calls the heap's refill (heap.qc) as a frame whose return retries it.
 
 use super::bc::{Arg, Code, Insn};
-use super::mem::{self, CLO_CAPS, CLO_CODE, FRAME_BASE_SHIFT, FRAME_RET_MASK, FRAME_RET_SHIFT, FRAME_WORDS, Fault, K_CLO, K_KONT, KONT_LIVE, KONT_NFRAMES, KONT_NREGS, KONT_REGS, Mem, S_FRAMES_TOP, S_REFILL, S_REGS_TOP, W};
+use super::mem::{self, CLO_CAPS, CLO_CODE, FRAME_BASE_SHIFT, FRAME_RET_MASK, FRAME_RET_SHIFT, FRAME_WORDS, Fault, K_CLO, K_KONT, KONT_LIVE, KONT_NFRAMES, KONT_NREGS, KONT_REGS, Mem, S_ALLOCATED, S_FRAMES_TOP, S_REFILL, S_REGS_TOP, W};
 use super::ops::{self, OPS};
 use super::{Value, lift, show_w};
 
@@ -63,8 +63,8 @@ pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, count
         m.pc += 1;
         match m.exec(insn) {
             Flow::Next => {}
-            Flow::Done => return Ok(lift(m.out)),
-            Flow::Error => return Err(m.err),
+            Flow::Done => { super::ALLOCATED.set(m.mem.st(S_ALLOCATED).payload()); return Ok(lift(m.out)) }
+            Flow::Error => { super::ALLOCATED.set(m.mem.st(S_ALLOCATED).payload()); return Err(m.err) }
         }
     }
 }

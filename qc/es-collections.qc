@@ -1,13 +1,11 @@
-; es-collections.qc: old-core Iterator helpers, DisposableStack and AsyncDisposableStack (unbuilt; Set, Map,
-; WeakMap, WeakSet, WeakRef and FinalizationRegistry now live in qc/kernel/js-lib-collections.qc).
+; es-collections.qc: old-core Iterator helpers (unbuilt; Set, Map, WeakMap, WeakSet, WeakRef and FinalizationRegistry
+; now live in qc/kernel/js-lib-collections.qc, DisposableStack and AsyncDisposableStack in js-lib-dispose.qc).
 
 (define ES-WM-KEY (table))
 (define ES-WS-KEY (table))
 (define ES-WRAP-ITER-KEY (table))
 (define ES-WRAP-NEXT-KEY (table))
 (define ES-CURSORS-KEY (table))
-(define ES-DISP-SYNC-KEY (table))
-(define ES-DISP-ASYNC-KEY (table))
 (define ES-SET-ITER-KEY (table))
 (define ES-MAP-ITER-KEY (table))
 (define ES-HELPER-STATE-KEY (table))
@@ -473,123 +471,6 @@
         (when (and (= mode "longest") (not (es-undef? pad-opt))) (es-require-obj pad-opt "padding must be an object"))
         (build-fn iterables mode pad-opt)))))
 
-; ---- DisposableStack, AsyncDisposableStack & FinalizationRegistry helpers ----
-
-(define (es-make-supp-err global err suppressed)
-  (let ((sc (get global "SuppressedError")))
-    (if (es-fn? sc) (es-new sc (es-args-3 err suppressed "An error was suppressed during disposal.")) err)))
-
-(define (es-disp-acc global has-err err next) (if has-err (es-make-supp-err global next err) next))
-
-(define (es-disp-run-sync stack i has-err err global)
-  (let loop ((j i) (he has-err) (er err))
-    (js-tick)
-    (if (< j 0) (if he (fail (es-err-wrap er)) ES-UNDEF)
-        (let-values ((ok res) (pcall (get (es-arg stack j) "fn")))
-          (if ok (loop (- j 1) he er) (loop (- j 1) #t (es-disp-acc global he er (es-normalize-err res))))))))
-
-(define (es-disp-run-async stack i has-err err needs-await awaited global prom-ctor resolve reject)
-  (js-tick)
-  (if (< i 0)
-      (let ((settle (fn () (es-fn-call (if has-err reject resolve) ES-UNDEF (es-args-1 (if has-err err ES-UNDEF))))))
-        (if (and needs-await (not awaited))
-            (let ((p (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF))))
-              (es-fn-call (es-obj-get p "then") p
-                (es-args-2
-                  (es-fn-wrap-native (fn (t a) (settle) ES-UNDEF) "" 1)
-                  (es-fn-wrap-native (fn (t a) (settle) ES-UNDEF) "" 1))))
-            (settle)))
-      (let ((entry (es-arg stack i)))
-        (if (get entry "nullish")
-            (es-disp-run-async stack (- i 1) has-err err #t awaited global prom-ctor resolve reject)
-            (let-values ((ok res) (pcall (get entry "fn")))
-              (cond ((not ok)
-                     (es-disp-run-async stack (- i 1) #t (es-disp-acc global has-err err (es-normalize-err res)) needs-await awaited global prom-ctor resolve reject))
-                    ; A synchronous fallback dispose method ignores its return value.
-                    ((not (get entry "async"))
-                     (es-disp-run-async stack (- i 1) has-err err needs-await awaited global prom-ctor resolve reject))
-                    (else
-                     (let ((p (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 res))))
-                       (es-fn-call (es-obj-get p "then") p
-                         (es-args-2
-                           (es-fn-wrap-native (fn (t a) (es-disp-run-async stack (- i 1) has-err err needs-await #t global prom-ctor resolve reject) ES-UNDEF) "" 1)
-                           (es-fn-wrap-native (fn (t a) (es-disp-run-async stack (- i 1) #t (es-disp-acc global has-err err (es-arg a 0)) needs-await #t global prom-ctor resolve reject) ES-UNDEF) "" 1)))))))))))
-
-(define (es-disp-entry fn async?)
-  (record "fn" fn "async" async?))
-
-(define (es-disp-get-method val async?)
-  (let ((am (if async? (es-obj-get val (es-well-known-sym "asyncDispose")) ES-UNDEF)))
-    (if (not (es-nullish? am))
-        (list (es-require-fn am "Symbol.asyncDispose is not a function") #t)
-        (let ((sm (es-obj-get val (es-well-known-sym "dispose"))))
-          (if (es-nullish? sm)
-              (es-throw-type-error (if async? "Object is not async disposable" "Object is not disposable"))
-              (list (es-require-fn sm "Symbol.dispose is not a function") #f))))))
-
-(define (es-require-live-disp this key name)
-  (let ((st (es-req-coll this key name)))
-    (when (get st "disposed") (es-throw-ref-error (.. name " has already been disposed")))
-    st))
-
-(define (es-disp-push this key name val has-val? cb-arg async?)
-  (let ((st (es-require-live-disp this key name))
-        (cb (es-require-fn cb-arg "onDispose must be callable")))
-    (es-arr-push (get st "stack")
-      (es-disp-entry (fn () (es-fn-call cb ES-UNDEF (if has-val? (es-args-1 val) (es-args-0)))) async?))
-    (if has-val? val ES-UNDEF)))
-
-(define (es-install-disp-stack global obj-proto name key async?)
-  (let ((proto (es-obj-new-proto obj-proto))
-        (disp-name (if async? "disposeAsync" "dispose"))
-        (disp-sym (es-well-known-sym (if async? "asyncDispose" "dispose"))))
-    (es-def-ro-tag proto name)
-    (es-def-getter-ne proto "disposed" (fn (this args) (get (es-req-coll this key name) "disposed")))
-    (es-def-method-nc proto "use"
-      (fn (this args)
-        (let ((st (es-require-live-disp this key name)) (val (es-arg args 0)))
-          (if (es-nullish? val)
-              (do (when async? (es-arr-push (get st "stack") (record "nullish" #t))) val)
-              (do (es-require-obj val "Disposable resource must be an object")
-                  (let ((em (es-disp-get-method val async?)))
-                    (es-arr-push (get st "stack")
-                      (es-disp-entry (fn () (es-fn-call (get em 1) val (es-args-0))) (get em 2))))
-                  val)))) 1)
-    (es-def-method-nc proto "adopt" (fn (this args) (es-disp-push this key name (es-arg args 0) #t (es-arg args 1) async?)) 2)
-    (es-def-method-nc proto "defer" (fn (this args) (es-disp-push this key name ES-UNDEF #f (es-arg args 0) async?)) 1)
-    (es-def-method-nc proto "move"
-      (fn (this args)
-        (let ((st (es-require-live-disp this key name))
-              (ns (record "stack" (get st "stack") "disposed" #f))
-              (o (es-obj-new-proto proto)))
-          (rawset o key ns)
-          (rawset st "stack" (es-arr-new))
-          (rawset st "disposed" #t)
-          o)) 0)
-    (let ((disp-fn
-            (es-def-method-nc proto disp-name
-              (fn (this args)
-                (let ((drain (fn (st)
-                        (let ((entries (get st "stack")))
-                          (rawset st "stack" (es-arr-new)) (rawset st "disposed" #t) entries))))
-                  (if async?
-                      (let ((prom-ctor (get global "Promise")))
-                        (let-values ((sok st) (pcall (fn () (es-req-coll this key name))))
-                          (cond ((not sok) (es-fn-call (es-obj-get prom-ctor "reject") prom-ctor (es-args-1 (es-normalize-err st))))
-                                ((get st "disposed") (es-fn-call (es-obj-get prom-ctor "resolve") prom-ctor (es-args-1 ES-UNDEF)))
-                                (else (let ((entries (drain st)))
-                                        (es-new prom-ctor (es-args-1 (es-fn-wrap-native
-                                          (fn (t a) (es-disp-run-async entries (- (es-arr-len entries) 1) #f ES-NIL #f #f global prom-ctor (es-arg a 0) (es-arg a 1)) ES-UNDEF) "" 2))))))))
-                      (let ((st (es-req-coll this key name)))
-                        (if (get st "disposed") ES-UNDEF
-                            (let ((entries (drain st))) (es-disp-run-sync entries (- (es-arr-len entries) 1) #f ES-NIL global))))))) 0)))
-      (es-def-non-enum proto disp-sym disp-fn))
-    (es-def-ctor global name proto
-      (fn (this args nt)
-        (es-require-new nt name)
-        (rawset this key (record "stack" (es-arr-new) "disposed" #f))
-        this) 0)))
-
 ; ---- Installer ----
 
 (define (es-install-collections global obj-proto)
@@ -912,11 +793,7 @@
                                     (loop (+ i 1)))
                                   (do (pcall (fn () (es-iter-close it))) (fail res))))))))))))
               2)))
-    (es-install-map-proto global obj-proto "WeakMap" ES-WM-KEY #t)
-
-    ; ---- DisposableStack, AsyncDisposableStack ----
-    (es-install-disp-stack global obj-proto "DisposableStack" ES-DISP-SYNC-KEY #f)
-    (es-install-disp-stack global obj-proto "AsyncDisposableStack" ES-DISP-ASYNC-KEY #t))
+    (es-install-map-proto global obj-proto "WeakMap" ES-WM-KEY #t))
   global)
 
 (rawset ES-R "install-collections" es-install-collections)

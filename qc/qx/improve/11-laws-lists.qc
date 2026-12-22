@@ -1,0 +1,12 @@
+; ---- laws over lists (rows as in 10-laws.qc) ----
+(define (LIST-LAWS)
+  (quote ((nth-0 (nth ?xs 0) (%car ?xs) any)
+          (nth-1 (nth ?xs 1) (%car (%cdr ?xs)) any)
+          (nth-2 (nth ?xs 2) (%car (%cdr (%cdr ?xs))) any)
+          (len-zero (= (len ?xs) 0) (%null? ?xs) any)
+          (len-zero (= 0 (len ?xs)) (%null? ?xs) any)
+          (len-zero (%eq (len ?xs) 0) (%null? ?xs) any)
+          (len-zero (%eq 0 (len ?xs)) (%null? ?xs) any)
+          (append-unit (append (list ?x) ?ys) (%cons ?x ?ys) any)
+          (append-unit (app (list ?x) ?ys) (%cons ?x ?ys) any)
+          (map-fusion (map ?f (map ?g ?xs)) (map (fn (x%i) (?f (?g x%i))) ?xs) any))))
