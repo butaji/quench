@@ -464,6 +464,7 @@
            (set! LOADED (fill-kv (mktable) (%cons (%cons (quote _G) g) (lib-modules LIB))))
            (set-own pkg (quote loaded) LOADED)
            (set-own LOADED (quote package) pkg)
+           (set! REGISTRY (make-registry LOADED))
            (set! PKG (fill-package pkg))
            (set-own g (quote package) pkg)
            (set-own g (quote _G) g)
