@@ -362,7 +362,7 @@
                 (begin (%store RVIS x RWALK) (reach-from edges (app (%load edges x) (%cdr todo)) target)))))))
 (define CALLS (quote ()))
 (define (fixpoint root)
-  (begin (drain-with (fn (u) (run-unit u root))) (decide CAP) (if (%null? Q) 0 (fixpoint root))))
+  (begin (drain-with (fn (u) (run-unit u root))) (decide (%add NID 1)) (if (%null? Q) 0 (fixpoint root))))
 (define (calls-of t acc)
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) acc) ((%eq? h (quote V)) acc)
