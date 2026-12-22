@@ -167,6 +167,35 @@
 (define (level-run0 sc body)
   (let* ((lsc (new-level sc)) (code (body lsc)) (n (level-size lsc)))
     (fn (env) (let ((f (%alloc n))) (begin (%store f 0 env) (code f))))))
+; ---- loop levels: a loop body's frame is made once per run of the loop statement when the body makes no closure,
+; since only a closure (cx-func's env, capture) keeps a frame past its round. A run's frame then serves every round.
+; The runner takes the loop's env (and a round's values); with a closure in the body, each round makes its frame.
+(define (frame-node? h) (if (%eq? h (quote func)) #t (%eq? h (quote localfunc))))
+(define (makes-closure? t)
+  (if (%eq? (%kind t) (quote list)) (if (%null? t) #f (if (frame-node? (%car t)) #t (closure-in? t))) #f))
+(define (closure-in? xs)
+  (cond ((%null? xs) #f) ((makes-closure? (%car xs)) #t)
+        ((%eq? (%kind (%cdr xs)) (quote list)) (closure-in? (%cdr xs))) (else #f)))
+(define (new-frame n env) (let ((f (%alloc n))) (begin (%store f 0 env) f)))
+; a loop level of no names: runner (fn (env)) for a round
+(define (level-loop0 sc ast body)
+  (let* ((lsc (new-level sc)) (code (body lsc)) (n (level-size lsc)))
+    (if (makes-closure? ast)
+        (fn (env) (fn (e) (code (new-frame n e))))
+        (fn (env) (let ((f (new-frame n env))) (fn (e) (code f)))))))
+; a loop level of one name (a numeric for's variable): runner (fn (env v))
+(define (level-loop1 sc ast name body)
+  (let* ((lsc (bind1 name (new-level sc))) (s (%cdr (%car lsc))) (code (body lsc)) (n (level-size lsc)))
+    (if (makes-closure? ast)
+        (fn (env) (fn (e v) (let ((f (new-frame n e))) (begin (%store f s v) (code f)))))
+        (fn (env) (let ((f (new-frame n env))) (fn (e v) (begin (%store f s v) (code f))))))))
+; a loop level of names (a generic for's variables): runner (fn (env vals))
+(define (level-loopn sc ast names body)
+  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (count names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
+    (if (makes-closure? ast)
+        (fn (env) (fn (e vals) (code (fill (new-frame n e) es vals))))
+        (fn (env) (let ((f (new-frame n env))) (fn (e vals) (code (fill f es vals))))))))
+
 ; the env of JS's scopes (a list of one-word boxes); Lua's levels are frames
 (define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
 
