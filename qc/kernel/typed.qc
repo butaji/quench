@@ -17,7 +17,7 @@
                  (note-kinds! cx op ks names fs)))))
 (define (kinds-in term)
   (let ((cx (printer-context 2 0 0 (quote kq.main) 0)))
-         (let ((t (prep cx (prune-top term))))
+         (let ((t (prep cx (prune-top (rename cx term)))))
            (begin (blocks! cx t 0) (%store cx FOUND (quote ())) (%store cx NOTED (tab-new 4096)) (%store cx WATCH (fn (op ks names fs) (note-op! cx op ks names fs)))
                   (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES))
                   (%store cx UNIT-NAME (quote kq.main)) (%store cx HERE (quote kq.main))
