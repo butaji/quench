@@ -345,7 +345,7 @@
             (quote ((all all) (allSettled settled) (any any) (race race))))
       (def-method P (quote allKeyed) (native (quote allKeyed) 1 (fn (this args nt) (pm-keyed this (first args) (quote all)))))
       (def-method P (quote allSettledKeyed) (native (quote allSettledKeyed) 1 (fn (this args nt) (pm-keyed this (first args) (quote settled)))))
-      (def-method AI SYM-ASYNCITER (native EMPTY 0 (fn (this args nt) this)))
+      (def-method AI SYM-ASYNCITER (native (name-text SYM-ASYNCITER) 0 (fn (this args nt) this)))
       (%store AG 1 AI)
       (def-method AG (quote next) (native (quote next) 1 (ag-method NEXT)))
       (def-method AG (quote return) (native (quote return) 1 (ag-method RETURN)))

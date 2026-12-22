@@ -212,7 +212,7 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "native" => {
             let argv: Vec<String> = items(&term).iter().map(text).collect();
             let image = argv.first().cloned().unwrap_or_default();
-            std::fs::read(&image).map_err(|e| format!("{image}: {e}")).and_then(|b| super::native::run_image(b, argv))
+            super::native::run_file(&image, argv)
         }
         t => Err(format!("%sys-eval: no tier {t}")),
     };
