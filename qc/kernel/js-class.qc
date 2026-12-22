@@ -1,4 +1,4 @@
-(define (priv-key? v) (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) PRIVKEY) #f) #f))
+(define (priv-key? v) (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote privkey)) #f) #f))
 (define (box-at env j) (%load (kid env j) 0))
 (define (slot-index name sc i)
   (cond ((%null? sc) -1)
@@ -101,11 +101,11 @@
          (sc2 (bind-names locals sc1))
          (init (if (simple-params? params) #f (cx-params params sc1)))
          (run (cstmts (hoist-first body) sc2))
-         (np (len pnames)) (lexs (map sc-kind locals)) (simple (simple-params? params))
+         (derived (%eq? home (quote %home-dctor))) (np (len pnames)) (lexs (map sc-kind locals)) (simple (simple-params? params))
          (args? (mem? (quote arguments) own)) (rm (sc-realm sc)) (wrap (fn-wrap (quote method) #f sc)))
     (fn (env home)
       (wrap (fn (this args nt)
-        (let* ((thb (box this))
+        (let* ((thb (box (if derived TDZ this)))
                (e1 (if args? (%cons (box (make-arguments (realm-here rm) args #t #f)) (%cons (box home) (%cons (box nt) (%cons thb env))))
                        (%cons (box home) (%cons (box nt) (%cons thb env)))))
                (e2 (if simple (push-args np args e1) (new-boxes np (quote ()) e1)))
@@ -126,7 +126,7 @@
          (if body
              (fn (this args nt) (begin (class-call-check nt) ((%load fields-box 0) this) (%car (body this args nt))))
              (fn (this args nt) (begin (class-call-check nt) ((%load fields-box 0) this) (quote ())))))
-        (body (fn (this args nt) (begin (class-call-check nt) (body TDZ args nt))))
+        (body (fn (this args nt) (begin (class-call-check nt) (body this args nt))))
         (else
          (fn (this args nt)
            (begin (class-call-check nt)

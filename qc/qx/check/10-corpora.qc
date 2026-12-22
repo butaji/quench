@@ -24,6 +24,7 @@
     ((mix residual-laws) (OFFLINE-READS))
     ((jones) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/block qc/qx/types.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/)))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
+    ((class-tags) (app (CORE) (quote (qc/kernel/block.qc qc/kernel/block-walk.qc qc/kernel/records.qc qc/qx/types.qc qc/qx/check/class/))))
     ((shape) (quote (qc/)))
     ((quench) (app (LUA) (quote (qc/qx/types.qc qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
     ((ops) (quote (src/kernel/ops.rs qc/kernel/ops.qc qc/qx/check/39-smoke.qc)))
