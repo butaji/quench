@@ -107,6 +107,35 @@ fn flush_icache(addr: usize, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_icache(_addr: usize, _len: usize) {}
 
+fn compile_part(isa: &dyn cranelift_codegen::isa::TargetIsa, part: &[(FuncId, Function)], known: usize) -> Result<Vec<(FuncId, Body)>, String> {
+    let mut ctx = Context::new();
+    let mut out = Vec::with_capacity(part.len());
+    for (id, func) in part {
+        ctx.func = func.clone();
+        out.push((*id, compile(isa, &mut ctx, known)?));
+        ctx.clear();
+    }
+    Ok(out)
+}
+
+fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known: usize) -> Result<Body, String> {
+    ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
+    let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
+    let code = compiled.code_buffer().to_vec();
+    let mut relocs = Vec::new();
+    for r in compiled.buffer.relocs() {
+        let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
+            return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
+        };
+        let name = &ctx.func.params.user_named_funcs()[*reff];
+        if name.namespace != 0 || name.index as usize >= known {
+            return Err(format!("{}: a reference to an unknown function", ctx.func.name));
+        }
+        relocs.push((r.offset, r.kind, name.index, r.addend));
+    }
+    Ok(Body { code, relocs })
+}
+
 struct Body {
     code: Vec<u8>,
     relocs: Vec<(u32, Reloc, FuncId, i64)>,
@@ -189,22 +218,20 @@ impl Unit {
         })
     }
 
-    pub fn define(&mut self, id: FuncId, ctx: &mut Context) -> Result<(), String> {
-        ctx.compile(&*self.isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
-        let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
-        let code = compiled.code_buffer().to_vec();
-        let mut relocs = Vec::new();
-        for r in compiled.buffer.relocs() {
-            let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
-                return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
-            };
-            let name = &ctx.func.params.user_named_funcs()[*reff];
-            if name.namespace != 0 || name.index as usize >= self.decls.len() {
-                return Err(format!("{}: a reference to an unknown function", ctx.func.name));
+    pub fn define_all(&mut self, funcs: Vec<(FuncId, Function)>) -> Result<(), String> {
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let chunk = funcs.len().div_ceil(n).max(1);
+        let isa = &*self.isa;
+        let known = self.decls.len();
+        let bodies: Vec<Result<Vec<(FuncId, Body)>, String>> = std::thread::scope(|s| {
+            let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, known))).collect();
+            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect()
+        });
+        for part in bodies {
+            for (id, body) in part? {
+                self.bodies[id as usize] = Some(body);
             }
-            relocs.push((r.offset, r.kind, name.index, r.addend));
         }
-        self.bodies[id as usize] = Some(Body { code, relocs });
         Ok(())
     }
 

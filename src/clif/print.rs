@@ -2,7 +2,6 @@
 use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
-use cranelift_codegen::Context;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
 use cranelift_codegen::isa::CallConv;
@@ -32,19 +31,20 @@ pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Vec<(String, FuncId)
         let name = sym(b, *name)?;
         ids.push((name.to_string(), module.declare(name, &signature(b, *sig, module)?)));
     }
-    let (mut ctx, mut fctx) = (Context::new(), FunctionBuilderContext::new());
+    let mut fctx = FunctionBuilderContext::new();
+    let mut built = Vec::with_capacity(funcs.len());
     for (&f, &(_, id)) in funcs.iter().zip(&ids) {
         let items = kids(b, f, "func")?;
-        ctx.func.signature = signature(b, items[1], module)?;
-        let builder = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(b, items[1], module)?);
+        let builder = FunctionBuilder::new(&mut func, &mut fctx);
         let mut p = Fn { b, builder, module, vals: HashMap::new(), blocks: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", text(b, items[0])))?;
         let Fn { mut builder, .. } = p;
         builder.seal_all_blocks();
         builder.finalize(module.target_config());
-        module.define(id, &mut ctx)?;
-        ctx.clear();
+        built.push((id, func));
     }
+    module.define_all(built)?;
     Ok(ids)
 }
 
