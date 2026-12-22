@@ -380,9 +380,8 @@
 (define (copy-data-props o v skip)
   (if (nullish? v) 0
       (let ((s (to-object v)))
-        (for-each-key (own-keys s) (fn (k) (if (mem? k skip) 0
-                                               (let ((d (gopd s k))) (if (if (%null? d) #f (has-flag? d 2)) (def-data o k (js-get s k) 7) 0))))))))
-(define (for-each-key ks f) (if (%null? ks) 0 (begin (f (%car ks)) (for-each-key (%cdr ks) f))))
+        (each (fn (k) (if (mem? k skip) 0
+                                               (let ((d (gopd s k))) (if (if (%null? d) #f (has-flag? d 2)) (def-data o k (js-get s k) 7) 0)))) (own-keys s)))))
 (define (cx-template parts sc)
   (if (%null? parts) (cx-const EMPTY)
       (let ((h (cx (%car parts) sc)) (t (cx-template (%cdr parts) sc)) (lit (%eq? (tag (%car parts)) (quote Str))))

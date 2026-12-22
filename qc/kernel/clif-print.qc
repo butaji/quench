@@ -275,7 +275,7 @@
         ((%eq? k (quote fn)) (branch-word (word-tag? x (TAG-PTR)) (fn () (kind-ptr x (K-CLO))) (fn () (k! 0))))
         (else (kind-nil x))))
 (define (kind-name? k) (mem? k (quote (int float sym list ptr fn nil))))
-(define (kind-op x kw) (bool->word (ieq (kind-test x (%cdr (tab-get kconsts kw))) (k! 1))))
+(define (kind-op x kw) (let ((e (tab-get kconsts kw))) (bool->word (ieq (kind-test x (if (pair? e) (%cdr e) (quote ()))) (k! 1)))))
 (define (kind-quote? e) (if (head? e (quote quote)) (kind-name? (cadr e)) 0))
 (define (kind-cmp? t)
   (if (pair? t)
