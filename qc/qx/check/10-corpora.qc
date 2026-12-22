@@ -23,7 +23,7 @@
     ((mix residual-laws) (OFFLINE-READS))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((shape) (quote (qc/)))
-    ((quench) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
+    ((quench) (app (LUA) (quote (qc/qx/types.qc qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
