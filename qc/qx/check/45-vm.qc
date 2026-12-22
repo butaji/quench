@@ -13,7 +13,8 @@
 (define (vm-job f) (if (suffix? (quote .js) f) (list (qx) (quote run) (%symcat (VM-DIR) f)) (list (quote setarch) (quote -R) (BIN) (vm-copy f))))
 (define (vm-copy f) (let ((t (%symcat (quote /tmp/qx-check-vm-) f))) (begin (%sys-write t (cat (list (%sys-read (%symcat (VM-DIR) f)) (quote "\nfor l in io.lines('/proc/self/status') do if l:sub(1, 6) == 'VmHWM:' then io.stderr:write(l, '\\n') end end\n")))) t)))
 (define (vm-mb f r) (if (suffix? (quote .js) f) 0 (let ((kb (number-after (quote "VmHWM:") (nth r 3)))) (if (< kb 0) -1 (/ kb 1024)))))
-(define (last-line t) (let ((bs (rev (bytes t) (quote ())))) (text (rev (line (if (if (%null? bs) #f (= (%car bs) 10)) (%cdr bs) bs)) (quote ())))))
+(define (last-line t) (let* ((n (%byte-len t)) (e (if (= (%symbyte t (- n 1)) 10) (- n 1) n))) (%slice t (line-start t (- e 1)) e)))
+(define (line-start t i) (if (< i 0) 0 (if (= (%symbyte t i) 10) (+ i 1) (line-start t (- i 1)))))
 (define (vm-verdict f r)
   (let ((exit (nth r 0)) (mb (vm-mb f r)) (out (last-line (nth r 2))))
     (case f
