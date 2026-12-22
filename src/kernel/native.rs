@@ -320,8 +320,8 @@ fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
     Ok(Done(m, w))
 }
 
-const SEG_STACK: usize = 256 << 20;
-const SEG_REGS: usize = 64 << 20;
+const SEG_STACK: usize = 64 << 20;
+const SEG_REGS: usize = 16 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 
