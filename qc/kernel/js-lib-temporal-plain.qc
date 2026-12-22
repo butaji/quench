@@ -300,7 +300,7 @@
   (let ((id (tz-canon (to-string v)))) (if (%eq? id #f) (throw-range (quote invalid-timezone)) id)))
 (define (pd-zdt-at rl id y m d c ptv)
   (let ((tod (if (%null? ptv) 0 (tt-ns (tt-from-value ptv (quote constrain))))))
-    (zdt-make-cal rl (zdt-wall-resolve id (zdt-wall-of y m d tod)) id c)))
+    (zdt-make-cal rl (zdt-wall-at id (zdt-wall-of y m d tod)) id c)))
 (define (pd-to-zdt rl b c a)
   (let ((y (%load b PD-Y)) (m (%load b PD-M)) (d (%load b PD-D)))
     (if (obj? a)
