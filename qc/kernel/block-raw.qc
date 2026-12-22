@@ -68,4 +68,4 @@
     ((%peek) (raw-get cx (%car as) a))
     (else (begin (raw-put! cx (%car as) a b) b))))
 (define (raw-open! cx)
-  (begin (%store cx RAW (cell)) (%store cx ADDRESSED (quote ())) (%store cx STATE-SITE (site-new! cx 0)) (%store (site cx (%load cx STATE-SITE)) 4 1)))
+  (begin (%store cx RAW (cell)) (%store cx STATE-SITE (site-new! cx 0)) (%store (site cx (%load cx STATE-SITE)) 4 1)))

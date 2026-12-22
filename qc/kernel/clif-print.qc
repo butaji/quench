@@ -306,7 +306,7 @@
   (if (%load cx UNIT-MODE) 0 (const-term? t)))
 (define (printer-context st tab init m)
   (let ((cx (%alloc FIELDS))) (begin
-    (%store cx FMARK (quote %n)) (%store cx ORIGIN (tab-new 4096)) (%store cx CUR-HEAD (quote ())) (%store cx FILLED (quote ())) (%store cx LOOP-RAWN (quote ())) (%store cx LOOP-FLAGS (quote ()))
+    (%store cx FMARK (quote %n)) (%store cx ORIGIN (tab-new 4096)) (%store cx READS (quote ())) (%store cx ADDRESSED (quote ())) (%store cx SITES (%alloc 1024)) (%store cx CUR-HEAD (quote ())) (%store cx FILLED (quote ())) (%store cx LOOP-RAWN (quote ())) (%store cx LOOP-FLAGS (quote ()))
     (%store cx STATE st)
     (%store cx TABLE tab)
     (%store cx UNIT-MODE m)
