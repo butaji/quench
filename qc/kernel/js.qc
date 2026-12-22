@@ -90,17 +90,8 @@
   (if (%null? xs) (quote ())
       (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
           (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
-(define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
-(define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
-; machine predicates give 1 or 0: (bool p) is the JS boolean of one
-; merge sort by (less a b)
-(define (sort xs less) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (sort-merge (sort (sort-half xs) less) (sort (drop xs (%div (len xs) 2)) less) less))))
-(define (sort-half xs) (take xs (%div (len xs) 2)))
-(define (take xs n) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))))
-(define (sort-merge a b less)
-  (cond ((%null? a) b) ((%null? b) a)
-        ((less (%car b) (%car a)) (%cons (%car b) (sort-merge a (%cdr b) less)))
-        (else (%cons (%car a) (sort-merge (%cdr a) b less)))))
+; the JS sort is the shared stable sort (lib/sort.qc's lsort); its less is a truth value
+(define (sort xs less) (lsort xs less))
 
 ; ---- the tree: a node is (tag-text item...), a name (str byte...) ----
 (define (name-of s) (if (pair? s) (%symbytes (%cdr s)) s)) (define (tag e) (name-of (%car e)))

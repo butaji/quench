@@ -118,7 +118,6 @@
         (let ((h (cx e sc))) (fn (env) (%cons RET (%cons (h env) (quote ())))))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (%cons RET (vs env)))))))
 ; the items of a node without its trailing line
-(define (drop-last xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (drop-last (%cdr xs)))))
 (define (cs-if ks sc)
   (cond ((%null? ks) (fn (env) NORMAL))
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
@@ -139,7 +138,7 @@
   (let ((names (%cdr (kid s 1))) (es (cx-list (%cdr (kid s 2)) sc cxm))
         (b (level-loopn sc (kid s 3) (%cdr (kid s 1)) (fn (lsc) (cblock (%cdr (kid s 3)) lsc)))))
     (fn (env) (let ((vs (es env)))
-                (forin-loop (first vs) (nth-arg vs 1) (nth-arg vs 2) names (b env) env)))))
+                (forin-loop (first vs) (nth vs 1) (nth vs 2) names (b env) env)))))
 ; the iterator f is called with the state and the control value until it gives nil
 (define (forin-loop f st ctl names b env)
   (let ((rs (call f (quote ()) (list2 st ctl))))
@@ -200,7 +199,7 @@
           ((%eq? t (quote assign)) (cs-assign s sc))
           ((%eq? t (quote function)) (cs-function s sc))
           ((%eq? t (quote return)) (cs-return s sc))
-          ((%eq? t (quote if)) (cs-if (drop-last (%cdr s)) sc))
+          ((%eq? t (quote if)) (cs-if (butlast (%cdr s)) sc))
           ((%eq? t (quote while)) (cs-while s sc))
           ((%eq? t (quote repeat)) (cs-repeat s sc))
           ((%eq? t (quote fornum)) (cs-fornum s sc))

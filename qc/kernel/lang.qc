@@ -11,6 +11,10 @@
 (define (first xs) (if (%null? xs) (quote ()) (%car xs)))
 (define (kid e i) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))))
 (define (list1 v) (%cons v (quote ())))
+(define (list3 a b c) (%cons a (%cons b (list1 c))))
+(define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
+(define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
+(define (take xs n) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
 

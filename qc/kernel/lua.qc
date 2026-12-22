@@ -366,8 +366,9 @@
           (else (raise (quote unsupported-expression))))))
 
 ; ---- the chunk and its globals; the output is the list of pieces written, latest first
-(define (nth-arg xs i) (if (%eq? i 0) (first xs) (nth-arg (rest-of xs) (%sub i 1))))
-(define (nth-or xs i d) (let ((v (nth-arg xs i))) (if (%null? v) d v)))
+; lua-str.qc's name for nth (lang.qc)
+(define (nth-arg xs i) (nth xs i))
+(define (nth-or xs i d) (let ((v (nth xs i))) (if (%null? v) d v)))
 ; the function a pcall calls itself (no Lua frame between them): a library function it names in an error
 ; is then named as its library's field, the way lua5.4 names a function called from C
 (define C-CALLEE (box (quote ())))
