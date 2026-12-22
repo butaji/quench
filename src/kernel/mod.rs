@@ -83,6 +83,7 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
 /// a delimiter or a space, reads as a number, a boolean or nil, or starts with `#`.
 fn needs_literal(s: &str) -> bool {
     s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
+        || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// A value as its text: a symbol's name as it is (a Lua string's bytes), anything else as `show` prints it.
