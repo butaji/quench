@@ -16,7 +16,7 @@
     ((private-unbound) "Private name is not declared in an enclosing class.") ((bigint-mix) "Operation mixes BigInt with another type or is not defined for BigInt.")
     ((bigint-convert) "Cannot convert a BigInt to a number.") ((symbol-convert) "Cannot convert a Symbol to a string or number.")
     ((division-by-zero) "Division by zero.") ((invalid-length) "Invalid array length.")
-    ((invalid-source) "Source text is not valid.") ((module-not-found) "Module is missing or does not export this name.")
+    ((invalid-source) "Source text is not valid.") ((unknown-attribute) "Unknown import attribute type.") ((module-not-found) "Module is missing or does not export this name.")
     ((eval-declaration) "Invalid declaration in eval code.") ((global-declare) "Cannot declare this global binding.") ((global-lex-declare) "Identifier has already been declared.")
     ((no-primitive) "Cannot convert object to a primitive value.") ((already-set) "Value has already been set.")
     ((proxy-revoked) "Proxy has been revoked.")
