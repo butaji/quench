@@ -1,4 +1,4 @@
-(define AGPARK (%alloc 1)) (define AGYIELD (%alloc 1)) (define AGDONE (%alloc 1))
+(define AGPARK (%cons (quote agpark) 0)) (define AGYIELD (%cons (quote agyield) 0)) (define AGDONE (%cons (quote agdone) 0))
 (define (ag-current? r) (not (%null? (%load r (R-AGENT)))))
 (define (ag-can-block? r) (if (ag-current? r) #t (%load (cur-world) (W-MAIN-BLOCKS))))
 (define (ag-now) (%sys-clock))

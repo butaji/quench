@@ -198,7 +198,7 @@
 (define (program-new parse)
   (let* ((loaded (mktable)) (mt (file-mt)) (sin (new-file mt)) (sout (new-file mt)) (serr (new-file mt)) (rng (rng-new 0 0))
          (seq (weak-table MODE-KEYS)) (order (weak-table MODE-VALUES)) (pkg (mktable)) (reg (make-registry loaded)) (light (weak-table MODE-VALUES))
-         (g (mktable)) (mts (mk-table (list (%cons TM-STR STRMT)))) (fns (weak-table MODE-KEYS)) (main (co-start (quote running) (quote ()) #f)) (st (%alloc S-WORDS)))
+         (g (mktable)) (mts (mk-table (list (%cons TM-STR (mk-table (list (%cons (quote __index) (string-table)))))))) (fns (weak-table MODE-KEYS)) (main (co-start (quote running) (quote ()) #f)) (st (%alloc S-WORDS)))
     (begin (%store st S-FILEMT mt) (%store st S-STDIN sin) (%store st S-STDOUT sout) (%store st S-STDERR serr)
            (%store st S-CUR-IN sin) (%store st S-CUR-OUT sout) (%store st S-TMPSEQ 0) (%store st S-GEN 0) (%store st S-LOADING (quote ()))
            (%store st S-PARSE parse) (%store st S-RNG rng) (%store st S-GC-MODE "incremental") (%store st S-GC-ON #t)

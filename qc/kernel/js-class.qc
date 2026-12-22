@@ -1,4 +1,4 @@
-(define (priv-key? v) (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote privkey)) #f) #f))
+(define (priv-key? v) (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote privkey)) #f))
 (define (box-at env j) (%load (kid env j) 0))
 (define (slot-index name sc i)
   (cond ((%null? sc) -1)
@@ -191,8 +191,8 @@
                  (if (nth r 2) (priv-add o k v 1) (define-own o k v)))))))
 (define (define-own o k v) (if (js-define o k (data-desc v 7)) 0 (throw-type (quote non-configurable))))
 (define (name-text k)
-  (cond ((priv-key? k) (%load k 1))
-        ((jsym? k) (let ((d (%load k 1))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))))
+  (cond ((priv-key? k) (%cdr k))
+        ((jsym? k) (let ((d (%cdr k))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))))
         (else (key-text k))))
 
 (define (class-entries privs cname)

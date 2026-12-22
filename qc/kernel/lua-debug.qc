@@ -233,7 +233,7 @@
   (mk-table (list (%cons (quote _LOADED) loaded) (%cons (quote _HOOKKEY) (weak-keys-table (mk-table (list (%cons (quote __mode) "k"))))))))
 (define (dbg-getregistry xs) (list1 (%load (prog) S-REGISTRY)))
 
-(define DEBUGLIB
+(define (debug-table)
   (mk-table (list (%cons (quote traceback) (fn (this xs) (dbg-traceback xs this)))
                   (%cons (quote getinfo) (fn (this xs) (dbg-getinfo xs this)))
                   (%cons (quote sethook) (fn (this xs) (dbg-sethook xs this))) (row 'gethook dbg-gethook)
@@ -356,7 +356,6 @@
     (if (%eq? (%load st CO-HOOK-MASK) 0) 0
         (begin (hook-count-step st pos this) (if (%load st CO-BUSY) 0 (hook-line-step st pos this))))))
 (define (xfer-new x) (let ((b (%alloc 1))) (begin (%store b 0 x) b)))
-(define NO-XFER (xfer-new (quote ())))
 (define (hook-event bit ev pos this ft vals)
   (let ((st (cur-co))) (if (hook-live? st bit) (hook-with-xfer st ev pos this (list3 (len this) ft vals)) 0)))
 (define (hook-with-xfer st ev pos this xf)

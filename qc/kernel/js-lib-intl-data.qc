@@ -1,11 +1,11 @@
-(define (intl-value-rows)
-  (list
-    (list "calendar" (list "buddhist" "chinese" "coptic" "dangi" "ethioaa" "ethiopic" "gregory" "hebrew" "indian" "islamic-civil" "islamic-tbla" "islamic-umalqura" "iso8601" "japanese" "persian" "roc"))
-    (list "collation" (list "big5han" "compat" "dict" "direct" "ducet" "emoji" "eor" "gb2312" "phonebk" "phonetic" "pinyin" "reformed" "stroke" "trad" "traditio"))
-    (list "currency" (list "AUD" "CAD" "CHF" "CNY" "EUR" "GBP" "JPY" "USD"))
-    (list "timeZone" (list "America/Los_Angeles" "America/New_York" "Asia/Tokyo" "Etc/GMT+1" "Etc/GMT+10" "Etc/GMT+11" "Etc/GMT+12" "Etc/GMT+2" "Etc/GMT+3" "Etc/GMT+4" "Etc/GMT+5" "Etc/GMT+6" "Etc/GMT+7" "Etc/GMT+8" "Etc/GMT+9" "Etc/GMT-1" "Etc/GMT-10" "Etc/GMT-11" "Etc/GMT-12" "Etc/GMT-13" "Etc/GMT-14" "Etc/GMT-2" "Etc/GMT-3" "Etc/GMT-4" "Etc/GMT-5" "Etc/GMT-6" "Etc/GMT-7" "Etc/GMT-8" "Etc/GMT-9" "Europe/London" "Europe/Paris" "UTC"))
-    (list "unit" (list "acre" "bit" "byte" "celsius" "centimeter" "day" "degree" "fahrenheit" "fluid-ounce" "foot" "gallon" "gigabit" "gigabyte" "gram" "hectare" "hour" "inch" "kilobit" "kilobyte" "kilogram" "kilometer" "liter" "megabit" "megabyte" "meter" "microsecond" "mile" "mile-scandinavian" "milliliter" "millimeter" "millisecond" "minute" "month" "nanosecond" "ounce" "percent" "petabyte" "pound" "second" "stone" "terabit" "terabyte" "week" "yard" "year"))
-  ))
+(define (intl-value-row key)
+  (case key
+    (("calendar") (quote ("buddhist" "chinese" "coptic" "dangi" "ethioaa" "ethiopic" "gregory" "hebrew" "indian" "islamic-civil" "islamic-tbla" "islamic-umalqura" "iso8601" "japanese" "persian" "roc")))
+    (("collation") (quote ("big5han" "compat" "dict" "direct" "ducet" "emoji" "eor" "gb2312" "phonebk" "phonetic" "pinyin" "reformed" "stroke" "trad" "traditio")))
+    (("currency") (quote ("AUD" "CAD" "CHF" "CNY" "EUR" "GBP" "JPY" "USD")))
+    (("timeZone") (quote ("America/Los_Angeles" "America/New_York" "Asia/Tokyo" "Etc/GMT+1" "Etc/GMT+10" "Etc/GMT+11" "Etc/GMT+12" "Etc/GMT+2" "Etc/GMT+3" "Etc/GMT+4" "Etc/GMT+5" "Etc/GMT+6" "Etc/GMT+7" "Etc/GMT+8" "Etc/GMT+9" "Etc/GMT-1" "Etc/GMT-10" "Etc/GMT-11" "Etc/GMT-12" "Etc/GMT-13" "Etc/GMT-14" "Etc/GMT-2" "Etc/GMT-3" "Etc/GMT-4" "Etc/GMT-5" "Etc/GMT-6" "Etc/GMT-7" "Etc/GMT-8" "Etc/GMT-9" "Europe/London" "Europe/Paris" "UTC")))
+    (("unit") (quote ("acre" "bit" "byte" "celsius" "centimeter" "day" "degree" "fahrenheit" "fluid-ounce" "foot" "gallon" "gigabit" "gigabyte" "gram" "hectare" "hour" "inch" "kilobit" "kilobyte" "kilogram" "kilometer" "liter" "megabit" "megabyte" "meter" "microsecond" "mile" "mile-scandinavian" "milliliter" "millimeter" "millisecond" "minute" "month" "nanosecond" "ounce" "percent" "petabyte" "pound" "second" "stone" "terabit" "terabyte" "week" "yard" "year")))
+    (else (throw-range (quote invalid-key)))))
 (define (intl-gf-rows-a)
   (list
     (list "aar-x-private" "aa-x-private")
