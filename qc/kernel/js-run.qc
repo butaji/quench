@@ -35,7 +35,7 @@
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
 ; eval and Function parse with the JS front end the run was given (PARSE): (PARSE TEXT NAME GOAL) is a tree
 (define PARSE ())
-(define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
+(define (js-run-p parse tree path) (begin (set! PARSE parse) (set! MAIN-PATH path) (js-run tree)))
 (define (js-run tree)
   (let ((r (reset (begin (set! G (mkglobals))
                          (set! OUT EMPTY)

@@ -9,5 +9,5 @@
           (let ((goal (if (if (ends-mjs? file) #t (if (%null? (%cdr argv)) #f (%eq? (%car (%cdr argv)) (quote module)))) (quote module) (quote script))))
             (let ((tree (parse src file goal)))
               (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) tree
-                  (js-run-p parse tree))))))))
+                  (js-run-p parse tree file))))))))
 (quench-js js-parser-fn)
