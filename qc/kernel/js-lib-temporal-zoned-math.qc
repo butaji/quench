@@ -16,7 +16,7 @@
 (define (zdt-with rl o v opts)
   (let* ((c (zdt-cal o)) (F (partial-fields v c ZDT-WITH-FIELDS)) (zo (zdt-read-opts opts (quote prefer)))
          (f (zdt-fields o)) (d (cal-iso-to-cal c (nth f 0) (nth f 1) (nth f 2))))
-    (begin (merge-date F (nth d 0) (cal-month-code c (nth d 0) (nth d 1)) (nth d 2))
+    (begin (merge-date F (%car d) (cal-month-code c (%car d) (%car (%cdr d))) (%car (%cdr (%cdr d))))
            (merge-time F (dt-drop f 3))
            (field-default F F-OFF (zdt-off o))
            (field-default F F-TZ (zdt-id o))
@@ -68,7 +68,7 @@
          (cfg (tm-diff-settings (options-of opts) since? U-YEAR U-NS U-NS U-HOUR)))
     (begin
       (if (if (<= (%car cfg) U-DAY) (%eq? (zdt-canon-id (zdt-id o)) (zdt-canon-id (zdt-id o2))) #t) 0 (throw-range (quote time-zone-mismatch)))
-      (let ((d (rel-diff (rel-of-zdt o) (rel-of-zdt o2) (nth cfg 0) (nth cfg 1) (nth cfg 2) (nth cfg 3))))
+      (let ((d (rel-diff (rel-of-zdt o) (rel-of-zdt o2) (%car cfg) (%car (%cdr cfg)) (%car (%cdr (%cdr cfg))) (%car (%cdr (%cdr (%cdr cfg)))))))
         (dur-make (%load rl (R-DURP)) (if since? (dur-negated-block d) d))))))
 (define (zdt-round-day rl o mode)
   (let* ((id (zdt-id o)) (day (%car (zdt-wall-split o))) (start (zdt-start-ns id day)) (end (zdt-start-ns id (+ day 1)))

@@ -41,7 +41,7 @@
   (let ((a (kid x 1)))
     (if (if (%eq? (ee-sym (kid x 0)) (quote delete)) (node? a) 0)
         (begin
-          (if (if (%eq? (tag-of a) (quote Ident)) (nth cx 0) 0) (js-error (quote Delete-of-unqualified-identifier-in-strict-mode)) 0)
+          (if (if (%eq? (tag-of a) (quote Ident)) (%car cx) 0) (js-error (quote Delete-of-unqualified-identifier-in-strict-mode)) 0)
           (if (if (%eq? (tag-of a) (quote Member)) (%eq (kid a 2) 2) 0) (js-error (quote Delete-of-private-name)) 0))
         0)
     (ee-expr a cx)))
@@ -120,7 +120,7 @@
 (define (ee-fn-core name params body gen async arrow method eb cx sp sc)
   (let* ((simple (ee-simple? params))
          (dir (if eb 0 (ee-use-strict? body)))
-         (strict (if (nth cx 0) 1 dir))
+         (strict (if (%car cx) 1 dir))
          (pn (fold ee-pnames (quote ()) params)))
     (ee-fn-checks! name dir simple strict arrow method pn)
     (let* ((lex (ee-body-lex body 1 pn))
