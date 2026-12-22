@@ -48,7 +48,7 @@
           ((label) (stmts-jumps rest active nact start (%cons (new-label x labels s) labels) (land x pend (if (if until? #f (labels-only? rest)) start nact) active nact s) until? s))
           ((local) (stmts-jumps rest (rev-onto (%cdr (fld x 1)) active) (%add nact (len (%cdr (fld x 1)))) start labels pend until? s))
           ((localfunc) (stmts-jumps rest (%cons (fld x 1) active) (%add nact 1) start labels pend until? s))
-          ((while if do repeat fornum forin) (stmts-jumps rest active nact start labels (parts-jumps (%cdr x) x active nact labels pend s) until? s))
+          ((while if repeat fornum forin) (stmts-jumps rest active nact start labels (parts-jumps (%cdr x) x active nact labels pend s) until? s))
           (else (stmts-jumps rest active nact start labels pend until? s))))))
 (define (parts-jumps ps x active nact labels pend s)
   (cond ((%null? ps) pend)
