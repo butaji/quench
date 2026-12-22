@@ -446,6 +446,7 @@
                          (set! G (mkglobals args))
                          (set! OUT (quote ()))
                          (call (chunk-fn tree (%symcat (quote "@") (kid tree 2)) (quote ())) (quote ()) (quote ()))
+                         (lua-close-all)
                          (%symbytes (out-codes (rev-into OUT (quote ()))))))))
     (if (if (%eq? (%kind r) (quote list)) (if (%null? r) #f (%eq? (%car r) THROWN)) #f)
         (begin (%sys-out 1 (%symbytes (out-codes (rev-into OUT (quote ()))))) r)
