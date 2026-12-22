@@ -44,7 +44,7 @@ pub fn program(exe: &str, ext: &str) -> Result<Option<std::io::Take<BufReader<st
         let n = u64::from_le_bytes(word);
         left = left.checked_sub(name.len() as u64 + 1 + WORD as u64)
             .and_then(|remaining| remaining.checked_sub(n)).ok_or("image: a program runs past the end")?;
-        if name == ext.as_bytes() {
+        if name.split(|&b| b == b' ').any(|w| w == ext.as_bytes()) {
             return Ok(Some(f.take(n)));
         }
         f.seek(SeekFrom::Current(n as i64)).map_err(|e| e.to_string())?;
