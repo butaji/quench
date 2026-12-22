@@ -1,4 +1,4 @@
-; js-syntax.qc: ECMAScript's phrase grammar on syntax.qc and js-lex.qc, LL(1) with lexer modes (a `/` is
+; syntax/js.qc: ECMAScript's phrase grammar on syntax/core.qc, syntax/js-lex.qc and syntax/js-regex.qc, LL(1) with lexer modes (a `/` is
 ; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse BYTES NAME GOAL)
 ; is the tree js.qc and the JS compiler read, or (error . MESSAGE). The tree: a node is ((str TAG) kid...); a
 ; name or a string (str BYTE...), flags ints 0/1, an absent kid (). Arrow parameters and assignment targets

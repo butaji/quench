@@ -7,7 +7,6 @@ use std::path::Path;
 pub mod block;
 pub mod clif;
 pub mod hash;
-pub mod js;
 pub mod kernel;
 pub mod qc;
 

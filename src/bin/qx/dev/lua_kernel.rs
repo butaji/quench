@@ -1,4 +1,4 @@
-//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/lua-syntax.qc), its program (`lua.qc` and
+//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/syntax/lua.qc), its program (`lua.qc` and
 //! `surface.qc`, the expansion) and the run. `qx kq-lua FILE.lua [ARGS...]` runs a chunk as bytecode
 //! and prints its output; the laws run the same path with the kernel or the bytecode VM.
 

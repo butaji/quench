@@ -1,4 +1,4 @@
-; js-lex.qc: ECMAScript's lexical grammar on syntax.qc. Tokens (TK, TV):
+; syntax/js-lex.qc: ECMAScript's lexical grammar on syntax/core.qc. Tokens (TK, TV):
 ;   a keyword or punctuator     its symbol (LP RP SEMI COMMA for ( ) ; , and BQ for `); TV ()
 ;   <name>                      TV the name's symbol (escapes decoded); NAME-ESC 1 when it held an escape
 ;   <private>                   TV the symbol #name

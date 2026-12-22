@@ -1,4 +1,4 @@
-; syntax.qc: the one grammar core every front end is written on (Lua, JS, QC), in surface QC. A language
+; syntax/core.qc: the one grammar core every front end is written on (Lua, JS, QC), in surface QC. A language
 ; file is loaded after it and defines the rows where languages differ:
 ;   (lx-token! c)       scans the token that starts with byte c (POS at c) into TK/TV
 ;   (lx-skip-one)       steps over one blank, line break or comment; #f at the next token

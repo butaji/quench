@@ -1,4 +1,4 @@
-//! The front ends on the one grammar core (qc/kernel/syntax.qc): each language is the core and its
+//! The front ends on the one grammar core (qc/kernel/syntax/core.qc): each language is the core and its
 //! extension, run on the kernel. `qx parse LANG FILE` prints a file's tree; `qx parse-diff LANG FILE...`
 //! diffs each file's tree against the oracle front end, in parallel, and prints the count that agree.
 
@@ -15,8 +15,8 @@ use super::lua_kernel::{compiled, expand};
 const BATCH: usize = 32;
 
 const LANGS: &[(&str, &[&str], &str)] = &[
-    ("lua", &["qc/kernel/syntax.qc", "qc/kernel/lua-syntax.qc"], "lua-parse"),
-    ("js", &["qc/kernel/syntax.qc", "qc/kernel/js-lex.qc", "qc/kernel/js-regex.qc", "qc/kernel/js-syntax.qc"], "js-parse"),
+    ("lua", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/lua.qc"], "lua-parse"),
+    ("js", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/js-lex.qc", "qc/kernel/syntax/js-regex.qc", "qc/kernel/syntax/js.qc"], "js-parse"),
 ];
 
 /// The KQ term of language `lang`'s parser: a function of a byte list and a name's byte list.
@@ -272,9 +272,3 @@ fn first_difference(a: &str, b: &str) -> String {
     a[from..].chars().take(140).collect()
 }
 
-/// The RegExp pattern parser term (`js-regex-parse`, qc/kernel/js-regex.qc) on the JS grammar's files.
-pub fn regex_parser() -> Result<String, String> {
-    let (_, files, _) = LANGS.iter().find(|(n, _, _)| *n == "js").ok_or("no language js")?;
-    let text: Vec<String> = files.iter().map(|f| compiled(f).to_owned()).collect();
-    expand(&format!("{}\njs-regex-parse", text.join("\n")))
-}

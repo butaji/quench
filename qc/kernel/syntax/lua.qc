@@ -1,4 +1,4 @@
-; lua-syntax.qc: Lua 5.4's lexical and phrase grammar on syntax.qc. (lua-parse BYTES CHUNK) is the chunk's
+; syntax/lua.qc: Lua 5.4's lexical and phrase grammar on syntax/core.qc. (lua-parse BYTES CHUNK) is the chunk's
 ; tree, the data lua.qc runs, or (error . MESSAGE) with Lua's message (`chunk:line: msg near 'token'`).
 ; A node is (tag kid...): a name a symbol, a string (str BYTE...), a numeral an int or a float; the tags:
 ;   chunk block | block stat... | local (names N...) (list E...) | attrib N const|close

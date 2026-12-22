@@ -1,4 +1,4 @@
-; js-regex.qc: ECMAScript's RegExp pattern grammar on js-lex.qc's source cursor. (js-regex-parse PATTERN FLAGS) takes the
+; syntax/js-regex.qc: ECMAScript's RegExp pattern grammar on js-lex.qc's source cursor. (js-regex-parse PATTERN FLAGS) takes the
 ; pattern and the flags as byte lists and returns the pattern's tree: ("Re" CAPS BODY), the Blocks tree of src/js/re.rs
 ; (the same node tags and shapes), or (error . MESSAGE). A regex literal's check is this parse with the tree dropped.
 ; Annex B for non-u patterns; u and v (UnicodeSetsMode) stricter. Pass 1 (rx-scan!) counts the capture groups and
