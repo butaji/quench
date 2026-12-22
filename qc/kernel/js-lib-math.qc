@@ -56,6 +56,7 @@
         ((%feq y 0.0) 1.0)
         ((fnan? x) NOTNUM)
         ((if (%feq (fabs x) 1.0) (finf? y) #f) NOTNUM)
+        ((finf? y) (if (%flt 1.0 (fabs x)) (if (%flt y 0.0) 0.0 y) (if (%flt y 0.0) POSINF 0.0)))
         (else (m-pow x y))))
 (define (math-fold step init xs) (if (%null? xs) init (math-fold step (step init (%car xs)) (%cdr xs))))
 (define (math-max-step acc x)
