@@ -179,7 +179,7 @@
            (if (%eq? (tag (kid x 1)) (quote Super)) (let ((th (cx-super-this sc)) (k (member-key x sc))) (fn (env) (begin (th env) (k env) (throw-ref (quote bad-target)))))
                (let ((o (cx (kid x 1) sc)) (k (member-key x sc)))
                  (fn (env) (let* ((ov (o env)) (kv (k env))) (js-delete (to-object ov) (to-key kv) strict))))))
-          ((%eq? t (quote Chain)) (let ((c (cx-chain-delete (kid x 1) sc strict))) (fn (env) (let ((r (c env))) (if (%eq? r SHORT) #t r)))))
+          ((if (%eq? t (quote Chain)) (%eq? (tag (kid x 1)) (quote Member)) #f) (let ((c (cx-chain-delete (kid x 1) sc strict))) (fn (env) (let ((r (c env))) (if (%eq? r SHORT) #t r)))))
           ((%eq? t (quote Ident)) (cx-delete-name (name-of (kid x 1)) sc))
           (else (let ((a (cx x sc))) (fn (env) (begin (a env) #t)))))))
 (define (cx-delete-name n sc)
