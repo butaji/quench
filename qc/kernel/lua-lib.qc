@@ -83,7 +83,7 @@
   (let ((t (want-table xs 0 "setmetatable")))
     (begin (if (mt-arg? xs) 0 (want-error xs 1 "setmetatable" "nil or table"))
            (if (%null? (meta-of t (quote __metatable))) 0 (raise (quote "cannot change a protected metatable")))
-           (%store t T-META (nth xs 1))
+           (set-meta! t (nth xs 1))
            (list1 t))))
 (define (lib-error xs this)
   (let ((m (first xs)) (lv (nth-or xs 1 1)))
