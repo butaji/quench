@@ -58,6 +58,7 @@
   (case op
     ((%state) (at-sites INT (list state-site)))
     ((%addr) (addr-fact (%car fs)))
+    ((%ptr) (begin (leak! (%car fs)) TOP))
     ((%peek) (raw-get (%car as) (%car fs)))
     (else (begin (raw-put! (%car as) (%car fs) (cadr fs)) (cadr fs)))))
 (define (raw-open!)
