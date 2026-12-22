@@ -385,7 +385,7 @@
     (set! same-long-made 0)
     (set! optab (op-table))
     (group-open! (quote kq.main))
-    (let ((t (anf-tail (beta (seg-forms (rename term))))))
+    (let ((t (anf-tail (beta (seg-forms (rename (prune-top term)))))))
       (begin (print-fn (quote kq.main) (list (quote fn) (quote ()) t) (quote ()))
              (drain!)
              (let ((host (apply1)))
