@@ -169,7 +169,7 @@
 (define (set-level o frozen)
   (begin (checked-prevent o)
          (for-each-key (own-keys o) (fn (k) (let ((e (gopd o k)))
-           (if (%null? e) 0 (js-define o k (mkdesc (quote ()) (quote ()) (quote ()) (if (if frozen (not (accessor? e)) #f) (%or 512 128) 512)))))))))
+           (if (%null? e) 0 (define-or-throw o k (mkdesc (quote ()) (quote ()) (quote ()) (if (if frozen (not (accessor? e)) #f) (%or 512 128) 512)))))))))
 (define (test-level o frozen)
   (if (is-extensible o) #f
       (all? (fn (k) (let ((e (gopd o k))) (if (%null? e) #t (if (has-flag? e 4) #f (if frozen (if (accessor? e) #t (not (has-flag? e 1))) #t))))) (own-keys o))))
