@@ -85,7 +85,7 @@
 ; the generic setter: its arguments coerce first, then a NaN time stays NaN
 (define (date-set this args first maxn)
   (let* ((t (date-this this)) (vals (date-coerce args maxn)))
-    (date-store this (if (nan? t) NOTNUM (date-with t first vals)))))
+    (if (nan? t) NOTNUM (date-store this (date-with t first vals)))))
 ; setFullYear: a NaN time counts as +0
 (define (date-set-full this args)
   (let* ((t (date-this this)) (vals (date-coerce args 3)))
@@ -151,6 +151,7 @@
     (date-each (quote ((FullYear 0) (Month 1) (Date 2) (Hours 3) (Minutes 4) (Seconds 5) (Milliseconds 6)))
                (fn (e) (date-def-getter proto (%car e) (%car (%cdr e)))))
     (defn proto (quote getDay) 0 (fn (this args nt) (let ((t (date-this this))) (if (nan? t) NOTNUM (date-weekday t)))))
+    (defn proto (quote getUTCDay) 0 (fn (this args nt) (let ((t (date-this this))) (if (nan? t) NOTNUM (date-weekday t)))))
     (defn proto (quote getTimezoneOffset) 0 (fn (this args nt) (if (nan? (date-this this)) NOTNUM 0)))
     (defn proto (quote getYear) 0 (fn (this args nt) (let ((y (date-field-of this DT-YEAR))) (if (nan? y) NOTNUM (%sub y DT-CENTURY-BASE)))))))
 
