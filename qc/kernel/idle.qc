@@ -1,4 +1,4 @@
-(define NEEDS 0) (define FEEDS 0)
+(define NEEDS 0) (define FEEDS 0) (define IDLE 0)
 (define (need id) (if (%eq (%load NEEDS id) 1) 0 (begin (%store NEEDS id 1) (each need (%load FEEDS id)))))
 (define (feed-to x dest)
   (cond ((%eq dest -1) 0)
@@ -28,4 +28,4 @@
 (define (drop-idle root)
   (let ((n (%add NID 1)))
     (begin (set! NEEDS (arr n 0)) (set! FEEDS (arr n (quote ()))) (flow root -1) (each flow-fn COPIED)
-           (each-unit CALLS (fn (u) (if (%eq u 0) 0 (each (fn (p) (if (idle? p) (to-dyn p) 0)) (%car (%load INFO u)))))))))
+           (each-unit CALLS (fn (u) (if (%eq u 0) 0 (each (fn (p) (if (idle? p) (begin (%store IDLE p 1) (to-dyn p)) 0)) (%car (%load INFO u)))))))))
