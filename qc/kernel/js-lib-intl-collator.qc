@@ -44,7 +44,7 @@
   (cond ((%null? xs) #t)
         ((col-type-sub? (%car xs)) (col-all-subs? (%cdr xs)))
         (else #f)))
-(define (col-type-sub? t) (if (intl-all? t intl-alnum?) (intl-in-range? (slen t 0) 3 8) #f))
+(define (col-type-sub? t) (if (intl-all? t intl-alnum?) (intl-in-range? (%byte-len t) 3 8) #f))
 ; the options that feed ResolveLocale, as a JS object with the keys co, kn and kf
 (define (col-ext-obj co-raw num-raw cf-raw)
   (let ((o (plain-object)))
@@ -122,11 +122,11 @@
     (%symbytes (cond ((%eq? mode "acc") (col-fold cs1)) ((%eq? mode "umlaut") (col-umlaut cs1)) (else cs1)))))
 (define (col-casey? sens) (if (%eq? sens "case") #t (%eq? sens "variant")))
 (define (col-cmp-keys x y casey?)
-  (let* ((lx (intl-lower x)) (ly (intl-lower y)) (p (col-cmp-at lx ly 0 (slen lx 0) (slen ly 0))))
+  (let* ((lx (intl-lower x)) (ly (intl-lower y)) (p (col-cmp-at lx ly 0 (%byte-len lx) (%byte-len ly))))
     (if (if (%eq? p 0) casey? #f) (col-tie x y) p)))
 ; equal ignoring case: the lowercase form sorts first
 (define (col-tie x y)
-  (let* ((cx (%symbyte x 0)) (cy (%symbyte y 0)) (raw (col-cmp-at x y 0 (slen x 0) (slen y 0))))
+  (let* ((cx (%symbyte x 0)) (cy (%symbyte y 0)) (raw (col-cmp-at x y 0 (%byte-len x) (%byte-len y))))
     (cond ((if (col-upper? cx) (%eq? cy (%add cx 32)) #f) 1)
           ((if (col-upper? cy) (%eq? cx (%add cy 32)) #f) -1)
           (else raw))))

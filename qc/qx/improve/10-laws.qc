@@ -5,15 +5,18 @@
 ; of GUARDS); any accepts every match. A law is general: it holds for every QC program in which its words
 ; mean what the shared library says. qx improve keeps a rewrite only where the program's results are the
 ; same and its cost is lower, so a law that does not hold or does not pay at a site is never kept there.
-(define (LAWS) (append (LIST-LAWS) (append (CONTROL-LAWS) (TEXT-LAWS))))
+(define (LAWS forms) (append (LIST-LAWS) (append (CONTROL-LAWS) (append (TEXT-LAWS) (inline-laws forms)))))
+
+; A row may name a fifth column, its mode: source (the default) writes a kept rewrite into the source;
+; rule only measures it, as evidence for a general rule of the build (qx improve reports what it saves).
+(define (row-mode row) (if (pair? (drop-n row 4)) (nth row 4) (quote source)))
 
 ; ---- guards: name -> a test of the bindings ----
-(define (BOOL-OPS) (tbl-set-of (quote (%eq? %null? %lt %le %eq %flt %feq = < <= > >= not))))
-(define (bool-term? t) (if (pair? t) (tbl-has? (BOOL-OPS) (%car t)) #f))
 (define (guard-ok? g bs)
+  (if (pair? g) (all? (fn (v) (simple-term? (bound-term v bs) (PURE-OPS))) (%cdr g)) (guard-row g bs)))
+(define (guard-row g bs)
   (case g
     ((any) #t)
-    ((bool-c) (bool-term? (bound-term (quote ?c) bs)))
     (else #f)))
 
 ; ---- matching: bindings are rows (VAR TERM PATH), PATH the reversed child indexes from the site ----
@@ -39,9 +42,9 @@
 
 ; the laws by the head symbol of their pattern: one lookup per site
 ; ix is a 2-word block: the laws by head, and the form tags (FORM-TAGS, 20-sites.qc)
-(define (law-index)
+(define (law-index forms)
   (let ((t (tbl-new 0)) (ix (%alloc 2)))
-    (begin (each (fn (row) (tbl-put! t (%car (nth row 1)) (append (tbl-get t (%car (nth row 1)) (quote ())) (list row)))) (LAWS))
+    (begin (each (fn (row) (tbl-put! t (%car (nth row 1)) (append (tbl-get t (%car (nth row 1)) (quote ())) (list row)))) (LAWS forms))
            (%store ix 0 t) (%store ix 1 (FORM-TAGS)) ix)))
 ; the rows that rewrite term t: each (LAW BINDINGS TEMPLATE)
 (define (rewrites ix t)
@@ -50,5 +53,5 @@
         (if (%null? rows) acc
             (let ((row (%car rows)))
               (let ((bs (match (nth row 1) t (quote ()) (quote ()))))
-                (go (%cdr rows) (if (failed? bs) acc (if (guard-ok? (nth row 3) bs) (%cons (list (%car row) bs (nth row 2)) acc) acc)))))))
+                (go (%cdr rows) (if (failed? bs) acc (if (guard-ok? (nth row 3) bs) (%cons (list (%car row) bs (nth row 2) (row-mode row)) acc) acc)))))))
       (quote ())))

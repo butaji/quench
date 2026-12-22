@@ -114,7 +114,6 @@
     (if (%lt n -9) (neg-digit-codes (%div n 10) acc2) acc2)))
 (define (int-codes n)
   (if (%lt n 0) (%cons 45 (neg-digit-codes n (quote ()))) (digit-codes n (quote ()))))
-(define (slen s i) (if (%lt (%symbyte s i) 0) i (slen s (%add i 1))))
 (define (str-lt a b i)
   (let ((x (%symbyte a i)) (y (%symbyte b i)))
     (if (%lt y 0) #f

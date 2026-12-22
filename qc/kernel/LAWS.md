@@ -55,8 +55,12 @@ surface.qc forms and ops in hashed tables (was `assq` over alists): parse js 01-
 kq-js 01-arith 42.9M to 10.0M, kq-lua arith_bitwise 9.0M to 5.0M, parse lua havlak 17.9M to 15.4M.
 Same terms byte for byte.
 
+## Words removed
+
+`slen` (a byte scan where `%byte-len` exists): Lua json 2,837M -> 170M kernel instructions (16.7x).
+
 ## Words to remove from QC (cost grows with data, a constant-time design exists)
 
 By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `mem?` 71, `app` 58,
-`assoc` 24, `slen` 23 (a scan where `%byte-len` exists), `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
+`assoc` 24, `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
 `join-text` 2 (quadratic). Each goes with its fast replacement in the same commit.

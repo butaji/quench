@@ -58,7 +58,7 @@
     (if (%null? s) "latn"
         (if (df-ns-ok? s) "latn" (throw-range (quote invalid-numbering-system))))))
 (define (df-ns-ok? s)
-  (if (%lt (slen s 0) 3) #f (if (%lt 8 (slen s 0)) #f (intl-all? s intl-alnum?))))
+  (if (%lt (%byte-len s) 3) #f (if (%lt 8 (%byte-len s)) #f (intl-all? s intl-alnum?))))
 
 ; ---- unit styles and displays (GetDurationUnitOptions for each unit in turn) ----
 ; defs: a block of the base defaults: 0 date units, 1 hours, 2 minutes and seconds, 3 the digital display
@@ -172,13 +172,13 @@
 ; a float's shortest text: mantissa and exponent, or plain digits (sci-exp needs the exponent to be there)
 (define (dur-exp-digits s)
   (let ((ds (map (fn (c) (%sub c 48)) (sci-digits s 0))))
-    (app ds (dur-zeros (%sub (%add (sci-exp s 0) 1) (len ds))))))
+    (app ds (df-zeros (%sub (%add (sci-exp s 0) 1) (len ds))))))
 (define (dur-has-e? s i)
   (let ((c (%symbyte s i))) (if (%lt c 0) #f (if (%eq? c 101) #t (dur-has-e? s (%add i 1))))))
 (define (dur-plain-digits s i)
   (let ((c (%symbyte s i)))
     (if (%lt c 0) (quote ()) (if (%eq? c 46) (quote ()) (%cons (%sub c 48) (dur-plain-digits s (%add i 1)))))))
-(define (dur-zeros k) (if (%le k 0) (quote ()) (%cons 0 (dur-zeros (%sub k 1)))))
+(define (df-zeros k) (if (%le k 0) (quote ()) (%cons 0 (df-zeros (%sub k 1)))))
 (define (dur-from-msd ds) (rev (dur-strip ds)))
 (define (dur-strip ds) (if (%null? ds) ds (if (%eq? (%car ds) 0) (dur-strip (%cdr ds)) ds)))
 (define (dur-norm xs) (rev (dur-strip (rev xs))))
@@ -194,7 +194,7 @@
   (if (%null? a) (dur-digits-of c)
       (let ((p (%add (%mul (%car a) k) c))) (%cons (%rem p 10) (dur-mul-go (%cdr a) k (%div p 10))))))
 (define (dur-digits-of c) (if (%eq? c 0) (quote ()) (%cons (%rem c 10) (dur-digits-of (%div c 10)))))
-(define (dur-shift a k) (if (%null? a) a (app (dur-zeros k) a)))
+(define (dur-shift a k) (if (%null? a) a (app (df-zeros k) a)))
 (define (dur-fit a n) (if (%eq? n 0) (quote ()) (%cons (dur-head a) (dur-fit (dur-tail a) (%sub n 1)))))
 (define (dur-drop a n) (if (%eq? n 0) a (if (%null? a) a (dur-drop (%cdr a) (%sub n 1)))))
 (define (dur-high a) (dur-drop a 9))
@@ -250,7 +250,7 @@
 (define (dur-bytes ps acc)
   (if (%null? ps) acc
       (let ((s (%car (%cdr (%car ps)))))
-        (dur-bytes (%cdr ps) (dur-back s (%sub (slen s 0) 1) acc)))))
+        (dur-bytes (%cdr ps) (dur-back s (%sub (%byte-len s) 1) acc)))))
 (define (dur-back s i acc) (if (%lt i 0) acc (dur-back s (%sub i 1) (%cons (%symbyte s i) acc))))
 (define (dur-push acc type v u) (%cons (list type v u) acc))
 ; each unit's separator is a placeholder until the pattern is known
