@@ -58,7 +58,7 @@
     (if (%eq? b 0)
         (let ((ff (fact-of cx f)))
           (if (known-sites? ff) (blame-sites cx (f-sites ff) f need) (blame cx f 0)))
-        (once cx (b-site b) need (fn () (in-fn cx f (fn () (blame-term cx f (b-body b) need))))))))
+        (if (pair? (called-sites cx f)) (blame-sites cx (called-sites cx f) f need) (once cx (b-site b) need (fn () (in-fn cx f (fn () (blame-term cx f (b-body b) need)))))))))
 (define (blame-sites cx is f need)
   (if (%null? is) (quote (loop))
       (let ((b (s-fn (%load (%load cx SITES) (%car is)))))
