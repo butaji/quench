@@ -716,7 +716,7 @@
   (let ((s (first xs)) (nm (nth-arg xs 1)))
     (cond ((%null? PARSE) (list2 (quote ()) (quote "load: no front end in this run")))
           ((str? s)
-           (let ((t (PARSE (sym-codes s) (load-name s nm))))
+           (let ((t (PARSE (sym-codes s) (load-name s nm) (quote script))))
              (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
                  (list2 (quote ()) (%cdr t))
                  (list1 (chunk-fn t)))))
