@@ -292,7 +292,7 @@
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (tab-put! (%load cx ENV) x v))
 (define (bind! cx x v)
-  (begin (env-put! cx x v) (let ((f (is-on? (%load cx FACTS) x))) (if (pair? f) (word-has! cx v f) 0))
+  (begin (env-put! cx x v) (let ((f (is-on? (%load cx FACTS) x))) (if (%eq? f 0) 0 (word-has! cx v f)))
          (let ((s (if (pair? (%load cx FRAME)) (tab-get (caddr (%load cx FRAME)) x) 0)))
            (if (if s (raw? cx v) 1) 0 (frame-word! cx v (%cdr s))))))
 (define (gc-point? cx e)

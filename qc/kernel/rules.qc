@@ -5,6 +5,8 @@
                   "the inner if only negates c (not, inlined)")
           (if-as-is (if (if ?c ?d ?e) ?a ?b) (if ?c ?a ?b) ((truthy ?d) (falsy ?e))
                   "the inner if only repeats the answer of c")
+          (same-branches (if ?c ?a ?a) ?a ((pure ?c))
+                  "both answers are the same, so the test decides nothing")
           (same-name (%eq? ?a ?a) (quote #t) ((atom ?a))
                   "a value is itself")
           (car-cons (%car (%cons ?a ?b)) ?a ((pure ?b))
