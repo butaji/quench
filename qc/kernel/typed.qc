@@ -1,4 +1,4 @@
-(define FOUND 93) (define NOTED 94)
+(define FOUND 94) (define NOTED 95)
 (define (note! cx op what names)
   (let ((key (%sys-show (list op what names (%load cx UNIT-NAME)))))
     (if (tab-get (%load cx NOTED) key) 0 (begin (tab-put! (%load cx NOTED) key 1) (%store cx FOUND (%cons (list op what (if (%null? names) 0 (%car names)) (%load cx UNIT-NAME)) (%load cx FOUND)))))))
