@@ -939,17 +939,17 @@
 (define (cx-ch e sc)
   (let ((t (tag e)))
     (cond ((if (%eq? t (quote Member)) (not (%eq? (tag (kid e 1)) (quote Super))) #f)
-           (let ((o (cx-ch (kid e 1) sc)) (k (member-key e sc)) (op (opt? e 4)) (priv (%eq? (kid e 3) 2)) (pn (name-of (kid e 2))))
+           (let ((o (cx-ch (kid e 1) sc)) (k (member-key e sc)) (op (opt? e 4)) (priv (%eq? (kid e 3) 2)) (pk (priv-ref (name-of (kid e 2)) sc)))
              (fn (env) (let ((ov (o env)))
                          (if (%eq? ov SHORT) SHORT (if (if op (nullish? ov) #f) SHORT
-                             (if priv (private-get ov (private-key pn env)) (js-get ov (to-key (k env))))))))))
+                             (if priv (private-get ov (pk env)) (js-get ov (to-key (k env))))))))))
           ((%eq? t (quote Call))
            (let ((c (kid e 1)) (as (cx-args (kid e 2) sc)) (op (opt? e 3)))
              (if (if (%eq? (tag c) (quote Member)) (not (%eq? (tag (kid c 1)) (quote Super))) #f)
-                 (let ((o (cx-ch (kid c 1) sc)) (k (member-key c sc)) (mop (opt? c 4)) (priv (%eq? (kid c 3) 2)) (pn (name-of (kid c 2))))
+                 (let ((o (cx-ch (kid c 1) sc)) (k (member-key c sc)) (mop (opt? c 4)) (priv (%eq? (kid c 3) 2)) (pk (priv-ref (name-of (kid c 2)) sc)))
                    (fn (env) (let ((ov (o env)))
                                (if (%eq? ov SHORT) SHORT (if (if mop (nullish? ov) #f) SHORT
-                                   (let ((f (if priv (private-get ov (private-key pn env)) (js-get ov (to-key (k env))))))
+                                   (let ((f (if priv (private-get ov (pk env)) (js-get ov (to-key (k env))))))
                                      (if (if op (nullish? f) #f) SHORT (js-call f ov (as env)))))))))
                  (let ((f (cx-ch c sc)))
                    (fn (env) (let ((fv (f env))) (if (%eq? fv SHORT) SHORT (if (if op (nullish? fv) #f) SHORT (js-call fv (quote ()) (as env))))))))))
@@ -1014,8 +1014,8 @@
           ((if (%eq? ct (quote Member)) (%eq? (tag (kid callee 1)) (quote Super)) #f)
            (let ((g (cx-super-get callee sc)) (th (cx-this sc))) (fn (env) (let ((f (g env))) (js-call f (th env) (as env))))))
           ((if (%eq? ct (quote Member)) (%eq? (kid callee 3) 2) #f)
-           (let ((o (cx (kid callee 1) sc)) (pn (name-of (kid callee 2))))
-             (fn (env) (let* ((ov (o env)) (f (private-get ov (private-key pn env)))) (js-call f ov (as env))))))
+           (let ((o (cx (kid callee 1) sc)) (pk (priv-ref (name-of (kid callee 2)) sc)))
+             (fn (env) (let* ((ov (o env)) (f (private-get ov (pk env)))) (js-call f ov (as env))))))
           ((%eq? ct (quote Member))
            (let ((o (cx (kid callee 1) sc)) (k (member-key callee sc)))
              (fn (env) (let* ((ov (o env)) (kv (k env)) (f (js-get (coercible ov) (to-key kv)))) (js-call f ov (as env))))))
@@ -1104,7 +1104,7 @@
          (sc0 (if expr? sc (strict-sc body sc)))
          (strict (strict? sc0))
          (annex (if (if expr? #t strict) (quote ()) (annexb-body body)))
-         (own (if arrow (quote ()) (if (if expr? #f (if evalv #t (uses-arguments? (list1 body)))) (if (mem? (quote arguments) (params-names params)) (quote (this %nt %home)) (quote (this %nt %home arguments))) (quote (this %nt %home)))))
+         (own (if arrow (quote ()) (if (if expr? #f (if evalv #t (uses-arguments? (app params (list1 body))))) (if (mem? (quote arguments) (params-names params)) (quote (this %nt %home)) (quote (this %nt %home arguments))) (quote (this %nt %home)))))
          (pnames (uniq (params-names params)))
          (locals (if expr? (quote ()) (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (app (lexical-decls body) annex))))))
          ; non-simple parameters are in their TDZ until bound, left to right (so let-kind names)
@@ -1119,7 +1119,7 @@
       (fn (this args nt)
         (let* ((th (if strict this (if arrow this (sloppy-this this))))
                (env0 (if evalv (%cons (box (evalvars-new)) env) env))
-               (e1 (if arrow env0 (if args? (%cons (box (make-arguments args)) (%cons (box home) (%cons (box nt) (%cons (box th) env0)))) (%cons (box home) (%cons (box nt) (%cons (box th) env0))))))
+               (e1 (if arrow env0 (if args? (%cons (box (make-arguments args strict)) (%cons (box home) (%cons (box nt) (%cons (box th) env0)))) (%cons (box home) (%cons (box nt) (%cons (box th) env0))))))
                (e2 (if simple (push-args np args e1) (new-boxes np TDZ e1)))
                (e3 (push-locals lexs e2)))
           (begin (if init (init e2 args) 0)
@@ -1129,9 +1129,13 @@
 (define (sloppy-this v) (if (nullish? v) G (if (obj? v) v (to-object v))))
 (define (push-args n args env) (if (%eq? n 0) env (push-args (%sub n 1) (rest-of args) (%cons (box (first args)) env))))
 (define (push-locals kinds env) (if (%null? kinds) env (push-locals (%cdr kinds) (%cons (box (if (tdz-kind? (%car kinds)) TDZ (quote ()))) env))))
-(define (make-arguments args)
+; a strict arguments object's callee is the %ThrowTypeError% accessor (the one Function.prototype.caller holds)
+(define (make-arguments args strict)
   (let ((o (mkobj OBJP (quote arguments) (quote ()))))
-    (begin (fill-args o args 0) (def-data o (quote length) (len args) 5) (def-data o SYM-ITER (js-get ARRP (quote values)) 5) o)))
+    (begin (fill-args o args 0) (def-data o (quote length) (len args) 5) (def-data o SYM-ITER (js-get ARRP (quote values)) 5)
+           (if strict (let ((t (throw-type-error-fn))) (def-accessor o (quote callee) t t 0)) 0)
+           o)))
+(define (throw-type-error-fn) (%load (%load (own-entry FUNCP (quote caller)) 1) 0))
 (define (fill-args o xs i) (if (%null? xs) 0 (begin (def-data o i (%car xs) 7) (fill-args o (%cdr xs) (%add i 1)))))
 ; non-simple parameters: (fn (env args)) binding each item: names, defaults, patterns, rest
 (define (cx-params ps sc)
@@ -1271,7 +1275,7 @@
   (let ((tt (tag t)))
     (cond ((%eq? tt (quote Ident)) (cx-set (name-of (kid t 1)) sc))
           ((%eq? tt (quote Member)) (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (strict (strict? sc)))
-                                      (if (%eq? (kid t 3) 2) (let ((pn (name-of (kid t 2)))) (fn (env v) (private-set (o env) (private-key pn env) v)))
+                                      (if (%eq? (kid t 3) 2) (let ((pk (priv-ref (name-of (kid t 2)) sc))) (fn (env v) (private-set (o env) (pk env) v)))
                                           (fn (env v) (let* ((ov (o env)) (kv (k env))) (js-put ov (to-key kv) v strict))))))
           ((%eq? tt (quote DefaultTarget)) (cx-pattern t sc (quote assign)))
           (else (cx-pattern t sc (quote assign))))))
@@ -1506,7 +1510,7 @@
               (else (js-throw (suppressed-ctor () (list (%cdr d) (%cdr r) "An error was suppressed during disposal.") ())))))))
 
 ; ---- classes, private names, super, patterns: js-lib.qc and later sections define
-; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set private-key
+; cx-class cx-private-get cx-private-store cx-private-rmw cx-private-in private-get private-set
 ; cx-super-get cx-super-store cx-super-rmw cx-super-call cx-pattern cx-tagged
 
 ; ---- the realm ----
