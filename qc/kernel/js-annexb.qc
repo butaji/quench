@@ -67,9 +67,10 @@
         (let ((rm (sc-realm sc))) (fn (env) (begin (if (if g (tbl-has? (realm-lex rm) n) #f) 0 (wr env (rd env))) NORMAL))))))
 (define (cx-set-var n sc)
   (let ((r (resolve n sc 0)))
-    (if (if (pair? r) (%eq? (%cdr r) (quote with)) #f)
+    (if (if (pair? r) (if (%eq? (%cdr r) (quote with)) (not (%eq? (sc-name (frame-at sc (%car r))) (quote %evalvars))) #f) #f)
         (env-skip-set (cx-set-var n (slot-sc sc (%car r))) (%add (%car r) 1))
         (cx-set n sc))))
+(define (frame-at sc i) (if (meta? (%car sc)) (frame-at (%cdr sc) i) (if (%eq? i 0) (%car sc) (frame-at (%cdr sc) (%sub i 1)))))
 (define (global-var-scope? sc) (let ((t (var-tail sc))) (if (%null? t) #f (%null? (var-tail (%cdr t))))))
 
 (define (eval-annex ss sc lex vars)
