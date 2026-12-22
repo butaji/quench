@@ -1524,7 +1524,6 @@
       (def-data g (quote print) (native (quote print) 1 (fn (this xs nt) (begin (set! OUT (%symcat (%symcat OUT (join-text (space-text) xs)) NL)) (quote ())))) 5)
       (def-data ARRP (quote values) (ARRAY-VALUES) 5) (def-data ARRP SYM-ITER (ARRAY-VALUES) 5)
       (def-data ARRAYITERP (quote next) (ARRAYITER-NEXT) 5)
-      (def-data ITERP SYM-ITER (native (%symbytes (quote (91 83 121 109 98 111 108 46 105 116 101 114 97 116 111 114 93))) 0 (fn (this args nt) this)) 5)
       (def-data GENP (quote next) (native (quote next) 1 (gen-method NEXT)) 5)
       (def-data GENP (quote return) (native (quote return) 1 (gen-method RETURN)) 5)
       (def-data GENP (quote throw) (native (quote throw) 1 (gen-method THROW)) 5)
