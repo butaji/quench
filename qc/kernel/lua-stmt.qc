@@ -68,7 +68,8 @@
 (define (setters ts sc) (if (%null? ts) (quote ()) (%cons (setter (%car ts) sc) (setters (%cdr ts) sc))))
 (define (run-setters ss env vals)
   (if (%null? ss) 0 (begin ((%car ss) env (first vals)) (run-setters (%cdr ss) env (rest-of vals)))))
-; an assignment evaluates its targets' objects and keys first, then the values, then assigns
+; an assignment evaluates its targets' objects and keys first, then the values, then assigns the last
+; target first, as lua5.4 does
 (define (writers ts sc) (if (%null? ts) (quote ()) (%cons (writer (%car ts) sc) (writers (%cdr ts) sc))))
 (define (writer t sc)
   (if (%eq? (%car t) (quote name))
@@ -76,7 +77,7 @@
       (let ((o (cx (kid t 1) sc)) (k (cx (kid t 2) sc)) (d (site-of t (kid t 1) sc)))
         (fn (env) (let* ((ov (o env)) (kv (k env))) (fn (v) (set-index ov kv v d)))))))
 (define (run-writers ws vals)
-  (if (%null? ws) 0 (begin ((%car ws) (first vals)) (run-writers (%cdr ws) (rest-of vals)))))
+  (if (%null? ws) 0 (begin (run-writers (%cdr ws) (rest-of vals)) ((%car ws) (first vals)))))
 (define (prepare ws env) (if (%null? ws) (quote ()) (%cons ((%car ws) env) (prepare (%cdr ws) env))))
 (define (cs-assign s sc)
   (let ((ws (writers (%cdr (kid s 1)) sc)) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
