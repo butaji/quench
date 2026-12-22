@@ -21,6 +21,32 @@ pub fn expand(text: &str) -> Result<String, String> {
     expand_quoted(&text)
 }
 
+/// Where `expand_once` keeps expansions: `NAME.HASH.kq`, one per name (a new hash replaces the old file).
+const EXPANDED: &str = "target/qx-expand";
+
+/// `expand` of a text that doesn't depend on the program being run (a language's runtime, a parser),
+/// kept on disk by the hash of the text and of the expander: it is expanded once per change of its
+/// sources, not once per run. `name` names the text, so an old expansion of it is replaced.
+pub fn expand_once(name: &str, text: &str) -> Result<String, String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    (compiled("qc/kernel/surface.qc"), compiled("qc/kernel/slow.qc"), compiled("qc/kernel/lib/table.qc"), text).hash(&mut h);
+    let dir = super::root().join(EXPANDED);
+    let file = dir.join(format!("{name}.{:016x}.kq", h.finish()));
+    if let Ok(term) = std::fs::read_to_string(&file) {
+        return Ok(term);
+    }
+    let term = expand(text)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if old.file_name().to_string_lossy().starts_with(&format!("{name}.")) {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    std::fs::write(&file, &term).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(term)
+}
+
 /// The record of the definitions that passed the rules, one key per line: a program is checked once per
 /// change of its definitions or of the rules, not once per run.
 const CHECKED: &str = "target/qx-slow-checked";
@@ -194,8 +220,8 @@ pub fn spec(paths: &[&str]) -> String {
 /// datum, so a number is an int and anything else a symbol.
 /// The chunk's `load` parses with the Lua front end, which the term binds as `lua-parser-fn`.
 pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
-    let run = expand(&format!("{}\n(lua-run-p lua-parser-fn (quote {tree}) (quote ({})))", lua_spec(), args.join(" ")))?;
-    Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
+    let run = expand_once("lua-run-p", &format!("{}\n(fn (lua-tree lua-args) (lua-run-p lua-parser-fn lua-tree lua-args))", lua_spec()))?;
+    Ok(format!("((fn (lua-parser-fn) ({run} (quote {tree}) (quote ({})))) {})", args.join(" "), parse::parser_term("lua")?))
 }
 
 /// The KQ term of `main`, a surface program over the Lua language, with the Lua parser bound as
@@ -222,7 +248,8 @@ pub fn lua_spec() -> String {
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
 pub fn kq_term_with(tree: &str, argv: &str) -> Result<String, String> {
-    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", lua_spec()))
+    let run = expand_once(&format!("lua-run-{argv}"), &format!("{}\n(fn (lua-tree) (lua-run lua-tree {argv}))", lua_spec()))?;
+    Ok(format!("({run} (quote {tree}))"))
 }
 
 /// Runs `f`, returning its result and the time it took.
@@ -244,7 +271,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let (term, expand) = timed(|| kq_term(&tree, &rest))?;
     let (program, compile) = timed(|| ql::kernel::compile_bc(term.as_bytes()))?;
     let (v, run) = timed(program)?;
-    eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?}");
+    eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?} alloc {} words", ql::kernel::allocated_words());
     if let Value::Pair(p) = &v && matches!(&p.0, Value::Sym(s) if &**s == "error") {
         return Err(text(&p.1));
     }

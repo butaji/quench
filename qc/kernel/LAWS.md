@@ -7,7 +7,7 @@
    no warnings, no exemption list, no override flag. When the analysis grows (types, binding times,
    escape, costs), the rules grow with it.
 
-qx's own QC (the expansion, the grammars, infer, mix, check) is the first program that must pass.
+qx's own QC (the expansion, the grammars, mix, check) is the first program that must pass.
 
 ## How a refusal looks
 
@@ -46,7 +46,7 @@ then the collector.
 | repeated pure expression | The same pure expression twice with nothing it reads changed in between, or recomputed from loop-invariant parameters in every pass (`probe`: `(key-at b i)` twice, `(cap b)` each pass). | Bind it once with `let`; pass the invariant value on. | qx error |
 | one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | `qc/kernel/unfold.qc` (landed, shared with mix): queens 11.0M to 10.1M instructions. One pass costs ~20M, so it runs at build time only. | by design |
 | list walk by static index | Reaching a value by walking a list to a position known at compile time (`nth`, `kid`, `env-box`). | Blocks with fixed slots. | by design, then qx error |
-| non-escaping allocation | Argument and result lists that never escape. | Lifetime in the type (infer.qc escape levels). | by design |
+| non-escaping allocation | Argument and result lists that never escape. | Site escape levels in the bta solver (LOCAL, RETURNED, CAPTURED, STORED); LOCAL sites become scalars. | by design |
 | static-key hash lookup | Fields and globals with a key known at compile time. | Shapes as a layout fact. | by design |
 
 ## Landed fixes in qx's own QC (exact instructions)
@@ -55,8 +55,12 @@ surface.qc forms and ops in hashed tables (was `assq` over alists): parse js 01-
 kq-js 01-arith 42.9M to 10.0M, kq-lua arith_bitwise 9.0M to 5.0M, parse lua havlak 17.9M to 15.4M.
 Same terms byte for byte.
 
+## Words removed
+
+`slen` (a byte scan where `%byte-len` exists): Lua json 2,837M -> 170M kernel instructions (16.7x).
+
 ## Words to remove from QC (cost grows with data, a constant-time design exists)
 
 By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `mem?` 71, `app` 58,
-`assoc` 24, `slen` 23 (a scan where `%byte-len` exists), `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
+`assoc` 24, `env-box` 17, `assq`/`pos` 3, `lib-entry` 2,
 `join-text` 2 (quadratic). Each goes with its fast replacement in the same commit.

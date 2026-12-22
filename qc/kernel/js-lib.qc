@@ -1,7 +1,7 @@
 ; js-lib.qc: the JS builtins on js.qc's object model, and the hooks js.qc leaves to them. (lib-install G)
 ; fills the global object G once the realm's prototypes exist.
 (define (lib-install g)
-  (begin (install-global g) (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
+  (begin (install-global g) (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-date g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
@@ -37,5 +37,5 @@
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-a-number)))))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote not-a-boolean)))))
 (define (str-chars s i) (if (%lt (%symbyte s i) 0) (quote ()) (%cons (char-at s i) (str-chars s (%add i 1)))))
-(define (str-index s t i) (if (%lt (slen s 0) (%add i (slen t 0))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
+(define (str-index s t i) (if (%lt (%byte-len s) (%add i (%byte-len t))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))

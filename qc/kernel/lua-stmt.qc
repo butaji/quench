@@ -17,7 +17,6 @@
   (cond ((%eq? (%car s) (quote local)) (if cell (bind-cells (%cdr (kid s 1)) sc) (bind-sc (%cdr (kid s 1)) sc)))
         ((%eq? (%car s) (quote localfunc)) (if cell (bind-cells (list1 (kid s 1)) sc) (bind1 (kid s 1) sc)))
         (else sc)))
-(define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
 ; the block's code on its scopes scs; end runs after its last statement. Its labels are made before its
 ; statements compile, so a goto names its label's block at compile time: LABEL is [owner, tail], owner the
 ; block's token, tail filled once the block's tails exist.

@@ -13,17 +13,19 @@
         ((%eq c 117) RXF-U) ((%eq c 118) RXF-V) ((%eq c 121) RXF-Y) ((%eq c 100) RXF-D) (else 0)))
 (define (rx-bits-of cs acc) (if (%null? cs) acc (rx-bits-of (%cdr cs) (%or acc (rx-letter-bit (%car cs))))))
 (define (rx-has bits f) (if (%eq (%and bits f) 0) 0 1))
-(define (rx-add-if bits f c acc) (if (%eq (%and bits f) 0) acc (%cons c acc)))
-(define (rx-canon bits)                                            ; the flags getter's string
-  (%symbytes (rev (rx-add-if bits RXF-Y 121 (rx-add-if bits RXF-V 118 (rx-add-if bits RXF-U 117
-              (rx-add-if bits RXF-S 115 (rx-add-if bits RXF-M 109 (rx-add-if bits RXF-I 105
-              (rx-add-if bits RXF-G 103 (rx-add-if bits RXF-D 100 (quote ()))))))))))))
+(define RX-FLAG-ROWS (quote ((hasIndices 100) (global 103) (ignoreCase 105) (multiline 109) (dotAll 115)
+                             (unicode 117) (unicodeSets 118) (sticky 121))))   ; the flag properties, letters in order
+(define (rx-flags-go o rows acc)                                   ; the letters of the true flag properties, reversed
+  (if (%null? rows) acc
+      (let ((r (%car rows)))
+        (rx-flags-go o (%cdr rows) (if (truthy? (js-get o (%car r))) (%cons (%car (%cdr r)) acc) acc)))))
+(define (rx-flags-text o) (%symbytes (rev (rx-flags-go o RX-FLAG-ROWS (quote ())))))   ; the flags getter, read generically
 
 ; ---- creating: the pattern is parsed once for each RegExp object made ----
 (define (rx-text-bytes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (rx-text-bytes s (%add i 1))))))
 (define (regexp-compile src fl)                                    ; (NODE . NCAPS), or a SyntaxError
   (let ((r (js-regex-parse (rx-text-bytes src 0) (rx-text-bytes fl 0))))
-    (if (%eq? (%car r) (quote error)) (throw-syntax (%cdr r)) r)))
+    (if (%eq? (%car r) (quote error)) (throw-syntax (%cdr r)) (uni-bind r))))
 (define (regexp-make proto src fl)
   (let* ((d (%alloc 4)) (o (mkobj proto (quote regexp) d)))
     (begin (%store d RXD-PROG (regexp-compile src fl)) (%store d RXD-SRC src) (%store d RXD-FLAGS fl)
@@ -54,7 +56,9 @@
       (let ((o (mkobj NULL (quote object) (quote ())))) (rx-def-names o b names))))
 (define (rx-def-names o b names)
   (if (%null? names) o
-      (begin (def-data o (%car (%car names)) (%load b (%sub (%cdr (%car names)) 1)) 7) (rx-def-names o b (%cdr names)))))
+      (begin (rx-def-name o (%car (%car names)) (%load b (%sub (%cdr (%car names)) 1))) (rx-def-names o b (%cdr names)))))
+(define (rx-def-name o k v)                                        ; a duplicate name keeps the group that matched
+  (if (if (%null? v) (if (%null? (gopd o k)) 0 1) 0) 0 (def-data o k v 7)))
 ; the match array of a match (START END CAPS) of prog on s
 (define (rx-match-array s m prog)
   (let* ((n (%cdr prog)) (b (rx-texts (%alloc (if (%eq n 0) 1 n)) s (%car (%cdr (%cdr m))) 1 n))
@@ -62,6 +66,13 @@
     (begin (def-data a (quote index) (%car m) 7) (def-data a (quote input) s 7)
            (def-data a (quote groups) (rx-groups b (rx-names prog)) 7)
            a)))
+(define (rx-span v) (if (%null? v) (quote ()) (mkarray (%cons (%car v) (%cons (%cdr v) (quote ()))))))
+(define (rx-spans b caps i)                                        ; block word i-1 = the [start, end) array of group i
+  (if (%null? caps) b (begin (%store b (%sub i 1) (rx-span (%car caps))) (rx-spans b (%cdr caps) (%add i 1)))))
+(define (rx-indices-array m prog)                                  ; the d flag's indices: spans of the match and its groups
+  (let* ((n (%cdr prog)) (b (rx-spans (%alloc (if (%eq n 0) 1 n)) (%car (%cdr (%cdr m))) 1))
+         (a (mkarray (%cons (rx-span (%cons (%car m) (%car (%cdr m)))) (rx-block-list b 0 n)))))
+    (begin (def-data a (quote groups) (rx-groups b (rx-names prog)) 7) a)))
 (define (regexp-no-match r bits)                                   ; a failure: lastIndex 0 when global or sticky
   (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) 0 #t) 0) NULL))
 (define (regexp-builtin-exec r s)
@@ -72,7 +83,9 @@
         (let ((m (re-exec prog s start (rx-has bits RXF-Y))))
           (if (%null? m) (regexp-no-match r bits)
               (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) (%car (%cdr m)) #t) 0)
-                     (rx-match-array s m prog)))))))
+                     (rx-with-indices (rx-match-array s m prog) bits m prog)))))))
+(define (rx-with-indices a bits m prog)
+  (begin (if (rx-has bits RXF-D) (def-data a (quote indices) (rx-indices-array m prog) 7) 0) a))
 
 ; ---- RegExp.prototype: exec, test, toString and the getters ----
 (define (rx-getter name f on-proto)                                ; f of the flags block; on RegExp.prototype itself on-proto
@@ -104,7 +117,7 @@
     (def-accessor RXP (quote source)
       (rx-getter (quote source) (fn (d) (rx-source-text (%load d RXD-SRC))) "(?:)") (quote ()) 4)
     (def-accessor RXP (quote flags)
-      (rx-getter (quote flags) (fn (d) (rx-canon (%load d RXD-BITS))) EMPTY) (quote ()) 4)
+      (native "get flags" 0 (fn (this args nt) (rx-flags-text (rx-obj this)))) (quote ()) 4)
     (install-regexp-flags)))
 (define (install-regexp-flags)
   (begin
@@ -116,9 +129,56 @@
     (def-accessor RXP (quote unicodeSets) (rx-flag-getter (quote unicodeSets) RXF-V) (quote ()) 4)
     (def-accessor RXP (quote sticky) (rx-flag-getter (quote sticky) RXF-Y) (quote ()) 4)
     (def-accessor RXP (quote hasIndices) (rx-flag-getter (quote hasIndices) RXF-D) (quote ()) 4)))
+; ---- RegExp.escape: EncodeForRegExpEscape over the code points of the string (bytes decoded as UTF-8) ----
+(define RXE-HEX "0123456789abcdef")
+(define RXE-BACKSLASH 92) (define RXE-X 120) (define RXE-U 117)
+(define RXE-BYTE-LIMIT 256)
+(define RXE-LEAD-1 128) (define RXE-LEAD-2 224) (define RXE-LEAD-3 240)
+(define RXE-CONT-BITS 6) (define RXE-CONT-MASK 63)
+(define (rxe-lead-len b)
+  (cond ((%lt b RXE-LEAD-1) 1) ((%lt b RXE-LEAD-2) 2) ((%lt b RXE-LEAD-3) 3) (else 4)))
+(define (rxe-lead-bits b n)                                        ; the bits of a lead byte of an n-byte sequence
+  (cond ((%eq n 1) b) ((%eq n 2) (%and b 31)) ((%eq n 3) (%and b 15)) (else (%and b 7))))
+(define (rxe-cont s i k cp)                                        ; the k continuation bytes from i on, folded into cp
+  (if (%le k 0) cp (rxe-cont s (%add i 1) (%sub k 1) (%or (%shl cp RXE-CONT-BITS) (%and (%symbyte s i) RXE-CONT-MASK)))))
+(define (rxe-decode s i)                                           ; (CODE-POINT . NEXT-INDEX) of the character at i
+  (let* ((b (%symbyte s i)) (n (rxe-lead-len b)))
+    (%cons (rxe-cont s (%add i 1) (%sub n 1) (rxe-lead-bits b n)) (%add i n))))
+(define (rxe-hex-go cp k acc)                                      ; the hex digits of cp from bit k down, pushed onto acc
+  (if (%lt k 0) acc (rxe-hex-go cp (%sub k 4) (%cons (%symbyte RXE-HEX (%and (%shr cp k) 15)) acc))))
+(define (rxe-hex-text letter c n)                                  ; \letter and the n lowercase hex digits of c
+  (tbuild (rxe-hex-go c (%mul 4 (%sub n 1)) (%cons letter (%cons RXE-BACKSLASH (quote ()))))))
+(define (rxe-pair a b) (tfrom (%cons a (%cons b (quote ())))))
+(define (rxe-ctl-letter c)                                         ; the letter of a ControlEscape, or 0
+  (case c ((9) 116) ((10) 110) ((11) 118) ((12) 102) ((13) 114) (else 0)))
+(define (rxe-syntax? c)                                            ; ^$\.*+?()[]{}|/
+  (case c ((94 36 92 46 42 43 63 40 41 91 93 123 125 124 47) 1) (else 0)))
+(define (rxe-punct? c)                                             ; the other punctuators, written as \xNN
+  (case c ((44 45 61 60 62 35 38 33 37 58 59 64 126 39 96 34) 1) (else 0)))
+(define (rxe-space? c)                                             ; WhiteSpace and LineTerminator beyond the controls
+  (cond ((%eq c 32) 1) ((%eq c 160) 1) ((%eq c 5760) 1) ((re-in? c 8192 8202) 1) ((re-in? c 8232 8233) 1)
+        ((%eq c 8239) 1) ((%eq c 8287) 1) ((%eq c 12288) 1) ((%eq c 65279) 1) (else 0)))
+(define (rxe-alnum? c) (if (re-in? c 48 57) 1 (if (re-in? c 65 90) 1 (re-in? c 97 122))))
+(define (rxe-escape c first)                                       ; the escape text of code point c, or () for c itself
+  (cond ((if first (rxe-alnum? c) 0) (rxe-hex-text RXE-X c 2))
+        ((%lt 0 (rxe-ctl-letter c)) (rxe-pair RXE-BACKSLASH (rxe-ctl-letter c)))
+        ((%eq (rxe-syntax? c) 1) (rxe-pair RXE-BACKSLASH c))
+        ((%eq (rxe-punct? c) 1) (rxe-hex-text RXE-X c 2))
+        ((%eq (rxe-space? c) 1) (if (%lt c RXE-BYTE-LIMIT) (rxe-hex-text RXE-X c 2) (rxe-hex-text RXE-U c 4)))
+        (else (quote ()))))
+(define (rxe-run s i acc)                                          ; the escaped bytes of s from i, reversed onto acc
+  (if (%lt (%symbyte s i) 0) acc
+      (let* ((d (rxe-decode s i)) (esc (rxe-escape (%car d) (%eq i 0))))
+        (rxe-run s (%cdr d) (if (%null? esc) (tpush-range s i (%cdr d) acc) (tpush esc acc))))))
+(define (regexp-escape this args nt)
+  (let ((s (arg args 0)))
+    (if (str? s) (tbuild (rxe-run s 0 (quote ()))) (throw-type (quote not-a-string)))))
+
 (define (install-regexp g)
   (let ((R (ctor g (quote RegExp) 2 RXP (fn (this args nt) (regexp-ctor this args nt)))))
-    (begin (install-regexp-proto) (install-regexp-methods) (install-regexp-symbols g) R)))
+    (begin (install-regexp-proto) (install-regexp-methods) (install-regexp-symbols g)
+           (defn R (quote escape) 1 (fn (this args nt) (regexp-escape this args nt)))
+           R)))
 
 ; ---- the well-known symbols of RegExp, and RegExp.prototype[@@match], [@@matchAll], [@@replace], [@@search], [@@split] ----
 (define SYM-MATCH (mksym (quote Symbol.match)))

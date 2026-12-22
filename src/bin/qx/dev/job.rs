@@ -18,7 +18,7 @@ use super::parse;
 const EVALUATOR: &str = "qc/kernel/eval.qc";
 /// The one mix: the specializer and its residual cleanup, then the binding-time analysis whose `mix`
 /// drives them.
-const MIX_SRC: [&str; 3] = ["qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/bta.qc"];
+const MIX_SRC: [&str; 4] = ["qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/facts.qc", "qc/kernel/bta.qc"];
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))

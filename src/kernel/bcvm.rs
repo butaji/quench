@@ -8,7 +8,7 @@
 //! calls the heap's refill (heap.qc) as a frame whose return retries it.
 
 use super::bc::{Arg, Code, Insn};
-use super::mem::{self, CLO_CAPS, CLO_CODE, FRAME_BASE_SHIFT, FRAME_RET_MASK, FRAME_RET_SHIFT, FRAME_WORDS, Fault, K_CLO, K_KONT, KONT_LIVE, KONT_NFRAMES, KONT_NREGS, KONT_REGS, Mem, S_FRAMES_TOP, S_REFILL, S_REGS_TOP, W};
+use super::mem::{self, CLO_CAPS, CLO_CODE, FRAME_BASE_SHIFT, FRAME_RET_MASK, FRAME_RET_SHIFT, FRAME_WORDS, Fault, K_CLO, K_KONT, KONT_LIVE, KONT_NFRAMES, KONT_NREGS, KONT_REGS, Mem, S_ALLOCATED, S_FRAMES_TOP, S_OVERFLOW, S_REFILL, S_REGS_TOP, W};
 use super::ops::{self, OPS};
 use super::{Value, lift, show_w};
 
@@ -31,7 +31,7 @@ impl Entry {
 /// message in `Vm::err`, so a flow is one word and returns in a register.
 enum Flow { Next, Done, Error }
 
-struct Vm<'a> { codes: &'a [Code], code: &'a Code, mem: Mem, regs: *mut W, top: usize, frames: *mut W, nf: usize, cur: W, pc: usize, base: usize, out: W, err: String }
+struct Vm<'a> { codes: &'a [Code], code: &'a Code, mem: Mem, regs: *mut W, top: usize, frames: *mut W, nf: usize, cur: W, pc: usize, base: usize, out: W, err: String, overflowing: bool }
 
 /// Runs the program `codes[top]` to its value.
 pub fn run(codes: &[Code], top: u32, mem: Mem) -> Result<Value, String> {
@@ -46,7 +46,7 @@ pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, count
     let cur = match mem.alloc(K_CLO, 1) { Ok(c) => c, Err(_) => return Err("no heap for the program".into()) };
     mem::set(cur, CLO_CODE, W::uint(u64::from(top)));
     let (regs, frames) = (mem.regs(), mem.frames());
-    let mut m = Vm { codes, code, mem, regs, top: 0, frames, nf: 0, cur, pc: 0, base: 0, out: W::NIL, err: String::new() };
+    let mut m = Vm { codes, code, mem, regs, top: 0, frames, nf: 0, cur, pc: 0, base: 0, out: W::NIL, err: String::new(), overflowing: false };
     for _ in 0..code.nregs { m.push(W::NIL) }
     let mut left = limit;
     loop {
@@ -63,8 +63,8 @@ pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, count
         m.pc += 1;
         match m.exec(insn) {
             Flow::Next => {}
-            Flow::Done => return Ok(lift(m.out)),
-            Flow::Error => return Err(m.err),
+            Flow::Done => { super::ALLOCATED.set(m.mem.st(S_ALLOCATED).payload()); return Ok(lift(m.out)) }
+            Flow::Error => { super::ALLOCATED.set(m.mem.st(S_ALLOCATED).payload()); return Err(m.err) }
         }
     }
 }
@@ -198,7 +198,7 @@ impl<'a> Vm<'a> {
         let n = self.top - at;
         if self.mem.is(f, K_CLO) {
             let code = self.code_of(f);
-            if at + code.nregs > mem::REGS_MAX || self.nf > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
+            if self.over(at + code.nregs, self.nf) { return self.overflow(at) }
             if code.params == n {
                 for _ in n..code.nregs { self.push(W::NIL) }
                 (self.base, self.pc, self.cur, self.code) = (at, 0, f, code);
@@ -211,7 +211,7 @@ impl<'a> Vm<'a> {
             let v = self.reg_abs(self.top);
             let r = self.top;
             let (nregs, nframes) = (mem::get(f, KONT_NREGS).payload() as usize, mem::get(f, KONT_NFRAMES).payload() as usize);
-            if r + nregs > mem::REGS_MAX || self.nf + nframes > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
+            if self.over(r + nregs, self.nf + nframes) { return self.fault("stack overflow".into()) }
             // SAFETY: the continuation's words and the stacks are disjoint mapped memory.
             unsafe { std::ptr::copy_nonoverlapping(mem::slot_ptr(f, KONT_REGS), self.regs.add(r), nregs) }
             self.top += nregs;
@@ -227,6 +227,27 @@ impl<'a> Vm<'a> {
             return Flow::Next;
         }
         self.fault(format!("cannot apply {} to {n} operands", show_w(f)))
+    }
+
+    /// Whether stacks of `regs` registers and `frames` frames pass the limit: the soft one, or while the
+    /// language's overflow closure runs, the slack past it. A call within the soft limit ends that state.
+    #[inline(always)]
+    fn over(&mut self, regs: usize, frames: usize) -> bool {
+        let slack = if self.overflowing { mem::STACK_SLACK / 2 } else { 0 };
+        let over = regs > mem::REGS_MAX + slack || frames > mem::FRAMES_MAX + slack;
+        if !over && regs <= mem::REGS_MAX && frames <= mem::FRAMES_MAX { self.overflowing = false }
+        over
+    }
+
+    /// A call at `at` past the stack limit: the language's overflow closure (S-OVERFLOW) runs in its
+    /// place, with no operand, so the language raises its own error; without one, or past the slack, a fault.
+    #[cold]
+    fn overflow(&mut self, at: usize) -> Flow {
+        let h = self.mem.st(S_OVERFLOW);
+        if self.overflowing || !self.mem.is(h, K_CLO) { return self.fault("stack overflow".into()) }
+        self.overflowing = true;
+        self.top = at;
+        self.apply(h, at)
     }
 
     fn kont_frame(&self, k: W, i: usize) -> Entry { Entry::of(&[mem::get(k, i), mem::get(k, i + 1), mem::get(k, i + 2)]) }

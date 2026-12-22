@@ -4,7 +4,9 @@
 ;   nodes: (chr C) (any) (set NEG ITEMS) (seq N...) (alt A B) (rep N MIN MAX GREEDY) (group I N) (pos I)
 ;          (bol) (eol) (lteol) (mbol) (meol) (wordb NEG) (backref I CI) (balance X Y) (frontier SET)
 ;          (ahead NEG N) (behind NEG N) (named ALIST N)  (named: the JS top node; ALIST is (SYM . I) per group)
-;   set items: (C . C) ranges, class symbols, (not . CLASS) for a complemented class
+;          (ucls NEG ITEMS) (uany): the set and dot of u and v mode, which read one UTF-8 code point per step
+;   set items: (C . C) ranges, class symbols, (not . CLASS) for a complemented class, (tab . BLOCK) and
+;   (ntab . BLOCK) for a \p property (uni-index.qc binds them; BLOCK holds sorted inclusive ranges)
 ;   captures: alist of (I . VAL), VAL = (S . E) for a group, the position int for (pos I); newest first
 ;   prog: (NODE . NCAPS). CI 1 compares case-insensitively (ASCII); an unset backref matches the empty string.
 (define (re-n n i) (if (= i 0) (%car n) (re-n (%cdr n) (- i 1))))  ; field i of a node or tuple
@@ -25,15 +27,44 @@
         ((%eq? cls (quote graph)) (re-in? c 33 126))
         ((%eq? cls (quote punct)) (if (re-class? (quote graph) c) (if (re-class? (quote alnum) c) 0 1) 0))
         (else 0)))
-(define (re-item? it c)                                            ; 1 if set item it holds byte c
+(define (re-item? it c)                                            ; 1 if set item it holds code point c
   (cond ((%eq? (%kind it) (quote sym)) (re-class? it c))
         ((%eq? (%kind (%car it)) (quote int)) (re-in? c (%car it) (%cdr it)))
+        ((%eq? (%car it) (quote tab)) (uni-in? (%cdr it) c))
+        ((%eq? (%car it) (quote ntab)) (if (uni-in? (%cdr it) c) 0 1))
         (else (if (re-class? (%cdr it) c) 0 1))))
 (define (re-set-in items c) (cond ((%null? items) 0) ((re-item? (%car items) c) 1) (else (re-set-in (%cdr items) c))))
 (define (re-set-match set c)                                       ; 1 if byte c (0..255) is in set node
   (if (re-n set 1) (if (re-set-in (re-n set 2) c) 0 1) (re-set-in (re-n set 2) c)))
 (define (re-single? node)                                          ; 1 for chr, any and set
   (if (%eq? (%car node) (quote chr)) 1 (if (%eq? (%car node) (quote any)) 1 (%eq? (%car node) (quote set)))))
+; code point nodes (u and v mode): ucls is a set and uany a dot that read one UTF-8 code point per step
+(define (re-ucp? node) (if (%eq? (%car node) (quote ucls)) 1 (%eq? (%car node) (quote uany))))
+(define (RE-ASCII) 128)                                            ; UTF-8: lead bytes from these on start longer code points
+(define (RE-LEAD3) 224)
+(define (RE-LEAD4) 240)
+(define (RE-LEAD-MASK2) 31)                                        ; the payload bits of a lead byte of width 2, 3, 4
+(define (RE-LEAD-MASK3) 15)
+(define (RE-LEAD-MASK4) 7)
+(define (RE-CONT-BASE) 64)                                         ; a continuation byte carries 6 bits, marked 10xxxxxx
+(define (RE-CONT-MASK) 63)
+(define (RE-CONT-TAG) 128)
+(define (RE-CONT-TAG-MASK) 192)
+(define (re-cp-lead b w) (cond ((= w 2) (%and b (RE-LEAD-MASK2))) ((= w 3) (%and b (RE-LEAD-MASK3))) (else (%and b (RE-LEAD-MASK4)))))
+(define (re-cp-width b) (cond ((< b (RE-ASCII)) 1) ((< b (RE-LEAD3)) 2) ((< b (RE-LEAD4)) 3) (else 4)))
+(define (re-cp-more s j n acc)                                     ; n continuation bytes from j
+  (if (= n 0) acc (re-cp-more s (+ j 1) (- n 1) (+ (* acc (RE-CONT-BASE)) (%and (%symbyte s j) (RE-CONT-MASK))))))
+(define (re-cp-decode s i)                                         ; the code point at i, -1 past the end
+  (let ((b (%symbyte s i)))
+    (cond ((< b 0) -1)
+          ((< b (RE-ASCII)) b)
+          (else (let ((w (re-cp-width b))) (re-cp-more s (+ i 1) (- w 1) (re-cp-lead b w)))))))
+(define (re-cp-back s e)                                           ; the start of the code point before e
+  (let ((q (- e 1))) (if (= (%and (%symbyte s q) (RE-CONT-TAG-MASK)) (RE-CONT-TAG)) (re-cp-back s q) q)))
+(define (re-ucp-step node s i)                                     ; the width of the code point at i that node holds, 0 if none
+  (let ((c (re-cp-decode s i)))
+    (if (< c 0) 0
+        (if (if (%eq? (%car node) (quote uany)) 1 (re-set-match node c)) (re-cp-width (%symbyte s i)) 0))))
 (define (re-hit? node c)                                           ; 1 if single-byte node matches byte c (-1: none)
   (cond ((< c 0) 0)
         ((%eq? (%car node) (quote chr)) (= c (re-n node 1)))
@@ -56,9 +87,29 @@
   (if (< cnt (re-n node 2))                                        ; iteration past MIN is refused (no loops)
       (re-iter node s i caps k cnt)
       (if (re-n node 4) (or (re-more node s i caps k cnt) (k i caps)) (or (k i caps) (re-more node s i caps k cnt)))))
+(define (re-ucount sub s e n mx)                                   ; (END . N): the code points sub holds from e, at most mx
+  (let ((w (if (if (< mx 0) 1 (< n mx)) (re-ucp-step sub s e) 0)))
+    (if (< 0 w) (re-ucount sub s (+ e w) (+ n 1) mx) (%cons e n))))
+(define (re-ugreedy s e n mn caps k)                               ; k after the n code points before e, then fewer down to mn
+  (if (< n mn) #f
+      (let ((r (k e caps)))
+        (cond (r r) ((= n 0) #f) (else (re-ugreedy s (re-cp-back s e) (- n 1) mn caps k))))))
+(define (re-ulazy sub s e n mn mx caps k)                          ; k after the code points from e, one more each time
+  (if (< n mn)
+      (let ((w (re-ucp-step sub s e))) (if (< 0 w) (re-ulazy sub s (+ e w) (+ n 1) mn mx caps k) #f))
+      (or (k e caps)
+          (if (if (< mx 0) 1 (< n mx))
+              (let ((w (re-ucp-step sub s e))) (if (< 0 w) (re-ulazy sub s (+ e w) (+ n 1) mn mx caps k) #f))
+              #f))))
+(define (re-urep node s i caps k)                                  ; a repetition of a code point node
+  (let ((sub (re-n node 1)) (mn (re-n node 2)) (mx (re-n node 3)))
+    (if (re-n node 4)
+        (let ((ec (re-ucount sub s i 0 mx))) (re-ugreedy s (%car ec) (%cdr ec) mn caps k))
+        (re-ulazy sub s i 0 mn mx caps k))))
 (define (re-rep node s i caps k)                                   ; single-byte subs get the tight loops
   (let ((sub (re-n node 1)) (mn (re-n node 2)) (mx (re-n node 3)))
-    (cond ((if (re-single? sub) 0 1) (re-gen node s i caps k 0))
+    (cond ((re-ucp? sub) (re-urep node s i caps k))
+          ((if (re-single? sub) 0 1) (re-gen node s i caps k 0))
           ((re-n node 4) (re-greedy sub s i caps k (re-count sub s i mx 0) mn))
           ((< (re-count sub s i mn 0) mn) #f)
           (else (re-lazy sub s i caps k mn mx)))))
@@ -123,7 +174,8 @@
         (if r (k i (%cdr r)) #f)
         (if r #f (k i caps)))))
 (define (re-match node s i caps k)                                 ; k(j caps) on each way the node matches at i
-  (cond ((re-single? node) (if (re-hit? node (%symbyte s i)) (k (+ i 1) caps) #f))
+  (cond ((re-ucp? node) (let ((w (re-ucp-step node s i))) (if (< 0 w) (k (+ i w) caps) #f)))
+        ((re-single? node) (if (re-hit? node (%symbyte s i)) (k (+ i 1) caps) #f))
         ((%eq? (%car node) (quote seq)) (re-seq (%cdr node) s i caps k))
         ((%eq? (%car node) (quote alt)) (or (re-match (re-n node 1) s i caps k) (re-match (re-n node 2) s i caps k)))
         ((%eq? (%car node) (quote rep)) (re-rep node s i caps k))

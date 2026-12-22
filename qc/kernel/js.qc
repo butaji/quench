@@ -86,22 +86,13 @@
 (define GLOBAL-LEX (box (quote ())))
 
 ; ---- lists ----
-(define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
-(define (app a b) (if (%null? a) b (%cons (%car a) (app (%cdr a) b))))
-(define (rev xs) (rev-onto xs (quote ())))
-(define (rev-onto xs acc) (if (%null? xs) acc (rev-onto (%cdr xs) (%cons (%car xs) acc))))
 (define (uniq xs) (uniq-into xs (quote ())))
 (define (uniq-into xs seen)
   (if (%null? xs) (quote ())
       (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
           (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
-(define (keep p xs) (if (%null? xs) (quote ()) (if (p (%car xs)) (%cons (%car xs) (keep p (%cdr xs))) (keep p (%cdr xs)))))
-(define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
 (define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
 (define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
-(define (butlast xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (butlast (%cdr xs)))))
-(define (pair? x) (%eq? (%kind x) (quote list)))
-(define (not x) (if x #f #t))
 ; machine predicates give 1 or 0: (bool p) is the JS boolean of one
 ; merge sort by (less a b)
 (define (sort xs less) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (sort-merge (sort (sort-half xs) less) (sort (drop xs (%div (len xs) 2)) less) less))))
@@ -293,7 +284,7 @@
         (else (wrap-prim v))))
 (define (wrap-prim v)
   (let ((o (mkobj (proto-of-prim v) (cond ((num? v) (quote number)) ((str? v) (quote string)) ((jsym? v) (quote symbol)) (else (quote boolean))) v)))
-    (begin (if (str? v) (%store o 5 (slen v 0)) 0) o)))
+    (begin (if (str? v) (%store o 5 (%byte-len v)) 0) o)))
 (define (proto-of-prim v) (cond ((num? v) NUMP) ((str? v) STRP) ((jsym? v) SYMP) (else BOOLP)))
 (define (to-key v)
   (cond ((int? v) (if (%lt v 0) (to-string v) (if (%lt v 4294967295) v (to-string v))))
@@ -423,7 +414,7 @@
 ; [[Get]]
 (define (js-get v k)
   (cond ((obj? v) (obj-get v k v))
-        ((str? v) (cond ((%eq? k (quote length)) (slen v 0)) ((if (int? k) (%lt k (slen v 0)) #f) (char-at v k)) (else (obj-get STRP k v))))
+        ((str? v) (cond ((%eq? k (quote length)) (%byte-len v)) ((if (int? k) (%lt k (%byte-len v)) #f) (char-at v k)) (else (obj-get STRP k v))))
         ((nullish? v) (throw-type (%symcat (quote cannot-read-property-) (key-text-safe k))))
         (else (obj-get (proto-of-prim v) k v))))
 (define (key-text-safe k) (if (jsym? k) (quote symbol) (key-text k)))
@@ -1535,7 +1526,7 @@
 (define (thrown-text v)
   (let ((r (reset (%cons OK (if (obj? v) (%symcat (%symcat (to-string (js-get v (quote name))) (%symbytes (quote (58 32)))) (to-string (js-get v (quote message)))) (to-string v))))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
-; eval and Function parse with the JS front end the run was given (PARSE): (PARSE BYTES NAME GOAL) is a tree
+; eval and Function parse with the JS front end the run was given (PARSE): (PARSE TEXT NAME GOAL) is a tree
 (define PARSE ())
 (define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
 (define (js-run tree)

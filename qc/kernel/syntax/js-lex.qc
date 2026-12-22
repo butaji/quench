@@ -16,6 +16,7 @@
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44)) (define BQ (tk1 96))
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
+(define PRIV-SEEN 0)   ; a private name (#x) was lexed: only then can a class's private names need checking
 (define LAST-NAME (quote ()))   ; the symbol of the name token scanned last (a keyword's TV is ())
 (define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
@@ -94,7 +95,7 @@
         ((if (%eq c 46) (digit? (next)) 0) (number!))
         ((if (%eq c 34) 1 (%eq c 39)) (string! c))
         ((%eq c 96) (adv! 1) (template-scan!))
-        ((%eq c 35) (adv! 1) (if (if (id-start? (cp-at POS)) 1 (%eq (cur) 92))
+        ((%eq c 35) (adv! 1) (set! PRIV-SEEN 1) (if (if (id-start? (cp-at POS)) 1 (%eq (cur) 92))
                                  (begin (name-token!) (set-token! (quote <private>) (%symcat (tk1 35) LAST-NAME))) (lex-error)))
         ((%le 128 c) (if (id-start? (cp-at POS)) (name-token!) (lex-error)))
         (else (let ((k (punct! PUNCT)))
@@ -104,8 +105,19 @@
                       (else (set-token! k (quote ()))))))))
 (define (scan-js!) (set! NL-BEFORE 0) (scan!))
 
-; a name: its code points, \uXXXX and \u{X} escapes decoded
+; a name: an ASCII run that ends before a backslash or a non-ASCII byte is its text as it stands in the source
+; (no byte list built); any other name goes through name-token-slow!
+(define (ascii-part? c) (if (alpha? c) 1 (if (digit? c) 1 (%eq c 36))))
 (define (name-token!)
+  (let* ((a POS) (p (span a ascii-part?)) (c (at p)))
+    (if (if (%eq c 92) 0 (%lt c 128))
+        (begin (set! POS p) (set! NAME-ESC 0) (name-done! (text a p)))
+        (name-token-slow!))))
+(define (name-done! s)
+  (set! LAST-NAME s)
+  (if (js-keyword? s) (set-token! s (quote ())) (set-token! (quote <name>) s)))
+; a name: its code points, \uXXXX and \u{X} escapes decoded
+(define (name-token-slow!)
   (buf-reset!) (set! NAME-ESC 0)
   (let ((go 1) (first 1))
     (while go
@@ -156,6 +168,9 @@
         (radix-number! (cond ((if (%eq x 120) 1 (%eq x 88)) 16) ((if (%eq x 111) 1 (%eq x 79)) 8) (else 2)))
         (if (if (%eq c 48) (digit? x) 0) (legacy-number!) (decimal-number!))))
   (if (if (id-start? (cp-at POS)) 1 (if (digit? (cur)) 1 (%eq (cur) 92))) (lex-error) 0))
+; the digits a..b-1 as text: the source itself when no separator is in it
+(define (digits-text a b) (if (has-sep? a b) (%symbytes (no-sep a b)) (text a b)))
+(define (has-sep? a b) (if (%lt a b) (if (%eq (at a) 95) 1 (has-sep? (%add a 1) b)) 0))
 (define (decimal-number!)
   (let ((a POS) (int 1))
     (digits-sep! digit?)
@@ -166,7 +181,7 @@
               (begin (set! int 0) (adv! 1) (if (if (%eq (cur) 43) 1 (%eq (cur) 45)) (adv! 1) 0)
                      (if (digit? (cur)) (digits-sep! digit?) (lex-error)))
               0)
-          (set-token! (quote <num>) (num-of (%sym2f (%symbytes (no-sep a POS)))))))))
+          (set-token! (quote <num>) (num-of (%sym2f (digits-text a POS))))))))
 (define (strip-zeros ds) (if (if (%null? (%cdr ds)) 0 (%eq (%car ds) 48)) (strip-zeros (%cdr ds)) ds))
 ; 0NNN: octal when all digits are 0-7, else decimal (NonOctalDecimalIntegerLiteral); both are strict errors
 (define (legacy-number!)
@@ -209,7 +224,16 @@
 (define (map-plus48 xs) (if (%null? xs) xs (%cons (%add 48 (%car xs)) (map-plus48 (%cdr xs)))))
 
 ; ---- strings ----
+; a string of plain ASCII (no escape, no line break, no non-ASCII byte) is its source bytes; any other one is string-slow!
+(define (plain-run p q)
+  (let ((c (at p)))
+    (if (if (%eq c q) 0 (if (%lt c 128) (if (%eq c 92) 0 (if (newline? c) 0 (%lt -1 c))) 0)) (plain-run (%add p 1) q) p)))
 (define (string! q)
+  (let ((p (plain-run (%add POS 1) q)))
+    (if (%eq (at p) q)
+        (begin (set! LEGACY 0) (set! LAST-HIGH 0) (set-token! (quote <string>) (bytes (%add POS 1) p)) (set! POS (%add p 1)))
+        (string-slow! q))))
+(define (string-slow! q)
   (buf-reset!) (set! LEGACY 0) (set! LAST-HIGH 0) (adv! 1)
   (while (not (%eq (cur) q))
     (let ((c (cur)))
