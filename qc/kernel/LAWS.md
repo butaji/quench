@@ -7,7 +7,7 @@
    no warnings, no exemption list, no override flag. When the analysis grows (types, binding times,
    escape, costs), the rules grow with it.
 
-qx's own QC (the expansion, the grammars, infer, mix, check) is the first program that must pass.
+qx's own QC (the expansion, the grammars, mix, check) is the first program that must pass.
 
 ## How a refusal looks
 
@@ -46,7 +46,7 @@ then the collector.
 | repeated pure expression | The same pure expression twice with nothing it reads changed in between, or recomputed from loop-invariant parameters in every pass (`probe`: `(key-at b i)` twice, `(cap b)` each pass). | Bind it once with `let`; pass the invariant value on. | qx error |
 | one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | `qc/kernel/unfold.qc` (landed, shared with mix): queens 11.0M to 10.1M instructions. One pass costs ~20M, so it runs at build time only. | by design |
 | list walk by static index | Reaching a value by walking a list to a position known at compile time (`nth`, `kid`, `env-box`). | Blocks with fixed slots. | by design, then qx error |
-| non-escaping allocation | Argument and result lists that never escape. | Lifetime in the type (infer.qc escape levels). | by design |
+| non-escaping allocation | Argument and result lists that never escape. | Site escape levels in the bta solver (LOCAL, RETURNED, CAPTURED, STORED); LOCAL sites become scalars. | by design |
 | static-key hash lookup | Fields and globals with a key known at compile time. | Shapes as a layout fact. | by design |
 
 ## Landed fixes in qx's own QC (exact instructions)
