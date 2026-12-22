@@ -114,4 +114,4 @@
           (if (if (< 23 (inst-nth hms 0)) #t (if (< 59 (inst-nth hms 1)) #t (< 59 (inst-nth hms 2))))
               (throw-range (quote invalid-instant-string))
               (let ((tod (- (+ (* (inst-nth hms 0) HOUR-NS) (+ (* (inst-nth hms 1) MINUTE-NS) (+ (* (inst-nth hms 2) SECOND-NS) (inst-nth hms 3)))) off)))
-                (inst-check (sb-add (sb-mul (sb-of (cal-days-from-civil y m d)) (sb-of DAY-NS)) (sb-of tod))))))))
+                (sb-add (sb-mul (sb-of (cal-days-from-civil y m d)) (sb-of DAY-NS)) (sb-of tod)))))))
