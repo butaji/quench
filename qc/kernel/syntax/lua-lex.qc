@@ -13,8 +13,7 @@
 (define (src-chunk s) (src-more s 0))
 (define (tline t) (%car (tmore t)))
 (define (tline-before t) (%cdr (tmore t)))
-(data Token (Token (kind sym) (value (or nil int float list)) (start int) (end int) (before int) (lines list) (source block)))
-(define (made k v a z line e el s) (Token k v a z e (%cons line el) s))
+(define (made k v a z line e el s) (tok k v a z e (%cons line el) s))
 (define (first-tok s) (blank s 0 1 0 1))
 (define (nx t) (blank (tsrc t) (tend t) (tline t) (tend t) (tline t)))
 

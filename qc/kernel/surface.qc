@@ -392,7 +392,7 @@
              (let ((d (tl en)))
                (if (%eq? (hd d) (quote bare)) (kinds-in t (map (fn (c) (field-type (nth c 1))) (nth d 2)) acc)
                    (with (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) acc)))
-             (if (%eq? x (quote any)) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
+             (if (if (%eq? x (quote any)) 1 (%eq? x (quote _))) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
       (join-kinds (fn (rows acc) (if (%null? rows) acc (join-kinds (tl rows) (with (nth (hd rows) 1) acc)))))
       (kinds-in (fn (t xs acc) (if (pair? xs) (kinds-in t (tl xs) (kinds-of t (hd xs) acc)) (end xs acc))))
       (with (fn (k acc) (if (mem? k acc) acc (%cons k acc))))

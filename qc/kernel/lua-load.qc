@@ -102,5 +102,5 @@
         (list1 (first (call (compile-dumped t strip name envarg) (quote ()) (quote ())))))))
 (define (compile-dumped t strip name envarg)
   (if strip
-      (chunk-fn-strip t STRIP-SOURCE envarg #t)
+      (main-chunk t STRIP-SOURCE envarg (%load (prog) S-FACTS) #t)
       (chunk-fn t name envarg)))

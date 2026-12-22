@@ -323,8 +323,6 @@
 (define (masks-facts b ms) (if (%null? ms) ms (%cons (bit-on? b (%car ms)) (masks-facts b (%cdr ms)))))
 (define (or2 a b) (if a #t b))
 (define (facts-join a b) (if (%null? a) a (%cons (or2 (%car a) (%car b)) (facts-join (%cdr a) (%cdr b)))))
-(define (note-facts! fx)
-  (begin (%store (prog) S-FACTS fx) fx))
 (define (hooked? sc) (%car (%car (%cdr (scope-root sc)))))
 (define (stripped? sc) (nth (%car (%cdr (scope-root sc))) 5))
 (define (temps-on? sc) (nth (%car (%cdr (scope-root sc))) 4))
