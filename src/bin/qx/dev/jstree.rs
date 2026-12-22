@@ -4,7 +4,7 @@
 use ql::block::read::Atom;
 use ql::block::{Blocks, Ref};
 
-use super::lua_kernel::{expand, spec};
+use super::lua_kernel::{compiled, expand, spec};
 
 /// Appends the KQ text of `r` to `out`.
 fn put(b: &Blocks, r: Ref, out: &mut String) {
@@ -38,9 +38,10 @@ pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc` and the run, expanded by `surface.qc`.
+/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, the builtins `js-lib.qc` and the run,
+/// expanded by `surface.qc`.
 pub fn kq_term(tree: &str) -> Result<String, String> {
-    expand(&format!("{}\n(js-run (quote {tree}))", spec("qc/kernel/js.qc")))
+    expand(&format!("{}\n{}\n(js-run (quote {tree}))", spec("qc/kernel/js.qc"), compiled("qc/kernel/js-lib.qc")))
 }
 
 /// `qx jstree FILE.js`: prints the script's tree as KQ data.
