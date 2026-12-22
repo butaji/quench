@@ -111,9 +111,11 @@
   (set! TEND POS))
 (define (mark) (list POS LINE TK TV TLINE TSTART TEND PREV-END PREV-LINE))
 (define (nth xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
+; one walk down the mark's nine cells (nth would walk each prefix again)
 (define (reset! m)
-  (set! POS (nth m 0)) (set! LINE (nth m 1)) (set! TK (nth m 2)) (set! TV (nth m 3)) (set! TLINE (nth m 4))
-  (set! TSTART (nth m 5)) (set! TEND (nth m 6)) (set! PREV-END (nth m 7)) (set! PREV-LINE (nth m 8)))
+  (let* ((a (%cdr m)) (b (%cdr a)) (c (%cdr b)) (d (%cdr c)) (e (%cdr d)) (f (%cdr e)) (g (%cdr f)) (h (%cdr g)))
+    (set! POS (%car m)) (set! LINE (%car a)) (set! TK (%car b)) (set! TV (%car c)) (set! TLINE (%car d))
+    (set! TSTART (%car e)) (set! TEND (%car f)) (set! PREV-END (%car g)) (set! PREV-LINE (%car h))))
 (define (is? t) (%eq? TK t))
 ; whether the token after the current one is t
 (define (peek? t) (let ((m (mark))) (scan!) (let ((r (is? t))) (reset! m) r)))
