@@ -61,7 +61,7 @@
   (let ((t (PARSE (file-chunk text) file (quote script))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (raise (%cdr t))
-        (chunk-fn t (%symcat "@" file)))))
+        (chunk-fn t (%symcat "@" file) (quote ())))))
 
 (define (preload-searcher xs)
   (let* ((name (want-str xs 0 "require")) (f (index (pkg-table (quote preload)) name)))
