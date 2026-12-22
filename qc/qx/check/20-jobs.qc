@@ -42,5 +42,5 @@
     (if in-dir? (%cons (nth row 1) j) j)))
 (define (CELLS) (concat-map cells-of (CORPORA)))
 (define (spawn js ms) (%sys-run (map inner-job js) ms))
-(define (inner-job j) (if (lead? (%car j)) (%cons (%car j) (inner-job (%cdr j))) (append (quote (prlimit --rss=268435456 env QX_INNER=1)) j)))
+(define (inner-job j) (if (lead? (%car j)) (%cons (%car j) (inner-job (%cdr j))) (app (quote (prlimit --rss=268435456 env QX_INNER=1)) j)))
 (define (lead? x) (if (%eq? (%kind x) (quote int)) #t (if (< 0 (%byte-len x)) (= (%symbyte x (- (%byte-len x) 1)) 47) #f)))
