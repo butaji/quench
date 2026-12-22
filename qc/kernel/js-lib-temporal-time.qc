@@ -72,7 +72,7 @@
   (if (if (<= U-HOUR i) (<= i U-NS) #f) i (throw-range (quote invalid-unit))))
 (define (tt-check-inc su inc)
   (let ((mx (max-increment su)))
-    (if (if (<= inc mx) (= 0 (%rem mx inc)) #f) inc (throw-range (quote invalid-increment)))))
+    (if (if (= inc 1) #t (if (< inc mx) (= 0 (%rem mx inc)) #f)) inc (throw-range (quote invalid-increment)))))
 (define (tt-diff-settings o)
   (let* ((lu0 (read-option o (quote largestUnit) U-AUTO unit-of-or-auto))
          (inc (read-int-option o (quote roundingIncrement) 1 1 1000000000))

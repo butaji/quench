@@ -34,7 +34,7 @@
         (list (quote month) F-M FG-MONTH field-pos)
         (list (quote monthCode) F-MC FG-MONTH field-code)
         (list (quote nanosecond) F-NS FG-TIME int-trunc)
-        (list (quote offset) F-OFF FG-OFFSET field-text)
+        (list (quote offset) F-OFF FG-OFFSET zdt-offset-value)
         (list (quote second) F-S FG-TIME int-trunc)
         (list (quote timeZone) F-TZ FG-ZONE zdt-tz-id)
         (list (quote year) F-Y FG-YEAR int-trunc)))
