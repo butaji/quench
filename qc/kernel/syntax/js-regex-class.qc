@@ -323,7 +323,7 @@
               (%cons (%cons (%symbytes (emo-bytes s ta tb (quote ()))) (emo-rec toks)) acc))))))
 (define (emo-scan s n i acc)
   (if (%lt i n) (let ((e (emo-find s i n 10))) (emo-scan s n (%add e 1) (emo-line s i e acc))) acc))
-(define (emo-file name) (%sys-read (%symcat (EMO-ROOT) name)))
+(define (emo-file name) (data-read (%symcat (EMO-ROOT) name)))
 (define (emo-all)
   (let ((a (emo-file "emoji-sequences.txt")) (b (emo-file "emoji-zwj-sequences.txt")))
     (emo-scan b (%byte-len b) 0 (emo-scan a (%byte-len a) 0 (quote ())))))
