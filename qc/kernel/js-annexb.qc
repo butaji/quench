@@ -26,12 +26,11 @@
 (define (annexb-branch b outer)
   (cond ((%null? b) (quote ())) ((is-fn b) (annexb-block (list1 b) outer)) (else (annexb-stmt b outer))))
 (define (annexb-block ss outer)
-  (app (annexb-fns ss outer (map sc-name (lexical-decls ss))) (annexb-names ss (app (map sc-name (lexical-decls ss)) outer))))
-(define (annexb-fns ss outer group)
-  (keep (fn (n) (if (mem? n outer) #f (%eq? (count-eq n group) 1))) (plain-fn-names ss)))
-(define (plain-fn-names ss) (map (fn (s) (name-of (kid s 1))) (keep plain-fn? ss)))
-(define (plain-fn? s) (if (is-fn s) (if (flag? (kid s 4)) #f (not (flag? (kid s 5)))) #f))
-(define (count-eq x xs) (if (%null? xs) 0 (%add (if (%eq? x (%car xs)) 1 0) (count-eq x (%cdr xs)))))
+  (app (annexb-fns ss outer (pair-names (lexical-decls ss))) (annexb-names ss (app (map sc-name (lexical-decls ss)) outer))))
+(define (annexb-fns ss outer lexs)
+  (keep (fn (n) (if (mem? n outer) #f (not (mem? n lexs)))) (plain-fn-names ss)))
+(define (plain-fn-names ss) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep plain-fn? ss)))
+(define (plain-fn? s) (if (is-fn s) (if (flag? (kid (fn-node s) 4)) #f (not (flag? (kid (fn-node s) 5)))) #f))
 (define (pair-names ds) (map sc-name (keep pair? ds)))
 
 (define (var-mark) (%cons (quote %varscope) (quote meta)))
@@ -55,12 +54,12 @@
 (define (annex-ok? n group sc)
   (if (strict? sc) #f
       (if (before-conflict? n sc) #f
-          (if (%lt 1 (count-eq n (map sc-name (lexical-decls group)))) #f (var-first? n (var-tail sc) (eval-scope? sc))))))
+          (if (mem? n (pair-names (lexical-decls group))) #f (var-first? n (var-tail sc) (eval-scope? sc))))))
 
 (define (hoist-block ss group sc)
   (app (keep is-fn ss) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss)))
 (define (annex-copy-of s group sc)
-  (let ((n (name-of (kid s 1))))
+  (let ((n (name-of (kid (fn-node s) 1))))
     (%cons (quote AnnexCopy) (list1 (if (plain-fn? s) (if (annex-ok? n group sc) n (quote ())) (quote ()))))))
 (define (cx-annex-copy n sc)
   (if (%null? n) (fn (env) NORMAL)
