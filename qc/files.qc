@@ -1,2 +1,2 @@
 ((driver qc/kernel/lib/table.qc qc/qx/main.qc)
- (printer qc/kernel/clif.qc qc/kernel/clif-print.qc))
+ (printer qc/kernel/clif.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc))
