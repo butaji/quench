@@ -163,7 +163,7 @@
                          (cs-if (%cdr (%cdr ks)) sc)))))
 (define (cs-while s sc)
   (let ((c (point-at (pos-of s sc) sc (cx (kid s 1) sc))) (b (level-loop0 sc (kid s 2) (fn (lsc) (cblock (%cdr (kid s 2)) lsc)))))
-    (fn (env) (loop-while c (back-edge-thunk (b env) sc) env (quote ())))))
+    (let ((edge (back-edge sc))) (fn (env) (loop-while c (edge (b env)) env (quote ()))))))
 (define (cs-repeat s sc)
   (let* ((ss (%cdr (kid s 1)))
          (b (level-loop0 sc (list2 (kid s 1) (kid s 2)) (fn (lsc) (let ((scs (block-scopes ss lsc))) (cblock-end ss scs (until-end (last-of scs) (point-at (pos-at (kid s 3) (last-of scs)) (last-of scs) (cx (kid s 2) (last-of scs)))))))))) 
