@@ -29,7 +29,6 @@
           ("Rust op calls, printer thread: every QC op printed inline, no call into Rust" "ql::kernel::" "<ql::kernel::" "__mem")
           ("QC work, mix thread: P1 removes the interpreter's own steps" "qc "))))
 (define (kind-of nm ks) (if (%null? ks) "other" (if (has? (fn (p) (starts? p nm)) (%cdr (%car ks))) (%car (%car ks)) (kind-of nm (%cdr ks)))))
-(define (has? f xs) (if (%null? xs) #f (if (f (%car xs)) #t (has? f (%cdr xs)))))
 (define (say-kinds rows)
   (begin (err (list "by kind of cost (owner: what removes it)"))
          (say-rows (by-name (sort-by-name (map (fn (r) (list (kind-of (%sys-text (%car r)) (KINDS)) (%car (%cdr r)) 0)) rows)) (quote ())) 9)))
