@@ -218,7 +218,7 @@
 (define (tree! p src name slot)
   (let ((ok (%sys-eval (quote bc) (list (kept p) (list (quote %symbytes) (quoted (bytes src))) (list (quote %symbytes) (quoted (bytes name))) (quoted (if (module? src name) (quote module) (quote script)))) slot)))
     (if ok (let ((v (%sys-value slot))) (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (begin (%sys-eval (quote bc) (quoted (%sys-text (%cdr v))) slot) #f) #t)) #f)))
-(define (tree-or-fail p src name slot) (if (tree! p src name slot) (kept slot) (fail (%sys-value slot))))
+(define (tree-or-fail p src name slot) (if (tree! p src name slot) (kept slot) (fail (cat (list (if (%eq? (lang-of name) (quote js)) "SyntaxError: " "") (%sys-text (%sys-value slot)))))))
 (define (chunk-src src) (if (%eq? (%symbyte src 0) 35) (text (drop-line (bytes src))) src))
 (define (drop-line bs) (if (%null? bs) bs (if (%eq? (%car bs) 10) bs (drop-line (%cdr bs)))))
 (define (file-tree! lang file slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (chunk-src (read-text file)) file slot)))
