@@ -139,7 +139,7 @@
   (cond ((%null? sc) 0)
         ((mark-is? (%car sc) BOUNDARY) 0)
         ((if (pair? (%car sc)) (%eq? (%car (%car sc)) LABELS-TAG) #f)
-         (let ((hit (assoc-name n (%cdr (%car sc))))) (if (%eq? hit 0) (label-find n (%cdr sc)) hit)))
+         (let ((hit (assoc-name n (%cdr (%car sc))))) (if (pair? hit) hit (label-find n (%cdr sc)))))
         (else (label-find n (%cdr sc)))))
 (define (label-cells-at ss token i)
   (cond ((%null? ss) (quote ()))
@@ -156,7 +156,7 @@
 
 (define (cs-goto s sc)
   (let ((hit (label-find (kid s 1) sc)))
-    (if (%eq? hit 0) (lua-raise (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
+    (if (pair? hit) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)) (lua-raise (quote "no visible label for goto")))))
 (define (goto-sig? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) GOTO) #f))
 (define (goto-run token t env)
   (let ((r (t env)))
