@@ -103,7 +103,7 @@
 (define (sp-split-by s sep r lim)                  ; split(sep, lim); r is ToString(sep)
   (cond ((= lim 0) (mkarray (quote ())))
         ((%null? sep) (mkarray (list s)))
-        ((= (%byte-len r) 0) (mkarray (sp-take (trev (sp-unit-pieces s 0 (quote ())) (quote ())) lim)))
+        ((= (%byte-len r) 0) (mkarray (sp-take (rev-onto (sp-unit-pieces s 0 (quote ())) (quote ())) lim)))
         (else (mkarray (sp-take (tsplit s r) lim)))))
 
 ; ---- code points: UTF-8 of a code point (lone surrogates keep their 3-byte form), and the byte widths ----
@@ -184,7 +184,7 @@
            (if (if (= c 237) (sp-in? (%symbyte s (+ p 1)) 160 175) 0)
                (if (= (sp-pair-end s p (+ p 3)) (+ p 6)) (sp-wf-go s (+ p 6)) 0) 0))
           (else (sp-wf-go s (+ p (u16-bw c)))))))
-(define (sp-to-well-formed s) (tjoin (trev (sp-wf-pieces s 0 (quote ())) (quote ())) EMPTY))
+(define (sp-to-well-formed s) (tjoin (rev-onto (sp-wf-pieces s 0 (quote ())) (quote ())) EMPTY))
 (define (sp-wf-pieces s p acc)                     ; the pieces of s, each lone surrogate replaced by U+FFFD
   (let ((c (%symbyte s p)))
     (cond ((< c 0) acc)
