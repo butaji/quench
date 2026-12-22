@@ -62,8 +62,9 @@ const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
 /// The registers and frames a call may take: the reserves less the slack a refill call needs.
-pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - layout("STACK-SLACK") as usize;
-pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - layout("STACK-SLACK") as usize;
+pub const STACK_SLACK: usize = layout("STACK-SLACK") as usize;
+pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - STACK_SLACK;
+pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - STACK_SLACK;
 const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
@@ -83,6 +84,7 @@ const S_SCAN: usize = layout("S-SCAN") as usize;
 const S_BUDGET: usize = layout("S-BUDGET") as usize;
 const S_SPENT: usize = layout("S-SPENT") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
+pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
@@ -180,8 +182,17 @@ impl Mem {
             m.set_st(s, W::uint(v));
         }
         m.set_st(S_REFILL, W::NIL);
+        m.set_st(S_OVERFLOW, W::NIL);
         m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
         m
+    }
+
+    /// The offset of pointer payload `a` in its region (heap or static; else the address): the same in every
+    /// run of a program, so a hash of it, and the cost of a table keyed by it, is too.
+    pub fn region_offset(&self, a: u64) -> u64 {
+        let (lo, hi) = (self.st(S_HEAP_LO).payload(), self.st(S_HEAP_HI).payload());
+        let sl = self.statics as u64;
+        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
     }
 
     /// The literal string of `bytes`, one object per text in the static region.

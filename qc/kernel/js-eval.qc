@@ -10,7 +10,7 @@
 
 ; ---- parsing: the tree's statements, or a SyntaxError for the text
 (define (parse-script src)
-  (let ((t (PARSE (str-codes src 0) (str-codes "eval" 0) (quote script))))
+  (let ((t (PARSE src "eval" (quote script))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
         (kid t 1))))

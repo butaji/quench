@@ -100,5 +100,5 @@
 
 ; the concatenation of strings, built once: bytes are consed from the back, so no string is copied twice
 (define (lf-cat strs) (%symbytes (lf-cat-go (rev strs) (quote ()))))
-(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (lf-bytes-back (%car rs) (%sub (slen (%car rs) 0) 1) acc))))
+(define (lf-cat-go rs acc) (if (%null? rs) acc (lf-cat-go (%cdr rs) (lf-bytes-back (%car rs) (%sub (%byte-len (%car rs)) 1) acc))))
 (define (lf-bytes-back s i acc) (if (%lt i 0) acc (lf-bytes-back s (%sub i 1) (%cons (%symbyte s i) acc))))

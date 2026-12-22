@@ -17,7 +17,6 @@
   (cond ((%eq? (%car s) (quote local)) (if cell (bind-cells (%cdr (kid s 1)) sc) (bind-sc (%cdr (kid s 1)) sc)))
         ((%eq? (%car s) (quote localfunc)) (if cell (bind-cells (list1 (kid s 1)) sc) (bind1 (kid s 1) sc)))
         (else sc)))
-(define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
 ; the block's code on its scopes scs; end runs after its last statement. Its labels are made before its
 ; statements compile, so a goto names its label's block at compile time: LABEL is [owner, tail], owner the
 ; block's token, tail filled once the block's tails exist.
@@ -66,8 +65,10 @@
 ; ---- the statements
 ; a local's values are computed in the scope before it, into its slots of the current level (post's newest)
 (define (cs-local s sc post)
-  (let* ((names (%cdr (kid s 1))) (es (fresh (count names) post (quote ()))) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
-    (fn (env) (begin (fill env es (vs env)) NORMAL))))
+  (let* ((names (%cdr (kid s 1))) (es (fresh (count names) post (quote ()))) (xs (%cdr (kid s 2))))
+    (if (if (%null? (%cdr names)) (if (%null? xs) #f (if (%null? (%cdr xs)) (if (%eq? (%car (%car es)) VA) #f #t) #f)) #f)
+        (let ((i (%cdr (%car es))) (h (cx (%car xs) sc))) (fn (env) (begin (put env i (h env)) NORMAL)))
+        (let ((vs (cx-list xs sc cxm))) (fn (env) (begin (fill env es (vs env)) NORMAL))))))
 (define (cs-localfunc s post)
   (let ((i (%cdr (%car post))) (f (cx (kid s 2) post)))
     (if (%lt i 0)
@@ -95,8 +96,19 @@
   (if (%null? ws) 0 (begin (run-writers (%cdr ws) (rest-of vals)) ((%car ws) (first vals)))))
 (define (prepare ws env) (if (%null? ws) (quote ()) (%cons ((%car ws) env) (prepare (%cdr ws) env))))
 (define (cs-assign s sc)
-  (let ((ws (writers (%cdr (kid s 1)) sc)) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
-    (fn (env) (let* ((targets (prepare ws env)) (vals (vs env))) (run-writers targets vals) NORMAL))))
+  (let ((ts (%cdr (kid s 1))) (es (%cdr (kid s 2))))
+    (if (if (%null? (%cdr ts)) (if (%null? es) #f (%null? (%cdr es))) #f)
+        (cs-assign1 (%car ts) (%car es) sc)
+        (let ((ws (writers ts sc)) (vs (cx-list es sc cxm)))
+          (fn (env) (let* ((targets (prepare ws env)) (vals (vs env))) (run-writers targets vals) NORMAL))))))
+; one target and one value, decided when compiling: the target's object and key, then the value, then the
+; store, with no writer, target list or value list made
+(define (cs-assign1 t e sc)
+  (let ((h (cx e sc)))
+    (if (%eq? (%car t) (quote name))
+        (let ((set (cx-set (kid t 1) sc))) (fn (env) (begin (set env (h env)) NORMAL)))
+        (let ((o (cx (kid t 1) sc)) (k (cx (kid t 2) sc)) (d (site-of t (kid t 1) sc)))
+          (fn (env) (let* ((ov (o env)) (kv (k env))) (begin (set-index ov kv (h env) d) NORMAL)))))))
 (define (cs-function s sc)
   (let ((set (setter (kid s 1) sc)) (f (cx (kid s 2) sc)))
     (fn (env) (begin (set env (f env)) NORMAL))))

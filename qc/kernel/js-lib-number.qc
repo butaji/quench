@@ -12,35 +12,30 @@
 (define (install-number g)
   (let ((N (ctor g (quote Number) 1 NUMP (fn (this args nt) (number-ctor args nt)))))
     (begin
-      (def-rows NUMP (number-proto-rows))
-      (def-rows N (number-static-rows))
+      (def-builtins NUMP (number-proto-rows))
+      (def-builtins N (number-static-rows))
       (def-consts N (number-consts))
-      (def-data N (quote parseFloat) (native (quote parseFloat) 1 parse-float-fn) 5)
-      (def-data g (quote parseFloat) (js-get N (quote parseFloat)) 5)
-      (def-data g (quote parseInt) (js-get N (quote parseInt)) 5)
+      (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)
+      (def-data N (quote parseInt) (js-get g (quote parseInt)) 5)
       N)))
 
 (define (number-ctor args nt)
   (let ((n (if (%null? args) 0 (to-number (arg args 0)))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from nt NUMP)) o)))))
-(define (parse-float-fn this args nt) (parse-float-text (to-string (arg args 0))))
 
-; Number.prototype rows: (NAME LENGTH RUN)
+; Number.prototype and Number's own functions as builtin rows (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc)
 (define (number-proto-rows)
-  (list (list "toString" 1 (fn (this args nt) (num-radix-text (this-number this) (arg args 0))))
-        (list "toFixed" 1 (fn (this args nt) (to-fixed-text (this-number this) (arg args 0))))
-        (list "toExponential" 1 (fn (this args nt) (to-exp-text (this-number this) (arg args 0))))
-        (list "toPrecision" 1 (fn (this args nt) (to-prec-text (this-number this) (arg args 0))))
-        (list "valueOf" 0 (fn (this args nt) (this-number this)))
-        (list "toLocaleString" 0 (fn (this args nt) (value-text (this-number this))))))
-
-; Number static function rows: (NAME LENGTH RUN)
+  (list (bi "toString" 1 (quote number) (quote (opt-int)) num-radix-text)
+        (bi "toFixed" 1 (quote number) (quote (int)) to-fixed-text)
+        (bi "toExponential" 1 (quote number) (quote (opt-int)) to-exp-text)
+        (bi "toPrecision" 1 (quote number) (quote (opt-int)) to-prec-text)
+        (bi "valueOf" 0 (quote number) (quote ()) (fn (x) x))
+        (bi "toLocaleString" 0 (quote number) (quote ()) value-text)))
 (define (number-static-rows)
-  (list (list "isNaN" 1 (fn (this args nt) (bool (nan? (arg args 0)))))
-        (list "isFinite" 1 (fn (this args nt) (bool (num-finite? (arg args 0)))))
-        (list "isInteger" 1 (fn (this args nt) (bool (num-integer? (arg args 0)))))
-        (list "isSafeInteger" 1 (fn (this args nt) (bool (num-safe? (arg args 0)))))
-        (list "parseInt" 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))))
+  (list (bi "isNaN" 1 (quote any) (quote (any)) (fn (t v) (bool (nan? v))))
+        (bi "isFinite" 1 (quote any) (quote (any)) (fn (t v) (bool (num-finite? v))))
+        (bi "isInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-integer? v))))
+        (bi "isSafeInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-safe? v))))))
 
 ; Number constant rows: (NAME VALUE); the constants are neither writable, enumerable nor configurable
 (define (number-consts)
@@ -64,7 +59,7 @@
 ; ---- toString(radix): V8's DoubleToRadixCString, exact in every radix ----
 ; a radix outside 2..36 is a RangeError; radix 10, the specials and zero use the decimal text
 (define (num-radix-text v rv)
-  (let ((radix (if (%null? rv) 10 (to-integer rv))))
+  (let ((radix (if (%null? rv) 10 rv)))
     (cond ((not (if (int? radix) (if (%lt radix RADIX-MIN) #f (%le radix RADIX-MAX)) #f)) (throw-range (quote toString-radix)))
           ((if (%eq? radix 10) #t (not (fin-nonzero? (tofloat v)))) (value-text v))
           (else (radix-text (tofloat v) radix)))))
@@ -135,7 +130,7 @@
 
 ; Number.prototype.toFixed: plain notation with f fraction digits, below 1e21
 (define (to-fixed-text v fv)
-  (let* ((x (tofloat v)) (f (digit-count (to-integer fv) 0 DIGITS-MAX (quote toFixed-digits))))
+  (let* ((x (tofloat v)) (f (digit-count fv 0 DIGITS-MAX (quote toFixed-digits))))
     (if (if (fin? x) (%flt (fabs x) FIXED-TEXT-LIMIT) #f) (%symbytes (fixed-codes x f)) (value-text x))))
 (define (fixed-codes x f)
   (let* ((ax (fabs x)) (ds (if (%feq ax 0.0) () (fixed-round ax f)))
@@ -148,7 +143,7 @@
 
 ; Number.prototype.toExponential: f + 1 significant digits, or the shortest digits when fv is undefined
 (define (to-exp-text v fv)
-  (let* ((x (tofloat v)) (f (to-integer fv)))
+  (let ((x (tofloat v)) (f fv))
     (cond ((not (fin? x)) (value-text x))
           ((%null? fv) (%symbytes (exp-codes x ())))
           (else (%symbytes (exp-codes x (digit-count f 0 DIGITS-MAX (quote toExponential-digits))))))))
@@ -157,7 +152,7 @@
 
 ; Number.prototype.toPrecision: p significant digits, exponential when e < -6 or e >= p
 (define (to-prec-text v pv)
-  (let* ((x (tofloat v)) (p (if (%null? pv) 0 (to-integer pv))))
+  (let ((x (tofloat v)) (p (if (%null? pv) 0 pv)))
     (if (if (%null? pv) #f (fin? x))
         (%symbytes (prec-codes x (digit-count p 1 DIGITS-MAX (quote toPrecision-digits))))
         (value-text x))))
@@ -166,23 +161,3 @@
     (cond ((if (%lt e EXP-NOTATION-MIN) #t (%le p e)) (exp-text-codes neg ds e))
           ((%le 0 e) (plain-codes neg (take ds (+ e 1)) (drop ds (+ e 1))))
           (else (num-app (num-sign neg) (num-app (quote (48 46)) (num-app (num-codes (num-zeros (- (- 0 e) 1))) (num-codes ds))))))))
-
-; ---- parseFloat: the longest StrDecimalLiteral prefix, after leading white space ----
-; the first index from p whose byte is not an ASCII digit (-1 past the end is not one)
-(define (digits-end s p) (if (num-digit? (%symbyte s p)) (digits-end s (+ p 1)) p))
-; the end of an exponent at p: p itself when absent or without digits
-(define (exp-tail s p)
-  (if (if (%eq? (%symbyte s p) 101) #t (%eq? (%symbyte s p) 69))
-      (let* ((q (if (num-sign? (%symbyte s (+ p 1))) (+ p 2) (+ p 1))) (r (digits-end s q)))
-        (if (= r q) p r))
-      p))
-; the end of the unsigned decimal numeral at p, or -1 when it has no digits
-(define (decimal-end s p)
-  (let* ((p1 (digits-end s p)) (dot (%eq? (%symbyte s p1) 46)) (p2 (if dot (digits-end s (+ p1 1)) p1)))
-    (if (if (< p p1) #t (< (+ p1 1) p2)) (exp-tail s p2) -1)))
-(define (ws-skip s i) (if (ws? (%symbyte s i)) (ws-skip s (+ i 1)) i))
-(define (parse-float-text s)
-  (let* ((p0 (ws-skip s 0)) (sg (%symbyte s p0)) (p1 (if (num-sign? sg) (+ p0 1) p0)))
-    (cond ((str-at? s "Infinity" p1 0) (if (%eq? sg 45) NINF POSINF))
-          ((%lt (decimal-end s p1) 0) NOTNUM)
-          (else (num-norm-mul (text->float s p0 (decimal-end s p1)))))))

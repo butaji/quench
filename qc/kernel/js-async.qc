@@ -1,6 +1,6 @@
 ; js-async.qc: promises, the job queue, async functions, async generators and for-await, on js.qc's core
 ; (loaded after it, like every qc/kernel/js-*.qc). (install-promise g) fills the global Promise, the
-; %Promise.prototype% (PROMP), AggregateError and the async generator and async-from-sync prototypes.
+; %Promise.prototype% (PROMP), and the async generator and async-from-sync prototypes.
 ;
 ; A promise is an object of class promise whose data block is [state result reactions]; reactions is a
 ; list of (fulfil-reaction . reject-reaction), newest first. A reaction is [capability handler internal?]:
@@ -14,7 +14,6 @@
 (define AWAITM (%alloc 1)) (define YSTARM (%alloc 1)) (define PSTOP (%alloc 1))
 (define ASYNCITERP (mkobj OBJP (quote object) (quote ())))
 (define ASYNCFROMSYNCP (mkobj ASYNCITERP (quote object) (quote ())))
-(define AGGERRP (mkobj ERRP (quote object) (quote ())))
 (define JOB-IN (box (quote ()))) (define JOB-OUT (box (quote ())))
 
 ; ---- the job queue (FIFO): JOB-IN holds the newest jobs first, JOB-OUT the next ones in order
@@ -205,12 +204,6 @@
         (else v)))
 (define (pm-status-obj st key v)
   (let ((o (plain-object))) (begin (def-data o (quote status) st 7) (def-data o key v 7) o)))
-(define (pm-aggregate-ctor args nt)
-  (let ((o (mkobj (if (%null? nt) AGGERRP (proto-from nt AGGERRP)) (quote error) (quote ()))))
-    (begin (if (%null? (nth args 1)) 0 (def-data o (quote message) (to-string (nth args 1)) 5))
-           (def-data o (quote errors) (mkarray (iterate-list (first args))) 5)
-           o)))
-
 ; ---- await and async functions
 ; a promise for v (PromiseResolve(%Promise%, v)), then cont with (NEXT . x) or (THROW . x) as a job
 (define (pm-await v cont)
@@ -379,10 +372,9 @@
           (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM (js-get r (quote value))) k)))))
       (throw-type (quote iterator-result-not-object))))
 
-; ---- the globals: Promise, AggregateError, and the async prototypes
+; ---- the globals: Promise, and the async prototypes
 (define (install-promise g)
-  (let ((P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt))))
-        (AG (native-ctor (quote AggregateError) 2 (fn (this args nt) (pm-aggregate-ctor args nt)))))
+  (let ((P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt)))))
     (begin
       (%store PROMCTOR 0 P)
       (def-data P (quote prototype) PROMP 0) (def-data PROMP (quote constructor) P 5)
@@ -400,8 +392,6 @@
       (def-method P (quote race) (native (quote race) 1 (fn (this args nt) (pm-combine this (first args) (quote race)))))
       (def-method P (quote allKeyed) (native (quote allKeyed) 1 (fn (this args nt) (pm-keyed this (first args) (quote all)))))
       (def-method P (quote allSettledKeyed) (native (quote allSettledKeyed) 1 (fn (this args nt) (pm-keyed this (first args) (quote settled)))))
-      (def-data AG (quote prototype) AGGERRP 0) (def-data AGGERRP (quote constructor) AG 5)
-      (def-data AGGERRP (quote name) (quote AggregateError) 5) (def-data g (quote AggregateError) AG 5)
       (def-method ASYNCITERP SYM-ASYNCITER (native EMPTY 0 (fn (this args nt) this)))
       (%store AGENP 1 ASYNCITERP)
       (def-method AGENP (quote next) (native (quote next) 1 (ag-method NEXT)))
