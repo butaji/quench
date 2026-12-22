@@ -40,7 +40,7 @@
 (define (var-tail sc) (if (%null? sc) (quote ()) (if (var-mark? (%car sc)) sc (var-tail (%cdr sc)))))
 (define (var-depth sc i)
   (cond ((%null? sc) i) ((var-mark? (%car sc)) i) ((meta? (%car sc)) (var-depth (%cdr sc) i)) (else (var-depth (%cdr sc) (%add i 1)))))
-(define (block-binding? k) (if (%eq? k (quote catch)) #f (if (%eq? k (quote blockfn)) #t (tdz-kind? k))))
+(define (block-binding? k) (if (%eq? k (quote catch)) #f (case k ((blockfn let-live const-live class-live) #t) (else (tdz-kind? k)))))
 (define (block-binds ns) (map (fn (d) (if (pair? d) d (%cons d (quote blockfn)))) ns))
 (define (before-conflict? n sc)
   (cond ((%null? sc) #f) ((var-mark? (%car sc)) #f)

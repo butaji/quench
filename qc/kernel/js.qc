@@ -105,7 +105,7 @@
 (define (to-numeric v)
   (if (num? v) v (let ((p (to-primitive v (quote number)))) (if (big? p) p (to-number p)))))
 (define (to-string v)
-  (cond ((str? v) v) ((int? v) (%symbytes (int-codes v))) ((flt? v) (num-str v))
+  (cond ((str? v) v) ((int? v) (dec-text v)) ((flt? v) (num-str v))
         ((%null? v) (quote undefined)) ((%eq? v NULL) (quote null)) ((%eq? v #t) (quote true)) ((%eq? v #f) (quote false))
         ((jsym? v) (throw-type (quote symbol-convert))) ((big? v) (big-to-radix v 10))
         (else (to-string (to-primitive v (quote string))))))
