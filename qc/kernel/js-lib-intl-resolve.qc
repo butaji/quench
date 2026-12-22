@@ -47,7 +47,10 @@
 (define (intl-ns-names) (sort (tbl-keys (intl-ns-table)) (fn (a b) (str-lt a b 0))))
 (define (intl-ns-text ns s)
   (if (%eq? ns "latn") s (intl-ns-map (tbl-get (intl-ns-table) ns (quote ())) s)))
-(define (intl-ns-map ds s) (tjoin (map (fn (c) (if (intl-digit? c) (nth ds (%sub c 48)) (%symbytes (list1 c)))) (str-codes s 0)) ""))
+(define (intl-ns-map ds s)
+  (let ((dt (tbl-new 0)))
+    (begin (each (fn (p) (tbl-put! dt (%car p) (%cdr p))) (zip (range 0 (len ds)) ds))
+           (tjoin (map (fn (c) (if (intl-digit? c) (tbl-get dt (%sub c 48) (quote ())) (%symbytes (list1 c)))) (str-codes s 0)) ""))))
 
 (define (intl-legacy fallback this nt P made)
   (if (if (%null? nt) (proto-chain-has? (if (obj? this) (get-proto this) this) P) #f)

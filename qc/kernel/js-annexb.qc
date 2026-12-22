@@ -30,7 +30,7 @@
       (let ((ds (lexical-decls ss)))
         (app (annexb-fns ss outer (pair-names ds)) (annexb-names ss (app (map sc-name ds) outer))))))
 (define (annexb-fns ss outer lexs)
-  (keep (fn (n) (if (mem? n outer) #f (not (mem? n lexs)))) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep plain-fn? ss))))
+  (let ((os (nm-fill (nm-set-of outer) lexs))) (keep (fn (n) (not (nm-has? os n))) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep plain-fn? ss)))))
 (define (plain-fn? s) (if (is-fn s) (if (flag? (kid (fn-node s) 4)) #f (not (flag? (kid (fn-node s) 5)))) #f))
 (define (pair-names ds) (map sc-name (keep pair? ds)))
 
@@ -66,7 +66,7 @@
 (define (cx-annex-copy n sc)
   (if (%null? n) END
       (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set-var n (var-tail sc)) (var-depth sc 0))) (g (global-var-scope? sc)))
-        (let ((rm (sc-realm sc))) (fn (env) (begin (if (if g (tbl-has? (realm-lex rm) n) #f) 0 (wr env (rd env))) NORMAL))))))
+        (let ((rm (sc-realm sc))) (fn (env) (begin (if (if g (tbl-has? (realm-lex (realm-here rm)) n) #f) 0 (wr env (rd env))) NORMAL))))))
 (define (cx-set-var n sc)
   (let ((r (resolve n sc 0)))
     (if (if (pair? r) (if (%eq? (%cdr r) (quote with)) (not (%eq? (sc-name (frame-at sc (%car r))) (quote %evalvars))) #f) #f)
@@ -76,9 +76,9 @@
 (define (global-var-scope? sc) (let ((t (var-tail sc))) (if (%null? t) #f (%null? (var-tail (%cdr t))))))
 
 (define (eval-annex ss sc lex vars)
-  (keep (fn (n) (if (mem? n vars) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex))))
+  (let ((vs (nm-set-of vars))) (keep (fn (n) (if (nm-has? vs n) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex)))))
 (define (annex-declarable? n sc)
   (let ((h (var-home n sc 0)))
     (cond ((%eq? h (quote lex)) #f)
-          ((%eq? h (quote global)) (let ((rm (sc-realm sc))) (if (tbl-has? (realm-lex rm) n) #f (if (js-has (realm-g rm) n) #t (is-extensible (realm-g rm))))))
+          ((%eq? h (quote global)) (let ((rm (realm-here (sc-realm sc)))) (if (tbl-has? (realm-lex rm) n) #f (if (js-has (realm-g rm) n) #t (is-extensible (realm-g rm))))))
           (else #t))))

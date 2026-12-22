@@ -30,7 +30,7 @@
            (%cons st (quote ())))))
 (define MAIN-CO (let ((st (%alloc CO-WORDS))) (begin (%store st CO-STATUS (quote running)) (%store st CO-BODY (quote ())) (%store st CO-FRESH #f) (%store st CO-ERR (quote ())) (%store st CO-HOOK (quote ())) (%store st CO-HOOK-MASK 0) (%store st CO-HOOK-COUNT 0) (%store st CO-LAST (quote ())) (%store st CO-BUSY #f) (%store st CO-LEFT 0) (%store st CO-XP (quote ())) (%store st CO-FRAMES (quote ())) (%store st CO-THIS (quote ())) (%cons st (quote ())))))
 (define CUR-CO (box MAIN-CO))
-(define (co? v) (if (%null? v) #f (%eq? (%kind v) (quote list))))
+(define (co? v) (%eq? (%kind v) (quote list)))
 (define (want-co xs n fname) (let ((v (nth xs n))) (if (co? v) v (want-error xs n fname "coroutine"))))
 (define (co-status c) (%load (%car c) CO-STATUS))
 (define (co-set! c s) (%store (%car c) CO-STATUS s))

@@ -1,0 +1,8 @@
+(define (tally heads n)
+  (fn (v) (let count ((v v) (n n))
+    (cond ((not (pair? v)) n) ((%eq? (%car v) (quote quote)) n)
+          ((%eq? (%car v) (quote let)) (count (nth v 2) (fold (fn (b n) (count (nth b 1) n)) n (nth v 1))))
+          ((%eq? (%car v) (quote fn)) (count (nth v 2) (+ n (heads (quote fn)))))
+          (else (fold count (+ n (heads (%car v))) v))))))
+(define (work v) ((tally (fn (h) 1) 0) v))
+(define (tests v) ((tally (fn (h) (if (%eq? h (quote if)) 1 0)) 0) v))

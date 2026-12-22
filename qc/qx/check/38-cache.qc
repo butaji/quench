@@ -20,8 +20,8 @@
   (%cons (p1-distinct) (cache-laws-edits)))
 (define (cache-laws-edits)
   (let ((rs (run-all (map cache-job (CACHE-EDITS)))))
-    (map (fn (i) (let ((r (nth rs i)))
-                   (list (%symcat (quote cache-warm-after-) (nth (nth (CACHE-EDITS) i) 0))
+    (map (fn (p) (let ((r (%cdr p)))
+                   (list (%symcat (quote cache-warm-after-) (nth (%car p) 0))
                          (if (if (= (nth r 0) 0) (%eq? (nth r 2) (quote "hi	3
 ")) #f) #t (cat (list (quote "got ") (shorten (%sys-show (nth r 2))) (quote " ") (shorten (%sys-show (nth r 3)))))))))
-         (range 0 (len rs)))))
+         (zip (CACHE-EDITS) rs))))
