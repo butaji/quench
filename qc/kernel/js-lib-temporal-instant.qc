@@ -57,6 +57,7 @@
   (list (bi "equals" 1 (quote any) (quote (any)) (fn (t v) (bool (= 0 (inst-cmp (tm-check-inst t) (inst-arg v))))))
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote Instant-not-primitive))))
         (bi "toJSON" 0 (quote any) (quote ()) (fn (t) (inst-text (tm-check-inst t))))
+        (bi "toZonedDateTimeISO" 1 (quote any) (quote (any)) (fn (t tz) (zdt-make (inst-ns (tm-check-inst t)) (tz-canon (to-string tz)))))
         (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (inst-text (tm-check-inst t))))
         (bi "toString" 0 (quote any) (quote (any)) (fn (t o) (inst-text (tm-check-inst t))))))
 (define (inst-split ns)
