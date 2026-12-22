@@ -230,4 +230,8 @@
       (def-data I SYM-TOSTRINGTAG "Intl" 4)
       (def-rows I (list (list (quote getCanonicalLocales) 1 (fn (this args nt) (mkarray (intl-canon-list (arg args 0)))))
                         (list (quote supportedValuesOf) 1 (fn (this args nt) (mkarray (intl-values-of (to-string (arg args 0))))))))
+      (install-intl-services I)
       I)))
+; each service file (js-lib-intl-SERVICE.qc) installs its constructor on Intl
+(define (install-intl-services I)
+  (begin (install-intl-locale I) (install-intl-collator I) (install-intl-plural I) (install-intl-list I) (install-intl-number I) (install-intl-datetime I) (install-intl-display I) (install-intl-relative I) (install-intl-segmenter I) (install-intl-duration I) I))
