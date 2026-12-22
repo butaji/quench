@@ -112,8 +112,8 @@
   (case lang
     ((qc) (quote (("qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
     ((lua) (quote (("qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
-    ((js) (quote (("qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc") js-parse)))
-    ((js-front) (quote (("qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc") (%cons js-parse js-regex-parse))))
+    ((js) (quote (("qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
+    ((js-front) (quote (("qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
 (define (parser! lang root slot)
   (let* ((row (lang-row lang)) (files (map (fn (f) (cat (list root "/" f))) (%car row))) (entry (list (%car (%cdr row)))))
