@@ -117,7 +117,7 @@
 
 (define (beta t)
   (cond ((head? t (quote quote)) t)
-        ((pair? t) (let ((u (map beta t))) (if (applied-fn? u) (list (quote let) (zip2 (cadr (%car u)) (%cdr u)) (caddr (%car u))) u)))
+        ((pair? t) (let ((u (map beta t))) (if (applied-fn? u) (if (%null? (%cdr u)) (caddr (%car u)) (list (quote let) (zip2 (cadr (%car u)) (%cdr u)) (caddr (%car u)))) u)))
         (else t)))
 (define (applied-fn? u) (if (head? (%car u) (quote fn)) (%eq (len (cadr (%car u))) (len (%cdr u))) 0))
 
