@@ -21,8 +21,6 @@
 
 (define (dbg-option? c)
   (case c ((83 108 110 114 117 116 102 76) #t) (else #f)))
-(define (dbg-options-ok? cs)
-  (cond ((%null? cs) #t) ((dbg-option? (%car cs)) (dbg-options-ok? (%cdr cs))) (else #f)))
 (define (dbg-option-codes xs a)
   (let ((o (nth-or xs a DBG-DEFAULT-OPTS)))
     (if (str? o) (sym-codes o) (want-error xs a "getinfo" "string"))))
@@ -93,7 +91,7 @@
                         (if (mem? DBG-U opts) (dbg-fn-u i f) (quote ()))))))))
 (define (dbg-getinfo xs this)
   (let* ((a (hook-arg0 xs)) (f (nth xs a)) (opts (dbg-option-codes xs (%add a 1))))
-    (cond ((not (dbg-options-ok? opts)) (bad-arg (%add a 2) "getinfo" "invalid option"))
+    (cond ((not (all? dbg-option? opts)) (bad-arg (%add a 2) "getinfo" "invalid option"))
           ((int? f) (dbg-level-info opts f (thread-this xs this) (thread-frames (hook-thread xs))))
           ((fn? f) (list1 (mk-table (dbg-fn-rows opts f))))
           (else (bad-arg 1 "getinfo" "function or level expected")))))

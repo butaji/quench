@@ -279,7 +279,6 @@
           (if (tbl-has? (nth ctx 0) (var-id n)) (taint? (var-id n) ctx) #f))
       #f))
 
-(define (groups-check gs acc) (if (%null? gs) acc (groups-check (%cdr gs) (group-check (%car gs) acc))))
 (define (arity-check t) (let ((fs (tbl-new 0))) (begin (map (fn (b) (tbl-put! fs (%car b) (len (nth (nth b 1) 2)))) (fun-binds GROUPS (quote ()))) (deep-nodes t (fn (acc n) (bad-arity n fs acc)) (quote ())))))
 (define (bad-arity n fs acc)
   (if (if (tag? n (quote A)) (tbl-has? fs (call-head n)) #f)
@@ -293,7 +292,7 @@
   (begin (facts-init (%add 16 (tsize term)))
          (let* ((t (lab term 0)) (sums (map summary (fun-binds GROUPS (quote ()))))
                 (ws (walked-table sums)) (cc (collector-cells sums)) (rules (%cons (fn (s ws) (rmw-across-alloc s cc)) (RULES))))
-           (let go ((ss sums) (acc (groups-check GROUPS (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))))))
+           (let go ((ss sums) (acc (fold group-check (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))) GROUPS)))
              (if (%null? ss) acc (go (%cdr ss) (each-rule rules (%car ss) ws acc)))))))
 (define (unbound-check fs acc)
   (if (%null? fs) acc

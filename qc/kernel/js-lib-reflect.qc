@@ -183,9 +183,8 @@
   (let* ((t (px-target p)) (trap (px-trap p (quote ownKeys))))
     (if (%null? trap) (own-keys t)
         (let ((res (px-run p trap (list t))))
-          (if (obj? res) (px-own-check t (px-key-list (arr-list res)))
+          (if (obj? res) (px-own-check t (map px-key-of (arr-list res)))
               (throw-type (quote not-object)))))))
-(define (px-key-list vs) (if (%null? vs) (quote ()) (%cons (px-key-of (%car vs)) (px-key-list (%cdr vs)))))
 (define (px-key-of v) (cond ((str? v) (to-key v)) ((jsym? v) v) (else (throw-type (quote proxy-invariant)))))
 (define (px-unique ks set)
   (if (%null? ks) set
