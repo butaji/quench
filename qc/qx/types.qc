@@ -7,7 +7,7 @@
 (define (gift! cx i names fs)
   (let ((e (tab-get (%load cx GIFTS) i))) (tab-put! (%load cx GIFTS) i (%cons (list (%load cx UNIT-NAME) names fs) (if e (%cdr e) (quote ()))))))
 (define (note-op! cx op needs names fs i)
-  (begin (cond ((%lt 0 i) 0) ((%eq? op (quote %cons)) (gift! cx (site-of! cx (%load cx HERE)) names fs)) ((%eq? op (quote %store)) (gift! cx op names fs)) (else 0))
+  (begin (cond ((%lt 0 i) 0) ((%eq? op (quote %cons)) (gift! cx (site-of! cx (site-key cx)) names fs)) ((%eq? op (quote %store)) (gift! cx op names fs)) (else 0))
          (if (%null? needs) 0
              (begin (if (bad? (%car fs) (kind-bit (%car needs))) (%store cx PLACES (%cons (list op i (kind-bit (%car needs)) (%car names) (%load cx UNIT-NAME) (%car fs) (place-key cx op i names)) (%load cx PLACES))) 0)
                     (note-op! cx op (%cdr needs) (%cdr names) (%cdr fs) (%add i 1))))))
