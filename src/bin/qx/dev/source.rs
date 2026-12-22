@@ -9,7 +9,7 @@ pub fn built_text(path: &str) -> Result<&'static str, String> {
     if let Some(&text) = cache.lock().expect("source cache").get(path) {
         return Ok(text);
     }
-    let file = crate::root().join(path);
+    let file = super::root().join(path);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     let text: &'static str = Box::leak(text.into_boxed_str());
     cache.lock().expect("source cache").insert(path.to_string(), text);
@@ -33,9 +33,9 @@ pub fn built_files() -> &'static [(&'static str, &'static str)] {
         }
         let mut paths = Vec::new();
         for dir in ["qc"] {
-            walk(&crate::root().join(dir), &mut paths);
+            walk(&super::root().join(dir), &mut paths);
         }
-        let root = crate::root();
+        let root = super::root();
         let mut rels: Vec<String> = paths
             .into_iter()
             .map(|p| p.strip_prefix(root).unwrap_or(&p).to_string_lossy().into_owned())

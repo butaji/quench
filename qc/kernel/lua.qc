@@ -434,6 +434,8 @@
     (if (if (%null? xs) #f (if (%null? (%cdr xs)) (if (%eq? (%car e) (quote call)) #f (if (%eq? (%car e) (quote method)) #f (if (%eq? (%car e) (quote vararg)) #f #t))) #f))
         (let ((h (cx e sc))) (fn (env) (%cons RET (%cons (h env) (quote ())))))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (%cons RET (vs env)))))))
+; the items of a node without its trailing line
+(define (drop-last xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (drop-last (%cdr xs)))))
 (define (cs-if ks sc)
   (cond ((%null? ks) (fn (env) NORMAL))
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
@@ -490,7 +492,7 @@
           ((%eq? t (quote assign)) (cs-assign s sc))
           ((%eq? t (quote function)) (cs-function s sc))
           ((%eq? t (quote return)) (cs-return s sc))
-          ((%eq? t (quote if)) (cs-if (%cdr s) sc))
+          ((%eq? t (quote if)) (cs-if (drop-last (%cdr s)) sc))
           ((%eq? t (quote while)) (cs-while s sc))
           ((%eq? t (quote repeat)) (cs-repeat s sc))
           ((%eq? t (quote fornum)) (cs-fornum s sc))

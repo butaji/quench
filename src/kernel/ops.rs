@@ -1,66 +1,105 @@
 //! The machine ops (`%name`), one table of (name, operand count, function). The count is checked when
 //! a program is converted, so a function sees exactly its operands; a wrong operand type is a fault.
+//! Operands and results are words (`mem::W`); an op that allocates may stop with `Fault::Refill`, and
+//! is retried once the QC collector has refilled the heap, so an op does nothing before it allocates.
+//! `%peek`, `%poke`, `%peek8`, `%poke8`, `%ptr?`, `%addr`, `%state` and `%madvise` are the raw memory
+//! the collector (qc/kernel/heap.qc) is written with.
 
 use std::io::Write;
-use std::rc::Rc;
 
-use super::heap::{Heap, Obj};
-use super::{Name, Value, show};
+use super::mem::{self, Fault, K_BLOCK, K_CLO, K_KONT, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::show_w;
 
-pub type OpFn = fn(&mut Heap, &[&Value]) -> Result<Value, String>;
+pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
 
 /// How an op runs: its plain function, a block load or store, or an int or float row with its inlined
 /// function for the bytecode VM (comparisons give 1 or 0).
 #[derive(Clone, Copy)]
-pub enum Shape { Plain, Load, Store, Int(fn(i64, i64) -> i64), Flt(fn(f64, f64) -> Value) }
+pub enum Shape { Plain, Load, Store, Int(fn(i64, i64) -> i64), Flt(fn(f64, f64) -> W) }
 
 /// Each op's name, its operand count, and its function.
 pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
-    ("%add", 2, |_, a| Ok(Value::Int(int(a[0])?.wrapping_add(int(a[1])?))), Shape::Int(i64::wrapping_add)),
-    ("%sub", 2, |_, a| Ok(Value::Int(int(a[0])?.wrapping_sub(int(a[1])?))), Shape::Int(i64::wrapping_sub)),
-    ("%mul", 2, |_, a| Ok(Value::Int(int(a[0])?.wrapping_mul(int(a[1])?))), Shape::Int(i64::wrapping_mul)),
-    ("%div", 2, |_, a| Ok(Value::Int(int(a[0])?.checked_div(int(a[1])?).ok_or("division by zero")?)), Shape::Plain),
-    ("%rem", 2, |_, a| Ok(Value::Int(int(a[0])?.checked_rem(int(a[1])?).ok_or("division by zero")?)), Shape::Plain),
-    ("%and", 2, |_, a| Ok(Value::Int(int(a[0])? & int(a[1])?)), Shape::Int(|x, y| x & y)),
-    ("%or", 2, |_, a| Ok(Value::Int(int(a[0])? | int(a[1])?)), Shape::Int(|x, y| x | y)),
-    ("%xor", 2, |_, a| Ok(Value::Int(int(a[0])? ^ int(a[1])?)), Shape::Int(|x, y| x ^ y)),
-    ("%shl", 2, |_, a| Ok(Value::Int(int(a[0])?.wrapping_shl(int(a[1])? as u32))), Shape::Plain),
-    ("%shr", 2, |_, a| Ok(Value::Int(int(a[0])?.wrapping_shr(int(a[1])? as u32))), Shape::Plain),
-    ("%neg", 1, |_, a| Ok(Value::Int(int(a[0])?.wrapping_neg())), Shape::Plain),
-    ("%lt", 2, |_, a| Ok(Value::Int(i64::from(int(a[0])? < int(a[1])?))), Shape::Int(|x, y| i64::from(x < y))),
-    ("%le", 2, |_, a| Ok(Value::Int(i64::from(int(a[0])? <= int(a[1])?))), Shape::Int(|x, y| i64::from(x <= y))),
-    ("%eq", 2, |_, a| Ok(Value::Int(i64::from(int(a[0])? == int(a[1])?))), Shape::Int(|x, y| i64::from(x == y))),
-    ("%fadd", 2, |_, a| Ok(Value::Float(flt(a[0])? + flt(a[1])?)), Shape::Flt(|x, y| Value::Float(x + y))),
-    ("%fsub", 2, |_, a| Ok(Value::Float(flt(a[0])? - flt(a[1])?)), Shape::Flt(|x, y| Value::Float(x - y))),
-    ("%fmul", 2, |_, a| Ok(Value::Float(flt(a[0])? * flt(a[1])?)), Shape::Flt(|x, y| Value::Float(x * y))),
-    ("%fdiv", 2, |_, a| Ok(Value::Float(flt(a[0])? / flt(a[1])?)), Shape::Flt(|x, y| Value::Float(x / y))),
-    ("%flt", 2, |_, a| Ok(Value::Int(i64::from(flt(a[0])? < flt(a[1])?))), Shape::Flt(|x, y| Value::Int(i64::from(x < y)))),
-    ("%feq", 2, |_, a| Ok(Value::Int(i64::from(flt(a[0])? == flt(a[1])?))), Shape::Flt(|x, y| Value::Int(i64::from(x == y)))),
-    ("%i2f", 1, |_, a| Ok(Value::Float(int(a[0])? as f64)), Shape::Plain),
-    ("%f2i", 1, |_, a| Ok(Value::Int(flt(a[0])? as i64)), Shape::Plain),
-    ("%alloc", 1, |h, a| Ok(Value::Ptr(h.alloc(Obj::Block(vec![Value::Int(0); usize::try_from(int(a[0])?).map_err(|_| "negative block size")?].into())))), Shape::Plain),
-    ("%load", 2, |h, a| { let cells = h.block(a[0])?; Ok(cells[slot(cells, a[1])?].clone()) }, Shape::Load),
-    ("%store", 3, |h, a| { let i = slot(h.block(a[0])?, a[1])?; h.block_mut(a[0])?[i] = a[2].clone(); Ok(a[2].clone()) }, Shape::Store),
-    ("%len", 1, |h, a| Ok(Value::Int(h.block(a[0])?.len() as i64)), Shape::Plain),
-    ("%eq?", 2, |_, a| Ok(Value::Int(i64::from(same(a[0], a[1])))), Shape::Plain),
-    ("%hash", 1, |_, a| Ok(Value::Int(hash(a[0]))), Shape::Plain),
-    ("%kind", 1, |h, a| Ok(Value::Sym(kind(h, a[0]))), Shape::Plain),
-    ("%symcat", 2, |_, a| Ok(Value::Sym(super::intern(&format!("{}{}", sym(a[0])?, sym(a[1])?)))), Shape::Plain),
-    ("%symbytes", 1, |_, a| Ok(Value::Sym(super::intern(&bytes_text(a[0])?))), Shape::Plain),
-    ("%symbyte", 2, |_, a| Ok(Value::Int(sym(a[0])?.as_bytes().get(usize::try_from(int(a[1])?).unwrap_or(usize::MAX)).map_or(-1, |&b| i64::from(b)))), Shape::Plain),
-    ("%sym2f", 1, |_, a| Ok(sym(a[0])?.parse::<f64>().ok().filter(|_| sym(a[0]).is_ok_and(|t| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c)))).map_or(Value::Nil, Value::Float)), Shape::Plain),
-    ("%f2sym", 1, |_, a| Ok(Value::Sym(super::intern(&format!("{:e}", flt(a[0])?)))), Shape::Plain),
-    ("%fpow", 2, |_, a| Ok(Value::Float(flt(a[0])?.powf(flt(a[1])?))), Shape::Plain),
-    ("%frem", 2, |_, a| Ok(Value::Float(flt(a[0])? % flt(a[1])?)), Shape::Plain),
-    ("%ffloor", 1, |_, a| Ok(Value::Float(flt(a[0])?.floor())), Shape::Plain),
-    ("%car", 1, |_, a| Ok(pair(a[0])?.0.clone()), Shape::Plain),
-    ("%cdr", 1, |_, a| Ok(pair(a[0])?.1.clone()), Shape::Plain),
-    ("%cons", 2, |_, a| Ok(Value::Pair(Rc::new((a[0].clone(), a[1].clone())))), Shape::Plain),
-    ("%null?", 1, |_, a| Ok(Value::Int(i64::from(matches!(a[0], Value::Nil)))), Shape::Plain),
-    ("%write", 2, |_, a| { if int(a[0])? == 2 { eprintln!("{}", show(a[1])) } else { println!("{}", show(a[1])) } Ok(Value::Int(0)) }, Shape::Plain),
-    ("%exit", 1, |_, a| { let _ = std::io::stdout().flush(); std::process::exit(int(a[0])? as i32) }, Shape::Plain),
-    ("%now", 0, |_, _| Ok(Value::Int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64))), Shape::Plain),
-    ("%clock", 0, |_, _| Ok(Value::Float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
+    ("%add", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_add(int(m, a[1])?)), Shape::Int(i64::wrapping_add)),
+    ("%sub", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_sub(int(m, a[1])?)), Shape::Int(i64::wrapping_sub)),
+    ("%mul", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_mul(int(m, a[1])?)), Shape::Int(i64::wrapping_mul)),
+    ("%div", 2, |m, a| m.mk_int(int(m, a[0])?.checked_div(int(m, a[1])?).ok_or("division by zero")?), Shape::Plain),
+    ("%rem", 2, |m, a| m.mk_int(int(m, a[0])?.checked_rem(int(m, a[1])?).ok_or("division by zero")?), Shape::Plain),
+    ("%and", 2, |m, a| m.mk_int(int(m, a[0])? & int(m, a[1])?), Shape::Int(|x, y| x & y)),
+    ("%or", 2, |m, a| m.mk_int(int(m, a[0])? | int(m, a[1])?), Shape::Int(|x, y| x | y)),
+    ("%xor", 2, |m, a| m.mk_int(int(m, a[0])? ^ int(m, a[1])?), Shape::Int(|x, y| x ^ y)),
+    ("%shl", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shl(int(m, a[1])? as u32)), Shape::Plain),
+    ("%shr", 2, |m, a| m.mk_int(int(m, a[0])?.wrapping_shr(int(m, a[1])? as u32)), Shape::Plain),
+    ("%neg", 1, |m, a| m.mk_int(int(m, a[0])?.wrapping_neg()), Shape::Plain),
+    ("%lt", 2, |m, a| Ok(W::bool(int(m, a[0])? < int(m, a[1])?)), Shape::Int(|x, y| i64::from(x < y))),
+    ("%le", 2, |m, a| Ok(W::bool(int(m, a[0])? <= int(m, a[1])?)), Shape::Int(|x, y| i64::from(x <= y))),
+    ("%eq", 2, |m, a| Ok(W::bool(int(m, a[0])? == int(m, a[1])?)), Shape::Int(|x, y| i64::from(x == y))),
+    ("%fadd", 2, |_, a| Ok(W::float(flt(a[0])? + flt(a[1])?)), Shape::Flt(|x, y| W::float(x + y))),
+    ("%fsub", 2, |_, a| Ok(W::float(flt(a[0])? - flt(a[1])?)), Shape::Flt(|x, y| W::float(x - y))),
+    ("%fmul", 2, |_, a| Ok(W::float(flt(a[0])? * flt(a[1])?)), Shape::Flt(|x, y| W::float(x * y))),
+    ("%fdiv", 2, |_, a| Ok(W::float(flt(a[0])? / flt(a[1])?)), Shape::Flt(|x, y| W::float(x / y))),
+    ("%flt", 2, |_, a| Ok(W::bool(flt(a[0])? < flt(a[1])?)), Shape::Flt(|x, y| W::bool(x < y))),
+    ("%feq", 2, |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?)), Shape::Flt(|x, y| W::bool(x == y))),
+    ("%i2f", 1, |m, a| Ok(W::float(int(m, a[0])? as f64)), Shape::Plain),
+    ("%f2i", 1, |m, a| m.mk_int(flt(a[0])? as i64), Shape::Plain),
+    ("%alloc", 1, |m, a| {
+        let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
+        let b = m.alloc(K_BLOCK, n)?;
+        for i in 1..=n { mem::set(b, i, W::ZERO) }
+        Ok(b)
+    }, Shape::Plain),
+    ("%load", 2, |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?)), Shape::Load),
+    ("%store", 3, |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }, Shape::Store),
+    ("%len", 1, |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }, Shape::Plain),
+    ("%eq?", 2, |m, a| Ok(W::bool(same(m, a[0], a[1]))), Shape::Plain),
+    ("%hash", 1, |m, a| Ok(W::uint(hash(m, a[0]))), Shape::Plain),
+    ("%kind", 1, |m, a| Ok(m.kinds[kind(m, a[0])]), Shape::Plain),
+    ("%symcat", 2, |m, a| m.alloc_str(&[sym(m, a[0])?, sym(m, a[1])?].concat()), Shape::Plain),
+    ("%symbytes", 1, |m, a| m.alloc_str(&bytes_text(m, a[0])?), Shape::Plain),
+    ("%symbyte", 2, |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }, Shape::Plain),
+    // A string's byte count; a new string of n zero bytes; byte i set to b (only on a string just made).
+    ("%byte-len", 1, |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64)), Shape::Plain),
+    ("%bytes-new", 1, |m, a| { let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative string size")?; m.alloc_str(&vec![0; n]) }, Shape::Plain),
+    ("%byte-set", 3, |m, a| {
+        let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
+        // SAFETY: i is below the string's byte count; the string's bytes are its own words.
+        unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
+        mem::set(a[0], STR_HASH, W::ZERO);
+        Ok(a[2])
+    }, Shape::Plain),
+    // The float a decimal numeral spells (digits, a point, an exponent), correctly rounded; () when it spells none.
+    ("%sym2f", 1, |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }, Shape::Plain),
+    ("%f2sym", 1, |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes()), Shape::Plain),
+    ("%fpow", 2, |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?))), Shape::Plain),
+    ("%frem", 2, |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?)), Shape::Plain),
+    ("%ffloor", 1, |_, a| Ok(W::float(flt(a[0])?.floor())), Shape::Plain),
+    // Machine float instructions: sqrt (sqrtsd), rounding to single precision (cvtsd2ss), and a double's
+    // bits as an int and back (movq). The math library's other functions are QC (qc/kernel/lib).
+    ("%fsqrt", 1, |_, a| Ok(W::float(flt(a[0])?.sqrt())), Shape::Plain),
+    ("%f32", 1, |_, a| Ok(W::float(f64::from(flt(a[0])? as f32))), Shape::Plain),
+    ("%fbits", 1, |m, a| m.mk_int(flt(a[0])?.to_bits() as i64), Shape::Plain),
+    ("%bitsf", 1, |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64))), Shape::Plain),
+    ("%car", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR)), Shape::Plain),
+    ("%cdr", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR)), Shape::Plain),
+    ("%cons", 2, |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }, Shape::Plain),
+    ("%null?", 1, |_, a| Ok(W::bool(a[0] == W::NIL)), Shape::Plain),
+    ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show_w(a[1])) } else { println!("{}", show_w(a[1])) } Ok(W::ZERO) }, Shape::Plain),
+    ("%exit", 1, |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }, Shape::Plain),
+    ("%now", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)), Shape::Plain),
+    ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
+    // Raw memory: the word or byte at an address (an int), the word stored, the address of a pointer.
+    // SAFETY of all four: only the collector uses them, on addresses inside the regions `Mem` mapped.
+    ("%peek", 1, |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) })), Shape::Plain),
+    ("%poke", 2, |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }, Shape::Plain),
+    ("%peek8", 1, |m, a| Ok(W::uint(u64::from(unsafe { *(addr(m, a[0])? as *const u8) }))), Shape::Plain),
+    ("%poke8", 2, |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }, Shape::Plain),
+    ("%ptr?", 1, |_, a| Ok(W::bool(a[0].is_ptr())), Shape::Plain),
+    ("%addr", 1, |_, a| Ok(W::uint(a[0].payload())), Shape::Plain),
+    ("%state", 0, |m, _| Ok(W::uint(m.state_addr())), Shape::Plain),
+    ("%madvise", 2, |m, a| {
+        // SAFETY: the collector passes a whole free block of the heap region.
+        unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
+        Ok(W::ZERO)
+    }, Shape::Plain),
 ];
 
 /// The process's clock: the time since the first call of `%clock`.
@@ -74,74 +113,79 @@ pub fn find(name: &str) -> Option<usize> {
     OPS.iter().position(|(n, _, _, _)| *n == name)
 }
 
-fn int(v: &Value) -> Result<i64, String> {
-    if let Value::Int(i) = v { Ok(*i) } else { Err(format!("expected an int, got {}", show(v))) }
+fn int(m: &Mem, w: W) -> Result<i64, String> {
+    m.int(w).ok_or_else(|| format!("expected an int, got {}", show_w(w)))
 }
 
-fn flt(v: &Value) -> Result<f64, String> {
-    if let Value::Float(f) = v { Ok(*f) } else { Err(format!("expected a float, got {}", show(v))) }
+fn addr(m: &Mem, w: W) -> Result<u64, String> { Ok(int(m, w)? as u64) }
+
+fn flt(w: W) -> Result<f64, String> {
+    if w.is_float() { Ok(w.as_float()) } else { Err(format!("expected a float, got {}", show_w(w))) }
 }
 
-/// The index `i` of a cell of `cells`, checked.
-fn slot(cells: &[Value], i: &Value) -> Result<usize, String> {
-    usize::try_from(int(i)?).ok().filter(|&k| k < cells.len()).ok_or_else(|| "block index out of range".into())
+fn block(m: &Mem, w: W) -> Result<W, String> {
+    if m.is(w, K_BLOCK) { Ok(w) } else { Err(format!("expected a heap block, got {}", show_w(w))) }
 }
 
-/// The text of a list of byte codes (a Lua string's bytes as KQ ints).
-fn bytes_text(v: &Value) -> Result<String, String> {
+/// The word index of cell `i` of block `p` (its header is word 0), checked.
+#[inline(always)]
+pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
+    let n = mem::size_of(block(m, p)?);
+    usize::try_from(int(m, i)?).ok().filter(|&k| k < n).map(|k| k + 1).ok_or_else(|| "block index out of range".into())
+}
+
+fn pair(m: &Mem, w: W) -> Result<W, String> {
+    if m.is(w, K_PAIR) { Ok(w) } else { Err(format!("expected a pair, got {}", show_w(w))) }
+}
+
+/// The bytes of a list of byte codes (a Lua string's bytes as KQ ints).
+fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
-    let mut rest = v;
-    while let Value::Pair(p) = rest { text.push(u8::try_from(int(&p.0)?).map_err(|_| "symbol byte out of range")?); rest = &p.1; }
-    String::from_utf8(text).map_err(|_| "symbol bytes are not UTF-8".into())
+    while m.is(w, K_PAIR) {
+        text.push(u8::try_from(int(m, mem::get(w, mem::PAIR_CAR))?).map_err(|_| "symbol byte out of range")?);
+        w = mem::get(w, mem::PAIR_CDR);
+    }
+    Ok(text)
 }
 
-fn sym(v: &Value) -> Result<&str, String> {
-    if let Value::Sym(s) = v { Ok(s) } else { Err(format!("expected a symbol, got {}", show(v))) }
+/// The bytes of the symbol (string) `w`.
+fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
+    if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
 }
 
-fn pair(v: &Value) -> Result<&(Value, Value), String> {
-    if let Value::Pair(p) = v { Ok(p) } else { Err(format!("expected a pair, got {}", show(v))) }
-}
-
-thread_local! {
-    /// The kind names, interned once: `%kind` returns one of these.
-    static KINDS: [Name; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(super::intern);
-}
-
-/// The symbol naming the kind of `v`.
-fn kind(h: &Heap, v: &Value) -> Name {
-    let i = match v {
-        Value::Int(_) => 0,
-        Value::Float(_) => 1,
-        Value::Ptr(p) => if matches!(h.get(*p), Obj::Block(_)) { 2 } else { 3 },
-        Value::Sym(_) => 4,
-        Value::Nil => 5,
-        Value::Pair(_) => 6,
-    };
-    KINDS.with(|k| k[i].clone())
-}
-
-/// A hash that agrees with `same`: an int is itself, a symbol hashes its bytes (the same in every run),
-/// a heap value its handle (stable while it lives), a float or nil 0.
-fn hash(v: &Value) -> i64 {
-    match v {
-        Value::Int(i) => *i,
-        Value::Sym(s) => s.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) as i64,
-        Value::Ptr(p) => i64::from(*p),
-        Value::Pair(p) => Rc::as_ptr(p) as *const () as usize as i64,
-        Value::Float(_) | Value::Nil => 0,
+/// The index in `KINDS` of the kind of `w`.
+fn kind(m: &Mem, w: W) -> usize {
+    if w.is_small() { 0 } else if w.is_float() { 1 } else if w == W::FALSE || w == W::TRUE { 4 } else if !w.is_ptr() { 5 } else {
+        match mem::kind_of(w) {
+            K_BLOCK => 2,
+            K_STR => 4,
+            K_CLO | K_KONT => 3,
+            K_PAIR => 6,
+            _ => if m.int(w).is_some() { 0 } else { 5 },
+        }
     }
 }
 
-/// Identity for heap values and pairs; value equality for numbers and symbols.
-fn same(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Float(x), Value::Float(y)) => x == y,
-        (Value::Sym(x), Value::Sym(y)) => Rc::ptr_eq(x, y),
-        (Value::Nil, Value::Nil) => true,
-        (Value::Pair(x), Value::Pair(y)) => Rc::ptr_eq(x, y),
-        (Value::Ptr(x), Value::Ptr(y)) => x == y,
-        _ => false,
+/// A hash that agrees with `same`, within the int payload: an int is itself, a string hashes its bytes
+/// (the same in every run), an object its address (objects do not move), a float or nil 0.
+fn hash(m: &Mem, w: W) -> u64 {
+    const MASK: u64 = (1 << 47) - 1;
+    if let Some(i) = m.int(w) { return i as u64 & MASK }
+    if m.is(w, K_STR) {
+        // The hash is computed once and kept in the string (0: not yet; a hash of 0 is kept as 1).
+        let h = mem::get(w, STR_HASH).payload();
+        if h != 0 { return h }
+        let h = (mem::str_bytes(w).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) & MASK).max(1);
+        mem::set(w, STR_HASH, W::uint(h));
+        return h;
     }
+    if w.is_ptr() { w.payload() } else { 0 }
+}
+
+/// Identity for objects; value equality for numbers and strings (symbols).
+fn same(m: &Mem, a: W, b: W) -> bool {
+    if a.is_float() && b.is_float() { return a.as_float() == b.as_float() }
+    if a == b { return true }
+    if m.is(a, K_STR) && m.is(b, K_STR) { return mem::get(a, STR_LEN) == mem::get(b, STR_LEN) && mem::str_bytes(a) == mem::str_bytes(b) }
+    matches!((m.int(a), m.int(b)), (Some(x), Some(y)) if x == y)
 }

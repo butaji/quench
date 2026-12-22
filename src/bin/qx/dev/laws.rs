@@ -343,14 +343,17 @@ fn kernel_offline_p2() {
 }
 
 /// The new core's line cap: the kernel's Rust sources and its `qc/kernel` programs (subdirectories
-/// excluded), counted together, stay within this many lines.
+/// excluded), counted together, stay within this many lines. Grammars are not counted (user 12-21).
 const LOC_CAP: usize = 3500;
+
+/// The front ends' grammars in `qc/kernel`: the shared core and each language's lexical and phrase grammar.
+const GRAMMARS: &[&str] = &["syntax.qc", "lua-syntax.qc", "js-lex.qc", "js-syntax.qc"];
 
 /// The kernel's Rust sources, listed explicitly: `src/kernel/*.rs` at the time of the law.
 const KERNEL_RS: &[&str] = &[
     include_str!("../../../kernel/bc.rs"),
     include_str!("../../../kernel/bcvm.rs"),
-    include_str!("../../../kernel/heap.rs"),
+    include_str!("../../../kernel/mem.rs"),
     include_str!("../../../kernel/mod.rs"),
     include_str!("../../../kernel/ops.rs"),
 ];
@@ -359,9 +362,9 @@ const KERNEL_RS: &[&str] = &[
 fn kernel_loc_cap() {
     const DIR: &str = "qc/kernel/";
     let rs: usize = KERNEL_RS.iter().map(|src| src.lines().count()).sum();
-    let qc: usize = ql::qc::source::built_files()
+    let qc: usize = super::source::built_files()
         .iter()
-        .filter(|(p, _)| p.strip_prefix(DIR).is_some_and(|rest| !rest.contains('/')))
+        .filter(|(p, _)| p.strip_prefix(DIR).is_some_and(|rest| !rest.contains('/') && !GRAMMARS.contains(&rest)))
         .map(|(_, src)| src.lines().count())
         .sum();
     assert!(rs + qc <= LOC_CAP, "the kernel is {} lines ({rs} Rust, {qc} QC), the cap is {LOC_CAP}", rs + qc);
