@@ -207,7 +207,7 @@
               (else (kind-error (quote "concatenate a ") x sx))))))
 (define (len-apply v s)
   (cond ((str? v) (%byte-len v))
-        ((table? v) (let ((h (meta-of v (quote __len)))) (if (%null? h) (%load v T-N) (first-call h (list1 v)))))
+        ((table? v) (let ((h (meta-of v (quote __len)))) (if (%null? h) (%load v T-N) (first-call h (list2 v v)))))
         (else (kind-error (quote "get length of a ") v s))))
 (define (cmp-apply ev f x y s)
   (if (if (if (num? x) (num? y) #f) #t (if (str? x) (str? y) #f))
