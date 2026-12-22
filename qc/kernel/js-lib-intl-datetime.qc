@@ -12,6 +12,7 @@
                             (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this F t P) a b)))))
                             (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this F t P) a b)))))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (dtf-resolved (dtf-this F t P))))))
+      (install-intl-date-methods r P)
       (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       I)))
 (define (dtf-off o ms)
