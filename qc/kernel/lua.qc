@@ -28,7 +28,6 @@
 (define (meta-table v) (if (table? v) (%load v T-META) (get-own TYPE-MTS (type-slot v))))
 (define (meta-of v ev) (let ((mt (meta-table v))) (if (%null? mt) (quote ()) (get-own mt ev))))
 (define (meta2 x y ev) (let ((h (meta-of x ev))) (if (%null? h) (meta-of y ev) h)))
-(define (first-call h args) (first (call h (quote ()) args)))
 (define (meta-site ev s) (%cons (%car s) (desc-of (quote metamethod) (%symbytes (%cdr (%cdr (sym-codes ev)))))))
 (define METAMETHOD (quote metamethod))
 (define (meta-this ev pos) (list1 (%cons pos (%cons METAMETHOD ev))))

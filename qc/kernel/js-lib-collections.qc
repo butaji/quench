@@ -56,7 +56,6 @@
 (define (om-each-from g0 i0 f)
   (let* ((c (om-settle g0 i0)) (g (%car c)) (i (om-next-live g (%cdr c))))
     (if (%lt i 0) 0 (begin (f (om-key-at g i) (om-val-at g i)) (om-each-from g (%add i 1) f)))))
-(define (om-keys h) (let ((acc (box (quote ())))) (begin (om-each h (fn (k v) (%store acc 0 (%cons k (%load acc 0))))) (rev-list (%load acc 0) (quote ())))))
 (define (rev-list xs acc) (if (%null? xs) acc (rev-list (%cdr xs) (%cons (%car xs) acc))))
 
 (define (col-fn f) (if (callable? f) f (throw-type (quote not-callable))))

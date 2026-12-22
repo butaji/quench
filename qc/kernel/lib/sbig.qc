@@ -3,8 +3,6 @@
 (define LIMB-BASE 268435456.0)
 (define (sb-make s m) (if (big-zero? m) (%cons SIGN-POS m) (%cons s m)))
 (define (sb-of n) (if (< n 0) (sb-make SIGN-NEG (big-of-int (- 0 n))) (sb-make SIGN-POS (big-of-int n))))
-(define (sb-sign a) (%car a))
-(define (sb-mag a) (%cdr a))
 (define (sb-zero? a) (big-zero? (%cdr a)))
 (define (sb-neg a) (sb-make (- 0 (%car a)) (%cdr a)))
 (define (sb-abs a) (sb-make SIGN-POS (%cdr a)))

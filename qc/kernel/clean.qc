@@ -156,7 +156,6 @@
   (if (%car fl) (list (quote quote) v)
       (list (quote %cons) (cterm (%car v)) (if (%eq? (%kind (%cdr v)) (quote list)) (cterm-list (%cdr v) (%cdr fl)) (cterm (%cdr v))))))
 (define (all-const? es) (if (%null? es) 1 (if (const? (%car es)) (all-const? (%cdr es)) 0)))
-(define (cons-of? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote %cons)) 0))
 (define (folds? h)
   (case h ((%add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte) 1)
           (else 0)))

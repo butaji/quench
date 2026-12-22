@@ -206,8 +206,6 @@
 (define (checked-nums xs fname) (begin (want-any xs 0 fname) (check-nums xs 0 fname) xs))
 (define (lib-max xs) (list1 (fold-best (checked-nums xs "max") (fn (a b) (lua-lt a b)))))
 (define (lib-min xs) (list1 (fold-best (checked-nums xs "min") (fn (a b) (lua-lt b a)))))
-(define (fexp x) (m-exp x))
-(define (flog x) (m-log x))
 (define (lib-sqrt xs) (list1 (%fsqrt (want-float xs 0 "sqrt"))))
 (define (lib-sin xs) (list1 (m-sin (want-float xs 0 "sin"))))
 (define (lib-cos xs) (list1 (m-cos (want-float xs 0 "cos"))))

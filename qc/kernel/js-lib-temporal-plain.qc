@@ -128,7 +128,6 @@
         (else (throw-range (quote invalid-calendar-name)))))
 (define (cmp-days a b) (cond ((< (pd-day-num a) (pd-day-num b)) -1) ((< (pd-day-num b) (pd-day-num a)) 1) (else 0)))
 
-(define (month-code m) (%symbytes (%cons 77 (digits-codes m 2 (quote ())))))
 (define (iso-thursday dn) (+ dn (- 4 (cal-weekday dn))))
 (define (iso-week-year b) (%car (cal-civil-from-days (iso-thursday (pd-day-num b)))))
 (define (iso-week b)
@@ -178,12 +177,6 @@
   (app (year-codes (%load b PD-Y))
        (%cons 45 (app (digits-codes (%load b PD-M) 2 (quote ())) (%cons 45 (digits-codes (%load b PD-D) 2 (quote ())))))))
 (define (pd-text b suffix) (%symcat (%symbytes (pd-codes b)) suffix))
-(define CAL-SUFFIX (%symbytes (quote (91 117 45 99 97 61 105 115 111 56 54 48 49 93))))
-(define (calendar-suffix o)
-  (read-option o (quote calendarName) EMPTY
-               (fn (s) (cond ((%eq? s (quote auto)) EMPTY) ((%eq? s (quote never)) EMPTY)
-                             ((%eq? s (quote always)) CAL-SUFFIX) ((%eq? s (quote critical)) CAL-SUFFIX)
-                             (else (throw-range (quote invalid-calendar-name)))))))
 
 (define (pd-check-day z) (if (if (<= (pd-min-day) z) (<= z (pd-max-day)) #f) (pd-of-day z) (throw-range (quote date-out-of-range))))
 (define (pd-add-iso b years months weeks days ov)
@@ -331,7 +324,6 @@
   (if (= n 0) acc
       (let ((c (tcode s i)))
         (if (digit-code? c) (fixed-digits s (+ i 1) (- n 1) (+ (* acc 10) (- c 48))) (throw-range (quote invalid-date-string))))))
-(define (dash-at? s i) (= (tcode s i) 45))
 (define (parse-date-string s)
   (let ((r (iso-parse s)))
     (if (if (= (%load r ISO-FORM) ISO-FORM-DATE) (= (%load r ISO-Z) 0) #f)
