@@ -292,7 +292,7 @@ const KERNEL_RS: &[&str] = &[
 fn kernel_loc_cap() {
     const DIR: &str = "qc/kernel/";
     let rs: usize = KERNEL_RS.iter().map(|src| src.lines().count()).sum();
-    let qc: usize = ql::qc::source::built_files()
+    let qc: usize = super::source::built_files()
         .iter()
         .filter(|(p, _)| p.strip_prefix(DIR).is_some_and(|rest| !rest.contains('/') && !GRAMMARS.contains(&rest)))
         .map(|(_, src)| src.lines().count())

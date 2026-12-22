@@ -9,3 +9,9 @@ pub mod lua_kernel;
 pub mod oracle;
 pub mod parse;
 pub mod rss;
+pub mod source;
+
+/// The crate root: the QuenchCode sources and the conformance programs live under it.
+pub fn root() -> &'static std::path::Path {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+}

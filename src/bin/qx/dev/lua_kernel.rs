@@ -10,7 +10,7 @@ use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
+    super::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
@@ -54,7 +54,7 @@ fn quote_strings(text: &str) -> String {
 /// The program text of a language file: the shared core `lang.qc`, the shared builtin core
 /// `qc/kernel/lib/*.qc` (`f64.qc` first, the rest in name order), then the language's own files.
 pub fn spec(paths: &[&str]) -> String {
-    let dir = ql::root().join("qc/kernel/lib");
+    let dir = super::root().join("qc/kernel/lib");
     let mut libs: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".qc") && n != "f64.qc")

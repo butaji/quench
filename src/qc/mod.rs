@@ -1,4 +1,3 @@
-//! QuenchCode text: the reader (text to Blocks) and the sources of the tree.
+//! The QuenchCode reader into Blocks, for the printer's machine forms until it reads kernel values.
 
 pub mod reader;
-pub mod source;
