@@ -86,7 +86,7 @@
     (fn (env b v)
       (if (%null? b)
           (if (if strict unbound #f) (throw-ref name) (s env v))
-          (if (if strict (not (js-has b name)) #f) (throw-ref name) (js-put b name v strict))))))
+          (let ((still (js-has b name))) (if (if strict (not still) #f) (throw-ref name) (js-put b name v strict)))))))
 (define (env-skip-set f n) (fn (env v) (f (env-drop env n) v)))
 (define (cx-init name sc)
   (let ((r (resolve name sc 0)))

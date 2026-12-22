@@ -163,7 +163,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
         let made = image(program.as_bytes());
         MAKING.set(false);
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        std::fs::write(&tmp, made?.0).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+        let (bytes, map) = made?; std::fs::write(&tmp, bytes).and_then(|()| std::fs::write(path.with_extension("img.map"), map)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
     }
     Ok(Some(path))
 }
