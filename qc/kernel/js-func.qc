@@ -104,7 +104,7 @@
           #f)))
 (define (cfn-locals expr? pnames own body annex)
   (if expr? (quote ())
-      (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (app (lexical-decls body) annex))))))
+      (let ((ps (tbl-fill (tbl-set-of pnames) own))) (uniq (keep (fn (d) (not (tbl-has? ps (sc-name d)))) (app (var-names body) (app (lexical-decls body) annex)))))))
 (define (cfn-inner sc params body) (let ((o (inner-of sc))) (if o o (inner-names params body))))
 (define (cfn-exit run made0 args? pnames locals sc2 inner)
   (exit-run run (if (fn-made-since? made0) (exit-clears (app (if args? (quote ()) pnames) (map sc-name locals)) sc2 inner) (quote ()))))
