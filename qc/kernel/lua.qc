@@ -346,7 +346,7 @@
            (set! LOADED (fill-kv (mktable) (%cons (%cons (quote _G) g) (lib-modules LIB))))
            (set-own pkg (quote loaded) LOADED)
            (set-own LOADED (quote package) pkg)
-           (set-own pkg (quote path) PKG-PATH)
+           (set! PKG (fill-package pkg))
            (set-own g (quote package) pkg)
            (set-own g (quote _G) g)
            (set-own g (quote arg) argt)
