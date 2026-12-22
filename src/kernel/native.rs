@@ -248,9 +248,8 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;
     for (i, addr) in closures {
-        let clo = m.alloc_static(super::mem::K_CLO, 1);
-        super::mem::set(clo, super::mem::CLO_CODE, W::uint(addr as u64));
-        super::mem::set(table, i + 1, clo);
+        super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
+        super::mem::set(table, i + 2, W::uint(addr as u64));
     }
     let names: Vec<String> = low.data.iter().map(|v| super::text(v)).map(|t| if super::ops::find(&t).is_some() { t } else { String::new() }).collect();
     let statics = m.statics_bytes();
