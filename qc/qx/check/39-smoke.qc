@@ -20,3 +20,8 @@
     (list (list (quote crash-counts-as-failed)
                 (let ((bad (keep (fn (r) (if (crashed? r) (passes? (quote ok) (outcome r)) #t)) rs)))
                   (if (%null? bad) #t (cat (list (itos (len bad)) (quote " of ") (itos (len rs)) (quote " crashing jobs passed: ") (shorten (%sys-show (outcome (%car bad))))))))))))
+(define (rust-ops) (concat-map (fn (l) (let ((t (text l))) (let ((a (%find t "(\"%" 0))) (if (if (< -1 a) (all-blank? t a) #f) (let ((b (%find t "\"" (+ a 2)))) (list (%slice t (+ a 2) b))) (quote ()))))) (split-lines (bytes (%sys-read (quote src/kernel/ops.rs))))))
+(define (all-blank? t n) (if (= n 0) #t (if (= (%symbyte t (- n 1)) 32) (all-blank? t (- n 1)) #f)))
+(define (op-row-laws)
+  (let* ((rows (text (bytes (%sys-read (quote qc/kernel/block.qc))))) (missing (keep (fn (o) (< (%find rows (cat (list "(" o " (")) 0) 0)) (rust-ops))))
+    (list (list (quote every-op-has-a-type-row) (if (%null? missing) #t (cat (list (quote "ops with no row in block.qc OPS, so their results are untyped: ") (%sys-show missing))))))))
