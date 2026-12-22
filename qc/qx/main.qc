@@ -27,7 +27,7 @@
 (define (fail msg) (begin (err (list "qx: " msg)) (say-steps) (%exit 1)))
 (define ARGS (%sys-args))
 (define EXE-PATH (%car ARGS))
-(define ROOT-DIR (let ((ws (%cdr ARGS))) (if (%null? ws) "." (%car ws))))
+(define ROOT-DIR (%car (%cdr ARGS)))
 (define (EXE) EXE-PATH)
 (define (ROOT) ROOT-DIR)
 (define (WORDS) (%cdr (%cdr ARGS)))
