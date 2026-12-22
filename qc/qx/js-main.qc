@@ -5,7 +5,7 @@
       (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
           (let ((goal (if (if (ends-mjs? file) #t (if (%null? (%cdr argv)) #f (%eq? (%car (%cdr argv)) (quote module)))) (quote module) (quote script))))
             (let ((tree (parse src file goal)))
-              (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%cdr tree)))
+              (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
                   (js-run-p parse tree file goal))))))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
 (ran (quench-js js-parser-fn))
