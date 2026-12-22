@@ -1,18 +1,3 @@
-//! The printer: a machine form (Cranelift IR written as Blocks) to machine code. QC decides
-//! everything (regions, liveness, versions, the frame, folds: qc/kernel/clif.qc); this maps each form
-//! to one Cranelift builder call and nothing else.
-//!
-//! ```text
-//! (unit FUNC...)
-//! FUNC  (func NAME SIG BLOCK...)                 the first block is the entry: its params are the function's
-//! SIG   (CC (TYPE...) (TYPE...))                 CC: tail | system; TYPE: i64 f64
-//! BLOCK (block LABEL (PARAM...) [cold] INST...)  PARAM: NAME (an i64) or (NAME TYPE)
-//! INST  (= NAME OP ARG...)                       one result
-//!       (OP ARG...)                              none (stores, terminators)
-//! ```
-//! An ARG is a value's name, an integer, a TYPE, a condition code, FLAGS (`trusted`, `readonly`) or a
-//! target `(LABEL ARG...)`. A NAME that is no function of the unit is a host shim, called at its
-//! absolute address.
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
@@ -24,14 +9,11 @@ use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use std::collections::HashMap;
 
-/// The target code is printed for: the host, with the flags the printer relies on.
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     use cranelift_codegen::settings::Configurable;
     let mut flags = cranelift_codegen::settings::builder();
     for (k, v) in [
         ("opt_level", "speed"),
-        // Cranelift's x64 tail calls (every handler and region dispatch) need frame pointers: without
-        // them it panics in emit ("the current implementation relies on them being present").
         ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_verifier", "false"),
@@ -41,7 +23,6 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-/// Prints every `func` of `unit` (a form of `b`) into `module`, compiled; the functions by name.
 pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
     let funcs = kids(b, unit, "unit")?;
     let mut ids = Vec::with_capacity(funcs.len());
@@ -77,7 +58,6 @@ fn sym(b: &Blocks, r: Ref) -> R<&str> {
     b.sym(r).ok_or_else(|| format!("not a name: {}", text(b, r)))
 }
 
-/// The arguments of the form `(head ...)`.
 fn kids<'a>(b: &'a Blocks, r: Ref, head: &str) -> R<&'a [Ref]> {
     match b.form(r) {
         Some((h, items)) if h == head => Ok(items),
@@ -136,12 +116,10 @@ fn floatcc(c: &str) -> R<FloatCC> {
     })
 }
 
-/// The `i`th argument of the instruction `op`.
 fn arg(op: &str, a: &[Ref], i: usize) -> R<Ref> {
     a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"))
 }
 
-/// FLAGS: `trusted` (not trapping, aligned) and `readonly`.
 fn flags(b: &Blocks, r: Ref) -> R<MemFlagsData> {
     let mut f = MemFlagsData::new();
     for &w in b.list(r).ok_or_else(|| format!("flags: {}", text(b, r)))? {
@@ -158,9 +136,7 @@ fn offset(b: &Blocks, r: Ref) -> R<i32> {
     i32::try_from(int(b, r)?).map_err(|e| format!("offset: {e}"))
 }
 
-/// A two-operand builder call, by the form's op name.
 type Binary = fn(&mut FunctionBuilder<'_>, Value, Value) -> Value;
-/// A type-taking one-operand builder call.
 type Convert = fn(&mut FunctionBuilder<'_>, Type, Value) -> Value;
 
 fn binary(op: &str) -> Option<Binary> {
@@ -194,7 +170,6 @@ fn convert(op: &str) -> Option<Convert> {
     })
 }
 
-/// One function being printed: the names of its values, blocks and callees.
 struct Fn<'a, 'f> {
     b: &'a Blocks,
     builder: FunctionBuilder<'f>,
@@ -212,7 +187,6 @@ fn is_cold(b: &Blocks, items: &[Ref]) -> bool {
 impl<'a> Fn<'a, '_> {
     fn body(&mut self, blocks: &'a [Ref]) -> R<()> {
         let b = self.b;
-        // Every label first: a branch may name a block printed later.
         for &bl in blocks {
             let items = kids(b, bl, "block")?;
             let label = sym(b, *items.first().ok_or("block without a label")?)?;
@@ -246,7 +220,6 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    /// The value an operand names; an int operand is that i64 constant.
     fn val(&mut self, r: Ref) -> R<Value> {
         if let Ref::Int(i) = r {
             return Ok(self.builder.ins().iconst(types::I64, i));
@@ -268,7 +241,6 @@ impl<'a> Fn<'a, '_> {
         Ok(s)
     }
 
-    /// The callee `name`: a function of the unit (a relative call), else the host's shim.
     fn func(&mut self, sig: Ref, name: Ref) -> R<ir::FuncRef> {
         let name = sym(self.b, name)?;
         if let Some(&f) = self.refs.get(name) {
@@ -283,7 +255,6 @@ impl<'a> Fn<'a, '_> {
         Ok(f)
     }
 
-    /// A branch target `(LABEL ARG...)`.
     fn target(&mut self, r: Ref) -> R<(ir::Block, Vec<ir::BlockArg>)> {
         let items = self.b.list(r).ok_or_else(|| format!("target: {}", text(self.b, r)))?;
         let label = sym(self.b, items[0])?;
@@ -310,7 +281,6 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    /// The results of the instruction `op` on `a`.
     fn op(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
         let b = self.b;
         if let Some(f) = binary(op) {
@@ -329,7 +299,6 @@ impl<'a> Fn<'a, '_> {
         }
     }
 
-    /// The value of a form that makes one: constants, comparisons, loads, a function's address.
     fn value(&mut self, op: &str, a: &[Ref]) -> R<Value> {
         let b = self.b;
         let n = |i| arg(op, a, i);
@@ -364,7 +333,6 @@ impl<'a> Fn<'a, '_> {
         })
     }
 
-    /// A call of a function or of a signature: its results.
     fn call(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
         let call = if op == "call" {
             let f = self.func(arg(op, a, 0)?, arg(op, a, 1)?)?;
@@ -378,7 +346,6 @@ impl<'a> Fn<'a, '_> {
         Ok(self.builder.inst_results(call).to_vec())
     }
 
-    /// `store FLAGS v addr OFF`, `istore8 FLAGS v addr OFF`.
     fn store(&mut self, op: &str, a: &[Ref]) -> R<()> {
         let b = self.b;
         let (f, x, at, off) = (flags(b, arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?, self.val(arg(op, a, 2)?)?, offset(b, arg(op, a, 3)?)?);
@@ -391,7 +358,6 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    /// The forms that end a block, and `trap N` (a user trap code 1..=255).
     fn exit(&mut self, op: &str, a: &[Ref]) -> R<()> {
         let b = self.b;
         match op {
@@ -427,7 +393,6 @@ mod tests {
     use super::*;
     use crate::clif::code::Arena;
 
-    /// fib in the machine form, called through the system convention.
     const FIB: &str = "(unit (func fib (system (i64) (i64))
       (block entry (n)
         (= two iconst i64 2)
@@ -452,7 +417,6 @@ mod tests {
         let mut arena = Arena::fixed(0x4000_0000_0000, 1 << 20, 0).unwrap();
         let linked = module.link(&mut arena).unwrap();
         let addr = linked.addr(printed[0].1);
-        // SAFETY: the linked code is `fib` of the system convention, in the arena that outlives the call.
         let fib: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(addr) };
         assert_eq!(fib(20), 6765);
     }

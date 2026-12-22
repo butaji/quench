@@ -1,16 +1,9 @@
-//! `qx`, the seed: it expands the driver (qc/qx/main.qc, on qc/kernel/lib/table.qc) with surface.qc and runs
-//! it on the kernel with `(%sys-args)` = (EXE ROOT ARG...). ROOT is the nearest folder at or above the
-//! working directory that holds qc/qx/main.qc, so one qx serves every worktree. Every command, and how it
-//! reads, expands and runs programs, is the driver's; the commands are listed at the top of qc/qx/main.qc.
 
 use ql::kernel::{Value, read, run_source, show, write};
 
-/// The driver's files, in order.
 const DRIVER: [&str; 2] = ["qc/kernel/lib/table.qc", "qc/qx/main.qc"];
 const SURFACE: &str = "qc/kernel/surface.qc";
 
-/// The tree the QuenchCode sources are read from: the nearest folder at or above the working directory
-/// that holds the driver.
 fn root() -> Result<String, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     here.ancestors()
@@ -38,7 +31,6 @@ fn source(root: &str, path: &str) -> Result<String, String> {
     std::fs::read_to_string(format!("{root}/{path}")).map_err(|e| format!("{path}: {e}"))
 }
 
-/// Expands the driver and runs it; its value is 0 (a failing command exits on its own).
 fn drive(root: &str) -> Result<(), String> {
     let mut forms = Vec::new();
     for f in DRIVER {

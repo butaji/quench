@@ -1,6 +1,3 @@
-//! `quench FILE ARGS...`: the seed. It runs the program its image holds for FILE's extension (built by
-//! `qx build` from QC) as machine code, with the arguments as `%sys-args`; a `.kq` file with no program
-//! in the image runs as it is, as bytecode. The program's value is its output, or (error . MESSAGE).
 
 use ql::kernel::{Value, image, text};
 

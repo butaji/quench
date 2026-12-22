@@ -1,31 +1,15 @@
-//! The seed reader: QuenchCode text to KQ values, all the Rust a program needs before the QC front
-//! end (qc/kernel/syntax/core.qc) takes over.
-//!
-//! Atoms: integers (`-12`, `0x1F`), floats (`1.5`, `2e3`), strings with escapes, symbols, `#t`, `#f`
-//! and `nil`. `'x` reads as `(quote x)`, `` `x `` as `(quasiquote x)`, `,x` as `(unquote x)` and
-//! `,@x` as `(unquote-splicing x)`; `;` starts a comment to the end of the line.
-//!
-//! A string is the symbol of its text. As code it reads as `(quote SYMBOL)`, so a bare symbol is
-//! always a variable; `nil` as code is the symbol `nil`. Quoted data reads as written: a string is
-//! its symbol and `nil` is the empty list. A quasiquote's template reads as data, its unquotes as
-//! code again.
 
 use std::rc::Rc;
 
 use super::{Value, intern};
 
-/// Bytes that end an atom.
 const DELIMITERS: &[u8] = b"()';\"`,";
 
-/// The prefixes that wrap the next form, longest first: their text and the form's head.
 const PREFIXES: &[(&str, &str)] = &[("'", "quote"), ("`", "quasiquote"), (",@", "unquote-splicing"), (",", "unquote")];
 
-/// The kernel forms' heads and the counts of their parts, head included, that code may write:
-/// `if` takes an optional else, the bodies of `fn`, `let`, `reset` and `shift` are sequences.
 const ARITY: &[(&str, usize, usize)] =
     &[("if", 3, 4), ("quote", 2, 2), ("fn", 3, usize::MAX), ("let", 3, usize::MAX), ("reset", 2, usize::MAX), ("shift", 3, usize::MAX)];
 
-/// How the form being read reads: as code, as quoted data, or as a quasiquote's template.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Code,
@@ -34,7 +18,6 @@ enum Mode {
 }
 
 impl Mode {
-    /// The mode of the operands of a form headed by `head`.
     fn under(self, head: &Value) -> Mode {
         let Value::Sym(h) = head else { return self };
         match (self, h.as_str()) {
@@ -53,7 +36,6 @@ struct Reader<'s> {
     mode: Mode,
 }
 
-/// The top-level forms of `src`, in order.
 pub fn read_all(src: &[u8]) -> Result<Vec<Value>, String> {
     let mut r = Reader { src, pos: 0, line: 1, mode: Mode::Code };
     let mut forms = Vec::new();
@@ -67,7 +49,6 @@ fn list(items: Vec<Value>) -> Value {
     items.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail))))
 }
 
-/// Whether the code form `items`, opened on `line`, has as many parts as its kernel head takes.
 fn arity(items: &[Value], line: u32) -> Result<(), String> {
     let Some(Value::Sym(h)) = items.first() else { return Ok(()) };
     match ARITY.iter().find(|(name, ..)| *name == h.as_str()) {
@@ -87,7 +68,6 @@ impl Reader<'_> {
         format!("qc read: line {}: {what}", self.line)
     }
 
-    /// Skips whitespace and comments; whether a byte remains.
     fn skip_blank(&mut self) -> bool {
         while let Some(b) = self.peek() {
             match b {
@@ -209,7 +189,6 @@ impl Reader<'_> {
     }
 }
 
-/// The number `text` spells, if it spells one.
 fn number(text: &str) -> Option<Value> {
     let (negative, digits) = text.strip_prefix('-').map_or((false, text), |d| (true, d));
     if !digits.starts_with(|c: char| c.is_ascii_digit()) {
@@ -217,7 +196,6 @@ fn number(text: &str) -> Option<Value> {
     }
     let int = match digits.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16).ok().map(|u| if negative { (u as i64).wrapping_neg() } else { u as i64 }),
-        // Signed, so the least integer reads as one.
         None => text.parse::<i64>().ok(),
     };
     match (int, text.parse::<f64>()) {

@@ -1,18 +1,9 @@
-//! The bytecode VM. Its registers and its frames are two stacks of words in regions `Mem` mapped, so the
-//! QC collector scans them as roots like any other words. A frame is a suspended activation: its closure,
-//! its resume pc, its register base, the register that receives the value the activation above it
-//! returns, and whether it delimits a `reset`. Calls and returns never recurse on the Rust stack.
-//! `shift` copies the frames above the nearest delimiter, with their registers, into a continuation
-//! object; applying one reinstates a fresh copy, so continuations are multi-shot. Closures, pairs,
-//! blocks and continuations are objects of the heap (layout.qc). An instruction that cannot allocate
-//! calls the heap's refill (heap.qc) as a frame whose return retries it.
 
 use super::bc::{Arg, Code, Insn};
 use super::mem::{self, CLO_CAPS, CLO_CODE, FRAME_BASE_SHIFT, FRAME_RET_MASK, FRAME_RET_SHIFT, FRAME_WORDS, Fault, K_CLO, K_KONT, KONT_LIVE, KONT_NFRAMES, KONT_NREGS, KONT_REGS, Mem, S_ALLOCATED, S_FRAMES_TOP, S_OVERFLOW, S_REFILL, S_REGS_TOP, W};
 use super::ops::{self, OPS};
 use super::{Value, lift, show_w};
 
-/// A frame, decoded; `delim` marks the delimiter of a `reset` or of a continuation application.
 #[derive(Clone, Copy)]
 struct Entry { clo: W, pc: usize, base: usize, ret: u16, delim: bool }
 
@@ -27,20 +18,14 @@ impl Entry {
     }
 }
 
-/// What an instruction does to the control; `Done` and `Error` leave the value in `Vm::out` or the
-/// message in `Vm::err`, so a flow is one word and returns in a register.
 enum Flow { Next, Done, Error }
 
 struct Vm<'a> { codes: &'a [Code], code: &'a Code, mem: Mem, regs: *mut W, top: usize, frames: *mut W, nf: usize, cur: W, pc: usize, base: usize, out: W, err: String, overflowing: bool }
 
-/// Runs the program `codes[top]` to its value.
 pub fn run(codes: &[Code], top: u32, mem: Mem) -> Result<Value, String> {
     run_counting::<false>(codes, top, mem, &mut [], u64::MAX)
 }
 
-/// Runs the program `codes[top]` to its value and, when `COUNT`, adds to `counts[c]` the instructions
-/// that code `c` ran and the times it was entered (its first instruction ran); a counted run stops
-/// with an error once it has run `limit` instructions.
 pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, counts: &mut [(u64, u64)], limit: u64) -> Result<Value, String> {
     let code = &codes[top as usize];
     let cur = match mem.alloc(K_CLO, 1) { Ok(c) => c, Err(_) => return Err("no heap for the program".into()) };
@@ -54,7 +39,6 @@ pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, count
         if COUNT {
             if left == 0 { return Err(format!("instruction limit {limit} reached")) }
             left -= 1;
-            // SAFETY: `code` is an element of `codes`.
             let c = &mut counts[unsafe { (code as *const Code).offset_from(codes.as_ptr()) } as usize];
             c.0 += 1;
             c.1 += u64::from(m.pc == 0);
@@ -126,9 +110,7 @@ impl<'a> Vm<'a> {
             Insn::TailCall { f, args } => {
                 let f = self.load(f);
                 let at = self.push_args(args);
-                // The arguments move down over the frame they replace.
                 let n = self.top - at;
-                // SAFETY: both ranges are inside the register stack; `copy` allows the overlap.
                 unsafe { std::ptr::copy(self.regs.add(at), self.regs.add(self.base), n) }
                 self.top = self.base + n;
                 return self.apply(f, self.base);
@@ -160,7 +142,6 @@ impl<'a> Vm<'a> {
 
     fn fault(&mut self, e: String) -> Flow { self.err = e; Flow::Error }
 
-    /// Stops the instruction: a refill call, after which it is retried, or a fault.
     fn stop(&mut self, f: Fault) -> Flow {
         match f {
             Fault::Error(e) => self.fault(e),
@@ -177,7 +158,6 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// Stores `v` in `dst`, or stops.
     #[inline(always)]
     fn put(&mut self, dst: u16, v: Result<W, Fault>) -> Flow {
         match v {
@@ -186,13 +166,11 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// The code of the closure `c`.
     fn code_of(&self, c: W) -> &'a Code {
         let codes = self.codes;
         &codes[mem::get(c, CLO_CODE).payload() as usize]
     }
 
-    /// Applies `f` to the arguments in the registers from `at` on.
     #[inline(always)]
     fn apply(&mut self, f: W, at: usize) -> Flow {
         let n = self.top - at;
@@ -205,14 +183,12 @@ impl<'a> Vm<'a> {
                 return Flow::Next;
             }
         } else if self.mem.is(f, K_KONT) && n == 1 {
-            // The frame that calls the continuation is its delimiter.
             if self.nf > 0 { let mut e = self.frame(self.nf - 1); e.delim = true; self.set_frame(self.nf - 1, e) }
             self.top -= 1;
             let v = self.reg_abs(self.top);
             let r = self.top;
             let (nregs, nframes) = (mem::get(f, KONT_NREGS).payload() as usize, mem::get(f, KONT_NFRAMES).payload() as usize);
             if self.over(r + nregs, self.nf + nframes) { return self.fault("stack overflow".into()) }
-            // SAFETY: the continuation's words and the stacks are disjoint mapped memory.
             unsafe { std::ptr::copy_nonoverlapping(mem::slot_ptr(f, KONT_REGS), self.regs.add(r), nregs) }
             self.top += nregs;
             let frames = KONT_REGS + nregs;
@@ -229,8 +205,6 @@ impl<'a> Vm<'a> {
         self.fault(format!("cannot apply {} to {n} operands", show_w(f)))
     }
 
-    /// Whether stacks of `regs` registers and `frames` frames pass the limit: the soft one, or while the
-    /// language's overflow closure runs, the slack past it. A call within the soft limit ends that state.
     #[inline(always)]
     fn over(&mut self, regs: usize, frames: usize) -> bool {
         let slack = if self.overflowing { mem::STACK_SLACK / 2 } else { 0 };
@@ -239,8 +213,6 @@ impl<'a> Vm<'a> {
         over
     }
 
-    /// A call at `at` past the stack limit: the language's overflow closure (S-OVERFLOW) runs in its
-    /// place, with no operand, so the language raises its own error; without one, or past the slack, a fault.
     #[cold]
     fn overflow(&mut self, at: usize) -> Flow {
         let h = self.mem.st(S_OVERFLOW);
@@ -252,9 +224,6 @@ impl<'a> Vm<'a> {
 
     fn kont_frame(&self, k: W, i: usize) -> Entry { Entry::of(&[mem::get(k, i), mem::get(k, i + 1), mem::get(k, i + 2)]) }
 
-    /// Captures the frames above the nearest delimiter, and calls `f` on the continuation as the body
-    /// of the reset: the delimiter stays, now the caller of `f`. The continuation is allocated first, so
-    /// a refill retries the shift with nothing changed.
     fn shift(&mut self, dst: u16, f: W) -> Flow {
         let Some(i) = (0..self.nf).rev().find(|&i| self.frame(i).delim) else { return self.fault("shift outside reset".into()) };
         let d = self.frame(i);
@@ -265,7 +234,6 @@ impl<'a> Vm<'a> {
         mem::set(k, KONT_NFRAMES, W::uint(nframes as u64));
         let live = Entry { clo: self.cur, pc: self.pc, base: self.base - cut, ret: dst, delim: false };
         for (j, w) in live.words().into_iter().enumerate() { mem::set(k, KONT_LIVE + j, w) }
-        // SAFETY: the registers above the cut and the continuation's words are disjoint mapped memory.
         unsafe { std::ptr::copy_nonoverlapping(self.regs.add(cut), mem::slot_ptr(k, KONT_REGS), nregs) }
         for j in 0..nframes {
             let e = self.frame(i + 1 + j);
@@ -278,7 +246,6 @@ impl<'a> Vm<'a> {
         self.apply(f, cut)
     }
 
-    /// Pushes the values of `args` as the next registers; returns where they start.
     #[inline(always)]
     fn push_args(&mut self, args: &[Arg]) -> usize {
         let at = self.top;
@@ -302,7 +269,6 @@ impl<'a> Vm<'a> {
         Ok(())
     }
 
-    /// Runs op `op` on the operands.
     #[inline(always)]
     fn prim(&mut self, op: u16, args: &[Arg]) -> Result<W, Fault> {
         let f = OPS[op as usize].2;
@@ -321,11 +287,8 @@ impl<'a> Vm<'a> {
         }
     }
 
-    // SAFETY of the stack accessors below: the register and frame stacks are mapped regions of
-    // REGS-RESERVE and FRAMES-RESERVE bytes; every index is below the stack's top.
     #[inline(always)] fn reg(&self, r: u16) -> W { self.reg_abs(self.base + r as usize) }
     #[inline(always)] fn reg_abs(&self, i: usize) -> W { unsafe { *self.regs.add(i) } }
-    /// Stores `v` in register `r`.
     #[inline(always)] fn set(&mut self, r: u16, v: W) { unsafe { *self.regs.add(self.base + r as usize) = v } }
     #[inline(always)] fn push(&mut self, v: W) { unsafe { *self.regs.add(self.top) = v } self.top += 1 }
     fn frame(&self, i: usize) -> Entry { Entry::of(unsafe { std::slice::from_raw_parts(self.frames.add(i * FRAME_WORDS), FRAME_WORDS) }) }
