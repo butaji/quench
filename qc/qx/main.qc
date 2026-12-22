@@ -47,7 +47,7 @@
 (define (expand-in! files extra checked? slot env)
   (let ((key (ex-key files extra)))
     (begin (if (%sys-load (list (memo-as (cat (list "expand " (base-of (last-of files)))) (EXPANDED) (cat (list key ".qc")) (fn (tmp path) (expand-new! files extra tmp)))) #f slot) 0 (fail (%sys-text (%sys-value slot))))
-           (if checked? (begin (slow-ok! key files slot env) (no-more! key files extra slot env)) (if (%eq? (%sys-show extra) "(unbound-only)") 0 (bound-ok! key files slot env)))
+           (if checked? (begin (slow-ok! key files slot env) (no-more! key files extra slot env)) (let ((x (%sys-show extra))) (if (%eq? x "(unbound-only)") 0 (begin (bound-ok! key files slot env) (if (%eq? x "(outside-writes-of)") 0 (no-more! key files extra slot env))))))
            (kept slot))))
 (define (expand-new! files extra tmp)
   (let ((units (append (map (fn (f) (list (list f) (quote ()))) files) (list (list (quote ()) extra)))))
