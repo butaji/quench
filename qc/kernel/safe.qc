@@ -42,7 +42,7 @@
   (let ((d (raw-walk-all (args-of e) rs (raw-walk (nth e 2) rs dirty st s) st s)))
     (begin (raw-args! e rs st) (deref-args! e dirty st s)
            (if (tbl-has? (nth st 0) (call-head e)) rs (if (tbl-has? (nth st 4) (call-head e)) d rs)))))
-(define DEREF-OPS (tbl-set-of (quote (%peek %poke %peek8 %poke8 %madvise))))
+(define DEREF-OPS (tbl-set-of (quote (%peek %word %poke %peek8 %poke8 %madvise))))
 (define (deref-op? e) (tbl-has? DEREF-OPS (op-name e)))
 (define (vars-in e xs) (fold-nodes e (fn (acc n) (if (tag? n (quote V)) (if (has-id? (var-id n) xs) (%cons (var-id n) acc) acc) acc)) (quote ())))
 (define (deref-hit! e dirty st s) (each (fn (x) (raw-hit! st s x)) (vars-in e dirty)))
