@@ -408,13 +408,6 @@
 (define (cal-code-index c cy mc ov)
   (let ((m (if (code-of-cal? c mc) (cal-code-find c cy mc 1) (throw-range (quote invalid-month-code)))))
     (if (= m 0) (cal-code-fallback c cy mc ov) m)))
-(define (cal-resolve-month c y mo mc ov cur)
-  (cond ((not (%null? mo))
-         (let ((m (int-trunc mo)))
-           (if (%null? mc) m
-               (if (= m (cal-code-index c y mc ov)) m (throw-range (quote month-code-mismatch))))))
-        ((not (%null? mc)) (cal-code-index c y mc ov))
-        (else cur)))
 (define (pd-era c y m d)
   (case c
     ((gregory) (if (>= y 1) (list (quote ce) y) (list (quote bce) (- 1 y))))
