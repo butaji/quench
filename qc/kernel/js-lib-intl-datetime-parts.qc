@@ -26,7 +26,7 @@
   (cond ((%null? a) b) ((%null? b) a)
         (else (rev-onto (rev a) (%cons (dtf-part (quote literal) sep) b)))))
 (define (dtf-cat a b) (cond ((%null? a) b) ((%null? b) a) (else (rev-onto (rev a) b))))
-(define (dtf-pad s w) (if (%lt (%byte-len s) w) (dtf-pad (%symcat "0" s) w) s))
+(define (dtf-pad s w) (tpad-start s w "0"))
 (define (dtf-take xs n) (if (if (%null? xs) #t (%eq? n 0)) (quote ()) (%cons (%car xs) (dtf-take (%cdr xs) (%sub n 1)))))
 (define (dtf-h12? hc) (if (%eq? hc "h12") #t (%eq? hc "h11")))
 (define (dtf-h12 h) (let ((r (%rem h 12))) (if (%eq? r 0) 12 r)))
