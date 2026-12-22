@@ -9,7 +9,7 @@
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (dtf-bound (dtf-this F this P)))) (quote ()) 4)
       (def-builtins P (list (bi (quote formatToParts) 1 (quote any) (quote (any)) (fn (t a) (mkarray (map dtf-part-object (dtf-parts-of (dtf-this F t P) a)))))
-                            (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this F t P) a b)))))
+                            (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (dtf-text (dtf-range-parts (dtf-this F t P) a b))))
                             (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this F t P) a b)))))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (dtf-resolved (dtf-this F t P))))))
       (install-intl-date-methods r)
