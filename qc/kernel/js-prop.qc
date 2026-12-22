@@ -14,7 +14,7 @@
   (cond ((%eq? k (quote length))
          (if (desc-has? d 16)
              (let ((n (to-uint32 (%load d 0))))
-               (if (not (same-value-num n (to-number (%load d 0)))) (throw-range (quote invalid-array-length))
+               (if (not (same-value-num n (to-number (%load d 0)))) (throw-range (quote invalid-length))
                    (let ((cur (own-entry o k)))
                      (if (not (ord-check cur d)) #f
                          (if (if (%eq? (%and (%load o 6) 2) 2) (not (%eq? n (%load o 5))) #f) #f
@@ -82,4 +82,4 @@
 (define (PROXY-CALL f this args) (proxy-hook 0 (list (quote apply) f this args)))
 (define (PROXY-CONSTRUCT f args nt) (proxy-hook 0 (list (quote construct) f args nt)))
 (define PROXY-TRAP (box (quote ())))
-(define (proxy-hook z args) (let ((h (%load PROXY-TRAP 0))) (if (%null? h) (throw-type (quote proxy-unsupported)) (h args))))
+(define (proxy-hook z args) (let ((h (%load PROXY-TRAP 0))) (if (%null? h) (throw-type (quote unsupported)) (h args))))
