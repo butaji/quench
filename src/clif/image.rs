@@ -67,11 +67,21 @@ pub fn map_image(base: usize, len: usize, src: &mut impl std::io::Read) -> R<Are
     Ok(arena)
 }
 
+pub struct Executable {
+    arena: Arena,
+    offsets: Vec<usize>,
+}
+
+impl Executable {
+    pub fn entry(&self, index: usize) -> usize { self.arena.base() + self.offsets[index] }
+}
+
 /// # Safety
-/// `base` must own a writable, trusted code image produced by `emit`. Its
+/// `arena` must own a writable, trusted code image produced by `emit`. Its
 /// relocation sites and symbol indices must be valid, and no thread may
 /// execute the code until all relocations have been installed.
-pub unsafe fn link_shims(base: usize, n: usize, shim: impl Fn(&str) -> Option<usize>) -> R<Vec<usize>> {
+pub unsafe fn link_shims(arena: Arena, n: usize, shim: impl Fn(&str) -> Option<usize>) -> R<Executable> {
+    let base = arena.base();
     let word = |at: usize| unsafe { ((base + at) as *const u32).read_unaligned() } as usize;
     if unsafe { std::slice::from_raw_parts(base as *const u8, IMAGE_MAGIC.len()) } != IMAGE_MAGIC || word(IMAGE_MAGIC.len()) != n {
         return Err("not a code image for this interpreter".into());
@@ -95,5 +105,6 @@ pub unsafe fn link_shims(base: usize, n: usize, shim: impl Fn(&str) -> Option<us
         at += 2 * WORD;
         code::writing(|| unsafe { ((base + site) as *mut usize).write_unaligned(addrs[i]) });
     }
-    Ok(offsets)
+    arena.make_executable().map_err(|e| format!("cannot seal native code image: {e}"))?;
+    Ok(Executable { arena, offsets })
 }
