@@ -160,7 +160,7 @@
   (%cons (quote shared) (dtf-part (quote literal) (dtf-sep o))))
 (define (dtf-sep o)
   (let ((pat (cldr-get (cldr-at (dtf-cal o) (list "dateTimeFormats" "intervalFormats")) "intervalFormatFallback")))
-    (tsub pat 3 (- (tlen pat) 3))))
+    (if (str? pat) (tsub pat 3 (- (tlen pat) 3)) EMPTY)))
 (define (dtf-comma-at a b k)
   (cond ((if (%null? a) #t (%null? b)) -1)
         ((not (dtf-same-part? (%car a) (%car b))) -1)
