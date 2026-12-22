@@ -5,6 +5,7 @@
 mod bc;
 mod bcvm;
 mod mem;
+pub mod native;
 mod ops;
 mod read;
 pub mod image;
@@ -61,8 +62,7 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
     };
-    // each prelude part is a let around the rest, so its bindings are set before the next part runs
-    [SHAPE, &format!("{LAYOUT}{HEAP}")].into_iter().try_fold(compile(form)?, |body, part| {
+    prelude().iter().try_fold(compile(form)?, |body, part| {
         let prelude = read::read_all(format!("({part})").as_bytes())?;
         let [binds] = &prelude[..] else { unreachable!("a prelude part is one list") };
         let (names, inits) = bindings(binds)?;
@@ -90,6 +90,12 @@ fn forms(text: &str) -> Result<Value, String> {
 
 /// The heap prelude, the first bindings of every program: the layout and the collector, then the
 /// object model (shapes), which allocates.
+/// The prelude's parts, innermost first: each is a let around the rest, so its bindings are set
+/// before the next part runs.
+fn prelude() -> [String; 2] {
+    [SHAPE.into(), format!("{LAYOUT}{HEAP}")]
+}
+
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
 const SHAPE: &str = include_str!("../../qc/kernel/shape.qc");
