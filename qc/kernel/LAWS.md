@@ -30,6 +30,8 @@ once every QC program in the tree passes it. The check belongs to the build: qx 
 | Rule | What it refuses | Fast form |
 |---|---|---|
 | append-in-loop | A loop (a function that calls itself) passes on an append walk of its own parameter: `(loop ... (snoc acc x))`, `(loop ... (app acc ys))`. Each pass copies the accumulator. | Cons onto the front and reverse once at the end, or fill a block. |
+| search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`) a list it passes on unchanged in every call of itself. Zips (two walked lists), structural compares and fixed-depth calls (a constant counter) are not counted. | Build a set or table once before the loop (`tbl-set-of`, `tbl-new` in lib/table.qc), or search once and pass on what you need. |
+| fixed-table-search | A membership test (an `if`/`cond` test, through `not`/`and`/`or`) that searches a list fixed in the text: a quoted list or a define of one. | `case` on the literal keys: one hash, a binary tree of int compares, one byte compare; it folds away for a static key in mix. |
 
 ## Rules next, in ICE order
 
@@ -39,8 +41,6 @@ then the collector.
 
 | Rule | What it will refuse | Fast form | Answer |
 |---|---|---|---|
-| search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`) a list it passes on unchanged in every call of itself: the same search in every pass. Zips (two walked lists), structural compares and fixed-depth calls (a constant counter) are not counted. 37 sites, now 12: spec.qc 4 (mix thread), JS grammar 8 (JS grammar thread). | `tbl-set-of`/`tbl-new` in qc/kernel/lib/table.qc, or search once before the loop. For mix, static tables stay lists, tries or `case`, walked with a static key. | qx error once the 12 are fixed |
-| fixed-table search | A search over a quoted list or a define of one (`(assq h forms)`, `(mem? s KEYWORDS)`), and `%eq?` chains over one variable against literals. | `case` (landed): one hash, a binary tree of int compares, one byte compare; folds away for a static key in mix. | qx error |
 | repeated pure expression | The same pure expression twice with nothing it reads changed in between, or recomputed from loop-invariant parameters in every pass (`probe`: `(key-at b i)` twice, `(cap b)` each pass). | Bind it once with `let`; pass the invariant value on. | qx error |
 | one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | `qc/kernel/unfold.qc` (landed, shared with mix): queens 11.0M to 10.1M instructions. One pass costs ~20M, so it runs at build time only. | by design |
 | list walk by static index | Reaching a value by walking a list to a position known at compile time (`nth`, `kid`, `env-box`). | Blocks with fixed slots. | by design, then qx error |
