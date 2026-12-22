@@ -17,7 +17,6 @@
 (define ISO-CALN 16)
 (define ISO-CRIT 17)
 (define ISO-SUB 18)
-(define ISO-FORM-NONE 0)
 (define ISO-FORM-DATE 1)
 (define ISO-FORM-YM 2)
 (define ISO-FORM-MD 3)

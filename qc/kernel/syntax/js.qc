@@ -1,6 +1,5 @@
 (define STRICT 0) (define IN-FN 0) (define IN-GEN 0) (define IN-ASYNC 0) (define ALLOW-IN 1)
 (define PARENS 0)
-(define SITE 0)
 
 (define TAGS (%alloc 256))
 (define (tag s)

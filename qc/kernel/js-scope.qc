@@ -73,8 +73,6 @@
 (define (get-global-soft name rm)
   (let ((l (global-lex-of name rm)))
     (if (%null? l) (if (js-has (realm-g rm) name) (js-get (realm-g rm) name) (quote ())) (box-read (%cdr l)))))
-(define (cx-global name rm) (fn (env) (get-global name rm)))
-(define (set-global name v) (js-put G name v #f))
 (define (cx-set name sc)
   (let ((r (resolve name sc 0)))
     (if (if (pair? r) (%eq? (%cdr r) (quote with)) #f)

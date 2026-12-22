@@ -46,7 +46,6 @@
   (let ((op TK)) (next!) (let ((a (unary!))) (if (is? (quote **)) (unexpected) 0) (n2 (quote Unary) (str-of op) a))))
 (define (update-prefix!)
   (let ((op TK)) (next!) (n3 (quote Update) (str-of op) 1 (to-update-target (unary!)))))
-(define (await-unary-ahead?) (if (is? (quote await)) (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) (not IN-FN) 0)) 0))
 (define (await-expr!)
   (if (if IN-PARAMS 1 IN-STATIC) (unexpected) 0) (next!) (let ((a (unary!))) (if (is? (quote **)) (unexpected) (n1 (quote Await) a))))
 (define (postfix!)

@@ -119,10 +119,6 @@
   (if bare (ym-cy b) (cal-bag-year v c)))
 (define (ym-with-month b c cy mo mc ov)
   (cal-resolve-month c cy mo mc ov (ym-cm b)))
-(define (ym-check-dur d)
-  (if (if (= 0 (%load d U-WEEK)) (if (= 0 (%load d U-DAY)) (sb-zero? (dur-hms d)) #f) #f)
-      0
-      (throw-range (quote ym-day-units))))
 (define (ym-add b dur ov sgn)
   (if (%eq? (%load b YM-CAL) (quote iso8601)) (ym-add-iso b dur ov sgn) (ym-add-cal b dur ov sgn)))
 (define (ym-add-cal b dur ov sgn)

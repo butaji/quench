@@ -182,7 +182,6 @@
                         (- (num-expo s p2 j) (- (- p2 p1) dot)))
               (quote ())))))))
 
-(define (num-bytes-from s i) (let ((c (%symbyte s i))) (if (< c 0) (quote ()) (%cons c (num-bytes-from s (+ i 1))))))
 (define (num-codes ds) (if (%null? ds) (quote ()) (%cons (+ 48 (%car ds)) (num-codes (%cdr ds)))))
 (define (num-dig-run ds j n) (if (< j 0) (num-zero-run ds j n) (num-dig-from (num-drop ds j) n)))
 (define (num-zero-run ds j n)

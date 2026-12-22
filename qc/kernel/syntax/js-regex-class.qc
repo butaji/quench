@@ -157,7 +157,6 @@
 (define (rx-tag? h tag) (rx-same? (%cdr h) (%cdr tag)))
 (define (rx-kid el i) (rx-nth (%cdr el) i))
 (define (rx-bytes-of node) (%cdr node))
-(define (rx-cp-count bs) (if (%null? bs) 0 (%add (if (%eq (%and (%car bs) 192) 128) 0 1) (rx-cp-count (%cdr bs)))))
 (define (rx-strs-long? xs)
   (if (%null? xs) 0 (if (%eq? (%kind (%car xs)) (quote int)) (rx-strs-long? (%cdr xs)) 1)))
 (define (rx-el-strings? el)

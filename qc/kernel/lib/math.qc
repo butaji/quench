@@ -4,7 +4,6 @@
 (define (lo32 x) (%and (%fbits x) 0xffffffff))
 (define (words hi lo) (%bitsf (%or (%shl hi 32) lo)))
 (define (zero-lo x) (%bitsf (%and (%fbits x) HI-ONLY)))
-(define (set-lo x lo) (%bitsf (%or (%and (%fbits x) HI-ONLY) lo)))
 (define (set-hi x hi) (words hi (lo32 x)))
 (define (neg-bit? x) (%lt (%fbits x) 0))
 (define (poly t cs) (if (%null? (%cdr cs)) (%car cs) (%fadd (%car cs) (%fmul t (poly t (%cdr cs))))))
