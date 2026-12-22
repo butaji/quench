@@ -144,7 +144,7 @@
           (%store A1 c f)
           (if (%eq ctx 1) (set-bit c CTX) 0)
           (set! CALLCTX (if (%eq ctx 1) 1 (nonlinear? CUR)))
-          (call-cands (nth f 1) as (len as) c nodes)))))
+          (begin (%store TGT c (quote ())) (call-cands (nth f 1) as (len as) c nodes))))))
 (define (call-cands ls as n c nodes)
   (if (%null? ls) BOT
       (let ((rest (call-cands (%cdr ls) as n c nodes)))
@@ -266,7 +266,7 @@
          (if (bit? l LIFTED) (ones as) (%load HOME l))))
 (define (target c l as)
   (let ((t (begin (set! FULL 0) (body-for l (site-key c l as) as))))
-    (begin (if (%eq (%load INQ t) 0) (enq t) 0) (%store TGT c (put-tgt l t (%load TGT c))) t)))
+    (begin (if (%eq (%load INQ t) 0) (enq t) 0) (%store TGT c (%cons (list l t) (%load TGT c))) t)))
 (define LEAF (%alloc 1))
 (define (site-key c l as) (let ((k (base-key c l as))) (if (%eq (world-of (%load ENCL c)) 1) (%cons -1 k) k)))
 (define (base-key c l as) (if (%eq (maker? l) 1) (%cons c (sig as)) (if (%eq (data-sel? l) 1) (begin (set! VISIT (%add VISIT 1)) (map data-key as)) (sig as))))
@@ -297,7 +297,6 @@
         (else (leaf-kids t acc))))
 (define (maker-ref? f) (if (%eq? (%car f) (quote V)) (let ((e (%load INITN (nth f 1)))) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote L)) (maker? (nth e 1)) 0) 0)) 0))
 (define (leaf-kids ts acc) (if (%null? ts) acc (if (%eq? (%kind ts) (quote list)) (leaf-kids (%cdr ts) (leaf-scan (%car ts) acc)) acc)))
-(define (put-tgt l t al) (if (%null? al) (list (list l t)) (if (%eq (%car (%car al)) l) (%cons (list l t) (%cdr al)) (%cons (%car al) (put-tgt l t (%cdr al))))))
 (define (body-for l g as)
   (if (equal? g (home-sig l as)) l
       (let ((hit (assoc-sig g (%load COPIES l))))

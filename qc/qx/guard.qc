@@ -45,7 +45,7 @@
 (define (save-text! path t) (let ((tmp (cat (list path "." (PID) ".tmp")))) (begin (%sys-write tmp t) (%sys-rename tmp path))))
 (define (untyped-verdict! dir w now then)
   (let ((ns (keep non-blank? (lines-of now))) (ts (keep non-blank? (lines-of then))))
-    (let* ((ix (def-index)) (grown (grown-files ix ns (old-index dir) ts row-fn)))
+    (let ((grown (grown-files #f ns #f ts row-fn)))
       (if (%null? grown) 0 (fail (untyped-refusal w (let ((g (tbl-set-of grown))) (keep (fn (l) (tbl-has? g (fn-key (row-fn l)))) ns)) grown))))))
 (define (non-blank? l) (< 0 (%byte-len l)))
 (define (new-rows ns ts) (let ((seen (tbl-new 0))) (begin (each (fn (t) (let ((k (no-digits t))) (tbl-put! seen k (+ 1 (tbl-get seen k 0))))) ts) (keep (fn (l) (fresh-row? seen (no-digits l))) ns))))

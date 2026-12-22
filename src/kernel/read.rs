@@ -130,7 +130,7 @@ impl Reader<'_> {
             }
             Some(b'"') => {
                 self.pos += 1;
-                let s = Value::Sym(intern(&String::from_utf8_lossy(&self.string()?)));
+                let s = match String::from_utf8(self.string()?) { Ok(t) => Value::Sym(intern(&t)), Err(e) => Value::Bytes(std::rc::Rc::new(e.into_bytes())) };
                 Ok(if self.mode == Mode::Code { list(vec![Value::Sym(intern("quote")), s]) } else { s })
             }
             _ => self.atom(),
@@ -205,6 +205,8 @@ impl Reader<'_> {
         let text = std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| self.error("atom is not UTF-8"))?;
         Ok(match text {
             "nil" if self.mode != Mode::Code => Value::Nil,
+            "#t" => Value::Bool(true),
+            "#f" => Value::Bool(false),
             _ => number(text).unwrap_or_else(|| Value::Sym(intern(text))),
         })
     }
