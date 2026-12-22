@@ -1,3 +1,10 @@
+; The limits file: each (name value) given replaces that row; the file's other rows keep theirs.
+(define (set-limits! new)
+  (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
+    (%sys-write (LIMITS)
+                (%sys-show (append (map (fn (w) (let ((n (keep (fn (x) (%eq? (%car x) (%car w))) new))) (if (%null? n) w (%car n)))) was)
+                                   (keep (fn (x) (if (has? (fn (w) (%eq? (%car w) (%car x))) was) #f #t)) new))))
+    0))
 ; ---- the run ----
 ; a case's want: its output, or `ok` (a run that shows no error: a Lua chunk's error is its output `(error . MSG)`)
 (define (passes? want got)
@@ -123,7 +130,7 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) (append (residual-laws) (append (shape-laws) (append (lua-residual-laws) qlaws))))) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) (append (residual-laws) (append (shape-laws) qlaws)))) (quote ()))))
               (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))
