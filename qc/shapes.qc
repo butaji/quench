@@ -50,7 +50,7 @@
  (takes refs lterm _) (takes refs-binds lbinds _) (takes nodes-under lterm lterms) (gives nodes-under lterms) (takes nodes-onto lterm lterms) (gives nodes-onto lterms) (takes nodes-all lterms lterms) (gives nodes-all lterms) (takes nodes-in-binds lbinds lterms) (gives nodes-in-binds lterms)
  (takes body-nodes lterm) (gives body-nodes lterms) (takes deep-onto lterms lterms) (gives deep-onto lterms) (takes deep-nodes lterm) (gives deep-nodes lterms) (gives lam-of lamnode) (gives or-parts lterms) (takes or-parts lterm) (gives arg-at arg) (takes arg-at lterms int)
  (gives param-at int)
- (gives binds-in (seq (pair sym (pair any nil))))
+ (gives let-binds (seq (pair sym (pair any nil))))
  (type summ (pair int (pair ints (pair lterms (pair (seq lterms) nil)))))
  (gives summary summ) (takes summary (pair int (pair lamnode nil)))
  (takes sum-id summ) (takes sum-params summ) (takes sum-nodes summ) (takes sum-calls summ)

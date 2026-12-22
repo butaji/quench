@@ -4,3 +4,4 @@
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (id-num x) (if (%eq? (%kind x) (quote int)) x 0))
+(define (item xs i) (if (%null? xs) (fail (quote no-such-item)) (if (%eq i 0) (%car xs) (item (%cdr xs) (%sub i 1)))))

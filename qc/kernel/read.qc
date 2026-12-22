@@ -2,7 +2,6 @@
 (define (caddr x) (%car (%cdr (%cdr x))))
 (define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))
 (define (nth4 x) (cadddr (%cdr x)))
-(define (item xs i) (if (%null? xs) (fail (quote no-such-item)) (if (%eq i 0) (%car xs) (item (%cdr xs) (%sub i 1)))))
 (define (part-at d i) (if (pair? d) (if (%eq i 0) (%car d) (part-at (%cdr d) (%sub i 1))) (fail (quote no-such-part))))
 (define (name-in-term d) (if (sym? d) d (fail (list (quote not-a-name) d))))
 (define (names-in d) (if (pair? d) (let ((x (name-in-term (%car d)))) (%cons x (names-in (%cdr d)))) (quote ())))
