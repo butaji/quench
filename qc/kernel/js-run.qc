@@ -44,6 +44,6 @@
   (let* ((sc (strict-sc ss (quote ()))) (lex (keep (fn (d) (pair? d)) (lexical-decls ss)))
          (vars (uniq (app (var-names ss) (app (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))) (if (strict? sc) (quote ()) (annexb-body ss))))))
          (sc2 (%cons (var-mark) (bind-names lex sc))) (run (cstmts (hoist-first ss) sc2)))
-    (begin (declare-vars vars) (note-global-lex lex)
+    (begin (global-fn-check (fn-decl-names ss) (quote ())) (declare-vars vars) (note-global-lex lex)
            (let ((r (run (push-locals (map sc-kind lex) (quote ()))))) r))))
 (define (declare-vars ns) (if (%null? ns) 0 (begin (if (js-has G (%car ns)) 0 (def-data G (%car ns) (quote ()) (%or 1 2))) (declare-vars (%cdr ns)))))

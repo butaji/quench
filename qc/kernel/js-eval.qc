@@ -37,6 +37,7 @@
     (begin
       (if (lex-clash? vars lex) (throw-syntax (quote redeclaration-in-eval)) 0)
       (if strict 0 (eval-global-check vars sc))
+      (if strict 0 (global-fn-check (fn-decl-names ss) sc))
       (if (if strict #f (if (%null? vars) #f (in-params? sc))) (throw-syntax (quote var-in-parameter-eval)) 0)
       (if strict 0 (begin (declare-eval-vars vars sc env) (declare-eval-vars annex sc env)))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
@@ -60,6 +61,15 @@
             ((if (js-has G n) #f (not (is-extensible G))) (throw-type (quote cannot-declare-global-var)))
             (else 0))
       0))
+(define (fn-decl-names ss) (map (fn (s) (name-of (kid s 1))) (keep is-fn ss)))
+(define (global-fn-check ns sc)
+  (if (%null? ns) 0
+      (begin (if (if (%eq? (var-home (%car ns) sc 0) (quote global)) (not (can-declare-global-fn? (%car ns))) #f) (throw-type (quote cannot-declare-global-fn)) 0)
+             (global-fn-check (%cdr ns) sc))))
+(define (can-declare-global-fn? n)
+  (let ((e (gopd G n)))
+    (if (%null? e) (is-extensible G)
+        (if (has-flag? e 4) #t (if (accessor? e) #f (if (has-flag? e 1) (has-flag? e 2) #f))))))
 (define (declare-eval-var n sc env)
   (let ((h (var-home n sc 0)))
     (cond ((%eq? h (quote lex)) (throw-syntax (quote redeclaration-in-eval)))
