@@ -227,7 +227,7 @@
 (define (json-level st d) (%store st 4 (%add (%load st 4) d)))
 (define (json-enter st o)
   (let ((stack (%load st 3)))
-    (if (json-on? stack o) (throw-type (quote converting-circular-structure-to-json)) (%store st 3 (%cons o stack)))))
+    (if (json-on? stack o) (throw-type (quote circular-structure)) (%store st 3 (%cons o stack)))))
 (define (json-leave st) (%store st 3 (%cdr (%load st 3))))
 (define (json-on? xs o) (if (%null? xs) 0 (if (%eq? (%car xs) o) 1 (json-on? (%cdr xs) o))))
 

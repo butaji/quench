@@ -241,7 +241,7 @@
           ((in? c 49 57) (rx-decimal!))
           (else (rx-escape-term (rx-escape-value! 0))))))
 (define (rx-escape-term v)
-  (if (if (%eq v -1) 1 (%eq v -2)) (rx-class-node 0 (list RX-CLS)) (rx-char-node v)))
+  (if (if (%eq v -1) 1 (%eq v -2)) (rx-class-value-node 0 (rx-el-val RX-CLS)) (rx-char-node v)))
 (define (rx-kref!)
   (if (if RX-U 1 (not (%null? RX-ALL)))
       (begin (adv! 1) (rx-want! 60)

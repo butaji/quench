@@ -9,7 +9,7 @@
 (define DT-SECOND-MAX 59)
 (define DT-MONTHS-PER-YEAR 12)
 
-(define (date-this v) (if (cls? v (quote date)) (%load v 3) (throw-type "this is not a Date object")))
+(define (date-this v) (if (cls? v (quote date)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (date-store o t) (begin (%store o 3 t) t))
 (define (date-head args) (if (%null? args) (quote ()) (%car args)))
 
@@ -96,14 +96,14 @@
   (cond ((if (%eq? hint (quote string)) #t (%eq? hint (quote default)))
          (ordinary-to-prim o (quote (toString valueOf))))
         ((%eq? hint (quote number)) (ordinary-to-prim o (quote (valueOf toString))))
-        (else (throw-type "Invalid hint"))))
+        (else (throw-type (quote invalid-option)))))
 
 (define (date-field-of this k)
   (let ((t (date-this this))) (if (nan? t) NOTNUM (%load (date-fields t) k))))
 (define (date-text-of this f)
   (let ((t (date-this this))) (if (nan? t) "Invalid Date" (f t))))
 (define (date-iso-of this)
-  (let ((t (date-this this))) (if (nan? t) (throw-range "Invalid time value") (date-iso t))))
+  (let ((t (date-this this))) (if (nan? t) (throw-range (quote out-of-range)) (date-iso t))))
 (define (date-json this)
   (let* ((o (to-object this)) (tv (to-primitive o (quote number))))
     (if (if (num? tv) (not (date-finite? tv)) #f) NULL
@@ -169,6 +169,6 @@
         (def-method proto (quote toGMTString) utc)
         (def-data proto SYM-TOPRIM
           (native "[Symbol.toPrimitive]" 1 (bi-run (quote any) (quote (any))
-            (fn (t hint) (if (obj? t) (date-prim t hint) (throw-type "Symbol.toPrimitive called on non-object")))))
+            (fn (t hint) (if (obj? t) (date-prim t hint) (throw-type (quote not-object))))))
           4)
         g))))
