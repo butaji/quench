@@ -144,7 +144,7 @@
   (cond ((%null? sc) 0)
         ((mark-is? (%car sc) BOUNDARY) 0)
         ((labels-mark? (%car sc))
-         (let ((hit (assoc-name n (%cdr (%car sc))))) (if (%eq? hit 0) (label-find n (%cdr sc)) (%cons (label-depth sc) (%cdr hit)))))
+         (let ((hit (assoc-name n (%cdr (%car sc))))) (if (pair? hit) (%cons (label-depth sc) (%cdr hit)) (label-find n (%cdr sc)))))
         (else (label-find n (%cdr sc)))))
 (define (block-labels ss i)
   (cond ((%null? ss) (quote ()))
@@ -161,7 +161,7 @@
 
 (define (cs-goto s sc)
   (let ((hit (label-find (kid s 1) sc)))
-    (if (%eq? hit 0) (cx-raise (quote "no visible label for goto")) (cx-const (%cons GOTO hit)))))
+    (if (not (pair? hit)) (cx-raise (quote "no visible label for goto")) (cx-const (%cons GOTO hit)))))
 (define (goto-past? r depth i)
   (if (%eq? (%kind r) (quote list)) (if (%eq? (%car r) GOTO) (if (%eq (%car (%cdr r)) depth) (%lt i (%cdr (%cdr r))) #f) #f) #f))
 (define (goto-run depth go i r env)
