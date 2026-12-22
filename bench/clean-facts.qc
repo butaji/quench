@@ -1,4 +1,9 @@
-(define (clean-test t) (clean-returns (clean t 8)))
+(define (results-of t)
+  (if (all? (fn (b) (fn? (nth b 1))) (nth t 1))
+      (let ((r (results (map (fn (b) (list (%car b) (nth (nth b 1) 1) (nth (nth b 1) 2))) (nth t 1)) (nth t 2))))
+        (list (quote let) (fn-binds-of (%car r)) (%cdr r)))
+      t))
+(define (clean-test t) (clean (results-of t) 8))
 (define (test-reads)
   (clean-test
     (quote (let ((b (%alloc 1)))
@@ -16,5 +21,5 @@
 (let ((reads (test-reads)) (result (test-result)))
   (list (occ (quote %symbyte) reads) (occ (quote %load) reads)
         (occ (quote %cons) result) (occ (quote %exit) result)
-        (equal? (clean-returns (test-escape)) (test-escape))
-        (equal? (clean-returns (test-mixed)) (test-mixed))))
+        (equal? (results-of (test-escape)) (test-escape))
+        (equal? (results-of (test-mixed)) (test-mixed))))
