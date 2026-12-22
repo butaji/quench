@@ -76,7 +76,7 @@
 (define (lua-error msg) (shift k (%cons (quote error) msg)))
 
 ; ---- numbers in arithmetic: a number, or a string that reads as one (else nil)
-(define (arith-num v) (cond ((num? v) v) ((str? v) (text->number v)) (else (quote ()))))
+(define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
 (define (bit-int v s)
   (cond ((int? v) v)
         ((if (flt? v) (%feq v (%i2f (%f2i v))) #f) (%f2i v))
