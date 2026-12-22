@@ -159,12 +159,14 @@
 (define (no-more! key files extra slot) (if (starts? "qc/" (in-tree (last-of files))) (no-more-than! (pushed-files files (PUSHED)) key files extra slot) 0))
 (define (no-more-than! old key files extra slot)
   (let ((was (if (%null? old) "" (ex-key old extra))))
-    (if (%eq? was key) 0
-        (each (fn (rule) (let ((now (found-by rule key slot))) (if (%null? now) 0 (no-more-rows! rule now old was files extra)))) (COMPARED)))))
+    (if (if (%eq? was key) #t (< 0 (%sys-mtime (writes-ok key was)))) 0
+        (begin (each (fn (rule) (let ((now (found-by rule key slot))) (if (%null? now) 0 (no-more-rows! rule now old was files extra)))) (COMPARED))
+               (save-text! (writes-ok key was) "ok")))))
+(define (writes-ok key was) (cat (list (CHECKED) "/" key "-" was ".writes-ok")))
 (define (no-more-rows! rule now old was files extra)
   (begin (if (%null? old) 0 (expand-in! old extra #f 26 (quote ())))
          (let ((then (if (%null? old) (quote ()) (found-by rule was 26))))
-           (if (%null? (grown-files (def-index) now (old-index (PUSHED)) then (fn (r) (%car r)))) 0 (fail (refusal (rows-less now then) files))))))
+           (if (%null? (grown-files #f now #f then (fn (r) (%car r)))) 0 (fail (refusal (rows-less now then) files))))))
 (define (rows-less xs ys) (if (%null? ys) xs (rows-less (row-less xs (%sys-show (%car ys))) (%cdr ys))))
 (define (row-less xs y) (if (%null? xs) xs (if (%eq? (%sys-show (%car xs)) y) (%cdr xs) (%cons (%car xs) (row-less (%cdr xs) y)))))
 (define (PROGRAMS)
