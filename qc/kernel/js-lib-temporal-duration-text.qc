@@ -20,7 +20,7 @@
   (let* ((o (options-of opts))
          (fsd (read-fraction-digits o))
          (mode (read-option o (quote roundingMode) (quote trunc) rounding-mode-of))
-         (su (read-option o (quote smallestUnit) U-AUTO unit-of-or-auto)))
+         (su (opt-unit-auto o (quote smallestUnit) U-AUTO)))
     (if (if (= su U-AUTO) #f (< su U-SECOND)) (throw-range (quote invalid-smallest-unit))
         (let* ((digits (if (= su U-AUTO) fsd (digits-of-unit su)))
                (step (dur-print-step digits))

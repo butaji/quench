@@ -147,7 +147,7 @@
 (define (sr-each-go rec f)
   (let ((x (iter-step rec #f)))
     (if (%eq? x DONE) #f (if (f x) (begin (iter-close rec #f) #t) (sr-each-go rec f)))))
-(define (sr-small? h r) (if (flt? (sr-size r)) #t (%le (om-size h) (sr-size r))))
+(define (sr-small? h r) (let ((n (sr-size r))) (if (flt? n) #t (%le (om-size h) n))))
 (define (st-copy rm h) (let ((n (st-new rm))) (begin (om-each h (fn (k v) (om-set! (%load n 3) k v))) n)))
 (define (st-union rm h o)
   (let* ((rec (sr-open (sr-of o))) (out (st-copy rm h)))
@@ -168,12 +168,12 @@
   (let* ((rec (sr-open (sr-of o))) (out (st-copy rm h)) (oh (%load out 3)))
     (begin (sr-each-go rec (fn (v) (begin (if (om-has? h v) (om-delete! oh v) (st-add! oh v)) #f))) out)))
 (define (st-subset? h o)
-  (let ((r (sr-of o)))
-    (if (if (flt? (sr-size r)) #f (%lt (sr-size r) (om-size h))) #f
+  (let* ((r (sr-of o)) (n (sr-size r)))
+    (if (if (flt? n) #f (%lt n (om-size h))) #f
         (om-every h (fn (k) (sr-has? r k))))))
 (define (st-superset? h o)
-  (let ((r (sr-of o)))
-    (if (if (flt? (sr-size r)) #t (%lt (om-size h) (sr-size r))) #f
+  (let* ((r (sr-of o)) (n (sr-size r)))
+    (if (if (flt? n) #t (%lt (om-size h) n)) #f
         (not (sr-each r (fn (v) (not (om-has? h v))))))))
 (define (st-disjoint? h o)
   (let ((r (sr-of o)))
