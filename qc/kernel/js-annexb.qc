@@ -66,5 +66,5 @@
 (define (annex-declarable? n sc)
   (let ((h (var-home n sc 0)))
     (cond ((%eq? h (quote lex)) #f)
-          ((%eq? h (quote global)) (if (mem? n (%load GLOBAL-LEX 0)) #f (if (js-has G n) #t (is-extensible G))))
+          ((%eq? h (quote global)) (if (tbl-has? (%load GLOBAL-LEX 0) n) #f (if (js-has G n) #t (is-extensible G))))
           (else #t))))
