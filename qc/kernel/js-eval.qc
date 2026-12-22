@@ -9,17 +9,25 @@
 ; level, in blocks and in if statements (loops and switch do not write it: a limit of this section).
 
 ; ---- parsing: the tree's statements, or a SyntaxError for the text
-(define (parse-script src)
-  (let ((t (PARSE src "eval" (quote script))))
+(define (parse-script src goal)
+  (let ((t (PARSE src "eval" goal)))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
         (kid t 1))))
+; the goal of a direct eval in the scope sc: strict code, new.target inside a function, and the private names in scope
+(define (eval-goal sc)
+  (list (quote eval) (if (strict? sc) 1 0) (if (%lt (slot-index (quote %nt) sc 0) 0) 0 1) 0 0 0 (eval-priv-names sc)))
+(define (eval-priv-names sc)
+  (if (%null? sc) (quote ())
+      (let ((r (eval-priv-names (%cdr sc))) (n (sc-name (%car sc))))
+        (if (priv-sym? n) (%cons n r) r))))
+(define (priv-sym? s) (%eq? (%symbyte s 0) 35))
 
 ; ---- the entry points
-; eval(v) called in the scope sc of the frame env (a direct eval); a non-string is the value itself
-(define (direct-eval-value v sc env)
-  (if (str? v) (eval-script (parse-script v) sc env) v))
-(define (indirect-eval-value v) (direct-eval-value v (quote ()) (quote ())))
+; eval(v) called in the scope sc of the frame env (a direct eval, parsed with goal); a non-string is the value itself
+(define (direct-eval-value v goal sc env)
+  (if (str? v) (eval-script (parse-script v goal) sc env) v))
+(define (indirect-eval-value v) (direct-eval-value v (quote script) (quote ()) (quote ())))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
@@ -109,7 +117,7 @@
          (body (if (%eq? n 0) EMPTY (to-string (nth args (%sub n 1))))))
     (dynamic-fn-of (%symcat "(" (%symcat kw (%symcat "(" (%symcat (csv-text ps) (%symcat "\n) {\n" (%symcat body "\n})")))))))))
 (define (dynamic-fn-of src)
-  (let ((ss (parse-script src)))
+  (let ((ss (parse-script src (quote script))))
     (if (if (%eq? (len ss) 1) (%eq? (tag (%car ss)) (quote ExprStmt)) #f)
         (if (%eq? (tag (kid (%car ss) 1)) (quote FuncExpr))
             ((cx-named (kid (%car ss) 1) (quote anonymous) (quote ())) (quote ()))
