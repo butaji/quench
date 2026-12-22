@@ -292,7 +292,7 @@
   (begin (facts-init (%add 16 (tsize term)))
          (let* ((t (lab term 0)) (sums (map summary (fun-binds GROUPS (quote ()))))
                 (ws (walked-table sums)) (cc (collector-cells sums)) (rules (%cons (fn (s ws) (rmw-across-alloc s cc)) (RULES))))
-           (let go ((ss sums) (acc (fold group-check (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))) GROUPS)))
+           (let go ((ss sums) (acc (app (raw-across-alloc sums) (fold group-check (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))) GROUPS))))
              (if (%null? ss) acc (go (%cdr ss) (each-rule rules (%car ss) ws acc)))))))
 (define (unbound-check fs acc)
   (if (%null? fs) acc
