@@ -1,4 +1,4 @@
-(define PASSED (%alloc 1)) (define HOT 0) (define GROWN (quote ())) (define REPEATS (quote ()))
+(define PASSED (%alloc 0)) (define HOT 0) (define GROWN (quote ())) (define REPEATS (quote ()))
 (define (still? x) (if (dyn? (%load A1 x)) 0 1))
 (define (pass-edge x v w)
   (if (if (still? x) (still? v) 0)
