@@ -66,7 +66,7 @@
 (define (callable? v) (if (cls? v (quote function)) #t (if (cls? v (quote proxy)) (not (%eq? (%load v 5) 0)) #f)))
 (define (dda? v) (if (cls? v (quote function)) (%eq? (%load v 5) (quote htmldda)) #f))
 (define (truthy? v)
-  (cond ((if (%null? v) #t (if (%eq? v #f) #t (%eq? v NULL))) #f) ((int? v) (if (%eq? v 0) #f #t))
+  (cond ((%eq? v #t) #t) ((if (%null? v) #t (if (%eq? v #f) #t (%eq? v NULL))) #f) ((int? v) (if (%eq? v 0) #f #t))
         ((flt? v) (if (%feq v 0.0) #f (%feq v v))) ((str? v) (if (%lt (%symbyte v 0) 0) #f #t))
         ((dda? v) #f) (else (big-truthy? v))))
 (define (js-typeof v)
