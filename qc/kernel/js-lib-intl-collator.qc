@@ -14,7 +14,7 @@
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
-      (def-rows P (list (list (quote resolvedOptions) 0 (fn (this args nt) (col-resolved (col-this this))))))
+      (def-rows P (list (list (quote resolvedOptions) 0 (fn (this args nt) (col-resolved (collator-this this))))))
       (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of AV (arg args 0) (arg args 1))))))
       (def-rows STRP (list (list (quote localeCompare) 1 (fn (this args nt) (col-locale-compare C this args)))))
       I)))
@@ -93,7 +93,7 @@
 (define (col-kn-val v) (cond ((%eq? v "true") v) ((%eq? v "false") v) (else (quote ()))))
 
 ; ---- the instance: brand check, resolvedOptions, the bound compare ----
-(define (col-this this)
+(define (collator-this this)
   (if (intl-branded this (quote intl-collator)) this (throw-type (quote not-a-collator))))
 (define (col-resolved o)
   (let ((r (plain-object)))
@@ -103,7 +103,7 @@
            (col-put r "caseFirst" (intl-slot o (quote caseFirst))) r)))
 (define (col-put r k v) (def-data r k v 7))
 (define (col-bound this)
-  (let* ((o (col-this this)) (b (intl-slot o (quote bound))))
+  (let* ((o (collator-this this)) (b (intl-slot o (quote bound))))
     (if (%null? b) (intl-slot! o (quote bound) (col-make-compare o)) b)))
 (define (col-make-compare o)
   (native EMPTY 2 (fn (this args nt) (col-compare o (to-string (arg args 0)) (to-string (arg args 1))))))
