@@ -55,7 +55,6 @@
 (define DONE (%alloc 1))
 
 (define SEQ (box 0))
-(define GLOBAL-LEX (box (quote ())))
 
 (define (uniq xs) (uniq-go xs (tbl-new 0)))
 (define (need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
@@ -384,4 +383,3 @@
 (define SYM-UNSCOPABLES (mksym (quote Symbol.unscopables)))
 (define SYM-TOSTRINGTAG (mksym (quote Symbol.toStringTag)))
 (define SYM-SPECIES (mksym (quote Symbol.species)))
-(define REALM (%alloc 4))
