@@ -62,6 +62,12 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%fpow", 2, |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?))), Shape::Plain),
     ("%frem", 2, |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?)), Shape::Plain),
     ("%ffloor", 1, |_, a| Ok(W::float(flt(a[0])?.floor())), Shape::Plain),
+    // Machine float instructions: sqrt (sqrtsd), rounding to single precision (cvtsd2ss), and a double's
+    // bits as an int and back (movq). The math library's other functions are QC (qc/kernel/lib).
+    ("%fsqrt", 1, |_, a| Ok(W::float(flt(a[0])?.sqrt())), Shape::Plain),
+    ("%f32", 1, |_, a| Ok(W::float(f64::from(flt(a[0])? as f32))), Shape::Plain),
+    ("%fbits", 1, |m, a| m.mk_int(flt(a[0])?.to_bits() as i64), Shape::Plain),
+    ("%bitsf", 1, |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64))), Shape::Plain),
     ("%car", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR)), Shape::Plain),
     ("%cdr", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR)), Shape::Plain),
     ("%cons", 2, |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }, Shape::Plain),

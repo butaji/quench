@@ -48,7 +48,7 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
         .filter(|n| n.starts_with("js-") && n.ends_with(".qc"))
         .collect();
     parts.sort();
-    let mut text = spec("qc/kernel/js.qc");
+    let mut text = spec(&["qc/kernel/js.qc"]);
     for p in parts {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));

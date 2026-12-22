@@ -51,9 +51,25 @@ fn quote_strings(text: &str) -> String {
     String::from_utf8(out).expect("whole literals and bytes of UTF-8 text are copied")
 }
 
-/// The program text of a language file: the shared core `lang.qc`, then the language's own file.
-pub fn spec(path: &str) -> String {
-    format!("{}\n{}", compiled("qc/kernel/lang.qc"), compiled(path))
+/// The program text of a language file: the shared core `lang.qc`, the shared builtin core
+/// `qc/kernel/lib/*.qc` (`f64.qc` first, the rest in name order), then the language's own files.
+pub fn spec(paths: &[&str]) -> String {
+    let dir = ql::root().join("qc/kernel/lib");
+    let mut libs: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".qc") && n != "f64.qc")
+        .collect();
+    libs.sort();
+    let mut text = format!("{}\n{}", compiled("qc/kernel/lang.qc"), compiled("qc/kernel/lib/f64.qc"));
+    for l in libs {
+        text.push('\n');
+        text.push_str(compiled(&format!("qc/kernel/lib/{l}")));
+    }
+    for p in paths {
+        text.push('\n');
+        text.push_str(compiled(p));
+    }
+    text
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the arguments `args` as its `arg`
@@ -65,11 +81,10 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
     Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
 }
 
-/// The program text of the Lua language: the shared core, the number text, the pattern matcher and the
-/// libraries, then Lua's own semantics.
+/// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
+/// matcher, its semantics, then its libraries.
 pub fn lua_spec() -> String {
-    let files = ["qc/kernel/lang.qc", "qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc"];
-    files.iter().map(|f| compiled(f)).collect::<Vec<_>>().join("\n")
+    spec(&["qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc"])
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
