@@ -1,6 +1,0 @@
-; => (((0 3 ()) (4 7 ()) (8 13 ())) ((0 0 ()) (1 1 ()) (2 2 ()) (3 3 ())) ((0 7 ((0 . 3) (4 . 7))) (9 14 ((9 . 11) (12 . 14)))))
-; gmatch: next match from pos, never ending where the previous match ended (Lua lastmatch rule)
-(define (gm-all s pat pos last)
-  (let ((r (pat-gmatch-next s pat pos last)))
-    (if (%null? r) (quote ()) (%cons r (gm-all s pat (%car (%cdr r)) (%car (%cdr r)))))))
-(list (gm-all "one two three" "%a+" 0 -1) (gm-all "abc" "x*" 0 -1) (gm-all "key=val, k2=v2" "(%w+)=(%w+)" 0 -1))

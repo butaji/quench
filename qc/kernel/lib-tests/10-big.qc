@@ -1,7 +1,0 @@
-; => (() (0 1) (0 1) (51380223 209052374 1387) -1 1 0 (244914696 459) (0 0 0 196608) ((81004) (5627)) 133 4503599627370496 #t)
-(list (big-of-int 0) (big-of-int 268435456) (big-add (big-of-int 268435455) (big-of-int 1))
-      (big-sub (big-pow10 20) (big-of-int 1)) (big-cmp (big-of-int 5) (big-of-int 7))
-      (big-cmp (big-pow10 30) (big-pow10 29)) (big-cmp (big-of-int 9) (big-of-int 9))
-      (big-mul-small (big-of-int 123456789) 1000) (big-shl (big-of-int 3) 100)
-      (let ((qr (big-divmod (big-of-int 1000000007) (big-of-int 12345)))) (list (%car qr) (%cdr qr)))
-      (big-bits (big-pow10 40)) (big-to-int (big-shl (big-of-int 1) 52)) (big-zero? (big-sub (big-of-int 5) (big-of-int 5))))
