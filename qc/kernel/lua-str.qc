@@ -129,9 +129,8 @@
 (define (text-op f name) (fn (xs) (list1 (f (want-text xs 0 name)))))
 (define (lib-rep xs)
   (let* ((s (want-text xs 0 "string.rep")) (n (want-int xs 1 "string.rep")) (sep (text-arg-or xs 2 "" "string.rep")))
-    (cond ((%lt n 1) (list1 ""))
-          ((%lt (%div 2147483647 n) (%add (tlen s) (tlen sep))) (lua-error "resulting string too large"))
-          (else (list1 (trep s n sep))))))
+    (if (%lt n 1) (list1 "") (list1 (trep s n sep 2147483647)))))
+(define (size-fail) (lua-error "resulting string too large"))
 
 (define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))
 (define (pat-special? p k)

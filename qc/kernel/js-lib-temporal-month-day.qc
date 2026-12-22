@@ -133,7 +133,7 @@
         (bi "toString" 0 (quote any) (quote (any))
             (fn (t o) (let ((b (pmd-slots t))) (pmd-text b (pd-cal-suffix (%load b PMD-CAL) (options-of o))))))
         (bi "toJSON" 0 (quote any) (quote ()) (fn (t) (let ((b (pmd-slots t))) (pmd-text b (pd-cal-pick (%load b PMD-CAL) (quote auto))))))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (pmd-text (pmd-slots t) EMPTY)))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (begin (pmd-slots t) (dtf-temporal-text t a b))))
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote PlainMonthDay-not-primitive))))
         (bi "toPlainDate" 1 (quote any) (quote (any))
             (fn (t v) (pmd-to-pd rl (pmd-slots t) v)))))

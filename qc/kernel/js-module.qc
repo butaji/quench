@@ -260,7 +260,7 @@
          (lex (keep pair? (lexical-decls body)))
          (vars (uniq (app (var-names body) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls body))))))
          (names (app (app vars (mod-import-entries items path)) lex))
-         (sc2 (rev-onto names (%cons (%cons (quote %strict) (quote meta)) (ref-sc path (quote ())))))
+         (sc2 (bind-names names (%cons (%cons (quote %strict) (quote meta)) (ref-sc path (quote ())))))
          (raw (mod-export-raw items path)) (exps (mod-readers raw sc2)) (stars (mod-stars raw)))
     (begin (fill-table (%load rec 7) exps)
            (fill-table (%load rec 8) (raw-pairs raw))
