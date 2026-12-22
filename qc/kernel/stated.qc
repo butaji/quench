@@ -16,7 +16,7 @@
         ((seq) (one-of cx (of-kind (quote nil)) (pair-shape cx (list (quote pair) (part e 1) e))))
         (else (pair-shape cx e)))
       (case e
-        ((any) (data-fact cx)) ((atom) (whole (%xor DATA-KINDS 8) LEAST MOST (ANYWHERE) (quote ()))) ((nil sym int) (of-kind e)) ((top) TOP)
+        ((any) (data-fact cx)) ((atom) (whole (%xor DATA-KINDS 8) LEAST MOST (ANYWHERE) (quote ()))) ((scalar) (whole (%xor DATA-KINDS 12) LEAST MOST (ANYWHERE) (quote ()))) ((nil sym int) (of-kind e)) ((top) TOP)
         (else (shape-fact cx (tab-at (%load cx SHAPES) e))))))
 (define (lits-of cx ls f) (if (pair? ls) (lits-of cx (%cdr ls) (one-of cx f (lit-fact cx (%car ls)))) f))
 (define (but-of cx ls f) (if (pair? ls) (but-of cx (%cdr ls) (other-than f (lit-fact cx (%car ls)))) f))
