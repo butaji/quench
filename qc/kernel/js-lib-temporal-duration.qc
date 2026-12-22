@@ -11,7 +11,10 @@
 (define (dur-block d) (tm-slots d DUR-CLASS))
 (define (opt-unit o k dflt) (let ((v (opt-get o k))) (if (%null? v) dflt (unit-of (to-string v)))))
 (define (opt-unit-auto o k dflt) (let ((v (opt-get o k))) (if (%null? v) dflt (unit-of-or-auto (to-string v)))))
-(define (dur-make proto b) (mkobj proto DUR-CLASS b))
+(define (dur-rec b)
+  (let ((r (%alloc 10)))
+    (begin (%store r 0 (%load b 0)) (%store r 1 (%load b 1)) (%store r 2 (%load b 2)) (%store r 3 (%load b 3)) (%store r 4 (%load b 4)) (%store r 5 (%load b 5)) (%store r 6 (%load b 6)) (%store r 7 (%load b 7)) (%store r 8 (%load b 8)) (%store r 9 (%load b 9)) r)))
+(define (dur-make proto b) (mkobj proto (quote temporal-duration) (dur-rec b)))
 (define (dur-zeros) (fields->block (zeros-then (quote ()) DUR-COUNT)))
 (define (dur-copy b) (fields->block (block->list b DUR-COUNT)))
 
