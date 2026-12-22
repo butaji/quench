@@ -16,7 +16,8 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
 
 /// The KQ term of `main`, a surface program over the JS language: `lang.qc`, `js.qc`, then every
 /// `qc/kernel/js-*.qc` (the JS sections and the builtins `js-lib.qc`) in name order, and `main`, expanded by
-/// `surface.qc`, with the JS front end bound as `js-parser-fn` (eval and `Function` parse with it): the
+/// `surface.qc`, with the JS front end bound as `js-parser-fn` (eval and `Function` parse with it) and the same
+/// grammar's pattern parser as `js-regex-parse` (RegExp): the
 /// quench binary's JS entry is qc/qx/js-main.qc.
 pub fn main_term(main: &str) -> Result<String, String> {
     let dir = super::root().join("qc/kernel");
@@ -32,7 +33,7 @@ pub fn main_term(main: &str) -> Result<String, String> {
         text.push_str(compiled(&format!("qc/kernel/{p}")));
     }
     let run = expand(&format!("{text}\n{main}"))?;
-    Ok(format!("((fn (js-parser-fn) {run}) {})", super::parse::parser_term("js")?))
+    Ok(format!("((fn (front) ((fn (js-parser-fn js-regex-parse) {run}) (%car front) (%cdr front))) {})", super::parse::parser_term("js-front")?))
 }
 
 /// `qx jstree FILE.js`: prints the script's tree as KQ data.

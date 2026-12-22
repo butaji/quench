@@ -258,8 +258,9 @@
 ; xoshiro256** as lmathlib.c: the state is a block of four words
 (define RNG-FILL-WORD 255) (define RNG-DISCARDS 16) ; a seed's second word (Lua's 0xff), discards
 (define FLOAT-UNIT 1.1102230246251565e-16) ; 2^-53: a float in [0, 1) from 53 bits
-(define (rng-words b n) (begin (%store b 0 n) (%store b 1 RNG-FILL-WORD) (%store b 2 0) (%store b 3 0) b))
-(define RNG (rng-words (%alloc 4) 0))
+(define (rng-words b n) (rng-fill b n RNG-FILL-WORD))
+(define (rng-fill b n w) (begin (%store b 0 n) (%store b 1 w) (%store b 2 0) (%store b 3 0) b))
+(define RNG (rng-fill (%alloc 4) 0 RNG-FILL-WORD))
 (define (rotl x n) (%or (%shl x n) (ushr x (%sub 64 n))))
 (define (rng-next)
   (let* ((s0 (%load RNG 0)) (s1 (%load RNG 1)) (s2 (%xor (%load RNG 2) s0)) (s3 (%xor (%load RNG 3) s1))

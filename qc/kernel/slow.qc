@@ -229,8 +229,8 @@
 (define (car-of-cdr b) (if (pair? b) (if (pair? (%cdr b)) (second b) b) b))
 (define (group-check bs acc)
   (let ((names (tbl-new 0)) (vals (tbl-new 0)))
-    (let ((acc (dups bs names vals acc)))
-      (early-reads bs (tainted bs names vals) acc))))
+    (let ((found (dups bs names vals acc)))
+      (early-reads bs (tainted bs names vals) vals found))))
 ; names: NAME -> its binding; vals: the value names
 (define (dups bs names vals acc)
   (cond ((%null? bs) acc)
@@ -238,7 +238,8 @@
          (dups (%cdr bs) names vals (%cons (list (%car (%car bs)) (quote bound-twice) (list (%car (%car bs)) (quote "is bound twice in one group, so which one a call means depends on the tier"))
                                                 (quote "rename one of them")) acc)))
         (else (begin (tbl-put! names (%car (%car bs)) (%car bs)) (if (second (%car bs)) vals (tbl-put! vals (%car (%car bs)) #t)) (dups (%cdr bs) names vals acc)))))
-; the functions of the group that read a value of the group, themselves or through a call: NAME -> #t or #f
+; the functions of the group that read a value of the group when called (not in the fns they make), themselves
+; or through a call: NAME -> #t or #f
 (define (tainted bs names vals)
   (let ((t (tbl-new 0)))
     (begin (map (fn (b) (if (second b) (taint! (%car b) names vals t) #f)) bs) t)))
@@ -246,7 +247,7 @@
   (if (tbl-has? t n) (tbl-get t n #f)
       (let ((b (tbl-get names n #f)))
         (begin (tbl-put! t n #f)
-               (let ((r (if (if b (second b) #f) (reads-any? (syms-of (%cdr (%cdr b)) (quote ())) (binders-of b) names vals t) #f)))
+               (let ((r (if (if b (second b) #f) (reads-any? (outer-syms-in (%cdr (%cdr b)) (quote ())) (binders-of b) names vals t) #f)))
                  (begin (tbl-put! t n r) r))))))
 (define (reads-any? xs bound names vals t)
   (cond ((%null? xs) #f)
@@ -267,11 +268,28 @@
         ((%eq? (%car e) (quote let)) (binds-in (%cdr e) (if (sym? (second e)) (%cons (second e) (let-names (arg-of e 2) acc)) (let-names (second e) acc))))
         (else (let go ((e e) (acc acc)) (if (pair? e) (go (%cdr e) (binds-in (%car e) acc)) acc)))))
 (define (let-names bs acc) (if (pair? bs) (let-names (%cdr bs) (%cons (car-of (%car bs)) acc)) acc))
-; a value whose expression calls, outside any fn it makes, a function that reads a value of the group
-(define (early-reads bs t acc)
+; a value whose expression, outside any fn it makes, reads a value of the group not bound yet (itself or a
+; later one), or calls a function that reads a value of the group. pending: value names not bound yet
+(define (early-reads bs t pending acc)
   (cond ((%null? bs) acc)
-        ((second (%car bs)) (early-reads (%cdr bs) t acc))
-        (else (early-reads (%cdr bs) t (early-calls (%car (%car bs)) (arg-of (%car bs) 2) t acc)))))
+        ((second (%car bs)) (early-reads (%cdr bs) t pending acc))
+        (else (let ((n (%car (%car bs))) (e (arg-of (%car bs) 2)))
+                (let ((found (early-calls n e t (unbound-reads n (outer-syms e (quote ())) pending acc))))
+                  (begin (tbl-put! pending n #f) (early-reads (%cdr bs) t pending found)))))))
+(define (unbound-reads n xs pending acc)
+  (cond ((%null? xs) acc)
+        ((tbl-get pending (%car xs) #f)
+         (unbound-reads n (%cdr xs) pending (%cons (list n (quote early-read) (list n (quote "reads") (%car xs) (quote "before it is bound in the group, so it reads nil"))
+                                                    (quote "bind it in an outer let, or order the values so it comes first")) acc)))
+        (else (unbound-reads n (%cdr xs) pending acc))))
+; the symbols a call of the function runs into: its body outside the fns it makes
+(define (outer-syms-in es acc) (if (pair? es) (outer-syms-in (%cdr es) (outer-syms (%car es) acc)) acc))
+; the symbols of e outside quoted data and outside any fn it makes
+(define (outer-syms e acc)
+  (cond ((sym? e) (%cons e acc))
+        ((quoted? e) acc)
+        ((%eq? (%car e) (quote fn)) acc)
+        (else (let go ((e e) (acc acc)) (if (pair? e) (go (%cdr e) (outer-syms (%car e) acc)) acc)))))
 (define (early-calls n e t acc)
   (cond ((quoted? e) acc)
         ((%eq? (%car e) (quote fn)) acc)
