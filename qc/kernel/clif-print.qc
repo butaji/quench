@@ -231,7 +231,7 @@
   (let ((t t0))
   (let ((self (fresh cx (quote self))) (ps (cadr t)))
   (let ((cps (map (fn (x) (canon-name cx x)) ps)))
-    (let ((all (%cons self (app ps (bound (caddr t))))) (sl (slots-of cx self caps (caddr t))))
+    (let ((all (%cons self (app ps (bound (caddr t))))) (sl (slots-of cx self caps (caddr t) all)))
     (let ((names (keep-in (%cons self ps) sl)))
       (begin (%store cx ENV (tab-new (%add (len all) (len caps))))
              (%store cx LOOP-RAWN (raw-params cx name ps (caddr t)))
