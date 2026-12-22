@@ -35,21 +35,25 @@ struct Vm<'a> { codes: &'a [Code], code: &'a Code, mem: Mem, regs: *mut W, top: 
 
 /// Runs the program `codes[top]` to its value.
 pub fn run(codes: &[Code], top: u32, mem: Mem) -> Result<Value, String> {
-    run_counting::<false>(codes, top, mem, &mut [])
+    run_counting::<false>(codes, top, mem, &mut [], u64::MAX)
 }
 
 /// Runs the program `codes[top]` to its value and, when `COUNT`, adds to `counts[c]` the instructions
-/// that code `c` ran and the times it was entered (its first instruction ran).
-pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, counts: &mut [(u64, u64)]) -> Result<Value, String> {
+/// that code `c` ran and the times it was entered (its first instruction ran); a counted run stops
+/// with an error once it has run `limit` instructions.
+pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, counts: &mut [(u64, u64)], limit: u64) -> Result<Value, String> {
     let code = &codes[top as usize];
     let cur = match mem.alloc(K_CLO, 1) { Ok(c) => c, Err(_) => return Err("no heap for the program".into()) };
     mem::set(cur, CLO_CODE, W::uint(u64::from(top)));
     let (regs, frames) = (mem.regs(), mem.frames());
     let mut m = Vm { codes, code, mem, regs, top: 0, frames, nf: 0, cur, pc: 0, base: 0, out: W::NIL, err: String::new() };
     for _ in 0..code.nregs { m.push(W::NIL) }
+    let mut left = limit;
     loop {
         let code = m.code;
         if COUNT {
+            if left == 0 { return Err(format!("instruction limit {limit} reached")) }
+            left -= 1;
             // SAFETY: `code` is an element of `codes`.
             let c = &mut counts[unsafe { (code as *const Code).offset_from(codes.as_ptr()) } as usize];
             c.0 += 1;
