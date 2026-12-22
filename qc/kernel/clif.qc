@@ -459,7 +459,7 @@
         ((head? t (quote let)) (inl-size (caddr t) (inl-sizes (cadr t) n)))
         ((head? t (quote if)) (inl-size (cadddr t) (inl-size (caddr t) (%add n 1))))
         ((head? t (quote call)) (%add n 4))
-        ((op? (%car t)) (%add n 2))
+        ((op? (%car t)) (%add n 3))
         (else INLINE-COST)))
 (define (inl-sizes bs n) (if (%null? bs) n (inl-sizes (%cdr bs) (inl-size (cadr (%car bs)) n))))
 (define (mentions? x t) (if (pair? t) (if (head? t (quote quote)) 0 (if (mentions? x (%car t)) 1 (mentions? x (%cdr t)))) (%eq? t x)))
