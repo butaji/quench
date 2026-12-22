@@ -7,7 +7,7 @@
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
-         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-collect)))
+         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0)))
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
      (gc-set S-IN-REFILL (if ok 0 2)))))
