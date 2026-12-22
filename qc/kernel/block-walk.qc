@@ -456,7 +456,7 @@
 (define (site-read cx s i f) (if (s-leaked? s) TOP (if (index? i) (either cx (cell-read cx (field-cell cx s i)) (cell-read cx (field-cell cx s (quote rest)))) (read-others cx s i f (cell-read cx (all-cell cx s))))))
 (define (block-set! cx f i v)
   (if (if (known-sites? f) 0 (if (%eq? i 3) (pair? (tags-of f)) 0)) (begin (tag-put! cx (site cx 0) i (object-tags cx) v f (tags-of f)) (leak! cx v))
-  (if (known-sites? f) (map (fn (n) (field-set! cx (site cx n) i v f)) (f-sites f)) (begin (report! cx f (quote data) (quote unknown-object)) (leak! cx v)))))
+  (if (known-sites? f) (map (fn (n) (field-set! cx (site cx n) i v f)) (f-sites f)) (begin (report! cx f (s-origin (site cx 0)) (quote unknown-object)) (leak! cx v)))))
 (define (write-cell cx s k)
   (let ((e (lookup k (s-writes s))))
     (if e (%cdr e) (let ((c (cell))) (begin (%store s 13 (%cons (%cons k c) (s-writes s))) (map (fn (m) (write-in! cx c k (site cx m))) (s-members s)) c)))))

@@ -25,7 +25,8 @@
 (define (run-term name t)
   (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
-(define (WORDS) (%cdr (%sys-args)))
+(define WORD-LIST (items-in (fn (a) (%sys-text a)) (%cdr (%sys-args))))
+(define (WORDS) WORD-LIST)
 (define (picked? corpus tier) (if (%null? (WORDS)) #t (if (mem? corpus (WORDS)) #t (mem? tier (WORDS)))))
 
 (define (cells-of row)
