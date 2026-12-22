@@ -272,7 +272,7 @@
     (while go
       (let ((c (cur)))
         (cond ((if (%lt c 0) 1 (newline? c)) (lex-error))
-              ((%eq c 92) (adv! 1) (if (if (%lt (cur) 0) 1 (newline? (cur))) (lex-error) (adv! 1)))
+              ((%eq c 92) (adv! 1) (if (if (%lt (cur) 0) 1 (if (newline? (cur)) 1 (ls-ps? (cp-at POS)))) (lex-error) (adv! 1)))
               ((%eq c 91) (set! class 1) (adv! 1))
               ((%eq c 93) (set! class 0) (adv! 1))
               ((if (%eq c 47) (not class) 0) (set! go 0))
