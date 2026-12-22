@@ -134,9 +134,20 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
 
 fn map(bytes: u64) -> *mut u8 {
+    map_at(0, bytes)
+}
+
+/// A reserve of `bytes` at `addr` (anywhere when 0): machine code built for a fixed address finds its
+/// state block and literals there.
+fn map_at(addr: u64, bytes: u64) -> *mut u8 {
+    #[cfg(target_os = "linux")]
+    let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
+    #[cfg(not(target_os = "linux"))]
+    let fixed = 0;
+    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | fixed;
     // SAFETY: an anonymous private mapping with no backing until touched; a failure is checked.
-    let p = unsafe { libc::mmap(std::ptr::null_mut(), bytes as usize, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-    assert!(p != libc::MAP_FAILED, "cannot reserve {bytes} bytes");
+    let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
+    assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
 }
 
@@ -149,11 +160,16 @@ impl Drop for Mem {
 
 impl Mem {
     pub fn new() -> Mem {
+        Mem::at(0)
+    }
+
+    /// A memory whose state block and literals start at `statics` (anywhere when 0).
+    pub fn at(statics: u64) -> Mem {
         let block = || -> u64 { BLOCK_BYTES };
         let heap = map(HEAP_RESERVE + BLOCK_BYTES);
         let lo = (heap as u64).next_multiple_of(block());
         let lines = map(HEAP_RESERVE >> LINE_SHIFT);
-        let (statics, regs, frames, marks) = (map(STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
+        let (statics, regs, frames, marks) = (map_at(statics, STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
         let maps = [(heap, (HEAP_RESERVE + BLOCK_BYTES) as usize), (lines, (HEAP_RESERVE >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (frames, FRAMES_RESERVE as usize), (marks, MARKS_RESERVE as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
@@ -219,6 +235,21 @@ impl Mem {
 
     /// The address the next static object gets.
     pub fn static_next(&self) -> u64 { self.statics as u64 + (self.static_top as u64) * WORD }
+
+    /// The literals past the state block, as bytes (`load_statics` puts them back).
+    pub fn statics_bytes(&self) -> Vec<u8> {
+        // SAFETY: the words from STATE_WORDS to static_top are the region's literals.
+        unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
+    }
+
+    /// Puts back literals `statics_bytes` gave, for a memory at the same address.
+    pub fn load_statics(&mut self, bytes: &[u8]) {
+        let words = bytes.len() / WORD as usize;
+        assert!(((STATE_WORDS + words) as u64 * WORD) < STATIC_RESERVE, "the literals overflow the static region");
+        // SAFETY: inside the static region, below its reserve.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.statics.add(STATE_WORDS).cast::<u8>(), bytes.len()) };
+        self.static_top = STATE_WORDS + words;
+    }
 
     /// A literal object: in the static region, never collected.
     pub fn alloc_static(&mut self, kind: u64, size: usize) -> W {
