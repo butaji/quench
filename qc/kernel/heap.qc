@@ -183,7 +183,7 @@
 (gc-fin (%cons (quote ()) (quote ())))
 (gc-hook (%cons (quote ()) (quote ())))
 (heap-on-ready! (fn (f) (gc-put! gc-hook PAIR-CAR f)))
-(heap-finalize! (fn (o) (gc-put! gc-fin PAIR-CAR (%cons o (%car gc-fin)))))
+(heap-finalize! (fn (o) (let ((c (%cons o (quote ())))) (let ((x (gc-put! c PAIR-CDR (%car gc-fin)))) (gc-put! gc-fin PAIR-CAR c)))))
 (heap-ready! (fn () (let ((r (%cdr gc-fin)) (z (gc-put! gc-fin PAIR-CDR (quote ())))) r)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
 (gc-fin-save (fn (ms0) (let ((x (%poke ms0 (%car gc-fin)))) (gc-put! gc-fin PAIR-CAR (quote ())))))
