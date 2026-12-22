@@ -19,7 +19,7 @@
     (begin (at-revalidate ta i)
            (let ((old (ty-get ta i))) (begin (ty-put ta i (if (at-big? ta) (g old v) (f old v))) old)))))
 (define (at-norm ta v)
-  (let* ((r (ty-kind ta)) (tmp (%alloc (kind-size r))))
+  (let* ((r (ty-kind ta)) (tmp (%bytes-new (kind-size r))))
     (begin ((kind-write r) tmp 0 v) ((kind-read r) tmp 0))))
 (define (at-revalidate ta i)
   (if (begin (ag-pause) (ty-oob? ta)) (throw-type (quote out-of-bounds)) (if (%lt i (ty-len ta)) 0 (throw-range (quote out-of-range)))))
