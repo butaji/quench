@@ -131,11 +131,13 @@
                                      (if op (opx e op) (app e)))))
                              (app e)))))
                (app (fn (e) (map ex e)))
-               ; (+ a b c ...) is ((a + b) + c) ...: the arithmetic ops fold left over any operands
+               ; (+ a b c ...) is ((a + b) + c) ...: the arithmetic ops fold left over two or more operands;
+               ; any other op takes exactly two. A form with other operand counts is refused: expanding it faults,
+               ; naming the form.
                (opx (fn (e op)
                       (if (if (pair? (drop e 3)) (mem? (%car e) (quote (+ - * /))) 0)
                           (opx (%cons (%car e) (%cons (l3 (%car e) (nth e 1) (nth e 2)) (drop e 3))) op)
-                          (opx2 e op))))
+                          (if (%eq (len e) 3) (opx2 e op) (%add (l2 (quote operand-count-refused) e) 0)))))
                (opx2 (fn (e op)
                       (let ((a (ex (nth e 1))) (b (ex (nth e 2))))
                         (if (nth op 2)
