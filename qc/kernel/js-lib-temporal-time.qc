@@ -22,11 +22,6 @@
     (fields->block (zeros-then vs lu))))
 (define (tt-rnd n step mode) (sb-int (sb-round (sb-of n) (sb-of step) mode)))
 
-(define (tt-field v k) (let ((x (js-get v k))) (if (%null? x) x (int-trunc x))))
-(define (tt-all-null? xs) (cond ((%null? xs) 1) ((%null? (%car xs)) (tt-all-null? (%cdr xs))) (else 0)))
-(define (tt-or-default xs d)
-  (if (%null? xs) (quote ())
-      (%cons (if (%null? (%car xs)) (%car d) (%car xs)) (tt-or-default (%cdr xs) (%cdr d)))))
 (define (tt-in-ranges? xs his)
   (cond ((%null? xs) 1)
         ((if (<= 0 (%car xs)) (<= (%car xs) (%car his)) #f) (tt-in-ranges? (%cdr xs) (%cdr his)))
