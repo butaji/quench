@@ -7,7 +7,7 @@
          (let ((out (%load JOB-OUT 0)))
            (if (%null? out) (quote ()) (begin (%store JOB-OUT 0 (%cdr out)) (%car out))))))
 (define (run-jobs)
-  (let ((job (pm-dequeue))) (if (%null? job) 0 (begin (guarded job) (run-jobs)))))
+  (let ((job (pm-dequeue))) (if (%null? job) (if (at-timed?) (begin (ag-round) (run-jobs)) 0) (begin (guarded job) (ag-tick) (run-jobs)))))
 
 (define (pm-new proto)
   (let ((d (%alloc 3)))

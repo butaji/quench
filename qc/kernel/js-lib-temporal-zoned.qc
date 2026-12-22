@@ -119,7 +119,7 @@
         (bi "toInstant" 0 (quote any) (quote ()) (fn (t) (inst-make rl (zdt-ns (zdt-of t)))))
         (bi "toPlainDate" 0 (quote any) (quote ()) (fn (t) (let ((o (zdt-of t))) (pd-make-with-cal rl (pd-of-day (%car (zdt-wall-split o))) (zdt-cal o)))))
         (bi "toPlainTime" 0 (quote any) (quote ()) (fn (t) (tt-make rl (tt-of-ns (%cdr (zdt-wall-split (zdt-of t)))))))
-        (bi "toPlainDateTime" 0 (quote any) (quote ()) (fn (t) (dt-make-copy rl (fields->block (zdt-fields (zdt-of t))))))))
+        (bi "toPlainDateTime" 0 (quote any) (quote ()) (fn (t) (let ((z (zdt-of t))) (dt-make-with-cal rl (fields->block (zdt-fields z)) (zdt-cal z)))))))
 (define (zdt-canon-id id) (if (zdt-fixed? id) id (tz-canon id)))
 (define (zdt-equal? a b) (if (= (sb-cmp (zdt-ns a) (zdt-ns b)) 0) (%eq? (zdt-canon-id (zdt-id a)) (zdt-canon-id (zdt-id b))) #f))
 (define (zdt-static-rows rl)
