@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use ql::kernel::{Value, show, text};
+use ql::kernel::{Value, text, write};
 
 use super::laws::{LUA_ARGS, meta_run, mix_residual};
 use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
@@ -51,14 +51,14 @@ fn bc(term: &str) -> String {
 
 /// The partial evaluator's residual of `term` with nothing static, run on the CEK.
 fn mix(term: &str) -> String {
-    mix_residual(term, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&show(&r)))
+    mix_residual(term, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r)))
 }
 
 /// P1: the residual of the Lua program with its arguments dynamic, run with them bound at run time.
 fn p1(p: &Program) -> String {
     let Some(term) = &p.p1 else { return "error: no P1 term".into() };
     match mix_residual(term, "()") {
-        Ok(r) => cek(&format!("(let ((argv (quote ({}))))\n{})", LUA_ARGS.join(" "), show(&r))),
+        Ok(r) => cek(&format!("(let ((argv (quote ({}))))\n{})", LUA_ARGS.join(" "), write(&r))),
         Err(e) => format!("error: {e}"),
     }
 }
@@ -210,7 +210,7 @@ fn random() -> Result<Vec<Program>, String> {
     let mut out = Vec::new();
     let mut rest = &terms;
     while let Value::Pair(p) = rest {
-        out.push(Program { name: format!("random/{}", out.len()), term: show(&p.0), p1: None, want: None });
+        out.push(Program { name: format!("random/{}", out.len()), term: write(&p.0), p1: None, want: None });
         rest = &p.1;
     }
     Ok(out)

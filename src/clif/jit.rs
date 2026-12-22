@@ -8,7 +8,6 @@ use crate::hash::FastMap;
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::{self, AbiParam, types};
 use cranelift_codegen::isa::CallConv;
-use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
 use crate::clif::R;
@@ -68,28 +67,12 @@ pub(crate) struct Piece<'a> {
     pub cell: &'a Cell,
 }
 
-/// The target the handlers are compiled for: the host, with the flags the printer relies on.
-fn make_isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
-    let mut flags = settings::builder();
-    for (k, v) in [
-        ("opt_level", "speed"),
-        // Cranelift's x64 tail calls (every handler and region dispatch) need frame pointers: without
-        // them it panics in emit ("the current implementation relies on them being present").
-        ("preserve_frame_pointers", "true"),
-        ("enable_alias_analysis", "true"),
-        ("enable_verifier", "false"),
-    ] {
-        flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
-    }
-    cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())
-}
-
 impl Jit {
     /// A unit for the host: its shims are the host's functions, at their addresses.
     pub fn new(host: &Host) -> R<Jit> {
         let shims = host.callees.iter().map(|s| (format!("ql_prim_{}", s.name), s.addr));
         Ok(Jit {
-            module: Unit::new(make_isa()?, shims),
+            module: Unit::new(crate::clif::print::isa()?, shims),
             ctx: Context::new(),
             fctx: FunctionBuilderContext::new(),
         })

@@ -332,6 +332,11 @@ impl Unit {
         self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
     }
 
+    /// The function or shim declared as `name`.
+    pub fn id(&self, name: &str) -> Option<FuncId> {
+        self.names.get(name).copied()
+    }
+
     /// Declares the shim `name` (the host's function, at its address) with `sig`.
     pub fn declare_shim(&mut self, name: &str, sig: &Signature) -> Result<FuncId, String> {
         if let Some(&id) = self.names.get(name) {

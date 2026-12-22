@@ -9,7 +9,7 @@
 (define ES-IS-CTOR "\xffjs-ctor")
 (define ES-PROTO-KEY "\xffjs-proto")
 (define (es-nil? v) (= v nil))
-(define (es-num? v) (let ((k (kind v))) (or (= k "int") (= k "float"))))
+(define (es-num? v) (let ((k (kind v))) (if (= k "int") #t (= k "float"))))
 (define (es-nan? v) (and (es-num? v) (not (= v v))))
 (define (es-bool? v) (= (kind v) "boolean"))
 (define (es-str? v) (= (kind v) "string"))

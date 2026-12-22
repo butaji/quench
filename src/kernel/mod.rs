@@ -95,10 +95,21 @@ pub fn text(v: &Value) -> String {
 }
 
 pub fn show(v: &Value) -> String {
+    show_as(v, false)
+}
+
+/// A value as text that reads back as the same value: a symbol that is not a plain token (a string
+/// literal's text) is written as a string literal, which reads as that symbol.
+pub fn write(v: &Value) -> String {
+    show_as(v, true)
+}
+
+fn show_as(v: &Value, readable: bool) -> String {
+    let show = |v: &Value| show_as(v, readable);
     match v {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => format!("{f:?}"),
-        Value::Sym(s) if needs_literal(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
+        Value::Sym(s) if readable && needs_literal(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
         Value::Sym(s) => s.to_string(),
         Value::Nil => "()".into(),
         Value::Pair(_) => {

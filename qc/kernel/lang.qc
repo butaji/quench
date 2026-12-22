@@ -55,6 +55,7 @@
 
 ; ---- values ----
 (define (int? v) (%eq? (%kind v) (quote int)))
+(define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flt? v) (%eq? (%kind v) (quote float)))
 (define (num? v) (if (int? v) #t (flt? v)))

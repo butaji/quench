@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use ql::kernel::{Value, show};
+use ql::kernel::{Value, show, write};
 
 use super::lua_kernel::{compiled, expand};
 
@@ -41,7 +41,7 @@ pub fn tree_with(parser: &str, src: &[u8], name: &str) -> Result<String, String>
     if let Value::Pair(p) = &v && matches!(&p.0, Value::Sym(s) if &**s == "error") {
         return Err(show(&p.1));
     }
-    Ok(show(&v))
+    Ok(write(&v))
 }
 
 /// The tree of `src` named `name` in language `lang` (its parser expanded once per thread).
@@ -76,7 +76,7 @@ fn oracle(lang: &str, src: &[u8], name: &str) -> Result<String, String> {
 
 /// KQ data text as the kernel reads and prints it.
 fn normal(text: &str) -> Result<String, String> {
-    Ok(show(&ql::kernel::run_source(format!("(quote {text})").as_bytes())?))
+    Ok(write(&ql::kernel::run_source(format!("(quote {text})").as_bytes())?))
 }
 
 /// `qx parse LANG FILE`: prints the file's tree.

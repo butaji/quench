@@ -64,6 +64,8 @@ fn run_js(vm: &mut Vm, compiler: ql::value::Value, args: &[&[u8]]) -> Result<(),
     // SAFETY: QX pinned this generating extension in the selected JS heap.
     let result = unsafe { ql::js::run_projected(vm, compiler, &src, &path.to_string_lossy()) };
     vm.flush();
+    #[cfg(feature = "prof")]
+    ql::vm::prof::report();
     result
 }
 

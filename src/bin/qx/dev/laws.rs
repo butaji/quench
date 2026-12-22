@@ -279,7 +279,7 @@ fn kernel_meta_tower() {
 /// listed are dynamic) is the residual term, returned as its value.
 pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::Value, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
-    let mix = ql::kernel::show(&ql::kernel::run_bc_source(expansion.as_bytes())?);
+    let mix = ql::kernel::write(&ql::kernel::run_bc_source(expansion.as_bytes())?);
     let call = format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))");
     let v = ql::kernel::run_bc_source(call.as_bytes())?;
     match &v {
@@ -290,7 +290,7 @@ pub(super) fn mix_residual(program: &str, division: &str) -> Result<ql::kernel::
 
 /// The value of a residual term run with `bindings` (a KQ let list) around it.
 fn run_residual(residual: &ql::kernel::Value, bindings: &str) -> String {
-    let src = format!("(let ({bindings}) {})", ql::kernel::show(residual));
+    let src = format!("(let ({bindings}) {})", ql::kernel::write(residual));
     ql::kernel::run_source(src.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| ql::kernel::show(&v))
 }
 
