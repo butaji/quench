@@ -92,11 +92,10 @@
          (%cons (quote (this %nt %home)) cfn-frame-meta))
         (else (%cons (quote (this)) cfn-frame-this))))
 (define (cfn-lex-own own simple) (if simple own (keep (fn (n) (not (%eq? n (quote arguments)))) own)))
-(define (var-arguments? l) (if (%eq? (sc-name l) (quote arguments)) (not (tdz-kind? (sc-kind l))) #f))
 (define (cfn-args-copy simple args? locals sc1 sc2)
   (if simple #f
       (if args?
-          (if (any? var-arguments? locals)
+          (if (any? (fn (d) (if (%eq? (sc-name d) (quote arguments)) (not (tdz-kind? (sc-kind d))) #f)) locals)
               (let ((rd (cx-var (quote arguments) sc1)) (wr (cx-set (quote arguments) sc2)))
                 (fn (e2 e3) (wr e3 (rd e2))))
               #f)

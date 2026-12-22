@@ -13,7 +13,7 @@
 (define (dec-numeral a b) (if (if (%eq (span a digit?) b) (dec-fits? a b) 0) (int-of a b 10) (dec-float a b)))
 (define (hex-numeral a b) (if (%eq (span a xdigit?) b) (if (%lt a b) (int-of a b 16) (quote ())) (hex-float a b)))
 (define (hex-mant-more? p b dot) (if (%lt p b) (if (xdigit? (at p)) 1 (if (%eq (at p) 46) (not dot) 0)) 0))
-(define (hex-exp-num q b) (let* ((neg (%eq (at q) 45)) (s (if (if neg 1 (%eq (at q) 43)) (%add q 1) q))) (if (if (%lt s b) (%eq (span s digit?) b) 0) (if neg (%neg (int-of s b 10)) (int-of s b 10)) (quote ()))))
+(define (hex-exp-num q b) (let* ((neg (%eq (at q) 45)) (s (if (if neg 1 (%eq (at q) 43)) (%add q 1) q))) (if (if (%lt s b) (%eq (span s digit?) b) 0) (if neg (%sub 0 (int-of s b 10)) (int-of s b 10)) (quote ()))))
 (define (hex-exp p b) (if (%lt p b) (if (if (%eq (at p) 112) 1 (%eq (at p) 80)) (hex-exp-num (%add p 1) b) (quote ())) 0))
 (define (hex-float a b)
   (let ((m 0.0) (e 0) (any 0) (p a) (dot 0))
