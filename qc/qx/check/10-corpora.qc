@@ -10,7 +10,7 @@
               "_port = true; _soft = true;" (quote (all.lua)))))
 
 (define (CORE) (quote (qc/kernel/lib/table.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
-(define (LUA) (append (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc))))
+(define (LUA) (append (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua.qc))))
 (define (OFFLINE-READS) (append (CORE) (quote (qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc qc/kernel/bta.qc qc/kernel/eval.qc))))
 (define (READS key)
   (case key
