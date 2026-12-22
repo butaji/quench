@@ -44,7 +44,7 @@
 (define (seg-containing this v)
   (let* ((c (seg-segments-this this)) (s (%load c 0)) (idx (seg-index v)))
     (if (seg-out? idx (u16-len s)) (quote ())
-        (let ((sp (seg-span s (%load c 2) (u16->byte s idx) 0)))
+        (let ((sp (seg-span s (%load c 2) (%car (u16-pos s idx)) 0)))
           (seg-data s (%load c 2) (%car sp) (%car (%cdr sp)))))))
 (define (seg-index v) (let ((n (to-integer v))) (if (int? n) n (if (%feq n 0.0) 0 n))))
 (define (seg-out? idx n) (if (int? idx) (if (%lt idx 0) #t (%le n idx)) #t))
