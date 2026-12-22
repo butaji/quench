@@ -72,7 +72,7 @@
     (begin (if (mt-arg? xs) 0 (want-error xs 1 "setmetatable" "nil or table"))
            (if (table? v)
                (begin (%store v T-META (nth xs 1)) (list1 v))
-               (raise (%symcat "cannot set the metatable of a " (type-name v)))))))
+               (begin (set-own TYPE-MTS (type-slot v) (nth xs 1)) (list1 v))))))
 
 (define DEBUGLIB
   (mk-table (list (%cons (quote traceback) (fn (this xs) (dbg-traceback xs this)))
