@@ -7,4 +7,4 @@
 (define (mixed? f) (if (%eq? f (quote kq.main)) #t (if (%eq (%symbyte f 0) 118) (%eq (%symbyte f 1) 37) #f)))
 (define (own-places rows) (fold (fn (r n) (if (mixed? (place-fn (%sys-parse r))) (%add n 1) n)) 0 rows))
 (define (place-fn rs) (let ((f (nth (nth rs 0) 1))) (if (sym? f) f (quote none))))
-(define (jones-of x) (reset (list (syntax-left (cadr x) (syntax-of (%car x))) (own-places (types-of (cadr x))) (work (cadr x)) (tests (cadr x)))))
+(define (jones-of x) (let ((in (cadr x))) (let ((t (nth in 2))) (reset (list (syntax-left t (syntax-of (%car x))) (own-places (types-of in)) (work t) (tests t))))))
