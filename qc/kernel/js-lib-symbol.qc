@@ -13,7 +13,7 @@
 (define (symbol-text s) (%symcat (%symcat (%symbytes (quote (83 121 109 98 111 108 40))) (let ((d (%load s 1))) (if (%null? d) EMPTY d))) (%symbytes (quote (41)))))
 
 (define (symbol-static-rows r)
-  (list (bi "for" 1 (quote any) (quote (str)) (fn (t k) (sym-for (world-of r) k)))
+  (list (bi "for" 1 (quote any) (quote (str)) (fn (t k) (sym-for (cur-world) k)))
         (bi "keyFor" 1 (quote any) (quote (any)) (fn (t s) (sym-key-for s)))))
 (define (symbol-const-rows)
   (list (list (quote iterator) SYM-ITER) (list (quote asyncIterator) SYM-ASYNCITER)
