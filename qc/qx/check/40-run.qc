@@ -16,7 +16,6 @@
 (define (TIMES) (quote target/qx-check.times))
 (define (key j) (%sys-show (drop j 2)))
 (define (last-times) (let ((t (%sys-read (TIMES)))) (if (%null? t) (quote ()) (%car (%sys-parse t)))))
-(define (time-of k ts) (if (%null? ts) 0 (if (%eq? (%car (%car ts)) k) (nth (%car ts) 1) (time-of k (%cdr ts)))))
 (define (merge a b) (if (%null? a) b (if (%null? b) a (if (< (%car (%car a)) (%car (%car b))) (%cons (%car b) (merge a (%cdr b))) (%cons (%car a) (merge (%cdr a) b))))))
 (define (sort-desc xs) (if (if (%null? xs) #t (%null? (%cdr xs))) xs (let ((h (/ (len xs) 2))) (merge (sort-desc (take xs h)) (sort-desc (drop xs h))))))
 (define (order jobs)

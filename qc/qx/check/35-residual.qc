@@ -164,7 +164,6 @@
                                            (told fs))
                                          (shorten r))))))
                    (zip (zip res runs) t3))))))))))
-(define (member-tail x xs) (if (%null? xs) xs (if (%eq? (%car xs) x) xs (member-tail x (%cdr xs)))))
 (define (mix-cases) (app (mix-cases-1) (mix-cases-2)))
 (define (mix-cases-1)
   (quote ((closure-env (1 2 3)
