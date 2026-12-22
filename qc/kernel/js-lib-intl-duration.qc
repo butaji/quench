@@ -45,8 +45,9 @@
 (define (df-units-go opts blk i defs prev)
   (if (%eq? i 10) blk
       (let* ((time? (%le 4 i)) (sub? (%le 7 i)) (fk (dur-name i))
-             (had (if (%null? (js-get opts fk)) #f #t))
-             (st (intl-get-option opts fk (quote string) (if time? (quote ("long" "short" "narrow" "numeric" "2-digit")) (quote ("long" "short" "narrow"))) (df-unit-default i defs prev))))
+             (raw (js-get opts fk))
+             (had (if (%null? raw) #f #t))
+             (st (if had (intl-check-value fk (to-string raw) (if time? (quote ("long" "short" "narrow" "numeric" "2-digit")) (quote ("long" "short" "narrow")))) (df-unit-default i defs prev))))
         (if (df-bad-after-numeric? prev time? sub? st) (throw-range (quote invalid-style-after-numeric-unit))
             (let ((dp (intl-get-option opts (%symcat fk "Display") (quote string) (quote ("auto" "always")) (df-disp-default had st sub? time? prev (%load defs 3)))))
               (begin
@@ -90,8 +91,10 @@
         (df-fill-units o U (%add i 1)))))
 
 (define (df-record v)
-  (if (obj? v) (df-record-read v (df-read-values v (%alloc 10) 0))
-      (throw-type (quote duration-not-object))))
+  (cond ((cls? v DUR-CLASS) (df-record-read v (%load v 3)))
+        ((str? v) (df-record-read v (parse-dur-string v)))
+        ((obj? v) (df-record-read v (df-read-values v (%alloc 10) 0)))
+        (else (throw-type (quote duration-not-object)))))
 (define (df-read-values v vb i)
   (if (%eq? i 10) vb
       (let ((raw (js-get v (dur-name i))))
