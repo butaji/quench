@@ -17,11 +17,53 @@ pub fn compiled(path: &str) -> &'static str {
 /// once the program passes the rules of `slow.qc`; a program that breaks one is refused with them.
 pub fn expand(text: &str) -> Result<String, String> {
     let text = quote_strings(text);
-    let found = ql::kernel::run_source(format!("({} (quote ({text})))", checker()?).as_bytes())?;
-    if !matches!(found, Value::Nil) {
-        return Err(refusal(&found, &text));
-    }
+    check(&text)?;
     expand_quoted(&text)
+}
+
+/// The record of the definitions that passed the rules, one key per line: a program is checked once per
+/// change of its definitions or of the rules, not once per run.
+const CHECKED: &str = "target/qx-slow-checked";
+
+/// Refuses `text` (strings quoted) if its definitions break a rule of `slow.qc`. The rules read only the
+/// definitions, so the call a run appends (a chunk's tree, the entry) doesn't make it a new program.
+fn check(text: &str) -> Result<(), String> {
+    use std::hash::{Hash, Hasher};
+    let defs = definitions(text);
+    let mut h = std::hash::DefaultHasher::new();
+    (compiled("qc/kernel/slow.qc"), &defs).hash(&mut h);
+    let key = format!("{:016x}", h.finish());
+    let record = super::root().join(CHECKED);
+    if std::fs::read_to_string(&record).is_ok_and(|r| r.lines().any(|l| l == key)) {
+        return Ok(());
+    }
+    let found = ql::kernel::run_source(format!("({} (quote ({defs})))", checker()?).as_bytes())?;
+    if !matches!(found, Value::Nil) {
+        return Err(refusal(&found, text));
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&record) { let _ = writeln!(f, "{key}"); }
+    Ok(())
+}
+
+/// The top-level `(define ...)` forms of `text` (strings quoted), in order.
+fn definitions(text: &str) -> String {
+    let b = text.as_bytes();
+    let (mut out, mut i, mut depth, mut start) = (String::new(), 0, 0usize, 0);
+    while i < b.len() {
+        match b[i] {
+            b';' => while i < b.len() && b[i] != b'\n' { i += 1 },
+            b'"' => { i += 1; while i < b.len() && b[i] != b'"' { i += if b[i] == b'\\' { 2 } else { 1 } } }
+            b'(' => { if depth == 0 { start = i } depth += 1 }
+            b')' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 && text[start..].starts_with("(define") { out.push_str(&text[start..=i]); out.push('\n') }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
 }
 
 /// The expansion of `text`, its strings quoted, without the rules.
