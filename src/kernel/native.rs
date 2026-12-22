@@ -13,8 +13,9 @@ use crate::clif::{code, print};
 thread_local! {
     /// The run's memory.
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
-    /// The unit's data by index: the static word of each, and the op table's index when it names an op.
-    static DATA: std::cell::RefCell<Vec<(W, Option<usize>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The address of the unit's static table, and the op table's index of each entry that names an op.
+    static TABLE: Cell<u64> = const { Cell::new(0) };
+    static OPS: std::cell::RefCell<Vec<Option<usize>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The unit's `kq.apply1`: calls a closure with one argument (the refill closure, from Rust).
     static APPLY1: Cell<usize> = const { Cell::new(0) };
 }
@@ -62,7 +63,7 @@ extern "C" fn kq_box64(i: i64) -> u64 {
 
 /// Entry `i` of the unit's static table.
 fn datum(i: u64) -> W {
-    DATA.with(|d| d.borrow()[i as usize].0)
+    super::mem::get(W::ptr(TABLE.get()), i as usize + 1)
 }
 
 /// A heap object of `bytes` (its header included) once the bump range is spent; its address.
@@ -92,10 +93,11 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 /// An op of the interpreter's table (`ops::OPS`) on words, as the bytecode VM runs it: the ops the
 /// lowering does not print inline run here, so every op has the interpreter's meaning.
 fn op(name: u64, args: &[u64]) -> u64 {
-    let i = DATA.with(|d| d.borrow()[name as usize].1).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
+    let i = OPS.with(|o| o.borrow()[name as usize]).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
     let f = super::ops::OPS[i].2;
-    let args: Vec<W> = args.iter().map(|&w| W(w)).collect();
-    retry(|m| f(m, &args)).0
+    // SAFETY: W is a transparent u64.
+    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), args.len()) };
+    retry(|m| f(m, args)).0
 }
 
 extern "C" fn kq_op0(name: u64) -> u64 {
@@ -193,6 +195,61 @@ pub fn lower(src: &[u8]) -> Result<String, String> {
     Ok(super::write(&lower_for(src, m.state_addr(), m.static_next())?.unit))
 }
 
+/// Where an image's code and its literals (the state block first) are mapped: fixed, so the code
+/// holds their addresses as constants and the image runs wherever it is loaded.
+const CODE_BASE: u64 = 0x5000_0000_0000;
+const STATICS_BASE: u64 = 0x5800_0000_0000;
+/// An image: this magic, then u64 LE words: the static table's address, the code's and the literals'
+/// byte counts, the count of op names; each op name (its u64 length and bytes, empty for an entry that
+/// names no op); the code (`clif::image`, entries main and kq.apply1); the literals (`Mem::statics_bytes`).
+const MAGIC: &[u8; 8] = b"QKNATIV1";
+const ENTRIES: usize = 2;
+
+/// The machine-code image of the program `src`, for `run_image` (`qx kq-image FILE OUT`).
+pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
+    use super::mem::{CLO_CODE, K_BLOCK, K_CLO, set};
+    let mut m = Mem::at(STATICS_BASE);
+    let at = m.static_next();
+    let low = lower_for(src, m.state_addr(), at)?;
+    let table = m.alloc_static(K_BLOCK, low.data.len());
+    assert_eq!(table.payload(), at, "the static table is the first literal after the lowering");
+    for (i, v) in low.data.iter().enumerate() {
+        let w = super::lower(&mut m, v);
+        set(table, i + 1, w);
+    }
+    let mut b = crate::block::Blocks::default();
+    let form = b.of_value(&low.unit);
+    let mut closures = Vec::new();
+    let code = crate::clif::image::emit(CODE_BASE as usize, ENTRIES, |arena| {
+        let mut module = code::Unit::new(print::isa()?, shims());
+        let printed = print::print(&b, form, &mut module)?;
+        let id = |name: &str| printed.funcs.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
+        let entries = [id("main")?, id("kq.apply1")?];
+        let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
+        let linked = module.link(arena)?;
+        closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
+        Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
+    })?;
+    for (i, addr) in closures {
+        let clo = m.alloc_static(K_CLO, 1);
+        set(clo, CLO_CODE, W::uint(addr as u64));
+        set(table, i + 1, clo);
+    }
+    let names: Vec<String> = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(String::new(), |_| super::text(v))).collect();
+    let statics = m.statics_bytes();
+    let mut out = MAGIC.to_vec();
+    for n in [at, code.len() as u64, statics.len() as u64, names.len() as u64] {
+        out.extend(n.to_le_bytes());
+    }
+    for n in &names {
+        out.extend((n.len() as u64).to_le_bytes());
+        out.extend(n.as_bytes());
+    }
+    out.extend(code);
+    out.extend(statics);
+    Ok(out)
+}
+
 /// The run's memory and its final word, handed from the thread that ran the code.
 struct Done(Mem, u64);
 // SAFETY: the memory is the process's mappings; the thread that used it has ended.
@@ -204,46 +261,60 @@ const STACK_BYTES: usize = 1 << 32;
 
 /// Runs the program `src` as machine code; its value.
 pub fn run(src: &[u8]) -> Result<Value, String> {
-    let src = src.to_vec();
-    let run = std::thread::Builder::new().stack_size(STACK_BYTES).spawn(move || run_here(&src)).map_err(|e| e.to_string())?;
+    run_image(image(src)?, Vec::new())
+}
+
+/// Runs a machine-code image (`image`) with `args` as `%sys-args`; the program's value.
+pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
+    let run = std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(move || {
+            super::sys::set_args(&args);
+            run_here(&bytes)
+        })
+        .map_err(|e| e.to_string())?;
     let Done(m, w) = run.join().map_err(|_| "clif: the run panicked".to_string())??;
     let v = lift(W(w));
     drop(m);
     Ok(v)
 }
 
-fn run_here(src: &[u8]) -> Result<Done, String> {
-    use super::mem::{CLO_CODE, K_BLOCK, K_CLO, set};
-    let mut m = Mem::new();
-    let at = m.static_next();
-    let low = lower_for(src, m.state_addr(), at)?;
-    let table = m.alloc_static(K_BLOCK, low.data.len());
-    assert_eq!(table.payload(), at, "the static table is the first static object");
-    let data: Vec<(W, Option<usize>)> = low.data.iter().map(|v| (super::lower(&mut m, v), super::ops::find(&super::text(v)))).collect();
-    for (i, d) in data.iter().enumerate() {
-        set(table, i + 1, d.0);
+/// The image's parts: (table address, op names, code, literals).
+fn parts(b: &[u8]) -> Result<(u64, Vec<String>, &[u8], &[u8]), String> {
+    let bad = || "not a native image".to_string();
+    let word = |at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).ok_or_else(bad);
+    if b.get(..MAGIC.len()) != Some(MAGIC) {
+        return Err(bad());
     }
-    let mut b = crate::block::Blocks::default();
-    let form = b.of_value(&low.unit);
-    let mut module = code::Unit::new(print::isa()?, shims());
-    let printed = print::print(&b, form, &mut module)?;
-    let id = |name: &str| printed.funcs.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
-    let (main, apply1) = (id("main")?, id("kq.apply1")?);
-    let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
-    let linked = module.link(&mut code::global())?;
-    for (i, f) in codes {
-        let clo = m.alloc_static(K_CLO, 1);
-        set(clo, CLO_CODE, W::uint(linked.addr(f) as u64));
-        set(table, i + 1, clo);
+    let (table, code_len, statics_len, n) = (word(8)?, word(16)? as usize, word(24)? as usize, word(32)?);
+    let mut at = 40;
+    let mut names = Vec::new();
+    for _ in 0..n {
+        let len = word(at)? as usize;
+        names.push(String::from_utf8_lossy(b.get(at + 8..at + 8 + len).ok_or_else(bad)?).into_owned());
+        at += 8 + len;
     }
-    DATA.with(|d| *d.borrow_mut() = data);
-    APPLY1.set(linked.addr(apply1));
+    let code = b.get(at..at + code_len).ok_or_else(bad)?;
+    let statics = b.get(at + code_len..at + code_len + statics_len).ok_or_else(bad)?;
+    Ok((table, names, code, statics))
+}
+
+fn run_here(bytes: &[u8]) -> Result<Done, String> {
+    let (table, names, code, statics) = parts(bytes)?;
+    let mut m = Mem::at(STATICS_BASE);
+    m.load_statics(statics);
+    crate::clif::image::map_image(CODE_BASE as usize, code)?;
+    let shims = shims();
+    // SAFETY: the image was just mapped at CODE_BASE, readable, writable and executable.
+    let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
+    TABLE.set(table);
+    OPS.with(|o| *o.borrow_mut() = names.iter().map(|n| super::ops::find(n)).collect());
+    APPLY1.set(CODE_BASE as usize + entries[1]);
     MEM.set(&m);
-    // SAFETY: `main` is the unit's entry of the system convention, `() -> word`, sealed executable;
-    // the code stays in the arena for the process's life, and `m` outlives the call.
-    let entry: extern "C" fn() -> u64 = unsafe { std::mem::transmute(linked.addr(main)) };
-    std::mem::forget(linked);
-    let w = entry();
+    // SAFETY: entry 0 is the unit's `main`, of the system convention, `() -> word`; the image stays
+    // mapped for the process's life, and `m` outlives the call.
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
+    let w = main();
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }

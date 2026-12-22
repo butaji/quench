@@ -449,8 +449,9 @@
 (define (unset? x) (let ((b (lookup x env))) (if b (head? (%cdr b) (quote unset)) 0)))
 
 ; a fn's closure: a CLO object holding its code's address and its captures, in (free fn) order
+; a fn's captures are its free names that a binding holds (a name none holds faults at its use, inside)
 (define (closure t)
-  (let ((caps (free t)) (name (fresh (quote fn))))
+  (let ((caps (bound-names (free t))) (name (fresh (quote fn))))
     (begin (set! pending (%cons (list name t caps) pending))
            (if (%null? caps) (static-closure name)
            (let ((p (alloc-words (k! (%add 1 (len caps))) (K-CLO))))
@@ -460,6 +461,7 @@
                            caps 0)
                     (box (TAG-PTR) p)))))))
 (define pending (quote ()))
+(define (bound-names ns) (if (%null? ns) ns (if (lookup (%car ns) env) (%cons (%car ns) (bound-names (%cdr ns))) (bound-names (%cdr ns)))))
 
 ; the names a term binds (its frame's slots)
 (define (bound t)
@@ -541,6 +543,13 @@
           ((%eq? name (quote %cdr)) (vl (list (quote load) (quote i64) (TRUSTED) (object-of a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR)))))
           ((%eq? name (quote %cons)) (cons-word a b))
           ((%eq? name (quote %null?)) (bool->word (ieq a (k! (NIL-WORD)))))
+          ((%eq? name (quote %state)) (k! (%add (tag-word (TAG-INT)) state)))
+          ((%eq? name (quote %addr)) (int-word (ptr-of a)))
+          ((%eq? name (quote %ptr?)) (bool->word (ieq (tag-of a) (k! (TAG-PTR)))))
+          ((%eq? name (quote %peek)) (vl (list (quote load) (quote i64) (TRUSTED) (int-of a) 0)))
+          ((%eq? name (quote %poke)) (begin (emit! (list (quote store) (TRUSTED) b (int-of a) 0)) b))
+          ((%eq? name (quote %peek8)) (box (TAG-INT) (vl (list (quote uload8) (TRUSTED) (int-of a) 0))))
+          ((%eq? name (quote %poke8)) (begin (emit! (list (quote istore8) (TRUSTED) (int-of b) (int-of a) 0)) b))
           ; every other op runs as the interpreter's op table has it (kq_opN, src/kernel/native.rs)
           (else (shim (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (k! (sym-id name)) as))))))
 (define (num->sym-digits n) (%symbytes (list (%add 48 n))))

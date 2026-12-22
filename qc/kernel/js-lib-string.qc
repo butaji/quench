@@ -3,11 +3,6 @@
 ; for now: every index computation goes through sp-len, sp-unit and sp-cut, the one place to switch to UTF-16.
 ; Each method is a named function (this args nt); the tables at the end are the builtins as data.
 
-(define SYM-MATCH (mksym (quote Symbol.match)))
-(define SYM-MATCHALL (mksym (quote Symbol.matchAll)))
-(define SYM-REPLACE (mksym (quote Symbol.replace)))
-(define SYM-SEARCH (mksym (quote Symbol.search)))
-(define SYM-SPLIT (mksym (quote Symbol.split)))
 (define SP-UINT32-MAX 4294967295)                  ; the default split limit (2^32 - 1)
 (define SP-CP-MAX 1114111)                         ; U+10FFFF, the last code point
 
