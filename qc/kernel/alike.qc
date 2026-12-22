@@ -15,7 +15,7 @@
   (let ((at (numbered (app (nth d 1) (binders-in (nth d 2) (quote ()))))))
     (let ((ts (tokens (nth d 2) names at (tokens-of (nth d 1) names at (quote ())))))
       (list d (rev (keep leaf-token? ts))
-            (if (%lt SHARE-SIZE (tsize (nth d 2))) (map (fn (t) (if (leaf-token? t) (%car t) t)) ts) (%car d))))))
+            (map (fn (t) (if (leaf-token? t) (%car t) t)) ts)))))
 (define (numbered xs) (let ((m (hm-new (%add 1 (len xs))))) (begin (fold (fn (x i) (begin (hm-put m x i) (%add i 1))) 0 xs) m)))
 (define (leaf-token? t) (if (%eq? (%kind t) (quote list)) (case (%car t) ((K R) #t) (else #f)) #f))
 (define (leaf-kind t names)
