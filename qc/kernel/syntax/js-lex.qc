@@ -17,9 +17,9 @@
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
 (define LAST-NAME (quote ()))   ; the symbol of the name token scanned last (a keyword's TV is ())
-(define KEYWORDS (quote (await break case catch class const continue debugger default delete do else enum export
+(define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
-  typeof var void while with yield)))
+  typeof var void while with yield) 1) (else 0)))
 (define PUNCT (punct-table (%cons LP (%cons RP (%cons SEMI (%cons COMMA (quote (
   >>>= ... === !== **= <<= >>= >>> &&= ||= ??= => == != <= >= && || ?? ?. ++ -- += -= *= /= %= &= |= ^= << >> **
   { } [ ] . < > + - * / % & | ^ ! ~ ? : = @))))))))
@@ -121,7 +121,7 @@
       (set! first 0)))
   (let ((s (%symbytes (buf-bytes))))
     (set! LAST-NAME s)
-    (if (if (not NAME-ESC) (mem? s KEYWORDS) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
+    (if (if (not NAME-ESC) (js-keyword? s) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
 ; after \u: XXXX or {X...}, its code point
 (define (unicode-escape!)
   (if (%eq (cur) 123)
@@ -152,7 +152,7 @@
   (set! LEGACY 0)
   (let ((c (cur)) (x (next)))
     (if (if (%eq c 48) (%eq x 95) 0) (lex-error) 0)
-    (if (if (%eq c 48) (mem? x (quote (120 88 111 79 98 66))) 0)
+    (if (if (%eq c 48) (case x ((120 88 111 79 98 66) 1) (else 0)) 0)
         (radix-number! (cond ((if (%eq x 120) 1 (%eq x 88)) 16) ((if (%eq x 111) 1 (%eq x 79)) 8) (else 2)))
         (if (if (%eq c 48) (digit? x) 0) (legacy-number!) (decimal-number!))))
   (if (if (id-start? (cp-at POS)) 1 (if (digit? (cur)) 1 (%eq (cur) 92))) (lex-error) 0))
@@ -304,11 +304,18 @@
           (set! POS endp)
           (set! TEND POS))))))
 ; flags as a symbol in the order dgimsuvy; a repeated or unknown flag (or u with v) is an error
+; (one pass: each flag is a bit of a mask, so a repeat is a bit already set; u is 32 and v 64)
 (define (regex-flags fs)
-  (if (all-in? fs (quote (100 103 105 109 115 117 118 121)))
-      (let ((out (keep-in (quote (100 103 105 109 115 117 118 121)) fs)))
-        (if (if (%eq (count out 0) (count fs 0)) (not (if (mem? 117 fs) (mem? 118 fs) 0)) 0) (%symbytes out) (lex-error)))
-      (lex-error)))
-(define (all-in? xs set) (if (%null? xs) 1 (if (mem? (%car xs) set) (all-in? (%cdr xs) set) 0)))
-(define (keep-in order fs) (if (%null? order) order (if (mem? (%car order) fs) (%cons (%car order) (keep-in (%cdr order) fs)) (keep-in (%cdr order) fs))))
+  (let ((m (flag-mask fs 0)))
+    (if (if (%lt m 0) 1 (%eq (%and m 96) 96)) (lex-error) (%symbytes (flag-codes m (quote (100 103 105 109 115 117 118 121)) 1)))))
+(define (flag-bit c) (case c ((100) 1) ((103) 2) ((105) 4) ((109) 8) ((115) 16) ((117) 32) ((118) 64) ((121) 128) (else 0)))
+(define (flags-known? fs) (if (%null? fs) 1 (if (%eq (flag-bit (%car fs)) 0) 0 (flags-known? (%cdr fs)))))
+(define (flag-mask fs m)
+  (if (%null? fs) m
+      (let ((b (flag-bit (%car fs))))
+        (if (if (%eq b 0) 1 (not (%eq (%and m b) 0))) -1 (flag-mask (%cdr fs) (%add m b))))))
+(define (flag-codes m codes b)
+  (cond ((%null? codes) codes)
+        ((%eq (%and m b) 0) (flag-codes m (%cdr codes) (%mul b 2)))
+        (else (%cons (%car codes) (flag-codes m (%cdr codes) (%mul b 2))))))
 

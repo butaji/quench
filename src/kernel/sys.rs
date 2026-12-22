@@ -15,7 +15,8 @@ use super::mem::{self, Fault, K_PAIR, Mem, W};
 use super::{Value, lift, text};
 
 /// One finished command: its exit status (-1 killed at the limit, -2 not started), wall ms, stdout, stderr.
-struct Ran(i64, i64, String, String);
+/// A job's status, wall time in µs, stdout, stderr and peak RSS in KB.
+struct Ran(i64, i64, String, String, i64);
 
 thread_local! {
     static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -134,35 +135,55 @@ fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
 
 fn run_one(argv: &[String], limit: Duration) -> Ran {
     let start = Instant::now();
-    let Some((exe, rest)) = argv.split_first() else { return Ran(-2, 0, String::new(), "empty command".into()) };
-    let child = Command::new(exe).args(rest).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    // A job whose first word ends in / runs in that directory.
+    let (dir, argv) = match argv.split_first() {
+        Some((d, rest)) if d.ends_with('/') => (Some(d.as_str()), rest),
+        _ => (None, argv),
+    };
+    let Some((exe, rest)) = argv.split_first() else { return Ran(-2, 0, String::new(), "empty command".into(), 0) };
+    let mut cmd = Command::new(exe);
+    if let Some(d) = dir {
+        cmd.current_dir(d);
+    }
+    let child = cmd.args(rest).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(c) => c,
-        Err(e) => return Ran(-2, 0, String::new(), format!("{exe}: {e}")),
+        Err(e) => return Ran(-2, 0, String::new(), format!("{exe}: {e}"), 0),
     };
     let (out, err) = (child.stdout.take().map(drain), child.stderr.take().map(drain));
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break i64::from(s.code().unwrap_or(-1)),
-            Ok(None) if start.elapsed() > limit => {
+    let pid = child.id() as libc::pid_t;
+    let (status, rss) = loop {
+        let (mut st, mut ru) = (0, unsafe { std::mem::zeroed::<libc::rusage>() });
+        // SAFETY: wait4 on our own child, with pointers to locals.
+        match unsafe { libc::wait4(pid, &mut st, libc::WNOHANG, &mut ru) } {
+            0 if start.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
-                break -1;
+                break (-1, 0);
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
-            Err(_) => break -1,
+            0 => std::thread::sleep(Duration::from_millis(1)),
+            p if p == pid => break (if libc::WIFEXITED(st) { i64::from(libc::WEXITSTATUS(st)) } else { -1 }, ru.ru_maxrss),
+            _ => break (-1, 0),
         }
     };
     let text = |h: Option<std::thread::JoinHandle<String>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
-    let ms = start.elapsed().as_millis() as i64;
-    Ran(status, ms, text(out), text(err))
+    let us = start.elapsed().as_micros() as i64;
+    Ran(status, us, text(out), text(err), rss)
 }
 
-/// `(%sys-run JOBS LIMIT-MS)`: runs each job (a list: the program, then its arguments) on all cores, each
+/// `(%sys-run JOBS LIMIT-MS)`: runs each job (a list: the program, then its arguments; a first word
+/// ending in / is the directory it runs in; an int before it, a shorter limit for that job) on all cores, each
 /// killed after LIMIT-MS; the number of jobs. Their results replace the previous run's.
 pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let jobs: Vec<Vec<String>> = items(&lift(a[0])).iter().map(|j| items(j).iter().map(text).collect()).collect();
-    let limit = Duration::from_millis(m.int(a[1]).ok_or("%sys-run: the limit is an int")?.max(0) as u64);
+    let ms = |n: i64| Duration::from_millis(n.max(0) as u64);
+    let limit = ms(m.int(a[1]).ok_or("%sys-run: the limit is an int")?);
+    let jobs: Vec<(Duration, Vec<String>)> = items(&lift(a[0]))
+        .iter()
+        .map(|j| match items(j).split_first() {
+            Some((Value::Int(n), rest)) => (ms(*n).min(limit), rest.iter().map(text).collect()),
+            _ => (limit, items(j).iter().map(text).collect()),
+        })
+        .collect();
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from).min(jobs.len().max(1));
     let mut ran: Vec<(usize, Ran)> = std::thread::scope(|s| {
@@ -173,7 +194,7 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(j) = jobs.get(i) else { break };
-                        out.push((i, run_one(j, limit)));
+                        out.push((i, run_one(&j.1, j.0)));
                     }
                     out
                 })
@@ -187,10 +208,11 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
     m.mk_int(n as i64)
 }
 
-/// `(%sys-result I FIELD)`: field 0 (status), 1 (ms), 2 (stdout) or 3 (stderr) of job I of the last run.
+/// `(%sys-result I FIELD)`: field 0 (status), 1 (ms), 2 (stdout), 3 (stderr), 4 (peak RSS, KB) or 5 (µs)
+/// of job I of the last run.
 pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (i, f) = (m.int(a[0]).ok_or("job index")? as usize, m.int(a[1]).ok_or("field")?);
-    let v = RAN.with(|r| r.borrow().get(i).map(|Ran(st, ms, o, e)| match f { 0 => Value::Int(*st), 1 => Value::Int(*ms), 2 => sym(o), _ => sym(e) }));
+    let v = RAN.with(|r| r.borrow().get(i).map(|Ran(st, us, o, e, rss)| match f { 0 => Value::Int(*st), 1 => Value::Int(us / 1000), 2 => sym(o), 3 => sym(e), 4 => Value::Int(*rss), _ => Value::Int(*us) }));
     build(m, &v.ok_or("no such job")?)
 }
 

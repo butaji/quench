@@ -31,6 +31,15 @@
    (if (%null? ts) n
        (if (if (%eq? (%load (%car ts) 1) k) (%eq (%load (%car ts) 3) fl) #f) (%car ts)
            (shape-trans (%cdr ts) k fl (%add n 1))))))
+; the flags of the key in slot i
+(shape-flags (fn (s i) (if (%eq (%load s 2) i) (%load s 3) (shape-flags (%load s 0) i))))
+; the shape with key k's flags set to fl: the same keys replayed from ROOT, so it is the shared one (or ())
+(shape-reflag (fn (s k fl) (shape-replay ROOT (shape-keys s) s k fl)))
+(shape-replay
+ (fn (t ks s k fl)
+   (if (if (%null? ks) #t (%null? t)) t
+       (let ((x (%car ks)))
+         (shape-replay (shape-add t x (if (%eq? x k) fl (shape-flags s (shape-slot s x)))) (%cdr ks) s k fl)))))
 ; the keys in insertion order (slot order)
 (shape-keys (fn (s) (shape-keys-onto s (quote ()))))
 (shape-keys-onto (fn (s acc) (if (%null? (%load s 0)) acc (shape-keys-onto (%load s 0) (%cons (%load s 1) acc)))))

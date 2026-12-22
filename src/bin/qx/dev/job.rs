@@ -1,11 +1,11 @@
 //! `qx job TIER KIND FILE [ARGS...]`: one program on one tier of the kernel, its outcome on stdout (the
-//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check.qc) runs these as its jobs.
+//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check/) runs these as its jobs.
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
-//! bound as `lua-parser-fn`: the quench binary's Lua entry), `random` (FILE is the index of one of
+//! bound as `lua-parser-fn`: the quench binary's Lua entry), `js-main` (the same for JS), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
-//! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK)
+//! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK), `residual` (that residual itself)
 //! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
 //! term with `argv` free, the subject of P1).
 
@@ -16,7 +16,9 @@ use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::parse;
 
 const EVALUATOR: &str = "qc/kernel/eval.qc";
-const MIX_SRC: &str = "qc/kernel/mix.qc";
+/// The one mix: the specializer and its residual cleanup, then the binding-time analysis whose `mix`
+/// drives them.
+const MIX_SRC: [&str; 3] = ["qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/bta.qc"];
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
@@ -37,7 +39,7 @@ fn meta(program: &str) -> String {
 
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
-    let mix = expand(compiled(MIX_SRC))?;
+    let mix = expand(&format!("{}\nmix", MIX_SRC.map(compiled).join("\n")))?;
     let v = ql::kernel::run_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),
@@ -71,16 +73,51 @@ fn term(kind: &str, file: &str, args: &[&str]) -> Result<(String, Option<String>
         }
         "js" => Ok((jstree::kq_term(&jstree::kq_tree(&src, file)?)?, None)),
         "lua-main" => Ok((super::lua_kernel::main_term(&String::from_utf8_lossy(&src))?, None)),
+        "js-main" => Ok((jstree::main_term(&String::from_utf8_lossy(&src))?, None)),
         _ => Err(format!("no kind {kind}")),
     }
 }
 
+/// The machine-code image of the quench entry for `lang` (qc/qx/LANG-main.qc: the language's runtime
+/// and parser, reading its program at run time), lowered once per build of this executable and kept
+/// beside it as `qx.LANG-main.img`; the first job to need it makes it, under a lock, and the rest wait.
+fn main_image(lang: &str) -> Result<Vec<u8>, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.with_extension(format!("{lang}-main.img"));
+    let built = std::fs::metadata(&exe).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    let fresh = || std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t >= built);
+    if fresh() {
+        return std::fs::read(&path).map_err(|e| e.to_string());
+    }
+    let lock = std::fs::File::create(path.with_extension("lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if fresh() {
+        return std::fs::read(&path).map_err(|e| e.to_string());
+    }
+    let main = super::root().join(format!("qc/qx/{lang}-main.qc"));
+    let (t, _) = term(&format!("{lang}-main"), &main.to_string_lossy(), &[])?;
+    let image = ql::kernel::native::image(t.as_bytes())?;
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&tmp, &image).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+    Ok(image)
+}
+
+/// A Lua chunk or JS script on the clif tier: its language's image run on FILE and ARGS, as quench runs it.
+fn native_main(lang: &str, file: &str, args: &[&str]) -> Result<String, String> {
+    let argv = ["qx", file].iter().chain(args).map(|a| (*a).to_owned()).collect();
+    Ok(outcome(ql::kernel::native::run_image(main_image(lang)?, argv)))
+}
+
 fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, String> {
     let lua_args = if kind == "lua" && args.is_empty() { LUA_ARGS } else { args };
+    if tier == "clif" && matches!(kind, "lua" | "js") {
+        return native_main(kind, file, lua_args);
+    }
     let (t, free) = term(kind, file, lua_args)?;
     Ok(match tier {
         "cek" => cek(&t),
         "bc" => bc(&t),
+        "clif" => outcome(ql::kernel::native::run(t.as_bytes())),
         "data" => ql::kernel::run_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
         "meta" => meta(&t),
         "mix" => mix_residual(&t, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r))),
@@ -91,6 +128,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
                 Err(e) => format!("error: {e}"),
             }
         }
+        "residual" => mix_residual(&free.ok_or("residual is a Lua chunk's P1")?, "()").map_or_else(|e| format!("error: {e}"), |r| write(&r)),
         "term" => t,
         "free" => free.ok_or("free prints a Lua chunk's term with argv free")?,
         _ => return Err(format!("no tier {tier}")),
