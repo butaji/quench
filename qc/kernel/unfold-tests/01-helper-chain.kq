@@ -1,0 +1,4 @@
+; => 42
+(let ((inc (fn (x) (%add x 1)))
+      (dbl (fn (x) (%mul (inc x) 2))))
+  (dbl 20))
