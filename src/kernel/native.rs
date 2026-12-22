@@ -2,7 +2,7 @@
 use std::cell::Cell;
 
 use super::mem::{Fault, Mem, W};
-use super::{LAYOUT, Value, lift, show_w};
+use super::{LAYOUT, Value, lift, show_w, source};
 use crate::clif::{code, print};
 
 thread_local! {
@@ -122,11 +122,8 @@ fn layout_defines() -> Result<String, String> {
     Ok(out)
 }
 
-const SURFACE: &str = include_str!("../../qc/kernel/surface.qc");
-const CLIF: &str = include_str!("../../qc/kernel/clif.qc");
-
 fn lowering() -> Result<String, String> {
-    let expansion = format!("(let ((expand {SURFACE}\n)) (expand (quote ({}\n{CLIF}\n))))", layout_defines()?);
+    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, source("qc/kernel/clif.qc")?);
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 
@@ -143,7 +140,7 @@ fn lower_for(src: &[u8], state: u64, table: u64) -> Result<Lowered, String> {
 
 fn whole_program(src: &[u8]) -> Result<String, String> {
     let program = std::str::from_utf8(src).map_err(|e| e.to_string())?;
-    let whole = super::prelude().iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
+    let whole = super::prelude()?.iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
     let code = super::read::read_all(whole.as_bytes())?;
     let [whole] = code.as_slice() else { return Err("a program is one expression".into()) };
     Ok(super::write(whole))

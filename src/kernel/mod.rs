@@ -51,7 +51,7 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
     };
-    prelude().iter().try_fold(compile(form)?, |body, part| {
+    prelude()?.iter().try_fold(compile(form)?, |body, part| {
         let prelude = read::read_all(format!("({part})").as_bytes())?;
         let [binds] = &prelude[..] else { unreachable!("a prelude part is one list") };
         let (names, inits) = bindings(binds)?;
@@ -76,13 +76,20 @@ fn forms(text: &str) -> Result<Value, String> {
     Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
 }
 
-fn prelude() -> [String; 2] {
-    [SHAPE.into(), format!("{LAYOUT}{HEAP}")]
+static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_root(path: &str) { let _ = ROOT.set(path.to_string()); }
+
+pub fn source(rel: &str) -> Result<String, String> {
+    let root = ROOT.get().ok_or("no QC source root was set")?;
+    std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))
+}
+
+fn prelude() -> Result<[String; 2], String> {
+    Ok([source("qc/kernel/shape.qc")?, format!("{LAYOUT}{}", source("qc/kernel/heap.qc")?)])
 }
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
-const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
-const SHAPE: &str = include_str!("../../qc/kernel/shape.qc");
 
 pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
     let mut mem = Mem::new();

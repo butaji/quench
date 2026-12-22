@@ -8,10 +8,6 @@ fn run() -> Result<(), String> {
     let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
     let value = match image::program(&exe.to_string_lossy(), ext)? {
         Some(p) => ql::kernel::native::run_image(p, args)?,
-        None if ext == "kq" => {
-            ql::kernel::sys::set_args(&args);
-            ql::kernel::run_source(&std::fs::read(file).map_err(|e| format!("{file}: {e}"))?)?
-        }
         None if ext == "img" => ql::kernel::native::run_image(std::fs::read(file).map_err(|e| format!("{file}: {e}"))?, args[1..].to_vec())?,
         None => return Err(format!("this quench has no program for .{ext} files")),
     };
