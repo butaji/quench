@@ -90,7 +90,7 @@
   (set! POS 0) (set! RX-CAPS 0) (set! RX-PATH (quote ())) (set! RX-QUANT 1) (set! RX-MODE 0) (set! RX-LO -1)
   (let ((body (rx-disj!)))
     (if (%lt POS RX-END) (rx-err) 0)
-    (%cons (list (quote named) (rx-names-alist RX-ALL) body) RX-CAPS)))
+    (%cons (list (quote named) (rx-names-alist RX-ALL) body RX-U) RX-CAPS)))
 (define (rx-flags-of fl) (%or (mem? 105 fl) (%or (%mul (mem? 109 fl) 2) (%mul (mem? 115 fl) 4))))
 (define (rx-no-dup? fs) (if (%null? fs) 1 (if (mem? (%car fs) (%cdr fs)) 0 (rx-no-dup? (%cdr fs)))))
 
