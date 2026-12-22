@@ -449,8 +449,9 @@
 (define (unset? x) (let ((b (lookup x env))) (if b (head? (%cdr b) (quote unset)) 0)))
 
 ; a fn's closure: a CLO object holding its code's address and its captures, in (free fn) order
+; a fn's captures are its free names that a binding holds (a name none holds faults at its use, inside)
 (define (closure t)
-  (let ((caps (free t)) (name (fresh (quote fn))))
+  (let ((caps (bound-names (free t))) (name (fresh (quote fn))))
     (begin (set! pending (%cons (list name t caps) pending))
            (if (%null? caps) (static-closure name)
            (let ((p (alloc-words (k! (%add 1 (len caps))) (K-CLO))))
@@ -460,6 +461,7 @@
                            caps 0)
                     (box (TAG-PTR) p)))))))
 (define pending (quote ()))
+(define (bound-names ns) (if (%null? ns) ns (if (lookup (%car ns) env) (%cons (%car ns) (bound-names (%cdr ns))) (bound-names (%cdr ns)))))
 
 ; the names a term binds (its frame's slots)
 (define (bound t)
