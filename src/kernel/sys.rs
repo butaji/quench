@@ -27,8 +27,25 @@ pub fn set_args(args: &[String]) {
     ARGS.with(|a| *a.borrow_mut() = args.to_vec());
 }
 
-/// `v` in the heap: what the op returns.
+/// `v` in the heap: what the op returns. The whole value's bytes are asked for first, so a refill comes
+/// before the first allocation (a retried op starts over: refilling per object would never finish on a
+/// value larger than one hole, and no collection runs while the parts are unrooted).
 fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
+    m.reserve(words(v) * mem::WORD)?;
+    place(m, v)
+}
+
+/// The heap words `v` takes, headers included.
+fn words(v: &Value) -> u64 {
+    match v {
+        Value::Int(_) => 2,
+        Value::Sym(s) => mem::str_words(s.len()) as u64 + 1,
+        Value::Pair(p) => 3 + words(&p.0) + words(&p.1),
+        _ => 0,
+    }
+}
+
+fn place(m: &Mem, v: &Value) -> Result<W, Fault> {
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
@@ -37,7 +54,7 @@ fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
         Value::Sym(s) => m.alloc_str(s.as_bytes()),
         Value::Nil | Value::Obj(_) => Ok(W::NIL),
         Value::Pair(p) => {
-            let (a, d) = (build(m, &p.0)?, build(m, &p.1)?);
+            let (a, d) = (place(m, &p.0)?, place(m, &p.1)?);
             let w = m.alloc(K_PAIR, 2)?;
             mem::set(w, mem::PAIR_CAR, a);
             mem::set(w, mem::PAIR_CDR, d);

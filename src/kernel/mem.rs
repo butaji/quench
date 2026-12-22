@@ -54,7 +54,7 @@ pub const FRAME_WORDS: usize = layout("FRAME-WORDS") as usize;
 pub const FRAME_BASE_SHIFT: u32 = layout("FRAME-BASE-SHIFT") as u32;
 pub const FRAME_RET_SHIFT: u32 = layout("FRAME-RET-SHIFT") as u32;
 pub const FRAME_RET_MASK: u64 = layout("FRAME-RET-MASK");
-const WORD: u64 = layout("WORD-BYTES");
+pub const WORD: u64 = layout("WORD-BYTES");
 const LINE_SHIFT: u32 = layout("LINE-SHIFT") as u32;
 const BLOCK_BYTES: u64 = layout("BLOCK-BYTES");
 const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
@@ -189,6 +189,12 @@ impl Mem {
     /// A new object of `size` words of kind `kind`, its words unset (the caller fills them), or the
     /// refill the heap needs first.
     #[inline(always)]
+    /// Room for `bytes` more in the current hole, or the refill that makes it (allocates nothing).
+    pub fn reserve(&self, bytes: u64) -> Result<(), Fault> {
+        let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
+        if cur + bytes > lim { self.alloc(K_PAIR, (bytes / WORD) as usize).map(|_| ()) } else { Ok(()) }
+    }
+
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
         let bytes = (size as u64 + 1) * WORD;
         let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
