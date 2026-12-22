@@ -13,7 +13,6 @@
 
 
 
-(define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (arr n v) (if (%eq? v 0) (%alloc n) (fill-arr (%alloc n) 0 n v)))
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
