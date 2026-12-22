@@ -13,11 +13,13 @@
         ((%eq c 117) RXF-U) ((%eq c 118) RXF-V) ((%eq c 121) RXF-Y) ((%eq c 100) RXF-D) (else 0)))
 (define (rx-bits-of cs acc) (if (%null? cs) acc (rx-bits-of (%cdr cs) (%or acc (rx-letter-bit (%car cs))))))
 (define (rx-has bits f) (if (%eq (%and bits f) 0) 0 1))
-(define (rx-add-if bits f c acc) (if (%eq (%and bits f) 0) acc (%cons c acc)))
-(define (rx-canon bits)                                            ; the flags getter's string
-  (%symbytes (rev (rx-add-if bits RXF-Y 121 (rx-add-if bits RXF-V 118 (rx-add-if bits RXF-U 117
-              (rx-add-if bits RXF-S 115 (rx-add-if bits RXF-M 109 (rx-add-if bits RXF-I 105
-              (rx-add-if bits RXF-G 103 (rx-add-if bits RXF-D 100 (quote ()))))))))))))
+(define RX-FLAG-ROWS (quote ((hasIndices 100) (global 103) (ignoreCase 105) (multiline 109) (dotAll 115)
+                             (unicode 117) (unicodeSets 118) (sticky 121))))   ; the flag properties, letters in order
+(define (rx-flags-go o rows acc)                                   ; the letters of the true flag properties, reversed
+  (if (%null? rows) acc
+      (let ((r (%car rows)))
+        (rx-flags-go o (%cdr rows) (if (truthy? (js-get o (%car r))) (%cons (%car (%cdr r)) acc) acc)))))
+(define (rx-flags-text o) (%symbytes (rev (rx-flags-go o RX-FLAG-ROWS (quote ())))))   ; the flags getter, read generically
 
 ; ---- creating: the pattern is parsed once for each RegExp object made ----
 (define (rx-text-bytes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (rx-text-bytes s (%add i 1))))))
@@ -54,7 +56,9 @@
       (let ((o (mkobj NULL (quote object) (quote ())))) (rx-def-names o b names))))
 (define (rx-def-names o b names)
   (if (%null? names) o
-      (begin (def-data o (%car (%car names)) (%load b (%sub (%cdr (%car names)) 1)) 7) (rx-def-names o b (%cdr names)))))
+      (begin (rx-def-name o (%car (%car names)) (%load b (%sub (%cdr (%car names)) 1))) (rx-def-names o b (%cdr names)))))
+(define (rx-def-name o k v)                                        ; a duplicate name keeps the group that matched
+  (if (if (%null? v) (if (%null? (gopd o k)) 0 1) 0) 0 (def-data o k v 7)))
 ; the match array of a match (START END CAPS) of prog on s
 (define (rx-match-array s m prog)
   (let* ((n (%cdr prog)) (b (rx-texts (%alloc (if (%eq n 0) 1 n)) s (%car (%cdr (%cdr m))) 1 n))
@@ -113,7 +117,7 @@
     (def-accessor RXP (quote source)
       (rx-getter (quote source) (fn (d) (rx-source-text (%load d RXD-SRC))) "(?:)") (quote ()) 4)
     (def-accessor RXP (quote flags)
-      (rx-getter (quote flags) (fn (d) (rx-canon (%load d RXD-BITS))) EMPTY) (quote ()) 4)
+      (native "get flags" 0 (fn (this args nt) (rx-flags-text (rx-obj this)))) (quote ()) 4)
     (install-regexp-flags)))
 (define (install-regexp-flags)
   (begin
