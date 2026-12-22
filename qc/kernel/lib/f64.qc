@@ -8,7 +8,7 @@
   (if (%eq? k 0) acc (fpow2-pos (%shr k 1) (if (%eq? (%and k 1) 1) (%fmul acc b) acc) (%fmul b b))))
 (define (fpow2 k)
   (cond ((%lt k -1022) (%fmul (fpow2 -1022) (fpow2 (%add k 1022))))
-        ((%lt k 0) (%fdiv 1.0 (fpow2-pos (%neg k) 1.0 2.0)))
+        ((%lt k 0) (%fdiv 1.0 (fpow2-pos (%sub 0 k) 1.0 2.0)))
         (else (fpow2-pos k 1.0 2.0))))
 (define (fscale x k)
   (cond ((%lt 1023 k)

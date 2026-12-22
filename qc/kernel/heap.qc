@@ -9,7 +9,7 @@
 (gc-st (fn (i) (%peek (%add (%state) (%shl i 3)))))
 (gc-set (fn (i v) (%poke (%add (%state) (%shl i 3)) v)))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
-(gc-up (fn (n b) (%and (%add n (%sub b 1)) (%neg b))))
+(gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))

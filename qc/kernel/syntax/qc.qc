@@ -35,7 +35,7 @@
           (else s))))
 (define (numeral-start? a b) (let ((d (if (%eq (at a) 45) (%add a 1) a))) (if (%lt d b) (digit? (at d)) 0)))
 (define (span-all? p b ok?) (if (%lt p b) (if (ok? (at p)) (span-all? (%add p 1) b ok?) 0) 1))
-(define (signed neg n) (if neg (%neg n) n))
+(define (signed neg n) (if neg (%sub 0 n) n))
 (define (numeral a b)
   (let ((neg (%eq (at a) 45)))
     (let ((d (if neg (%add a 1) a)))
