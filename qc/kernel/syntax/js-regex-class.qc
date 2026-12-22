@@ -58,7 +58,7 @@
           ((if (%eq c 45) (%eq d 45) 0) (rx-cv-op g mode els p 2))
           ((if (%eq c 38) (%eq d 38) 0) (if (%eq (byte s (%add p 2)) 38) (rx-err) (rx-cv-op g mode els p 3)))
           (else (let ((u (rx-class-union g mode p)))
-                  (rx-cv-go g (nth u 1) (%cons (nth u 0) els) (nth u 2)))))))
+                  (rx-cv-go g (%car (%cdr u)) (%cons (%car u) els) (%car (%cdr (%cdr u)))))))))
 (define (rx-cv-op g mode els p m)
   (if (if (%eq mode 4) 1 (%eq mode m))
       (let ((o (rx-set-operand g (%add p 2)))) (rx-cv-go g m (%cons (%car o) els) (%cdr o)))

@@ -158,7 +158,7 @@
       (if (%eq? was key) 0
           (begin (if (%null? old) 0 (expand-in! old extra #f 26 (quote ())))
                  (each (fn (rule) (let ((now (found-by rule key slot)) (then (if (%null? old) (quote ()) (found-by rule was 26))))
-                                    (if (%null? (grown-files (def-index) now then (fn (r) (%car r)))) 0 (fail (refusal (rows-less now then) files)))))
+                                    (if (%null? (grown-files (def-index) now (old-index (PUSHED)) then (fn (r) (%car r)))) 0 (fail (refusal (rows-less now then) files)))))
                        (COMPARED))))))
 (define (rows-less xs ys) (if (%null? ys) xs (rows-less (row-less xs (%sys-show (%car ys))) (%cdr ys))))
 (define (row-less xs y) (if (%null? xs) xs (if (%eq? (%sys-show (%car xs)) y) (%cdr xs) (%cons (%car xs) (row-less (%cdr xs) y)))))
@@ -407,7 +407,7 @@
 (define (split-on t c i j acc)
   (if (< j (%byte-len t)) (let ((b (%symbyte t j))) (if (if (= b c) #t (= b 10)) (split-on t c (+ j 1) (+ j 1) (%cons (%slice t i j) acc)) (split-on t c i (+ j 1) acc)))
       (rev (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
-(define (MIX-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/descent.qc" "qc/kernel/idle.qc" "qc/kernel/bta.qc")))
+(define (MIX-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/descent.qc" "qc/kernel/grow.qc" "qc/kernel/idle.qc" "qc/kernel/bta.qc")))
 (define (mix-value file root slot) (mix-run root (free-term file) slot))
 (define (p1-term file args)
   (let ((term (free-term file)))
