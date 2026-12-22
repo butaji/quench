@@ -25,13 +25,6 @@ Earlier boards (V8, JetStream 3, AOT against C) measured an engine that was dele
 - [README and build](https://github.com/butaji/quench/blob/v2-experimental/README.md)
 - [QuenchCode: one interpreter, three projections](https://quench.run/blog/quenchcode/)
 
-## Answers
-- [A runtime in Rust and QuenchCode](https://quench.run/fastest-javascript-runtime-in-rust/)
-- [Quench and memory](https://quench.run/low-memory-nodejs-alternative/)
-- [Native executables: not yet](https://quench.run/compile-javascript-to-native-executable/)
-- [Test262 and Quench: in progress](https://quench.run/test262-compliant-javascript-engine/)
-- [JavaScript for AI agents](https://quench.run/javascript-engine-for-ai-agents/)
-
 ## Optional
 - [Full text for LLMs](https://quench.run/llms-full.txt)
 - [Blog](https://quench.run/blog/)
