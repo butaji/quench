@@ -261,7 +261,7 @@
 
 ;  ---- WeakMap, WeakSet, WeakRef, FinalizationRegistry: keys and targets are objects or symbols (CanBeHeldWeakly);
 ; the collector keeps every target alive here, so a registry's cleanup never runs
-(define (wk-ok? v) (if (obj? v) #t (jsym? v)))
+(define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (sym-registered? v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
 (define WEAKMAPP (mkobj OBJP (quote object) (quote ())))
 (define WEAKSETP (mkobj OBJP (quote object) (quote ())))
