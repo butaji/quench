@@ -13,6 +13,8 @@
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
+//! qx prof CMD ARGS...             run a qx command counting the instructions and entries of each QC
+//!                                 function in its kernel runs (on this thread): the top functions
 //! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
 //! ```
 
@@ -25,11 +27,17 @@ const FAILURE: i32 = 1;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: qx check|qc|job|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1 ...");
+    if let Err(e) = command(&args) {
+        eprintln!("qx: {e}");
         std::process::exit(FAILURE);
+    }
+}
+
+fn command(args: &[String]) -> Result<(), String> {
+    let Some((cmd, rest)) = args.split_first() else {
+        return Err("usage: qx check|qc|job|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|prof ...".into());
     };
-    let result = match cmd.as_str() {
+    match cmd.as_str() {
         "check" => check::command(rest),
         "qc" => check::qc(rest),
         "job" => job::command(rest),
@@ -41,11 +49,8 @@ fn main() {
         "jstree" => jstree::command(rest),
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
+        "prof" => dev::prof::command(rest, command),
         "kq-p1" => lua_kernel::p1_command(rest),
         _ => Err(format!("unknown subcommand {cmd}")),
-    };
-    if let Err(e) = result {
-        eprintln!("qx: {e}");
-        std::process::exit(FAILURE);
     }
 }

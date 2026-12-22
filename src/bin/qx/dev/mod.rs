@@ -7,6 +7,7 @@ pub mod jstree;
 pub mod kernel;
 pub mod lua_kernel;
 pub mod parse;
+pub mod prof;
 pub mod source;
 
 /// The crate root: the QuenchCode sources and the conformance programs live under it.
