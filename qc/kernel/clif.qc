@@ -428,7 +428,9 @@
         (app (reverse (group-words g)) (app (pads (%sub (block-size (group-count g)) (group-count g))) (block-data (%cdr gs)))))))
 (define (cons-word a d)
   (let ((p (alloc-words (k! 2) (K-PAIR))))
-    (begin (emit! (list (quote store) (TRUSTED) a p (%mul 8 (PAIR-CAR)))) (emit! (list (quote store) (TRUSTED) d p (%mul 8 (PAIR-CDR)))) (box (TAG-PTR) p))))
+    (begin (emit! (list (quote store) (TRUSTED) (bx a) p (%mul 8 (PAIR-CAR))))
+           (emit! (list (quote store) (TRUSTED) (bx d) p (%mul 8 (PAIR-CDR))))
+           (box (TAG-PTR) p))))
 
 (define (tail t)
   (cond ((head? t (quote let)) (begin (lets (cadr t)) (tail (caddr t))))

@@ -379,7 +379,7 @@
   (tab-put! t (quote %len) (fn (a b as name) (raw-int (header-size (object-of a (K-BLOCK) (F-BLOCK))))))
   (tab-put! t (quote %car) (fn (a b as name) (vl (list (quote load) (quote i64) (TRUSTED) (object-of a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CAR))))))
   (tab-put! t (quote %cdr) (fn (a b as name) (vl (list (quote load) (quote i64) (TRUSTED) (object-of a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR))))))
-  (tab-put! t (quote %cons) (fn (a b as name) (cons-word (bx a) (bx b))))
+  (tab-put! t (quote %cons) (fn (a b as name) (cons-word a b)))
   (tab-put! t (quote %kind) (fn (a b as name) (kind-word (bx a)))))
 (define (op-cmp! t)
   (tab-put! t (quote %lt) (fn (a b as name) (cmp (quote slt) a b)))
