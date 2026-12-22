@@ -1,0 +1,11 @@
+local main, ism = coroutine.running()
+assert(main and ism)
+local child = coroutine.create(function()
+ local c,m = coroutine.running()
+ assert(c ~= main and not m)
+ return 7
+end)
+local ok,n = coroutine.resume(child)
+assert(ok and n == 7)
+assert(coroutine.running() == main)
+print("coroutine ok")
