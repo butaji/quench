@@ -82,21 +82,13 @@ fn op(name: u64, args: &[u64]) -> u64 {
     retry(|m| f(m, args)).0
 }
 
-extern "C" fn kq_op0(name: u64) -> u64 {
-    op(name, &[])
-}
+extern "C" fn kq_op0(name: u64) -> u64 { op(name, &[]) }
 
-extern "C" fn kq_op1(name: u64, a: u64) -> u64 {
-    op(name, &[a])
-}
+extern "C" fn kq_op1(name: u64, a: u64) -> u64 { op(name, &[a]) }
 
-extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 {
-    op(name, &[a, b])
-}
+extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 { op(name, &[a, b]) }
 
-extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 {
-    op(name, &[a, b, c])
-}
+extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 
 fn shims() -> Vec<(String, usize)> {
     let fns: &[(&str, usize)] = &[
@@ -251,7 +243,7 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
         let linked = module.link(arena)?;
-        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f))).collect();
+        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;

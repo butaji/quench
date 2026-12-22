@@ -295,6 +295,7 @@ impl<'a> Fn<'a, '_> {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
             "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            "at" => { let id = self.module.op_id(sym(b, arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
         }
     }
