@@ -79,7 +79,8 @@
 (define (site-of e sub sc) (%cons (pos-of e sc) (describe sub sc)))
 (define (lua-error-at s msg) (lua-raise (%symcat (%car s) msg)))
 (define (obj-type-name v)
-  (let ((nm (if (table? v) (meta-of v (quote __name)) (quote ())))) (if (str? nm) nm (type-name v))))
+  (let ((nm (if (table? v) (meta-of v (quote __name)) (quote ())))) (cond ((str? nm) nm) ((light? v) "light userdata") (else (type-name v)))))
+(define (light? v) (if (table? v) (%eq? (get-own v (quote %udata)) "light") #f))
 (define (kind-error what v s) (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") what) (obj-type-name v)) (%symcat (quote " value") (%cdr s)))))
 
 (define (lua-error msg) (lua-raise msg))
