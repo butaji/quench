@@ -1,6 +1,6 @@
 (define (install-temporal r g)
   (let ((T (plain-object-in r)))
-    (begin (def-data T SYM-TOSTRINGTAG (temporal-tag (quote Temporal)) 4)
+    (begin (def-data T SYM-TOSTRINGTAG (quote Temporal) 4)
            (install-duration r T)
            (install-plain r T)
            (install-plain-year-month r T)
