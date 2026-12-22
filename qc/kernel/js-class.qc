@@ -98,7 +98,7 @@
                        (%cons (box home) (%cons (box nt) (%cons thb env)))))
                (e2 (if simple (push-args np args e1) (new-boxes np (quote ()) e1)))
                (e3 (push-locals lexs e2)))
-          (begin (if init (init e3 args) 0)
+          (begin (if init (init e2 args) 0)
                  (let ((r (run e3))) (%cons (if (ret? r) (%cdr r) (quote ())) thb))))))))
 
 (define (class-call-check nt) (if (%null? nt) (throw-type (quote needs-new)) 0))
