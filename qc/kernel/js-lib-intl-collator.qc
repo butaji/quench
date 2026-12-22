@@ -3,6 +3,7 @@
   (let* ((P (plain-object-in r))
          (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P (intl-avail) args nt)))))
     (begin
+      (%store r (R-COLP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (col-resolved (collator-this t))))))
@@ -11,7 +12,7 @@
       I)))
 
 (define (col-ctor P AV args nt)
-  (let ((o (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-collator))))
+  (let ((o (intl-make (if (%null? nt) P (proto-from-slot nt (R-COLP))) (quote intl-collator))))
     (begin (col-init! o AV (arg args 0) (arg args 1)) o)))
 (define (col-init! o AV locales opts)
   (let* ((tags (intl-canon-list locales)) (ops (intl-options opts))

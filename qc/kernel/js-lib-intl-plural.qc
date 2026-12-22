@@ -4,6 +4,7 @@
   (let* ((P (plain-object-in r))
          (C (ctor I (quote PluralRules) 0 P (fn (this args nt) (pr-construct (pr-locales) P nt (arg args 0) (arg args 1))))))
     (begin
+      (%store r (R-PRP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.PluralRules" 4)
       (def-builtins P (list (bi (quote select) 1 (quote any) (quote (any)) pr-select)
                             (bi (quote selectRange) 2 (quote any) (quote (any any)) pr-select-range)
@@ -13,7 +14,7 @@
 (define (pr-check this) (intl-this-of this (quote intl-plural-rules)))
 (define (pr-construct tbl P nt locales opts)
   (if (%null? nt) (throw-type (quote plural-rules-requires-new))
-      (let ((o (intl-make (proto-from nt P) (quote intl-plural-rules))))
+      (let ((o (intl-make (proto-from-slot nt (R-PRP)) (quote intl-plural-rules))))
         (pr-init! o tbl (intl-canon-list locales) (intl-options opts)))))
 (define (pr-init! o tbl req opts)
   (begin

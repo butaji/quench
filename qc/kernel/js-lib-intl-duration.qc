@@ -1,9 +1,7 @@
-(define DF-CELL (%alloc 2))
-
-(define (install-intl-duration I)
-  (let* ((dfp (plain-object)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
+(define (install-intl-duration r I)
+  (let* ((dfp (plain-object-in r)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
     (begin
-      (%store DF-CELL 0 dfp)
+      (%store r (R-DURFP) dfp)
       (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins dfp (list (bi (quote format) 1 (quote any) (quote (any)) df-format)
                               (bi (quote formatToParts) 1 (quote any) (quote (any)) df-format-to-parts)
@@ -26,7 +24,7 @@
 
 (define (df-ctor this args nt)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
-      (df-construct (proto-from nt (%load DF-CELL 0)) (arg args 0) (arg args 1))))
+      (df-construct (proto-from-slot nt (R-DURFP)) (arg args 0) (arg args 1))))
 (define (df-construct proto locales opts)
   (let ((req (intl-canon-list locales)) (o (intl-make proto (quote intl-durationformat))))
     (df-init! o req (df-options opts))))
