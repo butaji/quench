@@ -59,28 +59,37 @@
             (if (if (= (count (quote fn) ss) 1) #f #t) (%symcat (quote not-one-fn:) (shorten (%sys-show p1)))
                 (if (< (leaves (FACT)) (leaves p1)) (cat (list (quote leaves:) (itos (leaves p1)) (quote >) (itos (leaves (FACT))) (sp) (shorten (%sys-show p1))))
                     (if (if (%eq? v5 (itos 120)) (%eq? v10 (itos 3628800)) #f) #t (cat (list (quote values:) v5 (quote /) v10))))))))))
-; The mix's laws: power and P1 (Jones-optimal: fact itself, no larger), and P2 (the compiler
-; mix(spec, ann(eval)) made by mix on its own specializer compiles fact to P1, byte for byte).
+; The mix's laws: power and P1 (Jones-optimal: fact itself, no larger), P2 (the compiler
+; mix(spec, ann(eval)) made by mix on its own specializer compiles fact to P1, byte for byte) and P3
+; (the cogen mix(spec, ann(spec)) makes that compiler from ann(eval), byte for byte).
+(define (parsed outs) (map (fn (o) (%car (%sys-parse o))) outs))
+(define (bta-call bta term division) (list (quote let) (list (list (quote bta) bta)) (list (quote bta) (list (quote quote) term) (list (quote quote) division))))
+(define (with-svals svals term) (list (quote let) (list (list (quote svals) (list (quote quote) svals))) term))
+(define (same-or what got want) (if (%eq? got want) #t (cat (list what (shorten got) (sp) (quote want:) (shorten want)))))
 (define (mix-laws)
-  (let ((t1 (run-jobs (map (fn (r) (job (quote term) (quote surface) (offline-file (%car r) (nth r 1) (nth r 2)) (quote ())))
+  (let ((t1 (parsed (run-jobs (map (fn (r) (job (quote term) (quote surface) (offline-file (%car r) (nth r 1) (nth r 2)) (quote ())))
                            (list (list (quote off-mix) (OFFLINE) (quote mix)) (list (quote off-bta) (OFFLINE) (quote bta))
-                                 (list (quote off-spec) (SPECIALIZER) (%sys-show (quote (spec ann svals)))))))))
-    (let ((mix (%car (%sys-parse (nth t1 0)))) (bta (%car (%sys-parse (nth t1 1)))) (spec (%car (%sys-parse (nth t1 2)))))
+                                 (list (quote off-spec) (SPECIALIZER) (%sys-show (quote (spec ann svals))))))))))
+    (let ((mix (nth t1 0)) (bta (nth t1 1)) (spec (nth t1 2)))
       (let ((t2 (run-jobs (list (run-term (quote data) (quote off-power) (mix-call mix (POWER) (quote ((n 5)))))
                                 (run-term (quote data) (quote off-p1) (mix-call mix (EVAL-ON-PROG) (list (list (quote prog) (FACT)))))
-                                (run-term (quote data) (quote off-ann) (list (quote let) (list (list (quote bta) bta)) (list (quote bta) (list (quote quote) (EVAL-ON-PROG)) (quote (quote (prog))))))))))
-        (let ((power (%car (%sys-parse (nth t2 0)))) (p1 (%car (%sys-parse (nth t2 1)))) (ann (%car (%sys-parse (nth t2 2)))))
+                                (run-term (quote data) (quote off-ann) (bta-call bta (EVAL-ON-PROG) (quote (prog))))
+                                (run-term (quote data) (quote off-ann-spec) (bta-call bta spec (quote (ann))))))))
+        (let ((power (%car (%sys-parse (nth t2 0)))) (p1 (%car (%sys-parse (nth t2 1)))) (ann (%car (%sys-parse (nth t2 2)))) (ann-spec (%car (%sys-parse (nth t2 3)))))
           (let ((t3 (run-jobs (list (run-term (quote bc) (quote off-power-3) (list (quote let) (quote ((x 3))) power))
                                     (run-term (quote bc) (quote off-p1-5) (list (quote let) (quote ((x 5))) p1))
                                     (run-term (quote bc) (quote off-p1-10) (list (quote let) (quote ((x 10))) p1))
-                                    (run-term (quote data) (quote off-p2) (mix-call mix spec (list (list (quote ann) ann))))))))
-            (let ((compiler (%car (%sys-parse (nth t3 3)))))
-              (let ((t4 (run-jobs (list (run-term (quote data) (quote off-target) (list (quote let) (list (list (quote svals) (list (quote quote) (list (list (quote prog) (FACT)))))) compiler))))))
+                                    (run-term (quote data) (quote off-p2) (mix-call mix spec (list (list (quote ann) ann))))
+                                    (run-term (quote data) (quote off-p3) (mix-call mix spec (list (list (quote ann) ann-spec))))))))
+            (let ((compiler (%car (%sys-parse (nth t3 3)))) (cogen (%car (%sys-parse (nth t3 4)))))
+              (let ((t4 (run-jobs (list (run-term (quote data) (quote off-target) (with-svals (list (list (quote prog) (FACT))) compiler))
+                                        (run-term (quote data) (quote off-cogen) (with-svals (list (list (quote ann) ann)) cogen))))))
                 (list (list (quote mix-power)
                             (if (%null? (faults power)) (if (%eq? (nth t3 0) (itos 243)) #t (%symcat (quote power-3=) (nth t3 0)))
                                 (cat (list (quote faults:) (%sys-show (faults power)) (quote in) (shorten (%sys-show power))))))
                       (list (quote mix-p1) (p1-verdict p1 (nth t3 1) (nth t3 2)))
-                      (list (quote mix-p2) (if (%eq? (nth t4 0) (nth t2 1)) #t (cat (list (quote target:) (shorten (nth t4 0)) (sp) (quote p1:) (shorten (nth t2 1)))))))))))))))
+                      (list (quote mix-p2) (same-or (quote target:) (nth t4 0) (nth t2 1)))
+                      (list (quote mix-p3) (same-or (quote compiler:) (nth t4 1) (nth t3 3))))))))))))
 
 ; Each law: (name verdict-or-#t) after its runs. Stage 1 runs the tower and the mix term; stage 2 the
 ; residuals; stage 3 the residuals' values.
