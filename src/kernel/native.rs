@@ -325,15 +325,19 @@ const SEG_STACK: usize = 256 << 20;
 const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
+// What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
+const SEG_TOUCH: u64 = 32 << 10;
 
 #[derive(Clone, Copy)]
 enum Out { Run, Value(u64), Exit(u64), Suspend(u64, u64) }
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out, k: u64, gcs: u64, queued: bool }
 
 thread_local! {
     static SEGS: std::cell::RefCell<Vec<Seg>> = const { std::cell::RefCell::new(Vec::new()) };
     static FREE: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
     static CUR: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SWEPT: Cell<u64> = const { Cell::new(0) };
+    static SUSP: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -383,7 +387,34 @@ fn seg_leave(id: usize, out: Out) -> ! {
     die("a finished segment was resumed")
 }
 
+// A suspended segment (k != 0) whose continuation block was not marked by a collection after it suspended is dead: nothing can resume it.
+fn seg_sweep() {
+    let gcs = mem().st(super::mem::S_GCS).payload();
+    if SWEPT.get() == gcs { return }
+    SWEPT.set(gcs);
+    let epoch = mem().st(super::mem::S_EPOCH).payload();
+    let list = SUSP.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    let mut keep = Vec::with_capacity(list.len());
+    SEGS.with(|s| {
+        let mut s = s.borrow_mut();
+        for id in list {
+            let seg = &mut s[id];
+            if seg.k == 0 { seg.queued = false; continue }
+            if seg.gcs < gcs && super::mem::get(W(seg.k), 0).0 >> super::mem::HDR_MARK_SHIFT != epoch {
+                seg.k = 0;
+                seg.queued = false;
+                FREE.with(|f| f.borrow_mut().push(id));
+            } else {
+                keep.push(id);
+            }
+        }
+    });
+    SUSP.with(|l| *l.borrow_mut() = keep);
+}
+
 fn seg_new(f: u64) -> usize {
+    mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
+    if FREE.with(|f| f.borrow().is_empty()) { seg_sweep() }
     let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
@@ -392,7 +423,7 @@ fn seg_new(f: u64) -> usize {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run };
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run, k: 0, gcs: 0, queued: false };
         SEGS.with(|s| { let mut s = s.borrow_mut(); s.push(seg); s.len() - 1 })
     });
     seg_init(id, f);
@@ -416,7 +447,15 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
-    let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
+    // The overflowed body is gone: give back the pages it touched. The top frame seg_init wrote and the
+    // parent chain at the start of the roots range must stay.
+    let (base, lo, to) = seg_with(id, |s| (s.base, s.regs.0, s.sp));
+    unsafe {
+        let stack = base + 2 * SEG_PAGE + SEG_REGS;
+        libc::madvise(stack as *mut libc::c_void, base + SEG_BYTES - SEG_PAGE - stack, libc::MADV_DONTNEED);
+        let roots = base + SEG_PAGE + 4096;
+        libc::madvise(roots as *mut libc::c_void, base + SEG_PAGE + SEG_REGS - roots, libc::MADV_DONTNEED);
+    }
     mem().set_st(super::mem::S_REGS_TOP, lo);
     let mut dead = 0u64;
     unsafe { seg_switch(&mut dead, to, 0) };
@@ -471,13 +510,16 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
     for i in 0..n { super::mem::set(k, 4 + i, W(unsafe { *((regs.0.payload() as *const u64).add(i)) })) }
-    let (save, to) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); (&mut s.sp as *mut u64, s.parent_sp) });
+    let gcs = m.st(super::mem::S_GCS).payload();
+    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
+    if !queued { SUSP.with(|l| l.borrow_mut().push(id)) }
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
 
 pub fn seg_resume(k: W, v: W) -> W {
     let id = super::mem::get(k, 3).payload() as usize;
     if id >= SEGS.with(|s| s.borrow().len()) { die("a continuation was resumed twice") }
+    seg_with(id, |s| s.k = 0);
     let (lo, n) = (super::mem::get(k, 1).payload(), ((super::mem::get(k, 2).payload() - super::mem::get(k, 1).payload()) / 8) as usize);
     for i in 0..n { unsafe { *((lo as *mut u64).add(i)) = super::mem::get(k, 4 + i).0 } }
     super::mem::set(k, 3, W::uint(u64::MAX >> 20));
