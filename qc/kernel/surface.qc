@@ -258,8 +258,13 @@
              acc)))
       (defs (fn (bx forms acc)
               (if (%null? forms) acc (defs bx (%cdr forms) (def-push bx (%car forms) acc)))))
+      (mode (fn (prog) (if (pair? prog) (if (pair? (%car prog)) (%car (%car prog)) 0) 0)))
+      (boxes (fn (prog) (hashed (pairs-of (nth (%car prog) 1)))))
       (expand
        (fn (prog)
+         (if (%eq? (mode prog) (quote %qx-info)) (l2 (walk (%cdr prog) (quote ())) (keep notdef (%cdr prog)))
+         (if (%eq? (mode prog) (quote %qx-part)) (bind-list (boxes prog) (rev (defs (boxes prog) (%cdr prog) (quote ())) (quote ())))
+         (if (%eq? (mode prog) (quote %qx-body)) (seqx (boxes prog) (%cdr prog))
          (let ((bx (hashed (pairs-of (walk prog (quote ()))))))
            (let ((body (seqx bx (keep notdef prog))))
              (binds bx
@@ -267,5 +272,5 @@
                                       (quote (fn (a b) (if (%null? a) b (%cons (%car a) (append% (%cdr a) b))))))
                                   (rev (defs bx prog (quote ())) (quote ())))
                            body)
-                    body))))))
+                    body)))))))))
   expand)
