@@ -8,8 +8,8 @@
 
 (define (str-fact-at s) (%add (%addr s) (%add (%mul STR-HASH WORD-BYTES) 7)))
 (define STR-UNKNOWN 255)
-(define (str-ascii? s) (let ((f (%peek8 (str-fact-at s)))) (if (%eq f STR-UNKNOWN) (%poke8 (str-fact-at s) (u16-ascii-go s 0 (%byte-len s))) f)))
-(define (u16-ascii-go s i n) (if (%lt i n) (if (%lt (%symbyte s i) 128) (u16-ascii-go s (%add i 1) n) 0) 1))
+(define (str-ascii? s) (let ((f (%peek8 (str-fact-at s)))) (if (%eq f STR-UNKNOWN) (str-fact-after (str-fact-at s) (%hash s)) f)))
+(define (str-fact-after at hash) (%peek8 (%add at (%shr hash 47))))
 
 (define (u16-utf8-push cp acc)
   (cond ((< cp 128) (%cons cp acc))
