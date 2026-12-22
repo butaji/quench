@@ -1,4 +1,4 @@
-(define PLACES 89) (define GIFTS 90) (define OWNERS 91) (define SEEN 92) (define SEEN-ANYWHERE 93) (define AT-FN 94) (define SITE-NAMES 95)
+(define PLACES 90) (define GIFTS 91) (define OWNERS 92) (define SEEN 93) (define SEEN-ANYWHERE 94) (define AT-FN 95) (define SITE-NAMES 96)
 (define (bad? f need) (if (%eq (%and (f-kinds f) (%xor ANY need)) 0) 0 1))
 (define (note-gifts! cx what at names fs)
   (case what
@@ -42,7 +42,7 @@
         ((%eq? (%car t) (quote let)) (blame-term cx a (caddr t) need))
         ((%eq? (%car t) (quote if)) (else-blame (blame-tail cx a (caddr t) need) (fn () (blame-tail cx a (cadddr t) need))))
         ((%eq? (%car t) (quote call)) (blame-call cx (cadr t) need))
-        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (caddr t)) need))
+        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (index-of cx (caddr t))) need))
         ((%eq? (%car t) (quote %store)) (blame cx (cadddr t) need))
         (else (list (quote op) (%car t)))))
 (define (tail-fact cx t)
