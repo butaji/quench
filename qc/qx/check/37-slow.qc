@@ -1,4 +1,3 @@
-(define (SLOW-DIR) (quote qc/kernel/slow-tests/))
 (define (SLOW-CASES)
   (quote ((01-append-snoc.qc append-in-loop)
           (02-append-app.qc append-in-loop)
@@ -35,5 +34,5 @@
     (if (%null? rule) (if (= (nth r 0) 0) #t (shorten (nth r 3)))
         (if (if (= (nth r 0) 0) #f (has-text? (%symcat rule (quote " in ")) (nth r 3))) #t (cat (list (quote "want ") rule (quote ", got ") (shorten (nth r 3))))))))
 (define (slow-laws)
-  (let ((rs (run-all (map (fn (c) (list (qx) (quote run) (%symcat (SLOW-DIR) (%car c)))) (SLOW-CASES)))))
+  (let ((rs (run-all (map (fn (c) (list (qx) (quote run) (%symcat (quote qc/kernel/slow-tests/) (%car c)))) (SLOW-CASES)))))
     (map (fn (i) (list (%symcat (quote slow-) (nth (nth (SLOW-CASES) i) 0)) (slow-verdict (nth (SLOW-CASES) i) (nth rs i)))) (range 0 (len rs)))))
