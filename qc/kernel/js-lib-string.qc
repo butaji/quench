@@ -91,10 +91,9 @@
 (define (sp-char-width lead) (cond ((< lead 192) 1) ((< lead 224) 2) ((< lead 240) 3) (else 4)))
 (define (sp-unit16 v) (%and (to-int32 v) 65535))
 (define (sp-code-point-arg v)
-  (let ((n (to-number v)))
-    (cond ((int? n) (if (if (<= 0 n) (<= n SP-CP-MAX) #f) n (throw-range (quote out-of-range))))
-          ((if (nan? n) #f (fintegral? n)) (sp-code-point-arg (%f2i n)))
-          (else (throw-range (quote out-of-range))))))
+  (let* ((n (to-number v)) (i (if (int? n) n (f2int n))))
+    (if (%null? i) (throw-range (quote out-of-range))
+        (if (if (<= 0 i) (<= i SP-CP-MAX) #f) i (throw-range (quote out-of-range))))))
 
 (define (sp-construct this args nt)
   (let ((s (cond ((%null? args) EMPTY)

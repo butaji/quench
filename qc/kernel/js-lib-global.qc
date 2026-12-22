@@ -113,7 +113,7 @@
   (let* ((p0 (ws-start s 0)) (sg (%symbyte s p0)) (p1 (if (num-sign? sg) (+ p0 1) p0)) (e (decimal-end s p1)))
     (cond ((str-at? s "Infinity" p1 0) (if (= sg 45) NINF POSINF))
           ((< e 0) NOTNUM)
-          (else (let ((f (%sym2f (tpiece s p0 e)))) (if (%null? f) NOTNUM (num-norm-mul f)))))))
+          (else (let ((f (%sym2f (tsub s p0 e)))) (if (%null? f) NOTNUM (num-norm-mul f)))))))
 
 (define (finite-value? n) (if (int? n) #t (if (nan? n) #f (not (finf? n)))))
 
