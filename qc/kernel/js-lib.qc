@@ -1,5 +1,5 @@
 (define (lib-install r g)
-  (begin (install-global g) (install-object r g) (install-function r g) (install-error r g) (install-array r g) (install-prims g) (install-math g) (install-date r g) (install-promise r g) (install-collections g) (install-symbol g) (install-iterator g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
+  (begin (install-global g) (install-object r g) (install-function r g) (install-error r g) (install-array r g) (install-prims r g) (install-math g) (install-date r g) (install-promise r g) (install-collections g) (install-symbol r g) (install-iterator g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))
@@ -74,7 +74,7 @@
 (define (index-of xs v i) (if (%null? xs) -1 (if (js-seq (%car xs) v) i (index-of (%cdr xs) v (%add i 1)))))
 (define (rel-index v n dflt) (if (%null? v) dflt (let ((i (to-integer v))) (if (%lt i 0) (let ((j (%add n i))) (if (%lt j 0) 0 j)) (if (%lt n i) n i)))))
 (define (concat-items xs) (if (%null? xs) xs (app (if (array? (%car xs)) (arr-list (%car xs)) (list1 (%car xs))) (concat-items (%cdr xs)))))
-(define (install-prims g)
+(define (install-prims r g)
   (begin
     (install-string g)
     (install-number g)))
