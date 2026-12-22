@@ -32,7 +32,7 @@ pub const TAG_PTR: u64 = layout("TAG-PTR");
 pub const TAG_INT: u64 = layout("TAG-INT");
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 const HDR_SIZE_SHIFT: u32 = layout("HDR-SIZE-SHIFT") as u32;
-const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
+pub const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
 pub const K_BLOCK: u64 = layout("K-BLOCK");
 pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
@@ -61,6 +61,9 @@ const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
+/// The registers and frames a call may take: the reserves less the slack a refill call needs.
+pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - layout("STACK-SLACK") as usize;
+pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - layout("STACK-SLACK") as usize;
 const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
@@ -88,6 +91,7 @@ const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 pub struct W(pub u64);
 
 const fn boxed(tag: u64, payload: u64) -> W { W((tag << TAG_SHIFT) | (payload & PAYLOAD)) }
+/// The quiet NaN every NaN becomes, keeping only its sign (0xFFF8, the negative one, is below TAG-MIN).
 const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 const INT_MIN: i64 = -(1 << (TAG_SHIFT - 1));
 const INT_MAX: i64 = (1 << (TAG_SHIFT - 1)) - 1;
@@ -106,7 +110,7 @@ impl W {
     #[inline(always)] pub const fn uint(u: u64) -> W { boxed(TAG_INT, u) }
     #[inline(always)] pub const fn is_small(self) -> bool { self.tag() == TAG_INT }
     #[inline(always)] pub const fn small_of(self) -> i64 { ((self.0 << (64 - TAG_SHIFT)) as i64) >> (64 - TAG_SHIFT) }
-    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN } else { f.to_bits() }) }
+    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) }
     #[inline(always)] pub const fn is_float(self) -> bool { self.tag() < TAG_MIN }
     #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
     #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
@@ -127,12 +131,23 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 /// The mapped regions of a run. The state block is the first words of the static region; the static
 /// region also holds the program's literals, which are never collected (they point only to literals).
-pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
 
 fn map(bytes: u64) -> *mut u8 {
+    map_at(0, bytes)
+}
+
+/// A reserve of `bytes` at `addr` (anywhere when 0): machine code built for a fixed address finds its
+/// state block and literals there.
+fn map_at(addr: u64, bytes: u64) -> *mut u8 {
+    #[cfg(target_os = "linux")]
+    let fixed = if addr == 0 { 0 } else { libc::MAP_FIXED_NOREPLACE };
+    #[cfg(not(target_os = "linux"))]
+    let fixed = 0;
+    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | fixed;
     // SAFETY: an anonymous private mapping with no backing until touched; a failure is checked.
-    let p = unsafe { libc::mmap(std::ptr::null_mut(), bytes as usize, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-    assert!(p != libc::MAP_FAILED, "cannot reserve {bytes} bytes");
+    let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
+    assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
 }
 
@@ -145,11 +160,16 @@ impl Drop for Mem {
 
 impl Mem {
     pub fn new() -> Mem {
+        Mem::at(0)
+    }
+
+    /// A memory whose state block and literals start at `statics` (anywhere when 0).
+    pub fn at(statics: u64) -> Mem {
         let block = || -> u64 { BLOCK_BYTES };
         let heap = map(HEAP_RESERVE + BLOCK_BYTES);
         let lo = (heap as u64).next_multiple_of(block());
         let lines = map(HEAP_RESERVE >> LINE_SHIFT);
-        let (statics, regs, frames, marks) = (map(STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
+        let (statics, regs, frames, marks) = (map_at(statics, STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
         let maps = [(heap, (HEAP_RESERVE + BLOCK_BYTES) as usize), (lines, (HEAP_RESERVE >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (frames, FRAMES_RESERVE as usize), (marks, MARKS_RESERVE as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
@@ -196,6 +216,7 @@ impl Mem {
     }
 
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
+        if size as u64 > HDR_SIZE_MASK { return Err(Fault::Error(format!("an object of {size} words is past the largest size"))) }
         let bytes = (size as u64 + 1) * WORD;
         let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
         if cur + bytes > lim {
@@ -210,6 +231,24 @@ impl Mem {
         // SAFETY: [cur, cur + bytes) is inside the hole the refill handed out.
         unsafe { *(cur as *mut u64) = header(kind, size).0 }
         Ok(W::ptr(cur))
+    }
+
+    /// The address the next static object gets.
+    pub fn static_next(&self) -> u64 { self.statics as u64 + (self.static_top as u64) * WORD }
+
+    /// The literals past the state block, as bytes (`load_statics` puts them back).
+    pub fn statics_bytes(&self) -> Vec<u8> {
+        // SAFETY: the words from STATE_WORDS to static_top are the region's literals.
+        unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
+    }
+
+    /// Puts back literals `statics_bytes` gave, for a memory at the same address.
+    pub fn load_statics(&mut self, bytes: &[u8]) {
+        let words = bytes.len() / WORD as usize;
+        assert!(((STATE_WORDS + words) as u64 * WORD) < STATIC_RESERVE, "the literals overflow the static region");
+        // SAFETY: inside the static region, below its reserve.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.statics.add(STATE_WORDS).cast::<u8>(), bytes.len()) };
+        self.static_top = STATE_WORDS + words;
     }
 
     /// A literal object: in the static region, never collected.

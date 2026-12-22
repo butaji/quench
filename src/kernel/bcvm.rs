@@ -35,21 +35,25 @@ struct Vm<'a> { codes: &'a [Code], code: &'a Code, mem: Mem, regs: *mut W, top: 
 
 /// Runs the program `codes[top]` to its value.
 pub fn run(codes: &[Code], top: u32, mem: Mem) -> Result<Value, String> {
-    run_counting::<false>(codes, top, mem, &mut [])
+    run_counting::<false>(codes, top, mem, &mut [], u64::MAX)
 }
 
 /// Runs the program `codes[top]` to its value and, when `COUNT`, adds to `counts[c]` the instructions
-/// that code `c` ran and the times it was entered (its first instruction ran).
-pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, counts: &mut [(u64, u64)]) -> Result<Value, String> {
+/// that code `c` ran and the times it was entered (its first instruction ran); a counted run stops
+/// with an error once it has run `limit` instructions.
+pub fn run_counting<const COUNT: bool>(codes: &[Code], top: u32, mem: Mem, counts: &mut [(u64, u64)], limit: u64) -> Result<Value, String> {
     let code = &codes[top as usize];
     let cur = match mem.alloc(K_CLO, 1) { Ok(c) => c, Err(_) => return Err("no heap for the program".into()) };
     mem::set(cur, CLO_CODE, W::uint(u64::from(top)));
     let (regs, frames) = (mem.regs(), mem.frames());
     let mut m = Vm { codes, code, mem, regs, top: 0, frames, nf: 0, cur, pc: 0, base: 0, out: W::NIL, err: String::new() };
     for _ in 0..code.nregs { m.push(W::NIL) }
+    let mut left = limit;
     loop {
         let code = m.code;
         if COUNT {
+            if left == 0 { return Err(format!("instruction limit {limit} reached")) }
+            left -= 1;
             // SAFETY: `code` is an element of `codes`.
             let c = &mut counts[unsafe { (code as *const Code).offset_from(codes.as_ptr()) } as usize];
             c.0 += 1;
@@ -194,6 +198,7 @@ impl<'a> Vm<'a> {
         let n = self.top - at;
         if self.mem.is(f, K_CLO) {
             let code = self.code_of(f);
+            if at + code.nregs > mem::REGS_MAX || self.nf > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
             if code.params == n {
                 for _ in n..code.nregs { self.push(W::NIL) }
                 (self.base, self.pc, self.cur, self.code) = (at, 0, f, code);
@@ -206,6 +211,7 @@ impl<'a> Vm<'a> {
             let v = self.reg_abs(self.top);
             let r = self.top;
             let (nregs, nframes) = (mem::get(f, KONT_NREGS).payload() as usize, mem::get(f, KONT_NFRAMES).payload() as usize);
+            if r + nregs > mem::REGS_MAX || self.nf + nframes > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
             // SAFETY: the continuation's words and the stacks are disjoint mapped memory.
             unsafe { std::ptr::copy_nonoverlapping(mem::slot_ptr(f, KONT_REGS), self.regs.add(r), nregs) }
             self.top += nregs;

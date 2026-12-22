@@ -76,7 +76,7 @@
 (define (lua-error msg) (shift k (%cons (quote error) msg)))
 
 ; ---- numbers in arithmetic: a number, or a string that reads as one (else nil)
-(define (arith-num v) (cond ((num? v) v) ((str? v) (text->number v)) (else (quote ()))))
+(define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
 (define (bit-int v s)
   (cond ((int? v) v)
         ((if (flt? v) (%feq v (%i2f (%f2i v))) #f) (%f2i v))
@@ -320,7 +320,7 @@
 ; a function literal: a level of its names (CALLER, the parameters, VA) above a BOUNDARY, so a name past it is an upvalue
 (define (cx-func e sc)
   (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
-         (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (cblock (%cdr (kid e 3)) lsc)))))
+         (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (no-labels (fn () (cblock (%cdr (kid e 3)) lsc)))))))
     (if (%null? cells)
         (fn (env) (fn (this args) (ret-vals (run env (%cons this args)))))
         (let ((n (%add 1 (count cells))))
@@ -368,9 +368,16 @@
 ; ---- the chunk and its globals; the output is the list of pieces written, latest first
 (define (nth-arg xs i) (if (%eq? i 0) (first xs) (nth-arg (rest-of xs) (%sub i 1))))
 (define (nth-or xs i d) (let ((v (nth-arg xs i))) (if (%null? v) d v)))
+; the function a pcall calls itself (no Lua frame between them): a library function it names in an error
+; is then named as its library's field, the way lua5.4 names a function called from C
+(define C-CALLEE (box (quote ())))
+(define (protected f args)
+  (let ((outer (%load C-CALLEE 0)))
+    (begin (%store C-CALLEE 0 f)
+           (let ((r (reset (%cons (quote ok) (call f (quote ()) args))))) (begin (%store C-CALLEE 0 outer) r)))))
 (define (lua-pcall xs this)
   (if (%null? xs) (no-value (quote pcall) this)
-      (let ((r (reset (let ((v (call (first xs) (quote ()) (rest-of xs)))) (%cons (quote ok) v)))))
+      (let ((r (protected (first xs) (rest-of xs))))
         (if (%eq? (%car r) (quote ok)) (%cons #t (%cdr r)) (%cons #f (list1 (%cdr r)))))))
 ; the error of a library function called with no argument: its position is its caller's, at level 1
 (define (no-value fname this)

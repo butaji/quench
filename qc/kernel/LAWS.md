@@ -20,14 +20,20 @@ qx: slow QC refused (qc/kernel/LAWS.md):
   qc/kernel/foo.qc:3: append-in-loop in squares: copies acc to append to its end in every pass, which is quadratic; fix: cons onto the front and reverse once at the end, or build it in a block
 ```
 
-A rule reads the program's text only (one walk of it), and is switched on only once every QC program
-in the tree passes it.
+`slow.qc` walks the program once and summarizes each function (name, parameters, calls of itself, calls,
+tests). A rule is a row over these summaries, so a new rule adds no walk. A rule is switched on only
+once every QC program in the tree passes it. The check belongs to the build: qx keeps the hash of
+(table.qc, slow.qc, the program's defines) in `target/qx-slow-checked` and skips programs that already passed.
 
 ## Rules on
 
 | Rule | What it refuses | Fast form |
 |---|---|---|
 | append-in-loop | A loop (a function that calls itself) passes on an append walk of its own parameter: `(loop ... (snoc acc x))`, `(loop ... (app acc ys))`. Each pass copies the accumulator. | Cons onto the front and reverse once at the end, or fill a block. |
+| search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`) a list it passes on unchanged in every call of itself. Zips (two walked lists), structural compares and fixed-depth calls (a constant counter) are not counted. | Build a set or table once before the loop (`tbl-set-of`, `tbl-new` in lib/table.qc), or search once and pass on what you need. |
+| fixed-table-search | A membership test (an `if`/`cond` test, through `not`/`and`/`or`) that searches a list fixed in the text: a quoted list or a define of one. | `case` on the literal keys: one hash, a binary tree of int compares, one byte compare; it folds away for a static key in mix. |
+| bound-twice | A name bound twice in one let group. The top-level defines of all the files of one program are one group: a define in one file silently replaced one in another (def-consts broke Math and Number). | Rename one. |
+| early-read | A value of a let group that reads a value of the group not bound yet (itself or a later one: `(let ((a (+ a 1))) ...)`), or calls a function of the group that reads a value of the group when called: functions see the group's values as nil until the group is done. | Bind it in an outer let, order the values, or pass the value in as an argument. |
 
 ## Rules next, in ICE order
 
@@ -37,13 +43,17 @@ then the collector.
 
 | Rule | What it will refuse | Fast form | Answer |
 |---|---|---|---|
-| search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`, `equal?`) a list it passes on unchanged: the same search in every pass. 37 sites in qx's QC today. | A shared hashed table and set in qc/kernel/lib; or search once before the loop. | qx error, then remove list-as-table words |
-| fixed-table search | A search over a quoted list or a define of one (`(assq h forms)`, `(mem? s KEYWORDS)`), and `%eq?` chains over one variable against literals. | `case` on literal keys: one hash, a binary tree of int compares, one byte compare; folds away for a static key in mix. | language form, then qx error |
 | repeated pure expression | The same pure expression twice with nothing it reads changed in between, or recomputed from loop-invariant parameters in every pass (`probe`: `(key-at b i)` twice, `(cap b)` each pass). | Bind it once with `let`; pass the invariant value on. | qx error |
-| one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | Unfolded by the one shared unfold rule (mix's), so no such call survives. | by design |
+| one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | `qc/kernel/unfold.qc` (landed, shared with mix): queens 11.0M to 10.1M instructions. One pass costs ~20M, so it runs at build time only. | by design |
 | list walk by static index | Reaching a value by walking a list to a position known at compile time (`nth`, `kid`, `env-box`). | Blocks with fixed slots. | by design, then qx error |
 | non-escaping allocation | Argument and result lists that never escape. | Lifetime in the type (infer.qc escape levels). | by design |
 | static-key hash lookup | Fields and globals with a key known at compile time. | Shapes as a layout fact. | by design |
+
+## Landed fixes in qx's own QC (exact instructions)
+
+surface.qc forms and ops in hashed tables (was `assq` over alists): parse js 01-arith 35.5M to 4.5M,
+kq-js 01-arith 42.9M to 10.0M, kq-lua arith_bitwise 9.0M to 5.0M, parse lua havlak 17.9M to 15.4M.
+Same terms byte for byte.
 
 ## Words to remove from QC (cost grows with data, a constant-time design exists)
 
