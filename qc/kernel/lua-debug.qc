@@ -344,9 +344,9 @@
 (define (facts-join a b) (if (%null? a) a (%cons (or2 (%car a) (%car b)) (facts-join (%cdr a) (%cdr b)))))
 (define (note-facts! fx)
   (begin (%store SEEN-FACTS 0 fx) fx))
-(define (hooked? sc) (%car (%car (%cdr (scope-root sc)))))
-(define (stripped? sc) (nth (%car (%cdr (scope-root sc))) 5))
-(define (temps-on? sc) (nth (%car (%cdr (scope-root sc))) 4))
+(define (hooked? sc) (nth (chunk-fx sc) 0))
+(define (stripped? sc) (nth (chunk-fx sc) 5))
+(define (temps-on? sc) (nth (chunk-fx sc) 4))
 (define (hook-live? st bit)
   (if (%load st CO-BUSY) #f
       (if (%lt 0 (%and (%load st CO-HOOK-MASK) bit)) (not (%null? (%load st CO-HOOK))) #f)))
