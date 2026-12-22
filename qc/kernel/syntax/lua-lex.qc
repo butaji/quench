@@ -31,4 +31,3 @@
     (if (if (%eq (at close) 93) (%eq (span (%add POS 1) (fn (c) (%eq c 61))) close) 0)
         (begin (set! POS (%add close 1)) 1) 0)))
 (define (long-eof! first keep) (lx-eof-error (cat (list (words (quote (unfinished long))) (tk1 32) (if keep (quote string) (quote comment)) (tk1 32) LP (words (quote (starting at line))) (tk1 32) (int-text first) RP))))
-(define (long-close! level keep) (if (long-closes? level) 1 (begin (adv! 1) (if keep (buf-add! 93) 0) 0)))

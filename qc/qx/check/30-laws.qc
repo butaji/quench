@@ -1,5 +1,4 @@
-(define (parse-one f) (%car (%sys-parse (%sys-read f))))
-(define (EVAL) (parse-one (quote qc/kernel/eval.qc)))
+(define (EVAL) (%car (%sys-parse (%sys-read (quote qc/kernel/eval.qc)))))
 (define (POWER) (quote (let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))))
 (define (FACT) (quote (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))))
 (define (EVALUATOR-NAMES) (quote (ev ev-list ev-let ev-shift apply-args make-fn init-all lookup extend ops op-row len fill-at index-of names-of fail)))

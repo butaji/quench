@@ -139,7 +139,7 @@
                            caps 0)
                     (box (TAG-PTR) p)))))))
 (define pending (quote ()))
-(define (local? x) (if (tab-get gtab x) 0 (env-bound? x)))
+(define (local? x) (if (tab-get gtab x) 0 (if (env-get x) 1 0)))
 
 (define (bound t)
   (cond ((head? t (quote let)) (app (map (fn (b) (%car b)) (cadr t)) (app (bound-list (map (fn (b) (if (head? (cadr b) (quote fn)) 0 (cadr b))) (cadr t))) (bound (caddr t)))))
