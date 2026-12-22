@@ -328,6 +328,7 @@
 (define (hooked? sc) (%car (%car (%cdr (scope-root sc)))))
 (define (stripped? sc) (nth (%car (%cdr (scope-root sc))) 5))
 (define (temps-on? sc) (nth (%car (%cdr (scope-root sc))) 4))
+(define (plain? sc) (if (hooked? sc) #f (not (temps-on? sc))))
 (define (hook-live? st bit)
   (if (%load st CO-BUSY) #f
       (if (%lt 0 (%and (%load st CO-HOOK-MASK) bit)) (not (%null? (%load st CO-HOOK))) #f)))
