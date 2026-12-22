@@ -11,7 +11,6 @@
 (define CHUNK-TAG (quote %chunk))
 (define NO-POS (%cons EMPTY 0)) (define NOSITE (%cons NO-POS EMPTY))
 (define (frame-pos this i) (let ((r (nth this i))) (if (%null? r) EMPTY (if (c-pos? (%car r)) EMPTY (pos-text (%car r))))))
-
 (define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
 (define (fn? v) (%eq? (%kind v) (quote fn)))
 (define (type-name v) (lib-type-name v))
@@ -45,7 +44,6 @@
 (define (cx-global-set name sc)
   (if (%null? (addr ENV-NAME sc)) (let ((c (slot-cache))) (fn (env v) (global-set c name v)))
       (let ((h (cx-var ENV-NAME sc))) (fn (env v) (set-index (h env) name v NOSITE)))))
-
 (define (desc-of kind n) (%symcat (%symcat (%symcat (quote " (") kind) (%symcat (quote " '") n)) (quote "')")))
 (define NO-NAME (quote ()))
 (define TAIL-NAME (quote (%tail)))
@@ -87,9 +85,7 @@
   (let ((nm (if (table? v) (meta-of v (quote __name)) (quote ())))) (cond ((str? nm) nm) ((light? v) "light userdata") (else (type-name v)))))
 (define (light? v) (if (table? v) (%eq? (get-own v (quote %udata)) "light") #f))
 (define (kind-error what v s) (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") what) (obj-type-name v)) (%symcat (quote " value") (site-desc s)))))
-
 (define (lua-error msg) (lua-raise msg))
-
 (define (bit-int v s)
   (let ((i (int-value v)))
     (if (%null? i) (lua-error-at s (%symcat (%symcat (quote "number") (site-desc s)) (quote " has no integer representation"))) i)))
@@ -486,8 +482,6 @@
            (match tree
              ((Chunk body name lines text) (chunk-fn-at body name lines text (%cdr bs) (%symcat (quote "@") name) (quote ()) fx #f (bit-on? b ENV-BIT)))
              ((Error m) (lua-raise m))))))
-(define (chunk-tree t) (case (%car t) ((chunk error) t) (else (%cons (quote error) "not a program"))))
-(define (parse-error? t) (if (%eq? (%kind t) (quote list)) (if (%null? t) #f (%eq? (%car t) (quote error))) #f))
 (define (main-of source) (let ((tree (chunk-tree (source)))) (if (parse-error? tree) tree (main-chunk tree))))
 (define (lua-run parse source args) (lua-start (program-new parse) source args))
 (define (lua-start st source args)
