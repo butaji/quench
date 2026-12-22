@@ -41,7 +41,7 @@
         ((s-pair? s) (case w ((1) (pair-word cx s (quote %car))) ((2) (pair-word cx s (quote %cdr))) (else (either cx INT (either cx (pair-word cx s (quote %car)) (pair-word cx s (quote %cdr)))))))
         ((%eq? w (quote any)) (either cx INT (cell-read cx (all-cell cx s))))
         (else (either cx (cell-read cx (field-cell cx s (%sub w 1))) (cell-read cx (field-cell cx s (quote rest)))))))
-(define (wake-fn! cx b) (if (any-of? b) (map (fn (m) (wake-fn! cx m)) (b-body b)) (wake! cx (b-unit b))))
+(define (wake-fn! cx b) (if (any-of? b) (map (fn (m) (wake-fn! cx m)) (b-members b)) (wake! cx (b-unit b))))
 (define (caps-cell cx s)
   (begin (if (%null? (s-fields s)) (wake-fn! cx (s-fn s)) 0)
          (field-cell cx s (quote caps))))

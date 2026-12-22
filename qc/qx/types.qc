@@ -61,7 +61,7 @@
 (define (blame-sites cx is f need)
   (if (%null? is) (quote (loop))
       (let ((b (s-fn (%load (%load cx SITES) (%car is)))))
-        (else-blame (if (%eq? b 0) (quote (loop)) (if (wrong? (cell-fact (b-gives b)) need) (once cx (b-site b) need (fn () (if (any-of? b) (blame-sites cx (map b-site (b-body b)) f need) (in-fn cx (b-unit b) (fn () (blame-term cx f (b-body b) need)))))) (quote (loop))))
+        (else-blame (if (%eq? b 0) (quote (loop)) (if (wrong? (cell-fact (b-gives b)) need) (once cx (b-site b) need (fn () (if (any-of? b) (blame-sites cx (map b-site (b-members b)) f need) (in-fn cx (b-unit b) (fn () (blame-term cx f (b-body b) need)))))) (quote (loop))))
                     (fn () (blame-sites cx (%cdr is) f need))))))
 (define (blame-field cx op x i need)
   (let ((f (fact-of cx x)))
