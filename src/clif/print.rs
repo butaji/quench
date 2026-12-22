@@ -276,7 +276,7 @@ impl<'a> Fn<'a, '_> {
         match op {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
-            "return" | "return_call" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            "return" | "return_call" | "return_call_indirect" | "jump" | "brif" | "trapz" => self.exit(op, a).map(|()| vec![]),
             "pin" => { let x = self.val(arg(op, a, 0)?)?; self.builder.ins().set_pinned_reg(x); Ok(vec![]) }
             "at" => { let id = self.module.op_id(sym(arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
@@ -381,8 +381,8 @@ impl<'a> Fn<'a, '_> {
                 self.builder.ins().brif(c, t, &ta, e, &ea);
             }
             _ => {
-                let code = u8::try_from(int(arg(op, a, 0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
-                self.builder.ins().trap(code);
+                let c = self.val(arg(op, a, 0)?)?;
+                self.builder.ins().trapz(c, TrapCode::unwrap_user(1));
             }
         }
         Ok(())
