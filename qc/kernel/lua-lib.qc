@@ -427,7 +427,7 @@
           (bin (undump s envarg))
           (else (parse-text s nm envarg)))))
 (define (parse-text s nm envarg)
-  (let ((t ((%load (prog) S-PARSE) s (%symbytes (load-name s nm)) (quote script))))
+  (let ((t (chunk-tree ((%load (prog) S-PARSE) s (%symbytes (load-name s nm)) (quote script)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (list2 (quote ()) (%cdr t))
         (list1 (chunk-fn t (if (%null? nm) s nm) envarg)))))
