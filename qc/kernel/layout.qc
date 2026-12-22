@@ -110,4 +110,8 @@
 (S-IN-REFILL 19)
 ; the words (headers included) every object of the run took: what escape facts shrink (qx check)
 (S-ALLOCATED 20)
-(STATE-WORDS 21)
+; the words S-GLOBALS-LO up to S-GLOBALS-HI (addresses) hold values the collector scans: machine code's
+; top-level values, in its static table (qc/kernel/clif.qc); both 0 when there are none
+(S-GLOBALS-LO 21)
+(S-GLOBALS-HI 22)
+(STATE-WORDS 23)

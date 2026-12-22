@@ -1,6 +1,0 @@
-(define (BYTES s) (bytes-go s 0 (quote ())))
-(define (bytes-go s i acc)
-  (let ((b (%symbyte s i))) (if (< b 0) (rrev acc (quote ())) (bytes-go s (+ i 1) (%cons b acc)))))
-(define (rrev xs acc) (if (%null? xs) acc (rrev (%cdr xs) (%cons (%car xs) acc))))
-(js-parse (BYTES (%sys-read (quote qc/kernel/js-tests/08-methods-constructors.js)))
-  (BYTES (quote 08-methods-constructors.js)) (quote script))
