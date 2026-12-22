@@ -1,14 +1,11 @@
-//! ql: the QuenchCode kernel (`kernel`: its seed reader, bytecode compiler and VM), the one
-//! Cranelift printer (`clif`), and the JS front end's edge (`js`: OXC to Blocks, until the QC
-//! grammar parses JS). `block` and `qc::reader` serve those two edges only.
+//! ql: the QuenchCode kernel (`kernel`: its seed reader, bytecode compiler and VM) and the one
+//! Cranelift printer (`clif`). `block` is the printer's tree type.
 
 pub mod block;
 pub mod clif;
-pub mod hash;
 pub mod kernel;
-pub mod qc;
 
-/// The stack of a thread that runs deep code: the JS parser and lowering recurse once per nested
+/// The stack of a thread that runs deep code: the kernel's programs recurse once per nested
 /// expression, past a thread's default stack.
 pub const BIG_STACK: usize = 256 << 20;
 

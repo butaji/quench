@@ -128,8 +128,8 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let tree = parse::tree("lua", &src, file)?;
-    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    let (residual, mix) = timed(|| super::job::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
-    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), write(&residual));
+    println!("(let ((argv (quote ({})))) {})", super::job::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }
