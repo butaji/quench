@@ -457,7 +457,7 @@
   (cond ((%null? cs) cs) ((%eq? (%car cs) 10) (sym-codes (quote "..."))) (else (%cons (%car cs) (first-line (%cdr cs))))))
 (define (chunk-fn t src envarg)
   (let ((names (%cons (kid t 2) src)) (fresh (%store CONST-STRS 0 (quote ()))))
-    (if (not-null? envarg) (env-chunk-fn t names (%car envarg)) (chunk-plain-fn t names))))
+    (begin (note-hooks! t) (if (not-null? envarg) (env-chunk-fn t names (%car envarg)) (chunk-plain-fn t names)))))
 (define (env-chunk-fn t names e)
   (let* ((ef (env-frame e)) (info (chunk-record names (list1 (%cons ENV-NAME (%cons 0 1))) (kid t 3)))
          (run (level-run (env-scope names) (list2 CALLER VA) (fn (lsc) (cblock (%cdr (kid t 1)) lsc)))))
