@@ -87,7 +87,7 @@
         (if (%null? ts) 0 (all? (fn (p) (let ((l (nth p 1))) (if (dyn? (%load A1 l)) (if (%eq (%load WALKS (%load GROUP l)) 1) 1 (gains-nothing? l)) 0))) ts)))))
 (define (gains-nothing? l) (if (all? (fn (p) (dyn? (%load A1 p))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (count-door c) (each (fn (p) (add-to DOORS (nth p 1))) (%load TGT c)))
-(define (share c) (if (any? (fn (p) (if (by-name? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))
+(define (share c) (if (any? (fn (p) (if (by-name? (%car p)) 1 (if (plain-fn? (%car p)) 0 (%lt 1 (%load DOORS (nth p 1)))))) (%load TGT c)) (set-bit c SHARE) 0))
 (define (share-walks) (let ((ds (keep entry? CALLS))) (begin (each count-door ds) (each share ds))))
 (define (decide n)
   (begin (set! AHEAD (arr 2 (%sub 0 1))) (set! OWNER (arr n 0)) (set! SCORE (arr n 0)) (set! THREAD (arr n 0)) (set! CLASH (arr n 0)) (set! CYCLIC (arr n 0)) (set! WALKS (arr n 0)) (set! DOORS (arr n 0)) (set! GROUP (arr n 0)) (set! LOW (arr n 0)) (set! SEEN 0) (set! OPEN (quote ())) (set! EQS (arr n (quote ()))) (set! RESETS (quote ()))
