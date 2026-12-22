@@ -140,7 +140,7 @@
   (let ((v (want-any xs 0 "setmetatable")))
     (begin (if (mt-arg? xs) 0 (want-error xs 1 "setmetatable" "nil or table"))
            (if (table? v)
-               (begin (%store v T-META (nth xs 1)) (list1 v))
+               (begin (set-meta! v (nth xs 1)) (list1 v))
                (begin (set-own TYPE-MTS (type-slot v) (nth xs 1)) (list1 v))))))
 
 (define DEBUGLIB

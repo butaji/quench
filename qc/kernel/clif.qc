@@ -259,7 +259,7 @@
 (define (ptr-of w) (vl (list (quote band) w (k! (%sub (%shl 1 (TAG-SHIFT)) 1)))))
 (define (box tag p) (let ((w (vl (list (quote bor) (vl (list (quote band) p (k! (%sub (%shl 1 (TAG-SHIFT)) 1)))) (k! (tag-word tag)))))) (begin (if (%eq tag (TAG-INT)) (tab-put! ints w p) 0) w)))
 (define ints 0)
-(define (known-int w) (if (%eq? (%kind w) (quote int)) (if (%eq (%shr w (TAG-SHIFT)) (TAG-INT)) (%shr (%shl w 16) 16) 0) (let ((e (tab-get ints w))) (if e (%cdr e) 0))))
+(define (known-int w) (if (%eq? (%kind w) (quote int)) (if (%eq (%and (%shr w (TAG-SHIFT)) 65535) (TAG-INT)) (%shr (%shl w 16) 16) 0) (let ((e (tab-get ints w))) (if e (%cdr e) 0))))
 (define (bool->word c) (let ((w (box (TAG-INT) (vl (list (quote uextend) (quote i64) c))))) (begin (tab-put! bools w c) w)))
 (define bools 0)
 (define (FALSE-WORD) (%add (tag-word (TAG-CONST)) (C-FALSE)))
