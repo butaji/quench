@@ -1,5 +1,5 @@
-; js-lib-dispose.qc: explicit resource management on js.qc's object model: SuppressedError, and (later) the
-; DisposableStack and AsyncDisposableStack. (install-dispose g) fills the globals.
+; js-lib-dispose.qc: explicit resource management on js.qc's object model and js-async.qc's promises:
+; SuppressedError, DisposableStack and AsyncDisposableStack. (install-dispose g) fills the globals.
 
 ; ---- SuppressedError: an error with its error, suppressed and optional message own properties
 (define SUPPERRP (mkobj ERRP (quote object) (quote ())))
@@ -18,5 +18,95 @@
            f)))
 
 
+; ---- the stacks: an object of class dstack (or astack) whose data block is [state entries]. state is pending
+; or disposed; entries is a list of resources, newest first, so a disposal walks it in reverse adoption order.
+; An entry is a block [method this args awaits?]; a disposal calls method with this and args. A method of ()
+; marks the null or undefined resource of an async stack, which only awaits. A completion is () when the
+; disposal ends normally, or (THROWN . error) when it ends abruptly.
+(define DSP (mkobj OBJP (quote object) (quote ())))
+(define ADSP (mkobj OBJP (quote object) (quote ())))
+(define (ds-this v cls) (col-this v cls (quote not-a-disposable-stack)))
+(define (ds-live b) (if (%eq? (%load b 0) (quote disposed)) (throw-ref (quote disposed-stack)) b))
+(define (ds-new cls proto nt)
+  (if (%null? nt) (throw-type (quote constructor-requires-new))
+      (let ((b (%alloc 2)))
+        (begin (%store b 0 (quote pending)) (%store b 1 (quote ())) (mkobj (proto-from nt proto) cls b)))))
+(define (ds-entry m this args aw)
+  (let ((e (%alloc 4))) (begin (%store e 0 m) (%store e 1 this) (%store e 2 args) (%store e 3 aw) e)))
+(define (ds-push b e) (%store b 1 (%cons e (%load b 1))))
+(define (ds-callable f) (if (callable? f) f (throw-type (quote not-a-function))))
+; the dispose method of v and whether it awaits: Symbol.asyncDispose for an async stack, else Symbol.dispose
+(define (ds-method v aw)
+  (let ((am (if aw (js-get v SYM-ASYNCDISPOSE) (quote ()))))
+    (if (nullish? am) (ds-sync-method v aw) (%cons (ds-callable am) #t))))
+(define (ds-sync-method v aw)
+  (let ((sm (js-get v SYM-DISPOSE)))
+    (if (nullish? sm) (throw-type (if aw (quote not-async-disposable) (quote not-disposable)))
+        (%cons (ds-callable sm) #f))))
+(define (ds-add b v aw)
+  (cond ((nullish? v) (if aw (ds-push b (ds-entry (quote ()) (quote ()) (quote ()) #t)) 0))
+        ((obj? v) (let ((ma (ds-method v aw))) (ds-push b (ds-entry (%car ma) v (quote ()) (%cdr ma)))))
+        (else (throw-type (quote not-an-object)))))
+(define (ds-use this cls aw args)
+  (let ((v (arg args 0))) (begin (ds-add (ds-live (ds-this this cls)) v aw) v)))
+(define (ds-adopt this cls aw args)
+  (let* ((b (ds-live (ds-this this cls))) (v (arg args 0)) (f (ds-callable (arg args 1))))
+    (begin (ds-push b (ds-entry f (quote ()) (list1 v) aw)) v)))
+(define (ds-defer this cls aw args)
+  (let* ((b (ds-live (ds-this this cls))) (f (ds-callable (arg args 0))))
+    (begin (ds-push b (ds-entry f (quote ()) (quote ()) aw)) (quote ()))))
+(define (ds-move this cls proto)
+  (let* ((b (ds-live (ds-this this cls))) (nb (%alloc 2)))
+    (begin (%store nb 0 (quote pending)) (%store nb 1 (%load b 1))
+           (%store b 0 (quote disposed)) (%store b 1 (quote ()))
+           (mkobj proto cls nb))))
+(define (ds-disposed this cls) (bool (%eq? (%load (ds-this this cls) 0) (quote disposed))))
+; disposing takes the entries and marks the stack disposed; a second dispose does nothing
+(define (ds-dispose this cls)
+  (let ((b (ds-this this cls)))
+    (if (%eq? (%load b 0) (quote disposed)) (quote ())
+        (let ((ents (%load b 1)))
+          (begin (%store b 0 (quote disposed)) (%store b 1 (quote ())) (ds-run ents (quote ()) #f #f))))))
 
-(define (install-dispose g) (begin (install-suppressed g) g))
+; ---- DisposeResources: each entry in turn, a throw combined into the completion as a SuppressedError
+(define (ds-run ents c needs awaited)
+  (if (%null? ents) (ds-finish c needs awaited)
+      (let ((en (%car ents)))
+        (if (%null? (%load en 0)) (ds-run (%cdr ents) c #t awaited)
+            (ds-step en (%cdr ents) c needs awaited)))))
+(define (ds-step en rest c needs awaited)
+  (let ((r (try-run (fn (e) (js-call (%load en 0) (%load en 1) (%load en 2))) #f)))
+    (cond ((%eq? (%car r) THROWN) (ds-run rest (ds-suppress c (%cdr r)) (if (%load en 3) #t needs) awaited))
+          ((%load en 3) (ds-await rest c (%cdr r)))
+          (else (ds-run rest c needs awaited)))))
+; an async resource's result is awaited; its rejection is a throw of the completion
+(define (ds-await rest c res)
+  (let ((w (try-run (fn (e) (await-value res)) #f)))
+    (ds-run rest (if (%eq? (%car w) THROWN) (ds-suppress c (%cdr w)) c) #t #t)))
+(define (ds-suppress c e)
+  (%cons THROWN (if (%null? c) e (suppressed-ctor () (list e (%cdr c) "An error was suppressed during disposal.") ()))))
+; an async disposal that awaited nothing awaits once, as the spec's last step of DisposeResources
+(define (ds-finish c needs awaited)
+  (begin (if (if needs (not awaited) #f) (await-value (quote ())) 0)
+         (if (%null? c) (quote ()) (js-throw (%cdr c)))))
+
+; ---- the rows
+(define (stack-rows cls aw proto dname)
+  (list (list (quote use) 1 (fn (this args nt) (ds-use this cls aw args)))
+        (list (quote adopt) 2 (fn (this args nt) (ds-adopt this cls aw args)))
+        (list (quote defer) 1 (fn (this args nt) (ds-defer this cls aw args)))
+        (list dname 0 (fn (this args nt) (if aw (async-start (fn () (ds-dispose this cls))) (ds-dispose this cls))))
+        (list (quote move) 0 (fn (this args nt) (ds-move this cls proto)))))
+(define (install-stack g name cls proto aw dname)
+  (let ((C (ctor g name 0 proto (fn (this args nt) (ds-new cls proto nt)))))
+    (begin (def-rows proto (stack-rows cls aw proto dname))
+           (def-accessor proto (quote disposed) (native "get disposed" 0 (fn (this args nt) (ds-disposed this cls))) (quote ()) 4)
+           (def-data proto SYM-TOSTRINGTAG name 4)
+           (def-data proto (if aw SYM-ASYNCDISPOSE SYM-DISPOSE) (js-get proto dname) 5)
+           C)))
+
+(define (install-dispose g)
+  (begin (install-suppressed g)
+         (install-stack g (quote DisposableStack) (quote dstack) DSP #f (quote dispose))
+         (install-stack g (quote AsyncDisposableStack) (quote astack) ADSP #t (quote disposeAsync))
+         g))
