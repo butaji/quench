@@ -149,7 +149,7 @@
 (define (compilers! cells)
   (let* ((kinds (hs-of (map (fn (c) (if (%eq? (nth c 1) (quote p1-value)) (nth (row-named (nth c 0) (CORPORA)) 2) (quote none))) cells)))
          (langs (keep (fn (l) (hm-has? kinds l)) (quote (lua js)))))
-    (each (fn (step) (run-all (map (fn (l) (list (qx) (quote show) step (%symcat "x." l))) langs))) (quote (compiler compiler-image)))))
+    (each (fn (step) (run-all (map (fn (l) (list (qx) (quote show) step (%symcat "x." l))) langs))) (quote (image compiler compiler-image)))))
 (define (run-staged jobs ch)
   (let ((all (run-ordered (app (START-JOBS ch) (map (fn (j) (%cons (if (compiled-job? j) (law-limit) (limit)) j)) jobs)))) (n (len (START-JOBS ch))))
     (%cons (take all n) (drop all n))))
