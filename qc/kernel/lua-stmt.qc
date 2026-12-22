@@ -76,7 +76,7 @@
   (let ((r (try-handle (guarded body))))
     (if (%eq? (%car r) OK)
         (begin (tbc-close v (quote ()) (chain env)) (%cdr r))
-        (let ((e (%cdr r))) (begin (tbc-close v (if (%eq? e CLOSE-SIG) (quote ()) e) (%cons (%cons C-POS C-REC-NAME) (%load PROT-THIS 0))) (raise e))))))
+        (let ((e (%cdr r))) (begin (tbc-close v (if (%eq? e CLOSE-SIG) (quote ()) e) (%load PROT-THIS 0)) (raise e))))))
 (define (tbc-close v err this) (call (meta-of v (quote __close)) this (list2 v err)))
 (define (tbc-goto-run token i t env)
   (let ((r (t env)))
