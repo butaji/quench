@@ -1,4 +1,4 @@
-; ---- shape: the manifesto's limits on every QC file (qc/qx/shape.qc, one job per file) ----
+; ---- shape: the manifesto's limits on every QC file (qc/qx/shape.qc, one `qx run` per file) ----
 ; Three laws, each the list of its breaches: a file over 500 lines, a top-level form over 40, a form
 ; of cyclomatic complexity over 10. A file shape.qc can't read is a breach of all three.
 (define (qc-files) (keep (fn (f) (suffix? (quote .qc) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote qc) (quote -name) (quote *.qc))))))))))
@@ -8,7 +8,7 @@
         (if (= (%car bs) 10) (loop (%cdr bs) (quote ()) (%cons (rev cur (quote ())) acc)) (loop (%cdr bs) (%cons (%car bs) cur) acc)))))
 (define (shape-laws)
   (let ((files (qc-files)))
-    (let ((rs (run-all (map (fn (f) (list (qx) (quote qc) (quote qc/qx/shape.qc) f)) files))))
+    (let ((rs (run-all (map (fn (f) (list (qx) (quote run) (quote qc/qx/shape.qc) f)) files))))
       (let ((lines (append-all (map (fn (i) (let ((r (nth rs i)))
                                               (if (= (nth r 0) 0) (map text (split-lines (bytes (nth r 2))))
                                                   (list (%symcat (nth files i) (quote ": unreadable lines > 500 lines > 40 complexity"))))))

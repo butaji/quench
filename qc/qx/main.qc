@@ -3,19 +3,11 @@
 ; row of COMMANDS; a program qx runs is data handed to %sys-eval, which runs it in a heap of its own and
 ; keeps its value in a slot, so a large term (an expansion) stays out of this heap between runs.
 ;
-;   qx check [WORD...]           every check (qc/qx/check/): WORDs pick corpora or tiers
-;   qx build [OUT]               the quench binary (qc/qx/build.qc)
-;   qx qc FILE|DIR [ARGS...]     a surface-QC program (a folder: its .qc files in name order), as bytecode
-;   qx job TIER KIND FILE [ARG...] one program on one tier: its outcome (a job of qx check)
-;   qx kernel|kq-run FILE        a KQ program as bytecode: its value
-;   qx kq-surf FILE...           surface QC files as one program, expanded and run
-;   qx kq-clif FILE / kq-forms FILE  a KQ program as machine code / its machine forms
-;   qx kq-image FILE OUT / kq-native IMAGE ARGS...  its machine-code image / an image run as quench runs it
-;   qx parse [--root DIR] LANG FILE  a file's tree from the QC front end (qc/kernel/syntax/)
-;   qx parse-diff [--root DIR] LANG ORACLE FILE|@LIST...  those trees against the oracle's
-;   qx jstree FILE.js / kq-js FILE.js  a script's tree / the script on the kernel: its output
-;   qx kq-lua FILE.lua [ARGS...] / kq-p1 FILE.lua  a Lua chunk on the kernel / its P1 residual
-;   qx prof COMMAND ARG...       the command, with the instructions of each QC function counted
+;   qx build [OUT]               quench: the seed with each language's machine-code image (default target/quench)
+;   qx check [WORD...]           every check (qc/qx/check/): WORDs pick corpora, or test262 / mix-laws
+;   qx run FILE [ARGS...]        a .lua or .js file as quench runs it; .qc files (or a folder) on bytecode
+;   qx prof [-n N] FILE [ARGS...] FILE's bytecode run with the instructions of each QC function counted
+;   qx show STEP FILE [ARGS...]  a middle step: tree, qc (kernel forms), free, residual, forms, value, image
 
 ; ---- lists and text
 (define (not x) (if x #f #t))
@@ -212,31 +204,6 @@
            (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (%symcat "error: " (%sys-text (%cdr r))) #f))))
 (define (with-argv args term) (list (quote let) (list (list (quote argv) (quoted args))) term))
 
-; ---- qx job TIER KIND FILE [ARG...]
-; FILE as KIND: its term (data, or a kept slot) and, for a Lua chunk, its term with argv free (slot 5)
-; the library the laws file (qc/kernel/laws.qc) is expanded after: every qc/kernel/lib file, in dependency order
-(define (LIB-FILES)
-  (map (fn (n) (cat (list "qc/kernel/lib/" n ".qc"))) (quote (list table f64 math num-text text sort sbig calendar uni-data uni-index re))))
-(define (job-term kind file args)
-  (case kind
-    ((kq) (begin (load! (list file) (quote ()) 4) (run! (quote bc) (list (quote %car) (quoted (kept 4))) 4)))
-    ((surface) (checked-expand! (list file) (quote ()) 4))
-    ((laws) (checked-expand! (append (in-roots (LIB-FILES)) (list file)) (quote ()) 4))
-    ((lua) (lua-run-term (file-tree! (quote lua) file 2) args))
-    ((lua-pre) (lua-run-term (file-tree-pre! (quote lua) file (quoted-text (%car args)) 2) (%cdr args)))
-    ((js) (js-term (file-tree! (quote js) file 2)))
-    ((lua-main) (lua-term! (list file) (quote ())))
-    ((js-main) (js-term! (list file) (quote ())))
-    ((random) (let ((all (value-of (quote bc) (expand! (list (in-root "qc/kernel/gen.qc")) (quote ()) 2) 2))) (quoted-nth all (%sys-parse file))))
-    (else (fail (cat (list "no kind " kind))))))
-(define (quoted-nth xs ns) (let ((i (%car ns))) (let walk ((xs xs) (i i)) (if (%null? xs) (fail "random: no such program") (if (= i 0) (%car xs) (walk (%cdr xs) (- i 1)))))))
-; lua-pre: given is the preamble text, then the Lua arguments (LUA-ARGS when there are none)
-(define (job tier kind file given)
-  (let ((args (if (if (%eq? kind (quote lua)) (%null? given) #f) (LUA-ARGS)
-                  (if (if (%eq? kind (quote lua-pre)) (%null? (%cdr given)) #f) (%cons (%car given) (LUA-ARGS)) given))))
-    (if (if (%eq? tier (quote clif)) (case kind ((lua js) #t) (else #f)) #f) (native-main kind file args) (job-on tier kind file args))))
-; a Lua chunk or JS script on the clif tier: its language's image run on FILE and ARGS, as quench runs it
-(define (native-main lang file args) (outcome (quote native) (%cons (main-image lang) (%cons file (map (fn (a) (%sys-text a)) args))) 7))
 ; the machine-code image of qc/qx/LANG-main.qc (the runtime and parser, reading the program at run time),
 ; kept in the tree's target/qx-image/ by the hash of its sources and of qx, so it follows edits of the QC it
 ; is made of; the first job to need it makes it under a lock
@@ -245,6 +212,7 @@
   (append (in-roots (list "qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc" (cat (list "qc/qx/" lang "-main.qc"))))
           (append (map (fn (f) (in-root f)) (%car (lang-row (if (%eq? lang "js") (quote js-front) lang))))
                   (spec-files (if (%eq? lang "js") (JS-FILES) (LUA-FILES))))))
+(define (main-term lang) (let ((f (list (in-root (cat (list "qc/qx/" lang "-main.qc")))))) (if (%eq? lang "js") (js-term! f (quote ())) (lua-term! f (quote ())))))
 (define (main-image lang)
   (let* ((key (itos (%rem (+ (* 31 (hashes (image-sources lang) 7)) (%sys-mtime (EXE))) 140737488355327)))
          (img (cat (list (IMAGES) "/" lang "-main." key ".img"))) (fresh (fn () (< 0 (%sys-mtime img)))))
@@ -253,79 +221,73 @@
                (%sys-lock (cat (list (IMAGES) "/" lang ".lock")))
                (if (fresh) img
                    (let ((tmp (cat (list img ".tmp"))))
-                     (begin (run! (quote image) (list tmp (job-term (%symcat lang "-main") (in-root (cat (list "qc/qx/" lang "-main.qc"))) (quote ()))) 7)
+                     (begin (run! (quote image) (list tmp (main-term lang)) 7)
                             (if (%sys-rename tmp img) (begin (drop-stale lang (cat (list lang "-main." key ".img"))) img) (fail (%symcat "cannot write " img))))))))))
 ; removes the images of lang other than the file named keep
 (define (drop-stale lang keep)
   (each (fn (n) (if (if (starts? (cat (list lang "-main.")) n) (if (%eq? n keep) #f #t) #f) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES))))
-(define (job-on tier kind file args)
-  (let ((t (job-term kind file args)))
-    (case tier
-      ((cek bc) (outcome (quote bc) t 7))
-      ((clif) (outcome (quote clif) t 7))
-      ((data) (if (%sys-eval (quote bc) t 7) (%sys-show (%sys-value 7)) (%symcat "error: " (%sys-value 7))))
-      ((meta) (begin (form! "qc/kernel/eval.qc" 6) (outcome (quote bc) (list (quote let) (list (list (quote run) (kept 6))) (list (quote run) (quoted t))) 7)))
-      ((mix) (let ((e (mix! t 7))) (if e e (outcome (quote bc) (kept 7) 7))))
-      ((p1) (let ((e (mix! (lua-free (kept 2)) 7))) (if e e (outcome (quote bc) (with-argv args (kept 7)) 7))))
-      ((residual) (let ((e (mix! (lua-free (kept 2)) 7))) (if e e (%sys-show (value-of (quote bc) (quoted (kept 7)) 7)))))
-      ((term) (%sys-show (value-of (quote bc) (quoted t) 7)))
-      ((free) (%sys-show (value-of (quote bc) (quoted (lua-free (kept 2))) 7)))
-      (else (fail (cat (list "no tier " tier)))))))
-
-; ---- the commands: (NAME USAGE RUN), RUN a function of the words after the name
+; ---- the commands: build, check, run, prof, show
 (define (one ws usage) (if (if (%null? ws) #f (%null? (%cdr ws))) (%car ws) (fail (%symcat "usage: qx " usage))))
-(define (cmd-qc ws)
-  (if (%null? ws) (fail "usage: qx qc FILE [ARGS...]")
-      (begin (checked-expand! (program-files (%car ws)) (quote ()) 0)
-             (%sys-set-args (%cons (EXE) (%cdr ws)))
-             (let ((v (value-of (quote bc) (kept 0) 1))) (if (%eq? v 0) 0 (fail (%sys-text v)))))))
+; a QC program's value, run on bytecode with ARGS as %sys-args after EXE: its files are a directory's .qc
+; files, or the .qc files given
+(define (qc-value files args) (begin (checked-expand! files (quote ()) 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
+(define (cmd-qc ws) (if (%null? ws) (fail "no program") (let ((v (qc-value (program-files (%car ws)) (%cdr ws)))) (if (%eq? v 0) 0 (fail (%sys-text v))))))
 (define (in-root-qc file ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (cmd-qc (%cons file ws))))
 (define (cmd-check ws) (in-root-qc "qc/qx/check/" ws))
-(define (cmd-build ws) (let ((t0 (%sys-clock))) (begin (in-root-qc "qc/qx/build.qc" ws) (err (list "built in " (itos (- (%sys-clock) t0)) " ms")))))
-(define (cmd-job ws)
-  (if (if (%null? ws) #t (if (%null? (%cdr ws)) #t (%null? (%cdr (%cdr ws))))) (fail "usage: qx job TIER KIND FILE [ARGS...]")
-      (out (job (%car ws) (%car (%cdr ws)) (%car (%cdr (%cdr ws))) (map (fn (a) (%car (%sys-parse a))) (%cdr (%cdr (%cdr ws))))))))
-(define (kq-file! f) (begin (load! (list f) (quote ()) 4) (run! (quote bc) (list (quote %car) (quoted (kept 4))) 4)))
-(define (cmd-kernel ws) (say (list (%sys-text (value-of (quote bc) (kq-file! (one ws "kq-run FILE")) 0)))))
-(define (cmd-surf ws) (say (list (%sys-text (value-of (quote bc) (checked-expand! ws (quote ()) 0) 1)))))
-(define (cmd-clif ws) (say (list (%sys-text (value-of (quote clif) (kq-file! (one ws "kq-clif FILE")) 0)))))
-(define (cmd-image ws)
-  (if (if (%null? ws) #t (%null? (%cdr ws))) (fail "usage: qx kq-image FILE OUT") (run! (quote image) (list (%car (%cdr ws)) (kq-file! (%car ws))) 0)))
-; qx kq-native IMAGE ARGS...: the image run as the quench seed runs a program, IMAGE ARGS... its %sys-args
-(define (cmd-native ws)
-  (if (%null? ws) (fail "usage: qx kq-native IMAGE [ARGS...]")
-      (let ((v (value-of (quote native) ws 0))) (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (fail (%sys-text (%cdr v))) (out (%sys-text v))))))
-(define (cmd-forms ws) (say (list (%sys-text (value-of (quote forms) (kq-file! (one ws "kq-forms FILE")) 0)))))
-; [--root DIR] before the words: the tree the grammar is read from
-(define (root-of ws) (if (if (%null? ws) #f (%eq? (%car ws) "--root")) (%car (%cdr ws)) (ROOT)))
-(define (after-root ws) (if (if (%null? ws) #f (%eq? (%car ws) "--root")) (%cdr (%cdr ws)) ws))
-(define (cmd-parse ws)
-  (let ((r (after-root ws)))
-    (if (if (%null? r) #t (if (%null? (%cdr r)) #t (not (%null? (%cdr (%cdr r)))))) (fail "usage: qx parse [--root DIR] LANG FILE")
-        (begin (parser! (%car r) (root-of ws) 1)
-               (say (list (%sys-show (value-of (quote bc) (quoted (tree-or-fail 1 (read-text (%car (%cdr r))) (%car (%cdr r)) 2)) 3))))))))
-(define (cmd-jstree ws) (let ((f (one ws "jstree FILE.js"))) (say (list (%sys-show (value-of (quote bc) (quoted (file-tree! (quote js) f 2)) 3))))))
-(define (cmd-js ws)
-  (let ((f (one ws "kq-js FILE.js"))) (begin (out (%sys-text (value-of (quote bc) (js-term (file-tree! (quote js) f 2)) 5))) (err (list "alloc " (itos (%sys-allocated)) " words")))))
-(define (cmd-lua ws)
-  (if (%null? ws) (fail "usage: qx kq-lua FILE.lua [ARGS...]")
-      (let* ((t0 (%sys-clock)) (tree (file-tree! (quote lua) (%car ws) 2)) (t1 (%sys-clock))
-             (term (lua-run-term tree (map (fn (a) (%car (%sys-parse a))) (%cdr ws)))) (t2 (%sys-clock))
-             (ok (%sys-eval (quote bc) term 5)) (t3 (%sys-clock)) (v (%sys-value 5)))
-        (begin (err (list "parse " (itos (- t1 t0)) " ms expand " (itos (- t2 t1)) " ms run " (itos (- t3 t2)) " ms alloc " (itos (%sys-allocated)) " words"))
-               (if (not ok) (fail v)
-                   (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (fail (%sys-text (%cdr v))) (out (%sys-text v))))))))
-(define (cmd-p1 ws)
-  (let* ((f (one ws "kq-p1 FILE.lua")) (t0 (%sys-clock)))
-    (begin (file-tree! (quote lua) f 2)
-           (let ((e (mix! (lua-free (kept 2)) 7)))
-             (begin (err (list "mix " (itos (- (%sys-clock) t0)) " ms"))
-                    (if e (fail e) (say (list (%sys-show (with-argv (LUA-ARGS) (value-of (quote bc) (quoted (kept 7)) 7)))))))))))
-; prof: the command with every kernel run counted; the top functions by instructions, on stderr
+; the language of a file, by its extension
+(define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
+(define (error-value? v) (if (%eq? (%kind v) (quote list)) (if (%null? v) #f (%eq? (%car v) (quote error))) #f))
+(define (say-value v) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-text v))))
+; qx run FILE [ARGS...]: a Lua or JS file as quench runs it (its language's machine-code image); a QC
+; file, or a folder of them, on bytecode, its value printed as data
+(define (cmd-run ws)
+  (if (%null? ws) (fail "usage: qx run FILE [ARGS...]")
+      (let ((f (%car ws)))
+        (if (if (%null? (%sys-list f)) (%eq? (lang-of f) (quote qc)) #t)
+            (let ((v (qc-value (program-files f) (%cdr ws)))) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-show v))))
+            (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0))))))
+; qx build [OUT]: quench (default target/quench), the seed beside qx with each language's image
+(define (LANGS) (quote ("lua")))
+(define (cmd-build ws)
+  (let ((t0 (%sys-clock)) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
+    (begin (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (list l (main-image l))) (LANGS))))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+           (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
+(define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
+; qx show STEP FILE [ARGS...]: a middle step of a file. tree: its syntax tree. qc: its kernel forms (a .qc
+; file expanded; a Lua or JS file as the term its runtime runs). free: a Lua chunk's term with argv free.
+; residual: P1 of that term. forms: the kernel forms' lowered forms. value: its value on bytecode (a Lua or
+; JS file's output; phases and allocated words on stderr); `-e TEXT` before FILE puts Lua TEXT before the
+; chunk on its first line. image: the path of its language's machine-code image, made if stale.
+(define (cmd-show ws)
+  (if (if (%null? ws) #t (%null? (%cdr ws))) (fail "usage: qx show tree|qc|free|residual|forms|value|image FILE [ARGS...]")
+      (let* ((step (%car ws)) (pre (if (%eq? (%car (%cdr ws)) "-e") (%car (%cdr (%cdr ws))) #f)) (r (if pre (%cdr (%cdr (%cdr ws))) (%cdr ws))))
+        (show-step step pre (%car r) (map (fn (a) (%car (%sys-parse a))) (%cdr r))))))
+(define (file-term! lang pre file args)
+  (case lang
+    ((qc) (checked-expand! (list file) (quote ()) 4))
+    ((lua) (lua-run-term (if pre (file-tree-pre! (quote lua) file pre 2) (file-tree! (quote lua) file 2)) (if (%null? args) (LUA-ARGS) args)))
+    (else (js-term (file-tree! (quote js) file 2)))))
+(define (show-data v) (say (list (%sys-show v))))
+(define (show-step step pre file args)
+  (let ((lang (lang-of file)))
+    (case step
+      ((tree) (show-data (value-of (quote bc) (quoted (file-tree! lang file 2)) 3)))
+      ((qc) (show-data (value-of (quote bc) (quoted (file-term! lang pre file args)) 7)))
+      ((free) (begin (file-tree! (quote lua) file 2) (show-data (value-of (quote bc) (quoted (lua-free (kept 2))) 7))))
+      ((residual) (begin (file-tree! (quote lua) file 2) (let ((e (mix! (lua-free (kept 2)) 7))) (if e (fail e) (show-data (value-of (quote bc) (quoted (kept 7)) 7))))))
+      ((forms) (say (list (%sys-text (value-of (quote forms) (file-term! lang pre file args) 0)))))
+      ((value) (show-value lang pre file args))
+      ((image) (say (list (main-image (%sys-text lang)))))
+      (else (fail (cat (list "no step " step)))))))
+(define (show-value lang pre file args)
+  (let* ((t0 (%sys-clock)) (term (file-term! lang pre file args)) (t1 (%sys-clock)) (ok (%sys-eval (quote bc) term 5)) (t2 (%sys-clock)) (v (%sys-value 5)))
+    (begin (err (list "term " (itos (- t1 t0)) " ms run " (itos (- t2 t1)) " ms alloc " (itos (%sys-allocated)) " words"))
+           (if (not ok) (fail v) (if (%eq? lang (quote qc)) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-show v))) (say-value v))))))
+; prof: FILE's bytecode run (show value) with every kernel run counted; the top functions by instructions, on stderr
 ; -n N first: each run stops after N instructions (a run that does not end)
 (define (cmd-prof given)
   (let* ((n? (if (%null? given) #f (%eq? (%car given) "-n"))) (ws (if n? (%cdr (%cdr given)) given)))
-    (begin (%sys-count #t (if n? (%car (%sys-parse (%car (%cdr given)))) #f)) (dispatch ws) (%sys-count #f 11) (prof-report))))
+    (begin (%sys-count #t (if n? (%car (%sys-parse (%car (%cdr given)))) #f)) (cmd-show (%cons "value" ws)) (%sys-count #f 11) (prof-report))))
 (define (prof-report)
   (begin
          (let* ((sums (by-name (sort-by-name (%sys-value 11)) (quote ()))) (top (take (sort-by-count sums) 40)) (total (sum-counts sums 0)))
@@ -350,95 +312,12 @@
 (define (merge-pairs le rs) (if (if (%null? rs) #t (%null? (%cdr rs))) rs (%cons (merge le (%car rs) (%car (%cdr rs))) (merge-pairs le (%cdr (%cdr rs))))))
 (define (merge le a b) (if (%null? a) b (if (%null? b) a (if (le (%car a) (%car b)) (%cons (%car a) (merge le (%cdr a) b)) (%cons (%car b) (merge le a (%cdr b)))))))
 
-;
-; ---- qx parse-diff [--root DIR] LANG ORACLE FILE|@LIST...: each file's tree against the oracle's. The oracle is a
-; file of PATH<TAB>TREE lines (TREE normalized as blank-sites does, or !error), PATH naming every file whose
-; path ends with it; for QC it is `-` and the oracle is the seed reader. The files run in parts, one process
-; each (parse-diff-part), each part with the oracle lines of its own files.
-(define (PARTS) 8)
-(define (cmd-parse-diff ws)
-  (let* ((r (after-root ws)) (root (root-of ws)) (lang (%car r)) (oracle (%car (%cdr r)))
-         (files (concat (map (fn (g) (if (starts? "@" g) (keep (fn (l) (< 0 (%byte-len l))) (lines-of (read-text (%slice g 1 (%byte-len g))))) (list g))) (%cdr (%cdr r)))))
-         (t0 (%sys-clock)) (parts (deal files (PARTS))) (n (count files 0)))
-    (begin
-      (each (fn (k) (%sys-write (part-file lang k (quote list)) (cat (map (fn (f) (%symcat f (nl))) (part k parts))))) (range (PARTS)))
-      (if (%eq? lang (quote qc)) 0 (oracle-parts! lang oracle parts))
-      (%sys-run (map (fn (k) (list (EXE) "parse-diff-part" root lang (part-file lang k (quote list)) (if (%eq? lang (quote qc)) "-" (part-file lang k (quote oracle))))) (range (PARTS))) 3600000)
-      (let* ((outs (map (fn (k) (%sys-result k 2)) (range (PARTS)))) (agree (sum-first outs 0))
-             (fails (msort (fn (a b) (not (text<? b a))) (concat (map (fn (o) (%cdr (lines-of o))) outs))))
-             (log (cat (list "/tmp/parse-diff-" lang "-" (tree-name root) ".txt"))))
-        (begin (%sys-write log (cat (map (fn (f) (%symcat (fail-text f) (nl))) fails)))
-               (each (fn (f) (say (list (fail-text f)))) (take fails 8))
-               (say (list lang ": " (itos agree) " / " (itos n) " agree (" (itos (- (%sys-clock) t0)) " ms); every disagreement in " log))
-               (if (%null? fails) 0 (fail (cat (list (itos (count fails 0)) " disagree")))))))))
-(define (range n) (let loop ((i (- n 1)) (acc (quote ()))) (if (< i 0) acc (loop (- i 1) (%cons i acc)))))
-(define (part-file lang k what) (cat (list "/tmp/qx-parse-diff-" lang "-" (itos k) "-" what ".txt")))
-; xs dealt round-robin into n lists, as a block of n lists
-(define (deal xs n) (let ((b (%alloc n))) (begin (each (fn (k) (%store b k (quote ()))) (range n)) (deal-into xs b 0 n) (each (fn (k) (%store b k (rev (%load b k) (quote ())))) (range n)) b)))
-(define (deal-into xs b k n) (if (%null? xs) b (begin (%store b k (%cons (%car xs) (%load b k))) (deal-into (%cdr xs) b (%rem (+ k 1) n) n))))
-(define (part k parts) (%load parts k))
-(define (sum-first outs n) (if (%null? outs) n (sum-first (%cdr outs) (+ n (let ((l (lines-of (%car outs)))) (if (%null? l) 0 (%car (%sys-parse (%car l)))))))))
-(define (tree-name root) (let ((ls (keep (fn (x) (< 0 (%byte-len x))) (split-text root "/")))) (if (%eq? root (ROOT)) "built" (if (%null? ls) "root" (%car (rev ls (quote ())))))))
-(define (split-text s sep) (let loop ((i 0) (acc (quote ()))) (let ((j (%find s sep i))) (if (< j 0) (rev (%cons (%slice s i (%byte-len s)) acc) (quote ())) (loop (+ j 1) (%cons (%slice s i j) acc))))))
-; a part's failure line NAME<TAB>OURS<TAB>THEIRS as the report prints it
-(define (fail-text l) (let ((f (split-text l (tab)))) (cat (list (%car f) (nl) "  ours:   " (%car (%cdr f)) (nl) "  oracle: " (%car (%cdr (%cdr f)))))))
-; each part's oracle lines: one pass over the oracle, each line kept for the file whose path ends with its key
-(define (oracle-parts! lang oracle parts)
-  (let* ((want (tbl-new 1024)) (bodies (%alloc (PARTS))) (o (read-text oracle)))
-    (begin (each (fn (k) (begin (%store bodies k (quote ())) (each (fn (f) (each (fn (key) (tbl-put! want key k)) (suffixes f))) (part k parts)))) (range (PARTS)))
-           (oracle-lines! o 0 want bodies)
-           (each (fn (k) (%sys-write (part-file lang k (quote oracle)) (cat (%load bodies k)))) (range (PARTS))))))
-(define (oracle-lines! o i want bodies)
-  (if (< i (%byte-len o))
-      (let* ((j (%find o (nl) i)) (e (if (< j 0) (%byte-len o) j)) (t (%find o (tab) i)) (k (if (if (< t 0) #f (< t e)) (tbl-get want (%slice o i t) -1) -1)))
-        (begin (if (< k 0) 0 (%store bodies k (%cons (%slice o i (+ e 1)) (%load bodies k)))) (oracle-lines! o (+ e 1) want bodies)))
-      0))
-; a path and each of its tails after a /
-(define (suffixes f) (%cons f (let loop ((i 0) (acc (quote ()))) (let ((j (%find f "/" i))) (if (< j 0) acc (loop (+ j 1) (%cons (%slice f (+ j 1) (%byte-len f)) acc)))))))
-; qx parse-diff-part ROOT LANG LIST ORACLE: prints the count that agree, then one line per disagreement
-(define (cmd-parse-diff-part ws)
-  (let* ((root (%car ws)) (lang (%car (%cdr ws))) (files (lines-of (read-text (%car (%cdr (%cdr ws))))))
-         (ofile (%car (%cdr (%cdr (%cdr ws))))) (table (tbl-new 64)))
-    (begin (parser! lang root 1)
-           (if (%eq? ofile "-") 0 (each (fn (l) (let ((t (%find l (tab) 0))) (tbl-put! table (%slice l 0 t) (%slice l (+ t 1) (%byte-len l))))) (lines-of (read-text ofile))))
-           (let ((fails (keep (fn (x) x) (map (fn (f) (diff-one lang f table)) files))))
-             (begin (say (list (itos (- (count files 0) (count fails 0))))) (each (fn (l) (say (list l))) fails) 0)))))
-; #f when the file's tree agrees with the oracle's, else its failure line
-(define (diff-one lang f table)
-  (let* ((read (%sys-read f)) (src (if (%null? read) "" read))
-         (ours (if (tree! 1 src f 2) (%sys-show (normal lang (%sys-value 2))) #f)) (ours-err (if ours #f (%sys-value 2)))
-         (theirs (oracle-tree lang src f table)))
-    (if (if ours (if (%eq? (%car theirs) (quote ok)) (%eq? ours (%cdr theirs)) #f) (if (not ours) (not (%eq? (%car theirs) (quote ok))) #f)) #f
-        (cat (list f (tab) (if ours (around ours (if (%eq? (%car theirs) (quote ok)) (%cdr theirs) "")) (%symcat "error: " (flat ours-err)))
-                   (tab) (if (%eq? (%car theirs) (quote ok)) (around (%cdr theirs) (if ours ours "")) (%symcat "error: " (flat (%cdr theirs)))))))))
-; (ok . TEXT) or (no . WHY)
-(define (oracle-tree lang src f table)
-  (if (%eq? lang (quote qc)) (%cons (quote ok) (%sys-show (%sys-parse src)))
-      (let ((t (first-hit (suffixes f) table)))
-        (if (not t) (%cons (quote no) (%symcat f ": not in the oracle")) (if (%eq? t "!error") (%cons (quote no) "rejected") (%cons (quote ok) (%sys-show (%car (%sys-parse (cat (list "(quote " t ")")))))))))))
-(define (first-hit keys table) (if (%null? keys) #f (let ((t (tbl-get table (%car keys) #f))) (if t t (first-hit (%cdr keys) table)))))
-(define (flat s) (%slice (cat (map (fn (b) (text (list (if (= b 10) 32 (if (= b 9) 32 b))))) (bytes (%slice s 0 200)))) 0 200))
-; the text of a around where it first differs from b
-(define (around a b) (let ((at (first-diff a b 0))) (flat (%slice a (if (< at 60) 0 (- at 60)) (+ at 80)))))
-(define (first-diff a b i) (if (if (< i (%byte-len a)) (< i (%byte-len b)) #f) (if (= (%symbyte a i) (%symbyte b i)) (first-diff a b (+ i 1)) i) i))
-; a tree with what differs by design blanked (JS): a tagged template's site, an assignment target's parenthesized flag
-(define (normal lang v) (if (%eq? lang (quote js)) (blank-sites v) v))
-(define (blank-sites v)
-  (if (if (%null? v) #t (not (%eq? (%kind v) (quote list)))) v
-      (let ((items (map blank-sites v)) (tag (%sys-show (%car v))))
-        (cond ((if (%eq? tag "(str 84 97 103 84 109 112 108)") (= (count items 0) 4) #f) (set-nth items 3 0))
-              ((if (%eq? tag "(str 73 100 101 110 116)") (= (count items 0) 3) #f) (set-nth items 2 0))
-              (else items)))))
-(define (set-nth xs i x) (if (= i 0) (%cons x (%cdr xs)) (%cons (%car xs) (set-nth (%cdr xs) (- i 1) x))))
 (define (dispatch ws)
-  (if (%null? ws) (fail "usage: qx check|build|qc|job|kernel|kq-run|kq-surf|kq-clif|kq-forms|kq-image|kq-native|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|prof ...")
+  (if (%null? ws) (fail "usage: qx build|check|run|prof|show ...")
       (let ((c (%car ws)) (r (%cdr ws)))
         (case c
-          ((check) (cmd-check r)) ((build) (cmd-build r)) ((qc) (cmd-qc r)) ((job) (cmd-job r))
-          ((kernel kq-run) (cmd-kernel r)) ((kq-surf) (cmd-surf r)) ((kq-clif) (cmd-clif r)) ((kq-forms) (cmd-forms r)) ((kq-image) (cmd-image r)) ((kq-native) (cmd-native r))
-          ((parse) (cmd-parse r)) ((parse-diff) (cmd-parse-diff r)) ((jstree) (cmd-jstree r)) ((kq-js) (cmd-js r))
-          ((parse-diff-part) (cmd-parse-diff-part r)) ((kq-lua) (cmd-lua r)) ((kq-p1) (cmd-p1 r)) ((prof) (cmd-prof r))
-          (else (fail (cat (list "unknown subcommand " c))))))))
+          ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r))
+          (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show"))))))))
 
 ; qx holds itself to the rules it holds every program to (checked once per change, like any program)
 (define (DRIVER) (in-roots (quote ("qc/kernel/lib/table.qc" "qc/qx/main.qc"))))

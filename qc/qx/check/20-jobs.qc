@@ -7,8 +7,14 @@
 (define (dir-of p)
   (let cut ((r (rev (bytes p) (quote ()))))
     (if (%null? r) "" (if (= (%car r) 47) (text (rev r (quote ()))) (cut (%cdr r))))))
+; A job: tier bin runs the quench binary, run is `qx run`, any other tier is a step of `qx show`; kind laws
+; runs the file after the library, as one file.
 (define (job tier kind file args)
-  (if (%eq? tier (quote bin)) (append (list (BIN) file) args) (append (list (qx) (quote job) tier kind file) args)))
+  (case tier
+    ((bin) (append (list (BIN) file) args))
+    ((run) (append (list (qx) (quote run)) (%cons (if (%eq? kind (quote laws)) (with-lib file) file) args)))
+    (else (append (list (qx) (quote show) tier file) args))))
+(define (with-lib f) (let ((t (tmp (quote laws)))) (begin (%sys-write t (cat (map (fn (l) (%sys-read l)) (append (LIB) (list f))))) t)))
 (define (outcome r)
   (let ((status (nth r 0)))
     (if (= status 0) (nth r 2)
@@ -19,10 +25,10 @@
 (define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3 4)))) (range 0 (%sys-run js (limit)))))
 (define (run-jobs js) (map outcome (run-all js)))
 (define (TMP) (quote /tmp/qx-check-))
-(define (tmp name) (cat (list (TMP) name (quote .kq))))
-; The value of KQ datum t on tier, through a temp file.
-(define (run-term tier name t)
-  (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job tier (quote kq) f (quote ()))))
+(define (tmp name) (cat (list (TMP) name (quote .qc))))
+; The value of the QC term t, through a temp file.
+(define (run-term name t)
+  (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
 ; ---- selection ----
 (define (WORDS) (%cdr (%sys-args)))
@@ -43,7 +49,7 @@
   (let* ((in-dir? (if (< 7 (len row)) (%eq? (nth row 7) (quote in-dir)) #f))
          (file (if in-dir? (text (drop-n (bytes f) (len (bytes (nth row 1))))) f))
          (pre (row-opt row 8))
-         (j (if (if pre (%eq? kind (quote lua)) #f) (job tier (quote lua-pre) file (%cons (%sys-show pre) args)) (job tier kind file args))))
+         (j (if (if pre (%eq? kind (quote lua)) #f) (append (list (qx) (quote show) (quote value) (quote -e) pre file) args) (job tier kind file args))))
     (if in-dir? (%cons (nth row 1) j) j)))
 (define (CELLS) (append-all (map cells-of (CORPORA))))
 (define (append-all xss) (if (%null? xss) (quote ()) (append (%car xss) (append-all (%cdr xss)))))

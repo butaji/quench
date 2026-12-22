@@ -57,12 +57,8 @@
                     (IMAGE-JOB))
               (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
       (quote ())))
-; The machine-code image of the Lua runtime (`qx kq-image` of `qx job term lua-main`): its byte count.
-; The JS runtime's image is not measured here yet: lowering it takes ~130 s, past the check's 60 s.
-(define (IMAGE-JOB)
-  (list (quote sh) (quote -c)
-        (cat (list (qx) (quote " job term lua-main qc/qx/lua-main.qc > /tmp/qx-check-lua.kq && ")
-                   (qx) (quote " kq-image /tmp/qx-check-lua.kq /tmp/qx-check-lua.img && wc -c < /tmp/qx-check-lua.img")))))
+; The machine-code image of the Lua runtime (`qx show image`): its byte count.
+(define (IMAGE-JOB) (list (quote sh) (quote -c) (cat (list (quote "wc -c < $(") (qx) (quote " show image ") (EMPTY) (quote ")")))))
 (define (number-after needle t) (let ((r (find-tail (bytes needle) (bytes t)))) (if r (%car (%sys-parse (text (word (skip-blank r))))) -1)))
 (define (number-before-blank t) (%car (%sys-parse (text (word (skip-blank (bytes t)))))))
 (define (quench-attrs rs)
@@ -74,8 +70,8 @@
 ; The words the objects of a few Lua and JS programs take: escape facts (an object that never leaves its
 ; function needs no allocation) make it shrink. -1 when a program fails.
 (define (ALLOC-PROGRAMS)
-  (quote ((kq-lua bench/awfy/deltablue.lua 1 10 1) (kq-lua bench/awfy/towers.lua 1 10 1) (kq-lua bench/awfy/list.lua 1 10 1)
-          (kq-js qc/qx/check/alloc/04-objects-arrays.js) (kq-js qc/qx/check/alloc/08-methods-constructors.js) (kq-js qc/qx/check/alloc/12-towers.js))))
+  (quote ((show value bench/awfy/deltablue.lua 1 10 1) (show value bench/awfy/towers.lua 1 10 1) (show value bench/awfy/list.lua 1 10 1)
+          (show value qc/qx/check/alloc/04-objects-arrays.js) (show value qc/qx/check/alloc/08-methods-constructors.js) (show value qc/qx/check/alloc/12-towers.js))))
 (define (alloc-sum rs)
   (if (%null? rs) 0
       (let ((n (number-after (quote "alloc") (nth (%car rs) 3))) (more (alloc-sum (%cdr rs))))

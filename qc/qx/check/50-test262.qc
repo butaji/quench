@@ -1,6 +1,6 @@
 ; ---- Test262: `qx check test262 [FILTER...]` ----
 ; Each test under tests/test262/test/FILTER (a folder or a file; the sample when none) runs as a script on
-; the kernel (`qx kq-js`) once per mode its flags allow, after the harness (assert.js, sta.js, the async
+; the kernel (`qx show value`) once per mode its flags allow, after the harness (assert.js, sta.js, the async
 ; printer, its includes). A test passes when no run shows an error (`(error`, `qx:`, `...Error:` up front)
 ; and an async one prints Test262:AsyncTestComplete; a negative test passes when every run errs naming
 ; its type (a parse-phase one only has to err). Options: see t262-opts.
@@ -56,7 +56,7 @@
         (append-all (map (fn (n) (t262-walk (cat (list path (quote /) n)))) names)))))
 (define (strip-slash p) (let ((r (rev (bytes p) (quote ())))) (if (if (%null? r) #f (= (%car r) 47)) (text (rev (%cdr r) (quote ()))) p)))
 ; A test's runs: (path neg flags (job ...)); each job's script is written to its own temp file. A job runs the
-; script on the prebuilt JS image (`qx job clif js`), or as bytecode (`qx kq-js`) with --bc; a module test runs
+; script on the prebuilt JS image (`qx run`), or as bytecode (`qx show value`) with --bc; a module test runs
 ; once, as a module (on the image only).
 (define (t262-case path i bc)
   (let* ((src (%sys-read (cat (list (T262) (quote test/) path)))) (m (t262-meta src)) (flags (nth m 1))
@@ -68,7 +68,7 @@
   (if (%null? ms) (quote ())
       (let ((f (cat (list (quote /tmp/qx-t262-) (itos i) (quote -) (itos k) (if module (quote .mjs) (quote .js))))))
         (begin (%sys-write f (%symcat (%car ms) body))
-               (%cons (if bc (list (qx) (quote kq-js) f) (list (qx) (quote job) (quote clif) (quote js) f))
+               (%cons (if bc (list (qx) (quote show) (quote value) f) (list (qx) (quote run) f))
                       (t262-jobs (%cdr ms) body i (+ k 1) bc module))))))
 (define (t262-err? out)
   (if (has-text? (quote "(error") out) #t

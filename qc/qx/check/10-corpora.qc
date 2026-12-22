@@ -10,13 +10,15 @@
 (define (LUA-TAG) (quote ((45 45 32 61 62 32) #t)))
 (define (JS-TAG) (quote ((47 47 32 61 62 32) #t)))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
+; the library the laws file runs after, in dependency order
+(define (LIB) (map (fn (n) (%symcat (quote qc/kernel/lib/) (%symcat n (quote .qc)))) (quote (list table f64 math num-text text sort sbig calendar uni-data uni-index re))))
 (define (CORPORA)
   (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (bin)) (quote (1 1 1)))
         (list (quote awfy-slow) (quote bench/awfy/) (quote lua) (quote (deltablue json)) (quote expected) (quote (bin)) (quote (1 1 1)))
         (list (quote awfy-cd) (quote bench/awfy/) (quote lua) (quote (cd)) (quote expected) (quote (bin)) (quote (1 10 1)))
-        (list (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (KQ-TAG) (quote (bc)) (quote ()))
-        (list (quote residual) (quote qc/kernel/residual/) (quote kq) (quote .qc) (KQ-TAG) (quote (clif)) (quote ()))
-        (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (bc)) (quote ()) (quote in-dir)
+        (list (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (KQ-TAG) (quote (run)) (quote ()))
+        (list (quote residual) (quote qc/kernel/residual/) (quote qc) (quote .qc) (KQ-TAG) (quote (run)) (quote ()))
+        (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (value)) (quote ()) (quote in-dir)
               "_port = true; _soft = true;" (quote (all.lua)))))
 
 (define (row-skip row) (if (< 9 (len row)) (nth row 9) (quote ())))
