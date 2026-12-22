@@ -3,9 +3,6 @@
 (define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
 (define (reverse xs) (rev xs (quote ())))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs)))))
-(define (add1 x xs) (if (mem? x xs) xs (%cons x xs)))
-(define (dedupe xs) (dedupe-into xs (quote ())))
-(define (dedupe-into xs acc) (if (%null? xs) acc (dedupe-into (%cdr xs) (add1 (%car xs) acc))))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
       (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
@@ -53,7 +50,6 @@
   (cond ((%eq? (%kind v) (quote list)) (if (readable? (%car v)) (readable? (%cdr v)) 0))
         ((%eq? (%kind v) (quote sym)) (if (nil-text? v) 0 (if (sym-unsafe? v 0) 0 1)))
         (else 1)))
-(define (proper? v) (if (%eq? (%kind v) (quote list)) (proper? (%cdr v)) (%null? v)))
 
 (define (tag v) (%car v))
 (define (raw v) (if (%eq? (tag v) (quote S)) (%car (%cdr v)) (fail (list (quote not-static) v))))

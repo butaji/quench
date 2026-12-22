@@ -10,8 +10,6 @@
 (define (list4 a b c d) (%cons a (%cons b (%cons c (list1 d)))))
 (define (rev-into xs acc) (rev-onto xs acc))
 (define (ushr v s) (if (%lt s 1) v (%and (%shr v s) (%sub (%shl 1 (%sub 64 s)) 1))))
-(define (ipow b n) (if (%lt n 1) 1 (%mul b (ipow b (%sub n 1)))))
-(define (fneg? x) (if (%lt (%fbits x) 0) #t #f))
 (define (site-rec)
   (let ((t (%load CUR-THIS 0))) (if (%null? t) NO-NAME (rec-name (%car t)))))
 (define (arg-error n name detail)

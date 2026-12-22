@@ -1,4 +1,4 @@
-(define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44)) (define BQ (tk1 96))
+(define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44))
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
 (define PRIV-SEEN 0)

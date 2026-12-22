@@ -29,7 +29,6 @@
            o)))
 (define (REGEXP-NEW-IN r p f)
   (regexp-make (%load r (R-RXP)) (if (%null? p) EMPTY (to-string p)) (if (%null? f) EMPTY (to-string f)) (rx-cell r)))
-(define (REGEXP-NEW p f) (REGEXP-NEW-IN PRIMARY p f))
 (define (regexp-is-re? v)
   (if (obj? v) (let ((m (js-get v SYM-MATCH))) (if (%null? m) (cls? v (quote regexp)) (truthy? m))) #f))
 (define (regexp-init-args pat fl)

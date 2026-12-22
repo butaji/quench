@@ -8,7 +8,6 @@
 (define DBG-FRAME-TAIL "in ?")
 (define DBG-COLON 58)
 (define DBG-POS-TAIL 2)
-(define DBG-BRACKET 91)
 (define DBG-S 83)
 (define DBG-L 108)
 (define DBG-F 102)

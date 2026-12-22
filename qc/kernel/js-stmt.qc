@@ -92,8 +92,6 @@
       #f))
 (define (captures-in? s) (tree-any? loop-capture-node? (list1 s)))
 (define (copy-frame e n outer) (if (%eq? n 0) outer (%cons (box (%load (%car e) 0)) (copy-frame (%cdr e) (%sub n 1) outer))))
-(define (copy-frame-n e n outer) (rev-onto-env (take e n) outer))
-(define (rev-onto-env bs outer) (if (%null? bs) outer (%cons (box (%load (%car bs) 0)) (rev-onto-env (%cdr bs) outer))))
 (define (loop-for t u b env labels n fresh outer)
   (if (truthy? (t env))
       (let ((s (loop-sig (b env) labels)))

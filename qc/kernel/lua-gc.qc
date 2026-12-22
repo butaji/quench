@@ -57,3 +57,12 @@
         (else (bad-arg 1 "collectgarbage" (%symcat (%symcat "invalid option '" opt) "'")))))
 (define (lib-collect xs) (gc-option (if (absent-arg? xs 0) "collect" (want-text xs 0 "collectgarbage"))))
 
+(define (mem-probe) (heap-cap! (mem-allowed)))
+(define (mem-allowed) (let ((m (%mul 1024 (proc-num "/proc/meminfo" "MemTotal:"))) (r (proc-num "/proc/self/limits" "Max resident set"))) (if (if (%lt 0 r) (%lt r m) #f) r m)))
+(define (proc-num path key) (let ((t (%sys-read path))) (if (%null? t) 0 (let ((i (tfind t key 0))) (if (%lt i 0) 0 (digits-after t (%add i (%byte-len key)) 0 #f))))))
+(define (digits-after t i acc seen)
+  (let ((c (%symbyte t i)))
+    (cond ((if (%le 48 c) (%le c 57) #f) (digits-after t (%add i 1) (%add (%mul acc 10) (%sub c 48)) #t))
+          ((if seen #t (%eq c 10)) acc)
+          ((%lt c 0) acc)
+          (else (digits-after t (%add i 1) acc #f)))))
