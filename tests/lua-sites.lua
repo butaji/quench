@@ -34,3 +34,11 @@ for j = 1, 100 do
 end
 assert(i == 28)
 print("Lua sites ok")
+local ok, message = pcall(nil)
+assert(not ok and message == "attempt to call a nil value", message)
+assert(select(2, pcall(tostring)) == "bad argument #1 to 'tostring' (value expected)")
+do
+  local closed
+  do local c <close> = setmetatable({}, {__close = function() closed = true end}) end
+  assert(closed)
+end
