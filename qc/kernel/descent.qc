@@ -24,6 +24,7 @@
 (define (on-thread? a c) (if (%eq (%car a) (%load THREAD (%load ENCL c))) (%eq (nth a 1) (%load THREAD (nth a 3))) 0))
 (define (thread-arcs c) (keep (fn (a) (on-thread? a c)) (arcs-of c)))
 (define (note-eq c a) (if (%null? (nth a 2)) (let ((u (%load ENCL c))) (%store EQS u (%cons (nth a 3) (%load EQS u)))) 0))
+(define (note-reset c l as) (if (any? (fn (a) (%eq (nth a 3) l)) as) 0 (let ((u (%load ENCL c))) (%store EQS u (%cons l (%load EQS u))))))
 (define (grow p t0)
   (let ((t (if (%null? t0) (quote (0 () ())) t0)))
     (cond ((%null? p) (list 1 (nth t 1) (nth t 2)))
@@ -62,7 +63,7 @@
   (begin (each-unit cs own-params)
          (each (fn (c) (each score-arc (arcs-of c))) cs)
          (each-unit cs (fn (u) (%store THREAD u (thread-of u))))
-         (each (fn (c) (each (fn (a) (note-eq c a)) (thread-arcs c))) cs)
+         (each (fn (c) (let ((as (thread-arcs c))) (begin (each (fn (a) (note-eq c a)) as) (if (bit? c CTX) 0 (each (fn (p) (note-reset c (nth p 1) as)) (%load TGT c)))))) cs)
          (each-unit cs (fn (u) (if (%eq u 0) 0 (walks (nth (%load INFO u) 1)))))))
 (define (descends? c)
   (if (%eq (%load CLASH c) 1) 0
