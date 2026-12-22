@@ -26,8 +26,6 @@
 (define (iso-digit? s i) (let ((c (tcode s i))) (if (<= 48 c) (<= c 57) #f)))
 (define (iso-sep? c) (if (= c 84) #t (if (= c 116) #t (= c 32))))
 (define (iso-colon? s i) (= (tcode s i) 58))
-(define (iso-minus-at? s i)
-  (if (= (tcode s i) 226) (if (= (tcode s (+ i 1)) 136) (= (tcode s (+ i 2)) 146) #f) #f))
 (define (iso-num s i n) (iso-num-go s i n 0))
 (define (iso-num-go s i n acc)
   (if (= n 0) acc
@@ -87,7 +85,6 @@
   (let ((c (tcode s i)))
     (cond ((if (= c 90) #t (= c 122)) (begin (%store r ISO-Z 1) (+ i 1)))
           ((if (= c 43) #t (= c 45)) (iso-off-num s r (if (= c 45) -1 1) (+ i 1)))
-          ((iso-minus-at? s i) (iso-off-num s r -1 (+ i 3)))
           (else i))))
 (define (iso-time-only s i r) (iso-offset s (iso-time s i r) r))
 (define (iso-date-time s r)
