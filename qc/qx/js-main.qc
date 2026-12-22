@@ -7,4 +7,5 @@
             (let ((tree (parse src file goal)))
               (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) tree
                   (js-run-p parse tree file goal))))))))
-(quench-js js-parser-fn)
+(define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
+(ran (quench-js js-parser-fn))
