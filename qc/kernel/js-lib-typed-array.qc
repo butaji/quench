@@ -36,7 +36,7 @@
 
 (define (ty-construct r nt a b c)
   (let ((P (kind-proto r)))
-    (if (%null? nt) (throw-type (quote Constructor-requires-new))
+    (if (%null? nt) (throw-type (quote needs-new))
         (cond ((not (obj? a)) (let ((n (ty-index a))) (ty-with-proto (proto-from nt P) (ty-alloc r n))))
               ((ty-buffer? a) (ty-view-of r nt P a b c))
               ((tv? a) (ty-with-proto (proto-from nt P) (ty-from-list r (begin (ty-check-len a) (ty-list a)))))
@@ -58,7 +58,7 @@
                      (if (%lt bl off) (throw-range (quote start-offset-past-end)) 0)
                      (ty-with-proto (proto-from nt P) (ty-make r buf off (%div (%sub bl off) sz)))))
           (let ((n (ty-index lenv)))
-            (begin (ty-live buf) (if (%lt bl (%add off (%mul n sz))) (throw-range (quote invalid-typed-array-length)) 0)
+            (begin (ty-live buf) (if (%lt bl (%add off (%mul n sz))) (throw-range (quote invalid-length)) 0)
                    (ty-with-proto (proto-from nt P) (ty-make r buf off n))))))))
 (define (ty-install-kinds g)
   (let ((TAP (%load TY 1)))
@@ -75,7 +75,7 @@
 
 (define (ty-install-base g)
   (let* ((TAP (%load TY 1))
-         (TAF (native-ctor (quote TypedArray) 0 (bi-run (quote any) (quote ()) (fn (nt) (throw-type (quote Abstract-class-TypedArray-not-constructable)))))))
+         (TAF (native-ctor (quote TypedArray) 0 (bi-run (quote any) (quote ()) (fn (nt) (throw-type (quote not-constructor)))))))
     (begin
       (%store TY 3 TAF) (def-data TAF (quote prototype) TAP 0) (def-data TAP (quote constructor) TAF 5)
       (def-accessor TAF SYM-SPECIES (native "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4)
@@ -160,7 +160,7 @@
   (cond ((%null? a) b) ((%null? b) a)
         ((gt (%car a) (%car b)) (%cons (%car b) (ty-merge a (%cdr b) gt)))
         (else (%cons (%car a) (ty-merge (%cdr a) b gt)))))
-(define (ty-sort-cmp cmp) (if (%null? cmp) 0 (if (callable? cmp) 0 (throw-type (quote comparefn-not-a-function)))))
+(define (ty-sort-cmp cmp) (if (%null? cmp) 0 (if (callable? cmp) 0 (throw-type (quote not-callable)))))
 (define (ty-sort o cmp)
   (begin (ty-imm-check (ty-buf o)) (ty-sort-cmp cmp) (ty-check-len o) (ty-fill-list o 0 (ty-msort (ty-list o) (ty-gt cmp (ty-kind o)))) o))
 (define (ty-to-sorted o cmp)
