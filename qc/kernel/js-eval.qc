@@ -97,7 +97,7 @@
   (cond ((%null? sc) (quote global))
         ((meta? (%car sc)) (var-home n (%cdr sc) i))
         ((%eq? (sc-name (%car sc)) (quote %evalvars)) (%cons (quote vars) i))
-        ((if (%eq? (sc-name (%car sc)) n) (%eq? (sc-kind (%car sc)) (quote fname)) #f) (var-home n (%cdr sc) (%add i 1)))
+        ((if (%eq? (sc-name (%car sc)) n) (if (%eq? (sc-kind (%car sc)) (quote fname)) #t (%eq? (sc-kind (%car sc)) (quote catch))) #f) (var-home n (%cdr sc) (%add i 1)))
         ((%eq? (sc-name (%car sc)) n) (if (tdz-kind? (sc-kind (%car sc))) (quote lex) (quote local)))
         (else (var-home n (%cdr sc) (%add i 1)))))
 
