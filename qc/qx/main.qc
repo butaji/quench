@@ -196,8 +196,8 @@
 (define (newlines t at i n) (if (= i at) n (newlines t at (+ i 1) (if (= (%symbyte t i) 10) (+ n 1) n))))
 (define (lang-row lang)
   (case lang
-    ((qc) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
-    ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
+    ((qc) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/scan.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
+    ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/scan.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
     ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
     ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
