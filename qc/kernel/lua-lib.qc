@@ -476,7 +476,7 @@
         (row 'select lib-select) (row 'ipairs lib-ipairs) (row 'pairs lib-pairs) (%cons (quote next) NEXT-FN)
         (row 'rawget lib-rawget) (row 'rawset lib-rawset) (row 'rawequal lib-rawequal) (row 'rawlen lib-rawlen)
         (row 'getmetatable lib-getmetatable) (row 'setmetatable lib-setmetatable) (%cons (quote error) (fn (this xs) (lib-error xs this)))
-        (row 'require lib-require)
+        (%cons (quote require) (fn (this xs) (lib-require xs)))
         (%cons (quote assert) (fn (this xs) (lib-assert xs this)))
         (%cons (quote pcall) (fn (this xs) (lua-pcall xs this))) (row 'xpcall lib-xpcall) (row 'collectgarbage lib-collect)))
 (define (lib-gsub xs) (gsub-run xs))
