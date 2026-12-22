@@ -63,7 +63,7 @@
 (define (read-others cx s i f acc) (join-rows-of cx (other-rows cx s i) f s acc))
 (define (join-rows-of cx rs f s acc) (if (%null? rs) acc (join-rows-of cx (%cdr rs) f s (either cx acc (or-top (row-read cx (%car rs) f s))))))
 (define (or-top r) (if (%null? r) TOP (%car r)))
-(define (record-cell cx c) (let ((e (tab-get (%load cx RECORD-CELLS) (c-name c)))) (if e (%cdr e) (let ((n (cell))) (begin (%store n 0 NONE) (tab-put! (%load cx RECORD-CELLS) (c-name c) n) n)))))
+(define (record-cell cx c) (let ((e (tab-get (%load cx RECORD-CELLS) (c-name c)))) (if e (%cdr e) (let ((n (cell))) (begin (%store n 0 (if (declared? c) (declared-fact cx c) NONE)) (tab-put! (%load cx RECORD-CELLS) (c-name c) n) n)))))
 (define (record-put! cx s i c v)
   (begin (if (escaped? s) (leak! cx v) 0)
          (let ((w (allowed cx v (c-kinds c) (c-origins c) s i))) (if (declared? c) (leak-fns! cx v) (cell-grow! cx (record-cell cx c) v)))))
