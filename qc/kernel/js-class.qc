@@ -224,7 +224,7 @@
 (define (cx-method-member m sc kind)
   (let* ((static (flag? (kid m 4))) (priv (%eq? (kid m 5) 2)) (mk (cx-method (kid m 3) sc kind)) (kf (cx-mkey m sc)))
     (fn (env st)
-      (let* ((k (kf env)) (target (if static (%load st 1) (%load st 0))) (f (mk env target (if priv (%load k 1) k))))
+      (let* ((k (kf env)) (target (if static (%load st 1) (%load st 0))) (f (mk env target (if priv (%cdr k) k))))
         (if priv (tmpl-store st static kind k f)
             (begin (if (if static (%eq? k (quote prototype)) #f) (throw-type (quote readonly)) 0)
                    (if (%eq? kind (quote method)) (def-data target k f 5) (install-accessor target k (%eq? kind (quote get)) f))))))))
