@@ -9,7 +9,7 @@
 (define (atom-hash x) (%hash (if (float? x) (%fbits x) x)))
 
 (define SPEC
-  (let* ((made (hm-new 1)) (hnames (hm-new 1)) (memo (memo-new)) (known (hm-new 1)) (topc (hm-new 1)) (xt (hm-new 1)) (keys (memo-new)) (consts (hm-new 1)) (b (%alloc 20)))
+  (let* ((made (hm-new 1)) (hnames (hm-new 1)) (memo (hm-new 1)) (known (hm-new 1)) (topc (hm-new 1)) (xt (hm-new 1)) (keys (hm-new 1)) (consts (hm-new 1)) (b (%alloc 20)))
     (begin (%store b 0 0) (%store b 1 (quote ())) (%store b 2 (quote m)) (%store b 3 made) (%store b 4 0) (%store b 5 (quote ())) (%store b 6 0)
            (%store b 7 hnames) (%store b 8 (quote ())) (%store b 9 0) (%store b 10 memo) (%store b 11 (quote ())) (%store b 12 (quote ())) (%store b 13 known)
            (%store b 14 (quote ())) (%store b 15 topc) (%store b 16 xt) (%store b 17 0) (%store b 18 keys) (%store b 19 consts) b)))
