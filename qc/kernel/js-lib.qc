@@ -167,7 +167,7 @@
       (begin (defn STRP (quote toString) 0 (fn (this args nt) (this-string this)))
              (defn STRP (quote valueOf) 0 (fn (this args nt) (this-string this)))
              (defn STRP (quote charAt) 1 (fn (this args nt) (let* ((s (to-string (coercible this))) (i (to-integer (arg args 0)))) (if (if (%le 0 i) (%lt i (slen s 0)) #f) (char-at s i) EMPTY))))
-             (defn STRP (quote charCodeAt) 1 (fn (this args nt) (let* ((s (to-string (coercible this))) (i (to-integer (arg args 0)))) (if (if (%le 0 i) (%lt i (slen s 0)) #f) (%symbyte s i) NAN))))
+             (defn STRP (quote charCodeAt) 1 (fn (this args nt) (let* ((s (to-string (coercible this))) (i (to-integer (arg args 0)))) (if (if (%le 0 i) (%lt i (slen s 0)) #f) (%symbyte s i) NOTNUM))))
              (defn STRP (quote indexOf) 1 (fn (this args nt) (str-index (to-string (coercible this)) (to-string (arg args 0)) 0)))
              (def-data STRP SYM-ITER (native (%symbytes (quote (91 83 121 109 98 111 108 46 105 116 101 114 97 116 111 114 93))) 0 (fn (this args nt) (array-iterator (mkarray (str-chars (to-string (coercible this)) 0)) (quote values)))) 5)
              (defn S (quote fromCharCode) 1 (fn (this args nt) (%symbytes (map (fn (c) (%and (to-uint32 c) 255)) args))))))
@@ -176,9 +176,9 @@
       (begin (defn NUMP (quote toString) 1 (fn (this args nt) (num-str (this-number this))))
              (defn NUMP (quote valueOf) 0 (fn (this args nt) (this-number this)))
              (def-data N (quote MAX_SAFE_INTEGER) 9007199254740991 0) (def-data N (quote MIN_SAFE_INTEGER) -9007199254740991 0)
-             (def-data N (quote NaN) NAN 0) (def-data N (quote POSITIVE_INFINITY) INF 0) (def-data N (quote NEGATIVE_INFINITY) NINF 0)
+             (def-data N (quote NaN) NOTNUM 0) (def-data N (quote POSITIVE_INFINITY) POSINF 0) (def-data N (quote NEGATIVE_INFINITY) NINF 0)
              (defn N (quote isNaN) 1 (fn (this args nt) (bool (nan? (arg args 0)))))
-             (defn N (quote isInteger) 1 (fn (this args nt) (let ((v (arg args 0))) (bool (if (int? v) #t (if (flt? v) (if (nan? v) #f (if (%feq v INF) #f (if (%feq v NINF) #f (%feq (%ffloor v) v)))) #f))))))))
+             (defn N (quote isInteger) 1 (fn (this args nt) (let ((v (arg args 0))) (bool (if (int? v) #t (if (flt? v) (if (nan? v) #f (if (%feq v POSINF) #f (if (%feq v NINF) #f (%feq (%ffloor v) v)))) #f))))))))
     (let ((B (ctor g (quote Boolean) 1 BOOLP (fn (this args nt)
                (let ((b (truthy? (arg args 0)))) (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from nt BOOLP)) o))))))))
       (begin (defn BOOLP (quote toString) 0 (fn (this args nt) (if (this-bool this) (quote true) (quote false))))
@@ -191,7 +191,7 @@
              (defn SYMP (quote valueOf) 0 (fn (this args nt) (this-symbol this)))
              (def-accessor SYMP (quote description) (native (%symbytes (quote (103 101 116 32 100 101 115 99 114 105 112 116 105 111 110))) 0 (fn (this args nt) (%load (this-symbol this) 1))) (quote ()) 4)))
     (defn g (quote isNaN) 1 (fn (this args nt) (bool (nan? (to-number (arg args 0))))))
-    (defn g (quote isFinite) 1 (fn (this args nt) (let ((n (to-number (arg args 0)))) (bool (if (int? n) #t (if (nan? n) #f (if (%feq n INF) #f (not (%feq n NINF)))))))))
+    (defn g (quote isFinite) 1 (fn (this args nt) (let ((n (to-number (arg args 0)))) (bool (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (not (%feq n NINF)))))))))
     (defn g (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))
     (defn ERRP (quote toString) 0 (fn (this args nt) (if (obj? this) (error-text this) (throw-type (quote not-an-object)))))))
 (define (error-text o)
@@ -211,8 +211,8 @@
          (rad (if (%null? r) 0 (to-int32 r)))
          (hex (if (pair? cs1) (if (%eq? (%car cs1) 48) (if (pair? (%cdr cs1)) (if (%eq? (%car (%cdr cs1)) 120) #t (%eq? (%car (%cdr cs1)) 88)) #f) #f) #f))
          (base (if (%eq? rad 0) (if hex 16 10) rad)) (cs2 (if (if hex (if (%eq? base 16) #t #f) #f) (%cdr (%cdr cs1)) cs1)))
-    (if (if (%lt base 2) #t (%lt 36 base)) NAN
-        (let ((v (int-prefix cs2 base (quote ())))) (if (%null? v) NAN (if neg (js-neg v) v))))))
+    (if (if (%lt base 2) #t (%lt 36 base)) NOTNUM
+        (let ((v (int-prefix cs2 base (quote ())))) (if (%null? v) NOTNUM (if neg (js-neg v) v))))))
 (define (int-prefix cs r acc) (if (%null? cs) acc (let ((d (digit-val (%car cs)))) (if (%lt d r) (int-prefix (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) acc))))
 
 ; ---- jobs and promises (stubs until the promise core lands) ----

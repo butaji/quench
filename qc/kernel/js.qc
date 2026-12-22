@@ -17,8 +17,8 @@
 ; (return . v).
 
 (define G ()) (define OUT ())
-(define NULL (quote null)) (define NAN (%fdiv 0.0 0.0)) (define INF (%fdiv 1.0 0.0))
-(define NINF (%fsub 0.0 INF)) (define NEGZ (%fdiv 1.0 NINF))
+(define NULL (quote null)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
+(define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
 (define THROWN (quote error)) (define OK (quote ok)) (define YIELD (quote yield)) (define DONE (quote done))
 (define BRK (quote brk)) (define CNT (quote cnt))
@@ -118,15 +118,15 @@
       (num-norm-mul (%fdiv (tofloat x) (tofloat y)))))
 (define (js-rem-num x y)
   (if (if (int? x) (int? y) #f)
-      (if (%eq? y 0) NAN (let ((r (%rem x y))) (if (if (%eq? r 0) (%lt x 0) #f) NEGZ r)))
+      (if (%eq? y 0) NOTNUM (let ((r (%rem x y))) (if (if (%eq? r 0) (%lt x 0) #f) NEGZ r)))
       (let ((a (tofloat x)) (b (tofloat y)))
-        (if (if (nan? a) #t (if (nan? b) #t (if (%feq a INF) #t (if (%feq a NINF) #t (%feq b 0.0))))) NAN
-            (if (if (%feq b INF) #t (%feq b NINF)) x (num-norm-mul (%frem a b)))))))
+        (if (if (nan? a) #t (if (nan? b) #t (if (%feq a POSINF) #t (if (%feq a NINF) #t (%feq b 0.0))))) NOTNUM
+            (if (if (%feq b POSINF) #t (%feq b NINF)) x (num-norm-mul (%frem a b)))))))
 (define (js-pow-num x y)
   (if (if (int? x) (if (int? y) (%le 0 y) #f) #f) (int-pow x y 1)
       (let ((a (tofloat x)) (b (tofloat y)))
-        (if (nan? b) NAN (if (if (%feq b 0.0) #t #f) 1
-            (if (if (if (%feq a 1.0) #t (%feq a -1.0)) (if (%feq b INF) #t (%feq b NINF)) #f) NAN
+        (if (nan? b) NOTNUM (if (if (%feq b 0.0) #t #f) 1
+            (if (if (if (%feq a 1.0) #t (%feq a -1.0)) (if (%feq b POSINF) #t (%feq b NINF)) #f) NOTNUM
                 (num-norm-mul (%fpow a b))))))))
 (define (int-pow x y acc)
   (if (%eq? y 0) acc
@@ -136,14 +136,14 @@
 (define (to-int32 v)
   (let ((n (to-number v)))
     (if (int? n) (wrap32 n)
-        (if (if (nan? n) #t (if (%feq n INF) #t (%feq n NINF))) 0
+        (if (if (nan? n) #t (if (%feq n POSINF) #t (%feq n NINF))) 0
             (wrap32 (%f2i (%frem (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%ffloor n)) 18446744073709551616.0)))))))
 (define (wrap32 n) (let ((u (%and n 4294967295))) (if (%lt u 2147483648) u (%sub u 4294967296))))
 (define (to-uint32 v) (%and (to-int32 v) 4294967295))
 ; text of a number: ints by digits, floats by the shortest digits (%f2sym) in the JS layout
 (define (num-str v)
   (if (int? v) (%symbytes (int-codes v))
-      (cond ((nan? v) (quote NaN)) ((%feq v INF) (quote Infinity)) ((%feq v NINF) (%symcat (quote -) (quote Infinity)))
+      (cond ((nan? v) (quote NaN)) ((%feq v POSINF) (quote Infinity)) ((%feq v NINF) (%symcat (quote -) (quote Infinity)))
             ((%feq v 0.0) (%symbytes (quote (48)))) ((%flt v 0.0) (%symcat (quote -) (num-str (%fsub 0.0 v))))
             (else (let ((s (%f2sym v))) (sci-text (sci-digits s 0) (sci-exp s 0)))))))
 (define (sci-digits s i)
@@ -170,24 +170,24 @@
 (define (str-num s)
   (let ((cs (trim-codes (str-codes s 0))))
     (cond ((%null? cs) 0)
-          ((%eq? (%symbytes cs) (quote Infinity)) INF)
-          ((if (%eq? (%car cs) 43) (%eq? (%symbytes (%cdr cs)) (quote Infinity)) #f) INF)
+          ((%eq? (%symbytes cs) (quote Infinity)) POSINF)
+          ((if (%eq? (%car cs) 43) (%eq? (%symbytes (%cdr cs)) (quote Infinity)) #f) POSINF)
           ((if (%eq? (%car cs) 45) (%eq? (%symbytes (%cdr cs)) (quote Infinity)) #f) NINF)
           ((if (%eq? (%car cs) 48) (pair? (%cdr cs)) #f) (radix-num (%cdr cs) (%car (%cdr cs))))
-          (else (let ((f (%sym2f (%symbytes cs)))) (if (%null? f) NAN (if (dec-ok? cs) (num-norm f) NAN)))))))
+          (else (let ((f (%sym2f (%symbytes cs)))) (if (%null? f) NOTNUM (if (dec-ok? cs) (num-norm f) NOTNUM)))))))
 (define (dec-ok? cs) (if (%null? cs) #f (let ((c (%car cs))) (if (%eq? c 101) #f (if (%eq? c 69) #f #t)))))
 (define (radix-num cs c)
   (cond ((if (%eq? c 120) #t (%eq? c 88)) (radix-digits (%cdr cs) 16 0))
         ((if (%eq? c 111) #t (%eq? c 79)) (radix-digits (%cdr cs) 8 0))
         ((if (%eq? c 98) #t (%eq? c 66)) (radix-digits (%cdr cs) 2 0))
-        (else (let ((f (%sym2f (%symbytes (%cons 48 cs))))) (if (%null? f) NAN (num-norm f))))))
+        (else (let ((f (%sym2f (%symbytes (%cons 48 cs))))) (if (%null? f) NOTNUM (num-norm f))))))
 (define (digit-val c)
   (cond ((if (%le 48 c) (%le c 57) #f) (%sub c 48)) ((if (%le 97 c) (%le c 122) #f) (%sub c 87))
         ((if (%le 65 c) (%le c 90) #f) (%sub c 55)) (else 99)))
 (define (radix-digits cs r acc)
-  (if (%null? cs) (if (%null? acc) NAN acc)
+  (if (%null? cs) (if (%null? acc) NOTNUM acc)
       (let ((d (digit-val (%car cs))))
-        (if (%lt d r) (radix-digits (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) NAN))))
+        (if (%lt d r) (radix-digits (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) NOTNUM))))
 
 ; ---- errors ----
 (define (js-throw v) (shift k (%cons THROWN v)))
@@ -215,7 +215,7 @@
             (let ((r (js-call f o (quote ())))) (if (obj? r) (ordinary-to-prim o (%cdr names)) r))
             (ordinary-to-prim o (%cdr names))))))
 (define (to-number v)
-  (cond ((num? v) v) ((%null? v) NAN) ((%eq? v #t) 1) ((%eq? v #f) 0) ((%eq? v NULL) 0)
+  (cond ((num? v) v) ((%null? v) NOTNUM) ((%eq? v #t) 1) ((%eq? v #f) 0) ((%eq? v NULL) 0)
         ((str? v) (str-num v)) ((jsym? v) (throw-type (quote symbol-to-number)))
         (else (to-number (to-primitive v (quote number))))))
 (define (to-numeric v) (to-number v))
@@ -253,7 +253,7 @@
   (let ((n (to-integer v))) (if (%le n 0) 0 (if (int? n) (if (%lt 9007199254740991 n) 9007199254740991 n) 9007199254740991))))
 (define (to-integer v)
   (let ((n (to-number v)))
-    (cond ((int? n) n) ((nan? n) 0) ((%feq n INF) n) ((%feq n NINF) n)
+    (cond ((int? n) n) ((nan? n) 0) ((%feq n POSINF) n) ((%feq n NINF) n)
           (else (num-norm (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%ffloor n)))))))
 (define (same-value a b)
   (if (if (num? a) (num? b) #f)
@@ -1419,7 +1419,7 @@
   (let ((g (mkobj OBJP (quote object) (quote ()))))
     (begin
       (def-data g (quote globalThis) g 5)
-      (def-data g (quote undefined) (quote ()) 0) (def-data g (quote NaN) NAN 0) (def-data g (quote Infinity) INF 0)
+      (def-data g (quote undefined) (quote ()) 0) (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0)
       (def-data g (quote eval) (EVAL) 5)
       (def-data g (quote print) (native (quote print) 1 (fn (this xs nt) (begin (set! OUT (%symcat (%symcat OUT (join-text (space-text) xs)) NL)) (quote ())))) 5)
       (def-data g (quote Error) (error-ctor (quote Error) ERRP) 5)
