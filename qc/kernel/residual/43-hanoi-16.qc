@@ -1,4 +1,3 @@
-; => 65535
 (let ((hanoi (fn (n a b c)
                (if (%eq n 0)
                    0

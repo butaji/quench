@@ -1,4 +1,3 @@
-; => ()
 ; laws.qc: the laws of QC and its library. A law is one property that must hold for many inputs, written
 ; (law NAME OK): it gives () when OK holds, else (NAME). The file's value lists the laws that fail, so it is ().
 (define (law name ok) (if ok (quote ()) (list name)))

@@ -27,13 +27,6 @@
 (define (suffix? s x) (prefix? (rev (bytes s) (quote ())) (rev (bytes x) (quote ()))))
 (define (line bs) (if (%null? bs) bs (if (= (%car bs) 10) (quote ()) (%cons (%car bs) (line (%cdr bs))))))
 (define (lines bs) (if (%null? bs) 0 (+ (if (= (%car bs) 10) 1 0) (lines (%cdr bs)))))
-(define (trim bs) (rev (let drop ((r (rev bs (quote ())))) (if (%null? r) r (case (%car r) ((32 13) (drop (%cdr r))) (else r)))) (quote ())))
-(define (unescape bs)
-  (if (%null? bs) bs
-      (if (if (= (%car bs) 92) (if (%null? (%cdr bs)) #f #t) #f)
-          (let ((c (%car (%cdr bs))))
-            (%cons (if (= c 110) 10 (if (= c 116) 9 c)) (unescape (%cdr (%cdr bs)))))
-          (%cons (%car bs) (unescape (%cdr bs))))))
 (define (say xs) (%write 1 (cat xs)))
 (define (sp) (text (quote (32))))
 (define (shorten s) (let ((bs (bytes s))) (if (< (len bs) 300) s (%symcat (text (take bs 300)) (quote ...)))))

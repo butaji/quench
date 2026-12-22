@@ -1,5 +1,7 @@
 ; ---- jobs ----
-(define (limit) 60000)
+; a corpus file's job may take 10 s; a law's job (a mix run, a build) 60 s
+(define (limit) 10000)
+(define (law-limit) 60000)
 (define (qx) (%car (%sys-args)))
 ; Tier bin runs the quench binary that `qx build` made at the run's start (BIN), as a user would.
 (define (BIN) (%symcat (dir-of (qx)) (quote qx-check-quench)))
@@ -22,8 +24,9 @@
             ; a job that stops with nothing on stderr (a fault in machine code) said why on stdout
             (if (%null? (bytes (nth r 3))) (nth r 2) (%symcat (quote error:) (text (line (bytes (nth r 3))))))))))
 ; The jobs' results: (status ms stdout stderr) each, in job order.
-(define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3 4)))) (range 0 (%sys-run js (limit)))))
-(define (run-jobs js) (map outcome (run-all js)))
+(define (run-all js) (run-within js (law-limit)))
+(define (run-within js ms) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3 4)))) (range 0 (%sys-run js ms))))
+(define (run-jobs js) (map outcome (run-within js (law-limit))))
 (define (TMP) (quote /tmp/qx-check-))
 (define (tmp name) (cat (list (TMP) name (quote .qc))))
 ; The value of the QC term t, through a temp file.

@@ -1,4 +1,3 @@
-; expect: early-read (b reads a, which is bound later in the same let group; so it reads nil)
 (define (bump x)
   (let ((a (%add b 1)) (b x))
     (%add a b)))

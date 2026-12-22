@@ -38,7 +38,7 @@
 ;; ---- the start: build, the P1 probe, quench's own size, startup and memory ----
 (define (EMPTY) (quote /tmp/qx-check-empty.lua))
 ; quench's attributes, recorded in (LIMITS); each may only shrink, and a smaller one is recorded.
-(define (LIMITS) (quote qc/qx/quench-limits.kq))
+(define (LIMITS) (quote qc/qx/quench-limits.qc))
 ; The limits file: each (name value) given replaces that row; the file's other rows keep theirs.
 (define (set-limits! new)
   (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
@@ -105,7 +105,7 @@
         (begin (say (list (quote build:) (sp) (outcome built))) 1))))
 ; The start jobs run with the cells' jobs, at once; the value is (START-RESULTS . CELL-RESULTS).
 (define (run-staged jobs)
-  (let ((all (run-ordered (append (START-JOBS jobs) jobs))) (n (len (START-JOBS jobs))))
+  (let ((all (run-ordered (append (START-JOBS jobs) (map (fn (j) (%cons (limit) j)) jobs)))) (n (len (START-JOBS jobs))))
     (%cons (take all n) (drop-n all n))))
 ; A law group's laws, with the time it took said, so the slowest group is in plain view.
 (define (timed name group)
@@ -130,7 +130,7 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (timed (quote laws) laws) (append (timed (quote mix) (fn () (mix-of (%car (%car staged))))) (append (timed (quote residual) residual-laws) (append (timed (quote shape) shape-laws) qlaws)))) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (timed (quote laws) laws) (append (timed (quote mix) (fn () (mix-of (%car (%car staged))))) (append (timed (quote residual) residual-laws) (append (timed (quote shape) shape-laws) (append (timed (quote slow) slow-laws) qlaws))))) (quote ()))))
               (each say-law ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))

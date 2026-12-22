@@ -85,7 +85,7 @@
 (define (EXPANDED) (in-root "target/qx-expand"))
 (define (expand-once! name files extra slot)
   (let* ((key (itos (%rem (+ (* 31 (hashes (append (in-roots (%cons (quote qc/kernel/surface.qc) (RULE-FILES))) files) 7)) (%hash (%sys-show extra))) 140737488355327)))
-         (file (cat (list (EXPANDED) "/" name "." key ".kq"))))
+         (file (cat (list (EXPANDED) "/" name "." key ".qc"))))
     (if (%sys-load (list file) #f slot) (kept slot)
         (begin (checked-expand! files extra slot)
                (each (fn (n) (if (starts? (%symcat name ".") n) (%sys-remove (cat (list (EXPANDED) "/" n))) #f)) (%sys-list (EXPANDED)))

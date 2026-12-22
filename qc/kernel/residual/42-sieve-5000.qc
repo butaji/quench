@@ -1,4 +1,3 @@
-; => 669
 (let ((s (%alloc 5001))
       (mark (fn (j step)
               (if (%lt j 5001)
