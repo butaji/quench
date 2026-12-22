@@ -292,6 +292,8 @@
   (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
         ((%eq? a (quote #f)) (k! (FALSE-WORD)))
         (else (let ((b (env-get cx a))) (if b (bound-val cx a (%cdr b)) (let ((g (tab-get (%load cx GTAB) a))) (if g (global-val cx a (%cdr g)) (unbound cx a))))))))
+(define (wide? a) (if (%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) 0 1) 0))
+(define (wide-lit cx a) (raw-int cx (vl cx (list (quote iconst) (quote i64) a))))
 (define (atom-val cx a)
   (cond ((sym? a) (sym-val cx a))
         ((%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) (k! (%or (%and a (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT)))) (wide-word cx a)))
