@@ -11,7 +11,7 @@
 (define (address! cx i)
   (let ((s (site cx i)))
     (if (if (s-block? s) (mem-site? (root cx i) (%load cx ADDRESSED)) 1) 0
-        (begin (%store cx ADDRESSED (%cons (root cx i) (%load cx ADDRESSED))) (cell-in! cx (%load cx RAW) (field-cell s (quote rest) NONE)) (cell-in! cx (%load cx RAW) (field-cell s (quote all) ZERO))))))
+        (begin (%store cx ADDRESSED (%cons (root cx i) (%load cx ADDRESSED))) (cell-in! cx (%load cx RAW) (field-cell s (quote rest) NONE)) (cell-in! cx (%load cx RAW) (all-cell cx s))))))
 (define (mem-site? i is) (if (%null? is) 0 (if (%eq i (%car is)) 1 (mem-site? i (%cdr is)))))
 (define (byte-of cx a)
   (let ((e (tab-get (%load cx DEFS) a)))
@@ -37,7 +37,7 @@
         ((s-leaked? s) TOP)
         ((s-fn s) (either cx INT (cell-read cx (caps-cell cx s))))
         ((s-pair? s) (case w ((1) (pair-word cx s (quote %car))) ((2) (pair-word cx s (quote %cdr))) (else (either cx INT (either cx (pair-word cx s (quote %car)) (pair-word cx s (quote %cdr)))))))
-        ((%eq? w (quote any)) (either cx INT (cell-read cx (field-cell s (quote all) ZERO))))
+        ((%eq? w (quote any)) (either cx INT (cell-read cx (all-cell cx s))))
         (else (either cx (cell-read cx (field-cell s (%sub w 1) ZERO)) (cell-read cx (field-cell s (quote rest) NONE))))))
 (define (wake-fn! cx b) (if (any-of? b) (map (fn (m) (wake-fn! cx m)) (b-body b)) (wake! cx (b-unit b))))
 (define (caps-cell cx s)
@@ -58,7 +58,7 @@
   (cond ((s-leaked? s) (leak! cx v))
         ((%eq? w 0) 0)
         ((s-pair? s) (begin (if (%eq? w 2) 0 (set-field! cx s (quote %car) v)) (if (%eq? w 1) 0 (set-field! cx s (quote %cdr) v))))
-        (else (begin (cell-grow! cx (field-cell s (quote all) ZERO) v)
+        (else (begin (all-grow! cx s v)
                      (if (%eq? w (quote any)) (cell-grow! cx (field-cell s (quote rest) NONE) v) (cell-grow! cx (field-cell s (%sub w 1) ZERO) v))))))
 (define (op-raw cx op as fs)
   (case op
