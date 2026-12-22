@@ -48,7 +48,7 @@
     (if hit (begin (hm-put t x (nth hit 2)) n)
         (begin (memo-put h key n memo) (hm-put t x n) (%add n 1)))))
 (define (alike-groups rows cls)
-  (let* ((n (%add 1 (fold (fn (r m) (max-int m (class-of cls (row-name r)))) 0 rows))) (gs (arr n (quote ()))))
+  (let* ((n (%add 1 (fold (fn (r m) (max-int m (class-of cls (row-name r)))) 0 rows))) (gs (as-block (repeat-onto n (quote ()) (quote ())))))
     (begin (each (fn (r) (let ((c (class-of cls (row-name r)))) (%store gs c (%cons r (%load gs c))))) (rev rows))
            (map-int (fn (i) (%load gs i)) 0 n))))
 (define (alike-reps groups)
