@@ -1,4 +1,4 @@
-(define COPY-LEAST 80) (define COPY-MOST 150) (define COPY-ALL 120000)
+(define COPY-LEAST 100) (define COPY-MOST 150) (define COPY-ALL 120000)
 (define (copy-limit t) (hi-of COPY-LEAST (lo-of COPY-MOST (%div COPY-ALL (%add 1 (count-fns t 0))))))
 (define (count-fns t n) (if (atom? t) n (count-fns (%cdr t) (count-fns (%car t) (if (%eq? (%car t) (quote fn)) (%add n 1) n)))))
 (define (per-use cx t)
