@@ -32,7 +32,7 @@
   (let ((r (reset (%cons OK (if (obj? v) (%symcat (%symcat (to-string (js-get v (quote name))) (%symbytes (quote (58 32)))) (to-string (js-get v (quote message)))) (to-string v))))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
 (define PARSE ())
-(define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
+(define (js-run-p parse tree path) (begin (set! PARSE parse) (set! MAIN-PATH path) (js-run tree)))
 (define (js-run tree)
   (let ((r (reset (begin (set! G (mkglobals))
                          (set! OUT EMPTY)

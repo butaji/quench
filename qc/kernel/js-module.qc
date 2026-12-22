@@ -46,7 +46,7 @@
     (if (%null? hit) (mod-new path) hit)))
 (define (mod-new path)
   (let* ((src (%sys-read path))
-         (t (if (%null? src) (throw-type (quote module-not-found)) (PARSE (str-codes src 0) (str-codes path 0) (quote module)))))
+         (t (if (%null? src) (throw-type (quote module-not-found)) (PARSE src path (quote module)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
         (mod-register path (kid t 1)))))

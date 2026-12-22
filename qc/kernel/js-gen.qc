@@ -55,7 +55,7 @@
     (cond ((if deleg agen #f) (fn (env) (ag-yield-star (v env))))
           (deleg (fn (env) (yield-delegate (v env))))
           (else (fn (env) (yield-raw (v env)))))))
-(define (fn-mark kind sc) (%cons (%cons (if (%eq? kind (quote agen)) (quote %agen) (quote %fn)) (quote meta)) sc))
+(define (fn-mark kind home sc) (%cons (%cons home (quote meta)) (%cons (%cons (if (%eq? kind (quote agen)) (quote %agen) (quote %fn)) (quote meta)) sc)))
 (define (in-agen? sc)
   (if (%null? sc) #f
       (let ((n (sc-name (%car sc))))
