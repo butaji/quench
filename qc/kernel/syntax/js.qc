@@ -664,29 +664,48 @@
     (n2 t (rev out (quote ())) rest)))
 
 ; ---- arrow functions: a name, or (...), then => on the same line ----
+; the source after the current name (past blanks and tabs) is `=>`, a comment's `//` or `/*`, or a non-ASCII byte:
+; only then can an arrow follow the name
+(define (name-may-arrow?)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p)))
+      (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
+            ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
+            (else (%lt 127 c))))))
+; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
+(define (arrow-skip?)
+  (if (is? LP) 0
+      (if (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await))))
+          (if (name-is? (quote async)) 0 (not (name-may-arrow?)))
+          1)))
 (define (arrow-ahead?)
+  (if (arrow-skip?) 0 (arrow-ahead-of?)))
+(define (arrow-ahead-of?)
   (let ((m (mark)))
     (let ((async (if (name-is? (quote async)) (let ((m2 (mark))) (next!) (if (if (not NL-BEFORE) (if (is? (quote <name>)) 1 (is? LP)) 0) 1 (begin (reset! m2) 0))) 0)))
-      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (next!) (if (is? (quote =>)) (not NL-BEFORE) 0))
+      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (begin (next!) (if (is? (quote =>)) (not NL-BEFORE) 0)))
                      ((is? LP) (skip-parens!) (if (is? (quote =>)) (not NL-BEFORE) 0))
                      (else 0))))
         (reset! m) r))))
 ; the tokens after an operand: a `/` there is division, elsewhere a regular expression literal
 (define (operand-end?)
-  (cond ((is? (quote <name>)) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
-        ((if (is? (quote <num>)) 1 (if (is? (quote <string>)) 1 (if (is? (quote <bigint>)) 1 (if (is? (quote <regex>)) 1 (is? (quote <template>)))))) 1)
-        ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) 1)
-        (else (case TK ((this null true false super) 1) (else 0)))))
+  (case TK
+    ((<name>) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
+    ((<num> <string> <bigint> <regex> this null true false super) 1)
+    (else (if (%eq? TK RP) 1 (if (%eq? TK (quote ])) 1 (if (%eq? TK (quote })) 1 (%eq? TK (quote <template>))))))))
+; the bracket and template tests read the token's first source byte: ( [ { open, ) ] } close, / a regex or division
 (define (skip-parens!)
   (let ((depth 0) (go 1) (after 0))
     (while go
-      (cond ((if (is? LP) 1 (if (is? (quote [)) 1 (is? (quote {)))) (set! depth (%add depth 1)))
-            ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) (set! depth (%sub depth 1)))
-            ((is? (quote <eof>)) (set! go 0) (set! depth 0)))
-      (if (if (is? (quote /)) (not after) (if (is? (quote /=)) (not after) 0)) (regex-rest!) 0)
-      (set! after (operand-end?))
-      (if (is? (quote <template>)) (skip-template!) (next!))
-      (if (%eq depth 0) (set! go 0) 0))))
+      (let ((k (at TSTART)))
+        (cond ((if (%eq k 40) 1 (if (%eq k 91) 1 (%eq k 123))) (set! depth (%add depth 1)))
+              ((if (%eq k 41) 1 (if (%eq k 93) 1 (%eq k 125))) (set! depth (%sub depth 1)))
+              ((%lt k 0) (set! go 0) (set! depth 0)))
+        (if (if (%eq k 47) (if (%eq? TK (quote /)) (not after) (if (%eq? TK (quote /=)) (not after) 0)) 0) (regex-rest!) 0)
+        (set! after (operand-end?))
+        (if (if (%eq k 96) 1 (%eq k 125)) (if (is? (quote <template>)) (skip-template!) (next!)) (next!))
+        (if (%eq depth 0) (set! go 0) 0)))))
 (define (skip-template!) (let ((go (not TMPL-END))) (next!) (while go (skip-to-close!) (template-rest!) (set! go (not TMPL-END)) (next!))))
 (define (skip-to-close!) (let ((d 0)) (while (not (if (%eq d 0) (is? (quote })) 0)) (cond ((is? (quote {)) (set! d (%add d 1))) ((is? (quote })) (set! d (%sub d 1)))) (if (is? (quote <template>)) (skip-template!) (next!)))))
 (define ASYNC-HEAD 0)   ; inside an async arrow's parameters: nested arrows' await is reserved too
