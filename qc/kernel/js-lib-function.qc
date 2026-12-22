@@ -14,7 +14,7 @@
   (list (bi "call" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (js-call t this-arg xs)))
         (bi "apply" 2 (quote any) (quote (any any)) (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
         (bi "bind" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (bind-fn t this-arg xs)))
-        (bi "toString" 0 (quote any) (quote ()) (fn (t) (if (callable? t) (native-source t) (throw-type (quote not-a-function)))))))
+        (bi "toString" 0 (quote any) (quote ()) (fn (t) (if (callable? t) (native-source t) (throw-type (quote not-callable)))))))
 
 (define (native-source f)
   (let ((n (js-get f (quote name))))
@@ -28,15 +28,15 @@
         (else (if first #f (if (%lt c 48) #f (%lt c 58))))))
 
 (define (make-throw-type-error)
-  (let ((t (native EMPTY 0 (fn (this args nt) (throw-type (quote restricted-function-property))))))
+  (let ((t (native EMPTY 0 (fn (this args nt) (throw-type (quote incompatible-receiver))))))
     (begin (def-data t (quote length) 0 0) (def-data t (quote name) EMPTY 0)
            (prevent-extensions t)
            t)))
 
-(define (array-like-list v) (if (nullish? v) (quote ()) (if (obj? v) (arr-list v) (throw-type (quote apply-args-not-object)))))
+(define (array-like-list v) (if (nullish? v) (quote ()) (if (obj? v) (arr-list v) (throw-type (quote not-object)))))
 
 (define (bind-fn f this args)
-  (if (not (callable? f)) (throw-type (quote bind-of-non-function))
+  (if (not (callable? f)) (throw-type (quote not-callable))
       (let* ((self (box (quote ())))
              (b (mkfn (if (constructor? f) (quote bctor) (quote bound))
                       (fn (t2 as nt)
