@@ -1,6 +1,3 @@
-//! KQ, the kernel language: closures, `let` (letrec*), `if`, quoted data, delimited continuations
-//! (`reset`, `shift`) and the machine ops of `ops`. A program is read by the QuenchCode reader,
-//! converted into a `Term`, and compiled to register code (`bc`) that `bcvm` runs.
 
 mod bc;
 mod bcvm;
@@ -14,7 +11,6 @@ pub mod sys;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-/// The kernel's hash: fixed keys, so a run costs the same instructions every time.
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 use std::rc::Rc;
 
@@ -23,15 +19,10 @@ use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
 pub type Name = Rc<String>;
 
 thread_local! {
-    /// The words the last run's objects took (layout.qc S-ALLOCATED).
     static ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The names of the program text, interned so scope lookup compares pointers (compile time only:
-    /// a run's symbols are strings in its heap).
     static NAMES: RefCell<HashSet<Name, Fixed>> = RefCell::new(HashSet::default());
 }
 
-/// A KQ value at the edge of a run: a literal of the program text, or what a run returns. In a run a
-/// value is one word of `mem` (layout.qc); booleans are the symbols `#t` and `#f`.
 #[derive(Clone)]
 pub enum Value {
     Int(i64),
@@ -39,11 +30,9 @@ pub enum Value {
     Sym(Name),
     Nil,
     Pair(Rc<(Value, Value)>),
-    /// A mutable object (a block, a closure, a continuation), shown by its kind.
     Obj(String),
 }
 
-/// A converted program. `App` and `Op` hold their operands in order, the head of `App` first.
 pub enum Term {
     Lit(Value),
     Var(Name),
@@ -56,10 +45,8 @@ pub enum Term {
     Op(usize, Rc<[Rc<Term>]>),
 }
 
-/// The forms of `src` as the seed reader reads them (src/kernel/read.rs).
 pub fn read(src: &[u8]) -> Result<Vec<Value>, String> { read::read_all(src) }
 
-/// The converted single program of `src`, inside the heap prelude's bindings.
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
@@ -73,15 +60,10 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
 }
 
 thread_local! {
-    /// While `counting` runs: per function of each run, (name, instructions, entries).
     static COUNTS: RefCell<Option<Vec<(Name, u64, u64)>>> = const { RefCell::new(None) };
-    /// While `counting` runs: the instructions each counted run may run.
     static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
 }
 
-/// Runs `f`, counting the instructions and entries of each function of the kernel runs it makes on
-/// this thread: its result and the counts, one entry per function of each run. Each run stops with
-/// an error after `limit` instructions (its counts are kept).
 pub fn counting<T>(limit: u64, f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64)>) {
     count_start(limit);
     let v = f();
@@ -90,15 +72,10 @@ pub fn counting<T>(limit: u64, f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64
 fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new())); LIMIT.with(|l| l.set(limit)) }
 fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
 
-/// `text`'s forms as quoted data, a list (the reader's format check is the only check).
 fn forms(text: &str) -> Result<Value, String> {
     Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
 }
 
-/// The heap prelude, the first bindings of every program: the layout and the collector, then the
-/// object model (shapes), which allocates.
-/// The prelude's parts, innermost first: each is a let around the rest, so its bindings are set
-/// before the next part runs.
 fn prelude() -> [String; 2] {
     [SHAPE.into(), format!("{LAYOUT}{HEAP}")]
 }
@@ -107,7 +84,6 @@ const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
 const SHAPE: &str = include_str!("../../qc/kernel/shape.qc");
 
-/// Reads the single program of `src` and compiles it to bytecode; the result runs it to its final value.
 pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
     let mut mem = Mem::new();
     let (codes, top) = bc::compile(&*program(src)?, &mut mem);
@@ -124,23 +100,17 @@ pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, 
     })
 }
 
-/// The words the objects of this thread's last run took, headers included.
 pub fn allocated_words() -> u64 { ALLOCATED.get() }
 
-/// Reads the single program of `src` and runs it as bytecode; its final value.
 pub fn run_source(src: &[u8]) -> Result<Value, String> {
     compile_bc(src)?()
 }
 
-/// A value as the program's output shows it.
-/// Whether a symbol must print as a string literal to read back as the same symbol: it is empty, holds
-/// a delimiter or a space, reads as a number, a boolean or nil, or starts with `#`.
 fn needs_literal(s: &str) -> bool {
     s.is_empty() || s == "nil" || (s.starts_with('#') && s != "#t" && s != "#f") || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
-/// A value as its text: a symbol's name as it is (a Lua string's bytes), anything else as `show` prints it.
 pub fn text(v: &Value) -> String {
     match v {
         Value::Sym(s) => s.to_string(),
@@ -150,8 +120,6 @@ pub fn text(v: &Value) -> String {
 
 pub fn show(v: &Value) -> String { show_as(v, false) }
 
-/// A value as text that reads back as the same value: a symbol that is not a plain token (a string
-/// literal's text) is written as a string literal, which reads as that symbol.
 pub fn write(v: &Value) -> String { show_as(v, true) }
 
 fn show_as(v: &Value, readable: bool) -> String {
@@ -173,7 +141,6 @@ fn show_as(v: &Value, readable: bool) -> String {
     }
 }
 
-/// The edge value of the word `w`: numbers and symbols, and pairs read out of the heap.
 fn lift(w: W) -> Value {
     if w.is_small() { return Value::Int(w.small_of()) }
     if w.is_float() { return Value::Float(w.as_float()) }
@@ -190,7 +157,6 @@ fn lift(w: W) -> Value {
     }
 }
 
-/// The word of the literal `v`; its pairs and big ints go to the static region.
 fn lower(mem: &mut Mem, v: &Value) -> W {
     match v {
         Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
@@ -209,10 +175,8 @@ fn lower(mem: &mut Mem, v: &Value) -> W {
     }
 }
 
-/// A word as the program's output shows it.
 fn show_w(w: W) -> String { show(&lift(w)) }
 
-/// The interned symbol `s`: equal symbols share one `Rc`, so symbol equality is pointer equality.
 fn intern(s: &str) -> Name {
     NAMES.with(|t| {
         let mut t = t.borrow_mut();
@@ -225,7 +189,6 @@ fn intern(s: &str) -> Name {
 
 fn lit(v: Value) -> Rc<Term> { Rc::new(Term::Lit(v)) }
 
-/// The elements of a proper list, or None.
 fn items(v: &Value) -> Option<Vec<Value>> {
     let (mut out, mut rest) = (Vec::new(), v);
     while let Value::Pair(p) = rest { out.push(p.0.clone()); rest = &p.1; }
@@ -234,8 +197,6 @@ fn items(v: &Value) -> Option<Vec<Value>> {
 
 fn sym(v: &Value) -> Option<&str> { if let Value::Sym(s) = v { Some(s) } else { None } }
 
-/// Converts the form `v` into a `Term`: a symbol is a variable, except `#t` and `#f`, which are
-/// themselves; a list is a form; anything else is itself.
 fn compile(v: &Value) -> Result<Rc<Term>, String> {
     match v {
         Value::Sym(s) if matches!(s.as_str(), "#t" | "#f") => Ok(lit(v.clone())),
@@ -249,7 +210,6 @@ fn compile_all(vs: &[Value]) -> Result<Rc<[Rc<Term>]>, String> {
     Ok(vs.iter().map(compile).collect::<Result<Vec<_>, String>>()?.into())
 }
 
-/// The names of a parameter list.
 fn params(v: &Value) -> Result<Rc<[Name]>, String> {
     let list = items(v).ok_or("the parameters are not a list")?;
     Ok(list.iter().map(|p| sym(p).map(intern).ok_or("parameter is not a symbol")).collect::<Result<Vec<_>, _>>()?.into())
@@ -286,7 +246,6 @@ fn node(form: &[Value]) -> Result<Rc<Term>, String> {
     }
 }
 
-/// The names and inits of a `let`'s binding list.
 fn bindings(binds: &Value) -> Result<(Rc<[Name]>, Rc<[Rc<Term>]>), String> {
     let pairs = items(binds).ok_or("malformed let")?.iter().map(|p| match items(p).as_deref() {
         Some([x, e]) => Ok((intern(sym(x).ok_or("binding is not a symbol")?), compile(e)?)),

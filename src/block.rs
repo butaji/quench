@@ -1,18 +1,13 @@
-//! Trees for the Rust edge, the Cranelift printer's
-//! machine forms (src/clif/print.rs): lists, strings, symbols, numbers and booleans in one arena,
-//! named by `Ref`. The printer's forms come from QC as kernel values (`of_value`).
 
 use std::fmt::Write;
 
 use crate::kernel::Value;
 
-/// A tree: an atom, or a list in its `Blocks`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Ref {
     Nil,
     Bool(bool),
     Int(i64),
-    /// A float, by its bits.
     Float(u64),
     Str(u32),
     Sym(u32),
@@ -25,7 +20,6 @@ impl Ref {
     pub const TRUE: Ref = Ref::Bool(true);
 }
 
-/// What a `Ref` is, with its contents.
 pub enum Atom<'a> {
     Nil,
     Bool(bool),
@@ -63,7 +57,6 @@ impl Blocks {
         self.nodes.push(items.to_vec());
         Ref::Node(self.nodes.len() as u32 - 1)
     }
-    /// The number of lists made so far.
     pub fn nodes(&self) -> u32 {
         self.nodes.len() as u32
     }
@@ -85,13 +78,11 @@ impl Blocks {
     pub fn sym(&self, r: Ref) -> Option<&str> {
         if let Atom::Sym(s) = self.atom(r) { std::str::from_utf8(s).ok() } else { None }
     }
-    /// A list headed by a symbol: its name and the rest.
     pub fn form(&self, r: Ref) -> Option<(&str, &[Ref])> {
         let (&head, args) = self.list(r)?.split_first()?;
         Some((self.sym(head)?, args))
     }
 
-    /// The tree of a kernel value: `#t` and `#f` are booleans, other symbols names.
     pub fn of_value(&mut self, v: &Value) -> Ref {
         match v {
             Value::Int(i) => Ref::Int(*i),
@@ -112,7 +103,6 @@ impl Blocks {
         }
     }
 
-    /// The tree's text: lists in parentheses, strings as literals.
     pub fn write(&self, r: Ref, out: &mut String) {
         match self.atom(r) {
             Atom::Nil => out.push_str("nil"),
