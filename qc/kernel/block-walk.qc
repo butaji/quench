@@ -259,6 +259,7 @@
       (leak! cx v)))
 (define (op-seg cx op fs)
   (cond ((%eq? op (quote %seg-resume)) (begin (cell-grow! cx (%load cx RESUMES) (cadr fs)) (cell-read cx (%load cx EXITS))))
+        ((%eq? op (quote %seg-bind)) (begin (leak! cx (%car fs)) (either cx (call-fact cx (cadr fs) (list ZERO)) (cell-read cx (%load cx EXITS)))))
         (else (let ((r (call-fact cx (%car fs) (list (if (%eq? op (quote %seg-suspend)) (at-sites (of-kind (quote ptr)) (quote ())) ZERO)))))
                 (case op
                   ((%seg-run) (either cx r (cell-read cx (%load cx EXITS))))

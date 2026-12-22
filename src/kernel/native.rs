@@ -404,8 +404,8 @@ fn seg_init(id: usize, f: u64) {
         let top = (s.base + SEG_BYTES) & !15;
         let sp = top - SEG_FRAME.0;
         unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1) as *mut u64) = seg_main as *const () as u64 };
-        let r = W::uint((s.base + SEG_PAGE + 16) as u64);
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (r, r), f, Out::Run);
+        let r = (s.base + SEG_PAGE + 16) as u64;
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, Out::Run);
     });
 }
 
@@ -416,8 +416,8 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
-    let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
-    mem().set_st(super::mem::S_REGS_TOP, lo);
+    let (top, to) = seg_with(id, |s| (s.regs.1, s.sp));
+    mem().set_st(super::mem::S_REGS_TOP, top);
     let mut dead = 0u64;
     unsafe { seg_switch(&mut dead, to, 0) };
 }
@@ -458,7 +458,16 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     }
 }
 
-pub fn seg_run(f: W) -> W { seg_guard(); W(seg_enter(seg_new(f.0), 0)) }
+pub fn seg_run(f: W) -> W { seg_bind(seg_ask(), f) }
+
+pub fn seg_ask() -> W { W(unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *const u64) }) }
+
+pub fn seg_bind(v: W, f: W) -> W {
+    seg_guard();
+    let id = seg_new(f.0);
+    unsafe { *(seg_with(id, |s| s.regs.0).payload() as *mut u64) = v.0 };
+    W(seg_enter(id, 0))
+}
 
 pub fn seg_exit(g: W) -> ! { seg_leave(seg_cur(), Out::Exit(g.0)) }
 
