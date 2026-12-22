@@ -263,7 +263,6 @@
   (let ((r (%alloc 4)))
     (begin (%store r 0 st) (%store r 1 held) (%store r 2 tok) (%store r 3 #f) (heap-finalize! r) r)))
 (define (fr-add! st t r) (let ((w (%load st 1))) (%store w 0 (wset (%load w 0) t (%cons r (wget (%load w 0) t))))))
-(define (fr-has? xs tok) (if (%null? xs) #f (if (%eq? (%load (%car xs) 2) tok) #t (fr-has? (%cdr xs) tok))))
 (define (fr-drop xs tok)
   (if (%null? xs) xs
       (if (%eq? (%load (%car xs) 2) tok)
@@ -272,7 +271,7 @@
 (define (fr-unreg-block! b tok i found)
   (if (%le (wcap b) i) found
       (let ((xs (if (live-at? b i) (wval b i) (quote ()))))
-        (if (fr-has? xs tok)
+        (if (any? (fn (x) (%eq? (%load x 2) tok)) xs)
             (begin (wset-val! b i (fr-drop xs tok)) (fr-unreg-block! b tok (%add i 1) #t))
             (fr-unreg-block! b tok (%add i 1) found)))))
 (define (fr-unregister st tok) (bool (fr-unreg-block! (%load (%load st 1) 0) tok 0 #f)))

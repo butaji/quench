@@ -24,7 +24,6 @@
         ((%eq? p t) bs)
         (else FAILED)))
 (define (bound p bs) (%cdr (assoc-name p bs)))
-(define (guards-ok? gs bs) (if (%null? gs) 1 (if (guard-ok? (%car gs) bs) (guards-ok? (%cdr gs) bs) 0)))
 (define (guard-ok? g bs)
   (let ((x (bound (nth g 1) bs)))
     (case (%car g)
@@ -47,5 +46,5 @@
   (if (%null? rows) t
       (let ((row (%car rows)))
         (let ((bs (match (nth row 1) t (quote ()))))
-          (if (if (%eq? bs FAILED) 0 (guards-ok? (nth row 3) bs)) (build (nth row 2) bs) (rewrite-by (%cdr rows) t))))))
+          (if (if (%eq? bs FAILED) 0 (all? (fn (x) (guard-ok? x bs)) (nth row 3))) (build (nth row 2) bs) (rewrite-by (%cdr rows) t))))))
 (define (rewrite-rules t) (rewrite-by (RULES) t))

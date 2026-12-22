@@ -25,7 +25,6 @@
 
 (define (date-finite? v)
   (if (int? v) #t (if (nan? v) #f (if (%feq v POSINF) #f (if (%feq v NINF) #f #t)))))
-(define (date-all-finite? xs) (if (%null? xs) #t (if (date-finite? (%car xs)) (date-all-finite? (%cdr xs)) #f)))
 (define (date-to-int t) (let ((n (to-integer t))) (if (neg-zero? n) 0 n)))
 (define (date-time-clip t)
   (if (date-finite? t)
@@ -61,7 +60,7 @@
   (if (%null? xs) f
       (begin (%store f i (date-to-int (%car xs))) (date-put-vals f (%add i 1) (%cdr xs)))))
 (define (date-with t first vals)
-  (if (date-all-finite? vals) (date-compose (date-put-vals (date-fields t) first vals)) NOTNUM))
+  (if (all? date-finite? vals) (date-compose (date-put-vals (date-fields t) first vals)) NOTNUM))
 
 (define (date-set this args f0 maxn zn)
   (let* ((t (date-this this)) (vals (date-coerce args maxn)) (base (if (nan? t) (if zn 0 NOTNUM) t)))
@@ -75,7 +74,7 @@
 
 (define (date-utc args)
   (let ((vals (date-coerce args DT-UTC-ARGS)))
-    (if (date-all-finite? vals)
+    (if (all? date-finite? vals)
         (date-compose (date-put-vals (date-blank 0 (%alloc DT-FIELDS)) 0 (date-with-century vals)))
         NOTNUM)))
 (define (date-with-century vals) (%cons (date-century (date-to-int (%car vals))) (%cdr vals)))
