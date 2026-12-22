@@ -1478,7 +1478,7 @@
          (dir (if eb 0 (ee-use-strict? body)))
          (strict (if (nth cx 0) 1 dir))
          (pn (ee-pnames-list params (quote ())))
-         (uniq (if strict 1 (if arrow 1 (if method 1 (if gen 1 (if async 1 (if simple 0 1))))))))
+         (uniq (if strict 1 (if arrow 1 (if method 1 (if simple 0 1))))))
     (if (if dir (if simple 0 1) 0) (ee-bad (quote Non-simple-parameters-with-use-strict)) 0)
     (if (if uniq (ee-dup-syms? pn) 0) (ee-bad (quote Duplicate-parameter-name)) 0)
     (if (ee-name-bad? name strict) (ee-bad (quote Eval-or-arguments-as-function-name)) 0)

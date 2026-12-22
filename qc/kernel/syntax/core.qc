@@ -120,16 +120,18 @@
 ; whether the current token is t; when it is, steps past it
 (define (test? t) (if (is? t) (begin (scan!) 1) 0))
 ; ---- precedence climbing: (climb limit) over a language's (bin-left op) (bin-right op) (unary-of tk),
-; (unary-prio) and (operand), building nodes with (unary-node op line e) and (binary-node op line l r) ----
+; (unary-prio) and (operand), building nodes with (unary-node op line e) and (binary-node op line l r);
+; line is the int line of the node's first token ----
 (define (climb limit)
-  (let ((e (let ((u (unary-of TK)))
-             (if (%null? u) (operand)
-                 (let ((line TLINE)) (scan!) (unary-node u line (climb (unary-prio))))))))
-    (climb-rest e limit)))
-(define (climb-rest e limit)
+  (let ((start TLINE))
+    (let ((e (let ((u (unary-of TK)))
+               (if (%null? u) (operand)
+                   (begin (scan!) (unary-node u start (climb (unary-prio))))))))
+      (climb-rest e limit start))))
+(define (climb-rest e limit start)
   (let ((left (bin-left TK)))
     (if (if (%null? left) 1 (%le left limit)) e
-        (let ((line TLINE) (op TK))
+        (let ((op TK))
           (scan!)
           (let ((r (climb (let ((rp (bin-right op))) (if (%null? rp) left rp)))))
-            (climb-rest (binary-node op line e r) limit))))))
+            (climb-rest (binary-node op start e r) limit start))))))

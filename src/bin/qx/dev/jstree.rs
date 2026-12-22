@@ -9,17 +9,17 @@ pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
     super::parse::tree("js", src, name)
 }
 
-/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc` (the
-/// JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
+/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc`
+/// (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
 pub fn kq_term(tree: &str) -> Result<String, String> {
-    let dir = ql::root().join("qc/kernel");
+    let dir = super::root().join("qc/kernel");
     let mut parts: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.starts_with("js-") && n.ends_with(".qc"))
         .collect();
     parts.sort();
-    let mut text = spec("qc/kernel/js.qc");
+    let mut text = spec(&["qc/kernel/js.qc"]);
     for p in parts {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));

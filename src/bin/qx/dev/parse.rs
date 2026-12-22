@@ -15,6 +15,7 @@ use super::lua_kernel::{compiled, expand};
 const BATCH: usize = 32;
 
 const LANGS: &[(&str, &[&str], &str)] = &[
+    ("qc", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/qc.qc"], "qc-parse"),
     ("lua", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/lua.qc"], "lua-parse"),
     ("js", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/js-lex.qc", "qc/kernel/syntax/js-regex.qc", "qc/kernel/syntax/js.qc"], "js-parse"),
 ];
@@ -137,7 +138,11 @@ impl Oracle {
     }
 
     /// The tree of the file `name`: the entry whose path `name` ends with.
-    fn tree(&self, name: &str) -> Result<String, String> {
+    fn tree(&self, lang: &str, src: &[u8], name: &str) -> Result<String, String> {
+        if lang == "qc" {
+            // QC's oracle is the kernel's seed reader
+            return normal(lang, &format!("({})", ql::kernel::read(src)?.iter().map(write).collect::<Vec<_>>().join(" ")));
+        }
         let hit = std::iter::once(name).chain(name.match_indices('/').map(|(i, _)| &name[i + 1..])).find_map(|k| self.0.get(k));
         match hit.map(String::as_str) {
             None => Err(format!("{name}: not in the oracle")),
@@ -189,8 +194,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `qx parse-diff [--root DIR] LANG ORACLE FILE|@LIST...`: each file's tree against the oracle's (`Oracle`);
-/// prints the first few disagreements and the count that agree. A file the oracle rejects must be rejected too.
+/// `qx parse-diff [--root DIR] LANG ORACLE FILE|@LIST...`: each file's tree against the oracle's (`Oracle`;
+/// for QC, ORACLE is `-` and the oracle is the kernel's seed reader); prints the first few disagreements and
+/// the count that agree. A file the oracle rejects must be rejected too.
 pub fn diff(args: &[String]) -> Result<(), String> {
     // `--root DIR`: the grammar's sources from the tree DIR
     let (root, args) = match args {
@@ -200,7 +206,7 @@ pub fn diff(args: &[String]) -> Result<(), String> {
     let [lang, oracle, given @ ..] = args else {
         return Err("usage: qx parse-diff [--root DIR] LANG ORACLE FILE|@LIST...".into());
     };
-    let oracle = Oracle::load(oracle)?;
+    let oracle = if lang == "qc" { Oracle(std::collections::HashMap::new()) } else { Oracle::load(oracle)? };
     // `@LIST` names a file of paths, one per line
     let mut files: Vec<String> = Vec::new();
     for g in given {
@@ -230,7 +236,7 @@ pub fn diff(args: &[String]) -> Result<(), String> {
                         batch.iter().zip(&srcs).map(|(f, s)| Input { src: s, name: f, module: is_module(s, f) }).collect();
                     for (input, ours) in inputs.iter().zip(trees_with(&p, &inputs)) {
                         let ours = ours.and_then(|t| normal(lang, &t));
-                        let theirs = oracle.tree(input.name);
+                        let theirs = oracle.tree(lang, input.src, input.name);
                         match (&ours, &theirs) {
                             (Ok(a), Ok(b)) if a == b => {
                                 agree.fetch_add(1, Ordering::Relaxed);

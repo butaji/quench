@@ -13,7 +13,7 @@ use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::jstree;
 use super::lpt::Times;
 use super::parse;
-use ql::qc::source as algebra;
+use super::source as algebra;
 
 /// One program of a corpus: its name, its KQ term's text, and its expected output (None: the CEK's).
 struct Program {

@@ -13,12 +13,11 @@
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
 //! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
 //! qx oracle                       every corpus on every tier, diffed against its oracle
-//! qx rss CMD ARGS...               print peak resident set size in KB
 //! ```
 
 mod dev;
 
-use dev::{jstree, kernel, laws, lua_kernel, oracle, parse, rss};
+use dev::{jstree, kernel, laws, lua_kernel, oracle, parse};
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
@@ -26,7 +25,7 @@ const FAILURE: i32 = 1;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: qx laws|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|oracle|rss ...");
+        eprintln!("usage: qx laws|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|oracle ...");
         std::process::exit(FAILURE);
     };
     let result = match cmd.as_str() {
@@ -42,7 +41,6 @@ fn main() {
         "kq-lua" => lua_kernel::command(rest),
         "kq-p1" => lua_kernel::p1_command(rest),
         "oracle" => oracle::command(rest),
-        "rss" => rss::command(rest),
         _ => Err(format!("unknown subcommand {cmd}")),
     };
     if let Err(e) = result {
