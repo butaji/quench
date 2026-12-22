@@ -36,7 +36,7 @@ impl Comp<'_> {
 
     fn term(&mut self, t: &Term, name: &Name) -> N {
         match t {
-            Term::Lit(v) => N::K(lower(self.mem, v)),
+            Term::Lit(v) => N::K(lower(self.mem, v, &mut std::collections::HashMap::new())),
             Term::Var(x) => self.var(self.scopes.len() - 1, x).unwrap_or_else(|| N::Fail(x.clone())),
             Term::Fn(ps, b) => self.func(name, ps, b),
             Term::If(c, a, b) => N::If(Box::new([self.term(c, name), self.term(a, name), self.term(b, name)])),

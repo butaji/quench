@@ -119,7 +119,7 @@
 (define (tt-difference this-ns other-v o since?)
   (let* ((other (tt-ns (tt-from-value other-v (quote ()))))
          (st (tm-diff-settings (options-of o) since? U-HOUR U-NS U-NS U-HOUR)))
-    (tt-dur-block (tt-rnd (- other this-ns) (* (nth st 2) (unit-ns (nth st 1))) (nth st 3)) (nth st 0))))
+    (tt-dur-block (tt-rnd (- other this-ns) (* (%car (%cdr (%cdr st))) (unit-ns (%car (%cdr st)))) (%car (%cdr (%cdr (%cdr st))))) (%car st))))
 (define (tt-round b v)
   (let* ((s (tt-round-settings v)))
     (tt-of-ns (tt-rnd (tt-ns b) (* (%car (%cdr s)) (unit-ns (%car s))) (%car (%cdr (%cdr s)))))))

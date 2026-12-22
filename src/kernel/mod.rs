@@ -27,8 +27,15 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Sym(Name),
+    /// A string whose bytes are not UTF-8 (a lone surrogate in WTF-8, say): written with \x escapes, so it keeps every byte.
+    Bytes(Rc<Vec<u8>>),
+    Bool(bool),
     Nil,
     Pair(Rc<(Value, Value)>),
+    /// A K-BLOCK of words, written `#[ w1 w2 ... ]`, or `#N=#[ ... ]` when it is reached again as `#N#`:
+    /// data built at build time, shared and cyclic blocks included, travels into an image this way.
+    Block(Option<u32>, Rc<Vec<Value>>),
+    Ref(u32),
     Obj(String),
 }
 
@@ -103,7 +110,7 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
 }
 
 fn needs_literal(s: &str) -> bool {
-    s.is_empty() || s == "nil" || (s.starts_with('#') && s != "#t" && s != "#f") || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
+    s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
@@ -125,6 +132,9 @@ fn show_as(v: &Value, readable: bool) -> String {
         Value::Float(f) => format!("{f:?}"),
         Value::Sym(s) if readable && needs_literal(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
         Value::Sym(s) => s.to_string(),
+        Value::Bytes(b) if readable => format!("\"{}\"", b.iter().map(|&c| if c == b'"' || c == b'\\' { format!("\\{}", c as char) } else if (32..127).contains(&c) { (c as char).to_string() } else { format!("\\x{c:02x}") }).collect::<String>()),
+        Value::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+        Value::Bool(b) => (if *b { "#t" } else { "#f" }).into(),
         Value::Nil => "()".into(),
         Value::Pair(_) => {
             let mut parts = Vec::new();
@@ -133,35 +143,74 @@ fn show_as(v: &Value, readable: bool) -> String {
             if !matches!(rest, Value::Nil) { parts.push(format!(". {}", show(rest))); }
             format!("({})", parts.join(" "))
         }
+        Value::Block(l, ws) if readable => format!("{}#[{} ]", l.map_or(String::new(), |l| format!("#{l}=")), ws.iter().map(|w| format!(" {}", show(w))).collect::<String>()),
+        Value::Block(_, ws) => format!("#<block {}>", ws.len()),
+        Value::Ref(l) => format!("#{l}#"),
         Value::Obj(s) => s.clone(),
     }
 }
 
 fn lift(w: W) -> Value {
+    let mut l = Lift { seen: std::collections::HashMap::new(), labels: std::collections::HashMap::new() };
+    l.scan(w);
+    l.go(w)
+}
+
+impl Lift { fn go(&mut self, w: W) -> Value {
     if w.is_small() { return Value::Int(w.small_of()) }
     if w.is_float() { return Value::Float(w.as_float()) }
-    if w == W::FALSE || w == W::TRUE { return Value::Sym(intern(if w == W::TRUE { "#t" } else { "#f" })) }
+    if w == W::FALSE || w == W::TRUE { return Value::Bool(w == W::TRUE) }
     if !w.is_ptr() { return Value::Nil }
     match mem::kind_of(w) {
-        K_PAIR => Value::Pair(Rc::new((lift(mem::get(w, mem::PAIR_CAR)), lift(mem::get(w, mem::PAIR_CDR))))),
+        K_PAIR => Value::Pair(Rc::new((self.go(mem::get(w, mem::PAIR_CAR)), self.go(mem::get(w, mem::PAIR_CDR))))),
         K_INT64 => Value::Int(mem::get(w, 1).0 as i64),
-        K_STR => Value::Sym(Rc::new(String::from_utf8_lossy(mem::str_bytes(w)).into_owned())),
-        K_BLOCK => Value::Obj(format!("#<block {}>", mem::size_of(w))),
+        K_STR => match std::str::from_utf8(mem::str_bytes(w)) { Ok(t) => Value::Sym(Rc::new(t.to_owned())), Err(_) => Value::Bytes(Rc::new(mem::str_bytes(w).to_vec())) },
+        K_BLOCK => self.block(w),
         K_CLO => Value::Obj("#<fn>".into()),
         _ => Value::Obj("#<object>".into()),
     }
+} }
+
+// Blocks reached more than once get a label, so shared and cyclic data keep their shape.
+struct Lift { seen: std::collections::HashMap<u64, u32>, labels: std::collections::HashMap<u64, u32> }
+
+impl Lift {
+    fn scan(&mut self, w: W) {
+        if !w.is_ptr() { return }
+        match mem::kind_of(w) {
+            K_PAIR => { self.scan(mem::get(w, mem::PAIR_CAR)); self.scan(mem::get(w, mem::PAIR_CDR)) }
+            K_BLOCK => {
+                let n = self.seen.entry(w.0).or_insert(0);
+                *n += 1;
+                if *n == 1 { for i in 1..=mem::size_of(w) { self.scan(mem::get(w, i)) } }
+            }
+            _ => {}
+        }
+    }
+    fn block(&mut self, w: W) -> Value {
+        if let Some(&l) = self.labels.get(&w.0) { return Value::Ref(l) }
+        let label = (self.seen.get(&w.0).copied().unwrap_or(0) > 1).then(|| { let l = self.labels.len() as u32; self.labels.insert(w.0, l); l });
+        Value::Block(label, Rc::new((1..=mem::size_of(w)).map(|i| self.go(mem::get(w, i))).collect()))
+    }
 }
 
-fn lower(mem: &mut Mem, v: &Value) -> W {
+fn lower(mem: &mut Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> W {
     match v {
         Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
         Value::Float(f) => W::float(*f),
-        Value::Sym(s) if &***s == "#t" => W::TRUE,
-        Value::Sym(s) if &***s == "#f" => W::FALSE,
+        Value::Bool(b) => if *b { W::TRUE } else { W::FALSE },
         Value::Sym(s) => mem.static_str(s.as_bytes()),
+        Value::Bytes(b) => mem.static_str(b),
         Value::Nil | Value::Obj(_) => W::NIL,
+        Value::Block(l, ws) => {
+            let w = mem.alloc_static(K_BLOCK, ws.len());
+            if let Some(l) = l { labels.insert(*l, w); }
+            for (i, v) in ws.iter().enumerate() { let x = lower(mem, v, labels); mem::set(w, i + 1, x) }
+            w
+        }
+        Value::Ref(l) => labels.get(l).copied().unwrap_or(W::NIL),
         Value::Pair(p) => {
-            let (a, d) = (lower(mem, &p.0), lower(mem, &p.1));
+            let (a, d) = (lower(mem, &p.0, labels), lower(mem, &p.1, labels));
             let w = mem.alloc_static(K_PAIR, 2);
             mem::set(w, mem::PAIR_CAR, a);
             mem::set(w, mem::PAIR_CDR, d);
@@ -191,6 +240,8 @@ pub fn write_w(w: W, readable: bool, out: &mut String) {
             if r != W::NIL { out.push_str(" . "); write_w(r, readable, out) }
             out.push(')')
         }
+        K_BLOCK if !readable => { use std::fmt::Write; let _ = write!(out, "#<block {}>", mem::size_of(w)); }
+
         _ => match mem::kind_of(w) { K_STR => { let s = String::from_utf8_lossy(mem::str_bytes(w)); if readable && needs_literal(&s) { out.push_str(&show_as(&lift(w), readable)) } else { out.push_str(&s) } } _ => out.push_str(&show_as(&lift(w), readable)) },
     }
 }
@@ -221,7 +272,6 @@ fn sym(v: &Value) -> Option<&str> { if let Value::Sym(s) = v { Some(s) } else { 
 
 fn compile(v: &Value) -> Result<Rc<Term>, String> {
     match v {
-        Value::Sym(s) if matches!(s.as_str(), "#t" | "#f") => Ok(lit(v.clone())),
         Value::Sym(s) => Ok(Rc::new(Term::Var(s.clone()))),
         Value::Pair(_) => node(&items(v).ok_or("a form is a proper list")?),
         _ => Ok(lit(v.clone())),

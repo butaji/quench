@@ -170,7 +170,7 @@
   (if (%eq? (%kind (nth v 1)) (quote list))
       (let ((n (known-name v))) (if (%eq? (%kind n) (quote sym)) (begin (hm-put KNOWN n v) (list (quote N) n)) (list (quote S) (nth v 1))))
       v))
-(define KNOWN 0)
+(define KNOWN (%alloc 1))
 (define (skel v lt)
   (let ((t (tag v)))
     (cond ((%eq? t (quote R)) (hole (nth v 1)))
