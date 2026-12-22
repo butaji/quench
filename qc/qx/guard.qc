@@ -54,7 +54,7 @@
 (define (untyped-refusal w rows grown)
   (cat (%cons (cat (list "untyped QC refused (law 2, types not checks): " w " has more untyped places than its pushed version in " (joined grown ", ") "; new ones:"))
               (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (first-n rows 20)))))
-(define (row-fn l) (let ((r (%car (%sys-parse l)))) (if (%eq? (%kind r) (quote list)) (nth-of r 1) (quote program))))
+(define (row-fn l) (let ((r (one-in l))) (if (%eq? (%kind r) (quote list)) (nth-of r 1) (quote program))))
 (define (first-n xs n) (if (if (%null? xs) #t (= n 0)) (quote ()) (%cons (%car xs) (first-n (%cdr xs) (- n 1)))))
 (define (def-index) (index-defs (ROOT) (qc-files "qc") (tbl-new 0)))
 (define (old-index dir) (index-defs dir (qc-files "qc") (def-index)))
