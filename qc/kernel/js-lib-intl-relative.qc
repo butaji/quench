@@ -6,14 +6,13 @@
     (begin
       (rtf-init! P)
       (def-data P SYM-TOSTRINGTAG "Intl.RelativeTimeFormat" 4)
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (%load RTF-CELL 1) a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins P (list (bi (quote format) 2 (quote any) (quote (any any)) rtf-format)
                             (bi (quote formatToParts) 2 (quote any) (quote (any any)) rtf-format-to-parts)
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) rtf-resolved)))
       I)))
 (define (rtf-init! P)
   (begin (%store RTF-CELL 0 P)
-         (%store RTF-CELL 1 (tbl-set-of (list "en" "pl")))
          (%store RTF-CELL 2 (tbl-set-of (intl-values-of "numberingSystem")))
          (%store RTF-CELL 3 (rtf-table (rtf-en-rows)))
          (%store RTF-CELL 4 (rtf-table (rtf-pl-rows)))
@@ -51,7 +50,7 @@
 (define (rtf-subtag-ok? t) (if (intl-in-range? (%byte-len t) 3 8) (intl-all? t intl-alnum?) #f))
 
 (define (rtf-resolve locales opt)
-  (let* ((tag (rtf-pick-tag locales (intl-first-match (%load RTF-CELL 1) locales)))
+  (let* ((tag (intl-first-match (intl-avail) locales))
          (subs (intl-split (if (%null? tag) (intl-default-locale) tag)))
          (kw (if (%null? tag) #f (tbl-get (intl-ext-values subs) "nu" #f)))
          (kwok (if kw (tbl-has? (%load RTF-CELL 2) kw) #f))
@@ -61,10 +60,6 @@
          (base (intl-base-subtags subs)))
     (list (intl-join (if keep (rev (%cons kw (%cons "nu" (%cons "u" (rev base))))) base)) value)))
 
-(define (rtf-pick-tag locales m)
-  (cond ((not (%null? m)) m)
-        ((%null? locales) m)
-        (else (%car locales))))
 
 (define (rtf-this this) (intl-this-of this (quote intl-relative-time-format)))
 (define (rtf-format this v u) (rtf-text (rtf-parts-of this v u)))

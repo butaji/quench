@@ -1,10 +1,9 @@
-(define DTF-LANGS (quote ("ar" "bg" "ca" "cs" "da" "de" "el" "en" "es" "fi" "fr" "he" "hi" "hr" "hu" "id" "it" "ja" "ko" "nl" "no" "pl" "pt" "ro" "ru" "sk" "sv" "th" "tr" "uk" "vi" "zh")))
 (define (dtf-ms-day) 86400000)
 (define (dtf-max-time) 8640000000000000)
 
 (define (install-intl-datetime I)
-  (let* ((P (plain-object)) (AV (tbl-set-of DTF-LANGS))
-         (C (ctor I (quote DateTimeFormat) 0 P (fn (this args nt) (dtf-construct P AV args nt)))))
+  (let* ((P (plain-object))
+         (C (ctor I (quote DateTimeFormat) 0 P (fn (this args nt) (dtf-construct P (intl-avail) args nt)))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (dtf-bound (dtf-this this)))) (quote ()) 4)
@@ -12,7 +11,7 @@
                             (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this t) a b)))))
                             (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this t) a b)))))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (dtf-resolved (dtf-this t))))))
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       I)))
 (define (dtf-off o ms)
   (if (%eq? (intl-slot o (quote timeZone)) "UTC") 0

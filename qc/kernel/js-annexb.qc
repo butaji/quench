@@ -65,7 +65,7 @@
 (define (cx-annex-copy n sc)
   (if (%null? n) (fn (env) NORMAL)
       (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set n (var-tail sc)) (var-depth sc 0))) (g (global-var-scope? sc)))
-        (fn (env) (begin (if (if g (tbl-has? (%load GLOBAL-LEX 0) n) #f) 0 (wr env (rd env))) NORMAL)))))
+        (let ((rm (sc-realm sc))) (fn (env) (begin (if (if g (tbl-has? (realm-lex rm) n) #f) 0 (wr env (rd env))) NORMAL))))))
 (define (global-var-scope? sc) (let ((t (var-tail sc))) (if (%null? t) #f (%null? (var-tail (%cdr t))))))
 
 (define (eval-annex ss sc lex vars)
@@ -73,5 +73,5 @@
 (define (annex-declarable? n sc)
   (let ((h (var-home n sc 0)))
     (cond ((%eq? h (quote lex)) #f)
-          ((%eq? h (quote global)) (if (tbl-has? (%load GLOBAL-LEX 0) n) #f (if (js-has G n) #t (is-extensible G))))
+          ((%eq? h (quote global)) (let ((rm (sc-realm sc))) (if (tbl-has? (realm-lex rm) n) #f (if (js-has (realm-g rm) n) #t (is-extensible (realm-g rm))))))
           (else #t))))
