@@ -205,11 +205,10 @@
 (define (rem-pio2 x) (let* ((ax (ahi x)) (n (rp-multiple ax))) (cond ((%le 0x7ff00000 ax) (list 0 (m-nan) (m-nan))) ((%le
   0x413921fb ax) (rp-large x ax)) ((%eq n 0) (rp-medium x)) (else (rp-small x (if (neg-bit? x) (%sub 0 n) n))))))
 (define (rp-large x ax) (let* ((z0 (%bitsf (%or (%and (%fbits x) 0x000fffffffffffff) (%shl 1046 52)))) (t0 (%i2f (%f2i z0))) (z1
-  (%fmul (%fsub z0 t0) TWO24)) (t1 (%i2f (%f2i z1))) (z2 (%fmul (%fsub z1 t1) TWO24)) (tx (list t0 t1 z2)) (nx (cond ((not-zero-f?
-  z2) 3) ((not-zero-f? t1) 2) (else 1))) (r (rpl-large (rp-take tx nx) (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%sub 0
+  (%fmul (%fsub z0 t0) TWO24)) (t1 (%i2f (%f2i z1))) (z2 (%fmul (%fsub z1 t1) TWO24)) (tx (cond ((not-zero-f?
+  z2) (list t0 t1 z2)) ((not-zero-f? t1) (list t0 t1)) (else (list t0)))) (r (rpl-large tx (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%sub 0
   (at0 r)) (fneg (at1 r)) (fneg (at2 r))) r)))
 (define (not-zero-f? v) (if (%feq v 0.0) #f #t))
-(define (rp-take xs n) (if (%eq n 0) () (%cons (%car xs) (rp-take (%cdr xs) (%sub n 1)))))
 (define IPIO2 (list 0xa2f983 0x6e4e44 0x1529fc 0x2757d1 0xf534dd 0xc0db62 0x95993c 0x439041 0xfe5163 0xabdebb 0xc561b7 0x246e3a
   0x424dd2 0xe00649 0x2eea09 0xd1921c 0xfe1deb 0x1cb129 0xa73ee8 0x8235f5 0x2ebb44 0x84e99c 0x7026b4 0x5f7e41 0x3991d6 0x398353
   0x39f49c 0x845f8b 0xbdf928 0x3b1ff8 0x97ffde 0x05980f 0xef2f11 0x8b5a0a 0x6d1f6d 0x367ecf 0x27cb09 0xb74f46 0x3f669e 0x5fea2d
