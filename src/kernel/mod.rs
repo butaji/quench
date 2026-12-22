@@ -65,6 +65,19 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     Ok(Rc::new(Term::Let(names, inits, user)))
 }
 
+thread_local! {
+    /// While `counting` runs: per function of each run, (name, instructions, entries).
+    static COUNTS: RefCell<Option<Vec<(Name, u64, u64)>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f`, counting the instructions and entries of each function of the kernel runs it makes on
+/// this thread: its result and the counts, one entry per function of each run.
+pub fn counting<T>(f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64)>) {
+    COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new()));
+    let v = f();
+    (v, COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default())
+}
+
 /// The heap prelude: the layout and the collector, the first bindings of every program.
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
@@ -73,19 +86,17 @@ const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
 pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
     let mut mem = Mem::new();
     let (codes, top) = bc::compile(&*program(src)?, &mut mem);
-    Ok(move || bcvm::run(&codes, top, mem))
-}
-
-/// Runs the single program of `src` as bytecode, counting per function: its value, and for each
-/// function the program ran, (name, instructions, entries), most instructions first.
-pub fn profile_bc_source(src: &[u8]) -> (Result<Value, String>, Vec<(Name, u64, u64)>) {
-    let mut mem = Mem::new();
-    let (codes, top) = match program(src) { Ok(t) => bc::compile(&t, &mut mem), Err(e) => return (Err(e), Vec::new()) };
-    let mut counts = vec![(0, 0); codes.len()];
-    let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts);
-    let mut by: Vec<(Name, u64, u64)> = codes.iter().zip(counts).filter(|(_, c)| c.0 > 0).map(|(c, (n, e))| (c.name.clone(), n, e)).collect();
-    by.sort_by(|a, b| b.1.cmp(&a.1));
-    (v, by)
+    Ok(move || match COUNTS.with(|c| c.borrow().is_some()) {
+        false => bcvm::run(&codes, top, mem),
+        true => {
+            let mut counts = vec![(0, 0); codes.len()];
+            let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts);
+            COUNTS.with(|c| if let Some(all) = c.borrow_mut().as_mut() {
+                all.extend(codes.iter().zip(counts).filter(|(_, c)| c.0 > 0).map(|(c, (n, e))| (c.name.clone(), n, e)))
+            });
+            v
+        }
+    })
 }
 
 /// Reads the single program of `src` and runs it as bytecode; its final value.

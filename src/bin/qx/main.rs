@@ -11,8 +11,8 @@
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
-//! qx kq-prof FILE.lua|FILE.qc...  the same run (a Lua chunk, or surface QC files as one program), counting
-//!                                 instructions and entries per QC function: the top functions
+//! qx prof CMD ARGS...             run a qx command counting the instructions and entries of each QC
+//!                                 function in its kernel runs (on this thread): the top functions
 //! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
 //! qx oracle                       every corpus on every tier, diffed against its oracle
 //! qx rss CMD ARGS...               print peak resident set size in KB
@@ -27,11 +27,17 @@ const FAILURE: i32 = 1;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: qx laws|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|oracle|rss ...");
+    if let Err(e) = command(&args) {
+        eprintln!("qx: {e}");
         std::process::exit(FAILURE);
+    }
+}
+
+fn command(args: &[String]) -> Result<(), String> {
+    let Some((cmd, rest)) = args.split_first() else {
+        return Err("usage: qx laws|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|oracle|rss|prof ...".into());
     };
-    let result = match cmd.as_str() {
+    match cmd.as_str() {
         "laws" => laws::command(rest),
         laws::ONE => laws::one(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
@@ -42,14 +48,10 @@ fn main() {
         "jstree" => jstree::command(rest),
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
-        "kq-prof" => lua_kernel::profile(rest),
+        "prof" => dev::prof::command(rest, command),
         "kq-p1" => lua_kernel::p1_command(rest),
         "oracle" => oracle::command(rest),
         "rss" => rss::command(rest),
         _ => Err(format!("unknown subcommand {cmd}")),
-    };
-    if let Err(e) = result {
-        eprintln!("qx: {e}");
-        std::process::exit(FAILURE);
     }
 }

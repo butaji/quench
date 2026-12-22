@@ -8,4 +8,5 @@ pub mod lpt;
 pub mod lua_kernel;
 pub mod oracle;
 pub mod parse;
+pub mod prof;
 pub mod rss;
