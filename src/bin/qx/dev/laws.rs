@@ -280,7 +280,7 @@ const LOC_CAP: usize = 3500;
 const KERNEL_RS: &[&str] = &[
     include_str!("../../../kernel/bc.rs"),
     include_str!("../../../kernel/bcvm.rs"),
-    include_str!("../../../kernel/heap.rs"),
+    include_str!("../../../kernel/mem.rs"),
     include_str!("../../../kernel/mod.rs"),
     include_str!("../../../kernel/ops.rs"),
 ];

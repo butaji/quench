@@ -4,24 +4,30 @@
 
 mod bc;
 mod bcvm;
-mod heap;
+mod mem;
 mod ops;
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::qc::reader::read_all;
-use heap::Ptr;
+use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, Mem, W};
 
 pub type Name = Rc<String>;
 
 thread_local! {
-    static SYMS: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
+    /// The interned symbols, by id (a symbol word's payload); `#f` is 0 and `#t` 1.
+    static SYMS: RefCell<(Vec<Name>, HashMap<Name, u32>)> = RefCell::new({
+        let names: Vec<Name> = ["#f", "#t"].map(|s| Rc::new(s.to_string())).into();
+        let ids = names.iter().cloned().zip(0..).collect();
+        (names, ids)
+    });
 }
 
-/// A KQ value. Booleans are the symbols `#t` and `#f`; only the int 0 and `#f` are false.
+/// A KQ value at the edge of a run: a literal of the program text, or what a run returns. In a run a
+/// value is one word of `mem` (layout.qc); booleans are the symbols `#t` and `#f`.
 #[derive(Clone)]
 pub enum Value {
     Int(i64),
@@ -29,8 +35,8 @@ pub enum Value {
     Sym(Name),
     Nil,
     Pair(Rc<(Value, Value)>),
-    /// A mutable object of the run's heap: a block, a closure or a continuation.
-    Ptr(Ptr),
+    /// A mutable object (a block, a closure, a continuation), shown by its kind.
+    Obj(String),
 }
 
 /// A converted program. `App` and `Op` hold their operands in order, the head of `App` first.
@@ -46,12 +52,6 @@ pub enum Term {
     Op(usize, Rc<[Rc<Term>]>),
 }
 
-impl Value {
-    fn truthy(&self) -> bool {
-        !matches!(self, Value::Int(0)) && !matches!(self, Value::Sym(s) if &**s == "#f")
-    }
-}
-
 /// The converted single program of `src`.
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let mut b = Blocks::default();
@@ -59,13 +59,24 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = b.list(forms).unwrap_or_default() else {
         return Err("a program is one expression".into());
     };
-    compile(&b, *form)
+    let user = compile(&b, *form)?;
+    let mut p = Blocks::default();
+    let prelude = format!("({LAYOUT}{HEAP})");
+    let binds = read_all(&mut p, prelude.as_bytes())?;
+    let Some(&[binds]) = p.list(binds) else { unreachable!("the prelude is one list") };
+    let (names, inits) = bindings(&p, binds)?;
+    Ok(Rc::new(Term::Let(names, inits, user)))
 }
+
+/// The heap prelude: the layout and the collector, the first bindings of every program.
+const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
+const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
 
 /// Reads the single program of `src` and compiles it to bytecode; the result runs it to its final value.
 pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
-    let (codes, top) = bc::compile(&*program(src)?);
-    Ok(move || bcvm::run(&codes, top))
+    let mut mem = Mem::new();
+    let (codes, top) = bc::compile(&*program(src)?, &mut mem);
+    Ok(move || bcvm::run(&codes, top, mem))
 }
 
 /// Reads the single program of `src` and runs it as bytecode; its final value.
@@ -119,21 +130,66 @@ fn show_as(v: &Value, readable: bool) -> String {
             if !matches!(rest, Value::Nil) { parts.push(format!(". {}", show(rest))); }
             format!("({})", parts.join(" "))
         }
-        Value::Ptr(p) => format!("#<heap {p}>"),
+        Value::Obj(s) => s.clone(),
     }
 }
 
+/// The edge value of the word `w`: numbers and symbols, and pairs read out of the heap.
+fn lift(w: W) -> Value {
+    if w.is_small() { return Value::Int(w.small_of()) }
+    if w.is_float() { return Value::Float(w.as_float()) }
+    if w.is_sym() { return Value::Sym(sym_name(w.payload() as u32)) }
+    if !w.is_ptr() { return Value::Nil }
+    match mem::kind_of(w) {
+        K_PAIR => Value::Pair(Rc::new((lift(mem::get(w, mem::PAIR_CAR)), lift(mem::get(w, mem::PAIR_CDR))))),
+        K_INT64 => Value::Int(mem::get(w, 1).0 as i64),
+        K_BLOCK => Value::Obj(format!("#<block {}>", mem::size_of(w))),
+        K_CLO => Value::Obj("#<fn>".into()),
+        K_KONT => Value::Obj("#<cont>".into()),
+        _ => Value::Obj("#<object>".into()),
+    }
+}
+
+/// The word of the literal `v`; its pairs and big ints go to the static region.
+fn lower(mem: &mut Mem, v: &Value) -> W {
+    match v {
+        Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
+        Value::Float(f) => W::float(*f),
+        Value::Sym(s) => W::sym(sym_id(s)),
+        Value::Nil | Value::Obj(_) => W::NIL,
+        Value::Pair(p) => {
+            let (a, d) = (lower(mem, &p.0), lower(mem, &p.1));
+            let w = mem.alloc_static(K_PAIR, 2);
+            mem::set(w, mem::PAIR_CAR, a);
+            mem::set(w, mem::PAIR_CDR, d);
+            w
+        }
+    }
+}
+
+/// A word as the program's output shows it.
+fn show_w(w: W) -> String { show(&lift(w)) }
+
 /// The interned symbol `s`: equal symbols share one `Rc`, so symbol equality is pointer equality.
 fn intern(s: &str) -> Name {
+    sym_name(sym_id(&Rc::new(s.to_string())))
+}
+
+/// The id of the symbol `s`, interning it.
+fn sym_id(s: &Name) -> u32 {
     SYMS.with(|t| {
-        let mut t = t.borrow_mut();
-        if let Some(n) = t.get(&s.to_string()) {
-            return n.clone();
-        }
+        let (names, ids) = &mut *t.borrow_mut();
+        if let Some(&i) = ids.get(s) { return i }
         let n: Name = Rc::new(s.to_string());
-        t.insert(n.clone());
-        n
+        names.push(n.clone());
+        ids.insert(n, (names.len() - 1) as u32);
+        (names.len() - 1) as u32
     })
+}
+
+/// The symbol of id `i`.
+fn sym_name(i: u32) -> Name {
+    SYMS.with(|t| t.borrow().0[i as usize].clone())
 }
 
 fn lit(v: Value) -> Rc<Term> {
@@ -168,13 +224,8 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
             Ok(Rc::new(Term::Fn(names, compile(b, body)?)))
         }
         (Some("let"), &[binds, body]) => {
-            let pairs = b.list(binds).unwrap_or_default().iter().map(|&p| match b.list(p) {
-                Some(&[x, e]) => Ok((intern(b.sym(x).ok_or("binding is not a symbol")?), e)),
-                _ => Err(malformed("let binding")),
-            }).collect::<Result<Vec<_>, String>>()?;
-            let names: Rc<[Name]> = pairs.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().into();
-            let inits = pairs.iter().map(|&(_, e)| compile(b, e)).collect::<Result<Vec<_>, String>>()?;
-            Ok(Rc::new(Term::Let(names, inits.into(), compile(b, body)?)))
+            let (names, inits) = bindings(b, binds)?;
+            Ok(Rc::new(Term::Let(names, inits, compile(b, body)?)))
         }
         (Some("if"), &[c, t, e]) => Ok(Rc::new(Term::If(compile(b, c)?, compile(b, t)?, compile(b, e)?))),
         (Some("quote"), &[d]) => Ok(lit(datum(b, d)?)),
@@ -194,6 +245,17 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
         }
         _ => Ok(Rc::new(Term::App(compile_all(b, items)?))),
     }
+}
+
+/// The names and inits of a `let`'s binding list.
+fn bindings(b: &Blocks, binds: Ref) -> Result<(Rc<[Name]>, Rc<[Rc<Term>]>), String> {
+    let pairs = b.list(binds).unwrap_or_default().iter().map(|&p| match b.list(p) {
+        Some(&[x, e]) => Ok((intern(b.sym(x).ok_or("binding is not a symbol")?), e)),
+        _ => Err(format!("malformed let binding {:?}", b.list(p).map(|l| l.len()))),
+    }).collect::<Result<Vec<_>, String>>()?;
+    let names: Rc<[Name]> = pairs.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().into();
+    let inits = pairs.iter().map(|&(_, e)| compile(b, e)).collect::<Result<Vec<_>, String>>()?;
+    Ok((names, inits.into()))
 }
 
 /// The value of a quoted datum: symbols, numbers, and lists as chains of pairs.

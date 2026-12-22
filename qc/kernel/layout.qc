@@ -57,8 +57,8 @@
 (REGS-RESERVE 1073741824)
 (FRAMES-RESERVE 1073741824)
 (MARKS-RESERVE 1073741824)
-; A collection is due once the bytes handed out since the last one reach the budget: the live bytes it
-; found, at least MIN-BUDGET (so the heap stays within about twice its live data).
+; A collection is due once the bytes handed out since the last one reach the budget: the bytes the
+; last one walked (live objects and the root stacks), at least MIN-BUDGET.
 (MIN-BUDGET 1048576)
 ; The state block: the words the VM core and the collector share, each an int word (an address or a
 ; count) but S-REFILL, the collector's refill closure.
