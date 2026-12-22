@@ -81,3 +81,6 @@
   (let ((t (tbl-new 8)))
     (fn (k) (let ((v (tbl-get t k #f))) (if (%eq? v #f) (tbl-kept! t k (f k)) v)))))
 (define (lazy make) (let ((m (remember (fn (k) (make))))) (fn () (m 0))))
+(define (keyed-fill t keys f) (if (%null? keys) t (keyed-fill (tbl-put! t (%car keys) (f (%car keys))) (%cdr keys) f)))
+(define (keyed-table keys f) (keyed-fill (tbl-new 16) keys f))
+(define (keyed-get t k f) (let ((v (tbl-get t k #f))) (if (%eq? v #f) (f k) v)))
