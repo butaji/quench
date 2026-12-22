@@ -44,7 +44,7 @@
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-a-number)))))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote not-a-boolean)))))
 (define (str-chars s i) (if (%lt (%symbyte s i) 0) (quote ()) (%cons (char-at s i) (str-chars s (%add i 1)))))
-(define (str-index s t i) (if (%lt (slen s 0) (%add i (slen t 0))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
+(define (str-index s t i) (if (%lt (%byte-len s) (%add i (%byte-len t))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))
 (define (parse-int s r)
   (let* ((cs (trim-codes (str-codes s 0))) (neg (if (pair? cs) (%eq? (%car cs) 45) #f)) (cs1 (if (pair? cs) (if (if neg #t (%eq? (%car cs) 43)) (%cdr cs) cs) cs))

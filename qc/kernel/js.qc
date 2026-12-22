@@ -293,7 +293,7 @@
         (else (wrap-prim v))))
 (define (wrap-prim v)
   (let ((o (mkobj (proto-of-prim v) (cond ((num? v) (quote number)) ((str? v) (quote string)) ((jsym? v) (quote symbol)) (else (quote boolean))) v)))
-    (begin (if (str? v) (%store o 5 (slen v 0)) 0) o)))
+    (begin (if (str? v) (%store o 5 (%byte-len v)) 0) o)))
 (define (proto-of-prim v) (cond ((num? v) NUMP) ((str? v) STRP) ((jsym? v) SYMP) (else BOOLP)))
 (define (to-key v)
   (cond ((int? v) (if (%lt v 0) (to-string v) (if (%lt v 4294967295) v (to-string v))))
@@ -423,7 +423,7 @@
 ; [[Get]]
 (define (js-get v k)
   (cond ((obj? v) (obj-get v k v))
-        ((str? v) (cond ((%eq? k (quote length)) (slen v 0)) ((if (int? k) (%lt k (slen v 0)) #f) (char-at v k)) (else (obj-get STRP k v))))
+        ((str? v) (cond ((%eq? k (quote length)) (%byte-len v)) ((if (int? k) (%lt k (%byte-len v)) #f) (char-at v k)) (else (obj-get STRP k v))))
         ((nullish? v) (throw-type (%symcat (quote cannot-read-property-) (key-text-safe k))))
         (else (obj-get (proto-of-prim v) k v))))
 (define (key-text-safe k) (if (jsym? k) (quote symbol) (key-text k)))

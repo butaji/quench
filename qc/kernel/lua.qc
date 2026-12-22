@@ -226,7 +226,7 @@
               ((concat-ok? x) (kind-error (quote "concatenate a ") y sy))
               (else (kind-error (quote "concatenate a ") x sx))))))
 (define (len-apply v s)
-  (cond ((str? v) (slen v 0))
+  (cond ((str? v) (%byte-len v))
         ((table? v) (let ((h (meta-of v (quote __len)))) (if (%null? h) (%load v T-N) (first-call h (list1 v)))))
         (else (kind-error (quote "get length of a ") v s))))
 ; the comparisons: numbers with numbers, strings with strings, else the event's metamethod
