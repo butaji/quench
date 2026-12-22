@@ -133,7 +133,7 @@
       (set! first 0)))
   (let ((s (%symbytes (buf-bytes))))
     (set! LAST-NAME s)
-    (if (if (not NAME-ESC) (js-keyword? s) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
+    (if (if NAME-ESC 0 (js-keyword? s)) (set-token! s (quote ())) (set-token! (quote <name>) s))))
 ; after \u: XXXX or {X...}, its code point
 (define (unicode-escape!)
   (if (%eq (cur) 123)
