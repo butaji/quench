@@ -98,4 +98,5 @@
   (list (quote let) (list (list (quote p) (nth r 1)) (list (quote r) (list (quote fn) (quote (x)) (nth r 3))))
         (quote (if (%eq (p 0) (r 0)) (if (%eq (p 3) (r 3)) (%eq (p 9) (r 9)) 0) 0))))
 (define (p1-types runs res)
-  (types-lost (map (fn (p) (let ((c (nth (%car p) 1))) (list (cat (list (quote p1) (sp) (%car c))) (nth c 3) (quote (%hash 0)) (%cdr p)))) (zip runs res))))
+  (types-lost (map (fn (p) (let ((c (nth (%car p) 1))) (list (cat (list (quote p1) (sp) (%car c))) (nth c 3) (unknown-like (nth c 1)) (%cdr p)))) (zip runs res))))
+(define (unknown-like v) (if (%eq? (%kind v) (quote sym)) (quote (%symcat (quote a) (quote b))) (quote (%hash 0))))

@@ -69,9 +69,10 @@
           (if (%eq? a "true") (%cons k tail) (app (%cons k (intl-split a)) tail))))))
 
 (define (intl-gf-variant subs)
-  (let ((rest (if (%null? subs) (quote ()) (%cdr subs))))
-    (if (if (%null? rest) #t (if (loc-script? (%car rest)) #t (loc-region? (%car rest)))) subs
-        (intl-gf-scan (intl-lower (%car subs)) rest (quote ()) subs))))
+  (if (%null? subs) subs
+    (let ((rest (%cdr subs)))
+      (if (if (%null? rest) #t (if (loc-script? (%car rest)) #t (loc-region? (%car rest)))) subs
+          (intl-gf-scan (intl-lower (%car subs)) rest (quote ()) subs)))))
 (define (intl-gf-scan lang vs before orig)
   (cond ((%null? vs) orig)
         ((%eq? (%byte-len (%car vs)) 1) orig)
@@ -81,10 +82,11 @@
         (else (intl-gf-scan lang (%cdr vs) (%cons (%car vs) before) orig))))
 
 (define (intl-main-alias r)
-  (let ((lang (%car r)) (tail (%cdr r)))
-    (if (if (%null? tail) #f (loc-script? (%car tail)))
-        (%cons lang (%cons (%car tail) (intl-region-at (%car tail) (%cdr tail) lang)))
-        (%cons lang (intl-region-at (quote ()) tail lang)))))
+  (if (%null? r) r
+    (let ((lang (%car r)) (tail (%cdr r)))
+      (if (if (%null? tail) #f (loc-script? (%car tail)))
+          (%cons lang (%cons (%car tail) (intl-region-at (%car tail) (%cdr tail) lang)))
+          (%cons lang (intl-region-at (quote ()) tail lang))))))
 (define (intl-region-at sc tail lang)
   (if (if (%null? tail) #f (loc-region? (%car tail)))
       (%cons (loc-region-alias (%car tail) lang sc) (%cdr tail))
