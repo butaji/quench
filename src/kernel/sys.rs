@@ -70,7 +70,7 @@ fn bytes(m: &Mem, w: W) -> Vec<u8> {
     if m.is(w, super::mem::K_STR) { super::mem::str_bytes(w).to_vec() } else { text(&lift(w)).into_bytes() }
 }
 
-fn arg(a: &[W], i: usize) -> String {
+pub fn arg(a: &[W], i: usize) -> String {
     text(&lift(a[i]))
 }
 
@@ -264,10 +264,6 @@ pub fn set_args_op(_: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(W::ZERO)
 }
 
-pub fn cd(_: &Mem, a: &[W]) -> Result<W, Fault> {
-    Ok(if std::env::set_current_dir(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
-}
-
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
     use std::io::Write;
     let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(&bytes(m, a[1])) } else { std::io::stdout().write_all(&bytes(m, a[1])) };
@@ -310,8 +306,4 @@ pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = m.int(a[0]).ok_or("%sys-save: the slot is an int")? as usize;
     let text = KEPT.with(|k| k.borrow().get(slot).map(super::write).unwrap_or_default());
     Ok(if std::fs::write(arg(a, 1), text).is_ok() { W::TRUE } else { W::FALSE })
-}
-
-pub fn remove(_: &Mem, a: &[W]) -> Result<W, Fault> {
-    Ok(if std::fs::remove_file(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
 }

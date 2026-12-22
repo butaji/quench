@@ -76,6 +76,11 @@ static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 pub fn set_root(path: &str) { let _ = ROOT.set(path.to_string()); }
 
+pub fn files(group: &str) -> Result<Vec<String>, String> {
+    let rows = read(source("qc/files.qc")?.as_bytes())?.into_iter().flat_map(|l| sys::items(&l)).map(|r| sys::items(&r));
+    Ok(rows.filter(|r| r.first().is_some_and(|h| text(h) == group)).flat_map(|r| r[1..].iter().map(text).collect::<Vec<_>>()).collect())
+}
+
 pub fn source(rel: &str) -> Result<String, String> {
     let root = ROOT.get().ok_or("no QC source root was set")?;
     std::fs::read_to_string(format!("{root}/{rel}")).map_err(|e| format!("{rel}: {e}"))

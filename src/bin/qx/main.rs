@@ -3,15 +3,14 @@ use ql::kernel::{Value, list, read, run_source, show, source, write};
 
 const BIG_STACK: usize = 256 << 20;
 
-const DRIVER: [&str; 2] = ["qc/kernel/lib/table.qc", "qc/qx/main.qc"];
 const SURFACE: &str = "qc/kernel/surface.qc";
 
 fn root() -> Result<String, String> {
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     here.ancestors()
-        .find(|d| d.join(DRIVER[1]).is_file())
+        .find(|d| d.join("qc/files.qc").is_file())
         .map(|d| d.to_string_lossy().into_owned())
-        .ok_or_else(|| format!("no {} at or above {}", DRIVER[1], here.display()))
+        .ok_or_else(|| format!("no qc/files.qc at or above {}", here.display()))
 }
 
 fn main() {
@@ -30,7 +29,7 @@ fn main() {
 }
 
 fn drive() -> Result<(), String> {
-    let forms = DRIVER.iter().map(|f| read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
+    let forms = ql::kernel::files("driver")?.iter().map(|f| read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
     let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
     match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
         Value::Int(0) => Ok(()),
