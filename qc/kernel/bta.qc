@@ -100,7 +100,7 @@
       (let ((info (%load INFO l)))
         (begin
           (if (bit? l LIFTED) (map to-dyn (%car info)) 0)
-          (upd A1 l (ae (nth info 1) 0))))))
+          (let ((r (upd A1 l (ae (nth info 1) 0)))) (if (bit? l LIFTED) (force r) 0))))))
 (define (all-bounded ids) (if (%null? ids) 1 (if (unbounded? (%car ids)) 0 (all-bounded (%cdr ids)))))
 (define (any-bot? as) (if (%null? as) 0 (if (%eq (%car (%car as)) 0) (if (%null? (nth (%car as) 1)) (if (%null? (nth (%car as) 2)) 1 (any-bot? (%cdr as))) (any-bot? (%cdr as))) (any-bot? (%cdr as)))))
 (define (ae-op h s as)
@@ -457,9 +457,10 @@
 (define (ann-fields s as) (list (ann-field (rd A1 s) (%car as)) (ann-field (rd A2 s) (nth as 1))))
 (define (ann-field a t) (if (dyn? a) (list (quote code) (ann t)) (ann t)))
 (define (ann-call t c)
-  (if (if (bit? c DCALL) 0 (%eq? (%kind (%load A1 c)) (quote list)))
-      (list (if (if (bit? c MEMO) 1 (bit? c SHARE)) (quote mcall) (quote ucall)) (ann (nth t 2)) (%load TGT c) (map ann (nth t 3)))
-      (list (quote dcall) (ann (nth t 2)) (map ann (nth t 3)))))
+  (cond ((bit? c DCALL) (list (quote dcall) (ann (nth t 2)) (map ann (nth t 3))))
+        ((not (%null? (nth (%load A1 c) 1)))
+         (list (if (if (bit? c MEMO) 1 (bit? c SHARE)) (quote mcall) (quote ucall)) (ann (nth t 2)) (%load TGT c) (map ann (nth t 3))))
+        (else (list (quote never) (map ann (%cons (nth t 2) (nth t 3)))))))
 (define (bta term snames)
   (let ((n (%add 16 (%mul (%mul 2 COPY-ROOM) (tsize term)))))
     (begin

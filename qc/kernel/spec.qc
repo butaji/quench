@@ -298,8 +298,10 @@
           ((%eq? h (quote sop)) (sop (nth t 1) (sp-all (nth t 2) env lt)))
           ((%eq? h (quote dop)) (let ((vs (sp-all (nth t 2) env lt))) (if (known-sel? (nth t 1) vs) (sop (nth t 1) vs) (emit (%cons (nth t 1) (lift-all vs lt))))))
           ((%eq? h (quote dcall)) (let ((f (lift (sp (nth t 1) env lt) lt))) (emit (%cons f (lift-all (sp-all (nth t 2) env lt) lt)))))
+          ((%eq? h (quote never)) (never-back (sp-all (nth t 1) env lt) lt))
           ((%eq? h (quote ucall)) (on-fn (sp (nth t 1) env lt) (nth t 2) (sp-all (nth t 3) env lt) lt ucall))
           (else (on-fn (sp (nth t 1) env lt) (nth t 2) (sp-all (nth t 3) env lt) lt mcall)))))
+(define (never-back vs lt) (if (%eq? (tag (%car vs)) (quote S)) (emit (lift-all vs lt)) (shift k (list (quote %fault) (quote (quote ()))))))
 (define (on-fn f cs as lt k) (if (%eq? (tag f) (quote S)) (emit (%cons (lift f lt) (lift-all as lt))) (k f cs as lt)))
 
 (define (init-env frees svals) (env-of frees (hm-rows svals (hm-new (%add 1 (len svals))))))
