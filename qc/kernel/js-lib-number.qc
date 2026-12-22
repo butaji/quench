@@ -16,7 +16,7 @@
       N)))
 
 (define (number-ctor args nt)
-  (let ((n (if (%null? args) 0 (to-number (arg args 0)))))
+  (let ((n (if (%null? args) 0 (let ((p (to-primitive (arg args 0) (quote number)))) (if (big? p) (str-num (big-to-radix p 10)) (to-number p))))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from nt NUMP)) o)))))
 
 (define (number-proto-rows)
