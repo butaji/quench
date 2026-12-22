@@ -32,7 +32,7 @@ pub const TAG_PTR: u64 = layout("TAG-PTR");
 pub const TAG_INT: u64 = layout("TAG-INT");
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 const HDR_SIZE_SHIFT: u32 = layout("HDR-SIZE-SHIFT") as u32;
-const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
+pub const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
 pub const K_BLOCK: u64 = layout("K-BLOCK");
 pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
@@ -61,6 +61,9 @@ const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
+/// The registers and frames a call may take: the reserves less the slack a refill call needs.
+pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - layout("STACK-SLACK") as usize;
+pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - layout("STACK-SLACK") as usize;
 const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
@@ -197,6 +200,7 @@ impl Mem {
     }
 
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
+        if size as u64 > HDR_SIZE_MASK { return Err(Fault::Error(format!("an object of {size} words is past the largest size"))) }
         let bytes = (size as u64 + 1) * WORD;
         let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
         if cur + bytes > lim {

@@ -78,7 +78,9 @@
 (STATIC-RESERVE 268435456)
 (REGS-RESERVE 1073741824)
 (FRAMES-RESERVE 1073741824)
-(MARKS-RESERVE 1073741824)
+(MARKS-RESERVE 8589934592)
+; A call past the register or frame reserve less STACK-SLACK entries is a stack overflow (bcvm.rs).
+(STACK-SLACK 4096)
 ; A collection is due once the bytes handed out since the last one reach the budget: the bytes the
 ; last one walked (live objects and the root stacks), at least MIN-BUDGET.
 (MIN-BUDGET 1048576)
