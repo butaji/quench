@@ -13,7 +13,7 @@
 (define (p1-distinct)
   (let ((rs (run-all (list (p1-job (quote 1000)) (p1-job (quote 10))))))
     (list (quote cache-p1-per-program)
-          (if (if (%eq? (nth (nth rs 0) 2) (nth (nth rs 1) 2)) #t (= 0 (%byte-len (nth (nth rs 0) 2))))
+          (if (if (%eq? (nth (nth rs 0) 2) (nth (nth rs 1) 2)) #t (= 0 (%byte-len (text-or-empty (nth (nth rs 0) 2)))))
               (cat (list (quote "two programs that differ in one constant ran the same P1 image: ") (shorten (%sys-show (nth (nth rs 0) 2)))))
               #t))))
 (define (cache-laws)
@@ -22,6 +22,6 @@
   (let ((rs (run-all (map cache-job (CACHE-EDITS)))))
     (map (fn (p) (let ((r (%cdr p)))
                    (list (%symcat (quote cache-warm-after-) (nth (%car p) 0))
-                         (if (if (= (nth r 0) 0) (%eq? (nth r 2) (quote "hi	3
+                         (if (if (= (int-in (nth r 0)) 0) (%eq? (nth r 2) (quote "hi	3
 ")) #f) #t (cat (list (quote "got ") (shorten (%sys-show (nth r 2))) (quote " ") (shorten (%sys-show (nth r 3)))))))))
          (zip (CACHE-EDITS) rs))))

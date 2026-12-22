@@ -4,4 +4,7 @@
 (define (syntax-of tree) (let ((s (tab-new GLOBALS-SIZE))) (begin (each-node (fn (n) (tab-put! s (%sys-show n) 1)) tree) s)))
 (define (syntax-in d s) (if (pair? d) (if (if (node? d) (tab-get s (%sys-show d)) 0) (leaves d) (%add (syntax-in (%car d) s) (syntax-in (%cdr d) s))) 0))
 (define (syntax-left t s) (if (pair? t) (if (%eq? (%car t) (quote quote)) (syntax-in (cadr t) s) (%add (syntax-left (%car t) s) (syntax-left (%cdr t) s))) 0))
-(define (jones-of x) (reset (list (syntax-left (cadr x) (syntax-of (%car x))) (len (types-of (cadr x))) (work (cadr x)) (tests (cadr x)))))
+(define (mixed? f) (if (%eq? f (quote kq.main)) #t (if (%eq (%symbyte f 0) 118) (%eq (%symbyte f 1) 37) #f)))
+(define (own-places rows) (fold (fn (r n) (if (mixed? (place-fn (%sys-parse r))) (%add n 1) n)) 0 rows))
+(define (place-fn rs) (let ((f (nth (nth rs 0) 1))) (if (sym? f) f (quote none))))
+(define (jones-of x) (reset (list (syntax-left (cadr x) (syntax-of (%car x))) (own-places (types-of (cadr x))) (work (cadr x)) (tests (cadr x)))))

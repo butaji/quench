@@ -23,7 +23,7 @@
 
 (define (offline-file name files tail)
   (let ((f (tmp name)))
-    (begin (%sys-write f (cat (app (map (fn (g) (%symcat (%sys-read g) (text (quote (10))))) files) (list tail)))) f)))
+    (begin (%sys-write f (cat (app (map (fn (g) (%symcat (text-or-empty (%sys-read g)) (text (quote (10))))) files) (list tail)))) f)))
 (define (SPECIALIZER) (quote (qc/kernel/lib/list.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/clean.qc qc/kernel/alike.qc qc/kernel/rules.qc)))
 (define (OFFLINE) (app (SPECIALIZER) (quote (qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/bta.qc))))
 (define (leaves v) (if (%eq? (%kind v) (quote list)) (leaves-of v 0) 1))
@@ -56,7 +56,7 @@
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
 (define (compiler-main term) (list (quote let) (list (list (quote svals) (IN))) (say-term term)))
-(define (size-verdict made most) (if (< most (%byte-len made)) (cat (list (itos (%byte-len made)) (quote " bytes, at most ") (itos most))) #t))
+(define (size-verdict made most) (if (< most (%byte-len (text-or-empty made))) (cat (list (itos (%byte-len made)) (quote " bytes, at most ") (itos most))) #t))
 (define (mix-laws)
   (let ((t1 (run-jobs (list (mix-image (quote off-mix))
                             (job (quote qc) (quote qc) (offline-file (quote off-spec) (SPECIALIZER) (%sys-show (quote (spec ann svals)))) (quote ()))))))
