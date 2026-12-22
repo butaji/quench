@@ -1,4 +1,7 @@
 ; ---- the run ----
+; a case's want: its output, or `ok` (a run that shows no error: a Lua chunk's error is its output `(error . MSG)`)
+(define (passes? want got)
+  (if (%eq? want (quote ok)) (if (prefix? (bytes "error:") (bytes got)) #f (if (prefix? (bytes "(error . ") (bytes got)) #f (if (prefix? (bytes "timeout-after-ms-") (bytes got)) #f #t))) (%eq? got want)))
 (define (verdicts cell outs)
   (let ((cases (nth cell 2)))
     (map (fn (i) (let ((c (nth cases i)) (got (nth outs i))) (list (nth c 0) (nth c 1) got))) (range 0 (len cases)))))
@@ -115,7 +118,7 @@
           (let ((fails (sum (map (fn (i)
                                     (let ((cell (nth cells i)) (rs (nth results i)))
                                       (if (%eq? (nth cell 1) (quote oracle)) 0
-                                          (let ((bad (keep (fn (j) (let ((r (nth rs j))) (if (%eq? (nth r 2) (if (nth r 1) (nth r 1) (wants (nth cell 0) j))) #f #t))) (range 0 (len rs)))))
+                                          (let ((bad (keep (fn (j) (let ((r (nth rs j))) (if (passes? (if (nth r 1) (nth r 1) (wants (nth cell 0) j)) (nth r 2)) #f #t))) (range 0 (len rs)))))
                                             (say (list (nth cell 0) (sp) (nth cell 1) (sp) (itos (- (len rs) (len bad))) (quote /) (itos (len rs))))
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))

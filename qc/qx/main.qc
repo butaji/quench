@@ -166,6 +166,10 @@
     (if ok (let ((v (%sys-value slot))) (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (begin (%sys-eval (quote bc) (quoted (%sys-text (%cdr v))) slot) #f) #t)) #f)))
 (define (tree-or-fail p src name slot) (if (tree! p src name slot) (kept slot) (fail (%sys-value slot))))
 (define (file-tree! lang file slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (read-text file) file slot)))
+; a text argument as the command line gives it: a string literal reads as (quote TEXT)
+(define (quoted-text x) (if (%eq? (%kind x) (quote list)) (%car (%cdr x)) x))
+; the same, with the text pre put before the file's text on its first line (no newline: the lines keep their numbers)
+(define (file-tree-pre! lang file pre slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (cat (list pre " " (read-text file))) file slot)))
 
 ; ---- languages as terms
 ; the shared cores: lang.qc, then qc/kernel/lib/*.qc (f64.qc first), then the language's files
@@ -212,14 +216,17 @@
     ((kq) (begin (load! (list file) (quote ()) 4) (run! (quote bc) (list (quote %car) (quoted (kept 4))) 4)))
     ((surface) (checked-expand! (list file) (quote ()) 4))
     ((lua) (lua-run-term (file-tree! (quote lua) file 2) args))
+    ((lua-pre) (lua-run-term (file-tree-pre! (quote lua) file (quoted-text (%car args)) 2) (%cdr args)))
     ((js) (js-term (file-tree! (quote js) file 2)))
     ((lua-main) (lua-term! (list file) (quote ())))
     ((js-main) (js-term! (list file) (quote ())))
     ((random) (let ((all (value-of (quote bc) (expand! (list (in-root "qc/kernel/gen.qc")) (quote ()) 2) 2))) (quoted-nth all (%sys-parse file))))
     (else (fail (cat (list "no kind " kind))))))
 (define (quoted-nth xs ns) (let ((i (%car ns))) (let walk ((xs xs) (i i)) (if (%null? xs) (fail "random: no such program") (if (= i 0) (%car xs) (walk (%cdr xs) (- i 1)))))))
+; lua-pre: given is the preamble text, then the Lua arguments (LUA-ARGS when there are none)
 (define (job tier kind file given)
-  (let ((args (if (if (%eq? kind (quote lua)) (%null? given) #f) (LUA-ARGS) given)))
+  (let ((args (if (if (%eq? kind (quote lua)) (%null? given) #f) (LUA-ARGS)
+                  (if (if (%eq? kind (quote lua-pre)) (%null? (%cdr given)) #f) (%cons (%car given) (LUA-ARGS)) given))))
     (if (if (%eq? tier (quote clif)) (case kind ((lua js) #t) (else #f)) #f) (native-main kind file args) (job-on tier kind file args))))
 ; a Lua chunk or JS script on the clif tier: its language's image run on FILE and ARGS, as quench runs it
 (define (native-main lang file args) (outcome (quote native) (%cons (main-image lang) (%cons file (map (fn (a) (%sys-text a)) args))) 7))
