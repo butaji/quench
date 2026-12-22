@@ -244,7 +244,7 @@
 
 (define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
 (define (END env) NORMAL)
-(define (cs-seq run rest) (if (%eq? rest END) run (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r)))))
+(define (cs-seq run rest) (if (if (%eq? rest END) #t (%eq? run END)) (if (%eq? rest END) run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r)))))
 (define (loop-sig r labels)
   (if (%eq? r NORMAL) GO (loop-abrupt r labels)))
 (define (loop-abrupt r labels)

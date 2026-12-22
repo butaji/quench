@@ -261,7 +261,7 @@
   (cond ((%null? ns) acc)
         ((if (call-head-in-group? (%car ns) ctx) (taint? (call-head (%car ns)) ctx) #f)
          (early-calls n (%cdr ns) ctx
-                      (%cons (list n (quote early-read) (list n (quote "calls") (name-of (call-head (%car ns))) (quote "before its group is done, and it reads a value of the group, which is nil until then"))
+                      (%cons (list n (quote early-read) (list n (quote "calls") (name-of (call-head (%car ns))) (quote "before its group is done, and it reads") (name-of (%car (group-reads (call-head (%car ns)) ctx))) (quote ", a value of the group, which is nil there until the group is done"))
                                    (quote "pass the value in as an argument, or bind it in an outer let"))
                              acc)))
         (else (early-calls n (%cdr ns) ctx acc))))
@@ -273,7 +273,7 @@
         (begin (tbl-put! memo id (quote ()))
                (let ((r (init-reads (nth (%load INITN id) 3) ctx)))
                  (begin (tbl-put! memo id r) r))))))
-(define (init-reads e ctx) (fold-nodes e (fn (acc n) (if (tag? n (quote L)) (deep-nodes n (fn (a x) (value-read x ctx a)) acc) (node-reads n ctx acc))) (quote ())))
+(define (init-reads e ctx) (fold-nodes e (fn (acc n) (node-reads n ctx acc)) (quote ())))
 (define (value-read n ctx acc) (if (if (tag? n (quote V)) (tbl-has? (nth ctx 1) (var-id n)) #f) (if (mem? (var-id n) acc) acc (%cons (var-id n) acc)) acc))
 (define (node-reads n ctx acc)
   (cond ((not (tag? n (quote V))) acc)
