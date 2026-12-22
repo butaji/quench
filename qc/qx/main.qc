@@ -146,14 +146,14 @@
 (define (in-tree f) (if (starts? (in-root "") f) (%slice f (%byte-len (in-root "")) (%byte-len f)) (if (starts? "/" f) "" f)))
 (define (pushed-files files at)
   (keep (fn (f) (< 0 (%sys-mtime f))) (map (fn (f) (cat (list at "/" (in-tree f)))) files)))
-(define (no-more! key files extra slot)
-  (let ((old (pushed-files files (PUSHED))))
+(define (no-more! key files extra slot) (if (starts? "qc/" (in-tree (last-of files))) (no-more-than! (pushed-files files (PUSHED)) key files extra slot) 0))
+(define (no-more-than! old key files extra slot)
     (let ((was (if (%null? old) "" (ex-key old extra))))
-      (if (if (%eq? was key) #t (not (starts? "qc/" (in-tree (last-of files))))) 0
+      (if (%eq? was key) 0
           (begin (if (%null? old) 0 (expand-in! old extra #f 26 (quote ())))
                  (each (fn (rule) (let ((now (found-by rule key slot)) (then (if (%null? old) (quote ()) (found-by rule was 26))))
                                     (if (< (count then 0) (count now 0)) (fail (refusal (rows-less now then) files)) 0)))
-                       (COMPARED)))))))
+                       (COMPARED))))))
 (define (rows-less xs ys) (if (%null? ys) xs (rows-less (row-less xs (%sys-show (%car ys))) (%cdr ys))))
 (define (row-less xs y) (if (%null? xs) xs (if (%eq? (%sys-show (%car xs)) y) (%cdr xs) (%cons (%car xs) (row-less (%cdr xs) y)))))
 (define (PROGRAMS)
