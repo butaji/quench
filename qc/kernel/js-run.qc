@@ -25,7 +25,7 @@
       (def-data GENP (quote return) (native (quote return) 1 (gen-method RETURN)) 5)
       (def-data GENP (quote throw) (native (quote throw) 1 (gen-method THROW)) 5)
       (def-data GENFUNCP (quote prototype) GENP 4) (def-data GENP (quote constructor) GENFUNCP 4)
-      (lib-install g)
+      (lib-install PRIMARY g)
       (def-method (js-get g "$262") (quote evalScript) (native (quote evalScript) 1 (fn (this args nt) (eval-host-script (first args)))))
       (def-method (js-get g "$262") (quote IsHTMLDDA) (make-htmldda))
       (install-module-source (js-get g "$262"))
