@@ -208,7 +208,7 @@
     (else (fail (cat (list "no language " lang))))))
 (define (parser-ex lang root)
   (let ((row (lang-row lang))) (list (quote %qx-ex) (map (fn (f) (cat (list root "/" f))) (%car row)) (list (%car (%cdr row))) (%eq? root (ROOT)))))
-(define (parser! lang root slot) (let* ((r (parser-ex lang root)) (fs (%car (%cdr r))) (x (nth-of r 2))) (begin (expand-to! fs x (nth-of r 3) slot) (guard-ex! (ex-key fs x) (if (%eq? lang (quote lua)) "lua-parser" "js-parser")))))
+(define (parser! lang root slot) (let* ((r (parser-ex lang root)) (fs (%car (%cdr r))) (x (nth-of r 2))) (begin (expand-to! fs x (nth-of r 3) slot) (guard-ex! (ex-key fs x) (case lang ((lua) "lua-parser") ((qc) "qc-parser") (else "js-parser"))))))
 (define (module? src name)
   (if (ends? ".mjs" name) #t
       (let ((a (%find src "/*---" 0)))
