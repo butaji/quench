@@ -100,6 +100,8 @@
 (define (text-sym? v) (if (%eq? v NULL) #f #t))
 (define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
 (define (cls? v c) (if (obj? v) (%eq? (%load v 2) c) #f))
+; an object's internal data (a builtin's slots: a Date's time value, an Intl object's record)
+(define (obj-data o) (%load o 3))
 (define (callable? v) (cls? v (quote function)))
 (define (truthy? v)
   (cond ((%null? v) #f) ((%eq? v #f) #f) ((%eq? v NULL) #f) ((int? v) (if (%eq? v 0) #f #t))
