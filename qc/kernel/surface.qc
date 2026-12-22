@@ -356,9 +356,10 @@
       (left-of (fn (t seen names) (let ((_ (once! t seen))) (keep (fn (n) (not (lookup t n))) names))))
       (arms
        (fn (bx m cls cs)
-         (if (if (headed? (hd cs)) (%lt 3 (len cs)) 0)
+         (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) 1 (some many-headed? cs)) 0)
              (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms m cls cs)))
              (if-arms bx m cls cs))))
+      (many-headed? (fn (c) (if c (open-head? c) 0)))
       (case-arms
        (fn (m cls cs)
          (if (%null? cls) cls
@@ -380,7 +381,8 @@
          (if (pair? x)
              (if (%eq? (hd x) (quote or)) (kinds-in t (tl x) acc)
                  (if (%eq? (hd x) (quote seq)) (let ((_ (kinds-of t (nth x 1) (quote ())))) (with (quote "nil") (with (quote list) acc)))
-                     (if (%eq? (hd x) (quote lits)) (with (quote sym) acc) (refused (quote unknown-type) x))))
+                     (if (%eq? (hd x) (quote lits)) (with (quote sym) acc)
+                         (if (%eq? (hd x) (quote quote)) (with (quote "nil") acc) (refused (quote unknown-type) x)))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool sym))))
       (kind-table (hashed kind-rows))

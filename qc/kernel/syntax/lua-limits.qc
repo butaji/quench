@@ -83,4 +83,4 @@
 (define (check-ups f cx t)
   (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (nm-set-of (map decl-name (cx-active cx))))) #f)
       (ps-error-line t (%symcat "too many upvalues (limit is 255) in " (where-text (fld f 4)))) f))
-(define (outer-count f outer) (len (uniq (keep (fn (n) (nm-has? outer n)) (map (fn (p) (%car p)) (free-names f))))))
+(define (outer-count f outer) (len (uniq (keep (fn (n) (nm-has? outer n)) (map (fn (p) (%car p)) (match f ((Func ps _ b _ _ _ _) (free-names (names-in ps) b)) (else (quote ()))))))))
