@@ -8,8 +8,6 @@
 (define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
 
 ; ---- lists and nodes ----
-(define (first xs) (if (%null? xs) (quote ()) (%car xs)))
-(define (kid e i) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))))
 (define (list1 v) (%cons v (quote ())))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
@@ -54,14 +52,12 @@
     (if (if (%null? b) #f (%lt n (%len b))) b
         (let ((nb (%alloc (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
           (begin (copy-words b nb 0 n) (%store o T-SLOTS nb) nb)))))
-(define (copy-words from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (copy-words from to (%add i 1) n)) 0))
 (define (to-dict o)
   (let ((ks (shape-keys (%load o T-SHAPE))) (b (%load o T-SLOTS)))
     (begin (%store o T-SHAPE DICT) (%store o T-SLOTS (quote ())) (dict-fill o ks b 0))))
 (define (dict-fill o ks b i)
   (if (%null? ks) 0 (begin (body-set o (%car ks) (%load b i)) (dict-fill o (%cdr ks) b (%add i 1)))))
 (define (cap b) (%div (%sub (%len b) 1) 2))
-(define (key-at b i) (%load b (%add 1 (%mul 2 i))))
 (define (probe b k i n)
   (cond ((%lt n 1) -1)
         ((%null? (key-at b i)) -1)
@@ -126,8 +122,7 @@
 ; innermost first, of bindings (name . slot), level marks (a box of the level's next free slot) and language
 ; marks; a name's address (depth . slot) is static, so reading it is depth parent loads and one slot load.
 (define (new-level sc) (%cons (box 1) sc))
-(define (mark? e) (%eq? (%kind e) (quote ptr)))
-(define (level-box sc) (if (mark? (%car sc)) (%car sc) (level-box (%cdr sc))))
+(define (level-box sc) (if (table? (%car sc)) (%car sc) (level-box (%cdr sc))))
 (define (bind1 name sc) (let* ((b (level-box sc)) (i (%load b 0))) (begin (%store b 0 (%add i 1)) (%cons (%cons name i) sc))))
 (define (bind-sc names sc) (if (%null? names) sc (bind-sc (%cdr names) (bind1 (%car names) sc))))
 ; a cell binding: its slot holds a box, made by the binding's statement each time it runs (the slot is negated)
@@ -137,11 +132,10 @@
 (define (addr name sc) (addr-at name sc 0))
 (define (addr-at name sc d)
   (cond ((%null? sc) (quote ()))
-        ((mark? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
+        ((table? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
         ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) name) #f) (%cons d (%cdr (%car sc))))
         (else (addr-at name (%cdr sc) d))))
 (define (up env d) (if (%eq? d 0) env (up (%load env 0) (%sub d 1))))
-(define (count xs) (if (%null? xs) 0 (%add 1 (count (%cdr xs)))))
 ; the k newest bindings of sc, oldest first
 (define (fresh k sc acc) (if (%eq? k 0) acc (fresh (%sub k 1) (%cdr sc) (%cons (%car sc) acc))))
 ; a function's vararg name VA is its last name: it takes the values left over
@@ -156,7 +150,7 @@
 ; a level of names over sc: body compiles the level's code from its scope; the run makes the frame,
 ; its parent env, and fills the names from vals. The frame's size is known once the body is compiled.
 (define (level-run sc names body)
-  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (count names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
+  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (len names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
     (fn (env vals) (let ((f (%alloc n))) (begin (%store f 0 env) (code (fill f es vals)))))))
 (define (level-size sc) (%load (level-box sc) 0))
 ; a level of one name, given its value
@@ -168,7 +162,6 @@
   (let* ((lsc (new-level sc)) (code (body lsc)) (n (level-size lsc)))
     (fn (env) (let ((f (%alloc n))) (begin (%store f 0 env) (code f))))))
 ; the env of JS's scopes (a list of one-word boxes); Lua's levels are frames
-(define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))

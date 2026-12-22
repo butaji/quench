@@ -22,7 +22,7 @@
 ; block's token, tail filled once the block's tails exist.
 (define (cblock-end ss scs end)
   (let* ((token (%alloc 1)) (cells (label-cells ss token)) (outer (%load LABELS 0)))
-    (begin (%store LABELS 0 (cat cells outer))
+    (begin (%store LABELS 0 (app cells outer))
            (let ((ts (block-tails ss scs end)))
              (begin (%store LABELS 0 outer)
                     (fill-labels ss ts cells)
@@ -65,7 +65,7 @@
 ; ---- the statements
 ; a local's values are computed in the scope before it, into its slots of the current level (post's newest)
 (define (cs-local s sc post)
-  (let* ((names (%cdr (kid s 1))) (es (fresh (count names) post (quote ()))) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
+  (let* ((names (%cdr (kid s 1))) (es (fresh (len names) post (quote ()))) (vs (cx-list (%cdr (kid s 2)) sc cxm)))
     (fn (env) (begin (fill env es (vs env)) NORMAL))))
 (define (cs-localfunc s post)
   (let ((i (%cdr (%car post))) (f (cx (kid s 2) post)))
@@ -105,7 +105,6 @@
         (let ((h (cx e sc))) (fn (env) (%cons RET (%cons (h env) (quote ())))))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (%cons RET (vs env)))))))
 ; the items of a node without its trailing line
-(define (drop-last xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (drop-last (%cdr xs)))))
 (define (cs-if ks sc)
   (cond ((%null? ks) (fn (env) NORMAL))
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
@@ -191,7 +190,7 @@
           ((%eq? t (quote assign)) (cs-assign s sc))
           ((%eq? t (quote function)) (cs-function s sc))
           ((%eq? t (quote return)) (cs-return s sc))
-          ((%eq? t (quote if)) (cs-if (drop-last (%cdr s)) sc))
+          ((%eq? t (quote if)) (cs-if (butlast (%cdr s)) sc))
           ((%eq? t (quote while)) (cs-while s sc))
           ((%eq? t (quote repeat)) (cs-repeat s sc))
           ((%eq? t (quote fornum)) (cs-fornum s sc))

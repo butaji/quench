@@ -1,7 +1,6 @@
 ; lua-lib.qc: Lua 5.4's base, table, math, io and os libraries on the shared core, as data: a library is a table
 ; of rows (name . function), a function taking this (unused) and its argument list, returning its result list.
 ; Argument errors name the function as a Lua call site does ("insert"). LIB lists the globals.
-(define (nth xs i) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (argd xs i d) (nth-or xs i d))
 (define (argc xs) (dlen xs))
 (define (sym-codes s) (codes-range s 0 (%byte-len s)))
@@ -57,14 +56,13 @@
 (define (lib-tostring xs)
   (let* ((v (want-any xs 0 "tostring")) (h (meta-of v (quote __tostring))))
     (list1 (if (%null? h) (tostr v) (first-call h (list1 v))))))
-(define (no-base-number v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
 ; the integer in base b of s, with spaces around and an optional sign (the shared text parser)
 (define (base-number s b) (let ((t (ttrim s tascii-space?))) (ttext->int t 0 (tlen t) b)))
 (define (based-number xs)
   (let* ((s (want-str xs 0 "tonumber")) (b (want-int xs 1 "tonumber")))
     (if (if (%lt b 2) #t (%lt 36 b)) (bad-arg 2 "tonumber" "base out of range") (base-number s b))))
 (define (lib-tonumber xs)
-  (list1 (if (absent-arg? xs 1) (no-base-number (want-any xs 0 "tonumber")) (based-number xs))))
+  (list1 (if (absent-arg? xs 1) (arith-num (want-any xs 0 "tonumber")) (based-number xs))))
 (define (drop-n xs n) (if (%lt n 1) xs (if (%null? xs) xs (drop-n (%cdr xs) (%sub n 1)))))
 ; the Lua index of select's argument n, given m values after it: negative counts from the end
 (define (select-index n m) (cond ((%lt n 0) (%add (%add m 1) n)) ((%lt (%add m 1) n) (%add m 1)) (else n)))
@@ -303,12 +301,10 @@
   (if (%null? xs) 0 (begin (emit! (write-text (%car xs) fname d)) (write-values (%cdr xs) fname (%add d 1)))))
 (define (lib-io-write xs) (begin (write-values xs "write" 1) (list1 STDOUT)))
 (define (lib-file-write xs) (begin (write-values (rest-of xs) "write" 1) (list1 (first xs))))
-(define (lib-io-read xs) (list1 (quote ())))
 
 ; ---- os: the clock, the time in seconds (UTC: the chunk has no time zone), and os.date's fields and text
 (define SECS-PER-DAY 86400) (define SECS-PER-HOUR 3600) (define SECS-PER-MIN 60)
 (define (lib-os-clock xs) (list1 (%clock)))
-(define (lib-os-getenv xs) (list1 (quote ())))
 (define (lib-os-exit xs) (%exit (argd xs 0 0)))
 (define (lib-os-time xs) (list1 (if (absent-arg? xs 0) (%now) (date-seconds (want-table xs 0 "time")))))
 ; the field k of date table t, an integer (default d when absent)
@@ -329,8 +325,7 @@
     (list (%add yoe (%add (%mul era 400) (if (%lt m 3) 1 0))) m d (%div day SECS-PER-HOUR) (%div (%rem day SECS-PER-HOUR) SECS-PER-MIN) (%rem day SECS-PER-MIN))))
 (define DATE-KEYS (quote (year month day hour min sec)))
 (define DATE-CONV (list (%cons 89 0) (%cons 109 1) (%cons 100 2) (%cons 72 3) (%cons 77 4) (%cons 83 5)))
-(define (date-table c) (mk-table (zip-pairs DATE-KEYS c)))
-(define (zip-pairs ks vs) (if (%null? ks) (quote ()) (%cons (%cons (%car ks) (%car vs)) (zip-pairs (%cdr ks) (%cdr vs)))))
+(define (date-table c) (mk-table (zip DATE-KEYS c)))
 ; a format's %X (X a conversion letter of DATE-CONV) as two digits; other characters as they are
 (define (date-text fmt c)
   (let loop ((cs (sym-codes fmt)) (acc (quote ())))
@@ -339,7 +334,7 @@
            (loop (%cdr (%cdr cs)) (%cons (date-spec (%car (%cdr cs)) c) acc)))
           (else (loop (%cdr cs) (%cons (%symbytes (list (%car cs))) acc))))))
 (define (date-spec k c)
-  (let ((e (lib-entry k DATE-CONV))) (if (%eq? (%kind e) (quote list)) (pad2 (nth c (%cdr e))) "%")))
+  (let ((e (lib-entry k DATE-CONV))) (if (%eq? (%kind e) (quote list)) (pad2 (kid c (%cdr e))) "%")))
 (define (pad2 n) (if (%lt n 10) (%symcat "0" (int-text n)) (int-text n)))
 (define (lib-os-date xs)
   (let* ((fmt (text-arg-or xs 0 "%Y-%m-%d %H:%M:%S" "date")) (c (civil-of (if (absent-arg? xs 1) (%now) (want-int xs 1 "date")))))
@@ -402,7 +397,7 @@
 (define IOLIB (mk-table (list (row 'write lib-io-write) (row 'read lib-io-read) (%cons (quote stdout) STDOUT))))
 (define OSLIB
   (mk-table (list (row 'time lib-os-time) (row 'clock lib-os-clock) (row 'date lib-os-date)
-                  (row 'getenv lib-os-getenv) (row 'exit lib-os-exit))))
+                  (row 'getenv lib-io-read) (row 'exit lib-os-exit))))
 ; "lib.name" for the library function f whose field is fname, else ()
 (define (qualified-name f fname libs)
   (if (%null? libs) (quote ())
@@ -440,7 +435,7 @@
 ; the chunk name's bytes: "=x" and "@x" are x, else [string "first line..."]
 (define (load-name s nm)
   (if (%null? nm)
-      (cat (sym-codes (quote "[string \"")) (cat (first-line (sym-codes s)) (sym-codes (quote "\"]"))))
+      (app (sym-codes (quote "[string \"")) (app (first-line (sym-codes s)) (sym-codes (quote "\"]"))))
       (let ((c (sym-codes nm))) (if (if (%null? c) #f (if (%eq? (%car c) 61) #t (%eq? (%car c) 64))) (%cdr c) c))))
 (define (first-line cs)
   (cond ((%null? cs) cs) ((%eq? (%car cs) 10) (sym-codes (quote "..."))) (else (%cons (%car cs) (first-line (%cdr cs))))))

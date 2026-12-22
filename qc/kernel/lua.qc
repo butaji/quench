@@ -23,9 +23,8 @@
 (define NOSITE (%cons EMPTY EMPTY))
 
 (define (truthy? v) (if (%null? v) #f (if (%eq? v #f) #f #t)))
-(define (text-sym? v) #t)
+(define (text-sym? v) (always? v))
 (define (fn? v) (%eq? (%kind v) (quote fn)))
-(define (table? v) (%eq? (%kind v) (quote ptr)))
 (define (toint v) (if (flt? v) (%f2i v) v))
 (define (lua-len v) (len-apply v NOSITE))
 (define (type-name v) (lib-type-name v))
@@ -44,8 +43,6 @@
   (let ((hit (lib-entry name LIB)))
     (if (%eq? (%kind hit) (quote list)) (cx-const (%cdr hit)) (fn (env) (get-own G name)))))
 (define (set-global name v) (set-own G name v))
-(define (lib-entry name lib)
-  (if (%null? lib) 0 (if (%eq? (%car (%car lib)) name) (%car lib) (lib-entry name (%cdr lib)))))
 
 ; ---- descriptions of operands, for messages
 (define (desc-of kind n) (%symcat (%symcat (%symcat (quote " (") kind) (%symcat (quote " '") n)) (quote "')")))
@@ -65,9 +62,8 @@
         ((%eq? (%car sc) BOUNDARY) #t)
         (else (upvalue? n (%cdr sc)))))
 ; the position of a node: "CHUNK:LINE: " from its trailing line item, the chunk's name at the bottom of sc
-(define (last-item e) (if (%null? (%cdr e)) (%car e) (last-item (%cdr e))))
 (define (chunk-of sc) (if (%null? (%cdr sc)) (%cdr (%car sc)) (chunk-of (%cdr sc))))
-(define (pos-of e sc) (%symcat (%symcat (chunk-of sc) (quote ":")) (%symcat (%symbytes (int-codes (last-item e))) (quote ": "))))
+(define (pos-of e sc) (%symcat (%symcat (chunk-of sc) (quote ":")) (%symcat (%symbytes (int-codes (last-of e))) (quote ": "))))
 (define (site-of e sub sc) (%cons (pos-of e sc) (describe sub sc)))
 (define (lua-error-at s msg) (lua-error (%symcat (%car s) msg)))
 (define (kind-error what v s) (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") what) (type-name v)) (%symcat (quote " value") (%cdr s)))))
@@ -76,7 +72,6 @@
 (define (lua-error msg) (shift k (%cons (quote error) msg)))
 
 ; ---- numbers in arithmetic: a number, or a string that reads as one (else nil)
-(define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
 (define (bit-int v s)
   (cond ((int? v) v)
         ((if (flt? v) (%feq v (%i2f (%f2i v))) #f) (%f2i v))
@@ -143,7 +138,7 @@
 ; a float modulus: fmod, plus the divisor when the signs differ (a zero result keeps its sign)
 ; Lua 5.4's luai_nummod: fmod, then y added when m > 0 and y < 0, or when m < 0 and y differs from m
 (define (flt-mod x y)
-  (let ((m (%frem x y))) (if (if (%flt 0.0 m) (%flt y 0.0) (if (%flt m 0.0) (not-b (%feq y m)) #f)) (%fadd m y) m)))
+  (let ((m (%frem x y))) (if (if (%flt 0.0 m) (%flt y 0.0) (if (%flt m 0.0) (not (%feq y m)) #f)) (%fadd m y) m)))
 (define (lua-idiv a b s)
   (if (ints? a b)
       (if (%eq? b 0) (lua-error-at s (quote "attempt to perform 'n//0'"))
@@ -207,7 +202,6 @@
 (define (str-arith-error ev x y s)
   (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") (%symbytes (%cdr (%cdr (sym-codes ev))))) (quote " a '"))
                            (%symcat (%symcat (type-name x) (quote "' with a '")) (%symcat (type-name y) (quote "'"))))))
-(define (not-null? v) (if (%null? v) #f #t))
 (define (tostr v)
   (cond ((int? v) (%symbytes (int-codes v)))
         ((str? v) v)
@@ -323,13 +317,13 @@
          (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (no-labels (fn () (cblock (%cdr (kid e 3)) lsc)))))))
     (if (%null? cells)
         (fn (env) (fn (this args) (ret-vals (run env (%cons this args)))))
-        (let ((n (%add 1 (count cells))))
+        (let ((n (%add 1 (len cells))))
           (fn (env) (let ((cenv (capture env cells (%alloc n) 1))) (fn (this args) (ret-vals (run cenv (%cons this args))))))))))
 ; A closure keeps the cell bindings it sees (lang.qc's bind-cells) as they are when it is made: its environment is
 ; a capture level holding their boxes, so a later run of a cell's local statement makes a new variable for it.
 (define (visible-cells sc0 sc d)
   (cond ((%null? sc) (quote ()))
-        ((mark? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
+        ((table? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
         ((if (%eq? (%kind (%car sc)) (quote list)) (if (%eq? (%kind (%cdr (%car sc))) (quote int)) (%lt (%cdr (%car sc)) 0) #f) #f)
          (let ((a (addr (%car (%car sc)) sc0)) (more (visible-cells sc0 (%cdr sc) d)))
            (if (if (%eq? (%car a) d) (%eq? (%cdr a) (%cdr (%car sc))) #f) (%cons (%cons (%car (%car sc)) a) more) more)))
@@ -393,4 +387,4 @@
                 (set! OUT (quote ()))
                 (call (chunk-fn tree) (quote ()) (quote ()))
                 (%symbytes (out-codes (rev-into OUT (quote ())))))))
-(define (out-codes ss) (if (%null? ss) (quote ()) (cat (sym-codes (%car ss)) (out-codes (%cdr ss)))))
+(define (out-codes ss) (if (%null? ss) (quote ()) (app (sym-codes (%car ss)) (out-codes (%cdr ss)))))

@@ -12,9 +12,8 @@
   (if (%null? rows) t (uni-put-aliases (tbl-put! t (%car (%car rows)) (%car (%cdr (%car rows)))) (%cdr rows))))
 (define UNI-GC-ALIAS-TBL (uni-put-aliases (tbl-new 128) UNI-GC-ALIASES))
 (define UNI-SC-ALIAS-TBL (uni-put-aliases (tbl-new 256) UNI-SC-ALIASES))
-(define (uni-count xs n) (if (%null? xs) n (uni-count (%cdr xs) (%add n 1))))
 (define (uni-fill! b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (uni-fill! b (%cdr xs) (%add i 1)))))
-(define (uni-block xs) (uni-fill! (%alloc (uni-count xs 0)) xs 0))  ; the flat ranges as a block
+(define (uni-block xs) (uni-fill! (%alloc (sort-len xs 0)) xs 0))  ; the flat ranges as a block
 (define (uni-in? b c) (uni-bisect b c 0 (%shr (%len b) 1)))         ; 1 if some range [lo, hi] of block b holds c
 (define (uni-bisect b c lo hi)                                     ; the ranges [lo, hi) of b
   (if (%le hi lo) 0
