@@ -42,7 +42,7 @@
     (begin
       (def-accessor P (quote buffer) (native "get buffer" 0 (bi-run (quote dataview) (quote ()) (fn (d) (%load (obj-data d) 0)))) (quote ()) 4)
       (def-accessor P (quote byteLength) (native "get byteLength" 0 (bi-run (quote dataview) (quote ()) (fn (d) (dv-len (dv-live (obj-data d)))))) (quote ()) 4)
-      (def-accessor P (quote byteOffset) (native "get byteOffset" 0 (bi-run (quote dataview) (quote ()) (fn (d) (%load (dv-live (obj-data d)) 2)))) (quote ()) 4)
+      (def-accessor P (quote byteOffset) (native "get byteOffset" 0 (bi-run (quote dataview) (quote ()) (fn (d) (if (dv-oob? (obj-data d)) 0 (%load (obj-data d) 2))))) (quote ()) 4)
       (def-data P SYM-TOSTRINGTAG (quote DataView) 4)
       (ty-each (ty-kinds) (fn (r) (if (%eq? (kind-base r) (quote Uint8Clamped)) 0 (def-builtins P (dv-rows r)))))
       (def-builtins P (dv-rows (ty-f16-row)))
