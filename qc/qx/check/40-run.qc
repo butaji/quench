@@ -97,7 +97,7 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (offline-laws) qlaws)) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) qlaws)) (quote ()))))
               (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))

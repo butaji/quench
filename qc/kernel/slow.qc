@@ -1,124 +1,132 @@
 ; slow.qc: the rules by which qx refuses to build slow QC (qc/kernel/LAWS.md). (slow-check FORMS) takes
-; a program's top-level forms, quoted, and returns its violations, each a list (FUNCTION RULE WHAT FIX);
-; () when the program passes. A rule reads only the program's text, so it costs one walk of it.
+; a program's top-level forms (QC source, or a KQ term in a list), quoted, and returns its violations,
+; each a list (FUNCTION RULE WHAT FIX); () when the program passes. Needs lib/table.qc.
 ;
-; A list walk is a function that calls itself on (%cdr P) for its parameter P. An append walk copies
-; P cell by cell, (%cons (%car P) (SELF .. (%cdr P) ..)), onto a tail that is not empty when P ends
-; (app, snoc). A loop is a function that calls itself.
-; Rule append-in-loop: a loop must not pass on an append walk of its own parameter (appending at the end
-; of an accumulator copies it in every pass: quadratic).
+; One walk of each function's body gives its summary; every rule is a row that reads summaries only, so
+; a new rule adds a row and not a pass. A function is a (define (NAME PARAM...) BODY...) or a let binding
+; (NAME (fn (PARAM...) BODY)) or a named let. A loop is a function that calls itself. A list walk calls itself on
+; (%cdr P) for its parameter P; an append walk copies P cell by cell, (%cons (%car P) (SELF ..)), onto a
+; tail that is a list when P ends (app, snoc); a search walk allocates nothing (len, nth, mem?, assq).
 
-(define (pair? x) (%eq? (%kind x) (quote list)))
+; ---- functions
+(define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
-(define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
-(define (cat xs ys) (if (%null? xs) ys (%cons (%car xs) (cat (%cdr xs) ys))))
-
-; ---- the program's functions: (NAME PARAMS BODY) of each (define (NAME PARAM...) BODY...)
-(define (fn-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (%car (%cdr f))) #f) #f))
-(define (defs forms acc)
-  (cond ((%null? forms) acc)
-        ((fn-def? (%car forms))
-         (let ((head (%car (%cdr (%car forms)))))
-           (defs (%cdr forms) (%cons (list (%car head) (%cdr head) (%cdr (%cdr (%car forms)))) acc))))
-        (else (defs (%cdr forms) acc))))
-(define (def-name d) (%car d))
-(define (def-params d) (%car (%cdr d)))
-(define (def-body d) (%car (%cdr (%cdr d))))
-
-; ---- the calls of NAME in a body, not inside quoted data: each the list of its arguments
-(define (calls-of name e acc)
-  (cond ((not-code? e) acc)
-        ((%eq? (%car e) name) (calls-in name (%cdr e) (%cons (%cdr e) acc)))
-        (else (calls-in name e acc))))
-(define (calls-in name es acc)
-  (if (pair? es) (calls-in name (%cdr es) (calls-of name (%car es) acc)) acc))
-(define (not-code? e)
-  (if (pair? e) (if (%eq? (%car e) (quote quote)) #t (%eq? (%car e) (quote quasiquote))) #t))
-
-; ---- every call in a body: (HEAD ARGS) for each application of a symbol head
-(define (apps e acc)
-  (cond ((not-code? e) acc)
-        ((sym? (%car e)) (apps-in (%cdr e) (%cons e acc)))
-        (else (apps-in e acc))))
-(define (apps-in es acc) (if (pair? es) (apps-in (%cdr es) (apps (%car es) acc)) acc))
-
-; ---- the positions a function walks: i where some call of itself passes (%cdr Pi) as argument i
-(define (walked d)
-  (let ((self (calls-in (def-name d) (def-body d) (quote ()))))
-    (walked-at (def-params d) 0 self (quote ()))))
-(define (walked-at ps i self acc)
-  (cond ((not (pair? ps)) acc)
-        ((cdr-passed? (%car ps) i self) (walked-at (%cdr ps) (%add i 1) self (%cons i acc)))
-        (else (walked-at (%cdr ps) (%add i 1) self acc))))
-(define (cdr-passed? p i calls)
-  (cond ((%null? calls) #f)
-        ((cdr-of? p (arg-at (%car calls) i)) #t)
-        (else (cdr-passed? p i (%cdr calls)))))
-(define (cdr-of? p a) (if (pair? a) (if (%eq? (%car a) (quote %cdr)) (if (pair? (%cdr a)) (%eq? (%car (%cdr a)) p) #f) #f) #f))
 (define (not x) (if x #f #t))
-(define (arg-at args i) (cond ((not (pair? args)) 0) ((%eq i 0) (%car args)) (else (arg-at (%cdr args) (%sub i 1)))))
+(define (second x) (%car (%cdr x)))
+(define (quoted? e) (if (pair? e) (case (%car e) ((quote quasiquote) #t) (else #f)) #t))
+(define (fn-def? f) (if (pair? f) (if (%eq? (%car f) (quote define)) (pair? (second f)) #f) #f))
+(define (fn-bind? b) (if (pair? b) (if (sym? (%car b)) (if (pair? (%cdr b)) (fn-form? (second b)) #f) #f) #f))
+(define (fn-form? e) (if (pair? e) (if (%eq? (%car e) (quote fn)) (pair? (%cdr e)) #f) #f))
 
-; ---- the walks of the program: (NAME POSITIONS KIND) for each function that walks a parameter, KIND
-; append or other
-(define (walks ds acc)
-  (if (%null? ds) acc
-      (let ((w (walked (%car ds))))
-        (walks (%cdr ds) (if (%null? w) acc (%cons (list (def-name (%car ds)) w (walk-kind (%car ds) w)) acc))))))
-(define (walk-entry name ws) (cond ((%null? ws) (quote ())) ((%eq? (%car (%car ws)) name) (%car ws)) (else (walk-entry name (%cdr ws)))))
-(define (walk-of name ws) (let ((w (walk-entry name ws))) (if (%null? w) w (%car (%cdr w)))))
-(define (walk-is? name kind ws) (let ((w (walk-entry name ws))) (if (%null? w) #f (%eq? (%car (%cdr (%cdr w))) kind))))
-(define (walk-kind d w)
-  (let ((p (arg-at (def-params d) (%car w))))
-    (if (if (copies? d p) (tail-kept? p (tests d)) #f) (quote append) (quote other))))
-; the (TEST THEN ...) of each if and cond clause of d's body
-(define (tests d) (clauses (calls-in (quote cond) (def-body d) (quote ())) (calls-in (quote if) (def-body d) (quote ()))))
-(define (clauses conds acc) (if (%null? conds) acc (clauses (%cdr conds) (cat (%car conds) acc))))
-; some (if (%null? p) TAIL ...) has a TAIL that is a list other than p: another parameter, or a list built there
-(define (tail-kept? p ifs)
-  (cond ((%null? ifs) #f)
-        ((if (null-test? p (arg-at (%car ifs) 0)) (list-tail? p (arg-at (%car ifs) 1)) #f) #t)
-        (else (tail-kept? p (%cdr ifs)))))
+; every function of the forms es, consed onto acc: (NAME PARAMS BODY), BODY a list of expressions
+(define (fns-in es acc) (if (pair? es) (fns-in (%cdr es) (fns-of (%car es) acc)) acc))
+(define (fns-of e acc)
+  (cond ((quoted? e) acc)
+        ((fn-def? e) (fns-in (%cdr (%cdr e)) (%cons (list (%car (second e)) (%cdr (second e)) (%cdr (%cdr e))) acc)))
+        ((%eq? (%car e) (quote let))
+         (if (sym? (second e))
+             (fns-in (%cdr e) (%cons (list (second e) (map car-of (arg-of (%cdr e) 1)) (%cdr (%cdr (%cdr e)))) acc))
+             (fns-in (%cdr e) (let-fns (second e) acc))))
+        (else (fns-in e acc))))
+(define (car-of b) (if (pair? b) (%car b) b))
+(define (let-fns bs acc)
+  (cond ((not (pair? bs)) acc)
+        ((fn-bind? (%car bs))
+         (let ((b (%car bs))) (let-fns (%cdr bs) (%cons (list (%car b) (second (second b)) (%cdr (%cdr (second b)))) acc))))
+        (else (let-fns (%cdr bs) acc))))
+
+; ---- summaries: one walk of a body. A summary is a block: name, params, the argument lists of its calls
+; of itself, its applications (HEAD ARG...), its branches (TEST THEN) of if and cond
+(define (S-NAME) 0)
+(define (S-PARAMS) 1)
+(define (S-SELF) 2)
+(define (S-APPS) 3)
+(define (S-TESTS) 4)
+(define (S-WORDS) 5)
+(define (summary f)
+  (let ((s (%alloc (S-WORDS))))
+    (begin (%store s (S-NAME) (%car f)) (%store s (S-PARAMS) (second f))
+           (%store s (S-SELF) (quote ())) (%store s (S-APPS) (quote ())) (%store s (S-TESTS) (quote ()))
+           (scan-all (%car (%cdr (%cdr f))) s) s)))
+(define (push! s slot x) (%store s slot (%cons x (%load s slot))))
+(define (scan-all es s) (if (pair? es) (begin (scan (%car es) s) (scan-all (%cdr es) s)) s))
+(define (scan e s)
+  (if (quoted? e) s
+      (begin (if (sym? (%car e)) (note-app e s) s) (scan-all e s))))
+(define (note-app e s)
+  (begin (push! s (S-APPS) e)
+         (if (%eq? (%car e) (%load s (S-NAME))) (push! s (S-SELF) (%cdr e)) s)
+         (cond ((%eq? (%car e) (quote if)) (push! s (S-TESTS) (%cdr e)))
+               ((%eq? (%car e) (quote cond)) (scan-clauses (%cdr e) s))
+               (else s))))
+(define (scan-clauses cs s) (if (pair? cs) (begin (if (pair? (%car cs)) (push! s (S-TESTS) (%car cs)) s) (scan-clauses (%cdr cs) s)) s))
+
+; ---- walks: name -> (POSITIONS KIND), KIND append, search or other
+(define (arg-of args i) (cond ((not (pair? args)) 0) ((%eq i 0) (%car args)) (else (arg-of (%cdr args) (%sub i 1)))))
+(define (op-of? op p a) (if (pair? a) (if (%eq? (%car a) op) (if (pair? (%cdr a)) (%eq? (second a) p) #f) #f) #f))
+(define (some? f xs) (cond ((%null? xs) #f) ((f (%car xs)) #t) (else (some? f (%cdr xs)))))
+(define (walked s)
+  (let go ((ps (%load s (S-PARAMS))) (i 0) (acc (quote ())))
+    (cond ((not (pair? ps)) acc)
+          ((some? (fn (args) (op-of? (quote %cdr) (%car ps) (arg-of args i))) (%load s (S-SELF))) (go (%cdr ps) (%add i 1) (%cons i acc)))
+          (else (go (%cdr ps) (%add i 1) acc)))))
+(define (ALLOCATING) (tbl-set-of (quote (%cons %alloc list quasiquote %symcat %symbytes %bytes-new fn))))
+(define (walk-kind s at alloc)
+  (let ((p (arg-of (%load s (S-PARAMS)) (%car at))))
+    (cond ((appends? s p) (quote append))
+          ((some? (fn (a) (tbl-has? alloc (%car a))) (%load s (S-APPS))) (quote other))
+          (else (quote search)))))
+(define (appends? s p)
+  (if (some? (fn (a) (copy-cons? s p a)) (%load s (S-APPS)))
+      (some? (fn (t) (if (op-of? (quote %null?) p (%car t)) (list-tail? p (arg-of (%cdr t) 0)) #f)) (%load s (S-TESTS)))
+      #f))
+(define (copy-cons? s p a)
+  (if (%eq? (%car a) (quote %cons))
+      (if (op-of? (quote %car) p (arg-of (%cdr a) 0)) (self-app? s (arg-of (%cdr a) 1)) #f)
+      #f))
+(define (self-app? s a) (if (pair? a) (%eq? (%car a) (%load s (S-NAME))) #f))
 (define (list-tail? p a)
   (cond ((sym? a) (not (%eq? a p)))
-        ((pair? a) (mem? (%car a) (quote (%cons list list1))))
+        ((pair? a) (case (%car a) ((%cons list list1) #t) (else #f)))
         (else #f)))
-(define (null-test? p a) (if (pair? a) (if (%eq? (%car a) (quote %null?)) (if (pair? (%cdr a)) (%eq? (%car (%cdr a)) p) #f) #f) #f))
-; d copies its parameter p: some (%cons (%car p) (SELF ...)) in its body
-(define (copies? d p) (copy-cons? d p (calls-in (quote %cons) (def-body d) (quote ()))))
-(define (copy-cons? d p conses)
-  (cond ((%null? conses) #f)
-        ((if (car-of? p (arg-at (%car conses) 0)) (self-call? d (arg-at (%car conses) 1)) #f) #t)
-        (else (copy-cons? d p (%cdr conses)))))
-(define (car-of? p a) (if (pair? a) (if (%eq? (%car a) (quote %car)) (if (pair? (%cdr a)) (%eq? (%car (%cdr a)) p) #f) #f) #f))
-(define (self-call? d a) (if (pair? a) (%eq? (%car a) (def-name d)) #f))
+(define (walks ss)
+  (let ((t (tbl-new 0)) (alloc (ALLOCATING)))
+    (let go ((ss ss))
+      (if (%null? ss) t
+          (let ((at (walked (%car ss))))
+            (begin (walk-put! t (%load (%car ss) (S-NAME)) (if (%null? at) (AMBIGUOUS) (list at (walk-kind (%car ss) at alloc))))
+                   (go (%cdr ss))))))))
+; a name that several functions have (named lets called loop) is no walk: which one a call means is not
+; read here
+(define (AMBIGUOUS) (list (quote ()) (quote other)))
+(define (walk-put! t name w) (tbl-put! t name (if (tbl-has? t name) (AMBIGUOUS) w)))
+; the arguments of the application a at the positions its head walks, when the head is a walk of kind
+(define (walked-args a kind ws)
+  (let ((w (tbl-get ws (%car a) #f)))
+    (if (if w (%eq? (second w) kind) #f) (map (fn (i) (arg-of (%cdr a) i)) (%car w)) (quote ()))))
 
-; ---- rule append-in-loop
-(define (loop-violations d ws)
-  (let ((self (calls-in (def-name d) (def-body d) (quote ()))))
-    (if (%null? self) (quote ()) (rebuilds d ws (def-params d) 0 self))))
+; ---- rule rows: each (s ws) -> violations of the function of summary s
+(define (violation s rule what fix) (list (%load s (S-NAME)) rule what fix))
+; append-in-loop: argument i of a call of itself is an append walk of its own parameter i
+(define (append-in-loop s ws)
+  (let go ((ps (%load s (S-PARAMS))) (i 0) (acc (quote ())))
+    (cond ((not (pair? ps)) acc)
+          ((some? (fn (args) (appended? (%car ps) (arg-of args i) ws)) (%load s (S-SELF)))
+           (go (%cdr ps) (%add i 1)
+               (%cons (violation s (quote append-in-loop) (list (quote "copies") (%car ps) (quote "to append to its end in every pass, which is quadratic"))
+                                 (quote "cons onto the front and reverse once at the end, or build it in a block"))
+                      acc)))
+          (else (go (%cdr ps) (%add i 1) acc)))))
+(define (appended? p a ws) (if (pair? a) (if (sym? (%car a)) (some? (fn (x) (%eq? x p)) (walked-args a (quote append) ws)) #f) #f))
 
-; the walked arguments of a call (HEAD ARG...) to a walk: the arguments at the walk's positions
-(define (walked-args app ws) (walked-args-at (%cdr app) (walk-of (%car app) ws)))
-(define (walked-args-at args is) (if (%null? is) (quote ()) (%cons (arg-at args (%car is)) (walked-args-at args (%cdr is)))))
-
-; a parameter rebuilt by walking it: argument i of a call of itself is a walk of parameter i
-(define (rebuilds d ws ps i self)
-  (cond ((not (pair? ps)) (quote ()))
-        ((rebuilt? (%car ps) i self ws)
-         (%cons (list (def-name d) (quote append-in-loop)
-                      (list (quote "copies") (%car ps) (quote "to append to its end in every pass, which is quadratic"))
-                      (quote "cons onto the front and reverse once at the end, or build it in a block"))
-                (rebuilds d ws (%cdr ps) (%add i 1) self)))
-        (else (rebuilds d ws (%cdr ps) (%add i 1) self))))
-(define (rebuilt? p i calls ws)
-  (cond ((%null? calls) #f)
-        ((walk-of-param? p (arg-at (%car calls) i) ws) #t)
-        (else (rebuilt? p i (%cdr calls) ws))))
-(define (walk-of-param? p a ws)
-  (if (pair? a) (if (walk-is? (%car a) (quote append) ws) (mem? p (walked-args a ws)) #f) #f))
+(define (RULES) (list append-in-loop))
 
 ; ---- the check
-(define (check-defs ds all ws) (if (%null? ds) (quote ()) (cat (loop-violations (%car ds) ws) (check-defs (%cdr ds) all ws))))
+(define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
+(define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
+(define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (rev ((%car rules) s ws) acc))))
 (define (slow-check forms)
-  (let ((ds (defs forms (quote ()))))
-    (check-defs ds ds (walks ds (quote ())))))
+  (let ((ss (map summary (fns-in forms (quote ())))))
+    (let ((ws (walks ss)) (rules (RULES)))
+      (let go ((ss ss) (acc (quote ())))
+        (if (%null? ss) acc (go (%cdr ss) (each-rule rules (%car ss) ws acc)))))))

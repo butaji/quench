@@ -228,7 +228,7 @@ impl Fun<'_> {
         self.scope.extend(names.iter().zip(&regs).map(|(n, &r)| (n.clone(), Arg::Reg(r))));
         // A register holds what an earlier temporary left in it: a value name that an init up to its own
         // reads is unset (nil) first. Closures' captures are patched, so a closure's name needs no clearing.
-        let frees: Vec<Vec<Name>> = inits.iter().map(|x| { let mut f = Vec::new(); free_vars(x, &mut Vec::new(), &mut f); f }).collect();
+        let frees: Vec<Vec<Name>> = inits.iter().map(|x| free_vars(x, &[])).collect();
         for (j, ((n, &r), init)) in names.iter().zip(&regs).zip(inits).enumerate() {
             if !matches!(&**init, Term::Fn(..)) && frees[..=j].iter().any(|f| f.iter().any(|m| Rc::ptr_eq(m, n))) {
                 let src = self.konst(Value::Nil);
@@ -262,8 +262,7 @@ impl Fun<'_> {
     /// A closure of `params` and `body` into register `dst`. Returns the captures that come from
     /// registers, as (slot, register), for the letrec patch.
     fn closure_into(&mut self, name: Name, params: &[Name], body: &Term, dst: u16) -> Vec<(u16, u16)> {
-        let mut free = Vec::new();
-        free_vars(body, &mut params.to_vec(), &mut free);
+        let free = free_vars(body, params);
         let caps: Vec<(Name, Arg)> = free.into_iter().filter_map(|n| self.lookup(&n).map(|a| (n, a))).collect();
         let from_regs = caps.iter().enumerate().filter_map(|(s, (_, a))| if let Arg::Reg(r) = a { Some((s as u16, *r)) } else { None }).collect();
         let names: Vec<Name> = caps.iter().map(|(n, _)| n.clone()).collect();
@@ -282,31 +281,56 @@ impl Fun<'_> {
     }
 }
 
-/// The variables of `t` not bound in `bound` (the enclosing binders, on entry), each once, in `out`.
-fn free_vars(t: &Term, bound: &mut Vec<Name>, out: &mut Vec<Name>) {
+/// Names by address (names are interned, so the address is the name), hashed as the address.
+#[derive(Default)]
+struct ByAddr(u64);
+impl std::hash::Hasher for ByAddr {
+    fn finish(&self) -> u64 { self.0 }
+    fn write(&mut self, _: &[u8]) { unreachable!("only addresses are hashed") }
+    fn write_usize(&mut self, n: usize) { self.0 = (n as u64 >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15); }
+}
+type Names<V> = std::collections::HashMap<*const String, V, std::hash::BuildHasherDefault<ByAddr>>;
+
+/// The variables of `t` not bound in it, each once, in the order they first occur.
+fn free_vars(t: &Term, params: &[Name]) -> Vec<Name> {
+    let mut bound: Names<u32> = Names::default();
+    let mut seen: Names<()> = Names::default();
+    let mut out = Vec::new();
+    under(&mut bound, params, |b| walk(t, b, &mut seen, &mut out));
+    out
+}
+
+fn walk(t: &Term, bound: &mut Names<u32>, seen: &mut Names<()>, out: &mut Vec<Name>) {
     match t {
         Term::Lit(_) => {}
         Term::Var(n) => {
-            if !bound.iter().any(|b| Rc::ptr_eq(b, n)) && !out.iter().any(|o| Rc::ptr_eq(o, n)) {
+            if !bound.contains_key(&Rc::as_ptr(n)) && seen.insert(Rc::as_ptr(n), ()).is_none() {
                 out.push(n.clone());
             }
         }
-        Term::Fn(ps, body) => under(bound, ps, |bound| free_vars(body, bound, out)),
-        Term::Let(ns, inits, body) => under(bound, ns, |bound| {
-            inits.iter().for_each(|x| free_vars(x, bound, out));
-            free_vars(body, bound, out);
+        Term::Fn(ps, body) => under(bound, ps, |b| walk(body, b, seen, out)),
+        Term::Let(ns, inits, body) => under(bound, ns, |b| {
+            inits.iter().for_each(|x| walk(x, b, seen, out));
+            walk(body, b, seen, out);
         }),
-        Term::If(c, a, b) => [c, a, b].into_iter().for_each(|x| free_vars(x, bound, out)),
-        Term::Reset(b) => free_vars(b, bound, out),
-        Term::Shift(k, b) => under(bound, std::slice::from_ref(k), |bound| free_vars(b, bound, out)),
-        Term::App(xs) | Term::Op(_, xs) => xs.iter().for_each(|x| free_vars(x, bound, out)),
+        Term::If(c, a, b) => [c, a, b].into_iter().for_each(|x| walk(x, bound, seen, out)),
+        Term::Reset(b) => walk(b, bound, seen, out),
+        Term::Shift(k, b) => under(bound, std::slice::from_ref(k), |bd| walk(b, bd, seen, out)),
+        Term::App(xs) | Term::Op(_, xs) => xs.iter().for_each(|x| walk(x, bound, seen, out)),
     }
 }
 
-/// Runs `f` with `names` added to `bound`.
-fn under(bound: &mut Vec<Name>, names: &[Name], f: impl FnOnce(&mut Vec<Name>)) {
-    let mark = bound.len();
-    bound.extend(names.iter().cloned());
+/// Runs `f` with `names` bound (counted, so shadowing nests).
+fn under(bound: &mut Names<u32>, names: &[Name], f: impl FnOnce(&mut Names<u32>)) {
+    names.iter().for_each(|n| *bound.entry(Rc::as_ptr(n)).or_insert(0) += 1);
     f(bound);
-    bound.truncate(mark);
+    for n in names {
+        let p = Rc::as_ptr(n);
+        if let Some(c) = bound.get_mut(&p) {
+            *c -= 1;
+            if *c == 0 {
+                bound.remove(&p);
+            }
+        }
+    }
 }

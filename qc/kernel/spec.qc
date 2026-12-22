@@ -1,4 +1,4 @@
-; spec.qc: the specializer of the one mix, a two-level interpreter of annotated KQ (mix.qc makes the
+; spec.qc: the specializer of the one mix, a two-level interpreter of annotated KQ (bta.qc makes the
 ; annotation). (spec ANN SVALS) is the residual KQ term of ANN = (ROOT LAMTAB FREES) under SVALS, the
 ; static free names' values ((name value) ...). Every choice it makes reads ANN only, so mix applied to
 ; spec with ANN static (P2) and to itself (P3) folds those choices away: compilers come out of mix.
@@ -394,7 +394,30 @@
         ((if (%eq? (%kind t) (quote list)) 0 1) t)
         ((%eq? (%car t) (quote quote)) t)
         ((single-let? t) (simp-let (%car (%car (nth t 1))) (simp (nth (%car (nth t 1)) 1)) (nth t 2)))
-        (else (map simp t))))
+        (else (fold (map simp t)))))
+;; residual folds: an if on a constant, a pure op on constants, a selector on a cons of atoms
+(define (const? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) (if (%eq? (%kind e) (quote sym)) 0 1)))
+(define (cval e) (if (%eq? (%kind e) (quote list)) (nth e 1) e))
+(define (cterm v) (if (if (%eq? (%kind v) (quote int)) 1 (%eq? (%kind v) (quote float))) v (list (quote quote) v)))
+(define (all-const? es) (if (%null? es) 1 (if (const? (%car es)) (all-const? (%cdr es)) 0)))
+(define (cons-of? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote %cons)) 0))
+(define (fold t)
+  (let ((h (%car t)))
+    (cond ((if (%eq? h (quote if)) (const? (nth t 1)) 0) (if (truthy (list (quote S) (cval (nth t 1)))) (nth t 2) (nth t 3)))
+          ((if (mem? h (quote (%car %cdr))) (cons-of? (nth t 1)) 0)
+           (let ((c (nth t 1))) (if (%eq? h (quote %car)) (if (atom? (nth c 2)) (nth c 1) t) (if (atom? (nth c 1)) (nth c 2) t))))
+          ((if (op-head? h) (all-const? (%cdr t)) 0) (fold-op h (map cval (%cdr t)) t))
+          (else t))))
+;; only ops whose result is a number or an existing datum fold (no new string, no pointer identity)
+(define FOLDS (quote (%add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %symbyte)))
+(define (fold-op h vs t)
+  (let ((a (arg vs 0)))
+    (cond ((mem? h (quote (%car %cdr))) (if (%eq? (%kind a) (quote list)) (cterm (if (%eq? h (quote %car)) (%car a) (%cdr a))) t))
+          ((%eq? h (quote %null?)) (if (%null? a) 1 0))
+          ((%eq? h (quote %kind)) (cterm (%kind a)))
+          ((%eq? h (quote %eq?)) (if (mem? (%kind a) (quote (list nil))) t (if (mem? (%kind (arg vs 1)) (quote (list nil))) t (if (%eq? a (arg vs 1)) 1 0))))
+          ((mem? h FOLDS) (let ((row (assoc-name h HOST))) (if (kinds-ok? (nth row 1) vs) (cterm ((nth row 2) a (arg vs 1))) t)))
+          (else t))))
 ;; v bound to e (simplified) around b (not yet): substitutions are decided before b is walked
 (define (simp-let v e b)
   (let ((self (occ v e)))

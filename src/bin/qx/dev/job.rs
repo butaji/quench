@@ -16,7 +16,8 @@ use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::parse;
 
 const EVALUATOR: &str = "qc/kernel/eval.qc";
-const MIX_SRC: &str = "qc/kernel/mix.qc";
+/// The one mix: the specializer, then the binding-time analysis whose `mix` drives it.
+const MIX_SRC: [&str; 2] = ["qc/kernel/spec.qc", "qc/kernel/bta.qc"];
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
@@ -37,7 +38,7 @@ fn meta(program: &str) -> String {
 
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
-    let mix = expand(compiled(MIX_SRC))?;
+    let mix = expand(&format!("{}\n{}\nmix", compiled(MIX_SRC[0]), compiled(MIX_SRC[1])))?;
     let v = ql::kernel::run_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),
