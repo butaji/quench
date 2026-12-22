@@ -1,6 +1,5 @@
 (define TT-CLASS (quote temporal-plain-time))
 (define TT-COUNT 6)
-(define TT-ZEROS (quote (0 0 0 0 0 0)))
 (define TT-HIGHS (quote (23 59 59 999 999 999)))
 (define TT-MINUTE-PREC -2)
 (define TT-AUTO-PREC -1)

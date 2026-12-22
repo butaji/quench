@@ -12,11 +12,6 @@
 (define DOT-SEP (quote (46)))
 (define DIR-SEP (quote (47)))
 
-(define (lib-modules rows)
-  (cond ((%null? rows) (quote ()))
-        ((table? (%cdr (%car rows))) (%cons (%car rows) (lib-modules (%cdr rows))))
-        (else (lib-modules (%cdr rows)))))
-
 (define (file-chunk s) (binary-after-line (hash-line (no-bom s))))
 (define (binary-after-line s)
   (if (%lt (%byte-len s) 2) s (if (%eq? (%symbyte s 0) NEWLINE-CODE) (if (%eq? (%symbyte s 1) ESC-CODE) (%slice s 1 (%byte-len s)) s) s)))

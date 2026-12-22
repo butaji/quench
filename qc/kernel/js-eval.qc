@@ -29,18 +29,16 @@
 
 (define (eval-vars ss) (uniq (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))))))
 (define (eval-lex ss) (keep pair? (lexical-decls ss)))
-(define (lex-clash? vars lex)
-  (if (%null? vars) #f (if (mem? (%car vars) (map sc-name lex)) #t (lex-clash? (%cdr vars) lex))))
 
 (define (eval-script ss sc env)
   (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if (strict? sc1) (quote ()) (eval-annex ss sc lex vars))))
     (begin
-      (if (lex-clash? vars lex) (throw-syntax (quote eval-declaration)) 0)
+      (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax (quote eval-declaration)) 0)
       (if strict 0 (eval-global-check vars sc (sc-realm sc)))
       (if strict 0 (global-fn-check (fn-decl-names ss) sc (sc-realm sc)))
       (if strict 0 (param-var-check vars sc))
       (if strict 0 (declare-global-fns (fn-decl-names ss) sc #t (sc-realm sc)))
-      (if strict 0 (begin (declare-eval-vars vars sc env) (declare-eval-vars annex sc env)))
+      (if strict 0 (begin (each (fn (x) (declare-eval-var x sc env)) vars) (each (fn (x) (declare-eval-var x sc env)) annex)))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
 (define (eval-frame ss sc names env)
   (let* ((sc2 (%cons (eval-mark) (rev-onto names sc))) (run (cstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
@@ -56,8 +54,6 @@
   (if (%null? ns) 0
       (begin (if (%eq? (var-home (%car ns) sc 0) (quote local)) (throw-syntax (quote eval-declaration)) 0)
              (param-var-scan (%cdr ns) sc))))
-(define (declare-eval-vars ns sc env)
-  (if (%null? ns) 0 (begin (declare-eval-var (%car ns) sc env) (declare-eval-vars (%cdr ns) sc env))))
 (define (note-global-lex lex rm)
   (if (%null? lex) 0
       (begin (tbl-put! (realm-lex rm) (sc-name (%car lex)) (%cons (sc-kind (%car lex)) (box (if (tdz-kind? (sc-kind (%car lex))) TDZ (quote ())))))

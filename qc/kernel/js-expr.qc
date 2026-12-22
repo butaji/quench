@@ -123,7 +123,7 @@
 (define (cx-var-undefined sc) (if (%null? (resolve (quote undefined) sc 0)) (cx-const (quote ())) (cx-var (quote undefined) sc)))
 (define (cx-this sc)
   (let ((r (resolve-bind (quote this) sc 0)))
-    (if (%null? r) (cx-const (if (module-sc? sc) (quote ()) (realm-g (sc-realm sc))))
+    (if (%null? r) (cx-const (if (any? ref-entry? sc) (quote ()) (realm-g (sc-realm sc))))
         (let ((j (%car r))) (fn (env) (let ((v (%load (kid env j) 0))) (if (%eq? v TDZ) (throw-ref (quote this-unbound)) v)))))))
 (define (cx-meta e sc)
   (if (%eq? (name-of (kid e 1)) (quote import.meta)) (cx-import-meta sc)
@@ -149,8 +149,7 @@
     (if (if (%eq? op (quote in)) (%eq? (tag (kid e 2)) (quote PrivStr)) #f) (cx-private-in e sc)
         (let ((f (binop op)) (a (cx (kid e 2) sc)) (b (cx (kid e 3) sc)))
           (if f (cx-bin f a b) (fn (env) (throw-syntax (quote unsupported))))))))
-(define (steps-list n) (if (%eq? (tag n) (quote BinStep)) (list1 n) (steps-of (%cdr n))))
-(define (steps-of ns) (if (%null? ns) (quote ()) (app (steps-list (%car ns)) (steps-of (%cdr ns)))))
+(define (steps-list n) (if (%eq? (tag n) (quote BinStep)) (list1 n) (concat-map steps-list (%cdr n))))
 (define (cx-steps h steps sc)
   (if (%null? steps) h
       (let* ((st (%car steps)) (f (binop (name-of (kid st 1)))) (b (cx (kid st 2) sc)))
