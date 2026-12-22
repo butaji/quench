@@ -1,4 +1,4 @@
-(define NEEDS (%alloc 1)) (define FEEDS (%alloc 1)) (define IDLE (%alloc 1))
+(define NEEDS (%alloc 0)) (define FEEDS (%alloc 0)) (define IDLE (%alloc 0))
 (define (need id) (if (%eq (%load NEEDS id) 1) 0 (begin (%store NEEDS id 1) (each need (%load FEEDS id)))))
 (define (feed-to x dest)
   (cond ((%eq dest -1) 0)

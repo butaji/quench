@@ -440,7 +440,7 @@
           (else t))))
 (define (fold-sel h a t) (if (%eq? (%kind a) (quote list)) (lift-const (if (%eq? h (quote %car)) (%car a) (%cdr a))) t))
 (define (fold-eq a vs t) (if (heap-kind? (%kind a)) t (if (heap-kind? (%kind (arg vs 1))) t (if (%eq? a (arg vs 1)) 1 0))))
-(define (fold-arith h vs t) (let ((row (assoc-name h HOST))) (if (kinds-ok? (nth row 1) vs) (lift-const ((nth row 2) (arg vs 0) (arg vs 1))) t)))
+(define (fold-arith h vs t) (let ((row (assoc-name h HOST))) (let ((r ((nth row 1) (arg vs 0) (arg vs 1)))) (if (%null? r) t (lift-const (%car r))))))
 (define (simp-let cx v e b)
   (let ((self (if (fn? e) (occ v e) 0)))
     (let ((n (%sub (uses cx v) (%add self 1))))
