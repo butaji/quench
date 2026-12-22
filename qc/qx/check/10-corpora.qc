@@ -9,6 +9,22 @@
         (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (value)) (quote ()) (quote in-dir)
               "_port = true; _soft = true;" (quote (all.lua)))))
 
+(define (CORE) (quote (qc/kernel/lib/table.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
+(define (LUA) (append (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc))))
+(define (OFFLINE-READS) (append (CORE) (quote (qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc qc/kernel/bta.qc qc/kernel/eval.qc))))
+(define (READS key)
+  (case key
+    ((awfy awfy-slow awfy-cd) (append (LUA) (quote (bench/awfy/))))
+    ((lua54) (append (LUA) (quote (tests/lua54/))))
+    ((laws) (append (CORE) (quote (qc/kernel/laws.qc qc/kernel/lib/))))
+    ((residual) (append (CORE) (quote (qc/kernel/residual/))))
+    ((mix residual-laws) (OFFLINE-READS))
+    ((slow) (append (CORE) (quote (qc/kernel/slow-tests/))))
+    ((shape) (quote (qc/)))
+    ((quench) (append (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
+    ((rust) (quote (src/)))
+    (else (quote ()))))
+
 (define (row-skip row) (if (< 9 (len row)) (nth row 9) (quote ())))
 (define (files row)
   (let ((dir (nth row 1)) (fs (nth row 3)))
