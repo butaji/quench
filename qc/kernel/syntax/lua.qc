@@ -1,4 +1,4 @@
-; lua-syntax.qc: Lua 5.4's lexical and phrase grammar on syntax.qc. (lua-parse BYTES CHUNK) is the chunk's tree
+; syntax/lua.qc: Lua 5.4's lexical and phrase grammar on syntax/core.qc. (lua-parse BYTES CHUNK) is the chunk's tree
 ; (lua.qc runs it) or (error . MESSAGE) with luac's message. A node is (tag kid...); L marks the one extra
 ; trailing item, the int line of the node's first token, on every statement, index, call, method and operator node:
 ;   chunk block NAME | block stat... | local (names N...) (list E...) L | attrib N const|close | assign (list T...) (list E...) L

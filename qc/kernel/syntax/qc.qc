@@ -1,4 +1,4 @@
-; qc-syntax.qc: QuenchCode's own reader, on the grammar core (syntax.qc), loaded after it as every
+; syntax/qc.qc: QuenchCode's own reader, on the grammar core (syntax/core.qc), loaded after it as every
 ; language is. The tree is the program as KQ data: lists, symbols, ints and floats.
 ;   atoms     ints (-12, 0x1F), floats (1.5, 2e3), symbols, #t, #f, nil; a string is the symbol of its text
 ;   prefixes  'x (quote x)  `x (quasiquote x)  ,x (unquote x)  ,@x (unquote-splicing x)

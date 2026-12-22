@@ -96,7 +96,7 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
 /// Whether a symbol must print as a string literal to read back as the same symbol: it is empty, holds
 /// a delimiter or a space, reads as a number, a boolean or nil, or starts with `#`.
 fn needs_literal(s: &str) -> bool {
-    s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
+    s.is_empty() || s == "nil" || (s.starts_with('#') && s != "#t" && s != "#f") || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 

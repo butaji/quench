@@ -8,7 +8,7 @@
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
 //! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
 //! qx kq-surf FILE...             surface QC files expanded as one program, run as bytecode
-//! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax.qc + LANG-syntax.qc)
+//! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax/core.qc + qc/kernel/syntax/LANG*.qc)
 //! qx parse-diff LANG FILE...      those trees against the oracle front end, in parallel
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output

@@ -1,5 +1,5 @@
 //! The seed reader: QuenchCode text to KQ values, all the Rust a program needs before the QC front
-//! end (qc/kernel/syntax.qc) takes over.
+//! end (qc/kernel/syntax/core.qc) takes over.
 //!
 //! Atoms: integers (`-12`, `0x1F`), floats (`1.5`, `2e3`), strings with escapes, symbols, `#t`, `#f`
 //! and `nil`. `'x` reads as `(quote x)`, `` `x `` as `(quasiquote x)`, `,x` as `(unquote x)` and

@@ -1,3 +1,7 @@
 [submodule "bench/are-we-fast-yet"]
 	path = bench/are-we-fast-yet
 	url = https://github.com/smarr/are-we-fast-yet.git
+[submodule "tests/test262"]
+	path = tests/test262
+	url = https://github.com/tc39/test262.git
+	shallow = true
