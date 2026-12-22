@@ -272,8 +272,8 @@
   (if (%load cx UNIT-MODE) (list (quote %sym) (%symcat (quote code:) name) 0) (quote ())))
 (define (foldable? cx t)
   (if (%load cx UNIT-MODE) 0 (const-term? t)))
-(define (printer-context more st tab init m)
-  (let ((cx (%alloc (%add FIELDS more)))) (begin
+(define (printer-context st tab init m)
+  (let ((cx (%alloc FIELDS))) (begin
     (%store cx FMARK (quote %n)) (%store cx CUR-HEAD (quote ())) (%store cx FILLED (quote ())) (%store cx LOOP-RAWN (quote ())) (%store cx LOOP-FLAGS (quote ()))
     (%store cx STATE st)
     (%store cx TABLE tab)
@@ -322,7 +322,7 @@
 (define (lower term st tab)
   (if (head? term (quote unit)) (lower-unit term) (lower-program term st tab)))
 (define (lower-program term st tab)
-  (reset (let ((cx (printer-context 0 st tab (quote kq.main) 0)))
+  (reset (let ((cx (printer-context st tab (quote kq.main) 0)))
     (let ((t (prep cx (prune-top (rename cx term)))))
       (begin (print-init! cx t)
         (let ((host (apply1 cx)))
@@ -372,7 +372,7 @@
 (define (unit-items xs)
   (if (%null? xs) xs (%cons (unit-resolve (%car xs)) (unit-items (%cdr xs)))))
 (define (lower-unit u)
-  (reset (let ((cx (printer-context 0 0 0 (init-of (cadr u)) 1)))
+  (reset (let ((cx (printer-context 0 0 (init-of (cadr u)) 1)))
     (begin (register-imports! cx (cadddr u))
     (let ((t (prep cx (rename cx (list (quote let) (caddr u) 0)))))
       (begin (print-init! cx t)

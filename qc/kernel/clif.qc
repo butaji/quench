@@ -29,20 +29,12 @@
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
-(define NCTR 0) (define FMARK 1) (define TOPS 2) (define CTRS 3) (define CUR-TOP 4) (define RN 5) (define CK 6) (define FUNCS 7) (define BLOCKS 8)
-(define CUR 9) (define CUR-HEAD 10) (define INTS 11) (define BOOLS 12) (define TESTS 13) (define KCONSTS 14) (define UNBOXED 15) (define UNDO 16)
-(define OBJS 17) (define WORD-FACTS 18) (define RAWS 19) (define STATE 20) (define ENV 21) (define TABLE 22) (define CODES 23) (define SYMS 24)
-(define NSYMS 25) (define GROUPS 26) (define GORDER 27) (define GBASE 28) (define SLOTS 29) (define FNAMES 30) (define GNAMES 31) (define FOBJ 32)
-(define NFOBJ 33) (define LIT-IDS 34) (define NLITS 35) (define DATA-SITE 36) (define OP-ROWS 37) (define FACTS 38) (define TRAIL 39) (define DATA 40)
-(define QUEUE 41) (define QUEUED 42) (define UNIT-NAME 43) (define EFFECT 44) (define SITES 45) (define NSITES 46) (define SITE-IDS 47)
-(define MELTED 48) (define VARIANT 49) (define VARIANTS 50) (define VARIANT-READS 51) (define HEADS 52) (define FNS 53) (define FN-NAMES 54)
-(define MAIN-VALS 55) (define HERE 56) (define FILLED 57) (define DEFS 58) (define WATCH 59) (define EXITS 60) (define RESUMES 61) (define DEAD 62)
-(define MAIN-TERM 63) (define RAW 64) (define STATE-SITE 65) (define ADDRESSED 66) (define CHECKED-SLOTS 67) (define OPTAB 68) (define GTAB 69)
-(define IN-MAIN 70) (define GFN 71) (define TINY 72) (define INL-DEPTH 73) (define UNPRINTED 74) (define LOADS 75) (define HOLES 76)
-(define PENDING 77) (define CUR-SELF 78) (define LOOP-HEAD 79) (define LOOP-NAME 80) (define LOOP-RAWN 81) (define LOOP-FLAGS 82) (define SHARED 83)
-(define UNIT-MODE 84) (define INIT-NAME 85) (define FLOATS 86) (define SIZES 87) (define AT-STATE 88) (define LOOP-ME 89) (define TAILS 90)
-(define WORDY 91) (define VALUED 92)
-(define ASKED 93) (define FIELDS 94)
+(cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS STATE ENV
+ TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ LIT-IDS NLITS DATA-SITE OP-ROWS FACTS TRAIL DATA QUEUE QUEUED
+ UNIT-NAME EFFECT SITES NSITES SITE-IDS MELTED VARIANT VARIANTS VARIANT-READS HEADS FNS FN-NAMES MAIN-VALS HERE FILLED DEFS WATCH EXITS
+ RESUMES DEAD MAIN-TERM RAW STATE-SITE ADDRESSED CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS HOLES PENDING CUR-SELF
+ LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED UNIT-MODE INIT-NAME FLOATS SIZES AT-STATE LOOP-ME TAILS WORDY VALUED ASKED FOUND NOTED
+ PLACES GIFTS OWNERS SEEN SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN NEW-FNS WEIGHTS ORIGIN FIELDS)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
