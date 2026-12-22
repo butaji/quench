@@ -4,8 +4,8 @@
 (define RNG-SHIFT 11)
 (define UINT32-BITS 32)
 
-(define (install-math g)
-  (let ((M (plain-object)))
+(define (install-math r g)
+  (let ((M (plain-object-in r)))
     (begin
       (def-data g (quote Math) M 5)
       (def-data M SYM-TOSTRINGTAG "Math" 4)

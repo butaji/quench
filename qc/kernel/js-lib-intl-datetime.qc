@@ -1,8 +1,8 @@
 (define (dtf-ms-day) 86400000)
 (define (dtf-max-time) 8640000000000000)
 
-(define (install-intl-datetime I)
-  (let* ((P (plain-object))
+(define (install-intl-datetime r I)
+  (let* ((P (plain-object-in r))
          (C (ctor I (quote DateTimeFormat) 0 P (fn (this args nt) (dtf-construct P (intl-avail) args nt)))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)

@@ -1,13 +1,13 @@
 (define COL-NONE (%alloc 1))
-(define (install-intl-collator I)
-  (let* ((P (plain-object))
+(define (install-intl-collator r I)
+  (let* ((P (plain-object-in r))
          (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P (intl-avail) args nt)))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (col-resolved (collator-this t))))))
       (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
-      (def-builtins STRP (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
+      (def-builtins (%load r (R-STRP)) (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
       I)))
 
 (define (col-ctor P AV args nt)

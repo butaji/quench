@@ -1,9 +1,8 @@
-(define NF-CELL (%alloc 1))
 (define NF-RMODES (quote ("ceil" "floor" "expand" "trunc" "halfCeil" "halfFloor" "halfExpand" "halfTrunc" "halfEven")))
 
-(define (install-intl-number I)
-  (let* ((P (plain-object)) (S (%store NF-CELL 0 P))
-         (C (ctor I (quote NumberFormat) 0 P (fn (this args nt) (nf-construct nt (arg args 0) (arg args 1))))))
+(define (install-intl-number r I)
+  (let* ((P (plain-object-in r))
+         (C (ctor I (quote NumberFormat) 0 P (fn (this args nt) (nf-construct P nt (arg args 0) (arg args 1))))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.NumberFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (nf-bound (nf-this this)))) (quote ()) 4)
@@ -12,14 +11,13 @@
                             (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (nf-range-parts (nf-this t) a b)))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (nf-resolved (nf-this t))))))
       (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
-      (def-builtins NUMP (list (bi (quote toLocaleString) 0 (quote any) (quote (any any)) (fn (t a b) (nf-text (nf-parts (nf-construct (quote ()) a b) t))))))
+      (def-builtins (%load r (R-NUMP)) (list (bi (quote toLocaleString) 0 (quote any) (quote (any any)) (fn (t a b) (nf-text (nf-parts (nf-construct P (quote ()) a b) t))))))
       I)))
 
 
-(define (nf-construct nt locales opts)
-  (let ((P (%load NF-CELL 0)))
-    (nf-init! (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-number-format))
-              (intl-canon-list locales) (intl-options opts))))
+(define (nf-construct P nt locales opts)
+  (nf-init! (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-number-format))
+            (intl-canon-list locales) (intl-options opts)))
 (define (nf-init! o req opts)
   (begin
     (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
