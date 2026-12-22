@@ -60,7 +60,7 @@
             (list (big-shl bf (+ e 2)) (quote (4)) (big-shl (quote (1)) (+ e 1)) (big-shl (quote (1)) e)))
         (if (< e 0) (list (big-shl bf 1) (big-shl (quote (1)) (- 1 e)) (quote (1)) (quote (1)))
             (list (big-shl bf (+ e 1)) (quote (2)) (big-shl (quote (1)) e) (big-shl (quote (1)) e))))))
-(define (float-k0 f e) (- (%f2i (ffloor (%fmul (%i2f (+ e (- (int-bits f) 1))) 0.30102999566398120))) 1))
+(define (float-k0 f e) (- (f->int (ffloor (%fmul (%i2f (+ e (- (int-bits f) 1))) 0.30102999566398120))) 1))
 (define (big-at r s mp mm k)
   (if (< k 0)
       (list (big-mul-pow10 r (- 0 k)) s (big-mul-pow10 mp (- 0 k)) (big-mul-pow10 mm (- 0 k)))
