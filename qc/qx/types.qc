@@ -95,7 +95,7 @@
 (define (nth-use counts at k)
   (let ((n (is-on? counts at))) (begin (tab-put! counts at (%add n 1)) (%symcat k (%sys-text n)))))
 (define (types-of term)
-  (let ((cx (printer-context 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (%store cx REPORTS (quote ())) (%store cx STATED-ROWS (stated-rows term)) (blocks! cx (per-use cx (prep cx (prune-top (rename cx (named-makers term (makers-in (stated-rows term))))))))
+  (let ((cx (printer-context 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (%store cx REPORTS (quote ())) (%store cx RECORD-ROWS (stated-rows term)) (blocks! cx (per-use cx (prep cx (prune-top (rename cx (named-makers term (makers-in (stated-rows term))))))))
          (%store cx GIFTS (tab-new 4096)) (%store cx OWNERS (tab-new RENAME-SIZE)) (own-params! cx) (name-sites! cx)
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (tab-at (%load cx FNS) x))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
