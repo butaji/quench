@@ -2,7 +2,7 @@
 ; fills the global object G once the realm's prototypes exist.
 
 (define (lib-install g)
-  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) g))
+  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 (define (ctor g name n proto run)
