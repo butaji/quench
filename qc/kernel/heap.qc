@@ -4,7 +4,7 @@
 ; a run of lines the last collection left unmarked, or fresh blocks past the frontier. Once the bytes
 ; handed out since the last collection reach the budget (the bytes the last collection walked: live
 ; objects and roots, so collecting costs a constant per byte allocated), it collects first: marks from the roots (the
-; register and frame stacks and the state's refill closure), every object it reaches and the lines the
+; register and frame stacks, the state's refill closure and the globals range), every object it reaches and the lines the
 ; object covers, then gives every block with no live line back to the system. Nothing here allocates.
 (gc-st (fn (i) (%peek (%add (%state) (%shl i 3)))))
 (gc-set (fn (i v) (%poke (%add (%state) (%shl i 3)) v)))
@@ -48,7 +48,8 @@
          (t1 (gc-words (gc-st S-REGS-LO) (%sub (gc-st S-REGS-TOP) 8) ms lo fr lines e))
          (t2 (gc-words (gc-st S-FRAMES-LO) (%sub (gc-st S-FRAMES-TOP) 8) t1 lo fr lines e))
          (t3 (gc-words (%add (%state) (%shl S-REFILL 3)) (%add (%state) (%shl S-OVERFLOW 3)) t2 lo fr lines e))
-         (dr (gc-drain t3 ms lo fr lines e))
+         (t4 (gc-words (gc-st S-GLOBALS-LO) (%sub (gc-st S-GLOBALS-HI) 8) t3 lo fr lines e))
+         (dr (gc-drain t4 ms lo fr lines e))
          (live (gc-release lo fr (gc-line lo) e 0))
          (sl (gc-set S-LIVE live))
          (work (%add live (%add (%sub (gc-st S-REGS-TOP) (gc-st S-REGS-LO)) (%sub (gc-st S-FRAMES-TOP) (gc-st S-FRAMES-LO)))))

@@ -60,9 +60,9 @@
 (define (rx-char-node v)
   (if (%lt v 128) (rx-ascii-node v) (%cons (quote seq) (rx-chr-list (rx-utf8 v)))))
 (define (rx-dot-node)                                              ; u mode reads code points; its dot also leaves out U+2028/9
-  (cond (RX-S (list (if RX-U (quote uany) (quote any))))
+  (cond (RX-S (if RX-U (list (quote uany)) (list (quote ucls) 1 (list (%cons 65536 1114111)))))   ; non-u: one BMP code point (astral left out)
         (RX-U (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233))))
-        (else (list (quote set) 1 (list (%cons 10 10) (%cons 13 13))))))
+        (else (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233) (%cons 65536 1114111))))))
 (define (rx-none-node) (list (quote set) 0 (quote ())))            ; a construct the matcher does not model: no byte
 (define (rx-bit bits b) (if (%eq (%and bits b) 0) 0 1))
 (define (rx-set-flags! bits) (begin (set! RX-I (rx-bit bits 1)) (set! RX-M (rx-bit bits 2)) (set! RX-S (rx-bit bits 4))))

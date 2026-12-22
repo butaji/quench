@@ -33,6 +33,7 @@
 (define HOLES-SIZE 1024)
 (define SYMS-SIZE 4096)
 (define RENAME-SIZE 16384)
+(define GLOBALS-SIZE 4096)
 (define (at-most? xs n) (if (%null? xs) 1 (if (%lt n 1) 0 (at-most? (%cdr xs) (%sub n 1)))))
 (define (scan-ok? xs ys) (if (at-most? xs SCAN-MAX) 1 (at-most? ys SCAN-MAX)))
 ; (xs is free of duplicates, as every such list is, so each of its names is new or in ys alone)
@@ -98,6 +99,14 @@
         (else t)))
 (define (zip xs ys) (if (%null? xs) (quote ()) (%cons (%cons (%car xs) (%car ys)) (zip (%cdr xs) (%cdr ys)))))
 (define (zip2 xs ys) (if (%null? xs) (quote ()) (%cons (list (%car xs) (%car ys)) (zip2 (%cdr xs) (%cdr ys)))))
+
+; ---- beta: a fn applied where it is made, ((fn PS BODY) AS...), is a let of its parameters (after
+; rename every name is unique, so no argument sees a parameter) ----
+(define (beta t)
+  (cond ((head? t (quote quote)) t)
+        ((pair? t) (let ((u (map beta t))) (if (applied-fn? u) (list (quote let) (zip2 (cadr (%car u)) (%cdr u)) (caddr (%car u))) u)))
+        (else t)))
+(define (applied-fn? u) (if (head? (%car u) (quote fn)) (%eq (len (cadr (%car u))) (len (%cdr u))) 0))
 
 ; ---- anf: operands are atoms; a compound operand is let-bound to a fresh name first ----
 (define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
@@ -407,7 +416,7 @@
   (cond ((sym? a)
          (cond ((%eq? a (quote #t)) (k! (TRUE-WORD)))
                ((%eq? a (quote #f)) (k! (FALSE-WORD)))
-               (else (let ((b (env-get a))) (if b (bound-val (%cdr b)) (unbound a))))))
+               (else (let ((b (env-get a))) (if b (bound-val (%cdr b)) (let ((g (tab-get gtab a))) (if g (global-val (%cdr g)) (unbound a))))))))
         ((%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) (k! (%or (%and a (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT)))) (vl (list (quote call) (quote (system (i64) (i64))) (quote kq_box64) (k! a)))))
         ((%eq? (%kind a) (quote float)) (float-word (vl (list (quote f64const) a))))
         ((%null? a) (k! (NIL-WORD)))
@@ -424,8 +433,8 @@
 (define (table-word i) (vl (list (quote load) (quote i64) (quote (trusted readonly)) table (%mul 8 (%add i 1)))))
 ; a closed fn's closure is static too: a table entry the host fills with its code's address
 (define codes (quote ()))
-(define (static-closure name)
-  (let ((i (sym-id (list (quote %code) name)))) (begin (set! codes (%cons (%cons i name) codes)) (table-word i))))
+(define (static-closure name) (table-word (code-entry! name)))
+(define (code-entry! name) (let ((i (sym-id (list (quote %code) name)))) (begin (set! codes (%cons (%cons i name) codes)) i)))
 ; the data the unit quotes and the op names it calls, by index
 (define syms (quote ()))
 (define nsyms 0)
@@ -484,7 +493,8 @@
 ; fns are allocated first, then each value is bound in order. A closure sees its group's fns once they
 ; are all allocated, and the group's values once they are all bound (its captures are patched then):
 ; a capture of a name not bound yet is a hole until that patch.
-(define (lets bs)
+(define (lets bs) (if in-main (main-lets bs) (local-lets bs)))
+(define (local-lets bs)
   (let ((fns (keep-fns bs)) (vals (minus-fns bs)))
     (begin (map (fn (b) (env-put! (%car b) (quote (unset)))) bs)
            (map (fn (b) (bind! (%car b) (closure (cadr b)))) fns)
@@ -492,6 +502,28 @@
            (map (fn (b) (bind! (%car b) (value (cadr b)))) vals)
            (map patch! vals)
            0)))
+; ---- globals: what kq.main binds (it runs once) lives in the static table, so a fn reads it there and
+; captures none of it: kq.main's fns are static closures, its values table slots the collector scans
+; (S-GLOBALS-LO/HI). As in local-lets, a fn sees the group's values once they are all bound.
+; gtab: name -> (0 . i), the static closure at entry i, or (1 . i), the value slot at entry i
+(define gtab 0)
+(define in-main 0)
+(define (main-lets bs)
+  (let ((fns (keep-fns bs)) (vals (minus-fns bs)))
+    (begin (map (fn (b) (begin (tab-put! gtab (%car b) (%cons 1 (global-slot!))) (env-put! (%car b) (quote (unset))))) vals)
+           (map (fn (b) (main-fn! (%car b) (cadr b))) fns)
+           (map (fn (b) (bind! (%car b) (value (cadr b)))) vals)
+           (map (fn (b) (global-store! (%car b))) vals)
+           0)))
+(define (main-fn! x t)
+  (let ((name (fresh (quote fn))))
+    (begin (set! pending (%cons (list name t (quote ())) pending))
+           (let ((i (code-entry! name))) (begin (tab-put! gtab x (%cons 0 i)) (env-put! x (table-word i)))))))
+; an entry of the table that the host starts as nil (the datum ()), not shared with any datum
+(define (global-slot!) (let ((i nsyms)) (begin (set! syms (%cons (quote ()) syms)) (set! nsyms (%add nsyms 1)) i)))
+(define (global-store! x) (emit! (list (quote store) (TRUSTED) (atom-val x) table (%mul 8 (%add (%cdr (%cdr (tab-get gtab x))) 1)))))
+(define (global-val g)
+  (if (%eq (%car g) 0) (table-word (%cdr g)) (vl (list (quote load) (quote i64) (TRUSTED) table (%mul 8 (%add (%cdr g) 1))))))
 (define (keep-fns bs) (if (%null? bs) (quote ()) (if (head? (cadr (%car bs)) (quote fn)) (%cons (%car bs) (keep-fns (%cdr bs))) (keep-fns (%cdr bs)))))
 ; holes: (name (closure-address . offset) ...) for the captures waiting on name
 (define holes 0)
@@ -508,7 +540,7 @@
 ; a fn's closure: a CLO object holding its code's address and its captures, in (free fn) order
 ; a fn's captures are its free names that a binding holds (a name none holds faults at its use, inside)
 (define (closure t)
-  (let ((caps (free-p t env-bound?)) (name (fresh (quote fn))))
+  (let ((caps (free-p t local?)) (name (fresh (quote fn))))
     (begin (set! pending (%cons (list name t caps) pending))
            (if (%null? caps) (static-closure name)
            (let ((p (alloc-words (k! (%add 1 (len caps))) (K-CLO))))
@@ -518,6 +550,7 @@
                            caps 0)
                     (box (TAG-PTR) p)))))))
 (define pending (quote ()))
+(define (local? x) (if (tab-get gtab x) 0 (env-bound? x)))
 
 ; the names a term binds (its frame's slots)
 (define (bound t)
@@ -539,6 +572,7 @@
              (frame-enter! names)
              (map (fn (p) (bind! p p)) (%cons self ps))
              (set! cur-self self)
+             (set! in-main (%eq? name (quote kq.main)))
              (map-i (fn (c i) (env-put! c (%cons (quote cap) i))) caps 0)
              (tail (caddr t))
              (close!)
@@ -640,8 +674,8 @@
         (else t)))
 (define (lower term st tab)
   (reset (begin
-    (set! state st) (set! table tab) (set! codes (quote ())) (set! cps-mode 0) (set-direct! (quote ())) (set! funcs (quote ())) (set! pending (quote ())) (set! syms (quote ())) (set! nsyms 0) (set! holes (tab-new HOLES-SIZE)) (set! symtab (tab-new SYMS-SIZE)) (set! rn (tab-new RENAME-SIZE)) (set! nctr 0)
-    (let ((t (lower-term (anf-tail (rename term)))))
+    (set! state st) (set! table tab) (set! codes (quote ())) (set! cps-mode 0) (set-direct! (quote ())) (set! funcs (quote ())) (set! pending (quote ())) (set! syms (quote ())) (set! nsyms 0) (set! holes (tab-new HOLES-SIZE)) (set! symtab (tab-new SYMS-SIZE)) (set! rn (tab-new RENAME-SIZE)) (set! nctr 0) (set! gtab (tab-new GLOBALS-SIZE)) (set! in-main 0)
+    (let ((t (lower-term (anf-tail (beta (rename term))))))
       (begin (print-fn (quote kq.main) (list (quote fn) (quote ()) t) (quote ()))
              (drain!)
              (let ((host (apply1)))
@@ -649,6 +683,8 @@
                      (list (quote func) (quote main) SIG-ENTRY
                            (list (quote block) (quote entry) (quote ())
                                  (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
+                                 (list (quote store) (TRUSTED) (k! (%add (tag-word (TAG-INT)) (%add table 8))) (k! state) (%mul 8 (S-GLOBALS-LO)))
+                                 (list (quote store) (TRUSTED) (k! (%add (tag-word (TAG-INT)) (%add table (%mul 8 (%add nsyms 1))))) (k! state) (%mul 8 (S-GLOBALS-HI)))
                                  (list (quote =) (quote r) (quote call) (sig-of 0) (quote kq.main) (quote none))
                                  (list (quote return) (quote r))))
                      (%cons host (%cons HALT funcs)))))))))))

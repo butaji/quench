@@ -66,18 +66,27 @@
 (define (rx-def-name o k v)                                        ; a duplicate name keeps the group that matched
   (if (if (%null? v) (if (%null? (gopd o k)) 0 1) 0) 0 (def-data o k v 7)))
 ; the match array of a match (START END CAPS) of prog on s
-(define (rx-match-array s m prog)
+(define (rx-u asc s b) (if asc b (byte->u16 s b)))                 ; a byte index as a UTF-16 unit index
+(define (rx-caps-units asc s caps)
+  (if (%null? caps) caps
+      (%cons (let ((v (%car caps))) (if (%null? v) v (%cons (rx-u asc s (%car v)) (rx-u asc s (%cdr v)))))
+             (rx-caps-units asc s (%cdr caps)))))
+(define (rx-units s m)                                             ; a byte match (START END CAPS) in UTF-16 units
+  (let ((asc (str-ascii? s)))
+    (list (rx-u asc s (%car m)) (rx-u asc s (%car (%cdr m))) (rx-caps-units asc s (%car (%cdr (%cdr m)))))))
+; the match array of a match: m in bytes (the texts), um in UTF-16 units (index, indices)
+(define (rx-match-array s m um prog)
   (let* ((n (%cdr prog)) (b (rx-texts (%alloc (if (%eq n 0) 1 n)) s (%car (%cdr (%cdr m))) 1 n))
          (a (mkarray (%cons (tsub s (%car m) (%car (%cdr m))) (rx-block-list b 0 n)))))
-    (begin (def-data a (quote index) (%car m) 7) (def-data a (quote input) s 7)
+    (begin (def-data a (quote index) (%car um) 7) (def-data a (quote input) s 7)
            (def-data a (quote groups) (rx-groups b (rx-names prog)) 7)
            a)))
 (define (rx-span v) (if (%null? v) (quote ()) (mkarray (%cons (%car v) (%cons (%cdr v) (quote ()))))))
 (define (rx-spans b caps i)                                        ; block word i-1 = the [start, end) array of group i
   (if (%null? caps) b (begin (%store b (%sub i 1) (rx-span (%car caps))) (rx-spans b (%cdr caps) (%add i 1)))))
-(define (rx-indices-array m prog)                                  ; the d flag's indices: spans of the match and its groups
-  (let* ((n (%cdr prog)) (b (rx-spans (%alloc (if (%eq n 0) 1 n)) (%car (%cdr (%cdr m))) 1))
-         (a (mkarray (%cons (rx-span (%cons (%car m) (%car (%cdr m)))) (rx-block-list b 0 n)))))
+(define (rx-indices-array um prog)                                 ; the d flag's indices: spans of the match and its groups
+  (let* ((n (%cdr prog)) (b (rx-spans (%alloc (if (%eq n 0) 1 n)) (%car (%cdr (%cdr um))) 1))
+         (a (mkarray (%cons (rx-span (%cons (%car um) (%car (%cdr um)))) (rx-block-list b 0 n)))))
     (begin (def-data a (quote groups) (rx-groups b (rx-names prog)) 7) a)))
 (define (regexp-no-match r bits)                                   ; a failure: lastIndex 0 when global or sticky
   (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) 0 #t) 0) NULL))
@@ -85,13 +94,14 @@
   (let* ((d (%load r 3)) (bits (%load d RXD-BITS)) (prog (%load d RXD-PROG))
          (li (rx-length (js-get r (quote lastIndex))))
          (start (if (rx-has bits (%or RXF-G RXF-Y)) li 0)))
-    (if (%lt (tlen s) start) (regexp-no-match r bits)
-        (let ((m (re-exec prog s start (rx-has bits RXF-Y))))
+    (if (%lt (u16-len s) start) (regexp-no-match r bits)
+        (let ((m (re-exec prog s (u16->byte s start) (rx-has bits RXF-Y))))
           (if (%null? m) (regexp-no-match r bits)
-              (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) (%car (%cdr m)) #t) 0)
-                     (rx-with-indices (rx-match-array s m prog) bits m prog)))))))
-(define (rx-with-indices a bits m prog)
-  (begin (if (rx-has bits RXF-D) (def-data a (quote indices) (rx-indices-array m prog) 7) 0) a))
+              (let ((um (rx-units s m)))
+                (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) (%car (%cdr um)) #t) 0)
+                       (rx-with-indices (rx-match-array s m um prog) bits um prog))))))))
+(define (rx-with-indices a bits um prog)
+  (begin (if (rx-has bits RXF-D) (def-data a (quote indices) (rx-indices-array um prog) 7) 0) a))
 
 ; ---- RegExp.prototype: exec, test, toString and the getters ----
 (define (rx-getter name f on-proto)                                ; f of the flags block; on RegExp.prototype itself on-proto
@@ -179,7 +189,7 @@
 
 (define (install-regexp g)                                         ; the one entry point: every RegExp global and method
   (let ((R (ctor g (quote RegExp) 2 RXP (fn (this args nt) (regexp-ctor this args nt)))))
-    (begin (install-regexp-accessors) (def-builtins RXP (rx-proto-rows)) (def-symbol-rows RXP (rx-symbol-rows))
+    (begin (set! RX-CTOR R) (install-regexp-accessors) (def-builtins RXP (rx-proto-rows)) (def-symbol-rows RXP (rx-symbol-rows))
            (def-data RXSI SYM-TOSTRINGTAG "RegExp String Iterator" 4) (def-builtins RXSI (rx-iter-rows))
            (install-regexp-symbols g) (def-builtins R (rx-ctor-rows))
            R)))
@@ -283,16 +293,17 @@
     (tjoin (rev pieces) EMPTY)))
 (define (rx-pieces results s rv next acc)                          ; the pieces of the subject and replacements, reversed
   (if (%null? results) (%cons (tsub s next (tlen s)) acc)
-      (let* ((r (%car results)) (matched (rx-match-text r)) (pos (tclip (to-integer (js-get r (quote index))) 0 (tlen s)))
-             (rep (rx-replacement r matched s pos rv))
+      (let* ((r (%car results)) (matched (rx-match-text r)) (pu (tclip (to-integer (js-get r (quote index))) 0 (u16-len s)))
+             (pos (u16->byte s pu))
+             (rep (rx-replacement r matched s pu pos rv))
              (acc2 (if (%le next pos) (%cons rep (%cons (tsub s next pos) acc)) acc))
              (next2 (if (%le next pos) (%add pos (tlen matched)) next)))
         (rx-pieces (%cdr results) s rv next2 acc2))))
-(define (rx-replacement r matched s pos rv)
+(define (rx-replacement r matched s pu pos rv)                     ; pu: the match index in units (for a function); pos: its byte index
   (let* ((ncap (rx-ncap r)) (caps (rx-caps-block r ncap)) (named (js-get r (quote groups))))
     (if (callable? rv)
         (to-string (js-call rv () (app (%cons matched (rx-block-list caps 0 ncap))
-                                      (%cons pos (%cons s (if (%null? named) (quote ()) (list1 named)))))))
+                                      (%cons pu (%cons s (if (%null? named) (quote ()) (list1 named)))))))
         (rx-subst-text rv (rx-ctx matched s pos caps ncap named)))))
 (define (rx-ncap r) (let ((n (rx-length (js-get r (quote length))))) (if (%lt 0 n) (%sub n 1) 0)))
 (define (rx-caps-block r ncap)                                     ; the capture texts of r as a block
@@ -305,26 +316,36 @@
   (let ((c (%alloc 6)))
     (begin (%store c SUB-MATCHED matched) (%store c SUB-STR s) (%store c SUB-POS pos) (%store c SUB-CAPS caps)
            (%store c SUB-N ncap) (%store c SUB-NAMED (if (%null? named) (quote ()) named)) c)))
-(define (rx-split rx s limit)                                      ; RegExp.prototype[@@split]: a sticky copy walks the subject
+(define RX-CTOR NULL)                                              ; %RegExp%, set by install-regexp
+(define (rx-species rx dflt)                                       ; SpeciesConstructor(rx, dflt)
+  (let ((c (js-get rx (quote constructor))))
+    (cond ((nullish? c) dflt)
+          ((not (obj? c)) (throw-type (quote species-constructor-not-object)))
+          (else (let ((s (js-get c SYM-SPECIES)))
+                  (cond ((nullish? s) dflt)
+                        ((constructor? s) s)
+                        (else (throw-type (quote species-not-a-constructor)))))))))
+(define (rx-split rx s limit)                                      ; RegExp.prototype[@@split]: a sticky copy (made by the species constructor) walks the subject
   (let* ((fl (to-string (js-get rx (quote flags))))
          (sticky (if (rx-text-has? fl 121 0) fl (%symcat fl "y")))
-         (sp (regexp-make RXP (to-string (js-get rx (quote source))) sticky))
+         (C (rx-species rx RX-CTOR))
+         (sp (js-construct C (list rx sticky) C))
          (lim (if (nullish? limit) RX-SPLIT-ALL (to-uint32 limit)))
-         (size (tlen s)))
+         (size (u16-len s)))
     (cond ((%eq lim 0) (mkarray (quote ())))
           ((%eq size 0) (if (nullish? (rx-exec-value sp s)) (mkarray (list1 s)) (mkarray (quote ()))))
           (else (rx-split-go sp s size lim 0 0 (quote ()) 0)))))
 (define RX-SPLIT-ALL 4294967295)
 (define (rx-split-end acc) (mkarray (rev acc)))
 (define (rx-split-go sp s size lim p q acc n)                      ; q walks the subject; p is the last piece's end
-  (if (%le size q) (rx-split-end (%cons (tsub s p size) acc))
+  (if (%le size q) (rx-split-end (%cons (u16-slice s p size) acc))
       (begin
         (js-put sp (quote lastIndex) q #t)
         (let ((z (rx-exec-value sp s)))
           (if (nullish? z) (rx-split-go sp s size lim p (%add q 1) acc n)
               (let ((e (tclip (rx-length (js-get sp (quote lastIndex))) 0 size)))
                 (if (%eq e p) (rx-split-go sp s size lim p (%add q 1) acc n)
-                    (let ((r (rx-split-items (%cons (tsub s p q) (rx-caps-of z 1 (rx-ncap z))) acc n lim)))
+                    (let ((r (rx-split-items (%cons (u16-slice s p q) (rx-caps-of z 1 (rx-ncap z))) acc n lim)))
                       (if (%eq (%cdr r) lim) (rx-split-end (%car r))
                           (rx-split-go sp s size lim e e (%car r) (%cdr r))))))))))) 
 (define (rx-caps-of z i n) (if (%lt n i) (quote ()) (%cons (js-get z i) (rx-caps-of z (%add i 1) n))))
