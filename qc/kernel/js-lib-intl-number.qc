@@ -18,7 +18,7 @@
 
 
 (define (nf-construct P nt locales opts)
-  (nf-init! (intl-make (if (%null? nt) P (proto-from-slot nt (R-NFP))) (quote intl-number-format))
+  (nf-init! (intl-make-number-format (if (%null? nt) P (proto-from-slot nt (R-NFP))))
             (intl-canon-list locales) (intl-options opts)))
 (define (nf-init! o req opts)
   (begin

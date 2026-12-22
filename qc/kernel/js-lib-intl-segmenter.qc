@@ -21,7 +21,7 @@
              (matcher (intl-matcher ops))
              (r (intl-negotiate tags (quote ())))
              (gran (intl-get-option ops "granularity" (quote string) (quote ("grapheme" "word" "sentence")) "grapheme"))
-             (o (intl-make proto (quote intl-segmenter))))
+             (o (intl-make-segmenter proto)))
         (begin (intl-slot! o (quote locale) (intl-rec-locale r))
                (intl-slot! o (quote granularity) gran)
                o))))

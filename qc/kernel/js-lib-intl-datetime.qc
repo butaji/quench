@@ -23,7 +23,7 @@
 (define (dtf-this F this P) (intl-unwrap F this P (quote intl-datetimeformat)))
 
 (define (dtf-construct P args nt)
-  (let ((o (intl-make (if (%null? nt) P (proto-from-slot nt (R-DTFP))) (quote intl-datetimeformat))))
+  (let ((o (intl-make-datetimeformat (if (%null? nt) P (proto-from-slot nt (R-DTFP))))))
     (dtf-init! o (arg args 0) (arg args 1) (quote any) (quote date) (quote ()))))
 (define (dtf-init! o locales opts req dflt zone)
   (let* ((tags (intl-canon-list locales)) (ops (intl-options opts)))

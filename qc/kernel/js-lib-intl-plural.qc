@@ -14,7 +14,7 @@
 (define (pr-check this) (intl-this-of this (quote intl-plural-rules)))
 (define (pr-construct tbl P nt locales opts)
   (if (%null? nt) (throw-type (quote plural-rules-requires-new))
-      (let ((o (intl-make (proto-from-slot nt (R-PRP)) (quote intl-plural-rules))))
+      (let ((o (intl-make-plural-rules (proto-from-slot nt (R-PRP)))))
         (pr-init! o tbl (intl-canon-list locales) (intl-options opts)))))
 (define (pr-init! o tbl req opts)
   (begin

@@ -11,7 +11,7 @@
       I)))
 
 (define (col-ctor P args nt)
-  (let ((o (intl-make (if (%null? nt) P (proto-from-slot nt (R-COLP))) (quote intl-collator))))
+  (let ((o (intl-make-collator (if (%null? nt) P (proto-from-slot nt (R-COLP))))))
     (begin (col-init! o (arg args 0) (arg args 1)) o)))
 (define (col-init! o locales opts)
   (let* ((tags (intl-canon-list locales)) (ops (intl-options opts))

@@ -43,7 +43,7 @@
         ((obj? v) (to-string v))
         (else (throw-type (quote locale-tag-not-string-or-object)))))
 (define (loc-build proto tag opts)
-  (let ((o (intl-make proto (quote intl-locale))))
+  (let ((o (intl-make-locale proto)))
     (begin (loc-load! o (intl-split (intl-canon-tag tag)))
            (loc-apply-options! o opts)
            (loc-gf-fix! o)

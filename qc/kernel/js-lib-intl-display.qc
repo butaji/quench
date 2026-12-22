@@ -12,7 +12,7 @@
 (define (dn-check this) (intl-this-of this (quote intl-display-names)))
 (define (dn-construct avail P nt locales opts)
   (if (%null? nt) (throw-type (quote display-names-requires-new))
-      (let ((o (intl-make (proto-from-slot nt (R-DNP)) (quote intl-display-names))))
+      (let ((o (intl-make-display-names (proto-from-slot nt (R-DNP)))))
         (dn-init! o avail (intl-canon-list locales) (intl-strict-options opts)))))
 (define (dn-init! o avail req opts)
   (begin

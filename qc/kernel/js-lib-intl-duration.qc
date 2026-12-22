@@ -19,7 +19,7 @@
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (df-construct (proto-from-slot nt (R-DURFP)) (arg args 0) (arg args 1))))
 (define (df-construct proto locales opts)
-  (let ((req (intl-canon-list locales)) (o (intl-make proto (quote intl-durationformat))))
+  (let ((req (intl-canon-list locales)) (o (intl-make-durationformat proto)))
     (df-init! o req (intl-strict-options opts))))
 (define (df-init! o req opts)
   (begin

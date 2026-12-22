@@ -25,7 +25,7 @@
              (r (intl-negotiate locales (quote ())))
              (type (intl-get-option opts "type" (quote string) (quote ("conjunction" "disjunction" "unit")) "conjunction"))
              (style (intl-get-option opts "style" (quote string) (quote ("long" "short" "narrow")) "long"))
-             (o (intl-make proto (quote intl-listformat))))
+             (o (intl-make-listformat proto)))
         (begin (intl-slot! o (quote locale) (intl-rec-locale r))
                (intl-slot! o (quote type) type)
                (intl-slot! o (quote style) style)

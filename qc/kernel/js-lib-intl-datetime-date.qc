@@ -7,7 +7,7 @@
   (let ((ms (date-this t)))
     (if (nan? ms) "Invalid Date" (dtf-format (dtf-plain loc opts req dflt (quote ())) ms))))
 (define (dtf-plain loc opts req dflt zone)
-  (dtf-init! (intl-make (quote ()) (quote intl-datetimeformat)) loc opts req dflt zone))
+  (dtf-init! (intl-make-datetimeformat (quote ())) loc opts req dflt zone))
 (define (dtf-temporal-text v loc opts)
   (let ((kind (dtf-temporal-kind v)))
     (case kind
