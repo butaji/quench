@@ -45,8 +45,9 @@
 (define (offline-file name files tail)
   (let ((f (tmp name)))
     (begin (%sys-write f (cat (append (map (fn (g) (%symcat (%sys-read g) (text (quote (10))))) files) (list tail)))) f)))
-; the mix: its specializer (spec.qc, clean.qc) and the binding-time analysis that drives it (bta.qc)
-(define (SPECIALIZER) (quote (qc/kernel/spec.qc qc/kernel/clean.qc)))
+; the mix: its specializer (spec.qc, clean.qc) and the binding-time analysis that drives it (facts.qc, bta.qc);
+; the shared list words (words.qc) come first
+(define (SPECIALIZER) (quote (qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/clean.qc)))
 (define (OFFLINE) (append (SPECIALIZER) (quote (qc/kernel/facts.qc qc/kernel/bta.qc))))
 (define (leaves v) (if (%eq? (%kind v) (quote list)) (if (%null? v) 0 (+ (leaves (%car v)) (leaves (%cdr v)))) 1))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))

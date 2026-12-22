@@ -8,18 +8,13 @@
 ; A-normal: each dynamic operation is a let binding in the current scope buf.
 
 (define (fail msg) (shift abort (list (quote mix-error) msg)))
-(define (nth xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
 (define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
-(define (app xs ys) (if (%null? xs) ys (%cons (%car xs) (app (%cdr xs) ys))))
-(define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
 (define (reverse xs) (rev xs (quote ())))
-(define (map f xs) (if (%null? xs) (quote ()) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs))))))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs)))))
 (define (add1 x xs) (if (mem? x xs) xs (%cons x xs)))
 (define (dedupe xs) (dedupe-into xs (quote ())))
 (define (dedupe-into xs acc) (if (%null? xs) acc (dedupe-into (%cdr xs) (add1 (%car xs) acc))))
-(define (assoc-name x env) (if (%null? env) 0 (if (%eq? (%car (%car env)) x) (%car env) (assoc-name x (%cdr env)))))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
       (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
@@ -305,4 +300,3 @@
     (set! nctr 0) (set! buf (quote ())) (set! unit (quote m)) (set! memo (memo-new)) (set! defs (quote ())) (set! pending (quote ()))
     (let ((main (sp-term (nth ann 0) (init-env (nth ann 2) svals) (lam-trie (nth ann 1) 0))))
       (begin (drain-units rev) (finish (by-hash defs) main))))))
-(define (op-head? h) (if (%eq? (%kind h) (quote sym)) (%eq (%symbyte h 0) 37) 0))
