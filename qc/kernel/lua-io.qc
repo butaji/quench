@@ -72,7 +72,7 @@
     (if (%lt 0 (%cdr m)) (nm-expo b (%car m) st hex) (%car m))))
 (define (fio-number f)
   (let* ((b (fio-buf f)) (st (fio-skip-sp b (fio-pos f) (tlen b))) (e (nm-end b (nm-test b st st 45 43) st)))
-    (begin (fio-setpos! f e) (let ((v (if (%eq? e st) #f (str->number (tsub b st e))))) (if (num? v) v (quote ()))))))
+    (begin (fio-setpos! f e) (let ((v (if (if (%lt (%sub e st) 1) #t (%lt 199 (%sub e st))) #f (str->number (tsub b st e))))) (if (num? v) v (quote ()))))))
 (define (fio-fmt-code fmt)
   (if (%lt 0 (tlen fmt)) (let ((c (tcode fmt 0))) (if (%eq? c 42) (if (%lt 1 (tlen fmt)) (tcode fmt 1) 0) c)) 0))
 (define (fio-read-code f fmt)
