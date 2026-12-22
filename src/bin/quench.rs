@@ -12,6 +12,7 @@ fn run() -> Result<(), String> {
             ql::kernel::sys::set_args(&args);
             ql::kernel::run_source(&std::fs::read(file).map_err(|e| format!("{file}: {e}"))?)?
         }
+        None if ext == "img" => ql::kernel::native::run_image(std::fs::read(file).map_err(|e| format!("{file}: {e}"))?, args[1..].to_vec())?,
         None => return Err(format!("this quench has no program for .{ext} files")),
     };
     match value {

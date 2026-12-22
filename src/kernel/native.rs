@@ -183,9 +183,9 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (input, output) = (dir.join("in.kq"), dir.join("out.kq"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let run = std::process::Command::new(exe)
-        .arg("kq-native").arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output)
+    let quench = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("quench");
+    let run = std::process::Command::new(quench)
+        .arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output)
         .output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
