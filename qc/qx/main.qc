@@ -185,7 +185,7 @@
 (define (cmd-qc ws) (if (%null? ws) (fail "no program") (let ((v (qc-value (program-files (%car ws)) (%cdr ws)))) (if (%eq? v 0) 0 (fail (%sys-text v))))))
 (define (in-root-qc file ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (cmd-qc (%cons file ws))))
 (define (cmd-check ws) (in-root-qc "qc/qx/check/" ws))
-(define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
+(define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
 (define (error-value? v) (if (%eq? (%kind v) (quote list)) (if (%null? v) #f (%eq? (%car v) (quote error))) #f))
 (define (say-value v) (if (error-value? v) (fail (%sys-text (%cdr v))) (out (%sys-text v))))
 (define (cmd-run ws)
