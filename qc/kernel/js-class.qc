@@ -34,7 +34,7 @@
   (let ((e (priv-entry o k)))
     (cond ((%null? e) (throw-type (quote private-write-missing)))
           ((accessor? e) (let ((s (%load (%load e 1) 1))) (if (callable? s) (begin (js-call s o (list1 v)) v) (throw-type (quote private-no-setter)))))
-          ((has-flag? e 1) (begin (%store e 1 v) v))
+          ((has-flag? e 1) (begin (%store e 1 v) (entry-commit o e) v))
           (else (throw-type (quote private-method-not-writable))))))
 ; the key of the private name, found by scanning the env's boxes innermost first (js.qc passes only env)
 (define (private-key name env) (priv-scan name env))

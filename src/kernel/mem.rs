@@ -32,7 +32,7 @@ pub const TAG_PTR: u64 = layout("TAG-PTR");
 pub const TAG_INT: u64 = layout("TAG-INT");
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 const HDR_SIZE_SHIFT: u32 = layout("HDR-SIZE-SHIFT") as u32;
-const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
+pub const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
 pub const K_BLOCK: u64 = layout("K-BLOCK");
 pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
@@ -61,6 +61,9 @@ const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
 const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
+/// The registers and frames a call may take: the reserves less the slack a refill call needs.
+pub const REGS_MAX: usize = (REGS_RESERVE / WORD) as usize - layout("STACK-SLACK") as usize;
+pub const FRAMES_MAX: usize = (FRAMES_RESERVE / WORD) as usize / FRAME_WORDS - layout("STACK-SLACK") as usize;
 const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
@@ -88,6 +91,7 @@ const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 pub struct W(pub u64);
 
 const fn boxed(tag: u64, payload: u64) -> W { W((tag << TAG_SHIFT) | (payload & PAYLOAD)) }
+/// The quiet NaN every NaN becomes, keeping only its sign (0xFFF8, the negative one, is below TAG-MIN).
 const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 const INT_MIN: i64 = -(1 << (TAG_SHIFT - 1));
 const INT_MAX: i64 = (1 << (TAG_SHIFT - 1)) - 1;
@@ -106,7 +110,7 @@ impl W {
     #[inline(always)] pub const fn uint(u: u64) -> W { boxed(TAG_INT, u) }
     #[inline(always)] pub const fn is_small(self) -> bool { self.tag() == TAG_INT }
     #[inline(always)] pub const fn small_of(self) -> i64 { ((self.0 << (64 - TAG_SHIFT)) as i64) >> (64 - TAG_SHIFT) }
-    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN } else { f.to_bits() }) }
+    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) }
     #[inline(always)] pub const fn is_float(self) -> bool { self.tag() < TAG_MIN }
     #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
     #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
@@ -196,6 +200,7 @@ impl Mem {
     }
 
     pub fn alloc(&self, kind: u64, size: usize) -> Result<W, Fault> {
+        if size as u64 > HDR_SIZE_MASK { return Err(Fault::Error(format!("an object of {size} words is past the largest size"))) }
         let bytes = (size as u64 + 1) * WORD;
         let (cur, lim) = (self.st(S_CURSOR).payload(), self.st(S_LIMIT).payload());
         if cur + bytes > lim {

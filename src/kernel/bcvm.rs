@@ -198,6 +198,7 @@ impl<'a> Vm<'a> {
         let n = self.top - at;
         if self.mem.is(f, K_CLO) {
             let code = self.code_of(f);
+            if at + code.nregs > mem::REGS_MAX || self.nf > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
             if code.params == n {
                 for _ in n..code.nregs { self.push(W::NIL) }
                 (self.base, self.pc, self.cur, self.code) = (at, 0, f, code);
@@ -210,6 +211,7 @@ impl<'a> Vm<'a> {
             let v = self.reg_abs(self.top);
             let r = self.top;
             let (nregs, nframes) = (mem::get(f, KONT_NREGS).payload() as usize, mem::get(f, KONT_NFRAMES).payload() as usize);
+            if r + nregs > mem::REGS_MAX || self.nf + nframes > mem::FRAMES_MAX { return self.fault("stack overflow".into()) }
             // SAFETY: the continuation's words and the stacks are disjoint mapped memory.
             unsafe { std::ptr::copy_nonoverlapping(mem::slot_ptr(f, KONT_REGS), self.regs.add(r), nregs) }
             self.top += nregs;
