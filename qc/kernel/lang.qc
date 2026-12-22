@@ -84,21 +84,53 @@
       (if (%null? (%cdr xs)) (tostr (%car xs))
           (%symcat (%symcat (tostr (%car xs)) sep) (join-text sep (%cdr xs))))))
 
-; ---- scopes: the names bound at a point, innermost first, in the order of the env there ----
-(define (bind-sc names sc) (if (%null? names) sc (bind-sc (%cdr names) (%cons (%car names) sc))))
-(define (slot-of name sc)
-  (if (%null? sc) -1
-      (if (%eq? (%car sc) name) 0 (let ((i (slot-of name (%cdr sc)))) (if (%lt i 0) i (%add i 1))))))
-(define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
+; ---- frames: a scope level runs on a frame block [parent, slot 1 .. slot N]. The compile-time scope is a list,
+; innermost first, of bindings (name . slot), level marks (a box of the level's next free slot) and language
+; marks; a name's address (depth . slot) is static, so reading it is depth parent loads and one slot load.
+(define (new-level sc) (%cons (box 1) sc))
+(define (mark? e) (%eq? (%kind e) (quote ptr)))
+(define (level-box sc) (if (mark? (%car sc)) (%car sc) (level-box (%cdr sc))))
+(define (bind1 name sc) (let* ((b (level-box sc)) (i (%load b 0))) (begin (%store b 0 (%add i 1)) (%cons (%cons name i) sc))))
+(define (bind-sc names sc) (if (%null? names) sc (bind-sc (%cdr names) (bind1 (%car names) sc))))
+; a cell binding: its slot holds a box, made by the binding's statement each time it runs (the slot is negated)
+(define (bind-cells names sc)
+  (if (%null? names) sc (bind-cells (%cdr names) (let ((b (bind1 (%car names) sc))) (%cons (%cons (%car names) (%neg (%cdr (%car b)))) (%cdr b))))))
+; the address of name, or () when no level binds it
+(define (addr name sc) (addr-at name sc 0))
+(define (addr-at name sc d)
+  (cond ((%null? sc) (quote ()))
+        ((mark? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
+        ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) name) #f) (%cons d (%cdr (%car sc))))
+        (else (addr-at name (%cdr sc) d))))
+(define (up env d) (if (%eq? d 0) env (up (%load env 0) (%sub d 1))))
+(define (count xs) (if (%null? xs) 0 (%add 1 (count (%cdr xs)))))
+; the k newest bindings of sc, oldest first
+(define (fresh k sc acc) (if (%eq? k 0) acc (fresh (%sub k 1) (%cdr sc) (%cons (%car sc) acc))))
 ; a function's vararg name VA is its last name: it takes the values left over
 (define VA (quote vararg-list))
 (define (snoc xs x) (if (%null? xs) (list1 x) (%cons (%car xs) (snoc (%cdr xs) x))))
-(define (push-vals names vals env)
-  (cond ((%null? names) env)
-        ((%eq? (%car names) VA) (%cons (box vals) env))
-        (else (let ((c (%alloc 1)))
-                (begin (%store c 0 (if (%null? vals) (quote ()) (%car vals)))
-                       (push-vals (%cdr names) (if (%null? vals) vals (%cdr vals)) (%cons c env)))))))
+; the slots of the bindings es get the values vals in order (nil past their end; VA the rest)
+(define (fill f es vals)
+  (cond ((%null? es) f)
+        ((%eq? (%car (%car es)) VA) (begin (put f (%cdr (%car es)) vals) f))
+        (else (begin (put f (%cdr (%car es)) (first vals)) (fill f (%cdr es) (rest-of vals))))))
+(define (put f i v) (if (%lt i 0) (%store f (%neg i) (box v)) (%store f i v)))
+; a level of names over sc: body compiles the level's code from its scope; the run makes the frame,
+; its parent env, and fills the names from vals. The frame's size is known once the body is compiled.
+(define (level-run sc names body)
+  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (count names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
+    (fn (env vals) (let ((f (%alloc n))) (begin (%store f 0 env) (code (fill f es vals)))))))
+(define (level-size sc) (%load (level-box sc) 0))
+; a level of one name, given its value
+(define (level-run1 sc name body)
+  (let* ((lsc (bind1 name (new-level sc))) (s (%cdr (%car lsc))) (code (body lsc)) (n (level-size lsc)))
+    (fn (env v) (let ((f (%alloc n))) (begin (%store f 0 env) (%store f s v) (code f))))))
+; a level of no names
+(define (level-run0 sc body)
+  (let* ((lsc (new-level sc)) (code (body lsc)) (n (level-size lsc)))
+    (fn (env) (let ((f (%alloc n))) (begin (%store f 0 env) (code f))))))
+; the env of JS's scopes (a list of one-word boxes); Lua's levels are frames
+(define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))

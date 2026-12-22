@@ -20,6 +20,11 @@ const DELIMITERS: &[u8] = b"()';\"`,";
 /// The prefixes that wrap the next form, longest first: their text and the form's head.
 const PREFIXES: &[(&str, &str)] = &[("'", "quote"), ("`", "quasiquote"), (",@", "unquote-splicing"), (",", "unquote")];
 
+/// The kernel forms' heads and the counts of their parts, head included, that code may write:
+/// `if` takes an optional else, the bodies of `fn`, `let`, `reset` and `shift` are sequences.
+const ARITY: &[(&str, usize, usize)] =
+    &[("if", 3, 4), ("quote", 2, 2), ("fn", 3, usize::MAX), ("let", 3, usize::MAX), ("reset", 2, usize::MAX), ("shift", 3, usize::MAX)];
+
 /// How the form being read reads: as code, as quoted data, or as a quasiquote's template.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -60,6 +65,17 @@ pub fn read_all(src: &[u8]) -> Result<Vec<Value>, String> {
 
 fn list(items: Vec<Value>) -> Value {
     items.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail))))
+}
+
+/// Whether the code form `items`, opened on `line`, has as many parts as its kernel head takes.
+fn arity(items: &[Value], line: u32) -> Result<(), String> {
+    let Some(Value::Sym(h)) = items.first() else { return Ok(()) };
+    match ARITY.iter().find(|(name, ..)| *name == h.as_str()) {
+        Some(&(name, lo, hi)) if !(lo..=hi).contains(&items.len()) => {
+            Err(format!("qc read: line {line}: malformed {name}: {} operands", items.len() - 1))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl Reader<'_> {
@@ -121,7 +137,7 @@ impl Reader<'_> {
     }
 
     fn list(&mut self) -> Result<Value, String> {
-        let outer = self.mode;
+        let (outer, line) = (self.mode, self.line);
         let mut items = Vec::new();
         let result = loop {
             if !self.skip_blank() {
@@ -129,7 +145,7 @@ impl Reader<'_> {
             }
             if self.peek() == Some(b')') {
                 self.pos += 1;
-                break Ok(list(items));
+                break if outer == Mode::Code { arity(&items, line).map(|()| list(items)) } else { Ok(list(items)) };
             }
             match self.form() {
                 Ok(item) => {
@@ -239,6 +255,8 @@ mod tests {
     fn errors_name_the_line() {
         assert_eq!(read_all(b"(a\n(b").err().unwrap(), "qc read: line 2: unclosed '('");
         assert!(read_all(b")").is_err());
+        assert_eq!(read_all(b"(f\n (if a b c d))").err().unwrap(), "qc read: line 2: malformed if: 4 operands");
+        assert!(read_all(b"(quote (if) (fn))").is_err() && read_all(b"'(if (fn) (let))").is_ok());
         assert!(read_all(b"\"\\q\"").is_err());
     }
 }

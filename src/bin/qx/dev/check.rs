@@ -12,7 +12,7 @@ pub fn run(file: &str, args: &[String]) -> Result<(), String> {
     let mut all = vec![exe.to_string_lossy().into_owned()];
     all.extend_from_slice(args);
     ql::kernel::sys::set_args(&all);
-    let src = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let src = super::source::checked_text(file)?;
     match ql::kernel::run_bc_source(expand(&src)?.as_bytes())? {
         ql::kernel::Value::Int(0) => Ok(()),
         v => Err(ql::kernel::show(&v)),

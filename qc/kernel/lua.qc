@@ -12,8 +12,8 @@
 ; site is (POSITION . DESCRIPTION): POSITION is "CHUNK:LINE: " of its node and both go into the message when
 ; the operation fails. A call's this is its site list: the call's own position, then the positions of the
 ; calls that led to the running function (its CALLER, bound as its first name), so error can find level n.
-; A function's scope holds a BOUNDARY above its own names, and its closure's environment a dummy frame for
-; it, so a name past it is an upvalue. The chunk's scope ends in its name (tagged, so no name matches it).
+; A function's scope holds a BOUNDARY above its level (lang.qc's frames), so a name past it is an upvalue. The
+; chunk's scope ends in its name (tagged, so no name matches it).
 
 (define G ())
 (define OUT (quote ()))
@@ -56,12 +56,12 @@
           ((%eq? t (quote method)) (desc-of (quote method) (kid e 2)))
           (else EMPTY))))
 (define (name-desc n sc)
-  (cond ((%lt (slot-of n sc) 0) (desc-of (quote global) n))
+  (cond ((%null? (addr n sc)) (desc-of (quote global) n))
         ((upvalue? n sc) (desc-of (quote upvalue) n))
         (else (desc-of (quote local) n))))
 (define (upvalue? n sc)
   (cond ((%null? sc) #f)
-        ((%eq? (%car sc) n) #f)
+        ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) n) #f) #f)
         ((%eq? (%car sc) BOUNDARY) #t)
         (else (upvalue? n (%cdr sc)))))
 ; the position of a node: "CHUNK:LINE: " from its trailing line item, the chunk's name at the bottom of sc
@@ -256,16 +256,16 @@
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list)
 (define (cx-var name sc)
-  (let ((i (slot-of name sc)))
-    (cond ((%lt i 0) (cx-global name))
-          ((%eq? i 0) (fn (env) (%load (%car env) 0)))
-          ((%eq? i 1) (fn (env) (%load (%car (%cdr env)) 0)))
-          ((%eq? i 2) (fn (env) (%load (%car (%cdr (%cdr env))) 0)))
-          (else (fn (env) (%load (env-box env i) 0))))))
+  (let ((a (addr name sc)))
+    (if (%null? a) (cx-global name)
+        (let ((d (%car a)) (i (%cdr a)))
+          (if (%lt i 0) (let ((j (%neg i))) (fn (env) (%load (%load (up env d) j) 0))) (fn (env) (%load (up env d) i)))))))
 ; the writer of a name: (fn (env v))
 (define (cx-set name sc)
-  (let ((i (slot-of name sc)))
-    (if (%lt i 0) (fn (env v) (set-global name v)) (fn (env v) (%store (env-box env i) 0 v)))))
+  (let ((a (addr name sc)))
+    (if (%null? a) (fn (env v) (set-global name v))
+        (let ((d (%car a)) (i (%cdr a)))
+          (if (%lt i 0) (let ((j (%neg i))) (fn (env v) (%store (%load (up env d) j) 0 v))) (fn (env v) (%store (up env d) i v)))))))
 (define (cx-one e sc) (let ((h (cx e sc))) (fn (env) (list1 (h env)))))
 ; the values of es, the last one compiled by last (a list of values each)
 (define (cx-list es sc last)
@@ -273,11 +273,8 @@
         ((%null? (%cdr es)) (last (%car es) sc))
         (else (let ((h (cx (%car es) sc)) (t (cx-list (%cdr es) sc last)))
                 (fn (env) (let ((v (h env))) (%cons v (t env))))))))
-; a function literal: its frame holds the names (lead: the call's this first) and the locals, unset
-(define (cx-fn lead names locals run)
-  (fn (env) (fn (this args)
-    (let ((r (run (push-vals locals (quote ()) (push-vals names (if lead (%cons this args) args) env)))))
-      (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f) (%cdr r) (quote ()))))))
+; a function's result: the values of a return signal, else none
+(define (ret-vals r) (if (ret? r) (%cdr r) (quote ())))
 (define (cxm e sc)
   (let ((t (%car e)))
     (cond ((%eq? t (quote call)) (cx-call e sc))
@@ -320,10 +317,29 @@
 (define (cx-field f sc)
   (let ((k (cx (kid f 1) sc)) (v (cx (kid f 2) sc)))
     (fn (t env) (let ((kv (k env))) (tset t kv (v env))))))
+; a function literal: a level of its names (CALLER, the parameters, VA) above a BOUNDARY, so a name past it is an upvalue
 (define (cx-func e sc)
-  (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps)))
-         (mk (cx-fn #t names (quote ()) (cblock (%cdr (kid e 3)) (bind-sc names (%cons BOUNDARY sc))))))
-    (fn (env) (mk (%cons (box (quote ())) env)))))
+  (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
+         (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (cblock (%cdr (kid e 3)) lsc)))))
+    (if (%null? cells)
+        (fn (env) (fn (this args) (ret-vals (run env (%cons this args)))))
+        (let ((n (%add 1 (count cells))))
+          (fn (env) (let ((cenv (capture env cells (%alloc n) 1))) (fn (this args) (ret-vals (run cenv (%cons this args))))))))))
+; A closure keeps the cell bindings it sees (lang.qc's bind-cells) as they are when it is made: its environment is
+; a capture level holding their boxes, so a later run of a cell's local statement makes a new variable for it.
+(define (visible-cells sc0 sc d)
+  (cond ((%null? sc) (quote ()))
+        ((mark? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
+        ((if (%eq? (%kind (%car sc)) (quote list)) (if (%eq? (%kind (%cdr (%car sc))) (quote int)) (%lt (%cdr (%car sc)) 0) #f) #f)
+         (let ((a (addr (%car (%car sc)) sc0)) (more (visible-cells sc0 (%cdr sc) d)))
+           (if (if (%eq? (%car a) d) (%eq? (%cdr a) (%cdr (%car sc))) #f) (%cons (%cons (%car (%car sc)) a) more) more)))
+        (else (visible-cells sc0 (%cdr sc) d))))
+(define (capture-sc cells sc) (if (%null? cells) sc (bind-cells (cell-names cells) (new-level sc))))
+(define (cell-names cells) (if (%null? cells) cells (%cons (%car (%car cells)) (cell-names (%cdr cells)))))
+(define (capture env cells f i)
+  (if (%null? cells) (begin (%store f 0 env) f)
+      (let ((a (%cdr (%car cells))))
+        (begin (%store f i (%load (up env (%car a)) (%neg (%cdr a)))) (capture env (%cdr cells) f (%add i 1))))))
 (define (cx e sc)
   (let ((t (%car e)))
     (cond ((%eq? t (quote name)) (cx-var (kid e 1) sc))
