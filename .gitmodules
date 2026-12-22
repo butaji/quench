@@ -13,3 +13,7 @@
 	path = tests/ucd
 	url = https://github.com/unicode-org/unicodetools.git
 	shallow = true
+[submodule "tests/tz"]
+	path = tests/tz
+	url = https://github.com/eggert/tz.git
+	shallow = true
