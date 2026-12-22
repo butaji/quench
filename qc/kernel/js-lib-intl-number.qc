@@ -92,7 +92,7 @@
       (if (if (%null? mnsd) (%null? mxsd) #f) (nf-set-fraction! o mnfd mxfd defs) (nf-set-sig! o mnsd mxsd))
       o)))
 (define (nf-rounding-increment n)
-  (if (mem? n (quote (1 2 5 10 20 25 50 100 200 250 500 1000 2000 2500 5000))) n (throw-range (quote invalid-rounding-increment))))
+  (case n ((1 2 5 10 20 25 50 100 200 250 500 1000 2000 2500 5000) n) (else (throw-range (quote invalid-rounding-increment)))))
 (define (nf-set-fraction! o mn mx defs)
   (let ((dmin (%car defs)) (dmax (%car (%cdr defs))))
     (cond ((if (%null? mn) (%null? mx) #f) (nf-store-fd! o dmin dmax))
@@ -123,9 +123,7 @@
           ((%eq? raw #t) (quote always))
           (else (nf-grouping-text (to-string raw) dflt)))))
 (define (nf-grouping-text s dflt)
-  (cond ((mem? s (quote ("min2" "auto" "always"))) s)
-        ((mem? s (quote ("true" "false"))) dflt)
-        (else (throw-range (quote invalid-useGrouping)))))
+  (case s (("min2" "auto" "always") s) (("true" "false") dflt) (else (throw-range (quote invalid-useGrouping)))))
 
 ; ---- the brand, the bound format, the text of parts ----
 (define (nf-this v) (if (intl-branded v (quote intl-number-format)) v (throw-type (quote incompatible-receiver))))
