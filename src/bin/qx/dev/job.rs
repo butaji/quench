@@ -2,7 +2,8 @@
 //! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check.qc) runs these as its jobs.
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
-//! `lua` (a Lua chunk, run with ARGS), `js` (a script), `random` (FILE is the index of one of
+//! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
+//! bound as `lua-parser-fn`: the quench binary's Lua entry), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
 //! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK)
 //! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
@@ -69,6 +70,7 @@ fn term(kind: &str, file: &str, args: &[&str]) -> Result<(String, Option<String>
             Ok((kq_term(&tree, args)?, Some(kq_term_with(&tree, "argv")?)))
         }
         "js" => Ok((jstree::kq_term(&jstree::kq_tree(&src, file)?)?, None)),
+        "lua-main" => Ok((super::lua_kernel::main_term(&String::from_utf8_lossy(&src))?, None)),
         _ => Err(format!("no kind {kind}")),
     }
 }

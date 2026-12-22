@@ -93,6 +93,7 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%sys-result", 2, super::sys::result, Shape::Plain),
     ("%sys-show", 1, super::sys::show, Shape::Plain),
     ("%sys-parse", 1, super::sys::parse, Shape::Plain),
+    ("%sys-pack", 3, super::sys::pack, Shape::Plain),
     ("%now", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)), Shape::Plain),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
     // Raw memory: the word or byte at an address (an int), the word stored, the address of a pointer.

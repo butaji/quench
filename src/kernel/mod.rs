@@ -7,6 +7,7 @@ mod bcvm;
 mod mem;
 mod ops;
 mod read;
+pub mod image;
 pub mod sys;
 
 use std::cell::RefCell;

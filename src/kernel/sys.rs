@@ -193,3 +193,10 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let v = RAN.with(|r| r.borrow().get(i).map(|Ran(st, ms, o, e)| match f { 0 => Value::Int(*st), 1 => Value::Int(*ms), 2 => sym(o), _ => sym(e) }));
     build(m, &v.ok_or("no such job")?)
 }
+
+/// `(%sys-pack OUT SEED PROGRAMS)`: writes the quench binary OUT, the executable SEED with PROGRAMS, a
+/// list of (EXT TEXT), as its image (`image::pack`); 0, or the error's text.
+pub fn pack(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let programs: Vec<(String, String)> = items(&lift(a[2])).iter().map(|p| { let kv = items(p); (text(&kv[0]), text(&kv[1])) }).collect();
+    super::image::pack(&arg(a, 0), &arg(a, 1), &programs).map_or_else(|e| m.alloc_str(e.as_bytes()), |()| Ok(W::ZERO))
+}
