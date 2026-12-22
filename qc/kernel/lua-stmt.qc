@@ -235,7 +235,7 @@
         (else (let* ((q (%shl (%div (%and (%shr span 1) 9223372036854775807) d) 1)) (r (%sub span (%mul q d))))
                 (if (if (%lt r 0) #t (%le d r)) (%add q 1) q)))))
 (define (int-loop i n st b env)
-  (let ((s (loop-sig (b env i) (quote ()))))
+  (let* ((r (b env i)) (s (if (%eq? r NORMAL) GO (loop-sig r (quote ())))))
     (if (%eq? s GO) (if (%eq n 0) NORMAL (int-loop (%add i st) (%sub n 1) st b env)) s)))
 (define (float-for i0 lim0 st0 b env here)
   (let* ((lim (for-num lim0 (quote "limit") here)) (st (for-num st0 (quote "step") here))
