@@ -1443,6 +1443,7 @@
 (define (mkglobals)
   (let ((g (mkobj OBJP (quote object) (quote ()))))
     (begin
+      (%store REALM 0 (make-eval)) (%store REALM 1 (make-arrayiter-next)) (%store REALM 2 (make-array-values))
       (def-data g (quote globalThis) g 5)
       (def-data g (quote undefined) (quote ()) 0) (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0)
       (def-data g (quote eval) (EVAL) 5)
