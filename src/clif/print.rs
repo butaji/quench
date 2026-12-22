@@ -1,7 +1,8 @@
 
-use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
+use crate::kernel::Value as Datum;
+use crate::kernel::write;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
 use cranelift_codegen::isa::CallConv;
@@ -22,23 +23,23 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
-    let funcs = kids(b, unit, "unit")?;
+pub fn print<'a>(unit: &'a Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
+    let funcs = kids(unit, "unit")?;
     let mut ids = Vec::with_capacity(funcs.len());
-    for &f in funcs {
-        let items = kids(b, f, "func")?;
-        let [name, sig, ..] = items else { return Err(format!("func: {}", text(b, f))) };
-        let name = sym(b, *name)?;
-        ids.push((name.to_string(), module.declare(name, &signature(b, *sig, module)?)));
+    for &f in &funcs {
+        let items = kids(f, "func")?;
+        let [name, sig, ..] = items.as_slice() else { return Err(format!("func: {}", write(f))) };
+        let name = sym(name)?;
+        ids.push((name.to_string(), module.declare(name, &signature(sig, module)?)));
     }
     let mut fctx = FunctionBuilderContext::new();
     let mut built = Vec::with_capacity(funcs.len());
     for (&f, &(_, id)) in funcs.iter().zip(&ids) {
-        let items = kids(b, f, "func")?;
-        let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(b, items[1], module)?);
+        let items = kids(f, "func")?;
+        let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(items[1], module)?);
         let builder = FunctionBuilder::new(&mut func, &mut fctx);
-        let mut p = Fn { b, builder, module, vals: HashMap::new(), blocks: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new() };
-        p.body(&items[2..]).map_err(|e| format!("{}: {e}", text(b, items[0])))?;
+        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new() };
+        p.body(&items[2..]).map_err(|e| format!("{}: {e}", write(items[0])))?;
         let Fn { mut builder, .. } = p;
         builder.seal_all_blocks();
         builder.finalize(module.target_config());
@@ -48,50 +49,64 @@ pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Vec<(String, FuncId)
     Ok(ids)
 }
 
-fn text(b: &Blocks, r: Ref) -> String {
-    let mut s = String::new();
-    b.write(r, &mut s);
-    s
-}
-
-fn sym(b: &Blocks, r: Ref) -> R<&str> {
-    b.sym(r).ok_or_else(|| format!("not a name: {}", text(b, r)))
-}
-
-fn kids<'a>(b: &'a Blocks, r: Ref, head: &str) -> R<&'a [Ref]> {
-    match b.form(r) {
-        Some((h, items)) if h == head => Ok(items),
-        _ => Err(format!("expected ({head} ...), got {}", text(b, r))),
+fn sname(v: &Datum) -> Option<&str> {
+    match v {
+        Datum::Sym(s) if s.as_str() != "#t" && s.as_str() != "#f" => Some(s.as_str()),
+        _ => None,
     }
 }
 
-fn int(b: &Blocks, r: Ref) -> R<i64> {
-    match b.atom(r) {
-        Atom::Int(i) => Ok(i),
-        Atom::Bool(t) => Ok(i64::from(t)),
-        _ => Err(format!("not an integer: {}", text(b, r))),
+fn sym(v: &Datum) -> R<&str> {
+    sname(v).ok_or_else(|| format!("not a name: {}", write(v)))
+}
+
+fn list(v: &Datum) -> Option<Vec<&Datum>> {
+    let Datum::Pair(_) = v else { return None };
+    let (mut out, mut rest) = (Vec::new(), v);
+    while let Datum::Pair(p) = rest {
+        out.push(&p.0);
+        rest = &p.1;
+    }
+    Some(out)
+}
+
+fn kids<'a>(v: &'a Datum, head: &str) -> R<Vec<&'a Datum>> {
+    let items = list(v).unwrap_or_default();
+    match items.split_first() {
+        Some((&h, args)) if sname(h) == Some(head) => Ok(args.to_vec()),
+        _ => Err(format!("expected ({head} ...), got {}", write(v))),
     }
 }
 
-fn ty(b: &Blocks, r: Ref) -> R<Type> {
-    Ok(match sym(b, r)? {
+fn int(v: &Datum) -> R<i64> {
+    match v {
+        Datum::Int(i) => Ok(*i),
+        Datum::Sym(s) if s.as_str() == "#t" => Ok(1),
+        Datum::Sym(s) if s.as_str() == "#f" => Ok(0),
+        _ => Err(format!("not an integer: {}", write(v))),
+    }
+}
+
+fn ty(v: &Datum) -> R<Type> {
+    Ok(match sym(v)? {
         "i64" => types::I64,
         "f64" => types::F64,
         t => return Err(format!("no type {t}")),
     })
 }
 
-fn signature(b: &Blocks, r: Ref, module: &Unit) -> R<Signature> {
-    let [cc, params, rets] = b.list(r).ok_or("a signature is (CC PARAMS RETS)")? else { return Err(format!("signature: {}", text(b, r))) };
+fn signature(v: &Datum, module: &Unit) -> R<Signature> {
+    let items = list(v).ok_or("a signature is (CC PARAMS RETS)")?;
+    let [cc, params, rets] = items.as_slice() else { return Err(format!("signature: {}", write(v))) };
     let mut sig = module.make_signature();
-    sig.call_conv = match sym(b, *cc)? {
+    sig.call_conv = match sym(cc)? {
         "tail" => CallConv::Tail,
         "system" => sig.call_conv,
         c => return Err(format!("no calling convention {c}")),
     };
-    let abi = |l: Ref| b.list(l).unwrap_or_default().iter().map(|&t| ty(b, t).map(AbiParam::new)).collect::<R<Vec<_>>>();
-    sig.params = abi(*params)?;
-    sig.returns = abi(*rets)?;
+    let abi = |l: &Datum| list(l).unwrap_or_default().iter().map(|&t| ty(t).map(AbiParam::new)).collect::<R<Vec<_>>>();
+    sig.params = abi(params)?;
+    sig.returns = abi(rets)?;
     Ok(sig)
 }
 
@@ -116,14 +131,14 @@ fn floatcc(c: &str) -> R<FloatCC> {
     })
 }
 
-fn arg(op: &str, a: &[Ref], i: usize) -> R<Ref> {
+fn arg<'a>(op: &str, a: &[&'a Datum], i: usize) -> R<&'a Datum> {
     a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"))
 }
 
-fn flags(b: &Blocks, r: Ref) -> R<MemFlagsData> {
+fn flags(v: &Datum) -> R<MemFlagsData> {
     let mut f = MemFlagsData::new();
-    for &w in b.list(r).ok_or_else(|| format!("flags: {}", text(b, r)))? {
-        f = match sym(b, w)? {
+    for &w in list(v).ok_or_else(|| format!("flags: {}", write(v)))?.iter() {
+        f = match sym(w)? {
             "trusted" => f.with_notrap().with_aligned(),
             "readonly" => f.with_readonly(),
             x => return Err(format!("no memory flag {x}")),
@@ -132,8 +147,8 @@ fn flags(b: &Blocks, r: Ref) -> R<MemFlagsData> {
     Ok(f)
 }
 
-fn offset(b: &Blocks, r: Ref) -> R<i32> {
-    i32::try_from(int(b, r)?).map_err(|e| format!("offset: {e}"))
+fn offset(v: &Datum) -> R<i32> {
+    i32::try_from(int(v)?).map_err(|e| format!("offset: {e}"))
 }
 
 type Binary = fn(&mut FunctionBuilder<'_>, Value, Value) -> Value;
@@ -171,103 +186,100 @@ fn convert(op: &str) -> Option<Convert> {
 }
 
 struct Fn<'a, 'f> {
-    b: &'a Blocks,
     builder: FunctionBuilder<'f>,
     module: &'a mut Unit,
     vals: HashMap<&'a str, Value>,
     blocks: HashMap<&'a str, ir::Block>,
-    sigs: HashMap<Ref, ir::SigRef>,
+    sigs: HashMap<*const Datum, ir::SigRef>,
     refs: HashMap<&'a str, ir::FuncRef>,
 }
 
-fn is_cold(b: &Blocks, items: &[Ref]) -> bool {
-    items.get(2).and_then(|&c| b.sym(c)) == Some("cold")
+fn is_cold(items: &[&Datum]) -> bool {
+    items.get(2).and_then(|&c| sname(c)) == Some("cold")
 }
 
 impl<'a> Fn<'a, '_> {
-    fn body(&mut self, blocks: &'a [Ref]) -> R<()> {
-        let b = self.b;
+    fn body(&mut self, blocks: &[&'a Datum]) -> R<()> {
         for &bl in blocks {
-            let items = kids(b, bl, "block")?;
-            let label = sym(b, *items.first().ok_or("block without a label")?)?;
+            let items = kids(bl, "block")?;
+            let label = sym(*items.first().ok_or("block without a label")?)?;
             let block = self.builder.create_block();
-            if is_cold(b, items) {
+            if is_cold(&items) {
                 self.builder.set_cold_block(block);
             }
             self.blocks.insert(label, block);
         }
         for (i, &bl) in blocks.iter().enumerate() {
-            let items = kids(b, bl, "block")?;
-            let block = self.blocks[sym(b, items[0])?];
-            let params = b.list(*items.get(1).ok_or("block without params")?).unwrap_or_default();
+            let items = kids(bl, "block")?;
+            let block = self.blocks[sym(items[0])?];
+            let params = list(*items.get(1).ok_or("block without params")?).unwrap_or_default();
             if i == 0 {
                 self.builder.append_block_params_for_function_params(block);
             }
             for (j, &p) in params.iter().enumerate() {
-                let (name, t) = match b.list(p) {
-                    Some(&[n, t]) => (sym(b, n)?, ty(b, t)?),
-                    _ => (sym(b, p)?, types::I64),
+                let (var, t) = match list(p).as_deref() {
+                    Some(&[n, t]) => (sym(n)?, ty(t)?),
+                    _ => (sym(p)?, types::I64),
                 };
                 let v = if i == 0 { self.builder.block_params(block)[j] } else { self.builder.append_block_param(block, t) };
-                self.vals.insert(name, v);
+                self.vals.insert(var, v);
             }
             self.builder.switch_to_block(block);
-            let skip = if is_cold(b, items) { 3 } else { 2 };
+            let skip = if is_cold(&items) { 3 } else { 2 };
             for &inst in &items[skip..] {
-                self.inst(inst).map_err(|e| format!("{e}\n  in {}", text(b, inst)))?;
+                self.inst(inst).map_err(|e| format!("{e}\n  in {}", write(inst)))?;
             }
         }
         Ok(())
     }
 
-    fn val(&mut self, r: Ref) -> R<Value> {
-        if let Ref::Int(i) = r {
-            return Ok(self.builder.ins().iconst(types::I64, i));
+    fn val(&mut self, r: &'a Datum) -> R<Value> {
+        if let Datum::Int(i) = r {
+            return Ok(self.builder.ins().iconst(types::I64, *i));
         }
-        let name = sym(self.b, r)?;
+        let name = sym(r)?;
         self.vals.get(name).copied().ok_or_else(|| format!("no value {name}"))
     }
 
-    fn vals(&mut self, rs: &[Ref]) -> R<Vec<Value>> {
+    fn vals(&mut self, rs: &[&'a Datum]) -> R<Vec<Value>> {
         rs.iter().map(|&r| self.val(r)).collect()
     }
 
-    fn sig(&mut self, r: Ref) -> R<ir::SigRef> {
-        if let Some(&s) = self.sigs.get(&r) {
+    fn sig(&mut self, r: &'a Datum) -> R<ir::SigRef> {
+        if let Some(&s) = self.sigs.get(&(r as *const Datum)) {
             return Ok(s);
         }
-        let s = self.builder.import_signature(signature(self.b, r, self.module)?);
-        self.sigs.insert(r, s);
+        let s = self.builder.import_signature(signature(r, self.module)?);
+        self.sigs.insert(r as *const Datum, s);
         Ok(s)
     }
 
-    fn func(&mut self, sig: Ref, name: Ref) -> R<ir::FuncRef> {
-        let name = sym(self.b, name)?;
+    fn func(&mut self, sig: &'a Datum, name: &'a Datum) -> R<ir::FuncRef> {
+        let name = sym(name)?;
         if let Some(&f) = self.refs.get(name) {
             return Ok(f);
         }
         let id = match self.module.id(name) {
             Some(id) => id,
-            None => self.module.declare_shim(name, &signature(self.b, sig, self.module)?)?,
+            None => self.module.declare_shim(name, &signature(sig, self.module)?)?,
         };
         let f = self.module.func_ref(id, self.builder.func);
         self.refs.insert(name, f);
         Ok(f)
     }
 
-    fn target(&mut self, r: Ref) -> R<(ir::Block, Vec<ir::BlockArg>)> {
-        let items = self.b.list(r).ok_or_else(|| format!("target: {}", text(self.b, r)))?;
-        let label = sym(self.b, items[0])?;
+    fn target(&mut self, r: &'a Datum) -> R<(ir::Block, Vec<ir::BlockArg>)> {
+        let items = list(r).ok_or_else(|| format!("target: {}", write(r)))?;
+        let label = sym(items[0])?;
         let block = *self.blocks.get(label).ok_or_else(|| format!("no block {label}"))?;
         Ok((block, self.vals(&items[1..])?.into_iter().map(ir::BlockArg::Value).collect()))
     }
 
-    fn inst(&mut self, inst: Ref) -> R<()> {
-        let b = self.b;
-        let items = b.list(inst).ok_or("an instruction is a list")?;
-        let (dst, op, args) = match items {
-            [eq, dst, op, args @ ..] if b.sym(*eq) == Some("=") => (Some(sym(b, *dst)?), sym(b, *op)?, args),
-            [op, args @ ..] => (None, sym(b, *op)?, args),
+    fn inst(&mut self, inst: &'a Datum) -> R<()> {
+        let items = list(inst).ok_or("an instruction is a list")?;
+        let (dst, op, args) = match items.as_slice() {
+            [eq, dst, op, args @ ..] if sname(eq) == Some("=") => (Some(sym(dst)?), sym(op)?, args),
+            [op, args @ ..] => (None, sym(op)?, args),
             [] => return Err("an empty instruction".into()),
         };
         let results = self.op(op, args)?;
@@ -281,52 +293,50 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    fn op(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
-        let b = self.b;
+    fn op(&mut self, op: &str, a: &[&'a Datum]) -> R<Vec<Value>> {
         if let Some(f) = binary(op) {
             let (x, y) = (self.val(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
             return Ok(vec![f(&mut self.builder, x, y)]);
         }
         if let Some(f) = convert(op) {
-            let (t, x) = (ty(b, arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
+            let (t, x) = (ty(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
             return Ok(vec![f(&mut self.builder, t, x)]);
         }
         match op {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
             "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
-            "at" => { let id = self.module.op_id(sym(b, arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
+            "at" => { let id = self.module.op_id(sym(arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
         }
     }
 
-    fn value(&mut self, op: &str, a: &[Ref]) -> R<Value> {
-        let b = self.b;
+    fn value(&mut self, op: &str, a: &[&'a Datum]) -> R<Value> {
         let n = |i| arg(op, a, i);
         Ok(match op {
-            "iconst" => self.builder.ins().iconst(ty(b, n(0)?)?, int(b, n(1)?)?),
+            "iconst" => self.builder.ins().iconst(ty(n(0)?)?, int(n(1)?)?),
             "f64const" => {
-                let f = match b.atom(n(0)?) {
-                    Atom::Float(f) => f,
-                    _ => f64::from_bits(int(b, n(0)?)? as u64),
+                let f = match n(0)? {
+                    Datum::Float(f) => *f,
+                    x => f64::from_bits(int(x)? as u64),
                 };
                 self.builder.ins().f64const(f)
             }
             "ineg" => self.val(n(0)?).map(|x| self.builder.ins().ineg(x))?,
             "icmp" => {
-                let (cc, x, y) = (intcc(sym(b, n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                let (cc, x, y) = (intcc(sym(n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
                 self.builder.ins().icmp(cc, x, y)
             }
             "fcmp" => {
-                let (cc, x, y) = (floatcc(sym(b, n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                let (cc, x, y) = (floatcc(sym(n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
                 self.builder.ins().fcmp(cc, x, y)
             }
             "load" => {
-                let (t, f, at, off) = (ty(b, n(0)?)?, flags(b, n(1)?)?, self.val(n(2)?)?, offset(b, n(3)?)?);
+                let (t, f, at, off) = (ty(n(0)?)?, flags(n(1)?)?, self.val(n(2)?)?, offset(n(3)?)?);
                 self.builder.ins().load(t, f, at, off)
             }
             "uload8" => {
-                let (f, at, off) = (flags(b, n(0)?)?, self.val(n(1)?)?, offset(b, n(2)?)?);
+                let (f, at, off) = (flags(n(0)?)?, self.val(n(1)?)?, offset(n(2)?)?);
                 self.builder.ins().uload8(types::I64, f, at, off)
             }
             "func_addr" => self.func(n(0)?, n(1)?).map(|f| self.builder.ins().func_addr(types::I64, f))?,
@@ -334,7 +344,7 @@ impl<'a> Fn<'a, '_> {
         })
     }
 
-    fn call(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
+    fn call(&mut self, op: &str, a: &[&'a Datum]) -> R<Vec<Value>> {
         let call = if op == "call" {
             let f = self.func(arg(op, a, 0)?, arg(op, a, 1)?)?;
             let xs = self.vals(&a[2..])?;
@@ -347,9 +357,8 @@ impl<'a> Fn<'a, '_> {
         Ok(self.builder.inst_results(call).to_vec())
     }
 
-    fn store(&mut self, op: &str, a: &[Ref]) -> R<()> {
-        let b = self.b;
-        let (f, x, at, off) = (flags(b, arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?, self.val(arg(op, a, 2)?)?, offset(b, arg(op, a, 3)?)?);
+    fn store(&mut self, op: &str, a: &[&'a Datum]) -> R<()> {
+        let (f, x, at, off) = (flags(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?, self.val(arg(op, a, 2)?)?, offset(arg(op, a, 3)?)?);
         let i = self.builder.ins();
         if op == "store" {
             i.store(f, x, at, off);
@@ -359,8 +368,7 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    fn exit(&mut self, op: &str, a: &[Ref]) -> R<()> {
-        let b = self.b;
+    fn exit(&mut self, op: &str, a: &[&'a Datum]) -> R<()> {
         match op {
             "return" => {
                 let xs = self.vals(a)?;
@@ -381,7 +389,7 @@ impl<'a> Fn<'a, '_> {
                 self.builder.ins().brif(c, t, &ta, e, &ea);
             }
             _ => {
-                let code = u8::try_from(int(b, arg(op, a, 0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
+                let code = u8::try_from(int(arg(op, a, 0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
                 self.builder.ins().trap(code);
             }
         }
