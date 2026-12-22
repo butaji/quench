@@ -239,7 +239,7 @@
         (else (quote table))))
 (define (concat-ok? v) (if (str? v) #t (num? v)))
 (define (concat-part v) (if (str? v) v (tostr v)))
-(define (lua-concat a b) (%symcat (concat-part a) (concat-part b)))
+(define (lua-concat a b) (tpair (concat-part a) (concat-part b)))
 (define (concat-apply x y sx sy)
   (if (if (concat-ok? x) (concat-ok? y) #f) (lua-concat x y)
       (let ((h (meta2 x y (quote __concat))))

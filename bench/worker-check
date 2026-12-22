@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Linux. One bounded check against the selected seed or a packaged program.
+set -eu
+cd "$(dirname "$0")/.."
+case ${1:-} in
+    image) shift; set -- "${QUENCH:-target/quench}" "$@" ;;
+    run|check|build|show) set -- "${QX:-target/release/qx}" "$@" ;;
+    *) echo 'usage: bench/worker-check image|run|check|build|show ARGS...' >&2; exit 2 ;;
+esac
+status=0
+timeout -k 2s 55s "$@" || status=$?
+case "$status" in
+    0) echo "PASS (${SECONDS}s)" >&2 ;;
+    124|137) echo "INCOMPLETE worker deadline or termination (${SECONDS}s)" >&2 ;;
+    *) echo "FAIL status $status (${SECONDS}s)" >&2 ;;
+esac
+exit "$status"
