@@ -2,7 +2,12 @@
 (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define WHY 0)
 (define (bit? id b) (%eq (%and (%load FL id) b) b))
-(define (set-bit id b) (if (bit? id b) 0 (begin (if (%eq b LIFTED) (%store WHY id CUR) 0) (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) (if (%eq b NL) (enq id) 0)))))
+(define (set-bit id b)
+  (let* ((old (%load FL id)) (new (%or old b)))
+    (if (%eq old new) 0
+        (begin (if (%eq b LIFTED) (%store WHY id CUR) 0)
+               (%store FL id new) (enq (%load ENCL id))
+               (if (%eq b LIFTED) (enq id) (if (%eq b NL) (enq id) 0)) 1))))
 (define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64) (define BLK 128) (define NL 256)
 
 (define BOT (list 0 (quote ()) (quote ()) 1))
@@ -21,7 +26,9 @@
         ((dyn? b) (begin (force a) DYN))
         (else (list (max-int (%car a) (%car b)) (merge (nth a 1) (nth b 1)) (merge (nth a 2) (nth b 2)) (min-int (nth a 3) (nth b 3))))))
 (define (force a) (if (dyn? a) 0 (begin (map (fn (l) (if (extern-top? l) 0 (set-bit l LIFTED))) (nth a 1)) (map force-site (nth a 2)))))
-(define (force-site s) (if (bit? s FORCED) 0 (begin (set-bit s FORCED) (force (rd A1 s)) (force (rd A2 s)) (if (bit? s BLK) (upd A1 s DYN) 0))))
+(define (force-site s)
+  (if (set-bit s FORCED)
+      (begin (force (rd A1 s)) (force (rd A2 s)) (if (bit? s BLK) (upd A1 s DYN) 0)) 0))
 (define (av-eq a b) (if (%eq (%car a) (%car b)) (if (equal? (nth a 1) (nth b 1)) (if (equal? (nth a 2) (nth b 2)) (%eq (nth a 3) (nth b 3)) 0) 0) 0))
 (define (upd arr id a)
   (let ((old (%load arr id)))
@@ -55,7 +62,7 @@
           (else 0))))
 (define (call-no-build? t) (if (%eq (all-no-build? (nth t 3)) 1) (if (%eq? (%car (nth t 2)) (quote V)) (if (selector-fn? (nth t 2)) 1 0) 0) 0))
 (define (all-no-build? ts) (if (%null? ts) 1 (if (%eq (no-build? (%car ts)) 1) (all-no-build? (%cdr ts)) 0)))
-(define (top-fn? x) (if (%eq EXTERN 0) 0 (if (%eq (%load ENCL x) 0) (if (%eq? (%kind (%load NAMEOF x)) (quote sym)) (if (dyn? (rd A1 x)) 0 (if (%null? (nth (rd A1 x) 1)) 0 1)) 0) 0)))
+(define (top-fn? x) (if (%eq EXTERN 0) 0 (if (%eq (%load ENCL x) 0) (if (%eq? (%kind (%load NAMEOF x)) (quote sym)) (let ((a (rd A1 x))) (if (dyn? a) 0 (if (%null? (nth a 1)) 0 1))) 0) 0)))
 
 (define (static-op? h)
   (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
@@ -126,7 +133,8 @@
   (let ((d (if (%eq (%car a) 1) (list 1 (quote ()) (quote ()) (av-fs a)) BOT)))
     (fold (fn (x acc) (join acc (rd arr x))) d (nth a 2))))
 (define (ae-call c f as ctx nodes)
-  (cond ((if (bit? c DCALL) 1 (dyn? f)) (begin (if (bit? c DCALL) 0 (note-why c f as)) (set-bit c DCALL) (force f) (map force as) DYN))
+  (cond ((if (dyn? f) (begin (if (set-bit c DCALL) (note-why c f as) 0) 1) (bit? c DCALL))
+         (begin (force f) (map force as) DYN))
         ((%null? (nth f 1)) BOT)
         ((extern-call? f as) (begin (note-why c f as) (set-bit c DCALL) DYN))
         (else (begin
@@ -175,7 +183,7 @@
 (define (ae-alloc s n ctx)
   (if (if (dyn? n) 1 (if (%eq ctx 1) 1 (if (nonlinear? CUR) 1 (dyn? (rd A1 s)))))
       (begin (if (bit? s BLK) (upd A1 s DYN) 0) (ae-op (quote %alloc) s (list n)))
-      (begin (if (bit? s BLK) 0 (begin (set-bit s BLK) (%store NS s 1) (upd A1 s DAT))) (list 1 (quote ()) (list s) 1))))
+      (begin (if (set-bit s BLK) (begin (%store NS s 1) (upd A1 s DAT)) 0) (list 1 (quote ()) (list s) 1))))
 
 (define CELLK 0) (define CELLI 0)
 (define (alloc1? e) (if (%eq? (%car e) (quote O)) (if (%eq? (nth e 1) (quote %alloc)) (equal? (nth e 3) (quote ((K 1)))) 0) 0))
