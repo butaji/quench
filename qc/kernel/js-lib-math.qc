@@ -41,7 +41,7 @@
         (bi "max" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-fold math-max-step NINF xs))))
         (bi "min" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-fold math-min-step POSINF xs))))
         (bi "hypot" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-hypot xs))))
-        (bi "sumPrecise" 1 (quote any) (quote (any)) (fn (t v) (math-num (sum-precise (iterable-values v)))))
+        (bi "sumPrecise" 1 (quote any) (quote (any)) (fn (t v) (math-num (sum-floats (map tofloat (sum-items v))))))
         (math-random-row)))
 
 (define (math-num f) (num-norm-mul f))
@@ -92,10 +92,11 @@
   (let ((s (%add (%mul (%load st 0) RNG-MUL) RNG-INC)))
     (begin (%store st 0 s) (%fdiv (%i2f (%and (%shr s RNG-SHIFT) RNG-MASK)) F2-53))))
 
-(define (iterable-values v) (if (if (obj? v) #t (str? v)) (iterate-list v) (throw-type (quote not-iterable))))
-(define (sum-precise vs)
-  (if (math-any? (fn (v) (not (num? v))) vs) (throw-type (quote not-number))
-      (sum-floats (map tofloat vs))))
+(define (sum-items v) (if (if (obj? v) #t (str? v)) (sum-read (get-iterator v) (quote ())) (throw-type (quote not-iterable))))
+(define (sum-read rec acc)
+  (let ((v (iter-step rec #f)))
+    (if (%eq? v DONE) acc
+        (if (num? v) (sum-read rec (%cons v acc)) (begin (iter-close-quiet rec #f) (throw-type (quote not-number)))))))
 (define (sum-floats xs)
   (cond ((math-any? fnan? xs) NOTNUM)
         ((if (math-any? is-pinf? xs) (math-any? is-ninf? xs) #f) NOTNUM)

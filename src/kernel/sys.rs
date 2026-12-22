@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::mem::{self, Fault, K_PAIR, Mem, W};
-use super::{Value, lift, text};
+use super::{Value, lift, list, text};
 
 struct Ran(i64, i64, String, String, i64);
 
@@ -56,11 +56,7 @@ fn sym(s: &str) -> Value {
     Value::Sym(std::rc::Rc::new(s.to_owned()))
 }
 
-fn list(xs: impl DoubleEndedIterator<Item = Value>) -> Value {
-    xs.rev().fold(Value::Nil, |tail, x| Value::Pair(std::rc::Rc::new((x, tail))))
-}
-
-fn items(v: &Value) -> Vec<Value> {
+pub fn items(v: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     let mut rest = v;
     while let Value::Pair(p) = rest {
@@ -200,7 +196,6 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let term = KEPT.with(|k| kept_in(&lift(a[1]), &k.borrow()));
     let r = match text(&lift(a[0])).as_str() {
         "bc" => super::run_source(super::write(&term).as_bytes()),
-        "clif" => super::native::run(super::write(&term).as_bytes()),
         "forms" => super::native::lower(super::write(&term).as_bytes()).map(|t| sym(&t)),
         "image" => match items(&term).as_slice() {
             [out, p] => super::native::image(super::write(p).as_bytes())
@@ -261,15 +256,13 @@ pub fn show_text(m: &Mem, a: &[W]) -> Result<W, Fault> {
     m.alloc_str(text(&lift(a[0])).as_bytes())
 }
 
-pub fn set_args_op(m: &Mem, a: &[W]) -> Result<W, Fault> {
+pub fn set_args_op(_: &Mem, a: &[W]) -> Result<W, Fault> {
     let v: Vec<String> = items(&lift(a[0])).iter().map(text).collect();
     set_args(&v);
-    let _ = m;
     Ok(W::ZERO)
 }
 
-pub fn cd(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let _ = m;
+pub fn cd(_: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(if std::env::set_current_dir(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
 }
 
@@ -303,14 +296,12 @@ pub fn mtime(m: &Mem, a: &[W]) -> Result<W, Fault> {
     m.mk_int(t)
 }
 
-pub fn lock(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let _ = m;
+pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> {
     let ok = std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok();
     Ok(if ok { W::TRUE } else { W::FALSE })
 }
 
-pub fn rename(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let _ = m;
+pub fn rename(_: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(if std::fs::rename(arg(a, 0), arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })
 }
 
@@ -324,7 +315,6 @@ pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(if std::fs::write(arg(a, 1), text).is_ok() { W::TRUE } else { W::FALSE })
 }
 
-pub fn remove(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let _ = m;
+pub fn remove(_: &Mem, a: &[W]) -> Result<W, Fault> {
     Ok(if std::fs::remove_file(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
 }
