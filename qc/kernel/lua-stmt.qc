@@ -94,7 +94,7 @@
     (if (%eq? (%car r) OK)
         (begin (tbc-close v (quote ()) (chain env)) (%cdr r))
         (let ((e (%cdr r))) (begin (tbc-close v (if (%eq? e CLOSE-SIG) (quote ()) (xp-unwrap e)) (%load PROT-THIS 0)) (lua-raise e))))))
-(define CLOSE-REC (%cons (quote metamethod) (quote close)))
+(define CLOSE-REC (%cons METAMETHOD (quote __close)))
 (define (close-chain this)
   (if (%null? this) (%cons (%cons EMPTY CLOSE-REC) this) (%cons (%cons (%car (%car this)) CLOSE-REC) (%cdr this))))
 (define (tbc-close v err this) (call-desc (meta-of v (quote __close)) (close-chain this) (list2 v err) (meta-site (quote __close) NOSITE)))
