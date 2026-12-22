@@ -48,7 +48,10 @@
   (say-term (quote (case (%car in) ((bta) (bta (nth in 1) (nth in 2))) ((mix) (mix (nth in 1) (nth in 2))) ((why) (let ((r (mix (nth in 1) (nth in 2)))) (list r (nth (mix-why (nth in 1) (nth in 2)) 3)))) (else (mix-reversed (nth in 1) (nth in 2))))))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
 (define (native-term name t) (let ((f (tmp name))) (begin (%sys-write f (%sys-show t)) (native-job f))))
-(define (image-of o) (text (line (bytes o))))
+(define (image-of o)
+  (let ((path (text (line (bytes o)))))
+    (if (suffix? (quote .img) path) path
+        (begin (say (list (quote "native image build failed: ") path)) (%exit 1)))))
 (define (mix-image name) (native-job (offline-file name (OFFLINE) (%sys-show (OFFLINE-MAIN)))))
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
