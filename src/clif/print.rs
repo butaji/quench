@@ -23,7 +23,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-pub fn print<'a>(unit: &'a Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
+pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
     let funcs = kids(unit, "unit")?;
     let mut ids = Vec::with_capacity(funcs.len());
     for &f in &funcs {

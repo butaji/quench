@@ -90,10 +90,8 @@
                    (if (if (not strict) (if (not (use-strict? raw)) (same-list? v USE-STRICT) 0) 0)
                        (n1 (quote Seq) (list (n1 (quote Str) (str-bytes v)))) (n1 (quote Str) (str-bytes v))))
                (map-dir (%cdr ds) strict)))))
-(define (stmts-until end)
-  (let ((xs (quote ())))
-    (while (not (is? end)) (set! xs (%cons (if (%eq? end (quote <eof>)) (statement-of! 1) (statement!)) xs)))
-    (rev xs)))
+(define (stmts-until end) (rev (stmts-go end (%eq? end (quote <eof>)) (quote ()))))
+(define (stmts-go end top xs) (if (is? end) xs (stmts-go end top (%cons (statement-of! top) xs))))
 (define (block-body!) (want! (quote {)) (let ((b (stmts-until (quote })))) (next!) b))
 
 (define (statement!) (statement-of! 0))

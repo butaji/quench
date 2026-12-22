@@ -215,8 +215,8 @@ fn keep(slot: usize, v: Value) {
 fn kept_in(v: &Value, slots: &[Value]) -> Value {
     let (mut items, mut rest) = (Vec::new(), v);
     while let Value::Pair(p) = rest {
-        if let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
-            if items.is_empty() { return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots)) }
+        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
+            return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots));
         }
         items.push(kept_in(&p.0, slots));
         rest = &p.1;
@@ -230,7 +230,7 @@ pub fn count(m: &Mem, a: &[W]) -> Result<W, Fault> {
     } else {
         let counts = super::count_stop();
         let slot = m.int(a[1]).ok_or("%sys-count: the slot is an int")? as usize;
-        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)].into_iter()))));
+        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)]))));
     }
     Ok(W::ZERO)
 }
@@ -260,7 +260,7 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let one = a[1] == W::FALSE;
     forms.extend(items(&lift(a[1])));
     let ok = failed.is_none();
-    keep(slot, failed.map_or_else(|| if one && forms.len() == 1 { forms.remove(0) } else { list(forms.into_iter()) }, |e| sym(&e)));
+    keep(slot, failed.map_or_else(|| if one && forms.len() == 1 { forms.remove(0) } else { list(forms) }, |e| sym(&e)));
     Ok(if ok { W::TRUE } else { W::FALSE })
 }
 
