@@ -87,7 +87,7 @@
               (else (if keep (buf-add! c) 0) (adv! 1)))))))
 (define (comment!)
   (adv! 2) (let ((level (if (%eq (cur) 91) (long-open!) -1)))
-    (if (%le 0 level) (long-body! level 0) (set! POS (span POS (fn (c) (if (%lt c 0) 0 (not (newline? c)))))))))
+    (if (%le 0 level) (long-body! level 0) (set! POS (line-end POS)))))
 (define (bracket!)
   (let ((level (long-open!)))
     (cond ((%le 0 level) (long-body! level 1) (set-token! (quote <string>) (buf-bytes)))
