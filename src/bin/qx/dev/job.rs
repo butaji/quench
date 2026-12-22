@@ -15,7 +15,6 @@ use super::parse;
 
 const EVALUATOR: &str = "qc/kernel/eval.qc";
 const MIX_SRC: &str = "qc/kernel/mix.qc";
-const SURFACE: &str = "qc/kernel/surface.qc";
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
@@ -36,8 +35,7 @@ fn meta(program: &str) -> String {
 
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
-    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n))))", compiled(SURFACE), compiled(MIX_SRC));
-    let mix = write(&ql::kernel::run_bc_source(expansion.as_bytes())?);
+    let mix = expand(compiled(MIX_SRC))?;
     let v = ql::kernel::run_bc_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),

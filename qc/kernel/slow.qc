@@ -2,12 +2,11 @@
 ; a program's top-level forms, quoted, and returns its violations, each a list (FUNCTION RULE WHAT FIX);
 ; () when the program passes. A rule reads only the program's text, so it costs one walk of it.
 ;
-; A list walk is a function that calls itself on (%cdr P) for its parameter P. A search walk allocates
-; nothing (len, nth, mem?, assq: it measures or finds); a copy walk rebuilds P cell by cell,
-; (%cons (%car P) (SELF .. (%cdr P) ..)) (app, snoc). A loop is a function that calls itself.
-; Rule quadratic: a loop must not search a list it passes on unchanged to its next pass (the search is
-; the same every pass), nor pass on a copy walk of its own parameter (appending at the end of an
-; accumulator).
+; A list walk is a function that calls itself on (%cdr P) for its parameter P. An append walk copies
+; P cell by cell, (%cons (%car P) (SELF .. (%cdr P) ..)), onto a tail that is not empty when P ends
+; (app, snoc). A loop is a function that calls itself.
+; Rule append-in-loop: a loop must not pass on an append walk of its own parameter (appending at the end
+; of an accumulator copies it in every pass: quadratic).
 
 (define (pair? x) (%eq? (%kind x) (quote list)))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
@@ -60,7 +59,7 @@
 (define (arg-at args i) (cond ((not (pair? args)) 0) ((%eq i 0) (%car args)) (else (arg-at (%cdr args) (%sub i 1)))))
 
 ; ---- the walks of the program: (NAME POSITIONS KIND) for each function that walks a parameter, KIND
-; search, copy or other
+; append or other
 (define (walks ds acc)
   (if (%null? ds) acc
       (let ((w (walked (%car ds))))
@@ -68,12 +67,22 @@
 (define (walk-entry name ws) (cond ((%null? ws) (quote ())) ((%eq? (%car (%car ws)) name) (%car ws)) (else (walk-entry name (%cdr ws)))))
 (define (walk-of name ws) (let ((w (walk-entry name ws))) (if (%null? w) w (%car (%cdr w)))))
 (define (walk-is? name kind ws) (let ((w (walk-entry name ws))) (if (%null? w) #f (%eq? (%car (%cdr (%cdr w))) kind))))
-(define ALLOCATING (quote (%cons %alloc list quasiquote %symcat %symbytes %bytes-new)))
 (define (walk-kind d w)
-  (cond ((allocates? (def-body d)) (if (copies? d (arg-at (def-params d) (%car w))) (quote copy) (quote other)))
-        (else (quote search))))
-(define (allocates? body) (some-head? ALLOCATING (apps-in body (quote ()))))
-(define (some-head? heads as) (cond ((%null? as) #f) ((mem? (%car (%car as)) heads) #t) (else (some-head? heads (%cdr as)))))
+  (let ((p (arg-at (def-params d) (%car w))))
+    (if (if (copies? d p) (tail-kept? p (tests d)) #f) (quote append) (quote other))))
+; the (TEST THEN ...) of each if and cond clause of d's body
+(define (tests d) (clauses (calls-in (quote cond) (def-body d) (quote ())) (calls-in (quote if) (def-body d) (quote ()))))
+(define (clauses conds acc) (if (%null? conds) acc (clauses (%cdr conds) (cat (%car conds) acc))))
+; some (if (%null? p) TAIL ...) has a TAIL that is a list other than p: another parameter, or a list built there
+(define (tail-kept? p ifs)
+  (cond ((%null? ifs) #f)
+        ((if (null-test? p (arg-at (%car ifs) 0)) (list-tail? p (arg-at (%car ifs) 1)) #f) #t)
+        (else (tail-kept? p (%cdr ifs)))))
+(define (list-tail? p a)
+  (cond ((sym? a) (not (%eq? a p)))
+        ((pair? a) (mem? (%car a) (quote (%cons list list1))))
+        (else #f)))
+(define (null-test? p a) (if (pair? a) (if (%eq? (%car a) (quote %null?)) (if (pair? (%cdr a)) (%eq? (%car (%cdr a)) p) #f) #f) #f))
 ; d copies its parameter p: some (%cons (%car p) (SELF ...)) in its body
 (define (copies? d p) (copy-cons? d p (calls-in (quote %cons) (def-body d) (quote ()))))
 (define (copy-cons? d p conses)
@@ -83,46 +92,21 @@
 (define (car-of? p a) (if (pair? a) (if (%eq? (%car a) (quote %car)) (if (pair? (%cdr a)) (%eq? (%car (%cdr a)) p) #f) #f) #f))
 (define (self-call? d a) (if (pair? a) (%eq? (%car a) (def-name d)) #f))
 
-; ---- rule quadratic
-; the parameters a loop passes on unchanged in every call of itself
-(define (kept ps i self acc)
-  (cond ((not (pair? ps)) acc)
-        ((all-pass? (%car ps) i self) (kept (%cdr ps) (%add i 1) self (%cons (%car ps) acc)))
-        (else (kept (%cdr ps) (%add i 1) self acc))))
-(define (all-pass? p i calls) (cond ((%null? calls) #t) ((%eq? (arg-at (%car calls) i) p) (all-pass? p i (%cdr calls))) (else #f)))
+; ---- rule append-in-loop
+(define (loop-violations d ws)
+  (let ((self (calls-in (def-name d) (def-body d) (quote ()))))
+    (if (%null? self) (quote ()) (rebuilds d ws (def-params d) 0 self))))
 
 ; the walked arguments of a call (HEAD ARG...) to a walk: the arguments at the walk's positions
 (define (walked-args app ws) (walked-args-at (%cdr app) (walk-of (%car app) ws)))
 (define (walked-args-at args is) (if (%null? is) (quote ()) (%cons (arg-at args (%car is)) (walked-args-at args (%cdr is)))))
 
-(define (loop-violations d ws)
-  (let ((self (calls-in (def-name d) (def-body d) (quote ()))))
-    (if (%null? self) (quote ())
-        (cat (kept-walks d ws (kept (def-params d) 0 self (quote ())))
-             (rebuilds d ws (def-params d) 0 self)))))
-
-; a walk of a list the loop passes on unchanged
-(define (kept-walks d ws keep) (kept-walks-in d ws keep (apps-in (def-body d) (quote ()))))
-(define (kept-walks-in d ws keep as)
-  (cond ((%null? as) (quote ()))
-        ((not (walk-is? (%car (%car as)) (quote search) ws)) (kept-walks-in d ws keep (%cdr as)))
-        ((%eq? (%car (%car as)) (def-name d)) (kept-walks-in d ws keep (%cdr as)))
-        (else (cat (kept-hits d (%car as) (walked-args (%car as) ws) keep) (kept-walks-in d ws keep (%cdr as))))))
-(define (kept-hits d app args keep)
-  (cond ((%null? args) (quote ()))
-        ((if (sym? (%car args)) (mem? (%car args) keep) #f)
-         (%cons (list (def-name d) (quote quadratic)
-                      (list (%car app) (quote searches) (%car args) (quote "in every pass, and the loop passes it on unchanged"))
-                      (quote "search it once before the loop and pass on what you need (its length, the element), or keep it in a block or table"))
-                (kept-hits d app (%cdr args) keep)))
-        (else (kept-hits d app (%cdr args) keep))))
-
 ; a parameter rebuilt by walking it: argument i of a call of itself is a walk of parameter i
 (define (rebuilds d ws ps i self)
   (cond ((not (pair? ps)) (quote ()))
         ((rebuilt? (%car ps) i self ws)
-         (%cons (list (def-name d) (quote quadratic)
-                      (list (quote "copies") (%car ps) (quote "to append to it in every pass"))
+         (%cons (list (def-name d) (quote append-in-loop)
+                      (list (quote "copies") (%car ps) (quote "to append to its end in every pass, which is quadratic"))
                       (quote "cons onto the front and reverse once at the end, or build it in a block"))
                 (rebuilds d ws (%cdr ps) (%add i 1) self)))
         (else (rebuilds d ws (%cdr ps) (%add i 1) self))))
@@ -131,7 +115,7 @@
         ((walk-of-param? p (arg-at (%car calls) i) ws) #t)
         (else (rebuilt? p i (%cdr calls) ws))))
 (define (walk-of-param? p a ws)
-  (if (pair? a) (if (walk-is? (%car a) (quote copy) ws) (mem? p (walked-args a ws)) #f) #f))
+  (if (pair? a) (if (walk-is? (%car a) (quote append) ws) (mem? p (walked-args a ws)) #f) #f))
 
 ; ---- the check
 (define (check-defs ds all ws) (if (%null? ds) (quote ()) (cat (loop-violations (%car ds) ws) (check-defs (%cdr ds) all ws))))
