@@ -193,7 +193,7 @@
     (rel-diff-by (pd-rel one) (pd-rel two) (tm-diff-settings (options-of o) since? U-YEAR U-DAY U-DAY U-DAY) since?)))
 (define (pd-rel b) (rel-plain (%load b PD-CAL) b 0))
 (define (rel-diff-by one two st since?)
-  (let ((d (rel-between one two (nth st 0) (nth st 1) (nth st 2) (nth st 3)))) (if since? (dur-negated-block d) d)))
+  (let ((d (rel-between one two (%car st) (%car (%cdr st)) (%car (%cdr (%cdr st))) (%car (%cdr (%cdr (%cdr st))))))) (if since? (dur-negated-block d) d)))
 (define (same-cal a b slot)
   (if (%eq? (%load a slot) (%load b slot)) b (throw-range (quote calendar-mismatch))))
 (define (dur-negated-block b) (map-block b negate-field))
