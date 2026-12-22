@@ -1,4 +1,4 @@
-(define TYC-KEY (let ((k (%alloc 3))) (begin (%store k 0 (quote privkey)) (%store k 1 (quote typed-ctor)) (%store k 2 0) k)))
+(define TYC-KEY (mk-privkey (quote typed-ctor)))
 
 (define (kind-row i base size rd wr) (kind-row-c i base size rd wr (quote num)))
 (define (kind-row-c i base size rd wr c)

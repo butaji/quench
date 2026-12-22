@@ -65,7 +65,7 @@
   (if (%null? (keep (fn (c) (on? (nth c 0) ch)) (CELLS)))
       (if (picked? (quote law) (quote law)) (if (any-group? ch) #f #t) #t)
       #f))
-(define (GROUPS) (quote ((residual-laws residual residual-laws) (jones jones jones-group) (shape shape shape-group) (slow slow slow-laws) (qx-cache cache cache-laws))))
+(define (GROUPS) (quote ((residual-laws residual residual-laws) (jones jones jones-group) (shape shape shape-group) (slow slow slow-laws) (class-tags class class-laws) (qx-cache cache cache-laws))))
 (define (GROUPS-ON ch) (keep (fn (g) (on? (%car g) ch)) (GROUPS)))
 (define (GROUP-JOBS ch) (map (fn (g) (app (list (qx) (quote check) (nth g 2)) (if (%eq? ch (quote all)) (quote (all)) (quote ())))) (GROUPS-ON ch)))
 (define (before-quench ch) (+ (len (SMOKE-OF ch)) (+ (if (on? (quote mix) ch) (len (MIX-JOBS)) 0) (len (GROUPS-ON ch)))))
