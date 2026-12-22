@@ -129,7 +129,7 @@ fn layout_defines() -> Result<String, String> {
 }
 
 fn lowering() -> Result<String, String> {
-    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, ["clif.qc", "clif-print.qc"].iter().map(|f| source(&format!("qc/kernel/{f}"))).collect::<Result<String, _>>()?);
+    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?);
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 
@@ -275,7 +275,7 @@ pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || {
             super::sys::set_args(&args);
-            run_here(&bytes)
+            run_here(bytes)
         })
         .map_err(|e| e.to_string())?;
     let Done(m, w) = run.join().map_err(|_| "clif: the run panicked".to_string())??;
@@ -301,11 +301,13 @@ fn parts(b: &[u8]) -> Result<(u64, Vec<Option<usize>>, &[u8], &[u8]), String> {
     Ok((table, ops, code, statics))
 }
 
-fn run_here(bytes: &[u8]) -> Result<Done, String> {
-    let (table, ops, code, statics) = parts(bytes)?;
+fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
+    let (table, ops, code, statics) = parts(&bytes)?;
     let mut m = Mem::at(STATICS_BASE);
     m.load_statics(statics);
     crate::clif::image::map_image(CODE_BASE as usize, code)?;
+    // Both mappings now own their bytes. Release the input before guest allocations.
+    drop(bytes);
     let shims = shims();
     let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);

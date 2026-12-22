@@ -28,6 +28,6 @@
     ((proxy-invariant) "Proxy trap result breaks an invariant of its target.") ((out-of-bounds) "Typed array is detached or out of bounds.")
     ((species-invalid) "Species constructor returned an invalid object.") ((invalid-option) "Option value is not valid.")
     ((invalid-weak-key) "Value cannot be held weakly.") ((abstract-class) "Abstract class cannot be constructed.")
-    ((length-mismatch) "Lengths do not match.") ((accessor-mixed) "Descriptor cannot have both a value and an accessor.")
+    ((cannot-block) "This agent cannot be suspended.") ((length-mismatch) "Lengths do not match.") ((accessor-mixed) "Descriptor cannot have both a value and an accessor.")
     ((circular-structure) "Value has a circular structure.") ((same-target-held) "Target and held value must differ.")
     (else key)))
