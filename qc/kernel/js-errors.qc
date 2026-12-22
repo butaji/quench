@@ -10,7 +10,7 @@
     ((tdz) "Cannot access a binding before it is initialized.") ((undeclared) "Variable is not defined.")
     ((this-unbound) "'this' is used before super() initialized it.") ((super-twice) "super() may only be called once.")
     ((super-outside) "'super' is only valid inside a method.") ((bad-target) "Invalid assignment or delete target.")
-    ((unsupported) "This syntax is not supported.") ((needs-new) "Constructor must be called with 'new'.")
+    ((deferred-evaluating) "Deferred module is being evaluated.") ((unsupported) "This syntax is not supported.") ((needs-new) "Constructor must be called with 'new'.")
     ((generator-running) "Generator is already running.") ((private-missing) "Private member is missing on this object.")
     ((private-accessor) "Private accessor has no getter or setter.") ((private-duplicate) "Private member is already initialized on this object.")
     ((private-unbound) "Private name is not declared in an enclosing class.") ((bigint-mix) "Operation mixes BigInt with another type or is not defined for BigInt.")
