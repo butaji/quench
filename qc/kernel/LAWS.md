@@ -20,10 +20,11 @@ qx: slow QC refused (qc/kernel/LAWS.md):
   qc/kernel/foo.qc:3: append-in-loop in squares: copies acc to append to its end in every pass, which is quadratic; fix: cons onto the front and reverse once at the end, or build it in a block
 ```
 
-`slow.qc` walks the program once and summarizes each function (name, parameters, calls of itself, calls,
-tests). A rule is a row over these summaries, so a new rule adds no walk. A rule is switched on only
+`slow.qc` checks the KQ term of the program (its expansion), labeled by `facts.qc`: the let groups and the
+node tables. It summarizes each function once (name, parameters, calls of itself, calls, tests). A rule is a row
+over these summaries, so a new rule adds no walk. A rule is switched on only
 once every QC program in the tree passes it. The check belongs to the build: qx keeps the hash of
-(table.qc, slow.qc, the program's defines) in `target/qx-slow-checked` and skips programs that already passed.
+(table.qc, words.qc, facts.qc, slow.qc, the program's files) in `target/qx-slow-checked` and skips programs that already passed.
 
 ## Rules on
 
