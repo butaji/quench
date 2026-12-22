@@ -2,7 +2,7 @@
 (define NEXT-FN (fn (this xs) (lib-next xs)))
 (define (lib-ipairs xs) (list3 IPAIRS-FN (want-any xs 0 "ipairs") 0))
 (define (ipairs-step ys)
-  (let* ((i (%add 1 (nth ys 1))) (v (index (first ys) i)))
+  (let* ((i (%add 1 (want-int ys 1 "ipairs"))) (v (index (first ys) i)))
     (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
 (define (lib-next xs)
   (let* ((t (want-table xs 0 "next")) (k (nth xs 1)))
