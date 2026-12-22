@@ -57,7 +57,8 @@
           (if (mem? n (pair-names (lexical-decls group))) #f (var-first? n (var-tail sc) (eval-scope? sc))))))
 
 (define (hoist-block ss group sc)
-  (app (keep is-fn ss) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss)))
+  (app (keep is-fn ss) (annex-copies ss group sc)))
+(define (annex-copies ss group sc) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss))
 (define (annex-copy-of s group sc)
   (let ((n (name-of (kid (fn-node s) 1))))
     (%cons (quote AnnexCopy) (list1 (if (plain-fn? s) (if (annex-ok? n group sc) n (quote ())) (quote ()))))))
