@@ -80,7 +80,6 @@
   (if (if (bit? c DCALL) 1 (%eq (%load CYCLIC c) 1)) 0
       (let ((ts (%load TGT c)))
         (if (%null? ts) 0 (all? (fn (p) (let ((l (nth p 1))) (if (dyn? (%load A1 l)) (if (%eq (%load WALKS (%load GROUP l)) 1) 1 (one-stage? l)) 0))) ts)))))
-(define SHARE-SIZE 40)
 (define (gains-nothing-at? c) (if (%null? (%load TGT c)) 0 (all? (fn (p) (if (dyn? (%load A1 (nth p 1))) (gains-nothing? (nth p 1)) 0)) (%load TGT c))))
 (define (gains-nothing? l) (if (all? (fn (p) (dyn? (%load A1 p))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (one-stage? l) (if (all? (fn (p) (let ((a (%load A1 p))) (if (dyn? a) 1 (begin (set! VISIT (%add VISIT 1)) (av-static? a))))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
