@@ -223,6 +223,8 @@
 (define (intl-slot o key) (tbl-get (obj-data o) key (quote ())))
 (define (intl-slot! o key v) (begin (tbl-put! (obj-data o) key v) v))
 (define (intl-branded o brand) (cls? o brand))
+; the brand check of a receiver: every service's this-check is this one helper (rows pass any and check here)
+(define (intl-this-of o brand) (if (intl-branded o brand) o (throw-type (quote incompatible-receiver))))
 
 ; ---- the global Intl object ----
 (define (install-intl g)
@@ -230,8 +232,8 @@
     (begin
       (def-data g (quote Intl) I 5)
       (def-data I SYM-TOSTRINGTAG "Intl" 4)
-      (def-rows I (list (list (quote getCanonicalLocales) 1 (fn (this args nt) (mkarray (intl-canon-list (arg args 0)))))
-                        (list (quote supportedValuesOf) 1 (fn (this args nt) (mkarray (intl-values-of (to-string (arg args 0))))))))
+      (def-builtins I (list (bi (quote getCanonicalLocales) 1 (quote any) (quote (any)) (fn (t a) (mkarray (intl-canon-list a))))
+                            (bi (quote supportedValuesOf) 1 (quote any) (quote (str)) (fn (t k) (mkarray (intl-values-of k))))))
       (install-intl-services I)
       I)))
 ; each service file (js-lib-intl-SERVICE.qc) installs its constructor on Intl

@@ -14,9 +14,9 @@
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
-      (def-rows P (list (list (quote resolvedOptions) 0 (fn (this args nt) (col-resolved (collator-this this))))))
-      (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of AV (arg args 0) (arg args 1))))))
-      (def-rows STRP (list (list (quote localeCompare) 1 (fn (this args nt) (col-locale-compare C this args)))))
+      (def-builtins P (list (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (col-resolved (collator-this t))))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
+      (def-builtins STRP (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
       I)))
 
 ; ---- construction (InitializeCollator) ----
@@ -93,8 +93,7 @@
 (define (col-kn-val v) (cond ((%eq? v "true") v) ((%eq? v "false") v) (else (quote ()))))
 
 ; ---- the instance: brand check, resolvedOptions, the bound compare ----
-(define (collator-this this)
-  (if (intl-branded this (quote intl-collator)) this (throw-type (quote not-a-collator))))
+(define (collator-this this) (intl-this-of this (quote intl-collator)))
 (define (col-resolved o)
   (let ((r (plain-object)))
     (begin (col-put r "locale" (intl-slot o (quote locale))) (col-put r "usage" (intl-slot o (quote usage)))
@@ -107,9 +106,9 @@
     (if (%null? b) (intl-slot! o (quote bound) (col-make-compare o)) b)))
 (define (col-make-compare o)
   (native EMPTY 2 (fn (this args nt) (col-compare o (to-string (arg args 0)) (to-string (arg args 1))))))
-(define (col-locale-compare C this args)
-  (let* ((x (col-str-this this)) (y (to-string (arg args 0)))
-         (o (js-construct C (list (arg args 1) (arg args 2)) C)))
+(define (col-locale-compare C this that locales opts)
+  (let* ((x (col-str-this this)) (y (to-string that))
+         (o (js-construct C (list locales opts) C)))
     (col-compare o x y)))
 (define (col-str-this v) (if (nullish? v) (throw-type (quote locale-compare-on-nullish)) (to-string v)))
 

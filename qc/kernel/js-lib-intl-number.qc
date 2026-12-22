@@ -11,12 +11,12 @@
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.NumberFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (nf-bound (nf-this this)))) (quote ()) 4)
-      (def-rows P (list (list (quote formatToParts) 1 (fn (this args nt) (nf-to-parts (nf-this this) (arg args 0))))
-                        (list (quote formatRange) 2 (fn (this args nt) (nf-range (nf-this this) (arg args 0) (arg args 1))))
-                        (list (quote formatRangeToParts) 2 (fn (this args nt) (nf-range-parts (nf-this this) (arg args 0) (arg args 1))))
-                        (list (quote resolvedOptions) 0 (fn (this args nt) (nf-resolved (nf-this this))))))
-      (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of AV (arg args 0) (arg args 1))))))
-      (def-rows NUMP (list (list (quote toLocaleString) 0 (fn (this args nt) (nf-text (nf-parts (nf-construct (quote ()) (arg args 0) (arg args 1)) this))))))
+      (def-builtins P (list (bi (quote formatToParts) 1 (quote any) (quote (any)) (fn (t a) (nf-to-parts (nf-this t) a)))
+                            (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (nf-range (nf-this t) a b)))
+                            (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (nf-range-parts (nf-this t) a b)))
+                            (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (nf-resolved (nf-this t))))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
+      (def-builtins NUMP (list (bi (quote toLocaleString) 0 (quote any) (quote (any any)) (fn (t a b) (nf-text (nf-parts (nf-construct (quote ()) a b) t))))))
       I)))
 
 ; the tables and the prototype, once per realm; returns the available-locales table
@@ -128,7 +128,7 @@
         (else (throw-range (quote invalid-useGrouping)))))
 
 ; ---- the brand, the bound format, the text of parts ----
-(define (nf-this v) (if (intl-branded v (quote intl-number-format)) v (throw-type (quote incompatible-receiver))))
+(define (nf-this v) (intl-this-of v (quote intl-number-format)))
 (define (nf-bound o)
   (let ((b (intl-slot o (quote bound))))
     (if (%null? b) (intl-slot! o (quote bound) (native EMPTY 1 (fn (t a nt) (nf-text (nf-parts o (arg a 0)))))) b)))

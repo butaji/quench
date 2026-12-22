@@ -1,22 +1,22 @@
-; js-lib-function.qc: Function and Function.prototype on js.qc's object model. The methods are rows (NAME LENGTH RUN);
-; bound functions (BoundFunctionCreate) and %ThrowTypeError% live here too.
+; js-lib-function.qc: Function and Function.prototype on js.qc's object model. The methods are builtin rows
+; (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc); bound functions (BoundFunctionCreate) and %ThrowTypeError% live here too.
 (define (install-function g)
   (let ((F (ctor g (quote Function) 1 FUNCP (fn (this args nt) (dynamic-function args "function")))))
     (begin
       (def-data FUNCP (quote length) 0 4) (def-data FUNCP (quote name) EMPTY 4)
-      (def-rows FUNCP (function-proto-rows))
+      (def-builtins FUNCP (function-proto-rows))
       (let ((thrower (make-throw-type-error)))
         (begin (def-accessor FUNCP (quote caller) thrower thrower 4)
                (def-accessor FUNCP (quote arguments) thrower thrower 4)))
-      (def-data FUNCP SYM-HASINST (native (%symbytes (quote (91 83 121 109 98 111 108 46 104 97 115 73 110 115 116 97 110 99 101 93))) 1 (fn (this args nt) (bool (ordinary-has-instance this (arg args 0))))) 0)
+      (def-data FUNCP SYM-HASINST (native "[Symbol.hasInstance]" 1 (bi-run (quote any) (quote (any)) (fn (t v) (bool (ordinary-has-instance t v))))) 0)
       F)))
 
-; Function.prototype's method rows: (NAME LENGTH RUN)
+; Function.prototype's method rows: call and bind take the rest of the arguments raw; apply takes an array-like
 (define (function-proto-rows)
-  (list (list "call" 1 (fn (this args nt) (js-call this (arg args 0) (rest-of args))))
-        (list "apply" 2 (fn (this args nt) (js-call this (arg args 0) (array-like-list (arg args 1)))))
-        (list "bind" 1 (fn (this args nt) (bind-fn this (arg args 0) (rest-of args))))
-        (list "toString" 0 (fn (this args nt) (if (callable? this) (native-source this) (throw-type (quote not-a-function)))))))
+  (list (bi "call" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (js-call t this-arg xs)))
+        (bi "apply" 2 (quote any) (quote (any any)) (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
+        (bi "bind" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (bind-fn t this-arg xs)))
+        (bi "toString" 0 (quote any) (quote ()) (fn (t) (if (callable? t) (native-source t) (throw-type (quote not-a-function)))))))
 
 ; a builtin's source text: NativeFunction syntax, "function NAME() { [native code] }", NAME its own name when it is an identifier (else empty)
 (define (native-source f)
