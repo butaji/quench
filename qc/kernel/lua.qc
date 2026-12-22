@@ -373,7 +373,7 @@
 (define (up-locs ups csc) (if (%null? ups) ups (%cons (%cons (%car ups) (addr (%car ups) csc)) (up-locs (%cdr ups) csc))))
 (define (visible-cells sc0 sc d)
   (cond ((%null? sc) (quote ()))
-        ((table? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
+        ((level-mark? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
         ((if (%eq? (%kind (%car sc)) (quote list)) (if (%eq? (%kind (%cdr (%car sc))) (quote int)) (%lt (%cdr (%car sc)) 0) #f) #f)
          (let ((a (addr (%car (%car sc)) sc0)) (more (visible-cells sc0 (%cdr sc) d)))
            (if (if (%eq? (%car a) d) (%eq? (%cdr a) (%cdr (%car sc))) #f) (%cons (%cons (%car (%car sc)) a) more) more)))
