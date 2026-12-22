@@ -77,7 +77,6 @@
   (if (if (bit? c DCALL) 1 (%eq (%load CYCLIC c) 1)) 0
       (let ((ts (%load TGT c)))
         (if (%null? ts) 0 (all? (fn (p) (let ((l (nth p 1))) (if (dyn? (%load A1 l)) (if (%eq (%load WALKS (%load GROUP l)) 1) 1 (gains-nothing? l)) 0))) ts)))))
-(define SHARE-SIZE 40)
 (define (gains-nothing? l) (if (all? (fn (p) (dyn? (%load A1 p))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (count-door c) (each (fn (p) (add-to DOORS (nth p 1))) (%load TGT c)))
 (define (share c) (if (any? (fn (p) (if (extern-top? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))

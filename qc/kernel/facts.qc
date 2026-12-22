@@ -4,7 +4,6 @@
 (define FREES (quote ()))
 (define DEPS 0) (define DSEEN 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0)
 (define SCOPE 0) (define GROUPS (quote ()))
-(define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (if (%eq? v 0) (%alloc n) (fill-arr (%alloc n) 0 n v)))
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
