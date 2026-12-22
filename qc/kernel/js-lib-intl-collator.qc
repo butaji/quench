@@ -89,7 +89,7 @@
         ((%eq? co "phonebk") (if (%eq? lang "de") co (quote ())))
         ((mem? co (intl-values-of "collation")) co)
         (else (quote ()))))
-(define (col-kf-val v) (if (mem? v (quote ("upper" "lower" "false"))) v (quote ())))
+(define (col-kf-val v) (if (case v (("upper" "lower" "false") 1) (else 0)) v (quote ())))
 (define (col-kn-val v) (cond ((%eq? v "true") v) ((%eq? v "false") v) (else (quote ()))))
 
 ; ---- the instance: brand check, resolvedOptions, the bound compare ----
