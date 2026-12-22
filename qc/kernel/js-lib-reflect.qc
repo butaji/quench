@@ -230,5 +230,4 @@
              (if (%null? nt) (throw-type (quote needs-new)) (proxy-create (arg args 0) (arg args 1)))))))
     (begin
       (def-data g (quote Proxy) P 5)
-      (def-builtins P (list (bi "revocable" 2 (quote any) (quote (any any)) (fn (t tg h) (proxy-revocable r tg h)))))
-      (%store PROXY-TRAP 0 px-dispatch))))
+      (def-builtins P (list (bi "revocable" 2 (quote any) (quote (any any)) (fn (t tg h) (proxy-revocable r tg h))))))))
