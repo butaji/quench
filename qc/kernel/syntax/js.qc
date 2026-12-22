@@ -564,7 +564,7 @@
             (let ((acc (if (if (not (if async 1 gen)) (if (name-is? (quote get)) 1 (name-is? (quote set))) 0) (if (method-word-ahead?) TV 0) 0)))
               (if acc (next!) 0)
               (let ((short (if (if (if gen 0 (if async 0 (if acc 0 1))) (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) 0)
-                               (if (peek? COMMA) 1 (if (peek? (quote })) 1 (peek? (quote =)))) 0))
+                               (if (after-name-may-be? 44 125 61) (peek-short-follow?) 0) 0))
                     (name (if (is? (quote <name>)) TV TK)))
                 (if (if short (bad-name? name) 0) (unexpected) 0)
                 (let ((k (prop-key!)))
@@ -674,10 +674,17 @@
             ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
             (else (%lt 127 c))))))
 ; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
-(define (after-name-may? ch)
+(define (after-name-may? ch) (after-name-may-be? ch -1 -1))
+(define (after-name-may-be? ch ch2 ch3)
   (let ((p TEND))
     (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
-    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c 47) 1 (%lt 127 c))))))
+    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (%lt 127 c))))))))
+; a shorthand property's name is followed by , or } or = (one lookahead)
+(define (peek-short-follow?)
+  (let ((m (mark)))
+    (next!)
+    (let ((r (if (is? COMMA) 1 (if (is? (quote })) 1 (is? (quote =))))))
+      (reset! m) r)))
 ; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
 (define (arrow-skip?)
   (if (is? LP) 0
