@@ -1,2 +1,0 @@
-; :: sym(foo) {}
-(quote foo)
