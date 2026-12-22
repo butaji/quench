@@ -1,0 +1,5 @@
+(define fin (%cons (quote ()) (quote ())))
+(define (put! c i v) (%poke (%add (%addr c) (%shl i 3)) v))
+(define (heap-refill n) (put! fin 0 (quote ())))
+(define (finalize! o) (let ((c (%cons o (quote ())))) (begin (put! c 1 (%car fin)) (put! fin 0 c))))
+(finalize! 1)
