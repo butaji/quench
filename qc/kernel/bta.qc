@@ -178,7 +178,7 @@
 (define WHYS (quote ()))
 (define (note-why c f as) (if (%eq EXTERN 0) 0 (set! WHYS (%cons (list (unit-name (%load ENCL c)) (if (dyn? f) (quote D) (map unit-name (nth f 1))) (map av-bt as)) WHYS))))
 (define (av-bt a) (if (dyn? a) (quote D) (if (%null? (nth a 2)) (quote S) (quote P))))
-(define (mix-why term division) (begin (set! EXTERN 1) (set! WHYS (quote ())) (set! LIFTS (quote ())) (mix (cut-top term) division) (list (quote calls) (rev WHYS) (quote lifts) (rev LIFTS))))
+(define (mix-why term division) (begin (set! EXTERN 1) (set! WHYS (quote ())) (%store SPEC R-LIFTS (quote ())) (mix (cut-top term) division) (list (quote calls) (rev WHYS) (quote lifts) (rev (%load SPEC R-LIFTS)))))
 (define (extern-top? l) (if (%eq EXTERN 0) 0 (%eq? (%kind (bta-top l)) (quote sym))))
 (define (all-dyn-av? as) (if (%null? as) 1 (if (dyn? (%car as)) (all-dyn-av? (%cdr as)) 0)))
 (define (blk-op? h) (case h ((%alloc %load %store %len) 1) (else 0)))
