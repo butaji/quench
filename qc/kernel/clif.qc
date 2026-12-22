@@ -240,7 +240,7 @@
            r)))
 (define raws 0)
 (define (raw? w) (if (sym? w) (tab-get raws w) 0))
-(define (raw-int i) (begin (tab-put! raws i 1) i))
+(define (raw-int i) (if (lit? i) (atom-val i) (begin (tab-put! raws i 1) i)))
 (define (bx w) (if (raw? w) (int-word w) w))
 (define (float-of w0)
   (let ((e (tab-get floats w0)))
