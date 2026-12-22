@@ -22,7 +22,7 @@
 (define (with-ruler dir)
   (if (%eq? (ruler-key dir) (ruler-key (ROOT))) dir
       (memo-as "ruler" (dir-of dir) (cat (list (base-of dir) "-" (ruler-key (ROOT))))
-               (fn (tmp path) (%sys-run (list (list "sh" "-c" (cat (append (list "mkdir " tmp " && cp -r " dir "/qc " tmp " && cd " (ROOT) " && cp --parents") (append (concat (map (fn (f) (list " " f)) (append (FILES (quote driver)) (RULER)))) (list " " tmp)))))) 20000)))))
+               (fn (tmp path) (%sys-run (list (list "sh" "-c" (cat (append (list "mkdir " tmp " && cp -r " dir "/qc " tmp " && cd " (ROOT) " && cp --parents") (append (concat (map (fn (f) (list " " f)) (append (quote ("qc/files.qc")) (append (FILES (quote driver)) (RULER))))) (list " " tmp)))))) 20000)))))
 (define (ruler-verdict! w now then)
   (let ((n (count (keep non-blank? (lines-of now)) 0)) (o (count (keep non-blank? (lines-of then)) 0)))
     (if (< o n) (fail (cat (list "untyped QC refused: the changed type rules leave " (itos n) " untyped places in " w ", the pushed rules " (itos o)))) 0)))
