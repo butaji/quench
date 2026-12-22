@@ -89,8 +89,11 @@
            (def-data proto (if aw SYM-ASYNCDISPOSE SYM-DISPOSE) (js-get proto dname) 5)
            C)))
 
+(define (aiter-dispose t)
+  (async-start (fn () (let ((r (js-get t (quote return)))) (if (nullish? r) (quote ()) (begin (await-value (js-call r t (quote ()))) (quote ())))))))
 (define (install-dispose g)
   (begin (install-suppressed g)
+         (def-method ASYNCITERP SYM-ASYNCDISPOSE (native "[Symbol.asyncDispose]" 0 (fn (this args nt) (aiter-dispose this))))
          (install-stack g (quote DisposableStack) (quote dstack) DSP #f (quote dispose))
          (install-stack g (quote AsyncDisposableStack) (quote astack) ADSP #t (quote disposeAsync))
          g))
