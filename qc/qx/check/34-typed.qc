@@ -51,6 +51,7 @@
           (callback (let ((rep (fn (n h v) (if (%lt n 1) v (rep (%sub n 1) h (h v)))))) (fn (x) (rep x (fn (v) (%add v x)) 1))))
           (callbacks (let ((rep (fn (n h v) (if (%lt n 1) v (rep (%sub n 1) h (h v)))))) (fn (x) (%add (rep x (fn (v) (%add v x)) 1) (rep x (fn (v) (%mul v 2)) 1)))))
           (picked (let ((pick (fn (n) (if (%lt n 5) (fn (v) (%add v n)) (fn (v) (%mul v 3)))))) (fn (x) ((pick x) x))))
+          (counter (let ((go (fn (n k) (if (%lt n 1) (k 0) (go (%sub n 1) (fn (r) (k (%add r n)))))))) (fn (x) (go x (fn (r) r)))))
           (fact (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))))))
 (define (typed-runs)
   (app (map (fn (c) (list (%car c) (nth c 2) (nth c 1) (EVAL-ON-PROG) (nth c 2))) (typed-cases))

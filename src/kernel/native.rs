@@ -445,8 +445,8 @@ fn seg_init(id: usize, f: u64) {
         let top = (s.base + SEG_BYTES) & !15;
         let sp = top - SEG_FRAME.0;
         unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1) as *mut u64) = seg_main as *const () as u64 };
-        let r = W::uint((s.base + SEG_PAGE + 16) as u64);
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (r, r), f, Out::Run);
+        let r = (s.base + SEG_PAGE + 16) as u64;
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, Out::Run);
     });
 }
 
@@ -459,14 +459,14 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     seg_init(id, h.0);
     // The overflowed body is gone: give back the pages it touched. The top frame seg_init wrote and the
     // parent chain at the start of the roots range must stay.
-    let (base, lo, to) = seg_with(id, |s| (s.base, s.regs.0, s.sp));
+    let (base, top, to) = seg_with(id, |s| (s.base, s.regs.1, s.sp));
     unsafe {
         let stack = base + 2 * SEG_PAGE + SEG_REGS;
         libc::madvise(stack as *mut libc::c_void, base + SEG_BYTES - SEG_PAGE - stack, libc::MADV_DONTNEED);
         let roots = base + SEG_PAGE + 4096;
         libc::madvise(roots as *mut libc::c_void, base + SEG_PAGE + SEG_REGS - roots, libc::MADV_DONTNEED);
     }
-    mem().set_st(super::mem::S_REGS_TOP, lo);
+    mem().set_st(super::mem::S_REGS_TOP, top);
     let mut dead = 0u64;
     unsafe { seg_switch(&mut dead, to, 0) };
 }
@@ -507,7 +507,16 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     }
 }
 
-pub fn seg_run(f: W) -> W { seg_guard(); W(seg_enter(seg_new(f.0), 0)) }
+pub fn seg_run(f: W) -> W { seg_bind(seg_ask(), f) }
+
+pub fn seg_ask() -> W { W(unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *const u64) }) }
+
+pub fn seg_bind(v: W, f: W) -> W {
+    seg_guard();
+    let id = seg_new(f.0);
+    unsafe { *(seg_with(id, |s| s.regs.0).payload() as *mut u64) = v.0 };
+    W(seg_enter(id, 0))
+}
 
 pub fn seg_exit(g: W) -> ! { seg_leave(seg_cur(), Out::Exit(g.0)) }
 

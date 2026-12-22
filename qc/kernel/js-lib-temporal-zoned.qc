@@ -199,5 +199,5 @@
     (if (no-field? F F-TZ) (throw-type (quote missing-time-zone))
         (zdt-from-fields rl F c (zdt-read-opts o (quote reject))))))
 (define (zdt-from-fields rl F c opts)
-  (let* ((ov (nth opts 2)) (b (pd-from-fields F c ov)) (t (time-from-fields F ov)) (id (%load F F-TZ)))
-    (zdt-make-cal rl (zdt-resolve id (zdt-wall-of (%load b 0) (%load b 1) (%load b 2) (tt-ns t)) (%load F F-OFF) #t (nth opts 1) (nth opts 0)) id c)))
+  (let* ((ov (%car (%cdr (%cdr opts)))) (b (pd-from-fields F c ov)) (t (time-from-fields F ov)) (id (%load F F-TZ)))
+    (zdt-make-cal rl (zdt-resolve id (zdt-wall-of (%load b 0) (%load b 1) (%load b 2) (tt-ns t)) (%load F F-OFF) #t (%car (%cdr opts)) (%car opts)) id c)))
