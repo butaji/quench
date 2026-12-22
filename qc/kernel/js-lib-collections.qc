@@ -140,9 +140,17 @@
     (if (%eq? x DONE) 0
         (let ((key (om-norm (col-guard rec (fn () (js-call f (quote ()) (list x k)))))))
           (begin (om-set! h key (%cons x (om-get h key))) (col-group h rec f (%add k 1)))))))
+; getOrInsert(key, v) and getOrInsertComputed(key, f): the value at key, else v (or f(key)) stored there
+(define (om-or-insert h k v) (if (om-has? h k) (om-get h k) (begin (om-set! h k v) v)))
+(define (om-or-compute h k0 f)
+  (let ((k (om-norm k0)))
+    (if (om-has? h k) (om-get h k) (let ((v (js-call f (quote ()) (list k)))) (begin (om-set! h k v) v)))))
+(define (mp-get-or-insert this args nt) (om-or-insert (mp this) (arg args 0) (arg args 1)))
+(define (mp-get-or-compute this args nt) (let* ((h (mp this)) (f (col-fn (arg args 1)))) (om-or-compute h (arg args 0) f)))
 (define (mp-rows)
   (list (list "get" 1 mp-get) (list "set" 2 mp-set) (list "has" 1 mp-has) (list "delete" 1 mp-delete)
         (list "clear" 0 mp-clear) (list "entries" 0 mp-entries) (list "forEach" 1 mp-for-each)
+        (list "getOrInsert" 2 mp-get-or-insert) (list "getOrInsertComputed" 2 mp-get-or-compute)
         (list "keys" 0 mp-keys) (list "values" 0 mp-values)))
 (define (install-map g)
   (let ((M (ctor g (quote Map) 0 MAPP mp-ctor)))
@@ -266,6 +274,9 @@
 (define (wm-rows)
   (list (list "delete" 1 (fn (this args nt) (let ((h (wm this))) (if (wk-ok? (arg args 0)) (om-delete! h (arg args 0)) #f))))
         (list "get" 1 (fn (this args nt) (let ((h (wm this))) (if (wk-ok? (arg args 0)) (om-get h (arg args 0)) (quote ())))))
+        (list "getOrInsert" 2 (fn (this args nt) (let ((h (wm this))) (om-or-insert h (wk-key (arg args 0)) (arg args 1)))))
+        (list "getOrInsertComputed" 2
+              (fn (this args nt) (let* ((h (wm this)) (k (wk-key (arg args 0))) (f (col-fn (arg args 1)))) (om-or-compute h k f))))
         (list "has" 1 (fn (this args nt) (let ((h (wm this))) (if (wk-ok? (arg args 0)) (om-has? h (arg args 0)) #f))))
         (list "set" 2 (fn (this args nt) (let ((h (wm this))) (begin (om-set! h (wk-key (arg args 0)) (arg args 1)) this))))))
 (define (ws-rows)
