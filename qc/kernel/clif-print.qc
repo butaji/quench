@@ -333,7 +333,7 @@
     (group-open! cx init)
     cx)))
 (define (prep cx t)
-  (let ((u (gsub cx (anf-tail cx (beta (seg-forms cx t))) 1))) (begin (tiny-fns! cx u) (inline cx u))))
+  (let ((u (gsub cx (anf-tail cx (beta t)) 1))) (begin (tiny-fns! cx u) (inline cx u))))
 (define (print-init! cx t)
   (begin (blocks! cx t)
          (print-fn cx (%load cx INIT-NAME) (list (quote fn) (quote ()) t) (quote ()))
