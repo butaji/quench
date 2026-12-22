@@ -101,6 +101,33 @@ impl Reader<'_> {
                 self.mode = outer;
                 Ok(list(vec![head, operand?]))
             }
+            Some(b'#') if self.src.get(self.pos + 1) == Some(&b'[') => {
+                self.pos += 2;
+                let mut items = Vec::new();
+                loop {
+                    if !self.skip_blank() { return Err(self.error("unclosed '#['")) }
+                    if self.peek() == Some(b']') { self.pos += 1; break }
+                    items.push(self.form()?);
+                }
+                Ok(Value::Block(None, std::rc::Rc::new(items)))
+            }
+            Some(b'#') if self.src.get(self.pos + 1).is_some_and(u8::is_ascii_digit) => {
+                let start = self.pos + 1;
+                self.pos = start;
+                while self.peek().is_some_and(|b| b.is_ascii_digit()) { self.pos += 1 }
+                let label: u32 = std::str::from_utf8(&self.src[start..self.pos]).ok().and_then(|t| t.parse().ok()).ok_or_else(|| self.error("a bad label"))?;
+                match self.peek() {
+                    Some(b'#') => { self.pos += 1; Ok(Value::Ref(label)) }
+                    Some(b'=') => {
+                        self.pos += 1;
+                        match self.form()? {
+                            Value::Block(None, ws) => Ok(Value::Block(Some(label), ws)),
+                            _ => Err(self.error("a label names a block")),
+                        }
+                    }
+                    _ => Err(self.error("a label ends with = or #")),
+                }
+            }
             Some(b'"') => {
                 self.pos += 1;
                 let s = Value::Sym(intern(&String::from_utf8_lossy(&self.string()?)));
