@@ -21,6 +21,7 @@
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
+    ((jones) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/block qc/qx/types.qc qc/qx/jones.qc qc/qx/check/jones/)))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((shape) (quote (qc/)))
     ((quench) (app (LUA) (quote (qc/qx/types.qc qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))

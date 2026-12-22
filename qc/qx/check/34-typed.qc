@@ -40,6 +40,7 @@
   (quote ((line (let () (fn (x) (%add x (%mul x 2)))))
           (branch (let () (fn (x) (%add 1 (if (%lt x 2) x (%mul x 2))))))
           (loop (let ((loop (fn (i acc n) (if (%lt i n) (loop (%add i 1) (%add acc i) n) acc)))) (fn (x) (loop 0 0 x))))
+          (two-types (let ((even (fn (n) (if (%lt n 2) (%eq n 0) (even (%sub n 2))))) (sum (fn (n) (if (%lt n 1) 0 (%add n (sum (%sub n 1)))))) (pick (fn (n) (if (even n) (sum n) (%mul n 2))))) (fn (x) (pick x))))
           (fact (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))))))
 (define (typed-runs)
   (app (map (fn (c) (list (%car c) (nth c 2) (nth c 1) (EVAL-ON-PROG) (nth c 2))) (typed-cases))
