@@ -22,6 +22,8 @@
            (def-data GF (quote prototype) GP 4) (def-data GP (quote constructor) GF 4)
            (def-data AGF (quote prototype) AGP 4) (def-data AGP (quote constructor) AGF 4)
            (def-data AGF SYM-TOSTRINGTAG (quote AsyncGeneratorFunction) 4)
+           (def-data GP SYM-TOSTRINGTAG (quote Generator) 4)
+           (def-data AGP SYM-TOSTRINGTAG (quote AsyncGenerator) 4)
            GP)))
 (define (realm-globals! r g)
   (let ((ev (make-eval r)))
