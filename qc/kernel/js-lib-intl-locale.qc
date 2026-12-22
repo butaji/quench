@@ -7,7 +7,7 @@
            I)))
 (define (loc-tables)
   (let ((t (%alloc 10)))
-    (begin (%store t 0 (loc-fill (loc-fill (loc-fill (loc-fill (tbl-new 0) (loc-max-rows-1)) (loc-max-rows-2)) (loc-max-rows-3)) (loc-max-rows-4)))
+    (begin
            (%store t 1 (loc-fill (tbl-new 0) (loc-cal-rows)))
            (%store t 2 (loc-fill (tbl-new 0) (loc-hc-lang-rows)))
            (%store t 3 (loc-fill (tbl-new 0) (loc-hc-region-rows)))
@@ -246,7 +246,7 @@
         ((tbl-has? tab (%car ks)) (tbl-get tab (%car ks) dflt))
         (else (loc-lookup tab (%cdr ks) dflt))))
 (define (loc-max-triple T lg sc rg)
-  (let ((m (loc-lookup (%load T 0) (loc-max-keys lg sc rg) (quote ()))))
+  (let ((m (loc-lookup (cldr-likely) (loc-max-keys lg sc rg) (quote ()))))
     (if (%null? m) (list lg sc rg) (loc-triple-of (%car m) lg sc rg))))
 (define (loc-triple-of m lg sc rg)
   (let ((ms (intl-split m)))
