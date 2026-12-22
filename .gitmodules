@@ -9,3 +9,7 @@
 	path = tests/lua54
 	url = https://github.com/lua/lua
 	shallow = true
+[submodule "tests/ucd"]
+	path = tests/ucd
+	url = https://github.com/unicode-org/unicodetools.git
+	shallow = true
