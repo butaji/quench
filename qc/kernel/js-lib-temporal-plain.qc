@@ -1,5 +1,4 @@
 (define PD-CLASS (quote temporal-plain-date))
-(define PD-COUNT 3)
 (define PD-Y 0)
 (define PD-M 1)
 (define PD-D 2)
