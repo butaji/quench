@@ -92,4 +92,4 @@
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
          (%store cx WATCH 0)
-         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 4) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (caddr p)))))))) (%load cx PLACES)))))
+         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 4) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (%xor ANY (%and (f-kinds (nth p 5)) (%xor ANY (caddr p))))))))))) (%load cx PLACES)))))

@@ -54,8 +54,8 @@
 (define (to-int32 v)
   (let ((n (to-number v)))
     (if (int? n) (wrap32 n)
-        (if (if (nan? n) #t (if (%feq n POSINF) #t (%feq n NINF))) 0
-            (wrap32 (%f2i (%frem (ftrunc n) 4294967296.0)))))))
+        (if (if (%flt NINF n) (%flt n POSINF) #f)
+            (wrap32 (%f2i (%frem n 4294967296.0))) 0))))
 (define (wrap32 n) (let ((u (%and n 4294967295))) (if (%lt u 2147483648) u (%sub u 4294967296))))
 (define (to-uint32 v) (%and (to-int32 v) 4294967295))
 (define (num-str v)
