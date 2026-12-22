@@ -208,11 +208,16 @@ impl Mem {
         unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
     }
 
-    pub fn load_statics(&mut self, bytes: &[u8]) {
-        let words = bytes.len() / WORD as usize;
-        assert!(((STATE_WORDS + words) as u64 * WORD) < STATIC_RESERVE, "the literals overflow the static region");
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.statics.add(STATE_WORDS).cast::<u8>(), bytes.len()) };
+    pub fn load_statics(&mut self, len: usize, src: &mut impl std::io::Read) -> Result<(), String> {
+        let words = len / WORD as usize;
+        if !len.is_multiple_of(WORD as usize) || words >= STATIC_RESERVE as usize / WORD as usize - STATE_WORDS {
+            return Err("invalid static region length".into());
+        }
+        // The reserved mapping is zeroed and only the literal suffix is replaced.
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.statics.add(STATE_WORDS).cast::<u8>(), len) };
+        src.read_exact(dst).map_err(|e| e.to_string())?;
         self.static_top = STATE_WORDS + words;
+        Ok(())
     }
 
     pub fn alloc_static(&mut self, kind: u64, size: usize) -> W {

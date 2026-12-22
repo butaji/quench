@@ -56,11 +56,15 @@ fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
     table
 }
 
-pub fn map_image(base: usize, image: &[u8]) -> R<()> {
-    let arena = code::Arena::fixed(base, image.len().next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
-    code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), base as *mut u8, image.len()) });
-    std::mem::forget(arena);
-    Ok(())
+pub fn map_image(base: usize, len: usize, src: &mut impl std::io::Read) -> R<Arena> {
+    if !(HEAD..=isize::MAX as usize).contains(&len) {
+        return Err("invalid code image length".into());
+    }
+    let arena = Arena::fixed(base, len.next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
+    // The fresh arena owns the entire destination. No code runs until linking finishes.
+    code::writing(|| src.read_exact(unsafe { std::slice::from_raw_parts_mut(base as *mut u8, len) }))
+        .map_err(|e| e.to_string())?;
+    Ok(arena)
 }
 
 pub unsafe fn link_shims(base: usize, n: usize, shim: impl Fn(&str) -> Option<usize>) -> R<Vec<usize>> {
