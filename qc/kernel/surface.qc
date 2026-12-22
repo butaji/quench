@@ -88,7 +88,9 @@
                    (let ((_ (mark t body)))
                      (let ((_ (mark-all t (keep (fn (en) (if (pure? (nth en 1)) 0 1)) ens))))
                        (map (fn (en) (l2 (%car en) (nth en 1))) (keep (fn (en) (%eq (%load (nth en 2) 0) 1)) ens))))))))
-      (boxed? (fn (bx x) (if (lookup bx x) 1 0)))
+      (boxed? (fn (bx x) (if (pair? bx) (if (%eq? (nth bx 1) x) (nth bx 2) (boxed? (nth bx 3) x)) (if (lookup bx x) 1 0))))
+      (scope (fn (bx xs body) (shadow bx xs (walk body (quote ())))))
+      (shadow (fn (bx xs st) (if (%null? xs) bx (shadow (l4 (quote %sh) (%car xs) (mem? (%car xs) st) bx) (%cdr xs) st))))
       (var (fn (bx x) (if (boxed? bx x) (l3 (quote %load) x 0) x)))
       (bind-list
        (fn (bx ps)
@@ -105,11 +107,11 @@
       (exs (fn (bx es) (map (fn (e) (ex bx e)) es)))
       (seqx (fn (bx es) (seq (exs bx es))))
       (fn-out
-       (fn (bx params body)
-         (l3 (quote fn)
+       (fn (bx0 params body)
+         (let ((bx (scope bx0 params body))) (l3 (quote fn)
              (map (fn (p) (if (boxed? bx p) (%symcat p (quote %arg)) p)) params)
              (binds bx (map (fn (p) (l2 p (%symcat p (quote %arg)))) (keep (fn (p) (boxed? bx p)) params))
-                    (seqx bx body)))))
+                    (seqx bx body))))))
       (form
        (fn (bx e)
          (let ((h (%car e)))
@@ -172,8 +174,9 @@
        (fn (bx e)
          (if (sym? (nth e 1))
              (named-let bx e)
-             (binds bx (map (fn (b) (l2 (nth b 0) (ex bx (nth b 1)))) (nth e 1))
-                    (seqx bx (drop e 2))))))
+             (let ((bx2 (scope bx (map (fn (b) (nth b 0)) (nth e 1)) (%cons (%cons (quote begin) (map (fn (b) (nth b 1)) (nth e 1))) (drop e 2)))))
+               (binds bx2 (map (fn (b) (l2 (nth b 0) (ex bx2 (nth b 1)))) (nth e 1))
+                      (seqx bx2 (drop e 2)))))))
       (h-letstar
        (fn (bx e)
          (let ((bs (nth e 1)) (body (drop e 2)))
