@@ -422,7 +422,7 @@
 (define LT (quote ()))
 (define TOPS (%alloc 0)) (define LOOSE (quote ()))
 (define (closed-fv? x) (%lt 0 (%load TOPS x)))
-(define LEANS (%alloc 1))
+(define LEANS (%alloc 0))
 (define (top-named? x) (%eq? (%load TOPS (id-num x)) 3))
 (define (tops-of root)
   (begin (each (fn (f) (%store TOPS (%cdr f) 1)) FREES) (top-binds root EXTERN)
