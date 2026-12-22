@@ -70,7 +70,7 @@
   (if (%null? todo) seen
       (if (mem? (%car todo) seen) (fixture-closure dir (%cdr todo) seen)
           (let ((t (%sys-read (cat (list dir (%car todo))))))
-            (fixture-closure dir (if (%null? t) (%cdr todo) (fixture-names t 0 (%cdr todo))) (%cons (%car todo) seen))))))
+            (if (%null? t) (fixture-closure dir (%cdr todo) seen) (fixture-closure dir (fixture-names t 0 (%cdr todo)) (%cons (%car todo) seen)))))))
 (define (base-name p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) p (if (= (%symbyte p i) 47) (%slice p (+ i 1) (%byte-len p)) (cut (- i 1))))))
 (define (replace-all hay needle rep) (replace-from hay 0 needle rep))
 (define (replace-from hay start needle rep)
