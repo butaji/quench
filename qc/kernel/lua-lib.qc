@@ -407,7 +407,7 @@
         (%cons (quote pcall) (fn (this xs) (lua-pcall xs this))) (%cons (quote xpcall) (fn (this xs) (lib-xpcall xs this))) (row 'collectgarbage lib-collect)))
 
 (define PARSE ())
-(define (lua-run-p parse tree args) (begin (set! PARSE parse) (lua-run tree args)))
+(define (lua-run-p parse source args) (begin (set! PARSE parse) (lua-run source args)))
 (define (lib-load xs)
   (let ((s (first xs)) (nm (nth xs 1)))
     (cond ((%null? PARSE) (list2 (quote ()) (quote "load: no front end in this run")))
