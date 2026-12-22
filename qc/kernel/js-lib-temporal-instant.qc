@@ -112,7 +112,7 @@
               (begin (check-inst-increment su inc) (%cons l (%cons su (%cons inc (%cons mode (quote ())))))))))))
 (define (check-inst-increment su inc)
   (let ((m (max-increment su)))
-    (begin (check-increment su inc) (if (= 0 (- m (* (%div m inc) inc))) inc (throw-range (quote invalid-increment))))))
+    (begin (check-increment su inc) (if (if (= su U-DAY) #t (< inc m)) (if (= 0 (- m (* (%div m inc) inc))) inc (throw-range (quote invalid-increment))) (throw-range (quote invalid-increment))))))
 (define (inst-diff ns1 ns2 cfg)
   (let* ((l (%car cfg)) (su (%car (%cdr cfg))) (inc (%car (%cdr (%cdr cfg)))) (mode (%car (%cdr (%cdr (%cdr cfg)))))
          (r (sb-round (sb-add ns2 (sb-mul (sb-of -1) ns1)) (sb-of (* inc (unit-ns su))) mode)))
