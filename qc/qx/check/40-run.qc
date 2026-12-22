@@ -106,7 +106,7 @@
     (list (text name) (if (prefix? (bytes (quote " ok")) after) #t (text (drop-n after 6))))))
 (define (main)
   (let* ((full (mem? (quote all) (WORDS))) (ch (if full (quote all) (CHANGED))))
-    (begin (if full (%sys-set-args (list (qx))) 0)
+    (begin (say (list (quote check:) (sp) (quote waiting) (sp) (quote for) (sp) (quote no) (sp) (quote other) (sp) (quote check))) (%sys-lock (quote target/qx-check.lock)) (if full (%sys-set-args (list (qx))) 0)
       (if (nothing? ch)
           (begin (say (list (quote check:) (sp) (quote nothing) (sp) (quote affected))) 0)
           (let ((built (%car (run-all (list (list (qx) (quote build) (BIN)))))))
