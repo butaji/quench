@@ -216,6 +216,5 @@
 (define (iso-parse s)
   (let* ((r (iso-blank)) (i (begin (iso-check-minus s 0) (iso-start s r))))
     (begin (if (iso-ambig? s) (%store r ISO-TIME 0) 0) (iso-ann s i r 0))))
-(define (iso-cal-ok? c) (if (%null? c) #t (%eq? (cal-known (tz-lower c)) (quote iso8601))))
 (define (iso-frac9 r) (+ (* (%load r ISO-MS) 1000000) (+ (* (%load r ISO-US) 1000) (%load r ISO-NS))))
 (define (iso-hms r) (list (%load r ISO-H) (%load r ISO-MI) (%load r ISO-S) (iso-frac9 r)))
