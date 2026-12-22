@@ -177,12 +177,18 @@
                (begin (set-meta! v (nth xs 1)) (list1 v))
                (begin (set-own TYPE-MTS (type-slot v) (nth xs 1)) (list1 v))))))
 
+(define REGISTRY (quote ()))
+(define (weak-keys-table mt) (let ((t (table0))) (begin (set-meta! t mt) t)))
+(define (make-registry loaded)
+  (mk-table (list (%cons (quote _LOADED) loaded) (%cons (quote _HOOKKEY) (weak-keys-table (mk-table (list (%cons (quote __mode) "k"))))))))
+(define (dbg-getregistry xs) (list1 REGISTRY))
+
 (define DEBUGLIB
   (mk-table (list (%cons (quote traceback) (fn (this xs) (dbg-traceback xs this)))
                   (%cons (quote getinfo) (fn (this xs) (dbg-getinfo xs this)))
                   (%cons (quote sethook) (fn (this xs) (dbg-sethook xs this))) (row 'gethook dbg-gethook)
                   (row 'getlocal dbg-getlocal) (row 'setlocal dbg-setlocal) (row 'getmetatable dbg-getmetatable) (row 'setmetatable dbg-setmetatable)
-                  (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (row 'upvalueid dbg-upvalueid) (row 'upvaluejoin dbg-upvaluejoin))))
+                  (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (row 'upvalueid dbg-upvalueid) (row 'upvaluejoin dbg-upvaluejoin) (row 'getregistry dbg-getregistry))))
 
 (define (dbg-cap f i)
   (let* ((a (%addr f)) (n (%and (%shr (%peek a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
