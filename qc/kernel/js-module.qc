@@ -7,7 +7,7 @@
 ; the module has run. A module in a cycle sees its partner's namespace before the partner has run (no TDZ).
 ; Import attributes are checked for shape only (no attribute is supported by a host yet).
 ; The referencing file: a meta entry ((%ref . PATH) . meta) of the static scope; the main script has none,
-; so its specifiers are relative to the process's directory (k262 runs each test from its own directory).
+; so its specifiers are relative to the script's own path (MAIN-PATH, set by js-run-p for the file the run was given).
 
 ; ---- import(spec, options): a promise; a throw while evaluating the operands throws, all else rejects
 (define (cx-import e sc)
@@ -37,7 +37,7 @@
 
 ; ---- the referencing file: a meta entry of the static scope, and the paths of specifiers
 (define (ref-entry? x) (if (meta? x) (if (pair? (sc-name x)) (%eq? (%car (sc-name x)) (quote %ref)) #f) #f))
-; the main script's path: "" (the process's directory) unless the run sets it (the path of the file it was given)
+; the main script's path: "" (the process's directory) until js-run-p sets it to the path of the file it was given
 (define MAIN-PATH "")
 (define (ref-of sc) (if (%null? sc) MAIN-PATH (if (ref-entry? (%car sc)) (%cdr (sc-name (%car sc))) (ref-of (%cdr sc)))))
 (define (ref-sc path sc) (%cons (%cons (%cons (quote %ref) path) (quote meta)) sc))
@@ -66,7 +66,7 @@
     (if (%null? hit) (mod-new path) hit)))
 (define (mod-new path)
   (let* ((src (%sys-read path))
-         (t (if (%null? src) (throw-type (quote module-not-found)) (PARSE (str-codes src 0) (str-codes path 0) (quote module)))))
+         (t (if (%null? src) (throw-type (quote module-not-found)) (PARSE src path (quote module)))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
         (mod-register path (kid t 1)))))
