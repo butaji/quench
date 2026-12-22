@@ -1,5 +1,4 @@
 
-pub mod block;
 pub mod clif;
 pub mod kernel;
 
