@@ -53,7 +53,7 @@
              (param-var-scan (%cdr ns) sc))))
 (define (note-global-lex lex rm)
   (if (%null? lex) 0
-      (begin (tbl-put! (realm-lex rm) (sc-name (%car lex)) (%cons (sc-kind (%car lex)) (box (if (tdz-kind? (sc-kind (%car lex))) TDZ (quote ())))))
+      (begin (tbl-put! (realm-lex rm) (sc-name (%car lex)) (%cons (sc-kind (%car lex)) (cell (sc-kind (%car lex)) (if (tdz-kind? (sc-kind (%car lex))) TDZ (quote ())))))
              (note-global-lex (%cdr lex) rm))))
 (define (eval-global-check ns sc rm)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))

@@ -43,6 +43,6 @@
   (let ((f (quote "qc/kernel/slow-tests/new-$$.qc")))
     (list (quote sh) (quote -c) (cat (list (quote "cp qc/kernel/slow-tests/") (%car c) (quote " ") f (quote " && ") (qx) (quote " run ") f (quote "; R=$?; rm -f ") f (quote "; exit $R"))))))
 (define (slow-laws)
-  (let ((rs (run-all (map slow-job (SLOW-CASES)))))
-    (map (fn (i) (list (%symcat (quote slow-) (nth (nth (SLOW-CASES) i) 0)) (slow-verdict (nth (SLOW-CASES) i) (nth rs i)))) (range 0 (len rs)))))
+  (let* ((cs (SLOW-CASES)) (rs (run-all (map slow-job cs))))
+    (map (fn (p) (list (%symcat (quote slow-) (nth (%car p) 0)) (slow-verdict (%car p) (%cdr p)))) (zip cs rs))))
 (define (write-laws) (let ((r (%car (run-all (list (list (qx) (quote show) (quote writes))))))) (list (list (quote no-new-outside-writes) (if (= (nth r 0) 0) #t (shorten (nth r 3)))))))
