@@ -50,7 +50,7 @@
 (define (dbg-src-rows chunk) (if (%eq? chunk DBG-C-NAME) (dbg-c-rows) (dbg-lua-rows (%cons chunk chunk) 1)))
 
 (define (dbg-level-fn fs idx)
-  (if (%lt idx 0) (quote ()) (if (%le (len fs) idx) (quote ()) (%load (nth fs idx) FRAME-FN))))
+  (if (%lt idx 0) (quote ()) (if (%le (len fs) idx) (quote ()) (%load (kid fs idx) FRAME-FN))))
 (define (dbg-func-rows opts fv)
   (app (if (mem? DBG-F opts) (list1 (%cons (quote func) fv)) (quote ()))
        (app (if (if (mem? DBG-U opts) (fn? fv) #f) (dbg-fn-u (dbg-info fv) fv) (quote ()))
