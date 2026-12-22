@@ -15,15 +15,13 @@
       (def-rows NUMP (number-proto-rows))
       (def-rows N (number-static-rows))
       (def-consts N (number-consts))
-      (def-data N (quote parseFloat) (native (quote parseFloat) 1 parse-float-fn) 5)
-      (def-data g (quote parseFloat) (js-get N (quote parseFloat)) 5)
-      (def-data g (quote parseInt) (js-get N (quote parseInt)) 5)
+      (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)
+      (def-data N (quote parseInt) (js-get g (quote parseInt)) 5)
       N)))
 
 (define (number-ctor args nt)
   (let ((n (if (%null? args) 0 (to-number (arg args 0)))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from nt NUMP)) o)))))
-(define (parse-float-fn this args nt) (parse-float-text (to-string (arg args 0))))
 
 ; Number.prototype rows: (NAME LENGTH RUN)
 (define (number-proto-rows)
@@ -39,16 +37,13 @@
   (list (list "isNaN" 1 (fn (this args nt) (bool (nan? (arg args 0)))))
         (list "isFinite" 1 (fn (this args nt) (bool (num-finite? (arg args 0)))))
         (list "isInteger" 1 (fn (this args nt) (bool (num-integer? (arg args 0)))))
-        (list "isSafeInteger" 1 (fn (this args nt) (bool (num-safe? (arg args 0)))))
-        (list "parseInt" 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))))
+        (list "isSafeInteger" 1 (fn (this args nt) (bool (num-safe? (arg args 0)))))))
 
 ; Number constant rows: (NAME VALUE); the constants are neither writable, enumerable nor configurable
 (define (number-consts)
   (list (list "EPSILON" 2.220446049250313e-16) (list "MAX_VALUE" 1.7976931348623157e308)
         (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
-(define (def-consts o rows)
-  (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-consts o (%cdr rows))))))
 
 ; ---- the static predicates ----
 (define (fin? x) (if (fnan? x) #f (if (finf? x) #f #t)))
@@ -168,23 +163,3 @@
     (cond ((if (%lt e EXP-NOTATION-MIN) #t (%le p e)) (exp-text-codes neg ds e))
           ((%le 0 e) (plain-codes neg (take ds (+ e 1)) (drop ds (+ e 1))))
           (else (num-app (num-sign neg) (num-app (quote (48 46)) (num-app (num-codes (num-zeros (- (- 0 e) 1))) (num-codes ds))))))))
-
-; ---- parseFloat: the longest StrDecimalLiteral prefix, after leading white space ----
-; the first index from p whose byte is not an ASCII digit (-1 past the end is not one)
-(define (digits-end s p) (if (num-digit? (%symbyte s p)) (digits-end s (+ p 1)) p))
-; the end of an exponent at p: p itself when absent or without digits
-(define (exp-tail s p)
-  (if (if (%eq? (%symbyte s p) 101) #t (%eq? (%symbyte s p) 69))
-      (let* ((q (if (num-sign? (%symbyte s (+ p 1))) (+ p 2) (+ p 1))) (r (digits-end s q)))
-        (if (= r q) p r))
-      p))
-; the end of the unsigned decimal numeral at p, or -1 when it has no digits
-(define (decimal-end s p)
-  (let* ((p1 (digits-end s p)) (dot (%eq? (%symbyte s p1) 46)) (p2 (if dot (digits-end s (+ p1 1)) p1)))
-    (if (if (< p p1) #t (< (+ p1 1) p2)) (exp-tail s p2) -1)))
-(define (ws-skip s i) (if (ws? (%symbyte s i)) (ws-skip s (+ i 1)) i))
-(define (parse-float-text s)
-  (let* ((p0 (ws-skip s 0)) (sg (%symbyte s p0)) (p1 (if (num-sign? sg) (+ p0 1) p0)))
-    (cond ((str-at? s "Infinity" p1 0) (if (%eq? sg 45) NINF POSINF))
-          ((%lt (decimal-end s p1) 0) NOTNUM)
-          (else (num-norm-mul (text->float s p0 (decimal-end s p1)))))))

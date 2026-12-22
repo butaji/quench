@@ -3,11 +3,6 @@
 ; for now: every index computation goes through sp-len, sp-unit and sp-cut, the one place to switch to UTF-16.
 ; Each method is a named function (this args nt); the tables at the end are the builtins as data.
 
-(define SYM-MATCH (mksym (quote Symbol.match)))
-(define SYM-MATCHALL (mksym (quote Symbol.matchAll)))
-(define SYM-REPLACE (mksym (quote Symbol.replace)))
-(define SYM-SEARCH (mksym (quote Symbol.search)))
-(define SYM-SPLIT (mksym (quote Symbol.split)))
 (define SP-UINT32-MAX 4294967295)                  ; the default split limit (2^32 - 1)
 (define SP-CP-MAX 1114111)                         ; U+10FFFF, the last code point
 
@@ -16,6 +11,9 @@
 (define (sp-unit s i) (tcode s i))                 ; unit i, -1 past the end
 (define (sp-cut s a b) (tsub s a b))               ; units [a, b), clamped; b <= a gives ""
 (define (sp-ch t) (tcode t 0))                     ; the unit of the one-character text t
+(define (sp-length v)                              ; ToLength, safe for -Infinity (js.qc's to-length compares it as an int)
+  (let ((n (sp-int v)))
+    (cond ((int? n) (if (< n 0) 0 (if (< 9007199254740991 n) 9007199254740991 n))) ((%flt n 0.0) 0) (else 9007199254740991))))
 
 ; ---- positions: ToIntegerOrInfinity results into indexes ----
 (define (sp-int v) (let ((n (to-integer v))) (if (if (int? n) #f (%feq n 0.0)) 0 n)))   ; -0 is 0; inf stays a float
@@ -32,9 +30,10 @@
 ; IsRegExp: an object whose @@match is truthy, or else one with a RegExp slot
 (define (sp-regexp? v)
   (bool (if (obj? v) (let ((m (js-get v SYM-MATCH))) (if (nullish? m) (cls? v (quote regexp)) (truthy? m))) #f)))
-; GetMethod(v, sym): the method, or () when v is nullish or has none; a non-callable one throws
+; GetMethod(v, sym) for an object v: the method, or () when v has none; a non-callable one throws.
+; A primitive (undefined, null, a string or a number) has no protocol lookup: its string path runs.
 (define (sp-method v sym)
-  (if (nullish? v) (quote ())
+  (if (not (obj? v)) (quote ())
       (let ((m (js-get v sym)))
         (cond ((nullish? m) (quote ())) ((callable? m) m) (else (throw-type (quote symbol-method-not-callable)))))))
 ; the search text of includes, startsWith, endsWith: a RegExp is a TypeError, else ToString
@@ -133,24 +132,27 @@
           (else (sp-raw-go lit n (+ i 1) (%cdr subs) (tpush (to-string (%car subs)) acc1))))))
 (define (sp-raw this args nt)
   (let* ((cooked (to-object (arg args 0))) (lit (to-object (js-get cooked (quote raw))))
-         (n (to-length (js-get lit (quote length)))))
+         (n (sp-length (js-get lit (quote length)))))
     (if (< n 1) EMPTY (sp-raw-go lit n 0 (rest-of args) (quote ())))))
 
 ; ---- String.prototype: value, characters, searching ----
 (define (sp-to-string this args nt) (this-string this))
+(define (sp-char-cut s k)                          ; the whole character at unit k; a lone continuation byte is U+FFFD
+  (let ((c (tcode s k)))
+    (if (if (<= 128 c) (< c 192) #f) (tbuild (sp-utf8 65533 (quote ()))) (sp-cut s k (+ k (sp-char-width c))))))
 (define (sp-char-at this args nt)
   (let* ((s (sp-str this)) (k (sp-known (sp-int (arg args 0)) (sp-len s))))
-    (if (< k 0) EMPTY (sp-cut s k (+ k 1)))))
+    (if (< k 0) EMPTY (sp-char-cut s k))))
 (define (sp-char-code-at this args nt)
   (let* ((s (sp-str this)) (k (sp-known (sp-int (arg args 0)) (sp-len s))))
     (if (< k 0) NOTNUM (sp-unit s k))))
-(define (sp-code-point-at this args nt)            ; bytes for now: the lead unit of a non-ASCII character
+(define (sp-code-point-at this args nt)            ; the code point of the character at the index (index in bytes)
   (let* ((s (sp-str this)) (k (sp-known (sp-int (arg args 0)) (sp-len s))))
-    (if (< k 0) (quote ()) (sp-unit s k))))
+    (if (< k 0) (quote ()) (sp-cp-of s k (tcode s k)))))
 (define (sp-at this args nt)
   (let* ((s (sp-str this)) (n (sp-len s)) (i (sp-int (arg args 0)))
          (k (sp-known (if (int? i) (if (< i 0) (+ n i) i) i) n)))
-    (if (< k 0) (quote ()) (sp-cut s k (+ k 1)))))
+    (if (< k 0) (quote ()) (sp-char-cut s k))))
 (define (sp-index-of this args nt)
   (let* ((s (sp-str this)) (p (to-string (arg args 0))) (k (sp-pos (arg args 1) (sp-len s))))
     (tfind s p k)))
@@ -192,16 +194,98 @@
   (let* ((s (sp-str this)) (n (sp-int (arg args 0))))
     (if (if (int? n) (<= 0 n) #f) (trep s n EMPTY) (throw-range (quote invalid-count-value)))))
 (define (sp-pad this args start?)
-  (let* ((s (sp-str this)) (n (to-length (arg args 0)))
+  (let* ((s (sp-str this)) (n (sp-length (arg args 0)))
          (fill (if (%null? (arg args 1)) " " (to-string (arg args 1)))))
     (tpad s n fill start?)))
 (define (sp-pad-start this args nt) (sp-pad this args #t))
 (define (sp-pad-end this args nt) (sp-pad this args #f))
-(define (sp-trim this args nt) (ttrim (sp-str this) tascii-space?))
-(define (sp-trim-start this args nt) (ttrim-start (sp-str this) tascii-space?))
-(define (sp-trim-end this args nt) (ttrim-end (sp-str this) tascii-space?))
-(define (sp-upper this args nt) (tupper (sp-str this)))
-(define (sp-lower this args nt) (tlower (sp-str this)))
+(define (sp-ws-e2 b c)                             ; U+2000..U+200A, U+2028, U+2029, U+202F, U+205F
+  (cond ((if (= b 128) (if (<= 128 c) (<= c 138) #f) #f) 3)
+        ((if (= b 128) (if (<= 168 c) (<= c 169) #f) #f) 3)
+        ((if (= b 128) (= c 175) #f) 3)
+        ((if (= b 129) (= c 159) #f) 3)
+        (else 0)))
+(define (sp-ws-width s k)                         ; byte length of the whitespace character at k, 0 if none
+  (let ((c (tcode s k)))
+    (cond ((< c 0) 0)
+          ((< c 128) (if (tascii-space? c) 1 0))
+          ((= c 194) (if (= (tcode s (+ k 1)) 160) 2 0))
+          ((= c 225) (if (if (= (tcode s (+ k 1)) 154) (= (tcode s (+ k 2)) 128) #f) 3 0))
+          ((= c 226) (sp-ws-e2 (tcode s (+ k 1)) (tcode s (+ k 2))))
+          ((= c 227) (if (if (= (tcode s (+ k 1)) 128) (= (tcode s (+ k 2)) 128) #f) 3 0))
+          ((= c 239) (if (if (= (tcode s (+ k 1)) 187) (= (tcode s (+ k 2)) 191) #f) 3 0))
+          (else 0))))
+(define (sp-skip-ws s k) (let ((w (sp-ws-width s k))) (if (= w 0) k (sp-skip-ws s (+ k w)))))
+(define (sp-end-go s k e)                          ; e: the end of the last non-space character at or before k
+  (let ((c (tcode s k)))
+    (if (< c 0) e
+        (let ((w (sp-ws-width s k)))
+          (if (= w 0) (let ((cw (sp-char-width c))) (sp-end-go s (+ k cw) (+ k cw)))
+              (sp-end-go s (+ k w) e))))))
+(define (sp-trim this args nt) (let ((s (sp-str this))) (sp-cut s (sp-skip-ws s 0) (sp-end-go s 0 0))))
+(define (sp-trim-start this args nt) (let ((s (sp-str this))) (sp-cut s (sp-skip-ws s 0) (sp-len s))))
+(define (sp-trim-end this args nt) (let ((s (sp-str this))) (sp-cut s 0 (sp-end-go s 0 0))))
+; ---- case mapping: Latin-1, Greek, Cyrillic (basic and the paired extended blocks), final sigma ----
+(define (sp-in? c lo hi) (if (<= lo c) (<= c hi) #f))
+(define (sp-cp-of s k c)                           ; the code point of the character at byte k, lead byte c
+  (let ((w (sp-char-width c)))
+    (cond ((= w 1) c)
+          ((= w 2) (+ (* (- c 192) 64) (- (tcode s (+ k 1)) 128)))
+          ((= w 3) (+ (* (- c 224) 4096) (+ (* (- (tcode s (+ k 1)) 128) 64) (- (tcode s (+ k 2)) 128))))
+          (else (+ (* (- c 240) 262144) (+ (* (- (tcode s (+ k 1)) 128) 4096)
+                                           (+ (* (- (tcode s (+ k 2)) 128) 64) (- (tcode s (+ k 3)) 128))))))))
+(define (sp-cps-of s k acc)                        ; the code points of s from byte k on, reversed onto acc
+  (let ((c (tcode s k)))
+    (if (< c 0) acc (sp-cps-of s (+ k (sp-char-width c)) (%cons (sp-cp-of s k c) acc)))))
+(define (sp-lower-accent c)                        ; Greek accented capitals
+  (case c ((902) 940) ((904) 941) ((905) 942) ((906) 943) ((908) 972) ((910) 973) ((911) 974) (else c)))
+(define (sp-upper-accent c)
+  (case c ((940) 902) ((941) 904) ((942) 905) ((943) 906) ((972) 908) ((973) 910) ((974) 911) (else c)))
+(define (sp-lower-cp c)                            ; simple lowercase mapping (final sigma is decided by the walk)
+  (cond ((sp-in? c 65 90) (+ c 32))
+        ((sp-in? c 192 222) (if (= c 215) c (+ c 32)))
+        ((= c 376) 255)
+        ((sp-in? c 913 929) (+ c 32))
+        ((sp-in? c 931 939) (+ c 32))
+        ((sp-in? c 1024 1039) (+ c 80))
+        ((sp-in? c 1040 1071) (+ c 32))
+        ((if (sp-in? c 1120 1153) (= 0 (%rem c 2)) (if (sp-in? c 1162 1215) (= 0 (%rem c 2)) #f)) (+ c 1))
+        (else (sp-lower-accent c))))
+(define (sp-upper-cp c)
+  (cond ((sp-in? c 97 122) (- c 32))
+        ((sp-in? c 224 254) (if (= c 247) c (- c 32)))
+        ((= c 255) 376)
+        ((= c 181) 924)
+        ((sp-in? c 945 961) (- c 32))
+        ((= c 962) 931)
+        ((sp-in? c 963 971) (- c 32))
+        ((sp-in? c 1072 1103) (- c 32))
+        ((sp-in? c 1104 1119) (- c 80))
+        ((if (sp-in? c 1121 1153) (= 1 (%rem c 2)) (if (sp-in? c 1163 1215) (= 1 (%rem c 2)) #f)) (- c 1))
+        (else (sp-upper-accent c))))
+(define (sp-ignorable? c) (case c ((39 46 58 173 183 8217) #t) (else #f)))   ; ' . : soft hyphen, middle dot, U+2019
+(define (sp-cased? c)                              ; a letter with a case mapping (sharp s counts)
+  (cond ((= c 223) 1)
+        ((= (sp-lower-cp c) c) (if (= (sp-upper-cp c) c) 0 1))
+        (else 1)))
+(define (sp-next-cased? xs)                        ; the next non-ignorable character after a sigma is cased
+  (cond ((%null? xs) 0)
+        ((sp-ignorable? (%car xs)) (sp-next-cased? (%cdr xs)))
+        (else (sp-cased? (%car xs)))))
+(define (sp-case-emit c rest prev upper? acc)      ; the code points c maps to, pushed onto acc
+  (cond (upper? (if (= c 223) (%cons 83 (%cons 83 acc)) (%cons (sp-upper-cp c) acc)))
+        ((= c 931) (%cons (if (if prev (if (sp-next-cased? rest) 0 1) 0) 962 963) acc))
+        (else (%cons (sp-lower-cp c) acc))))
+(define (sp-case-go cps prev upper? acc)           ; prev: the last non-ignorable character was cased
+  (if (%null? cps) acc
+      (let ((c (%car cps)) (rest (%cdr cps)))
+        (sp-case-go rest (if (sp-ignorable? c) prev (sp-cased? c)) upper?
+                    (sp-case-emit c rest prev upper? acc)))))
+(define (sp-case-text s upper?)                    ; s with every character case-mapped, as UTF-8
+  (tbuild (sp-cps-acc (trev (sp-case-go (trev (sp-cps-of s 0 (quote ())) (quote ())) 0 upper? (quote ())) (quote ()))
+                      (quote ()))))
+(define (sp-upper this args nt) (sp-case-text (sp-str this) #t))
+(define (sp-lower this args nt) (sp-case-text (sp-str this) #f))
 (define (sp-iterate this args nt) (array-iterator (mkarray (sp-chars (sp-str this) 0)) (quote values)))
 
 ; ---- String.prototype: the Symbol protocols and the string forms of match, replace, split ----

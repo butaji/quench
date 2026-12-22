@@ -56,9 +56,14 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%symcat", 2, |m, a| m.alloc_str(&[sym(m, a[0])?, sym(m, a[1])?].concat()), Shape::Plain),
     ("%symbytes", 1, |m, a| m.alloc_str(&bytes_text(m, a[0])?), Shape::Plain),
     ("%symbyte", 2, |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }, Shape::Plain),
+    // The first index at or after from where needle starts in s, or -1; the bytes i..j of s (clamped).
+    ("%find", 3, |m, a| { let (s, n) = (sym(m, a[0])?, sym(m, a[1])?); let from = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len());
+        Ok(W::small(s[from..].windows(n.len().max(1)).position(|w| w == n).map_or(-1, |i| (i + from) as i64)).unwrap_or(W::ZERO)) }, Shape::Plain),
+    ("%slice", 3, |m, a| { let s = sym(m, a[0])?; let j = usize::try_from(int(m, a[2])?).unwrap_or(0).min(s.len()); let i = usize::try_from(int(m, a[1])?).unwrap_or(0).min(j);
+        let b = s[i..j].to_vec(); m.alloc_str(&b) }, Shape::Plain),
     // A string's byte count; a new string of n zero bytes; byte i set to b (only on a string just made).
     ("%byte-len", 1, |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64)), Shape::Plain),
-    ("%bytes-new", 1, |m, a| { let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative string size")?; m.alloc_str(&vec![0; n]) }, Shape::Plain),
+    ("%bytes-new", 1, |m, a| { let n = usize::try_from(int(m, a[0])?).ok().filter(|&n| (n as u64) < mem::HDR_SIZE_MASK).ok_or("bad string size")?; m.alloc_str(&vec![0; n]) }, Shape::Plain),
     ("%byte-set", 3, |m, a| {
         let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
         // SAFETY: i is below the string's byte count; the string's bytes are its own words.
@@ -94,6 +99,20 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%sys-show", 1, super::sys::show, Shape::Plain),
     ("%sys-parse", 1, super::sys::parse, Shape::Plain),
     ("%sys-pack", 3, super::sys::pack, Shape::Plain),
+    ("%sys-eval", 3, super::sys::eval, Shape::Plain),
+    ("%sys-count", 2, super::sys::count, Shape::Plain),
+    ("%sys-value", 1, super::sys::value, Shape::Plain),
+    ("%sys-text", 1, super::sys::show_text, Shape::Plain),
+    ("%sys-set-args", 1, super::sys::set_args_op, Shape::Plain),
+    ("%sys-cd", 1, super::sys::cd, Shape::Plain),
+    ("%sys-out", 2, super::sys::out, Shape::Plain),
+    ("%sys-load", 3, super::sys::load, Shape::Plain),
+    ("%sys-mtime", 1, super::sys::mtime, Shape::Plain),
+    ("%sys-save", 2, super::sys::save, Shape::Plain),
+    ("%sys-remove", 1, super::sys::remove, Shape::Plain),
+    ("%sys-allocated", 0, super::sys::allocated, Shape::Plain),
+    ("%sys-lock", 1, super::sys::lock, Shape::Plain),
+    ("%sys-rename", 2, super::sys::rename, Shape::Plain),
     ("%now", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)), Shape::Plain),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
     // Raw memory: the word or byte at an address (an int), the word stored, the address of a pointer.
@@ -186,16 +205,26 @@ fn kind(m: &Mem, w: W) -> usize {
 /// (the same in every run), an object its address (objects do not move), a float or nil 0.
 fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
-    if let Some(i) = m.int(w) { return i as u64 & MASK }
+    if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
     if m.is(w, K_STR) {
         // The hash is computed once and kept in the string (0: not yet; a hash of 0 is kept as 1).
         let h = mem::get(w, STR_HASH).payload();
         if h != 0 { return h }
-        let h = (mem::str_bytes(w).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) & MASK).max(1);
+        let h = (mix(mem::str_bytes(w).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
         mem::set(w, STR_HASH, W::uint(h));
         return h;
     }
-    if w.is_ptr() { w.payload() } else { 0 }
+    // a float by its bits, +0 and -0 alike (they are the same key)
+    if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }
+    if w.is_ptr() { mix(m.region_offset(w.payload())) & MASK } else { 0 }
+}
+
+/// The murmur3 finalizer: every input bit reaches every output bit, so keys that differ only in high
+/// bits (i * 2^20) or low ones (i + 0.5) spread over a power-of-2 table.
+fn mix(x: u64) -> u64 {
+    let x = (x ^ x >> 33).wrapping_mul(0xff51_afd7_ed55_8ccd);
+    let x = (x ^ x >> 33).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    x ^ x >> 33
 }
 
 /// Identity for objects; value equality for numbers and strings (symbols).

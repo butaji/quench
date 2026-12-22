@@ -1,5 +1,5 @@
 ; syntax/js.qc: ECMAScript's phrase grammar on syntax/core.qc, syntax/js-lex.qc and syntax/js-regex.qc, LL(1) with lexer modes (a `/` is
-; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse BYTES NAME GOAL)
+; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse TEXT NAME GOAL)
 ; is the tree js.qc and the JS compiler read, or (error . MESSAGE). The tree: a node is ((str TAG) kid...); a
 ; name or a string (str BYTE...), flags ints 0/1, an absent kid (). Arrow parameters and assignment targets
 ; are parsed as expressions and then read as patterns (the cover grammars).
@@ -48,18 +48,18 @@
 (define (semi!) (if (eat? SEMI) 0 (if (if (is? (quote })) 1 (if (is? (quote <eof>)) 1 NL-BEFORE)) 0 (unexpected))))
 (define (ident-name!)   ; any name or keyword after `.` or as a property key: its symbol
   (cond ((is? (quote <name>)) (let ((s TV)) (next!) s))
-        ((mem? TK KEYWORDS) (let ((s TK)) (next!) s))
+        ((js-keyword? TK) (let ((s TK)) (next!) s))
         (else (unexpected))))
 ; a name token that may not be an identifier here: a reserved word spelled with an escape, or a strict-mode word
-(define STRICT-RESERVED (quote (implements interface let package private protected public static yield)))
-(define RESERVED (quote (break case catch class const continue debugger default delete do else enum export extends
-  false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with)))
+(define (strict-reserved? x) (case x ((implements interface let package private protected public static yield) 1) (else 0)))
+(define (reserved? x) (case x ((break case catch class const continue debugger default delete do else enum export extends
+  false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with) 1) (else 0)))
 (define IN-STATIC 0)   ; in a class static block: await is reserved there
 (define (bad-name? v)
-  (cond ((mem? v RESERVED) 1)
+  (cond ((reserved? v) 1)
         ((%eq? v (quote await)) (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC)) 1 0))
         ((%eq? v (quote yield)) (if (if STRICT 1 IN-GEN) 1 0))
-        (else (if STRICT (mem? v STRICT-RESERVED) 0))))
+        (else (if STRICT (strict-reserved? v) 0))))
 (define (binding-name!)
   (if (is? (quote <name>)) (let ((s TV)) (if (if (bad-name? s) 1 (if LEX-DECL (%eq? s (quote let)) 0)) (unexpected) 0) (next!) (str-of s))
       (if (if (is? (quote yield)) (not (if STRICT 1 IN-GEN)) 0) (begin (next!) (str-of (quote yield)))
@@ -67,13 +67,13 @@
               (unexpected)))))
 
 ; ---- programs, directives, statement lists ----
-(define (js-parse bytes name goal)
+(define (js-parse src name goal)
   (parse-run (fn ()
-    (src-open! bytes (%symbytes name))
+    (src-open! src name)
     (set! GOAL goal) (set! STRICT (%eq? goal (quote module))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
     (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))
-    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0)
+    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0) (set! PRIV-SEEN 0)
     (next!)
     (let ((body (cls-top-check (directives-then (fn () (stmts-until (quote <eof>)))))))
       (early-check! body goal)
@@ -158,7 +158,7 @@
         ((is? (quote debugger)) (next!) (semi!) (n0 (quote Empty)))
         ((is? (quote import)) (if (if (peek? LP) 1 (peek? (quote .))) (expr-stmt!) (if top (import-decl!) (unexpected))))
         ((is? (quote export)) (if top (export-decl!) (unexpected)))
-        ((if (is? (quote <name>)) (peek? (quote :)) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
+        ((if (is? (quote <name>)) (if (after-name-may? 58) (peek? (quote :)) 0) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
         ((if (is? (quote await)) (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC)) 0 (peek? (quote :))) 0)
          (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote await)) (sub-stmt! 1))))
         ((if (is? (quote yield)) (if (not IN-GEN) (not STRICT) 0) 0) (if (peek? (quote :)) (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote yield)) (sub-stmt! 1))) (expr-stmt!)))
@@ -342,17 +342,17 @@
           (while (eat? COMMA) (set! xs (%cons (assign-expr!) xs)))
           (n1 (quote Seq) (rev xs (quote ()))))
         e)))
-(define ASSIGN-OPS (quote (= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=)))
+(define (assign-op? x) (case x ((= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=) 1) (else 0)))
 (define (assign-expr!)
   (cond ((if (is? (quote yield)) (if IN-GEN 1 0) 0) (yield!))
         ((arrow-ahead?) (arrow!))
         (else
          (let ((a TSTART) (lhs (cond-expr!)))
-           (if (mem? TK ASSIGN-OPS)
+           (if (assign-op? TK)
                (let ((op TK))
                  (next!)
                  (let ((target (if (%eq? op (quote =)) (to-target lhs)
-                                   (if (if (mem? op (quote (&&= ||= ??=))) (is-tag? lhs (quote Call)) 0) (unexpected) (to-simple-target lhs)))))
+                                   (if (if (case op ((&&= ||= ??=) 1) (else 0)) (is-tag? lhs (quote Call)) 0) (unexpected) (to-simple-target lhs)))))
                    (n3 (quote Assign) (str-of op) target (assign-expr!))))
                lhs)))))
 (define IN-PARAMS 0)   ; in a formal parameter list: no yield or await expressions
@@ -371,12 +371,9 @@
         c)))
 ; binary operators by precedence; the left spine of plain binary operators is one BinaryChain
 (define (bin-prio t)
-  (cond ((%eq? t (quote ??)) 1) ((%eq? t (quote ||)) 2) ((%eq? t (quote &&)) 3) ((%eq? t (quote |)) 4) ((%eq? t (quote ^)) 5)
-        ((%eq? t (quote &)) 6) ((mem? t (quote (== != === !==))) 7)
-        ((mem? t (quote (< > <= >= instanceof))) 8) ((%eq? t (quote in)) (if ALLOW-IN 8 0))
-        ((mem? t (quote (<< >> >>>))) 9) ((mem? t (quote (+ -))) 10) ((mem? t (quote (* / %))) 11) ((%eq? t (quote **)) 12)
-        (else 0)))
-(define (logical? t) (mem? t (quote (&& || ??))))
+  (case t ((??) 1) ((||) 2) ((&&) 3) ((|) 4) ((^) 5) ((&) 6) ((== != === !==) 7) ((< > <= >= instanceof) 8)
+        ((in) (if ALLOW-IN 8 0)) ((<< >> >>>) 9) ((+ -) 10) ((* / %) 11) ((**) 12) (else 0)))
+(define (logical? t) (case t ((&& || ??) 1) (else 0)))
 (define (logical-of? x t) (if (is-tag? x (quote Logical)) (if (paren? x) 0 (same-list? (kid x 0) (str-of t))) 0))
 ; ?? takes no unparenthesized && or ||, and those take no unparenthesized ??
 (define (mixed-logical? op e r)
@@ -408,9 +405,9 @@
   (if (%eq n 1) (%car xs)
       (let ((h (%div n 2))) (n2 (quote BinSteps) (bin-steps xs h) (bin-steps (drop xs h) (%sub n h))))))
 (define (drop xs n) (if (%eq n 0) xs (drop (%cdr xs) (%sub n 1))))
-(define UNARY-OPS (quote (- + ! ~ typeof void delete)))
+(define (unary-op? x) (case x ((- + ! ~ typeof void delete) 1) (else 0)))
 (define (unary!)
-  (cond ((mem? TK UNARY-OPS) (let ((op TK)) (next!) (let ((a (unary!))) (if (is? (quote **)) (unexpected) 0) (n2 (quote Unary) (str-of op) a))))
+  (cond ((unary-op? TK) (let ((op TK)) (next!) (let ((a (unary!))) (if (is? (quote **)) (unexpected) 0) (n2 (quote Unary) (str-of op) a))))
         ((if (is? (quote ++)) 1 (is? (quote --))) (let ((op TK)) (next!) (n3 (quote Update) (str-of op) 1 (to-update-target (unary!)))))
         ((if (is? (quote await)) (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) (not IN-FN) 0)) 0)
          (if (if IN-PARAMS 1 IN-STATIC) (unexpected) 0) (next!) (n1 (quote Await) (unary!)))
@@ -567,7 +564,7 @@
             (let ((acc (if (if (not (if async 1 gen)) (if (name-is? (quote get)) 1 (name-is? (quote set))) 0) (if (method-word-ahead?) TV 0) 0)))
               (if acc (next!) 0)
               (let ((short (if (if (if gen 0 (if async 0 (if acc 0 1))) (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) 0)
-                               (if (peek? COMMA) 1 (if (peek? (quote })) 1 (peek? (quote =)))) 0))
+                               (if (after-name-may-be? 44 125 61) (peek-short-follow?) 0) 0))
                     (name (if (is? (quote <name>)) TV TK)))
                 (if (if short (bad-name? name) 0) (unexpected) 0)
                 (let ((k (prop-key!)))
@@ -667,29 +664,62 @@
     (n2 t (rev out (quote ())) rest)))
 
 ; ---- arrow functions: a name, or (...), then => on the same line ----
+; the source after the current name (past blanks and tabs) is `=>`, a comment's `//` or `/*`, or a non-ASCII byte:
+; only then can an arrow follow the name
+(define (name-may-arrow?)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p)))
+      (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
+            ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
+            (else (unclear-byte? c))))))
+; a byte after a name that may hold more of the token (a line break or other blank, a non-ASCII byte): the token scan decides
+(define (unclear-byte? c) (if (%lt 127 c) 1 (if (space? c) 1 (newline? c))))
+; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
+(define (after-name-may? ch) (after-name-may-be? ch -1 -1))
+(define (after-name-may-be? ch ch2 ch3)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (unclear-byte? c))))))))
+; a shorthand property's name is followed by , or } or = (one lookahead)
+(define (peek-short-follow?)
+  (let ((m (mark)))
+    (next!)
+    (let ((r (if (is? COMMA) 1 (if (is? (quote })) 1 (is? (quote =))))))
+      (reset! m) r)))
+; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
+(define (arrow-skip?)
+  (if (is? LP) 0
+      (if (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await))))
+          (if (name-is? (quote async)) 0 (not (name-may-arrow?)))
+          1)))
 (define (arrow-ahead?)
+  (if (arrow-skip?) 0 (arrow-ahead-of?)))
+(define (arrow-ahead-of?)
   (let ((m (mark)))
     (let ((async (if (name-is? (quote async)) (let ((m2 (mark))) (next!) (if (if (not NL-BEFORE) (if (is? (quote <name>)) 1 (is? LP)) 0) 1 (begin (reset! m2) 0))) 0)))
-      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (next!) (if (is? (quote =>)) (not NL-BEFORE) 0))
+      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (begin (next!) (if (is? (quote =>)) (not NL-BEFORE) 0)))
                      ((is? LP) (skip-parens!) (if (is? (quote =>)) (not NL-BEFORE) 0))
                      (else 0))))
         (reset! m) r))))
 ; the tokens after an operand: a `/` there is division, elsewhere a regular expression literal
 (define (operand-end?)
-  (cond ((is? (quote <name>)) (not (memq? TV (quote (return typeof void delete in instanceof new throw case do else yield await of)))))
-        ((if (is? (quote <num>)) 1 (if (is? (quote <string>)) 1 (if (is? (quote <bigint>)) 1 (if (is? (quote <regex>)) 1 (is? (quote <template>)))))) 1)
-        ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) 1)
-        (else (mem? TK (quote (this null true false super))))))
+  (case TK
+    ((<name>) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
+    ((<num> <string> <bigint> <regex> this null true false super) 1)
+    (else (if (%eq? TK RP) 1 (if (%eq? TK (quote ])) 1 (if (%eq? TK (quote })) 1 (%eq? TK (quote <template>))))))))
+; the bracket and template tests read the token's first source byte: ( [ { open, ) ] } close, / a regex or division
 (define (skip-parens!)
   (let ((depth 0) (go 1) (after 0))
     (while go
-      (cond ((if (is? LP) 1 (if (is? (quote [)) 1 (is? (quote {)))) (set! depth (%add depth 1)))
-            ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) (set! depth (%sub depth 1)))
-            ((is? (quote <eof>)) (set! go 0) (set! depth 0)))
-      (if (if (is? (quote /)) (not after) (if (is? (quote /=)) (not after) 0)) (regex-rest!) 0)
-      (set! after (operand-end?))
-      (if (is? (quote <template>)) (skip-template!) (next!))
-      (if (%eq depth 0) (set! go 0) 0))))
+      (let ((k (at TSTART)))
+        (cond ((if (%eq k 40) 1 (if (%eq k 91) 1 (%eq k 123))) (set! depth (%add depth 1)))
+              ((if (%eq k 41) 1 (if (%eq k 93) 1 (%eq k 125))) (set! depth (%sub depth 1)))
+              ((%lt k 0) (set! go 0) (set! depth 0)))
+        (if (if (%eq k 47) (if (%eq? TK (quote /)) (not after) (if (%eq? TK (quote /=)) (not after) 0)) 0) (regex-rest!) 0)
+        (set! after (operand-end?))
+        (if (if (%eq k 96) 1 (%eq k 125)) (if (is? (quote <template>)) (skip-template!) (next!)) (next!))
+        (if (%eq depth 0) (set! go 0) 0)))))
 (define (skip-template!) (let ((go (not TMPL-END))) (next!) (while go (skip-to-close!) (template-rest!) (set! go (not TMPL-END)) (next!))))
 (define (skip-to-close!) (let ((d 0)) (while (not (if (%eq d 0) (is? (quote })) 0)) (cond ((is? (quote {)) (set! d (%add d 1))) ((is? (quote })) (set! d (%sub d 1)))) (if (is? (quote <template>)) (skip-template!) (next!)))))
 (define ASYNC-HEAD 0)   ; inside an async arrow's parameters: nested arrows' await is reserved too
@@ -719,7 +749,7 @@
     (set! CLASS-DEPTH (%add depth 1))
     (let ((name (if (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (binding-name!) (quote ()))))
       (if (if (%eq decl 1) (%null? name) 0) (unexpected) 0)
-      (if (str-in? name (cls-strict-words)) (unexpected) 0)
+      (if (cls-reserved-name? name) (unexpected) 0)
       (let* ((super (if (eat? (quote extends)) (lhs!) (quote ())))
              (outer (cls-refs super PRIV-PENDING)))
         (set! PRIV-PENDING (quote ()))
@@ -743,13 +773,19 @@
                 (if (if (%eq depth 0) (not (%null? (append outer left))) 0) (unexpected) 0)
                 (set! PRIV-PENDING (append outer left))
                 (nd (quote Class) (list name super ctor mems privs (src-text a end)))))))))))
-(define (cls-strict-words) (quote ((str 121 105 101 108 100) (str 108 101 116) (str 115 116 97 116 105 99) (str 105 109 112 108 101 109 101 110 116 115) (str 105 110 116 101 114 102 97 99 101) (str 112 97 99 107 97 103 101) (str 112 114 105 118 97 116 101) (str 112 114 111 116 101 99 116 101 100) (str 112 117 98 108 105 99))))
+; a class name that strict mode reserves: name is (str BYTE...) or ()
+(define (cls-reserved-name? name)
+  (if (%null? name) 0
+      (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
 (define CLS-TOP 0)
+; without a private name in the source, the walk finds no private reference and no error: skipped
 (define (cls-top-check body)
-  (set! CLS-TOP 1)
-  (let ((r (cls-refs-list body (quote ()))))
-    (set! CLS-TOP 0)
-    (if (%null? r) body (unexpected))))
+  (if PRIV-SEEN
+      (begin (set! CLS-TOP 1)
+             (let ((r (cls-refs-list body (quote ()))))
+               (set! CLS-TOP 0)
+               (if (%null? r) body (unexpected))))
+      body))
 (define (cls-len xs) (if (%null? xs) 0 (%add 1 (cls-len (%cdr xs)))))
 ; decorators (proposal syntax, no node in the tree): @ name(.name)* (args)?, or @ (expr)
 (define (decorators!)
@@ -959,10 +995,13 @@
               (cls-refs-list t acc)))
       acc))
 (define (str-in? s xs) (if (%null? xs) 0 (if (same-list? s (%car xs)) 1 (str-in? s (%cdr xs)))))
-(define (unresolved xs privs)
+; the names of xs not in privs (names are byte lists): privs go in a table once
+(define (unresolved xs privs) (unresolved-in xs (str-set privs (tbl-new 0))))
+(define (str-set xs t) (if (%null? xs) t (str-set (%cdr xs) (tbl-put-by! t (%car xs) 1 tbl-term-hash tbl-equal?))))
+(define (unresolved-in xs t)
   (if (%null? xs) xs
-      (if (str-in? (%car xs) privs) (unresolved (%cdr xs) privs)
-          (%cons (%car xs) (unresolved (%cdr xs) privs)))))
+      (if (tbl-get-by t (%car xs) 0 tbl-term-hash tbl-equal?) (unresolved-in (%cdr xs) t)
+          (%cons (%car xs) (unresolved-in (%cdr xs) t)))))
 
 ; ---- modules ----
 (define (module-name!) (if (is? (quote <string>)) (let ((v TV)) (if (lone-surrogate? v) (unexpected) 0) (next!) (str-bytes v)) (str-of (ident-name!))))
@@ -1077,15 +1116,17 @@
 (define (ee-bind s cx)
   (let ((y (ee-sym s)))
     (if (if (nth cx 0) (ee-eval? y) 0) (ee-bad (quote Eval-or-arguments-binding)) (if (ee-reserved? y cx) (ee-bad (quote Reserved-word-as-binding)) 0))))
-(define EE-RESERVED (quote (break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with)))
+(define (ee-reserved-word? x) (case x ((break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with) 1) (else 0)))
 ; a name the grammar keeps as a keyword (an escaped one is a name, and an error here): yield and await by context
 (define (ee-reserved? y cx)
-  (if (memq? y EE-RESERVED) 1
+  (if (ee-reserved-word? y) 1
       (if (%eq? y (quote yield)) (if (if (nth cx 0) 1 (nth cx 10)) 1 0)
           (if (%eq? y (quote await)) (if (if (nth cx 11) 1 (nth cx 12)) 1 0) 0))))
 (define (ee-ident-target s cx) (if (if (nth cx 4) (%eq? (ee-sym s) (quote arguments)) 0) (ee-bad (quote arguments-in-class-field-or-static-block)) (ee-bind s cx)))
 (define (ee-name-bad? name strict) (if (if strict (ee-bare? name) 0) (ee-eval? (ee-sym name)) 0))
-(define (ee-meets? ps names) (if (%null? ps) 0 (if (memq? (%car (%car ps)) names) 1 (ee-meets? (%cdr ps) names))))
+; an entry of ps (name . x) whose name is in names: names go in a set once
+(define (ee-meets? ps names) (ee-meets-in? ps (tbl-set-of names)))
+(define (ee-meets-in? ps t) (if (%null? ps) 0 (if (tbl-has? t (%car (%car ps))) 1 (ee-meets-in? (%cdr ps) t))))
 (define (ee-dup-syms? xs) (if (%null? xs) 0 (if (memq? (%car xs) (%cdr xs)) 1 (ee-dup-syms? (%cdr xs)))))
 ; a lexical entry (name . plain) clashes with a later entry of the same name, unless sloppy and both plain functions
 (define (ee-clash? e es sloppy)
@@ -1094,10 +1135,11 @@
           (if (if sloppy (if (%cdr e) (%cdr (%car es)) 0) 0) (ee-clash? e (%cdr es) sloppy) 1)
           (ee-clash? e (%cdr es) sloppy))))
 (define (ee-lex-dup? es sloppy) (if (%null? es) 0 (if (ee-clash? (%car es) (%cdr es) sloppy) 1 (ee-lex-dup? (%cdr es) sloppy))))
-(define (ee-clash-var? vs fs pn simple)
+(define (ee-clash-var? vs fs pn simple) (ee-clash-var-in? vs (tbl-set-of fs) (tbl-set-of pn) simple))
+(define (ee-clash-var-in? vs fs pn simple)
   (if (%null? vs) 0
-      (if (if (memq? (%car vs) pn) (if simple (memq? (%car vs) fs) 1) 0) 1
-          (ee-clash-var? (%cdr vs) fs pn simple))))
+      (if (if (tbl-has? pn (%car vs)) (if simple (tbl-has? fs (%car vs)) 1) 0) 1
+          (ee-clash-var-in? (%cdr vs) fs pn simple))))
 (define (ee-label-find l ls) (if (%null? ls) (quote ()) (if (%eq? l (%car (%car ls))) (%car ls) (ee-label-find l (%cdr ls)))))
 
 ; ---- names of patterns: the bound names (binding and assignment patterns) ----
@@ -1520,7 +1562,8 @@
 
 ; ---- the entry: the finished tree's program body (statements) and goal ----
 ; an export list without `from` names bindings of the module: a declaration, an import, or a var
-(define (ee-lex-has? y lex) (if (%null? lex) 0 (if (%eq? (%car (%car lex)) y) 1 (ee-lex-has? y (%cdr lex)))))
+; the names of lexical entries (name . plain), as a set
+(define (ee-key-set es t) (if (%null? es) t (ee-key-set (%cdr es) (tbl-put! t (%car (%car es)) #t))))
 (define (ee-export-locals xs lex vars)
   (if (%null? xs) 0
       (let ((s (%car xs)))
@@ -1530,12 +1573,12 @@
 (define (ee-spec-locals xs lex vars)
   (if (%null? xs) 0
       (let ((y (ee-sym (kid (%car xs) 0))))
-        (if (if (memq? y vars) 0 (if (ee-lex-has? y lex) 0 1)) (ee-bad (quote Export-of-undeclared-binding)) 0)
+        (if (if (tbl-has? vars y) 0 (if (tbl-has? lex y) 0 1)) (ee-bad (quote Export-of-undeclared-binding)) 0)
         (ee-spec-locals (%cdr xs) lex vars))))
 (define (early-check! body goal)
   (let ((strict (if (%eq? goal (quote module)) 1 (ee-use-strict? body))))
     (if (%eq? goal (quote module)) (ee-check-top body 2 (quote ())) (ee-check-top body 1 (quote ())))
     (if (%eq? goal (quote module)) (if (ee-dup-syms? (ee-export-names body (quote ()))) (ee-bad (quote Duplicate-export-name)) 0) 0)
-    (if (%eq? goal (quote module)) (begin (ee-vars-of body) (ee-export-locals body (ee-lex body 2) EE-VARS)) 0)
+    (if (%eq? goal (quote module)) (begin (ee-vars-of body) (ee-export-locals body (ee-key-set (ee-lex body 2) (tbl-new 0)) (tbl-set-of EE-VARS))) 0)
     (ee-top body (list strict 0 0 0 0 (quote ()) (quote ()) 0 0 0 0 0 (if (%eq? goal (quote module)) 1 0)))))
 ; ---- end early errors ----

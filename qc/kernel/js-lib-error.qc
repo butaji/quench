@@ -1,0 +1,58 @@
+; js-lib-error.qc: the Error family on js.qc's object model. The prototypes (ERRP, the native errors'
+; prototypes, AGGERRP) are defined in js.qc, since other code throws them; this file makes their
+; constructors and methods. (install-error g) fills Error, the native errors, AggregateError and
+; Error.isError, Error.prototype.toString and Error.prototype.stack.
+
+; the native errors as rows (NAME PROTOTYPE): each constructor's [[Prototype]] is Error
+(define (native-error-rows)
+  (list (list (quote EvalError) EVALERRP) (list (quote RangeError) RANGEERRP) (list (quote ReferenceError) REFERRP)
+        (list (quote SyntaxError) SYNTAXERRP) (list (quote TypeError) TYPEERRP) (list (quote URIError) URIERRP)))
+(define (install-error g)
+  (let ((E (install-error-ctor g (quote Error) 1 ERRP (error-run ERRP))))
+    (begin
+      (def-rows E (list (list "isError" 1 is-error-run)))
+      (def-rows ERRP (list (list "toString" 0 error-to-string)))
+      (def-accessor ERRP (quote stack) (native "get stack" 0 error-stack-get) (native "set stack" 1 error-stack-set) 4)
+      (install-native-errors g E (native-error-rows))
+      (set-proto (install-error-ctor g (quote AggregateError) 2 AGGERRP aggregate-run) E)
+      g)))
+(define (install-native-errors g E rows)
+  (if (%null? rows) g
+      (let ((r (%car rows)))
+        (begin (set-proto (install-error-ctor g (nth r 0) 1 (nth r 1) (error-run (nth r 1))) E)
+               (install-native-errors g E (%cdr rows))))))
+(define (install-error-ctor g name n proto run)
+  (let ((f (ctor g name n proto run)))
+    (begin (def-data proto (quote name) name 5) (def-data proto (quote message) EMPTY 5) f)))
+(define (error-run proto)
+  (fn (this args nt) (error-object proto nt (first args) (nth args 1))))
+(define (aggregate-run this args nt)
+  (let ((o (error-object AGGERRP nt (nth args 1) (nth args 2))))
+    (begin (def-data o (quote errors) (mkarray (iterate-list (first args))) 5) o)))
+(define (error-object proto nt msg opts)
+  (let ((o (mkobj (if (%null? nt) proto (proto-from nt proto)) (quote error) (quote ()))))
+    (begin (if (%null? msg) 0 (def-data o (quote message) (to-string msg) 5))
+           (install-cause o opts) o)))
+(define (install-cause o opts)
+  (if (obj? opts) (if (js-has opts (quote cause)) (def-data o (quote cause) (js-get opts (quote cause)) 5) 0) 0))
+(define (is-error-run this args nt) (bool (cls? (first args) (quote error))))
+(define (error-to-string this args nt)
+  (if (obj? this) (error-text this) (throw-type (quote not-an-object))))
+(define (error-text o)
+  (let* ((n (js-get o (quote name))) (m (js-get o (quote message)))
+         (ns (if (%null? n) (quote Error) (to-string n))) (ms (if (%null? m) EMPTY (to-string m))))
+    (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns (%symbytes (quote (58 32)))) ms)))))
+; Error.prototype.stack: the text of an error instance, undefined for any other object
+(define (error-stack-get this args nt)
+  (cond ((not (obj? this)) (throw-type (quote not-an-object)))
+        ((cls? this (quote error)) (error-text this))
+        (else (quote ()))))
+(define (error-stack-set this args nt)
+  (let ((v (first args)))
+    (begin
+      (cond ((not (obj? this)) (throw-type (quote not-an-object)))
+            ((not (str? v)) (throw-type (quote stack-not-a-string)))
+            ((%eq? this ERRP) (throw-type (quote stack-on-error-prototype)))
+            ((has-own? this (quote stack)) (js-put this (quote stack) v #t))
+            (else (define-or-throw this (quote stack) (data-desc v 7))))
+      (quote ()))))

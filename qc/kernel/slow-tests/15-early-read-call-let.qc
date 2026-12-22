@@ -1,0 +1,5 @@
+; expect: early-read (base calls scaled, a function of the group that reads factor, which is nil until bound)
+(define (outer x)
+  (let ((base (scaled 3)) (factor x) (scaled (fn (k) (%mul k factor))))
+    (%add base 0)))
+(outer 2)
