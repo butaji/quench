@@ -20,4 +20,30 @@ local function outer(x)
     return inner
 end
 assert(outer(8)(4) == 13)
+
+local t, k = {10, 20}, 1
+t[k] = t[k] + t[2]
+assert(t[1] == 30)
+local original = t
+local function key()
+    t = {99}
+    return k
+end
+local function value()
+    k = 2
+    return 41
+end
+original[key()] = value()
+assert(original[1] == 41 and original[2] == 20)
+k, t = 1, original
+local function table_value() return t end
+assert(table_value()[key()] == 41 and t[1] == 99)
+local hits = 0
+slot_lookup = setmetatable({}, {
+    __index = function(_, name) return #name end,
+    __newindex = function(_, name, v) hits = hits + v + #name end
+})
+local name = "abc"
+slot_lookup[name] = slot_lookup[name] + 1
+assert(hits == 7)
 print("slot ops ok")
