@@ -233,7 +233,8 @@
 (define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
 
 (define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
-(define (cs-seq run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))
+(define (END env) NORMAL)
+(define (cs-seq run rest) (if (%eq? rest END) run (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r)))))
 (define (loop-sig r labels)
   (cond ((%eq? r NORMAL) GO) ((%eq? r CONT) GO) ((%eq? r BREAK) NORMAL)
         ((pair? r) (cond ((%eq? (%car r) CNT) (if (mem? (%cdr r) labels) GO r))
