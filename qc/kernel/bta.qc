@@ -14,11 +14,13 @@
 ; the worklist: a unit is a lambda label (its body) or 0 (the root); DEPS[id] are the units that read id
 (define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define FREES (quote ()))
+;; for explain: NAMEOF[id] is a binder's (or a let-bound lambda's) name; WHY[id] the unit whose run made it dynamic
+(define NAMEOF 0) (define WHY 0)
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
 (define (bit? id b) (%eq (%and (%load FL id) b) b))
-(define (set-bit id b) (if (bit? id b) 0 (begin (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) 0))))
+(define (set-bit id b) (if (bit? id b) 0 (begin (if (%eq b LIFTED) (%store WHY id CUR) 0) (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) 0))))
 (define (enq u) (if (%eq (%load INQ u) 1) 0 (begin (%store INQ u 1) (set! Q (%cons u Q)))))
 (define (enq-all us) (if (%null? us) 0 (begin (enq (%car us)) (enq-all (%cdr us)))))
 ; A1 or A2 of id, read by the current unit (which reruns when it changes)
@@ -39,7 +41,7 @@
         (else (list (quote K) t))))
 (define (encl-id e) (let ((i (new-id))) (begin (%store ENCL i e) i)))
 (define (lab-all ts sc encl) (map (fn (t) (lab t sc encl)) ts))
-(define (bind-names xs ids sc) (if (%null? xs) sc (%cons (%cons (%car xs) (%car ids)) (bind-names (%cdr xs) (%cdr ids) sc))))
+(define (bind-names xs ids sc) (if (%null? xs) sc (begin (%store NAMEOF (%car ids) (%car xs)) (%cons (%cons (%car xs) (%car ids)) (bind-names (%cdr xs) (%cdr ids) sc)))))
 (define (lab-list t sc encl)
   (let ((h (%car t)))
     (cond ((%eq? h (quote quote)) (list (quote K) (nth t 1)))
@@ -53,7 +55,7 @@
            (let ((xs (map (fn (b) (%car b)) (nth t 1))))
              (let ((ids (map (fn (x) (new-id)) xs)))
                (let ((sc2 (bind-names xs ids sc)))
-                 (list (quote T) (map (fn (b) (let ((id (resolve (%car b) sc2)) (e (lab (nth b 1) sc2 encl))) (begin (%store INITN id e) (list id e)))) (nth t 1)) (lab (nth t 2) sc2 encl))))))
+                 (list (quote T) (map (fn (b) (let ((id (resolve (%car b) sc2)) (e (lab (nth b 1) sc2 encl))) (begin (%store INITN id e) (if (%eq? (%car e) (quote L)) (%store NAMEOF (nth e 1) (%car b)) 0) (list id e)))) (nth t 1)) (lab (nth t 2) sc2 encl))))))
           ((%eq? h (quote if)) (list (quote I) (encl-id encl) (lab (nth t 1) sc encl) (lab (nth t 2) sc encl) (lab (nth t 3) sc encl)))
           ((%eq? h (quote reset)) (list (quote R) (lab (nth t 1) sc encl)))
           ((%eq? h (quote shift)) (let ((k (new-id))) (list (quote H) k (lab (nth t 2) (%cons (%cons (nth t 1) k) sc) encl))))
@@ -105,7 +107,8 @@
 (define (upd arr id a)
   (let ((old (%load arr id)))
     (let ((new (join old a)))
-      (if (av-eq new old) old (begin (%store arr id new) (enq-all (%load DEPS id)) new)))))
+      (if (av-eq new old) old
+          (begin (if (dyn? new) (%store WHY id CUR) 0) (%store arr id new) (enq-all (%load DEPS id)) new)))))
 (define (to-dyn id) (upd A1 id DYN))
 (define (unbounded? id) (let ((a (rd A1 id))) (if (dyn? a) 0 (%eq (nth a 3) 0))))
 (define (gen-unbounded ids) (map (fn (x) (if (unbounded? x) (to-dyn x) 0)) ids))
@@ -329,7 +332,7 @@
     (begin
       (set! NID 0) (set! FREES (quote ())) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
+      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! NAMEOF (arr n 0)) (set! WHY (arr n 0))
       (let ((root (lab term (quote ()) 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
@@ -338,4 +341,18 @@
           (let ((a (ann root)))
             (begin (map ann-copy COPIED)
             (list a LT (map (fn (f) (list (%cdr f) (%car f) (mem? (%car f) snames))) FREES)))))))))
+; the dynamic named binders of term under snames, each (name unit) with the name of the unit
+; (lambda) whose analysis made it dynamic (root for the top term), and each lifted named lambda as
+; (lifted name unit)
+(define (bta-explain term snames) (begin (bta term snames) (explain-ids 1 NID (quote ()))))
+(define (explain-ids i n acc)
+  (if (%lt n i) acc
+      (explain-ids (%add i 1) n
+        (if (%eq? (%kind (%load NAMEOF i)) (quote sym))
+            (if (bit? i LIFTED) (%cons (list (quote lifted) (%load NAMEOF i) (unit-name (%load WHY i))) acc)
+                (if (dyn? (%load A1 i)) (%cons (list (%load NAMEOF i) (unit-name (%load WHY i))) acc) acc))
+            acc))))
+(define (unit-name u) (if (%eq u 0) (quote root) (let ((n (%load NAMEOF u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec (bta term (map (fn (d) (%car d)) division)) division))
+; the same with each round of units run in reverse order (law mix-order: the same residual)
+(define (mix-reversed term division) (spec-rounds (bta term (map (fn (d) (%car d)) division)) division 1))

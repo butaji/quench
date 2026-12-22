@@ -73,12 +73,16 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
 thread_local! {
     /// While `counting` runs: per function of each run, (name, instructions, entries).
     static COUNTS: RefCell<Option<Vec<(Name, u64, u64)>>> = const { RefCell::new(None) };
+    /// While `counting` runs: the instructions each counted run may run.
+    static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
 }
 
 /// Runs `f`, counting the instructions and entries of each function of the kernel runs it makes on
-/// this thread: its result and the counts, one entry per function of each run.
-pub fn counting<T>(f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64)>) {
+/// this thread: its result and the counts, one entry per function of each run. Each run stops with
+/// an error after `limit` instructions (its counts are kept).
+pub fn counting<T>(limit: u64, f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64)>) {
     COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new()));
+    LIMIT.with(|l| l.set(limit));
     let v = f();
     (v, COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default())
 }
@@ -108,7 +112,7 @@ pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, 
         false => bcvm::run(&codes, top, mem),
         true => {
             let mut counts = vec![(0, 0); codes.len()];
-            let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts);
+            let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts, LIMIT.with(|l| l.get()));
             COUNTS.with(|c| if let Some(all) = c.borrow_mut().as_mut() {
                 all.extend(codes.iter().zip(counts).filter(|(_, c)| c.0 > 0).map(|(c, (n, e))| (c.name.clone(), n, e)))
             });
