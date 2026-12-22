@@ -49,7 +49,6 @@
 (define (hm-put m x v) (let ((b (bucket-of m x))) (%store m b (%cons (%cons x v) (hm-bucket m b)))))
 (define (hm-names xs v m) (if (%null? xs) m (begin (hm-put m (%car xs) v) (hm-names (%cdr xs) v m))))
 (define (hm-defs ds m) (if (%null? ds) m (begin (hm-put m (%car (%car ds)) (%car ds)) (hm-defs (%cdr ds) m))))
-(define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (count-ref x m) (let ((c (hm-get m x))) (if c (%store (%cdr c) 0 (%add 1 (%load (%cdr c) 0))) (hm-put m x (cell 1)))))
 (define (hm-count xs m) (if (%null? xs) m (begin (count-ref (%car xs) m) (hm-count (%cdr xs) m))))
 (define (refs-of n m) (let ((c (hm-get m n))) (if c (%load (%cdr c) 0) 0)))

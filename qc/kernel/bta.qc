@@ -9,13 +9,14 @@
 ; reach the caller again is memoized; its unbounded static parameters become dynamic, so it ends.
 
 (define NID 0)
-(define (new-id) (begin (set! NID (%add NID 1)) NID))
+(define (new-id) (begin (set! NID (%add NID 1)) (%store LINE NID CURLINE) NID))
 (define A1 0) (define INITN 0) (define A2 0) (define FL 0) (define INFO 0) (define ENCL 0) (define EDGES 0)
 ; the worklist: a unit is a lambda label (its body) or 0 (the root); DEPS[id] are the units that read id
 (define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define FREES (quote ()))
-;; for explain: NAMEOF[id] is a binder's (or a let-bound lambda's) name; WHY[id] the unit whose run made it dynamic
-(define NAMEOF 0) (define WHY 0)
+;; for explain: NAMEOF[id] is a binder's (or a let-bound lambda's) name; WHY[id] the unit whose run made it dynamic;
+;; LINE[id] the source line of a node labeled inside (%line N T) (CURLINE while labeling; 0 when unknown)
+(define NAMEOF 0) (define WHY 0) (define LINE 0) (define CURLINE 0)
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
@@ -45,6 +46,7 @@
 (define (lab-list t sc encl)
   (let ((h (%car t)))
     (cond ((%eq? h (quote quote)) (list (quote K) (nth t 1)))
+          ((%eq? h (quote %line)) (let ((saved CURLINE)) (begin (set! CURLINE (nth t 1)) (let ((r (lab (nth t 2) sc encl))) (begin (set! CURLINE saved) r)))))
           ((%eq? h (quote fn))
            (let ((l (new-id)) (ps (nth t 1)))
              (let ((ids (map (fn (p) (new-id)) ps)))
@@ -230,7 +232,7 @@
 ;; a copy of lambda l's body with fresh ids for everything it binds and labels (free ids stay)
 (define RN 0) (define RNS 0) (define RSTAMP 0) (define COPIED (quote ()))
 (define (rn id) (if (%eq (%load RNS id) RSTAMP) (%load RN id) id))
-(define (rn-new id) (let ((i (new-id))) (begin (%store RN id i) (%store RNS id RSTAMP) i)))
+(define (rn-new id) (let ((i (new-id))) (begin (%store RN id i) (%store RNS id RSTAMP) (%store LINE i (%load LINE id)) i)))
 (define (copy-lam l)
   (let ((info (%load INFO l)))
     (begin (set! RSTAMP (%add RSTAMP 1))
@@ -332,7 +334,7 @@
     (begin
       (set! NID 0) (set! FREES (quote ())) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! NAMEOF (arr n 0)) (set! WHY (arr n 0))
+      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! NAMEOF (arr n 0)) (set! WHY (arr n 0)) (set! LINE (arr n 0)) (set! CURLINE 0)
       (let ((root (lab term (quote ()) 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
@@ -341,16 +343,16 @@
           (let ((a (ann root)))
             (begin (map ann-copy COPIED)
             (list a LT (map (fn (f) (list (%cdr f) (%car f) (mem? (%car f) snames))) FREES)))))))))
-; the dynamic named binders of term under snames, each (name unit) with the name of the unit
-; (lambda) whose analysis made it dynamic (root for the top term), and each lifted named lambda as
-; (lifted name unit)
+; the dynamic named binders of term under snames, each (name unit line) with the name of the unit
+; (lambda) whose analysis made it dynamic (root for the top term) and the binder's source line (0 when
+; unknown), and each lifted named lambda as (lifted name unit line)
 (define (bta-explain term snames) (begin (bta term snames) (explain-ids 1 NID (quote ()))))
 (define (explain-ids i n acc)
   (if (%lt n i) acc
       (explain-ids (%add i 1) n
         (if (%eq? (%kind (%load NAMEOF i)) (quote sym))
-            (if (bit? i LIFTED) (%cons (list (quote lifted) (%load NAMEOF i) (unit-name (%load WHY i))) acc)
-                (if (dyn? (%load A1 i)) (%cons (list (%load NAMEOF i) (unit-name (%load WHY i))) acc) acc))
+            (if (bit? i LIFTED) (%cons (list (quote lifted) (%load NAMEOF i) (unit-name (%load WHY i)) (%load LINE i)) acc)
+                (if (dyn? (%load A1 i)) (%cons (list (%load NAMEOF i) (unit-name (%load WHY i)) (%load LINE i)) acc) acc))
             acc))))
 (define (unit-name u) (if (%eq u 0) (quote root) (let ((n (%load NAMEOF u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec (bta term (map (fn (d) (%car d)) division)) division))

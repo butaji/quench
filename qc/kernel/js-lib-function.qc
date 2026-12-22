@@ -16,7 +16,19 @@
   (list (list "call" 1 (fn (this args nt) (js-call this (arg args 0) (rest-of args))))
         (list "apply" 2 (fn (this args nt) (js-call this (arg args 0) (array-like-list (arg args 1)))))
         (list "bind" 1 (fn (this args nt) (bind-fn this (arg args 0) (rest-of args))))
-        (list "toString" 0 (fn (this args nt) (if (callable? this) (%symbytes (quote (102 117 110 99 116 105 111 110 32 40 41 32 123 32 91 110 97 116 105 118 101 32 99 111 100 101 93 32 125))) (throw-type (quote not-a-function)))))))
+        (list "toString" 0 (fn (this args nt) (if (callable? this) (native-source this) (throw-type (quote not-a-function)))))))
+
+; a builtin's source text: NativeFunction syntax, "function NAME() { [native code] }", NAME its own name when it is an identifier (else empty)
+(define (native-source f)
+  (let ((n (js-get f (quote name))))
+    (%symcat (%symcat "function " (if (str? n) (if (ident-text? n 0) n EMPTY) EMPTY)) "() { [native code] }")))
+(define (ident-text? s i)
+  (if (%lt (%symbyte s i) 0) #t (if (ident-byte? (%symbyte s i) (%eq? i 0)) (ident-text? s (%add i 1)) #f)))
+(define (ident-byte? c first)
+  (cond ((%eq? c 36) #t) ((%eq? c 95) #t)
+        ((if (%lt c 65) #f (%lt c 91)) #t)
+        ((if (%lt c 97) #f (%lt c 123)) #t)
+        (else (if first #f (if (%lt c 48) #f (%lt c 58))))))
 
 ; %ThrowTypeError%: one frozen function of length 0 and name "" that always throws; the restricted
 ; caller and arguments accessors of Function.prototype are it, as both getter and setter
