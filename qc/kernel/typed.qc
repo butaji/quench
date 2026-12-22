@@ -29,6 +29,6 @@
 (define (kinds-in term)
   (begin (reset-state! 0 0 (quote kq.main) 0)
          (let ((t (prep (prune-top term))))
-           (begin (blocks! t) (set! found (quote ())) (walk t)
+           (begin (blocks! t 0) (set! found (quote ())) (walk t)
                   (%cons (f-kinds (on-path (fn () (block t)))) found)))))
 (define (kinds-in-all terms) (map (fn (t) (reset (kinds-in t))) terms))

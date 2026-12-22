@@ -66,7 +66,7 @@
 
 (define (static-op? h)
   (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae t ctx)
   (let ((h (%car t)))
@@ -162,7 +162,7 @@
 (define CALLCTX 0)
 (define (extern-call? f as) (if (%eq EXTERN 0) 0 (if (all? (fn (x) (%eq? (%kind (bta-top x)) (quote sym))) (nth f 1)) (all-dyn-av? as) 0)))
 (define (bta-top l) (let ((n (%load NAMEOF l))) (if (%eq? (%kind n) (quote sym)) (if (%eq (%load ENCL l) 0) n 0) 0)))
-(define (top-pairs lt) (if (%null? lt) lt (let ((n (bta-top (%car (%car lt))))) (if (%eq? (%kind n) (quote sym)) (%cons (%cons (%car (%car lt)) n) (top-pairs (%cdr lt))) (top-pairs (%cdr lt))))))
+(define (top-pairs lt) (if (%null? lt) lt (let ((n (bta-top (%car (%car lt))))) (if (%eq? (%kind n) (quote sym)) (%cons (list (%car (%car lt)) n) (top-pairs (%cdr lt))) (top-pairs (%cdr lt))))))
 (define EXTERN 0)
 (define WHYS (quote ()))
 (define (note-why c f as) (if (%eq EXTERN 0) 0 (set! WHYS (%cons (list (unit-name (%load ENCL c)) (if (dyn? f) (quote D) (map unit-name (nth f 1))) (map av-bt as)) WHYS))))
@@ -386,10 +386,10 @@
       (facts-init n) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! SELF (arr n 0)) (set! WORLD (arr n 0)) (set! SLEAF (arr n 0)) (set! DSTAMP (arr n 0)) (set! LEAF (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
       (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0)) (set! CELLK (arr n 0)) (set! CELLI (arr n 0))
-      (let* ((root (lab term 0))
+      (let* ((root (lab term 0)) (sset (name-set snames))
              (inputs (map (fn (f)
                             (let ((id (%cdr f)) (name (%car f)))
-                              (let ((is-static (if (mem? name snames) 1 0)))
+                              (let ((is-static (if (%eq? (%kind (hm-get sset name)) (quote list)) 1 0)))
                                 (begin (%store A1 id (if is-static DAT DYN))
                                        (list id name is-static))))) FREES)))
         (begin
