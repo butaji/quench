@@ -25,9 +25,16 @@
           ((%null? (%cdr (%cdr cs)))
            (let ((c1 (%car cs)) (c2 (%car (%cdr cs))))
              (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (b (c2 (cdr-safe args)))) (algo t a b)))))
+          ((not (%null? (%cdr (%cdr (%cdr cs))))) (throw-type (quote builtin-row-over-3-args-use-rest)))
           (else
            (let ((c1 (%car cs)) (c2 (%car (%cdr cs))) (c3 (%car (%cdr (%cdr cs)))))
              (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (as (cdr-safe args)) (b (c2 as)) (c (c3 (cdr-safe as)))) (algo t a b c))))))))
+;; a constructor row (bc NAME LENGTH PROTO ARGS ALGO): ALGO receives new.target (() for a call) in place of
+;; this, then the converted values; (def-ctor g row) installs it as the global NAME with PROTO as its prototype
+(define (bc name n proto arg-words algo) (list name n proto arg-words algo))
+(define (def-ctor g r)
+  (let ((run (bi-run (quote any) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))))
+    (ctor g (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))) (fn (this args nt) (run nt args nt)))))
 ; the check and conversion of this, by word
 (define (this-conv w)
   (case w

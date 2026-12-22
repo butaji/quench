@@ -111,8 +111,8 @@
         (bi "isFinite" 1 (quote any) (quote (num)) (fn (t n) (bool (finite-value? n))))))
 
 ; ---- Boolean: the constructor, and the prototype's rows ----
-(define (boolean-ctor this args nt)
-  (let ((b (bool (truthy? (arg args 0)))))
+(define (boolean-ctor nt v)
+  (let ((b (bool (truthy? v))))
     (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from nt BOOLP)) o)))))
 (define (boolean-proto-rows)
   (list (bi "toString" 0 (quote bool) (quote ()) (fn (t) (if t (quote true) (quote false))))
@@ -123,6 +123,6 @@
     (def-data g (quote globalThis) g 5)
     (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0) (def-data g (quote undefined) (quote ()) 0)
     (def-builtins g (global-rows))
-    (ctor g (quote Boolean) 1 BOOLP boolean-ctor)
+    (def-ctor g (bc (quote Boolean) 1 BOOLP (quote (any)) boolean-ctor))
     (def-builtins BOOLP (boolean-proto-rows))
     g))
