@@ -118,7 +118,7 @@
 (define (head-lit s)
   (let ((e (lookup (quote %car) (s-fields s))))
     (if e (let ((f (entry-fact e))) (if (one-lit? f) (%car (f-lits f)) -1)) -2)))
-(define (melt! cx ds) (if (%null? ds) 0 (let ((into (%load (%load cx SITES) (%car ds)))) (map (fn (i) (melt-into! cx into (%load (%load cx SITES) i))) (%cdr ds)))))
+(define (melt! cx ds) (if (%null? ds) 0 (map (fn (i) (if (%eq (root cx i) (root cx (%car ds))) 0 (melt-into! cx (site cx (%car ds)) (site cx i)))) (%cdr ds))))
 (define (melt-into! cx into s)
   (begin (%store s 0 (%load into 0)) (if (if (s-all s) 1 (s-all into)) (melt-field! cx (all-cell cx into) (all-cell cx s)) 0)
          (map (fn (e) (if (lookup (%car e) (s-fields s)) 0 (cell-grow! cx (%cdr e) (empty-word s (%car e))))) (s-fields into))
