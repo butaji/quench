@@ -204,7 +204,7 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "forms" => super::native::lower(super::write(&term).as_bytes()).map(|t| sym(&t)),
         "image" => match items(&term).as_slice() {
             [out, p] => super::native::image(super::write(p).as_bytes())
-                .and_then(|b| std::fs::write(text(out), b).map_err(|e| format!("{}: {e}", text(out))))
+                .and_then(|(b, map)| std::fs::write(text(out), b).and_then(|()| std::fs::write(format!("{}.map", text(out)), map)).map_err(|e| format!("{}: {e}", text(out))))
                 .map(|()| Value::Int(0)),
             _ => Err("%sys-eval image: TERM is (OUT PROGRAM)".into()),
         },

@@ -148,16 +148,9 @@ fn whole_program(src: &[u8]) -> Result<String, String> {
 
 fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
     thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
-    if MAKING.get() {
-        return Ok(None);
-    }
+    if MAKING.get() { return Ok(None) }
     let text = lowering()?;
-    let key = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::hash::DefaultHasher::new();
-        text.hash(&mut h);
-        h.finish()
-    };
+    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), &text);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
     if !path.exists() {
@@ -170,7 +163,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
         let made = image(program.as_bytes());
         MAKING.set(false);
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        std::fs::write(&tmp, made?).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, made?.0).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
     }
     Ok(Some(path))
 }
@@ -178,7 +171,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
 fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<Value, String> {
     let dir = std::env::temp_dir().join(format!("qx-lower-{}-{:?}", std::process::id(), std::thread::current().id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let (input, output) = (dir.join("in.kq"), dir.join("out.kq"));
+    let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
     let quench = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("quench");
     let run = std::process::Command::new(quench)
@@ -241,7 +234,7 @@ fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
     table
 }
 
-pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
+pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
     lowerer()?;
     let mut m = Mem::at(STATICS_BASE);
     let at = m.static_next();
@@ -250,6 +243,7 @@ pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
     let mut b = crate::block::Blocks::default();
     let form = b.of_value(&low.unit);
     let mut closures = Vec::new();
+    let mut map = String::new();
     let code = crate::clif::image::emit(CODE_BASE as usize, ENTRIES, |arena| {
         let mut module = code::Unit::new(print::isa()?, shims());
         let printed = print::print(&b, form, &mut module)?;
@@ -257,6 +251,7 @@ pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
         let linked = module.link(arena)?;
+        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f))).collect();
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;
@@ -277,7 +272,7 @@ pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
     }
     out.extend(code);
     out.extend(statics);
-    Ok(out)
+    Ok((out, map))
 }
 
 struct Done(Mem, u64);
@@ -286,7 +281,7 @@ unsafe impl Send for Done {}
 const STACK_BYTES: usize = 1 << 32;
 
 pub fn run(src: &[u8]) -> Result<Value, String> {
-    run_image(image(src)?, Vec::new())
+    run_image(image(src)?.0, Vec::new())
 }
 
 pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {

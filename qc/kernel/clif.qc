@@ -32,6 +32,7 @@
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define nctr 0)
+(define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (fresh base) (begin (set! nctr (%add nctr 1)) (%symcat base (%symcat (quote %) (%f2sym (%i2f nctr))))))
 
 (define rn 0)
@@ -442,7 +443,7 @@
 (define gfn 0)
 (define (direct-code x n) (let ((g (if (sym? x) (tab-get gfn x) 0))) (if g (if (%eq (%cdr (%cdr g)) n) (%car (%cdr g)) 0) 0)))
 (define (main-fn! x t)
-  (let ((name (fresh (quote fn))))
+  (let ((name (fresh x)))
     (begin (set! pending (%cons (list name t (quote ())) pending)) (tab-put! gfn x (%cons name (len (cadr t))))
            (let ((i (code-entry! name))) (begin (tab-put! gtab x (%cons 0 i)) (env-put! x (table-word i)))))))
 (define (global-slot!) (let ((i nsyms)) (begin (set! syms (%cons (quote ()) syms)) (set! nsyms (%add nsyms 1)) i)))
@@ -462,7 +463,7 @@
 (define (unset? x) (let ((b (env-get x))) (if b (head? (%cdr b) (quote unset)) 0)))
 
 (define (closure t)
-  (let ((caps (free-p t local?)) (name (fresh (quote fn))))
+  (let ((caps (free-p t local?)) (name (fresh (%symcat cur-name (quote /fn)))))
     (begin (set! pending (%cons (list name t caps) pending))
            (if (%null? caps) (static-closure name)
            (let ((p (alloc-words (k! (%add 1 (len caps))) (K-CLO))))
@@ -483,6 +484,7 @@
 (define (bound-val v)
   (if (head? v (quote unset)) (k! (NIL-WORD)) (if (pair? v) (vl (list (quote load) (quote i64) (TRUSTED) (ptr-of cur-self) (%mul 8 (%add (CLO-CAPS) (%cdr v))))) v)))
 (define cur-self 0)
+(define cur-name (quote fn))
 (define (print-fn name t caps)
   (let ((self (fresh (quote self))) (ps (cadr t)))
     (let ((sc (scalar-names (caddr t))))
@@ -492,6 +494,7 @@
              (frame-enter! names (%add 1 (len ps)))
              (map (fn (p) (bind! p p)) (%cons self ps))
              (set! cur-self self)
+             (set! cur-name (base-name name))
              (set! in-main (%eq? name (quote kq.main)))
              (map-i (fn (c i) (env-put! c (%cons (quote cap) i))) caps 0)
              (tail (caddr t))
