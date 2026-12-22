@@ -74,6 +74,6 @@
 ((site) 1 site-class 68)
 ((site) 2 site-read 21)
 ((site) 3 site-write 53)
-((site) 4 site-next 80)
+((site) 4 site-next 80 site)
 ((site) 5 site-grown 80)
 ((site) 6 site-room 81))))

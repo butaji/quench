@@ -31,11 +31,12 @@
     (begin (mark-index o k)
       (if (%null? t) (begin (js-to-dict o) (dict-add o n))
           (begin (%store (slots-room o (shape-count s)) (shape-count s) (%load n 1)) (%store o T-SHAPE t))))))
+(define (shape-key-of k) (if (%eq? (%kind k) (quote sym)) k (throw-type (quote not-key))))
 (define (js-to-dict o)
   (if (dict? o) 0
       (let ((es (shape-views o 0 (shape-keys (%load o T-SHAPE)))))
         (begin (%store o T-SHAPE DICT) (%store o T-SLOTS (quote ()))
-               (each (fn (e) (dict-add o (new-entry (%load e 0) (%load e 1) (%load e 2)))) es)))))
+               (each (fn (e) (dict-add o (new-entry (shape-key-of (%load e 0)) (%load e 1) (%load e 2)))) es)))))
 (define SEQ-ONE 256)
 (define (dict-add o n)
   (let ((es (%load o T-SLOTS)) (fl (%load o 6)))

@@ -376,7 +376,7 @@
   (if (%null? ks) (quote ())
       (let ((e (gopd obj (%car ks))))
         (if (if (%null? e) #f (has-flag? e 2))
-            (%cons (%cons (%car ks) (js-get obj (%car ks))) (pm-keep-enum obj (%cdr ks)))
+            (%cons (%cons (to-key (%car ks)) (js-get obj (%car ks))) (pm-keep-enum obj (%cdr ks)))
             (pm-keep-enum obj (%cdr ks))))))
 (define (pm-keyed-loop cap pres pairs mode C)
   (let ((result (mkobj NULL (quote object) (quote ()))) (rem (box 1)))

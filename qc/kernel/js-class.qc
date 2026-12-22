@@ -174,7 +174,7 @@
 (define (tmpl-apply o ts)
   (if (%null? ts) 0
       (let ((t (%car ts)))
-        (begin (priv-add o (nth t 0) (if (%eq? (nth t 1) 8) (getset (nth t 2) (nth t 3)) (nth t 2)) (nth t 1)) (tmpl-apply o (%cdr ts))))))
+        (begin (priv-add o (nth t 0) (if (%eq? (nth t 1) 8) (getset (nth t 2) (nth t 3)) (nth t 2)) (%and (nth t 1) 15)) (tmpl-apply o (%cdr ts))))))
 (define (tmpl-find ts k) (cond ((%null? ts) (quote ())) ((%eq? (%car (%car ts)) k) (%car ts)) (else (tmpl-find (%cdr ts) k))))
 (define (tmpl-accessor ts k get? f)
   (let ((t (tmpl-find ts k)))

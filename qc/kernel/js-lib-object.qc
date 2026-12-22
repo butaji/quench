@@ -122,7 +122,7 @@
     (if (%eq? x DONE) 0
         (let ((r (try-run (fn (env) (to-key (js-call cb (quote ()) (list x i)))) 0)))
           (if (%eq? (%car r) OK)
-              (begin (group-add g (%cdr r) x) (group-items g rec cb (%add i 1)))
+              (begin (group-add g (to-key (%cdr r)) x) (group-items g rec cb (%add i 1)))
               (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))))
 (define (group-add g k v)
   (let ((a (js-get g k)))
