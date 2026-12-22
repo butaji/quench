@@ -227,7 +227,6 @@
         (fn (env) (let ((f (new-frame n env))) (fn (e vals) (code (fill f es vals))))))))
 
 (define (cx-const v) (fn (env) v))
-(define (cx-apply f as) (fn (env) (let ((fv (f env))) (call fv (quote ()) (if as (as env) (quote ()))))))
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))
 (define (cx-bink f a k) (fn (env) (f (a env) k)))
 (define (cx-and a b) (fn (env) (let ((x (a env))) (if (truthy? x) (b env) x))))
