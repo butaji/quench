@@ -83,6 +83,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
     Ok(match tier {
         "cek" => cek(&t),
         "bc" => bc(&t),
+        "clif" => outcome(ql::kernel::native::run(t.as_bytes())),
         "data" => ql::kernel::run_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
         "meta" => meta(&t),
         "mix" => mix_residual(&t, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r))),

@@ -38,7 +38,7 @@
 (define (core? f)
   (let ((bs (bytes f)))
     (if (prefix? (bytes (quote js)) bs) #f (if (prefix? (bytes (quote lua)) bs) #f
-      (if (mem? f (quote (lang.qc gen.qc))) #f #t)))))
+      (case f ((lang.qc gen.qc) #f) (else #t))))))
 (define (loc-cap) 3500)
 
 ;; The files (spec.qc, or it and bta.qc: the mix) as one surface file whose value is tail.
@@ -53,7 +53,7 @@
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10)
   (let ((ss (syms p1)))
-    (if (has? (fn (o) (mem? o ss)) (quote (%alloc %load %store %kind mix-error))) (%symcat (quote frame-or-kind:) (shorten (%sys-show p1)))
+    (if (has? (fn (o) (case o ((%alloc %load %store %kind mix-error) #t) (else #f))) ss) (%symcat (quote frame-or-kind:) (shorten (%sys-show p1)))
         (if (has-quote-fn? p1) (%symcat (quote quote-fn:) (shorten (%sys-show p1)))
             (if (has? (fn (s) (mem? (base s) (EVALUATOR-NAMES))) ss) (%symcat (quote evaluator-names:) (shorten (%sys-show p1)))
             (if (if (= (count (quote fn) ss) 1) #f #t) (%symcat (quote not-one-fn:) (shorten (%sys-show p1)))

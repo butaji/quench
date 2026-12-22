@@ -275,12 +275,15 @@
 (define (num-app xs ys) (if (%null? xs) ys (%cons (%car xs) (num-app (%cdr xs) ys))))
 ; byte codes of digits
 (define (num-codes ds) (if (%null? ds) (quote ()) (%cons (+ 48 (%car ds)) (num-codes (%cdr ds)))))
-; digit j of ds (0 outside it)
-(define (num-dig-at ds j)
-  (cond ((< j 0) 0) ((%null? ds) 0) ((= j 0) (%car ds)) (else (num-dig-at (%cdr ds) (- j 1)))))
 ; codes of the n digits from index j of ds (0 outside it)
-(define (num-dig-run ds j n)
-  (if (= n 0) (quote ()) (%cons (+ 48 (num-dig-at ds j)) (num-dig-run ds (+ j 1) (- n 1)))))
+(define (num-dig-run ds j n) (if (< j 0) (num-zero-run ds j n) (num-dig-from (num-drop ds j) n)))
+; zero codes up to index 0, then the digits from there
+(define (num-zero-run ds j n)
+  (cond ((= n 0) (quote ())) ((= j 0) (num-dig-from ds n)) (else (%cons 48 (num-zero-run ds (+ j 1) (- n 1))))))
+(define (num-drop ds j) (if (if (= j 0) #t (%null? ds)) ds (num-drop (%cdr ds) (- j 1))))
+; codes of the n digits at the front of ds (0 past its end)
+(define (num-dig-from ds n)
+  (if (= n 0) (quote ()) (%cons (+ 48 (if (%null? ds) 0 (%car ds))) (num-dig-from (if (%null? ds) ds (%cdr ds)) (- n 1)))))
 ; drop trailing zero codes
 (define (num-untail cs) (num-rev (num-trim (num-rev cs) 48)))
 ; a "." code before non-empty codes

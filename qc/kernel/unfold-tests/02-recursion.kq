@@ -1,0 +1,4 @@
+; => 3
+(let ((dec (fn (x) (%sub x 1)))
+      (f (fn (n) (if (%eq n 0) 0 (%add 1 (f (dec n)))))))
+  (f 3))

@@ -100,6 +100,8 @@
 (define (text-sym? v) (if (%eq? v NULL) #f #t))
 (define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
 (define (cls? v c) (if (obj? v) (%eq? (%load v 2) c) #f))
+; an object's internal data (a builtin's slots: a Date's time value, an Intl object's record)
+(define (obj-data o) (%load o 3))
 (define (callable? v) (cls? v (quote function)))
 (define (truthy? v)
   (cond ((%null? v) #f) ((%eq? v #f) #f) ((%eq? v NULL) #f) ((int? v) (if (%eq? v 0) #f #t))
@@ -1086,7 +1088,7 @@
         (method (quote method)) (else (quote normal))))
 ; the function object of compiled code: its kind, prototype property, name, length
 (define (make-function kind run name nparams)
-  (let ((f (mkfn (if (%eq? kind (quote async-arrow)) (quote arrow) (if (mem? kind (quote (async agen gen))) (quote method) kind)) run name nparams)))
+  (let ((f (mkfn (if (%eq? kind (quote async-arrow)) (quote arrow) (case kind ((async agen gen) (quote method)) (else kind))) run name nparams)))
     (begin
       (cond ((%eq? kind (quote normal)) (let ((p (plain-object))) (begin (def-data p (quote constructor) f 5) (def-data f (quote prototype) p 1))))
             ((%eq? kind (quote gen)) (begin (%store f 1 GENFUNCP) (def-data f (quote prototype) (mkobj GENP (quote object) (quote ())) 1)))
@@ -1476,6 +1478,9 @@
 (define (thrown-text v)
   (let ((r (reset (%cons OK (if (obj? v) (%symcat (%symcat (to-string (js-get v (quote name))) (%symbytes (quote (58 32)))) (to-string (js-get v (quote message)))) (to-string v))))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
+; eval and Function parse with the JS front end the run was given (PARSE): (PARSE BYTES NAME GOAL) is a tree
+(define PARSE ())
+(define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
 (define (js-run tree)
   (let ((r (reset (begin (set! G (mkglobals))
                          (set! OUT EMPTY)

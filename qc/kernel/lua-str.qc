@@ -139,9 +139,9 @@
 (define (lib-rep xs) (list1 (trep (want-text xs 0 'rep) (want-int xs 1 'rep) (text-arg-or xs 2 "" 'rep))))
 
 ; ---- find, match, gmatch: a capture is a substring, or its 1-based position; raw captures are re.qc's
-(define SPECIALS (quote (94 36 42 43 63 46 40 91 37 45)))   ; ^ $ * + ? . ( [ % -
+(define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))   ; ^ $ * + ? . ( [ % -
 (define (pat-special? p k)
-  (let ((c (tcode p k))) (cond ((< c 0) #f) ((mem? c SPECIALS) #t) (else (pat-special? p (+ k 1))))))
+  (let ((c (tcode p k))) (cond ((< c 0) #f) ((special? c) #t) (else (pat-special? p (+ k 1))))))
 (define (cap-value s v) (if (%eq? (%kind v) (quote list)) (tsub s (%car v) (%cdr v)) (+ v 1)))
 (define (cap-values s raw) (if (%null? raw) raw (%cons (cap-value s (%car raw)) (cap-values s (%cdr raw)))))
 (define (match-values s a e raw) (if (%null? raw) (list1 (tsub s a e)) (cap-values s raw)))
@@ -226,7 +226,7 @@
           (97 hexf "-+ #0" #t) (65 hexf "-+ #0" #t)
           (101 float "-+ #0" #t) (69 float "-+ #0" #t) (102 float "-+ #0" #t) (70 float "-+ #0" #t)
           (103 float "-+ #0" #t) (71 float "-+ #0" #t) (115 str "-" #t) (113 quoted "" #f))))
-(define FMT-SPAN (quote (45 43 32 35 48 49 50 51 52 53 54 55 56 57 46)))   ; - + space # 0-9 .
+(define (fmt-span? c) (case c ((45 43 32 35 48 49 50 51 52 53 54 55 56 57 46) #t) (else #f)))   ; - + space # 0-9 .
 (define (fmt-row c rows)
   (cond ((%null? rows) (quote ())) ((%eq? (%car (%car rows)) c) (%car rows)) (else (fmt-row c (%cdr rows)))))
 (define (lib-format xs) (list1 (tbuild (format-go (want-text xs 0 'format) 0 xs 1 (quote ())))))
@@ -242,7 +242,7 @@
     (cond ((>= i (dlen xs)) (bad-arg (+ i 1) 'format "no value"))
           ((<= 22 (+ (- be j) 1)) (lua-error "invalid format string to 'format'"))
           (else (format-conv f j be L xs i)))))
-(define (span-end f k) (if (mem? (tcode f k) FMT-SPAN) (span-end f (+ k 1)) k))
+(define (span-end f k) (if (fmt-span? (tcode f k)) (span-end f (+ k 1)) k))
 (define (form-text f j be L)                    ; the spec as Lua names it in errors
   (tcat "%" (tcat (tsub f j be) (if (< L 0) "" (tfrom (list1 L))))))
 (define (format-conv f j be L xs i)
@@ -255,14 +255,14 @@
                       (lua-error (tcat "invalid conversion specification: '" (tcat (form-text f j be L) "'")))
                       (%cons (render (nth row 1) sp xs i L) (+ be 1))))))))
 (define (fmt-spec f j be row)                   ; (FLAGS WIDTH PREC), PREC #f when absent; () when illegal for row
-  (let* ((fl (flag-run f j be (sym-codes (nth row 2)) (quote ())))
+  (let* ((fl (flag-run f j be (tbl-set-of (sym-codes (nth row 2))) (quote ())))
          (w (dec-run f (%cdr fl) be 2 0))
          (pr (if (if (nth row 3) (%eq? (tcode f (%cdr w)) 46) #f) (dec-run f (+ (%cdr w) 1) be 2 0) (%cons #f (%cdr w)))))
     (if (if (%eq? (tcode f (%cdr fl)) 48) #f (%eq? (%cdr pr) be))
         (list3 (%car fl) (%car w) (%car pr))
         (quote ()))))
 (define (flag-run f k be allowed acc)           ; (FLAG-CODES . NEXT): the flags from k that the row allows
-  (if (if (< k be) (mem? (tcode f k) allowed) #f) (flag-run f (+ k 1) be allowed (%cons (tcode f k) acc)) (%cons acc k)))
+  (if (if (< k be) (tbl-has? allowed (tcode f k)) #f) (flag-run f (+ k 1) be allowed (%cons (tcode f k) acc)) (%cons acc k)))
 (define (dec-run f k be left v)                 ; (VALUE . NEXT): up to left decimal digits from k
   (let ((c (if (< k be) (tcode f k) -1)))
     (if (if (< 0 left) (digit? c) #f) (dec-run f (+ k 1) be (- left 1) (+ (* v 10) (- c 48))) (%cons v k))))
