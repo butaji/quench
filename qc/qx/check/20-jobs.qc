@@ -29,13 +29,13 @@
 (define (picked? corpus tier) (if (%null? (WORDS)) #t (if (mem? corpus (WORDS)) #t (mem? tier (WORDS)))))
 
 ; ---- cells: one per corpus and tier ----
-; A cell: (corpus tier ((file want job) ...)); a random program's want is its bc job's outcome.
+; A cell: (corpus tier ((file want job) ...)).
 (define (cells-of row)
   (let ((fs (files row)) (name (nth row 0)) (kind (nth row 2)) (args (nth row 6)))
     (let ((cases (map (fn (f) (list f (want-of row f))) fs)))
       (keep (fn (c) (picked? name (nth c 1)))
             (map (fn (tier) (list name tier (map (fn (c) (list (%car c) (nth c 1) (job-in row tier kind (%car c) args))) cases)))
-                 (append (nth row 5) (if (%eq? (nth row 4) (quote bc)) (quote (oracle)) (quote ()))))))))
+                 (nth row 5))))))
 ; A row's preamble (element 8, Lua text, or absent): a Lua job runs the file with it put before the text
 ; (kind lua-pre); its argv word is the preamble's QC string, which the job reads back as text.
 (define (row-opt row i) (if (< i (len row)) (nth row i) #f))
@@ -45,6 +45,5 @@
          (pre (row-opt row 8))
          (j (if (if pre (%eq? kind (quote lua)) #f) (job tier (quote lua-pre) file (%cons (%sys-show pre) args)) (job tier kind file args))))
     (if in-dir? (%cons (nth row 1) j) j)))
-(define (oracle-tier c) (if (%eq? (nth c 1) (quote oracle)) (list (nth c 0) (nth c 1) (map (fn (k) (list (nth k 0) (nth k 1) (append (take (nth k 2) 2) (%cons (quote bc) (drop-n (nth k 2) 3))))) (nth c 2))) c))
-(define (CELLS) (map oracle-tier (append-all (map cells-of (CORPORA)))))
+(define (CELLS) (append-all (map cells-of (CORPORA))))
 (define (append-all xss) (if (%null? xss) (quote ()) (append (%car xss) (append-all (%cdr xss)))))

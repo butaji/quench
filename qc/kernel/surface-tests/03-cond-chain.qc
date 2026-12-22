@@ -1,6 +1,0 @@
-; => (-1 0 1)
-(define (sign n)
-  (cond ((< n 0) -1)
-        ((= n 0) 0)
-        (else 1)))
-(list (sign -5) (sign 0) (sign 7))

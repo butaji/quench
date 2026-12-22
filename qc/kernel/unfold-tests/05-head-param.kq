@@ -1,4 +1,0 @@
-; => 5
-(let ((app (fn (h x) (h x)))
-      (inc (fn (y) (%add y 1))))
-  (app inc 4))

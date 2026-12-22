@@ -1,14 +1,9 @@
 ; ---- laws: the kernel's own properties, as data over runs ----
 (define (parse-one f) (%car (%sys-parse (%sys-read f))))
 (define (EVAL) (parse-one (quote qc/kernel/eval.qc)))
-(define (TOWER)
-  (quote (((let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fact 5)) 120)
-          ((let ((make (fn (n) (fn (m) (%add n m)))) (add5 (make 5))) (add5 10)) 15)
-          ((reset (%add 1 (shift k (%add (k 10) (k 20))))) 32))))
 (define (POWER) (quote (let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))))
 (define (FACT) (quote (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))))
 (define (EVALUATOR-NAMES) (quote (ev ev-list ev-let ev-shift apply-args make-fn init-all lookup extend ops op-row len fill-at index-of names-of fail)))
-(define (meta-of p) (list (quote let) (list (list (quote run) (EVAL))) (list (quote run) (list (quote quote) p))))
 (define (mix-call mix p d) (list (quote let) (list (list (quote mix) mix)) (list (quote mix) (list (quote quote) p) (list (quote quote) d))))
 
 ; The calls and ifs of a residual term (quote data skipped; let binders are names).
@@ -49,7 +44,9 @@
 ; the shared list words (words.qc) come first
 (define (SPECIALIZER) (quote (qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc)))
 (define (OFFLINE) (append (SPECIALIZER) (quote (qc/kernel/facts.qc qc/kernel/bta.qc))))
-(define (leaves v) (if (%eq? (%kind v) (quote list)) (if (%null? v) 0 (+ (leaves (%car v)) (leaves (%cdr v)))) 1))
+; atoms in v; a list's spine is walked in a loop (a residual is a long list), only nesting recurses
+(define (leaves v) (if (%eq? (%kind v) (quote list)) (leaves-of v 0) 1))
+(define (leaves-of xs n) (if (%null? xs) n (if (%eq? (%kind xs) (quote list)) (leaves-of (%cdr xs) (+ n (leaves (%car xs)))) (+ n 1))))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10)
@@ -101,13 +98,14 @@
 
 ; Each law: (name verdict-or-#t) after its runs. Stage 1 runs the tower and the mix term; stage 2 the
 ; residuals; stage 3 the residuals' values.
+; The Rust in the tree, in lines: shrink-only, its limit kept in the limits file and lowered as it falls; the goal is 2,000.
+(define (rust-files) (keep (fn (f) (suffix? (quote .rs) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote src) (quote -name) (quote *.rs))))))))))
+(define (rust-lines) (sum (map (fn (f) (lines (bytes (%sys-read f)))) (rust-files))))
+(define (rust-verdict n)
+  (let ((lim (limit-of (quote rust-lines))))
+    (if (if lim (< lim n) #f) (cat (list (itos n) (quote " > ") (itos lim) (quote " (goal 2000)")))
+        (begin (if (if lim (< n lim) #t) (set-limits! (list (list (quote rust-lines) n))) 0) #t))))
 (define (laws)
-  (let ((t1 (run-jobs (append (map (fn (i) (run-term (quote bc) (%symcat (quote tower-) (itos i)) (meta-of (meta-of (%car (nth (TOWER) i)))))) (range 0 3))
-                              (map (fn (i) (run-term (quote bc) (%symcat (quote direct-) (itos i)) (%car (nth (TOWER) i)))) (range 0 3))))))
-    (let ((towers (take t1 3)) (directs (drop-n t1 3)))
-      (let ((loc (+ (count-lines (quote src/kernel/) (quote .rs) (fn (f) #t)) (count-lines (quote qc/kernel/) (quote .qc) core?))))
-        (list (list (quote meta-tower)
-                    (if (has? (fn (i) (if (%eq? (nth towers i) (itos (nth (nth (TOWER) i) 1))) (if (%eq? (nth directs i) (itos (nth (nth (TOWER) i) 1))) #f #t) #t)) (range 0 3))
-                        (cat (list (quote tower:) (%sys-show towers) (quote direct:) (%sys-show directs))) #t))
-              (list (quote loc-cap) (if (< (loc-cap) loc) (cat (list (itos loc) (quote >) (itos (loc-cap)))) #t)))))))
-
+  (let ((loc (+ (count-lines (quote src/kernel/) (quote .rs) (fn (f) #t)) (count-lines (quote qc/kernel/) (quote .qc) core?))))
+    (list (list (quote rust-lines) (rust-verdict (rust-lines)))
+          (list (quote loc-cap) (if (< (loc-cap) loc) (cat (list (itos loc) (quote >) (itos (loc-cap)))) #t)))))

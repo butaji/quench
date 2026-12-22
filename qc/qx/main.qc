@@ -211,10 +211,14 @@
 
 ; ---- qx job TIER KIND FILE [ARG...]
 ; FILE as KIND: its term (data, or a kept slot) and, for a Lua chunk, its term with argv free (slot 5)
+; the library the laws file (qc/kernel/laws.qc) is expanded after: every qc/kernel/lib file, in dependency order
+(define (LIB-FILES)
+  (map (fn (n) (cat (list "qc/kernel/lib/" n ".qc"))) (quote (list table f64 math num-text text sort sbig calendar uni-data uni-index re))))
 (define (job-term kind file args)
   (case kind
     ((kq) (begin (load! (list file) (quote ()) 4) (run! (quote bc) (list (quote %car) (quoted (kept 4))) 4)))
     ((surface) (checked-expand! (list file) (quote ()) 4))
+    ((laws) (checked-expand! (append (in-roots (LIB-FILES)) (list file)) (quote ()) 4))
     ((lua) (lua-run-term (file-tree! (quote lua) file 2) args))
     ((lua-pre) (lua-run-term (file-tree-pre! (quote lua) file (quoted-text (%car args)) 2) (%cdr args)))
     ((js) (js-term (file-tree! (quote js) file 2)))

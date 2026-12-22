@@ -1,10 +1,3 @@
-; The limits file: each (name value) given replaces that row; the file's other rows keep theirs.
-(define (set-limits! new)
-  (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
-    (%sys-write (LIMITS)
-                (%sys-show (append (map (fn (w) (let ((n (keep (fn (x) (%eq? (%car x) (%car w))) new))) (if (%null? n) w (%car n)))) was)
-                                   (keep (fn (x) (if (has? (fn (w) (%eq? (%car w) (%car x))) was) #f #t)) new))))
-    0))
 ; ---- the run ----
 ; a case's want: its output, or `ok` (a run that shows no error: a Lua chunk's error is its output `(error . MSG)`)
 (define (passes? want got)
@@ -43,23 +36,27 @@
         (%sys-write (TIMES) (%sys-show (append (map (fn (i) (list (key (nth jobs i)) (nth (nth raw i) 1))) (range 0 (len jobs))) (keep (fn (t) (if (has? (fn (j) (%eq? (key j) (%car t))) jobs) #f #t)) (last-times)))))
         raw))))
 ;; ---- the start: build, the P1 probe, quench's own size, startup and memory ----
-; P1 of the smallest Lua program must finish in (PROBE-LIMIT); when it doesn't, every P1 job fails with
-; the probe's outcome as its own and none of them runs (the cause is mix over the Lua interpreter, one
-; cause, not one per program).
-(define (PROBE) (job (quote p1) (quote lua) (quote qc/kernel/lua-tests/01-arith.lua) (quote (1 1 1))))
-(define (PROBE-LIMIT) 10000)
 (define (EMPTY) (quote /tmp/qx-check-empty.lua))
 ; quench's attributes, recorded in (LIMITS); each may only shrink, and a smaller one is recorded.
 (define (LIMITS) (quote qc/qx/quench-limits.kq))
-; The probe when a P1 job runs (else `true`), then quench's attribute runs when the laws do.
+; The limits file: each (name value) given replaces that row; the file's other rows keep theirs.
+(define (set-limits! new)
+  (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
+    (%sys-write (LIMITS)
+                (%sys-show (append (map (fn (w) (let ((n (keep (fn (x) (%eq? (%car x) (%car w))) new))) (if (%null? n) w (%car n)))) was)
+                                   (keep (fn (x) (if (has? (fn (w) (%eq? (%car w) (%car x))) was) #f #t)) new))))
+    0))
+(define (limit-of name)
+  (let ((h (keep (fn (w) (%eq? (%car w) name)) (%car (%sys-parse (%sys-read (LIMITS)))))))
+    (if (%null? h) #f (nth (%car h) 1))))
+; quench's attribute runs, when the laws run.
 (define (START-JOBS jobs)
-  (%cons (if (has? p1? jobs) (%cons (PROBE-LIMIT) (PROBE)) (list (quote true) (quote no) (quote p1)))
-         (if (picked? (quote law) (quote law))
-             (append (list (list (quote wc) (quote -c) (BIN)) (list (BIN) (EMPTY))
-                           (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY))
-                           (IMAGE-JOB))
-                     (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
-             (quote ()))))
+  (if (picked? (quote law) (quote law))
+      (append (list (list (quote wc) (quote -c) (BIN)) (list (BIN) (EMPTY))
+                    (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY))
+                    (IMAGE-JOB))
+              (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
+      (quote ())))
 ; The machine-code image of the Lua runtime (`qx kq-image` of `qx job term lua-main`): its byte count.
 ; The JS runtime's image is not measured here yet: lowering it takes ~130 s, past the check's 60 s.
 (define (IMAGE-JOB)
@@ -69,16 +66,16 @@
 (define (number-after needle t) (let ((r (find-tail (bytes needle) (bytes t)))) (if r (%car (%sys-parse (text (word (skip-blank r))))) -1)))
 (define (number-before-blank t) (%car (%sys-parse (text (word (skip-blank (bytes t)))))))
 (define (quench-attrs rs)
-  (list (list (quote size-bytes) (number-before-blank (nth (nth rs 1) 2)))
-        (list (quote startup-rss-kb) (nth (nth rs 2) 4))
-        (list (quote startup-ir) (number-after (quote "Collected :") (nth (nth rs 3) 3)))
-        (list (quote lua-image-bytes) (if (= (nth (nth rs 4) 0) 0) (number-before-blank (nth (nth rs 4) 2)) -1))
-        (list (quote alloc-words) (alloc-sum (drop-n rs 5)))))
+  (list (list (quote size-bytes) (number-before-blank (nth (nth rs 0) 2)))
+        (list (quote startup-rss-kb) (nth (nth rs 1) 4))
+        (list (quote startup-ir) (number-after (quote "Collected :") (nth (nth rs 2) 3)))
+        (list (quote lua-image-bytes) (if (= (nth (nth rs 3) 0) 0) (number-before-blank (nth (nth rs 3) 2)) -1))
+        (list (quote alloc-words) (alloc-sum (drop-n rs 4)))))
 ; The words the objects of a few Lua and JS programs take: escape facts (an object that never leaves its
 ; function needs no allocation) make it shrink. -1 when a program fails.
 (define (ALLOC-PROGRAMS)
   (quote ((kq-lua bench/awfy/deltablue.lua 1 10 1) (kq-lua bench/awfy/towers.lua 1 10 1) (kq-lua bench/awfy/list.lua 1 10 1)
-          (kq-js qc/kernel/js-tests/04-objects-arrays.js) (kq-js qc/kernel/js-tests/08-methods-constructors.js) (kq-js qc/kernel/js-tests/12-towers.js))))
+          (kq-js qc/qx/check/alloc/04-objects-arrays.js) (kq-js qc/qx/check/alloc/08-methods-constructors.js) (kq-js qc/qx/check/alloc/12-towers.js))))
 (define (alloc-sum rs)
   (if (%null? rs) 0
       (let ((n (number-after (quote "alloc") (nth (%car rs) 3))) (more (alloc-sum (%cdr rs))))
@@ -93,24 +90,19 @@
       (if (has? (fn (l) (if (%eq? (nth l 1) #t) (< (nth l 2) (nth l 3)) #f)) ls)
           (set-limits! (map (fn (i) (let ((l (nth ls i)) (a (nth attrs i))) (list (%car a) (if (%eq? (nth l 1) #t) (nth a 1) (nth l 3))))) (range 0 (len ls)))))
       (map (fn (l) (list (nth l 0) (if (%eq? (nth l 1) #t) #t (nth l 1)))) ls))))
-; The start jobs run with the cells' jobs, P1's after them once the probe finished in time.
 (define (main)
   (let ((built (%car (run-all (list (list (qx) (quote build) (BIN)))))))
     (if (= (nth built 0) 0)
         (begin (%sys-write (EMPTY) "") (main-on (CELLS)))
         (begin (say (list (quote build:) (sp) (outcome built))) 1))))
-(define (p1? j) (if (< 3 (len j)) (%eq? (nth j 2) (quote p1)) #f))
+; The start jobs run with the cells' jobs, at once; the value is (START-RESULTS . CELL-RESULTS).
 (define (run-staged jobs)
-  (let ((first (run-ordered (append (START-JOBS jobs) (keep (fn (j) (if (p1? j) #f #t)) jobs)))))
-    (let ((probe (%car first)) (n (len (START-JOBS jobs))))
-      (let ((later (if (= (nth probe 0) 0) (run-ordered (keep p1? jobs)) (quote ()))))
-        (%cons (take first n)
-               (let fill ((js jobs) (rs (drop-n first n)) (ps later))
-                 (if (%null? js) (quote ())
-                     (if (p1? (%car js))
-                         (if (= (nth probe 0) 0) (%cons (%car ps) (fill (%cdr js) rs (%cdr ps)))
-                             (%cons (list 1 0 "" (%symcat (quote "p1 probe (01-arith): ") (outcome probe))) (fill (%cdr js) rs ps)))
-                         (%cons (%car rs) (fill (%cdr js) (%cdr rs) ps))))))))))
+  (let ((all (run-ordered (append (START-JOBS jobs) jobs))) (n (len (START-JOBS jobs))))
+    (%cons (take all n) (drop-n all n))))
+; A law group's laws, with the time it took said, so the slowest group is in plain view.
+(define (timed name group)
+  (let ((start (%sys-clock)))
+    (let ((ls (group))) (say (list (quote laws) (sp) name (sp) (itos (- (%sys-clock) start)) (sp) (quote ms))) ls)))
 (define (main-on cells)
   (let ((start (%sys-clock))
         (jobs (append-all (map (fn (c) (map (fn (k) (nth k 2)) (nth c 2))) cells))))
@@ -130,7 +122,7 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) (append (residual-laws) (append (shape-laws) qlaws)))) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (timed (quote laws) laws) (append (timed (quote mix) mix-laws) (append (timed (quote residual) residual-laws) (append (timed (quote shape) shape-laws) qlaws)))) (quote ()))))
               (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))

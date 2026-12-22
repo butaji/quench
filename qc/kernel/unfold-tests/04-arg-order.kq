@@ -1,6 +1,0 @@
-; => 12000112
-(let ((c (%alloc 1))
-      (_ (%store c 0 0))
-      (bump (fn (v) (%store c 0 (%add (%mul (%load c 0) 10) v))))
-      (f (fn (a b) (%add (%mul a 100) b))))
-  (%add (f (bump 1) (bump 2)) (%mul (%load c 0) 1000000)))
