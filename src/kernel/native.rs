@@ -443,7 +443,7 @@ fn seg_sweep() {
         for id in list {
             let seg = &mut s[id];
             if seg.k == 0 { seg.queued = false; continue }
-            if seg.gcs < gcs && super::mem::get(W(seg.k), 0).0 >> super::mem::HDR_MARK_SHIFT != epoch {
+            if seg.gcs < gcs && super::mem::get(W(seg.k), 0).payload() >> super::mem::HDR_MARK_SHIFT != epoch {
                 seg.k = 0;
                 seg.queued = false;
                 FREE.with(|f| f.borrow_mut().push(id));
@@ -456,9 +456,9 @@ fn seg_sweep() {
 }
 
 fn seg_new(f: u64) -> usize {
-    mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
     if FREE.with(|f| f.borrow().is_empty()) { seg_sweep() }
     let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
+        mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
             let h = mem().st(super::mem::S_OVERFLOW);
