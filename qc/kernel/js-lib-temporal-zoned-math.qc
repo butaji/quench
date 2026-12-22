@@ -5,7 +5,7 @@
         (bi "subtract" 1 (quote any) (quote (any)) (fn (t v) (zdt-add rl (zdt-of t) (dur-from-value v) -1)))
         (bi "startOfDay" 0 (quote any) (quote ()) (fn (t) (zdt-start-of-day rl (zdt-of t))))
         (bi "withTimeZone" 1 (quote any) (quote (any)) (fn (t v) (let ((z (zdt-of t))) (zdt-make-cal rl (zdt-ns z) (zdt-tz-id v) (zdt-cal z)))))
-        (bi "withCalendar" 1 (quote any) (quote (any)) (fn (t v) (let ((z (zdt-of t))) (zdt-make-cal rl (zdt-ns z) (zdt-id z) (cal-like-arg v)))))
+        (bi "withCalendar" 1 (quote any) (quote (any)) (fn (t v) (let ((z (zdt-of t))) (zdt-make-cal rl (zdt-ns z) (zdt-id z) (cal-arg v)))))
         (bi "withPlainTime" 0 (quote any) (quote (any)) (fn (t v) (zdt-with-time rl (zdt-of t) v)))
         (bi "with" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-with rl (zdt-of t) v (options-of o))))
         (bi "until" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-diff-of rl (zdt-of t) v o #f)))
