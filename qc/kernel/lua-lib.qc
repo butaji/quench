@@ -393,7 +393,8 @@
   (mk-table (list (row 'char lib-utf8-char) (row 'codepoint lib-utf8-codepoint) (row 'len lib-utf8-len)
                   (row 'offset lib-utf8-offset) (row 'codes lib-utf8-codes)
                   (%cons (quote charpattern) (%symbytes (quote (91 0 45 127 194 45 253 93 91 128 45 191 93 42)))))))
-(define LIB
+(define LIB (quote ()))
+(define (make-lib)
   (list (%cons (quote math) MATH) (%cons (quote string) STRLIB)
         (%cons (quote table) TABLIB) (%cons (quote coroutine) (co-table)) (%cons (quote io) IOLIB) (%cons (quote os) OSLIB) (%cons (quote utf8) UTF8LIB) (%cons (quote debug) DEBUGLIB)
         (row 'load lib-load) (row 'loadfile lib-loadfile) (%cons (quote dofile) (fn (this xs) (lib-dofile xs this))) (%cons (quote _VERSION) "Lua 5.4")

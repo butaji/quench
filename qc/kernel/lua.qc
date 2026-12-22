@@ -463,6 +463,7 @@
 (define (mkglobals args)
   (let ((g (mktable)) (argt (mktable)) (pkg (mktable)))
     (begin (fill-items argt args 1)
+           (set! LIB (make-lib))
            (set! TYPE-MTS (mk-table (list (%cons TM-STR STRMT))))
            (fill-kv g LIB)
            (set! LOADED (fill-kv (mktable) (%cons (%cons (quote _G) g) (keep (fn (x) (table? (%cdr x))) LIB))))
