@@ -4,7 +4,7 @@
   (let ((t (%alloc T-WORDS)))
     (begin (%store t T-SHAPE ROOT) (%store t T-META (quote ())) (%store t T-ARRAY (quote ()))
            (%store t T-SLOTS (quote ())) t)))
-(define (mktable) (reset (table0)))
+(define (mktable) (table0))
 (define (fill-items t vs i)
   (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
 (define (tset t k v) (tset-at NOSITE t k v))
