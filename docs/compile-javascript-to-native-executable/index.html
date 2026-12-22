@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Compile a program to a native executable with Quench AOT</title>
-<meta name="description" content="In Quench, AOT is the same partial evaluator and the same QC to Cranelift printer as the JIT, run by qx over a closed program. How it works and its status today." />
+<title>Compile JavaScript to a native executable: not yet</title>
+<meta name="description" content="Quench does not build native executables yet. AOT executables come after correctness and tuning. What exists today and what comes next." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/compile-javascript-to-native-executable/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/compile-javascript-to-native-executable/" />
-<meta property="og:title" content="Compile a program to a native executable with Quench AOT" />
-<meta property="og:description" content="In Quench, AOT is the same partial evaluator and the same QC to Cranelift printer as the JIT, run by qx over a closed program. How it works and its status today." />
+<meta property="og:title" content="Compile JavaScript to a native executable: not yet" />
+<meta property="og:description" content="Quench does not build native executables yet. AOT executables come after correctness and tuning. What exists today and what comes next." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AOT: a closed program, printed to machine code", "description": "In Quench, AOT is the same partial evaluator and the same QC to Cranelift printer as the JIT, run by qx over a closed program. How it works and its status today.", "dateModified": "2026-12-20", "url": "https://quench.run/compile-javascript-to-native-executable/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Native executables: not yet", "description": "Quench does not build native executables yet. AOT executables come after correctness and tuning. What exists today and what comes next.", "dateModified": "2026-12-22", "url": "https://quench.run/compile-javascript-to-native-executable/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,22 +34,21 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AHEAD OF TIME</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AHEAD OF TIME</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
-<h1>AOT: a closed program, printed to machine code</h1>
-<p class="lead">How Quench compiles ahead of time, and what is ready today.</p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
+<h1>Native executables: not yet</h1>
+<p class="lead">AOT executables come after correctness. Here is what exists today.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer">In Quench, AOT is not a second compiler. <code>qx</code> runs the same partial evaluator, <code>mix</code>, over the whole closed program, and the same QC→Cranelift printer that the default tier uses writes one native executable. It is being built now; there is no AOT command in the current build yet.</p>
-<h2 id="how-it-works">How it works</h2>
-<ol><li>The front end's interpreter, written in QuenchCode, defines what the program means.</li><li><code>mix(interpreter, program)</code> specializes it to your program: the first Futamura projection.</li><li>With the world closed, every fact that holds for the whole program is known at build time.</li><li>One printer turns the residual into Cranelift IR, and Cranelift writes the machine code.</li></ol>
-<h2 id="why-one-printer">Why one printer</h2>
-<p>The default tier, AOT and the prebuilt <code>--no-jit</code> handlers all print through the same QC→Cranelift printer. A fix to it reaches every mode at once, and the modes cannot disagree about what a program means.</p>
-<h2 id="status">Status</h2>
-<p>The goal is to beat the same program written in C on run time, memory, startup, binary size and build time. AOT numbers from the earlier engine are in the <a href="/blog/">blog</a> as history; the new engine has none yet.</p>
+<p class="answer"><b>Not yet.</b> Quench does not build native executables today, and the current build has no AOT command. <code>qx build</code> writes the quench runtime, which runs Lua today. AOT executables come later, after correctness and tuning.</p>
+<h2 id="the-plan">The plan</h2>
+<ol><li>The language is an interpreter written in QuenchCode.</li><li><code>mix(interpreter, program)</code> specializes the interpreter to one program. This is the first Futamura projection.</li><li>The same QC to Cranelift printer writes the machine code.</li></ol>
+<h2 id="order">Order</h2>
+<ol><li>Correctness: test262 for JavaScript, the official Lua 5.4 suite for Lua.</li><li>Tuning: the interpreter and the partial evaluations.</li><li>AOT executables.</li></ol>
+<p>Current status of each step is on the <a href="/benchmarks/">benchmarks</a> page.</p>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>

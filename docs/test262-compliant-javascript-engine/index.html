@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Test262 and Quench: how JavaScript conformance is checked</title>
-<meta name="description" content="Quench runs JavaScript through a compiler generated from its JavaScript interpreter. qx test262 runs the official ECMAScript test suite against it. Status on the current engine." />
+<title>Test262 and Quench: in progress, no pass count yet</title>
+<meta name="description" content="Quench runs JavaScript on its kernel. The official test262 suite is the correctness bar for JavaScript. The work is in progress, and no pass count is published yet." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/test262-compliant-javascript-engine/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/test262-compliant-javascript-engine/" />
-<meta property="og:title" content="Test262 and Quench: how JavaScript conformance is checked" />
-<meta property="og:description" content="Quench runs JavaScript through a compiler generated from its JavaScript interpreter. qx test262 runs the official ECMAScript test suite against it. Status on the current engine." />
+<meta property="og:title" content="Test262 and Quench: in progress, no pass count yet" />
+<meta property="og:description" content="Quench runs JavaScript on its kernel. The official test262 suite is the correctness bar for JavaScript. The work is in progress, and no pass count is published yet." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Test262 and Quench", "description": "Quench runs JavaScript through a compiler generated from its JavaScript interpreter. qx test262 runs the official ECMAScript test suite against it. Status on the current engine.", "dateModified": "2026-12-20", "url": "https://quench.run/test262-compliant-javascript-engine/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Test262 and Quench", "description": "Quench runs JavaScript on its kernel. The official test262 suite is the correctness bar for JavaScript. The work is in progress, and no pass count is published yet.", "dateModified": "2026-12-22", "url": "https://quench.run/test262-compliant-javascript-engine/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,22 +34,20 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>TEST262</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>TEST262</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
 <h1>Test262 and Quench</h1>
-<p class="lead">How JavaScript conformance is checked on the current engine.</p>
+<p class="lead">The test262 work is in progress. No pass count is published yet.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer">Quench's JavaScript is defined by one interpreter written in QuenchCode, and the compiler that runs your code is generated from it. <code>qx test262</code> runs the official ECMAScript suite in parallel. A pass count for the current engine is not published yet; it will be, with its build, once it is measured.</p>
-<h2 id="why-one-interpreter-matters-here">Why one interpreter matters here</h2>
-<p>There is one definition of JavaScript in Quench. The compiler is derived from it by partial evaluation, so a fix to the interpreter fixes the compiled code too, and the two cannot drift apart.</p>
-<h2 id="running-it">Running it</h2>
-<pre><code>git clone https://github.com/tc39/test262
-target/release/qx test262 --root test262</code></pre>
-<p>Earlier Test262 results belong to the previous engine and are in the <a href="/blog/">blog</a> as history.</p>
+<p class="answer"><b>In progress.</b> test262 is the first item on the JavaScript work order. Quench runs JavaScript on its kernel through <code>qx kq-js</code>. The test262 work has no pass count yet, so none is claimed here.</p>
+<h2 id="what-exists">What exists</h2>
+<ul><li>JavaScript is parsed by a grammar written in QuenchCode.</li><li>JavaScript runs on the kernel through <code>qx kq-js</code>.</li><li>JavaScript is not in the quench binary yet.</li></ul>
+<h2 id="where-the-suite-is">Where the suite is</h2>
+<p>The test262 suite is a submodule under <code>tests/</code>. A pass count will be published with its build, once it is measured.</p>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>

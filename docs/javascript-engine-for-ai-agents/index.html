@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>A runtime for agent code: sealed, small, no machine code at run time</title>
-<meta name="description" content="Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today." />
+<title>JavaScript for AI agents: what Quench does today</title>
+<meta name="description" content="Quench is experimental. JavaScript runs on its kernel through qx kq-js. It is not in the quench binary yet, and it has no test262 pass count. Lua runs in the binary today." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/javascript-engine-for-ai-agents/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/javascript-engine-for-ai-agents/" />
-<meta property="og:title" content="A runtime for agent code: sealed, small, no machine code at run time" />
-<meta property="og:description" content="Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today." />
+<meta property="og:title" content="JavaScript for AI agents: what Quench does today" />
+<meta property="og:description" content="Quench is experimental. JavaScript runs on its kernel through qx kq-js. It is not in the quench binary yet, and it has no test262 pass count. Lua runs in the binary today." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A runtime for agent code", "description": "Quench runs model-written code in a sealed binary that runs only the given script. --no-jit generates no machine code at run time. Status of JavaScript and Lua today.", "dateModified": "2026-12-20", "url": "https://quench.run/javascript-engine-for-ai-agents/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "JavaScript for AI agents", "description": "Quench is experimental. JavaScript runs on its kernel through qx kq-js. It is not in the quench binary yet, and it has no test262 pass count. Lua runs in the binary today.", "dateModified": "2026-12-22", "url": "https://quench.run/javascript-engine-for-ai-agents/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,20 +34,21 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AGENT CODE</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>AGENT CODE</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
-<h1>A runtime for agent code</h1>
-<p class="lead">What Quench offers code that nobody reviewed, and what is not ready yet.</p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
+<h1>JavaScript for AI agents</h1>
+<p class="lead">What is ready for agent code today, and what is not.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer">Agents increasingly write code and run it, often many agents to a machine. Quench's design fits that: a <b>sealed binary</b> that runs only the given script, and a <b>--no-jit</b> mode that generates no machine code at run time. It is early: JavaScript runs through a generated compiler but is not measured on this engine yet.</p>
-<h2 id="what-fits">What fits</h2>
-<ul><li><b>Sealed.</b> <code>qx</code> does all specialization at build time. The <code>quench</code> binary reads no cache or snapshot and runs no script of its own.</li><li><b>No machine code at run time.</b> <code>--no-jit</code> runs bytecode on handlers that <code>qx</code> built ahead of time, so no JIT compiler runs while untrusted code does.</li><li><b>Fast interpreter.</b> On AWFY in Lua (20 December 2026), <code>--no-jit</code> runs in 0.58x the time of lua5.4.</li></ul>
+<p class="answer"><b>Not ready yet.</b> JavaScript runs on the Quench kernel through <code>qx kq-js</code>, as a development path. It is not in the quench binary yet, and it has no conformance pass count. Lua runs in the binary today.</p>
+<h2 id="what-works-now">What works now</h2>
+<ul><li><b>Lua</b> in the quench binary. 85 of 86 in the Lua suite.</li><li><b>JavaScript</b> on the kernel, with <code>qx kq-js app.js</code>.</li></ul>
 <h2 id="what-is-not-ready">What is not ready</h2>
-<ul><li>JavaScript speed and conformance are not measured on this engine yet.</li><li>Memory is above lua5.4 on most benchmarks (2.37x geomean).</li><li>Quench is not a sandbox by itself. Isolation and limits come from your host.</li></ul>
+<ul><li>JavaScript in the quench binary.</li><li>JavaScript conformance. test262 is in progress and has no pass count.</li><li>Speed. The runtime is correct and not tuned. See the <a href="/benchmarks/">benchmarks</a>.</li></ul>
+<p>Quench is not a sandbox. Run untrusted code under your own isolation.</p>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>

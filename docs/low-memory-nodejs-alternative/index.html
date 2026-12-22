@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Quench and memory: where peak RSS stands today</title>
-<meta name="description" content="Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done." />
+<title>Quench and memory: measured numbers and the target</title>
+<meta name="description" content="The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/low-memory-nodejs-alternative/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/low-memory-nodejs-alternative/" />
-<meta property="og:title" content="Quench and memory: where peak RSS stands today" />
-<meta property="og:description" content="Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done." />
+<meta property="og:title" content="Quench and memory: measured numbers and the target" />
+<meta property="og:description" content="The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench and memory", "description": "Quench aims to use less memory than the runtimes it is compared with. Today, on AWFY in Lua, its interpreter peaks at 2.37x lua5.4. What causes it and what is being done.", "dateModified": "2026-12-20", "url": "https://quench.run/low-memory-nodejs-alternative/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench and memory", "description": "The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet.", "dateModified": "2026-12-22", "url": "https://quench.run/low-memory-nodejs-alternative/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,22 +34,21 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>MEMORY</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>MEMORY</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
 <h1>Quench and memory</h1>
-<p class="lead">Low memory is a goal. Here is where it stands, measured.</p>
+<p class="lead">The numbers that exist today, and the target.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer">Low memory is a goal, not a result yet. On AWFY in Lua (build <code>fd2da7044f</code>, 20 December 2026), <code>quench --no-jit</code> peaks at <b>2.37x</b> the memory of lua5.4 (geometric mean of 14), and the default tier at 4.22x LuaJIT's. JavaScript memory is not measured on this engine yet.</p>
-<h2 id="why">Why</h2>
-<ul><li><b>The empty process.</b> It peaks at 4.3 MB against 2.4 MB for lua5.4. That floor shows on every small benchmark.</li><li><b>One lexer.</b> json peaked at 110 MB from how the Lua lexer built strings. The fix landed after this board.</li><li><b>The default tier.</b> Cranelift and compiled regions add about 10 MB.</li></ul>
-<h2 id="where-it-is-ahead">Where it is ahead</h2>
-<p>deltablue and havlak, the two benchmarks with the largest heaps, peak at 0.79x and 0.68x of lua5.4.</p>
-<h2 id="how-the-design-helps">How the design helps</h2>
-<p><code>qx</code> does all specialization at build time, so the sealed binary carries only what your program's language needs, with no snapshot and no cache. See the <a href="/benchmarks/">benchmarks</a> for every row.</p>
+<p class="answer"><b>Low memory is a target, not a result yet.</b> The Lua quench binary is 1.24 MB. At startup it peaks at about 10 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.</p>
+<h2 id="measured-today-lua">Measured today (Lua)</h2>
+<ul><li><b>Binary:</b> 1.24 MB.</li><li><b>Startup:</b> 2.4M instructions.</li><li><b>Startup peak RSS:</b> about 10 MB.</li></ul>
+<h2 id="target">Target</h2>
+<ul><li>Lua: under 0.75x the memory of lua5.4.</li><li>JavaScript: under 0.25x the memory of the JavaScript rivals.</li></ul>
+<p>See the <a href="/benchmarks/">benchmarks</a> page for the full work order.</p>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>
