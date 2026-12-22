@@ -90,7 +90,7 @@
          (paths (every-nth (if given given (append-all (map t262-walk (nth o 3)))) (nth o 1) 0))
          (img (js-image! bc))
          (cases (t262-cases paths 0 bc)) (jobs (append-all (map (fn (c) (nth c 3)) cases)))
-         (n (%sys-run jobs (T262-LIMIT)))
+         (n (%sys-run jobs (T262-LIMIT))) (_ (each (fn (j) (%sys-remove (nth j (- (len j) 1)))) jobs))
          (verdicts (t262-verdicts cases 0)) (pass (len (keep (fn (v) (%eq? v #t)) verdicts))))
     (begin (if list-file (%sys-write list-file (cat (t262-lines paths verdicts))) 0)
            (say (list (quote "kernel test262: ") (itos pass) (quote " / ") (itos (len paths)) (quote " passed in ") (itos (- (%sys-clock) start)) (quote " ms")))
