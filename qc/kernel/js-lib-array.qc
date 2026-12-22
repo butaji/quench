@@ -176,7 +176,7 @@
           (if r (%car r) -1)))))
 (define (ap-join o s0)
   (let* ((n (ary-len o)) (sep (if (%null? s0) "," (to-string s0))))
-    (join-text sep (rev (ary-texts o 0 n item-text (quote ()))))))
+    (tjoin (rev (ary-texts o 0 n item-text (quote ()))) sep)))
 (define (ap-to-locale-string o)
   (join-text "," (rev (ary-texts o 0 (ary-len o) ary-locale-item (quote ())))))
 (define (ary-locale-item v) (if (nullish? v) EMPTY (to-string (ary-invoke v (quote toLocaleString)))))
