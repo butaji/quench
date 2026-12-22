@@ -1,39 +1,29 @@
-//! The code arena: the machine code of the compiled handlers and regions, in pages of its own.
+//! The code arena: the machine code of a unit's functions, linked into a fixed-address range (the
+//! image's code, see `clif::image`).
 //!
-//! A `Unit` compiles functions with cranelift-codegen (`Context::compile`), keeps each one's bytes
-//! and relocations, and `link`s them into one `Block` of the arena: the bytes are copied in, the
-//! relocations are applied here (calls between the unit's functions, and to the host's shims at
-//! their absolute addresses), and the block is sealed executable. Blocks live as long as the process.
+//! A `Unit` compiles its functions with cranelift-codegen (`Context::compile`), keeps each one's bytes
+//! and relocations, and `link`s them into the arena: the bytes are copied in, the relocations are
+//! applied (calls between the unit's functions, and calls to the host's shims at their absolute
+//! addresses). The arena's pages are read-write-execute and unmapped when the arena is dropped.
 //!
-//! Two arenas: the global one (`global`), whose blocks are page-aligned, written read-write and
-//! sealed read-execute (W^X); and a fixed-address one (`Arena::fixed`), read-write-execute at an
-//! address the image will be mapped at (`clif::emit`), unmapped when dropped.
-//!
-//! On Apple Silicon (which refuses RWX pages without `MAP_JIT`) both arenas map their pages RWX
-//! with `MAP_JIT` and never change their protection: writes are bracketed by `writing`, which
-//! toggles the calling thread's write protection with `pthread_jit_write_protect_np`. Elsewhere
-//! the pages are plain and sealed read-execute as above.
+//! On Apple Silicon (which refuses RWX pages without `MAP_JIT`) the pages are mapped with `MAP_JIT`,
+//! and writes are bracketed by `writing`, which toggles the calling thread's write protection.
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::{Mutex, MutexGuard};
 
+use cranelift_codegen::Context;
+use cranelift_codegen::RelocTarget;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::ir::{self, ExternalName, Function, Signature, UserExternalName};
 use cranelift_codegen::isa::OwnedTargetIsa;
-use cranelift_codegen::Context;
-use cranelift_codegen::RelocTarget;
 
-use std::collections::HashMap;
-
-/// The page size blocks of the global arena are rounded to, shared with image layout.
-/// The page code is mapped and protected in. Apple Silicon maps files only at 16 KiB boundaries.
+/// The page size an arena's capacity is rounded to. Apple Silicon maps files only at 16 KiB boundaries.
 #[cfg(target_os = "macos")]
 pub const PAGE: usize = 1 << 14;
 #[cfg(not(target_os = "macos"))]
 pub const PAGE: usize = 1 << 12;
-/// The size of each chunk the global arena maps when its bump runs out.
-const CHUNK: usize = 1 << 22;
 /// The alignment of each function in a block.
 const FUNC_ALIGN: usize = 16;
 
@@ -43,44 +33,13 @@ pub type FuncId = u32;
 /// The shim calls of a linked unit: the absolute address each holds, and the shim's name.
 pub type Sites = Vec<(usize, String)>;
 
-/// Bytes of a block the arena hands out: its address and its length (page-rounded in the global
-/// arena). A fixed arena's go with it.
-#[derive(Clone, Copy, Debug)]
-pub struct Block {
-    pub addr: usize,
-    pub len: usize,
-}
-
-/// Memory for code: the global arena's chunks, or a fixed range.
+/// A fixed-address code arena: the bump range `cur..end` of the mapping at `base`, never reused.
 pub struct Arena {
-    /// The fixed range's base and capacity, when this arena is one (bump-allocated, never reused).
-    fixed: Option<(usize, usize)>,
-    /// The bump range of the global arena's current chunk.
+    base: usize,
     cur: usize,
     end: usize,
 }
 
-/// The global arena: the machine code of the regions and of the installed handlers.
-static GLOBAL: Mutex<Arena> = Mutex::new(Arena { fixed: None, cur: 0, end: 0 });
-
-/// The global arena, locked.
-pub fn global() -> MutexGuard<'static, Arena> {
-    GLOBAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn os_error(what: &str) -> io::Error {
-    io::Error::other(format!("{what}: {}", io::Error::last_os_error()))
-}
-
-/// Whether code pages are JIT pages with per-thread write protection (Apple Silicon, see the module docs).
-const APPLE_JIT: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
-
-/// The protection of the pages the global arena maps (RWX for JIT pages).
-const PAGES: i32 = if APPLE_JIT {
-    libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC
-} else {
-    libc::PROT_READ | libc::PROT_WRITE
-};
 /// The flags of a mapping of code pages: `MAP_JIT` on macOS, where RWX pages need it.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const JIT: libc::c_int = libc::MAP_JIT;
@@ -88,40 +47,29 @@ const JIT: libc::c_int = libc::MAP_JIT;
 const JIT: libc::c_int = 0;
 
 /// Runs `f` with the calling thread allowed to write code: on Apple Silicon the JIT pages are
-/// write-protected per thread (and executable by default), elsewhere writes are always allowed.
+/// write-protected per thread, elsewhere writes are always allowed.
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    // SAFETY: a per-thread protection switch; every call pairs with the one below.
-    unsafe {
-        libc::pthread_jit_write_protect_np(0)
-    };
+    jit_write_protect(0);
     let r = f();
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    // SAFETY: as above.
-    unsafe {
-        libc::pthread_jit_write_protect_np(1)
-    };
+    jit_write_protect(1);
     r
 }
 
-/// Sets the protection of `[addr, addr + len)`. A no-op for JIT pages, which stay RWX.
-fn protect(addr: usize, len: usize, prot: i32) -> io::Result<()> {
-    if APPLE_JIT {
-        return Ok(());
-    }
-    // SAFETY: the range is a block's pages, mapped by this arena.
-    if unsafe { libc::mprotect(addr as *mut _, len, prot) } != 0 {
-        return Err(os_error("mprotect"));
-    }
-    Ok(())
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn jit_write_protect(enabled: libc::c_int) {
+    // SAFETY: a per-thread protection switch; every call pairs with the one `writing` makes.
+    unsafe { libc::pthread_jit_write_protect_np(enabled) };
 }
+
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn jit_write_protect(_enabled: libc::c_int) {}
 
 impl Arena {
     /// A fixed-address arena: `capacity` bytes at `base` (failing if the range is taken), with the
     /// first `reserved` bytes left for the caller's header.
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
         // Linux refuses a taken range; macOS has no MAP_FIXED_NOREPLACE, so it takes the hint and the
-        // mapping is checked to be at `base`. Elsewhere MAP_FIXED, as before.
+        // mapping is checked to be at `base`. Elsewhere MAP_FIXED.
         #[cfg(target_os = "linux")]
         let fixed = libc::MAP_FIXED_NOREPLACE;
         #[cfg(target_os = "macos")]
@@ -132,66 +80,36 @@ impl Arena {
         let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
         // SAFETY: an anonymous mapping at an address the kernel refuses to take over.
         let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };
-        if p != libc::MAP_FAILED && p as usize != base {
-            // SAFETY: the mapping just made, not used.
-            unsafe { libc::munmap(p, capacity) };
-        }
         if p == libc::MAP_FAILED || p as usize != base {
+            if p != libc::MAP_FAILED {
+                // SAFETY: the mapping just made, not used.
+                unsafe { libc::munmap(p, capacity) };
+            }
             return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
         }
-        Ok(Arena { fixed: Some((base, capacity)), cur: base + reserved, end: base + capacity })
+        Ok(Arena { base, cur: base + reserved, end: base + capacity })
     }
 
-    /// The bytes of a fixed arena handed out so far, from its base.
+    /// The bytes of the arena handed out so far, from its base.
     pub fn used(&self) -> usize {
-        self.fixed.map_or(0, |(base, _)| self.cur - base)
+        self.cur - self.base
     }
 
-    /// A block of `size` bytes, writable. Global blocks are page-rounded; a fixed arena's are
-    /// 16-aligned and never reused.
-    pub fn alloc(&mut self, size: usize) -> io::Result<Block> {
-        if self.fixed.is_some() {
-            let addr = self.cur.next_multiple_of(FUNC_ALIGN);
-            if addr + size > self.end {
-                return Err(io::Error::other("the image region is full"));
-            }
-            self.cur = addr + size;
-            return Ok(Block { addr, len: size });
+    /// `size` bytes at the next 16-aligned address.
+    pub fn alloc(&mut self, size: usize) -> io::Result<usize> {
+        let addr = self.cur.next_multiple_of(FUNC_ALIGN);
+        if addr + size > self.end {
+            return Err(io::Error::other("the image region is full"));
         }
-        let len = size.max(1).next_multiple_of(PAGE);
-        if self.cur + len > self.end {
-            let chunk = len.max(CHUNK);
-            // SAFETY: an anonymous private mapping of fresh pages.
-            let p = unsafe { libc::mmap(std::ptr::null_mut(), chunk, PAGES, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | JIT, -1, 0) };
-            if p == libc::MAP_FAILED {
-                return Err(os_error("mmap"));
-            }
-            self.cur = p as usize;
-            self.end = p as usize + chunk;
-        }
-        let addr = self.cur;
-        self.cur += len;
-        Ok(Block { addr, len })
+        self.cur = addr + size;
+        Ok(addr)
     }
-
-    /// Makes a written block executable (read-execute on the global arena), with the instruction
-    /// cache of its bytes made coherent.
-    pub fn seal(&mut self, block: Block) -> io::Result<()> {
-        if self.fixed.is_none() {
-            protect(block.addr, block.len, libc::PROT_READ | libc::PROT_EXEC)?;
-        }
-        flush_icache(block.addr, block.len);
-        Ok(())
-    }
-
 }
 
 impl Drop for Arena {
     fn drop(&mut self) {
-        if let Some((base, capacity)) = self.fixed {
-            // SAFETY: the mapping `fixed` made; nothing runs the code once its arena is gone.
-            unsafe { libc::munmap(base as *mut _, capacity) };
-        }
+        // SAFETY: the mapping `fixed` made; nothing runs the code once its arena is gone.
+        unsafe { libc::munmap(self.base as *mut _, self.end - self.base) };
     }
 }
 
@@ -211,9 +129,8 @@ fn flush_icache(addr: usize, len: usize) {
     // The cache-line stride of 64 bytes is no larger than any line this CPU has, so every line of
     // the range is visited.
     const LINE: usize = 64;
-    let end = addr + len;
     let mut a = addr & !(LINE - 1);
-    while a < end {
+    while a < addr + len {
         // SAFETY: data and instruction cache maintenance by address on memory this process holds.
         unsafe { core::arch::asm!("dc cvau, {0}", "ic ivau, {0}", in(reg) a) };
         a += LINE;
@@ -247,11 +164,10 @@ pub struct Unit {
     bodies: Vec<Option<Body>>,
 }
 
-/// The linked unit: its block, each function's address (0 for the shims, which are the host's), and
-/// the address of each relocation to a shim (its absolute address is written at link; the image
-/// keeps the site and the shim's name, and writes the address at load).
+/// The linked unit: each function's address (0 for the shims, which are the host's), and the site
+/// of each call to a shim (its absolute address is written at link; the image keeps the site and the
+/// shim's name, and writes the address at load).
 pub struct Linked {
-    pub block: Block,
     addrs: Vec<usize>,
     pub shims: Sites,
 }
@@ -330,24 +246,21 @@ impl Unit {
         let code = compiled.code_buffer().to_vec();
         let mut relocs = Vec::new();
         for r in compiled.buffer.relocs() {
-            let target = match &r.target {
-                RelocTarget::ExternalName(ExternalName::User(reff)) => {
-                    let name = &ctx.func.params.user_named_funcs()[*reff];
-                    if name.namespace != 0 || name.index as usize >= self.decls.len() {
-                        return Err(format!("{}: a reference to an unknown function", ctx.func.name));
-                    }
-                    name.index
-                }
-                _ => return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target)),
+            let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
+                return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
             };
-            relocs.push((r.offset, r.kind, target, r.addend));
+            let name = &ctx.func.params.user_named_funcs()[*reff];
+            if name.namespace != 0 || name.index as usize >= self.decls.len() {
+                return Err(format!("{}: a reference to an unknown function", ctx.func.name));
+            }
+            relocs.push((r.offset, r.kind, name.index, r.addend));
         }
         self.bodies[id as usize] = Some(Body { code, relocs });
         Ok(())
     }
 
-    /// Lays out the defined functions in one block of `mem`, applies their relocations and seals
-    /// the block executable.
+    /// Lays out the defined functions in one block of the arena, applies their relocations and makes
+    /// the block's instructions coherent.
     pub fn link(self, mem: &mut Arena) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
         let mut size: usize = 0;
@@ -358,18 +271,26 @@ impl Unit {
                 size += b.code.len();
             }
         }
-        let block = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
+        let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let addrs: Vec<usize> = self
             .decls
             .iter()
             .enumerate()
             .map(|(i, d)| match (d.shim, &self.bodies[i]) {
                 (Some(a), _) => a,
-                (None, Some(_)) => block.addr + offs[i],
+                (None, Some(_)) => base + offs[i],
                 (None, None) => 0,
             })
             .collect();
-        let mut shims = Sites::new();
+        let shims = self.shim_sites(base, &offs)?;
+        writing(|| self.place(base, &offs, &addrs))?;
+        flush_icache(base, size);
+        Ok(Linked { addrs, shims })
+    }
+
+    /// The calls to shims in the bodies laid out at `base`: each call's absolute address, and the shim.
+    fn shim_sites(&self, base: usize, offs: &[usize]) -> Result<Sites, String> {
+        let mut sites = Sites::new();
         for (i, b) in self.bodies.iter().enumerate() {
             for &(offset, kind, target, _) in b.iter().flat_map(|b| &b.relocs) {
                 let d = &self.decls[target as usize];
@@ -377,21 +298,19 @@ impl Unit {
                     if kind != Reloc::Abs8 {
                         return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
                     }
-                    shims.push((block.addr + offs[i] + offset as usize, d.name.clone()));
+                    sites.push((base + offs[i] + offset as usize, d.name.clone()));
                 }
             }
         }
-        let placed = writing(|| self.place(block, &offs, &addrs));
-        placed.and_then(|()| mem.seal(block).map_err(|e| format!("code: {e}")))?;
-        Ok(Linked { block, addrs, shims })
+        Ok(sites)
     }
 
-    /// Copies each defined function's bytes to its offset in `block` and applies its relocations.
-    fn place(&self, block: Block, offs: &[usize], addrs: &[usize]) -> Result<(), String> {
+    /// Copies each defined function's bytes to its offset from `base` and applies its relocations.
+    fn place(&self, base: usize, offs: &[usize], addrs: &[usize]) -> Result<(), String> {
         for (i, b) in self.bodies.iter().enumerate() {
             let Some(b) = b else { continue };
-            let at = block.addr + offs[i];
-            // SAFETY: the block holds `size` bytes writable; this function's bytes lie in it.
+            let at = base + offs[i];
+            // SAFETY: the arena's block holds the bytes of every body at its offset; this function's lie in it.
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
             for &(offset, kind, target, addend) in &b.relocs {
                 let site = at + offset as usize;
