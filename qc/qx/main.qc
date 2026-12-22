@@ -312,7 +312,7 @@
 (define (split-on t c i j acc)
   (if (< j (%byte-len t)) (let ((b (%symbyte t j))) (if (if (= b c) #t (= b 10)) (split-on t c (+ j 1) (+ j 1) (%cons (%slice t i j) acc)) (split-on t c i (+ j 1) acc)))
       (rev (if (< i j) (%cons (%slice t i j) acc) acc) (quote ()))))
-(define (MIX-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc")))
+(define (MIX-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/descent.qc" "qc/kernel/bta.qc")))
 (define (mix-value file root slot) (begin (file-tree! (quote lua) file 2) (mix-run root (lua-free (kept 2)) slot)))
 (define (p1-term file args)
   (begin (mix-value file (quote mix-extern) 7)
