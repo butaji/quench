@@ -15,7 +15,7 @@
         (begin (zip-with (fn (w t) (save-text! (old-path (%cons dir w)) t)) missing (nth-tail texts n))
                (zip-with (fn (w t) (untyped-verdict! dir w t (read-text (old-path (%cons dir w))))) whats (first-n texts n))
                (if ok (save-text! ok "ok") 0)))))
-(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir (if (%eq? dir (ROOT)) "" (cat (list " && { [ -L target ] || ln -sfn " (in-root "target") " target; }"))) " && QX_INNER=1 QX_GUARD=1 " (exe-for dir) " show types " w))))
+(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir (if (%eq? dir (ROOT)) "" (cat (list " && { [ -L target ] || ln -sfn " (in-root "target") " target; } && { [ -e .git ] || git init -q; }"))) " && QX_INNER=1 QX_GUARD=1 " (exe-for dir) " show types " w))))
 (define (exe-for dir) (if (%eq? dir (ROOT)) (EXE) (pushed-exe (base-of dir))))
 (define (pushed-exe at)
   (if (%eq? (sh-line (cat (list "cd " (ROOT) " && git diff --quiet " at " -- src Cargo.toml Cargo.lock && echo same"))) "same") (EXE)
@@ -85,7 +85,7 @@
 (define (breaches-in d) (items-in (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (groups-in d) (items-in (fn (r) (items-in (fn (f) (%sys-text f)) r)) d))
 (define (one-in s) (part-in (%sys-parse s) 0))
-(define (no-more! key files extra slot env) (if (starts? "qc/" (in-tree (last-of files))) (no-more-than! (pushed-files files (PUSHED)) key files extra slot env) 0))
+(define (no-more! key files extra slot env) (if (if (%null? (%sys-env "QX_GUARD")) (starts? "qc/" (in-tree (last-of files))) #f) (no-more-than! (pushed-files files (PUSHED)) key files extra slot env) 0))
 (define (no-more-than! old key files extra slot env)
   (let ((was (if (%null? old) "" (ex-key old extra))))
     (if (if (%eq? was key) #t (< 0 (%sys-mtime (writes-ok key was)))) 0
@@ -100,7 +100,7 @@
            (load! (list out) #f 26) (value-of (quote bc) (kept 26) 26))))
 (define (writes-job! dir old extra env tmp)
   (begin (%sys-write tmp (%sys-show (map (fn (f) (%slice f (+ 1 (%byte-len dir)) (%byte-len f))) old)))
-         (%sys-run (list (list "sh" "-c" (cat (list "cd " dir " && { [ -L target ] || ln -sfn " (in-root "target") " target; } && L=$(tr -d '()\"' < " tmp ") && "
+         (%sys-run (list (list "sh" "-c" (cat (list "cd " dir " && { [ -L target ] || ln -sfn " (in-root "target") " target; } && { [ -e .git ] || git init -q; } && L=$(tr -d '()\"' < " tmp ") && "
                                                  (cat (list "QX_INNER=1 QX_GUARD=1 " (exe-for dir) " show writes-of '" (%sys-show extra) "' '" (%sys-show env) "' $L > " tmp)))))) 300000)
          (if (= (%sys-result 0 0) 0) 0 (fail (cat (list "the pushed qx could not count outside writes: " (%sys-result 0 3)))))))
 (define (rows-less xs ys) (if (%null? ys) xs (rows-less (row-less xs (%sys-show (%car ys))) (%cdr ys))))

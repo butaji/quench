@@ -430,7 +430,7 @@
 
 (define (run-unit cx u)
   (begin (%store cx UNIT-NAME u) (%store cx HERE u)
-         (if (%eq? u (quote kq.main)) (block cx (%load cx MAIN-TERM)) (run-block cx u (%cdr (tab-get (%load cx FNS) u))))))
+         (if (%eq? u (quote kq.main)) (block cx (%load cx MAIN-TERM)) (run-block cx u (tab-at (%load cx FNS) u)))))
 (define (settle! cx) (if (%null? (%load cx QUEUE)) 0 (let ((us (reverse (%load cx QUEUE)))) (begin (%store cx QUEUE (quote ())) (map (fn (u) (begin (tab-put! (%load cx QUEUED) u 0) (run-unit cx u))) us) (settle! cx)))))
 (define FACTS-SIZE 65536)
 (define (blocks! cx t open?)
