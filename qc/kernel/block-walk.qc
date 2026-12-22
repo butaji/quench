@@ -585,6 +585,6 @@
   (begin (%store cx OP-ROWS (tab-new 128)) (each (fn (r) (tab-put! (%load cx OP-ROWS) (%car r) (%cdr r))) OPS)
          (%store cx FACTS (tab-new (names-size cx))) (%store cx DEFS (tab-new (names-size cx))) (%store cx SITE-IDS (tab-new (names-size cx))) (%store cx MAIN-VALS (tab-new GLOBALS-SIZE))
          (%store cx FNS (tab-new (names-size cx))) (%store cx QUEUED (tab-new (names-size cx))) (%store cx NSITES 0) (%store cx DATA (tab-new (names-size cx))) (raw-open! cx) (%store cx JOIN-AT 0) (%store cx NCELLS 0) (%store cx JOINED (tab-new (names-size cx))) (%store cx PROOF-READ 0) (%store cx DATA-SITE (pair-site! cx (site-new! cx 0))) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %car) (data-fact cx)) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %cdr) (data-fact cx)) (%store cx EXITS (cell)) (%store cx RESUMES (cell)) (%store cx ASKED (cell)) (%store cx DEAD 0) (%store cx LIT-IDS (tab-new RENAME-SIZE)) (%store cx NLITS 0)
-         (%store cx FN-NAMES (quote ())) (%store cx TRAIL (quote ())) (%store cx MAIN-TERM t)
+         (%store cx MAIN-TERM t)
          (scan cx t (quote kq.main))
          (wake! cx (quote kq.main)) (settle! cx) (if (%load cx OPEN) (each (fn (x) (leak-fn! cx (is-on? (%load cx FNS) x))) (%load cx FN-NAMES)) 0) (settle! cx)))
