@@ -1,4 +1,3 @@
-(define FOUND 89) (define NOTED 90)
 (define (note! cx op what names)
   (let ((key (%sys-show (list op what names (%load cx UNIT-NAME)))))
     (if (tab-get (%load cx NOTED) key) 0 (begin (tab-put! (%load cx NOTED) key 1) (%store cx FOUND (%cons (list op what (if (%null? names) 0 (%car names)) (%load cx UNIT-NAME)) (%load cx FOUND)))))))
@@ -16,7 +15,7 @@
                    (else 0))
                  (note-kinds! cx op ks names fs)))))
 (define (kinds-in term)
-  (let ((cx (printer-context 2 0 0 (quote kq.main) 0)))
+  (let ((cx (printer-context 0 0 (quote kq.main) 0)))
          (let ((t (prep cx (prune-top (rename cx term)))))
            (begin (blocks! cx t 0) (%store cx FOUND (quote ())) (%store cx NOTED (tab-new 4096)) (%store cx WATCH (fn (op ks names fs) (note-op! cx op ks names fs)))
                   (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES))
