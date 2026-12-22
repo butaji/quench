@@ -7,6 +7,7 @@
            (install-plain-month-day T)
            (install-plain-time T)
            (install-instant T)
+           (install-zoned-date-time T)
            (install-plain-datetime T)
            (def-data g (quote Temporal) T 5)
            g)))
