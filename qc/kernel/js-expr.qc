@@ -123,7 +123,7 @@
 (define (cx-meta e sc)
   (if (%eq? (name-of (kid e 1)) (quote import.meta)) (cx-import-meta sc)
   (if (%eq? (name-of (kid e 1)) (quote new.target))
-      (let ((r (resolve (quote %nt) sc 0))) (if (%null? r) (cx-const (quote ())) (let ((j (%car r))) (fn (env) (%load (kid env j) 0)))))
+      (let ((r (resolve-bind (quote %nt) sc 0))) (if (%null? r) (cx-const (quote ())) (let ((j (%car r))) (fn (env) (%load (kid env j) 0)))))
       (cx-const (quote ())))))
 (define (cx-seq es sc)
   (if (%null? (%cdr es)) (cx (%car es) sc)
