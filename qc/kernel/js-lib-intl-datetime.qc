@@ -19,7 +19,7 @@
   (let ((z (intl-slot o (quote timeZone))))
     (cond ((%eq? z "UTC") 0)
           ((dtf-offset-text? z) (dtf-offset-min z))
-          (else (%div (tz-off-at (tz-items (tz-state) (tz-target z)) (cal-floor-div ms 1000)) 60)))))
+          (else (%div (dtf-zone-secs z (cal-floor-div ms 1000)) 60)))))
 (define (dtf-this F this P) (intl-unwrap F this P (quote intl-datetimeformat)))
 
 (define (dtf-construct P args nt)
@@ -39,7 +39,7 @@
         (begin
           (intl-slot! o (quote locale) loc)
           (intl-slot! o (quote calendar) (intl-rec-value r "ca" "gregory"))
-          (intl-slot! o (quote numberingSystem) (intl-rec-value r "nu" "latn"))
+          (intl-slot! o (quote numberingSystem) (intl-rec-value r "nu" (cldr-digits-of (intl-rec-locale r))))
           (intl-slot! o (quote timeZone) z)
           (intl-slot! o (quote hourCycle) (dtf-hc h12 (intl-rec-value r "hc" (quote ())) (%car (intl-split loc))))
           (dtf-read-fields! o ops)

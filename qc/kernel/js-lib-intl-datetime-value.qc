@@ -26,7 +26,7 @@
 (define (dtf-wall-ms v kind)
   (case kind
     ((date) (let ((b (pd-slots v))) (dtf-days-ms (%load b PD-Y) (%load b PD-M) (%load b PD-D))))
-    ((ym) (let ((b (ym-slots v))) (dtf-days-ms (%load b YM-Y) (%load b YM-M) 1)))
+    ((ym) (let ((b (ym-slots v))) (dtf-days-ms (%load b YM-Y) (%load b YM-M) (%load b YM-REF))))
     ((md) (let ((b (pmd-slots v))) (dtf-days-ms (%load b PMD-Y) (%load b PMD-M) (%load b PMD-D))))
     ((time) (dtf-hms (tt-slots v) 0))
     (else (let ((b (dt-slots v)))
