@@ -44,7 +44,10 @@
 ; a code point: a chr for an ASCII byte, else the seq of its UTF-8 bytes (the matcher reads bytes)
 (define (rx-char-node v)
   (if (%lt v 128) (rx-ascii-node v) (%cons (quote seq) (rx-chr-list (rx-utf8 v)))))
-(define (rx-dot-node) (if RX-S (list (quote any)) (list (quote set) 1 (list (%cons 10 10) (%cons 13 13)))))
+(define (rx-dot-node)                                              ; u mode reads code points; its dot also leaves out U+2028/9
+  (cond (RX-S (list (if RX-U (quote uany) (quote any))))
+        (RX-U (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233))))
+        (else (list (quote set) 1 (list (%cons 10 10) (%cons 13 13))))))
 (define (rx-none-node) (list (quote set) 0 (quote ())))            ; a construct the matcher does not model: no byte
 (define (rx-bit bits b) (if (%eq (%and bits b) 0) 0 1))
 (define (rx-set-flags! bits) (begin (set! RX-I (rx-bit bits 1)) (set! RX-M (rx-bit bits 2)) (set! RX-S (rx-bit bits 4))))

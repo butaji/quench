@@ -123,7 +123,9 @@
           ((%eq? raw #t) (quote always))
           (else (nf-grouping-text (to-string raw) dflt)))))
 (define (nf-grouping-text s dflt)
-  (case s (("min2" "auto" "always") s) (("true" "false") dflt) (else (throw-range (quote invalid-useGrouping)))))
+  (cond ((%eq? s "min2") s) ((%eq? s "auto") s) ((%eq? s "always") s)
+        ((%eq? s "true") dflt) ((%eq? s "false") dflt)
+        (else (throw-range (quote invalid-useGrouping)))))
 
 ; ---- the brand, the bound format, the text of parts ----
 (define (nf-this v) (if (intl-branded v (quote intl-number-format)) v (throw-type (quote incompatible-receiver))))

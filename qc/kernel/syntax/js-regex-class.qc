@@ -68,15 +68,17 @@
       (if (if (%eq cp 8204) 1 (%eq cp 8205)) 1 (rx-in-ranges? cp RX-IDC))))
 
 ; ---- class items: a class is (set NEG ITEMS); its items are the ranges (C . C) with their other-case ranges under i,
-; the class symbols and (not . CLASS). A property, a string disjunction and an intersection or subtraction in v mode
-; are not modelled yet: they contribute no byte (a gap, not an error) ----
-(define (rx-class-node neg els) (list (quote set) neg (rx-class-items els)))
+; the class symbols, (not . CLASS) and (prop NEG NAME VALUE) for a \p property (bound to its table by uni-index.qc).
+; A string disjunction and an intersection or subtraction in v mode are not modelled yet: they contribute no byte
+; (a gap, not an error) ----
+(define (rx-class-node neg els) (list (if RX-U (quote ucls) (quote set)) neg (rx-class-items els)))
 (define (rx-class-items els) (if (%null? els) (quote ()) (rx-cat-list (rx-el-items (%car els)) (rx-class-items (%cdr els)))))
 (define (rx-el-items el)
   (let ((h (%car el)))
     (cond ((rx-tag? h T-Range) (rx-range-items (rx-kid el 0) (rx-kid el 1)))
           ((rx-tag? h T-Short) (rx-short-items (%car (rx-bytes-of (rx-kid el 0)))))
           ((if (rx-tag? h T-NestedClass) (%eq (rx-kid el 0) 0) 0) (rx-nested-items el))
+          ((rx-tag? h T-Prop) (list (list (quote prop) (rx-kid el 0) (rx-bytes-of (rx-kid el 1)) (rx-bytes-of (rx-kid el 2)))))
           (else (quote ())))))
 (define (rx-nested-items el)                                       ; a nested union (not negated) adds its items
   (if (%eq (%car (rx-bytes-of (rx-kid el 1))) 117) (rx-class-items (rx-kid el 2)) (quote ())))

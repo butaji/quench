@@ -1,7 +1,7 @@
 ; js-lib.qc: the JS builtins on js.qc's object model, and the hooks js.qc leaves to them. (lib-install G)
 ; fills the global object G once the realm's prototypes exist.
 (define (lib-install g)
-  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
+  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-date g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
