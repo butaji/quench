@@ -434,7 +434,7 @@
               (let ((e (own-entry o k)))
                 (if (%null? e) (proto-get o k recv) (entry-get e recv)))))))
 ; an object whose own properties are all in its shape (no class keys of its own)
-(define (shaped-plain? o) (if (dict? o) #f (let ((c (%load o 2))) (if (%eq? c (quote array)) #f (not (%eq? c (quote string)))))))
+(define (shaped-plain? o) (if (dict? o) #f (let ((c (%load o 2))) (if (%eq? c (quote array)) #f (if (%eq? c (quote typed)) #f (not (%eq? c (quote string))))))))
 (define (shape-get o i k recv)
   (if (%lt i 0) (proto-get o k recv)
       (let ((v (%load (%load o T-SLOTS) i)))
