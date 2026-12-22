@@ -45,7 +45,7 @@
         (word-set! cx s i v))))
 (define (in-maker? cx m) (let ((u (base (%load cx UNIT-NAME)))) (pair? (keep-if (fn (r) (mem? u (r-makers r))) (tag-maker cx m)))))
 (define (tag-put! cx s i rows v f ls)
-  (if (pair? ls) (each (fn (l) (record-puts! cx s i (tag-cells cx rows l) v)) ls) (report! cx f s (quote unknown-tag))))
+  (if (pair? ls) (each (fn (l) (record-puts! cx s i (tag-cells cx rows l) v)) ls) (begin (report! cx f s (quote unknown-tag)) (each (fn (t) (record-put! cx s i (%cdr t) v)) rows))))
 (define (tag-maker cx m) (keep-if r-tagged? (rows-of-maker cx m)))
 (define (maker-tags! cx b as)
   (each (fn (r) (let ((tf (tag-arg (b-params b) as (r-tag-arg r))) (vf (tag-arg (b-params b) as (r-val-arg r))))
