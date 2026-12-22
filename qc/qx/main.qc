@@ -87,6 +87,18 @@
          (run! (quote bc) (list (list (quote fn) (quote (expand)) (list (quote expand) (quoted (kept 13)))) (kept 12)) slot)))
 ; the same, once the program passes slow.qc's rules
 (define (checked-expand! files extra slot) (begin (load! files extra 13) (check-slow! files) (expand-kept! slot)))
+; the same for a text that doesn't depend on the program run (a runtime, a parser): kept on disk by the hash of
+; its files, extra and the expander, so it is expanded once per change of its sources; name names it, so a new
+; hash replaces the old file
+(define (EXPANDED) (in-root "target/qx-expand"))
+(define (expand-once! name files extra slot)
+  (let* ((key (itos (%rem (+ (* 31 (hashes (append (in-roots (quote ("qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc"))) files) 7)) (%hash (%sys-show extra))) 140737488355327)))
+         (file (cat (list (EXPANDED) "/" name "." key ".kq"))))
+    (if (%sys-load (list file) #f slot) (kept slot)
+        (begin (checked-expand! files extra slot)
+               (each (fn (n) (if (starts? (%symcat name ".") n) (%sys-remove (cat (list (EXPANDED) "/" n))) #f)) (%sys-list (EXPANDED)))
+               (%sys-run (list (list "mkdir" "-p" (EXPANDED))) 10000)
+               (if (%sys-save slot file) (kept slot) (fail (%symcat "cannot write " file)))))))
 
 ; ---- slow.qc's rules: a program's definitions are checked once per change of them or of the rules
 (define (CHECKED) (in-root "target/qx-slow-checked"))
@@ -143,8 +155,8 @@
     (else (fail (cat (list "no language " lang))))))
 ; the parser of lang from the tree root, into slot
 (define (parser! lang root slot)
-  (let ((row (lang-row lang)))
-    (expand! (map (fn (f) (cat (list root "/" f))) (%car row)) (list (%car (%cdr row))) slot)))
+  (let* ((row (lang-row lang)) (files (map (fn (f) (cat (list root "/" f))) (%car row))) (entry (list (%car (%cdr row)))))
+    (if (%eq? root (ROOT)) (expand-once! (%symcat "parser-" lang) files entry slot) (expand! files entry slot))))
 ; whether a source is a module: a .mjs name, or flags: [... module ...] in Test262 front matter
 (define (module? src name)
   (if (ends? ".mjs" name) #t
@@ -168,18 +180,27 @@
 ; js.qc, then every qc/kernel/js-*.qc in name order
 (define (JS-FILES) (%cons "qc/kernel/js.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (ends? ".qc" n) #f)) (%sys-list (in-root "qc/kernel"))))))
 (define (LUA-ARGS) (quote (1 1 1)))
-; the Lua term around run (forms over the Lua language), its parser bound as lua-parser-fn: slot
+; the Lua term around files (forms over the Lua language), its parser bound as lua-parser-fn
 (define (lua-term! files more)
   (begin (parser! (quote lua) (ROOT) 3) (checked-expand! (append (spec-files (LUA-FILES)) files) more 4)
          (list (list (quote fn) (quote (lua-parser-fn)) (kept 4)) (kept 3))))
-(define (lua-run-term tree args) (lua-term! (quote ()) (list (list (quote lua-run-p) (quote lua-parser-fn) (quoted tree) (quoted args)))))
-(define (lua-free! tree slot) (checked-expand! (spec-files (LUA-FILES)) (list (list (quote lua-run) (quoted tree) (quote argv))) slot))
-; the JS term around more (forms over the JS language), its front end bound as js-parser-fn (eval and Function
-; parse with it) and js-regex-parse (RegExp)
-(define (js-term! files more)
-  (begin (parser! (quote js-front) (ROOT) 3) (checked-expand! (append (spec-files (JS-FILES)) files) more 4)
-         (list (list (quote fn) (quote (front)) (list (list (quote fn) (quote (js-parser-fn js-regex-parse)) (kept 4)) (quote (%car front)) (quote (%cdr front)))) (kept 3))))
-(define (js-term tree) (js-term! (quote ()) (list (list (quote js-run-p) (quote js-parser-fn) (quoted tree)))))
+; a chunk's run: the runtime's entry (expanded once, slot 4) applied to the tree and the arguments
+(define (lua-run-term tree args)
+  (begin (parser! (quote lua) (ROOT) 3)
+         (expand-once! "lua-run-p" (spec-files (LUA-FILES)) (quote ((fn (lua-tree lua-args) (lua-run-p lua-parser-fn lua-tree lua-args)))) 4)
+         (list (list (quote fn) (quote (lua-parser-fn)) (list (kept 4) (quoted tree) (quoted args))) (kept 3))))
+; a chunk's term with argv free, the subject of P1 (the entry in slot 16)
+(define (lua-free tree)
+  (begin (expand-once! "lua-run-argv" (spec-files (LUA-FILES)) (quote ((fn (lua-tree) (lua-run lua-tree argv)))) 16)
+         (list (kept 16) (quoted tree))))
+; the JS term around files, its front end bound as js-parser-fn (eval and Function parse with it) and
+; js-regex-parse (RegExp)
+(define (js-front run) (list (list (quote fn) (quote (front)) (list (list (quote fn) (quote (js-parser-fn js-regex-parse)) run) (quote (%car front)) (quote (%cdr front)))) (kept 3)))
+(define (js-term! files more) (begin (parser! (quote js-front) (ROOT) 3) (checked-expand! (append (spec-files (JS-FILES)) files) more 4) (js-front (kept 4))))
+(define (js-term tree)
+  (begin (parser! (quote js-front) (ROOT) 3)
+         (expand-once! "js-run-p" (spec-files (JS-FILES)) (quote ((fn (js-tree) (js-run-p js-parser-fn js-tree)))) 4)
+         (js-front (list (kept 4) (quoted tree)))))
 ; the mix of term with nothing static, into slot
 (define (mix! term slot)
   (begin (expand! (in-roots (quote ("qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
@@ -193,7 +214,7 @@
   (case kind
     ((kq) (begin (load! (list file) (quote ()) 4) (run! (quote bc) (list (quote %car) (quoted (kept 4))) 4)))
     ((surface) (checked-expand! (list file) (quote ()) 4))
-    ((lua) (let ((t (file-tree! (quote lua) file 2))) (begin (lua-free! t 5) (lua-run-term t args))))
+    ((lua) (lua-run-term (file-tree! (quote lua) file 2) args))
     ((js) (js-term (file-tree! (quote js) file 2)))
     ((lua-main) (lua-term! (list file) (quote ())))
     ((js-main) (js-term! (list file) (quote ())))
@@ -223,10 +244,10 @@
       ((data) (if (%sys-eval (quote bc) t 7) (%sys-show (%sys-value 7)) (%symcat "error: " (%sys-value 7))))
       ((meta) (begin (form! "qc/kernel/eval.qc" 6) (outcome (quote bc) (list (quote let) (list (list (quote run) (kept 6))) (list (quote run) (quoted t))) 7)))
       ((mix) (let ((e (mix! t 7))) (if e e (outcome (quote bc) (kept 7) 7))))
-      ((p1) (let ((e (mix! (kept 5) 7))) (if e e (outcome (quote bc) (with-argv args (kept 7)) 7))))
-      ((residual) (let ((e (mix! (kept 5) 7))) (if e e (%sys-show (value-of (quote bc) (quoted (kept 7)) 7)))))
+      ((p1) (let ((e (mix! (lua-free (kept 2)) 7))) (if e e (outcome (quote bc) (with-argv args (kept 7)) 7))))
+      ((residual) (let ((e (mix! (lua-free (kept 2)) 7))) (if e e (%sys-show (value-of (quote bc) (quoted (kept 7)) 7)))))
       ((term) (%sys-show (value-of (quote bc) (quoted t) 7)))
-      ((free) (%sys-show (value-of (quote bc) (quoted (kept 5)) 7)))
+      ((free) (%sys-show (value-of (quote bc) (quoted (lua-free (kept 2))) 7)))
       (else (fail (cat (list "no tier " tier)))))))
 
 ; ---- the commands: (NAME USAGE RUN), RUN a function of the words after the name
@@ -274,8 +295,8 @@
                    (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (fail (%sys-text (%cdr v))) (out (%sys-text v))))))))
 (define (cmd-p1 ws)
   (let* ((f (one ws "kq-p1 FILE.lua")) (t0 (%sys-clock)))
-    (begin (lua-free! (file-tree! (quote lua) f 2) 5)
-           (let ((e (mix! (kept 5) 7)))
+    (begin (file-tree! (quote lua) f 2)
+           (let ((e (mix! (lua-free (kept 2)) 7)))
              (begin (err (list "mix " (itos (- (%sys-clock) t0)) " ms"))
                     (if e (fail e) (say (list (%sys-show (with-argv (LUA-ARGS) (value-of (quote bc) (quoted (kept 7)) 7)))))))))))
 ; prof: the command with every kernel run counted; the top functions by instructions, on stderr

@@ -108,6 +108,8 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%sys-out", 2, super::sys::out, Shape::Plain),
     ("%sys-load", 3, super::sys::load, Shape::Plain),
     ("%sys-mtime", 1, super::sys::mtime, Shape::Plain),
+    ("%sys-save", 2, super::sys::save, Shape::Plain),
+    ("%sys-remove", 1, super::sys::remove, Shape::Plain),
     ("%sys-allocated", 0, super::sys::allocated, Shape::Plain),
     ("%sys-lock", 1, super::sys::lock, Shape::Plain),
     ("%sys-rename", 2, super::sys::rename, Shape::Plain),

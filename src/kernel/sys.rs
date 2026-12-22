@@ -328,8 +328,8 @@ pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 /// `(%sys-load PATHS EXTRA SLOT)`: the forms of each file of PATHS in order, then the elements of EXTRA,
-/// as one list kept in SLOT (a program read without passing through the caller's heap): #t, or #f with the
-/// error's text kept.
+/// as one list kept in SLOT (a program read without passing through the caller's heap); with EXTRA #f, the
+/// one form of the one file itself: #t, or #f with the error's text kept.
 pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = m.int(a[2]).ok_or("%sys-load: the slot is an int")? as usize;
     let mut forms = Vec::new();
@@ -341,9 +341,11 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
             Err(e) => { failed = Some(e); break }
         }
     }
+    // EXTRA #f: the files hold one form, kept as itself (a saved term)
+    let one = a[1] == W::FALSE;
     forms.extend(items(&lift(a[1])));
     let ok = failed.is_none();
-    keep(slot, failed.map_or_else(|| list(forms.into_iter()), |e| sym(&e)));
+    keep(slot, failed.map_or_else(|| if one && forms.len() == 1 { forms.remove(0) } else { list(forms.into_iter()) }, |e| sym(&e)));
     Ok(if ok { W::TRUE } else { W::FALSE })
 }
 
@@ -370,4 +372,18 @@ pub fn rename(m: &Mem, a: &[W]) -> Result<W, Fault> {
 /// `(%sys-allocated)`: the words the objects of the last finished kernel run on this thread took.
 pub fn allocated(m: &Mem, _: &[W]) -> Result<W, Fault> {
     m.mk_int(super::allocated_words() as i64)
+}
+
+/// `(%sys-save SLOT PATH)`: writes slot SLOT's value to the file PATH as text that `%sys-load` reads back: #t,
+/// or #f when it cannot.
+pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let slot = m.int(a[0]).ok_or("%sys-save: the slot is an int")? as usize;
+    let text = KEPT.with(|k| k.borrow().get(slot).map(super::write).unwrap_or_default());
+    Ok(if std::fs::write(arg(a, 1), text).is_ok() { W::TRUE } else { W::FALSE })
+}
+
+/// `(%sys-remove PATH)`: deletes the file: #t, or #f when it cannot.
+pub fn remove(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let _ = m;
+    Ok(if std::fs::remove_file(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
 }
