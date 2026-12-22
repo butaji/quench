@@ -9,10 +9,10 @@
 (define (jones-pair r) (if (= (int-in (nth r 0)) 0) (one-in (nth r 2)) (quote ())))
 (define (over base ps i) (let ((b (int-in (nth base i)))) (sum (map (fn (p) (let ((d (- (int-in (nth p i)) b))) (if (< d 0) 0 d))) ps))))
 (define (TWIN-JOBS) (map (fn (n) (job (quote qc) (quote qc) (%symcat n ".qc") (quote ()))) (JONES)))
-(define (twin r) (if (= (int-in (nth r 0)) 0) (let ((t (one-in (nth r 2)))) (let ((own (%cons (quote let) (%cons (keep (fn (b) (not (%eq? (%car b) (quote append%)))) (nth t 1)) (%cdr (%cdr t)))))) (list (work own) (tests own)))) (quote ())))
+(define (twin r) (if (= (int-in (nth r 0)) 0) (let ((t (one-in (nth r 2)))) (let ((own (%cons (quote let) (%cons (keep (fn (b) (not (%eq? (part-in b 0) (quote append%)))) (nth t 1)) (tail-in t 2))))) (list (work own) (tests own)))) (quote ())))
 (define (kept-work p) (+ (int-in (nth p 0)) (int-in (nth p 2))))
 (define (kept-tests p) (nth p 3))
-(define (past measure base ps twins i) (let ((b (measure base))) (sum (map (fn (p) (let ((d (- (- (measure (%car p)) b) (nth (%cdr p) i)))) (if (< d 0) 0 d))) (zip ps twins)))))
+(define (past measure base ps twins i) (let ((b (measure base))) (sum (map (fn (p) (let ((d (- (- (measure (%car p)) b) (int-in (nth (%cdr p) i))))) (if (< d 0) 0 d))) (zip ps twins)))))
 (define (GROWTH-UNIT)
   (quote ("local t@ = {n = @, name = 'unit @', list = {1, 2, 3}}"
           "function t@:add(a, b)"
