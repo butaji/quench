@@ -577,7 +577,7 @@
 (define (native-ctor name n run) (mkfn (quote ctor) run name n))
 (define (fn-kind f) (%load f 5))
 (define (constructor? f)
-  (if (callable? f) (let ((k (%load f 5))) (if (%eq? k (quote normal)) #t (if (%eq? k (quote base)) #t (if (%eq? k (quote derived)) #t (%eq? k (quote ctor)))))) #f))
+  (if (callable? f) (let ((k (%load f 5))) (if (%eq? k (quote normal)) #t (if (%eq? k (quote base)) #t (if (%eq? k (quote derived)) #t (if (%eq? k (quote ctor)) #t (%eq? k (quote bctor))))))) #f))
 (define (js-call f this args)
   (if (callable? f) ((%load f 3) this args (quote ())) (throw-type (quote not-a-function))))
 (define (js-construct f args nt)
@@ -596,10 +596,14 @@
             (if (callable? f) (ordinary-has-instance f v) (throw-type (quote instanceof-non-callable)))
             (truthy? (js-call h f (list1 v)))))))
 (define (ordinary-has-instance f v)
-  (if (%eq? (%load f 5) (quote bound)) (js-instanceof v (%load (%load f 4) 0))
+  (if (bound-fn? f) (js-instanceof v (bound-target f))
       (if (not (obj? v)) #f
           (let ((p (js-get f (quote prototype))))
             (if (obj? p) (proto-chain-has? (get-proto v) p) (throw-type (quote prototype-not-object)))))))
+; a bound function's run answers BOUND-TARGET (an unforgeable new.target) with its target
+(define BOUND-TARGET (%alloc 1))
+(define (bound-fn? f) (let ((k (%load f 5))) (if (%eq? k (quote bound)) #t (%eq? k (quote bctor)))))
+(define (bound-target f) ((%load f 3) (quote ()) (quote ()) BOUND-TARGET))
 (define (proto-chain-has? o p) (if (obj? o) (if (%eq? o p) #t (proto-chain-has? (get-proto o) p)) #f))
 
 ; ---- operators ----

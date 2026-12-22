@@ -37,7 +37,8 @@
 (define (shorten s) (let ((bs (bytes s))) (if (< (len bs) 300) s (%symcat (text (take bs 300)) (quote ...)))))
 
 ; ---- the corpora ----
-; (name dir kind files want tiers args): files is an extension (the dir's files ending in it) or a list of
+; (name dir kind files want tiers args [in-dir]): in-dir runs each job in dir, on the file's name, as the
+; corpus's expected outputs (error messages name the script as given) assume; files is an extension (the dir's files ending in it) or a list of
 ; stems; want is a header tag's bytes (its first line's value, then whether \n escapes and a final newline
 ; apply), `expected` (the stem's .expected file), or `bc` (the bytecode's output: the meta tier must agree).
 (define (KQ-TAG) (quote ((59 32 61 62 32) #f)))
@@ -54,7 +55,7 @@
         (list (quote lua) (quote qc/kernel/lua-tests/) (quote lua) (quote .lua) (LUA-TAG) (quote (p1 bc bin)) (quote (1 1 1)))
         (list (quote lua-prims) (quote qc/kernel/lua-prims/) (quote lua) (quote .lua) (LUA-TAG) (quote (p1 bc bin)) (quote (1 1 1)))
         (list (quote js) (quote qc/kernel/js-tests/) (quote js) (quote .js) (JS-TAG) (quote (bc)) (quote ()))
-        (list (quote lua-suite) (quote tests/lua/) (quote lua) (quote .lua) (quote expected) (quote (bc)) (quote ()))
+        (list (quote lua-suite) (quote tests/lua/) (quote lua) (quote .lua) (quote expected) (quote (bc)) (quote ()) (quote in-dir))
         (list (quote random) (quote ()) (quote random) (range 0 200) (quote bc) (quote (meta)) (quote ()))))
 
 (define (files row)
@@ -83,7 +84,11 @@
 (define (limit) 60000)
 (define (qx) (%car (%sys-args)))
 ; Tier bin runs the quench binary that `qx build` made at the run's start (BIN), as a user would.
-(define (BIN) (quote target/qx-check-quench))
+(define (BIN) (%symcat (dir-of (qx)) (quote qx-check-quench)))
+; The directory part of a path, with its final slash.
+(define (dir-of p)
+  (let cut ((r (rev (bytes p) (quote ()))))
+    (if (%null? r) "" (if (= (%car r) 47) (text (rev r (quote ()))) (cut (%cdr r))))))
 (define (job tier kind file args)
   (if (%eq? tier (quote bin)) (append (list (BIN) file) args) (append (list (qx) (quote job) tier kind file) args)))
 (define (outcome r)
@@ -92,7 +97,7 @@
         (if (= status -1) (%symcat (quote timeout-after-ms-) (itos (nth r 1)))
             (%symcat (quote error:) (text (line (bytes (nth r 3)))))))))
 ; The jobs' results: (status ms stdout stderr) each, in job order.
-(define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3)))) (range 0 (%sys-run js (limit)))))
+(define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3 4)))) (range 0 (%sys-run js (limit)))))
 (define (run-jobs js) (map outcome (run-all js)))
 (define (TMP) (quote /tmp/qx-check-))
 (define (tmp name) (cat (list (TMP) name (quote .kq))))
@@ -110,8 +115,12 @@
   (let ((fs (files row)) (name (nth row 0)) (kind (nth row 2)) (args (nth row 6)))
     (let ((cases (map (fn (f) (list f (want-of row f))) fs)))
       (keep (fn (c) (picked? name (nth c 1)))
-            (map (fn (tier) (list name tier (map (fn (c) (list (%car c) (nth c 1) (job tier kind (%car c) args))) cases)))
+            (map (fn (tier) (list name tier (map (fn (c) (list (%car c) (nth c 1) (job-in row tier kind (%car c) args))) cases)))
                  (append (nth row 5) (if (%eq? (nth row 4) (quote bc)) (quote (oracle)) (quote ()))))))))
+(define (job-in row tier kind f args)
+  (if (if (< 7 (len row)) (%eq? (nth row 7) (quote in-dir)) #f)
+      (%cons (nth row 1) (job tier kind (text (drop-n (bytes f) (len (bytes (nth row 1))))) args))
+      (job tier kind f args)))
 (define (oracle-tier c) (if (%eq? (nth c 1) (quote oracle)) (list (nth c 0) (nth c 1) (map (fn (k) (list (nth k 0) (nth k 1) (append (take (nth k 2) 2) (%cons (quote bc) (drop-n (nth k 2) 3))))) (nth c 2))) c))
 (define (CELLS) (map oracle-tier (append-all (map cells-of (CORPORA)))))
 (define (append-all xss) (if (%null? xss) (quote ()) (append (%car xss) (append-all (%cdr xss)))))
@@ -238,7 +247,7 @@
       (if (< n 5)
           (let ((best (let scan ((i 0) (b -1)) (if (= i (len ms)) b (scan (+ i 1) (if (mem? i taken) b (if (if (< b 0) #t (< (nth ms b) (nth ms i))) i b)))))))
             (if (< best 0) 0
-                (begin (%write 2 (cat (list (quote slow) (sp) (itos (nth ms best)) (sp) (quote ms) (sp) (%sys-show (drop-n (nth jobs best) 2)))))
+                (begin (%write 2 (cat (list (quote slow) (sp) (itos (nth ms best)) (sp) (quote ms) (sp) (%sys-show (let ((j (nth jobs best))) (if (%eq? (nth j 1) (quote job)) (drop-n j 2) j))))))
                        (pick (+ n 1) (%cons best taken)))))
           0))))
 ; Jobs run longest first (by the last run's times, kept in TIMES), so the run ends when the cores do.
@@ -260,15 +269,57 @@
       (let ((raw (unorder ord rs (len jobs))))
         (%sys-write (TIMES) (%sys-show (append (map (fn (i) (list (key (nth jobs i)) (nth (nth raw i) 1))) (range 0 (len jobs))) (keep (fn (t) (if (has? (fn (j) (%eq? (key j) (%car t))) jobs) #f #t)) (last-times)))))
         raw))))
-; The quench binary for tier bin is built first: `qx build BIN`, whose failure fails the run.
+;; ---- the start: build, the P1 probe, quench's own size, startup and memory ----
+; P1 of the smallest Lua program must finish in (PROBE-LIMIT); when it doesn't, every P1 job fails with
+; the probe's outcome as its own and none of them runs (the cause is mix over the Lua interpreter, one
+; cause, not one per program).
+(define (PROBE) (job (quote p1) (quote lua) (quote qc/kernel/lua-tests/01-arith.lua) (quote (1 1 1))))
+(define (PROBE-LIMIT) 10000)
+(define (EMPTY) (quote /tmp/qx-check-empty.lua))
+; quench's attributes, recorded in (LIMITS); each may only shrink, and a smaller one is recorded.
+(define (LIMITS) (quote qc/qx/quench-limits.kq))
+(define (START-JOBS)
+  (list (%cons (PROBE-LIMIT) (PROBE)) (list (quote wc) (quote -c) (BIN)) (list (BIN) (EMPTY))
+        (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY))))
+(define (number-after needle t) (let ((r (find-tail (bytes needle) (bytes t)))) (if r (%car (%sys-parse (text (word (skip-blank r))))) -1)))
+(define (number-before-blank t) (%car (%sys-parse (text (word (skip-blank (bytes t)))))))
+(define (quench-attrs rs)
+  (list (list (quote size-bytes) (number-before-blank (nth (nth rs 1) 2)))
+        (list (quote startup-rss-kb) (nth (nth rs 2) 4))
+        (list (quote startup-ir) (number-after (quote "Collected :") (nth (nth rs 3) 3)))))
+(define (quench-laws attrs)
+  (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
+    (let ((ls (map (fn (a) (let ((lim (nth (%car (keep (fn (w) (%eq? (%car w) (%car a))) was)) 1)))
+                             (list (%symcat (quote quench-) (%car a))
+                                   (if (< (nth a 1) 0) (quote not-measured) (if (< lim (nth a 1)) (cat (list (itos (nth a 1)) (quote " > ") (itos lim))) #t))
+                                   (nth a 1) lim)))
+                   attrs)))
+      (if (has? (fn (l) (if (%eq? (nth l 1) #t) (< (nth l 2) (nth l 3)) #f)) ls)
+          (%sys-write (LIMITS) (%sys-show (map (fn (i) (let ((l (nth ls i)) (a (nth attrs i))) (list (%car a) (if (%eq? (nth l 1) #t) (nth a 1) (nth l 3))))) (range 0 (len ls))))) 0)
+      (map (fn (l) (list (nth l 0) (if (%eq? (nth l 1) #t) #t (nth l 1)))) ls))))
+; The start jobs run with the cells' jobs, P1's after them once the probe finished in time.
 (define (main)
   (let ((built (%car (run-all (list (list (qx) (quote build) (BIN)))))))
-    (if (= (nth built 0) 0) (main-on (CELLS))
+    (if (= (nth built 0) 0)
+        (begin (%sys-write (EMPTY) "") (main-on (CELLS)))
         (begin (say (list (quote build:) (sp) (outcome built))) 1))))
+(define (p1? j) (if (< 3 (len j)) (%eq? (nth j 2) (quote p1)) #f))
+(define (run-staged jobs)
+  (let ((first (run-ordered (append (START-JOBS) (keep (fn (j) (if (p1? j) #f #t)) jobs)))))
+    (let ((probe (%car first)) (n (len (START-JOBS))))
+      (let ((later (if (= (nth probe 0) 0) (run-ordered (keep p1? jobs)) (quote ()))))
+        (%cons (take first n)
+               (let fill ((js jobs) (rs (drop-n first n)) (ps later))
+                 (if (%null? js) (quote ())
+                     (if (p1? (%car js))
+                         (if (= (nth probe 0) 0) (%cons (%car ps) (fill (%cdr js) rs (%cdr ps)))
+                             (%cons (list 1 0 "" (%symcat (quote "p1 probe (01-arith): ") (outcome probe))) (fill (%cdr js) rs ps)))
+                         (%cons (%car rs) (fill (%cdr js) (%cdr rs) ps))))))))))
 (define (main-on cells)
   (let ((start (%sys-clock))
         (jobs (append-all (map (fn (c) (map (fn (k) (nth k 2)) (nth c 2))) cells))))
-    (let ((raw (run-ordered jobs)))
+    (let ((staged (run-staged jobs)))
+    (let ((raw (%cdr staged)) (qlaws (if (picked? (quote law) (quote law)) (quench-laws (quench-attrs (%car staged))) (quote ()))))
     (slowest jobs raw)
     (let ((outs (map outcome raw)))
     (let ((per (split outs (map (fn (c) (len (nth c 2))) cells))))
@@ -283,11 +334,11 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (offline-laws)) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (offline-laws) qlaws)) (quote ()))))
               (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))
-                (if (= (+ fails lfails) 0) 0 1)))))))))))
+                (if (= (+ fails lfails) 0) 0 1))))))))))))
 ; ---- Test262: `qx check test262 [FILTER...]` ----
 ; Each test under tests/test262/test/FILTER (a folder or a file; the sample when none) runs as a script on
 ; the kernel (`qx kq-js`) once per mode its flags allow, after the harness (assert.js, sta.js, the async
