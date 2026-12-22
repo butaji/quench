@@ -1,0 +1,1 @@
+../../kernel/lib/text.qc
