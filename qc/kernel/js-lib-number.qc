@@ -14,7 +14,7 @@
     (begin
       (def-rows NUMP (number-proto-rows))
       (def-rows N (number-static-rows))
-      (def-number-consts N (number-consts))
+      (def-consts N (number-consts))
       (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)
       (def-data N (quote parseInt) (js-get g (quote parseInt)) 5)
       N)))
@@ -44,8 +44,6 @@
   (list (list "EPSILON" 2.220446049250313e-16) (list "MAX_VALUE" 1.7976931348623157e308)
         (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
-(define (def-number-consts o rows)
-  (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-number-consts o (%cdr rows))))))
 
 ; ---- the static predicates ----
 (define (fin? x) (if (fnan? x) #f (if (finf? x) #f #t)))
