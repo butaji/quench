@@ -11,7 +11,6 @@
 
 (define (date-this v) (if (cls? v (quote date)) (%load v 3) (throw-type (quote incompatible-receiver))))
 (define (date-store o t) (begin (%store o 3 t) t))
-(define (date-head args) (if (%null? args) (quote ()) (%car args)))
 
 (define (date-fields t)
   (let ((f (%alloc DT-FIELDS)) (day (cal-day-of-ms t)) (msd (cal-ms-in-day t)))
@@ -68,7 +67,7 @@
   (let* ((t (date-this this)) (vals (date-coerce args maxn)) (base (if (nan? t) (if zn 0 NOTNUM) t)))
     (if (nan? base) NOTNUM (date-store this (date-with base f0 vals)))))
 (define (date-set-year this args)
-  (let* ((t (date-this this)) (y (to-number (date-head args))))
+  (let* ((t (date-this this)) (y (to-number (first args))))
     (if (nan? y) (date-store this NOTNUM)
         (date-store this (date-with (if (nan? t) 0 t) DT-YEAR (%cons (date-century (date-to-int y)) (quote ())))))))
 (define (date-century y)

@@ -25,8 +25,6 @@
   (if (%lt i (%len dst)) (begin (%store dst i (%load src (%add i q))) (drop-go dst src q (%add i 1))) dst))
 (define (mag-drop m q)
   (let ((L (%len m))) (if (%lt q L) (drop-go (%alloc (%sub L q)) m q 0) (%alloc 0))))
-(define (fill-list b xs i)
-  (if (%null? xs) b (begin (%store b i (%car xs)) (fill-list b (%cdr xs) (%add i 1)))))
 (define (mag-of-list xs) (fill-list (%alloc (len xs)) xs 0))
 (define (int-limbs n) (if (%eq? n 0) (quote ()) (%cons (%and n BIG-MASK) (int-limbs (%shr n BIG-BITS)))))
 (define (mag-of-int n) (mag-of-list (int-limbs n)))
@@ -82,7 +80,6 @@
   (let* ((k (radix-chunk r)) (m (%alloc (%add (%div (%mul (len cs) 6) BIG-BITS) 2))))
     (mag-copy m (parse-go cs r k m 0 0 0 1))))
 
-(define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 (define (div-pass m i rem d)
   (if (%lt i 0) rem
       (let ((t (%add (%mul rem BIG-BASE) (%load m i))))

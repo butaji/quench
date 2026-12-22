@@ -85,10 +85,9 @@
 (define (dst-copy-props o v skip)
   (if (nullish? v) 0
       (let ((s (to-object v)))
-        (for-each-key (own-keys s)
-          (fn (k) (if (mem? k skip) 0
+        (each (fn (k) (if (mem? k skip) 0
                       (let ((d (gopd s k)))
-                        (if (%null? d) 0 (if (has-flag? d 2) (def-data o k (js-get s k) 7) 0)))))))))
+                        (if (%null? d) 0 (if (has-flag? d 2) (def-data o k (js-get s k) 7) 0))))) (own-keys s)))))
 (define (dst-obj-rest rest sc mode)
   (if (%null? rest) #f
       (let ((rf (dst-ref rest sc mode)) (pf (dst-put rest sc mode)))
@@ -110,7 +109,7 @@
                (else (cx-arr-pat (kid p 1) (kid-or p 2) sc mode))))
         (else (let ((el (dst-elem-node p sc mode))) (fn (env v) (el env (fn (e) v)))))))
 
-(define (tpl-freeze o) (begin (prevent-extensions o) (for-each-key (own-keys o) (fn (k) (tpl-freeze-key o k)))))
+(define (tpl-freeze o) (begin (prevent-extensions o) (each (fn (k) (tpl-freeze-key o k)) (own-keys o))))
 (define (tpl-freeze-key o k)
   (let ((e (gopd o k)))
     (if (%null? e) 0 (js-define o k (mkdesc (quote ()) (quote ()) (quote ()) (%or 512 128))))))
