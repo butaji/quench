@@ -144,7 +144,7 @@
             (fn (t o) (let ((b (ym-slots t))) (ym-text b (pd-cal-suffix (%load b YM-CAL) (options-of o))))))
         (bi "toJSON" 0 (quote any) (quote ())
             (fn (t) (let ((b (ym-slots t))) (ym-text b (pd-cal-pick (%load b YM-CAL) (quote auto))))))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (ym-text (ym-slots t) EMPTY)))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (begin (ym-slots t) (dtf-temporal-text t a b))))
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote PlainYearMonth-not-primitive))))
         (bi "toPlainDate" 1 (quote any) (quote (any))
             (fn (t v) (ym-to-pd rl (ym-slots t) v)))))
