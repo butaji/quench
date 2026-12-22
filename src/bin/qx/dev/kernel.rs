@@ -16,6 +16,6 @@ pub fn command(name: &str, args: &[String], eval: fn(&[u8]) -> Result<Value, Str
 pub fn surface(args: &[String]) -> Result<(), String> {
     let text = args.iter().map(|f| super::source::checked_text(f)).collect::<Result<Vec<_>, _>>()?;
     let term = super::lua_kernel::expand(&text.join("\n"))?;
-    println!("{}", show(&ql::kernel::run_bc_source(term.as_bytes())?));
+    println!("{}", show(&ql::kernel::run_source(term.as_bytes())?));
     Ok(())
 }

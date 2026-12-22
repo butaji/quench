@@ -16,11 +16,52 @@
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (bool c) (if c #t #f))
 
-; ---- objects and tables: word 0 is the entries, a body [count, key 1, value 1 .. key C, value C] of C slots
-; (C a power of 2; the sizes are literals, a top-level number reads as nil here), open-addressed by %hash,
-; or () while the object has none. A key is never removed: a nil value marks a dead slot, so a probe
-; still passes it. A body keeps a quarter of its slots free (a body of 2 may be full, and a probe gives up
-; after C slots); a fuller one doubles, keeping its live slots. A JS object's word 4 is its length.
+; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (lib/shape.qc)
+; and word T-SLOTS its named values. While the shape is not DICT the values sit in a block by slot, and a
+; new string key is a shape transition. Any other key, or one past SHAPE-MAX, makes the object a dictionary:
+; its shape becomes DICT and word T-SLOTS a hash body [count, key 1, value 1 .. key C, value C] of C slots
+; (C a power of 2), open-addressed by %hash, or () while it has none. A key is never removed, in either
+; mode: a nil value marks a dead key, so a probe still passes it. A body keeps a quarter of its slots free
+; (a body of 2 may be full, and a probe gives up after C slots); a fuller one doubles, keeping its live slots.
+(define (dict? o) (%eq? (%load o T-SHAPE) DICT))
+(define (get-own o k)
+  (if (dict? o) (body-get o k)
+      (let ((i (shape-slot (%load o T-SHAPE) k))) (if (%lt i 0) (quote ()) (%load (%load o T-SLOTS) i)))))
+(define (set-own o k v)
+  (if (dict? o) (body-set o k v)
+      (let ((i (shape-slot (%load o T-SHAPE) k)))
+        (if (%lt i 0) (shape-put o k v) (%store (%load o T-SLOTS) i v)))))
+; the position of k among o's own entries (its slot), or -1
+(define (own-pos o k)
+  (if (dict? o) (let ((w (vslot o k))) (if (%lt w 0) -1 (%sub (%div w 2) 1))) (shape-slot (%load o T-SHAPE) k)))
+; the first own entry with a value at position j or after, as the list (key value), or ()
+(define (own-from o j)
+  (if (dict? o) (body-from (%load o T-SLOTS) j) (slots-from (%load o T-SHAPE) (%load o T-SLOTS) j)))
+(define (body-from b j)
+  (if (if (%null? b) #t (%le (cap b) j)) (quote ())
+      (let ((v (%load b (%add 2 (%mul 2 j))))) (if (%null? v) (body-from b (%add j 1)) (%cons (key-at b j) (list1 v))))))
+(define (slots-from s b j)
+  (if (%le (shape-count s) j) (quote ())
+      (let ((v (%load b j))) (if (%null? v) (slots-from s b (%add j 1)) (%cons (shape-key s j) (list1 v))))))
+; the key in slot j of shape s
+(define (shape-key s j) (if (%eq (%load s 2) j) (%load s 1) (shape-key (%load s 0) j)))
+(define (shape-put o k v)
+  (let* ((s (%load o T-SHAPE))
+         (t (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k 0) (quote ()))))
+    (if (%null? t) (begin (to-dict o) (body-set o k v))
+        (begin (%store (slots-room o (shape-count s)) (shape-count s) v) (%store o T-SHAPE t)))))
+; o's value block with room for slot n
+(define (slots-room o n)
+  (let ((b (%load o T-SLOTS)))
+    (if (if (%null? b) #f (%lt n (%len b))) b
+        (let ((nb (%alloc (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
+          (begin (copy-words b nb 0 n) (%store o T-SLOTS nb) nb)))))
+(define (copy-words from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (copy-words from to (%add i 1) n)) 0))
+(define (to-dict o)
+  (let ((ks (shape-keys (%load o T-SHAPE))) (b (%load o T-SLOTS)))
+    (begin (%store o T-SHAPE DICT) (%store o T-SLOTS (quote ())) (dict-fill o ks b 0))))
+(define (dict-fill o ks b i)
+  (if (%null? ks) 0 (begin (body-set o (%car ks) (%load b i)) (dict-fill o (%cdr ks) b (%add i 1)))))
 (define (cap b) (%div (%sub (%len b) 1) 2))
 (define (key-at b i) (%load b (%add 1 (%mul 2 i))))
 (define (probe b k i n)
@@ -28,13 +69,13 @@
         ((%null? (key-at b i)) -1)
         ((%eq? (key-at b i) k) (%add 2 (%mul 2 i)))
         (else (probe b k (%and (%add i 1) (%sub (cap b) 1)) (%sub n 1)))))
-; the word of k's value in o's body, or -1 when o has no entry for k
+; the word of k's value in a dictionary o's body, or -1 when o has no entry for k
 (define (vslot o k)
-  (let ((b (%load o 0)))
+  (let ((b (%load o T-SLOTS)))
     (if (%null? b) -1 (probe b k (%and (%hash k) (%sub (cap b) 1)) (cap b)))))
-(define (get-own o k) (let ((w (vslot o k))) (if (%lt w 0) (quote ()) (%load (%load o 0) w))))
-(define (set-own o k v)
-  (let ((w (vslot o k))) (if (%lt w 0) (put-raw (room o) k v) (%store (%load o 0) w v))))
+(define (body-get o k) (let ((w (vslot o k))) (if (%lt w 0) (quote ()) (%load (%load o T-SLOTS) w))))
+(define (body-set o k v)
+  (let ((w (vslot o k))) (if (%lt w 0) (put-raw (room o) k v) (%store (%load o T-SLOTS) w v))))
 (define (fill-nil ix i) (if (%lt i (%len ix)) (begin (%store ix i (quote ())) (fill-nil ix (%add i 1))) ix))
 (define (new-body n) (fill-nil (%alloc (%add 1 (%mul 2 n))) 1))
 (define (free-slot b i) (if (%null? (key-at b i)) i (free-slot b (%and (%add i 1) (%sub (cap b) 1)))))
@@ -43,10 +84,10 @@
     (begin (%store b (%add 1 (%mul 2 i)) k) (%store b (%add 2 (%mul 2 i)) v) (%store b 0 (%add 1 (%load b 0))))))
 ; o's body with a free slot for one more key: made, or doubled when it has no quarter left free
 (define (room o)
-  (let ((b (%load o 0)))
-    (cond ((%null? b) (let ((nb (new-body 2))) (begin (%store o 0 nb) nb)))
+  (let ((b (%load o T-SLOTS)))
+    (cond ((%null? b) (let ((nb (new-body 2))) (begin (%store o T-SLOTS nb) nb)))
           ((%le (%add 1 (%load b 0)) (%sub (cap b) (%div (cap b) 4))) b)
-          (else (let ((nb (rehash b (new-body (%mul 2 (cap b))) 0))) (begin (%store o 0 nb) nb))))))
+          (else (let ((nb (rehash b (new-body (%mul 2 (cap b))) 0))) (begin (%store o T-SLOTS nb) nb))))))
 (define (rehash b nb i)
   (if (%lt i (cap b))
       (let ((k (key-at b i)) (v (%load b (%add 2 (%mul 2 i)))))

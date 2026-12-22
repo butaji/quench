@@ -2,7 +2,8 @@
 //! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check.qc) runs these as its jobs.
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
-//! `lua` (a Lua chunk, run with ARGS), `js` (a script), `random` (FILE is the index of one of
+//! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
+//! bound as `lua-parser-fn`: the quench binary's Lua entry), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
 //! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK)
 //! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
@@ -26,7 +27,7 @@ fn cek(term: &str) -> String {
 }
 
 fn bc(term: &str) -> String {
-    outcome(ql::kernel::run_bc_source(term.as_bytes()))
+    outcome(ql::kernel::run_source(term.as_bytes()))
 }
 
 /// `program` run by the evaluator, itself a KQ expression, on bytecode.
@@ -37,7 +38,7 @@ fn meta(program: &str) -> String {
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
     let mix = expand(compiled(MIX_SRC))?;
-    let v = ql::kernel::run_bc_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
+    let v = ql::kernel::run_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),
         _ => Ok(v),
@@ -69,6 +70,7 @@ fn term(kind: &str, file: &str, args: &[&str]) -> Result<(String, Option<String>
             Ok((kq_term(&tree, args)?, Some(kq_term_with(&tree, "argv")?)))
         }
         "js" => Ok((jstree::kq_term(&jstree::kq_tree(&src, file)?)?, None)),
+        "lua-main" => Ok((super::lua_kernel::main_term(&String::from_utf8_lossy(&src))?, None)),
         _ => Err(format!("no kind {kind}")),
     }
 }
@@ -79,7 +81,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
     Ok(match tier {
         "cek" => cek(&t),
         "bc" => bc(&t),
-        "data" => ql::kernel::run_bc_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
+        "data" => ql::kernel::run_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
         "meta" => meta(&t),
         "mix" => mix_residual(&t, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r))),
         "p1" => {

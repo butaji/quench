@@ -1,18 +1,19 @@
 ; lua-table.qc: Lua tables on the values of lua.qc: raw access (norm-key, raw-get, tset), the array part, and
-; the metatable steps of indexing and assignment (index, set-index). A table is the 4-word block described in lua.qc.
+; the metatable steps of indexing and assignment (index, set-index). A table is the object of layout.qc.
 
-; a Lua table: word 0 its entries (keys other than 1..n; see lang.qc), word 1 its metatable,
-; word 2 the array part (a block holding the values of keys 1..n), word 3 n. A table is created at run
-; time: reset keeps its allocation and stores residual.
+; a Lua table: the object of layout.qc, its own entries being the keys other than 1..n (see lang.qc).
+; A table is created at run time: reset keeps its allocation and stores residual.
 (define (table0)
-  (let ((t (%alloc 4))) (%store t 0 (quote ())) (%store t 1 (quote ())) (%store t 2 (quote ())) t))
+  (let ((t (%alloc T-WORDS)))
+    (begin (%store t T-SHAPE ROOT) (%store t T-META (quote ())) (%store t T-ARRAY (quote ()))
+           (%store t T-SLOTS (quote ())) t)))
 (define (mktable) (reset (table0)))
 (define (fill-items t vs i)
   (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
 (define (tset t k v) (tset-at NOSITE t k v))
 ; t[k0] = v at the site s: a nil or NaN key is an error there
 (define (tset-at s t k0 v)
-  (let* ((k (norm-key k0)) (n (%load t 3)))
+  (let* ((k (norm-key k0)) (n (%load t T-N)))
     (if (%null? k) (lua-error-at s (quote "table index is nil")) 0)
     (if (if (flt? k) (fnan? k) #f) (lua-error-at s (quote "table index is NaN")) 0)
     (if (if (int? k) (if (%lt 0 k) (%le k (%add n 1)) #f) #f)
@@ -20,33 +21,30 @@
         (set-own t k v))))
 ; slot i of the array part is set; a nil in the last slot shrinks n past the nils before it
 (define (ta-put t i v)
-  (begin (%store (%load t 2) i v)
-         (if (if (%null? v) (%eq? i (%sub (%load t 3) 1)) #f) (%store t 3 (ta-trim (%load t 2) i)) 0)))
+  (begin (%store (%load t T-ARRAY) i v)
+         (if (if (%null? v) (%eq? i (%sub (%load t T-N) 1)) #f) (%store t T-N (ta-trim (%load t T-ARRAY) i)) 0)))
 (define (ta-trim b m) (if (if (%lt 0 m) (%null? (%load b (%sub m 1))) #f) (ta-trim b (%sub m 1)) m))
 ; the value v is appended as slot n+1, then the entry of key n+2 (if any) joins the array part
 (define (ta-push t v)
-  (let ((n (%load t 3)))
-    (begin (%store (ta-room t n) n v) (%store t 3 (%add n 1)) (ta-take t))))
+  (let ((n (%load t T-N)))
+    (begin (%store (ta-room t n) n v) (%store t T-N (%add n 1)) (ta-take t))))
 ; the slots of the array part's block (0 before it exists)
-(define (ta-cap t) (let ((b (%load t 2))) (if (%null? b) 0 (%len b))))
+(define (ta-cap t) (let ((b (%load t T-ARRAY))) (if (%null? b) 0 (%len b))))
 (define (ta-room t n)
-  (let ((b (%load t 2)) (cap (ta-cap t)))
+  (let ((b (%load t T-ARRAY)) (cap (ta-cap t)))
     (if (%lt n cap) b
         (let ((nb (%alloc (%add 4 (%mul 2 cap)))))
-          (begin (ta-copy b nb 0 n) (%store t 2 nb) nb)))))
-(define (ta-copy from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (ta-copy from to (%add i 1) n)) 0))
+          (begin (copy-words b nb 0 n) (%store t T-ARRAY nb) nb)))))
 (define (ta-take t)
-  (let ((w (vslot t (%add (%load t 3) 1))))
-    (if (%lt w 0) 0
-        (let ((v (%load (%load t 0) w)))
-          (if (%null? v) 0 (begin (%store (%load t 0) w (quote ())) (ta-push t v)))))))
+  (let* ((k (%add (%load t T-N) 1)) (v (get-own t k)))
+    (if (%null? v) 0 (begin (set-own t k (quote ())) (ta-push t v)))))
 ; a table's own entry (raw), then its metatable's __index (a table is indexed again, a fn called)
 ; a float key with an integer value is that integer
 (define (norm-key k) (if (flt? k) (if (%feq k (%i2f (%f2i k))) (%f2i k) k) k))
 (define (raw-get t k0)
   (let ((k (norm-key k0)))
-    (if (if (int? k) (if (%lt 0 k) (%le k (%load t 3)) #f) #f)
-        (%load (%load t 2) (%sub k 1))
+    (if (if (int? k) (if (%lt 0 k) (%le k (%load t T-N)) #f) #f)
+        (%load (%load t T-ARRAY) (%sub k 1))
         (get-own t k))))
 (define (index t k)
   (if (table? t)
