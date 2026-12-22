@@ -255,7 +255,6 @@
         (lua-bnot n s))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list)
-(define (cx-const v) (fn (env) v))
 (define (cx-var name sc)
   (let ((i (slot-of name sc)))
     (cond ((%lt i 0) (cx-global name))
@@ -274,9 +273,6 @@
         ((%null? (%cdr es)) (last (%car es) sc))
         (else (let ((h (cx (%car es) sc)) (t (cx-list (%cdr es) sc last)))
                 (fn (env) (let ((v (h env))) (%cons v (t env))))))))
-(define (cx-and a b) (fn (env) (let ((x (a env))) (if (truthy? x) (b env) x))))
-(define (cx-or a b) (fn (env) (let ((x (a env))) (if (truthy? x) x (b env)))))
-(define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
 ; a function literal: its frame holds the names (lead: the call's this first) and the locals, unset
 (define (cx-fn lead names locals run)
   (fn (env) (fn (this args)
