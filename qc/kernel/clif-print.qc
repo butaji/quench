@@ -144,7 +144,7 @@
 
 (define (bound-val cx x v)
   (if (head? v (quote unset)) (k! (NIL-WORD))
-      (if (pair? v) (loaded cx x (fn () (list (%load cx CUR-SELF) (%mul 8 (%add (CLO-CAPS) (%cdr v))))))
+      (if (pair? v) (let ((w (loaded cx x (fn () (list (%load cx CUR-SELF) (%mul 8 (%add (CLO-CAPS) (%cdr v)))))))) (begin (root! cx w) w))
           (bx cx v))))
 (define (arg-val cx a)
   (let ((b (if (sym? a) (env-get cx a) 0)))
