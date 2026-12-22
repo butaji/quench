@@ -33,7 +33,7 @@
          (%store fx FL (arr m 0)) (%store fx EDGES (arr m (quote ()))) (%store fx WHY (arr m 0)) (%store fx TOPS (arr m 0)) (%store fx IDLE (arr m 0))
          (%store fx LOOSE (quote ())) (%store fx OWN (quote ())) (%store fx CELLK (arr m 0)) (%store fx CELLI (arr m 0)) (%store fx NODE (arr m 0))
          (%store fx OWNER (%alloc 0)) (%store fx SCORE (%alloc 0)) (%store fx THREAD (%alloc 0)) (%store fx CLASH (%alloc 0)) (%store fx EQS (%alloc 0))
-         (%store fx RESETS (quote ())) (%store fx CYCLIC (%alloc 0)) (%store fx GROUP (%alloc 0)) (%store fx LOW (%alloc 0)) (%store fx AHEAD (%alloc 0))
+         (%store fx RESETS (%alloc 0)) (%store fx CYCLIC (%alloc 0)) (%store fx GROUP (%alloc 0)) (%store fx LOW (%alloc 0)) (%store fx AHEAD (%alloc 0))
          (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (%alloc 0)) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
          (%store fx NEEDS (%alloc 0)) (%store fx FEEDS (%alloc 0)) (%store fx CALLS (quote ())) (%store fx LEANS (%alloc 0)) fx)))
 
