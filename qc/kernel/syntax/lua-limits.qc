@@ -40,13 +40,11 @@
 (define (stmts-lines ss acc) (if (%null? ss) acc (stmts-lines (%cdr ss) (%cons (stmt-line (%car ss)) (parts-lines (%cdr (%car ss)) acc)))))
 (define (parts-lines xs acc) (if (%null? xs) acc (parts-lines (%cdr xs) (if (block-in (%car xs)) (block-lines (%car xs) acc) acc))))
 
-(define (scope active nact labels) (list active nact labels))
-(define (block-jumps b sc until? s) (stmts-jumps (%cdr b) (%car sc) (fld sc 1) (fld sc 1) (fld sc 2) (quote ()) until? s))
 (define (stmts-jumps ss active nact start labels pend until? s)
   (if (%null? ss) pend
       (let* ((x (%car ss)) (rest (%cdr ss)))
         (case (%car x)
-          ((goto) (stmts-jumps rest active nact start labels (if (label-line (fld x 1) labels) pend (%cons (list (fld x 1) (fld x 2) nact) pend)) until? s))
+          ((goto) (stmts-jumps rest active nact start labels (if (label-line (fld x 1) labels) pend (%cons (%cons (fld x 1) (%cons (fld x 2) nact)) pend)) until? s))
           ((label) (stmts-jumps rest active nact start (%cons (new-label x labels s) labels) (land x pend (if (if until? #f (labels-only? rest)) start nact) active nact s) until? s))
           ((local) (stmts-jumps rest (rev-onto (%cdr (fld x 1)) active) (%add nact (len (%cdr (fld x 1)))) start labels pend until? s))
           ((localfunc) (stmts-jumps rest (%cons (fld x 1) active) (%add nact 1) start labels pend until? s))
@@ -58,7 +56,7 @@
          (let* ((ns (loop-names x)) (inner (stmts-jumps (%cdr (%car ps)) (rev-onto ns active) (%add nact (len ns)) nact labels (quote ()) (%eq? (%car x) (quote repeat)) s)))
            (parts-jumps (%cdr ps) x active nact labels (raised inner nact pend) s)))
         (else (parts-jumps (%cdr ps) x active nact labels pend s))))
-(define (raised gs nact pend) (if (%null? gs) pend (let ((g (%car gs))) (%cons (list (%car g) (fld g 1) nact) (raised (%cdr gs) nact pend)))))
+(define (raised gs nact pend) (if (%null? gs) pend (let ((g (%car gs))) (%cons (%cons (%car g) (%cons (%car (%cdr g)) nact)) (raised (%cdr gs) nact pend)))))
 (define STATE "(for state)")
 (define (loop-names x)
   (case (%car x)
@@ -73,14 +71,14 @@
 (define (land x gs lnact active nact s)
   (let ((bad (early-goto (fld x 1) gs lnact)))
     (if (%null? bad) (keep (fn (g) (not (%eq? (%car g) (fld x 1)))) gs)
-        (fail (at-line s (fld x 2) (cat (list "<goto " (fld x 1) "> at line " (int-text (fld bad 1)) " jumps into the scope of local "
-                                              (quoted (decl-name (fld active (%sub (%sub nact 1) (fld bad 2))))))))))))
+        (fail (at-line s (fld x 2) (cat (list "<goto " (fld x 1) "> at line " (int-text (%car (%cdr bad))) " jumps into the scope of local "
+                                              (quoted (decl-name (fld active (%sub (%sub nact 1) (%cdr (%cdr bad)))))))))))))
 (define (early-goto n gs lnact)
-  (cond ((%null? gs) gs) ((if (%eq? (%car (%car gs)) n) (%lt (fld (%car gs) 2) lnact) #f) (%car gs)) (else (early-goto n (%cdr gs) lnact))))
+  (cond ((%null? gs) gs) ((if (%eq? (%car (%car gs)) n) (%lt (%cdr (%cdr (%car gs))) lnact) #f) (%car gs)) (else (early-goto n (%cdr gs) lnact))))
 (define (check-jumps b vars t)
-  (let ((left (block-jumps b (scope (rev-onto vars (quote ())) (len vars) (quote ())) #f (tsrc t))))
+  (let* ((n (len vars)) (left (stmts-jumps (%cdr b) (rev-onto vars (quote ())) n n (quote ()) (quote ()) #f (tsrc t))))
     (if (%null? left) 0
-        (let ((g (last-of left))) (ps-error-line t (cat (list "no visible label " (quoted (%car g)) " for <goto> at line " (int-text (fld g 1)))))))))
+        (let ((g (last-of left))) (ps-error-line t (cat (list "no visible label " (quoted (%car g)) " for <goto> at line " (int-text (%car (%cdr g))))))))))
 
 (define (check-ups f cx t)
   (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (nm-set-of (map decl-name (cx-active cx))))) #f)

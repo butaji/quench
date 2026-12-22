@@ -65,7 +65,6 @@
           ((if (%eq? t (quote index)) (%eq? (%car (kid e 2)) (quote str)) #f) (%cons (quote field) (%symbytes (%cdr (kid e 2)))))
           ((%eq? t (quote method)) (%cons (quote method) (kid e 2)))
           (else NO-NAME))))
-(define (rec-desc r) (if (%null? r) EMPTY (desc-of (%car r) (%cdr r))))
 (define (site-desc s) (let ((d (%cdr s))) (if (pair? d) (desc-of (%car d) (%cdr d)) EMPTY)))
 (define (name-rec n sc)
   (cond ((%null? (addr n sc)) (%cons (quote global) n))

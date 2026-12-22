@@ -17,8 +17,9 @@
       (let ((r (eval-priv-names (%cdr sc))) (n (sc-name (%car sc))))
         (if (if (sym? n) (%eq? (%symbyte n 0) 35) #f) (%cons n r) r))))
 
-(define (direct-eval-value v goal sc env)
-  (if (str? v) (let ((u (parse-script (sc-realm sc) v goal))) (eval-script (%car u) (callers-sc (%cdr u) sc) env)) v))
+(define (eval-at goal sc) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
+(define (direct-eval-value v at env)
+  (if (str? v) (let* ((sc (%load at 1)) (u (parse-script (sc-realm sc) v (%load at 0)))) (eval-script (%car u) (callers-sc (%cdr u) sc) env)) v))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
@@ -51,10 +52,9 @@
   (if (%null? ns) 0
       (begin (if (%eq? (var-home (%car ns) sc 0) (quote local)) (throw-syntax (quote eval-declaration)) 0)
              (param-var-scan (%cdr ns) sc))))
-(define (note-global-lex lex rm)
-  (if (%null? lex) 0
-      (begin (tbl-put! (realm-lex rm) (sc-name (%car lex)) (%cons (sc-kind (%car lex)) (cell (sc-kind (%car lex)) (if (tdz-kind? (sc-kind (%car lex))) TDZ (quote ())))))
-             (note-global-lex (%cdr lex) rm))))
+(define (note-global-lex defs rm)
+  (if (%null? defs) 0
+      (let* ((p (%car defs)) (d (%car p))) (begin (tbl-put! (realm-lex rm) (sc-name d) (%cons (sc-kind d) (%cdr p))) (note-global-lex (%cdr defs) rm)))))
 (define (eval-global-check ns sc rm)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)
