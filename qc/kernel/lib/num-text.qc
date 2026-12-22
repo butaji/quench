@@ -1,5 +1,5 @@
 (define big-mask 268435455)
-(define (big-of-int n) (if (= n 0) (quote ()) (%cons (%and n big-mask) (big-of-int (%shr n 28)))))
+(define (big-of-int n) (if (= n 0) (quote ()) (%cons (if (%lt n 0) (%neg (%rem n 268435456)) (%and n big-mask)) (big-of-int (%div n 268435456)))))
 (define (big-limb a) (if (%null? a) 0 (%car a)))
 (define (big-zero? a) (if (%null? a) #t #f))
 (define (big-len a) (if (%null? a) 0 (+ 1 (big-len (%cdr a)))))
