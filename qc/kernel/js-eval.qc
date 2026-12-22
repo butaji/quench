@@ -18,8 +18,9 @@
         (if (if (sym? n) (%eq? (%symbyte n 0) 35) #f) (%cons n r) r))))
 
 (define (eval-at goal sc) (let ((b (%alloc 2))) (begin (%store b 0 goal) (%store b 1 sc) b)))
-(define (direct-eval-value v at env)
-  (if (str? v) (let* ((sc (%load at 1)) (u (parse-script (sc-realm sc) v (%load at 0)))) (eval-script (%car u) (callers-sc (%cdr u) sc) env)) v))
+(define (direct-eval-value v at here)
+  (if (str? v) (let* ((sc (%load at 1)) (u (parse-script (sc-realm sc) v (%load at 0)))) (eval-script (%car u) (callers-sc (%cdr u) sc) (%load here 0))) v))
+(define (indirect-eval-value v at) (direct-eval-value v at (box (quote ()))))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
