@@ -69,7 +69,7 @@
     (if (< 0 (%sys-mtime path)) path
         (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (itos (%rem (%hash (%sys-show (%sys-args))) 1000000)) ".tmp"))))
           (begin (%sys-run (list (list "mkdir" "-p" dir)) 10000) (timed-step label (fn () (make tmp path)))
-                 (if (%sys-rename tmp path) path (fail (%symcat "cannot write " path))))))))
+                 (if (if (%sys-rename tmp path) 1 (< 0 (%sys-mtime path))) path (fail (%symcat "cannot write " path))))))))
 (define STARTED (%sys-clock))
 (define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
 (define (base-of p) (%slice p (%byte-len (dir-of p)) (%byte-len p)))
