@@ -17,6 +17,7 @@
            (%store f 3 (dtf-fmod (%add days 4) 7))
            (%store f 4 (%div ms-day 3600000)) (%store f 5 (%rem (%div ms-day 60000) 60))
            (%store f 6 (%rem (%div ms-day 1000) 60)) (%store f 7 (%rem ms-day 1000))
+           (%store f 8 (quote ())) (%store f 9 (quote ())) (%store f 10 (quote ()))
            (%store f 11 t) (%store f 12 off)
            f)))
 
