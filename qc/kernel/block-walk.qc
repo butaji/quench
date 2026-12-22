@@ -29,7 +29,7 @@
   (if (covers? cx (%load c 0) f) 0 (cell-widen! cx c f (%load c 0) (%load c 1))))
 (define (covers? cx old f)
   (if (%eq (%or (f-kinds old) (f-kinds f)) (f-kinds old))
-      (if (if (%le (f-lo old) (f-lo f)) (%le (f-hi f) (f-hi old)) 0)
+      (if (if (%lt (int? f) (int? old)) 1 (if (%le (f-lo old) (f-lo f)) (%le (f-hi f) (f-hi old)) 0))
           (if (if (known-lits? old) (if (known-lits? f) (within-sites? (f-lits f) (f-lits old)) 0) 1)
               (if (known-sites? old) (if (known-sites? f) (holds-sites? cx (f-sites f) (f-sites old)) 0) (if (known-sites? f) (%null? (f-sites f)) 1)) 0) 0) 0))
 (define (within-sites? xs ys) (cond ((%null? xs) 1) ((%null? ys) 0) ((%eq (%car xs) (%car ys)) (within-sites? (%cdr xs) (%cdr ys))) ((%lt (%car ys) (%car xs)) (within-sites? xs (%cdr ys))) (else 0)))
