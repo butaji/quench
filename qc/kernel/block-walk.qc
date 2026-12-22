@@ -123,7 +123,7 @@
 (define (s-pair? s) (%lt 1 (%load s 4)))
 (define (pair-site! cx i) (begin (if (s-pair? (site cx i)) 0 (%store (site cx i) 4 3)) i))
 
-(define (leak! cx f) (if (known-sites? f) (map (fn (i) (leak-site! cx i)) (f-sites f)) 0))
+(define (leak! cx f) (if (known-sites? f) (map (fn (i) (leak-site! cx i)) (if (%eq (%and (f-kinds f) (MADE)) 0) (places-of cx f) (f-sites f))) 0))
 (define (leak-site! cx i)
   (let ((s (site cx i)))
     (if (escaped? s) 0
@@ -257,9 +257,11 @@
   (if (known-sites? f)
       (map (fn (n) (let ((s (site cx n))) (if (s-leaked? s) (leak! cx v) (begin (cell-grow! cx (field-cell s (quote all) ZERO) v) (cell-grow! cx (field-cell s (if (index? i) i (quote rest)) (if (index? i) ZERO NONE)) v))))) (f-sites f))
       (leak! cx v)))
+(define (asked cx) (field-cell (site cx (%load cx STATE-SITE)) (quote asked) (of-kind (quote float))))
 (define (op-seg cx op fs)
-  (cond ((%eq? op (quote %seg-resume)) (begin (cell-grow! cx (%load cx RESUMES) (cadr fs)) (cell-read cx (%load cx EXITS))))
-        ((%eq? op (quote %seg-bind)) (begin (leak! cx (%car fs)) (either cx (call-fact cx (cadr fs) (list ZERO)) (cell-read cx (%load cx EXITS)))))
+  (cond ((%eq? op (quote %seg-ask)) (cell-read cx (asked cx)))
+        ((%eq? op (quote %seg-resume)) (begin (cell-grow! cx (%load cx RESUMES) (cadr fs)) (cell-read cx (%load cx EXITS))))
+        ((%eq? op (quote %seg-bind)) (begin (cell-grow! cx (asked cx) (%car fs)) (either cx (call-fact cx (cadr fs) (list ZERO)) (cell-read cx (%load cx EXITS)))))
         (else (let ((r (call-fact cx (%car fs) (list (if (%eq? op (quote %seg-suspend)) (at-sites (of-kind (quote ptr)) (quote ())) ZERO)))))
                 (case op
                   ((%seg-run) (either cx r (cell-read cx (%load cx EXITS))))
@@ -324,7 +326,7 @@
 (define (hold-not cx x v env deep) (if (name? x) (%cons (%cons x (other-than (held cx x env deep) v)) env) env))
 (define (hold-truth cx x yes env deep)
   (let ((f (lit-fact cx (quote #f))))
-    (if yes (hold-not cx x f (hold-not cx x ZERO env deep) deep) (hold cx x (either cx ZERO f) env deep))))
+    (if yes (hold-not cx x f (hold-not cx x ZERO env deep) deep) (hold cx x (one-of cx ZERO f) env deep))))
 (define (proof-name cx x e yes env0 lets deep)
   (let ((env (hold-truth cx x yes env0 deep)))
     (if (if e (pair? (%cdr e)) 0) (proof cx (%cdr e) yes env lets deep) env)))
@@ -336,7 +338,7 @@
 (define (join-env cx as bs end acc deep)
   (if (if (%eq? as end) 1 (%eq? bs end)) acc
       (let ((x (%car (%car as))))
-        (join-env cx (%cdr as) bs end (hold cx x (either cx (%cdr (%car as)) (held cx x bs deep)) acc deep) deep))))
+        (join-env cx (%cdr as) bs end (hold cx x (one-of cx (%cdr (%car as)) (held cx x bs deep)) acc deep) deep))))
 (define (proof-call cx b as yes env deep)
   (if (if b (if (any-of? b) 0 (%lt deep PROOF-DEEP)) 0)
       (hold-all cx as (proof-of cx b yes (map (fn (a) (held cx a env deep)) as) deep) env deep)
