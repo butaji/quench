@@ -1,4 +1,5 @@
 (define (install-bigint-statics f)
+  (def-data (js-get f (quote prototype)) SYM-TOSTRINGTAG (quote BigInt) 4)
   (def-builtins f (list (bi (quote asIntN) 2 (quote any) (quote (any any)) (fn (t bits n) (big-as-n bits n #t)))
                         (bi (quote asUintN) 2 (quote any) (quote (any any)) (fn (t bits n) (big-as-n bits n #f))))))
 (define (to-index v)

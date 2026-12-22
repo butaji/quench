@@ -1,5 +1,5 @@
 (define CAL-CNI-PAIRS
-  (quote (1900 4025640 1901 6452512 1902 5040720 1903 3761317 1904 6055088 1905 4499888 1906 3233124
+  (quote (1899 5287248 1900 4025640 1901 6452512 1902 5040720 1903 3761317 1904 6055088 1905 4499888 1906 3233124
   1907 5658272 1908 4240784 1909 2848034 1910 5272864 1911 3912278 1912 6337104 1913 4760752
   1914 3361461 1915 5778128 1916 4347568 1917 2930323 1918 5429904 1919 4184359 1920 6613280
   1921 5034576 1922 3646678 1923 6071648 1924 4598624 1925 3103572 1926 5664064 1927 4254352
@@ -408,13 +408,6 @@
 (define (cal-code-index c cy mc ov)
   (let ((m (if (code-of-cal? c mc) (cal-code-find c cy mc 1) (throw-range (quote invalid-month-code)))))
     (if (= m 0) (cal-code-fallback c cy mc ov) m)))
-(define (cal-resolve-month c y mo mc ov cur)
-  (cond ((not (%null? mo))
-         (let ((m (int-trunc mo)))
-           (if (%null? mc) m
-               (if (= m (cal-code-index c y mc ov)) m (throw-range (quote month-code-mismatch))))))
-        ((not (%null? mc)) (cal-code-index c y mc ov))
-        (else cur)))
 (define (pd-era c y m d)
   (case c
     ((gregory) (if (>= y 1) (list (quote ce) y) (list (quote bce) (- 1 y))))
