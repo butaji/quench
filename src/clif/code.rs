@@ -283,7 +283,7 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or(self.bodies[i].as_ref().map(|_| base + offs[i])).unwrap_or(0)).collect();
+        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).unwrap_or(0)).collect();
         let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
         let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
