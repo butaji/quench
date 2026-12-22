@@ -1,7 +1,7 @@
 (new-shape
  (fn (p k slot fl n)
-   (let ((s (%alloc 6)))
-     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 p)) (f (%store s 5 (quote ())))) s))))
+   (let ((s (%alloc 8)))
+     (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 p)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ())))) s))))
 (ROOT (new-shape (quote ()) (quote ()) -1 0 0))
 (shape-count (fn (s) (%load s 0)))
 (shape-slot
