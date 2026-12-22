@@ -18,7 +18,6 @@
 (define (n4 t a b c d) (nd t (list a b c d)))
 (define (str-of s) (%cons (quote str) (list-of-text s)))
 (define (str-bytes bs) (%cons (quote str) bs))
-(define (src-text a b) (str-bytes (bytes a b)))
 (define (is-tag? n t) (if (%eq? (%kind n) (quote list)) (if (%eq? (%kind (%car n)) (quote list)) (same-list? (%car n) (tag t)) 0) 0))
 (define (same-list? a b) (if (%null? a) (%null? b) (if (%null? b) 0 (if (%eq? (%car a) (%car b)) (same-list? (%cdr a) (%cdr b)) 0))))
 (define (kid n i) (nth n (%add i 1)))
@@ -330,8 +329,8 @@
           (next!)
           (set! STRICT s) (set! IN-FN f) (set! IN-GEN g) (set! IN-ASYNC y) (set! ALLOW-IN i) (set! IN-PARAMS q) (set! IN-STATIC st)
           (if (%eq? kind (quote FuncDecl))
-              (nd kind (list name params body gen async a (src-text a end)))
-              (nd kind (list name params body gen async (src-text a end) method))))))))
+              (nd kind (list name params body gen async a (text a end)))
+              (nd kind (list name params body gen async (text a end) method))))))))
 (define (acc-check! acc f)
   (if acc
       (let ((ps (kid f 1)))
