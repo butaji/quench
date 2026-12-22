@@ -515,7 +515,7 @@
            (set-own g (quote arg) argt)
            g)))
 (define (main-chunk tree)
-  (let* ((bs (tree-bits tree NO-BITS)) (b (%car bs)) (fx (bits-facts b))) (begin (%store SEEN-FACTS 0 fx) (chunk-fn-at tree (%cdr bs) (%symcat (quote "@") (kid tree 2)) (quote ()) fx #f (bit-on? b ENV-BIT)))))
+  (let* ((bs (kid tree 5)) (b (%car bs)) (fx (bits-facts b))) (begin (%store SEEN-FACTS 0 fx) (chunk-fn-at tree (%cdr bs) (%symcat (quote "@") (kid tree 2)) (quote ()) fx #f (bit-on? b ENV-BIT)))))
 (define (lua-run tree args)
   (reset (begin (on-overflow (fn (u) (raise (quote "stack overflow"))))
                 (on-nomem (fn (u) (raise (quote "not enough memory"))))

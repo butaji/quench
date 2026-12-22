@@ -193,7 +193,7 @@
         ((tag? t (quote index)) t)
         (else (ps-error (words (quote (syntax error)))))))
 (define (chunk!)
-  (let* ((b (block! 0 (quote ()))) (el PREV-LINE)) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) (append-1 b (list (quote endline) el)) CHUNK ACT-LINES (list SRC 0 N))))
+  (let* ((b (block! 0 (quote ()))) (el PREV-LINE)) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) (append-1 b (list (quote endline) el)) CHUNK ACT-LINES (list SRC 0 N) (tree-bits b NO-BITS))))
 (define (block! loop? vars)
   (let ((act ACTIVE) (nact NACT) (labels LABELS) (bnact BNACT) (pend PEND))
     (set! BNACT NACT) (set! PEND (quote ()))

@@ -450,7 +450,7 @@
 (define (chunk-take n xs)
   (if (if (%null? xs) #t (%eq? n 0)) (quote ()) (%cons (%car xs) (chunk-take (%sub n 1) (%cdr xs)))))
 (define (chunk-fn t src envarg) (chunk-fn-strip t src envarg #f))
-(define (chunk-fn-strip t src envarg strip) (let* ((bs (tree-bits t NO-BITS)) (b (%car bs))) (chunk-fn-at t (%cdr bs) src envarg (note-facts! (facts-join (%load SEEN-FACTS 0) (bits-facts b))) strip (bit-on? b ENV-BIT))))
+(define (chunk-fn-strip t src envarg strip) (let* ((bs (kid t 5)) (b (%car bs))) (chunk-fn-at t (%cdr bs) src envarg (note-facts! (facts-join (%load SEEN-FACTS 0) (bits-facts b))) strip (bit-on? b ENV-BIT))))
 (define (chunk-fn-at t strs src envarg fx0 strip env?)
   (let ((fx (snoc fx0 strip)) (names (%cons (kid t 2) src)))
     (if (not-null? envarg) (env-chunk-fn t strs names (%car envarg) fx) (chunk-plain-fn t strs names fx env?))))
