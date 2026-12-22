@@ -67,7 +67,7 @@
          (su (if (= su0 U-AUTO) U-NS su0))
          (lu (if (= lu0 U-AUTO) (larger-unit U-HOUR su) lu0)))
     (begin (if (> lu su) (throw-range (quote invalid-largest-unit)) 0)
-           (tt-check-inc su inc)
+           (check-increment su inc)
            (list lu su inc mode))))
 (define (zdt-date-part o1 o2 lu)
   (let* ((f1 (zdt-fields o1)) (f2 (zdt-fields o2))

@@ -66,7 +66,6 @@
   (let* ((r (iso-parse s)) (f (%load r ISO-FORM)) (c (iso-cal-id r))
          (y (%load r ISO-Y)) (m (%load r ISO-M)) (d (%load r ISO-D)))
     (cond ((= (%load r ISO-Z) 1) (iso-bad))
-          ((if (%null? (%load r ISO-TZ)) #f (%eq? (pd-zone-id (%load r ISO-TZ)) #f)) (iso-bad))
           ((if (= f ISO-FORM-MD) (%eq? c (quote iso8601)) #f)
            (pmd-ref-block (quote iso8601) (cal-month-code (quote iso8601) PMD-REF m) d (quote reject)))
           ((if (= f ISO-FORM-DATE) (cal-valid-date? y m d) #f)
