@@ -1,2 +1,2 @@
-((driver qc/kernel/lib/table.qc qc/qx/guard.qc qc/qx/main.qc)
+((driver qc/kernel/lib/table.qc qc/qx/guard.qc qc/qx/link.qc qc/qx/main.qc)
  (printer qc/kernel/clif.qc qc/kernel/ops.qc qc/kernel/block.qc qc/kernel/block-walk.qc qc/kernel/block-raw.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc))

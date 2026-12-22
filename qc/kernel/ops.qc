@@ -13,4 +13,4 @@
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) maybe-float 1) (%clock () float 1)
   (%sys-parse () data 1) (%sys-args () argv 1) (%sys-list () texts 1) (%sys-value () data 1) (%sys-result () column 1) (%sys-read () maybe-sym 1) (%sys-env () maybe-sym 1)
   (%sys-write () failure 1) (%sys-pack () failure 1) (%sys-run () int 1) (%sys-clock () int 1) (%sys-mtime () int 1) (%sys-allocated () int 1) (%sys-set-args () int 1) (%sys-count () int 1) (%sys-out () int 1)
-  (%sys-eval () truth 1) (%sys-load () truth 1) (%sys-save () truth 1) (%sys-cd () truth 1) (%sys-remove () truth 1) (%sys-lock () truth 1) (%sys-link () any 1) (%sys-rename () truth 1) (%exit () never 1))))
+  (%sys-eval () truth 1) (%sys-load () truth 1) (%sys-save () truth 1) (%sys-cd () truth 1) (%sys-remove () truth 1) (%sys-lock () truth 1) (%sys-link () fn 1) (%sys-rename () truth 1) (%exit () never 1))))

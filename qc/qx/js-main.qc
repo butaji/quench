@@ -8,4 +8,4 @@
               (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) (%cons (quote error) (%symcat "Uncaught SyntaxError: " (%sys-text (%cdr tree))))
                   (js-run-p parse tree file goal))))))))
 (define (ran r) (if (%null? r) (%cons (quote error) "the program ran nothing: it returned no value") r))
-(ran (quench-js js-parser-fn))
+(let ((p (linked-program))) (if (%eq? p "") (ran (quench-js js-parser-fn)) (run-linked p)))

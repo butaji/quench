@@ -32,7 +32,7 @@
 (define (byte-plus b k) (if (%eq? b (quote any)) b (%add b k)))
 (define (word-of cx a) (let ((b (if (sym? a) (byte-of cx a) (quote any)))) (if (%eq? b (quote any)) b (%shr b 3))))
 (define (raw-get cx a f)
-  (cond ((%eq? (known-sites? f) 0) TOP)
+  (cond ((%eq? (known-sites? f) 0) (if (%eq? (word-of cx a) 0) INT TOP))
         (else (let ((is (places-of cx f)) (w (word-of cx a))) (if (%null? is) (either cx OPAQUE (cell-read cx (%load cx RAW))) (join-over cx (fn (s) (raw-field cx s w)) is NONE))))))
 (define (raw-field cx s w)
   (cond ((%eq? w 0) INT)
