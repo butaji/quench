@@ -59,7 +59,7 @@
            (%store r (R-EVALERRP) (mkobj e (quote object) (quote ())))
            (%store r (R-URIERRP) (mkobj e (quote object) (quote ())))
            (%store r (R-AGGERRP) (mkobj e (quote object) (quote ()))))))
-(define (realm-new nul hole empty) (let ((r (%alloc (REALM-SIZE)))) (begin (realm-protos! r nul hole) (realm-more! r empty) (%store r (R-AGENT) (quote ())) (%store r (R-RXLEG) (%alloc 1)) r)))
+(define (realm-new nul hole empty) (let ((r (%alloc (REALM-SIZE)))) (begin (realm-protos! r nul hole) (realm-more! r empty) (%store r (R-AGENT) (quote ())) (%store r (R-RXLEG) (%alloc 2)) r)))
 (define (run-rec realm caller prim w) (let ((c (%alloc 4))) (begin (%store c 0 realm) (%store c 1 caller) (%store c 2 prim) (%store c 3 w) c)))
 (define (cur-world) (%load (%seg-ask) 3))
 (define (primary) (%load (%seg-ask) 2))

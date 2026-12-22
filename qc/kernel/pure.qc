@@ -66,10 +66,9 @@
   (if (if (%null? ps) #t (%null? as)) (quote ())
       (if (tbl-has? (pu-written p) (%car ps)) (%cons (%car as) (written-args (%cdr ps) (%cdr as) p)) (written-args (%cdr ps) (%cdr as) p))))
 (define WRITE-DEPTH 3)
-(define (write-rounds! fx k ns p)
-  (if (%eq k 0) p
-      (let ((ids (fold-left (fn (acc x) (joined-ids (roots-of-all fx (written-by fx (%cdr x) p) p) acc)) (quote ()) ns)))
-        (if (note-all! (pu-written p) ids #f) (write-rounds! fx (%sub k 1) ns p) p))))
+(define (note-writes! fx ns p)
+  (note-all! (pu-written p) (fold-left (fn (acc x) (joined-ids (roots-of-all fx (written-by fx (%cdr x) p) p) acc)) (quote ()) ns) #f))
+(define (rounds f k p) (if (%eq k 0) p (if (f p) (rounds f (%sub k 1) p) p)))
 (define (with-new-roots p) (list (nth p 0) (nth p 1) (nth p 2) (nth p 3) (tbl-new 0)))
 (define (settled f p) (let ((q (with-new-roots p))) (if (f q) (settled f q) q)))
 (define (made-fns fx e d)
@@ -113,7 +112,7 @@
 (define (outside-writes fx t)
   (let* ((body (if (tag? t (quote L)) (nth t 3) t)) (ns (deep-nodes-named fx body 0 (quote ()))) (p0 (pu-new (top-binds body (tbl-new 0)))))
     (begin (note-stored! ns p0)
-           (let* ((p (write-rounds! fx WRITE-DEPTH ns (settled (fn (p) (give-round! fx ns p)) p0))))
+           (let* ((p (rounds (fn (p) (note-writes! fx ns p)) WRITE-DEPTH (settled (fn (p) (give-round! fx ns p)) p0))))
              (fold-left (fn (acc x)
                           (if (%eq? (%car x) 0) acc
                               (let ((hit (keep (fn (id) (tbl-has? (pu-tops p) id)) (roots-of-all fx (written-by fx (%cdr x) p) p))))

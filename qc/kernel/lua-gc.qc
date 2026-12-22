@@ -19,8 +19,9 @@
   (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) 0 (call h (meta-this (quote ____gc) C-POS) (list1 o)))))
              (quote ()) (quote ()) XP-NONE))
 (define (fin-run! xs)
-  (if (%null? xs) 0
-      (begin (fin-forget! (%car xs)) (fin-call (%car xs)) (fin-run! (%cdr xs)))))
+  (if (pair? xs)
+      (begin (fin-forget! (%car xs)) (fin-call (%car xs)) (fin-run! (%cdr xs)))
+      0))
 (define (fin-drain!)
   (if (%load (prog) S-FIN-NOW) 0
       (let ((ready (heap-ready!)))

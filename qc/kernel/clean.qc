@@ -3,7 +3,7 @@
     (let ((d (results st (map (fn (d) (list (%car d) (nth d 1) (held-words (tidy (nth d 2))))) (%car r)) (held-words (tidy (%cdr r))))))
       (let ((fs (%car d)) (m (%cdr d)))
         (short-names (with-consts st (typed-again st (clean st (if (%null? fs) m (list (quote let) (fn-binds-of fs) m)) 8) 4)))))))
-(define (typed-again st t n) (if (%eq n 0) t (let ((t2 (clean st (%cdr (results st (quote ()) t)) 8))) (if (equal? t2 t) t (typed-again st t2 (%sub n 1))))))
+(define (typed-again st t n) (if (%eq n 0) t (let ((t2 (clean st (%cdr (results st (quote ()) (loop-slots st t 32))) 8))) (if (equal? t2 t) t (typed-again st t2 (%sub n 1))))))
 
 (define NEEDED 0) (define BINDS 1)
 (define (with-consts st t)
@@ -391,7 +391,7 @@
   (if (%null? ps) body
       (list (quote let) (list (list (%car ps) (%car as))) (bind-actuals (%cdr ps) (%cdr as) body))))
 (define (beta v lam once)
-  (let* ((ps (nth lam 1)) (body (nth lam 2)) (uses-of (if once 0 (hm-count (if (atom? body) (quote ()) (keep sym? (%cdr body))) (hm-new 16)))))
+  (let* ((ps (nth lam 1)) (body (nth lam 2)) (uses-of (if once 0 (hm-count (keep sym? (if (atom? body) (list body) (%cdr body))) (hm-new 16)))))
     (fn (as)
       (cond ((not (%eq (len ps) (len as))) (%cons v as))
             ((if once (not (all-atoms? as)) 0) (bind-actuals ps as body))
@@ -405,7 +405,7 @@
         ((atom? (%car as)) (lone-nonatom (%cdr ps) (%cdr as) found))
         ((%eq? found 0) (lone-nonatom (%cdr ps) (%cdr as) (%car ps)))
         (else 1)))
-(define (small-fn? e) (if (fn? e) (let ((b (nth e 2))) (if (if (pure-op? b) 1 (if (pair? b) (%eq? (%car b) (quote %load)) 0)) (all-atoms? (%cdr b)) 0)) 0))
+(define (small-fn? e) (if (fn? e) (let ((b (nth e 2))) (if (atom? b) 1 (if (if (pure-op? b) 1 (if (pair? b) (%eq? (%car b) (quote %load)) 0)) (all-atoms? (%cdr b)) 0))) 0))
 (define (all-atoms? xs) (if (%null? xs) 1 (if (atom? (%car xs)) (all-atoms? (%cdr xs)) 0)))
 
 (define CENSUS-SLOTS 65536)
@@ -493,7 +493,8 @@
         ((%eq? (%car t) (quote quote)) t)
         ((single-let? t) (frame-spine st (map (fn (b) (list (%car b) (frames st (nth b 1)))) (spine t))))
         (else (map (fn (t) (frames st t)) t))))
-(define (spine t) (if (single-let? t) (%cons (%car (nth t 1)) (spine (nth t 2))) (list (list (quote %tail) t))))
+(define (flat-bind x e rest) (if (single-let? e) (let ((b (nth (nth e 1) 0))) (flat-bind (nth b 0) (nth b 1) (flat-bind x (nth e 2) rest))) (%cons (list x e) rest)))
+(define (spine t) (if (single-let? t) (let ((b (nth (nth t 1) 0))) (flat-bind (nth b 0) (nth b 1) (spine (nth t 2)))) (list (list (quote %tail) t))))
 (define (unspine bs) (if (%null? (%cdr bs)) (nth (%car bs) 1) (list (quote let) (list (%car bs)) (unspine (%cdr bs)))))
 (define (flat-or-nested cx bs) (if (%eq (%load cx LATE) 1) (list (quote let) (butlast bs) (nth (last-of bs) 1)) (unspine bs)))
 (define (alloc-n? e) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote %alloc)) (%eq? (%kind (nth e 1)) (quote int)) 0) 0))
