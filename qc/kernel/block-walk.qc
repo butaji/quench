@@ -407,4 +407,4 @@
          (%store cx FNS (tab-new RENAME-SIZE)) (%store cx QUEUED (tab-new RENAME-SIZE)) (%store cx SITES (%alloc 1024)) (%store cx NSITES 0) (%store cx DATA (tab-new FACTS-SIZE)) (raw-open! cx) (variant-open! cx) (%store cx DATA-SITE (pair-site! cx (site-new! cx 0))) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %car) (data-fact cx)) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %cdr) (data-fact cx)) (%store cx EXITS (cell)) (%store cx RESUMES (cell)) (%store cx ASKED (cell)) (%store cx MELTED 0) (%store cx DEAD 0) (%store cx LIT-IDS (tab-new RENAME-SIZE)) (%store cx NLITS 0)
          (%store cx FN-NAMES (quote ())) (%store cx TRAIL (quote ())) (%store cx QUEUE (quote ())) (%store cx MAIN-TERM t)
          (scan cx t (quote kq.main))
-         (if (%load cx OPEN) (map (fn (x) (leak-fn! cx (is-on? (%load cx FNS) x))) (%load cx FN-NAMES)) 0) (wake! cx (quote kq.main)) (settle! cx)))
+         (wake! cx (quote kq.main)) (settle! cx) (if (%load cx OPEN) (map (fn (x) (leak-fn! cx (is-on? (%load cx FNS) x))) (%load cx FN-NAMES)) 0) (settle! cx)))

@@ -14,4 +14,4 @@
 (define (inlined-in r) (if (%eq? (nth-of r 1) (quote fn)) (nth-of r 5) (quote ())))
 (define (rows-used rows used n)
   (let ((rs (keep (row-used? used) rows)))
-    (if (= (count rs 0) n) rs (rows-used rows (fold (fn (r used) (tbl-fill used (names-in (inlined-in r) (quote ())))) used rs) (count rs 0)))))
+    (if (= (count rs 0) n) rs (rows-used rows (tbl-fill used (names-in (map inlined-in rs) (quote ()))) (count rs 0)))))
