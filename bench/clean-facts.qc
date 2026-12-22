@@ -17,7 +17,7 @@
 (define (test-escape)
   (quote (let ((go (fn (n) (%cons (quote a) n)))) (take-function go))))
 (define (test-mixed)
-  (quote (let ((go (fn (n) (if n (%cons (quote a) n) (%cons (quote b) n))))) (go x))))
+  (quote (let ((go (fn (n) (if n (%cons (quote a) n) (%cons (quote b) n))))) (%cons (go x) (go 1)))))
 (begin (set! CONST-KEYS (memo-new)) (set! CONSTS (hm-new 64)) (let ((reads (test-reads)) (result (test-result)))
   (list (occ (quote %symbyte) reads) (occ (quote %load) reads)
         (occ (quote %cons) result) (occ (quote %exit) result)
