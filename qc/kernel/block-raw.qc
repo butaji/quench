@@ -58,7 +58,7 @@
 (define (raw-set! cx s w v)
   (cond ((s-leaked? s) (leak! cx v))
         ((%eq? w 0) 0)
-        ((s-pair? s) (begin (if (%eq? w 2) 0 (set-field! cx s (quote %car) v)) (if (%eq? w 1) 0 (set-field! cx s (quote %cdr) v))))
+        ((s-pair? s) (begin (map (fn (i) (raw-set! cx (site cx i) w v)) (ids-at (%load cx MEMBERS) (%load s 0))) (if (%eq? w 2) 0 (set-field! cx s (quote %car) v)) (if (%eq? w 1) 0 (set-field! cx s (quote %cdr) v))))
         (else (begin (all-grow! cx s v)
                      (if (%eq? w (quote any)) (cell-grow! cx (field-cell s (quote rest) NONE) v) (cell-grow! cx (field-cell s (%sub w 1) ZERO) v))))))
 (define (op-raw cx op as fs)
