@@ -1281,7 +1281,10 @@
 (define GENRET (%alloc 1))
 (define (gen-return-marker? v) (if (pair? v) (%eq? (%car v) GENRET) #f))
 (define (cs-try s sc)
-  (let* ((b (cblock (kid s 1) sc)) (has-catch (not (%null? (kid s 3)))) (has-fin (not (%null? (kid-or s 4))))
+  (let* ((b (cblock (kid s 1) sc)) (has-fin (not (%null? (kid-or s 4))))
+         ; the tree writes an empty catch body and no catch alike: a try has a catch or a finally, so with
+         ; neither a body, a parameter nor a finally it is an empty catch (try {} catch {} finally {} is the one miss)
+         (has-catch (if (%null? (kid s 3)) (if (%null? (kid s 2)) (not has-fin) #t) #t))
          (param (kid s 2)) (pn (if (%null? param) (quote ()) (pat-names param)))
          (sc-c (bind-names (map (fn (n) (%cons n (quote let))) pn) sc))
          (cb (if has-catch (cblock (kid s 3) sc-c) #f))
