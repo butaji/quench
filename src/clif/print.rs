@@ -5,34 +5,24 @@
 //! ```text
 //! (unit FUNC...)
 //! FUNC  (func NAME SIG BLOCK...)                 the first block is the entry: its params are the function's
-//! SIG   (CC (TYPE...) (TYPE...))                 CC: tail | system; TYPE: i8 i16 i32 i64 f32 f64
+//! SIG   (CC (TYPE...) (TYPE...))                 CC: tail | system; TYPE: i64 f64
 //! BLOCK (block LABEL (PARAM...) [cold] INST...)  PARAM: NAME (an i64) or (NAME TYPE)
 //! INST  (= NAME OP ARG...)                       one result
-//!       (= (NAME...) OP ARG...)                  several (calls, sadd_overflow)
-//!       (OP ARG...)                              none (stores, terminators, var, def, count)
+//!       (OP ARG...)                              none (stores, terminators)
 //! ```
-//! An ARG is a value's name, an integer, a TYPE, condition code, FLAGS or a target `(LABEL ARG...)`.
-//! FLAGS is a list of `trusted notrap aligned readonly can_move` and `(region N)`, Cranelift's alias
-//! region of user id N. The ops (CLIF names): iconst TYPE N, f64const F (a float, or its bits as an integer); iadd isub imul
-//! udiv sdiv urem srem band bor bxor ishl ushr sshr; clz ineg bnot; fadd fsub fmul fdiv; fneg sqrt
-//! floor; icmp CC a b; fcmp CC a b; sadd_overflow ssub_overflow; select; bitcast ireduce uextend
-//! sextend fcvt_from_sint fcvt_to_sint_sat TYPE a; load TYPE FLAGS addr OFF, uload8 uload16 uload32
-//! sload8 sload16 sload32 FLAGS addr OFF; store istore8 istore16 istore32 FLAGS v addr OFF;
-//! get_stack_pointer; func_addr NAME; call SIG NAME ARG...; call_indirect SIG f ARG...; return_call
-//! SIG NAME ARG...; return_call_indirect SIG f ARG...; return ARG...; jump T; brif c T T; br_table
-//! i T T...(the default first); trap N; var NAME TYPE, def NAME v, use NAME (cranelift-frontend's
-//! SSA); count CLASS v (the census: `v` counts for CLASS if live code reads it).
-//! A NAME that is no function of the unit is a host shim, called at its absolute address.
+//! An ARG is a value's name, an integer, a TYPE, a condition code, FLAGS (`trusted`, `readonly`) or a
+//! target `(LABEL ARG...)`. A NAME that is no function of the unit is a host shim, called at its
+//! absolute address.
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
-use std::collections::{HashMap, HashSet};
 use cranelift_codegen::Context;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{self, AbiParam, AliasRegionData, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
+use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
 use cranelift_codegen::isa::CallConv;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use std::collections::HashMap;
 
 /// The target code is printed for: the host, with the flags the printer relies on.
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -51,14 +41,8 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-/// A unit's functions by name, and the census: per class, the counted values live code reads.
-pub struct Printed {
-    pub funcs: Vec<(String, FuncId)>,
-    pub census: HashMap<String, usize>,
-}
-
-/// Prints every `func` of `unit` (a form of `b`) into `module`, compiled.
-pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Printed> {
+/// Prints every `func` of `unit` (a form of `b`) into `module`, compiled; the functions by name.
+pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
     let funcs = kids(b, unit, "unit")?;
     let mut ids = Vec::with_capacity(funcs.len());
     for &f in funcs {
@@ -68,46 +52,19 @@ pub fn print(b: &Blocks, unit: Ref, module: &mut Unit) -> R<Printed> {
         ids.push((name.to_string(), module.declare(name, &signature(b, *sig, module)?)));
     }
     let (mut ctx, mut fctx) = (Context::new(), FunctionBuilderContext::new());
-    let mut census = HashMap::new();
     for (&f, &(_, id)) in funcs.iter().zip(&ids) {
         let items = kids(b, f, "func")?;
         ctx.func.signature = signature(b, items[1], module)?;
         let builder = FunctionBuilder::new(&mut ctx.func, &mut fctx);
-        let mut p = Fn { b, builder, module, vals: HashMap::new(), blocks: HashMap::new(), vars: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new(), counted: Vec::new() };
+        let mut p = Fn { b, builder, module, vals: HashMap::new(), blocks: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", text(b, items[0])))?;
-        let Fn { mut builder, counted, .. } = p;
+        let Fn { mut builder, .. } = p;
         builder.seal_all_blocks();
         builder.finalize(module.target_config());
-        let live = live_values(&ctx.func);
-        for (class, v) in counted {
-            if live.contains(&ctx.func.dfg.resolve_aliases(v)) {
-                *census.entry(class).or_insert(0) += 1;
-            }
-        }
         module.define(id, &mut ctx)?;
         ctx.clear();
     }
-    Ok(Printed { funcs: ids, census })
-}
-
-/// The values live code reads: what an effect (a branch, call, store, trap) needs, transitively.
-fn live_values(func: &ir::Function) -> HashSet<Value> {
-    let dfg = &func.dfg;
-    let effect = |i| {
-        let op = dfg.insts[i].opcode();
-        op.is_branch() || op.is_terminator() || op.is_call() || op.is_return() || op.can_store() || op.can_trap() || op.other_side_effects() || dfg.inst_results(i).is_empty()
-    };
-    let mut live = HashSet::new();
-    let mut work: Vec<_> = func.layout.blocks().flat_map(|bl| func.layout.block_insts(bl)).filter(|&i| effect(i)).collect();
-    while let Some(i) = work.pop() {
-        for v in dfg.inst_values(i) {
-            let v = dfg.resolve_aliases(v);
-            if live.insert(v) && let ir::ValueDef::Result(d, _) = dfg.value_def(v) {
-                work.push(d);
-            }
-        }
-    }
-    live
+    Ok(ids)
 }
 
 fn text(b: &Blocks, r: Ref) -> String {
@@ -138,11 +95,7 @@ fn int(b: &Blocks, r: Ref) -> R<i64> {
 
 fn ty(b: &Blocks, r: Ref) -> R<Type> {
     Ok(match sym(b, r)? {
-        "i8" => types::I8,
-        "i16" => types::I16,
-        "i32" => types::I32,
         "i64" => types::I64,
-        "f32" => types::F32,
         "f64" => types::F64,
         t => return Err(format!("no type {t}")),
     })
@@ -168,12 +121,9 @@ fn intcc(c: &str) -> R<IntCC> {
         "ne" => IntCC::NotEqual,
         "slt" => IntCC::SignedLessThan,
         "sle" => IntCC::SignedLessThanOrEqual,
-        "sgt" => IntCC::SignedGreaterThan,
         "sge" => IntCC::SignedGreaterThanOrEqual,
         "ult" => IntCC::UnsignedLessThan,
         "ule" => IntCC::UnsignedLessThanOrEqual,
-        "ugt" => IntCC::UnsignedGreaterThan,
-        "uge" => IntCC::UnsignedGreaterThanOrEqual,
         c => return Err(format!("no int condition {c}")),
     })
 }
@@ -181,28 +131,82 @@ fn intcc(c: &str) -> R<IntCC> {
 fn floatcc(c: &str) -> R<FloatCC> {
     Ok(match c {
         "eq" => FloatCC::Equal,
-        "ne" => FloatCC::NotEqual,
         "lt" => FloatCC::LessThan,
-        "le" => FloatCC::LessThanOrEqual,
-        "gt" => FloatCC::GreaterThan,
-        "ge" => FloatCC::GreaterThanOrEqual,
-        "uno" => FloatCC::Unordered,
-        "ord" => FloatCC::Ordered,
         c => return Err(format!("no float condition {c}")),
     })
 }
 
-/// One function being printed: the names of its values, blocks, variables and callees.
+/// The `i`th argument of the instruction `op`.
+fn arg(op: &str, a: &[Ref], i: usize) -> R<Ref> {
+    a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"))
+}
+
+/// FLAGS: `trusted` (not trapping, aligned) and `readonly`.
+fn flags(b: &Blocks, r: Ref) -> R<MemFlagsData> {
+    let mut f = MemFlagsData::new();
+    for &w in b.list(r).ok_or_else(|| format!("flags: {}", text(b, r)))? {
+        f = match sym(b, w)? {
+            "trusted" => f.with_notrap().with_aligned(),
+            "readonly" => f.with_readonly(),
+            x => return Err(format!("no memory flag {x}")),
+        };
+    }
+    Ok(f)
+}
+
+fn offset(b: &Blocks, r: Ref) -> R<i32> {
+    i32::try_from(int(b, r)?).map_err(|e| format!("offset: {e}"))
+}
+
+/// A two-operand builder call, by the form's op name.
+type Binary = fn(&mut FunctionBuilder<'_>, Value, Value) -> Value;
+/// A type-taking one-operand builder call.
+type Convert = fn(&mut FunctionBuilder<'_>, Type, Value) -> Value;
+
+fn binary(op: &str) -> Option<Binary> {
+    Some(match op {
+        "iadd" => |b, x, y| b.ins().iadd(x, y),
+        "isub" => |b, x, y| b.ins().isub(x, y),
+        "imul" => |b, x, y| b.ins().imul(x, y),
+        "sdiv" => |b, x, y| b.ins().sdiv(x, y),
+        "srem" => |b, x, y| b.ins().srem(x, y),
+        "band" => |b, x, y| b.ins().band(x, y),
+        "bor" => |b, x, y| b.ins().bor(x, y),
+        "bxor" => |b, x, y| b.ins().bxor(x, y),
+        "ishl" => |b, x, y| b.ins().ishl(x, y),
+        "ushr" => |b, x, y| b.ins().ushr(x, y),
+        "sshr" => |b, x, y| b.ins().sshr(x, y),
+        "fadd" => |b, x, y| b.ins().fadd(x, y),
+        "fsub" => |b, x, y| b.ins().fsub(x, y),
+        "fmul" => |b, x, y| b.ins().fmul(x, y),
+        "fdiv" => |b, x, y| b.ins().fdiv(x, y),
+        _ => return None,
+    })
+}
+
+fn convert(op: &str) -> Option<Convert> {
+    Some(match op {
+        "bitcast" => |b, t, x| b.ins().bitcast(t, MemFlagsData::new(), x),
+        "uextend" => |b, t, x| b.ins().uextend(t, x),
+        "fcvt_from_sint" => |b, t, x| b.ins().fcvt_from_sint(t, x),
+        "fcvt_to_sint_sat" => |b, t, x| b.ins().fcvt_to_sint_sat(t, x),
+        _ => return None,
+    })
+}
+
+/// One function being printed: the names of its values, blocks and callees.
 struct Fn<'a, 'f> {
     b: &'a Blocks,
     builder: FunctionBuilder<'f>,
     module: &'a mut Unit,
     vals: HashMap<&'a str, Value>,
     blocks: HashMap<&'a str, ir::Block>,
-    vars: HashMap<&'a str, Variable>,
     sigs: HashMap<Ref, ir::SigRef>,
     refs: HashMap<&'a str, ir::FuncRef>,
-    counted: Vec<(String, Value)>,
+}
+
+fn is_cold(b: &Blocks, items: &[Ref]) -> bool {
+    items.get(2).and_then(|&c| b.sym(c)) == Some("cold")
 }
 
 impl<'a> Fn<'a, '_> {
@@ -213,7 +217,7 @@ impl<'a> Fn<'a, '_> {
             let items = kids(b, bl, "block")?;
             let label = sym(b, *items.first().ok_or("block without a label")?)?;
             let block = self.builder.create_block();
-            if items.get(2).and_then(|&c| b.sym(c)) == Some("cold") {
+            if is_cold(b, items) {
                 self.builder.set_cold_block(block);
             }
             self.blocks.insert(label, block);
@@ -234,7 +238,7 @@ impl<'a> Fn<'a, '_> {
                 self.vals.insert(name, v);
             }
             self.builder.switch_to_block(block);
-            let skip = if items.get(2).and_then(|&c| b.sym(c)) == Some("cold") { 3 } else { 2 };
+            let skip = if is_cold(b, items) { 3 } else { 2 };
             for &inst in &items[skip..] {
                 self.inst(inst).map_err(|e| format!("{e}\n  in {}", text(b, inst)))?;
             }
@@ -242,33 +246,11 @@ impl<'a> Fn<'a, '_> {
         Ok(())
     }
 
-    /// FLAGS: `trusted notrap aligned readonly can_move` and `(region N)`, the alias region of user
-    /// id N (accesses in different regions never alias: alias analysis forwards and removes loads).
-    fn flags(&mut self, r: Ref) -> R<MemFlagsData> {
-        let b = self.b;
-        let mut f = MemFlagsData::new();
-        for &w in b.list(r).ok_or_else(|| format!("flags: {}", text(b, r)))? {
-            if let Some(&[h, n]) = b.list(w) && b.sym(h) == Some("region") {
-                let user_id = u32::try_from(int(b, n)?).map_err(|e| format!("region: {e}"))?;
-                let region = self.builder.func.dfg.alias_regions.insert(AliasRegionData { user_id, description: "".into() });
-                f = f.with_alias_region(Some(region));
-                continue;
-            }
-            f = match sym(b, w)? {
-                "trusted" => f.with_notrap().with_aligned(),
-                "notrap" => f.with_notrap(),
-                "aligned" => f.with_aligned(),
-                "readonly" => f.with_readonly(),
-                "can_move" => f.with_can_move(),
-                x => return Err(format!("no memory flag {x}")),
-            };
-        }
-        Ok(f)
-    }
-
     /// The value an operand names; an int operand is that i64 constant.
     fn val(&mut self, r: Ref) -> R<Value> {
-        if let Ref::Int(i) = r { return Ok(self.builder.ins().iconst(types::I64, i)) }
+        if let Ref::Int(i) = r {
+            return Ok(self.builder.ins().iconst(types::I64, i));
+        }
         let name = sym(self.b, r)?;
         self.vals.get(name).copied().ok_or_else(|| format!("no value {name}"))
     }
@@ -312,222 +294,138 @@ impl<'a> Fn<'a, '_> {
     fn inst(&mut self, inst: Ref) -> R<()> {
         let b = self.b;
         let items = b.list(inst).ok_or("an instruction is a list")?;
-        let (dsts, op, args): (&[Ref], &str, &[Ref]) = match items {
-            [eq, dst, op, args @ ..] if b.sym(*eq) == Some("=") => (b.list(*dst).unwrap_or(std::slice::from_ref(dst)), sym(b, *op)?, args),
-            [op, args @ ..] => (&[], sym(b, *op)?, args),
+        let (dst, op, args) = match items {
+            [eq, dst, op, args @ ..] if b.sym(*eq) == Some("=") => (Some(sym(b, *dst)?), sym(b, *op)?, args),
+            [op, args @ ..] => (None, sym(b, *op)?, args),
             [] => return Err("an empty instruction".into()),
         };
         let results = self.op(op, args)?;
-        if results.len() < dsts.len() {
-            return Err(format!("{op} gives {} results, {} named", results.len(), dsts.len()));
-        }
-        for (&d, v) in dsts.iter().zip(results) {
-            self.vals.insert(sym(b, d)?, v);
+        match (dst, results.first()) {
+            (Some(d), Some(&v)) => {
+                self.vals.insert(d, v);
+            }
+            (Some(_), None) => return Err(format!("{op} gives no result")),
+            (None, _) => {}
         }
         Ok(())
     }
 
-    /// The results of `op` on `args`.
-    fn op(&mut self, op: &str, a: &'a [Ref]) -> R<Vec<Value>> {
+    /// The results of the instruction `op` on `a`.
+    fn op(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
         let b = self.b;
-        let arg = |i: usize| a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"));
-        let v = |s: &mut Self, i: usize| s.val(arg(i)?);
-        let one = |x: Value| Ok(vec![x]);
-                match op {
-            "iconst" => {
-                let (t, n) = (ty(b, arg(0)?)?, int(b, arg(1)?)?);
-                one(self.builder.ins().iconst(t, n))
-            }
+        if let Some(f) = binary(op) {
+            let (x, y) = (self.val(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
+            return Ok(vec![f(&mut self.builder, x, y)]);
+        }
+        if let Some(f) = convert(op) {
+            let (t, x) = (ty(b, arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
+            return Ok(vec![f(&mut self.builder, t, x)]);
+        }
+        match op {
+            "call" | "call_indirect" => self.call(op, a),
+            "store" | "istore8" => self.store(op, a).map(|()| vec![]),
+            "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            _ => self.value(op, a).map(|v| vec![v]),
+        }
+    }
+
+    /// The value of a form that makes one: constants, comparisons, loads, a function's address.
+    fn value(&mut self, op: &str, a: &[Ref]) -> R<Value> {
+        let b = self.b;
+        let n = |i| arg(op, a, i);
+        Ok(match op {
+            "iconst" => self.builder.ins().iconst(ty(b, n(0)?)?, int(b, n(1)?)?),
             "f64const" => {
-                let f = match b.atom(arg(0)?) {
+                let f = match b.atom(n(0)?) {
                     Atom::Float(f) => f,
-                    _ => f64::from_bits(int(b, arg(0)?)? as u64),
+                    _ => f64::from_bits(int(b, n(0)?)? as u64),
                 };
-                one(self.builder.ins().f64const(f))
+                self.builder.ins().f64const(f)
             }
-            "iadd" | "isub" | "imul" | "udiv" | "sdiv" | "urem" | "srem" | "band" | "bor" | "bxor" | "ishl" | "ushr" | "sshr" | "fadd" | "fsub" | "fmul" | "fdiv" => {
-                let (x, y) = (v(self, 0)?, v(self, 1)?);
-                let i = self.builder.ins();
-                one(match op {
-                    "iadd" => i.iadd(x, y),
-                    "isub" => i.isub(x, y),
-                    "imul" => i.imul(x, y),
-                    "udiv" => i.udiv(x, y),
-                    "sdiv" => i.sdiv(x, y),
-                    "urem" => i.urem(x, y),
-                    "srem" => i.srem(x, y),
-                    "band" => i.band(x, y),
-                    "bor" => i.bor(x, y),
-                    "bxor" => i.bxor(x, y),
-                    "ishl" => i.ishl(x, y),
-                    "ushr" => i.ushr(x, y),
-                    "sshr" => i.sshr(x, y),
-                    "fadd" => i.fadd(x, y),
-                    "fsub" => i.fsub(x, y),
-                    "fmul" => i.fmul(x, y),
-                    _ => i.fdiv(x, y),
-                })
-            }
-            "clz" | "ineg" | "bnot" | "fneg" | "sqrt" | "floor" => {
-                let x = v(self, 0)?;
-                let i = self.builder.ins();
-                one(match op {
-                    "clz" => i.clz(x),
-                    "ineg" => i.ineg(x),
-                    "bnot" => i.bnot(x),
-                    "fneg" => i.fneg(x),
-                    "sqrt" => i.sqrt(x),
-                    _ => i.floor(x),
-                })
-            }
+            "ineg" => self.val(n(0)?).map(|x| self.builder.ins().ineg(x))?,
             "icmp" => {
-                let (cc, x, y) = (intcc(sym(b, arg(0)?)?)?, v(self, 1)?, v(self, 2)?);
-                one(self.builder.ins().icmp(cc, x, y))
+                let (cc, x, y) = (intcc(sym(b, n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                self.builder.ins().icmp(cc, x, y)
             }
             "fcmp" => {
-                let (cc, x, y) = (floatcc(sym(b, arg(0)?)?)?, v(self, 1)?, v(self, 2)?);
-                one(self.builder.ins().fcmp(cc, x, y))
-            }
-            "sadd_overflow" | "ssub_overflow" => {
-                let (x, y) = (v(self, 0)?, v(self, 1)?);
-                let (s, o) = if op == "sadd_overflow" { self.builder.ins().sadd_overflow(x, y) } else { self.builder.ins().ssub_overflow(x, y) };
-                Ok(vec![s, o])
-            }
-            "select" => {
-                let (c, x, y) = (v(self, 0)?, v(self, 1)?, v(self, 2)?);
-                one(self.builder.ins().select(c, x, y))
-            }
-            "bitcast" | "ireduce" | "uextend" | "sextend" | "fcvt_from_sint" | "fcvt_to_sint_sat" => {
-                let (t, x) = (ty(b, arg(0)?)?, v(self, 1)?);
-                let i = self.builder.ins();
-                one(match op {
-                    "bitcast" => i.bitcast(t, MemFlagsData::new(), x),
-                    "ireduce" => i.ireduce(t, x),
-                    "uextend" => i.uextend(t, x),
-                    "sextend" => i.sextend(t, x),
-                    "fcvt_from_sint" => i.fcvt_from_sint(t, x),
-                    _ => i.fcvt_to_sint_sat(t, x),
-                })
+                let (cc, x, y) = (floatcc(sym(b, n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                self.builder.ins().fcmp(cc, x, y)
             }
             "load" => {
-                let (t, f, at, off) = (ty(b, arg(0)?)?, self.flags(arg(1)?)?, v(self, 2)?, offset(b, arg(3)?)?);
-                one(self.builder.ins().load(t, f, at, off))
+                let (t, f, at, off) = (ty(b, n(0)?)?, flags(b, n(1)?)?, self.val(n(2)?)?, offset(b, n(3)?)?);
+                self.builder.ins().load(t, f, at, off)
             }
-            "uload8" | "uload16" | "uload32" | "sload8" | "sload16" | "sload32" => {
-                let (f, at, off) = (self.flags(arg(0)?)?, v(self, 1)?, offset(b, arg(2)?)?);
-                let i = self.builder.ins();
-                one(match op {
-                    "uload8" => i.uload8(types::I64, f, at, off),
-                    "uload16" => i.uload16(types::I64, f, at, off),
-                    "uload32" => i.uload32(f, at, off),
-                    "sload8" => i.sload8(types::I64, f, at, off),
-                    "sload16" => i.sload16(types::I64, f, at, off),
-                    _ => i.sload32(f, at, off),
-                })
+            "uload8" => {
+                let (f, at, off) = (flags(b, n(0)?)?, self.val(n(1)?)?, offset(b, n(2)?)?);
+                self.builder.ins().uload8(types::I64, f, at, off)
             }
-            "store" | "istore8" | "istore16" | "istore32" => {
-                let (f, x, at, off) = (self.flags(arg(0)?)?, v(self, 1)?, v(self, 2)?, offset(b, arg(3)?)?);
-                let i = self.builder.ins();
-                match op {
-                    "store" => i.store(f, x, at, off),
-                    "istore8" => i.istore8(f, x, at, off),
-                    "istore16" => i.istore16(f, x, at, off),
-                    _ => i.istore32(f, x, at, off),
-                };
-                Ok(vec![])
-            }
-            "get_stack_pointer" => one(self.builder.ins().get_stack_pointer(types::I64)),
-            "func_addr" => {
-                let f = self.func(arg(0)?, arg(1)?)?;
-                one(self.builder.ins().func_addr(types::I64, f))
-            }
-            "call" | "return_call" => {
-                let f = self.func(arg(0)?, arg(1)?)?;
-                let xs = self.vals(&a[2..])?;
-                if op == "return_call" {
-                    self.builder.ins().return_call(f, &xs);
-                    return Ok(vec![]);
-                }
-                let call = self.builder.ins().call(f, &xs);
-                Ok(self.builder.inst_results(call).to_vec())
-            }
-            "call_indirect" | "return_call_indirect" => {
-                let (s, f) = (self.sig(arg(0)?)?, v(self, 1)?);
-                let xs = self.vals(&a[2..])?;
-                if op == "return_call_indirect" {
-                    self.builder.ins().return_call_indirect(s, f, &xs);
-                    return Ok(vec![]);
-                }
-                let call = self.builder.ins().call_indirect(s, f, &xs);
-                Ok(self.builder.inst_results(call).to_vec())
-            }
+            "func_addr" => self.func(n(0)?, n(1)?).map(|f| self.builder.ins().func_addr(types::I64, f))?,
+            _ => return Err(format!("no machine op {op}")),
+        })
+    }
+
+    /// A call of a function or of a signature: its results.
+    fn call(&mut self, op: &str, a: &[Ref]) -> R<Vec<Value>> {
+        let call = if op == "call" {
+            let f = self.func(arg(op, a, 0)?, arg(op, a, 1)?)?;
+            let xs = self.vals(&a[2..])?;
+            self.builder.ins().call(f, &xs)
+        } else {
+            let (s, f) = (self.sig(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
+            let xs = self.vals(&a[2..])?;
+            self.builder.ins().call_indirect(s, f, &xs)
+        };
+        Ok(self.builder.inst_results(call).to_vec())
+    }
+
+    /// `store FLAGS v addr OFF`, `istore8 FLAGS v addr OFF`.
+    fn store(&mut self, op: &str, a: &[Ref]) -> R<()> {
+        let b = self.b;
+        let (f, x, at, off) = (flags(b, arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?, self.val(arg(op, a, 2)?)?, offset(b, arg(op, a, 3)?)?);
+        let i = self.builder.ins();
+        if op == "store" {
+            i.store(f, x, at, off);
+        } else {
+            i.istore8(f, x, at, off);
+        }
+        Ok(())
+    }
+
+    /// The forms that end a block, and `trap N` (a user trap code 1..=255).
+    fn exit(&mut self, op: &str, a: &[Ref]) -> R<()> {
+        let b = self.b;
+        match op {
             "return" => {
                 let xs = self.vals(a)?;
                 self.builder.ins().return_(&xs);
-                Ok(vec![])
+            }
+            "return_call_indirect" => {
+                let (s, f) = (self.sig(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
+                let xs = self.vals(&a[2..])?;
+                self.builder.ins().return_call_indirect(s, f, &xs);
             }
             "jump" => {
-                let (to, xs) = self.target(arg(0)?)?;
+                let (to, xs) = self.target(arg(op, a, 0)?)?;
                 self.builder.ins().jump(to, &xs);
-                Ok(vec![])
             }
             "brif" => {
-                let c = v(self, 0)?;
-                let ((t, ta), (e, ea)) = (self.target(arg(1)?)?, self.target(arg(2)?)?);
+                let c = self.val(arg(op, a, 0)?)?;
+                let ((t, ta), (e, ea)) = (self.target(arg(op, a, 1)?)?, self.target(arg(op, a, 2)?)?);
                 self.builder.ins().brif(c, t, &ta, e, &ea);
-                Ok(vec![])
             }
-            "br_table" => {
-                let i = v(self, 0)?;
-                let mut calls = Vec::with_capacity(a.len() - 1);
-                for &t in &a[1..] {
-                    let (to, xs) = self.target(t)?;
-                    calls.push(self.builder.func.dfg.block_call(to, &xs));
-                }
-                let default = calls.first().copied().ok_or("br_table without a default")?;
-                let jt = self.builder.create_jump_table(ir::JumpTableData::new(default, &calls[1..]));
-                self.builder.ins().br_table(i, jt);
-                Ok(vec![])
-            }
-            "trap" => {
-                let code = u8::try_from(int(b, arg(0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
+            _ => {
+                let code = u8::try_from(int(b, arg(op, a, 0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
                 self.builder.ins().trap(code);
-                Ok(vec![])
             }
-            "var" => {
-                let (name, t) = (sym(b, arg(0)?)?, ty(b, arg(1)?)?);
-                let var = self.builder.declare_var(t);
-                self.vars.insert(name, var);
-                Ok(vec![])
-            }
-            "def" => {
-                let (name, x) = (sym(b, arg(0)?)?, v(self, 1)?);
-                let var = *self.vars.get(name).ok_or_else(|| format!("no variable {name}"))?;
-                self.builder.def_var(var, x);
-                Ok(vec![])
-            }
-            "use" => {
-                let name = sym(b, arg(0)?)?;
-                let var = *self.vars.get(name).ok_or_else(|| format!("no variable {name}"))?;
-                one(self.builder.use_var(var))
-            }
-            "count" => {
-                let (class, x) = (sym(b, arg(0)?)?.to_string(), v(self, 1)?);
-                self.counted.push((class, x));
-                Ok(vec![])
-            }
-            _ => Err(format!("no machine op {op}")),
         }
+        Ok(())
     }
-}
-
-fn offset(b: &Blocks, r: Ref) -> R<i32> {
-    i32::try_from(int(b, r)?).map_err(|e| format!("offset: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clif::code::Arena;
 
     /// fib in the machine form, called through the system convention.
     const FIB: &str = "(unit (func fib (system (i64) (i64))
@@ -551,9 +449,10 @@ mod tests {
         let unit = b.of_value(&crate::kernel::read(FIB.as_bytes()).unwrap()[0]);
         let mut module = Unit::new(isa().unwrap(), []);
         let printed = print(&b, unit, &mut module).unwrap();
-        let linked = module.link(&mut crate::clif::code::global()).unwrap();
-        let addr = linked.addr(printed.funcs[0].1);
-        // SAFETY: the linked code is `fib` of the system convention, sealed executable.
+        let mut arena = Arena::fixed(0x4000_0000_0000, 1 << 20, 0).unwrap();
+        let linked = module.link(&mut arena).unwrap();
+        let addr = linked.addr(printed[0].1);
+        // SAFETY: the linked code is `fib` of the system convention, in the arena that outlives the call.
         let fib: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(addr) };
         assert_eq!(fib(20), 6765);
     }

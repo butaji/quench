@@ -10,7 +10,7 @@ use std::collections::HashMap;
 /// the names of the host functions the code calls (a `u32` count, then each name as a `u32` length
 /// and its bytes), and the call sites (a `u32` count, then each as its `u32` offset from the base
 /// and the `u32` index of its name). A site holds zero until `link_shims` writes the address.
-pub const IMAGE_MAGIC: &[u8; 8] = b"QLCODE04";
+const IMAGE_MAGIC: &[u8; 8] = b"QLCODE04";
 /// Bytes of the header's fixed part: the magic, the handler count and the table's offset.
 const HEAD: usize = IMAGE_MAGIC.len() + 2 * size_of::<u32>();
 /// Bytes of a `u32` in the header and the table.
@@ -21,9 +21,9 @@ const CODE_ALIGN: usize = 16;
 const IMAGE_CAPACITY: usize = 1 << 24;
 
 /// The code image laid out for address `base`, of the `n` entries `compile` places in the arena it is
-/// given: its header, the bytes of every compiled entry and the shim table (see `IMAGE_MAGIC`). Nothing in it is an address of this process: the
-/// image is the same wherever the host maps it. The range must be free in this process while it
-/// compiles.
+/// given: its header, the bytes of every compiled entry and the shim table (see `IMAGE_MAGIC`).
+/// Nothing in it is an address of this process: the image is the same wherever the host maps it. The
+/// range must be free in this process while it compiles.
 pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<usize>, Sites)>) -> R<Vec<u8>> {
     let header = (HEAD + WORD * n).next_multiple_of(CODE_ALIGN);
     let mut arena = Arena::fixed(base, IMAGE_CAPACITY, header).map_err(|e| e.to_string())?;
@@ -34,12 +34,27 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
     let mut bytes = vec![0u8; arena.used()];
     // SAFETY: the arena is mapped at `base` for at least `bytes.len()` bytes, until it is dropped below.
     unsafe { std::ptr::copy_nonoverlapping(base as *const u8, bytes.as_mut_ptr(), bytes.len()) };
-    // Nothing runs the compiled code: the arena's mapping goes with it.
     drop(arena);
+    let table = shim_table(base, &shims, &mut bytes);
+    let table_at = bytes.len();
+    bytes[..IMAGE_MAGIC.len()].copy_from_slice(IMAGE_MAGIC);
+    bytes[IMAGE_MAGIC.len()..IMAGE_MAGIC.len() + WORD].copy_from_slice(&(n as u32).to_le_bytes());
+    bytes[IMAGE_MAGIC.len() + WORD..HEAD].copy_from_slice(&(table_at as u32).to_le_bytes());
+    for (i, addr) in bodies.iter().enumerate() {
+        let at = HEAD + WORD * i;
+        bytes[at..at + WORD].copy_from_slice(&((addr - base) as u32).to_le_bytes());
+    }
+    bytes.extend(table);
+    Ok(bytes)
+}
+
+/// The shim table of the sites `shims` (absolute addresses in the image at `base`): their names, each
+/// site's offset and name index. Zeroes the sites in `bytes`, the code.
+fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
     let mut names: Vec<&str> = Vec::new();
     let mut index = HashMap::new();
     let mut sites = Vec::with_capacity(shims.len());
-    for (site, name) in &shims {
+    for (site, name) in shims {
         let at = site - base;
         bytes[at..at + 8].fill(0);
         let i = *index.entry(name.as_str()).or_insert_with(|| {
@@ -59,25 +74,15 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
         table.extend(at);
         table.extend(i);
     }
-    let table_at = bytes.len();
-    bytes[..IMAGE_MAGIC.len()].copy_from_slice(IMAGE_MAGIC);
-    bytes[IMAGE_MAGIC.len()..IMAGE_MAGIC.len() + WORD].copy_from_slice(&(n as u32).to_le_bytes());
-    bytes[IMAGE_MAGIC.len() + WORD..HEAD].copy_from_slice(&(table_at as u32).to_le_bytes());
-    for (i, addr) in bodies.iter().enumerate() {
-        let at = HEAD + WORD * i;
-        bytes[at..at + WORD].copy_from_slice(&((addr - base) as u32).to_le_bytes());
-    }
-    bytes.extend(table);
-    Ok(bytes)
+    table
 }
 
 /// Maps `image` (an emitted image) at `base`, readable, writable and executable, as the host's
 /// loader does for its code segment. The mapping stays for the process's life.
 pub fn map_image(base: usize, image: &[u8]) -> R<()> {
-    let mut arena = code::Arena::fixed(base, image.len().next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
-    let at = arena.alloc(image.len()).map_err(|e| e.to_string())?;
+    let arena = code::Arena::fixed(base, image.len().next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
     // SAFETY: the arena was just mapped at `base` for at least `image.len()` bytes.
-    code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), at.addr as *mut u8, image.len()) });
+    code::writing(|| unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), base as *mut u8, image.len()) });
     std::mem::forget(arena);
     Ok(())
 }

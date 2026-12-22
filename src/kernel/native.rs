@@ -205,25 +205,30 @@ const STATICS_BASE: u64 = 0x5800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV1";
 const ENTRIES: usize = 2;
 
+/// The program's static table, at `at` (the first literal after the lowering), with its entries.
+fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
+    let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
+    assert_eq!(table.payload(), at, "the static table is the first literal after the lowering");
+    for (i, v) in low.data.iter().enumerate() {
+        let w = super::lower(m, v);
+        super::mem::set(table, i + 1, w);
+    }
+    table
+}
+
 /// The machine-code image of the program `src`, for `run_image` (`qx kq-image FILE OUT`).
 pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
-    use super::mem::{CLO_CODE, K_BLOCK, K_CLO, set};
     let mut m = Mem::at(STATICS_BASE);
     let at = m.static_next();
     let low = lower_for(src, m.state_addr(), at)?;
-    let table = m.alloc_static(K_BLOCK, low.data.len());
-    assert_eq!(table.payload(), at, "the static table is the first literal after the lowering");
-    for (i, v) in low.data.iter().enumerate() {
-        let w = super::lower(&mut m, v);
-        set(table, i + 1, w);
-    }
+    let table = literals(&mut m, &low, at);
     let mut b = crate::block::Blocks::default();
     let form = b.of_value(&low.unit);
     let mut closures = Vec::new();
     let code = crate::clif::image::emit(CODE_BASE as usize, ENTRIES, |arena| {
         let mut module = code::Unit::new(print::isa()?, shims());
         let printed = print::print(&b, form, &mut module)?;
-        let id = |name: &str| printed.funcs.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
+        let id = |name: &str| printed.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
         let linked = module.link(arena)?;
@@ -231,11 +236,11 @@ pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;
     for (i, addr) in closures {
-        let clo = m.alloc_static(K_CLO, 1);
-        set(clo, CLO_CODE, W::uint(addr as u64));
-        set(table, i + 1, clo);
+        let clo = m.alloc_static(super::mem::K_CLO, 1);
+        super::mem::set(clo, super::mem::CLO_CODE, W::uint(addr as u64));
+        super::mem::set(table, i + 1, clo);
     }
-    let names: Vec<String> = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(String::new(), |_| super::text(v))).collect();
+    let names: Vec<String> = low.data.iter().map(|v| super::text(v)).map(|t| if super::ops::find(&t).is_some() { t } else { String::new() }).collect();
     let statics = m.statics_bytes();
     let mut out = MAGIC.to_vec();
     for n in [at, code.len() as u64, statics.len() as u64, names.len() as u64] {
