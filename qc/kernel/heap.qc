@@ -1,5 +1,10 @@
 (K-WEAK 7)
 (heap-weak! (fn (b) (let ((a (%addr b)) (h (%peek a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
+(heap-behead!
+ (fn (b k)
+   (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%peek a) (%shl k HDR-SIZE-SHIFT))))
+          (s (%alloc 1)) (p (%add (%addr s) WORD-BYTES)) (y (%poke p n)) (z (%poke8 (%add p (%div TAG-SHIFT 8)) (%and TAG-PTR 255))))
+     (%load s 0))))
 (gc-st (fn (i) (%peek (%add (%state) (%shl i 3)))))
 (gc-set (fn (i v) (%poke (%add (%state) (%shl i 3)) v)))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
