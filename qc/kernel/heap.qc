@@ -42,7 +42,7 @@
          (dr (gc-drain t4 ms lo fr lines e))
          (live (gc-release lo fr (gc-line lo) e 0))
          (sl (gc-set S-LIVE live))
-         (work (%add live (%add (%sub (gc-st S-REGS-TOP) (gc-st S-REGS-LO)) (%sub (gc-st S-FRAMES-TOP) (gc-st S-FRAMES-LO)))))
+         (work (%shl live 1))
          (sb (gc-set S-BUDGET (if (%lt work MIN-BUDGET) MIN-BUDGET work)))
          (ss (gc-set S-SPENT 0))
          (sc (gc-set S-SCAN lo)))
