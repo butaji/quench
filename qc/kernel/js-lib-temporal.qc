@@ -10,6 +10,7 @@
            (install-zoned-date-time T)
            (install-zoned-math T)
            (install-plain-datetime T)
+           (install-now T)
            (def-data g (quote Temporal) T 5)
            g)))
 (define (temporal-tag name) (%symcat (quote Temporal.) name))
