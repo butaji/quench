@@ -13,10 +13,7 @@ fn run() -> Result<(), String> {
     };
     match value {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "error") => Err(text(&p.1)),
-        v => {
-            print!("{}", text(&v));
-            Ok(())
-        }
+        v => Ok(print!("{}", text(&v))),
     }
 }
 

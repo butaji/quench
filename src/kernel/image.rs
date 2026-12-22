@@ -14,8 +14,7 @@ pub fn pack(out: &str, seed: &str, programs: &[(String, String)]) -> Result<(), 
         bytes.extend_from_slice(&(program.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&program);
     }
-    let body = (bytes.len() - start) as u64;
-    bytes.extend_from_slice(&body.to_le_bytes());
+    bytes.extend_from_slice(&((bytes.len() - start) as u64).to_le_bytes());
     bytes.extend_from_slice(MAGIC);
     let tmp = format!("{out}.tmp-{}", std::process::id());
     std::fs::write(&tmp, &bytes).map_err(|e| format!("{tmp}: {e}"))?;
@@ -29,19 +28,20 @@ pub fn program(exe: &str, ext: &str) -> Result<Option<Vec<u8>>, String> {
     if f.seek(SeekFrom::End(-(2 * WORD as i64))).is_err() || f.read_exact(&mut tail).is_err() || &tail[WORD..] != MAGIC {
         return Ok(None);
     }
-    let body = u64::from_le_bytes(tail[..WORD].try_into().expect("a word")) as i64;
-    f.seek(SeekFrom::End(-(2 * WORD as i64) - body)).map_err(|e| e.to_string())?;
-    let mut b = vec![0; body as usize];
-    f.read_exact(&mut b).map_err(|e| e.to_string())?;
-    let mut i = 0;
-    while i < b.len() {
-        let nul = b[i..].iter().position(|&c| c == 0).ok_or("image: no extension end")? + i;
-        let n = u64::from_le_bytes(b[nul + 1..nul + 1 + WORD].try_into().map_err(|_| "image: short length")?) as usize;
-        let text = nul + 1 + WORD;
-        if &b[i..nul] == ext.as_bytes() {
-            return Ok(Some(b[text..text + n].to_vec()));
+    let mut left = u64::from_le_bytes(tail[..WORD].try_into().expect("a word"));
+    f.seek(SeekFrom::End(-(2 * WORD as i64) - left as i64)).map_err(|e| e.to_string())?;
+    while left > 0 {
+        let name = (&mut f).bytes().take_while(|c| !matches!(c, Ok(0))).collect::<Result<Vec<u8>, _>>().map_err(|e| e.to_string())?;
+        let mut word = [0u8; WORD];
+        f.read_exact(&mut word).map_err(|e| e.to_string())?;
+        let n = u64::from_le_bytes(word);
+        if name == ext.as_bytes() {
+            let mut p = vec![0; n as usize];
+            f.read_exact(&mut p).map_err(|e| e.to_string())?;
+            return Ok(Some(p));
         }
-        i = text + n;
+        f.seek(SeekFrom::Current(n as i64)).map_err(|e| e.to_string())?;
+        left = left.checked_sub(name.len() as u64 + 1 + WORD as u64 + n).ok_or("image: a program runs past the end")?;
     }
     Ok(None)
 }

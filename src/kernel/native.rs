@@ -248,20 +248,16 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;
     for (i, addr) in closures {
-        let clo = m.alloc_static(super::mem::K_CLO, 1);
-        super::mem::set(clo, super::mem::CLO_CODE, W::uint(addr as u64));
-        super::mem::set(table, i + 1, clo);
+        super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
+        super::mem::set(table, i + 2, W::uint(addr as u64));
     }
-    let names: Vec<String> = low.data.iter().map(|v| super::text(v)).map(|t| if super::ops::find(&t).is_some() { t } else { String::new() }).collect();
+    let ids: Vec<u16> = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(u16::MAX, |k| k as u16)).collect();
     let statics = m.statics_bytes();
     let mut out = MAGIC.to_vec();
-    for n in [at, code.len() as u64, statics.len() as u64, names.len() as u64] {
+    for n in [at, code.len() as u64, statics.len() as u64, low.data.len() as u64, ops_fingerprint()] {
         out.extend(n.to_le_bytes());
     }
-    for n in &names {
-        out.extend((n.len() as u64).to_le_bytes());
-        out.extend(n.as_bytes());
-    }
+    out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
     out.extend(code);
     out.extend(statics);
     Ok((out, map))
@@ -286,34 +282,32 @@ pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
     Ok(v)
 }
 
-fn parts(b: &[u8]) -> Result<(u64, Vec<String>, &[u8], &[u8]), String> {
+fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+fn parts(b: &[u8]) -> Result<(u64, Vec<Option<usize>>, &[u8], &[u8]), String> {
     let bad = || "not a native image".to_string();
     let word = |at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).ok_or_else(bad);
     if b.get(..MAGIC.len()) != Some(MAGIC) {
         return Err(bad());
     }
-    let (table, code_len, statics_len, n) = (word(8)?, word(16)? as usize, word(24)? as usize, word(32)?);
-    let mut at = 40;
-    let mut names = Vec::new();
-    for _ in 0..n {
-        let len = word(at)? as usize;
-        names.push(String::from_utf8_lossy(b.get(at + 8..at + 8 + len).ok_or_else(bad)?).into_owned());
-        at += 8 + len;
-    }
+    let (table, code_len, statics_len, n, fingerprint) = (word(8)?, word(16)? as usize, word(24)? as usize, word(32)? as usize, word(40)?);
+    (fingerprint == ops_fingerprint()).then_some(()).ok_or("the image was built for another quench")?;
+    let ids = b.get(48..48 + 2 * n).ok_or_else(bad)?;
+    let ops: Vec<Option<usize>> = ids.chunks(2).map(|c| Some(u16::from_le_bytes([c[0], c[1]])).filter(|&k| k != u16::MAX).map(usize::from)).collect();
+    let at = 48 + 2 * n;
     let code = b.get(at..at + code_len).ok_or_else(bad)?;
     let statics = b.get(at + code_len..at + code_len + statics_len).ok_or_else(bad)?;
-    Ok((table, names, code, statics))
+    Ok((table, ops, code, statics))
 }
 
 fn run_here(bytes: &[u8]) -> Result<Done, String> {
-    let (table, names, code, statics) = parts(bytes)?;
+    let (table, ops, code, statics) = parts(bytes)?;
     let mut m = Mem::at(STATICS_BASE);
     m.load_statics(statics);
     crate::clif::image::map_image(CODE_BASE as usize, code)?;
     let shims = shims();
     let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
-    OPS.with(|o| *o.borrow_mut() = names.iter().map(|n| n.starts_with('%').then(|| super::ops::find(n)).flatten()).collect());
+    OPS.with(|o| *o.borrow_mut() = ops);
     APPLY1.set(CODE_BASE as usize + entries[1]);
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
