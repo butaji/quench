@@ -184,7 +184,7 @@
 (define (arg-val cx a)
   (let ((b (if (sym? a) (env-get cx a) 0)))
     (if (if b (raw? cx (%cdr b)) 0) (%cdr b) (atom-val cx a))))
-(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %peek %peek8)))
+(define (PREFIX-OPS) (quote (%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %peek %word %peek8)))
 (define (prefix-int-args t)
   (if (head? t (quote let))
       (let ((bs (cadr t)))

@@ -1,6 +1,6 @@
 (define (finish ds main)
-  (let ((r (inline-all ds main)))
-    (let ((d (results (map (fn (d) (list (%car d) (nth d 1) (tidy (nth d 2)))) (%car r)) (tidy (nth r 1)))))
+  (let ((r (let* ((a (share-alike ds main)) (s (drop-unread (%car a) (%cdr a)))) (inline-all (%car s) (%cdr s)))))
+    (let ((d (results (map (fn (d) (list (%car d) (nth d 1) (held-words (tidy (nth d 2))))) (%car r)) (held-words (tidy (nth r 1))))))
       (let ((fs (%car d)) (m (%cdr d)))
         (short-names (with-consts (clean (if (%null? fs) m (list (quote let) (fn-binds-of fs) m)) 8)))))))
 

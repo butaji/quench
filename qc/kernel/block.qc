@@ -145,7 +145,7 @@
     (else (if (if (within? a 0 FAR) (within? b 0 FAR) 0) (fact 1 0 (mask-above (hi-of (f-hi a) (f-hi b)) 1)) INT))))
 (define (result-of cx r as)
   (case r
-    ((any) TOP) ((bit) BIT) ((int) INT) ((byte) (fact 1 -1 255)) ((size) (fact 1 0 FIT-MOST))
+    ((any) TOP) ((bit) BIT) ((int) INT) ((fits) (fact 1 FIT-LEAST FIT-MOST)) ((byte) (fact 1 -1 255)) ((size) (fact 1 0 FIT-MOST))
     ((float sym fn) (of-kind r)) ((data) (data-fact cx)) ((texts) (texts-fact cx)) ((argv) (no-kind (texts-fact cx) NIL-BIT)) ((truth) (TRUTH cx)) ((never) NONE) ((column) (column-fact cx (cadr as)))
     ((maybe-float) (either cx (of-kind (quote float)) (of-kind (quote nil)))) ((maybe-sym) (either cx (of-kind (quote sym)) (of-kind (quote nil)))) ((failure) (either cx (of-kind (quote sym)) ZERO))
     ((from-int) (if (%le (f-hi (%car as)) FAR) (of-kind (quote near)) (some-floats (%or (kind-bit (quote near)) ABOVE))))
