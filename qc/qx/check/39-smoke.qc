@@ -14,7 +14,7 @@
                   (smoke (quote native-wide-int) (nth rs 4) (quote "281383346457382") 2))
             (map (fn (p) (let ((w (%car p))) (smoke (%symcat (quote show-) (%symcat (%car w) (if (has-text? (quote .lua) (nth w 1)) (quote -lua) (quote -qc)))) (%cdr p) (quote "") 2))) (zip (SHOW-WORDS) (drop rs 5)))))
 (define (smoke name r needle at)
-  (list name (if (if (= (nth r 0) 0) (if (< 0 (%byte-len (nth r at))) (has-text? needle (nth r at)) #f) #f) #t
+  (list name (if (if (= (int-in (nth r 0)) 0) (if (< 0 (%byte-len (text-or-empty (nth r at)))) (has-text? needle (nth r at)) #f) #f) #t
                  (cat (list (quote "printed ") (shorten (nth r 2)) (quote " ") (shorten (nth r 3)))))))
 (define (CRASH-JOBS) (quote ((sh -c "echo testing; exit 1") (sh -c "printf 'testing\nerror: segmentation fault'; exit 1") (sh -c "echo testing; kill -SEGV $$") (sh -c "exec sleep 5"))))
 (define (crash-laws)
