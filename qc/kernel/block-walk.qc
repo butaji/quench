@@ -243,7 +243,7 @@
 (define resumes 0)
 (define (op-seg op fs)
   (cond ((%eq? op (quote %seg-resume)) (begin (cell-grow! resumes (cadr fs)) (cell-read exits)))
-        (else (let ((r (call-fact (%car fs) (list (if (%eq? op (quote %seg-suspend)) (of-kind (quote ptr)) ZERO)))))
+        (else (let ((r (call-fact (%car fs) (list (if (%eq? op (quote %seg-suspend)) (at-sites (of-kind (quote ptr)) (quote ())) ZERO)))))
                 (case op
                   ((%seg-run) (either r (cell-read exits)))
                   ((%seg-exit) (begin (cell-grow! exits r) NONE))
