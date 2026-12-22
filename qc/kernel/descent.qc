@@ -72,6 +72,9 @@
             0))))
 (define (decide-memo c)
   (if (if (bit? c CTX) (if (bit? c MEMO) 0 1) 0) (if (descends? c) (%store WALKS (%load GROUP (%load ENCL c)) 1) (set-bit c MEMO)) (if (gains-nothing-at? c) (set-bit c SHARE) 0)))
+(define (remade? x e) (let ((u (%load ENCL x))) (if (%eq u 0) 0 (reach EDGES (list e) u))))
+(define (gen-remade c) (if (bit? c MEMO) (each (fn (p) (gen-captured (nth p 1) (%load ENCL c))) (%load TGT c)) 0))
+(define (gen-captured l e) (if (extern-top? l) 0 (each (fn (x) (if (unbounded? x) (if (remade? x e) (to-dyn x) 0) 0)) (nth (%load INFO l) 2))))
 (define SHARE 512) (define WALKS 0) (define DOORS 0)
 (define (entry? c)
   (if (if (bit? c DCALL) 1 (%eq (%load CYCLIC c) 1)) 0
@@ -87,4 +90,4 @@
 (define (share-walks) (let ((ds (keep entry? CALLS))) (begin (each count-door ds) (each count-door (keep residual? CALLS)) (each share ds))))
 (define (decide n)
   (begin (set! OWNER (arr n 0)) (set! SCORE (arr n 0)) (set! THREAD (arr n 0)) (set! CLASH (arr n 0)) (set! CYCLIC (arr n 0)) (set! WALKS (arr n 0)) (set! DOORS (arr n 0)) (set! GROUP (arr n 0)) (set! LOW (arr n 0)) (set! SEEN 0) (set! OPEN (quote ())) (set! EQS (arr n (quote ())))
-         (let ((cs (keep cyclic? CALLS))) (begin (threads cs) (each decide-memo cs) (share-walks)))))
+         (let ((cs (keep cyclic? CALLS))) (begin (threads cs) (each decide-memo cs) (each gen-remade cs) (share-walks)))))
