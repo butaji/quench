@@ -302,12 +302,14 @@
   (cond ((%eq? id (quote hebrew)) (cal-hebrew-mc y m))
         ((cal-cn? id) (cal-cn-mc (cal-cn-info id y) m))
         (else (%symcat "M" (cal-pad2 m)))))
+(define (cal-hebrew-shift-lim k) (cond ((= k 1) 6) ((= k 2) 6) (else 99)))
+(define (cal-hebrew-shift-delta k) (cond ((= k 1) 1) ((= k 2) -1) (else 0)))
 (define (cal-hebrew-shift y0 m0 y1 ov)
   (let* ((lp0 (cal-hebrew-leap? y0)) (lp1 (cal-hebrew-leap? y1))
          (k (+ (* 2 (if lp0 1 0)) (if lp1 1 0))))
-    (if (< m0 (nth (quote (99 6 6 99)) k)) m0
+    (if (< m0 (cal-hebrew-shift-lim k)) m0
         (if (and (= k 2) (= m0 6)) (if (%eq? ov (quote reject)) -1 m0)
-            (+ m0 (nth (quote (0 1 -1 0)) k))))))
+            (+ m0 (cal-hebrew-shift-delta k))))))
 (define (cal-cn-shift id y0 m0 y1 ov)
   (let* ((lm0 (cal-cn-leap-m (cal-cn-info id y0))) (lm1 (cal-cn-leap-m (cal-cn-info id y1)))
          (bm (if (and (> lm0 0) (> m0 lm0)) (- m0 1) m0))

@@ -68,7 +68,7 @@
          (se (%div r2 SECOND-NS)))
     (%cons h (%cons mi (%cons se (%cons (- r2 (* se SECOND-NS)) (quote ())))))))
 (define (inst-pad2 n) (%symbytes (digits-codes n 2 (quote ()))))
-(define (inst-nth xs i) (if (= i 0) (%car xs) (inst-nth (%cdr xs) (- i 1))))
+(define (inst-nth xs i) (if (%null? xs) 0 (if (= i 0) (%car xs) (inst-nth (%cdr xs) (- i 1)))))
 (define (inst-parse s)
   (let ((r (iso-parse s)))
     (if (if (= (%load r ISO-FORM) ISO-FORM-DATE) (if (= (%load r ISO-TIME) 1) (if (= (%load r ISO-HASOFF) 1) #t (= (%load r ISO-Z) 1)) #f) #f)
