@@ -157,7 +157,7 @@
     (cond ((%eq (%load s 0) u) 0) ((%eq? (union? s) 0) (join-member! cx u i))
           ((part? s) (if (mem-site? u (s-unions cx s)) 0 (begin (%store s 7 (%cons u (s-unions cx s))) (map (fn (m) (join-member! cx u m)) (s-members s)))))
           (else (begin (map (fn (m) (join-member! cx u m)) (s-members s)) (merge! cx s (site cx u)))))))
-(define (member-key u i) (%add (%mul (%add u 1) 1048576) i))
+(define (member-key u i) (%add (%mul (%add u 1) 1048576) (%xor i (%and (%mul u 7919) 1048575))))
 (define (join-member! cx u i) (join-root! cx (root cx u) i))
 (define (join-root! cx u i)
   (let ((us (site cx u)) (s (site cx i)))
