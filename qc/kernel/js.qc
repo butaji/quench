@@ -145,7 +145,7 @@
           (else s))))
 (define (key-text k) (if (int? k) (%symbytes (int-codes k)) k))
 (define (to-length v)
-  (let ((n (to-integer v))) (if (%le n 0) 0 (if (int? n) (if (%lt 9007199254740991 n) 9007199254740991 n) 9007199254740991))))
+  (let ((n (to-integer v))) (if (flt? n) (if (%flt n 0.0) 0 9007199254740991) (if (%le n 0) 0 (if (%lt 9007199254740991 n) 9007199254740991 n)))))
 (define (to-integer v)
   (let ((n (to-number v)))
     (cond ((int? n) n) ((nan? n) 0) ((%feq n POSINF) n) ((%feq n NINF) n)
