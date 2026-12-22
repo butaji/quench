@@ -1,7 +1,7 @@
 (define (know! cx x f)
   (let ((e (is-on? (%load cx FACTS) x)))
     (begin (%store cx TRAIL (%cons (%cons x e) (%load cx TRAIL))) (tab-put! (%load cx FACTS) x f))))
-(define (forget! cx m) (if (%eq? (%load cx TRAIL) m) 0 (begin (tab-put! (%load cx FACTS) (%car (%car (%load cx TRAIL))) (%cdr (%car (%load cx TRAIL)))) (%store cx TRAIL (%cdr (%load cx TRAIL))) (forget! cx m))))
+(define (forget! cx m) (let ((t (%load cx TRAIL))) (if (%eq? t m) 0 (if (pair? t) (let ((e (%car t))) (begin (tab-put! (%load cx FACTS) (%car e) (%cdr e)) (%store cx TRAIL (%cdr t)) (forget! cx m))) 0))))
 (define (on-path cx f) (let ((m (%load cx TRAIL)) (was (%load cx READS))) (let ((r (f))) (begin (forget! cx m) (%store cx READS was) r))))
 (define (fact-of cx a)
   (cond ((sym? a) (if (bool-name? a) (lit-fact cx a) (let ((f (is-on? (%load cx FACTS) a))) (if (%eq? f 0) (global-fact cx a) f))))
