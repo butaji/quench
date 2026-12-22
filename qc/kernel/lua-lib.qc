@@ -258,8 +258,9 @@
 ; xoshiro256** as lmathlib.c: the state is a block of four words
 (define RNG-FILL-WORD 255) (define RNG-DISCARDS 16) ; a seed's second word (Lua's 0xff), discards
 (define FLOAT-UNIT 1.1102230246251565e-16) ; 2^-53: a float in [0, 1) from 53 bits
-(define (rng-words b n) (begin (%store b 0 n) (%store b 1 RNG-FILL-WORD) (%store b 2 0) (%store b 3 0) b))
-(define RNG (rng-words (%alloc 4) 0))
+(define (rng-words b n) (rng-fill b n RNG-FILL-WORD))
+(define (rng-fill b n w) (begin (%store b 0 n) (%store b 1 w) (%store b 2 0) (%store b 3 0) b))
+(define RNG (rng-fill (%alloc 4) 0 RNG-FILL-WORD))
 (define (rotl x n) (%or (%shl x n) (ushr x (%sub 64 n))))
 (define (rng-next)
   (let* ((s0 (%load RNG 0)) (s1 (%load RNG 1)) (s2 (%xor (%load RNG 2) s0)) (s3 (%xor (%load RNG 3) s1))
@@ -306,7 +307,6 @@
 
 ; ---- os: the clock, the time in seconds (UTC: the chunk has no time zone), and os.date's fields and text
 (define SECS-PER-DAY 86400) (define SECS-PER-HOUR 3600) (define SECS-PER-MIN 60)
-(define DAYS-TO-EPOCH 719468) (define DAYS-PER-ERA 146097) ; the civil-date offsets of Hinnant's algorithm
 (define (lib-os-clock xs) (list1 (%clock)))
 (define (lib-os-getenv xs) (list1 (quote ())))
 (define (lib-os-exit xs) (%exit (argd xs 0 0)))
@@ -316,18 +316,12 @@
   (let ((v (index t k)))
     (if (%null? v) (if (%null? d) (lua-error (%symcat (%symcat "field '" k) "' missing in date table")) d)
         (let ((i (int-value v))) (if (%null? i) (lua-error (%symcat (%symcat "field '" k) "' is not an integer")) i)))))
-; days from 1970-01-01 of a civil date (Howard Hinnant's algorithm, years from 0)
-(define (days-from-civil y m d)
-  (let* ((yy (if (%lt m 3) (%sub y 1) y)) (era (%div yy 400)) (yoe (%sub yy (%mul era 400)))
-         (doy (%add (%div (%add (%mul 153 (if (%lt m 3) (%add m 9) (%sub m 3))) 2) 5) (%sub d 1)))
-         (doe (%add (%add (%mul yoe 365) (%div yoe 4)) (%sub doy (%div yoe 100)))))
-    (%sub (%add (%mul era DAYS-PER-ERA) doe) DAYS-TO-EPOCH)))
 (define (date-seconds t)
   (%add (%mul SECS-PER-DAY (days-from-civil (date-field t "year" (quote ())) (date-field t "month" (quote ())) (date-field t "day" (quote ()))))
         (%add (%mul SECS-PER-HOUR (date-field t "hour" 12)) (%add (%mul SECS-PER-MIN (date-field t "min" 0)) (date-field t "sec" 0)))))
 ; the civil date of a time in seconds: (year month day hour min sec)
 (define (civil-of secs)
-  (let* ((z (%add (%div (%sub secs (%rem secs SECS-PER-DAY)) SECS-PER-DAY) DAYS-TO-EPOCH)) (era (%div z DAYS-PER-ERA)) (doe (%sub z (%mul era DAYS-PER-ERA)))
+  (let* ((z (%add (%div (%sub secs (%rem secs SECS-PER-DAY)) SECS-PER-DAY) ERA-SHIFT)) (era (%div z DAYS-PER-ERA)) (doe (%sub z (%mul era DAYS-PER-ERA)))
          (yoe (%div (%sub (%add (%sub doe (%div doe 1460)) (%div doe 36524)) (%div doe 146096)) 365))
          (doy (%sub doe (%sub (%add (%mul 365 yoe) (%div yoe 4)) (%div yoe 100))))
          (mp (%div (%add (%mul 5 doy) 2) 153)) (d (%add (%sub doy (%div (%add (%mul 153 mp) 2) 5)) 1))

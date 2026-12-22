@@ -105,4 +105,6 @@
 (S-LIVE 16)
 (S-GCS 17)
 (S-IN-REFILL 18)
-(STATE-WORDS 19)
+; the words (headers included) every object of the run took: what escape facts shrink (qx check)
+(S-ALLOCATED 19)
+(STATE-WORDS 20)

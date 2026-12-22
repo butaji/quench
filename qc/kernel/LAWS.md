@@ -32,8 +32,8 @@ once every QC program in the tree passes it. The check belongs to the build: qx 
 | append-in-loop | A loop (a function that calls itself) passes on an append walk of its own parameter: `(loop ... (snoc acc x))`, `(loop ... (app acc ys))`. Each pass copies the accumulator. | Cons onto the front and reverse once at the end, or fill a block. |
 | search-in-loop | A loop searches (`mem?`, `assq`, `len`, `nth`) a list it passes on unchanged in every call of itself. Zips (two walked lists), structural compares and fixed-depth calls (a constant counter) are not counted. | Build a set or table once before the loop (`tbl-set-of`, `tbl-new` in lib/table.qc), or search once and pass on what you need. |
 | fixed-table-search | A membership test (an `if`/`cond` test, through `not`/`and`/`or`) that searches a list fixed in the text: a quoted list or a define of one. | `case` on the literal keys: one hash, a binary tree of int compares, one byte compare; it folds away for a static key in mix. |
-| bound-twice | A name bound twice in one let group (the top-level defines are one group). Tiers picked different ones. | Rename one. |
-| early-read | A value of a let group whose expression calls a function of the group that reads (itself or through calls) a value of the group: the function sees nil until the group is done, so `let` is not letrec* there. | Pass the value in as an argument, or bind it in an outer let. |
+| bound-twice | A name bound twice in one let group. The top-level defines of all the files of one program are one group: a define in one file silently replaced one in another (def-consts broke Math and Number). | Rename one. |
+| early-read | A value of a let group that reads a value of the group not bound yet (itself or a later one: `(let ((a (+ a 1))) ...)`), or calls a function of the group that reads a value of the group when called: functions see the group's values as nil until the group is done. | Bind it in an outer let, order the values, or pass the value in as an argument. |
 
 ## Rules next, in ICE order
 

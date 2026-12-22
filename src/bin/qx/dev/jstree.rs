@@ -54,5 +54,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let v = ql::kernel::run_source(kq_term(&kq_tree(&src, file)?)?.as_bytes())?;
     print!("{}", ql::kernel::show(&v));
+    eprintln!("alloc {} words", ql::kernel::allocated_words());
     Ok(())
 }
