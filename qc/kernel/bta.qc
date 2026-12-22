@@ -12,7 +12,7 @@
 (define (new-id) (begin (set! NID (%add NID 1)) NID))
 (define A1 0) (define INITN 0) (define A2 0) (define FL 0) (define INFO 0) (define ENCL 0) (define EDGES 0)
 ; the worklist: a unit is a lambda label (its body) or 0 (the root); DEPS[id] are the units that read id
-(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define VIS 0) (define NS 0) (define WALK 0)
+(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define FREES (quote ()))
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
@@ -270,15 +270,18 @@
 (define (bind-params ps as) (if (%null? ps) 0 (begin (upd A1 (%car ps) (%car as)) (bind-params (%cdr ps) (%cdr as)))))
 (define (add-edge e l) (let ((es (%load EDGES e))) (if (mem? l es) 0 (%store EDGES e (%cons l es)))))
 ; memo points: a static call under dynamic control whose callee reaches the caller's function
-(define (reach todo target seen)
+; (RVIS[x] = RWALK: x seen on this search)
+(define (reach todo target) (begin (set! RWALK (%add RWALK 1)) (reach-from todo target)))
+(define (reach-from todo target)
   (if (%null? todo) 0
       (let ((x (%car todo)))
         (if (%eq x target) 1
-            (if (mem? x seen) (reach (%cdr todo) target seen) (reach (app (%load EDGES x) (%cdr todo)) target (%cons x seen)))))))
+            (if (%eq (%load RVIS x) RWALK) (reach-from (%cdr todo) target)
+                (begin (%store RVIS x RWALK) (reach-from (app (%load EDGES x) (%cdr todo)) target)))))))
 (define (decide-memo c)
   (if (if (bit? c CTX) (if (bit? c MEMO) 0 (if (bit? c DCALL) 0 1)) 0)
       (let ((e (%load ENCL c)))
-        (if (if (%lt 0 e) (reach (map (fn (p) (nth p 1)) (%load TGT c)) e (quote ())) 0) (set-bit c MEMO) 0))
+        (if (if (%lt 0 e) (reach (map (fn (p) (nth p 1)) (%load TGT c)) e) 0) (set-bit c MEMO) 0))
       0))
 (define CALLS (quote ()))
 ;; INQ[u]: 0 never queued, 1 queued, 2 done (queued again when what it read changes)
@@ -326,7 +329,7 @@
     (begin
       (set! NID 0) (set! FREES (quote ())) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
+      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
       (let ((root (lab term (quote ()) 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
