@@ -95,10 +95,9 @@
 (define (int-fact? f) (%eq (f-kinds f) 1))
 (define (fits? f) (if (int-fact? f) (within? f FIT-LEAST FIT-MOST) 0))
 (define (widen old new)
-  (whole (f-kinds new)
-        (if (%lt (f-lo new) (f-lo old)) (if (%le FIT-LEAST (f-lo new)) FIT-LEAST LEAST) (f-lo new))
-        (if (%lt (f-hi old) (f-hi new)) (if (%le (f-hi new) FIT-MOST) FIT-MOST MOST) (f-hi new))
-        (f-lits new) (f-sites new)))
+  (let ((lo (f-lo new)) (hi (f-hi new)))
+    (whole (f-kinds new) (if (%lt lo (f-lo old)) (if (%le FIT-LEAST lo) FIT-LEAST LEAST) lo) (if (%lt (f-hi old) hi) (if (%le hi FIT-MOST) FIT-MOST MOST) hi)
+           (f-lits new) (f-sites new))))
 
 (define COLLECTS 1)
 (define OPS (quote (
