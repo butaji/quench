@@ -181,7 +181,30 @@ fn lower(mem: &mut Mem, v: &Value) -> W {
     }
 }
 
-fn show_w(w: W) -> String { show(&lift(w)) }
+fn show_w(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut s); s }
+
+pub fn write_w(w: W, readable: bool, out: &mut String) {
+    use std::fmt::Write;
+    if w.is_small() { let _ = write!(out, "{}", w.small_of()); return }
+    if w.is_float() { let _ = write!(out, "{:?}", w.as_float()); return }
+    if w == W::FALSE || w == W::TRUE { return out.push_str(if w == W::TRUE { "#t" } else { "#f" }) }
+    if !w.is_ptr() { return out.push_str("()") }
+    match mem::kind_of(w) {
+        K_PAIR => {
+            out.push('(');
+            let mut r = w;
+            loop {
+                write_w(mem::get(r, mem::PAIR_CAR), readable, out);
+                r = mem::get(r, mem::PAIR_CDR);
+                if !r.is_ptr() || mem::kind_of(r) != K_PAIR { break }
+                out.push(' ');
+            }
+            if r != W::NIL { out.push_str(" . "); write_w(r, readable, out) }
+            out.push(')')
+        }
+        _ => out.push_str(&show_as(&lift(w), readable)),
+    }
+}
 
 fn intern(s: &str) -> Name {
     NAMES.with(|t| {

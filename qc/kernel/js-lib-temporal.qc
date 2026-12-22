@@ -97,6 +97,10 @@
 (define (check-increment i inc)
   (if (if (<= 1 inc) (<= inc (max-increment i)) #f) inc (throw-range (quote invalid-increment))))
 
+(define (negate-rounding-mode m)
+  (cond ((%eq? m (quote ceil)) (quote floor)) ((%eq? m (quote floor)) (quote ceil))
+        ((%eq? m (quote halfCeil)) (quote halfFloor)) ((%eq? m (quote halfFloor)) (quote halfCeil))
+        (else m)))
 (define (rounding-mode-of s)
   (cond ((%eq? s (quote ceil)) s) ((%eq? s (quote floor)) s) ((%eq? s (quote expand)) s)
         ((%eq? s (quote trunc)) s) ((%eq? s (quote halfCeil)) s) ((%eq? s (quote halfFloor)) s)

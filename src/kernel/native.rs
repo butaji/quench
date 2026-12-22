@@ -234,13 +234,11 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
     let at = m.static_next();
     let low = lower_for(src, m.state_addr(), at)?;
     let table = literals(&mut m, &low, at);
-    let mut b = crate::block::Blocks::default();
-    let form = b.of_value(&low.unit);
     let mut closures = Vec::new();
     let mut map = String::new();
     let code = crate::clif::image::emit(CODE_BASE as usize, ENTRIES, |arena| {
         let mut module = code::Unit::new(print::isa()?, shims());
-        let printed = print::print(&b, form, &mut module)?;
+        let printed = print::print(&low.unit, &mut module)?;
         let id = |name: &str| printed.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;

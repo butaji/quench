@@ -62,7 +62,7 @@
     (fn (env) (let* ((t (th env)) (kr (k env)) (base (super-base (hm env)))) (super-get-from base (to-key kr) t)))))
 (define (cx-super-store t v sc)
   (let ((th (cx-super-this sc)) (hm (cx-super-home sc)) (k (member-key t sc)) (strict (strict? sc)))
-    (fn (env) (let* ((tv (th env)) (kr (k env)) (base (super-base (hm env))) (kv (to-key kr)) (x (v env)))
+    (fn (env) (let* ((tv (th env)) (kr (k env)) (base (super-base (hm env))) (x (v env)) (kv (to-key kr)))
                 (super-set-to base kv x tv strict)))))
 (define (cx-super-rmw t sc combine post)
   (let ((th (cx-super-this sc)) (hm (cx-super-home sc)) (k (member-key t sc)) (strict (strict? sc)))
