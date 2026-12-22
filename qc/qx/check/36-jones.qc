@@ -7,7 +7,7 @@
 (define (JONES) (map (fn (f) (%symcat (JONES-DIR) (%slice f 0 (- (%byte-len f) 3)))) (keep (fn (f) (suffix? (quote .qc) f)) (%sys-list (JONES-DIR)))))
 (define (JONES-JOBS) (map (fn (n) (list (qx) (quote show) (quote jones) (%symcat n ".lua"))) (%cons (%symcat (JONES-DIR) "00-empty") (JONES))))
 (define (jones-pair r) (if (= (nth r 0) 0) (%car (%sys-parse (nth r 2))) (quote ())))
-(define (over base ps i) (sum (map (fn (p) (let ((d (- (nth p i) (nth base i)))) (if (< d 0) 0 d))) ps)))
+(define (over base ps i) (let ((b (nth base i))) (sum (map (fn (p) (let ((d (- (nth p i) b))) (if (< d 0) 0 d))) ps))))
 (define (jones-laws)
   (let* ((ps (map jones-pair (run-all (JONES-JOBS)))) (ok (not (any? (fn (p) (%null? p)) ps)))
          (excess (fn (i) (if ok (over (%car ps) (%cdr ps) i) -1))))
