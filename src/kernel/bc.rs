@@ -6,8 +6,9 @@
 
 use std::rc::Rc;
 
+use super::mem::{Mem, W};
 use super::ops;
-use super::{Name, Term, Value};
+use super::{Name, Term, Value, lower};
 
 /// Where an operand is read from: a register of the frame, a captured variable, or a constant.
 #[derive(Clone)]
@@ -19,9 +20,8 @@ pub enum Arg {
 
 pub enum Insn {
     Load { dst: u16, src: Arg },
-    /// A generic op; `env` says an operand is a captured variable, so the captured variables are borrowed.
-    /// `env` says an operand is a captured variable, which the VM copies out of the heap first.
-    Prim { op: u16, dst: u16, args: Box<[Arg]>, env: bool },
+    /// A generic op.
+    Prim { op: u16, dst: u16, args: Box<[Arg]> },
     /// `%load p i`, a `Shape::Load` op row.
     Get { dst: u16, p: Arg, i: Arg },
     /// `%store p i v`, a `Shape::Store` op row: it stores `v` and leaves it in `dst`.
@@ -33,7 +33,7 @@ pub enum Insn {
     /// The test of an `if` on an int row: a jump to `to` when the row's result is 0, stored nowhere.
     Br { op: u16, f: fn(i64, i64) -> i64, a: Arg, b: Arg, to: usize },
     /// A two-operand float row, with its inlined function `f`.
-    Flt2 { op: u16, f: fn(f64, f64) -> Value, dst: u16, a: Arg, b: Arg },
+    Flt2 { op: u16, f: fn(f64, f64) -> W, dst: u16, a: Arg, b: Arg },
     Make { dst: u16, code: u32, caps: Box<[Arg]> },
     Patch { clo: u16, slot: u16, src: u16 },
     Fail(Name),
@@ -49,28 +49,34 @@ pub enum Insn {
 /// The int ops whose operands may be swapped.
 const COMMUTATIVE: &[&str] = &["%add", "%mul", "%and", "%or", "%xor", "%eq"];
 
-/// A compiled function: its parameter count, register count (parameters first), constants, code.
-pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[Value]>, pub insns: Box<[Insn]> }
+/// A compiled function: its parameter count, register count (parameters first; the last register is
+/// the scratch a heap refill returns into), constants (words; literals live in the static region), code.
+pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[W]>, pub insns: Box<[Insn]> }
+
+impl Code {
+    /// The register the collector's refill call returns into: no instruction reads it.
+    pub fn scratch(&self) -> u16 { (self.nregs - 1) as u16 }
+}
 
 /// The code of a whole program: the arena of its functions, and the index of the program's function.
-pub fn compile(term: &Term) -> (Vec<Code>, u32) {
+pub fn compile(term: &Term, mem: &mut Mem) -> (Vec<Code>, u32) {
     let mut codes = Vec::new();
-    let top = Fun::code(&mut codes, &[], &[], term);
+    let top = Fun::code(&mut codes, mem, &[], &[], term);
     (codes, top)
 }
 
 /// The state of one function being printed; `scope` holds the names in scope, innermost last, and
 /// `codes` is the arena the functions are added to.
-struct Fun<'a> { codes: &'a mut Vec<Code>, insns: Vec<Insn>, consts: Vec<Value>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
+struct Fun<'a> { codes: &'a mut Vec<Code>, mem: &'a mut Mem, insns: Vec<Insn>, consts: Vec<W>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
 
 impl Fun<'_> {
     /// The index of the code of a function of `params` that captures `caps`: captured name `i` is `Env(i)`.
-    fn code(codes: &mut Vec<Code>, params: &[Name], caps: &[Name], body: &Term) -> u32 {
-        let mut f = Fun { codes, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
+    fn code(codes: &mut Vec<Code>, mem: &mut Mem, params: &[Name], caps: &[Name], body: &Term) -> u32 {
+        let mut f = Fun { codes, mem, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
         f.scope.extend(params.iter().enumerate().map(|(i, p)| (p.clone(), Arg::Reg(i as u16))));
         f.scope.extend(caps.iter().enumerate().map(|(i, n)| (n.clone(), Arg::Env(i as u16))));
         f.tail(body);
-        f.codes.push(Code { params: params.len(), nregs: f.nregs, consts: f.consts.into(), insns: f.insns.into() });
+        f.codes.push(Code { params: params.len(), nregs: f.nregs + 1, consts: f.consts.into(), insns: f.insns.into() });
         (f.codes.len() - 1) as u32
     }
 
@@ -82,7 +88,8 @@ impl Fun<'_> {
     }
 
     fn konst(&mut self, v: Value) -> Arg {
-        self.consts.push(v);
+        let w = lower(self.mem, &v);
+        self.consts.push(w);
         Arg::Const((self.consts.len() - 1) as u16)
     }
 
@@ -146,7 +153,7 @@ impl Fun<'_> {
                 // A commutative int op with its constant first reads as the register-constant row.
                 if let ops::Shape::Int(_) = shape && COMMUTATIVE.contains(&ops::OPS[*i].0) && let [Arg::Const(_), Arg::Reg(_)] = args[..] { args.swap(0, 1) }
                 let imm = match &args[..] {
-                    [_, Arg::Const(k)] => match self.consts[*k as usize] { Value::Int(n) => Some(n), _ => None },
+                    [_, Arg::Const(k)] => match self.consts[*k as usize] { w if w.is_small() => Some(w.small_of()), _ => None },
                     _ => None,
                 };
                 let op = *i as u16;
@@ -156,10 +163,7 @@ impl Fun<'_> {
                     (ops::Shape::Load, [p, i], _) => Insn::Get { dst, p: p.clone(), i: i.clone() },
                     (ops::Shape::Store, [p, i, v], _) => Insn::Put { dst, p: p.clone(), i: i.clone(), v: v.clone() },
                     (ops::Shape::Flt(f), [a, b], _) => Insn::Flt2 { op, f, dst, a: a.clone(), b: b.clone() },
-                    _ => {
-                        let env = args.iter().any(|a| matches!(a, Arg::Env(_)));
-                        Insn::Prim { op, dst, args, env }
-                    }
+                    _ => Insn::Prim { op, dst, args },
                 }
             }
             Term::Reset(body) => Insn::Reset { dst, f: self.closure(&[], body) },
@@ -259,7 +263,7 @@ impl Fun<'_> {
         let caps: Vec<(Name, Arg)> = free.into_iter().filter_map(|n| self.lookup(&n).map(|a| (n, a))).collect();
         let from_regs = caps.iter().enumerate().filter_map(|(s, (_, a))| if let Arg::Reg(r) = a { Some((s as u16, *r)) } else { None }).collect();
         let names: Vec<Name> = caps.iter().map(|(n, _)| n.clone()).collect();
-        let code = Fun::code(self.codes, params, &names, body);
+        let code = Fun::code(self.codes, self.mem, params, &names, body);
         let caps = caps.into_iter().map(|(_, a)| a).collect();
         self.insns.push(Insn::Make { dst, code, caps });
         from_regs

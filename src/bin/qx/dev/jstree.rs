@@ -54,7 +54,7 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
         .filter(|n| !super::parse::LANGS.iter().any(|(_, files, _)| files.iter().any(|f| f.ends_with(&format!("/{n}")))))
         .collect();
     parts.sort();
-    let mut text = spec("qc/kernel/js.qc");
+    let mut text = spec(&["qc/kernel/js.qc"]);
     for p in parts {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));

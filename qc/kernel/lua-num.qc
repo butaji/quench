@@ -125,8 +125,6 @@
 
 ; ---- a float with its sign, inf and nan: conv is the conversion's letter (f, e or g, lowercase) ----
 (define (fneg? x) (if (%flt x 0.0) #t (if (%feq x 0.0) (%flt (%fdiv 1.0 x) 0.0) #f)))
-(define (fnan? x) (if (%feq x x) #f #t))
-(define (fabs x) (if (%flt x 0.0) (%fsub 0.0 x) x))
 (define (float-body a conv p alt)
   (cond ((fnan? a) (quote (110 97 110)))
         ((%flt 1.7976931348623157e308 a) (quote (105 110 102)))
