@@ -93,7 +93,7 @@
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (walk-again! cx)
          (%store cx WATCH 0)
-         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 7) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (caddr p)))))))) (places-once (%load cx PLACES) from (tab-new 4096))))))))
+         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 7) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (%xor ANY (%and (f-kinds (nth p 5)) (%xor ANY (caddr p))))))))))) (places-once (%load cx PLACES) from (tab-new 4096))))))))
 (define (places-once ps from seen)
   (if (%null? ps) (quote ())
       (let ((p (%car ps)))

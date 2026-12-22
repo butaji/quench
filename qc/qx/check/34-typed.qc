@@ -7,7 +7,7 @@
 (define (say-lost l) (cat (list (nth l 0) (sp) (nth l 1) (sp) (%sys-show (nth l 2)) (quote " in ") (nth l 3))))
 (define (types-verdict prog res)
   (let ((ls (lost (%cdr res) (%cdr prog))))
-    (cond ((< 0 (%and (%car res) (%xor 127 (%car prog)))) (cat (list (quote "result kinds ") (itos (%car prog)) (quote " became ") (itos (%car res)))))
+    (cond ((< 0 (%and (%car res) (%xor -1 (%car prog)))) (cat (list (quote "result kinds ") (itos (%car prog)) (quote " became ") (itos (%car res)))))
           ((%null? ls) #t)
           (else (cat (%cons (itos (len ls)) (%cons (quote " types lost: ") (joined-with (quote "; ") (map say-lost (take ls 4))))))))))
 (define (joined-with by xs) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (%cons (%car xs) (%cons by (joined-with by (%cdr xs)))))))

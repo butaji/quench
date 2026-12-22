@@ -378,7 +378,7 @@
            (let ((r (u-offset s p n len)))
              (list1 (if (%eq? (%cdr r) 0) (%add (%car r) 1) (quote ())))))))
 (define (u-iter ys strict)
-  (let* ((s (first ys)) (len (tlen s)) (n0 (nth-or ys 1 0)) (n (if (int? n0) n0 0)))
+  (let* ((s (want-text ys 0 "for iterator")) (len (tlen s)) (n0 (nth-or ys 1 0)) (n (if (int? n0) n0 0)))
     (if (%lt n 0) (quote ())
         (let ((k (if (%lt n len) (u-skip-fwd s n) n)))
           (if (%le len k) (quote ())
