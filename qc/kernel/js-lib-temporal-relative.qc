@@ -13,9 +13,9 @@
   (if (< (sb-cmp (sb-abs ns) (sb-add (inst-limit) (sb-of DAY-NS))) 0) ns (throw-range (quote date-out-of-range))))
 (define (rel-epoch r b)
   (let ((wall (rel-wall b (%load r REL-TOD))))
-    (if (rel-plain? r) wall (zdt-check-ns (zdt-disamb (%load r REL-ID) wall (quote compatible))))))
+    (if (rel-plain? r) wall (zdt-wall-at (%load r REL-ID) wall))))
 (define (rel-add r b rec)
-  (zdt-step-date b (%load r REL-CAL) (nth rec 0) (nth rec 1) (nth rec 2) (nth rec 3)))
+  (zdt-step-date b (%load r REL-CAL) (nth rec 0) (nth rec 1) (nth rec 2) (nth rec 3) (quote constrain)))
 (define (rel-at r rec) (rel-epoch r (rel-add r (%load r REL-DATE) rec)))
 (define (rel-span one two) (sb-sub (%load two REL-NS) (%load one REL-NS)))
 

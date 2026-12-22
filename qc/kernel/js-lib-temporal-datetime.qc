@@ -163,7 +163,7 @@
 (define (dt-rel b) (rel-plain (%load b TDT-CAL) b (dt-ns b)))
 (define (dt-to-zdt rl b v o)
   (let* ((id (zdt-tz-id v)) (dis (zdt-disamb-opt (options-of o))))
-    (zdt-finish rl id (%load b TDT-CAL) (zdt-disamb id (zdt-wall-of (%load b 0) (%load b 1) (%load b 2) (dt-ns b)) dis))))
+    (zdt-make-cal rl (zdt-wall-resolve id (zdt-wall-of (%load b 0) (%load b 1) (%load b 2) (dt-ns b)) dis) id (%load b TDT-CAL))))
 (define (dt-mode-option o) (read-option o (quote roundingMode) (quote halfExpand) rounding-mode-of))
 (define (dt-round-settings v)
   (cond ((%null? v) (throw-type (quote round-needs-options)))

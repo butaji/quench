@@ -202,9 +202,10 @@
 (define (rec-to-block r) (fields->block (app r (zeros-then (quote ()) 6))))
 (define (dur-negated-block b) (map-block b negate-field))
 (define (pd-zdt-at rl id b c ptv)
-  (zdt-finish rl id c
-    (if (%null? ptv) (sb-of (zdt-day-start id (pd-day-num b)))
-        (let ((w (dt-with-time b ptv))) (zdt-disamb id (zdt-wall-of (%load w 0) (%load w 1) (%load w 2) (dt-ns w)) (quote compatible))))))
+  (zdt-make-cal rl
+    (if (%null? ptv) (zdt-start-ns id (pd-day-num b))
+        (let ((w (dt-with-time b ptv))) (zdt-wall-at id (zdt-wall-of (%load w 0) (%load w 1) (%load w 2) (dt-ns w)))))
+    id c))
 (define (pd-to-zdt rl b c a)
   (let ((z (if (obj? a) (js-get a (quote timeZone)) (quote ()))))
     (if (%null? z) (pd-zdt-at rl (zdt-tz-id a) b c (quote ()))
