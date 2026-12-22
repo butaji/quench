@@ -246,14 +246,17 @@
 (define (json-u-esc c acc)
   (%cons (digit-char (%and c 15)) (%cons (digit-char (%shr c 4)) (%cons 48 (%cons 48 (%cons 117 (%cons 92 acc)))))))
 
+(define (json-raw-text rm v) (if (jsym? v) (throw-type-in rm (quote symbol-convert)) (to-string v)))
+(define (json-raw-bad? rm s)
+  (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
+      1
+      (let ((res (try-run (fn (e) (json-parse-text rm s 0)) (quote ()))))
+        (if (%eq? (%car res) OK) (if (obj? (%cdr res)) 1 0) 1))))
 (define (json-raw-json rm s)
-  (let ()
-    (begin
-      (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
-          (throw-syntax (quote invalid-source)) 0)
-      (if (obj? (json-parse-text rm s 0)) (throw-syntax (quote invalid-source)) 0)
-      (let ((o (mkobj NULL (quote rawjson) (quote ()))))
-        (begin (def-data o (quote rawJSON) s 2) (prevent-extensions o) o)))))
+  (begin
+    (if (json-raw-bad? rm s) (throw-error (%load rm (R-SYNTAXERRP)) (js-error-text (quote invalid-source))) 0)
+    (let ((o (mkobj NULL (quote rawjson) (quote ()))))
+      (begin (def-data o (quote rawJSON) s 2) (prevent-extensions o) o))))
 
 (define (install-json r g)
   (let ((J (plain-object-in r)))
@@ -262,6 +265,6 @@
       (def-data J SYM-TOSTRINGTAG "JSON" 4)
       (def-builtins J (list (bi "parse" 2 (quote any) (quote (str any)) (fn (t s rv) (json-parse-in r s rv)))
                             (bi "stringify" 3 (quote any) (quote (any any any)) (fn (t v rep sp) (json-stringify v rep sp)))
-                            (bi "rawJSON" 1 (quote any) (quote (str)) (fn (t s) (json-raw-json r s)))
+                            (bi "rawJSON" 1 (quote any) (quote (any)) (fn (t s) (json-raw-json r (json-raw-text r s))))
                             (bi "isRawJSON" 1 (quote any) (quote (any)) (fn (t o) (bool (cls? o (quote rawjson)))))))
       J)))
