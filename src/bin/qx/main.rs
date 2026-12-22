@@ -1,65 +1,43 @@
-//! `qx`: the instant feedback loop on the QuenchCode kernel (src/kernel). A `.qc`, `.lua` or `.js`
-//! program file needs no rustc.
-//!
-//! ```text
-//! qx check [WORD...]             every check (qc/qx/check/, on the kernel); WORDs pick corpora or tiers
-//! qx build [OUT]                 the quench binary (default target/quench): the seed and the prebuilt QC programs
-//! qx qc FILE [ARGS...]            a surface-QC program on the kernel, as bytecode
-//! qx job TIER KIND FILE [ARGS]    one program on one kernel tier: its outcome (a job of qx check)
-//! qx kernel FILE                  run a KQ program (src/kernel), print its final value
-//! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
-//! qx kq-surf FILE...             surface QC files expanded as one program, run as bytecode
-//! qx kq-clif FILE                the same program as machine code (qc/kernel/clif.qc, src/clif/print)
-//! qx kq-forms FILE               its machine forms
-//! qx kq-image FILE OUT            its machine-code image; qx kq-native IMAGE ARGS... runs one
-//! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax/core.qc + qc/kernel/syntax/LANG*.qc)
-//! qx parse-diff LANG FILE...      those trees against the oracle front end, in parallel
-//! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
-//! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
-//! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
-//! qx prof CMD ARGS...             run a qx command counting the instructions and entries of each QC
-//!                                 function in its kernel runs (on this thread): the top functions
-//! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
-//! ```
+//! `qx`, the seed: it expands the driver (qc/qx/main.qc, on qc/kernel/lib/table.qc) with surface.qc and runs
+//! it on the kernel with `(%sys-args)` = (EXE ROOT ARG...). Every command, and how it reads, expands and
+//! runs programs, is the driver's; the commands are listed at the top of qc/qx/main.qc.
 
-mod dev;
+use ql::kernel::{Value, read, run_source, show, write};
 
-use dev::{check, job, jstree, kernel, lua_kernel, parse};
-
-/// The exit status of a failed subcommand.
-const FAILURE: i32 = 1;
+/// The tree the QuenchCode sources are read from.
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+/// The driver's files, in order.
+const DRIVER: [&str; 2] = ["qc/kernel/lib/table.qc", "qc/qx/main.qc"];
+const SURFACE: &str = "qc/kernel/surface.qc";
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Err(e) = command(&args) {
+    let exe = std::env::current_exe().map_or_else(|_| "qx".to_owned(), |p| p.to_string_lossy().into_owned());
+    let args: Vec<String> = [exe, ROOT.to_owned()].into_iter().chain(std::env::args().skip(1)).collect();
+    let run = ql::big_stack().spawn(move || {
+        ql::kernel::sys::set_args(&args);
+        drive()
+    });
+    let result = run.map_err(|e| e.to_string()).and_then(|h| h.join().unwrap_or_else(|_| Err("the driver panicked".into())));
+    if let Err(e) = result {
         eprintln!("qx: {e}");
-        std::process::exit(FAILURE);
+        std::process::exit(1);
     }
 }
 
-fn command(args: &[String]) -> Result<(), String> {
-    let Some((cmd, rest)) = args.split_first() else {
-        return Err("usage: qx check|qc|job|kernel|kq-run|kq-clif|kq-forms|kq-image|kq-native|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|prof ...".into());
-    };
-    match cmd.as_str() {
-        "check" => check::command(rest),
-        "qc" => check::qc(rest),
-        "build" => check::build(rest),
-        "job" => job::command(rest),
-        "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
-        "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_source),
-        "kq-surf" => kernel::surface(rest),
-        "kq-clif" => kernel::command("kq-clif", rest, ql::kernel::native::run),
-        "kq-forms" => kernel::forms(rest),
-        "kq-image" => kernel::image(rest),
-        "kq-native" => kernel::native(rest),
-        "parse" => parse::command(rest),
-        "parse-diff" => parse::diff(rest),
-        "jstree" => jstree::command(rest),
-        "kq-js" => jstree::run(rest),
-        "kq-lua" => lua_kernel::command(rest),
-        "prof" => dev::prof::command(rest, command),
-        "kq-p1" => lua_kernel::p1_command(rest),
-        _ => Err(format!("unknown subcommand {cmd}")),
+fn source(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(format!("{ROOT}/{path}")).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Expands the driver and runs it; its value is 0 (a failing command exits on its own).
+fn drive() -> Result<(), String> {
+    let mut forms = Vec::new();
+    for f in DRIVER {
+        forms.extend(read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))?);
+    }
+    let program = forms.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(std::rc::Rc::new((x, tail))));
+    let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&program), source(SURFACE)?);
+    match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
+        Value::Int(0) => Ok(()),
+        v => Err(show(&v)),
     }
 }

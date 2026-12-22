@@ -83,11 +83,12 @@ thread_local! {
 /// this thread: its result and the counts, one entry per function of each run. Each run stops with
 /// an error after `limit` instructions (its counts are kept).
 pub fn counting<T>(limit: u64, f: impl FnOnce() -> T) -> (T, Vec<(Name, u64, u64)>) {
-    COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new()));
-    LIMIT.with(|l| l.set(limit));
+    count_start(limit);
     let v = f();
-    (v, COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default())
+    (v, count_stop())
 }
+fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new())); LIMIT.with(|l| l.set(limit)) }
+fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
 
 /// `text`'s forms as quoted data, a list (the reader's format check is the only check).
 fn forms(text: &str) -> Result<Value, String> {
