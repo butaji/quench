@@ -13,7 +13,7 @@ use std::collections::HashSet;
 pub type Fixed = std::hash::BuildHasherDefault<std::collections::hash_map::DefaultHasher>;
 use std::rc::Rc;
 
-use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
+use mem::{K_BLOCK, K_CLO, K_INT64, K_PAIR, K_STR, Mem, W};
 
 pub type Name = Rc<String>;
 
@@ -143,7 +143,6 @@ fn lift(w: W) -> Value {
         K_STR => Value::Sym(Rc::new(String::from_utf8_lossy(mem::str_bytes(w)).into_owned())),
         K_BLOCK => Value::Obj(format!("#<block {}>", mem::size_of(w))),
         K_CLO => Value::Obj("#<fn>".into()),
-        K_KONT => Value::Obj("#<cont>".into()),
         _ => Value::Obj("#<object>".into()),
     }
 }

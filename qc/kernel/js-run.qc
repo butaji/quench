@@ -41,7 +41,7 @@
       (realm-globals! PRIMARY g)
       (install-module-source (js-get g "$262"))
       (install-dynamic-ctors)
-      (install-bigint g)
+      (install-bigint PRIMARY g)
       g)))
 (define (install-module-source h)
   (let* ((abs-proto (mkobj OBJP (quote object) (quote ())))

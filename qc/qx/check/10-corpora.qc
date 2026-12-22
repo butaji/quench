@@ -7,7 +7,7 @@
         (list (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (quote (table (laws.qc "()"))) (quote (run)) (quote ()))
         (list (quote residual) (quote qc/kernel/residual/) (quote qc) (quote .qc) (quote (table (42-sieve-5000.qc "669") (43-hanoi-16.qc "65535") (44-field-update-1e5.qc "4999950000") (45-nbody-1e5.qc "862574"))) (quote (run)) (quote ()))
         (list (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (quote (table (01-weak.qc "(1 1 1 1 0 1)") (02-finalize.qc "(3 3 1 1 0)") (03-finalize-revive.qc "(1275 ())") (04-ephemeron.qc "(1 1 1 1 1 1 1 1 1 1 1 1)") (05-weak-strings.qc "(0 0 1 1 1 1 0 0 1 1 1 1)"))) (quote (run)) (quote ()))
-        (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (value)) (quote ()) (quote in-dir)
+        (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (run)) (quote ()) (quote in-dir)
               "_port = true; _soft = true;" (quote (all.lua)))))
 
 (define (CORE) (quote (qc/kernel/lib/table.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))

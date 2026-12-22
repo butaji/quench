@@ -38,7 +38,7 @@
   (let* ((in-dir? (if (< 7 (len row)) (%eq? (nth row 7) (quote in-dir)) #f))
          (file (if in-dir? (text (drop-n (bytes f) (len (bytes (nth row 1))))) f))
          (pre (row-opt row 8))
-         (j (if (if pre (%eq? kind (quote lua)) #f) (append (list (qx) (quote show) (quote value) (quote -e) pre file) args) (job tier kind file args))))
+         (j (if (if pre (%eq? kind (quote lua)) #f) (append (list (qx) (quote run) (quote -e) pre file) args) (job tier kind file args))))
     (if in-dir? (%cons (nth row 1) j) j)))
 (define (CELLS) (append-all (map cells-of (CORPORA))))
 (define (append-all xss) (if (%null? xss) (quote ()) (append (%car xss) (append-all (%cdr xss)))))
