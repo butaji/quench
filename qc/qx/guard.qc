@@ -22,7 +22,7 @@
           (begin (save-text! (%car olds) (result-text i)) (saved-olds! (%cdr olds) (%cdr whats) n (+ i 1)))
           (saved-olds! (%cdr olds) (%cdr whats) n i))))
 (define (result-text i) (if (= (%sys-result i 0) 0) (%sys-result i 2) (fail (cat (list "qx show types failed: " (%sys-result i 3))))))
-(define (save-text! path t) (let ((tmp (cat (list path ".tmp")))) (begin (%sys-run (list (list "mkdir" "-p" (dir-of path))) 10000) (%sys-write tmp t) (%sys-rename tmp path))))
+(define (save-text! path t) (let ((tmp (cat (list path ".tmp")))) (begin (%sys-write tmp t) (%sys-rename tmp path))))
 (define (each-index f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (each-index f (%cdr xs) (+ i 1)))))
 (define (untyped-verdict! w now then)
   (let ((ns (keep non-blank? (lines-of now))) (ts (keep non-blank? (lines-of then))))
