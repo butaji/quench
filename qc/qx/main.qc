@@ -480,7 +480,7 @@
         (if (if (%null? acc) #f (%eq? (%car (%car acc)) (%car r)))
             (by-name (%cdr rs) (%cons (list (%car r) (+ (%car (%cdr r)) (%car (%cdr (%car acc)))) (+ (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%car acc)))))) (%cdr acc)))
             (by-name (%cdr rs) (%cons r acc))))))
-(define (sort-by-name rs) (msort (fn (a b) (not (text<? (%car b) (%car a)))) rs))
+(define (sort-by-name rs) (msort (fn (a b) (not (text<? (%sys-text (%car b)) (%sys-text (%car a))))) rs))
 (define (sort-by-count rs) (msort (fn (a b) (not (< (%car (%cdr a)) (%car (%cdr b))))) rs))
 (define (text<? a b) (let loop ((i 0)) (let ((x (%symbyte a i)) (y (%symbyte b i))) (if (= x y) (if (< x 0) #f (loop (+ i 1))) (< x y)))))
 (define (msort le xs) (if (%null? xs) xs (merge-runs le (map (fn (x) (list x)) xs))))
