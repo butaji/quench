@@ -51,20 +51,20 @@ pub enum Term {
 }
 
 /// The forms of `src` as the seed reader reads them (src/kernel/read.rs).
-pub fn read(src: &[u8]) -> Result<Vec<Value>, String> {
-    read::read_all(src)
-}
+pub fn read(src: &[u8]) -> Result<Vec<Value>, String> { read::read_all(src) }
 
 /// The converted single program of `src`, inside the heap prelude's bindings.
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
     };
-    let user = compile(form)?;
-    let prelude = read::read_all(format!("({LAYOUT}{HEAP})").as_bytes())?;
-    let [binds] = &prelude[..] else { unreachable!("the prelude is one list") };
-    let (names, inits) = bindings(binds)?;
-    Ok(Rc::new(Term::Let(names, inits, user)))
+    // each prelude part is a let around the rest, so its bindings are set before the next part runs
+    [SHAPE, &format!("{LAYOUT}{HEAP}")].into_iter().try_fold(compile(form)?, |body, part| {
+        let prelude = read::read_all(format!("({part})").as_bytes())?;
+        let [binds] = &prelude[..] else { unreachable!("a prelude part is one list") };
+        let (names, inits) = bindings(binds)?;
+        Ok(Rc::new(Term::Let(names, inits, body)))
+    })
 }
 
 thread_local! {
@@ -85,9 +85,11 @@ fn forms(text: &str) -> Result<Value, String> {
     Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
 }
 
-/// The heap prelude: the layout and the collector, the first bindings of every program.
+/// The heap prelude, the first bindings of every program: the layout and the collector, then the
+/// object model (shapes), which allocates.
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 const HEAP: &str = include_str!("../../qc/kernel/heap.qc");
+const SHAPE: &str = include_str!("../../qc/kernel/shape.qc");
 
 /// Reads the single program of `src` and compiles it to bytecode; the result runs it to its final value.
 pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
@@ -107,13 +109,8 @@ pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, 
 }
 
 /// Reads the single program of `src` and runs it as bytecode; its final value.
-pub fn run_bc_source(src: &[u8]) -> Result<Value, String> {
-    compile_bc(src)?()
-}
-
-/// The same as `run_bc_source`: the kernel has one evaluator.
 pub fn run_source(src: &[u8]) -> Result<Value, String> {
-    run_bc_source(src)
+    compile_bc(src)?()
 }
 
 /// A value as the program's output shows it.
@@ -132,15 +129,11 @@ pub fn text(v: &Value) -> String {
     }
 }
 
-pub fn show(v: &Value) -> String {
-    show_as(v, false)
-}
+pub fn show(v: &Value) -> String { show_as(v, false) }
 
 /// A value as text that reads back as the same value: a symbol that is not a plain token (a string
 /// literal's text) is written as a string literal, which reads as that symbol.
-pub fn write(v: &Value) -> String {
-    show_as(v, true)
-}
+pub fn write(v: &Value) -> String { show_as(v, true) }
 
 fn show_as(v: &Value, readable: bool) -> String {
     let show = |v: &Value| show_as(v, readable);
@@ -211,29 +204,16 @@ fn intern(s: &str) -> Name {
     })
 }
 
-fn lit(v: Value) -> Rc<Term> {
-    Rc::new(Term::Lit(v))
-}
+fn lit(v: Value) -> Rc<Term> { Rc::new(Term::Lit(v)) }
 
 /// The elements of a proper list, or None.
 fn items(v: &Value) -> Option<Vec<Value>> {
-    let mut out = Vec::new();
-    let mut rest = v;
-    loop {
-        match rest {
-            Value::Nil => return Some(out),
-            Value::Pair(p) => {
-                out.push(p.0.clone());
-                rest = &p.1;
-            }
-            _ => return None,
-        }
-    }
+    let (mut out, mut rest) = (Vec::new(), v);
+    while let Value::Pair(p) = rest { out.push(p.0.clone()); rest = &p.1; }
+    matches!(rest, Value::Nil).then_some(out)
 }
 
-fn sym(v: &Value) -> Option<&str> {
-    if let Value::Sym(s) = v { Some(s) } else { None }
-}
+fn sym(v: &Value) -> Option<&str> { if let Value::Sym(s) = v { Some(s) } else { None } }
 
 /// Converts the form `v` into a `Term`: a symbol is a variable, except `#t` and `#f`, which are
 /// themselves; a list is a form; anything else is itself.

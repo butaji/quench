@@ -14,7 +14,7 @@ pub fn run(file: &str, args: &[String]) -> Result<(), String> {
     all.extend_from_slice(args);
     ql::kernel::sys::set_args(&all);
     let src = super::source::checked_text(file)?;
-    match ql::kernel::run_bc_source(expand(&src)?.as_bytes())? {
+    match ql::kernel::run_source(expand(&src)?.as_bytes())? {
         ql::kernel::Value::Int(0) => Ok(()),
         v => Err(ql::kernel::show(&v)),
     }

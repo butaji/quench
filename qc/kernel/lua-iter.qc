@@ -17,21 +17,17 @@
     (next-from t (if (%null? k) 0 (key-pos t (norm-key k))))))
 (define (array-key? t k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 ; the position after key k: its array slot (a key of the array block cleared during the walk too), else
-; after its hash slot (the value word w of slot j is 2+2j, so j+1 is w/2)
+; after its own entry's position (lang.qc)
 (define (key-pos t k)
-  (if (array-key? t k (%load t 3)) k
-      (let ((w (vslot t k)))
-        (cond ((%le 0 w) (%add (ta-cap t) (%div w 2)))
+  (if (array-key? t k (%load t T-N)) k
+      (let ((j (own-pos t k)))
+        (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((array-key? t k (ta-cap t)) k)
               (else (lua-error (quote "invalid key to 'next'")))))))
 (define (next-from t p)
-  (if (%lt p (%load t 3))
-      (let ((v (%load (%load t 2) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
-      (hash-from (%load t 0) (if (%lt p (ta-cap t)) 0 (%sub p (ta-cap t))))))
-(define (hash-from b j)
-  (if (if (%null? b) #t (%le (cap b) j)) (list1 (quote ()))
-      (let ((v (%load b (%add 2 (%mul 2 j)))))
-        (if (%null? v) (hash-from b (%add j 1)) (%cons (key-at b j) (list1 v))))))
+  (if (%lt p (%load t T-N))
+      (let ((v (%load (%load t T-ARRAY) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
+      (let ((e (own-from t (if (%lt p (ta-cap t)) 0 (%sub p (ta-cap t)))))) (if (%null? e) (list1 (quote ())) e))))
 ; pairs: a __pairs metamethod's results, else next, t, nil
 (define (lib-pairs xs)
   (let* ((t (any-arg xs (quote pairs))) (h (meta-of t (quote __pairs))))

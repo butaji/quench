@@ -44,7 +44,7 @@ fn command(args: &[String]) -> Result<(), String> {
         "build" => check::build(rest),
         "job" => job::command(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
-        "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
+        "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_source),
         "kq-surf" => kernel::surface(rest),
         "parse" => parse::command(rest),
         "parse-diff" => parse::diff(rest),

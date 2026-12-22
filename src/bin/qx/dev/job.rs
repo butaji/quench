@@ -27,7 +27,7 @@ fn cek(term: &str) -> String {
 }
 
 fn bc(term: &str) -> String {
-    outcome(ql::kernel::run_bc_source(term.as_bytes()))
+    outcome(ql::kernel::run_source(term.as_bytes()))
 }
 
 /// `program` run by the evaluator, itself a KQ expression, on bytecode.
@@ -38,7 +38,7 @@ fn meta(program: &str) -> String {
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
     let mix = expand(compiled(MIX_SRC))?;
-    let v = ql::kernel::run_bc_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
+    let v = ql::kernel::run_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),
         _ => Ok(v),
@@ -81,7 +81,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
     Ok(match tier {
         "cek" => cek(&t),
         "bc" => bc(&t),
-        "data" => ql::kernel::run_bc_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
+        "data" => ql::kernel::run_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
         "meta" => meta(&t),
         "mix" => mix_residual(&t, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r))),
         "p1" => {

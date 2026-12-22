@@ -15,7 +15,7 @@ fn run() -> Result<(), String> {
         None => return Err(format!("this quench has no program for .{ext} files")),
     };
     ql::kernel::sys::set_args(&args);
-    match ql::kernel::run_bc_source(program.as_bytes())? {
+    match ql::kernel::run_source(program.as_bytes())? {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "error") => Err(text(&p.1)),
         v => {
             print!("{}", text(&v));
