@@ -13,6 +13,12 @@
 (define THROWN (quote error)) (define OK (quote ok))
 (define (raise v) (shift k (%cons THROWN v)))
 (define (guarded thunk) (reset (%cons OK (thunk))))
+(define YIELD (quote yield))
+(define (try-handle r)
+  (if (%eq? (%car r) YIELD)
+      (let ((v (%car (%cdr r))) (k (%cdr (%cdr r))))
+        (shift k2 (%cons YIELD (%cons v (fn (x) (k2 (try-handle (reset (k x)))))))))
+      r))
 
 (define (dict? o) (%eq? (%load o T-SHAPE) DICT))
 (define (get-own o k)

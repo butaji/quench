@@ -52,7 +52,7 @@
 (define NULL (%alloc 1)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
-(define YIELD (quote yield)) (define DONE (%alloc 1))
+(define DONE (%alloc 1))
 
 (define SEQ (box 0))
 (define GLOBAL-LEX (box (quote ())))
