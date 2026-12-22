@@ -168,7 +168,7 @@
         (list "check" (map in-root (CHECK-FILES)) (quote ()))
         (list "prof" (append (DRIVER) (list (in-root "qc/qx/prof.qc"))) (quote (prof-report)))))
 (define (show-writes names)
-  (each (fn (p) (if (if (%null? names) #t (has? (fn (n) (%eq? n (%car p))) names)) (say-writes p (%null? names)) 0)) (PROGRAMS)))
+  (let ((ns (tbl-set-of names))) (each (fn (p) (if (if (%null? names) #t (tbl-has? ns (%car p))) (say-writes p (%null? names)) 0)) (PROGRAMS))))
 (define (say-writes p all?)
   (let ((files (nth-of p 1)) (extra (nth-of p 2)))
     (let ((key (ex-key files extra)))
