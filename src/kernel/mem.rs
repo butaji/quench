@@ -83,6 +83,7 @@ const S_SCAN: usize = layout("S-SCAN") as usize;
 const S_BUDGET: usize = layout("S-BUDGET") as usize;
 const S_SPENT: usize = layout("S-SPENT") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
+pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
 /// A value word (layout.qc).
@@ -228,6 +229,7 @@ impl Mem {
             });
         }
         self.set_st(S_CURSOR, W::uint(cur + bytes));
+        self.set_st(S_ALLOCATED, W::uint(self.st(S_ALLOCATED).payload() + size as u64 + 1));
         // SAFETY: [cur, cur + bytes) is inside the hole the refill handed out.
         unsafe { *(cur as *mut u64) = header(kind, size).0 }
         Ok(W::ptr(cur))
