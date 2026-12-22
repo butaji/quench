@@ -440,7 +440,7 @@
              (emit! (list (quote jump) (%cons loop-head (app (loop-args (cddr t) loop-flags) loop-me))))
              (let ((c (call-form t (quote return_call) (quote return_call_indirect))))
                (begin (frame-leave!) (at! (quote call)) (emit! c)))))
-        (else (let ((v (begin (frame-for! t) (bx (value t))))) (begin (frame-leave!) (at! (quote return)) (emit! (list (quote return) v)))))))
+        (else (let ((v (begin (frame-for! t) (let ((raw (raw-out-of? loop-name))) (word-in (value-in t raw) raw))))) (begin (frame-leave!) (at! (quote return)) (emit! (list (quote return) v)))))))
 (define (prune-top t)
   (cond ((head? t (quote quote)) t)
         ((head? t (quote let)) (let ((body (prune-top (caddr t))) (bs (map (fn (b) (list (%car b) (prune-top (cadr b)))) (cadr t)))) (let ((live (live-binds bs body))) (if (%null? live) body (list (quote let) live body)))))
