@@ -26,17 +26,17 @@
 (define (evalvars-mark) (%cons (quote %evalvars) (quote with)))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))
 
-(define (eval-vars ss) (uniq (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))))))
-(define (eval-lex ss) (keep pair? (lexical-decls ss)))
+(define (eval-vars ss ld) (uniq (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) ld)))))
+(define (eval-lex ld) (keep pair? ld))
 
 (define (eval-script ss sc env)
-  (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if (strict? sc1) (quote ()) (eval-annex ss sc lex vars))))
+  (let* ((sc1 (strict-sc ss sc)) (ld (lexical-decls ss)) (vars (eval-vars ss ld)) (lex (eval-lex ld)) (strict (strict? sc1)) (annex (if (strict? sc1) (quote ()) (eval-annex ss sc lex vars))) (fns (if strict (quote ()) (fn-decl-names ss))))
     (begin
       (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax (quote eval-declaration)) 0)
       (if strict 0 (eval-global-check vars sc (realm-here (sc-realm sc))))
-      (if strict 0 (global-fn-check (fn-decl-names ss) sc (realm-here (sc-realm sc))))
+      (if strict 0 (global-fn-check fns sc (realm-here (sc-realm sc))))
       (if strict 0 (if (in-params? sc) (param-var-scan vars sc) 0))
-      (if strict 0 (declare-global-fns (fn-decl-names ss) sc #t (realm-here (sc-realm sc))))
+      (if strict 0 (declare-global-fns fns sc #t (realm-here (sc-realm sc))))
       (if strict 0 (begin (each (fn (x) (declare-eval-var x sc env)) vars) (each (fn (x) (declare-eval-var x sc env)) annex)))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
 (define (eval-frame ss sc names env)

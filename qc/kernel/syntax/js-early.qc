@@ -92,9 +92,10 @@
     (if (ee-meets? lex params) (js-error (quote Lexical-redeclares-parameter)) 0)
     lex))
 (define (ee-block xs strict cx)
-  (let ((lex (ee-lex xs 0)))
-    (if (ee-lex-dup? lex (if strict 0 1)) (js-error (quote Lexical-redeclaration)) 0)
-    (ee-stmts xs (ee-in-scope cx lex))))
+  (if (%null? xs) 0
+      (let ((lex (ee-lex xs 0)))
+        (if (ee-lex-dup? lex (if strict 0 1)) (js-error (quote Lexical-redeclaration)) 0)
+        (ee-stmts xs (ee-in-scope cx lex)))))
 (define (ee-for-open cx init)
   (let ((lex (ee-lex-stmt init 0 (quote ()))))
     (if (ee-lex-dup? lex 0) (js-error (quote Lexical-redeclaration)) 0)

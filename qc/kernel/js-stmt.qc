@@ -1,10 +1,12 @@
 (define (cblock ss sc)
-  (let ((ns (lexical-decls ss)))
-    (if (%null? ns) (cstmts (hoist-first ss) sc)
-        (let* ((bs (block-binds ns)) (sc2 (bind-names bs sc)) (run (cstmts (hoist-block ss ss sc) sc2)))
-          (block-run (map sc-kind bs) run (exit-clears ss (map sc-name bs) sc2 (inner-of sc2)))))))
+  (if (%null? ss) END
+      (let ((ns (lexical-decls ss)))
+        (if (%null? ns) (cstmts (hoist-first ss) sc)
+            (let* ((bs (block-binds ns)) (sc2 (bind-names bs sc)) (run (cstmts (hoist-block ss ss sc) sc2)))
+              (block-run (map sc-kind bs) run (exit-clears ss (map sc-name bs) sc2 (inner-of sc2))))))))
 (define (cstmts ss sc)
-  (if (any? using-stmt? ss) (cstmts-using ss sc) (cstmts-before (rev ss) END sc)))
+  (if (%null? ss) END
+      (if (any? using-stmt? ss) (cstmts-using ss sc) (cstmts-before (rev ss) END sc))))
 (define (cstmts-before rs after sc)
   (if (%null? rs) after (cstmts-before (%cdr rs) (cs-seq (cstmt (%car rs) sc) after) sc)))
 (define (cstmts-using ss sc)

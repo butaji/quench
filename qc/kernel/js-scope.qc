@@ -203,7 +203,7 @@
         (else (quote ()))))
 (define (fn-node s) (if (%null? s) s (if (%eq? (tag s) (quote Labeled)) (fn-node (kid s 2)) s)))
 (define (is-fn s) (case (tag s) ((FuncDecl) #t) ((Labeled) (is-fn (kid s 2))) (else #f)))
-(define (hoist-first ss) (if (any? is-fn ss) (app (keep is-fn ss) (keep (fn (s) (not (is-fn s))) ss)) ss))
+(define (hoist-first ss) (let ((fs (keep is-fn ss))) (if (%null? fs) ss (app fs (keep (fn (s) (not (is-fn s))) ss)))))
 (define (use-strict? ss)
   (if (%null? ss) #f
       (let ((s (%car ss)))
