@@ -13,7 +13,8 @@
 (define (src-chunk s) (src-more s 0))
 (define (tline t) (%car (tmore t)))
 (define (tline-before t) (%cdr (tmore t)))
-(define (made k v a z line e el s) (tok k v a z e (%cons line el) s))
+(data Token (Token (kind sym) (value (or nil int float list)) (start int) (end int) (before int) (lines list) (source block)))
+(define (made k v a z line e el s) (Token k v a z e (%cons line el) s))
 (define (first-tok s) (blank s 0 1 0 1))
 (define (nx t) (blank (tsrc t) (tend t) (tline t) (tend t) (tline t)))
 
@@ -71,7 +72,7 @@
                 (if (%null? k) (made (quote <char>) (quote ()) p (%add p 1) line e el s) (made k (quote ()) p (%add p (%byte-len k)) line e el s))))))
 (define (name-tok s p c line e el)
   (let* ((q (name-end s (%add p 1))) (x (text-in s p q)))
-    (if (keyword? c x) (made x (quote ()) p q line e el s) (made (quote <name>) x p q line e el s))))
+    (if (keyword? c x) (made x (quote ()) p q line e el s) (made (quote <name>) (quote ()) p q line e el s))))
 (define (lua-punct c d d2)
   (case c
     ((40) LP) ((41) RP) ((59) SEMI) ((44) COMMA)

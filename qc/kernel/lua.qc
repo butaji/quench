@@ -486,7 +486,7 @@
            (match tree
              ((Chunk body name lines text) (chunk-fn-at body name lines text (%cdr bs) (%symcat (quote "@") name) (quote ()) fx #f (bit-on? b ENV-BIT)))
              ((Error m) (lua-raise m))))))
-(define (chunk-tree t) t)
+(define (chunk-tree t) (case (%car t) ((chunk error) t) (else (%cons (quote error) "not a program"))))
 (define (parse-error? t) (if (%eq? (%kind t) (quote list)) (if (%null? t) #f (%eq? (%car t) (quote error))) #f))
 (define (main-of source) (let ((tree (chunk-tree (source)))) (if (parse-error? tree) tree (main-chunk tree))))
 (define (lua-run parse source args) (lua-start (program-new parse) source args))
