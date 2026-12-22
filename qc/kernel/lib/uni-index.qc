@@ -109,7 +109,7 @@
             ((%eq? (%car it) (quote tab)) (uni-blk-pairs (%cdr it) 0 (%len (%cdr it)) acc))
             ((%eq? (%car it) (quote ntab)) (uni-gaps (%cdr it) 0 0 acc))
             (else acc))
-      (if (%eq? it (quote word)) (rev-onto (quote ((48 . 57) (65 . 90) (95 . 95) (97 . 122))) acc) acc)))
+      (if (%eq? it (quote word)) (app (list (%cons 48 57) (%cons 65 90) (%cons 95 95) (%cons 97 122)) acc) acc)))
 (define (uni-fold-merge ents rs acc)
   (cond ((%null? ents) acc)
         ((%null? rs) acc)
