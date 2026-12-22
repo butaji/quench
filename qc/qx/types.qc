@@ -1,4 +1,3 @@
-(define PLACES 90) (define GIFTS 91) (define OWNERS 92) (define SEEN 93) (define SEEN-ANYWHERE 94) (define AT-FN 95) (define SITE-NAMES 96)
 (define (bad? f need) (if (%eq (%and (f-kinds f) (%xor ANY need)) 0) 0 1))
 (define (note-gifts! cx what at names fs)
   (case what
@@ -96,7 +95,7 @@
 (define (nth-use counts at k)
   (let ((n (is-on? counts at))) (begin (tab-put! counts at (%add n 1)) (%symcat k (%sys-text n)))))
 (define (types-of term)
-  (let ((cx (printer-context 11 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (per-use cx (prep cx (prune-top (rename cx term)))) 0)
+  (let ((cx (printer-context 0 0 (quote kq.main) 0))) (begin (%store cx PLACES (quote ())) (blocks! cx (per-use cx (prep cx (prune-top (rename cx term)))) 0)
          (%store cx GIFTS (tab-new 4096)) (%store cx OWNERS (tab-new RENAME-SIZE)) (own-params! cx) (name-sites! cx)
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
