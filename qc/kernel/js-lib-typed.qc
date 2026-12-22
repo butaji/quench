@@ -39,11 +39,11 @@
 (define (ty-f16-row) (kind-row 11 (quote Float16) 2 ty-rd-f16 ty-wr-f16))
 (define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
-(define (ty-rd-loop b o i acc) (if (%lt i 0) acc (ty-rd-loop b o (%sub i 1) (%or (%shl acc 8) (%load b (%add o i))))))
+(define (ty-rd-loop b o i acc) (if (%lt i 0) acc (ty-rd-loop b o (%sub i 1) (%or (%shl acc 8) (%symbyte b (%add o i))))))
 (define (ty-rd-uint b o n) (ty-rd-loop b o (%sub n 1) 0))
 (define (ty-signed u bits) (if (%le (%shl 1 (%sub bits 1)) u) (%sub u (%shl 1 bits)) u))
 (define (ty-rd-sint n) (fn (b o) (ty-signed (ty-rd-uint b o n) (%mul n 8))))
-(define (ty-wr-loop b o n u i) (if (%lt i n) (begin (%store b (%add o i) (%and (%shr u (%mul i 8)) 255)) (ty-wr-loop b o n u (%add i 1))) 0))
+(define (ty-wr-loop b o n u i) (if (%lt i n) (begin (%byte-set b (%add o i) (%and (%shr u (%mul i 8)) 255)) (ty-wr-loop b o n u (%add i 1))) 0))
 (define (ty-wr-uint b o n u) (ty-wr-loop b o n u 0))
 (define (ty-wr-int n) (fn (b o v) (ty-wr-uint b o n (to-uint32 v))))
 (define (ty-rd-uint-of n) (fn (b o) (ty-rd-uint b o n)))
@@ -110,7 +110,7 @@
 (define (ty-round-even x)
   (let* ((f (%f2i x)) (d (%fsub x (%i2f f))))
     (cond ((%flt 0.5 d) (%add f 1)) ((%flt d 0.5) f) ((%eq? (%and f 1) 1) (%add f 1)) (else f))))
-(define (ty-wr-clamp b o v) (%store b o (ty-clamp (to-number v))))
+(define (ty-wr-clamp b o v) (%byte-set b o (ty-clamp (to-number v))))
 
 (define (ty-index v)
   (if (%null? v) 0
@@ -132,7 +132,7 @@
 (define (ty-loop n i f) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-copy dst doff src soff n)
-  (if (%lt 0 n) (begin (%store dst doff (%load src soff)) (ty-copy dst (%add doff 1) src (%add soff 1) (%sub n 1))) 0))
+  (if (%lt 0 n) (begin (%byte-set dst doff (%symbyte src soff)) (ty-copy dst (%add doff 1) src (%add soff 1) (%sub n 1))) 0))
 (define (ty-need-fn f) (if (callable? f) f (throw-type (quote not-callable))))
 (define (ty-same-zero a b) (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (if (big? a) (big-same a b) (%eq? a b))))
 
