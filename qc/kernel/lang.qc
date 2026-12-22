@@ -14,7 +14,7 @@
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
 
-; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (lib/shape.qc)
+; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (qc/kernel/shape.qc)
 ; and word T-SLOTS its named values. While the shape is not DICT the values sit in a block by slot, and a
 ; new string key is a shape transition. Any other key, or one past SHAPE-MAX, makes the object a dictionary:
 ; its shape becomes DICT and word T-SLOTS a hash body [count, key 1, value 1 .. key C, value C] of C slots

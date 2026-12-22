@@ -4,103 +4,86 @@
   </a>
 </p>
 
-<h3 align="center">One interpreter. Every faster tier is that interpreter, specialized.</h3>
-
-<p align="center">
-  Quench runs QuenchCode, JavaScript and Lua. <code>qx</code> builds one sealed <code>quench</code> binary, and that binary runs only your script.
-</p>
+<h3 align="center">JavaScript and Lua from one definition each, written in QuenchCode.</h3>
 
 <p align="center">
   <a href="https://quench.run">Website</a> ·
   <a href="https://quench.run/benchmarks/">Benchmarks</a> ·
-  <a href="https://quench.run/blog/">Blog</a> ·
   <a href="LICENSE-MIT">MIT</a>
 </p>
 
 ---
 
-```console
-$ qx build                  # build the sealed runtime: target/quench
-$ target/quench app.lua     # run Lua, JavaScript (.js) or QuenchCode (.qc)
-$ target/quench --no-jit app.js
-```
-
-## The idea
-
-Quench is written in **QuenchCode (QC)**, a small language of its own. The interpreters for QC, JavaScript and Lua are QC programs. One partial evaluator, `mix`, turns them into everything else:
+Quench runs JavaScript and Lua from definitions written in **QuenchCode (QC)**, a small pure functional Lisp on a small kernel. Each language is an interpreter in QC. One offline partial evaluator, `mix`, turns those interpreters into compiled code for every language:
 
 - **P1:** `mix(interpreter, program)` is the program compiled.
-- **P2:** `mix(mix, interpreter)` is a compiler. The JavaScript and Lua compilers in `qc/gen/` are made this way, not written by hand.
+- **P2:** `mix(mix, interpreter)` is a compiler.
 - **P3:** `mix(mix, mix)` is a compiler generator.
 
-The same three projections serve QC, JavaScript and Lua. Done means **typed Jones optimal**: the residual of P1 keeps no trace of the interpreter, no dispatch and no boxing the types already ruled out. Laws in `tests/` check that.
+All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Lua and JS programs do not reach that yet.
 
-## Rules the design follows
+## Two programs
 
-- **`qx` builds the binary.** All partial evaluation, specialization and AOT work happen in `qx`, at build time. The `quench` binary is sealed: no disk cache, no snapshot, no hidden scripts. It runs your script and nothing else.
-- **Everything is QC.** Parsers, primitives, the regex matcher, the fact lattice, the expander and the fuser are QC. Rust is only the kernel: system calls, the GC and heap, and the entry point. Moving the last Rust pieces into QC is in progress.
-- **One printer.** One QC→Cranelift printer turns `mix` residuals into machine code: the default tier at run time, AOT executables over a closed world, and the prebuilt `--no-jit` handlers.
-- **One fact lattice.** A fact (a type, a shape, a callee) is proven once at the edge where a value is written, then trusted. A mutation that breaks it retires the code that relied on it. No checks on the hot path. What gets specialized is decided by measured statistics, not a counter.
-- **One source.** Everything generated comes from one place, and `qx gen` produces it.
+- **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
+- **`quench`** is the runtime that `qx build` writes.
 
-## Modes
+## Rules
 
-| Mode | What runs |
-| ---- | --------- |
-| default | The interpreter, plus machine code for hot code at run time |
-| `--no-jit` | No machine code at run time: bytecode on handlers prebuilt by `qx` |
-| AOT | The whole closed program printed to one native executable (in progress) |
+- **Less is more.** Of two designs that do one job, the one with fewer concepts and lines wins.
+- **Rust is small.** It holds the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
+- **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
+- **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
+- **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
+- **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.kq](qc/qx/quench-limits.kq).
 
-Every mode prints the same output.
+## Status (22 December 2026)
 
-## Status
+Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), then tuning the interpreter and P1 to P3, then the benchmarks (AWFY, JetStream) on startup, memory and speed.
 
-Early, and changing every day. Measured, not won yet. On the AWFY suite in Lua (14 benchmarks, build `fd2da7044f`, 20 December 2026, one 4-core Linux machine):
+| | Today |
+| --- | --- |
+| Lua | In the `quench` binary. 85 of 86 files of `tests/lua` pass |
+| JavaScript | Parsed by a QC grammar, runs on the kernel (`qx kq-js`). Not in the binary yet. test262 in progress |
+| `quench` (Lua) | 1.24 MB, 2.4M instructions to start, about 10 MB peak memory at start |
+| Speed | Correct, not tuned. Several times more instructions than `lua5.4` today |
+| Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
 
-| | Run time (geomean) | Peak memory (geomean) |
-| --- | ---: | ---: |
-| `--no-jit` vs `lua5.4` | 0.58x | 2.37x |
-| `--no-jit` vs LuaJIT `-joff` | 0.83x | 2.18x |
-| default vs LuaJIT (JIT on) | 1.90x | 4.22x |
-
-Lower is better in both columns. The interpreter is faster than `lua5.4` on all 14 benchmarks. Memory and the JIT tier are behind. JavaScript has not been measured on this engine yet. The goal is to win JetStream 3 and AWFY in no-jit, default and AOT modes. [Full board](https://quench.run/benchmarks/).
+TypeScript, WebAssembly and AOT executables come later.
 
 ## Build
 
 ```sh
 git clone https://github.com/butaji/quench
 cd quench
-cargo build --release --bin qx --bin quench-exp
-target/release/qx build          # writes target/quench
+cargo build --release --bin qx --bin quench   # the Rust seed, once
+target/release/qx build                       # writes target/quench
+target/quench app.lua
+target/release/qx kq-js app.js                # JavaScript on the kernel
 ```
 
-The toolchain is pinned in `rust-toolchain.toml`. There are no packaged releases yet. Copy `target/quench` to a machine with the same OS and CPU features.
+## `qx`
 
-## The `qx` tool
+`qx` is a short Rust seed; the tool itself is QC ([qc/qx/main.qc](qc/qx/main.qc)).
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [-o OUT]` | Build the sealed `quench` binary |
-| `qx watch` | Rebuild on each edit and run the laws it affects |
-| `qx run FILE` | Run a `.qc` or `.lua` program on the development VM |
-| `qx js FILE.js` | Run JavaScript through the generated compiler |
-| `qx gen` | Regenerate everything generated, from the one source |
-| `qx laws [FILTER]` | Run the laws (Jones optimality, binding times, costs) |
-| `qx cost FILE` | Static cost of each function |
-| `qx prim [NAME]` | Instructions per iteration of a primitive against `lua5.4` and LuaJIT |
-| `qx prof FILE` | Dynamic op counts and instructions per handler |
-| `qx test262` | Run Test262 |
+| `qx build [OUT]` | Write the `quench` binary |
+| `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
+| `qx qc FILE [ARGS]` | Run a QC program |
+| `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
+| `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
+| `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
+| `qx prof CMD ARGS` | Instructions per QC function |
 
 ## Layout
 
 | Path | What it is |
 | ---- | ---------- |
-| [`qc/`](qc) | The QC sources: interpreters, `mix`, parsers, primitives, the ECMAScript runtime |
-| [`qc/gen/`](qc/gen) | Compilers generated by `mix` (P2). Never edited by hand |
-| [`src/`](src) | The Rust kernel: heap and GC, VM entry, the Cranelift bridge |
-| [`src/bin/qx/`](src/bin/qx) | The `qx` build tool |
-| [`tests/`](tests) | Laws and tests |
-| [`bench/`](bench) | AWFY, primitives, and the check and measure scripts |
+| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`clif.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
+| [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
+| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
+| [`tests/`](tests) | The Lua suite and test262 |
+| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness |
 
 ## Contributing
 

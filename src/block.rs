@@ -1,4 +1,4 @@
-//! Trees for the two Rust edges, the JS front end's lowering (src/js) and the Cranelift printer's
+//! Trees for the Rust edge, the Cranelift printer's
 //! machine forms (src/clif/print.rs): lists, strings, symbols, numbers and booleans in one arena,
 //! named by `Ref`. The printer's forms come from QC as kernel values (`of_value`).
 

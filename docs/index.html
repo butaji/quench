@@ -4,11 +4,11 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Quench: one interpreter for QuenchCode, JavaScript and Lua, every faster tier derived from it</title>
+    <title>Quench: JavaScript and Lua from QuenchCode definitions, one partial evaluator</title>
     <link rel="alternate" type="application/atom+xml" title="Quench engineering blog" href="/blog/feed.xml">
     <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
-    <meta name="description" content="Quench is a runtime written in QuenchCode. One partial evaluator turns its interpreters into compilers (Futamura projections), and qx builds one sealed binary that runs only your script." />
-    <meta name="keywords" content="QuenchCode, partial evaluation, Futamura projections, Jones optimality, JavaScript runtime, Lua runtime, Cranelift, AOT compiler, interpreter, JIT, Rust, sealed binary" />
+    <meta name="description" content="Quench runs JavaScript and Lua from definitions written in QuenchCode, a small pure functional Lisp. One partial evaluator turns those definitions into compiled code, and qx builds the quench binary. Correct first, then fast." />
+    <meta name="keywords" content="QuenchCode, partial evaluation, Futamura projections, Jones optimality, JavaScript runtime, Lua runtime, Cranelift, interpreter, Lisp" />
     <meta name="author" content="Quench" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#EF5102" />
@@ -17,15 +17,15 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Quench" />
     <meta property="og:url" content="https://quench.run/" />
-    <meta property="og:title" content="Quench: one interpreter for QuenchCode, JavaScript and Lua, every faster tier derived from it" />
-    <meta property="og:description" content="Quench is a runtime written in QuenchCode. One partial evaluator turns its interpreters into compilers (Futamura projections), and qx builds one sealed binary that runs only your script." />
+    <meta property="og:title" content="Quench: JavaScript and Lua from QuenchCode definitions, one partial evaluator" />
+    <meta property="og:description" content="Quench runs JavaScript and Lua from definitions written in QuenchCode, a small pure functional Lisp. One partial evaluator turns those definitions into compiled code, and qx builds the quench binary. Correct first, then fast." />
     <meta property="og:image" content="https://quench.run/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Quench: one interpreter, every tier derived from it" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Quench: one interpreter for QuenchCode, JavaScript and Lua, every faster tier derived from it" />
-    <meta name="twitter:description" content="Quench is a runtime written in QuenchCode. One partial evaluator turns its interpreters into compilers (Futamura projections), and qx builds one sealed binary that runs only your script." />
+    <meta name="twitter:title" content="Quench: JavaScript and Lua from QuenchCode definitions, one partial evaluator" />
+    <meta name="twitter:description" content="Quench runs JavaScript and Lua from definitions written in QuenchCode, a small pure functional Lisp. One partial evaluator turns those definitions into compiled code, and qx builds the quench binary. Correct first, then fast." />
     <meta name="twitter:image" content="https://quench.run/og.png" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
     <style>
@@ -901,7 +901,7 @@
                     <div class="card-body swap" id="card-body" aria-live="polite">
                         <p class="feature-description" id="feature-description">One runtime for QuenchCode, JavaScript and Lua. Each language is an interpreter written in QuenchCode.</p>
                         <p class="tui-header"><span class="tui-prompt">$</span> <span id="feature-cmd">quench app.lua</span></p>
-                        <p class="feature-detail" id="feature-detail">One meaning per language. Everything else derived.</p>
+                        <p class="feature-detail" id="feature-detail">Lua runs in the binary today. JavaScript does not yet.</p>
                     </div>
                 </div>
             </div>
@@ -927,89 +927,89 @@
     <main class="more" id="about">
         <section class="frame">
             <div class="tile wide">
-                <h1>One interpreter. Every faster tier is that interpreter, specialized.</h1>
-                <p class="lead">Quench runs QuenchCode, JavaScript and Lua. Each language is an interpreter written in QuenchCode, and one partial evaluator derives the compilers from them. <code>qx</code> builds one sealed <code>quench</code> binary, and that binary runs only your script.</p>
+                <h1>One interpreter per language. One partial evaluator derives the rest.</h1>
+                <p class="lead">Quench runs QuenchCode, JavaScript and Lua. Each language is an interpreter written in QuenchCode. Lua runs in the <code>quench</code> binary today. JavaScript runs on the kernel and is not in the binary yet. Speed is not tuned yet.</p>
             </div>
         </section>
 
         <section class="frame cols-2" id="why" aria-labelledby="why-title">
             <div class="tile wide orange">
                 <h2 id="why-title">The idea</h2>
-                <p>Write the meaning of a language once, as an interpreter. Get everything else by specializing it: the Futamura projections, done by one partial evaluator called <code>mix</code>.</p>
+                <p>Write the meaning of a language once, as an interpreter. Derive the compiled forms by specializing it: the Futamura projections, done by one partial evaluator called <code>mix</code>.</p>
             </div>
             <div class="tile">
                 <h2>Three projections</h2>
                 <ul>
                     <li><b>P1.</b> <code>mix(interpreter, program)</code> is the program compiled.</li>
-                    <li><b>P2.</b> <code>mix(mix, interpreter)</code> is a compiler. The JS and Lua compilers are made this way.</li>
+                    <li><b>P2.</b> <code>mix(mix, interpreter)</code> is a compiler.</li>
                     <li><b>P3.</b> <code>mix(mix, mix)</code> is a compiler generator.</li>
                 </ul>
+                <p class="fine" style="margin-top:0.75rem">All three pass as laws today (<code>qx check law</code>).</p>
             </div>
             <div class="tile">
                 <h2>Typed Jones optimal</h2>
-                <p>The bar for done. A compiled program keeps no trace of the interpreter: no dispatch, and no boxing that the proven types already ruled out. Laws in the repository check it for QC, JavaScript and Lua.</p>
+                <p>The bar for done. A compiled program keeps no trace of the interpreter: no dispatch, and no boxing that the proven types ruled out. Not reached yet for Lua or JavaScript programs.</p>
             </div>
             <div class="tile">
-                <h2>qx builds one sealed binary</h2>
-                <p>All partial evaluation, specialization and AOT work happen in <code>qx</code>, at build time. The <code>quench</code> binary has no disk cache, no snapshot and no hidden scripts.</p>
+                <h2>qx builds quench</h2>
+                <p><code>qx</code> is the developer tool. It takes QC through <code>mix</code> and Cranelift to the <code>quench</code> binary. <code>qx build</code> writes <code>target/quench</code>.</p>
             </div>
             <div class="tile">
-                <h2>Everything is QuenchCode</h2>
-                <p>Parsers, primitives, the regex matcher and the fact lattice are QC. Rust is only the kernel: system calls, the GC and heap, and the entry point. One source, and <code>qx gen</code> produces the rest.</p>
+                <h2>Rust is only the seed</h2>
+                <p>Rust holds the seed, the VM core and a thin Cranelift binding. The interpreters, <code>mix</code>, the grammars and the fact lattice are QuenchCode. QC never generates Rust.</p>
             </div>
             <div class="tile">
                 <h2>One printer</h2>
-                <p>One QC&rarr;Cranelift printer turns <code>mix</code> residuals into machine code: the default tier at run time, AOT executables over a closed world, and the prebuilt <code>--no-jit</code> handlers.</p>
+                <p>One QC&rarr;Cranelift printer writes all the machine code. There is one printer, not one per mode.</p>
             </div>
             <div class="tile">
                 <h2>One fact lattice</h2>
-                <p>A type, a shape or a callee is proven once, where the value is written, then trusted. A write that breaks it retires the code built on it. No checks on the hot path. Measured statistics decide what to specialize.</p>
+                <p>The design: a fact is proven once, where a value is written, and trusted in the core. A write that breaks it retires the code that relied on it. No run-time checks.</p>
             </div>
         </section>
 
-        <section class="frame cols-3" aria-label="AWFY results in Lua">
+        <section class="frame cols-3" aria-label="Current measurements">
             <div class="tile orange">
-                <div class="stat-num">0.58<small>x</small></div>
-                <div class="stat-label">Run time, --no-jit</div>
-                <p class="stat-note">vs lua5.4 (0.83x vs LuaJIT -joff)</p>
+                <div class="stat-num">85<small> of 86</small></div>
+                <div class="stat-label">Lua suite, passing</div>
+                <p class="stat-note">Official-style Lua 5.4 suite, 22 Dec 2026</p>
             </div>
             <div class="tile">
-                <div class="stat-num">2.37<small>x</small></div>
-                <div class="stat-label">Peak memory, --no-jit</div>
-                <p class="stat-note">vs lua5.4 (2.18x vs LuaJIT -joff)</p>
+                <div class="stat-num">1.24<small> MB</small></div>
+                <div class="stat-label">quench binary, Lua</div>
+                <p class="stat-note">Built by qx build. JavaScript is not in it yet.</p>
             </div>
             <div class="tile">
-                <div class="stat-num">1.90<small>x</small></div>
-                <div class="stat-label">Run time, default</div>
-                <p class="stat-note">vs LuaJIT with its JIT on</p>
+                <div class="stat-num">2.4M<small> instr.</small></div>
+                <div class="stat-label">Startup, Lua</div>
+                <p class="stat-note">Instructions. Startup peak RSS about 10 MB.</p>
             </div>
             <div class="tile wide">
-                <p class="fine">Measured, not won yet. AWFY suite in Lua, 14 benchmarks, geometric means, lower is better. Build <code>fd2da7044f</code>, 20 December 2026, one 4-core Linux machine. JavaScript is not measured on this engine yet. <a class="tlink" href="/benchmarks/">Full board &rarr;</a></p>
+                <p class="fine">Measured on the new kernel, as of 22 December 2026. Correct, not tuned yet. <a class="tlink" href="/benchmarks/">Work order and numbers &rarr;</a></p>
             </div>
         </section>
 
         <section class="frame cols-2" id="start" aria-label="Usage">
             <div class="tile">
-                <h2>Modes</h2>
+                <h2>Status</h2>
                 <ul>
-                    <li><b>default.</b> The interpreter, plus machine code for hot code at run time.</li>
-                    <li><b><code>--no-jit</code>.</b> No machine code at run time: handlers prebuilt by <code>qx</code>.</li>
-                    <li><b>AOT.</b> The closed program printed to one native executable. In progress.</li>
+                    <li><b>Lua.</b> Runs in the quench binary today. 85 of 86 in the Lua suite.</li>
+                    <li><b>JavaScript.</b> Runs on the kernel with <code>qx kq-js</code>. Not in the binary yet.</li>
+                    <li><b>AOT executables.</b> Come later, after correctness.</li>
                 </ul>
             </div>
             <div class="tile">
                 <h2>Run</h2>
                 <pre><span class="p">$</span> target/quench app.lua
-<span class="p">$</span> target/quench app.js
-<span class="p">$</span> target/quench --no-jit app.qc</pre>
+<span class="p">$</span> target/release/qx kq-js app.js <span class="c"># JS on the kernel, not in the binary yet</span></pre>
             </div>
             <div class="tile wide">
                 <h2>Build from source</h2>
                 <pre><span class="p">$</span> git clone https://github.com/butaji/quench
 <span class="p">$</span> cd quench
-<span class="p">$</span> cargo build --release --bin qx --bin quench-exp
-<span class="p">$</span> target/release/qx build <span class="c"># writes target/quench</span></pre>
-                <p class="fine" style="margin-top:0.75rem">Early, and changing every day. No packaged releases yet.</p>
+<span class="p">$</span> cargo build --release --bin qx --bin quench
+<span class="p">$</span> target/release/qx build <span class="c"># writes target/quench (Lua today)</span></pre>
+                <p class="fine" style="margin-top:0.75rem">Experimental. Build from source.</p>
             </div>
         </section>
 
@@ -1022,16 +1022,16 @@
             <div class="tile">
                 <h2>Read the code</h2>
                 <ul>
-                    <li><b>qc/.</b> The interpreters, <code>mix</code>, parsers and primitives.</li>
-                    <li><b>qc/gen/.</b> Compilers generated by <code>mix</code>.</li>
-                    <li><b>src/.</b> The Rust kernel and the <code>qx</code> tool.</li>
+                    <li><b>qc/kernel/.</b> The QC kernel: the interpreters, <code>mix</code>, the analysis engine and the printer.</li>
+                    <li><b>qc/qx/.</b> <code>qx</code> in QC, and its checks.</li>
+                    <li><b>src/.</b> The Rust seed: the VM core and the Cranelift binding.</li>
                 </ul>
             </div>
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
                     <!-- daily:latest --><li><a class="tlink" href="/blog/quenchcode/">QuenchCode: one interpreter, three projections, one sealed binary</a></li><!-- /daily:latest -->
-                    <li><a class="tlink" href="/benchmarks/">The current board, dated</a></li>
+                    <li><a class="tlink" href="/benchmarks/">Benchmarks: work order and current numbers</a></li>
                     <li><a class="tlink" href="/blog/"><!-- daily:count -->All 40 posts<!-- /daily:count --></a> &middot; <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
@@ -1042,35 +1042,35 @@
                 <h2 id="faq-title">Questions</h2>
                     <details open>
                         <summary>What is Quench?</summary>
-                        <p>Quench is a runtime for QuenchCode, JavaScript and Lua. Its interpreters are written in QuenchCode (QC), its own small language. One partial evaluator, mix, derives every faster tier from those interpreters, and the qx tool builds one sealed quench binary that runs only your script.</p>
+                        <p>Quench is a runtime for QuenchCode, JavaScript and Lua. Its interpreters are written in QuenchCode (QC), a small pure functional Lisp. One partial evaluator, mix, derives compiled code from those interpreters. The qx tool builds the quench binary. Lua runs in it today.</p>
                     </details>
                     <details>
                         <summary>What is QuenchCode?</summary>
-                        <p>QuenchCode (QC) is the language Quench is written in. The interpreters, parsers, primitives, regex matcher and fact lattice are QC programs. Rust is kept only for the kernel: system calls, the GC and heap, and the entry point.</p>
+                        <p>QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and a thin Cranelift binding.</p>
                     </details>
                     <details>
                         <summary>What are the Futamura projections here?</summary>
-                        <p>P1: mix(interpreter, program) is the program compiled. P2: mix(mix, interpreter) is a compiler; the JavaScript and Lua compilers in qc/gen are made this way. P3: mix(mix, mix) is a compiler generator. The same three serve QC, JavaScript and Lua.</p>
+                        <p>P1: mix(interpreter, program) is the program compiled. P2: mix(mix, interpreter) is a compiler. P3: mix(mix, mix) is a compiler generator. All three pass as laws today (qx check law).</p>
                     </details>
                     <details>
                         <summary>What does typed Jones optimal mean?</summary>
-                        <p>A compiled program that keeps no trace of the interpreter: no dispatch and no boxing that the proven types already ruled out. It is the bar for done, and laws in the repository check it.</p>
+                        <p>A compiled program keeps no trace of the interpreter: no dispatch, and no boxing that the proven types ruled out. It is the bar for done. It is not reached yet for Lua or JavaScript programs.</p>
                     </details>
                     <details>
-                        <summary>Why a sealed binary?</summary>
-                        <p>All partial evaluation, specialization and AOT work happen in qx at build time. The quench binary reads no cache or snapshot from disk and runs no script of its own. It runs your script, and nothing else.</p>
+                        <summary>What does qx do?</summary>
+                        <p>qx is the developer tool. It takes QC through mix and Cranelift to the quench binary. qx build writes target/quench. Today that binary runs Lua only.</p>
                     </details>
                     <details>
                         <summary>How fast is it?</summary>
-                        <p>Measured, not won yet. On AWFY in Lua (14 benchmarks, build fd2da7044f, 20 December 2026), --no-jit runs in 0.58x the time of lua5.4 and 0.83x of LuaJIT with its JIT off, at 2.37x and 2.18x their peak memory. The default tier takes 1.90x the time of LuaJIT with its JIT on. JavaScript has not been measured on this engine yet.</p>
+                        <p>Not tuned yet. Correctness comes first, then tuning, then the benchmarks. On three AWFY Lua benchmarks, the kernel runs several times more instructions than lua5.4 (21 December 2026, build 990a119422). See the benchmarks page.</p>
                     </details>
                     <details>
                         <summary>Does Quench run TypeScript or WebAssembly?</summary>
-                        <p>Not on the current engine. The current front ends are QuenchCode, JavaScript and Lua.</p>
+                        <p>Not yet. The scope is QuenchCode, JavaScript and Lua. TypeScript and WebAssembly come later.</p>
                     </details>
                     <details>
                         <summary>Is Quench ready for production?</summary>
-                        <p>No. Quench is early and changes every day. There are no packaged releases; you build it from source.</p>
+                        <p>No. Quench is experimental. JavaScript is not in the binary yet, and test262 has no pass count yet. You build it from source.</p>
                     </details>
                     <details>
                         <summary>What license is Quench under?</summary>
@@ -1099,30 +1099,23 @@
     "applicationCategory": "DeveloperApplication",
     "applicationSubCategory": "QuenchCode, JavaScript and Lua runtime",
     "operatingSystem": "Linux",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    },
     "license": "https://opensource.org/licenses/MIT",
     "programmingLanguage": [
       "QuenchCode",
       "Rust"
     ],
-    "description": "Quench is a runtime written in QuenchCode. One partial evaluator turns its interpreters into compilers (Futamura projections), and qx builds one sealed binary that runs only your script.",
+    "description": "Quench is a runtime for QuenchCode, JavaScript and Lua. Each language is an interpreter written in QuenchCode. One partial evaluator derives compiled code from them, and qx builds the quench binary. Experimental.",
     "featureList": [
       "Interpreters for QuenchCode, JavaScript and Lua written in QuenchCode",
       "Futamura projections P1-P3 by one partial evaluator (mix)",
-      "Typed Jones optimality as the bar for done",
-      "qx builds one sealed quench binary: no cache, no snapshot",
-      "One QC to Cranelift printer for the default tier, AOT and no-jit handlers",
-      "One fact lattice: facts proven at the edge, retired on mutation",
-      "MIT licensed"
+      "Typed Jones optimality as the bar for done (not reached yet for Lua or JavaScript)",
+      "qx builds the quench binary (Lua today)",
+      "One QC to Cranelift printer",
+      "One fact lattice: facts proven at the edge, retired on mutation"
     ],
     "codeRepository": "https://github.com/butaji/quench",
-    "isAccessibleForFree": true,
     "inLanguage": "en",
-    "dateModified": "2026-12-20"
+    "dateModified": "2026-12-22"
   },
   {
     "@context": "https://schema.org",
@@ -1139,7 +1132,7 @@
         "name": "What is Quench?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Quench is a runtime for QuenchCode, JavaScript and Lua. Its interpreters are written in QuenchCode (QC), its own small language. One partial evaluator, mix, derives every faster tier from those interpreters, and the qx tool builds one sealed quench binary that runs only your script."
+          "text": "Quench is a runtime for QuenchCode, JavaScript and Lua. Its interpreters are written in QuenchCode (QC), a small pure functional Lisp. One partial evaluator, mix, derives compiled code from those interpreters. The qx tool builds the quench binary. Lua runs in it today."
         }
       },
       {
@@ -1147,7 +1140,7 @@
         "name": "What is QuenchCode?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "QuenchCode (QC) is the language Quench is written in. The interpreters, parsers, primitives, regex matcher and fact lattice are QC programs. Rust is kept only for the kernel: system calls, the GC and heap, and the entry point."
+          "text": "QuenchCode (QC) is a small pure functional Lisp. Quench is written in it: the interpreters, mix, the grammars and the fact lattice. Rust holds only the seed, the VM core and a thin Cranelift binding."
         }
       },
       {
@@ -1155,7 +1148,7 @@
         "name": "What are the Futamura projections here?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "P1: mix(interpreter, program) is the program compiled. P2: mix(mix, interpreter) is a compiler; the JavaScript and Lua compilers in qc/gen are made this way. P3: mix(mix, mix) is a compiler generator. The same three serve QC, JavaScript and Lua."
+          "text": "P1: mix(interpreter, program) is the program compiled. P2: mix(mix, interpreter) is a compiler. P3: mix(mix, mix) is a compiler generator. All three pass as laws today (qx check law)."
         }
       },
       {
@@ -1163,15 +1156,15 @@
         "name": "What does typed Jones optimal mean?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "A compiled program that keeps no trace of the interpreter: no dispatch and no boxing that the proven types already ruled out. It is the bar for done, and laws in the repository check it."
+          "text": "A compiled program keeps no trace of the interpreter: no dispatch, and no boxing that the proven types ruled out. It is the bar for done. It is not reached yet for Lua or JavaScript programs."
         }
       },
       {
         "@type": "Question",
-        "name": "Why a sealed binary?",
+        "name": "What does qx do?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "All partial evaluation, specialization and AOT work happen in qx at build time. The quench binary reads no cache or snapshot from disk and runs no script of its own. It runs your script, and nothing else."
+          "text": "qx is the developer tool. It takes QC through mix and Cranelift to the quench binary. qx build writes target/quench. Today that binary runs Lua only."
         }
       },
       {
@@ -1179,7 +1172,7 @@
         "name": "How fast is it?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Measured, not won yet. On AWFY in Lua (14 benchmarks, build fd2da7044f, 20 December 2026), --no-jit runs in 0.58x the time of lua5.4 and 0.83x of LuaJIT with its JIT off, at 2.37x and 2.18x their peak memory. The default tier takes 1.90x the time of LuaJIT with its JIT on. JavaScript has not been measured on this engine yet."
+          "text": "Not tuned yet. Correctness comes first, then tuning, then the benchmarks. On three AWFY Lua benchmarks, the kernel runs several times more instructions than lua5.4 (21 December 2026, build 990a119422). See the benchmarks page."
         }
       },
       {
@@ -1187,7 +1180,7 @@
         "name": "Does Quench run TypeScript or WebAssembly?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Not on the current engine. The current front ends are QuenchCode, JavaScript and Lua."
+          "text": "Not yet. The scope is QuenchCode, JavaScript and Lua. TypeScript and WebAssembly come later."
         }
       },
       {
@@ -1195,7 +1188,7 @@
         "name": "Is Quench ready for production?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. Quench is early and changes every day. There are no packaged releases; you build it from source."
+          "text": "No. Quench is experimental. JavaScript is not in the binary yet, and test262 has no pass count yet. You build it from source."
         }
       },
       {
@@ -1220,7 +1213,7 @@
                         "vertical2": "ONE INTERPRETER",
                         "description": "One runtime for QuenchCode, JavaScript and Lua. Each language is an interpreter written in QuenchCode.",
                         "cmd": "quench app.lua",
-                        "detail": "One meaning per language. Everything else derived."
+                        "detail": "Lua runs in the binary today. JavaScript does not yet."
             },
             {
                         "name": "Futamura",
@@ -1229,33 +1222,33 @@
                         "vertical2": "BY ONE MIX",
                         "description": "One partial evaluator, mix. mix(interpreter, program) is the compiled program; mix(mix, interpreter) is a compiler.",
                         "cmd": "mix(interp, prog)",
-                        "detail": "The JS and Lua compilers are generated, not written."
+                        "detail": "All three projections pass as laws today."
             },
             {
                         "name": "Jones Optimal",
                         "label": "done bar: ",
                         "vertical1": "TYPED JONES",
                         "vertical2": "OPTIMALITY",
-                        "description": "A residual keeps no trace of the interpreter: no dispatch, no boxing the types already ruled out. Laws check it.",
-                        "cmd": "qx laws jones",
+                        "description": "A residual keeps no trace of the interpreter: no dispatch, no boxing the types ruled out. Not reached yet for Lua or JavaScript.",
+                        "cmd": "qx check law",
                         "detail": "If the interpreter shows, it is not done."
             },
             {
-                        "name": "Sealed Binary",
+                        "name": "qx Build",
                         "label": "build: ",
                         "vertical1": "QX BUILDS",
-                        "vertical2": "ONE BINARY",
-                        "description": "All specialization happens in qx at build time. The quench binary has no cache, no snapshot, no hidden scripts.",
+                        "vertical2": "QUENCH BINARY",
+                        "description": "qx is the developer tool. It takes QC through mix and Cranelift to the quench binary.",
                         "cmd": "qx build",
-                        "detail": "It runs your script and nothing else."
+                        "detail": "Lua runs in it today."
             },
             {
                         "name": "One Printer",
                         "label": "codegen: ",
                         "vertical1": "QC TO",
                         "vertical2": "CRANELIFT",
-                        "description": "One printer turns mix residuals into machine code: the default tier, AOT executables and the prebuilt no-jit handlers.",
-                        "cmd": "default | --no-jit | aot",
+                        "description": "One QC to Cranelift printer writes all the machine code.",
+                        "cmd": "QC -> Cranelift",
                         "detail": "One way to make machine code."
             },
             {
@@ -1263,27 +1256,27 @@
                         "label": "lattice: ",
                         "vertical1": "PROVEN ONCE",
                         "vertical2": "RETIRED ON CHANGE",
-                        "description": "Types, shapes and callees are proven where a value is written and trusted after. A breaking write retires the code.",
-                        "cmd": "fact → spec → retire",
-                        "detail": "No checks on the hot path."
+                        "description": "Facts are proven once, where a value is written, and trusted. A breaking write retires the code that relied on them.",
+                        "cmd": "fact → retire",
+                        "detail": "No run-time checks."
             },
             {
                         "name": "Everything QC",
                         "label": "source: ",
                         "vertical1": "ALL IN QC",
-                        "vertical2": "RUST = KERNEL",
-                        "description": "Parsers, primitives, regex and the fact lattice are QuenchCode. Rust keeps only syscalls, the GC and heap, and the entry.",
-                        "cmd": "qx gen",
-                        "detail": "One source. qx gen makes the rest."
+                        "vertical2": "RUST = SEED",
+                        "description": "The interpreters, mix, the grammars and the fact lattice are QuenchCode. Rust holds only the seed, the VM core and a thin Cranelift binding.",
+                        "cmd": "qx check",
+                        "detail": "Generated code in the repo: 0."
             },
             {
                         "name": "Measured",
                         "label": "status: ",
                         "vertical1": "MEASURED",
-                        "vertical2": "NOT WON YET",
-                        "description": "AWFY in Lua, 20 Dec 2026: --no-jit runs in 0.58x the time of lua5.4, at 2.37x its memory. The JIT tier is behind LuaJIT.",
-                        "cmd": "qx prim",
-                        "detail": "Every number dated, with its build."
+                        "vertical2": "NOT TUNED YET",
+                        "description": "Lua passes 85 of 86 in the Lua suite. Correct, not tuned: on three AWFY benchmarks the kernel runs several times the instructions of lua5.4.",
+                        "cmd": "qx check lua-suite",
+                        "detail": "Every number is dated."
             },
             {
                         "name": "Open Source",
@@ -1292,7 +1285,7 @@
                         "vertical2": "BUILD FROM SOURCE",
                         "description": "MIT licensed and early. Build qx with Cargo, then let qx build the runtime.",
                         "cmd": "cargo build --release --bin qx",
-                        "detail": "Fork it. Measure it. Break it."
+                        "detail": "Build it. Measure it yourself."
             }
 ];
 

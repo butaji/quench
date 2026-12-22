@@ -56,7 +56,7 @@
 
 ; ResolveLocale for the nu key: the option wins when supported, else the tag's unicode extension when supported,
 ; else latn. The extension stays in the locale only when its value is the one used.
-; Returns (LOCALE NUMBERING-SYSTEM). A tag with no English-only data still resolves to itself (as the old core did).
+; Returns (LOCALE NUMBERING-SYSTEM). A tag with no English-only data still resolves to itself.
 (define (rtf-resolve locales opt)
   (let* ((tag (rtf-pick-tag locales (intl-first-match (%load RTF-CELL 1) locales)))
          (subs (intl-split (if (%null? tag) (intl-default-locale) tag)))

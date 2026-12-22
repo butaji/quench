@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>A runtime in Rust and QuenchCode: Quench, measured</title>
-<meta name="description" content="Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow." />
+<title>A runtime in Rust and QuenchCode: what it is today</title>
+<meta name="description" content="Quench runs QuenchCode, JavaScript and Lua. Rust is the seed and VM core. The languages are interpreters written in QuenchCode. Lua runs in the binary today. Speed is not tuned yet." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/fastest-javascript-runtime-in-rust/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/fastest-javascript-runtime-in-rust/" />
-<meta property="og:title" content="A runtime in Rust and QuenchCode: Quench, measured" />
-<meta property="og:description" content="Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow." />
+<meta property="og:title" content="A runtime in Rust and QuenchCode: what it is today" />
+<meta property="og:description" content="Quench runs QuenchCode, JavaScript and Lua. Rust is the seed and VM core. The languages are interpreters written in QuenchCode. Lua runs in the binary today. Speed is not tuned yet." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A runtime in Rust and QuenchCode", "description": "Quench runs QuenchCode, JavaScript and Lua. A small Rust kernel, interpreters written in QuenchCode, and every faster tier derived by partial evaluation. Current numbers and where it is slow.", "dateModified": "2026-12-20", "url": "https://quench.run/fastest-javascript-runtime-in-rust/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A runtime in Rust and QuenchCode", "description": "Quench runs QuenchCode, JavaScript and Lua. Rust is the seed and VM core. The languages are interpreters written in QuenchCode. Lua runs in the binary today. Speed is not tuned yet.", "dateModified": "2026-12-22", "url": "https://quench.run/fastest-javascript-runtime-in-rust/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,24 +34,25 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>RUST + QC</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>RUST + QC</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
 <h1>A runtime in Rust and QuenchCode</h1>
-<p class="lead">What Quench is made of, how fast it is today, and where it is still slow.</p>
+<p class="lead">What Quench is made of, what runs today, and what does not.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Quench</b> is a runtime for QuenchCode, JavaScript and Lua. Rust is its kernel: system calls, the GC and heap, and the entry point. The languages themselves are interpreters written in QuenchCode, and every faster tier is derived from them by one partial evaluator. Measured on AWFY in Lua (20 December 2026), its interpreter runs in 0.58x the time of lua5.4. JavaScript is not measured on this engine yet.</p>
+<p class="answer"><b>Quench</b> is a runtime for QuenchCode (QC), JavaScript and Lua. Each language is an interpreter written in QC. Rust holds only the seed, the VM core and a thin Cranelift binding. Lua runs in the quench binary today. JavaScript runs on the kernel but is not in the binary yet. Speed is not tuned yet.</p>
 <h2 id="what-is-written-in-what">What is written in what</h2>
-<ul><li><b>Rust:</b> the heap and garbage collector, system calls, the VM entry and the bridge to Cranelift.</li><li><b>QuenchCode:</b> the interpreters for QC, JavaScript and Lua, the partial evaluator <code>mix</code>, parsers, primitives, the regex matcher and the fact lattice.</li><li><b>Generated:</b> the JavaScript and Lua compilers in <code>qc/gen/</code>, made by <code>mix</code> from the interpreters (the second Futamura projection).</li></ul>
-<h2 id="where-it-is-fast-and-where-it-is-not">Where it is fast and where it is not</h2>
-<p>The interpreter beats lua5.4 on all 14 AWFY benchmarks and LuaJIT with its JIT off on 11 of 14. Memory is 2x to 3x lua5.4 on most of them, and the default tier takes 1.90x LuaJIT's time. See the <a href="/benchmarks/">benchmarks</a>.</p>
+<ul><li><b>Rust:</b> the seed, the VM core and a thin Cranelift binding. QC never generates Rust.</li><li><b>QuenchCode:</b> the interpreters for QC, JavaScript and Lua, the partial evaluator <code>mix</code>, the grammars, and the fact lattice.</li><li><b>qx:</b> the developer tool. It takes QC through <code>mix</code> and Cranelift to the quench binary.</li></ul>
+<h2 id="size">Size</h2>
+<p>The limit is about 24,000 lines in all: Rust 2,000 and QC about 22,000. The limit only goes down. Today the repository has 3,904 lines of Rust and 50,141 lines of QC.</p>
+<h2 id="where-it-stands">Where it stands</h2>
+<ul><li><b>Lua:</b> runs in the binary. 85 of 86 in the Lua suite.</li><li><b>JavaScript:</b> parsed by a QC grammar. Runs on the kernel through <code>qx kq-js</code>. Not in the binary yet.</li><li><b>Speed:</b> correct, not tuned. See the <a href="/benchmarks/">benchmarks</a>.</li></ul>
 <h2 id="try-it">Try it</h2>
-<pre><code>git clone https://github.com/butaji/quench
-cd quench
-cargo build --release --bin qx --bin quench-exp
+<pre><code>git clone https://github.com/butaji/quench &amp;&amp; cd quench
+cargo build --release --bin qx --bin quench
 target/release/qx build
 target/quench app.lua</code></pre>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>

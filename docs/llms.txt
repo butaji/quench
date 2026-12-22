@@ -1,39 +1,36 @@
 # Quench
 
-> One interpreter per language, every faster tier derived from it. Quench runs QuenchCode, JavaScript and Lua. qx builds one sealed quench binary that runs only the user's script. Early; MIT licensed.
+> One interpreter per language, one partial evaluator. Quench runs QuenchCode, JavaScript and Lua. Experimental, MIT licensed.
 
-Quench is written in QuenchCode (QC), its own small language. The interpreters for QC, JavaScript and Lua are QC programs. One partial evaluator, mix, derives everything else through the Futamura projections: P1 mix(interpreter, program) is the compiled program; P2 mix(mix, interpreter) is a compiler (the JavaScript and Lua compilers in qc/gen are generated this way); P3 mix(mix, mix) is a compiler generator. The bar for done is typed Jones optimality: a residual keeps no interpreter dispatch and no boxing the proven types ruled out.
+Quench is written in QuenchCode (QC), a small pure functional Lisp on a small kernel. Each language is an interpreter written in QC. One partial evaluator, mix, derives compiled code from those interpreters through the Futamura projections: P1 mix(interpreter, program) is the compiled program; P2 mix(mix, interpreter) is a compiler; P3 mix(mix, mix) is a compiler generator. All three pass as laws today. The bar for done is typed Jones optimality. It is not reached yet for Lua or JavaScript programs.
 
-Rules:
-- qx builds the binary. All partial evaluation, specialization and AOT happen in qx at build time. The quench binary is sealed: no disk cache, no snapshot, no hidden scripts.
-- Everything is QC. Rust is only the kernel: system calls, GC and heap, entry. Moving the last Rust pieces into QC is in progress.
-- One QC to Cranelift printer for the default tier, AOT executables and prebuilt --no-jit handlers.
-- One fact lattice: facts proven at the edge where a value is written, retired when a write breaks them; no checks on the hot path; statistics decide what to specialize.
-- One source; qx gen produces everything generated.
+Tools and rules:
+- qx is the developer tool. QC goes through mix and Cranelift to the quench binary. `qx build` writes target/quench.
+- quench is the runtime. Lua runs in it today.
+- Rust holds only the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
+- qx refuses slow QC. The QC language has no slow form: an inefficiency qx finds is a build error.
+- Size limit: about 24,000 lines in all. It only goes down.
 
-Modes: default (interpreter plus machine code at run time), --no-jit (no machine code at run time), AOT (closed program to one native executable; in progress).
+Status, 22 December 2026:
+- Lua: runs in quench. 85 of 86 in the official-style Lua suite.
+- JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
+- Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
+- TypeScript and WebAssembly: not in scope yet. AOT executables come later.
 
-Measured, not won yet (AWFY in Lua, 14 benchmarks, build fd2da7044f, 20 Dec 2026, 4-core Linux, geomeans, lower is better):
-- --no-jit vs lua5.4: run time 0.58x (faster on all 14), peak memory 2.37x.
-- --no-jit vs LuaJIT -joff: run time 0.83x, peak memory 2.18x.
-- default vs LuaJIT JIT on: run time 1.90x, peak memory 4.22x.
-- JavaScript is not measured on this engine yet. TypeScript and WebAssembly are not supported by the current engine.
-- Goal: win JetStream 3 and AWFY in no-jit, default and AOT modes.
-
-Numbers from before 20 Dec 2026 (V8 v7, JetStream 3, Test262, AOT vs C) measured the earlier engine; they are history in the blog and not comparable.
+Earlier boards (V8, JetStream 3, AOT against C) measured an engine that was deleted on 22 December 2026. They are history in the blog and are not comparable.
 
 ## Docs
 - [Home](https://quench.run/)
 - [Benchmarks](https://quench.run/benchmarks/)
 - [README and build](https://github.com/butaji/quench/blob/v2-experimental/README.md)
-- [QuenchCode: one interpreter, three projections, one sealed binary](https://quench.run/blog/quenchcode/)
+- [QuenchCode: one interpreter, three projections](https://quench.run/blog/quenchcode/)
 
 ## Answers
 - [A runtime in Rust and QuenchCode](https://quench.run/fastest-javascript-runtime-in-rust/)
 - [Quench and memory](https://quench.run/low-memory-nodejs-alternative/)
-- [AOT: a closed program printed to machine code](https://quench.run/compile-javascript-to-native-executable/)
-- [Test262 and Quench](https://quench.run/test262-compliant-javascript-engine/)
-- [A runtime for agent code](https://quench.run/javascript-engine-for-ai-agents/)
+- [Native executables: not yet](https://quench.run/compile-javascript-to-native-executable/)
+- [Test262 and Quench: in progress](https://quench.run/test262-compliant-javascript-engine/)
+- [JavaScript for AI agents](https://quench.run/javascript-engine-for-ai-agents/)
 
 ## Optional
 - [Full text for LLMs](https://quench.run/llms-full.txt)

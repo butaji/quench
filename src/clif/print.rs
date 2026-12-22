@@ -1,5 +1,5 @@
 //! The printer: a machine form (Cranelift IR written as Blocks) to machine code. QC decides
-//! everything (regions, liveness, versions, the frame, folds: qc/clif/*.qc); this maps each form
+//! everything (regions, liveness, versions, the frame, folds: qc/kernel/clif.qc); this maps each form
 //! to one Cranelift builder call and nothing else.
 //!
 //! ```text

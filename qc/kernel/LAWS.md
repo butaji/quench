@@ -12,7 +12,7 @@ qx's own QC (the expansion, the grammars, mix, check) is the first program that 
 ## How a refusal looks
 
 Every QC program qx builds passes `qc/kernel/slow.qc` before `surface.qc` expands it
-(`src/bin/qx/dev/lua_kernel.rs`, `expand`). `slow.qc` checks itself the same way. A refusal names the
+(the qx driver, `qc/qx/main.qc`). `slow.qc` checks itself the same way. A refusal names the
 place, the rule, the function, what is slow and the fix:
 
 ```

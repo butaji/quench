@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Quench benchmarks: AWFY in Lua against lua5.4 and LuaJIT (20 December 2026)</title>
-<meta name="description" content="The current Quench board: AWFY in Lua, 14 benchmarks, --no-jit against lua5.4 and LuaJIT -joff, default against LuaJIT, with peak memory, weak spots and method. Measured, not won yet." />
+<title>Quench benchmarks: work order, targets and current kernel numbers (22 December 2026)</title>
+<meta name="description" content="Quench is correct first, then tuned, then compared. This page has the work order, the targets, and current instruction counts for three AWFY Lua benchmarks. Not tuned yet." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/benchmarks/" />
@@ -12,15 +12,15 @@
 <link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/benchmarks/" />
-<meta property="og:title" content="Quench benchmarks: AWFY in Lua against lua5.4 and LuaJIT (20 December 2026)" />
-<meta property="og:description" content="The current Quench board: AWFY in Lua, 14 benchmarks, --no-jit against lua5.4 and LuaJIT -joff, default against LuaJIT, with peak memory, weak spots and method. Measured, not won yet." />
+<meta property="og:title" content="Quench benchmarks: work order, targets and current kernel numbers (22 December 2026)" />
+<meta property="og:description" content="Quench is correct first, then tuned, then compared. This page has the work order, the targets, and current instruction counts for three AWFY Lua benchmarks. Not tuned yet." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
-<meta property="article:modified_time" content="2026-12-20" />
+<meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench benchmarks", "description": "The current Quench board: AWFY in Lua, 14 benchmarks, --no-jit against lua5.4 and LuaJIT -joff, default against LuaJIT, with peak memory, weak spots and method. Measured, not won yet.", "dateModified": "2026-12-20", "url": "https://quench.run/benchmarks/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench benchmarks", "description": "Quench is correct first, then tuned, then compared. This page has the work order, the targets, and current instruction counts for three AWFY Lua benchmarks. Not tuned yet.", "dateModified": "2026-12-22", "url": "https://quench.run/benchmarks/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -34,26 +34,28 @@
 <main>
 <article>
 <header class="frame hero">
-<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>BENCHMARKS</span><span>20 DEC 2026</span></div></div>
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>BENCHMARKS</span><span>22 DEC 2026</span></div></div>
 <div class="tile title">
-<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-20">20 December 2026</time></p>
+<p class="mono meta"><a href="/">quench.run</a> / updated <time datetime="2026-12-22">22 December 2026</time></p>
 <h1>Quench benchmarks</h1>
-<p class="lead">The current board, dated, with its build and the places Quench loses.</p>
+<p class="lead">Correct first, then tuned, then compared. Here is where it stands.</p>
 </div>
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Measured, not won yet.</b> AWFY in Lua, build <code>fd2da7044f</code>, 20 December 2026: <code>--no-jit</code> runs in <b>0.58x</b> the time of lua5.4 and 0.83x of LuaJIT with its JIT off, at 2.37x and 2.18x their peak memory. The default tier takes 1.90x the time of LuaJIT. JavaScript is not measured on this engine yet.</p>
-<h2 id="interpreter-no-jit">Interpreter: --no-jit</h2>
-<p>Run time and peak memory as a ratio to the rival on the same machine. Lower is better.</p>
-<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench ms</th><th>vs lua5.4</th><th>vs LuaJIT -joff</th><th>Peak MB</th><th>Memory vs lua5.4</th></tr></thead><tbody><tr><td>richards</td><td class="n">1,851</td><td class="n">0.73x</td><td class="n">1.07x</td><td class="n">7.2</td><td class="n">2.70x</td></tr><tr><td>deltablue</td><td class="n">295</td><td class="n">0.42x</td><td class="n">0.59x</td><td class="n">38.3</td><td class="n">0.79x</td></tr><tr><td>havlak</td><td class="n">2,764</td><td class="n">0.48x</td><td class="n">0.58x</td><td class="n">42.8</td><td class="n">0.68x</td></tr><tr><td>cd</td><td class="n">1,158</td><td class="n">0.68x</td><td class="n">0.88x</td><td class="n">10.0</td><td class="n">1.80x</td></tr><tr><td>json</td><td class="n">443</td><td class="n">0.62x</td><td class="n">0.97x</td><td class="n">109.8</td><td class="n">21.14x</td></tr><tr><td>bounce</td><td class="n">329</td><td class="n">0.50x</td><td class="n">0.64x</td><td class="n">7.3</td><td class="n">2.64x</td></tr><tr><td>list</td><td class="n">402</td><td class="n">0.80x</td><td class="n">1.02x</td><td class="n">6.5</td><td class="n">2.44x</td></tr><tr><td>storage</td><td class="n">489</td><td class="n">0.39x</td><td class="n">0.62x</td><td class="n">8.1</td><td class="n">2.06x</td></tr><tr><td>queens</td><td class="n">280</td><td class="n">0.53x</td><td class="n">0.90x</td><td class="n">6.7</td><td class="n">2.56x</td></tr><tr><td>sieve</td><td class="n">368</td><td class="n">0.67x</td><td class="n">0.82x</td><td class="n">6.6</td><td class="n">2.35x</td></tr><tr><td>towers</td><td class="n">388</td><td class="n">0.56x</td><td class="n">0.88x</td><td class="n">7.0</td><td class="n">2.63x</td></tr><tr><td>permute</td><td class="n">355</td><td class="n">0.49x</td><td class="n">0.83x</td><td class="n">6.6</td><td class="n">2.49x</td></tr><tr><td>mandelbrot</td><td class="n">829</td><td class="n">0.86x</td><td class="n">1.15x</td><td class="n">6.4</td><td class="n">2.53x</td></tr><tr><td>nbody</td><td class="n">1,309</td><td class="n">0.65x</td><td class="n">0.98x</td><td class="n">6.3</td><td class="n">2.39x</td></tr><tr><td><b>geomean</b></td><td></td><td><b>0.58x</b></td><td><b>0.83x</b></td><td></td><td><b>2.37x</b></td></tr></tbody></table></div>
-<p>Startup: 1.63 ms against 1.21 ms for lua5.4 (1.34x). An empty process peaks at 4.3 MB against 2.4 MB.</p>
-<h2 id="default-tier-machine-code-at-run-time">Default tier: machine code at run time</h2>
-<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench ms</th><th>LuaJIT ms</th><th>Run time</th><th>Memory</th></tr></thead><tbody><tr><td>richards</td><td class="n">1,793</td><td class="n">733</td><td class="n">2.45x</td><td class="n">5.95x</td></tr><tr><td>deltablue</td><td class="n">306</td><td class="n">498</td><td class="n">0.62x</td><td class="n">1.03x</td></tr><tr><td>havlak</td><td class="n">3,160</td><td class="n">4,531</td><td class="n">0.70x</td><td class="n">0.69x</td></tr><tr><td>cd</td><td class="n">1,401</td><td class="n">1,176</td><td class="n">1.19x</td><td class="n">3.30x</td></tr><tr><td>json</td><td class="n">471</td><td class="n">186</td><td class="n">2.52x</td><td class="n">14.10x</td></tr><tr><td>bounce</td><td class="n">244</td><td class="n">76</td><td class="n">3.22x</td><td class="n">7.24x</td></tr><tr><td>list</td><td class="n">242</td><td class="n">271</td><td class="n">0.89x</td><td class="n">6.01x</td></tr><tr><td>storage</td><td class="n">431</td><td class="n">578</td><td class="n">0.75x</td><td class="n">2.91x</td></tr><tr><td>queens</td><td class="n">186</td><td class="n">80</td><td class="n">2.33x</td><td class="n">6.83x</td></tr><tr><td>sieve</td><td class="n">250</td><td class="n">80</td><td class="n">3.12x</td><td class="n">3.59x</td></tr><tr><td>towers</td><td class="n">274</td><td class="n">73</td><td class="n">3.78x</td><td class="n">5.51x</td></tr><tr><td>permute</td><td class="n">226</td><td class="n">19</td><td class="n">11.86x</td><td class="n">5.51x</td></tr><tr><td>mandelbrot</td><td class="n">257</td><td class="n">164</td><td class="n">1.57x</td><td class="n">4.77x</td></tr><tr><td>nbody</td><td class="n">462</td><td class="n">206</td><td class="n">2.24x</td><td class="n">6.41x</td></tr><tr><td><b>geomean</b></td><td></td><td></td><td><b>1.90x</b></td><td><b>4.22x</b></td></tr></tbody></table></div>
-<h2 id="weak-spots">Weak spots</h2>
-<ul><li><b>Memory.</b> Most benchmarks peak at 2x to 3x lua5.4. json peaked at 110 MB from how the Lua lexer built strings; the fix landed after this board and is not re-measured here.</li><li><b>The default tier.</b> Region code still re-checks kinds and bounds that a proven fact should carry, so permute, towers, bounce and sieve run 3x to 12x LuaJIT's time.</li><li><b>JavaScript.</b> Not measured on this engine yet. JetStream 3 comes after it is.</li></ul>
-<h2 id="method">Method</h2>
-<ul><li>One 4-core Linux machine. Wall time with the suite's default inner iterations; peak RSS from <code>wait4</code> on a direct child.</li><li>Rivals: <code>lua5.4</code>, LuaJIT with <code>-joff</code> for the interpreter, LuaJIT with its JIT on for the default tier.</li><li>Exact instruction counts (callgrind) decide individual changes. Wall time is for the board.</li><li>Boards from the earlier engine (V8 v7, JetStream 3, AOT against C) are in the <a href="/blog/">blog</a> as history. They measured different code and are not comparable.</li></ul>
+<p class="answer"><b>Not tuned yet.</b> The new kernel is correct before it is fast. On the three AWFY Lua benchmarks below it runs several times more instructions than lua5.4. No win is claimed yet.</p>
+<h2 id="work-order">Work order</h2>
+<ol><li><b>Correctness first.</b> test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 85 of 86 today.</li><li><b>Then tune.</b> The interpreter, and the partial evaluations P1 to P3.</li><li><b>Then win the benchmarks.</b> AWFY and JetStream, on startup, memory and speed.</li></ol>
+<h2 id="targets">Targets</h2>
+<div class="table-scroll"><table><thead><tr><th>Measure</th><th>Target</th></tr></thead><tbody><tr><td>Startup</td><td>under 0.75x lua5.4</td></tr><tr><td>Memory</td><td>under 0.75x lua5.4 for Lua; under 0.25x the JavaScript rivals</td></tr><tr><td>Speed</td><td>more than 2x the best rival: lua5.4 or LuaJIT for Lua; Node, Bun or QuickJS for JavaScript</td></tr></tbody></table></div>
+<h2 id="current-instruction-counts-correct-not-tuned">Current instruction counts (correct, not tuned)</h2>
+<p>AWFY in Lua, instruction counts, lower is better. Measured 21 December 2026, build 990a119422.</p>
+<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench kernel, bytecode tier</th><th>lua5.4</th></tr></thead><tbody><tr><td>mandelbrot</td><td class="n">8.4M</td><td class="n">2.2M</td></tr><tr><td>nbody</td><td class="n">23M</td><td class="n">2.4M</td></tr><tr><td>list</td><td class="n">926M</td><td class="n">7.6M</td></tr></tbody></table></div>
+<p>These counts measure the kernel before tuning. They are not a speed claim.</p>
+<h2 id="where-it-stands">Where it stands</h2>
+<ul><li><b>Lua.</b> Runs in the quench binary. 85 of 86 in the Lua suite.</li><li><b>JavaScript.</b> Runs on the kernel through <code>qx kq-js</code>. It is not in the quench binary yet. test262 is in progress, with no pass count yet. JavaScript is not measured for speed.</li></ul>
+<h2 id="history">History</h2>
+<p>The earlier engine had its own boards (V8, JetStream 3, AOT against C). That engine was deleted on 22 December 2026. Those numbers measured different code and do not compare with these. They are kept in the <a href="/blog/">blog</a> as history.</p>
 <p class="small">Related: <a href="/benchmarks/">benchmarks</a> · <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> · <a href="/low-memory-nodejs-alternative/">memory</a> · <a href="/compile-javascript-to-native-executable/">AOT</a> · <a href="/test262-compliant-javascript-engine/">Test262</a> · <a href="/javascript-engine-for-ai-agents/">agent code</a> · <a href="/llms.txt">llms.txt</a></p>
 </div></div>
 </article>
