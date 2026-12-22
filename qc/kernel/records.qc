@@ -70,7 +70,7 @@
     (merge-sites (union-in cx os 1) (each-origin cx ms 1 (origins cx ms (quote ())) (quote ())))))
 (define (dkey c k) (%symcat c (%symcat (quote /) (%sys-text k))))
 (define (fits-class? cx i mask os)
-  (let ((s (site cx i))) (cond ((s-fn s) (if (%eq (%and mask 32) 0) 0 (if (mem? (quote lua-fn) os) (lua-fn? cx (s-fn s)) 1))) ((s-pair? s) (if (%eq (%and mask 8) 0) 0 (if (mem? (quote *) os) 1 (mem? (s-origin s) os)))) (else (if (%eq (%and mask 16) 0) 0 (mem? (s-origin s) os))))))
+  (let ((s (site cx i))) (cond ((s-fn s) (if (%eq (%and mask 32) 0) 0 (if (mem? (quote lua-fn) os) (lua-fn? cx (s-fn s)) 1))) ((s-pair? s) (if (%eq (%and mask 8) 0) 0 (if (mem? (quote *) os) 1 (mem? (s-origin s) os)))) (else (if (%eq (%and mask 16) 0) 0 (if (mem? (quote *) os) 1 (mem? (s-origin s) os)))))))
 (define (allowed cx f mask os s i)
   (if (known-sites? f)
       (let ((good (keep-if (fn (i) (fits-class? cx i mask os)) (f-sites f))))

@@ -422,6 +422,8 @@
 (define (index? i) (%eq? (%kind i) (quote int)))
 (define (index-of f) (if (%eq (f-kinds f) 1) (if (one-value? f) (f-lo f) (if (%lt 0 (f-lo f)) (list (f-lo f)) (quote rest))) (quote rest)))
 (define (block-get cx f i)
+  (let ((r (if (%eq? i 3) (tag-read cx (tag-rows (declared-f-of cx (quote mkobj) 3)) f) 0))) (if r r (block-get-sites cx f i))))
+(define (block-get-sites cx f i)
   (if (known-sites? f)
       (join-over cx (fn (s) (if (if (s-fn s) 1 (s-pair? s)) NONE (let ((r (rows-read cx (rows-at cx s i) f s))) (if (%null? r) (site-read cx s i f) (%car r)))))
                  (f-sites f) NONE)
