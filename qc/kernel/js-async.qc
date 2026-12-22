@@ -15,6 +15,12 @@
 (define ASYNCITERP (mkobj OBJP (quote object) (quote ())))
 (define ASYNCFROMSYNCP (mkobj ASYNCITERP (quote object) (quote ())))
 (define JOB-IN (box (quote ()))) (define JOB-OUT (box (quote ())))
+; %AsyncGeneratorFunction.prototype% (AGENFUNCP) and its prototype %AsyncGeneratorPrototype% (AGENP)
+(define (install-agen-function)
+  (let ((F (native-ctor (quote AsyncGeneratorFunction) 1 (fn (this args nt) (throw-type (quote async-generator-function-unsupported))))))
+    (begin (def-data F (quote prototype) AGENFUNCP 0) (def-data AGENFUNCP (quote constructor) F 4)
+           (def-data AGENFUNCP (quote prototype) AGENP 4) (def-data AGENP (quote constructor) AGENFUNCP 4)
+           (def-data AGENFUNCP SYM-TOSTRINGTAG (quote AsyncGeneratorFunction) 4))))
 
 ; ---- the job queue (FIFO): JOB-IN holds the newest jobs first, JOB-OUT the next ones in order
 (define (pm-enqueue job) (%store JOB-IN 0 (%cons job (%load JOB-IN 0))))
@@ -369,7 +375,8 @@
   (if (obj? r)
       (if (truthy? (js-get r (quote done)))
           (let ((v (js-get r (quote value)))) (if ret? (js-throw (%cons GENRET v)) v))
-          (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM (js-get r (quote value))) k)))))
+          ; the value is read before the shift: a shift's body runs outside its reset, so a throw there would skip the try
+          (let ((v (js-get r (quote value)))) (ag-ystep rec (shift k (%cons YIELD (%cons (%cons YSTARM v) k))))))
       (throw-type (quote iterator-result-not-object))))
 
 ; ---- the globals: Promise, and the async prototypes
@@ -394,6 +401,7 @@
       (def-method P (quote allSettledKeyed) (native (quote allSettledKeyed) 1 (fn (this args nt) (pm-keyed this (first args) (quote settled)))))
       (def-method ASYNCITERP SYM-ASYNCITER (native EMPTY 0 (fn (this args nt) this)))
       (%store AGENP 1 ASYNCITERP)
+      (install-agen-function)
       (def-method AGENP (quote next) (native (quote next) 1 (ag-method NEXT)))
       (def-method AGENP (quote return) (native (quote return) 1 (ag-method RETURN)))
       (def-method AGENP (quote throw) (native (quote throw) 1 (ag-method THROW)))
@@ -401,6 +409,7 @@
       (def-method ASYNCFROMSYNCP (quote next) (native (quote next) 1 (af-method NEXT)))
       (def-method ASYNCFROMSYNCP (quote return) (native (quote return) 1 (af-method RETURN)))
       (def-method ASYNCFROMSYNCP (quote throw) (native (quote throw) 1 (af-method THROW)))
+      (install-suppressed g)
       g)))
 
 ; ---- Promise.allKeyed and allSettledKeyed: the enumerable own properties of an object, by key

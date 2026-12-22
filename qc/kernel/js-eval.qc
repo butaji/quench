@@ -18,7 +18,7 @@
 ; ---- the entry points
 ; eval(v) called in the scope sc of the frame env (a direct eval); a non-string is the value itself
 (define (direct-eval-value v sc env)
-  (if (str? v) (eval-script (parse-script (if (strict? sc) (%symcat "'use strict';" v) v)) sc env) v))
+  (if (str? v) (eval-script (parse-script v) sc env) v))
 (define (indirect-eval-value v) (direct-eval-value v (quote ()) (quote ())))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
