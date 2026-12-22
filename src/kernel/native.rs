@@ -315,3 +315,180 @@ fn run_here(bytes: &[u8]) -> Result<Done, String> {
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
+
+const SEG_STACK: usize = 8 << 20;
+const SEG_REGS: usize = 1 << 20;
+const SEG_PAGE: usize = 64 << 10;
+const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
+
+#[derive(Clone, Copy)]
+enum Out { Run, Value(u64), Exit(u64), Suspend(u64, u64) }
+struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out, done: bool }
+
+thread_local! {
+    static SEGS: std::cell::RefCell<Vec<Seg>> = const { std::cell::RefCell::new(Vec::new()) };
+    static FREE: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CUR: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
+    core::arch::naked_asm!(
+        "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15",
+        "mov [rdi], rsp", "mov rsp, rsi",
+        "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp",
+        "mov rax, rdx", "ret")
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
+    core::arch::naked_asm!(
+        "sub sp, sp, #160", "stp x19, x20, [sp, #0]", "stp x21, x22, [sp, #16]", "stp x23, x24, [sp, #32]", "stp x25, x26, [sp, #48]",
+        "stp x27, x28, [sp, #64]", "stp x29, x30, [sp, #80]", "stp d8, d9, [sp, #96]", "stp d10, d11, [sp, #112]", "stp d12, d13, [sp, #128]", "stp d14, d15, [sp, #144]",
+        "mov x9, sp", "str x9, [x0]", "mov sp, x1",
+        "ldp x19, x20, [sp, #0]", "ldp x21, x22, [sp, #16]", "ldp x23, x24, [sp, #32]", "ldp x25, x26, [sp, #48]",
+        "ldp x27, x28, [sp, #64]", "ldp x29, x30, [sp, #80]", "ldp d8, d9, [sp, #96]", "ldp d10, d11, [sp, #112]", "ldp d12, d13, [sp, #128]", "ldp d14, d15, [sp, #144]",
+        "add sp, sp, #160", "mov x0, x2", "ret")
+}
+
+#[cfg(target_arch = "x86_64")]
+const SEG_FRAME: (usize, usize) = (56, 48);
+#[cfg(target_arch = "aarch64")]
+const SEG_FRAME: (usize, usize) = (160, 88);
+
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn seg_start() -> ! {
+    core::arch::naked_asm!("call {main}", "ud2", main = sym seg_main)
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn seg_start() -> ! {
+    core::arch::naked_asm!("bl {main}", "brk #1", main = sym seg_main)
+}
+
+fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { SEGS.with(|s| f(&mut s.borrow_mut()[id])) }
+fn seg_cur() -> usize { CUR.with(|c| *c.borrow().last().unwrap_or_else(|| die("shift outside reset"))) }
+fn apply1(f: u64, x: u64) -> u64 {
+    let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
+    apply(f, x)
+}
+
+extern "C" fn seg_main() -> ! {
+    let id = seg_cur();
+    let r = apply1(seg_with(id, |s| s.f), W::NIL.0);
+    seg_leave(id, Out::Value(r))
+}
+
+fn seg_leave(id: usize, out: Out) -> ! {
+    let to = seg_with(id, |s| { s.out = out; s.parent_sp });
+    let mut dead = 0u64;
+    unsafe { seg_switch(&mut dead, to, 0) };
+    die("a finished segment was resumed")
+}
+
+fn seg_new(f: u64) -> usize {
+    let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
+        let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
+        if p == libc::MAP_FAILED { die("cannot map a stack segment") }
+        unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
+        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run, done: true };
+        SEGS.with(|s| { let mut s = s.borrow_mut(); s.push(seg); s.len() - 1 })
+    });
+    seg_init(id, f);
+    id
+}
+
+fn seg_init(id: usize, f: u64) {
+    seg_with(id, |s| {
+        let top = (s.base + SEG_BYTES) & !15;
+        let sp = top - SEG_FRAME.0;
+        unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1) as *mut u64) = seg_start as usize as u64 };
+        let r = W::uint((s.base + SEG_PAGE + 16) as u64);
+        (s.sp, s.regs, s.f, s.out, s.done) = (sp as u64, (r, r), f, Out::Run, false);
+    });
+}
+
+extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+    let addr = unsafe { (*info).si_addr() } as usize;
+    let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
+    let h = mem().st(super::mem::S_OVERFLOW);
+    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
+    if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
+    seg_init(id, h.0);
+    let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
+    mem().set_st(super::mem::S_REGS_TOP, lo);
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGSEGV);
+        libc::sigprocmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+        let mut dead = 0u64;
+        seg_switch(&mut dead, to, 0);
+    }
+}
+
+fn seg_guard() {
+    thread_local! { static ON: Cell<bool> = const { Cell::new(false) }; }
+    if ON.replace(true) { return }
+    unsafe {
+        let alt = libc::mmap(std::ptr::null_mut(), 1 << 16, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+        libc::sigaltstack(&libc::stack_t { ss_sp: alt, ss_flags: 0, ss_size: 1 << 16 }, std::ptr::null_mut());
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = seg_overflow as usize;
+        sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+        libc::sigaction(libc::SIGSEGV, &sa, std::ptr::null_mut());
+    }
+}
+
+fn seg_enter(id: usize, v: u64) -> u64 {
+    let m = mem();
+    let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
+    let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
+    unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
+    m.set_st(super::mem::S_REGS_LO, lo);
+    m.set_st(super::mem::S_REGS_TOP, top);
+    CUR.with(|c| c.borrow_mut().push(id));
+    let (save, to) = seg_with(id, |s| (&mut s.parent_sp as *mut u64, s.sp));
+    unsafe { seg_switch(save, to, v) };
+    CUR.with(|c| c.borrow_mut().pop());
+    m.set_st(super::mem::S_REGS_LO, parent.0);
+    m.set_st(super::mem::S_REGS_TOP, parent.1);
+    let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
+    if !matches!(out, Out::Suspend(..)) { seg_with(id, |s| s.done = true); FREE.with(|f| f.borrow_mut().push(id)) }
+    match out {
+        Out::Value(r) => r,
+        Out::Exit(g) => apply1(g, W::NIL.0),
+        Out::Suspend(g, k) => apply1(g, k),
+        Out::Run => die("segment left without a value"),
+    }
+}
+
+pub fn seg_run(f: W) -> W { seg_guard(); W(seg_enter(seg_new(f.0), 0)) }
+
+pub fn seg_exit(g: W) -> ! { seg_leave(seg_cur(), Out::Exit(g.0)) }
+
+pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
+    let id = seg_cur();
+    let regs = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
+    let n = ((regs.1.payload() - regs.0.payload()) / 8) as usize;
+    let k = m.alloc(super::mem::K_BLOCK, 3 + n)?;
+    super::mem::set(k, 1, regs.0);
+    super::mem::set(k, 2, regs.1);
+    super::mem::set(k, 3, W::uint(id as u64));
+    for i in 0..n { super::mem::set(k, 4 + i, W(unsafe { *((regs.0.payload() as *const u64).add(i)) })) }
+    let (save, to) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); (&mut s.sp as *mut u64, s.parent_sp) });
+    Ok(W(unsafe { seg_switch(save, to, 0) }))
+}
+
+pub fn seg_resume(k: W, v: W) -> W {
+    let id = super::mem::get(k, 3).payload() as usize;
+    if id >= SEGS.with(|s| s.borrow().len()) || seg_with(id, |s| s.done || !matches!(s.out, Out::Run)) { die("a continuation was resumed twice") }
+    let (lo, n) = (super::mem::get(k, 1).payload(), ((super::mem::get(k, 2).payload() - super::mem::get(k, 1).payload()) / 8) as usize);
+    for i in 0..n { unsafe { *((lo as *mut u64).add(i)) = super::mem::get(k, 4 + i).0 } }
+    super::mem::set(k, 3, W::uint(u64::MAX >> 20));
+    W(seg_enter(id, v.0))
+}

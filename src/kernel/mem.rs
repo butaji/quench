@@ -68,7 +68,7 @@ const S_HEAP_LO: usize = layout("S-HEAP-LO") as usize;
 const S_FRONTIER: usize = layout("S-FRONTIER") as usize;
 const S_HEAP_HI: usize = layout("S-HEAP-HI") as usize;
 const S_LINES: usize = layout("S-LINES") as usize;
-const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
+pub const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
 pub const S_REGS_TOP: usize = layout("S-REGS-TOP") as usize;
 const S_FRAMES_LO: usize = layout("S-FRAMES-LO") as usize;
 pub const S_FRAMES_TOP: usize = layout("S-FRAMES-TOP") as usize;
@@ -152,10 +152,11 @@ impl Mem {
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + HEAP_RESERVE),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64), (S_REGS_TOP, regs as u64), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 16), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
             (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
             m.set_st(s, W::uint(v));
         }
+        unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
