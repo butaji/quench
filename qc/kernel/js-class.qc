@@ -1,17 +1,7 @@
-; js-class.qc: classes, private names and super on js.qc's core (loaded after it, like every qc/kernel/js-*.qc).
-;
-; A class evaluation makes a class scope, innermost last: one slot per private name (its key), the class
-; name (a const, TDZ until the class is made), then %ctor (the constructor) and %fields (the instance
-; initializer: private methods, then fields). Members are compiled in that scope; a method gets its home
-; object when it is made. A private key is a 3-word block [PRIVKEY name 0]: its identity is the key, and
-; each evaluation of the class makes new ones. A private element is an entry on the object keyed by the
-; key, so own-keys (which takes int, string and JS symbol keys) never sees it.
-
 (define PRIVKEY (quote privkey))
 (define (mk-privkey name) (let ((k (%alloc 3))) (begin (%store k 0 PRIVKEY) (%store k 1 name) (%store k 2 0) k)))
 (define (priv-key? v) (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) PRIVKEY) #f) #f))
 (define (box-at env j) (%load (kid env j) 0))
-; the slot of name in sc (meta entries take no slot), or -1
 (define (slot-index name sc i)
   (cond ((%null? sc) -1)
         ((meta? (%car sc)) (slot-index name (%cdr sc) i))
@@ -19,7 +9,6 @@
         (else (slot-index name (%cdr sc) (%add i 1)))))
 (define (push-boxes vals env) (if (%null? vals) env (push-boxes (%cdr vals) (%cons (box (%car vals)) env))))
 
-; ---- private elements on objects ----
 (define (priv-entry o k) (if (obj? o) (find o k) (quote ())))
 (define (priv-add o k v fl)
   (cond ((not (is-extensible o)) (throw-type (quote private-add-non-extensible)))
@@ -36,7 +25,6 @@
           ((accessor? e) (let ((s (%load (%load e 1) 1))) (if (callable? s) (begin (js-call s o (list1 v)) v) (throw-type (quote private-no-setter)))))
           ((has-flag? e 1) (begin (%store e 1 v) (entry-commit o e) v))
           (else (throw-type (quote private-method-not-writable))))))
-; the key of a private name at compile time: (fn (env) key)
 (define (priv-ref name sc)
   (let ((j (slot-index name sc 0)))
     (if (%lt j 0) (fn (env) (throw-syntax (quote private-name-unbound))) (fn (env) (box-at env j)))))
@@ -51,13 +39,11 @@
   (let ((o (cx (kid t 1) sc)) (k (priv-ref (name-of (kid t 2)) sc)))
     (fn (env) (let* ((ov (o env)) (kv (k env)) (old (private-get ov kv)) (new (combine old env)))
                 (begin (private-set ov kv (%car new)) (if post (%cdr new) (%car new)))))))
-; #x in o: the brand check (an object with the element), o must be an object
 (define (cx-private-in e sc)
   (let ((k (priv-ref (name-of (kid (kid e 2) 1)) sc)) (o (cx (kid e 3) sc)))
     (fn (env) (let* ((ov (o env)) (kv (k env)))
                 (if (obj? ov) (bool (not (%null? (find ov kv)))) (throw-type (quote private-in-non-object)))))))
 
-; ---- super: the home object is %home of the frame, this is the frame's this ----
 (define (super-get-from base k recv) (if (obj? base) (obj-get base k recv) (throw-type (quote super-base-null))))
 (define (super-set-to base k x recv strict)
   (if (obj? base)
@@ -83,7 +69,6 @@
     (fn (env) (let* ((tv (th env)) (kr (k env)) (base (super-base (hm env))) (kv (to-key kr))
                      (old (super-get-from base kv tv)) (new (combine old env)))
                 (begin (super-set-to base kv (%car new) tv strict) (if post (%cdr new) (%car new)))))))
-; super(args): the parent is the active constructor's prototype; this is bound once, then the fields run
 (define (cx-super-call e sc)
   (let ((as (cx-args (kid e 2) sc)) (jt (slot-index (quote this) sc 0)) (jn (slot-index (quote %nt) sc 0))
         (jc (slot-index (quote %ctor) sc 0)) (jf (slot-index (quote %fields) sc 0)))
@@ -95,8 +80,6 @@
                                 ((box-at env jf) r)
                                 r)))))))
 
-; ---- the constructor's body: like cfn, but it gives the this box too, so the class can read the result of
-; a derived constructor. (fn (env home) (fn (this args nt)) giving (return-value . this-box)).
 (define (cfn-ctor home params body sc)
   (let* ((own (if (if (uses-arguments? (app params (list1 body))) (not (mem? (quote arguments) (params-names params))) #f)
                   (quote (this %nt %home arguments)) (quote (this %nt %home))))
@@ -118,7 +101,6 @@
           (begin (if init (init e3 args) 0)
                  (let ((r (run e3))) (%cons (if (ret? r) (%cdr r) (quote ())) thb))))))))
 
-; ---- class evaluation ----
 (define (class-call-check nt) (if (%null? nt) (throw-type (quote class-constructor-without-new)) 0))
 (define (class-proto-of sup)
   (let ((pp (js-get sup (quote prototype))))
@@ -128,8 +110,6 @@
         ((constructor? sup) (class-proto-of sup))
         (else (throw-type (quote class-heritage-not-constructor)))))
 (define (class-ctor-parent sup) (if (%eq? sup NULL) FUNCP sup))
-; the class's [[Call]]/[[Construct]]: base classes make this in js-construct and run the fields first;
-; derived ones start with this in TDZ and return the bound this
 (define (class-wrapper has-super body ctor-box fields-box)
   (cond ((not has-super)
          (if body
@@ -149,7 +129,6 @@
                   (if (constructor? (get-proto (%load ctor-box 0))) 0 (throw-type (quote super-not-constructor)))
                   (let ((o (js-construct (get-proto (%load ctor-box 0)) args nt)))
                     (begin ((%load fields-box 0) o) o)))))))
-; the class scope's values in the order of its names: the private keys, the class name, %ctor, %fields
 (define (class-vals privs cname)
   (app (map mk-privkey privs) (app (if (%null? cname) (quote ()) (list1 TDZ)) (list (quote ()) (quote ())))))
 (define (mk-state proto F)
@@ -184,7 +163,6 @@
 (define (tmpl-apply o ts)
   (if (%null? ts) 0
       (let ((t (%car ts))) (begin (priv-add o (nth t 0) (nth t 2) (nth t 1)) (tmpl-apply o (%cdr ts))))))
-; a private method or accessor template (list key flags value); an accessor's value is its getset block
 (define (tmpl-find ts k) (cond ((%null? ts) (quote ())) ((%eq? (%car (%car ts)) k) (%car ts)) (else (tmpl-find (%cdr ts) k))))
 (define (tmpl-accessor ts k get? f)
   (let ((t (tmpl-find ts k)))
@@ -193,7 +171,6 @@
 (define (tmpl-store st static kind k f)
   (let* ((slot (if static 3 2)) (ts (%load st slot)))
     (%store st slot (if (%eq? kind (quote method)) (%cons (list k 0 f) ts) (tmpl-accessor ts k (%eq? kind (quote get)) f)))))
-; a field or block record (kind key priv init anon); init is the closure (fn (this args nt)) or #f
 (define (define-field o r)
   (let ((init (nth r 3)))
     (if (%eq? (nth r 0) (quote block)) (init o (quote ()) (quote ()))
@@ -201,14 +178,12 @@
           (begin (if (nth r 4) (name-fn! v k) 0)
                  (if (nth r 2) (priv-add o k v 1) (define-own o k v)))))))
 (define (define-own o k v) (if (js-define o k (data-desc v 7)) 0 (throw-type (quote cannot-define-field))))
-; the name a function takes from its key: a private name's text, a symbol's [description], or the key's text
 (define (name-text k)
   (cond ((priv-key? k) (%load k 1))
         ((jsym? k) (let ((d (%load k 1))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))))
         (else (key-text k))))
 (define (name-fn! f k) (if (obj? f) (def-data f (quote name) (name-text k) 4) 0))
 
-; ---- compiling a class: the scope, the heritage, the constructor and the members in order ----
 (define (class-entries privs cname)
   (app privs (app (if (%null? cname) (quote ()) (list1 (%cons cname (quote const)))) (list (quote %ctor) (quote %fields)))))
 (define (cx-class e sc name)
@@ -225,7 +200,6 @@
     (let ((cp (list privs cname has-super hc cmake nparams plans (slot-index (quote %ctor) sc-c 0)
                     (slot-index (quote %fields) sc-c 0) (if (%null? cname) 0 (slot-index cname sc-c 0)) fname)))
       (fn (env) (class-run cp env)))))
-; a member's key: (fn (env) key); a private member's is its key block in the scope
 (define (cx-mkey m sc)
   (let ((kk (kid m 5)) (key (kid m 2)))
     (cond ((%eq? kk 2) (priv-ref (name-of key) sc))
@@ -236,7 +210,6 @@
     (cond ((%eq? kind (quote static-block)) (cx-static-block m sc))
           ((%eq? kind (quote field)) (cx-field m sc))
           (else (cx-method-member m sc kind)))))
-; a method, getter or setter: (fn (env st)) with st the class state (proto, F, templates, fields, elements)
 (define (cx-method-member m sc kind)
   (let* ((static (flag? (kid m 4))) (priv (%eq? (kid m 5) 2)) (mk (cx-method (kid m 3) sc kind)) (kf (cx-mkey m sc)))
     (fn (env st)
@@ -248,7 +221,6 @@
   (let ((e (own-entry o k)))
     (if (if (%null? e) #f (accessor? e)) (%store (%load e 1) (if get? 0 1) f)
         (if get? (def-accessor o k f (quote ()) 4) (def-accessor o k (quote ()) f 4)))))
-; a field: its key is evaluated now, its initializer is made now with the home object
 (define (cx-field m sc)
   (let* ((static (flag? (kid m 4))) (priv (%eq? (kid m 5) 2)) (val (kid-or m 3))
          (init (if (%null? val) #f (cfn (quote method) (quote %home-field) (quote ()) val #t (quote ()) sc)))

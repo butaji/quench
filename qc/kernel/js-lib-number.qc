@@ -1,13 +1,9 @@
-; js-lib-number.qc: Number, Number.prototype and the parsing functions on js.qc's object model, over the shared
-; core (lib/num-text.qc for the decimal text, lib/f64.qc). Rounding here is ECMAScript's (ties go up), not half-even.
-
-; domain limits, with their units
-(define MIN-SUBNORMAL-EXP -1074)   ; the exponent of the least double, 2^-1074
-(define F64-SIGNIFICAND-BITS 53)   ; bits in a double's significand
+(define MIN-SUBNORMAL-EXP -1074)
+(define F64-SIGNIFICAND-BITS 53)
 (define RADIX-MIN 2) (define RADIX-MAX 36)
-(define DIGITS-MAX 100)            ; toFixed, toExponential and toPrecision digit arguments
-(define FIXED-TEXT-LIMIT 1.0e21)   ; toFixed prints plain notation below this magnitude
-(define EXP-NOTATION-MIN -6)       ; toPrecision prints exponent notation below 10^-6
+(define DIGITS-MAX 100)
+(define FIXED-TEXT-LIMIT 1.0e21)
+(define EXP-NOTATION-MIN -6)
 
 (define (install-number g)
   (let ((N (ctor g (quote Number) 1 NUMP (fn (this args nt) (number-ctor args nt)))))
@@ -23,7 +19,6 @@
   (let ((n (if (%null? args) 0 (to-number (arg args 0)))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from nt NUMP)) o)))))
 
-; Number.prototype and Number's own functions as builtin rows (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc)
 (define (number-proto-rows)
   (list (bi "toString" 1 (quote number) (quote (opt-int)) num-radix-text)
         (bi "toFixed" 1 (quote number) (quote (int)) to-fixed-text)
@@ -37,27 +32,21 @@
         (bi "isInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-integer? v))))
         (bi "isSafeInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-safe? v))))))
 
-; Number constant rows: (NAME VALUE); the constants are neither writable, enumerable nor configurable
 (define (number-consts)
   (list (list "EPSILON" 2.220446049250313e-16) (list "MAX_VALUE" 1.7976931348623157e308)
         (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
 
-; ---- the static predicates ----
 (define (fin? x) (if (fnan? x) #f (if (finf? x) #f #t)))
 (define (num-finite? v) (cond ((int? v) #t) ((flt? v) (fin? v)) (else #f)))
 (define (num-integer? v) (cond ((int? v) #t) ((flt? v) (if (fin? v) (%feq (ftrunc v) v) #f)) (else #f)))
 (define (num-safe? v) (cond ((int? v) (safe? v)) ((num-integer? v) (%flt (fabs v) F2-53)) (else #f)))
 
-; ---- the text of values ----
-; the ECMAScript text of a number value: ints by their digits, floats by the shortest round-trip digits
 (define (value-text v)
   (cond ((if (int? v) (safe? v) #f) (int-text v))
         ((int? v) (num-text-js (%i2f v)))
         (else (num-text-js v))))
 
-; ---- toString(radix): V8's DoubleToRadixCString, exact in every radix ----
-; a radix outside 2..36 is a RangeError; radix 10, the specials and zero use the decimal text
 (define (num-radix-text v rv)
   (let ((radix (if (%null? rv) 10 rv)))
     (cond ((not (if (int? radix) (if (%lt radix RADIX-MIN) #f (%le radix RADIX-MAX)) #f)) (throw-range (quote toString-radix)))
@@ -66,15 +55,12 @@
 (define (fin-nonzero? x) (if (fin? x) (not (%feq x 0.0)) #f))
 (define (radix-char d) (if (%lt d 10) (+ 48 d) (+ 87 d)))
 (define (radix-codes ds) (map radix-char ds))
-; half the gap from |x| up to the next double, never below the least subnormal
 (define (radix-delta ulp) (if (%flt (%fmul 0.5 ulp) (fpow2 MIN-SUBNORMAL-EXP)) (fpow2 MIN-SUBNORMAL-EXP) (%fmul 0.5 ulp)))
-; the rounded-up tail: drop digits that reach the radix, bump the first that does not; (digits . carry)
 (define (radix-carry acc r)
   (cond ((%null? acc) (%cons acc 1))
         ((%lt (%add (%car acc) 1) r) (%cons (%cons (%add (%car acc) 1) (%cdr acc)) 0))
         (else (radix-carry (%cdr acc) r))))
 (define (radix-round-up? f dg) (if (%flt 0.5 f) #t (if (%feq f 0.5) (%eq? (%and dg 1) 1) #f)))
-; the fraction digits of f (each emitted while f >= delta), reversed onto acc: (digits . carry)
 (define (radix-frac f delta r acc)
   (let* ((f1 (%fmul f (%i2f r))) (d1 (%fmul delta (%i2f r))) (dg (%f2i f1))
          (f2 (%fsub f1 (%i2f dg))) (acc2 (%cons dg acc)))
@@ -82,14 +68,11 @@
           ((%flt f2 d1) (%cons acc2 0))
           (else (radix-frac f2 d1 r acc2)))))
 (define (radix-fraction f delta r) (if (%flt f delta) (%cons () 0) (radix-frac f delta r ())))
-; the integer part i divided by r while the quotient is at least 2^53: (i' . zeros)
 (define (radix-int-zeros i r n)
   (let ((q (%fdiv i (%i2f r)))) (if (%flt q F2-53) (%cons i n) (radix-int-zeros q r (+ n 1)))))
-; the digits of the integer i, most significant first, consed onto acc
 (define (radix-int-digits i r acc)
   (let* ((rm (%frem i (%i2f r))) (acc2 (%cons (%f2i rm) acc)) (q (%fdiv (%fsub i rm) (%i2f r))))
     (if (%flt 0.0 q) (radix-int-digits q r acc2) acc2)))
-; the text of a finite nonzero x in radix r
 (define (radix-text x r)
   (let* ((ax (fabs x)) (ip (ffloor ax)) (frac (%fsub ax ip))
          (delta (radix-delta (fpow2 (%cdr (fdecompose ax)))))
@@ -99,36 +82,28 @@
     (%symbytes (app (num-sign (%flt x 0.0))
                         (app (radix-codes ints) (num-dot (radix-codes (rev (%car fr)))))))))
 
-; ---- toFixed, toExponential, toPrecision: exact digits of |x|, rounded half up ----
-; digits (most significant first) of round-half-up(10^p r/s) for r/s in [0.1, 1); a carry adds a leading 1
 (define (up-digits r s p)
   (let* ((ac (float-emit r s p ()))
          (rc (if (>= (big-cmp (big-shl (%cdr ac) 1) s) 0) (num-inc (%car ac)) (%cons (%car ac) 0)))
          (ds (rev (%car rc))))
     (if (= (%cdr rc) 1) (%cons 1 ds) ds)))
-; (digits . e) of ax > 0 with f + 1 digits, x = d.ddd x 10^e
 (define (round-parts ax f)
   (let* ((sc (float-scaled ax)) (ds (up-digits (kid sc 0) (kid sc 1) (+ f 1))) (carry (> (big-len ds) (+ f 1))))
     (%cons (if carry (take ds (+ f 1)) ds) (+ (kid sc 2) (if carry 0 -1)))))
-; (digits . e) of ax >= 0: f + 1 digits, or the shortest digits when f is ()
 (define (digit-parts ax f)
   (cond ((%feq ax 0.0) (%cons (num-zeros (if (%null? f) 1 (+ f 1))) 0))
         ((%null? f) (let ((sh (float-shortest ax))) (%cons (%car sh) (- (%cdr sh) 1))))
         (else (round-parts ax f))))
-; a digit count from ToIntegerOrInfinity (-0 is 0): itself within lo..hi, else a RangeError
 (define (digit-count f lo hi msg)
   (let ((g (if (flt? f) (if (%feq f 0.0) 0 f) f)))
     (if (if (int? g) (if (%lt g lo) #f (%le g hi)) #f) g (throw-range msg))))
-; sign, integer digits, fraction digits in plain notation
 (define (plain-codes neg ints frac)
   (app (num-sign neg) (app (num-codes ints) (num-dot (num-codes frac)))))
-; d.ddd e+x notation
 (define (exp-text-codes neg ds e)
   (app (num-sign neg)
            (app (%cons (+ 48 (%car ds)) (num-dot (num-codes (%cdr ds))))
                     (%cons 101 (num-exp-codes e 0)))))
 
-; Number.prototype.toFixed: plain notation with f fraction digits, below 1e21
 (define (to-fixed-text v fv)
   (let* ((x (tofloat v)) (f (digit-count fv 0 DIGITS-MAX (quote toFixed-digits))))
     (if (if (fin? x) (%flt (fabs x) FIXED-TEXT-LIMIT) #f) (%symbytes (fixed-codes x f)) (value-text x))))
@@ -136,12 +111,10 @@
   (let* ((ax (fabs x)) (ds (if (%feq ax 0.0) () (fixed-round ax f)))
          (m (app (num-zeros (- (+ f 1) (big-len ds))) ds)) (k (- (big-len m) f)))
     (plain-codes (%flt x 0.0) (take m k) (drop m k))))
-; the digits of round(ax 10^f) (none when that is 0)
 (define (fixed-round ax f)
   (let ((sc (float-scaled ax)))
     (if (< (+ (kid sc 2) f) 0) () (up-digits (kid sc 0) (kid sc 1) (+ (kid sc 2) f)))))
 
-; Number.prototype.toExponential: f + 1 significant digits, or the shortest digits when fv is undefined
 (define (to-exp-text v fv)
   (let ((x (tofloat v)) (f fv))
     (cond ((not (fin? x)) (value-text x))
@@ -150,7 +123,6 @@
 (define (exp-codes x f)
   (let ((pe (digit-parts (fabs x) f))) (exp-text-codes (%flt x 0.0) (%car pe) (%cdr pe))))
 
-; Number.prototype.toPrecision: p significant digits, exponential when e < -6 or e >= p
 (define (to-prec-text v pv)
   (let ((x (tofloat v)) (p (if (%null? pv) 0 pv)))
     (if (if (%null? pv) #f (fin? x))

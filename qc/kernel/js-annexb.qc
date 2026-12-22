@@ -1,11 +1,3 @@
-; Annex B.3.3: a sloppy function declared in a block, a switch case or an if branch also binds a var of its
-; name in the var scope (a function body, a script, an eval). Static: the var names are collected when a body
-; is compiled (annexb-names), and the copy from the block's binding to the var is a statement at the
-; declaration's place (AnnexCopy, from hoist-block). A block's function binds as (name . blockfn).
-; The var scope starts at a marker entry (var-mark) in sc: the entries before it are the blocks around the
-; statement, the entries after it the var scope's own names and the scopes outside.
-
-; ---- the names: outer is the lexical names of the enclosing blocks (a conflict with a var of the same name)
 (define (annexb-body body) (annexb-names body (pair-names (lexical-decls body))))
 (define (annexb-names ss outer)
   (if (%null? ss) (quote ()) (app (annexb-stmt (%car ss) outer) (annexb-names (%cdr ss) outer))))
@@ -23,13 +15,10 @@
               ((%eq? t (quote ForOf)) (annexb-stmt (kid s 3) (app (head-names (kid s 1)) outer)))
               ((if (%eq? t (quote Labeled)) #t (%eq? t (quote With))) (annexb-stmt (kid s 2) outer))
               (else (quote ()))))))
-; a catch parameter that is a pattern is lexical for its block (a simple one may be redeclared by var, B.3.5)
 (define (catch-conflicts p) (if (%null? p) (quote ()) (if (str-node? p) (quote ()) (pat-names p))))
-; the names a for statement's head declares with let or const (they enclose its body)
 (define (head-names h) (if (%null? h) (quote ()) (map sc-name (lexical-decls (list1 h)))))
 (define (annexb-branch b outer)
   (cond ((%null? b) (quote ())) ((is-fn b) (annexb-block (list1 b) outer)) (else (annexb-stmt b outer))))
-; a block's own candidates, then the candidates of the statements in it, which see its names as outer
 (define (annexb-block ss outer)
   (app (annexb-fns ss outer (map sc-name (lexical-decls ss))) (annexb-names ss (app (map sc-name (lexical-decls ss)) outer))))
 (define (annexb-fns ss outer group)
@@ -39,26 +28,18 @@
 (define (count-eq x xs) (if (%null? xs) 0 (%add (if (%eq? x (%car xs)) 1 0) (count-eq x (%cdr xs)))))
 (define (pair-names ds) (map sc-name (keep pair? ds)))
 
-; ---- the var scope in sc
 (define (var-mark) (%cons (quote %varscope) (quote meta)))
-; an eval's marker: its var names go to the call site, where a parameter of that name is the var too
 (define (eval-mark) (%cons (quote %evalscope) (quote meta)))
 (define (var-mark? x) (if (%eq? (sc-name x) (quote %varscope)) #t (%eq? (sc-name x) (quote %evalscope))))
-; the scope from the var scope's marker outward: where a block's copy writes
 (define (var-tail sc) (if (%null? sc) (quote ()) (if (var-mark? (%car sc)) sc (var-tail (%cdr sc)))))
-; the slots between sc's head and the var scope
 (define (var-depth sc i)
   (cond ((%null? sc) i) ((var-mark? (%car sc)) i) ((meta? (%car sc)) (var-depth (%cdr sc) i)) (else (var-depth (%cdr sc) (%add i 1)))))
-; a binding that a block's function binds: a function of a block, or a let, const or class
 (define (block-binding? k) (if (%eq? k (quote catch)) #f (if (%eq? k (quote blockfn)) #t (tdz-kind? k))))
 (define (block-binds ns) (map (fn (d) (if (pair? d) d (%cons d (quote blockfn)))) ns))
-; an enclosing block of the statement binds n (so a var n would be an early error)
 (define (before-conflict? n sc)
   (cond ((%null? sc) #f) ((var-mark? (%car sc)) #f)
         ((if (%eq? (sc-name (%car sc)) n) (block-binding? (sc-kind (%car sc))) #f) #t)
         (else (before-conflict? n (%cdr sc)))))
-; the var scope's own binding of n, as seen from the var scope's marker, is a var (or none: a script); a
-; parameter is one too in an eval (ev)
 (define (var-first? n sc ev)
   (cond ((%null? sc) #t) ((meta? (%car sc)) (var-first? n (%cdr sc) ev))
         ((%eq? (sc-name (%car sc)) n)
@@ -70,8 +51,6 @@
       (if (before-conflict? n sc) #f
           (if (%lt 1 (count-eq n (map sc-name (lexical-decls group)))) #f (var-first? n (var-tail sc) (eval-scope? sc))))))
 
-; ---- a block's statements: the function declarations first (their initialization), then each one's place
-; holds an AnnexCopy: the block's binding copied to the var when the declaration is reached
 (define (hoist-block ss group sc)
   (app (keep is-fn ss) (map (fn (s) (if (is-fn s) (annex-copy-of s group sc) s)) ss)))
 (define (annex-copy-of s group sc)
@@ -82,7 +61,6 @@
       (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set n (var-tail sc)) (var-depth sc 0))))
         (fn (env) (begin (wr env (rd env)) NORMAL)))))
 
-; ---- eval: the names a sloppy eval declares in its call site's scope (B.3.3.3): not those it cannot
 (define (eval-annex ss sc lex vars)
   (keep (fn (n) (if (mem? n vars) #f (annex-declarable? n sc))) (annexb-names ss (pair-names lex))))
 (define (annex-declarable? n sc)

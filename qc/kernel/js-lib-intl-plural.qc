@@ -1,7 +1,3 @@
-; js-lib-intl-plural.qc: Intl.PluralRules on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; Plural rules are CLDR rows: (LANG (CARDINAL-FAMILY ORDINAL-FAMILY)), built once per realm into a hash table.
-; A rule family is a symbol; operands are (i v f): integer digits, visible fraction digits, fraction value.
-
 (define PR-RMODES (quote ("ceil" "floor" "expand" "trunc" "halfCeil" "halfFloor" "halfExpand" "halfTrunc" "halfEven")))
 
 (define (install-intl-plural I)
@@ -16,7 +12,6 @@
       (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of tbl a b)))))
       I)))
 
-; ---- the CLDR rows: language, cardinal family, ordinal family ----
 (define (pr-row l c o) (list l (list c o)))
 (define (pr-rows)
   (list (pr-row "en" (quote one-other) (quote ord-en))
@@ -41,13 +36,11 @@
         (pr-row "ms" (quote none) (quote none)) (pr-row "my" (quote none) (quote none))
         (pr-row "lo" (quote none) (quote none)) (pr-row "km" (quote none) (quote none))))
 
-; ---- the brand check and the constructor ----
 (define (pr-check this) (intl-this-of this (quote intl-plural-rules)))
 (define (pr-construct tbl P nt locales opts)
   (if (%null? nt) (throw-type (quote plural-rules-requires-new))
       (let ((o (intl-make (proto-from nt P) (quote intl-plural-rules))))
         (pr-init! o tbl (intl-canon-list locales) (intl-options opts)))))
-; the options are read in the spec's order: localeMatcher, type, notation, compactDisplay, then the digits
 (define (pr-init! o tbl req opts)
   (begin
     (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
@@ -83,7 +76,6 @@
       (intl-slot! o (quote rprio) rprio)
       (intl-slot! o (quote tzd) tzd)
       o)))
-; a digit option as an integer in [mn, mx], or () when undefined (the raw value is already read)
 (define (pr-num-of raw mn mx)
   (if (%null? raw) (quote ())
       (let ((n (to-integer raw)))
@@ -105,7 +97,6 @@
         (begin (intl-slot! o (quote mnsd) lo) (intl-slot! o (quote mxsd) hi) (intl-slot! o (quote hassd) #t)
                (intl-slot! o (quote mnfd) 0) (intl-slot! o (quote mxfd) 3)))))
 
-; ---- select: operands of the rounded number, then the family's rule ----
 (define (pr-select this x)
   (pr-category (pr-check this) (to-number x)))
 (define (pr-select-range this a b)
@@ -122,7 +113,6 @@
               ((pr-compact-many? o i) (quote many))
               (else (pr-card (intl-slot o (quote fam)) i v f))))
       (quote other)))
-; compact notation: a million or more has an exponent outside 0..5, which is many in fr-like families
 (define (pr-compact-many? o i)
   (if (%eq? (intl-slot o (quote notation)) (quote compact))
       (if (%lt 999999 i) (pr-many-family? (intl-slot o (quote fam))) #f)
@@ -132,8 +122,6 @@
   (cond ((int? n) #t) ((nan? n) #f) ((%feq n POSINF) #f) ((%feq n NINF) #f) (else #t)))
 (define (pr-abs n) (if (if (int? n) (%lt n 0) (%flt n 0.0)) (js-neg n) n))
 
-; the operands (i v f) of a non-negative number rounded half up to mxfd fraction digits, with at least mnfd
-; digits kept. The number's decimal text gives the digits exactly; exponent forms have no fraction here.
 (define (pr-ops a mnfd mxfd)
   (let ((codes (str-codes (to-string a) 0)))
     (if (pr-has-exp? codes) (list 0 0 0)
@@ -141,7 +129,6 @@
           (pr-round-ops (%car parts) (%cdr parts) mnfd mxfd)))))
 (define (pr-has-exp? codes)
   (cond ((%null? codes) #f) ((%eq? (%car codes) 101) #t) (else (pr-has-exp? (%cdr codes)))))
-; the digits before and after the point, as digit values (ip and fp are reversed-free lists)
 (define (pr-split codes ip fp in-frac)
   (if (%null? codes) (%cons (rev ip) (rev fp))
       (let ((c (%car codes)))
@@ -152,7 +139,6 @@
   (let* ((d (app ip fp)) (l (%add (len ip) mxfd)) (r (pr-head (pr-after d l)))
          (v0 (pr-int-of d l 0)) (vv (if (%le 5 r) (%add v0 1) v0)) (p (pr-pow10 mxfd)))
     (pr-visible (%div vv p) (%rem vv p) mxfd mnfd)))
-; the visible fraction: trailing zeros go, down to mnfd digits
 (define (pr-visible i frac v mnfd)
   (if (if (%lt mnfd v) (%eq? (%rem frac 10) 0) #f)
       (pr-visible i (%div frac 10) (%sub v 1) mnfd)
@@ -167,7 +153,6 @@
 (define (pr-both c1 c2) (if c1 c2 #f))
 (define (pr-if c1 c2 cat) (if c1 (if c2 cat (quote other)) (quote other)))
 
-; ---- the rule families (CLDR), cardinal and ordinal; operands (i v f) ----
 (define (pr-card fam i v f)
   (case fam
     ((one-other) (pr-if (%eq? i 1) (%eq? v 0) (quote one)))
@@ -239,7 +224,6 @@
               (else (quote other))))
       (quote other)))
 
-; the categories a family can give, in CLDR order (zero, one, two, few, many, other)
 (define (pr-card-cats fam)
   (case fam
     ((one-other fa) (list (quote one) (quote other)))
@@ -259,7 +243,6 @@
       (pr-ord-cats (intl-slot o (quote fam)))
       (pr-card-cats (intl-slot o (quote fam)))))
 
-; ---- resolvedOptions: keys in the spec's order ----
 (define (pr-put! r k v) (def-data r k v 7))
 (define (pr-resolved this)
   (let* ((o (pr-check this)) (r (plain-object)))

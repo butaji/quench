@@ -1,23 +1,8 @@
-; syntax/js-lex.qc: ECMAScript's lexical grammar on syntax/core.qc. Tokens (TK, TV):
-;   a keyword or punctuator     its symbol (LP RP SEMI COMMA for ( ) ; , and BQ for `); TV ()
-;   <name>                      TV the name's symbol (escapes decoded); NAME-ESC 1 when it held an escape
-;   <private>                   TV the symbol #name
-;   <num>                       TV the value: an int when integral, finite, not -0 and below 2^63, else a float
-;   <bigint>                    TV the decimal digits' symbol
-;   <string>                    TV the WTF-8 bytes; LEGACY 1 when it held \0N.., \8 or \9 (a strict error)
-;   <template>                  a template's span up to ${ or `: TV (cooked . raw), cooked #f on a bad escape;
-;                               TMPL-END 1 when it closed with `. After a substitution the grammar rescans
-;                               the `}` with (template-rest!).
-;   <regex>                     only by (regex-rest!) at a `/` or `/=` the grammar reads as an operand:
-;                               TV (pattern-bytes . flags-symbol), flags in the canonical order dgimsuvy
-; NL-BEFORE is 1 when a line terminator precedes the token (ASI and the restricted productions).
-; GOAL is script or module (HTML-like comments are script only).
-
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44)) (define BQ (tk1 96))
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
-(define PRIV-SEEN 0)   ; a private name (#x) was lexed: only then can a class's private names need checking
-(define LAST-NAME (quote ()))   ; the symbol of the name token scanned last (a keyword's TV is ())
+(define PRIV-SEEN 0)
+(define LAST-NAME (quote ()))
 (define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
   typeof var void while with yield) 1) (else 0)))
@@ -25,7 +10,6 @@
   >>>= ... === !== **= <<= >>= >>> &&= ||= ??= => == != <= >= && || ?? ?. ++ -- += -= *= /= %= &= |= ^= << >> **
   { } [ ] . < > + - * / % & | ^ ! ~ ? : = @))))))))
 
-; ---- code points: decoding UTF-8 at p (its value and length), encoding into BUF ----
 (define CP-LEN 1)
 (define (cp-at p)
   (let ((c (at p)))
@@ -42,7 +26,6 @@
         ((%lt cp 65536) (buf-add! (%or 224 (%shr cp 12))) (buf-add! (%or 128 (%and (%shr cp 6) 63))) (buf-add! (%or 128 (%and cp 63))))
         (else (buf-add! (%or 240 (%shr cp 18))) (buf-add! (%or 128 (%and (%shr cp 12) 63)))
               (buf-add! (%or 128 (%and (%shr cp 6) 63))) (buf-add! (%or 128 (%and cp 63))))))
-; a UTF-16 code unit: a low surrogate right after a high one joins it (WTF-8 keeps lone ones as 3 bytes)
 (define (put-unit! u)
   (if (if LAST-HIGH (in? u 56320 57343) 0)
       (let ((hi LAST-HIGH)) (set! BUF (%cdr (%cdr (%cdr BUF)))) (put-cp! (%add 65536 (%add (%shl (%sub hi 55296) 10) (%sub u 56320)))))
@@ -55,11 +38,9 @@
 (define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (in? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (not (if (js-space? cp) 1 (ls-ps? cp))))))))
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
-; ---- errors ----
 (define (js-error msg) (fail (cat (list CHUNK (tk1 58) (tk1 32) msg))))
 (define (lex-error) (js-error (quote Invalid-or-unexpected-token)))
 
-; ---- blanks, line terminators, comments ----
 (define (lx-skip-one)
   (let ((c (cur)))
     (cond ((%lt c 0) 0)
@@ -86,7 +67,6 @@
           (else (adv! 1))))
   (adv! 2))
 
-; ---- tokens ----
 (define (lx-token! c)
   (set! LINE-START 0)
   (cond ((if (%lt c 128) (id-start? c) 0) (name-token!))
@@ -100,13 +80,10 @@
         ((%le 128 c) (if (id-start? (cp-at POS)) (name-token!) (lex-error)))
         (else (let ((k (punct! PUNCT)))
                 (cond ((%null? k) (lex-error))
-                      ; ?. before a digit is ? then a number
                       ((if (%eq? k (quote ?.)) (digit? (cur)) 0) (adv! -1) (set-token! (quote ?) (quote ())))
                       (else (set-token! k (quote ()))))))))
 (define (scan-js!) (set! NL-BEFORE 0) (scan!))
 
-; a name: an ASCII run that ends before a backslash or a non-ASCII byte is its text as it stands in the source
-; (no byte list built); any other name goes through name-token-slow!
 (define (ascii-part? c) (if (alpha? c) 1 (if (digit? c) 1 (%eq c 36))))
 (define (name-token!)
   (let* ((a POS) (p (span a ascii-part?)) (c (at p)))
@@ -116,7 +93,6 @@
 (define (name-done! s)
   (set! LAST-NAME s)
   (if (js-keyword? s) (set-token! s (quote ())) (set-token! (quote <name>) s)))
-; a name: its code points, \uXXXX and \u{X} escapes decoded
 (define (name-token-slow!)
   (buf-reset!) (set! NAME-ESC 0)
   (let ((go 1) (first 1))
@@ -134,7 +110,6 @@
   (let ((s (%symbytes (buf-bytes))))
     (set! LAST-NAME s)
     (if (if NAME-ESC 0 (js-keyword? s)) (set-token! s (quote ())) (set-token! (quote <name>) s))))
-; after \u: XXXX or {X...}, its code point
 (define (unicode-escape!)
   (if (%eq (cur) 123)
       (begin (adv! 1)
@@ -149,13 +124,11 @@
     (while (%lt i n) (if (xdigit? (cur)) 0 (lex-error)) (set! v (%add (%mul v 16) (xvalue (cur)))) (adv! 1) (set! i (%add i 1)))
     v))
 
-; ---- numerals ----
 (define (digits-sep! ok?)
   (let ((p POS))
     (while (if (ok? (cur)) 1 (if (%eq (cur) 95) (if (%lt p POS) (ok? (next)) 0) 0)) (adv! 1))))
 (define (no-sep a b) (keep-not 95 (bytes a b)))
 (define (keep-not x xs) (if (%null? xs) xs (if (%eq (%car xs) x) (keep-not x (%cdr xs)) (%cons (%car xs) (keep-not x (%cdr xs))))))
-; the Num value of a float
 (define (num-of f)
   (if (if (%feq f f) (if (%flt f 9223372036854775807.0) (if (%flt -9223372036854775809.0 f) (if (%feq f (%i2f (%f2i f))) (not (neg-zero? f)) 0) 0) 0) 0)
       (%f2i f) f))
@@ -168,7 +141,6 @@
         (radix-number! (cond ((if (%eq x 120) 1 (%eq x 88)) 16) ((if (%eq x 111) 1 (%eq x 79)) 8) (else 2)))
         (if (if (%eq c 48) (digit? x) 0) (legacy-number!) (decimal-number!))))
   (if (if (id-start? (cp-at POS)) 1 (if (digit? (cur)) 1 (%eq (cur) 92))) (lex-error) 0))
-; the digits a..b-1 as text: the source itself when no separator is in it
 (define (digits-text a b) (if (has-sep? a b) (%symbytes (no-sep a b)) (text a b)))
 (define (has-sep? a b) (if (%lt a b) (if (%eq (at a) 95) 1 (has-sep? (%add a 1) b)) 0))
 (define (decimal-number!)
@@ -183,7 +155,6 @@
               0)
           (set-token! (quote <num>) (num-of (%sym2f (digits-text a POS))))))))
 (define (strip-zeros ds) (if (if (%null? (%cdr ds)) 0 (%eq (%car ds) 48)) (strip-zeros (%cdr ds)) ds))
-; 0NNN: octal when all digits are 0-7, else decimal (NonOctalDecimalIntegerLiteral); both are strict errors
 (define (legacy-number!)
   (let ((a POS))
     (set! LEGACY 1)
@@ -205,7 +176,6 @@
         (set-token! (quote <num>) (radix-value-list (no-sep a POS) base)))))
 (define (map-xvalue xs) (if (%null? xs) xs (%cons (xvalue (%car xs)) (map-xvalue (%cdr xs)))))
 (define (radix-value a b base) (radix-value-list (bytes a b) base))
-; exact while it fits an int, then a float; an int then rounds through a float as the literal's value does
 (define (radix-value-list ds base) (radix-acc ds base 0))
 (define (radix-acc ds base acc)
   (cond ((%null? ds) (if (%eq? (%kind acc) (quote int)) (num-of (%i2f acc)) (num-of acc)))
@@ -213,18 +183,14 @@
          (if (%lt acc 36028797018963968) (radix-acc (%cdr ds) base (%add (%mul acc base) (xvalue (%car ds))))
              (radix-acc ds base (%i2f acc))))
         (else (radix-acc (%cdr ds) base (%fadd (%fmul acc (%i2f base)) (%i2f (xvalue (%car ds))))))))
-; digit values in base -> decimal digit bytes (a BigInt's value), most significant first
 (define (big-decimal ds base) (big-out (big-fold ds base (quote (0)))))
 (define (big-fold ds base acc) (if (%null? ds) acc (big-fold (%cdr ds) base (big-mul-add acc base (%car ds)))))
-; acc is little-endian decimal digits; acc*m+d
 (define (big-mul-add acc m d)
   (if (%null? acc) (if (%eq d 0) (quote ()) (%cons (%rem d 10) (big-mul-add (quote ()) m (%div d 10))))
       (let ((v (%add (%mul (%car acc) m) d))) (%cons (%rem v 10) (big-mul-add (%cdr acc) m (%div v 10))))))
 (define (big-out acc) (let ((ds (strip-zeros (rev (map-plus48 acc) (quote ()))))) ds))
 (define (map-plus48 xs) (if (%null? xs) xs (%cons (%add 48 (%car xs)) (map-plus48 (%cdr xs)))))
 
-; ---- strings ----
-; a string of plain ASCII (no escape, no line break, no non-ASCII byte) is its source bytes; any other one is string-slow!
 (define (plain-run p q)
   (let ((c (at p)))
     (if (if (%eq c q) 0 (if (%lt c 128) (if (%eq c 92) 0 (if (newline? c) 0 (%lt -1 c))) 0)) (plain-run (%add p 1) q) p)))
@@ -244,7 +210,6 @@
             (else (let ((cp (cp-at POS))) (put-cp! cp) (adv! CP-LEN))))))
   (adv! 1)
   (set-token! (quote <string>) (buf-bytes)))
-; one escape after the backslash into BUF; in a template (tmpl 1) a bad escape returns 0 instead of failing
 (define (escape! tmpl)
   (let ((c (cur)))
     (cond ((%eq c 110) (adv! 1) (put-cp! 10) 1) ((%eq c 116) (adv! 1) (put-cp! 9) 1) ((%eq c 114) (adv! 1) (put-cp! 13) 1)
@@ -259,7 +224,6 @@
           ((%lt c 128) (adv! 1) (put-cp! c) 1)
           (else (let ((cp (cp-at POS))) (adv! CP-LEN) (if (ls-ps? cp) 0 (put-cp! cp)) 1)))))
 (define (bad-escape tmpl) (if tmpl 0 (lex-error)))
-; \u{...} a code point of 1 to 6 hex digits no larger than 10FFFF, closed by }
 (define (brace-escape-ok? p v n)
   (if (xdigit? (at p))
       (if (%lt 1114111 v) 0 (brace-escape-ok? (%add p 1) (%add (%mul v 16) (xvalue (at p))) (%add n 1)))
@@ -274,7 +238,6 @@
     (while (if (%lt n max) (in? (cur) 48 55) 0) (set! v (%add (%mul v 8) (%sub (cur) 48))) (adv! 1) (set! n (%add n 1)))
     (put-cp! v)))
 
-; ---- templates: from after ` or }, the span to ${ or ` ----
 (define (template-rest!) (set! POS (%add TSTART 1)) (template-scan!) (set! TEND POS))
 (define (template-scan!)
   (buf-reset!) (set! LAST-HIGH 0)
@@ -296,16 +259,13 @@
               (else (let ((p POS) (cp (cp-at POS))) (put-cp! cp) (adv! CP-LEN) (set! raw (rev-onto (bytes p POS) raw)))))))
     (set-token! (quote <template>) (%cons (if ok (buf-bytes) (quote #f)) (rev raw (quote ()))))))
 (define (rev-onto xs acc) (if (%null? xs) acc (rev-onto (%cdr xs) (%cons (%car xs) acc))))
-; the raw text of an escape, CR and CRLF read as LF
 (define (raw-bytes a b) (crlf (bytes a b)))
 (define (crlf xs)
   (cond ((%null? xs) xs)
         ((%eq (%car xs) 13) (%cons 10 (crlf (if (if (%null? (%cdr xs)) 0 (%eq (%car (%cdr xs)) 10)) (%cdr (%cdr xs)) (%cdr xs)))))
         (else (%cons (%car xs) (crlf (%cdr xs))))))
-; a bad escape in a tagged template: step over what the escape spans
 (define (skip-bad-escape!) (while (if (xdigit? (cur)) 1 (if (%eq (cur) 123) 1 (%eq (cur) 125))) (adv! 1)))
 
-; ---- regular expression literals: at the token `/` or `/=` an operand starts with ----
 (define (regex-rest!)
   (set! POS (%add TSTART 1))
   (let ((a POS) (class 0) (go 1))
@@ -327,8 +287,6 @@
           (if (rx-error? (js-regex-parse pattern fl)) (lex-error) 0)
           (set! POS endp)
           (set! TEND POS))))))
-; flags as a symbol in the order dgimsuvy; a repeated or unknown flag (or u with v) is an error
-; (one pass: each flag is a bit of a mask, so a repeat is a bit already set; u is 32 and v 64)
 (define (regex-flags fs)
   (let ((m (flag-mask fs 0)))
     (if (if (%lt m 0) 1 (%eq (%and m 96) 96)) (lex-error) (%symbytes (flag-codes m (quote (100 103 105 109 115 117 118 121)) 1)))))
@@ -342,4 +300,3 @@
   (cond ((%null? codes) codes)
         ((%eq (%and m b) 0) (flag-codes m (%cdr codes) (%mul b 2)))
         (else (%cons (%car codes) (flag-codes m (%cdr codes) (%mul b 2))))))
-

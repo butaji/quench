@@ -1,10 +1,3 @@
-; js-lib-intl-segmenter.qc: Intl.Segmenter on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; A string is a symbol of UTF-8 bytes and an index is a byte offset (the kernel's text model), so every
-; boundary lies on a code point. Segments are found by walking from the start of the string.
-; A segmenter is a branded object (brand intl-segmenter) with the slots locale and granularity.
-; segment() gives a Segments object (brand intl-segments) whose data is a 4-slot block: string, position
-; (0 for a Segments), granularity, byte length. Its iterator (brand segiter) keeps the same block, walking it.
-; SEG-CELL: slot 0 the Segmenter prototype, 1 the Segments prototype, 2 the iterator prototype, 3 the locales.
 (define SEG-CELL (%alloc 4))
 
 (define (install-intl-segmenter I)
@@ -25,7 +18,6 @@
       (def-data itp SYM-TOSTRINGTAG "Segmenter String Iterator" 4)
       I)))
 
-; ---- construction: NewTarget, locales, options (the spec's order), then the slots ----
 (define (seg-construct nt locales opts)
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (let* ((proto (proto-from nt (%load SEG-CELL 0)))
@@ -38,11 +30,9 @@
         (begin (intl-slot! o (quote locale) (intl-rec-locale r))
                (intl-slot! o (quote granularity) gran)
                o))))
-; GetOptionsObject: undefined gives an empty bag; an object is itself; anything else is a TypeError
 (define (seg-options o)
   (if (%null? o) (intl-options o) (if (obj? o) o (throw-type (quote options-not-object)))))
 
-; ---- the Segmenter's own methods ----
 (define (seg-this this) (intl-this-of this (quote intl-segmenter)))
 (define (seg-resolved this)
   (let ((self (seg-this this)) (o (plain-object)))
@@ -52,28 +42,23 @@
 (define (seg-segment this v)
   (let* ((g (intl-slot (seg-this this) (quote granularity))) (s (to-string v)))
     (mkobj (%load SEG-CELL 1) (quote intl-segments) (seg-block s g))))
-; a 4-slot block: the string, the position (an iterator's next byte), the granularity, the byte length
 (define (seg-block s g)
   (let ((c (%alloc 4)))
     (begin (%store c 0 s) (%store c 1 0) (%store c 2 g) (%store c 3 (%byte-len s)) c)))
 (define (seg-segments-this this)
   (if (intl-branded this (quote intl-segments)) (obj-data this) (throw-type (quote incompatible-receiver))))
 
-; ---- Segments.prototype.containing(index): the segment that holds the byte index, or undefined ----
 (define (seg-containing this v)
   (let* ((c (seg-segments-this this)) (idx (seg-index v)))
     (if (seg-out? idx (%load c 3)) (quote ())
         (let ((sp (seg-span (%load c 0) (%load c 2) idx 0)))
           (seg-data (%load c 0) (%load c 2) (%car sp) (%car (%cdr sp)))))))
-; ToIntegerOrInfinity: -0 is 0 (to-integer leaves a float -0.0 as it is)
 (define (seg-index v) (let ((n (to-integer v))) (if (int? n) n (if (%feq n 0.0) 0 n))))
 (define (seg-out? idx n) (if (int? idx) (if (%lt idx 0) #t (%le n idx)) #t))
-; the segment [start, end) with start <= idx < end, found by walking from start
 (define (seg-span s g idx start)
   (let ((e (seg-end s g start)))
     (if (%lt idx e) (list start e) (seg-span s g idx e))))
 
-; ---- Segments.prototype[@@iterator] and %SegmentIteratorPrototype%.next ----
 (define (seg-iter this)
   (let ((c (seg-segments-this this)))
     (mkobj (%load SEG-CELL 2) (quote segiter) (seg-block (%load c 0) (%load c 2)))))
@@ -84,7 +69,6 @@
           (let ((e (seg-end s g i)))
             (begin (%store st 1 e) (iter-result (seg-data s g i e) #f)))))))
 
-; CreateSegmentDataObject: segment, index, input, and isWordLike for the word granularity only
 (define (seg-data s g a b)
   (let ((o (plain-object)))
     (begin (def-data o (quote segment) (tsub s a b) 7)
@@ -93,13 +77,11 @@
            (if (%eq? g "word") (def-data o (quote isWordLike) (bool (seg-word-cp? (seg-cp s a))) 7) 0)
            o)))
 
-; the end of the segment that starts at byte i
 (define (seg-end s g i)
   (cond ((%eq? g "word") (seg-word-end s i))
         ((%eq? g "sentence") (seg-sentence-body s i))
         (else (seg-grapheme-end s i))))
 
-; ---- UTF-8: the length of the character at byte i, and its code point ----
 (define (seg-len-at s i)
   (let ((b (%symbyte s i)))
     (cond ((%lt b 192) 1) ((%lt b 224) 2) ((%lt b 240) 3) (else 4))))
@@ -111,14 +93,12 @@
 (define (seg-cp-go s i r v)
   (if (%eq? r 0) v (seg-cp-go s (%add i 1) (%sub r 1) (%add (%mul v 64) (%sub (%symbyte s i) 128)))))
 
-; ---- grapheme clusters: CR LF, controls alone, combining marks, ZWJ sequences, emoji modifiers, flags, Hangul jamo ----
 (define (seg-grapheme-end s i)
   (let ((c (seg-cp s i)) (j (%add i (seg-len-at s i))))
     (cond ((%eq? c 13) (if (%eq? (%symbyte s j) 10) (%add j 1) j))
           ((seg-control? c) j)
           (else (seg-extend s j c)))))
 (define (seg-control? c) (if (%lt c 32) #t (%eq? c 127)))
-; extends the cluster whose last code point is prev, from byte j on
 (define (seg-extend s j prev)
   (if (%lt (%symbyte s j) 0) j
       (let ((c (seg-cp s j)) (k (%add j (seg-len-at s j))))
@@ -129,10 +109,8 @@
   (cond ((seg-extend-cp? c) #t)
         ((%eq? prev 8205) #t)
         (else (seg-jamo-join? prev c))))
-; two regional indicators make one flag; a pair is never extended by a third, so the next one starts afresh
 (define (seg-ri-pair? prev c) (if (seg-ri? prev) (seg-ri? c) #f))
 (define (seg-ri? c) (intl-in-range? c 127462 127487))
-; Hangul jamo: leading L (1), vowel V (2), trailing T (3)
 (define (seg-jamo-cls c)
   (cond ((intl-in-range? c 4352 4447) 1)
         ((intl-in-range? c 4448 4519) 2)
@@ -144,12 +122,10 @@
           ((%eq? pc 2) (if (%eq? cc 2) #t (%eq? cc 3)))
           ((%eq? pc 3) (%eq? cc 3))
           (else #f))))
-; Extend and SpacingMark code points (combining marks, variation selectors, emoji modifiers, tags, ZWJ)
 (define (seg-extend-cp? c)
   (cond ((seg-marks-a? c) #t)
         ((seg-marks-b? c) #t)
         (else (seg-marks-c? c))))
-; Latin, Cyrillic, Hebrew, Arabic and Greek-era marks
 (define (seg-marks-a? c)
   (cond ((intl-in-range? c 768 879) #t)
         ((intl-in-range? c 1155 1161) #t)
@@ -158,7 +134,6 @@
         ((intl-in-range? c 1611 1631) #t)
         ((%eq? c 1648) #t)
         (else (intl-in-range? c 1750 1773))))
-; Indic and Southeast Asian vowel signs and marks
 (define (seg-marks-b? c)
   (cond ((intl-in-range? c 2304 2307) #t)
         ((intl-in-range? c 2362 2403) #t)
@@ -166,7 +141,6 @@
         ((intl-in-range? c 3134 3158) #t)
         ((intl-in-range? c 3633 3642) #t)
         (else (intl-in-range? c 3655 3662))))
-; combining marks of symbols, variation selectors, emoji modifiers, tags, and ZWJ
 (define (seg-marks-c? c)
   (cond ((intl-in-range? c 6832 6911) #t)
         ((intl-in-range? c 7616 7679) #t)
@@ -178,8 +152,6 @@
         ((intl-in-range? c 917504 917631) #t)
         (else (intl-in-range? c 917760 917999))))
 
-; ---- word segments: runs of word characters (with a digit-period-digit or letter-apostrophe-letter join),
-; runs of spaces, and single other clusters ----
 (define (seg-word-end s i)
   (let ((c (seg-cp s i)) (j (%add i (seg-len-at s i))))
     (cond ((seg-word-cp? c) (seg-word-run s j))
@@ -189,7 +161,6 @@
   (if (%lt (%symbyte s j) 0) j
       (let ((c (seg-cp s j)))
         (if (if (seg-word-cp? c) #t (seg-mid? s j c)) (seg-word-run s (%add j (seg-len-at s j))) j))))
-; a period or comma between digits, or an apostrophe between letters, stays inside a word
 (define (seg-mid? s j c)
   (cond ((if (%eq? c 46) #t (%eq? c 44)) (if (intl-digit? (%symbyte s (%sub j 1))) (intl-digit? (%symbyte s (%add j 1))) #f))
         ((%eq? c 39) (if (intl-alnum? (%symbyte s (%sub j 1))) (intl-alnum? (%symbyte s (%add j 1))) #f))
@@ -198,14 +169,12 @@
   (cond ((%lt c 128) (if (intl-alnum? c) #t (%eq? c 95)))
         ((seg-punct-cp? c) #f)
         (else #t)))
-; Latin-1 and general punctuation, CJK punctuation, surrogates (lone ones are kept as code points), specials
 (define (seg-punct-a? c)
   (cond ((intl-in-range? c 128 191) #t)
         ((intl-in-range? c 8192 8303) #t)
         ((intl-in-range? c 12288 12351) #t)
         ((intl-in-range? c 55296 57343) #t)
         (else (intl-in-range? c 65520 65535))))
-; fullwidth punctuation, symbols and emoji
 (define (seg-punct-b? c)
   (cond ((intl-in-range? c 65280 65295) #t)
         ((intl-in-range? c 65306 65312) #t)
@@ -226,7 +195,6 @@
       (let ((c (seg-cp s j)))
         (if (seg-space? c) (seg-space-run s (%add j (seg-len-at s j))) j))))
 
-; ---- sentences: up to and including a terminator run, its closing marks and the spaces after it, or a line break ----
 (define (seg-sentence-body s j)
   (if (%lt (%symbyte s j) 0) j
       (let ((c (seg-cp s j)) (k (%add j (seg-len-at s j))))

@@ -1,9 +1,3 @@
-; js-lib-intl-locale.qc: Intl.Locale (ECMA-402) on the kernel, over the core in js-lib-intl.qc.
-; A Locale is a branded object (brand intl-locale) whose slots hold its parts: language, script, region,
-; variants (a string), groups (the non-unicode extension groups, each a list of subtags with its singleton
-; first), kv (the unicode extension's key -> value table; a bare key holds "true"), keys (its unknown keys in
-; order), and base and tag, strings rebuilt from the parts after every change.
-
 (define (install-intl-locale I)
   (let ((proto (plain-object)) (T (loc-tables)))
     (begin (ctor I (quote Locale) 1 proto (loc-ctor proto))
@@ -11,7 +5,6 @@
            (def-builtins proto (loc-method-rows T proto))
            (def-data proto SYM-TOSTRINGTAG "Intl.Locale" 4)
            I)))
-; the locale data tables, built once at install: each row's value is the rest of the row (a list)
 (define (loc-tables)
   (let ((t (%alloc 10)))
     (begin (%store t 0 (loc-fill (loc-fill (loc-fill (loc-fill (tbl-new 0) (loc-max-rows-1)) (loc-max-rows-2)) (loc-max-rows-3)) (loc-max-rows-4)))
@@ -39,7 +32,6 @@
         (bi "getTimeZones" 0 (quote any) (quote ()) (fn (t) (loc-time-zones T (loc-this t))))
         (bi "getWeekInfo" 0 (quote any) (quote ()) (fn (t) (loc-week-info T (loc-this t))))))
 
-; ---- the constructor ----
 (define (loc-ctor proto)
   (fn (this args nt)
     (if (%null? nt) (throw-type (quote constructor-requires-new))
@@ -56,7 +48,6 @@
            (loc-refresh! o)
            o)))
 
-; ---- the parts of a canonical tag ----
 (define (loc-load! o subs)
   (let ((keys (loc-u-keys (intl-after-u subs))))
     (begin (loc-set-base! o (intl-base-subtags subs))
@@ -65,7 +56,6 @@
            (intl-slot! o (quote keys) keys)
            (intl-slot! o (quote groups) (loc-other-groups (loc-groups-of (loc-ext-part subs))))
            o)))
-; the unicode values that have a canonical alias (ca-islamicc is islamic-civil), in place
 (define (loc-alias-kv! kv keys)
   (if (%null? keys) kv
       (let ((v (tbl-get kv (%car keys) (quote ()))))
@@ -84,7 +74,6 @@
         ((%eq? kv "ks-quaternary") "level4")
         ((%eq? kv "ks-identical") "identic")
         (else v)))
-; the region aliases: 554 is NZ, the old Soviet and Serbian codes
 (define (loc-region-alias r)
   (cond ((%eq? r "554") "NZ")
         ((%eq? r "810") "RU")
@@ -109,24 +98,20 @@
       (begin (intl-slot! o (quote region) (quote ())) subs)))
 (define (loc-variants-of o subs)
   (intl-slot! o (quote variants) (if (%null? subs) (quote ()) (intl-join (loc-sort-subs subs)))))
-; the variants are sorted (a string order of the subtags)
 (define (loc-sort-subs xs) (sort xs (fn (a b) (str-lt a b 0))))
 (define (loc-script? t) (if (%eq? (%byte-len t) 4) (intl-all? t intl-alpha?) #f))
 (define (loc-region? t)
   (let ((n (%byte-len t)))
     (if (%eq? n 2) (intl-all? t intl-alpha?) (if (%eq? n 3) (intl-all? t intl-digit?) #f))))
-; the unicode extension's keys in order (the keys of the subtags after its singleton)
 (define (loc-u-keys subs)
   (cond ((%null? subs) (quote ()))
         ((%eq? (%byte-len (%car subs)) 1) (quote ()))
         ((%eq? (%byte-len (%car subs)) 2) (%cons (%car subs) (loc-u-keys (%cdr subs))))
         (else (loc-u-keys (%cdr subs)))))
-; the extension groups of subs: each (singleton . subtags), in order
 (define (loc-groups-of subs)
   (if (%null? subs) (quote ())
       (let ((g (loc-group-of (%cdr subs))))
         (%cons (%cons (%car subs) (%car g)) (loc-groups-of (%cdr g))))))
-; the subtags up to the next singleton: (subtags . rest)
 (define (loc-group-of subs)
   (if (%null? subs) (%cons (quote ()) (quote ()))
       (if (%eq? (%byte-len (%car subs)) 1) (%cons (quote ()) subs)
@@ -134,7 +119,6 @@
 (define (loc-other-groups gs)
   (keep (fn (g) (not (%eq? (%car g) (quote u)))) gs))
 
-; ---- options, read in the order of the spec's alphabetical list ----
 (define (loc-apply-options! o opts)
   (begin (loc-opt! o opts "calendar" (quote ()) (loc-kw-setter "ca" loc-type-ok?))
          (loc-opt! o opts "caseFirst" (quote ("upper" "lower" "false")) (loc-kw-setter "kf" loc-any-ok?))
@@ -187,13 +171,11 @@
 (define (loc-weekday-ok? v)
   (cond ((%eq? v "mon") #t) ((%eq? v "tue") #t) ((%eq? v "wed") #t) ((%eq? v "thu") #t)
         ((%eq? v "fri") #t) ((%eq? v "sat") #t) ((%eq? v "sun") #t) (else #f)))
-; a key-value pair of the unicode extension; the key's place in the tag is set by loc-u-subtags
 (define (loc-kv-put! o key v)
   (let ((kv (intl-slot o (quote kv))))
     (begin (if (tbl-has? kv key) 0 (intl-slot! o (quote keys) (%cons key (intl-slot o (quote keys)))))
            (tbl-put! kv key v))))
 
-; ---- the canonical tag, rebuilt from the parts ----
 (define (loc-refresh! o)
   (let ((tag (intl-join (app (loc-base-subtags o) (loc-ext-subtags o)))))
     (begin (intl-slot! o (quote base) (intl-join (loc-base-subtags o)))
@@ -206,7 +188,6 @@
                    (loc-opt-subs (intl-slot o (quote variants)))))))
 (define (loc-opt-subs v) (if (%null? v) (quote ()) (intl-split v)))
 (define (loc-ext-subtags o) (loc-merge (intl-slot o (quote groups)) (loc-u-subtags o)))
-; the groups in order, the unicode group (u, if any) placed before the first later singleton
 (define (loc-merge gs u)
   (cond ((%null? gs) u)
         ((%null? u) (app (%car gs) (loc-merge (%cdr gs) u)))
@@ -216,7 +197,6 @@
   (let ((kv (intl-slot o (quote kv))) (at (intl-slot o (quote attrs))))
     (if (if (%eq? (tbl-count kv) 0) (%null? at) #f) (quote ())
         (%cons (quote u) (app at (loc-key-subs kv (loc-key-order o)))))))
-; the attributes of the unicode extension: its subtags of length 3 to 8 before the first key
 (define (loc-u-attrs subs)
   (cond ((%null? subs) (quote ()))
         ((%eq? (%byte-len (%car subs)) 2) (quote ()))
@@ -234,7 +214,6 @@
   (let ((v (tbl-get kv k (quote ()))))
     (if (if (%null? v) #t (%eq? v "true")) (list1 k) (%cons k (intl-split v)))))
 
-; ---- getters and their brand check ----
 (define (loc-this o) (intl-this-of o (quote intl-locale)))
 (define (loc-slot o key) (intl-slot (loc-this o) key))
 (define (loc-kv o key) (tbl-get (intl-slot (loc-this o) (quote kv)) key (quote ())))
@@ -259,11 +238,9 @@
                (loc-getters-go proto (%cdr rows))))))
 (define (loc-getter-run f) (fn (this args nt) (f this)))
 
-; ---- likely subtags (UTS 35) over the MAX table: a triple is (language script region), () when absent ----
 (define (loc-key lg sc rg) (intl-join (app (list lg) (app (loc-opt-subs sc) (loc-opt-subs rg)))))
 (define (loc-max-keys lg sc rg)
   (list (loc-key lg sc rg) (loc-key lg (quote ()) rg) (loc-key lg sc (quote ())) lg))
-; the value (a list) of the first key of ks that the table has, or dflt
 (define (loc-lookup tab ks dflt)
   (cond ((%null? ks) dflt)
         ((tbl-has? tab (%car ks)) (tbl-get tab (%car ks) dflt))
@@ -271,7 +248,6 @@
 (define (loc-max-triple T lg sc rg)
   (let ((m (loc-lookup (%load T 0) (loc-max-keys lg sc rg) (quote ()))))
     (if (%null? m) (list lg sc rg) (loc-triple-of (%car m) lg sc rg))))
-; the maximal triple of a maximal tag m: the und language is replaced, the missing script and region are filled
 (define (loc-triple-of m lg sc rg)
   (let ((ms (intl-split m)))
     (list (if (%eq? lg "und") (%car ms) lg)
@@ -283,7 +259,6 @@
       #f))
 (define (loc-parts o)
   (list (intl-slot o (quote language)) (intl-slot o (quote script)) (intl-slot o (quote region))))
-; the tag of a triple, with the variants and the extensions of o
 (define (loc-tag-of tr o)
   (loc-make-tag (%car tr) (%car (%cdr tr)) (%car (%cdr (%cdr tr))) (intl-slot o (quote variants))
                 (loc-ext-part (intl-split (intl-slot o (quote tag))))))
@@ -292,7 +267,6 @@
 (define (loc-maximize T o proto)
   (let ((p (loc-parts o)))
     (loc-build proto (loc-tag-of (loc-max-triple T (%car p) (%car (%cdr p)) (%car (%cdr (%cdr p)))) o) (intl-options (quote ())))))
-; RemoveLikelySubtags: the first of lang, lang-region, lang-script whose maximal form is the maximal form of o
 (define (loc-minimize T o proto)
   (let* ((p (loc-parts o))
          (m (loc-max-triple T (%car p) (%car (%cdr p)) (%car (%cdr (%cdr p))))))
@@ -304,7 +278,6 @@
           ((loc-same? (loc-max-triple T lg sc (quote ())) m) (list lg sc (quote ())))
           (else m))))
 
-; ---- the locale data methods ----
 (define (loc-lookup-region T o)
   (let ((ov (loc-sub-region (loc-kv o "rg"))))
     (if (%null? ov) (loc-base-region T o) ov)))
@@ -317,7 +290,6 @@
 (define (loc-likely-region T o)
   (let ((r (%car (%cdr (%cdr (loc-max-triple T (intl-slot o (quote language)) (intl-slot o (quote script)) (quote ())))))))
     (if (%null? r) "001" r)))
-; the region of a subdivision value (gbsct is GB), or () when there is none
 (define (loc-sub-region v)
   (if (%null? v) (quote ())
       (if (%lt (%byte-len v) 2) (quote ())

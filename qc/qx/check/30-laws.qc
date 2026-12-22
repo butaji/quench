@@ -1,4 +1,3 @@
-; ---- laws: the kernel's own properties, as data over runs ----
 (define (parse-one f) (%car (%sys-parse (%sys-read f))))
 (define (EVAL) (parse-one (quote qc/kernel/eval.qc)))
 (define (POWER) (quote (let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))))
@@ -6,7 +5,6 @@
 (define (EVALUATOR-NAMES) (quote (ev ev-list ev-let ev-shift apply-args make-fn init-all lookup extend ops op-row len fill-at index-of names-of fail)))
 (define (mix-call mix p d) (list (quote let) (list (list (quote mix) mix)) (list (quote mix) (list (quote quote) p) (list (quote quote) d))))
 
-; The calls and ifs of a residual term (quote data skipped; let binders are names).
 (define (faults v)
   (if (%eq? (%kind v) (quote list))
       (let ((h (%car v)))
@@ -26,17 +24,11 @@
 (define (has? f xs) (if (%null? xs) #f (if (f (%car xs)) #t (has? f (%cdr xs)))))
 (define (size v) (len (bytes (%sys-show v))))
 
-; (The shared core's 3,500-line law waits for the cut after test262 passes: user card 04:35.)
-
-;; The files (spec.qc, or it and bta.qc: the mix) as one surface file whose value is tail.
 (define (offline-file name files tail)
   (let ((f (tmp name)))
     (begin (%sys-write f (cat (append (map (fn (g) (%symcat (%sys-read g) (text (quote (10))))) files) (list tail)))) f)))
-; the mix: its specializer (spec.qc, clean.qc) and the binding-time analysis that drives it (facts.qc, bta.qc);
-; the shared list words (words.qc) come first
 (define (SPECIALIZER) (quote (qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc)))
 (define (OFFLINE) (append (SPECIALIZER) (quote (qc/kernel/facts.qc qc/kernel/bta.qc))))
-; atoms in v; a list's spine is walked in a loop (a residual is a long list), only nesting recurses
 (define (leaves v) (if (%eq? (%kind v) (quote list)) (leaves-of v 0) 1))
 (define (leaves-of xs n) (if (%null? xs) n (if (%eq? (%kind xs) (quote list)) (leaves-of (%cdr xs) (+ n (leaves (%car xs)))) (+ n 1))))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
@@ -49,12 +41,6 @@
             (if (if (= (count (quote fn) ss) 1) #f #t) (%symcat (quote not-one-fn:) (shorten (%sys-show p1)))
                 (if (< (leaves (FACT)) (leaves p1)) (cat (list (quote leaves:) (itos (leaves p1)) (quote >) (itos (leaves (FACT))) (sp) (shorten (%sys-show p1))))
                     (if (if (%eq? v5 (itos 120)) (%eq? v10 (itos 3628800)) #f) #t (cat (list (quote values:) v5 (quote /) v10))))))))))
-; The mix's laws: power and P1 (Jones-optimal: fact itself, no larger), P2 (the compiler
-; mix(spec, ann(eval)) made by mix on its own specializer compiles fact to P1, byte for byte) and P3
-; (the cogen mix(spec, ann(spec)) makes that compiler from ann(eval), byte for byte). Order: P1 and P2
-; with each round of residual functions specialized in reverse order are the same, byte for byte
-; (each unit is a function of its memo key alone, so units can run in parallel).
-; a job's printed value read back as data (a symbol printed as "nil" stays that symbol)
 (define (read-data o) (nth (%car (%sys-parse (cat (list (%symbytes (quote (40 113 117 111 116 101 32))) o (%symbytes (quote (41))))))) 1))
 (define (parsed outs) (map (fn (o) (%car (%sys-parse o))) outs))
 (define (bta-call bta term division) (list (quote let) (list (list (quote bta) bta)) (list (quote bta) (list (quote quote) term) (list (quote quote) division))))
@@ -88,9 +74,6 @@
                       (list (quote mix-p3) (same-or (quote compiler:) (nth t4 1) (nth t3 3)))
                       (list (quote mix-order) (same-or (quote reversed:) (%symcat (nth t2 4) (nth t3 5)) (%symcat (nth t2 1) (nth t3 3)))))))))))))
 
-; Each law: (name verdict-or-#t) after its runs. Stage 1 runs the tower and the mix term; stage 2 the
-; residuals; stage 3 the residuals' values.
-; The Rust in the tree, in lines: shrink-only, its limit kept in the limits file and lowered as it falls; the goal is 2,000.
 (define (rust-files) (keep (fn (f) (suffix? (quote .rs) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote src) (quote -name) (quote *.rs))))))))))
 (define (rust-lines) (sum (map (fn (f) (lines (bytes (%sys-read f)))) (rust-files))))
 (define (rust-verdict n)

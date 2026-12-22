@@ -1,88 +1,62 @@
-; js-lib-array.qc: Array, Array.prototype and array iteration on js.qc's object model, over the shared core
-; (qc/kernel/lib/sort.qc). Each builtin is a (bi ...) row installed by def-builtins; the constructor is a (bc ...) row. The algorithms are
-; the spec's, generic over any object with a length: every element goes through Has, Get, Set or Delete.
-; Helpers: ary- (element access, loops, index rules), ap- (Array.prototype methods), as- (Array statics).
-
-; ---- element access: keys go through to-key; Set and Delete throw on failure ----
 (define (ary-has? o k) (js-has o (to-key k)))
 (define (ary-at o k) (js-get o (to-key k)))
 (define (ary-set! o k v) (js-put o (to-key k) v #t))
 (define (ary-del! o k) (js-delete o (to-key k) #t))
 (define (ary-def! o k v) (define-or-throw o (to-key k) (data-desc v 7)))
-; ToLength: an integer from 0 to 2^53 - 1
 (define (ary-len o) (ary-bound (ary-int (to-integer (js-get o (quote length)))) (ary-max-safe)))
-; ToIntegerOrInfinity as an int, or a float that is an infinity or past 2^53; -0 is 0
 (define (ary-int v)
   (let ((i (to-integer v)))
     (cond ((not (flt? i)) i) ((%flt 0.0 i) i) ((%flt i 0.0) i) (else 0))))
 (define (ary-set-len! o n) (js-put o (quote length) n #t))
 (define (ary-invoke v name) (js-call (js-get v name) v (quote ())))
-; Set(o, k, v) for each of xs from index k; the index after the last
 (define (ary-set-list! o k xs) (if (%null? xs) k (begin (ary-set! o k (%car xs)) (ary-set-list! o (%add k 1) (%cdr xs)))))
 (define (ary-def-list! o k xs) (if (%null? xs) k (begin (ary-def! o k (%car xs)) (ary-def-list! o (%add k 1) (%cdr xs)))))
-; from's element moves to to: Set when present, else DeletePropertyOrThrow
 (define (ary-move! o from to) (if (ary-has? o from) (ary-set! o to (ary-at o from)) (ary-del! o to)))
 (define (ary-call f ta v k o) (js-call f ta (list v k o)))
 (define (ary-need-fn f) (if (callable? f) f (throw-type (quote not-a-function))))
 (define (ary-comparator c) (if (%null? c) c (ary-need-fn c)))
 
-; ---- numeric limits: lengths are ints up to 2^53 - 1 (TypeError past it), array indices up to 2^32 - 1
 (define (ary-max-safe) 9007199254740991)
 (define (ary-max-index) 4294967295)
 (define (ary-check-safe! n) (if (%lt (ary-max-safe) n) (throw-type (quote array-length-too-large)) 0))
 (define (ary-check-index! n) (if (%lt (ary-max-index) n) (throw-range (quote invalid-array-length)) 0))
-; a fresh array of length n (ArrayCreate)
 (define (ary-create n) (begin (ary-check-index! n) (let ((a (mkarray (quote ())))) (begin (arr-set-length-grow a n) a))))
-; an integer clamped to [0, hi]; a float (an infinity, or past 2^53) clamps to the end it lies beyond
 (define (ary-bound i hi)
   (cond ((flt? i) (if (%flt 0.0 i) hi 0)) ((%lt i 0) 0) ((%lt hi i) hi) (else i)))
-; a relative index (start, end): negative counts back from n; the result is in [0, n]
 (define (ary-rel i n)
   (cond ((flt? i) (if (%flt 0.0 i) n 0)) ((%lt i 0) (ary-bound (%add n i) n)) (else (ary-bound i n))))
-; the relative index of an argument, or dflt when it is undefined
 (define (ary-index v n dflt) (if (%null? v) dflt (ary-rel (ary-int v) n)))
-; the index before a relative position i (no clamp): i itself, or counted back from n
 (define (ary-raw-rel i n) (cond ((flt? i) i) ((%lt i 0) (%add n i)) (else i)))
 (define (ary-in? k n) (if (flt? k) #f (if (%lt k 0) #f (%lt k n))))
-; the depth of flat: an integer at least 0, or an infinity
 (define (ary-depth i) (cond ((flt? i) (if (%flt i 0.0) 0 i)) ((%lt i 0) 0) (else i)))
 (define (ary-depth-pos? d) (if (int? d) (%lt 0 d) #t))
 (define (ary-depth-dec d) (if (int? d) (%sub d 1) d))
 
-; ---- loops over k from k toward lim (exclusive) by step (1 or -1) ----
 (define (ary-past? k lim step) (if (%eq? step 1) (%le lim k) (%le k lim)))
-; acc folded with (f acc k v) over the present elements
 (define (ary-fold o k lim step acc f)
   (cond ((ary-past? k lim step) acc)
         ((ary-has? o k) (ary-fold o (%add k step) lim step (f acc k (ary-at o k)) f))
         (else (ary-fold o (%add k step) lim step acc f))))
-; the first hit (k . v) over the elements (present ones only when present?), or #f; hit? is (k v)
 (define (ary-seek o k lim step present? hit?)
   (cond ((ary-past? k lim step) #f)
         ((if present? (not (ary-has? o k)) #f) (ary-seek o (%add k step) lim step present? hit?))
         (else (let ((v (ary-at o k)))
                 (if (hit? k v) (%cons k v) (ary-seek o (%add k step) lim step present? hit?))))))
-; the values of o from k to lim, consed so that the last visited is first
 (define (ary-gather o k lim step skip? acc)
   (cond ((ary-past? k lim step) acc)
         ((if skip? (not (ary-has? o k)) #f) (ary-gather o (%add k step) lim step skip? acc))
         (else (ary-gather o (%add k step) lim step skip? (%cons (ary-at o k) acc)))))
-; copies the present elements of src from k to lim into dst from n; the index counts every position
 (define (ary-copy-range src k lim dst n)
   (cond ((%le lim k) n)
         ((ary-has? src k) (begin (ary-def! dst n (ary-at src k)) (ary-copy-range src (%add k 1) lim dst (%add n 1))))
         (else (ary-copy-range src (%add k 1) lim dst (%add n 1)))))
-; the texts (item of each value, Get in order) of o's elements from k to n, consed
 (define (ary-texts o k n item acc)
   (if (%le n k) acc (ary-texts o (%add k 1) n item (%cons (item (ary-at o k)) acc))))
-; moves elements of o from k while k < end: the source is dk ahead, the target ins ahead
 (define (ary-shift-down o k end dc ins)
   (if (%le end k) 0 (begin (ary-move! o (%add k dc) (%add k ins)) (ary-shift-down o (%add k 1) end dc ins))))
-; moves elements of o from k down while k > lo, the source dc behind and the target ins behind
 (define (ary-shift-up o k lo dc ins)
   (if (%le k lo) 0 (begin (ary-move! o (%sub (%add k dc) 1) (%sub (%add k ins) 1)) (ary-shift-up o (%sub k 1) lo dc ins))))
 (define (ary-trim o k lo) (if (%le k lo) 0 (begin (ary-del! o (%sub k 1)) (ary-trim o (%sub k 1) lo))))
-; the swap of lower and upper, with the spec's four cases of which exist
 (define (ary-swap! o lo hi)
   (let* ((le (ary-has? o lo)) (lv (if le (ary-at o lo) (quote ()))) (ue (ary-has? o hi)) (uv (if ue (ary-at o hi) (quote ()))))
     (cond ((if le ue #f) (begin (ary-set! o lo uv) (ary-set! o hi lv)))
@@ -90,7 +64,6 @@
           ((if le (not ue) #f) (begin (ary-del! o lo) (ary-set! o hi lv)))
           (else 0))))
 
-; ---- sorting: the present values, undefined last, sorted stably by lsort ----
 (define (ary-less cmp)
   (if (%null? cmp)
       (fn (x y) (js-lt (to-string x) (to-string y)))
@@ -99,13 +72,10 @@
   (let* ((xs (rev (ary-gather o 0 n 1 skip? (quote ()))))
          (sorted (lsort (keep (fn (v) (not (%null? v))) xs) (ary-less cmp))))
     (app sorted (keep (fn (v) (%null? v)) xs))))
-; sets xs at 0.. of o, then deletes up to n
 (define (ary-store-list! o xs n)
   (ary-del-from! o (ary-set-list! o 0 xs) n))
 (define (ary-del-from! o k n) (if (%le n k) 0 (begin (ary-del! o k) (ary-del-from! o (%add k 1) n))))
 
-; ---- species and concatenation ----
-; IsArray: a proxy is an array when its target is; a revoked proxy throws
 (define (ary-is-array? v)
   (cond ((array? v) 1)
         ((if (obj? v) (%eq? (%load v 2) (quote proxy)) #f)
@@ -130,7 +100,6 @@
               (let ((len-e (ary-len e))) (begin (ary-check-safe! (%add n len-e)) (ary-copy-range e 0 len-e a n)))
               (begin (ary-check-safe! n) (ary-def! a n e) (%add n 1)))))))
 
-; ---- flattening: FlattenIntoArray; returns the next target index ----
 (define (ary-flat-from t src n k i depth mapper ta)
   (cond ((%le n k) i)
         ((not (ary-has? src k)) (ary-flat-from t src n (%add k 1) i depth mapper ta))
@@ -142,7 +111,6 @@
                (begin (ary-check-safe! i) (ary-def! t i v)
                       (ary-flat-from t src n (%add k 1) (%add i 1) depth mapper ta)))))))
 
-; ---- Array.prototype: one (bi ...) row per method; this is ToObject'd by the row, the rest converted in ALGO ----
 (define (ap-at o x)
   (let* ((n (ary-len o)) (k (ary-raw-rel (ary-int x) n)))
     (if (ary-in? k n) (ary-at o k) (quote ()))))
@@ -212,19 +180,16 @@
 (define (ap-to-locale-string o)
   (join-text "," (rev (ary-texts o 0 (ary-len o) ary-locale-item (quote ())))))
 (define (ary-locale-item v) (if (nullish? v) EMPTY (to-string (ary-invoke v (quote toLocaleString)))))
-; %Object.prototype.toString%, taken at install so that deleting it from the prototype does not change this
 (define ARY-OBJ-TOSTRING (box (quote ())))
 (define (ap-to-string o)
   (let ((j (js-get o (quote join))))
     (if (callable? j) (js-call j o (quote ())) (js-call (%load ARY-OBJ-TOSTRING 0) o (quote ())))))
-; rest: the argument count matters (fromIndex absent or undefined)
 (define (ap-last-index-of o xs)
   (let* ((n (ary-len o)) (x (arg xs 0)))
     (if (%eq? n 0) -1
         (let* ((from (if (%lt 1 (len xs)) (ary-from-last (ary-int (arg xs 1)) n) (%sub n 1)))
                (r (ary-seek o from -1 -1 #t (fn (k v) (js-seq v x)))))
           (if r (%car r) -1)))))
-; the start of a backwards search from fromIndex i (an ToIntegerOrInfinity) on an array of n
 (define (ary-from-last i n)
   (cond ((flt? i) (if (%flt 0.0 i) (%sub n 1) -1)) ((%lt i 0) (%add n i)) (else (ary-bound i (%sub n 1)))))
 (define (ap-map o f0 ta)
@@ -237,7 +202,6 @@
 (define (ap-push o xs)
   (let ((n (ary-len o)))
     (begin (ary-check-safe! (%add n (len xs))) (let ((m (ary-set-list! o n xs))) (begin (ary-set-len! o m) m)))))
-; rest: the argument count matters (an initial value present or not)
 (define (ary-reduce o xs rev?)
   (let* ((n (ary-len o)) (f (ary-need-fn (arg xs 0)))
          (step (if rev? -1 1)) (start (if rev? (%sub n 1) 0)) (lim (if rev? -1 n))
@@ -265,7 +229,6 @@
 (define (ap-sort o c0)
   (let* ((cmp (ary-comparator c0)) (n (ary-len o)))
     (begin (ary-store-list! o (ary-sorted o n cmp #t) n) o)))
-; rest: the argument count matters (deleteCount absent or undefined)
 (define (ap-splice o xs)
   (let* ((n (ary-len o)) (st (ary-index (arg xs 0) n 0))
          (dc (ary-delete-count xs n st)) (items (rest-of (rest-of xs))) (ins (len items)))
@@ -279,7 +242,6 @@
   (let ((argc (len args)))
     (cond ((%eq? argc 0) 0) ((%eq? argc 1) (%sub n st))
           (else (ary-bound (ary-int (arg args 1)) (%sub n st))))))
-; the elements after a splice at st that removed dc and inserted items: moved, the items set, the length set
 (define (ary-reshape o st n dc items)
   (let ((ins (len items)))
     (begin
@@ -314,15 +276,12 @@
 (define (ary-with-list o k n idx v)
   (if (%le n k) (quote ()) (%cons (if (%eq? k idx) v (ary-at o k)) (ary-with-list o (%add k 1) n idx v))))
 
-; ---- Array statics and the constructor ----
-; (bc Array 1 ARRP (rest) ary-ctor): new.target first (() for a call), then the arguments
 (define (ary-ctor nt xs)
   (let ((a (if (ary-length-arg? xs) (ary-create-len (arg xs 0)) (mkarray xs))))
     (begin (if (%null? nt) 0 (%store a 1 (proto-from nt ARRP))) a)))
 (define (ary-length-arg? args) (if (%null? args) #f (if (%null? (%cdr args)) (num? (%car args)) #f)))
 (define (ary-create-len v)
   (let ((n (to-uint32 v))) (if (same-value-num n v) (ary-create n) (throw-range (quote invalid-array-length)))))
-; the object a static builds: construct from c with args when c is a constructor, else ArrayCreate(n)
 (define (ary-make c args n) (if (constructor? c) (js-construct c args c) (ary-create n)))
 (define (as-is-array t v) (bool (ary-is-array? v)))
 (define (as-of c xs)
@@ -333,11 +292,9 @@
     (if (nullish? m) (ary-from-like c items f ta) (ary-from-iter c items m f ta))))
 (define (ary-mapper f) (if (%null? f) f (ary-need-fn f)))
 (define (ary-mapped f ta v k) (if (%null? f) v (js-call f ta (list v k))))
-; the @@iterator method of items (undefined when there is none)
 (define (ary-method-of items key)
   (let ((m (js-get items key)))
     (if (nullish? m) (quote ()) (if (callable? m) m (throw-type (quote not-iterable))))))
-; GetIteratorFromMethod: the method's iterator with its next method
 (define (ary-open items m)
   (let ((it (js-call m items (quote ()))))
     (if (obj? it) (iter-record it (js-get it (quote next))) (throw-type (quote iterator-not-object)))))
@@ -349,7 +306,6 @@
     (if (%eq? v DONE) (begin (ary-set-len! a k) a)
         (begin (ary-guard rec #f (fn () (ary-def! a k (ary-mapped f ta v k))))
                (ary-iter-into a rec f ta (%add k 1))))))
-; runs thunk; a throw closes the iterator (its own errors dropped) and passes on
 (define (ary-guard rec async thunk)
   (let ((r (try-run (fn (env) (thunk)) (quote ()))))
     (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec async) (js-throw (%cdr r))))))
@@ -359,7 +315,6 @@
 (define (ary-map-into a src f ta k n)
   (if (%le n k) 0 (begin (ary-def! a k (ary-mapped f ta (ary-at src k) k)) (ary-map-into a src f ta (%add k 1) n))))
 
-; ---- Array.fromAsync: an async closure (AsyncFunctionStart), so every throw rejects the promise
 (define (as-from-async c items f0 ta)
   (async-start (fn () (fa-run c items f0 ta))))
 (define (fa-run c items mapfn ta)
@@ -377,7 +332,6 @@
 (define (fa-next rec)
   (let ((r (await-value (js-call (%load rec 1) (%load rec 0) (quote ())))))
     (if (obj? r) r (throw-type (quote iterator-result-not-object)))))
-; the value (awaited when mapped) defined at k; a throw closes the async iterator
 (define (fa-put a rec f ta k v)
   (ary-guard rec #t (fn () (ary-def! a k (if (%null? f) v (await-value (js-call f ta (list v k))))))))
 (define (fa-like c items f ta)
@@ -389,7 +343,6 @@
         (begin (ary-def! a k (if (%null? f) v (await-value (js-call f ta (list v k)))))
                (fa-like-run a src f ta (%add k 1) n)))))
 
-; ---- realm: the rows, the iterators, the unscopables object ----
 (define (apb name n words algo) (bi name n (quote obj) words algo))
 (define (ary-static-rows)
   (list (bi "from" 1 (quote any) (quote (any any any)) as-from)
@@ -419,7 +372,6 @@
         (apb "toReversed" 0 (quote ()) ap-to-reversed) (apb "toSorted" 1 (quote (any)) ap-to-sorted)
         (apb "toSpliced" 2 (quote (rest)) ap-to-spliced) (apb "toString" 0 (quote ()) ap-to-string)
         (apb "unshift" 1 (quote (rest)) ap-unshift) (apb "with" 2 (quote (any any)) ap-with)))
-; the array iterator's next and the values function are the realm's (REALM 1 and 2, read by js.qc's fast path)
 (define (install-array-iter)
   (let ((vals (make-array-values)) (nx (make-arrayiter-next)))
     (begin (%store REALM 1 nx) (%store REALM 2 vals)

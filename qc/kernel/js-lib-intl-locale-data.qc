@@ -1,6 +1,3 @@
-; js-lib-intl-locale-data.qc: Intl.Locale data as static rows, one row per datum, built into hash tables by install-intl-locale.
-; Each row is (KEY VALUE ...); the rows of one table are split over several functions (the loc-tables installer fills them all).
-; Likely subtags (UTS 35, the MAX table): (KEY MAXIMAL). Keys are lang, lang-region, lang-script or lang-script-region.
 (define (loc-max-rows-1)
   (list
     (list "en" "en-Latn-US")
@@ -79,7 +76,6 @@
     (list "en-IR" "en-Latn-IR")
     (list "en-AF" "en-Latn-AF")
     (list "eo" "eo-Latn-001")))
-; Script directions: (SCRIPT DIRECTION), rtl and ltr, in chunks.
 (define (loc-script-rows-1)
   (list
     (list "Adlm" "rtl")
@@ -252,29 +248,21 @@
     (list "Wcho" "ltr")
     (list "Xpeo" "ltr")
     (list "Xsux" "ltr")))
-; Preferred calendars by region: (REGION CALENDAR ...). Default gregory.
-; Likely subtags the MAX chunks lack (the minimal tag of bg-Cyrl-RO is bg-RO).
 (define (loc-max-rows-4)
   (list (list "bg-RO" "bg-Cyrl-RO")))
 (define (loc-cal-rows)
   (list (list "TH" "buddhist" "gregory") (list "JP" "japanese" "gregory") (list "IN" "indian" "gregory") (list "IR" "persian" "gregory")))
-; Hour cycles by lang-region, then by region. Default h23.
 (define (loc-hc-lang-rows)
   (list (list "fr-CA" "h23") (list "en-CA" "h12")))
 (define (loc-hc-region-rows)
   (list (list "US" "h12") (list "CA" "h12") (list "IN" "h12")))
-; Numbering systems by lang-region, then by lang. Default latn.
 (define (loc-ns-rows)
   (list (list "ar-SA" "arab") (list "ar" "latn" "arab") (list "hi" "latn" "deva")))
-; First day of the week (1 Monday .. 7 Sunday) by region. Default 1.
 (define (loc-first-day-rows)
   (list (list "AF" 6) (list "JP" 7) (list "IN" 7) (list "IR" 6) (list "DE" 1) (list "US" 7) (list "CA" 7) (list "GB" 1)))
-; Weekend days by region. Default 6 7.
 (define (loc-weekend-rows)
   (list (list "AF" 4 5) (list "IN" 7) (list "IR" 5)))
-; firstDayOfWeek option values and the digits of the fw key.
 (define (loc-fw-rows)
   (list (list "mon" 1) (list "tue" 2) (list "wed" 3) (list "thu" 4) (list "fri" 5) (list "sat" 6) (list "sun" 7) (list "0" 7) (list "1" 1) (list "2" 2) (list "3" 3) (list "4" 4) (list "5" 5) (list "6" 6) (list "7" 7)))
-; Time zones by region. A region without a row has no list.
 (define (loc-tz-rows)
   (list (list "US" "America/Chicago" "America/Los_Angeles" "America/New_York") (list "GB" "Europe/London") (list "FR" "Europe/Paris") (list "DE" "Europe/Berlin") (list "JP" "Asia/Tokyo")))

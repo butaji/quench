@@ -1,5 +1,3 @@
-; js-lib-intl-display-data.qc: Intl.DisplayNames English names, one row per (TYPE CODE NAME). A subset of CLDR en;
-; a code without a row gives its canonical code under fallback "code", or undefined under fallback "none".
 (define (dn-rows)
   (list
     (list "region" "001" "world") (list "region" "419" "Latin America") (list "region" "AU" "Australia")

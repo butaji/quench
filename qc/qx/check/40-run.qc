@@ -1,12 +1,9 @@
-; ---- the run ----
-; a case's want: its output, or `ok` (a run that shows no error: a Lua chunk's error is its output `(error . MSG)`)
 (define (passes? want got)
   (if (%eq? want (quote ok)) (if (prefix? (bytes "error:") (bytes got)) #f (if (prefix? (bytes "(error . ") (bytes got)) #f (if (prefix? (bytes "timeout-after-ms-") (bytes got)) #f #t))) (%eq? got want)))
 (define (verdicts cell outs)
   (let ((cases (nth cell 2)))
     (map (fn (i) (let ((c (nth cases i)) (got (nth outs i))) (list (nth c 0) (nth c 1) got))) (range 0 (len cases)))))
 (define (split xs ns) (if (%null? ns) (quote ()) (%cons (take xs (%car ns)) (split (drop-n xs (%car ns)) (%cdr ns)))))
-; The five longest jobs, longest first: ms, then the job's tier, kind and file.
 (define (slowest jobs raw)
   (let ((ms (map (fn (r) (nth r 1)) raw)))
     (let pick ((n 0) (taken (quote ())))
@@ -16,18 +13,15 @@
                 (begin (%write 2 (cat (list (quote slow) (sp) (itos (nth ms best)) (sp) (quote ms) (sp) (%sys-show (let ((j (nth jobs best))) (if (%eq? (nth j 1) (quote job)) (drop-n j 2) j))))))
                        (pick (+ n 1) (%cons best taken)))))
           0))))
-; Jobs run longest first (by the last run's times, kept in TIMES), so the run ends when the cores do.
 (define (TIMES) (quote target/qx-check.times))
 (define (key j) (%sys-show (drop-n j 2)))
 (define (last-times) (let ((t (%sys-read (TIMES)))) (if (%null? t) (quote ()) (%car (%sys-parse t)))))
 (define (time-of k ts) (if (%null? ts) 0 (if (%eq? (%car (%car ts)) k) (nth (%car ts) 1) (time-of k (%cdr ts)))))
 (define (merge a b) (if (%null? a) b (if (%null? b) a (if (< (%car (%car a)) (%car (%car b))) (%cons (%car b) (merge a (%cdr b))) (%cons (%car a) (merge (%cdr a) b))))))
 (define (sort-desc xs) (if (if (%null? xs) #t (%null? (%cdr xs))) xs (let ((h (/ (len xs) 2))) (merge (sort-desc (take xs h)) (sort-desc (drop-n xs h))))))
-; The order to run jobs in: their indexes, longest first.
 (define (order jobs)
   (let ((ts (last-times)))
     (map (fn (p) (nth p 1)) (sort-desc (map (fn (i) (list (time-of (key (nth jobs i)) ts) i)) (range 0 (len jobs)))))))
-; The results in job order, from a run in `ord` order.
 (define (unorder ord rs n) (let ((v (%alloc n))) (each (fn (i) (%store v (nth ord i) (nth rs i))) (range 0 n)) (map (fn (i) (%load v i)) (range 0 n))))
 (define (run-ordered jobs)
   (let ((ord (order jobs)))
@@ -35,11 +29,8 @@
       (let ((raw (unorder ord rs (len jobs))))
         (%sys-write (TIMES) (%sys-show (append (map (fn (i) (list (key (nth jobs i)) (nth (nth raw i) 1))) (range 0 (len jobs))) (keep (fn (t) (if (has? (fn (j) (%eq? (key j) (%car t))) jobs) #f #t)) (last-times)))))
         raw))))
-;; ---- the start: build, the P1 probe, quench's own size, startup and memory ----
 (define (EMPTY) (quote /tmp/qx-check-empty.lua))
-; quench's attributes, recorded in (LIMITS); each may only shrink, and a smaller one is recorded.
 (define (LIMITS) (quote qc/qx/quench-limits.qc))
-; The limits file: each (name value) given replaces that row; the file's other rows keep theirs.
 (define (set-limits! new)
   (let ((was (%car (%sys-parse (%sys-read (LIMITS))))))
     (%sys-write (LIMITS)
@@ -49,7 +40,6 @@
 (define (limit-of name)
   (let ((h (keep (fn (w) (%eq? (%car w) name)) (%car (%sys-parse (%sys-read (LIMITS)))))))
     (if (%null? h) #f (nth (%car h) 1))))
-; quench's attribute runs, when the laws run.
 (define (START-JOBS jobs)
   (if (picked? (quote law) (quote law))
       (append (list (MIX-JOB) (list (quote wc) (quote -c) (BIN)) (list (BIN) (EMPTY))
@@ -57,7 +47,6 @@
                     (IMAGE-JOB))
               (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
       (quote ())))
-; The machine-code image of the Lua runtime (`qx show image`): its byte count.
 (define (IMAGE-JOB) (list (quote sh) (quote -c) (cat (list (quote "wc -c < $(") (qx) (quote " show image ") (EMPTY) (quote ")")))))
 (define (number-after needle t) (let ((r (find-tail (bytes needle) (bytes t)))) (if r (%car (%sys-parse (text (word (skip-blank r))))) -1)))
 (define (number-before-blank t) (%car (%sys-parse (text (word (skip-blank (bytes t)))))))
@@ -67,8 +56,6 @@
         (list (quote startup-ir) (number-after (quote "Collected :") (nth (nth rs 2) 3)))
         (list (quote lua-image-bytes) (if (= (nth (nth rs 3) 0) 0) (number-before-blank (nth (nth rs 3) 2)) -1))
         (list (quote alloc-words) (alloc-sum (drop-n rs 4)))))
-; The words the objects of a few Lua and JS programs take: escape facts (an object that never leaves its
-; function needs no allocation) make it shrink. -1 when a program fails.
 (define (ALLOC-PROGRAMS)
   (quote ((show value bench/awfy/deltablue.lua 1 10 1) (show value bench/awfy/towers.lua 1 10 1) (show value bench/awfy/list.lua 1 10 1)
           (show value qc/qx/check/alloc/04-objects-arrays.js) (show value qc/qx/check/alloc/08-methods-constructors.js) (show value qc/qx/check/alloc/12-towers.js))))
@@ -86,15 +73,12 @@
       (if (has? (fn (l) (if (%eq? (nth l 1) #t) (< (nth l 2) (nth l 3)) #f)) ls)
           (set-limits! (map (fn (i) (let ((l (nth ls i)) (a (nth attrs i))) (list (%car a) (if (%eq? (nth l 1) #t) (nth a 1) (nth l 3))))) (range 0 (len ls)))))
       (map (fn (l) (list (nth l 0) (if (%eq? (nth l 1) #t) #t (nth l 1)))) ls))))
-; The mix laws' rounds (P1, P2, P3, cogen: 25 s, one after another) run as one job, `qx check mix-laws`,
-; beside the cells' jobs; its law lines are read back here.
 (define (MIX-JOB) (list (qx) (quote check) (quote mix-laws)))
 (define (say-law l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1)))))))
 (define (mix-main) (let ((ls (mix-laws))) (each say-law ls) 0))
 (define (mix-of r)
   (let ((ls (keep (fn (bs) (prefix? (bytes (quote "law ")) bs)) (split-lines (bytes (nth r 2))))))
     (if (%null? ls) (list (list (quote mix-laws) (outcome r))) (map law-of ls))))
-; a line "law NAME ok" or "law NAME FAIL WHY" as (NAME #t) or (NAME WHY)
 (define (law-of bs)
   (let* ((rest (drop-n bs 4)) (name (word rest)) (after (drop-n rest (len name))))
     (list (text name) (if (prefix? (bytes (quote " ok")) after) #t (text (drop-n after 6))))))
@@ -103,11 +87,9 @@
     (if (= (nth built 0) 0)
         (begin (%sys-write (EMPTY) "") (main-on (CELLS)))
         (begin (say (list (quote build:) (sp) (outcome built))) 1))))
-; The start jobs run with the cells' jobs, at once; the value is (START-RESULTS . CELL-RESULTS).
 (define (run-staged jobs)
   (let ((all (run-ordered (append (START-JOBS jobs) (map (fn (j) (%cons (limit) j)) jobs)))) (n (len (START-JOBS jobs))))
     (%cons (take all n) (drop-n all n))))
-; A law group's laws, with the time it took said, so the slowest group is in plain view.
 (define (timed name group)
   (let ((start (%sys-clock)))
     (let ((ls (group))) (say (list (quote laws) (sp) name (sp) (itos (- (%sys-clock) start)) (sp) (quote ms))) ls)))
@@ -120,7 +102,6 @@
     (let ((outs (map outcome raw)))
     (let ((per (split outs (map (fn (c) (len (nth c 2))) cells))))
       (let ((results (map (fn (i) (verdicts (nth cells i) (nth per i))) (range 0 (len cells)))))
-        ; a bc-oracle corpus: its want is the oracle cell's output
         (let ((wants (fn (name i) (let find ((j 0)) (if (= j (len cells)) #f (if (if (%eq? (nth (nth cells j) 0) name) (%eq? (nth (nth cells j) 1) (quote oracle)) #f) (nth (nth (nth results j) i) 2) (find (+ j 1))))))))
           (let ((fails (sum (map (fn (i)
                                     (let ((cell (nth cells i)) (rs (nth results i)))

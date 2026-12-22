@@ -1,7 +1,3 @@
-; The random corpus: 200 well-typed KQ programs of int arithmetic over let, if, fn and closures, as the
-; list of their terms (data). A linear congruential generator, seeded below, draws every choice, so
-; the corpus is the same on every run. Every term is int-valued: variables and literals are ints, and
-; closures are applied where they are bound.
 (define state 7)
 (define (rnd n)
   (set! state (%and (%add (%mul state 1103515245) 12345) 2147483647))

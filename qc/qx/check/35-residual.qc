@@ -1,15 +1,3 @@
-; ---- residuals: what mix leaves of an interpreter run on a program ----
-; Each P1 program (p1-cases) evaluates to a function of one argument; P1 is mix(eval, program) with the argument dynamic. A finding is something of the
-; interpreter that the residual still does: a bug in the interpreter or in mix, never the program's.
-;   interp-name  a function the interpreter binds (name base before %) that the program doesn't
-;   syntax-left  a quoted piece of the program's own code (it is still being interpreted); the
-;                program's own quoted data doesn't count
-;   call-of-call a call whose function is itself a call's result (a closure made at run time for
-;                something known when the program is: an op wrapper, an environment thunk)
-;   frame        %alloc/%load/%store that the program doesn't do (an interpreter frame or env)
-;   kind-test    %kind that the program doesn't do (a dispatch on a run-time tag)
-;   size         more leaves than 2x the program's
-;   value        the residual's value on ARG is not VALUE
 (define (binders v)
   (if (%eq? (%kind v) (quote list))
       (if (%null? v) (quote ())
@@ -27,7 +15,6 @@
                 (append (if (%eq? h (quote let)) (map (fn (b) (%car b)) (keep (fn (b) (if (%eq? (%kind (nth b 1)) (quote list)) (%eq? (%car (nth b 1)) (quote fn)) #f)) (nth v 1))) (quote ()))
                         (append-all (map fn-binders v))))))
       (quote ())))
-; The first call in code v whose function is a call's result, or #f (let binders and quoted data skipped).
 (define (call-of-call v)
   (if (if (%eq? (%kind v) (quote list)) (if (%null? v) #f #t) #f)
       (let ((h (%car v)))
@@ -59,8 +46,6 @@
              (append (if (if (call-of-call res) (if (call-of-call prog) #f #t) #f) (list (list (quote call-of-call) (shorten (%sys-show (call-of-call res))))) (quote ()))
               (if (< (* 2 (leaves prog)) (leaves res)) (list (list (quote size) (cat (list (itos (leaves res)) (quote " leaves > 2x ") (itos (leaves prog)))))) (quote ()))))))))))
 (define (uniq xs) (if (%null? xs) xs (if (mem? (%car xs) (%cdr xs)) (uniq (%cdr xs)) (%cons (%car xs) (uniq (%cdr xs))))))
-; (name arg value program) of each P1 test: the program evaluates to a function of one argument, and its
-; residual's value on ARG is VALUE.
 (define (p1-cases)
   (quote ((01-fact 10 3628800
            (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x))))
@@ -80,8 +65,6 @@
            (let ((table (quote ((1 2) (2 4) (3 6))))
                  (look (fn (k t) (if (%eq k (%car (%car t))) (%car (%cdr (%car t))) (look k (%cdr t))))))
              (fn (x) (%add x (look 3 table))))))))
-; P1 of each case with the mix (bta + spec), then each residual on its ARG.
-; Returns (name verdict) rows, like the laws.
 (define (residual-laws)
   (let ((t1 (run-jobs (list (job (quote qc) (quote qc) (offline-file (quote res-mix) (OFFLINE) (quote mix)) (quote ())))))
         (cases (p1-cases)))

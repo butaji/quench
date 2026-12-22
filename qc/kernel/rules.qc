@@ -1,8 +1,3 @@
-; rules.qc: the one table of term rewrites. A row is (NAME PATTERN REPLACEMENT GUARDS WHY):
-; a pattern is a term in which ?x matches any term (the same term at each of its places) and a last
-; ?x... matches the rest of a list; the replacement is a term over the pattern's names, or a builder
-; (@NAME ?x...) that computes it; every guard (TEST ?x...) must hold of what its names matched. WHY says
-; why the rewrite is always correct. The first row that matches a term rewrites it, once.
 (define (RULES)
   (quote ((if-known (if ?c ?a ?b) (@branch ?c ?a ?b) ((const ?c))
                     "the test is a constant, so only one branch can run")
@@ -15,7 +10,6 @@
           (fold-op (?h ?xs...) (@fold-op ?h ?xs...) ((op ?h) (consts ?xs...))
                    "a kernel op on constants has one value, computed once here"))))
 
-; ---- the matcher: bindings are an alist ((?x . TERM) ...), FAILED when a row does not match ----
 (define FAILED (quote failed))
 (define (pvar? p) (if (%eq? (%kind p) (quote sym)) (%eq (%symbyte p 0) 63) 0))
 (define (rest-var? p) (if (pvar? p) (let ((n (sym-len p 0))) (if (%lt 3 n) (dots? p (%sub n 3)) 0)) 0))
@@ -49,7 +43,6 @@
          (let ((h (bound (nth r 1) bs)) (xs (bound (nth r 2) bs))) (fold-op h (map cval xs) (%cons h xs))))
         ((%eq? (%kind r) (quote list)) (%cons (build (%car r) bs) (build (%cdr r) bs)))
         (else r)))
-; t rewritten by the first row that matches it, else t
 (define (rewrite-by rows t)
   (if (%null? rows) t
       (let ((row (%car rows)))

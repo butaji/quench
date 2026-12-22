@@ -1,10 +1,3 @@
-; js-lib-reflect.qc: the Reflect namespace (rows over js.qc's internal methods), the Proxy constructor and
-; Proxy.revocable, and the proxy hook (PROXY-TRAP): each internal method of a proxy runs its handler's trap
-; with the spec's invariant checks, or falls through to the target when the trap is undefined.
-; A proxy is a 7-word object of class proxy whose data word holds [target handler] (NULL both once revoked).
-
-; ---- Reflect: each method is a builtin row (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc); the target must be an
-; object (TypeError otherwise). A method whose argument may be absent takes a rest word: the list says whether it is present.
 (define (rf-obj v) (if (obj? v) v (throw-type (quote Reflect-target-not-object))))
 (define (rf-list v) (if (obj? v) (arr-list v) (throw-type (quote Reflect-list-not-object))))
 (define (reflect-rows)
@@ -41,7 +34,6 @@
       (def-data R SYM-TOSTRINGTAG "Reflect" 4)
       (def-builtins R (reflect-rows)))))
 
-; ---- proxy objects ----
 (define (px-target p) (%load (%load p 3) 0))
 (define (px-handler p) (%load (%load p 3) 1))
 (define (px-kind t) (if (callable? t) (if (constructor? t) (quote normal) (quote native)) 0))
@@ -55,7 +47,6 @@
     (begin (def-data o (quote proxy) p 7)
            (def-data o (quote revoke) (native EMPTY 0 (bi-run (quote any) (quote ()) (fn (t) (px-revoke p)))) 7)
            o)))
-; the handler's trap name, or () when it is undefined (GetMethod); a revoked proxy throws
 (define (px-trap p name)
   (let ((h (px-handler p)))
     (if (%eq? h NULL) (throw-type (quote proxy-revoked))
@@ -65,7 +56,6 @@
 (define (px-nonconf? e) (if (%null? e) #f (not (has-flag? e 4))))
 (define (px-jskey k) (key-text k))
 
-; ---- the internal methods: NAME is the trap's name; each keeps the spec's invariant checks ----
 (define (px-get p k r)
   (let* ((t (px-target p)) (trap (px-trap p (quote get))))
     (if (%null? trap) (obj-get t k r)
@@ -118,7 +108,6 @@
 (define (px-gopd-absent e t)
   (if (%null? e) (quote ())
       (if (if (px-nonconf? e) #t (not (is-extensible t))) (throw-type (quote proxy-gopd-hides-property)) (quote ()))))
-; the trap's descriptor d (complete, as CompletePropertyDescriptor) over the target's entry e
 (define (px-gopd-desc e t k d)
   (let ((ncfg (not (desc-flag? d 4))))
     (begin
@@ -149,7 +138,6 @@
           (if (ord-check e d) 0 (throw-type (quote proxy-define-incompatible)))
           (if (if ncfg (not (px-nonconf? e)) #f) (throw-type (quote proxy-define-nonconfig)) 0)
           (if (if (px-rw-nonconf? e) (if (desc-has? d 128) (not (desc-flag? d 1)) #f) #f) (throw-type (quote proxy-define-writable)) 0)))))
-; a descriptor as a JS object holding only its present fields (FromPropertyDescriptor)
 (define (desc->obj d)
   (let ((o (plain-object)))
     (begin (dput o d 16 (quote value) (%load d 0))
@@ -193,15 +181,12 @@
               (throw-type (quote proxy-ownkeys-not-object)))))))
 (define (px-key-list vs) (if (%null? vs) (quote ()) (%cons (px-key-of (%car vs)) (px-key-list (%cdr vs)))))
 (define (px-key-of v) (cond ((str? v) (to-key v)) ((jsym? v) v) (else (throw-type (quote proxy-ownkeys-element-not-key)))))
-; the result's keys as a set (an object), a duplicate throws
 (define (px-unique ks set)
   (if (%null? ks) set
       (if (has-own? set (%car ks)) (throw-type (quote proxy-ownkeys-duplicate))
           (begin (def-data set (%car ks) #t 7) (px-unique (%cdr ks) set)))))
 (define (px-own-check t ks)
   (begin (px-sweep t (own-keys t) (px-unique ks (mkobj NULL (quote object) (quote ()))) (is-extensible t) (len ks)) ks))
-; each target key must be in the result set (non-configurable ones always, all of them when the target is
-; not extensible); the result may hold no more than that
 (define (px-sweep t tkeys set ext n)
   (if (%null? tkeys) (if (if ext #t (%eq? n 0)) 0 (throw-type (quote proxy-ownkeys-extra)))
       (let* ((k (%car tkeys)) (e (gopd t k)))
@@ -218,7 +203,6 @@
     (if (%null? trap) (js-construct t args nt)
         (let ((r (px-run p trap (list t (mkarray args) nt))))
           (if (obj? r) r (throw-type (quote proxy-construct-not-object)))))))
-; the proxy hook: (NAME proxy args...) from js.qc's PROXY-* functions
 (define (px-dispatch a)
   (let* ((name (%car a)) (p (%car (%cdr a))) (xs (%cdr (%cdr a))))
     (case name

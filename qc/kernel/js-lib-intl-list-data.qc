@@ -1,5 +1,3 @@
-; js-lib-intl-list-data.qc: ListFormat patterns (CLDR list patterns, en and es), one row per (language type style):
-; (LANG TYPE STYLE PAIR MIDDLE END). en, es and de (CLDR list patterns, the subset ListFormat needs). PAIR joins two items, MIDDLE the inner items, END the last of three or more.
 (define (lf-rows)
   (list
     (list "en" "conjunction" "long" " and " ", " ", and ")
@@ -29,5 +27,4 @@
     (list "de" "unit" "long" ", " ", " ", ")
     (list "de" "unit" "short" ", " ", " ", ")
     (list "de" "unit" "narrow" " " " " " ")))
-; the languages with rows: the locales ListFormat supports (the others resolve to en-US)
 (define (lf-langs) (list "en" "es" "de"))

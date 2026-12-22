@@ -1,14 +1,5 @@
-; js-pattern.qc: destructuring patterns and tagged templates on js.qc's core (loaded after it, like every qc/kernel/js-*.qc).
-;
-; A pattern compiles to (fn (env v)). An element (one target with its default) compiles to
-; (fn (env get)): the target's reference is evaluated first, then (get env) gives the value, the
-; default applies when it is undefined, and the store follows. The iterator of an array pattern
-; is closed when the pattern ends early or throws; object rest copies the keys not yet taken.
-
-; ---- one target: its reference (evaluated before the value) and its store ----
 (define (dst-plain-member? t)
   (if (%eq? (kid t 3) 2) #f (if (%eq? (tag (kid t 1)) (quote Super)) #f #t)))
-; (fn (env) ref): an assignment member target's base and key; other targets have no reference
 (define (dst-ref t sc mode)
   (if (%eq? mode (quote assign))
       (if (%eq? (tag t) (quote Member))
@@ -18,7 +9,6 @@
               (fn (env) (quote ())))
           (fn (env) (quote ())))
       (fn (env) (quote ()))))
-; (fn (env ref v)): stores v into the target
 (define (dst-put t sc mode)
   (cond ((str-node? t) (let ((s (cx-init (name-of t) sc))) (fn (env r v) (s env v))))
         ((%eq? (tag t) (quote Ident)) (let ((s (cx-set (name-of (kid t 1)) sc))) (fn (env r v) (s env v))))
@@ -35,25 +25,20 @@
         ((%eq? g (quote ArrPat)) #t) ((%eq? g (quote ArrTarget)) #t) (else #f)))
 (define (dst-default-node? p)
   (if (pair? p) (if (str-node? p) #f (if (%eq? (tag p) (quote DefaultPat)) #t (%eq? (tag p) (quote DefaultTarget)))) #f))
-; a default for target t: an anonymous function takes the name of an identifier target
 (define (dst-default-cx t dn sc)
   (cond ((str-node? t) (cx-named dn (name-of t) sc))
         ((if (pair? t) (%eq? (tag t) (quote Ident)) #f) (cx-named dn (name-of (kid t 1)) sc))
         (else (cx dn sc))))
-; the element for target t with default dn (() for none)
 (define (dst-elem t dn sc mode)
   (let ((rf (dst-ref t sc mode)) (pf (dst-put t sc mode)))
     (if (%null? dn)
         (fn (env get) (let ((r (rf env))) (pf env r (get env))))
         (let ((d (dst-default-cx t dn sc)))
           (fn (env get) (let* ((r (rf env)) (v (get env))) (pf env r (if (%null? v) (d env) v))))))))
-; the element for a pattern node, which may be a default pattern or target
 (define (dst-elem-node p sc mode)
   (if (dst-default-node? p) (dst-elem (kid p 1) (kid p 2) sc mode) (dst-elem p (quote ()) sc mode)))
 
-; ---- array patterns: the iterator record is [iterator next done] ----
 (define (dst-done? rec) (%eq? (%load rec 2) #t))
-; the next value, or () once done (an iterator that throws counts as done)
 (define (dst-step rec)
   (if (dst-done? rec) (quote ())
       (let ((out (try-run (fn (e) (iter-step rec #f)) (quote ()))))
@@ -62,7 +47,6 @@
             (begin (%store rec 2 #t) (js-throw (%cdr out)))))))
 (define (dst-collect rec)
   (let ((x (dst-step rec))) (if (dst-done? rec) (quote ()) (%cons x (dst-collect rec)))))
-; the rest element: its reference, then the remaining values as an array
 (define (dst-rest-step rest sc mode)
   (if (%null? rest) #f
       (let ((rf (dst-ref rest sc mode)) (pf (dst-put rest sc mode)))
@@ -78,21 +62,16 @@
     (if (%eq? (%car out) OK)
         (begin (if (dst-done? rec) 0 (iter-close rec #f)) (quote ()))
         (begin (if (dst-done? rec) 0 (dst-close-abrupt rec (%cdr out))) (js-throw (%cdr out))))))
-; a generator's return closes the iterator with a return completion, so its errors propagate;
-; a throw closes quietly
 (define (dst-close-abrupt rec v) (if (gen-return-marker? v) (iter-close rec #f) (iter-close-quiet rec #f)))
 (define (cx-arr-pat elems rest sc mode)
   (let ((els (map (fn (p) (if (%eq? p #f) #f (dst-elem-node p sc mode))) elems))
         (rs (dst-rest-step rest sc mode)))
     (fn (env v) (dst-arr-walk els rs env v))))
 
-; ---- object patterns: each property's key is evaluated, then its element runs ----
 (define (dst-prop-el p sc mode)
   (if (if (%eq? (tag p) (quote PropTarget)) (not (%null? (kid-or p 4))) #f)
       (dst-elem (kid p 2) (kid p 4) sc mode)
       (dst-elem-node (kid p 2) sc mode)))
-; js.qc's copy-data-props tests an entry with pair?, which is never true of an entry block, so
-; this copy tests it with %null? (the same copy, until js.qc is fixed)
 (define (dst-copy-props o v skip)
   (if (nullish? v) 0
       (let ((s (to-object v)))
@@ -115,15 +94,12 @@
         (rs (dst-obj-rest rest sc mode)))
     (fn (env v) (if (nullish? v) (throw-type (quote cannot-destructure-nullish)) (dst-obj-props ps rs env v (quote ()))))))
 
-; ---- entry points ----
 (define (cx-pattern p sc mode)
   (cond ((dst-walk-node? p)
          (cond ((if (%eq? (tag p) (quote ObjPat)) #t (%eq? (tag p) (quote ObjTarget))) (cx-obj-pat (kid p 1) (kid-or p 2) sc mode))
                (else (cx-arr-pat (kid p 1) (kid-or p 2) sc mode))))
         (else (let ((el (dst-elem-node p sc mode))) (fn (env v) (el env (fn (e) v)))))))
 
-; ---- tagged templates: the template object is made once per site, on its first run ----
-; (tpl-freeze o): the object is not extensible and its own properties are read-only and non-configurable
 (define (tpl-freeze o) (begin (prevent-extensions o) (for-each-key (own-keys o) (fn (k) (tpl-freeze-key o k)))))
 (define (tpl-freeze-key o k)
   (let ((e (gopd o k)))

@@ -1,28 +1,18 @@
-; js-lib-iterator.qc: Iterator, Iterator.prototype, Iterator.from/concat and the iterator helpers on js.qc's
-; object model. Each builtin is a (bi ...) row installed by def-builtins, the constructor a (bc ...) row. A helper object (cls
-; iterator-helper) holds a state block h: [status, step, close, underlying record, aux, inner record].
-; status is start, yield, running or done; (step h) gives the next value or DONE; (close h) closes what is
-; open when the helper is returned early. Helpers: ih- (validation, the helper protocol, the steps).
-
 (define ITER-CTOR (box (quote ())))
 (define IHELPERP (mkobj ITERP (quote object) (quote ())))
 (define WRAPP (mkobj ITERP (quote object) (quote ())))
 
-; ---- validation: a non-object receiver throws; a bad callable or limit closes the receiver first
 (define (ih-need-obj this) (if (obj? this) this (throw-type (quote receiver-not-object))))
 (define (ih-reject this throw msg) (begin (iter-close-quiet (iter-record this (quote ())) #f) (throw msg)))
 (define (ih-check this f) (begin (ih-need-obj this) (if (callable? f) 0 (ih-reject this throw-type (quote not-a-function)))))
 (define (ih-direct o) (iter-record o (js-get o (quote next))))
-; thunk (fn (e) ...) runs; an abrupt completion closes rec quietly and is rethrown
 (define (ih-guard rec thunk)
   (let ((r (try-run (fn (e) (thunk e)) (quote ()))))
     (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))
 (define (ih-guard-this this thunk) (ih-guard (iter-record this (quote ())) thunk))
 (define (ih-negative? i) (if (flt? i) (%flt i 0.0) (%lt i 0)))
-; a finite limit past 2^53 - 1 (an infinity is no such limit)
 (define (ih-past-safe? n)
   (if (flt? n) (if (%feq n POSINF) #f (if (%feq n NINF) #f (js-lt 9007199254740991 n))) (js-lt 9007199254740991 n)))
-; ToNumber of a limit, closing the receiver on failure; NaN and negative limits are RangeErrors
 (define (ih-limit this x)
   (let ((n (ih-guard-this this (fn (e) (to-number x)))))
     (cond ((nan? n) (ih-reject this throw-range (quote limit-is-NaN)))
@@ -30,7 +20,6 @@
           ((ih-negative? (to-integer n)) (ih-reject this throw-range (quote limit-is-negative)))
           (else (to-integer n)))))
 
-; ---- the helper object and its protocol
 (define (ih-new rec aux step close)
   (let ((h (%alloc 6)))
     (begin (%store h 0 (quote start)) (%store h 1 step) (%store h 2 close) (%store h 3 rec)
@@ -40,7 +29,6 @@
 (define (ih-result h v)
   (if (%eq? v DONE) (begin (%store h 0 (quote done)) (iter-result (quote ()) #t))
       (begin (%store h 0 (quote yield)) (iter-result v #f))))
-; an abrupt step completes the helper and is rethrown
 (define (ih-resume h)
   (begin (%store h 0 (quote running))
     (let ((r (try-run (fn (e) ((%load h 1) h)) (quote ()))))
@@ -66,7 +54,6 @@
 (define (ih-dec rem) (if (flt? rem) rem (%sub rem 1)))
 (define (ih-positive? rem) (if (flt? rem) #t (%lt 0 rem)))
 
-; ---- the lazy helpers: map, filter, take, drop, flatMap (each a step over the underlying record)
 (define (ih-map this f)
   (begin (ih-check this f) (ih-new (ih-direct this) 0 (ih-map-step f) ih-close-under)))
 (define (ih-map-step f)
@@ -89,13 +76,11 @@
 (define (ih-drop this x)
   (begin (ih-need-obj this) (let ((lim (ih-limit this x))) (ih-new (ih-direct this) lim ih-drop-step ih-close-under))))
 (define (ih-drop-step h) (if (ih-skip h) DONE (ih-pull h)))
-; consumes the values still to drop; #t when the underlying ends first
 (define (ih-skip h)
   (let ((rem (%load h 4)))
     (if (ih-positive? rem)
         (begin (%store h 4 (ih-dec rem)) (if (ih-step-done? (%load h 3)) #t (ih-skip h)))
         #f)))
-; IteratorStep without IteratorValue: the done flag alone, the value of a dropped result is not read
 (define (ih-step-done? rec)
   (let ((r (js-call (%load rec 1) (%load rec 0) (quote ()))))
     (if (obj? r) (truthy? (js-get r (quote done))) (throw-type (quote iterator-result-not-object)))))
@@ -111,14 +96,12 @@
 (define (ih-flat-inner h f)
   (let ((iv (ih-guard (%load h 3) (fn (e) (iter-step (%load h 5) #f)))))
     (if (%eq? iv DONE) (begin (%store h 5 (quote ())) (ih-flat-run h f)) iv)))
-; an early return closes the open inner iterator, then the underlying one
 (define (ih-close-flat h)
   (let ((inner (%load h 5)))
     (if (%null? inner) (ih-close-under h)
         (let ((r (try-run (fn (e) (iter-close inner #f)) (quote ()))))
           (if (%eq? (%car r) OK) (ih-close-under h)
               (begin (iter-close-quiet (%load h 3) #f) (js-throw (%cdr r))))))))
-; GetIteratorFlattenable: an object's iterator (or a string's when strings?), as a record
 (define (ih-flattenable v strings?)
   (cond ((obj? v) (ih-open-iter v))
         ((if strings? (str? v) #f) (ih-open-iter v))
@@ -128,11 +111,9 @@
     (if (obj? it) (ih-direct it) (throw-type (quote iterator-not-object)))))
 (define (ih-call-method m v) (if (callable? m) (js-call m v (quote ())) (throw-type (quote not-a-function))))
 
-; ---- the consumers: each runs to the end or to its answer; a callback's abrupt completion closes
 (define (ih-fold rec f acc i)
   (let ((v (iter-step rec #f)))
     (if (%eq? v DONE) acc (ih-fold rec f (ih-guard rec (fn (e) (js-call f (quote ()) (list acc v i)))) (%add i 1)))))
-; rest: the argument count matters (an initial value present or not)
 (define (ih-reduce this xs)
   (let ((f (arg xs 0)))
     (begin (ih-check this f)
@@ -146,7 +127,6 @@
   (let ((v (iter-step rec #f)))
     (if (%eq? v DONE) (quote ()) (begin (ih-guard rec (fn (e) (js-call f (quote ()) (list v i)))) (ih-each rec f (%add i 1))))))
 (define (ih-for-each this f) (begin (ih-check this f) (ih-each (ih-direct this) f 0)))
-; the first value whose test is want (its iterator closed), or DONE
 (define (ih-seek rec f i want)
   (let ((v (iter-step rec #f)))
     (cond ((%eq? v DONE) DONE)
@@ -166,7 +146,6 @@
         (bi (quote toArray) 0 (quote any) (quote ()) ih-to-array) (bi (quote forEach) 1 (quote any) (quote (any)) ih-for-each)
         (bi (quote some) 1 (quote any) (quote (any)) ih-some) (bi (quote every) 1 (quote any) (quote (any)) ih-every)
         (bi (quote find) 1 (quote any) (quote (any)) ih-find)))
-; ---- Iterator.from: a wrapper for an iterator that does not inherit from Iterator.prototype
 (define (ih-from t v)
   (let* ((rec (ih-flattenable v #t)) (it (%load rec 0)))
     (if (ordinary-has-instance (%load ITER-CTOR 0) it) it (mkobj WRAPP (quote wrap-iterator) rec))))
@@ -175,7 +154,6 @@
 (define (ih-wrap-return this)
   (let* ((it (%load (ih-wrapped this) 0)) (ret (js-get it (quote return))))
     (if (nullish? ret) (iter-result (quote ()) #t) (js-call ret it (quote ())))))
-; ---- Iterator.concat: the iterables' methods are read eagerly; the iterators are opened in turn
 (define (ih-iter-method item)
   (if (obj? item)
       (let ((m (js-get item SYM-ITER))) (if (callable? m) m (throw-type (quote not-iterable))))
@@ -198,8 +176,6 @@
   (let ((inner (%load h 5)))
     (if (%null? inner) 0 (begin (%store h 5 (quote ())) (iter-close inner #f)))))
 (define (ih-concat t xs) (ih-new (quote ()) (ih-concat-items xs) ih-concat-step ih-close-concat))
-; ---- Iterator.prototype.chunks, windows, includes, join: buffers are lists, newest first
-; an integral number as an int, a float past the safe range clamped to its side of 2^53
 (define (ih-int x) (cond ((int? x) x) ((%feq x 0.0) 0) ((%flt 0.0 x) 9007199254740992) (else -9007199254740992)))
 (define (ih-size-check x)
   (cond ((not (num? x)) (throw-type (quote size-not-a-number)))
@@ -211,7 +187,6 @@
   (cond ((%null? x) #f) ((%eq? x (quote only-full)) #f) ((%eq? x (quote allow-partial)) #t)
         (else (throw-type (quote undersized-invalid)))))
 (define (ih-take-n xs k) (if (if (%null? xs) #t (%eq? k 0)) (quote ()) (%cons (%car xs) (ih-take-n (%cdr xs) (%sub k 1)))))
-; state [count, buffer]; a finished helper holds DONE in the state
 (define (ih-chunks this x)
   (begin (ih-need-obj this)
     (let ((n (ih-guard-this this (fn (e) (ih-size-check x)))))
@@ -271,7 +246,6 @@
     (let ((sep (if (%null? s) (%symbytes (quote (44)))
                    (ih-guard-this this (fn (e) (to-string s))))))
       (ih-join-run (ih-direct this) sep (quote ())))))
-; ---- Symbol.dispose, the constructor and the installer
 (define (ih-dispose this)
   (let ((ret (js-get this (quote return))))
     (if (nullish? ret) (quote ()) (begin (js-call ret this (quote ())) (quote ())))))
@@ -309,11 +283,7 @@
       (def-builtins WRAPP (list (bi (quote next) 0 (quote any) (quote ()) ih-wrap-next)
                                 (bi (quote return) 0 (quote any) (quote ()) ih-wrap-return)))
       I)))
-; ---- Iterator.zip and Iterator.zipKeyed: a slot is [record, open, key, padding]; a slot is open while
-; its iterator may still be closed by the zip (a slot being stepped is not open, so its own error closes nothing).
-; The slots are kept in closing order (the last first, as IteratorCloseAll visits them); xs is in index order.
 (define (zs-slot rec key) (let ((s (%alloc 4))) (begin (%store s 0 rec) (%store s 1 #t) (%store s 2 key) (%store s 3 (quote ())) s)))
-; closes the open slots in the list order; the first error is kept (or silenced)
 (define (zs-close-list xs err)
   (if (%null? xs) err
       (let ((s (%car xs)))
@@ -325,13 +295,11 @@
 (define (zs-close-all rslots silent)
   (let ((err (zs-close-list rslots (quote ()))))
     (if (if silent #f (not (%null? err))) (js-throw (%car err)) (quote ()))))
-; runs thunk; an abrupt completion closes the open slots (silently) and the input record, then rethrows
 (define (zs-guard rslots input thunk)
   (let ((r (try-run (fn (e) (thunk e)) (quote ()))))
     (if (%eq? (%car r) OK) (%cdr r)
         (begin (zs-close-all rslots #t) (if (%null? input) 0 (iter-close-quiet input #f)) (js-throw (%cdr r))))))
 (define (zs-pull s rslots) (begin (%store s 1 #f) (zs-guard rslots (quote ()) (fn (e) (iter-step (%load s 0) #f)))))
-; one round over the slots: [values reversed, any open, stopped] (shortest stops at the first done)
 (define (zs-all rslots xs mode acc any-open stopped)
   (cond ((%null? xs) (list acc any-open stopped))
         ((not (%load (%car xs) 1)) (zs-all rslots (%cdr xs) mode (%cons (%load (%car xs) 3) acc) any-open stopped))
@@ -346,7 +314,6 @@
     (if (if (%eq? mode (quote shortest)) (nth r 2) (not (nth r 1)))
         (begin (if (%eq? mode (quote shortest)) (zs-close-all rslots #f) 0) DONE)
         (finish (rev (nth r 0))))))
-; strict: every slot is done together; st is ok, all-done or mismatch
 (define (zs-strict rslots xs acc fd first?)
   (if (%null? xs) (list acc (if fd (quote all-done) (quote ok)))
       (let* ((s (%car xs)) (v (zs-pull s rslots)))
@@ -362,7 +329,6 @@
   (fn (h) (cond ((%null? slots) DONE)
                 ((%eq? mode (quote strict)) (zs-strict-round slots rslots finish))
                 (else (zs-round slots rslots mode finish)))))
-; the options: undefined is shortest; the mode and the padding object are read here
 (define (zs-mode options)
   (cond ((%null? options) (quote shortest))
         ((not (obj? options)) (throw-type (quote options-not-object)))
@@ -381,12 +347,10 @@
 (define (zs-pad-values pad n) (if (%null? pad) (zs-undefs n) (zs-pad-take (get-iterator pad) 0 n (quote ()))))
 (define (zs-set-pads slots vals)
   (if (%null? slots) 0 (begin (%store (%car slots) 3 (%car vals)) (zs-set-pads (%cdr slots) (%cdr vals)))))
-; zip: the slots of an iterable of iterables, opened in order (the result is in closing order)
 (define (zs-stream input racc)
   (let ((v (zs-guard racc (quote ()) (fn (e) (iter-step input #f)))))
     (if (%eq? v DONE) racc
         (zs-stream input (%cons (zs-slot (zs-guard racc input (fn (e) (ih-flattenable v #f))) (quote ())) racc)))))
-; zipKeyed: the enumerable own properties with a defined value, in key order (closing order)
 (define (zs-keyed it keys racc)
   (if (%null? keys) racc
       (let* ((k (%car keys)) (e (zs-guard racc (quote ()) (fn (x) (gopd it k)))))

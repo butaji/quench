@@ -1,11 +1,3 @@
-; js-lib-date.qc: Date on js.qc's object model over the shared calendar (qc/kernel/lib/calendar.qc). A Date is class
-; date whose word 3 is its time value: an int ms since the epoch, or NOTNUM. Local time is UTC (the kernel has no
-; time zone source, so the offset is 0). Text (the formats and Date.parse) is in js-lib-date-text.qc.
-;
-; The fields of a time are a block indexed by DT-*: year, month (0-based), date, hours, minutes, seconds, ms.
-; The spec's MakeDay/MakeTime/MakeDate/TimeClip are the date-* functions below: they use js.qc's number
-; helpers in the spec's own order, so a huge or fractional argument rounds as the spec's doubles do.
-
 (define DT-YEAR 0) (define DT-MONTH 1) (define DT-DAY 2)
 (define DT-HOUR 3) (define DT-MINUTE 4) (define DT-SECOND 5) (define DT-MILLI 6) (define DT-FIELDS 7)
 (define DT-UTC-ARGS 7)
@@ -17,12 +9,10 @@
 (define DT-SECOND-MAX 59)
 (define DT-MONTHS-PER-YEAR 12)
 
-; the time value of a Date object, or a TypeError
 (define (date-this v) (if (cls? v (quote date)) (%load v 3) (throw-type "this is not a Date object")))
 (define (date-store o t) (begin (%store o 3 t) t))
 (define (date-head args) (if (%null? args) (quote ()) (%car args)))
 
-; the time value of a finite (int) time: the fields of its day and of its ms since midnight
 (define (date-fields t)
   (let ((f (%alloc DT-FIELDS)) (day (cal-day-of-ms t)) (msd (cal-ms-in-day t)))
     (let ((ymd (cal-civil-from-days day)))
@@ -38,22 +28,18 @@
   (if (int? v) #t (if (nan? v) #f (if (%feq v POSINF) #f (if (%feq v NINF) #f #t)))))
 (define (date-all-finite? xs) (if (%null? xs) #t (if (date-finite? (%car xs)) (date-all-finite? (%cdr xs)) #f)))
 (define (date-to-int t) (let ((n (to-integer t))) (if (neg-zero? n) 0 n)))
-; TimeClip: NOTNUM when not finite or past 8.64e15 ms from the epoch, else the integer time
 (define (date-time-clip t)
   (if (date-finite? t)
       (if (js-gt (if (js-lt t 0) (js-neg t) t) DT-MAX-TIME) NOTNUM (date-to-int t))
       NOTNUM))
 
-; MakeDay(year, month, date) for ints year and month (0-based month) and an int or float date: a day number
 (define (date-make-day y m dt)
   (let ((ym (%add y (cal-floor-div m DT-MONTHS-PER-YEAR))) (mn (cal-floor-mod m DT-MONTHS-PER-YEAR)))
     (js-add-num (cal-days-from-civil ym (%add mn 1) 1) (js-sub-num dt 1))))
-; MakeTime(hour, min, sec, ms), summed in the spec's order
 (define (date-make-time h mi s ms)
   (js-add-num (js-add-num (js-add-num (js-mul-num h CAL-MS-PER-HOUR) (js-mul-num mi CAL-MS-PER-MIN))
                           (js-mul-num s CAL-MS-PER-SEC))
               ms))
-; the unclipped time of the fields block f (MakeDate); NOTNUM when the year or the month is not an int
 (define (date-raw f)
   (let ((y (%load f DT-YEAR)) (m (%load f DT-MONTH)))
     (if (if (int? y) (int? m) #f)
@@ -61,33 +47,26 @@
                     (date-make-time (%load f DT-HOUR) (%load f DT-MINUTE) (%load f DT-SECOND) (%load f DT-MILLI)))
         NOTNUM)))
 (define (date-compose f) (date-time-clip (date-raw f)))
-; the unclipped time of the given fields (month 0-based), for a caller that adds an offset first
 (define (date-raw-of y mo d hh mi sec ms)
   (let ((f (%alloc DT-FIELDS)))
     (begin (%store f DT-YEAR y) (%store f DT-MONTH mo) (%store f DT-DAY d) (%store f DT-HOUR hh)
            (%store f DT-MINUTE mi) (%store f DT-SECOND sec) (%store f DT-MILLI ms)
            (date-raw f))))
 
-; ToNumber of the first k arguments, or of undefined when there are none (at least one)
 (define (date-coerce args k)
   (if (%null? args) (%cons NOTNUM (quote ())) (date-coerce-given args k)))
 (define (date-coerce-given args k)
   (if (if (%null? args) #t (%eq? k 0)) (quote ())
       (%cons (to-number (%car args)) (date-coerce-given (%cdr args) (%sub k 1)))))
-; the values of the list xs stored from field i on, each ToIntegerOrInfinity'd
 (define (date-put-vals f i xs)
   (if (%null? xs) f
       (begin (%store f i (date-to-int (%car xs))) (date-put-vals f (%add i 1) (%cdr xs)))))
-; the time value of the finite time t with fields first.. replaced by the finite numbers vals
 (define (date-with t first vals)
   (if (date-all-finite? vals) (date-compose (date-put-vals (date-fields t) first vals)) NOTNUM))
 
-; the generic setter: its arguments coerce first, then the base time: a NaN time stays NaN, unless zn
-; (setFullYear), which counts it as +0. f0 is the first field set, maxn the most arguments it takes.
 (define (date-set this args f0 maxn zn)
   (let* ((t (date-this this)) (vals (date-coerce args maxn)) (base (if (nan? t) (if zn 0 NOTNUM) t)))
     (if (nan? base) NOTNUM (date-store this (date-with base f0 vals)))))
-; setYear (Annex B): years 0..99 mean 1900..1999
 (define (date-set-year this args)
   (let* ((t (date-this this)) (y (to-number (date-head args))))
     (if (nan? y) (date-store this NOTNUM)
@@ -95,7 +74,6 @@
 (define (date-century y)
   (if (if (js-le 0 y) (js-le y DT-CENTURY-LAST) #f) (%add DT-CENTURY-BASE y) y))
 
-; Date.UTC: the first seven arguments; missing month and date are 0 and 1, missing time fields 0
 (define (date-utc args)
   (let ((vals (date-coerce args DT-UTC-ARGS)))
     (if (date-all-finite? vals)
@@ -105,7 +83,6 @@
 (define (date-blank i f)
   (if (%lt i DT-FIELDS) (begin (%store f i 0) (date-blank (%add i 1) f)) (begin (%store f DT-DAY 1) f)))
 
-; the time value of new Date(...) with these arguments
 (define (date-value-args args)
   (cond ((%null? args) (%sys-clock))
         ((%null? (%cdr args)) (date-from-one (%car args)))
@@ -115,7 +92,6 @@
       (let ((p (to-primitive v (quote ()))))
         (if (str? p) (date-parse p) (date-time-clip (to-number p))))))
 
-; Date.prototype[Symbol.toPrimitive]
 (define (date-prim o hint)
   (cond ((if (%eq? hint (quote string)) #t (%eq? hint (quote default)))
          (ordinary-to-prim o (quote (toString valueOf))))
@@ -133,10 +109,6 @@
     (if (if (num? tv) (not (date-finite? tv)) #f) NULL
         (js-call (js-get o (quote toISOString)) o (quote ())))))
 
-; ---- the builtins: rows (bi NAME LENGTH THIS ARGS ALGO) and (bc ...) for the constructor (js-lib.qc).
-; DATE-FIELD-ROWS is the one table of the field accessors: (NAME FIELD F0 MAX ZN), the getter reads FIELD, the
-; setter sets fields from F0 on with at most MAX arguments, and ZN is the NaN rule of its time (setFullYear).
-; Each name is installed twice, as get/getUTC and set/setUTC: local time is UTC here.
 (define DATE-FIELD-ROWS
   (list (list (quote FullYear) DT-YEAR 0 3 #t) (list (quote Month) DT-MONTH 1 2 #f)
         (list (quote Date) DT-DAY 2 1 #f) (list (quote Hours) DT-HOUR 3 4 #f)

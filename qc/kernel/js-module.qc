@@ -1,15 +1,4 @@
-; js-module.qc: dynamic import() and the module records it loads, on js.qc's scopes (loaded after it, like every
-; qc/kernel/js-*.qc). A module is parsed with PARSE and goal module. Its top level is a frame of its own: its
-; var, lexical and import names, and its default export as the let *default*. Its namespace object (null
-; prototype, Symbol.toStringTag "Module", not extensible) is made when the module is registered, so a cycle
-; sees the same object; its export properties are filled when the module has run.
-; Limits of this stage: bindings are copied (not live): an import or an export reads the binding once, when
-; the module has run. A module in a cycle sees its partner's namespace before the partner has run (no TDZ).
-; Import attributes are checked for shape only (no attribute is supported by a host yet).
-; The referencing file: a meta entry ((%ref . PATH) . meta) of the static scope; the main script has none,
-; so its specifiers are relative to the script's own path (MAIN-PATH, set by js-run-p for the file the run was given).
 
-; ---- import(spec, options): a promise; a throw while evaluating the operands throws, all else rejects
 (define (cx-import e sc)
   (let* ((base (ref-of sc)) (spec (cx (kid e 1) sc)) (o (kid-or e 2))
          (oc (if (%null? o) (cx-const (quote ())) (cx o sc))))
@@ -21,7 +10,6 @@
   (let ((path (join-path base (to-string s))))
     (begin (import-options o)
            (let ((rec (mod-load path))) (begin (mod-eval rec) (%load rec 2))))))
-; options: undefined, or an object whose with (undefined or an object) has string values only
 (define (import-options o)
   (cond ((%eq? o (quote ())) 0)
         ((obj? o) (import-attrs (js-get o (quote with))))
@@ -35,32 +23,25 @@
       (begin (if (str? (js-get w (%car ks))) 0 (throw-type (quote import-attribute-value-not-string)))
              (attr-values w (%cdr ks)))))
 
-; ---- the referencing file: a meta entry of the static scope, and the paths of specifiers
 (define (ref-entry? x) (if (meta? x) (if (pair? (sc-name x)) (%eq? (%car (sc-name x)) (quote %ref)) #f) #f))
-; the main script's path: "" (the process's directory) until js-run-p sets it to the path of the file it was given
 (define MAIN-PATH "")
 (define (ref-of sc) (if (%null? sc) MAIN-PATH (if (ref-entry? (%car sc)) (%cdr (sc-name (%car sc))) (ref-of (%cdr sc)))))
 (define (ref-sc path sc) (%cons (%cons (%cons (quote %ref) path) (quote meta)) sc))
-; the directory part of a path (up to and including its last slash)
 (define (dir-end s i best)
   (let ((c (%symbyte s i))) (if (%lt c 0) best (dir-end s (%add i 1) (if (%eq? c 47) (%add i 1) best)))))
 (define (codes-upto s i n) (if (%eq? i n) (quote ()) (%cons (%symbyte s i) (codes-upto s (%add i 1) n))))
-; the path of specifier spec from the file at base: "./x" and "x" are the directory's x, "/x" is absolute
 (define (join-path base spec)
   (let ((c0 (%symbyte spec 0)))
     (if (%eq? c0 47) spec
         (let ((skip (if (%eq? c0 46) (if (%eq? (%symbyte spec 1) 47) 2 0) 0)))
           (%symcat (%symbytes (codes-upto base 0 (dir-end base 0 0))) (%symbytes (str-codes spec skip)))))))
 
-; ---- the module table (path -> record) and the record: [path state ns deps go error env exports]
-; state: new, evaluating, done or errored
 (define MODS (box (quote ())))
 (define (mods-tbl) (if (%null? (%load MODS 0)) (begin (%store MODS 0 (tbl-new 0)) (%load MODS 0)) (%load MODS 0)))
 (define (mod-block path ns deps)
   (let ((r (%alloc 8)))
     (begin (%store r 0 path) (%store r 1 (quote new)) (%store r 2 ns) (%store r 3 deps) (%store r 4 (quote ()))
            (%store r 5 (quote ())) (%store r 6 (quote ())) (%store r 7 (tbl-new 0)) r)))
-; the record of the module at path: read, parsed and registered on first use
 (define (mod-load path)
   (let ((hit (tbl-get (mods-tbl) path (quote ()))))
     (if (%null? hit) (mod-new path) hit)))
@@ -79,7 +60,6 @@
 (define (mod-load-all ps) (if (%null? ps) 0 (begin (mod-load (%car ps)) (mod-load-all (%cdr ps)))))
 (define (mod-namespace)
   (let ((ns (mkobj NULL (quote module) (quote ())))) (begin (def-data ns SYM-TOSTRINGTAG (quote Module) 0) ns)))
-; the evaluation: dependencies first, then the module's own run; an error is kept and thrown again
 (define (mod-eval rec)
   (let ((st (%load rec 1)))
     (cond ((%eq? st (quote new))
@@ -92,7 +72,6 @@
     (if (%eq? (%car r) OK) (%store rec 1 (quote done))
         (begin (%store rec 1 (quote errored)) (%store rec 5 (%cdr r)) (js-throw (%cdr r))))))
 
-; ---- the static parts of a module: its sourced items (import, export from), its bindings and exports
 (define (mod-sourced? s) (if (%eq? (tag s) (quote Import)) #t (if (%eq? (tag s) (quote ExportAll)) #t (%eq? (tag s) (quote ExportFrom)))))
 (define (mod-deps path items) (map (fn (s) (join-path path (name-of (kid s 1)))) (keep mod-sourced? items)))
 (define (mod-import-names items) (if (%null? items) (quote ()) (app (mod-specs-names (%car items)) (mod-import-names (%cdr items)))))
@@ -103,7 +82,6 @@
   (if (%eq? (tag s) (quote Import))
       (let ((src (join-path path (name-of (kid s 1))))) (map (fn (sp) (mod-import-fn sp src sc2)) (kid s 2)))
       (quote ())))
-; a body statement for a module item: the declaration an export wraps, or nothing for an import or a re-export
 (define (mod-body-item s)
   (let ((t (tag s)))
     (cond ((%eq? t (quote ExportNamed)) (kid-or s 1))
@@ -121,15 +99,12 @@
 (define (default-var x) (list (quote VarDecl) (quote let) (list (list (quote Declarator) (default-str) x))))
 (define (default-class d)
   (let ((c (kid d 1))) (list (quote ClassDecl) (%cons (%car c) (%cons (default-str) (%cdr (%cdr c)))))))
-; the local name an export default binds
 (define (default-local d)
   (let ((t (tag d)))
     (cond ((%eq? t (quote FuncDecl)) (if (%null? (kid d 1)) (quote *default*) (name-of (kid d 1))))
           ((%eq? t (quote ClassDecl)) (if (%null? (kid (kid d 1) 1)) (quote *default*) (name-of (kid (kid d 1) 1))))
           (else (quote *default*)))))
 
-; ---- a module's compiled body: its frame, its import bindings, its exports (the table of readers, by name),
-; run when the module is evaluated; the frame is kept in the record, so an export of a module reads its frame
 (define (mod-compile rec path items)
   (let* ((body (keep (fn (s) (not (%null? s))) (map mod-body-item items)))
          (lex (keep pair? (lexical-decls body)))
@@ -141,14 +116,11 @@
            (%store rec 4 (mod-go-fn rec (map sc-kind names) (mod-imports items path sc2) (cstmts (hoist-first body) sc2)
                                     (fn (env) (fill-ns (%load rec 2) env exps stars)))))))
 (define (fill-table t ps) (if (%null? ps) 0 (begin (tbl-put! t (%car (%car ps)) (%cdr (%car ps))) (fill-table t (%cdr ps)))))
-; the run: a frame (kept in the record), its imports, its body, then its namespace is filled and frozen
 (define (mod-go-fn rec kinds ims run fill)
   (fn () (let ((env (push-locals kinds (quote ()))))
            (begin (%store rec 6 env) (run-all ims env) (run env) (fill env) (%store (%load rec 2) 6 0)))))
 (define (run-all fs env) (if (%null? fs) 0 (begin ((%car fs) env) (run-all (%cdr fs) env))))
 (define (import-value rec name ns?) (if ns? (%load rec 2) (export-value rec name)))
-; the value of a module's export: its reader on its frame (a frame not yet made is a reference error: a cycle),
-; or else a name of its namespace (from export *)
 (define (export-value rec name)
   (let ((r (tbl-get (%load rec 7) name (quote ()))))
     (cond ((not (%null? r)) (if (%null? (%load rec 6)) (throw-ref name) (r (%load rec 6))))
@@ -158,8 +130,6 @@
   (let ((w (cx-init (name-of (kid sp 1)) sc2)) (imported (name-of (kid sp 2))) (ns? (%eq? (kid sp 3) 1)))
     (fn (env) (w env (import-value (mod-load src) imported ns?)))))
 
-; ---- exports, as raw entries (kind name a b): local (name local), ind (name path imported),
-; ns (name path) for export * as, star (path) for export *
 (define (mod-export-raw items path)
   (if (%null? items) (quote ()) (app (mod-export-of (%car items) path) (mod-export-raw (%cdr items) path))))
 (define (mod-export-of s path)
@@ -184,8 +154,6 @@
           ((%eq? k (quote ind)) (let ((src (kid r 2)) (im (kid r 3))) (fn (env) (export-value (mod-load src) im))))
           (else (let ((src (kid r 2))) (fn (env) (%load (mod-load src) 2)))))))
 (define (mod-stars raw) (map (fn (r) (kid r 2)) (keep (fn (r) (%eq? (kid r 0) (quote star))) raw)))
-; the namespace's properties at the end of the run: the explicit exports and the names of each export *
-; source not exported explicitly (never default), all in code unit order, so that own keys come sorted
 (define (fill-ns ns env exps stars)
   (let* ((ex (map (fn (e) (%cons (%car e) ((%cdr e) env))) exps))
          (seen (tbl-set-of (map (fn (p) (%car p)) ex))))

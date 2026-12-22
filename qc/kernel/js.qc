@@ -1,26 +1,3 @@
-; JavaScript semantics on the core lang.qc, in surface QC (expanded by surface.qc); the builtins are
-; js-lib.qc, loaded after this file. (js-run TREE) runs the script TREE (the JS front end's tree, quoted)
-; and returns its print output, or (error . TEXT) when it threw.
-;
-; Values: undefined is (), null the symbol null, booleans #t #f, numbers ints (integral values in the safe
-; range, never -0) and floats, strings interned symbols. 8 JS symbol is a 2-word block [SYMTAG description].
-; An object is an O-WORDS block (layout.qc):
-;   0 its shape and 4 its named values (see the entries below)
-;   1 prototype (an object or null)   2 class (object array function error string number boolean ...)
-;   3 data: an array's elements (a block, HOLE where absent), a function's closure, a wrapper's value
-;   4 named values   5 an array's length, a function's kind   6 flags: 1 extensible, 2
-; 8 key is an int (an array index) or a string or a symbol. Entry flags: 1 writable, 2 enumerable,
-; 4 configurable, 8 accessor (the value is a 2-word block [getter setter]).
-; 8 closure takes (this args new-target) and returns the call's value; new-target is () for a call.
-; Exceptions: (js-throw v) shifts to the nearest reset, the result (THROWN . v). Generators suspend with
-; (YIELD v . k). Statements give a signal: normal, break, continue, (brk . label), (cnt . label),
-; (return . v).
-
-; ---- JS objects' entries. While o's shape (word T-SHAPE, shape.qc) is not DICT, its keys are strings
-; and word T-SLOTS holds their values by slot; an entry of such an object is a view, a 5-word block
-; [key value flags slot VIEW] whose changes entry-commit writes back. Any other key, a delete, or a shape
-; past its bounds makes o a dictionary (js-to-dict): word T-SLOTS then holds a list of entry blocks
-; [key value flags seq], past 8 a hash index [count, bucket 1 .. bucket B].
 (define VIEW (%alloc 1))
 (define (entry es k)
   (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
@@ -37,8 +14,6 @@
            (%store e 3 i) (%store e 4 VIEW) e)))
 (define (view? e) (if (%eq? (%len e) 5) (%eq? (%load e 4) VIEW) #f))
 (define (shape-views o i ks) (if (%null? ks) ks (%cons (view o i (%car ks)) (shape-views o (%add i 1) (%cdr ks)))))
-; a changed view's value and flags written back to o (a flags change is a shape transition); if o became
-; a dictionary since the view was made, to its entry there
 (define (entry-commit o e)
   (if (if (view? e) (dict? o) #f) (let ((r (find o (%load e 0)))) (if (%null? r) 0 (begin (%store r 1 (%load e 1)) (%store r 2 (%load e 2)))))
   (if (view? e)
@@ -49,7 +24,6 @@
                      (if (%null? t) (let ((r (begin (js-to-dict o) (find o (%load e 0))))) (begin (%store r 1 (%load e 1)) (%store r 2 (%load e 2))))
                          (%store o T-SHAPE t))))))
       0)))
-; the entry block n (word 0 its key) joins o's entries: a shape transition, else in the dictionary
 (define (add-entry o n)
   (let* ((s (%load o T-SHAPE)) (k (%load n 0))
          (t (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k (%load n 2)) (quote ())))))
@@ -70,7 +44,6 @@
   (let ((b (bucket-of ix (%load n 0)))) (%store ix 0 (%add 1 (%load ix 0))) (%store ix b (%cons n (%load ix b))) ix))
 (define (relink es ix) (if (%null? es) ix (relink (%cdr es) (index-put ix (%car es)))))
 (define (relink-buckets old ix i) (if (%lt i (%len old)) (relink-buckets old (relink (%load old i) ix) (%add i 1)) ix))
-; n joins o's index; a full index first doubles its buckets
 (define (index-add o n)
   (let ((ix (%load o T-SLOTS)))
     (%store o T-SLOTS (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
@@ -84,26 +57,20 @@
 (define SEQ (box 0))
 (define GLOBAL-LEX (box (quote ())))
 
-; ---- lists ----
 (define (uniq xs) (uniq-into xs (quote ())))
 (define (uniq-into xs seen)
   (if (%null? xs) (quote ())
       (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
           (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
-; the JS sort is the shared stable sort (lib/sort.qc's lsort); its less is a truth value
 (define (sort xs less) (lsort xs less))
 
-
-; ---- values ----
 (define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
 (define (jsym? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 2) #f))
 (define (nullish? v) (if (%null? v) #t (%eq? v NULL)))
 (define (text-sym? v) (if (%eq? v NULL) #f #t))
 (define (bool-val? v) (if (%eq? v #t) #t (%eq? v #f)))
 (define (cls? v c) (if (obj? v) (%eq? (%load v 2) c) #f))
-; an object's internal data (a builtin's slots: a Date's time value, an Intl object's record)
 (define (obj-data o) (%load o 3))
-; a proxy is callable when its target is (its word 5 holds the target's call kind)
 (define (callable? v) (if (cls? v (quote function)) #t (if (cls? v (quote proxy)) (not (%eq? (%load v 5) 0)) #f)))
 (define (truthy? v)
   (cond ((%null? v) #f) ((%eq? v #f) #f) ((%eq? v NULL) #f) ((int? v) (if (%eq? v 0) #f #t))
@@ -114,8 +81,6 @@
         ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
 (define (mksym desc) (let ((s (%alloc 2))) (%store s 0 (quote symbol)) (%store s 1 desc) s))
 
-
-; ---- errors ----
 (define (js-throw v) (raise v))
 (define (throw-error proto msg) (js-throw (make-error proto msg)))
 (define (throw-type msg) (throw-error TYPEERRP msg))
@@ -126,7 +91,6 @@
   (let ((o (mkobj proto (quote error) (quote ()))))
     (if (%null? msg) o (begin (def-data o (quote message) (to-string msg) 5) o))))
 
-; ---- conversions ----
 (define (to-primitive v hint)
   (if (obj? v)
       (let ((ex (js-get v SYM-TOPRIM)))
@@ -144,7 +108,6 @@
   (cond ((num? v) v) ((%null? v) NOTNUM) ((%eq? v #t) 1) ((%eq? v #f) 0) ((%eq? v NULL) 0)
         ((str? v) (str-num v)) ((jsym? v) (throw-type (quote symbol-to-number))) ((big? v) (throw-type (quote bigint-to-number)))
         (else (to-number (to-primitive v (quote number))))))
-; ToNumeric: a BigInt stays one, anything else is a number
 (define (to-numeric v)
   (if (num? v) v (let ((p (to-primitive v (quote number)))) (if (big? p) p (to-number p)))))
 (define (to-string v)
@@ -165,7 +128,6 @@
         ((str? v) (canon-key v)) ((jsym? v) v)
         ((obj? v) (to-key (to-primitive v (quote string))))
         (else (canon-key (to-string v)))))
-; a string that is an array index (0, or no leading zero, below 2^32 - 1) is that int
 (define (canon-key s)
   (let ((c (%symbyte s 0)))
     (cond ((%eq? c 48) (if (%lt (%symbyte s 1) 0) 0 s))
@@ -189,8 +151,6 @@
       (if (big? a) (big-same a b) (%eq? a b))))
 (define (num-eq a b) (if (if (int? a) (int? b) #f) (%eq? a b) (%feq (tofloat a) (tofloat b))))
 
-; ---- objects ----
-
 (define (mkobj proto cls data)
   (let ((o (%alloc O-WORDS)))
     (%store o T-SHAPE ROOT) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
@@ -202,7 +162,6 @@
 (define (accessor? e) (%eq? (%and (%load e 2) 8) 8))
 (define (has-flag? e f) (%eq? (%and (%load e 2) f) f))
 (define (getset g s) (let ((b (%alloc 2))) (%store b 0 g) (%store b 1 s) b))
-; an own data property, made or replaced without checks (realm setup, literals, internal objects)
 (define (def-data o k v fl)
   (if (dense-index? o k) (if (%eq? fl 7) (%store (%load o 3) k v) (begin (arr-slow o) (def-data o k v fl)))
       (let ((e (own-entry o k)))
@@ -214,8 +173,6 @@
            (if (%null? e) (begin (add-entry o (new-entry k (getset g s) (%or fl 8))) (arr-grew o k))
                (begin (%store e 1 (getset g s)) (%store e 2 (%or fl 8)) (entry-commit o e))))))
 (define (def-method o k f) (def-data o k f 5))
-; arrays: indices below the length live in the elements block while every element is a plain
-; writable, enumerable, configurable value; otherwise (arr-slow) they move into the entries
 (define (array? o) (cls? o (quote array)))
 (define (dense? o) (if (%eq? (%load o 2) (quote array)) (if (%null? (%load o 3)) #f #t) #f))
 (define (dense-index? o k) (if (int? k) (if (dense? o) (%lt k (%len (%load o 3))) #f) #f))
@@ -245,7 +202,6 @@
 (define (copy-vec v w i n) (if (%lt i n) (begin (%store w i (%load v i)) (copy-vec v w (%add i 1) n)) 0))
 (define (arr-list o) (arr-list-from o 0 (to-length (js-get o (quote length)))))
 (define (arr-list-from o i n) (if (%lt i n) (%cons (js-get o i) (arr-list-from o (%add i 1) n)) (quote ())))
-; the length of array o set to n: elements at n and past are deleted, as far as they are configurable
 (define (arr-set-length o n)
   (if (dense? o)
       (begin (trim-dense (%load o 3) n (%load o 5)) (%store o 5 n) #t)
@@ -260,7 +216,6 @@
 (define (delete-index-from o n)
   (for-each-entry (all-entries o) (fn (e) (if (if (int? (%load e 0)) (if (%le n (%load e 0)) (has-flag? e 4) #f) #f) (remove-entry o (%load e 0)) 0))))
 (define (for-each-entry es f) (if (%null? es) 0 (begin (f (%car es)) (for-each-entry (%cdr es) f))))
-; the entry of an own property, or (): array elements and length, string characters as fresh entries
 (define (own-entry o k)
   (let ((c (%load o 2)))
     (cond ((%eq? c (quote array))
@@ -285,7 +240,6 @@
         (let* ((ix (%load o T-SLOTS)) (b (bucket-of ix k))) (begin (%store ix b (remove-key (%load ix b) k)) (%store ix 0 (%sub (%load ix 0) 1))))
         (%store o T-SLOTS (remove-key (%load o T-SLOTS) k)))))
 (define (remove-key es k) (if (%null? es) es (if (%eq? (%load (%car es) 0) k) (%cdr es) (%cons (%car es) (remove-key (%cdr es) k)))))
-; [[Get]]
 (define (js-get v k)
   (cond ((obj? v) (obj-get v k v))
         ((str? v) (cond ((%eq? k (quote length)) (u16-len v)) ((if (int? k) (%lt k (u16-len v)) #f) (char-at v k)) (else (obj-get STRP k v))))
@@ -299,7 +253,6 @@
           (if (shaped-plain? o) (shape-get o (shape-slot (%load o T-SHAPE) k) k recv)
               (let ((e (own-entry o k)))
                 (if (%null? e) (if (typed-absorbs? o k) (quote ()) (proto-get o k recv)) (entry-get e recv)))))))
-; an object whose own properties are all in its shape (no class keys of its own)
 (define (shaped-plain? o) (if (dict? o) #f (let ((c (%load o 2))) (if (%eq? c (quote array)) #f (if (%eq? c (quote typed)) #f (not (%eq? c (quote string))))))))
 (define (shape-get o i k recv)
   (if (%lt i 0) (proto-get o k recv)
@@ -310,7 +263,6 @@
 (define (proto-get o k recv) (let ((p (%load o 1))) (if (obj? p) (obj-get p k recv) (quote ()))))
 (define (entry-get e recv)
   (if (accessor? e) (let ((g (%load (%load e 1) 0))) (if (callable? g) (js-call g recv (quote ())) (quote ()))) (%load e 1)))
-; [[Set]]: whether it succeeded; js-put throws on failure when strict
 (define (js-put v k x strict)
   (begin
     (if (if (obj? v) (obj-set v k x v) (if (nullish? v) (throw-type (%symcat (quote cannot-set-property-) (key-text-safe k))) (obj-set (proto-of-prim v) k x v)))
@@ -364,7 +316,6 @@
               ((not (has-flag? e 4)) #f)
               ((dense-index? o k) (begin (%store (%load o 3) k HOLE) #t))
               (else (begin (remove-entry o k) #t))))))
-; own keys in order: indices ascending, then strings, then symbols, each by creation
 (define (own-keys o)
   (if (%eq? (%load o 2) (quote proxy)) (PROXY-KEYS o)
       (let* ((es (all-entries o)) (c (%load o 2))
@@ -379,9 +330,7 @@
 (define (by-seq a b) (%lt (%load a 3) (%load b 3)))
 (define (entry-key e) (%load e 0))
 (define (dense-keys d i n) (if (if (%lt i n) (%lt i (%len d)) #f) (if (%eq? (%load d i) HOLE) (dense-keys d (%add i 1) n) (%cons i (dense-keys d (%add i 1) n))) (quote ())))
-; enumerable own string keys
 (define (enum-keys o) (keep (fn (k) (if (jsym? k) #f (let ((e (gopd o k))) (if (%null? e) #f (has-flag? e 2))))) (own-keys o)))
-; [[GetOwnProperty]] as an entry block, or ()
 (define (gopd o k) (if (%eq? (%load o 2) (quote proxy)) (PROXY-GOPD o k) (own-entry o k)))
 (define (get-proto o) (if (%eq? (%load o 2) (quote proxy)) (PROXY-GETPROTO o) (%load o 1)))
 (define (set-proto o p)
@@ -394,7 +343,6 @@
 (define (prevent-extensions o) (if (%eq? (%load o 2) (quote proxy)) (PROXY-PREVENTEXT o) (begin (%store o 6 (%and (%load o 6) (%xor -1 1))) #t)))
 (define (is-extensible o) (if (%eq? (%load o 2) (quote proxy)) (PROXY-ISEXT o) (extensible? o)))
 
-; ---- the realm ----
 (define OBJP (mkobj NULL (quote object) (quote ())))
 (define FUNCP (mkobj OBJP (quote function) (fn (this args nt) (quote ()))))
 (define ARRP (let ((a (mkobj OBJP (quote array) (fill-with (%alloc 4) 0 HOLE)))) a))

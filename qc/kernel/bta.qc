@@ -1,22 +1,10 @@
-; bta.qc: the one mix, offline, with spec.qc. (mix TERM DIVISION) labels the KQ term TERM, infers the
-; binding time of every node (bta), annotates it, and runs spec.qc's two-level interpreter on it.
-;
-; Abstract values (AV): (dt lams sites fs). dt: 0 no datum, 1 a static datum, 2 dynamic. lams: the static
-; closures (lambda labels) it may be; sites: the %cons sites of the static pairs it may be; fs: 1 when it
-; is bounded by the static input (quoted data and its parts), 0 for computed numbers and symbols. A
-; dynamic AV absorbs everything: what flows into it is lifted, so its closures get dynamic parameters
-; and its pairs' contents are lifted too (force). A call under dynamic control to a function that can
-; reach the caller again is memoized; its unbounded static parameters become dynamic, so it ends.
-
 (define A1 0) (define A2 0) (define FL 0) (define EDGES 0)
 (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
-;; for explain: WHY[id] the unit whose run made it dynamic
 (define WHY 0)
 (define (bit? id b) (%eq (%and (%load FL id) b) b))
 (define (set-bit id b) (if (bit? id b) 0 (begin (if (%eq b LIFTED) (%store WHY id CUR) 0) (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) (if (%eq b NL) (enq id) 0)))))
 (define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64) (define BLK 128) (define NL 256)
 
-; ---- abstract values ----
 (define BOT (list 0 (quote ()) (quote ()) 1))
 (define DYN (list 2 (quote ()) (quote ()) 1))
 (define DAT (list 1 (quote ()) (quote ()) 1))
@@ -45,13 +33,10 @@
 (define (unbounded? id) (let ((a (rd A1 id))) (if (dyn? a) 0 (%eq (nth a 3) 0))))
 (define (gen-unbounded ids) (map (fn (x) (if (unbounded? x) (to-dyn x) 0)) ids))
 
-; ---- the abstract interpreter (one pass; repeated to the fixpoint) ----
-; the ops folded at specialization time (spec.qc's HOST, plus the pair ops); every other op is dynamic
 (define (static-op? h)
   (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
            %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
-; the ops whose result is bounded by the input (a truth value or a byte)
 (define (bool-op? h) (case h ((%lt %le %eq %flt %feq %symbyte) 1) (else 0)))
 (define (ae t ctx)
   (let ((h (%car t)))
@@ -71,7 +56,6 @@
           ((%eq? h (quote H)) (begin (to-dyn (nth t 1)) (force (ae (nth t 2) ctx)) DYN))
           ((%eq? h (quote O)) (if (cell-op? t) (ae-cell t ctx) (if (blk-op? (nth t 1)) (ae-blk t ctx) (ae-op (nth t 1) (nth t 2) (map (fn (x) (ae x ctx)) (nth t 3))))))
           (else (ae-call (nth t 1) (ae (nth t 2) ctx) (map (fn (x) (ae x ctx)) (nth t 3)) ctx (nth t 3))))))
-; a lambda's value; its body is its own unit, analyzed from the worklist
 (define (ae-lam l)
   (begin (if (%eq (%load INQ l) 0) (enq l) 0)
          (list 0 (list l) (quote ()) (all-bounded (nth (%load INFO l) 2)))))
@@ -97,14 +81,12 @@
         ((if (all-static? as) 0 1) (begin (set-bit s DOP) (map force as) DYN))
         ((bool-op? h) DAT)
         (else NUM)))
-; whether every leaf an AV can reach is static data (its pairs become one datum for a host op)
 (define (all-static? as) (begin (set! WALK (%add WALK 1)) (statics? as)))
 (define (statics? as)
   (if (%null? as) 1
       (let ((a (%car as)))
         (if (if (dyn? a) 1 (if (%null? (nth a 1)) 0 1)) 0
             (if (sites-static? (nth a 2)) (statics? (%cdr as)) 0)))))
-;; VIS[s] = WALK: s is on this walk already; NS[s] = 1: s holds a non-static leaf (for good: AVs only grow)
 (define (sites-static? ss)
   (cond ((%null? ss) 1)
         ((%eq (%load NS (%car ss)) 1) 0)
@@ -138,11 +120,6 @@
                       (join rest (rd A1 l))))))
             rest))))
 
-;; ---- static blocks: a block allocated, read and written only by code that runs at specialization
-;; time exactly as it runs at run time (a linear unit, not under dynamic control), with static size,
-;; indices and values, never reaching a dynamic place, is made and used by spec itself. Its site's
-;; A1 is the join of what it holds; DYN once any of that fails (then the block is a run-time one).
-;; A unit is nonlinear when lifted, or called under dynamic control or from a nonlinear unit.
 (define CALLCTX 0)
 (define (blk-op? h) (case h ((%alloc %load %store %len) 1) (else 0)))
 (define (nonlinear? u) (if (%eq u 0) 0 (if (bit? u LIFTED) 1 (bit? u NL))))
@@ -163,10 +140,6 @@
       (begin (if (bit? s BLK) (upd A1 s DYN) 0) (ae-op (quote %alloc) s (list n)))
       (begin (if (bit? s BLK) 0 (begin (set-bit s BLK) (%store NS s 1) (upd A1 s DAT))) (list 1 (quote ()) (list s) 1))))
 
-;; ---- write-once cells: a one-word block bound by a let, set to a constant by the next binding,
-;; and only ever the block of %load/%store at index 0, reads as that constant while every other
-;; store is unreachable (its value BOT). CELLK[id] = (constant) for such a binder id, CELLI[id] its
-;; initializing store; A2[id] is the cell's content (DAT, or DYN once a reachable store is seen).
 (define CELLK 0) (define CELLI 0)
 (define (find-cells root) (begin (cell-inits root) (cell-uses root)))
 (define (alloc1? e) (if (%eq? (%car e) (quote O)) (if (%eq? (nth e 1) (quote %alloc)) (equal? (nth e 3) (quote ((K 1)))) 0) 0))
@@ -186,7 +159,6 @@
         (begin (if (if (alloc1? (nth b 1)) (init-store? nx (%car b)) 0)
                    (begin (%store CELLK (%car b) (list (nth (nth (nth nx 3) 2) 1))) (%store CELLI (%car b) (nth nx 2)) (%store A2 (%car b) DAT)) 0)
                (cell-binds (%cdr bs)))))))
-;; a cell id used other than as the block of an index-0 load or store is no cell
 (define (cell-target t) (if (%eq? (%car t) (quote O)) (if (case (nth t 1) ((%load %store) 1) (else 0)) (let ((as (nth t 3))) (if (%eq? (%car (%car as)) (quote V)) (if (equal? (nth as 1) (quote (K 0))) (nth (%car as) 1) 0) 0)) 0) 0))
 (define (cell-uses t)
   (cond ((if (%eq? (%kind t) (quote list)) 0 1) 0)
@@ -201,8 +173,6 @@
     (if (%eq? (nth t 1) (quote %load)) (let ((c (rd A2 id))) (if (dyn? c) (ae-op (nth t 1) (nth t 2) as) c))
         (begin (if (if (%eq (%load CELLI id) (nth t 2)) 0 (if (any-bot? as) 0 1)) (upd A2 id DYN) 0)
                (ae-op (nth t 1) (nth t 2) as)))))
-; the value of t when the analysis knows it, as (value), else 0: a constant, a write-once cell's
-; load, or a test on known values; an if on a known test analyzes only the branch it takes
 (define (known t)
   (cond ((%eq? (%car t) (quote K)) (list (nth t 1)))
         ((const-load? t) (begin (rd A2 (cell-target t)) (list (%car (%load CELLK (cell-target t))))))
@@ -218,12 +188,7 @@
 (define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
 (define (const-load? t) (if (cell-op? t) (if (%eq? (nth t 1) (quote %load)) (if (dyn? (%load A2 (cell-target t))) 0 1) 0) 0))
 
-; ---- polyvariance: a lambda called with another binding-time signature (which arguments are
-; dynamic) gets its own copy of the body, so one dynamic caller does not make it dynamic for all.
-; HOME[l] is the signature of l's own body; COPIES[l] the (signature . label) of its copies; a lifted
-; lambda's own body is all dynamic. TGT[c] maps each candidate of call c to the body it runs.
 (define MAX-COPIES 4)
-; ids for copies: room for COPY-ROOM times the term's own
 (define COPY-ROOM 4) (define CAP 0) (define HOME 0) (define COPIES 0) (define TGT 0)
 (define (sig as) (map (fn (a) (if (dyn? a) 1 0)) as))
 (define (ones xs) (map (fn (x) 1) xs))
@@ -233,7 +198,6 @@
 (define (target c l as)
   (let ((t (body-for l (sig as) as)))
     (begin (%store TGT c (put-tgt l t (%load TGT c))) t)))
-; (pairs are two-element lists: the annotation is written as text and read back)
 (define (put-tgt l t al) (if (%null? al) (list (list l t)) (if (%eq (%car (%car al)) l) (%cons (list l t) (%cdr al)) (%cons (%car al) (put-tgt l t (%cdr al))))))
 (define (body-for l g as)
   (if (equal? g (home-sig l as)) l
@@ -243,7 +207,6 @@
                 (let ((l2 (copy-lam l))) (begin (%store COPIES l (%cons (%cons g l2) (%load COPIES l))) l2))
                 l)))))
 (define (assoc-sig g al) (if (%null? al) 0 (if (equal? (%car (%car al)) g) (%car al) (assoc-sig g (%cdr al)))))
-;; a copy of lambda l's body with fresh ids for everything it binds and labels (free ids stay)
 (define RN 0) (define RNS 0) (define RSTAMP 0) (define COPIED (quote ()))
 (define (rn id) (if (%eq (%load RNS id) RSTAMP) (%load RN id) id))
 (define (rn-new id) (let ((i (new-id))) (begin (%store RN id i) (%store RNS id RSTAMP) (%store LINE i (%load LINE id)) i)))
@@ -276,20 +239,16 @@
   (if (%null? bs) (quote ())
       (let ((e (copy (nth (%car bs) 1) encl)))
         (begin (%store INITN (%car ids) e) (%cons (list (%car ids) e) (copy-binds (%cdr bs) (%cdr ids) encl))))))
-;; a pair built at a memo call, directly or through a let binding: an accumulator
 (define (built? t)
   (cond ((%eq? (%car t) (quote O)) (%eq? (nth t 1) (quote %cons)))
         ((%eq? (%car t) (quote V)) (let ((e (%load INITN (nth t 1)))) (if (%eq? (%kind e) (quote list)) (built? e) 0)))
         (else 0)))
-;; a pair built at a memo call (an accumulator) is generalized: its spine grows with dynamic data
 (define (gen-built ps nodes)
   (if (%null? ps) 0
       (begin (if (built? (%car nodes)) (to-dyn (%car ps)) 0)
              (gen-built (%cdr ps) (%cdr nodes)))))
 (define (bind-params ps as) (if (%null? ps) 0 (begin (upd A1 (%car ps) (%car as)) (bind-params (%cdr ps) (%cdr as)))))
 (define (add-edge e l) (let ((es (%load EDGES e))) (if (mem? l es) 0 (%store EDGES e (%cons l es)))))
-; memo points: a static call under dynamic control whose callee reaches the caller's function
-; (RVIS[x] = RWALK: x seen on this search)
 (define (reach todo target) (begin (set! RWALK (%add RWALK 1)) (reach-from todo target)))
 (define (reach-from todo target)
   (if (%null? todo) 0
@@ -317,7 +276,6 @@
           (else (%cons (nth t 1) (calls-list (%cons (nth t 2) (nth t 3)) acc))))))
 (define (calls-list ts acc) (if (%null? ts) acc (calls-list (%cdr ts) (calls-of (%car ts) acc))))
 
-; ---- annotation: the two-level term spec runs, and the lambda table ----
 (define LT (quote ()))
 (define (ann-lam l ps body fvs) (set! LT (%cons (list l ps (ann body) fvs (map (fn (p) (if (dyn? (%load A1 p)) 1 0)) ps)) LT)))
 (define (ann-copy l) (let ((info (%load INFO l))) (ann-lam l (%car info) (nth info 1) (nth info 2))))
@@ -339,7 +297,6 @@
                         ((%eq? (%kind (%load A1 c)) (quote list))
                          (list (if (bit? c MEMO) (quote mcall) (quote ucall)) (ann (nth t 2)) (%load TGT c) (map ann (nth t 3))))
                         (else (list (quote dcall) (ann (nth t 2)) (map ann (nth t 3))))))))))
-; the annotation of term with the static names of division ((name value) ...): (ROOT LAMTAB FREES)
 (define (bta term snames)
   (let ((n (%add 16 (%mul (%mul 2 COPY-ROOM) (tsize term)))))
     (begin
@@ -355,9 +312,6 @@
           (let ((a (ann root)))
             (begin (map ann-copy COPIED)
             (list a LT (map (fn (f) (list (%cdr f) (%car f) (mem? (%car f) snames))) FREES)))))))))
-; the dynamic named binders of term under snames, each (name unit line) with the name of the unit
-; (lambda) whose analysis made it dynamic (root for the top term) and the binder's source line (0 when
-; unknown), and each lifted named lambda as (lifted name unit line)
 (define (bta-explain term snames) (begin (bta term snames) (explain-ids 1 NID (quote ()))))
 (define (explain-ids i n acc)
   (if (%lt n i) acc
@@ -368,5 +322,4 @@
             acc))))
 (define (unit-name u) (if (%eq u 0) (quote root) (let ((n (%load NAMEOF u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec (bta term (map (fn (d) (%car d)) division)) division))
-; the same with each round of units run in reverse order (law mix-order: the same residual)
 (define (mix-reversed term division) (spec-rounds (bta term (map (fn (d) (%car d)) division)) division 1))

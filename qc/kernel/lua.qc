@@ -1,20 +1,3 @@
-; Lua semantics on the core lang.qc, in surface QC (expanded by surface.qc). (lua-run TREE ARGS) runs the
-; Lua chunk TREE (qc/kernel/syntax/lua.qc's tree, quoted) with ARGS, a list of values, as its `arg`
-; table. It returns the text the chunk's print calls wrote, or (error . MESSAGE) when the chunk raised one.
-;
-; Values: nil is the empty list (); booleans are the symbols #t and #f; integers and floats are the KQ
-; ones; a string is a K-STR symbol (%symbyte gives -1 past its end); a table is the object of layout.qc
-; (lua-table.qc); a function is a closure taking this (unused) and the
-; list of its arguments, and returns the list of its results.
-; A Lua boolean is a KQ truth value, so `if` takes a Lua comparison's result as it is; only nil and #f are
-; false in Lua, so a value is tested with truthy?.
-; An operation's operands are described at compile time (" (local 'x')", " (global 'f')", ...). An operation's
-; site is (POSITION . DESCRIPTION): POSITION is "CHUNK:LINE: " of its node and both go into the message when
-; the operation fails. A call's this is its site list: the call's own position, then the positions of the
-; calls that led to the running function (its CALLER, bound as its first name), so error can find level n.
-; A function's scope holds a BOUNDARY above its level (lang.qc's frames), so a name past it is an upvalue. The
-; chunk's scope ends in its name (tagged, so no name matches it).
-
 (define G ())
 (define OUT (quote ()))
 (define BOUNDARY (quote %boundary))
@@ -28,7 +11,6 @@
 (define (toint v) (if (flt? v) (%f2i v) v))
 (define (lua-len v) (len-apply v NOSITE))
 (define (type-name v) (lib-type-name v))
-; the metatable of a value: a table's word T-META, a string's STRMT (lua-lib.qc), else nil
 (define (meta-table v) (if (table? v) (%load v T-META) (if (str? v) STRMT (quote ()))))
 (define (meta-of v ev) (let ((mt (meta-table v))) (if (%null? mt) (quote ()) (get-own mt ev))))
 (define (meta2 x y ev) (let ((h (meta-of x ev))) (if (%null? h) (meta-of y ev) h)))
@@ -39,8 +21,6 @@
       (let ((h (meta-of f (quote __call))))
         (if (%null? h) (kind-error (quote "call a ") f s)
             (call-desc h this (%cons f args) s)))))
-; a free name is a field of the _ENV in scope (a local or upvalue named _ENV, decided at compile time); with no
-; such _ENV, _ENV itself is the globals, and any other name is a global, library rows first
 (define ENV-NAME (quote _ENV))
 (define (cx-global name sc)
   (cond ((not-null? (addr ENV-NAME sc)) (let ((h (cx-var ENV-NAME sc))) (fn (env) (index-apply (h env) name NOSITE))))
@@ -50,12 +30,10 @@
   (let ((hit (lib-entry name LIB)))
     (if (%eq? (%kind hit) (quote list)) (cx-const (%cdr hit)) (fn (env) (get-own G name)))))
 (define (set-global name v) (set-own G name v))
-; the writer of a free name: the field of the _ENV in scope, else the global
 (define (cx-global-set name sc)
   (if (%null? (addr ENV-NAME sc)) (fn (env v) (set-global name v))
       (let ((h (cx-var ENV-NAME sc))) (fn (env v) (set-index (h env) name v NOSITE)))))
 
-; ---- descriptions of operands, for messages
 (define (desc-of kind n) (%symcat (%symcat (%symcat (quote " (") kind) (%symcat (quote " '") n)) (quote "')")))
 (define (describe e sc)
   (let ((t (%car e)))
@@ -72,17 +50,14 @@
         ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) n) #f) #f)
         ((%eq? (%car sc) BOUNDARY) #t)
         (else (upvalue? n (%cdr sc)))))
-; the position of a node: "CHUNK:LINE: " from its trailing line item, the chunk's name at the bottom of sc
 (define (chunk-of sc) (if (%null? (%cdr sc)) (%cdr (%car sc)) (chunk-of (%cdr sc))))
 (define (pos-of e sc) (%symcat (%symcat (chunk-of sc) (quote ":")) (%symcat (%symbytes (int-codes (last-of e))) (quote ": "))))
 (define (site-of e sub sc) (%cons (pos-of e sc) (describe sub sc)))
 (define (lua-error-at s msg) (raise (%symcat (%car s) msg)))
 (define (kind-error what v s) (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") what) (type-name v)) (%symcat (quote " value") (%cdr s)))))
 
-; ---- errors: a raise (lang.qc); the nearest reset is the chunk's or a pcall's
 (define (lua-error msg) (raise msg))
 
-; ---- numbers in arithmetic: a number, or a string that reads as one (else nil)
 (define (bit-int v s)
   (cond ((int? v) v)
         ((if (flt? v) (%feq v (%i2f (%f2i v))) #f) (%f2i v))
@@ -94,7 +69,6 @@
 (define (lua-div a b) (fl2 a b (fn (x y) (%fdiv x y))))
 (define (lua-neg a)
   (cond ((int? a) (%neg a)) (else (%fmul -1.0 a))))
-; numbers are equal exactly: an int equals a float only when the float is that same int
 (define (lua-equal a b)
   (cond ((ints? a b) (bool (%eq a b)))
         ((if (num? a) (num? b) #f) (num-eq a b))
@@ -112,7 +86,6 @@
   (cond ((ints? a b) (bool (%le a b)))
         ((if (num? a) (num? b) #f) (num-le a b))
         (else (if (lua-lt b a) #f #t))))
-; exact comparisons of an int with a float: fl is the floor of the float, c its ceiling (in range only)
 (define (in-int-range? f) (if (%flt f 9223372036854775808.0) (if (%flt -9223372036854775808.0 f) #t (%feq f -9223372036854775808.0)) #f))
 (define (flr f) (lua-floor-int f))
 (define (ceil-of f) (let ((fl (flr f))) (if (%feq f (%i2f fl)) fl (%add fl 1))))
@@ -124,7 +97,6 @@
   (cond ((if (int? a) (flt? b) #f) (int-le-flt a b))
         ((if (flt? a) (int? b) #f) (flt-le-int a b))
         (else (bool (if (%flt (tofloat a) (tofloat b)) #t (%feq (tofloat a) (tofloat b)))))))
-; an int against a float out of the int range: the sign of the float decides
 (define (int-lt-flt i f)
   (cond ((fnan? f) #f)
         ((in-int-range? f) (bool (%lt i (ceil-of f))))
@@ -146,8 +118,6 @@
       (if (%eq? b 0) (lua-error-at s (quote "attempt to perform 'n%0'"))
           (if (%eq? b -1) 0 (let ((r (%rem a b))) (if (%eq? r 0) 0 (if (%eq? (%lt r 0) (%lt b 0)) r (%add r b))))))
       (flt-mod (tofloat a) (tofloat b))))
-; a float modulus: fmod, plus the divisor when the signs differ (a zero result keeps its sign)
-; Lua 5.4's luai_nummod: fmod, then y added when m > 0 and y < 0, or when m < 0 and y differs from m
 (define (flt-mod x y)
   (let ((m (%frem x y))) (if (if (%flt 0.0 m) (%flt y 0.0) (if (%flt m 0.0) (not (%feq y m)) #f)) (%fadd m y) m)))
 (define (lua-idiv a b s)
@@ -162,16 +132,12 @@
 (define (lua-bxor a b s) (%xor (bit-int a s) (bit-int b s)))
 (define (lua-shl a b s) (shift-int (bit-int a s) (bit-int b s)))
 (define (lua-shr a b s) (shift-int (bit-int a s) (%neg (bit-int b s))))
-; x shifted by n bits: a negative n shifts right, logically; 64 bits or more shift every bit out
 (define (shift-int x n)
   (cond ((%lt n -63) 0) ((%lt n 0) (ushr x (%neg n))) ((%lt 63 n) 0) (else (%shl x n))))
 (define (lua-bnot a s) (%xor (bit-int a s) -1))
-; the operator table: a row per binary operator, (OP . APPLIER), where APPLIER takes the two operand
-; values and their sites. Arithmetic is the event and the function on two numbers (its site last).
 (define (arith-row ev f) (fn (x y da db) (arith-apply ev f x y da db)))
 (define (cmp-row ev f) (fn (x y da db) (cmp-apply ev f x y da)))
 (define (swapped ap) (fn (x y da db) (ap y x da db)))
-; a two-operand function as one that takes its site too
 (define (no-site f) (fn (x y s) (f x y)))
 (define BINOPS
   (%cons (%cons (quote +) (arith-row (quote __add) (no-site lua-add)))
@@ -194,7 +160,6 @@
   (%cons (%cons (quote >) (swapped (cmp-row (quote __lt) lua-lt)))
   (%cons (%cons (quote >=) (swapped (cmp-row (quote __le) lua-le)))
   (quote ())))))))))))))))))))))
-; the row of operator t in the table rows, or nil when t is not a binary operator
 (define (binop-of t rows)
   (cond ((%null? rows) (quote ()))
         ((%eq? (%car (%car rows)) t) (%cdr (%car rows)))
@@ -209,7 +174,6 @@
           ((if (str? x) #t (str? y)) (str-arith-error ev x y sx))
           ((%null? (arith-num x)) (arith-error x sx))
           (else (arith-error y sy)))))
-; a string operand's arithmetic is the string library's: "attempt to add a 'string' with a 'number'"
 (define (str-arith-error ev x y s)
   (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") (%symbytes (%cdr (%cdr (sym-codes ev))))) (quote " a '"))
                            (%symcat (%symcat (type-name x) (quote "' with a '")) (%symcat (type-name y) (quote "'"))))))
@@ -234,7 +198,6 @@
   (cond ((str? v) (%byte-len v))
         ((table? v) (let ((h (meta-of v (quote __len)))) (if (%null? h) (%load v T-N) (first-call h (list1 v)))))
         (else (kind-error (quote "get length of a ") v s))))
-; the comparisons: numbers with numbers, strings with strings, else the event's metamethod
 (define (cmp-apply ev f x y s)
   (if (if (if (num? x) (num? y) #f) #t (if (str? x) (str? y) #f))
       (f x y)
@@ -259,26 +222,22 @@
         (let ((h (meta-of v (quote __bnot)))) (if (%null? h) (arith-error v s) (first-call h (list2 v v))))
         (lua-bnot n s))))
 
-; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list)
 (define (cx-var name sc)
   (let ((a (addr name sc)))
     (if (%null? a) (cx-global name sc)
         (let ((d (%car a)) (i (%cdr a)))
           (if (%lt i 0) (let ((j (%neg i))) (fn (env) (%load (%load (up env d) j) 0))) (fn (env) (%load (up env d) i)))))))
-; the writer of a name: (fn (env v))
 (define (cx-set name sc)
   (let ((a (addr name sc)))
     (if (%null? a) (cx-global-set name sc)
         (let ((d (%car a)) (i (%cdr a)))
           (if (%lt i 0) (let ((j (%neg i))) (fn (env v) (%store (%load (up env d) j) 0 v))) (fn (env v) (%store (up env d) i v)))))))
 (define (cx-one e sc) (let ((h (cx e sc))) (fn (env) (list1 (h env)))))
-; the values of es, the last one compiled by last (a list of values each)
 (define (cx-list es sc last)
   (cond ((%null? es) (fn (env) (quote ())))
         ((%null? (%cdr es)) (last (%car es) sc))
         (else (let ((h (cx (%car es) sc)) (t (cx-list (%cdr es) sc last)))
                 (fn (env) (let ((v (h env))) (%cons v (t env))))))))
-; a function's result: the values of a return signal, else none
 (define (ret-vals r) (if (ret? r) (%cdr r) (quote ())))
 (define (cxm e sc)
   (let ((t (%car e)))
@@ -286,7 +245,6 @@
           ((%eq? t (quote method)) (cx-method e sc))
           ((%eq? t (quote vararg)) (cx-var VA sc))
           (else (cx-one e sc)))))
-; the this of a call node: its position, then the CALLER list of the function it is in
 (define (call-this e sc)
   (let ((here (pos-of e sc)) (up (cx-var CALLER sc)))
     (fn (env) (%cons here (up env)))))
@@ -322,7 +280,6 @@
 (define (cx-field f sc)
   (let ((k (cx (kid f 1) sc)) (v (cx (kid f 2) sc)))
     (fn (t env) (let ((kv (k env))) (tset t kv (v env))))))
-; a function literal: a level of its names (CALLER, the parameters, VA) above a BOUNDARY, so a name past it is an upvalue
 (define (cx-func e sc)
   (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
          (run (level-run (%cons BOUNDARY (capture-sc cells sc)) names (fn (lsc) (no-labels (fn () (cblock (%cdr (kid e 3)) lsc)))))))
@@ -330,8 +287,6 @@
         (fn (env) (fn (this args) (ret-vals (run env (%cons this args)))))
         (let ((n (%add 1 (len cells))))
           (fn (env) (let ((cenv (capture env cells (%alloc n) 1))) (fn (this args) (ret-vals (run cenv (%cons this args))))))))))
-; A closure keeps the cell bindings it sees (lang.qc's bind-cells) as they are when it is made: its environment is
-; a capture level holding their boxes, so a later run of a cell's local statement makes a new variable for it.
 (define (visible-cells sc0 sc d)
   (cond ((%null? sc) (quote ()))
         ((table? (%car sc)) (visible-cells sc0 (%cdr sc) (%add d 1)))
@@ -370,12 +325,8 @@
           ((not-null? (binop-of t BINOPS)) (cx-binop e sc))
           (else (raise (quote unsupported-expression))))))
 
-; ---- the chunk and its globals; the output is the list of pieces written, latest first
-; lua-str.qc's name for nth (lang.qc)
 (define (nth-arg xs i) (nth xs i))
 (define (nth-or xs i d) (let ((v (nth xs i))) (if (%null? v) d v)))
-; the function a pcall calls itself (no Lua frame between them): a library function it names in an error
-; is then named as its library's field, the way lua5.4 names a function called from C
 (define C-CALLEE (box (quote ())))
 (define (protected f args)
   (let ((outer (%load C-CALLEE 0)))
@@ -385,10 +336,8 @@
   (if (%null? xs) (no-value (quote pcall) this)
       (let ((r (protected (first xs) (rest-of xs))))
         (if (%eq? (%car r) OK) (%cons #t (%cdr r)) (%cons #f (list1 (%cdr r)))))))
-; the error of a library function called with no argument: its position is its caller's, at level 1
 (define (no-value fname this)
   (raise (%symcat (nth-or this 0 EMPTY) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
-; the globals: the library rows, _G, arg, and package (its loaded table LOADED holds _G and the library tables)
 (define (mkglobals args)
   (let ((g (mktable)) (argt (mktable)) (pkg (mktable)))
     (begin (fill-items argt args 1)

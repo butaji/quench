@@ -1,5 +1,3 @@
-; words.qc: the list words shared by the mix (spec.qc, clean.qc, and facts.qc with bta.qc), and by the
-; slow-code rules (slow.qc). Every loader lists it first; nothing else defines these names.
 (define (nth xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (app xs ys) (if (%null? xs) ys (%cons (%car xs) (app (%cdr xs) ys))))
 (define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))

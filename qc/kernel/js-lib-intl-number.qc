@@ -1,8 +1,4 @@
-; js-lib-intl-number.qc: Intl.NumberFormat on the kernel (ECMA-402), over the core in js-lib-intl.qc.
-; A formatter has brand intl-number-format and its slots in its table. A magnitude is a list of decimal digits
-; (values 0..9) and an exponent E: the value is d0.d1d2... x 10^E. Parts are (TYPE VALUE) lists; format joins
-; their values and formatToParts makes objects of them. Locale and currency rows: js-lib-intl-number-data.qc.
-(define NF-CELL (%alloc 4))   ; 0 locale rows, 1 currency rows, 2 the prototype, 3 the available languages
+(define NF-CELL (%alloc 4))
 (define NF-RMODES (quote ("ceil" "floor" "expand" "trunc" "halfCeil" "halfFloor" "halfExpand" "halfTrunc" "halfEven")))
 
 (define (install-intl-number I)
@@ -19,7 +15,6 @@
       (def-builtins NUMP (list (bi (quote toLocaleString) 0 (quote any) (quote (any any)) (fn (t a b) (nf-text (nf-parts (nf-construct (quote ()) a b) t))))))
       I)))
 
-; the tables and the prototype, once per realm; returns the available-locales table
 (define (nf-tables! P)
   (let ((AV (tbl-set-of (nf-avail-langs))))
     (begin (%store NF-CELL 0 (intl-rows-table (nf-locale-rows)))
@@ -28,7 +23,6 @@
            (%store NF-CELL 3 AV)
            AV)))
 
-; ---- construction (InitializeNumberFormat): the options in the spec's order ----
 (define (nf-construct nt locales opts)
   (let ((P (%load NF-CELL 2)))
     (nf-init! (intl-make (if (%null? nt) P (proto-from nt P)) (quote intl-number-format))
@@ -43,7 +37,6 @@
     (nf-init-digits! o opts)
     (nf-init-display! o opts)
     o))
-; the locale without its unicode extension
 (define (nf-plain-locale loc) (intl-join (intl-base-subtags (intl-split loc))))
 (define (nf-row-of loc)
   (let ((T (%load NF-CELL 0)))
@@ -60,7 +53,6 @@
       (intl-slot! o (quote udisp) (intl-get-option opts "unitDisplay" (quote string) (quote ("short" "narrow" "long")) "short"))
       (intl-slot! o (quote notation) (intl-get-option opts "notation" (quote string) (quote ("standard" "scientific" "engineering" "compact")) "standard"))
       o)))
-; the currency code, upper case; required for the currency style and well formed when given
 (define (nf-currency-opt opts style)
   (let ((c (intl-get-option opts "currency" (quote string) (quote ()) (quote ()))))
     (cond ((%null? c) (if (%eq? style (quote currency)) (throw-type (quote currency-required)) c))
@@ -71,7 +63,6 @@
     (if (%null? u) (if (%eq? style (quote unit)) (throw-type (quote unit-required)) u) u)))
 (define (nf-currency-digits cur)
   (if (%null? cur) 2 (nth (tbl-get (%load NF-CELL 1) cur (list cur cur 2)) 2)))
-; the fraction digits a style gives when none is asked for: (MIN MAX)
 (define (nf-fd-defaults style notation cdig)
   (cond ((%eq? style (quote currency)) (if (%eq? notation (quote compact)) (list 0 0) (list cdig cdig)))
         ((%eq? style (quote percent)) (list 0 0))
@@ -115,7 +106,6 @@
       (intl-slot! o (quote grp) grp)
       (intl-slot! o (quote sign) (intl-get-option opts "signDisplay" (quote string) (quote ("auto" "never" "always" "exceptZero" "negative")) "auto"))
       o)))
-; useGrouping: false gives #f; true gives always; a string is one of min2, auto, always ("true" and "false" give the default)
 (define (nf-grouping-opt opts dflt)
   (let ((raw (js-get opts (quote useGrouping))))
     (cond ((%null? raw) dflt)
@@ -127,7 +117,6 @@
         ((%eq? s "true") dflt) ((%eq? s "false") dflt)
         (else (throw-range (quote invalid-useGrouping)))))
 
-; ---- the brand, the bound format, the text of parts ----
 (define (nf-this v) (intl-this-of v (quote intl-number-format)))
 (define (nf-bound o)
   (let ((b (intl-slot o (quote bound))))
@@ -145,7 +134,6 @@
            (if (%null? src) 0 (def-data r (quote source) src 7))
            r)))
 
-; ---- the parts of one number ----
 (define (nf-parts o x)
   (let* ((n (to-number x)) (neg (nf-neg? n)))
     (cond ((nan? n) (nf-decorate o #f #t (list (list "nan" "NaN"))))
@@ -168,14 +156,12 @@
          (lay (nf-layout ds1 e)))
     (nf-decorate o neg zr (nf-body o (nf-pad-left (%car lay) o) (nf-pad-frac (%car (%cdr lay)) sig o)))))
 
-; ---- decimal digits of a non-negative finite number, and rounding ----
 (define (nf-vals cs) (map (fn (c) (%sub c 48)) cs))
 (define (nf-zeros n) (if (%le n 0) (quote ()) (%cons 0 (nf-zeros (%sub n 1)))))
 (define (nf-decimal a)
   (cond ((int? a) (if (%eq? a 0) (list (quote ()) 0) (list (nf-vals (int-codes a)) (%sub (len (int-codes a)) 1))))
         ((%feq a 0.0) (list (quote ()) 0))
         (else (let ((s (%f2sym a))) (list (nf-vals (sci-digits s 0)) (sci-exp s 0))))))
-; round the digits to keep digits (keep may be below 0: the digits are then padded with zeros on the left)
 (define (nf-round ds e keep mode neg)
   (cond ((%null? ds) (list ds e))
         ((%lt keep 0) (nf-round (app (nf-zeros (%sub 0 keep)) ds) (%sub e keep) 0 mode neg))
@@ -191,7 +177,6 @@
 (define (nf-last xs) (if (%null? (%cdr xs)) (%car xs) (nf-last (%cdr xs))))
 (define (nf-any-nz xs)
   (cond ((%null? xs) #f) ((%eq? (%car xs) 0) (nf-any-nz (%cdr xs))) (else #t)))
-; add one to the kept digits; a carry out adds a leading digit and raises the exponent
 (define (nf-inc kept e)
   (let ((ds (rev (nf-inc-rev (rev kept)))))
     (list ds (if (%lt (len kept) (len ds)) (%add e 1) e))))
@@ -199,7 +184,6 @@
   (cond ((%null? xs) (list 1))
         ((%eq? (%car xs) 9) (%cons 0 (nf-inc-rev (%cdr xs))))
         (else (%cons (%add (%car xs) 1) (%cdr xs)))))
-; does the kept part go up? r is the first dropped digit; rest-nz says a nonzero digit follows it
 (define (nf-up? mode r rest-nz last-odd neg)
   (let ((nz (if (%lt 0 r) #t rest-nz)))
     (cond ((%eq? mode (quote trunc)) #f)
@@ -218,7 +202,6 @@
 (define (nf-strip ds) (rev (nf-drop-zeros (rev ds))))
 (define (nf-drop-zeros xs) (if (%null? xs) xs (if (%eq? (%car xs) 0) (nf-drop-zeros (%cdr xs)) xs)))
 (define (nf-pad-right xs n) (app xs (nf-zeros (%sub n (len xs)))))
-; the integer and fraction digits of (ds, e); a zero is one integer digit
 (define (nf-layout ds e)
   (cond ((%null? ds) (list (list 0) (quote ())))
         ((%lt e 0) (list (list 0) (app (nf-zeros (%sub (%sub 0 e) 1)) ds)))
@@ -232,7 +215,6 @@
 (define (nf-pad-frac frac sig o)
   (if sig frac (nf-pad-right frac (intl-slot o (quote mnfd)))))
 
-; ---- the body: integer groups, decimal point, fraction ----
 (define (nf-row o) (intl-slot o (quote row)))
 (define (nf-dec-sep o) (nth (nf-row o) 0))
 (define (nf-body o ints frac)
@@ -244,12 +226,10 @@
     (if (if (intl-slot o (quote grp)) (%le (%add 3 (nf-min-group o)) n) #f)
         (nf-group-list (nf-chunks codes (%add (%rem (%sub n 1) 3) 1) (quote ())) (nf-group-sep o))
         (list (list "integer" (%symbytes codes))))))
-; the minimum number of digits in the first group: 2 for min2, 1 for always, else the locale's
 (define (nf-min-group o)
   (let ((g (intl-slot o (quote grp))))
     (cond ((%eq? g (quote min2)) 2) ((%eq? g (quote always)) 1) (else (nth (nf-row o) 4)))))
 (define (nf-group-sep o) (nth (nf-row o) 1))
-; the digits in groups: the first group has f digits, the others 3
 (define (nf-chunks xs f acc)
   (if (%null? xs) (rev acc) (nf-chunks (drop xs f) 3 (%cons (take xs f) acc))))
 (define (nf-group-list chunks sep) (nf-glist chunks sep (quote ())))
@@ -259,7 +239,6 @@
                 (%cons (list "integer" (%symbytes (%car chunks)))
                        (if (%null? acc) acc (%cons (list "group" sep) acc))))))
 
-; ---- sign and affixes ----
 (define (nf-decorate o neg zr body)
   (let ((sg (nf-sign-of o neg zr)) (core (app (nf-pre o) (app body (nf-suf o)))))
     (if (if (nf-accounting? o) (if neg (not (%null? sg)) #f) #f)
@@ -278,14 +257,12 @@
 (define (nf-currency? o) (%eq? (intl-slot o (quote style)) (quote currency)))
 (define (nf-cur-before? o) (%eq? (nth (nf-row o) 3) (quote before)) )
 (define (nf-cur-pos o) (nth (nf-row o) 3))
-; the currency symbol for the display asked for
 (define (nf-cur-sym o)
   (let* ((cur (intl-slot o (quote currency))) (row (tbl-get (%load NF-CELL 1) cur (list cur cur 2)))
          (d (intl-slot o (quote cdisp))))
     (cond ((%eq? d (quote symbol)) (nth row 0))
           ((%eq? d (quote narrowSymbol)) (nth row 1))
           (else cur))))
-; a space between the currency and the number: always after, for the code display, and by locale before
 (define (nf-cur-space? o sym)
   (cond ((%eq? (nf-cur-pos o) (quote after)) #t)
         ((%eq? (intl-slot o (quote cdisp)) (quote code)) #t)
@@ -309,7 +286,6 @@
   (let ((sym (nf-cur-sym o)))
     (app (if (nf-cur-space? o sym) (list (list "literal" (nf-nbsp))) (quote ())) (list (list "currency" sym)))))
 
-; ---- resolvedOptions: the keys in the spec's order ----
 (define (nf-resolved this)
   (nf-fill (plain-object) (nf-resolved-pairs (nf-this this))))
 (define (nf-fill r pairs)
@@ -339,7 +315,6 @@
       (list (list "minimumSignificantDigits" (intl-slot o (quote mnsd))) (list "maximumSignificantDigits" (intl-slot o (quote mxsd))))
       (list (list "minimumFractionDigits" (intl-slot o (quote mnfd))) (list "maximumFractionDigits" (intl-slot o (quote mxfd))))))
 
-; ---- formatRange and formatRangeToParts: a range is the two ends joined by an en dash, or "~" when they are equal ----
 (define (nf-range-ends a b)
   (if (if (%null? a) #t (%null? b)) (throw-type (quote start-or-end-undefined))
       (let ((x (to-number a)) (y (to-number b)))

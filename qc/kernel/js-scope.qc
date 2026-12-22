@@ -1,10 +1,8 @@
-; ---- the tree: a node is (tag-text item...), a name (str byte...) ----
 (define (name-of s) (if (pair? s) (%symbytes (%cdr s)) s)) (define (tag e) (name-of (%car e)))
 (define (kid? e i) (if (%null? e) #f (if (%eq? i 0) #t (kid? (%cdr e) (%sub i 1)))))
 (define (kid-or e i) (if (kid? e i) (kid e i) (quote ())))
 (define (flag? x) (if (int? x) (%eq? x 1) #f))
 (define (ident? e name) (if (pair? e) (if (%eq? (tag e) (quote Ident)) (%eq? (name-of (kid e 1)) name) #f) #f))
-; whether the tree e holds a node satisfying p, not looking inside non-arrow functions or classes
 (define (tree-any? p e)
   (cond ((not (pair? e)) #f) ((p e) #t)
         ((if (pair? (%car e)) #f (if (%eq? (%kind (%car e)) (quote sym)) #f (fn-boundary? e))) #f)
@@ -14,16 +12,11 @@
 (define (fn-boundary? e)
   (if (str-node? (%car e)) (let ((t (tag e))) (if (%eq? t (quote FuncExpr)) #t (if (%eq? t (quote FuncDecl)) #t (%eq? t (quote Class))))) #f))
 
-
-; ---- scopes: sc is a list, innermost first, of names (a symbol, or (name . kind) for let, const, class
-; and fname bindings, which have a TDZ or are read-only) and meta entries (name . meta) with no slot:
-; %strict, and (%with . with) for a with object's slot. The env is the list of boxes, one per slot.
 (define (sc-name x) (if (pair? x) (%car x) x))
 (define (sc-kind x) (if (pair? x) (%cdr x) (quote var)))
 (define (meta? x) (if (pair? x) (%eq? (%cdr x) (quote meta)) #f))
 (define (strict? sc) (if (%null? sc) #f (if (%eq? (sc-name (%car sc)) (quote %strict)) #t (strict? (%cdr sc)))))
 (define (bind-names names sc) (if (%null? names) sc (bind-names (%cdr names) (%cons (%car names) sc))))
-; the slot of name and its kind: (index . kind), (index . with) for a with object before it, or ()
 (define (resolve name sc i)
   (cond ((%null? sc) (quote ()))
         ((meta? (%car sc)) (resolve name (%cdr sc) i))
@@ -33,7 +26,6 @@
 (define (slot-sc sc i) (if (meta? (%car sc)) (slot-sc (%cdr sc) i) (if (%eq? i 0) (%cdr sc) (slot-sc (%cdr sc) (%sub i 1)))))
 (define (tdz-kind? k) (if (%eq? k (quote let)) #t (if (%eq? k (quote const)) #t (%eq? k (quote class)))))
 (define (box-read b name) (let ((v (%load b 0))) (if (%eq? v TDZ) (throw-ref name) v)))
-; a name's reader (fn (env) value); typeof reads an unresolvable name as undefined
 (define (cx-var name sc) (cx-var-at name sc 0 sc #f))
 (define (cx-var-at name sc i sc0 soft)
   (let ((r (resolve name sc 0)))
@@ -53,7 +45,6 @@
 (define (get-global-soft name) (if (js-has G name) (js-get G name) (quote ())))
 (define (cx-global name) (fn (env) (get-global name)))
 (define (set-global name v) (js-put G name v #f))
-; a name's writer (fn (env v)): const and a strict fname throw, a TDZ throws, a strict unresolved throws
 (define (cx-set name sc)
   (let ((r (resolve name sc 0)) (strict (strict? sc)))
     (cond ((%null? r) (if strict (fn (env v) (if (js-has G name) (js-put G name v #t) (throw-ref name))) (fn (env v) (js-put G name v #f))))
@@ -65,7 +56,6 @@
           ((tdz-kind? (%cdr r)) (let ((j (%car r))) (fn (env v) (let ((b (kid env j))) (begin (box-read b name) (%store b 0 v))))))
           (else (let ((j (%car r))) (fn (env v) (%store (kid env j) 0 v)))))))
 (define (env-skip-set f n) (fn (env v) (f (env-drop env n) v)))
-; a declaration's initializer: stores without TDZ or const checks
 (define (cx-init name sc)
   (let ((r (resolve name sc 0)))
     (cond ((%null? r) (fn (env v) (js-put G name v #f)))
@@ -73,7 +63,6 @@
           (else (let ((j (%car r))) (fn (env v) (%store (kid env j) 0 v)))))))
 (define (new-boxes n v env) (if (%eq? n 0) env (new-boxes (%sub n 1) v (%cons (box v) env))))
 
-; ---- declarations: the names a body binds ----
 (define (decl-kind s) (name-of (kid s 1)))
 (define (lexical-decls ss)
   (if (%null? ss) (quote ())
@@ -86,10 +75,8 @@
                      (app (map (fn (n) (%cons n (if (const-decl? k) (quote const) (quote let)))) (declarator-names (kid s 2))) more))))
               (else more)))))
 (define (const-decl? k) (if (%eq? k (quote const)) #t (if (%eq? k (quote using)) #t (await-using-kind? k))))
-; the kind of `await using` is the text "await using" (a symbol with a space, so by its bytes)
 (define (await-using-kind? k) (%eq? k (%symbytes (quote (97 119 97 105 116 32 117 115 105 110 103)))))
 (define (declarator-names ds) (if (%null? ds) (quote ()) (app (pat-names (kid (%car ds) 1)) (declarator-names (%cdr ds)))))
-; the names a binding pattern binds
 (define (pat-names p)
   (cond ((%null? p) (quote ())) ((%eq? p #f) (quote ())) ((str-node? p) (list1 (name-of p)))
         (else (let ((t (tag p)))
