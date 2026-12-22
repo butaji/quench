@@ -8,7 +8,7 @@
 (define (ih-guard-this this thunk) (ih-guard (iter-record this (quote ())) thunk))
 (define (ih-negative? i) (if (flt? i) (%flt i 0.0) (%lt i 0)))
 (define (ih-past-safe? n)
-  (if (flt? n) (if (%feq n POSINF) #f (if (%feq n NINF) #f (js-lt 9007199254740991 n))) (js-lt 9007199254740991 n)))
+  (if (flt? n) (if (%feq n POSINF) #f (if (%feq n NINF) #f (%flt 9007199254740991.0 n))) (%lt 9007199254740991 n)))
 (define (ih-limit this x)
   (let ((n (ih-guard-this this (fn (e) (to-number x)))))
     (cond ((nan? n) (ih-reject this throw-range (quote out-of-range)))
