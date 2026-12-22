@@ -1,10 +1,8 @@
 //! `qx oracle`: every program of every corpus runs on every tier of the core and is diffed against its
 //! oracle, the corpus's expected value (its first line's `; =>` or `-- =>`, or `bench/awfy/richards.expected`)
 //! or else the CEK interpreter's output. A corpus's rows are the tiers that run it; a tier that cannot
-//! run a corpus yet is not one of its rows (`random` has no CEK row: CEK is its oracle). Test262 runs
-//! on the JS path, so its row is the sample of the existing runner.
+//! run a corpus yet is not one of its rows (`random` has no CEK row: CEK is its oracle).
 
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -15,7 +13,7 @@ use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::jstree;
 use super::lpt::Times;
 use super::parse;
-use ql::qc::algebra;
+use ql::qc::source as algebra;
 
 /// One program of a corpus: its name, its KQ term's text, and its expected output (None: the CEK's).
 struct Program {
@@ -286,23 +284,7 @@ pub fn cells() -> Result<Vec<Cell>, String> {
 /// The oracle jobs' times, by `corpus tier program`, for the order they run in.
 const TIMES: &str = "oracle";
 
-/// The Test262 sample: the JS runner's filter and root, run as `qx test262` (its pass and total).
-const TEST262_ROOT: &str = "/home/user/test262";
-const TEST262_SAMPLE: &str = "built-ins/Array/prototype/map";
-
-fn test262_sample() -> Result<(usize, usize), String> {
-    let qx = std::env::current_exe().map_err(|e| e.to_string())?;
-    let out = Command::new(qx).args(["test262", "--root", TEST262_ROOT, "--filter", TEST262_SAMPLE, "--threads", "4"]).output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find(|l| l.starts_with("Test262: ")).ok_or("no Test262 summary")?;
-    let counts: Vec<usize> = line.split_whitespace().filter_map(|w| w.parse().ok()).collect();
-    match counts[..] {
-        [pass, total, ..] => Ok((pass, total)),
-        _ => Err(format!("unreadable Test262 summary: {line}")),
-    }
-}
-
-/// `qx oracle`: one line per cell, `corpus tier pass/total`, and its first three diffs; then the Test262 row.
+/// `qx oracle`: one line per cell, `corpus tier pass/total`, and its first three diffs
 pub fn command(args: &[String]) -> Result<(), String> {
     if !args.is_empty() {
         return Err("usage: qx oracle".into());
@@ -311,7 +293,5 @@ pub fn command(args: &[String]) -> Result<(), String> {
         println!("{:8} {:6} {:5}/{:<5}", c.corpus, c.tier, c.pass, c.total);
         c.diffs.iter().take(3).for_each(|d| println!("    {d}"));
     }
-    let (pass, total) = test262_sample()?;
-    println!("{:8} {:6} {pass:5}/{total:<5}  ({TEST262_SAMPLE})", "test262", "js");
     Ok(())
 }

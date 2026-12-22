@@ -28,7 +28,11 @@ use cranelift_codegen::RelocTarget;
 use crate::hash::FastMap;
 
 /// The page size blocks of the global arena are rounded to, shared with image layout.
-pub use crate::image::layout::PAGE;
+/// The page code is mapped and protected in. Apple Silicon maps files only at 16 KiB boundaries.
+#[cfg(target_os = "macos")]
+pub const PAGE: usize = 1 << 14;
+#[cfg(not(target_os = "macos"))]
+pub const PAGE: usize = 1 << 12;
 /// The size of each chunk the global arena maps when its bump runs out.
 const CHUNK: usize = 1 << 22;
 /// The alignment of each function in a block.

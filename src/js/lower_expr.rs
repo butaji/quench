@@ -417,7 +417,7 @@ impl Lower<'_> {
                 let r = self.string_lit_ref(s);
                 Ok((r, KeyKind::Literal))
             }
-            PropertyKey::NumericLiteral(n) => Ok((self.tag(&super::rt::format_js_num(n.value)), KeyKind::Literal)),
+            PropertyKey::NumericLiteral(n) => Ok((self.tag(&format_js_num(n.value)), KeyKind::Literal)),
             PropertyKey::BigIntLiteral(bi) => Ok((self.tag(bi.value.as_str().trim_end_matches('n')), KeyKind::Literal)),
             other => Err(format!("js: unsupported property key {:?}", std::mem::discriminant(other))),
         }
@@ -547,4 +547,12 @@ impl Lower<'_> {
             other => Err(format!("js: unsupported update target {:?}", std::mem::discriminant(other))),
         }
     }
+}
+
+/// A number as JS's Number::toString prints it (a numeric property key's name).
+fn format_js_num(f: f64) -> String {
+    if f.is_nan() { "NaN".into() }
+    else if f.is_infinite() { if f.is_sign_positive() { "Infinity" } else { "-Infinity" }.into() }
+    else if f == 0.0 { "0".into() }
+    else { dragonbox_ecma::Buffer::new().format(f).into() }
 }

@@ -2,7 +2,7 @@
 name = "qx"
 version = "0.1.0"
 edition = "2024"
-description = "Quench experimental, the only Rust program: the runtime (lib ql, QuenchCode + Lua, interpreter only), its bootstrap binary quench-exp, and the developer tools qx and peak-rss."
+description = "Quench: the QuenchCode kernel (lib ql) and the developer tool qx."
 license = "MIT"
 # Explicit targets: the bins are listed below.
 autobins = false
@@ -20,37 +20,19 @@ oxc_ast = "0.153.0"
 oxc_parser = "0.153.0"
 oxc_semantic = "0.153.0"
 oxc_span = "0.153.0"
-oxc_regular_expression = "0.153.0"
-memchr = "2"
 dragonbox_ecma = "0.1.12"
-unicode-normalization = "0.1.25"
-# Dev only, feature `clif`: the Cranelift printer of the op Blocks (`qx run --clif`).
-cranelift-codegen = { version = "0.137", optional = true }
-cranelift-frontend = { version = "0.137", optional = true }
-cranelift-native = { version = "0.137", optional = true }
-libc = { version = "0.2", optional = true }
-# The source checks of `qx lint`: Rust syntax and token text (optional feature `lint`).
-syn = { version = "2", features = ["full", "visit"], optional = true }
-proc-macro2 = { version = "1", features = ["span-locations"] }
-quote = { version = "1", optional = true }
-
-# The bootstrap: the runtime binary `qx build` appends the image to. Its entry is the C `main`
-# (no Rust runtime start), so there is no test harness to build.
-[[bin]]
-name = "quench-exp"
-path = "src/bin/quench-exp.rs"
-test = false
+# The one printer (src/clif): machine forms to machine code.
+cranelift-codegen = "0.137"
+cranelift-frontend = "0.137"
+cranelift-native = "0.137"
+libc = "0.2"
 
 [[bin]]
 name = "qx"
 path = "src/bin/qx/main.rs"
 
-# The one optimized profile: every build, bench and distribution binary. No LTO (thin local LTO across
-# codegen units), incremental, 256 codegen units: a one-line Rust edit rebuilds in 6 to 20 s on 4 cores
-# (the generated Lua compiler's unit is the long pole: it re-optimizes whenever a table prim changes).
-# Its Ir on the five AWFY runs is 0.3% to 1.8% above the former fat-LTO profile (`lto = "fat"`: 170 s per
-# edit, 217 s cold), short of the 0.5% goal. Symbols only (`debug = 0`): callgrind and `qx prof`
-# attribute costs by symbol, and nothing reads line tables.
+# The one optimized profile. No LTO, incremental, 256 codegen units: a one-line Rust edit rebuilds in
+# seconds. Symbols only (`debug = 0`): callgrind attributes costs by symbol.
 [profile.release]
 opt-level = 3
 lto = false
@@ -58,14 +40,6 @@ codegen-units = 256
 incremental = true
 panic = "abort"
 debug = 0
-
-[features]
-# The runtime runs on the Cranelift handlers its image carries; `qx` includes `lint`.
-default = ["clif", "lint"]
-# Counting dispatch for `qx prof`.
-prof = []
-lint = ["dep:syn", "dep:quote"]
-clif = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-native", "dep:libc"]
 
 [lints]
 workspace = true
@@ -98,13 +72,7 @@ manual_let_else = "warn"
 manual_clamp = "warn"
 manual_is_variant_and = "warn"
 
-# The test profile: `cargo test` runs the whole pipeline in process (the Cranelift JIT, the mix
-# projections, the AWFY programs), so its time is the optimized code's, not the test build's. Our
-# crate at opt-level 3 too: the lib's tests run in 47 s at opt-level 1 and 23 s at 3 (4 cores, one
-# shared box), and an incremental one-line edit still rebuilds in about 6 to 9 s. The dependencies
-# are at 3 as well, which Cranelift and the OXC parser need (`tests/jones.rs` 47 s to 12 s; the lib's
-# 118 s single-threaded to 12 s). Dependencies are built once per target directory. No debuginfo:
-# the tests read symbols.
+# The test profile: optimized, as the release one (the OXC parser is slow unoptimized). No debuginfo.
 [profile.test]
 opt-level = 3
 debug = 0

@@ -2,7 +2,6 @@
 //! (`reset`, `shift`) and the machine ops of `ops`. A program is read by the QuenchCode reader,
 //! converted into a `Term`, and compiled to register code (`bc`) that `bcvm` runs.
 
-pub mod tests;
 mod bc;
 mod bcvm;
 mod heap;
