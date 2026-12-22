@@ -28,7 +28,7 @@
         (bi "toLocaleString" 0 (quote number) (quote ()) value-text)))
 (define (number-static-rows)
   (list (bi "isNaN" 1 (quote any) (quote (any)) (fn (t v) (bool (nan? v))))
-        (bi "isFinite" 1 (quote any) (quote (any)) (fn (t v) (bool (num-finite? v))))
+        (bi "isFinite" 1 (quote any) (quote (any)) (fn (t v) (bool (cond ((int? v) #t) ((flt? v) (finite-num? v)) (else #f)))))
         (bi "isInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-integer? v))))
         (bi "isSafeInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-safe? v))))))
 
@@ -37,7 +37,6 @@
         (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
 
-(define (num-finite? v) (cond ((int? v) #t) ((flt? v) (finite-num? v)) (else #f)))
 (define (num-integer? v) (cond ((int? v) #t) ((flt? v) (if (finite-num? v) (%feq (ftrunc v) v) #f)) (else #f)))
 (define (num-safe? v) (cond ((int? v) (safe? v)) ((num-integer? v) (%flt (fabs v) F2-53)) (else #f)))
 
@@ -65,7 +64,6 @@
     (cond ((if (radix-round-up? f2 dg) (%flt 1.0 (%fadd f2 d1)) #f) (radix-carry acc2 r))
           ((%flt f2 d1) (%cons acc2 0))
           (else (radix-frac f2 d1 r acc2)))))
-(define (radix-fraction f delta r) (if (%flt f delta) (%cons () 0) (radix-frac f delta r ())))
 (define (radix-int-zeros i r n)
   (let ((q (%fdiv i (%i2f r)))) (if (%flt q F2-53) (%cons i n) (radix-int-zeros q r (+ n 1)))))
 (define (radix-int-digits i r acc)
@@ -74,7 +72,7 @@
 (define (radix-text x r)
   (let* ((ax (fabs x)) (ip (ffloor ax)) (frac (%fsub ax ip))
          (delta (radix-delta (fpow2 (%cdr (fdecompose ax)))))
-         (fr (radix-fraction frac delta r))
+         (fr (if (%flt frac delta) (%cons () 0) (radix-frac frac delta r ())))
          (iz (radix-int-zeros (%fadd ip (%i2f (%cdr fr))) r 0))
          (ints (radix-int-digits (%car iz) r (repeat-onto (%cdr iz) 0 (quote ())))))
     (%symbytes (app (num-sign (%flt x 0.0))

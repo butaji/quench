@@ -236,7 +236,6 @@
         (let ((q (%alloc 2))) (begin (%store q 0 (quote ())) (%store q 1 (quote ())) (%store st 2 q) q))
         (%load st 2))))
 (define (aq-push g r) (let ((q (ag-q g))) (%store q 1 (%cons r (%load q 1)))))
-(define (aq-empty? g) (let ((q (ag-q g))) (if (%null? (%load q 0)) (%null? (%load q 1)) #f)))
 (define (aq-head g)
   (let ((q (ag-q g)))
     (begin (if (%null? (%load q 0)) (begin (%store q 0 (rev (%load q 1))) (%store q 1 (quote ()))) 0)
@@ -253,7 +252,7 @@
       (pm-rejected (make-error TYPEERRP (quote incompatible-receiver)))))
 (define (ag-resume-next g)
   (let ((st (%load g 3)))
-    (if (aq-empty? g) 0
+    (if (let ((q (ag-q g))) (if (%null? (%load q 0)) (%null? (%load q 1)) #f)) 0
         (let* ((req (aq-head g)) (mode (%load req 0)) (x (%load req 1)) (s (%load st 0)))
           (cond ((%eq? s (quote running)) 0)
                 ((%eq? s (quote done)) (ag-done-req g st mode x (%load req 2)))
@@ -302,7 +301,6 @@
            (if (if (%null? e) #f (if (pair? e) (%eq? (%car e) GENRET) #f)) (pm-resolve (%load req 2) (iter-result (%cdr e) #t))
                (pm-settle (%load req 2) (quote rejected) e))
            (ag-resume-next g))))
-(define (ag-yield-star v) (ag-ystep (get-async-iterator v) (%cons NEXT (quote ()))))
 (define (ag-ystep rec m)
   (let* ((it (%load rec 0)) (mode (%car m)) (x (%cdr m)))
     (cond ((%eq? mode NEXT) (ag-yresult rec (await-value (js-call (%load rec 1) it (list1 x))) #f))
@@ -354,7 +352,7 @@
       (def-method AFS (quote next) (native (quote next) 1 (af-method NEXT)))
       (def-method AFS (quote return) (native (quote return) 1 (af-method RETURN)))
       (def-method AFS (quote throw) (native (quote throw) 1 (af-method THROW)))
-      (install-suppressed g)
+      (install-suppressed-in PRIMARY g)
       g)))
 
 (define (pm-keyed C obj mode)
