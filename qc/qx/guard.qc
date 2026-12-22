@@ -68,7 +68,7 @@
 (define (per-file ix rows fn-of) (let ((t (tbl-new 0))) (begin (each (fn (r) (let ((f (file-of ix (fn-of r)))) (tbl-put! t f (+ 1 (tbl-get t f 0))))) rows) t)))
 (define (grown-files ix now old-ix then fn-of)
   (let ((n (per-file ix now fn-of)) (o (per-file old-ix then fn-of))) (keep (fn (f) (< (tbl-get o f 0) (tbl-get n f 0))) (tbl-keys n))))
-(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "printer" "slow" "driver" "check" "prof" "types")))
+(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "mix" "printer" "slow" "driver" "check" "prof" "types" "lua-parser" "js-parser")))
 (define (show-zero)
   (let* ((jobs (%cons (list "sh" "-c" (cat (list "cd " (ROOT) " && QX_INNER=1 " (EXE) " show writes lua-parser js-parser lua js mix printer slow-check qx check prof"))) (map (fn (w) (types-job (ROOT) w)) (ZERO-PROGRAMS))))
          (_ (%sys-run jobs 300000)) (texts (map (fn (i) (%sys-result i 2)) (range 0 (count jobs 0))))
@@ -82,3 +82,8 @@
   (if (%null? ls) t
       (per-file-paths (%cdr ls) (let ((at (%find (%car ls) ".qc:" 0)) (r (%byte-len (in-root ""))))
                                   (if (if (< 0 at) (starts? (in-root "") (%car ls)) #f) (let ((f (%slice (%car ls) r (+ at 3)))) (tbl-put! t f (+ 1 (tbl-get t f 0)))) t)))))
+(define (guard-ex! key name)
+  (if (%null? (%sys-env "QX_INNER"))
+      (let ((ok (cat (list (IMAGES) "/ex-" key ".typed-" (itos (%hash (PUSHED)))))))
+        (if (< 0 (%sys-mtime ok)) 0 (no-more-untyped! (list name) (PUSHED) ok (quote ()))))
+      0))
