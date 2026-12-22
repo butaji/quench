@@ -65,7 +65,7 @@
     (src-open! src name)
     (set! GOAL goal) (set! STRICT (if (goal-eval? goal) (goal-flag goal 1) (%eq? goal (quote module)))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! TOP-PRIVS (if (goal-eval? goal) (goal-priv-texts (nth goal 6)) (quote ())))
-    (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
+    (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! PAREN-ARROW (tbl-new 0)) (set! LINE-START 1)
     (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))
     (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0) (set! PRIV-SEEN 0)
     (next!)

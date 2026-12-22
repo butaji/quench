@@ -59,11 +59,11 @@
 (define SEQ (box 0))
 (define GLOBAL-LEX (box (quote ())))
 
-(define (uniq xs) (uniq-into xs (quote ())))
-(define (uniq-into xs seen)
+(define (uniq xs) (uniq-go xs (tbl-new 0)))
+(define (uniq-go xs seen)
   (if (%null? xs) (quote ())
-      (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
-          (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
+      (if (tbl-has? seen (%car xs)) (uniq-go (%cdr xs) seen)
+          (begin (tbl-put! seen (%car xs) #t) (%cons (%car xs) (uniq-go (%cdr xs) seen))))))
 (define (sort xs less) (lsort xs less))
 
 (define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
