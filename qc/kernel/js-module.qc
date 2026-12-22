@@ -101,7 +101,7 @@
          (%store rec 6 0)
          (fill-defs (%load rec 2) (list (%cons (quote default) (fn () v))))))
 (define (type-bytes src)
-  (let ((o (ty-build (js-get (%load REALM 3) (quote Uint8Array)) (tcodes src 0 (tlen src)))))
+  (let ((o (ty-build (js-get (realm-g PRIMARY) (quote Uint8Array)) (tcodes src 0 (tlen src)))))
     (begin (%store (obj-data (ty-buf o)) 4 1) o)))
 (define (type-value type src)
   (case type
