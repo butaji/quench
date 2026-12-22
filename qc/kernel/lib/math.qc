@@ -18,24 +18,25 @@
 (define INVLN2 1.44269504088896338700e+00)
 (define EXP-C (list 1.66666666666666657415e-01 -2.77777777770155933842e-03 6.61375632143793436117e-05 -1.65339022054652515390e-06
   4.13813679705723846039e-08))
-(define (exp-reduce x) (let* ((k (if (%lt (ahi x) 0x3ff0a2b2) (if (neg-bit? x) -1 1) (f->int (%fadd (%fmul INVLN2 x) (if (neg-bit?
-  x) -0.5 0.5))))) (t (%i2f k)) (hi (%fsub x (%fmul t LN2HI))) (lo (%fmul t LN2LO))) (list k hi lo (%fsub hi lo))))
+(define (exp-k x) (if (%lt (ahi x) 0x3ff0a2b2) (if (neg-bit? x) -1 1) (f->int (%fadd (%fmul INVLN2 x) (if (neg-bit? x) -0.5 0.5)))))
+(define (exp-reduce x k) (let* ((t (%i2f k)) (hi (%fsub x (%fmul t LN2HI))) (lo (%fmul t LN2LO))) (list hi lo (%fsub hi lo))))
 (define (exp-c x) (let ((t (%fmul x x))) (%fsub x (%fmul t (poly t EXP-C)))))
 (define (exp-small x) (let ((c (exp-c x))) (%fsub 1.0 (%fsub (%fdiv (%fmul x c) (%fsub c 2.0)) x))))
-(define (exp-scaled x r) (let* ((xr (at3 r)) (c (exp-c xr)) (inner (%fsub (%fsub (at2 r) (%fdiv (%fmul xr c) (%fsub 2.0 c)))
-  (at1 r)))) (fscale (%fsub 1.0 inner) (at0 r))))
+(define (exp-scaled x k) (let* ((r (exp-reduce x k)) (xr (at2 r)) (c (exp-c xr)) (inner (%fsub (%fsub (at1 r) (%fdiv (%fmul xr c) (%fsub 2.0 c)))
+  (at0 r)))) (fscale (%fsub 1.0 inner) k)))
 (define (m-exp x) (cond ((fnan? x) x) ((finf? x) (if (neg-bit? x) 0.0 x)) ((%flt EXP-OVER x) FINF) ((%flt x EXP-UNDER) 0.0) ((%lt
-  (ahi x) 0x3e300000) (%fadd 1.0 x)) ((%le (ahi x) 0x3fd62e42) (exp-small x)) (else (exp-scaled x (exp-reduce x)))))
+  (ahi x) 0x3e300000) (%fadd 1.0 x)) ((%le (ahi x) 0x3fd62e42) (exp-small x)) (else (exp-scaled x (exp-k x)))))
 
 (define EXPM1-Q (list -3.33333333333331316428e-02 1.58730158725481460165e-03 -7.93650757867487942473e-05
   4.00821782732936239552e-06 -2.01099218183624371326e-07))
-(define (expm1-reduce x)
-(if (%lt 0x3fd62e42 (ahi x)) (let* ((r (exp-reduce x)) (xr (at3 r))) (list (at0 r) xr (%fsub (%fsub (at1 r) xr) (at2 r)))) (list 0 x 0.0)))
+(define (expm1-k x) (if (%lt 0x3fd62e42 (ahi x)) (exp-k x) 0))
+(define (expm1-reduce x k)
+(if (%eq k 0) (list x 0.0) (let* ((r (exp-reduce x k)) (xr (at2 r))) (list xr (%fsub (%fsub (at0 r) xr) (at1 r))))))
 (define (expm1-scaled x k e)
 (cond ((%eq k -1) (%fsub (%fmul 0.5 (%fsub x e)) 0.5)) ((%eq k 1) (if (%flt x -0.25) (%fmul -2.0 (%fsub e (%fadd x 0.5))) (%fadd
   1.0 (%fmul 2.0 (%fsub x e))))) ((if (%lt k 0) #t (%lt 56 k)) (%fsub (fscale (%fadd (%fsub x e) 1.0) k) 1.0)) ((%lt k 20) (fscale
   (%fadd (%fsub x e) (%fsub 1.0 (fpow2 (%sub 0 k)))) k)) (else (fscale (%fadd (%fsub x (%fadd e (fpow2 (%sub 0 k)))) 1.0) k))))
-(define (expm1-core x) (let* ((r (expm1-reduce x)) (k (at0 r)) (xr (at1 r)) (c (at2 r)) (hfx (%fmul 0.5 xr)) (hxs (%fmul
+(define (expm1-core x) (let* ((k (expm1-k x)) (r (expm1-reduce x k)) (xr (at0 r)) (c (at1 r)) (hfx (%fmul 0.5 xr)) (hxs (%fmul
   xr hfx)) (r1 (%fadd 1.0 (%fmul hxs (poly hxs EXPM1-Q)))) (t (%fsub 3.0 (%fmul r1 hfx))) (e (%fmul hxs (%fdiv (%fsub r1 t) (%fsub
   6.0 (%fmul xr t)))))) (if (%eq k 0) (%fsub xr (%fsub (%fmul xr e) hxs)) (expm1-scaled xr k (%fsub (%fsub (%fmul xr (%fsub e c))
   c) hxs)))))

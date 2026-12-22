@@ -95,10 +95,9 @@
 (define (int-fact? f) (%eq (f-kinds f) 1))
 (define (fits? f) (if (int-fact? f) (within? f FIT-LEAST FIT-MOST) 0))
 (define (widen old new)
-  (whole (f-kinds new)
-        (if (%lt (f-lo new) (f-lo old)) (if (%le FIT-LEAST (f-lo new)) FIT-LEAST LEAST) (f-lo new))
-        (if (%lt (f-hi old) (f-hi new)) (if (%le (f-hi new) FIT-MOST) FIT-MOST MOST) (f-hi new))
-        (f-lits new) (f-sites new)))
+  (let ((lo (f-lo new)) (hi (f-hi new)))
+    (whole (f-kinds new) (if (%lt lo (f-lo old)) (if (%le FIT-LEAST lo) FIT-LEAST LEAST) lo) (if (%lt (f-hi old) hi) (if (%le hi FIT-MOST) FIT-MOST MOST) hi)
+           (f-lits new) (f-sites new))))
 
 (define COLLECTS 1)
 (define OPS (quote (
@@ -110,7 +109,7 @@
   (%fpow (float float) float 0) (%frem (float float) left 0) (%fsqrt (float) float 0) (%ffloor (float) same 0) (%i2f (int) from-int 0) (%f2i (near) int 0)
   (%len (ptr) size 0) (%byte-len (sym) size 0) (%symbyte (sym int) byte 0) (%car (list) field 0) (%cdr (list) field 0) (%load (ptr int) field 0) (%store (ptr int) field 0)
   (%peek (int) raw 0) (%poke (int) raw 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () raw 0) (%state () raw 0) (%madvise (int int) bit 0)
-  (%seg-run () seg 1) (%seg-exit () seg 1) (%seg-suspend () seg 1) (%seg-resume () seg 1)
+  (%seg-run () seg 1) (%seg-bind () seg 1) (%seg-ask () any 1) (%seg-exit () seg 1) (%seg-suspend () seg 1) (%seg-resume () seg 1)
   (%cons () site 1) (%alloc (int) site 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
   (%symbytes () sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%write () int 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) any 1)

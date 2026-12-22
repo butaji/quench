@@ -406,7 +406,7 @@
         (%cons (quote pcall) (fn (this xs) (lua-pcall xs this))) (%cons (quote xpcall) (fn (this xs) (lib-xpcall xs this))) (row 'collectgarbage lib-collect)))
 
 (define PARSE ())
-(define (lua-run-p parse tree args) (begin (set! PARSE parse) (lua-run tree args)))
+(define (lua-run-p parse source args) (begin (set! PARSE parse) (lua-run source args)))
 (define (lib-load xs)
   (let ((s (first xs)) (nm (nth xs 1)))
     (cond ((%null? PARSE) (list2 (quote ()) (quote "load: no front end in this run")))
@@ -451,7 +451,7 @@
 (define (chunk-fn t src envarg) (chunk-fn-strip t src envarg #f))
 (define (chunk-fn-strip t src envarg strip) (let* ((bs (tree-bits t NO-BITS)) (b (%car bs))) (chunk-fn-at t (%cdr bs) src envarg (note-facts! (facts-join (%load SEEN-FACTS 0) (bits-facts b))) strip (bit-on? b ENV-BIT))))
 (define (chunk-fn-at t strs src envarg fx0 strip env?)
-  (let ((fx (app fx0 (list3 strip (%symcat (kid t 2) (quote ":")) (tbl-new 8)))) (names (%cons (kid t 2) src)))
+  (let ((fx (snoc fx0 strip)) (names (%cons (kid t 2) src)))
     (if (not-null? envarg) (env-chunk-fn t strs names (%car envarg) fx) (chunk-plain-fn t strs names fx env?))))
 (define (chunk-root strs fx names) (%cons CHUNK-TAG (%cons fx (%cons strs names))))
 (define (env-chunk-fn t strs names e fx)

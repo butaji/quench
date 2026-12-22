@@ -183,12 +183,12 @@
 (define (lw-if-or a b) (if a #t (if b #t #f)))
 (define (lw-nest d) (%symbytes (app (list 120) (app (lw-rep 40 d) (app (lw-rep 41 d) (list 121))))))
 (define (lw-err-ok? p msg) (let ((r (pat-find "x" p 0))) (if (%null? r) #f (%eq? (%cdr r) msg))))
-(define (lw-ex node s) (re-exec (%cons node 0) s 0 #f))
+(define (lw-ex node s) (re-exec (re-prog node 0) s 0 #f))
 (define (lw-bounds-ok? k)
   (let ((r (lw-ex (quote (rep (chr 97) 2 3 #t)) (%symbytes (lw-rep 97 k)))))
     (if (%lt k 2) (%null? r) (%eq (%car (%cdr r)) (min-int k 3)))))
 (define (lw-anch-ok? s i)
-  (let ((r (re-exec (%cons (quote (chr 97)) 0) s i #t)))
+  (let ((r (re-exec (re-prog (quote (chr 97)) 0) s i #t)))
     (if (%eq (%symbyte s i) 97) (if (%null? r) #f (%eq (%car r) i)) (%null? r))))
 (define (lw-ab? c) (if (%eq c 97) #t (%eq c 98)))
 (define (lw-alt-ok? s)
@@ -456,4 +456,10 @@
 
 (define (laws-qc) (laws-in (list (lq-laws-ops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
 
-(laws-in (list (laws-num) (laws-lib) (laws-qc)))
+(define (law-with v body) (%seg-bind v (fn (u) (body))))
+(define (laws-with) (laws-in (list
+        (law (quote with-nearest-wins) (%eq? (law-with 1 (fn () (law-with 2 (fn () (%seg-ask))))) 2))
+        (law (quote with-ends-with-body) (%eq? (law-with 1 (fn () (begin (law-with 2 (fn () 0)) (%seg-ask)))) 1))
+        (law (quote with-error-restores) (%eq? (law-with 1 (fn () (begin (reset (law-with 2 (fn () (shift k 0)))) (%seg-ask)))) 1))
+        (law (quote with-resumed-sees-own) (let ((k (law-with 3 (fn () (reset (begin (shift k k) (%seg-ask))))))) (%eq? (law-with 4 (fn () (k 0))) 3))))))
+(laws-in (list (laws-num) (laws-lib) (laws-qc) (laws-with)))
