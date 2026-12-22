@@ -241,7 +241,7 @@
         (show-step step pre (%car r) (map (fn (a) (%car (%sys-parse a))) (%cdr r))))))
 (define (file-term! lang pre file args)
   (case lang
-    ((qc) (expand-to! (list file) (quote ()) #t 4))
+    ((qc) (expand-in! (list file) (quote ()) #t 4 (quote (%open))))
     ((lua) (lua-run-term (if pre (file-tree-pre! (quote lua) file pre 2) (file-tree! (quote lua) file 2)) (if (%null? args) (LUA-ARGS) args)))
     (else (js-term (file-tree! (quote js) file 2) file))))
 (define (show-data v) (say (list (%sys-show v))))

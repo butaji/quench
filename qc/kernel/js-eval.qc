@@ -70,7 +70,7 @@
             ((if (js-has (realm-g rm) n) #f (not (is-extensible (realm-g rm)))) (throw-type (quote global-declare)))
             (else 0))
       0))
-(define (fn-decl-names ss) (map (fn (s) (name-of (kid s 1))) (keep is-fn ss)))
+(define (fn-decl-names ss) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep is-fn ss)))
 (define (global-fn-check ns sc rm)
   (if (%null? ns) 0
       (begin (if (if (%eq? (var-home (%car ns) sc 0) (quote global)) (tbl-has? (realm-lex rm) (%car ns)) #f) (throw-syntax (quote global-lex-declare)) 0)
@@ -97,7 +97,7 @@
   (cond ((%null? sc) (quote global))
         ((meta? (%car sc)) (var-home n (%cdr sc) i))
         ((%eq? (sc-name (%car sc)) (quote %evalvars)) (%cons (quote vars) i))
-        ((if (%eq? (sc-name (%car sc)) n) (%eq? (sc-kind (%car sc)) (quote fname)) #f) (var-home n (%cdr sc) (%add i 1)))
+        ((if (%eq? (sc-name (%car sc)) n) (if (%eq? (sc-kind (%car sc)) (quote fname)) #t (%eq? (sc-kind (%car sc)) (quote catch))) #f) (var-home n (%cdr sc) (%add i 1)))
         ((%eq? (sc-name (%car sc)) n) (if (tdz-kind? (sc-kind (%car sc))) (quote lex) (quote local)))
         (else (var-home n (%cdr sc) (%add i 1)))))
 

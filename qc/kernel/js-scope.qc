@@ -125,7 +125,7 @@
 (define (lexical-decls ss)
   (if (%null? ss) (quote ())
       (let ((s (%car ss)) (more (lexical-decls (%cdr ss))))
-        (cond ((%eq? (tag s) (quote FuncDecl)) (%cons (name-of (kid s 1)) more))
+        (cond ((%eq? (tag (fn-node s)) (quote FuncDecl)) (%cons (name-of (kid (fn-node s) 1)) more))
               ((%eq? (tag s) (quote ClassDecl)) (%cons (%cons (name-of (kid (kid s 1) 1)) (quote class)) more))
               ((%eq? (tag s) (quote VarDecl))
                (let ((k (decl-kind s)))
@@ -169,7 +169,8 @@
         ((%eq? t (quote With)) (stmt-vars (kid s 2)))
         (else (quote ()))))
 (define (cases-vars cs) (if (%null? cs) (quote ()) (app (var-names (kid (%car cs) 2)) (cases-vars (%cdr cs)))))
-(define (is-fn s) (%eq? (tag s) (quote FuncDecl)))
+(define (fn-node s) (if (%null? s) s (if (%eq? (tag s) (quote Labeled)) (fn-node (kid s 2)) s)))
+(define (is-fn s) (%eq? (tag (fn-node s)) (quote FuncDecl)))
 (define (hoist-first ss) (app (keep is-fn ss) (keep (fn (s) (not (is-fn s))) ss)))
 (define (use-strict? ss)
   (if (%null? ss) #f
