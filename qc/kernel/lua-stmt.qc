@@ -182,7 +182,7 @@
 (define (until-end sc c) (if (hooked? sc) (fn (env) (if (truthy? (c env)) BREAK (begin (hook-back!) NORMAL))) (fn (env) (if (truthy? (c env)) BREAK NORMAL))))
 (define (cs-forin s sc)
   (let* ((names (%cdr (kid s 1))) (exs (%cdr (kid s 2))) (es (cx-list exs sc cxm)) (shown (temps-on? sc))
-         (here (%cons (pos-at (kid s 4) sc) (desc-of (quote "for iterator") (quote "for iterator"))))
+         (here (%cons (pos-at (kid s 4) sc) (%cons (quote "for iterator") (quote "for iterator"))))
          (b (level-loopn sc (kid s 3) (if shown (app FOR-STATES names) names) (fn (lsc) (loop-end-point (cblock (%cdr (kid s 3)) lsc) lsc (pos-of s sc)))))
          (chain (tbc-chain s sc)) (rec (%cons (%car here) FOR-ITER-NAME)) (up (cx-var CALLER sc))
          (run (fn (vs env) (forin-loop (first vs) (nth vs 1) (nth vs 2) (if shown vs (quote ())) (b env) env here (%cons rec (up env))))))

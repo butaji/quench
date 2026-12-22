@@ -206,6 +206,6 @@
                    (zdt-finish rl id c (zdt-bag-ns id (zdt-wall-plain b) off (zdt-read-opts opts (quote reject))))))))))
 (define (zdt-bag-wall v c ov)
   (if (%eq? c (quote iso8601)) (dt-from-bag v ov)
-      (dt-check (block->list (pd-from-bag-cal v ov c) 3) (block->list (tt-regulate (tt-or-default (zdt-time-fields (dt-read-fields v)) (dt-drop TDT-ZEROS 3)) ov) 6))))
+      (dt-check (block->list (pd-from-fields (read-fields v c DATE-FIELDS) c ov) 3) (block->list (tt-regulate (tt-or-default (zdt-time-fields (dt-read-fields v)) (dt-drop TDT-ZEROS 3)) ov) 6))))
 (define (zdt-time-fields f)
   (list (dt-nth f 1) (dt-nth f 4) (dt-nth f 8) (dt-nth f 3) (dt-nth f 2) (dt-nth f 7)))
