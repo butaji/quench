@@ -31,7 +31,7 @@
         (cs-seq (stmt s sc post) (tbc-tail (kid tb 1) post tail i token (tbc-chain s sc))))))
 (define (tbc-chain s sc)
   (let ((up (cx-var CALLER sc)) (site (%cons (pos-of s sc) NO-NAME)))
-    (fn (env) (%cons site (%cons site (up env))))))
+    (fn (env) (%cons site (up env)))))
 (define (tbc-of s) (if (%eq? (%car s) (quote local)) (tbc-mark (nth s 3)) (quote ())))
 (define (tbc-mark m)
   (if (%null? m) m (if (%eq? (%kind m) (quote list)) (if (%eq? (%car m) (quote tbc)) m (quote ())) (quote ()))))
