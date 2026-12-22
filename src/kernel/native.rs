@@ -13,6 +13,8 @@ thread_local! {
     static APPLY1: Cell<usize> = const { Cell::new(0) };
 }
 
+pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
+
 fn mem() -> &'static Mem {
     unsafe { &*MEM.get() }
 }
@@ -316,8 +318,8 @@ fn run_here(bytes: &[u8]) -> Result<Done, String> {
     Ok(Done(m, w))
 }
 
-const SEG_STACK: usize = 8 << 20;
-const SEG_REGS: usize = 1 << 20;
+const SEG_STACK: usize = 256 << 20;
+const SEG_REGS: usize = 64 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 

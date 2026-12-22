@@ -1,12 +1,11 @@
 
-mod bc;
-mod bcvm;
 mod mem;
 pub mod native;
 mod ops;
 mod read;
 pub mod image;
 pub mod sys;
+mod walk;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -39,8 +38,6 @@ pub enum Term {
     Fn(Rc<[Name]>, Rc<Term>),
     Let(Rc<[Name]>, Rc<[Rc<Term>]>, Rc<Term>),
     If(Rc<Term>, Rc<Term>, Rc<Term>),
-    Reset(Rc<Term>),
-    Shift(Name, Rc<Term>),
     App(Rc<[Rc<Term>]>),
     Op(usize, Rc<[Rc<Term>]>),
 }
@@ -90,26 +87,14 @@ fn prelude() -> Result<[String; 2], String> {
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, String> {
-    let mut mem = Mem::new();
-    let (codes, top) = bc::compile(&*program(src)?, &mut mem);
-    Ok(move || match COUNTS.with(|c| c.borrow().is_some()) {
-        false => bcvm::run(&codes, top, mem),
-        true => {
-            let mut counts = vec![(0, 0); codes.len()];
-            let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts, LIMIT.with(|l| l.get()));
-            COUNTS.with(|c| if let Some(all) = c.borrow_mut().as_mut() {
-                all.extend(codes.iter().zip(counts).filter(|(_, c)| c.0 > 0).map(|(c, (n, e))| (c.name.clone(), n, e)))
-            });
-            v
-        }
-    })
-}
-
 pub fn allocated_words() -> u64 { ALLOCATED.get() }
 
 pub fn run_source(src: &[u8]) -> Result<Value, String> {
-    compile_bc(src)?()
+    let program = program(src)?;
+    let mut counts = COUNTS.with(|c| c.borrow_mut().take());
+    let v = walk::run(&program, Mem::new(), counts.as_mut(), LIMIT.with(|l| l.get()));
+    COUNTS.with(|c| if counts.is_some() { *c.borrow_mut() = counts });
+    v
 }
 
 fn needs_literal(s: &str) -> bool {
@@ -216,6 +201,10 @@ fn intern(s: &str) -> Name {
     })
 }
 
+fn sy(s: &str) -> Value { Value::Sym(intern(s)) }
+fn fun(x: &str, body: Value) -> Value { list([sy("fn"), list([sy(x)]), body]) }
+fn uses(k: &Value, v: &Value) -> bool { match v { Value::Pair(p) => uses(k, &p.0) || uses(k, &p.1), Value::Sym(s) => matches!(k, Value::Sym(x) if x == s), _ => false } }
+
 fn lit(v: Value) -> Rc<Term> { Rc::new(Term::Lit(v)) }
 
 fn items(v: &Value) -> Option<Vec<Value>> {
@@ -257,11 +246,10 @@ fn node(form: &[Value]) -> Result<Rc<Term>, String> {
         }
         (Some("if"), [c, t, e]) => Ok(Rc::new(Term::If(compile(c)?, compile(t)?, compile(e)?))),
         (Some("quote"), [d]) => Ok(lit(d.clone())),
-        (Some("reset"), [body]) => Ok(Rc::new(Term::Reset(compile(body)?))),
-        (Some("shift"), [k, body]) => {
-            let k = intern(sym(k).ok_or_else(|| malformed("shift"))?);
-            Ok(Rc::new(Term::Shift(k, compile(body)?)))
-        }
+        (Some("reset"), [body]) => node(&[sy("%seg-run"), fun("%u", body.clone())]),
+        (Some("shift"), [k @ Value::Sym(_), body]) if uses(k, body) => node(&[sy("%seg-suspend"), fun("%kont", list([sy("let"),
+            list([list([k.clone(), fun("%v", list([sy("%seg-resume"), sy("%kont"), sy("%v")]))])]), body.clone()]))]),
+        (Some("shift"), [Value::Sym(_), body]) => node(&[sy("%seg-exit"), fun("%u", body.clone())]),
         (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
         (Some(name), _) if name.starts_with('%') => {
             let i = ops::find(name).ok_or_else(|| format!("unknown op {name}"))?;
