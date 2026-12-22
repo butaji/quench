@@ -511,6 +511,7 @@
 (define (lua-run tree args)
   (let ((r (reset (begin (on-overflow (fn (u) (raise (quote "stack overflow"))))
                          (on-nomem (fn (u) (raise (quote "not enough memory"))))
+                         (heap-on-ready! fin-drain!)
                          (set! G (mkglobals args))
                          (set! OUT (quote ()))
                          (call (main-chunk tree) (quote ()) (quote ()))
