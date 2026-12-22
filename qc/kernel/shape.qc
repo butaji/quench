@@ -22,11 +22,11 @@
        (if (if (%eq? (%load (%car ts) 1) k) (%eq (%load (%car ts) 3) fl) #f) (%car ts)
            (shape-trans (%cdr ts) k fl (%add n 1))))))
 (shape-flags (fn (s i) (if (%eq (%load s 2) i) (%load s 3) (shape-flags (%load s 0) i))))
-(shape-reflag (fn (s k fl) (let ((path (shape-keys-onto s (quote ())))) (shape-replay (%car path) (%cdr path) s k fl))))
+(shape-reflag (fn (root s k fl) (shape-replay root (shape-keys s) s k fl)))
 (shape-replay
  (fn (t ks s k fl)
    (if (if (%null? ks) #t (%null? t)) t
        (let ((x (%car ks)))
          (shape-replay (shape-add t x (if (%eq? x k) fl (shape-flags s (shape-slot s x)))) (%cdr ks) s k fl)))))
-(shape-keys (fn (s) (%cdr (shape-keys-onto s (quote ())))))
-(shape-keys-onto (fn (s keys) (if (%null? (%load s 0)) (%cons s keys) (shape-keys-onto (%load s 0) (%cons (%load s 1) keys)))))
+(shape-keys (fn (s) (shape-keys-onto s (quote ()))))
+(shape-keys-onto (fn (s acc) (if (%null? (%load s 0)) acc (shape-keys-onto (%load s 0) (%cons (%load s 1) acc)))))

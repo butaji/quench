@@ -21,7 +21,7 @@
       (let ((s (%load o T-SHAPE)) (i (%load e 3)))
         (begin (%store (%load o T-SLOTS) i (%load e 1))
                (if (%eq (shape-flags s i) (%load e 2)) 0
-                   (let ((t (shape-reflag s (%load e 0) (%load e 2))))
+                   (let ((t (shape-reflag (%load (mkobj (quote ()) (quote object) (quote ())) T-SHAPE) s (%load e 0) (%load e 2))))
                      (if (%null? t) (let ((r (begin (js-to-dict o) (find o (%load e 0))))) (begin (%store r 1 (%load e 1)) (%store r 2 (%load e 2))))
                          (%store o T-SHAPE t))))))
       0)))
