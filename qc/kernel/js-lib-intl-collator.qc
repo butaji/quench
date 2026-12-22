@@ -75,7 +75,7 @@
   (let* ((sens (intl-slot o (quote sensitivity))) (igp (intl-slot o (quote igp))) (mode (intl-slot o (quote fold))))
     (col-cmp-keys (col-key x igp mode) (col-key y igp mode) (col-casey? sens))))
 (define (col-key s igp mode)
-  (let* ((cs (str-codes s 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
+  (let* ((cs (str-codes (sp-normalize s "NFC") 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
     (%symbytes (cond ((%eq? mode "acc") (col-fold cs1)) ((%eq? mode "umlaut") (col-umlaut cs1)) (else cs1)))))
 (define (col-casey? sens) (if (%eq? sens "case") #t (%eq? sens "variant")))
 (define (col-cmp-keys x y casey?)
