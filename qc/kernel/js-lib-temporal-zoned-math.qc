@@ -12,7 +12,7 @@
         (bi "until" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-diff-of rl (zdt-of t) v o #f)))
         (bi "since" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-diff-of rl (zdt-of t) v o #t)))
         (bi "round" 1 (quote any) (quote (any)) (fn (t v) (zdt-round rl (zdt-of t) v)))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (zdt-text (zdt-of t) EMPTY)))))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (dtf-temporal-text (zdt-of t) a b)))))
 (define (zdt-with rl o v opts)
   (let* ((c (zdt-cal o)) (F (partial-fields v c ZDT-WITH-FIELDS)) (zo (zdt-read-opts opts (quote prefer)))
          (f (zdt-fields o)) (d (cal-iso-to-cal c (nth f 0) (nth f 1) (nth f 2))))

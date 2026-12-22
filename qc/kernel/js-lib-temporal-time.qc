@@ -144,7 +144,7 @@
             (fn (t v) (bool (= 0 (tt-cmp (tt-ns (tt-slots t)) (tt-ns (tt-from-value v (quote ()))))))))
         (bi "toString" 0 (quote any) (quote (any)) (fn (t o) (tt-to-string (tt-slots t) o)))
         (bi "toJSON" 0 (quote any) (quote ()) (fn (t) (tt-text (tt-ns (tt-slots t)) TT-AUTO-PREC)))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (tt-text (tt-ns (tt-slots t)) TT-AUTO-PREC)))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (begin (tt-slots t) (dtf-temporal-text t a b))))
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote PlainTime-not-primitive))))))
 (define (install-plain-time-type r T)
   (let* ((P (plain-object-in r))
