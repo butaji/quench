@@ -207,8 +207,10 @@ impl Mem {
 
     pub fn static_next(&self) -> u64 { self.statics as u64 + (self.static_top as u64) * WORD }
 
-    pub fn statics_bytes(&self) -> Vec<u8> {
-        unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
+    pub fn static_from(&mut self, at: u64) { self.static_top = ((at - self.statics as u64) / WORD) as usize }
+
+    pub fn statics_bytes(&self, from: u64) -> Vec<u8> {
+        unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
     }
 
     /// Maps the static region of an image over the reserve. `offset` is page aligned and holds `STATE_WORDS` placeholder words, then `len` bytes of literals.
