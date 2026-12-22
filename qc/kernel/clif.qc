@@ -340,6 +340,7 @@
 (define (datum cx d)
   (cond ((%null? d) (k! (NIL-WORD)))
         ((pair? d) (static cx d))
+        ((%eq? (%kind d) (quote ptr)) (static cx d))
         ((sym? d) (if (mem? d (quote (#t #f))) (atom-val cx d) (static cx d)))
         (else (atom-val cx d))))
 (define (group-open! cx g)

@@ -476,7 +476,7 @@
 (define (main-of source) (let ((tree (source))) (if (parse-error? tree) tree (main-chunk tree))))
 (define (lua-run parse source args) (lua-start (program-new parse) source args))
 (define (lua-start st source args)
-  (%seg-bind (rec-new st (%load st S-MAIN) 0 XP-NONE 0 (quote ()) (quote ()) (quote ()) NO-XFER) (fn (z)
+  (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 (quote ()) (quote ()) (quote ()) NO-XFER) (fn (z)
          (begin (on-overflow (fn (u) (raise (quote "stack overflow"))))
                 (on-nomem (fn (u) (raise (quote "not enough memory"))))
                 (heap-on-probe! mem-probe)
