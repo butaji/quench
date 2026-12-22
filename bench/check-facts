@@ -26,3 +26,14 @@ awk '
   }
   END { if (!found) { print "FAIL missing kind test function" > "/dev/stderr"; exit 1 } }
 ' "$tmpdir/forms"
+
+# An SSA address can survive a write. A check made on only one arm cannot
+# justify a later access after the join, even when the object is already known.
+test "$(bench/worker-check run bench/slot-facts.qc)" = 80
+bench/worker-check show forms bench/slot-facts.qc > "$tmpdir/slots"
+awk '
+  BEGIN { RS = "[(]func " }
+  /^bump / { reuse = (gsub(/kq[.]fault4/, "") == 1 && gsub(/ bxor /, "") == 1) }
+  /^choose / { scoped = (gsub(/kq[.]fault4/, "") == 4) }
+  END { if (!reuse || !scoped) { print "FAIL block slot proof scope" > "/dev/stderr"; exit 1 } }
+' "$tmpdir/slots"

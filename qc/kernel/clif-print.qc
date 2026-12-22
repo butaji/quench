@@ -284,7 +284,7 @@
 (define (fn-state! n)
   (begin (set! nctr 0) (set! fmark (quote %p)) (set! ck 0) (set! holes (tab-new HOLES-SIZE))
          (set! blocks (quote ())) (set! cur (quote ())) (set! env (tab-new n)) (set! ints (tab-new 64)) (set! unboxed (tab-new 64))
-         (set! objs (tab-new 64)) (set! hdrs (tab-new 64)) (set! loads (tab-new 64)) (set! undo (quote ())) (set! bools (tab-new 64)) (set! tests (tab-new 64)) (set! raws (tab-new 64)) (set! word-facts (tab-new 64)) (set! kconsts (tab-new 64))))
+         (set! objs (tab-new 64)) (set! hdrs (tab-new 64)) (set! checked-slots (tab-new 16)) (set! loads (tab-new 64)) (set! undo (quote ())) (set! bools (tab-new 64)) (set! tests (tab-new 64)) (set! raws (tab-new 64)) (set! word-facts (tab-new 64)) (set! kconsts (tab-new 64))))
 (define (shim-op name as) (shim (%symcat (quote kq_op) (num->sym-digits (len as))) (%cons (sym-index name) (map bx as))))
 (define (op name as)
   (begin (at! name) (let ((a (if (%null? as) 0 (%car as))) (b (if (%null? as) 0 (if (%null? (%cdr as)) 0 (cadr as)))))
