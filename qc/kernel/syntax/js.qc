@@ -672,13 +672,15 @@
     (let ((c (at p)))
       (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
             ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
-            (else (%lt 127 c))))))
+            (else (unclear-byte? c))))))
+; a byte after a name that may hold more of the token (a line break or other blank, a non-ASCII byte): the token scan decides
+(define (unclear-byte? c) (if (%lt 127 c) 1 (if (space? c) 1 (newline? c))))
 ; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
 (define (after-name-may? ch) (after-name-may-be? ch -1 -1))
 (define (after-name-may-be? ch ch2 ch3)
   (let ((p TEND))
     (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
-    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (%lt 127 c))))))))
+    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (unclear-byte? c))))))))
 ; a shorthand property's name is followed by , or } or = (one lookahead)
 (define (peek-short-follow?)
   (let ((m (mark)))
