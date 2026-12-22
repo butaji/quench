@@ -247,8 +247,10 @@
                (if (fresh) img
                    (let ((tmp (cat (list img ".tmp"))))
                      (begin (run! (quote image) (list tmp (job-term (%symcat lang "-main") (in-root (cat (list "qc/qx/" lang "-main.qc"))) (quote ()))) 7)
-                            (each (fn (n) (if (starts? (cat (list lang "-main.")) n) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES)))
-                            (if (%sys-rename tmp img) img (fail (%symcat "cannot write " img))))))))))
+                            (if (%sys-rename tmp img) (begin (drop-stale lang (cat (list lang "-main." key ".img"))) img) (fail (%symcat "cannot write " img))))))))))
+; removes the images of lang other than the file named keep
+(define (drop-stale lang keep)
+  (each (fn (n) (if (if (starts? (cat (list lang "-main.")) n) (if (%eq? n keep) #f #t) #f) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES))))
 (define (job-on tier kind file args)
   (let ((t (job-term kind file args)))
     (case tier
