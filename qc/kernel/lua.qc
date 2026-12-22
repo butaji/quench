@@ -430,9 +430,10 @@
 (define (not-apply v d) (if (truthy? v) #f #t))
 (define (cx-raise msg) (fn (env) (lua-raise msg)))
 (define (cx-else e sc t)
-  (cond ((%eq? t (quote nil)) (cx-const (quote ())))
-        (else (let ((ap (binop-of t)))
-                (if (not-null? ap) (cx-binop e sc ap) (cx-raise (quote unsupported-expression)))))))
+  (case t
+    ((nil) (cx-const (quote ())))
+    ((+ - * / % // ^ & | ~ << >> == ~= .. < <= > >=) (cx-binop e sc (binop-of t)))
+    (else (cx-raise (quote unsupported-expression)))))
 (define (cx e sc)
   (let ((t (%car e)))
     (case t
