@@ -67,7 +67,7 @@ These checks omit the scoring driver and cannot establish a speed ratio.
    against the projection laws before collecting results. Use shared operation
    definitions for Rust, LLVM and Cranelift. Verify each lowering against
    the same execution cases, including exceptions, overflow and aliasing.
-2. **Keep program structure static.** In [the JS interpreter](../qc/js-interp.qc),
+2. **Keep program structure static.** In the JS interpreter (`git show a5a751b94e:qc/js-interp.qc`),
    separate names, binding modes, lexical depths and resume positions from
    mutable cells, receiver values and arguments. Preserve dynamic lookup for
    proxies, `with` and direct eval. In [binding-time analysis](../qc/mix-bta.qc),

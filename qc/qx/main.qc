@@ -227,14 +227,23 @@
 ; a Lua chunk or JS script on the clif tier: its language's image run on FILE and ARGS, as quench runs it
 (define (native-main lang file args) (outcome (quote native) (%cons (main-image lang) (%cons file (map (fn (a) (%sys-text a)) args))) 7))
 ; the machine-code image of qc/qx/LANG-main.qc (the runtime and parser, reading the program at run time),
-; made once per build of qx and kept beside it; the first job to need it makes it under a lock
+; kept in the tree's target/qx-image/ by the hash of its sources and of qx, so it follows edits of the QC it
+; is made of; the first job to need it makes it under a lock
+(define (IMAGES) (in-root "target/qx-image"))
+(define (image-sources lang)
+  (append (in-roots (list "qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc" (cat (list "qc/qx/" lang "-main.qc"))))
+          (append (map (fn (f) (in-root f)) (%car (lang-row (if (%eq? lang "js") (quote js-front) lang))))
+                  (spec-files (if (%eq? lang "js") (JS-FILES) (LUA-FILES))))))
 (define (main-image lang)
-  (let* ((img (cat (list (EXE) "." lang "-main.img"))) (fresh (fn () (not (< (%sys-mtime img) (%sys-mtime (EXE)))))))
+  (let* ((key (itos (%rem (+ (* 31 (hashes (image-sources lang) 7)) (%sys-mtime (EXE))) 140737488355327)))
+         (img (cat (list (IMAGES) "/" lang "-main." key ".img"))) (fresh (fn () (< 0 (%sys-mtime img)))))
     (if (fresh) img
-        (begin (%sys-lock (%symcat img ".lock"))
+        (begin (%sys-run (list (list "mkdir" "-p" (IMAGES))) 10000)
+               (%sys-lock (cat (list (IMAGES) "/" lang ".lock")))
                (if (fresh) img
-                   (let ((tmp (cat (list img ".tmp")))) 
+                   (let ((tmp (cat (list img ".tmp"))))
                      (begin (run! (quote image) (list tmp (job-term (%symcat lang "-main") (in-root (cat (list "qc/qx/" lang "-main.qc"))) (quote ()))) 7)
+                            (each (fn (n) (if (starts? (cat (list lang "-main.")) n) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES)))
                             (if (%sys-rename tmp img) img (fail (%symcat "cannot write " img))))))))))
 (define (job-on tier kind file args)
   (let ((t (job-term kind file args)))

@@ -124,14 +124,15 @@
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
         (else (cx-branch (cx (%car ks) sc) (cblock (%cdr (%car (%cdr ks))) sc)
                          (cs-if (%cdr (%cdr ks)) sc)))))
-; a loop's body is a level: each round runs on a fresh frame, so a closure keeps that round's locals
+; a loop's body is a level: each round runs on a frame, so a closure keeps that round's locals; a body with no
+; closure gets one frame per run of the loop instead (level-loop0)
 (define (cs-while s sc)
-  (let ((c (cx (kid s 1) sc)) (b (level-run0 sc (fn (lsc) (cblock (%cdr (kid s 2)) lsc)))))
-    (fn (env) (loop-while c b env))))
+  (let ((c (cx (kid s 1) sc)) (b (level-loop0 sc (kid s 2) (fn (lsc) (cblock (%cdr (kid s 2)) lsc)))))
+    (fn (env) (loop-while c (b env) env))))
 (define (cs-repeat s sc)
   (let* ((ss (%cdr (kid s 1)))
-         (b (level-run0 sc (fn (lsc) (let ((scs (block-scopes ss lsc))) (cblock-end ss scs (until-end (cx (kid s 2) (last-of scs)))))))))
-    (fn (env) (repeat-loop b env))))
+         (b (level-loop0 sc (list2 (kid s 1) (kid s 2)) (fn (lsc) (let ((scs (block-scopes ss lsc))) (cblock-end ss scs (until-end (cx (kid s 2) (last-of scs)))))))))
+    (fn (env) (repeat-loop (b env) env))))
 ; the body's end is the until test, in the body's scope; CONT goes round again
 (define (until-end c) (fn (env) (if (truthy? (c env)) NORMAL CONT)))
 (define (repeat-loop b env)
@@ -139,9 +140,9 @@
     (if (%eq? r CONT) (repeat-loop b env) (if (%eq? r BREAK) NORMAL r))))
 (define (cs-forin s sc)
   (let ((names (%cdr (kid s 1))) (es (cx-list (%cdr (kid s 2)) sc cxm))
-        (b (level-run sc (%cdr (kid s 1)) (fn (lsc) (cblock (%cdr (kid s 3)) lsc)))))
+        (b (level-loopn sc (kid s 3) (%cdr (kid s 1)) (fn (lsc) (cblock (%cdr (kid s 3)) lsc)))))
     (fn (env) (let ((vs (es env)))
-                (forin-loop (first vs) (nth-arg vs 1) (nth-arg vs 2) names b env)))))
+                (forin-loop (first vs) (nth-arg vs 1) (nth-arg vs 2) names (b env) env)))))
 ; the iterator f is called with the state and the control value until it gives nil
 (define (forin-loop f st ctl names b env)
   (let ((rs (call f (quote ()) (list2 st ctl))))
@@ -151,8 +152,8 @@
               (if (%eq? r BREAK) NORMAL r))))))
 (define (cs-fornum s sc)
   (let ((start (cx (kid s 2) sc)) (limit (cx (kid s 3) sc)) (here (%cons (pos-of s sc) EMPTY))
-        (step (cx-step (kid s 4) sc)) (b (level-run1 sc (kid s 1) (fn (lsc) (cblock (%cdr (kid s 5)) lsc)))))
-    (fn (env) (let* ((i0 (start env)) (lim (limit env)) (st (step env))) (for-start i0 lim st b env here)))))
+        (step (cx-step (kid s 4) sc)) (b (level-loop1 sc (kid s 5) (kid s 1) (fn (lsc) (cblock (%cdr (kid s 5)) lsc)))))
+    (fn (env) (let* ((i0 (start env)) (lim (limit env)) (st (step env))) (for-start i0 lim st (b env) env here)))))
 (define (cx-step x sc) (if (%eq? (%kind x) (quote list)) (cx x sc) (cx-const 1)))
 ; the numeric for: an integer loop when the start and the step are integers, else a float loop
 (define (for-start i0 lim st b env here)
