@@ -69,7 +69,7 @@
     (if (< 0 (%sys-mtime path)) path
         (let ((tmp (cat (list path "." (itos (%sys-clock)) "." (itos (%rem (%hash (%sys-show (%sys-args))) 1000000)) ".tmp"))))
           (begin (%sys-run (list (list "mkdir" "-p" dir)) 10000) (timed-step label (fn () (make tmp path)))
-                 (if (%sys-rename tmp path) path (fail (%symcat "cannot write " path))))))))
+                 (if (if (%sys-rename tmp path) 1 (< 0 (%sys-mtime path))) path (fail (%symcat "cannot write " path))))))))
 (define STARTED (%sys-clock))
 (define (last-of xs) (if (%null? (%cdr xs)) (%car xs) (last-of (%cdr xs))))
 (define (base-of p) (%slice p (%byte-len (dir-of p)) (%byte-len p)))
@@ -203,7 +203,7 @@
 (define (lang-row lang)
   (case lang
     ((qc) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/qc.qc") qc-parse)))
-    ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/scan.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
+    ((lua) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/lua-limits.qc" "qc/kernel/syntax/lua-lex.qc" "qc/kernel/syntax/lua.qc") lua-parse)))
     ((js) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") js-parse)))
     ((js-front) (quote (("qc/kernel/lib/list.qc" "qc/kernel/lib/f64.qc" "qc/kernel/lib/table.qc" "qc/kernel/syntax/core.qc" "qc/kernel/syntax/js-lex.qc" "qc/kernel/syntax/js-regex.qc" "qc/kernel/syntax/js-regex-class.qc" "qc/kernel/syntax/js.qc" "qc/kernel/syntax/js-expr.qc" "qc/kernel/syntax/js-class.qc" "qc/kernel/syntax/js-module.qc" "qc/kernel/syntax/js-early.qc" "qc/kernel/syntax/js-early-expr.qc") (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
