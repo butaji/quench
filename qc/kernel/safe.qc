@@ -1,7 +1,6 @@
 (define ARITH-OPS (tbl-set-of (quote (%add %sub %mul %and %or %xor %shl %shr))))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (has-id? x xs) (any? (fn (y) (%eq y x)) xs))
-(define (known-fn s by n) (if (tag? n (quote A)) (tbl-get by (call-head n) #f) #f))
 (define (collects-here? n by)
   (cond ((alloc-node? n) #t)
         ((tag? n (quote A)) (if (tbl-has? by (call-head n)) #f #t))

@@ -95,7 +95,7 @@
   (if (pr-finite? n) (%cons (pr-neg-num? n) (str-codes (to-string (pr-abs n)) 0)) #f))
 (define (pr-neg-num? n) (if (int? n) (%lt n 0) (%flt n 0.0)))
 (define (pr-mag-str s)
-  (let* ((cs (str-codes s 0)) (neg (%eq? (pr-car-or cs 0) 45)) (body (if (pr-sign? (pr-car-or cs 0)) (%cdr cs) cs)))
+  (let* ((cs (str-codes s 0)) (neg (%eq? (pr-car-or cs 0) 45)) (body (if (pr-sign? (pr-car-or cs 0)) (str-codes s 1) cs)))
     (if (pr-dec-codes? body #f #f) (%cons neg body) (pr-mag-num (to-number s)))))
 (define (pr-car-or xs d) (if (%null? xs) d (%car xs)))
 (define (pr-sign? c) (if (%eq? c 45) #t (%eq? c 43)))
