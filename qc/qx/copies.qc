@@ -1,5 +1,5 @@
 (define TOPS-FN 97) (define NEW-FNS 98) (define WEIGHTS 99) (define ORIGIN 100)
-(define COPY-MOST 300)
+(define COPY-MOST 150)
 (define (per-use cx t)
   (begin (%store cx TOPS-FN (tab-new 4096)) (%store cx NEW-FNS (tab-new 4096)) (%store cx WEIGHTS (tab-new 4096)) (%store cx ORIGIN (tab-new 4096))
          (note-tops! cx t) (with-new cx (used-tops cx t))))
