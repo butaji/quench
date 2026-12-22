@@ -65,7 +65,7 @@
   (case op
     ((%state) (at-sites INT (list (%load cx STATE-SITE))))
     ((%addr) (addr-fact cx a))
-    ((%ptr) (if (address? a) (made 16 0 MOST (f-sites a)) (begin (leak! cx a) TOP)))
+    ((%ptr) (made 16 0 MOST (if (address? a) (f-sites a) (quote ()))))
     ((%peek) (raw-get cx (%car as) a))
     (else (begin (raw-put! cx (%car as) a b) b))))
 (define (raw-open! cx)
