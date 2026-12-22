@@ -14,8 +14,7 @@ pub fn pack(out: &str, seed: &str, programs: &[(String, String)]) -> Result<(), 
         bytes.extend_from_slice(&(program.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&program);
     }
-    let body = (bytes.len() - start) as u64;
-    bytes.extend_from_slice(&body.to_le_bytes());
+    bytes.extend_from_slice(&((bytes.len() - start) as u64).to_le_bytes());
     bytes.extend_from_slice(MAGIC);
     let tmp = format!("{out}.tmp-{}", std::process::id());
     std::fs::write(&tmp, &bytes).map_err(|e| format!("{tmp}: {e}"))?;

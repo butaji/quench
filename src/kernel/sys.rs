@@ -254,10 +254,6 @@ pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> {
     build(m, &v)
 }
 
-pub fn show_text(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    m.alloc_str(text(&lift(a[0])).as_bytes())
-}
-
 pub fn set_args_op(_: &Mem, a: &[W]) -> Result<W, Fault> {
     let v: Vec<String> = items(&lift(a[0])).iter().map(text).collect();
     set_args(&v);

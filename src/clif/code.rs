@@ -31,19 +31,13 @@ const JIT: libc::c_int = libc::MAP_JIT;
 const JIT: libc::c_int = 0;
 
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
-    jit_write_protect(0);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    unsafe { libc::pthread_jit_write_protect_np(0) };
     let r = f();
-    jit_write_protect(1);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    unsafe { libc::pthread_jit_write_protect_np(1) };
     r
 }
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn jit_write_protect(enabled: libc::c_int) {
-    unsafe { libc::pthread_jit_write_protect_np(enabled) };
-}
-
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-fn jit_write_protect(_enabled: libc::c_int) {}
 
 impl Arena {
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
@@ -130,12 +124,6 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
     if let Some(body) = std::fs::read(&file).ok().and_then(|b| Body::read(&b, &ctx.func)) {
         return Ok(body);
     }
-    let body = compile(isa, ctx, names.len())?;
-    let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
-    Ok(body)
-}
-
-fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known: usize) -> Result<Body, String> {
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
@@ -146,12 +134,14 @@ fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known
             return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
         };
         let name = &ctx.func.params.user_named_funcs()[*reff];
-        if name.namespace != 0 || name.index as usize >= known {
+        if name.namespace != 0 || name.index as usize >= names.len() {
             return Err(format!("{}: a reference to an unknown function", ctx.func.name));
         }
         relocs.push((r.offset, r.kind, name.index, r.addend, reff.as_u32()));
     }
-    Ok(Body { code, relocs, runs })
+    let body = Body { code, relocs, runs };
+    let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
+    Ok(body)
 }
 
 struct Body {
@@ -226,10 +216,6 @@ impl Unit {
         self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
     }
 
-    pub fn id(&self, name: &str) -> Option<FuncId> {
-        self.names.get(name).copied()
-    }
-
     pub fn declare_shim(&mut self, name: &str, sig: &Signature) -> Result<FuncId, String> {
         if let Some(&id) = self.names.get(name) {
             return Ok(id);
@@ -264,14 +250,12 @@ impl Unit {
         let isa = &*self.isa;
         let names: Vec<String> = self.decls.iter().map(|d| d.name.clone()).collect();
         let (names, ops) = (&names, &self.ops);
-        let bodies: Vec<Result<Vec<(FuncId, Body)>, String>> = std::thread::scope(|s| {
+        let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
             let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
-            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect()
-        });
-        for part in bodies {
-            for (id, body) in part? {
-                self.bodies[id as usize] = Some(body);
-            }
+            parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
+        })?;
+        for (id, body) in bodies.into_iter().flatten() {
+            self.bodies[id as usize] = Some(body);
         }
         Ok(())
     }
@@ -287,51 +271,33 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self
-            .decls
-            .iter()
-            .enumerate()
-            .map(|(i, d)| match (d.shim, &self.bodies[i]) {
-                (Some(a), _) => a,
-                (None, Some(_)) => base + offs[i],
-                (None, None) => 0,
-            })
-            .collect();
-        let shims = self.shim_sites(base, &offs)?;
+        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or(self.bodies[i].as_ref().map(|_| base + offs[i])).unwrap_or(0)).collect();
         let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
-        writing(|| self.place(base, &offs, &addrs))?;
+        let shims = writing(|| self.place(base, &offs, &addrs))?;
         flush_icache(base, size);
         Ok(Linked { addrs, shims, runs, ops: self.ops })
     }
 
-    fn shim_sites(&self, base: usize, offs: &[usize]) -> Result<Sites, String> {
-        let mut sites = Sites::new();
-        for (i, b) in self.bodies.iter().enumerate() {
-            for &(offset, kind, target, _, _) in b.iter().flat_map(|b| &b.relocs) {
-                let d = &self.decls[target as usize];
-                if d.shim.is_some() {
-                    if kind != Reloc::Abs8 {
-                        return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
-                    }
-                    sites.push((base + offs[i] + offset as usize, d.name.clone()));
-                }
-            }
-        }
-        Ok(sites)
-    }
-
-    fn place(&self, base: usize, offs: &[usize], addrs: &[usize]) -> Result<(), String> {
+    fn place(&self, base: usize, offs: &[usize], addrs: &[usize]) -> Result<Sites, String> {
+        let mut shims = Sites::new();
         for (i, b) in self.bodies.iter().enumerate() {
             let Some(b) = b else { continue };
             let at = base + offs[i];
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
             for &(offset, kind, target, addend, _) in &b.relocs {
                 let site = at + offset as usize;
+                let d = &self.decls[target as usize];
+                if d.shim.is_some() {
+                    if kind != Reloc::Abs8 {
+                        return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
+                    }
+                    shims.push((site, d.name.clone()));
+                }
                 let what = (addrs[target as usize] as i64 + addend) as isize;
                 apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
             }
         }
-        Ok(())
+        Ok(shims)
     }
 }
 
