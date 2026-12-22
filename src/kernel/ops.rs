@@ -1,7 +1,7 @@
 
 use std::io::Write;
 
-use super::mem::{self, Fault, K_BLOCK, K_CLO, K_KONT, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::mem::{self, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
 use super::show_w;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
@@ -171,7 +171,7 @@ fn kind(m: &Mem, w: W) -> usize {
         match mem::kind_of(w) {
             K_BLOCK => 2,
             K_STR => 4,
-            K_CLO | K_KONT => 3,
+            K_CLO => 3,
             K_PAIR => 6,
             _ => if m.int(w).is_some() { 0 } else { 5 },
         }

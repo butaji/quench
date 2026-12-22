@@ -10,7 +10,12 @@
          (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0)))
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
-     (gc-set S-IN-REFILL (if ok 0 2)))))
+     (if ok (gc-set S-IN-REFILL 0) (gc-spent n)))))
+(gc-spent
+ (fn (n)
+   (let ((h (gc-st S-NOMEM)))
+     (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
+         (gc-set S-IN-REFILL 2)))))
 (gc-find
  (fn (n at fr lb)
    (if (%lt at fr)
@@ -48,8 +53,7 @@
          (fs (gc-fin-save ms0))
          (wz (%poke (gc-weak-cnt) 0))
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
-         (t2 (gc-words (gc-st S-FRAMES-LO) (%sub (gc-st S-FRAMES-TOP) 8) t1 lo fr lines e))
-         (t3 (gc-words (%add (%state) (%shl S-REFILL 3)) (%add (%state) (%shl S-OVERFLOW 3)) t2 lo fr lines e))
+         (t3 (gc-words (%add (%state) (%shl S-REFILL 3)) (%add (%state) (%shl S-NOMEM 3)) t1 lo fr lines e))
          (t4 (gc-words (gc-st S-GLOBALS-LO) (%sub (gc-st S-GLOBALS-HI) 8) t3 lo fr lines e))
          (dr (gc-drain t4 ms lo fr lines e))
          (fin (gc-fin-scan (%peek ms0) (quote ()) (%cdr gc-fin) (%cdr gc-fin) ms lo fr lines e))
@@ -101,7 +105,7 @@
          (gc-release (%add b BLOCK-BYTES) fr (%add l LINES-PER-BLOCK)))
        0)))
 (gc-empty? (fn (l end) (if (%lt l end) (if (%feq (%peek l) 0.0) (gc-empty? (%add l 8) end) 0) 1)))
-(gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub MARKS-RESERVE 8))))
+(gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
 (gc-weak-push
  (fn (a)
    (let ((c (gc-weak-cnt)) (n (%peek c)) (s (%poke (%sub c (%shl (%add n 1) 3)) a)))
@@ -193,3 +197,4 @@
          (gc-fin-revive (%cdr l) stop ms lo fr lines e)))))
 (heap-boot (gc-set S-REFILL heap-refill))
 (on-overflow (fn (f) (gc-set S-OVERFLOW f)))
+(on-nomem (fn (f) (gc-set S-NOMEM f)))

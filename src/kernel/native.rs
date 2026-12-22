@@ -272,7 +272,7 @@ const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()
-        .stack_size(STACK_BYTES)
+        .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || {
             super::sys::set_args(&args);
             run_here(&bytes)
