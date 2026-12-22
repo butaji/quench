@@ -5,6 +5,7 @@
     (begin
       (def-builtins O (object-static-rows))
       (def-builtins OBJP (object-proto-rows))
+      (def-builtins OBJP (object-annexb-rows))
       (def-accessor OBJP (quote __proto__)
         (native "get __proto__" 0 (bi-run (quote obj) (quote ()) (fn (t) (get-proto t))))
         (native "set __proto__" 1 (bi-run (quote any) (quote (any)) (fn (t p) (proto-set t p))))
@@ -57,6 +58,25 @@
         (bi "groupBy" 2 (quote any) (quote (any any)) (fn (t items cb) (object-group-by items cb)))))
 
 ; Object.prototype's method rows. hasOwnProperty and propertyIsEnumerable take the key before ToObject(this): this is any.
+; Annex B accessor methods (__defineGetter__, __defineSetter__, __lookupGetter__, __lookupSetter__), in spec order:
+; ToObject(this), then the callable check, then ToPropertyKey; the lookup walks the chain with [[GetOwnProperty]] and [[GetPrototypeOf]]
+(define (ao-define-accessor t p f side)
+  (let* ((o (to-object t)))
+    (begin (if (callable? f) 0 (throw-type (quote getter-not-callable)))
+           (define-or-throw o (to-key p) (if side (mkdesc (quote ()) (quote ()) f 838) (mkdesc (quote ()) f (quote ()) 806)))
+           (quote ()))))
+(define (ao-lookup o k side)
+  (let ((e (gopd o k)))
+    (if (%null? e)
+        (let ((p (get-proto o))) (if (%eq? p NULL) (quote ()) (ao-lookup p k side)))
+        (if (accessor? e) (%load (%load e 1) side) (quote ())))))
+(define (ao-lookup-of t p side)
+  (let* ((o (to-object t)) (k (to-key p))) (ao-lookup o k side)))
+(define (object-annexb-rows)
+  (list (bi "__defineGetter__" 2 (quote any) (quote (any any)) (fn (t p g) (ao-define-accessor t p g #f)))
+        (bi "__defineSetter__" 2 (quote any) (quote (any any)) (fn (t p f) (ao-define-accessor t p f #t)))
+        (bi "__lookupGetter__" 1 (quote any) (quote (any)) (fn (t p) (ao-lookup-of t p 0)))
+        (bi "__lookupSetter__" 1 (quote any) (quote (any)) (fn (t p) (ao-lookup-of t p 1)))))
 (define (object-proto-rows)
   (list (bi "hasOwnProperty" 1 (quote any) (quote (any)) (fn (t v) (let ((k (to-key v))) (bool (has-own? (to-object t) k)))))
         (bi "propertyIsEnumerable" 1 (quote any) (quote (any)) (fn (t v) (let* ((k (to-key v)) (e (gopd (to-object t) k))) (if (%null? e) #f (bool (has-flag? e 2))))))
