@@ -1,6 +1,6 @@
 (define OPAQUE (made ANY LEAST MOST (quote ())))
 (define (address? f) (if (known-sites? f) (if (%null? (f-sites f)) 0 1) 0))
-(define (at-sites f sites) (made (f-kinds f) (f-lo f) (f-hi f) sites))
+(define (at-sites f sites) (whole (f-kinds f) (f-lo f) (f-hi f) (f-lits f) sites))
 (define (moved cx r a b)
   (cond ((address? a) (at-sites r (if (address? b) (f-sites (either cx a b)) (f-sites a))))
         ((address? b) (at-sites r (f-sites b)))
@@ -48,7 +48,6 @@
     (if (%null? (s-fields s)) 0
         (map (fn (x) (cell-grow! cx (caps-cell cx s) (fact-of cx x))) (free-p (list (quote fn) (b-params b) (b-body b)) (fn (x) (inner-name? cx x)))))))
 (define (inner-name? cx x) (if (tab-get (%load cx MAIN-VALS) x) 0 (let ((b (is-on? (%load cx FNS) x))) (if (%eq? b 0) 1 (if (%eq? (b-unit b) x) 0 1)))))
-(define (s-pair? s) (pair? (lookup (quote %car) (s-fields s))))
 (define (pair-word cx s key) (cell-read cx (field-cell s key NONE)))
 (define (raw-put! cx a f v)
   (begin (if (if (address? f) (mem-site? (%load cx STATE-SITE) (f-sites f)) 0) (leak! cx v) 0)
