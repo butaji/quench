@@ -3,6 +3,7 @@
 (define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
 (define (reverse xs) (rev xs (quote ())))
 (define (map f xs) (if (%null? xs) (quote ()) (let ((y (f (%car xs)))) (%cons y (map f (%cdr xs))))))
+(define (each f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each f (%cdr xs)))))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? (%car xs) x) 1 (mem? x (%cdr xs)))))
 (define SCAN-MAX 8)
 (define TAB-MIN 8)

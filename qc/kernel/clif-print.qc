@@ -303,7 +303,7 @@
 (define (init-of name) (%symcat (quote init:) name))
 (define (printer-context st tab init m)
   (let ((cx (%alloc FIELDS))) (begin
-    (%store cx FMARK (quote %n)) (%store cx ORIGIN (tab-new 4096)) (%store cx READS (quote ())) (%store cx QUEUE (empty-queue (%alloc LEVELS) 0)) (%store cx ADDRESSED (quote ())) (%store cx SITES (%alloc 1024)) (%store cx CUR-HEAD (quote ())) (%store cx FILLED (quote ())) (%store cx LOOP-RAWN (quote ())) (%store cx LOOP-FLAGS (quote ()))
+    (%store cx FMARK (quote %n)) (%store cx ORIGIN (tab-new 4096)) (%store cx READS (quote ())) (%store cx FN-NAMES (quote ())) (%store cx TRAIL (quote ())) (%store cx QUEUE (empty-queue (%alloc LEVELS) 0)) (%store cx ADDRESSED (quote ())) (%store cx SITES (%alloc 1024)) (%store cx CUR-HEAD (quote ())) (%store cx FILLED (quote ())) (%store cx LOOP-RAWN (quote ())) (%store cx LOOP-FLAGS (quote ()))
     (%store cx STATE st)
     (%store cx TABLE tab)
     (%store cx OPEN m)
