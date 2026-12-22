@@ -462,7 +462,7 @@
     (begin (fill-items argt args 1)
            (set! TYPE-MTS (mk-table (list (%cons TM-STR STRMT))))
            (fill-kv g LIB)
-           (set! LOADED (fill-kv (mktable) (%cons (%cons (quote _G) g) (lib-modules LIB))))
+           (set! LOADED (fill-kv (mktable) (%cons (%cons (quote _G) g) (keep (fn (x) (table? (%cdr x))) LIB))))
            (set-own pkg (quote loaded) LOADED)
            (set-own LOADED (quote package) pkg)
            (set! REGISTRY (make-registry LOADED))
