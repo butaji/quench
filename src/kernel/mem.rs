@@ -212,6 +212,9 @@ impl Mem {
         Ok(W::ptr(cur))
     }
 
+    /// The address the next static object gets.
+    pub fn static_next(&self) -> u64 { self.statics as u64 + (self.static_top as u64) * WORD }
+
     /// A literal object: in the static region, never collected.
     pub fn alloc_static(&mut self, kind: u64, size: usize) -> W {
         let at = self.static_top;

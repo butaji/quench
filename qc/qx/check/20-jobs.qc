@@ -13,7 +13,8 @@
   (let ((status (nth r 0)))
     (if (= status 0) (nth r 2)
         (if (= status -1) (%symcat (quote timeout-after-ms-) (itos (nth r 1)))
-            (%symcat (quote error:) (text (line (bytes (nth r 3)))))))))
+            ; a job that stops with nothing on stderr (a fault in machine code) said why on stdout
+            (if (%null? (bytes (nth r 3))) (nth r 2) (%symcat (quote error:) (text (line (bytes (nth r 3))))))))))
 ; The jobs' results: (status ms stdout stderr) each, in job order.
 (define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3 4)))) (range 0 (%sys-run js (limit)))))
 (define (run-jobs js) (map outcome (run-all js)))
