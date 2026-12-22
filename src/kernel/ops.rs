@@ -113,6 +113,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%ptr", 1, |m, a| Ok(W::ptr(addr(m, a[0])?))),
     ("%addr", 1, |_, a| Ok(W::uint(a[0].payload()))),
     ("%state", 0, |m, _| Ok(W::uint(m.state_addr()))),
+    ("%roots", 1, |m, a| Ok(W::uint(super::native::roots(int(m, a[0])? as u64)))),
     ("%madvise", 2, |m, a| {
         unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, addr(m, a[1])? as usize, libc::MADV_DONTNEED) };
         Ok(W::ZERO)

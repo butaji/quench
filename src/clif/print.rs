@@ -277,6 +277,7 @@ impl<'a> Fn<'a, '_> {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
             "return" | "return_call" | "return_call_indirect" | "jump" | "brif" | "trapz" => self.exit(op, a).map(|()| vec![]),
+            "root" => { if let v @ Datum::Sym(_) = arg(op, a, 0)? { let x = self.val(v)?; self.builder.declare_value_needs_stack_map(x) } Ok(vec![]) }
             "pin" => { let x = self.val(arg(op, a, 0)?)?; self.builder.ins().set_pinned_reg(x); Ok(vec![]) }
             "at" => { let id = self.module.op_id(sym(arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
