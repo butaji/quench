@@ -187,6 +187,14 @@ impl Mem {
         m
     }
 
+    /// The offset of pointer payload `a` in its region (heap or static; else the address): the same in every
+    /// run of a program, so a hash of it, and the cost of a table keyed by it, is too.
+    pub fn region_offset(&self, a: u64) -> u64 {
+        let (lo, hi) = (self.st(S_HEAP_LO).payload(), self.st(S_HEAP_HI).payload());
+        let sl = self.statics as u64;
+        if (lo..hi).contains(&a) { a - lo } else if (sl..sl + STATIC_RESERVE).contains(&a) { (a - sl) | (1 << 46) } else { a }
+    }
+
     /// The literal string of `bytes`, one object per text in the static region.
     pub fn static_str(&mut self, bytes: &[u8]) -> W {
         if let Some(&w) = self.strs.get(bytes) { return w }

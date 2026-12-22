@@ -76,7 +76,7 @@
 (define (rev-list xs acc) (if (%null? xs) acc (rev-list (%cdr xs) (%cons (%car xs) acc))))
 
 ; ---- receivers and arguments
-(define (col-this v cls name) (if (cls? v cls) (%load v 3) (throw-type name)))
+(define (col-recv v cls name) (if (cls? v cls) (%load v 3) (throw-type name)))
 (define (col-fn f) (if (callable? f) f (throw-type (quote not-a-function))))
 (define (col-proto nt dflt) (if (%null? nt) (throw-type (quote constructor-requires-new)) (proto-from nt dflt)))
 ; fills o from iterable through its adder method (Map: entries [k, v]; Set: values); a throw closes the iterator
@@ -115,7 +115,7 @@
 
 ; ---- Map
 (define MAPP (mkobj OBJP (quote object) (quote ())))
-(define (mp this) (col-this this (quote map) (quote not-a-Map)))
+(define (mp this) (col-recv this (quote map) (quote not-a-Map)))
 (define (mp-ctor this args nt)
   (col-fill (mkobj (col-proto nt MAPP) (quote map) (om-new)) (arg args 0) (quote set) #t))
 (define (mp-get this args nt) (om-get (mp this) (arg args 0)))
@@ -165,7 +165,7 @@
 
 ; ---- Set
 (define SETP (mkobj OBJP (quote object) (quote ())))
-(define (st this) (col-this this (quote set) (quote not-a-Set)))
+(define (st this) (col-recv this (quote set) (quote not-a-Set)))
 (define (st-new) (mkobj SETP (quote set) (om-new)))
 (define (st-ctor this args nt)
   (col-fill (mkobj (col-proto nt SETP) (quote set) (om-new)) (arg args 0) (quote add) #f))
@@ -261,14 +261,14 @@
 
 ;  ---- WeakMap, WeakSet, WeakRef, FinalizationRegistry: keys and targets are objects or symbols (CanBeHeldWeakly);
 ; the collector keeps every target alive here, so a registry's cleanup never runs
-(define (wk-ok? v) (if (obj? v) #t (jsym? v)))
+(define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (sym-registered? v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
 (define WEAKMAPP (mkobj OBJP (quote object) (quote ())))
 (define WEAKSETP (mkobj OBJP (quote object) (quote ())))
 (define WEAKREFP (mkobj OBJP (quote object) (quote ())))
 (define FINREGP (mkobj OBJP (quote object) (quote ())))
-(define (wm this) (col-this this (quote weakmap) (quote not-a-WeakMap)))
-(define (ws this) (col-this this (quote weakset) (quote not-a-WeakSet)))
+(define (wm this) (col-recv this (quote weakmap) (quote not-a-WeakMap)))
+(define (ws this) (col-recv this (quote weakset) (quote not-a-WeakSet)))
 (define (wm-ctor this args nt) (col-fill (mkobj (col-proto nt WEAKMAPP) (quote weakmap) (om-new)) (arg args 0) (quote set) #t))
 (define (ws-ctor this args nt) (col-fill (mkobj (col-proto nt WEAKSETP) (quote weakset) (om-new)) (arg args 0) (quote add) #f))
 (define (wm-rows)
@@ -285,9 +285,9 @@
         (list "has" 1 (fn (this args nt) (let ((h (ws this))) (if (wk-ok? (arg args 0)) (om-has? h (arg args 0)) #f))))))
 (define (wr-ctor this args nt)
   (let ((p (col-proto nt WEAKREFP))) (mkobj p (quote weakref) (wk-key (arg args 0)))))
-(define (wr-deref this args nt) (col-this this (quote weakref) (quote not-a-WeakRef)))
+(define (wr-deref this args nt) (col-recv this (quote weakref) (quote not-a-WeakRef)))
 ; a registry: [cleanup, cells], cells an ordered store of token -> list of held values (unregister by token)
-(define (fr this) (col-this this (quote finreg) (quote not-a-FinalizationRegistry)))
+(define (fr this) (col-recv this (quote finreg) (quote not-a-FinalizationRegistry)))
 (define (fr-ctor this args nt)
   (let* ((p (col-proto nt FINREGP)) (st (%alloc 2)))
     (begin (%store st 0 (col-fn (arg args 0))) (%store st 1 (om-new)) (mkobj p (quote finreg) st))))

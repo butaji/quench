@@ -22,15 +22,17 @@
       (let ((ws (after-total (%sys-parse (nth r 2)))))
         (if (%null? ws) #f (list (nth r 1) (nth ws 1) (costs (drop-n ws (PROF-HEADER-WORDS))))))
       #f))
-; prof's stderr: "total N instructions in M functions", a 5-word header, then rows of 5 words
-; (instructions % entries per function)
-(define (PROF-HEADER-WORDS) 11)
+; prof's stderr: "total N instructions in M functions", then rows of 6 words
+; (INSTRUCTIONS ENTRIES entries PER per FUNCTION)
+(define (PROF-HEADER-WORDS) 6)
+(define (PROF-ROW-WORDS) 6)
 (define (after-total ws) (cond ((%null? ws) ws) ((%eq? (%car ws) (quote total)) ws) (else (after-total (%cdr ws)))))
 (define (costs ws)
   (let ((t (tbl-new 0)))
     (let go ((ws ws))
-      (if (if (pair? ws) (pair? (drop-n ws 4)) #f)
-          (begin (tbl-put! t (nth ws 4) (+ (%car ws) (tbl-get t (nth ws 4) 0))) (go (drop-n ws 5)))
+      (if (if (pair? ws) (pair? (drop-n ws (- (PROF-ROW-WORDS) 1))) #f)
+          (let ((name (nth ws (- (PROF-ROW-WORDS) 1))))
+            (begin (tbl-put! t name (+ (%car ws) (tbl-get t name 0))) (go (drop-n ws (PROF-ROW-WORDS)))))
           t))))
 ; the results of one subject's programs summed: (OUTS TOTAL COSTS), #f if any failed
 (define (sum-results rs)

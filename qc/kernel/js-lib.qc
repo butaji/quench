@@ -1,7 +1,7 @@
 ; js-lib.qc: the JS builtins on js.qc's object model, and the hooks js.qc leaves to them. (lib-install G)
 ; fills the global object G once the realm's prototypes exist.
 (define (lib-install g)
-  (begin (install-object g) (install-function g) (install-error g) (install-array g) (install-prims g) (install-math g) (install-date g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
+  (begin (install-global g) (install-object g) (install-function g) (install-error g) (install-array g) (install-prims g) (install-math g) (install-date g) (install-promise g) (install-collections g) (install-symbol g) (install-dispose g) (install-reflect g) (install-proxy g) (install-intl g) (install-typed g) (install-json g) (install-regexp g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
@@ -41,11 +41,3 @@
 (define (str-chars s i) (if (%lt (%symbyte s i) 0) (quote ()) (%cons (char-at s i) (str-chars s (%add i 1)))))
 (define (str-index s t i) (if (%lt (%byte-len s) (%add i (%byte-len t))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))
-(define (parse-int s r)
-  (let* ((cs (trim-codes (str-codes s 0))) (neg (if (pair? cs) (%eq? (%car cs) 45) #f)) (cs1 (if (pair? cs) (if (if neg #t (%eq? (%car cs) 43)) (%cdr cs) cs) cs))
-         (rad (if (%null? r) 0 (to-int32 r)))
-         (hex (if (pair? cs1) (if (%eq? (%car cs1) 48) (if (pair? (%cdr cs1)) (if (%eq? (%car (%cdr cs1)) 120) #t (%eq? (%car (%cdr cs1)) 88)) #f) #f) #f))
-         (base (if (%eq? rad 0) (if hex 16 10) rad)) (cs2 (if (if hex (if (%eq? base 16) #t #f) #f) (%cdr (%cdr cs1)) cs1)))
-    (if (if (%lt base 2) #t (%lt 36 base)) NOTNUM
-        (let ((v (int-prefix cs2 base (quote ())))) (if (%null? v) NOTNUM (if neg (js-neg v) v))))))
-(define (int-prefix cs r acc) (if (%null? cs) acc (let ((d (digit-val (%car cs)))) (if (%lt d r) (int-prefix (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) acc))))

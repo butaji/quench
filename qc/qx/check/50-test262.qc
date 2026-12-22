@@ -3,7 +3,7 @@
 ; the kernel (`qx kq-js`) once per mode its flags allow, after the harness (assert.js, sta.js, the async
 ; printer, its includes). A test passes when no run shows an error (`(error`, `qx:`, `...Error:` up front)
 ; and an async one prints Test262:AsyncTestComplete; a negative test passes when every run errs naming
-; its type (a parse-phase one only has to err). A module test fails. `--list FILE` writes PASS/FAIL lines.
+; its type (a parse-phase one only has to err). Options: see t262-opts.
 (define (T262) (quote tests/test262/))
 (define (T262-SAMPLE) (quote (built-ins/Array/prototype/map)))
 (define (T262-LIMIT) 20000)
@@ -55,18 +55,21 @@
       (let ((names (%sys-list (cat (list (T262) (quote test/) path)))))
         (append-all (map (fn (n) (t262-walk (cat (list path (quote /) n)))) names)))))
 (define (strip-slash p) (let ((r (rev (bytes p) (quote ())))) (if (if (%null? r) #f (= (%car r) 47)) (text (rev (%cdr r) (quote ()))) p)))
-; A test's runs: (path neg flags (job ...)); each job's script is written to its own temp file.
-(define (t262-case path i)
-  (let ((src (%sys-read (cat (list (T262) (quote test/) path)))))
-    (let ((m (t262-meta src)))
-      (let ((incs (nth m 0)) (flags (nth m 1)))
-        (if (mem? (quote module) flags) (list path (nth m 2) flags (quote ()))
-            (let ((pre (prelude flags incs)))
-              (list path (nth m 2) flags
-                    (map (fn (k) (let ((f (cat (list (quote /tmp/qx-t262-) (itos i) (quote -) (itos k) (quote .js)))))
-                                   (%sys-write f (cat (list (nth (modes flags) k) pre src)))
-                                   (list (qx) (quote kq-js) f)))
-                         (range 0 (len (modes flags)))))))))))
+; A test's runs: (path neg flags (job ...)); each job's script is written to its own temp file. A job runs the
+; script on the prebuilt JS image (`qx job clif js`), or as bytecode (`qx kq-js`) with --bc; a module test runs
+; once, as a module (on the image only).
+(define (t262-case path i bc)
+  (let* ((src (%sys-read (cat (list (T262) (quote test/) path)))) (m (t262-meta src)) (flags (nth m 1))
+         (module (mem? (quote module) flags)) (pre (prelude flags (nth m 0))))
+    (list path (nth m 2) flags
+          (if (if module bc #f) (quote ())
+              (t262-jobs (if module (list (text (quote ()))) (modes flags)) (cat (list pre src)) i 0 bc module)))))
+(define (t262-jobs ms body i k bc module)
+  (if (%null? ms) (quote ())
+      (let ((f (cat (list (quote /tmp/qx-t262-) (itos i) (quote -) (itos k) (if module (quote .mjs) (quote .js))))))
+        (begin (%sys-write f (%symcat (%car ms) body))
+               (%cons (if bc (list (qx) (quote kq-js) f) (list (qx) (quote job) (quote clif) (quote js) f))
+                      (t262-jobs (%cdr ms) body i (+ k 1) bc module))))))
 (define (t262-err? out)
   (if (has-text? (quote "(error") out) #t
       (let ((bs (bytes out))) (if (prefix? (bytes (quote qx:)) bs) #t (if (find-tail (bytes (quote Error:)) (take bs 10)) #t #f)))))
@@ -79,24 +82,37 @@
 (define (t262-verdict c outs)
   (if (%null? (nth c 3)) (quote module)
       (let first ((os outs)) (if (%null? os) #t (let ((v (t262-run-ok c (%car os)))) (if (%eq? v #t) (first (%cdr os)) v))))))
-(define (t262-out r) (if (= (nth r 0) -1) (quote "(error timeout)") (%symcat (nth r 2) (nth r 3))))
+; a run's output; a run killed at the limit or ending with a nonzero status (a crash prints nothing) errs
+(define (t262-out r)
+  (if (= (nth r 0) -1) (quote "(error timeout)")
+      (if (= (nth r 0) 0) (%symcat (nth r 2) (nth r 3)) (cat (list (quote "(error exit ") (itos (nth r 0)) (quote ") ") (nth r 2) (nth r 3))))))
 (define (flat-line s) (text (map (fn (b) (if (= b 10) 32 (if (= b 9) 32 b))) (take (bytes s) 200))))
+; options before the filters: --list FILE (PASS/FAIL lines), --every N (every Nth file), --bc (bytecode, not the image)
+(define (t262-opts ws list-file every bc)
+  (if (if (%null? ws) #f (%eq? (%car ws) (quote --list))) (t262-opts (%cdr (%cdr ws)) (%car (%cdr ws)) every bc)
+      (if (if (%null? ws) #f (%eq? (%car ws) (quote --every))) (t262-opts (%cdr (%cdr ws)) list-file (%car (%sys-parse (%car (%cdr ws)))) bc)
+          (if (if (%null? ws) #f (%eq? (%car ws) (quote --bc))) (t262-opts (%cdr ws) list-file every #t)
+              (list list-file every bc (if (%null? ws) (T262-SAMPLE) (map strip-slash ws)))))))
+(define (every-nth xs n k) (if (%null? xs) xs (if (= k 0) (%cons (%car xs) (every-nth (%cdr xs) n (- n 1))) (every-nth (%cdr xs) n (- k 1)))))
 (define (t262-main words)
-  (let ((start (%sys-clock)) (list-file (if (if (%null? words) #f (%eq? (%car words) (quote --list))) (nth words 1) #f)))
-    (let ((filters (let ((ws (if list-file (drop-n words 2) words))) (if (%null? ws) (T262-SAMPLE) (map strip-slash ws)))))
-      (let ((paths (append-all (map t262-walk filters))))
-        (let ((cases (map (fn (i) (t262-case (nth paths i) i)) (range 0 (len paths)))))
-          (let ((raw (begin (%sys-run (append-all (map (fn (c) (nth c 3)) cases)) (T262-LIMIT))
-                            (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3)))) (range 0 (sum (map (fn (c) (len (nth c 3))) cases)))))))
-            (let ((per (split (map t262-out raw) (map (fn (c) (len (nth c 3))) cases))))
-              (let ((verdicts (map (fn (i) (t262-verdict (nth cases i) (nth per i))) (range 0 (len cases)))))
-                (let ((pass (len (keep (fn (v) (%eq? v #t)) verdicts))))
-                  (if list-file
-                      (%sys-write list-file (cat (map (fn (i) (let ((v (nth verdicts i)))
-                                                              (cat (list (if (%eq? v #t) (quote "PASS ") (quote "FAIL ")) (nth paths i)
-                                                                         (if (%eq? v #t) (text (quote ())) (%symcat (text (quote (9))) (flat-line v))) (nl)))))
-                                                      (range 0 (len paths)))))
-                      0)
-                  (say (list (quote "kernel test262: ") (itos pass) (quote " / ") (itos (len paths)) (quote " passed in ") (itos (- (%sys-clock) start)) (quote " ms")))
-                  0)))))))))
+  (let* ((start (%sys-clock)) (o (t262-opts words #f 1 #f)) (list-file (%car o)) (bc (nth o 2))
+         (paths (every-nth (append-all (map t262-walk (nth o 3))) (nth o 1) 0))
+         (cases (t262-cases paths 0 bc)) (jobs (append-all (map (fn (c) (nth c 3)) cases)))
+         (n (%sys-run jobs (T262-LIMIT)))
+         (verdicts (t262-verdicts cases 0)) (pass (len (keep (fn (v) (%eq? v #t)) verdicts))))
+    (begin (if list-file (%sys-write list-file (cat (t262-lines paths verdicts))) 0)
+           (say (list (quote "kernel test262: ") (itos pass) (quote " / ") (itos (len paths)) (quote " passed in ") (itos (- (%sys-clock) start)) (quote " ms")))
+           0)))
+(define (t262-cases ps i bc) (if (%null? ps) ps (%cons (t262-case (%car ps) i bc) (t262-cases (%cdr ps) (+ i 1) bc))))
+; each case's verdict, its runs' results read from job j on
+(define (t262-verdicts cs j)
+  (if (%null? cs) cs
+      (let* ((c (%car cs)) (k (len (nth c 3))))
+        (%cons (t262-verdict c (map (fn (i) (t262-out (map (fn (f) (%sys-result i f)) (quote (0 1 2 3))))) (range j (+ j k))))
+               (t262-verdicts (%cdr cs) (+ j k))))))
+(define (t262-lines ps vs)
+  (if (%null? ps) ps
+      (let ((v (%car vs)))
+        (%cons (cat (list (if (%eq? v #t) (quote "PASS ") (quote "FAIL ")) (%car ps) (if (%eq? v #t) (text (quote ())) (%symcat (text (quote (9))) (flat-line v))) (nl)))
+               (t262-lines (%cdr ps) (%cdr vs))))))
 (if (if (%null? (WORDS)) #f (%eq? (%car (WORDS)) (quote test262))) (t262-main (%cdr (WORDS))) (main))

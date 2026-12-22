@@ -1,5 +1,5 @@
 ; syntax/js.qc: ECMAScript's phrase grammar on syntax/core.qc, syntax/js-lex.qc and syntax/js-regex.qc, LL(1) with lexer modes (a `/` is
-; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse BYTES NAME GOAL)
+; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse TEXT NAME GOAL)
 ; is the tree js.qc and the JS compiler read, or (error . MESSAGE). The tree: a node is ((str TAG) kid...); a
 ; name or a string (str BYTE...), flags ints 0/1, an absent kid (). Arrow parameters and assignment targets
 ; are parsed as expressions and then read as patterns (the cover grammars).
@@ -67,13 +67,13 @@
               (unexpected)))))
 
 ; ---- programs, directives, statement lists ----
-(define (js-parse bytes name goal)
+(define (js-parse src name goal)
   (parse-run (fn ()
-    (src-open! bytes (%symbytes name))
+    (src-open! src name)
     (set! GOAL goal) (set! STRICT (%eq? goal (quote module))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
     (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))
-    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0)
+    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0) (set! PRIV-SEEN 0)
     (next!)
     (let ((body (cls-top-check (directives-then (fn () (stmts-until (quote <eof>)))))))
       (early-check! body goal)
@@ -158,7 +158,7 @@
         ((is? (quote debugger)) (next!) (semi!) (n0 (quote Empty)))
         ((is? (quote import)) (if (if (peek? LP) 1 (peek? (quote .))) (expr-stmt!) (if top (import-decl!) (unexpected))))
         ((is? (quote export)) (if top (export-decl!) (unexpected)))
-        ((if (is? (quote <name>)) (peek? (quote :)) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
+        ((if (is? (quote <name>)) (if (after-name-may? 58) (peek? (quote :)) 0) 0) (let ((l (str-of TV))) (next!) (next!) (n2 (quote Labeled) l (sub-stmt! 1))))
         ((if (is? (quote await)) (if (if IN-ASYNC 1 (if (%eq? GOAL (quote module)) 1 IN-STATIC)) 0 (peek? (quote :))) 0)
          (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote await)) (sub-stmt! 1))))
         ((if (is? (quote yield)) (if (not IN-GEN) (not STRICT) 0) 0) (if (peek? (quote :)) (begin (next!) (next!) (n2 (quote Labeled) (str-of (quote yield)) (sub-stmt! 1))) (expr-stmt!)))
@@ -564,7 +564,7 @@
             (let ((acc (if (if (not (if async 1 gen)) (if (name-is? (quote get)) 1 (name-is? (quote set))) 0) (if (method-word-ahead?) TV 0) 0)))
               (if acc (next!) 0)
               (let ((short (if (if (if gen 0 (if async 0 (if acc 0 1))) (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) 0)
-                               (if (peek? COMMA) 1 (if (peek? (quote })) 1 (peek? (quote =)))) 0))
+                               (if (after-name-may-be? 44 125 61) (peek-short-follow?) 0) 0))
                     (name (if (is? (quote <name>)) TV TK)))
                 (if (if short (bad-name? name) 0) (unexpected) 0)
                 (let ((k (prop-key!)))
@@ -664,29 +664,62 @@
     (n2 t (rev out (quote ())) rest)))
 
 ; ---- arrow functions: a name, or (...), then => on the same line ----
+; the source after the current name (past blanks and tabs) is `=>`, a comment's `//` or `/*`, or a non-ASCII byte:
+; only then can an arrow follow the name
+(define (name-may-arrow?)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p)))
+      (cond ((%eq c 61) (%eq (at (%add p 1)) 62))
+            ((%eq c 47) (if (%eq (at (%add p 1)) 47) 1 (%eq (at (%add p 1)) 42)))
+            (else (unclear-byte? c))))))
+; a byte after a name that may hold more of the token (a line break or other blank, a non-ASCII byte): the token scan decides
+(define (unclear-byte? c) (if (%lt 127 c) 1 (if (space? c) 1 (newline? c))))
+; the source after the current token (past blanks and tabs) is byte ch, a `/` (a comment may follow) or non-ASCII
+(define (after-name-may? ch) (after-name-may-be? ch -1 -1))
+(define (after-name-may-be? ch ch2 ch3)
+  (let ((p TEND))
+    (while (if (%eq (at p) 32) 1 (%eq (at p) 9)) (set! p (%add p 1)))
+    (let ((c (at p))) (if (%eq c ch) 1 (if (%eq c ch2) 1 (if (%eq c ch3) 1 (if (%eq c 47) 1 (unclear-byte? c))))))))
+; a shorthand property's name is followed by , or } or = (one lookahead)
+(define (peek-short-follow?)
+  (let ((m (mark)))
+    (next!)
+    (let ((r (if (is? COMMA) 1 (if (is? (quote })) 1 (is? (quote =))))))
+      (reset! m) r)))
+; no arrow can start here: not a (, and a name, yield or await that is not async and has no arrow-like text after it
+(define (arrow-skip?)
+  (if (is? LP) 0
+      (if (if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await))))
+          (if (name-is? (quote async)) 0 (not (name-may-arrow?)))
+          1)))
 (define (arrow-ahead?)
+  (if (arrow-skip?) 0 (arrow-ahead-of?)))
+(define (arrow-ahead-of?)
   (let ((m (mark)))
     (let ((async (if (name-is? (quote async)) (let ((m2 (mark))) (next!) (if (if (not NL-BEFORE) (if (is? (quote <name>)) 1 (is? LP)) 0) 1 (begin (reset! m2) 0))) 0)))
-      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (next!) (if (is? (quote =>)) (not NL-BEFORE) 0))
+      (let ((r (cond ((if (is? (quote <name>)) 1 (if (is? (quote yield)) 1 (is? (quote await)))) (begin (next!) (if (is? (quote =>)) (not NL-BEFORE) 0)))
                      ((is? LP) (skip-parens!) (if (is? (quote =>)) (not NL-BEFORE) 0))
                      (else 0))))
         (reset! m) r))))
 ; the tokens after an operand: a `/` there is division, elsewhere a regular expression literal
 (define (operand-end?)
-  (cond ((is? (quote <name>)) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
-        ((if (is? (quote <num>)) 1 (if (is? (quote <string>)) 1 (if (is? (quote <bigint>)) 1 (if (is? (quote <regex>)) 1 (is? (quote <template>)))))) 1)
-        ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) 1)
-        (else (case TK ((this null true false super) 1) (else 0)))))
+  (case TK
+    ((<name>) (not (case TV ((return typeof void delete in instanceof new throw case do else yield await of) 1) (else 0))))
+    ((<num> <string> <bigint> <regex> this null true false super) 1)
+    (else (if (%eq? TK RP) 1 (if (%eq? TK (quote ])) 1 (if (%eq? TK (quote })) 1 (%eq? TK (quote <template>))))))))
+; the bracket and template tests read the token's first source byte: ( [ { open, ) ] } close, / a regex or division
 (define (skip-parens!)
   (let ((depth 0) (go 1) (after 0))
     (while go
-      (cond ((if (is? LP) 1 (if (is? (quote [)) 1 (is? (quote {)))) (set! depth (%add depth 1)))
-            ((if (is? RP) 1 (if (is? (quote ])) 1 (is? (quote })))) (set! depth (%sub depth 1)))
-            ((is? (quote <eof>)) (set! go 0) (set! depth 0)))
-      (if (if (is? (quote /)) (not after) (if (is? (quote /=)) (not after) 0)) (regex-rest!) 0)
-      (set! after (operand-end?))
-      (if (is? (quote <template>)) (skip-template!) (next!))
-      (if (%eq depth 0) (set! go 0) 0))))
+      (let ((k (at TSTART)))
+        (cond ((if (%eq k 40) 1 (if (%eq k 91) 1 (%eq k 123))) (set! depth (%add depth 1)))
+              ((if (%eq k 41) 1 (if (%eq k 93) 1 (%eq k 125))) (set! depth (%sub depth 1)))
+              ((%lt k 0) (set! go 0) (set! depth 0)))
+        (if (if (%eq k 47) (if (%eq? TK (quote /)) (not after) (if (%eq? TK (quote /=)) (not after) 0)) 0) (regex-rest!) 0)
+        (set! after (operand-end?))
+        (if (if (%eq k 96) 1 (%eq k 125)) (if (is? (quote <template>)) (skip-template!) (next!)) (next!))
+        (if (%eq depth 0) (set! go 0) 0)))))
 (define (skip-template!) (let ((go (not TMPL-END))) (next!) (while go (skip-to-close!) (template-rest!) (set! go (not TMPL-END)) (next!))))
 (define (skip-to-close!) (let ((d 0)) (while (not (if (%eq d 0) (is? (quote })) 0)) (cond ((is? (quote {)) (set! d (%add d 1))) ((is? (quote })) (set! d (%sub d 1)))) (if (is? (quote <template>)) (skip-template!) (next!)))))
 (define ASYNC-HEAD 0)   ; inside an async arrow's parameters: nested arrows' await is reserved too
@@ -745,11 +778,14 @@
   (if (%null? name) 0
       (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
 (define CLS-TOP 0)
+; without a private name in the source, the walk finds no private reference and no error: skipped
 (define (cls-top-check body)
-  (set! CLS-TOP 1)
-  (let ((r (cls-refs-list body (quote ()))))
-    (set! CLS-TOP 0)
-    (if (%null? r) body (unexpected))))
+  (if PRIV-SEEN
+      (begin (set! CLS-TOP 1)
+             (let ((r (cls-refs-list body (quote ()))))
+               (set! CLS-TOP 0)
+               (if (%null? r) body (unexpected))))
+      body))
 (define (cls-len xs) (if (%null? xs) 0 (%add 1 (cls-len (%cdr xs)))))
 ; decorators (proposal syntax, no node in the tree): @ name(.name)* (args)?, or @ (expr)
 (define (decorators!)

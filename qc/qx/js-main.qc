@@ -7,7 +7,7 @@
     (let ((file (%car argv)) (src (%sys-read (%car argv))))
       (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
           (let ((goal (if (if (ends-mjs? file) #t (if (%null? (%cdr argv)) #f (%eq? (%car (%cdr argv)) (quote module)))) (quote module) (quote script))))
-            (let ((tree (parse (str-codes src 0) (str-codes file 0) goal)))
+            (let ((tree (parse src file goal)))
               (if (if (%eq? (%kind tree) (quote list)) (%eq? (%car tree) (quote error)) #f) tree
                   (js-run-p parse tree))))))))
 (quench-js js-parser-fn)
