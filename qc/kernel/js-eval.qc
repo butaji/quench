@@ -2,7 +2,7 @@
   (let ((t (PARSE src "eval" goal)))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-error (%load r (R-SYNTAXERRP)) (js-error-text (%cdr t)))
-        (kid t 1))))
+        (begin (note-callers! t) (kid t 1)))))
 (define (eval-goal sc)
   (let ((h (eval-home sc)))
     (list (quote eval) (if (strict? sc) 1 0) (if (%lt (slot-index (quote %nt) sc 0) 0) 0 1) (home-sp? h) (home-sc? h) (home-noargs? h) (eval-priv-names sc))))
