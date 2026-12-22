@@ -59,7 +59,7 @@
            (%store MODSRC 0 (mkobj abs-proto (quote object) (quote ())))
            (def-data h (quote AbstractModuleSource) ctor 5))))
 (define (module-source-tag v) (if (if (obj? v) (%eq? (%load v 2) (quote module-source)) #f) "ModuleSource" (quote ())))
-(define (eval-host-script r v) (script-run r (parse-script (to-string v) (quote script)) (quote (%cv))))
+(define (eval-host-script r v) (script-run r (parse-script r (to-string v) (quote script)) (quote (%cv))))
 (define (thrown-text v)
   (let ((r (reset (%cons OK (to-string v)))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))

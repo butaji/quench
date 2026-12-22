@@ -261,7 +261,7 @@
         (else #f)))
 
 (define (install-bigint r g)
-  (let* ((P (%load r (R-BIGINTP))) (f (native (quote BigInt) 1 (fn (this args nt) (bigint-call args nt)))))
+  (let* ((P (%load r (R-BIGINTP))) (f (native-ctor (quote BigInt) 1 (fn (this args nt) (bigint-call args nt)))))
     (begin (def-data f (quote prototype) P 0) (def-data P (quote constructor) f 5)
            (def-rows P (bigint-proto-rows)) (install-bigint-statics f) (def-data g (quote BigInt) f 5) f)))
 (define (bigint-call args nt)
@@ -274,7 +274,7 @@
         ((str? p) (let ((z (big-of-text p))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
         (else (throw-type (quote cannot-convert-to-bigint)))))
 (define (this-big this)
-  (cond ((big? this) this) ((cls? this (quote bigint)) (obj-data this))
+  (cond ((big? this) this) ((if (cls? this (quote bigint)) (big? (obj-data this)) #f) (obj-data this))
         (else (throw-type (quote not-a-bigint)))))
 (define (bigint-proto-rows)
   (list (list "toString" 0 (fn (this args nt) (bigint-to-string this args)))
