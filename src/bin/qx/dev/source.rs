@@ -15,37 +15,3 @@ pub fn built_text(path: &str) -> Result<&'static str, String> {
     cache.lock().expect("source cache").insert(path.to_string(), text);
     Ok(text)
 }
-
-/// Every QuenchCode source under qc/, path-sorted, cached for the process.
-pub fn built_files() -> &'static [(&'static str, &'static str)] {
-    use std::sync::OnceLock;
-    static FILES: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
-    FILES.get_or_init(|| {
-        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for entry in std::fs::read_dir(dir).expect("read qc source directory") {
-                let path = entry.expect("read qc source entry").path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else if path.extension().is_some_and(|x| x == "qc") {
-                    out.push(path);
-                }
-            }
-        }
-        let mut paths = Vec::new();
-        for dir in ["qc"] {
-            walk(&super::root().join(dir), &mut paths);
-        }
-        let root = super::root();
-        let mut rels: Vec<String> = paths
-            .into_iter()
-            .map(|p| p.strip_prefix(root).unwrap_or(&p).to_string_lossy().into_owned())
-            .collect();
-        rels.sort();
-        rels.into_iter()
-            .map(|rel| {
-                let text = built_text(&rel).expect("read qc source");
-                (Box::leak(rel.into_boxed_str()) as &'static str, text)
-            })
-            .collect()
-    })
-}

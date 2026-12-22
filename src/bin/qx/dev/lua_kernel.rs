@@ -84,7 +84,16 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
 /// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
 /// matcher, its semantics, then its libraries.
 pub fn lua_spec() -> String {
-    spec(&["qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc", "qc/kernel/lua-str.qc"])
+    spec(&[
+        "qc/kernel/lua-num.qc",
+        "qc/kernel/lua-pat.qc",
+        "qc/kernel/lua.qc",
+        "qc/kernel/lua-stmt.qc",
+        "qc/kernel/lua-table.qc",
+        "qc/kernel/lua-iter.qc",
+        "qc/kernel/lua-lib.qc",
+        "qc/kernel/lua-str.qc",
+    ])
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
@@ -128,8 +137,8 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let tree = parse::tree("lua", &src, file)?;
-    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    let (residual, mix) = timed(|| super::job::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
-    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), write(&residual));
+    println!("(let ((argv (quote ({})))) {})", super::job::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }
