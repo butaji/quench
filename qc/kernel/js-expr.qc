@@ -110,7 +110,7 @@
 (define (cxk-chain-steps e sc) (cx-steps (cx (kid e 1) sc) (steps-list (kid e 2)) sc))
 (define (cxk-cond e sc) (cx-branch (cx (kid e 1) sc) (cx (kid e 2) sc) (cx (kid e 3) sc)))
 (define (cxk-array e sc) (let ((xs (cx-args (kid e 1) sc)) (rm (sc-realm sc))) (fn (env) (mkarray-in rm (xs env)))))
-(define (cxk-regexp e sc) (let ((p (name-of (kid e 1))) (f (name-of (kid e 2)))) (fn (env) (REGEXP-NEW p f))))
+(define (cxk-regexp e sc) (let ((p (name-of (kid e 1))) (f (name-of (kid e 2))) (rm (sc-realm sc))) (fn (env) (REGEXP-NEW-IN rm p f))))
 (define (cxk-super) (fn (env) (throw-syntax (quote super-outside))))
 (define (cxk-webcompat e sc) (let ((c (cx (kid e 1) sc))) (fn (env) (begin (c env) (throw-ref (quote bad-target))))))
 (define (cxk-unsupported) (fn (env) (throw-syntax (quote unsupported))))
