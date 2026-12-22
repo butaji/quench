@@ -230,6 +230,4 @@
 ((program-new) 24 gtab 16 table0)
 ((program-new) 25 rco 80 co-start)
 ((program-new) 26 pcount 1)
-((tbl-new) 0 tcount 1)
-((tbl-new) 1 tbody 16 tbl-body)
 ((pk-new) rest pkint 1))))
