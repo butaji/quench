@@ -45,7 +45,7 @@
 (define (sp-term t env lt) (scope-term (fn () (lift (sp t env lt) lt))))
 (define (lift-const v)
   (cond ((%eq? (%kind v) (quote int)) v)
-        ((if (%eq? (%kind v) (quote list)) (proper? v) (%eq? (%kind v) (quote nil))) (list (quote quote) v))
+        ((if (%eq? (%kind v) (quote list)) (if (proper? v) (readable? v) 0) (%eq? (%kind v) (quote nil))) (list (quote quote) v))
         ((%eq? (%kind v) (quote list)) (%car (%cdr (emit (list (quote %cons) (lift-const (%car v)) (lift-const (%cdr v)))))))
         ((if (%eq? (%kind v) (quote sym)) (if (nil-text? v) 1 (sym-unsafe? v 0)) 0) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
         (else (list (quote quote) v))))
@@ -57,6 +57,11 @@
   (let ((c (%symbyte v i)))
     (if (%lt c 0) (%eq i 0) (if (%lt c 33) 1 (if (%eq c 40) 1 (if (%eq c 41) 1 (sym-unsafe? v (%add i 1))))))))
 (define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
+; a quoted list reads back as itself when no symbol in it is unsafe
+(define (readable? v)
+  (cond ((%eq? (%kind v) (quote list)) (if (readable? (%car v)) (readable? (%cdr v)) 0))
+        ((%eq? (%kind v) (quote sym)) (if (nil-text? v) 0 (if (sym-unsafe? v 0) 0 1)))
+        (else 1)))
 (define (proper? v) (if (%eq? (%kind v) (quote list)) (proper? (%cdr v)) (%null? v)))
 
 ; values and environments
@@ -89,7 +94,7 @@
       (if (%eq (nth f 1) (%car (%car cs))) (entry (nth (%car cs) 1) lt) (pick f (%cdr cs) lt))))
 
 ; static operations on values
-(define (kind-of v) (let ((t (tag v))) (if (%eq? t (quote S)) (%kind (raw v)) (if (%eq? t (quote P)) (quote list) (quote fn)))))
+(define (kind-of v) (let ((t (tag v))) (if (%eq? t (quote S)) (%kind (raw v)) (if (%eq? t (quote P)) (quote list) (if (%eq? t (quote B)) (%kind (nth v 1)) (quote fn))))))
 ; the static ops: (name operand-kinds fn); an operand of the wrong kind is a fault, never folded
 (define I2 (quote (int int))) (define F2 (quote (float float)))
 (define HOST
@@ -120,12 +125,21 @@
 (define (sop h as)
   (let ((a (arg as 0)) (b (arg as 1)))
     (cond ((%eq? h (quote %cons)) (list (quote P) a b))
+          ((blk-head? h) (blk-op h a b as))
           ((%eq? h (quote %car)) (if (%eq? (tag a) (quote P)) (nth a 1) (if (%eq? (kind-of a) (quote list)) (list (quote S) (%car (raw a))) (fault h (list (fault-arg a))))))
           ((%eq? h (quote %cdr)) (if (%eq? (tag a) (quote P)) (nth a 2) (if (%eq? (kind-of a) (quote list)) (list (quote S) (%cdr (raw a))) (fault h (list (fault-arg a))))))
           ((%eq? h (quote %null?)) (list (quote S) (if (%eq? (tag a) (quote S)) (%null? (raw a)) 0)))
           ((%eq? h (quote %kind)) (list (quote S) (kind-of a)))
           ((%eq? h (quote %eq?)) (list (quote S) (if (%eq? (tag a) (quote S)) (if (%eq? (tag b) (quote S)) (%eq? (raw a) (raw b)) 0) (%eq? a b))))
           (else (list (quote S) (host h (map datum as)))))))
+; a static block (B block): made at specialization time, its words spec values (0: never stored)
+(define (blk-head? h) (case h ((%alloc %load %store %len) 1) (else 0)))
+(define (blk-op h a b as)
+  (cond ((%eq? h (quote %alloc)) (list (quote B) (%alloc (raw a))))
+        ((if (%eq? (tag a) (quote B)) 0 1) (fault h (list (fault-arg a))))
+        ((%eq? h (quote %len)) (list (quote S) (%len (nth a 1))))
+        ((%eq? h (quote %load)) (let ((w (%load (nth a 1) (raw b)))) (if (%eq? (%kind w) (quote list)) w (list (quote S) 0))))
+        (else (begin (%store (nth a 1) (raw b) (arg as 2)) (arg as 2)))))
 ; a static value as one datum (a static pair's parts, all static)
 (define (datum v) (if (%eq? (tag v) (quote P)) (%cons (datum (nth v 1)) (datum (nth v 2))) (raw v)))
 
@@ -135,6 +149,7 @@
     (cond ((%eq? t (quote R)) (nth v 1))
           ((%eq? t (quote S)) (lift-const (nth v 1)))
           ((%eq? t (quote P)) (let ((x (lift (nth v 1) lt)) (y (lift (nth v 2) lt))) (nth (emit (list (quote %cons) x y)) 1)))
+          ((%eq? t (quote B)) (fail (quote static-block-escapes)))
           (else (lift-fn v (entry (nth v 1) lt) lt)))))
 (define (lift-all vs lt) (map (fn (v) (lift v lt)) vs))
 
@@ -153,7 +168,7 @@
 (define (skel v lt)
   (let ((t (tag v)))
     (cond ((%eq? t (quote R)) (hole (nth v 1)))
-          ((%eq? t (quote S)) v)
+          ((%eq? t (quote S)) v) ((%eq? t (quote B)) v)
           ((%eq? t (quote P)) (list (quote P) (skel (nth v 1) lt) (skel (nth v 2) lt)))
           (else (list (quote F) (nth v 1) (map (fn (b) (skel-cell (%cdr b) lt)) (nth v 2)))))))
 ;; a cell met holds (seen% i) until the key is made (seen logs (cell . value) to put back)
@@ -172,7 +187,7 @@
 (define (rebuild k names lt)
   (let ((t (%car k)))
     (cond ((%eq? t (quote H)) (list (quote R) (%load names (nth k 1))))
-          ((%eq? t (quote S)) k)
+          ((%eq? t (quote S)) k) ((%eq? t (quote B)) k)
           ((%eq? t (quote P)) (list (quote P) (rebuild (nth k 1) names lt) (rebuild (nth k 2) names lt)))
           (else (list (quote F) (nth k 1) (zip-cells (e-fvs (entry (nth k 1) lt)) (nth k 2) names lt))))))
 (define (rebuild-cell k names lt)

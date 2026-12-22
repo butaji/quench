@@ -172,7 +172,11 @@
 ;; residual folds: an if on a constant, a pure op on constants, a selector on a cons of atoms
 (define (const? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote quote)) (if (%eq? (%kind e) (quote sym)) 0 1)))
 (define (cval e) (if (%eq? (%kind e) (quote list)) (nth e 1) e))
-(define (cterm v) (if (if (%eq? (%kind v) (quote int)) 1 (%eq? (%kind v) (quote float))) v (list (quote quote) v)))
+(define (cterm v)
+  (cond ((if (%eq? (%kind v) (quote int)) 1 (%eq? (%kind v) (quote float))) v)
+        ((readable? v) (list (quote quote) v))
+        ((%eq? (%kind v) (quote sym)) (list (quote %symbytes) (list (quote quote) (sym-bytes v 0))))
+        (else (list (quote %cons) (cterm (%car v)) (cterm (%cdr v))))))
 (define (all-const? es) (if (%null? es) 1 (if (const? (%car es)) (all-const? (%cdr es)) 0)))
 (define (cons-of? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote %cons)) 0))
 (define (fold t)

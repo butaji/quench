@@ -65,6 +65,8 @@
 ; (the cogen mix(spec, ann(spec)) makes that compiler from ann(eval), byte for byte). Order: P1 and P2
 ; with each round of residual functions specialized in reverse order are the same, byte for byte
 ; (each unit is a function of its memo key alone, so units can run in parallel).
+; a job's printed value read back as data (a symbol printed as "nil" stays that symbol)
+(define (read-data o) (nth (%car (%sys-parse (cat (list (%symbytes (quote (40 113 117 111 116 101 32))) o (%symbytes (quote (41))))))) 1))
 (define (parsed outs) (map (fn (o) (%car (%sys-parse o))) outs))
 (define (bta-call bta term division) (list (quote let) (list (list (quote bta) bta)) (list (quote bta) (list (quote quote) term) (list (quote quote) division))))
 (define (with-svals svals term) (list (quote let) (list (list (quote svals) (list (quote quote) svals))) term))
@@ -79,7 +81,7 @@
                                 (run-term (quote data) (quote off-ann) (bta-call bta (EVAL-ON-PROG) (quote (prog))))
                                 (run-term (quote data) (quote off-ann-spec) (bta-call bta spec (quote (ann))))
                                 (run-term (quote data) (quote off-p1r) (mix-call mixr (EVAL-ON-PROG) (list (list (quote prog) (FACT)))))))))
-        (let ((power (%car (%sys-parse (nth t2 0)))) (p1 (%car (%sys-parse (nth t2 1)))) (ann (%car (%sys-parse (nth t2 2)))) (ann-spec (%car (%sys-parse (nth t2 3)))))
+        (let ((power (%car (%sys-parse (nth t2 0)))) (p1 (%car (%sys-parse (nth t2 1)))) (ann (read-data (nth t2 2))) (ann-spec (read-data (nth t2 3))))
           (let ((t3 (run-jobs (list (run-term (quote bc) (quote off-power-3) (list (quote let) (quote ((x 3))) power))
                                     (run-term (quote bc) (quote off-p1-5) (list (quote let) (quote ((x 5))) p1))
                                     (run-term (quote bc) (quote off-p1-10) (list (quote let) (quote ((x 10))) p1))

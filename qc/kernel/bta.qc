@@ -13,8 +13,8 @@
 ;; for explain: WHY[id] the unit whose run made it dynamic
 (define WHY 0)
 (define (bit? id b) (%eq (%and (%load FL id) b) b))
-(define (set-bit id b) (if (bit? id b) 0 (begin (if (%eq b LIFTED) (%store WHY id CUR) 0) (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) 0))))
-(define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64)
+(define (set-bit id b) (if (bit? id b) 0 (begin (if (%eq b LIFTED) (%store WHY id CUR) 0) (%store FL id (%or (%load FL id) b)) (enq (%load ENCL id)) (if (%eq b LIFTED) (enq id) (if (%eq b NL) (enq id) 0)))))
+(define LIFTED 1) (define DIF 2) (define DCALL 4) (define MEMO 8) (define CTX 16) (define DOP 32) (define FORCED 64) (define BLK 128) (define NL 256)
 
 ; ---- abstract values ----
 (define BOT (list 0 (quote ()) (quote ()) 1))
@@ -34,7 +34,7 @@
         ((dyn? b) (begin (force a) DYN))
         (else (list (imax (%car a) (%car b)) (merge (nth a 1) (nth b 1)) (merge (nth a 2) (nth b 2)) (imin (nth a 3) (nth b 3))))))
 (define (force a) (if (dyn? a) 0 (begin (map (fn (l) (set-bit l LIFTED)) (nth a 1)) (map force-site (nth a 2)))))
-(define (force-site s) (if (bit? s FORCED) 0 (begin (set-bit s FORCED) (force (rd A1 s)) (force (rd A2 s)))))
+(define (force-site s) (if (bit? s FORCED) 0 (begin (set-bit s FORCED) (force (rd A1 s)) (force (rd A2 s)) (if (bit? s BLK) (upd A1 s DYN) 0))))
 (define (av-eq a b) (if (%eq (%car a) (%car b)) (if (equal? (nth a 1) (nth b 1)) (if (equal? (nth a 2) (nth b 2)) (%eq (nth a 3) (nth b 3)) 0) 0) 0))
 (define (upd arr id a)
   (let ((old (%load arr id)))
@@ -59,6 +59,8 @@
           ((%eq? h (quote V)) (rd A1 (nth t 1)))
           ((%eq? h (quote L)) (ae-lam (nth t 1)))
           ((%eq? h (quote T)) (begin (map (fn (b) (upd A1 (%car b) (ae (nth b 1) ctx))) (nth t 1)) (ae (nth t 2) ctx)))
+          ((if (%eq? h (quote I)) (%eq? (%kind (known (nth t 2))) (quote list)) 0)
+           (begin (ae (nth t 2) ctx) (ae (if (truthy-k (%car (known (nth t 2)))) (nth t 3) (nth t 4)) ctx)))
           ((%eq? h (quote I))
            (let ((c (ae (nth t 2) ctx)))
              (if (dyn? c)
@@ -67,7 +69,7 @@
                      (join (ae (nth t 3) ctx) (ae (nth t 4) ctx))))))
           ((%eq? h (quote R)) (begin (force (ae (nth t 1) ctx)) DYN))
           ((%eq? h (quote H)) (begin (to-dyn (nth t 1)) (force (ae (nth t 2) ctx)) DYN))
-          ((%eq? h (quote O)) (ae-op (nth t 1) (nth t 2) (map (fn (x) (ae x ctx)) (nth t 3))))
+          ((%eq? h (quote O)) (if (cell-op? t) (ae-cell t ctx) (if (blk-op? (nth t 1)) (ae-blk t ctx) (ae-op (nth t 1) (nth t 2) (map (fn (x) (ae x ctx)) (nth t 3))))))
           (else (ae-call (nth t 1) (ae (nth t 2) ctx) (map (fn (x) (ae x ctx)) (nth t 3)) ctx (nth t 3))))))
 ; a lambda's value; its body is its own unit, analyzed from the worklist
 (define (ae-lam l)
@@ -120,6 +122,7 @@
         (else (begin
           (%store A1 c f)
           (if (%eq ctx 1) (set-bit c CTX) 0)
+          (set! CALLCTX (if (%eq ctx 1) 1 (nonlinear? CUR)))
           (call-cands (nth f 1) as (len as) c nodes)))))
 (define (call-cands ls as n c nodes)
   (if (%null? ls) BOT
@@ -129,10 +132,91 @@
               (let ((ps (%car (%load INFO l))))
                 (begin
                   (add-edge (%load ENCL c) l)
+                  (if (if (%eq CALLCTX 1) 1 (bit? c MEMO)) (set-bit l NL) 0)
                   (bind-params ps as)
                   (if (bit? c MEMO) (begin (gen-unbounded ps) (gen-built ps nodes) (gen-unbounded (nth (%load INFO l) 2)) (force (rd A1 l)) (join rest DYN))
                       (join rest (rd A1 l))))))
             rest))))
+
+;; ---- static blocks: a block allocated, read and written only by code that runs at specialization
+;; time exactly as it runs at run time (a linear unit, not under dynamic control), with static size,
+;; indices and values, never reaching a dynamic place, is made and used by spec itself. Its site's
+;; A1 is the join of what it holds; DYN once any of that fails (then the block is a run-time one).
+;; A unit is nonlinear when lifted, or called under dynamic control or from a nonlinear unit.
+(define CALLCTX 0)
+(define (blk-op? h) (case h ((%alloc %load %store %len) 1) (else 0)))
+(define (nonlinear? u) (if (%eq u 0) 0 (if (bit? u LIFTED) 1 (bit? u NL))))
+(define (blk-sites a) (if (dyn? a) 0 (if (%null? (nth a 1)) (if (all-blk? (nth a 2)) (nth a 2) 0) 0)))
+(define (all-blk? ss) (if (%null? ss) 0 (all-blk-in? ss)))
+(define (all-blk-in? ss) (if (%null? ss) 1 (if (bit? (%car ss) BLK) (if (dyn? (rd A1 (%car ss))) 0 (all-blk-in? (%cdr ss))) 0)))
+(define (blk-dyn ss) (map (fn (x) (upd A1 x DYN)) ss))
+(define (ae-blk t ctx)
+  (let ((h (nth t 1)) (s (nth t 2)) (as (map (fn (x) (ae x ctx)) (nth t 3))))
+    (if (%eq? h (quote %alloc)) (ae-alloc s (%car as) ctx)
+        (let ((ss (blk-sites (%car as))) (ok (if (%eq ctx 1) 0 (if (nonlinear? CUR) 0 (if (any-dyn? (%cdr as)) 0 1)))))
+          (cond ((if (%eq? ss 0) 1 (%eq ok 0)) (begin (if (%eq? ss 0) 0 (blk-dyn ss)) (ae-op h s as)))
+                ((%eq? h (quote %load)) (sel-sites ss A1 BOT))
+                ((%eq? h (quote %store)) (begin (map (fn (x) (upd A1 x (arg as 2))) ss) (arg as 2)))
+                (else NUM))))))
+(define (ae-alloc s n ctx)
+  (if (if (dyn? n) 1 (if (%eq ctx 1) 1 (if (nonlinear? CUR) 1 (dyn? (rd A1 s)))))
+      (begin (if (bit? s BLK) (upd A1 s DYN) 0) (ae-op (quote %alloc) s (list n)))
+      (begin (if (bit? s BLK) 0 (begin (set-bit s BLK) (%store NS s 1) (upd A1 s DAT))) (list 1 (quote ()) (list s) 1))))
+
+;; ---- write-once cells: a one-word block bound by a let, set to a constant by the next binding,
+;; and only ever the block of %load/%store at index 0, reads as that constant while every other
+;; store is unreachable (its value BOT). CELLK[id] = (constant) for such a binder id, CELLI[id] its
+;; initializing store; A2[id] is the cell's content (DAT, or DYN once a reachable store is seen).
+(define CELLK 0) (define CELLI 0)
+(define (find-cells root) (begin (cell-inits root) (cell-uses root)))
+(define (alloc1? e) (if (%eq? (%car e) (quote O)) (if (%eq? (nth e 1) (quote %alloc)) (equal? (nth e 3) (quote ((K 1)))) 0) 0))
+(define (init-store? e id)
+  (if (%eq? (%car e) (quote O))
+      (if (%eq? (nth e 1) (quote %store))
+          (let ((as (nth e 3))) (if (equal? (%car as) (list (quote V) id)) (if (equal? (nth as 1) (quote (K 0))) (%eq? (%car (nth as 2)) (quote K)) 0) 0))
+          0)
+      0))
+(define (cell-inits t)
+  (if (%eq? (%kind t) (quote list))
+      (begin (if (%eq? (%car t) (quote T)) (cell-binds (nth t 1)) 0) (map cell-inits (%cdr t)) 0)
+      0))
+(define (cell-binds bs)
+  (if (%null? bs) 0 (if (%null? (%cdr bs)) 0
+      (let ((b (%car bs)) (nx (nth (%car (%cdr bs)) 1)))
+        (begin (if (if (alloc1? (nth b 1)) (init-store? nx (%car b)) 0)
+                   (begin (%store CELLK (%car b) (list (nth (nth (nth nx 3) 2) 1))) (%store CELLI (%car b) (nth nx 2)) (%store A2 (%car b) DAT)) 0)
+               (cell-binds (%cdr bs)))))))
+;; a cell id used other than as the block of an index-0 load or store is no cell
+(define (cell-target t) (if (%eq? (%car t) (quote O)) (if (case (nth t 1) ((%load %store) 1) (else 0)) (let ((as (nth t 3))) (if (%eq? (%car (%car as)) (quote V)) (if (equal? (nth as 1) (quote (K 0))) (nth (%car as) 1) 0) 0)) 0) 0))
+(define (cell-uses t)
+  (cond ((if (%eq? (%kind t) (quote list)) 0 1) 0)
+        ((%eq? (%car t) (quote K)) 0)
+        ((%eq? (%car t) (quote V)) (%store CELLK (nth t 1) 0))
+        ((%lt 0 (cell-target t)) (begin (map cell-uses (%cdr (nth t 3))) 0))
+        (else (begin (map cell-uses (%cdr t)) 0))))
+(define (cell-of-op t) (cell-target t))
+(define (cell-op? t) (let ((id (cell-target t))) (if (%lt 0 id) (%eq? (%kind (%load CELLK id)) (quote list)) 0)))
+(define (ae-cell t ctx)
+  (let ((id (cell-target t)) (as (map (fn (x) (ae x ctx)) (nth t 3))))
+    (if (%eq? (nth t 1) (quote %load)) (let ((c (rd A2 id))) (if (dyn? c) (ae-op (nth t 1) (nth t 2) as) c))
+        (begin (if (if (%eq (%load CELLI id) (nth t 2)) 0 (if (any-bot? as) 0 1)) (upd A2 id DYN) 0)
+               (ae-op (nth t 1) (nth t 2) as)))))
+; the value of t when the analysis knows it, as (value), else 0: a constant, a write-once cell's
+; load, or a test on known values; an if on a known test analyzes only the branch it takes
+(define (known t)
+  (cond ((%eq? (%car t) (quote K)) (list (nth t 1)))
+        ((const-load? t) (begin (rd A2 (cell-target t)) (list (%car (%load CELLK (cell-target t))))))
+        ((%eq? (%car t) (quote O)) (known-op (nth t 1) (map known (nth t 3))))
+        (else 0)))
+(define (known-op h ks)
+  (if (any-unknown? ks) 0
+      (case h ((%null?) (list (if (%null? (%car (%car ks))) 1 0)))
+              ((%eq?) (list (if (%eq? (%car (%car ks)) (%car (nth ks 1))) 1 0)))
+              ((%eq) (list (if (%eq (%car (%car ks)) (%car (nth ks 1))) 1 0)))
+              (else 0))))
+(define (any-unknown? ks) (if (%null? ks) 0 (if (%eq? (%kind (%car ks)) (quote list)) (any-unknown? (%cdr ks)) 1)))
+(define (truthy-k v) (if (%eq? v 0) 0 (if (%eq? v (quote #f)) 0 1)))
+(define (const-load? t) (if (cell-op? t) (if (%eq? (nth t 1) (quote %load)) (if (dyn? (%load A2 (cell-target t))) 0 1) 0) 0))
 
 ; ---- polyvariance: a lambda called with another binding-time signature (which arguments are
 ; dynamic) gets its own copy of the body, so one dynamic caller does not make it dynamic for all.
@@ -248,6 +332,7 @@
           ((%eq? h (quote I)) (list (if (bit? (nth t 1) DIF) (quote dif) (quote sif)) (ann (nth t 2)) (ann (nth t 3)) (ann (nth t 4))))
           ((%eq? h (quote R)) (list (quote reset) (ann (nth t 1))))
           ((%eq? h (quote H)) (list (quote shift) (nth t 1) (ann (nth t 2))))
+          ((if (%eq? h (quote O)) (const-load? t) 0) (list (quote k) (%car (%load CELLK (cell-of-op t)))))
           ((%eq? h (quote O)) (list (if (bit? (nth t 2) DOP) (quote dop) (quote sop)) (nth t 1) (map ann (nth t 3))))
           (else (let ((c (nth t 1)))
                   (cond ((bit? c DCALL) (list (quote dcall) (ann (nth t 2)) (map ann (nth t 3))))
@@ -260,11 +345,12 @@
     (begin
       (facts-init n) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0))
+      (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0)) (set! CELLK (arr n 0)) (set! CELLI (arr n 0))
       (let ((root (lab term 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
           (set! CALLS (calls-of root (quote ())))
+          (find-cells root)
           (fixpoint root)
           (let ((a (ann root)))
             (begin (map ann-copy COPIED)
