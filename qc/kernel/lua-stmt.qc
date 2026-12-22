@@ -392,9 +392,9 @@
 
 (define (cstmt s sc)
   (let ((t (%car s)))
-    (if (%eq? t (quote if)) (cs-if (butlast (%cdr s)) sc) (cstmt-kind t s sc))))
-(define (cstmt-kind t s sc)
-  (case t
+    (if (%eq? t (quote if)) (cs-if (butlast (%cdr s)) sc) (cstmt-kind s sc))))
+(define (cstmt-kind s sc)
+  (case (%car s)
     ((callstat) (let ((c (cxm (kid s 1) sc))) (fn (env) (begin (c env) NORMAL))))
     ((function) (cs-function s sc))
     ((return) (cs-return s sc))
