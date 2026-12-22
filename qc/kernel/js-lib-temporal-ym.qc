@@ -114,7 +114,7 @@
 (define (ym-difference-dur one v o since?)
   (let* ((two (same-cal one (ym-from-value v (quote ())) YM-CAL))
          (st (tm-diff-settings (options-of o) since? U-YEAR U-MONTH U-MONTH U-YEAR)))
-    (if (= 0 (ym-cmp one two)) (dur-zeros) (rel-diff-by (ym-rel one) (ym-rel two) (if (if (= (nth st 1) U-MONTH) (= (nth st 2) 1) #f) (list (nth st 0) U-NS 1 (nth st 3)) st) since?))))
+    (if (= 0 (ym-cmp one two)) (dur-zeros) (rel-diff-by (ym-rel one) (ym-rel two) (if (if (= (%car (%cdr st)) U-MONTH) (= (%car (%cdr (%cdr st))) 1) #f) (list (%car st) U-NS 1 (%car (%cdr (%cdr (%cdr st))))) st) since?))))
 (define (ym-rel b) (rel-plain (%load b YM-CAL) (ym-day-check b) 0))
 (define (ym-text b suffix)
   (%symcat (%symbytes (app (ym-codes b)
