@@ -3418,60 +3418,8 @@
               (do (rawset this ES-PRIM-VAL v) this)
               v))) 1)
 
-    ; ---- Error & subclasses ----
-    (es-def-non-enum err-proto "name" "Error")
-    (es-def-non-enum err-proto "message" "")
-    (es-def-desc err-proto "stack"
-      (es-fn-wrap-native (fn (this args)
-        (if (not (es-object-or-fn? this))
-            (es-throw-type-error "Error.prototype.stack requires an object"))
-        (let ((s (get this "[[Stack]]")))
-          (cond ((es-str? s) s)
-                ((= (get this ES-ERR-KEY) #t) "")
-                (else ES-UNDEF)))) "get stack" 0)
-      (es-fn-wrap-native (fn (this args)
-        (let ((v (es-arg args 0)))
-          (when (not (es-object-or-fn? this))
-            (es-throw-type-error "Error.prototype.stack requires an object"))
-          (when (not (es-str? v))
-            (es-throw-type-error "Error.prototype.stack value must be a string"))
-          (when (= this err-proto)
-            (es-throw-type-error "Cannot set stack on Error.prototype"))
-          (let ((d (es-get-own-desc this "stack")))
-            (if (es-nil? d)
-                (do (when (and (not (es-proxy? this)) (not (es-proxy-is-ext this)))
-                      (es-throw-type-error "Cannot define property stack, object is not extensible"))
-                    (es-define-prop this "stack"
-                      (record "value" v "writable" #t "enumerable" #t "configurable" #t)))
-                (es-obj-set-with this "stack" v #t))))
-        ES-UNDEF) "set stack" 1)
-      #f #t)
-    (es-def-method err-proto "toString"
-      (fn (this args)
-        (if (not (es-object-or-fn? this))
-            (es-throw-type-error "Error.prototype.toString requires an object"))
-        (let ((nv (es-obj-get this "name"))
-              (mv (es-obj-get this "message")))
-          (let ((name (if (es-undef? nv) "Error" (es-to-str nv)))
-                (msg (if (es-undef? mv) "" (es-to-str mv))))
-            (cond ((= name "") msg)
-                  ((= msg "") name)
-                  (else (.. name ": " msg)))))) 0)
-
-    (let ((ErrorCtor (es-def-ctor global "Error" err-proto
-            (fn (this args)
-              (es-init-err this err-proto (es-arg args 0) (es-arg args 1))) 1)))
-      (es-def-method ErrorCtor "isError"
-        (fn (this args)
-          (let ((v (es-arg args 0)))
-            (and (es-obj? v) (= (get v ES-ERR-KEY) #t)))) 1)
-      (es-install-err-sub global ErrorCtor err-proto "TypeError")
-      (es-install-err-sub global ErrorCtor err-proto "ReferenceError")
-      (es-install-err-sub global ErrorCtor err-proto "SyntaxError")
-      (es-install-err-sub global ErrorCtor err-proto "RangeError")
-      (es-install-err-sub global ErrorCtor err-proto "URIError")
-      (es-install-err-sub global ErrorCtor err-proto "EvalError")
-      (let ((supp-proto (es-obj-new-proto err-proto)))
+    ; ---- SuppressedError (not in the error family yet) ----
+    (let ((supp-proto (es-obj-new-proto err-proto)))
         (es-def-non-enum supp-proto "name" "SuppressedError")
         (es-def-non-enum supp-proto "message" "")
         (let ((SuppCtor (es-def-ctor global "SuppressedError" supp-proto
@@ -3480,7 +3428,7 @@
                     (es-def-non-enum o "error" (es-arg args 0))
                     (es-def-non-enum o "suppressed" (es-arg args 1))
                     o)) 3)))
-          (rawset SuppCtor ES-PROTO-KEY ErrorCtor))))
+          (rawset SuppCtor ES-PROTO-KEY (get global "Error"))))
 
     ; ---- Math ----
     (let ((M (es-obj-new)))
@@ -3710,14 +3658,6 @@
       (run-hook "install-promise")
       (let ((pc (get global "Promise"))) (when (es-fn? pc) (es-def-species pc)))
       (run-hook "install-typedarray")
-      (let ((agg-proto (es-obj-new-proto err-proto)))
-        (es-def-non-enum agg-proto "name" "AggregateError")
-        (es-def-non-enum agg-proto "message" "")
-        (let ((AggCtor (es-def-ctor global "AggregateError" agg-proto
-                (fn (this args)
-                  (let ((o (es-init-err this agg-proto (es-arg args 1) (es-arg args 2))))
-                    (es-def-non-enum o "errors" (let ((l (es-to-iterable-arr (es-arg args 0)))) (if (= l (es-arg args 0)) (es-arr-slice-from-obj l 0 (es-arr-len l) (es-arr-new)) l))) o)) 2)))
-          (rawset AggCtor ES-PROTO-KEY (get global "Error"))))
       (es-install-module-source global obj-proto)
       (let ((h (es-obj-new)))
         (rawset h "global" global)
@@ -3813,12 +3753,6 @@
     (when (and (es-object-or-fn? opts) (es-in "cause" opts))
       (es-def-non-enum o "cause" (es-obj-get opts "cause")))
     o))
-
-(define (es-install-err-sub global base-ctor base-proto name)
-  (let ((proto (es-obj-new-proto base-proto)))
-    (es-def-non-enum proto "name" name) (es-def-non-enum proto "message" "")
-    (let ((ctor (es-def-ctor global name proto (fn (this args) (es-init-err this proto (es-arg args 0) (es-arg args 1))) 1)))
-      (rawset ctor ES-PROTO-KEY base-ctor) ctor)))
 
 ; ---- small loop helpers (tail-recursive, 100% pure) ----
 

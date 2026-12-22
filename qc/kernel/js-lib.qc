@@ -2,7 +2,7 @@
 ; fills the global object G once the realm's prototypes exist.
 
 (define (lib-install g)
-  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-reflect g) (install-proxy g) g))
+  (begin (install-object g) (install-function g) (install-error g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-reflect g) (install-proxy g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
@@ -149,12 +149,7 @@
              (defn BOOLP (quote valueOf) 0 (fn (this args nt) (this-bool this)))))
     (defn g (quote isNaN) 1 (fn (this args nt) (bool (nan? (to-number (arg args 0))))))
     (defn g (quote isFinite) 1 (fn (this args nt) (let ((n (to-number (arg args 0)))) (bool (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (not (%feq n NINF)))))))))
-    (defn g (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))
-    (defn ERRP (quote toString) 0 (fn (this args nt) (if (obj? this) (error-text this) (throw-type (quote not-an-object)))))))
-(define (error-text o)
-  (let* ((n (js-get o (quote name))) (m (js-get o (quote message)))
-         (ns (if (%null? n) (quote Error) (to-string n))) (ms (if (%null? m) EMPTY (to-string m))))
-    (cond ((%eq? ns EMPTY) ms) ((%eq? ms EMPTY) ns) (else (%symcat (%symcat ns (%symbytes (quote (58 32)))) ms)))))
+    (defn g (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))))
 (define (this-string v) (if (str? v) v (if (cls? v (quote string)) (%load v 3) (throw-type (quote not-a-string)))))
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-a-number)))))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote not-a-boolean)))))
