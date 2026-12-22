@@ -385,7 +385,7 @@
     (begin (fill-holes (%load ap 3) 0)
            (%store ARY-OBJ-TOSTRING 0 (js-get (%load r (R-OBJP)) (quote toString)))
            (def-builtins A (ary-static-rows))
-           (def-accessor A SYM-SPECIES (native-in r "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4)
+           (def-species r A)
            (def-builtins ap (ary-proto-rows r))
            (install-array-iter r ap)
            (def-data ap SYM-UNSCOPABLES (unscopables-object) 4)

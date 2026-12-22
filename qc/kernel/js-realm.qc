@@ -40,7 +40,7 @@
          (f (mkobj o (quote function) (fn (this args nt) (quote ()))))
          (a (mkobj o (quote array) (fill-with (%alloc 4) 0 hole)))
          (e (mkobj o (quote object) (quote ()))))
-    (begin (%store r (R-OBJP) o) (%store r (R-FUNCP) f) (%store r (R-ARRP) a) (%store r (R-ERRP) e)
+    (begin (%store o 6 9) (%store r (R-OBJP) o) (%store r (R-FUNCP) f) (%store r (R-ARRP) a) (%store r (R-ERRP) e)
            (%store r (R-TYPEERRP) (mkobj e (quote object) (quote ())))
            (%store r (R-REFERRP) (mkobj e (quote object) (quote ())))
            (%store r (R-RANGEERRP) (mkobj e (quote object) (quote ())))

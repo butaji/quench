@@ -361,6 +361,7 @@
         ((%eq? (%load o 2) (quote module)) (%eq? p NULL))
         ((%eq? (%load o 1) p) #t)
         ((not (extensible? o)) #f)
+        ((%eq? (%and (%load o 6) 8) 8) #f)
         ((proto-cycle? p o) #f)
         (else (begin (%store o 1 p) #t))))
 (define (proto-cycle? p o) (if (obj? p) (if (%eq? p o) #t (if (%eq? (%load p 2) (quote proxy)) #f (proto-cycle? (%load p 1) o))) #f))

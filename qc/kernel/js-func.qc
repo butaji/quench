@@ -112,7 +112,7 @@
   (fn (this args nt env home cb)
     (let* ((env0 (if evalv (%cons (box (evalvars-new)) env) env))
            (e0 (%cons (box home) (%cons (box nt) (%cons (box (if strict this (sloppy-this this))) env0))))
-           (e1 (if args? (%cons (box (make-arguments args strict cb)) e0) e0)))
+           (e1 (if args? (%cons (box (make-arguments args (if strict #t (not simple)) cb)) e0) e0)))
       (if simple (push-sel pkeep args e1) (new-boxes np TDZ e1)))))
 (define (cfn-fin gen kind frm run)
   (if gen
