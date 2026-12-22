@@ -121,7 +121,7 @@ fn layout_defines() -> Result<String, String> {
 
 fn lowering() -> Result<String, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?);
-    Ok(super::show(&super::run_source(expansion.as_bytes())?))
+    Ok(super::text(&super::run_source(expansion.as_bytes())?))
 }
 
 struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value, exports: Vec<Value> }
@@ -187,16 +187,16 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
 fn decode(out: &Value) -> Result<Lowered, String> {
     let parts = items(out);
     if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
-        return Err(format!("clif: {}", super::show(out)));
+        return Err(format!("clif: {}", super::text(out)));
     }
-    let [data, codes, syms, unit, exports @ ..] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
+    let [data, codes, syms, unit, exports @ ..] = parts.as_slice() else { return Err(format!("clif: {}", super::text(out))) };
     let codes = items(codes).iter().map(|c| match c {
         Value::Pair(p) => match (&p.0, items(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
         _ => Err("clif: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
     let syms = items(syms).iter().map(|s| match items(s).as_slice() {
         [n, Value::Int(a)] => Ok((super::text(n), *a as usize)),
-        _ => Err(format!("clif: a symbol entry {}", super::show(s))),
+        _ => Err(format!("clif: a symbol entry {}", super::text(s))),
     }).collect::<Result<_, String>>()?;
     let funcs = items(unit).into_iter().map(|f| match f {
         Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
