@@ -34,7 +34,7 @@
   (if (obj? v) (let ((m (js-get v SYM-MATCH))) (if (%null? m) (cls? v (quote regexp)) (truthy? m))) #f))
 (define (regexp-init-args pat fl)
   (cond ((cls? pat (quote regexp))
-         (let ((d (%load pat 3))) (%cons (%load d RXD-SRC) (if (%null? fl) (%load d RXD-FLAGS) (to-string fl)))))
+         (let ((d (begin (regexp-is-re? pat) (%load pat 3)))) (%cons (%load d RXD-SRC) (if (%null? fl) (%load d RXD-FLAGS) (to-string fl)))))
         ((regexp-is-re? pat)
          (%cons (to-string (js-get pat (quote source)))
                 (if (%null? fl) (to-string (js-get pat (quote flags))) (to-string fl))))
