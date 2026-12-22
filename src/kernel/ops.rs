@@ -189,8 +189,11 @@ fn hash(m: &Mem, w: W) -> u64 {
     if m.is(w, K_STR) {
         let h = mem::get(w, STR_HASH).payload();
         if h != 0 { return h }
-        let h = (mix(mem::str_bytes(w).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
-        mem::set(w, STR_HASH, W::uint(h));
+        let bytes = mem::str_bytes(w);
+        let h = (mix(bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
+        let ascii = u64::from(bytes.is_ascii());
+        // The top byte of the hash word is the string's ASCII fact (qc/kernel/lib/u16.qc str-fact-at).
+        mem::set(w, STR_HASH, W(W::uint(h).0 & !(0xff << 56) | ascii << 56));
         return h;
     }
     if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }

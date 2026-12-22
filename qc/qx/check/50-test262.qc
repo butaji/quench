@@ -110,7 +110,7 @@
 (define (t262-judge c out)
   (let ((neg (nth c 1)) (err (if (t262-err? out) (if (has-text? (quote "(in promise)") out) #f #t) #f)))
     (if neg
-        (if err (if (if (has-text? (nth neg 1) out) #t (%eq? (nth neg 0) (quote parse))) #t out) out)
+        (if err (if (has-text? (nth neg 1) out) #t out) out)
         (if (if (mem? (quote async) (nth c 2)) (async-passed? out) (if err #f #t)) #t out))))
 (define (t262-verdict c outs)
   (if (%null? (nth c 3)) (quote module)
