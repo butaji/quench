@@ -4,6 +4,7 @@
            (install-duration T)
            (install-plain T)
            (install-plain-year-month T)
+           (install-plain-month-day T)
            (install-plain-time T)
            (install-instant T)
            (install-plain-datetime T)
