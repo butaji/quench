@@ -138,7 +138,7 @@
 (define (ae-call c f as ctx nodes)
   (cond ((if (dyn? f) (begin (if (set-bit c DCALL) (note-why c f as) 0) 1) (bit? c DCALL))
          (begin (force f) (map force as) DYN))
-        ((if (%null? (nth f 1)) 1 (any-bot? as)) BOT)
+        ((%null? (nth f 1)) BOT)
         ((extern-call? f as) (begin (note-why c f as) (set-bit c DCALL) DYN))
         (else (begin
           (%store A1 c f)
