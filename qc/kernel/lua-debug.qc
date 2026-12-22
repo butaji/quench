@@ -60,8 +60,9 @@
   (cond ((%eq? lv 0) (list1 (mk-table (dbg-info-rows opts (dbg-c-rows) DBG-C-LINE NO-NAME))))
         ((%lt lv 1) (list1 (quote ())))
         ((%null? (nth this (%sub lv 1))) (list1 (quote ())))
-        (else (let* ((p (%car (nth this (%sub lv 1)))) (fv (dbg-level-fn fs lv)))
+        (else (let* ((p (%car (nth this (%sub lv 1)))) (fv (dbg-level-fn-at p fs lv)))
                 (list1 (mk-table (app (dbg-func-rows opts fv) (dbg-info-rows opts (dbg-level-srcs p fv) (dbg-pos-line p) (dbg-rec-name (nth this lv))))))))))
+(define (dbg-level-fn-at p fs lv) (if (%eq? (dbg-pos-chunk p) DBG-C-NAME) (quote ()) (dbg-level-fn fs lv)))
 (define (dbg-level-srcs p fv) (if (fn? fv) (dbg-fn-src (dbg-info fv)) (dbg-src-rows (dbg-pos-chunk p))))
 
 (define (dbg-fn-src i)
