@@ -114,7 +114,7 @@
   (if (head? e (quote fn))
       (let ((unit (if (%eq? own (quote kq.main)) x own)))
         (begin (tab-put! fns x (list (cadr e) (caddr e) unit)) (set! fn-names (%cons x fn-names)) (scan (caddr e) unit)))
-      (begin (if (%eq? own (quote kq.main)) (tab-put! main-vals x 1) 0) (scan e own))))
+      (begin (if (%eq? own (quote kq.main)) (if (const-term? e) (tab-put! facts x (fact-of e)) (tab-put! main-vals x 1)) 0) (scan e own))))
 (define (known-block x n) (let ((e (tab-get fns x))) (if e (if (%eq (len (%car (%cdr e))) n) (%cdr e) 0) 0)))
 (define (escape-misused! hs) (if (%null? hs) 0 (begin (if (known-block (%car (%car hs)) (%cdr (%car hs))) 0 (tab-put! escaped (%car (%car hs)) 1)) (escape-misused! (%cdr hs)))))
 
@@ -156,7 +156,7 @@
         ((op? (%car t)) (block-op (tab-get op-rows (%car t)) (%cdr t)))
         (else (begin (does! COLLECTS) TOP))))
 (define (block-lets bs)
-  (begin (map (fn (b) (if (head? (cadr b) (quote fn)) (tab-put! facts (%car b) (of-kind (quote fn))) (tab-put! facts (%car b) TOP))) bs)
+  (begin (map (fn (b) (if (head? (cadr b) (quote fn)) (tab-put! facts (%car b) (of-kind (quote fn))) (if (const-term? (cadr b)) 0 (tab-put! facts (%car b) TOP)))) bs)
          (map (fn (b) (if (head? (cadr b) (quote fn)) (if (%eq? unit-name (quote kq.main)) 0 (begin (does! COLLECTS) (run-block (%car b)))) 0)) bs)
          (map (fn (b) (if (head? (cadr b) (quote fn)) 0 (begin (tab-put! defs (%car b) (cadr b)) (tab-put! facts (%car b) (block (cadr b)))))) bs)))
 (define defs 0)

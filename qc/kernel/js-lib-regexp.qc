@@ -194,7 +194,7 @@
              (rx-def-rows r P (rx-proto-rows r)) (def-symbol-rows r P (rx-symbol-rows r))
              (def-data RXSI SYM-TOSTRINGTAG "RegExp String Iterator" 4) (rx-def-rows r RXSI (rx-iter-rows))
              (install-regexp-symbols g) (rx-def-rows r R (rx-ctor-rows))
-             (def-accessor R SYM-SPECIES (native-in r "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4)
+             (def-species r R)
              R))))
 (define (rx-def-rows r o rows)
   (if (%null? rows) o

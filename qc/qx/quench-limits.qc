@@ -1,1 +1,1 @@
-((size-bytes 1238477) (startup-rss-kb 7952) (startup-ir 1953560) (lua-image-bytes 2114862) (alloc-words 10156472) (rust-lines 2846) (vm-problems 14))
+((size-bytes 1238477) (startup-rss-kb 6952) (startup-ir 1873886) (lua-image-bytes 1843828) (alloc-words 10156472) (rust-lines 2846) (vm-problems 14))

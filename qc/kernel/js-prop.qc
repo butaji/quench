@@ -34,7 +34,7 @@
   (if (if (desc-has? d 128) (not (desc-flag? d 1)) #f) (%store o 6 (%or (%load o 6) 2)) 0))
 (define (arr-index-define o k d)
   (if (if (%le (%load o 5) k) (%eq? (%and (%load o 6) 2) 2) #f) #f
-      (if (if (dense-index? o k) (plain-desc? d) #f) (arr-dense-put o k d) (arr-index-slow o k d))))
+      (if (if (dense-index? o k) (if (extensible? o) (plain-desc? d) #f) #f) (arr-dense-put o k d) (arr-index-slow o k d))))
 (define (arr-dense-put o k d)
   (begin (mark-index o k) (%store (%load o 3) k (desc-value d (own-entry o k))) (arr-grew o k) #t))
 (define (arr-index-slow o k d)
@@ -81,7 +81,7 @@
           ((if (data-desc? d) (accessor? e) #f)
            (begin (%store e 1 (%load d 0)) (%store e 2 (%and fl (%or 2 4))) (apply-desc-bits e d)))
           (else (begin
-                  (if (desc-has? d 16) (%store e 1 (%load d 0)) 0)
+                  (if (desc-has? d 16) (begin (%store e 1 (%load d 0)) (%store e 2 (%and fl 15))) 0)
                   (if (desc-has? d 32) (%store (%load e 1) 0 (%load d 1)) 0)
                   (if (desc-has? d 64) (%store (%load e 1) 1 (%load d 2)) 0)
                   (apply-desc-bits e d))))))

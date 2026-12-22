@@ -84,7 +84,7 @@
          (AB (def-ctor g (bc (quote ArrayBuffer) 1 ABP (quote (any any)) (fn (nt len opts) (ty-buf-ctor (quote arraybuffer) nt len opts))))))
     (begin
       (def-builtins AB (list (bi (quote isView) 1 (quote any) (quote (any)) (fn (t v) (bool (if (tv? v) #t (cls? v (quote dataview))))))))
-      (def-accessor AB SYM-SPECIES (native "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4)
+      (def-species r AB)
       (ty-buf-accessors ABP (quote arraybuffer))
       (def-accessor ABP (quote resizable) (native "get resizable" 0 (bi-run (quote arraybuffer) (quote ()) (fn (ab) (bool (%lt -1 (ty-ab-max ab)))))) (quote ()) 4)
       (def-accessor ABP (quote detached) (native "get detached" 0 (bi-run (quote arraybuffer) (quote ()) (fn (ab) (bool (ty-detached? ab))))) (quote ()) 4)
@@ -100,7 +100,7 @@
   (let* ((SABP (%load r (R-SABP)))
          (S (def-ctor g (bc (quote SharedArrayBuffer) 1 SABP (quote (any any)) (fn (nt len opts) (ty-buf-ctor (quote sharedarraybuffer) nt len opts))))))
     (begin
-      (def-accessor S SYM-SPECIES (native "get [Symbol.species]" 0 (bi-run (quote any) (quote ()) (fn (t) t))) (quote ()) 4)
+      (def-species r S)
       (ty-buf-accessors SABP (quote sharedarraybuffer))
       (def-accessor SABP (quote growable) (native "get growable" 0 (bi-run (quote sharedarraybuffer) (quote ()) (fn (ab) (bool (%lt -1 (ty-ab-max ab)))))) (quote ()) 4)
       (def-builtins SABP (list (bi (quote slice) 2 (quote sharedarraybuffer) (quote (any any)) (fn (ab s e) (ty-slice-buf r ab s e (quote sharedarraybuffer))))

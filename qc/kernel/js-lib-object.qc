@@ -1,6 +1,6 @@
 (define (install-object r g)
   (let* ((op (%load r (R-OBJP))) (cb (box (quote ())))
-         (O (ctor-in r g (quote Object) 1 op (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load cb 0))) (object-new r (arg args 0) nt) (object-new r () nt))))))
+         (O (ctor g (quote Object) 1 op (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load cb 0))) (object-new r (arg args 0) nt) (object-new r () nt))))))
     (begin
       (%store cb 0 O)
       (def-builtins O (object-static-rows r))
@@ -23,9 +23,7 @@
         ((obj? o) (begin (proto-set-or-throw r o p) o))
         (else o)))
 (define (proto-set-or-throw r o p)
-  (cond ((if (%eq? o (%load r (R-OBJP))) (not (%eq? (get-proto o) p)) #f) (throw-type-in r (quote immutable-prototype)))
-        ((set-proto o p) 0)
-        (else (throw-type-in r (quote not-extensible)))))
+  (if (set-proto o p) 0 (throw-type-in r (quote not-extensible))))
 (define (create-object p ps)
   (if (if (obj? p) #t (%eq? p NULL))
       (let ((o (mkobj p (quote object) (quote ())))) (if (%null? ps) o (define-props o ps)))
