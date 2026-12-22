@@ -144,7 +144,7 @@
 (define (wrap-kind kind run)
   (cond ((if (%eq? kind (quote async)) #t (%eq? kind (quote async-arrow))) (fn (this args nt) (async-start (fn () (run this args nt)))))
         (else run)))
-(define (sloppy-fn-props f) (begin (def-data f (quote caller) NULL 0) (def-data f (quote arguments) NULL 0) f))
+(define (sloppy-fn-props f) (begin (def-data f (quote caller) (quote ()) 0) (def-data f (quote arguments) NULL 0) f))
 (define (fn-post kind strict) (if (if strict #f (%eq? kind (quote normal))) sloppy-fn-props (fn (f) f)))
 (define (cx-func e sc name)
   (let* ((own-name (kid e 1)) (kind (fn-kind-of (flag? (kid e 4)) (flag? (kid e 5)) #f (flag? (kid-or e 7))))
