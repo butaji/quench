@@ -1,0 +1,8 @@
+; expect: fixed-table-search (a cond test searches the define KEYWORDS, a fixed list, with mem?)
+(define (mem? x xs) (cond ((%null? xs) #f) ((%eq? x (%car xs)) #t) (else (mem? x (%cdr xs)))))
+(define KEYWORDS (quote (if define lambda let)))
+(define (count-kw xs n)
+  (cond ((%null? xs) n)
+        ((mem? (%car xs) KEYWORDS) (count-kw (%cdr xs) (%add n 1)))
+        (else (count-kw (%cdr xs) n))))
+(count-kw (quote (if x let)) 0)
