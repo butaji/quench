@@ -156,7 +156,7 @@
     (if (%eq? n 0) #f
         (if (ary-seek o (ary-index i0 n 0) n 1 #f (fn (k v) (ary-same-zero? v x))) #t #f))))
 (define (ary-same-zero? a b)
-  (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (%eq? a b)))
+  (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (js-seq a b)))
 (define (ap-index-of o x i0)
   (let ((n (ary-len o)))
     (if (%eq? n 0) -1
@@ -363,7 +363,7 @@
         (apb "unshift" 1 (quote (rest)) ap-unshift) (apb "with" 2 (quote (any any)) ap-with)))
 (define (install-array-iter r ap)
   (let ((vals (make-array-values r)) (nx (make-arrayiter-next (quote arrayiter))) (AIP (%load r (R-ARRAYITERP))))
-    (begin (%store REALM 1 nx) (%store REALM 2 vals)
+    (begin (%store r (R-ARRNEXT) nx) (%store r (R-ARRVALS) vals)
            (def-data AIP (quote next) nx 5)
            (def-data AIP SYM-TOSTRINGTAG "Array Iterator" 4)
            (def-data ap (quote values) vals 5) (def-data ap SYM-ITER vals 5))))

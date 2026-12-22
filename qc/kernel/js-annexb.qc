@@ -26,7 +26,9 @@
 (define (annexb-branch b outer)
   (cond ((%null? b) (quote ())) ((is-fn b) (annexb-block (list1 b) outer)) (else (annexb-stmt b outer))))
 (define (annexb-block ss outer)
-  (app (annexb-fns ss outer (pair-names (lexical-decls ss))) (annexb-names ss (app (map sc-name (lexical-decls ss)) outer))))
+  (if (%null? ss) ss
+      (let ((ds (lexical-decls ss)))
+        (app (annexb-fns ss outer (pair-names ds)) (annexb-names ss (app (map sc-name ds) outer))))))
 (define (annexb-fns ss outer lexs)
   (keep (fn (n) (if (mem? n outer) #f (not (mem? n lexs)))) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep plain-fn? ss))))
 (define (plain-fn? s) (if (is-fn s) (if (flag? (kid (fn-node s) 4)) #f (not (flag? (kid (fn-node s) 5)))) #f))

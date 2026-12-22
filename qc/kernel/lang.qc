@@ -215,7 +215,7 @@
 (define (loop-slots s)
   (case (%car s)
     ((while) (flat-slots (kid s 2) 0 (kid s 2)))
-    ((repeat) (if (makes-closure? (kid s 2)) 0 (flat-slots (kid s 1) 0 (kid s 1))))
+    ((repeat) (flat-slots (list (kid s 1) (kid s 2)) 0 (kid s 1)))
     ((fornum) (flat-slots (kid s 5) 1 (kid s 5)))
     ((forin) (flat-slots (kid s 3) (%add 4 (len (%cdr (kid s 1)))) (kid s 3)))
     (else 0)))

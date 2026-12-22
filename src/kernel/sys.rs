@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use super::mem::{self, Fault, K_PAIR, Mem, W};
 use super::{Value, lift, list, text};
@@ -20,7 +20,7 @@ pub fn set_args(args: &[String]) {
     ARGS.with(|a| *a.borrow_mut() = args.to_vec());
 }
 
-fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
+pub fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
     m.reserve(words(v) * mem::WORD)?;
     place(m, v)
 }
@@ -66,20 +66,12 @@ pub fn items(v: &Value) -> Vec<Value> {
     out
 }
 
-fn bytes(m: &Mem, w: W) -> Vec<u8> {
+pub fn bytes(m: &Mem, w: W) -> Vec<u8> {
     if m.is(w, super::mem::K_STR) { super::mem::str_bytes(w).to_vec() } else { text(&lift(w)).into_bytes() }
 }
 
 pub fn arg(a: &[W], i: usize) -> String {
     text(&lift(a[i]))
-}
-
-pub fn read(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    std::fs::read(arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))
-}
-
-pub fn write(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    std::fs::write(arg(a, 0), bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))
 }
 
 pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -89,17 +81,8 @@ pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
     build(m, &list(names.iter().map(|n| sym(n))))
 }
 
-pub fn clock(m: &Mem, _: &[W]) -> Result<W, Fault> {
-    m.mk_int(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
-}
-
 pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> {
-    let v = ARGS.with(|a| list(a.borrow().iter().map(|s| sym(s))));
-    build(m, &v)
-}
-
-pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    build(m, &super::forms(&arg(a, 0))?)
+    build(m, &ARGS.with(|a| list(a.borrow().iter().map(|s| sym(s)))))
 }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -212,7 +195,7 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "native" => {
             let argv: Vec<String> = items(&term).iter().map(text).collect();
             let image = argv.first().cloned().unwrap_or_default();
-            std::fs::read(&image).map_err(|e| format!("{image}: {e}")).and_then(|b| super::native::run_image(b, argv))
+            super::native::run_file(&image, argv)
         }
         t => Err(format!("%sys-eval: no tier {t}")),
     };
@@ -232,8 +215,8 @@ fn keep(slot: usize, v: Value) {
 fn kept_in(v: &Value, slots: &[Value]) -> Value {
     let (mut items, mut rest) = (Vec::new(), v);
     while let Value::Pair(p) = rest {
-        if let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
-            if items.is_empty() { return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots)) }
+        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
+            return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots));
         }
         items.push(kept_in(&p.0, slots));
         rest = &p.1;
@@ -247,21 +230,14 @@ pub fn count(m: &Mem, a: &[W]) -> Result<W, Fault> {
     } else {
         let counts = super::count_stop();
         let slot = m.int(a[1]).ok_or("%sys-count: the slot is an int")? as usize;
-        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)].into_iter()))));
+        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)]))));
     }
     Ok(W::ZERO)
 }
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let slot = m.int(a[0]).ok_or("%sys-value: the slot is an int")? as usize;
-    let v = KEPT.with(|k| k.borrow().get(slot).cloned().unwrap_or(Value::Nil));
-    build(m, &v)
-}
-
-pub fn set_args_op(_: &Mem, a: &[W]) -> Result<W, Fault> {
-    let v: Vec<String> = items(&lift(a[0])).iter().map(text).collect();
-    set_args(&v);
-    Ok(W::ZERO)
+    build(m, &KEPT.with(|k| k.borrow().get(slot).cloned().unwrap_or(Value::Nil)))
 }
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -284,22 +260,13 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let one = a[1] == W::FALSE;
     forms.extend(items(&lift(a[1])));
     let ok = failed.is_none();
-    keep(slot, failed.map_or_else(|| if one && forms.len() == 1 { forms.remove(0) } else { list(forms.into_iter()) }, |e| sym(&e)));
+    keep(slot, failed.map_or_else(|| if one && forms.len() == 1 { forms.remove(0) } else { list(forms) }, |e| sym(&e)));
     Ok(if ok { W::TRUE } else { W::FALSE })
-}
-
-pub fn mtime(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let t = std::fs::metadata(arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64);
-    m.mk_int(t)
 }
 
 pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> {
     let ok = std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok();
     Ok(if ok { W::TRUE } else { W::FALSE })
-}
-
-pub fn rename(_: &Mem, a: &[W]) -> Result<W, Fault> {
-    Ok(if std::fs::rename(arg(a, 0), arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })
 }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> {
