@@ -1,5 +1,5 @@
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
-(define (LIB) (map (fn (n) (%symcat (quote qc/kernel/lib/) (%symcat n (quote .qc)))) (quote (list table f64 math num-text text sort sbig calendar uni-data uni-index re))))
+(define (LIB) (map (fn (n) (%symcat (quote qc/kernel/lib/) (%symcat n (quote .qc)))) (quote (list table f64 math num-text text sort sbig calendar ucd uni-index re))))
 (define (CORPORA)
   (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (bin)) (quote (1 1 1)))
         (list (quote awfy-slow) (quote bench/awfy/) (quote lua) (quote (deltablue json)) (quote expected) (quote (bin)) (quote (1 1 1)))

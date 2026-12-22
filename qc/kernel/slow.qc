@@ -173,7 +173,15 @@
         ((tag? x (quote V)) (name-of (var-id x)))
         (else (list (name-of (call-head x))))))
 
-(define (RULES) (list append-in-loop search-in-loop fixed-table-search))
+(define INT-OPS (tbl-set-of (quote (%lt %le %eq %add %sub %mul %div %rem))))
+(define FLOAT-OPS (tbl-set-of (quote (%fadd %fsub %fmul %fdiv %frem %ffloor %fpow %fsqrt %flt %feq))))
+(define (float-arg? n)
+  (if (tag? n (quote K)) (%eq? (%kind (nth n 1)) (quote float)) (if (tag? n (quote O)) (tbl-has? FLOAT-OPS (op-name n)) #f)))
+(define (int-on-float s ws)
+  (map (fn (n) (violation s (quote int-on-float) (list (op-name n) (quote "is an int op on a float argument, which fails at run time")) (quote "use the float op: %fadd %fsub %fmul %fdiv %frem %flt %feq")))
+       (keep (fn (n) (if (tag? n (quote O)) (if (tbl-has? INT-OPS (op-name n)) (some? float-arg? (args-of n)) #f) #f)) (sum-nodes s))))
+
+(define (RULES) (list append-in-loop search-in-loop fixed-table-search int-on-float))
 
 (define (each-rule rules s ws acc) (if (%null? rules) acc (each-rule (%cdr rules) s ws (app ((%car rules) s ws) acc))))
 

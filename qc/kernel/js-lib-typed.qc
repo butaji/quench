@@ -142,7 +142,7 @@
     (%store TY 1 (mkobj OBJP (quote object) (quote ())))
     (%store TY 2 (mkobj OBJP (quote object) (quote ())))
     (%store TY 4 (mkobj OBJP (quote object) (quote ())))
-    (ty-install-buffer g) (ty-install-base g) (ty-install-kinds g) (dv-install g) (at-install g) (ty-install-host g)
+    (ty-install-buffer g) (ty-install-base g) (ty-install-kinds g) (ty-install-u8 g) (dv-install g) (at-install g) (ty-install-host g)
     g))
 (define (ty-install-host g)
   (let ((H (mkobj OBJP (quote object) (quote ()))))

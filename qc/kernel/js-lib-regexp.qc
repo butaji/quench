@@ -92,7 +92,7 @@
   (begin (if (rx-has bits RXF-D) (def-data a (quote indices) (rx-indices-array um prog) 7) 0) a))
 
 (define (rx-getter name f on-proto)
-  (native name 0 (fn (this args nt)
+  (native (%symcat "get " name) 0 (fn (this args nt)
     (cond ((cls? this (quote regexp)) (f (%load this 3)))
           ((%eq? this RXP) on-proto)
           (else (throw-type (quote not-a-regexp)))))))

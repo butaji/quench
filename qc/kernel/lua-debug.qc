@@ -12,6 +12,7 @@
 (define DBG-S 83)
 (define DBG-L 108)
 (define DBG-F 102)
+(define DBG-N 110)
 
 (define (dbg-option? c)
   (case c ((83 108 110 114 117 116 102 76) #t) (else #f)))
@@ -36,16 +37,22 @@
         (%cons (%cons (quote source) (%symcat "@" chunk)) (list2 short what)))))
 (define (dbg-c-rows) (list3 (%cons (quote source) DBG-C-SOURCE) (%cons (quote short_src) DBG-C-NAME) (%cons (quote what) DBG-C-WHAT)))
 
-(define (dbg-info-rows opts srcs line)
+(define (dbg-name-rows nm)
+  (if (%null? nm) (list1 (%cons (quote namewhat) EMPTY))
+      (list2 (%cons (quote name) (%cdr nm)) (%cons (quote namewhat) (%car nm)))))
+(define (dbg-info-rows opts srcs line nm)
   (app (if (mem? DBG-S opts) srcs (quote ()))
-       (if (mem? DBG-L opts) (list1 (%cons (quote currentline) line)) (quote ()))))
+       (app (if (mem? DBG-L opts) (list1 (%cons (quote currentline) line)) (quote ()))
+            (if (mem? DBG-N opts) (dbg-name-rows nm) (quote ())))))
+(define (dbg-rec-name r) (if (%null? r) NO-NAME (%cdr r)))
+(define (dbg-src-rows chunk) (if (%eq? chunk DBG-C-NAME) (dbg-c-rows) (dbg-chunk-rows chunk)))
 
 (define (dbg-level-info opts lv this)
-  (cond ((%eq? lv 0) (list1 (mk-table (dbg-info-rows opts (dbg-c-rows) DBG-C-LINE))))
+  (cond ((%eq? lv 0) (list1 (mk-table (dbg-info-rows opts (dbg-c-rows) DBG-C-LINE NO-NAME))))
         ((%lt lv 1) (list1 (quote ())))
         ((%null? (nth this (%sub lv 1))) (list1 (quote ())))
-        (else (let ((p (nth this (%sub lv 1))))
-                (list1 (mk-table (dbg-info-rows opts (dbg-chunk-rows (dbg-pos-chunk p)) (dbg-pos-line p))))))))
+        (else (let ((p (%car (nth this (%sub lv 1)))))
+                (list1 (mk-table (dbg-info-rows opts (dbg-src-rows (dbg-pos-chunk p)) (dbg-pos-line p) (dbg-rec-name (nth this lv)))))))))
 
 (define (dbg-getinfo xs this)
   (let ((f (nth xs 0)) (opts (dbg-option-codes xs)))
@@ -56,7 +63,7 @@
 
 (define (dbg-msg-prefix m) (if (%null? m) EMPTY (%symcat (tostr m) NL)))
 (define (dbg-frame-text p) (%symcat NL (%symcat (tab-text) (%symcat p DBG-FRAME-TAIL))))
-(define (dbg-frames-text ps) (if (%null? ps) EMPTY (%symcat (dbg-frame-text (%car ps)) (dbg-frames-text (%cdr ps)))))
+(define (dbg-frames-text ps) (if (%null? ps) EMPTY (%symcat (dbg-frame-text (%car (%car ps))) (dbg-frames-text (%cdr ps)))))
 (define (dbg-frames lv this)
   (cond ((%eq? lv 0) (%symcat (dbg-frame-text (%symcat DBG-C-NAME ": ")) (dbg-frames-text this)))
         (else (dbg-frames-text (drop this (%sub lv 1))))))
@@ -72,7 +79,7 @@
     (begin (if (mt-arg? xs) 0 (want-error xs 1 "setmetatable" "nil or table"))
            (if (table? v)
                (begin (%store v T-META (nth xs 1)) (list1 v))
-               (raise (%symcat "cannot set the metatable of a " (type-name v)))))))
+               (begin (set-own TYPE-MTS (type-slot v) (nth xs 1)) (list1 v))))))
 
 (define DEBUGLIB
   (mk-table (list (%cons (quote traceback) (fn (this xs) (dbg-traceback xs this)))
