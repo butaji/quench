@@ -18,11 +18,11 @@
         (pr-init! o tbl (intl-canon-list locales) (intl-options opts)))))
 (define (pr-init! o tbl req opts)
   (begin
-    (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
+    (intl-matcher opts)
     (let* ((type (intl-get-option opts "type" (quote string) (quote ("cardinal" "ordinal")) "cardinal"))
            (notation (intl-get-option opts "notation" (quote string) (quote ("standard" "scientific" "engineering" "compact")) "standard"))
            (cdisp (intl-get-option opts "compactDisplay" (quote string) (quote ("short" "long")) "short"))
-           (loc (intl-rec-locale (intl-resolve tbl req opts (quote ()))))
+           (loc (intl-rec-locale (intl-negotiate-in tbl req (quote ()))))
            (ord? (%eq? type (quote ordinal))))
       (begin
         (intl-slot! o (quote locale) loc)
