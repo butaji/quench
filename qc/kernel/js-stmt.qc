@@ -61,8 +61,12 @@
         (cond ((%null? init)
                (if (%eq? kind (quote var)) rest
                    (let ((s (cx-bind target sc))) (fn (env) (begin (s env (quote ())) (rest env))))))
+              ((var-in-with? kind target sc) (let ((rb (cx-ref-base (name-of target) sc)) (rp (ref-put (name-of target) sc)) (v (cx-named init (name-of target) sc)))
+                                               (fn (env) (let* ((b (rb env)) (x (v env))) (begin (rp env b x) (rest env))))))
               (else (let ((s (cx-bind target sc)) (v (if (str-node? target) (cx-named init (public-name target) sc) (cx init sc))))
                       (fn (env) (begin (s env (v env)) (rest env)))))))))
+(define (var-in-with? kind target sc)
+  (if (if (str-node? target) (%eq? kind (quote var)) #f) (let ((r (resolve (name-of target) sc 0))) (if (pair? r) (%eq? (%cdr r) (quote with)) #f)) #f))
 (define (cs-labeled s sc labels)
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))
     (fn (env) (let ((r (b env))) (if (if (pair? r) (if (%eq? (%car r) BRK) (%eq? (%cdr r) l) #f) #f) NORMAL r)))))
