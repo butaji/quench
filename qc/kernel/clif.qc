@@ -146,7 +146,7 @@
                (begin (rn-pops! cx xs) res))))))
 
 (define (beta t) (let ((u (parts beta t))) (if (head? u (quote call)) (applied u (cadr u) (cddr u)) u)))
-(define (applied u f as) (if (head? f (quote fn)) (if (%eq (len (cadr f)) (len as)) (list (quote let) (zip2 (cadr f) as) (caddr f)) u) u))
+(define (applied u f as) (if (head? f (quote fn)) (cond ((%eq (%eq (len (cadr f)) (len as)) 0) u) ((%null? as) (caddr f)) (else (list (quote let) (zip2 (cadr f) as) (caddr f)))) u))
 
 (define (atom? t) (if (pair? t) (%eq? (%car t) (quote quote)) 1))
 (define (anf cx t k)
