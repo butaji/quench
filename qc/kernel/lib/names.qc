@@ -15,6 +15,7 @@
               (else (%cons e (%cons l (nm-set r h k v))))))))
 (define (nm-add t k) (nm-put t k #t))
 (define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
+(define (nm-pairs t ps) (if (%null? ps) t (nm-pairs (nm-put t (%car (%car ps)) (%cdr (%car ps))) (%cdr ps))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
 (define (uniq xs) (uniq-go xs (quote ())))
 (define (uniq-go xs seen)

@@ -324,7 +324,7 @@
 (define (cx-eval-call e sc as)
   (let ((f (cx-var (quote eval) sc)) (goal (eval-goal sc)) (rm (sc-realm sc)))
     (fn (env) (let ((fv (f env)) (args (as env)))
-                (if (%eq? fv (%load (realm-here rm) (R-EVAL))) (direct-eval-value (first args) goal sc env) (js-call fv (quote ()) args))))))
+                (if (%eq? fv (%load (realm-here rm) (R-EVAL))) ((%load (realm-here rm) (R-EVALAT)) (first args) goal sc env) (js-call fv (quote ()) args))))))
 (define (cx-new e sc)
   (let ((f (cx (kid e 1) sc)) (as (cx-args (kid e 2) sc)))
     (fn (env) (let* ((fv (f env)) (args (as env))) (if (constructor? fv) (js-construct fv args fv) (throw-type (quote not-constructor)))))))
