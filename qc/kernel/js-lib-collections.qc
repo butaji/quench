@@ -215,7 +215,7 @@
 (define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (%null? (sym-key v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
 (define (kept-add! w v) (%store w (W-KEPT) (%cons v (%load w (W-KEPT)))))
-(define (wbox-new mode) (box (new-weak-body mode WEAK-MIN-CAP)))
+(define (wbox-new mode) (box (new-weak-body mode (WEAK-MIN-CAP))))
 (define (wb-has? h k) (bool (%le 0 (wfind (%load h 0) k))))
 (define (wb-set! h k v) (%store h 0 (wset (%load h 0) k v)))
 (define (wb-del! h k) (if (wb-has? h k) (begin (%store h 0 (wdel (%load h 0) k)) #t) #f))
