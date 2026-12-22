@@ -54,8 +54,3 @@
 
 (define (cal-weekday z) (cal-floor-mod (%add z CAL-WEEKDAY-OF-EPOCH) CAL-WEEK-DAYS))
 (define (cal-day-of-ms t) (cal-floor-div t CAL-MS-PER-DAY))
-(define (cal-ms-in-day t) (cal-floor-mod t CAL-MS-PER-DAY))
-(define (cal-hour m) (%div m CAL-MS-PER-HOUR))
-(define (cal-minute m) (%rem (%div m CAL-MS-PER-MIN) CAL-MIN-PER-HOUR))
-(define (cal-second m) (%rem (%div m CAL-MS-PER-SEC) CAL-SEC-PER-MIN))
-(define (cal-milli m) (%rem m CAL-MS-PER-SEC))

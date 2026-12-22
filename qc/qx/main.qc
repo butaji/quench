@@ -273,7 +273,7 @@
     (cond ((%null? ws) (fail "usage: qx prof [-n N] [STEP] FILE [ARGS...]"))
           ((has-text? (cat (list " " (%car ws) " ")) " qx p1 ") (prof-tool n ws))
           ((%eq? (%car ws) "check") (check-prof n (%cdr ws)))
-          ((has-text? (cat (list " " (%car ws) " ")) (STEPS)) (qc-prof n? n ws))
+          ((has-text? (cat (list " " (%car ws) " ")) " tree qc free residual forms value image ") (qc-prof n? n ws))
           ((not (%null? (%sys-list (%car ws)))) (machine-prof n (%car ws) (%cdr ws)))
           ((%eq? (lang-of (%car ws)) (quote qc)) (qc-prof n? n (%cons "value" ws)))
           (else (machine-prof n (%car ws) (%cdr ws))))))
@@ -292,7 +292,6 @@
            (if (if (cut-off? e) #t (= m 0)) (err (list "QC work " (itos qc) " QC instructions; the machine cost per QC instruction needs a run under 8 CPU s"))
                (err (list "QC work (the program's fault when high): " (itos qc) " QC instructions; VM cost (the VM's fault when high): "
                           (tenths (/ (* 10 m) (if (= qc 0) 1 qc))) " machine instructions per QC instruction (" (itos m) " in all, qx startup taken off)"))))))
-(define (STEPS) " tree qc free residual forms value image ")
 (define (say-rows sums n)
   (let ((total (sum-counts sums 0)))
     (begin (err (list "total " (itos total) " instructions in " (itos (count sums 0)) " functions"))

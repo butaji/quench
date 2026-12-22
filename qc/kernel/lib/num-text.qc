@@ -123,9 +123,8 @@
 
 (define (num-u0 A B) (let ((u (- (- (big-bits A) (big-bits B)) 53))) (if (< u -1074) -1074 u)))
 (define (num-ab A B u) (if (< u 0) (%cons (big-shl A (- 0 u)) B) (%cons A (big-shl B u))))
-(define (num-quot A B u) (let ((ab (num-ab A B u))) (big-to-int (%car (big-divmod (%car ab) (%cdr ab))))))
 (define (num-fit A B u)
-  (let ((q (num-quot A B u)))
+  (let ((q (let ((ab (num-ab A B u))) (big-to-int (%car (big-divmod (%car ab) (%cdr ab)))))))
     (cond ((>= q 9007199254740992) (num-fit A B (+ u 1)))
           ((if (< q 4503599627370496) (> u -1074) 0) (num-fit A B (- u 1)))
           (else u))))
