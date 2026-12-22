@@ -11,6 +11,6 @@
   (if (if (= (int-in (nth r 0)) 0) #f #t) (list (%symcat (quote types-) p) (shorten (text-or-empty (nth r 3))))
       (let ((ls (keep (fn (l) (in-names? l names)) (map text (split-lines (bytes (nth r 2)))))))
         (list (%symcat (quote types-) p) (if (%null? ls) #t (cat (list (itos (len ls)) " untyped places in the changed functions, first: " (shorten (%car ls)))))))))
-(define (in-names? l names) (let ((f (one-in l))) (if (pair? f) (if (%eq? names (quote all)) #t (mem? (base-of (bytes (%sys-text (nth f 1)))) names)) #f)))
+(define (in-names? l names) (let ((f (one-in l))) (if (pair? f) (if (%eq? names (quote all)) #t (mem? (base-of (bytes (%sys-text (nth f (if (pair? (%car f)) 1 0))))) names)) #f)))
 (define (base-of bs) (text (take-until 37 bs)))
 (define (take-until b bs) (if (%null? bs) bs (if (= (%car bs) b) (quote ()) (%cons (%car bs) (take-until b (%cdr bs))))))
