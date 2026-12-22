@@ -60,6 +60,9 @@
   (%peek (int) raw 0) (%poke (int) raw 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () raw 0) (%state () raw 0) (%madvise (int int) bit 0)
   (%seg-run () seg 1) (%seg-exit () seg 1) (%seg-suspend () seg 1) (%seg-resume () seg 1)
   (%cons () site 1) (%alloc (int) site 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
+  (%sys-parse () any 1) (%sys-args () data 1) (%sys-list () data 1) (%sys-value () any 1) (%sys-result () text-or-int 1) (%sys-read () maybe-sym 1) (%sys-env () maybe-sym 1)
+  (%sys-write () failure 1) (%sys-pack () failure 1) (%sys-run () int 1) (%sys-clock () int 1) (%sys-mtime () int 1) (%sys-allocated () int 1) (%sys-set-args () int 1) (%sys-count () int 1) (%sys-out () int 1)
+  (%sys-eval () bool 1) (%sys-load () bool 1) (%sys-save () bool 1) (%sys-cd () bool 1) (%sys-remove () bool 1) (%sys-lock () bool 1) (%sys-rename () bool 1) (%exit () never 1) (%clock () int 1)
   (%symbytes () sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%write () int 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) any 1))))
 (define (arith lo hi) (if (if (%lt (%sub 0 FAR) lo) (%lt hi FAR) 0) (fact 1 lo hi) INT))
@@ -97,6 +100,7 @@
 (define (result-of r as)
   (case r
     ((any) TOP) ((bit) BIT) ((int) INT) ((byte) (fact 1 -1 255)) ((size) (fact 1 0 FIT-MOST))
-    ((float sym) (of-kind r)) 
+    ((float sym) (of-kind r)) ((bool) (of-kind (quote sym))) ((never) NONE)
+    ((text-or-int failure) (made 5 LEAST MOST (quote ()))) ((maybe-sym) (made 68 MOST LEAST (quote ())))
     (else (range-of r (%car as) (if (%null? (%cdr as)) INT (cadr as))))))
 
