@@ -79,7 +79,10 @@
 (define (t262-verdict c outs)
   (if (%null? (nth c 3)) (quote module)
       (let first ((os outs)) (if (%null? os) #t (let ((v (t262-run-ok c (%car os)))) (if (%eq? v #t) (first (%cdr os)) v))))))
-(define (t262-out r) (if (= (nth r 0) -1) (quote "(error timeout)") (%symcat (nth r 2) (nth r 3))))
+; a run's output; a run killed at the limit or ending with a nonzero status (a crash prints nothing) errs
+(define (t262-out r)
+  (if (= (nth r 0) -1) (quote "(error timeout)")
+      (if (= (nth r 0) 0) (%symcat (nth r 2) (nth r 3)) (cat (list (quote "(error exit ") (itos (nth r 0)) (quote ") ") (nth r 2) (nth r 3))))))
 (define (flat-line s) (text (map (fn (b) (if (= b 10) 32 (if (= b 9) 32 b))) (take (bytes s) 200))))
 (define (t262-main words)
   (let ((start (%sys-clock)) (list-file (if (if (%null? words) #f (%eq? (%car words) (quote --list))) (nth words 1) #f)))

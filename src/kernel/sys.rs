@@ -21,6 +21,8 @@ struct Ran(i64, i64, String, String, i64);
 thread_local! {
     static ARGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static RAN: RefCell<Vec<Ran>> = const { RefCell::new(Vec::new()) };
+    /// The values `%sys-eval` and `%sys-count` keep, by slot.
+    static KEPT: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Sets what `%sys-args` returns on this thread.
@@ -221,4 +223,151 @@ pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
 pub fn pack(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let programs: Vec<(String, String)> = items(&lift(a[2])).iter().map(|p| { let kv = items(p); (text(&kv[0]), text(&kv[1])) }).collect();
     super::image::pack(&arg(a, 0), &arg(a, 1), &programs).map_or_else(|e| m.alloc_str(e.as_bytes()), |()| Ok(W::ZERO))
+}
+
+/// `(%sys-eval TIER TERM SLOT)`: runs the KQ program TERM (quoted data) in a heap of its own on tier `bc`
+/// (bytecode), `clif` (machine code), `forms` (its machine forms, as text), `image` or `native` (below), keeping its value (or the
+/// error's text) in SLOT: #t when it ran, #f when it failed. A `(%sys-kept N)` form inside TERM stands for
+/// slot N's value, so a large term (an expansion) stays out of the caller's heap between runs. The op
+/// acts, so it allocates nothing: a retry after a refill would run the program twice.
+pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let slot = m.int(a[2]).ok_or("%sys-eval: the slot is an int")? as usize;
+    let term = KEPT.with(|k| kept_in(&lift(a[1]), &k.borrow()));
+    let r = match text(&lift(a[0])).as_str() {
+        "bc" => super::run_source(super::write(&term).as_bytes()),
+        "clif" => super::native::run(super::write(&term).as_bytes()),
+        "forms" => super::native::lower(super::write(&term).as_bytes()).map(|t| sym(&t)),
+        // TERM is (OUT PROGRAM): PROGRAM's machine-code image written to the file OUT
+        "image" => match items(&term).as_slice() {
+            [out, p] => super::native::image(super::write(p).as_bytes())
+                .and_then(|b| std::fs::write(text(out), b).map_err(|e| format!("{}: {e}", text(out))))
+                .map(|()| Value::Int(0)),
+            _ => Err("%sys-eval image: TERM is (OUT PROGRAM)".into()),
+        },
+        // TERM is (IMAGE ARG...): the image run with IMAGE ARG... as its %sys-args
+        "native" => {
+            let argv: Vec<String> = items(&term).iter().map(text).collect();
+            let image = argv.first().cloned().unwrap_or_default();
+            std::fs::read(&image).map_err(|e| format!("{image}: {e}")).and_then(|b| super::native::run_image(b, argv))
+        }
+        t => Err(format!("%sys-eval: no tier {t}")),
+    };
+    let ok = r.is_ok();
+    keep(slot, r.unwrap_or_else(|e| sym(&e)));
+    Ok(if ok { W::TRUE } else { W::FALSE })
+}
+
+fn keep(slot: usize, v: Value) {
+    KEPT.with(|k| {
+        let mut k = k.borrow_mut();
+        if k.len() <= slot { k.resize(slot + 1, Value::Nil) }
+        k[slot] = v;
+    })
+}
+
+/// `v` with each `(%sys-kept N)` replaced by slot N (a list's spine walked in a loop: trees are long).
+fn kept_in(v: &Value, slots: &[Value]) -> Value {
+    let (mut items, mut rest) = (Vec::new(), v);
+    while let Value::Pair(p) = rest {
+        if let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
+            // a kept value may hold kept forms too (a program loaded with a kept tree in it)
+            if items.is_empty() { return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots)) }
+        }
+        items.push(kept_in(&p.0, slots));
+        rest = &p.1;
+    }
+    items.into_iter().rev().fold(rest.clone(), |tail, x| Value::Pair(std::rc::Rc::new((x, tail))))
+}
+
+/// `(%sys-count ON N)`: with #t, starts counting the instructions and entries of each function of the
+/// kernel runs this thread makes, each run stopped after N instructions (N not an int: no limit); with #f, stops and keeps the counts, ((NAME INSTRUCTIONS ENTRIES) ...),
+/// in SLOT. 0.
+pub fn count(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    if a[0] == W::TRUE {
+        super::count_start(m.int(a[1]).map_or(u64::MAX, |n| n as u64));
+    } else {
+        let counts = super::count_stop();
+        let slot = m.int(a[1]).ok_or("%sys-count: the slot is an int")? as usize;
+        keep(slot, list(counts.into_iter().map(|(n, i, e)| list([Value::Sym(n), Value::Int(i as i64), Value::Int(e as i64)].into_iter()))));
+    }
+    Ok(W::ZERO)
+}
+
+/// `(%sys-value SLOT)`: the value kept in SLOT.
+pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let slot = m.int(a[0]).ok_or("%sys-value: the slot is an int")? as usize;
+    let v = KEPT.with(|k| k.borrow().get(slot).cloned().unwrap_or(Value::Nil));
+    build(m, &v)
+}
+
+/// `(%sys-text V)`: V as program output shows it (a symbol's text as it is).
+pub fn show_text(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    m.alloc_str(text(&lift(a[0])).as_bytes())
+}
+
+/// `(%sys-set-args LIST)`: what `%sys-args` returns from now on (for the program the driver runs). 0.
+pub fn set_args_op(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let v: Vec<String> = items(&lift(a[0])).iter().map(text).collect();
+    set_args(&v);
+    let _ = m;
+    Ok(W::ZERO)
+}
+
+/// `(%sys-cd DIR)`: makes DIR the working directory; #t, or #f when it cannot.
+pub fn cd(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let _ = m;
+    Ok(if std::env::set_current_dir(arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })
+}
+
+/// `(%sys-out FD TEXT)`: TEXT's bytes as they are on stdout (FD 1) or stderr (2), no newline added. 0.
+pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    use std::io::Write;
+    let t = arg(a, 1);
+    let _ = if m.int(a[0]) == Some(2) { std::io::stderr().write_all(t.as_bytes()) } else { std::io::stdout().write_all(t.as_bytes()) };
+    Ok(W::ZERO)
+}
+
+/// `(%sys-load PATHS EXTRA SLOT)`: the forms of each file of PATHS in order, then the elements of EXTRA,
+/// as one list kept in SLOT (a program read without passing through the caller's heap): #t, or #f with the
+/// error's text kept.
+pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let slot = m.int(a[2]).ok_or("%sys-load: the slot is an int")? as usize;
+    let mut forms = Vec::new();
+    let mut failed = None;
+    for p in items(&lift(a[0])) {
+        let p = text(&p);
+        match std::fs::read(&p).map_err(|e| format!("{p}: {e}")).and_then(|t| super::read(&t).map_err(|e| format!("{p}: {e}"))) {
+            Ok(fs) => forms.extend(fs),
+            Err(e) => { failed = Some(e); break }
+        }
+    }
+    forms.extend(items(&lift(a[1])));
+    let ok = failed.is_none();
+    keep(slot, failed.map_or_else(|| list(forms.into_iter()), |e| sym(&e)));
+    Ok(if ok { W::TRUE } else { W::FALSE })
+}
+
+/// `(%sys-mtime PATH)`: the file's modification time in ms since the epoch, or -1.
+pub fn mtime(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let t = std::fs::metadata(arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64);
+    m.mk_int(t)
+}
+
+/// `(%sys-lock PATH)`: waits for, then holds until the process ends, the exclusive lock of the file PATH
+/// (made when missing): #t, or #f when it cannot.
+pub fn lock(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let _ = m;
+    let ok = std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok();
+    Ok(if ok { W::TRUE } else { W::FALSE })
+}
+
+/// `(%sys-rename FROM TO)`: #t, or #f when it cannot.
+pub fn rename(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let _ = m;
+    Ok(if std::fs::rename(arg(a, 0), arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })
+}
+
+/// `(%sys-allocated)`: the words the objects of the last finished kernel run on this thread took.
+pub fn allocated(m: &Mem, _: &[W]) -> Result<W, Fault> {
+    m.mk_int(super::allocated_words() as i64)
 }
