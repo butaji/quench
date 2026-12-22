@@ -47,8 +47,6 @@
   (list (list "EPSILON" 2.220446049250313e-16) (list "MAX_VALUE" 1.7976931348623157e308)
         (list "MIN_VALUE" 5e-324) (list "MAX_SAFE_INTEGER" 9007199254740991) (list "MIN_SAFE_INTEGER" -9007199254740991)
         (list "NaN" NOTNUM) (list "POSITIVE_INFINITY" POSINF) (list "NEGATIVE_INFINITY" NINF)))
-(define (def-consts o rows)
-  (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-consts o (%cdr rows))))))
 
 ; ---- the static predicates ----
 (define (fin? x) (if (fnan? x) #f (if (finf? x) #f #t)))

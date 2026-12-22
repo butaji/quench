@@ -18,7 +18,9 @@
 (define (range i n) (if (< i n) (%cons i (range (+ i 1) n)) (quote ())))
 (define (bytes s) (let loop ((i 0) (acc (quote ()))) (let ((b (%symbyte s i))) (if (< b 0) (rev acc (quote ())) (loop (+ i 1) (%cons b acc))))))
 (define (text bs) (%symbytes bs))
-(define (cat xs) (if (%null? xs) (text (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
+; the text of the items in order; an item that is not text (a random program's number) is shown
+(define (cat xs) (if (%null? xs) (text (quote ())) (%symcat (as-text (%car xs)) (cat (%cdr xs)))))
+(define (as-text x) (if (%eq? (%kind x) (quote sym)) x (%sys-show x)))
 (define (digits n acc) (if (< n 10) (%cons (+ 48 n) acc) (digits (/ n 10) (%cons (+ 48 (- n (* 10 (/ n 10)))) acc))))
 (define (itos n) (if (< n 0) (%symcat (quote -) (itos (- 0 n))) (text (digits n (quote ())))))
 (define (prefix? p xs) (if (%null? p) #t (if (%null? xs) #f (if (= (%car p) (%car xs)) (prefix? (%cdr p) (%cdr xs)) #f))))
