@@ -72,7 +72,7 @@
 (define (fn-decl-names ss) (map (fn (s) (name-of (kid s 1))) (keep is-fn ss)))
 (define (global-fn-check ns sc)
   (if (%null? ns) 0
-      (begin (if (if (%eq? (var-home (%car ns) sc 0) (quote global)) (not (can-declare-global-fn? (%car ns))) #f) (throw-type (quote global-declare)) 0)
+      (begin (if (if (%eq? (var-home (%car ns) sc 0) (quote global)) (tbl-has? (%load GLOBAL-LEX 0) (%car ns)) #f) (throw-syntax (quote global-lex-declare)) 0) (if (if (%eq? (var-home (%car ns) sc 0) (quote global)) (not (can-declare-global-fn? (%car ns))) #f) (throw-type (quote global-declare)) 0)
              (global-fn-check (%cdr ns) sc))))
 (define (can-declare-global-fn? n)
   (let ((e (gopd G n)))
