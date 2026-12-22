@@ -109,10 +109,10 @@
 
 (define (string-iter-proto r)
   (let ((SIP (mkobj (%load r (R-ITERP)) (quote object) (quote ()))))
-    (begin (def-data SIP (quote next) (make-arrayiter-next) 5) (def-data SIP SYM-TOSTRINGTAG "String Iterator" 4) SIP)))
+    (begin (def-data SIP (quote next) (make-arrayiter-next (quote stringiter)) 5) (def-data SIP SYM-TOSTRINGTAG "String Iterator" 4) SIP)))
 (define (sp-iterate-in sip this)
   (let ((st (%alloc 3)))
-    (begin (%store st 0 (mkarray (sp-chars (sp-str this) 0))) (%store st 1 0) (%store st 2 (quote values)) (mkobj sip (quote object) st))))
+    (begin (%store st 0 (mkarray (sp-chars (sp-str this) 0))) (%store st 1 0) (%store st 2 (quote values)) (mkobj sip (quote stringiter) st))))
 (define (sp-pair-end s p e)
   (if (if (= (%symbyte s p) 237) (if (within? (%symbyte s (+ p 1)) 160 175)
                                      (if (= (%symbyte s e) 237) (within? (%symbyte s (+ e 1)) 176 191) 0) 0) 0)

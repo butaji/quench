@@ -28,7 +28,8 @@
         (kind-row 7 (quote Float32) 4 ty-rd-f32 ty-wr-f32)
         (kind-row 8 (quote Float64) 8 ty-rd-f64 ty-wr-f64)
         (kind-row-c 9 (quote BigInt64) 8 ty-rd-big-s ty-wr-big (quote big))
-        (kind-row-c 10 (quote BigUint64) 8 ty-rd-big-u ty-wr-big (quote big))))
+        (kind-row-c 10 (quote BigUint64) 8 ty-rd-big-u ty-wr-big (quote big))
+        (kind-row 11 (quote Float16) 2 ty-rd-f16 ty-wr-f16)))
 (define (ty-rd-big b o signed)
   (let ((u (jbig-add (big-shl-int (jbig-of-int (ty-rd-uint b (%add o 4) 4)) 32) (jbig-of-int (ty-rd-uint b o 4)))))
     (if (if (%eq? signed 1) (%lt 2147483647 (ty-rd-uint b (%add o 4) 4)) 0) (jbig-sub u (big-two64)) u)))
@@ -36,7 +37,6 @@
 (define (ty-rd-big-u b o) (ty-rd-big b o 0))
 (define (ty-wr-big b o v)
   (begin (ty-wr-uint b o 4 (big-low32 v)) (ty-wr-uint b (%add o 4) 4 (big-high32 v))))
-(define (ty-f16-row) (kind-row 11 (quote Float16) 2 ty-rd-f16 ty-wr-f16))
 (define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
 (define (ty-rd-loop b o i acc) (if (%lt i 0) acc (ty-rd-loop b o (%sub i 1) (%or (%shl acc 8) (%symbyte b (%add o i))))))
