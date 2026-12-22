@@ -58,7 +58,7 @@
 (define (rx-anchor c)
   (if (%eq c 94) (if RX-M (list (quote mbol)) (list (quote bol))) (if RX-M (list (quote meol)) (list (quote eol)))))
 (define (rx-esc-anchor b)
-  (case b ((65) (list (quote bol))) ((122) (list (quote eol))) ((90) (list (quote lteol))) (else (list (quote wordb) (if (%eq b 66) 1 0)))))
+  (case b ((65) (list (quote bol))) ((122) (list (quote eol))) ((90) (list (quote lteol))) (else (list (quote wordb) (if (%eq b 66) 1 0) (if (if RX-U RX-I 0) 1 0)))))
 (define (rx-names-alist xs) (rx-names-go xs (quote ())))
 (define (rx-names-go xs acc)
   (if (%null? xs) acc
