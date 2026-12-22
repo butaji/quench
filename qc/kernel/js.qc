@@ -1086,7 +1086,7 @@
         (method (quote method)) (else (quote normal))))
 ; the function object of compiled code: its kind, prototype property, name, length
 (define (make-function kind run name nparams)
-  (let ((f (mkfn (if (%eq? kind (quote async-arrow)) (quote arrow) (if (mem? kind (quote (async agen gen))) (quote method) kind)) run name nparams)))
+  (let ((f (mkfn (if (%eq? kind (quote async-arrow)) (quote arrow) (case kind ((async agen gen) (quote method)) (else kind))) run name nparams)))
     (begin
       (cond ((%eq? kind (quote normal)) (let ((p (plain-object))) (begin (def-data p (quote constructor) f 5) (def-data f (quote prototype) p 1))))
             ((%eq? kind (quote gen)) (begin (%store f 1 GENFUNCP) (def-data f (quote prototype) (mkobj GENP (quote object) (quote ())) 1)))

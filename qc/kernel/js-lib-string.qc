@@ -170,7 +170,7 @@
 (define (sp-locale-compare this args nt) (tcmp (sp-str this) (to-string (arg args 0))))
 (define (sp-normalize this args nt)                ; ASCII is its own normal form; non-ASCII is not normalized yet
   (let* ((s (sp-str this)) (f (if (%null? (arg args 0)) (quote NFC) (to-string (arg args 0)))))
-    (if (mem? f (quote (NFC NFD NFKC NFKD))) s (throw-range (quote invalid-normalization-form)))))
+    (case f ((NFC NFD NFKC NFKD) s) (else (throw-range (quote invalid-normalization-form))))))
 (define (sp-is-well-formed this args nt) (sp-str this) #t)   ; every string here is valid UTF-8, so well formed
 (define (sp-to-well-formed this args nt) (sp-str this))
 
