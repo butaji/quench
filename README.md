@@ -42,9 +42,9 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 
 | | Today |
 | --- | --- |
-| Lua | In the `quench` binary. 85 of 86 files of `tests/lua` pass |
+| Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar, runs on the kernel (`qx kq-js`). Not in the binary yet. test262 in progress |
-| `quench` (Lua) | 1.24 MB, 2.4M instructions to start, about 10 MB peak memory at start |
+| `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
 
