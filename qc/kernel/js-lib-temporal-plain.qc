@@ -227,7 +227,7 @@
         (bi "toString" 0 (quote any) (quote (any))
             (fn (t o) (pd-text (pd-slots t) (pd-cal-suffix (pd-cal-of t) (options-of o)))))
         (bi "toJSON" 0 (quote any) (quote ()) (fn (t) (pd-text (pd-slots t) (pd-cal-pick (pd-cal-of t) (quote auto)))))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (pd-text (pd-slots t) EMPTY)))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (begin (pd-slots t) (dtf-temporal-text t a b))))
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote PlainDate-not-primitive))))
         (bi "withCalendar" 1 (quote any) (quote (any))
             (fn (t v) (pd-make-with-cal rl (pd-slots t) (to-cal-id v))))))

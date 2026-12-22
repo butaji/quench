@@ -56,7 +56,7 @@
         (bi "valueOf" 0 (quote any) (quote ()) (fn (t) (throw-type (quote Instant-not-primitive))))
         (bi "toJSON" 0 (quote any) (quote ()) (fn (t) (inst-text (tm-check-inst t))))
         (bi "toZonedDateTimeISO" 1 (quote any) (quote (any)) (fn (t tz) (zdt-make rl (inst-ns (tm-check-inst t)) (tz-canon (to-string tz)))))
-        (bi "toLocaleString" 0 (quote any) (quote ()) (fn (t) (inst-text (tm-check-inst t))))
+        (bi "toLocaleString" 0 (quote any) (quote (any any)) (fn (t a b) (dtf-temporal-text (tm-check-inst t) a b)))
         (bi "toString" 0 (quote any) (quote (any)) (fn (t o) (inst-text (tm-check-inst t))))))
 (define (inst-split ns)
   (let* ((qr (sb-divmod ns (sb-of DAY-NS))) (d (%car qr)) (r (%cdr qr)))
