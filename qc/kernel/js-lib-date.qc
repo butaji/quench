@@ -155,7 +155,7 @@
   (bi (quote toTemporalInstant) 0 (quote any) (quote ()) (fn (t) (date-to-instant g t))))
 (define (install-date r g)
   (let* ((proto (plain-object-in r))
-         (D (def-ctor g (bc (quote Date) DT-UTC-ARGS proto (quote (rest))
+         (D (def-ctor-in r g (bc (quote Date) DT-UTC-ARGS proto (quote (rest))
               (fn (nt args)
                 (if (%null? nt) (date-fmt-str (%sys-clock))
                     (mkobj (proto-from nt proto) (quote date) (date-value-args args))))))))
