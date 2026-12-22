@@ -96,7 +96,7 @@
   (let* ((own (if (if (uses-arguments? (app params (list1 body))) (not (mem? (quote arguments) (pats-names params))) #f)
                   (quote (this %nt %home arguments)) (quote (this %nt %home))))
          (pnames (uniq (pats-names params)))
-         (locals (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (lexical-decls body)))))
+         (locals (uniq (let ((ps (tbl-fill (tbl-set-of pnames) own))) (keep (fn (d) (not (tbl-has? ps (sc-name d)))) (app (var-names body) (lexical-decls body))))))
          (sc1 (bind-names pnames (bind-names own (fn-mark (quote normal) home sc))))
          (sc2 (bind-names locals sc1))
          (init (if (simple-params? params) #f (cx-params params sc1)))

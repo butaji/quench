@@ -372,8 +372,8 @@
 (define (has-own-name-slot? f) (let ((e (own-entry f (quote name)))) (if (%null? e) #t (if (accessor? e) #f (%eq? (%load e 1) (quote %dyn))))))
 (define (copy-data-props o v skip)
   (if (nullish? v) 0
-      (let ((s (to-object v)))
-        (each (fn (k) (if (mem? k skip) 0
+      (let ((s (to-object v)) (ss (tbl-set-of skip)))
+        (each (fn (k) (if (tbl-has? ss k) 0
                                                (let ((d (gopd s k))) (if (if (%null? d) #f (has-flag? d 2)) (def-data o k (js-get s k) 7) 0)))) (own-keys s)))))
 (define (cx-template parts sc)
   (if (%null? parts) (cx-const EMPTY)
