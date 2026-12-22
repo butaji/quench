@@ -103,7 +103,7 @@
                                        (shorten r)))))
                    (range 0 (len runs))))))))))
 (define (member-tail x xs) (if (%null? xs) xs (if (%eq? (%car xs) x) xs (member-tail x (%cdr xs)))))
-(define (mix-cases) (append (mix-cases-1) (mix-cases-2)))
+(define (mix-cases) (app (mix-cases-1) (mix-cases-2)))
 (define (mix-cases-1)
   (quote ((closure-env (1 2 3)
            (let ((mk (fn (n) (let ((i (%add n 1))) (fn (env) (%load env i)))))
