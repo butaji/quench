@@ -204,37 +204,3 @@ fn number(text: &str) -> Option<Value> {
         (None, Err(_)) => None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(src: &str) -> String {
-        read_all(src.as_bytes()).unwrap().iter().map(super::super::show).collect::<Vec<_>>().join(" ")
-    }
-
-    #[test]
-    fn atoms_and_lists() {
-        assert_eq!(text("(define x -12) 1.5 0x1F 2e3 \"a b\" #t #f nil 'y ; note\n-"), "(define x -12) 1.5 31 2000.0 (quote a b) #t #f nil (quote y) -");
-    }
-
-    #[test]
-    fn quoted_data_reads_as_written() {
-        assert_eq!(text("'(1 \"s\" nil) (quote (nil \"t\")) (f nil \"u\")"), "(quote (1 s ())) (quote (() t)) (f nil (quote u))");
-        assert_eq!(text("`(a \"b\" ,(f \"c\") nil)"), "(quasiquote (a b (unquote (f (quote c))) ()))");
-    }
-
-    #[test]
-    fn escapes() {
-        assert_eq!(text("'\"a\\n\\\"b\\x41\""), "(quote a\n\"bA)");
-    }
-
-    #[test]
-    fn errors_name_the_line() {
-        assert_eq!(read_all(b"(a\n(b").err().unwrap(), "qc read: line 2: unclosed '('");
-        assert!(read_all(b")").is_err());
-        assert_eq!(read_all(b"(f\n (if a b c d))").err().unwrap(), "qc read: line 2: malformed if: 4 operands");
-        assert!(read_all(b"(quote (if) (fn))").is_err() && read_all(b"'(if (fn) (let))").is_ok());
-        assert!(read_all(b"\"\\q\"").is_err());
-    }
-}

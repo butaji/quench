@@ -82,13 +82,21 @@ fn op(name: u64, args: &[u64]) -> u64 {
     retry(|m| f(m, args)).0
 }
 
-extern "C" fn kq_op0(name: u64) -> u64 { op(name, &[]) }
+extern "C" fn kq_op0(name: u64) -> u64 {
+    op(name, &[])
+}
 
-extern "C" fn kq_op1(name: u64, a: u64) -> u64 { op(name, &[a]) }
+extern "C" fn kq_op1(name: u64, a: u64) -> u64 {
+    op(name, &[a])
+}
 
-extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 { op(name, &[a, b]) }
+extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 {
+    op(name, &[a, b])
+}
 
-extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
+extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 {
+    op(name, &[a, b, c])
+}
 
 fn shims() -> Vec<(String, usize)> {
     let fns: &[(&str, usize)] = &[
