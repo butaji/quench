@@ -42,7 +42,7 @@
 (define (ta-take t)
   (let* ((k (%add (%load t T-N) 1)) (v (get-own t k)))
     (if (%null? v) 0 (begin (set-own t k (quote ())) (ta-push t v)))))
-(define (norm-float k) (if (%feq k (%i2f (%f2i k))) (%f2i k) k))
+(define (norm-float k) (let ((i (f2int k))) (if (%null? i) k i)))
 (define (norm-key k) (if (%eq? (%kind k) (quote float)) (norm-float k) k))
 (define (raw-get t k0)
   (let ((k (if (%eq? (%kind k0) (quote float)) (norm-float k0) k0)))
