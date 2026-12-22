@@ -96,7 +96,7 @@
 (define (parse-int-digits s neg base p2 end)
   (cond ((if (< base 2) #t (< 36 base)) NOTNUM)
         ((= end p2) NOTNUM)
-        (else (let ((v (radix-value s p2 end base 0))) (if neg (js-neg v) v)))))
+        (else (let ((v (if (= base 10) (num-norm (%sym2f (tsub s p2 end))) (radix-value s p2 end base 0)))) (if neg (js-neg v) v)))))
 (define (parse-int s r)
   (let* ((p0 (ws-start s 0)) (c0 (%symbyte s p0)) (neg (= c0 45))
          (p1 (if (if neg #t (= c0 43)) (+ p0 1) p0))

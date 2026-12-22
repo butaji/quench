@@ -29,6 +29,7 @@ fn words(v: &Value) -> u64 {
     match v {
         Value::Int(_) => 2,
         Value::Sym(s) => mem::str_words(s.len()) as u64 + 1,
+        Value::Bytes(b) => mem::str_words(b.len()) as u64 + 1,
         Value::Pair(p) => 3 + words(&p.0) + words(&p.1),
         Value::Block(_, ws) => 1 + ws.len() as u64 + ws.iter().map(words).sum::<u64>(),
         _ => 0,
@@ -39,9 +40,9 @@ fn place(m: &Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> 
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
-        Value::Sym(s) if &***s == "#t" => Ok(W::TRUE),
-        Value::Sym(s) if &***s == "#f" => Ok(W::FALSE),
+        Value::Bool(b) => Ok(if *b { W::TRUE } else { W::FALSE }),
         Value::Sym(s) => m.alloc_str(s.as_bytes()),
+        Value::Bytes(b) => m.alloc_str(b),
         Value::Nil | Value::Obj(_) => Ok(W::NIL),
         Value::Block(l, ws) => {
             let w = m.alloc(mem::K_BLOCK, ws.len())?;
