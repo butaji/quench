@@ -20,7 +20,7 @@
 (define (ipow b n) (if (%lt n 1) 1 (%mul b (ipow b (%sub n 1)))))
 (define (fneg? x) (if (%lt (%fbits x) 0) #t #f))
 (define (bad-arg n fname detail)
-  (lua-error (tcat (tcat "bad argument #" (int-text n)) (tcat " to '" (tcat fname (tcat "' (" (tcat detail ")")))))))
+  (lua-error (tcat (tcat "bad argument #" (int-text n)) (tcat " to '" (tcat (shown-fname fname) (tcat "' (" (tcat detail ")")))))))
 
 ; ---- floats as text: the sign, then the body of |x| for the conversion letter (e, f or g)
 (define (float-sign x) (if (%lt (%fbits x) 0) "-" ""))
