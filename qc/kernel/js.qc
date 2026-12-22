@@ -1114,7 +1114,7 @@
                (e1 (if arrow env0 (if args? (%cons (box (make-arguments args)) (%cons (box home) (%cons (box nt) (%cons (box th) env0)))) (%cons (box home) (%cons (box nt) (%cons (box th) env0))))))
                (e2 (if simple (push-args np args e1) (new-boxes np TDZ e1)))
                (e3 (push-locals lexs e2)))
-          (begin (if init (init e3 args) 0)
+          (begin (if init (init e2 args) 0)
                  ; a generator binds its parameters at the call; its body runs from the first next()
                  (if gen (gen-start (fn () (let ((r (run e3))) (if (ret? r) (%cdr r) (quote ())))) kind)
                      (let ((r (run e3))) (if (ret? r) (%cdr r) (quote ()))))))))))
