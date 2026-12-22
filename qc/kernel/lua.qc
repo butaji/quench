@@ -368,9 +368,16 @@
 ; ---- the chunk and its globals; the output is the list of pieces written, latest first
 (define (nth-arg xs i) (if (%eq? i 0) (first xs) (nth-arg (rest-of xs) (%sub i 1))))
 (define (nth-or xs i d) (let ((v (nth-arg xs i))) (if (%null? v) d v)))
+; the function a pcall calls itself (no Lua frame between them): a library function it names in an error
+; is then named as its library's field, the way lua5.4 names a function called from C
+(define C-CALLEE (box (quote ())))
+(define (protected f args)
+  (let ((outer (%load C-CALLEE 0)))
+    (begin (%store C-CALLEE 0 f)
+           (let ((r (reset (%cons (quote ok) (call f (quote ()) args))))) (begin (%store C-CALLEE 0 outer) r)))))
 (define (lua-pcall xs this)
   (if (%null? xs) (no-value (quote pcall) this)
-      (let ((r (reset (let ((v (call (first xs) (quote ()) (rest-of xs)))) (%cons (quote ok) v)))))
+      (let ((r (protected (first xs) (rest-of xs))))
         (if (%eq? (%car r) (quote ok)) (%cons #t (%cdr r)) (%cons #f (list1 (%cdr r)))))))
 ; the error of a library function called with no argument: its position is its caller's, at level 1
 (define (no-value fname this)
