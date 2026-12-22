@@ -10,7 +10,7 @@
 (define TY (%alloc 5))
 
 ; ---- kind table ----
-(define (kind-row base size rd wr) (let ((r (%alloc 5))) (begin (%store r 0 base) (%store r 1 size) (%store r 2 rd) (%store r 3 wr) (%store r 4 ()) r)))
+(define (kind-row base size rd wr) (let ((r (%alloc 6))) (begin (%store r 0 base) (%store r 1 size) (%store r 2 rd) (%store r 3 wr) (%store r 4 ()) (%store r 5 ()) r)))
 (define (kind-base r) (%load r 0))
 (define (kind-size r) (%load r 1))
 (define (kind-read r) (%load r 2))
@@ -200,18 +200,25 @@
     (begin (%store d 0 r) (%store d 1 (ty-ab-bytes buf)) (%store d 2 off) (%store d 3 len) (%store d 4 buf)
            (mkobj (kind-proto r) (quote typed) d))))
 ; a view of a detached buffer has length 0
-(define (ty-len o) (if (ty-detached? (ty-buf o)) 0 (%load (ty-d o) 3)))
+(define (ty-len o)
+  (if (ty-oob? o) 0
+      (let ((d (ty-d o)))
+        (if (%lt (%load d 3) 0) (%div (%sub (ty-ab-len (%load d 4)) (%load d 2)) (kind-size (%load d 0))) (%load d 3)))))
 (define (ty-alloc r n)
   (let ((sz (kind-size r))) (begin (ty-check-alloc (%mul n sz)) (ty-make r (ty-ab-new (%load TY 0) (%mul n sz)) 0 n))))
 (define (ty-get o k) (let ((r (ty-kind o))) ((kind-read r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))))))
 ; Set of an index: the value converts first; an index out of range is then a no-op
 (define (ty-put o k x)
-  (let ((r (ty-kind o)))
-    (if (%lt k (ty-len o)) ((kind-write r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))) x) (to-number x))))
+  (let* ((r (ty-kind o)) (v (to-number x)))
+    (if (ty-valid? o k) ((kind-write r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))) v) 0)))
+; CanonicalNumericIndexString: an integer key, or a string s with ToString(ToNumber(s)) = s, or "-0"
 (define (typed-entry o k)
-  (if (int? k) (if (%lt k (ty-len o)) (new-entry k (ty-get o k) 7) (quote ())) (find o k)))
+  (if (int? k) (if (ty-valid? o k) (new-entry k (ty-get o k) 7) (quote ())) (if (ty-canon? k) (quote ()) (find o k))))
+; [[Set]] of a canonical numeric key: stored when the receiver is the typed array itself, else dropped (true) unless the index is valid
 (define (typed-set o k x recv)
-  (if (if (int? k) (%eq? o recv) #f) (begin (ty-put o k x) #t) (set-walk o k x recv)))
+  (if (typed-absorbs? o k)
+      (if (%eq? o recv) (begin (ty-put o k x) #t) (if (ty-valid? o k) (set-walk o k x recv) #t))
+      (set-walk o k x recv)))
 (define (typed-keys o) (if (cls? o (quote typed)) (count-keys 0 (ty-len o)) (quote ())))
 (define (ty-loop n i f) (if (%lt i n) (begin (f i) (ty-loop n (%add i 1) f)) 0))
 ; the element list of a typed array (in order)
@@ -245,7 +252,7 @@
   (let ((a (arg args 0)))
     (cond ((not (obj? a)) (ty-with-proto p (ty-alloc r (ty-index a))))
           ((ty-buffer? a) (ty-view-of r p a (arg args 1) (arg args 2)))
-          ((tv? a) (ty-with-proto p (ty-from-list r (ty-list a))))
+          ((tv? a) (ty-with-proto p (ty-from-list r (begin (ty-check-len a) (ty-list a)))))
           (else (ty-with-proto p (ty-from-list r (ty-source-list a)))))))
 (define (ty-with-proto p o) (begin (set-proto o p) o))
 (define (ty-view-of r p buf offv lenv)
@@ -253,12 +260,16 @@
     (begin
       (if (%eq? (%rem off sz) 0) 0 (throw-range (quote start-offset-not-a-multiple)))
       (if (%null? lenv)
-          (begin (if (%eq? (%rem bl sz) 0) 0 (throw-range (quote buffer-not-a-multiple)))
-                 (if (%lt bl off) (throw-range (quote start-offset-past-end)) 0)
-                 (ty-with-proto p (ty-make r buf off (%div (%sub bl off) sz))))
+          (if (%lt -1 (ty-ab-max buf))
+              (begin (if (%lt bl off) (throw-range (quote start-offset-past-end)) 0)
+                     (ty-with-proto p (ty-make r buf off -1)))
+              (begin (if (%eq? (%rem bl sz) 0) 0 (throw-range (quote buffer-not-a-multiple)))
+                     (if (%lt bl off) (throw-range (quote start-offset-past-end)) 0)
+                     (ty-with-proto p (ty-make r buf off (%div (%sub bl off) sz)))))
           (let ((n (ty-index lenv)))
             (begin (if (%lt bl (%add off (%mul n sz))) (throw-range (quote invalid-typed-array-length)) 0)
                    (ty-with-proto p (ty-make r buf off n))))))))
+; a view is out of bounds when its buffer is detached or its window (a length-tracking view: from its offset to the end) passes the buffer's end
 
 ; ---- ArrayBuffer and SharedArrayBuffer ----
 (define (ty-buf-accessors P c)
@@ -308,14 +319,21 @@
       (def-rows TAF (list (list (quote from) 1 ty-from) (list (quote of) 0 ty-of)))
       (def-accessor TAP (quote buffer) (native "get buffer" 0 (fn (this args nt) (ty-buf (ty-this this)))) (quote ()) 4)
       (def-accessor TAP (quote byteLength) (native "get byteLength" 0 (fn (this args nt) (let ((o (ty-this this))) (%mul (ty-len o) (kind-size (ty-kind o)))))) (quote ()) 4)
-      (def-accessor TAP (quote byteOffset) (native "get byteOffset" 0 (fn (this args nt) (ty-off (ty-this this)))) (quote ()) 4)
+      (def-accessor TAP (quote byteOffset) (native "get byteOffset" 0 (fn (this args nt) (let ((o (ty-this this))) (if (ty-oob? o) 0 (ty-off o))))) (quote ()) 4)
       (def-accessor TAP (quote length) (native "get length" 0 (fn (this args nt) (ty-len (ty-this this)))) (quote ()) 4)
       (def-accessor TAP SYM-TOSTRINGTAG (native "get [Symbol.toStringTag]" 0 (fn (this args nt) (if (tv? this) (kind-array-name (ty-kind this)) (quote ())))) (quote ()) 4)
       (def-rows TAP (list (list (quote fill) 1 ty-fill) (list (quote set) 1 ty-set) (list (quote subarray) 2 ty-subarray)
                           (list (quote slice) 2 ty-slice) (list (quote map) 1 ty-map)))
       (def-rows TAP (list (list (quote copyWithin) 2 ty-copy-within) (list (quote filter) 1 ty-filter) (list (quote sort) 1 ty-sort)
                           (list (quote toReversed) 0 ty-to-reversed) (list (quote toSorted) 1 ty-to-sorted) (list (quote with) 2 ty-with)))
-      (ty-delegate TAP (quote (at join indexOf lastIndexOf includes forEach reduce reduceRight every some find findIndex findLast findLastIndex reverse toLocaleString keys entries values toString)))
+      (def-rows TAP (list (list (quote at) 1 ty-at) (list (quote join) 1 ty-join) (list (quote indexOf) 1 ty-index-of)
+                          (list (quote lastIndexOf) 1 ty-last-index-of) (list (quote includes) 1 ty-includes)
+                          (list (quote forEach) 1 ty-for-each) (list (quote every) 1 ty-every) (list (quote some) 1 ty-some)
+                          (list (quote reduce) 1 ty-reduce-left) (list (quote reduceRight) 1 ty-reduce-right)
+                          (list (quote find) 1 ty-find) (list (quote findIndex) 1 ty-find-index)
+                          (list (quote findLast) 1 ty-find-last) (list (quote findLastIndex) 1 ty-find-last-index)
+                          (list (quote reverse) 0 ty-reverse)))
+      (ty-delegate TAP (quote (toLocaleString keys entries values toString)))
       (def-data TAP SYM-ITER (js-get ARRP (quote values)) 5)
       TAF)))
 ; methods the typed array shares with Array.prototype: generic over any array-like, so they take the same function
@@ -323,34 +341,38 @@
   (ty-each-name names (fn (k) (def-data o k (js-get ARRP k) 5))))
 (define (ty-each-name ns f) (if (%null? ns) 0 (begin (f (%car ns)) (ty-each-name (%cdr ns) f))))
 (define (ty-fill this args nt)
-  (let* ((o (ty-this this)) (x (to-number (arg args 0))) (sp (ty-span (%cdr args) (ty-len o))))
-    (begin (ty-loop (%cdr sp) (%car sp) (fn (k) (ty-put o k x))) o)))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (x (to-number (arg args 0))) (sp (ty-span (ty-rest args) n)))
+    (begin (ty-check-len o) (ty-loop (ty-min (%cdr sp) (ty-len o)) (%car sp) (fn (k) (ty-put o k x))) o)))
 (define (ty-set this args nt)
-  (let* ((o (ty-this this)) (src (arg args 0)) (off (ty-index (arg args 1)))
-         (xs (if (tv? src) (ty-list src) (ty-source-list (to-object src)))) (cnt (len xs)))
-    (begin (if (%lt (ty-len o) (%add off cnt)) (throw-range (quote offset-out-of-bounds)) 0)
-           (ty-fill-list o off xs) (quote ()))))
+  (let* ((o (ty-this this)) (src (arg args 0)) (off (ty-index (arg args 1))))
+    (begin (if (tv? src) (ty-set-typed o off src) (ty-set-like o off src)) (quote ()))))
 (define (ty-subarray this args nt)
-  (let* ((o (ty-this this)) (n (ty-len o)) (sp (ty-span args n)) (cnt (%sub (%cdr sp) (%car sp))) (r (ty-kind o)))
-    (ty-make r (ty-buf o) (%add (ty-off o) (%mul (%car sp) (kind-size r))) cnt)))
+  (let* ((o (ty-this this)) (n (ty-len o)) (sp (ty-span args n)) (cnt (%sub (%cdr sp) (%car sp)))
+         (boff (%add (ty-off o) (%mul (%car sp) (kind-size (ty-kind o)))))
+         (cargs (if (if (%lt (%load (ty-d o) 3) 0) (%null? (arg args 1)) 0) (list (ty-buf o) boff) (list (ty-buf o) boff cnt))))
+    (ty-species-create o cargs)))
 (define (ty-slice this args nt)
-  (let* ((o (ty-this this)) (sp (ty-span args (ty-len o))) (cnt (%sub (%cdr sp) (%car sp))) (out (ty-alloc (ty-kind o) cnt)))
-    (begin (ty-loop cnt 0 (fn (k) (ty-put out k (ty-get o (%add (%car sp) k))))) out)))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (sp (ty-span args n)) (cnt (%sub (%cdr sp) (%car sp)))
+         (out (ty-species-create o (list cnt))))
+    (begin (if (if (%lt 0 cnt) (ty-oob? o) 0) (throw-type (quote typed-array-out-of-bounds)) 0)
+           (ty-loop (ty-min cnt (%sub (ty-len o) (%car sp))) 0 (fn (k) (js-put out k (ty-ref o (%add (%car sp) k)) #t)))
+           out)))
 (define (ty-map this args nt)
-  (let* ((o (ty-this this)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)) (out (ty-alloc (ty-kind o) (ty-len o))))
-    (begin (ty-loop (ty-len o) 0 (fn (k) (ty-put out k (js-call f ta (list (ty-get o k) k o))))) out)))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1))
+         (out (ty-species-create o (list n))))
+    (begin (ty-loop n 0 (fn (k) (js-put out k (js-call f ta (list (ty-ref o k) k o)) #t))) out)))
 (define (ty-filter this args nt)
-  (let* ((o (ty-this this)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)) (n (ty-len o)))
-    (let ((kept (ty-keep o f ta 0 n (quote ()))))
-      (let ((out (ty-alloc (ty-kind o) (len kept)))) (begin (ty-fill-list out 0 kept) out)))))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1))
+         (kept (ty-keep o f ta 0 n (quote ()))) (out (ty-species-create o (list (len kept)))))
+    (begin (ty-fill-js out 0 kept) out)))
 (define (ty-keep o f ta k n acc)
   (if (%lt k n)
-      (let ((v (ty-get o k)))
+      (let ((v (ty-ref o k)))
         (if (truthy? (js-call f ta (list v k o))) (ty-keep o f ta (%add k 1) n (%cons v acc)) (ty-keep o f ta (%add k 1) n acc)))
       (rev acc)))
 ; sorting: a merge sort on the element list; gt a b is true when a sorts after b
 (define (ty-gt cmp)
-  (if (%null? cmp) (fn (a b) (%flt (tofloat b) (tofloat a)))
+  (if (%null? cmp) (fn (a b) (ty-num-gt a b))
       (fn (a b) (%flt 0.0 (tofloat (to-number (js-call cmp (quote ()) (list a b))))))))
 (define (ty-msort xs gt)
   (if (%null? xs) xs (if (%null? (%cdr xs)) xs (ty-merge (ty-msort (ty-evens xs) gt) (ty-msort (ty-odds xs) gt) gt))))
@@ -363,28 +385,32 @@
 (define (ty-sort-cmp cmp) (if (%null? cmp) 0 (if (callable? cmp) 0 (throw-type (quote comparefn-not-a-function)))))
 (define (ty-sort this args nt)
   (let* ((o (ty-this this)) (cmp (arg args 0)))
-    (begin (ty-sort-cmp cmp) (ty-fill-list o 0 (ty-msort (ty-list o) (ty-gt cmp))) o)))
+    (begin (ty-sort-cmp cmp) (ty-check-len o) (ty-fill-list o 0 (ty-msort (ty-list o) (ty-gt cmp))) o)))
 (define (ty-to-sorted this args nt)
   (let* ((o (ty-this this)) (cmp (arg args 0)))
     (begin (ty-sort-cmp cmp)
-           (let ((out (ty-alloc (ty-kind o) (ty-len o)))) (begin (ty-fill-list out 0 (ty-msort (ty-list o) (ty-gt cmp))) out)))))
+           (let* ((n (ty-check-len o)) (out (ty-alloc (ty-kind o) n))) (begin (ty-fill-list out 0 (ty-msort (ty-list o) (ty-gt cmp))) out)))))
 (define (ty-to-reversed this args nt)
-  (let* ((o (ty-this this)) (out (ty-alloc (ty-kind o) (ty-len o)))) (begin (ty-fill-list out 0 (rev (ty-list o))) out)))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (out (ty-alloc (ty-kind o) n))) (begin (ty-fill-list out 0 (rev (ty-list o))) out)))
 (define (ty-with this args nt)
-  (let* ((o (ty-this this)) (n (ty-len o)) (rel (to-integer (arg args 0)))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (rel (to-integer (arg args 0)))
          (k (if (%lt rel 0) (%add n rel) rel)) (v (to-number (arg args 1))))
-    (begin (if (if (%lt k 0) 1 (%le n k)) (throw-range (quote with-index-out-of-range)) 0)
+    (begin (if (ty-valid? o k) 0 (throw-range (quote with-index-out-of-range)))
            (let ((out (ty-alloc (ty-kind o) n)))
              (begin (ty-fill-list out 0 (ty-list o)) (ty-put out k v) out)))))
 (define (ty-copy-within this args nt)
-  (let* ((o (ty-this this)) (n (ty-len o)) (to (ary-index (arg args 0) n 0)) (from (ary-index (arg args 1) n 0))
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (to (ary-index (arg args 0) n 0)) (from (ary-index (arg args 1) n 0))
          (fin (ary-index (arg args 2) n n)) (cnt (ty-min (%sub fin from) (%sub n to))))
-    (begin (if (%lt 0 cnt)
+    (begin (if (if (%lt 0 cnt) (ty-oob? o) 0) (throw-type (quote typed-array-out-of-bounds)) 0)
+           (if (%lt 0 cnt)
                (if (if (%lt from to) (%lt to (%add from cnt)) 0)
-                   (ty-loop-down (%sub cnt 1) (fn (k) (ty-put o (%add to k) (ty-get o (%add from k)))))
-                   (ty-loop cnt 0 (fn (k) (ty-put o (%add to k) (ty-get o (%add from k))))))
+                   (ty-loop-down (%sub cnt 1) (fn (k) (ty-put o (%add to k) (ty-ref o (%add from k)))))
+                   (ty-loop cnt 0 (fn (k) (ty-put o (%add to k) (ty-ref o (%add from k))))))
                0)
            o)))
+; the default sort order: undefined-free numbers, NaN last, -0 before +0
+; ---- the methods %TypedArray%.prototype shares with Array.prototype are written here: they use [[ArrayLength]] and never "length" ----
+; (ty-seek o k end step f): the (k . v) of the first index from k (stepping, up to end) where (f k v) is true, or ()
 (define (ty-min a b) (if (%lt b a) b a))
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-install-kinds g)
@@ -393,7 +419,7 @@
 (define (ty-install-kind g TAP r)
   (let* ((P (mkobj TAP (quote object) (quote ())))
          (F (ctor g (kind-array-name r) 3 P (ty-ctor-run r))))
-    (begin (%store r 4 P)
+    (begin (%store r 4 P) (%store r 5 F)
            (set-proto F (%load TY 3))
            (def-data F (quote BYTES_PER_ELEMENT) (kind-size r) 0)
            (def-data P (quote BYTES_PER_ELEMENT) (kind-size r) 0)
@@ -499,6 +525,169 @@
       (def-data A SYM-TOSTRINGTAG (quote Atomics) 4)
       (def-data g (quote Atomics) A 5)
       A)))
+
+(define (kind-ctor r) (%load r 5))
+
+(define (ty-oob? o)
+  (let* ((d (ty-d o)) (buf (%load d 4)))
+    (if (ty-detached? buf) 1
+        (let ((bl (ty-ab-len buf)) (off (%load d 2)) (n (%load d 3)))
+          (if (%lt n 0) (%lt bl off) (%lt bl (%add off (%mul n (kind-size (%load d 0))))))))))
+; length -1 marks a length-tracking view: its length follows the buffer's length
+
+(define (ty-check-len o) (if (ty-oob? o) (throw-type (quote typed-array-out-of-bounds)) (ty-len o)))
+; IsValidIntegerIndex
+
+(define (ty-valid? o k) (if (int? k) (if (%lt k 0) 0 (%lt k (ty-len o))) 0))
+; the element at k, or undefined when k is not a valid index (Get on an integer-indexed object)
+
+(define (ty-ref o k) (if (ty-valid? o k) (ty-get o k) (quote ())))
+; TypedArraySetElement: the value converts first, then the store happens only for a valid index
+
+(define (ty-canon? k)
+  (if (str? k)
+      (let ((c (%symbyte k 0)))
+        (if (cond ((%le 48 c) (if (%le c 57) 1 (if (%eq? c 73) 1 (%eq? c 78)))) ((%eq? c 45) 1) (else 0))
+            (if (%eq? k "-0") 1 (%eq? (to-string (to-number k)) k))
+            0))
+      0))
+; the keys a typed array answers itself: no own entry and no walk of the prototype chain
+
+(define (typed-absorbs? o k) (if (cls? o (quote typed)) (if (int? k) 1 (ty-canon? k)) 0))
+; [[Delete]]: a valid index is not deletable; any other canonical numeric key is absent
+
+(define (typed-delete o k) (not (ty-valid? o k)))
+
+(define (ty-species-create o cargs)
+  (let* ((C (ty-species-ctor o (kind-ctor (ty-kind o)))) (out (js-construct C cargs C)))
+    (ty-species-check out cargs)))
+; TypedArraySpeciesCreate validation: a typed array, in bounds, and at least the requested length
+
+(define (ty-species-check out cargs)
+  (begin (if (tv? out) 0 (throw-type (quote species-result-not-typed-array)))
+         (if (ty-oob? out) (throw-type (quote species-result-out-of-bounds)) 0)
+         (if (if (%null? (%cdr cargs)) (int? (%car cargs)) 0)
+             (if (%lt (ty-len out) (%car cargs)) (throw-type (quote species-result-too-short)) 0) 0)
+         out))
+
+(define (ty-set-typed o off src)
+  (let* ((n (ty-check-len o)) (sn (ty-check-len src)))
+    (begin (if (%lt n (%add off sn)) (throw-range (quote offset-out-of-bounds)) 0)
+           (ty-fill-list o off (ty-list src)))))
+
+(define (ty-set-like o off src)
+  (let* ((n (ty-check-len o)) (s (to-object src)) (sn (to-length (js-get s (quote length)))))
+    (begin (if (%lt n (%add off sn)) (throw-range (quote offset-out-of-bounds)) 0)
+           (ty-set-loop o off s 0 sn))))
+
+(define (ty-set-loop o off s k n) (if (%lt k n) (begin (ty-put o (%add off k) (js-get s k)) (ty-set-loop o off s (%add k 1) n)) 0))
+
+; (ty-seek o k end step f): the (k . v) of the first index from k (stepping, up to end) where (f k v) is true, or #f
+(define (ty-seek o k end step f)
+  (if (if (%lt 0 step) (%le end k) (%le k end)) #f
+      (let ((v (ty-ref o k))) (if (truthy? (f k v)) (%cons k v) (ty-seek o (%add k step) end step f)))))
+; ToIntegerOrInfinity as an int: -0 is 0, the infinities are the safe-integer bounds
+
+(define (ty-at this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (rel (to-integer (arg args 0))) (k (if (%lt rel 0) (%add n rel) rel)))
+    (ty-ref o k)))
+
+(define (ty-join this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (sep (if (%null? (arg args 0)) "," (to-string (arg args 0)))))
+    (join-text sep (rev (ty-texts o 0 n (quote ()))))))
+
+(define (ty-texts o k n acc) (if (%lt k n) (ty-texts o (%add k 1) n (%cons (item-text (ty-ref o k)) acc)) acc))
+
+(define (ty-index-of this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (x (arg args 0)))
+    (if (%eq? n 0) -1
+        (let ((r (ty-seek o (ary-index (arg args 1) n 0) n 1 (fn (k v) (if (ty-valid? o k) (js-seq v x) 0)))))
+          (if r (%car r) -1)))))
+
+(define (ty-last-start args n)
+  (if (%null? (ty-rest args)) (%sub n 1)
+      (let ((i (ty-int-arg (arg args 1)))) (if (%lt i 0) (%add n i) (ty-min i (%sub n 1))))))
+
+(define (ty-last-index-of this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (x (arg args 0)))
+    (if (%eq? n 0) -1
+        (let ((r (ty-seek o (ty-last-start args n) -1 -1 (fn (k v) (if (ty-valid? o k) (js-seq v x) 0)))))
+          (if r (%car r) -1)))))
+
+(define (ty-includes this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (x (arg args 0)))
+    (if (%eq? n 0) #f (if (ty-seek o (ary-index (arg args 1) n 0) n 1 (fn (k v) (ary-same-zero? v x))) #t #f))))
+
+(define (ty-for-each this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)))
+    (begin (ty-loop n 0 (fn (k) (js-call f ta (list (ty-ref o k) k o)))) (quote ()))))
+
+(define (ty-every this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)))
+    (if (ty-seek o 0 n 1 (fn (k v) (if (ty-valid? o k) (not (truthy? (js-call f ta (list v k o)))) 0))) #f #t)))
+
+(define (ty-some this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)))
+    (if (ty-seek o 0 n 1 (fn (k v) (if (ty-valid? o k) (truthy? (js-call f ta (list v k o))) 0))) #t #f)))
+
+(define (ty-find-run this args rev?)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (ta (arg args 1)))
+    (ty-seek o (if rev? (%sub n 1) 0) (if rev? -1 n) (if rev? -1 1) (fn (k v) (js-call f ta (list v k o))))))
+
+(define (ty-find this args nt) (let ((r (ty-find-run this args #f))) (if r (%cdr r) (quote ()))))
+
+(define (ty-find-index this args nt) (let ((r (ty-find-run this args #f))) (if r (%car r) -1)))
+
+(define (ty-find-last this args nt) (let ((r (ty-find-run this args #t))) (if r (%cdr r) (quote ()))))
+
+(define (ty-find-last-index this args nt) (let ((r (ty-find-run this args #t))) (if r (%car r) -1)))
+
+(define (ty-reduce this args rev?)
+  (let* ((o (ty-this this)) (n (ty-check-len o)) (f (ary-need-fn (arg args 0))) (init? (not (%null? (ty-rest args))))
+         (step (if rev? -1 1)) (stop (if rev? -1 n)) (k0 (if rev? (%sub n 1) 0)))
+    (cond (init? (ty-fold o f (arg args 1) k0 stop step))
+          ((%eq? n 0) (throw-type (quote reduce-of-empty-array-with-no-initial-value)))
+          (else (ty-fold o f (ty-ref o k0) (%add k0 step) stop step)))))
+
+(define (ty-fold o f acc k stop step)
+  (if (if (%lt 0 step) (%le stop k) (%le k stop)) acc
+      (ty-fold o f (if (ty-valid? o k) (js-call f (quote ()) (list acc (ty-get o k) k o)) acc) (%add k step) stop step)))
+
+(define (ty-reduce-left this args nt) (ty-reduce this args #f))
+
+(define (ty-reduce-right this args nt) (ty-reduce this args #t))
+
+(define (ty-reverse this args nt)
+  (let* ((o (ty-this this)) (n (ty-check-len o))) (begin (ty-swap-run o 0 (%sub n 1)) o)))
+
+(define (ty-swap-run o lo hi)
+  (if (%lt lo hi)
+      (let ((a (ty-get o lo)) (b (ty-get o hi))) (begin (ty-put o lo b) (ty-put o hi a) (ty-swap-run o (%add lo 1) (%sub hi 1))))
+      0))
+
+; [[DefineOwnProperty]] of a canonical numeric key: false unless valid and compatible; a value stores
+(define (typed-define o k d)
+  (if (ty-valid? o k)
+      (if (if (desc-has? d 512) (not (desc-flag? d 4)) 0) #f
+          (if (if (desc-has? d 256) (not (desc-flag? d 2)) 0) #f
+              (if (accessor-desc? d) #f
+                  (if (if (desc-has? d 128) (not (desc-flag? d 1)) 0) #f
+                      (begin (if (desc-has? d 16) (ty-put o k (%load d 0)) 0) #t)))))
+      #f))
+
+(define (ty-num-gt a b)
+  (cond ((nan? a) (not (nan? b)))
+        ((nan? b) 0)
+        ((%flt (tofloat b) (tofloat a)) 1)
+        ((%flt (tofloat a) (tofloat b)) 0)
+        (else (if (fneg0? (tofloat a)) 0 (if (fneg0? (tofloat b)) 1 0)))))
+
+(define (ty-int-arg v)
+  (let ((i (to-integer v)))
+    (if (flt? i) (if (%flt i 0.0) -9007199254740991 (if (%flt 0.0 i) 9007199254740991 0)) i)))
+
+; the arguments after the first (none when the call has no arguments)
+(define (ty-rest args) (if (%null? args) args (%cdr args)))
 
 ; ---- install ----
 (define (install-typed g)

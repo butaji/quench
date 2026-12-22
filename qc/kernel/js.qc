@@ -313,7 +313,7 @@
   (if (if (num? a) (num? b) #f)
       (if (if (nan? a) (nan? b) #f) #t (if (%eq? (neg-zero? a) (neg-zero? b)) (num-eq a b) #f))
       (%eq? a b)))
-(define (num-eq a b) (if (if (int? a) (int? b) #f) (%eq a 1 ) #f))
+(define (num-eq a b) (if (if (int? a) (int? b) #f) (%eq? a b) (%feq (tofloat a) (tofloat b))))
 
 ; ---- objects ----
 
@@ -424,7 +424,7 @@
       (if (%eq? (%load o 2) (quote proxy)) (PROXY-GET o k recv)
           (if (shaped-plain? o) (shape-get o (shape-slot (%load o T-SHAPE) k) k recv)
               (let ((e (own-entry o k)))
-                (if (%null? e) (proto-get o k recv) (entry-get e recv)))))))
+                (if (%null? e) (if (typed-absorbs? o k) (quote ()) (proto-get o k recv)) (entry-get e recv)))))))
 ; an object whose own properties are all in its shape (no class keys of its own)
 (define (shaped-plain? o) (if (dict? o) #f (let ((c (%load o 2))) (if (%eq? c (quote array)) #f (if (%eq? c (quote typed)) #f (not (%eq? c (quote string))))))))
 (define (shape-get o i k recv)
@@ -478,7 +478,7 @@
         (else (begin (add-entry o (new-entry k x 7)) #t))))
 (define (js-has o k)
   (if (%eq? (%load o 2) (quote proxy)) (PROXY-HAS o k)
-      (if (%null? (own-entry o k)) (let ((p (%load o 1))) (if (obj? p) (js-has p k) #f)) #t)))
+      (if (%null? (own-entry o k)) (let ((p (%load o 1))) (if (if (typed-absorbs? o k) 0 (obj? p)) (js-has p k) #f)) #t)))
 (define (has-own? o k) (if (%eq? (%load o 2) (quote proxy)) (not (%null? (PROXY-GOPD o k))) (not (%null? (own-entry o k)))))
 (define (js-delete o k strict)
   (let ((ok (obj-delete o k)))
@@ -486,7 +486,7 @@
 (define (obj-delete o k)
   (if (%eq? (%load o 2) (quote proxy)) (PROXY-DELETE o k)
       (let ((e (own-entry o k)))
-        (cond ((%null? e) #t)
+        (cond ((typed-absorbs? o k) (typed-delete o k)) ((%null? e) #t)
               ((not (has-flag? e 4)) #f)
               ((dense-index? o k) (begin (%store (%load o 3) k HOLE) #t))
               (else (begin (remove-entry o k) #t))))))
@@ -531,6 +531,7 @@
 ; [[DefineOwnProperty]]: ValidateAndApplyPropertyDescriptor; arrays check indices and length
 (define (js-define o k d)
   (cond ((%eq? (%load o 2) (quote proxy)) (PROXY-DEFINE o k d))
+        ((typed-absorbs? o k) (typed-define o k d))
         ((%eq? (%load o 2) (quote array)) (arr-define o k d))
         (else (ord-define o k d))))
 (define (arr-define o k d)
