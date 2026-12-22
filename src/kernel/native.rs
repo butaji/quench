@@ -158,24 +158,96 @@ struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, unit: Value }
 /// The machine forms of the program `src` (one KQ expression) with the heap prelude around it, for
 /// the state block at `state` and the static table at `table`.
 fn lower_for(src: &[u8], state: u64, table: u64) -> Result<Lowered, String> {
-    // Read as code first: a string reads as (quote STRING), which stays a literal inside the datum.
+    let whole = whole_program(src)?;
+    let out = match lowerer()? {
+        Some(image) => lower_native(&image, &whole, state, table)?,
+        None => super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table}))", lowering()?).as_bytes())?,
+    };
+    decode(&out)
+}
+
+/// The program `src` inside the heap prelude, written as data. Read as code first: a string reads as
+/// (quote STRING), which stays a literal inside the datum.
+fn whole_program(src: &[u8]) -> Result<String, String> {
     let program = std::str::from_utf8(src).map_err(|e| e.to_string())?;
     let whole = super::prelude().iter().fold(program.to_string(), |body, part| format!("(let ({part})\n{body}\n)"));
     let code = super::read::read_all(whole.as_bytes())?;
     let [whole] = code.as_slice() else { return Err("a program is one expression".into()) };
-    let whole = super::write(whole);
-    let call = format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table}))", lowering()?);
-    let out = super::run_source(call.as_bytes())?;
-    let parts = list(&out);
-    if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
-        return Err(format!("clif: {}", super::show(&out)));
+    Ok(super::write(whole))
+}
+
+/// The lowering as machine code: the image of a program that lowers the term written in the file its
+/// first argument names, for the state and table its next two give, and writes the answer to the file
+/// its fourth names. It is made once per lowering text (by the lowering on bytecode) and kept beside
+/// this executable under the text's hash; None while it is being made.
+fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
+    thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
+    if MAKING.get() {
+        return Ok(None);
     }
-    let [data, codes, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(&out))) };
+    let text = lowering()?;
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        text.hash(&mut h);
+        h.finish()
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
+    if !path.exists() {
+        let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
+        let program = format!(
+            "(let ((lower {text})) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {}))) (quote ()))))))",
+            arg(3), arg(0), arg(1), arg(2)
+        );
+        MAKING.set(true);
+        let made = image(program.as_bytes());
+        MAKING.set(false);
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        std::fs::write(&tmp, made?).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(path))
+}
+
+/// The lowering's answer for the written program `whole`, from the lowerer image run in a process of its own
+/// (an image runs at fixed addresses, so one process holds one).
+fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<Value, String> {
+    let dir = std::env::temp_dir().join(format!("qx-lower-{}-{:?}", std::process::id(), std::thread::current().id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let (input, output) = (dir.join("in.kq"), dir.join("out.kq"));
+    std::fs::write(&input, whole).map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let run = std::process::Command::new(exe)
+        .arg("kq-native").arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output)
+        .output().map_err(|e| e.to_string())?;
+    let text = std::fs::read(&output);
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = text.map_err(|_| format!("clif: the lowerer failed: {}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
+    // the answer is written quoted, so it reads back as data (a text as its symbol)
+    match super::read::read_all(&text)?.pop() {
+        Some(Value::Pair(q)) => list(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
+        _ => Err("clif: the lowerer wrote nothing".into()),
+    }
+}
+
+/// The lowering's answer `out` taken apart.
+fn decode(out: &Value) -> Result<Lowered, String> {
+    let parts = list(out);
+    if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
+        return Err(format!("clif: {}", super::show(out)));
+    }
+    let [data, codes, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
     let codes = list(codes).iter().map(|c| match c {
-        Value::Pair(p) => match (&p.0, &p.1) { (Value::Int(i), n) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
+        Value::Pair(p) => match (&p.0, list(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
         _ => Err("clif: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
-    Ok(Lowered { data: list(data), codes, unit: unit.clone() })
+    // clif.qc hands each finished function over as its text, so the forms it has made are no work for its collector
+    let funcs = list(unit).into_iter().map(|f| match f {
+        Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
+        f => Ok(f),
+    });
+    let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
+    Ok(Lowered { data: list(data), codes, unit })
 }
 
 /// The items of the list `v`.
@@ -218,6 +290,7 @@ fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
 
 /// The machine-code image of the program `src`, for `run_image` (`qx kq-image FILE OUT`).
 pub fn image(src: &[u8]) -> Result<Vec<u8>, String> {
+    lowerer()?; // made before this image's memory takes the fixed addresses it needs too
     let mut m = Mem::at(STATICS_BASE);
     let at = m.static_next();
     let low = lower_for(src, m.state_addr(), at)?;

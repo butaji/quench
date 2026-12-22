@@ -1,7 +1,7 @@
 ; clif.qc: the kernel's terms to machine forms (src/clif/print.rs prints them as Cranelift IR). One
 ; lowering for every language: it sees only KQ (fn, let, if, quote, reset, shift, %ops), as mix leaves
 ; it. (lower TERM STATE TABLE) returns (DATA CODES (unit FUNC...)): word i of the static block at
-; TABLE is the host's word for entry i of DATA (a quoted datum, an op's name), or for (i . FN) in CODES
+; TABLE is the host's word for entry i of DATA (a quoted datum, an op's name), or for (i FN) in CODES
 ; a static closure of the closed fn FN; `main` of the system convention runs TERM and returns its value.
 ;
 ; Passes, each a fold over the term: rename (every binder a fresh name, so names are unique), anf (every
@@ -434,7 +434,7 @@
 ; a closed fn's closure is static too: a table entry the host fills with its code's address
 (define codes (quote ()))
 (define (static-closure name) (table-word (code-entry! name)))
-(define (code-entry! name) (let ((i (sym-id (list (quote %code) name)))) (begin (set! codes (%cons (%cons i name) codes)) i)))
+(define (code-entry! name) (let ((i (sym-id (list (quote %code) name)))) (begin (set! codes (%cons (list i name) codes)) i)))
 ; the data the unit quotes and the op names it calls, by index
 (define syms (quote ()))
 (define nsyms 0)
@@ -576,7 +576,8 @@
              (map-i (fn (c i) (env-put! c (%cons (quote cap) i))) caps 0)
              (tail (caddr t))
              (close!)
-             (set! funcs (%cons (%cons (quote func) (%cons name (%cons (sig-of (len ps)) (reverse blocks)))) funcs))))))
+             ; a finished function is handed over as its text: one string, nothing for the collector to walk
+             (set! funcs (%cons (%sys-show (%cons (quote func) (%cons name (%cons (sig-of (len ps)) (reverse blocks))))) funcs))))))
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
 (define (drain!)
   (if (%null? pending) 0
@@ -702,7 +703,7 @@
 (define (call-closure)
   (if cps-mode
       (let ((i (sym-id (list (quote %code) (quote kq.halt)))))
-        (begin (set! codes (%cons (%cons i (quote kq.halt)) codes))
+        (begin (set! codes (%cons (list i (quote kq.halt)) codes))
                (list (list (quote =) (quote h) (quote load) (quote i64) (quote (trusted readonly)) table (%mul 8 (%add i 1)))
                      (list (quote =) (quote r) (quote call_indirect) (sig-of 2) (quote code) (quote c) (quote h) (quote x)))))
       (list (list (quote =) (quote r) (quote call_indirect) (sig-of 1) (quote code) (quote c) (quote x)))))

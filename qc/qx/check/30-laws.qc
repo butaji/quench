@@ -26,15 +26,7 @@
 (define (has? f xs) (if (%null? xs) #f (if (f (%car xs)) #t (has? f (%cdr xs)))))
 (define (size v) (len (bytes (%sys-show v))))
 
-;; The kernel's line cap covers the seed and the language-neutral core: every src/kernel/*.rs and the
-;; qc/kernel/*.qc files that are not a language's (js*, lua*, lang.qc) or a corpus generator (gen.qc);
-;; the grammars are in qc/kernel/syntax/.
-(define (count-lines dir ext ok?) (sum (map (fn (f) (lines (bytes (%sys-read (%symcat dir f))))) (keep (fn (f) (if (suffix? ext f) (ok? f) #f)) (%sys-list dir)))))
-(define (core? f)
-  (let ((bs (bytes f)))
-    (if (prefix? (bytes (quote js)) bs) #f (if (prefix? (bytes (quote lua)) bs) #f
-      (case f ((lang.qc gen.qc) #f) (else #t))))))
-(define (loc-cap) 3500)
+; (The shared core's 3,500-line law waits for the cut after test262 passes: user card 04:35.)
 
 ;; The files (spec.qc, or it and bta.qc: the mix) as one surface file whose value is tail.
 (define (offline-file name files tail)
@@ -105,7 +97,4 @@
   (let ((lim (limit-of (quote rust-lines))))
     (if (if lim (< lim n) #f) (cat (list (itos n) (quote " > ") (itos lim) (quote " (goal 2000)")))
         (begin (if (if lim (< n lim) #t) (set-limits! (list (list (quote rust-lines) n))) 0) #t))))
-(define (laws)
-  (let ((loc (+ (count-lines (quote src/kernel/) (quote .rs) (fn (f) #t)) (count-lines (quote qc/kernel/) (quote .qc) core?))))
-    (list (list (quote rust-lines) (rust-verdict (rust-lines)))
-          (list (quote loc-cap) (if (< (loc-cap) loc) (cat (list (itos loc) (quote >) (itos (loc-cap)))) #t)))))
+(define (laws) (list (list (quote rust-lines) (rust-verdict (rust-lines)))))
