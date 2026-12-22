@@ -90,7 +90,7 @@
 (define (inline-body cx t env)
   (cond ((head? t (quote let))
          (let ((env2 (app (map (fn (b) (%cons (%car b) (fresh cx (%car b)))) (cadr t)) env)))
-           (list (quote let) (map (fn (b) (list (%cdr (lookup (%car b) env2)) (inline-body cx (cadr b) env2))) (cadr t)) (inline-body cx (caddr t) env2))))
+           (list (quote let) (map (fn (b) (list (at-key (%car b) env2) (inline-body cx (cadr b) env2))) (cadr t)) (inline-body cx (caddr t) env2))))
         ((head? t (quote if)) (list (quote if) (subst-env (cadr t) env) (inline-body cx (caddr t) env) (inline-body cx (cadddr t) env)))
         (else (subst-env t env))))
 (define (subst-env e env)
