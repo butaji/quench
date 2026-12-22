@@ -60,7 +60,7 @@
 
 (define (scope-of fx x)
   (let ((hit (tbl-get (%load fx SCOPE) x 0)))
-    (if (%eq? hit 0) (let ((b (cell (quote ())))) (begin (tbl-put! (%load fx SCOPE) x b) b)) hit)))
+    (if (%eq? (%kind hit) (quote ptr)) hit (let ((b (cell (quote ())))) (begin (tbl-put! (%load fx SCOPE) x b) b)))))
 (define (resolve fx x)
   (let ((s (%load (scope-of fx x) 0)))
     (if (%null? s)
