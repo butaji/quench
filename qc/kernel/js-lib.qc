@@ -76,7 +76,7 @@
 (define (concat-items xs) (if (%null? xs) xs (app (if (array? (%car xs)) (arr-list (%car xs)) (list1 (%car xs))) (concat-items (%cdr xs)))))
 (define (install-prims r g)
   (begin
-    (install-string g)
+    (install-string r g)
     (install-number g)))
 (define (this-string v) (if (str? v) v (if (cls? v (quote string)) (%load v 3) (throw-type (quote not-string)))))
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-number)))))
