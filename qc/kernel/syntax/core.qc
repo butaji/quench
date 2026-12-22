@@ -18,8 +18,9 @@
 (define (punct-fill t xs)
   (if (%null? xs) t
       (let ((s (%car xs)) (bs (list-of-text (%car xs))))
-        (begin (%store t (%car bs) (append-1 (%load t (%car bs)) (%cons (%cdr bs) s)))
-               (punct-fill t (%cdr xs))))))
+        (if (%null? bs) (punct-fill t (%cdr xs))
+            (begin (%store t (%car bs) (append-1 (%load t (%car bs)) (%cons (%cdr bs) s)))
+                   (punct-fill t (%cdr xs)))))))
 (define (append-1 xs x) (if (if (%eq? xs 0) 1 (%null? xs)) (%cons x (quote ())) (%cons (%car xs) (append-1 (%cdr xs) x))))
 (define (src-end s) (%load s 1))
 (define (src-text s) (%load s 2))

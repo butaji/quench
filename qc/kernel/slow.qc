@@ -341,6 +341,7 @@
                 (ws (walked-table sums)) (cc (collector-cells sums)) (rules (%cons (fn (s ws) (rmw-across-alloc s cc)) (RULES))))
            (let go ((ss sums) (acc (app (raw-across-alloc sums) (fold group-check (if (open? term) (arity-check t) (unbound-check FREES (arity-check t))) GROUPS))))
              (if (%null? ss) acc (go (%cdr ss) (each-rule rules (%car ss) ws acc)))))))
+(define (unbound-only term) (begin (facts-init (%add 16 (tsize term))) (lab term 0) (unbound-check FREES (quote ()))))
 (define (unbound-check fs acc)
   (if (%null? fs) acc
       (unbound-check (%cdr fs)
