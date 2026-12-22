@@ -74,8 +74,4 @@
 
 (define (rust-files) (keep (fn (f) (suffix? (quote .rs) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote src) (quote -name) (quote *.rs))))))))))
 (define (rust-lines) (sum (map (fn (f) (lines (bytes (%sys-read f)))) (rust-files))))
-(define (rust-verdict n)
-  (let ((lim (limit-of (quote rust-lines))))
-    (if (if lim (< lim n) #f) (cat (list (itos n) (quote " > ") (itos lim) (quote " (goal 2000)")))
-        (begin (if (if lim (< n lim) #t) (set-limits! (list (list (quote rust-lines) n))) 0) #t))))
-(define (laws) (list (list (quote rust-lines) (rust-verdict (rust-lines)))))
+(define (laws) (list (list (quote rust-lines) (shrink-verdict (quote rust-lines) (rust-lines)))))
