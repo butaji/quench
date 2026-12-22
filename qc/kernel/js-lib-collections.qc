@@ -98,7 +98,6 @@
     (if (%eq? x DONE) 0
         (let ((key (om-norm (col-guard rec (fn () (js-call f (quote ()) (list x k)))))))
           (begin (om-set! h key (%cons x (om-get h key))) (col-group h rec f (%add k 1)))))))
-(define (om-or-insert h k v) (if (om-has? h k) (om-get h k) (begin (om-set! h k v) v)))
 (define (om-or-compute h k0 f)
   (let ((k (om-norm k0)))
     (if (om-has? h k) (om-get h k) (let ((v (js-call f (quote ()) (list k)))) (begin (om-set! h k v) v)))))
@@ -111,7 +110,7 @@
         (bi "entries" 0 (quote map) (quote ()) (fn (h) (col-iter h MAPITERP (quote entries))))
         (bi "forEach" 1 (quote any) (quote (any any))
             (fn (t f0 ta) (let* ((h (this-map t)) (f (need-fn f0))) (begin (om-each h (fn (k v) (js-call f ta (list v k t)))) (quote ())))))
-        (bi "getOrInsert" 2 (quote map) (quote (any any)) (fn (h k v) (om-or-insert h k v)))
+        (bi "getOrInsert" 2 (quote map) (quote (any any)) (fn (h k v) (if (om-has? h k) (om-get h k) (begin (om-set! h k v) v))))
         (bi "getOrInsertComputed" 2 (quote map) (quote (any any)) (fn (h k f0) (om-or-compute h k (need-fn f0))))
         (bi "keys" 0 (quote map) (quote ()) (fn (h) (col-iter h MAPITERP (quote keys))))
         (bi "values" 0 (quote map) (quote ()) (fn (h) (col-iter h MAPITERP (quote values))))))
@@ -216,7 +215,7 @@
            (install-col-iter SETITERP "Set Iterator")
            S)))
 
-(define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (sym-registered? v)) #f)))
+(define (wk-ok? v) (if (obj? v) #t (if (jsym? v) (not (tbl-has? (sym-names) v)) #f)))
 (define (wk-key v) (if (wk-ok? v) v (throw-type (quote invalid-weak-key))))
 (define KEPT-OBJECTS (box (quote ())))
 (define (kept-add! v) (%store KEPT-OBJECTS 0 (%cons v (%load KEPT-OBJECTS 0))))

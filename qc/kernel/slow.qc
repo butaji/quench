@@ -32,10 +32,9 @@
 (define (sum-apps s) (keep (fn (n) (if (tag? n (quote A)) #t (tag? n (quote O)))) (sum-nodes s)))
 
 (define (walk-of ws id) (tbl-get ws id #f))
-(define (walk-kind? w k) (if w (%eq? (nth w 1) k) #f))
 (define (walked-args a kind ws)
   (let ((w (walk-of ws (call-head a))))
-    (if (walk-kind? w kind) (map (fn (i) (arg-at (args-of a) i)) (nth w 0)) (quote ()))))
+    (if (if w (%eq? (nth w 1) kind) #f) (map (fn (i) (arg-at (args-of a) i)) (nth w 0)) (quote ()))))
 (define (cdr-of? p n) (if (tag? n (quote O)) (if (%eq? (nth n 1) (quote %cdr)) (%eq? (var-id (arg0 n)) p) #f) #f))
 (define (walked-positions s)
   (let go ((ps (sum-params s)) (i 0) (acc (quote ())))

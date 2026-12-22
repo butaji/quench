@@ -3,7 +3,6 @@
 (define SYM-REG (%alloc 2))
 (define (sym-keys) (%load SYM-REG 0))
 (define (sym-names) (%load SYM-REG 1))
-(define (sym-registered? s) (tbl-has? (sym-names) s))
 (define (sym-for k)
   (let ((hit (tbl-get (sym-keys) k (quote ()))))
     (if (%null? hit) (sym-register-new k) hit)))
