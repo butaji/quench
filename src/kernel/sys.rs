@@ -22,7 +22,7 @@ pub fn set_args(args: &[String]) {
 
 pub fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
     m.reserve(words(v) * mem::WORD)?;
-    place(m, v)
+    place(m, v, &mut std::collections::HashMap::new())
 }
 
 fn words(v: &Value) -> u64 {
@@ -30,11 +30,12 @@ fn words(v: &Value) -> u64 {
         Value::Int(_) => 2,
         Value::Sym(s) => mem::str_words(s.len()) as u64 + 1,
         Value::Pair(p) => 3 + words(&p.0) + words(&p.1),
+        Value::Block(_, ws) => 1 + ws.len() as u64 + ws.iter().map(words).sum::<u64>(),
         _ => 0,
     }
 }
 
-fn place(m: &Mem, v: &Value) -> Result<W, Fault> {
+fn place(m: &Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> Result<W, Fault> {
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
@@ -42,8 +43,15 @@ fn place(m: &Mem, v: &Value) -> Result<W, Fault> {
         Value::Sym(s) if &***s == "#f" => Ok(W::FALSE),
         Value::Sym(s) => m.alloc_str(s.as_bytes()),
         Value::Nil | Value::Obj(_) => Ok(W::NIL),
+        Value::Block(l, ws) => {
+            let w = m.alloc(mem::K_BLOCK, ws.len())?;
+            if let Some(l) = l { labels.insert(*l, w); }
+            for (i, v) in ws.iter().enumerate() { let x = place(m, v, labels)?; mem::set(w, i + 1, x) }
+            Ok(w)
+        }
+        Value::Ref(l) => Ok(labels.get(l).copied().unwrap_or(W::NIL)),
         Value::Pair(p) => {
-            let (a, d) = (place(m, &p.0)?, place(m, &p.1)?);
+            let (a, d) = (place(m, &p.0, labels)?, place(m, &p.1, labels)?);
             let w = m.alloc(K_PAIR, 2)?;
             mem::set(w, mem::PAIR_CAR, a);
             mem::set(w, mem::PAIR_CDR, d);
