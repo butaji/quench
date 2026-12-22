@@ -184,9 +184,6 @@
          (weeks (if (= lu U-WEEK) (%div days CAL-WEEK-DAYS) 0)))
     (diff-block 0 0 weeks (- days (* weeks CAL-WEEK-DAYS)))))
 
-(define (cal-no-with-fields? v)
-  (and (%null? (js-get v (quote day))) (%null? (js-get v (quote month))) (%null? (js-get v (quote monthCode)))
-       (%null? (js-get v (quote year))) (%null? (js-get v (quote era))) (%null? (js-get v (quote eraYear)))))
 (define (pd-with b v o)
   (let* ((c (%load b PD-CAL)) (F (partial-fields v c DATE-FIELDS)) (ov (overflow-opt o))
          (f (cal-iso-to-cal c (%load b PD-Y) (%load b PD-M) (%load b PD-D))))
@@ -199,7 +196,6 @@
   (let ((d (rel-between one two (nth st 0) (nth st 1) (nth st 2) (nth st 3)))) (if since? (dur-negated-block d) d)))
 (define (same-cal a b slot)
   (if (%eq? (%load a slot) (%load b slot)) b (throw-range (quote calendar-mismatch))))
-(define (rec-to-block r) (fields->block (app r (zeros-then (quote ()) 6))))
 (define (dur-negated-block b) (map-block b negate-field))
 (define (pd-zdt-at rl id b c ptv)
   (zdt-make-cal rl
