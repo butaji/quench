@@ -21,7 +21,6 @@
 
 ; ---- magnitudes: little-endian limb lists ----
 (define (limb-of xs) (if (%null? xs) 0 (%car xs)))
-(define (rest-of xs) (if (%null? xs) xs (%cdr xs)))
 (define (last-limb xs) (if (%null? (%cdr xs)) (%car xs) (last-limb (%cdr xs))))
 (define (mag-zero? m) (if (%null? (%cdr m)) (%eq? (%car m) 0) #f))
 (define (mag-strip ms) (if (%null? ms) ms (if (%eq? (%car ms) 0) (mag-strip (%cdr ms)) ms)))
@@ -93,12 +92,12 @@
       (mag-fold (%cdr cs) r (mag-norm (mag-add (mag-mul-small acc r 0) (list1 (digit-val (%car cs))) 0)))))
 
 ; ---- conversions to and from BigInt ----
-(define (big-of-int n)
+(define (jbig-of-int n)
   (let ((neg (%lt n 0))) (big-of (if neg 1 0) (int-limbs (if neg (%neg n) n)))))
 (define (big-of-float f)
   (let ((neg (%flt f 0.0))) (big-of (if neg 1 0) (float-limbs (if neg (%fsub 0.0 f) f)))))
 ; an integral number (int, or a finite integral float) as a BigInt
-(define (big-of-num n) (if (int? n) (big-of-int n) (big-of-float n)))
+(define (big-of-num n) (if (int? n) (jbig-of-int n) (big-of-float n)))
 (define (big-integral? n)
   (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (if (%feq n NINF) #f (%feq (%ffloor n) n))))))
 ; a literal's text (its decimal digits, as the parser gives every base)
@@ -134,14 +133,14 @@
 (define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 
 ; ---- arithmetic ----
-(define (big-add a b)
+(define (jbig-add a b)
   (let ((sa (big-sign a)) (sb (big-sign b)))
     (if (%eq? sa sb) (big-of sa (mag-add (big-limbs a) (big-limbs b) 0))
         (if (%lt (mag-cmp (big-limbs a) (big-limbs b)) 0)
             (big-of sb (mag-sub (big-limbs b) (big-limbs a) 0))
             (big-of sa (mag-sub (big-limbs a) (big-limbs b) 0))))))
 (define (big-neg a) (big-of (%sub 1 (big-sign a)) (big-limbs a)))
-(define (big-sub a b) (big-add a (big-neg b)))
+(define (jbig-sub a b) (jbig-add a (big-neg b)))
 (define (big-mul a b) (big-of (%xor (big-sign a) (big-sign b)) (mag-mul (big-limbs a) (big-limbs b))))
 (define (big-div a b)
   (if (mag-zero? (big-limbs b)) (throw-range (quote bigint-division-by-zero))
@@ -153,19 +152,19 @@
   (if (%eq? (big-sign e) 1) (throw-range (quote bigint-negative-exponent))
       (let ((n (mag-int (big-limbs e))))
         (big-of (%and (big-sign a) (%and n 1)) (mag-pow (big-limbs a) n)))))
-(define (big-step n inc) (big-add n (big-of-int (if inc 1 -1))))
-(define (big-cmp a b)
+(define (big-step n inc) (jbig-add n (jbig-of-int (if inc 1 -1))))
+(define (jbig-cmp a b)
   (let ((sa (big-sign a)) (sb (big-sign b)))
     (cond ((%lt sa sb) 1) ((%lt sb sa) -1)
           ((%eq? sa 1) (%sub 0 (mag-cmp (big-limbs a) (big-limbs b))))
           (else (mag-cmp (big-limbs a) (big-limbs b))))))
 ; both BigInts (a is one) and equal by value
-(define (big-same a b) (if (big? b) (%eq? (big-cmp a b) 0) #f))
+(define (big-same a b) (if (big? b) (%eq? (jbig-cmp a b) 0) #f))
 
 ; ---- shifts: a << k multiplies, a >> k floors (two's complement semantics) ----
 (define (big-shift-count b)
   (let ((k (mag-int (big-limbs b)))) (if (%eq? (big-sign b) 1) (%neg k) k)))
-(define (big-shl a b)
+(define (jbig-shl a b)
   (let ((k (big-shift-count b))) (if (%lt k 0) (big-shr-int a (%neg k)) (big-shl-int a k))))
 (define (big-shr a b)
   (let ((k (big-shift-count b))) (if (%lt k 0) (big-shl-int a (%neg k)) (big-shr-int a k))))
@@ -191,17 +190,17 @@
 (define (big-and a b) (big-bitop (fn (x y) (%and x y)) a b))
 (define (big-or a b) (big-bitop (fn (x y) (%or x y)) a b))
 (define (big-xor a b) (big-bitop (fn (x y) (%xor x y)) a b))
-(define (big-not a) (big-neg (big-add a (big-of-int 1))))
+(define (big-not a) (big-neg (jbig-add a (jbig-of-int 1))))
 
 ; ---- comparison with numbers: -1, 0, 1, or () when NaN is involved ----
 (define (big-rel a b)
-  (if (big? a) (if (big? b) (big-cmp a b) (big-rel-num a b))
+  (if (big? a) (if (big? b) (jbig-cmp a b) (big-rel-num a b))
       (let ((c (big-rel-num b a))) (if (%null? c) c (%sub 0 c)))))
 (define (big-rel-num b n)
-  (cond ((int? n) (big-cmp b (big-of-int n)))
+  (cond ((int? n) (jbig-cmp b (jbig-of-int n)))
         ((nan? n) (quote ()))
         ((%feq n POSINF) -1) ((%feq n NINF) 1)
-        (else (let* ((f (%ffloor n)) (c (big-cmp b (big-of-float f))))
+        (else (let* ((f (%ffloor n)) (c (jbig-cmp b (big-of-float f))))
                 (if (if (%eq? c 0) (%flt f n) #f) -1 c)))))
 ; an operand of a comparison with a BigInt: a BigInt, a number, or () for a string that is no BigInt
 (define (big-operand v)
@@ -231,7 +230,7 @@
       (throw-type (quote bigint-not-a-constructor))))
 ; ToBigInt for a primitive that is not a number
 (define (to-big p)
-  (cond ((big? p) p) ((bool-val? p) (big-of-int (if p 1 0)))
+  (cond ((big? p) p) ((bool-val? p) (jbig-of-int (if p 1 0)))
         ((str? p) (let ((z (big-of-text p))) (if (%null? z) (throw-syntax (quote cannot-convert-to-bigint)) z)))
         (else (throw-type (quote cannot-convert-to-bigint)))))
 (define (this-big this)
