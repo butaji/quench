@@ -94,5 +94,3 @@
       (let ((r (form t (quote code)))) (forms (%cdr r) (%cons (%car r) acc)))))
 (define (qc-parse src chunk goal)
   (parse-run (fn () (forms (scan-from (src-of src (list chunk)) 0) (quote ())))))
-(define (lx-skip-one) (fail "qc uses next-tok, not scan!"))
-(define (lx-token! c) (fail "qc uses scan-from, not scan!"))
