@@ -52,10 +52,9 @@
   (if (%null? ns) 0
       (begin (if (%eq? (var-home (%car ns) sc 0) (quote local)) (throw-syntax (quote eval-declaration)) 0)
              (param-var-scan (%cdr ns) sc))))
-(define (note-global-lex lex rm)
-  (if (%null? lex) 0
-      (begin (tbl-put! (realm-lex rm) (sc-name (%car lex)) (%cons (sc-kind (%car lex)) (cell (sc-kind (%car lex)) (if (tdz-kind? (sc-kind (%car lex))) TDZ (quote ())))))
-             (note-global-lex (%cdr lex) rm))))
+(define (note-global-lex defs rm)
+  (if (%null? defs) 0
+      (let* ((p (%car defs)) (d (%car p))) (begin (tbl-put! (realm-lex rm) (sc-name d) (%cons (sc-kind d) (%cdr p))) (note-global-lex (%cdr defs) rm)))))
 (define (eval-global-check ns sc rm)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)

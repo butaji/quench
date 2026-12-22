@@ -294,7 +294,7 @@
 (define (import-entry-kind s src sp)
   (if (%eq? (kid s 5) 1) (import-kind src (quote *source*) #f #f) (import-kind src (name-of (kid sp 2)) (%eq? (kid sp 3) 1) (%eq? (kid s 3) 1))))
 (define (mod-export-raw items path)
-  (let ((imps (group-fill (quote ()) (mod-import-entries items path) 0)))
+  (let ((imps (group-fill (quote ()) (mod-import-entries items path) 0 1)))
     (map (fn (r) (through-import r imps)) (concat-map (fn (x) (mod-export-of x path)) items))))
 (define (through-import r imps)
   (let* ((hit (if (%eq? (kid r 0) (quote local)) (nm-get imps (kid r 2) (quote ())) (quote ()))) (imp (if (pair? hit) (%cdr hit) hit)))
