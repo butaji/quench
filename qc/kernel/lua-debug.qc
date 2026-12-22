@@ -262,10 +262,8 @@
     (if (%null? hit) (let ((u (mktable))) (begin (tset u (quote %udata) LIGHT) (tset LIGHT-UDS a u) u)) hit)))
 (define (full-ud? v) (if (ud? v) (not (light? v)) #f))
 (define (dbg-setuservalue xs)
-  (let ((u (nth xs 0)))
-    (if (full-ud? u) (begin (tset u (quote %uservalue) (nth xs 1)) (list1 u)) (want-error xs 0 "setuservalue" "userdata"))))
-(define (dbg-getuservalue xs)
-  (let ((u (nth xs 0))) (if (full-ud? u) (list2 (raw-get u (quote %uservalue)) #t) (list2 (quote ()) #f))))
+  (if (full-ud? (nth xs 0)) (list1 (quote ())) (want-error xs 0 "setuservalue" "userdata")))
+(define (dbg-getuservalue xs) (list2 (quote ()) #f))
 
 (define HOOK-NAMEWHAT (quote hook))
 (define HOOK-LINE-EV "line")
