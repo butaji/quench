@@ -102,6 +102,7 @@ fn signature(v: &Datum, module: &Unit) -> R<Signature> {
     sig.call_conv = match sym(cc)? {
         "tail" => CallConv::Tail,
         "system" => sig.call_conv,
+        "keep" => CallConv::PreserveAll,
         c => return Err(format!("no calling convention {c}")),
     };
     let abi = |l: &Datum| list(l).unwrap_or_default().iter().map(|&t| ty(t).map(AbiParam::new)).collect::<R<Vec<_>>>();
