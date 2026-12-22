@@ -57,7 +57,7 @@
     (zdt-make-cal rl (zdt-wall-resolve id (zdt-wall-of (zdt-nth f 0) (zdt-nth f 1) (zdt-nth f 2) 0)) id (zdt-cal o))))
 (define (zdt-with-time rl o v)
   (let* ((f (zdt-fields o)) (id (zdt-id o))
-         (tod (if (%null? v) 0 (tt-ns (tt-from-value v (quote constrain))))))
+         (tod (if (%null? v) 0 (tt-ns (tt-from-value v (quote ()))))))
     (zdt-make-cal rl (zdt-wall-resolve id (zdt-wall-of (zdt-nth f 0) (zdt-nth f 1) (zdt-nth f 2) tod)) id (zdt-cal o))))
 (define (zdt-diff-settings o)
   (let* ((lu0 (read-option o (quote largestUnit) U-AUTO unit-of-or-auto))

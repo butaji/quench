@@ -108,7 +108,7 @@
   (app (cal-iso-to-cal (dt-bcal b) (%load b 0) (%load b 1) (%load b 2)) (dt-time-list b)))
 (define (dt-with-time b v)
   (dt-check (dt-date-list b)
-            (if (%null? v) TDT-TIME-ZERO (block->list (tt-from-value v (quote constrain)) 6))))
+            (if (%null? v) TDT-TIME-ZERO (block->list (tt-from-value v (quote ())) 6))))
 (define (dt-construct args nt)
   (if (%null? nt) (throw-type (quote PlainDateTime-requires-new))
       (let* ((y (int-trunc (arg args 0))) (m (int-trunc (arg args 1))) (d (int-trunc (arg args 2)))

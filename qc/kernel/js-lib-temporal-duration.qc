@@ -199,7 +199,7 @@
 (define (dur-rel->pd r)
   (cond ((%null? r) r)
         ((cls? r ZDT-CLASS) (dt-date-block (fields->block (zdt-fields r))))
-        (else (pd-from-value r (quote constrain)))))
+        (else (pd-from-value r (quote ())))))
 (define (dur-zdt-total rl b z rel u)
   (cond ((< u U-DAY) (dur-exact-total b u))
         ((= u U-DAY) (dur-real-day-total rl b z))
