@@ -1,4 +1,4 @@
-(define (ee-tag n) (%symbytes (%cdr (%car n))))
+(define (ee-tag n) (%car (%cdr (%car n))))
 (define (ee-list? x) (if (%null? x) 0 (%eq? (%kind x) (quote list))))
 (define (ee-node? x) (if (ee-list? x) (ee-list? (%car x)) 0))
 (define (ee-bare? x) (if (ee-list? x) (%eq? (%car x) (quote str)) 0))

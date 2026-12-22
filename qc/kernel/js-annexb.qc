@@ -1,6 +1,7 @@
 (define (annexb-body body) (annexb-names body (pair-names (lexical-decls body))))
 (define (annexb-names ss outer)
-  (if (%null? ss) (quote ()) (app (annexb-stmt (%car ss) outer) (annexb-names (%cdr ss) outer))))
+  (if (%null? ss) ss
+      (let ((ns (annexb-stmt (%car ss) outer))) (if (%null? ns) (annexb-names (%cdr ss) outer) (app ns (annexb-names (%cdr ss) outer))))))
 (define (annexb-stmt s outer)
   (if (%null? s) (quote ()) (annexb-tagged (tag s) s outer)))
 (define (annexb-tagged t s outer)
