@@ -19,7 +19,7 @@
   (let ((z (intl-slot o (quote timeZone))))
     (cond ((%eq? z "UTC") 0)
           ((dtf-offset-text? z) (dtf-offset-min z))
-          (else (%div (tz-off-at (tz-items (tz-state) (tz-target z)) (cal-floor-div ms 1000)) 60)))))
+          (else (%div (dtf-zone-secs z (cal-floor-div ms 1000)) 60)))))
 (define (dtf-this F this P) (intl-unwrap F this P (quote intl-datetimeformat)))
 
 (define (dtf-construct P args nt)
