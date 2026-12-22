@@ -55,7 +55,16 @@
 (define (tostring-of v) (first (lib-tostring (list1 v))))
 (define (lib-tostring xs)
   (let* ((v (want-any xs 0 "tostring")) (h (meta-of v (quote __tostring))))
-    (list1 (if (%null? h) (tostr v) (first-call h (list1 v))))))
+    (list1 (if (%null? h) (tostr-addr v) (tostring-result (first-call h (list1 v)))))))
+(define (tostring-result r)                     ; a __tostring result: a string, or a number as its text
+  (cond ((str? r) r) ((num? r) (tostr r)) (else (lua-error "'__tostring' must return a string"))))
+(define (addr-text v)                           ; the address of a reference value as 0x and 14 hex digits
+  (tcat "0x" (tpad-start (tint->text (if (%ptr? v) (%addr v) (%hash v)) 16) 14 "0")))
+(define (tostr-addr v)                          ; a table or function as Lua prints it: its type and an address
+  (if (if (table? v) #t (%eq? (%kind v) (quote fn)))
+      (let ((nm (if (table? v) (meta-of v (quote __name)) (quote ()))))
+        (tcat (if (str? nm) nm (lib-type-name v)) (tcat ": " (addr-text v))))
+      (tostr v)))
 ; the integer in base b of s, with spaces around and an optional sign (the shared text parser)
 (define (base-number s b) (let ((t (ttrim s tascii-space?))) (ttext->int t 0 (tlen t) b)))
 (define (based-number xs)
@@ -132,11 +141,11 @@
 (define (concat-piece i v)
   (cond ((str? v) v)
         ((num? v) (tostr v))
-        (else (raise (tjoin (list "invalid value (" (type-name v) ") at index " (tostr i) " in table for 'concat'") "")))))
-(define (concat-items t i j)
+        (else (raise (tjoin (list "invalid value (at index " (tostr i) ") in table for 'concat'") "")))))
+(define (concat-items t i j)                     ; i..j; stops at j, so that j = maxinteger does not wrap
   (if (%lt j i) (quote ())
       (let ((p (concat-piece i (index t i))))
-        (%cons p (concat-items t (%add i 1) j)))))
+        (if (%eq? i j) (list1 p) (%cons p (concat-items t (%add i 1) j))))))
 (define (lib-concat xs)
   (let* ((t (want-table xs 0 "concat")) (n (lua-len t))
          (sep (text-arg-or xs 1 EMPTY "concat")) (i (int-arg-or xs 2 1 "concat")) (j (int-arg-or xs 3 n "concat")))

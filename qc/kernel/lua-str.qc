@@ -122,9 +122,9 @@
   (let* ((s (want-text xs 0 'sub)) (len (tlen s))
          (i (start-pos (want-int xs 1 'sub) len)) (j (end-pos (int-arg-or xs 2 -1 'sub) len)))
     (list1 (tsub s (- i 1) j))))
-(define (lib-byte xs)
-  (let* ((s (want-text xs 0 'byte)) (len (tlen s))
-         (i (start-pos (int-arg-or xs 1 1 'byte) len)) (j (end-pos (int-arg-or xs 2 i 'byte) len)))
+(define (lib-byte xs)                           ; the end defaults to the start as given, not as adjusted
+  (let* ((s (want-text xs 0 'byte)) (len (tlen s)) (pi (int-arg-or xs 1 1 'byte))
+         (i (start-pos pi len)) (j (end-pos (int-arg-or xs 2 pi 'byte) len)))
     (tcodes s (- i 1) j)))
 (define (lib-char xs) (list1 (tfrom (char-codes xs 0))))
 (define (char-codes xs i) (if (< i (dlen xs)) (%cons (char-code xs i) (char-codes xs (+ i 1))) (quote ())))
@@ -134,7 +134,11 @@
 (define (lib-upper xs) (list1 (tupper (want-text xs 0 'upper))))
 (define (lib-lower xs) (list1 (tlower (want-text xs 0 'lower))))
 (define (lib-reverse xs) (list1 (treverse (want-text xs 0 'reverse))))
-(define (lib-rep xs) (list1 (trep (want-text xs 0 'rep) (want-int xs 1 'rep) (text-arg-or xs 2 "" 'rep))))
+(define (lib-rep xs)                           ; the result is at most INT_MAX bytes (lstrlib's MAXSIZE)
+  (let* ((s (want-text xs 0 'rep)) (n (want-int xs 1 'rep)) (sep (text-arg-or xs 2 "" 'rep)))
+    (cond ((%lt n 1) (list1 ""))
+          ((%lt (%div 2147483647 n) (%add (tlen s) (tlen sep))) (lua-error "resulting string too large"))
+          (else (list1 (trep s n sep))))))
 
 ; ---- find, match, gmatch: a capture is a substring, or its 1-based position; raw captures are re.qc's
 (define (special? c) (case c ((94 36 42 43 63 46 40 91 37 45) #t) (else #f)))   ; ^ $ * + ? . ( [ % -
@@ -222,8 +226,8 @@
   (quote ((99 char "-" #f) (100 int "-+ 0" #t) (105 int "-+ 0" #t) (117 uint "-0" #t)
           (111 base "-#0" #t) (120 base "-#0" #t) (88 base "-#0" #t)
           (97 hexf "-+ #0" #t) (65 hexf "-+ #0" #t)
-          (101 float "-+ #0" #t) (69 float "-+ #0" #t) (102 float "-+ #0" #t) (70 float "-+ #0" #t)
-          (103 float "-+ #0" #t) (71 float "-+ #0" #t) (115 str "-" #t) (113 quoted "" #f))))
+          (101 float "-+ #0" #t) (69 float "-+ #0" #t) (102 float "-+ #0" #t)
+          (103 float "-+ #0" #t) (71 float "-+ #0" #t) (115 str "-" #t) (113 quoted "" #f) (112 pointer "-" #f))))
 (define (fmt-span? c) (case c ((45 43 32 35 48 49 50 51 52 53 54 55 56 57 46) #t) (else #f)))   ; - + space # 0-9 .
 (define (fmt-row c rows)
   (cond ((%null? rows) (quote ())) ((%eq? (%car (%car rows)) c) (%car rows)) (else (fmt-row c (%cdr rows)))))
@@ -238,7 +242,7 @@
 (define (format-item f j xs i)                  ; the conversion whose spec starts at j: (TEXT . NEXT)
   (let* ((be (span-end f j)) (L (tcode f be)))
     (cond ((>= i (dlen xs)) (bad-arg (+ i 1) 'format "no value"))
-          ((<= 22 (+ (- be j) 1)) (lua-error "invalid format string to 'format'"))
+          ((<= 22 (+ (- be j) 1)) (lua-error "invalid format (too long)"))
           (else (format-conv f j be L xs i)))))
 (define (span-end f k) (if (fmt-span? (tcode f k)) (span-end f (+ k 1)) k))
 (define (form-text f j be L)                    ; the spec as Lua names it in errors
@@ -250,7 +254,7 @@
            (if (< j be) (lua-error "specifier '%q' cannot have modifiers") (%cons (render-quoted xs i) (+ be 1))))
           (else (let ((sp (fmt-spec f j be row)))
                   (if (%null? sp)
-                      (lua-error (tcat "invalid conversion specification: '" (tcat (form-text f j be L) "'")))
+                      (lua-error (tcat "invalid conversion '" (tcat (form-text f j be L) "' to 'format'")))
                       (%cons (render (kid row 1) sp xs i L) (+ be 1))))))))
 (define (fmt-spec f j be row)                   ; (FLAGS WIDTH PREC), PREC #f when absent; () when illegal for row
   (let* ((fl (flag-run f j be (tbl-set-of (sym-codes (kid row 2))) (quote ())))
@@ -270,8 +274,13 @@
         ((%eq? kind (quote uint)) (fmt-decimal sp (want-int xs i 'format) #f))
         ((%eq? kind (quote base)) (fmt-base sp (want-int xs i 'format) L))
         ((%eq? kind (quote hexf)) (fmt-hexf sp (want-float xs i 'format) L))
+        ((%eq? kind (quote pointer)) (fmt-pointer sp (nth-arg xs i)))
         ((%eq? kind (quote float)) (fmt-float sp (want-float xs i 'format) L))
-        (else (fmt-str sp (tostring-of (nth-arg xs i))))))
+        (else (let ((s (tostring-of (nth-arg xs i))))
+                (if (if (spec-modified? sp) (pk-has-zero? s 0 (tlen s)) #f)
+                    (bad-arg (+ i 1) 'format "string contains zeros")
+                    (fmt-str sp s))))))
+(define (spec-modified? sp) (if (%null? (kid sp 0)) (if (%lt 0 (kid sp 1)) #t (has-prec? sp)) #t))   ; flags, width or precision
 (define (has-prec? sp) (not (%eq? (kid sp 2) #f)))
 (define (flag? sp c) (mem? c (kid sp 0)))
 (define (sign-text sp neg) (cond (neg "-") ((flag? sp 43) "+") ((flag? sp 32) " ") (else "")))
@@ -303,6 +312,8 @@
          (head (if fin (tcat sign "0x") sign))
          (body (if fin (hexf-digits a p (flag? sp 35)) (if (fnan? a) "nan" "inf"))))
     (if (upper-letter? L) (pad-num sp (tupper head) (tupper body) fin) (pad-num sp head body fin))))
+(define (fmt-pointer sp v)                      ; %p: the address of a table, function or string; (null) for the others
+  (pad-num sp "" (if (if (table? v) #t (if (fn? v) #t (str? v))) (addr-text v) "(null)") #f))
 (define (fmt-str sp s)                          ; %s: cut to the precision, then padded
   (pad-num sp "" (if (has-prec? sp) (tsub s 0 (kid sp 2)) s) #f))
 (define (pad-num sp head body zero-ok)          ; head (sign, prefix) and body in the width: - left, zeros after head, or spaces
