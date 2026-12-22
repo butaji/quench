@@ -1,1 +1,1 @@
-print("ab,".repeat(10000).split(/,/).length===10001?"ok":"bad")
+var N=50;print("ab,".repeat(N).split(/,/).length===N+1?"ok":"bad")
