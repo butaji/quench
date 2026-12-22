@@ -48,7 +48,7 @@
   (let* ((sc (strict-sc ss (quote ()))) (lex (keep (fn (d) (pair? d)) (lexical-decls ss)))
          (vars (uniq (app (var-names ss) (app (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))) (if (strict? sc) (quote ()) (annexb-body ss))))))
          (run (cstmts (hoist-first ss) (%cons (var-mark) sc))))
-    (begin (global-fn-check (fn-decl-names ss) (quote ())) (global-var-check vars) (global-lex-check lex) (declare-vars vars) (note-global-lex lex)
+    (begin (global-fn-check (fn-decl-names ss) (quote ())) (global-var-check vars) (global-lex-check lex) (declare-vars vars) (declare-global-fns (fn-decl-names ss) (quote ()) #f) (note-global-lex lex)
            (run (quote ())))))
 (define (global-var-check ns) (if (%null? ns) 0 (begin (if (tbl-has? (%load GLOBAL-LEX 0) (%car ns)) (throw-syntax (quote global-lex-declare)) 0) (if (if (js-has G (%car ns)) #f (not (is-extensible G))) (throw-type (quote global-declare)) 0) (global-var-check (%cdr ns)))))
 (define (declare-vars ns) (if (%null? ns) 0 (begin (if (js-has G (%car ns)) 0 (def-data G (%car ns) (quote ()) (%or 1 2))) (declare-vars (%cdr ns)))))
