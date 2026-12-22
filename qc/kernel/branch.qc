@@ -25,7 +25,7 @@
         ((%eq? (%car a) (quote if)) (let ((p (decided st v t (nth a 2)))) (if (%eq? p (decided st v t (nth a 3))) p (quote none))))
         (else (quote none))))
 (define (opaque st x) (if (atom? x) x (fresh st (quote r))))
-(define (verdict st r) (if (const? st r) (if (truthy (static (cval st r))) (quote yes) (quote no)) (quote none)))
+(define (verdict st r) (if (const? st r) (if (truthy (list (quote S) (cval st r))) (quote yes) (quote no)) (quote none)))
 (define (told st v t a)
   (cond ((%eq? t v) a) ((const? st t) t) ((not (pair? t)) t)
         ((%eq? (%car t) (quote if)) (case (verdict st (told st v (nth t 1) a)) ((yes) (told st v (nth t 2) a)) ((no) (told st v (nth t 3) a)) (else v)))
