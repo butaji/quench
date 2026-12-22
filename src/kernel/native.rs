@@ -28,27 +28,12 @@ fn die(msg: &str) -> ! {
     std::process::exit(1)
 }
 
-fn fault_text(code: u64, w: W) -> String {
-    match code & 15 {
-        1 => format!("expected an int, got {}", show_w(w)),
-        2 => format!("expected a float, got {}", show_w(w)),
-        3 => format!("expected a heap block, got {}", show_w(w)),
-        4 => "block index out of range".into(),
-        5 => "division by zero".into(),
-        6 => format!("expected a pair, got {}", show_w(w)),
-        7 => format!("cannot apply {} to {} operands", show_w(w), code >> 4),
-        8 => format!("unbound {}", show_w(datum(w.0))),
-        9 => "the heap reserve is spent".into(),
-        _ => "fault".into(),
-    }
-}
-
-extern "C" fn kq_fault(code: u64, w: u64) {
-    die(&fault_text(code, W(w)))
+extern "C" fn kq_unbound(name: u64) {
+    die(&format!("unbound {}", show_w(datum(name))))
 }
 
 extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(1, W(w))))
+    mem().int(W(w)).unwrap_or_else(|| die(&format!("expected an int, got {}", show_w(W(w)))))
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
@@ -75,7 +60,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
                 let refill = mem().st(super::mem::S_REFILL);
                 apply1(refill.0, W::uint(bytes).0);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
-                    die(&fault_text(9, W::NIL));
+                    die("the heap reserve is spent");
                 }
             }
         }
@@ -95,7 +80,7 @@ extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
 
 fn shims() -> Vec<(String, usize)> {
     let fns: &[(&str, usize)] = &[
-        ("kq_fault", kq_fault as *const () as usize),
+        ("kq_unbound", kq_unbound as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
@@ -266,6 +251,7 @@ const STACK_BYTES: usize = 1 << 32;
 pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
     let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
+    IMAGE.lock().map_err(|e| e.to_string())?.replace_range(.., path);
     run_image(file.take(len), args)
 }
 
@@ -416,11 +402,31 @@ fn seg_init(id: usize, f: u64) {
     });
 }
 
-extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+static IMAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn fault_pc(ctx: *mut libc::c_void) -> u64 {
+    let c = ctx.cast::<libc::ucontext_t>();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    unsafe { (*c).uc_mcontext.gregs[libc::REG_RIP as usize] as u64 }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    unsafe { (*c).uc_mcontext.pc }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    unsafe { (*(*c).uc_mcontext).__ss.__rip }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    unsafe { (*(*c).uc_mcontext).__ss.__pc }
+}
+
+fn wrong_value(pc: u64) -> ! {
+    let map = IMAGE.try_lock().ok().and_then(|i| std::fs::read_to_string(format!("{i}.map")).ok()).unwrap_or_default();
+    let at = map.lines().filter_map(|l| l.split_once(' ').and_then(|(a, f)| Some((u64::from_str_radix(a, 16).ok()?, f)))).filter(|x| x.0 <= pc).max_by_key(|x| x.0);
+    die(&format!("wrong value in {}", at.map_or_else(|| format!("{pc:#x}"), |x| x.1.to_string())))
+}
+
+extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("expected an object, got another value") };
+    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { wrong_value(fault_pc(ctx)) };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
     let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
@@ -439,6 +445,7 @@ fn seg_guard() {
         sa.sa_sigaction = seg_overflow as *const () as usize;
         sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
         libc::sigaction(libc::SIGSEGV, &sa, std::ptr::null_mut());
+        libc::sigaction(libc::SIGILL, &sa, std::ptr::null_mut());
     }
 }
 

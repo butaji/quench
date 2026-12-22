@@ -9,7 +9,7 @@
   (let ((as (map atom-val (cddr t))) (n (len (cddr t))) (d (direct-code (cadr t) (len (cddr t)))))
     (if d (begin (want! d) (if (%lt n REG-ARGS) (app (list direct (sig-n n) d) as) (app (list direct (sig-of n) d) (app as (list (atom-val (cadr t)))))))
         (let ((f (atom-val (cadr t)))) (app (list far (sig-of n) (fn-code f n)) (app as (list f)))))))
-(define (fn-code f n) (payload (vl (list (quote load) (quote i64) (TRUSTED) (object-of f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE))))))
+(define (fn-code f n) (payload (vl (list (quote load) (quote i64) (TRUSTED) (object-of f (K-CLO)) (%mul 8 (CLO-CODE))))))
 
 (define (value t)
   (cond ((atom? t) (atom-val t))
