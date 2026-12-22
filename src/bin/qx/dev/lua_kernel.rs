@@ -244,7 +244,7 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let (term, expand) = timed(|| kq_term(&tree, &rest))?;
     let (program, compile) = timed(|| ql::kernel::compile_bc(term.as_bytes()))?;
     let (v, run) = timed(program)?;
-    eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?}");
+    eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?} alloc {} words", ql::kernel::allocated_words());
     if let Value::Pair(p) = &v && matches!(&p.0, Value::Sym(s) if &**s == "error") {
         return Err(text(&p.1));
     }
