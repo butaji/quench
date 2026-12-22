@@ -73,7 +73,7 @@
   (cond ((%null? v) (quote undefined)) ((num? v) (quote number)) ((str? v) (quote string))
         ((bool-val? v) (quote boolean)) ((%eq? v NULL) (quote object)) ((jsym? v) (quote symbol))
         ((dda? v) (quote undefined)) ((callable? v) (quote function)) ((big? v) (quote bigint)) (else (quote object))))
-(define (mk-privkey name) (let ((k (%alloc 3))) (begin (%store k 0 (quote privkey)) (%store k 1 (if (%eq? (%kind name) (quote sym)) name (quote bad-key))) (%store k 2 0) k)))
+(define (mk-privkey name) (let ((k (%alloc 3))) (begin (%store k 0 (quote privkey)) (%store k 1 name) (%store k 2 0) k)))
 (define (mksym desc) (let ((s (%alloc 2))) (%store s 0 (quote symbol)) (%store s 1 desc) s))
 
 (define (js-throw v) (raise v))
