@@ -17,3 +17,7 @@
 	path = tests/tz
 	url = https://github.com/eggert/tz.git
 	shallow = true
+[submodule "tests/cldr"]
+	path = tests/cldr
+	url = https://github.com/unicode-org/cldr-json.git
+	shallow = true
