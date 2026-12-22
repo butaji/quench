@@ -335,7 +335,9 @@
 (define (lua-ret info env r) (ret-vals r))
 (define (fn-info e sc csc ups outer)
   (begin (%store UPLOG 0 outer) (up-outward ups sc)
-         (list4 LUA-INFO (chunk-of sc) (last-of e) (up-locs ups csc))))
+         (info-record (chunk-of sc) (kid e 4) (up-locs ups csc) (kid e 5) (kid e 6) (len (%cdr (kid e 1))) (kid e 2))))
+(define (info-record chunk start ups end actives nparams va) (list LUA-INFO chunk start ups end actives nparams va))
+(define (chunk-record names ups actives) (info-record names 0 ups 0 actives 0 #t))
 (define (up-outward ups sc)
   (if (%null? ups) 0
       (begin (cond ((%eq? (%car ups) ENV-NAME) (if (%null? (addr ENV-NAME sc)) (log-up! ENV-NAME) (note-up! ENV-NAME sc)))
