@@ -387,6 +387,7 @@
 (define (str-find n s h) (cond ((%null? n) n) ((%eq? (%car n) s) n) (else (str-find (str-kid n h s) s h))))
 (define (str-kid n h s) (if (str-before? h n) (%car (%cdr (%cdr n))) (%cdr (%cdr (%cdr n)))))
 (define (str-before? h n) (%lt h (%car (%cdr n))))
+(define (str-note n s) (let ((h (%hash s))) (if (%null? (str-find n s h)) (str-add n s h) n)))
 (define (str-add n s h)
   (cond ((%null? n) (%cons s (%cons h (%cons (quote ()) (quote ())))))
         ((str-before? h n) (%cons (%car n) (%cons (%car (%cdr n)) (%cons (str-add (%car (%cdr (%cdr n))) s h) (%cdr (%cdr (%cdr n)))))))
