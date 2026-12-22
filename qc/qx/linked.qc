@@ -1,2 +1,4 @@
-(define (linked? f) (let ((n (%byte-len f))) (if (%lt n 4) #f (%eq? (%slice f (%sub n 4) n) ".img"))))
-(define (started run) (let ((as (%cdr (%sys-args)))) (if (%null? as) (run) (if (linked? (%car as)) ((%sys-link (%car as))) (run)))))
+(define (linked-program)
+  (let ((as (%cdr (%sys-args))))
+    (if (%null? as) "" (let ((n (%byte-len (%car as)))) (if (%lt n 4) "" (if (%eq? (%slice (%car as) (%sub n 4) n) ".img") (%car as) ""))))))
+(define (run-linked p) (let ((r ((%sys-link p)))) (if (%eq? (%kind r) (quote list)) (%cons (quote error) (%sys-text (%cdr r))) (%sys-text r))))
