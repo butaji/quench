@@ -216,7 +216,7 @@ fn hash(m: &Mem, w: W) -> u64 {
     }
     // a float by its bits, +0 and -0 alike (they are the same key)
     if w.is_float() { return mix(if w.as_float() == 0.0 { 0 } else { w.0 }) & MASK }
-    if w.is_ptr() { mix(w.payload()) & MASK } else { 0 }
+    if w.is_ptr() { mix(m.region_offset(w.payload())) & MASK } else { 0 }
 }
 
 /// The murmur3 finalizer: every input bit reaches every output bit, so keys that differ only in high
