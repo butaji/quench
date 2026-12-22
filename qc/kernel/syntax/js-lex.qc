@@ -104,8 +104,19 @@
                       (else (set-token! k (quote ()))))))))
 (define (scan-js!) (set! NL-BEFORE 0) (scan!))
 
-; a name: its code points, \uXXXX and \u{X} escapes decoded
+; a name: an ASCII run that ends before a backslash or a non-ASCII byte is its text as it stands in the source
+; (no byte list built); any other name goes through name-token-slow!
+(define (ascii-part? c) (if (alpha? c) 1 (if (digit? c) 1 (%eq c 36))))
 (define (name-token!)
+  (let* ((a POS) (p (span a ascii-part?)) (c (at p)))
+    (if (if (%eq c 92) 0 (%lt c 128))
+        (begin (set! POS p) (set! NAME-ESC 0) (name-done! (text a p)))
+        (name-token-slow!))))
+(define (name-done! s)
+  (set! LAST-NAME s)
+  (if (js-keyword? s) (set-token! s (quote ())) (set-token! (quote <name>) s)))
+; a name: its code points, \uXXXX and \u{X} escapes decoded
+(define (name-token-slow!)
   (buf-reset!) (set! NAME-ESC 0)
   (let ((go 1) (first 1))
     (while go
