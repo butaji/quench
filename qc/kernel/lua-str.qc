@@ -13,7 +13,7 @@
 (define (ipow b n) (if (%lt n 1) 1 (%mul b (ipow b (%sub n 1)))))
 (define (fneg? x) (if (%lt (%fbits x) 0) #t #f))
 (define (site-rec)
-  (let ((t (%load CUR-THIS 0))) (if (%null? t) NO-NAME (let ((f (%car t))) (if (%null? f) NO-NAME (%cdr f))))))
+  (let ((t (%load CUR-THIS 0))) (if (%null? t) NO-NAME (rec-name (%car t)))))
 (define (arg-error n name detail)
   (lua-error (tcat (tcat "bad argument #" (int-text n)) (tcat " to '" (tcat name (tcat "' (" (tcat detail ")")))))))
 (define (bad-arg n fname detail)
