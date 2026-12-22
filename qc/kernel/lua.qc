@@ -141,8 +141,9 @@
           (if (%eq? b -1) 0 (let ((r (%rem a b))) (if (%eq? r 0) 0 (if (%eq? (%lt r 0) (%lt b 0)) r (%add r b))))))
       (flt-mod (tofloat a) (tofloat b))))
 ; a float modulus: fmod, plus the divisor when the signs differ (a zero result keeps its sign)
+; Lua 5.4's luai_nummod: fmod, then y added when m > 0 and y < 0, or when m < 0 and y differs from m
 (define (flt-mod x y)
-  (let ((m (%frem x y))) (if (if (%feq m 0.0) #f (not-b (%eq? (fneg? m) (fneg? y)))) (%fadd m y) m)))
+  (let ((m (%frem x y))) (if (if (%flt 0.0 m) (%flt y 0.0) (if (%flt m 0.0) (not-b (%feq y m)) #f)) (%fadd m y) m)))
 (define (lua-idiv a b s)
   (if (ints? a b)
       (if (%eq? b 0) (lua-error-at s (quote "attempt to perform 'n//0'"))
