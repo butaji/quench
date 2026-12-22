@@ -343,6 +343,7 @@
     ((check) (ex (CHECK-FILES) (quote ())))
     ((driver) (ex (DRIVER) (quote ())))
     ((lua-parser) (parser-ex (quote lua) (ROOT)))
+    ((qc-parser) (parser-ex (quote qc) (ROOT)))
     ((js-parser) (parser-ex (quote js-front) (ROOT)))
     (else #f)))
 (define (typed-term file)
