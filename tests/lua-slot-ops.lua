@@ -46,4 +46,19 @@ slot_lookup = setmetatable({}, {
 local name = "abc"
 slot_lookup[name] = slot_lookup[name] + 1
 assert(hits == 7)
+
+local function assign_then_return(x, y)
+    x, y = y, x
+    x = x + 1
+    return x, y
+end
+local first, second = assign_then_return(2, 5)
+assert(first == 6 and second == 2)
+local continued = false
+local fail = setmetatable({}, {__newindex = function() error("stop") end})
+local ok = pcall(function()
+    fail[name] = 42
+    continued = true
+end)
+assert(not ok and not continued)
 print("slot ops ok")
