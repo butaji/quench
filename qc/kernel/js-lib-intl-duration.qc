@@ -240,7 +240,7 @@
 
 (define (dur-unit acc i txt one? shown neg ustyle)
   (if shown
-      (let* ((u (dur-name i))
+      (let* ((u (dur-sing i))
              (a1 (if (%null? acc) acc (dur-push acc "_sep" "" (quote ()))))
              (a2 (if (if (%null? acc) neg #f) (dur-push a1 "minusSign" "-" u) a1))
              (a3 (dur-push a2 "integer" txt u))
