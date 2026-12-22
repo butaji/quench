@@ -12,8 +12,8 @@
 (define (install-number g)
   (let ((N (ctor g (quote Number) 1 NUMP (fn (this args nt) (number-ctor args nt)))))
     (begin
-      (def-rows NUMP (number-proto-rows))
-      (def-rows N (number-static-rows))
+      (def-builtins NUMP (number-proto-rows))
+      (def-builtins N (number-static-rows))
       (def-consts N (number-consts))
       (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)
       (def-data N (quote parseInt) (js-get g (quote parseInt)) 5)
@@ -23,21 +23,19 @@
   (let ((n (if (%null? args) 0 (to-number (arg args 0)))))
     (if (%null? nt) n (let ((o (wrap-prim n))) (begin (%store o 1 (proto-from nt NUMP)) o)))))
 
-; Number.prototype rows: (NAME LENGTH RUN)
+; Number.prototype and Number's own functions as builtin rows (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc)
 (define (number-proto-rows)
-  (list (list "toString" 1 (fn (this args nt) (num-radix-text (this-number this) (arg args 0))))
-        (list "toFixed" 1 (fn (this args nt) (to-fixed-text (this-number this) (arg args 0))))
-        (list "toExponential" 1 (fn (this args nt) (to-exp-text (this-number this) (arg args 0))))
-        (list "toPrecision" 1 (fn (this args nt) (to-prec-text (this-number this) (arg args 0))))
-        (list "valueOf" 0 (fn (this args nt) (this-number this)))
-        (list "toLocaleString" 0 (fn (this args nt) (value-text (this-number this))))))
-
-; Number static function rows: (NAME LENGTH RUN)
+  (list (bi "toString" 1 (quote number) (quote (opt-int)) num-radix-text)
+        (bi "toFixed" 1 (quote number) (quote (int)) to-fixed-text)
+        (bi "toExponential" 1 (quote number) (quote (opt-int)) to-exp-text)
+        (bi "toPrecision" 1 (quote number) (quote (opt-int)) to-prec-text)
+        (bi "valueOf" 0 (quote number) (quote ()) (fn (x) x))
+        (bi "toLocaleString" 0 (quote number) (quote ()) value-text)))
 (define (number-static-rows)
-  (list (list "isNaN" 1 (fn (this args nt) (bool (nan? (arg args 0)))))
-        (list "isFinite" 1 (fn (this args nt) (bool (num-finite? (arg args 0)))))
-        (list "isInteger" 1 (fn (this args nt) (bool (num-integer? (arg args 0)))))
-        (list "isSafeInteger" 1 (fn (this args nt) (bool (num-safe? (arg args 0)))))))
+  (list (bi "isNaN" 1 (quote any) (quote (any)) (fn (t v) (bool (nan? v))))
+        (bi "isFinite" 1 (quote any) (quote (any)) (fn (t v) (bool (num-finite? v))))
+        (bi "isInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-integer? v))))
+        (bi "isSafeInteger" 1 (quote any) (quote (any)) (fn (t v) (bool (num-safe? v))))))
 
 ; Number constant rows: (NAME VALUE); the constants are neither writable, enumerable nor configurable
 (define (number-consts)
@@ -61,7 +59,7 @@
 ; ---- toString(radix): V8's DoubleToRadixCString, exact in every radix ----
 ; a radix outside 2..36 is a RangeError; radix 10, the specials and zero use the decimal text
 (define (num-radix-text v rv)
-  (let ((radix (if (%null? rv) 10 (to-integer rv))))
+  (let ((radix (if (%null? rv) 10 rv)))
     (cond ((not (if (int? radix) (if (%lt radix RADIX-MIN) #f (%le radix RADIX-MAX)) #f)) (throw-range (quote toString-radix)))
           ((if (%eq? radix 10) #t (not (fin-nonzero? (tofloat v)))) (value-text v))
           (else (radix-text (tofloat v) radix)))))
@@ -132,7 +130,7 @@
 
 ; Number.prototype.toFixed: plain notation with f fraction digits, below 1e21
 (define (to-fixed-text v fv)
-  (let* ((x (tofloat v)) (f (digit-count (to-integer fv) 0 DIGITS-MAX (quote toFixed-digits))))
+  (let* ((x (tofloat v)) (f (digit-count fv 0 DIGITS-MAX (quote toFixed-digits))))
     (if (if (fin? x) (%flt (fabs x) FIXED-TEXT-LIMIT) #f) (%symbytes (fixed-codes x f)) (value-text x))))
 (define (fixed-codes x f)
   (let* ((ax (fabs x)) (ds (if (%feq ax 0.0) () (fixed-round ax f)))
@@ -145,7 +143,7 @@
 
 ; Number.prototype.toExponential: f + 1 significant digits, or the shortest digits when fv is undefined
 (define (to-exp-text v fv)
-  (let* ((x (tofloat v)) (f (to-integer fv)))
+  (let ((x (tofloat v)) (f fv))
     (cond ((not (fin? x)) (value-text x))
           ((%null? fv) (%symbytes (exp-codes x ())))
           (else (%symbytes (exp-codes x (digit-count f 0 DIGITS-MAX (quote toExponential-digits))))))))
@@ -154,7 +152,7 @@
 
 ; Number.prototype.toPrecision: p significant digits, exponential when e < -6 or e >= p
 (define (to-prec-text v pv)
-  (let* ((x (tofloat v)) (p (if (%null? pv) 0 (to-integer pv))))
+  (let ((x (tofloat v)) (p (if (%null? pv) 0 pv)))
     (if (if (%null? pv) #f (fin? x))
         (%symbytes (prec-codes x (digit-count p 1 DIGITS-MAX (quote toPrecision-digits))))
         (value-text x))))
