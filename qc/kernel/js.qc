@@ -993,7 +993,7 @@
                      (let ((mk (cx-method (kid p 2) sc kind)) (getter (%eq? kind (quote get))))
                        (fn (o env) (let* ((kv (k env)) (f (mk env o kv)))
                                      (begin (let ((e (own-entry o kv)))
-                                              (if (if (pair? e) (accessor? e) #f)
+                                              (if (if (%null? e) #f (accessor? e))
                                                   (%store (%load e 1) (if getter 0 1) f)
                                                   (if getter (def-accessor o kv f (quote ()) (%or 2 4)) (def-accessor o kv (quote ()) f (%or 2 4)))))
                                             (rest o env))))))
@@ -1013,7 +1013,7 @@
   (if (nullish? v) 0
       (let ((s (to-object v)))
         (for-each-key (own-keys s) (fn (k) (if (mem? k skip) 0
-                                               (let ((d (gopd s k))) (if (if (pair? d) (has-flag? d 2) #f) (def-data o k (js-get s k) 7) 0))))))))
+                                               (let ((d (gopd s k))) (if (if (%null? d) #f (has-flag? d 2)) (def-data o k (js-get s k) 7) 0))))))))
 (define (for-each-key ks f) (if (%null? ks) 0 (begin (f (%car ks)) (for-each-key (%cdr ks) f))))
 (define (cx-template parts sc)
   (if (%null? parts) (cx-const EMPTY)
@@ -1233,7 +1233,7 @@
       (let ((k (%car ks)))
         (if (if (jsym? k) #t (mem? k seen)) (for-in-keys o (%cdr ks) seen bind b env kinds labels)
             (let ((d (gopd o k)))
-              (if (if (pair? d) (has-flag? d 2) #f)
+              (if (if (%null? d) #f (has-flag? d 2))
                   (let* ((e2 (push-locals kinds env)) (x (begin (bind e2 (key-text k)) 0)) (s (loop-sig (b e2) labels)))
                     (if (%eq? s GO) (for-in-keys o (%cdr ks) (%cons k seen) bind b env kinds labels) (%cons s seen)))
                   (for-in-keys o (%cdr ks) (%cons k seen) bind b env kinds labels)))))))
