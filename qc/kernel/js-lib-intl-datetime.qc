@@ -24,11 +24,11 @@
       (%store DTF-CELL 3 (dtf-vec DTF-DAYS-SHORT 7))
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (dtf-bound (dtf-this this)))) (quote ()) 4)
-      (def-rows P (list (list (quote formatToParts) 1 (fn (this args nt) (mkarray (map dtf-part-object (dtf-parts-of (dtf-this this) (arg args 0))))))
-                        (list (quote formatRange) 2 (fn (this args nt) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this this) (arg args 0) (arg args 1))))))
-                        (list (quote formatRangeToParts) 2 (fn (this args nt) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this this) (arg args 0) (arg args 1))))))
-                        (list (quote resolvedOptions) 0 (fn (this args nt) (dtf-resolved (dtf-this this))))))
-      (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of AV (arg args 0) (arg args 1))))))
+      (def-builtins P (list (bi (quote formatToParts) 1 (quote any) (quote (any)) (fn (t a) (mkarray (map dtf-part-object (dtf-parts-of (dtf-this t) a)))))
+                            (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this t) a b)))))
+                            (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this t) a b)))))
+                            (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (dtf-resolved (dtf-this t))))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
       I)))
 (define (dtf-vec xs n) (let ((v (%alloc n))) (begin (fill-vec-from v xs 0) v)))
 ; the zone names keep the case of the table (no canonicalization beyond the case); offsets in minutes, no DST
@@ -37,7 +37,7 @@
         (list "asia/tokyo" (list "Asia/Tokyo" 540)) (list "asia/kolkata" (list "Asia/Kolkata" 330)) (list "america/new_york" (list "America/New_York" (%neg 300)))
         (list "america/los_angeles" (list "America/Los_Angeles" (%neg 480))) (list "europe/london" (list "Europe/London" 0))
         (list "europe/paris" (list "Europe/Paris" 60))))
-(define (dtf-this this) (if (intl-branded this (quote intl-datetimeformat)) this (throw-type (quote incompatible-receiver))))
+(define (dtf-this this) (intl-this-of this (quote intl-datetimeformat)))
 
 ; ---- construction (InitializeDateTimeFormat) ----
 (define (dtf-construct P ZT AV args nt)

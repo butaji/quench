@@ -9,9 +9,9 @@
          (C (ctor I (quote DisplayNames) 2 P (fn (this args nt) (dn-construct avail P nt (arg args 0) (arg args 1))))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.DisplayNames" 4)
-      (def-rows P (list (list (quote of) 1 (fn (this args nt) (dn-of dn-names this (arg args 0))))
-                        (list (quote resolvedOptions) 0 (fn (this args nt) (dn-resolved this)))))
-      (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of avail (arg args 0) (arg args 1))))))
+      (def-builtins P (list (bi (quote of) 1 (quote any) (quote (any)) (fn (t a) (dn-of dn-names t a)))
+                            (bi (quote resolvedOptions) 0 (quote any) (quote ()) dn-resolved)))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of avail a b)))))
       I)))
 
 ; the names table: rows (TYPE CODE NAME) become key "TYPE-CODE" with the name as value
@@ -22,8 +22,7 @@
                (dn-table (%cdr rows) t)))))
 
 ; ---- the brand check and the constructor ----
-(define (dn-check this)
-  (if (intl-branded this (quote intl-display-names)) this (throw-type (quote receiver-not-display-names))))
+(define (dn-check this) (intl-this-of this (quote intl-display-names)))
 (define (dn-construct avail P nt locales opts)
   (if (%null? nt) (throw-type (quote display-names-requires-new))
       (let ((o (intl-make (proto-from nt P) (quote intl-display-names))))
