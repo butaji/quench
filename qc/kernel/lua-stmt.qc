@@ -100,8 +100,7 @@
           (else
             (let ((v (scalar-value val)))
               (case (%car bound)
-                ((int) (let ((n (kid bound 1)))
-                         (if (bulk-size? n) (fn (env) (install-fill env slot n v tail)) run)))
+                ((int) (fill-count slot v (cx-const (kid bound 1)) run tail))
                 ((name)
                  (let ((a (addr (kid bound 1) post)))
                    (cond ((%null? a) run) ((%eq? (kid bound 1) name) run)
