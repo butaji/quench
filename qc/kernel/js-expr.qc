@@ -43,7 +43,7 @@
         ((if (big? a) (obj? b) #f) (js-eq a (to-primitive b (quote ()))))
         ((if (big? b) (obj? a) #f) (js-eq (to-primitive a (quote ())) b))
         ((if (big? a) #t (big? b)) (big-eq-prim a b))
-        ((nullish? a) (nullish? b)) ((nullish? b) #f)
+        ((nullish? a) (nullish-like? b)) ((nullish? b) (dda? a))
         ((%eq? (js-typeof a) (js-typeof b)) (js-seq a b))
         ((if (num? a) (str? b) #f) (num-seq a (str-num b)))
         ((if (str? a) (num? b) #f) (num-seq (str-num a) b))
