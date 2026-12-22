@@ -84,7 +84,7 @@
 (define (gains-nothing? l) (if (all? (fn (p) (dyn? (%load A1 p))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (one-stage? l) (if (all? (fn (p) (let ((a (%load A1 p))) (if (dyn? a) 1 (begin (set! VISIT (%add VISIT 1)) (av-static? a))))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (count-door c) (each (fn (p) (add-to DOORS (nth p 1))) (%load TGT c)))
-(define (share c) (if (any? (fn (p) (if (extern-top? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))
+(define (share c) (if (any? (fn (p) (if (by-name? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))
 (define (residual? c) (if (bit? c MEMO) 1 (bit? c SHARE)))
 (define (share-walks) (let ((ds (keep entry? CALLS))) (begin (each count-door ds) (each count-door (keep residual? CALLS)) (each share ds))))
 (define (decide n)
