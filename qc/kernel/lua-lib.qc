@@ -463,7 +463,7 @@
   (if (if (%null? xs) #t (%eq? n 0)) (quote ()) (%cons (%car xs) (chunk-take (%sub n 1) (%cdr xs)))))
 (define (chunk-fn t src envarg)
   (let ((names (%cons (kid t 2) src)) (fresh (%store CONST-STRS 0 (quote ()))))
-    (begin (note-hooks! t) (note-locals! t) (note-ujoin! t) (if (not-null? envarg) (env-chunk-fn t names (%car envarg)) (chunk-plain-fn t names)))))
+    (begin (note-facts! t) (if (not-null? envarg) (env-chunk-fn t names (%car envarg)) (chunk-plain-fn t names)))))
 (define (env-chunk-fn t names e)
   (let* ((ef (env-frame e)) (info (chunk-record names (list1 (%cons ENV-NAME (%cons 0 1))) (kid t 3) (kid t 4)))
          (run (locals-framed (level-run (env-scope names) (list2 CALLER VA) (fn (lsc) (cblock (%cdr (kid t 1)) lsc))))))
