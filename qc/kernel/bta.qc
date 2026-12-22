@@ -407,7 +407,7 @@
         ((%eq (%load RVIS (%car todo)) RWALK) (reached-from (%cdr todo) us acc))
         (else (let ((x (%car todo))) (begin (%store RVIS x RWALK) (reached-from (rev-onto (%load us x) (%cdr todo)) us (%cons x acc)))))))
 (define (ann-lam l ps body fvs0) (let ((fvs (keep (fn (x) (%eq (%load TOPS x) 0)) fvs0))) (ann-lam-of l ps body fvs)))
-(define (ann-lam-of l ps body fvs) (set! LT (%cons (list l ps (ann body) fvs (map (fn (p) (if (dyn? (%load A1 p)) 1 0)) ps)) LT)))
+(define (ann-lam-of l ps body fvs) (set! LT (%cons (list l ps (ann body) fvs (map (fn (p) (if (dyn? (%load A1 p)) (%add 1 (%load IDLE p)) 0)) ps)) LT)))
 (define (ann-copy l) (let ((info (%load INFO l))) (ann-lam l (%car info) (nth info 1) (nth info 2))))
 (define (ann t)
   (let ((h (%car t)))
@@ -434,7 +434,7 @@
     (begin
       (facts-init n) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! SELF (arr n 0)) (set! WORLD (arr n 0)) (set! SLEAF (arr n 0)) (set! DSTAMP (arr n 0)) (set! LEAF (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0)) (set! TOPS (arr n 0)) (set! LOOSE (quote ())) (set! OWN (quote ())) (set! CELLK (arr n 0)) (set! CELLI (arr n 0)) (set! NODE (arr n 0))
+      (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (enq 0) (set! A1 (arr n BOT)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! EDGES (arr n (quote ()))) (set! WHY (arr n 0)) (set! TOPS (arr n 0)) (set! IDLE (arr n 0)) (set! LOOSE (quote ())) (set! OWN (quote ())) (set! CELLK (arr n 0)) (set! CELLI (arr n 0)) (set! NODE (arr n 0))
       (let* ((root (lab term 0)) (sset (name-set snames))
              (inputs (map (fn (f)
                             (let ((id (%cdr f)) (name (%car f)))
