@@ -125,7 +125,7 @@
                        (if (nullish? ov) NORMAL (for-in-loop (to-object ov) (quote ()) bind b env kinds labels)))))))
 (define (for-in-var-init head sc)
   (if (if (%eq? (tag head) (quote VarDecl)) (%eq? (decl-kind head) (quote var)) #f)
-      (let ((d (%car (kid head 2)))) (if (%null? (kid-or d 2)) (fn (env) 0) (let ((s (cx-bind (kid d 1) sc)) (v (cx (kid d 2) sc))) (fn (env) (s env (v env))))))
+      (let ((d (%car (kid head 2)))) (if (%null? (kid-or d 2)) (fn (env) 0) (let ((s (cx-bind (kid d 1) sc)) (v (if (str-node? (kid d 1)) (cx-named (kid d 2) (name-of (kid d 1)) sc) (cx (kid d 2) sc)))) (fn (env) (s env (v env))))))
       (fn (env) 0)))
 (define (for-in-loop o seen bind b env kinds labels)
   (if (obj? o)
