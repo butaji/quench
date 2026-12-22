@@ -157,7 +157,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
     if MAKING.get() { return Ok(None) }
     let text = lowering()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&text, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
+    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&text, super::prelude()?, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
     let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
     if !path.exists() {
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
