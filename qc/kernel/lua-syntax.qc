@@ -1,7 +1,7 @@
 ; lua-syntax.qc: Lua 5.4's lexical and phrase grammar on syntax.qc. (lua-parse BYTES CHUNK) is the chunk's tree
 ; (lua.qc runs it) or (error . MESSAGE) with luac's message. A node is (tag kid...); L marks the one extra
 ; trailing item, the int line of the node's first token, on every statement, index, call, method and operator node:
-;   chunk block | block stat... | local (names N...) (list E...) L | attrib N const|close | assign (list T...) (list E...) L
+;   chunk block NAME | block stat... | local (names N...) (list E...) L | attrib N const|close | assign (list T...) (list E...) L
 ;   | callstat C L | if C B (C B)... [B] L | while C B L | repeat B C L | fornum N E E E|() B L | forin (names N...) (list E...) B L
 ;   | function T F L | localfunc N F L | return (list E...) L | break L | goto N L | label N L | do B L | () | true | false
 ;   | vararg | int I | float F | str BYTE... | func (names N...) #t|#f B | name N | index E E L | call E (list E...) L
@@ -201,7 +201,7 @@
         ((tag? t (quote index)) t)
         (else (ps-error (words (quote (syntax error)))))))
 (define (chunk!)
-  (let ((b (block! 0 (quote ())))) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) b)))
+  (let ((b (block! 0 (quote ())))) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) b CHUNK)))
 ; a block: its locals (vars, declared at its start) end with it; a loop block resolves its breaks; the
 ; pending gotos it leaves move out to the enclosing block, their level lowered to the block's
 (define (block! loop? vars)
