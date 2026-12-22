@@ -33,7 +33,7 @@
  ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ LIT-IDS NLITS DATA-SITE OP-ROWS FACTS TRAIL DATA
  QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS MELTED VARIANT MEMBERS UNIONS-OF UNION-AT VARIANT-READS HEADS FNS FN-NAMES MAIN-VALS HERE FILLED DEFS
  WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE ADDRESSED CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS HOLES
- PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED UNIT-MODE INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
+ PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN NEW-FNS WEIGHTS ORIGIN FIELDS)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
@@ -378,7 +378,7 @@
           (begin (ensure-group! cx (%load cx CUR-TOP))
                  (let ((r (tab-at (%load cx GROUPS) (%load cx CUR-TOP))))
                    (let ((k (%car r)))
-                     (begin (tab-put! (%load cx GROUPS) (%load cx CUR-TOP) (%cons (%add k 2) (%cons (quote ()) (%cons (code-word cx name) (%cdr r)))))
+                     (begin (tab-put! (%load cx GROUPS) (%load cx CUR-TOP) (%cons (%add k 2) (%cons (quote ()) (%cons (quote ()) (%cdr r)))))
                             (tab-put! (%load cx SLOTS) (%cons (%load cx CUR-TOP) key) k)
                             (%store cx CODES (%cons (list (list (quote %slot) (%load cx CUR-TOP) k) name) (%load cx CODES)))
                             k))))))))
