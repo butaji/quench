@@ -70,7 +70,7 @@
     (if (<= lu U-DAY) (zdt-cal-diff o1 o2 cfg)
         (dur-balanced (sb-round total (sb-of (* inc (unit-ns su))) mode) lu))))
 (define (zdt-neg-cfg cfg)
-  (list (%car cfg) (%car (%cdr cfg)) (%car (%cdr (%cdr cfg))) (neg-mode (%car (%cdr (%cdr (%cdr cfg)))))))
+  (list (%car cfg) (%car (%cdr cfg)) (%car (%cdr (%cdr cfg))) (negate-rounding-mode (%car (%cdr (%cdr (%cdr cfg)))))))
 (define (zdt-diff-of o other opts since?)
   (let* ((o2 (zdt-from other (quote ()))) (cfg (zdt-diff-settings (options-of opts))))
     (begin
