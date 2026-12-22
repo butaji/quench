@@ -86,8 +86,8 @@
       (dst-elem-node (kid p 2) sc mode)))
 (define (dst-copy-props o v skip)
   (if (nullish? v) 0
-      (let ((s (to-object v)))
-        (each (fn (k) (if (mem? k skip) 0
+      (let ((s (to-object v)) (ss (tbl-set-of skip)))
+        (each (fn (k) (if (tbl-has? ss k) 0
                       (let ((d (gopd s k)))
                         (if (%null? d) 0 (if (has-flag? d 2) (def-data o k (js-get s k) 7) 0))))) (own-keys s)))))
 (define (dst-obj-rest rest sc mode)

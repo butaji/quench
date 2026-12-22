@@ -48,6 +48,6 @@
 (define (typed-laws img)
   (let ((rs (typed-runs)))
     (let ((outs (run-jobs (map (fn (r) (on-image img (%symcat (quote typed-) (%car r)) (list (quote mix) (nth r 3) (list (list (quote prog) (nth r 4)))))) rs))))
-      (types-lost (map (fn (i) (let ((r (nth rs i))) (list (%car r) (nth r 1) (nth r 2) (%car (%sys-parse (nth outs i)))))) (range 0 (len rs)))))))
+      (types-lost (map (fn (p) (let ((r (%car p))) (list (%car r) (nth r 1) (nth r 2) (%car (%sys-parse (%cdr p)))))) (zip rs outs))))))
 (define (p1-types runs res)
-  (types-lost (map (fn (i) (let ((c (nth (nth runs i) 1))) (list (cat (list (quote p1) (sp) (%car c))) (nth c 3) (quote (%hash 0)) (nth res i)))) (range 0 (len runs)))))
+  (types-lost (map (fn (p) (let ((c (nth (%car p) 1))) (list (cat (list (quote p1) (sp) (%car c))) (nth c 3) (quote (%hash 0)) (%cdr p)))) (zip runs res))))
