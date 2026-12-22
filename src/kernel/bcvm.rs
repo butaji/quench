@@ -101,10 +101,11 @@ impl<'a> Vm<'a> {
             Insn::Fail(n) => return self.fault(format!("unbound {n}")),
             Insn::Jump { to } => self.pc = *to,
             Insn::JumpIfFalse { c, to } => if !self.load(c).truthy() { self.pc = *to },
-            Insn::Call { dst, f, args } => {
+            Insn::Call { dst, f, args, dead } => {
                 let f = self.load(f);
                 self.push_frame(Entry { clo: self.cur, pc: self.pc, base: self.base, ret: *dst, delim: false });
                 let at = self.push_args(args);
+                for r in dead.clone() { self.set(r, W::NIL) }
                 return self.apply(f, at);
             }
             Insn::TailCall { f, args } => {
@@ -271,11 +272,10 @@ impl<'a> Vm<'a> {
 
     #[inline(always)]
     fn prim(&mut self, op: u16, args: &[Arg]) -> Result<W, Fault> {
-        let f = OPS[op as usize].2;
         let mut v = [W::NIL; 3];
         if args.len() > 3 { return Err("an op takes at most three operands".into()) }
         for (slot, a) in v.iter_mut().zip(args) { *slot = self.load(a) }
-        f(&self.mem, &v[..args.len()])
+        OPS[op as usize].2(&self.mem, &v[..args.len()])
     }
 
     #[inline(always)]

@@ -26,7 +26,7 @@ pub enum Insn {
     Fail(Name),
     Jump { to: usize },
     JumpIfFalse { c: Arg, to: usize },
-    Call { dst: u16, f: Arg, args: Box<[Arg]> },
+    Call { dst: u16, f: Arg, args: Box<[Arg]>, dead: std::ops::Range<u16> },
     TailCall { f: Arg, args: Box<[Arg]> },
     Ret(Arg),
     Reset { dst: u16, f: Arg },
@@ -68,8 +68,7 @@ impl Fun<'_> {
     }
 
     fn konst(&mut self, v: Value) -> Arg {
-        let w = lower(self.mem, &v);
-        self.consts.push(w);
+        self.consts.push(lower(self.mem, &v));
         Arg::Const((self.consts.len() - 1) as u16)
     }
 
@@ -123,8 +122,9 @@ impl Fun<'_> {
                 return;
             }
             Term::App(xs) => {
+                let start = self.top as u16;
                 let f = self.arg(&xs[0]);
-                Insn::Call { dst, f, args: self.args(&xs[1..]) }
+                Insn::Call { dst, f, args: self.args(&xs[1..]), dead: start..self.top as u16 }
             }
             Term::Op(i, xs) => {
                 let mut args = self.args(xs);
