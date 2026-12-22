@@ -129,7 +129,7 @@ fn layout_defines() -> Result<String, String> {
 }
 
 fn lowering() -> Result<String, String> {
-    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, source("qc/kernel/clif.qc")?);
+    let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, ["clif.qc", "clif-print.qc"].iter().map(|f| source(&format!("qc/kernel/{f}"))).collect::<Result<String, _>>()?);
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 

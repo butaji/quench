@@ -155,7 +155,7 @@
 (define (with-argv args term) (list (quote let) (list (list (quote argv) (quoted args))) term))
 (define (IMAGES) (in-root "target/qx-image"))
 (define (main-term lang) (let ((f (list (in-root (cat (list "qc/qx/" lang "-main.qc")))))) (if (%eq? lang "js") (js-term! f (quote ())) (lua-term! f (quote ())))))
-(define (PRINTER-FILES) (list "qc/kernel/surface.qc" "qc/kernel/clif.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc"))
+(define (PRINTER-FILES) (list "qc/kernel/surface.qc" "qc/kernel/clif.qc" "qc/kernel/clif-print.qc" "qc/kernel/heap.qc" "qc/kernel/shape.qc" "qc/kernel/layout.qc"))
 (define (main-image lang) (cached-image (cat (list lang "-main")) (fn () (main-term lang))))
 (define (cached-image name make)
   (let* ((t (make)) (img (cat (list (IMAGES) "/" name "." (named t (LOWERER)) ".img"))) (fresh (fn () (< 0 (%sys-mtime img)))))
