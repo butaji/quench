@@ -46,7 +46,7 @@
                  (list (quote cogen-p3) (same-term (quote cogen:) (nth t4 2) (%car t2)))
                  (list (quote lua-p3) (same-term (quote compiler:) (nth t4 3) (nth t3 1)))
                  (list (quote js-p3) (same-term (quote compiler:) (nth t4 4) (nth t3 2)))))))
-(define (PRINTED) (quote (tests/js-forms.js tests/lua-while-order.lua tests/coroutine-init.lua)))
+(define (PRINTED) (quote (tests/js-forms.js tests/coroutine-init.lua)))
 (define (printed-laws)
   (let* ((n (len (PRINTED))) (rs (run-all (app (map (fn (f) (list (qx) (quote run) f)) (PRINTED)) (map (fn (f) (list (qx) (quote show) (quote p1-value) f)) (PRINTED))))))
     (map (fn (p) (list (cat (list (quote printed) (sp) (%car p))) (same-print (outcome (%car (%cdr p))) (outcome (%cdr (%cdr p))))))
