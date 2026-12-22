@@ -217,7 +217,7 @@
   (if (%null? ws) 0 (begin (run-writers (%cdr ws) (rest-of vals)) ((%car ws) (first vals)))))
 (define (cs-assign ts es before line sc tail)
   (if (if (one? ts) (one? es) #f)
-      (cs-assign1 (%car ts) (%car es) before line sc tail)
+      (assign-one (%car ts) (%car es) before line sc tail)
       (let ((ws (map (fn (x) (writer x sc)) ts)) (vs (assign-traced es before line sc (cx-list es sc cxm))))
         (fn (env) (let* ((targets (map (fn (x) (x env)) ws)) (vals (vs env))) (run-writers targets vals) (tail env))))))
 (define (store-result dst h tail)
@@ -242,13 +242,13 @@
     (if fast fast (store-result dst (int-site (quote +) (as-reader x) (as-reader y) ap da db) END))))
 (define (sum-store? op b sc tail)
   (if (%eq? tail END) (if (%eq? op (quote +)) (if (int? (int-lit b)) #f (plain? sc)) #f) #f))
-(define (cs-assign1 t e before line sc tail)
+(define (assign-one t e before line sc tail)
   (match t
     ((Var n) (assign-name n e before line sc tail))
     ((Item of key at)
      (match key
        ((Str bs) (cs-field-set of bs at (assign-traced (list1 e) before line sc (cx e sc)) sc tail))
-       (else (assign-item of key at e before line sc tail))))))
+       (else (cs-assign1 of key at e before line sc tail))))))
 (define (assign-name n e before line sc tail)
   (match e
     ((Bin op a b _ at)
@@ -259,7 +259,7 @@
     (else (assign-value n e before line sc tail))))
 (define (assign-value n e before line sc tail)
   (let* ((h (assign-traced (list1 e) before line sc (cx e sc))) (dst (name-target n sc))) (store-result dst h tail)))
-(define (assign-item of key at e before line sc tail)
+(define (cs-assign1 of key at e before line sc tail)
           (let* ((lit (if (scalar-literal? e) (plain? sc) #f))
                  (h (if lit (scalar-value e) (assign-traced (list1 e) before line sc (cx e sc))))
                  (o (operand of sc)) (k (operand key sc)) (d (site-at at of sc)))
