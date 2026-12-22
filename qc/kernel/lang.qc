@@ -14,6 +14,12 @@
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
 
+; ---- exceptions: (raise v) shifts to the nearest reset, whose result is (THROWN . v). (guarded thunk) runs
+; thunk under a reset: (OK . value), or (THROWN . v) when it raised. JS throws and Lua errors are both raises.
+(define THROWN (quote error)) (define OK (quote ok))
+(define (raise v) (shift k (%cons THROWN v)))
+(define (guarded thunk) (reset (%cons OK (thunk))))
+
 ; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (qc/kernel/shape.qc)
 ; and word T-SLOTS its named values. While the shape is not DICT the values sit in a block by slot, and a
 ; new string key is a shape transition. Any other key, or one past SHAPE-MAX, makes the object a dictionary:

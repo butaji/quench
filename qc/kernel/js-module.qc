@@ -15,7 +15,7 @@
          (oc (if (%null? o) (cx-const (quote ())) (cx o sc))))
     (fn (env) (let* ((s (spec env)) (ov (oc env))) (import-call base s ov)))))
 (define (import-call base s o)
-  (let* ((p (pm-new PROMP)) (r (pm-try (fn () (import-target base s o)))))
+  (let* ((p (pm-new PROMP)) (r (guarded (fn () (import-target base s o)))))
     (begin (pm-settle p (if (%eq? (%car r) OK) (quote fulfilled) (quote rejected)) (%cdr r)) p)))
 (define (import-target base s o)
   (let ((path (join-path base (to-string s))))
@@ -88,7 +88,7 @@
           (else 0))))
 (define (mod-eval-all ps) (if (%null? ps) 0 (begin (mod-eval (mod-load (%car ps))) (mod-eval-all (%cdr ps)))))
 (define (mod-go rec)
-  (let ((r (pm-try (%load rec 4))))
+  (let ((r (guarded (%load rec 4))))
     (if (%eq? (%car r) OK) (%store rec 1 (quote done))
         (begin (%store rec 1 (quote errored)) (%store rec 5 (%cdr r)) (js-throw (%cdr r))))))
 

@@ -21,7 +21,7 @@
       (let ((j (own-pos t k)))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((array-key? t k (ta-cap t)) k)
-              (else (lua-error (quote "invalid key to 'next'")))))))
+              (else (raise (quote "invalid key to 'next'")))))))
 (define (next-from t p)
   (if (%lt p (%load t T-N))
       (let ((v (%load (%load t T-ARRAY) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))

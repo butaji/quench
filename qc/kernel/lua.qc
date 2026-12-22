@@ -69,11 +69,11 @@
 (define (chunk-of sc) (if (%null? (%cdr sc)) (%cdr (%car sc)) (chunk-of (%cdr sc))))
 (define (pos-of e sc) (%symcat (%symcat (chunk-of sc) (quote ":")) (%symcat (%symbytes (int-codes (last-item e))) (quote ": "))))
 (define (site-of e sub sc) (%cons (pos-of e sc) (describe sub sc)))
-(define (lua-error-at s msg) (lua-error (%symcat (%car s) msg)))
+(define (lua-error-at s msg) (raise (%symcat (%car s) msg)))
 (define (kind-error what v s) (lua-error-at s (%symcat (%symcat (%symcat (quote "attempt to ") what) (type-name v)) (%symcat (quote " value") (%cdr s)))))
 
-; ---- errors: the nearest reset is the chunk's, so the continuation is dropped
-(define (lua-error msg) (shift k (%cons (quote error) msg)))
+; ---- errors: a raise (lang.qc); the nearest reset is the chunk's or a pcall's
+(define (lua-error msg) (raise msg))
 
 ; ---- numbers in arithmetic: a number, or a string that reads as one (else nil)
 (define (arith-num v) (cond ((num? v) v) ((str? v) (str->number v)) (else (quote ()))))
@@ -101,7 +101,7 @@
   (cond ((ints? a b) (bool (%lt a b)))
         ((if (num? a) (num? b) #f) (num-lt a b))
         ((if (str? a) (str? b) #f) (str-lt a b 0))
-        (else (lua-error (quote compare-unsupported)))))
+        (else (raise (quote compare-unsupported)))))
 (define (lua-le a b)
   (cond ((ints? a b) (bool (%le a b)))
         ((if (num? a) (num? b) #f) (num-le a b))
@@ -363,7 +363,7 @@
           ((%eq? t (quote vararg)) (cx-first (cxm e sc)))
           ((%eq? t (quote len)) (cx-unop e len-apply sc))
           ((not-null? (binop-of t BINOPS)) (cx-binop e sc))
-          (else (lua-error (quote unsupported-expression))))))
+          (else (raise (quote unsupported-expression))))))
 
 ; ---- the chunk and its globals; the output is the list of pieces written, latest first
 (define (nth-arg xs i) (if (%eq? i 0) (first xs) (nth-arg (rest-of xs) (%sub i 1))))
@@ -374,21 +374,21 @@
 (define (protected f args)
   (let ((outer (%load C-CALLEE 0)))
     (begin (%store C-CALLEE 0 f)
-           (let ((r (reset (%cons (quote ok) (call f (quote ()) args))))) (begin (%store C-CALLEE 0 outer) r)))))
+           (let ((r (guarded (fn () (call f (quote ()) args))))) (begin (%store C-CALLEE 0 outer) r)))))
 (define (lua-pcall xs this)
   (if (%null? xs) (no-value (quote pcall) this)
       (let ((r (protected (first xs) (rest-of xs))))
-        (if (%eq? (%car r) (quote ok)) (%cons #t (%cdr r)) (%cons #f (list1 (%cdr r)))))))
+        (if (%eq? (%car r) OK) (%cons #t (%cdr r)) (%cons #f (list1 (%cdr r)))))))
 ; the error of a library function called with no argument: its position is its caller's, at level 1
 (define (no-value fname this)
-  (lua-error (%symcat (nth-or this 0 EMPTY) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
+  (raise (%symcat (nth-or this 0 EMPTY) (%symcat (quote "bad argument #1 to '") (%symcat fname (quote "' (value expected)"))))))
 (define (mkglobals args)
   (let ((g (mktable)) (argt (mktable)))
     (begin (fill-items argt args 1)
            (set-own g (quote arg) argt)
            g)))
 (define (lua-run tree args)
-  (reset (begin (on-overflow (fn () (lua-error (quote "stack overflow"))))
+  (reset (begin (on-overflow (fn () (raise (quote "stack overflow"))))
                 (set! G (mkglobals args))
                 (set! OUT (quote ()))
                 (call (chunk-fn tree) (quote ()) (quote ()))

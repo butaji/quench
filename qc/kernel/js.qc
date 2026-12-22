@@ -79,7 +79,7 @@
 (define NULL (%alloc 1)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
-(define THROWN (quote error)) (define OK (quote ok)) (define YIELD (quote yield)) (define DONE (%alloc 1))
+(define YIELD (quote yield)) (define DONE (%alloc 1))
 (define BRK (quote brk)) (define CNT (quote cnt))
 
 (define SEQ (box 0))
@@ -244,7 +244,7 @@
         (if (%lt d r) (radix-digits (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) NOTNUM))))
 
 ; ---- errors ----
-(define (js-throw v) (shift k (%cons THROWN v)))
+(define (js-throw v) (raise v))
 (define (throw-error proto msg) (js-throw (make-error proto msg)))
 (define (throw-type msg) (throw-error TYPEERRP msg))
 (define (throw-ref name) (throw-error REFERRP name))
@@ -1372,7 +1372,7 @@
   (let ((o (cx (kid s 1) sc)) (b (cstmt-opt (kid s 2) (%cons (%cons (quote %with) (quote with)) sc))))
     (fn (env) (let ((ov (o env))) (b (%cons (box (to-object ov)) env))))))
 ; try: the block runs under a reset; a thrown value is (THROWN . v), a suspension passes outward
-(define (try-run b env) (try-handle (reset (let ((r (b env))) (%cons OK r)))))
+(define (try-run b env) (try-handle (guarded (fn () (b env)))))
 (define (try-handle r)
   (if (%eq? (%car r) YIELD)
       (let ((v (%car (%cdr r))) (k (%cdr (%cdr r))))

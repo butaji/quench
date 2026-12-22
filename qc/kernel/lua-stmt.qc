@@ -55,7 +55,7 @@
 ; ---- goto: the signal (GOTO . LABEL) goes out to the label's block, which resumes the label's tail on its env
 (define (cs-goto s sc)
   (let ((hit (lib-entry (kid s 1) (%load LABELS 0))))
-    (if (%eq? hit 0) (lua-error (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
+    (if (%eq? hit 0) (raise (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
 (define (goto-sig? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) GOTO) #f))
 ; runs tail t; a goto to a label of this block (its owner is token) resumes the label's tail, else goes on outward
 (define (goto-run token t env)
@@ -214,4 +214,4 @@
           ((%eq? t (quote break)) (fn (env) BREAK))
           ((%eq? t (quote goto)) (cs-goto s sc))
           ((%eq? t (quote label)) (fn (env) NORMAL))
-          (else (lua-error (quote unsupported-statement))))))
+          (else (raise (quote unsupported-statement))))))
