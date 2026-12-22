@@ -96,7 +96,7 @@
 (define (dst-copy-props o v skip)
   (if (nullish? v) 0
       (let ((s (to-object v)))
-        (for-each-key (own-keys s)
+        (date-each (own-keys s)
           (fn (k) (if (mem? k skip) 0
                       (let ((d (gopd s k)))
                         (if (%null? d) 0 (if (has-flag? d 2) (def-data o k (js-get s k) 7) 0)))))))))
@@ -124,7 +124,7 @@
 
 ; ---- tagged templates: the template object is made once per site, on its first run ----
 ; (tpl-freeze o): the object is not extensible and its own properties are read-only and non-configurable
-(define (tpl-freeze o) (begin (prevent-extensions o) (for-each-key (own-keys o) (fn (k) (tpl-freeze-key o k)))))
+(define (tpl-freeze o) (begin (prevent-extensions o) (date-each (own-keys o) (fn (k) (tpl-freeze-key o k)))))
 (define (tpl-freeze-key o k)
   (let ((e (gopd o k)))
     (if (%null? e) 0 (js-define o k (mkdesc (quote ()) (quote ()) (quote ()) (%or 512 128))))))

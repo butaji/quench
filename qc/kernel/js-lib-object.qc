@@ -38,7 +38,7 @@
         (list "isFrozen" 1 (fn (this args nt) (let ((o (arg args 0))) (if (obj? o) (bool (test-level o #t)) #t))))
         (list "isSealed" 1 (fn (this args nt) (let ((o (arg args 0))) (if (obj? o) (bool (test-level o #f)) #t))))
         (list "is" 2 (fn (this args nt) (bool (same-value (arg args 0) (arg args 1)))))
-        (list "assign" 2 (fn (this args nt) (let ((t (to-object (arg args 0)))) (begin (for-each-key (rest-of args) (fn (s) (assign-from t s))) t))))
+        (list "assign" 2 (fn (this args nt) (let ((t (to-object (arg args 0)))) (begin (date-each (rest-of args) (fn (s) (assign-from t s))) t))))
         (list "hasOwn" 2 (fn (this args nt) (let ((o (to-object (arg args 0)))) (bool (has-own? o (to-key (arg args 1)))))))
         (list "groupBy" 2 (fn (this args nt) (object-group-by (arg args 0) (arg args 1))))))
 
@@ -68,7 +68,7 @@
 ; Object.getOwnPropertyDescriptors: a fresh object from each own key to its descriptor object
 (define (own-descriptors o)
   (let ((ob (to-object o)) (out (plain-object)))
-    (begin (for-each-key (own-keys ob) (fn (k) (let ((e (gopd ob k))) (if (%null? e) 0 (def-data out k (from-entry e) 7)))))
+    (begin (date-each (own-keys ob) (fn (k) (let ((e (gopd ob k))) (if (%null? e) 0 (def-data out k (from-entry e) 7)))))
            out)))
 
 ; Object.fromEntries: each entry of the iterable defines a data property; an abrupt entry closes the iterator
@@ -132,15 +132,15 @@
           (def-data o (quote configurable) (bool (has-flag? e 4)) 7)
           o))))
 (define (define-or-throw o k d) (if (js-define o k d) o (throw-type (quote cannot-redefine-property))))
-(define (assign-from t s) (if (nullish? s) 0 (let ((o (to-object s))) (for-each-key (own-keys o) (fn (k) (let ((e (gopd o k))) (if (if (%null? e) #f (has-flag? e 2)) (js-put t k (js-get o k) #t) 0)))))))
+(define (assign-from t s) (if (nullish? s) 0 (let ((o (to-object s))) (date-each (own-keys o) (fn (k) (let ((e (gopd o k))) (if (if (%null? e) #f (has-flag? e 2)) (js-put t k (js-get o k) #t) 0)))))))
 (define (define-props o ps)
   (let ((src (to-object ps)))
-    (begin (for-each-key (keep (fn (k) (let ((e (gopd src k))) (if (%null? e) #f (has-flag? e 2)))) (own-keys src))
+    (begin (date-each (keep (fn (k) (let ((e (gopd src k))) (if (%null? e) #f (has-flag? e 2)))) (own-keys src))
                          (fn (k) (define-or-throw o k (to-desc (js-get src k)))))
            o)))
 (define (set-level o frozen)
   (begin (prevent-extensions o)
-         (for-each-key (own-keys o) (fn (k) (let ((e (gopd o k)))
+         (date-each (own-keys o) (fn (k) (let ((e (gopd o k)))
            (if (%null? e) 0 (js-define o k (mkdesc (quote ()) (quote ()) (quote ()) (if (if frozen (not (accessor? e)) #f) (%or 512 128) 512)))))))))
 (define (test-level o frozen)
   (if (is-extensible o) #f

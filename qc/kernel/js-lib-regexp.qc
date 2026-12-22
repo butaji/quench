@@ -22,7 +22,6 @@
 (define (rx-flags-text o) (%symbytes (rev (rx-flags-go o RX-FLAG-ROWS (quote ())))))   ; the flags getter, read generically
 
 ; ---- creating: the pattern is parsed once for each RegExp object made ----
-(define (rx-text-bytes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (rx-text-bytes s (%add i 1))))))
 (define (regexp-compile src fl)                                    ; (NODE . NCAPS), or a SyntaxError
   (let ((r (js-regex-parse (rx-text-bytes src 0) (rx-text-bytes fl 0))))
     (if (%eq? (%car r) (quote error)) (throw-syntax (%cdr r)) (uni-bind r))))

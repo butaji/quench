@@ -21,12 +21,11 @@
     (if (if (<= (pd-min-day) z) (<= z (pd-max-day)) #f) b (throw-range (quote date-out-of-range)))))
 ; the date with its day clamped to the month (constrain) or refused (reject)
 (define (pd-regulate y m d overflow)
-  (cond ((if (< m 1) #t (< 12 m)) (if (%eq? overflow (quote constrain)) (pd-regulate y (clip-int m 1 12) d overflow) (throw-range (quote month-out-of-range))))
+  (cond ((if (< m 1) #t (< 12 m)) (if (%eq? overflow (quote constrain)) (pd-regulate y (tclip m 1 12) d overflow) (throw-range (quote month-out-of-range))))
         ((< d 1) (if (%eq? overflow (quote constrain)) (pd-regulate y m 1 overflow) (throw-range (quote day-out-of-range))))
         ((< (days-in-month y m) d)
          (if (%eq? overflow (quote constrain)) (pd-regulate y m (days-in-month y m) overflow) (throw-range (quote day-out-of-range))))
         (else (pd-in-range (fields->block (%cons y (%cons m (%cons d (quote ())))))))))
-(define (clip-int n lo hi) (cond ((< n lo) lo) ((< hi n) hi) (else n)))
 ; ToIntegerWithTruncation of a JS value: RangeError for NaN and the infinities
 (define (int-trunc v)
   (let ((n (to-number v)))

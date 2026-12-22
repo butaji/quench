@@ -1,6 +1,6 @@
 ; js-lib-typed.qc: ArrayBuffer, SharedArrayBuffer, DataView, %TypedArray%, the element constructors and Atomics on js.qc's object model.
 ; One kind table (ty-kinds) drives every constructor, every element read and write, and every DataView get and set.
-; Storage: a buffer's bytes are a block with one byte per word, little-endian. Object data (obj-data): a buffer is
+; Storage: a buffer's bytes are a block with one byte per word, little-endian. Object data (kind-write): a buffer is
 ; a record [bytes len max detached] (max -1 for a fixed length); typed = [kind bytes byteOffset length buffer];
 ; dataview = [buffer bytes byteOffset length]. Integer-indexed access goes through js.qc's own-entry, obj-set and
 ; own-keys hooks (typed-entry, typed-set, typed-keys).
@@ -11,12 +11,9 @@
 
 ; ---- kind table ----
 (define (kind-row base size rd wr) (let ((r (%alloc 5))) (begin (%store r 0 base) (%store r 1 size) (%store r 2 rd) (%store r 3 wr) (%store r 4 ()) r)))
-(define (kind-base r) (%load r 0))
-(define (kind-size r) (%load r 1))
 (define (kind-read r) (%load r 2))
-(define (kind-write r) (%load r 3))
 (define (kind-proto r) (%load r 4))
-(define (kind-array-name r) (%symcat (kind-base r) "Array"))
+(define (kind-array-name r) (%symcat (tbl-count r) "Array"))
 (define (ty-kinds)
   (list (kind-row (quote Int8) 1 (ty-rd-sint 1) (ty-wr-int 1))
         (kind-row (quote Uint8) 1 (ty-rd-uint-of 1) (ty-wr-int 1))
@@ -28,7 +25,6 @@
         (kind-row (quote Float32) 4 ty-rd-f32 ty-wr-f32)
         (kind-row (quote Float64) 8 ty-rd-f64 ty-wr-f64)))
 (define (ty-f16-row) (kind-row (quote Float16) 2 ty-rd-f16 ty-wr-f16))
-(define (ty-each rs f) (if (%null? rs) 0 (begin (f (%car rs)) (ty-each (%cdr rs) f))))
 
 ; ---- bytes: little-endian integers over the byte block ----
 (define (ty-rd-loop b o i acc) (if (%lt i 0) acc (ty-rd-loop b o (%sub i 1) (%or (%shl acc 8) (%load b (%add o i))))))
@@ -121,10 +117,10 @@
   (begin (ty-check-alloc (if (%lt max 0) n max)) (mkobj proto c (ty-buf-rec n max))))
 (define (ty-ab-new proto n) (ty-buf-new (quote arraybuffer) proto n -1))
 (define (ty-proto-of c) (if (%eq? c (quote sharedarraybuffer)) (%load TY 4) (%load TY 0)))
-(define (ty-ab-bytes ab) (%load (obj-data ab) 0))
-(define (ty-ab-len ab) (%load (obj-data ab) 1))
-(define (ty-ab-max ab) (%load (obj-data ab) 2))
-(define (ty-detached? ab) (%eq? (%load (obj-data ab) 3) 1))
+(define (ty-ab-bytes ab) (%load (kind-write ab) 0))
+(define (ty-ab-len ab) (%load (kind-write ab) 1))
+(define (ty-ab-max ab) (%load (kind-write ab) 2))
+(define (ty-detached? ab) (%eq? (%load (kind-write ab) 3) 1))
 (define (ty-buffer? v) (if (cls? v (quote arraybuffer)) #t (cls? v (quote sharedarraybuffer))))
 (define (ty-this-of this c) (if (cls? this c) this (throw-type (quote incompatible-receiver))))
 (define (ty-this-ab this) (ty-this-of this (quote arraybuffer)))
@@ -146,7 +142,7 @@
         (begin (if (%lt m n) (throw-range (quote length-above-maxByteLength)) 0) (ty-buf-new c p n m)))))
 ; set the length of a buffer; bytes past the new length are zero, so growing reads zeros
 (define (ty-set-len ab nl)
-  (let* ((d (obj-data ab)) (old (%load d 1)) (b (%load d 0)))
+  (let* ((d (kind-write ab)) (old (%load d 1)) (b (%load d 0)))
     (begin (if (%lt nl old) (ty-zero b nl old) (ty-zero b old nl)) (%store d 1 nl))))
 (define (ty-resize-to this args c grow-only)
   (let* ((ab0 (ty-this-of this c)) (mx (ty-ab-max ab0)) (nl (ty-index (arg args 0))) (ab (ty-live ab0)))
@@ -183,12 +179,12 @@
     (begin (if (if (%lt -1 keep) (%lt keep nl) 0) (throw-range (quote new-length-above-max)) 0)
            (let ((out (ty-buf-new c (ty-proto-of c) nl keep)))
              (begin (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab) 0 (if (%lt nl old) nl old))
-                    (%store (obj-data ab) 3 1) (%store (obj-data ab) 1 0)
+                    (%store (kind-write ab) 3 1) (%store (kind-write ab) 1 0)
                     out)))))
 (define (ty-max-of ab) (if (ty-detached? ab) 0 (if (%lt (ty-ab-max ab) 0) (ty-ab-len ab) (ty-ab-max ab))))
 
 ; ---- typed arrays: object data [kind bytes off len buffer] ----
-(define (ty-d o) (obj-data o))
+(define (ty-d o) (kind-write o))
 (define (ty-kind o) (%load (ty-d o) 0))
 (define (ty-bytes o) (%load (ty-d o) 1))
 (define (ty-off o) (%load (ty-d o) 2))
@@ -202,12 +198,12 @@
 ; a view of a detached buffer has length 0
 (define (ty-len o) (if (ty-detached? (ty-buf o)) 0 (%load (ty-d o) 3)))
 (define (ty-alloc r n)
-  (let ((sz (kind-size r))) (begin (ty-check-alloc (%mul n sz)) (ty-make r (ty-ab-new (%load TY 0) (%mul n sz)) 0 n))))
-(define (ty-get o k) (let ((r (ty-kind o))) ((kind-read r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))))))
+  (let ((sz (intl-rec-kv r))) (begin (ty-check-alloc (%mul n sz)) (ty-make r (ty-ab-new (%load TY 0) (%mul n sz)) 0 n))))
+(define (ty-get o k) (let ((r (ty-kind o))) ((kind-read r) (ty-bytes o) (%add (ty-off o) (%mul k (intl-rec-kv r))))))
 ; Set of an index: the value converts first; an index out of range is then a no-op
 (define (ty-put o k x)
   (let ((r (ty-kind o)))
-    (if (%lt k (ty-len o)) ((kind-write r) (ty-bytes o) (%add (ty-off o) (%mul k (kind-size r))) x) (to-number x))))
+    (if (%lt k (ty-len o)) ((kind-write r) (ty-bytes o) (%add (ty-off o) (%mul k (intl-rec-kv r))) x) (to-number x))))
 (define (typed-entry o k)
   (if (int? k) (if (%lt k (ty-len o)) (new-entry k (ty-get o k) 7) (quote ())) (find o k)))
 (define (typed-set o k x recv)
@@ -249,7 +245,7 @@
           (else (ty-with-proto p (ty-from-list r (ty-source-list a)))))))
 (define (ty-with-proto p o) (begin (set-proto o p) o))
 (define (ty-view-of r p buf offv lenv)
-  (let* ((sz (kind-size r)) (off (ty-index offv)) (bl (ty-ab-len buf)))
+  (let* ((sz (intl-rec-kv r)) (off (ty-index offv)) (bl (ty-ab-len buf)))
     (begin
       (if (%eq? (%rem off sz) 0) 0 (throw-range (quote start-offset-not-a-multiple)))
       (if (%null? lenv)
@@ -307,7 +303,7 @@
       (def-accessor TAF SYM-SPECIES (native "get [Symbol.species]" 0 (fn (this args nt) this)) (quote ()) 4)
       (def-rows TAF (list (list (quote from) 1 ty-from) (list (quote of) 0 ty-of)))
       (def-accessor TAP (quote buffer) (native "get buffer" 0 (fn (this args nt) (ty-buf (ty-this this)))) (quote ()) 4)
-      (def-accessor TAP (quote byteLength) (native "get byteLength" 0 (fn (this args nt) (let ((o (ty-this this))) (%mul (ty-len o) (kind-size (ty-kind o)))))) (quote ()) 4)
+      (def-accessor TAP (quote byteLength) (native "get byteLength" 0 (fn (this args nt) (let ((o (ty-this this))) (%mul (ty-len o) (intl-rec-kv (ty-kind o)))))) (quote ()) 4)
       (def-accessor TAP (quote byteOffset) (native "get byteOffset" 0 (fn (this args nt) (ty-off (ty-this this)))) (quote ()) 4)
       (def-accessor TAP (quote length) (native "get length" 0 (fn (this args nt) (ty-len (ty-this this)))) (quote ()) 4)
       (def-accessor TAP SYM-TOSTRINGTAG (native "get [Symbol.toStringTag]" 0 (fn (this args nt) (if (tv? this) (kind-array-name (ty-kind this)) (quote ())))) (quote ()) 4)
@@ -320,8 +316,7 @@
       TAF)))
 ; methods the typed array shares with Array.prototype: generic over any array-like, so they take the same function
 (define (ty-delegate o names)
-  (ty-each-name names (fn (k) (def-data o k (js-get ARRP k) 5))))
-(define (ty-each-name ns f) (if (%null? ns) 0 (begin (f (%car ns)) (ty-each-name (%cdr ns) f))))
+  (date-each names (fn (k) (def-data o k (js-get ARRP k) 5))))
 (define (ty-fill this args nt)
   (let* ((o (ty-this this)) (x (to-number (arg args 0))) (sp (ty-span (%cdr args) (ty-len o))))
     (begin (ty-loop (%cdr sp) (%car sp) (fn (k) (ty-put o k x))) o)))
@@ -332,7 +327,7 @@
            (ty-fill-list o off xs) (quote ()))))
 (define (ty-subarray this args nt)
   (let* ((o (ty-this this)) (n (ty-len o)) (sp (ty-span args n)) (cnt (%sub (%cdr sp) (%car sp))) (r (ty-kind o)))
-    (ty-make r (ty-buf o) (%add (ty-off o) (%mul (%car sp) (kind-size r))) cnt)))
+    (ty-make r (ty-buf o) (%add (ty-off o) (%mul (%car sp) (intl-rec-kv r))) cnt)))
 (define (ty-slice this args nt)
   (let* ((o (ty-this this)) (sp (ty-span args (ty-len o))) (cnt (%sub (%cdr sp) (%car sp))) (out (ty-alloc (ty-kind o) cnt)))
     (begin (ty-loop cnt 0 (fn (k) (ty-put out k (ty-get o (%add (%car sp) k))))) out)))
@@ -389,18 +384,18 @@
 (define (ty-loop-down k f) (if (%lt k 0) 0 (begin (f k) (ty-loop-down (%sub k 1) f))))
 (define (ty-install-kinds g)
   (let ((TAP (%load TY 1)))
-    (ty-each (ty-kinds) (fn (r) (ty-install-kind g TAP r)))))
+    (date-each (ty-kinds) (fn (r) (ty-install-kind g TAP r)))))
 (define (ty-install-kind g TAP r)
   (let* ((P (mkobj TAP (quote object) (quote ())))
          (F (ctor g (kind-array-name r) 3 P (ty-ctor-run r))))
     (begin (%store r 4 P)
            (set-proto F (%load TY 3))
-           (def-data F (quote BYTES_PER_ELEMENT) (kind-size r) 0)
-           (def-data P (quote BYTES_PER_ELEMENT) (kind-size r) 0)
+           (def-data F (quote BYTES_PER_ELEMENT) (intl-rec-kv r) 0)
+           (def-data P (quote BYTES_PER_ELEMENT) (intl-rec-kv r) 0)
            F)))
 
 ; ---- DataView: object data [buffer bytes byteOffset byteLength] ----
-(define (dv-d this) (if (cls? this (quote dataview)) (obj-data this) (throw-type (quote not-a-DataView))))
+(define (dv-d this) (if (cls? this (quote dataview)) (kind-write this) (throw-type (quote not-a-DataView))))
 (define (dv-check d i n) (if (%lt (%sub (%load d 3) i) n) (throw-range (quote Offset-outside-DataView)) 0))
 ; the byte at k of a value (little-endian: k; big-endian: from the top)
 (define (dv-pos k n le) (if le k (%sub (%sub n 1) k)))
@@ -408,10 +403,10 @@
 (define (dv-set-loop bytes base tmp n le k) (if (%lt k n) (begin (%store bytes (%add base (dv-pos k n le)) (%load tmp k)) (dv-set-loop bytes base tmp n le (%add k 1))) 0))
 (define (dv-live d) (if (ty-detached? (%load d 0)) (throw-type (quote detached-ArrayBuffer)) d))
 (define (dv-get this idx le r)
-  (let* ((d (dv-d this)) (i (ty-index idx)) (n (kind-size r)) (tmp (%alloc n)))
+  (let* ((d (dv-d this)) (i (ty-index idx)) (n (intl-rec-kv r)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) (dv-get-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) ((kind-read r) tmp 0))))
 (define (dv-set this idx v le r)
-  (let* ((d (dv-d this)) (i (ty-index idx)) (n (kind-size r)) (x (to-number v)) (tmp (%alloc n)))
+  (let* ((d (dv-d this)) (i (ty-index idx)) (n (intl-rec-kv r)) (x (to-number v)) (tmp (%alloc n)))
     (begin (dv-check (dv-live d) i n) ((kind-write r) tmp 0 x)
            (dv-set-loop (%load d 1) (%add (%load d 2) i) tmp n (truthy? le) 0) (quote ()))))
 (define (dv-new P bufv offv lenv)
@@ -434,18 +429,18 @@
       (def-accessor P (quote byteLength) (native "get byteLength" 0 (fn (this args nt) (%load (dv-live (dv-d this)) 3))) (quote ()) 4)
       (def-accessor P (quote byteOffset) (native "get byteOffset" 0 (fn (this args nt) (%load (dv-live (dv-d this)) 2))) (quote ()) 4)
       (def-data P SYM-TOSTRINGTAG (quote DataView) 4)
-      (ty-each (ty-kinds) (fn (r) (if (%eq? (kind-base r) (quote Uint8Clamped)) 0 (ty-dv-rows P r))))
+      (date-each (ty-kinds) (fn (r) (if (%eq? (tbl-count r) (quote Uint8Clamped)) 0 (ty-dv-rows P r))))
       (ty-dv-rows P (ty-f16-row))
       V)))
 ; getX / setX for one kind, both derived from its row
 (define (ty-dv-rows P r)
-  (def-rows P (list (list (%symcat "get" (kind-base r)) 1 (fn (this args nt) (dv-get this (arg args 0) (arg args 1) r)))
-                    (list (%symcat "set" (kind-base r)) 2 (fn (this args nt) (dv-set this (arg args 0) (arg args 1) (arg args 2) r))))))
+  (def-rows P (list (list (%symcat "get" (tbl-count r)) 1 (fn (this args nt) (dv-get this (arg args 0) (arg args 1) r)))
+                    (list (%symcat "set" (tbl-count r)) 2 (fn (this args nt) (dv-set this (arg args 0) (arg args 1) (arg args 2) r))))))
 
 ; ---- Atomics: integer element kinds only (no BigInt kinds); one realm has one agent, so nothing ever waits ----
 (define (at-ta v waitable)
   (if (tv? v)
-      (if (at-int-kind? (kind-base (ty-kind v)) waitable) v (throw-type (quote Atomics-needs-integer-typed-array)))
+      (if (at-int-kind? (tbl-count (ty-kind v)) waitable) v (throw-type (quote Atomics-needs-integer-typed-array)))
       (throw-type (quote Atomics-needs-typed-array))))
 (define (at-int-kind? name waitable)
   (if waitable
@@ -459,7 +454,7 @@
     (begin (ty-put ta i (f old v)) old)))
 ; the value an element of this kind holds after a store of v (wraps to the element's width)
 (define (at-norm ta v)
-  (let* ((r (ty-kind ta)) (tmp (%alloc (kind-size r))))
+  (let* ((r (ty-kind ta)) (tmp (%alloc (intl-rec-kv r))))
     (begin ((kind-write r) tmp 0 v) ((kind-read r) tmp 0))))
 (define (at-add this args nt) (at-rmw args (fn (o v) (%add o v))))
 (define (at-sub this args nt) (at-rmw args (fn (o v) (%sub o v))))
@@ -519,5 +514,5 @@
 (define (ty-host-detach this args nt)
   (let ((ab (arg args 0)))
     (begin (if (cls? ab (quote arraybuffer)) 0 (throw-type (quote not-an-ArrayBuffer)))
-           (%store (obj-data ab) 3 1) (%store (obj-data ab) 1 0)
+           (%store (kind-write ab) 3 1) (%store (kind-write ab) 1 0)
            (quote ()))))

@@ -23,8 +23,6 @@
 ; from's element moves to to: Set when present, else DeletePropertyOrThrow
 (define (ary-move! o from to) (if (ary-has? o from) (ary-set! o to (ary-at o from)) (ary-del! o to)))
 (define (ary-call f ta v k o) (js-call f ta (list v k o)))
-(define (ary-need-fn f) (if (callable? f) f (throw-type (quote not-a-function))))
-(define (ary-comparator c) (if (%null? c) c (ary-need-fn c)))
 
 ; ---- numeric limits: lengths are ints up to 2^53 - 1 (TypeError past it), array indices up to 2^32 - 1
 (define (ary-max-safe) 9007199254740991)
@@ -328,9 +326,8 @@
   (let* ((n (len args)) (a (ary-make this (list n) n)))
     (begin (ary-def-list! a 0 args) (ary-set-len! a n) a)))
 (define (as-from this args nt)
-  (let* ((items (arg args 0)) (f (ary-mapper (arg args 1))) (ta (arg args 2)) (m (ary-iter-method items)))
+  (let* ((items (arg args 0)) (f (ary-comparator (arg args 1))) (ta (arg args 2)) (m (ary-iter-method items)))
     (if (nullish? m) (ary-from-like this items f ta) (ary-from-iter this items m f ta))))
-(define (ary-mapper f) (if (%null? f) f (ary-need-fn f)))
 (define (ary-mapped f ta v k) (if (%null? f) v (js-call f ta (list v k))))
 ; the @@iterator method of items (undefined when there is none)
 (define (ary-iter-method items)
@@ -345,9 +342,6 @@
         (begin (ary-guard rec (fn () (ary-def! a k (ary-mapped f ta v k))))
                (ary-iter-into a rec f ta (%add k 1))))))
 ; runs thunk; a throw closes the iterator (its own errors dropped) and passes on
-(define (ary-guard rec thunk)
-  (let ((r (try-run (fn (env) (thunk)) (quote ()))))
-    (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))
 (define (ary-from-like c items f ta)
   (let* ((src (to-object items)) (n (ary-len src)) (a (ary-make c (list n) n)))
     (begin (ary-map-into a src f ta 0 n) (ary-set-len! a n) a)))
@@ -380,7 +374,7 @@
            (def-data ARRP (quote values) vals 5) (def-data ARRP SYM-ITER vals 5))))
 (define (unscopables-object)
   (let ((u (mkobj NULL (quote object) (quote ()))))
-    (begin (for-each-key (quote (at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed toSorted toSpliced values))
+    (begin (date-each (quote (at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed toSorted toSpliced values))
                          (fn (k) (def-data u k #t 7)))
            u)))
 (define (install-array g)

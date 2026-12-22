@@ -40,11 +40,6 @@
   (if (%eq? co COL-NONE) 0
       (if (col-type-ok? co) 0 (throw-range (quote invalid-collation)))))
 (define (col-type-ok? s) (col-all-subs? (intl-split s)))
-(define (col-all-subs? xs)
-  (cond ((%null? xs) #t)
-        ((col-type-sub? (%car xs)) (col-all-subs? (%cdr xs)))
-        (else #f)))
-(define (col-type-sub? t) (if (intl-all? t intl-alnum?) (intl-in-range? (%byte-len t) 3 8) #f))
 ; the options that feed ResolveLocale, as a JS object with the keys co, kn and kf
 (define (col-ext-obj co-raw num-raw cf-raw)
   (let ((o (plain-object)))
@@ -54,7 +49,7 @@
 
 ; ---- the resolved slots: the locale, its collation, numeric and caseFirst values, ignorePunctuation ----
 (define (col-finish! o rec usage sens igp-raw)
-  (let* ((tag (intl-rec-locale rec)) (subs (intl-base-subtags (intl-split tag))) (lang (%car subs))
+  (let* ((tag (tbl-count rec)) (subs (intl-base-subtags (intl-split tag))) (lang (%car subs))
          (kv (intl-rec-kv rec)) (own (intl-ext-values (intl-split tag)))
          (co (col-co-pick lang (tbl-get kv "co" (quote ())) (tbl-get own "co" (quote ()))))
          (kf (col-kf-val (tbl-get kv "kf" (quote ()))))
@@ -101,7 +96,6 @@
            (col-put r "sensitivity" (intl-slot o (quote sensitivity))) (col-put r "ignorePunctuation" (intl-slot o (quote igp)))
            (col-put r "collation" (intl-slot o (quote collation))) (col-put r "numeric" (intl-slot o (quote numeric)))
            (col-put r "caseFirst" (intl-slot o (quote caseFirst))) r)))
-(define (col-put r k v) (def-data r k v 7))
 (define (col-bound this)
   (let* ((o (collator-this this)) (b (intl-slot o (quote bound))))
     (if (%null? b) (intl-slot! o (quote bound) (col-make-compare o)) b)))
@@ -118,7 +112,7 @@
   (let* ((sens (intl-slot o (quote sensitivity))) (igp (intl-slot o (quote igp))) (mode (intl-slot o (quote fold))))
     (col-cmp-keys (col-key x igp mode) (col-key y igp mode) (col-casey? sens))))
 (define (col-key s igp mode)
-  (let* ((cs (str-codes s 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
+  (let* ((cs (rx-text-bytes s 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
     (%symbytes (cond ((%eq? mode "acc") (col-fold cs1)) ((%eq? mode "umlaut") (col-umlaut cs1)) (else cs1)))))
 (define (col-casey? sens) (if (%eq? sens "case") #t (%eq? sens "variant")))
 (define (col-cmp-keys x y casey?)
@@ -169,4 +163,3 @@
   (cond ((col-in? cp 192 197) 65) ((%eq? cp 199) 67) ((col-in? cp 200 203) 69) ((col-in? cp 204 207) 73)
         ((%eq? cp 209) 78) ((col-in? cp 210 214) 79) ((%eq? cp 216) 79) ((col-in? cp 217 220) 85)
         ((%eq? cp 221) 89) (else 0)))
-(define (col-in? c lo hi) (if (%le lo c) (%le c hi) #f))

@@ -29,13 +29,11 @@
       (let ((o (intl-make (proto-from nt P) (quote intl-display-names))))
         (dn-init! o avail (intl-canon-list locales) (dn-options opts)))))
 ; GetOptionsObject: undefined gives an empty bag with no prototype; an object is itself; else TypeError
-(define (dn-options o)
-  (if (if (%null? o) #t (obj? o)) (intl-options o) (throw-type (quote options-not-object))))
 ; the options are read in the spec's order: localeMatcher, the locale, style, type, fallback, languageDisplay
 (define (dn-init! o avail req opts)
   (begin
     (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
-    (let* ((loc (intl-rec-locale (intl-resolve avail req opts (quote ()))))
+    (let* ((loc (tbl-count (intl-resolve avail req opts (quote ()))))
            (style (intl-get-option opts "style" (quote string) (quote ("long" "short" "narrow")) "long"))
            (type (dn-type-of opts))
            (fallback (intl-get-option opts "fallback" (quote string) (quote ("code" "none")) "code"))
@@ -96,12 +94,7 @@
   (if (if (%eq? (%byte-len s) 3) (intl-all? s intl-alpha?) #f) (intl-upper s) (throw-range (quote invalid-currency-code))))
 ; a unicode type: one or more segments of 3 to 8 alphanumerics, dash-separated; canonical is lowercase
 (define (dn-calendar s)
-  (if (dn-type-seq? (intl-split s)) (intl-lower s) (throw-range (quote invalid-calendar-code))))
-(define (dn-type-seq? segs)
-  (cond ((%null? segs) #t)
-        ((dn-type-seg? (%car segs)) (dn-type-seq? (%cdr segs)))
-        (else #f)))
-(define (dn-type-seg? t) (if (intl-all? t intl-alnum?) (intl-in-range? (%byte-len t) 3 8) #f))
+  (if (col-all-subs? (intl-split s)) (intl-lower s) (throw-range (quote invalid-calendar-code))))
 (define (dn-field names s)
   (if (tbl-has? names (intl-join (list "dateTimeField" s))) s (throw-range (quote invalid-datetime-field))))
 ; a unicode_language_id: a canonical tag with no extension and no private use (no singleton subtag)

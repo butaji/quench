@@ -20,4 +20,3 @@
         (list "quarter" "kwartał" "kwartały" "kwartałów" "kwartału" "kw." "kw." "kw." "kw.")
         (list "year" "rok" "lata" "lat" "roku" "" "" "" "")))
 ; the no-break space U+00A0 (Polish group separator)
-(define (rtf-nbsp) (%symbytes (quote (194 160))))

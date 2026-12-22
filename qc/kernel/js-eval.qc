@@ -10,7 +10,7 @@
 
 ; ---- parsing: the tree's statements, or a SyntaxError for the text
 (define (parse-script src)
-  (let ((t (PARSE (str-codes src 0) (str-codes "eval" 0) (quote script))))
+  (let ((t (PARSE (rx-text-bytes src 0) (rx-text-bytes "eval" 0) (quote script))))
     (if (if (%eq? (%kind t) (quote list)) (%eq? (%car t) (quote error)) #f)
         (throw-syntax (%cdr t))
         (kid t 1))))
@@ -43,7 +43,7 @@
       (if strict 0 (declare-eval-vars vars sc env))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
 (define (eval-frame ss sc names env)
-  (let* ((sc2 (bind-names names sc)) (run (ecstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
+  (let* ((sc2 (rev-onto names sc)) (run (ecstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
     (let ((env2 (push-locals (map sc-kind names) env)))
       (begin (run env2) (cv env2)))))
 
@@ -98,7 +98,7 @@
 (define (ecblock ss sc)
   (let ((ns (lexical-decls ss)))
     (if (%null? ns) (ecstmts (hoist-first ss) sc)
-        (let ((run (ecstmts (hoist-first ss) (bind-names ns sc))) (kinds (map sc-kind ns)))
+        (let ((run (ecstmts (hoist-first ss) (rev-onto ns sc))) (kinds (map sc-kind ns)))
           (fn (env) (run (push-locals kinds env)))))))
 
 ; ---- Function, GeneratorFunction, AsyncFunction and AsyncGeneratorFunction: the source

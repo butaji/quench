@@ -92,13 +92,12 @@
 ; the parts of one call: ToNumber(value), ToString(unit), then the RangeErrors
 (define (rtf-parts-of this v u)
   (let* ((o (rtf-this this)) (n (to-number v)) (sing (rtf-unit-of (to-string u))))
-    (begin (if (rtf-finite? n) 0 (throw-range (quote value-out-of-range)))
+    (begin (if (pr-finite? n) 0 (throw-range (quote value-out-of-range)))
            (rtf-build o n sing))))
-(define (rtf-finite? n) (cond ((int? n) #t) ((nan? n) #f) ((%feq n POSINF) #f) ((%feq n NINF) #f) (else #t)))
 ; the singular unit (a plural form loses its final s), or a RangeError when it is not a unit
 (define (rtf-unit-of s)
   (let* ((n (%byte-len s))
-         (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (intl-drop-last (str-codes s 0))) s)))
+         (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (butlast (rx-text-bytes s 0))) s)))
     (if (tbl-has? (%load RTF-CELL 3) sing) sing (throw-range (quote invalid-unit)))))
 
 (define (rtf-build o n sing)
@@ -121,9 +120,9 @@
     (rtf-wrap pl (rtf-neg? n) uw (rtf-num-parts s pl sing))))
 (define (rtf-wrap pl neg uw nums)
   (if neg
-      (rtf-cat-lists nums (list (rtf-part "literal" (%symcat (%symcat " " uw) (if pl " temu" " ago")) #f)))
-      (rtf-cat-lists (list (rtf-part "literal" (if pl "za " "in ") #f))
-                     (rtf-cat-lists nums (list (rtf-part "literal" (%symcat " " uw) #f))))))
+      (app nums (list (rtf-part "literal" (%symcat (%symcat " " uw) (if pl " temu" " ago")) #f)))
+      (app (list (rtf-part "literal" (if pl "za " "in ") #f))
+                     (app nums (list (rtf-part "literal" (%symcat " " uw) #f))))))
 
 ; ---- the unit words ----
 (define (rtf-unit-text style pl row one cat)
@@ -142,8 +141,8 @@
 ; the Polish category of a number's text: 1 one, 2 few, 3 many, 4 other (a fraction)
 (define (rtf-pl-cat s one)
   (cond (one 1)
-        ((rtf-has-code? (str-codes s 0) 46) 4)
-        (else (rtf-pl-int-cat (rev (str-codes s 0))))))
+        ((rtf-has-code? (rx-text-bytes s 0) 46) 4)
+        (else (rtf-pl-int-cat (rev (rx-text-bytes s 0))))))
 ; the last digits first: few for 2..4 unless the tens digit is 1 (12..14)
 (define (rtf-pl-int-cat rd)
   (let ((d1 (%sub (%car rd) 48)) (d2 (if (%null? (%cdr rd)) 0 (%sub (%car (%cdr rd)) 48))))
@@ -157,10 +156,10 @@
 
 ; ---- the number: integer and group parts, then the decimal and fraction parts ----
 (define (rtf-num-parts s pl sing)
-  (let ((codes (str-codes s 0)))
+  (let ((codes (rx-text-bytes s 0)))
     (if (rtf-has-code? codes 101) (list (rtf-part "integer" s sing))
         (let ((ip (rtf-before-dot codes)))
-          (rtf-cat-lists (rtf-int-parts ip (%byte-len (%symbytes ip)) pl sing)
+          (app (rtf-int-parts ip (%byte-len (%symbytes ip)) pl sing)
                          (rtf-frac-parts (rtf-after-dot codes) pl sing))))))
 (define (rtf-before-dot codes)
   (cond ((%null? codes) (quote ())) ((%eq? (%car codes) 46) (quote ())) (else (%cons (%car codes) (rtf-before-dot (%cdr codes))))))
@@ -170,7 +169,7 @@
 (define (rtf-int-parts ip n pl sing)
   (let* ((grouped (if pl (%lt 4 n) (%lt 3 n)))
          (first (if grouped (if (%eq? (%rem n 3) 0) 3 (%rem n 3)) n)))
-    (rtf-int-go ip first (quote ()) (quote ()) (if pl (rtf-nbsp) ",") sing)))
+    (rtf-int-go ip first (quote ()) (quote ()) (if pl (nf-nbsp) ",") sing)))
 (define (rtf-int-go codes k acc parts sep sing)
   (cond ((%null? codes) (rev (%cons (rtf-part "integer" (%symbytes (rev acc)) sing) parts)))
         ((%eq? k 0) (rtf-int-go codes 3 (quote ())
@@ -183,7 +182,6 @@
 
 ; ---- parts as (TYPE VALUE UNIT); a literal has no unit ----
 (define (rtf-part type value unit) (list type value unit))
-(define (rtf-part-unit p) (%car (%cdr (%cdr p))))
 (define (rtf-part-object p)
   (let ((o (plain-object)))
     (begin (def-data o (quote type) (%car p) 7)
@@ -192,4 +190,3 @@
            o)))
 (define (rtf-text parts)
   (if (%null? parts) "" (%symcat (%car (%cdr (%car parts))) (rtf-text (%cdr parts)))))
-(define (rtf-cat-lists a b) (if (%null? a) b (%cons (%car a) (rtf-cat-lists (%cdr a) b))))

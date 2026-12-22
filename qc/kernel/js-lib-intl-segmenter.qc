@@ -14,7 +14,7 @@
       (%store SEG-CELL 0 sp)
       (%store SEG-CELL 1 segsp)
       (%store SEG-CELL 2 itp)
-      (%store SEG-CELL 3 (tbl-set-of (seg-langs)))
+      (%store SEG-CELL 3 (tbl-set-of (nf-avail-langs)))
       (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of (%load SEG-CELL 3) (arg args 0) (arg args 1))))))
       (def-data sp SYM-TOSTRINGTAG "Intl.Segmenter" 4)
       (def-rows sp (list (list (quote segment) 1 (fn (this args nt) (seg-segment this (arg args 0))))
@@ -30,17 +30,15 @@
   (if (%null? nt) (throw-type (quote constructor-requires-new))
       (let* ((proto (proto-from nt (%load SEG-CELL 0)))
              (tags (intl-canon-list locales))
-             (ops (seg-options opts))
+             (ops (df-options opts))
              (matcher (intl-get-option ops "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit"))
              (r (intl-resolve (%load SEG-CELL 3) tags ops (quote ())))
              (gran (intl-get-option ops "granularity" (quote string) (quote ("grapheme" "word" "sentence")) "grapheme"))
              (o (intl-make proto (quote intl-segmenter))))
-        (begin (intl-slot! o (quote locale) (intl-rec-locale r))
+        (begin (intl-slot! o (quote locale) (tbl-count r))
                (intl-slot! o (quote granularity) gran)
                o))))
 ; GetOptionsObject: undefined gives an empty bag; an object is itself; anything else is a TypeError
-(define (seg-options o)
-  (if (%null? o) (intl-options o) (if (obj? o) o (throw-type (quote options-not-object)))))
 
 ; ---- the Segmenter's own methods ----
 (define (seg-this this)
@@ -58,7 +56,7 @@
   (let ((c (%alloc 4)))
     (begin (%store c 0 s) (%store c 1 0) (%store c 2 g) (%store c 3 (%byte-len s)) c)))
 (define (seg-segments-this this)
-  (if (intl-branded this (quote intl-segments)) (obj-data this) (throw-type (quote incompatible-receiver))))
+  (if (intl-branded this (quote intl-segments)) (kind-write this) (throw-type (quote incompatible-receiver))))
 
 ; ---- Segments.prototype.containing(index): the segment that holds the byte index, or undefined ----
 (define (seg-containing this v)
@@ -79,7 +77,7 @@
   (let ((c (seg-segments-this this)))
     (mkobj (%load SEG-CELL 2) (quote segiter) (seg-block (%load c 0) (%load c 2)))))
 (define (seg-iter-next this args nt)
-  (let ((st (if (cls? this (quote segiter)) (obj-data this) (throw-type (quote not-a-segment-iterator)))))
+  (let ((st (if (cls? this (quote segiter)) (kind-write this) (throw-type (quote not-a-segment-iterator)))))
     (let ((s (%load st 0)) (i (%load st 1)) (g (%load st 2)) (n (%load st 3)))
       (if (%le n i) (iter-result (quote ()) #t)
           (let ((e (seg-end s g i)))

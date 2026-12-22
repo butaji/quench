@@ -136,7 +136,6 @@
     (if (if (num? tv) (not (date-finite? tv)) #f) NULL
         (js-call (js-get o (quote toISOString)) o (quote ())))))
 
-(define (date-each xs f) (if (%null? xs) 0 (begin (f (%car xs)) (date-each (%cdr xs) f))))
 (define (date-def-getter proto name k)
   (let ((run (fn (this args nt) (date-field-of this k))))
     (begin (defn proto (%symcat "get" name) 0 run) (defn proto (%symcat "getUTC" name) 0 run))))

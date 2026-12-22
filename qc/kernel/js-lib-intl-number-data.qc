@@ -1,7 +1,6 @@
 ; js-lib-intl-number-data.qc: number-format locale and currency rows (CLDR, ECMA-402) for js-lib-intl-number.qc.
 ; Locale row: (LANG (DECIMAL GROUP PERCENT-SPACE CURRENCY-POS MIN-GROUPING)); CURRENCY-POS is before, before-space or after.
 ; Currency row: (CODE (SYMBOL NARROW-SYMBOL DIGITS)). Languages not listed format like "en".
-(define (nf-nbsp) (%symbytes (quote (194 160))))
 (define (nf-nnbsp) (%symbytes (quote (226 128 175))))
 (define (nf-locale-rows)
   (list (list "en" (list "." "," "" (quote before) 1))
@@ -27,8 +26,3 @@
         (list "TWD" (list "NT$" "$" 2)) (list "HKD" (list "HK$" "$" 2)) (list "ILS" (list "₪" "₪" 2))
         (list "PHP" (list "₱" "₱" 2)) (list "SEK" (list "SEK" "kr" 2)) (list "NZD" (list "NZ$" "$" 2))))
 ; the languages Intl.NumberFormat supports (their rows above, or the default one)
-(define (nf-avail-langs)
-  (quote ("af" "am" "ar" "as" "az" "be" "bg" "bn" "bs" "ca" "cs" "cy" "da" "de" "el" "en" "es" "et" "eu" "fa" "fi"
-          "fil" "fr" "ga" "gl" "gu" "he" "hi" "hr" "hu" "hy" "id" "is" "it" "ja" "ka" "kk" "km" "kn" "ko" "ky" "lo"
-          "lt" "lv" "mk" "ml" "mn" "mr" "ms" "my" "nb" "ne" "nl" "no" "or" "pa" "pl" "ps" "pt" "ro" "ru" "si" "sk"
-          "sl" "sq" "sr" "sv" "sw" "ta" "te" "th" "tr" "uk" "ur" "uz" "vi" "zh" "zu")))

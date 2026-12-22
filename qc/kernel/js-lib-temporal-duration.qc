@@ -66,7 +66,7 @@
 (define (args-go xs i b)
   (if (= i DUR-COUNT) b
       (let ((v (if (%null? xs) (quote ()) (%car xs))))
-        (begin (%store b i (if (%null? v) 0 (int-if-integral v))) (args-go (cdr-safe xs) (+ i 1) b)))))
+        (begin (%store b i (if (%null? v) 0 (int-if-integral v))) (args-go (rest-of xs) (+ i 1) b)))))
 ; a Duration, a Duration-like object or an ISO string as a field block (ToTemporalDuration)
 (define (dur-from-value v)
   (dur-valid
@@ -187,7 +187,7 @@
     (if (if (= su U-AUTO) #f (< su U-SECOND)) (throw-range (quote invalid-smallest-unit))
         (let* ((digits (if (= su U-AUTO) fsd (digits-of-unit su)))
                (explicit (if (= su U-AUTO) (not (= fsd DIGITS-AUTO)) #t))
-               (printed (if (= digits DIGITS-AUTO) b (rounded-duration b (sb-of (pow10 (- FRACTION-DIGITS digits))) mode))))
+               (printed (if (= digits DIGITS-AUTO) b (rounded-duration b (sb-of (big-ipow10 (- FRACTION-DIGITS digits))) mode))))
           (duration-text printed digits explicit)))))
 ; the duration rounded to step (ns), balanced up to its largest unit but not into calendar units
 (define (rounded-duration b step mode)
@@ -195,7 +195,6 @@
          (t (fields->block (balance-time (sb-round (dur-total b) step mode) (if (< lu U-DAY) U-DAY lu)))))
     (begin (%store t U-YEAR (%load b U-YEAR)) (%store t U-MONTH (%load b U-MONTH)) (%store t U-WEEK (%load b U-WEEK))
            (dur-valid t))))
-(define (pow10 k) (if (= k 0) 1 (* 10 (pow10 (- k 1)))))
 (define (date-nonzero? b) (if (calendar-nonzero? b) #t (not (= 0 (%load b U-DAY)))))
 (define (designated n letter) (if (= n 0) EMPTY (%symcat (int-text (abs-of n)) letter)))
 (define (date-text b)
@@ -247,7 +246,7 @@
           (else (%cons i (%cons acc n))))))
 ; the fractional part of a unit (time units and days only) is the unit's share in nanoseconds, balanced below it
 (define (store-fraction b slot whole frac)
-  (let ((ns (sb-divmod (sb-mul (sb-of (%car frac)) (sb-of (unit-ns slot))) (sb-of (pow10 (%cdr frac))))))
+  (let ((ns (sb-divmod (sb-mul (sb-of (%car frac)) (sb-of (unit-ns slot))) (sb-of (big-ipow10 (%cdr frac))))))
     (begin (%store b slot whole) (store-balanced b (%car ns) (+ slot 1)))))
 (define (store-balanced b ns u)
   (let ((bal (fields->block (balance-time ns u))))

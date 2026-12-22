@@ -23,9 +23,9 @@
 (define (intl-in-range? n lo hi) (if (%lt n lo) #f (if (%lt hi n) #f #t)))
 
 ; ---- case, joins and splits of subtags ----
-(define (intl-lower s) (%symbytes (map intl-lower-code (str-codes s 0))))
-(define (intl-upper s) (%symbytes (map intl-upper-code (str-codes s 0))))
-(define (intl-title s) (%symbytes (%cons (intl-upper-code (%car (str-codes s 0))) (map intl-lower-code (%cdr (str-codes s 0))))))
+(define (intl-lower s) (%symbytes (map intl-lower-code (rx-text-bytes s 0))))
+(define (intl-upper s) (%symbytes (map intl-upper-code (rx-text-bytes s 0))))
+(define (intl-title s) (%symbytes (%cons (intl-upper-code (%car (rx-text-bytes s 0))) (map intl-lower-code (%cdr (rx-text-bytes s 0))))))
 (define (intl-join xs)
   (cond ((%null? xs) EMPTY)
         ((%null? (%cdr xs)) (%car xs))
@@ -160,8 +160,6 @@
 ; ---- locale resolution: lookup (strip the unicode extension, then drop subtags until a match) ----
 ; a record block: slot 0 the locale, slot 1 a table of the resolved unicode-extension values
 (define (intl-record loc kv) (let ((r (%alloc 2))) (begin (%store r 0 loc) (%store r 1 kv) r)))
-(define (intl-rec-locale r) (%load r 0))
-(define (intl-rec-kv r) (%load r 1))
 ; the subtags before the first singleton
 (define (intl-base-subtags subs)
   (if (%null? subs) (quote ())
@@ -169,9 +167,7 @@
 (define (intl-match? avail subs)
   (cond ((%null? subs) #f)
         ((tbl-has? avail (intl-join subs)) #t)
-        (else (intl-match? avail (intl-drop-last subs)))))
-(define (intl-drop-last subs)
-  (if (%null? (%cdr subs)) (quote ()) (%cons (%car subs) (intl-drop-last (%cdr subs)))))
+        (else (intl-match? avail (butlast subs)))))
 (define (intl-match-of avail tag) (intl-match? avail (intl-base-subtags (intl-split tag))))
 ; the first requested tag with a match, or () when none
 (define (intl-first-match avail requested)
@@ -218,10 +214,10 @@
   (let ((v (tbl-get INTL-VALUES-TABLE key #f)))
     (if (%eq? v #f) (throw-range (quote invalid-key)) v)))
 
-; ---- internal slots: a brand and a table of slots (obj-data) ----
+; ---- internal slots: a brand and a table of slots (kind-write) ----
 (define (intl-make proto brand) (mkobj proto brand (tbl-new 0)))
-(define (intl-slot o key) (tbl-get (obj-data o) key (quote ())))
-(define (intl-slot! o key v) (begin (tbl-put! (obj-data o) key v) v))
+(define (intl-slot o key) (tbl-get (kind-write o) key (quote ())))
+(define (intl-slot! o key v) (begin (tbl-put! (kind-write o) key v) v))
 (define (intl-branded o brand) (cls? o brand))
 
 ; ---- the global Intl object ----

@@ -25,12 +25,12 @@
       (def-data P SYM-TOSTRINGTAG "Intl.DateTimeFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (dtf-bound (dtf-this this)))) (quote ()) 4)
       (def-rows P (list (list (quote formatToParts) 1 (fn (this args nt) (mkarray (map dtf-part-object (dtf-parts-of (dtf-this this) (arg args 0))))))
-                        (list (quote formatRange) 2 (fn (this args nt) (dtf-text (map dtf-untag (dtf-range-parts (dtf-this this) (arg args 0) (arg args 1))))))
+                        (list (quote formatRange) 2 (fn (this args nt) (dtf-text (map sb-mag (dtf-range-parts (dtf-this this) (arg args 0) (arg args 1))))))
                         (list (quote formatRangeToParts) 2 (fn (this args nt) (mkarray (map dtf-tagged-object (dtf-range-parts (dtf-this this) (arg args 0) (arg args 1))))))
                         (list (quote resolvedOptions) 0 (fn (this args nt) (dtf-resolved (dtf-this this))))))
       (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of AV (arg args 0) (arg args 1))))))
       I)))
-(define (dtf-vec xs n) (let ((v (%alloc n))) (begin (fill-vec-from v xs 0) v)))
+(define (dtf-vec xs n) (let ((v (%alloc n))) (begin (sort-fill! v xs 0) v)))
 ; the zone names keep the case of the table (no canonicalization beyond the case); offsets in minutes, no DST
 (define (dtf-zone-rows)
   (list (list "utc" (list "UTC" 0)) (list "etc/utc" (list "Etc/UTC" 0)) (list "etc/gmt" (list "Etc/GMT" 0)) (list "gmt" (list "GMT" 0))
@@ -52,7 +52,7 @@
       (let* ((h12 (intl-get-option ops "hour12" (quote boolean) (quote ()) (quote ())))
              (hcy (intl-get-option ops "hourCycle" (quote string) (quote ("h11" "h12" "h23" "h24")) (quote ())))
              (z (dtf-zone (dtf-option-str ops "timeZone") ZT))
-             (loc (intl-rec-locale (intl-resolve AV tags ops (quote ())))))
+             (loc (tbl-count (intl-resolve AV tags ops (quote ())))))
         (begin
           (intl-slot! o (quote locale) loc)
           (intl-slot! o (quote calendar) "gregory")
@@ -180,7 +180,7 @@
            f)))
 ; TimeClip of a JS value: undefined is time zero (there is no clock here), a Date its time value
 (define (dtf-time-of v)
-  (let ((n (cond ((%null? v) 0) ((cls? v (quote date)) (obj-data v)) (else (to-number v)))))
+  (let ((n (cond ((%null? v) 0) ((cls? v (quote date)) (kind-write v)) (else (to-number v)))))
     (if (if (flt? n) (nan? n) #f) (throw-range (quote invalid-time-value))
         (let ((i (to-integer n)))
           (cond ((int? i) (dtf-clip-int i))
@@ -189,7 +189,6 @@
 (define (dtf-clip-int i) (if (%lt (dtf-abs i) (dtf-max-time)) i (throw-range (quote invalid-time-value))))
 
 ; ---- parts: (type value) pairs, a list of them per format ----
-(define (dtf-part type v) (%cons type (%cons v (quote ()))))
 (define (dtf-one type v) (%cons (dtf-part type v) (quote ())))
 ; a then sep then b, where an empty side gives the other side
 (define (dtf-join a sep b)
@@ -236,7 +235,7 @@
          (hp (if (%null? hr) (quote ()) (dtf-one (quote hour) (dtf-hour-text hr (intl-slot o (quote hourCycle)) (%load f 4)))))
          (mp (if (%null? mn) (quote ()) (dtf-one (quote minute) (if (%null? hr) (dtf-num-text mn (%load f 5)) (dtf-pad (to-string (%load f 5)) 2)))))
          (sp (if (%null? sc) (quote ()) (dtf-one (quote second) (if (%null? mn) (dtf-num-text sc (%load f 6)) (dtf-pad (to-string (%load f 6)) 2)))))
-         (fp (if (%null? fs) (quote ()) (dtf-one (quote fractionalSecond) (%symbytes (dtf-take (str-codes (dtf-pad (to-string (%load f 7)) 3) 0) fs))))))
+         (fp (if (%null? fs) (quote ()) (dtf-one (quote fractionalSecond) (%symbytes (dtf-take (rx-text-bytes (dtf-pad (to-string (%load f 7)) 3) 0) fs))))))
     (dtf-join (dtf-join (dtf-join hp ":" mp) ":" sp) "." fp)))
 ; an hour is 12-hour (no padding) or 24-hour (padded), unless the option says 2-digit
 (define (dtf-hour-text hr hc h)
@@ -275,11 +274,10 @@
   (let ((x (plain-object)))
     (begin (def-data x (quote type) (%car (%cdr e)) 7) (def-data x (quote value) (%car (%cdr (%cdr e))) 7)
            (def-data x (quote source) (%car e) 7) x)))
-(define (dtf-untag e) (%cdr e))
 ; the text of a list of parts: the codes of the values in order, built once
 (define (dtf-text parts) (%symbytes (rev (dtf-codes parts (quote ())))))
 (define (dtf-codes parts acc)
-  (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (str-codes (%car (%cdr (%car parts))) 0) acc))))
+  (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (rx-text-bytes (%car (%cdr (%car parts))) 0) acc))))
 (define (dtf-format o v) (dtf-text (dtf-parts-of o v)))
 (define (dtf-bound o)
   (if (dtf-has? o (quote bound)) (intl-slot o (quote bound))
