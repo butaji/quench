@@ -26,7 +26,7 @@
     (intl-matcher opts)
     (let ((r (intl-negotiate req (list1 (intl-key "nu" (intl-type-option opts "numberingSystem") intl-ns-ok?)))))
       (begin (intl-slot! o (quote locale) (intl-rec-locale r))
-             (intl-slot! o (quote numbering) (intl-rec-value r "nu" "latn"))))
+             (intl-slot! o (quote numbering) (intl-rec-value r "nu" (cldr-digits-of (intl-rec-locale r))))))
     (let ((style (intl-get-option opts "style" (quote string) (quote ("long" "short" "narrow" "digital")) "short")))
       (begin
         (intl-slot! o (quote style) style)

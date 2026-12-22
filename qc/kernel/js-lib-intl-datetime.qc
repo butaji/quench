@@ -39,7 +39,7 @@
         (begin
           (intl-slot! o (quote locale) loc)
           (intl-slot! o (quote calendar) (intl-rec-value r "ca" "gregory"))
-          (intl-slot! o (quote numberingSystem) (intl-rec-value r "nu" "latn"))
+          (intl-slot! o (quote numberingSystem) (intl-rec-value r "nu" (cldr-digits-of (intl-rec-locale r))))
           (intl-slot! o (quote timeZone) z)
           (intl-slot! o (quote hourCycle) (dtf-hc h12 (intl-rec-value r "hc" (quote ())) (%car (intl-split loc))))
           (dtf-read-fields! o ops)

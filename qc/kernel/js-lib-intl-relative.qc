@@ -27,7 +27,7 @@
              (o (intl-make proto (quote intl-relative-time-format))))
         (begin (intl-slot! o (quote locale) (intl-rec-locale r))
                (intl-slot! o (quote lang) (%car (intl-split (intl-rec-locale r))))
-               (intl-slot! o (quote nu) (intl-rec-value r "nu" "latn"))
+               (intl-slot! o (quote nu) (intl-rec-value r "nu" (cldr-digits-of (intl-rec-locale r))))
                (intl-slot! o (quote style) style)
                (intl-slot! o (quote numeric) numeric)
                o))))
