@@ -31,7 +31,6 @@ pub const HDR_SIZE_MASK: u64 = layout("HDR-SIZE-MASK");
 pub const K_BLOCK: u64 = layout("K-BLOCK");
 pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
-pub const K_KONT: u64 = layout("K-KONT");
 pub const K_INT64: u64 = layout("K-INT64");
 pub const K_STR: u64 = layout("K-STR");
 pub const STR_LEN: usize = layout("STR-LEN") as usize;
@@ -47,8 +46,6 @@ const BLOCK_BYTES: u64 = layout("BLOCK-BYTES");
 const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
-const FRAMES_RESERVE: u64 = layout("FRAMES-RESERVE");
-const MARKS_RESERVE: u64 = layout("MARKS-RESERVE");
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
 const S_LIMIT: usize = layout("S-LIMIT") as usize;
@@ -59,8 +56,6 @@ const S_HEAP_HI: usize = layout("S-HEAP-HI") as usize;
 const S_LINES: usize = layout("S-LINES") as usize;
 pub const S_REGS_LO: usize = layout("S-REGS-LO") as usize;
 pub const S_REGS_TOP: usize = layout("S-REGS-TOP") as usize;
-const S_FRAMES_LO: usize = layout("S-FRAMES-LO") as usize;
-pub const S_FRAMES_TOP: usize = layout("S-FRAMES-TOP") as usize;
 const S_MARKS: usize = layout("S-MARKS") as usize;
 const S_EPOCH: usize = layout("S-EPOCH") as usize;
 const S_SCAN: usize = layout("S-SCAN") as usize;
@@ -108,7 +103,7 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
-pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
+pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 5], strs: std::collections::HashMap<Vec<u8>, W, super::Fixed>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -119,6 +114,12 @@ fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     let p = unsafe { libc::mmap(addr as *mut _, bytes as usize, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0) };
     assert!(p != libc::MAP_FAILED && (addr == 0 || p as u64 == addr), "cannot reserve {bytes} bytes at {addr:#x}");
     p.cast()
+}
+
+pub fn room() -> u64 {
+    let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut lim) };
+    lim.rlim_cur / 4
 }
 
 impl Drop for Mem {
@@ -133,15 +134,15 @@ impl Mem {
     }
 
     pub fn at(statics: u64) -> Mem {
-        let heap = map_at(0, HEAP_RESERVE + BLOCK_BYTES);
+        let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(0, REGS_RESERVE));
+        let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
+        let (heap, lines, marks) = (map_at(0, bytes + BLOCK_BYTES), map_at(0, bytes >> LINE_SHIFT), map_at(0, bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
-        let lines = map_at(0, HEAP_RESERVE >> LINE_SHIFT);
-        let (statics, regs, frames, marks) = (map_at(statics, STATIC_RESERVE), map_at(0, REGS_RESERVE), map_at(0, FRAMES_RESERVE), map_at(0, MARKS_RESERVE));
-        let maps = [(heap, (HEAP_RESERVE + BLOCK_BYTES) as usize), (lines, (HEAP_RESERVE >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (frames, FRAMES_RESERVE as usize), (marks, MARKS_RESERVE as usize)];
+        let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + HEAP_RESERVE),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 16), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
+        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 16),
             (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
             m.set_st(s, W::uint(v));
         }
@@ -176,7 +177,6 @@ impl Mem {
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
     pub fn state_addr(&self) -> u64 { self.state as u64 }
     pub fn regs(&self) -> *mut W { self.st(S_REGS_LO).payload() as *mut W }
-    pub fn frames(&self) -> *mut W { self.st(S_FRAMES_LO).payload() as *mut W }
 
     #[inline(always)]
     pub fn reserve(&self, bytes: u64) -> Result<(), Fault> {

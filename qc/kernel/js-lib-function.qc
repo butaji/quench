@@ -1,6 +1,6 @@
 (define (install-function r g)
   (let* ((fp (%load r (R-FUNCP)))
-         (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function args "function"))) (if (%null? nt) f (begin (set-proto f (proto-from nt fp)) f)))))))
+         (F (ctor g (quote Function) 1 fp (fn (this args nt) (let ((f (dynamic-function args "function"))) (if (%null? nt) f (begin (set-proto f (proto-from-slot nt (R-FUNCP))) f)))))))
     (begin
       (def-data fp (quote length) 0 4) (def-data fp (quote name) EMPTY 4)
       (def-data GENFUNCP SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
@@ -9,7 +9,7 @@
       (let ((thrower (make-throw-type-error)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
                (def-accessor fp (quote arguments) thrower thrower 4)))
-      (def-data fp SYM-HASINST (native "[Symbol.hasInstance]" 1 (bi-run (quote any) (quote (any)) (fn (t v) (bool (ordinary-has-instance t v))))) 0)
+      (def-data fp SYM-HASINST (native-in r "[Symbol.hasInstance]" 1 (bi-run (quote any) (quote (any)) (fn (t v) (bool (ordinary-has-instance t v))))) 0)
       F)))
 
 (define (function-proto-rows)

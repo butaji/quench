@@ -1,4 +1,3 @@
-(define RXP (mkobj OBJP (quote object) (quote ())))
 (define RXD-PROG 0) (define RXD-SRC 1) (define RXD-FLAGS 2) (define RXD-BITS 3) (define RXD-LEG 4)
 (define RXF-G 1) (define RXF-I 2) (define RXF-M 4) (define RXF-S 8) (define RXF-U 16) (define RXF-V 32) (define RXF-Y 64) (define RXF-D 128)
 

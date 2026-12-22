@@ -150,8 +150,13 @@
         (bi (quote toISOString) 0 (quote any) (quote ()) (fn (t) (date-iso-of t)))
         (bi (quote toJSON) 1 (quote any) (quote (any)) (fn (t key) (date-json t)))))
 
-(define (install-date g)
-  (let* ((proto (mkobj OBJP (quote object) (quote ())))
+(define (date-to-instant g t)
+  (let* ((tv (date-this t)) (I (js-get (js-get g (quote Temporal)) (quote Instant))))
+    (if (nan? tv) (throw-range (quote out-of-range)) (js-call (js-get I (quote fromEpochMilliseconds)) I (%cons tv (quote ()))))))
+(define (date-instant-row g)
+  (bi (quote toTemporalInstant) 0 (quote any) (quote ()) (fn (t) (date-to-instant g t))))
+(define (install-date r g)
+  (let* ((proto (plain-object-in r))
          (D (def-ctor g (bc (quote Date) DT-UTC-ARGS proto (quote (rest))
               (fn (nt args)
                 (if (%null? nt) (date-fmt-str (%sys-clock))
@@ -165,6 +170,7 @@
         (def-builtins proto (date-setter-rows DATE-FIELD-ROWS "set"))
         (def-builtins proto (date-setter-rows DATE-FIELD-ROWS "setUTC"))
         (def-builtins proto (date-text-rows))
+        (def-builtins proto (list (date-instant-row g)))
         (def-method proto (quote toUTCString) utc)
         (def-method proto (quote toGMTString) utc)
         (def-data proto SYM-TOPRIM
