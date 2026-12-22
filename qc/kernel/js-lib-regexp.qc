@@ -336,7 +336,7 @@
   (let* ((C (rx-species rx dflt)) (fl (to-string (js-get rx (quote flags)))) (uni (rx-full-u? fl))
          (sticky (if (rx-text-has? fl 121 0) fl (%symcat fl "y")))
          (sp (js-construct C (list rx sticky) C))
-         (lim (if (nullish? limit) RX-SPLIT-ALL (to-uint32 limit)))
+         (lim (if (%null? limit) RX-SPLIT-ALL (to-uint32 limit)))
          (size (u16-len s)))
     (cond ((%eq lim 0) (mkarray (quote ())))
           ((%eq size 0) (if (nullish? (rx-exec-value sp s)) (mkarray (list1 s)) (mkarray (quote ()))))
