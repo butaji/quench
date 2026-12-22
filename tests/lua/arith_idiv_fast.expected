@@ -14,10 +14,10 @@
 123456789	123456789/0 -123456789/0 61728394/1 -61728395/-1 41152263/0 -41152263/0 17636684/1 -17636685/-6 1234567/89 -1234568/-11
 -123456789	-123456789/0 123456789/0 -61728395/1 61728394/-1 -41152263/0 41152263/0 -17636685/6 17636684/-1 -1234568/11 1234567/-89
 1	2	-2	-1	0	0	0	0
-error: tests/lua/arith_idiv_fast.lua:25: attempt to perform 'n//0'
-error: tests/lua/arith_idiv_fast.lua:26: attempt to perform 'n//0'
-error: tests/lua/arith_idiv_fast.lua:27: attempt to perform 'n%0'
-error: tests/lua/arith_idiv_fast.lua:28: attempt to perform 'n%0'
+error: arith_idiv_fast.lua:25: attempt to perform 'n//0'
+error: arith_idiv_fast.lua:26: attempt to perform 'n//0'
+error: arith_idiv_fast.lua:27: attempt to perform 'n%0'
+error: arith_idiv_fast.lua:28: attempt to perform 'n%0'
 float:inf
 float:-nan
 integer:-9223372036854775808

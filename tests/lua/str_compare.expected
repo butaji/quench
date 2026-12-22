@@ -1,3 +1,3 @@
 true	true	true	true	true
 true	true	true	true
-false	tests/lua/str_compare.lua:3: attempt to compare number with string
+false	str_compare.lua:3: attempt to compare number with string

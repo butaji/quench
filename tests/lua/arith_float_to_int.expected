@@ -1,6 +1,6 @@
 true	float	integer
 3	nil	8	nil
 true	9007199254740992
-3	false	tests/lua/arith_float_to_int.lua:4: number has no integer representation
+3	false	arith_float_to_int.lua:4: number has no integer representation
 1e+15	1e+16	123456789012	9.007199254741e+15
 3	false	bad argument #2 to 'string.format' (number has no integer representation)
