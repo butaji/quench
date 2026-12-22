@@ -98,7 +98,7 @@
 (define (longer? xs ys) (if (%null? xs) 0 (if (%null? ys) 1 (longer? (%cdr xs) (%cdr ys)))))
 (define (one-of cx a b)
   (whole (%or (f-kinds a) (f-kinds b)) (lo-of (lo-of-int a b) (lo-of-int b a)) (hi-of (hi-of-int a b) (hi-of-int b a)) (either-lits a b)
-        (if (if (known-sites? a) (known-sites? b) 0) (few-sites cx (merge-sites (f-sites a) (f-sites b))) (ANYWHERE))))
+        (if (if (known-sites? a) (known-sites? b) 0) (sites-for cx (%or (f-kinds a) (f-kinds b)) (merge-sites (f-sites a) (f-sites b))) (ANYWHERE))))
 (define (lo-of-int a b) (if (%lt (int-in a) (int-in b)) MOST (f-lo a)))
 (define (hi-of-int a b) (if (%lt (int-in a) (int-in b)) LEAST (f-hi a)))
 (define (either cx a b)
