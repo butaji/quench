@@ -19,7 +19,7 @@
         (let ((n (cell weight)))
           (begin (hm-put NEEDED x (list term n)) (need-in term 1) (set! BINDS (%cons (list x term n) BINDS)))))))
 (define (place-const b)
-  (let ((t (map placed (nth b 1)))) (begin (hm-put NEEDED (%car b) (list t (nth b 2))) (list (%car b) t (nth b 2)))))
+  (let ((t (if (%eq? (%car (nth b 1)) (quote quote)) (nth b 1) (map placed (nth b 1))))) (begin (hm-put NEEDED (%car b) (list t (nth b 2))) (list (%car b) t (nth b 2)))))
 (define (placed x)
   (let ((e (if (%eq? (%kind x) (quote sym)) (hm-get NEEDED x) 0)))
     (if e (if (%eq (%load (nth e 2) 0) 1) (nth e 1) x) x)))
