@@ -1,5 +1,5 @@
 
-use ql::kernel::{Value, list, read, run_source, show, source, write};
+use ql::kernel::{Value, list, read, run_source, source, text, write};
 
 const BIG_STACK: usize = 256 << 20;
 
@@ -33,6 +33,6 @@ fn drive() -> Result<(), String> {
     let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
     match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
         Value::Int(0) => Ok(()),
-        v => Err(show(&v)),
+        v => Err(text(&v)),
     }
 }
