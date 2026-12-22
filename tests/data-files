@@ -135,3 +135,8 @@ tests/cldr /cldr-json/cldr-numbers-full/main/sr/currencies.json
 tests/cldr /cldr-json/cldr-units-full/main/sr/units.json
 tests/cldr /cldr-json/cldr-dates-full/main/sr/ca-gregorian.json
 tests/cldr /cldr-json/cldr-dates-full/main/sr/dateFields.json
+tests/cldr /cldr-json/cldr-localenames-full/main/en/localeDisplayNames.json
+tests/cldr /cldr-json/cldr-localenames-full/main/en/languages.json
+tests/cldr /cldr-json/cldr-localenames-full/main/en/territories.json
+tests/cldr /cldr-json/cldr-localenames-full/main/en/scripts.json
+tests/cldr /cldr-json/cldr-bcp47/bcp47/calendar.json
