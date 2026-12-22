@@ -277,7 +277,7 @@ fn kernel_mix_p1() {
 const LOC_CAP: usize = 3500;
 
 /// The front ends' grammars in `qc/kernel`: the shared core and each language's lexical and phrase grammar.
-const GRAMMARS: &[&str] = &["syntax.qc", "lua-syntax.qc", "js-lex.qc", "js-syntax.qc"];
+const GRAMMARS: &[&str] = &["syntax.qc", "lua-syntax.qc", "js-lex.qc", "js-regex.qc", "js-syntax.qc"];
 
 /// The kernel's Rust sources, listed explicitly: `src/kernel/*.rs` at the time of the law.
 const KERNEL_RS: &[&str] = &[

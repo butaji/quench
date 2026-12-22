@@ -16,7 +16,7 @@ const BATCH: usize = 32;
 
 const LANGS: &[(&str, &[&str], &str)] = &[
     ("lua", &["qc/kernel/syntax.qc", "qc/kernel/lua-syntax.qc"], "lua-parse"),
-    ("js", &["qc/kernel/syntax.qc", "qc/kernel/js-lex.qc", "qc/kernel/js-syntax.qc"], "js-parse"),
+    ("js", &["qc/kernel/syntax.qc", "qc/kernel/js-lex.qc", "qc/kernel/js-regex.qc", "qc/kernel/js-syntax.qc"], "js-parse"),
 ];
 
 /// The KQ term of language `lang`'s parser: a function of a byte list and a name's byte list.
@@ -36,7 +36,7 @@ fn parser_in(lang: &str, root: Option<&str>) -> Result<String, String> {
 }
 
 /// A byte list as KQ quoted data.
-fn byte_list(bytes: &[u8]) -> String {
+pub fn byte_list(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 4 + 10);
     out.push_str("(quote (");
     for (i, b) in bytes.iter().enumerate() {
@@ -270,4 +270,11 @@ fn first_difference(a: &str, b: &str) -> String {
     let at = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
     let from = a[..at].char_indices().rev().nth(60).map_or(0, |(i, _)| i);
     a[from..].chars().take(140).collect()
+}
+
+/// The RegExp pattern parser term (`js-regex-parse`, qc/kernel/js-regex.qc) on the JS grammar's files.
+pub fn regex_parser() -> Result<String, String> {
+    let (_, files, _) = LANGS.iter().find(|(n, _, _)| *n == "js").ok_or("no language js")?;
+    let text: Vec<String> = files.iter().map(|f| compiled(f).to_owned()).collect();
+    expand(&format!("{}\njs-regex-parse", text.join("\n")))
 }
