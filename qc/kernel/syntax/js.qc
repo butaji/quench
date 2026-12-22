@@ -178,7 +178,7 @@
 (define (statement-mod-of! top)
   (cond ((is? (quote import)) (import-stmt! top))
         ((is? (quote export)) (if top (export-decl!) (unexpected)))
-        ((name-label-ahead?) (label-stmt! (str-of TV)))
+        ((name-label-ahead?) (if (bad-name? TV) (unexpected) (label-stmt! (str-of TV))))
         ((await-label-ahead?) (label-stmt! (str-of (quote await))))
         ((yield-stmt-ahead?) (yield-label-or-expr!))
         (else (expr-stmt!))))
