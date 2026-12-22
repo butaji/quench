@@ -114,14 +114,8 @@ fn needs_literal(s: &str) -> bool {
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
-pub fn text(v: &Value) -> String {
-    match v {
-        Value::Sym(s) => s.to_string(),
-        _ => show(v),
-    }
-}
-
-pub fn show(v: &Value) -> String { show_as(v, false) }
+fn float_text(f: f64) -> String { if f.is_infinite() { format!("{:?}e999", f.signum()) } else { format!("{f:?}") } }
+pub fn text(v: &Value) -> String { show_as(v, false) }
 
 pub fn write(v: &Value) -> String { show_as(v, true) }
 
@@ -129,7 +123,7 @@ fn show_as(v: &Value, readable: bool) -> String {
     let show = |v: &Value| show_as(v, readable);
     match v {
         Value::Int(i) => i.to_string(),
-        Value::Float(f) => format!("{f:?}"),
+        Value::Float(f) => float_text(*f),
         Value::Sym(s) if readable && needs_literal(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
         Value::Sym(s) => s.to_string(),
         Value::Bytes(b) if readable => format!("\"{}\"", b.iter().map(|&c| if c == b'"' || c == b'\\' { format!("\\{}", c as char) } else if (32..127).contains(&c) { (c as char).to_string() } else { format!("\\x{c:02x}") }).collect::<String>()),
@@ -224,7 +218,7 @@ fn show_w(w: W) -> String { let mut s = String::new(); write_w(w, false, &mut s)
 pub fn write_w(w: W, readable: bool, out: &mut String) {
     use std::fmt::Write;
     if w.is_small() { let _ = write!(out, "{}", w.small_of()); return }
-    if w.is_float() { let _ = write!(out, "{:?}", w.as_float()); return }
+    if w.is_float() { return out.push_str(&if readable { float_text(w.as_float()) } else { format!("{:?}", w.as_float()) }) }
     if w == W::FALSE || w == W::TRUE { return out.push_str(if w == W::TRUE { "#t" } else { "#f" }) }
     if !w.is_ptr() { return out.push_str("()") }
     match mem::kind_of(w) {

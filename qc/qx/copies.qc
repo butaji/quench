@@ -49,7 +49,7 @@
 (define (callee cx f env own n)
   (cond ((not-name? f) (used cx f env own)) ((lookup f env) (named env f)) ((%eq? f own) f)
         ((if (pair? own) (%eq? f (%car own)) 0) (new-use cx f (%cdr (tab-get (%load cx TOPS-FN) f)) (%sub (%cdr own) 1)))
-        ((if (tab-get (%load cx TOPS-FN) f) (%lt (weight cx f) (%load cx COPY-LIMIT)) 0) (new-use cx f (%cdr (tab-get (%load cx TOPS-FN) f)) (if (%lt (weight cx f) UNROLL-WEIGHT) n 0)))
+        ((if (tab-get (%load cx TOPS-FN) f) (%lt (weight cx f) (%load cx COPY-LIMIT)) 0) (new-use cx f (%cdr (tab-get (%load cx TOPS-FN) f)) (if (%lt (weight cx f) (if (%lt COPY-LEAST (%load cx COPY-LIMIT)) UNROLL-WEIGHT 0)) n 0)))
         (else f)))
 (define (new-use cx f d n)
   (cond ((%lt 0 n) (copy cx f d (quote ()) (%cons f n))) ((mentions? f d) (copy cx f d (list (%cons f (copy cx f d 0 f))) f)) (else (copy cx f d 0 f))))

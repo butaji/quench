@@ -163,7 +163,7 @@
 (define (result-of cx r a b)
   (case r
     ((any) TOP) ((bit) BIT) ((int) INT) ((fits) (fact 1 FIT-LEAST FIT-MOST)) ((byte) (fact 1 -1 255)) ((size) (fact 1 0 FIT-MOST))
-    ((float sym) (of-kind r)) ((data) (data-fact cx)) ((texts) (texts-fact cx)) ((argv) (no-kind (texts-fact cx) NIL-BIT)) ((truth) (TRUTH cx)) ((never) NONE) ((column) (column-fact cx b))
+    ((float sym fn) (of-kind r)) ((data) (data-fact cx)) ((texts) (texts-fact cx)) ((argv) (no-kind (texts-fact cx) NIL-BIT)) ((truth) (TRUTH cx)) ((never) NONE) ((column) (column-fact cx b))
     ((maybe-float) (either cx (of-kind (quote float)) (of-kind (quote nil)))) ((maybe-sym) (either cx (of-kind (quote sym)) (of-kind (quote nil)))) ((failure) (either cx (of-kind (quote sym)) ZERO))
     ((from-int) (if (%le (f-hi a) FAR) (of-kind (quote near)) (some-floats (%or (kind-bit (quote near)) ABOVE))))
     ((same) (meet (of-kind (quote float)) a))
