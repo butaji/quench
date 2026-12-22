@@ -12,7 +12,7 @@ Tools and rules:
 - Size limit: about 24,000 lines in all. It only goes down.
 
 Status, 22 December 2026:
-- Lua: runs in quench. 85 of 86 in the official-style Lua suite.
+- Lua: runs in quench. 86 of 86 in the official-style Lua suite.
 - JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
 - Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
 - TypeScript and WebAssembly: not in scope yet. AOT executables come later.

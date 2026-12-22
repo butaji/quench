@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Quench and memory: measured numbers and the target</title>
-<meta name="description" content="The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
+<meta name="description" content="The Lua quench binary is 10.3 MB (5.2 MB stripped) and peaks at 12.9 MB starting an empty script. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#EF5102" />
 <link rel="canonical" href="https://quench.run/low-memory-nodejs-alternative/" />
@@ -13,14 +13,14 @@
 <meta property="og:site_name" content="Quench" />
 <meta property="og:url" content="https://quench.run/low-memory-nodejs-alternative/" />
 <meta property="og:title" content="Quench and memory: measured numbers and the target" />
-<meta property="og:description" content="The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
+<meta property="og:description" content="The Lua quench binary is 10.3 MB (5.2 MB stripped) and peaks at 12.9 MB starting an empty script. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet." />
 <meta property="og:image" content="https://quench.run/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta property="og:type" content="article" />
 <meta property="article:modified_time" content="2026-12-22" />
 <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
 <link rel="stylesheet" href="/blog/blog.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench and memory", "description": "The Lua quench binary is 1.24 MB and peaks at about 10 MB at startup. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet.", "dateModified": "2026-12-22", "url": "https://quench.run/low-memory-nodejs-alternative/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Quench and memory", "description": "The Lua quench binary is 10.3 MB (5.2 MB stripped) and peaks at 12.9 MB starting an empty script. The target is under 0.75x lua5.4 memory for Lua. No JavaScript memory is measured yet.", "dateModified": "2026-12-22", "url": "https://quench.run/low-memory-nodejs-alternative/", "image": "https://quench.run/og.png", "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}}</script>
 </head>
 <body>
 <div class="wrap">
@@ -43,9 +43,10 @@
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Low memory is a target, not a result yet.</b> The Lua quench binary is 1.24 MB. At startup it peaks at about 10 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.</p>
+<p class="answer"><b>Low memory is a target, not a result yet.</b> The Lua quench binary is 10.3 MB as qx build writes it (5.2 MB stripped). Starting an empty script it peaks at 12.9 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.</p>
 <h2 id="measured-today-lua">Measured today (Lua)</h2>
-<ul><li><b>Binary:</b> 1.24 MB.</li><li><b>Startup:</b> 2.4M instructions.</li><li><b>Startup peak RSS:</b> about 10 MB.</li></ul>
+<ul><li><b>Binary:</b> 10.3 MB as qx build writes it, 5.2 MB stripped.</li><li><b>Startup:</b> 5.1M instructions for an empty script.</li><li><b>Startup peak RSS:</b> 12.9 MB.</li></ul>
+<p>Measured 22 December 2026 at commit 06511c8b83, one 4-core Linux machine.</p>
 <h2 id="target">Target</h2>
 <ul><li>Lua: under 0.75x the memory of lua5.4.</li><li>JavaScript: under 0.25x the memory of the JavaScript rivals.</li></ul>
 <p>See the <a href="/benchmarks/">benchmarks</a> page for the full work order.</p>

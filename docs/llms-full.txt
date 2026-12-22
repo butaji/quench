@@ -14,7 +14,7 @@ Tools and rules:
 - Size limit: about 24,000 lines in all. It only goes down.
 
 Status, 22 December 2026:
-- Lua: runs in quench. 85 of 86 in the official-style Lua suite.
+- Lua: runs in quench. 86 of 86 in the official-style Lua suite.
 - JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
 - Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
 - TypeScript and WebAssembly: not in scope yet. AOT executables come later.
@@ -32,7 +32,7 @@ Not tuned yet. The new kernel is correct before it is fast. On AWFY in Lua it ru
 
 ## Work order
 
-1. **Correctness first.** test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 85 of 86 today.
+1. **Correctness first.** test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 86 of 86 today.
 2. **Then tune.** The interpreter, and the partial evaluations P1 to P3.
 3. **Then win the benchmarks.** AWFY and JetStream, on startup, memory and speed.
 
@@ -66,7 +66,7 @@ These counts measure the kernel before any tuning. They are not a speed claim. j
 
 ## Where it stands
 
-- **Lua.** Runs in the quench binary. 85 of 86 in the Lua suite.
+- **Lua.** Runs in the quench binary. 86 of 86 in the Lua suite.
 - **JavaScript.** Runs on the kernel through `qx kq-js`. It is not in the quench binary yet. test262 is in progress, with no pass count yet. JavaScript is not measured for speed.
 
 ## History
@@ -115,7 +115,7 @@ The limit is about 24,000 lines in all: Rust 2,000 and QC about 22,000. The limi
 
 ## Where it stands
 
-- **Lua:** runs in the binary. 85 of 86 in the Lua suite.
+- **Lua:** runs in the binary. 86 of 86 in the Lua suite.
 - **JavaScript:** parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the binary yet.
 - **Speed:** correct, not tuned. See the [benchmarks](/benchmarks/).
 
@@ -138,7 +138,7 @@ Not ready yet. JavaScript runs on the Quench kernel through qx kq-js, as a devel
 
 ## What works now
 
-- **Lua** in the quench binary. 85 of 86 in the Lua suite.
+- **Lua** in the quench binary. 86 of 86 in the Lua suite.
 - **JavaScript** on the kernel, with `qx kq-js app.js`.
 
 ## What is not ready
@@ -155,13 +155,15 @@ Quench is not a sandbox. Run untrusted code under your own isolation.
 
 https://quench.run/low-memory-nodejs-alternative/ (updated 2026-12-22)
 
-Low memory is a target, not a result yet. The Lua quench binary is 1.24 MB. At startup it peaks at about 10 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.
+Low memory is a target, not a result yet. The Lua quench binary is 10.3 MB as qx build writes it (5.2 MB stripped). Starting an empty script it peaks at 12.9 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.
 
 ## Measured today (Lua)
 
-- **Binary:** 1.24 MB.
-- **Startup:** 2.4M instructions.
-- **Startup peak RSS:** about 10 MB.
+- **Binary:** 10.3 MB as qx build writes it, 5.2 MB stripped.
+- **Startup:** 5.1M instructions for an empty script.
+- **Startup peak RSS:** 12.9 MB.
+
+Measured 22 December 2026 at commit 06511c8b83, one 4-core Linux machine.
 
 ## Target
 
