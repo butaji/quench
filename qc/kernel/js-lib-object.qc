@@ -1,6 +1,8 @@
+(define OBJ-CTOR (box (quote ())))
 (define (install-object g)
-  (let ((O (ctor g (quote Object) 1 OBJP (fn (this args nt) (object-new (arg args 0) nt)))))
+  (let ((O (ctor g (quote Object) 1 OBJP (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load OBJ-CTOR 0))) (object-new (arg args 0) nt) (object-new () nt))))))
     (begin
+      (%store OBJ-CTOR 0 O)
       (def-builtins O (object-static-rows))
       (def-builtins OBJP (object-proto-rows))
       (def-builtins OBJP (object-annexb-rows))
