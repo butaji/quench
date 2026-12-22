@@ -32,12 +32,11 @@
           (if f (%cdr f) (let ((i (new-id))) (begin (set! FREES (%cons (%cons x i) FREES)) i))))
         (%car s))))
 (define (scoped xs ids body)
-  (begin (push-names (rev-of xs) (rev-of ids))
+  (begin (push-names (rev xs) (rev ids))
          (let ((r (body))) (begin (map (fn (x) (let ((b (scope-of x))) (%store b 0 (%cdr (%load b 0))))) xs) r))))
 (define (push-names xs ids)
   (if (%null? xs) 0
       (let ((b (scope-of (%car xs)))) (begin (%store NAMEOF (%car ids) (%car xs)) (%store b 0 (%cons (%car ids) (%load b 0))) (push-names (%cdr xs) (%cdr ids))))))
-(define (rev-of xs) (let go ((xs xs) (acc (quote ()))) (if (%null? xs) acc (go (%cdr xs) (%cons (%car xs) acc)))))
 
 (define (lab t encl)
   (cond ((%eq? (%kind t) (quote sym))
