@@ -14,7 +14,7 @@
            (%store r (R-BOOLP) (mkobj o (quote boolean) #f))
            (%store r (R-STRP) (mkobj o (quote string) empty))
            (%store r (R-SYMP) (mkobj o (quote object) (quote ())))
-           (%store r (R-BIGINTP) (mkobj o (quote bigint) 0))
+           (%store r (R-BIGINTP) (mkobj o (quote object) (quote ())))
            (%store r (R-PROMP) (mkobj o (quote object) (quote ())))
            (%store r (R-ASYNCITERP) (mkobj o (quote object) (quote ())))
            (%store r (R-MAPP) (mkobj o (quote object) (quote ())))
