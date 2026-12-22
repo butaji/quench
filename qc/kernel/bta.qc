@@ -112,8 +112,12 @@
 
 ; ---- the abstract interpreter (one pass; repeated to the fixpoint) ----
 ; the ops folded at specialization time (spec.qc's HOST, plus the pair ops); every other op is dynamic
-(define STATIC-OPS (quote (%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash)))
-(define BOOLS (quote (%lt %le %eq %null? %eq? %kind %flt %feq %symbyte)))
+(define (static-op? h)
+  (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
+           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+          (else 0)))
+; the ops whose result is bounded by the input (a truth value or a byte)
+(define (bool-op? h) (case h ((%lt %le %eq %flt %feq %symbyte) 1) (else 0)))
 (define (ae t ctx)
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) DAT)
@@ -144,7 +148,7 @@
 (define (any-dyn? as) (if (%null? as) 0 (if (dyn? (%car as)) 1 (any-dyn? (%cdr as)))))
 (define (any-bot? as) (if (%null? as) 0 (if (%eq (%car (%car as)) 0) (if (%null? (nth (%car as) 1)) (if (%null? (nth (%car as) 2)) 1 (any-bot? (%cdr as))) (any-bot? (%cdr as))) (any-bot? (%cdr as)))))
 (define (ae-op h s as)
-  (cond ((if (mem? h STATIC-OPS) (if (bit? s DOP) 1 (if (%eq? h (quote %cons)) 0 (any-dyn? as))) 1) (begin (set-bit s DOP) (map force as) DYN))
+  (cond ((if (static-op? h) (if (bit? s DOP) 1 (if (%eq? h (quote %cons)) 0 (any-dyn? as))) 1) (begin (set-bit s DOP) (map force as) DYN))
         ((any-bot? as) BOT)
         ((%eq? h (quote %cons))
          (let ((a (upd A1 s (arg as 0))) (b (upd A2 s (arg as 1))))
@@ -154,7 +158,7 @@
         ((%eq? h (quote %cdr)) (ae-sel (arg as 0) A2))
         ((%eq? h (quote %null?)) DAT) ((%eq? h (quote %kind)) DAT) ((%eq? h (quote %eq?)) DAT)
         ((if (all-static? as) 0 1) (begin (set-bit s DOP) (map force as) DYN))
-        ((mem? h BOOLS) DAT)
+        ((bool-op? h) DAT)
         (else NUM)))
 ; whether every leaf an AV can reach is static data (its pairs become one datum for a host op)
 (define (all-static? as) (begin (set! WALK (%add WALK 1)) (statics? as)))
