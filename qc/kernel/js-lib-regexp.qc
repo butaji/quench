@@ -62,6 +62,13 @@
     (begin (def-data a (quote index) (%car m) 7) (def-data a (quote input) s 7)
            (def-data a (quote groups) (rx-groups b (rx-names prog)) 7)
            a)))
+(define (rx-span v) (if (%null? v) (quote ()) (mkarray (%cons (%car v) (%cons (%cdr v) (quote ()))))))
+(define (rx-spans b caps i)                                        ; block word i-1 = the [start, end) array of group i
+  (if (%null? caps) b (begin (%store b (%sub i 1) (rx-span (%car caps))) (rx-spans b (%cdr caps) (%add i 1)))))
+(define (rx-indices-array m prog)                                  ; the d flag's indices: spans of the match and its groups
+  (let* ((n (%cdr prog)) (b (rx-spans (%alloc (if (%eq n 0) 1 n)) (%car (%cdr (%cdr m))) 1))
+         (a (mkarray (%cons (rx-span (%cons (%car m) (%car (%cdr m)))) (rx-block-list b 0 n)))))
+    (begin (def-data a (quote groups) (rx-groups b (rx-names prog)) 7) a)))
 (define (regexp-no-match r bits)                                   ; a failure: lastIndex 0 when global or sticky
   (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) 0 #t) 0) NULL))
 (define (regexp-builtin-exec r s)
@@ -72,7 +79,9 @@
         (let ((m (re-exec prog s start (rx-has bits RXF-Y))))
           (if (%null? m) (regexp-no-match r bits)
               (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) (%car (%cdr m)) #t) 0)
-                     (rx-match-array s m prog)))))))
+                     (rx-with-indices (rx-match-array s m prog) bits m prog)))))))
+(define (rx-with-indices a bits m prog)
+  (begin (if (rx-has bits RXF-D) (def-data a (quote indices) (rx-indices-array m prog) 7) 0) a))
 
 ; ---- RegExp.prototype: exec, test, toString and the getters ----
 (define (rx-getter name f on-proto)                                ; f of the flags block; on RegExp.prototype itself on-proto
