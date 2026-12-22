@@ -41,7 +41,7 @@
 (define GTAB 71) (define IN-MAIN 72) (define GFN 73) (define TINY 74) (define INL-DEPTH 75) (define UNPRINTED 76) (define LOADS 77) (define HOLES 78)
 (define PENDING 79) (define FRAME 80) (define CUR-SELF 81) (define LOOP-HEAD 82) (define LOOP-NAME 83) (define LOOP-RAWN 84) (define LOOP-FLAGS 85)
 (define SHARED 86) (define UNIT-MODE 87) (define INIT-NAME 88)
-(define FIELDS 89)
+(define ASKED 89) (define FIELDS 90)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))

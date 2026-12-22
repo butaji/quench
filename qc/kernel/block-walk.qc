@@ -259,7 +259,8 @@
       (leak! cx v)))
 (define (op-seg cx op fs)
   (cond ((%eq? op (quote %seg-resume)) (begin (cell-grow! cx (%load cx RESUMES) (cadr fs)) (cell-read cx (%load cx EXITS))))
-        ((%eq? op (quote %seg-bind)) (begin (leak! cx (%car fs)) (either cx (call-fact cx (cadr fs) (list ZERO)) (cell-read cx (%load cx EXITS)))))
+        ((%eq? op (quote %seg-ask)) (cell-read cx (%load cx ASKED)))
+        ((%eq? op (quote %seg-bind)) (begin (cell-grow! cx (%load cx ASKED) (%car fs)) (either cx (call-fact cx (cadr fs) (list ZERO)) (cell-read cx (%load cx EXITS)))))
         (else (let ((r (call-fact cx (%car fs) (list (if (%eq? op (quote %seg-suspend)) (at-sites (of-kind (quote ptr)) (quote ())) ZERO)))))
                 (case op
                   ((%seg-run) (either cx r (cell-read cx (%load cx EXITS))))
@@ -384,7 +385,7 @@
 (define (blocks! cx t open?)
   (begin (%store cx OP-ROWS (tab-new 128)) (map (fn (r) (tab-put! (%load cx OP-ROWS) (%car r) (%cdr r))) OPS)
          (%store cx FACTS (tab-new FACTS-SIZE)) (%store cx DEFS (tab-new FACTS-SIZE)) (%store cx SITE-IDS (tab-new FACTS-SIZE)) (%store cx MAIN-VALS (tab-new GLOBALS-SIZE))
-         (%store cx FNS (tab-new RENAME-SIZE)) (%store cx QUEUED (tab-new RENAME-SIZE)) (%store cx SITES (%alloc 1024)) (%store cx NSITES 0) (%store cx DATA (tab-new FACTS-SIZE)) (raw-open! cx) (variant-open! cx) (%store cx DATA-SITE (pair-site! cx (site-new! cx 0))) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %car) (data-fact cx)) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %cdr) (data-fact cx)) (%store cx EXITS (cell)) (%store cx RESUMES (cell)) (%store cx MELTED 0) (%store cx DEAD 0) (%store cx LIT-IDS (tab-new RENAME-SIZE)) (%store cx NLITS 0)
+         (%store cx FNS (tab-new RENAME-SIZE)) (%store cx QUEUED (tab-new RENAME-SIZE)) (%store cx SITES (%alloc 1024)) (%store cx NSITES 0) (%store cx DATA (tab-new FACTS-SIZE)) (raw-open! cx) (variant-open! cx) (%store cx DATA-SITE (pair-site! cx (site-new! cx 0))) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %car) (data-fact cx)) (set-field! cx (site cx (%load cx DATA-SITE)) (quote %cdr) (data-fact cx)) (%store cx EXITS (cell)) (%store cx RESUMES (cell)) (%store cx ASKED (cell)) (%store cx MELTED 0) (%store cx DEAD 0) (%store cx LIT-IDS (tab-new RENAME-SIZE)) (%store cx NLITS 0)
          (%store cx FN-NAMES (quote ())) (%store cx TRAIL (quote ())) (%store cx QUEUE (quote ())) (%store cx MAIN-TERM t)
          (scan cx t (quote kq.main))
          (if open? (map (fn (x) (leak-fn! cx (is-on? (%load cx FNS) x))) (%load cx FN-NAMES)) 0) (wake! cx (quote kq.main)) (settle! cx)))

@@ -181,6 +181,7 @@
                (let ((o (alloc-words cx n (K-BLOCK)))) (begin (if (if (lit? n) (%lt n 9) 0) (fill-each! cx o n) (fill! cx o n)) (new-word cx (K-BLOCK) o)))))))
   (tab-put! t (quote %load) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (block-slot cx a b) 0))))
   (tab-put! t (quote %store) (fn (a b as name) (let ((v (bx cx (caddr as)))) (begin (emit! cx (list (quote store) (TRUSTED) v (block-slot cx a b) 0)) v))))
+  (tab-put! t (quote %seg-ask) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (payload cx (state-word cx (S-REGS-LO))) 0))))
   (tab-put! t (quote %len) (fn (a b as name) (raw-int cx (header-size cx (object-of cx a (K-BLOCK) (F-BLOCK))))))
   (tab-put! t (quote %car) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CAR))))))
   (tab-put! t (quote %cdr) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR))))))
