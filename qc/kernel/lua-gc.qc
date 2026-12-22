@@ -24,7 +24,7 @@
 (define (fin-forget! o) (fin-unlist! o (raw-get FIN-SEQ o)))
 (define (fin-unlist! o n) (if (%null? n) 0 (begin (tset FIN-SEQ o (quote ())) (tset FIN-ORDER n (quote ())))))
 (define (fin-call o)
-  (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) 0 (call h this (list1 o)))))
+  (protected (fn (this args) (let ((h (meta-of o (quote __gc)))) (if (%null? h) 0 (call h (meta-this (quote ____gc) C-POS) (list1 o)))))
              (quote ()) (quote ()) XP-NONE))
 (define (fin-run! xs)
   (if (%null? xs) 0
