@@ -51,7 +51,7 @@ const COMMUTATIVE: &[&str] = &["%add", "%mul", "%and", "%or", "%xor", "%eq"];
 
 /// A compiled function: its parameter count, register count (parameters first; the last register is
 /// the scratch a heap refill returns into), constants (words; literals live in the static region), code.
-pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[W]>, pub insns: Box<[Insn]> }
+pub struct Code { pub name: Name, pub params: usize, pub nregs: usize, pub consts: Box<[W]>, pub insns: Box<[Insn]> }
 
 impl Code {
     /// The register the collector's refill call returns into: no instruction reads it.
@@ -61,24 +61,27 @@ impl Code {
 /// The code of a whole program: the arena of its functions, and the index of the program's function.
 pub fn compile(term: &Term, mem: &mut Mem) -> (Vec<Code>, u32) {
     let mut codes = Vec::new();
-    let top = Fun::code(&mut codes, mem, &[], &[], term);
+    let top = Fun::code(&mut codes, mem, super::intern("program"), &[], &[], term);
     (codes, top)
 }
 
 /// The state of one function being printed; `scope` holds the names in scope, innermost last, and
 /// `codes` is the arena the functions are added to.
-struct Fun<'a> { codes: &'a mut Vec<Code>, mem: &'a mut Mem, insns: Vec<Insn>, consts: Vec<W>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
+struct Fun<'a> { name: Name, codes: &'a mut Vec<Code>, mem: &'a mut Mem, insns: Vec<Insn>, consts: Vec<W>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
 
 impl Fun<'_> {
     /// The index of the code of a function of `params` that captures `caps`: captured name `i` is `Env(i)`.
-    fn code(codes: &mut Vec<Code>, mem: &mut Mem, params: &[Name], caps: &[Name], body: &Term) -> u32 {
-        let mut f = Fun { codes, mem, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
+    fn code(codes: &mut Vec<Code>, mem: &mut Mem, name: Name, params: &[Name], caps: &[Name], body: &Term) -> u32 {
+        let mut f = Fun { name: name.clone(), codes, mem, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
         f.scope.extend(params.iter().enumerate().map(|(i, p)| (p.clone(), Arg::Reg(i as u16))));
         f.scope.extend(caps.iter().enumerate().map(|(i, n)| (n.clone(), Arg::Env(i as u16))));
         f.tail(body);
-        f.codes.push(Code { params: params.len(), nregs: f.nregs + 1, consts: f.consts.into(), insns: f.insns.into() });
+        f.codes.push(Code { name, params: params.len(), nregs: f.nregs + 1, consts: f.consts.into(), insns: f.insns.into() });
         (f.codes.len() - 1) as u32
     }
+
+    /// The name of an anonymous function inside this one.
+    fn inner(&self) -> Name { Rc::new(format!("{}/fn", self.name)) }
 
     /// A fresh register. Registers are a stack: `into` frees its temporaries when it returns.
     fn temp(&mut self) -> u16 {
@@ -130,7 +133,8 @@ impl Fun<'_> {
                 None => Insn::Fail(n.clone()),
             },
             Term::Fn(ps, body) => {
-                self.closure_into(ps, body, dst);
+                let name = self.inner();
+                self.closure_into(name, ps, body, dst);
                 return;
             }
             Term::Let(ns, inits, body) => { let mark = self.binds(ns, inits); self.into(body, dst); self.scope.truncate(mark); return }
@@ -233,9 +237,9 @@ impl Fun<'_> {
         }
         let pairs = || inits.iter().zip(&regs).map(|(init, &r)| (&**init, r));
         let mut patches = Vec::new();
-        for (init, r) in pairs() {
+        for ((init, r), n) in pairs().zip(names) {
             if let Term::Fn(ps, body) = init {
-                patches.push((r, self.closure_into(ps, body, r)));
+                patches.push((r, self.closure_into(n.clone(), ps, body, r)));
             }
         }
         self.patch_all(&patches);
@@ -257,13 +261,13 @@ impl Fun<'_> {
 
     /// A closure of `params` and `body` into register `dst`. Returns the captures that come from
     /// registers, as (slot, register), for the letrec patch.
-    fn closure_into(&mut self, params: &[Name], body: &Term, dst: u16) -> Vec<(u16, u16)> {
+    fn closure_into(&mut self, name: Name, params: &[Name], body: &Term, dst: u16) -> Vec<(u16, u16)> {
         let mut free = Vec::new();
         free_vars(body, &mut params.to_vec(), &mut free);
         let caps: Vec<(Name, Arg)> = free.into_iter().filter_map(|n| self.lookup(&n).map(|a| (n, a))).collect();
         let from_regs = caps.iter().enumerate().filter_map(|(s, (_, a))| if let Arg::Reg(r) = a { Some((s as u16, *r)) } else { None }).collect();
         let names: Vec<Name> = caps.iter().map(|(n, _)| n.clone()).collect();
-        let code = Fun::code(self.codes, self.mem, params, &names, body);
+        let code = Fun::code(self.codes, self.mem, name, params, &names, body);
         let caps = caps.into_iter().map(|(_, a)| a).collect();
         self.insns.push(Insn::Make { dst, code, caps });
         from_regs
@@ -272,7 +276,8 @@ impl Fun<'_> {
     /// A closure of `params` and `body` in a fresh register.
     fn closure(&mut self, params: &[Name], body: &Term) -> Arg {
         let dst = self.temp();
-        self.closure_into(params, body, dst);
+        let name = self.inner();
+        self.closure_into(name, params, body, dst);
         Arg::Reg(dst)
     }
 }

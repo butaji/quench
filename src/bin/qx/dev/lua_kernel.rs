@@ -133,3 +133,38 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }
+
+/// Functions shown by `qx kq-prof`.
+const PROFILE_TOP: usize = 30;
+
+/// `qx kq-prof FILE.lua [ARGS...]` or `qx kq-prof FILE.qc...`: runs the program counting the instructions
+/// each QC function ran and its entries, and prints the total and the top functions by instructions
+/// (functions of one name summed), with instructions per entry.
+pub fn profile(args: &[String]) -> Result<(), String> {
+    let term = match args {
+        [file, rest @ ..] if file.ends_with(".lua") => {
+            let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+            let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+            kq_term(&parse::tree("lua", &src, file)?, &rest)?
+        }
+        [_, ..] => {
+            let text = args.iter().map(|f| std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, _>>()?;
+            expand(&text.join("\n"))?
+        }
+        [] => return Err("usage: qx kq-prof FILE.lua [ARGS...] | FILE.qc...".into()),
+    };
+    let (v, by) = ql::kernel::profile_bc_source(term.as_bytes());
+    let mut sums: Vec<(String, u64, u64)> = Vec::new();
+    for (n, i, e) in by {
+        match sums.iter_mut().find(|s| s.0 == *n) { Some(s) => { s.1 += i; s.2 += e } None => sums.push((n.to_string(), i, e)) }
+    }
+    sums.sort_by(|a, b| b.1.cmp(&a.1));
+    let total: u64 = sums.iter().map(|s| s.1).sum();
+    println!("total {total} instructions in {} functions", sums.len());
+    println!("{:>14} {:>6} {:>12} {:>8}  function", "instructions", "%", "entries", "per");
+    for (n, i, e) in sums.iter().take(PROFILE_TOP) {
+        println!("{i:>14} {:>6.2} {e:>12} {:>8}  {n}", 100.0 * *i as f64 / total.max(1) as f64, i / (*e).max(1));
+    }
+    if let Err(e) = v { eprintln!("the run failed: {e}") }
+    Ok(())
+}

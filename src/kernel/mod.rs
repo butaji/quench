@@ -76,6 +76,18 @@ pub fn compile_bc(src: &[u8]) -> Result<impl FnOnce() -> Result<Value, String>, 
     Ok(move || bcvm::run(&codes, top, mem))
 }
 
+/// Runs the single program of `src` as bytecode, counting per function: its value, and for each
+/// function the program ran, (name, instructions, entries), most instructions first.
+pub fn profile_bc_source(src: &[u8]) -> (Result<Value, String>, Vec<(Name, u64, u64)>) {
+    let mut mem = Mem::new();
+    let (codes, top) = match program(src) { Ok(t) => bc::compile(&t, &mut mem), Err(e) => return (Err(e), Vec::new()) };
+    let mut counts = vec![(0, 0); codes.len()];
+    let v = bcvm::run_counting::<true>(&codes, top, mem, &mut counts);
+    let mut by: Vec<(Name, u64, u64)> = codes.iter().zip(counts).filter(|(_, c)| c.0 > 0).map(|(c, (n, e))| (c.name.clone(), n, e)).collect();
+    by.sort_by(|a, b| b.1.cmp(&a.1));
+    (v, by)
+}
+
 /// Reads the single program of `src` and runs it as bytecode; its final value.
 pub fn run_bc_source(src: &[u8]) -> Result<Value, String> {
     compile_bc(src)?()

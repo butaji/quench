@@ -11,6 +11,8 @@
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
+//! qx kq-prof FILE.lua|FILE.qc...  the same run (a Lua chunk, or surface QC files as one program), counting
+//!                                 instructions and entries per QC function: the top functions
 //! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
 //! qx oracle                       every corpus on every tier, diffed against its oracle
 //! qx rss CMD ARGS...               print peak resident set size in KB
@@ -40,6 +42,7 @@ fn main() {
         "jstree" => jstree::command(rest),
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
+        "kq-prof" => lua_kernel::profile(rest),
         "kq-p1" => lua_kernel::p1_command(rest),
         "oracle" => oracle::command(rest),
         "rss" => rss::command(rest),
