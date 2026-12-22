@@ -4,8 +4,8 @@
       ((tr az) (sl-text s (sl-rules "tr") upper?))
       ((lt) (sl-text s (sl-rules "lt") upper?))
       (else (if upper? (sp-upper s) (sp-lower s))))))
-(define (sl-rules lang)
-  (uni-memo (%symcat "special-casing/" lang) (fn () (fold (fn (line t) (sl-add t lang (ucd-cells line))) (tbl-new 16) (ucd-lines "SpecialCasing.txt")))))
+(define sl-rules
+  (remember (fn (lang) (fold (fn (line t) (sl-add t lang (ucd-cells line))) (tbl-new 16) (ucd-lines "SpecialCasing.txt")))))
 (define (sl-add t lang cells)
   (let ((when (tsplit (ucd-field cells 4) " ")) (key (ucd-field cells 0)))
     (if (%eq? (%car when) lang)
