@@ -70,7 +70,7 @@
         (tz-lines-go (%cdr ls) (%car st) (%car (%cdr st)) (%car (%cdr (%cdr st))) (%car (%cdr (%cdr (%cdr st))))))))
 (define (tz-read-go names Z R L)
   (if (%null? names) (list Z R L)
-      (let ((r (tz-lines-go (tsplit (%sys-read (%symcat (tz-root) (%car names))) "\n") #f Z R L)))
+      (let ((r (tz-lines-go (tsplit (data-read (%symcat (tz-root) (%car names))) "\n") #f Z R L)))
         (tz-read-go (%cdr names) (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))))))
 (define (tz-lower-go s i n acc)
   (if (< i n) (let ((c (tcode s i))) (tz-lower-go s (+ i 1) n (%cons (if (if (<= 65 c) (<= c 90) #f) (+ c 32) c) acc))) (rev-onto acc (quote ()))))
