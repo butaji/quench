@@ -24,6 +24,7 @@
     ((slow) (append (CORE) (quote (qc/kernel/slow-tests/))))
     ((shape) (quote (qc/)))
     ((quench) (append (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
+    ((qx) (append (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((rust) (quote (src/)))
     (else (quote ()))))
 
