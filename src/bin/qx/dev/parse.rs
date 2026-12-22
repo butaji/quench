@@ -15,6 +15,7 @@ use super::lua_kernel::{compiled, expand};
 const BATCH: usize = 32;
 
 pub(super) const LANGS: &[(&str, &[&str], &str)] = &[
+    ("qc", &["qc/kernel/syntax.qc", "qc/kernel/qc-syntax.qc"], "qc-parse"),
     ("lua", &["qc/kernel/syntax.qc", "qc/kernel/lua-syntax.qc"], "lua-parse"),
     ("js", &["qc/kernel/syntax.qc", "qc/kernel/js-lex.qc", "qc/kernel/js-syntax.qc"], "js-parse"),
 ];
@@ -128,6 +129,7 @@ fn is_module(src: &[u8], name: &str) -> bool {
 fn oracle(lang: &str, src: &[u8], name: &str, module: bool) -> Result<String, String> {
     let text = match lang {
         "js" => super::jstree::kq_tree_mode(src, name, module)?,
+        "qc" => format!("({})", ql::kernel::read(src)?.iter().map(write).collect::<Vec<_>>().join(" ")),
         _ => return Err(format!("no oracle for {lang}")),
     };
     normal(lang, &text)
@@ -202,7 +204,8 @@ pub fn diff(args: &[String]) -> Result<(), String> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|s| {
         for _ in 0..threads {
-            s.spawn(|| {
+            // A big stack: a long source is a long list, and dropping one recurses along it.
+            ql::big_stack().spawn_scoped(s, || {
                 let Ok(p) = parser_in(lang, root) else { return };
                 loop {
                     let i = next.fetch_add(BATCH, Ordering::Relaxed);
@@ -234,7 +237,7 @@ pub fn diff(args: &[String]) -> Result<(), String> {
                         }
                     }
                 }
-            });
+            }).expect("spawn a parse thread");
         }
     });
     parser_in(lang, root)?;

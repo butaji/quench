@@ -2,7 +2,9 @@
 //! program file needs no rustc.
 //!
 //! ```text
-//! qx laws [FILTER]                 run the laws, in parallel
+//! qx check [WORD...]             every check (qc/qx/check.qc, on the kernel); WORDs pick corpora or tiers
+//! qx qc FILE [ARGS...]            a surface-QC program on the kernel, as bytecode
+//! qx job TIER KIND FILE [ARGS]    one program on one kernel tier: its outcome (a job of qx check)
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
 //! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
 //! qx kq-surf FILE...             surface QC files expanded as one program, run as bytecode
@@ -12,13 +14,11 @@
 //! qx kq-js FILE.js                a JS script on the kernel as bytecode: its output
 //! qx kq-lua FILE.lua [ARGS...]    a Lua chunk on the kernel as bytecode: its output, phase times on stderr
 //! qx kq-p1 FILE.lua              the P1 residual of a Lua chunk, as a KQ program
-//! qx oracle                       every corpus on every tier, diffed against its oracle
-//! qx rss CMD ARGS...               print peak resident set size in KB
 //! ```
 
 mod dev;
 
-use dev::{jstree, kernel, laws, lua_kernel, oracle, parse, rss};
+use dev::{check, job, jstree, kernel, lua_kernel, parse};
 
 /// The exit status of a failed subcommand.
 const FAILURE: i32 = 1;
@@ -26,12 +26,13 @@ const FAILURE: i32 = 1;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((cmd, rest)) = args.split_first() else {
-        eprintln!("usage: qx laws|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|oracle|rss ...");
+        eprintln!("usage: qx check|qc|job|kernel|kq-run|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1 ...");
         std::process::exit(FAILURE);
     };
     let result = match cmd.as_str() {
-        "laws" => laws::command(rest),
-        laws::ONE => laws::one(rest),
+        "check" => check::command(rest),
+        "qc" => check::qc(rest),
+        "job" => job::command(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
         "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
         "kq-surf" => kernel::surface(rest),
@@ -41,8 +42,6 @@ fn main() {
         "kq-js" => jstree::run(rest),
         "kq-lua" => lua_kernel::command(rest),
         "kq-p1" => lua_kernel::p1_command(rest),
-        "oracle" => oracle::command(rest),
-        "rss" => rss::command(rest),
         _ => Err(format!("unknown subcommand {cmd}")),
     };
     if let Err(e) = result {

@@ -10,7 +10,7 @@ use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
+    super::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
@@ -54,7 +54,7 @@ fn quote_strings(text: &str) -> String {
 /// The program text of a language file: the shared core `lang.qc`, the shared builtin core
 /// `qc/kernel/lib/*.qc` (`f64.qc` first, the rest in name order), then the language's own files.
 pub fn spec(paths: &[&str]) -> String {
-    let dir = ql::root().join("qc/kernel/lib");
+    let dir = super::root().join("qc/kernel/lib");
     let mut libs: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".qc") && n != "f64.qc")
@@ -137,8 +137,8 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let tree = parse::tree("lua", &src, file)?;
-    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    let (residual, mix) = timed(|| super::job::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
-    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), write(&residual));
+    println!("(let ((argv (quote ({})))) {})", super::job::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }

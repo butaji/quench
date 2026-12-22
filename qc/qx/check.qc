@@ -1,0 +1,227 @@
+; qx check: every check of Quench, one QC program on the kernel. A check is data: a corpus row names its
+; files, how a file becomes a term (its kind), where its expected output comes from, and the tiers that
+; must show it; a law is a function of the corpora's outputs. Jobs are processes (`qx job TIER KIND
+; FILE`), all run at once by %sys-run, each killed past LIMIT. `qx check WORD...` keeps the cells whose
+; corpus or tier is one of the words. The value is 0 when everything passed.
+
+; ---- lists and text ----
+(define (append xs ys) (if (%null? xs) ys (%cons (%car xs) (append (%cdr xs) ys))))
+(define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
+(define (keep f xs) (if (%null? xs) (quote ()) (if (f (%car xs)) (%cons (%car xs) (keep f (%cdr xs))) (keep f (%cdr xs)))))
+(define (each f xs) (if (%null? xs) 0 (begin (f (%car xs)) (each f (%cdr xs)))))
+(define (len xs) (if (%null? xs) 0 (+ 1 (len (%cdr xs)))))
+(define (nth xs i) (if (= i 0) (%car xs) (nth (%cdr xs) (- i 1))))
+(define (take xs n) (if (if (%null? xs) 1 (= n 0)) (quote ()) (%cons (%car xs) (take (%cdr xs) (- n 1)))))
+(define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
+(define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
+(define (sum xs) (if (%null? xs) 0 (+ (%car xs) (sum (%cdr xs)))))
+(define (range i n) (if (< i n) (%cons i (range (+ i 1) n)) (quote ())))
+(define (bytes s) (let loop ((i 0) (acc (quote ()))) (let ((b (%symbyte s i))) (if (< b 0) (rev acc (quote ())) (loop (+ i 1) (%cons b acc))))))
+(define (text bs) (%symbytes bs))
+(define (cat xs) (if (%null? xs) (text (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
+(define (digits n acc) (if (< n 10) (%cons (+ 48 n) acc) (digits (/ n 10) (%cons (+ 48 (- n (* 10 (/ n 10)))) acc))))
+(define (itos n) (if (< n 0) (%symcat (quote -) (itos (- 0 n))) (text (digits n (quote ())))))
+(define (prefix? p xs) (if (%null? p) #t (if (%null? xs) #f (if (= (%car p) (%car xs)) (prefix? (%cdr p) (%cdr xs)) #f))))
+(define (suffix? s x) (prefix? (rev (bytes s) (quote ())) (rev (bytes x) (quote ()))))
+(define (line bs) (if (%null? bs) bs (if (= (%car bs) 10) (quote ()) (%cons (%car bs) (line (%cdr bs))))))
+(define (lines bs) (if (%null? bs) 0 (+ (if (= (%car bs) 10) 1 0) (lines (%cdr bs)))))
+(define (trim bs) (rev (let drop ((r (rev bs (quote ())))) (if (%null? r) r (if (mem? (%car r) (quote (32 13))) (drop (%cdr r)) r))) (quote ())))
+(define (unescape bs)
+  (if (%null? bs) bs
+      (if (if (= (%car bs) 92) (if (%null? (%cdr bs)) #f #t) #f)
+          (let ((c (%car (%cdr bs))))
+            (%cons (if (= c 110) 10 (if (= c 116) 9 c)) (unescape (%cdr (%cdr bs)))))
+          (%cons (%car bs) (unescape (%cdr bs))))))
+(define (say xs) (%write 1 (cat xs)))
+(define (sp) (text (quote (32))))
+(define (shorten s) (let ((bs (bytes s))) (if (< (len bs) 300) s (%symcat (text (take bs 300)) (quote ...)))))
+
+; ---- the corpora ----
+; (name dir kind files want tiers args): files is an extension (the dir's files ending in it) or a list of
+; stems; want is a header tag's bytes (its first line's value, then whether \n escapes and a final newline
+; apply), `expected` (the stem's .expected file), or `bc` (the bytecode's output: the meta tier must agree).
+(define (KQ-TAG) (quote ((59 32 61 62 32) #f)))
+(define (LUA-TAG) (quote ((45 45 32 61 62 32) #t)))
+(define (JS-TAG) (quote ((47 47 32 61 62 32) #t)))
+(define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
+(define (CORPORA)
+  (list (list (quote awfy) (quote bench/awfy/) (quote lua) (AWFY) (quote expected) (quote (p1 bc)) (quote (1 1 1)))
+        (list (quote awfy-slow) (quote bench/awfy/) (quote lua) (quote (deltablue json)) (quote expected) (quote (bc)) (quote (1 1 1)))
+        (list (quote awfy-cd) (quote bench/awfy/) (quote lua) (quote (cd)) (quote expected) (quote (bc)) (quote (1 10 1)))
+        (list (quote kq) (quote qc/kernel/tests/) (quote kq) (quote .qc) (KQ-TAG) (quote (mix meta bc)) (quote ()))
+        (list (quote residual) (quote qc/kernel/residual/) (quote kq) (quote .qc) (KQ-TAG) (quote (bc)) (quote ()))
+        (list (quote surface) (quote qc/kernel/surface-tests/) (quote surface) (quote .qc) (KQ-TAG) (quote (meta bc)) (quote ()))
+        (list (quote lua) (quote qc/kernel/lua-tests/) (quote lua) (quote .lua) (LUA-TAG) (quote (p1 bc)) (quote (1 1 1)))
+        (list (quote lua-prims) (quote qc/kernel/lua-prims/) (quote lua) (quote .lua) (LUA-TAG) (quote (p1 bc)) (quote (1 1 1)))
+        (list (quote js) (quote qc/kernel/js-tests/) (quote js) (quote .js) (JS-TAG) (quote (bc)) (quote ()))
+        (list (quote lua-suite) (quote tests/lua/) (quote lua) (quote .lua) (quote expected) (quote (bc)) (quote ()))
+        (list (quote random) (quote ()) (quote random) (range 0 200) (quote bc) (quote (meta)) (quote ()))))
+
+(define (files row)
+  (let ((dir (nth row 1)) (fs (nth row 3)))
+    (if (%eq? (%kind fs) (quote sym))
+        (map (fn (f) (%symcat dir f)) (keep (fn (f) (suffix? fs f)) (%sys-list dir)))
+        (if (%eq? (nth row 2) (quote random)) fs
+            (map (fn (s) (cat (list dir s (quote .lua)))) fs)))))
+(define (expected-file f)
+  (let ((bs (bytes f)))
+    (let cut ((r (rev bs (quote ()))))
+      (if (%null? r) (%symcat f (quote .expected))
+          (if (= (%car r) 46) (%symcat (text (rev (%cdr r) (quote ()))) (quote .expected)) (cut (%cdr r)))))))
+(define (want-of row f)
+  (let ((w (nth row 4)))
+    (if (%eq? w (quote bc)) #f
+        (if (%eq? w (quote expected)) (let ((t (%sys-read (expected-file f)))) (if (%null? t) (quote <no-expected-file>) t))
+            (let ((first (line (bytes (%sys-read f)))) (tag (%car w)))
+              (if (prefix? tag first)
+                  (let ((v (trim (drop-n first (len tag)))))
+                    (if (nth w 1) (text (append (unescape v) (quote (10)))) (text v)))
+                  (quote <no-header>)))))))
+(define (drop-n xs n) (if (= n 0) xs (drop-n (%cdr xs) (- n 1))))
+
+; ---- jobs ----
+(define (limit) 60000)
+(define (qx) (%car (%sys-args)))
+(define (job tier kind file args) (append (list (qx) (quote job) tier kind file) args))
+(define (outcome r)
+  (let ((status (nth r 0)))
+    (if (= status 0) (nth r 2)
+        (if (= status -1) (%symcat (quote timeout-after-ms-) (itos (nth r 1)))
+            (%symcat (quote error:) (text (line (bytes (nth r 3)))))))))
+; The jobs' results: (status ms stdout stderr) each, in job order.
+(define (run-all js) (map (fn (i) (map (fn (f) (%sys-result i f)) (quote (0 1 2 3)))) (range 0 (%sys-run js (limit)))))
+(define (run-jobs js) (map outcome (run-all js)))
+(define (TMP) (quote /tmp/qx-check-))
+(define (tmp name) (cat (list (TMP) name (quote .kq))))
+; The value of KQ datum t on tier, through a temp file.
+(define (run-term tier name t)
+  (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job tier (quote kq) f (quote ()))))
+
+; ---- selection ----
+(define (WORDS) (%cdr (%sys-args)))
+(define (picked? corpus tier) (if (%null? (WORDS)) #t (if (mem? corpus (WORDS)) #t (mem? tier (WORDS)))))
+
+; ---- cells: one per corpus and tier ----
+; A cell: (corpus tier ((file want job) ...)); a random program's want is its bc job's outcome.
+(define (cells-of row)
+  (let ((fs (files row)) (name (nth row 0)) (kind (nth row 2)) (args (nth row 6)))
+    (let ((cases (map (fn (f) (list f (want-of row f))) fs)))
+      (keep (fn (c) (picked? name (nth c 1)))
+            (map (fn (tier) (list name tier (map (fn (c) (list (%car c) (nth c 1) (job tier kind (%car c) args))) cases)))
+                 (append (nth row 5) (if (%eq? (nth row 4) (quote bc)) (quote (oracle)) (quote ()))))))))
+(define (oracle-tier c) (if (%eq? (nth c 1) (quote oracle)) (list (nth c 0) (nth c 1) (map (fn (k) (list (nth k 0) (nth k 1) (append (take (nth k 2) 2) (%cons (quote bc) (drop-n (nth k 2) 3))))) (nth c 2))) c))
+(define (CELLS) (map oracle-tier (append-all (map cells-of (CORPORA)))))
+(define (append-all xss) (if (%null? xss) (quote ()) (append (%car xss) (append-all (%cdr xss)))))
+
+; ---- laws: the kernel's own properties, as data over runs ----
+(define (parse-one f) (%car (%sys-parse (%sys-read f))))
+(define (EVAL) (parse-one (quote qc/kernel/eval.qc)))
+(define (TOWER)
+  (quote (((let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fact 5)) 120)
+          ((let ((make (fn (n) (fn (m) (%add n m)))) (add5 (make 5))) (add5 10)) 15)
+          ((reset (%add 1 (shift k (%add (k 10) (k 20))))) 32))))
+(define (POWER) (quote (let ((power (fn (x n) (if (%eq n 0) 1 (%mul x (power x (%sub n 1))))))) (power x n))))
+(define (FACT) (quote (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x)))))
+(define (EVALUATOR-NAMES) (quote (ev ev-list ev-let ev-shift apply-args make-fn init-all lookup extend ops op-row len fill-at index-of names-of fail)))
+(define (meta-of p) (list (quote let) (list (list (quote run) (EVAL))) (list (quote run) (list (quote quote) p))))
+(define (mix-call mix p d) (list (quote let) (list (list (quote mix) mix)) (list (quote mix) (list (quote quote) p) (list (quote quote) d))))
+
+; The calls and ifs of a residual term (quote data skipped; let binders are names).
+(define (faults v)
+  (if (%eq? (%kind v) (quote list))
+      (let ((h (%car v)))
+        (if (%eq? h (quote quote)) (quote ())
+            (if (%eq? h (quote let)) (append (append-all (map (fn (b) (faults (nth b 1))) (nth v 1))) (append-all (map faults (%cdr (%cdr v)))))
+                (if (%eq? h (quote fn)) (append-all (map faults (%cdr (%cdr v))))
+                    (if (%eq? h (quote if)) (%cons (quote if) (append-all (map faults (%cdr v))))
+                        (if (%eq? (%kind h) (quote sym))
+                            (if (if (= (%symbyte h 0) 37) #t (mem? h (quote (reset shift))))
+                                (append-all (map faults (%cdr v)))
+                                (%cons h (append-all (map faults (%cdr v)))))
+                            (append-all (map faults v))))))))
+      (quote ())))
+(define (syms v) (if (%eq? (%kind v) (quote list)) (append-all (map syms v)) (if (%eq? (%kind v) (quote sym)) (list v) (quote ()))))
+(define (base s) (text (let cut ((bs (bytes s))) (if (%null? bs) bs (if (= (%car bs) 37) (quote ()) (%cons (%car bs) (cut (%cdr bs))))))))
+(define (has-quote-fn? v) (if (%eq? (%kind v) (quote list)) (if (if (%eq? (%car v) (quote quote)) (if (%null? (%cdr v)) #f (%eq? (nth v 1) (quote fn))) #f) #t (has? has-quote-fn? v)) #f))
+(define (has? f xs) (if (%null? xs) #f (if (f (%car xs)) #t (has? f (%cdr xs)))))
+(define (size v) (len (bytes (%sys-show v))))
+
+;; The kernel's line cap covers the seed and the language-neutral core: every src/kernel/*.rs and the
+;; qc/kernel/*.qc files that are not a language's (js*, lua*, lang.qc), a grammar (*syntax.qc) or a
+;; corpus generator (gen.qc).
+(define (count-lines dir ext ok?) (sum (map (fn (f) (lines (bytes (%sys-read (%symcat dir f))))) (keep (fn (f) (if (suffix? ext f) (ok? f) #f)) (%sys-list dir)))))
+(define (core? f)
+  (let ((bs (bytes f)))
+    (if (prefix? (bytes (quote js)) bs) #f (if (prefix? (bytes (quote lua)) bs) #f
+      (if (mem? f (quote (lang.qc gen.qc))) #f (if (suffix? (quote syntax.qc) f) #f #t))))))
+(define (loc-cap) 3500)
+
+; Each law: (name verdict-or-#t) after its runs. Stage 1 runs the tower and the mix term; stage 2 the
+; residuals; stage 3 the residuals' values.
+(define (laws)
+  (let ((t1 (run-jobs (append (map (fn (i) (run-term (quote bc) (%symcat (quote tower-) (itos i)) (meta-of (meta-of (%car (nth (TOWER) i)))))) (range 0 3))
+                              (append (map (fn (i) (run-term (quote bc) (%symcat (quote direct-) (itos i)) (%car (nth (TOWER) i)))) (range 0 3))
+                                      (list (job (quote term) (quote surface) (quote qc/kernel/mix.qc) (quote ()))))))))
+    (let ((towers (take t1 3)) (directs (take (drop-n t1 3) 3)) (mix (%car (%sys-parse (nth t1 6)))))
+      (let ((t2 (run-jobs (list (run-term (quote data) (quote power) (mix-call mix (POWER) (quote ((n 5)))))
+                                (run-term (quote data) (quote p1) (mix-call mix (list (quote let) (list (list (quote run) (EVAL))) (list (list (quote run) (list (quote quote) (FACT))) (quote x))) (quote ())))))))
+        (let ((power (%car (%sys-parse (nth t2 0)))) (p1 (%car (%sys-parse (nth t2 1)))))
+          (let ((t3 (run-jobs (list (run-term (quote bc) (quote power-3) (list (quote let) (quote ((x 3))) power))
+                                    (run-term (quote bc) (quote p1-5) (list (quote let) (quote ((x 5))) p1))
+                                    (run-term (quote bc) (quote p1-10) (list (quote let) (quote ((x 10))) p1))))))
+            (let ((loc (+ (count-lines (quote src/kernel/) (quote .rs) (fn (f) #t)) (count-lines (quote qc/kernel/) (quote .qc) core?))))
+              (list (list (quote meta-tower)
+                          (if (has? (fn (i) (if (%eq? (nth towers i) (itos (nth (nth (TOWER) i) 1))) (if (%eq? (nth directs i) (itos (nth (nth (TOWER) i) 1))) #f #t) #t)) (range 0 3))
+                              (cat (list (quote tower:) (%sys-show towers) (quote direct:) (%sys-show directs))) #t))
+                    (list (quote mix-power)
+                          (if (%null? (faults power)) (if (%eq? (nth t3 0) (itos 243)) #t (%symcat (quote power-3=) (nth t3 0)))
+                              (cat (list (quote faults:) (%sys-show (faults power)) (quote in) (shorten (%sys-show power))))))
+                    (list (quote mix-p1)
+                          (if (mem? (quote %kind) (syms p1)) (%symcat (quote kind-test:) (shorten (%sys-show p1)))
+                              (if (has-quote-fn? p1) (%symcat (quote quote-fn:) (shorten (%sys-show p1)))
+                                  (if (has? (fn (s) (mem? (base s) (EVALUATOR-NAMES))) (syms p1)) (%symcat (quote evaluator-names:) (shorten (%sys-show p1)))
+                                      (if (< (* 3 (size (FACT))) (size p1)) (cat (list (quote size:) (itos (size p1)) (quote >3x) (itos (size (FACT)))))
+                                          (if (if (%eq? (nth t3 1) (itos 120)) (%eq? (nth t3 2) (itos 3628800)) #f) #t
+                                              (cat (list (quote values:) (nth t3 1) (quote /) (nth t3 2)))))))))
+                    (list (quote loc-cap) (if (< (loc-cap) loc) (cat (list (itos loc) (quote >) (itos (loc-cap)))) #t))))))))))
+
+; ---- the run ----
+(define (verdicts cell outs)
+  (let ((cases (nth cell 2)))
+    (map (fn (i) (let ((c (nth cases i)) (got (nth outs i))) (list (nth c 0) (nth c 1) got))) (range 0 (len cases)))))
+(define (split xs ns) (if (%null? ns) (quote ()) (%cons (take xs (%car ns)) (split (drop-n xs (%car ns)) (%cdr ns)))))
+; The five longest jobs, longest first: ms, then the job's tier, kind and file.
+(define (slowest jobs raw)
+  (let ((ms (map (fn (r) (nth r 1)) raw)))
+    (let pick ((n 0) (taken (quote ())))
+      (if (< n 5)
+          (let ((best (let scan ((i 0) (b -1)) (if (= i (len ms)) b (scan (+ i 1) (if (mem? i taken) b (if (if (< b 0) #t (< (nth ms b) (nth ms i))) i b)))))))
+            (if (< best 0) 0
+                (begin (%write 2 (cat (list (quote slow) (sp) (itos (nth ms best)) (sp) (quote ms) (sp) (%sys-show (drop-n (nth jobs best) 2)))))
+                       (pick (+ n 1) (%cons best taken)))))
+          0))))
+(define (main) (main-on (CELLS)))
+(define (main-on cells)
+  (let ((start (%sys-clock))
+        (jobs (append-all (map (fn (c) (map (fn (k) (nth k 2)) (nth c 2))) cells))))
+    (let ((raw (run-all jobs)))
+    (slowest jobs raw)
+    (let ((outs (map outcome raw)))
+    (let ((per (split outs (map (fn (c) (len (nth c 2))) cells))))
+      (let ((results (map (fn (i) (verdicts (nth cells i) (nth per i))) (range 0 (len cells)))))
+        ; a bc-oracle corpus: its want is the oracle cell's output
+        (let ((wants (fn (name i) (let find ((j 0)) (if (= j (len cells)) #f (if (if (%eq? (nth (nth cells j) 0) name) (%eq? (nth (nth cells j) 1) (quote oracle)) #f) (nth (nth (nth results j) i) 2) (find (+ j 1))))))))
+          (let ((fails (sum (map (fn (i)
+                                    (let ((cell (nth cells i)) (rs (nth results i)))
+                                      (if (%eq? (nth cell 1) (quote oracle)) 0
+                                          (let ((bad (keep (fn (j) (let ((r (nth rs j))) (if (%eq? (nth r 2) (if (nth r 1) (nth r 1) (wants (nth cell 0) j))) #f #t))) (range 0 (len rs)))))
+                                            (say (list (nth cell 0) (sp) (nth cell 1) (sp) (itos (- (len rs) (len bad))) (quote /) (itos (len rs))))
+                                            (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
+                                            (len bad)))))
+                                  (range 0 (len cells))))))
+            (let ((ls (if (picked? (quote law) (quote law)) (laws) (quote ()))))
+              (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
+              (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
+                (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))
+                (if (= (+ fails lfails) 0) 0 1)))))))))))
+(main)

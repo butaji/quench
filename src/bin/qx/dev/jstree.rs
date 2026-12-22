@@ -1,7 +1,7 @@
 //! The JS edge of the new core: a script's tree from the JS front end (`ql::js::parse`) as KQ quoted
 //! data: a node a list of its items, a string (a tag, a name, a literal's text) (str BYTE...).
 
-use ql::block::read::Atom;
+use ql::block::Atom;
 use ql::block::{Blocks, Ref};
 
 use super::lua_kernel::{compiled, expand, spec};
@@ -46,7 +46,7 @@ pub fn kq_tree_mode(src: &[u8], name: &str, module: bool) -> Result<String, Stri
 /// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc` but the
 /// grammar's (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
 pub fn kq_term(tree: &str) -> Result<String, String> {
-    let dir = ql::root().join("qc/kernel");
+    let dir = super::root().join("qc/kernel");
     let mut parts: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())

@@ -6,24 +6,21 @@ mod bc;
 mod bcvm;
 mod mem;
 mod ops;
+mod read;
+pub mod sys;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::block::{Atom, Blocks, Ref};
-use crate::qc::reader::read_all;
-use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, Mem, W};
+use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
 
 pub type Name = Rc<String>;
 
 thread_local! {
-    /// The interned symbols, by id (a symbol word's payload); `#f` is 0 and `#t` 1.
-    static SYMS: RefCell<(Vec<Name>, HashMap<Name, u32>)> = RefCell::new({
-        let names: Vec<Name> = ["#f", "#t"].map(|s| Rc::new(s.to_string())).into();
-        let ids = names.iter().cloned().zip(0..).collect();
-        (names, ids)
-    });
+    /// The names of the program text, interned so scope lookup compares pointers (compile time only:
+    /// a run's symbols are strings in its heap).
+    static NAMES: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
 }
 
 /// A KQ value at the edge of a run: a literal of the program text, or what a run returns. In a run a
@@ -52,20 +49,26 @@ pub enum Term {
     Op(usize, Rc<[Rc<Term>]>),
 }
 
-/// The converted single program of `src`.
+/// The forms of `src` as the seed reader reads them (src/kernel/read.rs).
+pub fn read(src: &[u8]) -> Result<Vec<Value>, String> {
+    read::read_all(src)
+}
+
+/// The converted single program of `src`, inside the heap prelude's bindings.
 fn program(src: &[u8]) -> Result<Rc<Term>, String> {
-    let mut b = Blocks::default();
-    let forms = read_all(&mut b, src)?;
-    let [form] = b.list(forms).unwrap_or_default() else {
+    let [form] = &read::read_all(src)?[..] else {
         return Err("a program is one expression".into());
     };
-    let user = compile(&b, *form)?;
-    let mut p = Blocks::default();
-    let prelude = format!("({LAYOUT}{HEAP})");
-    let binds = read_all(&mut p, prelude.as_bytes())?;
-    let Some(&[binds]) = p.list(binds) else { unreachable!("the prelude is one list") };
-    let (names, inits) = bindings(&p, binds)?;
+    let user = compile(form)?;
+    let prelude = read::read_all(format!("({LAYOUT}{HEAP})").as_bytes())?;
+    let [binds] = &prelude[..] else { unreachable!("the prelude is one list") };
+    let (names, inits) = bindings(binds)?;
     Ok(Rc::new(Term::Let(names, inits, user)))
+}
+
+/// `text`'s forms as quoted data, a list (the reader's format check is the only check).
+fn forms(text: &str) -> Result<Value, String> {
+    Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
 }
 
 /// The heap prelude: the layout and the collector, the first bindings of every program.
@@ -138,11 +141,12 @@ fn show_as(v: &Value, readable: bool) -> String {
 fn lift(w: W) -> Value {
     if w.is_small() { return Value::Int(w.small_of()) }
     if w.is_float() { return Value::Float(w.as_float()) }
-    if w.is_sym() { return Value::Sym(sym_name(w.payload() as u32)) }
+    if w == W::FALSE || w == W::TRUE { return Value::Sym(intern(if w == W::TRUE { "#t" } else { "#f" })) }
     if !w.is_ptr() { return Value::Nil }
     match mem::kind_of(w) {
         K_PAIR => Value::Pair(Rc::new((lift(mem::get(w, mem::PAIR_CAR)), lift(mem::get(w, mem::PAIR_CDR))))),
         K_INT64 => Value::Int(mem::get(w, 1).0 as i64),
+        K_STR => Value::Sym(Rc::new(String::from_utf8_lossy(mem::str_bytes(w)).into_owned())),
         K_BLOCK => Value::Obj(format!("#<block {}>", mem::size_of(w))),
         K_CLO => Value::Obj("#<fn>".into()),
         K_KONT => Value::Obj("#<cont>".into()),
@@ -155,7 +159,9 @@ fn lower(mem: &mut Mem, v: &Value) -> W {
     match v {
         Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
         Value::Float(f) => W::float(*f),
-        Value::Sym(s) => W::sym(sym_id(s)),
+        Value::Sym(s) if &***s == "#t" => W::TRUE,
+        Value::Sym(s) if &***s == "#f" => W::FALSE,
+        Value::Sym(s) => mem.static_str(s.as_bytes()),
         Value::Nil | Value::Obj(_) => W::NIL,
         Value::Pair(p) => {
             let (a, d) = (lower(mem, &p.0), lower(mem, &p.1));
@@ -172,67 +178,77 @@ fn show_w(w: W) -> String { show(&lift(w)) }
 
 /// The interned symbol `s`: equal symbols share one `Rc`, so symbol equality is pointer equality.
 fn intern(s: &str) -> Name {
-    sym_name(sym_id(&Rc::new(s.to_string())))
-}
-
-/// The id of the symbol `s`, interning it.
-fn sym_id(s: &Name) -> u32 {
-    SYMS.with(|t| {
-        let (names, ids) = &mut *t.borrow_mut();
-        if let Some(&i) = ids.get(s) { return i }
+    NAMES.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(n) = t.get(&s.to_string()) { return n.clone() }
         let n: Name = Rc::new(s.to_string());
-        names.push(n.clone());
-        ids.insert(n, (names.len() - 1) as u32);
-        (names.len() - 1) as u32
+        t.insert(n.clone());
+        n
     })
-}
-
-/// The symbol of id `i`.
-fn sym_name(i: u32) -> Name {
-    SYMS.with(|t| t.borrow().0[i as usize].clone())
 }
 
 fn lit(v: Value) -> Rc<Term> {
     Rc::new(Term::Lit(v))
 }
 
-/// Converts the form at `r` into a `Term`.
-fn compile(b: &Blocks, r: Ref) -> Result<Rc<Term>, String> {
-    match b.atom(r) {
-        Atom::Int(i) => Ok(lit(Value::Int(i))),
-        Atom::Float(f) => Ok(lit(Value::Float(f))),
-        Atom::Bool(t) => Ok(lit(Value::Sym(intern(if t { "#t" } else { "#f" })))),
-        Atom::Nil => Ok(lit(Value::Nil)),
-        Atom::Sym(_) => Ok(Rc::new(Term::Var(intern(b.sym(r).unwrap_or_default())))),
-        Atom::Str(s) => Ok(lit(Value::Sym(intern(&String::from_utf8_lossy(s))))),
-        Atom::Node(_) => node(b, b.list(r).unwrap_or_default()),
+/// The elements of a proper list, or None.
+fn items(v: &Value) -> Option<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut rest = v;
+    loop {
+        match rest {
+            Value::Nil => return Some(out),
+            Value::Pair(p) => {
+                out.push(p.0.clone());
+                rest = &p.1;
+            }
+            _ => return None,
+        }
     }
 }
 
-fn compile_all(b: &Blocks, refs: &[Ref]) -> Result<Rc<[Rc<Term>]>, String> {
-    Ok(refs.iter().map(|&r| compile(b, r)).collect::<Result<Vec<_>, String>>()?.into())
+fn sym(v: &Value) -> Option<&str> {
+    if let Value::Sym(s) = v { Some(s) } else { None }
 }
 
-fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
-    let Some((&head, args)) = items.split_first() else {
+/// Converts the form `v` into a `Term`: a symbol is a variable, except `#t` and `#f`, which are
+/// themselves; a list is a form; anything else is itself.
+fn compile(v: &Value) -> Result<Rc<Term>, String> {
+    match v {
+        Value::Sym(s) if matches!(s.as_str(), "#t" | "#f") => Ok(lit(v.clone())),
+        Value::Sym(s) => Ok(Rc::new(Term::Var(s.clone()))),
+        Value::Pair(_) => node(&items(v).ok_or("a form is a proper list")?),
+        _ => Ok(lit(v.clone())),
+    }
+}
+
+fn compile_all(vs: &[Value]) -> Result<Rc<[Rc<Term>]>, String> {
+    Ok(vs.iter().map(compile).collect::<Result<Vec<_>, String>>()?.into())
+}
+
+/// The names of a parameter list.
+fn params(v: &Value) -> Result<Rc<[Name]>, String> {
+    let list = items(v).ok_or("the parameters are not a list")?;
+    Ok(list.iter().map(|p| sym(p).map(intern).ok_or("parameter is not a symbol")).collect::<Result<Vec<_>, _>>()?.into())
+}
+
+fn node(form: &[Value]) -> Result<Rc<Term>, String> {
+    let Some((head, args)) = form.split_first() else {
         return Ok(lit(Value::Nil));
     };
     let malformed = |form: &str| format!("malformed {form}");
-    match (b.sym(head), args) {
-        (Some("fn"), &[params, body]) => {
-            let names: Rc<[Name]> = b.list(params).unwrap_or_default().iter().map(|&p| Ok(intern(b.sym(p).ok_or("parameter is not a symbol")?))).collect::<Result<Vec<_>, String>>()?.into();
-            Ok(Rc::new(Term::Fn(names, compile(b, body)?)))
+    match (sym(head), args) {
+        (Some("fn"), [ps, body]) => Ok(Rc::new(Term::Fn(params(ps)?, compile(body)?))),
+        (Some("let"), [binds, body]) => {
+            let (names, inits) = bindings(binds)?;
+            Ok(Rc::new(Term::Let(names, inits, compile(body)?)))
         }
-        (Some("let"), &[binds, body]) => {
-            let (names, inits) = bindings(b, binds)?;
-            Ok(Rc::new(Term::Let(names, inits, compile(b, body)?)))
-        }
-        (Some("if"), &[c, t, e]) => Ok(Rc::new(Term::If(compile(b, c)?, compile(b, t)?, compile(b, e)?))),
-        (Some("quote"), &[d]) => Ok(lit(datum(b, d)?)),
-        (Some("reset"), &[body]) => Ok(Rc::new(Term::Reset(compile(b, body)?))),
-        (Some("shift"), &[k, body]) => {
-            let k = intern(b.sym(k).ok_or_else(|| malformed("shift"))?);
-            Ok(Rc::new(Term::Shift(k, compile(b, body)?)))
+        (Some("if"), [c, t, e]) => Ok(Rc::new(Term::If(compile(c)?, compile(t)?, compile(e)?))),
+        (Some("quote"), [d]) => Ok(lit(d.clone())),
+        (Some("reset"), [body]) => Ok(Rc::new(Term::Reset(compile(body)?))),
+        (Some("shift"), [k, body]) => {
+            let k = intern(sym(k).ok_or_else(|| malformed("shift"))?);
+            Ok(Rc::new(Term::Shift(k, compile(body)?)))
         }
         (Some(form @ ("fn" | "let" | "if" | "quote" | "reset" | "shift")), _) => Err(malformed(form)),
         (Some(name), _) if name.starts_with('%') => {
@@ -241,32 +257,18 @@ fn node(b: &Blocks, items: &[Ref]) -> Result<Rc<Term>, String> {
             if arity != args.len() {
                 return Err(format!("{name} takes {arity} operands, got {}", args.len()));
             }
-            Ok(Rc::new(Term::Op(i, compile_all(b, args)?)))
+            Ok(Rc::new(Term::Op(i, compile_all(args)?)))
         }
-        _ => Ok(Rc::new(Term::App(compile_all(b, items)?))),
+        _ => Ok(Rc::new(Term::App(compile_all(form)?))),
     }
 }
 
 /// The names and inits of a `let`'s binding list.
-fn bindings(b: &Blocks, binds: Ref) -> Result<(Rc<[Name]>, Rc<[Rc<Term>]>), String> {
-    let pairs = b.list(binds).unwrap_or_default().iter().map(|&p| match b.list(p) {
-        Some(&[x, e]) => Ok((intern(b.sym(x).ok_or("binding is not a symbol")?), e)),
-        _ => Err(format!("malformed let binding {:?}", b.list(p).map(|l| l.len()))),
+fn bindings(binds: &Value) -> Result<(Rc<[Name]>, Rc<[Rc<Term>]>), String> {
+    let pairs = items(binds).ok_or("malformed let")?.iter().map(|p| match items(p).as_deref() {
+        Some([x, e]) => Ok((intern(sym(x).ok_or("binding is not a symbol")?), compile(e)?)),
+        other => Err(format!("malformed let binding {:?}", other.map(<[Value]>::len))),
     }).collect::<Result<Vec<_>, String>>()?;
-    let names: Rc<[Name]> = pairs.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().into();
-    let inits = pairs.iter().map(|&(_, e)| compile(b, e)).collect::<Result<Vec<_>, String>>()?;
-    Ok((names, inits.into()))
-}
-
-/// The value of a quoted datum: symbols, numbers, and lists as chains of pairs.
-fn datum(b: &Blocks, r: Ref) -> Result<Value, String> {
-    match b.atom(r) {
-        Atom::Int(i) => Ok(Value::Int(i)),
-        Atom::Float(f) => Ok(Value::Float(f)),
-        Atom::Bool(t) => Ok(Value::Sym(intern(if t { "#t" } else { "#f" }))),
-        Atom::Nil => Ok(Value::Nil),
-        Atom::Sym(_) => Ok(Value::Sym(intern(b.sym(r).unwrap_or_default()))),
-        Atom::Str(s) => Ok(Value::Sym(intern(&String::from_utf8_lossy(s)))),
-        Atom::Node(_) => b.list(r).unwrap_or_default().iter().rev().try_fold(Value::Nil, |tail, &x| Ok(Value::Pair(Rc::new((datum(b, x)?, tail))))),
-    }
+    let (names, inits): (Vec<Name>, Vec<Rc<Term>>) = pairs.into_iter().unzip();
+    Ok((names.into(), inits.into()))
 }
