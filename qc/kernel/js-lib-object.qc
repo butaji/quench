@@ -136,7 +136,7 @@
         (begin
           (if (if hg (not (if (%null? g) #t (callable? g))) #f) (throw-type (quote not-callable)) 0)
           (if (if hs (not (if (%null? s) #t (callable? s))) #f) (throw-type (quote not-callable)) 0)
-          (if (if (if hg #t hs) (if hv #t (js-has o (quote writable))) #f) (throw-type (quote accessor-and-data)) 0)
+          (if (if (if hg #t hs) (if hv #t (js-has o (quote writable))) #f) (throw-type (quote accessor-mixed)) 0)
           (mkdesc (if hv (js-get o (quote value)) (quote ())) g s
                   (%or f3 (%or (if hv 16 0) (%or (if hg 32 0) (if hs 64 0)))))))))
 (define (desc-field o name bit has acc)
