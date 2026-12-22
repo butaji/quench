@@ -376,7 +376,7 @@
     (begin (each (fn (k) (def-data u k #t 7)) (quote (at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed toSorted toSpliced values)))
            u)))
 (define (install-array r g)
-  (let* ((ap (%load r (R-ARRP))) (A (def-ctor g (bc (quote Array) 1 ap (quote (rest)) (ary-ctor r)))))
+  (let* ((ap (%load r (R-ARRP))) (A (def-ctor-in r g (bc (quote Array) 1 ap (quote (rest)) (ary-ctor r)))))
     (begin (fill-holes (%load ap 3) 0)
            (%store ARY-OBJ-TOSTRING 0 (js-get (%load r (R-OBJP)) (quote toString)))
            (def-builtins A (ary-static-rows))

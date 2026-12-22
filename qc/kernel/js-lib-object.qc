@@ -1,6 +1,6 @@
 (define (install-object r g)
   (let* ((op (%load r (R-OBJP))) (cb (box (quote ())))
-         (O (ctor g (quote Object) 1 op (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load cb 0))) (object-new r (arg args 0) nt) (object-new r () nt))))))
+         (O (ctor-in r g (quote Object) 1 op (fn (this args nt) (if (if (%null? nt) #t (%eq? nt (%load cb 0))) (object-new r (arg args 0) nt) (object-new r () nt))))))
     (begin
       (%store cb 0 O)
       (def-builtins O (object-static-rows r))

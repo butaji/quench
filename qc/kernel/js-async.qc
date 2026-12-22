@@ -325,7 +325,7 @@
           ((pm-own? (%cdr r) C) (%cdr r))
           (else (begin (pm-cap-resolve cap (%cdr r)) (%load cap 0))))))
 (define (install-promise r g)
-  (let* ((PR (%load r (R-PROMP))) (P (native-ctor (quote Promise) 1 (fn (this args nt) (pm-construct args nt PR))))
+  (let* ((PR (%load r (R-PROMP))) (P (native-ctor-in r (quote Promise) 1 (fn (this args nt) (pm-construct args nt PR))))
          (AI (%load r (R-ASYNCITERP))) (AG (%load r (R-AGENP))) (AFS (%load r (R-ASYNCFROMSYNCP))))
     (begin
       (%store PROMCTOR 0 P)
