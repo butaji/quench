@@ -45,7 +45,7 @@
 (define NULL (quote null)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
-(define THROWN (quote error)) (define OK (quote ok)) (define YIELD (quote yield)) (define DONE (quote done))
+(define THROWN (quote error)) (define OK (quote ok)) (define YIELD (quote yield)) (define DONE (%alloc 1))
 (define BRK (quote brk)) (define CNT (quote cnt))
 
 (define SEQ (box 0))
@@ -1309,7 +1309,7 @@
           (if (obj? it) (iter-record it (js-get it (quote next))) (throw-type (quote iterator-not-object))))
         (throw-type (quote not-iterable)))))
 (define (iter-record it next) (let ((r (%alloc 3))) (%store r 0 it) (%store r 1 next) (%store r 2 #f) r))
-; the next value, or DONE
+; the next value, or DONE (a block of its own, so no value a program makes is it)
 (define (iter-step rec async)
   (let ((res (js-call (%load rec 1) (%load rec 0) (quote ()))))
     (let ((r (if async (await-value res) res)))
