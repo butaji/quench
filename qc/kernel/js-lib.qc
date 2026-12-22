@@ -6,6 +6,9 @@
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))
+; constants are data too: rows (NAME VALUE), each a data property that is not writable, enumerable or configurable
+(define (def-consts o rows)
+  (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-consts o (%cdr rows))))))
 (define (ctor g name n proto run)
   (let ((f (native-ctor name n run)))
     (begin (def-data f (quote prototype) proto 0) (def-data proto (quote constructor) f 5) (def-data g name f 5) f)))
