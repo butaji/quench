@@ -202,7 +202,7 @@
 (define (value-text v) (if (int? v) (int-text v) v))
 (define (gsub-value s a e raw repl acc)
   (let* ((vals (match-values s a e raw))
-         (v (if (table? repl) (index repl (first vals)) (first (call repl (quote ()) vals)))))
+         (v (if (table? repl) (index repl (first vals)) (first (lib-call repl (quote ()) vals)))))
     (cond ((if (%null? v) #t (%eq? v #f)) (tpush-range s a e acc))
           ((str? v) (tpush v acc))
           ((num? v) (tpush (tostr v) acc))

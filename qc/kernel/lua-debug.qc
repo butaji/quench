@@ -13,6 +13,7 @@
 (define DBG-L 108)
 (define DBG-F 102)
 (define DBG-N 110)
+(define DBG-MAIN-WHAT "main")
 
 (define (dbg-option? c)
   (case c ((83 108 110 114 117 116 102 76) #t) (else #f)))
@@ -30,12 +31,10 @@
 (define (dbg-pos-line p) (str->number (%symbytes (dbg-line-back (dbg-pos-rev p) (quote ())))))
 (define (dbg-pos-chunk p) (%symbytes (dbg-chunk-back (dbg-pos-rev p))))
 
-(define (dbg-chunk-rows chunk)
-  (let ((short (%cons (quote short_src) chunk)) (what (%cons (quote what) DBG-LUA-WHAT)))
-    (if (%eq? (%symbyte chunk 0) DBG-BRACKET)
-        (list2 short what)
-        (%cons (%cons (quote source) (%symcat "@" chunk)) (list2 short what)))))
-(define (dbg-c-rows) (list3 (%cons (quote source) DBG-C-SOURCE) (%cons (quote short_src) DBG-C-NAME) (%cons (quote what) DBG-C-WHAT)))
+(define (dbg-lua-rows names line)
+  (list3 (%cons (quote source) (%cdr names)) (%cons (quote short_src) (%car names))
+         (%cons (quote what) (if (%eq? line 0) DBG-MAIN-WHAT DBG-LUA-WHAT))))
+(define (dbg-c-rows) (list4 (%cons (quote source) DBG-C-SOURCE) (%cons (quote short_src) DBG-C-NAME) (%cons (quote what) DBG-C-WHAT) (%cons (quote linedefined) DBG-C-LINE)))
 
 (define (dbg-name-rows nm)
   (if (%null? nm) (list1 (%cons (quote namewhat) EMPTY))
@@ -45,7 +44,7 @@
        (app (if (mem? DBG-L opts) (list1 (%cons (quote currentline) line)) (quote ()))
             (if (mem? DBG-N opts) (dbg-name-rows nm) (quote ())))))
 (define (dbg-rec-name r) (if (%null? r) NO-NAME (%cdr r)))
-(define (dbg-src-rows chunk) (if (%eq? chunk DBG-C-NAME) (dbg-c-rows) (dbg-chunk-rows chunk)))
+(define (dbg-src-rows chunk) (if (%eq? chunk DBG-C-NAME) (dbg-c-rows) (dbg-lua-rows (%cons chunk chunk) 1)))
 
 (define (dbg-level-info opts lv this)
   (cond ((%eq? lv 0) (list1 (mk-table (dbg-info-rows opts (dbg-c-rows) DBG-C-LINE NO-NAME))))
@@ -54,11 +53,15 @@
         (else (let ((p (%car (nth this (%sub lv 1)))))
                 (list1 (mk-table (dbg-info-rows opts (dbg-src-rows (dbg-pos-chunk p)) (dbg-pos-line p) (dbg-rec-name (nth this lv)))))))))
 
+(define (dbg-fn-rows opts f)
+  (let ((i (dbg-info f)))
+    (app (if (mem? DBG-F opts) (list1 (%cons (quote func) f)) (quote ()))
+         (if (mem? DBG-S opts) (if (%null? i) (dbg-c-rows) (dbg-lua-rows (nth i 1) (nth i 2))) (quote ())))))
 (define (dbg-getinfo xs this)
   (let ((f (nth xs 0)) (opts (dbg-option-codes xs)))
     (cond ((not (dbg-options-ok? opts)) (bad-arg 2 "getinfo" "invalid option"))
           ((int? f) (dbg-level-info opts f this))
-          ((fn? f) (list1 (mk-table (if (mem? DBG-F opts) (list1 (%cons (quote func) f)) (quote ())))))
+          ((fn? f) (list1 (mk-table (dbg-fn-rows opts f))))
           (else (bad-arg 1 "getinfo" "function or level expected")))))
 
 (define (dbg-msg-prefix m) (if (%null? m) EMPTY (%symcat (tostr m) NL)))
