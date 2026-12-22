@@ -1,0 +1,23 @@
+(define READS 0)
+(define (propagate u)
+  (begin (set! READS (%add READS 1))
+         (upd A1 2 (rd A1 1))))
+(begin
+  (facts-init 4)
+  (set! A1 (arr 4 BOT))
+  (set! WHY (arr 4 0))
+  (enq 0)
+  (drain-with propagate)
+  (let ((initial READS))
+    (begin
+      (upd A1 1 DAT)
+      (drain-with propagate)
+      (upd A1 1 DAT)
+      (drain-with propagate)
+      (let ((stable READS) (value (%car (%load A1 2))))
+        (begin
+          (upd A1 1 DYN)
+          (drain-with propagate)
+          (list initial stable value READS (dyn? (%load A1 2))
+                (equal? (%load DEPS 1) (quote (0)))
+                (map (fn (input) (%cdr input)) (nth (bta (quote (%add x y)) (quote (x))) 2))))))))
