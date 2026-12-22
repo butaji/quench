@@ -3,8 +3,7 @@
 //! A `Unit` compiles functions with cranelift-codegen (`Context::compile`), keeps each one's bytes
 //! and relocations, and `link`s them into one `Block` of the arena: the bytes are copied in, the
 //! relocations are applied here (calls between the unit's functions, and to the host's shims at
-//! their absolute addresses), and the block is sealed executable. A block is owned by whoever
-//! made it and freed with `free`; the arena keeps the freed pages' runs for the next block.
+//! their absolute addresses), and the block is sealed executable. Blocks live as long as the process.
 //!
 //! Two arenas: the global one (`global`), whose blocks are page-aligned, written read-write and
 //! sealed read-execute (W^X); and a fixed-address one (`Arena::fixed`), read-write-execute at an
@@ -25,7 +24,7 @@ use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 
-use crate::hash::FastMap;
+use std::collections::HashMap;
 
 /// The page size blocks of the global arena are rounded to, shared with image layout.
 /// The page code is mapped and protected in. Apple Silicon maps files only at 16 KiB boundaries.
@@ -45,35 +44,28 @@ pub type FuncId = u32;
 pub type Sites = Vec<(usize, String)>;
 
 /// Bytes of a block the arena hands out: its address and its length (page-rounded in the global
-/// arena). Freed with `free`, or dropped with its fixed arena.
+/// arena). A fixed arena's go with it.
 #[derive(Clone, Copy, Debug)]
 pub struct Block {
     pub addr: usize,
     pub len: usize,
 }
 
-/// Memory for code: the global arena's free runs, or a fixed range.
+/// Memory for code: the global arena's chunks, or a fixed range.
 pub struct Arena {
     /// The fixed range's base and capacity, when this arena is one (bump-allocated, never reused).
     fixed: Option<(usize, usize)>,
     /// The bump range of the global arena's current chunk.
     cur: usize,
     end: usize,
-    /// Freed runs (address, length), sorted by address, none adjacent.
-    free: Vec<(usize, usize)>,
 }
 
 /// The global arena: the machine code of the regions and of the installed handlers.
-static GLOBAL: Mutex<Arena> = Mutex::new(Arena { fixed: None, cur: 0, end: 0, free: Vec::new() });
+static GLOBAL: Mutex<Arena> = Mutex::new(Arena { fixed: None, cur: 0, end: 0 });
 
 /// The global arena, locked.
 pub fn global() -> MutexGuard<'static, Arena> {
     GLOBAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Frees a block of the global arena.
-pub fn free(block: Block) {
-    global().free(block);
 }
 
 fn os_error(what: &str) -> io::Error {
@@ -147,7 +139,7 @@ impl Arena {
         if p == libc::MAP_FAILED || p as usize != base {
             return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
         }
-        Ok(Arena { fixed: Some((base, capacity)), cur: base + reserved, end: base + capacity, free: Vec::new() })
+        Ok(Arena { fixed: Some((base, capacity)), cur: base + reserved, end: base + capacity })
     }
 
     /// The bytes of a fixed arena handed out so far, from its base.
@@ -167,26 +159,12 @@ impl Arena {
             return Ok(Block { addr, len: size });
         }
         let len = size.max(1).next_multiple_of(PAGE);
-        if let Some(i) = self.free.iter().position(|&(_, l)| l >= len) {
-            let (addr, l) = self.free[i];
-            if l == len {
-                self.free.remove(i);
-            } else {
-                self.free[i] = (addr + len, l - len);
-            }
-            protect(addr, len, PAGES)?;
-            return Ok(Block { addr, len });
-        }
         if self.cur + len > self.end {
             let chunk = len.max(CHUNK);
             // SAFETY: an anonymous private mapping of fresh pages.
             let p = unsafe { libc::mmap(std::ptr::null_mut(), chunk, PAGES, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | JIT, -1, 0) };
             if p == libc::MAP_FAILED {
                 return Err(os_error("mmap"));
-            }
-            // The rest of the old chunk's bump becomes a free run.
-            if self.end > self.cur {
-                self.release(self.cur, self.end - self.cur);
             }
             self.cur = p as usize;
             self.end = p as usize + chunk;
@@ -206,33 +184,6 @@ impl Arena {
         Ok(())
     }
 
-    /// Returns a block of the global arena: its pages are given back to the system, and its run
-    /// joins the free runs.
-    pub fn free(&mut self, block: Block) {
-        if self.fixed.is_none() {
-            self.release(block.addr, block.len);
-        }
-    }
-
-    /// Adds the run `[addr, addr + len)` to the free runs, merging it with its neighbours.
-    fn release(&mut self, addr: usize, len: usize) {
-        // SAFETY: the run is pages this arena mapped; their contents are dead.
-        unsafe { libc::madvise(addr as *mut _, len, libc::MADV_DONTNEED) };
-        let at = self.free.partition_point(|&(a, _)| a < addr);
-        let (mut start, mut size) = (addr, len);
-        let mut lo = at;
-        if at > 0 && self.free[at - 1].0 + self.free[at - 1].1 == addr {
-            lo = at - 1;
-            start = self.free[lo].0;
-            size += self.free[lo].1;
-        }
-        let mut hi = at;
-        if at < self.free.len() && addr + len == self.free[at].0 {
-            size += self.free[at].1;
-            hi = at + 1;
-        }
-        self.free.splice(lo..hi, [(start, size)]);
-    }
 }
 
 impl Drop for Arena {
@@ -291,8 +242,8 @@ struct Decl {
 pub struct Unit {
     isa: OwnedTargetIsa,
     decls: Vec<Decl>,
-    names: FastMap<String, FuncId>,
-    shims: FastMap<String, usize>,
+    names: HashMap<String, FuncId>,
+    shims: HashMap<String, usize>,
     bodies: Vec<Option<Body>>,
 }
 
@@ -315,7 +266,7 @@ impl Linked {
 impl Unit {
     /// An empty unit for `isa`, whose shims are the host's functions at the given addresses.
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: FastMap::default(), shims: shims.into_iter().collect(), bodies: Vec::new() }
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new() }
     }
 
     /// The target's frontend config (pointer width and the like).
@@ -431,13 +382,8 @@ impl Unit {
             }
         }
         let placed = writing(|| self.place(block, &offs, &addrs));
-        match placed.and_then(|()| mem.seal(block).map_err(|e| format!("code: {e}"))) {
-            Ok(()) => Ok(Linked { block, addrs, shims }),
-            Err(e) => {
-                mem.free(block);
-                Err(e)
-            }
-        }
+        placed.and_then(|()| mem.seal(block).map_err(|e| format!("code: {e}")))?;
+        Ok(Linked { block, addrs, shims })
     }
 
     /// Copies each defined function's bytes to its offset in `block` and applies its relocations.

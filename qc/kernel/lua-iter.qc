@@ -1,0 +1,41 @@
+; lua-iter.qc: next, pairs and ipairs of lua-lib.qc: the key order of a table and the iterators over it.
+
+(define IPAIRS-FN (fn (this ys) (ipairs-step ys)))
+(define NEXT-FN (fn (this xs) (lib-next xs)))
+; the first argument, which must be given (any value, nil included)
+(define (any-arg xs fname) (if (%lt (argc xs) 1) (bad-arg 1 fname (quote "value expected")) (first xs)))
+(define (lib-ipairs xs) (list3 IPAIRS-FN (any-arg xs (quote ipairs)) 0))
+(define (ipairs-step ys)
+  (let* ((i (%add 1 (nth-arg ys 1))) (v (index (first ys) i)))
+    (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
+(define (list3 a b c) (%cons a (%cons b (list1 c))))
+; the keys of a table, dead ones (nil values) included: the indexes of its array block (those in the hash
+; are listed with its entries), then its hash entries' keys
+(define (key-order t) (cat (array-indexes t 1 (ta-cap t)) (entry-keys-of t)))
+(define (array-indexes t i n)
+  (if (%lt n i) (quote ())
+      (if (%lt (vslot t i) 0) (%cons i (array-indexes t (%add i 1) n)) (array-indexes t (%add i 1) n))))
+(define (entry-keys-of t) (let ((b (%load t 0))) (if (%null? b) (quote ()) (body-keys b (%sub (cap b) 1) (quote ())))))
+(define (body-keys b i acc)
+  (if (%lt i 0) acc (body-keys b (%sub i 1) (if (%null? (key-at b i)) acc (%cons (key-at b i) acc)))))
+; next: the key after k in key-order (the first one for nil), skipping keys with nil values
+(define (lib-next xs)
+  (let* ((t (table-arg (first xs) (quote next))) (k (nth-arg xs 1))
+         (ks (first-live t (if (%null? k) (key-order t) (after-key (key-order t) (norm-key k))))))
+    (if (%null? ks) (list1 (quote ())) (%cons (%car ks) (list1 (raw-get t (%car ks)))))))
+(define (after-key ks k)
+  (if (%null? ks) (lua-error (quote "invalid key to 'next'"))
+      (if (%eq? (%car ks) k) (%cdr ks) (after-key (%cdr ks) k))))
+(define (first-live t ks)
+  (if (%null? ks) ks (if (%null? (raw-get t (%car ks))) (first-live t (%cdr ks)) ks)))
+; pairs: a __pairs metamethod's results, else next over the keys taken once; each call of the iterator moves
+; on to the next key with a value
+(define (lib-pairs xs)
+  (let* ((t (any-arg xs (quote pairs))) (h (meta-of t (quote __pairs))))
+    (if (%null? h) (let ((rem (box (key-order t)))) (list3 (fn (this ys) (pairs-next t rem)) t (quote ())))
+        (call h (quote ()) (list1 t)))))
+(define (pairs-next t rem)
+  (if (%null? (%load rem 0)) (list1 (quote ()))
+      (let* ((k (%car (%load rem 0))) (v (raw-get t k)))
+        (%store rem 0 (%cdr (%load rem 0)))
+        (if (%null? v) (pairs-next t rem) (%cons k (list1 v))))))

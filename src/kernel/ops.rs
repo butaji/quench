@@ -84,6 +84,15 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%null?", 1, |_, a| Ok(W::bool(a[0] == W::NIL)), Shape::Plain),
     ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show_w(a[1])) } else { println!("{}", show_w(a[1])) } Ok(W::ZERO) }, Shape::Plain),
     ("%exit", 1, |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }, Shape::Plain),
+    ("%sys-read", 1, super::sys::read, Shape::Plain),
+    ("%sys-write", 2, super::sys::write, Shape::Plain),
+    ("%sys-list", 1, super::sys::list_dir, Shape::Plain),
+    ("%sys-clock", 0, super::sys::clock, Shape::Plain),
+    ("%sys-args", 0, super::sys::args, Shape::Plain),
+    ("%sys-run", 2, super::sys::run, Shape::Plain),
+    ("%sys-result", 2, super::sys::result, Shape::Plain),
+    ("%sys-show", 1, super::sys::show, Shape::Plain),
+    ("%sys-parse", 1, super::sys::parse, Shape::Plain),
     ("%now", 0, |m, _| m.mk_int(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)), Shape::Plain),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64())), Shape::Plain),
     // Raw memory: the word or byte at an address (an int), the word stored, the address of a pointer.
@@ -150,7 +159,13 @@ fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
 
 /// The bytes of the symbol (string) `w`.
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
-    if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
+    match w {
+        _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)),
+        // The booleans are constants that are symbols too: their text is their name.
+        W::TRUE => Ok(b"#t"),
+        W::FALSE => Ok(b"#f"),
+        _ => Err(format!("expected a symbol, got {}", show_w(w))),
+    }
 }
 
 /// The index in `KINDS` of the kind of `w`.

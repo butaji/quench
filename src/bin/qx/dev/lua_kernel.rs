@@ -1,4 +1,4 @@
-//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/lua-syntax.qc), its program (`lua.qc` and
+//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/syntax/lua.qc), its program (`lua.qc` and
 //! `surface.qc`, the expansion) and the run. `qx kq-lua FILE.lua [ARGS...]` runs a chunk as bytecode
 //! and prints its output; the laws run the same path with the kernel or the bytecode VM.
 
@@ -10,7 +10,7 @@ use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
+    super::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel,
@@ -71,11 +71,24 @@ fn place(name: &str, text: &str) -> String {
     let Some(at) = def(text) else { return "program".to_owned() };
     let snippet: Vec<&str> = text.lines().skip(at).take(PLACE_LINES).collect();
     let snippet = snippet.join("\n");
-    for (path, t) in ql::qc::source::built_files() {
-        let t = quote_strings(t);
+    for path in qc_files(&super::root().join("qc")) {
+        let Ok(t) = std::fs::read_to_string(&path) else { continue };
+        let path = path.strip_prefix(super::root()).unwrap_or(&path).display().to_string();
+        let t = quote_strings(&t);
         if let Some(i) = t.find(&snippet) { return format!("{path}:{}", t[..i].lines().count() + 1) }
     }
     format!("program line {}", at + 1)
+}
+
+/// The .qc files under `dir`, path-sorted.
+fn qc_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() { out.extend(qc_files(&p)) } else if p.extension().is_some_and(|x| x == "qc") { out.push(p) }
+    }
+    out.sort();
+    out
 }
 
 /// Lines of a definition that identify its source file.
@@ -115,7 +128,7 @@ fn quote_strings(text: &str) -> String {
 /// The program text of a language file: the shared core `lang.qc`, the shared builtin core
 /// `qc/kernel/lib/*.qc` (`f64.qc` first, the rest in name order), then the language's own files.
 pub fn spec(paths: &[&str]) -> String {
-    let dir = ql::root().join("qc/kernel/lib");
+    let dir = super::root().join("qc/kernel/lib");
     let mut libs: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.ends_with(".qc") && n != "f64.qc")
@@ -145,7 +158,16 @@ pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
 /// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
 /// matcher, its semantics, then its libraries.
 pub fn lua_spec() -> String {
-    spec(&["qc/kernel/lua-num.qc", "qc/kernel/lua-pat.qc", "qc/kernel/lua.qc", "qc/kernel/lua-lib.qc", "qc/kernel/lua-str.qc"])
+    spec(&[
+        "qc/kernel/lua-num.qc",
+        "qc/kernel/lua-pat.qc",
+        "qc/kernel/lua.qc",
+        "qc/kernel/lua-stmt.qc",
+        "qc/kernel/lua-table.qc",
+        "qc/kernel/lua-iter.qc",
+        "qc/kernel/lua-lib.qc",
+        "qc/kernel/lua-str.qc",
+    ])
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
@@ -189,9 +211,9 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let tree = parse::tree("lua", &src, file)?;
-    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    let (residual, mix) = timed(|| super::job::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
-    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), write(&residual));
+    println!("(let ((argv (quote ({})))) {})", super::job::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }
 
