@@ -333,7 +333,7 @@
 (define (join-env cx as bs end acc deep)
   (if (%eq? as end) acc
       (let ((x (%car (%car as))))
-        (join-env cx (%cdr as) bs end (hold cx x (either cx (%cdr (%car as)) (held cx x bs deep)) acc deep) deep))))
+        (join-env cx (%cdr as) bs end (hold cx x (both-ways cx (%cdr (%car as)) (held cx x bs deep)) acc deep) deep))))
 (define (proof-call cx b as yes env deep)
   (if (if b (if (any-of? b) 0 (%lt deep PROOF-DEEP)) 0)
       (let ((ps (b-params b)))

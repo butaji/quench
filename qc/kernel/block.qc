@@ -81,9 +81,11 @@
     (let ((k (%and (%and (f-kinds a) (f-kinds b)) (if (%null? ls) (%xor ANY (SYM)) ANY))))
     (whole k (hi-of (f-lo a) (f-lo b)) (lo-of (f-hi a) (f-hi b)) ls
           (cond ((%eq (%and k HELD) 0) (quote ())) ((known-sites? a) (f-sites a)) ((%null? (f-sites b)) (if (%eq k 1) (ANYWHERE) (quote ()))) (else (f-sites b)))))))
-(define (either cx a b)
+(define (either cx a b) (begin (if (one-known? a b) (begin (leak! cx a) (leak! cx b)) 0) (both-ways cx a b)))
+(define (one-known? a b) (if (known-sites? a) (if (known-sites? b) 0 1) (known-sites? b)))
+(define (both-ways cx a b)
   (whole (%or (f-kinds a) (f-kinds b)) (lo-of (f-lo a) (f-lo b)) (hi-of (f-hi a) (f-hi b)) (either-lits a b)
-        (if (if (known-sites? a) (known-sites? b) 0) (few-sites cx (merge-sites (f-sites a) (f-sites b))) (begin (leak! cx a) (leak! cx b) (ANYWHERE)))))
+        (if (if (known-sites? a) (known-sites? b) 0) (few-sites cx (merge-sites (f-sites a) (f-sites b))) (ANYWHERE))))
 (define (merge-sites xs ys)
   (cond ((%eq? xs ys) xs) ((%null? xs) ys) ((%null? ys) xs)
         ((%eq (%car xs) (%car ys)) (%cons (%car xs) (merge-sites (%cdr xs) (%cdr ys))))
