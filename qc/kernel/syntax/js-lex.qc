@@ -16,6 +16,7 @@
 (define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44)) (define BQ (tk1 96))
 (define NAME-ESC 0) (define LEGACY 0) (define TMPL-END 0) (define NL-BEFORE 0) (define GOAL (quote script))
 (define LINE-START 1)
+(define PRIV-SEEN 0)   ; a private name (#x) was lexed: only then can a class's private names need checking
 (define LAST-NAME (quote ()))   ; the symbol of the name token scanned last (a keyword's TV is ())
 (define (js-keyword? x) (case x ((await break case catch class const continue debugger default delete do else enum export
   extends false finally for function if import in instanceof new null return super switch this throw true try
@@ -94,7 +95,7 @@
         ((if (%eq c 46) (digit? (next)) 0) (number!))
         ((if (%eq c 34) 1 (%eq c 39)) (string! c))
         ((%eq c 96) (adv! 1) (template-scan!))
-        ((%eq c 35) (adv! 1) (if (if (id-start? (cp-at POS)) 1 (%eq (cur) 92))
+        ((%eq c 35) (adv! 1) (set! PRIV-SEEN 1) (if (if (id-start? (cp-at POS)) 1 (%eq (cur) 92))
                                  (begin (name-token!) (set-token! (quote <private>) (%symcat (tk1 35) LAST-NAME))) (lex-error)))
         ((%le 128 c) (if (id-start? (cp-at POS)) (name-token!) (lex-error)))
         (else (let ((k (punct! PUNCT)))

@@ -73,7 +73,7 @@
     (set! GOAL goal) (set! STRICT (%eq? goal (quote module))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
     (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))
-    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0)
+    (set! PRIV-PENDING (quote ())) (set! CLASS-DEPTH 0) (set! PRIV-SEEN 0)
     (next!)
     (let ((body (cls-top-check (directives-then (fn () (stmts-until (quote <eof>)))))))
       (early-check! body goal)
@@ -764,11 +764,14 @@
   (if (%null? name) 0
       (case (%symbytes (%cdr name)) ((yield let static implements interface package private protected public) 1) (else 0))))
 (define CLS-TOP 0)
+; without a private name in the source, the walk finds no private reference and no error: skipped
 (define (cls-top-check body)
-  (set! CLS-TOP 1)
-  (let ((r (cls-refs-list body (quote ()))))
-    (set! CLS-TOP 0)
-    (if (%null? r) body (unexpected))))
+  (if PRIV-SEEN
+      (begin (set! CLS-TOP 1)
+             (let ((r (cls-refs-list body (quote ()))))
+               (set! CLS-TOP 0)
+               (if (%null? r) body (unexpected))))
+      body))
 (define (cls-len xs) (if (%null? xs) 0 (%add 1 (cls-len (%cdr xs)))))
 ; decorators (proposal syntax, no node in the tree): @ name(.name)* (args)?, or @ (expr)
 (define (decorators!)
