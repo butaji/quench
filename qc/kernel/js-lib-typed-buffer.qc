@@ -61,14 +61,15 @@
     (begin (if (cls? out c) 0 (throw-type (quote species-result-not-buffer)))
            (if (%eq? out ab) (throw-type (quote species-result-is-source)) 0)
            (if (%lt (ty-ab-len out) cnt) (throw-type (quote species-result-too-small)) 0)
+           (if (ty-immutable? out) (throw-type (quote species-result-immutable)) 0)
            (ty-live out)
            (let ((n2 (ty-ab-len ab)))
              (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab) (%car sp) (if (%lt (%sub n2 (%car sp)) cnt) (%sub n2 (%car sp)) cnt)))
            out)))
 ; transfer / transferToFixedLength: a new buffer takes the bytes; the old one is detached
 (define (ty-transfer ab0 ol c fixed imm)
-  (let* ((ab (ty-live ab0)) (old (ty-ab-len ab))
-         (nl (if (%null? ol) old (ty-index ol))) (keep (if fixed -1 (ty-ab-max ab))))
+  (let* ((nl0 (if (%null? ol) -1 (ty-index ol))) (ab (ty-live ab0)) (old (ty-ab-len ab))
+         (nl (if (%lt nl0 0) old nl0)) (keep (if fixed -1 (ty-ab-max ab))))
     (begin (if (ty-immutable? ab) (throw-type (quote immutable-ArrayBuffer)) 0)
            (if (if (%lt -1 keep) (%lt keep nl) 0) (throw-range (quote new-length-above-max)) 0)
            (let ((out (ty-buf-new c (ty-proto-of c) nl keep)))
@@ -80,7 +81,8 @@
 (define (ty-slice-immutable ab0 s e)
   (let* ((ab (ty-live ab0)) (n (ty-ab-len ab)) (sp (ty-span s e n)))
     (let* ((ab2 (ty-live ab)) (cnt (%sub (%cdr sp) (%car sp))) (out (ty-imm-new cnt)))
-      (begin (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab2) (%car sp) (if (%lt (%sub (ty-ab-len ab2) (%car sp)) cnt) (%sub (ty-ab-len ab2) (%car sp)) cnt))
+      (begin (if (%lt (ty-ab-len ab2) (%cdr sp)) (throw-range (quote resize-below-resolved-end)) 0)
+             (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab2) (%car sp) (if (%lt (%sub (ty-ab-len ab2) (%car sp)) cnt) (%sub (ty-ab-len ab2) (%car sp)) cnt))
              out))))
 
 ; ---- the prototypes' accessors, and the install of both constructors ----
