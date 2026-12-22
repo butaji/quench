@@ -22,8 +22,8 @@
       (begin (flow fx f -2) (flow-args fx as (map (fn (p) (%car (%load (%load fx INFO) (cadr p)))) (%load (%load fx TGT) c))))))
 (define (flow-args fx as pss)
   (if (%null? as) 0
-      (begin (if (%null? pss) (flow fx (%car as) -1) (each (fn (ps) (flow fx (%car as) (%car ps))) pss))
-             (flow-args fx (%cdr as) (map (fn (ps) (%cdr ps)) pss)))))
+      (begin (if (%null? pss) (flow fx (%car as) -1) (each (fn (ps) (flow fx (%car as) (item ps 0))) pss))
+             (flow-args fx (%cdr as) (map (fn (ps) (rest-of ps)) pss)))))
 (define (idle? fx p) (if (%eq (%load (%load fx NEEDS) p) 1) 0 (let ((a (%load (%load fx A1) p))) (if (%eq (%car a) 1) (if (%null? (cadr a)) (%null? (caddr a)) 0) 0))))
 (define (drop-idle fx root)
   (let ((n (%add (%load fx NID) 1)))

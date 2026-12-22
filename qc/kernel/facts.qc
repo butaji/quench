@@ -8,7 +8,7 @@
 (define CAP 59) (define HOME 60) (define COPIES 61) (define TGT 62) (define LEAF 63) (define COPY-OF 64) (define MADE-AT 65) (define FIRST-OF 66)
 (define VISIT 67) (define DSTAMP 68) (define SLEAF 69) (define WORLD 70) (define FULL 71) (define RN 72) (define RNS 73) (define RSTAMP 74)
 (define COPIED 75) (define CALLS 76) (define LT 77) (define TOPS 78) (define LOOSE 79) (define LEANS 80) (define OWN 81) (define BY-NAME 82)
-(define FACTS-FIELDS 83)
+(define HEATED 83) (define FACTS-FIELDS 84)
 (define (new-id fx) (begin (%store fx NID (%add (%load fx NID) 1)) (%store (%load fx LINE) (%load fx NID) (%load fx CURLINE)) (%load fx NID)))
 
 
@@ -18,11 +18,12 @@
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
 (define BOT (list 0 (quote ()) (quote ()) 1))
+(define NO-CALL (list (quote A) 0 (list (quote K) 0) (quote ())))
 (define NO-INFO (list (quote ()) (list (quote K) 0) (quote ())))
 (define (facts-context n m)
   (let ((fx (%alloc FACTS-FIELDS))) (begin (%store fx NID 0) (%store fx FREES (quote ())) (%store fx CURLINE 0) (%store fx RUN 0) (%store fx STAMP 0) (%store fx Q (quote ())) (%store fx GROUPS (quote ()))
          (%store fx INITN (arr n 0)) (%store fx INFO (arr n NO-INFO)) (%store fx ENCL (arr n 0)) (%store fx NAMEOF (arr n 0)) (%store fx LINE (arr n 0))
-         (%store fx DEPS (arr n (quote ()))) (%store fx DSEEN (%alloc 0)) (%store fx INQ (arr n 0)) (%store fx SEENRD (arr n 0)) (%store fx MARK (arr n 0))
+         (%store fx DEPS (arr n (quote ()))) (%store fx HOT (%alloc 0)) (%store fx HEATED 0) (%store fx DSEEN (arr 0 (quote ()))) (%store fx INQ (arr n 0)) (%store fx SEENRD (arr n 0)) (%store fx MARK (arr n 0))
          (%store fx SCOPE (tbl-new n))
          (%store fx WHYS (quote ())) (%store fx OPEN (quote ())) (%store fx LT (quote ())) (%store fx COPIED (quote ())) (%store fx RSTAMP 0) (%store fx HOME (arr m 0))
          (%store fx SELF (arr m 0)) (%store fx FIXED (arr m 0)) (%store fx GIVES (arr m 0)) (%store fx BY-NAME (arr m 0)) (%store fx WORLD (arr m 0)) (%store fx COPY-OF (arr m 0))
@@ -30,11 +31,11 @@
          (%store fx COPIES (arr m (quote ()))) (%store fx TGT (arr m (quote ()))) (%store fx RN (arr m 0)) (%store fx RNS (arr m 0)) (%store fx RVIS (arr m 0))
          (%store fx RWALK 0) (%store fx VIS (arr m 0)) (%store fx NS (arr m 0)) (%store fx WALK 0) (%store fx A1 (arr m BOT)) (%store fx A2 (arr m BOT))
          (%store fx FL (arr m 0)) (%store fx EDGES (arr m (quote ()))) (%store fx WHY (arr m 0)) (%store fx TOPS (arr m 0)) (%store fx IDLE (arr m 0))
-         (%store fx LOOSE (quote ())) (%store fx OWN (quote ())) (%store fx CELLK (arr m 0)) (%store fx CELLI (arr m 0)) (%store fx NODE (arr m 0))
-         (%store fx OWNER (%alloc 0)) (%store fx SCORE (%alloc 0)) (%store fx THREAD (%alloc 0)) (%store fx CLASH (%alloc 0)) (%store fx EQS (%alloc 0))
-         (%store fx RESETS (%alloc 0)) (%store fx CYCLIC (%alloc 0)) (%store fx GROUP (%alloc 0)) (%store fx LOW (%alloc 0)) (%store fx AHEAD (%alloc 0))
-         (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (%alloc 0)) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
-         (%store fx NEEDS (%alloc 0)) (%store fx FEEDS (%alloc 0)) (%store fx CALLS (quote ())) (%store fx LEANS (%alloc 0)) fx)))
+         (%store fx LOOSE (quote ())) (%store fx OWN (quote ())) (%store fx CELLK (arr m 0)) (%store fx CELLI (arr m 0)) (%store fx NODE (arr m NO-CALL))
+         (%store fx OWNER (%alloc 0)) (%store fx SCORE (%alloc 0)) (%store fx THREAD (%alloc 0)) (%store fx CLASH (%alloc 0)) (%store fx EQS (arr 0 (quote ())))
+         (%store fx RESETS (arr 0 (quote ()))) (%store fx CYCLIC (%alloc 0)) (%store fx GROUP (%alloc 0)) (%store fx LOW (%alloc 0)) (%store fx AHEAD (%alloc 0))
+         (%store fx WALKS (%alloc 0)) (%store fx DOORS (%alloc 0)) (%store fx PASSED (arr 0 (quote ()))) (%store fx GROWN (quote ())) (%store fx REPEATS (quote ()))
+         (%store fx NEEDS (%alloc 0)) (%store fx FEEDS (arr 0 (quote ()))) (%store fx CALLS (quote ())) (%store fx LEANS (arr 0 (quote ()))) fx)))
 
 (define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (%store (%load fx INQ) u 1) (%store fx Q (%cons u (%load fx Q))))))
 (define (subscribed? id u xs)
@@ -55,8 +56,8 @@
              (begin (%store (%load fx SEENRD) id (%load fx RUN)) (subscribe fx id (%load fx CUR))))
          (%load arr id)))
 (define (drain-with fx run)
-  (if (%null? (%load fx Q)) 0
-      (let ((u (%car (%load fx Q)))) (begin (%store fx Q (%cdr (%load fx Q))) (%store (%load fx INQ) u 2) (%store fx CUR u) (%store fx RUN (%add (%load fx RUN) 1)) (run u) (drain-with fx run)))))
+  (let ((q (%load fx Q))) (if (%null? q) 0
+      (let ((u (%car q))) (begin (%store fx Q (%cdr q)) (%store (%load fx INQ) u 2) (%store fx CUR u) (%store fx RUN (%add (%load fx RUN) 1)) (run u) (drain-with fx run))))))
 
 (define (scope-of fx x)
   (let ((hit (tbl-get (%load fx SCOPE) x 0)))
@@ -138,6 +139,11 @@
     (else acc)))
 (define (nodes-all ts acc) (if (%null? ts) acc (nodes-all (%cdr ts) (nodes-onto (%car ts) acc))))
 (define (nodes-in-binds bs acc) (if (%null? bs) acc (nodes-in-binds (%cdr bs) (nodes-onto (cadr (%car bs)) acc))))
+(define (kids t)
+  (case (%car t)
+    ((L) (list (cadddr t))) ((T) (bind-terms (cadr t) (list (caddr t)))) ((I) (list (caddr t) (cadddr t) (nth4 t))) ((R) (list (cadr t))) ((H) (list (caddr t)))
+    ((A) (%cons (caddr t) (cadddr t))) ((O) (cadddr t)) (else (quote ()))))
+(define (bind-terms bs ts) (if (%null? bs) ts (%cons (cadr (%car bs)) (bind-terms (%cdr bs) ts))))
 (define (body-nodes t) (nodes-onto t (quote ())))
 (define (deep-onto ns acc)
   (if (%null? ns) acc
