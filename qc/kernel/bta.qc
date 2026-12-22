@@ -66,7 +66,7 @@
 
 (define (static-op? h)
   (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae t ctx)
   (let ((h (%car t)))
@@ -162,7 +162,7 @@
 (define CALLCTX 0)
 (define (extern-call? f as) (if (%eq EXTERN 0) 0 (if (all? (fn (x) (%eq? (%kind (bta-top x)) (quote sym))) (nth f 1)) (all-dyn-av? as) 0)))
 (define (bta-top l) (let ((n (%load NAMEOF l))) (if (%eq? (%kind n) (quote sym)) (if (%eq (%load ENCL l) 0) n 0) 0)))
-(define (top-pairs lt) (if (%null? lt) lt (let ((n (bta-top (%car (%car lt))))) (if (%eq? (%kind n) (quote sym)) (%cons (%cons (%car (%car lt)) n) (top-pairs (%cdr lt))) (top-pairs (%cdr lt))))))
+(define (top-pairs lt) (if (%null? lt) lt (let ((n (bta-top (%car (%car lt))))) (if (%eq? (%kind n) (quote sym)) (%cons (list (%car (%car lt)) n) (top-pairs (%cdr lt))) (top-pairs (%cdr lt))))))
 (define EXTERN 0)
 (define WHYS (quote ()))
 (define (note-why c f as) (if (%eq EXTERN 0) 0 (set! WHYS (%cons (list (unit-name (%load ENCL c)) (if (dyn? f) (quote D) (map unit-name (nth f 1))) (map av-bt as)) WHYS))))
