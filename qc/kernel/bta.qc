@@ -12,7 +12,7 @@
 (define (new-id) (begin (set! NID (%add NID 1)) NID))
 (define A1 0) (define INITN 0) (define A2 0) (define FL 0) (define INFO 0) (define ENCL 0) (define EDGES 0)
 ; the worklist: a unit is a lambda label (its body) or 0 (the root); DEPS[id] are the units that read id
-(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define VIS 0) (define NS 0) (define WALK 0)
+(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define FREES (quote ()))
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
@@ -60,8 +60,14 @@
           ((op-head? h) (list (quote O) h (encl-id encl) (lab-all (%cdr t) sc encl)))
           (else (let ((c (new-id))) (begin (%store ENCL c encl) (list (quote A) c (lab h sc encl) (lab-all (%cdr t) sc encl))))))))
 ; the ids a labeled term references and does not bind, less own
-(define (free-ids t own) (let ((acc (refs t (%cons (quote ()) (quote ()))))) (keep-out (dedupe (%car acc)) (app own (%cdr acc)))))
-(define (keep-out xs ys) (if (%null? xs) (quote ()) (if (mem? (%car xs) ys) (keep-out (%cdr xs) ys) (%cons (%car xs) (keep-out (%cdr xs) ys)))))
+; (MARK[id] = STAMP: bound here or already listed)
+(define (free-ids t own)
+  (let ((acc (refs t (%cons (quote ()) (quote ())))))
+    (begin (set! STAMP (%add STAMP 1)) (mark-all own) (mark-all (%cdr acc)) (unmarked (%car acc)))))
+(define (mark-all xs) (if (%null? xs) 0 (begin (%store MARK (%car xs) STAMP) (mark-all (%cdr xs)))))
+(define (unmarked xs)
+  (if (%null? xs) (quote ())
+      (if (%eq (%load MARK (%car xs)) STAMP) (unmarked (%cdr xs)) (begin (%store MARK (%car xs) STAMP) (%cons (%car xs) (unmarked (%cdr xs)))))))
 (define (refs t acc)
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) acc)
@@ -175,12 +181,12 @@
         (else (begin
           (%store A1 c f)
           (if (%eq ctx 1) (set-bit c CTX) 0)
-          (call-cands (nth f 1) as c nodes)))))
-(define (call-cands ls as c nodes)
+          (call-cands (nth f 1) as (len as) c nodes)))))
+(define (call-cands ls as n c nodes)
   (if (%null? ls) BOT
-      (let ((l (%car ls)) (rest (call-cands (%cdr ls) as c nodes)))
+      (let ((l (%car ls)) (rest (call-cands (%cdr ls) as n c nodes)))
         (let ((ps (%car (%load INFO l))))
-          (if (%eq (len ps) (len as))
+          (if (%eq (len ps) n)
               (begin
                 (add-edge (%load ENCL c) l)
                 (bind-params ps as)
@@ -254,7 +260,7 @@
   (let ((n (%add 16 (%mul 2 (tsize term)))))
     (begin
       (set! NID 0) (set! FREES (quote ())) (set! LT (quote ()))
-      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
+      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
       (let ((root (lab term (quote ()) 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
