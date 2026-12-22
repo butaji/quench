@@ -431,7 +431,7 @@
     (fn (env) (begin (set env (f env)) NORMAL))))
 (define (cs-return s sc)
   (let* ((xs (%cdr (kid s 1))) (e (first xs)))
-    (if (if (%null? xs) #f (if (%null? (%cdr xs)) (if (%eq? (%car e) (quote call)) #f (if (%eq? (%car e) (quote method)) #f (%eq? (%car e) (quote vararg)))) #f))
+    (if (if (%null? xs) #f (if (%null? (%cdr xs)) (if (%eq? (%car e) (quote call)) #f (if (%eq? (%car e) (quote method)) #f (if (%eq? (%car e) (quote vararg)) #f #t))) #f))
         (let ((h (cx e sc))) (fn (env) (%cons RET (%cons (h env) (quote ())))))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (%cons RET (vs env)))))))
 (define (cs-if ks sc)
