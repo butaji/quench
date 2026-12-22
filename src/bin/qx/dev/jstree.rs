@@ -11,6 +11,7 @@ pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
 
 /// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc`
 /// (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
+/// eval and `Function` parse with the JS front end, which the term binds as `js-parser-fn`.
 pub fn kq_term(tree: &str) -> Result<String, String> {
     let dir = super::root().join("qc/kernel");
     let mut parts: Vec<String> = std::fs::read_dir(&dir)
@@ -24,7 +25,8 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));
     }
-    expand(&format!("{text}\n(js-run (quote {tree}))"))
+    let run = expand(&format!("{text}\n(js-run-p js-parser-fn (quote {tree}))"))?;
+    Ok(format!("((fn (js-parser-fn) {run}) {})", super::parse::parser_term("js")?))
 }
 
 /// `qx jstree FILE.js`: prints the script's tree as KQ data.
