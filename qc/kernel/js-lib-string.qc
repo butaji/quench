@@ -6,13 +6,13 @@
 (define (sp-cut s a b) (u16-slice s a b))
 (define (sp-ch t) (tcode t 0))
 
-(define (sp-fix n) (if (int? n) n (if (%feq n 0.0) 0 n)))
-(define (sp-clip n len) (cond ((int? n) (tclip n 0 len)) ((%flt n 0.0) 0) (else len)))
+(define (sp-fix n) (if (int? n) n (if (flt? n) (if (%feq n 0.0) 0 n) n)))
+(define (sp-clip n len) (cond ((int? n) (tclip n 0 len)) ((flt? n) (if (%flt n 0.0) 0 len)) (else len)))
 (define (sp-rel n len)
   (let ((m (sp-fix n))) (if (int? m) (sp-clip (if (< m 0) (+ len m) m) len) (sp-clip m len))))
 (define (sp-known n len) (if (int? n) (if (<= 0 n) (if (< n len) n -1) -1) -1))
 (define (sp-to-len n)
-  (cond ((int? n) (if (< n 0) 0 (if (< SP-MAX-SAFE n) SP-MAX-SAFE n))) ((%flt n 0.0) 0) (else SP-MAX-SAFE)))
+  (cond ((int? n) (if (< n 0) 0 (if (< SP-MAX-SAFE n) SP-MAX-SAFE n))) ((flt? n) (if (%flt n 0.0) 0 SP-MAX-SAFE)) (else SP-MAX-SAFE)))
 (define (sp-int v) (sp-fix (to-integer v)))
 
 (define (sp-find s p k)

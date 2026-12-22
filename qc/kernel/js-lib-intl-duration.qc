@@ -162,7 +162,7 @@
 (define (dur-ge? a b)
   (if (%lt (len a) (len b)) #f (if (%lt (len b) (len a)) #t (dur-msd-ge (rev a) (rev b)))))
 (define (dur-msd-ge x y)
-  (cond ((%null? x) #t) ((%lt (%car y) (%car x)) #t) ((%lt (%car x) (%car y)) #f) (else (dur-msd-ge (%cdr x) (%cdr y)))))
+  (cond ((%null? x) #t) ((%null? y) #f) ((%lt (%car y) (%car x)) #t) ((%lt (%car x) (%car y)) #f) (else (dur-msd-ge (%cdr x) (%cdr y)))))
 (define (dur-one? D) (if (%null? D) #f (if (%null? (%cdr D)) (%eq? (%car D) 1) #f)))
 (define (dur-nz? D) (if (%null? D) #f #t))
 (define (dur-nano R)

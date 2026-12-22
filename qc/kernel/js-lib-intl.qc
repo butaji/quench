@@ -18,7 +18,9 @@
 
 (define (intl-lower s) (%symbytes (map intl-lower-code (str-codes s 0))))
 (define (intl-upper s) (%symbytes (map intl-upper-code (str-codes s 0))))
-(define (intl-title s) (%symbytes (%cons (intl-upper-code (%car (str-codes s 0))) (map intl-lower-code (%cdr (str-codes s 0))))))
+(define (intl-title s)
+  (let ((cs (str-codes s 0)))
+    (if (%null? cs) EMPTY (%symbytes (%cons (intl-upper-code (%car cs)) (map intl-lower-code (%cdr cs)))))))
 (define (intl-join xs)
   (cond ((%null? xs) EMPTY)
         ((%null? (%cdr xs)) (%car xs))
@@ -150,7 +152,8 @@
         ((tbl-has? avail (intl-join subs)) #t)
         (else (intl-match? avail (intl-drop-last subs)))))
 (define (intl-drop-last subs)
-  (if (%null? (%cdr subs)) (quote ()) (%cons (%car subs) (intl-drop-last (%cdr subs)))))
+  (if (%null? subs) subs
+    (if (%null? (%cdr subs)) (quote ()) (%cons (%car subs) (intl-drop-last (%cdr subs))))))
 (define (intl-match-of avail tag) (intl-match? avail (intl-base-subtags (intl-split tag))))
 (define (intl-first-match avail requested)
   (cond ((%null? requested) (quote ()))

@@ -117,7 +117,10 @@
 (define (dtf-untag e) (%cdr e))
 (define (dtf-text parts) (%symbytes (rev (dtf-codes parts (quote ())))))
 (define (dtf-codes parts acc)
-  (if (%null? parts) acc (dtf-codes (%cdr parts) (rev-onto (str-codes (%car (%cdr (%car parts))) 0) acc))))
+  (if (%null? parts) acc
+    (let ((t (%car parts)))
+      (if (%null? t) (dtf-codes (%cdr parts) acc)
+          (dtf-codes (%cdr parts) (rev-onto (str-codes (%car (%cdr t)) 0) acc))))))
 (define (dtf-format o v) (dtf-text (dtf-parts-of o v)))
 (define (dtf-bound o)
   (if (dtf-has? o (quote bound)) (intl-slot o (quote bound))
@@ -171,5 +174,5 @@
     (app head
          (app (dtf-tag (quote startRange) (dtf-drop-n a s0))
               (%cons (dtf-sep-tagged o) (dtf-tag (quote endRange) (dtf-drop-n b s0)))))))
-(define (dtf-drop-n xs n) (if (%eq? n 0) xs (dtf-drop-n (%cdr xs) (- n 1))))
+(define (dtf-drop-n xs n) (if (%eq? n 0) xs (if (%null? xs) xs (dtf-drop-n (%cdr xs) (- n 1)))))
 (define (dtf-tag src parts) (map (fn (p) (%cons src p)) parts))
