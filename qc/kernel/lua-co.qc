@@ -110,7 +110,7 @@
 (define MAX-C-CALLS 200)
 (define C-OVERFLOW "C stack overflow")
 (define CLOSE-SIG (quote close-signal))
-(define C-POS "[C]:-1: ")
+(define C-POS (%cons "[C]" -1))
 (define C-REC-NAME (quote ()))
 (define PROT-THIS (box (quote ())))
 (define PCALL-REC (%cons (quote function) "pcall"))
