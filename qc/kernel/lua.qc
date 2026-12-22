@@ -340,6 +340,8 @@
         ((%eq? op (quote <=)) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (if (%le x y) #t #f) (ap x y da db)))))
         ((%eq? op (quote >)) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (if (%lt y x) #t #f) (ap x y da db)))))
         ((%eq? op (quote >=)) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (if (%le y x) #t #f) (ap x y da db)))))
+        ((%eq? op (quote ==)) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (if (%eq x y) #t #f) (eq-apply x y)))))
+        ((%eq? op (quote ~=)) (fn (env) (let* ((x (a env)) (y (b env))) (if (ints? x y) (if (%eq x y) #f #t) (if (eq-apply x y) #f #t)))))
         (else (fn (env) (let* ((x (a env)) (y (b env))) (ap x y da db))))))
 (define (cx-unop e h sc)
   (let ((a (cx (kid e 1) sc)) (s (site-of e (kid e 1) sc)))
