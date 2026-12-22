@@ -35,7 +35,11 @@ fn parser_in(lang: &str, root: Option<&str>) -> Result<String, String> {
         None => files.iter().map(|f| compiled(f).to_owned()).collect(),
         Some(r) => files.iter().map(|f| super::source::checked_text(&format!("{r}/{f}"))).collect::<Result<_, _>>()?,
     };
-    expand(&format!("{}\n{entry}", text.join("\n")))
+    let text = format!("{}\n{entry}", text.join("\n"));
+    match root {
+        None => super::lua_kernel::expand_once(&format!("parser-{lang}"), &text),
+        Some(_) => expand(&text),
+    }
 }
 
 /// A byte list as KQ quoted data.

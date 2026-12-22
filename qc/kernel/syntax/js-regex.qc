@@ -57,9 +57,10 @@
   (if (%eq c 94) (if RX-M (list (quote mbol)) (list (quote bol))) (if RX-M (list (quote meol)) (list (quote eol)))))
 (define (rx-esc-anchor b)                                          ; \A start, \z end, \Z end or before a final line end
   (case b ((65) (list (quote bol))) ((122) (list (quote eol))) ((90) (list (quote lteol))) (else (list (quote wordb) (if (%eq b 66) 1 0)))))
-(define (rx-names-alist xs)                                        ; (SYMBOL . GROUP) per named group, newest first
-  (if (%null? xs) (quote ())
-      (%cons (%cons (%symbytes (rx-utf8-all (%car (%car xs)))) (%cdr (%car xs))) (rx-names-alist (%cdr xs)))))
+(define (rx-names-alist xs) (rx-names-go xs (quote ())))            ; (SYMBOL . GROUP) per named group, in pattern order
+(define (rx-names-go xs acc)                                       ; xs is newest first: consing it reverses it back
+  (if (%null? xs) acc
+      (rx-names-go (%cdr xs) (%cons (%cons (%symbytes (rx-utf8-all (%car (%car xs)))) (%cdr (%car xs))) acc))))
 (define (rx-idx-of nm xs)                                          ; the group of name nm (code points), or -1
   (cond ((%null? xs) -1) ((rx-same? nm (%car (%car xs))) (%cdr (%car xs))) (else (rx-idx-of nm (%cdr xs)))))
 
