@@ -18,7 +18,6 @@
     (if (if (%null? mode) #t (if (str? mode) (mode-has? (sym-codes mode) code) #t)) (quote ())
         (%symcat (%symcat (%symcat (%symcat "attempt to load a " kind) " chunk (mode is '") mode) "')"))))
 (define DUMP-HEAD (%symbytes (quote (27 76 117 97 84 0 25 147 13 10 26 10 4 8 8 120 86 0 0 0 0 0 0 0 0 0 0 0 40 119 64))))
-(define DUMP-HEADER-LEN 31)
 (define DUMP-STRIP-INDEX 31)
 (define DUMP-HEAD-LEN 32)
 (define DUMP-TRUNC "truncated chunk")

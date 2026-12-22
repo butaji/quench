@@ -75,7 +75,6 @@
          (tm (%symcat (inst-pad2 (inst-nth hms 0)) (%symcat COLON-SYM (%symcat (inst-pad2 (inst-nth hms 1)) (%symcat COLON-SYM (%symcat (inst-pad2 (inst-nth hms 2)) (%symcat frs (quote Z)))))))))
     (%symcat (pd-text (pd-of-day (%car sp)) EMPTY) (%symcat (quote T) tm))))
 (define (inst-nth xs i) (if (= i 0) (%car xs) (inst-nth (%cdr xs) (- i 1))))
-(define (inst-colon s i) (if (= (tcode s i) 58) (+ i 1) i))
 (define (inst-parse s)
   (let ((r (iso-parse s)))
     (if (if (= (%load r ISO-FORM) ISO-FORM-DATE) (if (= (%load r ISO-TIME) 1) (if (= (%load r ISO-HASOFF) 1) #t (= (%load r ISO-Z) 1)) #f) #f)

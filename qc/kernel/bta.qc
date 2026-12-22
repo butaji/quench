@@ -371,14 +371,6 @@
           (let ((a (ann root)))
             (begin (map ann-copy COPIED)
             (list a LT (map (fn (f) (list (%cdr f) (%car f) (mem? (%car f) snames))) FREES) (if (%eq EXTERN 0) (quote ()) (top-pairs LT))))))))))
-(define (bta-explain term snames) (begin (bta term snames) (explain-ids 1 NID (quote ()))))
-(define (explain-ids i n acc)
-  (if (%lt n i) acc
-      (explain-ids (%add i 1) n
-        (if (%eq? (%kind (%load NAMEOF i)) (quote sym))
-            (if (bit? i LIFTED) (%cons (list (quote lifted) (%load NAMEOF i) (unit-name (%load WHY i)) (%load LINE i)) acc)
-                (if (dyn? (%load A1 i)) (%cons (list (%load NAMEOF i) (unit-name (%load WHY i)) (%load LINE i)) acc) acc))
-            acc))))
 (define (unit-name u) (if (%eq u 0) (quote root) (let ((n (%load NAMEOF u))) (if (%eq? (%kind n) (quote sym)) n u))))
 (define (mix term division) (spec (bta term (map (fn (d) (%car d)) division)) division))
 (define (mix-reversed term division) (spec-rounds (bta term (map (fn (d) (%car d)) division)) division 1))
