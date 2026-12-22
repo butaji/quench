@@ -48,4 +48,3 @@
         (if (%eq? w (quote expected)) (let ((t (%sys-read (expected-file f)))) (if (%null? t) (quote <no-expected-file>) t))
             (let ((hit (keep (fn (r) (%eq? (%symcat (nth row 1) (%car r)) f)) (%cdr w))))
               (if (%null? hit) (quote <not-in-table>) (nth (%car hit) 1)))))))
-(define (first-form s) (let ((p (%sys-parse s))) (if (%eq? (%kind p) (quote list)) (if (%null? p) (quote ()) (%car p)) p)))
