@@ -24,7 +24,7 @@
 (define (pair-shape cx e)
   (let ((i (site-of! cx (%symcat (quote shape:) (%sys-show e)))))
     (let ((s (site cx i)))
-      (begin (if (s-pair? s) 0 (begin (pair-site! cx i) (stated-field! cx s (quote %car) (part e 1)) (stated-field! cx s (quote %cdr) (part e 2))))
+      (begin (if (s-pair? s) 0 (begin (pair-site! cx i) (%store s 14 (quote stated)) (stated-field! cx s (quote %car) (part e 1)) (stated-field! cx s (quote %cdr) (part e 2))))
              (made 8 MOST LEAST (list i))))))
 (define (block-shape cx e)
   (let ((i (site-of! cx (%symcat (quote shape:) (%sys-show e)))))
