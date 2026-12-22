@@ -109,7 +109,7 @@
 (define (re-memo-key node i cnt)
   (+ (* i (+ 1 (if (< (kid node 3) 0) (kid node 2) (kid node 3)))) (re-memo-cnt node cnt)))
 (define (re-gen node s i d caps k cnt memo)
-  (if memo
+  (if (%eq? (%kind memo) (quote ptr))
       (let ((key (re-memo-key node i cnt)))
         (if (tbl-has? memo key) #f
             (let ((r (re-gen-body node s i d caps k cnt memo)))
