@@ -150,8 +150,8 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
     thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
     if MAKING.get() { return Ok(None) }
     let text = lowering()?;
-    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), &text);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&text, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
     let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
     if !path.exists() {
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
@@ -179,7 +179,7 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
         .output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("clif: the lowerer failed: {}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
+    let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
     match super::read::read_all(&text)?.pop() {
         Some(Value::Pair(q)) => list(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
         _ => Err("clif: the lowerer wrote nothing".into()),
