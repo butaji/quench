@@ -392,7 +392,7 @@
 (define (index-of f) (if (if (%eq (f-kinds f) 1) (one-value? f) 0) (f-lo f) (quote rest)))
 (define (block-get cx f i)
   (if (known-sites? f)
-      (join-over cx (fn (s) (if (if (s-fn s) 1 (s-pair? s)) NONE (let ((r (if (declared-field cx s i) (decl-read cx (declared-field cx s i) f) 0))) (if r r (site-read cx s i)))))
+      (join-over cx (fn (s) (if (if (s-fn s) 1 (s-pair? s)) NONE (let ((r (if (declared-field cx s i) (decl-read cx (declared-field cx s i) f s) 0))) (if r r (site-read cx s i)))))
                  (f-sites f) NONE)
       (let ((r (if (%eq? i 3) (tag-read cx (tag-rows (declared-f-of cx (quote mkobj) 3)) f) 0))) (if r r TOP))))
 (define (site-read cx s i) (if (s-leaked? s) TOP (if (index? i) (either cx (cell-read cx (field-cell cx s i)) (cell-read cx (field-cell cx s (quote rest)))) (cell-read cx (all-cell cx s)))))
