@@ -240,10 +240,11 @@
 (define (chunk!)
   (let ((b (block! 0 (quote ())))) (expect! (quote <eof>)) (undefined-gotos!) (list (quote chunk) b CHUNK)))
 ; a block: its locals (vars, declared at its start) end with it; a loop block resolves its breaks; the
-; pending gotos it leaves move out to the enclosing block, their level lowered to the block's
+; pending gotos it leaves move out to the enclosing block, their level lowered to the block's. PEND holds
+; only this block's gotos while it is parsed: an enclosing block's pending gotos are not its to solve
 (define (block! loop? vars)
   (let ((act ACTIVE) (nact NACT) (labels LABELS) (bnact BNACT) (pend PEND))
-    (set! BNACT NACT)
+    (set! BNACT NACT) (set! PEND (quote ()))
     (declare-all! vars)
     (let ((xs (quote ())) (go 1))
       (while (if go (not (block-follows?)) 0)

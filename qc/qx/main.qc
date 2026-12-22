@@ -165,11 +165,14 @@
   (let ((ok (%sys-eval (quote bc) (list (kept p) (list (quote %symbytes) (quoted (bytes src))) (list (quote %symbytes) (quoted (bytes name))) (quoted (if (module? src name) (quote module) (quote script)))) slot)))
     (if ok (let ((v (%sys-value slot))) (if (if (%eq? (%kind v) (quote list)) (%eq? (%car v) (quote error)) #f) (begin (%sys-eval (quote bc) (quoted (%sys-text (%cdr v))) slot) #f) #t)) #f)))
 (define (tree-or-fail p src name slot) (if (tree! p src name slot) (kept slot) (fail (%sys-value slot))))
-(define (file-tree! lang file slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (read-text file) file slot)))
+; a chunk's text as Lua loads it: a first line that starts with '#' is left out, its newline kept (lines keep their numbers)
+(define (chunk-src src) (if (%eq? (%symbyte src 0) 35) (text (drop-line (bytes src))) src))
+(define (drop-line bs) (if (%null? bs) bs (if (%eq? (%car bs) 10) bs (drop-line (%cdr bs)))))
+(define (file-tree! lang file slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (chunk-src (read-text file)) file slot)))
 ; a text argument as the command line gives it: a string literal reads as (quote TEXT)
 (define (quoted-text x) (if (%eq? (%kind x) (quote list)) (%car (%cdr x)) x))
 ; the same, with the text pre put before the file's text on its first line (no newline: the lines keep their numbers)
-(define (file-tree-pre! lang file pre slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (cat (list pre " " (read-text file))) file slot)))
+(define (file-tree-pre! lang file pre slot) (begin (parser! lang (ROOT) 1) (tree-or-fail 1 (cat (list pre " " (chunk-src (read-text file)))) file slot)))
 
 ; ---- languages as terms
 ; the shared cores: lang.qc, then qc/kernel/lib/*.qc (f64.qc first), then the language's files
@@ -177,7 +180,7 @@
   (in-roots (append (%cons "qc/kernel/lang.qc" (%cons "qc/kernel/lib/f64.qc"
                      (map (fn (n) (cat (list "qc/kernel/lib/" n))) (keep (fn (n) (if (ends? ".qc" n) (not (%eq? n "f64.qc")) #f)) (%sys-list (in-root "qc/kernel/lib"))))))
                     files)))
-(define (LUA-FILES) (quote ("qc/kernel/lua-num.qc" "qc/kernel/lua-pat.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-str.qc")))
+(define (LUA-FILES) (quote ("qc/kernel/lua-num.qc" "qc/kernel/lua-pat.qc" "qc/kernel/lua.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc")))
 ; js.qc, then every qc/kernel/js-*.qc in name order
 (define (JS-FILES) (%cons "qc/kernel/js.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (ends? ".qc" n) #f)) (%sys-list (in-root "qc/kernel"))))))
 (define (LUA-ARGS) (quote (1 1 1)))

@@ -1,5 +1,5 @@
 ; lang.qc: the core that Lua and JS are both written on, in surface QC. A language file defines the rows where
-; they differ: (truthy? v), (text-sym? v), (tostr v), (binop op), (call f this args), (cx-global name) and
+; they differ: (truthy? v), (text-sym? v), (tostr v), (binop op), (call f this args), (cx-global name sc) and
 ; (set-global name v). A function literal's frame holds its names (this first when lead), then its locals.
 
 (define NORMAL (quote normal)) (define BREAK (quote break)) (define CONT (quote continue)) (define RET (quote return))
