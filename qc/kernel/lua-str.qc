@@ -273,7 +273,7 @@
   (let* ((d (fdecompose a)) (U (%add (%cdr d) 52)))
     (if (%le -126 U)
         (%or sign (%or (%shl (%add U 127) 23) (%shr (%sub (%car d) INT52) 29)))
-        (%or sign (%f2i (fscale a 149))))))
+        (%or sign (f->int (fscale a 149))))))
 (define (f32-of-bits b)
   (let* ((E (%and (%shr b 23) 255)) (F (%and b 8388607))
          (v (cond ((%eq? E 255) (if (%eq? F 0) FINF (%fsub FINF FINF)))
