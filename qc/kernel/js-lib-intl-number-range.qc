@@ -22,7 +22,7 @@
   (app (nf-tag "startRange" p) (%cons (%cons "shared" (list "literal" sep)) (nf-tag "endRange" q))))
 (define (nf-misc o k)
   (cldr-get (cldr-get (cldr-numbers (intl-slot o (quote locale))) "miscPatterns-numberSystem-latn") k))
-(define (nf-range-sep o) (let ((pat (nf-misc o "range"))) (tsub pat 3 (- (tlen pat) 3))))
+(define (nf-range-sep o) (let ((pat (nf-misc o "range"))) (if (str? pat) (tsub pat 3 (- (tlen pat) 3)) EMPTY)))
 (define (nf-spaced sep) (if (tprefix? sep " ") sep (%symcat " " (%symcat sep " "))))
 (define (nf-affixes ps)
   (let* ((k (nf-affix-run ps)) (back (nf-affix-run (rev ps))) (n (%sub (len ps) back)))

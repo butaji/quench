@@ -214,7 +214,7 @@
   (let ((kk (kid m 5)) (key (kid m 2)))
     (cond ((%eq? kk 2) (priv-ref (name-of key) sc))
           ((%eq? kk 1) (let ((c (cx key sc))) (fn (env) (to-key (c env)))))
-          (else (let ((k (to-key (name-of key)))) (fn (env) k))))))
+          (else (cx-const (name-key key))))))
 (define (cx-class-member m sc)
   (let ((kind (name-of (kid m 1))))
     (cond ((%eq? kind (quote static-block)) (cx-static-block m sc))
