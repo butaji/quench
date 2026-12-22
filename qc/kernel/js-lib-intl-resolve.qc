@@ -37,7 +37,7 @@
 (define (intl-ns-fill t rows)
   (if (%null? rows) t
       (let ((ds (cldr-get (%cdr (%car rows)) "_digits")))
-        (begin (if (%null? ds) 0 (tbl-put! t (%car (%car rows)) (intl-chars ds 0 (tlen ds))))
+        (begin (if (str? ds) (tbl-put! t (%car (%car rows)) (intl-chars ds 0 (tlen ds))) 0)
                (intl-ns-fill t (%cdr rows))))))
 (define (intl-chars s i n)
   (if (< i n) (let ((e (+ i (intl-char-width (tcode s i))))) (%cons (tsub s i e) (intl-chars s e n))) (quote ())))
