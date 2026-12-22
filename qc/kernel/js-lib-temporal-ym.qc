@@ -80,7 +80,7 @@
   (let ((m (ym-code-find c cy (ym-code-sym mc) 1)))
     (if (= m 0) (ym-code-fallback c cy (ym-code-sym mc) ov) m)))
 (define (ym-from-bag v ov)
-  (let* ((c (iso-calendar-arg (js-get v (quote calendar)))) (yy (js-get v (quote year))) (mo (js-get v (quote month))) (mc (js-get v (quote monthCode))))
+  (let* ((c (cal-like-arg (js-get v (quote calendar)))) (yy (js-get v (quote year))) (mo (js-get v (quote month))) (mc (js-get v (quote monthCode))))
     (if (%null? yy) (throw-type (quote missing-date-field))
         (let* ((cy (int-trunc yy))
                (m (cond ((not (%null? mo)) (int-trunc mo))

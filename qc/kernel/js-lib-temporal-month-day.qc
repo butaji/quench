@@ -75,7 +75,7 @@
   (let ((m (ym-code-find c (pmd-cy-ref c) code 1)))
     (if (= m 0) (pmd-from-cal c code d) (pmd-from-fields c (pmd-cy-ref c) m d ov))))
 (define (pmd-from-bag v ov)
-  (let* ((c (iso-calendar-arg (js-get v (quote calendar)))) (d (int-field-required v (quote day)))
+  (let* ((c (cal-like-arg (js-get v (quote calendar)))) (d (int-field-required v (quote day)))
          (mo (js-get v (quote month))) (mc (js-get v (quote monthCode))) (yy (js-get v (quote year))))
     (cond ((not (%null? mo)) (pmd-from-fields c (pmd-bag-year c yy) (int-trunc mo) d ov))
           ((%null? mc) (throw-type (quote missing-date-field)))
