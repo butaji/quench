@@ -1,4 +1,4 @@
-(define (CLASS-CASES) (quote ((keep.qc #t) (resume.qc #t) (bool.qc #t) (bool.qc run "(bool bool text . 5)") (unknown.qc "two classes met in one value and slot 3 was still typed") (narrowed.qc "a test of a stated field made its record impossible"))))
+(define (CLASS-CASES) (quote ((keep.qc #t) (resume.qc #t) (bool.qc #t) (bool.qc run "(bool bool text . 5)") (unknown.qc "two classes met in one value and slot 3 was still typed") (narrowed.qc "a test of a stated field made its record impossible") (narrowed-data.qc "a test of a declared field made its record impossible") (arrow.qc #t) (arrow-any.qc "a function in a field of type fn was still called with typed arguments"))))
 (define (class-job c) (let ((f (%symcat (quote qc/qx/check/class/) (%car c)))) (if (%eq? (nth c 1) (quote run)) (list (qx) (quote run) f) (list (qx) (quote show) (quote types) f))))
 (define (class-verdict c r)
   (let ((st (int-in (nth r 0))) (out (text-or-empty (nth r 2))))

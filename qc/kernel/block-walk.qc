@@ -417,7 +417,7 @@
   (if (%null? is) acc
       (let ((s (site cx (%car is))))
         (call-sites cx (%cdr is) as
-          (cond ((s-leaked? s) (either cx acc (does-anything cx as)))
+          (cond ((if (s-leaked? s) (%eq (arrow? s) 0) 0) (either cx acc (does-anything cx as)))
                 ((%eq? (s-fn s) 0) acc)
                 ((%eq (len (b-params (s-fn s))) (len as)) (either cx acc (call-known cx (s-fn s) as)))
                 (else acc))))))
