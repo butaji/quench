@@ -14,7 +14,7 @@
 (define (install-native-errors r g E rows)
   (if (%null? rows) g
       (let ((row (%car rows)))
-        (begin (set-proto (install-error-ctor g (nth row 0) 1 (%load r (nth row 1)) (error-run r (nth row 1))) E)
+        (begin (set-proto (install-error-ctor g (%car row) 1 (%load r (%car (%cdr row))) (error-run r (%car (%cdr row)))) E)
                (install-native-errors r g E (%cdr rows))))))
 (define (install-error-ctor g name n proto run)
   (let ((f (ctor g name n proto run)))

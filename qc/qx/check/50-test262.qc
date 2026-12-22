@@ -106,6 +106,8 @@
       (let ((bs (bytes out))) (if (prefix? (bytes (quote qx:)) bs) #t (if (find-tail (bytes (quote Error:)) (take bs 10)) #t #f)))))
 (define (async-passed? out) (if (has-text? (quote Test262:AsyncTestFailure) out) #f (has-text? (quote Test262:AsyncTestComplete) out)))
 (define (t262-run-ok c out)
+  (if (prefix? (bytes (quote "(crash ")) (bytes out)) out (t262-judge c out)))
+(define (t262-judge c out)
   (let ((neg (nth c 1)) (err (if (t262-err? out) (if (has-text? (quote "(in promise)") out) #f #t) #f)))
     (if neg
         (if err (if (if (has-text? (nth neg 1) out) #t (%eq? (nth neg 0) (quote parse))) #t out) out)
@@ -113,9 +115,11 @@
 (define (t262-verdict c outs)
   (if (%null? (nth c 3)) (quote module)
       (let first ((os outs)) (if (%null? os) #t (let ((v (t262-run-ok c (%car os)))) (if (%eq? v #t) (first (%cdr os)) v))))))
-(define (t262-out r)
-  (if (= (nth r 0) -1) (quote "(error timeout)")
-      (if (= (nth r 0) 0) (%symcat (nth r 2) (nth r 3)) (cat (list (quote "(error exit ") (itos (nth r 0)) (quote ") ") (nth r 2) (nth r 3))))))
+(define (t262-out i) (t262-out-of (%sys-result i 0) (%sys-result i 2) (%sys-result i 3)))
+(define (t262-out-of st out err)
+  (cond ((= st 0) (%symcat out err))
+        ((if (< st 0) #t (= 0 (%byte-len err))) (cat (list (quote "(crash exit ") (itos st) (quote ") ") out)))
+        (else (cat (list (quote "(error exit ") (itos st) (quote ") ") out err)))))
 (define (flat-line s) (text (map (fn (b) (if (= b 10) 32 (if (= b 9) 32 b))) (take (bytes s) 200))))
 (define (t262-opts ws list-file every by)
   (if (if (%null? ws) #f (%eq? (%car ws) (quote --list))) (t262-opts (%cdr (%cdr ws)) (%car (%cdr ws)) every by)
@@ -145,7 +149,7 @@
 (define (t262-verdicts cs j)
   (if (%null? cs) cs
       (let* ((c (%car cs)) (k (len (nth c 3))))
-        (%cons (t262-verdict c (map (fn (i) (t262-out (map (fn (f) (%sys-result i f)) (quote (0 1 2 3))))) (range j (+ j k))))
+        (%cons (t262-verdict c (map t262-out (range j (+ j k))))
                (t262-verdicts (%cdr cs) (+ j k))))))
 (define (t262-lines ps vs)
   (if (%null? ps) ps

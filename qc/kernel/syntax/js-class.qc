@@ -8,7 +8,7 @@
   (if (cls-reserved-name? (%car nm)) (unexpected)
       (let* ((h (class-heritage sc (%cdr nm)))
              (b (class-body sc (want (%cdr h) (quote {)) (quote ()) (quote ()) 0)))
-        (%cons (class-finish a (%car nm) (%car h) (nth (%car b) 0) (rev (nth (%car b) 1)) (%cdr b))
+        (%cons (class-finish a (%car nm) (%car h) (%car (%car b)) (rev (%car (%cdr (%car b)))) (%cdr b))
                (nx (%cdr b))))))
 (define (class-heritage cx t)
   (if (tk? t (quote extends)) (lhs cx (nx t)) (%cons (quote ()) t)))
