@@ -38,7 +38,7 @@ pub fn print<'a>(unit: &'a Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>>
         let items = kids(f, "func")?;
         let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(items[1], module)?);
         let builder = FunctionBuilder::new(&mut func, &mut fctx);
-        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new(), sigs: HashMap::new(), refs: HashMap::new() };
+        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", write(items[0])))?;
         let Fn { mut builder, .. } = p;
         builder.seal_all_blocks();
@@ -110,27 +110,6 @@ fn signature(v: &Datum, module: &Unit) -> R<Signature> {
     Ok(sig)
 }
 
-fn intcc(c: &str) -> R<IntCC> {
-    Ok(match c {
-        "eq" => IntCC::Equal,
-        "ne" => IntCC::NotEqual,
-        "slt" => IntCC::SignedLessThan,
-        "sle" => IntCC::SignedLessThanOrEqual,
-        "sge" => IntCC::SignedGreaterThanOrEqual,
-        "ult" => IntCC::UnsignedLessThan,
-        "ule" => IntCC::UnsignedLessThanOrEqual,
-        c => return Err(format!("no int condition {c}")),
-    })
-}
-
-fn floatcc(c: &str) -> R<FloatCC> {
-    Ok(match c {
-        "eq" => FloatCC::Equal,
-        "lt" => FloatCC::LessThan,
-        c => return Err(format!("no float condition {c}")),
-    })
-}
-
 fn arg<'a>(op: &str, a: &[&'a Datum], i: usize) -> R<&'a Datum> {
     a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"))
 }
@@ -154,25 +133,20 @@ fn offset(v: &Datum) -> R<i32> {
 type Binary = fn(&mut FunctionBuilder<'_>, Value, Value) -> Value;
 type Convert = fn(&mut FunctionBuilder<'_>, Type, Value) -> Value;
 
-fn binary(op: &str) -> Option<Binary> {
-    Some(match op {
-        "iadd" => |b, x, y| b.ins().iadd(x, y),
-        "isub" => |b, x, y| b.ins().isub(x, y),
-        "imul" => |b, x, y| b.ins().imul(x, y),
-        "sdiv" => |b, x, y| b.ins().sdiv(x, y),
-        "srem" => |b, x, y| b.ins().srem(x, y),
-        "band" => |b, x, y| b.ins().band(x, y),
-        "bor" => |b, x, y| b.ins().bor(x, y),
-        "bxor" => |b, x, y| b.ins().bxor(x, y),
-        "ishl" => |b, x, y| b.ins().ishl(x, y),
-        "ushr" => |b, x, y| b.ins().ushr(x, y),
-        "sshr" => |b, x, y| b.ins().sshr(x, y),
-        "fadd" => |b, x, y| b.ins().fadd(x, y),
-        "fsub" => |b, x, y| b.ins().fsub(x, y),
-        "fmul" => |b, x, y| b.ins().fmul(x, y),
-        "fdiv" => |b, x, y| b.ins().fdiv(x, y),
-        _ => return None,
-    })
+macro_rules! binary {
+    ($($name:ident)*) => {
+        fn binary(op: &str) -> Option<Binary> {
+            Some(match op {
+                $(stringify!($name) => |b, x, y| b.ins().$name(x, y),)*
+                _ => return None,
+            })
+        }
+    };
+}
+
+binary! {
+    iadd isub imul sdiv srem band bor bxor ishl ushr sshr
+    fadd fsub fmul fdiv
 }
 
 fn convert(op: &str) -> Option<Convert> {
@@ -190,8 +164,6 @@ struct Fn<'a, 'f> {
     module: &'a mut Unit,
     vals: HashMap<&'a str, Value>,
     blocks: HashMap<&'a str, ir::Block>,
-    sigs: HashMap<*const Datum, ir::SigRef>,
-    refs: HashMap<&'a str, ir::FuncRef>,
 }
 
 fn is_cold(items: &[&Datum]) -> bool {
@@ -246,26 +218,12 @@ impl<'a> Fn<'a, '_> {
     }
 
     fn sig(&mut self, r: &'a Datum) -> R<ir::SigRef> {
-        if let Some(&s) = self.sigs.get(&(r as *const Datum)) {
-            return Ok(s);
-        }
-        let s = self.builder.import_signature(signature(r, self.module)?);
-        self.sigs.insert(r as *const Datum, s);
-        Ok(s)
+        Ok(self.builder.import_signature(signature(r, self.module)?))
     }
 
     fn func(&mut self, sig: &'a Datum, name: &'a Datum) -> R<ir::FuncRef> {
-        let name = sym(name)?;
-        if let Some(&f) = self.refs.get(name) {
-            return Ok(f);
-        }
-        let id = match self.module.id(name) {
-            Some(id) => id,
-            None => self.module.declare_shim(name, &signature(sig, self.module)?)?,
-        };
-        let f = self.module.func_ref(id, self.builder.func);
-        self.refs.insert(name, f);
-        Ok(f)
+        let id = self.module.declare_shim(sym(name)?, &signature(sig, self.module)?)?;
+        Ok(self.module.func_ref(id, self.builder.func))
     }
 
     fn target(&mut self, r: &'a Datum) -> R<(ir::Block, Vec<ir::BlockArg>)> {
@@ -283,12 +241,9 @@ impl<'a> Fn<'a, '_> {
             [] => return Err("an empty instruction".into()),
         };
         let results = self.op(op, args)?;
-        match (dst, results.first()) {
-            (Some(d), Some(&v)) => {
-                self.vals.insert(d, v);
-            }
-            (Some(_), None) => return Err(format!("{op} gives no result")),
-            (None, _) => {}
+        if let Some(d) = dst {
+            let &v = results.first().ok_or_else(|| format!("{op} gives no result"))?;
+            self.vals.insert(d, v);
         }
         Ok(())
     }
@@ -324,11 +279,26 @@ impl<'a> Fn<'a, '_> {
             }
             "ineg" => self.val(n(0)?).map(|x| self.builder.ins().ineg(x))?,
             "icmp" => {
-                let (cc, x, y) = (intcc(sym(n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                let cc = match sym(n(0)?)? {
+                    "eq" => IntCC::Equal,
+                    "ne" => IntCC::NotEqual,
+                    "slt" => IntCC::SignedLessThan,
+                    "sle" => IntCC::SignedLessThanOrEqual,
+                    "sge" => IntCC::SignedGreaterThanOrEqual,
+                    "ult" => IntCC::UnsignedLessThan,
+                    "ule" => IntCC::UnsignedLessThanOrEqual,
+                    c => return Err(format!("no int condition {c}")),
+                };
+                let (x, y) = (self.val(n(1)?)?, self.val(n(2)?)?);
                 self.builder.ins().icmp(cc, x, y)
             }
             "fcmp" => {
-                let (cc, x, y) = (floatcc(sym(n(0)?)?)?, self.val(n(1)?)?, self.val(n(2)?)?);
+                let cc = match sym(n(0)?)? {
+                    "eq" => FloatCC::Equal,
+                    "lt" => FloatCC::LessThan,
+                    c => return Err(format!("no float condition {c}")),
+                };
+                let (x, y) = (self.val(n(1)?)?, self.val(n(2)?)?);
                 self.builder.ins().fcmp(cc, x, y)
             }
             "load" => {

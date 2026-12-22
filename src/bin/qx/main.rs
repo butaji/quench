@@ -1,6 +1,8 @@
 
 use ql::kernel::{Value, list, read, run_source, show, source, write};
 
+const BIG_STACK: usize = 256 << 20;
+
 const DRIVER: [&str; 2] = ["qc/kernel/lib/table.qc", "qc/qx/main.qc"];
 const SURFACE: &str = "qc/kernel/surface.qc";
 
@@ -14,27 +16,22 @@ fn root() -> Result<String, String> {
 
 fn main() {
     let exe = std::env::current_exe().map_or_else(|_| "qx".to_owned(), |p| p.to_string_lossy().into_owned());
-    let run = ql::big_stack().spawn(move || {
+    let run = std::thread::Builder::new().stack_size(BIG_STACK).spawn(move || {
         let root = root()?;
         ql::kernel::set_root(&root);
         let args: Vec<String> = [exe, root].into_iter().chain(std::env::args().skip(1)).collect();
         ql::kernel::sys::set_args(&args);
         drive()
     });
-    let result = run.map_err(|e| e.to_string()).and_then(|h| h.join().unwrap_or_else(|_| Err("the driver panicked".into())));
-    if let Err(e) = result {
+    if let Err(e) = run.map_err(|e| e.to_string()).and_then(|h| h.join().unwrap_or_else(|_| Err("the driver panicked".into()))) {
         eprintln!("qx: {e}");
         std::process::exit(1);
     }
 }
 
 fn drive() -> Result<(), String> {
-    let mut forms = Vec::new();
-    for f in DRIVER {
-        forms.extend(read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))?);
-    }
-    let program = list(forms);
-    let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&program), source(SURFACE)?);
+    let forms = DRIVER.iter().map(|f| read(source(f)?.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
+    let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
     match run_source(write(&run_source(expansion.as_bytes())?).as_bytes())? {
         Value::Int(0) => Ok(()),
         v => Err(show(&v)),

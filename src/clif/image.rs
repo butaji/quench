@@ -16,8 +16,7 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
     if bodies.len() != n {
         return Err(format!("image: {} entries compiled, {n} laid out", bodies.len()));
     }
-    let mut bytes = vec![0u8; arena.used()];
-    unsafe { std::ptr::copy_nonoverlapping(base as *const u8, bytes.as_mut_ptr(), bytes.len()) };
+    let mut bytes = unsafe { std::slice::from_raw_parts(base as *const u8, arena.used()) }.to_vec();
     drop(arena);
     let table = shim_table(base, &shims, &mut bytes);
     let table_at = bytes.len();
@@ -35,7 +34,7 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
 fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
     let mut names: Vec<&str> = Vec::new();
     let mut index = HashMap::new();
-    let mut sites = Vec::with_capacity(shims.len());
+    let mut sites = Vec::new();
     for (site, name) in shims {
         let at = site - base;
         bytes[at..at + 8].fill(0);
@@ -43,7 +42,8 @@ fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
             names.push(name);
             names.len() - 1
         });
-        sites.push(((at as u32).to_le_bytes(), (i as u32).to_le_bytes()));
+        sites.extend((at as u32).to_le_bytes());
+        sites.extend((i as u32).to_le_bytes());
     }
     let mut table = Vec::new();
     table.extend((names.len() as u32).to_le_bytes());
@@ -51,11 +51,8 @@ fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
         table.extend((name.len() as u32).to_le_bytes());
         table.extend(name.as_bytes());
     }
-    table.extend((sites.len() as u32).to_le_bytes());
-    for (at, i) in &sites {
-        table.extend(at);
-        table.extend(i);
-    }
+    table.extend((shims.len() as u32).to_le_bytes());
+    table.extend(sites);
     table
 }
 
@@ -68,8 +65,7 @@ pub fn map_image(base: usize, image: &[u8]) -> R<()> {
 
 pub unsafe fn link_shims(base: usize, n: usize, shim: impl Fn(&str) -> Option<usize>) -> R<Vec<usize>> {
     let word = |at: usize| unsafe { ((base + at) as *const u32).read_unaligned() } as usize;
-    let magic = unsafe { std::slice::from_raw_parts(base as *const u8, IMAGE_MAGIC.len()) };
-    if magic != IMAGE_MAGIC || word(IMAGE_MAGIC.len()) != n {
+    if unsafe { std::slice::from_raw_parts(base as *const u8, IMAGE_MAGIC.len()) } != IMAGE_MAGIC || word(IMAGE_MAGIC.len()) != n {
         return Err("not a code image for this interpreter".into());
     }
     let offsets = (0..n).map(|i| word(HEAD + WORD * i)).collect();
