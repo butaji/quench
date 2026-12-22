@@ -74,7 +74,6 @@
         (sp-splice-go s pat rep (%cdr ps) (+ p (tlen pat))
                       (tpush (sp-replacement s pat rep p) (tpush-range s k p acc))))))
 (define (sp-splice s pat rep ps) (tbuild (sp-splice-go s pat rep ps 0 (quote ()))))
-(define (sp-take xs n) (if (if (%null? xs) #t (< n 1)) (quote ()) (%cons (%car xs) (sp-take (%cdr xs) (- n 1)))))
 (define (sp-unit-pieces s p acc)
   (let ((c (%symbyte s p)))
     (if (< c 0) acc
@@ -84,8 +83,8 @@
 (define (sp-split-by realm s sep r lim)
   (cond ((= lim 0) (mkarray-in realm (quote ())))
         ((%null? sep) (mkarray-in realm (list s)))
-        ((= (%byte-len r) 0) (mkarray-in realm (sp-take (rev-onto (sp-unit-pieces s 0 (quote ())) (quote ())) lim)))
-        (else (mkarray-in realm (sp-take (tsplit s r) lim)))))
+        ((= (%byte-len r) 0) (mkarray-in realm (take (rev-onto (sp-unit-pieces s 0 (quote ())) (quote ())) lim)))
+        (else (mkarray-in realm (take (tsplit s r) lim)))))
 
 (define (sp-utf8 cp acc) (u16-utf8-push cp acc))
 (define (sp-unit16 v) (%and (to-int32 v) 65535))
