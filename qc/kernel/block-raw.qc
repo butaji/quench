@@ -65,7 +65,7 @@
   (case op
     ((%state) (at-sites INT (list (%load cx STATE-SITE))))
     ((%addr) (addr-fact cx a))
-    ((%peek) (raw-get cx (%car as) a))
-    (else (begin (raw-put! cx (%car as) a b) b))))
+    ((%peek) (raw-get cx (first-of as 0) a))
+    (else (begin (raw-put! cx (first-of as 0) a b) b))))
 (define (raw-open! cx)
   (begin (%store cx RAW (cell)) (%store cx STATE-SITE (site-new! cx 0)) (%store (site cx (%load cx STATE-SITE)) 4 1)))

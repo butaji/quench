@@ -59,7 +59,8 @@
   (let ((ss (syms res)) (ps (syms prog)) (own (app (binders prog) (syms prog))))
     (app (name-finding (interp-names interp ss own)) (app (left-finding res (residual-texts prog)) (app (frame-finding ss ps) (app (kind-finding ss ps) (app (call-finding prog res) (app (more-finding (quote work) work prog res) (more-finding (quote tests) tests prog res)))))))))
 (define (uniq xs) (if (%null? xs) xs (if (mem? (%car xs) (%cdr xs)) (uniq (%cdr xs)) (%cons (%car xs) (uniq (%cdr xs))))))
-(define (p1-cases)
+(define (p1-cases) (app (p1-cases-a) (p1-cases-b)))
+(define (p1-cases-a)
   (quote ((01-fact 10 3628800
            (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x))))
           (02-fib 15 610
@@ -77,8 +78,9 @@
           (07-static-table 3 9
            (let ((table (quote ((1 2) (2 4) (3 6))))
                  (look (fn (k t) (if (%eq k (%car (%car t))) (%car (%cdr (%car t))) (look k (%cdr t))))))
-             (fn (x) (%add x (look 3 table)))))
-          (08-number-reader "-0x1F" -31
+             (fn (x) (%add x (look 3 table))))))))
+(define (p1-cases-b)
+  (quote ((08-number-reader "-0x1F" -31
            (let ((digit? (fn (c) (if (%le 48 c) (%le c 57) 0)))
                  (xdigit? (fn (c) (if (if (%le 48 c) (%le c 57) 0) 1
                                     (if (if (%le 97 c) (%le c 102) 0) 1

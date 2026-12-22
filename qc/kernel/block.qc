@@ -92,7 +92,7 @@
   (let ((ls (meet-lits a b)))
     (let ((k (met-range a b (%and (%and (f-kinds a) (f-kinds b)) (if (%null? ls) (%xor ANY (SYM)) ANY)))))
     (whole k (hi-of (lo-in a k) (lo-in b k)) (lo-of (hi-in a k) (hi-in b k)) ls
-          (cond ((%eq (%and k HELD) 0) (quote ())) ((known-sites? a) (if (known-sites? b) (fewer (f-sites a) (f-sites b)) (f-sites a))) ((%null? (f-sites b)) (if (%eq k 1) (ANYWHERE) (quote ()))) (else (f-sites b)))))))
+          (cond ((%eq (%and k HELD) 0) (if (%eq (f-kinds a) 1) (f-sites a) (quote ()))) ((known-sites? a) (if (known-sites? b) (fewer (f-sites a) (f-sites b)) (f-sites a))) ((%null? (f-sites b)) (if (%eq k 1) (ANYWHERE) (quote ()))) (else (f-sites b)))))))
 (define (met-range a b k) (if (%lt (lo-of (hi-in a k) (hi-in b k)) (hi-of (lo-in a k) (lo-in b k))) (%and k (%xor ANY 1)) k))
 (define (fewer xs ys) (if (longer? xs ys) ys xs))
 (define (longer? xs ys) (if (%null? xs) 0 (if (%null? ys) 1 (longer? (%cdr xs) (%cdr ys)))))

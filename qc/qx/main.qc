@@ -12,7 +12,7 @@
 (define (bytes s) (let loop ((i (- (%byte-len s) 1)) (acc (quote ()))) (if (< i 0) acc (loop (- i 1) (%cons (%symbyte s i) acc)))))
 (define (text bs) (%symbytes bs))
 (define (cat xs) (if (%null? xs) "" (if (%null? (%cdr xs)) (%car xs) (cat (cat-pairs xs)))))
-(define (cat-pairs xs) (if (if (%null? xs) #t (%null? (%cdr xs))) xs (%cons (%symcat (%car xs) (%car (%cdr xs))) (cat-pairs (%cdr (%cdr xs))))))
+(define (cat-pairs xs) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (%cons (%symcat (%car xs) (%car (%cdr xs))) (cat-pairs (%cdr (%cdr xs)))))))
 (define (digits n acc) (if (< n 10) (%cons (+ 48 n) acc) (digits (/ n 10) (%cons (+ 48 (%rem n 10)) acc))))
 (define (itos n) (if (< n 0) (%symcat "-" (itos (- 0 n))) (text (digits n (quote ())))))
 (define (ends? s x) (let ((n (%byte-len s)) (m (%byte-len x))) (if (< m n) #f (same-from? s x 0 (- m n) n))))
@@ -164,7 +164,7 @@
         (if in? (case c ((92) (comment-line t (+ i 2) line #t)) ((34) (comment-line t (+ i 1) line #f)) ((10) (comment-line t (+ i 1) (+ line 1) #t)) (else (comment-line t (+ i 1) line #t)))
             (case c ((59) line) ((34) (comment-line t (+ i 1) line #t)) ((10) (comment-line t (+ i 1) (+ line 1) #f)) (else (comment-line t (+ i 1) line #f)))))
       #f))
-(define (sh-line cmd) (begin (%sys-run (list (list "sh" "-c" cmd)) 20000) (if (= (%sys-result 0 0) 0) (%car (lines-of (%sys-result 0 2))) "")))
+(define (sh-line cmd) (begin (%sys-run (list (list "sh" "-c" cmd)) 20000) (if (= (%sys-result 0 0) 0) (let ((ls (lines-of (%sys-result 0 2)))) (if (%null? ls) (quote ()) (%car ls))) "")))
 (define (PUSHED) (pushed-tree (sh-line (cat (list "cd " (ROOT) " && git merge-base origin/v2-experimental HEAD $(git rev-parse -q --verify MERGE_HEAD)")))))
 (define (pushed-tree at)
   (if (%eq? at "") (ROOT)
@@ -356,7 +356,7 @@
 (define (show-types file)
   (each (fn (l) (out (cat (list l (nl)))))
     (image-apply "types" (types-tool)
-                 (with-heap (typed-term file)) 7)))
+                 (list file (forms-in "qc/shapes.qc") (with-heap (typed-term file))) 7)))
 (define (forms-in f) (one-in (cat (list "(" (read-text (in-root f)) ")"))))
 (define (show-value lang pre file args) (show-term-value lang (fn () (file-term! lang pre file args))))
 (define (show-term-value lang term-of)
@@ -442,7 +442,7 @@
           (say-programs names (map (fn (r) (%car r)) each-rows) status lua errs)))))
 (define (say-report n imgs cgs deep? names lua) (image-apply "prof-report" (ex (append (DRIVER) (list (in-root "qc/qx/prof.qc"))) (quote (prof-report))) (list n (%car imgs) cgs deep? names lua (%cdr imgs)) 19))
 (define (cg-names t n i) (if (< i n) (%cons (cat (list "/tmp/qx-prof." t "." (itos i) ".cg")) (cg-names t n (+ i 1))) (quote ())))
-(define (zip-with f xs ys) (if (%null? xs) (quote ()) (%cons (f (%car xs) (%car ys)) (zip-with f (%cdr xs) (%cdr ys)))))
+(define (zip-with f xs ys) (if (%null? xs) (quote ()) (if (%null? ys) (quote ()) (%cons (f (%car xs) (%car ys)) (zip-with f (%cdr xs) (%cdr ys))))))
 (define (rival-totals rivals i)
   (if (%null? rivals) (quote ())
       (if (%null? (%car rivals)) (%cons 0 (rival-totals (%cdr rivals) i))
@@ -452,8 +452,12 @@
 (define (last-line e) (let ((ls (keep (fn (l) (if (< 0 (%byte-len l)) (not (starts? "==" l)) #f)) (lines-of e)))) (if (%null? ls) e (nth-of ls (- (count ls 0) 1)))))
 (define (say-programs names totals status lua errs)
   (if (%null? names) 0
+      (if (%null? totals) 0
+      (if (%null? status) 0
+      (if (%null? lua) 0
+      (if (%null? errs) 0
       (begin (say-program (%car names) (%car totals) (%car status) (%car lua) (%car errs))
-             (say-programs (%cdr names) (%cdr totals) (%cdr status) (%cdr lua) (%cdr errs)))))
+             (say-programs (%cdr names) (%cdr totals) (%cdr status) (%cdr lua) (%cdr errs)))))))))
 (define (say-program name tot st l e)
   (err (list name ": " (if (ran? st) (%symcat (itos tot) " instructions") (%symcat "failed: " (last-line e)))
              (cond ((not (ran? st)) "")
@@ -476,7 +480,7 @@
 (define (text<? a b) (let loop ((i 0)) (let ((x (%symbyte a i)) (y (%symbyte b i))) (if (= x y) (if (< x 0) #f (loop (+ i 1))) (< x y)))))
 (define (msort le xs) (if (%null? xs) xs (merge-runs le (map (fn (x) (list x)) xs))))
 (define (merge-runs le rs) (if (%null? (%cdr rs)) (%car rs) (merge-runs le (merge-pairs le rs))))
-(define (merge-pairs le rs) (if (if (%null? rs) #t (%null? (%cdr rs))) rs (%cons (merge le (%car rs) (%car (%cdr rs))) (merge-pairs le (%cdr (%cdr rs))))))
+(define (merge-pairs le rs) (if (%null? rs) rs (if (%null? (%cdr rs)) rs (%cons (merge le (%car rs) (%car (%cdr rs))) (merge-pairs le (%cdr (%cdr rs)))))))
 (define (merge le a b) (if (%null? a) b (if (%null? b) a (if (le (%car a) (%car b)) (%cons (%car a) (merge le (%cdr a) b)) (%cons (%car b) (merge le a (%cdr b)))))))
 (define (dispatch ws)
   (if (%null? ws) (fail "usage: qx build|check|run|prof|show ...")
@@ -484,7 +488,7 @@
         (case c
           ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r))
           (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show"))))))))
-(define (files-of g rows) (if (%eq? (%car (%car rows)) g) (%cdr (%car rows)) (files-of g (%cdr rows))))
+(define (files-of g rows) (if (%null? rows) (fail (cat (list "no file group " g))) (if (%eq? (%car (%car rows)) g) (%cdr (%car rows)) (files-of g (%cdr rows)))))
 (define (FILES g) (files-of (%sys-text g) (groups-in (one-in (%sys-read (in-root "qc/files.qc"))))))
 (define (DRIVER) (in-roots (FILES (quote driver))))
 (if (ends? ".img" (EXE)) 0 (%seg-bind (lowerer-key) (fn (u) (begin (expand-to! (DRIVER) (quote ()) #t 13) (guard-ex! (ex-key (DRIVER) (quote ())) "driver") (dispatch (WORDS)) (say-steps) 0))))
