@@ -50,7 +50,7 @@
   (let ((ix (%load o T-SLOTS)))
     (%store o T-SLOTS (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
 
-(define G ()) (define OUT ())
+(define G ())
 (define NULL (%alloc 1)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
 (define NINF (%fsub 0.0 POSINF)) (define NEGZ (%fdiv 1.0 NINF))
 (define TDZ (%alloc 1)) (define HOLE (%alloc 1)) (define SHORT (%alloc 1))
@@ -150,7 +150,7 @@
 (define (to-integer v)
   (let ((n (to-number v)))
     (cond ((int? n) n) ((nan? n) 0) ((%feq n POSINF) n) ((%feq n NINF) n)
-          (else (num-norm (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%ffloor n)))))))
+          (else (num-norm (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%fadd 0.0 (%ffloor n))))))))
 (define (same-value a b)
   (if (if (num? a) (num? b) #f)
       (if (if (nan? a) (nan? b) #f) #t (if (%eq? (neg-zero? a) (neg-zero? b)) (num-eq a b) #f))

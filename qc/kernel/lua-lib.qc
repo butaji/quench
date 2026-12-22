@@ -11,7 +11,7 @@
         ((table? v) (quote table))
         ((%eq? (%kind v) (quote fn)) (quote function))
         (else (quote thread))))
-(define (emit! s) (set! OUT (%cons s OUT)))
+(define (emit! s) (%sys-out 1 s))
 
 (define (got-name xs n) (if (%lt n (argc xs)) (obj-type-name (nth xs n)) "no value"))
 (define (want-error xs n fname want)
