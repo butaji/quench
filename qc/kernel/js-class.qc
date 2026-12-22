@@ -111,7 +111,7 @@
     (fn (env home)
       (fn (this args nt)
         (let* ((thb (box this))
-               (e1 (if args? (%cons (box (make-arguments args)) (%cons (box home) (%cons (box nt) (%cons thb env))))
+               (e1 (if args? (%cons (box (make-arguments args 1)) (%cons (box home) (%cons (box nt) (%cons thb env))))
                        (%cons (box home) (%cons (box nt) (%cons thb env)))))
                (e2 (if simple (push-args np args e1) (new-boxes np (quote ()) e1)))
                (e3 (push-locals lexs e2)))
