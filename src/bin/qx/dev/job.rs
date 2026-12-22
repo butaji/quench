@@ -1,5 +1,5 @@
 //! `qx job TIER KIND FILE [ARGS...]`: one program on one tier of the kernel, its outcome on stdout (the
-//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check.qc) runs these as its jobs.
+//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check/) runs these as its jobs.
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
