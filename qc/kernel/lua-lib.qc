@@ -105,10 +105,6 @@
 (define (handler-value h e)
   (let ((hr (protected h (list1 e)))) (if (%eq? (%car hr) OK) (first (%cdr hr)) (quote "error in error handling"))))
 (define (lib-type xs) (list1 (lib-type-name (want-any xs 0 "type"))))
-(define GC-PROBE-WORDS 4097)
-(define (gc-probe count) (if (%eq (gc-st S-GCS) count) (begin (%alloc GC-PROBE-WORDS) (gc-probe count)) 0))
-(define (lib-collect xs) (let ((count (gc-st S-GCS))) (begin (gc-set S-SPENT (gc-st S-BUDGET)) (gc-probe count) (list1 0))))
-
 (define (shift-up t pos i)
   (if (%lt i (%add pos 1)) 0 (begin (set-index t i (index t (%sub i 1)) EMPTY) (shift-up t pos (%sub i 1)))))
 (define (lib-insert xs)
