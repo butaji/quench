@@ -65,7 +65,7 @@
   (let ((r (reset (%cons OK (to-string v)))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
 (define PARSE ())
-(define (js-run-p parse tree path goal) (begin (set! PARSE parse) (set! MAIN-PATH path) (if (%eq? goal (quote module)) (js-run-with (fn () (mod-run-entry path (kid tree 1)))) (js-run tree))))
+(define (js-run-p parse tree path goal) (begin (note-callers! tree) (set! PARSE parse) (set! MAIN-PATH path) (if (%eq? goal (quote module)) (js-run-with (fn () (mod-run-entry path (kid tree 1)))) (js-run tree))))
 (define (mod-run-entry path items) (mod-eval (mod-register path items)))
 (define (settled-check p) (if (%null? p) 0 (if (%eq? (%load (%load p 3) 0) (quote rejected)) (js-throw (%load (%load p 3) 1)) 0)))
 (define (js-run tree) (js-run-with (fn () (script-run PRIMARY (kid tree 1) (quote ())) (quote ()))))
