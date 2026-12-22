@@ -18,7 +18,7 @@
 (define INVLN2 1.44269504088896338700e+00)
 (define EXP-C (list 1.66666666666666657415e-01 -2.77777777770155933842e-03 6.61375632143793436117e-05 -1.65339022054652515390e-06
   4.13813679705723846039e-08))
-(define (exp-reduce x) (let* ((k (if (%lt (ahi x) 0x3ff0a2b2) (if (neg-bit? x) -1 1) (%f2i (%fadd (%fmul INVLN2 x) (if (neg-bit?
+(define (exp-reduce x) (let* ((k (if (%lt (ahi x) 0x3ff0a2b2) (if (neg-bit? x) -1 1) (f->int (%fadd (%fmul INVLN2 x) (if (neg-bit?
   x) -0.5 0.5))))) (t (%i2f k)) (hi (%fsub x (%fmul t LN2HI))) (lo (%fmul t LN2LO))) (list k hi lo (%fsub hi lo))))
 (define (exp-c x) (let ((t (%fmul x x))) (%fsub x (%fmul t (poly t EXP-C)))))
 (define (exp-small x) (let ((c (exp-c x))) (%fsub 1.0 (%fsub (%fdiv (%fmul x c) (%fsub c 2.0)) x))))
@@ -181,7 +181,7 @@
 (define (m-sin x) (let ((ax (ahi x))) (cond ((%le ax 0x3fe921fb) (if (%lt ax 0x3e500000) x (k-sin x 0.0 0))) ((%le 0x7ff00000 ax)
   (m-nan)) (else (let* ((r (rem-pio2 x)) (n (%and (at0 r) 3)) (y0 (at1 r)) (y1 (at2 r))) (cond ((%eq n 0) (k-sin y0 y1
   1)) ((%eq n 1) (k-cos y0 y1)) ((%eq n 2) (fneg (k-sin y0 y1 1))) (else (fneg (k-cos y0 y1)))))))))
-(define (m-cos x) (let ((ax (ahi x))) (cond ((%le ax 0x3fe921fb) (if (%lt ax 0x3e46a09e) (if (%eq (%f2i x) 0) 1.0 (k-cos x 0.0))
+(define (m-cos x) (let ((ax (ahi x))) (cond ((%le ax 0x3fe921fb) (if (%lt ax 0x3e46a09e) (if (%eq (f->int x) 0) 1.0 (k-cos x 0.0))
   (k-cos x 0.0))) ((%le 0x7ff00000 ax) (m-nan)) (else (let* ((r (rem-pio2 x)) (n (%and (at0 r) 3)) (y0 (at1 r)) (y1 (at2 r))) (cond ((%eq n 0) (k-cos y0 y1)) ((%eq n 1) (fneg (k-sin y0 y1 1))) ((%eq n 2) (fneg (k-cos y0 y1))) (else (k-sin y0 y1
   1))))))))
 (define (m-tan x) (let ((ax (ahi x))) (cond ((%le ax 0x3fe921fb) (if (%lt ax 0x3e400000) x (k-tan x 0.0 0))) ((%le 0x7ff00000 ax)
@@ -194,7 +194,7 @@
 (define (rp-exp y) (%and (%shr (%fbits y) 52) 0x7ff))
 (define (rp-round t fq c ct)
 (let* ((w0 (%fmul fq c)) (r (%fsub t w0))) (list r (%fsub (%fmul fq ct) (%fsub (%fsub t r) w0)))))
-(define (rp-finish fq r w) (let ((y0 (%fsub r w))) (list (%f2i fq) y0 (%fsub (%fsub r y0) w))))
+(define (rp-finish fq r w) (let ((y0 (%fsub r w))) (list (f->int fq) y0 (%fsub (%fsub r y0) w))))
 (define (rp-medium x) (let* ((fq (%fsub (%fadd (%fmul x INV-PIO2) REM-TO-INT) REM-TO-INT)) (ex (%shr (ahi x) 20)) (r1 (%fsub x
   (%fmul fq PIO2-1))) (w1 (%fmul fq PIO2-1T)) (rw2 (rp-round r1 fq PIO2-2 PIO2-2T)) (rw3 (rp-round (at0 rw2) fq PIO2-3
   PIO2-3T)) (use2 (%lt 16 (%sub ex (rp-exp (%fsub r1 w1))))) (use3 (if use2 (%lt 49 (%sub ex (rp-exp (%fsub (at0 rw2) (at1 rw2))))) 0)) (rw (if use3 rw3 (if use2 rw2 (list r1 w1))))) (rp-finish fq (at0 rw) (at1 rw))))
@@ -204,12 +204,11 @@
   ((%le ax 0x401c463b) (cond ((%le ax 0x4015fdbc) (if (%eq ax 0x4012d97c) 0 3)) ((%eq ax 0x401921fb) 0) (else 4))) (else 0)))
 (define (rem-pio2 x) (let* ((ax (ahi x)) (n (rp-multiple ax))) (cond ((%le 0x7ff00000 ax) (list 0 (m-nan) (m-nan))) ((%le
   0x413921fb ax) (rp-large x ax)) ((%eq n 0) (rp-medium x)) (else (rp-small x (if (neg-bit? x) (%sub 0 n) n))))))
-(define (rp-large x ax) (let* ((z0 (%bitsf (%or (%and (%fbits x) 0x000fffffffffffff) (%shl 1046 52)))) (t0 (%i2f (%f2i z0))) (z1
-  (%fmul (%fsub z0 t0) TWO24)) (t1 (%i2f (%f2i z1))) (z2 (%fmul (%fsub z1 t1) TWO24)) (tx (list t0 t1 z2)) (nx (cond ((not-zero-f?
-  z2) 3) ((not-zero-f? t1) 2) (else 1))) (r (rpl-large (rp-take tx nx) (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%sub 0
+(define (rp-large x ax) (let* ((z0 (%bitsf (%or (%and (%fbits x) 0x000fffffffffffff) (%shl 1046 52)))) (t0 (%i2f (f->int z0))) (z1
+  (%fmul (%fsub z0 t0) TWO24)) (t1 (%i2f (f->int z1))) (z2 (%fmul (%fsub z1 t1) TWO24)) (tx (cond ((not-zero-f?
+  z2) (list t0 t1 z2)) ((not-zero-f? t1) (list t0 t1)) (else (list t0)))) (r (rpl-large tx (%sub (%shr ax 20) 1046)))) (if (neg-bit? x) (list (%sub 0
   (at0 r)) (fneg (at1 r)) (fneg (at2 r))) r)))
 (define (not-zero-f? v) (if (%feq v 0.0) #f #t))
-(define (rp-take xs n) (if (%eq n 0) () (%cons (%car xs) (rp-take (%cdr xs) (%sub n 1)))))
 (define IPIO2 (list 0xa2f983 0x6e4e44 0x1529fc 0x2757d1 0xf534dd 0xc0db62 0x95993c 0x439041 0xfe5163 0xabdebb 0xc561b7 0x246e3a
   0x424dd2 0xe00649 0x2eea09 0xd1921c 0xfe1deb 0x1cb129 0xa73ee8 0x8235f5 0x2ebb44 0x84e99c 0x7026b4 0x5f7e41 0x3991d6 0x398353
   0x39f49c 0x845f8b 0xbdf928 0x3b1ff8 0x97ffde 0x05980f 0xef2f11 0x8b5a0a 0x6d1f6d 0x367ecf 0x27cb09 0xb74f46 0x3f669e 0x5fea2d
@@ -228,8 +227,8 @@
 (define (rpl-extend q f xs jx jv t t2)
 (if (< t2 t) q (begin (%store f (+ jx t) (%i2f (nth IPIO2 (+ jv t)))) (%store q t (rpl-dot xs f jx t)) (rpl-extend q f xs jx jv
   (+ t 1) t2))))
-(define (rpl-distill-go q iq jz j z) (if (< j 1) z (let ((fw (%i2f (%f2i (%fmul z 5.9604644775390625e-08))))) (%store iq (- jz j)
-  (%f2i (%fsub z (%fmul TWO24 fw)))) (rpl-distill-go q iq jz (- j 1) (%fadd (%load q (- j 1)) fw)))))
+(define (rpl-distill-go q iq jz j z) (if (< j 1) z (let ((fw (%i2f (f->int (%fmul z 5.9604644775390625e-08))))) (%store iq (- jz j)
+  (f->int (%fsub z (%fmul TWO24 fw)))) (rpl-distill-go q iq jz (- j 1) (%fadd (%load q (- j 1)) fw)))))
 (define (rpl-top iq jz q0 z)
 (cond ((< 0 q0) (let* ((top (%load iq (- jz 1))) (i (%shr top (- 24 q0)))) (%store iq (- jz 1) (%sub top (%shl i (- 24 q0))))
   (list i (%shr (%load iq (- jz 1)) (- 23 q0))))) ((= q0 0) (list 0 (%shr (%load iq (- jz 1)) 23))) (else (list 0 (if (%flt z 0.5)
@@ -244,15 +243,15 @@
 (define (rpl-or-go iq i hi acc) (if (< hi i) acc (rpl-or-go iq i (- hi 1) (%or acc (%load iq hi)))))
 (define (rpl-kfind iq k) (if (= (%load iq (- RPL-JK k)) 0) (rpl-kfind iq (+ k 1)) k))
 (define (rpl-settle q f iq xs jx jv q0 jz) (let* ((z1 (fscale (rpl-distill-go q iq jz jz (%load q jz)) q0)) (z2 (%fsub z1 (%fmul
-  8.0 (ffloor (%fmul z1 0.125))))) (n0 (%f2i z2)) (z3 (%fsub z2 (%i2f n0))) (top (rpl-top iq jz q0 z3)) (n1 (+ n0 (at0 top))))
+  8.0 (ffloor (%fmul z1 0.125))))) (n0 (f->int z2)) (z3 (%fsub z2 (%i2f n0))) (top (rpl-top iq jz q0 z3)) (n1 (+ n0 (at0 top))))
   (if (< 0 (at1 top)) (let* ((carry (rpl-complement-go iq jz 0 0)) (zz (begin (rpl-mask iq jz q0) (rpl-round-z z3 (at1 top)
   carry q0)))) (rpl-check q f iq xs jx jv q0 jz (+ n1 1) (at1 top) zz)) (rpl-check q f iq xs jx jv q0 jz n1 (at1 top) z3))))
 (define (rpl-check q f iq xs jx jv q0 jz n ih z) (if (if (%feq z 0.0) (%eq (rpl-or-go iq RPL-JK (- jz 1) 0) 0) #f) (let* ((k
   (rpl-kfind iq 1)) (jz2 (+ jz k))) (rpl-settle (rpl-extend q f xs jx jv (+ jz 1) jz2) f iq xs jx jv q0 jz2)) (list n ih z jz)))
 (define (rpl-trim iq jz q0) (if (%eq (%load iq jz) 0) (rpl-trim iq (- jz 1) (- q0 24)) (list jz q0)))
 (define (rpl-chop iq jz q0 z) (if (%feq z 0.0) (rpl-trim iq (- jz 1) (- q0 24)) (let ((zz (fscale z (- 0 q0)))) (if (%flt zz
-  TWO24) (begin (%store iq jz (%f2i zz)) (list jz q0)) (let ((fw (%i2f (%f2i (%fmul zz 5.9604644775390625e-08))))) (%store iq jz
-  (%f2i (%fsub zz (%fmul TWO24 fw)))) (%store iq (+ jz 1) (%f2i fw)) (list (+ jz 1) (+ q0 24)))))))
+  TWO24) (begin (%store iq jz (f->int zz)) (list jz q0)) (let ((fw (%i2f (f->int (%fmul zz 5.9604644775390625e-08))))) (%store iq jz
+  (f->int (%fsub zz (%fmul TWO24 fw)))) (%store iq (+ jz 1) (f->int fw)) (list (+ jz 1) (+ q0 24)))))))
 (define (rpl-qfill q iq jz q0 i)
 (if (< i 0) q (begin (%store q i (%fmul (fscale 1.0 (- q0 (* 24 (- jz i)))) (%i2f (%load iq i)))) (rpl-qfill q iq jz q0 (- i
   1)))))
@@ -392,4 +391,4 @@
 (define (m-fmod x y) (cond ((or (fnan? x) (fnan? y)) (%fadd x y)) ((or (finf? x) (%feq y 0.0)) (m-nan)) ((finf? y) x) ((%flt (fabs
   x) (fabs y)) x) (else (fmod-finite x y))))
 (define (m-round-half-even x) (if (fintegral? x) x (let* ((f (ffloor x)) (d (%fsub x f)) (r (cond ((%flt d 0.5) f) ((%flt 0.5 d)
-  (%fadd f 1.0)) ((%eq (%and (%f2i f) 1) 0) f) (else (%fadd f 1.0))))) (if (if (%feq r 0.0) (neg-bit? x) #f) FNEG0 r))))
+  (%fadd f 1.0)) ((%eq (%and (f->int f) 1) 0) f) (else (%fadd f 1.0))))) (if (if (%feq r 0.0) (neg-bit? x) #f) FNEG0 r))))

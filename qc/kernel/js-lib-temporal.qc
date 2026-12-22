@@ -126,4 +126,4 @@
 (define (sb-of-num n) (if (int? n) (sb-of n) (sb-of-float n)))
 (define (sb-of-float f)
   (let ((neg (%flt f 0.0))) (sb-make (if neg SIGN-NEG SIGN-POS) (float-limbs28 (if neg (%fsub 0.0 f) f)))))
-(define (float-limbs28 f) (if (%feq f 0.0) (quote ()) (%cons (%f2i (%frem f 268435456.0)) (float-limbs28 (%ffloor (%fdiv f 268435456.0))))))
+(define (float-limbs28 f) (if (%feq f 0.0) (quote ()) (%cons (f->int (%frem f 268435456.0)) (float-limbs28 (%ffloor (%fdiv f 268435456.0))))))
