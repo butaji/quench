@@ -6,8 +6,9 @@
 
 use std::rc::Rc;
 
+use super::mem::{Mem, W};
 use super::ops;
-use super::{Name, Term, Value};
+use super::{Name, Term, Value, lower};
 
 /// Where an operand is read from: a register of the frame, a captured variable, or a constant.
 #[derive(Clone)]
@@ -19,8 +20,8 @@ pub enum Arg {
 
 pub enum Insn {
     Load { dst: u16, src: Arg },
-    /// A generic op; `env` says an operand is a captured variable, so the captured variables are borrowed.
-    Prim { op: u16, dst: u16, args: Box<[Arg]>, env: bool },
+    /// A generic op.
+    Prim { op: u16, dst: u16, args: Box<[Arg]> },
     /// `%load p i`, a `Shape::Load` op row.
     Get { dst: u16, p: Arg, i: Arg },
     /// `%store p i v`, a `Shape::Store` op row: it stores `v` and leaves it in `dst`.
@@ -29,8 +30,10 @@ pub enum Insn {
     IntRR { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, b: u16 },
     /// An int row whose first operand is a register and second an int constant.
     IntRI { op: u16, f: fn(i64, i64) -> i64, dst: u16, a: u16, imm: i64 },
+    /// The test of an `if` on an int row: a jump to `to` when the row's result is 0, stored nowhere.
+    Br { op: u16, f: fn(i64, i64) -> i64, a: Arg, b: Arg, to: usize },
     /// A two-operand float row, with its inlined function `f`.
-    Flt2 { op: u16, f: fn(f64, f64) -> Value, dst: u16, a: Arg, b: Arg },
+    Flt2 { op: u16, f: fn(f64, f64) -> W, dst: u16, a: Arg, b: Arg },
     Make { dst: u16, code: u32, caps: Box<[Arg]> },
     Patch { clo: u16, slot: u16, src: u16 },
     Fail(Name),
@@ -43,28 +46,37 @@ pub enum Insn {
     Shift { dst: u16, f: Arg },
 }
 
-/// A compiled function: its parameter count, register count (parameters first), constants, code.
-pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[Value]>, pub insns: Box<[Insn]> }
+/// The int ops whose operands may be swapped.
+const COMMUTATIVE: &[&str] = &["%add", "%mul", "%and", "%or", "%xor", "%eq"];
+
+/// A compiled function: its parameter count, register count (parameters first; the last register is
+/// the scratch a heap refill returns into), constants (words; literals live in the static region), code.
+pub struct Code { pub params: usize, pub nregs: usize, pub consts: Box<[W]>, pub insns: Box<[Insn]> }
+
+impl Code {
+    /// The register the collector's refill call returns into: no instruction reads it.
+    pub fn scratch(&self) -> u16 { (self.nregs - 1) as u16 }
+}
 
 /// The code of a whole program: the arena of its functions, and the index of the program's function.
-pub fn compile(term: &Term) -> (Vec<Code>, u32) {
+pub fn compile(term: &Term, mem: &mut Mem) -> (Vec<Code>, u32) {
     let mut codes = Vec::new();
-    let top = Fun::code(&mut codes, &[], &[], term);
+    let top = Fun::code(&mut codes, mem, &[], &[], term);
     (codes, top)
 }
 
 /// The state of one function being printed; `scope` holds the names in scope, innermost last, and
 /// `codes` is the arena the functions are added to.
-struct Fun<'a> { codes: &'a mut Vec<Code>, insns: Vec<Insn>, consts: Vec<Value>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
+struct Fun<'a> { codes: &'a mut Vec<Code>, mem: &'a mut Mem, insns: Vec<Insn>, consts: Vec<W>, nregs: usize, top: usize, scope: Vec<(Name, Arg)> }
 
 impl Fun<'_> {
     /// The index of the code of a function of `params` that captures `caps`: captured name `i` is `Env(i)`.
-    fn code(codes: &mut Vec<Code>, params: &[Name], caps: &[Name], body: &Term) -> u32 {
-        let mut f = Fun { codes, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
+    fn code(codes: &mut Vec<Code>, mem: &mut Mem, params: &[Name], caps: &[Name], body: &Term) -> u32 {
+        let mut f = Fun { codes, mem, insns: Vec::new(), consts: Vec::new(), nregs: params.len(), top: params.len(), scope: Vec::new() };
         f.scope.extend(params.iter().enumerate().map(|(i, p)| (p.clone(), Arg::Reg(i as u16))));
         f.scope.extend(caps.iter().enumerate().map(|(i, n)| (n.clone(), Arg::Env(i as u16))));
         f.tail(body);
-        f.codes.push(Code { params: params.len(), nregs: f.nregs, consts: f.consts.into(), insns: f.insns.into() });
+        f.codes.push(Code { params: params.len(), nregs: f.nregs + 1, consts: f.consts.into(), insns: f.insns.into() });
         (f.codes.len() - 1) as u32
     }
 
@@ -76,7 +88,8 @@ impl Fun<'_> {
     }
 
     fn konst(&mut self, v: Value) -> Arg {
-        self.consts.push(v);
+        let w = lower(self.mem, &v);
+        self.consts.push(w);
         Arg::Const((self.consts.len() - 1) as u16)
     }
 
@@ -88,7 +101,7 @@ impl Fun<'_> {
     fn arg(&mut self, t: &Term) -> Arg {
         let known = match t {
             Term::Lit(v) => return self.konst(v.clone()),
-            Term::Var(_, n) => self.lookup(n),
+            Term::Var(n) => self.lookup(n),
             _ => None,
         };
         known.unwrap_or_else(|| {
@@ -112,7 +125,7 @@ impl Fun<'_> {
     fn emit(&mut self, t: &Term, dst: u16) {
         let insn = match t {
             Term::Lit(v) => Insn::Load { dst, src: self.konst(v.clone()) },
-            Term::Var(_, n) => match self.lookup(n) {
+            Term::Var(n) => match self.lookup(n) {
                 Some(src) => Insn::Load { dst, src },
                 None => Insn::Fail(n.clone()),
             },
@@ -122,8 +135,7 @@ impl Fun<'_> {
             }
             Term::Let(ns, inits, body) => { let mark = self.binds(ns, inits); self.into(body, dst); self.scope.truncate(mark); return }
             Term::If(c, a, b) => {
-                let c = self.arg(c);
-                let jf = self.jump(Insn::JumpIfFalse { c, to: 0 });
+                let jf = self.branch(c);
                 self.into(a, dst);
                 let j = self.jump(Insn::Jump { to: 0 });
                 self.patch(jf);
@@ -136,10 +148,12 @@ impl Fun<'_> {
                 Insn::Call { dst, f, args: self.args(&xs[1..]) }
             }
             Term::Op(i, xs) => {
-                let args = self.args(xs);
+                let mut args = self.args(xs);
                 let shape = ops::OPS[*i].3;
+                // A commutative int op with its constant first reads as the register-constant row.
+                if let ops::Shape::Int(_) = shape && COMMUTATIVE.contains(&ops::OPS[*i].0) && let [Arg::Const(_), Arg::Reg(_)] = args[..] { args.swap(0, 1) }
                 let imm = match &args[..] {
-                    [_, Arg::Const(k)] => match self.consts[*k as usize] { Value::Int(n) => Some(n), _ => None },
+                    [_, Arg::Const(k)] => match self.consts[*k as usize] { w if w.is_small() => Some(w.small_of()), _ => None },
                     _ => None,
                 };
                 let op = *i as u16;
@@ -149,10 +163,7 @@ impl Fun<'_> {
                     (ops::Shape::Load, [p, i], _) => Insn::Get { dst, p: p.clone(), i: i.clone() },
                     (ops::Shape::Store, [p, i, v], _) => Insn::Put { dst, p: p.clone(), i: i.clone(), v: v.clone() },
                     (ops::Shape::Flt(f), [a, b], _) => Insn::Flt2 { op, f, dst, a: a.clone(), b: b.clone() },
-                    _ => {
-                        let env = args.iter().any(|a| matches!(a, Arg::Env(_)));
-                        Insn::Prim { op, dst, args, env }
-                    }
+                    _ => Insn::Prim { op, dst, args },
                 }
             }
             Term::Reset(body) => Insn::Reset { dst, f: self.closure(&[], body) },
@@ -161,12 +172,21 @@ impl Fun<'_> {
         self.insns.push(insn);
     }
 
+    /// The jump taken when `c` is false (its target is set by `patch`).
+    fn branch(&mut self, c: &Term) -> usize {
+        if let Term::Op(i, xs) = c && let ops::Shape::Int(f) = ops::OPS[*i].3 {
+            let args = self.args(xs);
+            return self.jump(Insn::Br { op: *i as u16, f, a: args[0].clone(), b: args[1].clone(), to: 0 });
+        }
+        let c = self.arg(c);
+        self.jump(Insn::JumpIfFalse { c, to: 0 })
+    }
+
     /// Emits the code of `t` in tail position: it returns `t`'s value, and a call is a `TailCall`.
     fn tail(&mut self, t: &Term) {
         match t {
             Term::If(c, a, b) => {
-                let c = self.arg(c);
-                let jf = self.jump(Insn::JumpIfFalse { c, to: 0 });
+                let jf = self.branch(c);
                 self.tail(a);
                 self.patch(jf);
                 self.tail(b);
@@ -190,7 +210,7 @@ impl Fun<'_> {
     /// Sets the jump at `at` to the next instruction.
     fn patch(&mut self, at: usize) {
         let here = self.insns.len();
-        if let Insn::Jump { to } | Insn::JumpIfFalse { to, .. } = &mut self.insns[at] {
+        if let Insn::Jump { to } | Insn::JumpIfFalse { to, .. } | Insn::Br { to, .. } = &mut self.insns[at] {
             *to = here
         }
     }
@@ -243,7 +263,7 @@ impl Fun<'_> {
         let caps: Vec<(Name, Arg)> = free.into_iter().filter_map(|n| self.lookup(&n).map(|a| (n, a))).collect();
         let from_regs = caps.iter().enumerate().filter_map(|(s, (_, a))| if let Arg::Reg(r) = a { Some((s as u16, *r)) } else { None }).collect();
         let names: Vec<Name> = caps.iter().map(|(n, _)| n.clone()).collect();
-        let code = Fun::code(self.codes, params, &names, body);
+        let code = Fun::code(self.codes, self.mem, params, &names, body);
         let caps = caps.into_iter().map(|(_, a)| a).collect();
         self.insns.push(Insn::Make { dst, code, caps });
         from_regs
@@ -261,7 +281,7 @@ impl Fun<'_> {
 fn free_vars(t: &Term, bound: &mut Vec<Name>, out: &mut Vec<Name>) {
     match t {
         Term::Lit(_) => {}
-        Term::Var(_, n) => {
+        Term::Var(n) => {
             if !bound.iter().any(|b| Rc::ptr_eq(b, n)) && !out.iter().any(|o| Rc::ptr_eq(o, n)) {
                 out.push(n.clone());
             }

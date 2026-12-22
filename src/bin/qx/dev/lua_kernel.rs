@@ -1,16 +1,16 @@
-//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/lua-syntax.qc), its program (`lua.qc` and
+//! The Lua edge on the kernel: a chunk's tree (`parse`, qc/kernel/syntax/lua.qc), its program (`lua.qc` and
 //! `surface.qc`, the expansion) and the run. `qx kq-lua FILE.lua [ARGS...]` runs a chunk as bytecode
 //! and prints its output; the laws run the same path with the kernel or the bytecode VM.
 
 use std::time::{Duration, Instant};
 
-use ql::kernel::{Value, show, write};
+use ql::kernel::{Value, text, write};
 
 use super::parse;
 
 /// The source of `path`.
 pub fn compiled(path: &str) -> &'static str {
-    ql::qc::algebra::built_text(path).unwrap_or_else(|e| panic!("{e}"))
+    super::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
@@ -51,21 +51,54 @@ fn quote_strings(text: &str) -> String {
     String::from_utf8(out).expect("whole literals and bytes of UTF-8 text are copied")
 }
 
-/// The program text of a language file: the shared core `lang.qc`, then the language's own file.
-pub fn spec(path: &str) -> String {
-    format!("{}\n{}", compiled("qc/kernel/lang.qc"), compiled(path))
+/// The program text of a language file: the shared core `lang.qc`, the shared builtin core
+/// `qc/kernel/lib/*.qc` (`f64.qc` first, the rest in name order), then the language's own files.
+pub fn spec(paths: &[&str]) -> String {
+    let dir = super::root().join("qc/kernel/lib");
+    let mut libs: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".qc") && n != "f64.qc")
+        .collect();
+    libs.sort();
+    let mut text = format!("{}\n{}", compiled("qc/kernel/lang.qc"), compiled("qc/kernel/lib/f64.qc"));
+    for l in libs {
+        text.push('\n');
+        text.push_str(compiled(&format!("qc/kernel/lib/{l}")));
+    }
+    for p in paths {
+        text.push('\n');
+        text.push_str(compiled(p));
+    }
+    text
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the arguments `args` as its `arg`
 /// table: `lua.qc`'s definitions and the call, expanded by `surface.qc`. An argument is read as a KQ
 /// datum, so a number is an int and anything else a symbol.
+/// The chunk's `load` parses with the Lua front end, which the term binds as `lua-parser-fn`.
 pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
-    kq_term_with(tree, &format!("(quote ({}))", args.join(" ")))
+    let run = expand(&format!("{}\n(lua-run-p lua-parser-fn (quote {tree}) (quote ({})))", lua_spec(), args.join(" ")))?;
+    Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
+}
+
+/// The program text of the Lua language: the shared cores (`spec`), Lua's number text and pattern
+/// matcher, its semantics, then its libraries.
+pub fn lua_spec() -> String {
+    spec(&[
+        "qc/kernel/lua-num.qc",
+        "qc/kernel/lua-pat.qc",
+        "qc/kernel/lua.qc",
+        "qc/kernel/lua-stmt.qc",
+        "qc/kernel/lua-table.qc",
+        "qc/kernel/lua-iter.qc",
+        "qc/kernel/lua-lib.qc",
+        "qc/kernel/lua-str.qc",
+    ])
 }
 
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the KQ expression `argv` as its arguments.
 pub fn kq_term_with(tree: &str, argv: &str) -> Result<String, String> {
-    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", spec("qc/kernel/lua.qc")))
+    expand(&format!("{}\n(lua-run (quote {tree}) {argv})", lua_spec()))
 }
 
 /// Runs `f`, returning its result and the time it took.
@@ -89,9 +122,9 @@ pub fn command(args: &[String]) -> Result<(), String> {
     let (v, run) = timed(program)?;
     eprintln!("parse {parse:?} expand {expand:?} compile {compile:?} run {run:?}");
     if let Value::Pair(p) = &v && matches!(&p.0, Value::Sym(s) if &**s == "error") {
-        return Err(show(&p.1));
+        return Err(text(&p.1));
     }
-    print!("{}", show(&v));
+    print!("{}", text(&v));
     Ok(())
 }
 
@@ -104,8 +137,8 @@ pub fn p1_command(args: &[String]) -> Result<(), String> {
     };
     let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let tree = parse::tree("lua", &src, file)?;
-    let (residual, mix) = timed(|| super::laws::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
+    let (residual, mix) = timed(|| super::job::mix_residual(&kq_term_with(&tree, "argv")?, "()"))?;
     eprintln!("mix {mix:?}");
-    println!("(let ((argv (quote ({})))) {})", super::laws::LUA_ARGS.join(" "), show(&residual));
+    println!("(let ((argv (quote ({})))) {})", super::job::LUA_ARGS.join(" "), write(&residual));
     Ok(())
 }

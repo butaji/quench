@@ -1,0 +1,72 @@
+; lua-table.qc: Lua tables on the values of lua.qc: raw access (norm-key, raw-get, tset), the array part, and
+; the metatable steps of indexing and assignment (index, set-index). A table is the 4-word block described in lua.qc.
+
+; a Lua table: word 0 its entries (keys other than 1..n; see lang.qc), word 1 its metatable,
+; word 2 the array part (a block holding the values of keys 1..n), word 3 n. A table is created at run
+; time: reset keeps its allocation and stores residual.
+(define (table0)
+  (let ((t (%alloc 4))) (%store t 0 (quote ())) (%store t 1 (quote ())) (%store t 2 (quote ())) t))
+(define (mktable) (reset (table0)))
+(define (fill-items t vs i)
+  (if (%null? vs) 0 (begin (tset t i (%car vs)) (fill-items t (%cdr vs) (%add i 1)))))
+(define (tset t k v) (tset-at NOSITE t k v))
+; t[k0] = v at the site s: a nil or NaN key is an error there
+(define (tset-at s t k0 v)
+  (let* ((k (norm-key k0)) (n (%load t 3)))
+    (if (%null? k) (lua-error-at s (quote "table index is nil")) 0)
+    (if (if (flt? k) (fnan? k) #f) (lua-error-at s (quote "table index is NaN")) 0)
+    (if (if (int? k) (if (%lt 0 k) (%le k (%add n 1)) #f) #f)
+        (if (%lt k (%add n 1)) (ta-put t (%sub k 1) v) (if (%null? v) (set-own t k v) (ta-push t v)))
+        (set-own t k v))))
+; slot i of the array part is set; a nil in the last slot shrinks n past the nils before it
+(define (ta-put t i v)
+  (begin (%store (%load t 2) i v)
+         (if (if (%null? v) (%eq? i (%sub (%load t 3) 1)) #f) (%store t 3 (ta-trim (%load t 2) i)) 0)))
+(define (ta-trim b m) (if (if (%lt 0 m) (%null? (%load b (%sub m 1))) #f) (ta-trim b (%sub m 1)) m))
+; the value v is appended as slot n+1, then the entry of key n+2 (if any) joins the array part
+(define (ta-push t v)
+  (let ((n (%load t 3)))
+    (begin (%store (ta-room t n) n v) (%store t 3 (%add n 1)) (ta-take t))))
+; the slots of the array part's block (0 before it exists)
+(define (ta-cap t) (let ((b (%load t 2))) (if (%null? b) 0 (%len b))))
+(define (ta-room t n)
+  (let ((b (%load t 2)) (cap (ta-cap t)))
+    (if (%lt n cap) b
+        (let ((nb (%alloc (%add 4 (%mul 2 cap)))))
+          (begin (ta-copy b nb 0 n) (%store t 2 nb) nb)))))
+(define (ta-copy from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (ta-copy from to (%add i 1) n)) 0))
+(define (ta-take t)
+  (let ((w (vslot t (%add (%load t 3) 1))))
+    (if (%lt w 0) 0
+        (let ((v (%load (%load t 0) w)))
+          (if (%null? v) 0 (begin (%store (%load t 0) w (quote ())) (ta-push t v)))))))
+; a table's own entry (raw), then its metatable's __index (a table is indexed again, a fn called)
+; a float key with an integer value is that integer
+(define (norm-key k) (if (flt? k) (if (%feq k (%i2f (%f2i k))) (%f2i k) k) k))
+(define (raw-get t k0)
+  (let ((k (norm-key k0)))
+    (if (if (int? k) (if (%lt 0 k) (%le k (%load t 3)) #f) #f)
+        (%load (%load t 2) (%sub k 1))
+        (get-own t k))))
+(define (index t k)
+  (if (table? t)
+      (let ((v (raw-get t k)))
+        (if (%null? v) (index-meta t k) v))
+      (if (str? t) (index-meta t k) (lua-error (quote index-of-non-table)))))
+(define (index-meta t k)
+  (let ((h (meta-of t (quote __index))))
+    (cond ((%null? h) (quote ()))
+          ((table? h) (index h k))
+          (else (first-call h (list2 t k))))))
+(define (index-apply o k d)
+  (if (if (table? o) #t (str? o)) (index o k) (kind-error (quote "index a ") o d)))
+(define (set-index t k v d)
+  (if (table? t)
+      (if (%null? (raw-get t k))
+          (let ((h (meta-of t (quote __newindex))))
+            (cond ((%null? h) (tset-at d t k v))
+                  ((fn? h) (call h (quote ()) (%cons t (%cons k (list1 v)))))
+                  (else (set-index h k v d))))
+          (tset-at d t k v))
+      (kind-error (quote "index a ") t d)))
+
