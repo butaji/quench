@@ -185,7 +185,7 @@
            (test-apps (%cdr ts) (test-apps (list (nth (%car (nth t 1)) 1) (nth (nth t 2) 4)) acc))))
         (else (test-apps (%cdr ts) acc))))
 (define (and-shape? t)
-  (if (tag? t (quote I)) (if (tag? (nth t 4) (quote K)) (if (%eq? (%kind (nth (nth t 4) 1)) (quote int)) (%eq (nth (nth t 4) 1) 0) #f) #f) #f))
+  (if (tag? t (quote I)) (let ((k (nth t 4))) (if (tag? k (quote K)) (let ((v (nth k 1))) (if (%eq? (%kind v) (quote int)) (%eq v 0) #f)) #f)) #f))
 (define (or-shape? t)
   (if (tag? t (quote T))
       (if (%null? (%cdr (nth t 1)))
