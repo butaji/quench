@@ -158,7 +158,7 @@
                (len bad)))))
 (define (law-list staged esmoke qlaws ch)
   (if (picked? (quote law) (quote law))
-      (app (gated (quote rust) (quote laws) laws ch) (app (gated (quote mix) (quote mix) (fn () (concat-map mix-of (take (drop (%car staged) (len (SMOKE-OF ch))) (len (MIX-JOBS))))) ch) (app (gated (quote residual-laws) (quote residual) residual-laws ch) (app (gated (quote jones) (quote jones) jones-laws ch) (app (gated (quote shape) (quote shape) (fn () (app (write-laws) (shape-laws ch))) ch) (app (gated (quote slow) (quote slow) slow-laws ch) (app (gated (quote qx) (quote smoke) (fn () (smoke-laws (merge-smoke (SMOKE-JOBS) esmoke (take (%car staged) (len (SMOKE-OF ch)))))) ch) (app (gated (quote qx-cache) (quote cache) cache-laws ch) qlaws))))))))
+      (app (gated (quote rust) (quote laws) laws ch) (app (gated (quote mix) (quote mix) (fn () (concat-map mix-of (take (drop (%car staged) (len (SMOKE-OF ch))) (len (MIX-JOBS))))) ch) (app (gated (quote residual-laws) (quote residual) residual-laws ch) (app (gated (quote jones) (quote jones) (fn () (app (growth-laws) (jones-laws))) ch) (app (gated (quote shape) (quote shape) (fn () (app (write-laws) (shape-laws ch))) ch) (app (gated (quote slow) (quote slow) slow-laws ch) (app (gated (quote qx) (quote smoke) (fn () (smoke-laws (merge-smoke (SMOKE-JOBS) esmoke (take (%car staged) (len (SMOKE-OF ch)))))) ch) (app (gated (quote qx-cache) (quote cache) cache-laws ch) qlaws))))))))
       (quote ())))
 (define (cell-jobs cells) (concat-map (fn (c) (map (fn (k) (nth k 2)) (nth c 2))) cells))
 (define (early-cell? c) (mem? (nth (row-named (nth c 0) (CORPORA)) 2) (quote (qc laws))))
