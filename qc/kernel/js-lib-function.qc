@@ -9,7 +9,7 @@
       (let ((thrower (make-throw-type-error)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
                (def-accessor fp (quote arguments) thrower thrower 4)))
-      (def-data fp SYM-HASINST (native-in r "[Symbol.hasInstance]" 1 (bi-run (quote any) (quote (any)) (fn (t v) (bool (ordinary-has-instance t v))))) 0)
+      (def-data fp SYM-HASINST (native-in r "[Symbol.hasInstance]" 1 (bi-run (quote any) (quote (any)) (fn (t v) (bool (if (callable? t) (ordinary-has-instance t v) #f))))) 0)
       F)))
 
 (define (function-proto-rows)

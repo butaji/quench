@@ -223,7 +223,7 @@
     (begin (ary-set-len! a (ary-copy-range o k fin a 0)) a)))
 (define (ap-sort o c0)
   (let* ((cmp (ary-mapper c0)) (n (ary-len o)))
-    (begin (ary-store-list! o (ary-sorted o n cmp #t) n) o)))
+    (if (%le n 1) o (begin (ary-store-list! o (ary-sorted o n cmp #t) n) o))))
 (define (ap-splice r o xs)
   (let* ((n (ary-len o)) (st (ary-index (arg xs 0) n 0))
          (dc (ary-delete-count xs n st)) (items (rest-of (rest-of xs))) (ins (len items)))
