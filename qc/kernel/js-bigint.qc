@@ -29,7 +29,7 @@
 (define (int-limbs n) (if (%eq? n 0) (quote ()) (%cons (%and n BIG-MASK) (int-limbs (%shr n BIG-BITS)))))
 (define (mag-of-int n) (mag-of-list (int-limbs n)))
 (define (float-limbs f)
-  (if (%feq f 0.0) (quote ()) (%cons (%f2i (%frem f BIG-BASE-F)) (float-limbs (%ffloor (%fdiv f BIG-BASE-F))))))
+  (if (%feq f 0.0) (quote ()) (%cons (f->int (%frem f BIG-BASE-F)) (float-limbs (%ffloor (%fdiv f BIG-BASE-F))))))
 (define (mag-int m)
   (if (%lt 2 (%len m)) (throw-range (quote bigint-too-big)) (%add (mag-limb m 0) (%mul (mag-limb m 1) BIG-BASE))))
 
