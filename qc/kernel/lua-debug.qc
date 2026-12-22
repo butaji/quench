@@ -340,6 +340,7 @@
       (let ((h (%car t)))
         (cond ((%eq? h (quote name)) (if (cons? (%cdr t)) (bits-or acc (fact-bit (%car (%cdr t)))) acc))
               ((%eq? h (quote str)) (str-bits (%symbytes (%cdr t)) acc))
+              ((%eq? h (quote method)) (items-bits t (str-bits (kid t 2) acc)))
               (else (items-bits t acc))))
       acc))
 (define (str-bits s acc) (bits-or (let ((h (%hash s))) (if (%null? (str-find (%cdr acc) s h)) (%cons (%car acc) (str-add (%cdr acc) s h)) acc)) (fact-bit s)))
