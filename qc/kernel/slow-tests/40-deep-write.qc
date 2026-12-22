@@ -1,0 +1,8 @@
+(define SEEN (%alloc 1))
+(define (d5 b v) (%store b 0 v))
+(define (d4 b v) (d5 b (%add v 1)))
+(define (d3 b v) (d4 b (%add v 1)))
+(define (d2 b v) (d3 b (%add v 1)))
+(define (d1 b v) (d2 b (%add v 1)))
+(define (note v) (d1 SEEN v))
+(note 3)
