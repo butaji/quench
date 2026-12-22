@@ -98,7 +98,7 @@ pub fn run_source(src: &[u8]) -> Result<Value, String> {
 }
 
 fn needs_literal(s: &str) -> bool {
-    s.is_empty() || s == "nil" || (s.starts_with('#') && s != "#t" && s != "#f") || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || s.parse::<f64>().is_ok()
+    s.is_empty() || s == "nil" || (s.starts_with('#') && s != "#t" && s != "#f") || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 
@@ -186,7 +186,7 @@ pub fn write_w(w: W, readable: bool, out: &mut String) {
             if r != W::NIL { out.push_str(" . "); write_w(r, readable, out) }
             out.push(')')
         }
-        _ => out.push_str(&show_as(&lift(w), readable)),
+        _ => match mem::kind_of(w) { K_STR => { let s = String::from_utf8_lossy(mem::str_bytes(w)); if readable && needs_literal(&s) { out.push_str(&show_as(&lift(w), readable)) } else { out.push_str(&s) } } _ => out.push_str(&show_as(&lift(w), readable)) },
     }
 }
 

@@ -23,12 +23,17 @@
   (if (%null? (%cdr xs)) (%cons (%car xs) acc)
       (tjoin-acc (%cdr xs) sep (%cons sep (%cons (%car xs) acc)))))
 (define (tjoin xs sep) (if (%null? xs) "" (tsym-tree (rev-onto (tjoin-acc xs sep '()) '()))))
-(define (trep-pow u k)
-  (if (= k 0) ""
-      (let ((h (trep-pow u (%shr k 1))))
-        (if (= (%and k 1) 1) (%symcat (%symcat h h) u) (%symcat h h)))))
+(define (trep-copy t src len at j)
+  (if (< j len) (begin (%byte-set t (+ at j) (%symbyte src j)) (trep-copy t src len at (+ j 1))) t))
+(define (trep-fill t s sep ls lp at k)
+  (if (< k 1) t
+      (begin (trep-copy t s ls at 0)
+             (if (< 1 k) (trep-copy t sep lp (+ at ls) 0) t)
+             (trep-fill t s sep ls lp (+ at ls lp) (- k 1)))))
 (define (trep s n sep)
-  (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) "" (%symcat (trep-pow (%symcat s sep) (- n 1)) s)))
+  (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) ""
+      (let ((ls (%byte-len s)) (lp (%byte-len sep)))
+        (trep-fill (%bytes-new (- (* n (+ ls lp)) lp)) s sep ls lp 0 n))))
 (define (treverse s) (%symbytes (tpush s '())))
 (define (tshift c lo hi d) (if (<= lo c) (if (<= c hi) (+ c d) c) c))
 (define (tcase s k acc lo hi d)
