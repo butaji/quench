@@ -40,7 +40,7 @@
 (define (gen-finished mode x) (cond ((%eq? mode THROW) (js-throw x)) ((%eq? mode RETURN) (%cons x #t)) (else (%cons (quote ()) #t))))
 (define (gen-run st go)
   (begin (%store st 0 (quote running))
-         (let ((r (reset (go))))
+         (let ((r (ag-lift (reset (go)))))
            (cond ((%eq? (%car r) YIELD) (begin (%store st 0 (quote suspended)) (%store st 1 (%cdr (%cdr r))) (%cons (%car (%cdr r)) #f)))
                  ((%eq? (%car r) DONE) (begin (%store st 0 (quote done)) (%cons (%cdr r) #t)))
                  (else (begin (%store st 0 (quote done))
