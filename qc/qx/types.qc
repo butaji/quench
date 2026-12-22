@@ -1,4 +1,4 @@
-(define PLACES 87) (define GIFTS 88) (define OWNERS 89) (define SEEN 90) (define SEEN-ANYWHERE 91) (define AT-FN 92) (define SITE-NAMES 93)
+(define PLACES 93) (define GIFTS 94) (define OWNERS 95) (define SEEN 96) (define SEEN-ANYWHERE 97) (define AT-FN 98) (define SITE-NAMES 99)
 (define (bad? f need) (if (%eq (%and (f-kinds f) (%xor ANY need)) 0) 0 1))
 (define (note-gifts! cx what at names fs)
   (case what
@@ -16,7 +16,8 @@
   (map (fn (x) (let ((b (%cdr (tab-get (%load cx FNS) x)))) (map-i (fn (p i) (tab-put! (%load cx OWNERS) p (list (b-site b) i x))) (b-params b) 0))) (%load cx FN-NAMES)))
 (define (nth xs i) (if (%null? xs) (quote ()) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
 (define (once cx x need go) (let ((t (if (%eq need 0) (%load cx SEEN-ANYWHERE) (%load cx SEEN)))) (if (tab-get t x) (list (quote loop) x) (begin (tab-put! t x 1) (go)))))
-(define (wrong? f need) (if (%eq need 0) (if (known-sites? f) 0 1) (bad? f need)))
+(define (wrong? f need) (if (%null? f) 0 (wrong-fact? f need)))
+(define (wrong-fact? f need) (if (%eq need 0) (if (known-sites? f) 0 1) (bad? f need)))
 (define (in-fn cx f go) (begin (%store cx AT-FN f) (go)))
 (define (blame cx a need)
   (cond ((not-name? a) (list (quote value) a (%load cx AT-FN)))
@@ -92,4 +93,4 @@
          (%store cx WATCH (fn (what at names fs) (note-gifts! cx what at names fs)))
          (map (fn (x) (if (%eq? x (b-unit (%cdr (tab-get (%load cx FNS) x)))) (run-unit cx x) 0)) (%load cx FN-NAMES)) (run-unit cx (quote kq.main))
          (%store cx WATCH 0)
-         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 4) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (caddr p)))))))) (%load cx PLACES)))))
+         (map (fn (p) (begin (%store cx SEEN (tab-new 64)) (%store cx SEEN-ANYWHERE (tab-new 64)) (%sys-show (list (list (%car p) (cadr p)) (nth p 4) (%car (nth p 5)) (in-fn cx (nth p 4) (fn () (blame cx (nth p 3) (%xor ANY (%and (f-kinds (nth p 5)) (%xor ANY (caddr p))))))))))) (%load cx PLACES)))))

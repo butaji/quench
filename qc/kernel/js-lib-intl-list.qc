@@ -8,7 +8,7 @@
                               (bi (quote resolvedOptions) 0 (quote any) (quote ()) lf-resolved-options)))
       (def-data lfp SYM-TOSTRINGTAG "Intl.ListFormat" 4)
       I)))
-(define (lf-table) (cldr-memo (quote lf-table) (fn () (lf-pattern-table (lf-rows) (tbl-new 0)))))
+(define lf-table (lazy (fn () (lf-pattern-table (lf-rows) (tbl-new 0)))))
 (define (lf-pattern-table rows t)
   (if (%null? rows) t
       (let ((r (%car rows)))

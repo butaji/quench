@@ -153,4 +153,4 @@
         (%cons (cat (list (if (%eq? v #t) (quote "PASS ") (quote "FAIL ")) (%car ps) (if (%eq? v #t) (text (quote ())) (%symcat (text (quote (9))) (flat-line v))) (nl)))
                (t262-lines (%cdr ps) (%cdr vs))))))
 (define (RUN-ID) (number-before-blank (%sys-read (quote /proc/self/stat))))
-(if (%null? (WORDS)) (main) (case (%car (WORDS)) ((test262) (t262-main (%cdr (WORDS)))) ((mix-laws) (check-laws (mix-laws))) ((compiler-laws) (check-laws (compiler-laws))) ((typed-laws) (check-laws (with-mix typed-laws))) ((jones-laws) (check-laws (jones-laws))) ((residual-laws) (check-laws (residual-laws))) ((vm) (vm-main (%cdr (WORDS)))) ((shape-form) (check-shape (%car (%cdr (WORDS))))) (else (main))))
+(if (%null? (WORDS)) (main) (case (%car (WORDS)) ((test262) (t262-main (%cdr (WORDS)))) ((mix-laws) (check-laws (mix-laws))) ((compiler-laws) (check-laws (compiler-laws))) ((typed-laws) (check-laws (with-mix typed-laws))) ((jones-laws) (check-laws (jones-laws))) ((growth-laws) (check-laws (growth-laws))) ((residual-laws) (check-laws (residual-laws))) ((vm) (vm-main (%cdr (WORDS)))) ((shape-form) (check-shape (%car (%cdr (WORDS))))) (else (main))))

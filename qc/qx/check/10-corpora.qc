@@ -11,8 +11,8 @@
               "_port = true; _soft = true;" (quote (all.lua)))))
 
 (define (CORE) (quote (qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
-(define (LUA) (app (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/scan.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc qc/kernel/clif.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc))))
-(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
+(define (LUA) (app (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc qc/kernel/clif.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc))))
+(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/idle.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
 (define (READS key)
   (case key
     ((awfy awfy-slow awfy-cd) (app (LUA) (quote (bench/awfy/))))
@@ -21,7 +21,7 @@
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
-    ((jones) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/block qc/qx/types.qc qc/qx/jones.qc qc/qx/check/jones/)))))
+    ((jones) (app (READS (quote quench)) (app (OFFLINE-READS) (quote (qc/files.qc qc/kernel/block qc/qx/types.qc qc/qx/work.qc qc/qx/jones.qc qc/qx/check/jones/)))))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((shape) (quote (qc/)))
     ((quench) (app (LUA) (quote (qc/qx/types.qc qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
