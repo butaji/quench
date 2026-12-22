@@ -40,6 +40,7 @@
 (define (digit-char d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 (define (codes-from s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (codes-from s (%add i 1))))))
 (define (identity x) x)
+(define (built x) x)
 (define (sum xs) (fold (fn (x n) (%add x n)) 0 xs))
 (define (min-int a b) (if (%lt a b) a b))
 (define (max-int a b) (if (%lt a b) b a))
