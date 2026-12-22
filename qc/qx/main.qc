@@ -92,7 +92,7 @@
 ; hash replaces the old file
 (define (EXPANDED) (in-root "target/qx-expand"))
 (define (expand-once! name files extra slot)
-  (let* ((key (itos (%rem (+ (* 31 (hashes (append (in-roots (quote ("qc/kernel/surface.qc" "qc/kernel/slow.qc" "qc/kernel/lib/table.qc"))) files) 7)) (%hash (%sys-show extra))) 140737488355327)))
+  (let* ((key (itos (%rem (+ (* 31 (hashes (append (in-roots (%cons (quote qc/kernel/surface.qc) (RULE-FILES))) files) 7)) (%hash (%sys-show extra))) 140737488355327)))
          (file (cat (list (EXPANDED) "/" name "." key ".kq"))))
     (if (%sys-load (list file) #f slot) (kept slot)
         (begin (checked-expand! files extra slot)
@@ -102,7 +102,7 @@
 
 ; ---- slow.qc's rules: a program's definitions are checked once per change of them or of the rules
 (define (CHECKED) (in-root "target/qx-slow-checked"))
-(define (RULE-FILES) (quote ("qc/kernel/lib/table.qc" "qc/kernel/slow.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/table.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc")))
 (define (defines forms) (keep (fn (f) (if (%null? f) #f (if (%eq? (%kind f) (quote list)) (%eq? (%car f) (quote define)) #f))) forms))
 ; the program in slot 13, read from files, passes the rules: once per change of its files or the rules
 (define (check-slow! files)
@@ -113,19 +113,16 @@
               (%sys-write (CHECKED) (cat (list (if (%null? record) "" record) key (nl))))
               (fail (refusal found files)))))))
 (define (hashes fs h) (if (%null? fs) h (hashes (%cdr fs) (%rem (+ (* h 31) (%hash (read-text (%car fs)))) 140737488355327))))
-; the violations of the program in slot 13: slow-check (expanded into slot 9 once per run, slot 10 marks it)
+; the violations of the program in slot 13: slow-check (expanded into slot 9 once per run, slot 10 marks it),
+; applied to the KQ term of the program (expanded into slot 15)
 (define (slow-violations)
   (begin (if (%null? (%sys-value 10))
              (begin (run! (quote bc) (quoted (kept 13)) 11)
                     (expand! (in-roots (RULE-FILES)) (list (quote slow-check)) 9) (run! (quote bc) (quoted #t) 10)
                     (run! (quote bc) (quoted (kept 11)) 13))
              0)
-         (value-of (quote bc) (list (kept 9) (list (DEFINES) (DEFINES) (quoted (kept 13)))) 8)))
-; a KQ function (self forms): the (define ...) forms of forms, the only ones the rules read
-(define (DEFINES)
-  (quote (fn (self xs) (if (%null? xs) xs
-                           (if (if (%null? (%car xs)) #f (if (%eq? (%kind (%car xs)) (quote list)) (%eq? (%car (%car xs)) (quote define)) #f))
-                               (%cons (%car xs) (self self (%cdr xs))) (self self (%cdr xs)))))))
+         (expand-kept! 15)
+         (value-of (quote bc) (list (kept 9) (quoted (kept 15))) 8)))
 (define (refusal found files)
   (cat (%cons "slow QC refused (qc/kernel/LAWS.md):" (map (fn (v) (let ((f (%car v)) (r (%car (%cdr v))) (w (%car (%cdr (%cdr v)))) (x (%car (%cdr (%cdr (%cdr v))))))
                                                                 (cat (list (nl) "  " (place f files) ": " (%sys-text r) " in " (%sys-text f) ": " (%sys-text w) "; fix: " (%sys-text x)))))
@@ -203,7 +200,7 @@
          (js-front (list (kept 4) (quoted tree)))))
 ; the mix of term with nothing static, into slot
 (define (mix! term slot)
-  (begin (expand! (in-roots (quote ("qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
+  (begin (expand! (in-roots (quote ("qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
          (let ((r (value-of (quote bc) (list (quote let) (list (list (quote mix) (kept 6))) (list (quote mix) (quoted term) (quote (quote ())))) slot)))
            (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (%symcat "error: " (%sys-text (%cdr r))) #f))))
 (define (with-argv args term) (list (quote let) (list (list (quote argv) (quoted args))) term))

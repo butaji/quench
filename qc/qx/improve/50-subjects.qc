@@ -51,7 +51,7 @@
 (define (QC-PROGS)
   (WPROGS (list (CORE-FILE) (quote qc/kernel/syntax/qc.qc)) (quote (qc-text.qc qc-sort.qc))))
 (define (SLOW-PROGS)
-  (WPROGS (list (quote qc/kernel/lib/table.qc) (quote qc/kernel/slow.qc)) (quote (slow-js.qc slow-lua.qc))))
+  (WPROGS (list (quote qc/kernel/lib/table.qc) (quote qc/kernel/words.qc) (quote qc/kernel/facts.qc) (quote qc/kernel/slow.qc)) (quote (slow-js.qc slow-lua.qc))))
 (define (PARSE-CORE) (append (LUA-PROGS) (append (JS-PROGS) (QC-PROGS))))
 (define (SUBJECTS-PARSE)
   (list (list (quote parse-core) (CORE-FILE) (PARSE-CORE))
