@@ -7,6 +7,7 @@ mod bcvm;
 mod mem;
 mod ops;
 mod read;
+pub mod sys;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -63,6 +64,11 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     let [binds] = &prelude[..] else { unreachable!("the prelude is one list") };
     let (names, inits) = bindings(binds)?;
     Ok(Rc::new(Term::Let(names, inits, user)))
+}
+
+/// `text`'s forms as quoted data, a list (the reader's format check is the only check).
+fn forms(text: &str) -> Result<Value, String> {
+    Ok(read::read_all(text.as_bytes())?.into_iter().rev().fold(Value::Nil, |tail, x| Value::Pair(Rc::new((x, tail)))))
 }
 
 /// The heap prelude: the layout and the collector, the first bindings of every program.
