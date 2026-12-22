@@ -378,7 +378,10 @@
                   (%cons (quote find) (fn (this xs) (lib-find xs)))
                   (%cons (quote match) (fn (this xs) (lib-match xs)))
                   (%cons (quote gmatch) (fn (this xs) (lib-gmatch xs)))
-                  (%cons (quote gsub) (fn (this xs) (lib-gsub xs))))))
+                  (%cons (quote gsub) (fn (this xs) (lib-gsub xs)))
+                  (%cons (quote pack) (fn (this xs) (lib-pk-pack xs)))
+                  (%cons (quote unpack) (fn (this xs) (lib-pk-unpack xs)))
+                  (%cons (quote packsize) (fn (this xs) (lib-pk-packsize xs))))))
 ; the metatable of strings: their __index is the string library
 (define STRMT (mk-table (list (%cons (quote __index) STRLIB))))
 (define TABLIB
