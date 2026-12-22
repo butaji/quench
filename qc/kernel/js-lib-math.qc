@@ -1,5 +1,5 @@
 ; js-lib-math.qc: the Math object on js.qc's object model, over the shared core (lib/math.qc m-*, lib/f64.qc).
-; Every function is a row (NAME LENGTH RUN); unary functions share one adapter (math-unary).
+; Every function is a builtin row (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc): the row converts, ALGO computes.
 
 ; domain limits: binary16 has 10 fraction bits and its least normal exponent is -14
 (define F16-QE-OFFSET 42)          ; the binary16 quantum exponent is the double's exponent less 10 (+52 - 10)
@@ -14,8 +14,8 @@
       (def-data g (quote Math) M 5)
       (def-data M SYM-TOSTRINGTAG "Math" 4)
       (def-consts M (math-constants))
-      (def-rows M (map unary-row (math-unary-table)))
-      (def-rows M (math-multi-rows))
+      (def-builtins M (map unary-row (math-unary-table)))
+      (def-builtins M (math-multi-rows))
       M)))
 
 ; Math constant rows: (NAME VALUE), not writable, enumerable or configurable
@@ -38,25 +38,20 @@
         (list "trunc" (zero-keeping ftrunc))))
 ; -0 maps to itself (the core's floor, ceil and trunc give +0 for it)
 (define (zero-keeping f) (fn (x) (if (fneg0? x) x (f x))))
-(define (unary-row r) (list (%car r) 1 (math-unary (%car (%cdr r)))))
-(define (math-unary f) (fn (this args nt) (math-num (f (math-arg args 0)))))
+(define (unary-row r) (let ((f (%car (%cdr r)))) (bi (%car r) 1 (quote any) (quote (flt)) (fn (t x) (math-num (f x))))))
 
 ; the functions of two or more arguments, and random
 (define (math-multi-rows)
-  (list (list "atan2" 2 (fn (this args nt) (math-num (m-atan2 (math-arg args 0) (math-arg args 1)))))
-        (list "pow" 2 (fn (this args nt) (math-num (math-pow (math-arg args 0) (math-arg args 1)))))
-        (list "imul" 2 (fn (this args nt) (wrap32 (%mul (to-int32 (arg args 0)) (to-int32 (arg args 1))))))
-        (list "clz32" 1 (fn (this args nt) (- UINT32-BITS (int-bits (to-uint32 (arg args 0))))))
-        (list "max" 2 (fn (this args nt) (math-num (math-fold math-max-step NINF (math-args args)))))
-        (list "min" 2 (fn (this args nt) (math-num (math-fold math-min-step POSINF (math-args args)))))
-        (list "hypot" 2 (fn (this args nt) (math-num (math-hypot (math-args args)))))
-        (list "sumPrecise" 1 (fn (this args nt) (math-num (sum-precise (iterable-values (arg args 0))))))
+  (list (bi "atan2" 2 (quote any) (quote (flt flt)) (fn (t y x) (math-num (m-atan2 y x))))
+        (bi "pow" 2 (quote any) (quote (flt flt)) (fn (t x y) (math-num (math-pow x y))))
+        (bi "imul" 2 (quote any) (quote (int32 int32)) (fn (t a b) (wrap32 (%mul a b))))
+        (bi "clz32" 1 (quote any) (quote (uint32)) (fn (t n) (- UINT32-BITS (int-bits n))))
+        (bi "max" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-fold math-max-step NINF xs))))
+        (bi "min" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-fold math-min-step POSINF xs))))
+        (bi "hypot" 2 (quote any) (quote (rest-flt)) (fn (t xs) (math-num (math-hypot xs))))
+        (bi "sumPrecise" 1 (quote any) (quote (any)) (fn (t v) (math-num (sum-precise (iterable-values v)))))
         (math-random-row)))
 
-; ---- argument and result shapes ----
-; a JS argument as a float (ToNumber first)
-(define (math-arg args i) (tofloat (to-number (arg args i))))
-(define (math-args args) (map (fn (v) (tofloat (to-number v))) args))
 ; a float result as a JS number (integral values become ints, -0 stays)
 (define (math-num f) (num-norm-mul f))
 
@@ -110,7 +105,7 @@
 (define (math-random-row)
   (let ((st (%alloc 1)))
     (begin (%store st 0 RNG-SEED)
-           (list "random" 0 (fn (this args nt) (math-num (rng-next st)))))))
+           (bi "random" 0 (quote any) (quote ()) (fn (t) (math-num (rng-next st)))))))
 (define (rng-next st)
   (let ((s (%add (%mul (%load st 0) RNG-MUL) RNG-INC)))
     (begin (%store st 0 s) (%fdiv (%i2f (%and (%shr s RNG-SHIFT) RNG-MASK)) F2-53))))

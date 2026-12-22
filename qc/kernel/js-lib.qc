@@ -6,6 +6,55 @@
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))
+;; ---- builtins as rows: (bi NAME LENGTH THIS ARGS ALGO) ----
+;; THIS is a word naming the check and conversion of this (this-conv); ARGS one word per argument in spec
+;; order (arg-conv), the last may be rest or rest-flt (the remaining arguments as a list). ALGO receives the
+;; converted this and the converted values (fixed arity, rest last) and does only the algorithm. Words are
+;; resolved once when the row is installed, so a run does no lookup: this check, conversions left to right, ALGO.
+(define (bi name n this-word arg-words algo) (list name n this-word arg-words algo))
+(define (def-builtins o rows)
+  (if (%null? rows) o
+      (let ((r (%car rows)))
+        (begin (defn o (%car r) (%car (%cdr r)) (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r)))))))
+               (def-builtins o (%cdr rows))))))
+; the native run of a row: the arity is static, so each shape is straight code
+(define (bi-run tw ws algo)
+  (let ((tc (this-conv tw)) (cs (map arg-conv ws)))
+    (cond ((%null? cs) (fn (this args nt) (algo (tc this))))
+          ((%null? (%cdr cs)) (let ((c1 (%car cs))) (fn (this args nt) (let ((t (tc this))) (algo t (c1 args))))))
+          ((%null? (%cdr (%cdr cs)))
+           (let ((c1 (%car cs)) (c2 (%car (%cdr cs))))
+             (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (b (c2 (cdr-safe args)))) (algo t a b)))))
+          (else
+           (let ((c1 (%car cs)) (c2 (%car (%cdr cs))) (c3 (%car (%cdr (%cdr cs)))))
+             (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (as (cdr-safe args)) (b (c2 as)) (c (c3 (cdr-safe as)))) (algo t a b c))))))))
+; the check and conversion of this, by word
+(define (this-conv w)
+  (case w
+    ((any) (fn (v) v))
+    ((number) this-number)
+    ((string) (fn (v) (to-string (coercible v))))
+    ((bool) this-bool)
+    ((symbol) this-symbol)
+    ((obj) to-object)
+    (else (throw-type (quote unknown-this-word)))))
+; the conversion of the first of the remaining arguments xs, by word (rest words take them all)
+(define (arg-conv w)
+  (case w
+    ((any) (fn (xs) (if (%null? xs) xs (%car xs))))
+    ((num) (fn (xs) (to-number (if (%null? xs) xs (%car xs)))))
+    ((flt) (fn (xs) (tofloat (to-number (if (%null? xs) xs (%car xs))))))
+    ((int) (fn (xs) (to-integer (if (%null? xs) xs (%car xs)))))
+    ((opt-int) (fn (xs) (if (%null? xs) xs (if (%null? (%car xs)) (quote ()) (to-integer (%car xs))))))
+    ((int32) (fn (xs) (to-int32 (if (%null? xs) xs (%car xs)))))
+    ((uint32) (fn (xs) (to-uint32 (if (%null? xs) xs (%car xs)))))
+    ((str) (fn (xs) (to-string (if (%null? xs) xs (%car xs)))))
+    ((opt-str) (fn (xs) (if (%null? xs) xs (if (%null? (%car xs)) (quote ()) (to-string (%car xs))))))
+    ((key) (fn (xs) (to-key (if (%null? xs) xs (%car xs)))))
+    ((obj) (fn (xs) (to-object (if (%null? xs) xs (%car xs)))))
+    ((rest) (fn (xs) xs))
+    ((rest-flt) (fn (xs) (map (fn (v) (tofloat (to-number v))) xs)))
+    (else (throw-type (quote unknown-arg-word)))))
 ; constants are data too: rows (NAME VALUE), each a data property that is not writable, enumerable or configurable
 (define (def-consts o rows)
   (if (%null? rows) o (let ((r (%car rows))) (begin (def-data o (%car r) (%car (%cdr r)) 0) (def-consts o (%cdr rows))))))
