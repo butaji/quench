@@ -4,20 +4,13 @@
 (gc-set (fn (i v) (%poke (%add (%state) (%shl i 3)) v)))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%neg b))))
-(GC-FIN-HOOK (let ((b (%alloc 1)) (z (%store b 0 (quote ())))) b))
-(heap-set-finalize-hook! (fn (f) (%store GC-FIN-HOOK 0 f)))
-(gc-run-finalizers
- (fn (cleared)
-   (if (%null? (%cdr gc-fin)) 0
-       (let ((h (%load GC-FIN-HOOK 0))) (if (%null? h) 0 (h))))))
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
-         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0))))
-     (gc-search n (gc-run-finalizers (gc-set S-IN-REFILL 0))))))
-(gc-search
- (fn (n ran)
-   (gc-set S-IN-REFILL (if (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr (gc-st S-HEAP-LO) LINE-SHIFT))) 0 2))))
+         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0)))
+         (lo (gc-st S-HEAP-LO))
+         (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
+     (gc-set S-IN-REFILL (if ok 0 2)))))
 (gc-find
  (fn (n at fr lb)
    (if (%lt at fr)
