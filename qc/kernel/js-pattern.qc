@@ -16,7 +16,7 @@
              (let ((strict (strict? sc))) (fn (env r v) (js-put (coercible (%car r)) (to-key (%cdr r)) v strict)))
              (let ((s (cx-assign-target t sc))) (fn (env r v) (s env v)))))
         ((dst-walk-node? t) (let ((p (cx-pattern t sc mode))) (fn (env r v) (p env v))))
-        (else (fn (env r v) (throw-syntax (quote unsupported-pattern-target))))))
+        (else (fn (env r v) (throw-syntax (quote unsupported))))))
 (define (dst-walk-node? t)
   (if (pair? t) (if (str-node? t) #f (dst-walk-tag? (tag t))) #f))
 (define (dst-walk-tag? g)
@@ -91,7 +91,7 @@
 (define (cx-obj-pat props rest sc mode)
   (let ((ps (map (fn (p) (%cons (prop-key-cx (kid p 1) (kid p 3) sc) (dst-prop-el p sc mode))) props))
         (rs (dst-obj-rest rest sc mode)))
-    (fn (env v) (if (nullish? v) (throw-type (quote cannot-destructure-nullish)) (dst-obj-props ps rs env v (quote ()))))))
+    (fn (env v) (if (nullish? v) (throw-type (quote nullish-access)) (dst-obj-props ps rs env v (quote ()))))))
 
 (define (cx-pattern p sc mode)
   (cond ((dst-walk-node? p)
