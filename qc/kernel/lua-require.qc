@@ -36,7 +36,7 @@
 (define (replace-seq cs sep rep)
   (if (%null? cs) cs
       (let ((rest (if (%null? sep) #f (strip-prefix cs sep))))
-        (if (%eq? rest #f) (%cons (%car cs) (replace-seq (%cdr cs) sep rep)) (app rep (replace-seq rest sep rep))))))
+        (if (%eq? (%kind rest) (quote sym)) (%cons (%car cs) (replace-seq (%cdr cs) sep rep)) (app rep (replace-seq rest sep rep))))))
 
 (define (no-file-codes fc) (app (sym-codes (quote "no file '")) (app fc (sym-codes (quote "'")))))
 (define (join-lines ms)
@@ -64,8 +64,8 @@
         (list2 f (quote ":preload:")))))
 (define (lua-searcher xs)
   (let* ((name (want-str xs 0 "require")) (r (search-path (sym-codes name) (sym-codes (pkg-get (quote path) str? "string")) DOT-SEP DIR-SEP)))
-    (if (%null? (%car r)) (list1 (tcat NL-TAB (%car (%cdr r))))
-        (list2 (file-loader (%car r) (%car (%cdr r))) (%car r)))))
+    (let ((file (%car r)))
+      (if (%null? file) (list1 (tcat NL-TAB (%car (%cdr r)))) (list2 (file-loader file (%car (%cdr r))) file)))))
 (define (c-searcher xs)
   (let* ((name (want-str xs 0 "require")) (r (search-path (sym-codes name) (sym-codes (pkg-get (quote cpath) str? "string")) DOT-SEP DIR-SEP)))
     (if (%null? (%car r)) (list1 (tcat NL-TAB (%car (%cdr r))))
