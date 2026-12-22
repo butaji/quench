@@ -13,12 +13,73 @@ pub fn compiled(path: &str) -> &'static str {
     ql::qc::source::built_text(path).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
+/// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel,
+/// once the program passes the rules of `slow.qc`; a program that breaks one is refused with them.
 pub fn expand(text: &str) -> Result<String, String> {
     let text = quote_strings(text);
+    let found = ql::kernel::run_source(format!("({} (quote ({text})))", checker()?).as_bytes())?;
+    if !matches!(found, Value::Nil) {
+        return Err(refusal(&found, &text));
+    }
+    expand_quoted(&text)
+}
+
+/// The expansion of `text`, its strings quoted, without the rules.
+fn expand_quoted(text: &str) -> Result<String, String> {
     let expansion = format!("(let ((expand {})) (expand (quote ({text}))))", compiled("qc/kernel/surface.qc"));
     Ok(write(&ql::kernel::run_source(expansion.as_bytes())?))
 }
+
+/// The KQ term of `slow-check` (`slow.qc`), expanded once per process. The rules hold for `slow.qc`
+/// itself: its own expansion is checked by the function it expands to.
+fn checker() -> Result<&'static str, String> {
+    static CHECKER: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    CHECKER.get_or_init(|| {
+        let src = quote_strings(compiled("qc/kernel/slow.qc"));
+        let term = expand_quoted(&format!("{src}\nslow-check"))?;
+        let own = ql::kernel::run_source(format!("({term} (quote ({src})))").as_bytes())?;
+        if matches!(own, Value::Nil) { Ok(term) } else { Err(refusal(&own, &src)) }
+    }).as_ref().map(String::as_str).map_err(Clone::clone)
+}
+
+/// The message of the violations `found` (each (FUNCTION RULE WHAT FIX)) of the program `text`.
+fn refusal(found: &Value, text: &str) -> String {
+    let mut lines = vec!["slow QC refused (qc/kernel/LAWS.md):".to_owned()];
+    let mut rest = found;
+    while let Value::Pair(p) = rest {
+        let parts = items(&p.0);
+        let [f, rule, what, fix] = &parts[..] else { break };
+        let name = text_of(f);
+        lines.push(format!("  {}: {} in {name}: {}; fix: {}", place(&name, text), text_of(rule), words(what), text_of(fix)));
+        rest = &p.1;
+    }
+    lines.join("\n")
+}
+
+fn items(v: &Value) -> Vec<Value> {
+    let (mut out, mut rest) = (Vec::new(), v);
+    while let Value::Pair(p) = rest { out.push(p.0.clone()); rest = &p.1 }
+    out
+}
+fn text_of(v: &Value) -> String { text(v) }
+fn words(v: &Value) -> String { items(v).iter().map(text).collect::<Vec<_>>().join(" ") }
+
+/// The file and line of the definition of `name` in the program `text`: the QC source under qc/ that
+/// holds the definition's first lines as they are in `text`, else its line in `text`.
+fn place(name: &str, text: &str) -> String {
+    let def = |t: &str| t.lines().position(|l| l.contains(&format!("(define ({name} ")) || l.contains(&format!("(define ({name})")));
+    let Some(at) = def(text) else { return "program".to_owned() };
+    let snippet: Vec<&str> = text.lines().skip(at).take(PLACE_LINES).collect();
+    let snippet = snippet.join("\n");
+    for (path, t) in ql::qc::source::built_files() {
+        let t = quote_strings(t);
+        if let Some(i) = t.find(&snippet) { return format!("{path}:{}", t[..i].lines().count() + 1) }
+    }
+    format!("program line {}", at + 1)
+}
+
+/// Lines of a definition that identify its source file.
+const PLACE_LINES: usize = 3;
 
 /// `text` with each string literal outside quoted data written `(quote "...")`: a string is the symbol
 /// of its text, and the expansion, which quotes the whole program, keeps it a constant that way.
