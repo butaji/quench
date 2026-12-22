@@ -392,7 +392,7 @@
               (cal-until-fixed id (%car a) (%car (%cdr a)) (%car (%cdr (%cdr a))) (%car b) (%car (%cdr b)) (%car (%cdr (%cdr b))) sign years? dn2))))))
 (define (cal-code-sym mc) (%symcat (to-string mc) ""))
 (define (cal-code-find c cy s m)
-  (cond ((< 13 m) 0)
+  (cond ((< (cal-miy c cy) m) 0)
         ((%eq? (cal-month-code c cy m) s) m)
         (else (cal-code-find c cy s (+ m 1)))))
 (define (cal-leap-base n s)
@@ -408,6 +408,13 @@
 (define (cal-code-index c cy mc ov)
   (let ((m (cal-code-find c cy (cal-code-sym mc) 1)))
     (if (= m 0) (cal-code-fallback c cy (cal-code-sym mc) ov) m)))
+(define (cal-resolve-month c y mo mc ov cur)
+  (cond ((not (%null? mo))
+         (let ((m (int-trunc mo)))
+           (if (%null? mc) m
+               (if (= m (cal-code-index c y mc ov)) m (throw-range (quote month-code-mismatch))))))
+        ((not (%null? mc)) (cal-code-index c y mc ov))
+        (else cur)))
 (define (pd-era c y m d)
   (case c
     ((gregory) (if (>= y 1) (list (quote ce) y) (list (quote bce) (- 1 y))))

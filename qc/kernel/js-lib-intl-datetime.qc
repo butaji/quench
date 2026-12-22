@@ -16,7 +16,7 @@
       I)))
 (define (dtf-off o ms)
   (if (%eq? (intl-slot o (quote timeZone)) "UTC") 0
-      (%div (tz-off-at (tz-items (tz-state) (intl-slot o (quote timeZone))) (cal-floor-div ms 1000)) 60)))
+      (%div (tz-off-at (tz-items (tz-state) (tz-target (intl-slot o (quote timeZone)))) (cal-floor-div ms 1000)) 60)))
 (define (dtf-this this) (intl-this-of this (quote intl-datetimeformat)))
 
 (define (dtf-construct P AV args nt)
