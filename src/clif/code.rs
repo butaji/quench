@@ -133,20 +133,28 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
             return Err(format!("{}: relocation target {:?} is not a unit function", ctx.func.name, r.target));
         };
-        let name = &ctx.func.params.user_named_funcs()[*reff];
-        if name.namespace != 0 || name.index as usize >= names.len() {
-            return Err(format!("{}: a reference to an unknown function", ctx.func.name));
-        }
-        relocs.push((r.offset, r.kind, name.index, r.addend, reff.as_u32()));
+        let target = target(&ctx.func, reff.as_u32()).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
+        relocs.push((r.offset, r.kind, target, r.addend, reff.as_u32()));
     }
     let body = Body { code, relocs, runs };
     let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
     Ok(body)
 }
 
+#[derive(Clone, Copy)]
+enum Target {
+    Func(FuncId),
+    Data(u32),
+}
+
+fn target(func: &Function, reff: u32) -> Option<Target> {
+    let name = func.params.user_named_funcs().get(ir::UserExternalNameRef::from_u32(reff))?;
+    Some(if name.namespace == 1 { Target::Data(name.index) } else { Target::Func(name.index) })
+}
+
 struct Body {
     code: Vec<u8>,
-    relocs: Vec<(u32, Reloc, FuncId, i64, u32)>,
+    relocs: Vec<(u32, Reloc, Target, i64, u32)>,
     runs: Vec<(u32, u32)>,
 }
 
@@ -160,7 +168,7 @@ impl Body {
     fn read(b: &[u8], func: &Function) -> Option<Body> {
         let w = |i: usize| Some(u64::from_le_bytes(b.get(8 * i..8 * i + 8)?.try_into().ok()?));
         let (n, nr, nu) = (w(0)? as usize, w(1)? as usize, w(2)? as usize);
-        let relocs = (0..nr).map(|i| Some((w(3 + 4 * i)? as u32, *KINDS.get(w(4 + 4 * i)? as usize)?, func.params.user_named_funcs().get(ir::UserExternalNameRef::from_u32(w(5 + 4 * i)? as u32))?.index, w(6 + 4 * i)? as i64, w(5 + 4 * i)? as u32))).collect::<Option<_>>()?;
+        let relocs = (0..nr).map(|i| Some((w(3 + 4 * i)? as u32, *KINDS.get(w(4 + 4 * i)? as usize)?, target(func, w(5 + 4 * i)? as u32)?, w(6 + 4 * i)? as i64, w(5 + 4 * i)? as u32))).collect::<Option<_>>()?;
         let runs = (0..nu).map(|i| Some((w(3 + 4 * nr + 2 * i)? as u32, w(4 + 4 * nr + 2 * i)? as u32))).collect::<Option<_>>()?;
         let at = 8 * (3 + 4 * nr + 2 * nu);
         Some(Body { code: b.get(at..at + n)?.to_vec(), relocs, runs })
@@ -171,6 +179,7 @@ struct Decl {
     name: String,
     sig: Signature,
     shim: Option<usize>,
+    data: Vec<String>,
 }
 
 pub struct Unit {
@@ -199,6 +208,9 @@ impl Unit {
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
         Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new() }
     }
+    pub fn set_data(&mut self, id: FuncId, syms: Vec<String>) {
+        self.decls[id as usize].data = syms;
+    }
     pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
     pub fn target_config(&self) -> cranelift_codegen::isa::TargetFrontendConfig {
@@ -213,7 +225,7 @@ impl Unit {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
+        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None, data: Vec::new() })
     }
 
     pub fn declare_shim(&mut self, name: &str, sig: &Signature) -> Result<FuncId, String> {
@@ -221,7 +233,7 @@ impl Unit {
             return Ok(id);
         }
         let addr = *self.shims.get(name).ok_or_else(|| format!("no host shim {name}"))?;
-        Ok(self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: Some(addr) }))
+        Ok(self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: Some(addr), data: Vec::new() }))
     }
 
     fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
@@ -260,7 +272,7 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(self, mem: &mut Arena) -> Result<Linked, String> {
+    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
         let mut size: usize = 0;
         for (i, b) in self.bodies.iter().enumerate() {
@@ -273,12 +285,12 @@ impl Unit {
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or(self.bodies[i].as_ref().map(|_| base + offs[i])).unwrap_or(0)).collect();
         let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
-        let shims = writing(|| self.place(base, &offs, &addrs))?;
+        let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
         Ok(Linked { addrs, shims, runs, ops: self.ops })
     }
 
-    fn place(&self, base: usize, offs: &[usize], addrs: &[usize]) -> Result<Sites, String> {
+    fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<Sites, String> {
         let mut shims = Sites::new();
         for (i, b) in self.bodies.iter().enumerate() {
             let Some(b) = b else { continue };
@@ -286,14 +298,23 @@ impl Unit {
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
             for &(offset, kind, target, addend, _) in &b.relocs {
                 let site = at + offset as usize;
-                let d = &self.decls[target as usize];
-                if d.shim.is_some() {
-                    if kind != Reloc::Abs8 {
-                        return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
+                let base_addr = match target {
+                    Target::Func(f) => {
+                        let d = &self.decls[f as usize];
+                        if d.shim.is_some() {
+                            if kind != Reloc::Abs8 {
+                                return Err(format!("{}: a shim call by {kind:?}, not an absolute address", d.name));
+                            }
+                            shims.push((site, d.name.clone()));
+                        }
+                        addrs[f as usize]
                     }
-                    shims.push((site, d.name.clone()));
-                }
-                let what = (addrs[target as usize] as i64 + addend) as isize;
+                    Target::Data(s) => {
+                        let name = &self.decls[i].data[s as usize];
+                        *data.get(name).ok_or_else(|| format!("no address for the symbol {name}"))?
+                    }
+                };
+                let what = (base_addr as i64 + addend) as isize;
                 apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
             }
         }
