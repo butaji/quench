@@ -209,8 +209,9 @@ const PAGE: usize = crate::clif::code::PAGE;
 fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     assert_eq!(table.payload(), at, "the static table is the first literal after the lowering");
+    let mut labels = std::collections::HashMap::new();
     for (i, v) in low.data.iter().enumerate() {
-        let w = super::lower(m, v);
+        let w = super::lower(m, v, &mut labels);
         super::mem::set(table, i + 1, w);
     }
     table
