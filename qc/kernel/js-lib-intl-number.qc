@@ -1,8 +1,8 @@
-(define NF-CELL (%alloc 2))
+(define NF-CELL (%alloc 1))
 (define NF-RMODES (quote ("ceil" "floor" "expand" "trunc" "halfCeil" "halfFloor" "halfExpand" "halfTrunc" "halfEven")))
 
 (define (install-intl-number I)
-  (let* ((P (plain-object)) (AV (nf-tables! P))
+  (let* ((P (plain-object)) (S (%store NF-CELL 0 P))
          (C (ctor I (quote NumberFormat) 0 P (fn (this args nt) (nf-construct nt (arg args 0) (arg args 1))))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.NumberFormat" 4)
@@ -11,15 +11,10 @@
                             (bi (quote formatRange) 2 (quote any) (quote (any any)) (fn (t a b) (nf-range (nf-this t) a b)))
                             (bi (quote formatRangeToParts) 2 (quote any) (quote (any any)) (fn (t a b) (nf-range-parts (nf-this t) a b)))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (nf-resolved (nf-this t))))))
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins NUMP (list (bi (quote toLocaleString) 0 (quote any) (quote (any any)) (fn (t a b) (nf-text (nf-parts (nf-construct (quote ()) a b) t))))))
       I)))
 
-(define (nf-tables! P)
-  (let ((AV (tbl-set-of (nf-avail-langs))))
-    (begin (%store NF-CELL 0 P)
-           (%store NF-CELL 1 AV)
-           AV)))
 
 (define (nf-construct nt locales opts)
   (let ((P (%load NF-CELL 0)))
@@ -29,7 +24,7 @@
   (begin
     (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
     (intl-get-option opts "numberingSystem" (quote string) (quote ()) (quote ()))
-    (intl-slot! o (quote locale) (nf-plain-locale (intl-rec-locale (intl-resolve (%load NF-CELL 1) req opts (quote ())))))
+    (intl-slot! o (quote locale) (nf-plain-locale (intl-rec-locale (intl-resolve (intl-avail) req opts (quote ())))))
     (intl-slot! o (quote row) (nf-row-of (intl-slot o (quote locale))))
     (nf-init-style! o opts)
     (nf-init-digits! o opts)

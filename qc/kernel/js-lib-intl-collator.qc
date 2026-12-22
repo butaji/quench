@@ -1,18 +1,12 @@
 (define COL-NONE (%alloc 1))
-(define COL-LANGS
-  (quote ("af" "am" "ar" "as" "az" "be" "bg" "bn" "bs" "ca" "cs" "cy" "da" "de" "el" "en" "es" "et" "eu" "fa" "fi"
-          "fil" "fr" "ga" "gl" "gu" "he" "hi" "hr" "hu" "hy" "id" "is" "it" "ja" "ka" "kk" "km" "kn" "ko" "ky" "lo"
-          "lt" "lv" "mk" "ml" "mn" "mr" "ms" "my" "nb" "ne" "nl" "no" "or" "pa" "pl" "ps" "pt" "ro" "ru" "si" "sk"
-          "sl" "sq" "sr" "sv" "sw" "ta" "te" "th" "tr" "uk" "ur" "uz" "vi" "zh" "zu")))
-
 (define (install-intl-collator I)
-  (let* ((P (plain-object)) (AV (tbl-set-of COL-LANGS))
-         (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P AV args nt)))))
+  (let* ((P (plain-object))
+         (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P (intl-avail) args nt)))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi (quote resolvedOptions) 0 (quote any) (quote ()) (fn (t) (col-resolved (collator-this t))))))
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of AV a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins STRP (list (bi (quote localeCompare) 1 (quote any) (quote (any any any)) (fn (t that locales opts) (col-locale-compare C t that locales opts)))))
       I)))
 
