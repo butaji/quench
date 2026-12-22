@@ -80,7 +80,7 @@
 (define SHARE-SIZE 40)
 (define (gains-nothing? l) (if (all? (fn (p) (dyn? (%load A1 p))) (%car (%load INFO l))) (%lt SHARE-SIZE (tsize (nth (%load INFO l) 1))) 0))
 (define (count-door c) (each (fn (p) (add-to DOORS (nth p 1))) (%load TGT c)))
-(define (share c) (if (any? (fn (p) (if (extern-top? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))
+(define (share c) (if (any? (fn (p) (if (by-name? (%car p)) 1 (%lt 1 (%load DOORS (nth p 1))))) (%load TGT c)) (set-bit c SHARE) 0))
 (define (share-walks) (let ((ds (keep entry? CALLS))) (begin (each count-door ds) (each share ds))))
 (define (decide n)
   (begin (set! OWNER (arr n 0)) (set! SCORE (arr n 0)) (set! THREAD (arr n 0)) (set! CLASH (arr n 0)) (set! CYCLIC (arr n 0)) (set! WALKS (arr n 0)) (set! DOORS (arr n 0)) (set! GROUP (arr n 0)) (set! LOW (arr n 0)) (set! SEEN 0) (set! OPEN (quote ())) (set! EQS (arr n (quote ())))
