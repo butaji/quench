@@ -24,7 +24,7 @@
           (saved-olds! (%cdr olds) texts))))
 (define (nth-tail xs n) (if (= n 0) xs (nth-tail (%cdr xs) (- n 1))))
 (define (result-text i) (if (= (%sys-result i 0) 0) (%sys-result i 2) (fail (cat (list "qx show types failed: " (%sys-result i 3))))))
-(define (save-text! path t) (let ((tmp (cat (list path ".tmp")))) (begin (%sys-write tmp t) (%sys-rename tmp path))))
+(define (save-text! path t) (let ((tmp (cat (list path "." (PID) ".tmp")))) (begin (%sys-write tmp t) (%sys-rename tmp path))))
 (define (untyped-verdict! dir w now then)
   (let ((ns (keep non-blank? (lines-of now))) (ts (keep non-blank? (lines-of then))))
     (let* ((ix (def-index)) (grown (grown-files ix ns (old-index dir) ts row-fn)))
