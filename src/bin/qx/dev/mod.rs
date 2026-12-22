@@ -8,7 +8,6 @@ pub mod lpt;
 pub mod lua_kernel;
 pub mod oracle;
 pub mod parse;
-pub mod rss;
 pub mod source;
 
 /// The crate root: the QuenchCode sources and the conformance programs live under it.
