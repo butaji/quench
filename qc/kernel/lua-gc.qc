@@ -4,7 +4,7 @@
 (define GC-RUNNING (box #t))
 (define (gc-probe count) (if (%eq (gc-st S-GCS) count) (begin (%alloc GC-PROBE-WORDS) (gc-probe count)) 0))
 (define (gc-full) (let ((count (gc-st S-GCS))) (begin (gc-set S-SPENT (gc-st S-BUDGET)) (gc-probe count) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%shl (%add GC-PROBE-WORDS 1) 3))))))
-(define (gc-used) (let ((d (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR))))) (if (%lt d 0) 0 d)))
+(define (gc-used) (let ((d (%sub (gc-st S-SPENT) (%sub (gc-at S-LIMIT) (gc-at S-CURSOR))))) (if (%lt d 0) 0 d)))
 (define (gc-switch-mode mode) (let ((old (%load GC-MODE 0))) (begin (%store GC-MODE 0 mode) (list1 old))))
 (define (gc-set-running on) (begin (%store GC-RUNNING 0 on) (list1 0)))
 (define GC-PAUSE-DEFAULT 200)

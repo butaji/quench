@@ -315,6 +315,7 @@ fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
+    seg_guard();
     let w = main();
     drop(code);
     MEM.set(std::ptr::null());
@@ -405,7 +406,7 @@ fn seg_init(id: usize, f: u64) {
         let sp = top - SEG_FRAME.0;
         unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1) as *mut u64) = seg_main as *const () as u64 };
         let r = W::uint((s.base + SEG_PAGE + 16) as u64);
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (r, r), f, Out::Run);
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (r, W::ptr(r.payload())), f, Out::Run);
     });
 }
 
@@ -413,11 +414,11 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
+    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("expected an object, got another value") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
     let (lo, to) = seg_with(id, |s| (s.regs.0, s.sp));
-    mem().set_st(super::mem::S_REGS_TOP, lo);
+    mem().set_st(super::mem::S_REGS_TOP, W::ptr(lo.payload()));
     let mut dead = 0u64;
     unsafe { seg_switch(&mut dead, to, 0) };
 }

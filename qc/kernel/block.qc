@@ -56,7 +56,7 @@
   (%fadd (float float) float 0) (%fsub (float float) float 0) (%fmul (float float) float 0) (%fdiv (float float) float 0)
   (%fpow (float float) float 0) (%frem (float float) float 0) (%fsqrt (float) float 0) (%ffloor (float) float 0) (%i2f (int) float 0) (%f2i (float) int 0)
   (%len (ptr) size 0) (%byte-len (sym) size 0) (%symbyte (sym int) byte 0) (%car (list) field 0) (%cdr (list) field 0) (%load (ptr int) field 0) (%store (ptr int) field 0)
-  (%peek (int) any 0) (%poke (int) leak 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () leak 0) (%state () int 0) (%madvise (int int) bit 0)
+  (%peek (int) any 0) (%poke (int) leak 0) (%peek8 (int) byte 0) (%poke8 (int int) int 0) (%addr () leak 0) (%ptr (int) leak 0) (%state () int 0) (%madvise (int int) bit 0)
   (%cons () site 1) (%alloc (int) site 1) (%kind () sym 1) (%symcat (sym sym) sym 1) (%slice (sym int int) sym 1) (%hash () int 1) (%find (sym sym int) int 1)
   (%symbytes () sym 1) (%sys-text () sym 1) (%sys-show () sym 1) (%write () int 1) (%f2sym (float) sym 1) (%bytes-new (int) sym 1) (%byte-set (sym int int) int 1)
   (%fbits (float) int 1) (%bitsf (int) float 1) (%f32 (float) float 1) (%sym2f (sym) any 1))))

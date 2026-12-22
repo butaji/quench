@@ -90,6 +90,8 @@ fn int(v: &Datum) -> R<i64> {
 
 fn ty(v: &Datum) -> R<Type> {
     Ok(match sym(v)? {
+        "i8" => types::I8,
+        "i32" => types::I32,
         "i64" => types::I64,
         "f64" => types::F64,
         t => return Err(format!("no type {t}")),

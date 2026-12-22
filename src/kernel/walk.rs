@@ -71,7 +71,7 @@ thread_local! {
 }
 
 fn top(m: &Mem) -> *mut W { m.st(S_REGS_TOP).payload() as *mut W }
-fn set_top(m: &Mem, t: *mut W) { m.set_st(S_REGS_TOP, W::uint(t as u64)) }
+fn set_top(m: &Mem, t: *mut W) { m.set_st(S_REGS_TOP, W::ptr(t as u64)) }
 fn push(m: &Mem, w: W) { let t = top(m); unsafe { *t = w; set_top(m, t.add(1)) } }
 
 fn refill(p: &Prog, m: &Mem, bytes: u64) -> Result<(), String> {
