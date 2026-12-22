@@ -109,7 +109,7 @@
 (define prelude 0)
 (define (prelude-names) (begin (if (%eq? prelude 0) (set! prelude (begin (load! (in-roots (PRELUDE)) (quote ()) 24) (map (fn (b) (%car b)) (%sys-value 24)))) 0) prelude))
 (define (CHECKED) (in-root "target/qx-slow"))
-(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc")))
+(define (RULE-FILES) (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/table.qc" "qc/kernel/words.qc" "qc/kernel/facts.qc" "qc/kernel/slow.qc" "qc/kernel/safe.qc")))
 (define (slow-ok! key files slot env)
   (memo-as "slow-check" (CHECKED) (cat (list key "-" (itos (mixed (hashes (in-roots (append (RULE-FILES) (PRELUDE))) 7) (%hash (%sys-show env)))) ".ok"))
         (fn (tmp path)
