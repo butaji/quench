@@ -9,11 +9,9 @@
 
 ; ---- lists and nodes ----
 (define (first xs) (if (%null? xs) (quote ()) (%car xs)))
-(define (rest-of xs) (if (%null? xs) xs (%cdr xs)))
 (define (kid e i) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))))
 (define (list1 v) (%cons v (quote ())))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
-(define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (bool c) (if c #t #f))
 
 ; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (lib/shape.qc)

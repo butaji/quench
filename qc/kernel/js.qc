@@ -86,22 +86,13 @@
 (define GLOBAL-LEX (box (quote ())))
 
 ; ---- lists ----
-(define (len xs) (if (%null? xs) 0 (%add 1 (len (%cdr xs)))))
-(define (app a b) (if (%null? a) b (%cons (%car a) (app (%cdr a) b))))
-(define (rev xs) (rev-onto xs (quote ())))
-(define (rev-onto xs acc) (if (%null? xs) acc (rev-onto (%cdr xs) (%cons (%car xs) acc))))
 (define (uniq xs) (uniq-into xs (quote ())))
 (define (uniq-into xs seen)
   (if (%null? xs) (quote ())
       (if (mem? (%car xs) seen) (uniq-into (%cdr xs) seen)
           (%cons (%car xs) (uniq-into (%cdr xs) (%cons (%car xs) seen))))))
-(define (keep p xs) (if (%null? xs) (quote ()) (if (p (%car xs)) (%cons (%car xs) (keep p (%cdr xs))) (keep p (%cdr xs)))))
-(define (map f xs) (if (%null? xs) (quote ()) (%cons (f (%car xs)) (map f (%cdr xs)))))
 (define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
 (define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
-(define (butlast xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (butlast (%cdr xs)))))
-(define (pair? x) (%eq? (%kind x) (quote list)))
-(define (not x) (if x #f #t))
 ; machine predicates give 1 or 0: (bool p) is the JS boolean of one
 ; merge sort by (less a b)
 (define (sort xs less) (if (%null? xs) xs (if (%null? (%cdr xs)) xs (sort-merge (sort (sort-half xs) less) (sort (drop xs (%div (len xs) 2)) less) less))))

@@ -298,3 +298,38 @@
                                                   (quote "pass the value in as an argument, or bind it in an outer let")) acc)))
         (else (early-calls-in n e t acc))))
 (define (early-calls-in n es t acc) (if (pair? es) (early-calls-in n (%cdr es) t (early-calls n (%car es) t acc)) acc))
+
+; ---- one copy of every function, over every QC file of the tree: (same-bodies FILES), FILES a list of
+; (FILE FORM...), returns ((NAME same-body WHAT FIX) ...). Two functions are the same when they are equal
+; after their names, parameters and inner binders are renamed by position. A named constant (no
+; parameters, a literal body) is a value, not a helper, and two constants may share a value.
+(define (same-bodies files)
+  (let ((seen (tbl-new 0)))
+    (let go ((fs files) (found (quote ())))
+      (if (%null? fs) found (go (%cdr fs) (same-in (%car (%car fs)) (%cdr (%car fs)) seen found))))))
+(define (same-in file forms seen found)
+  (cond ((not (pair? forms)) found)
+        ((helper-def? (%car forms))
+         (let* ((f (%car forms)) (name (%car (second f))) (key (fn-shape name (%cdr (second f)) (%cdr (%cdr f)))) (first (tbl-get-by seen key #f tbl-term-hash tbl-equal?)))
+           (if first
+               (same-in file (%cdr forms) seen (%cons (list name (quote same-body) (list name (quote "in") file (quote "is the same function as") (second first) (quote "in") (%car first))
+                                                           (quote "keep one copy in qc/kernel/lib and call it")) found))
+               (begin (tbl-put-by! seen key (list file name) tbl-term-hash tbl-equal?) (same-in file (%cdr forms) seen found)))))
+        (else (same-in file (%cdr forms) seen found))))
+(define (helper-def? f)
+  (if (fn-def? f) (if (pair? (%cdr (second f))) #t (pair? (arg-of f 2))) #f))
+; a function with its binders renamed by position: (PARAMS BODY), each binder a (%V . i)
+(define (fn-shape name params body)
+  (let ((m (tbl-new 0)) (k (%alloc 1)))
+    (begin (%store k 0 0) (tbl-put! m name (quote SELF))
+           (number! m k (syms-of params (quote ()))) (number! m k (binds-in body (quote ())))
+           (list (renamed m params) (renamed m body)))))
+(define (number! m k xs)
+  (cond ((%null? xs) m)
+        ((tbl-has? m (%car xs)) (number! m k (%cdr xs)))
+        (else (begin (tbl-put! m (%car xs) (%cons (quote %V) (%load k 0))) (%store k 0 (%add 1 (%load k 0))) (number! m k (%cdr xs))))))
+(define (renamed m e)
+  (cond ((sym? e) (tbl-get m e e))
+        ((not (pair? e)) e)
+        ((%eq? (%car e) (quote quote)) e)
+        (else (map (fn (x) (renamed m x)) e))))
