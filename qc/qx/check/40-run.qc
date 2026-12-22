@@ -62,7 +62,7 @@
                                    (nth a 1) lim)))
                    attrs)))
       (if (has? (fn (l) (if (%eq? (nth l 1) #t) (< (nth l 2) (nth l 3)) #f)) ls)
-          (%sys-write (LIMITS) (%sys-show (map (fn (i) (let ((l (nth ls i)) (a (nth attrs i))) (list (%car a) (if (%eq? (nth l 1) #t) (nth a 1) (nth l 3))))) (range 0 (len ls))))) 0)
+          (set-limits! (map (fn (i) (let ((l (nth ls i)) (a (nth attrs i))) (list (%car a) (if (%eq? (nth l 1) #t) (nth a 1) (nth l 3))))) (range 0 (len ls)))))
       (map (fn (l) (list (nth l 0) (if (%eq? (nth l 1) #t) #t (nth l 1)))) ls))))
 ; The start jobs run with the cells' jobs, P1's after them once the probe finished in time.
 (define (main)
@@ -101,7 +101,7 @@
                                             (each (fn (j) (let ((r (nth rs j))) (say (list (sp) (sp) (sp) (sp) (nth r 0) (quote :) (sp) (quote want) (sp) (shorten (%sys-show (if (nth r 1) (nth r 1) (wants (nth cell 0) j)))) (text (quote (44))) (sp) (quote got) (sp) (shorten (%sys-show (nth r 2))))))) (take bad 3))
                                             (len bad)))))
                                   (range 0 (len cells))))))
-            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) (append (residual-laws) (append (shape-laws) qlaws)))) (quote ()))))
+            (let ((ls (if (picked? (quote law) (quote law)) (append (laws) (append (mix-laws) (append (residual-laws) (append (shape-laws) (append (lua-residual-laws) qlaws))))) (quote ()))))
               (each (fn (l) (say (list (quote law) (sp) (nth l 0) (if (%eq? (nth l 1) #t) (%symcat (sp) (quote ok)) (cat (list (sp) (quote FAIL) (sp) (nth l 1))))))) ls)
               (let ((lfails (len (keep (fn (l) (if (%eq? (nth l 1) #t) #f #t)) ls))))
                 (say (list (quote check:) (sp) (itos (+ fails lfails)) (sp) (quote failing) (sp) (quote in) (sp) (itos (- (%sys-clock) start)) (sp) (quote ms)))
