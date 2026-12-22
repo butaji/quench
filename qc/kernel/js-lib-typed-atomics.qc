@@ -119,3 +119,7 @@
       (def-data A SYM-TOSTRINGTAG (quote Atomics) 4)
       (def-data g (quote Atomics) A 5)
       A)))
+(define JS-JS-LIB-TYPED-ATOMICS-TYPES (quote (((at-add-waiter) 0 LV 8183 mkobj)
+((at-add-waiter) 1 byte 1)
+((at-add-waiter) 2 wake 32)
+((at-add-waiter) 3 deadline 65))))

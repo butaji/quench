@@ -79,3 +79,9 @@
     (if (if (pair? v) (%eq? (%car v) RAWRESULT) #f) (%cdr v) (iter-result v (%cdr r)))))
 
 (define (cx-await e sc) (let ((v (cx (kid e 1) sc))) (fn (env) (await-value (v env)))))
+(define JS-JS-GEN-TYPES (quote (((iter-record) 0 it 16)
+((iter-record) 1 LV 8183 mkobj)
+((iter-record) 2 done 4)
+((gen-start) 0 status 4)
+((gen-start) 1 thunk 32)
+((gen-start) 2 kind 20))))

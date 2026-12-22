@@ -201,3 +201,7 @@
 (define (seg-term? c) (case c ((33 46 63 12290 65281 65311) #t) (else #f)))
 (define (seg-close? c) (case c ((34 39 41 93 125 8217 8221 12299 12301) #t) (else #f)))
 (define (seg-newline? c) (case c ((10 13 8233) #t) (else #f)))
+(define JS-JS-LIB-INTL-SEGMENTER-TYPES (quote (((seg-block) 0 text 4)
+((seg-block) 1 cursor 1)
+((seg-block) 2 granularity 4)
+((seg-block) 3 byte 1))))

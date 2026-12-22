@@ -250,3 +250,6 @@
          (mk (cfn fk (quote %home-method) (kid e 2) (kid e 3) #f (quote ()) sc)) (np (param-count (kid e 2)))
          (prefix (cond ((%eq? kind (quote get)) (quote get)) ((%eq? kind (quote set)) (quote set)) (else (quote ())))) (rm (sc-realm sc)) (srcv (kid-or e 6)) (wrap (fn-wrap fk #f sc)))
     (fn (env home kv) (let ((f (make-function fk (fn (cb) (wrap (mk env home cb) cb)) (quote %dyn) np (realm-here rm) srcv))) (begin (set-fn-name f kv prefix) f)))))
+(define JS-JS-FUNC-TYPES (quote (((margs-vec) rest slotk-0-n-1 16)
+((cx-func) rest name 28 *)
+((cx-func) rest kind 12 *))))

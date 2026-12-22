@@ -321,3 +321,8 @@
 (define (ty-seek o k end step f)
   (if (if (%lt 0 step) (%le end k) (%le k end)) (quote ())
       (let ((v (ty-ref o k))) (if (truthy? (f k v)) (%cons k v) (ty-seek o (%add k step) end step f)))))
+(define JS-JS-LIB-TYPED-ARRAY-TYPES (quote (((ty-make) 0 element 16)
+((ty-make) 1 byte 16)
+((ty-make) 2 byte 1)
+((ty-make) 3 element 1)
+((ty-make) 4 LV 8183 mkobj))))

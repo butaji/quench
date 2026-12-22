@@ -231,3 +231,5 @@
     (begin
       (def-data g (quote Proxy) P 5)
       (def-builtins P (list (bi "revocable" 2 (quote any) (quote (any any)) (fn (t tg h) (proxy-revocable r tg h))))))))
+(define JS-JS-LIB-REFLECT-TYPES (quote (((px-make) 0 LV 8183 mkobj)
+((px-make) 1 LV 8183 mkobj))))

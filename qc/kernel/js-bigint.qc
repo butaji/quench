@@ -283,3 +283,6 @@
   (let* ((b (this-big this)) (r (arg args 0)) (radix (if (%null? r) 10 (to-integer r))))
     (if (if (int? radix) (if (%lt radix 2) #f (%le radix 36)) #f) (big-to-radix b radix)
         (throw-range (quote radix-out-of-range)))))
+(define JS-JS-BIGINT-TYPES (quote (((big-block) 0 tag 4)
+((big-block) 1 sign 1)
+((big-block) 2 magnitude 16 big-zero mag-copy mag-pad mag-shift-up mag-drop mag-of-list mag-add mag-sub mag-scale mag-mul mag-divmod big-bitop))))

@@ -227,3 +227,5 @@
 (define (intl-unit-post pat)
   (if (str? pat) (let ((i (tfind pat "{0}" 0))) (if (< i 0) "" (tsub pat (+ i 3) (tlen pat)))) ""))
 (define (intl-unit-lead s) (cond ((tprefix? s " ") 1) ((tprefix? s (%symbytes (quote (194 160)))) 2) (else 0)))
+(define JS-JS-LIB-INTL-TYPES (quote (((intl-record) 0 locale 4)
+((intl-record) 1 kv 20))))

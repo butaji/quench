@@ -252,3 +252,5 @@
               ((%eq? (%car r) OK) (js-throw (%cdr d)))
               ((gen-return-marker? (%cdr r)) (js-throw (%cdr d)))
               (else (js-throw (suppressed-ctor () (list (%cdr d) (%cdr r) "An error was suppressed during disposal.") ())))))))
+(define JS-JS-STMT-TYPES (quote (((lcopy) 0 LV 8183 mkobj)
+((lcopy) 1 pending 77 *))))

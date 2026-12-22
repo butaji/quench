@@ -93,3 +93,7 @@
 (define (PROXY-DEFINE o k d) (px-dispatch (list (quote defineProperty) o k d)))
 (define (PROXY-CALL f this args) (px-dispatch (list (quote apply) f this args)))
 (define (PROXY-CONSTRUCT f args nt) (px-dispatch (list (quote construct) f args nt)))
+(define JS-JS-PROP-TYPES (quote (((mkdesc) 0 LV 8191 all data HOLE VIEW fn mkobj getset world-new view om-new om-gen new-entry new-body mod-block mksym mkdesc mk-privkey lcopy lbox cell big-block arr-put-dense)
+((mkdesc) 1 getter 8191 all data HOLE VIEW fn mkobj getset world-new view om-new om-gen new-entry new-body mod-block mksym mkdesc mk-privkey lcopy lbox cell big-block arr-put-dense)
+((mkdesc) 2 setter 8191 all data HOLE VIEW fn mkobj getset world-new view om-new om-gen new-entry new-body mod-block mksym mkdesc mk-privkey lcopy lbox cell big-block arr-put-dense)
+((mkdesc) 3 flags 1))))

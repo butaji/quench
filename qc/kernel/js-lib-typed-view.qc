@@ -43,3 +43,7 @@
       (def-data P SYM-TOSTRINGTAG (quote DataView) 4)
       (ty-each (ty-kinds) (fn (k) (if (%eq? (kind-base k) (quote Uint8Clamped)) 0 (def-builtins P (dv-rows r k)))))
       V)))
+(define JS-JS-LIB-TYPED-VIEW-TYPES (quote (((dv-make) 0 LV 8183 mkobj)
+((dv-make) 1 byte 16)
+((dv-make) 2 byteoffset 1)
+((dv-make) 3 bytelength 1))))

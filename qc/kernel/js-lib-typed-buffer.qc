@@ -105,3 +105,8 @@
       (def-builtins SABP (list (bi (quote slice) 2 (quote sharedarraybuffer) (quote (any any)) (fn (ab s e) (ty-slice-buf r ab s e (quote sharedarraybuffer))))
                                (bi (quote grow) 1 (quote sharedarraybuffer) (quote (any)) (fn (ab v) (ty-resize ab v #t)))))
       S)))
+(define JS-JS-LIB-TYPED-BUFFER-TYPES (quote (((ty-buf-rec mkobj) 0 byte 16)
+((ty-buf-rec mkobj) 1 bytelength 1)
+((ty-buf-rec mkobj) 2 maxbytelength 1)
+((ty-buf-rec mkobj) 3 detached 1)
+((ty-buf-rec mkobj) 4 immutable 1))))

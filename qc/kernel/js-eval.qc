@@ -121,3 +121,5 @@
 (define (dyn-ctor r F slot name kw)
   (let ((f (mkfn-in r (quote ctor) (fn (this args nt) (let ((g (dynamic-function (realm-mark r) args kw))) (if (%null? nt) g (begin (set-proto g (proto-from-slot nt slot)) g)))) name 1)))
     (begin (set-proto f F) (def-data f (quote prototype) (%load r slot) 0) (def-data (%load r slot) (quote constructor) f 4))))
+(define JS-JS-EVAL-TYPES (quote (((eval-at) 0 goal 12 *)
+((eval-at) 1 scope 8 *))))

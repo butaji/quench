@@ -123,3 +123,4 @@
 (define (big-round-up? q r k)
   (let ((c (big-cmp (big-shl r 1) (big-shl (quote (1)) k))))
     (if (= c 0) (= (%and (big-limb q) 1) 1) (> c 0))))
+(define JS-JS-LIB-MATH-TYPES (quote (((math-random-row) 0 generator 1))))

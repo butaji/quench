@@ -377,3 +377,6 @@
            (def-data P (quote trimLeft) (js-get P (quote trimStart)) 5)
            (def-data P (quote trimRight) (js-get P (quote trimEnd)) 5)
            S)))
+(define JS-JS-LIB-STRING-TYPES (quote (((sp-iterate-in) 0 source 64)
+((sp-iterate-in) 1 index 1)
+((sp-iterate-in) 2 kind 4))))

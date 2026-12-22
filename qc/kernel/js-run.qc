@@ -104,3 +104,8 @@
 (define (make-htmldda) (mkfn (quote htmldda) (fn (this args nt) NULL) (quote IsHTMLDDA) 0))
 (define (global-lex-check ns rm) (if (%null? ns) 0 (begin (if (script-lex-clash? (sc-name (%car ns)) rm) (throw-syntax (quote global-lex-declare)) 0) (global-lex-check (%cdr ns) rm))))
 (define (script-lex-clash? n rm) (if (tbl-has? (realm-lex rm) n) #t (let ((e (gopd (realm-g rm) n))) (if (%null? e) #f (not (has-flag? e 4))))))
+(define JS-JS-RUN-TYPES (quote (((array-iterator-in) 0 LV 8183 mkobj)
+((array-iterator-in) 1 index 1)
+((array-iterator-in) 2 kind 4)
+((top-cells) 0 slot0-len-1 16)
+((top-cells) rest slotlen 64))))

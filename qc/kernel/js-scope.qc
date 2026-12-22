@@ -277,3 +277,5 @@
 (define (block-run kinds run cl)
   (if (%null? cl) (fn (env) (run (push-locals kinds env)))
       (fn (env) (let* ((e2 (push-locals kinds env)) (r (run e2))) (begin (clear-boxes e2 0 cl) r)))))
+(define JS-JS-SCOPE-TYPES (quote (((lbox cell lcopy) 0 LV 8183 mkobj TDZ)
+((lbox cell lcopy) 1 pending 77 *))))
