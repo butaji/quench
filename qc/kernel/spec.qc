@@ -156,11 +156,13 @@
                       (begin (set! seen (%cons v seen))
                              (list (quote F) (nth v 1) (map (fn (x) (skel (look x (nth v 2)) lt)) (e-fvs (entry (nth v 1) lt)))))
                       (list (quote X) (%sub (len seen) (%add i 1)))))))))
-; the value of a skeleton with holes named by names; made is the stack of closures being rebuilt
+; the value of a skeleton with holes named by names (a block: hole i is names[i]); made is the stack of closures being rebuilt
 (define made (quote ()))
+(define (as-block xs) (fill-block (%alloc (len xs)) 0 xs))
+(define (fill-block b i xs) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-block b (%add i 1) (%cdr xs)))))
 (define (rebuild k names lt)
   (let ((t (%car k)))
-    (cond ((%eq? t (quote H)) (list (quote R) (nth names (nth k 1))))
+    (cond ((%eq? t (quote H)) (list (quote R) (%load names (nth k 1))))
           ((%eq? t (quote S)) k)
           ((%eq? t (quote P)) (list (quote P) (rebuild (nth k 1) names lt) (rebuild (nth k 2) names lt)))
           ((%eq? t (quote X)) (nth made (%sub (len made) (%add (nth k 1) 1))))
@@ -207,7 +209,7 @@
 (define (lift-fn f e lt)
   (let ((sks (keyed (fn () (skel-all (captured f e) lt)))))
     (nth (variant (list (quote L) (nth f 1) sks)
-           (fn (names) (let ((cap (rebuild-all sks names lt)) (qs (fresh-all (e-pids e))))
+           (fn (names) (let ((cap (rebuild-all sks (as-block names) lt)) (qs (fresh-all (e-pids e))))
                          (list (quote fn) qs (sp-term (e-body e) (bind (e-pids e) (dyns qs) (bind (e-fvs e) cap (quote ()))) lt)))))
          1)))
 ; a memoized call: dynamic parameters generalized, the rest keyed by skeleton
@@ -217,7 +219,7 @@
     (let ((as2 (gen-args as (e-pdyn e) lt)))
       (let ((sks (keyed (fn () (let ((a (skel-all as2 lt))) (%cons a (skel-all (captured f e) lt)))))))
         (variant (list (quote M) (%car e) sks)
-          (fn (names) (let ((vs (rebuild-all (%car sks) names lt)) (cap (rebuild-all (%cdr sks) names lt)))
+          (fn (names) (let ((vs (rebuild-all (%car sks) (as-block names) lt)) (cap (rebuild-all (%cdr sks) (as-block names) lt)))
                         (sp-term (e-body e) (bind (e-pids e) vs (bind (e-fvs e) cap (quote ()))) lt))))))))
 (define (ucall f cs as lt) (let ((e (pick f cs lt))) (sp (e-body e) (bind (e-pids e) as (nth f 2)) lt)))
 
@@ -252,11 +254,14 @@
           ((%eq? h (quote ucall)) (let ((f (sp (nth t 1) env lt))) (ucall f (nth t 2) (sp-all (nth t 3) env lt) lt)))
           (else (let ((f (sp (nth t 1) env lt))) (mcall f (nth t 2) (sp-all (nth t 3) env lt) lt))))))
 
-(define (init-env frees svals)
+; svals by name in a symbol table
+(define (init-env frees svals) (env-of frees (hm-rows svals (hm-new (%add 1 (len svals))))))
+(define (hm-rows rows m) (if (%null? rows) m (begin (hm-put m (%car (%car rows)) (nth (%car rows) 1)) (hm-rows (%cdr rows) m))))
+(define (env-of frees m)
   (if (%null? frees) (quote ())
       (let ((x (%car frees)))
-        (%cons (%cons (nth x 0) (cell (if (%eq (nth x 2) 1) (list (quote S) (nth (assoc-name (nth x 1) svals) 1)) (list (quote R) (nth x 1)))))
-               (init-env (%cdr frees) svals)))))
+        (%cons (%cons (nth x 0) (cell (if (%eq (nth x 2) 1) (list (quote S) (%cdr (hm-get m (nth x 1)))) (list (quote R) (nth x 1)))))
+               (env-of (%cdr frees) m)))))
 (define (spec ann svals)
   (reset (begin
     (set! nctr 0) (set! buf (quote ())) (set! memo (memo-new)) (set! defs (quote ()))
