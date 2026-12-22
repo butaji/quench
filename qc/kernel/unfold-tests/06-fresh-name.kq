@@ -1,0 +1,4 @@
+; => 12
+(let ((f (fn (x) (%add x x))))
+  (let ((x%u 5))
+    (f (%add x%u 1))))

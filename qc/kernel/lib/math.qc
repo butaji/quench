@@ -234,7 +234,7 @@
 (define (rpl-max0 v) (if (%lt v 0) 0 v))
 (define (rpl-f-at jv jx t) (let ((idx (+ (- jv jx) t))) (if (< idx 0) 0.0 (%i2f (lref IPIO2 idx)))))
 (define (rpl-fill! f jv jx t1 t2) (if (< t2 t1) f (begin (%store f t1 (rpl-f-at jv jx t1)) (rpl-fill! f jv jx (+ t1 1) t2))))
-(define (rpl-dot-go xs f base j jx acc) (if (< jx j) acc (rpl-dot-go xs f base (+ j 1) jx (%fadd acc (%fmul (lref xs j) (%load f
+(define (rpl-dot-go xs f base j jx acc) (if (< jx j) acc (rpl-dot-go (%cdr xs) f base (+ j 1) jx (%fadd acc (%fmul (%car xs) (%load f
   (- base j)))))))
 (define (rpl-dot xs f jx i) (rpl-dot-go xs f (+ jx i) 0 jx 0.0))
 (define (rpl-q! q xs f jx t1 t2) (if (< t2 t1) q (begin (%store q t1 (rpl-dot xs f jx t1)) (rpl-q! q xs f jx (+ t1 1) t2))))

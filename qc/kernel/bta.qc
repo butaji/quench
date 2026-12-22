@@ -12,7 +12,7 @@
 (define (new-id) (begin (set! NID (%add NID 1)) NID))
 (define A1 0) (define INITN 0) (define A2 0) (define FL 0) (define INFO 0) (define ENCL 0) (define EDGES 0)
 ; the worklist: a unit is a lambda label (its body) or 0 (the root); DEPS[id] are the units that read id
-(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define VIS 0) (define NS 0) (define WALK 0)
+(define DEPS 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0) (define RVIS 0) (define RWALK 0) (define VIS 0) (define NS 0) (define WALK 0)
 (define FREES (quote ()))
 (define (tsize t) (if (%eq? (%kind t) (quote list)) (%add (tsize (%car t)) (tsize (%cdr t))) 1))
 (define (arr n v) (fill-arr (%alloc n) 0 n v))
@@ -112,8 +112,12 @@
 
 ; ---- the abstract interpreter (one pass; repeated to the fixpoint) ----
 ; the ops folded at specialization time (spec.qc's HOST, plus the pair ops); every other op is dynamic
-(define STATIC-OPS (quote (%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash)))
-(define BOOLS (quote (%lt %le %eq %null? %eq? %kind %flt %feq %symbyte)))
+(define (static-op? h)
+  (case h ((%cons %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
+           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+          (else 0)))
+; the ops whose result is bounded by the input (a truth value or a byte)
+(define (bool-op? h) (case h ((%lt %le %eq %flt %feq %symbyte) 1) (else 0)))
 (define (ae t ctx)
   (let ((h (%car t)))
     (cond ((%eq? h (quote K)) DAT)
@@ -144,7 +148,7 @@
 (define (any-dyn? as) (if (%null? as) 0 (if (dyn? (%car as)) 1 (any-dyn? (%cdr as)))))
 (define (any-bot? as) (if (%null? as) 0 (if (%eq (%car (%car as)) 0) (if (%null? (nth (%car as) 1)) (if (%null? (nth (%car as) 2)) 1 (any-bot? (%cdr as))) (any-bot? (%cdr as))) (any-bot? (%cdr as)))))
 (define (ae-op h s as)
-  (cond ((if (mem? h STATIC-OPS) (if (bit? s DOP) 1 (if (%eq? h (quote %cons)) 0 (any-dyn? as))) 1) (begin (set-bit s DOP) (map force as) DYN))
+  (cond ((if (static-op? h) (if (bit? s DOP) 1 (if (%eq? h (quote %cons)) 0 (any-dyn? as))) 1) (begin (set-bit s DOP) (map force as) DYN))
         ((any-bot? as) BOT)
         ((%eq? h (quote %cons))
          (let ((a (upd A1 s (arg as 0))) (b (upd A2 s (arg as 1))))
@@ -154,7 +158,7 @@
         ((%eq? h (quote %cdr)) (ae-sel (arg as 0) A2))
         ((%eq? h (quote %null?)) DAT) ((%eq? h (quote %kind)) DAT) ((%eq? h (quote %eq?)) DAT)
         ((if (all-static? as) 0 1) (begin (set-bit s DOP) (map force as) DYN))
-        ((mem? h BOOLS) DAT)
+        ((bool-op? h) DAT)
         (else NUM)))
 ; whether every leaf an AV can reach is static data (its pairs become one datum for a host op)
 (define (all-static? as) (begin (set! WALK (%add WALK 1)) (statics? as)))
@@ -266,15 +270,18 @@
 (define (bind-params ps as) (if (%null? ps) 0 (begin (upd A1 (%car ps) (%car as)) (bind-params (%cdr ps) (%cdr as)))))
 (define (add-edge e l) (let ((es (%load EDGES e))) (if (mem? l es) 0 (%store EDGES e (%cons l es)))))
 ; memo points: a static call under dynamic control whose callee reaches the caller's function
-(define (reach todo target seen)
+; (RVIS[x] = RWALK: x seen on this search)
+(define (reach todo target) (begin (set! RWALK (%add RWALK 1)) (reach-from todo target)))
+(define (reach-from todo target)
   (if (%null? todo) 0
       (let ((x (%car todo)))
         (if (%eq x target) 1
-            (if (mem? x seen) (reach (%cdr todo) target seen) (reach (app (%load EDGES x) (%cdr todo)) target (%cons x seen)))))))
+            (if (%eq (%load RVIS x) RWALK) (reach-from (%cdr todo) target)
+                (begin (%store RVIS x RWALK) (reach-from (app (%load EDGES x) (%cdr todo)) target)))))))
 (define (decide-memo c)
   (if (if (bit? c CTX) (if (bit? c MEMO) 0 (if (bit? c DCALL) 0 1)) 0)
       (let ((e (%load ENCL c)))
-        (if (if (%lt 0 e) (reach (map (fn (p) (nth p 1)) (%load TGT c)) e (quote ())) 0) (set-bit c MEMO) 0))
+        (if (if (%lt 0 e) (reach (map (fn (p) (nth p 1)) (%load TGT c)) e) 0) (set-bit c MEMO) 0))
       0))
 (define CALLS (quote ()))
 ;; INQ[u]: 0 never queued, 1 queued, 2 done (queued again when what it read changes)
@@ -322,7 +329,7 @@
     (begin
       (set! NID 0) (set! FREES (quote ())) (set! LT (quote ())) (set! CAP n) (set! COPIED (quote ())) (set! RSTAMP 0)
       (set! HOME (arr n 0)) (set! COPIES (arr n (quote ()))) (set! TGT (arr n (quote ()))) (set! RN (arr n 0)) (set! RNS (arr n 0))
-      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
+      (set! DEPS (arr n (quote ()))) (set! SEENRD (arr n 0)) (set! RUN 0) (set! MARK (arr n 0)) (set! STAMP 0) (set! RVIS (arr n 0)) (set! RWALK 0) (set! VIS (arr n 0)) (set! NS (arr n 0)) (set! WALK 0) (set! INQ (arr n 0)) (set! Q (quote ())) (enq 0) (set! A1 (arr n BOT)) (set! INITN (arr n 0)) (set! A2 (arr n BOT)) (set! FL (arr n 0)) (set! INFO (arr n 0)) (set! ENCL (arr n 0)) (set! EDGES (arr n (quote ())))
       (let ((root (lab term (quote ()) 0)))
         (begin
           (map (fn (f) (%store A1 (%cdr f) (if (mem? (%car f) snames) DAT DYN))) FREES)
