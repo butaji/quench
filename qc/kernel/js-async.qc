@@ -6,8 +6,8 @@
          (let ((out (%load JOB-OUT 0)))
            (if (%null? out) (quote ()) (begin (%store JOB-OUT 0 (%cdr out)) (%car out))))))
 (define (run-jobs)
-  (let ((job (pm-dequeue)))
-    (if (%null? job) (if (if (fr-idle) #t (if (at-timed?) (begin (ag-round) #t) #f)) (run-jobs) 0)
+  (let ((job (begin (fr-idle) (pm-dequeue))))
+    (if (%null? job) (if (at-timed?) (begin (ag-round) (run-jobs)) 0)
         (begin (guarded job) (%store KEPT-OBJECTS 0 (quote ())) (ag-tick) (run-jobs)))))
 
 (define UNHANDLED (om-new))
