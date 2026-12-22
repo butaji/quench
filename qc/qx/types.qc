@@ -41,7 +41,7 @@
         ((%eq? (%car t) (quote let)) (blame-term cx a (caddr t) need))
         ((%eq? (%car t) (quote if)) (else-blame (blame-tail cx a (caddr t) need) (fn () (blame-tail cx a (cadddr t) need))))
         ((%eq? (%car t) (quote call)) (blame-call cx (cadr t) need))
-        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (index-of cx (caddr t))) need))
+        ((mem? (%car t) (quote (%car %cdr %load))) (blame-field cx (%car t) (cadr t) (if (%null? (%cdr (%cdr t))) 0 (index-of (fact-of cx (caddr t)))) need))
         ((%eq? (%car t) (quote %store)) (blame cx (cadddr t) need))
         (else (list (quote op) (%car t)))))
 (define (tail-fact cx t)
