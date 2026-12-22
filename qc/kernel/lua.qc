@@ -272,7 +272,7 @@
                 (else (Access (slot d i))))))))
 (define (operand e sc) (if (%eq? (%car e) (quote name)) (name-source (kid e 1) sc) (Access (cx e sc))))
 (define (as-reader src) (match src ((Slot i) (slot-reader 0 i)) ((Access read) read)))
-(define (slots x y yes no) (match x ((Slot i) (match y ((Slot j) (yes i j)) (else (no)))) (else (no))))
+(define (slots x y made) (match x ((Slot i) (match y ((Slot j) (made i j)) (else 0))) (else 0)))
 (define (cx-set name sc) (match (name-target name sc) ((Slot i) (slot-writer 0 i)) ((Access write) write)))
 (define (cx-one e sc) (let ((h (cx e sc))) (fn (env) (list1 (h env)))))
 (define (cx-list es sc last)
@@ -339,7 +339,7 @@
              (else (fn (env) (let ((v (%load env i))) (if (int? v) (%mul v c) (ap v c da db)))))))
           ((Access read) (const-site op read c ap da db)))
         (let* ((y (operand right sc))
-               (fast (if plain (slots x y (fn (i j) (slot-op op i j ap da db)) (fn () 0)) 0)))
+               (fast (if plain (slots x y (fn (i j) (slot-op op i j ap da db))) 0)))
           (if fast fast
               (let ((a (step-if left sc (pos-of e sc) (as-reader x)))
                     (b (step-if right sc (pos-at (kid e 3) sc) (as-reader y))))
