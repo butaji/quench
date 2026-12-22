@@ -13,7 +13,7 @@
           ((%eq? h (quote T)) (begin (each (fn (b) (flow (nth b 1) (%car b))) (nth t 1)) (flow (nth t 2) dest)))
           ((%eq? h (quote I)) (let ((dif (bit? (nth t 1) DIF)))
              (begin (flow (nth t 2) (if dif -1 -2)) (flow (nth t 3) (if dif -1 dest)) (flow (nth t 4) (if dif -1 dest)))))
-          ((%eq? h (quote O)) (flow-all (nth t 3) (if (bit? (nth t 2) DOP) -1 (if (%eq? (nth t 1) (quote %cons)) (if (bit? (nth t 2) FORCED) -1 -2) -2))))
+          ((%eq? h (quote O)) (flow-all (nth t 3) (if (bit? (nth t 2) DOP) -1 (if (%eq? (nth t 1) (quote %cons)) dest -2))))
           ((%eq? h (quote A)) (flow-call (nth t 1) (nth t 2) (nth t 3)))
           (else (flow (last-of t) -1)))))
 (define (flow-fn l) (flow (nth (%load INFO l) 1) (if (dyn? (%load A1 l)) -1 -2)))
