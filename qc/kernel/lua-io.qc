@@ -64,6 +64,10 @@
 (define (lib-os-date xs)
   (let* ((fmt (text-arg-or xs 0 "%Y-%m-%d %H:%M:%S" "date")) (c (civil-of (if (absent-arg? xs 1) (%now) (want-int xs 1 "date")))))
     (list1 (if (%eq? (%symbyte fmt 0) 42) (date-table c) (date-text fmt c)))))
+(define (lib-os-setlocale xs)
+  (let ((l (nth-arg xs 0)))
+    (list1 (if (%null? l) "C" (if (if (%eq? l "") #t (if (%eq? l "C") #t (%eq? l "POSIX"))) "C" (quote ()))))))
+(define (lib-os-getenv xs) (list1 (quote ())))
 (define OSLIB
   (mk-table (list (row 'time lib-os-time) (row 'clock lib-os-clock) (row 'date lib-os-date)
-                  (row 'getenv lib-io-read) (row 'exit lib-os-exit))))
+                  (row 'getenv lib-os-getenv) (row 'setlocale lib-os-setlocale) (row 'exit lib-os-exit))))
