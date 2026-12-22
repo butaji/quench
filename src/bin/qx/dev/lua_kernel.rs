@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use ql::kernel::{Value, show};
+use ql::kernel::{Value, show, write};
 
 use super::parse;
 
@@ -15,8 +15,40 @@ pub fn compiled(path: &str) -> &'static str {
 
 /// The KQ term of the surface program `text` (a file's forms): `expand` (`surface.qc`) run on the kernel.
 pub fn expand(text: &str) -> Result<String, String> {
+    let text = quote_strings(text);
     let expansion = format!("(let ((expand {})) (expand (quote ({text}))))", compiled("qc/kernel/surface.qc"));
-    Ok(show(&ql::kernel::run_source(expansion.as_bytes())?))
+    Ok(write(&ql::kernel::run_source(expansion.as_bytes())?))
+}
+
+/// `text` with each string literal outside quoted data written `(quote "...")`: a string is the symbol
+/// of its text, and the expansion, which quotes the whole program, keeps it a constant that way.
+fn quote_strings(text: &str) -> String {
+    let b = text.as_bytes();
+    let (mut out, mut i, mut quoted) = (Vec::with_capacity(b.len()), 0, vec![false]);
+    while i < b.len() {
+        let c = b[i];
+        let start = i;
+        i += 1;
+        match c {
+            b';' => while i < b.len() && b[i] != b'\n' { i += 1 },
+            b'"' => {
+                while i < b.len() && b[i] != b'"' { i += if b[i] == b'\\' { 2 } else { 1 } }
+                i = (i + 1).min(b.len());
+                let lit = &b[start..i];
+                if *quoted.last().unwrap_or(&false) { out.extend_from_slice(lit) } else { out.extend_from_slice(b"(quote "); out.extend_from_slice(lit); out.push(b')') }
+                continue;
+            }
+            b'(' => {
+                let head = text[i..].trim_start();
+                let q = *quoted.last().unwrap_or(&false) || head.strip_prefix("quote").is_some_and(|r| r.starts_with(|c: char| c.is_whitespace()));
+                quoted.push(q);
+            }
+            b')' => { if quoted.len() > 1 { quoted.pop(); } }
+            _ => {}
+        }
+        out.extend_from_slice(&b[start..i]);
+    }
+    String::from_utf8(out).expect("whole literals and bytes of UTF-8 text are copied")
 }
 
 /// The program text of a language file: the shared core `lang.qc`, then the language's own file.

@@ -109,9 +109,25 @@ pub fn run_bc_source(src: &[u8]) -> Result<Value, String> {
 
 /// A value as the program's output shows it.
 pub fn show(v: &Value) -> String {
+    show_as(v, false)
+}
+
+/// A value as text that reads back as the same value: a symbol that is not a plain token (a string
+/// literal's text) is written as a string literal, which reads as that symbol.
+pub fn write(v: &Value) -> String {
+    show_as(v, true)
+}
+
+fn plain_token(s: &str) -> bool {
+    !s.is_empty() && s.parse::<f64>().is_err() && s.bytes().all(|c| c > b' ' && c < 127 && !b"()'\"`,;|\\".contains(&c))
+}
+
+fn show_as(v: &Value, readable: bool) -> String {
+    let show = |v: &Value| show_as(v, readable);
     match v {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => format!("{f:?}"),
+        Value::Sym(s) if readable && !plain_token(s) => format!("{:?}", s.as_str()),
         Value::Sym(s) => s.to_string(),
         Value::Nil => "()".into(),
         Value::Pair(_) => {
@@ -164,7 +180,7 @@ fn compile(b: &Blocks, r: Ref, sc: &mut Scope) -> Result<Rc<Term>, String> {
             let n = intern(b.sym(r).unwrap_or_default());
             Ok(Rc::new(Term::Var(address(sc, &n), n)))
         }
-        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Str(t) => Ok(lit(Value::Sym(intern(&String::from_utf8_lossy(t))))),
         Atom::Node(_) => node(b, b.list(r).unwrap_or_default(), sc),
     }
 }
@@ -231,7 +247,7 @@ fn datum(b: &Blocks, r: Ref) -> Result<Value, String> {
         Atom::Bool(t) => Ok(Value::Sym(intern(if t { "#t" } else { "#f" }))),
         Atom::Nil => Ok(Value::Nil),
         Atom::Sym(_) => Ok(Value::Sym(intern(b.sym(r).unwrap_or_default()))),
-        Atom::Str(_) => Err("KQ has no string literals".into()),
+        Atom::Str(t) => Ok(Value::Sym(intern(&String::from_utf8_lossy(t)))),
         Atom::Node(_) => b.list(r).unwrap_or_default().iter().rev().try_fold(Value::Nil, |tail, &x| Ok(Value::Pair(Rc::new((datum(b, x)?, tail))))),
     }
 }
