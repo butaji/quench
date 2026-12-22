@@ -104,7 +104,7 @@ fn layout_defines() -> Result<String, String> {
 
 fn lowering() -> Result<String, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?);
-    Ok(super::show(&super::run_source(expansion.as_bytes())?))
+    Ok(super::write(&super::run_source(expansion.as_bytes())?))
 }
 
 struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value }
