@@ -16,8 +16,9 @@
   (list (bi "call" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (js-call t this-arg xs)))
         (bi "apply" 2 (quote any) (quote (any any)) (fn (t this-arg arr) (js-call t this-arg (array-like-list arr))))
         (bi "bind" 1 (quote any) (quote (any rest)) (fn (t this-arg xs) (bind-fn t this-arg xs)))
-        (bi "toString" 0 (quote any) (quote ()) (fn (t) (if (callable? t) (native-source t) (throw-type (quote not-callable)))))))
+        (bi "toString" 0 (quote any) (quote ()) (fn (t) (if (callable? t) (fn-source t) (throw-type (quote not-callable)))))))
 
+(define (fn-source f) (let ((e (find f SRC-KEY))) (if (%null? e) (native-source f) (%load e 1))))
 (define (native-source f)
   (let ((n (js-get f (quote name))))
     (%symcat (%symcat "function " (if (str? n) (if (ident-text? n 0) n EMPTY) EMPTY)) "() { [native code] }")))
