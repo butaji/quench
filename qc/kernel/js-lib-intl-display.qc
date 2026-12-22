@@ -1,13 +1,12 @@
 (define (install-intl-display I)
-  (let* ((avail (tbl-set-of (list "en")))
-         (dn-names (dn-table (dn-rows) (tbl-new 0)))
+  (let* ((dn-names (dn-table (dn-rows) (tbl-new 0)))
          (P (plain-object))
-         (C (ctor I (quote DisplayNames) 2 P (fn (this args nt) (dn-construct avail P nt (arg args 0) (arg args 1))))))
+         (C (ctor I (quote DisplayNames) 2 P (fn (this args nt) (dn-construct (intl-avail) P nt (arg args 0) (arg args 1))))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.DisplayNames" 4)
       (def-builtins P (list (bi (quote of) 1 (quote any) (quote (any)) (fn (t a) (dn-of dn-names t a)))
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) dn-resolved)))
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of avail a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       I)))
 
 (define (dn-table rows t)

@@ -27,4 +27,3 @@
     (list "de" "unit" "long" ", " ", " ", ")
     (list "de" "unit" "short" ", " ", " ", ")
     (list "de" "unit" "narrow" " " " " " ")))
-(define (lf-langs) (list "en" "es" "de"))

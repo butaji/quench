@@ -176,3 +176,18 @@
               (else (let ((e (cldr-lit-end s (+ i 1) n))) (cldr-pat-lex s e n (%cons (list (quote lit) (tsub s i e)) acc))))))
       (rev acc)))
 (define (cldr-pattern s) (cldr-pat-lex s 0 (tlen s) (quote ())))
+(define (cldr-numbers-tag line)
+  (let ((parts (tsplit line "cldr-numbers-full/main/")))
+    (if (%null? (%cdr parts)) #f
+        (let ((segs (tsplit (%car (%cdr parts)) "/")))
+          (if (%null? segs) #f
+              (if (%null? (%cdr segs)) #f
+                  (if (%eq? (%car (%cdr segs)) "numbers.json") (%car segs) #f)))))))
+(define (cldr-locale-walk ls acc)
+  (if (%null? ls) (rev-onto acc (quote ()))
+      (let ((t (cldr-numbers-tag (%car ls))))
+        (cldr-locale-walk (%cdr ls) (if t (%cons t acc) acc)))))
+(define (intl-avail) (cldr-memo (quote intl-avail) (fn () (tbl-set-of (cldr-locales)))))
+(define (cldr-locales)
+  (cldr-memo (quote locales)
+             (fn () (cldr-locale-walk (tsplit (data-read "tests/data-files") "\n") (quote ())))))

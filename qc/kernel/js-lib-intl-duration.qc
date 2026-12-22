@@ -4,8 +4,7 @@
   (let* ((dfp (plain-object)) (F (ctor I (quote DurationFormat) 0 dfp df-ctor)))
     (begin
       (%store DF-CELL 0 dfp)
-      (%store DF-CELL 1 (tbl-set-of (nf-avail-langs)))
-      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (%load DF-CELL 1) a b)))))
+      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins dfp (list (bi (quote format) 1 (quote any) (quote (any)) df-format)
                               (bi (quote formatToParts) 1 (quote any) (quote (any)) df-format-to-parts)
                               (bi (quote resolvedOptions) 0 (quote any) (quote ()) df-resolved)))
@@ -37,7 +36,7 @@
   (begin
     (intl-get-option opts "localeMatcher" (quote string) (quote ("lookup" "best fit")) "best fit")
     (intl-slot! o (quote numbering) (df-numbering opts))
-    (let ((r (intl-resolve (%load DF-CELL 1) req opts (quote ()))))
+    (let ((r (intl-resolve (intl-avail) req opts (quote ()))))
       (intl-slot! o (quote locale) (intl-join (intl-base-subtags (intl-split (intl-rec-locale r))))))
     (let ((style (intl-get-option opts "style" (quote string) (quote ("long" "short" "narrow" "digital")) "short")))
       (begin
