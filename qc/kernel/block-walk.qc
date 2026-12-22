@@ -1,7 +1,7 @@
 (define (know! cx x f)
   (let ((e (is-on? (%load cx FACTS) x)))
     (begin (%store cx TRAIL (%cons (%cons x e) (%load cx TRAIL))) (tab-put! (%load cx FACTS) x f))))
-(define (forget! cx m) (if (%eq? (%load cx TRAIL) m) 0 (begin (tab-put! (%load cx FACTS) (%car (%car (%load cx TRAIL))) (%cdr (%car (%load cx TRAIL)))) (%store cx TRAIL (%cdr (%load cx TRAIL))) (forget! cx m))))
+(define (forget! cx m) (let ((t (%load cx TRAIL))) (if (%eq? t m) 0 (if (pair? t) (let ((e (%car t))) (begin (tab-put! (%load cx FACTS) (%car e) (%cdr e)) (%store cx TRAIL (%cdr t)) (forget! cx m))) 0))))
 (define (on-path cx f) (let ((m (%load cx TRAIL)) (was (%load cx READS))) (let ((r (f))) (begin (forget! cx m) (%store cx READS was) r))))
 (define (fact-of cx a)
   (cond ((sym? a) (if (bool-name? a) (lit-fact cx a) (let ((f (is-on? (%load cx FACTS) a))) (if (%eq? f 0) (global-fact cx a) f))))
@@ -442,7 +442,7 @@
 (define (rule-out! cx a v) (if (name? a) (let ((old (fact-of cx a))) (refine! cx a old (other-than old v))) 0))
 (define (kind-fits? cx k i) (let ((s (site cx i))) (cond ((%eq i (%load cx DATA-SITE)) (%and k 8)) ((%eq i (%load cx DATA-SITE)) 1) ((s-fn s) (%and k 32)) ((s-block? s) (%and k 16)) ((s-pair? s) (%and k 8)) (else 1))))
 (define (fitting cx k is) (cond ((%null? is) is) ((kind-fits? cx k (%car is)) (%cons (%car is) (fitting cx k (%cdr is)))) (else (fitting cx k (%cdr is)))))
-(define (fitted cx f) (if (known-sites? f) (whole (f-kinds f) (f-lo f) (f-hi f) (f-lits f) (fitting cx (%and (f-kinds f) HELD) (f-sites f))) f))
+(define (fitted cx f) (if (if (known-sites? f) (if (%eq (f-kinds f) 1) 0 1) 0) (whole (f-kinds f) (f-lo f) (f-hi f) (f-lits f) (fitting cx (%and (f-kinds f) HELD) (f-sites f))) f))
 (define (refine! cx a old wanted)
   (let ((new (fitted cx wanted)))
   (if (same-fact? old new) 0
