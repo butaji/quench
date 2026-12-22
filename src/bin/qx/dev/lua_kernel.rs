@@ -42,6 +42,7 @@ fn check(text: &str) -> Result<(), String> {
         return Err(refusal(&found, text));
     }
     use std::io::Write;
+    let _ = std::fs::create_dir_all(record.parent().unwrap_or(&record));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&record) { let _ = writeln!(f, "{key}"); }
     Ok(())
 }
