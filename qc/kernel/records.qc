@@ -19,7 +19,7 @@
 (define (r-makers r) (%load r 0)) (define (r-slot r) (%load r 1)) (define (r-cells r) (%load r 2)) (define (r-key r) (%load r 3)) (define (r-tag-arg r) (%load r 4)) (define (r-val-arg r) (%load r 6)) (define (r-tags r) (%load r 5))
 (define (r-tagged? r) (%null? (r-cells r)))
 (define (rows-from d) (rows-of d d))
-(define (rows-of d all) (if (pair? d) (if (%eq? (part (%car d) 0) (quote data)) (app (data-rows (%car d) all) (rows-of (%cdr d) all)) (%cons (row-from (%car d)) (rows-of (%cdr d) all))) (quote ())))
+(define (rows-of d all) (if (pair? d) (case (part (%car d) 0) ((data) (app (data-rows (%car d) all) (rows-of (%cdr d) all))) ((sig class) (rows-of (%cdr d) all)) (else (%cons (row-from (%car d)) (rows-of (%cdr d) all)))) (quote ())))
 (define (data-name d) (let ((n (part d 1))) (if (pair? n) (name-in-term (%car n)) (name-in-term n))))
 (define (data-layout d) (let ((n (part d 1))) (if (pair? n) (let ((l (part n 1))) (if (pair? l) (if (%eq? (part l 0) (quote made)) (quote made) (quote tag)) (name-in-term l))) (quote block))))
 (define (d-makers d) (if (%eq? (data-layout d) (quote made)) (syms-from (tail-from (part (part d 1) 1) 1)) (map ctor-of (tail-from d 2))))
