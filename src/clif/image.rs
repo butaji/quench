@@ -72,15 +72,12 @@ fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
     table
 }
 
-pub fn map_image(base: usize, len: usize, src: &mut impl std::io::Read) -> R<Arena> {
+/// Maps the code of an image file at `base`. `offset` is page aligned.
+pub fn map_image(file: &std::fs::File, offset: u64, base: usize, len: usize) -> R<Arena> {
     if !(HEAD..=isize::MAX as usize).contains(&len) {
         return Err("invalid code image length".into());
     }
-    let arena = Arena::fixed(base, len.next_multiple_of(code::PAGE), 0).map_err(|e| e.to_string())?;
-    // The fresh arena owns the entire destination. No code runs until linking finishes.
-    code::writing(|| src.read_exact(unsafe { std::slice::from_raw_parts_mut(base as *mut u8, len) }))
-        .map_err(|e| e.to_string())?;
-    Ok(arena)
+    Arena::file(base, file, offset, len).map_err(|e| e.to_string())
 }
 
 pub struct Executable {

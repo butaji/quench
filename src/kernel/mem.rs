@@ -68,7 +68,7 @@ pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
-const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
+pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
@@ -144,7 +144,7 @@ impl Mem {
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_REGS_TOP, regs as u64 + 16)] { m.set_st(s, W::ptr(v)) }
+        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_REGS_TOP, regs as u64 + 24)] { m.set_st(s, W::ptr(v)) }
         for (s, v) in [(S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
             (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16),
             (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
@@ -153,6 +153,7 @@ impl Mem {
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
+        unsafe { *(regs as *mut W).add(2) = W::NIL };
         m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
         m
     }
@@ -212,14 +213,19 @@ impl Mem {
         unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
     }
 
-    pub fn load_statics(&mut self, len: usize, src: &mut impl std::io::Read) -> Result<(), String> {
+    /// Maps the static region of an image over the reserve. `offset` is page aligned and holds `STATE_WORDS` placeholder words, then `len` bytes of literals.
+    pub fn map_statics(&mut self, file: &std::fs::File, offset: u64, len: usize) -> Result<(), String> {
         let words = len / WORD as usize;
         if !len.is_multiple_of(WORD as usize) || words >= STATIC_RESERVE as usize / WORD as usize - STATE_WORDS {
             return Err("invalid static region length".into());
         }
-        // The reserved mapping is zeroed and only the literal suffix is replaced.
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.statics.add(STATE_WORDS).cast::<u8>(), len) };
-        src.read_exact(dst).map_err(|e| e.to_string())?;
+        let bytes = (STATE_WORDS * WORD as usize + len).next_multiple_of(crate::clif::code::PAGE);
+        // The first page also holds the state words that Mem::at has set, so they are kept across the mapping.
+        let state: [W; STATE_WORDS] = std::array::from_fn(|s| self.st(s));
+        crate::clif::code::map_file(self.statics as usize, file, offset, bytes, true).map_err(|e| e.to_string())?;
+        for (s, w) in state.into_iter().enumerate() {
+            self.set_st(s, w);
+        }
         self.static_top = STATE_WORDS + words;
         Ok(())
     }

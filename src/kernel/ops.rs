@@ -40,6 +40,8 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%len", 1, |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
     ("%eq?", 2, |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", 1, |_, a| Ok(super::native::seg_run(a[0]))),
+    ("%seg-bind", 2, |_, a| Ok(super::native::seg_bind(a[0], a[1]))),
+    ("%seg-ask", 0, |_, _| Ok(super::native::seg_ask())),
     ("%seg-exit", 1, |_, a| super::native::seg_exit(a[0])),
     ("%seg-suspend", 1, |m, a| super::native::seg_suspend(m, a[0])),
     ("%seg-resume", 2, |_, a| Ok(super::native::seg_resume(a[0], a[1]))),

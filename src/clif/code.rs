@@ -30,6 +30,30 @@ const JIT: libc::c_int = libc::MAP_JIT;
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 const JIT: libc::c_int = 0;
 
+fn fixed_flag() -> libc::c_int {
+    #[cfg(target_os = "linux")]
+    return libc::MAP_FIXED_NOREPLACE;
+    #[cfg(target_os = "macos")]
+    return 0;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    return libc::MAP_FIXED;
+}
+
+/// Maps `len` bytes of `file` from `offset` at `addr`. `replace` maps over an existing mapping.
+pub fn map_file(addr: usize, file: &std::fs::File, offset: u64, len: usize, replace: bool) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let flags = libc::MAP_PRIVATE | if replace { libc::MAP_FIXED } else { fixed_flag() };
+    let p = unsafe { libc::mmap(addr as *mut _, len, libc::PROT_READ | libc::PROT_WRITE, flags, file.as_raw_fd(), offset as libc::off_t) };
+    if p == libc::MAP_FAILED || p as usize != addr {
+        let err = io::Error::last_os_error();
+        if p != libc::MAP_FAILED {
+            unsafe { libc::munmap(p, len) };
+        }
+        return Err(io::Error::other(format!("cannot map {len} bytes of the image at {addr:#x}: {err}")));
+    }
+    Ok(())
+}
+
 pub fn writing<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     unsafe { libc::pthread_jit_write_protect_np(0) };
@@ -41,13 +65,7 @@ pub fn writing<T>(f: impl FnOnce() -> T) -> T {
 
 impl Arena {
     pub fn fixed(base: usize, capacity: usize, reserved: usize) -> io::Result<Arena> {
-        #[cfg(target_os = "linux")]
-        let fixed = libc::MAP_FIXED_NOREPLACE;
-        #[cfg(target_os = "macos")]
-        let fixed = 0;
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let fixed = libc::MAP_FIXED;
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed | JIT;
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed_flag() | JIT;
         // Linux native images are sealed after relocation. Preserve the existing
         // JIT mapping behavior on platforms with different executable-memory rules.
         #[cfg(target_os = "linux")]
@@ -62,6 +80,13 @@ impl Arena {
             return Err(io::Error::other(format!("cannot map {capacity} bytes at {base:#x}: {}", io::Error::last_os_error())));
         }
         Ok(Arena { base, cur: base + reserved, end: base + capacity })
+    }
+
+    /// Maps `len` bytes of `file` at `offset` as the whole arena. The mapping is private and copy-on-write, so pages that are only read stay clean file pages.
+    pub fn file(base: usize, file: &std::fs::File, offset: u64, len: usize) -> io::Result<Arena> {
+        let len = len.next_multiple_of(PAGE);
+        map_file(base, file, offset, len, false)?;
+        Ok(Arena { base, cur: base + len, end: base + len })
     }
 
     pub fn used(&self) -> usize {
@@ -80,12 +105,9 @@ impl Arena {
     pub(super) fn base(&self) -> usize { self.base }
 
     pub(super) fn make_executable(&self) -> io::Result<()> {
-        #[cfg(target_os = "linux")]
-        {
-            let len = self.end - self.base;
-            if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
+        let len = self.end - self.base;
+        if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }
