@@ -1,4 +1,3 @@
-(define (fail msg) (shift abort (list (quote mix-error) msg)))
 (define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
@@ -61,7 +60,6 @@
 
 (define (tag v) (%car v))
 (define (raw v) (if (%eq? (tag v) (quote S)) (%car (%cdr v)) (fail (list (quote not-static) v))))
-(define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
 (define (look st id env) (%load (cell-of st id env) 0))
 (define (bind ids vs env) (if (%null? ids) env (%cons (%cons (%car ids) (cell (%car vs))) (bind (%cdr ids) (%cdr vs) env))))
 (define (truthy v)
