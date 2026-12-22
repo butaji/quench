@@ -16,7 +16,7 @@
   (if (%null? sc) (quote ())
       (let ((r (eval-priv-names (%cdr sc))) (n (sc-name (%car sc))))
         (if (priv-sym? n) (%cons n r) r))))
-(define (priv-sym? s) (%eq? (%symbyte s 0) 35))
+(define (priv-sym? s) (if (sym? s) (%eq? (%symbyte s 0) 35) #f))
 
 (define (direct-eval-value v goal sc env)
   (if (str? v) (eval-script (parse-script v goal) sc env) v))

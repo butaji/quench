@@ -330,7 +330,7 @@
                  (ag-yresult rec (await-value (js-call t it (list1 x))) #f))))
           (else
            (let ((rt (js-get it (quote return))))
-             (if (nullish? rt) (js-throw (%cons GENRET x))
+             (if (nullish? rt) (js-throw (%cons GENRET (await-value x)))
                  (ag-yresult rec (await-value (js-call rt it (list1 x))) #t)))))))
 (define (ag-yresult rec r ret?)
   (if (obj? r)
