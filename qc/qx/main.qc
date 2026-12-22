@@ -204,7 +204,7 @@
          (js-front (list (kept 4) (quoted tree)))))
 ; the mix of term with nothing static, into slot
 (define (mix! term slot)
-  (begin (expand! (in-roots (quote ("qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
+  (begin (expand! (in-roots (quote ("qc/kernel/words.qc" "qc/kernel/spec.qc" "qc/kernel/clean.qc" "qc/kernel/rules.qc" "qc/kernel/facts.qc" "qc/kernel/bta.qc"))) (list (quote mix)) 6)
          (let ((r (value-of (quote bc) (list (quote let) (list (list (quote mix) (kept 6))) (list (quote mix) (quoted term) (quote (quote ())))) slot)))
            (if (if (%eq? (%kind r) (quote list)) (%eq? (%car r) (quote mix-error)) #f) (%symcat "error: " (%sys-text (%cdr r))) #f))))
 (define (with-argv args term) (list (quote let) (list (list (quote argv) (quoted args))) term))
