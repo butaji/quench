@@ -15,7 +15,14 @@
         (begin (saved-olds! olds (nth-tail texts n))
                (zip-with (fn (p t) (untyped-verdict! dir (%car p) t (read-text (%cdr p)))) (zip-with (fn (a b) (%cons a b)) whats olds) (first-n texts n))
                (if ok (save-text! ok "ok") 0)))))
-(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir " && { [ -e target ] || ln -s " (in-root "target") " target; } && QX_INNER=1 " (EXE) " show types " w))))
+(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir (if (%eq? dir (ROOT)) "" (cat (list " && { [ -L target ] || ln -sfn " (in-root "target") " target; }"))) " && QX_INNER=1 " (exe-for dir) " show types " w))))
+(define (exe-for dir) (if (%eq? dir (ROOT)) (EXE) (pushed-exe (base-of dir))))
+(define (pushed-exe at)
+  (if (%eq? (sh-line (cat (list "cd " (ROOT) " && git diff --quiet " at " -- src Cargo.toml Cargo.lock && echo same"))) "same") (EXE)
+      (cat (list (memo-as "pushed qx" (in-root "target/qx-pushed-bin") at
+                          (fn (tmp path) (let ((c (in-root "target/qx-pushed-cargo")))
+                                           (%sys-run (list (list "sh" "-c" (cat (list "D=$(mktemp -d) && git -C " (ROOT) " archive " at " src Cargo.toml Cargo.lock qc | tar -x -C $D && cd $D && CARGO_TARGET_DIR=" c " cargo build --release -q && mkdir " tmp " && cp " c "/release/qx " c "/release/quench " tmp "/; R=$?; rm -rf $D; exit $R")))) 900000))))
+                 "/qx"))))
 (define (keep-pairs p xs ys f) (if (%null? xs) xs (if (p (%car xs) (%car ys)) (%cons (f (%car xs) (%car ys)) (keep-pairs p (%cdr xs) (%cdr ys) f)) (keep-pairs p (%cdr xs) (%cdr ys) f))))
 (define (saved-olds! olds texts)
   (if (%null? olds) 0

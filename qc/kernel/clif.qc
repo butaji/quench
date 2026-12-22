@@ -42,7 +42,7 @@
 (define PENDING 77) (define CUR-SELF 78) (define LOOP-HEAD 79) (define LOOP-NAME 80) (define LOOP-RAWN 81) (define LOOP-FLAGS 82) (define SHARED 83)
 (define UNIT-MODE 84) (define INIT-NAME 85) (define FLOATS 86) (define SIZES 87) (define AT-STATE 88) (define LOOP-ME 89) (define TAILS 90)
 (define WORDY 91) (define VALUED 92)
-(define FIELDS 93)
+(define ASKED 93) (define FIELDS 94)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
