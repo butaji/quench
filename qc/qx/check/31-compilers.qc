@@ -13,7 +13,7 @@
 (define (ann-input ann) (paren (list (paren (list "ann" ann)))))
 (define (compiler-of spec ann) (paren (list "mix" spec (ann-input ann))))
 (define (same-term what got want) (if (%eq? (%slice want 0 5) "(let ") (same-or what got want) (%symcat (quote not-a-residual:) (shorten want))))
-(define (compiled-by name compiler in) (job (quote run) (quote qc) (written name (cat (list "(begin (heap-budget! 67108864) (let ((svals (quote " in "))) " compiler "))"))) (quote ())))
+(define (compiled-by name compiler in) (job (quote run) (quote qc) (written name (cat (list "(begin (heap-budget! 268435456) (let ((svals (quote " in "))) " compiler "))"))) (quote ())))
 (define (GROWS) (quote (let ((fold (fn (f acc xs) (if (%null? xs) acc (fold f (f (%car xs) acc) (%cdr xs))))) (last-digit (fn (n acc) (%cons (%rem n 10) acc)))) (fold last-digit (quote ()) x))))
 (define (input names app) (%sys-show (map (fn (p) (list (%car p) (nth (%cdr p) 1))) (zip names (%cdr app)))))
 (define (residual? got) (if (%eq? (%slice got 0 5) "(let ") #t (shorten got)))

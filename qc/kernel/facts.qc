@@ -5,7 +5,7 @@
 (define (head-of xs) (if (%eq? (%kind xs) (quote list)) (%car xs) 0))
 (define INITN (%alloc 0)) (define INFO (%alloc 0)) (define ENCL (%alloc 0)) (define NAMEOF (%alloc 0)) (define LINE (%alloc 0)) (define CURLINE 0)
 (define FREES (quote ()))
-(define DEPS (%alloc 0)) (define DSEEN 0) (define INQ (%alloc 0)) (define Q (quote ())) (define CUR 0) (define SEENRD (%alloc 0)) (define RUN 0) (define MARK (%alloc 0)) (define STAMP 0)
+(define DEPS (%alloc 0)) (define DSEEN (%alloc 0)) (define INQ (%alloc 0)) (define Q (quote ())) (define CUR 0) (define SEENRD (%alloc 0)) (define RUN 0) (define MARK (%alloc 0)) (define STAMP 0)
 (define SCOPE (%alloc 0)) (define GROUPS (quote ()))
 (define (arr n v) (if (%eq? v 0) (%alloc n) (fill-arr (%alloc n) 0 n v)))
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
