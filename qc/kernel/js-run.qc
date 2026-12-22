@@ -39,6 +39,7 @@
     (begin (install-agent-host r h)
            (def-method h (quote evalScript) (native (quote evalScript) 1 (fn (this args nt) (eval-host-script r (first args)))))
            (def-method h (quote IsHTMLDDA) (make-htmldda)) (def-data h (quote global) g 5)
+           (def-method h (quote gc) (native (quote gc) 0 (fn (this args nt) (quote ()))))
            (def-method h (quote createRealm) (native (quote createRealm) 0 (fn (this args nt) (js-get (%load (make-realm) (R-GLOBAL)) "$262")))))))
 (define (make-realm)
   (let* ((r (realm-new NULL HOLE EMPTY)) (g (mkobj (%load r (R-OBJP)) (quote object) (quote ()))))

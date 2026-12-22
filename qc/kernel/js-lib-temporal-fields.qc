@@ -127,6 +127,6 @@
          (su (unit-within (read-option o (quote smallestUnit) su-d unit-of) lo hi))
          (lu (if (= lu0 U-AUTO) (larger-unit su lu-d) (unit-within lu0 lo hi))))
     (begin (if (> lu su) (throw-range (quote invalid-largest-unit)) 0)
-           (if (> su U-DAY) (tt-check-inc su inc) 0)
+           (if (> su U-DAY) (check-increment su inc) 0)
            (list lu su inc (if since? (negate-rounding-mode mode) mode)))))
 (define (unit-within u lo hi) (if (if (<= lo u) (<= u hi) #f) u (throw-range (quote invalid-unit))))
