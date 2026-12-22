@@ -9,9 +9,8 @@
 (define (ee-bind s cx)
   (let ((y (ee-sym s)))
     (if (if (nth cx 0) (ee-eval? y) 0) (ee-bad (quote Eval-or-arguments-binding)) (if (ee-reserved? y cx) (ee-bad (quote Reserved-word-as-binding)) 0))))
-(define (ee-reserved-word? x) (case x ((break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with) 1) (else 0)))
 (define (ee-reserved? y cx)
-  (if (ee-reserved-word? y) 1
+  (if (reserved? y) 1
       (if (%eq? y (quote yield)) (if (if (nth cx 0) 1 (nth cx 10)) 1 0)
           (if (%eq? y (quote await)) (if (if (nth cx 11) 1 (nth cx 12)) 1 0)
               (if (nth cx 0) (strict-reserved? y) 0)))))
@@ -61,7 +60,7 @@
 (define (ee-decl-stmt s cx)
   (begin (if (%eq? (ee-sym (kid s 0)) (quote var)) (ee-var-names! (kid s 1)) 0)
          (ee-decls (kid s 1) cx)))
-(define (ee-case-stmts cs) (if (%null? cs) (quote ()) (append (kid (%car cs) 1) (ee-case-stmts (%cdr cs)))))
+(define (ee-case-stmts cs) (if (%null? cs) (quote ()) (app (kid (%car cs) 1) (ee-case-stmts (%cdr cs)))))
 
 (define (ee-add-name s plain out) (if (%null? s) out (%cons (%cons (ee-sym s) plain) out)))
 (define (ee-lex-names ns out) (if (%null? ns) out (ee-lex-names (%cdr ns) (%cons (%cons (%car ns) 0) out))))
