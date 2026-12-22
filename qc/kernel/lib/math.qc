@@ -230,7 +230,6 @@
 (define RPL-N 64) (define RPL-JK 4) (define RPL-JP 4)
 (define RPL-PIO2 (list 1.57079625129699707031e+00 7.54978941586159635335e-08 5.39030252995776476554e-15 3.28200341580791294123e-22
   1.27065575308067607349e-29))
-(define (rp-len xs) (if (%null? xs) 0 (%add 1 (rp-len (%cdr xs)))))
 (define (rpl-max0 v) (if (%lt v 0) 0 v))
 (define (rpl-f-at jv jx t) (let ((idx (+ (- jv jx) t))) (if (< idx 0) 0.0 (%i2f (lref IPIO2 idx)))))
 (define (rpl-fill! f jv jx t1 t2) (if (< t2 t1) f (begin (%store f t1 (rpl-f-at jv jx t1)) (rpl-fill! f jv jx (+ t1 1) t2))))
@@ -281,7 +280,7 @@
 (define (rpl-sumup fq i jz acc) (if (< jz i) acc (rpl-sumup fq (+ i 1) jz (%fadd acc (%load fq i)))))
 (define (rpl-sgn ih v) (if (= ih 0) v (fneg v)))
 (define (rpl-large xs e0)   ; (list n y0 y1), n in 0..7
-(let* ((jx (- (rp-len xs) 1)) (jv (rpl-max0 (/ (- e0 3) 24))) (q0 (- e0 (* 24 (+ jv 1)))) (f (rpl-fill! (%alloc RPL-N) jv jx 0 (+
+(let* ((jx (- (len xs) 1)) (jv (rpl-max0 (/ (- e0 3) 24))) (q0 (- e0 (* 24 (+ jv 1)))) (f (rpl-fill! (%alloc RPL-N) jv jx 0 (+
   jx RPL-JK))) (q (rpl-q! (%alloc RPL-N) xs f jx 0 RPL-JK)) (iq (%alloc RPL-N)) (s (rpl-settle q f iq xs jx jv q0 RPL-JK)) (ch
   (rpl-chop iq (lref s 3) q0 (lref s 2))) (jz (lref ch 0)) (q0c (lref ch 1)) (ih (lref s 1)) (q2 (rpl-qfill q iq jz q0c jz)) (fq
   (rpl-fq q2 (%alloc RPL-N) jz jz)) (fw (rpl-sumdown fq jz 0.0)) (rest (rpl-sumup fq 1 jz (%fsub (%load fq 0) fw)))) (list (%and

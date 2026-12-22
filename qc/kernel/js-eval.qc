@@ -71,7 +71,7 @@
     (cond ((%eq? h (quote lex)) (throw-syntax (quote redeclaration-in-eval)))
           ((%eq? h (quote local)) 0)
           ((%eq? h (quote global)) (if (js-has G n) 0 (def-data G n (quote ()) 7)))
-          (else (let ((o (%load (env-box env (%cdr h)) 0))) (if (has-own? o n) 0 (def-data o n (quote ()) 7)))))))
+          (else (let ((o (%load (kid env (%cdr h)) 0))) (if (has-own? o n) 0 (def-data o n (quote ()) 7)))))))
 ; where a var name lives from the scope sc: (vars . index) at the var object, local, lex (a let before it),
 ; or global; fname bindings are skipped
 (define (var-home n sc i)

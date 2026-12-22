@@ -8,8 +8,7 @@
 (define (tcat a b) (%symcat a b))                  ; a then b
 (define (tlen s) (%byte-len s))                 ; byte count
 (define (tclip x lo hi) (cond ((< x lo) lo) ((< hi x) hi) (else x)))   ; x clamped into [lo, hi]
-(define (trev xs acc) (if (%null? xs) acc (trev (%cdr xs) (%cons (%car xs) acc))))  ; xs reversed onto acc
-(define (tbuild acc) (%symbytes (trev acc '())))       ; codes accumulated in reverse -> symbol, one tfrom
+(define (tbuild acc) (%symbytes (rev-onto acc '())))       ; codes accumulated in reverse -> symbol, one tfrom
 (define (tpush-range s a b acc) (if (<= b a) acc (tpush-range s (+ a 1) b (%cons (%symbyte s a) acc))))  ; [a,b) onto acc
 (define (tpush s acc) (tpush-range s 0 (%byte-len s) acc))   ; all bytes of s onto acc (push in forward order)
 (define (tcodes-back s a b acc) (if (<= b a) acc (tcodes-back s a (- b 1) (%cons (%symbyte s (- b 1)) acc))))
@@ -60,7 +59,7 @@
 (define (tsplit-bytes s k acc) (if (< k 0) acc (tsplit-bytes s (- k 1) (%cons (tpiece s k (+ k 1)) acc))))
 (define (tsplit-go s sep n m pos acc)              ; pieces between separators, reversed in acc
   (let ((k (tfind-from s sep pos (- n m) m)))
-    (if (< k 0) (trev (%cons (tpiece s pos n) acc) '())
+    (if (< k 0) (rev-onto (%cons (tpiece s pos n) acc) '())
         (tsplit-go s sep n m (+ k m) (%cons (tpiece s pos k) acc)))))
 (define (tsplit s sep)                             ; JS split: "a,b," -> (a b ""); "" by "" -> (); "" by "," -> ("")
   (let ((n (%byte-len s)) (m (%byte-len sep)))

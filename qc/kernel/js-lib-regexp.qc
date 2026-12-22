@@ -234,7 +234,7 @@
 (define (rx-subst-text tpl ctx)
   (%symbytes (rev (rx-subst-go tpl 0 (tlen tpl) ctx (quote ())))))
 (define (rx-cap-bytes ctx k acc)                                   ; the text of group k (1-based), or nothing
-  (let ((v (%load (%load ctx SUB-CAPS) (%sub k 1)))) (if (%null? v) acc (re-push-sym acc v 0))))
+  (let ((v (%load (%load ctx SUB-CAPS) (%sub k 1)))) (if (%null? v) acc (re-push-rest acc v 0))))
 (define (rx-subst-go tpl i n ctx acc)
   (if (%le n i) acc
       (let ((c (%symbyte tpl i)) (d (%symbyte tpl (%add i 1))))
@@ -242,7 +242,7 @@
             (rx-subst-go tpl (%add i 1) n ctx (%cons c acc))))))
 (define (rx-subst-dollar tpl i n d ctx acc)                        ; the $ at i, followed by byte d
   (cond ((%eq d 36) (rx-subst-go tpl (%add i 2) n ctx (%cons 36 acc)))
-        ((%eq d 38) (rx-subst-go tpl (%add i 2) n ctx (re-push-sym acc (%load ctx SUB-MATCHED) 0)))
+        ((%eq d 38) (rx-subst-go tpl (%add i 2) n ctx (re-push-rest acc (%load ctx SUB-MATCHED) 0)))
         ((%eq d 96) (rx-subst-go tpl (%add i 2) n ctx (re-push acc (%load ctx SUB-STR) 0 (%load ctx SUB-POS))))
         ((%eq d 39) (rx-subst-go tpl (%add i 2) n ctx (rx-push-after ctx acc)))
         ((%eq d 60) (rx-subst-named tpl i n ctx acc))
@@ -262,7 +262,7 @@
   (let* ((named (%load ctx SUB-NAMED)) (j (rx-find-close tpl (%add i 2) n)))
     (if (if (%null? named) 1 (%lt j 0)) (rx-subst-go tpl (%add i 1) n ctx (%cons 36 acc))
         (let ((v (js-get named (tsub tpl (%add i 2) j))))
-          (rx-subst-go tpl (%add j 1) n ctx (if (%null? v) acc (re-push-sym acc (to-string v) 0)))))))
+          (rx-subst-go tpl (%add j 1) n ctx (if (%null? v) acc (re-push-rest acc (to-string v) 0)))))))
 (define (rx-find-close tpl i n)                                    ; the > from i on, or -1
   (cond ((%le n i) -1) ((%eq (%symbyte tpl i) 62) i) (else (rx-find-close tpl (%add i 1) n))))
 (define (rx-replace rx s rv)                                       ; RegExp.prototype[@@replace]: rv a function or a template

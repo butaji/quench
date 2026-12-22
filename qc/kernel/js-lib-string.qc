@@ -282,7 +282,7 @@
         (sp-case-go rest (if (sp-ignorable? c) prev (sp-cased? c)) upper?
                     (sp-case-emit c rest prev upper? acc)))))
 (define (sp-case-text s upper?)                    ; s with every character case-mapped, as UTF-8
-  (tbuild (sp-cps-acc (trev (sp-case-go (trev (sp-cps-of s 0 (quote ())) (quote ())) 0 upper? (quote ())) (quote ()))
+  (tbuild (sp-cps-acc (rev-onto (sp-case-go (rev-onto (sp-cps-of s 0 (quote ())) (quote ())) 0 upper? (quote ())) (quote ()))
                       (quote ()))))
 (define (sp-upper this args nt) (sp-case-text (sp-str this) #t))
 (define (sp-lower this args nt) (sp-case-text (sp-str this) #f))
