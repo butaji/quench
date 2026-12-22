@@ -697,6 +697,6 @@
                      (quote (= p band c m))
                      (list (quote =) (quote w) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
                      (quote (= code band w m)))
-               (app (call-closure) (quote ((return r))))))))
+               (app (call-closure) (quote ((return r)))))))))
 (define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 1) (quote code) (quote c) (quote x))))
 lower
