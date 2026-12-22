@@ -182,7 +182,7 @@
   (let ((p (async-start (fn () (begin (await-all pend) ((%load rec 4)))))))
     (begin (%store rec 11 p) (%store rec 1 (quote async)) p)))
 (define (await-all ps) (if (%null? ps) 0 (begin (await-value (%car ps)) (await-all (%cdr ps)))))
-(define (tla-node? e) (if (str-node? (%car e)) (case (tag e) ((Await) #t) ((ForOf) (flag? (kid e 4))) (else #f)) #f))
+(define (tla-node? e) (if (str-node? (%car e)) (case (tag e) ((Await) #t) ((ForOf) (flag? (kid e 4))) ((VarDecl) (await-using-kind? (decl-kind e))) (else #f)) #f))
 (define (tla-boundary? e) (if (str-node? (%car e)) (case (tag e) ((FuncExpr FuncDecl Arrow) #t) (else #f)) #f))
 (define (tla-any? e)
   (cond ((not (pair? e)) #f) ((tla-node? e) #t) ((tla-boundary? e) #f) (else (tla-any-list? e))))
