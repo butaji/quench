@@ -20,9 +20,6 @@
       r))
 
 (define (same? a b) (%eq (%addr a) (%addr b)))
-(define (keys-block n) (fill-nil (%alloc n) 0))
-(define (vals-block n) (fill-nil (%alloc n) 0))
-(define (slots-block n) (%alloc n))
 (define (new-dict)
   (let ((d (%alloc 4)))
     (begin (%store d DICT-KEYS (quote ())) (%store d DICT-VALS (quote ())) (%store d DICT-USED 0) (%store d DICT-FAR (quote ())) d)))
@@ -74,7 +71,7 @@
 (define (slots-room o n)
   (let ((b (%load o T-SLOTS)))
     (if (if (%eq? (%kind b) (quote ptr)) (%lt n (%len b)) #f) b
-        (let ((nb (slots-block (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
+        (let ((nb (%alloc (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
           (begin (copy-words b nb 0 n) (%store o T-SLOTS nb) nb)))))
 (define (to-dict o)
   (let ((ks (shape-keys (%load o T-SHAPE))) (b (%load o T-SLOTS)) (d (new-dict)))
@@ -114,7 +111,7 @@
     (if (if (%eq n 0) #f (%le (%add 1 (%load d DICT-USED)) (%sub n (%div n 4)))) 0 (dict-grow d (pow2-from 2 (%mul 2 (%add 1 (dict-live d 0 0))))))))
 (define (dict-live d i acc) (if (%le (dict-cap d) i) acc (dict-live d (%add i 1) (if (%null? (%load (%load d DICT-VALS) i)) acc (%add acc 1)))))
 (define (dict-sized! d n)
-  (begin (%store d DICT-KEYS (keys-block n)) (%store d DICT-VALS (vals-block n)) (%store d DICT-USED 0) (%store d DICT-FAR (quote ()))))
+  (begin (%store d DICT-KEYS (fill-nil (%alloc n) 0)) (%store d DICT-VALS (fill-nil (%alloc n) 0)) (%store d DICT-USED 0) (%store d DICT-FAR (quote ()))))
 (define (dict-grow d n)
   (let ((ks (%load d DICT-KEYS)) (vs (%load d DICT-VALS)))
     (begin (dict-sized! d n) (if (%null? ks) 0 (dict-refill d ks vs 0)))))
