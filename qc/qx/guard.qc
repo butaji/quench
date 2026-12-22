@@ -15,7 +15,7 @@
         (begin (saved-olds! olds (nth-tail texts n))
                (zip-with (fn (p t) (untyped-verdict! dir (%car p) t (read-text (%cdr p)))) (zip-with (fn (a b) (%cons a b)) whats olds) (first-n texts n))
                (if ok (save-text! ok "ok") 0)))))
-(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir " && { [ -e target ] || ln -s " (in-root "target") " target; } && QX_INNER=1 " (EXE) " show types " w))))
+(define (types-job dir w) (list "sh" "-c" (cat (list "cd " dir " && { [ -e target ] || ln -sfn " (in-root "target") " target; } && QX_INNER=1 " (EXE) " show types " w))))
 (define (keep-pairs p xs ys f) (if (%null? xs) xs (if (p (%car xs) (%car ys)) (%cons (f (%car xs) (%car ys)) (keep-pairs p (%cdr xs) (%cdr ys) f)) (keep-pairs p (%cdr xs) (%cdr ys) f))))
 (define (saved-olds! olds texts)
   (if (%null? olds) 0
