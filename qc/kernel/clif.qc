@@ -38,6 +38,7 @@
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
+(define (origin cx x) (let ((e (tab-get (%load cx ORIGIN) x))) (if e (%cdr e) x)))
 (define (fresh cx base) (begin (%store cx NCTR (%add (%load cx NCTR) 1)) (%symcat base (%symcat (%load cx FMARK) (%sys-text (%load cx NCTR))))))
 (define (dec k) (if (%lt k 10) (%symbytes (%cons (%add 48 k) (quote ()))) (%symcat (dec (%div k 10)) (%symbytes (%cons (%add 48 (%rem k 10)) (quote ()))))))
 (define (top-name cx x)
