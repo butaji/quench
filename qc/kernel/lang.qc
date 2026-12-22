@@ -106,6 +106,7 @@
 (define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flt? v) (%eq? (%kind v) (quote float)))
+(define (flts? a b) (if (%eq? (%kind a) (quote float)) (%eq? (%kind b) (quote float)) #f))
 (define (num? v) (if (int? v) #t (flt? v)))
 (define (str? v)
   (if (%eq? (%kind v) (quote sym)) (if (%eq? v #t) #f (if (%eq? v #f) #f (text-sym? v))) #f))
