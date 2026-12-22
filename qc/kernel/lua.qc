@@ -197,6 +197,8 @@
 (define (arith-error ev v s)
   (kind-error (if (bitwise-ev? ev) (quote "perform bitwise operation on a ") (quote "perform arithmetic on a ")) v s))
 (define (arith-apply ev f x y sx sy)
+  (if (if (num? x) (num? y) #f) (f x y sx sy) (arith-coerce ev f x y sx sy)))
+(define (arith-coerce ev f x y sx sy)
   (let ((nx (arith-num x)) (ny (arith-num y)))
     (if (if (%null? nx) #f (not-null? ny)) (f nx ny sx sy) (arith-fail ev x y sx sy))))
 (define (arith-fail ev x y sx sy)
