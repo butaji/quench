@@ -372,7 +372,7 @@
 (define (cx-func e sc)
   (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
          (csc (capture-sc cells sc)) (outer (%load UPLOG 0))
-         (run (begin (%store UPLOG 0 (quote ())) (maybe-traced (level-run (%cons BOUNDARY csc) names (fn (lsc) (cblock (%cdr (kid e 3)) (mark-cells #f lsc)))) e sc)))
+         (run (begin (%store UPLOG 0 (quote ())) (maybe-traced (level-run (%cons BOUNDARY csc) names (kid e 3) (fn (lsc) (cblock (%cdr (kid e 3)) (mark-cells #f lsc)))) e sc)))
          (ups (%load UPLOG 0)) (z (begin (%store UPLOG 0 outer) (up-outward ups sc))))
     (cond ((frames-on? sc) (cx-func-self cells (fn-info e sc csc ups) run))
           ((dbg-on? sc) (cx-func-reg cells (fn-info e sc csc ups) run))
