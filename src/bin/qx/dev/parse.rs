@@ -17,7 +17,8 @@ const BATCH: usize = 32;
 const LANGS: &[(&str, &[&str], &str)] = &[
     ("qc", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/qc.qc"], "qc-parse"),
     ("lua", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/lua.qc"], "lua-parse"),
-    ("js", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/js-lex.qc", "qc/kernel/syntax/js-regex.qc", "qc/kernel/syntax/js.qc"], "js-parse"),
+    ("js", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/js-lex.qc", "qc/kernel/syntax/js-regex.qc", "qc/kernel/syntax/js-regex-class.qc", "qc/kernel/syntax/js.qc"], "js-parse"),
+    ("js-regex", &["qc/kernel/syntax/core.qc", "qc/kernel/syntax/js-lex.qc", "qc/kernel/syntax/js-regex.qc", "qc/kernel/syntax/js-regex-class.qc"], "js-regex-parse"),
 ];
 
 /// The KQ term of language `lang`'s parser: a function of a byte list and a name's byte list.

@@ -1,11 +1,12 @@
-; re.qc: one backtracking matcher for Lua patterns and (later) JS regular expressions, the Lua pattern
-; front end, and the cores of string.find, gmatch and gsub. Positions are 0-based byte indexes; %symbyte
-; gives -1 past the end, so no length is kept. Inside the matcher failure is #f and success is a pair.
+; re.qc: one backtracking matcher for Lua patterns and JS regular expressions, the Lua pattern front end, and the
+; cores of string.find, gmatch and gsub. Positions are 0-based byte indexes; %symbyte gives -1 past the end, so no
+; length is kept. Inside the matcher failure is #f and success is a pair.
 ;   nodes: (chr C) (any) (set NEG ITEMS) (seq N...) (alt A B) (rep N MIN MAX GREEDY) (group I N) (pos I)
-;          (bol) (eol) (backref I) (balance X Y) (frontier SET)
+;          (bol) (eol) (mbol) (meol) (wordb NEG) (backref I CI) (balance X Y) (frontier SET)
+;          (ahead NEG N) (behind NEG N) (named ALIST N)  (named: the JS top node; ALIST is (SYM . I) per group)
 ;   set items: (C . C) ranges, class symbols, (not . CLASS) for a complemented class
 ;   captures: alist of (I . VAL), VAL = (S . E) for a group, the position int for (pos I); newest first
-;   prog: (NODE . NCAPS). JS-only nodes (lookahead, word boundary) join the cond in re-match later.
+;   prog: (NODE . NCAPS). CI 1 compares case-insensitively (ASCII); an unset backref matches the empty string.
 (define (re-n n i) (if (= i 0) (%car n) (re-n (%cdr n) (- i 1))))  ; field i of a node or tuple
 (define (re-in? c lo hi) (if (< c lo) 0 (if (< hi c) 0 1)))         ; 1 if lo <= c <= hi
 (define (re-upper? c) (re-in? c 65 90))
@@ -17,6 +18,7 @@
         ((%eq? cls (quote digit)) (re-in? c 48 57))
         ((%eq? cls (quote alpha)) (or (re-upper? c) (re-in? c 97 122)))
         ((%eq? cls (quote alnum)) (or (re-class? (quote alpha) c) (re-in? c 48 57)))
+        ((%eq? cls (quote word)) (or (re-class? (quote alnum) c) (%eq c 95)))
         ((%eq? cls (quote xdigit)) (or (re-in? c 48 57) (re-in? c 65 70) (re-in? c 97 102)))
         ((%eq? cls (quote space)) (or (= c 32) (re-in? c 9 13)))
         ((%eq? cls (quote cntrl)) (or (re-in? c 0 31) (= c 127)))
@@ -67,14 +69,19 @@
   (cond ((%null? caps) 0) ((= (%car (%car caps)) i) (%car caps)) (else (re-cap (%cdr caps) i))))
 (define (re-capval caps i) (let ((e (re-cap caps i))) (if e (%cdr e) (quote ()))))
 (define (re-capvals caps i n) (if (< n i) (quote ()) (%cons (re-capval caps i) (re-capvals caps (+ i 1) n))))
-(define (re-same? s a b len m)                                     ; do the len bytes at a and b agree
-  (cond ((= m len) 1) ((= (%symbyte s (+ a m)) (%symbyte s (+ b m))) (re-same? s a b len (+ m 1))) (else 0)))
-(define (re-backref I s i caps k)
+(define (re-fold c ci) (if (if ci (re-upper? c) 0) (%add c 32) c))  ; ASCII case folding when ci
+(define (re-same? s a b len m ci)                                  ; do the len bytes at a and b agree
+  (cond ((%eq m len) 1)
+        ((%eq (re-fold (%symbyte s (%add a m)) ci) (re-fold (%symbyte s (%add b m)) ci)) (re-same? s a b len (%add m 1) ci))
+        (else 0)))
+(define (re-backref I ci s i caps k)                               ; an unset group matches the empty string
   (let ((e (re-cap caps I)))
-    (if (if e (%eq? (%kind (%cdr e)) (quote list)) 0)
-        (let* ((v (%cdr e)) (len (- (%cdr v) (%car v))))
-          (if (re-same? s (%car v) i len 0) (k (+ i len) caps) #f))
-        #f)))
+    (if e
+        (if (%eq? (%kind (%cdr e)) (quote list))
+            (let* ((v (%cdr e)) (len (%sub (%cdr v) (%car v))))
+              (if (re-same? s (%car v) i len 0 ci) (k (%add i len) caps) #f))
+            #f)
+        (k i caps))))
 ; %bxy: the index just past the close matching the open at i-1, or -1; d = open depth
 (define (re-bal s j x y d)
   (let ((c (%symbyte s j)))
@@ -89,6 +96,25 @@
 (define (re-frontier set s i caps k)                               ; %f[set]: prev not in set, cur in set
   (if (re-set-match set (re-zero (%symbyte s (- i 1)))) #f
       (if (re-set-match set (re-zero (%symbyte s i))) (k i caps) #f)))
+(define (re-word-at s j) (re-class? (quote word) (%symbyte s j)))
+(define (re-newline? c) (if (%eq c 10) 1 (%eq c 13)))
+(define (re-wordb node s i caps k)                                 ; \b (NEG 0) or \B (NEG 1) at i
+  (let ((same (%eq (re-word-at s (%sub i 1)) (re-word-at s i))))
+    (if (%eq (re-n node 1) same) (k i caps) #f)))
+(define (re-ahead node s i caps k)                                 ; (?=...) and (?!...): no bytes consumed
+  (let ((r (re-match (re-n node 2) s i caps (fn (j c) (%cons j c)))))
+    (if (%eq (re-n node 1) 0)
+        (if r (k i (%cdr r)) #f)
+        (if r #f (k i caps)))))
+(define (re-behind-from body s i caps j)                           ; some start j..i of a match of body that ends at i
+  (if (%lt j 0) #f
+      (or (re-match body s j caps (fn (e c) (if (%eq e i) (%cons e c) #f)))
+          (re-behind-from body s i caps (%sub j 1)))))
+(define (re-behind node s i caps k)                                ; (?<=...) and (?<!...)
+  (let ((r (re-behind-from (re-n node 2) s i caps i)))
+    (if (%eq (re-n node 1) 0)
+        (if r (k i (%cdr r)) #f)
+        (if r #f (k i caps)))))
 (define (re-match node s i caps k)                                 ; k(j caps) on each way the node matches at i
   (cond ((re-single? node) (if (re-hit? node (%symbyte s i)) (k (+ i 1) caps) #f))
         ((%eq? (%car node) (quote seq)) (re-seq (%cdr node) s i caps k))
@@ -99,7 +125,13 @@
         ((%eq? (%car node) (quote pos)) (k i (%cons (%cons (re-n node 1) i) caps)))
         ((%eq? (%car node) (quote bol)) (if (= i 0) (k i caps) #f))
         ((%eq? (%car node) (quote eol)) (if (< (%symbyte s i) 0) (k i caps) #f))
-        ((%eq? (%car node) (quote backref)) (re-backref (re-n node 1) s i caps k))
+        ((%eq? (%car node) (quote backref)) (re-backref (re-n node 1) (re-n node 2) s i caps k))
+        ((%eq? (%car node) (quote mbol)) (if (if (%eq i 0) 1 (re-newline? (%symbyte s (%sub i 1)))) (k i caps) #f))
+        ((%eq? (%car node) (quote meol)) (if (if (%lt (%symbyte s i) 0) 1 (re-newline? (%symbyte s i))) (k i caps) #f))
+        ((%eq? (%car node) (quote wordb)) (re-wordb node s i caps k))
+        ((%eq? (%car node) (quote ahead)) (re-ahead node s i caps k))
+        ((%eq? (%car node) (quote behind)) (re-behind node s i caps k))
+        ((%eq? (%car node) (quote named)) (re-match (re-n node 2) s i caps k))
         ((%eq? (%car node) (quote balance)) (re-balance node s i caps k))
         ((%eq? (%car node) (quote frontier)) (re-frontier (re-n node 1) s i caps k))
         (else #f)))
@@ -156,7 +188,7 @@
           ((= d 102) (lp-frontier P (+ p 2) n))
           ((re-in? d 48 57)
            (if (if (< d 49) 1 (< n (- d 48))) (lp-err (%symcat "invalid capture index %" (%symbytes (list d))))
-               (list (list (quote backref) (- d 48)) (+ p 2) n)))
+               (list (list (quote backref) (- d 48) 0) (+ p 2) n)))
           ((lp-cls d) (lp-quant (list (quote set) (if (re-upper? d) #t #f) (list (lp-cls d))) P (+ p 2) n))
           (else (lp-quant (list (quote chr) d) P (+ p 2) n)))))
 (define (lp-group P p n)                                           ; p at '(' (not ()): capture n+1
