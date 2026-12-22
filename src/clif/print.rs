@@ -276,7 +276,7 @@ impl<'a> Fn<'a, '_> {
         match op {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
-            "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            "return" | "return_call" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
             "pin" => { let x = self.val(arg(op, a, 0)?)?; self.builder.ins().set_pinned_reg(x); Ok(vec![]) }
             "at" => { let id = self.module.op_id(sym(arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
@@ -360,6 +360,11 @@ impl<'a> Fn<'a, '_> {
             "return" => {
                 let xs = self.vals(a)?;
                 self.builder.ins().return_(&xs);
+            }
+            "return_call" => {
+                let f = self.func(arg(op, a, 0)?, arg(op, a, 1)?)?;
+                let xs = self.vals(&a[2..])?;
+                self.builder.ins().return_call(f, &xs);
             }
             "return_call_indirect" => {
                 let (s, f) = (self.sig(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
