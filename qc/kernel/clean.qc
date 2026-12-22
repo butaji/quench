@@ -253,6 +253,7 @@
   (let ((walk (fn (e) (payload-term e ns tag 0))))
     (cond ((atom? t)
            (if (if tail 1 (if (%eq? (%kind t) (quote sym)) (hm-get ns t) 0)) (shift abort 0) t))
+          ((%eq? (%car t) (quote quote)) (if tail (shift abort 0) t))
           ((%eq? (%car t) (quote let))
            (list (quote let) (map (fn (b) (list (walk (%car b)) (walk (nth b 1)))) (nth t 1))
                  (payload-term (nth t 2) ns tag tail)))

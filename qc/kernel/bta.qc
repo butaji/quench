@@ -155,7 +155,7 @@
                   (add-edge (%load ENCL c) l)
                   (if (if (%eq CALLCTX 1) 1 (bit? c MEMO)) (set-bit l NL) 0)
                   (bind-params ps (if (%eq FULL 1) (map (fn (a) (begin (force a) DYN)) as) as))
-                  (if (bit? c MEMO) (begin (gen-unbounded (grown ps nodes)) (gen-built ps nodes) (if (extern-top? l) 0 (gen-unbounded (nth (%load INFO l) 2))) (force (rd A1 l)) (join rest DYN))
+                  (if (bit? c MEMO) (begin (gen-unbounded (grown ps nodes)) (gen-built ps nodes) (if (bounded-by? nodes as) 0 (gen-grown ps nodes as)) (if (extern-top? l) 0 (gen-unbounded (nth (%load INFO l) 2))) (force (rd A1 l)) (join rest DYN))
                       (join rest (rd A1 l))))))
             rest))))
 
@@ -330,6 +330,21 @@
   (if (%null? ps) 0
       (begin (if (built? (%car nodes)) (to-dyn (%car ps)) 0)
              (gen-built (%cdr ps) (%cdr nodes)))))
+(define (init-of t) (if (%eq? (%car t) (quote V)) (let ((e (%load INITN (nth t 1)))) (if (%eq? (%kind e) (quote list)) (init-of e) t)) t))
+(define (bounded-by? nodes as)
+  (if (%null? nodes) 0
+      (if (if (dyn? (%car as)) 0 (let ((e (init-of (%car nodes)))) (if (%eq? (%car e) (quote V)) 0 (sel-of-var? e)))) 1 (bounded-by? (%cdr nodes) (%cdr as)))))
+(define (gen-grown ps nodes as)
+  (if (%null? ps) 0
+      (begin (let ((e (init-of (%car nodes)))) (if (if (%eq? (%car e) (quote A)) (if (dyn? (%car as)) 0 (grows-list? (nth (%car as) 2) (nth e 3))) 0) (to-dyn (%car ps)) 0))
+             (gen-grown (%cdr ps) (%cdr nodes) (%cdr as)))))
+(define (grows-list? ss from) (any-looped? (common ss (fold (fn (t acc) (if (%eq? (%car t) (quote V)) (merge (nth (rd A1 (nth t 1)) 2) acc) acc)) (quote ()) from))))
+(define (any-looped? ss) (if (%null? ss) 0 (if (mem? (%car ss) (nth (rd A2 (%car ss)) 2)) 1 (any-looped? (%cdr ss)))))
+(define (common xs ys)
+  (cond ((%null? xs) xs) ((%null? ys) ys)
+        ((%eq (%car xs) (%car ys)) (%cons (%car xs) (common (%cdr xs) (%cdr ys))))
+        ((%lt (%car xs) (%car ys)) (common (%cdr xs) ys))
+        (else (common xs (%cdr ys)))))
 (define (bind-params ps as) (if (%null? ps) 0 (begin (upd A1 (%car ps) (%car as)) (bind-params (%cdr ps) (%cdr as)))))
 (define (add-edge e l) (let ((es (%load EDGES e))) (if (mem? l es) 0 (%store EDGES e (%cons l es)))))
 (define (reach todo target) (begin (set! RWALK (%add RWALK 1)) (reach-from todo target)))
