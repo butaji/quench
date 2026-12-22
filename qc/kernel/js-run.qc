@@ -26,7 +26,7 @@
            (def-method h (quote IsHTMLDDA) (make-htmldda)) (def-data h (quote global) g 5)
            (def-method h (quote createRealm) (native (quote createRealm) 0 (fn (this args nt) (js-get (make-realm) "$262")))))))
 (define (make-realm)
-  (let* ((r (realm-new NULL HOLE)) (g (mkobj (%load r (R-OBJP)) (quote object) (quote ()))))
+  (let* ((r (realm-new NULL HOLE EMPTY)) (g (mkobj (%load r (R-OBJP)) (quote object) (quote ()))))
     (begin (%store r (R-GLOBAL-LEX) (tbl-new 0)) (realm-globals! r g) g)))
 (define (mkglobals)
   (let ((g (mkobj OBJP (quote object) (quote ()))))

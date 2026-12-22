@@ -1,5 +1,4 @@
 (define BIG-BITS 24) (define BIG-BASE 16777216) (define BIG-MASK 16777215)
-(define BIGINTP (mkobj OBJP (quote bigint) 0))
 
 (define (big? v)
   (if (%eq? (%kind v) (quote ptr)) (if (%eq? (%len v) 3) (%eq? (%load v 0) (quote bigint)) #f) #f))
