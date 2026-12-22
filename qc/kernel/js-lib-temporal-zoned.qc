@@ -123,7 +123,7 @@
 (define (zdt-equal? a b) (if (= (sb-cmp (zdt-ns a) (zdt-ns b)) 0) (%eq? (zdt-canon-id (zdt-id a)) (zdt-canon-id (zdt-id b))) #f))
 (define (zdt-static-rows)
   (list (bi "from" 1 (quote any) (quote (any any)) (fn (t v o) (zdt-from v o)))
-        (bi "compare" 2 (quote any) (quote (any any)) (fn (t a b) (sb-cmp (zdt-ns (zdt-of a)) (zdt-ns (zdt-of b)))))))
+        (bi "compare" 2 (quote any) (quote (any any)) (fn (t a b) (sb-cmp (zdt-ns (zdt-from a (quote ()))) (zdt-ns (zdt-from b (quote ()))))))))
 (define (zdt-from v o)
   (let ((opts (options-of o)))
     (cond ((cls? v ZDT-CLASS) (begin (zdt-offset-opt opts) (zdt-make-cal (zdt-ns v) (zdt-id v) (zdt-cal v))))
