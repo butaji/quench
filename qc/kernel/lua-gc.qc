@@ -19,7 +19,7 @@
 (define (fin-register! t)
   (if (%null? (raw-get FIN-SEQ t))
       (let ((n (%add 1 (%load FIN-LAST 0))))
-        (begin (%store FIN-LAST 0 n) (tset FIN-SEQ t n) (tset FIN-ORDER n t) (heap-finalize! t)))
+        (begin (%store FIN-LAST 0 n) (tset FIN-SEQ t n) (tset FIN-ORDER n t) (heap-finalize! t) (heap-set-finalize-hook! FIN-HOOK)))
       0))
 (define (fin-forget! o)
   (let ((n (raw-get FIN-SEQ o)))
@@ -35,6 +35,8 @@
       (let ((ready (heap-ready!)))
         (if (%null? ready) 0
             (begin (%store FIN-NOW 0 #t) (fin-run! ready) (%store FIN-NOW 0 #f))))))
+(define FIN-DRAIN-FN (fn (this args) (fin-drain!)))
+(define FIN-HOOK (fn () (lib-call FIN-DRAIN-FN (quote ()) (quote ()))))
 (define (fin-close-from i)
   (if (%lt 0 i)
       (let ((o (raw-get FIN-ORDER i)))
