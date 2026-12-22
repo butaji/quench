@@ -4,8 +4,8 @@
 (define (intl-fill-table t rows)
   (if (%null? rows) t (begin (tbl-put! t (%car (%car rows)) (%car (%cdr (%car rows)))) (intl-fill-table t (%cdr rows)))))
 (define INTL-GF-TABLE (intl-fill-table (intl-rows-table (intl-gf-rows-a)) (intl-gf-rows-b)))
-(define (intl-alias low) (let ((v (tbl-get INTL-GF-TABLE low EMPTY))) (if (str? v) v EMPTY)))
 (define INTL-BAD-TABLE (tbl-set-of (intl-bad-rows)))
+(define INTL-VALUES-TABLE (intl-rows-table (intl-value-rows)))
 
 (define (intl-alpha? c) (if (%lt c 65) #f (if (%lt c 91) #t (if (%lt c 97) #f (%lt c 123)))))
 (define (intl-digit? c) (if (%lt c 48) #f (%lt c 58)))
@@ -84,7 +84,7 @@
 (define (intl-canon-tag s)
   (let ((low (intl-lower s)))
     (cond ((tbl-has? INTL-BAD-TABLE low) (throw-range (quote invalid-language-tag)))
-          ((tbl-has? INTL-GF-TABLE low) (intl-alias low))
+          ((tbl-has? INTL-GF-TABLE low) (tbl-get INTL-GF-TABLE low EMPTY))
           (else (intl-canon-subtags (intl-gf-variant (intl-split s)))))))
 (define (intl-canon-subtags subs)
   (if (%null? subs) (throw-range (quote invalid-language-tag))
@@ -181,6 +181,9 @@
 
 (define (intl-values-of key)
   (if (%eq? key "numberingSystem") (intl-ns-names) (intl-value-row key)))
+(define (intl-value-row key)
+  (let ((v (tbl-get INTL-VALUES-TABLE key #f)))
+    (if (%eq? v #f) (throw-range (quote invalid-key)) v)))
 
 (define (intl-make proto brand) (mkobj proto brand (tbl-new 0)))
 (define (intl-slot o key) (tbl-get (obj-data o) key (quote ())))

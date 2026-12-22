@@ -77,7 +77,7 @@
   (cond ((%null? vs) orig)
         ((%eq? (%byte-len (%car vs)) 1) orig)
         ((tbl-has? INTL-GF-TABLE (%symcat (%symcat lang "-") (intl-lower (%car vs))))
-         (app (intl-split (intl-alias (%symcat (%symcat lang "-") (intl-lower (%car vs)))))
+         (app (intl-split (tbl-get INTL-GF-TABLE (%symcat (%symcat lang "-") (intl-lower (%car vs))) EMPTY))
               (app (rev before) (%cdr vs))))
         (else (intl-gf-scan lang (%cdr vs) (%cons (%car vs) before) orig))))
 
