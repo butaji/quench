@@ -345,11 +345,16 @@
          (temps (temps-on? sc)) (plain (if temps #f (not (hooked? sc))))
          (x (operand left sc)))
     (if (if plain (if (%eq? (%car right) (quote int)) (case op ((+ - *) #t) (else #f)) #f) #f)
-        (let ((a (as-reader x)) (y (kid right 1)))
-          (case op
-            ((+) (fn (env) (let ((v (a env))) (if (int? v) (%add v y) (ap v y da db)))))
-            ((-) (fn (env) (let ((v (a env))) (if (int? v) (%sub v y) (ap v y da db)))))
-            (else (fn (env) (let ((v (a env))) (if (int? v) (%mul v y) (ap v y da db)))))))
+        (let ((y (kid right 1)))
+          (if (int? x)
+              (case op
+                ((+) (fn (env) (let ((v (%load env x))) (if (int? v) (%add v y) (ap v y da db)))))
+                ((-) (fn (env) (let ((v (%load env x))) (if (int? v) (%sub v y) (ap v y da db)))))
+                (else (fn (env) (let ((v (%load env x))) (if (int? v) (%mul v y) (ap v y da db))))))
+              (case op
+                ((+) (fn (env) (let ((v (x env))) (if (int? v) (%add v y) (ap v y da db)))))
+                ((-) (fn (env) (let ((v (x env))) (if (int? v) (%sub v y) (ap v y da db)))))
+                (else (fn (env) (let ((v (x env))) (if (int? v) (%mul v y) (ap v y da db))))))))
         (let* ((y (operand right sc))
                (fast (if (if plain (ints? x y) #f) (slot-op op x y ap da db) 0)))
           (if fast fast
