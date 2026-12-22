@@ -35,7 +35,7 @@
 (define CODES 25) (define SYMS 26) (define NSYMS 27) (define GROUPS 28) (define GORDER 29) (define GBASE 30) (define SLOTS 31) (define FNAMES 32)
 (define GNAMES 33) (define FOBJ 34) (define NFOBJ 35) (define LIT-IDS 36) (define NLITS 37) (define DATA-SITE 38) (define OP-ROWS 39) (define FACTS 40)
 (define TRAIL 41) (define DATA 42) (define QUEUE 43) (define QUEUED 44) (define UNIT-NAME 45) (define EFFECT 46) (define SITES 47) (define NSITES 48)
-(define SITE-IDS 49) (define MELTED 50) (define VARIANT 51) (define VARIANTS 52) (define VARIANT-READS 53) (define HEADS 54) (define FNS 55)
+(define SITE-IDS 49) (define JOINED 50) (define HEAD-READS 53) (define HEADS 54) (define FNS 55)
 (define FN-NAMES 56) (define MAIN-VALS 57) (define HERE 58) (define FILLED 59) (define DEFS 60) (define WATCH 61) (define EXITS 62) (define RESUMES 63)
 (define DEAD 64) (define MAIN-TERM 65) (define RAW 66) (define STATE-SITE 67) (define ADDRESSED 68) (define CHECKED-SLOTS 69) (define OPTAB 70)
 (define GTAB 71) (define IN-MAIN 72) (define GFN 73) (define TINY 74) (define INL-DEPTH 75) (define UNPRINTED 76) (define LOADS 77) (define HOLES 78)
