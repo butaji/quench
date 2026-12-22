@@ -73,6 +73,7 @@
            (else (app (%cons (%car ds) (if (%null? (%cdr ds)) (quote ()) (%cons 46 (%cdr ds))))
                       (%cons 101 (%cons (if (%lt e 0) 45 43) (int-codes (if (%lt e 0) (%neg e) e))))))))))
 (define (str-codes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (str-codes s (%add i 1))))))
+(define (ws? c) (if (%eq? c 32) #t (if (if (%le 9 c) (%le c 13) #f) #t (%eq? c 160))))
 (define (trim-codes cs) (rev (trim-right (rev (trim-left cs)))))
 (define (utf8-width c) (cond ((%lt c 128) 1) ((%lt c 224) 2) ((%lt c 240) 3) (else 4)))
 (define (cp-of cs n) (cp-more (%cdr cs) (%sub n 1) (%and (%car cs) (%shr 255 (%add n 1)))))
