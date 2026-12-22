@@ -277,6 +277,7 @@
            (let* ((n (name-of (kid t 1))) (rb (cx-ref-base n sc)) (rg (ref-get n sc)) (rp (ref-put n sc)))
              (fn (env) (let* ((b (rb env)) (old (rg env b))) (if (go? old) (let ((v (rhs env))) (begin (rp env b v) v)) old)))))
           ((if (%eq? (tag t) (quote Member)) (%eq? (kid t 3) 2) #f) (cx-logical-private t rhs sc go?))
+          ((if (%eq? (tag t) (quote Member)) (%eq? (tag (kid t 1)) (quote Super)) #f) (cx-super-logical t rhs sc go?))
           (else
            (let ((o (cx (kid t 1) sc)) (k (member-key t sc)) (strict (strict? sc)))
              (fn (env) (let* ((ov (o env)) (kv (k env)) (oc (coercible ov)) (kk (to-key kv)) (old (js-get oc kk)))
