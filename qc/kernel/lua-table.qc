@@ -1,4 +1,5 @@
 (define TOMB #f)
+(data (DictItem bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
 
 (define (table0)
   (let ((t (%alloc T-WORDS)))
@@ -127,7 +128,6 @@
           ((fn? h) (call h (quote ()) (%cons t (%cons k (list1 v)))))
           ((%le MAX-TAG-LOOP n) (lua-error (quote "'__newindex' chain too long; possibly a loop")))
           (else (set-index-loop h k v d (%add n 1))))))
-(define WEAK-TAG -2)
 (define (weak-shape b) (let ((w (%alloc 2))) (begin (%store w 0 WEAK-TAG) (%store w 1 b) w)))
 (define (weak-shape? sh) (%eq (%load sh 0) WEAK-TAG))
 (define MODE-KEYS 1)

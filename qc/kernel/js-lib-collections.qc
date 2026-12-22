@@ -15,7 +15,7 @@
 (define (om-ikey v) (cond ((%null? v) NIL-KEY) ((flt? v) (if (fnan? v) NAN-KEY v)) (else v)))
 (define (om-find g k)
   (let ((i (dict-get (%load g 0) (om-ikey k))))
-    (if (%null? i) -1 (if (om-live? g i) i -1))))
+    (if (%eq? (%kind i) (quote int)) (if (om-live? g i) i -1) -1)))
 (define (om-has? h k) (bool (%le 0 (om-find (om-cur h) (om-norm k)))))
 (define (om-get h k) (let* ((g (om-cur h)) (i (om-find g (om-norm k)))) (if (%lt i 0) (quote ()) (om-val-at g i))))
 (define (om-set! h k0 v)
