@@ -24,12 +24,14 @@
         (else (throw-type (quote not-object)))))
 (define (import-attrs w)
   (cond ((%eq? w (quote ())) (quote ()))
-        ((obj? w) (begin (attr-values w (own-keys w)) (if (js-has w (quote type)) (to-string (js-get w (quote type))) (quote ()))))
+        ((obj? w) (attr-check w (own-keys w) (quote ())))
         (else (throw-type (quote not-object)))))
-(define (attr-values w ks)
-  (if (%null? ks) 0
-      (begin (if (str? (js-get w (%car ks))) 0 (throw-type (quote not-string)))
-             (attr-values w (%cdr ks)))))
+(define (attr-skip? w k) (if (jsym? k) #t (not (enumerable-own? w k))))
+(define (attr-check w ks ty)
+  (if (%null? ks) ty
+      (if (attr-skip? w (%car ks)) (attr-check w (%cdr ks) ty)
+          (let ((v (js-get w (%car ks))))
+            (if (str? v) (attr-check w (%cdr ks) (if (%eq? (%car ks) (quote type)) v ty)) (throw-type (quote not-string)))))))
 
 (define (meta-object rec)
   (let ((c (%load rec 16)))
