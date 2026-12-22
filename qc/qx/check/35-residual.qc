@@ -120,7 +120,10 @@
             ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open"))
           (lua-parser (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)
             "(lua-parse x (quote c) (quote chunk))"
-            ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l")))))
+            ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l"))
+          (js-parser (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/table.qc qc/kernel/syntax/core.qc qc/kernel/syntax/js-lex.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)
+            "(js-parse x (quote c) (quote script))"
+            ("let x = 1 + 0x1F * 3; for (let i = 0; i < 10; i++) x += i; print(x);" "class A { #p = 1; get q() { return this.#p } static s(a, ...b) { return [a, ...b] } }" "var f = async (a, {b = 2}) => { await a?.b; return `x${b}y` + /a[b-c]+/g.source }" "let let = 1" "x = = 1")))))
 (define (shown-on t ins) (list (quote %sys-show) (list (quote map) t (list (quote quote) ins))))
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))
 (define (parser-term p) (job (quote qc) (quote qc) (offline-file (%symcat (quote res-) (nth p 0)) (nth p 1) (nth p 2)) (quote ())))
