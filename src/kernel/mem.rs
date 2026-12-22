@@ -78,6 +78,7 @@ const S_SCAN: usize = layout("S-SCAN") as usize;
 const S_BUDGET: usize = layout("S-BUDGET") as usize;
 const S_SPENT: usize = layout("S-SPENT") as usize;
 pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
+pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
 const STATE_WORDS: usize = layout("STATE-WORDS") as usize;

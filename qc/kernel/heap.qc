@@ -7,7 +7,7 @@
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
-         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-collect)))
+         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (gc-collect) 0)))
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
      (gc-set S-IN-REFILL (if ok 0 2)))))
@@ -78,7 +78,8 @@
          (let ((m (%poke a (%or (%and h HDR-LOW-MASK) (%shl e HDR-MARK-SHIFT))))
                (size (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK))
                (l0 (%add lines (%shr (%sub a lo) LINE-SHIFT)))
-               (ls (gc-lines l0 (%add lines (%shr (%sub (%add a (%shl size 3)) lo) LINE-SHIFT)) e))
+               (l1 (%add lines (%shr (%sub (%add a (%shl size 3)) lo) LINE-SHIFT)))
+               (ls (if (%eq l0 l1) (%poke8 l0 e) (gc-lines l0 l1 e)))
                (lv (%poke (%add (%state) (%shl S-LIVE 3)) (%add (%peek (%add (%state) (%shl S-LIVE 3))) (%shl (%add size 1) 3)))))
            (if (%lt K-SCANNED-MAX (%and h 255)) (if (%eq (%and h 255) K-WEAK) (let ((r (gc-weak-push a))) top) top)
                (if (%eq size 0) top (let ((p (%poke top a))) (%add top 8)))))))))

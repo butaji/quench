@@ -47,7 +47,10 @@ extern "C" fn kq_unbox64(w: u64) -> i64 {
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
-    retry(|m| m.mk_int(i)).0
+    mem().set_st(super::mem::S_QUIET, W::uint(1));
+    let w = retry(|m| m.mk_int(i)).0;
+    mem().set_st(super::mem::S_QUIET, W::uint(0));
+    w
 }
 
 fn datum(i: u64) -> W {
@@ -251,7 +254,7 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
         let linked = module.link(arena)?;
-        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f))).collect();
+        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
     })?;

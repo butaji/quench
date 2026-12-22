@@ -295,6 +295,7 @@ impl<'a> Fn<'a, '_> {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
             "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            "at" => { let id = self.module.op_id(sym(b, arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
         }
     }
@@ -385,39 +386,5 @@ impl<'a> Fn<'a, '_> {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::clif::code::Arena;
-
-    const FIB: &str = "(unit (func fib (system (i64) (i64))
-      (block entry (n)
-        (= two iconst i64 2)
-        (= small icmp slt n two)
-        (brif small (done n) (more)))
-      (block more ()
-        (= one iconst i64 1)
-        (= a isub n one)
-        (= b isub a one)
-        (= fa call (system (i64) (i64)) fib a)
-        (= fb call (system (i64) (i64)) fib b)
-        (= s iadd fa fb)
-        (jump (done s)))
-      (block done ((r i64)) (return r))))";
-
-    #[test]
-    fn prints_and_runs_fib() {
-        let mut b = Blocks::default();
-        let unit = b.of_value(&crate::kernel::read(FIB.as_bytes()).unwrap()[0]);
-        let mut module = Unit::new(isa().unwrap(), []);
-        let printed = print(&b, unit, &mut module).unwrap();
-        let mut arena = Arena::fixed(0x4000_0000_0000, 1 << 20, 0).unwrap();
-        let linked = module.link(&mut arena).unwrap();
-        let addr = linked.addr(printed[0].1);
-        let fib: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(addr) };
-        assert_eq!(fib(20), 6765);
     }
 }

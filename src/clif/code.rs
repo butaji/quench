@@ -122,6 +122,7 @@ fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known
     ctx.compile(isa, &mut ControlPlane::default()).map_err(|e| format!("{}: {:?}", e.func.name, e.inner))?;
     let compiled = ctx.compiled_code().ok_or("a function without compiled code")?;
     let code = compiled.code_buffer().to_vec();
+    let runs = compiled.buffer.get_srclocs_sorted().iter().map(|s| (s.start, s.loc.as_abs())).filter(|r| !r.1.is_default()).fold(Vec::<(u32, u32)>::new(), |mut v, (at, op)| { if v.last().is_none_or(|l| l.1 != op.bits()) { v.push((at, op.bits())) } v });
     let mut relocs = Vec::new();
     for r in compiled.buffer.relocs() {
         let RelocTarget::ExternalName(ExternalName::User(reff)) = &r.target else {
@@ -133,12 +134,13 @@ fn compile(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, known
         }
         relocs.push((r.offset, r.kind, name.index, r.addend));
     }
-    Ok(Body { code, relocs })
+    Ok(Body { code, relocs, runs })
 }
 
 struct Body {
     code: Vec<u8>,
     relocs: Vec<(u32, Reloc, FuncId, i64)>,
+    runs: Vec<(u32, u32)>,
 }
 
 struct Decl {
@@ -153,11 +155,14 @@ pub struct Unit {
     names: HashMap<String, FuncId>,
     shims: HashMap<String, usize>,
     bodies: Vec<Option<Body>>,
+    ops: Vec<String>,
 }
 
 pub struct Linked {
     addrs: Vec<usize>,
     pub shims: Sites,
+    pub runs: Vec<Vec<(usize, u32)>>,
+    pub ops: Vec<String>,
 }
 
 impl Linked {
@@ -168,8 +173,9 @@ impl Linked {
 
 impl Unit {
     pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>) -> Unit {
-        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new() }
+        Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new() }
     }
+    pub fn op_id(&mut self, name: &str) -> u32 { self.ops.iter().position(|n| n == name).unwrap_or_else(|| { self.ops.push(name.to_string()); self.ops.len() - 1 }) as u32 }
 
     pub fn target_config(&self) -> cranelift_codegen::isa::TargetFrontendConfig {
         self.isa.frontend_config()
@@ -257,9 +263,10 @@ impl Unit {
             })
             .collect();
         let shims = self.shim_sites(base, &offs)?;
+        let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
         writing(|| self.place(base, &offs, &addrs))?;
         flush_icache(base, size);
-        Ok(Linked { addrs, shims })
+        Ok(Linked { addrs, shims, runs, ops: self.ops })
     }
 
     fn shim_sites(&self, base: usize, offs: &[usize]) -> Result<Sites, String> {
