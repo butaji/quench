@@ -58,7 +58,7 @@
       (let ((h (meta-of t (quote __index)))) (if (%null? h) (kind-error (quote "index a ") t d) (index-with t h k n)))))
 (define (index-with t h k n)
   (cond ((%null? h) (quote ()))
-        ((fn? h) (first-call h (list2 t k)))
+        ((fn? h) (mm-call h (quote __index) (list2 t k)))
         ((%le MAX-TAG-LOOP n) (lua-error (quote "'__index' chain too long; possibly a loop")))
         (else (index-loop h k NOSITE (%add n 1)))))
 (define (set-index t k v d) (set-index-loop t k v d 0))

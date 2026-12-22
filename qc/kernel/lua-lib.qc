@@ -89,7 +89,7 @@
            (list1 t))))
 (define (lib-error xs this)
   (let ((m (first xs)) (lv (nth-or xs 1 1)))
-    (lua-raise-at (if (if (str? m) (%lt 0 lv) #f) (%symcat (frame-pos this (%sub lv 1)) m) m) this)))
+    (begin (co-this! (%cons ERROR-REC this)) (lua-raise-at (if (if (str? m) (%lt 0 lv) #f) (%symcat (frame-pos this (%sub lv 1)) m) m) this))))
 (define (lib-assert xs this)
   (cond ((%null? xs) (no-value (quote assert) this))
         ((truthy? (first xs)) xs)
