@@ -5,6 +5,7 @@
            (install-plain T)
            (install-plain-year-month T)
            (install-plain-time T)
+           (install-instant T)
            (def-data g (quote Temporal) T 5)
            g)))
 (define (temporal-tag name) (%symcat (quote Temporal.) name))
