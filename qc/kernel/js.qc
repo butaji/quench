@@ -77,7 +77,8 @@
 (define (mksym desc) (let ((s (%alloc 2))) (%store s 0 (quote symbol)) (%store s 1 desc) s))
 
 (define (js-throw v) (raise v))
-(define (throw-error proto msg) (js-throw (make-error proto msg)))
+(define (throw-error proto msg) (throw-boxed proto (box msg)))
+(define (throw-boxed proto b) (js-throw (make-error proto (%load b 0))))
 (define (throw-type key) (throw-error (now-slot (R-TYPEERRP)) (js-error-text key)))
 (define (throw-ref key) (throw-error (now-slot (R-REFERRP)) (js-error-text key)))
 (define (throw-range key) (throw-error (now-slot (R-RANGEERRP)) (js-error-text key)))
