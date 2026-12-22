@@ -216,8 +216,9 @@
 (define (first-stores b t done)
   (if (single-let? t)
       (let ((e (nth (%car (nth t 1)) 1)))
-        (if (store-of? b e) (begin (if (%lt (nth e 2) (%len done)) (%store done (nth e 2) 1) 0) (first-stores b (nth t 2) done)) (if (%eq (occ b e) 0) (first-stores b (nth t 2) done) done)))
+        (if (store-of? b e) (begin (if (%lt (nth e 2) (%len done)) (%store done (nth e 2) 1) 0) (if (all-stored? 0 done) done (first-stores b (nth t 2) done))) (if (%eq (occ b e) 0) (first-stores b (nth t 2) done) done)))
       done))
+(define (all-stored? i done) (if (%lt i (%len done)) (if (%eq? (%load done i) 0) #f (all-stored? (%add i 1) done)) #t))
 (define (store-of? b e) (if (%eq? (%kind e) (quote list)) (if (%eq? (%car e) (quote %store)) (if (if (%eq? (nth e 1) b) (%eq? (%kind (nth e 2)) (quote int)) 0) (%eq (occ b (nth e 3)) 0) 0) 0) 0))
 (define (feed-any cx c s)
   (if (%eq? c 0) 0
