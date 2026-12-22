@@ -62,7 +62,7 @@
   (let ((n (name-of (kid (fn-node s) 1))))
     (%cons (quote AnnexCopy) (list1 (if (plain-fn? s) (if (annex-ok? n group sc) n (quote ())) (quote ()))))))
 (define (cx-annex-copy n sc)
-  (if (%null? n) (fn (env) NORMAL)
+  (if (%null? n) END
       (let* ((rd (cx-var n sc)) (wr (env-skip-set (cx-set-var n (var-tail sc)) (var-depth sc 0))) (g (global-var-scope? sc)))
         (let ((rm (sc-realm sc))) (fn (env) (begin (if (if g (tbl-has? (realm-lex rm) n) #f) 0 (wr env (rd env))) NORMAL))))))
 (define (cx-set-var n sc)
