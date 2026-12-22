@@ -345,7 +345,7 @@
 (define (show-types file)
   (each (fn (l) (out (cat (list l (nl)))))
     (image-apply "types" (types-tool)
-                 (with-heap (typed-term file)) 7)))
+                 (list file (forms-in "qc/shapes.qc") (with-heap (typed-term file))) 7)))
 (define (forms-in f) (one-in (cat (list "(" (read-text (in-root f)) ")"))))
 (define (show-value lang pre file args) (show-term-value lang (fn () (file-term! lang pre file args))))
 (define (show-term-value lang term-of)
