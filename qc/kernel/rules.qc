@@ -29,7 +29,7 @@
 (define VAR-SLOTS 8)
 (define (bind-var p t bs) (begin (%store bs (var-at p) (%cons p t)) bs))
 (define (fits p t bs)
-  (cond ((%eq? bs FAILED) bs)
+  (cond ((%eq? (%kind bs) (quote sym)) bs)
         ((pvar? p) (let ((b (%load bs (var-at p)))) (if (%eq? b 0) (bind-var p t bs) (if (equal? (%cdr b) t) bs FAILED))))
         ((%eq? (%kind p) (quote list))
          (if (rest-var? (%car p)) (bind-var (%car p) t bs)
