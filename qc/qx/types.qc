@@ -1,4 +1,4 @@
-(define PLACES 81) (define GIFTS 82) (define OWNERS 83) (define SEEN 84) (define SEEN-ANYWHERE 85) (define AT-FN 86) (define SITE-NAMES 87)
+(define PLACES 89) (define GIFTS 90) (define OWNERS 91) (define SEEN 92) (define SEEN-ANYWHERE 93) (define AT-FN 94) (define SITE-NAMES 95)
 (define (bad? f need) (if (%eq (%and (f-kinds f) (%xor ANY need)) 0) 0 1))
 (define (note-gifts! cx what at names fs)
   (case what
@@ -16,7 +16,8 @@
   (map (fn (x) (let ((b (%cdr (tab-get (%load cx FNS) x)))) (map-i (fn (p i) (tab-put! (%load cx OWNERS) p (list (b-site b) i x))) (b-params b) 0))) (%load cx FN-NAMES)))
 (define (nth xs i) (if (%null? xs) (quote ()) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
 (define (once cx x need go) (let ((t (if (%eq need 0) (%load cx SEEN-ANYWHERE) (%load cx SEEN)))) (if (tab-get t x) (list (quote loop) x) (begin (tab-put! t x 1) (go)))))
-(define (wrong? f need) (if (%null? f) 0 (if (%eq need 0) (if (known-sites? f) 0 1) (bad? f need))))
+(define (wrong? f need) (if (%null? f) 0 (wrong-fact? f need)))
+(define (wrong-fact? f need) (if (%eq need 0) (if (known-sites? f) 0 1) (bad? f need)))
 (define (in-fn cx f go) (begin (%store cx AT-FN f) (go)))
 (define (blame cx a need)
   (cond ((not-name? a) (list (quote value) a (%load cx AT-FN)))
