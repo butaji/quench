@@ -2808,10 +2808,6 @@
       (rawset err-proto ES-TAG-KEY ES-KIND-OBJ) (rawset err-proto ES-PROTO-KEY obj-proto)
       (rawset err-proto "name" "Error") (rawset err-proto "message" "")
       (rawset global ES-TAG-KEY ES-KIND-OBJ) (rawset global ES-PROTO-KEY obj-proto)
-      (es-def-non-enum global "globalThis" global)
-    (es-def-data-desc global "undefined" ES-UNDEF #f #f #f)
-    (es-def-data-desc global "NaN" ES-NAN #f #f #f)
-    (es-def-data-desc global "Infinity" ES-INF #f #f #f)
 
     ; ---- Object.prototype ----
     (es-def-method obj-proto "hasOwnProperty"
@@ -3402,21 +3398,9 @@
       (es-def-method NumberCtor "isFinite" (fn (this args) (let ((v (es-arg args 0))) (and (es-num? v) (js-float-is-finite v)))) 1)
       (es-def-method NumberCtor "isInteger" (fn (this args) (let ((v (es-arg args 0))) (and (es-num? v) (js-float-is-finite v) (= (es-trunc v) v)))) 1)
       (es-def-method NumberCtor "isSafeInteger" (fn (this args) (let ((v (es-arg args 0))) (and (es-num? v) (js-float-is-finite v) (= (es-trunc v) v) (<= (ES-MATH-ABS v) 9007199254740991)))) 1)
-      (es-def-non-enum NumberCtor "parseInt" (es-def-method global "parseInt" (fn (this args) (js-parse-int (es-to-str (es-arg args 0)) (es-to-num (es-arg args 1)))) 2))
-      (es-def-non-enum NumberCtor "parseFloat" (es-def-method global "parseFloat" (fn (this args) (js-parse-float (es-to-str (es-arg args 0)))) 1)))
+      )
 
     (rawset bool-proto ES-PRIM-VAL #f)
-    ; ---- Boolean ----
-    (es-def-method bool-proto "valueOf"
-      (fn (this args) (es-unbox-prim this es-bool? "Boolean.prototype.valueOf requires that 'this' be a Boolean")) 0)
-    (es-def-method bool-proto "toString"
-      (fn (this args) (if (es-unbox-prim this es-bool? "Boolean.prototype.toString requires that 'this' be a Boolean") "true" "false")) 0)
-    (es-def-ctor global "Boolean" bool-proto
-      (fn (this args nt)
-        (let ((v (es-to-bool (es-arg args 0))))
-          (if (not (es-undef? nt))
-              (do (rawset this ES-PRIM-VAL v) this)
-              v))) 1)
 
     ; ---- Error & subclasses ----
     (es-def-non-enum err-proto "name" "Error")
@@ -3587,12 +3571,6 @@
       (fn (this args)
         (let ((s (es-to-str (es-arg args 0))))
           (es-unescape-loop s 0 (js-str-len s) ""))) 1)
-    (es-def-method global "isNaN" (fn (this args) (es-nan? (es-to-num (es-arg args 0)))) 1)
-    (es-def-method global "isFinite" (fn (this args) (js-float-is-finite (es-to-num (es-arg args 0)))) 1)
-    (es-def-method global "encodeURI" (fn (this args) (js-encode-uri (es-to-str (es-arg args 0)))) 1)
-    (es-def-method global "encodeURIComponent" (fn (this args) (js-encode-uri-component (es-to-str (es-arg args 0)))) 1)
-    (es-def-method global "decodeURI" (fn (this args) (js-decode-uri (es-to-str (es-arg args 0)))) 1)
-    (es-def-method global "decodeURIComponent" (fn (this args) (js-decode-uri-component (es-to-str (es-arg args 0)))) 1)
     (es-def-method global "print" es-print 1)
     (let ((console (es-obj-new)))
       (es-def-method console "log" es-print 1)

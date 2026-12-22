@@ -2,7 +2,7 @@
 ; fills the global object G once the realm's prototypes exist.
 
 (define (lib-install g)
-  (begin (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-reflect g) (install-proxy g) (install-intl g) g))
+  (begin (install-global g) (install-object g) (install-function g) (install-array g) (install-prims g) (install-math g) (install-promise g) (install-collections g) (install-symbol g) (install-reflect g) (install-proxy g) (install-intl g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 ; a builtin family is data: rows (NAME LENGTH RUN), each installed on o as a method (defn)
@@ -143,13 +143,6 @@
   (begin
     (install-string g)
     (install-number g)
-    (let ((B (ctor g (quote Boolean) 1 BOOLP (fn (this args nt)
-               (let ((b (truthy? (arg args 0)))) (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from nt BOOLP)) o))))))))
-      (begin (defn BOOLP (quote toString) 0 (fn (this args nt) (if (this-bool this) (quote true) (quote false))))
-             (defn BOOLP (quote valueOf) 0 (fn (this args nt) (this-bool this)))))
-    (defn g (quote isNaN) 1 (fn (this args nt) (bool (nan? (to-number (arg args 0))))))
-    (defn g (quote isFinite) 1 (fn (this args nt) (let ((n (to-number (arg args 0)))) (bool (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (not (%feq n NINF)))))))))
-    (defn g (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))
     (defn ERRP (quote toString) 0 (fn (this args nt) (if (obj? this) (error-text this) (throw-type (quote not-an-object)))))))
 (define (error-text o)
   (let* ((n (js-get o (quote name))) (m (js-get o (quote message)))
@@ -161,12 +154,4 @@
 (define (str-chars s i) (if (%lt (%symbyte s i) 0) (quote ()) (%cons (char-at s i) (str-chars s (%add i 1)))))
 (define (str-index s t i) (if (%lt (slen s 0) (%add i (slen t 0))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))
-(define (parse-int s r)
-  (let* ((cs (trim-codes (str-codes s 0))) (neg (if (pair? cs) (%eq? (%car cs) 45) #f)) (cs1 (if (pair? cs) (if (if neg #t (%eq? (%car cs) 43)) (%cdr cs) cs) cs))
-         (rad (if (%null? r) 0 (to-int32 r)))
-         (hex (if (pair? cs1) (if (%eq? (%car cs1) 48) (if (pair? (%cdr cs1)) (if (%eq? (%car (%cdr cs1)) 120) #t (%eq? (%car (%cdr cs1)) 88)) #f) #f) #f))
-         (base (if (%eq? rad 0) (if hex 16 10) rad)) (cs2 (if (if hex (if (%eq? base 16) #t #f) #f) (%cdr (%cdr cs1)) cs1)))
-    (if (if (%lt base 2) #t (%lt 36 base)) NOTNUM
-        (let ((v (int-prefix cs2 base (quote ())))) (if (%null? v) NOTNUM (if neg (js-neg v) v))))))
-(define (int-prefix cs r acc) (if (%null? cs) acc (let ((d (digit-val (%car cs)))) (if (%lt d r) (int-prefix (%cdr cs) r (js-add-num (js-mul-num (if (%null? acc) 0 acc) r) d)) acc))))
 (define (REGEXP-NEW p f) (throw-syntax (quote regexp-unsupported)))

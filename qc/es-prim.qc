@@ -31,17 +31,7 @@
 (define JP-INF (/ 1.0 0.0))
 (define JP-NEG-INF (/ -1.0 0.0))
 (define JP-NAN (/ 0.0 0.0))
-(define JP-HEX-UP "0123456789ABCDEF")
 (define JP-DIGITS "0123456789abcdefghijklmnopqrstuvwxyz")
-(define JP-URI-FULL ";,/?:@&=+$-_.!~*'()#")
-(define JP-URI-COMP "-_.!~*'()")
-(define JP-URI-RES ";/?:@&=+$,#")
-(define (jp-byte-set s)
-  (let ((t (table)) (n (JP-STR-LEN s)))
-    (let loop ((i 1)) (js-tick) (if (> i n) t (do (rawset t (JP-STR-BYTE s i) #t) (loop (+ i 1)))))))
-(define JP-URI-FULL-TBL (jp-byte-set JP-URI-FULL))
-(define JP-URI-COMP-TBL (jp-byte-set JP-URI-COMP))
-(define JP-URI-RES-TBL (jp-byte-set JP-URI-RES))
 (define JP-F16-SUB (js-bits-f64 4499096027743125504)) ; 2^-24
 
 (define (jp-err kind msg)
@@ -288,61 +278,11 @@
                                        (loop (// x radix) (.. (JP-STR-SUB JP-DIGITS (+ d 1) (+ d 1)) acc)))))))
                         (if neg (.. "-" s) s))))))))
 
-(define (jp-parse-int-loop s i n radix val any)
-  (js-tick)
-  (if (> i n) (if any val JP-NAN)
-      (let ((d (jp-digit-val (JP-STR-BYTE s i))))
-        (if (or (= d nil) (>= d radix))
-            (if any val JP-NAN)
-            (jp-parse-int-loop s (+ i 1) n radix (+ (* val radix) d) #t)))))
-
-(define (js-parse-int raw r-arg)
-  (let ((s0 (js-str-trim-start raw)))
-    (let ((b0 (JP-STR-BYTE s0 1)))
-      (let ((neg (= b0 45))
-            (s1 (if (or (= b0 45) (= b0 43)) (JP-STR-SUB s0 2) s0))
-            (r0 (if (or (not (js-float-is-finite r-arg)) (= r-arg 0)) 0
-                    (% (jp-trunc r-arg) 4294967296))))
-        (let ((r1 (if (< r0 0) (+ r0 4294967296) r0)))
-          (let ((radix (if (= r1 0) 10 r1))
-                (strip (or (= r1 0) (= r1 16))))
-            (if (or (< radix 2) (> radix 36)) JP-NAN
-                (let ((pfx (JP-STR-SUB s1 1 2)))
-                  (let ((is-hex (and strip (or (= pfx "0x") (= pfx "0X")))))
-                    (let ((s2 (if is-hex (JP-STR-SUB s1 3) s1))
-                          (eff-r (if is-hex 16 radix)))
-                      (let ((v (jp-parse-int-loop s2 1 (JP-STR-LEN s2) eff-r 0.0 #f)))
-                        (if (js-float-is-nan v) JP-NAN
-                            (if neg (if (= v 0) -0.0 (jp-as-js-num (- 0.0 v))) (jp-as-js-num v))))))))))))))
-
 (define (jp-scan-digits s i n)
   (js-tick)
   (if (and (<= i n) (jp-digit? (JP-STR-BYTE s i)))
       (jp-scan-digits s (+ i 1) n)
       i))
-
-(define (js-parse-float raw)
-  (let ((s (js-str-trim-start raw)))
-    (cond ((or (js-str-starts-with s "Infinity") (js-str-starts-with s "+Infinity")) JP-INF)
-          ((js-str-starts-with s "-Infinity") JP-NEG-INF)
-          (else
-           (let ((n (JP-STR-LEN s))
-                 (b0 (JP-STR-BYTE s 1)))
-             (let ((i0 (if (or (= b0 43) (= b0 45)) 2 1)))
-               (let ((i1 (jp-scan-digits s i0 n)))
-                 (let ((d1 (- i1 i0)))
-                   (let ((has-dot (and (<= i1 n) (= (JP-STR-BYTE s i1) 46))))
-                     (let ((i2 (if has-dot (jp-scan-digits s (+ i1 1) n) i1)))
-                       (let ((d2 (if has-dot (- i2 (+ i1 1)) 0)))
-                         (if (= (+ d1 d2) 0) JP-NAN
-                             (let ((eb (JP-STR-BYTE s i2)))
-                               (let ((en (if (or (= eb 101) (= eb 69))
-                                             (let ((j0 (let ((sb (JP-STR-BYTE s (+ i2 1))))
-                                                         (if (or (= sb 43) (= sb 45)) (+ i2 2) (+ i2 1)))))
-                                               (let ((j1 (jp-scan-digits s j0 n)))
-                                                 (if (> j1 j0) j1 i2)))
-                                             i2)))
-                                 (js-parse-f64 (JP-STR-SUB s 1 (- en 1)))))))))))))))))
 
 (define (jp-parse-radix-strict s i n radix val)
   (js-tick)
@@ -364,77 +304,6 @@
                              (if (or (>= (js-str-index-of low "inf" 0) 0) (>= (js-str-index-of low "nan" 0) 0) (>= (js-str-index-of s "_" 0) 0))
                                  JP-NAN
                                  (let ((f (js-parse-f64 s))) (if (js-float-is-nan f) JP-NAN (jp-as-js-num f)))))))))))))
-
-; ---- 5. URI encoding & decoding ----
-
-(define (jp-bad-utf8-surr? s i n)
-  (js-tick)
-  (cond ((>= i n) #f)
-        ((and (= (JP-STR-BYTE s i) 237)
-              (let ((b2 (JP-STR-BYTE s (+ i 1)))) (and (>= b2 160) (<= b2 191)))) #t)
-        (else (jp-bad-utf8-surr? s (+ i 1) n))))
-
-(define (jp-alnum? b)
-  (or (and (>= b 48) (<= b 57)) (and (>= b 65) (<= b 90)) (and (>= b 97) (<= b 122))))
-
-(define (jp-encode-loop s i n set acc)
-  (let loop ((j i) (a acc))
-    (js-tick)
-    (if (> j n) a
-        (let ((b (JP-STR-BYTE s j)))
-          (loop (+ j 1) (.. a (if (or (jp-alnum? b) (get set b)) (JP-STR-CHAR b) (.. "%" (jp-hex2-digits JP-HEX-UP b)))))))))
-
-(define (jp-encode-uri s set)
-  (let ((n (JP-STR-LEN s)))
-    (if (jp-bad-utf8-surr? s 1 n)
-        (jp-err "URIError" "URI malformed")
-        (jp-encode-loop s 1 n set ""))))
-
-(define (jp-dec-hex s i n)
-  (if (or (> (+ i 2) n) (not (= (JP-STR-BYTE s i) 37))) nil
-      (let ((a (jp-hex-val (JP-STR-BYTE s (+ i 1))))
-            (b (jp-hex-val (JP-STR-BYTE s (+ i 2)))))
-        (if (or (= a nil) (= b nil)) nil (| (<< a 4) b)))))
-
-(define (jp-dec-cont s i n rem cp acc)
-  (js-tick)
-  (if (<= rem 0) (list i cp acc)
-      (let ((bk (jp-dec-hex s i n)))
-        (if (or (= bk nil) (not (= (& bk 192) 128))) nil
-            (jp-dec-cont s (+ i 3) n (- rem 1) (| (<< cp 6) (& bk 63)) (.. acc (JP-STR-CHAR bk)))))))
-
-(define (jp-decode-loop s i n keep-res acc)
-  (js-tick)
-  (if (> i n) acc
-      (let ((b (JP-STR-BYTE s i)))
-        (if (not (= b 37))
-            (jp-decode-loop s (+ i 1) n keep-res (.. acc (JP-STR-CHAR b)))
-            (let ((b0 (jp-dec-hex s i n)))
-              (cond ((= b0 nil) (jp-err "URIError" "URI malformed"))
-                    ((< b0 128)
-                     (let ((ch (if (and keep-res (get JP-URI-RES-TBL b0))
-                                   (JP-STR-SUB s i (+ i 2))
-                                   (JP-STR-CHAR b0))))
-                       (jp-decode-loop s (+ i 3) n keep-res (.. acc ch))))
-                    (else
-                     (let ((len (cond ((and (>= b0 194) (<= b0 223)) 2)
-                                      ((and (>= b0 224) (<= b0 239)) 3)
-                                      ((and (>= b0 240) (<= b0 244)) 4)
-                                      (else 0))))
-                       (if (= len 0) (jp-err "URIError" "URI malformed")
-                           (let ((cp0 (cond ((= len 2) (& b0 31)) ((= len 3) (& b0 15)) (else (& b0 7))))
-                                 (min-cp (cond ((= len 2) 128) ((= len 3) 2048) (else 65536))))
-                             (let ((r (jp-dec-cont s (+ i 3) n (- len 1) cp0 (.. acc (JP-STR-CHAR b0)))))
-                               (if (= r nil) (jp-err "URIError" "URI malformed")
-                                   (let ((ni (get r 1)) (cp (get r 2)) (nacc (get r 3)))
-                                     (if (or (< cp min-cp) (> cp 1114111) (and (>= cp 55296) (<= cp 57343)))
-                                         (jp-err "URIError" "URI malformed")
-                                         (jp-decode-loop s ni n keep-res nacc)))))))))))))))
-
-(define (js-encode-uri s) (jp-encode-uri s JP-URI-FULL-TBL))
-(define (js-encode-uri-component s) (jp-encode-uri s JP-URI-COMP-TBL))
-(define (js-decode-uri s) (jp-decode-loop s 1 (JP-STR-LEN s) #t ""))
-(define (js-decode-uri-component s) (jp-decode-loop s 1 (JP-STR-LEN s) #f ""))
 
 ; ---- 6. JSON parser & string escaper ----
 
