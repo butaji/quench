@@ -13,10 +13,9 @@
 (define (sb->big s)
   (let ((m (sb-limbs->big (rev (%cdr s)) (jbig-of-int 0))))
     (if (= (%car s) SIGN-NEG) (big-neg m) m)))
-(define (js-small xs) (if (%null? xs) 0 (+ (%car xs) (%shl (js-small (%cdr xs)) 24))))
 (define (big->limbs v acc)
   (if (mag-zero? (big-limbs v)) acc
-      (big->limbs (big-div v (jbig-of-int LIMB28)) (%cons (js-small (big-limbs (big-rem v (jbig-of-int LIMB28)))) acc))))
+      (big->limbs (big-div v (jbig-of-int LIMB28)) (%cons (mag-int (big-limbs (big-rem v (jbig-of-int LIMB28)))) acc))))
 (define (big->sb v)
   (sb-make (if (= (big-sign v) 1) SIGN-NEG SIGN-POS) (rev (big->limbs (big-of 0 (big-limbs v)) (quote ())))))
 (define (inst-from-ms rl v)
