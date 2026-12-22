@@ -7,7 +7,7 @@ fn run() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
     let value = match image::program(&exe.to_string_lossy(), ext)? {
-        Some(p) => ql::kernel::native::run_image(p, args)?,
+        Some(span) => ql::kernel::native::run_image(span, args)?,
         None if ext == "img" => ql::kernel::native::run_file(file, args[1..].to_vec())?,
         None => return Err(format!("this quench has no program for .{ext} files")),
     };
