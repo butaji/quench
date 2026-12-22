@@ -166,7 +166,7 @@
       (if (sym? (%car as)) (%cons (%car as) (sym-args (%cdr as))) (sym-args (%cdr as)))))
 (define (param-facts cx name ps) (let ((e (tab-get (%load cx FNS) name))) (if e (map cell-fact (b-gets (%cdr e))) (map (fn (p) TOP) ps))))
 (define (words-have! cx ws fs) (if (%null? fs) 0 (begin (word-has! cx (%car ws) (%car fs)) (words-have! cx (%cdr ws) (%cdr fs)))))
-(define (known-int? cx x) (let ((f (is-on? (%load cx FACTS) x))) (if (pair? f) (int-fact? f) 0)))
+(define (known-int? cx x) (let ((f (is-on? (%load cx FACTS) x))) (if (%eq? f 0) 0 (int-fact? f))))
 (define (raw-out? cx x n) (let ((d (direct-code cx x n))) (if d (raw-out-of? cx d) 0)))
 (define (raw-out-of? cx name) (if (tab-get (%load cx TAILS) name) (if (tab-get (%load cx WORDY) name) 0 1) 0))
 (define (top-fn? cx x) (if (sym? x) (if (tab-get (%load cx TAILS) x) 1 0) 0))
