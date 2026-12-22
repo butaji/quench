@@ -61,11 +61,12 @@
         (else (begin (cell-grow! cx (field-cell s (quote all) ZERO) v)
                      (if (%eq? w (quote any)) (cell-grow! cx (field-cell s (quote rest) NONE) v) (cell-grow! cx (field-cell s (%sub w 1) ZERO) v))))))
 (define (op-raw cx op as fs)
-  (case op
-    ((%state) (at-sites INT (list (%load cx STATE-SITE))))
-    ((%addr) (addr-fact cx (%car fs)))
-    ((%ptr) (begin (leak! cx (%car fs)) TOP))
-    ((%peek) (raw-get cx (%car as) (%car fs)))
-    (else (begin (raw-put! cx (%car as) (%car fs) (cadr fs)) (cadr fs)))))
+  (if (%eq? op (quote %state)) (at-sites INT (list (%load cx STATE-SITE)))
+      (let ((f (%car fs)))
+        (case op
+          ((%addr) (addr-fact cx f))
+          ((%ptr) (begin (leak! cx f) TOP))
+          ((%peek) (raw-get cx (%car as) f))
+          (else (let ((v (cadr fs))) (begin (raw-put! cx (%car as) f v) v)))))))
 (define (raw-open! cx)
   (begin (%store cx RAW (cell)) (%store cx ADDRESSED (quote ())) (%store cx STATE-SITE (site-new! cx 0)) (%store (site cx (%load cx STATE-SITE)) 4 1)))
