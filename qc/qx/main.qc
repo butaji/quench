@@ -177,9 +177,9 @@
                (if (fresh) img
                    (let ((tmp (cat (list img ".tmp"))))
                      (begin (run! (quote image) (list tmp (main-term lang)) 7)
-                            (if (%sys-rename tmp img) (begin (drop-stale lang (cat (list lang "-main." key ".img"))) img) (fail (%symcat "cannot write " img))))))))))
+                            (if (%sys-rename tmp img) (begin (%sys-rename (cat (list tmp ".map")) (cat (list img ".map"))) (drop-stale lang (cat (list lang "-main." key ".img"))) img) (fail (%symcat "cannot write " img))))))))))
 (define (drop-stale lang keep)
-  (each (fn (n) (if (if (starts? (cat (list lang "-main.")) n) (if (%eq? n keep) #f #t) #f) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES))))
+  (each (fn (n) (if (if (starts? (cat (list lang "-main.")) n) (if (starts? keep n) #f #t) #f) (%sys-remove (cat (list (IMAGES) "/" n))) #f)) (%sys-list (IMAGES))))
 (define (one ws usage) (if (if (%null? ws) #f (%null? (%cdr ws))) (%car ws) (fail (%symcat "usage: qx " usage))))
 (define (qc-value files args) (begin (checked-expand! files (quote ()) 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
 (define (cmd-qc ws) (if (%null? ws) (fail "no program") (let ((v (qc-value (program-files (%car ws)) (%cdr ws)))) (if (%eq? v 0) 0 (fail (%sys-text v))))))
@@ -227,7 +227,8 @@
            (err (list "term " (itos (- t1 t0)) " ms run " (itos (- t2 t1)) " ms alloc " (itos (%sys-allocated)) " words")))))
 (define (cmd-prof given)
   (let* ((n? (if (%null? given) #f (%eq? (%car given) "-n"))) (ws (if n? (%cdr (%cdr given)) given)))
-    (begin (%sys-count #t (if n? (%car (%sys-parse (%car (%cdr given)))) #f)) (cmd-show (%cons "value" ws)) (%sys-count #f 11) (prof-report))))
+    (begin (%sys-count #t (if n? (%car (%sys-parse (%car (%cdr given)))) #f)) (cmd-show (if (has-text? (cat (list " " (%car ws) " ")) (STEPS)) ws (%cons "value" ws))) (%sys-count #f 11) (prof-report))))
+(define (STEPS) " tree qc free residual forms value image ")
 (define (prof-report)
   (begin
          (let* ((sums (by-name (sort-by-name (%sys-value 11)) (quote ()))) (top (take (sort-by-count sums) 40)) (total (sum-counts sums 0)))
