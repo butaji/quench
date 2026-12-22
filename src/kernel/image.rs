@@ -1,5 +1,5 @@
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
 const MAGIC: &[u8; 8] = b"QNCHIMG1";
 const WORD: usize = 8;
@@ -22,26 +22,32 @@ pub fn pack(out: &str, seed: &str, programs: &[(String, String)]) -> Result<(), 
     std::fs::rename(&tmp, out).map_err(|e| format!("{out}: {e}"))
 }
 
-pub fn program(exe: &str, ext: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn program(exe: &str, ext: &str) -> Result<Option<std::io::Take<BufReader<std::fs::File>>>, String> {
     let mut f = std::fs::File::open(exe).map_err(|e| format!("{exe}: {e}"))?;
     let mut tail = [0u8; 2 * WORD];
     if f.seek(SeekFrom::End(-(2 * WORD as i64))).is_err() || f.read_exact(&mut tail).is_err() || &tail[WORD..] != MAGIC {
         return Ok(None);
     }
     let mut left = u64::from_le_bytes(tail[..WORD].try_into().expect("a word"));
-    f.seek(SeekFrom::End(-(2 * WORD as i64) - left as i64)).map_err(|e| e.to_string())?;
+    let end = f.stream_position().map_err(|e| e.to_string())?;
+    let start = end.checked_sub(tail.len() as u64).and_then(|at| at.checked_sub(left)).ok_or("image: invalid archive length")?;
+    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut f = BufReader::new(f);
     while left > 0 {
-        let name = (&mut f).bytes().take_while(|c| !matches!(c, Ok(0))).collect::<Result<Vec<u8>, _>>().map_err(|e| e.to_string())?;
+        let mut name = Vec::new();
+        (&mut f).take(left).read_until(0, &mut name).map_err(|e| e.to_string())?;
+        if name.pop() != Some(0) {
+            return Err("image: unterminated program name".into());
+        }
         let mut word = [0u8; WORD];
         f.read_exact(&mut word).map_err(|e| e.to_string())?;
         let n = u64::from_le_bytes(word);
+        left = left.checked_sub(name.len() as u64 + 1 + WORD as u64)
+            .and_then(|remaining| remaining.checked_sub(n)).ok_or("image: a program runs past the end")?;
         if name == ext.as_bytes() {
-            let mut p = vec![0; n as usize];
-            f.read_exact(&mut p).map_err(|e| e.to_string())?;
-            return Ok(Some(p));
+            return Ok(Some(f.take(n)));
         }
         f.seek(SeekFrom::Current(n as i64)).map_err(|e| e.to_string())?;
-        left = left.checked_sub(name.len() as u64 + 1 + WORD as u64 + n).ok_or("image: a program runs past the end")?;
     }
     Ok(None)
 }

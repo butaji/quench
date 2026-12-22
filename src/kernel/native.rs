@@ -1,5 +1,7 @@
 
 use std::cell::Cell;
+use std::io::{Read, Take};
+use std::fs::File;
 
 use super::mem::{Fault, Mem, W};
 use super::sys::items;
@@ -270,7 +272,13 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
+pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
+    let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    run_image(file.take(len), args)
+}
+
+pub fn run_image(bytes: Take<impl Read + Send + 'static>, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || {
@@ -285,29 +293,29 @@ pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
 }
 
 fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
-fn parts(b: &[u8]) -> Result<(u64, Vec<Option<usize>>, &[u8], &[u8]), String> {
-    let bad = || "not a native image".to_string();
-    let word = |at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).ok_or_else(bad);
-    if b.get(..MAGIC.len()) != Some(MAGIC) {
-        return Err(bad());
+fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
+    let mut header = [0u8; 48];
+    image.read_exact(&mut header).map_err(|e| e.to_string())?;
+    if !header.starts_with(MAGIC) {
+        return Err("not a native image".into());
     }
-    let (table, code_len, statics_len, n, fingerprint) = (word(8)?, word(16)? as usize, word(24)? as usize, word(32)? as usize, word(40)?);
-    (fingerprint == ops_fingerprint()).then_some(()).ok_or("the image was built for another quench")?;
-    let ids = b.get(48..48 + 2 * n).ok_or_else(bad)?;
-    let ops: Vec<Option<usize>> = ids.chunks(2).map(|c| Some(u16::from_le_bytes([c[0], c[1]])).filter(|&k| k != u16::MAX).map(usize::from)).collect();
-    let at = 48 + 2 * n;
-    let code = b.get(at..at + code_len).ok_or_else(bad)?;
-    let statics = b.get(at + code_len..at + code_len + statics_len).ok_or_else(bad)?;
-    Ok((table, ops, code, statics))
-}
-
-fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
-    let (table, ops, code, statics) = parts(&bytes)?;
+    let word = |at| u64::from_le_bytes(header[at..at + 8].try_into().expect("8 bytes"));
+    let (table, code_len, statics_len, n) = (word(8), word(16), word(24), word(32));
+    if word(40) != ops_fingerprint() {
+        return Err("the image was built for another quench".into());
+    }
+    let id_bytes = image.limit().checked_sub(code_len).and_then(|r| r.checked_sub(statics_len)).ok_or("not a native image")?;
+    if Some(id_bytes) != n.checked_mul(2) {
+        return Err("not a native image".into());
+    }
+    let mut ids = vec![0u8; id_bytes as usize];
+    image.read_exact(&mut ids).map_err(|e| e.to_string())?;
+    let ops = ids.as_chunks::<2>().0.iter().map(|&c| Some(u16::from_le_bytes(c)).filter(|&k| k != u16::MAX).map(usize::from)).collect();
+    drop(ids);
     let mut m = Mem::at(STATICS_BASE);
-    m.load_statics(statics);
-    crate::clif::image::map_image(CODE_BASE as usize, code)?;
-    // Both mappings now own their bytes. Release the input before guest allocations.
-    drop(bytes);
+    let arena = crate::clif::image::map_image(CODE_BASE as usize, code_len as usize, &mut image)?;
+    m.load_statics(statics_len as usize, &mut image)?;
+    drop(image);
     let shims = shims();
     let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
@@ -316,6 +324,7 @@ fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
     let w = main();
+    drop(arena);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
