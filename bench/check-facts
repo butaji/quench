@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
-modules=(qc/kernel/lib/list.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/clean.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/bta.qc)
+modules=(qc/kernel/lib/list.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/clean.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/bta.qc)
 cat "${modules[@]}" bench/facts-reactivity.qc > "$tmpdir/facts-reactivity.qc"
 output=$(bench/worker-check run "$tmpdir/facts-reactivity.qc")
 printf '%s\n' "$output"

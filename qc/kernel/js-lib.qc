@@ -27,10 +27,10 @@
                       (else
                        (let ((c2 (%car r1)) (c3 (%car r2)))
                          (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (as (cdr-safe args)) (b (c2 as)) (c (c3 (cdr-safe as)))) (algo t a b c))))))))))))
-(define (bc name n proto arg-words algo) (list name n proto arg-words algo))
+(define (bc name n proto arg-words algo) (list name n arg-words algo proto))
 (define (def-ctor g r)
-  (let ((run (bi-run (quote any) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))))
-    (ctor g (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))) (fn (this args nt) (run nt args nt)))))
+  (let ((run (bi-run (quote any) (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))))))
+    (ctor g (%car r) (%car (%cdr r)) (%car (%cdr (%cdr (%cdr (%cdr r))))) (fn (this args nt) (run nt args nt)))))
 (define (this-conv w)
   (case w
     ((any) (fn (v) v))
