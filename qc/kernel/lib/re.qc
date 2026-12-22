@@ -244,7 +244,7 @@
 (define (lp-open? k o) (cond ((%null? o) 0) ((= (%car o) k) 1) (else (lp-open? k (%cdr o)))))
 (define (lp-capref d p n o)
   (if (if (< d 49) 1 (if (< n (- d 48)) 1 (lp-open? (- d 48) o)))
-      (lp-err (%symcat (%symcat "invalid capture index %" (%symbytes (list d))) " in pattern"))
+      (lp-err (%symcat "invalid capture index %" (%symbytes (list d))))
       (list (list (quote backref) (- d 48) 0) (+ p 2) n)))
 (define (lp-classq d P p n)
   (lp-quant (list (quote set) (if (re-upper? d) #t #f) (list (lp-cls d))) P (+ p 2) n))

@@ -133,3 +133,14 @@
   (cond ((%eq? kind (quote gc)) (ucd-alias-rows (ucd-gc-aliases)))
         ((%eq? kind (quote bin)) (ucd-alias-rows (ucd-bin-aliases)))
         (else (ucd-alias-rows (ucd-sc-aliases)))))
+(define (ucd-hex-of s) (ucd-hex-val s 0 (tlen s) 0))
+(define (ucd-fold-status? st) (if (%eq (tlen st) 1) (case (tcode st 0) ((67 83) 1) (else 0)) 0))
+(define (ucd-fold-push cells acc)
+  (if (%null? (%cdr cells)) acc
+      (if (%null? (%cdr (%cdr cells))) acc
+          (if (ucd-fold-status? (%car (%cdr cells)))
+              (%cons (%cons (ucd-hex-of (%car cells)) (ucd-hex-of (%car (%cdr (%cdr cells))))) acc)
+              acc))))
+(define (ucd-fold-go lines acc)
+  (if (%null? lines) acc (ucd-fold-go (%cdr lines) (ucd-fold-push (ucd-cells (%car lines)) acc))))
+(define (ucd-fold-pairs) (ucd-fold-go (ucd-lines "CaseFolding.txt") (quote ())))

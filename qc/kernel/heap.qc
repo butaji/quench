@@ -113,7 +113,17 @@
  (fn (p ms lo fr lines e)
    (if (gc-marked? (%peek p) lo fr e) 0
        (let ((t (gc-words p p ms lo fr lines e)) (d (gc-drain t ms lo fr lines e))) 1))))
+(gc-str?
+ (fn (w lo fr)
+   (if (%ptr? w) (let ((a (%addr w))) (if (%lt a lo) 0 (if (%lt a fr) (%eq (%and (%peek a) 255) K-STR) 0))) 0)))
+(gc-keep-str
+ (fn (p ms lo fr lines e)
+   (if (gc-str? (%peek p) lo fr) (gc-mark-slot p ms lo fr lines e) 0)))
 (gc-eph-pair
+ (fn (a k mode ms lo fr lines e)
+   (%or (%or (gc-keep-str (gc-slot a k) ms lo fr lines e) (gc-keep-str (gc-slot a (%add k 1)) ms lo fr lines e))
+        (gc-eph-mode a k mode ms lo fr lines e))))
+(gc-eph-mode
  (fn (a k mode ms lo fr lines e)
    (if (%eq mode 1)
        (if (gc-marked? (%peek (gc-slot a k)) lo fr e) (gc-mark-slot (gc-slot a (%add k 1)) ms lo fr lines e) 0)
