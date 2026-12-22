@@ -7,8 +7,8 @@
 
 use std::io::Write;
 
-use super::mem::{self, Fault, K_BLOCK, K_CLO, K_KONT, K_PAIR, Mem, W};
-use super::{Name, show_w};
+use super::mem::{self, Fault, K_BLOCK, K_CLO, K_KONT, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
+use super::show_w;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
 
@@ -52,13 +52,23 @@ pub const OPS: &[(&str, usize, OpFn, Shape)] = &[
     ("%len", 1, |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }, Shape::Plain),
     ("%eq?", 2, |m, a| Ok(W::bool(same(m, a[0], a[1]))), Shape::Plain),
     ("%hash", 1, |m, a| Ok(W::uint(hash(m, a[0]))), Shape::Plain),
-    ("%kind", 1, |m, a| Ok(KINDS.with(|k| W::sym(k[kind(m, a[0])]))), Shape::Plain),
-    ("%symcat", 2, |_, a| Ok(W::sym(super::sym_id(&std::rc::Rc::new(format!("{}{}", sym(a[0])?, sym(a[1])?))))), Shape::Plain),
-    ("%symbytes", 1, |m, a| Ok(W::sym(super::sym_id(&std::rc::Rc::new(bytes_text(m, a[0])?)))), Shape::Plain),
-    ("%symbyte", 2, |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(a[0])?.as_bytes().get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }, Shape::Plain),
+    ("%kind", 1, |m, a| Ok(m.kinds[kind(m, a[0])]), Shape::Plain),
+    ("%symcat", 2, |m, a| m.alloc_str(&[sym(m, a[0])?, sym(m, a[1])?].concat()), Shape::Plain),
+    ("%symbytes", 1, |m, a| m.alloc_str(&bytes_text(m, a[0])?), Shape::Plain),
+    ("%symbyte", 2, |m, a| { let i = usize::try_from(int(m, a[1])?).unwrap_or(usize::MAX); Ok(W::small(sym(m, a[0])?.get(i).map_or(-1, |&b| i64::from(b))).unwrap_or(W::ZERO)) }, Shape::Plain),
+    // A string's byte count; a new string of n zero bytes; byte i set to b (only on a string just made).
+    ("%byte-len", 1, |m, a| Ok(W::uint(sym(m, a[0])?.len() as u64)), Shape::Plain),
+    ("%bytes-new", 1, |m, a| { let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative string size")?; m.alloc_str(&vec![0; n]) }, Shape::Plain),
+    ("%byte-set", 3, |m, a| {
+        let i = usize::try_from(int(m, a[1])?).ok().filter(|&i| i < sym(m, a[0]).map_or(0, <[u8]>::len)).ok_or("string index out of range")?;
+        // SAFETY: i is below the string's byte count; the string's bytes are its own words.
+        unsafe { *mem::slot_ptr(a[0], mem::STR_BYTES).cast::<u8>().add(i) = int(m, a[2])? as u8 }
+        mem::set(a[0], STR_HASH, W::ZERO);
+        Ok(a[2])
+    }, Shape::Plain),
     // The float a decimal numeral spells (digits, a point, an exponent), correctly rounded; () when it spells none.
-    ("%sym2f", 1, |_, a| { let t = sym(a[0])?; Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }, Shape::Plain),
-    ("%f2sym", 1, |_, a| Ok(W::sym(super::sym_id(&std::rc::Rc::new(format!("{:e}", flt(a[0])?))))), Shape::Plain),
+    ("%sym2f", 1, |m, a| { let t = std::str::from_utf8(sym(m, a[0])?).unwrap_or(""); Ok(t.parse::<f64>().ok().filter(|_| t.bytes().all(|c| c.is_ascii_digit() || b".eE+-".contains(&c))).map_or(W::NIL, W::float)) }, Shape::Plain),
+    ("%f2sym", 1, |m, a| m.alloc_str(format!("{:e}", flt(a[0])?).as_bytes()), Shape::Plain),
     ("%fpow", 2, |_, a| Ok(W::float(flt(a[0])?.powf(flt(a[1])?))), Shape::Plain),
     ("%frem", 2, |_, a| Ok(W::float(flt(a[0])? % flt(a[1])?)), Shape::Plain),
     ("%ffloor", 1, |_, a| Ok(W::float(flt(a[0])?.floor())), Shape::Plain),
@@ -128,30 +138,27 @@ fn pair(m: &Mem, w: W) -> Result<W, String> {
     if m.is(w, K_PAIR) { Ok(w) } else { Err(format!("expected a pair, got {}", show_w(w))) }
 }
 
-/// The text of a list of byte codes (a Lua string's bytes as KQ ints).
-fn bytes_text(m: &Mem, mut w: W) -> Result<String, String> {
+/// The bytes of a list of byte codes (a Lua string's bytes as KQ ints).
+fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
     while m.is(w, K_PAIR) {
         text.push(u8::try_from(int(m, mem::get(w, mem::PAIR_CAR))?).map_err(|_| "symbol byte out of range")?);
         w = mem::get(w, mem::PAIR_CDR);
     }
-    String::from_utf8(text).map_err(|_| "symbol bytes are not UTF-8".into())
+    Ok(text)
 }
 
-fn sym(w: W) -> Result<Name, String> {
-    if w.is_sym() { Ok(super::sym_name(w.payload() as u32)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
-}
-
-thread_local! {
-    /// The kind names' symbol ids, interned once: `%kind` returns one of these.
-    static KINDS: [u32; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|s| super::sym_id(&std::rc::Rc::new(s.to_string())));
+/// The bytes of the symbol (string) `w`.
+fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
+    if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
 }
 
 /// The index in `KINDS` of the kind of `w`.
 fn kind(m: &Mem, w: W) -> usize {
-    if w.is_small() { 0 } else if w.is_float() { 1 } else if w.is_sym() { 4 } else if !w.is_ptr() { 5 } else {
+    if w.is_small() { 0 } else if w.is_float() { 1 } else if w == W::FALSE || w == W::TRUE { 4 } else if !w.is_ptr() { 5 } else {
         match mem::kind_of(w) {
             K_BLOCK => 2,
+            K_STR => 4,
             K_CLO | K_KONT => 3,
             K_PAIR => 6,
             _ => if m.int(w).is_some() { 0 } else { 5 },
@@ -159,18 +166,26 @@ fn kind(m: &Mem, w: W) -> usize {
     }
 }
 
-/// A hash that agrees with `same`, within the int payload: an int is itself, a symbol hashes its bytes
+/// A hash that agrees with `same`, within the int payload: an int is itself, a string hashes its bytes
 /// (the same in every run), an object its address (objects do not move), a float or nil 0.
 fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return i as u64 & MASK }
-    if w.is_sym() { return sym(w).unwrap_or_default().bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) & MASK }
+    if m.is(w, K_STR) {
+        // The hash is computed once and kept in the string (0: not yet; a hash of 0 is kept as 1).
+        let h = mem::get(w, STR_HASH).payload();
+        if h != 0 { return h }
+        let h = (mem::str_bytes(w).iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) & MASK).max(1);
+        mem::set(w, STR_HASH, W::uint(h));
+        return h;
+    }
     if w.is_ptr() { w.payload() } else { 0 }
 }
 
-/// Identity for objects; value equality for numbers and symbols.
+/// Identity for objects; value equality for numbers and strings (symbols).
 fn same(m: &Mem, a: W, b: W) -> bool {
     if a.is_float() && b.is_float() { return a.as_float() == b.as_float() }
     if a == b { return true }
+    if m.is(a, K_STR) && m.is(b, K_STR) { return mem::get(a, STR_LEN) == mem::get(b, STR_LEN) && mem::str_bytes(a) == mem::str_bytes(b) }
     matches!((m.int(a), m.int(b)), (Some(x), Some(y)) if x == y)
 }

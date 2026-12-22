@@ -5,11 +5,14 @@
 ;
 ; A value is one 64-bit word, NaN-boxed: a float is its own bits (NaNs canonical, below every tag);
 ; any other value has a tag in its top 16 bits and a 48-bit payload. An int payload is signed; an int
-; that needs more than 48 bits is a boxed INT64 object. A pointer payload is an object's address.
+; that needs more than 48 bits is a boxed INT64 object. A pointer payload is an object's address. A
+; constant's payload is C-NIL, C-FALSE or C-TRUE (the booleans read and print as the symbols #f and #t).
 (TAG-SHIFT 48)
 (TAG-MIN 65529)
-(TAG-SYM 65529)
-(TAG-NIL 65530)
+(TAG-CONST 65530)
+(C-NIL 0)
+(C-FALSE 1)
+(C-TRUE 2)
 (TAG-PTR 65532)
 (TAG-INT 65535)
 ; An object is a header word, then SIZE words. The header is an int word: its low 8 bits the kind,
@@ -20,12 +23,14 @@
 (HDR-LOW-MASK 1099511627775)
 (EPOCH-MAX 127)
 ; The kinds. Every word of a BLOCK, PAIR, CLO or KONT is a value the collector scans; an INT64's one
-; word is raw bits, never scanned.
+; word is raw bits, and a STR's words are its byte count, its hash (0 until first asked) and its bytes,
+; none scanned. A symbol is a STR: strings are not interned, so %eq? on two STRs compares their bytes.
 (K-BLOCK 1)
 (K-PAIR 2)
 (K-CLO 3)
 (K-KONT 4)
 (K-INT64 5)
+(K-STR 6)
 (K-SCANNED-MAX 4)
 ; A pair: car then cdr. A closure: its code index (an int), then its captured values. A continuation:
 ; its register count, its frame count, the shift's live frame, then the registers, then the frames.
@@ -37,6 +42,9 @@
 (KONT-NFRAMES 2)
 (KONT-LIVE 3)
 (KONT-REGS 6)
+(STR-LEN 1)
+(STR-HASH 2)
+(STR-BYTES 3)
 ; A frame of the VM's frame stack is 3 value words: its closure, its resume pc (an int), and an int
 ; packing its register base, the register that receives the return value, and its delimiter flag.
 (FRAME-WORDS 3)

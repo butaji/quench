@@ -27,8 +27,7 @@ const fn layout(name: &str) -> u64 {
 
 pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
 pub const TAG_MIN: u64 = layout("TAG-MIN");
-pub const TAG_SYM: u64 = layout("TAG-SYM");
-pub const TAG_NIL: u64 = layout("TAG-NIL");
+pub const TAG_CONST: u64 = layout("TAG-CONST");
 pub const TAG_PTR: u64 = layout("TAG-PTR");
 pub const TAG_INT: u64 = layout("TAG-INT");
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -39,6 +38,10 @@ pub const K_PAIR: u64 = layout("K-PAIR");
 pub const K_CLO: u64 = layout("K-CLO");
 pub const K_KONT: u64 = layout("K-KONT");
 pub const K_INT64: u64 = layout("K-INT64");
+pub const K_STR: u64 = layout("K-STR");
+pub const STR_LEN: usize = layout("STR-LEN") as usize;
+pub const STR_HASH: usize = layout("STR-HASH") as usize;
+pub const STR_BYTES: usize = layout("STR-BYTES") as usize;
 pub const PAIR_CAR: usize = layout("PAIR-CAR") as usize;
 pub const PAIR_CDR: usize = layout("PAIR-CDR") as usize;
 pub const CLO_CODE: usize = layout("CLO-CODE") as usize;
@@ -90,9 +93,9 @@ const INT_MIN: i64 = -(1 << (TAG_SHIFT - 1));
 const INT_MAX: i64 = (1 << (TAG_SHIFT - 1)) - 1;
 
 impl W {
-    pub const NIL: W = boxed(TAG_NIL, 0);
-    /// The symbol `#f`, interned first (`super::intern`; `#t` is 1).
-    pub const FALSE: W = boxed(TAG_SYM, 0);
+    pub const NIL: W = boxed(TAG_CONST, layout("C-NIL"));
+    pub const FALSE: W = boxed(TAG_CONST, layout("C-FALSE"));
+    pub const TRUE: W = boxed(TAG_CONST, layout("C-TRUE"));
     pub const ZERO: W = boxed(TAG_INT, 0);
 
     #[inline(always)] pub const fn tag(self) -> u64 { self.0 >> TAG_SHIFT }
@@ -106,8 +109,6 @@ impl W {
     #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN } else { f.to_bits() }) }
     #[inline(always)] pub const fn is_float(self) -> bool { self.tag() < TAG_MIN }
     #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
-    #[inline(always)] pub const fn sym(id: u32) -> W { boxed(TAG_SYM, id as u64) }
-    #[inline(always)] pub const fn is_sym(self) -> bool { self.tag() == TAG_SYM }
     #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
     #[inline(always)] pub const fn is_ptr(self) -> bool { self.tag() == TAG_PTR }
     #[inline(always)] pub const fn bool(b: bool) -> W { W::small_bit(b) }
@@ -126,7 +127,7 @@ impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) }
 
 /// The mapped regions of a run. The state block is the first words of the static region; the static
 /// region also holds the program's literals, which are never collected (they point only to literals).
-pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6] }
+pub struct Mem { state: *mut u64, statics: *mut u64, static_top: usize, maps: [(*mut u8, usize); 6], strs: std::collections::HashMap<Vec<u8>, W>, pub kinds: [W; 7] }
 
 fn map(bytes: u64) -> *mut u8 {
     // SAFETY: an anonymous private mapping with no backing until touched; a failure is checked.
@@ -150,7 +151,7 @@ impl Mem {
         let lines = map(HEAP_RESERVE >> LINE_SHIFT);
         let (statics, regs, frames, marks) = (map(STATIC_RESERVE), map(REGS_RESERVE), map(FRAMES_RESERVE), map(MARKS_RESERVE));
         let maps = [(heap, (HEAP_RESERVE + BLOCK_BYTES) as usize), (lines, (HEAP_RESERVE >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (frames, FRAMES_RESERVE as usize), (marks, MARKS_RESERVE as usize)];
-        let m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps };
+        let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + HEAP_RESERVE),
             (S_LINES, lines as u64), (S_REGS_LO, regs as u64), (S_REGS_TOP, regs as u64), (S_FRAMES_LO, frames as u64), (S_FRAMES_TOP, frames as u64),
@@ -158,7 +159,24 @@ impl Mem {
             m.set_st(s, W::uint(v));
         }
         m.set_st(S_REFILL, W::NIL);
+        m.kinds = ["int", "float", "ptr", "fn", "sym", "nil", "list"].map(|k| m.static_str(k.as_bytes()));
         m
+    }
+
+    /// The literal string of `bytes`, one object per text in the static region.
+    pub fn static_str(&mut self, bytes: &[u8]) -> W {
+        if let Some(&w) = self.strs.get(bytes) { return w }
+        let w = self.alloc_static(K_STR, str_words(bytes.len()));
+        fill_str(w, bytes);
+        self.strs.insert(bytes.to_vec(), w);
+        w
+    }
+
+    /// A new string of `bytes` in the heap.
+    pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> {
+        let w = self.alloc(K_STR, str_words(bytes.len()))?;
+        fill_str(w, bytes);
+        Ok(w)
     }
 
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
@@ -229,3 +247,19 @@ impl Default for Mem { fn default() -> Mem { Mem::new() } }
 #[inline(always)] pub fn set(w: W, i: usize, v: W) { unsafe { *w.at().add(i) = v.0 } }
 /// The address of word `i` of the object `w`.
 #[inline(always)] pub fn slot_ptr(w: W, i: usize) -> *mut W { unsafe { w.at().add(i).cast() } }
+
+/// The words of a string object of `n` bytes: its count, its hash, then the bytes.
+pub const fn str_words(n: usize) -> usize { STR_BYTES - 1 + n.div_ceil(8) }
+
+fn fill_str(w: W, bytes: &[u8]) {
+    set(w, STR_LEN, W::uint(bytes.len() as u64));
+    set(w, STR_HASH, W::ZERO);
+    // SAFETY: the object has `str_words(bytes.len())` words, the bytes fit after STR_BYTES.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), slot_ptr(w, STR_BYTES).cast::<u8>(), bytes.len()) }
+}
+
+/// The bytes of the string `w` points at.
+pub fn str_bytes<'a>(w: W) -> &'a [u8] {
+    // SAFETY: a STR object holds its byte count then that many bytes; objects do not move.
+    unsafe { std::slice::from_raw_parts(slot_ptr(w, STR_BYTES).cast::<u8>(), get(w, STR_LEN).payload() as usize) }
+}

@@ -8,22 +8,19 @@ mod mem;
 mod ops;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::block::{Atom, Blocks, Ref};
 use crate::qc::reader::read_all;
-use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, Mem, W};
+use mem::{K_BLOCK, K_CLO, K_INT64, K_KONT, K_PAIR, K_STR, Mem, W};
 
 pub type Name = Rc<String>;
 
 thread_local! {
-    /// The interned symbols, by id (a symbol word's payload); `#f` is 0 and `#t` 1.
-    static SYMS: RefCell<(Vec<Name>, HashMap<Name, u32>)> = RefCell::new({
-        let names: Vec<Name> = ["#f", "#t"].map(|s| Rc::new(s.to_string())).into();
-        let ids = names.iter().cloned().zip(0..).collect();
-        (names, ids)
-    });
+    /// The names of the program text, interned so scope lookup compares pointers (compile time only:
+    /// a run's symbols are strings in its heap).
+    static NAMES: RefCell<HashSet<Name>> = RefCell::new(HashSet::new());
 }
 
 /// A KQ value at the edge of a run: a literal of the program text, or what a run returns. In a run a
@@ -138,11 +135,12 @@ fn show_as(v: &Value, readable: bool) -> String {
 fn lift(w: W) -> Value {
     if w.is_small() { return Value::Int(w.small_of()) }
     if w.is_float() { return Value::Float(w.as_float()) }
-    if w.is_sym() { return Value::Sym(sym_name(w.payload() as u32)) }
+    if w == W::FALSE || w == W::TRUE { return Value::Sym(intern(if w == W::TRUE { "#t" } else { "#f" })) }
     if !w.is_ptr() { return Value::Nil }
     match mem::kind_of(w) {
         K_PAIR => Value::Pair(Rc::new((lift(mem::get(w, mem::PAIR_CAR)), lift(mem::get(w, mem::PAIR_CDR))))),
         K_INT64 => Value::Int(mem::get(w, 1).0 as i64),
+        K_STR => Value::Sym(Rc::new(String::from_utf8_lossy(mem::str_bytes(w)).into_owned())),
         K_BLOCK => Value::Obj(format!("#<block {}>", mem::size_of(w))),
         K_CLO => Value::Obj("#<fn>".into()),
         K_KONT => Value::Obj("#<cont>".into()),
@@ -155,7 +153,9 @@ fn lower(mem: &mut Mem, v: &Value) -> W {
     match v {
         Value::Int(i) => W::small(*i).unwrap_or_else(|| { let b = mem.alloc_static(K_INT64, 1); mem::set(b, 1, W(*i as u64)); b }),
         Value::Float(f) => W::float(*f),
-        Value::Sym(s) => W::sym(sym_id(s)),
+        Value::Sym(s) if &***s == "#t" => W::TRUE,
+        Value::Sym(s) if &***s == "#f" => W::FALSE,
+        Value::Sym(s) => mem.static_str(s.as_bytes()),
         Value::Nil | Value::Obj(_) => W::NIL,
         Value::Pair(p) => {
             let (a, d) = (lower(mem, &p.0), lower(mem, &p.1));
@@ -172,24 +172,13 @@ fn show_w(w: W) -> String { show(&lift(w)) }
 
 /// The interned symbol `s`: equal symbols share one `Rc`, so symbol equality is pointer equality.
 fn intern(s: &str) -> Name {
-    sym_name(sym_id(&Rc::new(s.to_string())))
-}
-
-/// The id of the symbol `s`, interning it.
-fn sym_id(s: &Name) -> u32 {
-    SYMS.with(|t| {
-        let (names, ids) = &mut *t.borrow_mut();
-        if let Some(&i) = ids.get(s) { return i }
+    NAMES.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(n) = t.get(&s.to_string()) { return n.clone() }
         let n: Name = Rc::new(s.to_string());
-        names.push(n.clone());
-        ids.insert(n, (names.len() - 1) as u32);
-        (names.len() - 1) as u32
+        t.insert(n.clone());
+        n
     })
-}
-
-/// The symbol of id `i`.
-fn sym_name(i: u32) -> Name {
-    SYMS.with(|t| t.borrow().0[i as usize].clone())
 }
 
 fn lit(v: Value) -> Rc<Term> {
