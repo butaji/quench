@@ -1,6 +1,6 @@
 (define NID 0)
 (define (new-id) (begin (set! NID (%add NID 1)) (%store LINE NID CURLINE) NID))
-(define INITN (%alloc 1)) (define INFO 0) (define ENCL 0) (define NAMEOF 0) (define LINE 0) (define CURLINE 0)
+(define INITN (%alloc 1)) (define INFO (%alloc 1)) (define ENCL 0) (define NAMEOF 0) (define LINE 0) (define CURLINE 0)
 (define FREES (quote ()))
 (define DEPS (%alloc 1)) (define DSEEN 0) (define INQ 0) (define Q (quote ())) (define CUR 0) (define SEENRD 0) (define RUN 0) (define MARK 0) (define STAMP 0)
 (define SCOPE (%alloc 1)) (define GROUPS (quote ()))
