@@ -16,6 +16,7 @@
 //! qx js [--check] FILE.js           run JavaScript (the generated compiler, qc/gen/js-compiler.qc)
 //! qx kernel FILE                  run a KQ program (src/kernel), print its final value
 //! qx kq-run FILE                 the same program run as bytecode (src/kernel/bc, bcvm)
+//! qx kq-surf FILE...             surface QC files expanded as one program, run as bytecode
 //! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax.qc + LANG-syntax.qc)
 //! qx parse-diff LANG FILE...      those trees against the oracle front end, in parallel
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
@@ -67,6 +68,7 @@ fn main() {
         "js" => js::command(rest),
         "kernel" => kernel::command("kernel", rest, ql::kernel::run_source),
         "kq-run" => kernel::command("kq-run", rest, ql::kernel::run_bc_source),
+        "kq-surf" => kernel::surface(rest),
         "parse" => parse::command(rest),
         "parse-diff" => parse::diff(rest),
         "jstree" => jstree::command(rest),

@@ -271,6 +271,11 @@ impl Vm {
     pub fn name_value(&self, n: Name) -> Value {
         Value::ptr(crate::value::TAG_STR, self.name(n))
     }
+    /// The permanent name table's first slot (a VM's names live for its life).
+    #[inline(always)]
+    pub(crate) fn names_ptr(&self) -> *const *mut Str {
+        self.names.as_ptr()
+    }
     /// The stack index of slot `p`.
     #[inline]
     pub(crate) fn index_of(&self, p: *const Value) -> usize {
