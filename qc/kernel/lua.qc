@@ -325,7 +325,7 @@
 (define (cx-func e sc)
   (let* ((ps (%cdr (kid e 1))) (names (%cons CALLER (if (kid e 2) (snoc ps VA) ps))) (cells (visible-cells sc sc 0))
          (csc (capture-sc cells sc)) (outer (%load UPLOG 0))
-         (run (begin (%store UPLOG 0 (quote ())) (locals-framed (maybe-traced (level-run (%cons BOUNDARY csc) names (fn (lsc) (no-labels (fn () (no-cells (fn () (cblock (%cdr (kid e 3)) lsc))))))) e sc))))
+         (run (begin (%store UPLOG 0 (quote ())) (locals-framed (locals-on? sc) (maybe-traced (level-run (%cons BOUNDARY csc) names (fn (lsc) (no-labels (fn () (cblock (%cdr (kid e 3)) (mark-cells #f lsc)))))) e sc))))
          (info (fn-info e sc csc (%load UPLOG 0) outer)))
     (if (%null? cells)
         (fn (env) (fn (this args) (lua-ret info env (run env (%cons this args)))))
