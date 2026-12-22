@@ -11,7 +11,8 @@
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
      (if ok (gc-ready (gc-set S-IN-REFILL 0)) (gc-spent n)))))
-(gc-ready (fn (z) (if (%null? (%cdr gc-fin)) 0 (let ((h (%car gc-hook))) (if (%null? h) 0 (h))))))
+(gc-ready (fn (z) (let ((p (if (%eq (%cdr gc-probe) 1) (gc-probe-run (gc-put! gc-probe PAIR-CDR 2)) 0))) (if (%null? (%cdr gc-fin)) 0 (let ((h (%car gc-hook))) (if (%null? h) 0 (h)))))))
+(gc-probe-run (fn (z) (let ((h (%car gc-probe))) (if (%null? h) 0 (h)))))
 (gc-spent
  (fn (n)
    (let ((h (gc-st S-NOMEM)))
@@ -40,7 +41,7 @@
  (fn (n a)
    (let ((end (gc-up (%add a n) BLOCK-BYTES)))
      (if (%lt (gc-st S-HEAP-HI) end) 0
-         (let ((f (gc-set S-FRONTIER end))) (gc-take a end))))))
+         (let ((f (gc-set S-FRONTIER end)) (p (if (%lt (%add (gc-st S-HEAP-LO) HEAP-FIRST) end) (if (%eq (%cdr gc-probe) 0) (gc-put! gc-probe PAIR-CDR 1) 0) 0))) (gc-take a end))))))
 (gc-collect
  (fn ()
    (let ((lo (gc-st S-HEAP-LO)) (fr (gc-st S-FRONTIER)) (lines (gc-st S-LINES))
@@ -208,5 +209,6 @@
 (on-overflow (fn (f) (gc-set S-OVERFLOW f)))
 (on-nomem (fn (f) (gc-set S-NOMEM f)))
 (HEAP-FIRST 67108864)
+(gc-probe (%cons (quote ()) 0))
+(heap-on-probe! (fn (f) (gc-put! gc-probe PAIR-CAR f)))
 (heap-cap! (fn (bytes) (let ((lo (gc-st S-HEAP-LO))) (gc-set S-HEAP-HI (%add lo (if (%lt bytes HEAP-RESERVE) bytes HEAP-RESERVE))))))
-(heap-first! (fn () (heap-cap! HEAP-FIRST)))
