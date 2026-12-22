@@ -463,7 +463,7 @@
 (define (not-hidden-local? n) (if (%eq? n CALLER) #f (not (%eq? n ENV-NAME))))
 (define (local-entries sc d acc)
   (cond ((%null? sc) acc)
-        ((%eq? (%car sc) BOUNDARY) acc)
+        ((mark-is? (%car sc) BOUNDARY) acc)
         ((level-mark? (%car sc)) (local-entries (%cdr sc) (%add d 1) acc))
         ((local-entry? (%car sc)) (local-entries (%cdr sc) d (%cons (%cons (%car (%car sc)) (%cons d (%cdr (%car sc)))) acc)))
         (else (local-entries (%cdr sc) d acc))))

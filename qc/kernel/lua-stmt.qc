@@ -2,7 +2,7 @@
 
 (define (cells-mark sc)
   (cond ((%null? sc) #f)
-        ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) RMARK) #f) (%car (%cdr (%car sc))))
+        ((if (%eq? (%kind (%car sc)) (quote list)) (mark-is? (%car (%car sc)) RMARK) #f) (%car (%cdr (%car sc))))
         (else (cells-mark (%cdr sc)))))
 (define (cells-now sc) (if (celled? sc) #t (cells-mark sc)))
 (define (mark-cells v sc) (root-mark v sc))
@@ -64,7 +64,7 @@
 (define (mark-labels cells sc) (if (%null? cells) sc (%cons (%cons LABELS-TAG cells) sc)))
 (define (label-find n sc)
   (cond ((%null? sc) 0)
-        ((%eq? (%car sc) BOUNDARY) 0)
+        ((mark-is? (%car sc) BOUNDARY) 0)
         ((if (pair? (%car sc)) (%eq? (%car (%car sc)) LABELS-TAG) #f)
          (let ((hit (assoc-name n (%cdr (%car sc))))) (if (%eq? hit 0) (label-find n (%cdr sc)) hit)))
         (else (label-find n (%cdr sc)))))
