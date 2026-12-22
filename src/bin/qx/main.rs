@@ -2,7 +2,7 @@
 //! program file needs no rustc.
 //!
 //! ```text
-//! qx check [WORD...]             every check (qc/qx/check.qc, on the kernel); WORDs pick corpora or tiers
+//! qx check [WORD...]             every check (qc/qx/check/, on the kernel); WORDs pick corpora or tiers
 //! qx build [OUT]                 the quench binary (default target/quench): the seed and the prebuilt QC programs
 //! qx qc FILE [ARGS...]            a surface-QC program on the kernel, as bytecode
 //! qx job TIER KIND FILE [ARGS]    one program on one kernel tier: its outcome (a job of qx check)
