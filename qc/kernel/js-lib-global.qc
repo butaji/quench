@@ -1,7 +1,7 @@
 ; js-lib-global.qc: the global object's functions and value properties, and Boolean, on js.qc's object model.
 ; A string is a symbol of UTF-8 bytes (js-lib-string.qc): the URI functions work on bytes, which are the escapes
 ; themselves, and the parsing functions read code points with char-cp. Lone surrogates have no UTF-8 form here.
-; Each family is data: rows (NAME LENGTH RUN) installed by def-rows, the value properties by def-data.
+; The functions are builtin rows (bi NAME LENGTH THIS ARGS ALGO, js-lib.qc), the value properties def-data.
 
 ; ---- code sets: tables of byte or code point values, built once ----
 (define (code-range a b) (if (< b a) (quote ()) (%cons a (code-range (+ a 1) b))))
