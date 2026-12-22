@@ -101,7 +101,7 @@
 (define (run-module name file loader)
   (let ((outer LOADING))
     (begin (set! LOADING (%cons name outer))
-           (let ((r (protected (fn (this args) (call loader (quote ()) (list2 name file))) (quote ()))))
+           (let ((r (protected (fn (this args) (call loader (quote ()) (list2 name file))) (quote ()) (quote ()))))
              (begin (set! LOADING outer)
                     (if (%eq? (%car r) OK) (first (%cdr r)) (raise (%cdr r))))))))
 (define (module-value name file r)

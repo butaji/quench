@@ -45,13 +45,14 @@
        (app (if (mem? DBG-L opts) (list1 (%cons (quote currentline) line)) (quote ()))
             (if (mem? DBG-N opts) (dbg-name-rows nm) (quote ())))))
 (define (dbg-rec-name r) (if (%null? r) NO-NAME (%cdr r)))
+(define (dbg-src-rows chunk) (if (%eq? chunk DBG-C-NAME) (dbg-c-rows) (dbg-chunk-rows chunk)))
 
 (define (dbg-level-info opts lv this)
   (cond ((%eq? lv 0) (list1 (mk-table (dbg-info-rows opts (dbg-c-rows) DBG-C-LINE NO-NAME))))
         ((%lt lv 1) (list1 (quote ())))
         ((%null? (nth this (%sub lv 1))) (list1 (quote ())))
         (else (let ((p (%car (nth this (%sub lv 1)))))
-                (list1 (mk-table (dbg-info-rows opts (dbg-chunk-rows (dbg-pos-chunk p)) (dbg-pos-line p) (dbg-rec-name (nth this lv)))))))))
+                (list1 (mk-table (dbg-info-rows opts (dbg-src-rows (dbg-pos-chunk p)) (dbg-pos-line p) (dbg-rec-name (nth this lv)))))))))
 
 (define (dbg-getinfo xs this)
   (let ((f (nth xs 0)) (opts (dbg-option-codes xs)))
