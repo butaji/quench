@@ -141,12 +141,12 @@
     (begin (if (json-src? v node) (def-data c (quote source) (%cdr node) 7) 0) c)))
 (define (json-src? v node)
   (if node (if (obj? v) #f (if (obj? (%cdr node)) #f (js-seq (%car node) v))) #f))
-(define (json-parse this args nt)
-  (let ((rv (arg args 1)))
-    (if (callable? rv)
-        (let ((n (json-parse-text (to-string (arg args 0)) 1)) (h (plain-object)))
-          (begin (def-data h EMPTY (%car n) 7) (json-revive h EMPTY rv n)))
-        (json-parse-text (to-string (arg args 0)) 0))))
+; JSON.parse(text, reviver): the text is already a string (ToString first); the reviver is used when callable
+(define (json-parse s rv)
+  (if (callable? rv)
+      (let ((n (json-parse-text s 1)) (h (plain-object)))
+        (begin (def-data h EMPTY (%car n) 7) (json-revive h EMPTY rv n)))
+      (json-parse-text s 0)))
 
 ; ---- JSON.stringify ----
 ; the state block: 0 replacer function or (), 1 property list or #f, 2 gap codes, 3 stack of objects, 4 level
@@ -177,9 +177,9 @@
 (define (json-plist-add seen k acc)
   (if (has-own? seen k) acc (begin (def-data seen k #t 7) (%cons k acc))))
 
-(define (json-stringify this args nt)
-  (let ((st (json-state (arg args 1) (arg args 2))) (h (plain-object)))
-    (begin (def-data h EMPTY (arg args 0) 7)
+(define (json-stringify v rep sp)
+  (let ((st (json-state rep sp)) (h (plain-object)))
+    (begin (def-data h EMPTY v 7)
            (let ((v (jsn-value st h EMPTY)))
              (if (json-skip? v) (quote ()) (tbuild (json-ser-value st v (quote ()))))))))
 ; SerializeJSONProperty's first steps: toJSON, the replacer function, then unwrapping of wrappers
@@ -275,21 +275,22 @@
 (define (json-hexc d) (if (%lt d 10) (%add 48 d) (%add 87 d)))
 
 ; ---- rawJSON and isRawJSON ----
-(define (json-raw-json this args nt)
-  (let* ((s (to-string (arg args 0))))
+(define (json-raw-json s)
+  (let ()
     (begin
       (if (if (%lt (%symbyte s 0) 0) 1 (if (jp-space? (%symbyte s 0)) 1 (jp-space? (%symbyte s (%sub (tlen s) 1)))))
           (throw-syntax (quote invalid-raw-json-text)) 0)
       (if (obj? (json-parse-text s 0)) (throw-syntax (quote invalid-raw-json-text)) 0)
       (let ((o (mkobj NULL (quote rawjson) (quote ()))))
         (begin (def-data o (quote rawJSON) s 2) (prevent-extensions o) o)))))
-(define (json-is-raw this args nt) (bool (cls? (arg args 0) (quote rawjson))))
 
 (define (install-json g)
   (let ((J (plain-object)))
     (begin
       (def-data g (quote JSON) J 5)
       (def-data J SYM-TOSTRINGTAG "JSON" 4)
-      (def-rows J (list (list (quote parse) 2 json-parse) (list (quote stringify) 3 json-stringify)
-                        (list (quote rawJSON) 1 json-raw-json) (list (quote isRawJSON) 1 json-is-raw)))
+      (def-builtins J (list (bi "parse" 2 (quote any) (quote (str any)) (fn (t s rv) (json-parse s rv)))
+                            (bi "stringify" 3 (quote any) (quote (any any any)) (fn (t v rep sp) (json-stringify v rep sp)))
+                            (bi "rawJSON" 1 (quote any) (quote (str)) (fn (t s) (json-raw-json s)))
+                            (bi "isRawJSON" 1 (quote any) (quote (any)) (fn (t o) (bool (cls? o (quote rawjson)))))))
       J)))
