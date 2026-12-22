@@ -5,7 +5,8 @@
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
 //! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK)
-//! `data` (bc, the value written to read back as data) or `term` (the term itself).
+//! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
+//! term with `argv` free, the subject of P1).
 
 use ql::kernel::{Value, show, text, write};
 
@@ -91,6 +92,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
             }
         }
         "term" => t,
+        "free" => free.ok_or("free prints a Lua chunk's term with argv free")?,
         _ => return Err(format!("no tier {tier}")),
     })
 }
