@@ -67,7 +67,7 @@ pub const S_IN_REFILL: usize = layout("S-IN-REFILL") as usize;
 pub const S_QUIET: usize = layout("S-QUIET") as usize;
 pub const S_OVERFLOW: usize = layout("S-OVERFLOW") as usize;
 pub const S_ALLOCATED: usize = layout("S-ALLOCATED") as usize;
-const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
+pub(super) const STATE_WORDS: usize = layout("STATE-WORDS") as usize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
@@ -210,14 +210,19 @@ impl Mem {
         unsafe { std::slice::from_raw_parts(self.statics.add(STATE_WORDS).cast::<u8>(), (self.static_top - STATE_WORDS) * WORD as usize) }.to_vec()
     }
 
-    pub fn load_statics(&mut self, len: usize, src: &mut impl std::io::Read) -> Result<(), String> {
+    /// Maps the static region of an image over the reserve. `offset` is page aligned and holds `STATE_WORDS` placeholder words, then `len` bytes of literals.
+    pub fn map_statics(&mut self, file: &std::fs::File, offset: u64, len: usize) -> Result<(), String> {
         let words = len / WORD as usize;
         if !len.is_multiple_of(WORD as usize) || words >= STATIC_RESERVE as usize / WORD as usize - STATE_WORDS {
             return Err("invalid static region length".into());
         }
-        // The reserved mapping is zeroed and only the literal suffix is replaced.
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.statics.add(STATE_WORDS).cast::<u8>(), len) };
-        src.read_exact(dst).map_err(|e| e.to_string())?;
+        let bytes = (STATE_WORDS * WORD as usize + len).next_multiple_of(crate::clif::code::PAGE);
+        // The first page also holds the state words that Mem::at has set, so they are kept across the mapping.
+        let state: [W; STATE_WORDS] = std::array::from_fn(|s| self.st(s));
+        crate::clif::code::map_file(self.statics as usize, file, offset, bytes, true).map_err(|e| e.to_string())?;
+        for (s, w) in state.into_iter().enumerate() {
+            self.set_st(s, w);
+        }
         self.static_top = STATE_WORDS + words;
         Ok(())
     }

@@ -1,9 +1,9 @@
 
 use std::cell::Cell;
-use std::io::{Read, Take};
 use std::fs::File;
 
-use super::mem::{Fault, Mem, W};
+use super::image::{Span, View};
+use super::mem::{Fault, Mem, STATE_WORDS, W};
 use super::sys::items;
 use super::{LAYOUT, Value, lift, show_w, source};
 use crate::clif::{code, print};
@@ -211,8 +211,11 @@ pub fn lower(src: &[u8]) -> Result<String, String> {
 
 const CODE_BASE: u64 = 0x5000_0000_0000;
 const STATICS_BASE: u64 = 0x5800_0000_0000;
-const MAGIC: &[u8; 8] = b"QKNATIV1";
+const MAGIC: &[u8; 8] = b"QKNATIV2";
 const ENTRIES: usize = 2;
+/// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint.
+const HEAD: usize = 48;
+const PAGE: usize = crate::clif::code::PAGE;
 
 fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
@@ -249,13 +252,19 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
     }
     let ids: Vec<u16> = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(u16::MAX, |k| k as u16)).collect();
     let statics = m.statics_bytes();
+    // Code and statics each start on a page boundary, so the loader maps them from the file.
+    // The statics start with placeholder words for the state that Mem keeps at the start of its region.
     let mut out = MAGIC.to_vec();
     for n in [at, code.len() as u64, statics.len() as u64, low.data.len() as u64, ops_fingerprint()] {
         out.extend(n.to_le_bytes());
     }
     out.extend(ids.iter().flat_map(|k| k.to_le_bytes()));
-    out.extend(code);
+    out.resize((HEAD + 2 * ids.len()).next_multiple_of(PAGE), 0);
+    out.extend(code.iter());
+    out.resize(out.len().next_multiple_of(PAGE), 0);
+    out.extend(std::iter::repeat_n(0u8, STATE_WORDS * 8));
     out.extend(statics);
+    out.resize(out.len().next_multiple_of(PAGE), 0);
     Ok((out, map))
 }
 
@@ -267,15 +276,15 @@ const STACK_BYTES: usize = 1 << 32;
 pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
     let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    run_image(file.take(len), args)
+    run_image(Span { file, at: 0, len }, args)
 }
 
-pub fn run_image(bytes: Take<impl Read + Send + 'static>, args: Vec<String>) -> Result<Value, String> {
+pub fn run_image(image: Span, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || {
             super::sys::set_args(&args);
-            run_here(bytes)
+            run_here(image)
         })
         .map_err(|e| e.to_string())?;
     let Done(m, w) = run.join().map_err(|_| "clif: the run panicked".to_string())??;
@@ -285,29 +294,30 @@ pub fn run_image(bytes: Take<impl Read + Send + 'static>, args: Vec<String>) -> 
 }
 
 fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
-fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
-    let mut header = [0u8; 48];
-    image.read_exact(&mut header).map_err(|e| e.to_string())?;
-    if !header.starts_with(MAGIC) {
+fn run_here(span: Span) -> Result<Done, String> {
+    let view = View::of(&span)?;
+    let img: &[u8] = &view;
+    if img.len() < HEAD || !img.starts_with(MAGIC) {
         return Err("not a native image".into());
     }
-    let word = |at| u64::from_le_bytes(header[at..at + 8].try_into().expect("8 bytes"));
+    let word = |at: usize| u64::from_le_bytes(img[at..at + 8].try_into().expect("8 bytes"));
     let (table, code_len, statics_len, n) = (word(8), word(16), word(24), word(32));
     if word(40) != ops_fingerprint() {
         return Err("the image was built for another quench".into());
     }
-    let id_bytes = image.limit().checked_sub(code_len).and_then(|r| r.checked_sub(statics_len)).ok_or("not a native image")?;
-    if Some(id_bytes) != n.checked_mul(2) {
-        return Err("not a native image".into());
-    }
-    let mut ids = vec![0u8; id_bytes as usize];
-    image.read_exact(&mut ids).map_err(|e| e.to_string())?;
-    let ops = ids.as_chunks::<2>().0.iter().map(|&c| Some(u16::from_le_bytes(c)).filter(|&k| k != u16::MAX).map(usize::from)).collect();
-    drop(ids);
+    let layout = (|| {
+        let ids = usize::try_from(n.checked_mul(2)?).ok()?;
+        let code_at = (HEAD + ids).next_multiple_of(PAGE);
+        let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
+        let end = st_at.checked_add(STATE_WORDS * 8)?.checked_add(usize::try_from(statics_len).ok()?)?.next_multiple_of(PAGE);
+        (end == img.len()).then_some((ids, code_at, st_at))
+    })();
+    let Some((ids, code_at, st_at)) = layout else { return Err("not a native image".into()) };
+    let ops = img[HEAD..HEAD + ids].as_chunks::<2>().0.iter().map(|&c| Some(u16::from_le_bytes(c)).filter(|&k| k != u16::MAX).map(usize::from)).collect();
     let mut m = Mem::at(STATICS_BASE);
-    let arena = crate::clif::image::map_image(CODE_BASE as usize, code_len as usize, &mut image)?;
-    m.load_statics(statics_len as usize, &mut image)?;
-    drop(image);
+    let arena = crate::clif::image::map_image(&span.file, span.at + code_at as u64, CODE_BASE as usize, code_len as usize)?;
+    m.map_statics(&span.file, span.at + st_at as u64, statics_len as usize)?;
+    drop(view);
     let shims = shims();
     let code = unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
