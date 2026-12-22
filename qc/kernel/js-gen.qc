@@ -24,11 +24,9 @@
 (define (iter-result v done) (let ((o (plain-object))) (begin (def-data o (quote value) v 7) (def-data o (quote done) done 7) o)))
 (define (array-iter-pristine?) (%eq? (js-get ARRAYITERP (quote next)) (ARRAYITER-NEXT)))
 
-(define (gen-start thunk kind)
-  (let* ((st (%alloc 3)) (g (mkobj (proto-from-callee kind) (quote generator) st)))
+(define (gen-start thunk kind proto)
+  (let* ((st (%alloc 3)) (g (mkobj proto (quote generator) st)))
     (begin (%store st 0 (quote start)) (%store st 1 thunk) (%store st 2 kind) g)))
-(define CUR-FN-PROTO (box (quote ())))
-(define (proto-from-callee kind) (let ((p (%load CUR-FN-PROTO 0))) (if (obj? p) p (if (%eq? kind (quote agen)) AGENP GENP))))
 (define NEXT (quote next)) (define THROW (quote throw)) (define RETURN (quote return))
 (define (gen-resume g mode x)
   (let* ((st (%load g 3)) (s (%load st 0)))
