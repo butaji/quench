@@ -37,5 +37,5 @@
     (if (%null? rule) (if (= (nth r 0) 0) #t (shorten (nth r 3)))
         (if (if (= (nth r 0) 0) #f (has-text? (%symcat rule (quote " in ")) (nth r 3))) #t (cat (list (quote "want ") rule (quote ", got ") (shorten (nth r 3))))))))
 (define (slow-laws)
-  (let ((rs (run-all (map (fn (c) (list (qx) (quote run) (%symcat (quote qc/kernel/slow-tests/) (%car c)))) (SLOW-CASES)))))
-    (map (fn (i) (list (%symcat (quote slow-) (nth (nth (SLOW-CASES) i) 0)) (slow-verdict (nth (SLOW-CASES) i) (nth rs i)))) (range 0 (len rs)))))
+  (let* ((cs (SLOW-CASES)) (rs (run-all (map (fn (c) (list (qx) (quote run) (%symcat (quote qc/kernel/slow-tests/) (%car c)))) cs))))
+    (map (fn (p) (list (%symcat (quote slow-) (nth (%car p) 0)) (slow-verdict (%car p) (%cdr p)))) (zip cs rs))))

@@ -267,3 +267,7 @@
     (if (%eq? s GO) (if (truthy? (c env)) (loop-do c b env labels) NORMAL) s)))
 (define (loop-rounds b env labels)
   (let* ((r (b env)) (s (if (%eq? r NORMAL) GO (loop-abrupt r labels)))) (if (%eq? s GO) (loop-rounds b env labels) s)))
+(define FN-MADE (let ((b (%alloc 1))) (begin (%store b 0 0) b)))
+(define (fn-made) (%load FN-MADE 0))
+(define (fn-made-bump) (%store FN-MADE 0 (%add 1 (%load FN-MADE 0))))
+(define (fn-made-since? c0) (%lt c0 (fn-made)))
