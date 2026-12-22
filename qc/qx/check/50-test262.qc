@@ -139,4 +139,4 @@
       (let ((v (%car vs)))
         (%cons (cat (list (if (%eq? v #t) (quote "PASS ") (quote "FAIL ")) (%car ps) (if (%eq? v #t) (text (quote ())) (%symcat (text (quote (9))) (flat-line v))) (nl)))
                (t262-lines (%cdr ps) (%cdr vs))))))
-(if (%null? (WORDS)) (main) (case (%car (WORDS)) ((test262) (t262-main (%cdr (WORDS)))) ((mix-laws) (mix-main)) (else (main))))
+(if (%null? (WORDS)) (main) (case (%car (WORDS)) ((test262) (t262-main (%cdr (WORDS)))) ((mix-laws) (mix-main)) ((vm) (vm-main (%cdr (WORDS)))) (else (main))))
