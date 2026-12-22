@@ -23,7 +23,6 @@
 (define (rx-err) (fail (quote Invalid-regular-expression)))
 (define (rx-want! c) (if (%eq (rc) c) (adv! 1) (rx-err)))
 (define (rx-take xs k) (if (%le k 0) (quote ()) (%cons (%car xs) (rx-take (%cdr xs) (%sub k 1)))))
-(define (rx-cat-list a b) (if (%null? a) b (%cons (%car a) (rx-cat-list (%cdr a) b))))
 (define (rx-in-ranges? cp xs) (if (%null? xs) 0 (if (in? cp (%car xs) (%car (%cdr xs))) 1 (rx-in-ranges? cp (%cdr (%cdr xs))))))
 (define (rx-add-digit v d) (if (%lt v 100000000000000) (%add (%mul v 10) (%sub d 48)) v))
 (define (rx-in? nm xs) (if (%null? xs) 0 (if (rx-same? nm (%car xs)) 1 (rx-in? nm (%cdr xs)))))
@@ -33,7 +32,6 @@
 ; ---- nodes: the matcher's nodes, built directly. A class element (a range, a class escape, a property, a string
 ; disjunction) is tagged (str BYTE...) until its class is built (js-regex-class.qc) ----
 (define (rx-node tag kids) (%cons tag kids))
-(define (rx-str bs) (%cons (quote str) bs))
 (define (rx-range a b) (rx-node T-Range (list a b)))
 (define (rx-chr-list bs) (if (%null? bs) (quote ()) (%cons (list (quote chr) (%car bs)) (rx-chr-list (%cdr bs)))))
 (define (rx-letter? v) (if (in? v 65 90) 1 (in? v 97 122)))
@@ -49,7 +47,6 @@
         (RX-U (list (quote ucls) 1 (list (%cons 10 10) (%cons 13 13) (%cons 8232 8233))))
         (else (list (quote set) 1 (list (%cons 10 10) (%cons 13 13))))))
 (define (rx-none-node) (list (quote set) 0 (quote ())))            ; a construct the matcher does not model: no byte
-(define (rx-bit bits b) (if (%eq (%and bits b) 0) 0 1))
 (define (rx-set-flags! bits) (begin (set! RX-I (rx-bit bits 1)) (set! RX-M (rx-bit bits 2)) (set! RX-S (rx-bit bits 4))))
 (define (rx-flag-bits) (%or RX-I (%or (%mul RX-M 2) (%mul RX-S 4))))
 (define (rx-alts xs) (if (%null? (%cdr xs)) (%car xs) (list (quote alt) (%car xs) (rx-alts (%cdr xs)))))
@@ -70,10 +67,10 @@
         ((%lt cp 2048) (list (%or 192 (%shr cp 6)) (%or 128 (%and cp 63))))
         ((%lt cp 65536) (list (%or 224 (%shr cp 12)) (%or 128 (%and (%shr cp 6) 63)) (%or 128 (%and cp 63))))
         (else (list (%or 240 (%shr cp 18)) (%or 128 (%and (%shr cp 12) 63)) (%or 128 (%and (%shr cp 6) 63)) (%or 128 (%and cp 63))))))
-(define (rx-utf8-all cps) (if (%null? cps) (quote ()) (rx-cat-list (rx-utf8 (%car cps)) (rx-utf8-all (%cdr cps)))))
+(define (rx-utf8-all cps) (if (%null? cps) (quote ()) (app (rx-utf8 (%car cps)) (rx-utf8-all (%cdr cps)))))
 (define (rx-no-surr cps)
   (if (%null? cps) cps (if (in? (%car cps) 55296 57343) (rx-no-surr (%cdr cps)) (%cons (%car cps) (rx-no-surr (%cdr cps))))))
-(define (rx-cps-str rcur) (rx-str (rx-utf8-all (rx-no-surr (rev rcur (quote ()))))))
+(define (rx-cps-str rcur) (str-node (rx-utf8-all (rx-no-surr (rev-onto rcur (quote ()))))))
 
 ; ---- the entry: the pattern tree, its byte cursor saved and restored around the parse ----
 (define (js-regex-parse pat fl)
@@ -82,18 +79,18 @@
       (set! SRC src) (set! N n) (set! POS pos)
       r)))
 (define (rx-run pat fl)
-  (set! N (count pat 0)) (set! SRC (fill-block (%alloc N) pat 0)) (set! RX-END N)
+  (set! N (count-from pat 0)) (set! SRC (fill-block (%alloc N) pat 0)) (set! RX-END N)
   (if (if (mem? 117 fl) (mem? 118 fl) 0) (rx-err) 0)
   (if (rx-no-dup? fl) 0 (rx-err))
   (if (flags-known? fl) 0 (rx-err))
-  (set! RX-U (if (mem? 117 fl) 1 (mem? 118 fl))) (set! RX-V (mem? 118 fl))
+  (set! RX-U (if (mem? 117 fl) 1 (if (mem? 118 fl) 1 0))) (set! RX-V (if (mem? 118 fl) 1 0))
   (rx-set-flags! (rx-flags-of fl))
   (rx-scan!)
   (set! POS 0) (set! RX-CAPS 0) (set! RX-PATH (quote ())) (set! RX-QUANT 1) (set! RX-MODE 0) (set! RX-LO -1)
   (let ((body (rx-disj!)))
     (if (%lt POS RX-END) (rx-err) 0)
     (%cons (list (quote named) (rx-names-alist RX-ALL) body) RX-CAPS)))
-(define (rx-flags-of fl) (%or (mem? 105 fl) (%or (%mul (mem? 109 fl) 2) (%mul (mem? 115 fl) 4))))
+(define (rx-flags-of fl) (%or (if (mem? 105 fl) 1 0) (%or (%mul (if (mem? 109 fl) 1 0) 2) (%mul (if (mem? 115 fl) 1 0) 4))))
 (define (rx-no-dup? fs) (if (%null? fs) 1 (if (mem? (%car fs) (%cdr fs)) 0 (rx-no-dup? (%cdr fs)))))
 
 ; ---- pass 1: the capture groups and their names ----
@@ -130,15 +127,15 @@
       (set! RX-PATH seen)
       (let ((s (rx-alt!)))
         (set! alts (%cons s alts))
-        (set! out (rx-cat-list (rx-take RX-PATH (%sub (count RX-PATH 0) (count seen 0))) out)))
+        (set! out (app (rx-take RX-PATH (%sub (count-from RX-PATH 0) (count-from seen 0))) out)))
       (if (%eq (rc) 124) (adv! 1) (set! go 0)))
     (set! RX-PATH out)
-    (rx-alts (rev alts (quote ())))))
+    (rx-alts (rev-onto alts (quote ())))))
 (define (rx-alt!)
   (let ((ts (quote ())))
     (while (if (%lt POS RX-END) (if (%eq (rc) 124) 0 (if (%eq (rc) 41) 0 1)) 0)
       (set! ts (rx-term! ts)))
-    (%cons (quote seq) (rev ts (quote ())))))
+    (%cons (quote seq) (rev-onto ts (quote ())))))
 (define (rx-anchor-esc? b) (case b ((98 66) 1) ((65 122 90) RX-U) (else 0)))   ; \b \B, and \A \z \Z in u and v mode
 ; one term onto the reversed list ts
 (define (rx-term! ts)
@@ -261,7 +258,7 @@
   (if (if (%eq v -1) 1 (%eq v -2)) (rx-class-node 0 (list RX-CLS)) (rx-char-node v)))
 ; \k<name>: a reference in u mode or when the pattern has named groups; else the identity escape k
 (define (rx-kref!)
-  (if (if RX-U 1 (not (%null? RX-ALL)))
+  (if (if RX-U 1 (if (%null? RX-ALL) 0 1))
       (begin (adv! 1) (rx-want! 60)
              (let* ((nm (rx-name!)) (idx (rx-idx-of nm RX-ALL)))
                (if (%lt idx 0) (rx-err) 0)
@@ -280,7 +277,7 @@
   (let ((c (rc)))
     (cond ((%lt c 0) (rx-err))
           ((case c ((100 68 115 83 119 87) 1) (else 0))
-           (adv! 1) (set! RX-CLS (rx-node T-Short (list (rx-str (list c))))) -1)
+           (adv! 1) (set! RX-CLS (rx-node T-Short (list (str-node (list c))))) -1)
           ((if (%eq c 112) 1 (%eq c 80))
            (if RX-U
                (begin (set! RX-CLS (rx-property! (%eq c 80))) -2)

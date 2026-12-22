@@ -12,10 +12,8 @@
 (define TK (quote <eof>)) (define TV ()) (define TLINE 1) (define TSTART 0) (define TEND 0)
 (define PREV-END 0) (define PREV-LINE 1)
 ; ---- the source ----
-(define (count xs n) (if (%null? xs) n (count (%cdr xs) (%add n 1))))
-(define (fill-block b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-block b (%cdr xs) (%add i 1)))))
 (define (src-open! bytes chunk)
-  (set! N (count bytes 0)) (set! SRC (fill-block (%alloc N) bytes 0)) (set! CHUNK chunk)
+  (set! N (count-from bytes 0)) (set! SRC (fill-block (%alloc N) bytes 0)) (set! CHUNK chunk)
   (set! POS 0) (set! LINE 1) (set! TK (quote <eof>)) (set! TV ()) (set! TLINE 1) (set! TSTART 0) (set! TEND 0)
   (set! PREV-END 0) (set! PREV-LINE 1))
 ; the byte at p, -1 past the end
@@ -30,7 +28,6 @@
 (define (alpha? c) (if (in? c 97 122) 1 (if (in? c 65 90) 1 (%eq c 95))))
 (define (xdigit? c) (if (digit? c) 1 (if (in? c 97 102) 1 (in? c 65 70))))
 (define (xvalue c) (if (digit? c) (%sub c 48) (%sub (if (%le 97 c) c (%add c 32)) 87)))
-(define (newline? c) (if (%eq c 10) 1 (%eq c 13)))
 (define (space? c) (if (%eq c 32) 1 (if (%eq c 9) 1 (if (%eq c 11) 1 (%eq c 12)))))
 ; the position of the first byte at or past p that p? rejects
 (define (span p ok?) (if (ok? (at p)) (span (%add p 1) ok?) p))
@@ -38,31 +35,25 @@
 (define (newline!)
   (let ((c (cur)))
     (adv! 1)
-    (let ((d (cur))) (if (if (newline? d) (not (%eq d c)) 0) (adv! 1) 0))
+    (let ((d (cur))) (if (if (newline? d) (if (%eq d c) 0 1) 0) (adv! 1) 0))
     (set! LINE (%add LINE 1))))
-(define (not x) (if x 0 1))
 ; ---- text ----
 ; the bytes a..b-1, a list
 (define (bytes a b) (bytes-into a (%sub b 1) (quote ())))
 (define (bytes-into a i acc) (if (%lt i a) acc (bytes-into a (%sub i 1) (%cons (%load SRC i) acc))))
 (define (text a b) (%symbytes (bytes a b)))
 (define (tk1 c) (%symbytes (%cons c (quote ()))))
-(define (mem? x xs) (if (%null? xs) 0 (if (%eq? x (%car xs)) 1 (mem? x (%cdr xs)))))
-(define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
 (define (list-of-text s) (list-of-text-at s 0))
-(define (list-of-text-at s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (list-of-text-at s (%add i 1))))))
 ; the decimal digits of an int
 (define (int-text n) (if (%lt n 0) (%symcat (tk1 45) (int-text (%neg n))) (%symbytes (digits n (quote ())))))
-(define (digits n acc) (let ((d (%cons (%add 48 (%rem n 10)) acc))) (if (%lt n 10) d (digits (%div n 10) d))))
 ; symbols joined
 (define (cat xs) (if (%null? xs) (%symbytes (quote ())) (%symcat (%car xs) (cat (%cdr xs)))))
 ; a growable byte buffer: a block [count, bytes...] (a string's decoded bytes, joined once at its end)
 (define BUF (quote ()))
 (define (buf-reset!) (set! BUF (quote ())))
 (define (buf-add! b) (set! BUF (%cons b BUF)))
-(define (buf-bytes) (rev BUF (quote ())))
+(define (buf-bytes) (rev-onto BUF (quote ())))
 ; ---- errors: the parse ends with (error . MESSAGE) ----
-(define (fail msg) (shift k (%cons (quote error) msg)))
 (define (parse-run thunk) (reset (thunk)))
 ; ---- numerals ----
 ; the int the digits a..b-1 spell in base (wrapping, as Lua's hex), and whether a decimal one overflowed
@@ -97,7 +88,7 @@
   (if (%null? cs) (quote ())
       (let ((rest (%car (%car cs))))
         (if (follows? rest (%add POS 1))
-            (begin (adv! (%add 1 (count rest 0))) (%cdr (%car cs)))
+            (begin (adv! (%add 1 (count-from rest 0))) (%cdr (%car cs)))
             (punct-try (%cdr cs))))))
 (define (follows? bs p) (if (%null? bs) 1 (if (%eq (at p) (%car bs)) (follows? (%cdr bs) (%add p 1)) 0)))
 ; ---- the token cursor ----
@@ -110,10 +101,9 @@
   (set! TLINE LINE)
   (set! TEND POS))
 (define (mark) (list POS LINE TK TV TLINE TSTART TEND PREV-END PREV-LINE))
-(define (nth xs i) (if (%eq i 0) (%car xs) (nth (%cdr xs) (%sub i 1))))
 (define (reset! m)
-  (set! POS (nth m 0)) (set! LINE (nth m 1)) (set! TK (nth m 2)) (set! TV (nth m 3)) (set! TLINE (nth m 4))
-  (set! TSTART (nth m 5)) (set! TEND (nth m 6)) (set! PREV-END (nth m 7)) (set! PREV-LINE (nth m 8)))
+  (set! POS (nth-of m 0)) (set! LINE (nth-of m 1)) (set! TK (nth-of m 2)) (set! TV (nth-of m 3)) (set! TLINE (nth-of m 4))
+  (set! TSTART (nth-of m 5)) (set! TEND (nth-of m 6)) (set! PREV-END (nth-of m 7)) (set! PREV-LINE (nth-of m 8)))
 (define (is? t) (%eq? TK t))
 ; whether the token after the current one is t
 (define (peek? t) (let ((m (mark))) (scan!) (let ((r (is? t))) (reset! m) r)))

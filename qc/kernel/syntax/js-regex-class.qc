@@ -28,11 +28,11 @@
         (let ((v (%symbytes value)))
           (if (cond ((case n ((General_Category gc) 1) (else 0)) (rx-gc? v))
                     ((case n ((Script sc) 1) (else 0)) (rx-sc? v))
-                    ((case n ((Script_Extensions scx) 1) (else 0)) (if (rx-sc? v) 1 (mem? v RX-SCX)))
+                    ((case n ((Script_Extensions scx) 1) (else 0)) (if (rx-sc? v) 1 (if (mem? v RX-SCX) 1 0)))
                     (else 0))
               (rx-prop-make neg name value)
               (rx-err))))))
-(define (rx-prop-make neg name value) (rx-node T-Prop (list (if neg 1 0) (rx-str name) (rx-str value))))
+(define (rx-prop-make neg name value) (rx-node T-Prop (list (if neg 1 0) (str-node name) (str-node value))))
 (define (rx-prop-char? c) (if (digit? c) 1 (alpha? c)))
 
 ; ---- group names: RegExpIdentifierName after < (or \k<), up to and past the > ----
@@ -44,7 +44,7 @@
           (let ((cp (rx-name-cp!)))
             (if (if (%null? cps) (rx-id-start? cp) (rx-id-part? cp)) 0 (rx-err))
             (set! cps (%cons cp cps)))))
-    (rev cps (quote ()))))
+    (rev-onto cps (quote ()))))
 (define (rx-name-cp!)
   (let ((c (rc)))
     (cond ((%lt c 0) (rx-err))
@@ -72,7 +72,7 @@
 ; A string disjunction and an intersection or subtraction in v mode are not modelled yet: they contribute no byte
 ; (a gap, not an error) ----
 (define (rx-class-node neg els) (list (if RX-U (quote ucls) (quote set)) neg (rx-class-items els)))
-(define (rx-class-items els) (if (%null? els) (quote ()) (rx-cat-list (rx-el-items (%car els)) (rx-class-items (%cdr els)))))
+(define (rx-class-items els) (if (%null? els) (quote ()) (app (rx-el-items (%car els)) (rx-class-items (%cdr els)))))
 (define (rx-el-items el)
   (let ((h (%car el)))
     (cond ((rx-tag? h T-Range) (rx-range-items (rx-kid el 0) (rx-kid el 1)))
@@ -84,7 +84,7 @@
   (if (%eq (%car (rx-bytes-of (rx-kid el 1))) 117) (rx-class-items (rx-kid el 2)) (quote ())))
 (define (rx-range-items a b) (%cons (%cons a b) (rx-fold-items a b)))
 (define (rx-fold-items a b)                                        ; the other-case ranges of the ASCII letters in [a, b]
-  (if RX-I (rx-cat-list (rx-shift (rx-clip a b 97 122) -32) (rx-shift (rx-clip a b 65 90) 32)) (quote ())))
+  (if RX-I (app (rx-shift (rx-clip a b 97 122) -32) (rx-shift (rx-clip a b 65 90) 32)) (quote ())))
 (define (rx-clip a b lo hi)                                        ; [a, b] meets [lo, hi]: that part, as a list
   (let ((x (if (%lt a lo) lo a)) (y (if (%lt hi b) hi b)))
     (if (%lt y x) (quote ()) (list (%cons x y)))))
@@ -124,7 +124,7 @@
                        (else (set! els (%cons (rx-range a b) els))))))
               (else (set! els (%cons ael els))))))
     (adv! 1)
-    (rx-class-node neg (rev els (quote ())))))
+    (rx-class-node neg (rev-onto els (quote ())))))
 ; a ClassAtom: its code point, -1 for a class escape (RX-CLS its element). Non-u: an astral character is its high
 ; surrogate here and its low one pending in RX-LO (the next atom).
 (define (rx-class-atom!)
@@ -164,13 +164,11 @@
     (adv! 1)
     (let ((kind (rx-mode-kind RX-MODE)))
       (set! RX-MODE outer)
-      (%cons kind (rev els (quote ()))))))
+      (%cons kind (rev-onto els (quote ()))))))
 ; MayContainStrings (v mode): a negated class may not contain strings. Over the element trees: a union has one
 ; that does, an intersection when all its operands do, a subtraction when its first does.
-(define (rx-nth xs i) (if (%eq i 0) (%car xs) (rx-nth (%cdr xs) (%sub i 1))))
 (define (rx-tag? h tag) (rx-same? (%cdr h) (%cdr tag)))
-(define (rx-kid el i) (rx-nth (%cdr el) i))
-(define (rx-bytes-of node) (%cdr node))
+(define (rx-kid el i) (nth-of (%cdr el) i))
 (define (rx-cp-count bs) (if (%null? bs) 0 (%add (if (%eq (%and (%car bs) 192) 128) 0 1) (rx-cp-count (%cdr bs)))))
 (define (rx-strs-long? xs)
   (if (%null? xs) 0 (if (%eq (rx-cp-count (rx-bytes-of (%car xs))) 1) (rx-strs-long? (%cdr xs)) 1)))
@@ -213,7 +211,7 @@
            (let ((neg (if (%eq (rc) 94) (begin (adv! 1) 1) 0)))
              (let ((k (rx-class-v!)))
                (if (if neg (rx-kind-strings? (%car k) (%cdr k)) 0) (rx-err) 0)
-               (set! RX-CLS (rx-node T-NestedClass (list neg (rx-str (list (%car k))) (%cdr k))))
+               (set! RX-CLS (rx-node T-NestedClass (list neg (str-node (list (%car k))) (%cdr k))))
                -1)))
           ((%eq c 92) (rx-set-escape!))
           (else (rx-set-plain!)))))
@@ -245,4 +243,4 @@
               ((%eq c 124) (adv! 1) (set! strs (%cons (rx-cps-str cur) strs)) (set! cur (quote ())))
               ((%eq c 92) (let ((v (rx-set-escape!))) (if (%lt v 0) (rx-err) 0) (set! cur (%cons v cur))))
               (else (set! cur (%cons (rx-set-plain!) cur))))))
-    (rx-node T-StrDisj (list (rev (%cons (rx-cps-str cur) strs) (quote ()))))))
+    (rx-node T-StrDisj (list (rev-onto (%cons (rx-cps-str cur) strs) (quote ()))))))

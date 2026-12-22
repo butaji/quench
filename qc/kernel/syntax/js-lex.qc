@@ -51,7 +51,7 @@
   (if (%lt cp 128) (space? cp)
       (if (%eq cp 160) 1 (if (%eq cp 65279) 1 (if (%eq cp 5760) 1 (if (in? cp 8192 8202) 1
         (if (%eq cp 8239) 1 (if (%eq cp 8287) 1 (%eq cp 12288)))))))))
-(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (in? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (not (if (js-space? cp) 1 (ls-ps? cp))))))))
+(define (id-start? cp) (if (%lt cp 128) (if (alpha? cp) 1 (%eq cp 36)) (if (in? cp 8204 8205) 0 (if (%eq cp 6158) 0 (if (%eq cp 11823) 0 (if (if (js-space? cp) 1 (ls-ps? cp)) 0 1))))))
 (define (id-part? cp) (if (id-start? cp) 1 (if (digit? cp) 1 (if (%eq cp 8204) 1 (%eq cp 8205)))))
 
 ; ---- errors ----
@@ -75,10 +75,10 @@
                         ((js-space? cp) (adv! CP-LEN) 1)
                         (else 0)))))))
 (define (line-comment!)
-  (while (if (eof?) 0 (if (newline? (cur)) 0 (not (ls-ps? (cp-at POS))))) (adv! 1)))
+  (while (if (eof?) 0 (if (newline? (cur)) 0 (if (ls-ps? (cp-at POS)) 0 1))) (adv! 1)))
 (define (block-comment!)
   (adv! 2)
-  (while (not (if (%eq (cur) 42) (%eq (next) 47) 0))
+  (while (if (if (%eq (cur) 42) (%eq (next) 47) 0) 0 1)
     (cond ((eof?) (lex-error))
           ((newline? (cur)) (newline!) (set! NL-BEFORE 1) (set! LINE-START 1))
           ((ls-ps? (cp-at POS)) (adv! 3) (set! NL-BEFORE 1) (set! LINE-START 1))
@@ -121,7 +121,7 @@
       (set! first 0)))
   (let ((s (%symbytes (buf-bytes))))
     (set! LAST-NAME s)
-    (if (if (not NAME-ESC) (js-keyword? s) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
+    (if (if (if NAME-ESC 0 1) (js-keyword? s) 0) (set-token! s (quote ())) (set-token! (quote <name>) s))))
 ; after \u: XXXX or {X...}, its code point
 (define (unicode-escape!)
   (if (%eq (cur) 123)
@@ -145,7 +145,7 @@
 (define (keep-not x xs) (if (%null? xs) xs (if (%eq (%car xs) x) (keep-not x (%cdr xs)) (%cons (%car xs) (keep-not x (%cdr xs))))))
 ; the Num value of a float
 (define (num-of f)
-  (if (if (%feq f f) (if (%flt f 9223372036854775807.0) (if (%flt -9223372036854775809.0 f) (if (%feq f (%i2f (%f2i f))) (not (neg-zero? f)) 0) 0) 0) 0)
+  (if (if (%feq f f) (if (%flt f 9223372036854775807.0) (if (%flt -9223372036854775809.0 f) (if (%feq f (%i2f (%f2i f))) (if (neg-zero? f) 0 1) 0) 0) 0) 0)
       (%f2i f) f))
 (define (neg-zero? f) (if (%feq f 0.0) (%flt (%fdiv 1.0 f) 0.0) 0))
 (define (number!)
@@ -205,13 +205,13 @@
 (define (big-mul-add acc m d)
   (if (%null? acc) (if (%eq d 0) (quote ()) (%cons (%rem d 10) (big-mul-add (quote ()) m (%div d 10))))
       (let ((v (%add (%mul (%car acc) m) d))) (%cons (%rem v 10) (big-mul-add (%cdr acc) m (%div v 10))))))
-(define (big-out acc) (let ((ds (strip-zeros (rev (map-plus48 acc) (quote ()))))) ds))
+(define (big-out acc) (let ((ds (strip-zeros (rev-onto (map-plus48 acc) (quote ()))))) ds))
 (define (map-plus48 xs) (if (%null? xs) xs (%cons (%add 48 (%car xs)) (map-plus48 (%cdr xs)))))
 
 ; ---- strings ----
 (define (string! q)
   (buf-reset!) (set! LEGACY 0) (set! LAST-HIGH 0) (adv! 1)
-  (while (not (%eq (cur) q))
+  (while (if (%eq (cur) q) 0 1)
     (let ((c (cur)))
       (cond ((%lt c 0) (lex-error))
             ((newline? c) (lex-error))
@@ -229,7 +229,7 @@
           ((%eq c 10) (adv! 1) (set! LINE (%add LINE 1)) 1)
           ((%eq c 120) (adv! 1) (if (if (xdigit? (cur)) (xdigit? (next)) 0) (begin (put-cp! (hex-digits! 2)) 1) (bad-escape tmpl)))
           ((%eq c 117) (adv! 1) (if (escape-ok?) (begin (put-unit-or-cp! (unicode-escape!)) 1) (bad-escape tmpl)))
-          ((if (%eq c 48) (not (digit? (next))) 0) (adv! 1) (put-cp! 0) 1)
+          ((if (%eq c 48) (if (digit? (next)) 0 1) 0) (adv! 1) (put-cp! 0) 1)
           ((digit? c) (if tmpl (bad-escape tmpl) (begin (set! LEGACY 1) (if (%lt c 56) (octal-escape!) (begin (adv! 1) (put-cp! c))) 1)))
           ((%lt c 0) (lex-error))
           ((%lt c 128) (adv! 1) (put-cp! c) 1)
@@ -270,8 +270,7 @@
               ((%eq c 10) (adv! 1) (set! LINE (%add LINE 1)) (put-cp! 10) (set! raw (%cons 10 raw)))
               ((%lt c 128) (put-cp! c) (adv! 1) (set! raw (%cons c raw)))
               (else (let ((p POS) (cp (cp-at POS))) (put-cp! cp) (adv! CP-LEN) (set! raw (rev-onto (bytes p POS) raw)))))))
-    (set-token! (quote <template>) (%cons (if ok (buf-bytes) (quote #f)) (rev raw (quote ()))))))
-(define (rev-onto xs acc) (if (%null? xs) acc (rev-onto (%cdr xs) (%cons (%car xs) acc))))
+    (set-token! (quote <template>) (%cons (if ok (buf-bytes) (quote #f)) (rev-onto raw (quote ()))))))
 ; the raw text of an escape, CR and CRLF read as LF
 (define (raw-bytes a b) (crlf (bytes a b)))
 (define (crlf xs)
@@ -291,7 +290,7 @@
               ((%eq c 92) (adv! 1) (if (if (%lt (cur) 0) 1 (newline? (cur))) (lex-error) (adv! 1)))
               ((%eq c 91) (set! class 1) (adv! 1))
               ((%eq c 93) (set! class 0) (adv! 1))
-              ((if (%eq c 47) (not class) 0) (set! go 0))
+              ((if (%eq c 47) (if class 0 1) 0) (set! go 0))
               ((ls-ps? (cp-at POS)) (lex-error))
               (else (adv! 1)))))
     (let ((pattern (bytes a POS)) (e POS))
@@ -313,7 +312,7 @@
 (define (flag-mask fs m)
   (if (%null? fs) m
       (let ((b (flag-bit (%car fs))))
-        (if (if (%eq b 0) 1 (not (%eq (%and m b) 0))) -1 (flag-mask (%cdr fs) (%add m b))))))
+        (if (if (%eq b 0) 1 (if (%eq (%and m b) 0) 0 1)) -1 (flag-mask (%cdr fs) (%add m b))))))
 (define (flag-codes m codes b)
   (cond ((%null? codes) codes)
         ((%eq (%and m b) 0) (flag-codes m (%cdr codes) (%mul b 2)))
