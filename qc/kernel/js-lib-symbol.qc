@@ -1,5 +1,5 @@
 ; js-lib-symbol.qc: the Symbol constructor, its registry (Symbol.for, Symbol.keyFor), the well-known symbols as
-; its static data, and Symbol.prototype as rows. (install-symbol g) fills the global Symbol.
+; its static data, and Symbol.prototype as builtin rows. (install-symbol g) fills the global Symbol.
 ; The registry is two tables of lib/table.qc, held in SYM-REG: word 0 maps a key (a string) to its symbol,
 ; word 1 maps a registered symbol (by identity) back to its key. Both are hashed, so a lookup is one probe.
 
@@ -25,12 +25,11 @@
       (throw-type (quote Symbol-is-not-a-constructor))))
 ; the text of a symbol's description, as Symbol(desc) for toString
 (define (symbol-text s) (%symcat (%symcat (%symbytes (quote (83 121 109 98 111 108 40))) (let ((d (%load s 1))) (if (%null? d) EMPTY d))) (%symbytes (quote (41)))))
-(define (this-symbol v) (if (jsym? v) v (if (cls? v (quote symbol)) (%load v 3) (throw-type (quote not-a-symbol)))))
 
-; ---- the rows ----
+; ---- the rows: (bi NAME LENGTH THIS ARGS ALGO) (js-lib.qc) ----
 (define (symbol-static-rows)
-  (list (list (quote for) 1 (fn (this args nt) (sym-for (to-string (arg args 0)))))
-        (list (quote keyFor) 1 (fn (this args nt) (sym-key-for (arg args 0))))))
+  (list (bi "for" 1 (quote any) (quote (str)) (fn (t k) (sym-for k)))
+        (bi "keyFor" 1 (quote any) (quote (any)) (fn (t s) (sym-key-for s)))))
 ; the well-known symbols: (name . symbol), read-only and not enumerable
 (define (symbol-const-rows)
   (list (list (quote iterator) SYM-ITER) (list (quote asyncIterator) SYM-ASYNCITER)
@@ -42,18 +41,19 @@
         (list (quote split) SYM-SPLIT) (list (quote dispose) SYM-DISPOSE)
         (list (quote asyncDispose) SYM-ASYNCDISPOSE)))
 (define (symbol-proto-rows)
-  (list (list (quote toString) 0 (fn (this args nt) (symbol-text (this-symbol this))))
-        (list (quote valueOf) 0 (fn (this args nt) (this-symbol this)))))
+  (list (bi "toString" 0 (quote symbol) (quote ()) (fn (t) (symbol-text t)))
+        (bi "valueOf" 0 (quote symbol) (quote ()) (fn (t) t))))
 
 (define (install-symbol g)
   (let ((Sy (ctor g (quote Symbol) 0 SYMP (fn (this args nt) (sym-new nt (arg args 0))))))
     (begin
       (%store SYM-REG 0 (tbl-new 0))
       (%store SYM-REG 1 (tbl-new 0))
-      (def-rows Sy (symbol-static-rows))
+      (def-builtins Sy (symbol-static-rows))
       (def-consts Sy (symbol-const-rows))
-      (def-rows SYMP (symbol-proto-rows))
-      (def-data SYMP SYM-TOPRIM (native "[Symbol.toPrimitive]" 1 (fn (this args nt) (this-symbol this))) 4)
+      (def-builtins SYMP (symbol-proto-rows))
+      ; the well-known keys are not plain names, so these two take the row's run without a name
+      (def-data SYMP SYM-TOPRIM (native "[Symbol.toPrimitive]" 1 (bi-run (quote symbol) (quote (any)) (fn (t h) t))) 4)
       (def-data SYMP SYM-TOSTRINGTAG (quote Symbol) 4)
-      (def-accessor SYMP (quote description) (native "get description" 0 (fn (this args nt) (%load (this-symbol this) 1))) (quote ()) 4)
+      (def-accessor SYMP (quote description) (native "get description" 0 (bi-run (quote symbol) (quote ()) (fn (t) (%load t 1)))) (quote ()) 4)
       g)))

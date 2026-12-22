@@ -25,9 +25,16 @@
           ((%null? (%cdr (%cdr cs)))
            (let ((c1 (%car cs)) (c2 (%car (%cdr cs))))
              (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (b (c2 (cdr-safe args)))) (algo t a b)))))
+          ((not (%null? (%cdr (%cdr (%cdr cs))))) (throw-type (quote builtin-row-over-3-args-use-rest)))
           (else
            (let ((c1 (%car cs)) (c2 (%car (%cdr cs))) (c3 (%car (%cdr (%cdr cs)))))
              (fn (this args nt) (let* ((t (tc this)) (a (c1 args)) (as (cdr-safe args)) (b (c2 as)) (c (c3 (cdr-safe as)))) (algo t a b c))))))))
+;; a constructor row (bc NAME LENGTH PROTO ARGS ALGO): ALGO receives new.target (() for a call) in place of
+;; this, then the converted values; (def-ctor g row) installs it as the global NAME with PROTO as its prototype
+(define (bc name n proto arg-words algo) (list name n proto arg-words algo))
+(define (def-ctor g r)
+  (let ((run (bi-run (quote any) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))))
+    (ctor g (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r))) (fn (this args nt) (run nt args nt)))))
 ; the check and conversion of this, by word
 (define (this-conv w)
   (case w
@@ -36,6 +43,8 @@
     ((string) (fn (v) (to-string (coercible v))))
     ((bool) this-bool)
     ((symbol) this-symbol)
+    ((map) this-map) ((set) this-set) ((weakmap) this-weakmap) ((weakset) this-weakset)
+    ((weakref) this-weakref) ((finreg) this-finreg)
     ((obj) to-object)
     (else (throw-type (quote unknown-this-word)))))
 ; the conversion of the first of the remaining arguments xs, by word (rest words take them all)
@@ -76,17 +85,18 @@
 (define (install-prims g)
   (begin
     (install-string g)
-    (install-number g)
-    (let ((B (ctor g (quote Boolean) 1 BOOLP (fn (this args nt)
-               (let ((b (truthy? (arg args 0)))) (if (%null? nt) b (let ((o (wrap-prim b))) (begin (%store o 1 (proto-from nt BOOLP)) o))))))))
-      (begin (defn BOOLP (quote toString) 0 (fn (this args nt) (if (this-bool this) (quote true) (quote false))))
-             (defn BOOLP (quote valueOf) 0 (fn (this args nt) (this-bool this)))))
-    (defn g (quote isNaN) 1 (fn (this args nt) (bool (nan? (to-number (arg args 0))))))
-    (defn g (quote isFinite) 1 (fn (this args nt) (let ((n (to-number (arg args 0)))) (bool (if (int? n) #t (if (nan? n) #f (if (%feq n POSINF) #f (not (%feq n NINF)))))))))
-    (defn g (quote parseInt) 2 (fn (this args nt) (parse-int (to-string (arg args 0)) (arg args 1))))))
+    (install-number g)))
 (define (this-string v) (if (str? v) v (if (cls? v (quote string)) (%load v 3) (throw-type (quote not-a-string)))))
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-a-number)))))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote not-a-boolean)))))
+(define (this-symbol v) (if (jsym? v) v (if (cls? v (quote symbol)) (%load v 3) (throw-type (quote not-a-symbol)))))
+; the receivers of the collection families: the store (or target, for WeakRef, or registry) under the object
+(define (this-map v) (if (cls? v (quote map)) (%load v 3) (throw-type (quote not-a-Map))))
+(define (this-set v) (if (cls? v (quote set)) (%load v 3) (throw-type (quote not-a-Set))))
+(define (this-weakmap v) (if (cls? v (quote weakmap)) (%load v 3) (throw-type (quote not-a-WeakMap))))
+(define (this-weakset v) (if (cls? v (quote weakset)) (%load v 3) (throw-type (quote not-a-WeakSet))))
+(define (this-weakref v) (if (cls? v (quote weakref)) (%load v 3) (throw-type (quote not-a-WeakRef))))
+(define (this-finreg v) (if (cls? v (quote finreg)) (%load v 3) (throw-type (quote not-a-FinalizationRegistry))))
 (define (str-chars s i) (if (%lt (%symbyte s i) 0) (quote ()) (%cons (char-at s i) (str-chars s (%add i 1)))))
 (define (str-index s t i) (if (%lt (%byte-len s) (%add i (%byte-len t))) -1 (if (str-at? s t i 0) i (str-index s t (%add i 1)))))
 (define (str-at? s t i j) (if (%lt (%symbyte t j) 0) #t (if (%eq? (%symbyte s (%add i j)) (%symbyte t j)) (str-at? s t i (%add j 1)) #f)))

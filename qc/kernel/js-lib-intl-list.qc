@@ -7,9 +7,10 @@
   (let* ((lfp (plain-object)) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
     (begin
       (lf-init! lfp)
-      (def-rows F (list (list (quote supportedLocalesOf) 1 lf-supported)))
-      (def-rows lfp (list (list (quote format) 1 lf-format) (list (quote formatToParts) 1 lf-format-to-parts)
-                          (list (quote resolvedOptions) 0 lf-resolved-options)))
+      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (%load LF-CELL 1) a b)))))
+      (def-builtins lfp (list (bi (quote format) 1 (quote any) (quote (any)) lf-format)
+                              (bi (quote formatToParts) 1 (quote any) (quote (any)) lf-format-to-parts)
+                              (bi (quote resolvedOptions) 0 (quote any) (quote ()) lf-resolved-options)))
       (def-data lfp SYM-TOSTRINGTAG "Intl.ListFormat" 4)
       I)))
 (define (lf-init! lfp)
@@ -52,16 +53,14 @@
           (tbl-get tbl (intl-join (list "en" type style)) (quote ()))))))
 
 ; supportedLocalesOf: the locales with a pattern, as a JS array
-(define (lf-supported this args nt) (intl-supported-of (%load LF-CELL 1) (arg args 0) (arg args 1)))
 
 ; ---- the instance methods ----
-(define (lf-this this)
-  (if (intl-branded this (quote intl-listformat)) this (throw-type (quote incompatible-receiver))))
-(define (lf-format this args nt)
-  (lf-cat (map lf-value (lf-parts-of (lf-this this) (arg args 0)))))
-(define (lf-format-to-parts this args nt)
-  (mkarray (map lf-part-object (lf-parts-of (lf-this this) (arg args 0)))))
-(define (lf-resolved-options this args nt)
+(define (lf-this this) (intl-this-of this (quote intl-listformat)))
+(define (lf-format this v)
+  (lf-cat (map lf-value (lf-parts-of (lf-this this) v))))
+(define (lf-format-to-parts this v)
+  (mkarray (map lf-part-object (lf-parts-of (lf-this this) v))))
+(define (lf-resolved-options this)
   (let ((o (plain-object)) (self (lf-this this)))
     (begin (def-data o (quote locale) (intl-slot self (quote locale)) 7)
            (def-data o (quote type) (intl-slot self (quote type)) 7)

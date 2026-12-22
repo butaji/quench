@@ -96,20 +96,20 @@
          (fr (radix-fraction frac delta r))
          (iz (radix-int-zeros (%fadd ip (%i2f (%cdr fr))) r 0))
          (ints (radix-int-digits (%car iz) r (num-zeros (%cdr iz)))))
-    (%symbytes (num-app (num-sign (%flt x 0.0))
-                        (num-app (radix-codes ints) (num-dot (radix-codes (num-rev (%car fr)))))))))
+    (%symbytes (app (num-sign (%flt x 0.0))
+                        (app (radix-codes ints) (num-dot (radix-codes (rev (%car fr)))))))))
 
 ; ---- toFixed, toExponential, toPrecision: exact digits of |x|, rounded half up ----
 ; digits (most significant first) of round-half-up(10^p r/s) for r/s in [0.1, 1); a carry adds a leading 1
 (define (up-digits r s p)
   (let* ((ac (float-emit r s p ()))
          (rc (if (>= (big-cmp (big-shl (%cdr ac) 1) s) 0) (num-inc (%car ac)) (%cons (%car ac) 0)))
-         (ds (num-rev (%car rc))))
+         (ds (rev (%car rc))))
     (if (= (%cdr rc) 1) (%cons 1 ds) ds)))
 ; (digits . e) of ax > 0 with f + 1 digits, x = d.ddd x 10^e
 (define (round-parts ax f)
-  (let* ((sc (float-scaled ax)) (ds (up-digits (num-nth sc 0) (num-nth sc 1) (+ f 1))) (carry (> (num-len ds) (+ f 1))))
-    (%cons (if carry (take ds (+ f 1)) ds) (+ (num-nth sc 2) (if carry 0 -1)))))
+  (let* ((sc (float-scaled ax)) (ds (up-digits (kid sc 0) (kid sc 1) (+ f 1))) (carry (> (big-len ds) (+ f 1))))
+    (%cons (if carry (take ds (+ f 1)) ds) (+ (kid sc 2) (if carry 0 -1)))))
 ; (digits . e) of ax >= 0: f + 1 digits, or the shortest digits when f is ()
 (define (digit-parts ax f)
   (cond ((%feq ax 0.0) (%cons (num-zeros (if (%null? f) 1 (+ f 1))) 0))
@@ -121,11 +121,11 @@
     (if (if (int? g) (if (%lt g lo) #f (%le g hi)) #f) g (throw-range msg))))
 ; sign, integer digits, fraction digits in plain notation
 (define (plain-codes neg ints frac)
-  (num-app (num-sign neg) (num-app (num-codes ints) (num-dot (num-codes frac)))))
+  (app (num-sign neg) (app (num-codes ints) (num-dot (num-codes frac)))))
 ; d.ddd e+x notation
 (define (exp-text-codes neg ds e)
-  (num-app (num-sign neg)
-           (num-app (%cons (+ 48 (%car ds)) (num-dot (num-codes (%cdr ds))))
+  (app (num-sign neg)
+           (app (%cons (+ 48 (%car ds)) (num-dot (num-codes (%cdr ds))))
                     (%cons 101 (num-exp-codes e 0)))))
 
 ; Number.prototype.toFixed: plain notation with f fraction digits, below 1e21
@@ -134,12 +134,12 @@
     (if (if (fin? x) (%flt (fabs x) FIXED-TEXT-LIMIT) #f) (%symbytes (fixed-codes x f)) (value-text x))))
 (define (fixed-codes x f)
   (let* ((ax (fabs x)) (ds (if (%feq ax 0.0) () (fixed-round ax f)))
-         (m (num-app (num-zeros (- (+ f 1) (num-len ds))) ds)) (k (- (num-len m) f)))
+         (m (app (num-zeros (- (+ f 1) (big-len ds))) ds)) (k (- (big-len m) f)))
     (plain-codes (%flt x 0.0) (take m k) (drop m k))))
 ; the digits of round(ax 10^f) (none when that is 0)
 (define (fixed-round ax f)
   (let ((sc (float-scaled ax)))
-    (if (< (+ (num-nth sc 2) f) 0) () (up-digits (num-nth sc 0) (num-nth sc 1) (+ (num-nth sc 2) f)))))
+    (if (< (+ (kid sc 2) f) 0) () (up-digits (kid sc 0) (kid sc 1) (+ (kid sc 2) f)))))
 
 ; Number.prototype.toExponential: f + 1 significant digits, or the shortest digits when fv is undefined
 (define (to-exp-text v fv)
@@ -160,4 +160,4 @@
   (let* ((neg (%flt x 0.0)) (pe (digit-parts (fabs x) (- p 1))) (ds (%car pe)) (e (%cdr pe)))
     (cond ((if (%lt e EXP-NOTATION-MIN) #t (%le p e)) (exp-text-codes neg ds e))
           ((%le 0 e) (plain-codes neg (take ds (+ e 1)) (drop ds (+ e 1))))
-          (else (num-app (num-sign neg) (num-app (quote (48 46)) (num-app (num-codes (num-zeros (- (- 0 e) 1))) (num-codes ds))))))))
+          (else (app (num-sign neg) (app (quote (48 46)) (app (num-codes (num-zeros (- (- 0 e) 1))) (num-codes ds))))))))

@@ -10,6 +10,12 @@
 (define (temporal-tag name) (%symcat (quote Temporal.) name))
 (define GET-PREFIX (%symbytes (quote (103 101 116 32))))
 (define (tm-getter o name run) (def-accessor o name (native (%symcat GET-PREFIX name) 0 run) (quote ()) 4))
+; getter rows: (bi NAME 0 THIS () ALGO), each installed as an accessor get NAME
+(define (def-getters o rows)
+  (if (%null? rows) o
+      (let ((r (%car rows)))
+        (begin (tm-getter o (%car r) (bi-run (%car (%cdr (%cdr r))) (%car (%cdr (%cdr (%cdr r)))) (%car (%cdr (%cdr (%cdr (%cdr r))))))) 
+               (def-getters o (%cdr rows))))))
 ; the field block of an object of class cls, or a TypeError
 (define (tm-slots o cls)
   (if (cls? o cls) (%load o 3) (throw-type (quote incompatible-receiver))))

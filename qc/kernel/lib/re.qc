@@ -9,7 +9,6 @@
 ;   (ntab . BLOCK) for a \p property (uni-index.qc binds them; BLOCK holds sorted inclusive ranges)
 ;   captures: alist of (I . VAL), VAL = (S . E) for a group, the position int for (pos I); newest first
 ;   prog: (NODE . NCAPS). CI 1 compares case-insensitively (ASCII); an unset backref matches the empty string.
-(define (re-n n i) (if (= i 0) (%car n) (re-n (%cdr n) (- i 1))))  ; field i of a node or tuple
 (define (re-in? c lo hi) (if (< c lo) 0 (if (< hi c) 0 1)))         ; 1 if lo <= c <= hi
 (define (re-upper? c) (re-in? c 65 90))
 (define (re-zero c) (if (< c 0) 0 c))                              ; end of subject reads as NUL
@@ -35,7 +34,7 @@
         (else (if (re-class? (%cdr it) c) 0 1))))
 (define (re-set-in items c) (cond ((%null? items) 0) ((re-item? (%car items) c) 1) (else (re-set-in (%cdr items) c))))
 (define (re-set-match set c)                                       ; 1 if byte c (0..255) is in set node
-  (if (re-n set 1) (if (re-set-in (re-n set 2) c) 0 1) (re-set-in (re-n set 2) c)))
+  (if (kid set 1) (if (re-set-in (kid set 2) c) 0 1) (re-set-in (kid set 2) c)))
 (define (re-single? node)                                          ; 1 for chr, any and set
   (if (%eq? (%car node) (quote chr)) 1 (if (%eq? (%car node) (quote any)) 1 (%eq? (%car node) (quote set)))))
 ; code point nodes (u and v mode): ucls is a set and uany a dot that read one UTF-8 code point per step
@@ -67,7 +66,7 @@
         (if (if (%eq? (%car node) (quote uany)) 1 (re-set-match node c)) (re-cp-width (%symbyte s i)) 0))))
 (define (re-hit? node c)                                           ; 1 if single-byte node matches byte c (-1: none)
   (cond ((< c 0) 0)
-        ((%eq? (%car node) (quote chr)) (= c (re-n node 1)))
+        ((%eq? (%car node) (quote chr)) (= c (kid node 1)))
         ((%eq? (%car node) (quote any)) 1)
         (else (re-set-match node c))))
 ; a repetition of a single-byte node: count the bytes it matches from i, at most mx (-1: no cap)
@@ -79,14 +78,14 @@
   (or (k (+ i n) caps)
       (if (if (< mx 0) 1 (< n mx)) (if (re-hit? sub (%symbyte s (+ i n))) (re-lazy sub s i caps k (+ n 1) mx) #f) #f)))
 (define (re-iter node s i caps k cnt)                              ; one more iteration of a general rep
-  (re-match (re-n node 1) s i caps
-            (fn (j c) (if (if (= j i) (<= (re-n node 2) cnt) 0) #f (re-gen node s j c k (+ cnt 1))))))
+  (re-match (kid node 1) s i caps
+            (fn (j c) (if (if (= j i) (<= (kid node 2) cnt) 0) #f (re-gen node s j c k (+ cnt 1))))))
 (define (re-more node s i caps k cnt)
-  (if (if (< (re-n node 3) 0) 1 (< cnt (re-n node 3))) (re-iter node s i caps k cnt) #f))
+  (if (if (< (kid node 3) 0) 1 (< cnt (kid node 3))) (re-iter node s i caps k cnt) #f))
 (define (re-gen node s i caps k cnt)                               ; general rep after cnt iterations; an empty
-  (if (< cnt (re-n node 2))                                        ; iteration past MIN is refused (no loops)
+  (if (< cnt (kid node 2))                                        ; iteration past MIN is refused (no loops)
       (re-iter node s i caps k cnt)
-      (if (re-n node 4) (or (re-more node s i caps k cnt) (k i caps)) (or (k i caps) (re-more node s i caps k cnt)))))
+      (if (kid node 4) (or (re-more node s i caps k cnt) (k i caps)) (or (k i caps) (re-more node s i caps k cnt)))))
 (define (re-ucount sub s e n mx)                                   ; (END . N): the code points sub holds from e, at most mx
   (let ((w (if (if (< mx 0) 1 (< n mx)) (re-ucp-step sub s e) 0)))
     (if (< 0 w) (re-ucount sub s (+ e w) (+ n 1) mx) (%cons e n))))
@@ -102,15 +101,15 @@
               (let ((w (re-ucp-step sub s e))) (if (< 0 w) (re-ulazy sub s (+ e w) (+ n 1) mn mx caps k) #f))
               #f))))
 (define (re-urep node s i caps k)                                  ; a repetition of a code point node
-  (let ((sub (re-n node 1)) (mn (re-n node 2)) (mx (re-n node 3)))
-    (if (re-n node 4)
+  (let ((sub (kid node 1)) (mn (kid node 2)) (mx (kid node 3)))
+    (if (kid node 4)
         (let ((ec (re-ucount sub s i 0 mx))) (re-ugreedy s (%car ec) (%cdr ec) mn caps k))
         (re-ulazy sub s i 0 mn mx caps k))))
 (define (re-rep node s i caps k)                                   ; single-byte subs get the tight loops
-  (let ((sub (re-n node 1)) (mn (re-n node 2)) (mx (re-n node 3)))
+  (let ((sub (kid node 1)) (mn (kid node 2)) (mx (kid node 3)))
     (cond ((re-ucp? sub) (re-urep node s i caps k))
           ((if (re-single? sub) 0 1) (re-gen node s i caps k 0))
-          ((re-n node 4) (re-greedy sub s i caps k (re-count sub s i mx 0) mn))
+          ((kid node 4) (re-greedy sub s i caps k (re-count sub s i mx 0) mn))
           ((< (re-count sub s i mn 0) mn) #f)
           (else (re-lazy sub s i caps k mn mx)))))
 (define (re-seq items s i caps k)
@@ -141,8 +140,8 @@
           ((= c x) (re-bal s (+ j 1) x y (+ d 1)))
           (else (re-bal s (+ j 1) x y d)))))
 (define (re-balance node s i caps k)
-  (if (= (%symbyte s i) (re-n node 1))
-      (let ((e (re-bal s (+ i 1) (re-n node 1) (re-n node 2) 1))) (if (< e 0) #f (k e caps)))
+  (if (= (%symbyte s i) (kid node 1))
+      (let ((e (re-bal s (+ i 1) (kid node 1) (kid node 2) 1))) (if (< e 0) #f (k e caps)))
       #f))
 (define (re-frontier set s i caps k)                               ; %f[set]: prev not in set, cur in set
   (if (re-set-match set (re-zero (%symbyte s (- i 1)))) #f
@@ -158,10 +157,10 @@
           (else 0))))
 (define (re-wordb node s i caps k)                                 ; \b (NEG 0) or \B (NEG 1) at i
   (let ((same (%eq (re-word-at s (%sub i 1)) (re-word-at s i))))
-    (if (%eq (re-n node 1) same) (k i caps) #f)))
+    (if (%eq (kid node 1) same) (k i caps) #f)))
 (define (re-ahead node s i caps k)                                 ; (?=...) and (?!...): no bytes consumed
-  (let ((r (re-match (re-n node 2) s i caps (fn (j c) (%cons j c)))))
-    (if (%eq (re-n node 1) 0)
+  (let ((r (re-match (kid node 2) s i caps (fn (j c) (%cons j c)))))
+    (if (%eq (kid node 1) 0)
         (if r (k i (%cdr r)) #f)
         (if r #f (k i caps)))))
 (define (re-behind-from body s i caps j)                           ; some start j..i of a match of body that ends at i
@@ -169,31 +168,31 @@
       (or (re-match body s j caps (fn (e c) (if (%eq e i) (%cons e c) #f)))
           (re-behind-from body s i caps (%sub j 1)))))
 (define (re-behind node s i caps k)                                ; (?<=...) and (?<!...)
-  (let ((r (re-behind-from (re-n node 2) s i caps i)))
-    (if (%eq (re-n node 1) 0)
+  (let ((r (re-behind-from (kid node 2) s i caps i)))
+    (if (%eq (kid node 1) 0)
         (if r (k i (%cdr r)) #f)
         (if r #f (k i caps)))))
 (define (re-match node s i caps k)                                 ; k(j caps) on each way the node matches at i
   (cond ((re-ucp? node) (let ((w (re-ucp-step node s i))) (if (< 0 w) (k (+ i w) caps) #f)))
         ((re-single? node) (if (re-hit? node (%symbyte s i)) (k (+ i 1) caps) #f))
         ((%eq? (%car node) (quote seq)) (re-seq (%cdr node) s i caps k))
-        ((%eq? (%car node) (quote alt)) (or (re-match (re-n node 1) s i caps k) (re-match (re-n node 2) s i caps k)))
+        ((%eq? (%car node) (quote alt)) (or (re-match (kid node 1) s i caps k) (re-match (kid node 2) s i caps k)))
         ((%eq? (%car node) (quote rep)) (re-rep node s i caps k))
         ((%eq? (%car node) (quote group))
-         (re-match (re-n node 2) s i caps (fn (j c) (k j (%cons (%cons (re-n node 1) (%cons i j)) c)))))
-        ((%eq? (%car node) (quote pos)) (k i (%cons (%cons (re-n node 1) i) caps)))
+         (re-match (kid node 2) s i caps (fn (j c) (k j (%cons (%cons (kid node 1) (%cons i j)) c)))))
+        ((%eq? (%car node) (quote pos)) (k i (%cons (%cons (kid node 1) i) caps)))
         ((%eq? (%car node) (quote bol)) (if (= i 0) (k i caps) #f))
         ((%eq? (%car node) (quote eol)) (if (< (%symbyte s i) 0) (k i caps) #f))
-        ((%eq? (%car node) (quote backref)) (re-backref (re-n node 1) (re-n node 2) s i caps k))
+        ((%eq? (%car node) (quote backref)) (re-backref (kid node 1) (kid node 2) s i caps k))
         ((%eq? (%car node) (quote lteol)) (if (re-final-lt? s i) (k i caps) #f))
         ((%eq? (%car node) (quote mbol)) (if (if (%eq i 0) 1 (re-newline? (%symbyte s (%sub i 1)))) (k i caps) #f))
         ((%eq? (%car node) (quote meol)) (if (if (%lt (%symbyte s i) 0) 1 (re-newline? (%symbyte s i))) (k i caps) #f))
         ((%eq? (%car node) (quote wordb)) (re-wordb node s i caps k))
         ((%eq? (%car node) (quote ahead)) (re-ahead node s i caps k))
         ((%eq? (%car node) (quote behind)) (re-behind node s i caps k))
-        ((%eq? (%car node) (quote named)) (re-match (re-n node 2) s i caps k))
+        ((%eq? (%car node) (quote named)) (re-match (kid node 2) s i caps k))
         ((%eq? (%car node) (quote balance)) (re-balance node s i caps k))
-        ((%eq? (%car node) (quote frontier)) (re-frontier (re-n node 1) s i caps k))
+        ((%eq? (%car node) (quote frontier)) (re-frontier (kid node 1) s i caps k))
         (else #f)))
 ; (re-at prog s i): the first match of prog anchored at i, as (END . CAPS), or #f
 (define (re-at prog s i) (re-match (%car prog) s i (quote ()) (fn (j c) (%cons j c))))
@@ -222,7 +221,7 @@
           (else (list node p n)))))
 (define (lp-setesc d)                                              ; a %d inside [...]: class, complement or byte
   (let ((cls (lp-cls d))) (if cls (if (re-upper? d) (%cons (quote not) cls) cls) (%cons d d))))
-(define (lp-more item P p) (let ((r (lp-items P p 0))) (if (re-err? r) r (list (%cons item (re-n r 0)) (re-n r 1)))))
+(define (lp-more item P p) (let ((r (lp-items P p 0))) (if (re-err? r) r (list (%cons item (kid r 0)) (kid r 1)))))
 ; the items of a [set] from p (first: a ] there is literal): (ITEMS P) or error
 (define (lp-items P p first)
   (let ((c (%symbyte P p)) (d (%symbyte P (+ p 1))) (e (%symbyte P (+ p 2))))
@@ -233,12 +232,12 @@
           (else (lp-more (%cons c c) P (+ p 1))))))
 (define (lp-set P p)                                               ; p after '[': (SET P) or error
   (let* ((neg (= (%symbyte P p) 94)) (r (lp-items P (if neg (+ p 1) p) 1)))
-    (if (re-err? r) r (list (list (quote set) (if neg #t #f) (re-n r 0)) (re-n r 1)))))
+    (if (re-err? r) r (list (list (quote set) (if neg #t #f) (kid r 0)) (kid r 1)))))
 (define (lp-setatom P p n)
-  (let ((r (lp-set P p))) (if (re-err? r) r (lp-quant (re-n r 0) P (re-n r 1) n))))
+  (let ((r (lp-set P p))) (if (re-err? r) r (lp-quant (kid r 0) P (kid r 1) n))))
 (define (lp-frontier P p n)                                        ; p at the '[' of %f[set]
   (if (= (%symbyte P p) 91)
-      (let ((r (lp-set P (+ p 1)))) (if (re-err? r) r (list (list (quote frontier) (re-n r 0)) (re-n r 1) n)))
+      (let ((r (lp-set P (+ p 1)))) (if (re-err? r) r (list (list (quote frontier) (kid r 0)) (kid r 1) n)))
       (lp-err "missing '[' after '%f' in pattern")))
 (define (lp-escape P p n)                                          ; p at a %
   (let ((d (%symbyte P (+ p 1))) (c (%symbyte P (+ p 2))) (e (%symbyte P (+ p 3))))
@@ -254,8 +253,8 @@
 (define (lp-group P p n)                                           ; p at '(' (not ()): capture n+1
   (let ((r (lp-seq P (+ p 1) (+ n 1))))
     (cond ((re-err? r) r)
-          ((= (%symbyte P (re-n r 1)) 41)
-           (list (list (quote group) (+ n 1) (%cons (quote seq) (re-n r 0))) (+ (re-n r 1) 1) (re-n r 2)))
+          ((= (%symbyte P (kid r 1)) 41)
+           (list (list (quote group) (+ n 1) (%cons (quote seq) (kid r 0))) (+ (kid r 1) 1) (kid r 2)))
           (else (lp-err "unfinished capture")))))
 (define (lp-item P p n)                                            ; one item at p: (NODE P N) or error
   (let ((c (%symbyte P p)) (d (%symbyte P (+ p 1))))
@@ -269,13 +268,13 @@
   (if (if (< (%symbyte P p) 0) 1 (= (%symbyte P p) 41)) (list (quote ()) p n)
       (let ((r (lp-item P p n)))
         (if (re-err? r) r
-            (let ((rest (lp-seq P (re-n r 1) (re-n r 2))))
-              (if (re-err? rest) rest (list (%cons (re-n r 0) (re-n rest 0)) (re-n rest 1) (re-n rest 2))))))))
+            (let ((rest (lp-seq P (kid r 1) (kid r 2))))
+              (if (re-err? rest) rest (list (%cons (kid r 0) (kid rest 0)) (kid rest 1) (kid rest 2))))))))
 (define (lua-pat-at P p)                                           ; compile P from byte p (no anchor handling)
   (let ((r (lp-seq P p 0)))
     (cond ((re-err? r) r)
-          ((= (%symbyte P (re-n r 1)) 41) (lp-err "invalid pattern capture"))
-          (else (%cons (%cons (quote seq) (re-n r 0)) (re-n r 2))))))
+          ((= (%symbyte P (kid r 1)) 41) (lp-err "invalid pattern capture"))
+          (else (%cons (%cons (quote seq) (kid r 0)) (kid r 2))))))
 (define (lua-anchored? pat) (= (%symbyte pat 0) 94))               ; a leading ^ anchors find and gsub
 (define (lua-pat pat) (lua-pat-at pat (if (lua-anchored? pat) 1 0)))
 ; ---- Lua cores. Captures come out as symbols (substrings) or ints (positions); gsub builds its
@@ -287,19 +286,16 @@
           (else (re-scan prog s init (lua-anchored? pat) -1)))))
 (define (pat-gmatch-next s pat pos last)                           ; next match from pos not ending at last
   (let ((prog (lua-pat-at pat 0))) (if (re-err? prog) prog (re-scan prog s pos 0 last))))
-(define (re-rev xs acc) (if (%null? xs) acc (re-rev (%cdr xs) (%cons (%car xs) acc))))
 (define (re-push acc s a b) (if (< a b) (re-push (%cons (%symbyte s a) acc) s (+ a 1) b) acc))
 (define (re-push-rest acc s a)                                     ; bytes of s from a to its end
   (let ((c (%symbyte s a))) (if (< c 0) acc (re-push-rest (%cons c acc) s (+ a 1)))))
-(define (re-push-sym acc v k)                                      ; bytes of symbol v from index k
-  (let ((c (%symbyte v k))) (if (< c 0) acc (re-push-sym (%cons c acc) v (+ k 1)))))
-(define (re-substr s a b) (%symbytes (re-rev (re-push (quote ()) s a b) (quote ()))))
+(define (re-substr s a b) (%symbytes (rev-onto (re-push (quote ()) s a b) (quote ()))))
 (define (lp-subval s v) (if (%eq? (%kind v) (quote list)) (re-substr s (%car v) (%cdr v)) v))
 (define (lp-subs s vals) (if (%null? vals) (quote ()) (%cons (lp-subval s (%car vals)) (lp-subs s (%cdr vals)))))
 (define (lp-repl acc s prog a e caps repl)                         ; acc plus the replacement of s[a..e)
   (let ((v (repl (if (= (%cdr prog) 0) (list (re-substr s a e)) (lp-subs s (re-capvals caps 1 (%cdr prog)))))))
-    (if v (re-push-sym acc v 0) (re-push acc s a e))))
-(define (lp-finish s src acc n) (%cons (%symbytes (re-rev (re-push-rest acc s src) (quote ()))) n))
+    (if v (re-push-rest acc v 0) (re-push acc s a e))))
+(define (lp-finish s src acc n) (%cons (%symbytes (rev-onto (re-push-rest acc s src) (quote ()))) n))
 ; Lua 5.4 str_gsub loop: a match whose end is the previous match end is skipped (one byte copied)
 (define (lp-gsub prog s anch repl max src last n acc)
   (if (if (< max 0) 0 (<= max n)) (lp-finish s src acc n)

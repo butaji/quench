@@ -1,6 +1,0 @@
-attempt to index a nil value (upvalue 't')
-attempt to perform arithmetic on a table value
-attempt to get length of a number value
-attempt to call a string value (local 's')
-attempt to compare number with table
-attempt to call a nil value (global 'undefinedfn')

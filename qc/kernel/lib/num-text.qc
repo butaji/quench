@@ -15,8 +15,6 @@
 (define (big-of-int n) (if (= n 0) (quote ()) (%cons (%and n big-mask) (big-of-int (%shr n 28)))))
 ; the low limb of a, 0 when a is empty
 (define (big-limb a) (if (%null? a) 0 (%car a)))
-; a without its low limb
-(define (big-rest a) (if (%null? a) a (%cdr a)))
 ; is a zero (normalized)
 (define (big-zero? a) (if (%null? a) #t #f))
 ; number of limbs
@@ -31,15 +29,15 @@
   (if (%and (%null? a) (%null? b))
       (if (= c 0) (quote ()) (%cons c (quote ())))
       (let ((s (+ (+ (big-limb a) (big-limb b)) c)))
-        (%cons (%and s big-mask) (big-add-c (big-rest a) (big-rest b) (%shr s 28))))))
+        (%cons (%and s big-mask) (big-add-c (rest-of a) (rest-of b) (%shr s 28))))))
 ; a + b
 (define (big-add a b) (big-add-c a b 0))
 ; a - b - borrow br, not normalized (a >= b)
 (define (big-sub-b a b br)
   (if (%null? a) (quote ())
       (let ((d (- (- (big-limb a) (big-limb b)) br)))
-        (if (< d 0) (%cons (+ d 268435456) (big-sub-b (big-rest a) (big-rest b) 1))
-            (%cons d (big-sub-b (big-rest a) (big-rest b) 0))))))
+        (if (< d 0) (%cons (+ d 268435456) (big-sub-b (rest-of a) (rest-of b) 1))
+            (%cons d (big-sub-b (rest-of a) (rest-of b) 0))))))
 ; a - b, a >= b
 (define (big-sub a b) (big-norm (big-sub-b a b 0)))
 ; compare the high limbs first (recursion returns after the tail)
@@ -68,12 +66,10 @@
   (if (< k 8) (big-mul-small a (big-ipow10 k)) (big-mul-pow10 (big-mul-small a 100000000) (- k 8))))
 ; 10^k
 (define (big-pow10 k) (big-mul-pow10 (quote (1)) k))
-; the top limb of a nonzero a
-(define (big-last a) (if (%null? (%cdr a)) (%car a) (big-last (%cdr a))))
 ; bit length of an int >= 0
 (define (int-bits n) (if (= n 0) 0 (+ 1 (int-bits (%shr n 1)))))
 ; bit length of a
-(define (big-bits a) (if (%null? a) 0 (+ (* 28 (- (big-len a) 1)) (int-bits (big-last a)))))
+(define (big-bits a) (if (%null? a) 0 (+ (* 28 (- (big-len a) 1)) (int-bits (last-of a)))))
 ; the value of a as an int (must fit)
 (define (big-to-int a) (if (%null? a) 0 (+ (%car a) (%shl (big-to-int (%cdr a)) 28))))
 ; (digit . remainder) of a < 10 s
@@ -91,21 +87,13 @@
   (let ((k (- (big-bits a) (big-bits b)))) (big-div-down a b (if (< k 0) 0 k) (quote ()))))
 
 ; ---- digits of a double: v = f 2^e, Burger and Dybvig free-format bounds ----
-(define (num-nth xs i) (if (= i 0) (%car xs) (num-nth (%cdr xs) (- i 1))))
 ; n zero digits
 (define (num-zeros n) (if (< n 1) (quote ()) (%cons 0 (num-zeros (- n 1)))))
 ; digits 1 then n-1 zeros (n digits)
 (define (num-lead n) (if (< n 1) (quote (1)) (%cons 1 (num-zeros (- n 1)))))
-; first element, 0 when empty
-(define (num-head xs) (if (%null? xs) 0 (%car xs)))
-; helper of num-rev
-(define (num-rev-go xs acc) (if (%null? xs) acc (num-rev-go (%cdr xs) (%cons (%car xs) acc))))
 ; reverse a list
-(define (num-rev xs) (num-rev-go xs (quote ())))
 ; drop leading elements equal to z
 (define (num-trim xs z) (if (%null? xs) xs (if (= (%car xs) z) (num-trim (%cdr xs) z) xs)))
-; length of a list
-(define (num-len xs) (if (%null? xs) 0 (+ 1 (num-len (%cdr xs)))))
 ; v = f 2^e as (R . S)
 (define (float-rs f e)
   (if (< e 0) (%cons (big-of-int f) (big-shl (quote (1)) (- 0 e)))
@@ -128,7 +116,7 @@
 ; the least k' >= k with (r+m+)/s < 10^k' (hi = 1) or <= 10^k' (hi = 0)
 (define (float-fix r s mp mm k hi)
   (let ((sc (big-at r s mp mm k)))
-    (let ((c (big-cmp (big-add (num-nth sc 0) (num-nth sc 2)) (num-nth sc 1))))
+    (let ((c (big-cmp (big-add (kid sc 0) (kid sc 2)) (kid sc 1))))
       (if (if (= hi 1) (>= c 0) (> c 0)) (float-fix r s mp mm (+ k 1) hi) k))))
 ; round d up when the remainder passes half (ties to even)
 (define (float-tie d r s acc)
@@ -147,9 +135,9 @@
 ; shortest digits and N for f 2^e
 (define (float-short f e)
   (let ((ok (%eq (%and f 1) 0)) (b (float-bounds f e)))
-    (let ((k (float-fix (num-nth b 0) (num-nth b 1) (num-nth b 2) (num-nth b 3) (float-k0 f e) ok)))
-      (let ((sc (big-at (num-nth b 0) (num-nth b 1) (num-nth b 2) (num-nth b 3) k)))
-        (%cons (num-rev (num-trim (float-gen (num-nth sc 0) (num-nth sc 1) (num-nth sc 2) (num-nth sc 3) ok (quote ())) 0)) k)))))
+    (let ((k (float-fix (kid b 0) (kid b 1) (kid b 2) (kid b 3) (float-k0 f e) ok)))
+      (let ((sc (big-at (kid b 0) (kid b 1) (kid b 2) (kid b 3) k)))
+        (%cons (rev (num-trim (float-gen (kid sc 0) (kid sc 1) (kid sc 2) (kid sc 3) ok (quote ())) 0)) k)))))
 ; shortest digits of x > 0
 (define (float-shortest x)
   (let ((fe (fdecompose x))) (float-short (%car fe) (%cdr fe))))
@@ -159,7 +147,7 @@
     (let ((rs (float-rs (%car fe) (%cdr fe))))
       (let ((k (float-fix (%car rs) (%cdr rs) (quote ()) (quote ()) (float-k0 (%car fe) (%cdr fe)) 1)))
         (let ((sc (big-at (%car rs) (%cdr rs) (quote ()) (quote ()) k)))
-          (list (num-nth sc 0) (num-nth sc 1) k))))))
+          (list (kid sc 0) (kid sc 1) k))))))
 ; n digits of r/s onto the reversed acc: (acc . remainder)
 (define (float-emit r s n acc)
   (if (= n 0) (%cons acc r)
@@ -174,23 +162,23 @@
 ; half-even: bump the reversed digits when the rest r/s passes one half
 (define (float-round acc r s)
   (let ((c (big-cmp (big-shl r 1) s)))
-    (if (if (= c 0) (= (%and (num-head acc) 1) 1) (> c 0)) (num-inc acc) (%cons acc 0))))
+    (if (if (= c 0) (= (%and (big-limb acc) 1) 1) (> c 0)) (num-inc acc) (%cons acc 0))))
 ; p digits of r/s (forward), rounded; a carry gives 1 0..0 with k + 1
 (define (float-round-to r s p k)
   (let ((ac (float-emit r s p (quote ()))))
     (let ((rc (float-round (%car ac) (%cdr ac) s)))
-      (if (= (%cdr rc) 1) (%cons (num-lead p) (+ k 1)) (%cons (num-rev (%car rc)) k)))))
+      (if (= (%cdr rc) 1) (%cons (num-lead p) (+ k 1)) (%cons (rev (%car rc)) k)))))
 ; exactly p digits of x (x >= 0), half-even; zero gives p zeros, N = 1
 (define (float-digits x p)
   (if (%feq x 0.0) (%cons (num-zeros p) 1)
-      (let ((sc (float-scaled x))) (float-round-to (num-nth sc 0) (num-nth sc 1) p (num-nth sc 2)))))
+      (let ((sc (float-scaled x))) (float-round-to (kid sc 0) (kid sc 1) p (kid sc 2)))))
 ; digits of x (x >= 0) rounded half-even to f fractional digits
 (define (float-fixed x f)
   (if (%feq x 0.0) (%cons (quote (0)) 1)
       (let ((sc (float-scaled x)))
-        (let ((p (+ (num-nth sc 2) f)))
+        (let ((p (+ (kid sc 2) f)))
           (if (< p 0) (%cons (quote (0)) 1)
-              (let ((dn (float-round-to (num-nth sc 0) (num-nth sc 1) p (num-nth sc 2))))
+              (let ((dn (float-round-to (kid sc 0) (kid sc 1) p (kid sc 2))))
                 (if (%null? (%car dn)) (%cons (quote (0)) 1) dn)))))))
 
 ; ---- parsing: correctly rounded D 10^E ----
@@ -271,8 +259,6 @@
 
 ; ---- text out: symbols built from code lists ----
 (define (num-bytes-from s i) (let ((c (%symbyte s i))) (if (< c 0) (quote ()) (%cons c (num-bytes-from s (+ i 1))))))
-; xs followed by ys
-(define (num-app xs ys) (if (%null? xs) ys (%cons (%car xs) (num-app (%cdr xs) ys))))
 ; byte codes of digits
 (define (num-codes ds) (if (%null? ds) (quote ()) (%cons (+ 48 (%car ds)) (num-codes (%cdr ds)))))
 ; codes of the n digits from index j of ds (0 outside it)
@@ -285,7 +271,7 @@
 (define (num-dig-from ds n)
   (if (= n 0) (quote ()) (%cons (+ 48 (if (%null? ds) 0 (%car ds))) (num-dig-from (if (%null? ds) ds (%cdr ds)) (- n 1)))))
 ; drop trailing zero codes
-(define (num-untail cs) (num-rev (num-trim (num-rev cs) 48)))
+(define (num-untail cs) (rev (num-trim (rev cs) 48)))
 ; a "." code before non-empty codes
 (define (num-dot cs) (if (%null? cs) cs (%cons 46 cs)))
 ; helper of num-int-codes
@@ -313,17 +299,17 @@
     (if sp sp
         (let ((sc (float-digits (fabs x) (+ prec 1))))
           (let ((ds (%car sc)))
-            (%symbytes (num-app (num-sign (num-neg? x))
+            (%symbytes (app (num-sign (num-neg? x))
                        (%cons (+ 48 (%car ds))
-                              (num-app (if (< 0 prec) (%cons 46 (num-codes (%cdr ds))) (quote ()))
+                              (app (if (< 0 prec) (%cons 46 (num-codes (%cdr ds))) (quote ()))
                                        (%cons (if upper 69 101) (num-exp-codes (- (%cdr sc) 1) 1)))))))))))
 ; C %.<prec>f as a symbol
 (define (fmt-f x prec)
   (let ((sp (num-special x)))
     (if sp sp
         (let ((sc (float-fixed (fabs x) prec)))
-          (%symbytes (num-app (num-sign (num-neg? x))
-                     (num-app (if (< 0 (%cdr sc)) (num-dig-run (%car sc) 0 (%cdr sc)) (quote (48)))
+          (%symbytes (app (num-sign (num-neg? x))
+                     (app (if (< 0 (%cdr sc)) (num-dig-run (%car sc) 0 (%cdr sc)) (quote (48)))
                               (if (< 0 prec) (%cons 46 (num-dig-run (%car sc) (%cdr sc) prec)) (quote ())))))))))
 ; C %.<prec>g (prec 0 means 1; trailing zeros stripped) as a symbol
 (define (fmt-g x prec upper)
@@ -332,24 +318,24 @@
         (let ((pp (if (< prec 1) 1 prec)))
           (let ((sc (float-digits (fabs x) pp)))
             (let ((ds (%car sc)) (X (- (%cdr sc) 1)))
-              (%symbytes (num-app (num-sign (num-neg? x))
+              (%symbytes (app (num-sign (num-neg? x))
                 (if (if (< X -4) 1 (>= X pp))
-                    (num-app (%cons (+ 48 (%car ds)) (num-dot (num-untail (num-codes (%cdr ds)))))
+                    (app (%cons (+ 48 (%car ds)) (num-dot (num-untail (num-codes (%cdr ds)))))
                              (%cons (if upper 69 101) (num-exp-codes X 1)))
-                    (num-app (if (< 0 (+ X 1)) (num-dig-run ds 0 (+ X 1)) (quote (48)))
+                    (app (if (< 0 (+ X 1)) (num-dig-run ds 0 (+ X 1)) (quote (48)))
                              (num-dot (num-untail (num-dig-run ds (+ X 1) (- pp (+ X 1)))))))))))))))
 ; ECMAScript Number::toString(10) for the digits sc = (DIGITS . n)
 (define (num-js sc)
   (let ((ds (%car sc)) (n (%cdr sc)))
-    (let ((k (num-len ds)))
+    (let ((k (big-len ds)))
       (cond ((if (<= k n) (<= n 21) 0) (num-dig-run ds 0 n))
-            ((if (< 0 n) (<= n 21) 0) (num-app (num-dig-run ds 0 n) (%cons 46 (num-dig-run ds n (- k n)))))
-            ((if (< -6 n) (<= n 0) 0) (num-app (%cons 48 (%cons 46 (num-codes (num-zeros (- 0 n))))) (num-codes ds)))
-            (else (num-app (%cons (+ 48 (%car ds)) (num-dot (num-dig-run ds 1 (- k 1))))
+            ((if (< 0 n) (<= n 21) 0) (app (num-dig-run ds 0 n) (%cons 46 (num-dig-run ds n (- k n)))))
+            ((if (< -6 n) (<= n 0) 0) (app (%cons 48 (%cons 46 (num-codes (num-zeros (- 0 n))))) (num-codes ds)))
+            (else (app (%cons (+ 48 (%car ds)) (num-dot (num-dig-run ds 1 (- k 1))))
                            (%cons 101 (num-exp-codes (- n 1) 0))))))))
 ; ECMAScript Number.prototype.toString() as a symbol
 (define (num-text-js x)
   (cond ((fnan? x) "NaN")
         ((finf? x) (if (%flt x 0.0) "-Infinity" "Infinity"))
         ((%feq x 0.0) "0")
-        (else (%symbytes (num-app (num-sign (%flt x 0.0)) (num-js (float-shortest (fabs x))))))))
+        (else (%symbytes (app (num-sign (%flt x 0.0)) (num-js (float-shortest (fabs x))))))))

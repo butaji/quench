@@ -1,5 +1,0 @@
-z,a,b,c	4
-c	z	a,b
-nil	2
-bad argument #2 to 'table.insert' (position out of bounds)
-wrong number of arguments to 'insert'

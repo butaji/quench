@@ -22,7 +22,7 @@
 ; block's token, tail filled once the block's tails exist.
 (define (cblock-end ss scs end)
   (let* ((token (%alloc 1)) (cells (label-cells ss token)) (outer (%load LABELS 0)))
-    (begin (%store LABELS 0 (cat cells outer))
+    (begin (%store LABELS 0 (app cells outer))
            (let ((ts (block-tails ss scs end)))
              (begin (%store LABELS 0 outer)
                     (fill-labels ss ts cells)
@@ -55,7 +55,7 @@
 ; ---- goto: the signal (GOTO . LABEL) goes out to the label's block, which resumes the label's tail on its env
 (define (cs-goto s sc)
   (let ((hit (lib-entry (kid s 1) (%load LABELS 0))))
-    (if (%eq? hit 0) (lua-error (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
+    (if (%eq? hit 0) (raise (quote "no visible label for goto")) (let ((sig (%cons GOTO (%cdr hit)))) (fn (env) sig)))))
 (define (goto-sig? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) GOTO) #f))
 ; runs tail t; a goto to a label of this block (its owner is token) resumes the label's tail, else goes on outward
 (define (goto-run token t env)
@@ -65,7 +65,7 @@
 ; ---- the statements
 ; a local's values are computed in the scope before it, into its slots of the current level (post's newest)
 (define (cs-local s sc post)
-  (let* ((names (%cdr (kid s 1))) (es (fresh (count names) post (quote ()))) (xs (%cdr (kid s 2))))
+  (let* ((names (%cdr (kid s 1))) (es (fresh (len names) post (quote ()))) (xs (%cdr (kid s 2))))
     (if (if (%null? (%cdr names)) (if (%null? xs) #f (if (%null? (%cdr xs)) (if (%eq? (%car (%car es)) VA) #f #t) #f)) #f)
         (let ((i (%cdr (%car es))) (h (cx (%car xs) sc))) (fn (env) (begin (put env i (h env)) NORMAL)))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (begin (fill env es (vs env)) NORMAL))))))
@@ -118,7 +118,6 @@
         (let ((h (cx e sc))) (fn (env) (%cons RET (%cons (h env) (quote ())))))
         (let ((vs (cx-list xs sc cxm))) (fn (env) (%cons RET (vs env)))))))
 ; the items of a node without its trailing line
-(define (drop-last xs) (if (%null? (%cdr xs)) (quote ()) (%cons (%car xs) (drop-last (%cdr xs)))))
 (define (cs-if ks sc)
   (cond ((%null? ks) (fn (env) NORMAL))
         ((%null? (%cdr ks)) (cblock (%cdr (%car ks)) sc))
@@ -128,28 +127,24 @@
 ; closure gets one frame per run of the loop instead (level-loop0)
 (define (cs-while s sc)
   (let ((c (cx (kid s 1) sc)) (b (level-loop0 sc (kid s 2) (fn (lsc) (cblock (%cdr (kid s 2)) lsc)))))
-    (fn (env) (loop-while c (b env) env))))
+    (fn (env) (loop-while c (b env) env (quote ())))))
 (define (cs-repeat s sc)
   (let* ((ss (%cdr (kid s 1)))
          (b (level-loop0 sc (list2 (kid s 1) (kid s 2)) (fn (lsc) (let ((scs (block-scopes ss lsc))) (cblock-end ss scs (until-end (cx (kid s 2) (last-of scs)))))))))
-    (fn (env) (repeat-loop (b env) env))))
-; the body's end is the until test, in the body's scope; CONT goes round again
-(define (until-end c) (fn (env) (if (truthy? (c env)) NORMAL CONT)))
-(define (repeat-loop b env)
-  (let ((r (b env)))
-    (if (%eq? r CONT) (repeat-loop b env) (if (%eq? r BREAK) NORMAL r))))
+    (fn (env) (loop-rounds (b env) env (quote ())))))
+; the body's end is the until test, in the body's scope: true ends the loop (BREAK), false goes round (NORMAL)
+(define (until-end c) (fn (env) (if (truthy? (c env)) BREAK NORMAL)))
 (define (cs-forin s sc)
   (let ((names (%cdr (kid s 1))) (es (cx-list (%cdr (kid s 2)) sc cxm))
         (b (level-loopn sc (kid s 3) (%cdr (kid s 1)) (fn (lsc) (cblock (%cdr (kid s 3)) lsc)))))
     (fn (env) (let ((vs (es env)))
-                (forin-loop (first vs) (nth-arg vs 1) (nth-arg vs 2) names (b env) env)))))
+                (forin-loop (first vs) (nth vs 1) (nth vs 2) names (b env) env)))))
 ; the iterator f is called with the state and the control value until it gives nil
 (define (forin-loop f st ctl names b env)
   (let ((rs (call f (quote ()) (list2 st ctl))))
     (if (%null? (first rs)) NORMAL
-        (let ((r (b env rs)))
-          (if (go-on? r) (forin-loop f st (first rs) names b env)
-              (if (%eq? r BREAK) NORMAL r))))))
+        (let ((s (loop-sig (b env rs) (quote ()))))
+          (if (%eq? s GO) (forin-loop f st (first rs) names b env) s)))))
 (define (cs-fornum s sc)
   (let ((start (cx (kid s 2) sc)) (limit (cx (kid s 3) sc)) (here (%cons (pos-of s sc) EMPTY))
         (step (cx-step (kid s 4) sc)) (b (level-loop1 sc (kid s 5) (kid s 1) (fn (lsc) (cblock (%cdr (kid s 5)) lsc)))))
@@ -178,9 +173,8 @@
         (if (%eq? l (quote skip)) NORMAL (int-loop i l st b env)))))
 (define (int-loop i lim st b env)
   (if (if (%lt 0 st) (%le i lim) (%le lim i))
-      (let ((r (b env i)))
-        (if (go-on? r) (if (int-more? i lim st) (int-loop (%add i st) lim st b env) NORMAL)
-            (if (%eq? r BREAK) NORMAL r)))
+      (let ((s (loop-sig (b env i) (quote ()))))
+        (if (%eq? s GO) (if (int-more? i lim st) (int-loop (%add i st) lim st b env) NORMAL) s))
       NORMAL))
 ; whether another step fits below lim: the distance to lim is taken unsigned (a negative one is past
 ; the signed range), so the count cannot overflow; st-1 (or -(st+1) counting down) is the largest gap that stops
@@ -194,8 +188,8 @@
         (flt-loop (tofloat i) (tofloat lim) (tofloat st) (lua-lt 0 st) b env))))
 (define (flt-loop i lim st up b env)
   (if (if up (lua-le i lim) (lua-le lim i))
-      (let ((r (b env i)))
-        (if (go-on? r) (flt-loop (lua-add i st) lim st up b env) (if (%eq? r BREAK) NORMAL r)))
+      (let ((s (loop-sig (b env i) (quote ()))))
+        (if (%eq? s GO) (flt-loop (lua-add i st) lim st up b env) s))
       NORMAL))
 
 ; ---- the statement dispatcher
@@ -205,7 +199,7 @@
           ((%eq? t (quote assign)) (cs-assign s sc))
           ((%eq? t (quote function)) (cs-function s sc))
           ((%eq? t (quote return)) (cs-return s sc))
-          ((%eq? t (quote if)) (cs-if (drop-last (%cdr s)) sc))
+          ((%eq? t (quote if)) (cs-if (butlast (%cdr s)) sc))
           ((%eq? t (quote while)) (cs-while s sc))
           ((%eq? t (quote repeat)) (cs-repeat s sc))
           ((%eq? t (quote fornum)) (cs-fornum s sc))
@@ -214,4 +208,4 @@
           ((%eq? t (quote break)) (fn (env) BREAK))
           ((%eq? t (quote goto)) (cs-goto s sc))
           ((%eq? t (quote label)) (fn (env) NORMAL))
-          (else (lua-error (quote unsupported-statement))))))
+          (else (raise (quote unsupported-statement))))))

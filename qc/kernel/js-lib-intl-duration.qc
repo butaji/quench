@@ -10,9 +10,10 @@
     (begin
       (%store DF-CELL 0 dfp)
       (%store DF-CELL 1 (tbl-set-of (nf-avail-langs)))
-      (def-rows F (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of (%load DF-CELL 1) (arg args 0) (arg args 1))))))
-      (def-rows dfp (list (list (quote format) 1 df-format) (list (quote formatToParts) 1 df-format-to-parts)
-                          (list (quote resolvedOptions) 0 df-resolved)))
+      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (%load DF-CELL 1) a b)))))
+      (def-builtins dfp (list (bi (quote format) 1 (quote any) (quote (any)) df-format)
+                              (bi (quote formatToParts) 1 (quote any) (quote (any)) df-format-to-parts)
+                              (bi (quote resolvedOptions) 0 (quote any) (quote ()) df-resolved)))
       (def-data dfp SYM-TOSTRINGTAG "Intl.DurationFormat" 4)
       I)))
 
@@ -95,13 +96,12 @@
         (else "auto")))
 
 ; ---- the instance ----
-(define (df-this this)
-  (if (intl-branded this (quote intl-durationformat)) this (throw-type (quote incompatible-receiver))))
-(define (df-format this args nt)
-  (dur-text (df-parts (df-this this) (df-record (arg args 0)))))
-(define (df-format-to-parts this args nt)
-  (mkarray (map dur-part-obj (df-parts (df-this this) (df-record (arg args 0))))))
-(define (df-resolved this args nt)
+(define (df-this this) (intl-this-of this (quote intl-durationformat)))
+(define (df-format this v)
+  (dur-text (df-parts (df-this this) (df-record v))))
+(define (df-format-to-parts this v)
+  (mkarray (map dur-part-obj (df-parts (df-this this) (df-record v)))))
+(define (df-resolved this)
   (let ((o (plain-object)))
     (begin (df-fill o (df-this this)) o)))
 (define (df-fill o self)

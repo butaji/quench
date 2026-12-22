@@ -8,11 +8,19 @@
 (define (tab-text) (%symbytes (quote (9)))) (define (space-text) (%symbytes (quote (32))))
 
 ; ---- lists and nodes ----
-(define (first xs) (if (%null? xs) (quote ()) (%car xs)))
-(define (kid e i) (if (%eq? i 0) (%car e) (kid (%cdr e) (%sub i 1))))
 (define (list1 v) (%cons v (quote ())))
+(define (list3 a b c) (%cons a (%cons b (list1 c))))
+(define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
+(define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))
+(define (take xs n) (if (%eq? n 0) (quote ()) (%cons (%car xs) (take (%cdr xs) (%sub n 1)))))
 (define (box v) (let ((b (%alloc 1))) (%store b 0 v) b))
 (define (bool c) (if c #t #f))
+
+; ---- exceptions: (raise v) shifts to the nearest reset, whose result is (THROWN . v). (guarded thunk) runs
+; thunk under a reset: (OK . value), or (THROWN . v) when it raised. JS throws and Lua errors are both raises.
+(define THROWN (quote error)) (define OK (quote ok))
+(define (raise v) (shift k (%cons THROWN v)))
+(define (guarded thunk) (reset (%cons OK (thunk))))
 
 ; ---- objects and tables (the words are in layout.qc): word T-SHAPE is the object's shape (qc/kernel/shape.qc)
 ; and word T-SLOTS its named values. While the shape is not DICT the values sit in a block by slot, and a
@@ -54,14 +62,12 @@
     (if (if (%null? b) #f (%lt n (%len b))) b
         (let ((nb (%alloc (if (%null? b) SLOTS-MIN (%mul 2 (%len b))))))
           (begin (copy-words b nb 0 n) (%store o T-SLOTS nb) nb)))))
-(define (copy-words from to i n) (if (%lt i n) (begin (%store to i (%load from i)) (copy-words from to (%add i 1) n)) 0))
 (define (to-dict o)
   (let ((ks (shape-keys (%load o T-SHAPE))) (b (%load o T-SLOTS)))
     (begin (%store o T-SHAPE DICT) (%store o T-SLOTS (quote ())) (dict-fill o ks b 0))))
 (define (dict-fill o ks b i)
   (if (%null? ks) 0 (begin (body-set o (%car ks) (%load b i)) (dict-fill o (%cdr ks) b (%add i 1)))))
 (define (cap b) (%div (%sub (%len b) 1) 2))
-(define (key-at b i) (%load b (%add 1 (%mul 2 i))))
 (define (probe b k i n)
   (cond ((%lt n 1) -1)
         ((%null? (key-at b i)) -1)
@@ -126,8 +132,7 @@
 ; innermost first, of bindings (name . slot), level marks (a box of the level's next free slot) and language
 ; marks; a name's address (depth . slot) is static, so reading it is depth parent loads and one slot load.
 (define (new-level sc) (%cons (box 1) sc))
-(define (mark? e) (%eq? (%kind e) (quote ptr)))
-(define (level-box sc) (if (mark? (%car sc)) (%car sc) (level-box (%cdr sc))))
+(define (level-box sc) (if (table? (%car sc)) (%car sc) (level-box (%cdr sc))))
 (define (bind1 name sc) (let* ((b (level-box sc)) (i (%load b 0))) (begin (%store b 0 (%add i 1)) (%cons (%cons name i) sc))))
 (define (bind-sc names sc) (if (%null? names) sc (bind-sc (%cdr names) (bind1 (%car names) sc))))
 ; a cell binding: its slot holds a box, made by the binding's statement each time it runs (the slot is negated)
@@ -137,11 +142,10 @@
 (define (addr name sc) (addr-at name sc 0))
 (define (addr-at name sc d)
   (cond ((%null? sc) (quote ()))
-        ((mark? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
+        ((table? (%car sc)) (addr-at name (%cdr sc) (%add d 1)))
         ((if (%eq? (%kind (%car sc)) (quote list)) (%eq? (%car (%car sc)) name) #f) (%cons d (%cdr (%car sc))))
         (else (addr-at name (%cdr sc) d))))
 (define (up env d) (if (%eq? d 0) env (up (%load env 0) (%sub d 1))))
-(define (count xs) (if (%null? xs) 0 (%add 1 (count (%cdr xs)))))
 ; the k newest bindings of sc, oldest first
 (define (fresh k sc acc) (if (%eq? k 0) acc (fresh (%sub k 1) (%cdr sc) (%cons (%car sc) acc))))
 ; a function's vararg name VA is its last name: it takes the values left over
@@ -156,7 +160,7 @@
 ; a level of names over sc: body compiles the level's code from its scope; the run makes the frame,
 ; its parent env, and fills the names from vals. The frame's size is known once the body is compiled.
 (define (level-run sc names body)
-  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (count names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
+  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (len names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
     (fn (env vals) (let ((f (%alloc n))) (begin (%store f 0 env) (code (fill f es vals)))))))
 (define (level-size sc) (%load (level-box sc) 0))
 ; a level of one name, given its value
@@ -191,13 +195,12 @@
         (fn (env) (let ((f (new-frame n env))) (fn (e v) (begin (%store f s v) (code f))))))))
 ; a loop level of names (a generic for's variables): runner (fn (env vals))
 (define (level-loopn sc ast names body)
-  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (count names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
+  (let* ((lsc (bind-sc names (new-level sc))) (es (fresh (len names) lsc (quote ()))) (code (body lsc)) (n (level-size lsc)))
     (if (makes-closure? ast)
         (fn (env) (fn (e vals) (code (fill (new-frame n e) es vals))))
         (fn (env) (let ((f (new-frame n env))) (fn (e vals) (code (fill f es vals))))))))
 
 ; the env of JS's scopes (a list of one-word boxes); Lua's levels are frames
-(define (env-box env i) (if (%eq? i 0) (%car env) (env-box (%cdr env) (%sub i 1))))
 
 ; ---- expressions: each compiles to (fn (env) value); a list of values to (fn (env) list) ----
 (define (cx-const v) (fn (env) v))
@@ -208,10 +211,26 @@
 (define (cx-or a b) (fn (env) (let ((x (a env))) (if (truthy? x) x (b env)))))
 (define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
 
-; ---- statements: (fn (env) signal); a signal is normal, break, continue, or (return . values) ----
+; ---- statements: (fn (env) signal); a signal is normal, break, continue, (return . values), or a labelled
+; break (BRK . label) or continue (CNT . label). A loop's round gives its body's signal to loop-sig: GO to run
+; the next round, else the loop's own result. Lua's loops pass no labels.
+(define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
 (define (cs-seq run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))
-(define (go-on? r) (if (%eq? r NORMAL) #t (%eq? r CONT)))
-(define (loop-while c b env)
+(define (loop-sig r labels)
+  (cond ((%eq? r NORMAL) GO) ((%eq? r CONT) GO) ((%eq? r BREAK) NORMAL)
+        ((pair? r) (cond ((%eq? (%car r) CNT) (if (mem? (%cdr r) labels) GO r))
+                         ((%eq? (%car r) BRK) (if (mem? (%cdr r) labels) NORMAL r))
+                         (else r)))
+        (else r)))
+; while: the test, then a round, until the body stops the loop
+(define (loop-while c b env labels)
   (if (truthy? (c env))
-      (let ((r (b env))) (if (go-on? r) (loop-while c b env) (if (%eq? r BREAK) NORMAL r)))
+      (let ((s (loop-sig (b env) labels))) (if (%eq? s GO) (loop-while c b env labels) s))
       NORMAL))
+; do-while: a round, then the test
+(define (loop-do c b env labels)
+  (let ((s (loop-sig (b env) labels)))
+    (if (%eq? s GO) (if (truthy? (c env)) (loop-do c b env labels) NORMAL) s)))
+; a loop whose test is in its body (repeat-until): rounds until the body stops the loop
+(define (loop-rounds b env labels)
+  (let ((s (loop-sig (b env) labels))) (if (%eq? s GO) (loop-rounds b env labels) s)))

@@ -9,9 +9,10 @@
     (begin
       (rtf-init! P)
       (def-data P SYM-TOSTRINGTAG "Intl.RelativeTimeFormat" 4)
-      (def-rows C (list (list (quote supportedLocalesOf) 1 rtf-supported)))
-      (def-rows P (list (list (quote format) 2 rtf-format) (list (quote formatToParts) 2 rtf-format-to-parts)
-                        (list (quote resolvedOptions) 0 rtf-resolved)))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (%load RTF-CELL 1) a b)))))
+      (def-builtins P (list (bi (quote format) 2 (quote any) (quote (any any)) rtf-format)
+                            (bi (quote formatToParts) 2 (quote any) (quote (any any)) rtf-format-to-parts)
+                            (bi (quote resolvedOptions) 0 (quote any) (quote ()) rtf-resolved)))
       I)))
 (define (rtf-init! P)
   (begin (%store RTF-CELL 0 P)
@@ -74,14 +75,12 @@
         ((%null? locales) m)
         (else (%car locales))))
 
-(define (rtf-supported this args nt) (intl-supported-of (%load RTF-CELL 1) (arg args 0) (arg args 1)))
 
 ; ---- the brand, format, formatToParts and resolvedOptions ----
-(define (rtf-this this)
-  (if (intl-branded this (quote intl-relative-time-format)) this (throw-type (quote incompatible-receiver))))
-(define (rtf-format this args nt) (rtf-text (rtf-parts-of this (arg args 0) (arg args 1))))
-(define (rtf-format-to-parts this args nt) (mkarray (map rtf-part-object (rtf-parts-of this (arg args 0) (arg args 1)))))
-(define (rtf-resolved this args nt)
+(define (rtf-this this) (intl-this-of this (quote intl-relative-time-format)))
+(define (rtf-format this v u) (rtf-text (rtf-parts-of this v u)))
+(define (rtf-format-to-parts this v u) (mkarray (map rtf-part-object (rtf-parts-of this v u))))
+(define (rtf-resolved this)
   (let* ((o (rtf-this this)) (r (plain-object)))
     (begin (def-data r (quote locale) (intl-slot o (quote locale)) 7)
            (def-data r (quote style) (intl-slot o (quote style)) 7)

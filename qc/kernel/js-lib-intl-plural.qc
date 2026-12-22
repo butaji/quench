@@ -10,10 +10,10 @@
          (C (ctor I (quote PluralRules) 0 P (fn (this args nt) (pr-construct tbl P nt (arg args 0) (arg args 1))))))
     (begin
       (def-data P SYM-TOSTRINGTAG "Intl.PluralRules" 4)
-      (def-rows P (list (list (quote select) 1 (fn (this args nt) (pr-select this (arg args 0))))
-                        (list (quote selectRange) 2 (fn (this args nt) (pr-select-range this (arg args 0) (arg args 1))))
-                        (list (quote resolvedOptions) 0 (fn (this args nt) (pr-resolved this)))))
-      (def-rows C (list (list (quote supportedLocalesOf) 1 (fn (this args nt) (intl-supported-of tbl (arg args 0) (arg args 1))))))
+      (def-builtins P (list (bi (quote select) 1 (quote any) (quote (any)) pr-select)
+                            (bi (quote selectRange) 2 (quote any) (quote (any any)) pr-select-range)
+                            (bi (quote resolvedOptions) 0 (quote any) (quote ()) pr-resolved)))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of tbl a b)))))
       I)))
 
 ; ---- the CLDR rows: language, cardinal family, ordinal family ----
@@ -42,8 +42,7 @@
         (pr-row "lo" (quote none) (quote none)) (pr-row "km" (quote none) (quote none))))
 
 ; ---- the brand check and the constructor ----
-(define (pr-check this)
-  (if (intl-branded this (quote intl-plural-rules)) this (throw-type (quote receiver-not-plural-rules))))
+(define (pr-check this) (intl-this-of this (quote intl-plural-rules)))
 (define (pr-construct tbl P nt locales opts)
   (if (%null? nt) (throw-type (quote plural-rules-requires-new))
       (let ((o (intl-make (proto-from nt P) (quote intl-plural-rules))))

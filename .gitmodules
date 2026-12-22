@@ -5,3 +5,7 @@
 	path = tests/test262
 	url = https://github.com/tc39/test262.git
 	shallow = true
+[submodule "tests/lua54"]
+	path = tests/lua54
+	url = https://github.com/lua/lua
+	shallow = true

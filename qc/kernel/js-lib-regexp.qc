@@ -21,6 +21,11 @@
         (rx-flags-go o (%cdr rows) (if (truthy? (js-get o (%car r))) (%cons (%car (%cdr r)) acc) acc)))))
 (define (rx-flags-text o) (%symbytes (rev (rx-flags-go o RX-FLAG-ROWS (quote ())))))   ; the flags getter, read generically
 
+; ToLength for lastIndex and length: to-length compares a float with %le (a crash for Infinity and 1e300), so the
+; float cases are settled here: a non-integral or infinite number is below 0 or above 2^53-1, NaN is 0
+(define (rx-length v)
+  (let ((n (to-integer v)))
+    (if (int? n) (if (%le n 0) 0 (if (%lt 9007199254740991 n) 9007199254740991 n)) (if (%flt n 0.0) 0 9007199254740991))))
 ; ---- creating: the pattern is parsed once for each RegExp object made ----
 (define (rx-text-bytes s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (rx-text-bytes s (%add i 1))))))
 (define (regexp-compile src fl)                                    ; (NODE . NCAPS), or a SyntaxError
@@ -32,7 +37,8 @@
            (%store d RXD-BITS (rx-bits-of (rx-text-bytes fl 0) 0))
            (def-data o (quote lastIndex) 0 1)
            o)))
-(define (REGEXP-NEW p f) (regexp-make RXP p f))                    ; a literal: its source and flags text
+(define (REGEXP-NEW p f)                                           ; RegExpCreate: a literal's source and flags, or any values (undefined is "")
+  (regexp-make RXP (if (%null? p) EMPTY (to-string p)) (if (%null? f) EMPTY (to-string f))))
 (define (regexp-init-args pat fl)                                  ; (SOURCE . FLAGS) of a RegExp(pattern, flags) call
   (if (cls? pat (quote regexp))
       (let ((d (%load pat 3))) (%cons (%load d RXD-SRC) (if (%null? fl) (%load d RXD-FLAGS) (to-string fl))))
@@ -77,7 +83,7 @@
   (begin (if (rx-has bits (%or RXF-G RXF-Y)) (js-put r (quote lastIndex) 0 #t) 0) NULL))
 (define (regexp-builtin-exec r s)
   (let* ((d (%load r 3)) (bits (%load d RXD-BITS)) (prog (%load d RXD-PROG))
-         (li (to-length (js-get r (quote lastIndex))))
+         (li (rx-length (js-get r (quote lastIndex))))
          (start (if (rx-has bits (%or RXF-G RXF-Y)) li 0)))
     (if (%lt (tlen s) start) (regexp-no-match r bits)
         (let ((m (re-exec prog s start (rx-has bits RXF-Y))))
@@ -108,19 +114,12 @@
 (define (rx-exec-value r s)                                        ; RegExpExec: a user exec when it is callable
   (let ((e (js-get r (quote exec))))
     (if (callable? e) (js-call e r (list1 s)) (regexp-builtin-exec r s))))
-(define (install-regexp-proto)
+(define (install-regexp-accessors)                                 ; source, flags and the flag getters: accessors, not rows
   (begin
-    (defn RXP (quote exec) 1 (fn (this args nt) (regexp-builtin-exec (rx-this this) (to-string (arg args 0)))))
-    (defn RXP (quote test) 1 (fn (this args nt) (bool (not (nullish? (rx-exec-value (rx-this this) (to-string (arg args 0))))))))
-    (defn RXP (quote toString) 0 (fn (this args nt)
-      (%symcat (%symcat (%symcat "/" (to-string (js-get this (quote source)))) "/") (to-string (js-get this (quote flags))))))
     (def-accessor RXP (quote source)
       (rx-getter (quote source) (fn (d) (rx-source-text (%load d RXD-SRC))) "(?:)") (quote ()) 4)
     (def-accessor RXP (quote flags)
       (native "get flags" 0 (fn (this args nt) (rx-flags-text (rx-obj this)))) (quote ()) 4)
-    (install-regexp-flags)))
-(define (install-regexp-flags)
-  (begin
     (def-accessor RXP (quote global) (rx-flag-getter (quote global) RXF-G) (quote ()) 4)
     (def-accessor RXP (quote ignoreCase) (rx-flag-getter (quote ignoreCase) RXF-I) (quote ()) 4)
     (def-accessor RXP (quote multiline) (rx-flag-getter (quote multiline) RXF-M) (quote ()) 4)
@@ -129,6 +128,11 @@
     (def-accessor RXP (quote unicodeSets) (rx-flag-getter (quote unicodeSets) RXF-V) (quote ()) 4)
     (def-accessor RXP (quote sticky) (rx-flag-getter (quote sticky) RXF-Y) (quote ()) 4)
     (def-accessor RXP (quote hasIndices) (rx-flag-getter (quote hasIndices) RXF-D) (quote ()) 4)))
+(define (rx-proto-rows)                                            ; RegExp.prototype's methods, as (bi ...) rows
+  (list (bi "exec" 1 (quote any) (quote (any)) (fn (this s) (regexp-builtin-exec (rx-this this) (to-string s))))
+        (bi "test" 1 (quote any) (quote (any)) (fn (this s) (bool (not (nullish? (rx-exec-value (rx-this this) (to-string s)))))))
+        (bi "toString" 0 (quote any) (quote ()) (fn (this)
+          (%symcat (%symcat (%symcat "/" (to-string (js-get this (quote source)))) "/") (to-string (js-get this (quote flags))))))))
 ; ---- RegExp.escape: EncodeForRegExpEscape over the code points of the string (bytes decoded as UTF-8) ----
 (define RXE-HEX "0123456789abcdef")
 (define RXE-BACKSLASH 92) (define RXE-X 120) (define RXE-U 117)
@@ -170,14 +174,14 @@
   (if (%lt (%symbyte s i) 0) acc
       (let* ((d (rxe-decode s i)) (esc (rxe-escape (%car d) (%eq i 0))))
         (rxe-run s (%cdr d) (if (%null? esc) (tpush-range s i (%cdr d) acc) (tpush esc acc))))))
-(define (regexp-escape this args nt)
-  (let ((s (arg args 0)))
-    (if (str? s) (tbuild (rxe-run s 0 (quote ()))) (throw-type (quote not-a-string)))))
+(define (regexp-escape-text s)                                     ; RegExp.escape of the value s, which must be a string
+  (if (str? s) (tbuild (rxe-run s 0 (quote ()))) (throw-type (quote not-a-string))))
 
-(define (install-regexp g)
+(define (install-regexp g)                                         ; the one entry point: every RegExp global and method
   (let ((R (ctor g (quote RegExp) 2 RXP (fn (this args nt) (regexp-ctor this args nt)))))
-    (begin (install-regexp-proto) (install-regexp-methods) (install-regexp-symbols g)
-           (defn R (quote escape) 1 (fn (this args nt) (regexp-escape this args nt)))
+    (begin (install-regexp-accessors) (def-builtins RXP (rx-proto-rows)) (def-symbol-rows RXP (rx-symbol-rows))
+           (def-data RXSI SYM-TOSTRINGTAG "RegExp String Iterator" 4) (def-builtins RXSI (rx-iter-rows))
+           (install-regexp-symbols g) (def-builtins R (rx-ctor-rows))
            R)))
 
 ; ---- the well-known symbols of RegExp, and RegExp.prototype[@@match], [@@matchAll], [@@replace], [@@search], [@@split] ----
@@ -192,7 +196,7 @@
   (let ((b (%symbyte s i))) (if (%lt b 0) 0 (if (%eq b c) 1 (rx-text-has? s c (%add i 1))))))
 (define (rx-global? rx) (rx-text-has? (to-string (js-get rx (quote flags))) 103 0))
 (define (rx-advance-last rx)                                       ; lastIndex past the empty match (AdvanceStringIndex)
-  (let ((li (to-length (js-get rx (quote lastIndex))))) (js-put rx (quote lastIndex) (%add li 1) #t)))
+  (let ((li (rx-length (js-get rx (quote lastIndex))))) (js-put rx (quote lastIndex) (%add li 1) #t)))
 (define (rx-match-text r) (to-string (js-get r 0)))
 (define (rx-matched-all rx s acc)                                  ; the matched strings of the global matches, reversed
   (let ((r (rx-exec-value rx s)))
@@ -205,7 +209,7 @@
              (let ((acc (rx-matched-all rx s (quote ())))) (if (%null? acc) NULL (mkarray (rev acc)))))
       (rx-exec-value rx s)))
 (define (rx-iter-state this) (if (cls? this (quote rxiter)) (%load this 3) (throw-type (quote not-a-regexp-iterator))))
-(define (rx-iter-next this args nt)
+(define (rx-iter-next this)
   (let ((st (rx-iter-state this)))
     (if (%eq (%load st 3) 1) (iter-result () #t)
         (let ((m (rx-exec-value (%load st 0) (%load st 1))))
@@ -217,7 +221,7 @@
   (let* ((fl (to-string (js-get rx (quote flags))))
          (matcher (regexp-make RXP (to-string (js-get rx (quote source))) fl))
          (st (%alloc 4)))
-    (begin (js-put matcher (quote lastIndex) (to-length (js-get rx (quote lastIndex))) #t)
+    (begin (js-put matcher (quote lastIndex) (rx-length (js-get rx (quote lastIndex))) #t)
            (%store st 0 matcher) (%store st 1 s)
            (%store st 2 (if (rx-text-has? fl 103 0) 1 0)) (%store st 3 0)
            (mkobj RXSI (quote rxiter) st))))
@@ -234,7 +238,7 @@
 (define (rx-subst-text tpl ctx)
   (%symbytes (rev (rx-subst-go tpl 0 (tlen tpl) ctx (quote ())))))
 (define (rx-cap-bytes ctx k acc)                                   ; the text of group k (1-based), or nothing
-  (let ((v (%load (%load ctx SUB-CAPS) (%sub k 1)))) (if (%null? v) acc (re-push-sym acc v 0))))
+  (let ((v (%load (%load ctx SUB-CAPS) (%sub k 1)))) (if (%null? v) acc (re-push-rest acc v 0))))
 (define (rx-subst-go tpl i n ctx acc)
   (if (%le n i) acc
       (let ((c (%symbyte tpl i)) (d (%symbyte tpl (%add i 1))))
@@ -242,7 +246,7 @@
             (rx-subst-go tpl (%add i 1) n ctx (%cons c acc))))))
 (define (rx-subst-dollar tpl i n d ctx acc)                        ; the $ at i, followed by byte d
   (cond ((%eq d 36) (rx-subst-go tpl (%add i 2) n ctx (%cons 36 acc)))
-        ((%eq d 38) (rx-subst-go tpl (%add i 2) n ctx (re-push-sym acc (%load ctx SUB-MATCHED) 0)))
+        ((%eq d 38) (rx-subst-go tpl (%add i 2) n ctx (re-push-rest acc (%load ctx SUB-MATCHED) 0)))
         ((%eq d 96) (rx-subst-go tpl (%add i 2) n ctx (re-push acc (%load ctx SUB-STR) 0 (%load ctx SUB-POS))))
         ((%eq d 39) (rx-subst-go tpl (%add i 2) n ctx (rx-push-after ctx acc)))
         ((%eq d 60) (rx-subst-named tpl i n ctx acc))
@@ -262,7 +266,7 @@
   (let* ((named (%load ctx SUB-NAMED)) (j (rx-find-close tpl (%add i 2) n)))
     (if (if (%null? named) 1 (%lt j 0)) (rx-subst-go tpl (%add i 1) n ctx (%cons 36 acc))
         (let ((v (js-get named (tsub tpl (%add i 2) j))))
-          (rx-subst-go tpl (%add j 1) n ctx (if (%null? v) acc (re-push-sym acc (to-string v) 0)))))))
+          (rx-subst-go tpl (%add j 1) n ctx (if (%null? v) acc (re-push-rest acc (to-string v) 0)))))))
 (define (rx-find-close tpl i n)                                    ; the > from i on, or -1
   (cond ((%le n i) -1) ((%eq (%symbyte tpl i) 62) i) (else (rx-find-close tpl (%add i 1) n))))
 (define (rx-replace rx s rv)                                       ; RegExp.prototype[@@replace]: rv a function or a template
@@ -290,7 +294,7 @@
         (to-string (js-call rv () (app (%cons matched (rx-block-list caps 0 ncap))
                                       (%cons pos (%cons s (if (%null? named) (quote ()) (list1 named)))))))
         (rx-subst-text rv (rx-ctx matched s pos caps ncap named)))))
-(define (rx-ncap r) (let ((n (to-length (js-get r (quote length))))) (if (%lt 0 n) (%sub n 1) 0)))
+(define (rx-ncap r) (let ((n (rx-length (js-get r (quote length))))) (if (%lt 0 n) (%sub n 1) 0)))
 (define (rx-caps-block r ncap)                                     ; the capture texts of r as a block
   (let ((b (%alloc (if (%eq ncap 0) 1 ncap))))
     (rx-fill-caps b r 0 ncap)))
@@ -318,7 +322,7 @@
         (js-put sp (quote lastIndex) q #t)
         (let ((z (rx-exec-value sp s)))
           (if (nullish? z) (rx-split-go sp s size lim p (%add q 1) acc n)
-              (let ((e (tclip (to-length (js-get sp (quote lastIndex))) 0 size)))
+              (let ((e (tclip (rx-length (js-get sp (quote lastIndex))) 0 size)))
                 (if (%eq e p) (rx-split-go sp s size lim p (%add q 1) acc n)
                     (let ((r (rx-split-items (%cons (tsub s p q) (rx-caps-of z 1 (rx-ncap z))) acc n lim)))
                       (if (%eq (%cdr r) lim) (rx-split-end (%car r))
@@ -332,14 +336,19 @@
     (begin (def-data Sy (quote match) SYM-MATCH 0) (def-data Sy (quote matchAll) SYM-MATCHALL 0)
            (def-data Sy (quote replace) SYM-REPLACE 0) (def-data Sy (quote search) SYM-SEARCH 0)
            (def-data Sy (quote split) SYM-SPLIT 0))))
-(define (install-regexp-methods)
-  (begin
-    (def-method RXP SYM-MATCH (native "[Symbol.match]" 1 (fn (this args nt) (rx-match (rx-obj this) (to-string (arg args 0))))))
-    (def-method RXP SYM-MATCHALL (native "[Symbol.matchAll]" 1 (fn (this args nt) (rx-match-iter (rx-obj this) (to-string (arg args 0))))))
-    (def-method RXP SYM-REPLACE (native "[Symbol.replace]" 2
-      (fn (this args nt) (rx-replace (rx-obj this) (to-string (arg args 0)) (rx-replace-value (arg args 1))))))
-    (def-method RXP SYM-SEARCH (native "[Symbol.search]" 1 (fn (this args nt) (rx-search (rx-obj this) (to-string (arg args 0))))))
-    (def-method RXP SYM-SPLIT (native "[Symbol.split]" 2 (fn (this args nt) (rx-split (rx-obj this) (to-string (arg args 0)) (arg args 1)))))
-    (def-data RXSI SYM-TOSTRINGTAG "RegExp String Iterator" 4)
-    (def-method RXSI (quote next) (native (quote next) 0 (fn (this args nt) (rx-iter-next this args nt))))))
+(define (rx-symbol-rows)                                          ; (KEY . ROW): a symbol key, and the row whose name is its "[Symbol.x]"
+  (list (%cons SYM-MATCH (bi "[Symbol.match]" 1 (quote any) (quote (any)) (fn (this s) (rx-match (rx-obj this) (to-string s)))))
+        (%cons SYM-MATCHALL (bi "[Symbol.matchAll]" 1 (quote any) (quote (any)) (fn (this s) (rx-match-iter (rx-obj this) (to-string s)))))
+        (%cons SYM-REPLACE (bi "[Symbol.replace]" 2 (quote any) (quote (any any))
+          (fn (this s rv) (rx-replace (rx-obj this) (to-string s) (rx-replace-value rv)))))
+        (%cons SYM-SEARCH (bi "[Symbol.search]" 1 (quote any) (quote (any)) (fn (this s) (rx-search (rx-obj this) (to-string s)))))
+        (%cons SYM-SPLIT (bi "[Symbol.split]" 2 (quote any) (quote (any any)) (fn (this s lim) (rx-split (rx-obj this) (to-string s) lim))))))
+(define (def-symbol-rows o rows)                                   ; def-builtins for symbol keys: the function is named by its row
+  (if (%null? rows) o
+      (let* ((r (%car rows)) (b (%cdr r)) (tw (%car (%cdr (%cdr b)))) (ws (%car (%cdr (%cdr (%cdr b)))))
+             (algo (%car (%cdr (%cdr (%cdr (%cdr b))))))
+             (f (native (%car b) (%car (%cdr b)) (bi-run tw ws algo))))
+        (begin (def-method o (%car r) f) (def-symbol-rows o (%cdr rows))))))
+(define (rx-iter-rows) (list (bi "next" 0 (quote any) (quote ()) (fn (this) (rx-iter-next this)))))
+(define (rx-ctor-rows) (list (bi "escape" 1 (quote any) (quote (any)) (fn (this s) (regexp-escape-text s)))))
 (define (rx-replace-value v) (if (callable? v) v (to-string v)))

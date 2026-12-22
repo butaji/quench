@@ -24,7 +24,22 @@
 (define (rx-want! c) (if (%eq (rc) c) (adv! 1) (rx-err)))
 (define (rx-take xs k) (if (%le k 0) (quote ()) (%cons (%car xs) (rx-take (%cdr xs) (%sub k 1)))))
 (define (rx-cat-list a b) (if (%null? a) b (%cons (%car a) (rx-cat-list (%cdr a) b))))
-(define (rx-in-ranges? cp xs) (if (%null? xs) 0 (if (in? cp (%car xs) (%car (%cdr xs))) 1 (rx-in-ranges? cp (%cdr (%cdr xs))))))
+; sorted inclusive code point ranges (lo hi lo hi ...): a block of words built from the quoted list on first use and
+; kept in RX-TBL, searched by bisection. Needs only table.qc, so the parser program has it too.
+(define RX-TBL (tbl-new 4))
+(define (rx-memo key xs)
+  (let ((v (tbl-get RX-TBL key #f)))
+    (if (%eq? v #f) (let ((b (rx-block-of xs))) (begin (tbl-put! RX-TBL key b) b)) v)))
+(define (rx-count xs n) (if (%null? xs) n (rx-count (%cdr xs) (%add n 1))))
+(define (rx-fill b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (rx-fill b (%cdr xs) (%add i 1)))))
+(define (rx-block-of xs) (rx-fill (%alloc (rx-count xs 0)) xs 0))
+(define (rx-in-block? b c lo hi)                                   ; some range [lo, hi] of b (pairs) holds c
+  (if (%le hi lo) 0
+      (let* ((mid (%shr (%add lo hi) 1)) (a (%load b (%mul 2 mid))) (z (%load b (%add (%mul 2 mid) 1))))
+        (cond ((%lt c a) (rx-in-block? b c lo mid))
+              ((%lt z c) (rx-in-block? b c (%add mid 1) hi))
+              (else 1)))))
+(define (rx-in-ranges? cp key xs) (let ((b (rx-memo key xs))) (rx-in-block? b cp 0 (%shr (%len b) 1))))
 (define (rx-add-digit v d) (if (%lt v 100000000000000) (%add (%mul v 10) (%sub d 48)) v))
 (define (rx-in? nm xs) (if (%null? xs) 0 (if (rx-same? nm (%car xs)) 1 (rx-in? nm (%cdr xs)))))
 (define (rx-same? a b) (if (%null? a) (%null? b) (if (%null? b) 0 (if (%eq (%car a) (%car b)) (rx-same? (%cdr a) (%cdr b)) 0))))
