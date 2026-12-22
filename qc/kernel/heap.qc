@@ -1,13 +1,14 @@
 (K-WEAK 7)
 (K-WAIT 8)
-(heap-weak! (fn (b) (let ((a (%addr b)) (h (%peek a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
+(heap-weak! (fn (b) (let ((a (%addr b)) (h (%word a)) (x (%poke a (%or (%sub h (%and h 255)) K-WEAK)))) b)))
 (heap-behead!
  (fn (b k)
-   (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%peek a) (%shl k HDR-SIZE-SHIFT))))
+   (let ((a (%addr b)) (n (%add a (%shl k 3))) (x (%poke n (%sub (%word a) (%shl k HDR-SIZE-SHIFT))))
           (s (%alloc 1)) (p (%add (%addr s) WORD-BYTES)) (y (%poke p n)) (z (%poke8 (%add p (%div TAG-SHIFT 8)) (%and TAG-PTR 255))))
      (%load s 0))))
-(gc-st (fn (i) (%peek (%add (%state) (%shl i 3)))))
-(gc-set (fn (i v) (%poke (%add (%state) (%shl i 3)) v)))
+(gc-at (fn (i) (%add (%state) (%shl i 3))))
+(gc-st (fn (i) (%word (gc-at i))))
+(gc-set (fn (i v) (%poke (gc-at i) v)))
 (gc-line (fn (a) (%add (gc-st S-LINES) (%shr (%sub a (gc-st S-HEAP-LO)) LINE-SHIFT))))
 (gc-up (fn (n b) (%and (%add n (%sub b 1)) (%sub 0 b))))
 (heap-refill
@@ -21,7 +22,7 @@
 (gc-probe-run (fn (z) (let ((h (%car gc-probe))) (if (%null? h) 0 (h)))))
 (gc-spent
  (fn (n)
-   (let ((h (gc-st S-NOMEM)))
+   (let ((h (%peek (gc-at S-NOMEM))))
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-find
@@ -36,7 +37,7 @@
  (fn (a fr lb)
    (if (%lt a fr)
        (let ((l (%add lb (%shr a LINE-SHIFT))))
-         (if (if (%eq (%and a 1023) 0) (if (%le (%add a 1024) fr) (%feq (%peek l) 0.0) 0) 0) (gc-hole-end (%add a 1024) fr lb)
+         (if (if (%eq (%and a 1023) 0) (if (%le (%add a 1024) fr) (%eq? (%peek l) 0.0) 0) 0) (gc-hole-end (%add a 1024) fr lb)
              (if (%lt 0 (%peek8 l)) a (gc-hole-end (%add a LINE-BYTES) fr lb))))
        fr)))
 (gc-take
@@ -67,8 +68,8 @@
          (fin (gc-fin-scan (%peek ms0) (quote ()) (%cdr gc-fin) (%cdr gc-fin) ms lo fr lines e))
          (wr (gc-wait-init fr))
          (eph (gc-eph-all 0 ms lo fr lines e))
-         (wcz (gc-zero fr (gc-rec fr (%peek fr))))
-         (wcl (gc-weak-clear 0 (%peek (gc-weak-cnt)) ms lo fr lines e))
+         (wcz (gc-zero fr (gc-rec fr (%word fr))))
+         (wcl (gc-weak-clear 0 (%word (gc-weak-cnt)) ms lo fr lines e))
          (rel (gc-release lo fr (gc-line lo)))
          (live (gc-st S-LIVE))
          (work (%shl live 1))
@@ -79,8 +80,8 @@
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
  (fn (rl rt top lo fr lines e)
-   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%peek (%sub rl 16))))
-     (if (%eq pl 0) t (gc-regs pl (%peek (%sub rl 8)) t lo fr lines e)))))
+   (let ((t (gc-words rl (%sub rt 8) top lo fr lines e)) (pl (%word (%sub rl 16))))
+     (if (%eq pl 0) t (gc-regs pl (%word (%sub rl 8)) t lo fr lines e)))))
 (gc-zero (fn (l end) (if (%lt l end) (let ((z (%poke l 0.0))) (gc-zero (%add l 8) end)) 0)))
 (gc-words
  (fn (p last top lo fr lines e)
@@ -92,7 +93,7 @@
        top)))
 (gc-mark
  (fn (a top lo lines e)
-   (let ((h (%peek a)))
+   (let ((h (%word a)))
      (if (%eq (%shr h HDR-MARK-SHIFT) e) top
          (gc-mark-new a (if (%eq (%and h 255) K-WAIT) (gc-wake a h) h) top lo lines e)))))
 (gc-mark-new
@@ -103,8 +104,8 @@
                (l0 (%shr off LINE-SHIFT))
                (l1 (%shr (%add off n) LINE-SHIFT))
                (ls (if (%eq l0 l1) (%poke8 (%add lines l0) e) (gc-lines (%add lines l0) (%add lines l1) e)))
-               (lp (%add (%state) (%shl S-LIVE 3)))
-               (lv (%poke lp (%add (%peek lp) (%add n 8))))
+               (lp (gc-at S-LIVE))
+               (lv (%poke lp (%add (%word lp) (%add n 8))))
                (k (%and h 255)))
            (if (%lt K-SCANNED-MAX k) (if (%eq k K-WEAK) (let ((r (gc-weak-push a))) top) top)
                (if (%eq n 0) top (let ((p (%poke top a))) (%add top 8)))))))
@@ -112,8 +113,8 @@
 (gc-drain
  (fn (top base lo fr lines e)
    (if (%lt base top)
-       (let ((t (%sub top 8)) (a (%peek t)))
-         (gc-drain (gc-words (%add a 8) (%add a (%shl (%and (%shr (%peek a) HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) t lo fr lines e) base lo fr lines e))
+       (let ((t (%sub top 8)) (a (%word t)))
+         (gc-drain (gc-words (%add a 8) (%add a (%shl (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK) 3)) t lo fr lines e) base lo fr lines e))
        0)))
 (gc-release
  (fn (b fr l)
@@ -121,19 +122,19 @@
        (let ((r (if (gc-empty? l (%add l LINES-PER-BLOCK)) (%madvise b BLOCK-BYTES) 0)))
          (gc-release (%add b BLOCK-BYTES) fr (%add l LINES-PER-BLOCK)))
        0)))
-(gc-empty? (fn (l end) (if (%lt l end) (if (%feq (%peek l) 0.0) (gc-empty? (%add l 8) end) 0) 1)))
+(gc-empty? (fn (l end) (if (%lt l end) (if (%eq? (%peek l) 0.0) (gc-empty? (%add l 8) end) 0) 1)))
 (gc-weak-cnt (fn () (%add (gc-st S-MARKS) (%sub (%shr (%sub (gc-st S-HEAP-HI) (gc-st S-HEAP-LO)) 1) 8))))
 (gc-weak-push
  (fn (a)
-   (let ((c (gc-weak-cnt)) (n (%peek c)) (s (%poke (%sub c (%shl (%add n 1) 3)) a)))
+   (let ((c (gc-weak-cnt)) (n (%word c)) (s (%poke (%sub c (%shl (%add n 1) 3)) a)))
      (%poke c (%add n 1)))))
-(gc-weak-at (fn (i) (%peek (%sub (gc-weak-cnt) (%shl (%add i 1) 3)))))
-(gc-weak-size (fn (a) (%and (%shr (%peek a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
+(gc-weak-at (fn (i) (%word (%sub (gc-weak-cnt) (%shl (%add i 1) 3)))))
+(gc-weak-size (fn (a) (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 (gc-slot (fn (a j) (%add a (%shl (%add j 1) 3))))
 (gc-marked?
  (fn (w lo fr e)
    (if (%ptr? w)
-       (let ((a (%addr w))) (if (%lt a lo) 1 (if (%lt a fr) (%eq (%shr (%peek a) HDR-MARK-SHIFT) e) 1)))
+       (let ((a (%addr w))) (if (%lt a lo) 1 (if (%lt a fr) (%eq (%shr (%word a) HDR-MARK-SHIFT) e) 1)))
        1)))
 (gc-mark-slot
  (fn (p ms lo fr lines e)
@@ -141,7 +142,7 @@
        (let ((t (gc-words p p ms lo fr lines e)) (d (gc-drain t ms lo fr lines e))) 1))))
 (gc-str?
  (fn (w lo fr)
-   (if (%ptr? w) (let ((a (%addr w))) (if (%lt a lo) 0 (if (%lt a fr) (%eq (%and (%peek a) 255) K-STR) 0))) 0)))
+   (if (%ptr? w) (let ((a (%addr w))) (if (%lt a lo) 0 (if (%lt a fr) (%eq (%and (%word a) 255) K-STR) 0))) 0)))
 (gc-keep-str
  (fn (p ms lo fr lines e)
    (if (gc-str? (%peek p) lo fr) (gc-mark-slot p ms lo fr lines e) 0)))
@@ -165,9 +166,9 @@
        0)))
 (gc-eph-all
  (fn (i ms lo fr lines e)
-   (if (%lt i (%peek (gc-weak-cnt)))
+   (if (%lt i (%word (gc-weak-cnt)))
        (let ((a (gc-weak-at i)) (size (gc-weak-size a))
-             (x (if (%lt 0 size) (gc-eph-pairs a 1 size (%peek (gc-slot a 0)) ms lo fr lines e) 0)))
+             (x (if (%lt 0 size) (gc-eph-pairs a 1 size (%word (gc-slot a 0)) ms lo fr lines e) 0)))
          (gc-eph-all (%add i 1) ms lo fr lines e))
        0)))
 (gc-rec (fn (fr j) (%add fr (%add 16 (%shl j 5)))))
@@ -175,29 +176,29 @@
 (gc-wait-of (fn (h) (%and (%shr h HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
 (gc-wait
  (fn (ka p fr)
-   (let ((h (%peek ka)) (n (%peek fr)) (r (gc-rec fr n))
+   (let ((h (%word ka)) (n (%word fr)) (r (gc-rec fr n))
          (old (%eq (%and h 255) K-WAIT))
-         (x (%poke r (if old (%peek (gc-rec fr (gc-wait-of h))) h)))
+         (x (%poke r (if old (%word (gc-rec fr (gc-wait-of h))) h)))
          (y (%poke (%add r 8) p))
          (z (%poke (%add r 16) (if old (gc-wait-of h) -1)))
          (c (%poke fr (%add n 1))))
      (%poke ka (%or (%sub h (%and h HDR-LOW-MASK)) (%or (%shl n HDR-SIZE-SHIFT) K-WAIT))))))
 (gc-wake
  (fn (a h)
-   (let ((fr (gc-st S-FRONTIER)) (j (gc-wait-of h)) (r (gc-rec fr j)) (h0 (%peek r))
-         (x (%poke a h0)) (y (%poke (%add r 24) (%peek (%add fr 8)))) (z (%poke (%add fr 8) j)))
+   (let ((fr (gc-st S-FRONTIER)) (j (gc-wait-of h)) (r (gc-rec fr j)) (h0 (%word r))
+         (x (%poke a h0)) (y (%poke (%add r 24) (%word (%add fr 8)))) (z (%poke (%add fr 8) j)))
      h0)))
 (gc-fired
  (fn (ms lo fr lines e)
-   (let ((j (%peek (%add fr 8))))
+   (let ((j (%word (%add fr 8))))
      (if (%lt j 0) 0
-         (let ((x (%poke (%add fr 8) (%peek (%add (gc-rec fr j) 24)))) (y (gc-wake-vals j ms lo fr lines e)))
+         (let ((x (%poke (%add fr 8) (%word (%add (gc-rec fr j) 24)))) (y (gc-wake-vals j ms lo fr lines e)))
            (gc-fired ms lo fr lines e))))))
 (gc-wake-vals
  (fn (j ms lo fr lines e)
    (if (%lt j 0) 0
-       (let ((r (gc-rec fr j)) (m (gc-mark-slot (%peek (%add r 8)) ms lo fr lines e)))
-         (gc-wake-vals (%peek (%add r 16)) ms lo fr lines e)))))
+       (let ((r (gc-rec fr j)) (m (gc-mark-slot (%word (%add r 8)) ms lo fr lines e)))
+         (gc-wake-vals (%word (%add r 16)) ms lo fr lines e)))))
 (gc-dead?
  (fn (k v mode lo fr e)
    (if (%null? k) 0 (if (%null? v) 1 (gc-dead-mode? k v mode lo fr e)))))
@@ -217,7 +218,7 @@
  (fn (i n ms lo fr lines e)
    (if (%lt i n)
        (let ((a (gc-weak-at i)) (size (gc-weak-size a)))
-         (let ((c (if (%lt 0 size) (gc-weak-pairs a 1 size (%peek (gc-slot a 0)) ms lo fr lines e) 0)))
+         (let ((c (if (%lt 0 size) (gc-weak-pairs a 1 size (%word (gc-slot a 0)) ms lo fr lines e) 0)))
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
 (gc-fin (%cons (quote ()) (quote ())))
@@ -229,17 +230,18 @@
 (heap-ready! (fn () (let ((r (%cdr gc-fin)) (z (gc-put! gc-fin PAIR-CDR (quote ())))) r)))
 (gc-put! (fn (c i v) (%poke (%add (%addr c) (%shl i 3)) v)))
 (gc-fin-save (fn (ms0) (let ((x (%poke ms0 (%car gc-fin)))) (gc-put! gc-fin PAIR-CAR (quote ())))))
+(gc-pair? (fn (l) (%eq? (%kind l) (quote list))))
 (gc-fin-scan
  (fn (l keep ready old ms lo fr lines e)
-   (if (%null? l)
-       (let ((k (gc-put! gc-fin PAIR-CAR keep)) (r (gc-put! gc-fin PAIR-CDR ready))) (gc-fin-revive ready old ms lo fr lines e))
+   (if (gc-pair? l)
        (let ((next (%cdr l)) (m (gc-mark (%addr l) ms lo lines e)))
          (if (gc-marked? (%car l) lo fr e)
              (let ((x (gc-put! l PAIR-CDR keep))) (gc-fin-scan next l ready old ms lo fr lines e))
-             (let ((x (gc-put! l PAIR-CDR ready))) (gc-fin-scan next keep l old ms lo fr lines e)))))))
+             (let ((x (gc-put! l PAIR-CDR ready))) (gc-fin-scan next keep l old ms lo fr lines e))))
+       (let ((k (gc-put! gc-fin PAIR-CAR keep)) (r (gc-put! gc-fin PAIR-CDR ready))) (gc-fin-revive ready old ms lo fr lines e)))))
 (gc-fin-revive
  (fn (l stop ms lo fr lines e)
-   (if (%eq? l stop) 0
+   (if (if (gc-pair? l) (%eq? l stop) 1) 0
        (let ((t (gc-words (%add (%addr l) (%shl PAIR-CAR 3)) (%add (%addr l) (%shl PAIR-CAR 3)) ms lo fr lines e))
              (d (gc-drain t ms lo fr lines e)))
          (gc-fin-revive (%cdr l) stop ms lo fr lines e)))))

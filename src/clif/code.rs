@@ -268,12 +268,12 @@ impl Unit {
         self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None, data: Vec::new() })
     }
 
-    pub fn declare_shim(&mut self, name: &str, sig: &Signature) -> Result<FuncId, String> {
+    pub fn callee(&mut self, name: &str, sig: &Signature) -> FuncId {
         if let Some(&id) = self.names.get(name) {
-            return Ok(id);
+            return id;
         }
-        let addr = *self.shims.get(name).ok_or_else(|| format!("no host shim {name}"))?;
-        Ok(self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: Some(addr), data: Vec::new() }))
+        let shim = self.shims.get(name).copied();
+        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim, data: Vec::new() })
     }
 
     fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
@@ -323,7 +323,7 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).unwrap_or(0)).collect();
+        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
         let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
         let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
@@ -347,6 +347,7 @@ impl Unit {
                             }
                             shims.push((site, d.name.clone()));
                         }
+                        if addrs[f as usize] == 0 { return Err(format!("no function {}", d.name)) }
                         addrs[f as usize]
                     }
                     Target::Data(s) => {

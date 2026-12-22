@@ -208,6 +208,7 @@
   (tab-put! t (quote %state) (fn (a b as name) (k! (%add (tag-word (TAG-INT)) (%load cx STATE)))))
   (tab-put! t (quote %addr) (fn (a b as name) (raw-int cx (ptr-of cx (bx cx a)))))
   (tab-put! t (quote %peek) (fn (a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
+  (tab-put! t (quote %word) (fn (a b as name) (raw-int cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
   (tab-put! t (quote %poke) (fn (a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
   (tab-put! t (quote %peek8) (fn (a b as name) (raw-int cx (vl cx (list (quote uload8) (TRUSTED) (int-of cx a) 0)))))
   (tab-put! t (quote %poke8) (fn (a b as name) (begin (emit! cx (list (quote istore8) (TRUSTED) (int-of cx b) (int-of cx a) 0)) b))))

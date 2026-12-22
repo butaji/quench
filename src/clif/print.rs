@@ -232,7 +232,7 @@ impl<'a> Fn<'a, '_> {
     }
 
     fn func(&mut self, sig: &'a Datum, name: &'a Datum) -> R<ir::FuncRef> {
-        let id = self.module.declare_shim(sym(name)?, &signature(sig, self.module)?)?;
+        let id = self.module.callee(sym(name)?, &signature(sig, self.module)?);
         Ok(self.module.func_ref(id, self.builder.func))
     }
 
