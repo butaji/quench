@@ -40,7 +40,7 @@
 (define (cv-undef sc run) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc))) (fn (env) (begin (w env (quote ())) (run env)))) run))
 (define (cv-keep sc run) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc)) (rd (cx-var (quote %cv) sc))) (fn (env) (let* ((sv (rd env)) (f (run env))) (if (%eq? f NORMAL) (begin (w env sv) NORMAL) f)))) run))
 (define (csk-funcdecl s sc)
-  (let ((s1 (cx-init (name-of (kid s 1)) sc)) (f (cx-func (fn-decl-as-expr s) sc (name-of (kid s 1)))))
+  (let ((s1 (cx-init (name-of (kid s 1)) sc)) (f (cx-func (fn-decl-as-expr s) sc (public-name (kid s 1)))))
     (fn (env) (begin (s1 env (f env)) NORMAL))))
 (define (csk-classdecl s sc)
   (let ((s1 (cx-init (name-of (kid (kid s 1) 1)) sc)) (c (cx-class (kid s 1) sc (quote ()))))
@@ -61,7 +61,7 @@
         (cond ((%null? init)
                (if (%eq? kind (quote var)) rest
                    (let ((s (cx-bind target sc))) (fn (env) (begin (s env (quote ())) (rest env))))))
-              (else (let ((s (cx-bind target sc)) (v (if (str-node? target) (cx-named init (name-of target) sc) (cx init sc))))
+              (else (let ((s (cx-bind target sc)) (v (if (str-node? target) (cx-named init (public-name target) sc) (cx init sc))))
                       (fn (env) (begin (s env (v env)) (rest env)))))))))
 (define (cs-labeled s sc labels)
   (let* ((l (name-of (kid s 1))) (body (kid s 2)) (ls (%cons l labels)) (b (cstmt-l body sc ls)))

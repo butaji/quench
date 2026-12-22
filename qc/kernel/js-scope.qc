@@ -1,4 +1,5 @@
 (define (name-of s) (if (pair? s) (%symbytes (%cdr s)) s)) (define (tag e) (name-of (%car e)))
+(define (public-name id) (let ((n (name-of id))) (if (%eq? n (quote *default*)) (quote default) n)))
 (define (kid? e i) (if (%null? e) #f (if (%eq? i 0) #t (kid? (%cdr e) (%sub i 1)))))
 (define (kid-or e i) (if (kid? e i) (kid e i) (quote ())))
 (define (flag? x) (if (int? x) (%eq? x 1) #f))
