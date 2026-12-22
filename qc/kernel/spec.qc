@@ -122,7 +122,8 @@
   (cond ((%eq? h (quote %null?)) (list (quote S) (if (%eq? (tag a) (quote S)) (%null? (raw a)) 0)))
         ((%eq? h (quote %kind)) (list (quote S) (kind-of a)))
         ((%eq? h (quote %eq?)) (list (quote S) (sop-eq a b)))
-        (else (list (quote S) (host h (map datum as))))))
+        ((all? whole? as) (list (quote S) (host h (map datum as))))
+        (else (fault h (map fault-arg as)))))
 (define (sop-eq a b) (if (%eq? (tag a) (quote S)) (if (%eq? (tag b) (quote S)) (%eq? (raw a) (raw b)) 0) (%eq? a b)))
 (define (blk-op h a b as)
   (cond ((%eq? h (quote %alloc)) (list (quote B) (%alloc (raw a))))
@@ -130,6 +131,7 @@
         ((%eq? h (quote %len)) (list (quote S) (%len (nth a 1))))
         ((%eq? h (quote %load)) (let ((w (%load (nth a 1) (raw b)))) (if (%eq? (%kind w) (quote list)) w (list (quote S) 0))))
         (else (begin (%store (nth a 1) (raw b) (arg as 2)) (arg as 2)))))
+(define (whole? v) (case (tag v) ((S) 1) ((P) (if (%eq (whole? (nth v 1)) 1) (whole? (nth v 2)) 0)) (else 0)))
 (define (datum v) (if (%eq? (tag v) (quote P)) (%cons (datum (nth v 1)) (datum (nth v 2))) (raw v)))
 
 (define (lift-part v lt)
