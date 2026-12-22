@@ -58,8 +58,8 @@ extern "C" fn kq_box64(i: i64) -> u64 {
     w
 }
 
-fn datum(i: u64) -> W {
-    super::mem::get(W::ptr(TABLE.get()), i as usize + 1)
+fn datum(a: u64) -> W {
+    W(unsafe { *(a as *const u64) })
 }
 
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
@@ -84,25 +84,13 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
-    let i = OPS.with(|o| o.borrow()[name as usize]).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
+    let i = OPS.with(|o| o.borrow()[((name - TABLE.get()) / 8 - 1) as usize]).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
     let f = super::ops::OPS[i].2;
-    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), args.len()) };
+    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
     retry(|m| f(m, args)).0
 }
 
-extern "C" fn kq_op0(name: u64) -> u64 {
-    op(name, &[])
-}
-
-extern "C" fn kq_op1(name: u64, a: u64) -> u64 {
-    op(name, &[a])
-}
-
-extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 {
-    op(name, &[a, b])
-}
-
-extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 {
+extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
     op(name, &[a, b, c])
 }
 
@@ -112,10 +100,10 @@ fn shims() -> Vec<(String, usize)> {
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
-        ("kq_op0", kq_op0 as *const () as usize),
-        ("kq_op1", kq_op1 as *const () as usize),
-        ("kq_op2", kq_op2 as *const () as usize),
-        ("kq_op3", kq_op3 as *const () as usize),
+        ("kq_op0", kq_op as *const () as usize),
+        ("kq_op1", kq_op as *const () as usize),
+        ("kq_op2", kq_op as *const () as usize),
+        ("kq_op3", kq_op as *const () as usize),
     ];
     fns.iter().map(|&(n, a)| (n.to_string(), a)).collect()
 }
@@ -135,7 +123,7 @@ fn lowering() -> Result<String, String> {
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 
-struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, unit: Value }
+struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value }
 
 fn lower_for(src: &[u8], state: u64, table: u64) -> Result<Lowered, String> {
     let whole = whole_program(src)?;
@@ -199,17 +187,21 @@ fn decode(out: &Value) -> Result<Lowered, String> {
     if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
         return Err(format!("clif: {}", super::show(out)));
     }
-    let [data, codes, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
+    let [data, codes, syms, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
     let codes = items(codes).iter().map(|c| match c {
         Value::Pair(p) => match (&p.0, items(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
         _ => Err("clif: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
+    let syms = items(syms).iter().map(|s| match items(s).as_slice() {
+        [n, Value::Int(a)] => Ok((super::text(n), *a as usize)),
+        _ => Err(format!("clif: a symbol entry {}", super::show(s))),
+    }).collect::<Result<_, String>>()?;
     let funcs = items(unit).into_iter().map(|f| match f {
         Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
         f => Ok(f),
     });
     let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
-    Ok(Lowered { data: items(data), codes, unit })
+    Ok(Lowered { data: items(data), codes, syms, unit })
 }
 
 pub fn lower(src: &[u8]) -> Result<String, String> {
@@ -246,7 +238,7 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         let id = |name: &str| printed.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
-        let linked = module.link(arena)?;
+        let linked = module.link(arena, &low.syms)?;
         map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
@@ -330,7 +322,7 @@ fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
 }
 
 const SEG_STACK: usize = 256 << 20;
-const SEG_REGS: usize = 64 << 20;
+const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 

@@ -4,7 +4,7 @@ use crate::clif::code::{FuncId, Unit};
 use crate::kernel::Value as Datum;
 use crate::kernel::write;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{self, AbiParam, InstBuilder, MemFlagsData, Signature, TrapCode, Type, Value, types};
+use cranelift_codegen::ir::{self, AbiParam, ExternalName, GlobalValueData, InstBuilder, MemFlagsData, Signature, TrapCode, Type, UserExternalName, Value, immediates::Imm64, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use std::collections::HashMap;
@@ -38,9 +38,10 @@ pub fn print<'a>(unit: &'a Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>>
         let items = kids(f, "func")?;
         let mut func = ir::Function::with_name_signature(ir::UserFuncName::default(), signature(items[1], module)?);
         let builder = FunctionBuilder::new(&mut func, &mut fctx);
-        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new() };
+        let mut p = Fn { builder, module, vals: HashMap::new(), blocks: HashMap::new(), dsyms: Vec::new() };
         p.body(&items[2..]).map_err(|e| format!("{}: {e}", write(items[0])))?;
-        let Fn { mut builder, .. } = p;
+        let Fn { mut builder, dsyms, module, .. } = p;
+        module.set_data(id, dsyms);
         builder.seal_all_blocks();
         builder.finalize(module.target_config());
         built.push((id, func));
@@ -102,6 +103,7 @@ fn signature(v: &Datum, module: &Unit) -> R<Signature> {
     sig.call_conv = match sym(cc)? {
         "tail" => CallConv::Tail,
         "system" => sig.call_conv,
+        "keep" => CallConv::PreserveAll,
         c => return Err(format!("no calling convention {c}")),
     };
     let abi = |l: &Datum| list(l).unwrap_or_default().iter().map(|&t| ty(t).map(AbiParam::new)).collect::<R<Vec<_>>>();
@@ -164,6 +166,7 @@ struct Fn<'a, 'f> {
     module: &'a mut Unit,
     vals: HashMap<&'a str, Value>,
     blocks: HashMap<&'a str, ir::Block>,
+    dsyms: Vec<String>,
 }
 
 fn is_cold(items: &[&Datum]) -> bool {
@@ -208,6 +211,13 @@ impl<'a> Fn<'a, '_> {
     fn val(&mut self, r: &'a Datum) -> R<Value> {
         if let Datum::Int(i) = r {
             return Ok(self.builder.ins().iconst(types::I64, *i));
+        }
+        if let Some(items) = list(r).filter(|l| sname(l[0]) == Some("%sym")) {
+            let [_, name, off] = items.as_slice() else { return Err(format!("a symbol is (%sym NAME OFFSET): {}", write(r))) };
+            self.dsyms.push(sym(name)?.to_string());
+            let r = self.builder.func.declare_imported_user_function(UserExternalName::new(1, self.dsyms.len() as u32 - 1));
+            let gv = self.builder.func.create_global_value(GlobalValueData::Symbol { name: ExternalName::user(r), offset: Imm64::new(int(off)?), colocated: false, tls: false });
+            return Ok(self.builder.ins().symbol_value(types::I64, gv));
         }
         let name = sym(r)?;
         self.vals.get(name).copied().ok_or_else(|| format!("no value {name}"))
