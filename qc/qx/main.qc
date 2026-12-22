@@ -292,7 +292,7 @@
     (if (if (= nr 1) (not (ran? (%car status))) #f) (fail (last-line (%car errs)))
         (let ((each-rows (say-report n img (map (fn (i) (if (ran? (nth-of status i)) (nth-of cgs i) (begin (%sys-remove (nth-of cgs i)) #f))) (range 0 nr)) #t)))
           (say-programs names (map (fn (r) (%car r)) each-rows) status lua errs)))))
-(define (say-report n img cgs deep?) (image-apply "prof-report" (DRIVER) (fn () (begin (expand! (DRIVER) (quote (prof-report)) 19) (kept 19))) (list n img cgs deep?) 19))
+(define (say-report n img cgs deep?) (image-apply "prof-report" (fn () (begin (expand! (DRIVER) (quote (prof-report)) 19) (kept 19))) (list n img cgs deep?) 19))
 (define (prof-report x) (let ((img (%car (%cdr x)))) (say-image (%car x) (map-vec (lines-of (read-text (%symcat img ".map")))) img (%car (%cdr (%cdr x))) (%car (%cdr (%cdr (%cdr x)))))))
 (define (say-image n m img cgs deep?)
   (let* ((hot (tbl-new 0)) (each-rows (map (fn (cg) (if cg (cg-file cg m hot) (list 0 (quote ())))) cgs)) (st (list 0 0 0 m hot)) (hl (hot-list st))
