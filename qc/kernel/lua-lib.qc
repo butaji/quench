@@ -137,7 +137,7 @@
   (let* ((t (want-table xs 0 "concat")) (n (tbl-len t))
          (sep (text-arg-or xs 1 EMPTY "concat")) (i (int-arg-or xs 2 1 "concat")) (j (int-arg-or xs 3 n "concat")))
     (list1 (tjoin (concat-items t i j) sep))))
-(define (unpack-range t i e) (if (%lt e i) (quote ()) (%cons (index-apply t i EMPTY) (unpack-range t (%add i 1) e))))
+(define (unpack-range t i e) (if (%lt e i) (quote ()) (%cons (index-apply t i EMPTY) (if (%eq? i e) (quote ()) (unpack-range t (%add i 1) e)))))
 (define (lib-unpack xs)
   (let* ((t (nth xs 0)) (i (int-arg-or xs 1 1 "unpack"))
          (e (if (absent-arg? xs 2) (tbl-len t) (want-int xs 2 "unpack"))))
