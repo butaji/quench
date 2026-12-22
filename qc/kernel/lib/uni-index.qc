@@ -7,8 +7,7 @@
   (if (%null? rows) t (uni-put-ranges (tbl-put! t (%car (%car rows)) (uni-block (%cdr (%car rows)))) (%cdr rows))))
 (define (uni-put-aliases t rows)
   (if (%null? rows) t (uni-put-aliases (tbl-put! t (%car (%car rows)) (%car (%cdr (%car rows)))) (%cdr rows))))
-(define (uni-fill! b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (uni-fill! b (%cdr xs) (%add i 1)))))
-(define (uni-block xs) (uni-fill! (%alloc (sort-len xs 0)) xs 0))
+(define (uni-block xs) (fill-list (%alloc (len xs)) xs 0))
 (define (uni-in? b c) (uni-bisect b c 0 (%shr (%len b) 1)))
 (define (uni-bisect b c lo hi)
   (if (%le hi lo) 0

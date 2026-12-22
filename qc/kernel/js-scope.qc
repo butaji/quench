@@ -24,7 +24,6 @@
 (define (realm-entry? e) (if (meta? e) (if (pair? (sc-name e)) (%eq? (%car (sc-name e)) (quote %realm)) #f) #f))
 (define (sc-realm sc) (cond ((%null? sc) PRIMARY) ((realm-entry? (%car sc)) (%cdr (sc-name (%car sc)))) (else (sc-realm (%cdr sc)))))
 (define (strict? sc) (if (%null? sc) #f (if (%eq? (sc-name (%car sc)) (quote %strict)) #t (strict? (%cdr sc)))))
-(define (bind-names names sc) (if (%null? names) sc (bind-names (%cdr names) (%cons (%car names) sc))))
 (define (resolve name sc i)
   (cond ((%null? sc) (quote ()))
         ((meta? (%car sc)) (resolve name (%cdr sc) i))
