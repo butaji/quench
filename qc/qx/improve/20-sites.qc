@@ -80,9 +80,13 @@
 (define (line-at s pos) (let go ((i 0) (n 1)) (if (< i pos) (go (+ i 1) (if (= (%symbyte s i) 10) (+ n 1) n)) n)))
 
 ; ---- templates as text: a ?name is the source text of its match, everything else is printed ----
-(define (render tpl bs s starts k at)
-  (cond ((var? tpl) (let ((b (bound tpl bs))) (let ((sp (span s starts k (append (nth b 2) at)))) (tpiece s (%car sp) (nth sp 1)))))
-        ((pair? tpl) (cat (list (quote "(") (tjoin (map (fn (x) (render x bs s starts k at)) tpl) (quote " ")) (quote ")"))))
+(define (render tpl bs s starts k at) (render-in tpl (var-texts bs s starts k at)))
+(define (var-texts bs s starts k at)
+  (let ((t (tbl-new 0)))
+    (begin (each (fn (b) (let ((sp (span s starts k (append (nth b 2) at)))) (tbl-put! t (%car b) (tpiece s (%car sp) (nth sp 1))))) bs) t)))
+(define (render-in tpl texts)
+  (cond ((var? tpl) (tbl-get texts tpl tpl))
+        ((pair? tpl) (cat (list (quote "(") (tjoin (map (fn (x) (render-in x texts)) tpl) (quote " ")) (quote ")"))))
         (else (%sys-show tpl))))
 ; the text of source s with the edits (START END TEXT), which do not overlap
 (define (splice s edits)
