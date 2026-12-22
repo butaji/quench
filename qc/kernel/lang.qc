@@ -214,10 +214,26 @@
 (define (cx-or a b) (fn (env) (let ((x (a env))) (if (truthy? x) x (b env)))))
 (define (cx-branch c a b) (fn (env) (if (truthy? (c env)) (a env) (b env))))
 
-; ---- statements: (fn (env) signal); a signal is normal, break, continue, or (return . values) ----
+; ---- statements: (fn (env) signal); a signal is normal, break, continue, (return . values), or a labelled
+; break (BRK . label) or continue (CNT . label). A loop's round gives its body's signal to loop-sig: GO to run
+; the next round, else the loop's own result. Lua's loops pass no labels.
+(define BRK (quote brk)) (define CNT (quote cnt)) (define GO (quote go))
 (define (cs-seq run rest) (fn (env) (let ((r (run env))) (if (%eq? r NORMAL) (rest env) r))))
-(define (go-on? r) (if (%eq? r NORMAL) #t (%eq? r CONT)))
-(define (loop-while c b env)
+(define (loop-sig r labels)
+  (cond ((%eq? r NORMAL) GO) ((%eq? r CONT) GO) ((%eq? r BREAK) NORMAL)
+        ((pair? r) (cond ((%eq? (%car r) CNT) (if (mem? (%cdr r) labels) GO r))
+                         ((%eq? (%car r) BRK) (if (mem? (%cdr r) labels) NORMAL r))
+                         (else r)))
+        (else r)))
+; while: the test, then a round, until the body stops the loop
+(define (loop-while c b env labels)
   (if (truthy? (c env))
-      (let ((r (b env))) (if (go-on? r) (loop-while c b env) (if (%eq? r BREAK) NORMAL r)))
+      (let ((s (loop-sig (b env) labels))) (if (%eq? s GO) (loop-while c b env labels) s))
       NORMAL))
+; do-while: a round, then the test
+(define (loop-do c b env labels)
+  (let ((s (loop-sig (b env) labels)))
+    (if (%eq? s GO) (if (truthy? (c env)) (loop-do c b env labels) NORMAL) s)))
+; a loop whose test is in its body (repeat-until): rounds until the body stops the loop
+(define (loop-rounds b env labels)
+  (let ((s (loop-sig (b env) labels))) (if (%eq? s GO) (loop-rounds b env labels) s)))
