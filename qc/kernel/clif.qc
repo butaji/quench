@@ -402,7 +402,7 @@
           (begin (ensure-group! cur-top)
                  (let ((r (%cdr (tab-get groups cur-top))))
                    (let ((k (%car r)))
-                     (begin (tab-put! groups cur-top (%cons (%add k 2) (%cons (quote ()) (%cons (quote ()) (%cdr r)))))
+                     (begin (tab-put! groups cur-top (%cons (%add k 2) (%cons (quote ()) (%cons (code-word name) (%cdr r)))))
                             (tab-put! slots (%cons cur-top key) k)
                             (set! codes (%cons (list (list (quote %slot) cur-top k) name) codes))
                             k))))))))
