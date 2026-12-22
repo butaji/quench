@@ -1,5 +1,5 @@
 (define (lib-install r g)
-  (begin (install-global g) (install-object r g) (install-function r g) (install-error r g) (install-array r g) (install-prims r g) (install-math r g) (install-date r g) (install-promise r g) (install-collections g) (install-symbol r g) (install-iterator g) (install-dispose g) (install-reflect r g) (install-proxy r g) (install-intl r g) (install-typed g) (install-json r g) (install-regexp g) (install-temporal g) g))
+  (begin (install-global g) (install-object r g) (install-function r g) (install-error r g) (install-array r g) (install-prims r g) (install-math r g) (install-date r g) (install-promise r g) (install-collections r g) (install-symbol r g) (install-iterator r g) (install-dispose r g) (install-reflect r g) (install-proxy r g) (install-intl r g) (install-typed g) (install-json r g) (install-regexp r g) (install-temporal g) g))
 (define (arg args i) (nth args i))
 (define (defn o name n run) (def-method o name (native name n run)))
 (define (def-rows o rows) (if (%null? rows) o (let ((r (%car rows))) (begin (defn o (%car r) (%car (%cdr r)) (%car (%cdr (%cdr r)))) (def-rows o (%cdr rows))))))

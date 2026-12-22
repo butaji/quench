@@ -160,6 +160,9 @@
    (if (gc-eph-pass 0 (%peek (gc-weak-cnt)) 0 ms lo fr lines e) (gc-ephemerons ms lo fr lines e) 0)))
 (gc-dead?
  (fn (k v mode lo fr e)
+   (if (%null? k) 0 (if (%null? v) 1 (gc-dead-mode? k v mode lo fr e)))))
+(gc-dead-mode?
+ (fn (k v mode lo fr e)
    (if (%eq mode 1) (if (gc-live? k lo fr e) 0 1)
        (if (%eq mode 2) (if (gc-live? v lo fr e) 0 1)
            (if (%eq mode 3) (if (gc-live? k lo fr e) (if (gc-live? v lo fr e) 0 1) 1) 0)))))
@@ -167,7 +170,7 @@
  (fn (a k size mode ms lo fr lines e)
    (if (%lt (%add k 1) size)
        (let ((kp (gc-slot a k)) (vp (gc-slot a (%add k 1)))
-             (cl (if (gc-dead? (%peek kp) (%peek vp) mode lo fr e) (let ((x (%poke kp (quote ()))) (y (%poke vp (quote ())))) 1) (gc-keep-pair kp vp ms lo fr lines e))))
+             (cl (if (gc-dead? (%peek kp) (%peek vp) mode lo fr e) (let ((x (%poke kp (quote ()))) (y (%poke vp #f))) 1) (gc-keep-pair kp vp ms lo fr lines e))))
          (gc-weak-pairs a (%add k 2) size mode ms lo fr lines e))
        0)))
 (gc-weak-clear
