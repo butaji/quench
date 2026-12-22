@@ -168,6 +168,9 @@
         (radix-number! (cond ((if (%eq x 120) 1 (%eq x 88)) 16) ((if (%eq x 111) 1 (%eq x 79)) 8) (else 2)))
         (if (if (%eq c 48) (digit? x) 0) (legacy-number!) (decimal-number!))))
   (if (if (id-start? (cp-at POS)) 1 (if (digit? (cur)) 1 (%eq (cur) 92))) (lex-error) 0))
+; the digits a..b-1 as text: the source itself when no separator is in it
+(define (digits-text a b) (if (has-sep? a b) (%symbytes (no-sep a b)) (text a b)))
+(define (has-sep? a b) (if (%lt a b) (if (%eq (at a) 95) 1 (has-sep? (%add a 1) b)) 0))
 (define (decimal-number!)
   (let ((a POS) (int 1))
     (digits-sep! digit?)
@@ -178,7 +181,7 @@
               (begin (set! int 0) (adv! 1) (if (if (%eq (cur) 43) 1 (%eq (cur) 45)) (adv! 1) 0)
                      (if (digit? (cur)) (digits-sep! digit?) (lex-error)))
               0)
-          (set-token! (quote <num>) (num-of (%sym2f (%symbytes (no-sep a POS)))))))))
+          (set-token! (quote <num>) (num-of (%sym2f (digits-text a POS))))))))
 (define (strip-zeros ds) (if (if (%null? (%cdr ds)) 0 (%eq (%car ds) 48)) (strip-zeros (%cdr ds)) ds))
 ; 0NNN: octal when all digits are 0-7, else decimal (NonOctalDecimalIntegerLiteral); both are strict errors
 (define (legacy-number!)
@@ -221,7 +224,16 @@
 (define (map-plus48 xs) (if (%null? xs) xs (%cons (%add 48 (%car xs)) (map-plus48 (%cdr xs)))))
 
 ; ---- strings ----
+; a string of plain ASCII (no escape, no line break, no non-ASCII byte) is its source bytes; any other one is string-slow!
+(define (plain-run p q)
+  (let ((c (at p)))
+    (if (if (%eq c q) 0 (if (%lt c 128) (if (%eq c 92) 0 (if (newline? c) 0 (%lt -1 c))) 0)) (plain-run (%add p 1) q) p)))
 (define (string! q)
+  (let ((p (plain-run (%add POS 1) q)))
+    (if (%eq (at p) q)
+        (begin (set! LEGACY 0) (set! LAST-HIGH 0) (set-token! (quote <string>) (bytes (%add POS 1) p)) (set! POS (%add p 1)))
+        (string-slow! q))))
+(define (string-slow! q)
   (buf-reset!) (set! LEGACY 0) (set! LAST-HIGH 0) (adv! 1)
   (while (not (%eq (cur) q))
     (let ((c (cur)))
