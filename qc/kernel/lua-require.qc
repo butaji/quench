@@ -17,7 +17,10 @@
         ((table? (%cdr (%car rows))) (%cons (%car rows) (lib-modules (%cdr rows))))
         (else (lib-modules (%cdr rows)))))
 
-(define (file-chunk s) (hash-line (no-bom s)))
+(define (file-chunk s) (binary-after-line (hash-line (no-bom s))))
+(define (binary-after-line s)
+  (if (%lt (%byte-len s) 2) s (if (%eq? (%symbyte s 0) NEWLINE-CODE) (if (%eq? (%symbyte s 1) ESC-CODE) (%slice s 1 (%byte-len s)) s) s)))
+(define ESC-CODE 27)
 (define (hash-line s) (if (%eq? (%symbyte s 0) HASH-CODE) (%symbytes (drop-to-newline (sym-codes s))) s))
 (define BOM (%symbytes (quote (239 187 191))))
 (define (no-bom s) (if (%lt (%byte-len s) 3) s (if (%eq? (%slice s 0 3) BOM) (%slice s 3 (%byte-len s)) s)))
