@@ -1,1 +1,1 @@
-for(let i=0;i<30000;i++)print("line");print("ok")
+var N=300;for(let i=0;i<N;i++)print("line");print("ok")

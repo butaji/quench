@@ -357,7 +357,7 @@
         (else (let ((b (env-get a))) (if b (bound-val a (%cdr b)) (let ((g (tab-get gtab a))) (if g (global-val a (%cdr g)) (unbound a))))))))
 (define (atom-val a)
   (cond ((sym? a) (sym-val a))
-        ((%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) (k! (%or (%and a (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT)))) (vl (list (quote call) (quote (system (i64) (i64))) (quote kq_box64) (k! a)))))
+        ((%eq? (%kind a) (quote int)) (if (%eq (%shr (%shl a 16) 16) a) (k! (%or (%and a (%sub (%shl 1 (TAG-SHIFT)) 1)) (tag-word (TAG-INT)))) (raw-int (vl (list (quote iconst) (quote i64) a)))))
         ((%eq? (%kind a) (quote float)) (float-word (vl (list (quote f64const) a))))
         ((%null? a) (k! (NIL-WORD)))
         ((head? a (quote quote)) (datum (cadr a)))
