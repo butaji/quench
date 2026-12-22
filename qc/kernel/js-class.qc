@@ -100,7 +100,7 @@
          (sc1 (bind-names pnames (bind-names own (fn-mark (quote normal) home sc))))
          (sc2 (bind-names locals sc1))
          (init (if (simple-params? params) #f (cx-params params sc1)))
-         (run (cstmts (hoist-first body) sc2))
+         (run (cstmts (hoist-first body) sc2)) (bump (fn-made-bump))
          (np (len pnames)) (lexs (map sc-kind locals)) (simple (simple-params? params))
          (args? (mem? (quote arguments) own)))
     (fn (env home)

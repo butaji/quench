@@ -78,7 +78,7 @@
 (define (script-run r ss names)
   (let* ((root (realm-sc r)) (sc (strict-sc ss root)) (lex (keep (fn (d) (pair? d)) (lexical-decls ss)))
          (vars (uniq (app (var-names ss) (app (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))) (if (strict? sc) (quote ()) (annexb-body ss))))))
-         (sc2 (rev-onto names (%cons (var-mark) sc))) (run (cstmts (hoist-first ss) sc2)) (value (if (%null? names) (fn (env) (quote ())) (cx-var (%car names) sc2))))
+         (sc2 (rev-onto names (%cons (inner-mark (inner-names (quote ()) ss)) (%cons (var-mark) sc)))) (run (cstmts (hoist-first ss) sc2)) (value (if (%null? names) (fn (env) (quote ())) (cx-var (%car names) sc2))))
     (begin (global-fn-check (fn-decl-names ss) root r) (global-var-check vars r) (global-lex-check lex r) (declare-vars vars r) (declare-global-fns (fn-decl-names ss) root #f r) (note-global-lex lex r)
            (let ((env (push-locals (map sc-kind names) (quote ())))) (begin (run env) (value env))))))
 (define (global-var-check ns rm) (if (%null? ns) 0 (begin (if (tbl-has? (realm-lex rm) (%car ns)) (throw-syntax (quote global-lex-declare)) 0) (if (if (own-global? (%car ns) rm) #f (not (is-extensible (realm-g rm)))) (throw-type (quote global-declare)) 0) (global-var-check (%cdr ns) rm))))
