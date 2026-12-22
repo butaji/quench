@@ -10,9 +10,6 @@
 (define COPIED 75) (define CALLS 76) (define LT 77) (define TOPS 78) (define LOOSE 79) (define LEANS 80) (define OWN 81) (define BY-NAME 82)
 (define FACTS-FIELDS 83)
 (define (new-id fx) (begin (%store fx NID (%add (%load fx NID) 1)) (%store (%load fx LINE) (%load fx NID) (%load fx CURLINE)) (%load fx NID)))
-(define (id-num x) (if (%eq? (%kind x) (quote int)) x 0))
-(define (row-at b i) (let ((x (%load b (id-num i)))) (if (%eq? (%kind x) (quote list)) x (quote ()))))
-(define (head-of xs) (if (%eq? (%kind xs) (quote list)) (%car xs) 0))
 
 
 
@@ -21,9 +18,10 @@
 (define (fill-arr b i n v) (if (%lt i n) (begin (%store b i v) (fill-arr b (%add i 1) n v)) b))
 (define (pow2-above n k) (if (%lt n k) k (pow2-above n (%mul k 2))))
 (define BOT (list 0 (quote ()) (quote ()) 1))
+(define NO-INFO (list (quote ()) (list (quote K) 0) (quote ())))
 (define (facts-context n m)
   (let ((fx (%alloc FACTS-FIELDS))) (begin (%store fx NID 0) (%store fx FREES (quote ())) (%store fx CURLINE 0) (%store fx RUN 0) (%store fx STAMP 0) (%store fx Q (quote ())) (%store fx GROUPS (quote ()))
-         (%store fx INITN (arr n 0)) (%store fx INFO (arr n 0)) (%store fx ENCL (arr n 0)) (%store fx NAMEOF (arr n 0)) (%store fx LINE (arr n 0))
+         (%store fx INITN (arr n 0)) (%store fx INFO (arr n NO-INFO)) (%store fx ENCL (arr n 0)) (%store fx NAMEOF (arr n 0)) (%store fx LINE (arr n 0))
          (%store fx DEPS (arr n (quote ()))) (%store fx DSEEN (%alloc 0)) (%store fx INQ (arr n 0)) (%store fx SEENRD (arr n 0)) (%store fx MARK (arr n 0))
          (%store fx SCOPE (tbl-new n))
          (%store fx WHYS (quote ())) (%store fx OPEN (quote ())) (%store fx LT (quote ())) (%store fx COPIED (quote ())) (%store fx RSTAMP 0) (%store fx HOME (arr m 0))
@@ -145,3 +143,5 @@
   (if (%null? ns) acc
       (let ((n (%car ns))) (deep-onto (%cdr ns) (if (tag? n (quote L)) (deep-onto (rev (body-nodes (cadddr n))) (%cons n acc)) (%cons n acc))))))
 (define (deep-nodes t) (deep-onto (rev (body-nodes t)) (quote ())))
+(define (lam? e) (tag? e (quote L)))
+(define (lam-of fx id) (let ((e (%load (%load fx INITN) id))) (if (lam? e) e (fail (list (quote not-a-function) id)))))
