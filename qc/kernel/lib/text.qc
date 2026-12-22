@@ -102,7 +102,7 @@
 (define (tint-digits m radix acc)
   (if (= m 0) acc (tint-digits (/ m radix) radix (%cons (digit-char (%sub 0 (%rem m radix))) acc))))
 (define (tint->text n radix)
-  (if (if (< radix 2) 1 (< 36 radix)) '()
+  (if (if (< radix 2) 1 (< 36 radix)) ""
       (let ((codes (tint-digits (if (< 0 n) (%sub 0 n) n) radix '())))
         (tfrom (cond ((%null? codes) '(48)) ((< n 0) (%cons 45 codes)) (else codes))))))
 (define (tdigit-val c)
