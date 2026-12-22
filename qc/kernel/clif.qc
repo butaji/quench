@@ -417,7 +417,7 @@
   (if (pair? v)
       (if (head? v (quote %slot)) (%add (tab-base (cadr v)) (caddr v))
       (if (head? v (quote %fidx)) (%add nsyms (%mul 2 (fobj-index (cadr v))))
-      (if (head? v (quote %stt)) state
+      (if (head? v (quote %stt)) (quote (pinned))
           (resolve-items v))))
       v))
 (define (resolve-items xs) (if (%null? xs) xs (let ((a (resolve (%car xs))) (d (resolve-items (%cdr xs)))) (if (if (%eq? a (%car xs)) (%eq? d (%cdr xs)) 0) xs (%cons a d)))))

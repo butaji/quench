@@ -73,8 +73,7 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
                 let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
+                apply1(refill.0, W::uint(bytes).0);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
                     die(&fault_text(9, W::NIL));
                 }
@@ -314,9 +313,8 @@ fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
     OPS.with(|o| *o.borrow_mut() = ops);
     APPLY1.set(code.entry(1));
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     seg_guard();
-    let w = main();
+    let w = unsafe { enter(code.entry(0), 0, 0) };
     drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
@@ -367,8 +365,16 @@ const SEG_FRAME: (usize, usize) = (160, 88);
 fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { SEGS.with(|s| f(&mut s.borrow_mut()[id])) }
 fn seg_cur() -> usize { CUR.with(|c| *c.borrow().last().unwrap_or_else(|| die("shift outside reset"))) }
 fn apply1(f: u64, x: u64) -> u64 {
-    let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-    apply(f, x)
+    unsafe { enter(APPLY1.get(), f, x) }
+}
+
+unsafe fn enter(code: usize, f: u64, x: u64) -> u64 {
+    let r;
+    #[cfg(target_arch = "x86_64")]
+    unsafe { core::arch::asm!("call {c}", c = in(reg) code, in("rdi") f, in("rsi") x, lateout("rax") r, out("r15") _, clobber_abi("C")) };
+    #[cfg(target_arch = "aarch64")]
+    unsafe { core::arch::asm!("blr {c}", c = in(reg) code, inlateout("x0") f => r, in("x1") x, out("x21") _, clobber_abi("C")) };
+    r
 }
 
 extern "C" fn seg_main() -> ! {

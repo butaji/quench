@@ -366,6 +366,7 @@
                        (%cons
                         (list (quote func) (quote main) SIG-ENTRY
                       (list (quote block) (quote entry) (quote ())
+                                 (list (quote pin) (k! state))
                             (list (quote =) (quote none) (quote iconst) (quote i64) (NIL-WORD))
                             (list (quote =) (quote lo) (quote iadd) (list (quote %sym) (quote tbl) 8) (tag-word (TAG-INT)))
                             (list (quote store) (TRUSTED) (quote lo) (k! state) (%mul 8 (S-GLOBALS-LO)))
@@ -396,7 +397,7 @@
 (define (groups-out) (map (fn (g) (list g (reverse (group-words g)))) (reverse gorder)))
 (define (unit-resolve v)
   (if (pair? v)
-      (if (head? v (quote %stt)) (list (quote %sym) (quote state) 0) (unit-items v))
+      (if (head? v (quote %stt)) (quote (pinned)) (unit-items v))
       v))
 (define (unit-items xs)
   (if (%null? xs) xs (%cons (unit-resolve (%car xs)) (unit-items (%cdr xs)))))
@@ -413,6 +414,7 @@
     (begin (set! cur-top (quote kq.apply1))
     (list (quote func) (quote kq.apply1) (quote (system (i64 i64) (i64)))
           (app (list (quote block) (quote entry) (quote (c x))
+                     (list (quote pin) (k! state))
                      (list (quote =) (quote m) (quote iconst) (quote i64) m)
                      (quote (= p band c m))
                      (list (quote =) (quote w) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
