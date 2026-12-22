@@ -337,7 +337,7 @@
       (while (if (%lt (cur) 128) (id-part? (cur)) 0) (adv! 1))
       (let ((fl (bytes f POS)) (endp POS))
         (set-token! (quote <regex>) (%cons pattern (regex-flags fl)))
-        (if (rx-error? (js-regex-parse pattern fl)) (lex-error) 0)
+        (if (rx-error? (js-regex-parse (text a e) fl)) (lex-error) 0)
         (set! POS endp)
         (set! TEND POS)))))
 (define (regex-flags fs)
