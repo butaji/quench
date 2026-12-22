@@ -156,7 +156,7 @@
 (define (cx-unary e sc)
   (let ((op (name-of (kid e 1))) (x (kid e 2)))
     (cond ((%eq? op (quote typeof))
-           (if (%eq? (tag x) (quote Ident)) (let ((r (cx-var-at (name-of (kid x 1)) sc 0 sc #t))) (fn (env) (js-typeof (r env))))
+           (if (%eq? (tag x) (quote Ident)) (let ((r (cx-var-at (name-of (kid x 1)) sc (strict? sc) #t))) (fn (env) (js-typeof (r env))))
                (let ((a (cx x sc))) (fn (env) (js-typeof (a env))))))
           ((%eq? op (quote delete)) (cx-delete x sc))
           (else
