@@ -159,7 +159,13 @@ fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
 
 /// The bytes of the symbol (string) `w`.
 fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
-    if m.is(w, K_STR) { Ok(mem::str_bytes(w)) } else { Err(format!("expected a symbol, got {}", show_w(w))) }
+    match w {
+        _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)),
+        // The booleans are constants that are symbols too: their text is their name.
+        W::TRUE => Ok(b"#t"),
+        W::FALSE => Ok(b"#f"),
+        _ => Err(format!("expected a symbol, got {}", show_w(w))),
+    }
 }
 
 /// The index in `KINDS` of the kind of `w`.
