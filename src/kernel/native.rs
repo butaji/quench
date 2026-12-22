@@ -309,14 +309,14 @@ fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
     m.load_statics(statics_len as usize, &mut image)?;
     drop(image);
     let shims = shims();
-    let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
+    let code = unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
     OPS.with(|o| *o.borrow_mut() = ops);
-    APPLY1.set(CODE_BASE as usize + entries[1]);
+    APPLY1.set(code.entry(1));
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = main();
-    drop(arena);
+    drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }

@@ -48,6 +48,11 @@ impl Arena {
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let fixed = libc::MAP_FIXED;
         let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed | JIT;
+        // Linux native images are sealed after relocation. Preserve the existing
+        // JIT mapping behavior on platforms with different executable-memory rules.
+        #[cfg(target_os = "linux")]
+        let prot = libc::PROT_READ | libc::PROT_WRITE;
+        #[cfg(not(target_os = "linux"))]
         let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
         let p = unsafe { libc::mmap(base as *mut _, capacity, prot, flags, -1, 0) };
         if p == libc::MAP_FAILED || p as usize != base {
@@ -70,6 +75,19 @@ impl Arena {
         }
         self.cur = addr + size;
         Ok(addr)
+    }
+
+    pub(super) fn base(&self) -> usize { self.base }
+
+    pub(super) fn make_executable(&self) -> io::Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            let len = self.end - self.base;
+            if unsafe { libc::mprotect(self.base as *mut _, len, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(())
     }
 }
 
