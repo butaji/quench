@@ -278,7 +278,7 @@
                 (begin (hook-fire st HOOK-CALL-EV (quote ()) pos this)
                        (let ((r (call-desc fv this args s))) (begin (hook-event HOOK-RET HOOK-RET-EV pos this) r)))
                 (call-desc fv this args s))))
-    (begin (%store st CO-LAST pos) r)))
+    (begin (if (%load st CO-BUSY) 0 (%store st CO-LAST pos)) r)))
 
 (define DUMP-HEAD (%symbytes (quote (27 76 117 97 84 0 25 147 13 10 26 10 4 8 8 120 86 0 0 0 0 0 0 0 0 0 0 0 40 119 64))))
 (define DUMP-HEADER-LEN 31)

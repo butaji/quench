@@ -179,7 +179,7 @@
 (define (for-num v what here)
   (let ((n (arith-num v)))
     (if (%null? n) (lua-error-at here (%symcat (%symcat (quote "bad 'for' ") what)
-                                       (%symcat (quote " (number expected, got ") (%symcat (type-name v) (quote ")")))))
+                                       (%symcat (quote " (number expected, got ") (%symcat (obj-type-name v) (quote ")")))))
         n)))
 (define (for-limit lim st here)
   (let ((n (for-num lim (quote "limit") here)))
