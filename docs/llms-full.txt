@@ -14,7 +14,7 @@ Tools and rules:
 - Size limit: about 24,000 lines in all. It only goes down.
 
 Status, 22 December 2026:
-- Lua: runs in quench. 85 of 86 in the official-style Lua suite.
+- Lua: runs in quench. 86 of 86 in the official-style Lua suite.
 - JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
 - Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
 - TypeScript and WebAssembly: not in scope yet. AOT executables come later.
@@ -32,7 +32,7 @@ Not tuned yet. The new kernel is correct before it is fast. On AWFY in Lua it ru
 
 ## Work order
 
-1. **Correctness first.** test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 85 of 86 today.
+1. **Correctness first.** test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 86 of 86 today.
 2. **Then tune.** The interpreter, and the partial evaluations P1 to P3.
 3. **Then win the benchmarks.** AWFY and JetStream, on startup, memory and speed.
 
@@ -66,127 +66,12 @@ These counts measure the kernel before any tuning. They are not a speed claim. j
 
 ## Where it stands
 
-- **Lua.** Runs in the quench binary. 85 of 86 in the Lua suite.
+- **Lua.** Runs in the quench binary. 86 of 86 in the Lua suite.
 - **JavaScript.** Runs on the kernel through `qx kq-js`. It is not in the quench binary yet. test262 is in progress, with no pass count yet. JavaScript is not measured for speed.
 
 ## History
 
 The earlier engine had its own boards (V8, JetStream 3, AOT against C). That engine was deleted on 22 December 2026. Those numbers measured different code and do not compare with these. They are kept in the [blog](/blog/) as history.
-
----
-
-# Native executables: not yet
-
-https://quench.run/compile-javascript-to-native-executable/ (updated 2026-12-22)
-
-Not yet. Quench does not build native executables today, and the current build has no AOT command. qx build writes the quench runtime, which runs Lua today. AOT executables come later, after correctness and tuning.
-
-## The plan
-
-1. The language is an interpreter written in QuenchCode.
-2. `mix(interpreter, program)` specializes the interpreter to one program. This is the first Futamura projection.
-3. The same QC to Cranelift printer writes the machine code.
-
-## Order
-
-1. Correctness: test262 for JavaScript, the official Lua 5.4 suite for Lua.
-2. Tuning: the interpreter and the partial evaluations.
-3. AOT executables.
-
-Current status of each step is on the [benchmarks](/benchmarks/) page.
-
----
-
-# A runtime in Rust and QuenchCode
-
-https://quench.run/fastest-javascript-runtime-in-rust/ (updated 2026-12-22)
-
-Quench is a runtime for QuenchCode (QC), JavaScript and Lua. Each language is an interpreter written in QC. Rust holds only the seed, the VM core and a thin Cranelift binding. Lua runs in the quench binary today. JavaScript runs on the kernel but is not in the binary yet. Speed is not tuned yet.
-
-## What is written in what
-
-- **Rust:** the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
-- **QuenchCode:** the interpreters for QC, JavaScript and Lua, the partial evaluator `mix`, the grammars, and the fact lattice.
-- **qx:** the developer tool. It takes QC through `mix` and Cranelift to the quench binary.
-
-## Size
-
-The limit is about 24,000 lines in all: Rust 2,000 and QC about 22,000. The limit only goes down. Today the repository has 3,904 lines of Rust and 50,141 lines of QC.
-
-## Where it stands
-
-- **Lua:** runs in the binary. 85 of 86 in the Lua suite.
-- **JavaScript:** parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the binary yet.
-- **Speed:** correct, not tuned. See the [benchmarks](/benchmarks/).
-
-## Try it
-
-```
-git clone https://github.com/butaji/quench && cd quench
-cargo build --release --bin qx --bin quench
-target/release/qx build
-target/quench app.lua
-```
-
----
-
-# JavaScript for AI agents
-
-https://quench.run/javascript-engine-for-ai-agents/ (updated 2026-12-22)
-
-Not ready yet. JavaScript runs on the Quench kernel through qx kq-js, as a development path. It is not in the quench binary yet, and it has no conformance pass count. Lua runs in the binary today.
-
-## What works now
-
-- **Lua** in the quench binary. 85 of 86 in the Lua suite.
-- **JavaScript** on the kernel, with `qx kq-js app.js`.
-
-## What is not ready
-
-- JavaScript in the quench binary.
-- JavaScript conformance. test262 is in progress and has no pass count.
-- Speed. The runtime is correct and not tuned. See the [benchmarks](/benchmarks/).
-
-Quench is not a sandbox. Run untrusted code under your own isolation.
-
----
-
-# Quench and memory
-
-https://quench.run/low-memory-nodejs-alternative/ (updated 2026-12-22)
-
-Low memory is a target, not a result yet. The Lua quench binary is 1.24 MB. At startup it peaks at about 10 MB of resident memory. The target is under 0.75x the memory of lua5.4 for Lua, and under 0.25x the JavaScript rivals. No memory comparison with lua5.4 is published yet.
-
-## Measured today (Lua)
-
-- **Binary:** 1.24 MB.
-- **Startup:** 2.4M instructions.
-- **Startup peak RSS:** about 10 MB.
-
-## Target
-
-- Lua: under 0.75x the memory of lua5.4.
-- JavaScript: under 0.25x the memory of the JavaScript rivals.
-
-See the [benchmarks](/benchmarks/) page for the full work order.
-
----
-
-# Test262 and Quench
-
-https://quench.run/test262-compliant-javascript-engine/ (updated 2026-12-22)
-
-In progress. test262 is the first item on the JavaScript work order. Quench runs JavaScript on its kernel through qx kq-js. The test262 work has no pass count yet, so none is claimed here.
-
-## What exists
-
-- JavaScript is parsed by a grammar written in QuenchCode.
-- JavaScript runs on the kernel through `qx kq-js`.
-- JavaScript is not in the quench binary yet.
-
-## Where the suite is
-
-The test262 suite is a submodule under `tests/`. A pass count will be published with its build, once it is measured.
 
 ---
 

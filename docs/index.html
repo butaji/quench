@@ -975,14 +975,14 @@
                 <p class="stat-note">Official-style Lua 5.4 suite, 22 Dec 2026</p>
             </div>
             <div class="tile">
-                <div class="stat-num">1.24<small> MB</small></div>
+                <div class="stat-num">10.3<small> MB</small></div>
                 <div class="stat-label">quench binary, Lua</div>
-                <p class="stat-note">Built by qx build. JavaScript is not in it yet.</p>
+                <p class="stat-note">Built by qx build (5.2 MB stripped). JavaScript is not in it yet.</p>
             </div>
             <div class="tile">
-                <div class="stat-num">2.4M<small> instr.</small></div>
+                <div class="stat-num">5.1M<small> instr.</small></div>
                 <div class="stat-label">Startup, Lua</div>
-                <p class="stat-note">Instructions. Startup peak RSS about 10 MB.</p>
+                <p class="stat-note">Instructions for an empty script. Startup peak RSS 12.9 MB.</p>
             </div>
             <div class="tile wide">
                 <p class="fine">Measured on the new kernel, as of 22 December 2026. Correct, not tuned yet. <a class="tlink" href="/benchmarks/">Work order and numbers &rarr;</a></p>
@@ -993,7 +993,7 @@
             <div class="tile">
                 <h2>Status</h2>
                 <ul>
-                    <li><b>Lua.</b> Runs in the quench binary today. 85 of 86 in the Lua suite.</li>
+                    <li><b>Lua.</b> Runs in the quench binary today. 86 of 86 in the Lua suite.</li>
                     <li><b>JavaScript.</b> Runs on the kernel with <code>qx kq-js</code>. Not in the binary yet.</li>
                     <li><b>AOT executables.</b> Come later, after correctness.</li>
                 </ul>
@@ -1086,7 +1086,7 @@
             </div>
         </section>
 
-        <p class="foot">Quench &middot; MIT licensed &middot; <a href="/benchmarks/">benchmarks</a> &middot; <a href="/blog/">blog</a> &middot; <a href="/fastest-javascript-runtime-in-rust/">runtime in Rust</a> &middot; <a href="/low-memory-nodejs-alternative/">memory</a> &middot; <a href="/compile-javascript-to-native-executable/">AOT</a> &middot; <a href="/test262-compliant-javascript-engine/">Test262</a> &middot; <a href="/javascript-engine-for-ai-agents/">for AI agents</a> &middot; <a href="/llms.txt">llms.txt</a> &middot; <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></p>
+        <p class="foot">Quench &middot; MIT licensed &middot; <a href="/benchmarks/">benchmarks</a> &middot; <a href="/blog/">blog</a> &middot; <a href="/llms.txt">llms.txt</a> &middot; <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></p>
     </main>
 
     <script type="application/ld+json">
@@ -1274,7 +1274,7 @@
                         "label": "status: ",
                         "vertical1": "MEASURED",
                         "vertical2": "NOT TUNED YET",
-                        "description": "Lua passes 85 of 86 in the Lua suite. Correct, not tuned: on AWFY the kernel runs about 100 to 280 times the instructions of lua5.4.",
+                        "description": "Lua passes 86 of 86 in the Lua suite. Correct, not tuned: on AWFY the kernel runs about 100 to 280 times the instructions of lua5.4.",
                         "cmd": "qx check lua-suite",
                         "detail": "Every number is dated."
             },

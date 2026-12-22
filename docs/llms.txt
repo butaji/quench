@@ -12,7 +12,7 @@ Tools and rules:
 - Size limit: about 24,000 lines in all. It only goes down.
 
 Status, 22 December 2026:
-- Lua: runs in quench. 85 of 86 in the official-style Lua suite.
+- Lua: runs in quench. 86 of 86 in the official-style Lua suite.
 - JavaScript: parsed by a QC grammar. Runs on the kernel through `qx kq-js`. Not in the quench binary yet. test262 is in progress, with no pass count yet.
 - Speed: correct, not tuned yet. Work order: correctness, then tuning, then the benchmarks.
 - TypeScript and WebAssembly: not in scope yet. AOT executables come later.
@@ -24,13 +24,6 @@ Earlier boards (V8, JetStream 3, AOT against C) measured an engine that was dele
 - [Benchmarks](https://quench.run/benchmarks/)
 - [README and build](https://github.com/butaji/quench/blob/v2-experimental/README.md)
 - [QuenchCode: one interpreter, three projections](https://quench.run/blog/quenchcode/)
-
-## Answers
-- [A runtime in Rust and QuenchCode](https://quench.run/fastest-javascript-runtime-in-rust/)
-- [Quench and memory](https://quench.run/low-memory-nodejs-alternative/)
-- [Native executables: not yet](https://quench.run/compile-javascript-to-native-executable/)
-- [Test262 and Quench: in progress](https://quench.run/test262-compliant-javascript-engine/)
-- [JavaScript for AI agents](https://quench.run/javascript-engine-for-ai-agents/)
 
 ## Optional
 - [Full text for LLMs](https://quench.run/llms-full.txt)

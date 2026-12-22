@@ -18,7 +18,7 @@
 ; ---- the entry points
 ; eval(v) called in the scope sc of the frame env (a direct eval); a non-string is the value itself
 (define (direct-eval-value v sc env)
-  (if (str? v) (eval-script (parse-script (if (strict? sc) (%symcat "'use strict';" v) v)) sc env) v))
+  (if (str? v) (eval-script (parse-script v) sc env) v))
 (define (indirect-eval-value v) (direct-eval-value v (quote ()) (quote ())))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
@@ -35,15 +35,15 @@
 ; eval code in the scope sc of the frame env: its frame holds %cv, its lexical names (and in strict code its
 ; vars); sloppy vars are declared first, in the scope the call site is in
 (define (eval-script ss sc env)
-  (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)))
+  (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if (strict? sc1) (quote ()) (eval-annex ss sc lex vars))))
     (begin
       (if (lex-clash? vars lex) (throw-syntax (quote redeclaration-in-eval)) 0)
       (if strict 0 (eval-global-check vars sc))
       (if (if strict #f (if (%null? vars) #f (in-params? sc))) (throw-syntax (quote var-in-parameter-eval)) 0)
-      (if strict 0 (declare-eval-vars vars sc env))
+      (if strict 0 (begin (declare-eval-vars vars sc env) (declare-eval-vars annex sc env)))
       (eval-frame ss sc1 (%cons (quote %cv) (if strict (app vars lex) lex)) env))))
 (define (eval-frame ss sc names env)
-  (let* ((sc2 (bind-names names sc)) (run (ecstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
+  (let* ((sc2 (%cons (eval-mark) (bind-names names sc))) (run (ecstmts (hoist-first ss) sc2)) (cv (cx-var (quote %cv) sc2)))
     (let ((env2 (push-locals (map sc-kind names) env)))
       (begin (run env2) (cv env2)))))
 
@@ -94,11 +94,11 @@
 (define (ecif s sc)
   (let ((w (cx-init (quote %cv) sc)) (t (cx (kid s 1) sc)) (a (ecstmt-opt (kid s 2) sc)) (b (ecstmt-opt (kid-or s 3) sc)))
     (fn (env) (begin (w env (quote ())) (if (truthy? (t env)) (a env) (b env))))))
-(define (ecstmt-opt s sc) (if (%null? s) (fn (env) NORMAL) (ecstmt s sc)))
+(define (ecstmt-opt s sc) (if (%null? s) (fn (env) NORMAL) (if (is-fn s) (ecblock (list1 s) sc) (ecstmt s sc))))
 (define (ecblock ss sc)
   (let ((ns (lexical-decls ss)))
     (if (%null? ns) (ecstmts (hoist-first ss) sc)
-        (let ((run (ecstmts (hoist-first ss) (bind-names ns sc))) (kinds (map sc-kind ns)))
+        (let ((run (ecstmts (hoist-block ss ss sc) (bind-names (block-binds ns) sc))) (kinds (map sc-kind (block-binds ns))))
           (fn (env) (run (push-locals kinds env)))))))
 
 ; ---- Function, GeneratorFunction, AsyncFunction and AsyncGeneratorFunction: the source
