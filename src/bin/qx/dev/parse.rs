@@ -46,6 +46,11 @@ pub fn tree_with(parser: &str, src: &[u8], name: &str) -> Result<String, String>
 
 /// The tree of `src` named `name` in language `lang` (its parser expanded once per thread).
 pub fn tree(lang: &str, src: &[u8], name: &str) -> Result<String, String> {
+    tree_with(&parser_term(lang)?, src, name)
+}
+
+/// The KQ term of language `lang`'s parser, expanded once per thread.
+pub fn parser_term(lang: &str) -> Result<String, String> {
     thread_local! {
         static PARSERS: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -57,7 +62,7 @@ pub fn tree(lang: &str, src: &[u8], name: &str) -> Result<String, String> {
             p
         }
     };
-    tree_with(&p, src, name)
+    Ok(p)
 }
 
 /// The oracle's tree for `src`, read back as KQ data so both sides print alike.

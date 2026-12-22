@@ -27,8 +27,10 @@ pub fn spec(path: &str) -> String {
 /// The KQ term of the Lua chunk whose tree is `tree`, run with the arguments `args` as its `arg`
 /// table: `lua.qc`'s definitions and the call, expanded by `surface.qc`. An argument is read as a KQ
 /// datum, so a number is an int and anything else a symbol.
+/// The chunk's `load` parses with the Lua front end, which the term binds as `lua-parser-fn`.
 pub fn kq_term(tree: &str, args: &[&str]) -> Result<String, String> {
-    kq_term_with(tree, &format!("(quote ({}))", args.join(" ")))
+    let run = expand(&format!("{}\n(lua-run-p lua-parser-fn (quote {tree}) (quote ({})))", lua_spec(), args.join(" ")))?;
+    Ok(format!("((fn (lua-parser-fn) {run}) {})", parse::parser_term("lua")?))
 }
 
 /// The program text of the Lua language: the shared core, the number text, the pattern matcher and the
