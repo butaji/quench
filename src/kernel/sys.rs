@@ -172,11 +172,18 @@ fn run_one(argv: &[String], limit: Duration) -> Ran {
 }
 
 /// `(%sys-run JOBS LIMIT-MS)`: runs each job (a list: the program, then its arguments; a first word
-/// ending in / is the directory it runs in) on all cores, each
+/// ending in / is the directory it runs in; an int before it, a shorter limit for that job) on all cores, each
 /// killed after LIMIT-MS; the number of jobs. Their results replace the previous run's.
 pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let jobs: Vec<Vec<String>> = items(&lift(a[0])).iter().map(|j| items(j).iter().map(text).collect()).collect();
-    let limit = Duration::from_millis(m.int(a[1]).ok_or("%sys-run: the limit is an int")?.max(0) as u64);
+    let ms = |n: i64| Duration::from_millis(n.max(0) as u64);
+    let limit = ms(m.int(a[1]).ok_or("%sys-run: the limit is an int")?);
+    let jobs: Vec<(Duration, Vec<String>)> = items(&lift(a[0]))
+        .iter()
+        .map(|j| match items(j).split_first() {
+            Some((Value::Int(n), rest)) => (ms(*n).min(limit), rest.iter().map(text).collect()),
+            _ => (limit, items(j).iter().map(text).collect()),
+        })
+        .collect();
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from).min(jobs.len().max(1));
     let mut ran: Vec<(usize, Ran)> = std::thread::scope(|s| {
@@ -187,7 +194,7 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(j) = jobs.get(i) else { break };
-                        out.push((i, run_one(j, limit)));
+                        out.push((i, run_one(&j.1, j.0)));
                     }
                     out
                 })
