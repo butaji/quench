@@ -17,7 +17,7 @@
                   (format-go f (%cdr r) xs (+ i 1) (tpush (%car r) acc)))))))
 (define (format-item f j xs i)
   (let* ((be (span-end f j)) (L (tcode f be)))
-    (cond ((>= i (dlen xs)) (bad-arg (+ i 1) "string.format" "no value"))
+    (cond ((>= i (len xs)) (bad-arg (+ i 1) "string.format" "no value"))
           ((<= 22 (+ (- be j) 1)) (lua-error "invalid format (too long)"))
           (else (format-conv f j be L xs i)))))
 (define (span-end f k) (if (fmt-span? (tcode f k)) (span-end f (+ k 1)) k))
