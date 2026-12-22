@@ -5,7 +5,7 @@
 //! ```text
 //! (unit FUNC...)
 //! FUNC  (func NAME SIG BLOCK...)                 the first block is the entry: its params are the function's
-//! SIG   (CC (TYPE...) (TYPE...))                 CC: preserve-none | tail | system; TYPE: i8 i16 i32 i64 f32 f64
+//! SIG   (CC (TYPE...) (TYPE...))                 CC: tail | system; TYPE: i8 i16 i32 i64 f32 f64
 //! BLOCK (block LABEL (PARAM...) [cold] INST...)  PARAM: NAME (an i64) or (NAME TYPE)
 //! INST  (= NAME OP ARG...)                       one result
 //!       (= (NAME...) OP ARG...)                  several (calls, sadd_overflow)
@@ -152,7 +152,6 @@ fn signature(b: &Blocks, r: Ref, module: &Unit) -> R<Signature> {
     let [cc, params, rets] = b.list(r).ok_or("a signature is (CC PARAMS RETS)")? else { return Err(format!("signature: {}", text(b, r))) };
     let mut sig = module.make_signature();
     sig.call_conv = match sym(b, *cc)? {
-        "preserve-none" => CallConv::PreserveNone,
         "tail" => CallConv::Tail,
         "system" => sig.call_conv,
         c => return Err(format!("no calling convention {c}")),
