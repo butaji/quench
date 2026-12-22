@@ -13,7 +13,7 @@
 //! ```
 //! An ARG is a value's name, an integer, a TYPE, condition code, FLAGS or a target `(LABEL ARG...)`.
 //! FLAGS is a list of `trusted notrap aligned readonly can_move` and `(region N)`, Cranelift's alias
-//! region of user id N. The ops (CLIF names): iconst TYPE N, f64const BITS; iadd isub imul
+//! region of user id N. The ops (CLIF names): iconst TYPE N, f64const F (a float, or its bits as an integer); iadd isub imul
 //! udiv sdiv urem srem band bor bxor ishl ushr sshr; clz ineg bnot; fadd fsub fmul fdiv; fneg sqrt
 //! floor; icmp CC a b; fcmp CC a b; sadd_overflow ssub_overflow; select; bitcast ireduce uextend
 //! sextend fcvt_from_sint fcvt_to_sint_sat TYPE a; load TYPE FLAGS addr OFF, uload8 uload16 uload32
@@ -267,12 +267,14 @@ impl<'a> Fn<'a, '_> {
         Ok(f)
     }
 
-    fn val(&self, r: Ref) -> R<Value> {
+    /// The value an operand names; an int operand is that i64 constant.
+    fn val(&mut self, r: Ref) -> R<Value> {
+        if let Ref::Int(i) = r { return Ok(self.builder.ins().iconst(types::I64, i)) }
         let name = sym(self.b, r)?;
         self.vals.get(name).copied().ok_or_else(|| format!("no value {name}"))
     }
 
-    fn vals(&self, rs: &[Ref]) -> R<Vec<Value>> {
+    fn vals(&mut self, rs: &[Ref]) -> R<Vec<Value>> {
         rs.iter().map(|&r| self.val(r)).collect()
     }
 
@@ -330,14 +332,20 @@ impl<'a> Fn<'a, '_> {
     fn op(&mut self, op: &str, a: &'a [Ref]) -> R<Vec<Value>> {
         let b = self.b;
         let arg = |i: usize| a.get(i).copied().ok_or_else(|| format!("{op}: missing argument {i}"));
-        let v = |s: &Self, i: usize| s.val(arg(i)?);
+        let v = |s: &mut Self, i: usize| s.val(arg(i)?);
         let one = |x: Value| Ok(vec![x]);
                 match op {
             "iconst" => {
                 let (t, n) = (ty(b, arg(0)?)?, int(b, arg(1)?)?);
                 one(self.builder.ins().iconst(t, n))
             }
-            "f64const" => one(self.builder.ins().f64const(f64::from_bits(int(b, arg(0)?)? as u64))),
+            "f64const" => {
+                let f = match b.atom(arg(0)?) {
+                    Atom::Float(f) => f,
+                    _ => f64::from_bits(int(b, arg(0)?)? as u64),
+                };
+                one(self.builder.ins().f64const(f))
+            }
             "iadd" | "isub" | "imul" | "udiv" | "sdiv" | "urem" | "srem" | "band" | "bor" | "bxor" | "ishl" | "ushr" | "sshr" | "fadd" | "fsub" | "fmul" | "fdiv" => {
                 let (x, y) = (v(self, 0)?, v(self, 1)?);
                 let i = self.builder.ins();

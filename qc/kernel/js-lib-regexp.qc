@@ -118,7 +118,7 @@
     (def-accessor RXP (quote hasIndices) (rx-flag-getter (quote hasIndices) RXF-D) (quote ()) 4)))
 (define (install-regexp g)
   (let ((R (ctor g (quote RegExp) 2 RXP (fn (this args nt) (regexp-ctor this args nt)))))
-    (begin (install-regexp-proto) (install-regexp-methods) (install-regexp-symbols g) (install-string-regexp) R)))
+    (begin (install-regexp-proto) (install-regexp-methods) (install-regexp-symbols g) R)))
 
 ; ---- the well-known symbols of RegExp, and RegExp.prototype[@@match], [@@matchAll], [@@replace], [@@search], [@@split] ----
 (define SYM-MATCH (mksym (quote Symbol.match)))

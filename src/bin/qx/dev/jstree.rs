@@ -9,9 +9,10 @@ pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
     super::parse::tree("js", src, name)
 }
 
-/// The KQ term of the script whose tree is `tree`: `lang.qc`, the shared lib, `js.qc`, then every
-/// `qc/kernel/js-*.qc` (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by
-/// `surface.qc`. The RegExp pattern parser is bound as a closed term: `js-regex-parse` is its grammar's entry.
+/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc`
+/// (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
+/// eval and `Function` parse with the JS front end, which the term binds as `js-parser-fn`;
+/// RegExp patterns parse with the same grammar's `js-regex-parse`.
 pub fn kq_term(tree: &str) -> Result<String, String> {
     let dir = super::root().join("qc/kernel");
     let mut parts: Vec<String> = std::fs::read_dir(&dir)
@@ -25,8 +26,8 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));
     }
-    let program = expand(&format!("{text}\n(js-run (quote {tree}))"))?;
-    Ok(format!("((fn (js-regex-parse) {program}) {})", super::parse::parser_term("js-regex")?))
+    let run = expand(&format!("{text}\n(js-run-p js-parser-fn (quote {tree}))"))?;
+    Ok(format!("((fn (front) ((fn (js-parser-fn js-regex-parse) {run}) (%car front) (%cdr front))) {})", super::parse::parser_term("js-front")?))
 }
 
 /// `qx jstree FILE.js`: prints the script's tree as KQ data.

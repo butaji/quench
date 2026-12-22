@@ -2,7 +2,7 @@
 ; cores of string.find, gmatch and gsub. Positions are 0-based byte indexes; %symbyte gives -1 past the end, so no
 ; length is kept. Inside the matcher failure is #f and success is a pair.
 ;   nodes: (chr C) (any) (set NEG ITEMS) (seq N...) (alt A B) (rep N MIN MAX GREEDY) (group I N) (pos I)
-;          (bol) (eol) (mbol) (meol) (wordb NEG) (backref I CI) (balance X Y) (frontier SET)
+;          (bol) (eol) (lteol) (mbol) (meol) (wordb NEG) (backref I CI) (balance X Y) (frontier SET)
 ;          (ahead NEG N) (behind NEG N) (named ALIST N)  (named: the JS top node; ALIST is (SYM . I) per group)
 ;   set items: (C . C) ranges, class symbols, (not . CLASS) for a complemented class
 ;   captures: alist of (I . VAL), VAL = (S . E) for a group, the position int for (pos I); newest first
@@ -98,6 +98,13 @@
       (if (re-set-match set (re-zero (%symbyte s i))) (k i caps) #f)))
 (define (re-word-at s j) (re-class? (quote word) (%symbyte s j)))
 (define (re-newline? c) (if (%eq c 10) 1 (%eq c 13)))
+(define (re-final-lt? s i)                                         ; the bytes from i: none, or one line terminator sequence
+  (let ((c (%symbyte s i)) (d (%symbyte s (+ i 1))))
+    (cond ((< c 0) 1)
+          ((%eq c 10) (< d 0))
+          ((%eq c 13) (if (< d 0) 1 (if (%eq d 10) (< (%symbyte s (+ i 2)) 0) 0)))
+          ((%eq c 226) (if (%eq d 128) (if (re-in? (%symbyte s (+ i 2)) 168 169) (< (%symbyte s (+ i 3)) 0) 0) 0))
+          (else 0))))
 (define (re-wordb node s i caps k)                                 ; \b (NEG 0) or \B (NEG 1) at i
   (let ((same (%eq (re-word-at s (%sub i 1)) (re-word-at s i))))
     (if (%eq (re-n node 1) same) (k i caps) #f)))
@@ -126,6 +133,7 @@
         ((%eq? (%car node) (quote bol)) (if (= i 0) (k i caps) #f))
         ((%eq? (%car node) (quote eol)) (if (< (%symbyte s i) 0) (k i caps) #f))
         ((%eq? (%car node) (quote backref)) (re-backref (re-n node 1) (re-n node 2) s i caps k))
+        ((%eq? (%car node) (quote lteol)) (if (re-final-lt? s i) (k i caps) #f))
         ((%eq? (%car node) (quote mbol)) (if (if (%eq i 0) 1 (re-newline? (%symbyte s (%sub i 1)))) (k i caps) #f))
         ((%eq? (%car node) (quote meol)) (if (if (%lt (%symbyte s i) 0) 1 (re-newline? (%symbyte s i))) (k i caps) #f))
         ((%eq? (%car node) (quote wordb)) (re-wordb node s i caps k))

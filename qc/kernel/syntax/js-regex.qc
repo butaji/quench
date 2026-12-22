@@ -52,6 +52,8 @@
 (define (rx-alts xs) (if (%null? (%cdr xs)) (%car xs) (list (quote alt) (%car xs) (rx-alts (%cdr xs)))))
 (define (rx-anchor c)
   (if (%eq c 94) (if RX-M (list (quote mbol)) (list (quote bol))) (if RX-M (list (quote meol)) (list (quote eol)))))
+(define (rx-esc-anchor b)                                          ; \A start, \z end, \Z end or before a final line end
+  (case b ((65) (list (quote bol))) ((122) (list (quote eol))) ((90) (list (quote lteol))) (else (list (quote wordb) (if (%eq b 66) 1 0)))))
 (define (rx-names-alist xs)                                        ; (SYMBOL . GROUP) per named group, newest first
   (if (%null? xs) (quote ())
       (%cons (%cons (%symbytes (rx-utf8-all (%car (%car xs)))) (%cdr (%car xs))) (rx-names-alist (%cdr xs)))))
@@ -79,7 +81,7 @@
   (set! N (count pat 0)) (set! SRC (fill-block (%alloc N) pat 0)) (set! RX-END N)
   (if (if (mem? 117 fl) (mem? 118 fl) 0) (rx-err) 0)
   (if (rx-no-dup? fl) 0 (rx-err))
-  (if (all-in? fl (quote (100 103 105 109 115 117 118 121))) 0 (rx-err))
+  (if (flags-known? fl) 0 (rx-err))
   (set! RX-U (if (mem? 117 fl) 1 (mem? 118 fl))) (set! RX-V (mem? 118 fl))
   (rx-set-flags! (rx-flags-of fl))
   (rx-scan!)
@@ -133,13 +135,13 @@
     (while (if (%lt POS RX-END) (if (%eq (rc) 124) 0 (if (%eq (rc) 41) 0 1)) 0)
       (set! ts (rx-term! ts)))
     (%cons (quote seq) (rev ts (quote ())))))
-(define (rx-anchor-esc? b) (mem? b (quote (98 66))))              ; \b and \B
+(define (rx-anchor-esc? b) (case b ((98 66) 1) ((65 122 90) RX-U) (else 0)))   ; \b \B, and \A \z \Z in u and v mode
 ; one term onto the reversed list ts
 (define (rx-term! ts)
   (let ((c (rc)))
     (cond ((if (%eq c 94) 1 (%eq c 36)) (adv! 1) (%cons (rx-anchor c) ts))
           ((if (%eq c 92) (rx-anchor-esc? (rc1)) 0)
-           (let ((b (rc1))) (adv! 2) (%cons (list (quote wordb) (if (%eq b 66) 1 0)) ts)))
+           (let ((b (rc1))) (adv! 2) (%cons (rx-esc-anchor b) ts)))
           ((%eq c 40) (let ((g (rx-group!))) (%cons (if RX-QUANT (rx-quantified! g) g) ts)))
           (else (%cons (rx-quantified! (rx-atom! c)) ts)))))
 ; a group at ( ; sets RX-QUANT to 1 when it can take a quantifier
@@ -273,7 +275,7 @@
 (define (rx-escape-value! cls)
   (let ((c (rc)))
     (cond ((%lt c 0) (rx-err))
-          ((mem? c (quote (100 68 115 83 119 87)))
+          ((case c ((100 68 115 83 119 87) 1) (else 0))
            (adv! 1) (set! RX-CLS (rx-node T-Short (list (rx-str (list c))))) -1)
           ((if (%eq c 112) 1 (%eq c 80))
            (if RX-U
@@ -295,7 +297,7 @@
 (define (rx-identity! cls)
   (let ((c (rc)))
     (if RX-U
-        (if (mem? c (quote (94 36 92 46 42 43 63 40 41 91 93 123 125 124 47)))
+        (if (case c ((94 36 92 46 42 43 63 40 41 91 93 123 125 124 47) 1) (else 0))
             (begin (adv! 1) c)
             (if (if cls (%eq c 45) 0) (begin (adv! 1) c) (rx-err)))
         (let ((v (cp-at POS))) (adv! CP-LEN) v))))

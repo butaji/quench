@@ -1,5 +1,5 @@
 //! `qx job TIER KIND FILE [ARGS...]`: one program on one tier of the kernel, its outcome on stdout (the
-//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check.qc) runs these as its jobs.
+//! value as `show` prints it, or `error: MESSAGE`). `qx check` (qc/qx/check/) runs these as its jobs.
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
@@ -16,7 +16,9 @@ use super::lua_kernel::{compiled, expand, kq_term, kq_term_with};
 use super::parse;
 
 const EVALUATOR: &str = "qc/kernel/eval.qc";
-const MIX_SRC: &str = "qc/kernel/mix.qc";
+/// The one mix: the specializer and its residual cleanup, then the binding-time analysis whose `mix`
+/// drives them.
+const MIX_SRC: [&str; 3] = ["qc/kernel/spec.qc", "qc/kernel/clean.qc", "qc/kernel/bta.qc"];
 
 fn outcome(r: Result<Value, String>) -> String {
     r.map_or_else(|e| format!("error: {e}"), |v| text(&v))
@@ -37,7 +39,7 @@ fn meta(program: &str) -> String {
 
 /// mix of `program` under `division` (a KQ list of (name value) pairs; unlisted names are dynamic).
 pub fn mix_residual(program: &str, division: &str) -> Result<Value, String> {
-    let mix = expand(compiled(MIX_SRC))?;
+    let mix = expand(&format!("{}\nmix", MIX_SRC.map(compiled).join("\n")))?;
     let v = ql::kernel::run_source(format!("(let ((mix {mix}\n)) (mix (quote {program}\n) (quote {division})))").as_bytes())?;
     match &v {
         Value::Pair(p) if matches!(&p.0, Value::Sym(s) if &**s == "mix-error") => Err(show(&p.1)),
@@ -81,6 +83,7 @@ fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, Stri
     Ok(match tier {
         "cek" => cek(&t),
         "bc" => bc(&t),
+        "clif" => outcome(ql::kernel::native::run(t.as_bytes())),
         "data" => ql::kernel::run_source(t.as_bytes()).map_or_else(|e| format!("error: {e}"), |v| write(&v)),
         "meta" => meta(&t),
         "mix" => mix_residual(&t, "()").map_or_else(|e| format!("error: {e}"), |r| cek(&write(&r))),

@@ -1,0 +1,12 @@
+; => (100 200 0 -7 0 300 first second 10 20 10)
+(define (f k)
+  (case k
+    ((1 2 3) 100)
+    ((4) 200)
+    ((-7) -7)
+    ((5) (quote first))
+    ((5 6) (quote second))))
+(list (f 2) (f 4) (f 9) (f -7) (f 0) (case 3 ((3 3) 300)) (f 5) (f 6)
+      (case 1 ((1 a) 10) ((b) 20))
+      (case (quote b) ((1 a) 10) ((b) 20))
+      (case (quote a) ((1 a) 10)))
