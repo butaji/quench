@@ -48,7 +48,10 @@
   (say-term (quote (case (%car in) ((bta) (bta (nth in 1) (nth in 2))) ((mix) (mix (nth in 1) (nth in 2))) ((why) (let ((r (mix (nth in 1) (nth in 2)))) (list r (nth (mix-why (nth in 1) (nth in 2)) 3)))) (else (mix-reversed (nth in 1) (nth in 2))))))))
 (define (native-job f) (job (quote native) (quote qc) f (quote ())))
 (define (native-term name t) (let ((f (tmp name))) (begin (%sys-write f (%sys-show t)) (native-job f))))
-(define (image-of o) (text (line (bytes o))))
+(define (image-of o)
+  (let ((path (text (line (bytes o)))))
+    (if (suffix? (quote .img) path) path
+        (begin (say (list (quote "native image build failed: ") path)) (%exit 1)))))
 (define (mix-image name) (native-job (offline-file name (OFFLINE) (%sys-show (OFFLINE-MAIN)))))
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))
@@ -84,8 +87,4 @@
 
 (define (rust-files) (keep (fn (f) (suffix? (quote .rs) f)) (map text (split-lines (bytes (%car (run-jobs (list (list (quote find) (quote src) (quote -name) (quote *.rs))))))))))
 (define (rust-lines) (sum (map (fn (f) (lines (bytes (%sys-read f)))) (rust-files))))
-(define (rust-verdict n)
-  (let ((lim (limit-of (quote rust-lines))))
-    (if (if lim (< lim n) #f) (cat (list (itos n) (quote " > ") (itos lim) (quote " (goal 2000)")))
-        (begin (if (if lim (< n lim) #t) (set-limits! (list (list (quote rust-lines) n))) 0) #t))))
-(define (laws) (list (list (quote rust-lines) (rust-verdict (rust-lines)))))
+(define (laws) (list (list (quote rust-lines) (shrink-verdict (quote rust-lines) (rust-lines)))))
