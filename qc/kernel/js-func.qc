@@ -35,10 +35,10 @@
             (if (callable? f) (ordinary-has-instance f v) (throw-type (quote not-callable)))
             (truthy? (js-call h f (list1 v)))))))
 (define (ordinary-has-instance f v)
-  (if (bound-fn? f) (js-instanceof v (bound-target f))
+  (if (not (callable? f)) #f (if (bound-fn? f) (js-instanceof v (bound-target f))
       (if (not (obj? v)) #f
           (let ((p (js-get f (quote prototype))))
-            (if (obj? p) (proto-chain-has? (get-proto v) p) (throw-type (quote not-object)))))))
+            (if (obj? p) (proto-chain-has? (get-proto v) p) (throw-type (quote not-object))))))))
 (define BOUND-TARGET (%alloc 1))
 (define (bound-fn? f) (let ((k (%load f 5))) (if (%eq? k (quote bound)) #t (%eq? k (quote bctor)))))
 (define (bound-target f) ((%load f 3) (quote ()) (quote ()) BOUND-TARGET))
