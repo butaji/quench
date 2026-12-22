@@ -6,9 +6,10 @@
   (begin (if (%null? (%load w (W-DUE))) (begin (%store w (W-DUE) (rev (%load w (W-JOBS)))) (%store w (W-JOBS) (quote ()))) 0)
          (let ((due (%load w (W-DUE))))
            (if (%null? due) (quote ()) (begin (%store w (W-DUE) (%cdr due)) (%car due))))))
+(define (run-timer w t) (if (%null? t) 0 (begin (guarded (fn () (jt-call t))) (run-jobs w))))
 (define (run-jobs w)
   (let ((job (begin (fr-idle w) (pm-dequeue w))))
-    (if (%null? job) (if (at-timed? w) (begin (ag-round w) (run-jobs w)) 0)
+    (if (%null? job) (if (at-timed? w) (begin (ag-round w) (run-jobs w)) (run-timer w (jt-take! w)))
         (begin (guarded job) (%store w (W-KEPT) (quote ())) (ag-tick w) (run-jobs w)))))
 
 (define (unhandled w) (%load w (W-UNHANDLED)))
