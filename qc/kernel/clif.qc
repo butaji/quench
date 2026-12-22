@@ -22,10 +22,6 @@
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (define (tab-fill t xs) (if (%null? xs) t (begin (tab-put! t (%car xs) 1) (tab-fill t (%cdr xs)))))
 (define (lookup x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (lookup x (%cdr al)))))
-(define (cadr x) (%car (%cdr x)))
-(define (caddr x) (%car (%cdr (%cdr x))))
-(define (cadddr x) (%car (%cdr (%cdr (%cdr x)))))
-(define (nth4 s) (cadddr (%cdr s)))
 (define (pair? x) (%eq? (%kind x) (quote list)))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
@@ -34,9 +30,9 @@
 (cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS HDRS STATE
  ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ LIT-IDS NLITS DATA-SITE OP-ROWS FACTS TRAIL DATA
  QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS READS JOINED JOIN-AT NCELLS SET-IDS TEST-SETS NSETS SELECTORS STATED-ROWS SHAPES TAKES GIVES FITTED PROOF-READ FNS FN-NAMES MAIN-VALS HERE BRANCH FILLED DEFS
- WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE ADDRESSED CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
+ WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
  PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
-  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN NEW-FNS WEIGHTS COPY-LIMIT ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
+  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN WEIGHTS COPY-LIMIT BUILDERS INSTANCES USES OWN-INSTANCE USE ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
 (define (fail msg) (shift abort (list (quote clif-error) msg)))
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
@@ -60,12 +56,8 @@
 (define (rn-pop! cx x) (let ((b (tab-at (%load cx RN) x))) (let ((s (%load b 0))) (if (pair? s) (%store b 0 (%cdr s)) 0))))
 (define (rn-pushes! cx xs nxs) (if (pair? xs) (if (pair? nxs) (begin (rn-push! cx (%car xs) (%car nxs)) (rn-pushes! cx (%cdr xs) (%cdr nxs))) 0) 0))
 (define (rn-pops! cx xs) (if (%null? xs) 0 (begin (rn-pop! cx (%car xs)) (rn-pops! cx (%cdr xs)))))
-(define (part d i) (if (pair? d) (if (%eq i 0) (%car d) (part (%cdr d) (%sub i 1))) (fail (quote no-such-part))))
 (define (int-in-term d) (if (%eq? (%kind d) (quote int)) d (fail (list (quote not-a-number) d))))
 (define (const-in d) (if (pair? d) (list (quote quote) (part d 1)) d))
-(define (name-in-term d) (if (sym? d) d (fail (list (quote not-a-name) d))))
-(define (names-in d) (if (pair? d) (let ((x (name-in-term (%car d)))) (%cons x (names-in (%cdr d)))) (quote ())))
-(define (binds-in d) (if (pair? d) (let ((b (%car d))) (%cons (%cons (part b 0) (part b 1)) (binds-in (%cdr d)))) (quote ())))
 (define (rename cx t)
   (cond ((sym? t) (let ((st (rn-stack cx t))) (if (%null? st) t (%car st))))
         ((pair? t) (rename-form cx (%car t) t))
@@ -79,11 +71,11 @@
                     (let ((res (list (quote fn) nps (rename cx (part t 2)))))
                       (begin (rn-pops! cx ps) res))))))
         ((%eq? h (quote let))
-         (let ((bs (binds-in (part t 1))))
-           (let ((xs (names-in (map (fn (b) (%car b)) bs))))
+         (let ((bs (let-binds (part t 1))))
+           (let ((xs (map (fn (b) (%car b)) bs)))
              (let ((nxs (map (fn (x) (fresh cx x)) xs)))
                (begin (rn-pushes! cx xs nxs)
-                      (let ((res (list (quote let) (zip2 nxs (map (fn (b) (rename cx (%cdr b))) bs)) (rename cx (part t 2)))))
+                      (let ((res (list (quote let) (zip2 nxs (map (fn (b) (rename cx (cadr b))) bs)) (rename cx (part t 2)))))
                         (begin (rn-pops! cx xs) res)))))))
         ((%eq? h (quote shift))
          (let ((k (name-in-term (part t 1))))
