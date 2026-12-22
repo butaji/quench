@@ -1,6 +1,6 @@
 (define (finish ds main)
-  (let ((r (let ((s (share-alike ds main))) (inline-all (%car s) (%cdr s)))))
-    (let ((d (results (map (fn (d) (list (%car d) (nth d 1) (tidy (nth d 2)))) (%car r)) (tidy (nth r 1)))))
+  (let ((r (let ((s (inline-all ds main))) (share-alike (%car s) (%cdr s)))))
+    (let ((d (results (map (fn (d) (list (%car d) (nth d 1) (tidy (nth d 2)))) (%car r)) (tidy (%cdr r)))))
       (let ((fs (%car d)) (m (%cdr d)))
         (short-names (with-consts (clean (if (%null? fs) m (list (quote let) (fn-binds-of fs) m)) 8)))))))
 
@@ -344,9 +344,11 @@
             (let ((live (peel gm used-once used-more)))
               (let ((lset (hm-names live 1 (hm-new 256))) (dmap (hm-defs defs (hm-new 256))))
                 (let ((done (hm-new 256)))
-                  (list (map (fn (d) (list (%car d) (%car (%cdr d)) (rewrite done (%car (%cdr (%cdr d))) dmap lset)))
-                             (keep (fn (d) (hm-get lset (%car d))) defs))
-                        (rewrite done main dmap lset)))))))))))
+                  (%cons (inlined defs done dmap lset) (rewrite done main dmap lset)))))))))))
+(define (inlined ds done defs live)
+  (if (%null? ds) ds
+      (let* ((d (%car ds)) (rest (inlined (%cdr ds) done defs live)))
+        (if (hm-get live (%car d)) (%cons (%cons (%car d) (%cons (%car (%cdr d)) (%cons (rewrite done (%car (%cdr (%cdr d))) defs live) (%cdr (%cdr (%cdr d)))))) rest) rest))))
 
 (define (fn-binds-of defs)
   (map (fn (d) (list (%car d) (list (quote fn) (%car (%cdr d)) (%car (%cdr (%cdr d)))))) defs))
