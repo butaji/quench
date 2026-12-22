@@ -1,5 +1,5 @@
 ; syntax/js.qc: ECMAScript's phrase grammar on syntax/core.qc, syntax/js-lex.qc and syntax/js-regex.qc, LL(1) with lexer modes (a `/` is
-; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse BYTES NAME GOAL)
+; rescanned as a regex where an operand starts, a `}` as a template's continuation). (js-parse TEXT NAME GOAL)
 ; is the tree js.qc and the JS compiler read, or (error . MESSAGE). The tree: a node is ((str TAG) kid...); a
 ; name or a string (str BYTE...), flags ints 0/1, an absent kid (). Arrow parameters and assignment targets
 ; are parsed as expressions and then read as patterns (the cover grammars).
@@ -67,9 +67,9 @@
               (unexpected)))))
 
 ; ---- programs, directives, statement lists ----
-(define (js-parse bytes name goal)
+(define (js-parse src name goal)
   (parse-run (fn ()
-    (src-open! bytes (%symbytes name))
+    (src-open! src name)
     (set! GOAL goal) (set! STRICT (%eq? goal (quote module))) (set! IN-FN 0) (set! IN-GEN 0) (set! IN-ASYNC 0)
     (set! ALLOW-IN 1) (set! PARENS (%alloc 1024)) (set! LINE-START 1)
     (set! IN-PARAMS 0) (set! IN-STATIC 0) (set! ASYNC-HEAD 0) (set! LEX-DECL 0) (set! TRAIL (quote ()))

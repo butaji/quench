@@ -1528,7 +1528,7 @@
 (define (thrown-text v)
   (let ((r (reset (%cons OK (if (obj? v) (%symcat (%symcat (to-string (js-get v (quote name))) (%symbytes (quote (58 32)))) (to-string (js-get v (quote message)))) (to-string v))))))
     (if (%eq? (%car r) OK) (%cdr r) (quote unprintable))))
-; eval and Function parse with the JS front end the run was given (PARSE): (PARSE BYTES NAME GOAL) is a tree
+; eval and Function parse with the JS front end the run was given (PARSE): (PARSE TEXT NAME GOAL) is a tree
 (define PARSE ())
 (define (js-run-p parse tree) (begin (set! PARSE parse) (js-run tree)))
 (define (js-run tree)

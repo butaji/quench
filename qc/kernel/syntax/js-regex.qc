@@ -82,7 +82,7 @@
       (set! SRC src) (set! N n) (set! POS pos)
       r)))
 (define (rx-run pat fl)
-  (set! N (count pat 0)) (set! SRC (fill-block (%alloc N) pat 0)) (set! RX-END N)
+  (set! SRC (%symbytes pat)) (set! N (%byte-len SRC)) (set! RX-END N)
   (if (if (mem? 117 fl) (mem? 118 fl) 0) (rx-err) 0)
   (if (rx-no-dup? fl) 0 (rx-err))
   (if (flags-known? fl) 0 (rx-err))

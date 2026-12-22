@@ -10,7 +10,7 @@ use ql::kernel::{Value, show, write};
 use super::lua_kernel::{compiled, expand};
 
 /// A language: its name, the files of its grammar (the core first), and its entry, a function of the
-/// source's bytes and the chunk's name.
+/// source text and the chunk's name.
 /// Files per compiled batch.
 const BATCH: usize = 32;
 
@@ -63,10 +63,10 @@ pub struct Input<'a> {
     pub module: bool,
 }
 
-/// The call of the parser bound to `p` on `input`: (p BYTES NAME GOAL).
+/// The call of the parser bound to `p` on `input`: (p TEXT NAME GOAL), the texts made once at this edge.
 fn call(input: &Input<'_>) -> String {
     let goal = if input.module { "module" } else { "script" };
-    format!("(p {} {} (quote {goal}))", byte_list(input.src), byte_list(input.name.as_bytes()))
+    format!("(p (%symbytes {}) (%symbytes {}) (quote {goal}))", byte_list(input.src), byte_list(input.name.as_bytes()))
 }
 
 /// The result of one parse: the tree's KQ text, or the language's error.

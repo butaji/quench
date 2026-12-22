@@ -5,7 +5,7 @@
 ; Everything else is shared: the source cursor, byte classes, line breaks, text and names, numerals,
 ; punctuator tries, the token cursor (mark, peek, test, expect), errors, and precedence climbing.
 ;
-; The source is a block of bytes (any bytes: a symbol would need UTF-8). POS is 0-based. A token is its
+; The source is a text (a symbol: any bytes), read in place by %symbyte, which is -1 past its end. POS is 0-based. A token is its
 ; kind TK (a keyword's or punctuator's symbol, or <name> <string> <int> <float> <eof> ...), its value
 ; TV, its line TLINE and its span TSTART..TEND. A parse error leaves the parse: (error . MESSAGE).
 (define SRC 0) (define N 0) (define POS 0) (define LINE 1) (define CHUNK (quote ?))
@@ -13,13 +13,12 @@
 (define PREV-END 0) (define PREV-LINE 1)
 ; ---- the source ----
 (define (count xs n) (if (%null? xs) n (count (%cdr xs) (%add n 1))))
-(define (fill-block b xs i) (if (%null? xs) b (begin (%store b i (%car xs)) (fill-block b (%cdr xs) (%add i 1)))))
-(define (src-open! bytes chunk)
-  (set! N (count bytes 0)) (set! SRC (fill-block (%alloc N) bytes 0)) (set! CHUNK chunk)
+(define (src-open! src chunk)
+  (set! N (%byte-len src)) (set! SRC src) (set! CHUNK chunk)
   (set! POS 0) (set! LINE 1) (set! TK (quote <eof>)) (set! TV ()) (set! TLINE 1) (set! TSTART 0) (set! TEND 0)
   (set! PREV-END 0) (set! PREV-LINE 1))
 ; the byte at p, -1 past the end
-(define (at p) (if (%lt p N) (%load SRC p) -1))
+(define (at p) (%symbyte SRC p))
 (define (cur) (at POS))
 (define (next) (at (%add POS 1)))
 (define (adv! n) (set! POS (%add POS n)))
@@ -44,8 +43,9 @@
 ; ---- text ----
 ; the bytes a..b-1, a list
 (define (bytes a b) (bytes-into a (%sub b 1) (quote ())))
-(define (bytes-into a i acc) (if (%lt i a) acc (bytes-into a (%sub i 1) (%cons (%load SRC i) acc))))
-(define (text a b) (%symbytes (bytes a b)))
+(define (bytes-into a i acc) (if (%lt i a) acc (bytes-into a (%sub i 1) (%cons (%symbyte SRC i) acc))))
+(define (text a b) (let ((t (%bytes-new (%sub b a)))) (text-fill t a b 0)))
+(define (text-fill t p b i) (if (%lt p b) (begin (%byte-set t i (%symbyte SRC p)) (text-fill t (%add p 1) b (%add i 1))) t))
 (define (tk1 c) (%symbytes (%cons c (quote ()))))
 (define (mem? x xs) (if (%null? xs) 0 (if (%eq? x (%car xs)) 1 (mem? x (%cdr xs)))))
 (define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
