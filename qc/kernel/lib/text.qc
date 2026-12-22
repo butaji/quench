@@ -9,14 +9,14 @@
 (define (tlen s) (%byte-len s))                 ; byte count
 (define (tclip x lo hi) (cond ((< x lo) lo) ((< hi x) hi) (else x)))   ; x clamped into [lo, hi]
 (define (trev xs acc) (if (%null? xs) acc (trev (%cdr xs) (%cons (%car xs) acc))))  ; xs reversed onto acc
-(define (tbuild acc) (tfrom (trev acc '())))       ; codes accumulated in reverse -> symbol, one tfrom
-(define (tpush-range s a b acc) (if (<= b a) acc (tpush-range s (+ a 1) b (%cons (tcode s a) acc))))  ; [a,b) onto acc
+(define (tbuild acc) (%symbytes (trev acc '())))       ; codes accumulated in reverse -> symbol, one tfrom
+(define (tpush-range s a b acc) (if (<= b a) acc (tpush-range s (+ a 1) b (%cons (%symbyte s a) acc))))  ; [a,b) onto acc
 (define (tpush s acc) (tpush-range s 0 (%byte-len s) acc))   ; all bytes of s onto acc (push in forward order)
-(define (tcodes-back s a b acc) (if (<= b a) acc (tcodes-back s a (- b 1) (%cons (tcode s (- b 1)) acc))))
-(define (tpiece s a b) (tfrom (tcodes-back s a b '())))  ; the substring [a, b), no clamp
+(define (tcodes-back s a b acc) (if (<= b a) acc (tcodes-back s a (- b 1) (%cons (%symbyte s (- b 1)) acc))))
+(define (tpiece s a b) (%symbytes (tcodes-back s a b '())))  ; the substring [a, b), no clamp
 (define (tcodes s i j)                             ; codes of [i, j) as a list, clamped
   (let* ((n (%byte-len s)) (a (tclip i 0 n)) (b (tclip j a n))) (tcodes-back s a b '())))
-(define (tsub s i j) (tfrom (tcodes s i j)))       ; [i, j) clamped; j < i gives ""
+(define (tsub s i j) (%symbytes (tcodes s i j)))       ; [i, j) clamped; j < i gives ""
 (define (tjoin-acc xs sep acc)                     ; xs nonempty: pieces and separators pushed in order
   (if (%null? (%cdr xs)) (tpush (%car xs) acc)
       (tjoin-acc (%cdr xs) sep (tpush sep (tpush (%car xs) acc)))))
@@ -25,14 +25,14 @@
   (if (< k 2) (tpush s acc) (trep-acc s sep (- k 1) (tpush sep (tpush s acc)))))
 (define (trep s n sep)                             ; n copies of s, sep between; n < 1 gives ""
   (if (if (< n 1) 1 (= 0 (+ (%byte-len s) (%byte-len sep)))) "" (tbuild (trep-acc s sep n '()))))
-(define (treverse s) (tfrom (tpush s '())))        ; codes pushed forward come out reversed
+(define (treverse s) (%symbytes (tpush s '())))        ; codes pushed forward come out reversed
 (define (tshift c lo hi d) (if (<= lo c) (if (<= c hi) (+ c d) c) c))
 (define (tcase s k acc lo hi d)                    ; s with codes in [lo, hi] moved by d, from k on
-  (let ((c (tcode s k))) (if (< c 0) acc (tcase s (+ k 1) (%cons (tshift c lo hi d) acc) lo hi d))))
+  (let ((c (%symbyte s k))) (if (< c 0) acc (tcase s (+ k 1) (%cons (tshift c lo hi d) acc) lo hi d))))
 (define (tupper s) (tbuild (tcase s 0 '() 97 122 -32)))   ; ASCII a-z only
 (define (tlower s) (tbuild (tcase s 0 '() 65 90 32)))     ; ASCII A-Z only
 (define (tmatch-at s pat k j m)                    ; 1 if pat[j, m) matches s at k+j.. (past-end never matches)
-  (if (<= m j) 1 (if (= (tcode s (+ k j)) (tcode pat j)) (tmatch-at s pat k (+ j 1) m) 0)))
+  (if (<= m j) 1 (if (= (%symbyte s (+ k j)) (%symbyte pat j)) (tmatch-at s pat k (+ j 1) m) 0)))
 (define (tfind-from s pat k last m)                ; first match at k..last (inclusive), or -1
   (cond ((< last k) -1) ((tmatch-at s pat k 0 m) k) (else (tfind-from s pat (+ k 1) last m))))
 (define (tfind s pat start)                        ; first index >= start (start < 0 is 0), or -1; "" at start
@@ -67,17 +67,17 @@
     (cond ((= m 0) (if (= n 0) '() (tsplit-bytes s (- n 1) '())))
           (else (tsplit-go s sep n m 0 '())))))
 (define (tascii-space? c) (if (= c 32) #t (if (<= 9 c) (if (<= c 13) #t #f) #f)))   ; C isspace
-(define (tskip-start s ws? k n) (if (< k n) (if (ws? (tcode s k)) (tskip-start s ws? (+ k 1) n) k) k))
-(define (tskip-end s ws? e lo) (if (< lo e) (if (ws? (tcode s (- e 1))) (tskip-end s ws? (- e 1) lo) e) e))
+(define (tskip-start s ws? k n) (if (< k n) (if (ws? (%symbyte s k)) (tskip-start s ws? (+ k 1) n) k) k))
+(define (tskip-end s ws? e lo) (if (< lo e) (if (ws? (%symbyte s (- e 1))) (tskip-end s ws? (- e 1) lo) e) e))
 (define (ttrim s ws?) (let* ((n (%byte-len s)) (a (tskip-start s ws? 0 n))) (tpiece s a (tskip-end s ws? n a))))
 (define (ttrim-start s ws?) (let ((n (%byte-len s))) (tpiece s (tskip-start s ws? 0 n) n)))
 (define (ttrim-end s ws?) (let ((n (%byte-len s))) (tpiece s 0 (tskip-end s ws? n 0))))
 (define (tcmp-from a b k)
-  (let ((x (tcode a k)) (y (tcode b k)))
+  (let ((x (%symbyte a k)) (y (%symbyte b k)))
     (cond ((< x 0) (if (< y 0) 0 -1)) ((< y 0) 1) ((< x y) -1) ((< y x) 1) (else (tcmp-from a b (+ k 1))))))
 (define (tcmp a b) (tcmp-from a b 0))             ; -1, 0, 1 by bytes (a prefix is less)
 (define (tpush-pad fill fl t cnt acc)              ; cnt bytes of fill, cycling, onto acc
-  (if (<= cnt 0) acc (tpush-pad fill fl (if (< (+ t 1) fl) (+ t 1) 0) (- cnt 1) (%cons (tcode fill t) acc))))
+  (if (<= cnt 0) acc (tpush-pad fill fl (if (< (+ t 1) fl) (+ t 1) 0) (- cnt 1) (%cons (%symbyte fill t) acc))))
 (define (tpad s n fill start?)                     ; JS padStart/padEnd: fill truncated; "" fill or n <= len gives s
   (let* ((len (%byte-len s)) (fl (%byte-len fill)) (cnt (- n len)))
     (if (if (<= n len) 1 (= fl 0)) s

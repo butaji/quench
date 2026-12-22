@@ -58,7 +58,7 @@
     (if (%null? s) "latn"
         (if (df-ns-ok? s) "latn" (throw-range (quote invalid-numbering-system))))))
 (define (df-ns-ok? s)
-  (if (%lt (slen s 0) 3) #f (if (%lt 8 (slen s 0)) #f (intl-all? s intl-alnum?))))
+  (if (%lt (%byte-len s) 3) #f (if (%lt 8 (%byte-len s)) #f (intl-all? s intl-alnum?))))
 
 ; ---- unit styles and displays (GetDurationUnitOptions for each unit in turn) ----
 ; defs: a block of the base defaults: 0 date units, 1 hours, 2 minutes and seconds, 3 the digital display
@@ -250,7 +250,7 @@
 (define (dur-bytes ps acc)
   (if (%null? ps) acc
       (let ((s (%car (%cdr (%car ps)))))
-        (dur-bytes (%cdr ps) (dur-back s (%sub (slen s 0) 1) acc)))))
+        (dur-bytes (%cdr ps) (dur-back s (%sub (%byte-len s) 1) acc)))))
 (define (dur-back s i acc) (if (%lt i 0) acc (dur-back s (%sub i 1) (%cons (%symbyte s i) acc))))
 (define (dur-push acc type v u) (%cons (list type v u) acc))
 ; each unit's separator is a placeholder until the pattern is known

@@ -52,7 +52,7 @@
   (cond ((%null? subs) #t)
         ((rtf-subtag-ok? (%car subs)) (rtf-subtags-ok (%cdr subs)))
         (else #f)))
-(define (rtf-subtag-ok? t) (if (intl-in-range? (slen t 0) 3 8) (intl-all? t intl-alnum?) #f))
+(define (rtf-subtag-ok? t) (if (intl-in-range? (%byte-len t) 3 8) (intl-all? t intl-alnum?) #f))
 
 ; ResolveLocale for the nu key: the option wins when supported, else the tag's unicode extension when supported,
 ; else latn. The extension stays in the locale only when its value is the one used.
@@ -97,7 +97,7 @@
 (define (rtf-finite? n) (cond ((int? n) #t) ((nan? n) #f) ((%feq n POSINF) #f) ((%feq n NINF) #f) (else #t)))
 ; the singular unit (a plural form loses its final s), or a RangeError when it is not a unit
 (define (rtf-unit-of s)
-  (let* ((n (slen s 0))
+  (let* ((n (%byte-len s))
          (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (intl-drop-last (str-codes s 0))) s)))
     (if (tbl-has? (%load RTF-CELL 3) sing) sing (throw-range (quote invalid-unit)))))
 
@@ -105,7 +105,7 @@
   (let* ((pl (%eq? (intl-slot o (quote lang)) "pl"))
          (en (tbl-get (%load RTF-CELL 3) sing (quote ())))
          (auto (if (%eq? (intl-slot o (quote numeric)) "auto") (rtf-auto-text en (to-string n)) "")))
-    (if (%lt 0 (slen auto 0)) (list (rtf-part "literal" auto #f))
+    (if (%lt 0 (%byte-len auto)) (list (rtf-part "literal" auto #f))
         (rtf-numeric-parts o n sing pl))))
 ; the phrase of an auto value (0, 1 or -1 as their text), or "" when there is none
 (define (rtf-auto-text row key)
@@ -133,7 +133,7 @@
 (define (rtf-pl-text style row one cat)
   (if (%eq? style "long") (rtf-pick4 cat row)
       (let ((w (rtf-at row (%add (if (%eq? style "short") 5 7) (if one 0 1)))))
-        (if (%lt 0 (slen w 0)) w (rtf-pick4 cat row)))))
+        (if (%lt 0 (%byte-len w)) w (rtf-pick4 cat row)))))
 (define (rtf-pick4 cat row)
   (cond ((%eq? cat 1) (rtf-at row 1))
         ((%eq? cat 2) (rtf-at row 2))
@@ -149,7 +149,7 @@
   (let ((d1 (%sub (%car rd) 48)) (d2 (if (%null? (%cdr rd)) 0 (%sub (%car (%cdr rd)) 48))))
     (if (if (intl-in-range? d1 2 4) (%eq? d2 1) #f) 3 (if (intl-in-range? d1 2 4) 2 3))))
 (define (rtf-at row k) (if (%eq? k 0) (%car row) (rtf-at (%cdr row) (%sub k 1))))
-(define (rtf-is-one? s) (if (%eq? (slen s 0) 1) (%eq? (%symbyte s 0) 49) #f))
+(define (rtf-is-one? s) (if (%eq? (%byte-len s) 1) (%eq? (%symbyte s 0) 49) #f))
 (define (rtf-has-code? codes c)
   (cond ((%null? codes) #f) ((%eq? (%car codes) c) #t) (else (rtf-has-code? (%cdr codes) c))))
 (define (rtf-neg? n) (if (int? n) (%lt n 0) (if (neg-zero? n) #t (%flt n 0.0))))
@@ -160,7 +160,7 @@
   (let ((codes (str-codes s 0)))
     (if (rtf-has-code? codes 101) (list (rtf-part "integer" s sing))
         (let ((ip (rtf-before-dot codes)))
-          (rtf-cat-lists (rtf-int-parts ip (slen (%symbytes ip) 0) pl sing)
+          (rtf-cat-lists (rtf-int-parts ip (%byte-len (%symbytes ip)) pl sing)
                          (rtf-frac-parts (rtf-after-dot codes) pl sing))))))
 (define (rtf-before-dot codes)
   (cond ((%null? codes) (quote ())) ((%eq? (%car codes) 46) (quote ())) (else (%cons (%car codes) (rtf-before-dot (%cdr codes))))))

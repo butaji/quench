@@ -1,5 +1,5 @@
 ; ---- sites: every term a law rewrites, with the function it runs in ----
-; A site is (FORM PATH LAW BINDINGS TEMPLATE FUNCTION): FORM the index of a top-level form of the source,
+; A site is (FORM PATH LAW BINDINGS TEMPLATE MODE FUNCTION): FORM the index of a top-level form of the source,
 ; PATH the child indexes from it (reversed). Quoted data and binders (names, parameters, case keys) are
 ; not terms, so they hold no sites.
 (define (sites forms ix)
