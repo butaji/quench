@@ -1114,7 +1114,7 @@
          (sc0 (if expr? sc (strict-sc body sc)))
          (strict (strict? sc0))
          (annex (if (if expr? #t strict) (quote ()) (annexb-body body)))
-         (own (if arrow (quote ()) (if (if expr? #f (if evalv #t (uses-arguments? (list1 body)))) (if (mem? (quote arguments) (params-names params)) (quote (this %nt %home)) (quote (this %nt %home arguments))) (quote (this %nt %home)))))
+         (own (if arrow (quote ()) (if (if expr? #f (if evalv #t (uses-arguments? (app params (list1 body))))) (if (mem? (quote arguments) (params-names params)) (quote (this %nt %home)) (quote (this %nt %home arguments))) (quote (this %nt %home)))))
          (pnames (uniq (params-names params)))
          (locals (if expr? (quote ()) (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (app (lexical-decls body) annex))))))
          ; non-simple parameters are in their TDZ until bound, left to right (so let-kind names)

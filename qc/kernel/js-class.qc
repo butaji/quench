@@ -98,7 +98,7 @@
 ; ---- the constructor's body: like cfn, but it gives the this box too, so the class can read the result of
 ; a derived constructor. (fn (env home) (fn (this args nt)) giving (return-value . this-box)).
 (define (cfn-ctor params body sc)
-  (let* ((own (if (if (uses-arguments? (list1 body)) (not (mem? (quote arguments) (params-names params))) #f)
+  (let* ((own (if (if (uses-arguments? (app params (list1 body))) (not (mem? (quote arguments) (params-names params))) #f)
                   (quote (this %nt %home arguments)) (quote (this %nt %home))))
          (pnames (uniq (params-names params)))
          (locals (uniq (keep (fn (d) (if (mem? (sc-name d) pnames) #f (not (mem? (sc-name d) own)))) (app (var-names body) (lexical-decls body)))))
