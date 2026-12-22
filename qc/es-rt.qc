@@ -2853,7 +2853,6 @@
       (rawset ES-R "Generator.prototype" nil) (rawset ES-R "AsyncGenerator.prototype" nil)
       (rawset ES-R "AsyncIterator.prototype" nil)
       (rawset ES-R "ArrayIterator.prototype" nil) (rawset ES-R "StringIterator.prototype" nil)
-      (when (es-nil? (get ES-R "in-create-realm")) (rawset ES-R "sym-reg" nil))
       (rawset obj-proto ES-TAG-KEY ES-KIND-OBJ) (rawset obj-proto ES-PROTO-KEY ES-NULL)
       (rawset fn-proto ES-TAG-KEY ES-KIND-FN) (rawset fn-proto ES-PROTO-KEY obj-proto)
       (rawset fn-proto ES-FN-CODE (fn (this args) ES-UNDEF)) (rawset fn-proto ES-IS-CTOR #f)
@@ -3478,39 +3477,6 @@
           (if (not (es-undef? nt))
               (do (rawset this ES-PRIM-VAL v) this)
               v))) 1)
-
-    ; ---- Symbol ----
-    (es-def-ro-tag sym-proto "Symbol")
-    (es-def-data-desc sym-proto (es-well-known-sym "toPrimitive")
-      (es-fn-wrap-native (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype[Symbol.toPrimitive] requires that 'this' be a Symbol")) "[Symbol.toPrimitive]" 1)
-      #f #f #t)
-    (es-def-getter-ne sym-proto "description"
-      (fn (this args)
-        (get (es-unbox-prim this es-sym? "Symbol.prototype.description requires that 'this' be a Symbol") ES-SYM-DESC)))
-    (es-def-method sym-proto "toString"
-      (fn (this args)
-        (es-sym-desc-str (es-unbox-prim this es-sym? "Symbol.prototype.toString requires that 'this' be a Symbol"))) 0)
-    (es-def-method sym-proto "valueOf"
-      (fn (this args) (es-unbox-prim this es-sym? "Symbol.prototype.valueOf requires that 'this' be a Symbol")) 0)
-    (let ((SymbolCtor (es-def-ctor global "Symbol" sym-proto
-            (fn (this args nt)
-              (when (not (es-undef? nt))
-                (es-throw-type-error "Symbol is not a constructor"))
-              (es-sym-new (es-arg args 0))) 0)))
-      (let ((wks (js-str-split "iterator asyncIterator toPrimitive toStringTag hasInstance species isConcatSpreadable match matchAll replace search split unscopables dispose asyncDispose" " ")))
-        (let loop ((i 1) (n (rawlen wks)))
-          (js-tick) (when (<= i n) (let ((nm (get wks i))) (es-def-const SymbolCtor nm (es-well-known-sym nm)) (loop (+ i 1) n)))))
-      (es-def-method SymbolCtor "for"
-        (fn (this args)
-          (let ((k (es-to-str (es-arg args 0)))
-                (reg (let ((r (get ES-R "sym-reg"))) (if (es-nil? r) (let ((nr (table))) (rawset ES-R "sym-reg" nr) nr) r))))
-            (let ((existing (get reg k)))
-              (if (es-nil? existing) (let ((ns (es-sym-new k))) (rawset reg k ns) ns) existing)))) 1)
-      (es-def-method SymbolCtor "keyFor"
-        (fn (this args)
-          (let ((sym (es-arg args 0)) (reg (get ES-R "sym-reg")))
-            (unless (es-sym? sym) (es-throw-type-error "Symbol.keyFor requires a symbol"))
-            (if (es-nil? reg) ES-UNDEF (es-sym-key-for reg sym nil)))) 1))
 
     ; ---- Error & subclasses ----
     (es-def-non-enum err-proto "name" "Error")
@@ -5267,11 +5233,6 @@
                        (js-tick)
                        (if (>= (js-str-len acc) need) (js-str-slice acc 0 need) (loop (.. acc fill))))))
             (if is-start (.. pad s) (.. s pad)))))))
-
-(define (es-sym-key-for reg sym k)
-  (js-tick)
-  (let-values ((nk nv) (ES-NEXT reg k))
-    (cond ((es-nil? nk) ES-UNDEF) ((= nv sym) nk) (else (es-sym-key-for reg sym nk)))))
 
 (define (es-args-4 a b c d)
   (record ES-TAG-KEY ES-KIND-ARR ES-PROTO-KEY (get ES-R "Array.prototype")
