@@ -320,7 +320,7 @@
                       (with-argv (map (fn (a) (%car (%sys-parse a))) args) (kept 8)))))
 (define (p1-image file args)
   (let ((t (p1-term file args)))
-    (memo (IMAGES) (cat (list "p1." (itos (mixed (%hash (%sys-show t)) (%hash (LOWERER)))) ".img"))
+    (memo (IMAGES) (cat (list "p1." (itos (mixed (%hash (%sys-show (%sys-value 8))) (%hash (LOWERER)))) ".img"))
           (fn (tmp path) (begin (run! (quote image) (list tmp t) 9)
                                 (if (%sys-rename (cat (list tmp ".map")) (cat (list path ".map"))) 0 (fail (%symcat "cannot write " path))))))))
 (define (p1-prof n ws)

@@ -1,4 +1,5 @@
 (define (list1 v) (%cons v (quote ())))
+(define (list2 a b) (%cons a (list1 b)))
 (define (list3 a b c) (%cons a (%cons b (list1 c))))
 (define (nth xs i) (if (%null? xs) (quote ()) (if (%eq? i 0) (%car xs) (nth (%cdr xs) (%sub i 1)))))
 (define (drop xs n) (if (%null? xs) xs (if (%eq? n 0) xs (drop (%cdr xs) (%sub n 1)))))

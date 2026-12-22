@@ -6,7 +6,7 @@
         (list (quote awfy-cd) (quote bench/awfy/) (quote lua) (quote (cd)) (quote expected) (quote (bin)) (quote (1 10 1)))
         (list (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (quote (table (laws.qc "()"))) (quote (run)) (quote ()))
         (list (quote residual) (quote qc/kernel/residual/) (quote qc) (quote .qc) (quote (table (42-sieve-5000.qc "669") (43-hanoi-16.qc "65535") (44-field-update-1e5.qc "4999950000") (45-nbody-1e5.qc "862574") (46-case-odd-symbols.qc "(1 2 3 3)"))) (quote (run)) (quote ()))
-        (list (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (quote (table (01-weak.qc "(1 1 1 1 0 1)") (02-finalize.qc "(3 3 1 1 0)") (03-finalize-revive.qc "(1275 ())") (04-ephemeron.qc "(1 1 1 1 1 1 1 1 1 1 1 1)") (05-weak-strings.qc "(0 0 1 1 1 1 0 0 1 1 1 1)") (06-behead.qc "(103 104 105 3 0 1)"))) (quote (run)) (quote ()))
+        (list (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (quote (table (01-weak.qc "(1 1 1 1 0 1)") (02-finalize.qc "(3 3 1 1 0)") (03-finalize-revive.qc "(1275 ())") (04-ephemeron.qc "(1 1 1 1 1 1 1 1 1 1 1 1)") (05-weak-strings.qc "(0 0 1 1 1 1 0 0 1 1 1 1)") (06-behead.qc "(103 104 105 3 0 1)") (07-string-fact.qc "(1 1 1 255)"))) (quote (run)) (quote ()))
         (list (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (quote ok) (quote (run)) (quote ()) (quote in-dir)
               "_port = true; _soft = true;" (quote (all.lua)))))
 
@@ -19,12 +19,13 @@
     ((lua54) (app (LUA) (quote (tests/lua54/))))
     ((laws) (app (CORE) (quote (qc/kernel/laws.qc qc/kernel/lib/ qc/kernel/lang.qc qc/kernel/lua))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
-    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/heap-tests/))))
+    ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
     ((mix residual-laws) (OFFLINE-READS))
     ((slow) (app (CORE) (quote (qc/kernel/slow-tests/))))
     ((shape) (quote (qc/)))
     ((quench) (app (LUA) (quote (qc/kernel/js qc/qx/js-main.qc qc/kernel/syntax/ qc/qx/check/alloc/ bench/awfy/))))
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof.qc qc/qx/check/prof/))))
+    ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     (else (quote ()))))
 

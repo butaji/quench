@@ -52,7 +52,7 @@
            (if (%lt (ty-ab-len out) cnt) (throw-type (quote species-invalid)) 0)
            (if (ty-immutable? out) (throw-type (quote species-invalid)) 0)
            (ty-live out)
-           (let ((n2 (ty-ab-len ab)))
+           (let ((n2 (ty-ab-len (ty-live ab))))
              (ty-copy (ty-ab-bytes out) 0 (ty-ab-bytes ab) (%car sp) (if (%lt (%sub n2 (%car sp)) cnt) (%sub n2 (%car sp)) cnt)))
            out)))
 (define (ty-transfer rm ab0 ol c fixed imm)

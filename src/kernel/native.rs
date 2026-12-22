@@ -1,5 +1,7 @@
 
 use std::cell::Cell;
+use std::io::{Read, Take};
+use std::fs::File;
 
 use super::mem::{Fault, Mem, W};
 use super::sys::items;
@@ -56,8 +58,8 @@ extern "C" fn kq_box64(i: i64) -> u64 {
     w
 }
 
-fn datum(i: u64) -> W {
-    super::mem::get(W::ptr(TABLE.get()), i as usize + 1)
+fn datum(a: u64) -> W {
+    W(unsafe { *(a as *const u64) })
 }
 
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
@@ -82,25 +84,13 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
-    let i = OPS.with(|o| o.borrow()[name as usize]).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
+    let i = OPS.with(|o| o.borrow()[((name - TABLE.get()) / 8 - 1) as usize]).unwrap_or_else(|| die(&format!("unknown op {}", show_w(datum(name)))));
     let f = super::ops::OPS[i].2;
-    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), args.len()) };
+    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
     retry(|m| f(m, args)).0
 }
 
-extern "C" fn kq_op0(name: u64) -> u64 {
-    op(name, &[])
-}
-
-extern "C" fn kq_op1(name: u64, a: u64) -> u64 {
-    op(name, &[a])
-}
-
-extern "C" fn kq_op2(name: u64, a: u64, b: u64) -> u64 {
-    op(name, &[a, b])
-}
-
-extern "C" fn kq_op3(name: u64, a: u64, b: u64, c: u64) -> u64 {
+extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
     op(name, &[a, b, c])
 }
 
@@ -110,10 +100,10 @@ fn shims() -> Vec<(String, usize)> {
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
-        ("kq_op0", kq_op0 as *const () as usize),
-        ("kq_op1", kq_op1 as *const () as usize),
-        ("kq_op2", kq_op2 as *const () as usize),
-        ("kq_op3", kq_op3 as *const () as usize),
+        ("kq_op0", kq_op as *const () as usize),
+        ("kq_op1", kq_op as *const () as usize),
+        ("kq_op2", kq_op as *const () as usize),
+        ("kq_op3", kq_op as *const () as usize),
     ];
     fns.iter().map(|&(n, a)| (n.to_string(), a)).collect()
 }
@@ -133,7 +123,7 @@ fn lowering() -> Result<String, String> {
     Ok(super::show(&super::run_source(expansion.as_bytes())?))
 }
 
-struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, unit: Value }
+struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value }
 
 fn lower_for(src: &[u8], state: u64, table: u64) -> Result<Lowered, String> {
     let whole = whole_program(src)?;
@@ -197,17 +187,21 @@ fn decode(out: &Value) -> Result<Lowered, String> {
     if let Some(Value::Sym(s)) = parts.first() && s.as_str() == "clif-error" {
         return Err(format!("clif: {}", super::show(out)));
     }
-    let [data, codes, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
+    let [data, codes, syms, unit] = parts.as_slice() else { return Err(format!("clif: {}", super::show(out))) };
     let codes = items(codes).iter().map(|c| match c {
         Value::Pair(p) => match (&p.0, items(&p.1).as_slice()) { (Value::Int(i), [n]) => Ok((*i as usize, super::text(n))), _ => Err("clif: a code entry".to_string()) },
         _ => Err("clif: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
+    let syms = items(syms).iter().map(|s| match items(s).as_slice() {
+        [n, Value::Int(a)] => Ok((super::text(n), *a as usize)),
+        _ => Err(format!("clif: a symbol entry {}", super::show(s))),
+    }).collect::<Result<_, String>>()?;
     let funcs = items(unit).into_iter().map(|f| match f {
         Value::Sym(text) => super::read::read_all(text.as_bytes())?.pop().ok_or_else(|| "clif: an empty function".to_string()),
         f => Ok(f),
     });
     let unit = funcs.rev().try_fold(Value::Nil, |tail, f| Ok::<_, String>(Value::Pair(std::rc::Rc::new((f?, tail)))))?;
-    Ok(Lowered { data: items(data), codes, unit })
+    Ok(Lowered { data: items(data), codes, syms, unit })
 }
 
 pub fn lower(src: &[u8]) -> Result<String, String> {
@@ -244,7 +238,7 @@ pub fn image(src: &[u8]) -> Result<(Vec<u8>, String), String> {
         let id = |name: &str| printed.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
         let entries = [id("main")?, id("kq.apply1")?];
         let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
-        let linked = module.link(arena)?;
+        let linked = module.link(arena, &low.syms)?;
         map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
         Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
@@ -270,7 +264,13 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
+pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
+    let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    run_image(file.take(len), args)
+}
+
+pub fn run_image(bytes: Take<impl Read + Send + 'static>, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || {
@@ -285,43 +285,44 @@ pub fn run_image(bytes: Vec<u8>, args: Vec<String>) -> Result<Value, String> {
 }
 
 fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
-fn parts(b: &[u8]) -> Result<(u64, Vec<Option<usize>>, &[u8], &[u8]), String> {
-    let bad = || "not a native image".to_string();
-    let word = |at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).ok_or_else(bad);
-    if b.get(..MAGIC.len()) != Some(MAGIC) {
-        return Err(bad());
+fn run_here(mut image: Take<impl Read>) -> Result<Done, String> {
+    let mut header = [0u8; 48];
+    image.read_exact(&mut header).map_err(|e| e.to_string())?;
+    if !header.starts_with(MAGIC) {
+        return Err("not a native image".into());
     }
-    let (table, code_len, statics_len, n, fingerprint) = (word(8)?, word(16)? as usize, word(24)? as usize, word(32)? as usize, word(40)?);
-    (fingerprint == ops_fingerprint()).then_some(()).ok_or("the image was built for another quench")?;
-    let ids = b.get(48..48 + 2 * n).ok_or_else(bad)?;
-    let ops: Vec<Option<usize>> = ids.chunks(2).map(|c| Some(u16::from_le_bytes([c[0], c[1]])).filter(|&k| k != u16::MAX).map(usize::from)).collect();
-    let at = 48 + 2 * n;
-    let code = b.get(at..at + code_len).ok_or_else(bad)?;
-    let statics = b.get(at + code_len..at + code_len + statics_len).ok_or_else(bad)?;
-    Ok((table, ops, code, statics))
-}
-
-fn run_here(bytes: Vec<u8>) -> Result<Done, String> {
-    let (table, ops, code, statics) = parts(&bytes)?;
+    let word = |at| u64::from_le_bytes(header[at..at + 8].try_into().expect("8 bytes"));
+    let (table, code_len, statics_len, n) = (word(8), word(16), word(24), word(32));
+    if word(40) != ops_fingerprint() {
+        return Err("the image was built for another quench".into());
+    }
+    let id_bytes = image.limit().checked_sub(code_len).and_then(|r| r.checked_sub(statics_len)).ok_or("not a native image")?;
+    if Some(id_bytes) != n.checked_mul(2) {
+        return Err("not a native image".into());
+    }
+    let mut ids = vec![0u8; id_bytes as usize];
+    image.read_exact(&mut ids).map_err(|e| e.to_string())?;
+    let ops = ids.as_chunks::<2>().0.iter().map(|&c| Some(u16::from_le_bytes(c)).filter(|&k| k != u16::MAX).map(usize::from)).collect();
+    drop(ids);
     let mut m = Mem::at(STATICS_BASE);
-    m.load_statics(statics);
-    crate::clif::image::map_image(CODE_BASE as usize, code)?;
-    // Both mappings now own their bytes. Release the input before guest allocations.
-    drop(bytes);
+    let arena = crate::clif::image::map_image(CODE_BASE as usize, code_len as usize, &mut image)?;
+    m.load_statics(statics_len as usize, &mut image)?;
+    drop(image);
     let shims = shims();
-    let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
+    let code = unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
     OPS.with(|o| *o.borrow_mut() = ops);
-    APPLY1.set(CODE_BASE as usize + entries[1]);
+    APPLY1.set(code.entry(1));
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     let w = main();
+    drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
 }
 
 const SEG_STACK: usize = 256 << 20;
-const SEG_REGS: usize = 64 << 20;
+const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 
@@ -385,7 +386,11 @@ fn seg_leave(id: usize, out: Out) -> ! {
 fn seg_new(f: u64) -> usize {
     let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-        if p == libc::MAP_FAILED { die("cannot map a stack segment") }
+        if p == libc::MAP_FAILED {
+            let h = mem().st(super::mem::S_OVERFLOW);
+            if mem().is(h, super::mem::K_CLO) { apply1(h.0, W::NIL.0); }
+            die("cannot map a stack segment")
+        }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run };
         SEGS.with(|s| { let mut s = s.borrow_mut(); s.push(seg); s.len() - 1 })

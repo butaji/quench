@@ -20,7 +20,7 @@
 (define (arr-length-value o k d)
   (let ((n (to-uint32 (%load d 0))))
     (if (not (same-value-num n (to-number (%load d 0)))) (throw-range (quote invalid-length))
-        (arr-length-set o k d n))))
+        (begin (%store d 0 n) (arr-length-set o k d n)))))
 (define (arr-length-set o k d n)
   (let ((cur (own-entry o k)))
     (if (not (ord-check cur d)) #f

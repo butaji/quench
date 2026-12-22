@@ -34,7 +34,7 @@
   (if (%lt 2 (%len m)) (throw-range (quote bigint-too-big)) (%add (mag-limb m 0) (%mul (mag-limb m 1) BIG-BASE))))
 
 (define (jbig-of-int n)
-  (let ((neg (%lt n 0))) (big-of (if neg 1 0) (mag-of-int (if neg (%neg n) n)))))
+  (let ((neg (%lt n 0))) (big-of (if neg 1 0) (mag-of-int (if neg (%sub 0 n) n)))))
 (define (big-of-float f)
   (let ((neg (%flt f 0.0))) (big-of (if neg 1 0) (mag-of-list (float-limbs (if neg (%fsub 0.0 f) f))))))
 (define (big-of-num n) (if (int? n) (jbig-of-int n) (big-of-float n)))
@@ -209,11 +209,11 @@
 (define (big-same a b) (if (big? b) (%eq? (jbig-cmp a b) 0) #f))
 
 (define (big-shift-count b)
-  (let ((k (mag-int (big-limbs b)))) (if (%eq? (big-sign b) 1) (%neg k) k)))
+  (let ((k (mag-int (big-limbs b)))) (if (%eq? (big-sign b) 1) (%sub 0 k) k)))
 (define (jbig-shl a b)
-  (let ((k (big-shift-count b))) (if (%lt k 0) (big-shr-int a (%neg k)) (big-shl-int a k))))
+  (let ((k (big-shift-count b))) (if (%lt k 0) (big-shr-int a (%sub 0 k)) (big-shl-int a k))))
 (define (big-shr a b)
-  (let ((k (big-shift-count b))) (if (%lt k 0) (big-shl-int a (%neg k)) (big-shr-int a k))))
+  (let ((k (big-shift-count b))) (if (%lt k 0) (big-shl-int a (%sub 0 k)) (big-shr-int a k))))
 (define (big-shl-int a k)
   (big-of (big-sign a) (mag-scale (mag-shift-up (big-limbs a) (%div k BIG-BITS)) (%shl 1 (%rem k BIG-BITS)))))
 (define (big-shr-int a k)

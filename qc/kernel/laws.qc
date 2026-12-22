@@ -363,11 +363,11 @@
 (define (lq-ops-g2) (laws-in (list
     (law (quote div-rem-identity)
          (lq-each2 (fn (a b) (or (= b 0) (= (+ (* (%div a b) b) (%rem a b)) a)))))
-    (law (quote div-truncates) (and (= (%div -7 2) -3) (= (%neg (%xor 5 3)) -6) (= (%shl (%and 12 10) 3) 64)))
+    (law (quote div-truncates) (and (= (%div -7 2) -3) (= (%sub 0 (%xor 5 3)) -6) (= (%shl (%and 12 10) 3) 64)))
     (law (quote bit-laws)
          (lq-each2 (fn (a b) (and (= (%xor (%xor a b) b) a) (= (%xor a a) 0)
                                   (= (%shl (%and a b) 3) (%and (%shl a 3) (%shl b 3)))
-                                  (= (%neg (%neg a)) a) (= (%neg a) (- 0 a)))))))))
+                                  (= (%sub 0 (%sub 0 a)) a) (= (%sub 0 a) (- 0 a)))))))))
 (define (lq-ops-g3) (laws-in (list
     (law (quote int-trichotomy) (lq-each2 (fn (a b) (= (+ (+ (%lt a b) (%lt b a)) (%eq a b)) 1))))
     (law (quote float-round-trip) (lq-each (fn (i) (= (%f2i (%i2f i)) i))))

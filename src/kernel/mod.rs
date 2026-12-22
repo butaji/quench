@@ -267,7 +267,9 @@ fn node(form: &[Value]) -> Result<Rc<Term>, String> {
     }
 }
 
-fn bindings(binds: &Value) -> Result<(Rc<[Name]>, Rc<[Rc<Term>]>), String> {
+type Bindings = (Rc<[Name]>, Rc<[Rc<Term>]>);
+
+fn bindings(binds: &Value) -> Result<Bindings, String> {
     let pairs = items(binds).ok_or("malformed let")?.iter().map(|p| match items(p).as_deref() {
         Some([x, e]) => Ok((intern(sym(x).ok_or("binding is not a symbol")?), compile(e)?)),
         other => Err(format!("malformed let binding {:?}", other.map(<[Value]>::len))),
