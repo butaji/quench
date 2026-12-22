@@ -99,7 +99,9 @@ pub fn parse(m: &Mem, a: &[W]) -> Result<W, Fault> {
 }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    m.alloc_str(super::write(&lift(a[0])).as_bytes())
+    let mut out = String::new();
+    super::write_w(a[0], true, &mut out);
+    m.alloc_str(out.as_bytes())
 }
 
 fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
