@@ -3,6 +3,7 @@
     (begin
       (def-data FUNCP (quote length) 0 4) (def-data FUNCP (quote name) EMPTY 4)
       (def-data GENFUNCP SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
+      (def-data ASYNCFUNCP SYM-TOSTRINGTAG (quote AsyncFunction) 4)
       (def-builtins FUNCP (function-proto-rows))
       (let ((thrower (make-throw-type-error)))
         (begin (def-accessor FUNCP (quote caller) thrower thrower 4)

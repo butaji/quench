@@ -175,4 +175,5 @@
     (cond ((%eq? c (quote array)) (quote Array)) ((%eq? c (quote function)) (quote Function)) ((%eq? c (quote error)) (quote Error))
           ((%eq? c (quote boolean)) (quote Boolean)) ((%eq? c (quote number)) (quote Number)) ((%eq? c (quote string)) (quote String))
           ((case c ((arguments margs) #t) (else #f)) (quote Arguments)) ((%eq? c (quote date)) (quote Date)) ((%eq? c (quote regexp)) (quote RegExp))
+          ((if (%eq? c (quote proxy)) (callable? o) #f) (quote Function))
           (else (quote Object)))))
