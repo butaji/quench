@@ -11,6 +11,7 @@
 //! qx kq-surf FILE...             surface QC files expanded as one program, run as bytecode
 //! qx kq-clif FILE                the same program as machine code (qc/kernel/clif.qc, src/clif/print)
 //! qx kq-forms FILE               its machine forms
+//! qx kq-image FILE OUT            its machine-code image; qx kq-native IMAGE ARGS... runs one
 //! qx parse LANG FILE             a file's tree from the QC front end (qc/kernel/syntax/core.qc + qc/kernel/syntax/LANG*.qc)
 //! qx parse-diff LANG FILE...      those trees against the oracle front end, in parallel
 //! qx jstree FILE.js               a script's tree as KQ quoted data (the JS front end's lowering)
@@ -38,7 +39,7 @@ fn main() {
 
 fn command(args: &[String]) -> Result<(), String> {
     let Some((cmd, rest)) = args.split_first() else {
-        return Err("usage: qx check|qc|job|kernel|kq-run|kq-clif|kq-forms|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|prof ...".into());
+        return Err("usage: qx check|qc|job|kernel|kq-run|kq-clif|kq-forms|kq-image|kq-native|parse|parse-diff|jstree|kq-js|kq-lua|kq-p1|prof ...".into());
     };
     match cmd.as_str() {
         "check" => check::command(rest),
@@ -50,6 +51,8 @@ fn command(args: &[String]) -> Result<(), String> {
         "kq-surf" => kernel::surface(rest),
         "kq-clif" => kernel::command("kq-clif", rest, ql::kernel::native::run),
         "kq-forms" => kernel::forms(rest),
+        "kq-image" => kernel::image(rest),
+        "kq-native" => kernel::native(rest),
         "parse" => parse::command(rest),
         "parse-diff" => parse::diff(rest),
         "jstree" => jstree::command(rest),

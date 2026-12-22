@@ -9,10 +9,16 @@ pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
     super::parse::tree("js", src, name)
 }
 
-/// The KQ term of the script whose tree is `tree`: `lang.qc`, `js.qc`, then every `qc/kernel/js-*.qc`
-/// (the JS sections and the builtins `js-lib.qc`) in name order, and the run, expanded by `surface.qc`.
-/// eval and `Function` parse with the JS front end, which the term binds as `js-parser-fn`.
+/// The KQ term of the script whose tree is `tree` (`main_term` of its run).
 pub fn kq_term(tree: &str) -> Result<String, String> {
+    main_term(&format!("(js-run-p js-parser-fn (quote {tree}))"))
+}
+
+/// The KQ term of `main`, a surface program over the JS language: `lang.qc`, `js.qc`, then every
+/// `qc/kernel/js-*.qc` (the JS sections and the builtins `js-lib.qc`) in name order, and `main`, expanded by
+/// `surface.qc`, with the JS front end bound as `js-parser-fn` (eval and `Function` parse with it): the
+/// quench binary's JS entry is qc/qx/js-main.qc.
+pub fn main_term(main: &str) -> Result<String, String> {
     let dir = super::root().join("qc/kernel");
     let mut parts: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -25,7 +31,7 @@ pub fn kq_term(tree: &str) -> Result<String, String> {
         text.push('\n');
         text.push_str(compiled(&format!("qc/kernel/{p}")));
     }
-    let run = expand(&format!("{text}\n(js-run-p js-parser-fn (quote {tree}))"))?;
+    let run = expand(&format!("{text}\n{main}"))?;
     Ok(format!("((fn (js-parser-fn) {run}) {})", super::parse::parser_term("js")?))
 }
 

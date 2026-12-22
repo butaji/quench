@@ -3,7 +3,7 @@
 //!
 //! KIND is how FILE becomes a KQ term: `kq` (a term), `surface` (surface QC, expanded by surface.qc),
 //! `lua` (a Lua chunk, run with ARGS), `js` (a script), `lua-main` (a program on the Lua language with its parser
-//! bound as `lua-parser-fn`: the quench binary's Lua entry), `random` (FILE is the index of one of
+//! bound as `lua-parser-fn`: the quench binary's Lua entry), `js-main` (the same for JS), `random` (FILE is the index of one of
 //! qc/kernel/gen.qc's programs). TIER is `cek`, `bc`, `meta` (eval.qc on bc), `mix` (the residual with
 //! nothing static, on the CEK), `p1` (a Lua chunk's residual with its arguments dynamic, on the CEK), `residual` (that residual itself)
 //! `data` (bc, the value written to read back as data), `term` (the term itself) or `free` (a Lua chunk's
@@ -73,12 +73,46 @@ fn term(kind: &str, file: &str, args: &[&str]) -> Result<(String, Option<String>
         }
         "js" => Ok((jstree::kq_term(&jstree::kq_tree(&src, file)?)?, None)),
         "lua-main" => Ok((super::lua_kernel::main_term(&String::from_utf8_lossy(&src))?, None)),
+        "js-main" => Ok((jstree::main_term(&String::from_utf8_lossy(&src))?, None)),
         _ => Err(format!("no kind {kind}")),
     }
 }
 
+/// The machine-code image of the quench entry for `lang` (qc/qx/LANG-main.qc: the language's runtime
+/// and parser, reading its program at run time), lowered once per build of this executable and kept
+/// beside it as `qx.LANG-main.img`; the first job to need it makes it, under a lock, and the rest wait.
+fn main_image(lang: &str) -> Result<Vec<u8>, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.with_extension(format!("{lang}-main.img"));
+    let built = std::fs::metadata(&exe).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    let fresh = || std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t >= built);
+    if fresh() {
+        return std::fs::read(&path).map_err(|e| e.to_string());
+    }
+    let lock = std::fs::File::create(path.with_extension("lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    if fresh() {
+        return std::fs::read(&path).map_err(|e| e.to_string());
+    }
+    let main = super::root().join(format!("qc/qx/{lang}-main.qc"));
+    let (t, _) = term(&format!("{lang}-main"), &main.to_string_lossy(), &[])?;
+    let image = ql::kernel::native::image(t.as_bytes())?;
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&tmp, &image).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+    Ok(image)
+}
+
+/// A Lua chunk or JS script on the clif tier: its language's image run on FILE and ARGS, as quench runs it.
+fn native_main(lang: &str, file: &str, args: &[&str]) -> Result<String, String> {
+    let argv = ["qx", file].iter().chain(args).map(|a| (*a).to_owned()).collect();
+    Ok(outcome(ql::kernel::native::run_image(main_image(lang)?, argv)))
+}
+
 fn run(tier: &str, kind: &str, file: &str, args: &[&str]) -> Result<String, String> {
     let lua_args = if kind == "lua" && args.is_empty() { LUA_ARGS } else { args };
+    if tier == "clif" && matches!(kind, "lua" | "js") {
+        return native_main(kind, file, lua_args);
+    }
     let (t, free) = term(kind, file, lua_args)?;
     Ok(match tier {
         "cek" => cek(&t),

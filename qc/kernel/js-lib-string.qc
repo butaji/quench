@@ -16,6 +16,9 @@
 (define (sp-unit s i) (tcode s i))                 ; unit i, -1 past the end
 (define (sp-cut s a b) (tsub s a b))               ; units [a, b), clamped; b <= a gives ""
 (define (sp-ch t) (tcode t 0))                     ; the unit of the one-character text t
+(define (sp-length v)                              ; ToLength, safe for -Infinity (js.qc's to-length compares it as an int)
+  (let ((n (to-integer v)))
+    (cond ((int? n) (if (< n 0) 0 (if (< 9007199254740991 n) 9007199254740991 n))) ((%flt n 0.0) 0) (else 9007199254740991))))
 
 ; ---- positions: ToIntegerOrInfinity results into indexes ----
 (define (sp-int v) (let ((n (to-integer v))) (if (if (int? n) #f (%feq n 0.0)) 0 n)))   ; -0 is 0; inf stays a float
@@ -133,7 +136,7 @@
           (else (sp-raw-go lit n (+ i 1) (%cdr subs) (tpush (to-string (%car subs)) acc1))))))
 (define (sp-raw this args nt)
   (let* ((cooked (to-object (arg args 0))) (lit (to-object (js-get cooked (quote raw))))
-         (n (to-length (js-get lit (quote length)))))
+         (n (sp-length (js-get lit (quote length)))))
     (if (< n 1) EMPTY (sp-raw-go lit n 0 (rest-of args) (quote ())))))
 
 ; ---- String.prototype: value, characters, searching ----
@@ -192,14 +195,37 @@
   (let* ((s (sp-str this)) (n (sp-int (arg args 0))))
     (if (if (int? n) (<= 0 n) #f) (trep s n EMPTY) (throw-range (quote invalid-count-value)))))
 (define (sp-pad this args start?)
-  (let* ((s (sp-str this)) (n (to-length (arg args 0)))
+  (let* ((s (sp-str this)) (n (sp-length (arg args 0)))
          (fill (if (%null? (arg args 1)) " " (to-string (arg args 1)))))
     (tpad s n fill start?)))
 (define (sp-pad-start this args nt) (sp-pad this args #t))
 (define (sp-pad-end this args nt) (sp-pad this args #f))
-(define (sp-trim this args nt) (ttrim (sp-str this) tascii-space?))
-(define (sp-trim-start this args nt) (ttrim-start (sp-str this) tascii-space?))
-(define (sp-trim-end this args nt) (ttrim-end (sp-str this) tascii-space?))
+(define (sp-ws-e2 b c)                             ; U+2000..U+200A, U+2028, U+2029, U+202F, U+205F
+  (cond ((if (= b 128) (if (<= 128 c) (<= c 138) #f) #f) 3)
+        ((if (= b 128) (if (<= 168 c) (<= c 169) #f) #f) 3)
+        ((if (= b 128) (= c 175) #f) 3)
+        ((if (= b 129) (= c 159) #f) 3)
+        (else 0)))
+(define (sp-ws-width s k)                         ; byte length of the whitespace character at k, 0 if none
+  (let ((c (tcode s k)))
+    (cond ((< c 0) 0)
+          ((< c 128) (if (tascii-space? c) 1 0))
+          ((= c 194) (if (= (tcode s (+ k 1)) 160) 2 0))
+          ((= c 225) (if (if (= (tcode s (+ k 1)) 154) (= (tcode s (+ k 2)) 128) #f) 3 0))
+          ((= c 226) (sp-ws-e2 (tcode s (+ k 1)) (tcode s (+ k 2))))
+          ((= c 227) (if (if (= (tcode s (+ k 1)) 128) (= (tcode s (+ k 2)) 128) #f) 3 0))
+          ((= c 239) (if (if (= (tcode s (+ k 1)) 187) (= (tcode s (+ k 2)) 191) #f) 3 0))
+          (else 0))))
+(define (sp-skip-ws s k) (let ((w (sp-ws-width s k))) (if (= w 0) k (sp-skip-ws s (+ k w)))))
+(define (sp-end-go s k e)                          ; e: the end of the last non-space character at or before k
+  (let ((c (tcode s k)))
+    (if (< c 0) e
+        (let ((w (sp-ws-width s k)))
+          (if (= w 0) (let ((cw (sp-char-width c))) (sp-end-go s (+ k cw) (+ k cw)))
+              (sp-end-go s (+ k w) e))))))
+(define (sp-trim this args nt) (let ((s (sp-str this))) (sp-cut s (sp-skip-ws s 0) (sp-end-go s 0 0))))
+(define (sp-trim-start this args nt) (let ((s (sp-str this))) (sp-cut s (sp-skip-ws s 0) (sp-len s))))
+(define (sp-trim-end this args nt) (let ((s (sp-str this))) (sp-cut s 0 (sp-end-go s 0 0))))
 (define (sp-upper this args nt) (tupper (sp-str this)))
 (define (sp-lower this args nt) (tlower (sp-str this)))
 (define (sp-iterate this args nt) (array-iterator (mkarray (sp-chars (sp-str this) 0)) (quote values)))
