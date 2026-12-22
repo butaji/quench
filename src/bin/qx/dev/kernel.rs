@@ -19,3 +19,13 @@ pub fn surface(args: &[String]) -> Result<(), String> {
     println!("{}", show(&ql::kernel::run_source(term.as_bytes())?));
     Ok(())
 }
+
+/// `qx kq-forms FILE`: the machine forms `qc/kernel/clif.qc` lowers the program to.
+pub fn forms(args: &[String]) -> Result<(), String> {
+    let [file] = args else {
+        return Err("usage: qx kq-forms FILE".into());
+    };
+    let src = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    println!("{}", ql::kernel::native::lower(&src)?);
+    Ok(())
+}
