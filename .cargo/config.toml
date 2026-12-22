@@ -31,3 +31,6 @@ linker = "aarch64-linux-gnu-gcc"
 
 [target.'cfg(target_os = "linux")']
 rustflags = ["-Z", "plt=yes"]
+
+[target.'cfg(unix)']
+rustflags = ["-C", "force-frame-pointers=yes"]

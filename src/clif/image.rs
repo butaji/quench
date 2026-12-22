@@ -9,10 +9,10 @@ const WORD: usize = size_of::<u32>();
 const CODE_ALIGN: usize = 16;
 const IMAGE_CAPACITY: usize = 1 << 24;
 
-pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<usize>, Sites)>) -> R<Vec<u8>> {
+pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<usize>, Sites, Vec<(u32, u32)>)>) -> R<Vec<u8>> {
     let header = (HEAD + WORD * n).next_multiple_of(CODE_ALIGN);
     let mut arena = Arena::fixed(base, IMAGE_CAPACITY, header).map_err(|e| e.to_string())?;
-    let (bodies, shims) = compile(&mut arena)?;
+    let (bodies, shims, roots) = compile(&mut arena)?;
     if bodies.len() != n {
         return Err(format!("image: {} entries compiled, {n} laid out", bodies.len()));
     }
@@ -28,7 +28,23 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<us
         bytes[at..at + WORD].copy_from_slice(&((addr - base) as u32).to_le_bytes());
     }
     bytes.extend(table);
+    bytes.resize(bytes.len().next_multiple_of(WORD), 0);
+    bytes.extend(roots_table(&roots).into_iter().flat_map(u32::to_le_bytes));
     Ok(bytes)
+}
+
+fn roots_table(roots: &[(u32, u32)]) -> Vec<u32> {
+    let calls: Vec<_> = roots.chunk_by(|a, b| a.0 == b.0).collect();
+    let mut table = vec![calls.len() as u32];
+    let (mut maps, mut index) = (Vec::new(), HashMap::new());
+    for call in calls {
+        let mut map = vec![0u32; call.iter().map(|r| r.1 as usize / 256 + 1).max().unwrap_or(0)];
+        for r in call { map[r.1 as usize / 256] |= 1 << (r.1 / 8 % 32) }
+        let at = *index.entry(map.clone()).or_insert_with(|| { let at = maps.len() as u32; maps.push(map.len() as u32); maps.extend(map); at });
+        table.extend([call[0].0, at]);
+    }
+    table.extend(maps);
+    table
 }
 
 fn shim_table(base: usize, shims: &Sites, bytes: &mut [u8]) -> Vec<u8> {
@@ -67,6 +83,7 @@ pub fn map_image(file: &std::fs::File, offset: u64, base: usize, len: usize) -> 
 pub struct Executable {
     arena: Arena,
     offsets: Vec<usize>,
+    pub roots: usize,
 }
 
 impl Executable {
@@ -103,5 +120,5 @@ pub unsafe fn link_shims(arena: Arena, n: usize, shim: impl Fn(&str) -> Option<u
         code::writing(|| unsafe { ((base + site) as *mut usize).write_unaligned(addrs[i]) });
     }
     arena.make_executable().map_err(|e| format!("cannot seal native code image: {e}"))?;
-    Ok(Executable { arena, offsets })
+    Ok(Executable { arena, offsets, roots: base + at.next_multiple_of(WORD) })
 }

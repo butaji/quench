@@ -20,7 +20,7 @@ awk '
   BEGIN { RS = "[(]func " }
   /^what / {
     found = 1
-    if (gsub(/ bxor /, "") > 2 || gsub(/[(]return /, "") > 3 || gsub(/[(]brif /, "") > 4) {
+    if (gsub(/ load i8 /, "") > 2 || gsub(/[(]return /, "") > 3 || gsub(/[(]brif /, "") > 4) {
       print "FAIL redundant pointer decoding or kind branches" > "/dev/stderr"
       exit 1
     }
@@ -34,8 +34,8 @@ test "$(bench/worker-check run bench/slot-facts.qc)" = 80
 bench/worker-check show forms bench/slot-facts.qc > "$tmpdir/slots"
 awk '
   BEGIN { RS = "[(]func " }
-  /^bump / { reuse = (gsub(/kq[.]fault4/, "") == 1 && gsub(/ bxor /, "") == 1) }
-  /^choose / { scoped = (gsub(/kq[.]fault4/, "") == 4) }
+  /^bump / { reuse = (gsub(/[(]trapz /, "") == 2) }
+  /^choose / { scoped = (gsub(/[(]trapz /, "") == 5) }
   END { if (!reuse || !scoped) { print "FAIL block slot proof scope" > "/dev/stderr"; exit 1 } }
 ' "$tmpdir/slots"
 

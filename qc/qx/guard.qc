@@ -17,7 +17,7 @@
                (zip-with (fn (a t) (untyped-verdict! ruled (%cdr a) t (read-text (cat (list ruled "/types-" (%cdr a)))))) (first-n asks n) (first-n texts n))
                (if (%eq? ruled dir) 0 (zip-with (fn (w t) (ruler-verdict! w t (read-text (cat (list dir "/types-" w))))) whats (first-n texts n)))
                (if ok (save-text! ok "ok") 0)))))
-(define (RULER) (append (TYPES-FILES) (FILES (quote printer))))
+(define (RULER) (%cons "qc/kernel/layout.qc" (%cons "qc/kernel/heap.qc" (append (TYPES-FILES) (FILES (quote printer))))))
 (define (ruler-key dir) (itos (hashes (keep (fn (f) (< 0 (%sys-mtime f))) (map (fn (f) (cat (list dir "/" f))) (RULER))) 7)))
 (define (with-ruler dir)
   (if (%eq? (ruler-key dir) (ruler-key (ROOT))) dir

@@ -21,6 +21,7 @@ const fn layout(name: &str) -> u64 {
 }
 
 pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
+const TAG_FLOAT: u64 = layout("TAG-FLOAT");
 pub const TAG_MIN: u64 = layout("TAG-MIN");
 pub const TAG_CONST: u64 = layout("TAG-CONST");
 pub const TAG_PTR: u64 = layout("TAG-PTR");
@@ -90,9 +91,9 @@ impl W {
     #[inline(always)] pub const fn uint(u: u64) -> W { boxed(TAG_INT, u) }
     #[inline(always)] pub const fn is_small(self) -> bool { self.tag() == TAG_INT }
     #[inline(always)] pub const fn small_of(self) -> i64 { ((self.0 << (64 - TAG_SHIFT)) as i64) >> (64 - TAG_SHIFT) }
-    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) }
-    #[inline(always)] pub const fn is_float(self) -> bool { self.tag() < TAG_MIN }
-    #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
+    #[inline(always)] pub fn float(f: f64) -> W { W((TAG_FLOAT << TAG_SHIFT) + if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) }
+    #[inline(always)] pub const fn is_float(self) -> bool { self.tag().wrapping_sub(TAG_FLOAT) < TAG_MIN - TAG_FLOAT }
+    #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0 - (TAG_FLOAT << TAG_SHIFT)) }
     #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
     #[inline(always)] pub const fn is_ptr(self) -> bool { self.tag() == TAG_PTR }
     #[inline(always)] pub const fn bool(b: bool) -> W { boxed(TAG_INT, b as u64) }
@@ -143,8 +144,9 @@ impl Mem {
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), static_top: STATE_WORDS, maps, strs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24),
+        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_REGS_TOP, regs as u64 + 24)] { m.set_st(s, W::ptr(v)) }
+        for (s, v) in [(S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16),
             (S_MARKS, marks as u64), (S_EPOCH, 1), (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0)] {
             m.set_st(s, W::uint(v));
         }
@@ -199,7 +201,7 @@ impl Mem {
                 _ => Fault::Error("the heap reserve is spent".into()),
             });
         }
-        self.set_st(S_CURSOR, W::uint(cur + bytes));
+        self.set_st(S_CURSOR, W::ptr(cur + bytes));
         self.set_st(S_ALLOCATED, W::uint(self.st(S_ALLOCATED).payload() + size as u64 + 1));
         unsafe { *(cur as *mut u64) = header(kind, size).0 }
         Ok(W::ptr(cur))

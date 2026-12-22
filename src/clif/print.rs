@@ -17,6 +17,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
         ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
         ("enable_verifier", "false"),
+        ("enable_pinned_reg", "true"),
     ] {
         flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
     }
@@ -90,6 +91,8 @@ fn int(v: &Datum) -> R<i64> {
 
 fn ty(v: &Datum) -> R<Type> {
     Ok(match sym(v)? {
+        "i8" => types::I8,
+        "i32" => types::I32,
         "i64" => types::I64,
         "f64" => types::F64,
         t => return Err(format!("no type {t}")),
@@ -212,6 +215,9 @@ impl<'a> Fn<'a, '_> {
         if let Datum::Int(i) = r {
             return Ok(self.builder.ins().iconst(types::I64, *i));
         }
+        if list(r).is_some_and(|l| sname(l[0]) == Some("pinned")) {
+            return Ok(self.builder.ins().get_pinned_reg(types::I64));
+        }
         if let Some(items) = list(r).filter(|l| sname(l[0]) == Some("%sym")) {
             let [_, name, off] = items.as_slice() else { return Err(format!("a symbol is (%sym NAME OFFSET): {}", write(r))) };
             self.dsyms.push(sym(name)?.to_string());
@@ -270,7 +276,9 @@ impl<'a> Fn<'a, '_> {
         match op {
             "call" | "call_indirect" => self.call(op, a),
             "store" | "istore8" => self.store(op, a).map(|()| vec![]),
-            "return" | "return_call_indirect" | "jump" | "brif" | "trap" => self.exit(op, a).map(|()| vec![]),
+            "return" | "return_call" | "return_call_indirect" | "jump" | "brif" | "trapz" => self.exit(op, a).map(|()| vec![]),
+            "root" => { if let v @ Datum::Sym(_) = arg(op, a, 0)? { let x = self.val(v)?; self.builder.declare_value_needs_stack_map(x) } Ok(vec![]) }
+            "pin" => { let x = self.val(arg(op, a, 0)?)?; self.builder.ins().set_pinned_reg(x); Ok(vec![]) }
             "at" => { let id = self.module.op_id(sym(arg(op, a, 0)?)?); self.builder.set_srcloc(ir::SourceLoc::new(id)); Ok(vec![]) }
             _ => self.value(op, a).map(|v| vec![v]),
         }
@@ -354,6 +362,11 @@ impl<'a> Fn<'a, '_> {
                 let xs = self.vals(a)?;
                 self.builder.ins().return_(&xs);
             }
+            "return_call" => {
+                let f = self.func(arg(op, a, 0)?, arg(op, a, 1)?)?;
+                let xs = self.vals(&a[2..])?;
+                self.builder.ins().return_call(f, &xs);
+            }
             "return_call_indirect" => {
                 let (s, f) = (self.sig(arg(op, a, 0)?)?, self.val(arg(op, a, 1)?)?);
                 let xs = self.vals(&a[2..])?;
@@ -369,8 +382,8 @@ impl<'a> Fn<'a, '_> {
                 self.builder.ins().brif(c, t, &ta, e, &ea);
             }
             _ => {
-                let code = u8::try_from(int(arg(op, a, 0)?)?).ok().and_then(TrapCode::user).ok_or("trap: a user code 1..=255")?;
-                self.builder.ins().trap(code);
+                let c = self.val(arg(op, a, 0)?)?;
+                self.builder.ins().trapz(c, TrapCode::unwrap_user(1));
             }
         }
         Ok(())

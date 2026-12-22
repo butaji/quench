@@ -176,7 +176,8 @@ fn stored(isa: &dyn cranelift_codegen::isa::TargetIsa, ctx: &mut Context, names:
         let target = target(&ctx.func, reff.as_u32()).ok_or_else(|| format!("{}: a reference to an unknown function or symbol", ctx.func.name))?;
         relocs.push((r.offset, r.kind, target, r.addend, reff.as_u32()));
     }
-    let body = Body { code, relocs, runs };
+    let roots = compiled.buffer.user_stack_maps().iter().flat_map(|(ret, size, map)| map.entries().map(move |(_, off)| (*ret, size - off))).collect();
+    let body = Body { code, relocs, runs, roots };
     let _ = std::fs::create_dir_all(file.with_file_name("")).and_then(|()| std::fs::write(&file, body.words()));
     Ok(body)
 }
@@ -196,22 +197,24 @@ struct Body {
     code: Vec<u8>,
     relocs: Vec<(u32, Reloc, Target, i64, u32)>,
     runs: Vec<(u32, u32)>,
+    roots: Vec<(u32, u32)>,
 }
 
 impl Body {
     fn words(&self) -> Vec<u8> {
         let kind = |k: Reloc| KINDS.iter().position(|&x| x == k).unwrap_or(usize::MAX) as u64;
-        let ws = [self.code.len() as u64, self.relocs.len() as u64, self.runs.len() as u64].into_iter().chain(self.relocs.iter().flat_map(|r| [r.0 as u64, kind(r.1), r.4 as u64, r.3 as u64])).chain(self.runs.iter().flat_map(|r| [r.0 as u64, r.1 as u64]));
+        let ws = [self.code.len() as u64, self.relocs.len() as u64, self.runs.len() as u64, self.roots.len() as u64].into_iter().chain(self.relocs.iter().flat_map(|r| [r.0 as u64, kind(r.1), r.4 as u64, r.3 as u64])).chain(self.runs.iter().chain(&self.roots).flat_map(|r| [r.0 as u64, r.1 as u64]));
         ws.flat_map(u64::to_le_bytes).chain(self.code.iter().copied()).collect()
     }
 
     fn read(b: &[u8], func: &Function) -> Option<Body> {
         let w = |i: usize| Some(u64::from_le_bytes(b.get(8 * i..8 * i + 8)?.try_into().ok()?));
-        let (n, nr, nu) = (w(0)? as usize, w(1)? as usize, w(2)? as usize);
-        let relocs = (0..nr).map(|i| Some((w(3 + 4 * i)? as u32, *KINDS.get(w(4 + 4 * i)? as usize)?, target(func, w(5 + 4 * i)? as u32)?, w(6 + 4 * i)? as i64, w(5 + 4 * i)? as u32))).collect::<Option<_>>()?;
-        let runs = (0..nu).map(|i| Some((w(3 + 4 * nr + 2 * i)? as u32, w(4 + 4 * nr + 2 * i)? as u32))).collect::<Option<_>>()?;
-        let at = 8 * (3 + 4 * nr + 2 * nu);
-        Some(Body { code: b.get(at..at + n)?.to_vec(), relocs, runs })
+        let (n, nr, nu, ns) = (w(0)? as usize, w(1)? as usize, w(2)? as usize, w(3)? as usize);
+        let relocs = (0..nr).map(|i| Some((w(4 + 4 * i)? as u32, *KINDS.get(w(5 + 4 * i)? as usize)?, target(func, w(6 + 4 * i)? as u32)?, w(7 + 4 * i)? as i64, w(6 + 4 * i)? as u32))).collect::<Option<_>>()?;
+        let pairs = |from: usize, n: usize| (0..n).map(|i| Some((w(from + 2 * i)? as u32, w(from + 1 + 2 * i)? as u32))).collect::<Option<_>>();
+        let (runs, roots) = (pairs(4 + 4 * nr, nu)?, pairs(4 + 4 * nr + 2 * nu, ns)?);
+        let at = 8 * (4 + 4 * nr + 2 * (nu + ns));
+        Some(Body { code: b.get(at..at + n)?.to_vec(), relocs, runs, roots })
     }
 }
 
@@ -235,6 +238,7 @@ pub struct Linked {
     addrs: Vec<usize>,
     pub shims: Sites,
     pub runs: Vec<Vec<(usize, u32)>>,
+    pub roots: Vec<(u32, u32)>,
     pub ops: Vec<String>,
 }
 
@@ -325,9 +329,11 @@ impl Unit {
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
         let runs = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|&(at, op)| (base + offs[i] + at as usize, op)).collect()).collect();
+        let image = mem.base();
+        let roots = self.bodies.iter().zip(&offs).flat_map(|(b, &off)| b.iter().flat_map(|b| &b.roots).map(move |&(ret, at)| ((base + off - image) as u32 + ret, at))).collect();
         let shims = writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
-        Ok(Linked { addrs, shims, runs, ops: self.ops })
+        Ok(Linked { addrs, shims, runs, roots, ops: self.ops })
     }
 
     fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<Sites, String> {

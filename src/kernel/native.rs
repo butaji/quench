@@ -14,6 +14,7 @@ thread_local! {
     static OPS: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static KEY: Cell<u64> = const { Cell::new(0) };
+    static ROOTS: Cell<usize> = const { Cell::new(0) };
 }
 
 pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
@@ -29,32 +30,17 @@ fn die(msg: &str) -> ! {
     std::process::exit(1)
 }
 
-fn fault_text(code: u64, w: W) -> String {
-    match code & 15 {
-        1 => format!("expected an int, got {}", show_w(w)),
-        2 => format!("expected a float, got {}", show_w(w)),
-        3 => format!("expected a heap block, got {}", show_w(w)),
-        4 => "block index out of range".into(),
-        5 => "division by zero".into(),
-        6 => format!("expected a pair, got {}", show_w(w)),
-        7 => format!("cannot apply {} to {} operands", show_w(w), code >> 4),
-        8 => format!("unbound {}", show_w(datum(w.0))),
-        9 => "the heap reserve is spent".into(),
-        _ => "fault".into(),
-    }
-}
-
-extern "C" fn kq_fault(code: u64, w: u64) {
-    die(&fault_text(code, W(w)))
+extern "C" fn kq_unbound(name: u64) {
+    die(&format!("unbound {}", show_w(datum(name))))
 }
 
 extern "C" fn kq_unbox64(w: u64) -> i64 {
-    mem().int(W(w)).unwrap_or_else(|| die(&fault_text(1, W(w))))
+    mem().int(W(w)).unwrap_or_else(|| die(&format!("expected an int, got {}", show_w(W(w)))))
 }
 
 extern "C" fn kq_box64(i: i64) -> u64 {
     mem().set_st(super::mem::S_QUIET, W::uint(1));
-    let w = retry(|m| m.mk_int(i)).0;
+    let w = retry(&[], |m| m.mk_int(i)).0;
     mem().set_st(super::mem::S_QUIET, W::uint(0));
     w
 }
@@ -64,20 +50,23 @@ fn datum(a: u64) -> W {
 }
 
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
-    retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
+    retry(&[], |m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
 }
 
-fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
+fn retry(args: &[W], f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
     loop {
         match f(mem()) {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
             Err(Fault::Refill(bytes)) => {
                 let refill = mem().st(super::mem::S_REFILL);
-                let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-                apply(refill.0, W::uint(bytes).0);
+                let top = mem().st(super::mem::S_REGS_TOP);
+                for (i, a) in args.iter().enumerate() { unsafe { *((top.payload() as *mut u64).add(i)) = a.0 } }
+                mem().set_st(super::mem::S_REGS_TOP, W::ptr(top.payload() + 8 * args.len() as u64));
+                apply1(refill.0, W::uint(bytes).0);
+                mem().set_st(super::mem::S_REGS_TOP, top);
                 if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
-                    die(&fault_text(9, W::NIL));
+                    die("the heap reserve is spent");
                 }
             }
         }
@@ -88,7 +77,7 @@ fn op(name: u64, args: &[u64]) -> u64 {
     let i = match OPS.with(|o| o.borrow()[((name - TABLE.get()) / 8 - 1) as usize]) { 0 => die(&format!("unknown op {}", show_w(datum(name)))), k => k as usize - 1 };
     let f = super::ops::OPS[i].2;
     let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
-    retry(|m| f(m, args)).0
+    retry(args, |m| f(m, args)).0
 }
 
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
@@ -97,7 +86,7 @@ extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 {
 
 fn shims() -> Vec<(String, usize)> {
     let fns: &[(&str, usize)] = &[
-        ("kq_fault", kq_fault as *const () as usize),
+        ("kq_unbound", kq_unbound as *const () as usize),
         ("kq_unbox64", kq_unbox64 as *const () as usize),
         ("kq_box64", kq_box64 as *const () as usize),
         ("kq_alloc", kq_alloc as *const () as usize),
@@ -121,7 +110,7 @@ fn layout_defines() -> Result<String, String> {
 
 fn lowering() -> Result<String, String> {
     let expansion = format!("(let ((expand {}\n)) (expand (quote ({}\n{}\n))))", source("qc/kernel/surface.qc")?, layout_defines()?, super::files("printer")?.iter().map(|f| source(f)).collect::<Result<String, _>>()?);
-    Ok(super::show(&super::run_source(expansion.as_bytes())?))
+    Ok(super::write(&super::run_source(expansion.as_bytes())?))
 }
 
 struct Lowered { data: Vec<Value>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: Value, exports: Vec<Value> }
@@ -263,7 +252,7 @@ pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), Str
             Ok(super::list(row))
         }).collect::<Result<_, String>>()?;
         closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
-        Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
+        Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims, linked.roots))
     })?;
     for (i, addr) in closures {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
@@ -299,6 +288,7 @@ const STACK_BYTES: usize = 1 << 32;
 pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
     let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
+    IMAGE.lock().map_err(|e| e.to_string())?.replace_range(.., path);
     run_image(Span { file, at: 0, len }, args)
 }
 
@@ -365,9 +355,10 @@ fn run_here(span: Span) -> Result<Done, String> {
     let mut m = Mem::at(STATICS_BASE);
     let code = map_in(&span, Some(&mut m))?;
     APPLY1.set(code.entry(1));
+    ROOTS.set(code.roots);
     MEM.set(&m);
-    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
-    let w = main();
+    seg_guard();
+    let w = unsafe { enter(code.entry(0), 0, 0, 0) };
     drop(code);
     MEM.set(std::ptr::null());
     Ok(Done(m, w))
@@ -382,7 +373,7 @@ pub fn link(path: &str) -> Result<W, String> {
     Ok(W(main()))
 }
 
-const SEG_STACK: usize = 256 << 20;
+const SEG_STACK: usize = 64 << 20;
 const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
@@ -424,15 +415,57 @@ unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
 }
 
 #[cfg(target_arch = "x86_64")]
-const SEG_FRAME: (usize, usize) = (64, 48);
+const SEG_FRAME: (usize, usize, u64) = (64, 48, 40);
 #[cfg(target_arch = "aarch64")]
-const SEG_FRAME: (usize, usize) = (160, 88);
+const SEG_FRAME: (usize, usize, u64) = (160, 88, 80);
 
 fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { SEGS.with(|s| f(&mut s.borrow_mut()[id])) }
 fn seg_cur() -> usize { CUR.with(|c| *c.borrow().last().unwrap_or_else(|| die("shift outside reset"))) }
 fn apply1(f: u64, x: u64) -> u64 {
-    let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
-    apply(f, x)
+    unsafe { enter(APPLY1.get(), f, x, frame()) }
+}
+
+unsafe fn enter(code: usize, f: u64, x: u64, frame: u64) -> u64 {
+    let r;
+    #[cfg(target_arch = "x86_64")]
+    unsafe { core::arch::asm!("push rbp", "push rbp", "mov rbp, {b}", "call {c}", "pop rbp", "pop rbp", c = in(reg) code, b = in(reg) frame, in("rdi") f, in("rsi") x, lateout("rax") r, out("r15") _, clobber_abi("C")) };
+    #[cfg(target_arch = "aarch64")]
+    unsafe { core::arch::asm!("stp x29, x30, [sp, #-16]!", "mov x29, {b}", "blr {c}", "ldp x29, x30, [sp], #16", c = in(reg) code, b = in(reg) frame, inlateout("x0") f => r, in("x1") x, out("x21") _, clobber_abi("C")) };
+    r
+}
+
+#[inline(always)]
+fn frame() -> u64 {
+    let at;
+    #[cfg(target_arch = "x86_64")]
+    unsafe { core::arch::asm!("mov {}, rbp", out(reg) at) };
+    #[cfg(target_arch = "aarch64")]
+    unsafe { core::arch::asm!("mov {}, x29", out(reg) at) };
+    at
+}
+
+fn frame_roots(mut frame: u64, found: &mut impl FnMut(u64)) {
+    let table = ROOTS.get() as *const u32;
+    if table.is_null() { return }
+    let calls = unsafe { std::slice::from_raw_parts(table.add(1).cast::<[u32; 2]>(), *table as usize) };
+    while frame != 0 {
+        let (up, ret) = unsafe { (*(frame as *const u64), *((frame + 8) as *const u64)) };
+        if let Some(call) = u32::try_from(ret.wrapping_sub(CODE_BASE)).ok().and_then(|r| calls.binary_search_by_key(&r, |c| c[0]).ok()) {
+            let map = unsafe { calls.as_ptr_range().end.cast::<u32>().add(calls[call][1] as usize) };
+            for i in 0..unsafe { *map } * 32 {
+                if unsafe { *map.add(1 + i as usize / 32) } >> (i % 32) & 1 == 1 { found(unsafe { *((up - 8 * u64::from(i)) as *const u64) }) }
+            }
+        }
+        frame = up;
+    }
+}
+
+pub fn roots(at: u64) -> u64 {
+    let mut end = at;
+    let mut push = |w| unsafe { *(end as *mut u64) = w; end += 8 };
+    frame_roots(frame(), &mut push);
+    CUR.with(|c| for &id in c.borrow().iter() { frame_roots(seg_with(id, |s| unsafe { *((s.parent_sp + SEG_FRAME.2) as *const u64) }), &mut push) });
+    end
 }
 
 extern "C" fn seg_main() -> ! {
@@ -497,15 +530,35 @@ fn seg_init(id: usize, f: u64) {
         let sp = top - SEG_FRAME.0;
         unsafe { std::ptr::write_bytes(sp as *mut u8, 0, SEG_FRAME.0); *((sp + SEG_FRAME.1) as *mut u64) = seg_main as *const () as u64 };
         let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, Out::Run);
+        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::ptr(r + 8)), f, Out::Run);
     });
 }
 
-extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+static IMAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn fault_pc(ctx: *mut libc::c_void) -> u64 {
+    let c = ctx.cast::<libc::ucontext_t>();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    unsafe { (*c).uc_mcontext.gregs[libc::REG_RIP as usize] as u64 }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    unsafe { (*c).uc_mcontext.pc }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    unsafe { (*(*c).uc_mcontext).__ss.__rip }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    unsafe { (*(*c).uc_mcontext).__ss.__pc }
+}
+
+fn wrong_value(pc: u64) -> ! {
+    let map = IMAGE.try_lock().ok().and_then(|i| std::fs::read_to_string(format!("{i}.map")).ok()).unwrap_or_default();
+    let at = map.lines().filter_map(|l| l.split_once(' ').and_then(|(a, f)| Some((u64::from_str_radix(a, 16).ok()?, f)))).filter(|x| x.0 <= pc).max_by_key(|x| x.0);
+    die(&format!("wrong value in {}", at.map_or_else(|| format!("{pc:#x}"), |x| x.1.to_string())))
+}
+
+extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
     let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
+    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { wrong_value(fault_pc(ctx)) };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     seg_init(id, h.0);
     // The overflowed body is gone: give back the pages it touched. The top frame seg_init wrote and the
@@ -532,6 +585,7 @@ fn seg_guard() {
         sa.sa_sigaction = seg_overflow as *const () as usize;
         sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
         libc::sigaction(libc::SIGSEGV, &sa, std::ptr::null_mut());
+        libc::sigaction(libc::SIGILL, &sa, std::ptr::null_mut());
     }
 }
 
@@ -574,12 +628,13 @@ pub fn seg_exit(g: W) -> ! { seg_leave(seg_cur(), Out::Exit(g.0)) }
 pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     let id = seg_cur();
     let regs = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let n = ((regs.1.payload() - regs.0.payload()) / 8) as usize;
-    let k = m.alloc(super::mem::K_BLOCK, 3 + n)?;
+    let mut live: Vec<u64> = (regs.0.payload()..regs.1.payload()).step_by(8).map(|p| unsafe { *(p as *const u64) }).collect();
+    frame_roots(frame(), &mut |w| live.push(w));
+    let k = m.alloc(super::mem::K_BLOCK, 3 + live.len())?;
     super::mem::set(k, 1, regs.0);
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
-    for i in 0..n { super::mem::set(k, 4 + i, W(unsafe { *((regs.0.payload() as *const u64).add(i)) })) }
+    for (i, w) in live.into_iter().enumerate() { super::mem::set(k, 4 + i, W(w)) }
     let gcs = m.st(super::mem::S_GCS).payload();
     let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
     if !queued { SUSP.with(|l| l.borrow_mut().push(id)) }
