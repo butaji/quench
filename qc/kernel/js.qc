@@ -4,11 +4,11 @@
 ;
 ; Values: undefined is (), null the symbol null, booleans #t #f, numbers ints (integral values in the safe
 ; range, never -0) and floats, strings interned symbols. 8 JS symbol is a 2-word block [SYMTAG description].
-; An object is a 7-word block:
-;   0 entries (a list of 4-word blocks [key value flags seq], or after 8 a hash index in word 4; lang.qc)
+; An object is an O-WORDS block (layout.qc):
+;   0 its shape and 4 its named values (see the entries below)
 ;   1 prototype (an object or null)   2 class (object array function error string number boolean ...)
 ;   3 data: an array's elements (a block, HOLE where absent), a function's closure, a wrapper's value
-;   4 hash index or ()   5 an array's length, a function's kind   6 flags: 1 extensible, 2
+;   4 named values   5 an array's length, a function's kind   6 flags: 1 extensible, 2
 ; 8 key is an int (an array index) or a string or a symbol. Entry flags: 1 writable, 2 enumerable,
 ; 4 configurable, 8 accessor (the value is a 2-word block [getter setter]).
 ; 8 closure takes (this args new-target) and returns the call's value; new-target is () for a call.
@@ -16,21 +16,55 @@
 ; (YIELD v . k). Statements give a signal: normal, break, continue, (brk . label), (cnt . label),
 ; (return . v).
 
-; ---- JS objects' entries: a list of entry blocks [key value flags]; past 8 they move to word 4, a hash
-; index [count, bucket 1 .. bucket B]. (Lua tables use lang.qc's open-addressed body instead.)
+; ---- JS objects' entries. While o's shape (word T-SHAPE, shape.qc) is not DICT, its keys are strings
+; and word T-SLOTS holds their values by slot; an entry of such an object is a view, a 5-word block
+; [key value flags slot VIEW] whose changes entry-commit writes back. Any other key, a delete, or a shape
+; past its bounds makes o a dictionary (js-to-dict): word T-SLOTS then holds a list of entry blocks
+; [key value flags seq], past 8 a hash index [count, bucket 1 .. bucket B].
+(define VIEW (%alloc 1))
 (define (entry es k)
   (if (%null? es) (quote ()) (if (%eq? (%load (%car es) 0) k) (%car es) (entry (%cdr es) k))))
-(define (index? o) (%eq? (%kind (%load o 4)) (quote ptr)))
+(define (index? o) (if (dict? o) (%eq? (%kind (%load o T-SLOTS)) (quote ptr)) #f))
 (define (more? xs n) (if (%null? xs) #f (if (%lt n 1) #t (more? (%cdr xs) (%sub n 1)))))
 (define (bucket-of ix k) (%add 1 (%and (%hash k) (%sub (%len ix) 2))))
 (define (find o k)
-  (if (index? o) (let ((ix (%load o 4))) (entry (%load ix (bucket-of ix k)) k)) (entry (%load o 0) k)))
-; the entry block n (word 0 its key) joins o's entries; past 8 they move to a hash index
+  (cond ((not (dict? o)) (let ((i (shape-slot (%load o T-SHAPE) k))) (if (%lt i 0) (quote ()) (view o i k))))
+        ((index? o) (let ((ix (%load o T-SLOTS))) (entry (%load ix (bucket-of ix k)) k)))
+        (else (entry (%load o T-SLOTS) k))))
+(define (view o i k)
+  (let ((e (%alloc 5)))
+    (begin (%store e 0 k) (%store e 1 (%load (%load o T-SLOTS) i)) (%store e 2 (shape-flags (%load o T-SHAPE) i))
+           (%store e 3 i) (%store e 4 VIEW) e)))
+(define (view? e) (if (%eq? (%len e) 5) (%eq? (%load e 4) VIEW) #f))
+(define (shape-views o i ks) (if (%null? ks) ks (%cons (view o i (%car ks)) (shape-views o (%add i 1) (%cdr ks)))))
+; a changed view's value and flags written back to o (a flags change is a shape transition); if o became
+; a dictionary since the view was made, to its entry there
+(define (entry-commit o e)
+  (if (if (view? e) (dict? o) #f) (let ((r (find o (%load e 0)))) (if (%null? r) 0 (begin (%store r 1 (%load e 1)) (%store r 2 (%load e 2)))))
+  (if (view? e)
+      (let ((s (%load o T-SHAPE)) (i (%load e 3)))
+        (begin (%store (%load o T-SLOTS) i (%load e 1))
+               (if (%eq (shape-flags s i) (%load e 2)) 0
+                   (let ((t (shape-reflag s (%load e 0) (%load e 2))))
+                     (if (%null? t) (let ((r (begin (js-to-dict o) (find o (%load e 0))))) (begin (%store r 1 (%load e 1)) (%store r 2 (%load e 2))))
+                         (%store o T-SHAPE t))))))
+      0)))
+; the entry block n (word 0 its key) joins o's entries: a shape transition, else in the dictionary
 (define (add-entry o n)
+  (let* ((s (%load o T-SHAPE)) (k (%load n 0))
+         (t (if (dict? o) (quote ()) (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k (%load n 2)) (quote ())))))
+    (if (%null? t) (begin (js-to-dict o) (dict-add o n))
+        (begin (%store (slots-room o (shape-count s)) (shape-count s) (%load n 1)) (%store o T-SHAPE t)))))
+(define (js-to-dict o)
+  (if (dict? o) 0
+      (let ((es (shape-views o 0 (shape-keys (%load o T-SHAPE)))))
+        (begin (%store o T-SHAPE DICT) (%store o T-SLOTS (quote ()))
+               (for-each-entry es (fn (e) (dict-add o (new-entry (%load e 0) (%load e 1) (%load e 2)))))))))
+(define (dict-add o n)
+  (let ((es (%load o T-SLOTS)))
     (cond ((index? o) (index-add o n))
-          ((if (%null? (%load o 4)) (more? (%load o 0) 8) #f)
-           (begin (%store o 4 (index-put (relink (%load o 0) (new-index 16)) n)) (%store o 0 (quote ()))))
-          (else (%store o 0 (%cons n (%load o 0))))))
+          ((more? es 8) (%store o T-SLOTS (index-put (relink es (new-index 16)) n)))
+          (else (%store o T-SLOTS (%cons n es))))))
 (define (new-index b) (fill-nil (%alloc (%add b 1)) 1))
 (define (index-put ix n)
   (let ((b (bucket-of ix (%load n 0)))) (%store ix 0 (%add 1 (%load ix 0))) (%store ix b (%cons n (%load ix b))) ix))
@@ -38,8 +72,8 @@
 (define (relink-buckets old ix i) (if (%lt i (%len old)) (relink-buckets old (relink (%load old i) ix) (%add i 1)) ix))
 ; n joins o's index; a full index first doubles its buckets
 (define (index-add o n)
-  (let ((ix (%load o 4)))
-    (%store o 4 (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
+  (let ((ix (%load o T-SLOTS)))
+    (%store o T-SLOTS (index-put (if (%lt (%sub (%len ix) 1) (%add 1 (%load ix 0))) (relink-buckets ix (new-index (%mul 2 (%sub (%len ix) 1))) 1) ix) n))))
 
 (define G ()) (define OUT ())
 (define NULL (quote null)) (define NOTNUM (%fdiv 0.0 0.0)) (define POSINF (%fdiv 1.0 0.0))
@@ -95,7 +129,7 @@
   (if (str-node? (%car e)) (let ((t (tag e))) (if (%eq? t (quote FuncExpr)) #t (if (%eq? t (quote FuncDecl)) #t (%eq? t (quote Class))))) #f))
 
 ; ---- values ----
-(define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 7) #f))
+(define (obj? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) O-WORDS) #f))
 (define (jsym? v) (if (%eq? (%kind v) (quote ptr)) (%eq? (%len v) 2) #f))
 (define (nullish? v) (if (%null? v) #t (%eq? v NULL)))
 (define (text-sym? v) (if (%eq? v NULL) #f #t))
@@ -293,9 +327,9 @@
 ; ---- objects ----
 
 (define (mkobj proto cls data)
-  (let ((o (%alloc 7)))
-    (%store o 0 (quote ())) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
-    (%store o 4 (quote ())) (%store o 5 0) (%store o 6 1) o))
+  (let ((o (%alloc O-WORDS)))
+    (%store o T-SHAPE ROOT) (%store o 1 proto) (%store o 2 cls) (%store o 3 data)
+    (%store o T-SLOTS (quote ())) (%store o 5 0) (%store o 6 1) o))
 (define (plain-object) (mkobj OBJP (quote object) (quote ())))
 (define (extensible? o) (%eq? (%and (%load o 6) 1) 1))
 (define (next-seq) (let ((s (%load SEQ 0))) (%store SEQ 0 (%add s 1)) s))
@@ -308,12 +342,12 @@
   (if (dense-index? o k) (if (%eq? fl 7) (%store (%load o 3) k v) (begin (arr-slow o) (def-data o k v fl)))
       (let ((e (own-entry o k)))
         (if (%null? e) (begin (add-entry o (new-entry k v fl)) (arr-grew o k))
-            (begin (%store e 1 v) (%store e 2 fl))))))
+            (begin (%store e 1 v) (%store e 2 fl) (entry-commit o e))))))
 (define (def-accessor o k g s fl)
   (begin (if (dense-index? o k) (arr-slow o) 0)
          (let ((e (own-entry o k)))
            (if (%null? e) (begin (add-entry o (new-entry k (getset g s) (%or fl 8))) (arr-grew o k))
-               (begin (%store e 1 (getset g s)) (%store e 2 (%or fl 8)))))))
+               (begin (%store e 1 (getset g s)) (%store e 2 (%or fl 8)) (entry-commit o e))))))
 (define (def-method o k f) (def-data o k f 5))
 ; arrays: indices below the length live in the elements block while every element is a plain
 ; writable, enumerable, configurable value; otherwise (arr-slow) they move into the entries
@@ -374,12 +408,15 @@
           (else (find o k)))))
 (define (char-at s i) (%symbytes (list1 (%symbyte s i))))
 (define (all-entries o)
-  (if (index? o) (bucket-entries (%load o 4) 1) (%load o 0)))
+  (cond ((not (dict? o)) (shape-views o 0 (shape-keys (%load o T-SHAPE))))
+        ((index? o) (bucket-entries (%load o T-SLOTS) 1))
+        (else (%load o T-SLOTS))))
 (define (bucket-entries ix i) (if (%lt i (%len ix)) (app (%load ix i) (bucket-entries ix (%add i 1))) (quote ())))
 (define (remove-entry o k)
-  (if (index? o)
-      (let* ((ix (%load o 4)) (b (bucket-of ix k))) (begin (%store ix b (remove-key (%load ix b) k)) (%store ix 0 (%sub (%load ix 0) 1))))
-      (%store o 0 (remove-key (%load o 0) k))))
+  (begin (js-to-dict o)
+    (if (index? o)
+        (let* ((ix (%load o T-SLOTS)) (b (bucket-of ix k))) (begin (%store ix b (remove-key (%load ix b) k)) (%store ix 0 (%sub (%load ix 0) 1))))
+        (%store o T-SLOTS (remove-key (%load o T-SLOTS) k)))))
 (define (remove-key es k) (if (%null? es) es (if (%eq? (%load (%car es) 0) k) (%cdr es) (%cons (%car es) (remove-key (%cdr es) k)))))
 ; [[Get]]
 (define (js-get v k)
@@ -392,8 +429,17 @@
   (if (dense-index? o k)
       (let ((x (%load (%load o 3) k))) (if (%eq? x HOLE) (proto-get o k recv) x))
       (if (%eq? (%load o 2) (quote proxy)) (PROXY-GET o k recv)
-          (let ((e (own-entry o k)))
-            (if (%null? e) (proto-get o k recv) (entry-get e recv))))))
+          (if (shaped-plain? o) (shape-get o (shape-slot (%load o T-SHAPE) k) k recv)
+              (let ((e (own-entry o k)))
+                (if (%null? e) (proto-get o k recv) (entry-get e recv)))))))
+; an object whose own properties are all in its shape (no class keys of its own)
+(define (shaped-plain? o) (if (dict? o) #f (let ((c (%load o 2))) (if (%eq? c (quote array)) #f (not (%eq? c (quote string)))))))
+(define (shape-get o i k recv)
+  (if (%lt i 0) (proto-get o k recv)
+      (let ((v (%load (%load o T-SLOTS) i)))
+        (if (%eq? (%and (shape-flags (%load o T-SHAPE) i) 8) 8)
+            (let ((g (%load v 0))) (if (callable? g) (js-call g recv (quote ())) (quote ())))
+            v))))
 (define (proto-get o k recv) (let ((p (%load o 1))) (if (obj? p) (obj-get p k recv) (quote ()))))
 (define (entry-get e recv)
   (if (accessor? e) (let ((g (%load (%load e 1) 0))) (if (callable? g) (js-call g recv (quote ())) (quote ()))) (%load e 1)))
@@ -416,8 +462,8 @@
             (if (has-flag? e 1) (if (%eq? o recv) (set-existing o k e x) (create-on recv k x)) #f)))))
 (define (set-existing o k e x)
   (cond ((%eq? (%load o 2) (quote array))
-         (if (%eq? k (quote length)) (arr-set-length-value o x) (begin (%store e 1 x) #t)))
-        (else (begin (%store e 1 x) #t))))
+         (if (%eq? k (quote length)) (arr-set-length-value o x) (begin (%store e 1 x) (entry-commit o e) #t)))
+        (else (begin (%store e 1 x) (entry-commit o e) #t))))
 (define (arr-set-length-value o x)
   (let ((n (to-uint32 x)))
     (if (same-value-num n (to-number x)) (arr-set-length o n) (throw-range (quote invalid-array-length)))))
@@ -537,7 +583,7 @@
                      (add-entry o (new-entry k (%load d 0) (desc-bits d 7))))
                  #t)))
           ((not (ord-check cur d)) #f)
-          (else (begin (apply-desc (find-or cur o k) d) #t)))))
+          (else (let ((e (find-or cur o k))) (begin (apply-desc e d) (entry-commit o e) #t))))))
 (define (desc-bits d mask) (%and (%load d 3) mask))
 (define (apply-desc e d)
   (let ((fl (%load e 2)))

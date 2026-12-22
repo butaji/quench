@@ -54,6 +54,8 @@
 (T-SLOTS 4)
 (T-WORDS 5)
 (SLOTS-MIN 4)
+; A JS object (js.qc) uses words T-SHAPE and T-SLOTS the same way.
+(O-WORDS 7)
 (SHAPE-MAX 32)
 (SHAPE-FANOUT 64)
 (SHAPE-LIMIT 65536)
