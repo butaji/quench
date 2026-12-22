@@ -71,10 +71,9 @@
 (define (date-frac-go s p k acc)
   (let ((d (date-digit-val (tcode s p))))
     (if (%lt d 0)
-        (%cons p (%mul acc (date-pow10 (%sub DT-MS-DIGITS (date-min k DT-MS-DIGITS)))))
+        (%cons p (%mul acc (date-pow10 (%sub DT-MS-DIGITS (min-int k DT-MS-DIGITS)))))
         (date-frac-go s (%add p 1) (%add k 1) (if (%lt k DT-MS-DIGITS) (%add (%mul acc 10) d) acc)))))
 (define (date-frac s p) (date-frac-go s p 0 0))
-(define (date-min a b) (if (%lt a b) a b))
 
 (define (date-tz s p len bare-ok)
   (if (%le len p) (%cons #t 0)

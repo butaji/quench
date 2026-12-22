@@ -26,7 +26,7 @@
                   ((< (VM-MB) mb) (cat (list "peak " (itos mb) " MB, over " (itos (VM-MB)))))
                   (else #t))))))
 (define (not-ok? exit out) (if (= exit 0) (if (%eq? out (quote ok)) #f #t) #t))
-(define (vm-picked f ws) (if (%null? ws) #t (has? (fn (w) (prefix? (bytes w) (bytes f))) ws)))
+(define (vm-picked f ws) (if (%null? ws) #t (any? (fn (w) (prefix? (bytes w) (bytes f))) ws)))
 (define (vm-rule-line rule vs)
   (let* ((mine (keep (fn (v) (= (%symbyte (%car v) 0) (%symbyte (%car rule) 0))) vs)) (bad (keep (fn (v) (if (%eq? (nth v 1) #t) #f #t)) mine)))
     (if (%null? mine) 0

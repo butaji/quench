@@ -1,5 +1,5 @@
 (define (ee-super? x) (if (ee-node? x) (%eq? (ee-tag x) (quote Super)) 0))
-(define (ee-has-priv? s pss) (if (%null? pss) 0 (if (memq? s (%car pss)) 1 (ee-has-priv? s (%cdr pss)))))
+(define (ee-has-priv? s pss) (if (%null? pss) 0 (if (mem? s (%car pss)) 1 (ee-has-priv? s (%cdr pss)))))
 (define (ee-priv s cx) (if (ee-has-priv? (ee-sym s) (nth cx 5)) 0 (ee-bad (quote Private-name-not-declared))))
 (define (ee-priv-syms xs) (if (%null? xs) (quote ()) (%cons (ee-sym (%car xs)) (ee-priv-syms (%cdr xs)))))
 (define (ee-expr-node x cx)
