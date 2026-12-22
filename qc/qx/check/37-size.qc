@@ -31,7 +31,7 @@
 (define (ratio-text r100)
   (let ((frac (- r100 (* 100 (/ r100 100)))))
     (cat (list (itos (/ r100 100)) (text (quote (46))) (if (< frac 10) (text (quote (48))) (text (quote ()))) (itos frac)))))
-(define (worst-row rows) (fold-max rows (%car rows)))
+(define (worst-row rows) (if (%null? rows) (list (quote none) 0 0) (fold-max rows (%car rows))))
 (define (fold-max rows best)
   (if (%null? rows) best (fold-max (%cdr rows) (if (< (ratio100 best) (ratio100 (%car rows))) (%car rows) best))))
 (define (base-name f) (text (drop-n (bytes f) (len (bytes (RES-DIR))))))

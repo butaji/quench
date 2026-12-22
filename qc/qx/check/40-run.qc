@@ -46,16 +46,24 @@
   (%cons (if (has? p1? jobs) (%cons (PROBE-LIMIT) (PROBE)) (list (quote true) (quote no) (quote p1)))
          (if (picked? (quote law) (quote law))
              (append (list (list (quote wc) (quote -c) (BIN)) (list (BIN) (EMPTY))
-                           (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY)))
+                           (list (quote valgrind) (quote --tool=callgrind) (quote --callgrind-out-file=/dev/null) (BIN) (EMPTY))
+                           (IMAGE-JOB))
                      (map (fn (p) (%cons (qx) p)) (ALLOC-PROGRAMS)))
              (quote ()))))
+; The machine-code image of the Lua runtime (`qx kq-image` of `qx job term lua-main`): its byte count.
+; The JS runtime's image is not measured here yet: lowering it takes ~130 s, past the check's 60 s.
+(define (IMAGE-JOB)
+  (list (quote sh) (quote -c)
+        (cat (list (qx) (quote " job term lua-main qc/qx/lua-main.qc > /tmp/qx-check-lua.kq && ")
+                   (qx) (quote " kq-image /tmp/qx-check-lua.kq /tmp/qx-check-lua.img && wc -c < /tmp/qx-check-lua.img")))))
 (define (number-after needle t) (let ((r (find-tail (bytes needle) (bytes t)))) (if r (%car (%sys-parse (text (word (skip-blank r))))) -1)))
 (define (number-before-blank t) (%car (%sys-parse (text (word (skip-blank (bytes t)))))))
 (define (quench-attrs rs)
   (list (list (quote size-bytes) (number-before-blank (nth (nth rs 1) 2)))
         (list (quote startup-rss-kb) (nth (nth rs 2) 4))
         (list (quote startup-ir) (number-after (quote "Collected :") (nth (nth rs 3) 3)))
-        (list (quote alloc-words) (alloc-sum (drop-n rs 4)))))
+        (list (quote lua-image-bytes) (if (= (nth (nth rs 4) 0) 0) (number-before-blank (nth (nth rs 4) 2)) -1))
+        (list (quote alloc-words) (alloc-sum (drop-n rs 5)))))
 ; The words the objects of a few Lua and JS programs take: escape facts (an object that never leaves its
 ; function needs no allocation) make it shrink. -1 when a program fails.
 (define (ALLOC-PROGRAMS)
