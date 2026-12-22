@@ -456,4 +456,10 @@
 
 (define (laws-qc) (laws-in (list (lq-laws-ops) (laws-in (list (lq-loops-g1) (lq-loops-g2) (lq-loops-g3))) (lq-laws-data))))
 
-(laws-in (list (laws-num) (laws-lib) (laws-qc)))
+(define (law-with v body) (%seg-bind v (fn (u) (body))))
+(define (laws-with) (laws-in (list
+        (law (quote with-nearest-wins) (%eq? (law-with 1 (fn () (law-with 2 (fn () (%seg-ask))))) 2))
+        (law (quote with-ends-with-body) (%eq? (law-with 1 (fn () (begin (law-with 2 (fn () 0)) (%seg-ask)))) 1))
+        (law (quote with-error-restores) (%eq? (law-with 1 (fn () (begin (reset (law-with 2 (fn () (shift k 0)))) (%seg-ask)))) 1))
+        (law (quote with-resumed-sees-own) (let ((k (law-with 3 (fn () (reset (begin (shift k k) (%seg-ask))))))) (%eq? (law-with 4 (fn () (k 0))) 3))))))
+(laws-in (list (laws-num) (laws-lib) (laws-qc) (laws-with)))

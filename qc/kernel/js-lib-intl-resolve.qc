@@ -33,9 +33,7 @@
   (if (if (%null? o) #t (obj? o)) (intl-options o) (throw-type (quote options-not-object))))
 
 (define (intl-ns-ok? lang v) (tbl-has? (intl-ns-table) v))
-(define (intl-ns-table)
-  (cldr-memo (quote ns-digits)
-             (fn () (intl-ns-fill (tbl-new 0) (cldr-get (cldr-get (cldr-file "numberingSystems.json") "supplemental") "numberingSystems")))))
+(define intl-ns-table (lazy (fn () (intl-ns-fill (tbl-new 0) (cldr-get (cldr-get (cldr-file "numberingSystems.json") "supplemental") "numberingSystems")))))
 (define (intl-ns-fill t rows)
   (if (%null? rows) t
       (let ((ds (cldr-get (%cdr (%car rows)) "_digits")))
