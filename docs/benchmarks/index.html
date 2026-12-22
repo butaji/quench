@@ -43,15 +43,15 @@
 <div class="tile metal" aria-hidden="true"></div>
 </header>
 <div class="frame"><div class="tile prose">
-<p class="answer"><b>Not tuned yet.</b> The new kernel is correct before it is fast. On the three AWFY Lua benchmarks below it runs several times more instructions than lua5.4. No win is claimed yet.</p>
+<p class="answer"><b>Not tuned yet.</b> The new kernel is correct before it is fast. On AWFY in Lua it runs about 100 to 280 times the instructions of lua5.4. No win is claimed yet.</p>
 <h2 id="work-order">Work order</h2>
 <ol><li><b>Correctness first.</b> test262 for JavaScript. The official Lua 5.4 test suite for Lua. Lua passes 85 of 86 today.</li><li><b>Then tune.</b> The interpreter, and the partial evaluations P1 to P3.</li><li><b>Then win the benchmarks.</b> AWFY and JetStream, on startup, memory and speed.</li></ol>
 <h2 id="targets">Targets</h2>
 <div class="table-scroll"><table><thead><tr><th>Measure</th><th>Target</th></tr></thead><tbody><tr><td>Startup</td><td>under 0.75x lua5.4</td></tr><tr><td>Memory</td><td>under 0.75x lua5.4 for Lua; under 0.25x the JavaScript rivals</td></tr><tr><td>Speed</td><td>more than 2x the best rival: lua5.4 or LuaJIT for Lua; Node, Bun or QuickJS for JavaScript</td></tr></tbody></table></div>
 <h2 id="current-instruction-counts-correct-not-tuned">Current instruction counts (correct, not tuned)</h2>
-<p>AWFY in Lua, instruction counts, lower is better. Measured 21 December 2026, build 990a119422.</p>
-<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench kernel, bytecode tier</th><th>lua5.4</th></tr></thead><tbody><tr><td>mandelbrot</td><td class="n">8.4M</td><td class="n">2.2M</td></tr><tr><td>nbody</td><td class="n">23M</td><td class="n">2.4M</td></tr><tr><td>list</td><td class="n">926M</td><td class="n">7.6M</td></tr></tbody></table></div>
-<p>These counts measure the kernel before tuning. They are not a speed claim.</p>
+<p>AWFY in Lua, one iteration, instructions after startup as a ratio to lua5.4. Lower is better. Measured 22 December 2026 on the QC kernel run through qx.</p>
+<div class="table-scroll"><table><thead><tr><th>Benchmark</th><th>Quench / lua5.4</th></tr></thead><tbody><tr><td>storage</td><td class="n">97x</td></tr><tr><td>cd</td><td class="n">108x</td></tr><tr><td>towers</td><td class="n">131x</td></tr><tr><td>permute</td><td class="n">138x</td></tr><tr><td>richards</td><td class="n">143x</td></tr><tr><td>list</td><td class="n">148x</td></tr><tr><td>nbody</td><td class="n">171x</td></tr><tr><td>bounce</td><td class="n">182x</td></tr><tr><td>sieve</td><td class="n">204x</td></tr><tr><td>mandelbrot</td><td class="n">222x</td></tr><tr><td>deltablue</td><td class="n">278x</td></tr></tbody></table></div>
+<p>These counts measure the kernel before any tuning. They are not a speed claim. json and havlak are correct but not counted yet.</p>
 <h2 id="where-it-stands">Where it stands</h2>
 <ul><li><b>Lua.</b> Runs in the quench binary. 85 of 86 in the Lua suite.</li><li><b>JavaScript.</b> Runs on the kernel through <code>qx kq-js</code>. It is not in the quench binary yet. test262 is in progress, with no pass count yet. JavaScript is not measured for speed.</li></ul>
 <h2 id="history">History</h2>

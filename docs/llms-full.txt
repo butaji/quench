@@ -28,7 +28,7 @@ Earlier boards (V8, JetStream 3, AOT against C) measured an engine that was dele
 
 https://quench.run/benchmarks/ (updated 2026-12-22)
 
-Not tuned yet. The new kernel is correct before it is fast. On the three AWFY Lua benchmarks below it runs several times more instructions than lua5.4. No win is claimed yet.
+Not tuned yet. The new kernel is correct before it is fast. On AWFY in Lua it runs about 100 to 280 times the instructions of lua5.4. No win is claimed yet.
 
 ## Work order
 
@@ -46,15 +46,23 @@ Not tuned yet. The new kernel is correct before it is fast. On the three AWFY Lu
 
 ## Current instruction counts (correct, not tuned)
 
-AWFY in Lua, instruction counts, lower is better. Measured 21 December 2026, build 990a119422.
+AWFY in Lua, one iteration, instructions after startup as a ratio to lua5.4. Lower is better. Measured 22 December 2026 on the QC kernel run through qx.
 
-| Benchmark | Quench kernel, bytecode tier | lua5.4 |
-| --- | --- | --- |
-| mandelbrot | 8.4M | 2.2M |
-| nbody | 23M | 2.4M |
-| list | 926M | 7.6M |
+| Benchmark | Quench / lua5.4 |
+| --- | --- |
+| storage | 97x |
+| cd | 108x |
+| towers | 131x |
+| permute | 138x |
+| richards | 143x |
+| list | 148x |
+| nbody | 171x |
+| bounce | 182x |
+| sieve | 204x |
+| mandelbrot | 222x |
+| deltablue | 278x |
 
-These counts measure the kernel before tuning. They are not a speed claim.
+These counts measure the kernel before any tuning. They are not a speed claim. json and havlak are correct but not counted yet.
 
 ## Where it stands
 
