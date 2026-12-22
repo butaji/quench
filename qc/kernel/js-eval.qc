@@ -20,7 +20,7 @@
 
 (define (direct-eval-value v goal sc env)
   (if (str? v) (eval-script (parse-script v goal) sc env) v))
-(define (indirect-eval-value v) (direct-eval-value v (quote script) (quote ()) (quote ())))
+(define (indirect-eval-value r v) (direct-eval-value v (quote script) (realm-sc r) (quote ())))
 (define (direct-eval-node? n)
   (if (str-node? (%car n)) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
