@@ -1,4 +1,3 @@
-(define (P1-DIR) (quote qc/kernel/p1-tests/))
 (define (binders v)
   (if (%eq? (%kind v) (quote list))
       (if (%null? v) (quote ())
@@ -48,9 +47,24 @@
               (if (< (* 2 (leaves prog)) (leaves res)) (list (list (quote size) (cat (list (itos (leaves res)) (quote " leaves > 2x ") (itos (leaves prog)))))) (quote ()))))))))))
 (define (uniq xs) (if (%null? xs) xs (if (mem? (%car xs) (%cdr xs)) (uniq (%cdr xs)) (%cons (%car xs) (uniq (%cdr xs))))))
 (define (p1-cases)
-  (map (fn (f) (let ((h (%sys-parse (text (drop-n (line (bytes (%sys-read f))) 5)))))
-                 (list f (nth h 0) (nth h 1) (parse-one f))))
-       (map (fn (f) (%symcat (P1-DIR) f)) (keep (fn (f) (suffix? (quote .qc) f)) (%sys-list (P1-DIR))))))
+  (quote ((01-fact 10 3628800
+           (let ((fact (fn (n) (if (%lt n 2) 1 (%mul n (fact (%sub n 1))))))) (fn (x) (fact x))))
+          (02-fib 15 610
+           (let ((fib (fn (n) (if (%lt n 2) n (%add (fib (%sub n 1)) (fib (%sub n 2))))))) (fn (x) (fib x))))
+          (03-sum-loop 100 4950
+           (let ((loop (fn (i acc n) (if (%lt i n) (loop (%add i 1) (%add acc i) n) acc)))) (fn (x) (loop 0 0 x))))
+          (04-even-odd 7 0
+           (let ((even (fn (n) (if (%eq n 0) 1 (odd (%sub n 1))))) (odd (fn (n) (if (%eq n 0) 0 (even (%sub n 1)))))) (fn (x) (even x))))
+          (05-closure 4 21
+           (let ((adder (fn (k) (fn (m) (%add k m)))) (twice (fn (f v) (f (f v))))) (fn (x) (twice (adder 10) (%sub x 3)))))
+          (06-list-sum 5 15
+           (let ((build (fn (n) (if (%eq n 0) (quote ()) (%cons n (build (%sub n 1))))))
+                 (sum (fn (xs) (if (%null? xs) 0 (%add (%car xs) (sum (%cdr xs)))))))
+             (fn (x) (sum (build x)))))
+          (07-static-table 3 9
+           (let ((table (quote ((1 2) (2 4) (3 6))))
+                 (look (fn (k t) (if (%eq k (%car (%car t))) (%car (%cdr (%car t))) (look k (%cdr t))))))
+             (fn (x) (%add x (look 3 table))))))))
 (define (residual-laws)
   (let ((t1 (run-jobs (list (job (quote qc) (quote qc) (offline-file (quote res-mix) (OFFLINE) (quote mix)) (quote ())))))
         (cases (p1-cases)))
@@ -67,7 +81,7 @@
                                                    (list (quote true)))))
                                      (range 0 (len runs))))))
               (map (fn (i) (let ((m (nth (nth runs i) 0)) (c (nth (nth runs i) 1)) (r (nth res i)))
-                             (list (cat (list (quote residual-) (%car m) (sp) (stem (nth c 0))))
+                             (list (cat (list (quote residual-) (%car m) (sp) (nth c 0)))
                                    (if (%eq? (%kind r) (quote list))
                                        (let ((fs (append (findings (EVAL) (nth c 3) r)
                                                          (if (%eq? (nth t3 i) (itos (nth c 2))) (quote ()) (list (list (quote value) (%symcat (nth t3 i) (%symcat (quote " not ") (itos (nth c 2))))))))))
@@ -75,4 +89,3 @@
                                        (shorten r)))))
                    (range 0 (len runs))))))))))
 (define (member-tail x xs) (if (%null? xs) xs (if (%eq? (%car xs) x) xs (member-tail x (%cdr xs)))))
-(define (stem f) (text (let cut ((bs (drop-n (bytes f) (len (bytes (P1-DIR)))))) (if (%null? bs) bs (if (= (%car bs) 46) (quote ()) (%cons (%car bs) (cut (%cdr bs))))))))
