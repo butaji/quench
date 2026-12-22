@@ -437,7 +437,8 @@
            (box (TAG-PTR) p))))
 
 (define (tail t)
-  (cond ((head? t (quote let)) (begin (lets (cadr t)) (tail (caddr t))))
+  (cond ((kind-form? t) (kind-branch t (fn () (tail (caddr (caddr t)))) (fn () (tail (cadddr (caddr t))))))
+        ((head? t (quote let)) (begin (lets (cadr t)) (tail (caddr t))))
         ((head? t (quote if))
          (let ((c (arg-val (cadr t))) (th (label! (quote then))) (el (label! (quote else))))
            (begin (branch! c th el)
