@@ -439,7 +439,7 @@
 (define (rule-out! cx a v) (if (name? a) (let ((old (fact-of cx a))) (refine! cx a old (other-than old v))) 0))
 (define (kind-fits? cx k i) (let ((s (site cx i))) (cond ((%eq i (%load cx DATA-SITE)) (%and k 8)) ((%eq i (%load cx DATA-SITE)) 1) ((s-fn s) (%and k 32)) ((s-block? s) (%and k 16)) ((s-pair? s) (%and k 8)) (else 1))))
 (define (fitting cx k is) (cond ((%null? is) is) ((kind-fits? cx k (%car is)) (%cons (%car is) (fitting cx k (%cdr is)))) (else (fitting cx k (%cdr is)))))
-(define (fitted cx f) (if (known-sites? f) (whole (f-kinds f) (f-lo f) (f-hi f) (f-lits f) (fitting cx (%and (f-kinds f) HELD) (f-sites f))) f))
+(define (fitted cx f) (if (if (known-sites? f) (if (%eq (f-kinds f) 1) 0 1) 0) (whole (f-kinds f) (f-lo f) (f-hi f) (f-lits f) (fitting cx (%and (f-kinds f) HELD) (f-sites f))) f))
 (define (refine! cx a old wanted)
   (let ((new (fitted cx wanted)))
   (if (same-fact? old new) 0
