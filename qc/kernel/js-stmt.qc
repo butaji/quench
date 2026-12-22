@@ -38,7 +38,7 @@
 (define (cv-on? sc) (cond ((%null? sc) #f) ((%eq? (sc-name (%car sc)) (quote %cv)) #t) ((%eq? (sc-name (%car sc)) (quote %varscope)) #f) (else (cv-on? (%cdr sc)))))
 (define (cv-expr sc c) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc))) (fn (env) (begin (w env (c env)) NORMAL))) (fn (env) (begin (c env) NORMAL))))
 (define (cv-undef sc run) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc))) (fn (env) (begin (w env (quote ())) (run env)))) run))
-(define (cv-keep sc run) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc)) (rd (cx-var (quote %cv) sc))) (fn (env) (let* ((sv (rd env)) (f (run env))) (if (%eq? f NORMAL) (begin (w env sv) NORMAL) f)))) run))
+(define (cv-keep sc run) (if (cv-on? sc) (let ((w (cx-init (quote %cv) sc)) (rd (cx-var (quote %cv) sc))) (fn (env) (let* ((sv (rd env)) (u (w env (quote ()))) (f (run env))) (if (%eq? f NORMAL) (begin (w env sv) NORMAL) f)))) run))
 (define (csk-funcdecl s sc)
   (let ((s1 (cx-init (name-of (kid s 1)) sc)) (f (cx-func (fn-decl-as-expr s) sc (public-name (kid s 1)))))
     (fn (env) (begin (s1 env (f env)) NORMAL))))
