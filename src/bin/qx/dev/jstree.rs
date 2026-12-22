@@ -30,9 +30,14 @@ fn put(b: &Blocks, r: Ref, out: &mut String) {
 
 /// The KQ text of the JS script `src`, named `name`: its tree, or the front end's error.
 pub fn kq_tree(src: &[u8], name: &str) -> Result<String, String> {
+    kq_tree_mode(src, name, false)
+}
+
+/// The KQ text of the JS source `src`, a module when `module`.
+pub fn kq_tree_mode(src: &[u8], name: &str, module: bool) -> Result<String, String> {
     let text = std::str::from_utf8(src).map_err(|e| format!("{name}: {e}"))?;
     let mut b = Blocks::default();
-    let root = ql::js::parse(&mut b, text, name)?;
+    let root = ql::js::parse_with_mode(&mut b, text, name, module)?;
     let mut out = String::new();
     put(&b, root, &mut out);
     Ok(out)

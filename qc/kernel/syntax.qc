@@ -47,6 +47,7 @@
 (define (bytes-into a i acc) (if (%lt i a) acc (bytes-into a (%sub i 1) (%cons (%load SRC i) acc))))
 (define (text a b) (%symbytes (bytes a b)))
 (define (tk1 c) (%symbytes (%cons c (quote ()))))
+(define (mem? x xs) (if (%null? xs) 0 (if (%eq? x (%car xs)) 1 (mem? x (%cdr xs)))))
 (define (rev xs acc) (if (%null? xs) acc (rev (%cdr xs) (%cons (%car xs) acc))))
 (define (list-of-text s) (list-of-text-at s 0))
 (define (list-of-text-at s i) (let ((c (%symbyte s i))) (if (%lt c 0) (quote ()) (%cons c (list-of-text-at s (%add i 1))))))
