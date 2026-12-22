@@ -325,7 +325,7 @@ fn run_here(bytes: &[u8]) -> Result<Done, String> {
     let shims = shims();
     let entries = unsafe { crate::clif::image::link_shims(CODE_BASE as usize, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }?;
     TABLE.set(table);
-    OPS.with(|o| *o.borrow_mut() = names.iter().map(|n| super::ops::find(n)).collect());
+    OPS.with(|o| *o.borrow_mut() = names.iter().map(|n| n.starts_with('%').then(|| super::ops::find(n)).flatten()).collect());
     APPLY1.set(CODE_BASE as usize + entries[1]);
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(CODE_BASE as usize + entries[0]) };

@@ -1,5 +1,5 @@
 (define (install-function g)
-  (let ((F (ctor g (quote Function) 1 FUNCP (fn (this args nt) (dynamic-function args "function")))))
+  (let ((F (ctor g (quote Function) 1 FUNCP (fn (this args nt) (let ((f (dynamic-function args "function"))) (if (%null? nt) f (begin (set-proto f (proto-from nt FUNCP)) f)))))))
     (begin
       (def-data FUNCP (quote length) 0 4) (def-data FUNCP (quote name) EMPTY 4)
       (def-data GENFUNCP SYM-TOSTRINGTAG (quote GeneratorFunction) 4)

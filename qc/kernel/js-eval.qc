@@ -108,5 +108,5 @@
          (dyn-ctor AGENFUNCP (quote AsyncGeneratorFunction) "async function*")
          (dyn-ctor ASYNCFUNCP (quote AsyncFunction) "async function")))
 (define (dyn-ctor proto name kw)
-  (let ((f (native-ctor name 1 (fn (this args nt) (dynamic-function args kw)))))
+  (let ((f (native-ctor name 1 (fn (this args nt) (let ((g (dynamic-function args kw))) (if (%null? nt) g (begin (set-proto g (proto-from nt (get-proto g))) g)))))))
     (begin (def-data f (quote prototype) proto 0) (def-data proto (quote constructor) f 4))))
