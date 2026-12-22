@@ -44,7 +44,6 @@
 (define (mkglobals)
   (let ((g (plain-object)))
     (begin
-      (%store REALM 3 g)
       (realm-globals! PRIMARY g)
       (install-module-source (js-get g "$262"))
       g)))
@@ -67,7 +66,7 @@
 (define (settled-check p) (if (%null? p) 0 (if (%eq? (%load (%load p 3) 0) (quote rejected)) (js-throw (%load (%load p 3) 1)) 0)))
 (define (js-run tree) (js-run-with (fn () (script-run (quote primary) (kid tree 1) (quote ()) (kid tree 2)) (quote ()))))
 (define (js-run-with body)
-  (let ((r (outcome "Uncaught " (fn () (begin (on-overflow (fn (u) (throw-error (now-slot (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (mkglobals) (%store PRIMARY (R-GLOBAL-LEX) (tbl-new 0)) (%store GLOBAL-LEX 0 (realm-lex PRIMARY))
+  (let ((r (outcome "Uncaught " (fn () (begin (on-overflow (fn (u) (throw-error (now-slot (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (mkglobals) (%store PRIMARY (R-GLOBAL-LEX) (tbl-new 0))
                                               (let ((p (body))) (begin (run-jobs) (settled-check p))))))))
     (if (%eq? r EMPTY) (outcome "Uncaught (in promise) " unhandled-check) r)))
 (define (outcome said body)

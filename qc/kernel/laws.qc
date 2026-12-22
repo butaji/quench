@@ -48,7 +48,7 @@
         (law (quote int-text-round-trip) (for-all (upto 400) (fn (i) (let* ((n (- (* i 1000003) 200000000)) (s (int-text n))) (= n (ttext->int s 0 (tlen s) 10))))))
         (law (quote int-text-extremes) (and (%eq? (int-text 0) "0") (%eq? (int-text -1) "-1") (%eq? (int-text -42) "-42") (= 9223372036854775807 (ttext->int "9223372036854775807" 0 19 10)) (= -9223372036854775808 (ttext->int "-9223372036854775808" 0 20 10))))
         (law (quote int-radix-round-trip) (for-all (upto 35) (fn (r) (for-all (upto 60) (fn (i) (let* ((n (- (* (* i i) 97) 2000)) (s (tint->text n (+ r 2)))) (= n (ttext->int s 0 (tlen s) (+ r 2)))))))))
-        (law (quote int-radix-bounds) (and (for-all (list 0 1 37 99) (fn (r) (%null? (tint->text 5 r)))) (for-all (upto 35) (fn (r) (%eq? (tint->text 0 (+ r 2)) "0"))))))))
+        (law (quote int-radix-bounds) (and (for-all (list 0 1 37 99) (fn (r) (%eq? (tint->text 5 r) ""))) (for-all (upto 35) (fn (r) (%eq? (tint->text 0 (+ r 2)) "0"))))))))
 (define (laws-num-g9) (laws-in (list
         (law (quote ttext-invalid) (and (%null? (ttext->int "1" 0 1 1)) (%null? (ttext->int "1" 0 1 37)) (%null? (ttext->int "" 0 0 10)) (%null? (ttext->int "-" 0 1 10)) (%null? (ttext->int "12a" 0 3 10)) (%null? (ttext->int " 1" 0 2 10)) (%null? (ttext->int "123" 2 1 10)) (= 12 (ttext->int "xx12" 2 99 10)) (= 5 (ttext->int "101" 0 3 2)) (= 1295 (ttext->int "ZZ" 0 2 36)))))))
 (define (laws-num-g10) (let* ((asc (list "" "a" "abc" "hello" "aXbXc" " a b " "aaaa" "abcabc" "xx" "aBc-z1" "a,b,,c" ",")) (corpus (app asc (list "héllo")))) (laws-in (list
