@@ -156,7 +156,7 @@
     (if (%eq? n 0) #f
         (if (ary-seek o (ary-index i0 n 0) n 1 #f (fn (k v) (ary-same-zero? v x))) #t #f))))
 (define (ary-same-zero? a b)
-  (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (%eq? a b)))
+  (if (if (num? a) (num? b) #f) (if (nan? a) (nan? b) (js-seq a b)) (js-seq a b)))
 (define (ap-index-of o x i0)
   (let ((n (ary-len o)))
     (if (%eq? n 0) -1
