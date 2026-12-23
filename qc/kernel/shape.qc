@@ -2,7 +2,7 @@
  (fn (k slot fl pair n)
    (let ((s (%alloc 9)))
      (let ((a (%store s 0 n)) (b (%store s 1 k)) (c (%store s 2 slot)) (d (%store s 3 fl)) (e (%store s 4 s)) (f (%store s 5 (quote ()))) (g (%store s 6 (quote ()))) (h (%store s 7 (quote ()))) (i (%store s 8 pair))) s))))
-(shape-top (fn (n) (shape-node (quote ()) -1 0 (quote ()) n)))
+(shape-top (fn (n) (shape-node 0 -1 0 (quote ()) n)))
 (ROOT (shape-top 0))
 (shape-count (fn (s) (%load s 0)))
 (shape-slot

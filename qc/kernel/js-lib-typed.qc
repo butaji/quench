@@ -179,10 +179,6 @@
 
 (define (install-typed r g)
   (begin
-    (realm-keep! r (R-ABP) (plain-object-in r))
-    (realm-keep! r (R-SABP) (plain-object-in r))
-    (realm-keep! r (R-DVP) (plain-object-in r))
-    (realm-keep! r (R-TAP) (plain-object-in r))
     (ty-install-buffer r g)
     (ty-install-kinds r g (ty-install-base r g))
     (ty-install-u8 r g) (dv-install r g) (at-install r g) (ty-install-host r g)

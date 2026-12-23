@@ -9,9 +9,8 @@
 
 (sig install-intl-locale (-> (Realm JSObject) JSObject))
 (define (install-intl-locale r I)
-  (let ((proto (plain-object-in r)))
-    (begin (realm-keep! r (R-LOCP) proto)
-           (ctor I (quote Locale) 1 proto loc-construct)
+  (let ((proto (%load r (R-LOCP))))
+    (begin (ctor I (quote Locale) 1 proto loc-construct)
            (loc-getters-go proto (loc-get-rows))
            (def-builtins proto (loc-method-rows))
            (def-data proto SYM-TOSTRINGTAG "Intl.Locale" 4)

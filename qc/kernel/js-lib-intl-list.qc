@@ -6,9 +6,8 @@
 (define (lf-supported-of t a b) (intl-supported-of (intl-avail) a b))
 (sig install-intl-list (-> (Realm JSObject) JSObject))
 (define (install-intl-list r I)
-  (let* ((lfp (plain-object-in r)) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
+  (let* ((lfp (%load r (R-LFP))) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
     (begin
-      (realm-keep! r (R-LFP) lfp)
       (def-builtins F (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins lfp (list (bi1 (quote format) 1 this-any arg-any lf-format)
                               (bi1 (quote formatToParts) 1 this-any arg-any lf-format-to-parts)

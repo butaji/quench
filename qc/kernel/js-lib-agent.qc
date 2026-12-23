@@ -46,7 +46,7 @@
            A)))
 (define (ag-start from src)
   (let ((a (box (quote ()))) (w (cur-world)) (r (make-realm from)))
-    (begin (realm-keep! r (R-AGENT) a)
+    (begin (realm-agent! r a)
            (ag-set-agents! w (%cons a (%load w (W-AGENTS))))
            (ag-step w a (fn () (RawEnded (begin (eval-host-script r src) 0))))
            (quote ()))))

@@ -5,10 +5,9 @@
 (sig dn-supported (-> (JSValue JSValue JSValue) JSValue))
 
 (define (install-intl-display r I)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-DNP)))
          (C (ctor I (quote DisplayNames) 2 P dn-ctor)))
     (begin
-      (realm-keep! r (R-DNP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.DisplayNames" 4)
       (def-builtins P (list (bi1 (quote of) 1 this-any arg-any dn-of-call)
                             (bi0 (quote resolvedOptions) 0 this-any dn-resolved)))

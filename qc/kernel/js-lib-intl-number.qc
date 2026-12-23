@@ -37,10 +37,9 @@
 (define (nf-to-locale-fn P) (fn (t a b) (nf-text (nf-parts (number-slots (nf-construct P (quote ()) a b)) (this-number t)))))
 (sig install-intl-number (-> (Realm JSObject JSKey) JSObject))
 (define (install-intl-number r I F)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-NFP)))
          (C (ctor I (quote NumberFormat) 0 P (nf-ctor-fn F P))))
     (begin
-      (realm-keep! r (R-NFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.NumberFormat" 4)
       (def-accessor P (quote format) (native "get format" 0 (fn (this args nt) (nf-bound (nf-this-obj F this P)))) (quote ()) 4)
       (def-builtins P (list (bi1 (quote formatToParts) 1 this-any arg-any (fn (t a) (nf-to-parts (nf-this F t P) a)))

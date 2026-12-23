@@ -219,6 +219,7 @@
     ((shape-group) (check-laws (shape-laws (if (mem? (quote all) (WORDS)) (quote all) (CHANGED)))))
     ((slow-laws) (check-laws (slow-laws)))
     ((cache-laws) (check-laws (cache-laws)))
+    ((random) (random-main ws))
     ((vm) (vm-main ws))
     ((shape-form) (each check-shape ws)) (else (main))))
 (sig after-262 (-> ((seq sym)) (seq sym)))

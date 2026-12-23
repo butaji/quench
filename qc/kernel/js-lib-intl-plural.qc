@@ -7,10 +7,9 @@
 (sig pr-slots (-> (JSObject) PluralSlots))
 (define (pr-slots o) (if (cls? o (quote intl-plural-rules)) (obj-data o) (throw-type (quote incompatible-receiver))))
 (define (install-intl-plural r I)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-PRP)))
          (C (ctor I (quote PluralRules) 0 P (fn (this args nt) (pr-construct (pr-locales) P nt (arg args 0) (arg args 1))))))
     (begin
-      (realm-keep! r (R-PRP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.PluralRules" 4)
       (def-builtins P (list (bi1 (quote select) 1 this-any arg-any pr-select)
                             (bi2 (quote selectRange) 2 this-any arg-any arg-any pr-select-range)

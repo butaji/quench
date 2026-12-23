@@ -7,10 +7,9 @@
 (define (collator-order o) (match (collator-slots o) ((CollatorSlots _ order _ _ _ _ _) order)))
 (sig install-intl-collator (-> (Realm JSObject) JSObject))
 (define (install-intl-collator r I)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-COLP)))
          (C (ctor I (quote Collator) 0 P (fn (this args nt) (col-ctor P args nt)))))
     (begin
-      (realm-keep! r (R-COLP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi0 (quote resolvedOptions) 0 this-any col-resolved-row)))
