@@ -22,7 +22,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
 /// Cranelift function whose u0:K (callees), u1:K (symbols) and @K (ops) are the K-th name of the head; system_v is the
 /// platform's own convention. A srcloc's high 16 bits, when not 0, name its LET (from 1) for the map. Only a function whose text has no kept body is read.
 pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>> {
-    let text = |f: W| match name(f) { Some(t) if t.starts_with('(') => Ok(t.to_string()), Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")), None => Err(format!("a function: {}", write(f))) };
+    let text = |f: W| match name(f) { Some(t) if t.starts_with('(') => Ok(t.to_string()), Some(p) => std::fs::read_to_string(p).and_then(|t| std::fs::File::open(p)?.set_modified(std::time::SystemTime::now()).map(|()| t)).map_err(|e| format!("{p}: {e}")), None => Err(format!("a function: {}", write(f))) };
     let funcs = kids(unit, "unit")?.into_iter().map(items).collect::<Vec<_>>();
     let texts = funcs.iter().map(|f| f.first().map_or(Err("an empty function".to_string()), |&t| text(t))).collect::<R<Vec<String>>>()?;
     let m = Mem::new();
