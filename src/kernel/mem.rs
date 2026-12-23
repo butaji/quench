@@ -50,6 +50,8 @@ const BLOCK_BYTES: u64 = layout("BLOCK-BYTES");
 const HEAP_RESERVE: u64 = layout("HEAP-RESERVE");
 const STATIC_RESERVE: u64 = layout("STATIC-RESERVE");
 const REGS_RESERVE: u64 = layout("REGS-RESERVE");
+/// The distance between the parts of a program's memory.
+const APART: u64 = 1 << 39;
 const MIN_BUDGET: u64 = layout("MIN-BUDGET");
 const S_CURSOR: usize = layout("S-CURSOR") as usize;
 const S_LIMIT: usize = layout("S-LIMIT") as usize;
@@ -139,10 +141,12 @@ impl Mem {
         Mem::at(0)
     }
 
+    /// A program's memory at fixed addresses, so an image can hold what its definitions made. With 0 the system chooses them.
     pub fn at(statics: u64) -> Mem {
-        let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(0, REGS_RESERVE));
+        let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
+        let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(part(1), REGS_RESERVE));
         let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
-        let (heap, lines, marks) = (map_at(0, bytes + BLOCK_BYTES), map_at(0, bytes >> LINE_SHIFT), map_at(0, bytes / 2));
+        let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
         let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
         let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
@@ -215,20 +219,21 @@ impl Mem {
         unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
     }
 
-    /// Maps the static region of an image over the reserve. `offset` is page aligned and holds `STATE_WORDS` placeholder words, then `len` bytes of literals.
-    pub fn map_statics(&self, file: &std::fs::File, offset: u64, len: usize) -> Result<(), String> {
-        let words = len / WORD as usize;
-        if !len.is_multiple_of(WORD as usize) || words >= STATIC_RESERVE as usize / WORD as usize - STATE_WORDS {
-            return Err("invalid static region length".into());
+    /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
+    pub fn made(&self) -> [(u64, usize); 3] {
+        let at = |s: usize| self.st(s).payload();
+        let (lo, end) = (at(S_HEAP_LO), at(S_FRONTIER));
+        [(self.statics as u64, (self.static_next() - self.statics as u64) as usize), (lo, (end - lo) as usize), (at(S_LINES), ((end - lo) >> LINE_SHIFT) as usize)]
+    }
+
+    /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
+    pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
+        let end = self.st(S_HEAP_HI);
+        for ((to, _), len) in self.made().into_iter().zip(lens) {
+            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
-        let bytes = (STATE_WORDS * WORD as usize + len).next_multiple_of(crate::clif::code::PAGE);
-        // The first page also holds the state words that Mem::at has set, so they are kept across the mapping.
-        let state: [W; STATE_WORDS] = std::array::from_fn(|s| self.st(s));
-        crate::clif::code::map_file(self.statics as usize, file, offset, bytes, true).map_err(|e| e.to_string())?;
-        for (s, w) in state.into_iter().enumerate() {
-            self.set_st(s, w);
-        }
-        self.static_from(self.statics as u64 + (STATE_WORDS + words) as u64 * WORD);
+        self.set_st(S_HEAP_HI, end);
         Ok(())
     }
 
