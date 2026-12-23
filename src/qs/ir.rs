@@ -1,4 +1,4 @@
-//! The machine forms of one function: read from the printer's text, then simplified over the dominator tree.
+//! The machine forms of one function: read from the printer's code, then simplified over the dominator tree.
 use crate::qs::R;
 use std::collections::HashMap;
 
@@ -44,172 +44,98 @@ pub struct Edge { pub to: u32, pub args: (u32, u32) }
 #[derive(Clone, Debug, Default)]
 pub struct Block { pub params: Vec<V>, pub body: Vec<V>, pub succ: Vec<Edge>, pub cold: bool }
 
+#[derive(Clone)]
 pub struct Func { pub ins: Vec<Ins>, pub blocks: Vec<Block>, pub pool: Vec<V>, pub conv: Conv, pub order: Vec<u32>, pub at: Vec<u32>, pub uses: Vec<u32>, pub pins: Option<Vec<i64>> }
 
-struct Text<'a> { b: &'a [u8], i: usize }
+/// The numbers of the printer's code: five bits a character, the lowest first, 32 more on all but the last.
+struct Words<'a> { b: &'a [u8], i: usize }
 
-impl<'a> Text<'a> {
-    fn peek(&self) -> u8 { self.b.get(self.i).copied().unwrap_or(0) }
-    fn blank(&mut self) { while matches!(self.peek(), b' ' | b',') { self.i += 1 } }
-    fn is(&mut self, c: u8) -> bool { self.blank(); let yes = self.peek() == c; self.i += yes as usize; yes }
-    fn line(&mut self) { while !matches!(self.peek(), b'\n' | 0) { self.i += 1 } self.i += 1 }
-    fn word(&mut self) -> &'a [u8] {
-        self.blank();
-        let from = self.i;
-        while matches!(self.peek(), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b':') { self.i += 1 }
-        &self.b[from..self.i]
-    }
-    fn int(&mut self) -> i64 {
-        self.blank();
-        let minus = self.peek() == b'-';
-        if matches!(self.peek(), b'-' | b'+') { self.i += 1 }
-        let mut n = 0i64;
-        while let c @ b'0'..=b'9' = self.peek() { n = n.wrapping_mul(10).wrapping_add((c - b'0') as i64); self.i += 1 }
-        if minus { n.wrapping_neg() } else { n }
-    }
-    fn hex(&mut self) -> u64 {
-        let mut n = 0;
-        while let Some(d) = (self.peek() as char).to_digit(16) { n = n << 4 | d as u64; self.i += 1 }
-        n
-    }
-    /// The number after the letters of a name such as `v12`, `block3` or `sig0`.
-    fn id(&mut self) -> usize { self.blank(); while self.peek().is_ascii_alphabetic() { self.i += 1 } self.int() as usize }
-    fn float(&mut self) -> R<i64> {
-        let sign = if self.is(b'-') { 1u64 << 63 } else { 0 };
-        let rest = &self.b[self.i..];
-        for (head, bits) in [(&b"Inf"[..], 0x7ff0u64 << 48), (b"NaN:0x", 0x7ff8 << 48), (b"sNaN:0x", 0x7ff0 << 48), (b"0.0", 0), (b"0x0.", 0)] {
-            if rest.starts_with(head) { self.i += head.len(); return Ok((sign | bits | if head.ends_with(b"0.0") || head == b"Inf" { 0 } else { self.hex() }) as i64) }
+impl Words<'_> {
+    fn n(&mut self) -> R<u64> {
+        let (mut n, mut by) = (0, 0);
+        loop {
+            let c = self.b.get(self.i).and_then(|c| c.checked_sub(48)).filter(|&c| c < 64 && by < 64).ok_or("a machine code of the printer")? as u64;
+            self.i += 1;
+            n |= (c & 31) << by;
+            if c < 32 { return Ok(n) }
+            by += 5;
         }
-        if !rest.starts_with(b"0x1.") { return Err("a float constant".into()) }
-        self.i += 4;
-        let m = self.hex();
-        self.i += 1;
-        Ok((sign | ((self.int() + 1023) as u64) << 52 | m) as i64)
+    }
+    fn half(&mut self) -> R<u64> { let hi = self.n()?; Ok(hi << 32 | self.n()?) }
+    /// Four times a number, 2 more below zero; or 1 and the two halves of a wide one.
+    fn signed(&mut self) -> R<i64> { let n = self.n()?; Ok(if n == 1 { self.half()? as i64 } else if n & 2 != 0 { -((n >> 2) as i64) } else { (n >> 2) as i64 }) }
+    /// The value the printer calls N, which may be read before the form that gives it.
+    fn val(&mut self, vals: &mut Vec<V>, f: &mut Func) -> R<V> { let n = self.n()?; Ok(val(vals, f, n as usize)) }
+    fn args(&mut self, vals: &mut Vec<V>, f: &mut Func) -> R<(u32, u32)> {
+        let xs = (0..self.n()?).map(|_| self.val(vals, f)).collect::<R<Vec<V>>>()?;
+        Ok(f.list(&xs))
     }
 }
 
-type Sig = (bool, Conv);
-
-/// Reads the text of a function after its head.
-pub fn read(text: &str) -> R<Func> {
-    let mut t = Text { b: text.as_bytes(), i: 0 };
-    let mut f = Func { ins: Vec::with_capacity(text.len() / 32), blocks: Vec::new(), pool: Vec::new(), conv: Conv::Tail, order: Vec::new(), at: Vec::new(), uses: Vec::new(), pins: None };
-    let (mut sigs, mut fns, mut syms, mut vals): (Vec<Sig>, Vec<(i64, usize)>, Vec<(u32, i64)>, Vec<V>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let sig = |t: &mut Text| -> Sig {
-        while t.peek() != b')' { t.i += 1 }
-        t.i += 1;
-        t.blank();
-        let gives = t.peek() == b'-';
-        if gives { t.i += 2; t.word(); }
-        (gives, match t.word() { b"tail" => Conv::Tail, b"preserve_all" => Conv::Keep, _ => Conv::Host })
-    };
-    while t.i < t.b.len() {
-        t.blank();
-        match t.peek() {
-            b'f' if t.b[t.i..].starts_with(b"function") => f.conv = sig(&mut t).1,
-            b'g' => { t.id(); t.is(b'='); t.word(); t.word(); syms.push((tail_int(t.b, t.i), t.int())) }
-            b's' if t.b[t.i..].starts_with(b"sig") => { t.id(); t.is(b'='); sigs.push(sig(&mut t)) }
-            b'f' if t.b[t.i..].starts_with(b"fn") => { t.id(); t.is(b'='); t.word(); let name = tail_int(t.b, t.i) as i64; fns.push((name, t.id())) }
-            b'b' if t.b[t.i..].starts_with(b"block") => {
-                let k = t.id();
-                if k != f.blocks.len() { return Err("a block out of its order".into()) }
-                let mut block = Block::default();
-                if t.is(b'(') {
-                    while !t.is(b')') {
-                        let v = t.id();
-                        t.is(b':');
-                        let mut p = Ins::new(Param, NO, NO, block.params.len() as i64);
-                        p.cc = (t.word() == b"f64") as u8;
-                        let v = val(&mut vals, &mut f.ins, v);
-                        f.ins[v as usize] = p;
-                        block.params.push(v);
-                    }
-                }
-                block.cold = t.word().starts_with(b"cold");
-                f.blocks.push(block);
-            }
-            b'@' | b'v' | b'a'..=b'z' => form(&mut t, &mut f, &sigs, &fns, &syms, &mut vals)?,
-            _ => {}
-        }
-        t.line();
-    }
-    f.wide();
-    Ok(f)
-}
-
-/// The number that ends just before I, as in `u0:12`.
-fn tail_int(b: &[u8], i: usize) -> u32 { let from = b[..i].iter().rposition(|c| !c.is_ascii_digit()).map_or(0, |k| k + 1); b[from..i].iter().fold(0, |n, c| n * 10 + (c - b'0') as u32) }
-
-/// The value the text calls vN, which may be read before the form that gives it.
-fn val(vals: &mut Vec<V>, ins: &mut Vec<Ins>, n: usize) -> V {
+fn val(vals: &mut Vec<V>, f: &mut Func, n: usize) -> V {
     if vals.len() <= n { vals.resize(n + 1, NO) }
-    if vals[n] == NO { vals[n] = ins.len() as V; ins.push(Ins::new(Trap, NO, NO, 0)) }
+    if vals[n] == NO { vals[n] = f.make(Ins::new(Trap, NO, NO, 0)) }
     vals[n]
 }
 
-fn form(t: &mut Text, f: &mut Func, sigs: &[Sig], fns: &[(i64, usize)], syms: &[(u32, i64)], vals: &mut Vec<V>) -> R<()> {
-    let mut loc = 0;
-    if t.is(b'@') { loc = t.hex() as u32 + 1; t.blank() }
-    let mut to = NO;
-    if t.peek() == b'v' { let n = t.id(); to = val(vals, &mut f.ins, n); t.is(b'='); }
-    let word = t.word();
-    let mut parts = word.splitn(2, |&c| c == b'.');
-    let (name, ty) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-    macro_rules! v { () => {{ let n = t.id(); val(vals, &mut f.ins, n) }} }
-    macro_rules! args { () => {{ let mut xs = Vec::new(); if t.is(b'(') { while !t.is(b')') { let x = v!(); xs.push(x) } } let from = f.pool.len() as u32; f.pool.extend(xs); (from, f.pool.len() as u32) }} }
-    let mut i = Ins::new(Trap, NO, NO, 0);
-    let plain = match name {
-        b"iadd" => Some(Add), b"isub" => Some(Sub), b"imul" => Some(Mul), b"sdiv" => Some(Div), b"srem" => Some(Rem), b"band" => Some(And), b"bor" => Some(Or), b"bxor" => Some(Xor),
-        b"ishl" => Some(Shl), b"ushr" => Some(Shr), b"sshr" => Some(Sar), b"fadd" => Some(FAdd), b"fsub" => Some(FSub), b"fmul" => Some(FMul), b"fdiv" => Some(FDiv), _ => None,
-    };
-    if let Some(op) = plain { i.op = op; i.a = v!(); i.b = v!() } else {
-        match name {
-            b"iconst" => { i.op = Const; i.imm = match ty { b"i64" | b"" => t.int(), b"i32" => t.int() as u32 as i64, _ => return Err(format!("a constant {}", String::from_utf8_lossy(word))) } }
-            b"f64const" => { let k = f.ins.len() as V; f.ins.push(Ins::new(Const, NO, NO, t.float()?)); last(f).body.push(k); i.op = ToF; i.a = k }
-            b"icmp" | b"fcmp" => {
-                i.op = if name == b"icmp" { Icmp } else { Fcmp };
-                i.cc = match t.word() { b"eq" => EQ, b"ne" => NE, b"ult" => ULT, b"uge" => UGE, b"ule" => ULE, b"ugt" => UGT, b"slt" => 12, b"sge" => 13, b"sle" => 14, b"sgt" => 15,
-                    b"lt" => ULT, b"ge" => UGE, b"le" => ULE, b"gt" => UGT, b"uno" => 10, b"ord" => 11, w => return Err(format!("a condition {}", String::from_utf8_lossy(w))) };
-                i.a = v!(); i.b = v!()
+/// The forms by the numbers the printer gives them (qs-text.qc); after them a block, the place of the forms that follow, and a float constant.
+const FORMS: [Op; 45] = [Param, Const, Sym, Func, Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr, Sar, FAdd, FSub, FMul, FDiv, Neg, Icmp, Fcmp, Same, ToF, ToI, IntF, FInt, AddV, SubV, Over, Floor, Sqrt, Demote,
+    Promote, Load, Store, Pin, SetPin, Call, CallInd, Tail, Ret, Jump, Brif, Trap];
+const CONVS: [Conv; 3] = [Conv::Tail, Conv::Keep, Conv::Host];
+
+/// Reads the code of a function: how it is called, then its forms, each its number, one more than its value or 0, and its fields.
+pub fn read(code: &[u8]) -> R<Func> {
+    let mut t = Words { b: code, i: 0 };
+    let conv = |t: &mut Words| -> R<Conv> { CONVS.get(t.n()? as usize).copied().ok_or("a way to call".into()) };
+    let mut f = Func::new(conv(&mut t)?);
+    let (mut vals, mut loc) = (Vec::new(), 0);
+    while t.i < code.len() {
+        let op = t.n()?;
+        if op == 46 { loc = t.n()? as u32; continue }
+        if op == 45 {
+            let mut block = Block { cold: t.n()? == 1, ..Block::default() };
+            for k in 0..t.n()? {
+                let n = t.n()?;
+                let v = val(&mut vals, &mut f, n as usize / 2);
+                f.ins[v as usize] = Ins { cc: n as u8 & 1, ..Ins::new(Param, NO, NO, k as i64) };
+                block.params.push(v);
             }
-            b"uextend" | b"bitcast" | b"fcvt_from_sint" | b"fcvt_to_sint_sat" | b"fdemote" | b"fpromote" | b"ineg" | b"floor" | b"sqrt" => {
-                i.op = match (name, ty) { (b"uextend", _) => Same, (b"bitcast", b"f64") => ToF, (b"bitcast", b"i64") => ToI, (b"fcvt_from_sint", b"f64") => IntF, (b"fcvt_to_sint_sat", b"i64") => FInt,
-                    (b"fdemote", _) => Demote, (b"fpromote", _) => Promote, (b"ineg", _) => Neg, (b"floor", _) => Floor, (b"sqrt", _) => Sqrt, _ => return Err(format!("a conversion {}", String::from_utf8_lossy(word))) };
-                i.a = v!()
-            }
-            b"load" | b"uload8" | b"uload32" | b"store" | b"istore8" => {
-                (i.op, i.size) = (if name.contains(&b's') { Store } else { Load }, match (name, ty) {
-                    (b"load", b"i64" | b"f64") | (b"store", _) => 8, (b"uload32", _) | (b"load", b"i32") => 4, (b"uload8" | b"istore8", _) => 1,
-                    _ => return Err(format!("a memory form {}", String::from_utf8_lossy(word))) });
-                loop { t.blank(); if t.peek() == b'v' { break } i.fixed |= t.word() == b"readonly" }
+            f.blocks.push(block);
+            continue
+        }
+        let to = match t.n()? { 0 => NO, n => val(&mut vals, &mut f, n as usize - 1) };
+        macro_rules! v { () => { t.val(&mut vals, &mut f)? } }
+        let mut i = Ins { loc, ..Ins::new(if op == 47 { ToF } else { *FORMS.get(op as usize).ok_or_else(|| format!("no machine form {op} at {} of {}", t.i, String::from_utf8_lossy(code)))? }, NO, NO, 0) };
+        let wrap = |f: &mut Func, i: Ins, loc: u32| { let a = f.make(i); f.last().body.push(a); Ins { loc, ..Ins::new(ToF, a, NO, 0) } };
+        match i.op {
+            ToF if op == 47 => { let bits = t.signed()?; i = wrap(&mut f, Ins::new(Const, NO, NO, bits), loc) }
+            Const => i.imm = t.signed()?,
+            Sym => { i.b = t.n()? as u32; i.imm = t.signed()? }
+            Func => i.imm = t.n()? as i64,
+            Icmp | Fcmp => { i.cc = t.n()? as u8; i.a = v!(); i.b = v!() }
+            Load | Store => {
+                let how = t.n()?;
+                (i.size, i.fixed) = ((how >> 2) as u8, how & 2 != 0);
                 if i.op == Store { i.c = v!() }
                 i.a = v!();
-                if matches!(t.peek(), b'+' | b'-') { i.imm = t.int() }
-                if ty == b"f64" { let k = f.ins.len() as V; i.loc = loc; f.ins.push(i); last(f).body.push(k); i = Ins::new(ToF, k, NO, 0) }
+                i.imm = t.signed()?;
+                if how & 1 != 0 { i = wrap(&mut f, i, loc) }
             }
-            b"symbol_value" => { let (name, plus) = *syms.get(t.id()).ok_or("a symbol")?; i.op = Sym; i.b = name; i.imm = plus }
-            b"func_addr" => { i.op = Func; i.imm = fns.get(t.id()).ok_or("a function")?.0 }
-            b"get_pinned_reg" => i.op = Pin,
-            b"set_pinned_reg" => { i.op = SetPin; i.a = v!() }
-            b"call" => { let (name, s) = *fns.get(t.id()).ok_or("a function")?; i.op = Call; i.imm = name; i.conv = sigs.get(s).ok_or("a signature")?.1; i.args = args!() }
-            b"call_indirect" | b"return_call_indirect" => { i.op = if ty.is_empty() && name[0] == b'c' { CallInd } else { Tail }; i.conv = sigs.get(t.id()).ok_or("a signature")?.1; i.a = v!(); i.args = args!() }
-            b"return" => { i.op = Ret; t.blank(); if t.peek() == b'v' { i.a = v!() } }
-            b"trap" => {}
-            b"jump" | b"brif" => {
-                i.op = if name == b"jump" { Jump } else { Brif };
+            Call => { i.imm = t.n()? as i64; i.conv = conv(&mut t)?; i.args = t.args(&mut vals, &mut f)? }
+            CallInd | Tail => { i.conv = conv(&mut t)?; i.a = v!(); i.args = t.args(&mut vals, &mut f)? }
+            Ret => i.a = match t.n()? { 0 => NO, n => val(&mut vals, &mut f, n as usize - 1) },
+            Jump | Brif => {
                 if i.op == Brif { i.a = v!() }
-                while { t.blank(); t.peek() == b'b' } { let to = t.id() as u32; let args = args!(); last(f).succ.push(Edge { to, args }) }
+                for _ in 0..if i.op == Brif { 2 } else { 1 } { let to = t.n()? as u32; let args = t.args(&mut vals, &mut f)?; f.last().succ.push(Edge { to, args }) }
             }
-            _ => return Err(format!("a machine form {}", String::from_utf8_lossy(word))),
+            Pin | Trap => {}
+            Param | AddV | SubV | Over => return Err(format!("no machine form {op} at {} of {}", t.i, String::from_utf8_lossy(code))),
+            _ => { i.a = v!(); if (Add as u8..=FDiv as u8).contains(&(i.op as u8)) { i.b = v!() } }
         }
+        if to == NO { let v = f.make(i); f.last().body.push(v) } else { f.ins[to as usize] = i; f.last().body.push(to) }
     }
-    i.loc = loc;
-    if to == NO { to = f.ins.len() as V; f.ins.push(i) } else { f.ins[to as usize] = i }
-    last(f).body.push(to);
-    Ok(())
+    Ok(f)
 }
-
-fn last(f: &mut Func) -> &mut Block { if f.blocks.is_empty() { f.blocks.push(Block::default()) } f.blocks.last_mut().unwrap() }
 
 /// A quick hash for the keys of `Seen`.
 #[derive(Default)]
@@ -232,6 +158,11 @@ struct Untracked;
 pub const NEAR: usize = 24;
 
 impl Func {
+    pub fn new(conv: Conv) -> Func { Func { ins: Vec::new(), blocks: Vec::new(), pool: Vec::new(), conv, order: Vec::new(), at: Vec::new(), uses: Vec::new(), pins: None } }
+    pub fn make(&mut self, i: Ins) -> V { self.ins.push(i); self.ins.len() as V - 1 }
+    pub fn list(&mut self, xs: &[V]) -> (u32, u32) { let from = self.pool.len() as u32; self.pool.extend(xs); (from, self.pool.len() as u32) }
+    fn last(&mut self) -> &mut Block { if self.blocks.is_empty() { self.blocks.push(Block::default()) } self.blocks.last_mut().unwrap() }
+
     /// Sends the operands after the registers' ones through the free places above the roots: the caller stores them there last, and the function reads them first.
     fn wide(&mut self) {
         for b in 0..self.blocks.len() {
@@ -266,16 +197,13 @@ impl Func {
     }
 
     /// Simplifies the function; STATE is where the machine's state lives.
-    pub fn simplify(text: &str, state: i64) -> R<Func> {
-        let mut f = read(text)?;
-        f.thread();
-        f.split();
-        if f.conv != Conv::Host && f.values(state, true).is_ok() { return Ok(f) }
-        let mut f = read(text)?;
-        f.thread();
-        f.split();
-        f.values(state, false).map_err(|_| "a pinned register".to_string())?;
-        Ok(f)
+    pub fn simplify(mut self, state: i64) -> R<Func> {
+        self.wide();
+        self.thread();
+        self.split();
+        if self.conv != Conv::Host { let mut f = self.clone(); if f.values(state, true).is_ok() { return Ok(f) } }
+        self.values(state, false).map_err(|_| "a pinned register".to_string())?;
+        Ok(self)
     }
 
     pub fn args(&self, (from, to): (u32, u32)) -> &[V] { &self.pool[from as usize..to as usize] }

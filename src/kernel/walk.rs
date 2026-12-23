@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
-use std::fmt::Write;
 
 use super::mem::{self, CLO_CAPS, CLO_CODE, Fault, K_CLO, K_PAIR, K_STR, Mem, PAIR_CAR, PAIR_CDR, S_ALLOCATED, S_IN_REFILL, S_REFILL, S_REGS_TOP, TAG_CONST, TAG_MIN, TAG_SHIFT, W};
 use crate::qs::code::Arena;
+use crate::qs::ir::{Block, Conv, EQ, Edge, Func, Ins, NO, Op, UGE, ULT, V};
 use super::ops::OPS;
 use super::{items_to, name, show};
 
@@ -159,85 +159,84 @@ extern "C" fn first(f: W) -> usize {
     let (p, m) = ctx();
     let cell = mem::get(f, CLO_CODE).payload() as usize;
     let k = (cell - p.entries.as_ptr() as usize) / size_of::<usize>();
-    let at = Print::func(&p.codes[k], m).and_then(|text| place(&mut p.arena.borrow_mut(), &text, m)).unwrap_or_else(|e| panic!("walk: {e}"));
+    let at = place(&mut p.arena.borrow_mut(), Print::func(&p.codes[k], m), m).unwrap_or_else(|e| panic!("walk: {e}"));
     p.entries[k].set(at);
     at
 }
 
-fn place(arena: &mut Arena, text: &str, m: &Mem) -> Result<usize, String> {
-    let code = crate::qs::compile(&[(text, vec!["f".into()])], m.state_addr() as i64, false).pop().ok_or("no code")??;
+fn place(arena: &mut Arena, f: Func, m: &Mem) -> Result<usize, String> {
+    let code = crate::qs::compile(vec![(f, vec!["f".into()])], m.state_addr() as i64, false)?.pop().ok_or("no code")?;
     arena.put(&code.bytes).map_err(|e| e.to_string())
 }
 
-const HEAD: &str = "    sig0 = (i64, i64) -> i64 tail\n    sig1 = (i64) -> i64 system_v\n    sig2 = (i64, i64) -> i64 system_v\n    sig3 = (i64, i64, i64) -> i64 system_v\n\n";
-const FLAGS: &str = "notrap aligned";
-
 /// Prints a function of (FRAME, OPERANDS). Its frame is on the roots: its operands, the names it binds, and what waits for the rest of a form.
-struct Print<'m> { out: String, vals: usize, blocks: usize, slots: usize, mem: &'m Mem, fails: usize, order: Vec<usize> }
+struct Print<'m> { f: Func, at: usize, slots: usize, mem: &'m Mem }
 
 impl Print<'_> {
-    fn func(c: &Code, mem: &Mem) -> Result<String, String> {
-        let mut p = Print { out: format!("\nfunction u0:0(i64, i64) -> i64 tail {{\n{HEAD}block0(v0: i64, v1: i64):\n"), vals: 2, blocks: 2, slots: c.slots, mem, fails: 1, order: vec![0] };
-        let (n, ok, bad) = (p.k(c.params as i64), p.block(), p.block());
-        let fits = p.v(&format!("icmp eq v1, v{n}"));
-        p.s(&format!("brif v{fits}, block{ok}, block{bad}"));
-        p.start(bad, " cold");
-        let f = p.v(&format!("load.i64 {FLAGS} v0-8"));
-        let r = p.call(2, misfit as *const () as usize, &format!("v{f}, v1"));
-        p.s(&format!("return v{r}"));
-        p.start(ok, "");
+    fn new(params: i64, conv: Conv, slots: usize, mem: &Mem) -> Print<'_> {
+        let mut p = Print { f: Func::new(conv), at: 0, slots, mem };
+        p.block();
+        for k in 0..params { let v = p.f.make(Ins::new(Op::Param, NO, NO, k)); p.f.blocks[0].params.push(v) }
+        p
+    }
+    fn func(c: &Code, mem: &Mem) -> Func {
+        let mut p = Print::new(2, Conv::Tail, c.slots, mem);
+        let (fail, n, ok, bad) = (p.block(), p.k(c.params as i64), p.block(), p.block());
+        p.test(EQ, 1, n, ok, bad);
+        p.cold(bad);
+        let f = p.load(0, -1);
+        let r = p.call(misfit as *const () as usize, &[f, 1]);
+        p.act(Op::Ret, r);
+        p.start(ok);
         for i in c.params..c.slots { let nil = p.w(W::NIL); p.put(i, nil) }
-        if let Some(v) = p.eval(&c.body, 0, true) { p.s(&format!("return v{v}")) }
-        p.start(1, " cold");
+        if let Some(v) = p.eval(&c.body, 0, true) { p.act(Op::Ret, v); }
+        p.cold(fail);
         let e = p.w(FAULT);
-        p.s(&format!("return v{e}"));
-        p.out.push_str("}\n");
-        Ok(p.in_order())
+        p.act(Op::Ret, e);
+        p.f
     }
-    /// The text with its blocks numbered as they follow each other.
-    fn in_order(self) -> String {
-        let mut place = vec![0; self.blocks];
-        for (k, &b) in self.order.iter().enumerate() { place[b] = k }
-        let mut parts = self.out.split("block");
-        let mut out = parts.next().unwrap_or_default().to_string();
-        for part in parts {
-            let n = part.bytes().take_while(u8::is_ascii_digit).count();
-            let _ = write!(out, "block{}{}", place[part[..n].parse::<usize>().expect("a block's number")], &part[n..]);
-        }
-        out
-    }
-    fn s(&mut self, line: &str) { let _ = writeln!(self.out, "    {line}"); }
-    fn v(&mut self, line: &str) -> usize { let v = self.vals; self.vals += 1; let _ = writeln!(self.out, "    v{v} = {line}"); v }
-    fn k(&mut self, k: i64) -> usize { self.v(&format!("iconst.i64 {k}")) }
-    fn w(&mut self, w: W) -> usize { self.k(w.0 as i64) }
-    fn block(&mut self) -> usize { self.blocks += 1; self.blocks - 1 }
-    fn start(&mut self, b: usize, how: &str) { self.order.push(b); let _ = writeln!(self.out, "block{b}{how}:"); }
+    fn ins(&mut self, i: Ins) -> V { let v = self.f.make(i); self.f.blocks[self.at].body.push(v); v }
+    fn act(&mut self, op: Op, a: V) -> V { self.ins(Ins::new(op, a, NO, 0)) }
+    fn v(&mut self, op: Op, a: V, b: V) -> V { self.ins(Ins::new(op, a, b, 0)) }
+    fn cmp(&mut self, cc: u8, a: V, b: V) -> V { self.ins(Ins { cc, ..Ins::new(Op::Icmp, a, b, 0) }) }
+    fn k(&mut self, k: i64) -> V { self.ins(Ins::new(Op::Const, NO, NO, k)) }
+    fn w(&mut self, w: W) -> V { self.k(w.0 as i64) }
+    /// Word K of the block at A.
+    fn load(&mut self, a: V, k: i64) -> V { self.ins(Ins::new(Op::Load, a, NO, 8 * k)) }
+    fn kind(&mut self, a: V) -> V { self.ins(Ins { size: 1, ..Ins::new(Op::Load, a, NO, 0) }) }
+    fn store(&mut self, a: V, k: i64, c: V) { self.ins(Ins { c, ..Ins::new(Op::Store, a, NO, 8 * k) }); }
+    fn block(&mut self) -> usize { self.f.blocks.push(Block::default()); self.f.blocks.len() - 1 }
+    fn start(&mut self, b: usize) { self.at = b }
+    fn cold(&mut self, b: usize) { self.at = b; self.f.blocks[b].cold = true }
     /// Block B with one parameter.
-    fn join(&mut self, b: usize) -> usize { self.order.push(b); let v = self.vals; self.vals += 1; let _ = writeln!(self.out, "block{b}(v{v}: i64):"); v }
-    fn put(&mut self, slot: usize, v: usize) { self.s(&format!("store {FLAGS} v{v}, v0+{}", 8 * slot)) }
-    fn test(&mut self, t: &str, yes: usize, no: usize) { let t = self.v(t); self.s(&format!("brif v{t}, block{yes}, block{no}")) }
+    fn join(&mut self, b: usize) -> V { self.at = b; let v = self.f.make(Ins::new(Op::Param, NO, NO, 0)); self.f.blocks[b].params.push(v); v }
+    fn put(&mut self, slot: usize, v: V) { self.store(0, slot as i64, v) }
+    fn edge(&mut self, to: usize, xs: &[V]) { let args = self.f.list(xs); self.f.blocks[self.at].succ.push(Edge { to: to as u32, args }) }
+    fn jump(&mut self, to: usize, xs: &[V]) { self.act(Op::Jump, NO); self.edge(to, xs) }
+    fn test(&mut self, cc: u8, a: V, b: V, yes: usize, no: usize) { let t = self.cmp(cc, a, b); self.act(Op::Brif, t); self.edge(yes, &[]); self.edge(no, &[]) }
 
     /// Tells the collector that the first N slots of the frame are in use.
     fn root(&mut self, n: usize) {
         let up = self.k(INT + 8 * n as i64);
-        let (t, st) = (self.v(&format!("iadd v0, v{up}")), self.k(self.mem.state_addr() as i64));
-        self.s(&format!("store {FLAGS} v{t}, v{st}+{}", 8 * S_REGS_TOP));
+        let (t, st) = (self.v(Op::Add, 0, up), self.k(self.mem.state_addr() as i64));
+        self.store(st, S_REGS_TOP as i64, t);
     }
-    fn call(&mut self, sig: usize, f: usize, args: &str) -> usize { let f = self.k(f as i64); self.v(&format!("call_indirect sig{sig}, v{f}({args})")) }
+    fn call(&mut self, f: usize, xs: &[V]) -> V { let f = self.k(f as i64); self.enter(Op::CallInd, Conv::Host, f, xs) }
+    fn enter(&mut self, op: Op, conv: Conv, a: V, xs: &[V]) -> V { let args = self.f.list(xs); self.ins(Ins { conv, args, ..Ins::new(op, a, NO, 0) }) }
     /// The value V of a call, unless it is a fault: the function ends with that.
-    fn sound(&mut self, v: usize) -> usize {
+    fn sound(&mut self, v: V) -> V {
         let (bad, on) = (self.w(FAULT), self.block());
-        self.test(&format!("icmp eq v{v}, v{bad}"), self.fails, on);
-        self.start(on, "");
+        self.test(EQ, v, bad, 1, on);
+        self.start(on);
         v
     }
 
     fn atom(n: &N) -> bool { matches!(n, N::K(_) | N::L(_) | N::C(_)) }
-    fn slot(&mut self, n: &N) -> usize {
+    fn slot(&mut self, n: &N) -> V {
         match n {
             N::K(w) => self.w(*w),
-            N::L(i) => self.v(&format!("load.i64 {FLAGS} v0+{}", 8 * i)),
-            N::C(i) => { let f = self.v(&format!("load.i64 {FLAGS} v0-8")); self.v(&format!("load.i64 {FLAGS} v{f}+{}", 8 * (CLO_CAPS + i))) }
+            N::L(i) => self.load(0, *i as i64),
+            N::C(i) => { let f = self.load(0, -1); self.load(f, (CLO_CAPS + i) as i64) }
             _ => unreachable!("a capture is a slot"),
         }
     }
@@ -245,26 +244,26 @@ impl Print<'_> {
     fn lay(&mut self, ts: &[N], d: usize) {
         for (j, t) in ts.iter().enumerate() { let v = self.value(t, d + j); self.put(self.slots + d + j, v) }
     }
-    fn value(&mut self, n: &N, d: usize) -> usize { self.eval(n, d, false).expect("a value") }
+    fn value(&mut self, n: &N, d: usize) -> V { self.eval(n, d, false).expect("a value") }
 
     /// The value of N with D slots of the frame waiting, or none when a call in tail position took the function's place.
-    fn eval(&mut self, n: &N, d: usize, tail: bool) -> Option<usize> {
+    fn eval(&mut self, n: &N, d: usize, tail: bool) -> Option<V> {
         match n {
             N::K(_) | N::L(_) | N::C(_) => Some(self.slot(n)),
-            N::Fail(x) => { let x = self.w(*x); let r = self.call(1, unbound as *const () as usize, &format!("v{x}")); Some(self.sound(r)) }
+            N::Fail(x) => { let x = self.w(*x); let r = self.call(unbound as *const () as usize, &[x]); Some(self.sound(r)) }
             N::Fn(k, caps) => {
                 self.root(self.slots + d);
                 let (k, n) = (self.k(*k as i64), self.k(caps.len() as i64));
-                let c = self.call(2, closure as *const () as usize, &format!("v{k}, v{n}"));
+                let c = self.call(closure as *const () as usize, &[k, n]);
                 self.sound(c);
-                for (j, r) in caps.iter().enumerate() { let v = self.slot(r); self.s(&format!("store {FLAGS} v{v}, v{c}+{}", 8 * (CLO_CAPS + j))) }
+                for (j, r) in caps.iter().enumerate() { let v = self.slot(r); self.store(c, (CLO_CAPS + j) as i64, v) }
                 Some(c)
             }
             N::If(b) => {
                 let (yes, no, join) = (self.block(), self.block(), self.block());
                 self.branch(&b[0], d, yes, no);
                 let mut joined = false;
-                for (at, e) in [(yes, &b[1]), (no, &b[2])] { self.start(at, ""); if let Some(v) = self.eval(e, d, tail) { self.s(&format!("jump block{join}(v{v})")); joined = true } }
+                for (at, e) in [(yes, &b[1]), (no, &b[2])] { self.start(at); if let Some(v) = self.eval(e, d, tail) { self.jump(join, &[v]); joined = true } }
                 joined.then(|| self.join(join))
             }
             N::Let(first, inits, patches, body) => {
@@ -282,30 +281,30 @@ impl Print<'_> {
             N::App(ts) => {
                 self.lay(ts, d);
                 let (at, n) = (self.slots + d, ts.len() - 1);
-                let f = self.v(&format!("load.i64 {FLAGS} v0+{}", 8 * at));
+                let f = self.load(0, at as i64);
                 let (yes, no, on) = (self.block(), self.block(), self.block());
                 let raise = self.k(1 << TAG_SHIFT);
-                self.test(&format!("icmp ult v{f}, v{raise}"), yes, no);
-                self.start(no, " cold");
+                self.test(ULT, f, raise, yes, no);
+                self.cold(no);
                 let count = self.k(n as i64);
-                let r = self.call(2, misfit as *const () as usize, &format!("v{f}, v{count}"));
-                self.s(&format!("return v{r}"));
-                self.start(yes, "");
-                let (kind, clo) = (self.v(&format!("uload8.i64 {FLAGS} v{f}")), self.k(K_CLO as i64));
-                self.test(&format!("icmp eq v{kind}, v{clo}"), on, no);
-                self.start(on, "");
-                let (cell, int, count) = (self.v(&format!("load.i64 {FLAGS} v{f}+{}", 8 * CLO_CODE)), self.k(INT), self.k(n as i64));
-                let cell = self.v(&format!("bxor v{cell}, v{int}"));
-                let code = self.v(&format!("load.i64 {FLAGS} v{cell}"));
+                let r = self.call(misfit as *const () as usize, &[f, count]);
+                self.act(Op::Ret, r);
+                self.start(yes);
+                let (kind, clo) = (self.kind(f), self.k(K_CLO as i64));
+                self.test(EQ, kind, clo, on, no);
+                self.start(on);
+                let (cell, int, count) = (self.load(f, CLO_CODE as i64), self.k(INT), self.k(n as i64));
+                let cell = self.v(Op::Xor, cell, int);
+                let code = self.load(cell, 0);
                 if tail {
-                    let vs: Vec<usize> = (0..=n).map(|j| self.v(&format!("load.i64 {FLAGS} v0+{}", 8 * (at + j)))).collect();
-                    for (j, v) in vs.into_iter().enumerate() { self.s(&format!("store {FLAGS} v{v}, v0{:+}", 8 * (j as i64 - 1))) }
-                    self.s(&format!("return_call_indirect sig0, v{code}(v0, v{count})"));
+                    let vs: Vec<V> = (0..=n).map(|j| self.load(0, (at + j) as i64)).collect();
+                    for (j, v) in vs.into_iter().enumerate() { self.store(0, j as i64 - 1, v) }
+                    self.enter(Op::Tail, Conv::Tail, code, &[0, count]);
                     return None
                 }
                 let up = self.k(8 * (at as i64 + 1));
-                let frame = self.v(&format!("iadd v0, v{up}"));
-                let r = self.v(&format!("call_indirect sig0, v{code}(v{frame}, v{count})"));
+                let frame = self.v(Op::Add, 0, up);
+                let r = self.enter(Op::CallInd, Conv::Tail, code, &[frame, count]);
                 Some(self.sound(r))
             }
         }
@@ -313,30 +312,30 @@ impl Print<'_> {
 
     /// Puts names bound with functions into those functions, once each has its value.
     fn patch<'a>(&mut self, first: usize, ps: impl Iterator<Item = &'a (usize, usize, usize)>) {
-        for &(c, j, s) in ps { let (f, v) = (self.slot(&N::L(first + c)), self.slot(&N::L(s))); let j = self.k((CLO_CAPS + j) as i64); self.call(3, patched as *const () as usize, &format!("v{f}, v{j}, v{v}")); }
+        for &(c, j, s) in ps { let (f, v) = (self.slot(&N::L(first + c)), self.slot(&N::L(s))); let j = self.k((CLO_CAPS + j) as i64); self.call(patched as *const () as usize, &[f, j, v]); }
     }
 
     fn branch(&mut self, c: &N, d: usize, yes: usize, no: usize) {
         if let N::If(b) = c {
             let (a, o) = (self.block(), self.block());
             self.branch(&b[0], d, a, o);
-            for (at, e) in [(a, &b[1]), (o, &b[2])] { self.start(at, ""); self.branch(e, d, yes, no) }
+            for (at, e) in [(a, &b[1]), (o, &b[2])] { self.start(at); self.branch(e, d, yes, no) }
             return
         }
-        if let N::K(w) = c { return self.s(&format!("jump block{}", if w.truthy() { yes } else { no })) }
+        if let N::K(w) = c { return self.jump(if w.truthy() { yes } else { no }, &[]) }
         let v = self.value(c, d);
-        for falsy in [W::ZERO, W::FALSE] { let (k, on) = (self.w(falsy), self.block()); self.test(&format!("icmp eq v{v}, v{k}"), no, on); self.start(on, "") }
-        self.s(&format!("jump block{yes}"));
+        for falsy in [W::ZERO, W::FALSE] { let (k, on) = (self.w(falsy), self.block()); self.test(EQ, v, k, no, on); self.start(on) }
+        self.jump(yes, &[]);
     }
 
     /// The operation I: what is usual in place, the rest in `op`.
-    fn op(&mut self, i: usize, args: &[N], d: usize) -> usize {
+    fn op(&mut self, i: usize, args: &[N], d: usize) -> V {
         let (at, n) = (self.slots + d, args.len());
-        let xs: Vec<usize> = if args.iter().all(Self::atom) { args.iter().map(|a| self.slot(a)).collect() } else {
+        let xs: Vec<V> = if args.iter().all(Self::atom) { args.iter().map(|a| self.slot(a)).collect() } else {
             for (j, a) in args.iter().enumerate() {
                 let v = self.value(a, d + j);
                 if j + 1 == n {
-                    let mut xs: Vec<usize> = (at..at + j).map(|k| self.v(&format!("load.i64 {FLAGS} v0+{}", 8 * k))).collect();
+                    let mut xs: Vec<V> = (at..at + j).map(|k| self.load(0, k as i64)).collect();
                     xs.push(v);
                     return self.op_of(i, xs, at)
                 }
@@ -346,69 +345,68 @@ impl Print<'_> {
         };
         self.op_of(i, xs, at)
     }
-    fn op_of(&mut self, i: usize, xs: Vec<usize>, at: usize) -> usize {
+    fn op_of(&mut self, i: usize, xs: Vec<V>, at: usize) -> V {
         let (slow, join) = (self.block(), self.block());
         let quick = self.quick(OPS[i].0, &xs, slow);
-        if let Some(v) = quick { self.s(&format!("jump block{join}(v{v})")) } else { self.s(&format!("jump block{slow}")) }
-        self.start(slow, if quick.is_some() { " cold" } else { "" });
+        if let Some(v) = quick { self.jump(join, &[v]) } else { self.jump(slow, &[]) }
+        if quick.is_some() { self.cold(slow) } else { self.start(slow) }
         for (j, &x) in xs.iter().enumerate() { self.put(at + j, x) }
         self.root(at + xs.len());
         let up = self.k(8 * at as i64);
-        let (i, args, n) = (self.k(i as i64), self.v(&format!("iadd v0, v{up}")), self.k(xs.len() as i64));
-        let r = self.call(3, op as *const () as usize, &format!("v{i}, v{args}, v{n}"));
+        let (i, args, n) = (self.k(i as i64), self.v(Op::Add, 0, up), self.k(xs.len() as i64));
+        let r = self.call(op as *const () as usize, &[i, args, n]);
         self.sound(r);
-        self.s(&format!("jump block{join}(v{r})"));
+        self.jump(join, &[r]);
         self.join(join)
     }
-    fn truth(&mut self, t: &str) -> usize { let (t, int) = (self.v(t), self.k(INT)); let t = self.v(&format!("uextend.i64 v{t}")); self.v(&format!("bor v{t}, v{int}")) }
-    fn need(&mut self, t: &str, slow: usize) { let on = self.block(); self.test(t, on, slow); self.start(on, "") }
-    fn quick(&mut self, name: &str, xs: &[usize], slow: usize) -> Option<usize> {
+    fn truth(&mut self, cc: u8, a: V, b: V) -> V { let (t, int) = (self.cmp(cc, a, b), self.k(INT)); let t = self.act(Op::Same, t); self.v(Op::Or, t, int) }
+    fn need(&mut self, cc: u8, a: V, b: V, slow: usize) { let on = self.block(); self.test(cc, a, b, on, slow); self.start(on) }
+    fn quick(&mut self, name: &str, xs: &[V], slow: usize) -> Option<V> {
         let ints = |p: &mut Self| {
-            let (both, int, by) = (p.v(&format!("band v{}, v{}", xs[0], xs[1])), p.k(INT), p.k(64 - TAG_SHIFT as i64));
-            p.need(&format!("icmp uge v{both}, v{int}"), slow);
-            [xs[0], xs[1]].map(|x| p.v(&format!("ishl v{x}, v{by}")))
+            let (both, int, by) = (p.v(Op::And, xs[0], xs[1]), p.k(INT), p.k(64 - TAG_SHIFT as i64));
+            p.need(UGE, both, int, slow);
+            [xs[0], xs[1]].map(|x| p.v(Op::Shl, x, by))
         };
         match name {
             "%car" | "%cdr" => {
                 let (raise, pair) = (self.k(1 << TAG_SHIFT), self.k(K_PAIR as i64));
-                self.need(&format!("icmp ult v{}, v{raise}", xs[0]), slow);
-                let kind = self.v(&format!("uload8.i64 {FLAGS} v{}", xs[0]));
-                self.need(&format!("icmp eq v{kind}, v{pair}"), slow);
-                Some(self.v(&format!("load.i64 {FLAGS} v{}+{}", xs[0], 8 * if name == "%car" { PAIR_CAR } else { PAIR_CDR })))
+                self.need(ULT, xs[0], raise, slow);
+                let kind = self.kind(xs[0]);
+                self.need(EQ, kind, pair, slow);
+                Some(self.load(xs[0], if name == "%car" { PAIR_CAR } else { PAIR_CDR } as i64))
             }
-            "%null?" => { let nil = self.w(W::NIL); Some(self.truth(&format!("icmp eq v{}, v{nil}", xs[0]))) }
+            "%null?" => { let nil = self.w(W::NIL); Some(self.truth(EQ, xs[0], nil)) }
             "%eq?" => {
                 // Two words that differ, one of them a constant, are not the same; one word that is no float is the same as itself.
                 let (yes, not, end) = (self.block(), self.block(), self.block());
-                self.test(&format!("icmp eq v{}, v{}", xs[0], xs[1]), yes, not);
-                self.start(yes, "");
+                self.test(EQ, xs[0], xs[1], yes, not);
+                self.start(yes);
                 let (raise, floats) = (self.k(1 << TAG_SHIFT), self.k(((TAG_MIN - mem::layout("FLOAT-TAG")) << TAG_SHIFT) as i64));
-                let up = self.v(&format!("isub v{}, v{raise}", xs[0]));
-                self.need(&format!("icmp uge v{up}, v{floats}"), slow);
+                let up = self.v(Op::Sub, xs[0], raise);
+                self.need(UGE, up, floats, slow);
                 let one = self.w(W::bool(true));
-                self.s(&format!("jump block{end}(v{one})"));
-                self.start(not, "");
+                self.jump(end, &[one]);
+                self.start(not);
                 let (by, tag, zero) = (self.k(TAG_SHIFT as i64), self.k(TAG_CONST as i64), self.w(W::ZERO));
-                let [a, b] = [xs[0], xs[1]].map(|x| self.v(&format!("ushr v{x}, v{by}")));
-                let other = self.block();
-                self.test(&format!("icmp eq v{a}, v{tag}"), other, other + 1);
-                self.block();
-                self.start(other + 1, "");
-                self.test(&format!("icmp eq v{b}, v{tag}"), other, slow);
-                self.start(other, "");
-                self.s(&format!("jump block{end}(v{zero})"));
+                let [a, b] = [xs[0], xs[1]].map(|x| self.v(Op::Shr, x, by));
+                let (other, last) = (self.block(), self.block());
+                self.test(EQ, a, tag, other, last);
+                self.start(last);
+                self.test(EQ, b, tag, other, slow);
+                self.start(other);
+                self.jump(end, &[zero]);
                 Some(self.join(end))
             }
-            "%lt" | "%le" | "%eq" => { let [a, b] = ints(self); Some(self.truth(&format!("icmp {} v{a}, v{b}", match name { "%lt" => "slt", "%le" => "sle", _ => "eq" }))) }
+            "%lt" | "%le" | "%eq" => { let [a, b] = ints(self); Some(self.truth(match name { "%lt" => 12, "%le" => 14, _ => EQ }, a, b)) }
             "%add" | "%sub" => {
                 let ys = ints(self);
                 let (by, int) = (self.k(64 - TAG_SHIFT as i64), self.k(INT));
-                let [a, b] = ys.map(|y| self.v(&format!("sshr v{y}, v{by}")));
-                let r = self.v(&format!("{} v{a}, v{b}", if name == "%add" { "iadd" } else { "isub" }));
-                let cut = self.v(&format!("ishl v{r}, v{by}"));
-                let cut = self.v(&format!("sshr v{cut}, v{by}"));
-                self.need(&format!("icmp eq v{cut}, v{r}"), slow);
-                Some(self.v(&format!("bor v{r}, v{int}")))
+                let [a, b] = ys.map(|y| self.v(Op::Sar, y, by));
+                let r = self.v(if name == "%add" { Op::Add } else { Op::Sub }, a, b);
+                let cut = self.v(Op::Shl, r, by);
+                let cut = self.v(Op::Sar, cut, by);
+                self.need(EQ, cut, r, slow);
+                Some(self.v(Op::Or, r, int))
             }
             _ => None,
         }
@@ -416,9 +414,15 @@ impl Print<'_> {
 }
 
 /// How the host enters code, and how code asks for the code of a function it calls first.
-fn doors() -> [String; 2] {
-    [format!("\nfunction u0:0(i64, i64, i64) -> i64 system_v {{\n{HEAD}block0(v0: i64, v1: i64, v2: i64):\n    v3 = call_indirect sig0, v0(v1, v2)\n    return v3\n}}\n"),
-     format!("\nfunction u0:0(i64, i64) -> i64 tail {{\n{HEAD}block0(v0: i64, v1: i64):\n    v2 = load.i64 {FLAGS} v0-8\n    v3 = iconst.i64 {}\n    v4 = call_indirect sig1, v3(v2)\n    return_call_indirect sig0, v4(v0, v1)\n}}\n", first as *const () as usize)]
+fn doors(mem: &Mem) -> [Func; 2] {
+    let mut enter = Print::new(3, Conv::Host, 0, mem);
+    let r = enter.enter(Op::CallInd, Conv::Tail, 0, &[1, 2]);
+    enter.act(Op::Ret, r);
+    let mut lazy = Print::new(2, Conv::Tail, 0, mem);
+    let f = lazy.load(0, -1);
+    let code = lazy.call(first as *const () as usize, &[f]);
+    lazy.enter(Op::Tail, Conv::Tail, code, &[0, 1]);
+    [enter.f, lazy.f]
 }
 
 pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
@@ -426,7 +430,7 @@ pub fn run(form: W, mem: Mem, say: fn(W) -> String) -> Result<String, String> {
     let N::Fn(k, _) = c.func(&[form_param(&mem)], form)? else { unreachable!("a program is a function") };
     let codes = c.codes;
     let mut arena = Arena::anywhere(1 << 26).map_err(|e| e.to_string())?;
-    let [enter, lazy] = doors().map(|t| place(&mut arena, &t, &mem));
+    let [enter, lazy] = doors(&mem).map(|f| place(&mut arena, f, &mem));
     let (enter, lazy) = (enter?, lazy?);
     let p = Prog { entries: codes.iter().map(|_| Cell::new(lazy)).collect(), codes, arena: RefCell::new(arena), enter };
     let saved = (CTX.replace((&p, &mem)), super::native::bind(&mem, apply1 as *const () as usize));
