@@ -226,7 +226,7 @@
 (define (sd-of-shape? x c)
   (let ((i (if-of c)))
     (if (if (pair? i) (sd-no? (cadddr i)) #f) (if (sd-ptr-of? x (cadr i)) (sd-shape? (caddr i)) #f) #f)))
-(define (sd-ready? w f want) (if (sd-covers? f want) #t (if (if (sd-shaped? w) #f #f) (if (pair? (sd-kinds want)) #f (all? (fn (r) (not (sd-nil? (%cdr r)))) (sd-reads want))) #f)))
+(define (sd-ready? w f want) (if (sd-covers? f want) #t (if (sd-shaped? w) (if (pair? (sd-kinds want)) #f (all? (fn (r) (not (sd-nil? (%cdr r)))) (sd-reads want))) #f)))
 (define (sd-entry w f x) (let ((rs (keep (fn (r) (%eq? (%cdr r) x)) (sd-reads (%load w SD-WANT))))) (if (pair? rs) (sd-word w f (%car (%car rs))) x)))
 (define (sd-guards w f)
   (map (fn (b) (%cons b (%load w SD-X)))
