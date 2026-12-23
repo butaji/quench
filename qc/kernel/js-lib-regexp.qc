@@ -459,7 +459,6 @@
 (define (leg-last c) (match c ((LegCell t _) t)))
 (define (rx-ctor-of r) (leg-ctor (rx-cell r)))
 (define (leg-ctor c) (match c ((LegCell _ f) f)))
-(define (rx-cell r) (legcell-of (%load r (R-RXLEG))))
-(define (legcell-of c) (match c ((LegCell _ _) c)))
+(define (rx-cell r) (let ((c (%load r (R-RXLEG)))) (if (%null? c) (throw-type (quote incompatible-receiver)) c)))
 (define (rx-proto r) (%load r (R-RXP)))
 (define (rx-iter-proto r) (%load r (R-RXITERP)))
