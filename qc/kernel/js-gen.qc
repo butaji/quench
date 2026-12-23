@@ -70,7 +70,7 @@
 (define (iter-close rec async)
   (match rec
     ((IterRec it _ _)
-     (let ((ret (js-get it (quote return))))
+     (let ((ret (js-get-at RETURN-SITE it (quote return))))
        (if (nullish? ret) 0
            (let ((r (js-call ret it (quote ()))))
              (let ((r2 (if async (await-value r) r))) (if (obj? r2) 0 (throw-type (quote not-object))))))))))
@@ -78,7 +78,7 @@
 (define (iter-close-now rec async)
   (match rec
     ((IterRec it _ _)
-     (let ((ret (js-get it (quote return))))
+     (let ((ret (js-get-at RETURN-SITE it (quote return))))
        (if (nullish? ret) NORMAL
            (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
 (define (closing rec go)

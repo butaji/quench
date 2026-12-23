@@ -17,7 +17,7 @@
     (fn (this args nt) (arr-iter-step (state this)))))
 (sig arr-iter-step (-> (ArrState) JSObject))
 (sig arr-state (-> (JSValue) ArrState))
-(define (arr-state v) (if (cls? v (quote arrayiter)) (%load v 3) (throw-type (quote incompatible-receiver))))
+(define (arr-state v) (%load (if (cls? v (quote arrayiter)) v (throw-type (quote incompatible-receiver))) 3))
 (sig arr-iter-next (-> (ArrState) JSValue))
 (sig arr-iter-at (-> (ArrState JSObject int sym) JSValue))
 (define (arr-iter-step st) (let ((v (arr-iter-next st))) (if (%eq? v DONE) (iter-result (quote ()) #t) (iter-result v #f))))

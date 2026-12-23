@@ -26,7 +26,7 @@
 (define (rest-target-check p) (match p ((Rest _) (unexpected)) (else 0)))
 (define (params cx t) (param-go (cx-on cx (IN-PARAMS)) (ts-this cx (want t LP)) (quote ())))
 (define (param-go cx t ps) (if (tk? t RP) (%cons (rev ps) (nx t)) (let* ((r (param-of cx t)) (u (%cdr r)) (qs (%cons (%car r) ps))) (param-go cx (if (tk? u RP) u (want u COMMA)) qs))))
-(define (param-of cx t) (if (tk? t (quote ...)) (let* ((r (binding-pattern cx (nx t))) (v (ts-ann cx (%cdr r)))) (if (tk? v RP) (%cons (Rest (%car r)) v) (unexpected))) (let* ((r (binding-pattern cx (ts-param-mods cx t))) (v (ts-mark cx (%cdr r)))) (if (tk? v (quote =)) (let ((q (assign-expr cx (nx v)))) (%cons (DefaultPat (%car r) (%car q)) (%cdr q))) (%cons (%car r) v)))))
+(define (param-of cx t) (if (tk? t (quote ...)) (let* ((r (binding-pattern cx (nx t))) (v (ts-ann cx (%cdr r)))) (if (tk? v RP) (%cons (Rest (%car r)) v) (unexpected))) (let* ((r (binding-pattern cx (ts-past-mods cx t ts-prop?))) (v (ts-mark cx (%cdr r)))) (if (tk? v (quote =)) (let ((q (assign-expr cx (nx v)))) (%cons (DefaultPat (%car r) (%car q)) (%cdr q))) (%cons (%car r) v)))))
 (define (binding-pattern cx t) (cond ((tk? t (quote [)) (let ((r (array-literal cx t))) (%cons (to-pattern (%car r)) (%cdr r)))) ((tk? t (quote {)) (let ((r (object-literal cx t))) (%cons (to-pattern (%car r)) (%cdr r)))) (else (let ((r (binding-name cx t))) (%cons (bound-of (%car r)) (%cdr r))))))
 (define (expr cx t) (let ((r (assign-expr cx t))) (if (tk? (%cdr r) COMMA) (expr-more cx (%cdr r) (list (%car r))) r)))
 (define (expr-more cx t xs) (if (tk? t COMMA) (let ((r (assign-expr cx (nx t)))) (expr-more cx (%cdr r) (%cons (%car r) xs))) (%cons (Seq (rev xs)) t)))
