@@ -233,9 +233,8 @@
 (define (date-to-prim-row t hint) (if (obj? t) (date-prim (to-object t) hint) (throw-type (quote not-object))))
 (sig install-date (-> (Realm JSObject) JSObject))
 (define (install-date r g)
-  (let* ((proto (plain-object-in r))
+  (let* ((proto (%load r (R-DATEP)))
          (D (def-ctor g (bc1 (quote Date) DT-UTC-ARGS proto arg-rest (date-ctor-algo proto)))))
-    (realm-keep! r (R-DATEP) proto)
     (let ((utc (native (quote toUTCString) 0 (run0 this-any date-utc-str-row))))
       (begin
         (def-builtins D (date-static-rows))

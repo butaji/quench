@@ -205,7 +205,7 @@
 
 (define (install-regexp r g)
   (let* ((R (rx-ctor r g)) (P (rx-proto r)))
-    (begin (realm-keep! r (R-RXLEG) (LegCell RX-LEG-INIT R))
+    (begin (realm-regexp! r (LegCell RX-LEG-INIT R))
            (install-regexp-accessors r) (install-regexp-legacy r R)
            (def-builtins-in r P (rx-proto-rows r)) (def-symbol-rows r P (rx-symbol-rows r))
            (def-data (rx-iter-proto r) SYM-TOSTRINGTAG "RegExp String Iterator" 4)

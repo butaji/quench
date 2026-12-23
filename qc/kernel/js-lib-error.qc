@@ -15,7 +15,7 @@
 (define (install-native-errors r g E rows)
   (if (%null? rows) g
       (let ((row (%car rows)))
-        (begin (match row ((ErrRow name slot) (set-proto (install-error-ctor g name 1 (%load r slot) (error-run r slot)) E)))
+        (begin (match row ((ErrRow name slot) (set-proto (install-error-ctor g name 1 (realm-proto r slot) (error-run r slot)) E)))
                (install-native-errors r g E (%cdr rows))))))
 (define (install-error-ctor g name n proto run)
   (let ((f (ctor g name n proto run)))
@@ -27,7 +27,7 @@
     (let ((o (error-object r (R-AGGERRP) nt (nth args 1) (nth args 2))))
       (begin (def-data o (quote errors) (mkarray-in r (iterate-list (first args))) 5) o))))
 (define (error-object r slot nt msg opts)
-  (let ((o (mkobj (if (%null? nt) (%load r slot) (proto-from-slot nt slot)) (quote error) (quote ()))))
+  (let ((o (mkobj (if (%null? nt) (realm-proto r slot) (proto-from-slot nt slot)) (quote error) (quote ()))))
     (begin (if (%null? msg) 0 (def-data o (quote message) (to-string msg) 5))
            (install-cause o opts) o)))
 (define (install-cause o opts)

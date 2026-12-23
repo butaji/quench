@@ -41,7 +41,7 @@
   (let ((p (js-get nt (quote prototype))))
     (cond ((obj? p) p) ((%null? nt) (realm-proto (home-realm) slot)) (else (realm-proto (function-realm nt) slot)))))
 (sig realm-proto (-> (Realm int) JSObject))
-(define (realm-proto r slot) (let ((p (%load r slot))) (if (obj? p) p (throw-type (quote not-object)))))
+(define (realm-proto r slot) (%load r (%add (R-PROTOS) (%sub slot (R-PROTOS)))))
 (sig function-realm (-> (JSObject) Realm))
 (define (function-realm f)
   (cond ((bound-fn? f) (function-realm (bound-target f)))

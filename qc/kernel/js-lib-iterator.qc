@@ -327,8 +327,6 @@
          (I (def-ctor g (bc0 (quote Iterator) 0 IP (fn (nt) (ih-construct CT nt))))))
     (begin
       (ih-set-ctor! CT I)
-      (realm-keep! r (R-IHELPERP) (mkobj IP (quote object) (quote ())))
-      (realm-keep! r (R-WRAPP) (mkobj IP (quote object) (quote ())))
       (def-data IP SYM-ITER (native "[Symbol.iterator]" 0 (run0 this-any ih-self)) 5)
       (def-data IP SYM-DISPOSE (native "[Symbol.dispose]" 0 (run0 this-any ih-dispose)) 5)
       (def-accessor IP (quote constructor) (native "get constructor" 0 (run0 this-any (ih-ctor-getter I)))

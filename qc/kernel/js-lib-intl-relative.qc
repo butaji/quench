@@ -16,10 +16,9 @@
 (sig rel-plural (-> (RelSlots) JSObject))
 (define (rel-plural s) (match s ((RelSlots _ _ _ _ _ v) v)))
 (define (install-intl-relative r I)
-  (let* ((P (plain-object-in r))
+  (let* ((P (%load r (R-RTFP)))
          (C (ctor I (quote RelativeTimeFormat) 0 P rtf-ctor)))
     (begin
-      (realm-keep! r (R-RTFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.RelativeTimeFormat" 4)
       (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any (fn (t a b) (intl-supported-of (intl-avail) a b)))))
       (def-builtins P (list (bi2 (quote format) 2 this-any arg-any arg-any rtf-format)
