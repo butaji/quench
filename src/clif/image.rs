@@ -7,7 +7,7 @@ const IMAGE_MAGIC: &[u8; 8] = b"QLCODE04";
 const HEAD: usize = IMAGE_MAGIC.len() + 2 * size_of::<u32>();
 const WORD: usize = size_of::<u32>();
 const CODE_ALIGN: usize = 16;
-const IMAGE_CAPACITY: usize = 1 << 24;
+pub const IMAGE_CAPACITY: usize = 1 << 24;
 
 pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<(Vec<usize>, Sites)>) -> R<Vec<u8>> {
     let header = (HEAD + WORD * n).next_multiple_of(CODE_ALIGN);

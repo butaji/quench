@@ -299,7 +299,7 @@
   (in-roots (append (%cons "qc/kernel/lang.qc" (%cons "qc/kernel/lib/f64.qc"
                      (map (fn (n) (cat (list "qc/kernel/lib/" n))) (keep (fn (n) (if (ends? ".qc" n) (not (has? (fn (o) (%eq? o n)) (%cons "f64.qc" (JS-LIB)))) #f)) (%sys-list (in-root "qc/kernel/lib"))))))
                     files)))
-(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-frame.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-call.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
+(define (LUA-FILES) (quote ("qc/kernel/lua-data.qc" "qc/kernel/lua-frame.qc" "qc/kernel/lua-num.qc" "qc/kernel/lua-tree.qc" "qc/kernel/lua-free.qc" "qc/kernel/lua.qc" "qc/kernel/lua-hot.qc" "qc/kernel/lua-call.qc" "qc/kernel/lua-stmt.qc" "qc/kernel/lua-table.qc" "qc/kernel/lua-iter.qc" "qc/kernel/lua-debug.qc" "qc/kernel/lua-load.qc" "qc/kernel/lua-gc.qc" "qc/kernel/lua-io.qc" "qc/kernel/lua-lib.qc" "qc/kernel/lua-require.qc" "qc/kernel/lua-str.qc" "qc/kernel/lua-fmt.qc" "qc/kernel/lua-co.qc")))
 (define (JS-LIB) (quote ("sbig.qc" "tz.qc" "tz-zone.qc" "ucd.qc" "cldr.qc" "rx-tree.qc" "uni-index.qc" "re-vset.qc")))
 (define (JS-FILES) (append (map (fn (n) (cat (list "qc/kernel/lib/" n))) (JS-LIB)) (%cons "qc/kernel/js.qc" (%cons "qc/kernel/js-realm.qc" (map (fn (n) (cat (list "qc/kernel/" n))) (keep (fn (n) (if (starts? "js-" n) (if (%eq? n "js-realm.qc") #f (ends? ".qc" n)) #f)) (%sys-list (in-root "qc/kernel"))))))))
 (define (LUA-ARGS) (quote (1 1 1)))
@@ -337,6 +337,7 @@
 (define (main-image lang)
   (let* ((name (cat (list lang "-main"))) (recipe (main-term lang)))
     (image-in (PROGRAM-SLOTS) name recipe (if (%null? (untyped-parts (%symcat "x." lang))) (quote typed) (quote open)))))
+(define (program-images lang) (if (%eq? lang "lua") (list (main-image lang) (unit-compiler-image)) (list (main-image lang))))
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe (quote ())))
 (define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
 (define (image-in slots name recipe world) (image-at slots name (image-file name (if (%null? world) recipe (list recipe world))) recipe world))
@@ -363,7 +364,7 @@
 
 (define (cmd-build ws)
   (let* ((t0 (%sys-clock)) (langs (quote (("lua" "lua") ("js mjs" "js")))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
-    (begin (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (list (%car l) (main-image (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+    (begin (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (%sys-pack o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (cmd-show ws)
@@ -405,7 +406,7 @@
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
-    ((printer) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
+    ((printer) (list (quote let) (append (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
