@@ -80,7 +80,7 @@
                   (entry-put-pair e (desc-pair d p)) (apply-desc-bits e d)))
           ((if (data-desc? d) (not (%null? p)) #f)
            (begin (entry-put-value e (%load d 0)) (entry-put-flags e (%and (%load e 2) (%or 2 4))) (entry-put-pair e (quote ())) (apply-desc-bits e d)))
-          (else (begin (if (desc-has? d 16) (entry-put-value e (%load d 0)) 0) (apply-desc-bits e d))))))
+          (else (begin (if (desc-has? d 16) (begin (entry-put-value e (%load d 0)) (entry-put-flags e (%and (%load e 2) 15))) 0) (apply-desc-bits e d))))))
 (define (desc-pair d p)
   (getset (if (desc-has? d 32) (%load d 1) (if (%null? p) (quote ()) (%load p 0)))
           (if (desc-has? d 64) (%load d 2) (if (%null? p) (quote ()) (%load p 1)))))
