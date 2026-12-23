@@ -19,11 +19,11 @@
 (define (iter-close-quiet rec async) (try-run (fn (e) (begin (let ((ret (js-get (%load rec 0) (quote return)))) (if (nullish? ret) 0 (let ((r (js-call ret (%load rec 0) (quote ())))) (if async (await-value r) r)))) NORMAL)) (quote ())))
 (define (iterate-list v) (iterate-by v (js-get v SYM-ITER)))
 (define (iterate-by v m)
-  (if (if (obj? v) (if (dense? v) (if (%eq? m (now-slot (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)
+  (if (if (obj? v) (if (dense? v) (if (%eq? m (%load (cur-realm) (R-ARRVALS))) (array-iter-pristine?) #f) #f) #f) (arr-list v)
       (iter-all (iterator-by v m))))
 (define (iter-all rec) (let ((x (iter-step rec #f))) (if (%eq? x DONE) (quote ()) (%cons x (iter-all rec)))))
 (define (iter-result v done) (let ((o (plain-object))) (begin (def-data o (quote value) v 7) (def-data o (quote done) done 7) o)))
-(define (array-iter-pristine?) (%eq? (js-get (now-slot (R-ARRAYITERP)) (quote next)) (now-slot (R-ARRNEXT))))
+(define (array-iter-pristine?) (%eq? (js-get (%load (cur-realm) (R-ARRAYITERP)) (quote next)) (%load (cur-realm) (R-ARRNEXT))))
 
 (define (gen-start thunk kind proto)
   (let* ((st (%alloc 3)) (g (mkobj proto (quote generator) st)))

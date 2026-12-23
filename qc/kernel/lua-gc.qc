@@ -7,7 +7,7 @@
 (define (gc-set-running on) (begin (%store (prog) S-GC-ON on) (list1 0)))
 (define GC-PAUSE-DEFAULT 200)
 (define GC-STEPMUL-DEFAULT 100)
-(define (weak-table mode) (let ((t (mktable))) (begin (%store t T-SLOTS (new-weak-body mode (wcap-for 1))) (%store t T-SHAPE DICT-WEAK) t)))
+(define (weak-table mode) (let ((t (mktable))) (begin (set-mode! t mode) t)))
 (define (fin-register! t)
   (if (%null? (raw-get (%load (prog) S-FIN-SEQ) t))
       (let ((n (%add 1 (%load (prog) S-FIN-LAST))))

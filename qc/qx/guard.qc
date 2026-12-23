@@ -30,7 +30,7 @@
   (let* ((n (%sys-run (map (fn (w) (list "env" "QX_INNER=1" (EXE) "show" step w)) (ZERO-PROGRAMS)) 300000))
          (rows (tbl-keys (tbl-set-of (keep non-blank? (concat (map (fn (i) (if (= (%sys-result i 0) 0) (lines-of (%sys-result i 2)) (fail (cat (list "qx show " step " failed: " (%sys-result i 3)))))) (range 0 n)))))))
          (us (per-file rows (fn (r) (file-of ix (row-fn r))))) (bad (tbl-set-of (map (fn (r) (fn-key (row-fn r))) rows))))
-    (begin (each (fn (f) (out (cat (list f " " (itos (tbl-get us f 0)) word (nl))))) fs)
+    (begin (each (fn (f) (out (cat (list f " " (itos (int-in (tbl-get us f 0))) word (nl))))) fs)
            (out (cat (list (itos (count (keep (fn (f) (= 0 (int-in (tbl-get us f 0)))) fs) 0)) " of " (itos (count fs 0)) " QC files at 0" word (nl))))
            (out (cat (list (itos (count (keep (fn (n) (not (tbl-has? bad n))) fns) 0)) " of " (itos (count fns 0)) " top-level QC names at 0" word (nl))))
            us)))
