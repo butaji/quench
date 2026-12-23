@@ -165,7 +165,7 @@
 (sig site-get (-> (Site JSObject JSKey JSValue) JSValue))
 (sig site-set (-> (Site JSObject JSKey JSValue) any))
 (sig js-error-text (-> (sym) sym))
-(sig shape-get (-> (JSObject int JSKey JSValue) JSValue))
+(sig shape-get (-> (JSObject (or Shape nil) JSKey JSValue) JSValue))
 (sig dense-index? (-> (JSObject JSKey) Truth))
 (sig px-get (-> (PxPair JSKey JSValue) JSValue))
 (sig px-own-keys (-> (PxPair) (seq JSKey)))
