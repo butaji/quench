@@ -126,6 +126,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%poke8", |m, a| { unsafe { *(addr(m, a[0])? as *mut u8) = int(m, a[1])? as u8 } Ok(a[1]) }),
     ("%ptr?", |_, a| Ok(W::bool(a[0].is_ptr()))),
     ("%addr", |_, a| Ok(W::uint(a[0].payload()))),
+    ("%block-at", |m, a| Ok(W::ptr(addr(m, a[1])? as u64))),
     ("%state", |m, _| Ok(W::uint(m.state_addr()))),
     ("%madvise", |m, a| {
         let n = int(m, a[1])?; // a length below zero fills the pages in one call: MADV_POPULATE_WRITE

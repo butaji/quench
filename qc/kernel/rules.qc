@@ -11,6 +11,8 @@
                   "a value is itself")
           (eq-if (%eq? (if ?c ?a ?b) ?d) (if ?c (%eq? ?a ?d) (%eq? ?b ?d)) ((const ?a) (const ?b) (const ?d))
                  "each answer is known, so the comparison is done here")
+          (addr-at (%addr (%block-at ?a ?b)) ?b ((pure ?a) (const ?b))
+                   "the address of the block at a known address")
           (car-cons (%car (%cons ?a ?b)) ?a ((pure ?b))
                     "the pair is made only to be taken apart, and its cdr has no effect")
           (cdr-cons (%cdr (%cons ?a ?b)) ?b ((pure ?a))

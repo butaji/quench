@@ -115,7 +115,9 @@
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot _ _ _)
-     (let ((v (if (if (block? t) (shaped? t shape) #f) (%load (%load t T-SLOTS) slot) (quote ())))) (if (%null? v) (method-seek c t k d) v)))))
+     (if (if (block? t) (shaped? t shape) #f)
+         (let ((v (%load (%load t T-SLOTS) slot))) (if (if (%null? v) (not-null? (%load t T-META)) #f) (method-seek c t k d) v))
+         (method-seek c t k d)))))
 (define (field-up h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (let ((v (seen-value h t))) (if (%null? v) (method-seek c t k d) v)))
 (define (field-to h c t k v d) (-> (SiteFact Cache Value Value Value Site) Value)

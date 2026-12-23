@@ -278,6 +278,7 @@
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))
     (%cons (quote %given) (fn (cx a b as name) (state-word cx (S-SECOND))))
     (%cons (quote %addr) (fn (cx a b as name) (raw-int cx (vl cx (list (quote iadd) (bx cx a) (k! 0))))))
+    (%cons (quote %block-at) (fn (cx a b as name) (vl cx (list (quote iadd) (int-of cx b) (k! 0)))))
     (%cons (quote %peek) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))
     (%cons (quote %word) (fn (cx a b as name) (raw-int cx (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (int-of cx a) 0))))))
     (%cons (quote %poke) (fn (cx a b as name) (let ((w (bx cx b))) (begin (emit! cx (list (quote store) (TRUSTED) w (int-of cx a) 0)) w))))
