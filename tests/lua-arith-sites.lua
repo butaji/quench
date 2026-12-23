@@ -1,4 +1,4 @@
--- Every arithmetic operator on whole numbers, floats, numeral texts and wrong kinds, at a site with a literal and a site without: the same answers cold and compiled.
+-- Every arithmetic operator on whole numbers, floats, numeral texts and wrong kinds, at a site with a literal, a site without and a site whose name was given a float: the same answers cold and compiled.
 local vals = { 0, 1, -1, 7, -7, 3, -3, 5.5, -5.5, 0.0, 2.0, math.maxinteger, math.mininteger, "10", "0x10", "x", {}, true, 1e308 }
 local ops = { "+", "-", "*", "/", "%", "//", "^", "&", "|", "~", "<<", ">>", "<", "<=", ">", ">=", "==", "~=" }
 local function show(ok, v)
@@ -19,6 +19,13 @@ for _, op in ipairs(ops) do
     local g = load("local function g(a) return a " .. op .. " " .. c .. " end return g")()
     if not (c == "0" and (op == "%" or op == "//")) then for i = 1, rounds do pcall(g, i) end end
     for _, a in ipairs(vals) do note(op .. c .. show(pcall(g, a))) end
+  end
+  if op == "+" or op == "-" or op == "*" or op == "/" then
+    for _, e in ipairs { "a " .. op .. " 2", "3 " .. op .. " a", "a " .. op .. " 0", "-a " .. op .. " (a " .. op .. " 9007199254740993)" } do
+      local h = load("local function h(a) if a == nil then a = 0.5 end return " .. e .. " end return h")()
+      for i = 1, rounds do h(i + 0.5) end
+      for _, a in ipairs(vals) do note(e .. show(pcall(h, a))) end
+    end
   end
   lines[#lines + 1] = op .. " " .. sum
 end

@@ -460,7 +460,7 @@
 (define (chunk-fn-at body name lines text strs src envarg fx env?) (-> (Block sym (seq int) (pair sym (pair int int)) StrTree sym (seq Value) LuaFacts bool) Value)
   (let ((names (%cons name src)))
     (if (not-null? envarg) (env-chunk-fn body lines text strs names (%car envarg) fx) (chunk-plain-fn body lines text strs names fx env?))))
-(define (chunk-root strs fx names) (Scope (list1 (Border)) (ChunkRoot fx strs names (quote ()) (quote ()) (quote ()))))
+(define (chunk-root strs fx names) (Scope (list1 (Border)) (ChunkRoot fx strs names (quote ()) (quote ()) (quote ()) (quote ()))))
 (define (env-chunk-fn body lines text strs names e fx)
   (let ((info (chunk-record (facts-stripped fx) names (list1 (%cons ENV-NAME (%cons 0 0))) lines text))
         (run (chunk-run (push (Border) (bind1 ENV-NAME (new-level (chunk-root strs fx names)))) (quote ()) body)))
