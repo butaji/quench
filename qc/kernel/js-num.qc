@@ -1,3 +1,8 @@
+(sig sci-digits (-> (sym int) (seq int)))
+(sig cp-of (-> ((pair int (seq int)) int) int))
+(sig seq-back (-> ((pair int (seq int)) int) int))
+(sig trim-left (-> ((seq int)) (seq int)))
+(sig trim-right (-> ((seq int)) (seq int)))
 (define (safe? n) (if (%lt n (%sub 0 9007199254740991)) #f (%le n 9007199254740991)))
 (define (nan? v) (if (flt? v) (if (%feq v v) #f #t) #f))
 (define (whole-num n) (if (safe? n) n (%i2f n)))
@@ -97,7 +102,7 @@
   (if (%null? rs) rs
       (let ((n (seq-back rs 1)))
         (if (space-cp? (if (%eq? n 1) (%car rs) (cp-of (rev (take rs n)) n))) (trim-right (drop rs n)) rs))))
-(define (seq-back rs n) (if (if (%eq? (%and (%car rs) 192) 128) (pair? (%cdr rs)) #f) (seq-back (%cdr rs) (%add n 1)) n))
+(define (seq-back rs n) (if (%eq? (%and (%car rs) 192) 128) (if (pair? (%cdr rs)) (seq-back (%cdr rs) (%add n 1)) n) n))
 (define (str-num s)
   (let ((cs (trim-codes (str-codes s 0))))
     (cond ((%null? cs) 0)
