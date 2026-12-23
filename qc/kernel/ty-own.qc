@@ -22,8 +22,7 @@
   (Tally 0 0 (%alloc 1024) 0 (type-tabs) (quote ()) (Place (quote main) (quote start) 0 (Lit 0)) 0 (quote ()) 0 (quote ()) (tab-new 256) (tab-new 8192) (%alloc 65536) (tab-new 4096) (tab-new 1024) (quote start) (quote ()) (quote ()) (tab-new 1024)))
 (sig owned (-> ((-> (Tally) Found)) Found))
 (define (owned work)
-  (let ((c (new-tally)))
-    (let* ((next (fn () (let ((n (%add 1 (%load c C-NEXT)))) (begin (%store c C-NEXT n) n))))
+  (let* ((c (new-tally)) (next (fn () (let ((n (%add 1 (%load c C-NEXT)))) (begin (%store c C-NEXT n) n))))
           (met (fn (w by) (if (if (%eq? by (%load c C-UNIT)) #t (mem? by (if (%eq w C-UPPED) (%load c C-UPPED) (%load c C-LOWERED)))) 0
                  (if (%eq w C-UPPED) (begin (%store c C-UPPED (%cons by (%load c C-UPPED))) 0) (begin (%store c C-LOWERED (%cons by (%load c C-LOWERED))) 0)))))
           (low (fn (i t) (let ((b (bounds-at (%load c C-BOUNDS) i))) (begin (met C-LOWERED (%load b 2)) (%store b 0 (%cons t (%load b 0))) 0))))
@@ -34,8 +33,7 @@
               (let ((i (pair-slot t key (%and (%hash key) (%sub (%len t) 1)))))
                 (if (%eq (%load t i) key) #f
                     (begin (%store t i key) (%store c C-STEPS (%add 1 (%load c C-STEPS))) (%store c C-USED n) (if (%lt (%len t) (%mul 2 n)) (begin (%store c C-PAIRS (grown t)) 0) 0) #t)))))))
-      (let ((var (fn (name g done)
-              (let ((i (next)) (b (Bounds (quote ()) (quote ()) (%load c C-UNIT))))
+      (let ((var (fn (name g done) (let ((i (next)) (b (Bounds (quote ()) (quote ()) (%load c C-UNIT))))
                 (begin (if (%lt i (%len (%load c C-BOUNDS))) 0 (begin (%store c C-BOUNDS (wider (%load c C-BOUNDS))) 0)) (%store (%load c C-BOUNDS) i b) (Var i name g b done)))))
             (words (fn (m g every) (let ((i (next)) (s (Slots (quote ()) (quote ()) (%load c C-UNIT))) (t (%load c C-SLOTS))) (begin (%store t (tab-slot t i) (tab-with t i s)) (Words i m g every s)))))
             (union (fn (name) (let ((i (next)) (p (Parts (quote ()))) (t (%load c C-PARTS))) (begin (%store t (tab-slot t i) (tab-with t i p)) (Union i name p)))))
@@ -43,8 +41,7 @@
               (if (new-pair (pair-key l u))
                   (begin (match l ((Var i _ _ _ _) (up i u)) (else 0)) (match u ((Var i _ _ _ _) (if (shared-up? l u) 0 (low i l))) (else 0)) #f) #t)))
             (group (fn () (let ((n (%add 1 (%load c C-GROUPS)))) (begin (%store c C-GROUPS n) (%store c C-STEPS 0) (%store c C-USED 0) (%store c C-PAIRS (%alloc 1024)) (clear MEMO) n)))))
-        (let ((serve (fn (r)
-              (match r
+        (let ((serve (fn (r) (match r
                 ((Done found) found)
                 ((Fresh k) (serve (k (next)))) ((NewVar n g d k) (serve (k (var n g d))))
                 ((NewWords m g e k) (serve (k (words m g e)))) ((NewUnion n k) (serve (k (union n))))
@@ -63,7 +60,7 @@
                 ((Out b k) (begin (%store c C-OUT (%cons b (%load c C-OUT))) (serve (k 0))))
                 ((Unit-is x k) (begin (%store c C-UNIT x) (%store c C-LOWERED (quote ())) (%store c C-UPPED (quote ())) (serve (k 0))))
                 ((Nth-use x k) (let* ((tab (%load c C-NAMED)) (n (%add 1 (count-at tab x)))) (begin (%store tab (tab-slot tab x) (tab-with tab x n)) (serve (k n)))))))))
-          (serve (reset (Done (work c)))))))))
+          (serve (reset (Done (work c))))))))
 (sig pair-key (-> (Type Type) int))
 (define (pair-key l u) (%add (%mul (id-of l) 536870912) (id-of u)))
 (sig shared-up? (-> (Type Type) truth))
