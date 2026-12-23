@@ -123,6 +123,7 @@
     ((Name y) (%eq? x y))
     ((Let bs body) (if (any? (fn (b) (%eq? x (bind-name b))) bs) #f (returns-name? x body)))
     ((Do es) (if (pair? es) (if (pair? (%cdr es)) (returns-name? x (Do (%cdr es))) (returns-name? x (%car es))) #f))
+    ((If _ a b) (if (returns-name? x a) (returns-name? x b) #f))
     (else #f)))
 (define (returns-allocation? e) (-> (Expr) truth)
   (match e
@@ -276,7 +277,10 @@
     ((Do es) (filled-by st x n es env done))
     ((Op op es) (if (%eq? op (quote %store)) (stored st x es env done) done))
     ((Let bs b) (if (if (loop-fills? x n bs b done (quote ())) #t (after-head? st x n bs b env done)) (%cons -1 done) (filled-by st x n (app (map bind-value bs) (list1 b)) env done)))
+    ((If c _ b) (if (is-empty? n c) (filled st x n b env done) done))
     (else done)))
+(define (is-empty? n c) (-> (Expr Expr) truth)
+  (match c ((Op op es) (if (%eq? op (quote %eq)) (if (same-end? n (first-of es)) (match (second es) ((Lit v) (%eq? v 0)) (else #f)) #f) #f)) (else #f)))
 (define (filled-by st x n es env done) (-> (State sym Expr (seq Expr) Env (seq int)) (seq int))
   (if (%null? es) done
       (let ((now (filled st x n (%car es) env done)))
