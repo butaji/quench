@@ -1,7 +1,7 @@
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-const fn layout(name: &str) -> u64 {
+pub const fn layout(name: &str) -> u64 {
     let (src, key) = (LAYOUT.as_bytes(), name.as_bytes());
     let mut i = 0;
     'scan: while i + key.len() + 2 < src.len() {
