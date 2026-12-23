@@ -1,14 +1,19 @@
 #!/bin/sh
 # Write target/awfy: each program of programs.txt (name, title, inner iterations, modules) as one Lua file, and what it prints.
-# A line --@license in a module stands for license.lua.
+# The modules are are-we-fast-yet's own, at the commit the submodule is pinned to, with scale.patch.
 set -eu
 cd "$(dirname "$0")/../.."
-new=target/awfy.$$
+new=target/awfy.$$ up=bench/are-we-fast-yet
+at=$(git ls-files -s $up | cut -d' ' -f2)
 mkdir -p "$new" target/awfy
+[ -e $up/.git ] || git submodule update -q --init $up
+git -C $up cat-file -e "$at" 2>/dev/null || git -C $up fetch -q origin "$at"
+git -C $up archive "$at" benchmarks/Lua | tar x -C "$new"
+git apply --unidiff-zero --directory="$new/benchmarks/Lua" bench/awfy/scale.patch
 awk -v dir="$new" '
   function copy(name,   from, l) {
-    from = "bench/awfy/" name ".lua"
-    while ((getline l < from) > 0) if (l == "--@license") copy("license"); else print l > out
+    from = dir "/benchmarks/Lua/" name ".lua"
+    while ((getline l < from) > 0) print l > out
     close(from)
   }
   function module(name) {
@@ -26,6 +31,6 @@ awk -v dir="$new" '
     print "local iterations = tonumber(arg and arg[1]) or 1\nlocal inner = tonumber(arg and arg[2]) or " $3 "\nlocal scale = tonumber(arg and arg[3]) or 1\nlocal bench = require(\047" $1 "\047)\nbench.scale = scale\nfor _ = 1, iterations do\n  if not bench:inner_benchmark_loop(inner) then error(\047" $2 ": incorrect result\047) end\nend\nprint(\047" $2 " ok \047 .. iterations)" > out
     print $2 " ok 1" > (dir "/" $1 ".expected")
   }' bench/awfy/programs.txt
-mv -f "$new"/* target/awfy/
+mv -f "$new"/*.lua "$new"/*.expected target/awfy/
 cp bench/awfy/cd.args target/awfy/
-rmdir "$new"
+rm -r "$new"
