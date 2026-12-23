@@ -169,7 +169,6 @@
 (sig call-other (-> (JSValue CallArgs) JSValue))
 (sig ctor (-> (JSObject sym int JSObject (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)) JSObject))
 (sig tofloat (-> ((or int float)) float))
-(sig obj-data (-> (JSObject) any))
 (sig cls? (-> (JSValue sym) Truth))
 (sig nullish? (-> (JSValue) Truth))
 (sig obj? (-> (JSValue) Truth))
