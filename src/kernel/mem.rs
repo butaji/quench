@@ -26,8 +26,8 @@ pub const fn word_of(src: &str, name: &str) -> u64 {
 
 pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
 pub const TAG_MIN: u64 = layout("TAG-MIN");
+const FLOAT_TAG: u64 = layout("FLOAT-TAG");
 pub const TAG_CONST: u64 = layout("TAG-CONST");
-pub const TAG_PTR: u64 = layout("TAG-PTR");
 pub const TAG_INT: u64 = layout("TAG-INT");
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
 const HDR_SIZE_SHIFT: u32 = layout("HDR-SIZE-SHIFT") as u32;
@@ -92,11 +92,11 @@ impl W {
     #[inline(always)] pub const fn uint(u: u64) -> W { boxed(TAG_INT, u) }
     #[inline(always)] pub const fn is_small(self) -> bool { self.tag() == TAG_INT }
     #[inline(always)] pub const fn small_of(self) -> i64 { ((self.0 << (64 - TAG_SHIFT)) as i64) >> (64 - TAG_SHIFT) }
-    #[inline(always)] pub fn float(f: f64) -> W { W(if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) }
-    #[inline(always)] pub const fn is_float(self) -> bool { self.tag() < TAG_MIN }
-    #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0) }
-    #[inline(always)] pub const fn ptr(addr: u64) -> W { boxed(TAG_PTR, addr) }
-    #[inline(always)] pub const fn is_ptr(self) -> bool { self.tag() == TAG_PTR }
+    #[inline(always)] pub fn float(f: f64) -> W { W((if f.is_nan() { CANON_NAN | f.to_bits() & 1 << 63 } else { f.to_bits() }) + (FLOAT_TAG << TAG_SHIFT)) }
+    #[inline(always)] pub const fn is_float(self) -> bool { self.tag().wrapping_sub(FLOAT_TAG) < TAG_MIN - FLOAT_TAG }
+    #[inline(always)] pub const fn as_float(self) -> f64 { f64::from_bits(self.0 - (FLOAT_TAG << TAG_SHIFT)) }
+    #[inline(always)] pub const fn ptr(addr: u64) -> W { W(addr) }
+    #[inline(always)] pub const fn is_ptr(self) -> bool { self.tag() == 0 }
     #[inline(always)] pub const fn bool(b: bool) -> W { boxed(TAG_INT, b as u64) }
     #[inline(always)] pub const fn truthy(self) -> bool { self.0 != W::ZERO.0 && self.0 != W::FALSE.0 }
     #[inline(always)] fn at(self) -> *mut u64 { self.payload() as *mut u64 }
