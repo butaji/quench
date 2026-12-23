@@ -49,7 +49,7 @@
           (else (walks fx (caddr t))))))
 
 (define (groups-in es roots n)
-  (let ((low (arr n 0)) (groups (arr n 0)) (open (arr n 0)) (seen (arr 2 0)))
+  (let ((low (zero-block n)) (groups (zero-block n)) (open (zero-block n)) (seen (arr 2 0)))
     (let ((close (fn (u) (let* ((at (%sub (%load seen 1) 1)) (v (%load open at))) (begin (%store seen 1 at) (%store groups v u) (if (%eq v u) 0 (close u)))))))
       (let ((visit (fn (u)
               (if (%lt 0 (%load low u)) (if (%eq (%load groups u) 0) (%load low u) (%load seen 0))
@@ -102,5 +102,5 @@
 (define (residual? fx c) (if (bit? fx c MEMO) 1 (bit? fx c SHARE)))
 (define (share-walks fx) (let ((ds (keep (fn (c) (entry? fx c)) (%load (%load fx IDS) CALLS)))) (begin (each (fn (c) (count-door fx c)) ds) (each (fn (c) (count-door fx c)) (keep (fn (c) (residual? fx c)) (%load (%load fx IDS) CALLS))) (each (fn (c) (share fx c)) ds))))
 (define (decide fx n)
-  (begin (new-ints! AHEAD 2 (%sub 0 1)) (new-ints! OWNER n 0) (new-ints! SCORE n 0) (new-ints! THREAD n 0) (new-ints! CLASH n 0) (new-ints! CYCLIC n 0) (new-ints! WALKS n 0) (new-ints! DOORS n 0) (new-ints! GROUP n 0) (group-units fx n) (new-lists! EQS n) (new-lists! RESETS n)
+  (begin (new-ints! AHEAD 2) (int-at! AHEAD 0 -1) (int-at! AHEAD 1 -1) (new-ints! OWNER n) (new-ints! SCORE n) (new-ints! THREAD n) (new-ints! CLASH n) (new-ints! CYCLIC n) (new-ints! WALKS n) (new-ints! DOORS n) (new-ints! GROUP n) (group-units fx n) (new-lists! EQS n) (new-lists! RESETS n)
          (let ((cs (keep (fn (c) (cyclic? fx c)) (%load (%load fx IDS) CALLS)))) (begin (threads fx cs) (each (fn (c) (decide-memo fx c)) cs) (each (fn (c) (gen-remade fx c)) cs) (share-walks fx)))))
