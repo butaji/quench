@@ -67,7 +67,7 @@
       (let ((n (node-with (own-trees (%symcat (%car (%car ways)) (%symcat text (%cdr (%car ways)))) goal) text))) (if (%null? n) (own-node text goal (%cdr ways)) n))))
 (define FN-WAYS (quote (("" . "") ("(" . ")") ("({" . "})") ("(class extends Object{" . "})"))))
 (define LOOP-WAYS (quote (("()=>{" . "\n}"))))
-(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((%load (home-realm) (R-PARSE)) text "unit" goal)))
+(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((run-parse (run-program (seg-run-rec))) text "unit" goal)))
 (define (node-with ts text) (-> ((seq Tree) sym) (or Tree nil))
   (if (pair? ts) (let* ((t (%car ts)) (b (if (pair? t) (if (%eq? (node-text t) text) t (node-with (if (pair? (%car t)) t (%cdr t)) text)) (quote ())))) (if (%null? b) (node-with (%cdr ts) text) b)) (quote ())))
 (define (node-text t) (-> (Tree) (or sym nil))

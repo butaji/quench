@@ -200,8 +200,9 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
     let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);
-    let printed = print::print(low.unit, &mut module)?;
+    let mut printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
+    printed.sort_by_key(|f| linked.addr(f.1));
     let placed = Placed { table, ids, printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
