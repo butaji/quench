@@ -5,9 +5,9 @@ use std::io::Write;
 
 use ql::kernel::{image, outcome};
 
-fn run() -> Result<(), String> {
-    let args: Vec<String> = std::env::args().collect();
-    let file = args[1..].iter().find(|a| *a != "--no-jit").ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
+fn run(args: Vec<String>) -> Result<(), String> {
+    let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first() }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
     let said = match image::program(&exe.to_string_lossy(), ext)? {
@@ -21,9 +21,10 @@ fn run() -> Result<(), String> {
 
 /// The C entry: Rust's own start code would read /proc/self/maps for a stack guard that the program's thread doesn't use.
 #[unsafe(no_mangle)]
-pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
+unsafe extern "C" fn main(argc: i32, argv: *const *const libc::c_char) -> i32 {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
-    let done = run();
+    let args = (0..argc).map(|i| unsafe { std::ffi::CStr::from_ptr(*argv.add(i as usize)) }.to_string_lossy().into_owned());
+    let done = run(args.collect());
     let _ = std::io::stdout().flush();
     done.map_or_else(|e| { eprintln!("quench: {e}"); 1 }, |()| 0)
 }
