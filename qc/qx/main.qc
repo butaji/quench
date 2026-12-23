@@ -228,7 +228,7 @@
       #f))
 (define (in-tree f) (if (starts? (in-root "") f) (%slice f (%byte-len (in-root "")) (%byte-len f)) (if (starts? "/" f) "" f)))
 (define (hashes fs h) (if (%null? fs) h (hashes (%cdr fs) (mixed h (file-hash (%car fs))))))
-(define (HASHED) (in-root "target/qx-hashed"))
+(define (HASHED) (in-root (cat (list "target/qx-hashed/" (itos (%sys-mtime (EXE)))))))
 (define (file-hash f)
   (let* ((t (read-text f)) (p (cat (list (HASHED) "/" (itos (mixed (%hash f) (%sys-mtime f))) "." (itos (%byte-len t))))) (was (%sys-read p)))
     (if (%null? was) (hash-kept p (%hash t)) (int-in (one-in was)))))

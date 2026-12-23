@@ -366,7 +366,7 @@ pub const OPS_FINGERPRINT: u64 = {
     const fn fold(mut h: u64, name: &str) -> u64 { let mut i = 0; while i < name.len() { h = h.wrapping_mul(31) ^ name.as_bytes()[i] as u64; i += 1 } h }
     let (mut h, mut i) = (u64::from_le_bytes(*MAGIC), 0);
     while i < super::ops::OPS.len() + SHIMS.len() { h = fold(h, if i < super::ops::OPS.len() { super::ops::OPS[i].0 } else { SHIMS[i - super::ops::OPS.len()].0 }); i += 1 }
-    h
+    fold(fold(h, super::LAYOUT), include_str!("../../qc/kernel/ops.qc"))
 };
 
 /// The header words of an image.
