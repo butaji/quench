@@ -397,8 +397,6 @@
   (if (%eq (num-at cx LOUD) 0) (if (%null? fl) (map (fn (a) (atom-val cx a)) es) (loop-args cx es fl))
       (let ((vs (map (fn (a) (arg-val cx a)) es))) (last-words cx vs fl (%cons fv (keep (fn (v) (if (raw? cx v) #f #t)) (word-args vs fl)))))))
 (define BOXES-LAST -2)
-(sig but-first (-> ((seq (or int sym))) (seq (or int sym))))
-(define (but-first ws) (if (%null? ws) ws (%cdr ws)))
 (sig rooted-body (-> (PCx (seq (or int sym)) (seq data)) (or int sym)))
 (define (rooted-body cx ws call)
   (let* ((top (state-word cx (S-REGS-TOP))) (at (vl cx (list (quote iadd) top (k! (UNTAG-INT))))))
