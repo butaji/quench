@@ -1,7 +1,9 @@
+(define (rows-with r0 r1 r2 r3) (-> (Row0 Row1 Row2 Row3) Rows) (Rows r0 r1 r2 r3 (fn () (quote ())) (fn (a) (quote ())) (fn (a b) (quote ())) (fn (a b c) (quote ()))))
+(define EMPTY-ROWS (rows-with (row0-new 0) (row1-new 0) (row2-new 0) (row3-new 0)))
 (define (rows-new fs) (-> ((seq Fixed)) Rows)
-  (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
-        (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs))
-        (fn () (quote ())) (fn (a) (quote ())) (fn (a b) (quote ())) (fn (a b c) (quote ()))))
+  (if (%null? fs) EMPTY-ROWS
+      (rows-with (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
+               (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs)))))
 (define WATCHED 32)
 (define WATCH-SHIFT 6)
 (define ARITY-BITS 2)
