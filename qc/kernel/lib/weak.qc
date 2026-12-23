@@ -33,7 +33,6 @@
 (sig wt-new (-> (int int) WeakTab))
 (define (wt-new mode cap) (wt-of (wt-blank mode cap) 0))
 (define (wt-body w) (%load w 0))
-(define (wt-mode w) (%load (%load w 0) 0))
 (fills wt-fill b)
 (define (wt-fill b i k v) (begin (%store b (%add 1 (%mul 2 i)) k) (%store b (%add 2 (%mul 2 i)) v) b))
 (fills wt-copy to)
