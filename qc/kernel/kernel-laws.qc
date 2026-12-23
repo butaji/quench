@@ -19,6 +19,8 @@
     (begin (while (< i m) (set! i (+ i 1)) (let ((j 0)) (while (< j k) (set! j (+ j 1)) (set! n (+ n 1)))))
            n)))
 (define (lq-yield x) (shift k (%cons x k)))
+(define (lq-slot-put b i v) (shift k (begin (%store b i v) (k i))))
+(define (lq-or-leave c) (shift k (if c 7 (k 1))))
 (define (lq-gen) (let ((a (lq-yield 1))) (let ((b (lq-yield (+ a 10)))) (let ((c (lq-yield 3))) (+ b c)))))
 (define (lq-drive r total v)
   (if (%eq? (%kind r) (quote list)) (lq-drive (reset ((%cdr r) v)) (+ total (%car r)) v) (+ total r)))
@@ -165,6 +167,8 @@
 (define (laws-with) (laws-in (list
         (law (quote with-nearest-wins) (%eq? (law-with 1 (fn () (law-with 2 (fn () (%seg-ask))))) 2))
         (law (quote with-ends-with-body) (%eq? (law-with 1 (fn () (begin (law-with 2 (fn () 0)) (%seg-ask)))) 1))
+        (law (quote put-resumes-once) (let ((b (%alloc 2))) (and (%eq (reset (%add 1 (lq-slot-put b 1 5))) 2) (%eq (%load b 1) 5))))
+        (law (quote half-resumed-leaves) (and (%eq (reset (%add 1 (lq-or-leave #t))) 7) (%eq (reset (%add 1 (lq-or-leave #f))) 2)))
         (law (quote with-error-restores) (%eq? (law-with 1 (fn () (begin (reset (law-with 2 (fn () (shift k 0)))) (%seg-ask)))) 1))
         (law (quote with-resumed-sees-own) (let ((resumed (law-with 3 (fn () (reset (begin (shift k (fn () ((k 0)))) (let ((v (%seg-ask))) (fn () v)))))))) (%eq? (law-with 4 (fn () (resumed))) 3))))))
 (laws-in (list (laws-qc) (laws-with)))
