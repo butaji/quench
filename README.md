@@ -68,7 +68,7 @@ WebAssembly and AOT executables come later.
 | sieve | 644 | 658 | 0.98 | 1.00 |
 | geometric mean | | | 1.15 | 1.20 |
 
-Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` types change nothing measurable.
+Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` a typed program runs exactly as its JS twin.
 
 ## Build
 
@@ -100,7 +100,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
 | `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
-| `qx check jones-lua` / `qx check jones-js` | Report excess syntax, untyped operands, work and conditionals per fixture. Subtract the empty program and paired QC reference before summing positive differences. Use `qx check jones-speed` for executed instruction budgets. |
+| `qx check jones-lua` / `qx check jones-js` | Require zero residual syntax and zero untyped places in each fixture, including the empty program and paired QC reference. Separately report positive differences in syntax, untyped places, work and conditionals after subtracting both baselines. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
 
