@@ -49,7 +49,7 @@
     (if (dict? o) 0
         (let ((s (shape-node-of sh k)))
           (if (%null? s) 0
-              (if (%null? (%load s SH-PAIR))
+              (if (%lt (%load s 3) SH-ACCESSOR)
                   (begin (%store c 0 sh) (%store c 1 k) (%store c 2 (%load s 2)) (%store c 3 (bool (%eq (%and (%load s 3) 1) 1))) 0) 0))))))
 (define (cx-private-get e sc) (-> (Tree Scope) (-> (Env) JSValue))
   (let ((o (cx (kid e 1) sc)) (k (priv-ref (name-of (kid e 2)) sc)) (rm (sc-realm sc)) (c (PrivSite (quote ()) (quote ()) 0 #f)))
