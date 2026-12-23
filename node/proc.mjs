@@ -95,7 +95,7 @@ export default {
       hrtime() { const [s, n] = ns(); u[0] = Number(s >> 32n); u[1] = Number(s & 0xffffffffn); u[2] = Number(n); }, hrtimeBigInt() { const [s, n] = ns(); b64[0] = s * 1000000000n + n; },
       cwd() { const b = new Uint8Array(4096), n = sys('getcwd', b, 4096); if (n < 0) throw N.err(n, 'uv_cwd'); return N.dec(b, 0, n - 1); }, chdir(d) { const r = sys('chdir', d); if (r < 0) throw N.err(r, 'chdir', process_cwd(), d); },
       umask(m) { const old = sys('umask', m ?? 0); if (m === undefined) sys('umask', old); return old; }, reallyExit: (c) => N.exit(c), // JS runs on a thread other than the main one, which does not block signals: our own signals go to this thread (tgkill), where a signalfd reads them.
-      _kill: (pid, sig) => pid === sys('getpid') && sig > 0 ? sys('tgkill', pid, sys('gettid'), sig) : sys('kill', pid, sig), uptime: () => N.tick() / 1000,
+      _kill: (pid, sig) => pid === sys('getpid') && sig > 0 ? sys('tgkill', pid, sys('gettid'), sig) : sys('kill', pid, sig), abort: () => sys('tgkill', sys('getpid'), sys('gettid'), N.C.SIGABRT), uptime: () => N.tick() / 1000,
       memoryUsage(a) { a.set([rss(N), 2e7, 1e7, 1e6, 1e4]); }, rss: () => rss(N), availableMemory: () => mem(N, 'MemAvailable'), constrainedMemory: () => 0, resourceUsage(a) { a.fill(0); }, cpuUsage: (a) => usage(0, a), threadCpuUsage: (a) => usage(1, a),
     };
     function process_cwd() { return N.binding('process_methods').cwd(); }
