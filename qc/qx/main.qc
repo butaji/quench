@@ -350,6 +350,7 @@
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
     ((printer) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8)))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
+    ((writes) (ex-raw (in-roots (GIVEN-FILES)) (quote (given-writes))))
     ((surface) (form-of "qc/kernel/surface.qc"))
     ((checker) (checker-tool))
     ((prof) (ex (append (DRIVER) (list (in-root "qc/qx/prof.qc"))) (quote (prof-report))))
