@@ -364,7 +364,7 @@
   (list (quote let) (append (forms-in "qc/kernel/layout.qc") (forms-in "qc/kernel/shape.qc")) (list (quote let) (forms-in "qc/kernel/heap.qc") term)))
 (define (p1-jones file args) (let ((term (realize (p1-term file args)))) (image-apply "jones" (jones-tool (quote jones-of)) (list (value-of (quote bc) (quoted (kept 2)) 7) (typed-input file (typed-recipe file) (value-of (quote bc) (quoted term) 7) (lang-of file) (quote places))) 7)))
 (define (jones-tool root) (list (quote let) (layout-fns) (ex-raw (in-roots (append (FILES (quote checker)) (quote ("qc/qx/work.qc" "qc/qx/jones.qc")))) (list root))))
-(define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (type-faults)))))
+(define (checker-tool) (list (quote let) (layout-fns) (ex-raw (in-roots (FILES (quote checker))) (quote (checked-types)))))
 (define (alone file r)
   (let* ((path (in-root (cat (list "target/qx-typed/" (itos (mixed (%hash file) (mixed (recipe-key (checker-tool)) (%hash (LOWERER))))) ".kept")))) (was (%sys-read path))
          (found (image-apply "checker" (checker-tool) (append (typed-input file r (realize r) (if (program-of file) (quote qc) (source-kind file)) (quote places)) (list (if (%null? was) (quote ()) (part-in (one-in (cat (list "(quote " was ")"))) 1)))) 7))
