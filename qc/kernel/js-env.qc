@@ -1,6 +1,6 @@
 (data (Env (made env-at env-root)) (Env (outer Env) (top Tops) (rest vars JSValue)))
 (data (Tops (made tops-of)) (Tops (rows Rows) (rest entries Entry)))
-(data Rows (Rows (row0 Row0) (row1 Row1) (row2 Row2) (row3 Row3)))
+(data (Rows state) (Rows (row0 Row0) (row1 Row1) (row2 Row2) (row3 Row3) (one0 (-> () JSValue)) (one1 (-> (JSValue) JSValue)) (one2 (-> (JSValue JSValue) JSValue)) (one3 (-> (JSValue JSValue JSValue) JSValue))))
 (data (Row0 (made row0-new)) (Row0 (rest runs (-> () JSValue))))
 (data (Row1 (made row1-new)) (Row1 (rest runs (-> (JSValue) JSValue))))
 (data (Row2 (made row2-new)) (Row2 (rest runs (-> (JSValue JSValue) JSValue))))
