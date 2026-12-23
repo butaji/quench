@@ -11,7 +11,7 @@
 (define (waiter-dl w) (match w ((Waiter _ _ _ d) d)))
 (sig at-ta (-> (JSValue bool) (class typed)))
 (define (at-ta v waitable)
-  (let ((o (this-typed v)))
+  (let ((o (u8-this v)))
     (cond ((not (at-int-kind? (kind-base (ty-kind o)) waitable)) (throw-type (quote incompatible-receiver)))
           ((ty-oob? o) (throw-type (quote out-of-bounds)))
           (else o))))

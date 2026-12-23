@@ -25,6 +25,7 @@
 (define (all? p xs) (if (%null? xs) #t (if (p (%car xs)) (all? p (%cdr xs)) #f)))
 (define (mem? x xs) (if (%null? xs) #f (if (%eq? x (%car xs)) #t (mem? x (%cdr xs)))))
 (define (assoc-name x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (assoc-name x (%cdr al)))))
+(define (row-of x al) (cond ((%null? al) (quote ())) ((%eq? (%car (%car al)) x) (%cdr (%car al))) (else (row-of x (%cdr al)))))
 (define (each-int f i n) (if (%lt i n) (begin (f i) (each-int f (%add i 1) n)) 0))
 (define (map-int f i n) (if (%lt i n) (let ((y (f i))) (%cons y (map-int f (%add i 1) n))) (quote ())))
 (define (range i n) (map-int identity i n))
