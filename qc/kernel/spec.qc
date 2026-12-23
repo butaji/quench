@@ -368,7 +368,7 @@
   (let ((h (%car t)))
     (cond ((%eq? h (quote code)) (as-code st (sp st (cadr t) env lt) lt))
           ((%eq? h (quote sop)) (sop st (cadr t) (sp-all st (caddr t) env lt)))
-          ((%eq? h (quote dop)) (let ((vs (sp-all st (caddr t) env lt))) (if (known-sel? (cadr t) vs) (sop st (cadr t) vs) (emit st (applied (cadr t) (lift-all st vs lt))))))
+          ((%eq? h (quote dop)) (let ((vs (sp-all st (caddr t) env lt)) (h (plain-slot (cadr t)))) (if (known-sel? h vs) (sop st h vs) (emit st (applied (cadr t) (lift-all st vs lt))))))
           ((%eq? h (quote dcall)) (let ((f (lift st (sp st (cadr t) env lt) lt))) (emit st (applied f (lift-all st (sp-all st (caddr t) env lt) lt)))))
           ((%eq? h (quote never)) (never-back st (sp-all st (cadr t) env lt) lt))
           ((%eq? h (quote ucall)) (on-fn st (sp st (cadr t) env lt) (caddr t) (sp-all st (cadddr t) env lt) lt (fn (f cs as lt) (ucall st f cs as lt))))
