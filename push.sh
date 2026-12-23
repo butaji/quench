@@ -3,7 +3,7 @@
 # It merges the tip, runs the push check on the merged tree and pushes only on "check: PASS".
 set -euo pipefail
 B=v2-experimental
-CHECK=(./target/release/qx check all lua54 laws test262 --list tests/push-262.txt)
+CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tests/push-262.txt)
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
@@ -29,13 +29,14 @@ merge_tip() {
 }
 
 check() {
+  local t0; t0=$(date +%s)
   cargo build --release --quiet
   local log; log=$(mktemp)
   local ok=1
   "${CHECK[@]}" 2>&1 | tee "$log" || ok=0
   git checkout -q -- "${WRITTEN[1]}"
   [ "$ok" = 1 ] && [ "$(grep '^check: ' "$log" | tail -1)" = "check: PASS" ] || { git checkout -q -- "${WRITTEN[@]}"; echo "push: the check did not pass, nothing pushed"; exit 1; }
-  vm_check
+  echo "push: the check passed in $(( $(date +%s) - t0 )) s"
   keep_limits
 }
 
@@ -48,16 +49,6 @@ keep_limits() {
   [ -z "$raised" ] || { git checkout -q -- "${WRITTEN[0]}"; echo "push: the check raised a limit ($raised), nothing pushed"; exit 1; }
   echo "push: limits measured lower on this tree:"; git diff -U0 -- "${WRITTEN[0]}" | grep '^[-+](' | rows | sort | uniq -u | head -20 || true
   git commit -q -m "Limits measured on the merged tree" -- "${WRITTEN[0]}"
-}
-
-# The typical VM problems (20 to 40 s), for a push that touches the heap, the scopes, the printer or the VM core.
-vm_check() {
-  git diff --name-only "$TESTED" HEAD | grep -E '^(qc/kernel/(heap|layout|ints|lang|shape|js-env|clif[a-z-]*|lua[a-z-]*)\.qc|src/kernel/|qc/qx/check/(vm/|45-vm))' > /dev/null || return 0
-  local log; log=$(mktemp)
-  ./target/release/qx check vm > "$log" 2>&1 || true
-  git checkout -q -- "${WRITTEN[@]}"
-  grep -q '^law vm-problems ok' "$log" || { grep 'MB peak\|FAIL\|still possible' "$log"; echo "push: a typical VM problem is possible again, nothing pushed"; exit 1; }
-  echo "law vm-problems ok"
 }
 
 # Limits only shrink: no row of the merged tree may stand above the same row on the tip.

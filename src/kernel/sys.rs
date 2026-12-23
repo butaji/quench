@@ -103,9 +103,8 @@ pub fn run(m: &Mem, a: &[W]) -> Result<W, Fault> {
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     ran.sort_by_key(|(i, _)| *i);
-    let n = ran.len();
     RAN.with(|r| *r.borrow_mut() = ran.into_iter().map(|(_, r)| r).collect());
-    m.mk_int(n as i64)
+    m.mk_int(jobs.len() as i64)
 }
 
 pub fn result(m: &Mem, a: &[W]) -> Result<W, Fault> {
@@ -132,11 +131,13 @@ pub fn eval(m: &Mem, a: &[W]) -> Result<W, Fault> {
         "native" => data().and_then(|(t, _s)| { let argv: Vec<String> = t.into_iter().map(text).collect(); super::native::run_file(&argv.first().cloned().unwrap_or_default(), argv, |w| Ok(write(w))) }),
         t => Err(format!("%sys-eval: no tier {t}")),
     };
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 fn quoted(e: &str) -> String { super::write_text(e.as_bytes()) }
+
+/// Keeps a result or the text of its error, and says which.
+fn done(slot: usize, r: Result<String, String>) -> W { let ok = r.is_ok(); keep(slot, r.unwrap_or_else(|e| quoted(&e))); yes(ok) }
 
 fn keep(slot: usize, v: String) {
     KEPT.with(|k| { let mut k = k.borrow_mut(); if k.len() <= slot { k.resize(slot + 1, String::new()) } k[slot] = v })
@@ -155,10 +156,27 @@ pub fn load(m: &Mem, a: &[W]) -> Result<W, Fault> {
     let (slot, s) = (slot(m, a[2], "%sys-load")?, Mem::new());
     let read = items(a[0]).into_iter().map(text).map(|p| std::fs::read(&p).map_err(|e| e.to_string()).and_then(|t| super::read(&s, &t)).map_err(|e| format!("{p}: {e}"))).collect::<Result<Vec<_>, String>>();
     let r = read.map(|fs| { let mut forms = fs.concat(); forms.extend(items(a[1])); if a[1] == W::FALSE && forms.len() == 1 { write(forms[0]) } else { format!("({})", forms.into_iter().map(write).collect::<Vec<_>>().join(" ")) } });
-    keep(slot, r.as_ref().map_or_else(|e| quoted(e), String::clone));
-    Ok(yes(r.is_ok()))
+    Ok(done(slot, r))
 }
 
 pub fn lock(_: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::File::create(arg(a, 0)).and_then(|f| { f.lock()?; std::mem::forget(f); Ok(()) }).is_ok())) }
 
 pub fn save(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(yes(std::fs::write(arg(a, 1), kept(slot(m, a[0], "%sys-save")?)).is_ok())) }
+
+/// A word as the kernel takes it: an int, the bytes of a string, (STR . OFFSET) into them, or a list as an array that ends in 0.
+fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
+    if let Some(i) = m.int(w) { return i }
+    if m.is(w, mem::K_STR) { return mem::slot_ptr(w, mem::STR_BYTES) as i64 }
+    if m.is(w, K_PAIR) && let Some(at) = m.int(mem::get(w, mem::PAIR_CDR)) { return raw(m, mem::get(w, mem::PAIR_CAR), held) + at }
+    let words: Vec<i64> = items(w).into_iter().map(|x| raw(m, x, held)).chain([0]).collect();
+    held.push(words);
+    held[held.len() - 1].as_ptr() as i64
+}
+
+/// The system call A[0] with at most 6 arguments: what it gives, or -errno.
+pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut held, mut v) = (Vec::new(), [0i64; 6]);
+    for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
+    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as libc::c_long, v[0], v[1], v[2], v[3], v[4], v[5]) };
+    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r })
+}

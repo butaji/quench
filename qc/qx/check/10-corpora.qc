@@ -8,12 +8,12 @@
         (Corpus (quote lua-heap) (quote tests/) (quote lua) (quote (lua-loop-garbage lua-dead-slot)) (WantRight) (quote (p1-value)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote laws) (quote qc/kernel/) (quote laws) (quote laws.qc) (WantTable (list (%cons (quote laws.qc) "()") (%cons (quote kernel-laws.qc) "()"))) (quote (run)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote residual) (quote qc/kernel/residual/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 42-sieve-5000.qc) "669") (%cons (quote 43-hanoi-16.qc) "65535") (%cons (quote 44-field-update-1e5.qc) "4999950000") (%cons (quote 45-nbody-1e5.qc) "862574") (%cons (quote 46-case-odd-symbols.qc) "(1 2 3 3)") (%cons (quote 47-moved-values.qc) "((4 7 9) (0 0 42) (1 1 77) (0 0 5) (0 1 2) (0 8 0) (0 50 0) (0 11 1) (0 0 4) (101 102 103 104 0) 285)"))) (quote (run)) (quote ()) (quote ()) (quote ()))
-        (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 01-weak.qc) "(1 1 1 1 0 1)") (%cons (quote 02-finalize.qc) "(3 3 1 1 0)") (%cons (quote 03-finalize-revive.qc) "(1275 ())") (%cons (quote 04-ephemeron.qc) "(1 1 1 1 1 1 1 1 1 1 1 1)") (%cons (quote 05-weak-strings.qc) "(0 0 1 1 1 1 0 0 1 1 1 1)") (%cons (quote 06-behead.qc) "(103 104 105 3 0 1)") (%cons (quote 07-string-fact.qc) "(1 1 1 1)") (%cons (quote 08-finalize-while-collecting.qc) "1") (%cons (quote 09-mark-reader.qc) "(8 7 5 7)") (%cons (quote 10-full-heap.qc) "1"))) (quote (run)) (quote ()) (quote ()) (quote ()))
+        (Corpus (quote heap) (quote qc/kernel/heap-tests/) (quote qc) (quote .qc) (WantTable (list (%cons (quote 01-weak.qc) "(1 1 1 1 0 1 1)") (%cons (quote 02-finalize.qc) "(3 3 1 1 0)") (%cons (quote 03-finalize-revive.qc) "(1275 ())") (%cons (quote 04-ephemeron.qc) "(1 1 1 1 1 1 1 1 1 1 1 1)") (%cons (quote 05-weak-strings.qc) "(0 0 1 1 1 1 0 0 1 1 1 1)") (%cons (quote 06-behead.qc) "(103 104 105 3 0 1)") (%cons (quote 07-string-fact.qc) "(1 1 1 1)") (%cons (quote 08-finalize-while-collecting.qc) "1") (%cons (quote 09-mark-reader.qc) "(8 7 5 7)") (%cons (quote 10-full-heap.qc) "1"))) (quote (run)) (quote ()) (quote ()) (quote ()))
         (Corpus (quote lua54) (quote tests/lua54/testes/) (quote lua) (quote .lua) (WantRight) (quote (run)) (quote ()) "_port = true; _soft = true;" (quote all.lua))))
 
 (define (CORE) (quote (qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
 (define (LUA) (app (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc qc/kernel/clif.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc))))
-(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/spans.qc qc/kernel/told.qc qc/kernel/clean.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
+(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/told.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/versions.qc qc/kernel/clean.qc qc/kernel/apart.qc qc/kernel/part.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
 (sig program-reads (-> ((seq sym)) (seq sym)))
 (define (program-reads ws) (map source-of (keep (fn (l) (pair? l)) (split-lines (bytes (out-of (run-one (app (list (qx) (quote show) (quote sources)) ws))))))))
 (sig source-of (-> ((seq int)) sym))
@@ -22,7 +22,7 @@
   (case key
     ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
-    ((at-once) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/))))))
+    ((at-once) (app (program-reads (quote (x.lua x.js prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/ tests/lua-known-calls.lua tests/js-loops.js))))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
@@ -36,6 +36,8 @@
     ((qx) (app (READS (quote quench)) (quote (qc/qx/main.qc qc/qx/prof-cmd.qc qc/qx/prof.qc qc/qx/check/prof/))))
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
+    ((vm-gate) (quote (qc/kernel/heap.qc qc/kernel/layout.qc qc/kernel/ints.qc qc/kernel/lang.qc qc/kernel/shape.qc qc/kernel/js-env.qc qc/kernel/clif qc/kernel/lua src/kernel/ qc/qx/check/vm/ qc/qx/check/45-vm.qc)))
+    ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
 (define (files row)
