@@ -22,7 +22,7 @@
               (begin (facts-of img (list staged runtime))
                      (let* ((whole (made-by-text img (list "(apart " (read-text (in-expanded (part-path staged))) " " (read-text (in-expanded (part-path runtime))) ")") tmp)) (at (code-from whole)))
                        (wrote? tmp (cat (list (%slice whole 0 at) (cleaned-code img maker (%slice whole at (- (%byte-len whole) 1))) ")"))))))))))
-(define (code-from whole) (let ((at (%find whole " (let ((f_k0 " 0))) (if (< at 0) (fail "a compiler without functions") at)))
+(define (code-from whole) (let ((at (%find whole " (let ((f%k0 " 0))) (if (< at 0) (fail "a compiler without functions") at)))
 (define (made-by-text img parts out) (read-text (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out))))
 (define (cleaned-code img maker code)
   (read-text (memo (EXPANDED) (cat (list "cleaned." (itos (mixed (%hash code) (recipe-key maker))) ".qc")) (fn (tmp path) (unfailed (run-io img (fn (in) (wrote? in (cat (list "(clean" code ")")))) tmp))))))
