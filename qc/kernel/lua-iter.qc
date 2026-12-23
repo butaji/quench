@@ -1,5 +1,5 @@
-(define IPAIRS-FN (fn (this ys) (ipairs-step ys this)))
-(define NEXT-FN (fn (this xs) (lib-next xs this)))
+(define IPAIRS-FN (native (fn (this ys) (ipairs-step ys this))))
+(define NEXT-FN (native (fn (this xs) (lib-next xs this))))
 (define (lib-ipairs xs this) (list3 IPAIRS-FN (want-any xs 0 "ipairs" this) 0))
 (define (ipairs-step ys this)
   (let* ((i (%add 1 (want-int ys 1 "ipairs" this))) (v (index (first ys) i)))
