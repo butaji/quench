@@ -216,7 +216,6 @@
 (define (args-elem rm v k) (-> (Realm JSValue JSValue) JSValue)
   (if (if (cls? v (quote rawargs)) (if (int? k) (if (%le 0 k) (if (%lt k ARGS-NEAR) (%lt k (args-count (%load v 3))) #f) #f) #f) #f)
       (arg-now (%load v 3) k) (elem-get (args-read rm v) k)))
-(define (args-count raw) (-> (RawArgs) int) (match raw ((RawArgs n _ _ _ _) n)))
 (define (args-length rm c v) (-> (Realm Site JSValue) JSValue) (if (cls? v (quote rawargs)) (args-count (%load v 3)) (length-at c v)))
 (define (make-arguments rm args cb) (-> (Realm (seq JSValue) (or SelfCell nil)) JSObject) (args-fill rm (mkobj NULL (quote arguments) (quote ())) args cb))
 (define ARGS-SHAPED 16)
