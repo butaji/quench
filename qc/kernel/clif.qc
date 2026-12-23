@@ -26,11 +26,9 @@
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
 (cells NCTR FMARK TOPS CTRS CUR-TOP RN CK FUNCS BLOCKS CUR CUR-HEAD INTS BOOLS TESTS KCONSTS UNBOXED UNDO OBJS WORD-FACTS RAWS HDRS STATE
- ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ LIT-IDS NLITS DATA-SITE OP-ROWS FACTS TRAIL DATA
- QUEUE QUEUED UNIT-NAME EFFECT SITES NSITES SITE-IDS READS JOINED SET-IDS TEST-SETS NSETS SELECTORS STATED-ROWS STATED-BLOCKS SHAPES TAKES GIVES FITTED PROOF-READ FNS FN-NAMES MAIN-VALS HERE BRANCH FILLED DEFS
- WATCH EXITS RESUMES DEAD MAIN-TERM RAW STATE-SITE CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN TINY INL-DEPTH UNPRINTED LOADS SHARED-Q HOLES
- PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ASKED FOUND NOTED PLACES GIFTS OWNERS SEEN
-  SEEN-ANYWHERE AT-FN SITE-NAMES TOPS-FN WEIGHTS COPY-LIMIT BUILDERS INSTANCES USES OWN-INSTANCE USE ORIGIN LIVE PAUSES RECORDS MAKERS MISFIT-SEEN RECORD-ROWS RECORD-CELLS REPORTS FIELDS)
+ ENV SLOTTED TABLE CODES SYMS NSYMS GROUPS GORDER GBASE SLOTS FNAMES GNAMES FOBJ NFOBJ FACTS CHECKED-SLOTS OPTAB GTAB IN-MAIN GFN
+ TINY UNPRINTED LOADS SHARED-Q HOLES PENDING FRAME CUR-SELF LOOP-HEAD LOOP-NAME LOOP-RAWN LOOP-FLAGS SHARED OPEN INIT-NAME ORIGIN
+ LIVE PAUSES FIELDS)
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (origin cx x) (let ((e (tab-get (%load cx ORIGIN) x))) (if e (%cdr e) x)))
@@ -230,7 +228,7 @@
 (define (int-of cx w)
   (if (raw? cx w) w
       (let ((r (int-fact cx w)))
-        (if (%null? r) (let ((i (if (fits? (word-fact cx w)) (payload cx w) (int-of-word cx w)))) (begin (fact! cx (%load cx UNBOXED) w i) i)) (%car r)))))
+        (if (%null? r) (let ((i (if (%eq (word-fact cx w) SMALL-INT) (payload cx w) (int-of-word cx w)))) (begin (fact! cx (%load cx UNBOXED) w i) i)) (%car r)))))
 (define (scoped cx f) (let ((m (%load cx UNDO)) (fr (%load cx FRAME))) (begin (f) (%store cx FRAME fr) (rollback cx m))))
 (define (rollback cx m) (let ((u (%load cx UNDO))) (if (%eq? u m) 0 (if (pair? u) (begin (tab-put! (%car (%car u)) (%cdr (%car u)) 0) (%store cx UNDO (%cdr u)) (rollback cx m)) 0))))
 (define (fact! cx t k v) (begin (tab-put! t k v) (%store cx UNDO (%cons (%cons t k) (%load cx UNDO)))))
@@ -244,9 +242,9 @@
            (emit! cx (list (quote jump) (list join (payload cx w))))
            (start! cx join (list r) 0)
            r)))
-(define (int-word cx i) (if (fits? (word-fact cx i)) (let ((w (box cx (TAG-INT) i))) (begin (tab-put! (%load cx INTS) w i) w)) (int-word-tested cx i)))
-(define (word-fact cx w) (let ((e (tab-get (%load cx WORD-FACTS) w))) (if e (%cdr e) TOP)))
-(define (word-has! cx w f) (if (sym? w) (if (same-fact? f TOP) 0 (tab-put! (%load cx WORD-FACTS) w f)) 0))
+(define (int-word cx i) (if (%eq (word-fact cx i) SMALL-INT) (let ((w (box cx (TAG-INT) i))) (begin (tab-put! (%load cx INTS) w i) w)) (int-word-tested cx i)))
+(define (word-fact cx w) (let ((e (tab-get (%load cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
+(define (word-has! cx w f) (if (sym? w) (if (%eq f NOT-INT) 0 (tab-put! (%load cx WORD-FACTS) w f)) 0))
 (define (int-word-tested cx i)
   (let ((fast (label! cx (quote fits))) (slow (label! cx (quote wide))) (join (label! cx (quote iword))) (r (fresh cx (quote w))))
     (begin (emit! cx (list (quote brif) (ieq cx (payload cx i) i) (list fast) (list slow)))
@@ -308,14 +306,14 @@
 (define (env-get cx x) (tab-get (%load cx ENV) x))
 (define (env-put! cx x v) (tab-put! (%load cx ENV) x v))
 (define (bind! cx x v)
-  (begin (env-put! cx x v) (let ((f (is-on? (%load cx FACTS) x))) (if (%eq? f 0) 0 (word-has! cx v f)))
+  (begin (env-put! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))
          (let ((f (%load cx FRAME)))
            (if (pair? f) (let ((s (tab-get (caddr f) x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s)))) 0))))
 (define (gc-point? cx e)
   (cond ((atom? e) (wide? e))
         ((head? e (quote if)) (if (gc-point? cx (caddr e)) 1 (gc-point? cx (cadddr e))))
         ((head? e (quote let)) (if (any-gc? cx (cadr e)) 1 (gc-point? cx (caddr e))))
-        ((op? (%car e)) (if (any-wide? (%cdr e)) 1 (op-collects? cx (%car e))))
+        ((op? (%car e)) (if (any-wide? (%cdr e)) 1 (op-collects? (%car e))))
         ((head? e (quote call)) (call-gc? cx e))
         (else 1)))
 (define (call-gc? cx e) (if (sym? (cadr e)) (if (noalloc-fn? cx (cadr e)) (any-wide? (cddr e)) 1) 1))
