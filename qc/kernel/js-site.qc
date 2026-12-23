@@ -147,11 +147,11 @@
 (define (member-get t)
   (if (%eq? (kid t 3) 1) elem-get
       (let ((c (site)) (k (member-name t)))
-        (if (%eq? k (quote length)) (fn (ov kv) (length-at c ov)) (fn (ov kv) (js-get-at c ov k))))))
+        (case k ((length) (fn (ov kv) (length-at c ov))) ((Infinity NaN) (fn (ov kv) (js-get ov k))) (else (fn (ov kv) (js-get-at c ov k)))))))
 (define (member-put t strict)
   (if (%eq? (kid t 3) 1) (fn (ov kv x) (elem-put ov kv x strict))
       (let ((c (site)) (k (member-name t)))
-        (if (%eq? k (quote length)) (fn (ov kv x) (length-put-at c ov x strict)) (fn (ov kv x) (js-put-at c ov k x strict))))))
+        (case k ((length) (fn (ov kv x) (length-put-at c ov x strict))) ((Infinity NaN) (fn (ov kv x) (js-put ov k x strict))) (else (fn (ov kv x) (js-put-at c ov k x strict)))))))
 (sig new-any (-> (JSValue (seq JSValue)) JSValue))
 (define (new-any f args) (if (constructor? f) (js-construct f args f) (throw-type (quote not-constructor))))
 (sig new-at (-> (Site JSValue int JSValue JSValue JSValue (seq JSValue)) JSValue))

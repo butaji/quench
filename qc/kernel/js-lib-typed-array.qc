@@ -14,7 +14,7 @@
 (sig ty-make (-> (Realm Kind (or (class arraybuffer) (class sharedarraybuffer)) int int) (class typed)))
 (define (ty-make rm r buf off len)
   (let ((o (mkobj (kind-proto rm r) (quote typed) (TyView r (ty-ab-bytes buf) off len buf))))
-    (begin (mark-index o 0) (js-to-dict o) o)))
+    (begin (mark-index o 0) o)))
 (define (ty-len o) (match (ty-d o) ((TyView r _ off n buf) (ty-live-len r off n buf))))
 (define (ty-live-len r off n buf)
   (match (ty-rec buf)
