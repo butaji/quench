@@ -1,6 +1,9 @@
 (data Known (Known (nums NameSet) (rows NameSet) (own NameSet) (floats NameSet) (ints NameSet) (others NameSet) (given NameSet)))
-(define (typed-body body types) (-> ((seq Node) Types) (seq Node)) 
-  (chosen-list body (learn-again (%cons (quote Body) body) (match types ((NamesTyped nums rows) (known-of nums rows)) (else (let ((no (NoNames (quote ())))) (known-of no no)))) 3)))
+(define (typed-body body types file?) (-> ((seq Node) Types truth) (seq Node))
+  (match types
+    ((NamesTyped nums rows) (learnt-body body nums rows))
+    (else (if file? (let ((no (NoNames (quote ())))) (learnt-body body no no)) body))))
+(define (learnt-body body nums rows) (-> ((seq Node) NameSet NameSet) (seq Node)) (chosen-list body (learn-again (%cons (quote Body) body) (known-of nums rows) 3)))
 (define (types-in body) (-> ((seq Node)) Types)
   (let ((no (NoNames (quote ())))) (match (fold facts-in (known-of no no) body) ((Known nums rows _ _ _ _ _) (NamesTyped nums rows)))))
 (define (known-of nums rows) (-> (NameSet NameSet) Known) (let ((no (NoNames (quote ())))) (Known nums rows no no no no no)))
