@@ -38,6 +38,7 @@
 (data Told
   (Told (test Val) (yes (or int sym)))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
+  (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int))
   (Here (id int) (slots (seq Val)))
   (Fixed (id int) (slots (seq Val)))
@@ -136,7 +137,7 @@
 (define (ag-thing j) (Thing (ag-name j)))
 (sig ag-pure? (-> (sym) truth))
 (define (ag-pure? h)
-  (case h ((%add %sub %mul %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
+  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
 (sig ag-equal? (-> (any any) truth))
 (define (ag-equal? a b) (if (%eq? a b) #t (if (equal? a b) #t #f)))
 (sig ag-true? (-> (any) truth))
@@ -283,8 +284,19 @@
             ((Cell _) (ag-run j yes env (%cdr k) known))
             ((Shut _ _ _ _) (ag-run j yes env (%cdr k) known))
             (else (let ((r (ag-told v known))) (if (%null? r) (Fork v yes no env (%cdr k)) (ag-run j (if (%car r) yes no) env (%cdr k) known)))))))))
+(sig first-val (-> (Val (seq Val)) Val))
+(define (first-val v more) (if (%null? more) v (%car more)))
+(sig ag-other-word? (-> (Val Val) truth))
+(define (ag-other-word? v w)
+  (match v
+    ((Made _ h as) (match w
+      ((Made _ g bs) (if (if (%eq? h (quote %eq?)) (if (%eq? g (quote %eq?)) (ag-twin? (first-val v as) (first-val w bs)) #f) #f) (ag-words-apart? (last-val v as) (last-val w bs)) #f))
+      (else #f)))
+    (else #f)))
+(sig ag-words-apart? (-> (Val Val) truth))
+(define (ag-words-apart? v w) (match v ((Known p) (match w ((Known q) (if (if (plain-word? p) (plain-word? q) #f) (not (%eq? p q)) #f)) (else #f))) (else #f)))
 (sig ag-told (-> (Val (seq Told)) (seq truth)))
-(define (ag-told v known) (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (if (ag-twin? v w) (list1 (if yes #t #f)) (ag-told v (%cdr known)))) (else (ag-told v (%cdr known))))))
+(define (ag-told v known) (if (%null? known) (quote ()) (match (%car known) ((Told w yes) (cond ((ag-twin? v w) (list1 (if yes #t #f))) ((if yes (ag-other-word? v w) #f) (list1 #f)) (else (ag-told v (%cdr known))))) (else (ag-told v (%cdr known))))))
 
 (sig ag-ends-of (-> (Judge Val Tree) Ends))
 (define (ag-ends-of j f seen)
