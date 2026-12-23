@@ -2,9 +2,10 @@
 (define (types-jobs w r term)
   (let ((path (types-path w r))) (if (< 0 (%sys-mtime path)) (quote ()) (list (alone-job w r (term) (fn (ls) (memo-done! path (fn (tmp) (%sys-write tmp (cat (map (fn (l) (cat (list l (nl)))) ls)))))))))))
 (define (typed-list w) (let ((r (typed-recipe w))) (begin (jobs-run! (types-jobs w r (fn () (realize r)))) (read-text (types-path w r)))))
+(define (judge-jobs! w) (let ((r (typed-recipe w))) (match (realize-in (later-recipe r) (quote ()) (PROGRAM-SLOTS)) ((Real t n) (jobs-run! (append (later-jobs r (quote ()) (above n)) (types-jobs w r (fn () t))))))))
 (define (untyped-in w) (keep non-blank? (lines-of (typed-list w))))
 (define (judged! w)
-  (let ((ls (untyped-in w)))
+  (let* ((_ (judge-jobs! w)) (ls (untyped-in w)))
     (if (%null? ls) 0
         (fail (cat (refused ls (cat (list "ill-typed QC refused (types and effects, not checks): " w " has " (itos (count ls 0)) " places without a proven type or with a write into a block that belongs to somebody else. Return a new block, or, only where a running program's own data changes, declare it before the function: (changes FUNCTION PARAMETER). qx show alone " w " lists them all, the first are:"))))))))
 (define (refused ls head)
