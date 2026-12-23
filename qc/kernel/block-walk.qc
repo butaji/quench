@@ -693,7 +693,7 @@
 
 (define (run-unit cx u)
   (begin (%store cx UNIT-NAME u) (%store cx HERE u) (%store cx BRANCH (quote /)) (%store cx READS (quote ()))
-         (if (%eq? u (quote kq.main)) (block cx (%load cx MAIN-TERM)) (run-block cx u (tab-at (%load cx FNS) u)))))
+         (if (%eq? u (quote kq.main)) (called-with! cx (block cx (%load cx MAIN-TERM)) TOP) (run-block cx u (tab-at (%load cx FNS) u)))))
 (define (settle! cx) (settle-from! cx (%load cx QUEUE) 0))
 (define (settle-from! cx q l)
   (cond ((%eq l LEVELS) 0) ((%null? (%load q l)) (settle-from! cx q (%add l 1)))

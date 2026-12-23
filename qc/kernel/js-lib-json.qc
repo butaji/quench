@@ -2,7 +2,7 @@
 (define (json-set-pairs t kvs)
   (if (%null? kvs) t (begin (%store t (%car kvs) (%car (%cdr kvs))) (json-set-pairs t (%cdr (%cdr kvs))))))
 (define (json-table kvs) (json-set-pairs (json-fill (%alloc 128) 0) kvs))
-(define (json-code t c) (if (%lt c 0) -1 (if (%lt c 128) (%load t c) -1)))
+(define (json-code t c) (if (%lt c 0) -1 (if (%lt c 128) (let ((v (%load t c))) (if (int? v) v -1)) -1)))
 (define JSON-UNESC (json-table (quote (34 34 92 92 47 47 98 8 102 12 110 10 114 13 116 9))))
 (define JSON-QESC (json-table (quote (34 34 92 92 8 98 12 102 10 110 13 114 9 116))))
 

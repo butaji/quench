@@ -164,7 +164,7 @@
   (quote ((qc-parser (qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
             "(qc-parse x (quote c) 0)"
             ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open"))
-          (lua-parser (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)
+          (lua-parser (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)
             "(lua-parse x (quote c) (quote chunk))"
             ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l"))
           (js-parser (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/table.qc qc/kernel/syntax/core.qc qc/kernel/syntax/js-lex.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)
