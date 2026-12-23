@@ -114,7 +114,6 @@
   (case h
     ((%f2i) (if (%eq? (%kind a) (quote float)) (if (if (%flt -9223372036854775808.0 a) (%flt a 9223372036854775808.0) #f) (list (%f2i a)) (quote ())) (quote ())))
     ((%ffloor %fbits %f2sym) (if (float? a) (list (float-fn h a)) (quote ())))
-    ((%neg) (if (int? a) (list (%sub 0 a)) (quote ())))
     ((%i2f) (if (int? a) (list (%i2f a)) (quote ())))
     (else (host-text h a b))))
 (define (host-text h a b)

@@ -43,8 +43,8 @@
 (define (direct-eval-value v at here)
   (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc (fn () (%car (parse-script (sc-realm sc) (flat v) goal))))) here)))) v))
 (define (indirect-eval-value v at) (direct-eval-value v at (no-env)))
-(define (direct-eval-node? n)
-  (if (tree-node? n) (if (%eq? (tag n) (quote Call)) (ident? (kid n 1) (quote eval)) #f) #f))
+(define (eval-call? n h) (if (%eq? h (quote Call)) (ident? (kid n 1) (quote eval)) #f))
+(define (direct-eval-node? n) (let ((h (%car n))) (if (sym? h) (eval-call? n h) #f)))
 (define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))
 
