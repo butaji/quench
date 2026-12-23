@@ -2,8 +2,11 @@ use std::cell::RefCell;
 
 const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
-pub const fn layout(name: &str) -> u64 {
-    let (src, key) = (LAYOUT.as_bytes(), name.as_bytes());
+pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
+
+/// The number right after "(NAME " in the QC source SRC.
+pub const fn word_of(src: &str, name: &str) -> u64 {
+    let (src, key) = (src.as_bytes(), name.as_bytes());
     let mut i = 0;
     'scan: while i + key.len() + 2 < src.len() {
         if src[i] == b'(' && src[i + key.len() + 1] == b' ' {
@@ -18,7 +21,7 @@ pub const fn layout(name: &str) -> u64 {
         }
         i += 1;
     }
-    panic!("layout.qc does not bind a name the VM core reads")
+    panic!("a QC table does not bind a name the VM core reads")
 }
 
 pub const TAG_SHIFT: u32 = layout("TAG-SHIFT") as u32;
@@ -170,7 +173,7 @@ impl Mem {
         *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, w: W) { self.strs.borrow_mut().insert(str_bytes(w).to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }

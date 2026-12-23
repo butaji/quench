@@ -394,7 +394,7 @@
 (sig plain-name (-> (Target) sym))
 (define (plain-name p) (match p ((Bound s) s) ((IdentTarget w _) (word-text w)) ((Typed q _ _) (plain-name q)) ((DefaultPat q _) (plain-name q)) ((Rest q) (plain-name q)) (else "")))
 (sig body-expr (-> ((seq Stmt)) Expr))
-(define (body-expr body) (if (pair? body) (match (%car body) ((ExprStmt e) e) ((Return e) (if (%null? e) (Null) e)) ((At _ s) (body-expr (list s))) (else (Null))) (Null)))
+(define (body-expr body) (if (pair? body) (match (%car body) ((ExprStmt e _) e) ((Return e _) (if (%null? e) (Null) e)) ((At _ s) (body-expr (list s))) (else (Null))) (Null)))
 (sig body-out (-> (SEnv (seq Stmt) int (or nil Ty) (or nil ST) (seq Target)) SOut))
 (define (body-out env body expr rty want ps)
   (if (%null? rty)

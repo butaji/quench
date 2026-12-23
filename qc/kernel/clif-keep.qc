@@ -73,8 +73,6 @@
   (let ((e (tab-get (%load cx GTAB) g)) (f (tab-get (%load cx GFN) g)) (j (tab-get (%load cx UNPRINTED) g)))
     (list g (if e (match (%cdr e) ((FnGlobal h) h) ((SlotGlobal _ p) (if (%eq p 1) (quote %pair) (quote %slot))) ((ConstGlobal v) (list (quote quote) v))) 0)
           (if f (%cdr f) 0) (fact-key cx g) (if (tab-get (counts-in cx FOBJ) g) 1 (if j (if (pair? (%cdr j)) 1 0) 0)))))
-(sig rest-of (-> ((seq data)) (seq data)))
-(define (rest-of xs) (if (pair? xs) (%cdr xs) xs))
 (sig entry-of (-> (PCx sym (seq data) Marks) sym))
 (define (entry-of cx name codes ix)
   (let ((g (tab-get (%load cx GROUPS) name)))

@@ -403,7 +403,7 @@
           ((%eq? t (quote Empty)) (quote ()))
           (else d))))
 (define (default-str) (list (quote str) "*default*"))
-(define (default-var x) (list (quote VarDecl) (quote let) (list (list (quote Declarator) (default-str) x))))
+(define (default-var x) (list (quote VarDecl) (quote let) (list (list (quote Declarator) (default-str) x)) 0))
 (define (tree-named t)
   (if (pair? t) (%cons (%car t) (%cons (default-str) (if (pair? (%cdr t)) (%cdr (%cdr t)) (quote ())))) t))
 (sig tree-named (-> (Tree) Tree))
