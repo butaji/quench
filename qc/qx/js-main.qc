@@ -1,5 +1,5 @@
 (define (ends-mjs? s) (let ((n (%byte-len s))) (if (< n 4) #f (%eq? (%symbytes (list (%symbyte s (- n 4)) (%symbyte s (- n 3)) (%symbyte s (- n 2)) (%symbyte s (- n 1)))) ".mjs"))))
-(define (quench-js parse) (js-args parse (%cdr (%sys-args))))
+(define (quench-js parse) (let ((args (%cdr (%sys-args)))) (js-args parse (if (if (%null? args) #f (%eq? (%car args) "--no-jit")) (%cdr args) args))))
 (define (js-args parse argv)
   (if (%null? argv) (%cons (quote error) "usage: quench FILE.js [module]")
       (let ((file (%car argv)) (src (%sys-read (%car argv))))
