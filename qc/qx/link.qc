@@ -28,7 +28,7 @@
 (define (facts-of langs)
   (let ((missing (keep (fn (l) (match (facts-part l) ((Part f _) (not (< 0 (%sys-mtime (in-expanded f))))))) langs)))
     (if (%null? missing) 0
-        (jobs-run! (map (fn (l) (Spawn (cat (list "facts-" (%sys-text l))) (list "env" "QX_INNER=1" (EXE) "show" "facts" (if (%eq? l (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text l))))))) missing)))))
+        (jobs-run! (map (fn (l) (Spawn (cat (list "facts-" (%sys-text l))) (list "env" "QX_INNER=1" (EXE) "show" "analysis" (if (%eq? l (quote qc)) (in-root "qc/kernel/spec.qc") (cat (list "x." (%sys-text l))))))) missing)))))
 (define (code-from whole) (let ((at (%find whole " (let ((f%k0 " 0))) (if (< at 0) (fail "a compiler without functions") at)))
 (define (made-by-text img parts out) (read-text (unfailed (run-io img (fn (in) (wrote? in (cat parts))) out))))
 (define (cleaned-code img maker code)
