@@ -11,6 +11,7 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
         ("opt_level", "speed"),
         ("preserve_frame_pointers", "true"),
         ("enable_alias_analysis", "true"),
+        ("enable_pinned_reg", "true"),
         ("enable_verifier", "false"),
     ] {
         flags.set(k, v).map_err(|e| format!("cranelift flag {k}: {e}"))?;
