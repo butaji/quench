@@ -56,6 +56,7 @@
 (define (host-rows) (-> () (seq Builtin))
   (list (Builtin "call" 7 (fn (this args nt) (%sys-call (host-int (first args)) (map host-word (rest-of args)))))
         (bi0 "jobs" 0 this-any (fn (t) (begin (run-jobs (cur-world)) (quote ()))))
+        (bi0 "heap" 0 this-any (fn (t) (mkarray (list (%sub (gc-st S-FRONTIER) (gc-st S-HEAP-LO)) (heap-used)))))
         (bi0 "rejected" 0 this-any (fn (t) (host-rejected (cur-world))))
         (bi1 "promise" 1 this-any arg-any (fn (t v) (host-promise v)))
         (bi1 "proxy" 1 this-any arg-any (fn (t v) (host-proxy v)))

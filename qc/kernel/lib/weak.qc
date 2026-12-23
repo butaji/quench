@@ -52,3 +52,4 @@
 (define (remember-text f)
   (let ((t (wt-new 2 (WEAK-MIN-CAP))))
     (fn (k) (let ((v (soft-get t k))) (if (%eq? (%kind v) (quote sym)) v (soft-kept! t k (f k)))))))
+(define (heap-used) (let ((d (%sub (gc-st S-SPENT) (%sub (gc-st S-LIMIT) (gc-st S-CURSOR))))) (%add (gc-st S-LIVE) (if (%lt d 0) 0 d))))

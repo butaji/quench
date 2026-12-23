@@ -82,7 +82,7 @@ export default {
   process_methods(N) {
     const { sys } = N, cred = {}, buf = new ArrayBuffer(24), u = new Uint32Array(buf), b64 = new BigInt64Array(buf);
     const ns = () => { const t = new BigInt64Array(2); sys('clock_gettime', 1, t); return t; };
-    const usage = (who, a) => { const b = new BigInt64Array(18); sys('getrusage', who, b); a[0] = Number(b[0]) * 1e6 + Number(b[1]); a[1] = Number(b[2]) * 1e6 + Number(b[3]); };
+    const usage = (who, a) => { const b = new BigInt64Array(18); sys('getrusage', who, b); a[0] = Number(b[0]) * 1e6 + Number(b[1]); a[1] = Number(b[2]) * 1e6 + Number(b[3]); for (let i = 2; i < a.length; i++) a[i] = Number(b[i + 2]); };
     return {
       patchProcessObject(p) {
         const text = (v) => { if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string'); return String(v); };
@@ -96,7 +96,7 @@ export default {
       cwd() { const b = new Uint8Array(4096), n = sys('getcwd', b, 4096); if (n < 0) throw N.err(n, 'uv_cwd'); return N.dec(b, 0, n - 1); }, chdir(d) { const r = sys('chdir', d); if (r < 0) throw N.err(r, 'chdir', process_cwd(), d); },
       umask(m) { const old = sys('umask', m ?? 0); if (m === undefined) sys('umask', old); return old; }, reallyExit: (c) => N.exit(c), // JS runs on a thread other than the main one, which does not block signals: our own signals go to this thread (tgkill), where a signalfd reads them.
       _kill: (pid, sig) => pid === sys('getpid') && sig > 0 ? sys('tgkill', pid, sys('gettid'), sig) : sys('kill', pid, sig), abort: () => sys('tgkill', sys('getpid'), sys('gettid'), N.C.SIGABRT), uptime: () => N.tick() / 1000,
-      memoryUsage(a) { a.set([rss(N), 2e7, 1e7, 1e6, 1e4]); }, rss: () => rss(N), availableMemory: () => mem(N, 'MemAvailable'), constrainedMemory: () => 0, resourceUsage(a) { a.fill(0); }, cpuUsage: (a) => usage(0, a), threadCpuUsage: (a) => usage(1, a),
+      memoryUsage(a) { a.set([rss(N), ...N.H.heap(), 0, 0]); }, rss: () => rss(N), availableMemory: () => mem(N, 'MemAvailable'), constrainedMemory: () => 0, resourceUsage: (a) => usage(0, a), cpuUsage: (a) => usage(0, a), threadCpuUsage: (a) => usage(1, a),
     };
     function process_cwd() { return N.binding('process_methods').cwd(); }
   },
