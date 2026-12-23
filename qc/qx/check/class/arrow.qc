@@ -1,3 +1,4 @@
+(fills main t)
 (data Point (Point (x int) (y int)))
 (data Task (Task (work (-> (Point) Point))))
 (define (moved p) (Point (%add 1 (%load p 0)) (%load p 1)))

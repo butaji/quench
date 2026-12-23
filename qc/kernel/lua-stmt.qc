@@ -426,6 +426,7 @@
         (if (%eq? s GO) (flt-loop (%fadd i st) lim st up b env) s))
       NORMAL))
 
+(changes hook-back! cur-co)
 (define (hook-back! r) (if (%eq? (loop-sig r (quote ())) GO) (%store (cur-co) CO-LAST (quote ())) 0))
 (define (hooked-edge t) (fn (e) (let ((r (t e))) (begin (hook-back! r) r))))
 (define (loop-end-point h sc pos)

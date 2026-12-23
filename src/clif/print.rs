@@ -23,9 +23,10 @@ pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
     cranelift_native::builder().map_err(|e| e.to_string())?.finish(cranelift_codegen::settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-/// UNIT is (unit FUNC...), each FUNC a (func NAME SIG BLOCK...) or its text. Only a function whose text has no kept body is read and built.
+/// UNIT is (unit FUNC...), each FUNC a (func NAME SIG BLOCK...), its text, or the path of a file holding its text. Only a function whose text has no kept body is read and built.
 pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
-    let texts: Vec<String> = kids(unit, "unit")?.into_iter().map(|f| if let Datum::Sym(t) = f { t.to_string() } else { write(f) }).collect();
+    let text = |f: &Datum| match f { Datum::Sym(t) if t.starts_with('(') => Ok(t.to_string()), Datum::Sym(p) => std::fs::read_to_string(&**p).map_err(|e| format!("{p}: {e}")), f => Ok(write(f)) };
+    let texts = kids(unit, "unit")?.into_iter().map(text).collect::<R<Vec<String>>>()?;
     let mut ids = Vec::with_capacity(texts.len());
     for t in &texts {
         let head = crate::kernel::read(format!("{})", &t[..t.find(" (block").unwrap_or(t.len() - 1)]).as_bytes())?;

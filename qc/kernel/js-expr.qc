@@ -75,6 +75,7 @@
         ((if (obj? a) (not (obj? b)) #f) (js-eq (to-primitive a (quote ())) b))
         (else #f)))
 (define (js-in k o) (if (obj? o) (js-has o (to-key k)) (throw-type (quote not-object))))
+(sig binop (-> (sym) (or nil (-> (JSValue JSValue) JSValue))))
 (define (binop t)
   (case t
     ((+) js-add) ((-) js-sub) ((*) (arith2 js-mul-num big-mul))
