@@ -72,7 +72,7 @@
          (app (dbg-lua-rows chunk start) (list2 (%cons (quote linedefined) start) (%cons (quote lastlinedefined) end)))))))
 (define (dbg-line-set t ls) (if (%null? ls) t (begin (tset t (%car ls) #t) (dbg-line-set t (%cdr ls)))))
 (define (dbg-fn-lines i)
-  (if (%null? i) (quote ()) (match i ((FnInfo _ _ _ _ lines _ _ _ _) (list1 (%cons (quote activelines) (dbg-line-set (table0) lines)))))))
+  (if (%null? i) (quote ()) (match i ((FnInfo _ _ _ _ lines _ _ _ _) (list1 (%cons (quote activelines) (dbg-line-set (table0 NO-SLOTS) lines)))))))
 (define (dbg-fn-u i f)
   (if (%null? i)
       (list3 (%cons (quote nups) (c-nups-from f 0)) (%cons (quote nparams) DBG-C-NPARAMS) (%cons (quote isvararg) #t))

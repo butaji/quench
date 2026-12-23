@@ -45,7 +45,7 @@
 (sig meta-table (-> (Value) (or nil LuaTable)))
 (sig meta-of (-> (Value sym) Value))
 (sig mktable (-> () LuaTable))
-(sig table0 (-> () LuaTable))
+(sig table0 (-> (Slots) (new LuaTable)))
 (sig mk-table (-> ((seq (pair Value Value))) LuaTable))
 (sig fill-kv (-> (LuaTable (seq (pair Value Value))) LuaTable))
 (sig fill-items (-> (LuaTable (seq Value) int) int))
