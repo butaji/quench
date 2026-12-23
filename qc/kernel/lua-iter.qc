@@ -4,9 +4,8 @@
 (define (lib-ipairs xs this) (list3 IPAIRS-FN (want-any xs 0 "ipairs" this) 0))
 (define (ipairs-next t i) (let ((v (index t i))) (if (%null? v) (list1 (quote ())) (%cons i (list1 v)))))
 (define (next-after t k) (next-from t (if (%null? k) 0 (key-pos t (norm-key k)))))
-(define (array-key? t k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 (define (key-pos t k)
-  (if (array-key? t k (%load t T-N)) k
+  (if (in-run? k (%load t T-N)) k
       (let ((j (let ((w (weak-of t))) (if (%null? w) (own-pos t k) (wt-at (wt-body w) k)))))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((dead-array-key? t k) k)
