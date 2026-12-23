@@ -89,7 +89,7 @@
           (else (obj-set o k x o)))))
 (define (js-put-at c v k x strict)
   (if (obj? v) (begin (if (site-set c v k x) 0 (if strict (throw-type (quote readonly)) 0)) x) (js-put v k x strict)))
-(define (member-name t) (to-key (name-of (kid t 2))))
+(define (member-name t) (canon-key (name-of (kid t 2))))
 (define (member-get t)
   (if (%eq? (kid t 3) 1) (fn (ov kv) (js-get (coercible ov) (to-key kv)))
       (let ((c (site)) (k (member-name t)))
