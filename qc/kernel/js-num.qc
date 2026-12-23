@@ -109,7 +109,7 @@
       (let ((r (%frem n 4294967296.0))) (if (%feq r r) (wrap32 (%f2i r)) 0))))
 (define (wrap32 n) (%shr (%shl n 32) 32))
 (define (to-uint32 v) (%and (to-int32 v) U32-MAX))
-(define (dec-text n) (if (%lt n 0) (%symbytes (int-codes n)) (%symbytes (digit-codes n (quote ())))))
+(define (dec-text n) (%sys-text n))
 (define (num-str v)
   (if (int? v) (dec-text v)
       (cond ((nan? v) (quote NaN)) ((%feq v POSINF) (quote Infinity)) ((%feq v NINF) (%symcat (quote -) (quote Infinity)))
