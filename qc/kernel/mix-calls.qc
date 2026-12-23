@@ -19,7 +19,7 @@
     ((extern-watched) (mix-extern-watched a (call-givens b)))
     ((bta) (bta a (call-names b)))
     ((bta-extern) (bta-extern a (call-names b)))
-    ((why) (list (mix a (call-givens b)) (mix-why a (call-givens b))))
+    ((why) (let ((gs (call-givens b))) (list (mix a gs) (mix-why a gs))))
     ((self) (let ((ann (bta a (quote (ann))))) (begin (%sys-write (%sys-text b) (%sys-show ann)) (mix a (list1 (list (quote ann) ann))))))
     ((agree-bounded) (map (fn (p) (if (ag-bounded? (call-part p 1) (call-part p 2)) 1 0)) (call-pairs a)))
     ((agree-local) (map (fn (p) (if (ag-local-pair? (call-part p 1) (call-part p 2)) 1 0)) (call-pairs a)))

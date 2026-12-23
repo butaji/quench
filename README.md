@@ -33,7 +33,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 - **Rust is small.** It holds the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
 - **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
-- **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
+- **Pure, typed, fast QC only.** `qx` refuses any QC its analysis finds impure, untyped, slow or broken ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
 - **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.kq).
 
 ## Status (22 December 2026)
@@ -71,7 +71,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx build [OUT]` | Write the `quench` binary, with Lua and JavaScript in it |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
-| `qx qc FILE [ARGS]` | Run a QC program |
+| `qx run FILE [ARGS]` | Run a QC, Lua or JavaScript program. Untyped, impure, slow or broken QC is refused first |
 | `qx kq-lua FILE` / `qx kq-js FILE` | Run Lua or JavaScript on the kernel |
 | `qx kq-p1 FILE` | P1: specialize the Lua interpreter to a program |
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |

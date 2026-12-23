@@ -21,7 +21,7 @@
   (if (%null? xs) acc (if (%null? (%cdr xs)) (%cons (%car xs) acc) (pairs-back (%cdr (%cdr xs)) (%cons (%symcat (%car (%cdr xs)) (%car xs)) acc)))))
 (define (as-text x) (if (%eq? (%kind x) (quote sym)) x (%sys-show x)))
 (define (digits n acc) (if (< n 10) (%cons (+ 48 n) acc) (digits (/ n 10) (%cons (+ 48 (- n (* 10 (/ n 10)))) acc))))
-(define (itos n) (if (< n 0) (%symcat (quote -) (itos (- 0 n))) (text (digits n (quote ())))))
+(define (itos n) (text (if (< n 0) (%cons 45 (digits (- 0 n) (quote ()))) (digits n (quote ())))))
 (define (prefix? p xs) (if (%null? p) #t (if (%null? xs) #f (if (= (%car p) (%car xs)) (prefix? (%cdr p) (%cdr xs)) #f))))
 (define (suffix? s x) (prefix? (rev (bytes s)) (rev (bytes x))))
 (define (line bs) (if (%null? bs) bs (if (= (%car bs) 10) (quote ()) (%cons (%car bs) (line (%cdr bs))))))

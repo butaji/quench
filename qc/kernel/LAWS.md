@@ -1,4 +1,4 @@
-# The two laws of fast QC
+# The laws of QC
 
 1. **QC has no slow form.** Nothing in the QC language (surface forms, shared library words, kernel ops)
    is slow by design. A form whose cost grows where a constant-time design exists is replaced by that
@@ -6,6 +6,8 @@
 2. **qx refuses slow QC.** Every inefficiency qx's analysis can find in a QC program is a build error:
    no warnings, no exemption list, no override flag. When the analysis grows (types, binding times,
    escape, costs), the rules grow with it.
+3. **qx refuses impure, untyped and broken QC the same way**, in every program and in every file given to
+   it, inside the tree or outside.
 
 qx's own QC (the expansion, the grammars, mix, check) is the first program that must pass.
 
@@ -24,7 +26,7 @@ qx: slow QC refused (qc/kernel/LAWS.md):
 node tables. It summarizes each function once (name, parameters, calls of itself, calls, tests). A rule is a row
 over these summaries, so a new rule adds no walk. A rule is switched on only
 once every QC program in the tree passes it. The check belongs to the build: qx keeps the hash of
-(table.qc, words.qc, facts.qc, slow.qc, the program's expansion) as a file in `target/qx-slow/` and skips programs that already passed.
+(the rule files, table.qc, words.qc, facts.qc, slow.qc, the program's expansion) as a file in `target/qx-slow/` and skips programs that already passed.
 
 ## Rules on
 
@@ -37,6 +39,34 @@ once every QC program in the tree passes it. The check belongs to the build: qx 
 | bound-twice | A name bound twice in one let group. The top-level defines of all the files of one program are one group: a define in one file silently replaced one in another (def-consts broke Math and Number). | Rename one. |
 | early-read | A value of a let group that reads a value of the group not bound yet (itself or a later one: `(let ((a (+ a 1))) ...)`), or calls a function of the group that reads a value of the group when called: functions see the group's values as nil until the group is done. | Bind it in an outer let, order the values, or pass the value in as an argument. |
 | outside-write | A function that writes to something it didn't create: a top-level variable or table, directly or through a call that writes its argument. Filling a block the function made itself is fine. A top-level value that is a function writing to a block only it can see counts too, unless it only remembers its answers: `remember` in lib/table.qc, where the stored value is the function of the key it is stored under. Every one is refused, in every program and in qx's own tools. Not covered yet: the collector's own list of objects to finalize (gc-fin in heap.qc, 6 writes). | Take the value as a parameter and return the changed one, or make the block in the function that fills it. |
+| copy-in-loop, own result | A function that joins or appends onto the result of its own call. Each return copies the whole result again. | Pass the result so far as a parameter and cons onto it, or cons the parts and join them once. |
+| repeated-call | A call that walks a list or text, made twice with the same arguments. | Bind the result once with `let`. |
+| same-in-every-pass | A loop makes a walking call whose arguments are the same in every pass. | Call it once before the loop and pass the result on. |
+| never-ends | A function that calls itself with nothing changed, or on every path. | Give it a case that ends. |
+| thrown-away | A value that is made and never read, by work without effects. | Use the value or leave the work out. |
+| division-by-zero | A division by the literal 0. | Divide by something else. |
+| arity, unbound | A call with the wrong number of arguments; a name bound nowhere. | Fix the call; define the name. |
+
+## Forms refused
+
+`surface.qc` refuses a form it can't read as a typed expression, and names the file and line:
+
+| Refusal | What it refuses |
+|---|---|
+| malformed, not-a-list, not-a-name | A form with the wrong parts: an `if` without its else value, half a binding, a number where a name belongs. |
+| no-body | A `fn`, `define`, `let` or `begin` with nothing to return. |
+| no-else | A `cond` or `case` without `else`, so it has no value on some path. |
+| after-else | A clause behind `else`, which can't run. |
+| named-twice | A parameter, binding or `case` literal given twice. |
+
+`set!`, `while`, `when` and `unless` are gone: a loop is a function that calls itself, and each `if` has both values.
+
+## Not found yet
+
+Each of these passes today. A rule for it goes on once the analysis can prove it:
+an append hidden in two functions that call each other; exponential recursion such as a naive `fib`;
+a signature that says `any`, or that names no function; an unused parameter; an int as the test of an `if`;
+`%peek` and `%poke` at a wrong address.
 
 ## Rules next, in ICE order
 
@@ -46,7 +76,7 @@ then the collector.
 
 | Rule | What it will refuse | Fast form | Answer |
 |---|---|---|---|
-| repeated pure expression | The same pure expression twice with nothing it reads changed in between, or recomputed from loop-invariant parameters in every pass (`probe`: `(key-at b i)` twice, `(cap b)` each pass). | Bind it once with `let`; pass the invariant value on. | qx error |
+| repeated pure operation | The same operation (not a call) twice with nothing it reads changed in between, or from loop-invariant parameters in every pass. | Bind it once with `let`; pass the invariant value on. | qx error |
 | one-line helper calls | Calls of non-recursive one-expression functions (`int?`, `flt?`, `truthy?`, `cap`): ~20% of a Lua run. | `qc/kernel/unfold.qc` (landed, shared with mix): queens 11.0M to 10.1M instructions. One pass costs ~20M, so it runs at build time only. | by design |
 | list walk by static index | Reaching a value by walking a list to a position known at compile time (`nth`, `kid`, `env-box`). | Blocks with fixed slots. | by design, then qx error |
 | non-escaping allocation | Argument and result lists that never escape. | Site escape levels in the bta solver (LOCAL, RETURNED, CAPTURED, STORED); LOCAL sites become scalars. | by design |

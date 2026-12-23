@@ -1,7 +1,7 @@
 (define (js-error-text key)
   (case key
     ((shadowrealm-failed) "ShadowRealm operation failed.") ((not-shadowrealm) "Receiver is not a ShadowRealm.")
-    ((not-wrappable) "Value cannot cross a realm boundary.") ((needs-new) "Constructor ShadowRealm requires 'new'.")
+    ((not-wrappable) "Value cannot cross a realm boundary.")
     ((import-missing) "Requested export is not defined by the module.")
     ((not-callable) "Value is not a function.") ((not-constructor) "Value is not a constructor.")
     ((not-object) "Value is not an object.") ((not-iterable) "Value is not iterable.")

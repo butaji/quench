@@ -61,7 +61,7 @@
         (app (annexb-fns ss outer (pair-names ds)) (annexb-names ss (app (map sc-name ds) outer))))))
 (define (annexb-fns ss outer lexs)
   (let ((os (nm-fill (nm-set-of outer) lexs))) (keep (fn (n) (not (nm-has? os n))) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep plain-fn? ss)))))
-(define (plain-fn? s) (if (is-fn s) (if (flag? (kid (fn-node s) 4)) #f (not (flag? (kid (fn-node s) 5)))) #f))
+(define (plain-fn? s) (if (is-fn s) (let ((f (fn-node s))) (if (flag? (kid f 4)) #f (not (flag? (kid f 5))))) #f))
 (define (pair-names ds) (pick (fn (d) (if (pair? d) (%car d) (quote ()))) ds))
 
 (define (var-mark? x) (case (flag-of x) ((%varscope %evalscope) #t) (else #f)))

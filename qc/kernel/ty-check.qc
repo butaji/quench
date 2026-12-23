@@ -147,6 +147,8 @@
   (let ((t (tab-new (len names))))
     (begin (each (fn (x) (each (fn (y) (%store t (tab-slot t y) (tab-with t y (%cons x (list-at t y))))) (list-at refs x))) names) t)))
 (sig list-at (-> (NamesAt sym) (seq sym)))
+(sig ones-at (-> ((seq Term)) IntTab))
+(define (ones-at ks) (let ((t (tab-new (len ks)))) (begin (each (fn (k) (%store t (tab-slot t k) (tab-with t k 1))) ks) t)))
 (define (list-at t x) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (quote ()))))
 (sig names-reached (-> (ExprTab (seq sym)) (seq sym)))
 (define (names-reached at for)

@@ -64,7 +64,7 @@
 (define (inst-from-ms v)
   (match (int-if-integral v)
     ((IntNum n) (inst-in-range (sb-mul (sb-of n) (sb-of MS-NS))))
-    ((FloNum f) (throw-range (quote invalid-epoch)))))
+    ((FloNum _) (throw-range (quote invalid-epoch)))))
 (define (inst-from-ns v) (inst-big-sb (big? v) v))
 (define (inst-big-sb ok v) (if ok (big->sb (to-big v)) (throw-type (quote not-a-bigint))))
 (define (inst-limit) (sb-mul (sb-of INST-LIMIT-MS) (sb-of MS-NS)))

@@ -97,7 +97,7 @@
 (define (js-script-by ready parse seen path tree top)
   (js-run-with ready (callers-parse seen parse) path (fn () (begin (first-script (tree) top) (quote ())))))
 (sig first-script (-> (Tree Scope) JSValue))
-(define (first-script tree top) (script-run (quote primary) top (kids tree 1) (quote ()) (kid tree 2) (first-vars (kids tree 1)) (if (%eq? (kid tree 2) 0) (fixed-fns (kids tree 1) (first-vars (kids tree 1)) top) (quote ()))))
+(define (first-script tree top) (let* ((ss (kids tree 1)) (vars (first-vars ss))) (script-run (quote primary) top ss (quote ()) (kid tree 2) vars (if (%eq? (kid tree 2) 0) (fixed-fns ss vars top) (quote ())))))
 (sig js-ready (-> ((-> (sym sym Goal) ParseOut)) RunRec))
 (define (js-ready parse)
   (let* ((r (realm-new parse EMPTY (quote ()))) (run (run-rec r NULL r (world-new))))

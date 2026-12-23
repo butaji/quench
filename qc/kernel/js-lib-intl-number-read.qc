@@ -15,11 +15,11 @@
         (else (nf-exact #f cs))))
 (sig nf-exact (-> (bool (seq int)) NumIn))
 (define (nf-exact neg cs)
-  (let* ((int (nf-digit-run cs)) (r (drop cs (len int))) (point (if (%null? r) #f (%eq? (%car r) 46)))
+  (let* ((int (nf-digit-run cs)) (nint (len int)) (r (drop cs nint)) (point (if (%null? r) #f (%eq? (%car r) 46)))
          (frac (if point (nf-digit-run (%cdr r)) (quote ()))) (r2 (if point (drop (%cdr r) (len frac)) r))
          (ds (app int frac)) (sig (nf-drop-zeros (nf-vals ds))))
     (Exact neg sig (if (%null? sig) 0
-                      (%add (nf-exponent r2) (%sub (%sub (len int) 1) (%sub (len ds) (len sig))))))))
+                      (%add (nf-exponent r2) (%sub (%sub nint 1) (%sub (len ds) (len sig))))))))
 (sig nf-digit-run (-> ((seq int)) (seq int)))
 (define (nf-digit-run cs)
   (if (if (%null? cs) #f (if (%le 48 (%car cs)) (%le (%car cs) 57) #f)) (%cons (%car cs) (nf-digit-run (%cdr cs))) (quote ())))

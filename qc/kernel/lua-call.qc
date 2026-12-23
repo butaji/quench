@@ -83,13 +83,13 @@
 (define (cx-method of n args line sc k) (if (listed? args sc) (cx-method-listed of n args line sc k) (cx-method-args of n args line sc k)))
 (define (cx-method-args of n args line sc k)
   (let* ((o (cx of sc)) (name (const-str n sc)) (od (site-at line of sc)) (kc (key-cache)) (d (function-depth sc))
-         (s (%cons (pos-at line sc) (%cons (quote method) n))) (b (cx-arg args 0 sc)) (c (cx-arg args 1 sc)))
-    (case (len args)
+         (s (%cons (pos-at line sc) (%cons (quote method) n))) (b (cx-arg args 0 sc)) (c (cx-arg args 1 sc)) (given (len args)))
+    (case given
       ((0) (fn (env) (let* ((ov (o env)) (fv (method-get kc ov name od)) (at (%cons s (caller-of d env)))) (k (if (fn? fv) (fv at 1 ov (quote ()) (quote ()) (quote ())) (call-other fv at 1 ov (quote ()) (quote ()) (quote ()) s))))))
       ((1) (fn (env) (let* ((ov (o env)) (fv (method-get kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env))) (k (if (fn? fv) (fv at 2 ov bv (quote ()) (quote ())) (call-other fv at 2 ov bv (quote ()) (quote ()) s))))))
       ((2) (fn (env) (let* ((ov (o env)) (fv (method-get kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env))) (k (if (fn? fv) (fv at 3 ov bv cv (quote ())) (call-other fv at 3 ov bv cv (quote ()) s))))))
       (else
-       (let ((m (%add 1 (len args))) (more (cx-list (drop args 2) sc cx-one)))
+       (let ((m (%add 1 given)) (more (cx-list (drop args 2) sc cx-one)))
          (fn (env) (let* ((ov (o env)) (fv (method-get kc ov name od)) (at (%cons s (caller-of d env))) (bv (b env)) (cv (c env)) (vs (more env))) (k (if (fn? fv) (fv at m ov bv cv vs) (call-other fv at m ov bv cv vs s))))))))))
 (define (cx-method-listed of n args line sc k)
   (let ((o (cx of sc)) (name (const-str n sc)) (as (cx-list args sc cxm)) (rec (%cons (quote method) n))

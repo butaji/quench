@@ -35,7 +35,7 @@
   (let ((rs (items-in rule-in (%sys-parse (text-or-empty (%sys-read (cat (list "qc/qx/check/random/" lang ".qc"))))))))
     (Grammar lang rs (keep leaf-rule? rs))))
 (define (weigh rs) (sum (map rule-weight rs)))
-(define (pick rs n) (if (%null? rs) (block-rule) (if (< n (rule-weight (%car rs))) (%car rs) (pick (%cdr rs) (- n (rule-weight (%car rs)))))))
+(define (pick rs n) (if (%null? rs) (block-rule) (let ((w (rule-weight (%car rs)))) (if (< n w) (%car rs) (pick (%cdr rs) (- n w))))))
 (define (mixed seed k) (%rem (+ (* (%rem (+ (* seed 48271) (+ (* k 7919) 11)) (PRIME)) 69621) k) (PRIME)))
 (define (roll seed n) (%rem (/ (mixed seed 97) 64) n))
 (define (fresh-name seed) (Syn (Rule 1 (quote fresh) (quote ()) (list (%symcat "n" (itos (roll seed 100000))))) (quote ())))

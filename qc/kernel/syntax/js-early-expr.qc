@@ -41,7 +41,7 @@
     ((Arrow params body expr async _) (ee-arrow params body expr async cx))
     ((FuncExpr name params body gen async _ m) (ee-fexpr name params body gen async m cx))
     ((Class _ _ _ _ _ _) (ee-class x cx))
-    ((Object props paren) (if (%lt 1 (ee-props props cx 0)) (js-error (quote Duplicate-__proto__-property)) 0))
+    ((Object props _) (if (%lt 1 (ee-props props cx 0)) (js-error (quote Duplicate-__proto__-property)) 0))
     ((Super) (js-error (quote Super-not-followed-by-call-or-member)))
     (else 0)))
 (define (ee-steps s cx)

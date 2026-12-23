@@ -22,7 +22,7 @@
 (define (after-word x) (name-after x (%add 1 (word-end x))))
 (sig judged (-> ((seq sym)) (seq sym)))
 (define (judged told)
-  (let* ((gives (keep (fn (x) (starts? x "!")) told)) (users (tab-new (len gives))) (yes (tab-new (len gives))))
+  (let* ((gives (keep (fn (x) (starts? x "!")) told)) (n (len gives)) (users (tab-new n)) (yes (tab-new n)))
     (begin
       (each (fn (x) (let ((g (after-word x))) (if (starts? g FROM) (let ((k (name-after g 5))) (%store users (tab-slot users k) (tab-with users k (%cons (first-word x) (list-at users k))))) 0))) gives)
       (spread users yes (map first-word (keep (fn (x) (starts? (after-word x) OUTSIDE)) gives)))

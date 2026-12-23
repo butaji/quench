@@ -8,6 +8,7 @@
 (define (rest-of xs) (if (%null? xs) xs (%cdr xs)))
 (define (last-of xs) (if (pair? xs) (let ((r (%cdr xs))) (if (pair? r) (last-of r) (%car xs))) (quote ())))
 (define (butlast xs) (if (pair? xs) (let ((r (%cdr xs))) (if (pair? r) (%cons (%car xs) (butlast r)) (quote ()))) (quote ())))
+(define (int? v) (%eq? (%kind v) (quote int)))
 (define (len xs) (len-from xs 0))
 (define (len-from xs n) (if (pair? xs) (len-from (%cdr xs) (%add n 1)) n))
 (define (rev-onto xs acc) (if (pair? xs) (rev-onto (%cdr xs) (%cons (%car xs) acc)) acc))

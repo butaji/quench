@@ -299,7 +299,7 @@
 (define (resolve-entry m e st)
   (match e
     ((Local name local _) (Hit m local name))
-    ((Ind name src imp) (resolve-export (mod-dep m src) imp st))
+    ((Ind _ src imp) (resolve-export (mod-dep m src) imp st))
     ((Ns name src defer) (Spc (mod-dep m src) name defer))
     (else (quote ()))))
 (define (star-scan m srcs name st acc)

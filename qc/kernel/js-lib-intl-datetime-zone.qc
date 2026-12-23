@@ -47,7 +47,7 @@
 (sig dtf-one-path-rows (-> ((pair sym Cldr) (seq sym)) (seq (pair (or sym nil) (seq sym)))))
 (define (dtf-one-path-rows row above)
   (let ((path (%cons (%car row) above)))
-    (if (%eq? (dtf-row-key (%cdr row)) "") (list (dtf-path-row (tz-target (tjoin (rev path) "/")) (rev path)))
+    (if (%eq? (dtf-row-key (%cdr row)) "") (let ((down (rev path))) (list (dtf-path-row (tz-target (tjoin down "/")) down)))
         (dtf-path-rows (cldr-rows (%cdr row)) path))))
 (sig dtf-path-row (-> ((or sym nil) (seq sym)) (pair (or sym nil) (seq sym))))
 (define (dtf-path-row k v) (%cons k v))

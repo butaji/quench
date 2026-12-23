@@ -17,7 +17,7 @@
 (define R-CENSUS 5) (define R-SUBS 6) (define R-INLINES 7) (define R-SHAPES 8) (define R-RESULTS 9) (define R-FIELDS 20) (define R-READERS 21) (define R-UNITS 22) (define R-WAITING 23)
 (define R-AGAIN 24) (define R-READER 25) (define R-VARKIN 26) (define R-LAMKIN 27) (define R-RESKIN 28) (define R-NKINS 29) (define R-KINS 30) (define R-OPKIND 31) (define R-DONE 32) (define R-BLOCKS 33) (define R-NBLOCKS 16) (define R-AGREE 34) (define R-LINE 35) (define R-PRE 36) (define R-LINES 37) (define R-MOVED 38)
 (define (digit n) (%symbytes (list1 (%add 48 n))))
-(define (num->sym n) (if (%lt n 10) (digit n) (%symcat (num->sym (%div n 10)) (digit (%rem n 10)))))
+(define (num->sym n) (%symbytes (digit-codes n (quote ()))))
 (define (fresh st base) (begin (ask! (list (quote tick))) (%symcat base (%symcat (%load st R-PRE) (num->sym (%load st R-NCTR))))))
 (define (fresh-like st base x) (let ((l (name-line x 1 0))) (fresh st (if (%eq l 0) base (%symcat base (num->sym l))))))
 (define (name-line x i n)
@@ -95,7 +95,6 @@
   (if (%null? cs) (fail (quote no-candidate))
       (if (%eq (cadr f) (%car (%car cs))) (entry (cadr (%car cs)) lt) (pick f (%cdr cs) lt))))
 (define (kind-of v) (let ((t (%car v))) (if (%eq? t (quote S)) (%kind (raw v)) (if (%eq? t (quote P)) (quote list) (if (if (%eq? t (quote B)) #t (%eq? t (quote Q))) (quote ptr) (quote fn))))))
-(define (int? v) (%eq? (%kind v) (quote int)))
 (define (int-op h a b)
   (case h
     ((%add) (%add a b)) ((%sub) (%sub a b)) ((%mul) (%mul a b)) ((%and) (%and a b)) ((%or) (%or a b)) ((%xor) (%xor a b)) ((%shl) (%shl a b)) ((%shr) (%shr a b))

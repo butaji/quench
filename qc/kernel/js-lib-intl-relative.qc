@@ -93,4 +93,4 @@
               o)))))
 (sig rtf-text (-> ((seq RelPart)) sym))
 (define (rtf-text parts)
-  (if (%null? parts) "" (%symcat (match (%car parts) ((RelPart _ v _) v)) (rtf-text (%cdr parts)))))
+  (tsym-tree (map (fn (p) (match p ((RelPart _ v _) v))) parts)))

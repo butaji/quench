@@ -52,7 +52,7 @@
 (define (eval-lex ss) (pick (fn (d) (if (pair? d) d (quote ()))) (lexical-decls ss)))
 
 (define (eval-script ss sc env)
-  (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if (strict? sc1) (quote ()) (eval-annex ss sc lex vars))))
+  (let* ((sc1 (strict-sc ss sc)) (vars (eval-vars ss)) (lex (eval-lex ss)) (strict (strict? sc1)) (annex (if strict (quote ()) (eval-annex ss sc lex vars))))
     (begin
       (if (any? (fn (x) (mem? x (map sc-name lex))) vars) (throw-syntax (quote eval-declaration)) 0)
       (if strict 0 (eval-global-check vars sc (realm-here (sc-realm sc))))
@@ -95,9 +95,9 @@
 (define (fn-decl-names ss) (map (fn (s) (name-of (kid (fn-node s) 1))) (keep is-fn ss)))
 (define (global-fn-check ns sc rm)
   (if (%null? ns) 0
-      (begin (if (if (global-home? (%car ns) sc) (tbl-has? (realm-lex rm) (%car ns)) #f) (throw-syntax (quote global-lex-declare)) 0)
-             (if (if (global-home? (%car ns) sc) (not (can-declare-global-fn? (%car ns) rm)) #f) (throw-type (quote global-declare)) 0)
-             (global-fn-check (%cdr ns) sc rm))))
+      (let ((here (global-home? (%car ns) sc))) (begin (if (if here (tbl-has? (realm-lex rm) (%car ns)) #f) (throw-syntax (quote global-lex-declare)) 0)
+             (if (if here (not (can-declare-global-fn? (%car ns) rm)) #f) (throw-type (quote global-declare)) 0)
+             (global-fn-check (%cdr ns) sc rm)))))
 (define (can-declare-global-fn? n rm)
   (let ((e (gopd (realm-g rm) n)))
     (if (%null? e) (is-extensible (realm-g rm))
@@ -127,7 +127,7 @@
 
 (define (dynamic-function m args kw)
   (let* ((n (len args))
-         (params (csv-text (if (%eq? n 0) (quote ()) (map to-string (butlast args)))))
+         (params (tjoin (if (%eq? n 0) (quote ()) (map to-string (butlast args))) ","))
          (body (if (%eq? n 0) EMPTY (to-string (nth args (%sub n 1))))))
     (if (if (%null? (sole-fn (%car (parse-script m (tsym-tree (list "(" kw " (" params "\n) {})")) (quote script)))))
             #f
@@ -142,8 +142,6 @@
     (if (%null? e)
         (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source)))
         ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (no-env)))))
-(define (csv-text xs)
-  (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) (%symbytes (quote (44)))) (csv-text (%cdr xs))))))
 (define (install-dynamic-ctors r F)
   (begin (dyn-ctor r F (R-GENFUNCP) (quote GeneratorFunction) "function*")
          (dyn-ctor r F (R-AGENFUNCP) (quote AsyncGeneratorFunction) "async function*")

@@ -42,8 +42,9 @@
 (define (ran-nth rs i) (if (%null? rs) (Ran -1 0 "" "" 0) (if (= i 0) (%car rs) (ran-nth (%cdr rs) (- i 1)))))
 (define (out-at outs i) (if (%null? outs) "" (if (= i 0) (%car outs) (out-at (%cdr outs) (- i 1)))))
 (define (tmp name) (cat (list (quote /tmp/qx-check-) name (quote .qc))))
+(define (term-path name) (cat (list (quote /tmp/qx-check-) name (quote .term))))
 (define (run-term name t)
-  (let ((f (tmp name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
+  (let ((f (term-path name))) (%sys-write f (%sys-show t)) (job (quote run) (quote qc) f (quote ()))))
 
 (define WORD-LIST (items-in (fn (a) (%sys-text a)) (%cdr (%sys-args))))
 (define (WORDS) WORD-LIST)

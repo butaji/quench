@@ -58,7 +58,7 @@
           (else (radix-text (tofloat v) radix)))))
 (define (fin-nonzero? x) (if (finite-num? x) (not (%feq x 0.0)) #f))
 (define (radix-codes ds) (map digit-char ds))
-(define (radix-delta ulp) (if (%flt (%fmul 0.5 ulp) (fpow2 MIN-SUBNORMAL-EXP)) (fpow2 MIN-SUBNORMAL-EXP) (%fmul 0.5 ulp)))
+(define (radix-delta ulp) (let ((half (%fmul 0.5 ulp)) (least (fpow2 MIN-SUBNORMAL-EXP))) (if (%flt half least) least half)))
 (define (radix-carry acc r)
   (cond ((%null? acc) (%cons acc 1))
         ((%lt (%add (%car acc) 1) r) (%cons (%cons (%add (%car acc) 1) (%cdr acc)) 0))

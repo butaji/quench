@@ -37,10 +37,9 @@
         (if (%eq? (%kind rest) (quote sym)) (%cons (%car cs) (replace-seq (%cdr cs) sep rep)) (app rep (replace-seq rest sep rep))))))
 
 (define (no-file-codes fc) (app (sym-codes (quote "no file '")) (app fc (sym-codes (quote "'")))))
-(define (join-lines ms)
-  (cond ((%null? ms) ms) ((%null? (%cdr ms)) (%car ms)) (else (app (%car ms) (app (sym-codes NL-TAB) (join-lines (%cdr ms)))))))
+(define (join-lines ms) (tjoin (map tfrom ms) NL-TAB))
 (define (search-list tpls nm misses)
-  (if (%null? tpls) (list2 (quote ()) (%symbytes (join-lines (rev-onto misses (quote ())))))
+  (if (%null? tpls) (list2 (quote ()) (join-lines (rev-onto misses (quote ()))))
       (let* ((fc (fill-template (%car tpls) nm)) (text (%sys-read (%symbytes fc))))
         (if (%null? text) (search-list (%cdr tpls) nm (%cons (no-file-codes fc) misses))
             (list2 (%symbytes fc) text)))))

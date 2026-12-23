@@ -1,2 +1,2 @@
-(define (first-word b) (let ((c (%cons 1 2))) (let ((a (%addr b))) (%peek a))))
-(first-word (%cons 3 4))
+(define (first-word b) (let ((c (%cons 3 b))) (let ((a (%addr c))) (%peek a))))
+(first-word 4)

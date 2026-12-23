@@ -1,0 +1,5 @@
+(define (pick n taken)
+  (if (%lt n 3)
+      (let scan ((i 0)) (if (%lt i taken) (scan (%add i 1)) (pick (%add n 1) (%add taken i))))
+      taken))
+(pick 0 1)

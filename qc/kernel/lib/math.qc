@@ -373,7 +373,7 @@
 
 (define LN2-FULL 0.693147180559945309417232121458176568)
 (define KLN2 (%bitsf 0x40962066151add8b))
-(define (expo2 x) (%fmul (%fmul (m-exp (%fsub x KLN2)) (fpow2 1021)) (fpow2 1021)))
+(define (expo2 x) (let ((p (fpow2 1021))) (%fmul (%fmul (m-exp (%fsub x KLN2)) p) p)))
 (define (m-sinh x) (let* ((ax (fabs x)) (w (hiw ax)) (h (if (neg-bit? x) -0.5 0.5))) (cond ((%le 0x40862e42 w) (%fmul (%fmul 2.0
   h) (expo2 ax))) ((%lt w 0x3e600000) x) (else (let ((t (m-expm1 ax))) (if (%lt w 0x3ff00000) (%fmul h (%fsub (%fmul 2.0 t) (%fdiv
   (%fmul t t) (%fadd t 1.0)))) (%fmul h (%fadd t (%fdiv t (%fadd t 1.0))))))))))

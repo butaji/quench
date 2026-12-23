@@ -23,7 +23,7 @@
 (sig link-of (-> ((block (rest (seq (pair sym (seq data))))) sym) (or (lits 0) (pair sym (seq data)))))
 (define (link-of links x) (assoc-name x (%load links (link-slot x))))
 (sig row-in? (-> ((seq data) (seq (seq data))) bool))
-(define (row-in? r rows) (if (%null? rows) #f (if (%eq? (row-name r 0) (row-name (%car rows) 0)) #t (row-in? r (%cdr rows)))))
+(define (row-in? r rows) (let ((x (row-name r 0))) (any? (fn (row) (%eq? x (row-name row 0))) rows)))
 (sig rows-named (-> ((block (rest (seq (pair sym (seq data))))) (seq sym) (seq (seq data))) (seq (seq data))))
 (define (rows-named links xs got)
   (if (%null? xs) got

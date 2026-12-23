@@ -9,7 +9,7 @@
 (define (nf-zeros n) (if (%le n 0) (quote ()) (%cons 0 (nf-zeros (%sub n 1)))))
 (sig nf-decimal (-> ((or int float)) Decimal))
 (define (nf-decimal a)
-  (cond ((int? a) (if (%eq? a 0) (Decimal (quote ()) 0) (Decimal (nf-vals (int-codes a)) (%sub (len (int-codes a)) 1))))
+  (cond ((int? a) (if (%eq? a 0) (Decimal (quote ()) 0) (let ((cs (int-codes a))) (Decimal (nf-vals cs) (%sub (len cs) 1)))))
         ((big? a) (let ((cs (codes-from (to-string a) 0))) (Decimal (nf-vals cs) (%sub (len cs) 1))))
         ((%feq a 0.0) (Decimal (quote ()) 0))
         (else (let ((s (%f2sym a))) (Decimal (nf-vals (sci-digits s 0)) (num-exp-at s 0))))))

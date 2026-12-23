@@ -27,9 +27,10 @@
   (cond ((alloc-node? n) #t)
         ((tag? n (quote A)) (if (tbl-has? by (call-head n)) #f #t))
         (else #f)))
-(define (collect-table sums by)
+(define (collect-table sums by) (reach-table sums (fn (s) (any? (fn (n) (collects-here? n by)) (sum-nodes s)))))
+(define (reach-table sums here?)
   (let ((cc (tbl-new 0)))
-    (begin (map (fn (s) (if (any? (fn (n) (collects-here? n by)) (sum-nodes s)) (tbl-put! cc (sum-id s) #t) 0)) sums)
+    (begin (map (fn (s) (if (here? s) (tbl-put! cc (sum-id s) #t) 0)) sums)
            (let go ((changed #t))
              (if changed
                  (go (fold-left (fn (ch s) (if (tbl-has? cc (sum-id s)) ch

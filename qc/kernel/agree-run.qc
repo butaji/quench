@@ -227,7 +227,7 @@
     (cond
       ((%eq? h (quote quote)) (ag-give j (Known (ag-item t 1)) k known))
       ((%eq? h (quote fn)) (ag-give j (Shut (ag-next j) (ag-names (ag-item t 1)) (ag-item t 2) env) k known))
-      ((%eq? h (quote let)) (ag-binds j (ag-late (ag-items (ag-item t 1))) (ag-item t 2) (ag-ahead j (ag-items (ag-item t 1)) env) k known))
+      ((%eq? h (quote let)) (let ((ps (ag-items (ag-item t 1)))) (ag-binds j (ag-late ps) (ag-item t 2) (ag-ahead j ps env) k known)))
       ((%eq? h (quote if)) (ag-run j (ag-item t 1) env (%cons (Pick (ag-item t 2) (ag-item t 3) env) k) known))
       ((%eq? h (quote reset)) (Mark (ag-item t 1) env k))
       ((%eq? h (quote shift)) (let ((x (ag-item t 1))) (if (sym? x) (Grab x (ag-item t 2) env k) (Lost (quote bad-shift)))))
@@ -353,7 +353,7 @@
 (define (ag-ends-form j t h env seen)
   (let ((at (fn (i) (ag-ends j (ag-item t i) env seen))))
     (cond ((%eq? h (quote if)) (ag-join (at 2) (at 3)))
-          ((%eq? h (quote let)) (ag-ends j (ag-item t 2) (fold (fn (b in) (ag-end-bind j b in seen)) (ag-ahead j (ag-items (ag-item t 1)) env) (ag-items (ag-item t 1))) seen))
+          ((%eq? h (quote let)) (let ((ps (ag-items (ag-item t 1)))) (ag-ends j (ag-item t 2) (fold (fn (b in) (ag-end-bind j b in seen)) (ag-ahead j ps env) ps) seen)))
           ((%eq? h (quote fn)) (OfKind (quote fn))) ((%eq? h (quote shift)) (Many)) ((%eq? h (quote begin)) (Many))
           ((%eq? h (quote %cons)) (ag-half-end (ag-end-val j (at 1)) (ag-end-val j (at 2))))
           (else (ag-ends-call j t h env seen)))))

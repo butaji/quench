@@ -193,7 +193,6 @@
       (let ((v (%load vs i))) (begin (if (%null? v) 0 (dict-place d (%load ks i) v)) (dict-refill d ks vs (%add i 1))))
       0))
 
-(define (int? v) (%eq? (%kind v) (quote int)))
 (define (ret? r) (if (%eq? (%kind r) (quote list)) (%eq? (%car r) RET) #f))
 (define (ints? a b) (if (%eq? (%kind a) (quote int)) (%eq? (%kind b) (quote int)) #f))
 (define (flt? v) (%eq? (%kind v) (quote float)))
@@ -212,9 +211,7 @@
         (if (%lt x 0) #t
             (if (%eq? x y) (str-lt a b (%add i 1)) (bool (%lt x y)))))))
 (define (join-text sep xs)
-  (if (%null? xs) EMPTY
-      (if (%null? (%cdr xs)) (tostr (%car xs))
-          (%symcat (%symcat (tostr (%car xs)) sep) (join-text sep (%cdr xs))))))
+  (tjoin (map tostr xs) sep))
 
 (define (cx-const v) (fn (env) v))
 (define (cx-bin f a b) (fn (env) (let ((x (a env))) (f x (b env)))))

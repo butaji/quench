@@ -30,7 +30,7 @@
     (begin (each (fn (b) (let ((n (if (bind-closed? st b) (if (big? (bind-value b)) CLOSED-BIG CLOSED) OPEN)) (x (bind-name b))) (%store t (tab-slot t x) (tab-with t x n)))) bs) t)))
 (sig units-of (-> (State (seq Bind) Expr IntTab) (seq Unit)))
 (define (units-of st bs main texts)
-  (let* ((how (closed-names st bs)) (at (exprs-in-binds bs)) (rows (tab-new (len bs))) (frees (tab-new (len bs))))
+  (let* ((how (closed-names st bs)) (at (exprs-in-binds bs)) (size (len bs)) (rows (tab-new size)) (frees (tab-new size)))
     (begin
       (each (fn (b) (let ((x (bind-name b))) (%store frees (tab-slot frees x) (tab-with frees x (all-free (bind-value b)))))) bs)
       (let* ((refs (fn (x) (names-at frees x)))

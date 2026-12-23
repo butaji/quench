@@ -70,8 +70,8 @@
                     (zip (form-pieces ls start 0 (quote ()) start (quote ())) (let-parts (%car ds))))
                (check-form file f ds)))))))
 (define (check-shape file)
-  (let ((ls (split-lines (bytes (%sys-read file)))))
+  (let* ((ls (split-lines (bytes (%sys-read file)))) (n (len ls)))
     (begin
-      (if (< 500 (len ls)) (breach file 1 (quote file) (%symcat (itos (len ls)) " lines > 500")) 0)
+      (if (< 500 n) (breach file 1 (quote file) (%symcat (itos n) " lines > 500")) 0)
       (map (fn (f) (check-chunk file f)) (forms ls))
       0)))

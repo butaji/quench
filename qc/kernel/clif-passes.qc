@@ -154,8 +154,7 @@
     ((Shift _ _) (fail (quote not-after-rename)))))
 (sig anf-op (-> (PCx sym (seq Expr) (-> (Expr) Expr)) Expr))
 (define (anf-op cx op es k)
-  (case op
-    (else (anf-list cx es (fn (args) (k (Op op args)))))))
+  (anf-list cx es (fn (args) (k (Op op args)))))
 (sig anf-tail (-> (PCx Expr) Expr))
 (define (anf-tail cx e) (anf cx e identity))
 (sig anf-atom (-> (PCx Expr (-> (Expr) Expr)) Expr))
@@ -179,7 +178,7 @@
     ((Apply f es) (free-list-p (%cons f es) p))
     ((Reset _) (fail (quote unrenamed)))
     ((Shift _ _) (fail (quote unrenamed)))))
-(define (free-sym x p) (if (mem? x (quote (#t #f))) (quote ()) (if (p x) (list x) (quote ()))))
+(define (free-sym x p) (case x ((#t #f) (quote ())) (else (if (p x) (list x) (quote ())))))
 (define (free-list-p es p) (if (%null? es) (quote ()) (union (free-p (%car es) p) (free-list-p (%cdr es) p))))
 
 (define (emit! cx i) (code! CUR (%cons i (code-at cx CUR))))

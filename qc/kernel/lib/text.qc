@@ -6,6 +6,7 @@
 (define (tpush-range s a b acc) (if (<= b a) acc (tpush-range s (+ a 1) b (%cons (%symbyte s a) acc))))
 (define (tpush s acc) (tpush-range s 0 (%byte-len s) acc))
 (define (tcodes-back s a b acc) (if (<= b a) acc (tcodes-back s a (- b 1) (%cons (%symbyte s (- b 1)) acc))))
+(define (tpiece s st i acc) (if (< st i) (%cons (tsub s st i) acc) acc))
 (define (tsub s i j) (%slice s i j))
 (define (tcodes s i j)
   (let* ((n (%byte-len s)) (a (clamp i 0 n)) (b (clamp j a n))) (tcodes-back s a b '())))

@@ -53,7 +53,7 @@
 
 (sig dtf-fit-tok (-> ((seq (or sym nil)) bool DtfTok) DtfTok))
 (define (dtf-fit-tok ss exact tok)
-  (match tok ((DtfLit text) tok) ((DtfField c n) (DtfField c (dtf-fit-width ss exact c n)))))
+  (match tok ((DtfLit _) tok) ((DtfField c n) (DtfField c (dtf-fit-width ss exact c n)))))
 (sig dtf-fit-width (-> ((seq (or sym nil)) bool int int) int))
 (define (dtf-fit-width ss exact c n)
   (case c
