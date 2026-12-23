@@ -95,7 +95,7 @@
          (locals (cfn-locals expr? pnames (cfn-lex-own own simple) body (cfn-annex expr? strict body)))
          (given (param-binds pnames (nm-set-of (soft-params (kids-of body)))))
          (extra (if expr? 0 (blocks-most (kids-of body) 0)))
-         (sc1 (%cons (InnerNames inner) (%cons (if evalv (WithObj (quote %evalvars)) (Marked (quote %evalless))) sc0)))
+         (sc1 (%cons (InnerNames inner) (%cons (if evalv (WithObj (quote %evalvars)) (Marked (quote %evalless))) (flagged (quote %repeat) sc0))))
          (enter (cfn-enter (sc-realm sc) own strict simple args? (arg-slots names (len own))))
          (mark (if arrow (fn (s) s) (fn (s) (fn-mark kind home s))))
          (fin (fn (sc2) (cfn-fin (mem? kind (quote (gen agen))) kind (sc-realm sc) (cfn-body expr? params body sc2 (app pnames (map sc-name locals)) inner)))))
