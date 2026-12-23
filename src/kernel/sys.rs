@@ -15,7 +15,7 @@ thread_local! {
     static KEPT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn set_args(args: &[String]) { ARGS.with(|a| *a.borrow_mut() = args.to_vec()) }
+pub fn set_args(args: Vec<String>) { ARGS.set(args) }
 
 pub fn yes(ok: bool) -> W { if ok { W::TRUE } else { W::FALSE } }
 
@@ -54,7 +54,7 @@ pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
     strs(m, &names)
 }
 
-pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { strs(m, &ARGS.with(|a| a.borrow().clone())) }
+pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { ARGS.with(|a| strs(m, &a.borrow())) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_str(write(a[0]).as_bytes()) }
 
