@@ -6,7 +6,7 @@ use cranelift_codegen::Context;
 use cranelift_codegen::RelocTarget;
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::ir::{self, ExternalName, Function, Signature, UserExternalName};
+use cranelift_codegen::ir::{ExternalName, Function, Signature};
 use cranelift_codegen::isa::OwnedTargetIsa;
 
 #[cfg(target_os = "macos")]
@@ -202,7 +202,6 @@ impl Body {
 
 struct Decl {
     name: String,
-    sig: Signature,
     shim: Option<usize>,
 }
 
@@ -250,19 +249,19 @@ impl Unit {
         Signature::new(self.isa.default_call_conv())
     }
 
-    pub fn declare(&mut self, name: &str, sig: &Signature) -> FuncId {
+    pub fn declare(&mut self, name: &str) -> FuncId {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim: None })
+        self.insert(name, Decl { name: name.to_string(), shim: None })
     }
 
-    pub fn callee(&mut self, name: &str, sig: &Signature) -> FuncId {
+    pub fn callee(&mut self, name: &str) -> FuncId {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
         let shim = self.shims.get(name).copied();
-        self.insert(name, Decl { name: name.to_string(), sig: sig.clone(), shim })
+        self.insert(name, Decl { name: name.to_string(), shim })
     }
 
     fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
@@ -273,17 +272,7 @@ impl Unit {
         id
     }
 
-    pub fn func_ref(&self, id: FuncId, func: &mut Function) -> ir::FuncRef {
-        let decl = &self.decls[id as usize];
-        let signature = func.import_signature(decl.sig.clone());
-        let name = func.declare_imported_user_function(UserExternalName { namespace: 0, index: id });
-        func.import_function(ir::ExtFuncData {
-            name: ExternalName::user(name),
-            signature,
-            colocated: decl.shim.is_none(),
-            patchable: false,
-        })
-    }
+    pub fn colocated(&self, id: FuncId) -> bool { self.decls[id as usize].shim.is_none() }
 
     pub fn define_all(&mut self, funcs: Vec<(FuncId, Function, std::path::PathBuf)>) -> Result<(), String> {
         let n = std::thread::available_parallelism().map_or(1, |n| n.get());
