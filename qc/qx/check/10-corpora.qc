@@ -21,7 +21,7 @@
 (define (source-of l) (-> ((seq int)) sym) (let ((t (text l))) (%slice t (+ 1 (%find t " " 0)) (%byte-len t))))
 (define (READS key)
   (case key
-    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
+    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/sink.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
     ((at-once) (app (program-reads (quote (x.lua x.js prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/ tests/lua-known-calls.lua tests/js-loops.js))))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
