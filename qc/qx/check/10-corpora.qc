@@ -13,7 +13,7 @@
 
 (define (CORE) (quote (qc/kernel/lib/list.qc qc/kernel/lib/table.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/facts.qc qc/kernel/slow.qc qc/kernel/surface.qc)))
 (define (LUA) (app (CORE) (quote (qc/kernel/lua qc/kernel/lang.qc qc/kernel/lib/ qc/qx/lua-main.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc qc/kernel/clif.qc qc/kernel/clif-ops.qc qc/kernel/clif-print.qc qc/kernel/heap.qc qc/kernel/shape.qc qc/kernel/layout.qc))))
-(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/spans.qc qc/kernel/told.qc qc/kernel/clean.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
+(define (OFFLINE-READS) (app (CORE) (quote (qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/spans.qc qc/kernel/rounds.qc qc/kernel/told.qc qc/kernel/paths.qc qc/kernel/carry.qc qc/kernel/versions.qc qc/kernel/clean.qc qc/kernel/apart.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/eval.qc qc/kernel/tagged.qc qc/kernel/typed.qc))))
 (sig program-reads (-> ((seq sym)) (seq sym)))
 (define (program-reads ws) (map source-of (keep (fn (l) (pair? l)) (split-lines (bytes (out-of (run-one (app (list (qx) (quote show) (quote sources)) ws))))))))
 (sig source-of (-> ((seq int)) sym))
@@ -22,7 +22,7 @@
   (case key
     ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
-    ((at-once) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/fork.qc qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/))))))
+    ((at-once) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/))))))
     ((laws) (app (CORE) (app (LIB) (quote (qc/kernel/laws.qc qc/kernel/kernel-laws.qc)))))
     ((residual) (app (CORE) (quote (qc/kernel/residual/))))
     ((heap) (app (CORE) (quote (qc/kernel/heap.qc qc/kernel/clif-ops.qc qc/kernel/heap-tests/))))
