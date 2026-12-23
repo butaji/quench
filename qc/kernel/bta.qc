@@ -330,7 +330,7 @@
 (define (per-site? fx l) (if (%eq (maker? fx l) 1) 1 (if (closed? fx l) 1 (%eq? (%load (%load (%load fx COLS) SLEAF) l) 4))))
 (define (runner? fx l)
   (let ((body (body-of fx l)))
-    (if (%lt (%mul 4 SHARE-SIZE) (tsize body)) #f (if (calls? fx l body) #f (applies? (%car (%load (%load fx INFO) l)) body)))))
+    (if (fits? body (%mul 4 SHARE-SIZE)) (if (calls? fx l body) #f (applies? (%car (%load (%load fx INFO) l)) body)) #f)))
 (define (applies? ps t)
   (case (%car t)
     ((K V) #f)
