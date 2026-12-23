@@ -31,7 +31,8 @@
     (held-again st (typed-part st r p n) s n)))
 (define (rare-named st known t) (watched st t (once-named st (rare-apart known (quote ()) t))))
 (define (slots-read st t) (let* ((s (loops-seen t)) (u (watched st t (unread st s t))) (k (watched st u (known-loads u)))) (watched st k (loop-slots st (if (%eq? k t) s (loops-seen k)) k 32))))
-(define (typed-from st t n) (let ((r (by-results st t))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-from st (slots-read st r) (%sub n 1)))))
+(define (typed-from st t n) (let ((r (by-results st t))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-after st r (slots-read st r) (%sub n 1)))))
+(define (typed-after st r t n) (if (same-code? st t r) r (typed-from st t n)))
 (define (by-results st t) (clean st (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))) 8))
 
 (define (with-consts st t)
@@ -446,4 +447,5 @@
         (else 0)))
 (define (fn? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote fn)) 0))
 (define PURE (ops-that OPS (quote total)))
-(define (pure-op? e) (if (%eq? (%kind e) (quote list)) (mem? (%car e) PURE) 0))
+(define PURE-SET (name-set PURE))
+(define (pure-op? e) (if (%eq? (%kind e) (quote list)) (if (sym? (%car e)) (if (hm-get PURE-SET (%car e)) #t #f) #f) 0))
