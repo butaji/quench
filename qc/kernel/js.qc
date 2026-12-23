@@ -255,6 +255,7 @@
   (each (fn (e) (if (if (index-from? (%load e 0) n) (has-flag? e 4) #f) (remove-entry o (%load e 0)) 0)) es))
 (define (own-entry o k) (-> (JSObject JSKey) (or Entry nil))
   (case (%load o 2)
+    ((object function) (find o k))
     ((array) (array-own o (%load o 3) k))
     ((string) (string-own o (%load o 3) k))
     ((typed) (typed-entry o k))
