@@ -22,7 +22,7 @@
 (define (source-of l) (-> ((seq int)) sym) (let ((t (text l))) (%slice t (+ 1 (%find t " " 0)) (%byte-len t))))
 (define (READS key)
   (case key
-    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
+    ((awfy awfy-slow awfy-cd awfy-long lua-heap) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (quote (tests/lua-loop-garbage.lua tests/lua-dead-slot.lua qc/kernel/spec.qc qc/kernel/clean.qc qc/kernel/simp.qc qc/kernel/kin.qc qc/kernel/sink.qc qc/kernel/frames.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc qc/kernel/mix.qc qc/kernel/descent.qc qc/qx/link.qc qc/qx/linked.qc bench/awfy/ bench/are-we-fast-yet)))))
     ((lua54) (app (program-reads (quote (x.lua prelude printer))) (app (LUA) (quote (tests/lua54/ src/)))))
     ((at-once) (app (program-reads (quote (x.lua prelude mix printer))) (app (LUA) (app (OFFLINE-READS) (quote (qc/kernel/hot.qc qc/qx/link.qc src/ tests/lua54/))))))
     ((wasm) (app (program-reads (quote (x.wasm prelude printer))) (app (CORE) (quote (qc/kernel/wa qc/kernel/syntax/wa qc/kernel/syntax/core.qc qc/kernel/lib/ qc/qx/wasm-main.qc qc/qx/langs.qc tests/wasm/ src/)))))
@@ -40,7 +40,7 @@
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     ((vm-gate) (quote (qc/kernel/heap.qc qc/kernel/layout.qc qc/kernel/ints.qc qc/kernel/lang.qc qc/kernel/shape.qc qc/kernel/js-env.qc qc/kernel/clif qc/kernel/lua src/kernel/ qc/qx/check/vm/ qc/qx/check/45-vm.qc)))
-    ((hot) (app (program-reads (quote (x.js prelude printer))) (quote (qc/kernel/hot.qc qc/qx/check/hot/ src/))))
+    ((hot) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (qc/kernel/hot.qc qc/qx/check/hot/ src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
