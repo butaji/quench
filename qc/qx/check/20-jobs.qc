@@ -42,12 +42,12 @@
 
 (define (cells-of row)
   (match row
-    ((Corpus name _ _ _ _ tiers _ _ _)
+    ((Corpus name _ _ _ _ tiers _ _)
      (map (fn (tier) (Cell name tier (map (fn (f) (Case f (want-of row f) (job-in row tier f))) (files row))))
           (keep (fn (tier) (picked? name tier)) tiers)))))
 (define (job-in row tier f)
   (match row
-    ((Corpus _ dir lang _ _ _ args chunk _)
+    ((Corpus _ dir lang _ _ _ args chunk)
      (if (%null? chunk) (job tier lang f args)
          (%cons dir (app (tested-run lang) (app (list (quote -e) chunk (%slice f (%byte-len dir) (%byte-len f))) args)))))))
 (define (CELLS) (concat-map cells-of (CORPORA)))
