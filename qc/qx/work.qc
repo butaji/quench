@@ -23,3 +23,6 @@
 (define (one-in s) (part-in (%sys-parse (text-or-empty s)) 0))
 (define (text-or-empty v) (if (%eq? (%kind v) (quote sym)) v ""))
 (define (tail-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) d (tail-in (%cdr d) (- i 1)))) (quote ())))
+(sig box-kind (-> (data) sym))
+(define (box-kind h)
+  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%alloc %cons) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
