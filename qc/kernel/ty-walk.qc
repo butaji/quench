@@ -138,6 +138,7 @@
                     ((%seg-bind) (let ((a (raised! st))) (begin (use! st t (%load st S-BOUND) op 0 e) (use! st (%car more) (Arrow (fresh) (list1 (kinds! st 1)) a a) op 1 e) a)))
                     ((%load) (let ((v (var! st (quote load)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Read (fresh) (known-index st (second es) env) v) op 0 e) v)))
                     ((%store) (if (pair? (%cdr more)) (let ((v (%car (%cdr more)))) (begin (use! st (%car more) (kinds! st 1) op 1 e) (use! st t (Wrote (fresh) (known-index st (second es) env) v) op 0 e) v)) (never! st)))
+                    ((%eq?) (begin (twin! st e t (%car more)) (row-type! st e op ts es env)))
                     (else (row-type! st e op ts es env))))))))))
 (data StateWord (StateWord (at (seq int)) (reader sym)))
 (sig state-word (-> (State Expr Env) StateWord))
