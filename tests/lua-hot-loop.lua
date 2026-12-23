@@ -1,0 +1,22 @@
+-- A loop that keeps running goes on in compiled code from the iteration where it stands: the compiler's image is mapped then, and every answer stays the same.
+local function mapped()
+  for l in io.lines("/proc/self/status") do
+    local kb = l:match("^RssFile:%s*(%d+)")
+    if kb then return tonumber(kb) end
+  end
+end
+local first = mapped()
+local function check(name, run, want)
+  for _ = 1, 6 do
+    local got = run()
+    assert(got == want, name)
+  end
+end
+check("for", function() local s = 0 for i = 1, 3000000 do s = (s + i) % 1000003 end return s end, 36)
+check("step down", function() local s = 0 for i = 3000000, 1, -3 do if i == 4 then break end s = (s + i) % 1000003 end return s end, 9)
+check("while", function() local i, s = 0, 0 while i <= 2000000 do i = i + 1 if i % 2 == 0 then goto next end s = s + 1 ::next:: end return s end, 1000001)
+check("repeat", function() local i = 0 repeat local j = i i = i + 1 until j == 2000000 return i end, 2000001)
+check("return", function() for i = 1, 1 << 40 do if i == 2000000 then return i end end end, 2000000)
+check("closures", function() local last for i = 1, 300000 do last = function() return i end end return last() end, 300000)
+assert(mapped() > 2 * first, "nothing was compiled")
+print("hot loop ok")
