@@ -194,13 +194,13 @@ impl Placed {
     }
 }
 
-/// Puts the literals of LOW at the next static address and its code into ARENA.
+/// Puts the literals of LOW, each text with its hash, at the next static address and its code into ARENA.
 fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
     let mut seen = std::collections::HashMap::new();
     for (i, &v) in low.data.iter().enumerate() {
-        let w = super::copy(m, v, &mut seen);
-        super::mem::set(table, i + 1, w);
+        super::mem::set(table, i + 1, super::copy(m, v, &mut seen));
+        super::ops::hash(m, super::mem::get(table, i + 1));
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
     let mut module = code::Unit::new(print::isa()?, SHIMS.map(|(n, f)| (n, f as usize)), keep);

@@ -6,10 +6,12 @@
       (def-data (%load r (R-GENFUNCP)) SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
       (def-data (%load r (R-ASYNCFUNCP)) SYM-TOSTRINGTAG (quote AsyncFunction) 4)
       (def-builtins fp (function-proto-rows))
+      (let ((f (js-get fp (quote apply)))) (if (obj? f) (realm-apply! r f) 0))
       (let ((thrower (make-throw-type-error r)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
                (def-accessor fp (quote arguments) thrower thrower 4)))
       (def-data fp SYM-HASINST (native-in r "[Symbol.hasInstance]" 1 (run1 this-any arg-any (fn (t v) (bool (if (callable? t) (ordinary-has-instance t v) #f))))) 0)
+      (let ((f (js-get fp SYM-HASINST))) (if (obj? f) (realm-hasinst! r f) 0))
       F)))
 
 (define (function-proto-rows)
