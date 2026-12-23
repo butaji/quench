@@ -10,7 +10,7 @@
 (define (array-key? t k m) (if (int? k) (if (%lt 0 k) (%le k m) #f) #f))
 (define (key-pos t k)
   (if (array-key? t k (%load t T-N)) k
-      (let ((j (if (weak-tab? t) (wfind (weak-body t) k) (own-pos t k))))
+      (let ((j (if (weak-tab? t) (wfind (%load t T-SLOTS) k) (own-pos t k))))
         (cond ((%le 0 j) (%add (ta-cap t) (%add j 1)))
               ((dead-array-key? t k) k)
               (else (lua-raise (quote "invalid key to 'next'")))))))

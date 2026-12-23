@@ -199,7 +199,6 @@
 (sig native-ctor (-> (sym int any) JSObject))
 (sig new-entry (-> (JSKey JSValue int) Entry))
 (sig create-on (-> (JSValue JSKey JSValue) Truth))
-(sig jbig-cmp (-> (BigInt BigInt) int))
 (sig ary-locale-item (-> (JSValue JSValue JSValue) sym))
 (sig lsort (-> ((seq JSValue) (-> (JSValue JSValue) any)) (seq JSValue)))
 (sig ty-off (-> (JSObject) int))
