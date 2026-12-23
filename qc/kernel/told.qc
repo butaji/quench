@@ -23,7 +23,7 @@
 (define (sn-holds? env t)
   (let ((x (item (%cdr t) 0)) (k (item (%cdr t) 1)))
     (if (if (sym? x) (%eq? (%kind k) (quote int)) #f)
-        (let ((f (sn-in env x SN-ANY))) (if (%eq (%car f) 4) (if (%le 0 k) (%lt k (sn-lo f)) #f) #f))
+        (let ((f (names-or env x SN-ANY))) (if (%eq (%car f) 4) (if (%le 0 k) (%lt k (sn-lo f)) #f) #f))
         #f)))
 (define (sn-tell-way st s env way t) (if (%null? way) t (sn-tell st s (sn-told env (%cdr way)) t)))
 (define (sn-tell-let st s env b bs done t)
