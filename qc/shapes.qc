@@ -7,7 +7,7 @@
    (pair (lits %eq?) (pair rterm (pair rterm nil))) rload rstore (pair (or rnode scalar) rterms)
    (pair (but quote let fn if reset shift %cons %car %cdr %null? %kind %alloc %eq? %load %store %slot %slot!) rterms)))
  (type rload (pair (lits %load %slot) (pair rterm (pair rterm nil))))
- (type snfact (pair int (pair int (pair int nil)))) (type snfacts (or nil (block int (seq (pair sym snfact))) (pair snfacts snfacts))) (type sndef (pair snfacts (pair names (pair rterm nil))))
+ (type snfact (pair int (pair int (pair int (or nil (pair sym nil)))))) (type snfacts (or nil (block int (seq (pair sym snfact))) (pair snfacts snfacts))) (type sndef (pair snfacts (pair names (pair rterm nil))))
  (type sndefs (or nil (block int (seq (pair sym sndef))) (pair sndefs sndefs))) (type snasks (or nil (block int (seq (pair sym names))) (pair snasks snasks))) (type snst (pair snfacts (pair snfacts (pair sndefs (pair snasks (pair sym (pair names names)))))))
  (type snmore (seq (pair sym snfact))) (type snway (or nil (pair int snmore))) (type snways (pair snway snway)) (type snlook (-> (rterm) (or nil (pair any nil)))) (type snrun (pair snfact snst)) (type sntest (pair snways snst))
  (takes sn-walk snlook snst snfacts rterm) (gives sn-walk snrun) (takes sn-binds snlook snst snfacts rbinds) (gives sn-binds (pair (or nil (pair snfacts nil)) snst)) (takes sn-values snlook snst snfacts rbinds) (gives sn-values (pair (or nil (pair snfacts nil)) snst))
@@ -54,7 +54,7 @@
  (takes global-val _ sym _) (takes global-store! _ sym) (takes loaded _ sym _) (takes sym-val _ sym) (gives const-in value))
 ((mix agree slow)
  (type namesyms2 (or nil (block int (seq (pair sym sym))) (pair namesyms2 namesyms2))) (type nameset (or nil (block int (seq (pair sym int))) (pair nameset nameset))) (takes once-named _ rterm) (gives once-named rterm) (takes names-bound rterm) (gives names-bound names) (takes named-twice rterm (pair nameset nameset)) (gives named-twice (pair nameset nameset)) (takes renewed _ nameset namesyms2 rterm) (gives renewed rterm) (takes renewed-name namesyms2 sym) (gives renewed-name sym)
- (takes sn-tell snlook snst snfacts rterm) (gives sn-tell rterm) (takes sn-tell-let snlook snst snfacts rbind rbinds rbinds rterm) (gives sn-tell-let rterm) (takes sn-tell-test snlook snst snfacts rterm) (gives sn-tell-test rterm)
+ (takes sn-from (or nil snfact) rterm) (gives sn-from rterm) (takes sn-cut snfacts rterm) (gives sn-cut (or nil snfact)) (takes sn-tell snlook snst snfacts rterm) (gives sn-tell rterm) (takes sn-tell-let snlook snst snfacts rbind rbinds rbinds rterm) (gives sn-tell-let rterm) (takes sn-tell-test snlook snst snfacts rterm) (gives sn-tell-test rterm)
  (type lterm (or (pair (lits K) (pair any nil)) (pair (lits V) (pair int nil)) lamnode
    letnode (pair (lits I) (pair int (pair lterm (pair lterm (pair lterm nil)))))
    (pair (lits R) (pair lterm nil)) (pair (lits H) (pair int (pair lterm nil))) usenode))

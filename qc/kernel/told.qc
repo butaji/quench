@@ -6,6 +6,7 @@
         ((%eq? (%car t) (quote if))
          (let ((r (sn-test st s env (cadr t))))
            (list (quote if) (sn-tell-test st s env (cadr t)) (sn-tell-way st s env (%car (%car r)) (caddr t)) (sn-tell-way st s env (%cdr (%car r)) (cadddr t)))))
+        ((pair? (sn-cut env t)) (sn-from (sn-cut env t) t))
         (else (map-term (fn (x) x) (fn (x) (sn-tell st s env x)) t))))
 (define (sn-tell-way st s env way t) (if (%null? way) t (sn-tell st s (sn-told env (%cdr way)) t)))
 (define (sn-tell-let st s env b bs done t)
