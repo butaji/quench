@@ -131,7 +131,15 @@
 (changes pm-once flag)
 (define (pm-once flag f) (if (%load flag 0) (quote ()) (begin (%store flag 0 #t) (f) (quote ()))))
 (define (pm-rx-thunk rx ful v) (fn () (pm-rx-job rx ful v)))
-(define (pm-then-core p rf rr)
+(define (framed rx)
+  (if (hosted?)
+      (let* ((h (to-object (%load (cur-world) (W-HOST)))) (f (js-get h (quote frame))) (enter (fn () (js-put h (quote frame) f #t))))
+        (match rx
+          ((DirectReact step) (DirectReact (fn (v) (begin (enter) (step v)))))
+          ((JsReact cap g) (if (%null? g) rx (JsReact cap (native EMPTY 1 (fn (this args nt) (begin (enter) (js-call g this args)))))))))
+      rx))
+(define (pm-then-core p rf rr) (pm-react p (framed rf) (framed rr)))
+(define (pm-react p rf rr)
   (let ((d (promise-data p)))
     (match d
       ((Promise s v rs _ r)
