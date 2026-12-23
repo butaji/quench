@@ -169,11 +169,7 @@ impl Mem {
         *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, w: W) { self.strs.borrow_mut().insert(str_bytes(w).to_vec(), w); }
-
-    /// The same for a text that another process holds at `at`, with the bytes of `w`.
-    pub fn keep_as(&self, w: W, at: W) { self.strs.borrow_mut().insert(str_bytes(w).to_vec(), at); }
-    pub fn kept(&self, w: W) -> bool { self.strs.borrow().get(str_bytes(w)) == Some(&w) }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
@@ -210,10 +206,6 @@ impl Mem {
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
 
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
-
-    pub fn statics_bytes(&self, from: u64) -> Vec<u8> {
-        unsafe { std::slice::from_raw_parts(from as *const u8, (self.static_next() - from) as usize) }.to_vec()
-    }
 
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
     pub fn made(&self) -> [(u64, usize); 3] {

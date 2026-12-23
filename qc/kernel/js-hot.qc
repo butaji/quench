@@ -30,7 +30,7 @@
   (let ((shell (cfn kind home params body expr? name sc)) (hot (heated sc)))
     (if (if (%null? hot) #t (%null? text)) (shell (quote ()))
         (match hot
-          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (warmed heat (shell (quote ())) (fn () (fn-unit (node-with (again) text) kind home name (cold-sc sc)))))))
+          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (warmed heat (shell (quote ())) (fn () (kept-none (fn-unit (node-with (again) text) kind home name (cold-sc sc))))))))
           (else (shell (quote ())))))))
 (changes warmed heat)
 (sig warmed (-> (Heat Routine (-> () (seq any))) Warm))
@@ -44,6 +44,8 @@
 (sig node-text (-> (Tree) (or sym nil)))
 (define (node-text t)
   (case (tag t) ((FuncDecl) (sym-or-none (kid t 7))) ((FuncExpr) (sym-or-none (kid t 6))) ((Arrow) (sym-or-none (kid t 5))) (else (quote ()))))
+(sig kept-none (-> ((seq any)) (seq any)))
+(define (kept-none u) (if (%null? u) u (%cons (quote ()) u)))
 (sig fn-unit (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any)))
 (define (fn-unit t kind home name sc)
   (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list sc kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list sc kind home (kids t 2) (kid t 3) #f name))))

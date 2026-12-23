@@ -1,5 +1,4 @@
 
-pub mod jit;
 mod mem;
 pub mod native;
 mod ops;
@@ -83,7 +82,7 @@ pub fn outcome(w: W) -> Result<String, String> {
 }
 
 fn needs_literal(s: &str) -> bool {
-    s.is_empty() || s == "nil" || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
+    s.is_empty() || s == "nil" || s == "." || s.starts_with('#') || s.chars().any(|c| c.is_whitespace() || "()\";'`,\\".contains(c)) || (s.starts_with(|c: char| "+-.iInN".contains(c)) && s.parse::<f64>().is_ok())
         || s.trim_start_matches(['+', '-']).trim_start_matches('.').starts_with(|c: char| c.is_ascii_digit())
 }
 

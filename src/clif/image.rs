@@ -27,14 +27,6 @@ pub fn emit(base: usize, n: usize, compile: impl FnOnce(&mut Arena) -> R<Vec<usi
     Ok(bytes)
 }
 
-/// Maps the code of an image file at `base`. `offset` is page aligned.
-pub fn map_image(file: &std::fs::File, offset: u64, base: usize, len: usize) -> R<Arena> {
-    if !(HEAD..=isize::MAX as usize).contains(&len) {
-        return Err("invalid code image length".into());
-    }
-    Arena::file(base, file, offset, len).map_err(|e| e.to_string())
-}
-
 pub struct Executable {
     arena: Arena,
     offsets: Vec<usize>,
