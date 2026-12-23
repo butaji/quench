@@ -1,16 +1,3 @@
-(data (Term bare) (Number (i int)) (Real (f float)) (Word-of (x sym)) (Nothing (n nil)) (Both (p (pair Term Term))))
-(data Expr
-  (Name (x sym))
-  (Lit (value Term))
-  (Fun (params (seq sym)) (body Expr))
-  (Let (binds (seq Bind)) (body Expr))
-  (If (test Expr) (then Expr) (other Expr))
-  (Do (all (seq Expr)))
-  (Op (op sym) (args (seq Expr)))
-  (Apply (head Expr) (args (seq Expr)))
-  (Reset (body Expr))
-  (Shift (k sym) (body Expr)))
-(data Bind (Bind (name sym) (value Expr)))
 (data OpRow (OpRow (needs (seq sym)) (gives sym)))
 (data Type
   (Kinds (id int) (mask int))
