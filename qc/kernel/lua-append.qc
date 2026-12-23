@@ -51,6 +51,6 @@
           ((concat-ok? (slot env i))
            (let ((p (concat-part (slot env i)))) (begin (ropes-put x (%cons (%cons i (coll-grow (list1 p) (tlen p) (concat-part v))) rs)) 0)))
           (else (begin (frame-put env i (concat-apply (slot env i) v da db)) 0)))))
-(define (cs-append at a b line sc tail) (-> (int Expr Expr int Scope Act) Act)
+(define (cs-append at a b line sc tail)
   (let* ((da (site-at line a sc)) (db (site-at line b sc)) (rhs (cx b sc)))
     (fn (env) (begin (coll-add env at (rhs env) da db) (tail env)))))

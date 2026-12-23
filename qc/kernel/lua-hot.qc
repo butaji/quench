@@ -18,6 +18,8 @@
 (define (func-routine sc ps va body start)
   (maybe-traced (level-run (push (Border) sc) ps va body (fn (lsc) (cblock (stmts-in body) (mark-cells #f lsc)))) start ps sc))
 (define (fn-routine sc ps va body start) (-> (Scope (seq sym) bool Block int) Routine)
+  (if (bare? (stmts-in body) sc) (level-run (push (Border) sc) ps va body (fn (lsc) (body-code (stmts-in body) (mark-cells #f lsc)))) (kept-routine sc ps va body start)))
+(define (kept-routine sc ps va body start) (-> (Scope (seq sym) bool Block int) Routine)
   (let ((run (func-routine sc ps va body start))) (if (self-on? sc) (pended run) (fn (env this n a b c more) (ret-vals (run env this n a b c more))))))
 (define (pend! r) (-> (Done) int) (changes prog) (begin (%store (prog) S-PENDING r) 0))
 (define (pended run) (-> (DoneRun) Routine) (fn (env this n a b c more) (begin (pend! (run env this n a b c more)) (quote ()))))
