@@ -44,14 +44,11 @@
       (if (%null? t) acc
           (if (%eq? (%car t) (quote quote)) acc
               (box-ops (%cdr t) (box-ops (%car t) (let* ((op (plain-slot (text-or-empty (%car t)))) (k (box-kind op))) (if (%eq? k (quote none)) acc (%cons (%cons op k) acc))))))) acc))
-(sig box-kind (-> (data) sym))
-(define (box-kind h)
-  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%alloc %cons) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
 (sig kept-in (-> (data) data))
 (define (kept-in terms)
   (if (%null? terms) (quote ())
       (let ((t (part-in terms 0)))
         (%cons (app (map (fn (p) (list (%car p) (%cdr p))) (box-ops t (quote ())))
-                    (map (fn (r) (let ((d (one-in r))) (list (%sys-show (part-in d 0)) (quote place) (part-in d 2) (part-in d 1))))
+                    (map (fn (r) (let ((d (one-in r))) (list (%sys-show (part-in d 0)) (quote place) (part-in d 2) (part-in d 1) (part-in d 3))))
                          (type-faults (list "" (quote ()) (list (quote %add) t 0) (quote ())))))
                (kept-in (tail-in terms 1))))))
