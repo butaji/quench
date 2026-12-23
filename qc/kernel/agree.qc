@@ -393,7 +393,7 @@
 (define (ag-called j f g as bs m)
   (let ((r (ag-same j f g m)))
     (match r
-      ((Met m2) (let ((s (ag-all-same j as bs m2))) (match s ((Met _) s) (else (ag-aside j (fn () (ag-shaped j f g as bs m (quote ()))))))))
+      ((Met m2) (let ((s (ag-all-same j as bs m2))) (match s ((Met _) s) (else (match f ((Thing _) s) (else (ag-aside j (fn () (ag-shaped j f g as bs m (quote ()))))))))))
       (else (match f ((Thing _) (ag-differ f g)) (else (ag-aside j (fn () (ag-shaped j f g as bs m (quote ()))))))))))
 (sig short-text (-> (sym) sym))
 (define (short-text t) (if (%lt 40 (%byte-len t)) (%slice t 0 40) t))
@@ -423,14 +423,15 @@
 (define (ag-say what why) (begin (%sys-out 2 (%symcat (quote "mix: ") (%symcat what (%symcat why (%symbytes (quote (10))))))) 0))
 (sig apart (-> (sxb any any) (seq sym)))
 (define (apart st before after)
-  (let* ((fuel (%add 20000 (%mul 10 (term-size before)))) (try (fn (own more) (apart-with st before after fuel own (Bare) more))) (r (try 0 0)))
+  (let* ((fuel (%add 20000 (%mul 20 (term-size before)))) (try (fn (own more) (apart-with st before after fuel own (Bare) more))) (r (try 0 0)))
     (if (%null? r) r
-        (let ((r2 (if (%eq (occ (quote %alloc) before) 0) r (try 1 SHARED-MOST)))) (if (%null? r2) r2 (try 2 SHARED-MOST))))))
-(define SHARED-MOST 4)
+        (let* ((blocks (occ (quote %alloc) before)) (r2 (if (%eq blocks 0) r (try 1 blocks)))) (if (%null? r2) r2 (try 2 blocks))))))
+(sig ag-ended (-> (Judge Met) Met))
+(define (ag-ended j r) (match r ((Met _) r) (else (if (ag-spent? j) (Apart (quote too-long)) r))))
 (sig apart-with (-> (sxb any any int int Tree int) (seq sym)))
 (define (apart-with st before after fuel own shared more)
   (match (judging st fuel own (ag-params after (Bare)) (ag-params before (Bare)) shared
-                  (fn (j) (ag-meet j (ag-run j before (Bare) (quote ()) (quote ())) (ag-run j after (Bare) (quote ()) (quote ())) (quote ()) (Bare))))
+                  (fn (j) (ag-ended j (ag-meet j (ag-run j before (Bare) (quote ()) (quote ())) (ag-run j after (Bare) (quote ()) (quote ())) (quote ()) (Bare)))))
     ((Verdict r shared2 blames)
       (match r ((Met _) (quote ()))
         (else (if (if (%lt 0 blames) (%lt 0 more) #f) (apart-with st before after fuel own shared2 (%sub more 1))
