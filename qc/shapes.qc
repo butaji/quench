@@ -183,3 +183,4 @@
  (takes real-roots _ lterm lplace _) (gives real-roots ints) (gives answered ints) (gives written-roots ints) (gives maybe-roots ints) (gives kept-roots ints)
  (gives asks-of asks) (gives given-asks asks) (gives sent-asks sent) (gives any-writes ints) (gives any-of ints)
  (takes holds-block? _ lterm) (takes node-at lterms int) (gives node-at lterm) (takes remembers? _ lamnode) (takes private-write _ lamnode _) (takes remembers-by? _ int int lterm testnode) (takes known _ lterm _ bool) (gives known known) (takes top-binds _ lterm ints) (gives top-binds ints) (takes made-fns _ lterm) (gives made-fns (seq lamnode)))
+((surface) (takes expand data) (gives expand data))
