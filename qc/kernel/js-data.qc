@@ -249,4 +249,7 @@
 (sig private-set-in (-> (JSValue PrivKey JSValue Realm) JSValue))
 (sig priv-ref (-> (sym Scope) (-> (Env) PrivKey)))
 (sig regexp-compile (-> (sym sym) ReProg))
+(sig install-error (-> (Realm JSObject) JSObject))
+(sig install-dispose (-> (Realm JSObject) JSObject))
+(sig install-regexp (-> (Realm JSObject) JSObject))
 (data CallArgs (CallArgs (this JSValue) (args (seq JSValue))))
