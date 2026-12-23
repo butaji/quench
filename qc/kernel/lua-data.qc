@@ -35,6 +35,8 @@
 (sig set-via-meta (-> (Value Value Value Site int) Value))
 (sig field-get (-> (Cache Value Value Site) Value))
 (sig field-from (-> (Cache LuaTable Value Site) Value))
+(sig class-own (-> (Cache LuaTable) Value))
+(sig field-missing (-> (Cache LuaTable Value Site) Value))
 (sig method-get (-> (Cache Value Value Site) Value))
 (sig field-above (-> (Cache LuaTable Value Value Site) Value))
 (sig meta-from (-> (Cache LuaTable Value) Value))

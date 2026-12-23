@@ -368,7 +368,7 @@
   (app (list (list "aot" (aot-image)) (list "aot.lower" (lowerer!)))
           (concat (map (fn (l) (list (list (%symcat "aot.compiler." (%sys-text l)) (compiler-image l)) (list (%symcat "aot.links." (%sys-text l)) (%symcat (main-image (%sys-text l)) ".links")))) (quote (lua js))))))
 (define (cmd-show ws)
-  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies))
+  (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
         ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
         (else (show-program ws))))
 (define (show-program ws)
