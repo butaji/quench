@@ -48,7 +48,26 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
 
-TypeScript, WebAssembly and AOT executables come later.
+WebAssembly and AOT executables come later.
+
+## TypeScript
+
+`quench app.ts` runs a script and `app.mts` a module, with no build step. Types are not checked and namespaces are refused.
+
+`number` makes a program faster and never changes its answers. A variable that the types show to hold a float stays a raw float, so arithmetic skips the whole-number test that JS needs after each step. A value that breaks its annotation takes the JS path ([tests/ts-types.ts](tests/ts-types.ts)).
+
+| Program | JS ms | TS ms | Gain | CPU gain |
+| --- | --- | --- | --- | --- |
+| mandelbrot | 318 | 205 | 1.55 | 1.51 |
+| spring | 527 | 389 | 1.35 | 1.43 |
+| spectral | 516 | 427 | 1.21 | 1.19 |
+| rays | 867 | 764 | 1.14 | 1.20 |
+| matmul | 631 | 570 | 1.11 | 1.10 |
+| nbody | 1001 | 911 | 1.10 | 1.15 |
+| sieve | 861 | 847 | 1.02 | 1.02 |
+| geometric mean | | | 1.20 | 1.22 |
+
+Medians of 5 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 5`. With `--no-jit` types change nothing measurable.
 
 ## Build
 
@@ -58,7 +77,7 @@ cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
 target/release/qx build                       # writes target/quench
 target/quench app.lua
-target/quench app.js
+target/quench app.js                         # or app.ts, app.mts
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -77,7 +96,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | `qx parse LANG FILE` | Parse QC, Lua or JavaScript with the QC grammars |
 | `qx show count [FILE]` | Count untyped places in every program, or in one. One unit is one operand of one operation in one function whose type is not proven; `qx show types FILE` lists them. `misfits` are stores and arguments outside their declared type. `live-functions` get and return values; when that number falls, a lower place count is not real |
 | `qx show call-costs FILE` | Inspect the binding-time analysis of JS or Lua before specialization. Each named entry shows its cached size, whole-call mark and parameter classes. See `whole-mark`, `kept-call?` and `ann-param` for the encoding. These are compiler estimates, not measured instruction counts. |
-| `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. These are raw P1 findings before subtracting the empty program and QC reference. |
+| `qx show jones-places FILE` | List the type checker findings for generated JS or Lua functions counted by the second field of `qx show jones FILE`. P1 includes the runtime bindings from the language entry point. An unbound operand in a generated function fails the Jones measurement before baseline subtraction. |
 | `qx check jones-lua` / `qx check jones-js` | Report excess syntax, untyped operands, work and conditionals per fixture. Subtract the empty program and paired QC reference before summing positive differences. Use `qx check jones-speed` for executed instruction budgets. |
 | `qx check residual-laws` | Run all residual checks with one mix image. For shorter runs use `ends-laws`, `parser-p1-laws`, `residual-p1-laws`, `typed-laws` or `step-laws` individually with `qx check`. |
 | `qx prof CMD ARGS` | Instructions per QC function |
@@ -90,7 +109,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
 | [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
 | [`tests/`](tests) | The Lua suite and test262 |
-| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness |
+| [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness, TypeScript against its erased JS |
 
 ## Contributing
 
