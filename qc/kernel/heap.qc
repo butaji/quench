@@ -40,8 +40,7 @@
      (if (%ptr? h) (let ((a (gc-set S-IN-REFILL 0)) (b (gc-set S-QUIET 0))) (h n))
          (gc-set S-IN-REFILL 2)))))
 (gc-used-end (fn (l) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1)) l)))
-(gc-free-words (fn (l le) (if (%lt (%add l 8) le) (if (if (gc-blank? (%peek l)) (gc-blank? (%peek (%add l 8))) 0) (gc-free-words (%add l 16) le) (gc-used-next l)) (gc-free-last l le))))
-(gc-free-last (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) le (gc-used-next l)) le)))
+(gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
 (gc-find

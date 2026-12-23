@@ -91,7 +91,7 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [OUT [lua|js...]]` | Write the `quench` binary, with Lua and JavaScript in it, or only with the named ones |
+| `qx build [OUT [lua\|js...]]` | Write the `quench` binary, with Lua and JavaScript in it, or only with the named ones |
 | `qx build node [OUT]` | Write the `node` binary (Linux x86-64; it needs glibc, and OpenSSL 3 for `crypto` and `tls`) |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
