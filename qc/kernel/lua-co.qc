@@ -91,7 +91,7 @@
 (define (co-wrap-fn co)
   (fn (this n a b c more)
     (let ((r (co-resume co (args-list n a b c more))))
-      (if (truthy? (%car r)) (%cdr r) (lua-raise (first (%cdr r)))))))
+      (if (truthy? (%car r)) (results (%cdr r)) (lua-raise (first (%cdr r)))))))
 (define (co-unwind c)
   (if (%load c CO-FRESH) (list1 #t)
       (let ((r (co-run c (fn () (lua-raise CLOSE-SIG)))))
