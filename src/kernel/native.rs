@@ -120,37 +120,32 @@ const SHIMS: [(&str, *const ()); 11] = {
 /// What the lowerer gives, as words of the scratch memory it was read into.
 struct Lowered { data: Vec<W>, codes: Vec<(usize, String)>, syms: std::collections::HashMap<String, usize>, unit: W, exports: Vec<W> }
 
-/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the path of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
+/// Lowers SRC, a whole program when WORLD is a list of imports, with BY: the name of a lowerer image, or the lowering function's term to walk. The result lives in the returned memory.
 fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem, Lowered), String> {
     let whole = if super::pair(world) { std::str::from_utf8(src).map_err(|e| e.to_string())?.to_string() } else { whole_program(src)? };
     let whole = if world == W::NIL { whole } else { format!("(world {} {whole}\n)", write(world)) };
-    let text = match super::name(by) {
-        Some(image) => lower_native(image.as_ref(), &whole, state, table)?,
-        None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
-    };
     let m = Mem::new();
-    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
+    let out = match super::name(by) {
+        Some(image) => {
+            let keep = if keeper().is_some() { image } else { "" };
+            run_file(image, vec![keep.into(), whole, state.to_string(), table.to_string()], |w| Ok(super::copy(&m, w, &mut std::collections::HashMap::new())))?
+        }
+        None => {
+            let text = super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?;
+            *super::read(&m, text.as_bytes())?.last().ok_or("clif: the lowerer gave nothing")?
+        }
+    };
     let low = decode(out)?;
     Ok((m, low))
 }
+
+/// Where qx keeps the bodies of functions between runs; quench keeps none.
+fn keeper() -> Option<std::path::PathBuf> { std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")) }
 
 fn whole_program(src: &[u8]) -> Result<String, String> {
     let m = Mem::new();
     let [whole] = super::read(&m, super::whole(src)?.as_bytes())?[..] else { return Err("a program is one expression".into()) };
     Ok(write(whole))
-}
-
-fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("qx-lower-{}-{:?}", std::process::id(), std::thread::current().id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
-    std::fs::write(&input, whole).map_err(|e| e.to_string())?;
-    let quench = std::env::current_exe().map_err(|e| e.to_string()).map(|exe| if exe.ends_with("qx") { exe.with_file_name("quench") } else { exe })?;
-    let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
-    let text = std::fs::read(&output);
-    let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
-    String::from_utf8(text).map_err(|e| e.to_string())
 }
 
 fn decode(out: W) -> Result<Lowered, String> {
@@ -277,21 +272,29 @@ fn file(head: [u64; 10], code: &[u8], made: [(u64, usize); 3]) -> Vec<u8> {
 pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), String> {
     let host = super::name(world) == Some("host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
-    let m = Mem::at(base + STATICS_AFTER);
-    let (imports, code_base, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
-        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), (texts, _)] => { items(texts).into_iter().for_each(|t| { super::ops::keep(&m, super::car(t), super::cdr(t)); }); m.static_from(statics as u64); (imports, code as u64, key as u64) }
-        _ if host => (W::NIL, base, 0),
-        _ => (world, base, 0),
+    let texts = if let [_, _, _, _, texts] = items(world)[..] { items(texts) } else { Vec::new() };
+    // The lowerer runs at the same addresses, so this memory opens once to learn where it starts and again to be filled.
+    let open = |at: Option<i64>| {
+        let m = Mem::at(base + STATICS_AFTER);
+        texts.iter().for_each(|&t| { super::ops::keep(&m, super::car(t), super::cdr(t)); });
+        at.into_iter().for_each(|at| m.static_from(at as u64));
+        m
     };
-    let at = m.static_next();
-    let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
+    let (imports, code_base, statics, key) = match items(world).into_iter().map(|w| (w, super::int(w))).collect::<Vec<_>>()[..] {
+        [(imports, _), (_, Some(code)), (_, Some(statics)), (_, Some(key)), _] => (imports, code as u64, Some(statics), key as u64),
+        _ if host => (W::NIL, base, None, 0),
+        _ => (world, base, None, 0),
+    };
+    let (state, at) = { let m = open(statics); (m.state_addr(), m.static_next()) };
+    let (_scratch, low) = lower_for(src, state, at, imports, by)?;
+    let m = open(statics);
     let (mut map, mut rows) = (String::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, |arena| {
-        let placed = place(&m, &low, arena, std::env::current_exe().ok().filter(|exe| exe.ends_with("qx")).map(|exe| exe.with_file_name("qx-fn")))?;
+        let placed = place(&m, &low, arena, keeper())?;
         let linked = &placed.linked;
         let mut printed: Vec<_> = placed.printed.iter().collect();
         printed.sort_by_key(|f| linked.addr(f.1));
-        map = printed.into_iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
+        if keeper().is_some() { map = printed.into_iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect() }
         rows = low.exports.iter().map(|&row| {
             let row = items(row);
             let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
@@ -315,11 +318,10 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let links = if rows.is_empty() { String::new() } else { format!("(({}) {} {} {} ({texts}))", rows.join(" "), end(code_base + code.len() as u64), end(m.static_next()), key as i64) };
     drop(m);
     if super::name(world).is_some() && !host {
-        let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
-        std::fs::write(&path, &out).map_err(|e| e.to_string())?;
-        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
-        let _ = std::fs::remove_file(&path);
-        let Done(m, start) = ready?;
+        let mut ready = code::unnamed().map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut ready, &out).map_err(|e| e.to_string())?;
+        let span = Span { file: ready, at: 0, len: out.len() as u64 };
+        let Done(m, start) = run_with(Vec::new(), move || run_here(span, |w| w.0))?;
         let made = m.made();
         out = file(head(made, start), &code, made);
     }
@@ -333,10 +335,14 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
+/// Runs the image that this executable holds as NAME, or the one in the file NAME.
+pub fn run_file<T>(name: &str, args: Vec<String>, say: impl FnOnce(W) -> Result<T, String>) -> Result<T, String> {
+    let own = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| super::image::program(&exe.to_string_lossy(), name))?;
+    run_image(own.map_or_else(|| Span::whole(name), Ok)?, args, say)
+}
 
-/// Runs IMAGE and gives its value as SAY makes it a text.
-pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+/// Runs IMAGE and gives what SAY makes of its value.
+pub fn run_image<T>(image: Span, args: Vec<String>, say: impl FnOnce(W) -> Result<T, String>) -> Result<T, String> {
     let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
     let v = say(W(w));
     drop(m);

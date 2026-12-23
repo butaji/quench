@@ -54,6 +54,13 @@ pub fn list_dir(m: &Mem, a: &[W]) -> Result<W, Fault> {
     strs(m, &names)
 }
 
+/// N bytes of a file from AT on, or from -AT before its end.
+pub fn read_part(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (at, n) = (m.int(a[1]).ok_or("%sys-read-part: a place")?, m.int(a[2]).and_then(|n| usize::try_from(n).ok()).ok_or("%sys-read-part: a length")?);
+    let part = super::image::Span::whole(&arg(a, 0)).and_then(|s| s.read((at + if at < 0 { s.len as i64 } else { 0 }) as usize, n).map_err(|e| e.to_string()));
+    part.map_or(Ok(W::NIL), |b| m.alloc_str(&b))
+}
+
 pub fn args(m: &Mem, _: &[W]) -> Result<W, Fault> { strs(m, &ARGS.with(|a| a.borrow().clone())) }
 
 pub fn show(m: &Mem, a: &[W]) -> Result<W, Fault> { m.alloc_str(write(a[0]).as_bytes()) }
