@@ -26,12 +26,12 @@ fn main() {
     }
 }
 
-/// qx runs its driver as an image named by the driver's text, the operations of the binary and the printer that printed it. A new printer's image is built by an image of the same driver text; only a new driver text is walked once, and the walked driver checks and builds its image.
+/// qx runs its driver as an image named by the driver's text, the operations of the binary and the binary itself. A new binary's image is built by an image of the same driver text; only a new driver text is walked once, and the walked driver checks and builds its image.
 fn drive(args: Vec<String>) -> Result<(), String> {
     let files = ql::kernel::files("driver")?;
     let texts = files.iter().map(|f| source(f)).collect::<Result<Vec<_>, String>>()?;
     let same = format!("driver.{:016x}.", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), (&texts, ql::kernel::native::ops_fingerprint())));
-    let (dir, name) = (format!("{}/target/qx-image", args[1]), format!("{same}{:016x}.img", ql::kernel::native::host_key(&texts.concat())?));
+    let (dir, name) = (format!("{}/target/qx-image", args[1]), format!("{same}{:016x}.img", std::hash::BuildHasher::hash_one(&ql::kernel::Fixed::default(), std::fs::metadata(&args[0]).and_then(|m| m.modified()).ok())));
     let image = format!("{dir}/{name}");
     if !std::path::Path::new(&image).exists() {
         let seed = vec![args[0].clone(), args[1].clone(), "seed".into(), name];
