@@ -1,0 +1,84 @@
+{
+ "messages": {
+  "en": {
+   "cart": "{name} has {n, plural, =0 {no items} one {# item} other {# items}} in the cart",
+   "invite": "{gender, select, female {She} male {He} other {They}} invited {n, plural, one {a friend} other {# friends}} to {team}"
+  },
+  "pl": {
+   "cart": "{name} ma {n, plural, =0 {pusty koszyk} one {# produkt} few {# produkty} many {# produktów} other {# produktu}} w koszyku",
+   "invite": "{team}: zaproszono {n, plural, one {# osobę} few {# osoby} other {# osób}}"
+  },
+  "es": {
+   "cart": "{name} tiene {n, plural, =0 {el carrito vacío} one {# artículo} other {# artículos}}",
+   "invite": "Invitó a {n, plural, one {un amigo} other {# amigos}} a {team}"
+  }
+ },
+ "calls": [
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 0
+   }
+  ],
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 1
+   }
+  ],
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 3
+   }
+  ],
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 5
+   }
+  ],
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 22
+   }
+  ],
+  [
+   "cart",
+   {
+    "name": "Ada",
+    "n": 112
+   }
+  ],
+  [
+   "invite",
+   {
+    "gender": "female",
+    "n": 1,
+    "team": "Core"
+   }
+  ],
+  [
+   "invite",
+   {
+    "gender": "male",
+    "n": 4,
+    "team": "Core"
+   }
+  ],
+  [
+   "invite",
+   {
+    "gender": "x",
+    "n": 12,
+    "team": "Core"
+   }
+  ]
+ ]
+}
