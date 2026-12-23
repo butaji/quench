@@ -26,6 +26,23 @@ check(obj, undefined);
 Object.setPrototypeOf(obj, {x: 7});
 check(obj, 7);
 check(new Proxy(obj, {get() { return 8; }}), 8);
+const grandparent = {x: 9};
+const parent = Object.create(grandparent);
+const leaf = Object.create(parent);
+check(leaf, 9);
+check(leaf, 9);
+parent.x = 10;
+check(leaf, 10);
+delete parent.x;
+check(leaf, 9);
+Object.defineProperty(grandparent, "x", {
+  get() { return this.y; },
+  configurable: true
+});
+leaf.y = 11;
+check(leaf, 11);
+Object.setPrototypeOf(parent, {x: 12});
+check(leaf, 12);
 check(3, undefined);
 check("abc", undefined);
 let caught = false;
