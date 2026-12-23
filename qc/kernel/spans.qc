@@ -77,8 +77,12 @@
     (let ((r (sn-args st s env (if (sym? h) (%cdr t) t) (quote ()))))
       (cond ((any? (fn (f) (%eq (%car f) 0)) (%car r)) (%cons SN-NONE (%cdr r)))
             ((not (sym? h)) (%cons SN-ANY (%cdr r)))
-            ((pair? (names-get (sn-defs s) h)) (let ((s2 (sn-asked (sn-given (%cdr r) h (sn-params s h) (%car r)) h))) (%cons (sn-known s2 h) s2)))
+            ((pair? (names-get (sn-defs s) h)) (let ((s2 (sn-asked (sn-opened st (%cdr r) h (sn-params s h) (%car r)) h))) (%cons (sn-known s2 h) s2)))
             (else (%cons (sn-made h (%car r)) (%cdr r)))))))
+(define (sn-opened st s h ps as)
+  (let ((s2 (sn-given s h ps as)))
+    (if (if (%null? (sn-old s)) (pair? (names-get (sn-facts s) h)) #t) s2 (sn-turned (sn-run st (sn-state (sn-facts s2) (sn-old s2) (sn-defs s2) (sn-asks s2) h (sn-live s2) (sn-todo s)) h) (sn-by s)))))
+(define (sn-turned s by) (sn-state (sn-facts s) (sn-old s) (sn-defs s) (sn-asks s) by (sn-live s) (sn-todo s)))
 (define (sn-args st s env as got) (if (pair? as) (let ((r (sn-walk st s env (%car as)))) (sn-args st (%cdr r) env (%cdr as) (%cons (%car r) got))) (%cons (rev got) s)))
 (define (sn-made h fs)
   (case h
