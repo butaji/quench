@@ -19,4 +19,6 @@ for (let r = 0; r < 20; r++) {
   for (let i = 0; i < 20000; i++) sum = table[1].add(sum, twice((x) => x + 1)(i)) % 1000003;
   same(sum, 229400);
 }
+function literal(i) { return [i, null, , 3]; }
+for (let i = 0; i < 300000; i++) { const a = literal(i); if (a[1] !== null || 2 in a) throw new Error("null or a hole in a hot literal was copied at " + i); }
 print("js hot function ok");

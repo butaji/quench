@@ -266,7 +266,7 @@ impl Unit {
     }
 
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
-        let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
         let (names, ops) = (&self.decls, &self.ops);

@@ -252,8 +252,9 @@ pub fn ask(text: &[u8]) -> bool {
 pub fn told() -> std::io::Result<u64> {
     HELPER.with_borrow_mut(|h| {
         let Some((_, file, at)) = h else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
+        let len = file.metadata()?.len() - *at;
+        if len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
+        let mut span = Span { file: file.try_clone()?, at: *at, len };
         let head = head(&span);
         let len = head.map_or(PAGE as u64, |h| h[11]);
         if span.len < len { return Ok(0) }
@@ -344,17 +345,19 @@ const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
 
-/// Runs IMAGE and gives its value as SAY makes it a text.
+/// Runs IMAGE and gives its value as SAY makes it a text. SAY may end the process: that leaves the program's memory and thread to the system.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    run_with(args, move || {
+        let Done(m, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
+        let v = say(W(w));
+        drop(m);
+        v
+    })
 }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
+fn run_with<R: Send + 'static>(args: Vec<String>, run: impl FnOnce() -> Result<R, String> + Send + 'static) -> Result<R, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || { super::sys::set_args(&args); run() })

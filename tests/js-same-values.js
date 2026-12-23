@@ -32,3 +32,7 @@ try {
 } catch (e) {
   if (!(e instanceof RangeError)) throw e;
 }
+
+// null and a hole are one object each: a literal that holds them must hold those, not a copy.
+const held = [1, null, , 3];
+if (held[1] !== null || typeof held[2] !== "undefined" || 2 in held || Object.keys(held).join() !== "0,1,3") throw new Error("null or a hole in a literal was copied");
