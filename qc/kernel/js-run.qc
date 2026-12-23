@@ -31,7 +31,7 @@
 (define (make-array-values r) (native (quote values) 0 (fn (this args nt) (array-iterator-in r (to-object this) (quote values)))))
 (define (install-gen-protos r)
   (let ((GP (%load r (R-GENP))) (GF (%load r (R-GENFUNCP))) (AGP (%load r (R-AGENP))) (AGF (%load r (R-AGENFUNCP))))
-    (begin (def-data GP (quote next) (native (quote next) 1 (gen-method NEXT)) 5)
+    (begin (let ((nx (native (quote next) 1 (gen-method NEXT)))) (begin (realm-gen-next! r nx) (def-data GP (quote next) nx 5)))
            (def-data GP (quote return) (native (quote return) 1 (gen-method RETURN)) 5)
            (def-data GP (quote throw) (native (quote throw) 1 (gen-method THROW)) 5)
            (def-data GF (quote prototype) GP 4) (def-data GP (quote constructor) GF 4)
