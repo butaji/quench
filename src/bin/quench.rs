@@ -1,4 +1,3 @@
-
 #![no_main]
 
 use std::io::Write;
@@ -7,7 +6,7 @@ use ql::kernel::{image, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
     let node = args.first().is_some_and(|me| me.ends_with("node"));
-    let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" || m == "--compile" => rest, all => all };
+    let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" => rest, all => all };
     let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let ext = if node { "node" } else { file.rsplit_once('.').map_or("", |(_, e)| e) };
