@@ -27,7 +27,7 @@
   (let ((f (tmp name)))
     (begin (%sys-write f (cat (app (map (fn (g) (%symcat (text-or-empty (%sys-read g)) (text (quote (10))))) files) (list tail)))) f)))
 (define (SPECIALIZER) (quote (qc/kernel/lib/list.qc qc/kernel/read.qc qc/kernel/maps.qc qc/kernel/term.qc qc/kernel/words.qc qc/kernel/spec.qc qc/kernel/ops.qc qc/kernel/held.qc qc/kernel/branch.qc qc/kernel/slots.qc qc/kernel/unread.qc qc/kernel/spans.qc qc/kernel/told.qc qc/kernel/clean.qc qc/kernel/kin.qc qc/kernel/frames.qc qc/kernel/alike.qc qc/kernel/rules.qc)))
-(define (OFFLINE) (app (SPECIALIZER) (quote (qc/kernel/lib/table.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc))))
+(define (OFFLINE) (app (SPECIALIZER) (quote (qc/kernel/lib/table.qc qc/kernel/facts.qc qc/kernel/descent.qc qc/kernel/grow.qc qc/kernel/idle.qc qc/kernel/whole.qc qc/kernel/agree-run.qc qc/kernel/agree-shape.qc qc/kernel/agree-flat.qc qc/kernel/agree-live.qc qc/kernel/agree-plain.qc qc/kernel/agree-learn.qc qc/kernel/agree-out.qc qc/kernel/agree.qc qc/kernel/bta-ends.qc qc/kernel/bta.qc))))
 (define (leaves v) (if (%eq? (%kind v) (quote list)) (sum (items-in leaves v)) 1))
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
