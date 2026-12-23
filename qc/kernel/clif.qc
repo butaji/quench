@@ -334,7 +334,7 @@
 (define (bind! cx x v)
   (begin (env-put! cx x v) (word-has! cx v (int-level (%load cx FACTS) x))
          (let ((f (%load cx FRAME)))
-           (if (pair? f) (let ((s (tab-get (caddr f) x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s)))) 0))))
+           (match f ((Slots _ _ slots) (let ((s (tab-get slots x))) (if (if s (raw? cx v) 1) 0 (frame-word! cx f v (%cdr s))))) (else 0)))))
 (define (gc-point? cx e)
   (cond ((atom? e) (wide? e))
         ((head? e (quote if)) (if (gc-point? cx (caddr e)) 1 (gc-point? cx (cadddr e))))

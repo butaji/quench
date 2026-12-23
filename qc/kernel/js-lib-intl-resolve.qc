@@ -51,7 +51,7 @@
   (if (if (%null? o) #t (obj? o)) (intl-options o) (throw-type (quote options-not-object))))
 
 (sig intl-ns-ok? (-> (sym sym) bool))
-(define (intl-ns-ok? lang v) (tbl-has? (intl-ns-table) v))
+(define (intl-ns-ok? lang v) (bool (tbl-has? (intl-ns-table) v)))
 (sig intl-ns-table (-> () TextTable))
 (define intl-ns-table
   (lazy (fn () (tbl-of (intl-ns-pairs (intl-ns-rows))))))
