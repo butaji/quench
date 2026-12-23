@@ -30,4 +30,3 @@
   (let ((x (%car d)))
     (cond ((fn-term? e) (%cons (list x e) more)) ((%eq? e x) more) (else (let ((ps (cadr (cadr d)))) (%cons (list x (list (quote fn) ps (applied e ps))) more))))))
 (define (pt-body ds x none) (let ((b (keep (fn (d) (%eq? (%car d) x)) ds))) (if (pair? b) (caddr (cadr (%car b))) none)))
-(define (spans-of known t s u) (if (%eq? t u) s (spans known u)))
