@@ -43,7 +43,8 @@
          (gc-set S-IN-REFILL 2)))))
 (gc-lines-full (fn (e) (%mul e 1103823438081)))
 (gc-used-end (fn (l full) (if (%eq (%word l) full) (gc-used-end (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-used-end (%add l 1) full) l))))
-(gc-hole (fn (l full) (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))
+;; A gap under four lines is passed over: opening it costs more than the room it gives.
+(gc-hole (fn (l full) (if (%eq (%word l) full) (gc-hole (%add l 6) full) (if (%lt 0 (%peek8 l)) (gc-hole (%add l 1) full) (if (%lt 0 (%peek8 (%add l 3))) (gc-hole (%add l 4) full) (if (%lt 0 (%peek8 (%add l 2))) (gc-hole (%add l 3) full) (if (%lt 0 (%peek8 (%add l 1))) (gc-hole (%add l 2) full) l)))))))
 (gc-free-words (fn (l le) (if (%lt l le) (if (gc-blank? (%peek l)) (gc-free-words (%add l 8) le) (gc-used-next l)) le)))
 (gc-used-next (fn (l) (if (%lt 0 (%peek8 l)) l (gc-used-next (%add l 1)))))
 (gc-free-end (fn (l le) (if (%eq (%and l 7) 0) (gc-free-words l le) (if (%lt 0 (%peek8 l)) l (gc-free-end (%add l 1) le)))))
@@ -52,7 +53,7 @@
    (let ((l (gc-hole from (gc-lines-full (gc-st S-EPOCH)))))
      (if (%lt l le)
          (let ((e (gc-free-end (%add l 1) le)) (a (%add lo (%shl (%sub l ls) LINE-SHIFT))) (room (%shl (%sub e l) LINE-SHIFT)))
-           (if (%le n room) (gc-take a (%add a (gc-smaller room (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES))))))
+           (if (%le n room) (gc-take a (%add a (if (%le room GROW-BYTES) room (gc-smaller room (gc-larger (gc-up n LINE-BYTES) (gc-larger GROW-BYTES (gc-up (%sub (gc-st S-BUDGET) (gc-st S-SPENT)) LINE-BYTES)))))))
                (if (%eq e le) (gc-grow n a)
                    (let ((s (gc-set S-SCAN a)) (b (%add ls (%shr (%sub (gc-st S-BIG) lo) LINE-SHIFT)))) (gc-find-big n (if (%lt b e) e b) lo ls le)))))
          (gc-grow n (gc-st S-FRONTIER))))))
