@@ -32,7 +32,7 @@
 (define (count x xs) (len (keep (fn (y) (%eq? x y)) xs)))
 (define (EVAL-ON-PROG) (list (quote let) (list (list (quote run) (EVAL))) (quote ((run prog) x))))
 (define (p1-verdict p1 v5 v10)
-  (let* ((ss (syms p1)) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
+  (let* ((ss (map plain-slot (syms p1))) (seen (fn (what) (%symcat what (shorten (%sys-show p1))))))
     (cond ((any? (fn (o) (case o ((%alloc %load %store %kind mix-error) #t) (else #f))) ss) (seen (quote frame-or-kind:)))
           ((has-quote-fn? p1) (seen (quote quote-fn:)))
           ((any? evaluator-name? ss) (seen (quote evaluator-names:)))
@@ -55,7 +55,7 @@
 (define (image-of o)
   (let ((path (text (line (bytes o)))))
     (if (suffix? (quote .img) path) path
-        (begin (say (list (quote "native image build failed: ") path)) (%exit 1)))))
+        (begin (say (list (quote "native image build failed: ") (text (bytes o)))) (%exit 1)))))
 (define (mix-image name) (native-job (offline-file name (OFFLINE) (%sys-show (OFFLINE-MAIN)))))
 (define (on-image img name data) (let ((f (tmp name))) (begin (%sys-write f (%sys-show data)) (list (%symcat (dir-of (qx)) (quote quench)) img f))))
 (define (drop-images imgs) (run-jobs (list (%cons (quote rm) (%cons (quote -f) (app imgs (map (fn (i) (%symcat i (quote .map))) imgs)))))))

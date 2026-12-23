@@ -112,6 +112,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-allocated", 0, |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", 1, super::sys::lock),
     ("%sys-link", 1, |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
+    ("%sys-emit", 1, |m, a| super::native::emit(m, &super::lift(a[0])).map_err(Fault::Error)),
     ("%sys-rename", 2, |_, a| Ok(if std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", 1, |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
@@ -134,7 +135,7 @@ fn clock_start() -> &'static std::time::Instant {
 }
 
 pub fn find(name: &str) -> Option<usize> {
-    OPS.iter().position(|(n, _, _)| *n == name)
+    OPS.iter().position(|(n, _, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }
 
 fn int(m: &Mem, w: W) -> Result<i64, String> {
@@ -164,7 +165,8 @@ fn pair(m: &Mem, w: W) -> Result<W, String> {
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
     let mut text = Vec::new();
     while m.is(w, K_PAIR) {
-        text.push(u8::try_from(int(m, mem::get(w, mem::PAIR_CAR))?).map_err(|_| "symbol byte out of range")?);
+        let x = mem::get(w, mem::PAIR_CAR);
+        if m.is(x, K_STR) { text.extend_from_slice(mem::str_bytes(x)) } else { text.push(u8::try_from(int(m, x)?).map_err(|_| "symbol byte out of range")?) }
         w = mem::get(w, mem::PAIR_CDR);
     }
     Ok(text)
