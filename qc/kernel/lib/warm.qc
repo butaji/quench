@@ -62,3 +62,13 @@
            (if (not (%flt time (expected heat size)))
                (let* ((start (%clock)) (made (made-of (%load heat 4) (unit env))) (cost (paid heat size start)))
                  (begin (%store p 0 (if (%null? made) cold (made (other-loop heat cold unit size)))) 0)) 0))))
+(changes turns-on heat)
+(fills turns-on p)
+(define (turns-on heat p run cold)
+  (fn (env) (let ((code (%load p 0))) (if (%null? code) (begin (entered p cold) (turning heat p run cold env)) (turn-in code env)))))
+(changes turning heat)
+(fills turning p)
+(define (turning heat p run cold env)
+  (let ((r (run env)))
+    (if (%lt 0 (%load heat 2)) r
+        (begin (spent heat p cold env) (let ((code (%load p 0))) (if (%null? code) (turning heat p run cold env) (turn-in code env)))))))
