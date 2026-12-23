@@ -10,7 +10,7 @@
 (sig print-job! (-> (PCx sym Expr (seq sym)) int))
 (define (print-job! cx name t caps)
   (let* ((bs (app caps (reverse (binders-of t (quote ()))))) (ix (index-table bs)) (key (job-key cx name t caps bs ix)) (path (%symcat (name-at cx KEEP) key)) (was (if (%eq (%byte-len (name-at cx KEEP)) 0) (quote ()) (%sys-read path))))
-    (if (sym? was) (replay! cx name was (block-from bs) (%symcat path (%symbytes (quote (46 102 110)))))
+    (if (sym? was) (begin (keep! cx path was) (replay! cx name was (block-from bs) (%symcat path (%symbytes (quote (46 102 110))))))
         (let ((codes (code-at cx CODES)))
           (begin (print-fn cx name t caps)
                  (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (begin (keep! cx (%symcat path (%symbytes (quote (46 102 110)))) (name-in-term (item (item (item (code-at cx FUNCS) 0) 1) 0))) (keep! cx path (entry-of cx name codes ix)))))))))
