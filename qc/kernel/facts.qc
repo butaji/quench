@@ -99,7 +99,6 @@
         ((%eq f THREAD) (%load fx THREAD))
         ((%eq f WALKS) (%load fx WALKS))
         ((%eq f DOORS) (%load fx DOORS))
-        ((%eq f PASSED) (%load fx PASSED))
         ((%eq f SCORE) (%load fx SCORE))
         (else (fail (quote no-such-array)))))
 (define (enq fx u) (if (%eq (%load (%load fx INQ) u) 1) 0 (begin (put-at! INQ u 1) (put! Q (%cons u (%load fx Q))))))
