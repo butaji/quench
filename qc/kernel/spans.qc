@@ -30,7 +30,7 @@
 (define (sn-facts s) (%car s))
 (define (sn-old s) (%car (%cdr s)))
 (define (sn-defs s) (%car (%cdr (%cdr s))))
-(define (sn-asks s) (%car (%cdr (%cdr (%cdr s)))))
+(define (sn-asks s) (cadddr s))
 (define (sn-by s) (%car (%cdr (%cdr (%cdr (%cdr s))))))
 (define (sn-live s) (%car (%cdr (%cdr (%cdr (%cdr (%cdr s)))))))
 (define (sn-todo s) (%cdr (%cdr (%cdr (%cdr (%cdr (%cdr s)))))))
