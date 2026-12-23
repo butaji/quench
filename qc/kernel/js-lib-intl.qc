@@ -224,7 +224,7 @@
 (sig intl-branded (-> (JSValue sym) bool))
 (define (intl-branded o brand) (bool (cls? o brand)))
 (sig intl-this-of (-> (JSValue sym) JSObject))
-(define (intl-this-of o brand) (if (intl-branded o brand) (to-object o) (throw-type (quote incompatible-receiver))))
+(define (intl-this-of o brand) (if (cls? o brand) o (throw-type (quote incompatible-receiver))))
 
 (define (install-intl r g)
   (let ((I (plain-object-in r)))

@@ -109,7 +109,7 @@
 (sig binding-pattern (-> (int Token) (pair Target Token)))
 (sig binding-name (-> (int Token) (pair Word Token)))
 (sig to-pattern (-> (Expr) Target))
-(sig to-target (-> (int Expr) Target))
+(sig to-target-in (-> (int Expr) Target))
 (sig ident-name (-> (Token) (pair sym Token)))
 (sig params (-> (int Token) (pair (seq Target) Token)))
 (sig function-decl (-> (int Token int int) (pair Stmt Token)))
