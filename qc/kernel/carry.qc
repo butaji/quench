@@ -28,7 +28,7 @@
 (define (cr-calls w t)
   (cond ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         (else (fold-term (fn (x n) (%add n (cr-calls w x))) (if (%eq? (%car t) (cr-fn w)) (if (sym? (nth (%cdr t) (cr-at w))) 1 0) 0) t))))
-(define (cr-plain? h) (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %kind %len %flt %fle %feq %fadd %fsub %fmul %fdiv %fsqrt %ffloor %i2f %f2i %car %cdr %cons %alloc %symbyte %byte-len) #t) (else #f)))
+(define (cr-plain? h) (if (mem? h PURE) #t (mem? h QUIET)))
 (define (cr-clear? w t)
   (cond ((not (pair? t)) (not (%eq? t (cr-block w)))) ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (cr-fn w)) #f)
         ((cr-slot-of? (cr-block w) t) (if (writes-slot? (%car t)) #f (cr-held? w (caddr t))))
