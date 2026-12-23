@@ -152,7 +152,7 @@
     (if (< at 0) (Law (%slice t 0 (- n 3)) #t) (Law (%slice t 0 at) (%slice t (+ at 6) n)))))
 (define (main)
   (let* ((full (mem? (quote all) (WORDS))) (ch (if full (quote all) (CHANGED))))
-    (begin (say (list (quote check:) (sp) (quote waiting) (sp) (quote for) (sp) (quote no) (sp) (quote other) (sp) (quote check))) (%sys-lock (quote target/qx-check.lock)) (if full (%sys-set-args (list (qx))) 0)
+    (begin (say (list (quote check:) (sp) (quote waiting) (sp) (quote for) (sp) (quote no) (sp) (quote other) (sp) (quote check))) (%sys-lock (quote target/qx-check.lock))
       (if (nothing? ch)
           (begin (say (list (quote check:) (sp) (quote nothing) (sp) (quote affected))) 0)
           (let* ((cells (keep (fn (c) (match c ((Cell name _ _) (on? name ch)))) (CELLS))) (early (cell-jobs (keep early-cell? cells)))

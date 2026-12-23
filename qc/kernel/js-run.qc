@@ -1,4 +1,4 @@
-(data ArrState (ArrState (arr (or JSObject nil)) (idx int) (kind sym)))
+(data (ArrState state) (ArrState (arr (or JSObject nil)) (idx int) (kind sym)))
 (sig make-array-values (-> (Realm) JSObject))
 (sig install-gen-protos (-> (Realm) JSObject))
 (sig make-realm (-> (Realm) Realm))

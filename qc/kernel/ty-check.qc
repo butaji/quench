@@ -6,7 +6,7 @@
     (else #f)))
 (sig expr-at (-> (ExprTab sym) Expr))
 (define (expr-at t x) (let ((e (tab-get t x))) (if (pair? e) (%cdr e) (Name x))))
-(data Graph (Graph (index IntTab) (low IntTab) (done IntTab) (stack (seq sym)) (next int) (out (seq (seq sym)))))
+(data (Graph state) (Graph (index IntTab) (low IntTab) (done IntTab) (stack (seq sym)) (next int) (out (seq (seq sym)))))
 (sig rings-of (-> ((seq Bind)) (seq (seq sym))))
 (define (rings-of bs) (let ((names (exprs-in-binds bs))) (rings-by bs (fn (v) (free-names (fn (x) (if (pair? (tab-get names x)) x (quote ()))) (expr-at names v) (quote ()) (quote ()))))))
 (sig rings-by (-> ((seq Bind) (-> (sym) (seq sym))) (seq (seq sym))))

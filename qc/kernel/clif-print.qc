@@ -210,7 +210,7 @@
 (define (main-fn! cx x t)
   (let ((name x))
     (begin (ensure-group! cx name)
-           (job! name (list (Job name t (quote ()) name))) (fn-is! x (%cons name (len (params-of t))))
+           (job! name (list (Job name t (quote ())))) (fn-is! x (%cons name (len (params-of t))))
            (global! x (FnGlobal name))
            (if (num-at cx OPEN) (want! cx name) 0))))
 (define (want! cx name)
@@ -244,7 +244,7 @@
 
 (define (closure cx t)
   (let ((caps (free-p t (fn (x) (local? cx x)))) (name (inner-name cx)))
-    (begin (pending! (%cons (Job name t caps (name-at cx CUR-TOP)) (%load cx PENDING)))
+    (begin (pending! (%cons (Job name t caps) (%load cx PENDING)))
            (if (%null? caps) (static-closure cx name)
            (let ((p (begin (at! cx (quote closure)) (alloc-words cx (k! (%add 1 (len caps))) (K-CLO)))))
              (begin (emit! cx (list (quote store) (TRUSTED) (box cx (TAG-INT) (vl cx (list (quote func_addr) (sig-of (len (params-of t))) name))) p (%mul 8 (CLO-CODE))))
@@ -391,7 +391,7 @@
 (define (map-i f xs i) (if (%null? xs) 0 (begin (f (%car xs) i) (map-i f (%cdr xs) (%add i 1)))))
 (define (drain! cx)
   (let ((q (%load cx PENDING)) (r (%load cx SHARED-Q)))
-    (cond ((pair? q) (match (%car q) ((Job name t caps top) (begin (pending! (%cdr q)) (name! CUR-TOP top) (print-fn cx name t caps) (drain! cx)))))
+    (cond ((pair? q) (match (%car q) ((Job name t caps) (begin (pending! (%cdr q)) (name! CUR-TOP name) (print-fn cx name t caps) (drain! cx)))))
           ((pair? r) (match (%car r) ((SharedJob name body n) (begin (shared! (%cdr r)) (name! CUR-TOP name) (print-shared cx name body n) (drain! cx)))))
           (else 0))))
 
