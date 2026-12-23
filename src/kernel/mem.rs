@@ -142,8 +142,6 @@ impl Mem {
     pub fn static_str(&self, bytes: &[u8]) -> W {
         *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
-    /// The texts of an image carry their hash, so no run of the program computes it.
-    pub fn hash_strs(&self) { for &w in self.strs.borrow().values() { super::ops::hash(self, w); } }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
 
