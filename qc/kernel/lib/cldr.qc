@@ -39,8 +39,6 @@
 (define (cldr-get c k) (cldr-find (cldr-rows c) k))
 (sig cldr-at (-> (Cldr (seq sym)) Cldr))
 (define (cldr-at c keys) (if (%null? keys) c (cldr-at (cldr-get c (%car keys)) (%cdr keys))))
-(data (TextSlots bare) (TextWords (words (block (rest (or TextSlots sym (pair int sym)))))))
-(data (TextTable bare) (TextsIn (words (block int TextSlots))))
 (sig cldr-likely (-> () TextTable))
 (define cldr-likely
   (lazy (fn () (cldr-text-table (tbl-new 8192) (cldr-rows (cldr-at (cldr-file "likelySubtags.json") (list "supplemental" "likelySubtags")))))))

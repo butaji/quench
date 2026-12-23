@@ -102,6 +102,7 @@
     (install-number g)))
 (define (this-string v) (if (str? v) v (if (cls? v (quote string)) (%load v 3) (throw-type (quote not-string)))))
 (define (this-number v) (if (num? v) v (if (cls? v (quote number)) (%load v 3) (throw-type (quote not-number)))))
+(sig this-bool (-> (JSValue) bool))
 (define (this-bool v) (if (bool-val? v) v (if (cls? v (quote boolean)) (%load v 3) (throw-type (quote incompatible-receiver)))))
 (define (this-symbol v) (if (jsym? v) v (if (cls? v (quote symbol)) (%load v 3) (throw-type (quote incompatible-receiver)))))
 (define (this-map v) (if (cls? v (quote map)) (%load v 3) (throw-type (quote incompatible-receiver))))
