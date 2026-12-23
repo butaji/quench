@@ -240,7 +240,7 @@ impl Drop for Beside { fn drop(&mut self) { let _ = self.0.kill(); } }
 pub fn beside(words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let file = code::unnamed()?;
-    let mut child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
+    let mut child = Command::new("/proc/self/exe").args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
     HELPER.set(child.stdin.take().map(|to| (to, file, 0, Beside(child))));
     Ok(())
 }

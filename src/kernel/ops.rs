@@ -79,8 +79,6 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%f32", |_, a| Ok(W::float(f64::from(flt(a[0])? as f32)))),
     ("%fbits", |m, a| m.mk_int(flt(a[0])?.to_bits() as i64)),
     ("%bitsf", |m, a| Ok(W::float(f64::from_bits(int(m, a[0])? as u64)))),
-    ("%head", |_, a| if a[0].is_ptr() { Ok(mem::get(a[0], 1)) } else { Err("the first word of a value that is no object".into()) }),
-    ("%as-block", |m, a| { block(m, a[0])?; Ok(a[0]) }),
     ("%car", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CAR))),
     ("%cdr", |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
@@ -134,6 +132,8 @@ pub const OPS: &[(&str, OpFn)] = &[
         unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
         Ok(W::ZERO)
     }),
+    ("%head", |_, a| if a[0].is_ptr() { Ok(mem::get(a[0], 1)) } else { Err("the first word of a value that is no object".into()) }),
+    ("%as-block", |m, a| { block(m, a[0])?; Ok(a[0]) }),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
