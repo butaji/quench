@@ -424,6 +424,7 @@
 (sig stays? (-> (PCx sym) bool))
 (define (stays? cx p) (mem? p (names-at cx LOOP-STAYS)))
 (define (those yes? ps vs) (if (if (pair? ps) (pair? vs) #f) (let ((v (%car vs)) (r (those yes? (%cdr ps) (%cdr vs)))) (if (yes? (%car ps)) (%cons v r) r)) (quote ())))
+(define (still cx ps vs) (those (fn (p) (stays? cx p)) ps vs))
 (define (moving cx ps vs) (those (fn (p) (not (stays? cx p))) ps vs))
 (sig stay-put (-> (PCx (seq Expr)) (seq sym)))
 (define (stay-put cx es)
