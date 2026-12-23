@@ -1,0 +1,6 @@
+(define (len l n) (if (%null? l) n (len (%cdr l) (%add n 1))))
+(define (reg n) (if (%eq n 0) 0 (begin (heap-finalize! (%cons n n)) (reg (%sub n 1)))))
+(define (main)
+  (begin (reg 300000)
+         (%eq (%add (len (heap-ready!) 0) (len (gc-new-fins) 0)) 300000)))
+(main)
