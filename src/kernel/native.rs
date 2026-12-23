@@ -269,7 +269,7 @@ fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
 }
 
 fn op_at(name: u64) -> u16 {
-    OPS.with_borrow(|o| o.iter().rev().find(|t| t.0 < name).map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
+    OPS.with_borrow(|o| o[..o.partition_point(|t| t.0 < name)].last().map_or(0, |t| u16::from_le_bytes(t.1[((name - t.0) / 8 - 1) as usize])))
 }
 
 /// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` or `typed` for a runtime that programs link to, whose image holds what its definitions made, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
