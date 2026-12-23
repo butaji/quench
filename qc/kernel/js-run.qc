@@ -93,8 +93,6 @@
 (define (tree-taken held) (match held ((TreeSlot t) (begin (%store held 0 (quote ())) t))))
 (sig js-module (-> ((-> (sym sym Goal) ParseOut) Tree sym (-> () Tree)) Said))
 (define (js-module parse seen path tree) (js-run-with (first-realm (callers-parse seen parse) path) (fn () (mod-run-entry path (tree)))))
-(sig js-script (-> ((-> (sym sym Goal) ParseOut) Tree sym) Said))
-(define (js-script parse tree path) (js-script-by parse (kid tree 2) path (fn () tree) (realm-sc (quote primary))))
 (sig js-script-by (-> ((-> (sym sym Goal) ParseOut) Tree sym (-> () Tree) Scope) Said))
 (define (js-script-by parse seen path tree top)
   (js-run-with (first-realm (callers-parse seen parse) path) (fn () (begin (watched top) (first-script (tree) top) (quote ())))))

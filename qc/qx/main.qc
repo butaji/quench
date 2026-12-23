@@ -320,10 +320,10 @@
     (case lang
       ((js) (list (quote let) (list (list (quote js-parse) (list (quote fn) (quote (src name goal)) stub)) (list (quote js-regex-parse) (list (quote fn) (quote (pat fl)) stub))) (list (list (quote fn) (quote (js-parser-fn)) run) (quote js-parse))))
       (else (list (quote let) (list (list (quote lua-parse) (list (quote fn) (quote (src chunk goal)) stub))) (list (list (quote fn) (quote (lua-parser-fn)) run) (quote lua-parse)))))))
-(define (js-term tree path) (realize (js-front (list (ex (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-script js-parser-fn js-tree js-path))))) (quoted tree) (quoted path)))))
+(define (js-term tree path) (realize (js-front (list (ex (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-script-by js-parser-fn (kid js-tree 2) js-path (fn () js-tree) (realm-sc (quote primary))))))) (quoted tree) (quoted path)))))
 (define (interpreter lang)
   (if (%eq? lang (quote lua)) (realize-free (ex (spec-files (LUA-FILES)) (quote ((fn (lua-tree) (lua-run lua-parser-fn (fn () lua-tree) argv))))) (quote (argv lua-parser-fn)))
-      (realize-free (ex (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-script js-parser-fn js-tree js-path))))) (quote (js-parser-fn js-regex-parse)))))
+      (realize-free (ex (spec-files (JS-FILES)) (quote ((fn (js-tree js-path) (js-script-by js-parser-fn (kid js-tree 2) js-path (fn () js-tree) (realm-sc (quote primary))))))) (quote (js-parser-fn js-regex-parse)))))
 (define (interpreted-names lang) (if (%eq? lang (quote lua)) (quote (lua-tree)) (quote (js-tree js-path))))
 (define (interpreted lang file) (let ((tree (file-tree! lang file 2))) (if (%eq? lang (quote lua)) (list tree) (list tree file))))
 (define (free-term file) (let ((lang (lang-of file))) (let ((data (map quoted (interpreted lang file)))) (%cons (interpreter lang) data))))
