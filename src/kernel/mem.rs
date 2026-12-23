@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
+pub(super) const LAYOUT: &str = include_str!("../../qc/kernel/layout.qc");
 
 pub const fn layout(name: &str) -> u64 { word_of(LAYOUT, name) }
 
