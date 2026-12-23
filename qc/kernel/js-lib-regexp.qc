@@ -4,7 +4,6 @@
 (data (RxData state) (RxData (prog ReProg) (src sym) (flags sym) (bits int) (leg int) (cell LegCell)))
 (class regexp RxData)
 (class rxiter MatchIterState)
-(sig js-regex-parse (-> (sym (seq int)) (pair Rx int)))
 (data ReplaceWith (ReplaceFn (fnv JSValue)) (ReplaceTpl (tpl sym)))
 (data SubCtx (SubCtx (matched sym) (str sym) (pos int) (caps (seq (or sym nil))) (ncap int) (named (or JSObject nil))))
 (data (MatchIterState state) (MatchIterState (matcher JSValue) (subject sym) (global int) (done int) (unicode int)))

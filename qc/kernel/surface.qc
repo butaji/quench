@@ -349,7 +349,7 @@
              (let ((_ (complete! bx e cls cs)) (m (if (if (sym? s) (not (some (fn (cl) (if (else? cl) 0 (mem? s (hd cl)))) cls)) 0) s (quote match%))))
                (let ((body (arms bx m cls cs)))
                  (ex bx (if (%eq? m (quote match%)) (l3 (quote let) (l1 (l2 m s)) body) body))))))))
-      (ctor-of (fn (bx p) (let ((c (if (pair? p) (typed bx (hd p)) 0))) (if c (if (%eq (len (tl p)) (wanted c)) c (refused (quote number-of-fields) p)) (refused (quote not-a-constructor) p)))))
+      (ctor-of (fn (bx p) (let ((c (if (pair? p) (typed bx (hd p)) 0))) (if c (if (%eq (len (tl p)) (wanted c)) (if (some pair? (tl p)) (refused (quote pattern-in-a-pattern) p) c) (refused (quote number-of-fields) p)) (refused (quote not-a-constructor) p)))))
       (complete!
        (fn (bx e cls cs)
          (let ((own (c-own (hd cs))) (seen (map (fn (c) (%cons (if c (hd c) 0) 1)) cs)))
@@ -390,12 +390,8 @@
        (fn (t x acc)
          (if (pair? x)
              (if (%eq? (hd x) (quote or)) (kinds-in t (tl x) acc)
-                 (if (%eq? (hd x) (quote seq)) (let ((_ (types-named t (tl x)))) (with (quote "nil") (with (quote list) acc)))
-                     (if (%eq? (hd x) (quote ->)) (let ((_ (types-named t (%cons (nth x 2) (nth x 1))))) (with (quote fn) acc))
-                     (if (%eq? (hd x) (quote pair)) (let ((_ (types-named t (tl x)))) (with (quote list) acc))
-                     (if (%eq? (hd x) (quote block)) (let ((_ (types-named t (tl x)))) (with (quote ptr) acc))
-                     (if (%eq? (hd x) (quote lits)) (with (quote sym) acc)
-                         (if (%eq? (hd x) (quote quote)) (with (quote "nil") acc) (if (%eq? (hd x) (quote class)) (with (quote ptr) acc) (refused (quote unknown-type) x)))))))))
+                 (let ((_ (type-named t x)) (r (lookup form-kinds (hd x))))
+                   (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
       (type-named
@@ -405,6 +401,7 @@
              (if (lookup kind-table x) 0 (if (lookup t x) 0 (if (if (%eq? x (quote any)) 1 (%eq? x (quote data))) 0 (refused (quote unknown-type) x)))))))
       (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
       (kind-table (hashed kind-rows))
+      (form-kinds (hashed (quote ((seq "nil") (-> fn) (pair list) (block ptr) (lits sym) (quote "nil") (class ptr)))))
       (kinds-named
        (fn (t x en acc)
          (if en

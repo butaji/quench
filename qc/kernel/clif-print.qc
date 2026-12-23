@@ -374,7 +374,7 @@
   (let ((cx (%alloc FIELDS)))
     (begin
       (%store cx NUMS (block-from (list 0 0 0 0 0 open typed 0 st tab 0 0 0)))
-      (%store cx NAMES (block-from (list (quote %n) init (quote none) (quote none) (quote none) init (keep-dir img) img)))
+      (%store cx NAMES (block-from (list (quote %n) init (quote none) (quote none) (quote none) init (keep-dir img) (printer-id img))))
       (%store cx CODE (block-from (quote (() () () () () ()))))
       (%store cx LISTS (block-from (quote (() () () ()))))
       (%store cx COUNTS (tabs-of (list 1 GLOBALS-SIZE GLOBALS-SIZE RENAME-SIZE RENAME-SIZE 64 1 1 1 SLOTS-SIZE)))

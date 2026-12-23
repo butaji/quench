@@ -267,6 +267,7 @@
     ((...) (Params (rev acc) 1 (nx t)))
     ((<name>) (let ((t1 (nx t)) (ns (%cons (tword t) acc))) (if (tk? t1 COMMA) (params-more (nx t1) ns) (Params (rev ns) 0 t1))))
     (else (ps-error t "<name> or '...' expected"))))
+(sig lua-parse (-> (sym sym sym) Chunk))
 (define (lua-parse src chunk goal)
   (parse-run (fn ()
     (let* ((s (lua-src src chunk)) (r (block (cx-new 1 0 0 (quote ()) 0 0) 0 (quote ()) (first-tok s))) (b (inside r)) (t (after-block r)))

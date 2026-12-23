@@ -38,7 +38,7 @@
 (data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter))))
 (data (Realm state) (Realm
   (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
-  (arrvals (or JSObject nil)) (parse (-> (sym sym (or sym (seq (or sym int (seq sym))))) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
+  (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
   (funcp JSObject) (arrp JSObject) (errp JSObject) (typeerrp JSObject) (referrp JSObject) (rangeerrp JSObject) (syntaxerrp JSObject) (evalerrp JSObject)
   (urierrp JSObject) (aggerrp JSObject) (nump JSObject) (boolp JSObject) (strp JSObject) (symp JSObject) (bigintp JSObject) (promp JSObject)
   (asynciterp JSObject) (mapp JSObject) (setp JSObject) (weakmapp JSObject) (weaksetp JSObject) (weakrefp JSObject) (finregp JSObject) (dsp JSObject)
@@ -69,7 +69,6 @@
 (sig kids (-> (Tree int) (seq Tree)))
 (sig tag (-> (Tree) sym))
 (sig leaf-sym (-> (Tree) sym))
-(sig codes-back (-> ((seq Tree) (seq int)) (seq int)))
 (sig str-node? (-> (Tree) Truth))
 (sig flag? (-> (Tree) Truth))
 (sig ident? (-> (Tree sym) Truth))
