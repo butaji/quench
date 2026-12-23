@@ -55,11 +55,11 @@
 (define (plain-part a first) (-> (Ends int) Ends)
   (match a ((Only v) (if (pair? v) (Only (if (%eq first 1) (%car v) (%cdr v))) (Many))) ((Halfway known c) (if (%eq first known) (Only c) (Many))) (else (Many))))
 (define (plain-kind a k) (-> (Ends Tree) Ends)
-  (match a ((Only v) (Only (%kind v))) ((OfKind d) (Only d)) ((Halfway _ _) (Only (quote list))) ((Is x) (Only (if (plain-once? k x) (quote fn) (quote ptr)))) ((Either c d) (if (%eq? (%kind c) (%kind d)) (Only (%kind c)) (Either (%kind c) (%kind d)))) (else (Many))))
+  (match a ((Only v) (Only (%kind v))) ((OfKind d) (if (%eq? d (quote number)) (Many) (Only d))) ((Halfway _ _) (Only (quote list))) ((Is x) (Only (if (plain-once? k x) (quote fn) (quote ptr)))) ((Either c d) (if (%eq? (%kind c) (%kind d)) (Only (%kind c)) (Either (%kind c) (%kind d)))) (else (Many))))
 (define (plain-equal a b) (-> (Ends Ends) Ends)
   (match b
     ((Only w) (if (plain-word? w)
-      (match a ((Only v) (if (plain-word? v) (Only (%eq? v w)) (Only 0))) ((OfKind d) (if (%eq? d (%kind w)) (OfKind (quote int)) (Only 0))) ((Halfway _ _) (Only 0)) ((Is _) (Only 0))
+      (match a ((Only v) (if (plain-word? v) (Only (%eq? v w)) (Only 0))) ((OfKind d) (if (ag-covers? d (%kind w)) (OfKind (quote int)) (Only 0))) ((Halfway _ _) (Only 0)) ((Is _) (Only 0))
         ((Either c d) (if (if (%eq? c w) #t (%eq? d w)) (OfKind (quote int)) (if (if (plain-word? c) (plain-word? d) #f) (Only 0) (OfKind (quote int))))) (else (OfKind (quote int))))
       (OfKind (quote int))))
     (else (match a ((Only v) (match b ((Many) (OfKind (quote int))) ((Loop _) (Many)) (else (plain-equal b a)))) (else (OfKind (quote int)))))))
