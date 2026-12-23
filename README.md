@@ -68,7 +68,7 @@ WebAssembly and AOT executables come later.
 | sieve | 644 | 658 | 0.98 | 1.00 |
 | geometric mean | | | 1.15 | 1.20 |
 
-Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` types change nothing measurable.
+Medians of 15 runs on 4 shared cores: `python3 bench/ts_gain.py --runs 15`. sieve has no floats, so types change nothing there. With `--no-jit` a typed program runs exactly as its JS twin.
 
 ## Build
 
