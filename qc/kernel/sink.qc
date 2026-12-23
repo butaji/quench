@@ -1,5 +1,5 @@
 (define (own-blocks st bs)
-  (let ((as (keep (fn (b) (alloc-n? (cadr b))) (heads-of bs))))
+  (let ((as (keep (fn (b) (alloc-n? (cadr b))) bs)))
     (if (%null? as) bs
         (let* ((ends (last-uses (tbl-set-of (map (fn (b) (%car b)) as)) bs)) (cells (spine-cells as ends bs)))
           (let ((own (fn (b) (list2 (%car b) (owned-in st as cells ends bs b))))) (%cons (own (%car bs)) (map own (%cdr bs))))))))

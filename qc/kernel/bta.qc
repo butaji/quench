@@ -170,7 +170,10 @@
                       (join fx rest (rd fx (%load (%load fx AVS) A1) l))))) (%cons (list (%car ls) l) ts)))
             (call-cands fx (%cdr ls) as n c nodes many rest ts))))
 
-(define (extern-call? fx f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (all? (fn (l) (by-name? fx l)) (cadr f)) (if (if (pair? (cadr f)) (all? (fn (l) (%eq (by-name? fx l) 2)) (cadr f)) #f) 1 (if (any? (fn (l) (gives-fn? fx l)) (cadr f)) 0 (if (%null? as) (not (all? (fn (l) (fixed-fn? fx l)) (cadr f))) (all-dyn-av? fx as)))) 0)))
+(define (stays-call? fx l) (if (extern-top? fx l) (let ((b (body-of fx l))) (if (%eq? (%car b) (quote T)) (any? (fn (b) (call-mark? (cadr b))) (cadr b)) #f)) #f))
+(define (call-mark? e) (if (%eq? (%car e) (quote K)) (%eq? (cadr e) (quote apart)) #f))
+(define (extern-call? fx f as) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (if (pair? (cadr f)) (all? (fn (l) (stays-call? fx l)) (cadr f)) #f) 1 (extern-known? fx f as))))
+(define (extern-known? fx f as) (if (all? (fn (l) (by-name? fx l)) (cadr f)) (if (any? (fn (l) (gives-fn? fx l)) (cadr f)) 0 (if (%null? as) (not (all? (fn (l) (fixed-fn? fx l)) (cadr f))) (all-dyn-av? fx as))) 0))
 (define (gives-fn? fx l) (begin (if (%eq (%load (%load (%load fx COLS) GIVES) l) 0) (begin (int-at! GIVES l 1) (if (fn-tail? fx (cadr (%load (%load fx INFO) l))) (int-at! GIVES l 2) 0)) 0) (%eq (%load (%load (%load fx COLS) GIVES) l) 2)))
 (define (fn-tail? fx t)
   (case (%car t)
@@ -191,10 +194,7 @@
     (else #f)))
 (define (by-name? fx l0)
   (let* ((l l0) (known (%load (%load (%load fx COLS) BY-NAME) l)))
-    (if (%eq known 0) (let ((yes (begin (int-at! BY-NAME l 2) (if (extern-top? fx l) (let ((n (bta-top fx l))) (if (if (%eq? (%kind n) (quote sym)) (rare-name? n) #f) 2 (if (plain-fn? fx l) 0 1))) 0)))) (begin (int-at! BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
-; a function whose name ends in -rare is called whatever is known about its arguments: its body is never copied into a site
-(define (rare-name? n) (-> (sym) truth) (same-end? n (quote -rare) (%sub (%byte-len n) 5) 0))
-(define (same-end? n end from i) (-> (sym sym int int) truth) (cond ((%lt from 1) #f) ((%eq i 5) #t) ((%eq (%symbyte n (%add from i)) (%symbyte end i)) (same-end? n end from (%add i 1))) (else #f)))
+    (if (%eq known 0) (let ((yes (begin (int-at! BY-NAME l 2) (if (extern-top? fx l) (if (plain-fn? fx l) 0 1) 0)))) (begin (int-at! BY-NAME l (%add 1 yes)) yes)) (%sub known 1))))
 (define (body-of fx l) (cadr (%load (%load fx INFO) l)))
 (define (branches? t) (case (%car t) ((K V) #f) ((I) #t) (else (any? branches? (kids t)))))
 (define (plain-fn? fx l) (let ((body (body-of fx l))) (if (if (fits? body COPY-SIZE) (%lt COPY-SIZE (copy-size fx body 0)) (branches? body)) 0 (if (calls? fx l body) 0 (plain? fx body)))))

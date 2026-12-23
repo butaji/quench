@@ -38,6 +38,7 @@
     ((qx-cache) (app (CORE) (quote (qc/qx/main.qc qc/qx/basics.qc qc/qx/check/38-cache.qc))))
     ((rust) (quote (src/)))
     ((vm-gate) (quote (qc/kernel/heap.qc qc/kernel/layout.qc qc/kernel/ints.qc qc/kernel/lang.qc qc/kernel/shape.qc qc/kernel/js-env.qc qc/kernel/clif qc/kernel/lua src/kernel/ qc/qx/check/vm/ qc/qx/check/45-vm.qc)))
+    ((hot) (app (program-reads (quote (x.js prelude printer))) (quote (qc/kernel/hot.qc qc/qx/check/hot/ src/))))
     ((vm) (app (program-reads (quote (x.lua x.js prelude printer))) (quote (src/))))
     (else (quote ()))))
 
