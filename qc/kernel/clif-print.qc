@@ -30,9 +30,8 @@
     (else (FloatNo))))
 (define (float-asked? x e) (-> (sym Expr) truth)
   (match e
-    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (float-lit? (nth-expr es 1)) #f)) (else #f)) #f))
+    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (word-lit? (nth-expr es 1) (quote float)) #f)) (else #f)) #f))
     (else #f)))
-(define (float-lit? e) (-> (Expr) truth) (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote float))) (else #f))) (else #f)))
 (define (float-if v body) (-> (sym Expr) FloatT)
   (match body
     ((If c a o) (match c ((Name y) (if (if (%eq? y v) (if (uses-name? v a) #f (not (uses-name? v o))) #f) (FloatIf a o) (FloatNo))) (else (FloatNo))))
@@ -46,7 +45,7 @@
   (match body
     ((If c a o) (match c ((Name y) (if (if (%eq? x y) (branches? t) #f) (if (uses-name? x a) (NoTest) (if (uses-name? x o) (NoTest) (TestOf t a o))) (NoTest))) (else (NoTest))))
     (else (NoTest))))
-(define (branches? e) (-> (Expr) truth) (match e ((If _ _ _) #t) ((Let _ b) (branches? b)) (else #f)))
+(define (branches? e) (-> (Expr) truth) (match e ((If _ _ _) #t) ((Let _ b) (branches? b)) ((Op o _) (case o ((%eq? %kindeq) #t) (else #f))) (else #f)))
 (define (split! cx t yes no) (-> (PCx Expr (-> () int) (-> () int)) int)
   (let ((b (label! cx (quote else))))
     (begin (when! cx t yes b)
@@ -88,7 +87,9 @@
     ((Let bs b) (begin (lets cx bs) (test! cx b th el)))
     ((Lit v) (emit! cx (list (quote jump) (list (if (false-lit? v) el th)))))
     ((Name _) (branch! cx (arg-val cx e) th el))
-    ((Op o es) (if (%eq? o (quote %kindeq)) (kind-leaf! cx (nth-expr es 0) (nth-expr es 1) th el) (branch! cx (value cx e) th el)))
+    ((Op o es) (case o ((%kindeq) (kind-leaf! cx (nth-expr es 0) (nth-expr es 1) th el))
+                 ((%eq?) (begin (at! cx o) (same! cx (bx cx (arg-val cx (nth-expr es 0))) (bx cx (arg-val cx (nth-expr es 1))) th el)))
+                 (else (branch! cx (value cx e) th el))))
     (else (branch! cx (value cx e) th el))))
 (define (kind-leaf! cx a b th el) (-> (PCx Expr Expr sym sym) int)
   (let ((w (arg-val cx a)))
@@ -162,7 +163,7 @@
   (match e
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) 0 1)) ((Number i) (if (wide? i) 0 1)) ((Real _) 1) ((Nothing _) 1) ((Both _) 0)))
     (else 0)))
-(define (quoted-kind-e e) (-> (Expr) int) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) (else 0))) (else 0)))
+(define (quoted-kind-e e) (-> (Expr) int) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) ((Number i) i) (else 0))) (else 0)))
 (define (noalloc-fn? cx x) (quiet? (%load cx FACTS) x))
 (define (op-collects? h) (if (quiet-op? h) 0 1))
 (define (direct-code cx f n) (-> (PCx Expr int) (or sym (lits 0)))
