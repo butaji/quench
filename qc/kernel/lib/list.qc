@@ -84,3 +84,5 @@
 (define (starts? s x) (if (%lt (%byte-len x) (%byte-len s)) #f (same-from? s x 0 0 (%byte-len s))))
 (define (ends? s x) (let ((n (%byte-len s)) (m (%byte-len x))) (if (%lt m n) #f (same-from? s x 0 (%sub m n) n))))
 (define (cell v) (let ((b (%alloc 1))) (begin (%store b 0 v) b)))
+(define (tag? n t) (if (%eq? (%kind n) (quote list)) (%eq? (%car n) t) #f))
+(define (digits-int s i acc) (-> (sym int int) int) (let ((c (%symbyte s i))) (if (if (%le 48 c) (%le c 57) #f) (digits-int s (%add i 1) (%add (%mul acc 10) (%sub c 48))) acc)))
