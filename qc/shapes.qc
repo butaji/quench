@@ -302,6 +302,7 @@
  (gives held-seq (pair rterms hst)) (takes held-binds hst rbinds) (gives held-binds hbinds) (takes held-group hst rlets rterm) (gives held-group hres) (takes held-out hst rterm) (gives held-out hres)
  (takes held-if hst rterm rterm rterm) (gives held-if hres) (takes held-let hst sym rterm rterm) (gives held-let hres) (takes held-op hst rterm) (gives held-op hres)
  (takes held-load (seq hword) (or int rload)) (takes held-store hst (or int rstore)) (gives held-store hst) (takes hold hst (seq hword) sym int rterm) (gives hold hst)
+ (takes ls-final-room? LoopSeen sym int rterms) (takes ls-final _ LoopSeen sym rlam sym int rterm) (gives ls-final rterm)
  (type nameints (or nil (block int (seq (pair sym int))) (pair nameints nameints))) (type rstate (pair nameints (pair int (seq (pair int int)))))
  (type edgemap (or nil (block int (seq int)) (pair edgemap edgemap))) (type flagmap (or nil (block int int) (pair flagmap flagmap)))
  (type namesyms (or nil (block int (seq (pair sym sym))) (pair namesyms namesyms))) (type renst (pair namesyms int)) (type walkst (pair nameints int)) (type seedst (pair nameints rstate))
