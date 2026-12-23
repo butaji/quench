@@ -307,7 +307,7 @@ impl Unit {
         Ok(())
     }
 
-    pub fn link(mut self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
+    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
         let mut size: usize = 0;
         for (i, b) in self.bodies.iter().enumerate() {
