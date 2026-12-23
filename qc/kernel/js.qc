@@ -159,7 +159,7 @@
           (else (num-norm (if (%flt n 0.0) (%fsub 0.0 (%ffloor (%fsub 0.0 n))) (%fadd 0.0 (%ffloor n))))))))
 (define (same-value a b) (-> (JSValue JSValue) (or int bool))
   (if (if (num? a) (num? b) #f)
-      (if (if (nan? a) (nan? b) #f) #t (if (%eq? (neg-zero? a) (neg-zero? b)) (num-seq a b) #f))
+      (if (if (nan? a) (nan? b) #f) #t (if (if (neg-zero? a) (neg-zero? b) (not (neg-zero? b))) (num-seq a b) #f))
       (if (big? a) (big-same a b) (%eq? (flat a) (flat b)))))
 
 (define (mkobj proto cls data) (-> ((or JSObject Sentinel nil) sym any) (new JSObject))
