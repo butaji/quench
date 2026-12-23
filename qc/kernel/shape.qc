@@ -8,6 +8,7 @@
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%load s 3) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))
 (shape-count (fn (s) (%load s 0)))
+(shape-for (fn (s i) (if (%eq (%load s 2) i) s (shape-for (%load s 4) i))))
 (shape-slot (fn (s k) (%load (shape-with s k (%hash k)) 2)))
 (shape-with (fn (s k h) (if (%lt (%load s 0) NAMES-FROM) (shape-near s k h) (shape-far s k h))))
 (shape-near
