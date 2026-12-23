@@ -98,10 +98,14 @@
   (if (fn? (expr-at (%load st S-FNS) x)) t
       (if (any? (fn (l) (pair? (blocks-in! st l))) (match t ((Var _ _ _ _ _) (lows-of t)) (else (list1 t)))) (outside! st x t) t)))
 (define (given-back! st ps qs r to more) (-> (State (seq Type) (seq Type) Type Type Pairs) Pairs)
-  (let ((rs (blocks-in! st r)) (home (var! st REGION)) (own (var! st REGION)) (pairs (zip ps qs)))
+  (let ((rs (blocks-in! st r)))
     (if (%null? rs) more
-        (let ((near (keep (fn (q) (match (%car q) ((Viewed _ p) (shares? (blocks-in! st p) rs)) (else #f))) pairs)))
-          (if (%null? near) more (%cons (%cons home (Taken (fresh) r to)) (%cons (%cons (in! st own r) to) (fold (fn (q acc) (%cons (%cons (%cdr q) (Joins (fresh) (%car q) home)) (%cons (%cons (%cdr q) (Ties (fresh) own)) acc))) more near))))))))
+        (let ((near (keep (fn (q) (match (%car q) ((Viewed _ p) (shares? (blocks-in! st p) rs)) (else #f))) (zip ps qs))))
+          (if (%null? near) more
+              (let ((home (var! st REGION)) (own (var! st REGION)))
+                (%cons (%cons home (Taken (fresh) r to))
+                  (%cons (%cons (in! st own r) to)
+                    (fold (fn (q acc) (%cons (%cons (%cdr q) (Joins (fresh) (%car q) home)) (%cons (%cons (%cdr q) (Ties (fresh) own)) acc))) more near)))))))))
 (define (outside! st x t) (-> (State sym Type) Type) (let ((v (var! st x))) (begin (below! st t v) (below! st (given! st (%symcat OUTSIDE x) #t) v) v)))
 (define REGION " region")
 (define (in! st r t) (-> (State Type Type) Type)

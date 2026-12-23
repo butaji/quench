@@ -64,7 +64,7 @@
       (if (%eq? op (quote %alloc))
           (let* ((ctors (types-in st CTORS))
                  (c (case (%symbyte x 0)
-                      ((61) (row-named ctors x))
+                      ((33 61) (row-named ctors x))
                       ((64) (let ((k (%find x (quote %) 1))) (if (%lt 1 k) (tab-get (types-in st MAKERS) (%slice x 1 k)) (quote ()))))
                       (else (tab-get ctors x)))))
             (if (pair? c)
