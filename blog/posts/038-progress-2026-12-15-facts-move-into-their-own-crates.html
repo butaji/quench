@@ -1,0 +1,24 @@
+title Progress, 15 December 2026: an integration day, facts and edges move into their own no_std crates
+lead Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. A large integration landed on the main line: edges and facts move into their own no_std crates that the stencils link too, typed ids replace raw indices across the runtime, heap records move onto arenas, and the AOT specializers fold onto the u-jit. No new benchmark run was published.
+date 2026-12-15
+minutes 3
+tag progress
+side DAILY PROGRESS | 15 DEC 2026
+words Rust no_std crates, JIT compiler architecture, typed ids Rust, partial evaluation, TypeScript runtime in Rust, Quench progress
+
+<p>Sixteenth daily post, covering 14 December 12:54 UTC to 15 December 12:52 UTC. Most of the day was one large integration: about 900 commits from several branches reached the main line through 115 steps on it, many of them "compile again after the merge" fixes. No new benchmark board was published, so this post has no new score or memory ratios; the latest are in the <a href="/blog/progress-2026-12-13-full-v8-board-and-purity-debt/">13 December post</a>. None of the numbers on this site are wins: a benchmark counts as won only when every tier is a pure projection of the staged rows.</p>
+<h2 id="edges-and-facts-get-their-own-crates">Edges and facts get their own crates</h2>
+<p>Yesterday's post described purity enforced by types and crate boundaries rather than counters. Today the boundaries became physical:</p>
+<ul><li><b><code>quench-edge</code></b> holds the places where facts may be proven: the edges where values enter. The AOT compiler's closed-world proof now comes from it.</li><li><b><code>quench-facts</code></b> holds the plain fact data the tiers read.</li><li><b><code>quench-layout</code></b> holds record layouts.</li></ul>
+<p>The first two are <code>no_std</code>, and the baseline JIT's prebuilt stencils link <code>quench-edge</code>, <code>quench-facts</code> and <code>quench-layout</code> directly. So the stencils, the interpreter and the compilers read one definition of each fact and each record layout, instead of copies that must agree.</p>
+<h2 id="typed-ids-and-arenas">Typed ids and arenas</h2>
+<p>Raw integer indices across the runtime, about 120 files, became typed ids: a shape id, an atom, a program counter each have their own type, so passing one where another is expected is a compile error. Heap records moved onto relocatable arenas, with <code>Map</code> and <code>Set</code> on arena runs, and engine fixtures allocate and mutate through the arena-aware heap.</p>
+<h2 id="aot-folds-onto-the-u-jit">AOT folds onto the u-jit</h2>
+<p>The AOT specializers were folded onto the u-jit's, continuing the rule that AOT is the u-jit's projection applied to a closed program, with no second compiler. AOT refusals are typed values, not strings. The five benchmarks that compile to pure residual images (richards, deltablue, splay, navier-stokes and raytrace) keep their instruction counts per run in the gate file, unchanged today.</p>
+<h2 id="correctness-work">Correctness work</h2>
+<p>Smaller fixes landed with the integration. Method identity is verified on direct call edges. Stale shape facts are revoked before a new one is published. Absent integer fields survive the shared property rows. A single tier oracle now checks JavaScript and Lua across tiers, and standalone AOT publication is verified.</p>
+<h2 id="core-checks">Core checks</h2>
+<p>Places where a core row still tests a fact at run time, instead of trusting it from the edge, fell from 8 to <b>6</b>. That list may only shrink.</p>
+<h2 id="next">Next</h2>
+<p>Publish a benchmark board on the integrated build, to check the integration cost no speed. Bring crypto and earley-boyer through the whole-program compiler. Lower the core checks to 0.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>

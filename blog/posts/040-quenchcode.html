@@ -1,0 +1,20 @@
+title QuenchCode: one interpreter, three projections, one sealed binary
+lead Quench is now written in QuenchCode. Interpreters for QC, JavaScript and Lua are QC programs, one partial evaluator derives every faster tier from them, and qx builds one sealed binary that runs only your script. What changed, what the rules are, and where the numbers stand.
+date 2026-12-20
+minutes 4
+tag design
+side QUENCHCODE | 20 DEC 2026
+words QuenchCode, Futamura projections, partial evaluation, Jones optimality, Cranelift, Lua runtime, JavaScript runtime, sealed binary
+
+<p>Quench has a new core. Everything on this site before today describes the earlier engine, a Rust interpreter with hand-staged rows for each opcode. Those posts stay up as history, and their numbers are not comparable with the ones below.</p>
+<h2 id="one-meaning-per-language">One meaning per language</h2>
+<p>The new core is written in <b>QuenchCode (QC)</b>, a small language of Quench's own. The meaning of each language Quench runs is one interpreter, written in QC: one for QC itself, one for JavaScript, one for Lua.</p>
+<p>Everything faster is derived from those interpreters by one partial evaluator, <code>mix</code>. These are the three Futamura projections:</p>
+<ul><li><b>P1:</b> <code>mix(interpreter, program)</code> is the program compiled.</li><li><b>P2:</b> <code>mix(mix, interpreter)</code> is a compiler. The JavaScript and Lua compilers in <code>qc/gen/</code> are made this way. Nobody writes them.</li><li><b>P3:</b> <code>mix(mix, mix)</code> is a compiler generator.</li></ul>
+<p>The bar for done is <b>typed Jones optimality</b>: the residual of P1 keeps no trace of the interpreter. No dispatch, and no boxing that the proven types already ruled out. Laws in the repository check it for each front end.</p>
+<h2 id="the-rules">The rules</h2>
+<ul><li><b>qx builds the binary.</b> All partial evaluation, specialization and AOT work happen in <code>qx</code> at build time. The <code>quench</code> binary it writes is sealed: no disk cache, no snapshot, no script of its own. It runs your script and nothing else.</li><li><b>Everything is QC.</b> Parsers, primitives, the regex matcher, the fact lattice, the macro expander and the fuser are QC. Rust keeps only the kernel: system calls, the GC and heap, and the entry point. Moving the last Rust pieces is in progress.</li><li><b>One printer.</b> One QC→Cranelift printer turns <code>mix</code> residuals into machine code, for the default tier at run time, for AOT over a closed world, and for the prebuilt <code>--no-jit</code> handlers.</li><li><b>One fact lattice.</b> A type, a shape or a callee is proven once, where the value is written, and trusted after. A write that breaks it retires the code built on it. There are no checks on the hot path, and measured statistics, not a counter, decide what to specialize.</li><li><b>One source.</b> Everything generated comes from one place, through <code>qx gen</code>.</li></ul>
+<h2 id="where-the-numbers-stand">Where the numbers stand</h2>
+<p>Measured, not won yet. AWFY in Lua, 14 benchmarks, geometric means, build <code>fd2da7044f</code>, 20 December 2026, one 4-core Linux machine. Lower is better.</p>
+<div class="table-scroll"><table><thead><tr><th>Mode</th><th>vs</th><th>Run time</th><th>Peak memory</th></tr></thead><tbody><tr><td><code>--no-jit</code></td><td>lua5.4</td><td class="n">0.58x</td><td class="n">2.37x</td></tr><tr><td><code>--no-jit</code></td><td>LuaJIT -joff</td><td class="n">0.83x</td><td class="n">2.18x</td></tr><tr><td>default</td><td>LuaJIT</td><td class="n">1.90x</td><td class="n">4.22x</td></tr></tbody></table></div>
+<p>The interpreter beats <code>lua5.4</code> on all 14 benchmarks. Memory is behind, and the default tier is behind LuaJIT on 10 of 14. JavaScript has not been measured on this engine yet. The goal stays the same: win JetStream 3 and AWFY in no-jit, default and AOT modes. Per-benchmark numbers are on the <a href="/benchmarks/">benchmarks page</a>.</p>
