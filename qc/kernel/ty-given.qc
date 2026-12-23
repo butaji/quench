@@ -5,7 +5,7 @@
 (sig plain-name (-> (sym) sym))
 (define (plain-name x) (let ((k (%find x (quote %) 1))) (if (%lt k 1) x (%slice x 0 k))))
 (sig told-of (-> (TermTab sym sym) truth))
-(define (told-of tab f x) (let ((e (row-named tab f))) (if (pair? e) (mem? (plain-name x) (term-names (%cdr e))) #f)))
+(define (told-of tab f x) (let ((e (row-named tab f))) (if (pair? e) (let ((xs (term-names (%cdr e)))) (if (mem? x xs) #t (mem? (plain-name x) xs))) #f)))
 (sig written-by? (-> (State sym sym) truth))
 (define (written-by? st f x) (if (told-of (%load st S-FILLS) f x) #t (told-of (%load st S-CHANGES) f x)))
 (sig blocks-in! (-> (State Type) (seq Type)))
