@@ -308,7 +308,7 @@
     (if (%null? d) (shape-views o (shape-line sh (quote ()))) (dict-values (%load d DICT-VALS) (%sub (dict-cap d) 1) (quote ())))))
 (define (dict-values vs i acc)
   (if (%lt i 0) acc (let ((v (%load vs i))) (dict-values vs (%sub i 1) (if (%eq? (%kind v) (quote ptr)) (%cons v acc) acc)))))
-(define ENTRY-GONE 1152921504606846975)
+(define ENTRY-GONE 70368744177664)
 (define (entry-live? e) (not (%eq? (%load e 3) ENTRY-GONE)))
 (define (remove-entry o k)
   (let ((d (js-to-dict o)) (e (find o k)))
