@@ -103,7 +103,7 @@
 (sig ag-result (-> (Judge Val (seq Val)) Val))
 (define (ag-result j f as)
   (match (ag-ends-of j f (Bare))
-    ((Only v) (Known v)) ((OfKind d) (ag-kinded j d)) ((Halfway first c) (ag-half-pair j first c)) ((Param at) (ag-nth j as at)) (else (ag-thing j))))
+    ((Only v) (Known v)) ((Either c d) (ag-end-val j (ag-same-kind (%kind c) (%kind d)))) ((OfKind d) (ag-kinded j d)) ((Halfway first c) (ag-half-pair j first c)) ((Param at) (ag-nth j as at)) (else (ag-thing j))))
 (sig ag-nth (-> (Judge (seq Val) int) Val))
 (define (ag-nth j as at) (if (%null? as) (ag-thing j) (if (%eq at 0) (%car as) (ag-nth j (%cdr as) (%sub at 1)))))
 (sig ag-within (-> ((seq Val) (seq Val)) (seq Val)))
