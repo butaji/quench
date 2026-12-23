@@ -36,6 +36,7 @@
   (if (%null? ws) (quote ()) (match (%car ws) ((Watch e2 _) (if (%eq? e2 e) (%cdr ws) (%cons (%car ws) (unwatched (%cdr ws) e)))))))
 (define (drop-watched ws e) (-> ((seq Watch) Entry) int)
   (if (%null? ws) 0 (match (%car ws) ((Watch e2 drop) (if (%eq? e2 e) (drop) (drop-watched (%cdr ws) e))))))
+(define (lean-fn? sc) (not (%null? (lean-here sc))))
 (define (fixed-of n sc) (-> (sym Scope) (or Fixed nil))
   (if (%null? sc) (quote ()) (match (%car sc) ((TopLevel _ fs) (nm-get fs n (quote ()))) (else (fixed-of n (%cdr sc))))))
 (define (fixed-names fs t) (-> ((seq Fixed) FixedNames) FixedNames)
@@ -61,3 +62,4 @@
             (if (if (simple-params? ps) (%lt (len ps) 4) #f)
                 (if (%eq? (len (uniq (pats-names ps))) (len ps))
                     (if (if (has-direct-eval? body) #t (mem? (quote arguments) (pats-names ps))) #f (%eq? (own-facts (app ps (list1 body)) 0) 0)) #f) #f) #f)) #f))
+(define (put-made e f) (-> (Entry JSValue) int) (begin (quote apart) (entry-put-plain e f) 0))

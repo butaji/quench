@@ -65,7 +65,7 @@
   (let* ((name (name-of (kid s 1))) (r (resolve name sc)) (fx (if (%eq? (ref-kind r) (quote entry)) (fixed-of name sc) (quote ()))))
     (if (if (%null? fx) #f (fixed-decl? s))
         (let ((i (ref-slot r)) (f (cx-func (fn-decl-as-expr s) (%cons (LeanAt fx) sc) (public-name (kid s 1)))))
-          (fn (env) (begin (entry-put-plain (top-get env i) (f env)) NORMAL)))
+          (fn (env) (begin (put-made (top-get env i) (f env)) NORMAL)))
         (csk-funcdecl-any s sc))))
 (define (csk-funcdecl-any s sc)
   (let ((s1 (cx-init (name-of (kid s 1)) sc)) (f (cx-func (fn-decl-as-expr s) sc (public-name (kid s 1)))))

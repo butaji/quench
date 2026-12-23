@@ -38,7 +38,7 @@
 (define (analyzed extern term snames)
   (let* ((run (facts-with COPY-ROOM term)) (fx (%cdr run)))
     (%cons fx (serve fx (reset (begin (int! EXTERN (if (%eq extern 0) 0 (whole-bits term))) (list (quote settled) (analysis fx (%car run) snames (if (%eq extern 0) (quote ()) (pins-in term))))))))))
-(define (bit-of e s) (-> (int) int) (%and (%shr (%car e) s) 1))
+(define (bit-of e s) (%and (%shr (%car e) s) 1))
 (define (lam-trie es s)
   (if (%null? es) (quote ())
    (if (%null? (%cdr es)) (%car es)

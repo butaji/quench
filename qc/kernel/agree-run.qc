@@ -163,7 +163,7 @@
           ((%kind) (list1 (ag-kind-val j a as)))
           ((%null?) (list1 (ag-null-val j a as)))
           ((%eq?) (if (%null? more) more (ag-eq j a (%car more) as)))
-          ((%eq) (list1 (if (ag-twin? a (last-val a more)) (Known 1) (ag-folded j h as))))
+          ((%eq) (list1 (if (ag-twin? a (last-from a more)) (Known 1) (ag-folded j h as))))
           (else (if (ag-pure? h) (list1 (ag-folded j h as)) (quote ())))))))
 (define (ag-kind-val j a as) (-> (Judge Val (seq Val)) Val)
   (match a
