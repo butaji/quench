@@ -19,5 +19,5 @@
 (define (op-col d i) (if (pair? d) (if (%eq i 0) (%car d) (op-col (%cdr d) (%sub i 1))) (quote ())))
 (sig ops-making (-> (data) (seq data)))
 (define (ops-making rows) (if (pair? rows) (let ((r (%car rows))) (if (%eq? (op-col r 5) (quote none)) (ops-making (%cdr rows)) (%cons (op-col r 0) (ops-making (%cdr rows))))) (quote ())))
-(define (ops-that act) (map (fn (row) (%car row)) (keep (fn (row) (%eq? (op-col row 4) act)) OPS)))
-(define (total-on kind) (map (fn (row) (%car row)) (keep (fn (row) (if (%eq? (op-col row 4) (quote total)) (%eq? (op-col (op-col row 2) 0) kind) #f)) OPS)))
+(define (ops-that rows act) (map (fn (row) (%car row)) (keep (fn (row) (%eq? (op-col row 4) act)) rows)))
+(define (total-on rows kind) (map (fn (row) (%car row)) (keep (fn (row) (if (%eq? (op-col row 4) (quote total)) (%eq? (op-col (op-col row 2) 0) kind) #f)) rows)))
