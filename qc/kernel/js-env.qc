@@ -41,7 +41,7 @@
 (sig env-at (-> (int Env Tops) Env))
 (define (env-at n outer top) (let ((e (%alloc (%add 2 n)))) (begin (%store e 0 outer) (%store e 1 top) e)))
 (sig no-env (-> () Env))
-(define (no-env) (env-root (tops-of (rows-new (quote ())) (quote ()))))
+(define (no-env) (env-root (tops-of (rows-new (quote ()) (quote ()) (quote ())) (quote ()))))
 (sig env-new (-> (int Env) Env))
 (define (env-new n outer) (env-at n outer (%load outer E-TOP)))
 (sig env-up (-> (Env int) Env))
