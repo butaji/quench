@@ -64,7 +64,7 @@
      (let ((ret (js-get it (quote return))))
        (if (nullish? ret) NORMAL
            (let ((r (js-call ret it (quote ())))) (begin (if async (await-value r) r) NORMAL)))))))
-(data Attempt (Attempted (v JSValue)) (Threw (v JSValue)))
+(data Attempt (Attempted (v JSValue)) (Threw (v (or JSValue (pair Mark JSValue)))))
 (sig attempt (-> ((-> (any) JSValue)) Attempt))
 (define (attempt thunk) (let ((r (try-run thunk (quote ())))) (if (%eq? (%car r) OK) (Attempted (%cdr r)) (Threw (%cdr r)))))
 (define (closing rec go)
