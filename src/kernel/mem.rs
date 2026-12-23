@@ -77,7 +77,9 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>> }
+const KINDS: [&str; 7] = ["int", "float", "ptr", "fn", "sym", "nil", "list"];
+
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -104,37 +106,45 @@ impl Drop for Mem {
 
 impl Mem {
     pub fn new() -> Mem {
-        Mem::named(0)
+        Mem::at(0)
     }
-
-    /// A memory whose first statics are the names %kind gives. An image keeps them, so a run at the same address has them already and `%kind` only works out where: a stack overflow may end it at any point.
-    pub fn named(statics: u64) -> Mem {
-        let m = Mem::at(statics);
-        for (k, name) in ["int", "float", "ptr", "fn", "sym", "nil", "list"].iter().enumerate() { assert!(m.static_str(name.as_bytes()) == m.kind_name(k)) }
-        m
-    }
-    pub fn kind_name(&self, k: usize) -> W { W::ptr(self.statics as u64 + (STATE_WORDS + k * (str_words(1) + 1)) as u64 * WORD) }
 
     /// A program's memory at fixed addresses, so an image can hold what its definitions made. With 0 the system chooses them.
     pub fn at(statics: u64) -> Mem {
-        let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
-        let (statics, regs) = (map_at(statics, STATIC_RESERVE), map_at(part(1), REGS_RESERVE));
-        let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
-        let (heap, lines, marks) = (map_at(part(2), bytes + BLOCK_BYTES), map_at(part(3), bytes >> LINE_SHIFT), map_at(part(4), bytes / 2));
-        let lo = (heap as u64).next_multiple_of(BLOCK_BYTES);
-        let maps = [(heap, (bytes + BLOCK_BYTES) as usize), (lines, (bytes >> LINE_SHIFT) as usize), (statics, STATIC_RESERVE as usize), (regs, REGS_RESERVE as usize), (marks, (bytes / 2) as usize)];
-        let m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: std::cell::RefCell::new(std::collections::HashMap::with_capacity_and_hasher(8, Default::default())), pairs: Default::default() };
+        let m = Mem::reserved(statics);
+        let ((lo, hi), at) = (m.heap(), |k: usize| m.maps[k].0 as u64);
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
-        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_LOG, marks as u64 + 8), (S_EPOCH, 1),
-            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
+        for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, hi),
+            (S_LINES, at(1)), (S_REGS_LO, at(3) + 16), (S_REGS_TOP, at(3) + 24), (S_MARKS, at(4)), (S_LOG, at(4) + 8), (S_EPOCH, 1),
+            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_IN_REFILL, 0), (S_STATICS, m.kinds[0].payload())] {
             m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
-        unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
-        unsafe { *(regs as *mut W).add(2) = W::NIL };
+        for (k, w) in KINDS.into_iter().zip(m.kinds) { let at = m.alloc_static(K_STR, str_words(k.len())); assert!(at.0 == w.0); fill_str(at, k.as_bytes(), &[]) }
         m
+    }
+
+    /// The same memory before its state is written: an image brings the state of the program it holds, so a run makes none.
+    pub fn reserved(statics: u64) -> Mem {
+        let part = |k: u64| if statics == 0 { 0 } else { statics + k * APART };
+        let bytes = HEAP_RESERVE.min(1 << (63 - room().leading_zeros()));
+        let map = |k: u64, n: u64| (map_at(part(k), n), n as usize);
+        let (statics, regs) = (map(0, STATIC_RESERVE), map(1, REGS_RESERVE));
+        let maps = [map(2, bytes + BLOCK_BYTES), map(3, bytes >> LINE_SHIFT), statics, regs, map(4, bytes / 2)];
+        for (i, w) in [W::uint(0), W::uint(0), W::NIL].into_iter().enumerate() { unsafe { *(regs.0 as *mut W).add(i) = w } }
+        let mut at = statics.0 as u64 + STATE_WORDS as u64 * WORD;
+        let kinds = KINDS.map(|k| { let w = W::ptr(at); at += (str_words(k.len()) as u64 + 1) * WORD; w });
+        Mem { state: statics.0.cast(), statics: statics.0.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds }
+    }
+
+    fn heap(&self) -> (u64, u64) { let (p, n) = self.maps[0]; let lo = (p as u64).next_multiple_of(BLOCK_BYTES); (lo, lo + n as u64 - BLOCK_BYTES) }
+
+    /// The static texts by their bytes; the names of the kinds are the first.
+    fn strs(&self) -> std::cell::RefMut<'_, std::collections::HashMap<Vec<u8>, W, super::Fixed>> {
+        let mut t = self.strs.borrow_mut();
+        if t.is_empty() { t.extend(KINDS.into_iter().zip(self.kinds).map(|(k, w)| (k.as_bytes().to_vec(), w))) }
+        t
     }
 
     pub fn region_offset(&self, a: u64) -> u64 {
@@ -147,12 +157,12 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        *self.strs().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
     /// The texts made here from FROM on: one kept at its address in another process is not among them.
-    pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
+    pub fn texts(&self, from: u64) -> Vec<W> { self.strs().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs().insert(bytes.to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
@@ -199,12 +209,12 @@ impl Mem {
 
     /// Maps what `made` gave, as FILE holds it from `at` on, each part on a page of its own. The heap keeps this process's end.
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
-        let end = self.st(S_HEAP_HI);
-        for ((to, _), len) in self.made().into_iter().zip(lens) {
+        let (lo, end) = self.heap();
+        for (to, len) in [self.statics as u64, lo, self.maps[1].0 as u64].into_iter().zip(lens) {
             crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
-        self.set_st(S_HEAP_HI, end);
+        self.set_st(S_HEAP_HI, W::uint(end));
         // The log of changed old objects is not in the file, so the first collection visits everything, unless nothing was in it (qc/qx/dense.qc).
         if self.st(S_LOG).payload() != self.st(S_MARKS).payload() + WORD { self.set_st(S_MINORS, W::uint(0)) }
         Ok(())
