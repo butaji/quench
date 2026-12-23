@@ -395,10 +395,11 @@
                    (if r (with (nth r 1) (if (%eq? (hd x) (quote seq)) (with (quote list) acc) acc)) (refused (quote unknown-type) x))))
              (let ((k (lookup kind-table x))) (if k (with (nth k 1) acc) (kinds-named t x (lookup t x) acc))))))
       (types-named (fn (t xs) (if (pair? xs) (let ((_ (type-named t (hd xs)))) (types-named t (tl xs))) 0)))
+      (names-none? (fn (h) (if (%eq? h (quote lits)) 1 (if (%eq? h (quote quote)) 1 (%eq? h (quote class))))))
       (type-named
        (fn (t x)
          (if (pair? x)
-             (if (%eq? (hd x) (quote ->)) (types-named t (%cons (nth x 2) (nth x 1))) (if (%eq? (hd x) (quote lits)) 0 (if (%eq? (hd x) (quote quote)) 0 (if (%eq? (hd x) (quote class)) 0 (types-named t (if (%eq? (hd x) (quote times)) (tl (tl x)) (tl x)))))))
+             (if (%eq? (hd x) (quote ->)) (types-named t (%cons (nth x 2) (nth x 1))) (if (names-none? (hd x)) 0 (types-named t (if (%eq? (hd x) (quote times)) (tl (tl x)) (tl x)))))
              (if (lookup kind-table x) 0 (if (lookup t x) 0 (if (if (%eq? x (quote any)) 1 (%eq? x (quote data))) 0 (refused (quote unknown-type) x)))))))
       (kind-rows (quote ((int int) (float float) (sym sym) (nil "nil") ("nil" "nil") (fn fn) (list list) (block ptr) (str sym) (bool bool))))
       (kind-table (hashed kind-rows))
