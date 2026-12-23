@@ -7,7 +7,7 @@
                   "the inner if only repeats the answer of c")
           (same-branches (if ?c ?a ?a) ?a ((pure ?c))
                   "both answers are the same, so the test decides nothing")
-          (same-name (%eq? ?a ?a) 1 ((atom ?a))
+          (same-name (%eq? ?a ?a) (quote #t) ((atom ?a))
                   "a value is itself")
           (eq-if (%eq? (if ?c ?a ?b) ?d) (if ?c (%eq? ?a ?d) (%eq? ?b ?d)) ((const ?a) (const ?b) (const ?d))
                  "each answer is known, so the comparison is done here")
@@ -17,7 +17,7 @@
                     "the pair is made only to be taken apart, and its car has no effect")
           (kind-cons (%kind (%cons ?a ?b)) (quote list) ((pure ?a) (pure ?b))
                      "a pair is a list, whatever it holds")
-          (new-cons (%eq? (%cons ?a ?b) ?c) 0 ((pure ?a) (pure ?b) (const ?c))
+          (new-cons (%eq? (%cons ?a ?b) ?c) (quote #f) ((pure ?a) (pure ?b) (const ?c))
                     "a pair made here is no value that existed before"))))
 
 (define FAILED (quote failed))
