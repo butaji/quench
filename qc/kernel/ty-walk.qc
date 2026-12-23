@@ -275,7 +275,7 @@
 (define (filled st x n e env done) (-> (State sym Expr Expr Env (seq int)) (seq int))
   (match e
     ((Do es) (filled-by st x n es env done))
-    ((Op op es) (if (%eq? op (quote %store)) (stored st x es env done) done))
+    ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (stored st x es env done) done))
     ((Let bs b) (if (if (loop-fills? x n bs b done (quote ())) #t (after-head? st x n bs b env done)) (%cons -1 done) (filled-by st x n (app (map bind-value bs) (list1 b)) env done)))
     ((If c _ b) (if (is-empty? n c) (filled st x n b env done) done))
     (else done)))
@@ -318,7 +318,7 @@
     (else #f)))
 (define (fills-on? x go i head a b) (-> (sym sym sym (seq Expr) Expr Expr) truth) (if (fills-next? x i head a) (goes-on? go i b) #f))
 (define (fills-next? x i head e) (-> (sym sym (seq Expr) Expr) truth)
-  (match e ((Op op es) (if (%eq? op (quote %store)) (if (is-name? x (first-of es)) (if (same-end? (if (pair? head) (Op (quote %add) (list2 (%car head) (Name i))) (Name i)) (second es)) (all? (fn (v) (not (used-in? x v))) (rest-of es)) #f) #f) #f)) (else #f)))
+  (match e ((Op op es) (if (%eq? (plain-slot op) (quote %store)) (if (is-name? x (first-of es)) (if (same-end? (if (pair? head) (Op (quote %add) (list2 (%car head) (Name i))) (Name i)) (second es)) (all? (fn (v) (not (used-in? x v))) (rest-of es)) #f) #f) #f)) (else #f)))
 (define (goes-on? go i e) (-> (sym sym Expr) truth) (match e ((Apply f as) (if (is-name? go f) (next-of? i (first-of as)) #f)) (else #f)))
 (define (below-end-of? i n c) (-> (sym Expr Expr) truth)
   (match c ((Op op es) (if (%eq? op (quote %lt)) (if (is-name? i (first-of es)) (if (holds-name? i n) #f (same-end? n (second es))) #f) #f)) (else #f)))
