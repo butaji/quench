@@ -133,3 +133,8 @@
 (sig dies! (-> (PCx sym) int))
 (sig live! (-> (PCx (seq sym) (seq sym)) (seq sym)))
 (sig leave! (-> (PCx (seq sym)) (seq sym)))
+(sig sym-less? (-> (sym sym) bool))
+(sig bytes-less? (-> (sym sym int int int) bool))
+(sig func-less? (-> (data data) bool))
+(sig code-less? (-> (data data) bool))
+(sig fobjs-in-order! (-> (PCx) int))
