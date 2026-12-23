@@ -336,7 +336,7 @@
     ((LuaFacts hooks cells self registered temps _ hot)
      (LuaFacts (or2 hooks (bit-on? b 1)) (or2 cells (bit-on? b 2)) (or2 self (bit-on? b 4)) (or2 registered (bit-on? b 16)) (or2 temps (bit-on? b 32)) strip (if (%null? hot) hot (%cons (%car hot) source))))))
 (define (or2 a b) (if a #t b))
-(define (facts-of sc) (match (scope-root sc) ((ChunkRoot fx _ _ _ _) fx)))
+(define (facts-of sc) (match (scope-root sc) ((ChunkRoot fx _ _ _ _ _) fx)))
 (define (hooked? sc) (match (facts-of sc) ((LuaFacts h _ _ _ _ _ _) h)))
 (define (cells-on? sc) (match (facts-of sc) ((LuaFacts _ c _ _ _ _ _) c)))
 (define (self-on? sc) (match (facts-of sc) ((LuaFacts _ _ s _ _ _ _) s)))
