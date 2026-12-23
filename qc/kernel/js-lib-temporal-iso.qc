@@ -175,9 +175,10 @@
   (if (= i e) #t
       (let ((c (tcode s i)))
         (cond ((if (= c 47) #t (= c 46)) (if start? #f (iso-name? s (+ i 1) e (= c 47))))
-              ((if (iso-alpha? c) #t (if (= c 45) #t (if (= c 43) #t (= c 95)))) (iso-name? s (+ i 1) e #f))
+              ((iso-name-char? c) (iso-name? s (+ i 1) e #f))
               ((iso-digit? s i) (if start? #f (iso-name? s (+ i 1) e #f)))
               (else #f)))))
+(define (iso-name-char? c) (case c ((43 45 95) #t) (else (iso-alpha? c))))
 (define (iso-tz-hm s k c)
   (begin (iso-check-range (iso-num s (+ k 1) 2) 0 23) (iso-check-range (iso-num s (+ k 3 c) 2) 0 59)))
 (define (iso-tz-off-ok? s k e)
