@@ -26,7 +26,7 @@
 (define (command-programs c ws)
   (case c
     ((check) (append (quote ("check" "mix" "prof")) (TOOL-PROGRAMS)))
-    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources ") (quote ()) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
+    ((show) (if (has-text? (cat (list " " (text-in ws 0) " ")) " zero alone sources copies ") (quote ()) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS)))))
     ((prof) (append (file-programs ws) (append (quote ("mix" "prof")) (TOOL-PROGRAMS))))
     (else (quote ()))))
 (define (refused ls head)
@@ -90,6 +90,5 @@
 (define (all-digits? t i) (if (< i (%byte-len t)) (if (< 47 (%symbyte t i)) (if (< (%symbyte t i) 58) (all-digits? t (+ i 1)) #f) #f) #t))
 (define (texts-in d) (items-in (fn (x) (%sys-text x)) d))
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (fail "a number was expected in what was read")))
-(define (text-in d i) (%sys-text (part-in d i)))
 (define (breaches-in d) (items-in (fn (r) (list (text-in r 0) (text-in r 1) (text-in r 2) (text-in r 3))) d))
 (define (groups-in d) (items-in (fn (r) (items-in (fn (f) (%sys-text f)) r)) d))
