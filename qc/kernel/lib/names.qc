@@ -16,6 +16,7 @@
 (define (nm-add t k) (if (nm-has? t k) t (nm-put t k #t)))
 (define (nm-fill t ks) (if (%null? ks) t (nm-fill (nm-add t (%car ks)) (%cdr ks))))
 (define (nm-set-of ks) (nm-fill (quote ()) ks))
+(define (nm-rows t acc) (if (%null? t) acc (nm-rows (%car (%cdr t)) (%cons (%cdr (%car t)) (nm-rows (%cdr (%cdr t)) acc)))))
 (define (uniq xs) (uniq-go xs (quote ())))
 (define (uniq-go xs seen)
   (if (%null? xs) (quote ())
