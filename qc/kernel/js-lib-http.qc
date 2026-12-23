@@ -4,8 +4,10 @@
 (class httpresponse Reply)
 (define IN-BODY 0) (define IN-TEXTS 1) (define IN-FLOWS 2) (define IN-ASLEEP 3) (define IN-OVER 4)
 (define (required r name) (-> (Realm sym) JSObject)
-  (if (http-name? name) (http-module r)
-      (let ((e (make-error (%load r (R-ERRP)) (tjoin (list "Cannot find module '" name "'") EMPTY)))) (begin (def-data e "code" "MODULE_NOT_FOUND" 7) (js-throw e)))))
+  (cond ((http-name? name) (http-module r)) ((fs-name? name) (host-fs)) (else
+      (let ((e (make-error (%load r (R-ERRP)) (tjoin (list "Cannot find module '" name "'") EMPTY)))) (begin (def-data e "code" "MODULE_NOT_FOUND" 7) (js-throw e))))))
+(define (node-name? name) (-> (sym) bool) (if (http-name? name) #t (fs-name? name)))
+(define (fs-name? name) (-> (sym) bool) (if (%eq? name "node:fs") #t (bool (%eq? name "fs"))))
 (define (http-name? name) (-> (sym) bool) (if (%eq? name "node:http") #t (bool (%eq? name "http"))))
 (define (http-module r) (-> (Realm) JSObject) (let* ((w (cur-world)) (made (%load w (W-HTTP)))) (if (%null? made) (http-keep w (http-made r)) made)))
 (define (http-keep w m) (-> (World JSObject) JSObject) (changes w) (begin (%store w (W-HTTP) m) m))

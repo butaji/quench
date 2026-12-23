@@ -9,7 +9,7 @@
 (data (ReSet bare) (ReSetIs (s TruthTable)))
 (data (ReOnce bare) (ReOnceIs (f (-> (int (-> () ReEnd)) ReEnd))))
 (data (ReMemo bare) (ReMemoIs (f (or (lits #f) (-> (int (-> () ReEnd)) ReEnd)))))
-(data (ReStarts bare) (ReStartsAre (s (or nil (lits 0) (block (rest int))))))
+(data (ReStarts bare) (ReStartsAre (s (or nil (lits 0) (pair (block (rest int)) (seq ReNode))))))
 (data (ReProg bare) (ReProgIs (p (pair (pair ReNode (pair ReCaps (pair int (pair ReStarts nil)))) int))))
 (data (ReBad bare) (ReBadIs (e (pair (lits error) sym))))
 (data (ReFound bare) (ReFoundIs (r (or nil (pair int (pair int (pair (seq (or nil ReSpan)) nil)))))))

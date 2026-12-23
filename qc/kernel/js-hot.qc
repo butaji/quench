@@ -1,5 +1,8 @@
 (define (gone w env home cb) (-> (Warm Env (or JSObject nil) SelfCell) JSFn)
   (match cb ((SelfCell _ hot) (if (%null? hot) (published cb ((%load w 0) env home cb)) hot))))
+(define (stays-cold? w) (-> (Warm) truth) (changes w)
+  (if (same? (%load w 0) (%load w 2)) #t
+      (if (same? (%load w 4) (%load w 2)) (let ((left (%sub (%load w 1) 1))) (if (%lt 0 left) (begin (%store w 1 left) #t) #f)) #f)))
 (define (wrapped? kind sc) (-> (sym Scope) truth)
   (cond ((callers? sc) #t) ((%eq? (sc-realm sc) (quote primary)) (case kind ((async async-arrow) #t) (else #f))) (else #t)))
 (define (settling mk) (-> (Routine) Routine) (fn (env home cb) (let ((run (mk env home cb))) (begin (settled cb run) (match cb ((SelfCell f _) (if (%null? f) 0 (fn-run-put f run)))) run))))
@@ -62,7 +65,7 @@
 (define UNIT-MOST 8192)
 (define FN-WAYS (quote (("" . "") ("(" . ")") ("({" . "})") ("(class extends Object{" . "})"))))
 (define LOOP-WAYS (quote (("()=>{" . "\n}"))))
-(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((%load (home-realm) (R-PARSE)) text "unit" goal)))
+(define (own-trees text goal) (-> (sym Goal) (seq Tree)) (body-of ((run-parse (run-program (seg-run-rec))) text "unit" goal)))
 (define (node-with ts text) (-> ((seq Tree) sym) (or Tree nil))
   (if (pair? ts) (let* ((t (%car ts)) (b (if (pair? t) (if (%eq? (node-text t) text) t (node-with (if (pair? (%car t)) t (%cdr t)) text)) (quote ())))) (if (%null? b) (node-with (%cdr ts) text) b)) (quote ())))
 (define (node-text t) (-> (Tree) (or sym nil))
