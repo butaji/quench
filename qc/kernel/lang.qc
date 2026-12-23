@@ -31,6 +31,7 @@
 (data (Vals (made vals-block)) (Vals (rest vals (or DictItem nil))))
 (sig shape-node (-> (ShapeKey int int (or Getset nil) int) (new Shape)))
 (sig shape-slot (-> (Shape ShapeKey) int))
+(sig shape-at (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))
@@ -85,6 +86,7 @@
          (t (if (if (%lt (shape-count s) SHAPE-MAX) (%eq? (%kind k) (quote sym)) #f) (shape-add s k 0 (quote ())) (quote ()))))
     (if (%null? t) (dict-set (to-dict o) k v)
         (begin (slot-put (slots-room o (slot-next s)) (slot-next s) v) (obj-shape-put o t) v))))
+(define (record-shape sh fl ks) (if (if (%null? ks) #t (%null? sh)) sh (record-shape (shape-add sh (%car ks) fl (quote ())) fl (%cdr ks))))
 (define (slots-room o n)
   (let ((b (%load o T-SLOTS)))
     (if (%lt n (%len b)) b
