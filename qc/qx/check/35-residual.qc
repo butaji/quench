@@ -172,6 +172,8 @@
       o))
 (define (with-mix laws) (laws (image-of (outcome (run-one (mix-image))))))
 (define (mix-case-run) (with-mix mix-case-laws))
+(sig parser-files (-> (sym) (seq sym)))
+(define (parser-files name) (concat-map (fn (g) (if (%eq? (part-in g 0) name) (items-in text-or-empty (tail-in g 1)) (quote ()))) (items-in (fn (g) g) (one-in (%sys-read (quote qc/files.qc))))))
 (sig residual-groups (-> () (seq (pair sym (-> (sym) (seq Law))))))
 (define (residual-groups)
   (list (%cons (quote ends-laws) ends-laws) (%cons (quote parser-p1-laws) parser-p1-laws)
@@ -183,11 +185,11 @@
 (define (residual-laws gs)
   (with-mix (fn (img) (concat-map (fn (g) ((%cdr g) img)) gs))))
 (define (PARSERS)
-  (list (Parser (quote qc-parser) (quote (qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)) "(qc-parse x (quote c) 0)"
+  (list (Parser (quote qc-parser) (parser-files (quote qc-parser)) "(qc-parse x (quote c) 0)"
           (quote ("(define (f x) (+ x 0x1F -3)) (quote (a nil)) \"hi\"" "`(x ,s ,@ys) ; c\n 99999999999999999999 1.5 -7" "(a" "\"open")))
-        (Parser (quote lua-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)) "(lua-parse x (quote c) (quote chunk))"
+        (Parser (quote lua-parser) (parser-files (quote lua-parser)) "(lua-parse x (quote c) (quote chunk))"
           (quote ("local x = 1 + 0x1F * 3\nfor i = 1, 10 do x = x + i end\nprint(x)" "local function f(a, ...) if a then return a.b[1]:c(...) end end" "return 'a\\n', 1.5e3, {1, a = 2; 3}, #t, not x // 2" "x = = 1" "goto l")))
-        (Parser (quote js-parser) (quote (qc/kernel/lib/list.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc)) "(js-parse x (quote c) (quote script))"
+        (Parser (quote js-parser) (parser-files (quote js-parser)) "(js-parse x (quote c) (quote script))"
           (quote ("let x = 1 + 0x1F * 3; for (let i = 0; i < 10; i++) x += i; print(x);" "class A { #p = 1; get q() { return this.#p } static s(a, ...b) { return [a, ...b] } }" "var f = async (a, {b = 2}) => { await a?.b; return `x${b}y` + /a[b-c]+/g.source }" "let let = 1" "x = = 1")))))
 (define (shown-on t ins) (list (quote %sys-show) (list (quote map) t (list (quote quote) ins))))
 (define (with-map t) (list (quote let) (quote ((map (fn (f xs) (if (%null? xs) xs (%cons (f (%car xs)) (map f (%cdr xs)))))))) t))
