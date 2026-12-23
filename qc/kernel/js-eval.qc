@@ -62,8 +62,8 @@
   (let go ((todo lex) (i 0))
     (if (%null? todo) 0
         (let* ((d (%car todo)) (k (sc-kind d)))
-          (begin (lex-noted (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1)))))))
-(define (lex-noted t name held) (-> (LexTable sym GlobalLex) LexTable) (fills t) (begin (quote apart) (tbl-put! t name held)))
+          (begin (lex-noted rm (sc-name d) (if (pair? k) (quote const) k) (fn () (late-get env i)) (fn (v) (env-put env i v))) (go (%cdr todo) (%add i 1)))))))
+(define (lex-noted rm name kind read write) (-> (Realm sym sym (-> () JSValue) (-> (JSValue) JSValue)) int) (changes rm) (begin (quote apart) (begin (tbl-put! (realm-lex rm) name (GlobalLex kind read write)) 0)))
 (define (eval-global-check ns sc rm) (-> ((seq sym) Scope Realm) int)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)

@@ -50,7 +50,7 @@
 (define (server-made kit args) (-> (Kit (seq JSValue)) JSObject)
   (match kit
     ((Kit r SP _ _ _ _)
-     (let* ((w (cur-world)) (at (SelfCell (quote ()) (quote ())))
+     (let* ((w (cur-world)) (at (self-cell))
             (self (fn () (match at ((SelfCell o _) (if (%null? o) SP o)))))
             (sv (server-new (fn (c ask) (exchange kit (self) c ask)) (fn (what rp) (http-hears r (self) what rp))))
             (o (mkobj SP (quote httpserver) sv)) (f (arg-any (if (callable? (first args)) args (rest-of args)))))
