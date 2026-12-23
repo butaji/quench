@@ -15,5 +15,6 @@
 (define (step-laws img)
   (let* ((ws (watched-all img)) (rs (run-all (map (fn (w) (match w ((Watched _ j) j))) ws))) (n (if (all? ran? rs) (len (unchecked rs)) -1)))
     (begin (say (list (quote "steps of mix the checker could not follow: ") (itos n)))
+           (map (fn (p) (match (%car p) ((Watched name _) (let ((us (told-steps "not checked: " (%cdr p)))) (if (%null? us) 0 (say (list name (quote " ") (cat (map (fn (u) (cat (list u (quote "; ")))) us))))))))) (zip ws rs))
            (%cons (Law (quote mix-steps-unchecked) (shrink-verdict (quote mix-steps-unchecked) n))
                   (map (fn (p) (match (%car p) ((Watched name _) (Law (%symcat (quote "mix-steps ") name) (step-verdict (%cdr p)))))) (zip ws rs))))))
