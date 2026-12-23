@@ -1,5 +1,3 @@
-(define (built-in-name spec) (-> (sym) sym) (if (starts? "node:" spec) (tsub spec 5 (tlen spec)) spec))
-(define (built-in? spec) (-> (sym) bool) (case (built-in-name spec) ((http fs process) #t) (else #f)))
 (define (built-in-made r name) (-> (Realm sym) JSObject) (case name ((http) (http-made r)) ((fs) (fs-made r)) ((env) (env-made r)) (else (to-object (js-get (%load r (R-GLOBAL)) "process")))))
 (define (built-in-module r spec) (-> (Realm sym) JSObject)
   (let* ((w (cur-world)) (name (built-in-name spec)) (had (assoc-name name (%load w (W-BUILT-INS)))))

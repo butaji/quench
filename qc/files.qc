@@ -11,6 +11,7 @@
  (qc-parser qc/kernel/lib/list.qc qc/kernel/syntax/core.qc qc/kernel/syntax/qc.qc)
  (lua-parser qc/kernel/lib/list.qc qc/kernel/lib/names.qc qc/kernel/lua-tree.qc qc/kernel/lua-free.qc qc/kernel/syntax/core.qc qc/kernel/syntax/lua-limits.qc qc/kernel/syntax/lua-lex.qc qc/kernel/syntax/lua.qc)
  (js-parser qc/kernel/lib/list.qc qc/kernel/lib/utf.qc qc/kernel/lib/f64.qc qc/kernel/lib/names.qc qc/kernel/syntax/core.qc qc/kernel/js-goal.qc qc/kernel/syntax/js-tree.qc qc/kernel/syntax/js-lex.qc qc/kernel/lib/rx-tree.qc qc/kernel/syntax/js-regex.qc qc/kernel/syntax/js-regex-class.qc qc/kernel/syntax/js.qc qc/kernel/syntax/js-expr.qc qc/kernel/syntax/js-class.qc qc/kernel/syntax/js-module.qc qc/kernel/syntax/js-early.qc qc/kernel/syntax/js-early-expr.qc qc/kernel/syntax/ts-tree.qc qc/kernel/syntax/ts-type.qc qc/kernel/syntax/ts.qc qc/kernel/syntax/ts-notes.qc qc/kernel/syntax/ts-types.qc)
+ (js-joiner js-parser qc/kernel/syntax/js-join.qc)
  (types js-parser qc/types/type.qc qc/types/expr.qc qc/types/check.qc)
  (js-lib qc/kernel/lib/u16-text.qc qc/kernel/lib/ucd-pack.qc qc/kernel/lib/sbig.qc qc/kernel/lib/tz.qc qc/kernel/lib/tz-zone.qc qc/kernel/lib/ucd.qc qc/kernel/lib/cldr.qc qc/kernel/lib/rx-tree.qc qc/kernel/lib/uni-index.qc qc/kernel/lib/re-vset.qc)
  (jones qc/qx/text.qc qc/qx/work.qc qc/qx/jones.qc)
