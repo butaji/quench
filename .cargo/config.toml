@@ -1,6 +1,6 @@
-# quench-exp links statically against musl on Linux: the empty program's peak RSS is its own touched
-# pages (about 1.7 MB) rather than glibc's shared images. Host target is used by default so macOS
-# and Linux both build natively without passing `--target`.
+# On Linux quench is one static executable at a fixed address: starting it loads and relocates no
+# shared library (print(1) in Lua: 5.0 to 4.1 MB of memory, 3.7 to 3.1 ms). macOS links dynamically.
+# The host target is the default, so both build natively without `--target`.
 
 # Static musl executable with lld (`/usr/bin/ld.lld`), which links the musl binaries about half again
 # faster than the default linker.
@@ -31,3 +31,6 @@ linker = "aarch64-linux-gnu-gcc"
 
 [target.'cfg(target_os = "linux")']
 rustflags = ["-Z", "plt=yes"]
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))']
+rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
