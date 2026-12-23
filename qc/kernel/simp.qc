@@ -61,6 +61,7 @@
   (let ((l (lone-let h)))
     (cond ((pair? l) (let ((g (caddr l))) (list (quote let) (cadr l) (if (pair? g) (called-now st g as) (rewrite-rules st (call-of g as))))))
           ((if (%null? as) (%eq? (%car h) (quote fn)) #f) (if (%null? (cadr h)) (caddr h) (%cons h as)))
+          ((%eq? (%car h) (quote %exit)) h)
           (else (%cons h as)))))
 (define FOLD-ONLY -1)
 (define (named-call st t)
