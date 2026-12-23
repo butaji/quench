@@ -2,7 +2,7 @@
 (data (Eval list) ((Eval = eval) (strict int) (in-fn int) (super-prop int) (super-call int) (in-field int) (privs (seq sym)) (types Types)))
 (data (Goal bare) (Named (name sym)) (InEval (eval Eval)))
 (data (Types list) ((NoTypes = no-types)) ((NamesTyped = names-typed) (nums NameSet) (rows NameSet)))
-(define (file-ends? name end) (let ((n (%byte-len name)) (m (%byte-len end))) (if (%lt n m) #f (%eq? (%slice name (%sub n m) n) end))))
+(define (file-ends? name end) (let ((n (%byte-len name)) (m (%byte-len end))) (if (%lt n m) #f (if (%eq (%symbyte name (%sub n 1)) (%symbyte end (%sub m 1))) (%eq? (%slice name (%sub n m) n) end) #f))))
 (define (file-either? name a b) (if (file-ends? name a) #t (file-ends? name b)))
 (define (module-file? name) (file-either? name ".mjs" ".mts"))
 (define (ts-file? name) (file-either? name ".ts" ".mts"))
