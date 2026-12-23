@@ -15,5 +15,5 @@
   (%sys-write 2 (sym sym) failure 1 none) (%sys-run 2 ((seq (seq (or sym int))) int) int 1 none) (%sys-clock 0 () int 1 none) (%sys-call 2 (int top) int 1 none) (%sys-mtime 1 (sym) int 1 none) (%sys-allocated 0 () int 1 none) (%sys-set-args 1 ((seq sym)) int 1 none) (%sys-out 2 (int sym) int 1 none)
   (%sys-eval 3 (sym top int) truth 1 none) (%sys-load 3 ((seq sym) top int) truth 1 none) (%sys-save 2 (int sym) truth 1 none) (%sys-cd 1 (sym) truth 1 none) (%sys-remove 1 (sym) truth 1 none) (%sys-lock 1 (sym) truth 1 none) (%sys-link 1 (sym) never 1 none) (%sys-emit 1 (top) truth 1 none) (%sys-beside 1 ((seq sym)) truth 1 none) (%sys-ask 1 (sym) truth 1 none) (%sys-asked 1 (int) truth 1 none) (%sys-told 1 (truth) int 1 none) (%sys-keep 2 (sym int) sym 1 text) (%sys-rename 2 (sym sym) truth 1 none) (%exit 1 (int) never 1 none))))
 (define (plain-slot h) (case h ((%slot) (quote %load)) ((%slot!) (quote %store)) (else h)))
-(sig ops-making (-> (data) (seq data)))
-(define (ops-making rows) (if (pair? rows) (let ((r (%car rows))) (if (%eq? (kid r 5) (quote none)) (ops-making (%cdr rows)) (%cons (kid r 0) (ops-making (%cdr rows))))) (quote ())))
+(define (ops-making rows) (-> (data) (seq data))
+  (if (pair? rows) (let ((r (%car rows))) (if (%eq? (kid r 5) (quote none)) (ops-making (%cdr rows)) (%cons (kid r 0) (ops-making (%cdr rows))))) (quote ())))
