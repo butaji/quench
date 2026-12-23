@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/ && node --experimental-strip-types --no-warnings record.ts",
+    "aot": "../../target/quench aot server.ts .next/quench-app",
     "start": "next start",
     "typecheck": "tsc --noEmit"
   },

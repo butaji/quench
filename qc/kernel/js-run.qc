@@ -93,7 +93,7 @@
   (if (%eq? seen 1) (fn (src path goal) (with-callers (parse src path goal))) parse))
 (define (with-callers t) (-> (ParseOut) ParseOut) (match t ((ParseErr _) t) ((ParseOk body _ types) (ParseOk body 1 types))))
 (define (mod-run-entry path tree) (-> (sym ParseOut) (or JSObject nil))
-  (mod-eval (mod-register (cur-world) path (body-of tree) (if (%eq? (callers-of tree) 1) 1 0) (types-of tree)) (quote ())))
+  (mod-eval (mod-register (cur-world) (path-plain path) (body-of tree) (if (%eq? (callers-of tree) 1) 1 0) (types-of tree)) (quote ())))
 (define (settled-check p) (-> ((or JSObject nil)) int)
   (if (cls? p (quote promise)) (let ((d (%load p 3))) (if (%eq? (%load d 0) (quote rejected)) (js-throw (%load d 1)) 0)) 0))
 (define (js-run-with ready program body) (-> (RunRec JSProgram (-> () (or JSObject nil))) Said)

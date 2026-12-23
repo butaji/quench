@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures the built app on each server: time to the first page, peak memory of its processes, requests per second.
-Usage: bench.py [--seconds N] [--quench PATH] [node bun quench node-host bun-host]   (needs `npm run build` and wrk; one server runs at a time, on one core)
-node and bun run Next's own server; quench, node-host and bun-host run this app's server.ts over the same build, so those three compare engines on the same code."""
+Usage: bench.py [--seconds N] [--quench PATH] [node bun quench quench-aot node-host bun-host]   (needs `npm run build`, wrk and, for quench-aot, `npm run aot`; one server runs at a time, on one core)
+node and bun run Next's own server; the others run this app's server.ts over the same build, so those compare engines on the same code. quench-aot is server.ts compiled to one binary."""
 import argparse, http.client, os, signal, statistics, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,7 +12,7 @@ ROUTES = ["/", "/products", "/products/7", "/cart", "/api/products?from=48&size=
 def commands(quench=os.path.join(HERE, "../../target/quench")):
     standalone = os.path.join(HERE, ".next/standalone/server.js")
     strip = ["--experimental-strip-types", "--no-warnings"]
-    return {"node": ["node", standalone], "bun": ["bun", standalone], "quench": [quench, "server.ts"], "node-host": ["node", *strip, "server.ts"], "bun-host": ["bun", "server.ts"]}
+    return {"node": ["node", standalone], "bun": ["bun", standalone], "quench": [quench, "server.ts"], "quench-aot": [os.path.join(HERE, ".next/quench-app")], "node-host": ["node", *strip, "server.ts"], "bun-host": ["bun", "server.ts"]}
 
 
 def get(path, port=PORT):
