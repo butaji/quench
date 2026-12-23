@@ -371,7 +371,7 @@
   (cond ((%eq? (%load o 2) (quote proxy)) (px-delete (%load o 3) k))
         ((%eq? (%load o 2) (quote module)) (%null? (if (mod-deferred? o) (own-entry o k) (find o k))))
         (else (let ((e (own-entry o k)))
-        (cond ((typed-absorbs? o k) (typed-delete o k)) ((%null? e) #t)
+        (cond ((if (%eq? (%load o 2) (quote typed)) (typed-absorb-key k) #f) (typed-delete o k)) ((%null? e) #t)
               ((not (has-flag? e 4)) #f)
               ((dense-index? o k) (begin (dense-put (%load o 3) k HOLE) #t))
               (else (begin (remove-entry o k) (if (int? k) (margs-unmap o k) 0) #t)))))))

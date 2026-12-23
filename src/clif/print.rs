@@ -315,9 +315,9 @@ impl<'a> Fn<'a, '_> {
                 let (t, f, at, off) = (ty(n(0)?)?, flags(n(1)?)?, self.val(n(2)?)?, offset(n(3)?)?);
                 self.builder.ins().load(t, f, at, off)
             }
-            "uload8" => {
+            "uload8" | "uload32" => {
                 let (f, at, off) = (flags(n(0)?)?, self.val(n(1)?)?, offset(n(2)?)?);
-                self.builder.ins().uload8(types::I64, f, at, off)
+                if op == "uload8" { self.builder.ins().uload8(types::I64, f, at, off) } else { self.builder.ins().uload32(f, at, off) }
             }
             "func_addr" => self.func(n(0)?, n(1)?).map(|f| self.builder.ins().func_addr(types::I64, f))?,
             _ => return Err(format!("no machine op {op}")),
