@@ -18,7 +18,7 @@ enum Mode {
 impl Mode {
     fn under(self, head: &Value) -> Mode {
         let Value::Sym(h) = head else { return self };
-        match (self, h.as_str()) {
+        match (self, h.as_ref()) {
             (Mode::Code, "quote") => Mode::Data,
             (Mode::Code, "quasiquote") => Mode::Template,
             (Mode::Template, "unquote" | "unquote-splicing") => Mode::Code,
@@ -45,7 +45,7 @@ pub fn read_all(src: &[u8]) -> Result<Vec<Value>, String> {
 
 fn arity(items: &[Value], line: u32) -> Result<(), String> {
     let Some(Value::Sym(h)) = items.first() else { return Ok(()) };
-    match ARITY.iter().find(|(name, ..)| *name == h.as_str()) {
+    match ARITY.iter().find(|(name, ..)| *name == h.as_ref()) {
         Some(&(name, lo, hi)) if !(lo..=hi).contains(&items.len()) => {
             Err(format!("qc read: line {line}: malformed {name}: {} operands", items.len() - 1))
         }

@@ -37,7 +37,7 @@ fn words(v: &Value) -> u64 {
 }
 
 /// Each name is placed once and shared: placed data is given, never written.
-fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std::collections::HashMap<*const String, W>)) -> Result<W, Fault> {
+fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std::collections::HashMap<*const str, W>)) -> Result<W, Fault> {
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
@@ -63,7 +63,7 @@ fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std:
 }
 
 fn sym(s: &str) -> Value {
-    Value::Sym(std::rc::Rc::new(s.to_owned()))
+    Value::Sym(std::rc::Rc::from(s))
 }
 
 pub fn items(v: &Value) -> Vec<Value> {
@@ -225,7 +225,7 @@ fn keep(slot: usize, v: Value) {
 fn kept_in(v: &Value, slots: &[Value]) -> Value {
     let (mut items, mut rest) = (Vec::new(), v);
     while let Value::Pair(p) = rest {
-        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &***h == "%sys-kept" && let Value::Int(n) = r.0 {
+        if items.is_empty() && let (Value::Sym(h), Value::Pair(r)) = (&p.0, &p.1) && &**h == "%sys-kept" && let Value::Int(n) = r.0 {
             return slots.get(n as usize).map_or(Value::Nil, |k| kept_in(k, slots));
         }
         items.push(kept_in(&p.0, slots));
