@@ -31,7 +31,7 @@
     (else (quote ()))))
 (define (refused ls head)
   (if (%null? ls) ls (%cons head (app (map (fn (l) (cat (list (nl) "  " (place (row-fn l) (quote ())) ": " l))) (take ls 20)) (list (nl))))))
-(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "x.node" "mix" "agree" "printer" "checker" "slow" "surface" "driver" "aot" "check" "prof" "lua-parser" "js-parser" "qc-parser" "prelude" "jones" "types")))
+(define (ZERO-PROGRAMS) (quote ("x.lua" "x.js" "x.node" "mix" "agree" "printer" "checker" "slow" "surface" "driver" "aot" "check" "prof" "lua-parser" "js-parser" "js-joiner" "qc-parser" "prelude" "jones" "types")))
 (define (show-zero)
   (let* ((ix (def-index)) (here? (fn (f) (not (has-text? "-tests/" f)))) (fs (keep here? (qc-files "qc"))) (fns (keep (fn (n) (here? (tbl-get ix n ""))) (tbl-keys ix)))
          (lone (outside-files fs (per-file fns (fn (n) (tbl-get ix n ""))))))

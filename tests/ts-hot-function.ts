@@ -28,4 +28,8 @@ for (const [name, fib] of Object.entries(every)) {
 
 function lost(n: number): number | null { return n % 2 === 0 ? null : n; }
 for (let i = 0; i < 200000; i++) if ((lost(i) === null) !== (i % 2 === 0)) throw new Error("null is not the same null in compiled code");
+function same<T>(x: T): T { return x; }
+function sum(n: number): number { let s: number = 0; for (let i: number = 0; i < n; i++) { s += same<number>(i); } return s; }
+let total = 0; for (let k = 0; k < 30000; k++) total += sum(10);
+if (total !== 1350000) throw new Error("wrong sum " + total);
 print("ts hot function ok");
