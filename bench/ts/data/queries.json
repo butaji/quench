@@ -1,0 +1,89 @@
+[
+ {
+  "table": "users"
+ },
+ {
+  "table": "users",
+  "select": [
+   "id",
+   "users.email"
+  ],
+  "where": [
+   "id",
+   "=",
+   7
+  ]
+ },
+ {
+  "table": "orders",
+  "select": [
+   "orders.id",
+   "customers.name"
+  ],
+  "join": [
+   {
+    "table": "customers",
+    "on": [
+     "orders.customer_id",
+     "customers.id"
+    ]
+   }
+  ],
+  "where": {
+   "and": [
+    [
+     "orders.status",
+     "in",
+     [
+      "paid",
+      "sent"
+     ]
+    ],
+    {
+     "or": [
+      [
+       "orders.total",
+       ">",
+       100
+      ],
+      [
+       "customers.tier",
+       "=",
+       "pro"
+      ]
+     ]
+    },
+    [
+     "orders.deleted_at",
+     "is",
+     null
+    ]
+   ]
+  },
+  "order": [
+   [
+    "orders.created_at",
+    "desc"
+   ]
+  ],
+  "limit": 20
+ },
+ {
+  "table": "logs",
+  "where": {
+   "and": [
+    [
+     "level",
+     "!=",
+     "debug"
+    ],
+    [
+     "message",
+     "like",
+     "%timeout%"
+    ]
+   ]
+  },
+  "limit": 5
+ }
+]
