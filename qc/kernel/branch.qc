@@ -33,7 +33,7 @@
          (let ((a (told-ends st v t (caddr e))) (b (told-ends st v t (cadddr e)))) (if (if (%eq? a (quote none)) #t (%eq? b (quote none))) (quote none) (list (quote if) (cadr e) a b))))
         ((if (pair? e) (%eq? (%car e) (quote let)) #f) (let ((a (told-ends st v t (caddr e)))) (if (%eq? a (quote none)) a (list (quote let) (cadr e) a))))
         (else (let ((d (decided st v t e))) (if (%eq? d (quote none)) d (lift-const st (%eq? d (quote yes))))))))
-(define (named-in st v e b) (if (%eq? b v) e (let ((x (fresh st (quote r)))) (list (quote let) (list (list x e)) (subst b (list (%cons v x)))))))
+(define (named-in st v e b) (if (%eq? b v) e (let ((x (fresh-like st (quote r) v))) (list (quote let) (list (list x e)) (subst b (list (%cons v x)))))))
 (define (test-of? st v t)
   (cond ((pair? t) (cond ((%eq? (%car t) (quote quote)) #t) ((%eq? (%car t) (quote if)) (test-of? st v (cadr t))) ((case (%car t) ((%eq? %kind %null? %car %cdr) 1) (else 0)) (all? (fn (x) (test-of? st v x)) (%cdr t))) (else #f)))
         ((%eq? t v) #t) (else (const? st t))))
