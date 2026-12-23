@@ -236,7 +236,7 @@
   (case lang
     ((qc) (list (FILES (quote qc-parser)) (quote qc-parse)))
     ((lua) (list (FILES (quote lua-parser)) (quote lua-parse)))
-    ((js) (list (FILES (quote js-parser)) (quote js-parse)))
+    ((js) (list (FILES (quote js-parser)) (quote js-parse-whole)))
     ((js-front) (list (FILES (quote js-parser)) (quote (%cons js-parse js-regex-parse))))
     (else (fail (cat (list "no language " lang))))))
 (define (parser-ex lang root)
