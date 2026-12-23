@@ -23,6 +23,7 @@ const build = (N) => {
     const g = []; for (let i = 0; i < 16; i += 2) g.push(b[i] << 8 | b[i + 1]);
     let bi = -1, bl = 1; for (let i = 0; i < 8;) { let j = i; while (j < 8 && !g[j]) j++; if (j - i > bl) { bl = j - i; bi = i; } i = Math.max(j, i + 1); }
     const h = g.map((x) => x.toString(16));
+    if (bi === 0 && (bl === 6 || bl === 5 && g[5] === 0xffff)) return `::${bl === 5 ? 'ffff:' : ''}${b.subarray(12).join('.')}`;
     return bi < 0 ? h.join(':') : h.slice(0, bi).join(':') + '::' + h.slice(bi + bl).join(':');
   };
   const sa4 = (ip, port) => { const b = new Uint8Array(16); b[0] = 2; b[2] = port >> 8; b[3] = port & 255; b.set(p4(ip) ?? [0, 0, 0, 0], 4); return b; };
@@ -30,22 +31,46 @@ const build = (N) => {
   const sun = (p) => { const e = enc(p), b = new Uint8Array(3 + e.length); b[0] = 1; b.set(e, 2); return b; };
   const parseSA = (a) => (a[0] === 2 ? { family: 'IPv4', address: [...a.subarray(4, 8)].join('.'), port: a[2] << 8 | a[3] } : a[0] === 10 ? { family: 'IPv6', address: f6(a.subarray(8, 24)), port: a[2] << 8 | a[3] } : {});
 
-  // A stream over a non-blocking fd. Reads go to handle.onread(arrayBuffer) with streamBaseState set as stream_base_commons.js expects; writes queue behind POLLOUT and finish with req.oncomplete(status, handle, err).
-  class Stream {
-    fd = -1; wq = []; reading = false; server = false; connecting = null; refed = true; bytesRead = 0; bytesWritten = 0; isStreamBase = true;
-    arm() { if (this.fd < 0) return; N.watch(this.fd, (this.reading || this.server ? C.POLLIN : 0) | (this.wq.length || this.connecting ? C.POLLOUT : 0), (r) => this.event(r), this); }
+  // What every stream handle has: reads go to handle.onread(arrayBuffer) with streamBaseState set as stream_base_commons.js expects, or to the TLS stream over this one (tap); every kind of write ends in writeBytes(req, bytes).
+  const StreamBase = N.StreamBase = class {
+    bytesRead = 0; bytesWritten = 0; isStreamBase = true;
+    /** N bytes came in B, or N is why no more will. */
+    give(n, b) {
+      if (this.tap) return this.tap(n, b);
+      const s = N.streamState; s[0] = n; s[1] = 0; if (n <= 0) { this.onread(undefined); return; }
+      this.bytesRead += n; if (!this.ubuf) { this.onread(b.slice(0, n).buffer); return; }
+      for (let i = 0; i < n;) { const u = this.ubuf, p = b.slice(i, Math.min(n, i + u.length)); u.set(p); i += s[0] = p.length; const next = this.onread(undefined); if (ArrayBuffer.isView(next)) this.ubuf = next; }
+    }
+    useUserBuffer(b) { this.ubuf = b; }
+    writeBuffer(req, b) { return this.writeBytes(req, b); }
+    writeUtf8String(req, s, handle) { return this.writeBytes(req, enc(s), handle); }
+    writeAsciiString(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
+    writeLatin1String(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
+    writeUcs2String(req, s) { return this.writeBytes(req, N.bytes(s, 3)); }
+    writev(req, chunks, all) { const ps = []; if (all) ps.push(...chunks); else for (let i = 0; i < chunks.length; i += 2) ps.push(typeof chunks[i] === 'string' ? N.bytes(chunks[i], N.encoding(chunks[i + 1])) : chunks[i]); return this.writeBytes(req, N.join(ps)); }
+  };
+  /** sendmsg or recvmsg of N bytes at B over the socket FD, with a file descriptor beside them: [result, the received one]. */
+  const passed = (call, fd, b, n, give = -1) => {
+    const c = Int32Array.of(give < 0 ? 0 : 20, 0, C.SOL_SOCKET, C.SCM_RIGHTS, give, 0); if (give < 0) c.fill(0);
+    const r = sys(call, fd, [0, 0, [b, n], 1, c, 24, 0], call === 'recvmsg' ? C.MSG_CMSG_CLOEXEC : C.MSG_NOSIGNAL); return [r, give < 0 && c[0] ? c[4] : undefined];
+  };
+  /** The handle for a socket another process passed. */
+  const received = (fd) => { const v = new Int32Array(1), ask = (o) => { sys('getsockopt', fd, C.SOL_SOCKET, o, v, new Uint32Array([4])); return v[0]; }, h = new (ask(C.SO_TYPE) === C.SOCK_DGRAM ? UDP : ask(C.SO_DOMAIN) === C.AF_UNIX ? Pipe : TCP)(); h.fd = fd; return h; };
+  // A stream over a non-blocking fd. Writes queue behind POLLOUT and finish with req.oncomplete(status, handle, error).
+  class Stream extends StreamBase {
+    fd = -1; wq = []; flowing = false; server = false; connecting = null; refed = true;
+    arm() { if (this.fd < 0) return; N.watch(this.fd, (this.flowing || this.server ? C.POLLIN : 0) | (this.wq.length || this.connecting ? C.POLLOUT : 0), (r) => this.event(r), this); }
     event(r) {
       if (this.connecting) return this.connected();
       if (this.server) return this.accept();
       if (r & (C.POLLOUT | C.POLLERR | C.POLLHUP)) this.flush();
-      if (this.fd >= 0 && this.reading && (r & (C.POLLIN | C.POLLERR | C.POLLHUP))) this.read();
+      if (this.fd >= 0 && this.flowing && (r & (C.POLLIN | C.POLLERR | C.POLLHUP))) this.read();
     }
     read() {
-      const u = this.ubuf, b = RB.subarray(0, u ? Math.min(u.length, 65536) : 65536), n = sys('read', this.fd, b, b.length), s = N.streamState;
-      if (n === -C.EAGAIN) return;
-      s[1] = 0;
-      if (n > 0) { this.bytesRead += n; s[0] = n; if (u) { u.set(b.subarray(0, n)); const nb = this.onread(undefined); if (ArrayBuffer.isView(nb)) this.ubuf = nb; return; } return this.onread(b.buffer.slice(0, n)); }
-      s[0] = n === 0 ? C.UV__EOF : n; this.reading = false; this.arm(); this.onread(undefined);
+      const b = RB.subarray(0, this.tap ? 65536 : Math.min(this.ubuf?.length ?? 65536, 65536)), [n, fd] = this.ipc ? passed('recvmsg', this.fd, b, b.length) : [sys('read', this.fd, b, b.length)];
+      if (n === -C.EAGAIN) return; if (fd !== undefined) this.pendingHandle = received(fd);
+      if (n <= 0) { this.flowing = false; this.arm(); }
+      this.give(n || C.UV__EOF, b);
     }
     accept() {
       for (; this.fd >= 0;) {
@@ -77,16 +102,16 @@ const build = (N) => {
     // Writes: go() writes what the kernel takes now; the rest waits in wq for POLLOUT.
     go(it) {
       while (it.o < it.b.length) {
-        const n = sys('write', this.fd, view(it.b, it.o), it.b.length - it.o);
+        const n = it.handle ? passed('sendmsg', this.fd, it.b, it.b.length, it.handle.fd)[0] : sys('write', this.fd, view(it.b, it.o), it.b.length - it.o);
         if (n === -C.EAGAIN) return 0;
         if (n === -C.EINTR) continue;
         if (n < 0) return n;
-        it.o += n;
+        it.o += n; it.handle = undefined;
       }
       return 0;
     }
-    writeBytes(req, b) {
-      const s = N.streamState, it = { b, o: 0, req };
+    writeBytes(req, b, handle) {
+      const s = N.streamState, it = { b, o: 0, req, handle };
       s[2] = b.length; s[3] = 0; this.bytesWritten += b.length;
       if (this.fd < 0) return -C.EBADF;
       const r = this.wq.length ? 0 : this.go(it);
@@ -106,18 +131,11 @@ const build = (N) => {
       this.arm();
     }
     shutdown(req) { if (this.fd < 0) return -C.ENOTCONN; this.wq.push({ shut: 1, req }); if (this.wq.length === 1) this.flush(); return 0; }
-    useUserBuffer(b) { this.ubuf = b; }
-    readStart() { if (this.fd < 0) return -C.EBADF; this.reading = true; this.arm(); return 0; }
-    readStop() { this.reading = false; this.arm(); return 0; }
-    writeBuffer(req, b) { return this.writeBytes(req, b); }
-    writeUtf8String(req, s) { return this.writeBytes(req, enc(s)); }
-    writeAsciiString(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
-    writeLatin1String(req, s) { return this.writeBytes(req, N.bytes(s, 4)); }
-    writeUcs2String(req, s) { return this.writeBytes(req, N.bytes(s, 3)); }
-    writev(req, chunks, all) { const ps = []; if (all) ps.push(...chunks); else for (let i = 0; i < chunks.length; i += 2) ps.push(typeof chunks[i] === 'string' ? N.bytes(chunks[i], N.encoding(chunks[i + 1])) : chunks[i]); return this.writeBytes(req, N.join(ps)); }
+    readStart() { if (this.fd < 0) return -C.EBADF; this.flowing = true; this.arm(); return 0; }
+    readStop() { this.flowing = false; this.arm(); return 0; }
     close(cb) {
       if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; }
-      this.reading = false; this.server = false; this.connecting = null;
+      this.flowing = false; this.server = false; this.connecting = null;
       if (this.path) { sys('unlink', this.path); this.path = null; }
       for (const it of this.wq.splice(0)) if (it.req) N.later(() => it.req.oncomplete(-C.ECANCELED, this, undefined));
       N.later(() => cb?.call(this));
@@ -137,6 +155,7 @@ const build = (N) => {
     setKeepAlive(on, delay) { const r = sys('setsockopt', this.fd, C.SOL_SOCKET, C.SO_KEEPALIVE, Int32Array.of(on ? 1 : 0), 4); return r < 0 || !on ? r : sys('setsockopt', this.fd, C.IPPROTO_TCP, C.TCP_KEEPIDLE, Int32Array.of(delay), 4); }
   }
   class Pipe extends Stream {
+    constructor(type) { super(); this.ipc = type === 2 /* IPC */; }
     bind(path) { this.path = path; return this.bindSA(1, sun(path)); }
     connect(req, path) { return this.conn(req, 1, sun(path)); }
     // The flags are UV_READABLE (1) and UV_WRITABLE (2): libuv turns them into permission bits on the socket file.
@@ -160,10 +179,10 @@ const build = (N) => {
   }
   // A datagram socket: recvfrom per POLLIN for onmessage(nread, handle, buf, rinfo); sendto (or write when connected) answers n + 1 for a synchronous send, as dgram expects.
   class UDP {
-    fd = -1; reading = false; refed = true;
-    arm() { if (this.fd >= 0) N.watch(this.fd, this.reading ? 1 : 0, () => this.recv(), this); }
+    fd = -1; flowing = false; refed = true;
+    arm() { if (this.fd >= 0) N.watch(this.fd, this.flowing ? 1 : 0, () => this.recv(), this); }
     recv() {
-      for (; this.reading && this.fd >= 0;) {
+      for (; this.flowing && this.fd >= 0;) {
         const a = new Uint8Array(128), l = new Uint32Array([128]), n = sys('recvfrom', this.fd, RB, 65536, 0, a, l);
         if (n === -C.EAGAIN) return;
         if (n < 0) return this.onmessage(n, this);
@@ -189,8 +208,8 @@ const build = (N) => {
       const res = ip ? (ip.includes(':') ? sendto(this.fd, data, sa6(ip, port)) : sendto(this.fd, data, sa4(ip, port))) : sys('write', this.fd, data, data.length);
       return res < 0 ? res : res + 1;
     }
-    recvStart() { if (this.fd < 0) return -C.EBADF; this.reading = true; this.arm(); return 0; }
-    recvStop() { this.reading = false; this.arm(); return 0; }
+    recvStart() { if (this.fd < 0) return -C.EBADF; this.flowing = true; this.arm(); return 0; }
+    recvStop() { this.flowing = false; this.arm(); return 0; }
     open(fd) { this.fd = fd; return 0; }
     getsockname(out) { return sname(this.fd, out, 0); }
     getpeername(out) { return sname(this.fd, out, 1); }
@@ -209,7 +228,7 @@ const build = (N) => {
     dropMembership(mc, iface) { return this.membership(C.IP_DROP_MEMBERSHIP, mc, iface); }
     addSourceSpecificMembership() { return this.fd < 0 ? -C.EINVAL : -C.ENOSYS; }
     dropSourceSpecificMembership() { return this.fd < 0 ? -C.EINVAL : -C.ENOSYS; }
-    close(cb) { if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; } this.reading = false; N.later(() => cb?.call(this)); }
+    close(cb) { if (this.fd >= 0) { N.watch(this.fd, 0); sys('close', this.fd); this.fd = -1; } this.flowing = false; N.later(() => cb?.call(this)); }
   }
   const sendto = (fd, data, sa) => sys('sendto', fd, data, data.length, 0, sa, sa.length);
   // The handle methods both stream and datagram handles have.
@@ -253,7 +272,7 @@ const build = (N) => {
   // queryA and queryAaaa: one question, the records as strings (ENODATA when there are none).
   const query1 = (req, name, ty) => { const ns = nameservers(); if (!ns.length) return C.UV__EAI_NONAME; dnsQuery(ns[0], name, [ty], (err, per) => N.later(() => req.oncomplete(err, err ? undefined : per[0].length ? per[0] : undefined, undefined))); return 0; };
   const getaddrinfo = (req, host, fam, hints, order) => {
-    const done = (err, list) => N.later(() => req.oncomplete(err, list));
+    const done = (err, list) => N.later(() => req.oncomplete(err, list), req);
     if (host.length > 253 || host.split('.').some((l) => l.length > 63)) { done(C.UV__EAI_NONAME, []); return 0; }
     if (/:/.test(host) || p4(host)) { done(0, [host]); return 0; }
     const hit = hostsOf(host, fam);
@@ -277,12 +296,20 @@ const build = (N) => {
   cares.ChannelWrap.prototype.queryA = function (req, name) { return query1(req, name, 1); };
   cares.ChannelWrap.prototype.queryAaaa = function (req, name) { return query1(req, name, 28); };
   for (const m of ['queryAny', 'queryCaa', 'queryCname', 'queryMx', 'queryNs', 'queryTxt', 'querySrv', 'queryPtr', 'queryNaptr', 'querySoa', 'getHostByAddr']) cares.ChannelWrap.prototype[m] = () => -C.ENOSYS;
-  return { Stream, TCP, Pipe, TTY, UDP, isTTY, cares, addr: { sa4, sa6, p4, p6 } };
+  /** A handle over a JavaScript stream (js_stream_socket.js): that file sets on... and calls the rest. */
+  class JSStream extends StreamBase {
+    writeBytes(req, b) { N.streamState[2] = b.length; N.streamState[3] = 1; this.bytesWritten += b.length; return this.onwrite(req, [N.require('buffer').Buffer.from(b)]); }
+    shutdown(req) { return this.onshutdown(req); } readStart() { return this.onreadstart(); } readStop() { return this.onreadstop(); }
+    finishWrite(req, status) { req.oncomplete(status, this, undefined); } finishShutdown(req, status) { req.oncomplete(status, this, undefined); }
+    readBuffer(b) { this.give(b.length, N.u8(b)); } emitEOF() { this.give(C.UV__EOF); }
+  }
+  return { JSStream, Stream, TCP, Pipe, TTY, UDP, isTTY, cares, addr: { sa4, sa6, p4, p6 } };
 };
 const core = (N) => (N.netCore ??= build(N));
 
 export default {
   stream_wrap: (N) => ({ ...N.K.pick(['kReadBytesOrError', 'kArrayBufferOffset', 'kBytesWritten', 'kLastWriteWasAsync']), streamBaseState: N.streamState ??= new Int32Array(5), WriteWrap: class WriteWrap {}, ShutdownWrap: class ShutdownWrap {}, LibuvStreamWrap: core(N).Stream }),
+  js_stream: (N) => ({ JSStream: core(N).JSStream }),
   tcp_wrap: (N) => ({ TCP: core(N).TCP, TCPConnectWrap: class TCPConnectWrap {}, constants: N.K.pick(['SOCKET', 'SERVER', 'UV_TCP_IPV6ONLY', 'UV_TCP_REUSEPORT']) }),
   pipe_wrap: (N) => ({ Pipe: core(N).Pipe, PipeConnectWrap: class PipeConnectWrap {}, constants: N.K.pick(['SOCKET', 'SERVER', 'IPC', 'UV_READABLE', 'UV_WRITABLE']) }),
   udp_wrap: (N) => ({ UDP: core(N).UDP, SendWrap: class SendWrap {}, constants: N.K.pick(['UV_UDP_IPV6ONLY', 'UV_UDP_REUSEADDR', 'UV_UDP_REUSEPORT']) }),

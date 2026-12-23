@@ -1,1 +1,1 @@
-var N=40000;let r=new FinalizationRegistry(()=>{});(async()=>{for(let i=0;i<N;i++){r.register({},0);await 0}print("ok")})()
+var N=40000;let kept=[],lost=0;let r=new FinalizationRegistry(v=>{lost+=v});(async()=>{for(let i=0;i<99;i++){kept.push({});r.register(kept[i],1)}for(let i=0;i<N;i++){r.register({},0);await 0}print(lost===0&&kept.length===99?"ok":"reported alive objects")})()

@@ -63,7 +63,7 @@ export default {
       o[k] = (...a) => {
         const req = a[n], v = a.slice(0, n);
         if (req === kUsePromises) return new Promise((ok, no) => { const r = f(...v); N.later(() => isErr(r) ? no(fail(r, v)) : ok(VOID.test(k) ? undefined : r)); });
-        if (req && typeof req === 'object') { const r = f(...v); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }); return; }
+        if (req && typeof req === 'object') { const r = f(...v); N.later(() => { const d = N.require('internal/async_hooks'); isErr(r) ? req.oncomplete(fail(r, v)) : VOID.test(k) ? req.oncomplete(null) : req.oncomplete(null, r); }, req); return; }
         const r = f(...v);
         if (!isErr(r)) return VOID.test(k) ? undefined : r;
         const last = a[n + 1]; if (/^l?stat$/.test(k) && last === false && (r === -C.ENOENT || r === -C.ENOTDIR) || k === 'fstat' && last === true) return undefined;

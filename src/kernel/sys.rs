@@ -181,10 +181,16 @@ fn raw(m: &Mem, w: W, held: &mut Vec<Vec<i64>>) -> i64 {
     held[held.len() - 1].as_ptr() as i64
 }
 
-/// The system call A[0] with at most 6 arguments: what it gives, or -errno.
+/// The system call A[0] (what it gives, or -errno), or the C function at the address A[0]. Call -1 gives the address of the function a name stands for, 0 for none: only a dynamic program has any.
 pub fn call(m: &Mem, a: &[W]) -> Result<W, Fault> {
-    let (mut held, mut v) = (Vec::new(), [0i64; 6]);
+    let (mut held, mut v, n) = (Vec::new(), [0i64; 10], m.int(a[0]).ok_or("%sys-call: the number is an int")?);
     for (to, w) in v.iter_mut().zip(items(a[1])) { *to = raw(m, w, &mut held) }
-    let r = unsafe { libc::syscall(m.int(a[0]).ok_or("%sys-call: the number is an int")? as libc::c_long, v[0], v[1], v[2], v[3], v[4], v[5]) };
-    m.mk_int(if r == -1 { -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) } else { r })
+    let [p, q, r, s, t, u, _w, _x, _y, _z] = v;
+    m.mk_int(match n {
+        #[cfg(not(target_feature = "crt-static"))]
+        -1 => unsafe { libc::dlsym(libc::RTLD_DEFAULT, p as *const libc::c_char) as i64 },
+        #[cfg(not(target_feature = "crt-static"))]
+        4096.. => unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(n as usize)(p, q, r, s, t, u, _w, _x, _y, _z) },
+        _ => match unsafe { libc::syscall(n as libc::c_long, p, q, r, s, t, u) } { -1 => -i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)), r => r },
+    })
 }

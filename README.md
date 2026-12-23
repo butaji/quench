@@ -25,7 +25,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
-- **`quench`** is the runtime that `qx build` writes.
+- **`quench`** is the runtime that `qx build` writes. **`node`** is the same runtime with Node's API, from `qx build node`.
 
 ## Rules
 
@@ -44,7 +44,7 @@ Work order: correctness first (test262 for JS, the Lua 5.4 test suite for Lua), 
 | --- | --- |
 | Lua | In the `quench` binary. 86 of 86 files of `tests/lua` pass |
 | JavaScript | Parsed by a QC grammar. In the `quench` binary. 54,111 of 54,111 files of test262 pass |
-| Node.js | Run `quench` under the name `node`. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,300 lines. No TLS, RSA/EC keys, HTTP/2 or native addons; a `Worker` is a process, so it shares no memory |
+| Node.js | `target/node`, a separate program. Node v22.24.0's own `lib/*.js` (`tests/node`), unchanged, on the bindings in [`node/`](node): about 3,800 lines. TLS, certificates and all of `node:crypto` are the system's OpenSSL 3, loaded when first used. No HTTP/2, native addons, TLS pre-shared keys or renegotiation asked by the client; a `Worker` is a process, so it shares no memory |
 | `quench` (Lua) | 10.3 MB as `qx build` writes it (5.2 MB stripped), 5.1M instructions and 12.9 MB peak memory to start an empty script (commit 06511c8b83) |
 | Speed | Correct, not tuned. About 100 to 280 times the instructions of `lua5.4` on AWFY today |
 | Code | Rust 3,904 lines, QC 50,141 lines, both shrinking to the limits |
@@ -77,10 +77,11 @@ git clone https://github.com/butaji/quench
 cd quench
 cargo build --release --bin qx --bin quench   # the Rust seed, once
 git submodule update --init tests/node        # Node's sources, for its lib/ and headers
-target/release/qx build                       # writes target/quench
+target/release/qx build                       # writes target/quench, a static program
+target/release/qx build node                  # writes target/node, linked to the system's C library so that it can load OpenSSL 3
 target/quench app.lua
 target/quench app.js                         # or app.ts, app.mts
-ln -s quench target/node && target/node app.js   # the Node API and npm packages
+target/node app.js                           # the Node API and npm packages
 target/quench --no-jit app.lua                # the second mode: no machine code is made while the program runs
 ```
 
@@ -90,7 +91,8 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Command | What it does |
 | ------- | ------------ |
-| `qx build [OUT]` | Write the `quench` binary, with Lua, JavaScript and Node in it |
+| `qx build [OUT]` | Write the `quench` binary, with Lua and JavaScript in it |
+| `qx build node [OUT]` | Write the `node` binary (Linux x86-64; it needs glibc, and OpenSSL 3 for `crypto` and `tls`) |
 | `qx check [WORD...]` | Run the checks, all QC programs in [qc/qx/check/](qc/qx/check) (`law`, `lua-suite`, `test262`, ...) |
 | `qx check random lua\|js [COUNT] [SEED]` | Run random programs through the interpreter and P1, and shrink the first one that prints otherwise |
 | `qx qc FILE [ARGS]` | Run a QC program |

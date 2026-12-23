@@ -45,7 +45,7 @@ N.text = (b, e, a = 0, z = b.length) => {
   }
 };
 /** The error with a CODE that Node's C++ throws: its class and its usual text are in node_errors.h. */
-N.fault = (code, text = K.faultTexts[code]) => Object.assign(new globalThis[K.faults[code]](text), { code });
+N.fault = (code, text = K.faultTexts[code]) => Object.assign(new (globalThis[K.faults[code]] ?? Error)(text), { code });
 /** The error libuv would make: ENO is -errno. */
 N.err = (eno, syscall, path, dest) => {
   const [code, msg] = K.uv[eno] ?? ['UNKNOWN', 'unknown error'], p = (x) => typeof x === 'string' ? x : N.dec(x);
@@ -54,8 +54,10 @@ N.err = (eno, syscall, path, dest) => {
 };
 // The event loop. later(f): f runs in the next turn and keeps the process alive. watch(fd, events, f): f(revents) when poll(2) reports the fd.
 const loop = N.loop = { due: 0, timerRef: false, later: [], fds: new Map(), closing: [] };
-N.later = (f) => { loop.later.push(f); };
-N.watch = (fd, events, f, handle) => { if (events) loop.fds.set(fd, { fd, events, f, handle }); else loop.fds.delete(fd); };
+/** F in the AsyncLocalStorage values of now; a request's callback also runs under its async hooks, a handle's always in the values of its first watch. */
+const bound = (f, req, home = { frame: N.boot.frame }) => { const g = N.hooked?.(f, req) ?? f; return (...a) => { const was = N.boot.frame; N.boot.frame = home.frame; try { return g(...a); } finally { N.boot.frame = was; } }; }, homes = new WeakMap();
+N.later = (f, req) => { loop.later.push(bound(f, req)); };
+N.watch = (fd, events, f, handle) => { if (!events) { loop.fds.delete(fd); return; } if (handle && !homes.has(handle)) homes.set(handle, { frame: N.boot.frame }); loop.fds.set(fd, { fd, events, f: bound(f, undefined, homes.get(handle)), handle }); };
 N.now = () => { const t = new BigInt64Array(2); N.sys('clock_gettime', C.CLOCK_MONOTONIC, t); return Number(t[0]) * 1e3 + Number(t[1]) / 1e6; };
 N.t0 = 0; let at = 0; N.tick = () => at = Math.floor(N.now() - N.t0);
 /** Runs F as libuv's callbacks run: errors go to process 'uncaughtException', then ticks and microtasks are drained. */
@@ -91,7 +93,7 @@ N.run = () => {
   }
 };
 // Bindings: each file gives { name: (N) => object }; a binding is what all files give for its name.
-const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'zlib', 'message', 'bits'];
+const made = {}, make = {}, files = ['base', 'fs', 'net', 'http', 'proc', 'buffer', 'url', 'crypto', 'tls', 'zlib', 'message', 'bits'];
 for (const f of files) for (const [n, g] of Object.entries((await import('./' + f + '.mjs')).default)) (make[n] ??= []).push(g);
 const missing = N.missing = new Set();
 const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== undefined || k in t || typeof k === 'symbol') return v; missing.add(n + '.' + k); return undefined; } });
@@ -99,8 +101,10 @@ const open = (n, o) => new Proxy(o, { get(t, k) { const v = t[k]; if (v !== unde
 const join = (n, [o = {}, ...more]) => { for (const m of more) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(m))) { if (Object.hasOwn(o, k)) throw new Error(`${n}.${k} is made twice`); Object.defineProperty(o, k, d); } return o; };
 N.binding = (n) => { if (!made[n]) { if (!make[n]) missing.add(n); made[n] = open(n, join(n, (make[n] ?? []).map((g) => g(N)))); } return made[n]; };
 // Bootstrap, in the order of node's src/node_realm.cc.
-const lazySymbols = () => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= Symbol(k) });
-N.privateSymbols = lazySymbols(); N.isolateSymbols = lazySymbols(); N.ex = {};
+const lazySymbols = (make = Symbol) => new Proxy({}, { get: (t, k) => typeof k === 'symbol' ? t[k] : t[k] ??= make(k) });
+// V8's private symbols show nowhere: setting one makes a property that is not enumerable.
+const hidden = (k) => { const s = Symbol(k); Object.defineProperty(Object.prototype, s, { __proto__: null, set(value) { Object.defineProperty(this, s, { __proto__: null, value, writable: true, configurable: true }); }, configurable: true }); return s; };
+N.privateSymbols = lazySymbols(hidden); N.isolateSymbols = lazySymbols(); N.ex = {};
 const P = N.primordials, std = ['exports', 'require', 'module', 'process', 'internalBinding', 'primordials'];
 const compile = N.compile = (id) => H.compile('<node>', `function (${(/^internal\/per_context\//.test(id) ? ['exports', 'primordials', 'privateSymbols', 'perIsolateSymbols'] : id === 'internal/bootstrap/realm' ? ['process', 'getLinkedBinding', 'getInternalBinding', 'primordials'] : /^internal\/(main|bootstrap)\//.test(id) ? ['process', 'require', 'internalBinding', 'primordials'] : std)}) {${text[id]}\n}`);
 const site = new Proxy({}, { get: (_, k) => typeof k === 'symbol' ? undefined : () => k === 'getFileName' || k === 'getScriptNameOrSourceURL' ? N.main : /^get(Line|Column)/.test(k) ? 1 : /^is/.test(k) ? false : k === 'toString' ? '<anonymous>' : null }); // no frames in Quench: every call site is the main file

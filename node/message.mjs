@@ -225,12 +225,12 @@ const make = (N) => {
     shared(v) { if (this.link) throw dce('SharedArrayBuffer cannot be sent to a worker: a worker is a separate process'); super.shared(v); }
     // Node's Message::Serialize: host data follows the value; deserializeInfo travels beside the bytes. Transferred buffers are detached last.
     finish() {
-      if (this.link) { // across processes: ports travel as link ids; buffers are copied, then detached
-        const ports = this.hosts.map((h) => h[REMOTE] ? h[REMOTE](this.link) : nope());
-        for (let i = 0; i < ports.length; i++) this.value(undefined);
-        return { bytes: this.b.slice(0, this.n), ports, abs: this.abs.map((ab) => ab.transfer()) };
+      const each = (f) => { const all = []; for (let i = 0; i < this.hosts.length; i++) all.push(f(this.hosts[i], i)); return all; }; // an object's data may add more objects
+      if (this.link) { // across processes: ports travel as link ids, other objects as their class and data; buffers are copied, then detached
+        const infos = each((h) => { if (h[REMOTE]) { this.value(undefined); return h[REMOTE](this.link); } const r = h[CLONE]?.() ?? nope(); this.value(r.data); return typeof r.deserializeInfo === 'string' ? r.deserializeInfo : nope(); });
+        return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer()) };
       }
-      const infos = this.hosts.map((h, i) => { const r = i < this.first ? h[TRANSFER]() : h[CLONE](); this.value(r.data); return r.deserializeInfo; });
+      const infos = each((h, i) => { const r = i < this.first ? h[TRANSFER]() : h[CLONE](); this.value(r.data); return r.deserializeInfo; });
       return { bytes: this.b.slice(0, this.n), infos, abs: this.abs.map((ab) => ab.transfer()) };
     }
   }
@@ -239,12 +239,13 @@ const make = (N) => {
   class MsgDe extends De {
     constructor(msg) {
       super(msg.bytes);
-      this.objs = msg.infos.map((f) => typeof f === 'function' ? f() : create(f));
+      this.objs = msg.infos.map((f) => typeof f === 'function' ? f() : f in NATIVE ? NATIVE[f]() : create(f));
       msg.abs.forEach((ab, i) => this.xfer.set(i, ab));
     }
     _readHostObject() { const o = this.objs[this.vint()]; if (o === undefined) this.bad(); return o; }
   }
 
+  const native = (type) => () => N.require('internal/crypto/x509') && N.revive(type), NATIVE = { 'native:0': native(0), 'native:1': native(1), 'native:2': native(2), 'native:x509': native('x509') }; // node:crypto's own classes: a key by its type, a certificate
   const nope = () => { throw dce('Cannot send this object to another process'); };
   const serialize = (value, list, src, link) => { const s = new MsgSer(list, src, link); s.writeHeader(); s.value(value); return s.finish(); };
   const receive = (msg) => { const d = new MsgDe(msg); d.readHeader(); const v = d.value(); for (const o of d.objs) { const data = d.value(); o[DESERIALIZE]?.(data); } return v; };
@@ -325,7 +326,7 @@ const make = (N) => {
     this.port1 = a; this.port2 = b;
   }
 
-  // A link: a socket to another process, carrying messages between ports on either side. A frame is u32 length, u32 port id, u8 kind ('m' message, 'c' close), u32 count, count u32 port ids, the bytes.
+  // A link: a socket to another process, carrying messages between ports on either side. A frame is u32 length, u32 port id, u8 kind ('m' message, 'c' close), u32 length of a JSON list, that list (for each object in the message, its port id or its class), the bytes.
   const EAGAIN = -N.C.EAGAIN, EINTR = -N.C.EINTR, sys = N.sys;
   const mkRemote = (link, rid) => { const port = mk({ remote: null, rid }); const x = ports.get(port); x.remote = link; link.ports.set(rid, x); return port; };
   class Link {
@@ -335,10 +336,10 @@ const make = (N) => {
     event(r) { if (r & 4) this.flush(); if (r & 57) this.read(); }
     send(rid, m) {
       if (!this.open) return;
-      const close = m === CLOSE, ids = close ? [] : m.ports, b = close ? new Uint8Array(0) : m.bytes;
-      const n = 9 + 4 * ids.length + b.length, f = new Uint8Array(4 + n), v = new DataView(f.buffer);
+      const close = m === CLOSE, ids = N.enc(JSON.stringify(m.infos ?? [])), b = close ? new Uint8Array(0) : m.bytes;
+      const n = 9 + ids.length + b.length, f = new Uint8Array(4 + n), v = new DataView(f.buffer);
       v.setUint32(0, n, true); v.setUint32(4, rid, true); f[8] = close ? 99 : 109; v.setUint32(9, ids.length, true);
-      ids.forEach((id, i) => v.setUint32(13 + 4 * i, id, true)); f.set(b, 13 + 4 * ids.length);
+      f.set(ids, 13); f.set(b, 13 + ids.length);
       this.out.push(f); this.flush();
     }
     flush() {
@@ -370,9 +371,9 @@ const make = (N) => {
     }
     frame(body) {
       const v = new DataView(body.buffer, body.byteOffset, body.byteLength), rid = v.getUint32(0, true), close = body[4] === 99, k = close ? 0 : v.getUint32(5, true);
-      const ports = Array.from({ length: k }, (_, i) => mkRemote(this, v.getUint32(9 + 4 * i, true))), p = this.ports.get(rid);
+      const infos = close ? [] : JSON.parse(N.dec(body.subarray(9, 9 + k))).map((x) => typeof x === 'number' ? ((o) => () => o)(mkRemote(this, x)) : x), p = this.ports.get(rid);
       if (close) { if (p && !p.closed) { p.q.push(CLOSE); sched(p); } return; }
-      if (p && !p.closed) deliver(p, { bytes: body.slice(9 + 4 * k), infos: ports.map((o) => () => o), abs: [] });
+      if (p && !p.closed) deliver(p, { bytes: body.slice(9 + k), infos, abs: [] });
     }
     eof() { // the other side is gone: every port on the link closes
       if (!this.open) return;
