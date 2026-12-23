@@ -41,10 +41,9 @@
 (define (cldr-at c keys) (if (%null? keys) c (cldr-at (cldr-get c (%car keys)) (%cdr keys))))
 (sig cldr-likely (-> () TextTable))
 (define cldr-likely
-  (lazy (fn () (cldr-text-table (tbl-new 8192) (cldr-rows (cldr-at (cldr-file "likelySubtags.json") (list "supplemental" "likelySubtags")))))))
-(sig cldr-text-table (-> (TextTable (seq (pair sym Cldr))) TextTable))
-(define (cldr-text-table t rows)
-  (if (%null? rows) t (cldr-text-table (tbl-put! t (%car (%car rows)) (cldr-text-or (%cdr (%car rows)) "")) (%cdr rows))))
+  (lazy (fn () (cldr-text-table (cldr-rows (cldr-at (cldr-file "likelySubtags.json") (list "supplemental" "likelySubtags")))))))
+(sig cldr-text-table (-> ((seq (pair sym Cldr))) TextTable))
+(define (cldr-text-table rows) (tbl-of (map (fn (r) (%cons (%car r) (cldr-text-or (%cdr r) ""))) rows)))
 (define (CLDR-MAIN) "tests/cldr/cldr-json/")
 (sig cldr-path (-> (sym sym sym) sym))
 (define (cldr-path root d name) (%symcat (%symcat (%symcat (CLDR-MAIN) root) "/main/") (%symcat d (%symcat "/" name))))
