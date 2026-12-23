@@ -246,6 +246,7 @@
 (sig install-iterator (-> (Realm JSObject) JSObject))
 (sig array-own (-> (JSObject Dense JSKey) (or Entry nil)))
 (sig dict-add (-> (JSObject Dict Entry) any))
+(sig dict-add-new (-> (JSObject Dict Entry) any))
 (sig dense-of (-> (JSObject) Dense))
 (sig arr-grew (-> (JSObject JSKey) int))
 (sig create-absent (-> (JSObject JSKey JSValue) Truth))
