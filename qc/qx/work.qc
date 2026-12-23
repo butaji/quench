@@ -19,3 +19,6 @@
                         (if (%eq? h (quote fn)) (count-term (part-in v 2) next) (count-terms v #f next)))))))))))
 (define (int-in d) (if (%eq? (%kind d) (quote int)) d (begin (%sys-out 1 (%symcat "a number was expected in what was read" (%symbytes (quote (10))))) (%exit 1))))
 (define (tail-in d i) (if (%eq? (%kind d) (quote list)) (if (%null? d) d (if (= i 0) d (tail-in (%cdr d) (- i 1)))) (quote ())))
+(sig box-kind (-> (data) sym))
+(define (box-kind h)
+  (case h ((%kind %kindeq %eq? %null? %ptr?) (quote test)) ((%alloc %cons) (quote box)) ((%load %store %car %cdr) (quote unbox)) (else (quote none))))
