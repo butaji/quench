@@ -8,8 +8,6 @@
 (sig tally-at (-> ((seq int) int) int))
 (sig job-at (-> ((seq (seq (or sym int))) int) (seq (or sym int))))
 (sig arg-at (-> ((seq (or sym int)) int) (or sym int)))
-(sig sort-keyed (-> ((seq (pair int int))) (seq (pair int int))))
-(sig merge-keyed (-> ((seq (pair int int)) (seq (pair int int))) (seq (pair int int))))
 (define (passes? want got)
   (if (%eq? want (quote ok)) (if (prefix? (bytes "error:") (bytes got)) #f (if (prefix? (bytes "(error . ") (bytes got)) #f (if (prefix? (bytes "timeout-after-ms-") (bytes got)) #f #t))) (%eq? got want)))
 (define (case-verdicts cell outs) (match cell ((Cell _ _ cases) (zip cases outs))))
