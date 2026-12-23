@@ -218,6 +218,7 @@
     (%cons (quote %car) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CAR))))))
     (%cons (quote %cdr) (fn (cx a b as name) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx a (K-PAIR) (F-PAIR)) (%mul 8 (PAIR-CDR))))))
     (%cons (quote %cons) (fn (cx a b as name) (cons-word cx a b)))
+    (%cons (quote %as-block) (fn (cx a b as name) (let ((w (bx cx a))) (begin (obj-fact! cx w (%cons (K-BLOCK) w)) w))))
     (%cons (quote %kind) (fn (cx a b as name) (kind-word cx (bx cx a))))))
 (define (op-cmp) (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int)))))
   (list

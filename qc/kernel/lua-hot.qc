@@ -260,7 +260,7 @@
   (if (%null? h) #f (if (%null? u) #f
       (match h
         ((Seen _ _ shape slot steps _ _)
-         (match u ((Callee fa _ _ _ _) (if (block? t) (if (shaped? t shape) (if (%lt slot 0) (leads? steps t fa) (is-at? t slot fa)) #f) #f))))))))
+         (match u ((Callee fa _ _ _ _) (if (has-shape? t shape) (if (%lt slot 0) (leads? steps (%as-block t) fa) (is-at? (%as-block t) slot fa)) #f))))))))
 (define (is-at? t slot fa) (%eq (%addr (%load (%load t T-SLOTS) slot)) fa))
 (define (leads? steps t fa)
   (let ((mt (%load t T-META)))
@@ -269,7 +269,7 @@
           ((Step over i shape j)
            (if (if (%lt i 0) #f (shaped? mt over))
                (let ((h (%load (%load mt T-SLOTS) i)))
-                 (if (block? h) (if (shaped? h shape) (if (%lt j 0) (leads? (%cdr steps) h fa) (is-at? h j fa)) #f) #f))
+                 (if (has-shape? h shape) (if (%lt j 0) (leads? (%cdr steps) (%as-block h) fa) (is-at? (%as-block h) j fa)) #f))
                #f))))))
 (define (callee-env u) (-> ((or nil Callee)) Frame) (if (%null? u) ROOT-FRAME (match u ((Callee _ at _ _ _) (%load (%load (prog) S-ENVS) at)))))
 (define (call-seen u run f this n a b c more s) (-> ((or nil Callee) Routine Value (seq Level) int Value Value Value (seq Value) Site) Results)
