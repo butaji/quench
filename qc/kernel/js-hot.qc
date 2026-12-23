@@ -85,8 +85,8 @@
     (if (if (%null? hot) #t (if (pair? labels) #t (%null? text))) plain
         (match hot
           ((Heated heat types)
-           (if (if (%null? heat) #t (tree-any? pause-node? (list1 s))) plain
-               (spun heat (spot-new heat (fn (env) (loop-unit (own-node text (eval-goal sc types) LOOP-WAYS) sc)) (%byte-len text)) plain go)))
+           (if (%null? heat) plain
+               (spun heat (spot-new heat (fn (env) (loop-unit (if (tree-any? pause-node? (list1 s)) (quote ()) (own-node text (eval-goal sc types) LOOP-WAYS)) sc)) (%byte-len text)) plain go)))
           (else plain)))))
 (define (pause-node? n) (if (tree-node? n) (case (tag n) ((Yield Await ForOf) #t) (else #f)) #f))
 (define (loop-unit t sc) (-> ((or Tree nil) Scope) (seq any))
