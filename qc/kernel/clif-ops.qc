@@ -326,10 +326,10 @@
 (sig op-bytes (-> () (seq (pair sym (-> (PCx (or sym int) (or sym int) (seq (or sym int)) sym) (or sym int))))))
 (define (op-bytes)
   (list
-    (%cons (quote %symbyte) (fn (cx a b as name) (let ((far (fn () (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b)))))) (if (small-word? b) (byte-read cx a b far) (raw-int cx (far))))))
+    (%cons (quote %symbyte) (fn (cx a b as name) (byte-read cx a b (fn () (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b)))))))
     (%cons (quote %byte-len) (fn (cx a b as name) (byte-len cx a (fn () (shared-call cx (quote kq.bytelen) (list (bx cx a)))))))
     (%cons (quote %byte-set) (fn (cx a b as name) (raw-int cx (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx (third-word as)))))))
-    (%cons (quote %hash) (fn (cx a b as name) (hash-op cx a (fn () (shared-call cx (quote kq.hash) (list (bx cx a)))))))))
+    (%cons (quote %hash) (fn (cx a b as name) (let ((w (bx cx a))) (branch-word cx (tagged? cx w (TAG-INT)) (fn () (box cx (TAG-INT) (mix-word cx (payload cx w)))) (fn () (hash-op cx w (fn () (shared-call cx (quote kq.hash) (list w)))))))))))
 (define (third-word as) (if (pair? as) (if (pair? (%cdr as)) (let ((r (%cdr (%cdr as)))) (if (pair? r) (%car r) 0)) 0) 0))
 (define (shared-body cx name code)
   (case name
