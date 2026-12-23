@@ -41,14 +41,13 @@ pub fn print(unit: &Datum, module: &mut Unit) -> R<Vec<(String, FuncId)>> {
         let own = module.make_signature().call_conv;
         if func.signature.call_conv == CallConv::SystemV { func.signature.call_conv = own }
         for s in func.dfg.signatures.values_mut() { if s.call_conv == CallConv::SystemV { s.call_conv = own } }
-        for fr in func.dfg.ext_funcs.keys().collect::<Vec<_>>() {
-            let ExternalName::User(r) = func.dfg.ext_funcs[fr].name else { continue };
-            let callee = module.callee(&names[func.params.user_named_funcs()[r].index as usize]);
-            func.dfg.ext_funcs[fr].colocated = module.colocated(callee);
-            func.params.reset_user_func_name(r, UserExternalName::new(0, callee));
-        }
         for (r, n) in func.params.user_named_funcs().clone() {
-            if n.namespace == 1 { func.params.reset_user_func_name(r, UserExternalName::new(1, module.op_id(&names[n.index as usize]))) }
+            let name = &names[n.index as usize];
+            func.params.reset_user_func_name(r, UserExternalName::new(n.namespace, if n.namespace == 0 { module.callee(name) } else { module.op_id(name) }));
+        }
+        let named = func.params.user_named_funcs().clone();
+        for f in func.dfg.ext_funcs.values_mut() {
+            if let ExternalName::User(r) = f.name { f.colocated = module.colocated(named[r].index) }
         }
         for b in func.layout.blocks().collect::<Vec<_>>() {
             for i in func.layout.block_insts(b).collect::<Vec<_>>() {
