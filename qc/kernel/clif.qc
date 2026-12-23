@@ -498,3 +498,4 @@
       (let ((b (%car bs)) (r (keep-binds live (%cdr bs)))) (if (tab-get live (%car b)) (%cons (list (%car b) (keep-live live (cadr b))) r) r))))
 (define (pure-val? e) (if (pair? e) (if (head? e (quote quote)) 1 (if (head? e (quote fn)) 1 (if (mem? (%car e) (quote (%cons %add %sub %mul %fadd %fsub %fmul %fdiv %neg %fneg %shl %shr %and %or %xor))) (all-pure? (%cdr e)) 0))) 1))
 (define (all-pure? es) (if (%null? es) 1 (if (pure-val? (%car es)) (all-pure? (%cdr es)) 0)))
+(define (tab-put! t x v) (let ((b (tab-bucket t x))) (let ((e (lookup x b))) (if (if e (%eq? (%cdr e) v) 0) 0 (%store t (tab-slot t x) (tab-with t x v))))))
