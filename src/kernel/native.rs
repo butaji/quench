@@ -16,8 +16,6 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
-    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -195,8 +193,8 @@ const MAGIC: &[u8; 8] = b"QKNATIV3";
 const HEAD: usize = 96;
 const PAGE: usize = crate::clif::code::PAGE;
 
-/// A program in memory: the ops its literal table names and where its functions are.
-struct Placed { ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
+/// A program in memory: its literal table and where its functions are.
+struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
@@ -216,7 +214,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     let mut module = code::Unit::new(print::isa()?, shims(), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
-    let placed = Placed { ids, printed, linked };
+    let placed = Placed { table, ids, printed, linked };
     for (i, name) in &low.codes {
         super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
         super::mem::set(table, i + 2, W(placed.addr(name)? as u64));
@@ -224,53 +222,15 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
     Ok(placed)
 }
 
-/// Prints LOWERED, a program linked to the running image whose table is the next static address, as an image on stdout for the program that asked for it. A page that is no image refuses.
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
-    use std::io::Write;
-    let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
-    let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
-        let placed = place(m, &low, arena, None)?;
-        ids.clone_from(&placed.ids);
-        Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
-    }));
-    let mut out = vec![0; PAGE];
-    if let Ok(code) = &code {
-        out = file([at, code.len() as u64, m.static_next() - at, ids.len() as u64, ops_fingerprint(), code_at as u64, at, KEY.get(), 0, 0, 0], &ids, code, [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)]);
-        let len = out.len() as u64;
-        out[HEAD - 8..HEAD].copy_from_slice(&len.to_le_bytes());
-        CODE_NEXT.set((code_at + code.len()).next_multiple_of(PAGE));
-    }
-    m.static_from(m.static_next().next_multiple_of(PAGE as u64));
-    std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
-}
-
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
-pub fn beside(words: W) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
-    let file = code::unnamed()?;
-    let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
-    Ok(())
-}
-
-pub fn ask(text: &[u8]) -> bool {
-    use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
-}
-
-/// The compiler's next answer: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told() -> std::io::Result<u64> {
-    HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
-        let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
-        if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(0) }
-        let head = head(&span);
-        let len = head.map_or(PAGE as u64, |h| h[11]);
-        if span.len < len { return Ok(0) }
-        (span.len, *at) = (len, *at + len);
-        REST.set(Some(span));
-        Ok(1 + u64::from(head.is_some()))
-    })
+    let low = decode(lowered)?;
+    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let placed = place(m, &low, &mut arena, None)?;
+    know_ops(placed.table.payload(), placed.ids.iter().map(|k| k.to_le_bytes()).collect::<Vec<_>>().leak());
+    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(placed.addr("main")?) };
+    Ok(W(main()))
 }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
