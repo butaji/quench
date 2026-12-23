@@ -27,7 +27,7 @@
 (sig set-via-meta (-> (Value Value Value Site int) Value))
 (sig field-get (-> (Cache Value Value Site) Value))
 (sig field-from (-> (Cache LuaTable Value Site) Value))
-(sig field-above (-> (Cache LuaTable LuaTable Value Site) Value))
+(sig field-above (-> (Cache LuaTable Value Value Site) Value))
 (sig method-get (-> (Cache Value Value Site) Value))
 (sig meta-from (-> (Cache LuaTable Value) Value))
 (sig heap-behead! (-> (Items int) Items))
