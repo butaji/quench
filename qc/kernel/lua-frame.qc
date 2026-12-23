@@ -63,7 +63,7 @@
 (define (new-level sc) (-> (Scope) Scope) (push (LevelStart) sc))
 (define (in-loop sc) (-> (Scope) Scope) (push (InLoop) sc))
 (define (runs-once? es borders) (-> ((seq Entry) int) truth)
-  (if (%null? es) (%lt borders 3)
+  (if (%null? es) (%lt borders 2)
       (match (%car es) ((InLoop) #f) ((Border) (runs-once? (%cdr es) (%add borders 1))) (else (runs-once? (%cdr es) borders)))))
 (define (next-slot es) (-> ((seq Entry)) int)
   (if (%null? es) 0
