@@ -9,6 +9,12 @@ CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tes
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
 
 cd "$(git rev-parse --show-toplevel)"
+# One row memo for the project: a row that passed on the same inputs in any tree (the tip's own push included)
+# does not run again; a pass holds while every limit row it measured stays at or above its measured count.
+MEMO=/mnt/project-files/handoff/rewrite/row-memo
+[ -d /mnt/project-files ] || MEMO="${TMPDIR:-/tmp}/quench-row-memo"
+mkdir -p "$MEMO" target
+[ "$(readlink target/qx-row-memo)" = "$MEMO" ] || { rm -rf target/qx-row-memo; ln -s "$MEMO" target/qx-row-memo; }
 # A worktree's tests/lua54, test262, tz, cldr and ucd are symlinks (type changes): they never count as changes.
 [ -z "$(git status --porcelain --untracked-files=no | grep -v '^ T ')" ] || { echo "push: uncommitted changes"; git status --short --untracked-files=no | grep -v '^ T '; exit 1; }
 
