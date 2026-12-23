@@ -1,4 +1,5 @@
-(define (own-reads bs)
+(define (own-reads bs) (if (any? (fn (b) (inner-call? (cadr b))) bs) (own-read bs) bs))
+(define (own-read bs)
   (let* ((r (owned-reads bs (quote ()) (quote ()))) (bs (rev (emptied (%car r) (%cdr r))))) (if (pair? bs) bs (fail (quote no-spine)))))
 (define (emptied os bs)
   (fold (fn (o bs) (if (all? (fn (b) (idle-use? (%car o) (cadr b))) bs) (map (fn (b) (list2 (%car b) (unfilled (%car o) (cadr b)))) bs) bs)) bs os))
