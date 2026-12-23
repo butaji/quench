@@ -266,7 +266,6 @@
 (sig make-arguments (-> (Realm (seq JSValue) (or SelfCell nil)) JSObject))
 (sig var-names (-> ((seq Tree)) (seq sym)))
 (sig lexical-decls (-> ((seq Tree)) (seq (or sym (pair sym sym)))))
-(sig try-run (-> ((-> (any) JSValue) any) (pair sym (or JSValue (pair Mark JSValue)))))
 (sig is-extensible (-> (JSObject) truth))
 (sig set-src (-> (JSObject (or sym nil)) JSObject))
 (sig src-text (-> (Tree) (or sym nil)))
