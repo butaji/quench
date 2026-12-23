@@ -5,7 +5,7 @@
   (case kind ((int) "-+ 0") ((uint) "-0") ((base) "-#0") ((hexf float) "-+ #0") (else "-")))
 (define (fmt-prec? kind) (case kind ((char pointer) #f) (else #t)))
 (define (fmt-span? c) (case c ((45 43 32 35 48 49 50 51 52 53 54 55 56 57 46) #t) (else #f)))
-(define (lib-format xs this) (list1 (tbuild (format-go (want-text xs 0 "string.format" this) 0 xs 1 (quote ()) this))))
+(define (lib-format xs this) (tbuild (format-go (want-text xs 0 "string.format" this) 0 xs 1 (quote ()) this)))
 (define (format-go f j xs i acc this)
   (let ((c (tcode f j)))
     (cond ((< c 0) acc)

@@ -17,7 +17,16 @@ const FUNC_ALIGN: usize = 16;
 
 pub type FuncId = u32;
 
-pub type Sites = Vec<(usize, String)>;
+/// A stub jumps to the host address in its last eight bytes. Code reaches the host through the stubs its unit starts with, so an image has its host addresses in one page.
+pub const STUB: usize = 16;
+#[cfg(target_arch = "x86_64")]
+const JUMP: [u8; 8] = [0xff, 0x25, 2, 0, 0, 0, 0x90, 0x90];
+#[cfg(target_arch = "aarch64")]
+const JUMP: [u8; 8] = [0x50, 0, 0, 0x58, 0, 2, 0x1f, 0xd6];
+
+pub fn write_stubs(at: usize, hosts: impl Iterator<Item = usize>) {
+    writing(|| for (i, host) in hosts.enumerate() { unsafe { ((at + STUB * i) as *mut ([u8; 8], [u8; 8])).write((JUMP, host.to_le_bytes())) } });
+}
 
 pub struct Arena {
     base: usize,
@@ -213,16 +222,11 @@ impl Body {
     }
 }
 
-struct Decl {
-    name: String,
-    shim: Option<usize>,
-}
-
 pub struct Unit {
     isa: OwnedTargetIsa,
-    decls: Vec<Decl>,
+    decls: Vec<String>,
     names: HashMap<String, FuncId>,
-    shims: HashMap<String, usize>,
+    shims: Vec<(&'static str, usize)>,
     bodies: Vec<Option<Body>>,
     ops: Vec<String>,
     keep: Option<std::path::PathBuf>,
@@ -230,7 +234,6 @@ pub struct Unit {
 
 pub struct Linked {
     addrs: Vec<usize>,
-    pub shims: Sites,
     pub runs: Vec<Vec<(usize, String)>>,
 }
 
@@ -241,7 +244,7 @@ impl Linked {
 }
 
 impl Unit {
-    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (String, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
+    pub fn new(isa: OwnedTargetIsa, shims: impl IntoIterator<Item = (&'static str, usize)>, keep: Option<std::path::PathBuf>) -> Unit {
         Unit { isa, decls: Vec::new(), names: HashMap::new(), shims: shims.into_iter().collect(), bodies: Vec::new(), ops: Vec::new(), keep }
     }
     /// The file that keeps the body of a function with this text, if this unit keeps bodies.
@@ -270,33 +273,18 @@ impl Unit {
         if let Some(&id) = self.names.get(name) {
             return id;
         }
-        self.insert(name, Decl { name: name.to_string(), shim: None })
-    }
-
-    pub fn callee(&mut self, name: &str) -> FuncId {
-        if let Some(&id) = self.names.get(name) {
-            return id;
-        }
-        let shim = self.shims.get(name).copied();
-        self.insert(name, Decl { name: name.to_string(), shim })
-    }
-
-    fn insert(&mut self, name: &str, decl: Decl) -> FuncId {
         let id = self.decls.len() as FuncId;
-        self.decls.push(decl);
+        self.decls.push(name.to_string());
         self.bodies.push(None);
         self.names.insert(name.to_string(), id);
         id
     }
 
-    pub fn colocated(&self, id: FuncId) -> bool { self.decls[id as usize].shim.is_none() }
-
     pub fn define_all(&mut self, funcs: Vec<Built>) -> Result<(), String> {
         let n = if self.keep.is_some() { std::thread::available_parallelism().map_or(1, |n| n.get()) } else { 1 };
         let chunk = funcs.len().div_ceil(n).max(1);
         let isa = &*self.isa;
-        let names: Vec<String> = self.decls.iter().map(|d| d.name.clone()).collect();
-        let (names, ops) = (&names, &self.ops);
+        let (names, ops) = (&self.decls, &self.ops);
         let bodies: Vec<Vec<(FuncId, Body)>> = std::thread::scope(|s| {
             let parts: Vec<_> = funcs.chunks(chunk).map(|part| s.spawn(move || compile_part(isa, part, names, ops))).collect();
             parts.into_iter().map(|p| p.join().map_err(|_| "clif: a compile thread panicked".to_string())?).collect::<Result<_, String>>()
@@ -309,7 +297,7 @@ impl Unit {
 
     pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
         let mut offs = vec![0usize; self.bodies.len()];
-        let mut size: usize = 0;
+        let mut size = STUB * self.shims.len();
         for (i, b) in self.bodies.iter().enumerate() {
             if let Some(b) = b {
                 size = size.next_multiple_of(FUNC_ALIGN);
@@ -318,37 +306,31 @@ impl Unit {
             }
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
-        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, d)| d.shim.or_else(|| self.bodies[i].as_ref().map(|_| base + offs[i])).or_else(|| data.get(&d.name).copied()).unwrap_or(0)).collect();
+        let addrs: Vec<usize> = self.decls.iter().enumerate().map(|(i, name)| self.bodies[i].as_ref().map(|_| base + offs[i]).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0)).collect();
         let runs: Vec<Vec<(usize, String)>> = self.bodies.iter().enumerate().map(|(i, b)| b.iter().flat_map(|b| &b.runs).map(|(at, op)| (base + offs[i] + *at as usize, op.clone())).collect()).collect();
-        let shims = writing(|| self.place(base, &offs, &addrs, data))?;
+        write_stubs(base, self.shims.iter().map(|s| s.1));
+        writing(|| self.place(base, &offs, &addrs, data))?;
         flush_icache(base, size);
-        Ok(Linked { addrs, shims, runs })
+        Ok(Linked { addrs, runs })
     }
 
-    fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<Sites, String> {
-        let mut shims = Sites::new();
+    fn place(&self, base: usize, offs: &[usize], addrs: &[usize], data: &HashMap<String, usize>) -> Result<(), String> {
         for (i, b) in self.bodies.iter().enumerate() {
             let Some(b) = b else { continue };
             let at = base + offs[i];
             unsafe { std::ptr::copy_nonoverlapping(b.code.as_ptr(), at as *mut u8, b.code.len()) };
             for (offset, kind, name, addend) in &b.relocs {
                 let (site, kind, addend) = (at + *offset as usize, *kind, *addend);
-                let (base_addr, shim) = match self.names.get(name) {
-                    Some(&f) => (addrs[f as usize], self.decls[f as usize].shim.is_some()),
-                    None => self.shims.get(name).map_or_else(|| (data.get(name).copied().unwrap_or(0), false), |&a| (a, true)),
+                let base_addr = match self.names.get(name) {
+                    Some(&f) => addrs[f as usize],
+                    None => self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k).or_else(|| data.get(name).copied()).unwrap_or(0),
                 };
-                if shim {
-                    if kind != Reloc::Abs8 {
-                        return Err(format!("{name}: a shim call by {kind:?}, not an absolute address"));
-                    }
-                    shims.push((site, name.clone()));
-                }
                 if base_addr == 0 { return Err(format!("no address for {name}")) }
                 let what = (base_addr as i64 + addend) as isize;
                 apply(kind, site, what).map_err(|e| format!("relocation {kind:?} at {site:#x}: {e}"))?;
             }
         }
-        Ok(shims)
+        Ok(())
     }
 }
 
