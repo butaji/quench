@@ -264,7 +264,7 @@ pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), Str
             let label = super::text(&row[2]);
             match super::text(&row[1]).as_str() {
                 "fn" => row.insert(2, super::list([addr(format!("fobj:{label}"))?, Value::Int(linked.addr(id(&label)?) as i64)])),
-                "value" => row.insert(2, addr(format!("g:{label}"))?),
+                "value" | "pair" => row.insert(2, addr(format!("g:{label}"))?),
                 _ => {}
             }
             Ok(super::list(row))
