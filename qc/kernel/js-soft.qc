@@ -12,7 +12,7 @@
 (define (raw-soft c) (-> ((-> (Env) JSValue)) Raw) (Raw c c #t))
 (define (cx-soft e sc) (-> (Tree Scope) (-> (Env) JSValue)) (soft-of (cx-raw e sc)))
 (define (on-floats floats rest a b) (if (if (flt? a) (flt? b) #f) (floats a b) (rest a b)))
-(define (soft-math op a b) (-> (sym JSValue JSValue) JSValue) (soften (js-math op a b)))
+(define (soft-math op a b) (-> (sym JSValue JSValue) JSValue) (begin (quote apart) (soften (js-math op a b))))
 (define (soft-add a b) (on-floats add-floats rest-add a b))
 (define (rest-add a b) (soft-math (quote add) a b))
 (define (soft-sub a b) (on-floats sub-floats rest-sub a b))

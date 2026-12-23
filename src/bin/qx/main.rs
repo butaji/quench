@@ -37,7 +37,7 @@ fn drive(args: Vec<String>) -> Result<(), String> {
         match std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with(&same) && n.ends_with(".img")) {
             Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed, outcome)?)?,
             None => {
-                ql::kernel::sys::set_args(&seed);
+                ql::kernel::sys::set_args(seed);
                 let m = Mem::new();
                 let forms = files.iter().zip(&texts).map(|(f, t)| read(&m, t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
                 let expansion = format!("((fn (expand) (expand (quote ({})))) {})", forms.into_iter().map(write).collect::<Vec<_>>().join(" "), source(SURFACE)?);
