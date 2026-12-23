@@ -55,7 +55,7 @@
 (define (global-seek c name h rm) (-> (Site sym int Realm) JSValue)
   (let ((l (tbl-get-by (realm-lex rm) name (quote ()) (fn (_) h) tbl-id-eq))) (if (%null? l) (global-found c name h (realm-g rm) (tbl-count (realm-lex rm))) (lex-read l))))
 (define (global-found c name h g lexes) (-> (Site sym int JSObject int) JSValue) (changes c)
-  (let* ((d (dict-of g)) (e (if (%null? d) d (dict-known d name h))))
+  (let* ((d (dict-of g)) (e (if (%null? d) d (dict-get d name))))
     (if (%eq? (%kind e) (quote ptr)) (begin (site-put-holder c g) (site-put-entry c e) (site-put-room c lexes) (entry-get e g)) (global-prop g name undeclared))))
 (define (undeclared name) (throw-ref (%symcat name " is not defined")))
 (define (get-global-soft name rm absent)

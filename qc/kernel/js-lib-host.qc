@@ -9,7 +9,7 @@
            C)))
 (define (host-def-logs C names)
   (if (%null? names) C
-      (begin (def-method C (%car names) (mkfn-raw (cur-realm) (quote native) (realm-run (cur-realm) host-log) (name-text (%car names)) 0))
+      (begin (def-method C (%car names) (mkfn-raw (cur-realm) (quote native) (realm-run (cur-realm) host-log) (name-text (%car names)) 0 (quote ())))
              (host-def-logs C (%cdr names)))))
 (define (host-assert c xs) (if (truthy? c) (quote ()) (host-write (host-assert-items xs))))
 (define (host-log this n a b c more nt) (-> (JSValue int JSValue JSValue JSValue (seq JSValue) (or JSObject nil)) JSValue)
