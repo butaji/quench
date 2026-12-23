@@ -14,6 +14,7 @@ thread_local! {
     static OPS: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static KEY: Cell<u64> = const { Cell::new(0) };
+    static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
 pub fn bind(m: *const Mem, apply1: usize) -> (*const Mem, usize) { (MEM.replace(m), APPLY1.replace(apply1)) }
@@ -213,7 +214,8 @@ pub fn lower(src: &[u8]) -> Result<String, String> {
 
 const CODE_BASE: u64 = 0x5000_0000_0000;
 /// A host image (qx's own driver) lives at its own addresses, so the images it builds and runs map at CODE_BASE beside it.
-const HOST_BASE: u64 = 0x6000_0000_0000;
+/// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
+const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
 const MAGIC: &[u8; 8] = b"QKNATIV2";
 const ENTRIES: usize = 2;
@@ -235,11 +237,12 @@ fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
 /// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` for a runtime that programs link to, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
 pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), String> {
     lowerer()?;
-    let base = if matches!(world, Value::Sym(s) if &**s == "host") { HOST_BASE } else { CODE_BASE };
+    let host = matches!(world, Value::Sym(s) if &**s == "host");
+    let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
     let mut m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).as_slice() {
         [imports, Value::Int(code), Value::Int(statics), Value::Int(key)] => { m.static_from(*statics as u64); (imports.clone(), *code as u64, *key as u64) }
-        _ if base == HOST_BASE => (Value::Nil, base, 0),
+        _ if host => (Value::Nil, base, 0),
         _ => (world.clone(), base, 0),
     };
     let at = m.static_next();
@@ -334,7 +337,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if word(5) != ops_fingerprint() {
         return Err("the image was built for another quench".into());
     }
-    if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASE].contains(&word(6)) {
+    if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
         return Err("the program was linked to another runtime".into());
     }
     let lead = if runtime.is_some() { STATE_WORDS * 8 } else { 0 };
@@ -366,8 +369,9 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 }
 
 fn run_here(span: Span) -> Result<Done, String> {
-    let host = View::of(&span)?.get(48..56).is_some_and(|w| w == HOST_BASE.to_le_bytes());
-    let mut m = Mem::at(if host { HOST_BASE } else { CODE_BASE } + STATICS_AFTER);
+    let base = View::of(&span)?.get(48..56).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes"))).filter(|b| HOST_BASES.contains(b));
+    HOST.set(base.unwrap_or(0));
+    let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
     let code = map_in(&span, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
