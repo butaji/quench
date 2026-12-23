@@ -109,7 +109,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%sys-remove", |_, a| Ok(super::sys::yes(std::fs::remove_file(super::sys::arg(a, 0)).is_ok()))),
     ("%sys-allocated", |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", super::sys::lock),
-    ("%sys-link", |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
+    ("%sys-link", |m, a| super::native::link(&super::sys::bytes(m, a[0])).map_err(Fault::Error)),
     ("%sys-emit", |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-beside", |_, a| Ok(super::sys::yes(super::native::beside(a[0]).is_ok()))),
     ("%sys-ask", |m, a| Ok(super::sys::yes(super::native::ask(sym(m, a[0])?)))),

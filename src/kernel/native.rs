@@ -317,7 +317,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     if super::name(world).is_some() && !host {
         let path = std::env::temp_dir().join(format!("qx-ready-{}-{:?}.img", std::process::id(), std::thread::current().id()));
         std::fs::write(&path, &out).map_err(|e| e.to_string())?;
-        let ready = Span::whole(&path.to_string_lossy()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
+        let ready = Span::whole(path.as_os_str().as_encoded_bytes()).and_then(|span| run_with(Vec::new(), move || run_here(span, |w| w.0)));
         let _ = std::fs::remove_file(&path);
         let Done(m, start) = ready?;
         let made = m.made();
@@ -418,7 +418,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 }
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
-pub fn link(path: &str) -> Result<W, String> {
+pub fn link(path: &[u8]) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
     let code = std::mem::ManuallyDrop::new(map_in(&span, head(&span), None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };

@@ -306,7 +306,8 @@
     (image-in (PROGRAM-SLOTS) name recipe (if (%null? (untyped-parts (%symcat "x." lang))) (quote typed) (quote open)))))
 (define (program-images lang) (if (%eq? lang "node") (if (%null? (%sys-list (in-root "tests/node/lib"))) (fail "no Node sources: run git submodule update --init tests/node") (list (main-image lang))) (list (main-image lang) (unit-compiler-image (lang-of (cat (list "x." lang)))))))
 (define (cached-image name recipe) (image-in (PROGRAM-SLOTS) name recipe (quote ())))
-(define (image-file name recipe) (cat (list name "." (itos (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
+(define (even-digits n) (-> (int) sym) (itos (+ 10000000000000 (%rem n 90000000000000))))
+(define (image-file name recipe) (cat (list name "." (even-digits (mixed (recipe-key recipe) (%hash (LOWERER)))) ".img")))
 (define (image-in slots name recipe world) (image-at slots name (image-file name (if (%null? world) recipe (list recipe world))) recipe world))
 (define (image-at slots name file recipe world)
   (memo (IMAGES) file

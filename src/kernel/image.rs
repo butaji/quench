@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
 
 const MAGIC: &[u8; 8] = b"QNCHIMG2";
 /// The length of the index and the magic end the file.
@@ -13,8 +13,11 @@ pub struct Span {
 }
 
 impl Span {
-    pub fn whole(path: &str) -> Result<Span, String> {
-        let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    /// The file at PATH, whose bytes go to the system as they are: no other form of the text is made or checked.
+    pub fn whole(path: impl AsRef<[u8]>) -> Result<Span, String> {
+        let fd = std::ffi::CString::new(path.as_ref()).map_or(-1, |p| unsafe { libc::open(p.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) });
+        if fd < 0 { return Err(format!("{}: {}", String::from_utf8_lossy(path.as_ref()), std::io::Error::last_os_error())) }
+        let file = unsafe { File::from_raw_fd(fd) };
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         Ok(Span { file, at: 0, len })
     }
