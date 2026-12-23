@@ -1,7 +1,7 @@
 (define (arg xs i) (if (%null? xs) 0 (if (%eq i 0) (%car xs) (arg (%cdr xs) (%sub i 1)))))
 (define (equal? a b)
   (if (%eq? (%kind a) (quote list))
-      (if (%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0) 0)
+      (cond ((%eq? a b) 1) ((%eq? (%kind b) (quote list)) (if (equal? (%car a) (%car b)) (equal? (%cdr a) (%cdr b)) 0)) (else 0))
       (same-atom? a b)))
 (define (same-atom? a b) (if (float? a) (if (float? b) (%eq (%fbits a) (%fbits b)) 0) (%eq? a b)))
 (define (float? x) (%eq? (%kind x) (quote float)))
