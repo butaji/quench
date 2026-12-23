@@ -14,7 +14,7 @@
         (sum (fn (i acc) (if (< i n) (sum (+ i 1) (+ acc (%load a i))) acc))))
     (begin (fill 0) (sum 0 0))))
 (define (lq-yield x) (shift k (%cons x k)))
-(define (lq-slot-put b i v) (shift k (begin (%store b i v) (k i))))
+(define (lq-slot-put b i v) (fills b) (shift k (begin (%store b i v) (k i))))
 (define (lq-or-leave c) (shift k (if c 7 (k 1))))
 (define (lq-gen) (let ((a (lq-yield 1))) (let ((b (lq-yield (+ a 10)))) (let ((c (lq-yield 3))) (+ b c)))))
 (define (lq-drive r total v)
