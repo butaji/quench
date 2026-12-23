@@ -65,7 +65,7 @@
   (let ((e (gopd o k)))
     (if (%null? e)
         (let ((p (get-proto o))) (if (%eq? p NULL) (quote ()) (ao-lookup p k side)))
-        (if (accessor? e) (%load (%load e 1) side) (quote ())))))
+        (if (accessor? e) (%load (%load e 4) side) (quote ())))))
 (define (ao-lookup-of t p side)
   (let* ((o (to-object t)) (k (to-key p))) (ao-lookup o k side)))
 (define (object-annexb-rows)
@@ -150,7 +150,7 @@
       (let ((o (plain-object)))
         (begin
           (if (accessor? e)
-              (begin (def-data o (quote get) (%load (%load e 1) 0) 7) (def-data o (quote set) (%load (%load e 1) 1) 7))
+              (begin (def-data o (quote get) (%load (%load e 4) 0) 7) (def-data o (quote set) (%load (%load e 4) 1) 7))
               (begin (def-data o (quote value) (%load e 1) 7) (def-data o (quote writable) (bool (has-flag? e 1)) 7)))
           (def-data o (quote enumerable) (bool (has-flag? e 2)) 7)
           (def-data o (quote configurable) (bool (has-flag? e 4)) 7)

@@ -172,6 +172,6 @@
     (def-data g (quote globalThis) g 5)
     (def-data g (quote NaN) NOTNUM 0) (def-data g (quote Infinity) POSINF 0) (def-data g (quote undefined) (quote ()) 0)
     (def-builtins g (global-rows))
-    (def-ctor g (bc (quote Boolean) 1 (now-slot (R-BOOLP)) (quote (any)) boolean-ctor))
-    (def-builtins (now-slot (R-BOOLP)) (boolean-proto-rows))
+    (def-ctor g (bc (quote Boolean) 1 (%load (cur-realm) (R-BOOLP)) (quote (any)) boolean-ctor))
+    (def-builtins (%load (cur-realm) (R-BOOLP)) (boolean-proto-rows))
     g))

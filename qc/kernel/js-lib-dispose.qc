@@ -4,7 +4,7 @@
            (def-data o (quote error) (arg args 0) 5)
            (def-data o (quote suppressed) (arg args 1) 5)
            o)))
-(define (suppressed-ctor this args nt) (suppressed-new (now-slot (R-SUPPERRP)) args nt))
+(define (suppressed-ctor this args nt) (suppressed-new (%load (cur-realm) (R-SUPPERRP)) args nt))
 (define (install-suppressed-in r g)
   (let* ((P (%load r (R-SUPPERRP))) (f (ctor g (quote SuppressedError) 3 P (fn (this args nt) (suppressed-new P args nt)))))
     (begin (set-proto f (js-get g (quote Error)))
