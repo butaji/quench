@@ -80,7 +80,9 @@ fn datum(a: u64) -> W {
     W(unsafe { *(a as *const u64) })
 }
 
+/// Compiled code comes here only when BYTES do not fit, so the refill is first.
 extern "C" fn kq_alloc(bytes: u64) -> u64 {
+    if mem().st(super::mem::S_REFILL).is_ptr() && mem().st(super::mem::S_IN_REFILL).payload() == 0 { refill(bytes) }
     retry(|m| m.alloc(super::mem::K_BLOCK, bytes as usize / 8 - 1)).payload()
 }
 
@@ -89,15 +91,15 @@ fn retry(f: impl Fn(&Mem) -> Result<W, Fault>) -> W {
         match f(mem()) {
             Ok(w) => return w,
             Err(Fault::Error(e)) => die(&e),
-            Err(Fault::Refill(bytes)) => {
-                apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
-                room_open(None);
-                if mem().st(super::mem::S_IN_REFILL).payload() != 0 {
-                    die(&fault_text(9, W::NIL));
-                }
-            }
+            Err(Fault::Refill(bytes)) => refill(bytes),
         }
     }
+}
+
+fn refill(bytes: u64) {
+    apply1(mem().st(super::mem::S_REFILL).0, W::uint(bytes).0);
+    room_open(None);
+    if mem().st(super::mem::S_IN_REFILL).payload() != 0 { die(&fault_text(9, W::NIL)) }
 }
 
 fn op(name: u64, args: &[u64]) -> u64 {
