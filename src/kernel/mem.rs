@@ -75,7 +75,8 @@ pub enum Fault { Refill(u64), Error(String) }
 impl From<String> for Fault { fn from(s: String) -> Fault { Fault::Error(s) } }
 impl From<&str> for Fault { fn from(s: &str) -> Fault { Fault::Error(s.into()) } }
 
-pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: RefCell<std::collections::HashMap<Vec<u8>, W, super::Fixed>>, pairs: RefCell<std::collections::HashMap<(u64, u64), W, super::Fixed>>, pub kinds: [W; 7] }
+type Made<K> = RefCell<std::collections::HashMap<K, W, std::hash::BuildHasherDefault<super::ops::Fnv>>>;
+pub struct Mem { state: *mut u64, statics: *mut u64, maps: [(*mut u8, usize); 5], strs: Made<&'static [u8]>, pairs: Made<(u64, u64)>, pub kinds: [W; 7] }
 
 fn map_at(addr: u64, bytes: u64) -> *mut u8 {
     #[cfg(target_os = "linux")]
@@ -138,10 +139,11 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
+        let made = self.strs.borrow().get(bytes).copied();
+        made.unwrap_or_else(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); self.strs.borrow_mut().insert(str_bytes(w), w); w })
     }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
-    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
+    pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec().leak(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }

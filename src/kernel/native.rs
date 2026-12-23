@@ -319,7 +319,7 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
         Ok([placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let made = if code_base == base { m.made() } else { [(at, (m.static_next() - at) as usize), (0, 0), (0, 0)] };
-    let key = if key == 0 { std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
+    let key = if key == 0 { std::hash::BuildHasher::hash_one(&super::Fixed::default(), (&code, bytes_of(made[0]))) >> 16 } else { key };
     let head = |made: [(u64, usize); 3], start: u64| [at, code.len() as u64, made[0].1 as u64, low.data.len() as u64, OPS_FINGERPRINT, code_base, made[0].0, key, made[1].1 as u64, made[2].1 as u64, start];
     let mut out = file(head(made, 0), &ids, &code, made);
     let end = |n: u64| n.next_multiple_of(PAGE as u64) as i64;

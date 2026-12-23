@@ -196,15 +196,22 @@ fn digits(m: &Mem, n: i64) -> Result<W, Fault> {
     m.alloc_str(&text[at - usize::from(n < 0)..]).map(|w| ascii_if(w, true))
 }
 
+pub struct Fnv(u64);
+impl Default for Fnv { fn default() -> Fnv { Fnv(0xcbf2_9ce4_8422_2325) } }
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) { self.0 = bytes.iter().fold(self.0, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) }
+    fn finish(&self) -> u64 { mix(self.0) }
+}
+
 pub fn hash(m: &Mem, w: W) -> u64 {
     const MASK: u64 = (1 << 47) - 1;
     if let Some(i) = m.int(w) { return mix(i as u64) & MASK }
     if m.is(w, K_STR) {
         let h = mem::get(w, STR_HASH).payload();
         if h != 0 { return h }
-        let bytes = mem::str_bytes(w);
-        let h = (mix(bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h: u64, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))) & MASK).max(1);
-        let ascii = u64::from(bytes.is_ascii());
+        let (bytes, mut fnv) = (mem::str_bytes(w), Fnv::default());
+        std::hash::Hasher::write(&mut fnv, bytes);
+        let (h, ascii) = ((std::hash::Hasher::finish(&fnv) & MASK).max(1), u64::from(bytes.is_ascii()));
         // The top byte of the hash word is the string's ASCII fact (qc/kernel/lib/u16.qc str-fact-at).
         mem::set(w, STR_HASH, W(W::uint(h).0 & !(0xff << 56) | ascii << 56));
         return h;
