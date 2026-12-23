@@ -9,7 +9,7 @@
 (define (name-of fx id)
   (let ((n (%load (%load fx NAMEOF) id))) (if (%eq? (%kind n) (quote sym)) n (free-name id (%load fx FREES)))))
 (define (free-name id fs) (if (%null? fs) 0 (if (%eq (%cdr (%car fs)) id) (%car (%car fs)) (free-name id (%cdr fs)))))
-(define ALLOC-OPS (tbl-set-of (quote (%cons %alloc %copy %symcat %symbytes %bytes-new))))
+(define ALLOC-OPS (tbl-set-of (ops-making OPS)))
 (define (alloc-node? n)
   (if (tag? n (quote L)) #t (if (tag? n (quote O)) (tbl-has? ALLOC-OPS (op-name n)) #f)))
 

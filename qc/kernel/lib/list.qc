@@ -39,6 +39,7 @@
 (define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
 (define (within? c lo hi) (if (%le lo c) (%le c hi) #f))
+(define (int-to? n hi) (if (int? n) (within? n 0 hi) #f))
 (define (digit? c) (within? c 48 57))
 (define (clamp n lo hi) (cond ((%lt n lo) lo) ((%lt hi n) hi) (else n)))
 (define (digit-codes n acc) (let ((d (%cons (%add 48 (%rem n 10)) acc))) (if (%lt n 10) d (digit-codes (%div n 10) d))))

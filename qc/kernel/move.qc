@@ -25,7 +25,6 @@
 (define (has-bit? m j) (if (%lt j OWN-PARAMS) (if (%eq (%and m (bit-of j)) 0) #f #t) #f))
 (sig wide-of (-> ((seq data)) int))
 (define (wide-of xs) (over (fn (_ n) (%add n 1)) 0 xs))
-
 (data Lifted (Lifted (term data) (tops (seq data))))
 (sig only-called? (-> (sym data) truth))
 (define (only-called? go t)
@@ -207,7 +206,7 @@
         ((%eq? (%car e) (quote let)) (fresh-value? w (bound-env w env gone e busy) gone (kid e 2) busy))
         ((%eq? (%car e) (quote if)) (if (fresh-value? w env gone (kid e 2) busy) (fresh-value? w env gone (kid e 3) busy) #f))
         ((%eq? (%car e) (quote call)) (over (fn (d _) (fresh-result? w d (given-mask w env gone (quote ()) (args-of e) -1 0) busy)) #f (known-fn w e)))
-        (else (case (%car e) ((%alloc %bytes-new %copy) #t) (else #f)))))
+        (else (head-fresh? (%car e)))))
 (sig fresh-result? (-> (Ways FnAt int (seq sym)) truth))
 (define (fresh-result? w d m busy)
   (match d ((FnAt g ps body)
