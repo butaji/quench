@@ -13,7 +13,7 @@ thread_local! {
     static OPS: std::cell::RefCell<Vec<(u64, &'static [[u8; 2]])>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
     static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
-    static REST: std::cell::RefCell<[Option<Span>; 2]> = const { std::cell::RefCell::new([None, None]) };
+    static REST: std::cell::RefCell<Option<Span>> = const { std::cell::RefCell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
     /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
@@ -258,7 +258,7 @@ pub fn told() -> std::io::Result<u64> {
         let len = head.map_or(PAGE as u64, |h| h[11]);
         if span.len < len { return Ok(0) }
         (span.len, *at) = (len, *at + len);
-        REST.set([Some(span), None]);
+        REST.set(Some(span));
         Ok(1 + u64::from(head.is_some()))
     })
 }
@@ -384,11 +384,16 @@ fn parts_of(head: &[u64; HEAD / 8], len: u64) -> Option<(usize, usize, usize, us
     (end as u64 <= len).then_some((ids, code_at, st_at, end))
 }
 
+/// SPAN from AT on, if anything is there.
+fn cut(span: &Span, at: usize) -> Result<Option<Span>, String> {
+    let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + at as u64, len: span.len - at as u64 };
+    Ok((rest.len > 0).then_some(rest))
+}
+
 /// What follows the first image of SPAN.
 fn after(span: &Span) -> Result<Option<Span>, String> {
     let (_, _, _, end) = head(span).and_then(|h| parts_of(&h, span.len)).ok_or("not a native image")?;
-    let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-    Ok((rest.len > 0).then_some(rest))
+    cut(span, end)
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
@@ -402,13 +407,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_none() && KEY.get() != word(8) || runtime.is_some() != [CODE_BASE, HOST_BASES[0], HOST_BASES[1]].contains(&word(6)) {
         return Err("the program was linked to another runtime".into());
     }
-    let Some((ids, code_at, st_at, _)) = parts_of(&head, span.len) else { return Err("not a native image".into()) };
+    let Some((ids, code_at, st_at, end)) = parts_of(&head, span.len) else { return Err("not a native image".into()) };
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(8));
-        let first = after(span)?;
-        let second = first.as_ref().map_or(Ok(None), after)?;
-        REST.set([first, second]);
+        REST.set(cut(span, end)?);
     }
     know_ops(table, span.read(HEAD, ids).map_err(|e| e.to_string())?.leak().as_chunks::<2>().0);
     CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
@@ -440,8 +443,12 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or the image that follows the running one (no path) or follows that (`+`), if there is one. A pack's image is mapped at most once.
 pub fn link(path: &str) -> Result<W, String> {
-    let nth = match path { "" => 0, "+" => 1, _ => 2 };
-    let Some(span) = (if nth < 2 { REST.with_borrow_mut(|r| r.get_mut(nth).and_then(Option::take)) } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let span = match path {
+        "" => REST.with_borrow(|r| r.as_ref().map_or(Ok(None), |r| cut(r, 0)))?,
+        "+" => REST.with_borrow(|r| r.as_ref().map_or(Ok(None), after))?,
+        _ => Some(Span::whole(path)?),
+    };
+    let Some(span) = span else { return Ok(W::NIL) };
     let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
