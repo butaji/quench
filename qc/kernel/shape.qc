@@ -19,15 +19,12 @@
 (shape-add
  (fn (s k fl pair)
    (let ((t (kid-find (%load s 5) k (%hash k) fl)))
-     (if (%null? t)
-         (if (%lt (%word (shapes-at)) SHAPE-LIMIT)
-             (let ((c (shape-under s k fl pair)))
-               (let ((m (kid-add s c)) (n (%poke (shapes-at) (%add 1 (%word (shapes-at)))))) c))
-             (quote ()))
-         (if (%eq? (%load t 8) pair) t (shape-under s k fl pair))))))
-(shape-under
- (fn (s k fl pair)
-   (let ((c (shape-node k (slot-next s) fl pair (%add 1 (%load s 0))))) (let ((p (%store c 4 s))) c))))
+     (if (if (%null? t) #f (%eq? (%load t 8) pair)) t
+         (if (if (%null? t) (%lt (%word (shapes-at)) SHAPE-LIMIT) #t)
+             (let ((c (shape-node k (slot-next s) fl pair (%add 1 (%load s 0)))))
+               (let ((p (%store c 4 s)) (m (if (%null? t) (kid-listed s c) 0))) c))
+             (quote ()))))))
+(kid-listed (fn (s c) (let ((m (kid-add s c))) (%poke (shapes-at) (%add 1 (%word (shapes-at)))))))
 (kid-find
  (fn (t k h fl)
    (if (%null? t) (quote ())
