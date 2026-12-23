@@ -1,0 +1,5 @@
+(sig small? (-> (int) bit))
+(define (small? n) (%lt n 3))
+(sig same (-> (int bool) bool))
+(define (same n in) (%eq? (small? n) in))
+(same 1 #t)
