@@ -327,7 +327,7 @@
 (define (op-bytes)
   (list
     (%cons (quote %symbyte) (fn (cx a b as name) (raw-int cx (shared-call cx (quote kq.symbyte) (list (bx cx a) (bx cx b))))))
-    (%cons (quote %byte-len) (fn (cx a b as name) (shared-call cx (quote kq.bytelen) (list (bx cx a)))))
+    (%cons (quote %byte-len) (fn (cx a b as name) (byte-len cx a (fn () (shared-call cx (quote kq.bytelen) (list (bx cx a)))))))
     (%cons (quote %byte-set) (fn (cx a b as name) (raw-int cx (shared-call cx (quote kq.byteset) (list (bx cx a) (bx cx b) (bx cx (third-word as)))))))
     (%cons (quote %hash) (fn (cx a b as name) (hash-op cx a (fn () (shared-call cx (quote kq.hash) (list (bx cx a)))))))))
 (define (third-word as) (if (pair? as) (if (pair? (%cdr as)) (let ((r (%cdr (%cdr as)))) (if (pair? r) (%car r) 0)) 0) 0))
