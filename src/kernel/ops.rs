@@ -135,7 +135,7 @@ fn clock_start() -> &'static std::time::Instant {
 }
 
 pub fn find(name: &str) -> Option<usize> {
-    OPS.iter().position(|(n, _, _)| *n == name)
+    OPS.iter().position(|(n, _, _)| *n == match name { "%slot" => "%load", "%slot!" => "%store", _ => name })
 }
 
 fn int(m: &Mem, w: W) -> Result<i64, String> {

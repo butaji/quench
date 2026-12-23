@@ -48,7 +48,7 @@
 (define (left-texts res texts)
   (let ((textset (nm-set-of texts))) (keep (fn (q) (if (%eq? (%kind q) (quote list)) (nm-has? textset (%sys-show q)) #f)) (quoted res))))
 (define (frame-syms ss ps)
-  (let ((sss (nm-set-of ss)) (pss (nm-set-of ps))) (keep (fn (o) (if (nm-has? sss o) (if (nm-has? pss o) #f #t) #f)) (quote (%alloc %load %store)))))
+  (let ((sss (nm-set-of (map plain-slot ss))) (pss (nm-set-of ps))) (keep (fn (o) (if (nm-has? sss o) (if (nm-has? pss o) #f #t) #f)) (quote (%alloc %load %store)))))
 (define (kind-leak? ss ps) (if (mem? (quote %kind) ss) (if (mem? (quote %kind) ps) #f #t) #f))
 (define (name-finding names)
   (if (%null? names) (quote ()) (list (%cons (quote interp-name) (%sys-show (take (uniq names) 5))))))
