@@ -264,7 +264,7 @@
 (sig meta2 (-> (Value Value sym) Value))
 (sig meta-call (-> (Value sym (seq Value) Site) Value))
 (sig arith-num (-> (Value) (or nil int float)))
-(sig ceil-of (-> (float) int))
+(sig ceil-of (-> (near) int))
 (sig int-eq-flt (-> (int float) bool))
 (sig cx (-> (Expr Scope) Code))
 (sig cxm (-> (Expr Scope) Codes))
