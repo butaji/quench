@@ -1,25 +1,25 @@
 (define (rf-list v) (if (obj? v) (arr-list v) (throw-type (quote not-object))))
 (define (reflect-rows r)
   (list
-    (bi "apply" 3 (quote any) (quote (any any any))
+    (bi3 "apply" 3 this-any arg-any arg-any arg-any
         (fn (t f this-arg al) (if (callable? f) (js-call f this-arg (rf-list al)) (throw-type (quote not-callable)))))
-    (bi "construct" 2 (quote any) (quote (any any rest))
+    (bi3 "construct" 2 this-any arg-any arg-any arg-rest
         (fn (t c al xs) (rf-construct c al xs)))
-    (bi "defineProperty" 3 (quote any) (quote (any any any))
+    (bi3 "defineProperty" 3 this-any arg-any arg-any arg-any
         (fn (t o k d) (let* ((ob (need-obj o)) (kk (to-key k)) (dd (to-desc d))) (bool (js-define ob kk dd)))))
-    (bi "deleteProperty" 2 (quote any) (quote (any any)) (fn (t o k) (bool (obj-delete (need-obj o) (to-key k)))))
-    (bi "get" 2 (quote any) (quote (any any rest))
+    (bi2 "deleteProperty" 2 this-any arg-any arg-any (fn (t o k) (bool (obj-delete (need-obj o) (to-key k)))))
+    (bi3 "get" 2 this-any arg-any arg-any arg-rest
         (fn (t o k xs) (let* ((ob (need-obj o)) (kk (to-key k))) (obj-get ob kk (if (%null? xs) ob (%car xs))))))
-    (bi "getOwnPropertyDescriptor" 2 (quote any) (quote (any any))
+    (bi2 "getOwnPropertyDescriptor" 2 this-any arg-any arg-any
         (fn (t o k) (from-entry (gopd (need-obj o) (to-key k)))))
-    (bi "getPrototypeOf" 1 (quote any) (quote (any)) (fn (t o) (get-proto (need-obj o))))
-    (bi "has" 2 (quote any) (quote (any any)) (fn (t o k) (bool (js-has (need-obj o) (to-key k)))))
-    (bi "isExtensible" 1 (quote any) (quote (any)) (fn (t o) (bool (is-extensible (need-obj o)))))
-    (bi "ownKeys" 1 (quote any) (quote (any)) (fn (t o) (mkarray-in r (map key-text (own-keys (need-obj o))))))
-    (bi "preventExtensions" 1 (quote any) (quote (any)) (fn (t o) (bool (try-prevent (need-obj o)))))
-    (bi "set" 3 (quote any) (quote (any any rest))
+    (bi1 "getPrototypeOf" 1 this-any arg-any (fn (t o) (get-proto (need-obj o))))
+    (bi2 "has" 2 this-any arg-any arg-any (fn (t o k) (bool (js-has (need-obj o) (to-key k)))))
+    (bi1 "isExtensible" 1 this-any arg-any (fn (t o) (bool (is-extensible (need-obj o)))))
+    (bi1 "ownKeys" 1 this-any arg-any (fn (t o) (mkarray-in r (map key-text (own-keys (need-obj o))))))
+    (bi1 "preventExtensions" 1 this-any arg-any (fn (t o) (bool (try-prevent (need-obj o)))))
+    (bi3 "set" 3 this-any arg-any arg-any arg-rest
         (fn (t o k xs) (rf-set o k xs)))
-    (bi "setPrototypeOf" 2 (quote any) (quote (any any))
+    (bi2 "setPrototypeOf" 2 this-any arg-any arg-any
         (fn (t o p) (rf-set-proto (need-obj o) p)))))
 (define (rf-construct c al xs)
   (let ((nt2 (if (%null? xs) c (%car xs))))
@@ -47,7 +47,7 @@
 (define (proxy-revocable r t h)
   (let* ((p (proxy-create t h)) (o (plain-object-in r)))
     (begin (def-data o (quote proxy) p 7)
-           (def-data o (quote revoke) (native-in r EMPTY 0 (bi-run (quote any) (quote ()) (fn (t) (px-revoke p)))) 7)
+           (def-data o (quote revoke) (native-in r EMPTY 0 (run0 this-any (fn (t) (px-revoke p)))) 7)
            o)))
 (define (px-trap p name)
   (let ((h (px-handler p)))
@@ -213,4 +213,4 @@
              (if (%null? nt) (throw-type (quote needs-new)) (proxy-create (arg args 0) (arg args 1)))))))
     (begin
       (def-data g (quote Proxy) P 5)
-      (def-builtins P (list (bi "revocable" 2 (quote any) (quote (any any)) (fn (t tg h) (proxy-revocable r tg h))))))))
+      (def-builtins P (list (bi2 "revocable" 2 this-any arg-any arg-any (fn (t tg h) (proxy-revocable r tg h))))))))

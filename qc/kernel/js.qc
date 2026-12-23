@@ -327,7 +327,7 @@
 (define (set-existing o k e x)
   (cond ((%eq? (%load o 2) (quote array))
          (if (%eq? k (quote length)) (arr-set-length-value o x) (begin (entry-put-value e x) (entry-commit o e) #t)))
-        (else (begin (entry-put-value e x) (entry-commit o e) (let ((b (margs-box o k))) (if b (slot-put b 0 x) 0)) #t))))
+        (else (begin (entry-put-value e x) (entry-commit o e) (let ((b (margs-box o k))) (if (%null? b) 0 (box-put b x))) #t))))
 (define (arr-set-length-value o x)
   (let ((n (to-uint32 x)))
     (cond ((not (same-value-num n (to-number x))) (throw-range (quote invalid-length)))

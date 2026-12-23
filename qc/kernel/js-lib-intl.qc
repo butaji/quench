@@ -195,8 +195,8 @@
     (begin
       (def-data g (quote Intl) I 5)
       (def-data I SYM-TOSTRINGTAG "Intl" 4)
-      (def-builtins I (list (bi (quote getCanonicalLocales) 1 (quote any) (quote (any)) (fn (t a) (mkarray (intl-canon-list a))))
-                            (bi (quote supportedValuesOf) 1 (quote any) (quote (str)) (fn (t k) (mkarray (intl-values-of k))))))
+      (def-builtins I (list (bi1 (quote getCanonicalLocales) 1 this-any arg-any (fn (t a) (mkarray (intl-canon-list a))))
+                            (bi1 (quote supportedValuesOf) 1 this-any arg-str (fn (t k) (mkarray (intl-values-of k))))))
       (install-intl-services r I)
       I)))
 (define (install-intl-services r I)
