@@ -25,6 +25,7 @@
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
          (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (let ((c (gc-collect))) 1) (let ((o (gc-set S-OWED 1))) 0))))
+         (left (if (%eq due 0) (gc-leave (gc-up (gc-st S-CURSOR) LINE-BYTES) (gc-st S-LIMIT)) 0))
          (lo (gc-st S-HEAP-LO))
          (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
      (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-spent n)))))
@@ -41,8 +42,27 @@
        (if (%lt 0 (%peek8 (%add lb (%shr at LINE-SHIFT)))) (gc-find n (%add at LINE-BYTES) fr lb)
            (let ((end (gc-hole-end (%add at LINE-BYTES) fr lb)))
              (if (%le n (%sub end at)) (gc-take at end)
-                 (if (%eq end fr) (gc-grow n at) (gc-find n end fr lb)))))
+                 (if (%eq end fr) (gc-grow n at)
+                     (let ((s (gc-set S-SCAN at)) (b (gc-st S-BIG))) (gc-find-big n (if (%lt b end) end b) fr lb))))))
        (gc-grow n fr))))
+(gc-leave
+ (fn (a end)
+   (if (%lt end (%add a HOLE-ROOM)) 0
+       (if (%eq end (gc-st S-SCAN))
+           (let ((s (gc-set S-SCAN a))) (gc-set S-SPENT (%sub (gc-st S-SPENT) (%sub end a)))) 0))))
+(gc-find-big
+ (fn (n at fr lb)
+   (if (%lt at fr)
+       (if (%lt 0 (%peek8 (%add lb (%shr at LINE-SHIFT)))) (gc-find-big n (%add at LINE-BYTES) fr lb)
+           (let ((most (%add at (gc-up (%add n HOLE-ROOM) LINE-BYTES))) (end (gc-hole-end (%add at LINE-BYTES) (if (%lt most fr) most fr) lb)))
+             (if (%le n (%sub end at)) (gc-take-big at end lb)
+                 (if (%eq end fr) (gc-grow-big n at lb) (gc-find-big n end fr lb)))))
+       (gc-grow-big n fr lb))))
+(gc-grow-big
+ (fn (n a lb) (let ((scan (gc-st S-SCAN))) (if (%eq (gc-grow n a) 0) 0 (let ((s (gc-set S-SCAN scan))) (gc-own a (gc-st S-LIMIT) lb))))))
+(gc-take-big (fn (a end lb) (let ((scan (gc-st S-SCAN)) (t (gc-take a end)) (s (gc-set S-SCAN scan))) (gc-own a end lb))))
+(gc-own (fn (a end lb) (let ((b (gc-set S-BIG end))) (gc-own-lines (%add lb (%shr a LINE-SHIFT)) (%add lb (%shr end LINE-SHIFT))))))
+(gc-own-lines (fn (l end) (if (%lt l end) (let ((s (%poke8 l 1))) (gc-own-lines (%add l 1) end)) 1)))
 (gc-hole-end
  (fn (a fr lb)
    (if (%lt a fr)
@@ -86,6 +106,7 @@
          (rel (gc-release lo fr (gc-line lo) sb))
          (ss (gc-set S-SPENT 0))
          (so (gc-set S-OWED 0))
+         (sb2 (gc-set S-BIG lo))
          (sc (gc-set S-SCAN lo)))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
