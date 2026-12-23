@@ -133,6 +133,13 @@ pub const OPS: &[(&str, OpFn)] = &[
         unsafe { libc::madvise(addr(m, a[0])? as *mut libc::c_void, n.unsigned_abs() as usize, if n < 0 { 23 } else { libc::MADV_DONTNEED }) };
         Ok(W::ZERO)
     }),
+    ("%written", |m, a| { // of the N pages from A: 1 in the word at TO + 8i when page i no longer is the image's own, by Linux's page map, and for every page without one
+        let (at, n, to) = (addr(m, a[0])?, addr(m, a[1])?, addr(m, a[2])? as *mut u8);
+        let map = unsafe { std::slice::from_raw_parts_mut(to, n as usize * 8) };
+        let read = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } == 4096 && std::fs::File::open("/proc/self/pagemap").is_ok_and(|f| std::os::unix::fs::FileExt::read_exact_at(&f, map, at / 512).is_ok());
+        map.chunks_exact_mut(8).for_each(|w| { let own = read && (w[7] & 0x20 != 0 || w[7] & 0xc0 == 0); w.copy_from_slice(&u64::from(!own).to_le_bytes()) });
+        Ok(W::ZERO)
+    }),
 ];
 /// Each op's arity, as qc/kernel/ops.qc states it.
 pub const ARITY: [usize; OPS.len()] = { let (mut a, mut i) = ([0; OPS.len()], 0); while i < OPS.len() { a[i] = mem::word_of(include_str!("../../qc/kernel/ops.qc"), OPS[i].0) as usize; i += 1 } a };
