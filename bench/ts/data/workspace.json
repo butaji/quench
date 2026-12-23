@@ -1,0 +1,54 @@
+{
+ "packages": {
+  "core": [],
+  "types": [],
+  "config": [
+   "types"
+  ],
+  "db": [],
+  "auth": [
+   "core"
+  ],
+  "api": [
+   "core"
+  ],
+  "web": [
+   "auth",
+   "config",
+   "core"
+  ],
+  "cli": [
+   "config",
+   "types",
+   "web"
+  ],
+  "ui": [],
+  "icons": [
+   "api",
+   "db"
+  ],
+  "docs": [],
+  "e2e": [
+   "core"
+  ],
+  "worker": [
+   "docs"
+  ],
+  "mail": [
+   "core",
+   "docs",
+   "ui"
+  ],
+  "x": [
+   "y"
+  ],
+  "y": [
+   "x",
+   "core"
+  ]
+ },
+ "changed": [
+  "config",
+  "icons"
+ ]
+}

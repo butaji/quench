@@ -8,11 +8,11 @@
 (slot-next (fn (s) (if (%lt (%load s 2) 0) (%load s 3) (%add 1 (%load s 2)))))
 (slot-first (fn (s) (%sub (slot-next s) (%load s 0))))
 (shape-count (fn (s) (%load s 0)))
-(shape-slot (fn (s k) (%load (shape-at s k (%hash k)) 2)))
-(shape-at
+(shape-slot (fn (s k) (%load (shape-with s k (%hash k)) 2)))
+(shape-with
  (fn (s k h)
    (if (%lt (%load s 2) 0) s
-       (if (if (%eq (%load s 9) h) (%eq? (%load s 1) k) #f) s (shape-at (%load s 4) k h)))))
+       (if (if (%eq (%load s 9) h) (%eq? (%load s 1) k) #f) s (shape-with (%load s 4) k h)))))
 (shapes-at (fn () (%add (%state) (%shl S-SHAPES 3))))
 (shape-changes (quote ((shape-add s k pair) (kid-add s) (kid-put t))))
 (shape-add

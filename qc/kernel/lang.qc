@@ -31,7 +31,7 @@
 (data (Vals (made vals-block)) (Vals (rest vals (or DictItem nil))))
 (sig shape-node (-> (ShapeKey int int (or Getset nil) int) (new Shape)))
 (sig shape-slot (-> (Shape ShapeKey) int))
-(sig shape-at (-> (Shape ShapeKey int) Shape))
+(sig shape-with (-> (Shape ShapeKey int) Shape))
 (sig shape-add (-> (Shape ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-replay (-> ((or Shape nil) (seq Shape) ShapeKey int (or Getset nil)) (or Shape nil)))
 (sig shape-line (-> (Shape (seq Shape)) (seq Shape)))

@@ -1,4 +1,3 @@
-(define (no-shebang s) (if (%eq? (%symbyte s 0) 35) (let ((j (%find s (%symbytes (quote (10))) 0))) (%slice s (if (%lt j 0) (%byte-len s) j) (%byte-len s))) s))
 (define (quench-lua st) (asked (fn (policy args) (lua-args st policy args))))
 (define (lua-args st policy args)
   (if (%null? args) (%cons (quote error) "usage: quench FILE.lua [ARGS...]")
@@ -10,4 +9,4 @@
         (if (%null? src) (%cons (quote error) (%symcat "cannot open " file))
             (let ((source (fn () ((%load st S-PARSE) (if pre (%symcat pre (%symcat " " (no-shebang src))) (no-shebang src)) file (quote script)))))
               (if (%null? policy) (lua-cold st source (%cdr argv)) (lua-warm st (hot-compiler policy "x.lua") policy source (%cdr argv))))))))
-(let ((lua-ready (program-ready lua-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%eq? p "") (ran (quench-lua lua-ready)) (run-linked p)))))
+(let ((lua-ready (program-ready lua-parser-fn))) (fn (start) (let ((p (linked-program))) (if (%null? p) (ran (quench-lua lua-ready)) (run-linked p)))))
