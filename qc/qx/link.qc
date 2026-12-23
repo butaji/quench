@@ -73,7 +73,7 @@
            (let* ((made (value-of (quote bc) (quoted (kept 7)) 14)) (term (p1-entry args (kid made 0)))
                   (img (image-in (PROGRAM-SLOTS) "p1" term (linked-world (names-in term (quote ())) links 0))))
              (if (wrote? (%symcat img ".lines") (%sys-show (kid made 1))) (list runtime img) (fail (%symcat "cannot write the lines of " img)))))))
-(define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name))) (else (quote (es strs names a b c d e f ks fr ws seen t)))))
+(define (unit-names lang) (case lang ((js) (quote (sc kind home params body expr? name facts))) (else (quote (es strs names a b c d e f ks fr ws seen t)))))
 (define (unit-root lang)
   (let ((names (unit-names lang)))
     (case lang

@@ -25,8 +25,6 @@
   (if (str? v) (match at ((EvalAt goal sc) (let ((u (parse-script (sc-realm sc) (flat v) goal))) (eval-script (%car u) (callers-sc (%cdr u) (reheated sc)) here)))) v))
 (define (indirect-eval-value v at) (-> (JSValue EvalAt) JSValue) (direct-eval-value v at (no-env)))
 (define (eval-call? n h) (if (%eq? h (quote Call)) (ident? (kid n 1) (quote eval)) #f))
-(define (direct-eval-node? n) (let ((h (%car n))) (if (sym? h) (eval-call? n h) #f)))
-(define (has-direct-eval? body) (tree-any? direct-eval-node? (list1 body)))
 (define (evalvars-new) (mkobj NULL (quote evalvars) (quote ())))
 
 (define (eval-vars ss) (-> ((seq Tree)) (seq sym)) (uniq (app (var-names ss) (map sc-name (keep (fn (d) (not (pair? d))) (lexical-decls ss))))))
@@ -123,7 +121,7 @@
   (let* ((u (parse-script m (tsym-tree (list "(" src ")")) (quote script))) (e (sole-fn (%car u))))
     (if (%null? e)
         (throw-error (%load (realm-here m) (R-SYNTAXERRP)) (js-error-text (quote invalid-source)))
-        ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (no-env)))))
+        ((cx-named (list (tag e) (quote ()) (kid e 2) (kid e 3) (kid e 4) (kid e 5) (kid e 6) (kid e 7) (kid e 8)) (quote anonymous) (callers-sc (%cdr u) (realm-sc m))) (no-env)))))
 (define (csv-text xs)
   (if (%null? xs) EMPTY (if (%null? (%cdr xs)) (%car xs) (%symcat (%symcat (%car xs) (%symbytes (quote (44)))) (csv-text (%cdr xs))))))
 (define (install-dynamic-ctors r F)

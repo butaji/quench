@@ -64,4 +64,4 @@
         (if (%eq? (fn-kind-of (flag? (kid e 4)) (flag? (kid e 5)) #f (flag? (kid e 7))) (quote normal))
             (if (if (simple-params? ps) (%lt (len ps) 4) #f)
                 (if (%eq? (len (uniq (pats-names ps))) (len ps))
-                    (if (if (has-direct-eval? body) #t (mem? (quote arguments) (pats-names ps))) #f (%eq? (own-facts (app ps (list1 body)) 0) 0)) #f) #f) #f)) #f))
+                    (if (mem? (quote arguments) (pats-names ps)) #f (%eq (%and (fact-at e 8) (%sub OF-FN 1)) 0)) #f) #f) #f)) #f))

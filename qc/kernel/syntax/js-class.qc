@@ -99,7 +99,7 @@
 (define (cls-ctor-kind-bad? ctor async gen acc) (-> (int int int (or int sym)) int) (if ctor (if async 1 (if gen 1 (if acc 1 0))) 0))
 (define (cls-method-params-check f) (-> (Expr) int)
   (match f
-    ((FuncExpr _ ps body _ _ _ _) (cls-params-check ps body))
+    ((FuncExpr _ ps body _ _ _ _ _) (cls-params-check ps body))
     (else 0)))
 (define (cls-params-check ps body) (-> ((seq Target) (seq Stmt)) int)
   (if (cls-params-bad? ps) (unexpected)
@@ -160,10 +160,10 @@
          (mem (Member (This) slot 2 0)))
     (Members (list (MemberDef (str-of (quote field)) slot v static 2)
                    (MemberDef (str-of (quote get)) key
-                              (FuncExpr (quote ()) (quote ()) (list (Return mem 0)) 0 0 (quote ()) 0) static kk)
+                              (fn-expr (quote ()) (quote ()) (list (Return mem 0)) 0 0 (quote ()) 0) static kk)
                    (MemberDef (str-of (quote set)) key (cls-setter slot) static kk)))))
 (define (cls-setter slot) (-> (Expr) Expr)
-  (FuncExpr (quote ()) (list (Bound (quote value)))
+  (fn-expr (quote ()) (list (Bound (quote value)))
             (list (ExprStmt (Assign (str-of (quote =)) (MemberTarget (This) slot 2 0) (Ident (str-of (quote value)) 0) 0) 0))
             0 0 (quote ()) 0))
 (define (cls-privs ms) (-> ((seq MemberDef)) (seq Word)) (cls-privs-go ms (quote ()) (quote ()) (quote ())))
@@ -192,7 +192,7 @@
 (define (cls-ctor-bad? ctor derived) (-> ((or nil Expr) int) int)
   (if (%null? ctor) 0
       (match ctor
-        ((FuncExpr _ ps body _ _ _ _) (cls-fn-bad? ps body 1 derived 0))
+        ((FuncExpr _ ps body _ _ _ _ _) (cls-fn-bad? ps body 1 derived 0))
         (else 0))))
 (define (cls-bad-mems ms) (-> ((seq MemberDef)) int)
   (if (%null? ms) 0 (if (cls-memberdef-bad? (%car ms)) 1 (cls-bad-mems (%cdr ms)))))
@@ -227,8 +227,8 @@
     ((Array items _) (cls-any? cls-expr-bad? items sp sc ar))
     ((Object props _) (cls-any? cls-prop-bad? props sp sc ar))
     ((Spread e _) (cls-expr-bad? e sp sc ar))
-    ((FuncExpr _ ps body _ _ _ method) (cls-fn-bad? ps body method 0 0))
-    ((Arrow ps body _ _ _) (cls-fn-bad? ps body sp sc (%and ar 3)))
+    ((FuncExpr _ ps body _ _ _ method _) (cls-fn-bad? ps body method 0 0))
+    ((Arrow ps body _ _ _ _) (cls-fn-bad? ps body sp sc (%and ar 3)))
     ((Class _ super _ members _ _) (cls-class-bad? super members sp sc ar))
     (else (cls-expr2-bad? x sp sc ar))))
 (define (cls-expr2-bad? x sp sc ar) (-> (Expr int int int) int)
@@ -329,7 +329,7 @@
      (if (cls-stmt-bad? body sp sc ar) 1
          (if (cls-opt-target-bad? param sp sc ar) 1
              (if (cls-opt-stmt-bad? handler sp sc ar) 1 (cls-opt-stmt-bad? fin sp sc ar)))))
-    ((FuncDecl _ ps body _ _ _ _) (cls-fn-bad? ps body 0 0 0))
+    ((FuncDecl _ ps body _ _ _ _ _) (cls-fn-bad? ps body 0 0 0))
     ((ExportNamed decl _ _) (cls-opt-stmt-bad? decl sp sc ar))
     ((ExportDefault of) (cls-stmt-bad? of sp sc ar))
     (else 0)))
