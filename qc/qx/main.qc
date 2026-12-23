@@ -369,8 +369,9 @@
             (begin (judged-with! (cat (list "x." (%sys-text (lang-of f)))) (lower-ahead (%sys-text (lang-of f)))) (say-value (value-of (quote native) (%cons (main-image (%sys-text (lang-of f))) ws) 0)))))))
 
 (define (cmd-build ws)
-  (let* ((t0 (%sys-clock)) (langs (map (fn (l) (list (spaced (%cdr l)) (%sys-text (%car l)))) (keep (fn (l) (not (%eq? (%car l) (quote qc)))) (LANGS)))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
-    (begin (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
+  (let* ((t0 (%sys-clock)) (named (if (%null? ws) ws (%cdr ws))) (picked (tbl-set-of named)) (langs (map (fn (l) (list (spaced (%cdr l)) (%sys-text (%car l)))) (keep (fn (l) (if (%eq? (%car l) (quote qc)) #f (if (%null? named) #t (tbl-has? picked (%sys-text (%car l)))))) (LANGS)))) (o (if (%null? ws) (in-root "target/quench") (%car ws))))
+    (begin (if (if (%null? named) #f (not (= (count named 0) (count langs 0)))) (fail "usage: qx build [OUT [lua|js|node...]]") 0)
+           (each (fn (l) (judged-with! (%symcat "x." (%car (%cdr l))) (lower-ahead (%car (%cdr l))))) langs) (let ((r (pack! o (cat (list (dir-of (EXE)) "quench")) (map (fn (l) (%cons (%car l) (program-images (%car (%cdr l))))) langs)))) (if (%eq? r 0) 0 (fail (%sys-text r))))
            (err (list "built " o " in " (itos (- (%sys-clock) t0)) " ms")))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero)) ((%eq? (%car ws) "copies") (show-copies)) ((%eq? (%car ws) "reach") (show-reach (%cdr ws)))
