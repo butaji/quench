@@ -1,5 +1,5 @@
 (data (Warm (made warm-new)) (Warm (run Routine) (left int) (cold Routine) (unit (or nil Asked)) (now Routine) (make (or nil (-> () Routine)))))
-(data (Heat (made heat-at)) (Heat (compile (-> ((seq any) (-> ((or nil (-> (Routine) Routine))) int)) int)) (policy Policy) (fuel int) (kept (seq (pair (pair sym (seq (pair sym int))) any))) (pace (or Pace nil)) (read (or nil (pair any Parsed)))))
+(data (Heat (made heat-at)) (Heat (compile (-> ((seq any) (-> ((or nil (-> (Routine) Routine))) int)) int)) (policy Policy) (fuel int) (kept (seq any)) (pace (or Pace nil)) (read (or nil (pair any Parsed)))))
 (data (Pace (made pace-new)) (Pace (warm (or Warm nil))))
 (data (Policy list) ((Policy = policy) (calls int) (samples int) (rounds int)))
 (define (calls-of heat) (match (%load heat 1) ((Policy calls _ _) calls)))

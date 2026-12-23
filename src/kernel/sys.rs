@@ -144,17 +144,13 @@ fn keep(slot: usize, v: String) {
 
 pub fn value(m: &Mem, a: &[W]) -> Result<W, Fault> { Ok(heap_read(m, kept(slot(m, a[0], "%sys-value")?).as_bytes(), true)?.first().copied().unwrap_or(W::NIL)) }
 
-/// The next value that a program asks this compiler with, or nil. Its text stays in slot 0 until it is read: a collection runs this again.
-pub fn asked(m: &Mem, _: &[W]) -> Result<W, Fault> {
-    if KEPT.with(|k| k.borrow().first().is_none_or(String::is_empty)) {
-        let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
-        super::native::apart(m, ARGS.with(|a| a.borrow().last().and_then(|i| i.parse().ok())).unwrap_or(0));
-        if from.read_exact(&mut n).is_ok() { b.resize(usize::from_le_bytes(n), 0); if from.read_exact(&mut b).is_err() { b.clear() } }
-        keep(0, String::from_utf8(b).unwrap_or_default());
-    }
-    let v = value(m, &[W::ZERO])?;
-    keep(0, String::new());
-    Ok(v)
+/// Keeps in a slot the next text that a program asks this compiler with, if there is one.
+pub fn asked(m: &Mem, a: &[W]) -> Result<W, Fault> {
+    let (mut from, mut n, mut b) = (std::io::stdin().lock(), [0; 8], Vec::new());
+    super::native::apart(m, ARGS.with(|a| a.borrow().last().and_then(|i| i.parse().ok())).unwrap_or(0));
+    let whole = from.read_exact(&mut n).is_ok() && { b.resize(usize::from_le_bytes(n), 0); from.read_exact(&mut b).is_ok() };
+    keep(slot(m, a[0], "%sys-asked")?, String::from_utf8(b).unwrap_or_default());
+    Ok(yes(whole))
 }
 
 pub fn out(m: &Mem, a: &[W]) -> Result<W, Fault> {
