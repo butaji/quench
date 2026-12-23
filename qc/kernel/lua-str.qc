@@ -7,7 +7,7 @@
 (define (list4 a b c d) (%cons a (%cons b (%cons c (list1 d)))))
 (define (rev-into xs acc) (rev-onto xs acc))
 (define (ushr v s) (if (%lt s 1) v (%and (%shr v s) (%sub (%shl 1 (%sub 64 s)) 1))))
-(define (site-rec t) (if (%null? t) NO-NAME (rec-name (%car t))))
+(define (site-rec t) (if (pair? t) (rec-name (%car t)) NO-NAME))
 (define (arg-error n name detail)
   (lua-error (tcat (tcat "bad argument #" (int-text n)) (tcat " to '" (tcat name (tcat "' (" (tcat detail ")")))))))
 (define (bad-arg n fname detail this)

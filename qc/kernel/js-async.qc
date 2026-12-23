@@ -1,4 +1,4 @@
-(define AWAITM (%alloc 1)) (define YSTARM (%alloc 1)) (define PSTOP (%alloc 1))
+(define AWAITM (%cons (quote awaitm) 0)) (define YSTARM (%cons (quote ystarm) 0)) (define PSTOP (%cons (quote pstop) 0))
 (define (pm-enqueue r job)
   (let ((w (cur-world)) (a (%load r (R-AGENT))))
     (%store w (W-JOBS) (%cons (if (%null? a) job (fn () (ag-step w a (fn () (%cons AGDONE (job)))))) (%load w (W-JOBS))))))
