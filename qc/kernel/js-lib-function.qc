@@ -6,6 +6,7 @@
       (def-data (%load r (R-GENFUNCP)) SYM-TOSTRINGTAG (quote GeneratorFunction) 4)
       (def-data (%load r (R-ASYNCFUNCP)) SYM-TOSTRINGTAG (quote AsyncFunction) 4)
       (def-builtins fp (function-proto-rows))
+      (let ((f (js-get fp (quote apply)))) (if (obj? f) (realm-apply! r f) 0))
       (let ((thrower (make-throw-type-error r)))
         (begin (def-accessor fp (quote caller) thrower thrower 4)
                (def-accessor fp (quote arguments) thrower thrower 4)))
