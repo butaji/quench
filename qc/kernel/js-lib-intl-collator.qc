@@ -13,7 +13,7 @@
       (def-data P SYM-TOSTRINGTAG "Intl.Collator" 4)
       (def-accessor P (quote compare) (native "get compare" 0 (fn (this args nt) (col-bound this))) (quote ()) 4)
       (def-builtins P (list (bi0 (quote resolvedOptions) 0 this-any col-resolved-row)))
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any intl-supported-row)))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
       (def-builtins (%load r (R-STRP)) (list (bi3 (quote localeCompare) 1 this-any arg-any arg-any arg-any (col-compare-fn C (col-order (intl-head-or (intl-split (intl-default-locale)) "") "sort" "variant" "default" (quote ()))))))
       I)))
 
@@ -110,7 +110,7 @@
     (if (if igp #t (if (%eq? mode "acc") #t (%eq? mode "umlaut"))) (col-key-codes n igp mode) n)))
 (sig col-key-codes (-> (sym bool sym) sym))
 (define (col-key-codes n igp mode)
-  (let* ((cs (str-codes n 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
+  (let* ((cs (codes-from n 0)) (cs1 (if igp (keep (fn (c) (not (col-punct-code? c))) cs) cs)))
     (%symbytes (cond ((%eq? mode "acc") (col-fold cs1)) ((%eq? mode "umlaut") (col-umlaut cs1)) (else cs1)))))
 (sig col-casey? (-> (sym) bool))
 (define (col-casey? sens) (bool (if (%eq? sens "case") #t (%eq? sens "variant"))))

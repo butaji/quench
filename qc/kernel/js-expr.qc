@@ -320,7 +320,7 @@
           ((%eq? op (quote &&=)) (cx-logical-assign t rhs-e sc (fn (v) (truthy? v))))
           ((%eq? op (quote ||=)) (cx-logical-assign t rhs-e sc (fn (v) (not (truthy? v)))))
           ((%eq? op (quote ??=)) (cx-logical-assign t rhs-e sc (fn (v) (if (nullish? v) #t #f))))
-          (else (let ((bop (binop-fn (%symbytes (butlast (str-codes op 0))))) (rhs (cx rhs-e sc)))
+          (else (let ((bop (binop-fn (%symbytes (butlast (codes-from op 0))))) (rhs (cx rhs-e sc)))
                   (cx-rmw t sc (fn (old) old) (fn (old env) (bop old (rhs env))) #f))))))
 (define (cx-logical-private t rhs sc go?)
   (let ((o (cx (kid t 1) sc)) (k (priv-ref (name-of (kid t 2)) sc)))
