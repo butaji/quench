@@ -358,7 +358,7 @@
 (define (qc-value files args) (begin (expand-to! files (quote ()) #t 0) (%sys-set-args (%cons (EXE) args)) (value-of (quote bc) (kept 0) 1)))
 (define (say-failed v) (if (%eq? v 0) 0 (fail (%sys-text v))))
 (define (CHECK-FILES) (append (quote ("qc/kernel/lib/list.qc" "qc/kernel/lib/names.qc" "qc/kernel/ops.qc" "qc/qx/work.qc")) (program-files "qc/qx/check/")))
-(define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (say-failed (qc-value (CHECK-FILES) ws))))
+(define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
 (define (lang-of f) (cond ((ends? ".lua" f) (quote lua)) ((ends? ".js" f) (quote js)) ((ends? ".mjs" f) (quote js)) ((ends? ".qc" f) (quote qc)) (else (fail (cat (list f ": not a .qc, .lua or .js file"))))))
 (define (source-kind f) (if (%null? (%sys-list f)) (lang-of f) (quote qc)))
 (define (error-value? v) (if (%eq? (%kind v) (quote list)) (if (%null? v) #f (%eq? (%car v) (quote error))) #f))
