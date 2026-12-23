@@ -1,4 +1,10 @@
 (data Known (Known (nums NameSet) (rows NameSet) (own NameSet) (floats NameSet) (ints NameSet) (others NameSet) (given NameSet)))
+(define (float-text? src i n)
+  (if (%eq i n) #f
+      (let ((c (%symbyte src i)))
+        (cond ((%lt 47 c) (float-text? src (%add i 1) n)) ((%eq c 47) #t) ((%eq c 42) #t)
+              ((%eq c 46) (if (%lt (%add i 1) n) (if (within? (%symbyte src (%add i 1)) 48 57) #t (float-text? src (%add i 1) n)) #f))
+              (else (float-text? src (%add i 1) n))))))
 (define (typed-body body types compiled) (-> ((seq Node) Types truth) (seq Node))
   (match types
     ((NamesTyped nums rows) (chosen-list body (known-of nums rows)))

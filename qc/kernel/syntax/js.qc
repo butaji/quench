@@ -94,7 +94,7 @@
 (define (script-of src goal ts compiled)
   (let* ((body (%car (body-until (cx-bits (goal-cx goal) (TS) ts) (tok-first (js-src src (%eq? goal (quote script)))) (quote <eof>)))) (types (goal-types goal ts body)))
     (early-check body goal)
-    (Script (typed-body body types compiled) (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0) types)))
+    (Script (typed-body body types (if compiled (float-text? src 0 (%byte-len src)) #f)) (if (if (%lt -1 (%find src "caller" 0)) #t (%lt -1 (%find src ".arguments" 0))) (callers-in body) 0) types)))
 (define (callers-in es) (-> (data) int) (if (pair? es) (if (reads-callers? (%car es)) 1 (callers-in (%cdr es))) 0))
 (define (reads-callers? e)
   (cond ((not (pair? e)) #f) ((%eq? (%car e) (quote Ident)) #f) ((%eq? (%car e) (quote str)) (any-text? (%cdr e))) (else (%eq? (callers-in e) 1))))
