@@ -198,8 +198,8 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
-        // The log of changed old objects is not in the file, so the first collection visits everything.
-        self.set_st(S_MINORS, W::uint(0));
+        // The log of changed old objects is not in the file: unless it was empty, the first collection visits everything.
+        if self.st(S_LOG).payload() != self.st(S_MARKS).payload() + WORD { self.set_st(S_MINORS, W::uint(0)) }
         Ok(())
     }
 
