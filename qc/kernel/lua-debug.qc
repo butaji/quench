@@ -252,7 +252,7 @@
                   (row 'getupvalue dbg-getupvalue) (row 'setupvalue dbg-setupvalue) (row 'upvalueid dbg-upvalueid) (row-at 'upvaluejoin dbg-upvaluejoin) (row-at 'setuservalue dbg-setuservalue) (row 'getuservalue dbg-getuservalue) (row 'getregistry dbg-getregistry))))
 
 (define (dbg-cap f i)
-  (let* ((a (%addr f)) (n (%and (%shr (%peek a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
+  (let* ((a (%addr f)) (n (%and (%shr (%word a) HDR-SIZE-SHIFT) HDR-SIZE-MASK)))
     (if (%lt (%add CLO-CAPS i) n) (%peek (%add a (%mul 8 (%add CLO-CAPS i)))) (quote ()))))
 (define (fn-reg! f info env) (begin (tset (%load (prog) S-FNS) f (%cons LUA-INFO (%cons info env))) f))
 (define (fn-entry f) (raw-get (%load (prog) S-FNS) f))
@@ -264,7 +264,7 @@
         (match i ((FnInfo _ _ ups _ _ _ _ _ _) (if (int? n) (if (%lt 0 n) (dbg-up-at i (nth-or ups (%sub n 1) (quote ()))) (quote ())) (quote ())))))))
 (define (dbg-up-at i u) (if (%null? u) (quote ()) (up-shown i u)))
 (define (dbg-up-loc u) (if (%null? u) (quote ()) (%cdr u)))
-(define (c-ncaps f) (%sub (%and (%shr (%peek (%addr f)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) CLO-CAPS))
+(define (c-ncaps f) (%sub (%and (%shr (%word (%addr f)) HDR-SIZE-SHIFT) HDR-SIZE-MASK) CLO-CAPS))
 (define (c-up-at f n i)
   (cond ((%le (c-ncaps f) i) -1)
         ((fn? (dbg-cap f i)) (c-up-at f n (%add i 1)))
