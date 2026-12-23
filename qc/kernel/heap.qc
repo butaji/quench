@@ -235,7 +235,7 @@
          (gc-wake-vals (%word (%add r 16)) ms lo fr lines e)))))
 (gc-dead?
  (fn (k v mode lo fr e)
-   (if (%null? k) 0 (if (%null? v) 1 (gc-dead-mode? k v mode lo fr e)))))
+   (if (%null? k) 0 (gc-dead-mode? k v mode lo fr e))))
 (gc-dead-mode?
  (fn (k v mode lo fr e)
    (if (%eq mode 1) (if (gc-live? k lo fr e) 0 1)
