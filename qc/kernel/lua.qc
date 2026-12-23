@@ -297,22 +297,20 @@
                (else (PlainKey (Access (const-site op (cx a sc) c ap da db))))))
            (PlainKey (operand key sc)))))
     (else (PlainKey (operand key sc)))))
-(sig index-once (-> (Code Value Site) Code))
-(define (index-once h k d) (fn (env) (index-loop (h env) k d 0)))
-(sig field-reader (-> (Operand (or nil Seen) Cache Value Site) Code))
-(define (field-reader o seen c k d)
-  (let ((h (as-reader o)))
-    (if (%null? seen)
-        (match o
-          ((Slot i) (fn (env) (field-get c (slot env i) k d)))
-          (else (fn (env) (field-get c (h env) k d))))
-        (if (own-slot? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))
+(sig field-once (-> (Code Value Site) Code))
+(define (field-once h k d) (fn (env) (index-loop (h env) k d 0)))
 (define (cx-index of key line sc)
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
       ((Str t)
-       (if (runs-once? (entries sc) 0) (index-once (as-reader o) (const-str t sc) d)
-           (field-reader o (seen-at line t sc) (site-cache line t sc) (const-str t sc) d)))
+       (if (runs-once? (entries sc) 0) (field-once (as-reader o) (const-str t sc) d)
+           (let ((k (const-str t sc)) (c (site-cache line t sc)) (seen (seen-at line t sc)))
+             (if (%null? seen)
+                 (match o
+                   ((Slot i) (fn (env) (field-get c (slot env i) k d)))
+                   (else (let ((h (as-reader o))) (fn (env) (field-get c (h env) k d)))))
+                 (let ((h (as-reader o)))
+                   (if (own-slot? seen) (fn (env) (field-of seen c (h env) k d)) (fn (env) (field-up seen c (h env) k d))))))))
       (else
        (match o
          ((Slot i)
