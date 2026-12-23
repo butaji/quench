@@ -28,9 +28,11 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 
 | Front end | Proven | Slack |
 | --- | --- | --- |
-| QC (`mix` of the self-interpreter `eval.qc`) | 4 of 4 | none: Jones's own criterion |
-| Lua | 4 of 4 | none for calls; for loops 4, and 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
-| JavaScript | 1 of 4 | 1 for the loop (its answer is left in a slot); `fib`, `even-odd` and `float` are not optimal yet, and the check says what they keep |
+| QC (`mix` of the self-interpreter `eval.qc`) | 8 of 8 | none: Jones's own criterion |
+| Lua | 6 of 8 | none for calls; for loops 4, and 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| JavaScript | 1 of 8 | 1 for the loop (its answer is left in a slot) |
+
+The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`. For the rest the check says what the residual keeps. In Lua a call nested in a tail call (`ack`) keeps kind tests and argument lists, and a loop that carries two values hands them over in a list at each safepoint. In JavaScript functions and most loops still test kinds and box.
 
 What this does not say: it is a proof for each program checked, not for all programs of a language, since `mix` itself is not verified. It is about the function that does the program's work; startup, `print` and the collector's own work are outside it, and so is the machine code the printer makes. Trusted are Lean, the semantics in `proof/Jones.lean`, and `read` and `term` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
 

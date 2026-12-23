@@ -245,21 +245,26 @@ def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option 
     s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T\n" ++
     s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args [{", ".intercalate (as.zipIdx.map fun (a, k) => given' k a)}] [{", ".intercalate (bs.map given)}] := by\n  simp [rows]\n"
 
-/-- What keeps a residual from being typed: the function that has all the program's operations and the least else. -/
 partial def words : S → List String
   | .atom a => [a]
   | .list xs => xs.flatMap words
+/-- What keeps a residual from being typed: of the functions made for the program (`v%` and `f_`), the one with
+    the most of the program's operations and numbers, and then the least else. -/
 def whyNot (fns : Fns) (twin : S) : String := Id.run do
-  let want := (words twin).filter (ops.lookup · |>.isSome) |>.eraseDups
-  let mut best : Option (String × List String) := none
+  let want := (words twin).filter (fun w => (ops.lookup w).isSome || (number? w).isSome) |>.eraseDups
+  let marks := [("%kind", "kind tests"), ("%alloc", "allocations"), ("%cons", "pairs made"), ("%car", "reads of a pair"), ("%f2i", "tries to make a float whole"),
+    ("%slot", "reads of a mutable slot"), ("whole-out", "calls of whole-out"), ("js-math", "calls of js-math"), ("js-mul-num", "calls of js-mul-num"),
+    ("js-less", "calls of js-less")]
+  let mut best : Option (String × List String × Nat) := none
   for (f, fn) in fns do
+    unless f.startsWith "v%" || f.startsWith "f_" do continue
     let ws := words fn.body
-    if want.all ws.contains && (ws.contains "whole-out" || ws.contains "js-math" || ((ws.contains "int" || ws.contains "float") && ws.contains "%kind")) then
-      if best.all fun b => ws.length < b.2.length then best := some (f, ws)
-  let some (f, ws) := best | return "no function of the residual does the program's work alone"
+    -- a loop's own bound says most, then a test for a number
+    let has := (want.map fun w => if !ws.contains w then 0 else if ["0", "1", "2"].contains w || (ops.lookup w).isSome then 1 else 10).sum
+      + if ws.contains "%kind" && (ws.contains "int" || ws.contains "float") then 5 else 0
+    if marks.any (ws.contains ·.1) && best.all fun b => b.2.2 < has || (b.2.2 == has && ws.length < b.2.1.length) then best := some (f, ws, has)
+  let some (f, ws, _) := best | return "no function of the residual does the program's work alone"
   let n (w : String) := ws.count w
-  let marks := [("%kind", "kind tests"), ("%alloc", "allocations"), ("%f2i", "tries to make a float whole"), ("%slot", "reads of a mutable slot"),
-    ("whole-out", "calls of whole-out"), ("js-math", "calls of js-math"), ("js-less", "calls of js-less")]
   return s!"{f} keeps " ++ ", ".intercalate (marks.filterMap fun (w, what) => if n w == 0 then none else some s!"{n w} {what}")
 
 def main (args : List String) : IO UInt32 := do
@@ -267,7 +272,7 @@ def main (args : List String) : IO UInt32 := do
   let r := read (← IO.FS.readBinFile residual)
   let t := read (← IO.FS.readBinFile twin)
   let tf := (gather t ({}, #[])).1
-  let .list [_, _, tmain] := t | IO.eprintln "the program is no let"; return 1
+  let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
   let some (g, bs) := (gather tmain ({}, #[])).2.find? (fun c => tf.contains c.1) | IO.eprintln "the program calls nothing of its own"; return 1
   let some P := closed tf g | IO.eprintln "the program is not typed: it uses what no E has"; return 1
   let (rf, rcalls) := gather r ({}, #[])
@@ -277,8 +282,10 @@ def main (args : List String) : IO UInt32 := do
     if !rf.contains f || tried.contains f then continue
     if as.all (fun | .atom a => (number? a).isNone && a != "x" | _ => true) then continue
     let some R := closed rf f | tried := tried.insert f; continue
+    -- a call the function makes itself is not the program's call of it
+    if R.any fun (g, _) => (gather rf[g]!.body ({}, #[])).2.any fun c => c.1 == f && c.2 == as then continue
     if let some cert := counted R P as bs <|> inStep R P f g as bs then
       IO.print (preamble s!"{residual} against {twin}" ++ cert ++ "#print axioms optimal\n")
       return 0
-  IO.println (whyNot rf t)
+  IO.println (whyNot rf defs)
   return 2
