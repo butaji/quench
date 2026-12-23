@@ -24,10 +24,7 @@
     (rare-named st known (if (same-code? st p r) r (typed-from st (slots-read st p) n)))))
 (define (rare-named st known t) (watched st t (once-named st (rare-apart known (quote ()) t))))
 (define (slots-read st t) (let* ((u (watched st t (unread st t))) (k (watched st u (known-loads u)))) (watched st k (loop-slots st k 32))))
-(define (typed-from st t n)
-  (let ((r (by-results st t)))
-    (if (%eq n 0) r
-        (if (same-code? st r t) (let ((l (slots-read st r))) (if (same-code? st l r) r (typed-from st l (%sub n 1)))) (typed-from st (slots-read st r) (%sub n 1))))))
+(define (typed-from st t n) (let ((r (by-results st t))) (if (if (%eq n 0) #t (same-code? st r t)) r (typed-from st (slots-read st r) (%sub n 1)))))
 (define (by-results st t) (clean st (%cdr (cleaned st (fn (d) (results st (%car d) (%cdr d))) (%cons (quote ()) t))) 8))
 
 (define (with-consts st t)
