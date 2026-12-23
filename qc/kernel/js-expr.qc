@@ -345,7 +345,7 @@
     (cx-rmw (kid e 3) sc to-numeric (fn (old env) (if up (num-up old) (num-down old))) post)))
 (define (name-rhs? t rhs-e) (if (%eq? (tag t) (quote Ident)) (if (flag? (kid t 2)) 0 (anon-fn? rhs-e)) 0))
 (sig op-of (-> (sym) sym))
-(define (op-of assign) (%symbytes (butlast (str-codes assign 0))))
+(define (op-of assign) (%symbytes (butlast (codes-from assign 0))))
 (define (cx-assign e sc)
   (let ((op (name-of (kid e 1))) (t (kid e 2)) (rhs-e (kid e 3)))
     (cond ((%eq? op (quote =)) (cx-store t (if (name-rhs? t rhs-e) (cx-named rhs-e (name-of (kid t 1)) sc) (cx rhs-e sc)) sc))
