@@ -122,7 +122,7 @@
     ((Seen _ _ shape slot steps _ _)
      (if (if (has-shape? t shape) (if (%null? (shaped-slot t slot)) (takes-new? steps (%as-block t)) #t) #f)
          (slot-put (%load (%as-block t) T-SLOTS) slot v) (field-to-rest c t k v d)))))
-(define (has-shape? t shape) (-> (Value int) truth) (if (%ptr? t) (%eq (%addr (%peek (%add (%addr t) WORD-BYTES))) shape) #f))
+(define (has-shape? t shape) (-> (Value int) truth) (if (%ptr? t) (%eq (%addr (%head t)) shape) #f))
 (define (shaped-slot t slot) (-> (Value int) Value) (%load (%load (%as-block t) T-SLOTS) slot))
 (define (takes-new? steps t) (-> ((seq Step) LuaTable) truth)
   (let ((mt (%load t T-META)))
