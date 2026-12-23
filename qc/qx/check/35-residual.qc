@@ -278,7 +278,7 @@
 (define (mix-cases-3) (-> () data)
   (quote ((stable-kind 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #f)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 2)
           (changing-slot 0 (if (if (%eq (%load x 0) 7) (%store x 0 0) (quote #f)) 1 (if (%eq (%load x 0) 7) 2 3)) tests 3)
-          (true-miss 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 3)
+          (true-miss 0 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%load x 0) 7) (quote #t)) 1 (if (%eq? (%kind x) (quote ptr)) 2 3)) tests 2)
           (stable-width 0 (if (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) (%eq (%load x 0) 2) (quote #f)) 1 (if (if (%eq? (%kind x) (quote ptr)) (%eq (%len x) 7) (quote #f)) 2 3)) tests 3)
           (known-spine (5 6)
            (let ((pair? (fn (v) (if (%null? v) #f (%eq? (%kind v) (quote list)))))

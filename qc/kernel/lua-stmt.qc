@@ -268,22 +268,22 @@
      (match (index-key key sc)
        ((OffsetKey j delta slow)
         (fn (env) (let* ((ov (slot env i)) (x (slot env j)) (kv (if (int? x) (%add x delta) (slow x))))
-                    (begin (set-index-non-nil ov kv v d) (tail env)))))
+                    (begin (item-set ov kv v d) (tail env)))))
        ((PlainKey k)
         (match k
-          ((Slot j) (fn (env) (begin (set-index-non-nil (slot env i) (slot env j) v d) (tail env))))
-          (else (let ((read (as-reader k))) (fn (env) (let ((ov (slot env i))) (begin (set-index-non-nil ov (read env) v d) (tail env))))))))))
+          ((Slot j) (fn (env) (begin (item-set (slot env i) (slot env j) v d) (tail env))))
+          (else (let ((read (as-reader k))) (fn (env) (let ((ov (slot env i))) (begin (item-set ov (read env) v d) (tail env))))))))))
     (else
-     (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let* ((ov (read env)) (kv (h env))) (begin (set-index-non-nil ov kv v d) (tail env))))))))
+     (let ((read (as-reader o)) (h (as-reader (operand key sc)))) (fn (env) (let* ((ov (read env)) (kv (h env))) (begin (item-set ov kv v d) (tail env))))))))
 (define (store-item o k h d tail) (-> (Operand Operand Code Site Act) Act)
   (match o
     ((Slot i)
      (match k
-       ((Slot j) (fn (env) (let* ((ov (slot env i)) (kv (slot env j))) (begin (set-index ov kv (h env) d) (tail env)))))
-       ((Fixed only) (let ((key (%car only))) (fn (env) (let ((ov (slot env i))) (begin (set-index ov key (h env) d) (tail env))))))
-       ((Access key) (fn (env) (let* ((ov (slot env i)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env)))))))
+       ((Slot j) (fn (env) (let* ((ov (slot env i)) (kv (slot env j))) (begin (item-set ov kv (h env) d) (tail env)))))
+       ((Fixed only) (let ((key (%car only))) (fn (env) (let ((ov (slot env i))) (begin (item-set ov key (h env) d) (tail env))))))
+       ((Access key) (fn (env) (let* ((ov (slot env i)) (kv (key env))) (begin (item-set ov kv (h env) d) (tail env)))))))
     (else
-     (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (set-index ov kv (h env) d) (tail env))))))))
+     (let ((read (as-reader o)) (key (as-reader k))) (fn (env) (let* ((ov (read env)) (kv (key env))) (begin (item-set ov kv (h env) d) (tail env))))))))
 (define (cs-field-set of t at h sc tail) (-> (Expr sym int Code Scope Act) Act)
   (let ((o (cx of sc)) (k (const-str t sc)) (d (site-at at of sc)) (c (site-cache at t sc)) (seen (seen-at at t sc)))
     (if (if (%null? seen) #t (not (own-slot? seen))) (fn (env) (let ((ov (o env))) (begin (field-set c ov k (h env) d) (tail env))))
