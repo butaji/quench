@@ -6,6 +6,7 @@
 
 (define (tbl-cap b) (%shr (%len b) 1))
 (define (tbl-mask b) (%sub (tbl-cap b) 1))
+(changes tbl-blank! b)
 (define (tbl-blank! b i) (if (%le (tbl-cap b) i) b (begin (%store b (%mul 2 i) b) (tbl-blank! b (%add i 1)))))
 (define (tbl-body cap) (tbl-blank! (%alloc (%mul 2 cap)) 0))
 (define (tbl-cap-for n c) (if (%lt (%mul (TBL-LOAD-NUM) c) (%mul (TBL-LOAD-DEN) n)) (tbl-cap-for n (%mul 2 c)) c))
@@ -24,6 +25,7 @@
     (tbl-probe b k (%and (hash k) mask) mask eq)))
 (define (tbl-free b i mask)
   (if (%eq? (%load b (%mul 2 i)) b) i (tbl-free b (%and (%add i 1) mask) mask)))
+(changes tbl-place! nb)
 (define (tbl-place! nb k v hash)
   (let* ((mask (tbl-mask nb)) (i (tbl-free nb (%and (hash k) mask) mask)))
     (begin (%store nb (%mul 2 i) k) (%store nb (%add 1 (%mul 2 i)) v) 0)))
@@ -33,6 +35,7 @@
       (begin (if (%eq? (%load old (%mul 2 i)) old) 0
                  (tbl-place! nb (%load old (%mul 2 i)) (%load old (%add 1 (%mul 2 i))) hash))
              (tbl-move! old (%add i 1) nb hash))))
+(changes tbl-grow! t)
 (define (tbl-grow! t hash)
   (let* ((old (%load t 1)) (nb (tbl-body (%mul 2 (tbl-cap old)))))
     (begin (tbl-move! old 0 nb hash) (%store t 1 nb) t)))
@@ -45,6 +48,7 @@
 (define (tbl-get-by t k miss hash eq)
   (let* ((b (%load t 1)) (i (tbl-find t k hash eq)))
     (let ((e (%load b (%add 1 (%mul 2 i))))) (if (pair? e) (%cdr e) miss))))
+(changes tbl-put-by! t)
 (define (tbl-put-by! t k v hash eq)
   (let* ((b (%load t 1)) (i (tbl-find t k hash eq)) (e (%cons 0 v)))
     (cond ((tbl-hit? b i) (begin (%store b (%add 1 (%mul 2 i)) e) t))
