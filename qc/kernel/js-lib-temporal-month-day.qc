@@ -1,7 +1,5 @@
-(sig install-plain-month-day (-> (Realm JSObject) JSObject))
-(sig md-slots (-> (JSValue) PlainDate))
 (define MD-REF 1972)
-(define (install-plain-month-day r T)
+(define (install-plain-month-day r T) (-> (Realm JSObject) JSObject)
   (let* ((P (%load r (R-PMDP)))
          (C (ctor T (quote PlainMonthDay) 2 P (fn (this args nt) (md-construct args nt)))))
     (begin (def-getters P (md-getter-rows))
@@ -10,7 +8,7 @@
            (def-data P SYM-TOSTRINGTAG (temporal-tag (quote PlainMonthDay)) 4)
            (def-builtins (%load r (R-PDP)) (list (bi0 "toPlainMonthDay" 0 this-any (fn (t) (md-make-copy r (md-from-date (date-slots t)))))))
            C)))
-(define (md-slots v) (if (cls? v (quote temporal-plain-month-day)) (%load v 3) (incompatible)))
+(define (md-slots v) (-> (JSValue) PlainDate) (if (cls? v (quote temporal-plain-month-day)) (%load v 3) (incompatible)))
 (define (md-make-copy rl rec) (mkobj (%load rl (R-PMDP)) (quote temporal-plain-month-day) rec))
 (define (md-make proto ref m d c) (mkobj proto (quote temporal-plain-month-day) (md-checked ref m d c)))
 (define (md-checked ref m d c)
@@ -19,11 +17,9 @@
   (if (%null? nt) (throw-type (quote PlainMonthDay-requires-new))
       (let* ((m (int-trunc (arg args 0))) (d (int-trunc (arg args 1))) (c (cal-ctor-arg (arg args 2))) (r (arg args 3)))
         (md-make (proto-from-slot nt (R-PMDP)) (if (%null? r) MD-REF (int-trunc r)) m d c))))
-(define (md-cur pd) (match pd ((PlainDate iso c) (cal-fields c iso))))
 (define (md-code-of c f) (match f ((Ymd y m _) (cal-month-code c y m))))
-(define (md-day-of f) (match f ((Ymd _ _ d) d)))
 (define (md-key pd) (match pd ((PlainDate iso _) (match iso ((Ymd y m d) (+ (* 10000 y) (+ (* 100 m) d)))))))
-(define (md-equals x w) (bool (if (= (md-key x) (md-key w)) (%eq? (dtf-date-cal x) (dtf-date-cal w)) #f)))
+(define (md-equals x w) (bool (if (= (md-key x) (md-key w)) (%eq? (pd-cal-of x) (pd-cal-of w)) #f)))
 (define (md-codes m d) (app (digits-codes m 2 (quote ())) (%cons 45 (digits-codes d 2 (quote ())))))
 (define (md-text pd suffix)
   (match pd ((PlainDate iso c)
@@ -127,9 +123,9 @@
                     (if (no-year? F) (missing-field) 0)
                     (md-to-pd-date rl c F f)))))))
 (define (md-getter-rows)
-  (list (bi0 "monthCode" 0 this-any (fn (t) (let ((b (md-slots t))) (md-code-of (dtf-date-cal b) (md-cur b)))))
-        (bi0 "day" 0 this-any (fn (t) (md-day-of (md-cur (md-slots t)))))
-        (bi0 "calendarId" 0 this-any (fn (t) (dtf-date-cal (md-slots t))))))
+  (list (bi0 "monthCode" 0 this-any (fn (t) (let ((b (md-slots t))) (md-code-of (pd-cal-of b) (pd-fields-of b)))))
+        (bi0 "day" 0 this-any (fn (t) (md-day-of (pd-fields-of (md-slots t)))))
+        (bi0 "calendarId" 0 this-any (fn (t) (pd-cal-of (md-slots t))))))
 (define (md-static-rows rl)
   (list (bi2 "from" 1 this-any arg-any arg-any
             (fn (t v o) (md-make-copy rl (md-from-value v o))))))
@@ -139,9 +135,9 @@
         (bi1 "equals" 1 this-any arg-any
             (fn (t v) (md-equals (md-slots t) (md-from-value v (quote ())))))
         (bi1 "toString" 0 this-any arg-any
-            (fn (t o) (let ((b (md-slots t))) (md-text b (cal-suffix (dtf-date-cal b) (options-of o))))))
+            (fn (t o) (let ((b (md-slots t))) (md-text b (cal-suffix (pd-cal-of b) (options-of o))))))
         (bi0 "toJSON" 0 this-any
-            (fn (t) (let ((b (md-slots t))) (md-text b (cal-suffix-for (dtf-date-cal b) (quote auto))))))
+            (fn (t) (let ((b (md-slots t))) (md-text b (cal-suffix-for (pd-cal-of b) (quote auto))))))
         (bi2 "toLocaleString" 0 this-any arg-any arg-any
             (fn (t a b) (begin (md-slots t) (dtf-temporal-text t a b))))
         (bi0 "valueOf" 0 this-any

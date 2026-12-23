@@ -1,4 +1,3 @@
-(define LP (tk1 40)) (define RP (tk1 41)) (define SEMI (tk1 59)) (define COMMA (tk1 44))
 (define NIL (%symbytes (quote (110 105 108))))
 (define (keyword? c s)
   (case c
@@ -11,7 +10,6 @@
     ((117) (%eq? s (quote until))) ((119) (%eq? s (quote while))) (else 0)))
 (define (lua-src text chunk) (src-of text chunk (if (%lt (%find text CR-TEXT 0) 0) 0 1)))
 (define (tline t) (tmore t))
-(define (tline-before t) (match t ((Token _ _ _ _ _ _ _ _ prior _) prior)))
 (define (made k a z line e el s) (Token k k 0 "" a z e line el s))
 (define (made-text back a z line e el s) (Token (quote <string>) (text-built back) 0 "" a z e line el s))
 (define (made-number k n a z line e el s) (Token k k n "" a z e line el s))
