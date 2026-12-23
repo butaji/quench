@@ -118,6 +118,7 @@ By call sites in qc/kernel: `kid` 607, `nth` 121, `arg` 82, `len` 73 (lists), `m
 - `state-taken` (clif.qc): A word left here for a helper: the collector must not find it later.
 - `log!` (clif.qc): A log longer than the young room (one slot written over and over) starts again, and the next collection is a full one, which needs no log.
 - `gc-due` (heap.qc): What a finalizer can see is exact: when a young collection finds dead objects that have one, everything is collected first.
-- `gc-find` (heap.qc): takes no more of a hole than the room that is left: a taken hole counts as spent.
+- `gc-find` (heap.qc): it looks no further into a hole than the room that is left, and takes no more: a taken hole counts as spent, and what lies beyond would be read again at the next refill.
 - `gc-big-room` (heap.qc): A very large object gets no room beside it: small objects that stay there would leave the hole too small for the next one.
 - `gc-younger` (heap.qc): Both say whether the next collection is a full one with the room of a full one. That is so for a while, twice as long each time, after a young collection that did not pay. Full collections alone trace KEPT per ROOM; young ones trace what is new, once when it is young and again in the full collections its growth brings about: they pay when grown / spent < kept / (room + kept).
+- `gc-free-wide` (heap.qc): six reads of six bytes cover 32 line marks, because `%word` keeps the low 48 bits. It starts only after a blank word, so a short hole costs nothing more.
