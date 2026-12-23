@@ -64,6 +64,8 @@
   (tbl-filled (tbl-turned rows (quote ())) (fn (t r) (tbl-put! t (%car r) (%cons (%cdr r) (tbl-get t (%car r) (quote ())))))))
 (define (tbl-set-of xs) (tbl-filled xs (fn (t x) (tbl-put! t x #t))))
 
+(define (tbl-tally rows hash eq)
+  (tbl-filled rows (fn (t r) (tbl-put-by! t (%car r) (%add (%cdr r) (tbl-get-by t (%car r) 0 hash eq)) hash eq))))
 (define (tbl-mix h x) (%and (%add (%mul h 31) x) 140737488355327))
 (define (tbl-spine h x)
   (cond ((%null? x) (tbl-mix h (TBL-NIL-HASH)))
