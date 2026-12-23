@@ -40,7 +40,7 @@ pub const OPS: &[(&str, OpFn)] = &[
         for i in 1..=n { mem::set(b, i, mem::get(a[0], i)) } Ok(b)
     }),
     ("%load", |m, a| Ok(mem::get(a[0], cell(m, a[0], a[1])?))),
-    ("%store", |m, a| { mem::set(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
+    ("%store", |m, a| { m.put(a[0], cell(m, a[0], a[1])?, a[2]); Ok(a[2]) }),
     ("%len", |m, a| { block(m, a[0])?; Ok(W::uint(mem::size_of(a[0]) as u64)) }),
     ("%eq?", |m, a| Ok(W::bool(same(m, a[0], a[1])))),
     ("%seg-run", |_, a| Ok(super::native::seg_run(a[0]))),
