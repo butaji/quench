@@ -488,7 +488,7 @@
       (let ((serve (fn (r) (match r ((Done v) v) ((Failed m) (fail m))
                      ((Set f v k) (begin (%store fx f v) (serve (k 0))))
                      ((SetAt f i v k) (begin (%store (fx-array fx f) i v) (serve (k 0))))
-                     ((HmAt f x v k) (fail (quote no-tables-in-analysis)))))))
+                     ((HmAt f x v k) (fail (quote no-tables-in-analysis))) ((Tally f t d k) (fail (quote no-tables-in-analysis)))))))
         (%cons fx (serve (reset (Done (analysis fx (%car run) snames)))))))))
 (define (analysis fx root snames)
     (begin (enq fx 0)
