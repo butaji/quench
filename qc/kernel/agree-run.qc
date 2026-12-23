@@ -37,6 +37,7 @@
 (data Bond (Halved (first int) (with any)) (Always (value Val)) (Unread))
 (data Told
   (Told (test Val) (yes (or int sym)))
+  (Measured (left Val) (right Val) (size Val))
   (Held (block Val) (at int) (word Val) (block2 Val) (word2 Val))
   (Lent (block Val) (at int) (left Val) (right Val))
   (Mine (id int) (slots (seq Val)) (first int))
@@ -137,7 +138,7 @@
 (define (ag-thing j) (Thing (ag-name j)))
 (sig ag-pure? (-> (sym) truth))
 (define (ag-pure? h)
-  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
+  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %fadd %fsub %fmul %fdiv %flt %feq %ffloor %i2f %f2i %eq? %kind %null? %symcat %symbytes %symbyte %hash) #t) (else #f)))
 (sig ag-equal? (-> (any any) truth))
 (define (ag-equal? a b) (if (%eq? a b) #t (if (equal? a b) #t #f)))
 (sig ag-true? (-> (any) truth))
