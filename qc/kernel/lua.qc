@@ -281,6 +281,21 @@
     ((Method o n as line) (cx-method o n (exprs-in as) line sc all-of))
     ((Const k) (if (%eq? k (quote vararg)) (rest-reader sc) (cx-one e sc)))
     (else (cx-one e sc))))
+(data (IndexKey list)
+  ((PlainKey = plain-key) (operand Operand))
+  ((OffsetKey = offset-key) (slot int) (delta int) (slow (-> (Value) Value Answer))))
+(sig index-key (-> (Expr Scope) IndexKey))
+(define (index-key key sc)
+  (match key
+    ((Bin op a b _ line)
+     (let ((c (int-lit b)))
+       (if (if (int? c) (case op ((+ -) (plain? sc)) (else #f)) #f)
+           (let ((da (site-at line a sc)) (db (site-at line b sc)) (ap (binop-of op)))
+             (match (operand a sc)
+               ((Slot j) (OffsetKey j (if (%eq? op (quote +)) c (%sub 0 c)) (fn (v) (ap v c da db))))
+               ((Access read) (PlainKey (Access (const-site op read c ap da db))))))
+           (PlainKey (operand key sc)))))
+    (else (PlainKey (operand key sc)))))
 (define (cx-index of key line sc)
   (let ((o (operand of sc)) (d (site-at line of sc)))
     (match key
@@ -288,13 +303,17 @@
        (let ((k (const-str t sc)) (c (key-cache)) (h (as-reader o)))
          (fn (env) (field-get c (h env) k d))))
       (else
-       (let ((k (operand key sc)))
-         (match o
-           ((Slot i)
-            (match k
-              ((Slot j) (fn (env) (index-apply (slot env i) (slot env j) d)))
-              ((Access read) (fn (env) (let ((ov (slot env i))) (index-apply ov (read env) d))))))
-           ((Access read) (let ((h (as-reader k))) (fn (env) (let ((ov (read env))) (index-apply ov (h env) d)))))))))))
+       (match o
+         ((Slot i)
+          (match (index-key key sc)
+            ((OffsetKey j delta slow)
+             (fn (env) (let* ((ov (slot env i)) (v (slot env j)))
+                         (index-apply ov (if (int? v) (%add v delta) (slow v)) d))))
+            ((PlainKey k)
+             (match k
+               ((Slot j) (fn (env) (index-apply (slot env i) (slot env j) d)))
+               ((Access read) (fn (env) (let ((ov (slot env i))) (index-apply ov (read env) d))))))))
+         ((Access read) (let ((h (as-reader (operand key sc)))) (fn (env) (let ((ov (read env))) (index-apply ov (h env) d))))))))))
 (define (cx-first h) (fn (env) (first (h env))))
 (sig slot-op (-> (sym int int ValueOp Site Site) (or nil (-> (Frame) Value Answer))))
 (define (slot-op op i j ap da db)
