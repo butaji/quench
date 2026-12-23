@@ -25,7 +25,7 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 ## Two programs
 
 - **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
-- **`quench`** is the runtime that `qx build` writes. **`node`** is the same runtime with Node's API, from `qx build node`.
+- **`quench`** is the runtime that `qx build` writes. It has two modes: the default and `--no-jit`. Node's API is not a mode of it: **`node`** is a separate program, from `qx build node`.
 
 ## Rules
 
