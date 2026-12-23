@@ -10,7 +10,7 @@ const rows = [
   [/(?:a*?)*?b/, "aaab", "0:aaab"],
   [/^(?:(\w+)=(\d{1,3});)+$/, "ab=1;c=22;", "0:ab=1;c=22;,c,22"],
   [/(?:foo|bar|baz)+qux/i, "xFOObazQUX", "1:FOObazQUX"],
-  [/[^\s,]{2,3}?é/u, "a, bcdé", "4:cdé"],
+  [/[^\s,]{2,3}?é/u, "a, bcdé", "3:bcdé"],
   [/\bx.{0,2}$/m, "ax\nx1\n", "3:x1"],
   [/(x+x+)+y/, "x".repeat(40), "no"],
   [/(?:a|a)*(?:a|a)*c/, "a".repeat(200), "no"]
