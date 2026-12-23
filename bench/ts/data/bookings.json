@@ -1,0 +1,119 @@
+[
+ {
+  "id": "b0",
+  "title": "Yoga, level 2",
+  "start": "2026-05-18T08:30:00Z",
+  "minutes": 45,
+  "where": "12 Main St, Springfield",
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house.",
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b1",
+  "title": "Consultation",
+  "start": "2026-02-17T07:30:00Z",
+  "minutes": 45,
+  "where": "12 Main St, Springfield",
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b2",
+  "title": "Consultation",
+  "start": "2026-03-11T08:30:00Z",
+  "minutes": 90,
+  "where": "12 Main St, Springfield",
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house.",
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b3",
+  "title": "Consultation",
+  "start": "2026-03-14T08:30:00Z",
+  "minutes": 45,
+  "where": "12 Main St, Springfield",
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house."
+ },
+ {
+  "id": "b4",
+  "title": "Consultation",
+  "start": "2026-03-10T07:30:00Z",
+  "minutes": 30,
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house."
+ },
+ {
+  "id": "b5",
+  "title": "Consultation",
+  "start": "2026-05-17T07:30:00Z",
+  "minutes": 45,
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b6",
+  "title": "Yoga, level 2",
+  "start": "2026-05-11T08:30:00Z",
+  "minutes": 90,
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b7",
+  "title": "Consultation",
+  "start": "2026-05-17T08:30:00Z",
+  "minutes": 30,
+  "where": "12 Main St, Springfield",
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house.",
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b8",
+  "title": "Haircut; short",
+  "start": "2026-04-10T08:30:00Z",
+  "minutes": 30,
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house.",
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b9",
+  "title": "Haircut; short",
+  "start": "2026-01-15T08:30:00Z",
+  "minutes": 90,
+  "repeat": {
+   "every": "WEEKLY",
+   "count": 6
+  }
+ },
+ {
+  "id": "b10",
+  "title": "Haircut; short",
+  "start": "2026-05-17T07:30:00Z",
+  "minutes": 45
+ },
+ {
+  "id": "b11",
+  "title": "Consultation",
+  "start": "2026-03-10T07:30:00Z",
+  "minutes": 90,
+  "where": "12 Main St, Springfield",
+  "note": "Please bring your own mat and arrive ten minutes early.\nParking is behind the house."
+ }
+]
