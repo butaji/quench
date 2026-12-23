@@ -16,7 +16,8 @@
   ((Mode = mode) (strict Truth) (callers Truth))
   ((InnerNames = inner) (names WordSet))
   ((InModule = module) (path sym))
-  ((OfRealm = realm) (mark sym)))
+  ((OfRealm = realm) (mark sym))
+  ((Heated = heated) (heat (or Heat nil)) (again (-> () (seq Tree)))))
 (data (Scope bare) (ScopeOf (v (seq ScopeItem))))
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)
