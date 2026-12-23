@@ -14,7 +14,7 @@
 (define R-CENSUS 5) (define R-SUBS 6) (define R-INLINES 7) (define R-SHAPES 8) (define R-RESULTS 9) (define R-FIELDS 20) (define R-READERS 21) (define R-UNITS 22) (define R-WAITING 23)
 (define R-AGAIN 24) (define R-READER 25) (define R-VARKIN 26) (define R-LAMKIN 27) (define R-RESKIN 28) (define R-NKINS 29) (define R-KINS 30) (define R-OPKIND 31) (define R-DONE 32) (define R-BLOCKS 33) (define R-NBLOCKS 16) (define R-AGREE 34) (define R-LINE 35) (define R-PRE 36) (define R-LINES 37) (define R-MOVED 38) (define R-PAIRS 39) (define R-TELL 40) (define R-NATIVES 41)
 (define (digits-on n after) (if (%lt n 10) (%cons (%add 48 n) after) (digits-on (%div n 10) (%cons (%add 48 (%rem n 10)) after))))
-(define (num->sym n) (%symbytes (digits-on n (quote ()))))
+(define (num->sym n) (%sys-text n))
 (define (fresh st base) (begin (ask! st (list (quote tick))) (%symbytes (%cons base (%cons (%load st R-PRE) (digits-on (%load st R-NCTR) (quote ())))))))
 (define (ctor-name? x) (case (%symbyte x 0) ((33 61 64) #t) (else #f)))
 (define (ctor-prefix x base)
