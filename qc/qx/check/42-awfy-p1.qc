@@ -1,6 +1,6 @@
 (data P1Run (P1Run (name sym) (args (seq sym))))
 (define (AWFY-P1) (-> () (seq P1Run)) (list (P1Run "towers" (list "1" "10" "1")) (P1Run "richards" (list "1" "1" "1"))))
-(define (p1-prof-job p) (-> (P1Run) (seq sym)) (match p ((P1Run _ as) (app (list (qx) (quote prof) (quote p1) (awfy-file p)) as))))
+(define (p1-prof-job p) (-> (P1Run) (seq sym)) (match p ((P1Run _ as) (app (list (qx) (quote prof) (quote count) (awfy-file p)) as))))
 (define (JSON-P1) (-> () P1Run) (P1Run "json" (list "1" "1" "1")))
 (define (awfy-file p) (-> (P1Run) sym) (match p ((P1Run n _) (%symcat AWFY-DIR (%symcat n (quote .lua))))))
 (define (p1-build-job p) (-> (P1Run) (seq sym)) (match p ((P1Run _ as) (app (list (qx) (quote show) (quote p1-image) (awfy-file p)) as))))
