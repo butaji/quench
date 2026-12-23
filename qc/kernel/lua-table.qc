@@ -124,7 +124,7 @@
 (define (field-to h c t k v d)
   (match h
     ((Seen _ _ shape slot _ _)
-     (if (if (table? t) (if (shaped? t shape) (not (%null? (%load (%load t T-SLOTS) slot))) #f) #f)
+     (if (if (table? t) (if (shaped? t shape) (if (%null? (%load (%load t T-SLOTS) slot)) (%null? (%load t T-META)) #t) #f) #f)
          (slot-put (%load t T-SLOTS) slot v) (field-to-rest c t k v d)))))
 (sig field-to-rest (-> (Cache Value Value Value Site) Value))
 (define (field-to-rest c t k v d) (if (table? t) (field-put c t k v d) (set-index-loop t k v d 0)))
@@ -252,6 +252,9 @@
         ((fn? h) (mm-call h (quote __index) (list2 t k)))
         ((%le MAX-TAG-LOOP n) (lua-error (quote "'__index' chain too long; possibly a loop")))
         (else (index-loop h k NOSITE (%add n 1)))))
+(changes set-at t)
+(define (set-at t k v d)
+  (if (if (in-array? t k) (if (%null? v) #f (%null? (%load t T-META))) #f) (%store (%load t T-ARRAY) (%sub k 1) v) (set-index t k v d)))
 (define (set-index t k v d)
   (if (%null? v) (set-index-loop t k v d 0) (set-index-non-nil t k v d)))
 (changes set-index-non-nil t)
