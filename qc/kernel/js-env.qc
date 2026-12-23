@@ -72,8 +72,6 @@
 (define (late-get e i) (let ((v (env-get e i))) (if (%eq? v TDZ) (throw-ref (quote tdz)) v)))
 (sig late-put (-> (Env int JSValue) JSValue))
 (define (late-put e i v) (begin (late-get e i) (env-put e i v)))
-(sig let-get (-> (Env int) JSValue))
-(define (let-get e i) (late-get e i))
 (sig sc-name (-> (Bind) sym))
 (define (sc-name x) (if (pair? x) (%car x) x))
 (sig sc-kind (-> (Bind) VarKind))

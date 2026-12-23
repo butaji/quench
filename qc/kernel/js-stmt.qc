@@ -27,7 +27,7 @@
 (define (cstmt-l s sc labels)
   (let ((t (tag s)))
     (case t
-      ((ExprStmt) (cx-stmt-expr (kid s 1) sc))
+      ((ExprStmt) (cv-expr sc (cx (kid s 1) sc)))
       ((VarDecl) (cs-decls (kids s 2) sc (decl-kind s)))
       ((FuncDecl) (csk-funcdecl s sc))
       ((ClassDecl) (csk-classdecl s sc))
