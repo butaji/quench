@@ -222,6 +222,7 @@
                  (walk (fn (xs) (if (%null? (%cdr xs)) (mk (%car xs)) (seq (mk (%car xs)) (walk (%cdr xs))))))
                  (cc (fn (fx ev run) (fn (a) (run (%add ev a))))))
              (let ((f (cc prog 0 (walk prog)))) (%cons f (f x)))))
+          (single-use-maker () (let ((room (fn (n) (%alloc n)))) (%store x 0 (room y))) let)
           (selection-memo (a b c)
            (let ((next-slot (fn (sc) (let ((v (%cdr (%car sc)))) (if (%eq? (%kind v) (quote int)) (%add 1 v) (next-slot (%cdr sc))))))
                  (bind1 (fn (name sc) (%cons (%cons name (next-slot sc)) sc)))

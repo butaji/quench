@@ -1632,7 +1632,6 @@ ap-includes/fn%1
 ary-same-zero?
 bare-using-check
 binop/fn%6
-boxed-math
 case-body%w
 cases-stmts
 cfn-enter-own/fn%5
