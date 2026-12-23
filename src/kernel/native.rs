@@ -335,17 +335,17 @@ const STACK_BYTES: usize = 1 << 32;
 
 pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
 
-/// Runs IMAGE and gives its value as SAY makes it a text.
+/// Runs IMAGE and gives its value as SAY makes it a text, on the program's own thread: a SAY that exits leaves nothing to take down.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    run_with(args, move || {
+        let Done(_m, w) = run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 })?;
+        say(W(w))
+    })
 }
 
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
-fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
+fn run_with<T: Send + 'static>(args: Vec<String>, run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let run = std::thread::Builder::new()
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || { super::sys::set_args(&args); run() })
