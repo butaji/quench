@@ -33,7 +33,7 @@ layouts! {
     pub usize: STR_LEN STR_HASH STR_BYTES PAIR_CAR PAIR_CDR CLO_CODE CLO_CAPS S_REFILL S_REGS_LO S_REGS_TOP S_EPOCH S_SPENT S_GCS S_IN_REFILL S_START S_CURSOR S_QUIET
         S_OVERFLOW S_SECOND S_ALLOCATED;
     u64: FLOAT_TAG BLOCK_BYTES STATIC_RESERVE REGS_RESERVE HEAP_RESERVE MIN_BUDGET;
-    usize: S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN;
+    usize: S_LIMIT S_HEAP_LO S_HEAP_HI S_STATICS S_BUDGET S_FRONTIER S_LINES S_MARKS S_SCAN S_LOG S_MINORS;
     pub(super) usize: STATE_WORDS;
 }
 const PAYLOAD: u64 = (1 << TAG_SHIFT) - 1;
@@ -116,9 +116,9 @@ impl Mem {
         let mut m = Mem { state: statics.cast(), statics: statics.cast(), maps, strs: Default::default(), pairs: Default::default(), kinds: [W::NIL; 7] };
         for s in 0..STATE_WORDS { m.set_st(s, W::ZERO) }
         for (s, v) in [(S_CURSOR, lo), (S_LIMIT, lo + BLOCK_BYTES), (S_HEAP_LO, lo), (S_FRONTIER, lo + BLOCK_BYTES), (S_HEAP_HI, lo + bytes),
-            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_EPOCH, 1),
-            (S_SCAN, lo + BLOCK_BYTES), (S_START, lo), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
-            m.set_st(s, if s == S_CURSOR || s == S_LIMIT { W(v) } else { W::uint(v) });
+            (S_LINES, lines as u64), (S_REGS_LO, regs as u64 + 16), (S_REGS_TOP, regs as u64 + 24), (S_MARKS, marks as u64), (S_LOG, marks as u64 + 8), (S_EPOCH, 1),
+            (S_SCAN, lo + BLOCK_BYTES), (S_BUDGET, MIN_BUDGET), (S_SPENT, BLOCK_BYTES), (S_STATICS, statics as u64 + STATE_WORDS as u64 * WORD)] {
+            m.set_st(s, if s == S_CURSOR || s == S_LIMIT || s == S_LOG { W(v) } else { W::uint(v) });
         }
         unsafe { *(regs as *mut [W; 3]) = [W::ZERO, W::ZERO, W::NIL] }
         for s in [S_REFILL, S_OVERFLOW] { m.set_st(s, W::NIL) }
@@ -142,10 +142,8 @@ impl Mem {
     pub fn texts(&self, from: u64) -> Vec<W> { self.strs.borrow().values().copied().filter(|w| (from..self.static_next()).contains(&w.payload())).collect() }
     /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
     pub fn keep_str(&self, bytes: &[u8], w: W) { self.strs.borrow_mut().insert(bytes.to_vec(), w); }
-
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }
-
     #[inline(always)] pub fn st(&self, i: usize) -> W { W(unsafe { *self.state.add(i) }) }
     #[inline(always)] pub fn set_st(&self, i: usize, w: W) { unsafe { *self.state.add(i) = w.0 } }
     pub fn state_addr(&self) -> u64 { self.state as u64 }
@@ -176,7 +174,6 @@ impl Mem {
     }
 
     pub fn static_next(&self) -> u64 { self.st(S_STATICS).payload() }
-
     pub fn static_from(&self, at: u64) { self.set_st(S_STATICS, W::uint(at)) }
 
     /// The memory a program has made: its state and statics, its heap up to the frontier and the marks of that heap's lines.
@@ -194,6 +191,8 @@ impl Mem {
             at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
+        // The log of changed old objects is not in the file, so the first collection visits everything.
+        self.set_st(S_MINORS, W::uint(0));
         Ok(())
     }
 
@@ -203,6 +202,18 @@ impl Mem {
         assert!(self.static_next() - (self.statics as u64) < STATIC_RESERVE, "the literals overflow the static region");
         unsafe { *(at as *mut u64) = header(kind, size).0 }
         W::ptr(at)
+    }
+
+    /// Writes a word of an object that may have outlived a collection: a marked object, whatever its size, goes to the log and loses its mark, so the next collection visits it.
+    pub fn put(&self, w: W, i: usize, v: W) {
+        let h = get(w, 0).0;
+        if h >> HDR_MARK_SHIFT & 0xff != 0 {
+            let log = self.st(S_LOG).payload();
+            unsafe { *(log as *mut u64) = w.0 }
+            self.set_st(S_LOG, W(log + WORD));
+            set(w, 0, W(h & !(0xff << HDR_MARK_SHIFT)));
+        }
+        set(w, i, v)
     }
 
     #[inline(always)] pub fn is(&self, w: W, kind: u64) -> bool { w.is_ptr() && kind_of(w) == kind }
