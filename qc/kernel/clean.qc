@@ -41,7 +41,7 @@
         ((pair? t) (fold-term (fn (x s) (need-in st s x weight)) s t)) (else s)))
 (define (const-made c) (if (if (pair? (%car c)) (%lt 0 (room-after (%car c) BIG-CONST)) #f) (list (quote quote) (%car c)) (%cdr c)))
 (define (room-after v n)
-  (cond ((%lt n 1) 0) ((pair? v) (room-after (%cdr v) (room-after (%car v) (%sub n 1)))) ((sym? v) (%sub n (%shr (%byte-len v) 3))) (else n)))
+  (cond ((%lt n 1) 0) ((pair? v) (room-after (%cdr v) (room-after (%car v) (%sub n 1)))) ((sym? v) (%sub n (%shr (%byte-len v) 3))) ((float? v) (if (plain-float? v) n 0)) (else n)))
 (define (need-const st s x term weight)
   (let ((m (%car s)) (bs (%cdr s)))
     (let ((e (names-get m x)))
