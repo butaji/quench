@@ -357,9 +357,10 @@
       (left-of (fn (t seen names) (let ((_ (once! t seen))) (keep (fn (n) (not (lookup t n))) names))))
       (arms
        (fn (bx m cls cs)
-         (if (if (headed? (hd cs)) (%lt 3 (len cs)) 0)
+         (if (if (headed? (hd cs)) (if (%lt 3 (len cs)) 1 (some many-headed? cs)) 0)
              (%cons (quote case) (%cons (head-of m (hd cs)) (case-arms m cls cs)))
              (if-arms bx m cls cs))))
+      (many-headed? (fn (c) (if c (open-head? c) 0)))
       (case-arms
        (fn (m cls cs)
          (if (%null? cls) cls
@@ -406,7 +407,7 @@
              (let ((d (tl en)))
                (if (%eq? (hd d) (quote bare)) (kinds-in t (map (fn (c) (field-type (nth c 1))) (nth d 2)) acc)
                    (with (if (%eq? (hd d) (quote list)) (quote list) (quote ptr)) acc)))
-             (if (%eq? x (quote any)) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
+             (if (if (%eq? x (quote any)) 1 (%eq? x (quote _))) (join-kinds kind-rows acc) (refused (quote unknown-type) x)))))
       (join-kinds (fn (rows acc) (if (%null? rows) acc (join-kinds (tl rows) (with (nth (hd rows) 1) acc)))))
       (kinds-in (fn (t xs acc) (if (pair? xs) (kinds-in t (tl xs) (kinds-of t (hd xs) acc)) (end xs acc))))
       (with (fn (k acc) (if (mem? k acc) acc (%cons k acc))))
