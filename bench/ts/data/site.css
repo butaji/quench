@@ -1,0 +1,17 @@
+/* base */
+:root { --ink: #112233; --gap: 0.5rem; }
+body { margin: 0px; color: #112233; font: 16px / 1.5 "Inter",  sans-serif; }
+h1 , h2 > a { margin: 0px 0px 1em; color: #aabbcc; }
+.card { padding: 0.75rem; border: 1px solid #dddddd; }
+.panel { padding: 0.75rem; border: 1px solid #dddddd; }
+@media (max-width: 600px) { .card { padding: 0.5rem; } .nav   .item { display: none; } }
+@font-face { font-family: Inter; src: url(inter.woff2); }
+.empty { }
+.u-1 { width: 5%; margin: 0px 1px; color: #111111; }
+.u-2 { width: 10%; margin: 0px 2px; color: #222222; }
+.u-3 { width: 15%; margin: 0px 3px; color: #333333; }
+.u-4 { width: 20%; margin: 0px 4px; color: #444444; }
+.u-5 { width: 25%; margin: 0px 5px; color: #555555; }
+.u-6 { width: 30%; margin: 0px 6px; color: #666666; }
+.u-7 { width: 35%; margin: 0px 7px; color: #777777; }
+.u-8 { width: 40%; margin: 0px 8px; color: #888888; }

@@ -1,0 +1,26 @@
+{
+ "commands": [
+  "install",
+  "init",
+  "build",
+  "deploy",
+  "login",
+  "logout",
+  "logs",
+  "publish",
+  "run",
+  "test",
+  "upgrade",
+  "whoami"
+ ],
+ "typed": [
+  "isntall",
+  "biuld",
+  "lgo",
+  "deplyo",
+  "tset",
+  "pulbish",
+  "frobnicate",
+  "logn"
+ ]
+}

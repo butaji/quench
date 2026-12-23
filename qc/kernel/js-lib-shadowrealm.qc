@@ -46,7 +46,7 @@
   (begin (sr-realm-of r this)
          (let ((text (to-string spec)))
            (if (str? name) 0 (throw-type-in r (quote not-string)))
-           (let* ((out (pm-in r)) (src (import-call r (main-path) text (quote ()) 0)))
+           (let* ((out (pm-in r)) (src (import-call r (run-path (run-program (seg-run-rec))) text (quote ()) 0)))
              (begin (pm-then-core src (sr-ok-react r out name) (sr-fail-react r out))
                     out)))))
 (define (sr-ok-react r out name) (-> (Realm (class promise) JSValue) Reaction) (DirectReact (fn (ns) (sr-export r out (to-object ns) (to-key name)))))
