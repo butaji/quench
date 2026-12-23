@@ -16,8 +16,8 @@ thread_local! {
     static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static START: Cell<u64> = const { Cell::new(0) };
-    /// The compiler beside this program: where to ask, the file of its answers and where the next one starts.
-    static HELPER: std::cell::RefCell<Option<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(None) };
+    /// The compilers beside this program: where to ask each, the file of its answers and where the next one starts.
+    static HELPERS: std::cell::RefCell<Vec<(std::process::ChildStdin, std::fs::File, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -244,32 +244,40 @@ pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map(|()| super::sys::yes(code.is_ok())).map_err(|e| e.to_string())
 }
 
-/// Starts this quench again with WORDS: the compiler beside the program. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
-pub fn beside(words: W) -> std::io::Result<()> {
+/// Starts this quench again with WORDS: the compiler number NO beside the program, counted from 0 without a gap. It reads what `ask` writes, and the images it prints follow each other in a file in memory.
+pub fn beside(no: usize, words: W) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
+    if HELPERS.with_borrow(Vec::len) != no { return Err(std::io::ErrorKind::NotFound.into()) }
     let file = code::unnamed()?;
     let child = Command::new(std::env::current_exe()?).args(items(words).into_iter().map(show)).stdin(Stdio::piped()).stdout(file.try_clone()?).stderr(Stdio::null()).spawn()?;
-    HELPER.set(child.stdin.map(|to| (to, file, 0)));
+    HELPERS.with_borrow_mut(|h| h.extend(child.stdin.map(|to| (to, file, 0))));
     Ok(())
 }
 
-pub fn ask(text: &[u8]) -> bool {
-    use std::io::Write;
-    HELPER.with_borrow_mut(|h| h.as_mut().is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+/// Leaves BYTES free before what this compiler emits, so two compilers beside a program share no address.
+pub fn apart(m: &Mem, bytes: u64) -> u64 {
+    m.static_from(m.static_next() + bytes);
+    CODE_NEXT.set(CODE_NEXT.get() + bytes as usize);
+    bytes
 }
 
-/// The compiler's next answer, with WAIT once it is there: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
-pub fn told(wait: bool) -> std::io::Result<u64> {
+pub fn ask(no: usize, text: &[u8]) -> bool {
+    use std::io::Write;
+    HELPERS.with_borrow_mut(|h| h.get_mut(no).is_some_and(|h| h.0.write_all(&[&text.len().to_le_bytes(), text].concat()).is_ok()))
+}
+
+/// The next answer of compiler NO, with WAIT once it is there: 0 when it is not there yet, 1 when it refuses, or 2 for code that `link` can take now as the image that follows.
+pub fn told(no: usize, wait: bool) -> std::io::Result<u64> {
     loop {
-        let r = answer()?;
+        let r = answer(no)?;
         if r > 0 || !wait { return Ok(r) }
         std::thread::sleep(std::time::Duration::from_micros(50));
     }
 }
 
-fn answer() -> std::io::Result<u64> {
-    HELPER.with_borrow_mut(|h| {
-        let Some((_, file, at)) = h else { return Ok(1) };
+fn answer(no: usize) -> std::io::Result<u64> {
+    HELPERS.with_borrow_mut(|h| {
+        let Some((_, file, at)) = h.get_mut(no) else { return Ok(1) };
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
         if span.len < PAGE as u64 { return Ok(0) }
         let head = head(&span);
@@ -282,7 +290,10 @@ fn answer() -> std::io::Result<u64> {
 }
 
 fn know_ops(table: u64, ids: &'static [[u8; 2]]) {
-    OPS.with_borrow_mut(|o| { o.retain(|t| t.0 < table); o.push((table, ids)) });
+    OPS.with_borrow_mut(|o| {
+        o.retain(|t| !(table..=table + 8 * ids.len() as u64).contains(&t.0));
+        o.insert(o.partition_point(|t| t.0 < table), (table, ids));
+    });
 }
 
 fn op_at(name: u64) -> u16 {

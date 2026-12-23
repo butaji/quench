@@ -81,7 +81,7 @@
 (define (spent heat p cold env)
   (let ((work (%add (%load p 1) 1)))
     (begin (gc-point) (%store heat 2 (rounds-of heat)) (%store p 1 work)
-           (if (%eq work (samples-of heat)) (compile-later heat ((%load p 2) env) (fn (run) (begin (%store p 0 run) 0)) cold (other-loop heat cold (%load p 2))) (settled-now heat)))))
+           (if (%eq work (samples-of heat)) (compile-later heat (fn () ((%load p 2) env)) (fn () (%mul (%load p 1) (rounds-of heat))) (fn (run) (begin (%store p 0 run) 0)) cold (other-loop heat cold (%load p 2))) (settled-now heat)))))
 (sig warm-steps (-> (Round int Scope) (or nil Steps)))
 (changes warm-steps sc b)
 (define (warm-steps b from sc)
