@@ -36,7 +36,7 @@
 (define (ym-era-name b) (let ((r (ym-era b))) (if (%null? r) (quote ()) (match r ((Era nm _) nm)))))
 (define (ym-era-year b) (let ((r (ym-era b))) (if (%null? r) (quote ()) (match r ((Era _ ey) ey)))))
 (define (ym-getter P name algo)
-  (def-accessor P name (native (%symcat (%symbytes (quote (103 101 116 32))) name) 0 (run0 this-any algo)) (quote ()) 4))
+  (def-accessor P name (native-fn (%symcat (%symbytes (quote (103 101 116 32))) name) 0 (run0 this-any algo)) (quote ()) 4))
 (define (ym-def-getters P)
   (begin (ym-getter P "year" (fn (t) (pd-year-of (ym-slots t))))
          (ym-getter P "month" (fn (t) (pd-month-of (ym-slots t))))
