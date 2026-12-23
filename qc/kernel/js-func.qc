@@ -203,6 +203,7 @@
     (if (ord-define o k nd) (begin (if b (margs-sync o k b d) 0) #t) #f)))
 (define (throw-type-error-fn rm) (%load (%load (own-entry (%load rm (R-FUNCP)) (quote caller)) 4) 0))
 (define (fill-args o xs i) (if (%null? xs) 0 (begin (def-data o i (%car xs) 7) (fill-args o (%cdr xs) (%add i 1)))))
+(sig cx-params (-> ((seq Tree) Scope) (-> (Env (seq JSValue)) int)))
 (define (cx-params ps sc)
   (if (%null? ps) (fn (env args) 0)
       (let* ((p (%car ps)) (rest (cx-params (%cdr ps) sc)))
