@@ -49,7 +49,7 @@
   (cond ((not (pair? t)) s) ((%eq? (%car t) (quote quote)) s)
         ((%eq? (%car t) (quote let)) (learn-start (ag-item t 2) fs (fold (fn (b in) (learn-born b (ag-item t 2) fs in)) s (ag-items (ag-item t 1)))))
         ((%eq? (%car t) (quote fn)) (learn-start (ag-item t 2) fs (learn-any (ag-names (ag-item t 1)) s)))
-        ((%eq? (%car t) (quote shift)) (learn-start (ag-item t 2) fs (learn-any (list1 (ag-sym (ag-item t 1))) s)))
+        ((%eq? (%car t) (quote shift)) (learn-start (ag-item t 2) fs (learn-any (list1 (name-or-none (ag-item t 1))) s)))
         (else (fold (fn (x in) (learn-start x fs in)) s t))))
 (sig learn-any (-> ((seq sym) Learnt) Learnt))
 (define (learn-any xs s) (fold (fn (x in) (learn-set x (Many) in)) s xs))
@@ -92,7 +92,7 @@
   (if (learn-stopped? s) s
       (let ((d (learn-facts s)) (h (ag-item t 0)))
         (match (if (sym? h) (at-name d (plain-takes-key h)) (Absent))
-          ((Own ps) (let ((r (learn-put (live-called-key (ag-sym h)) (Only 1) (learn-given ps (ag-rest t) d s)))) (learn-give (learn-seen (learn-facts r) (plain-result-key (ag-sym h))) r)))
+          ((Own ps) (let ((r (learn-put (live-called-key (name-or-none h)) (Only 1) (learn-given ps (ag-rest t) d s)))) (learn-give (learn-seen (learn-facts r) (plain-result-key (name-or-none h))) r)))
           (else (learn-op h t d s))))))
 (sig learn-op (-> (any any Tree Learnt) Learnt))
 (define (learn-op h t d s)

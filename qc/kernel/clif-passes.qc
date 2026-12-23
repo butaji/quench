@@ -38,7 +38,7 @@
 (sig take-exprs (-> ((seq Expr) int) (seq Expr)))
 (define (take-exprs es n) (if (if (%eq n 0) #t (%null? es)) (quote ()) (%cons (%car es) (take-exprs (%cdr es) (%sub n 1)))))
 (define (rename-op cx op0 es)
-  (let ((op (if (if (%eq (num-at cx TYPED) 1) (fixed-index? cx (nth-expr es 1)) #f) (proven-op op0) (tested-op op0))))
+  (let ((op (if (case (num-at cx TYPED) ((0) #f) ((1) (fixed-index? cx (nth-expr es 1))) (else #t)) (proven-op op0) (tested-op op0))))
     (rename-named cx op es)))
 (sig fixed-names! (-> (PCx (seq sym) (seq Bind)) int))
 (define (fixed-names! cx xs bs) (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
