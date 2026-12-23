@@ -30,6 +30,7 @@
              (smoke (quote run-runs) (ran-nth rs 2) (quote "500500") (quote out))
              (smoke (quote test262-runs) (ran-nth rs 3) (quote "test262: 1 / 1 passed") (quote out))
              (smoke (quote native-wide-int) (ran-nth rs 4) (quote "281383346457382") (quote out))
+             (smoke (quote native-wide-mask) (ran-nth rs 4) (quote "(4503599627370496 . 4503599627370496)") (quote out))
              (smoke (quote overflow-while-collecting) (ran-nth rs 5) (quote "overflow while collecting ok") (quote out))
              (smoke (quote collect-under-marks) (ran-nth rs 6) (quote "vm problems still possible: 0 of 3") (quote out))
              (smoke (quote hot-function-compiled) (ran-nth rs 7) (quote "hot function ok") (quote out))
