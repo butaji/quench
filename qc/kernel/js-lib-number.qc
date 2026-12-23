@@ -6,9 +6,9 @@
 (define EXP-NOTATION-MIN -6)
 
 (define (install-number g)
-  (let ((N (ctor g (quote Number) 1 (now-slot (R-NUMP)) (fn (this args nt) (number-ctor args nt)))))
+  (let ((N (ctor g (quote Number) 1 (%load (cur-realm) (R-NUMP)) (fn (this args nt) (number-ctor args nt)))))
     (begin
-      (def-builtins (now-slot (R-NUMP)) (number-proto-rows))
+      (def-builtins (%load (cur-realm) (R-NUMP)) (number-proto-rows))
       (def-builtins N (number-static-rows))
       (def-consts N (number-consts))
       (def-data N (quote parseFloat) (js-get g (quote parseFloat)) 5)

@@ -67,5 +67,4 @@
 (define (cur-caller) (%load (%seg-ask) 1))
 (define (with-realm r go) (%seg-bind (run-rec r (cur-caller) (home-realm) (cur-world)) (fn (u) (go))))
 (define (with-caller f go) (%seg-bind (run-rec (cur-realm) f (home-realm) (cur-world)) (fn (u) (go))))
-(define (now-slot slot) (%load (cur-realm) slot))
 (define REALM-KEY (mk-privkey (quote realm)))

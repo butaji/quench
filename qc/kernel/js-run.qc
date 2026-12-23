@@ -72,7 +72,7 @@
 (define (settled-check p) (if (%null? p) 0 (if (%eq? (%load (%load p 3) 0) (quote rejected)) (js-throw (%load (%load p 3) 1)) 0)))
 (define (js-run-with p body) (%seg-bind (run-rec p NULL p (world-new)) (fn (u) (js-run-in body))))
 (define (js-run-in body)
-  (let* ((w (cur-world)) (r (outcome "Uncaught " (fn () (begin (on-overflow (fn (u) (throw-error (now-slot (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (mkglobals w) (%store (home-realm) (R-GLOBAL-LEX) (tbl-new 0))
+  (let* ((w (cur-world)) (r (outcome "Uncaught " (fn () (begin (on-overflow (fn (u) (throw-error (%load (cur-realm) (R-RANGEERRP)) (quote "Maximum call stack size exceeded")))) (mkglobals w) (%store (home-realm) (R-GLOBAL-LEX) (tbl-new 0))
                                               (let ((p (body))) (begin (run-jobs w) (settled-check p))))))))
     (if (%eq? r EMPTY) (outcome "Uncaught (in promise) " (fn () (unhandled-check w))) r)))
 (define (outcome said body)

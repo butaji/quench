@@ -81,7 +81,7 @@
   (let ((r (try-run (fn (env) (thunk)) (quote ()))))
     (if (%eq? (%car r) OK) (%cdr r) (begin (iter-close-quiet rec #f) (js-throw (%cdr r))))))
 
-(define (col-iter h slot cls kind) (let ((st (%alloc 3))) (begin (%store st 0 (om-cur h)) (%store st 1 0) (%store st 2 kind) (mkobj (now-slot slot) cls st))))
+(define (col-iter h slot cls kind) (let ((st (%alloc 3))) (begin (%store st 0 (om-cur h)) (%store st 1 0) (%store st 2 kind) (mkobj (%load (cur-realm) slot) cls st))))
 (define (col-iter-step cls this)
   (let ((st (if (cls? this cls) (%load this 3) (throw-type (quote incompatible-receiver)))))
     (if (%null? (%load st 0)) (iter-result (quote ()) #t)
