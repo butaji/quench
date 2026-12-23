@@ -37,8 +37,8 @@
   ((Collected = collected) (name sym) (at int)))
 (data (Scope list) ((Scope = scope) (entries (seq Entry)) (root ChunkRoot)))
 
-(define F-UP 0) (define F-THIS 1) (define F-EXTRA 2) (define F-SLOTS 3)
-(define X-REST 0) (define X-ROPES 1) (define X-CELLS 2)
+(cells F-UP F-THIS F-EXTRA F-SLOTS)
+(cells X-REST X-ROPES X-CELLS)
 (define NO-CELL (box (quote ())))
 (sig extra-new (-> (int (seq Value)) Extra))
 (define (extra-new n vals)

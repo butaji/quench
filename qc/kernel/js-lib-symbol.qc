@@ -29,8 +29,10 @@
 (define (symbol-this v) (this-symbol v))
 (sig symbol-to-prim (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
 (define (symbol-to-prim this args nt) (symbol-this this))
+(sig symbol-desc (-> (JSSymbol) (or sym nil)))
+(define (symbol-desc s) (match s ((Own d) d) ((Registered d) d)))
 (sig symbol-desc-get (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue))
-(define (symbol-desc-get this args nt) (sym-text (symbol-this this)))
+(define (symbol-desc-get this args nt) (symbol-desc (symbol-this this)))
 
 (define (symbol-static-rows r)
   (list (bi1 "for" 1 this-any arg-str sym-for-row)

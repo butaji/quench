@@ -10,7 +10,7 @@
       (def-data P SYM-TOSTRINGTAG "Intl.DisplayNames" 4)
       (def-builtins P (list (bi1 (quote of) 1 this-any arg-any dn-of-call)
                             (bi0 (quote resolvedOptions) 0 this-any dn-resolved)))
-      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any dtf-supported-of)))
+      (def-builtins C (list (bi2 (quote supportedLocalesOf) 1 this-any arg-any arg-any intl-supported-row)))
       I)))
 
 (define (dn-ctor this args nt) (dn-construct nt (arg args 0) (arg args 1)))
