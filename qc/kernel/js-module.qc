@@ -52,7 +52,7 @@
 (define (mod-parse w path src)
   (match ((%load (home-realm) (R-PARSE)) src path (quote module))
     ((ParseErr message) (throw-syntax message))
-    ((ParseOk items callers) (mod-register w path items callers))))
+    ((ParseOk items callers _) (mod-register w path items callers))))
 (define (mod-typed w key path type src)
   (let ((rec (mod-block w key (mod-namespace) (quote ())))) (begin (mod-enter! w key rec) (mod-synth rec (type-value type src)) rec)))
 (define (mod-synth rec v)
