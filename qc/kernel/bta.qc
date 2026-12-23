@@ -478,7 +478,7 @@
 (define (copy-binds fx bs ids encl)
   (if (if (%null? bs) 1 (%null? ids)) (quote ())
       (let ((e (copy fx (cadr (%car bs)) encl)))
-        (begin (init-at! (%car ids) e) (%cons (list (%car ids) e) (copy-binds fx (%cdr bs) (%cdr ids) encl))))))
+        (begin (if (if (%eq? (%car e) (quote O)) (%eq? (cadr e) (quote %alloc)) #f) (int-at! COPY-OF (%car ids) (%car (%car bs))) 0) (init-at! (%car ids) e) (%cons (list (%car ids) e) (copy-binds fx (%cdr bs) (%cdr ids) encl))))))
 (define (init-of fx t) (if (%eq? (%car t) (quote V)) (let ((e (%load (%load fx INITN) (cadr t)))) (if (%eq? (%kind e) (quote list)) (init-of fx e) t)) t))
 (define (bind-params fx ps as) (if (if (%null? ps) 1 (%null? as)) 0 (begin (upd fx A1 (%car ps) (%car as)) (bind-params fx (%cdr ps) (%cdr as)))))
 (define (reach fx edges todo target) (begin (int! RWALK (%add (%load (%load fx NUMS) RWALK) 1)) (reach-from fx edges todo target)))
