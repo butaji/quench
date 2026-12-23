@@ -34,7 +34,7 @@
 (data (DictKey bare) (AnyInt (v int)) (AnyNum (v float)) (AnySym (v sym)) (AnyNil (v nil)) (AnyList (v list)) (AnyFn (v fn)) (AnyBlock (v block)))
 (data (DictItem bare) (ItemEntry (v Entry)) (ItemIndex (v int)) (ItemNone (v nil)))
 (data (WeakItem bare) (WeakIs (v JSValue)))
-(data RunRec (RunRec (realm Realm) (caller (or JSObject Sentinel)) (prim Realm) (world World) (rows Rows run-rows)))
+(data RunRec (RunRec (realm Realm) (caller (or JSObject Sentinel)) (prim Realm run-prim) (world World) (rows Rows run-rows)))
 (data (LexSlots bare) (LexWords (words (block (rest (or nil (pair sym GlobalLex)))))))
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
