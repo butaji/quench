@@ -37,7 +37,7 @@
 (data (LexTable bare) (LexIn (words (block int LexSlots))))
 (data (SymBody bare) (SymWords (words (block (rest (or nil (pair sym JSSymbol)))))))
 (data (SymTab bare) (SymIn (words (block int SymBody))))
-(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter)) (watched (or Fixing nil))))
+(data (World state) (World (jobs (seq (-> () JSValue))) (due (seq (-> () JSValue))) (unhandled (seq (class promise))) (kept (seq JSValue)) (symbols SymTab) (mods ModTree) (modsrc (or JSObject nil)) (agents (seq Cell)) (ready (seq (pair Cell (-> () RawStep)))) (reports (seq JSValue)) (main-blocks bool) (waiters (seq Waiter)) (watched (or Fixing nil)) (host (or JSObject nil))))
 (data (Realm state) (Realm
   (global JSObject) (global-lex LexTable) (eval (or JSObject nil)) (rxleg (or LegCell nil)) (promc (or JSObject nil)) (arrnext (or JSObject nil))
   (arrvals (or JSObject nil)) (parse (-> (sym sym Goal) ParseOut)) (mainpath sym) (agent (or Cell nil)) (objp JSObject)
