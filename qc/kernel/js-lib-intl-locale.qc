@@ -279,7 +279,7 @@
         (else (loc-lookup tab (%cdr ks) dflt))))
 (define (loc-max-triple T lg sc rg)
   (let ((m (loc-lookup (cldr-likely) (loc-max-keys lg sc rg) (quote ()))))
-    (if (%null? m) (list lg sc rg) (loc-triple-of (%car m) lg sc rg))))
+    (if (%null? m) (list lg sc rg) (loc-triple-of m lg sc rg))))
 (define (loc-triple-of m lg sc rg)
   (let ((ms (intl-split m)))
     (list (if (%eq? lg "und") (loc-piece ms) lg)
