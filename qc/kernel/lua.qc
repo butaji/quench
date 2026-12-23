@@ -1,3 +1,4 @@
+(data (Value bare) (Nothing (v nil)) (Whole (v int)) (Real (v float)) (Word (v sym)) (Call (v (-> ((seq any) (seq Value)) (seq Value)))) (Thread (v list)) (Object (v block)))
 (define (prog) (%load (%seg-ask) R-PROG))
 (define (globals) (%load (prog) S-G))
 (define TM-NUM 1)
