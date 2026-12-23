@@ -24,6 +24,7 @@
   ((Marked = flag) (what sym))
   ((Mode = mode) (strict Truth) (callers Truth))
   ((InnerNames = inner) (names WordSet))
+  ((FnNodes = nodes) (nodes (seq Tree)))
   ((InModule = module) (path sym))
   ((OfRealm = realm) (mark sym))
   ((Heated = heated) (heat (or Heat nil)) (types Types)))
