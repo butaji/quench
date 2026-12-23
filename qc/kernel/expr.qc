@@ -34,6 +34,7 @@
 (define (exprs-in d op?) (-> (Term (-> (sym) bool)) (seq Expr)) (if (pair? d) (%cons (expr-of (%car d) op?) (exprs-in (%cdr d) op?)) (quote ())))
 (define (binds-in d op?) (-> (Term (-> (sym) bool)) (seq Bind))
   (if (pair? d) (%cons (Bind (named (kid (%car d) 0)) (expr-of (kid (%car d) 1) op?)) (binds-in (%cdr d) op?)) (quote ())))
+(define (name-is? e x) (-> (Expr sym) truth) (match e ((Name y) (%eq? y x)) (else #f)))
 (define (bind-name b) (match b ((Bind x _) x)))
 (define (bind-value b) (match b ((Bind _ e) e)))
 (define (bind-names bs) (map bind-name bs))

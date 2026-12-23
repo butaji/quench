@@ -1,4 +1,6 @@
-(define (rows-new fs) (-> ((seq Fixed)) Rows)
+(define (rows-new fs) (-> ((seq Fixed)) Rows) (if (%null? fs) NO-ROWS (rows-for fs)))
+(define NO-ROWS (rows-for (quote ())))
+(define (rows-for fs) (-> ((seq Fixed)) Rows)
   (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
         (row2-new (count-of-params 2 fs)) (row3-new (count-of-params 3 fs))))
 (define WATCHED 32)

@@ -209,7 +209,6 @@
     ((Op op es) (if (if (%eq? op (quote %store)) #t (%eq? op (quote %at!)))
                     (if (if (name-is? (nth-expr es 0) x) (not (name-is? (nth-expr es 2) x)) #f) (lit-int (nth-expr es 1)) -1) -1))
     (else -1)))
-(define (name-is? e x) (-> (Expr sym) truth) (match e ((Name y) (%eq? y x)) (else #f)))
 (define (op-args e) (-> (Expr) (seq Expr)) (match e ((Op _ es) es) (else (quote ()))))
 (define (slot-in slots i) (-> ((seq (pair int Expr)) int) (or nil (pair Expr nil)))
   (if (pair? slots) (if (%eq (%car (%car slots)) i) (%cons (%cdr (%car slots)) (quote ())) (slot-in (%cdr slots) i)) (quote ())))

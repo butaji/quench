@@ -11,7 +11,7 @@
 (define (later-lines info) (%shr info 41))
 (define (later-info cx strict facts line lines) (%or cx (%or (%shl strict 15) (%or (%shl facts 16) (%or (%shl line 19) (%shl lines 41))))))
 (define (later-fits? from size line lines) (if (%lt from 1073741824) (if (%lt size 1073741824) (if (%lt line 4194304) (%lt lines 524288) #f) #f) #f))
-(define (file-ends? name end) (let ((n (%byte-len name)) (m (%byte-len end))) (if (%lt n m) #f (%eq? (%slice name (%sub n m) n) end))))
+(define (file-ends? name end) (let ((n (%byte-len name)) (m (%byte-len end))) (if (if (%lt m n) (%eq (%symbyte name (%sub n m)) (%symbyte end 0)) #f) (%eq? (%slice name (%sub n m) n) end) #f)))
 (define (file-either? name a b) (if (file-ends? name a) #t (file-ends? name b)))
 (define (module-file? name) (file-either? name ".mjs" ".mts"))
 (define (ts-file? name) (file-either? name ".ts" ".mts"))

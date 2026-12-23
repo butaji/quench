@@ -227,10 +227,8 @@
   (if (%null? parts) (quote ())
       (let ((p (%car parts)))
         (if (%eq? (%car p) "_sep")
-            (%cons (list "literal" (dur-sep-of k n pat) (quote ())) (dur-fix (%cdr parts) (%add k 1) n pat))
+            (%cons (list "literal" (lf-sep (%add k 1) n pat) (quote ())) (dur-fix (%cdr parts) (%add k 1) n pat))
             (%cons p (dur-fix (%cdr parts) k n pat))))))
-(define (dur-sep-of k n pat)
-  (cond ((%eq? n 2) (%car pat)) ((%eq? k (%sub n 2)) (%car (%cdr (%cdr pat)))) (else (%car (%cdr pat)))))
 
 (define (dur-unit acc i txt one? shown neg ustyle loc)
   (if shown
