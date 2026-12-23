@@ -115,7 +115,6 @@
 (define (result-read st h)
   (if (if (sym? h) (pair? (def-of st h)) #f) (begin (note-read st h) (shape-in (%load st R-RESULTS) h))
       (let ((c (kin-seen st h))) (begin (note-read st (kin-key st c)) (result-shape st c)))))
-(define (single? xs) (if (pair? xs) (%null? (%cdr xs)) 0))
 (define (arg-shape st c i) (if (%eq c 0) (quote none) (let ((r (root st c))) (if (%eq r OUT) (quote none) (let* ((row (kin-at st r)) (ss (%load row K-SHAPES))) (shape-at ss i))))))
 (define (shape-at ss i) (if (%null? ss) (quote never) (if (%eq i 0) (%car ss) (shape-at (%cdr ss) (%sub i 1)))))
 (define (result-shape st c) (if (%eq c 0) (quote none) (let ((r (root st c))) (if (%eq r OUT) (quote none) (let* ((row (kin-at st r)) (s (%load row K-SHAPE))) s)))))

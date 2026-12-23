@@ -38,6 +38,7 @@
 (define (not x) (if x #f #t))
 (define (pair? x) (if (%null? x) #f (%eq? (%kind x) (quote list))))
 (define (sym? x) (%eq? (%kind x) (quote sym)))
+(define (same-truth? a b) (if a (if b #t #f) (if b #f #t)))
 (define (within? c lo hi) (if (%le lo c) (%le c hi) #f))
 (define (digit? c) (within? c 48 57))
 (define (clamp n lo hi) (cond ((%lt n lo) lo) ((%lt hi n) hi) (else n)))
