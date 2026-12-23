@@ -253,11 +253,11 @@ pub fn told() -> std::io::Result<u64> {
         let mut span = Span { file: file.try_clone()?, at: *at, len: file.metadata()?.len() - *at };
         if span.len < PAGE as u64 { std::thread::yield_now(); return Ok(u64::from(child.try_wait()?.is_some())) }
         let head = head(&span);
-        let len = head.map_or(PAGE as u64, |h| h[10]);
+        let len = head.as_ref().map_or(PAGE as u64, |h| h[10]);
         if span.len < len { return Ok(0) }
         (span.len, *at) = (len, *at + len);
         REST.set(Some(span));
-        Ok(1 + u64::from(head.is_some()))
+        Ok(1 + u64::from(head.is_ok()))
     })
 }
 
@@ -333,16 +333,44 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> { run_image(Span::whole(path)?, args, say) }
+/// Runs the image at PATH beside whatever this process runs.
+pub fn run_file(path: &str, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
+    let image = Span::whole(path)?;
+    let Done(_m, w) = run_with(args, move || run_here(image, forced))?;
+    say(W(w))
+}
 
 /// Runs IMAGE and gives its value as SAY makes it a text.
 pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, String>) -> Result<String, String> {
-    let Done(m, w) = run_with(args, move || run_here(image, |w| if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 }))?;
-    let v = say(W(w));
-    drop(m);
-    v
+    let (mut image, mut said) = (Some(image), Err(String::new()));
+    super::sys::set_args(&args);
+    on_stack(&mut || said = run_here(image.take().unwrap(), forced).and_then(|Done(m, w)| { std::mem::forget(m); say(W(w)) }));
+    said
 }
 
+/// Calls RUN on a stack as large as a compiler needs. A process that runs one program needs no second thread for it.
+fn on_stack(mut run: &mut dyn FnMut()) {
+    extern "C" fn enter(run: &mut &mut dyn FnMut()) { run() }
+    let room = STACK_BYTES.min(super::mem::room() as usize) & !(PAGE - 1);
+    unsafe {
+        let low = libc::mmap(std::ptr::null_mut(), room, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0);
+        if low == libc::MAP_FAILED || libc::mprotect(low, SEG_PAGE, libc::PROT_NONE) != 0 { die("no room for the stack") }
+        stack_call(low as usize + room, enter, &mut run)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn stack_call(top: usize, f: extern "C" fn(&mut &mut dyn FnMut()), run: &mut &mut dyn FnMut()) {
+    core::arch::naked_asm!("push rbp", "mov rbp, rsp", "mov rsp, rdi", "mov rdi, rdx", "call rsi", "mov rsp, rbp", "pop rbp", "ret")
+}
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn stack_call(top: usize, f: extern "C" fn(&mut &mut dyn FnMut()), run: &mut &mut dyn FnMut()) {
+    core::arch::naked_asm!("stp x29, x30, [sp, #-16]!", "mov x29, sp", "mov sp, x0", "mov x0, x2", "blr x1", "mov sp, x29", "ldp x29, x30, [sp], #16", "ret")
+}
+
+fn forced(w: W) -> u64 { if is_fn(w) { apply1(w.0, W::NIL.0) } else { w.0 } }
 fn is_fn(w: W) -> bool { w.is_ptr() && super::mem::kind_of(w) == super::mem::K_CLO }
 
 fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send + 'static) -> Result<Done, String> {
@@ -362,14 +390,13 @@ pub const OPS_FINGERPRINT: u64 = {
 };
 
 /// The header words of an image.
-fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
-    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC))?;
-    Some(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
+fn head(span: &Span) -> Result<[u64; HEAD / 8], String> {
+    let b = span.read(0, HEAD).ok().filter(|b| b.starts_with(MAGIC)).ok_or("not a native image")?;
+    Ok(std::array::from_fn(|i| u64::from_le_bytes(b.as_chunks().0[i])))
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
-    let head = head(span).ok_or("not a native image")?;
+fn map_in(span: &Span, head: [u64; HEAD / 8], runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
     let word = |i: usize| head[i];
     let (table, code_len, statics_len) = (word(1), word(2), word(3));
     if word(4) != OPS_FINGERPRINT {
@@ -388,8 +415,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
     if runtime.is_some() {
         TABLE.set(table);
         KEY.set(word(7));
-        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
-        REST.set((rest.len > 0).then_some(rest));
+        if span.len > end as u64 { REST.set(Some(Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 })) }
     }
     CODE_NEXT.set((word(5) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = code::Arena::file(word(5) as usize, &span.file, span.at + code_at as u64, code_len as usize).map_err(|e| e.to_string())?;
@@ -405,10 +431,11 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
 
 #[inline(never)]
 fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
-    let base = head(&span).map(|h| h[5]).filter(|b| HOST_BASES.contains(b));
+    let head = head(&span)?;
+    let base = Some(head[5]).filter(|b| HOST_BASES.contains(b));
     HOST.set(base.unwrap_or(0));
-    let mut m = Mem::at(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
-    let code = map_in(&span, Some(&mut m))?;
+    let mut m = Mem::bare(base.unwrap_or(CODE_BASE) + STATICS_AFTER);
+    let code = map_in(&span, head, Some(&mut m))?;
     APPLY1.set(code.entry(1));
     MEM.set(&m);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
@@ -421,7 +448,7 @@ fn run_here(span: Span, finish: fn(W) -> u64) -> Result<Done, String> {
 /// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
     let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
-    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
+    let code = std::mem::ManuallyDrop::new(map_in(&span, head(&span)?, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }

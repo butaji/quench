@@ -3,7 +3,7 @@
 (data (Level bare) (LevelOf (of (pair Pos Called))))
 (data (Resumed bare) (ResumedWith (of (pair Value (seq Value)))))
 (data (Handler bare) (HandlerIs (by Value)))
-(data (LuaSession state) (LuaSession (facts LuaFacts) (nest int) (ending Ending)))
+(data (LuaSession (made session-new)) (LuaSession (facts LuaFacts) (nest int) (ending Ending)))
 (cells S-FACTS S-NEST S-ENDING)
 (define (session) (-> () LuaSession) (%load (%seg-ask) R-SESSION))
 (data (LuaRun (made rec-new))

@@ -3,19 +3,20 @@
 
 use std::io::Write;
 
-use ql::kernel::{image, native::{run_file, run_image}, outcome};
+use ql::kernel::{image, native::run_image, outcome};
 
 fn run(args: Vec<String>) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
-    // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
-    if let Some(span) = image::program(&exe, "*")? { return run_image(span, [&args[..1], &[String::new()], &args[1..]].concat(), outcome).map(|said| print!("{said}")) }
     let node = args.first().is_some_and(|me| me.ends_with("node"));
     let rest = match args.get(1..).unwrap_or_default() { [m, rest @ ..] if m == "--no-jit" || m == "--compile" => rest, all => all };
-    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) }.ok_or("usage: quench [--no-jit] FILE [ARGS...]")?;
-    let ext = if node { "node" } else { file.rsplit_once('.').map_or(file.as_str(), |(_, e)| e) };
+    let file = match rest { [e, _, file, ..] if e == "-e" => Some(file), all => all.first().or(args.first().filter(|_| node)) };
+    let ext = if node { "node" } else { file.map_or("", |f| f.rsplit_once('.').map_or(f, |(_, e)| e)) };
     match image::program(&exe, ext)? {
-        Some(span) => run_image(span, args, outcome),
-        None if ext == "img" => run_file(file, args[1..].to_vec(), outcome),
+        // `quench aot` packs one program behind its runtime: the empty name asks that runtime for it.
+        Some((span, true)) => run_image(span, [&args[..1], &[String::new()], &args[1..]].concat(), outcome),
+        Some((span, _)) => run_image(span, args, outcome),
+        None if file.is_none() => Err("usage: quench [--no-jit] FILE [ARGS...]".into()),
+        None if ext == "img" => run_image(image::Span::whole(file.unwrap())?, args[1..].to_vec(), outcome),
         None => Err(format!("this quench has no program for .{ext} files")),
     }.map(|said| print!("{said}"))
 }
