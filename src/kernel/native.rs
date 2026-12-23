@@ -34,7 +34,7 @@ fn die(msg: &str) -> ! {
     std::process::exit(1)
 }
 
-fn fault_text(code: u64, w: W) -> String {
+pub fn fault_text(code: u64, w: W) -> String {
     match code & 15 {
         1 => format!("expected an int, got {}", show(w)),
         2 => format!("expected a float, got {}", show(w)),
@@ -105,8 +105,8 @@ fn refill(bytes: u64) {
 
 fn op(name: u64, args: &[u64]) -> u64 {
     let i = match op_at(name) { 0 => die(&format!("unknown op {}", show(datum(name)))), k => k as usize - 1 };
-    let f = super::ops::OPS[i].2;
-    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::OPS[i].1) };
+    let f = super::ops::OPS[i].1;
+    let args: &[W] = unsafe { std::slice::from_raw_parts(args.as_ptr().cast(), super::ops::ARITY[i]) };
     retry(|m| f(m, args)).0
 }
 

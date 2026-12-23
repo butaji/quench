@@ -3,7 +3,7 @@
 # It merges the tip, runs the push check on the merged tree and pushes only on "check: PASS".
 set -euo pipefail
 B=v2-experimental
-CHECK=(./target/release/qx check all lua54 laws test262 --list tests/push-262.txt)
+CHECK=(./target/release/qx check all lua54 laws heap lua-heap test262 --list tests/push-262.txt)
 # Files the check itself writes back. The limits file only ever goes down (a row writes a lower count it measured):
 # after a green check its lowered rows are committed and go out with this push; otherwise both are restored.
 WRITTEN=(qc/qx/quench-limits.qc tests/push-262.txt)
