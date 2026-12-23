@@ -15,7 +15,7 @@
 (define (W-AGENTS) 7) (define (W-READY) 8) (define (W-REPORTS) 9) (define (W-MAIN-BLOCKS) 10) (define (W-WAITERS) 11)
 (define (world-new)
   (let ((w (fill-nil (%alloc 12) 0)))
-    (begin (%store w (W-SYMBOLS) (tbl-new 0)) (%store w (W-MODS) (tbl-new 0)) (%store w (W-MAIN-BLOCKS) #t) w)))
+    (begin (%store w (W-SYMBOLS) (tbl-new 0)) (%store w (W-MAIN-BLOCKS) #t) w)))
 (sig realm-keep! (-> (Realm int any) any))
 (changes realm-keep! r)
 (define (realm-keep! r slot v) (%store r slot v))

@@ -129,6 +129,8 @@
 (define RAWRESULT (%cons (quote rawresult) 0))
 (define (gen-method mode) (fn (this args nt) (if (cls? this (quote generator)) (gen-result (gen-resume this mode (first args))) (throw-type (quote not-generator)))))
 (define (gen-result r) (let ((v (%car r))) (if (if (pair? v) (%eq? (%car v) RAWRESULT) #f) (unmarked v) (iter-result (unmarked v) (%cdr r)))))
+(sig rethrow (-> (any) never))
+(define (rethrow v) (raise v))
 (define (unmarked v) (if (pair? v) (if (pair? (%car v)) (%cdr v) v) v))
 (define (why-of r) (match r ((Failed e) (unmarked e)) ((Asked _ _) (throw-type (quote cannot-block))) ((Ended v) v)))
 
