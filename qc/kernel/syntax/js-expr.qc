@@ -157,7 +157,7 @@
 (define (arrow-of-head cx h v) (match h ((ArrowHead a async items) (if (if async (not (in-async? cx)) 0) (let ((r (params (cx-on cx (IN-ASYNC)) (nx (lx-skip (tsrc v) a 0 a))))) (arrow cx a 1 (%car r) (%cdr r))) (begin (if (wait-in wait-e items) (unexpected) 0) (arrow cx a async (head-params items) v)))) (else (unexpected))))
 (define (head-params xs) (if (%null? xs) (quote ()) (match (%car xs) ((Spread e comma) (if (plain-last? (%cdr xs) comma e) (list (Rest (to-pattern e))) (unexpected))) (else (%cons (to-pattern (%car xs)) (head-params (%cdr xs)))))))
 (define (arrow cx a async ps z) (-> (int int int (seq Target) Token) (pair Expr Token))
-  (let ((b (nx z)) (bcx (cx-bits (cx-off (cx-on cx (IN-FN)) (%or (IN-PARAMS) (%or (IN-GEN) (IN-STATIC)))) (IN-ASYNC) async))) (if (tk? b (quote {)) (let* ((r (body-until (inside bcx) (nx b) (quote }))) (end (%cdr r))) (arrow-node a ps (%car r) 0 async (tend end) (nx end))) (let* ((r (assign-expr bcx b)) (u (%cdr r))) (arrow-node a ps (list (ExprStmt (%car r) (line-at b))) 1 async (tprev u) u)))))
+  (let ((b (nx z)) (bcx (cx-bits (cx-off (cx-on cx (IN-FN)) (%or (IN-PARAMS) (%or (IN-GEN) (IN-STATIC)))) (IN-ASYNC) async))) (if (tk? b (quote {)) (let* ((r (body-until (inside bcx) (nx b) (quote }))) (end (%cdr r))) (arrow-node a ps (%car r) 0 async (tend end) (nx end))) (let* ((r (assign-expr bcx b)) (u (%cdr r))) (arrow-node a ps (list (ExprStmt (%car r) (tstart b))) 1 async (tprev u) u)))))
 (define (arrow-node a ps body expr async z u) (%cons (Arrow ps body expr async (text-in (tsrc u) a z)) u))
 (define (wait-in f xs) (if (%null? xs) 0 (%or (f (%car xs)) (wait-in f (%cdr xs)))))
 (define (wait-opt e) (if (%null? e) 0 (wait-e e)))
