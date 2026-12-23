@@ -57,7 +57,7 @@
   (let ((e (held-entry c)))
     (if (if (%null? e) #f (if (%eq (tbl-count (realm-lex rm)) (held-lexes c)) (entry-live? e) #f)) (entry-get e (realm-g rm)) (global-find c name rm absent))))
 (define (global-find c name rm absent) (-> ((or GlobalSite nil) sym Realm (-> (sym) JSValue)) JSValue) (changes c)
-  (let* ((lex (realm-lex rm)) (l (lex-lookup lex name)) (g (realm-g rm)))
+  (let* ((lex (realm-lex rm)) (g (realm-g rm)) (l (lex-lookup lex name)))
     (if (not (%null? l)) (lex-read l)
         (let ((e (own-entry g name)))
           (if (%null? e) (if (proto-has g name) (obj-get g name g) (absent name))
