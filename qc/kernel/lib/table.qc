@@ -52,6 +52,8 @@
 (define (tbl-filled rows put)
   (let* ((t (tbl-new 0)) (go (fn (rs) (if (%null? rs) t (begin (put t (%car rs)) (go (%cdr rs))))))) (go rows)))
 (define (tbl-of rows) (tbl-filled rows (fn (t r) (tbl-put! t (%car r) (%cdr r)))))
+(define (tbl-groups rows)
+  (tbl-filled (rev-onto rows (quote ())) (fn (t r) (tbl-put! t (%car r) (%cons (%cdr r) (tbl-get t (%car r) (quote ())))))))
 (define (tbl-set-of xs) (tbl-filled xs (fn (t x) (tbl-put! t x #t))))
 
 (define (tbl-tally rows hash eq)
