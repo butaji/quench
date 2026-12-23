@@ -1,11 +1,13 @@
--- A loop that keeps running goes on in compiled code from the iteration where it stands: the compiler's image is mapped then, and every answer stays the same.
-local function mapped()
-  for l in io.lines("/proc/self/status") do
-    local kb = l:match("^RssFile:%s*(%d+)")
-    if kb then return tonumber(kb) end
+-- A loop that keeps running goes on in compiled code from the iteration where it stands: its code comes from the compiler beside the program, and every answer stays the same.
+local function executable()
+  local n = 0
+  for l in io.lines("/proc/self/maps") do
+    local from, to = l:match("^(%x+)%-(%x+) ..x")
+    if from then n = n + tonumber(to, 16) - tonumber(from, 16) end
   end
+  return n
 end
-local first = mapped()
+local first = executable()
 local function check(name, run, want)
   for _ = 1, 6 do
     local got = run()
@@ -22,5 +24,5 @@ local text = "a text of more than forty bytes is one object in the whole program
 check("text", function()
   local t for i = 1, 3000000 do t = "a text of more than forty bytes is one object in the whole program" end return string.format("%p", t)
 end, string.format("%p", text))
-assert(mapped() > 2 * first, "nothing was compiled")
+assert(executable() > first, "nothing was compiled")
 print("hot loop ok")
