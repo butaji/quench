@@ -21,19 +21,20 @@ merge_limits() {
     <(git show ":3:${WRITTEN[0]}" | rows) <(git show ":2:${WRITTEN[0]}" | rows) > "${WRITTEN[0]}"
 }
 # The type file is a set of forms: a form that one side deleted goes, one that a side added stays.
-# A name that then has two different forms was changed on both sides: a real conflict.
+# A name that got a different new form on each side is a real conflict.
 SHAPES=qc/shapes.qc
-forms() { git show ":$1:$SHAPES" | sed 's/ (\(type\|takes\|gives\|sig\|changes\|fills\) /\n\x01(\1 /g'; }
+forms() { git show ":$1:$SHAPES" | sed 's/^(/\x02(/; s/ (\(type\|takes\|gives\|sig\|changes\|fills\) /\n\x01(\1 /g'; }
 merge_shapes() {
   in_conflict "$SHAPES" || return 0
   local d; d=$(mktemp -d)
   forms 2 > "$d/ours"; forms 1 > "$d/base"; forms 3 > "$d/theirs"
   { git merge-file -p --union "$d/ours" "$d/base" "$d/theirs"; } > "$d/both"
-  awk 'FILENAME==ARGV[1] { b[$0]; next } FILENAME==ARGV[2] { o[$0]; next } FILENAME==ARGV[3] { t[$0]; next }
-       !/^\x01/ { print; next } ($0 in b) && !(($0 in o) && ($0 in t)) { next } seen[$0]++ { next }
-       { k=$1" "$2; if ($1!="\x01(changes" && $1!="\x01(fills" && k in name) { print "push: changed on both sides: " k > "/dev/stderr"; bad=1 } name[k]; print }
+  awk '{ f=substr($0,2) } FILENAME==ARGV[1] { b[f]; next } FILENAME==ARGV[2] { o[f]; next } FILENAME==ARGV[3] { t[f]; next }
+       !/^[\x01\x02]/ { print; next } (f in b) && !((f in o) && (f in t)) { next } seen[f]++ { next }
+       !(f in b) && (f in o) != (f in t) { split(f,w," "); k=w[1]" "w[2]; side=(f in o) ? 1 : 2; if (from[k]+0 == 3-side) { print "push: changed on both sides: " k > "/dev/stderr"; bad=1 } from[k]=side }
+       { print }
        END { exit bad }' "$d/base" "$d/ours" "$d/theirs" "$d/both" > "$d/merged" || return 1
-  sed -z 's/\n\x01(/ (/g' "$d/merged" > "$SHAPES"
+  sed -z 's/\n\x01(/ (/g; s/\x02(/(/g' "$d/merged" > "$SHAPES"
 }
 
 merge_tip() {
