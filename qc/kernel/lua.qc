@@ -545,7 +545,7 @@
            (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 (quote ()) (quote ()) (quote ()) (xfer-new (quote ())))
                       (fn (y) (begin (%store got 0 (program-end (guarded body))) (%cons OK (quote ())))))
            (%load got 0))))
-(define (program-ready) (let ((st (program-new))) (begin (in-program st (fn () (begin (fill-globals! st) (quote ())))) st)))
+(define (program-ready) (let ((st (program-new))) (begin (in-program st (fn () (begin (fill-globals! st) (gc-set S-FLOOR (%mul 16 BLOCK-BYTES)) (quote ())))) st)))
 (changes lua-main prog)
 (define (lua-main parse fx source args)
   (begin (%store (prog) S-PARSE parse)
@@ -558,7 +558,7 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) fx #f)))
-                     (begin (heap-budget! (min-int (gc-st S-FLOOR) (%mul 16 BLOCK-BYTES)))
+                     (begin (gc-set S-BUDGET (gc-st S-FLOOR))
                             (call-value chunk (quote ()) (quote ()))
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
