@@ -22,7 +22,7 @@ pub fn set_args(args: &[String]) {
 
 pub fn build(m: &Mem, v: &Value) -> Result<W, Fault> {
     m.reserve(words(v) * mem::WORD)?;
-    place(m, v, &mut std::collections::HashMap::new())
+    place(m, v, &mut Default::default())
 }
 
 fn words(v: &Value) -> u64 {
@@ -36,23 +36,24 @@ fn words(v: &Value) -> u64 {
     }
 }
 
-fn place(m: &Mem, v: &Value, labels: &mut std::collections::HashMap<u32, W>) -> Result<W, Fault> {
+/// Each name is placed once and shared: placed data is given, never written.
+fn place(m: &Mem, v: &Value, seen: &mut (std::collections::HashMap<u32, W>, std::collections::HashMap<*const String, W>)) -> Result<W, Fault> {
     match v {
         Value::Int(i) => m.mk_int(*i),
         Value::Float(f) => Ok(W::float(*f)),
         Value::Bool(b) => Ok(if *b { W::TRUE } else { W::FALSE }),
-        Value::Sym(s) => m.alloc_str(s.as_bytes()),
+        Value::Sym(s) => match seen.1.get(&std::rc::Rc::as_ptr(s)) { Some(&w) => Ok(w), None => { let w = m.alloc_str(s.as_bytes())?; seen.1.insert(std::rc::Rc::as_ptr(s), w); Ok(w) } },
         Value::Bytes(b) => m.alloc_str(b),
         Value::Nil | Value::Obj(_) => Ok(W::NIL),
         Value::Block(l, ws) => {
             let w = m.alloc(mem::K_BLOCK, ws.len())?;
-            if let Some(l) = l { labels.insert(*l, w); }
-            for (i, v) in ws.iter().enumerate() { let x = place(m, v, labels)?; mem::set(w, i + 1, x) }
+            if let Some(l) = l { seen.0.insert(*l, w); }
+            for (i, v) in ws.iter().enumerate() { let x = place(m, v, seen)?; mem::set(w, i + 1, x) }
             Ok(w)
         }
-        Value::Ref(l) => Ok(labels.get(l).copied().unwrap_or(W::NIL)),
+        Value::Ref(l) => Ok(seen.0.get(l).copied().unwrap_or(W::NIL)),
         Value::Pair(p) => {
-            let (a, d) = (place(m, &p.0, labels)?, place(m, &p.1, labels)?);
+            let (a, d) = (place(m, &p.0, seen)?, place(m, &p.1, seen)?);
             let w = m.alloc(K_PAIR, 2)?;
             mem::set(w, mem::PAIR_CAR, a);
             mem::set(w, mem::PAIR_CDR, d);
