@@ -26,7 +26,7 @@
 (define (unfill! cx o n) (-> (PCx (or sym int) (or sym int)) int)
   (if (if (int? n) (young? cx o) #f)
       (let ((off (%mul 8 (%add n 1))) (code (code-at cx CUR)))
-        (if (unseen? code o off (frame-base cx)) (code! CUR (without-fill code o off)) 0))
+        (if (unseen? code o off (frame-base cx)) (code! cx CUR (without-fill code o off)) 0))
       0))
 (define (frame-base cx) (match (%load cx FRAME) ((Slots _ base _) base) (else 0)))
 (define (fill-of? x o off) (-> (data (or sym int) int) truth)
@@ -108,7 +108,7 @@
 (define (sized-size cx p kc) (half-is cx p (%div (HDR-SIZE-SHIFT) 8) (%shr kc (HDR-SIZE-SHIFT))))
 (define (sized-word cx x kc)
   (let ((w (bool->word cx (ieq cx (branch-word cx (tagged? cx x (TAG-PTR)) (fn () (branch-word cx (half-is cx x 0 kc) (fn () (as-bit cx (sized-size cx x kc))) (fn () (k! 0)))) (fn () (k! 0))) (k! 1)))))
-    (begin (if (sym? x) (obj! TESTS w (%cons (K-BLOCK) x)) 0) w)))
+    (begin (if (sym? x) (obj! cx TESTS w (%cons (K-BLOCK) x)) 0) w)))
 (define (kind-op cx x kw) (if (int? kw) (sized-word cx x (%and kw (HDR-LOW-MASK))) (kind-named cx x kw)))
 (define (kind-named cx x kw)
   (let* ((e (tab-get (words-in cx KCONSTS) kw)) (k (if (pair? e) (%cdr e) (quote ())))
@@ -168,7 +168,7 @@
            (if (%null? wide) (start! cx big (quote ()) 1) 0))))
 (define (kind-test-word cx x k kc)
   (let ((w (bool->word cx (tested cx (fn (th el) (kind! cx x k th el))))))
-    (begin (if (if (sym? x) (if (%eq kc 0) 0 1) 0) (obj! TESTS w (%cons kc x)) 0) w)))
+    (begin (if (if (sym? x) (if (%eq kc 0) 0 1) 0) (obj! cx TESTS w (%cons kc x)) 0) w)))
 (define (word0 cx p) (vl cx (list (quote load) (quote i64) (TRUSTED) p (%mul 8 (STR-BYTES)))))
 (define (word-at cx p i) (vl cx (list (quote load) (quote i64) (TRUSTED) (vl cx (list (quote iadd) p i)) (%mul 8 (STR-BYTES)))))
 (define (as-bit cx c) (vl cx (list (quote uextend) (quote i64) c)))
@@ -353,6 +353,8 @@
     (begin (op-fill t (op-coded OPS)) (op-fill t (op-arith)) (op-fill t (op-mem)) (op-fill t (op-cmp)) (op-fill t (op-sys)) (op-fill t (op-str)) (op-fill t (op-bytes)) t)))
 (define (str-guard cx w p yes no)
   (branch-word cx (tagged? cx w (TAG-PTR)) (fn () (branch-word cx (ieq cx (kind-byte cx p) (k! (K-STR))) yes no)) no))
+;; An op on text takes a sym: in a proven program its word is a string, and there is nothing to ask.
+(define (text-guard cx p yes no) (if (%lt 0 (num-at cx TYPED)) (yes) (str-guard cx p p yes no)))
 (define (index-raw cx i yes no)
   (if (raw? cx i) (yes i) (if (small-word? i) (yes (%shr (%shl i 16) 16)) (branch-word cx (tagged? cx i (TAG-INT)) (fn () (yes (payload cx i))) no))))
 (define (str-in-range? cx n p) (vl cx (list (quote icmp) (quote ult) n (payload cx (len-word cx p)))))
@@ -363,7 +365,7 @@
 (define (byte-read cx a b slow)
   (let ((w (bx cx a)))
     (let ((p w))
-      (raw-int cx (str-guard cx w p
+      (raw-int cx (text-guard cx p
         (fn () (index-raw cx b
           (fn (n) (branch-word cx (str-in-range? cx n p)
             (fn () (vl cx (list (quote uload8) (TRUSTED) (vl cx (list (quote iadd) p n)) (%mul 8 (STR-BYTES)))))
@@ -377,14 +379,14 @@
 (define (byte-write cx a b c slow)
   (let ((w (bx cx a)))
     (let ((p w))
-      (raw-int cx (str-guard cx w p
+      (raw-int cx (text-guard cx p
         (fn () (index-raw cx b
           (fn (n) (branch-word cx (str-in-range? cx n p)
             (fn () (index-raw cx c (fn (x) (put-byte! cx p n x)) slow))
             slow))
           slow))
         slow)))))
-(define (byte-len cx a slow) (let ((p (bx cx a))) (str-guard cx (bx cx a) p (fn () (len-word cx p)) slow)))
+(define (byte-len cx a slow) (let ((p (bx cx a))) (text-guard cx p (fn () (len-word cx p)) slow)))
 (define (hash-op cx a slow)
   (let ((w (bx cx a)))
     (let ((p w))

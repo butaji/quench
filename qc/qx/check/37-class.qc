@@ -14,6 +14,7 @@
         (CkAlone (quote raises-part.qc))
         (CkAloneWrong (quote raises-wrong.qc) "a function raised what its signature does not say")
         (CkAloneWrong (quote forgotten-field.qc) "a maker left a declared field out")
+        (CkAloneWrong (quote filled-short.qc) "a maker returned a block of one unfilled word as if it were empty")
         (CkAloneWrong (quote forgotten-slot.qc) "a slot was read as text before it was filled")
         (CkAloneWrong (quote stated-twice.qc) "two different signatures of one name were merged")
         (CkAloneWrong (quote never-equal.qc) "a bit compared with a bool was accepted, which is never equal")
