@@ -119,7 +119,7 @@
   (match l
     ((Words _ _ _ _ _) (if (%lt at 0) (whole-word! st l u put more) (put (word-at! st l at) more)))
     ((Record _ _ _ fs rest)
-      (let ((xs (if (%lt at 0) (app fs rest) (if (%lt at (len fs)) (nth1 fs at) rest)))) (if (%null? xs) (wrong! st l u more) (fold put more xs))))
+      (let ((xs (if (%lt at 0) (app (drop fs (%sub -1 at)) rest) (if (%lt at (len fs)) (nth1 fs at) rest)))) (if (%null? xs) (wrong! st l u more) (fold put more xs))))
     ((Open _ m) (if (%eq m 16) (put (any! st) more) (wrong! st l u more)))
     (else (wrong! st l u more))))
 (sig whole-word! (-> (State Type Type (-> (Type Pairs) Pairs) Pairs) Pairs))
