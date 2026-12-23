@@ -18,7 +18,7 @@
 (define (JS-PROGRAM) (quote tests/js-forms.js))
 (define (comp-first)
   (let ((t1 (run-jobs (list (mix-image)
-                            (job (quote qc) (quote qc) (offline-file (quote comp-spec) (FILES (quote spec)) (%sys-show (quote (spec ann svals)))) (quote ()))
+                            (job (quote qc) (quote qc) (offline-file (quote comp-spec) (FILES (quote specializer)) (%sys-show (quote (spec ann svals)))) (quote ()))
                             (job (quote free) (quote lua) (quote tests/coroutine-init.lua) (quote ()))
                             (job (quote qc) (quote js) (JS-PROGRAM) (quote ()))))))
     (CompParts (image-of (text-nth t1 0)) (text-nth t1 1) (text-nth t1 2) (text-nth t1 3))))

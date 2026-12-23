@@ -59,7 +59,7 @@
 (define (size-verdict made most) (if (< most (%byte-len (text-or-empty made))) (cat (list (itos (%byte-len (text-or-empty made))) (quote " bytes, at most ") (itos most))) #t))
 (data Terms (Terms (img sym) (spec sym) (power sym) (p1 sym) (ann sym) (ann-spec sym)))
 (define (mix-first) (run-jobs (list (mix-image)
-                                    (job (quote qc) (quote qc) (offline-file (quote off-spec) (FILES (quote spec)) (%sys-show (quote (spec ann svals)))) (quote ())))))
+                                    (job (quote qc) (quote qc) (offline-file (quote off-spec) (FILES (quote specializer)) (%sys-show (quote (spec ann svals)))) (quote ())))))
 (define (prog-parts) (list (EVAL-ON-PROG) (list (list (quote prog) (FACT)))))
 (define (mix-second img spec)
   (run-jobs (list (on-image img (quote off-power) (list (quote mix) (POWER) (quote ((n 5)))))
