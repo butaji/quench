@@ -67,14 +67,6 @@ fn program(src: &[u8]) -> Result<Rc<Term>, String> {
     })
 }
 
-thread_local! {
-    static COUNTS: RefCell<Option<Vec<(Name, u64, u64)>>> = const { RefCell::new(None) };
-    static LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-}
-
-fn count_start(limit: u64) { COUNTS.with(|c| *c.borrow_mut() = Some(Vec::new())); LIMIT.with(|l| l.set(limit)) }
-fn count_stop() -> Vec<(Name, u64, u64)> { COUNTS.with(|c| c.borrow_mut().take()).unwrap_or_default() }
-
 static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 pub fn set_root(path: &str) { let _ = ROOT.set(path.to_string()); }
@@ -99,10 +91,7 @@ pub fn allocated_words() -> u64 { ALLOCATED.get() }
 
 pub fn run_source(src: &[u8]) -> Result<Value, String> {
     let program = program(src)?;
-    let mut counts = COUNTS.with(|c| c.borrow_mut().take());
-    let v = walk::run(&program, Mem::new(), counts.as_mut(), LIMIT.with(|l| l.get()));
-    COUNTS.with(|c| if counts.is_some() { *c.borrow_mut() = counts });
-    v
+    walk::run(&program, Mem::new())
 }
 
 fn needs_literal(s: &str) -> bool {
