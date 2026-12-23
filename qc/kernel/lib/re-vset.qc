@@ -57,12 +57,12 @@
                   (quote (Basic_Emoji Emoji_Keycap_Sequence RGI_Emoji_Modifier_Sequence RGI_Emoji_Flag_Sequence RGI_Emoji_Tag_Sequence RGI_Emoji_ZWJ_Sequence))
                   (list name))))
 (define (emo-val name)
-  (let ((types (emo-types name)))
-    (fold (fn (line v) (emo-add (ucd-cells line) types v)) (%cons (quote ()) (quote ()))
-          (app (emo-lines "emoji-sequences.txt") (emo-lines "emoji-zwj-sequences.txt")))))
-(sig emo-add (-> ((seq sym) Hash (pair (seq (seq int)) (seq ReItem))) (pair (seq (seq int)) (seq ReItem))))
-(define (emo-add cells types v)
-  (if (if (%null? cells) #t (if (%null? (%cdr cells)) #t (not (tbl-has? types (%car (%cdr cells)))))) v
+  (let* ((types (emo-types name)) (wanted? (fn (t) (tbl-has? types t))))
+    (emo-all (emo-lines "emoji-sequences.txt") wanted? (emo-all (emo-lines "emoji-zwj-sequences.txt") wanted? (%cons (quote ()) (quote ()))))))
+(define (emo-all lines wanted? v) (if (%null? lines) v (emo-all (%cdr lines) wanted? (emo-add (ucd-cells (%car lines)) wanted? v))))
+(sig emo-add (-> ((seq sym) (-> (sym) truth) (pair (seq (seq int)) (seq ReItem))) (pair (seq (seq int)) (seq ReItem))))
+(define (emo-add cells wanted? v)
+  (if (if (%null? cells) #t (if (%null? (%cdr cells)) #t (not (wanted? (%car (%cdr cells)))))) v
       (let* ((ends (tsplit (%car cells) "..")) (cps (ucd-hexes (%car ends))))
         (cond ((%null? cps) v)
               ((not (%null? (%cdr ends))) (emo-range v (%car cps) (ucd-hex-of (%car (%cdr ends)))))
