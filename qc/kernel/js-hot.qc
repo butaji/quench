@@ -31,7 +31,7 @@
     (if (if (%null? hot) #t (%null? text)) (cold)
         (match hot
           ((Heated heat again)
-           (first-called (fn () (paced-cfn hot made (fn (shell) (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node again text home sc) kind home name (cold-sc sc))))))))))
+           (first-called (fn () (paced-cfn hot made (fn (shell) (warmed heat (shell (quote ())) (fn (a b c) (kept-none (fn-unit (own-node (fn () (read-once heat again again)) text home sc) kind home name (cold-sc sc))))))))))
           (else (cold))))))
 (sig paced-cfn (-> ((or ScopeItem nil) (-> () Shell) (or nil (-> (Shell) Warm))) Routine))
 (define (paced-cfn hot made warm)
