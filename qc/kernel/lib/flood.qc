@@ -37,8 +37,7 @@
     ((AvlNode k i l r lv)
      (if (%null? r) n
          (match r ((AvlNode _ _ _ rr _) (if (%eq? (level-of rr) lv) (rot-right k i l r lv) n)))))))
-(sig tree-add (-> ((or Avl nil) DictKey int) Avl))
-(define (tree-add n k i)
+(define (tree-add n k i) (-> ((or Avl nil) DictKey int) Avl)
   (if (%null? n) (AvlNode k i (quote ()) (quote ()) 1)
       (match n
         ((AvlNode nk ni l r lv)
