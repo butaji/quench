@@ -90,6 +90,7 @@
          (wz (%poke (gc-weak-cnt) 0))
          (t1 (gc-regs (gc-st S-REGS-LO) (gc-st S-REGS-TOP) ms lo fr lines e))
          (t3 (gc-words (gc-at S-REFILL) (gc-at S-PROBE) ms lo fr lines e))
+         (t6 (gc-words (gc-at S-SEG-MARK-F) (gc-at S-SEG-EXIT-F) ms lo fr lines e))
          (t4 (gc-globals (gc-st S-GLOBALS-LO) (gc-st S-GLOBALS-HI) ms lo fr lines e))
          (held (gc-st S-LIVE))
          (t5 (gc-words (gc-at S-FIN-READY) (gc-at S-FIN-READY) ms lo fr lines e))
@@ -293,3 +294,4 @@
          (x (%poke lo (%peek top))) (y (gc-set S-MARK (%word (%add top 16)))) (z (%regs-top! top)))
      r)))
 (seg-exit (fn (g) (let ((r (g 0)) (m (gc-st S-MARK))) (%seg-switch (%add m 8) (%word (%add m 8)) r))))
+(seg-boot (let ((m (%poke (gc-at S-SEG-MARK-F) seg-mark))) (%poke (gc-at S-SEG-EXIT-F) seg-exit)))
