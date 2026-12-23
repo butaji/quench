@@ -56,7 +56,7 @@ const make = (N) => {
       }
       if (this.ids.has(v)) { this.tag('^'); return this.varint(this.ids.get(v)); }
       if (this.host(v)) { this.ids.set(v, this.ids.size); this.tag('\\'); return this._writeHostObject(v); }
-      const kind = N.H.kind(v); // the class the engine gave it
+      const kind = v === N.process.env ? 'object' : N.H.kind(v); // the class the engine gave it; process.env is our proxy
       if (kind === 'typed' || kind === 'dataview') { // the buffer comes first, then the view takes the next id
         this.value(v.buffer); this.ids.set(v, this.ids.size);
         this.tag('V'); this.byte(VIEW[v[Symbol.toStringTag]].charCodeAt(0)); this.varint(v.byteOffset); this.varint(v.byteLength); return this.varint(0);
