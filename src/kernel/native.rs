@@ -380,6 +380,7 @@ pub fn link(path: &str) -> Result<W, String> {
 const SEG_STACK: usize = 256 << 20;
 const SEG_REGS: usize = 32 << 20;
 const SEG_PAGE: usize = 64 << 10;
+const SEG_ROOM: usize = 64 << 10;
 const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
@@ -539,7 +540,10 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
-    if let Some((save, top)) = MARKS.with(|m| m.try_borrow().ok().and_then(|m| m.last().map(|m| (m.save, m.top)))) {
+    // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
+    let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
+    let room = |m: &Mark| unsafe { *(m.save as *const u64) } as usize - lo >= SEG_ROOM && hi - m.top.payload() as usize >= SEG_ROOM / 8;
+    if let Some((save, top)) = MARKS.with(|m| m.try_borrow_mut().ok().and_then(|mut m| { while m.last().is_some_and(|x| !room(x)) { mark_close(&m.pop().unwrap()) } m.last().map(|m| (m.save, m.top)) })) {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
         let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
         seg_with(id, |s| s.f = h.0);
