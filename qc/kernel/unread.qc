@@ -25,7 +25,7 @@
           ((%cons) (if (%lt 0 (un-level cx lv (cadr e))) 2 1))
           ((%car) (if (%eq (un-level cx lv (cadr e)) 2) 1 0))
           (else (if (%eq? (%car e) (quote if)) (min-int (un-level cx lv (caddr e)) (un-level cx lv (cadddr e))) 0))))
-        (else (let ((l (names-get lv e))) (if (pair? l) (id-num (%cdr l)) 0)))))
+        (else (let ((l (names-get lv e))) (if (pair? l) (int-or-0 (%cdr l)) 0)))))
 (define (un-steps cx t acc)
   (cond ((not (pair? t)) acc) ((quoted? t) acc)
         ((%eq? (%car t) (quote let))

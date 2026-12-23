@@ -161,7 +161,7 @@
 (sig ag-key (-> (Val) int))
 (define (ag-key v)
   (match v ((Thing x) (name-key x)) ((Made i _ _) i)
-    ((Two i _ _) i) ((Cell i) i) ((Shut i _ _ _) i) ((Known c) (if (pair? c) 4 (%and (%hash c) 1099511627775)))))
+    ((Two i _ _) i) ((Cell i) i) ((Shut i _ _ _) i) ((Known c) (if (pair? c) 4 (name-key c)))))
 (sig ag-bucket (-> (int Tree) (seq Class)))
 (define (ag-bucket k cs) (match (at-id cs k) ((Classes all) all) (else (quote ()))))
 (sig ag-class (-> (Val Tree) (seq Val)))
