@@ -1,4 +1,4 @@
-(define (js-error-text key)
+(define (js-error-text key) (-> (sym) sym)
   (case key
     ((shadowrealm-failed) "ShadowRealm operation failed.") ((not-shadowrealm) "Receiver is not a ShadowRealm.")
     ((not-wrappable) "Value cannot cross a realm boundary.") ((needs-new) "Constructor ShadowRealm requires 'new'.")
