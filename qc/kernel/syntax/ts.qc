@@ -94,7 +94,8 @@
         (else (balanced-go (nx t) depth))))
 (define (ty-open? t) (if (tk? t LP) 1 (if (tk? t (quote [)) 1 (tk? t (quote {)))))
 (define (ty-shut? t) (if (tk? t RP) 1 (if (tk? t (quote ])) 1 (tk? t (quote })))))
-(define (ty-ann cx t) (if (if (ts? cx) (tk? t (quote :)) 0) (ty (nx t)) t))
+(define (after-colon read cx t) (if (if (ts? cx) (tk? t (quote :)) 0) (read (nx t)) t))
+(define (ty-ann cx t) (after-colon ty cx t))
 (define (ty-note cx t)
   (if (if (ts? cx) (tk? t (quote :)) 0)
       (let* ((u (nx t)) (z (tprev (ty u))))
@@ -166,7 +167,7 @@
 (define (super-stmt? s) (match s ((ExprStmt e _) (match e ((Call f _ _) (match f ((Super) 1) (else 0))) (else 0))) (else 0)))
 
 (define (ts-params cx t) (params cx (type-params-in cx t)))
-(define (fn-result cx t) (if (if (ts? cx) (tk? t (quote :)) 0) (ty-result (nx t)) t))
+(define (fn-result cx t) (after-colon ty-result cx t))
 (define (bodyless t) (tok (quote <none>) (tprev t) (tprev t) (tprev t) 0 (tsrc t)))
 (define (bodyless? cx t) (if (ts? cx) (not (tk? t (quote {))) 0))
 (define (bodyless-fn? f) (match f ((FuncExpr _ _ _ _ _ text _) (if (%null? text) 1 0)) (else 0)))
