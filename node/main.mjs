@@ -21,6 +21,16 @@ N.u8 = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.b
 N.pair = () => { const p = new Int32Array(2); N.sys('socketpair', 1, 1 | C.O_CLOEXEC, 0, p); return p; };
 N.nonblock = (fd, on = true) => { const f = N.sys('fcntl', fd, C.F_GETFL, 0); N.sys('fcntl', fd, C.F_SETFL, on ? f | C.O_NONBLOCK : f & ~C.O_NONBLOCK); return fd; };
 N.join = (parts) => { const r = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { r.set(p, o); o += p.length; } return r; };
+/** All that is left to read in FD, or -errno: once 16 KB came, the room for the rest is taken at once. */
+N.readAll = (fd) => {
+  let b = new Uint8Array(16384), size = 0;
+  for (let n; (n = N.sys('read', fd, b.subarray(size), b.length - size)) !== 0;) {
+    if (n < 0) return n; size += n; if (size < b.length) continue;
+    const at = N.sys('lseek', fd, 0, 1), rest = at < 0 ? 0 : N.sys('lseek', fd, 0, 2) - at; if (at >= 0) N.sys('lseek', fd, at, 0);
+    const c = new Uint8Array(rest > 0 ? size + rest + 1 : size * 4); c.set(b); b = c;
+  }
+  return b.subarray(0, size);
+};
 /** Node's encodings by number; the number of a name; the bytes of the string S in one of them, and the text of bytes. */
 N.encodings = ['ascii', 'utf8', 'base64', 'utf16le', 'latin1', 'hex', 'buffer', 'base64url'];
 N.encoding = (name) => N.encodings.indexOf(N.require('internal/util').normalizeEncoding(name));
@@ -109,7 +119,7 @@ Error.captureStackTrace = (o) => { const prep = Error.prepareStackTrace; let s =
 for (const g of ['console', 'performance', 'print', 'require']) delete globalThis[g];
 Object.defineProperty(globalThis, 'WebAssembly', { __proto__: null, value: (await import('./wasm.mjs')).default, writable: true, configurable: true });
 const process = N.process = new (function process() {})();
-N.slurp = (f) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; let b = new Uint8Array(16384), size = 0; for (let n; (n = N.sys('read', fd, b.subarray(size), b.length - size)) > 0;) { size += n; if (size === b.length) { const c = new Uint8Array(size * 4); c.set(b); b = c; } } N.sys('close', fd); return b.subarray(0, size); };
+N.slurp = (f) => { const fd = N.sys('open', f, 0, 0); if (fd < 0) return fd; const b = N.readAll(fd); N.sys('close', fd); return b; };
 for (const f of ['primordials', 'domexception', 'messageport']) compile('internal/per_context/' + f)(N.ex, P, N.privateSymbols, N.isolateSymbols);
 const start = (id) => compile('internal/' + id)(process, N.require, N.binding, P);
 const defaults = () => ({ ...Object.fromEntries(Object.entries(K.options).map(([k, o]) => [k, o.value])), '--experimental-async-context-frame': true });

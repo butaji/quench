@@ -75,7 +75,7 @@ export default {
       constructor(fd) { this.fd = fd; } getAsyncId() { return 0; } releaseFD() { const f = this.fd; this.fd = -1; return f; } onread() {}
       close() { const r = sys('close', this.fd); this.fd = -1; return new Promise((ok, no) => N.later(() => r < 0 ? no(N.err(r, 'close')) : ok())); }
     }
-    const slurp = (p, flags) => { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flags | C.O_CLOEXEC, 0o666) : p; if (fd < 0) throw N.err(fd, 'open', p); let b = new Uint8Array(16384), size = 0; for (let n; (n = sys('read', fd, b.subarray(size), b.length - size)) !== 0;) { if (n < 0) { if (own) sys('close', fd); throw N.err(n, 'read'); } size += n; if (size === b.length) { const c = new Uint8Array(size * 4); c.set(b); b = c; } } if (own) sys('close', fd); return dec(b.subarray(0, size)); };
+    const slurp = (p, flags) => { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flags | C.O_CLOEXEC, 0o666) : p; if (fd < 0) throw N.err(fd, 'open', p); const b = N.readAll(fd); if (own) sys('close', fd); if (typeof b === 'number') throw N.err(b, 'read'); return dec(b); };
     return Object.assign(o, {
       FileHandle, readFileUtf8: slurp, existsSync: (p) => sys('access', cstr(p), 0) === 0,
       writeFileUtf8(p, data, flag, mode) { const own = typeof p !== 'number', fd = own ? sys('open', cstr(p), flag | C.O_CLOEXEC, mode) : p; if (fd < 0) throw N.err(fd, 'open', p); const r = all(fd, enc(data)); if (own) sys('close', fd); if (r < 0) throw N.err(r, 'write'); },

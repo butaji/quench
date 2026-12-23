@@ -26,6 +26,7 @@
   (if (%null? texts) (quote ())
       (let ((s (%car texts)) (more (puncts-from (%cdr texts) c)))
         (if (%eq (%symbyte s 0) c) (%cons (%cons (codes-from s 1) s) more) more))))
+(define (src-base s) (match s ((Source base _ _ _ _ _) base)))
 (define (byte s p) (match s ((Source base size _ _ _ _) (if (%lt p size) (%peek8 (%add base p)) -1))))
 (define (text-in s a b) (%slice (src-text s) a b))
 (define (bytes-in s a b) (bytes-back s a (%sub b 1) (quote ())))

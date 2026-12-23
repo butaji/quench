@@ -1,5 +1,5 @@
 // The bindings that need no system: constants, engine questions and hooks into the loop of main.mjs.
-const nop = () => {}, MODULE = /^\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
+const nop = () => {}, PLAIN = /^file:\/\/\/[\w@+~./-]*$/, MODULE = /^\s*(import(\s+[\w$]|\s*[{*'"])|export(\s+\w|\s*[{*]))|\bimport\.meta\b/m;
 /** A CommonJS body as a function; and the test for an unmarked file: it has module syntax and is no CommonJS body. */
 const cjs = (e, src, url) => e.H.compile(url, `function (exports, require, module, __filename, __dirname) {${src.replace(/^#!.*/, '')}\n}`), isModule = (e, s) => { if (!MODULE.test(s)) return false; try { cjs(e, s, 'file:///'); return false; } catch { return true; } };
 export default {
@@ -7,20 +7,27 @@ export default {
  // ES modules: Quench links and runs the graph itself and asks only these three questions; Node's resolver and CommonJS loader answer.
  module_wrap(e) {
   const R = (m) => e.require(m), named = (x) => { const o = { __proto__: null }; if (x !== null && (typeof x === 'object' || typeof x === 'function')) for (const k of Object.keys(x)) try { o[k] = x[k]; } catch {} o.default = x; return o; };
-  const src = (f) => { const b = e.slurp(f); if (typeof b === 'number') throw e.err(b, 'open', f); return e.dec(b).replace(/^#!.*/, ''); }, file = (u) => R('internal/url').fileURLToPath(u);
+  const src = (f) => { const b = e.slurp(f); if (typeof b === 'number') throw e.err(b, 'open', f); return e.dec(b).replace(/^#!.*/, ''); }, file = (u) => PLAIN.test(u) ? u.slice(7) : R('internal/url').fileURLToPath(u);
+  // A relative import of a plainly named file is asked of the system directly; what is no such file, or not there, goes to Node's resolver.
+  const dirs = new Map(), near = (dir, spec) => {
+   if (spec[0] !== '.' || !/^(\.|\.\.(\/\.\.)*)(\/[\w@+~-][\w@+~.-]*)+$/.test(spec) || !dir.startsWith('file:///') || e.options['--preserve-symlinks']) return;
+   const fs = e.binding('fs'), f = dir.slice(7) + spec, u = fs.internalModuleStat(f) === 0 ? 'file://' + fs.realpath(f, 'utf8') : ''; if (PLAIN.test(u)) return u;
+  };
   e.H.host(e.boot = {
    resolve(base, spec) {
     if (!/^[a-z]+:/i.test(base)) base = R('internal/url').pathToFileURL(R('path').resolve(base)).href; // [eval] and the like stand in the working directory
-    const key = `${base}\n${spec}`; let u = spec === base ? spec : urls.get(key);
-    if (u === undefined) urls.set(key, u = R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
+    let dir = dirs.get(base); if (dir === undefined) dirs.set(base, dir = PLAIN.test(base) ? base.slice(0, base.lastIndexOf('/') + 1) : base);
+    const key = `${dir}\n${spec}`; let u = spec === base ? spec : urls.get(key);
+    if (u === undefined) urls.set(key, u = near(dir, spec) ?? R('internal/modules/esm/resolve').defaultResolve(spec, { __proto__: null, parentURL: base, conditions: undefined, importAttributes: {} }).url);
     return u;
    },
    load(key) {
     const [url, type] = key.split('\n'); if (url.startsWith('node:')) return named(R(url.slice(5))); if (texts.has(url)) return texts.get(url);
     if (url.startsWith('data:')) { const m = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(url), t = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); return m[1] === 'application/json' ? { default: JSON.parse(t) } : t; }
     const f = file(url); if (type === 'json') return { default: JSON.parse(src(f)) };
-    const fmt = R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
-    if (fmt === 'module' || fmt !== 'commonjs' && fmt !== 'json' && isModule(e, src(f))) return src(f);
+    const said = f.endsWith('.mjs') ? 'module' : f.endsWith('.js') ? e.binding('modules').getNearestParentPackageJSONType(f) : 'none';
+    const fmt = said !== 'none' ? said : R('internal/modules/esm/get_format').defaultGetFormatWithoutErrors(new (R('internal/url').URL)(url), { __proto__: null });
+    if (fmt !== 'commonjs' && fmt !== 'json') { const s = src(f); if (fmt === 'module' || isModule(e, s)) return s; }
     const x = R('internal/modules/cjs/loader').Module._load(f); const m = named(x); if (x != null && Object.hasOwn(Object(x), '__esModule')) m.__esModule = x.__esModule; return m;
    },
    meta(m, key) { m.url = key.split('\n')[0]; if (m.url.startsWith('file:')) { m.filename = file(m.url); m.dirname = R('path').dirname(m.filename); } m.resolve = (s) => this.resolve(m.url, `${s}`); },

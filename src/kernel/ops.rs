@@ -32,8 +32,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%alloc", |m, a| {
         let n = usize::try_from(int(m, a[0])?).map_err(|_| "negative block size")?;
         let b = m.alloc(K_BLOCK, n)?;
-        for i in 1..=n { mem::set(b, i, W::ZERO) }
-        Ok(b)
+        for i in 1..=n { mem::set(b, i, W::ZERO) } Ok(b)
     }),
     ("%copy", |m, a| {
         let k = if m.is(a[0], K_STR) { K_STR } else { mem::kind_of(block(m, a[0])?) };
@@ -84,6 +83,8 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%cons", |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", |_, a| Ok(W::bool(a[0] == W::NIL))),
     ("%exit", |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
+    ("%sys-own", |m, a| { use super::image::{Span, program}; let Some(d) = program(Span::whole("/proc/self/exe")?, "data")? else { return Ok(W::NIL) };
+        program(d, &super::sys::arg(a, 0))?.map_or(Ok(W::NIL), |f| m.alloc_str(&f.read(0, f.len as usize).map_err(|e| e.to_string())?)) }),
     ("%sys-read", |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
     ("%sys-write", |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
     ("%sys-list", super::sys::list_dir),
