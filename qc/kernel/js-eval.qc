@@ -77,12 +77,13 @@
   (if (%null? ns) 0
       (begin (match (var-home (%car ns) sc) ((LocalHome) (throw-syntax (quote eval-declaration))) (else 0))
              (param-var-scan (%cdr ns) sc))))
-(sig note-global-lex (-> ((seq Bind) int Env Realm) int))
+(sig note-global-lex (-> ((seq Bind) Env Realm) int))
 (changes note-global-lex rm)
-(define (note-global-lex lex i env rm)
-  (if (%null? lex) 0
-      (let* ((d (%car lex)) (k (sc-kind d)))
-        (begin (tbl-put! (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (note-global-lex (%cdr lex) (%add i 1) env rm)))))
+(define (note-global-lex lex env rm)
+  (let go ((todo lex) (i 0))
+    (if (%null? todo) 0
+        (let* ((d (%car todo)) (k (sc-kind d)))
+          (begin (tbl-put! (realm-lex rm) (sc-name d) (GlobalLex (if (pair? k) (quote const) k) env i)) (go (%cdr todo) (%add i 1)))))))
 (define (eval-global-check ns sc rm)
   (if (%null? ns) 0 (begin (global-name-check (%car ns) sc rm) (eval-global-check (%cdr ns) sc rm))))
 (define (global-name-check n sc rm)

@@ -117,7 +117,9 @@
 (define (type-of-apply! st e f as env facts)
   (let ((ft (type-of-expr! st f env facts)) (ts (map (fn (a) (type-of-expr! st a env facts)) as)) (r (var! st (quote call))))
     (let ((cm (if (lit-name? f (quote mkobj)) (classed-ts st as ts) (quote ()))))
-      (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (lit-name? f (quote mkobj)) (class-made! st as ts r) r)))))
+      (begin (use! st ft (Arrow (fresh) (if (pair? cm) cm ts) r (%load st S-ANSWER)) (quote call) 0 e) (if (lit-name? f (quote mkobj)) (class-made! st as ts r) (if (own-state? st f) (own-only! st (quote state) r) r))))))
+(sig own-state? (-> (State Expr) truth))
+(define (own-state? st f) (match f ((Name x) (told-of (%load st S-CHANGES) (%load st S-FN) x)) (else #f)))
 (sig first-type (-> (State (seq Type)) Type))
 (define (first-type st ts) (if (%null? ts) (%load st S-ANSWER) (%car ts)))
 (sig classed-ts (-> (State (seq Expr) (seq Type)) (seq Type)))
@@ -135,7 +137,7 @@
     ((%car %cdr) (if (pair? es) (type-of-part! st e op (%car es) env facts) (never! st)))
     (else
       (let ((ts (map (fn (a) (type-of-expr! st a env facts)) es)))
-        (if (%null? ts) (if (%eq? op (quote %seg-ask)) (outside! st (quote asked) (%load st S-BOUND)) (row-type! st e op ts es env))
+        (if (%null? ts) (if (%eq? op (quote %seg-ask)) (if (told-of (%load st S-CHANGES) (%load st S-FN) op) (%load st S-BOUND) (outside! st (quote asked) (%load st S-BOUND))) (row-type! st e op ts es env))
             (let ((t (%car ts)) (more (%cdr ts)))
               (if (%null? more) (case op ((%alloc) (let ((b (block-made! st e op t es env))) (begin (if (lit? (first-of es) 0) 0 (zero-at! st b -1 e)) b))) ((%peek) (begin (row-type! st e op ts es env) (word-gives! st (state-word st (first-of es) env)))) ((%copy) (let ((v (var! st (quote copy)))) (begin (below! st t (Tested (fresh) (test! st (quote copy) (fn (i) (IsCopy i))) v)) v))) (else (row-type! st e op ts es env)))
                   (case op

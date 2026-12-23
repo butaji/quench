@@ -66,7 +66,7 @@
 (data (PartTab bare) (EachParts (words (block (rest (or (lits 0) Parts))))))
 (data (Tally state) (Tally (next int) (steps int) (pairs Ints) (used int) (tabs TypeTabs) (faults (seq Fault)) (place Place) (groups int) (made (seq Made)) (copies int) (out (seq Bind)) (tests TestTab) (globals SchemeTab) (bounds AllBounds) (slots SlotTab) (parts PartTab) (unit sym) (lowered (seq sym)) (upped (seq sym)) (named IntTab) (twins (seq Twin)) (reads (seq sym))))
 (define C-NEXT 0) (define C-STEPS 1) (define C-PAIRS 2) (define C-USED 3) (define C-TABS 4) (define C-FAULTS 5) (define C-PLACE 6) (define C-GROUPS 7) (define C-MADE 8) (define C-COPIES 9) (define C-OUT 10) (define C-TESTS 11) (define C-GLOBALS 12) (define C-BOUNDS 13) (define C-SLOTS 14) (define C-PARTS 15) (define C-UNIT 16) (define C-LOWERED 17) (define C-UPPED 18) (define C-NAMED 19) (define C-TWINS 20) (define C-READS 21)
-(define MASKS 0) (define CONSTS 1) (define NAMED 2) (define MAKERS 3) (define CTORS 4) (define CLASSES 5) (define MEMO 6) (define NODES 7) (define ANEW 8) (define GIVENS 9) (define BLOCKS 10) (define REGIONS 11) (define TIED 12)
+(define MASKS 0) (define CONSTS 1) (define NAMED 2) (define MAKERS 3) (define CTORS 4) (define CLASSES 5) (define MEMO 6) (define NODES 7) (define ANEW 8) (define GIVENS 9) (define BLOCKS 10) (define REGIONS 11) (define TIED 12) (define FITS 13)
 (data Kept (Kept (name sym) (key int) (faults (seq sym)) (lowered (seq sym)) (upped (seq sym)) (reads (seq sym)) (texts int)))
 (data Found (Found (faults (seq sym)) (kept (seq Kept)) (whole bool)))
 (data State
