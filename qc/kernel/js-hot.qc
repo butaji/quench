@@ -41,6 +41,7 @@
     (if (%null? hot) b (match hot ((Heated heat _) (pacing (if (%null? heat) (quote ()) (%load heat 4)) b)) (else b)))))
 (sig pacing (-> ((or Pace nil) (-> (Env) Completion)) (-> (Env) Completion)))
 (define (pacing p b) (fn (env) (begin (if (%null? p) 0 (paced p)) (b env))))
+(define (called heat cold unit) (let ((w (warm-new cold unit (calls-of heat)))) (begin (%store w 0 (sampled heat w)) w)))
 (changes warmed heat)
 (sig warmed (-> (Heat Routine (-> () (seq any))) Warm))
 (define (warmed heat run unit) (called heat run unit))
