@@ -109,7 +109,7 @@
 (define (int-of cx w)
   (if (raw? cx w) w
       (let ((r (int-fact cx w)))
-        (if (%null? r) (let ((i (if (%eq (word-fact cx w) SMALL-INT) (payload cx w) (int-of-word cx w)))) (begin (fact! cx UNBOXED w i) i)) (%car r)))))
+        (if (%null? r) (let ((i (cond ((%eq (word-fact cx w) SHORT-INT) (vl cx (list (quote uextend) (quote i64) (vl cx (list (quote ireduce) (quote i32) w))))) ((small? cx w) (payload cx w)) (else (int-of-word cx w))))) (begin (fact! cx UNBOXED w i) i)) (%car r)))))
 (define (scoped cx f) (-> (PCx (-> () int)) int) (let ((m (%load cx UNDO)) (fr (%load cx FRAME))) (begin (f) (frame! cx fr) (rollback cx m))))
 (define (rollback cx m) (-> (PCx (seq (pair int (or int sym)))) int)
   (let ((u (%load cx UNDO)))
@@ -143,7 +143,7 @@
   (let ((v (vl cx from))) (begin (fact! cx AGAIN w v) (fact! cx SINCE w (num-at cx CALLS)) v)))
 (define (young! cx p) (-> (PCx (or sym int)) int) (fact! cx YOUNG p (num-at cx GC-TURN)))
 (define (young? cx p) (-> (PCx (or sym int)) int) (let ((e (tab-get (words-in cx YOUNG) p))) (if e (%eq? (%cdr e) (num-at cx GC-TURN)) 0)))
-(define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (%eq (word-fact cx w) SMALL-INT)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
+(define (no-pointer? cx w) (cond ((int? w) #t) ((raw? cx w) (small? cx w)) ((%eq (word-fact cx w) FLOAT) #t) ((tab-get (words-in cx FLOATS) w) #t) (else #f)))
 ;; What the rare path needs goes through memory, so the common path moves no word into an argument register.
 (define (barrier! cx p at v) (-> (PCx (or sym int) (or sym int) (or sym int)) int)
   (if (young? cx p) 0
@@ -189,7 +189,8 @@
            (start! cx join (list r) 0)
            r)))
 (define (int-word cx i) (-> (PCx (or sym int)) (or sym int))
-  (if (%eq (word-fact cx i) SMALL-INT) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
+  (if (small? cx i) (let ((w (box cx (TAG-INT) i))) (begin (word! cx INTS w i) w)) (int-word-tested cx i (fn (n) (shared-call cx (quote kq.box) (list n))))))
+(define (small? cx w) (-> (PCx (or sym int)) truth) (case (word-fact cx w) ((2 5) #t) (else #f)))
 (define (word-fact cx w) (let ((e (tab-get (counts-in cx WORD-FACTS) w))) (if e (%cdr e) NOT-INT)))
 (define (word-has! cx w f) (if (sym? w) (if (%eq f NOT-INT) 0 (count! cx WORD-FACTS w f)) 0))
 (define (int-word-tested cx i by)
@@ -443,7 +444,7 @@
 (define (last-word cx v) (-> (PCx (or sym int)) (or sym int))
   (if (%eq (num-at cx LOUD) 0) (bx cx v) (last-box cx v (quote ()))))
 (define (last-box cx v ws) (-> (PCx (or sym int) (seq (or sym int))) (or sym int))
-  (if (if (raw? cx v) (%eq (word-fact cx v) SMALL-INT) #t) (bx cx v)
+  (if (if (raw? cx v) (small? cx v) #t) (bx cx v)
       (int-word-tested cx v (fn (i) (begin (shared-emit! cx (%symcat (quote kq.last) (dec (len ws))) BOXES-LAST (%cons i ws)) (state-word cx (S-RESULT)))))))
 (define (last-words cx vs fl ws) (-> (PCx (seq (or sym int)) (seq int) (seq (or sym int))) (seq (or sym int)))
   (cond ((%null? vs) (quote ()))

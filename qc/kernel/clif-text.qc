@@ -81,7 +81,7 @@
 (define (rhs! c op a) (-> (Ct sym data) (seq sym)) (fills c)
   (case op
     ((iadd isub imul sdiv srem band bor bxor ishl ushr sshr fadd fsub fmul fdiv) (let* ((x (val! c (kid a 0))) (y (val! c (kid a 1)))) (list op CT-SP x CT-CM y)))
-    ((bitcast uextend fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (val! c (kid a 1)))) (list op (quote .) (nm (kid a 0)) CT-SP x)))
+    ((bitcast uextend ireduce fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (val! c (kid a 1)))) (list op (quote .) (nm (kid a 0)) CT-SP x)))
     ((iconst) (list (quote iconst.) (nm (kid a 0)) CT-SP (int-text (nt (kid a 1)))))
     ((f64const) (let ((x (kid a 0))) (list (quote f64const) CT-SP (f64-text (if (%eq? (%kind x) (quote float)) (%fbits x) (nt x))))))
     ((ineg floor sqrt) (let ((x (val! c (kid a 0)))) (list op CT-SP x)))
