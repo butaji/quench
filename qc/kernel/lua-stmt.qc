@@ -234,6 +234,8 @@
     ((Fixed only) (let ((c (%car only))) (fn (env) (begin (frame-put env k (f (slot env i) c)) (tail env)))))
     ((Access read) (fn (env) (let* ((v (slot env i)) (w (read env))) (begin (frame-put env k (f v w)) (tail env)))))))
 (define (assign-op name op a b before line sc tail)
+  (if (floaty-op? op a b sc) (store-result (name-target name sc) (cx-binop op a b before line sc (binop-of op)) tail) (assign-op-any name op a b before line sc tail)))
+(define (assign-op-any name op a b before line sc tail)
   (let ((dst (name-target name sc)) (x (operand a sc)) (k (here-slot dst)))
     (match x
       ((Slot i)
