@@ -1,4 +1,5 @@
 (define EMPTY-ROWS (Rows (row0-new 0) (row1-new 0) (row2-new 0) (row3-new 0)))
+(define NO-ENV (env-root (tops-of EMPTY-ROWS (quote ()))))
 (define (rows-new fs) (-> ((seq Fixed)) Rows)
   (if (%null? fs) EMPTY-ROWS
       (Rows (row0-new (count-of-params 0 fs)) (row1-new (count-of-params 1 fs))
