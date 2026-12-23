@@ -265,7 +265,7 @@
 (sig ag-measures? (-> (Stop) truth))
 (define (ag-measures? s)
   (match s
-    ((Fork _ yes no _ _) (if (%lt 0 (occ (quote %len) yes)) #t (%lt 0 (occ (quote %len) no))))
+    ((Fork c yes no _ _) (if (pair? (ag-moved c (quote %lt))) #t (any? (fn (h) (%lt 0 (%add (occ h yes) (occ h no)))) (quote (%len %lt)))))
     (else #f)))
 (sig ag-holds? (-> ((seq Told)) truth))
 (define (ag-holds? known) (any? (fn (t) (match t ((Held _ _ _ _ _) #t) (else #f))) known))
