@@ -105,6 +105,7 @@
          (rel (gc-release lo fr (gc-line lo) sb))
          (ss (gc-set S-SPENT 0))
          (sb2 (gc-set S-BIG lo))
+         (s2 (gc-set S-SECOND 0)) (s3 (gc-set S-RESULT 0))
          (sc (gc-set S-SCAN lo)))
      (gc-set S-GCS (%add 1 (gc-st S-GCS))))))
 (gc-regs
@@ -254,6 +255,7 @@
          (let ((c (if (%lt 0 size) (gc-weak-pairs a 1 size (%word (gc-slot a 0)) ms lo fr lines e) 0)))
            (gc-weak-clear (%add i 1) n ms lo fr lines e)))
        0)))
+(gc-point (fn () (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (let ((full (gc-set S-CURSOR (gc-st S-LIMIT))) (room (%alloc 1))) 0))))
 (heap-pace! (fn (k) (gc-set S-PACE k)))
 (heap-budget! (fn (bytes) (let ((set (gc-set S-FLOOR bytes))) (gc-set S-BUDGET bytes))))
 (heap-on-ready! (fn (f) (%poke (gc-at S-HOOK) f)))

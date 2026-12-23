@@ -1,6 +1,6 @@
 (data Waiter (Waiter (buf (or (class arraybuffer) (class sharedarraybuffer))) (byte int) (wake (-> (JSValue) int)) (dl (or int nil))))
 (sig world-waiters (-> (World) (seq Waiter)))
-(define (world-waiters w) (match w ((World _ _ _ _ _ _ _ _ _ _ _ ws) ws)))
+(define (world-waiters w) (match w ((World _ _ _ _ _ _ _ _ _ _ _ ws _) ws)))
 (sig waiter-buf (-> (Waiter) (or (class arraybuffer) (class sharedarraybuffer))))
 (define (waiter-buf w) (match w ((Waiter b _ _ _) b)))
 (sig waiter-byte (-> (Waiter) int))
