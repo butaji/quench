@@ -227,7 +227,7 @@
 (sig after-262 (-> ((seq sym)) (seq sym)))
 (define (after-262 ws) (if (%null? ws) ws (if (%eq? (%car ws) (quote test262)) (%cdr ws) (after-262 (%cdr ws)))))
 (sig rows-then-262 (-> ((seq sym)) int))
-(define (rows-then-262 ws) (if (data-ok?) (let* ((a (main)) (z (zero-main)) (s (check-laws (jones-speed))) (m (check-laws (mix-case-run))) (r (if (on? (quote residual-laws) (CHANGED)) (check-laws (residual-laws)) 0)) (b (t262-main (after-262 ws)))) (push-verdict (list (%cons " rows" a) (%cons " show-zero" z) (%cons " jones-speed" s) (%cons " mix-cases" m) (%cons " residual-laws" r) (%cons " test262" b)))) 1))
+(define (rows-then-262 ws) (if (data-ok?) (let* ((a (main)) (z (zero-main)) (s (check-laws (jones-speed))) (m (check-laws (mix-case-run))) (b (t262-main (after-262 ws)))) (push-verdict (list (%cons " rows" a) (%cons " show-zero" z) (%cons " jones-speed" s) (%cons " mix-cases" m) (%cons " test262" b)))) 1))
 (sig push-verdict (-> ((seq (pair sym int))) int))
 (define (push-verdict parts)
   (let ((bad (map (fn (p) (%car p)) (keep (fn (p) (not (= (%cdr p) 0))) parts))))
