@@ -172,7 +172,7 @@ pub fn copy(m: &Mem, w: W, seen: &mut HashMap<u64, W>) -> W {
     if !w.is_ptr() { return w }
     match mem::kind_of(w) {
         K_INT64 => { let b = m.alloc_static(K_INT64, 1); mem::set(b, 1, mem::get(w, 1)); b }
-        K_STR => m.static_str(mem::str_bytes(w)),
+        K_STR => { let s = m.static_str(mem::str_bytes(w)); ops::hash(m, s); s }
         K_PAIR => { let (a, d) = (copy(m, mem::get(w, mem::PAIR_CAR), seen), copy(m, mem::get(w, mem::PAIR_CDR), seen)); m.static_pair(a, d) }
         K_BLOCK => {
             if let Some(&c) = seen.get(&w.0) { return c }
