@@ -455,6 +455,5 @@
         ((%eq? (%kind t) (quote list)) (if (%eq? (%car t) (quote quote)) 0 (%add (occ x (%car t)) (occ x (%cdr t)))))
         (else 0)))
 (define (fn? e) (if (%eq? (%kind e) (quote list)) (%eq? (%car e) (quote fn)) 0))
-(define PURE (ops-that OPS (quote total)))
 (define PURE-SET (name-set PURE))
 (define (pure-op? e) (if (%eq? (%kind e) (quote list)) (if (sym? (%car e)) (if (hm-get PURE-SET (%car e)) #t #f) #f) 0))

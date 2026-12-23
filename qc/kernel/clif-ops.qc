@@ -10,7 +10,7 @@
 (data SlotAt (SlotAt (base (or sym int)) (off int)))
 (define (block-slot cx p i proven)
   (let* ((o (object-of cx p (K-BLOCK) (F-BLOCK))) (n (int-of cx i)) (near (if (near? cx (bx cx p) n) #t #f))
-         (at (%symcat (%sys-text o) (%symcat (quote _) (%sys-text n)))) (entry (tab-get (words-in cx CHECKED-SLOTS) at)))
+         (at (%symcat (%sys-text o) (%symcat (if near (quote +) (quote _)) (%sys-text n)))) (entry (tab-get (words-in cx CHECKED-SLOTS) at)))
     (if entry (place-in near n (%cdr entry))
         (begin (if (if proven #t (in-made? cx o n)) 0 (check! cx (vl cx (list (quote icmp) (quote ult) n (header-size cx o))) (F-INDEX)))
                (let ((a (if near o (vl cx (list (quote iadd) o (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) n (k! 3)))))))))
