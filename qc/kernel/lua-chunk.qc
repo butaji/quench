@@ -80,7 +80,7 @@
            (%seg-bind (rec-new st (%load st S-MAIN) XP-NONE 0 (quote ()) (quote ()) (quote ()) (xfer-new (quote ())) live)
                       (fn (y) (begin (%store got 0 (program-end (guarded body))) (%cons OK (quote ())))))
            (%load got 0))))
-(define (program-ready parse) (let ((st (program-new parse))) (begin (in-program st (LuaSession NO-FACTS 0) (fn () (begin (fill-globals! st) (quote ())))) st)))
+(define (program-ready parse) (let ((st (program-new parse))) (begin (in-program st (LuaSession NO-FACTS 0) (fn () (begin (fill-globals! st) (heap-budget! (%mul 16 BLOCK-BYTES)) (quote ())))) st)))
 (define (lua-main live fx source args) (changes live prog)
   (begin (on-overflow (fn (u) (raise (quote "stack overflow"))))
          (on-nomem (fn (u) (raise (quote "not enough memory"))))
@@ -91,8 +91,7 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) live fx #f)))
-                     (begin (heap-budget! (%mul 16 BLOCK-BYTES))
-                            (call-value chunk (quote ()) (quote ()))
+                     (begin (call-value chunk (quote ()) (quote ()))
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
 (define (program-end o) (-> (Outcome) Ending) (if (%eq? (%car o) OK) EMPTY o))

@@ -42,4 +42,7 @@ child.evalScript("let childValue = 40;");
 if (child.evalScript("Function('return childValue + 2')()") !== 42 || typeof childValue !== "undefined")
   throw Error("nested script realm");
 if ($262.evalScript("viaEval()") !== 4) throw Error("primary realm restore");
+let parentValue = 40;
+if ($262.evalScript("parentValue += 2") !== 42 || parentValue !== 42 || child.evalScript("typeof parentValue") !== "undefined")
+  throw Error("primary lexical table");
 console.log("globals ok");
