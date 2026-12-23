@@ -211,7 +211,7 @@
     ((O) (if (plain-op? (cadr t)) (plain-all? fx (cadddr t)) 0))
     (else 0)))
 (define (plain-head? fx f) (if (%eq? (%car f) (quote V)) (if (%eq? (fn-bound fx (cadr f)) 0) 1 (bound-fn? fx (cadr f))) (plain? fx f)))
-(define (plain-op? h) (case h ((%alloc %load %store) 1) (else (static-op? h))))
+(define (plain-op? h) (case h ((%alloc %load %store %len) 1) (else (static-op? h))))
 (define (plain-all? fx ts) (all? (fn (t) (plain? fx t)) ts))
 (define (bound-fn? fx x) (let ((l (fn-bound fx x))) (if (%eq? l 0) 0 (extern-top? fx l))))
 (define (bta-top fx l) (let ((n (%load (%load fx NAMEOF) l))) (if (%eq? (%kind n) (quote sym)) (if (%eq (%load (%load (%load fx COLS) ENCL) l) 0) n 0) 0)))

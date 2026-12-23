@@ -96,5 +96,5 @@
   (if (sym? b) (%cons b (stored-now (if (if (pair? kn) (if (%eq? (%car kn) b) (quiet? v) #f) #f) (%cdr kn) (quote ())) k (if (atom? v) v x))) (quote ())))
 (define (quiet? e)
   (cond ((not (pair? e)) #t) ((%eq? (%car e) (quote quote)) #t) ((%eq? (%car e) (quote fn)) #t) ((%eq? (%car e) (quote let)) #f) ((%eq? (%car e) (quote shift)) #f)
-        ((if (pure-op? e) #t (if (%eq? (%car e) (quote %load)) #t (%eq? (%car e) (quote %alloc)))) (all? quiet? (%cdr e))) (else #f)))
+        ((if (pure-op? e) #t (if (reads-slot? (%car e)) #t (%eq? (%car e) (quote %alloc)))) (all? quiet? (%cdr e))) (else #f)))
 (define (quiet-start? as) (if (pair? as) (if (%null? (%cdr as)) #t (if (quiet? (%car as)) (quiet-start? (%cdr as)) #f)) #t))

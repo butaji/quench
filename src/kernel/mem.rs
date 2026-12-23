@@ -170,12 +170,10 @@ impl Mem {
         *self.pairs.borrow_mut().entry((a.0, d.0)).or_insert_with(|| { let w = self.alloc_static(K_PAIR, 2); set(w, PAIR_CAR, a); set(w, PAIR_CDR, d); w })
     }
     pub fn static_str(&self, bytes: &[u8]) -> W {
-        if let Some(&w) = self.strs.borrow().get(bytes) { return w }
-        let w = self.alloc_static(K_STR, str_words(bytes.len()));
-        fill_str(w, bytes, &[]);
-        self.strs.borrow_mut().insert(bytes.to_vec(), w);
-        w
+        *self.strs.borrow_mut().entry(bytes.to_vec()).or_insert_with(|| { let w = self.alloc_static(K_STR, str_words(bytes.len())); fill_str(w, bytes, &[]); w })
     }
+    /// The programs printed from now on use the text `w` itself wherever they hold a text with its bytes.
+    pub fn keep_str(&self, w: W) { self.strs.borrow_mut().insert(str_bytes(w).to_vec(), w); }
 
     pub fn alloc_str(&self, bytes: &[u8]) -> Result<W, Fault> { self.alloc_cat(bytes, &[]) }
     pub fn alloc_cat(&self, a: &[u8], b: &[u8]) -> Result<W, Fault> { let w = self.alloc(K_STR, str_words(a.len() + b.len()))?; fill_str(w, a, b); Ok(w) }

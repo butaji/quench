@@ -150,23 +150,25 @@ pub fn host_key(src: &str) -> Result<u64, String> {
     Ok(std::hash::BuildHasher::hash_one(&super::Fixed::default(), (src, lowerer()?)))
 }
 
+/// The lowerer image of the current printer, printed by the newest lowerer this quench made
+/// before (the walker prints only the first), so a printer edit relowers what it changed.
 fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
-    thread_local! { static MAKING: Cell<bool> = const { Cell::new(false) }; }
-    if MAKING.get() { return Ok(None) }
+    thread_local! { static MAKING: std::cell::RefCell<Option<Option<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) }; }
+    if let Some(by) = MAKING.with_borrow(|m| m.clone()) { return Ok(by) }
     let expansion = lowering()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let key = std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), (&expansion, super::prelude()?, std::fs::metadata(&exe).and_then(|m| m.modified()).ok()));
-    let path = exe.with_file_name(format!("qx-lower.{key:016x}.img"));
+    let made_by = format!("qx-lower.{:08x}-", std::hash::BuildHasher::hash_one(&super::Fixed::default(), std::fs::metadata(&exe).and_then(|m| m.modified()).ok()) as u32);
+    let path = exe.with_file_name(format!("{made_by}{:016x}.img", std::hash::BuildHasher::hash_one(&super::Fixed::default(), (&expansion, super::prelude()?))));
     if !path.exists() {
+        let dir = std::fs::read_dir(exe.with_file_name("")).map_err(|e| e.to_string())?;
+        let by = dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&made_by) && n.ends_with(".img")))
+            .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok()).map(|e| e.path());
         let text = super::text(&super::run_source(expansion.as_bytes())?);
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
-        let program = format!(
-            "(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
-            arg(3), arg(0), arg(1), arg(2)
-        );
-        MAKING.set(true);
+        let program = format!("(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))", arg(3), arg(0), arg(1), arg(2));
+        MAKING.set(Some(by));
         let made = image(program.as_bytes(), &Value::Nil);
-        MAKING.set(false);
+        MAKING.set(None);
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
         let (bytes, map, _) = made?; std::fs::write(&tmp, bytes).and_then(|()| std::fs::write(path.with_extension("img.map"), map)).and_then(|()| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
     }
@@ -179,16 +181,12 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let (input, output) = (dir.join("in.qc"), dir.join("out.qc"));
     std::fs::write(&input, whole).map_err(|e| e.to_string())?;
     let quench = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("quench");
-    let run = std::process::Command::new(quench)
-        .arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output)
-        .output().map_err(|e| e.to_string())?;
+    let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
     let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
-    match super::read::read_all(&text)?.pop() {
-        Some(Value::Pair(q)) => items(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into()),
-        _ => Err("clif: the lowerer wrote nothing".into()),
-    }
+    let Some(Value::Pair(q)) = super::read::read_all(&text)?.pop() else { return Err("clif: the lowerer wrote nothing".into()) };
+    items(&q.1).pop().ok_or_else(|| "clif: the lowerer wrote nothing".into())
 }
 
 fn decode(out: &Value) -> Result<Lowered, String> {
@@ -348,7 +346,7 @@ pub fn run_image(image: Span, args: Vec<String>) -> Result<Value, String> {
     Ok(v)
 }
 
-fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
 /// Maps an image over its addresses and links its shims. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
@@ -427,14 +425,12 @@ const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 enum Out { Run, Value(u64), Suspend(u64, u64) }
 struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Out, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
 
-thread_local! {
-    static SEGS: std::cell::RefCell<Vec<Seg>> = const { std::cell::RefCell::new(Vec::new()) };
-    static FREE: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-    static CUR: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-    static SWEPT: Cell<u64> = const { Cell::new(0) };
-    static SUSP: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-    static MARKS: std::cell::RefCell<Vec<Mark>> = const { std::cell::RefCell::new(Vec::new()) };
-}
+// All segment state of this thread in one record, reached without a borrow: a QC call made while
+// it is in use may switch segments, so no access lives across apply1 or seg_switch.
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark> }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new() }) }; }
+#[allow(clippy::mut_from_ref)]
+fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
 #[cfg(target_arch = "x86_64")]
 #[unsafe(naked)]
@@ -474,7 +470,8 @@ fn mark_close(m: &Mark) {
 
 extern "C" fn mark_body(f: u64) -> u64 {
     let r = apply1(f, W::NIL.0);
-    mark_close(&MARKS.with(|m| m.borrow_mut().pop()).unwrap());
+    let m = segs().marks.pop().unwrap();
+    mark_close(&m);
     r
 }
 
@@ -483,7 +480,7 @@ pub fn seg_mark(v: W, f: W) -> W {
     let top = mem().st(super::mem::S_REGS_TOP);
     unsafe { *(top.payload() as *mut u64) = *reader_slot(); *reader_slot() = v.0 };
     mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    MARKS.with(|ms| ms.borrow_mut().push(Mark { save: &raw mut sp as u64, top }));
+    segs().marks.push(Mark { save: &raw mut sp as u64, top });
     W(unsafe { seg_switch(&raw mut sp, 0, f.0) })
 }
 
@@ -492,8 +489,8 @@ const SEG_FRAME: (usize, usize) = (64, 48);
 #[cfg(target_arch = "aarch64")]
 const SEG_FRAME: (usize, usize) = (160, 88);
 
-fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { SEGS.with(|s| f(&mut s.borrow_mut()[id])) }
-fn seg_cur() -> usize { CUR.with(|c| *c.borrow().last().unwrap_or_else(|| die("shift outside reset"))) }
+fn seg_with<R>(id: usize, f: impl FnOnce(&mut Seg) -> R) -> R { f(&mut segs().all[id]) }
+fn seg_cur() -> usize { *segs().cur.last().unwrap_or_else(|| die("shift outside reset")) }
 fn apply1(f: u64, x: u64) -> u64 {
     let apply: extern "C" fn(u64, u64) -> u64 = unsafe { std::mem::transmute(APPLY1.get()) };
     apply(f, x)
@@ -515,31 +512,22 @@ fn seg_leave(id: usize, out: Out) -> ! {
 // A suspended segment (k != 0) whose continuation block was not marked by a collection after it suspended is dead: nothing can resume it.
 fn seg_sweep() {
     let gcs = mem().st(super::mem::S_GCS).payload();
-    if SWEPT.get() == gcs { return }
-    SWEPT.set(gcs);
+    let st = segs();
+    if st.swept == gcs { return }
+    st.swept = gcs;
     let epoch = mem().st(super::mem::S_EPOCH).payload();
-    let list = SUSP.with(|l| std::mem::take(&mut *l.borrow_mut()));
-    let mut keep = Vec::with_capacity(list.len());
-    SEGS.with(|s| {
-        let mut s = s.borrow_mut();
-        for id in list {
-            let seg = &mut s[id];
-            if seg.k == 0 { seg.queued = false; continue }
-            if seg.gcs < gcs && super::mem::get(W(seg.k), 0).payload() >> super::mem::HDR_MARK_SHIFT != epoch {
-                seg.k = 0;
-                seg.queued = false;
-                FREE.with(|f| f.borrow_mut().push(id));
-            } else {
-                keep.push(id);
-            }
-        }
+    let Segs { all, free, susp, .. } = st;
+    susp.retain(|&id| {
+        let seg = &mut all[id];
+        let dead = seg.k == 0 || (seg.gcs < gcs && super::mem::get(W(seg.k), 0).payload() >> super::mem::HDR_MARK_SHIFT != epoch);
+        if dead { if seg.k != 0 { seg.k = 0; free.push(id) } seg.queued = false }
+        !dead
     });
-    SUSP.with(|l| *l.borrow_mut() = keep);
 }
 
 fn seg_new(f: u64) -> usize {
-    if FREE.with(|f| f.borrow().is_empty()) { seg_sweep() }
-    let id = FREE.with(|f| f.borrow_mut().pop()).unwrap_or_else(|| {
+    if segs().free.is_empty() { seg_sweep() }
+    let id = segs().free.pop().unwrap_or_else(|| {
         mem().set_st(super::mem::S_SPENT, W::uint(mem().st(super::mem::S_SPENT).payload() + SEG_TOUCH));
         let p = unsafe { libc::mmap(std::ptr::null_mut(), SEG_BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
         if p == libc::MAP_FAILED {
@@ -549,7 +537,8 @@ fn seg_new(f: u64) -> usize {
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
         let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: Out::Run, k: 0, gcs: 0, queued: false, marks: Vec::new() };
-        SEGS.with(|s| { let mut s = s.borrow_mut(); s.push(seg); s.len() - 1 })
+        segs().all.push(seg);
+        segs().all.len() - 1
     });
     seg_init(id, f);
     id
@@ -573,15 +562,16 @@ fn seg_init(id: usize, f: u64) {
 
 extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     let addr = unsafe { (*info).si_addr() } as usize;
-    let id = CUR.with(|c| c.try_borrow().ok().and_then(|c| c.last().copied()));
+    let id = segs().cur.last().copied();
     let h = mem().st(super::mem::S_OVERFLOW);
-    let Some(id) = id.filter(|&i| SEGS.with(|s| s.try_borrow().is_ok_and(|s| (s[i].base..s[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)))) else { die("segmentation fault") };
+    let Some(id) = id.filter(|&i| (segs().all[i].base..segs().all[i].base + 2 * SEG_PAGE + SEG_REGS).contains(&addr)) else { die("segmentation fault") };
     if !mem().is(h, super::mem::K_CLO) { die("stack overflow") }
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
     let room = |m: &Mark| unsafe { *(m.save as *const u64) } as usize - lo >= SEG_ROOM && hi - m.top.payload() as usize >= SEG_ROOM / 8;
-    if let Some((save, top)) = MARKS.with(|m| m.try_borrow_mut().ok().and_then(|mut m| { while m.last().is_some_and(|x| !room(x)) { mark_close(&m.pop().unwrap()) } m.last().map(|m| (m.save, m.top)) })) {
+    while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
+    if let Some(&Mark { save, top }) = segs().marks.last() {
         mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
         let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
         seg_with(id, |s| s.f = h.0);
@@ -622,15 +612,18 @@ fn seg_enter(id: usize, v: u64) -> u64 {
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
     m.set_st(super::mem::S_REGS_LO, lo);
     m.set_st(super::mem::S_REGS_TOP, top);
-    CUR.with(|c| c.borrow_mut().push(id));
-    let (save, to) = seg_with(id, |s| { MARKS.with(|m| std::mem::swap(&mut *m.borrow_mut(), &mut s.marks)); (&mut s.parent_sp as *mut u64, s.sp) });
+    let st = segs();
+    st.cur.push(id);
+    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
+    let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
     unsafe { seg_switch(save, to, v) };
-    seg_with(id, |s| MARKS.with(|m| std::mem::swap(&mut *m.borrow_mut(), &mut s.marks)));
-    CUR.with(|c| c.borrow_mut().pop());
+    let st = segs();
+    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
+    st.cur.pop();
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     let out = seg_with(id, |s| { let o = s.out; s.out = Out::Run; o });
-    if !matches!(out, Out::Suspend(..)) { FREE.with(|f| f.borrow_mut().push(id)) }
+    if !matches!(out, Out::Suspend(..)) { segs().free.push(id) }
     match out {
         Out::Value(r) => r,
         Out::Suspend(g, k) => apply1(g, k),
@@ -652,7 +645,7 @@ pub fn seg_bind(v: W, f: W) -> W {
 // An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
 pub fn seg_exit(g: W) -> ! {
     let r = apply1(g.0, W::NIL.0);
-    let Some(m) = MARKS.with(|m| m.borrow_mut().pop()) else { seg_leave(seg_cur(), Out::Value(r)) };
+    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), Out::Value(r)) };
     mark_close(&m);
     unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
     unreachable!()
@@ -667,13 +660,13 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     super::mem::set(k, 3, W::uint(id as u64));
     let gcs = m.st(super::mem::S_GCS).payload();
     let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Out::Suspend(g.0, k.0); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
-    if !queued { SUSP.with(|l| l.borrow_mut().push(id)) }
+    if !queued { segs().susp.push(id) }
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
 
 pub fn seg_resume(k: W, v: W) -> W {
     let id = super::mem::get(k, 3).payload() as usize;
-    if id >= SEGS.with(|s| s.borrow().len()) { die("a continuation was resumed twice") }
+    if id >= segs().all.len() { die("a continuation was resumed twice") }
     seg_with(id, |s| s.k = 0);
     super::mem::set(k, 2, super::mem::get(k, 1));
     super::mem::set(k, 3, W::uint(u64::MAX >> 20));

@@ -388,7 +388,7 @@
 (define (ag-settle-step p m y)
   (if (%eq? m NEXT) (pm-resolve p (iter-result y #t)) (pm-settle p (quote rejected) y)))
 (define (ag-run g st k mode x)
-  (match (ag-lift (reset (k (%cons mode x))))
+  (match (ag-lift (k (%cons mode x)))
     ((Asked m k2) (ag-suspend g st m k2))
     ((Ended v) (ag-finish g st NEXT v))
     ((Failed e) (ag-thrown g st e))))
