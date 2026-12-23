@@ -39,7 +39,7 @@
            (if (%eq? (lang-of file) (quote lua)) (with-argv args (lua-front (kept 14))) (js-front (kept 14))))))
 (define (STAMP) (cat (list (itos (%sys-clock)) "." (PID))))
 (define (native-image lang pre file args)
-  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (begin (run! (quote image) (list img (file-term! lang pre file args)) 9) img)))
+  (let ((img (cat (list (IMAGES) "/qc." (STAMP) ".img")))) (let ((by (lowerer!))) (begin (run! (quote image) (list img (file-term! lang pre file args) (quote ()) by) 9) img))))
 (define (p1-prof n ws)
   (let* ((f (text-in ws 0)) (run (if (%eq? (lang-of f) (quote qc)) (list (native-image (quote qc) #f f (quote ()))) (linked-image (lang-of f) f (map (fn (a) (one-in a)) (nth-tail ws 1))))) (all (%symcat (text-in run (- (count run 0) 1)) ".all")))
     (begin (%sys-write (cat (list all ".map")) (cat (map (fn (i) (read-text (cat (list i ".map")))) run)))
