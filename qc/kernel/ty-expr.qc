@@ -52,5 +52,5 @@
     ((Apply f es) (free-names of f bound (free-in-all of es bound acc))) ((Reset b) (free-names of b bound acc))))
 (sig free-in-all (-> ((-> (sym) (or sym nil)) (seq Expr) (seq sym) (seq sym)) (seq sym)))
 (define (free-in-all of es bound acc) (fold (fn (e a) (free-names of e bound a)) acc es))
-(sig holds-name? (-> (sym Expr) bool))
+(sig holds-name? (-> (sym Expr) truth))
 (define (holds-name? x e) (pair? (free-names (fn (y) (if (%eq? x y) y (quote ()))) e (quote ()) (quote ()))))
