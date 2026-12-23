@@ -38,7 +38,7 @@
 
 (define (px-target p) (%load (%load p 3) 0))
 (define (px-handler p) (%load (%load p 3) 1))
-(define (px-kind t) (if (callable? t) (if (constructor? t) (quote normal) (quote native)) 0))
+(define (px-kind t) (if (callable? t) (if (constructor? t) FN-CTOR FN-PLAIN) 0))
 (define (px-make t h)
   (let ((d (%alloc 2)) (o (mkobj NULL (quote proxy) (quote ()))))
     (begin (%store d 0 t) (%store d 1 h) (%store o 3 d) (%store o 5 (px-kind t)) (mark-index o 0) (js-to-dict o) o)))
@@ -131,7 +131,7 @@
 (define (px-define p k d)
   (let* ((t (px-target p)) (trap (px-trap p (quote defineProperty))))
     (if (%null? trap) (js-define t k d)
-        (if (truthy? (px-run p trap (list t (px-jskey k) (desc->obj (primary) d))))
+        (if (truthy? (px-run p trap (list t (px-jskey k) (desc->obj (home-realm) d))))
             (begin (px-define-check (gopd t k) t d) #t)
             #f))))
 (define (px-define-check e t d)

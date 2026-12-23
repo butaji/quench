@@ -134,7 +134,7 @@
           ((fn? h) (call h (quote ()) (%cons t (%cons k (list1 v)))))
           ((%le MAX-TAG-LOOP n) (lua-error (quote "'__newindex' chain too long; possibly a loop")))
           (else (set-index-loop h k v d (%add n 1))))))
-(define (weak-shape b) (let ((sh (new-shape (quote ()) (quote ()) -1 0 (quote ()) -1))) (begin (%store sh SH-WEAK b) sh)))
+(define (weak-shape b) (let ((sh (shape-top -1))) (begin (%store sh SH-WEAK b) sh)))
 (define (weak-shape? sh) (not (%null? (%load sh SH-WEAK))))
 (define MODE-KEYS 1)
 (define MODE-VALUES 2)
