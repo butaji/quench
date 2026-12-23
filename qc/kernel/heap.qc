@@ -286,3 +286,10 @@
 (HEAP-FIRST 67108864)
 (heap-on-probe! (fn (f) (%poke (gc-at S-PROBE) f)))
 (heap-cap! (fn (bytes) (let ((lo (gc-st S-HEAP-LO))) (gc-set S-HEAP-HI (%add lo (if (%lt bytes HEAP-RESERVE) bytes HEAP-RESERVE))))))
+(seg-mark
+ (fn (v f)
+   (let ((top (%regs-top)) (lo (gc-st S-REGS-LO)) (a (%poke top (%peek lo))) (b (%poke (%add top 16) (gc-st S-MARK))) (c (%poke lo v))
+         (d (gc-set S-MARK top)) (e (%regs-top! (%add top 24))) (r (%seg-switch (%add top 8) 0 f))
+         (x (%poke lo (%peek top))) (y (gc-set S-MARK (%word (%add top 16)))) (z (%regs-top! top)))
+     r)))
+(seg-exit (fn (g) (let ((r (g 0)) (m (gc-st S-MARK))) (%seg-switch (%add m 8) (%word (%add m 8)) r))))

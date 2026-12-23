@@ -239,6 +239,9 @@
 (define (op-sys)
   (list
     (%cons (quote %seg-suspend) (fn (cx a b as name) (shim cx (quote kq_seg_suspend) (list (bx cx a)))))
+    (%cons (quote %seg-switch) (fn (cx a b as name) (shim cx (quote kq_seg_switch) (list (bx cx a) (bx cx b) (bx cx (third-word as))))))
+    (%cons (quote %regs-top) (fn (cx a b as name) (vl cx (list (quote bor) (vl cx (list (quote get_pinned_reg))) (k! (tag-word (TAG-INT)))))))
+    (%cons (quote %regs-top!) (fn (cx a b as name) (begin (emit! cx (list (quote set_pinned_reg) (payload cx (bx cx a)))) (k! (tag-word (TAG-INT))))))
     (%cons (quote %seg-resume) (fn (cx a b as name) (shim cx (quote kq_seg_resume) (list (bx cx a) (bx cx b)))))
     (%cons (quote %state) (fn (cx a b as name) (k! (%add (tag-word (TAG-INT)) (num-at cx STATE)))))
     (%cons (quote %give) (fn (cx a b as name) (begin (emit! cx (list (quote store) (TRUSTED) (bx cx a) (list (quote %stt)) (%mul 8 (S-SECOND)))) (k! (NIL-WORD)))))

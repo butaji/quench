@@ -112,11 +112,12 @@ fn op(name: u64, args: &[u64]) -> u64 {
 
 extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b, c]) }
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
+pub extern "C" fn kq_seg_switch(save: u64, to: u64, v: u64) -> u64 { unsafe { seg_switch(W(save).payload() as *mut u64, W(to).payload(), v) } }
 
-const SHIMS: [(&str, *const ()); 11] = {
+const SHIMS: [(&str, *const ()); 12] = {
     macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const ())),*] } }
     shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
-        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
+        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume, kq_seg_switch: kq_seg_switch)
 };
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
@@ -445,12 +446,12 @@ const SEG_BYTES: usize = SEG_PAGE + SEG_REGS + SEG_PAGE + SEG_STACK;
 // What a segment really touches: its top frame, its first roots page and the stack pages a body uses.
 const SEG_TOUCH: u64 = super::mem::layout("SEG-TOUCH");
 
-struct Seg { base: usize, sp: u64, parent_sp: u64, parent: (W, W), regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, marks: Vec<Mark> }
+struct Seg { base: usize, sp: u64, regs: (W, W), f: u64, out: Option<(u64, u64)>, k: u64, gcs: u64, queued: bool, mark: W }
 
 // All segment state of this thread in one record, reached without a borrow: a QC call made while
 // it is in use may switch segments, so no access lives across apply1 or seg_switch.
-struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, marks: Vec<Mark>, room: Option<usize> }
-thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), marks: Vec::new(), room: None }) }; }
+struct Segs { all: Vec<Seg>, free: Vec<usize>, cur: Vec<usize>, swept: u64, susp: Vec<usize>, room: Option<usize> }
+thread_local! { static SEGS: std::cell::UnsafeCell<Segs> = const { std::cell::UnsafeCell::new(Segs { all: Vec::new(), free: Vec::new(), cur: Vec::new(), swept: 0, susp: Vec::new(), room: None }) }; }
 #[allow(clippy::mut_from_ref)]
 fn segs() -> &'static mut Segs { SEGS.with(|s| unsafe { &mut *s.get() }) }
 
@@ -478,33 +479,12 @@ unsafe extern "C" fn seg_switch(save: *mut u64, to: u64, v: u64) -> u64 {
         "3:", "mov x0, x2", "bl {body}", "mov x2, x0", "b 2b", body = sym mark_body)
 }
 
-// A mark: where an open %seg-mark saved its stack pointer, and its roots top, whose slot holds the reader value
-// it replaced (a root, so a collection keeps it current). MARKS holds the running segment's marks; seg_enter
-// swaps them with the entered segment's own.
-struct Mark { save: u64, top: W }
+// A mark (heap.qc seg-mark) is a cell on the roots stack: the reader value it replaced, the stack pointer of its
+// switch and the previous mark. S-MARK holds the running segment's innermost one; a segment's own first cell,
+// at the start of its roots range, holds its parent's stack pointer, so an exit with no mark open leaves the segment.
+extern "C" fn mark_body(f: u64) -> u64 { apply1(f, W::NIL.0) }
 
-fn reader_slot() -> *mut u64 { mem().st(super::mem::S_REGS_LO).payload() as *mut u64 }
-
-fn mark_close(m: &Mark) {
-    unsafe { *reader_slot() = *(m.top.payload() as *const u64) };
-    mem().set_st(super::mem::S_REGS_TOP, m.top);
-}
-
-extern "C" fn mark_body(f: u64) -> u64 {
-    let r = apply1(f, W::NIL.0);
-    let m = segs().marks.pop().unwrap();
-    mark_close(&m);
-    r
-}
-
-pub fn seg_mark(v: W, f: W) -> W {
-    let mut sp = 0u64;
-    let top = mem().st(super::mem::S_REGS_TOP);
-    unsafe { *(top.payload() as *mut u64) = *reader_slot(); *reader_slot() = v.0 };
-    mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-    segs().marks.push(Mark { save: &raw mut sp as u64, top });
-    W(unsafe { seg_switch(&raw mut sp, 0, f.0) })
-}
+fn cell(id: usize) -> u64 { (segs().all[id].base + SEG_PAGE) as u64 }
 
 #[cfg(target_arch = "x86_64")]
 const SEG_FRAME: (usize, usize) = (64, 48);
@@ -525,7 +505,7 @@ extern "C" fn seg_main() -> ! {
 }
 
 fn seg_leave(id: usize, r: u64) -> ! {
-    unsafe { seg_switch(&mut 0u64, seg_with(id, |s| s.parent_sp), r) };
+    unsafe { seg_switch(&mut 0u64, *((cell(id) + 8) as *const u64), r) };
     die("a finished segment was resumed")
 }
 
@@ -559,7 +539,7 @@ fn seg_new(f: u64) -> usize {
             die("cannot map a stack segment")
         }
         unsafe { libc::mprotect(p, SEG_PAGE, libc::PROT_NONE); libc::mprotect(p.cast::<u8>().add(SEG_PAGE + SEG_REGS).cast(), SEG_PAGE, libc::PROT_NONE) };
-        let seg = Seg { base: p as usize, sp: 0, parent_sp: 0, parent: (W::NIL, W::NIL), regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, marks: Vec::new() };
+        let seg = Seg { base: p as usize, sp: 0, regs: (W::NIL, W::NIL), f: 0, out: None, k: 0, gcs: 0, queued: false, mark: W::ZERO };
         segs().all.push(seg);
         segs().all.len() - 1
     });
@@ -577,9 +557,9 @@ fn seg_frame(top: u64) -> u64 {
 fn seg_init(id: usize, f: u64) {
     seg_with(id, |s| {
         let sp = seg_frame(((s.base + SEG_BYTES) & !15) as u64);
-        let r = (s.base + SEG_PAGE + 16) as u64;
-        (s.sp, s.regs, s.f, s.out) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None);
-        s.marks.clear();
+        let (c, r) = ((s.base + SEG_PAGE) as u64, (s.base + SEG_PAGE + 40) as u64);
+        unsafe { *((c + 16) as *mut W) = W::ZERO };
+        (s.sp, s.regs, s.f, s.out, s.mark) = (sp as u64, (W::uint(r), W::uint(r + 8)), f, None, W::uint(c));
     });
 }
 
@@ -603,11 +583,17 @@ extern "C" fn seg_overflow(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut l
     // With a mark open, the frames above it are gone: the handler runs just below the mark and its raise exits to it.
     // A mark too near the end of the stack or of the roots could not hold the handler: it is closed and the next one takes the error.
     let (lo, hi) = seg_with(id, |s| (s.base + 2 * SEG_PAGE + SEG_REGS, s.base + SEG_PAGE + SEG_REGS));
-    let room = |m: &Mark| unsafe { *(m.save as *const u64) } as usize - lo >= SEG_ROOM && hi - m.top.payload() as usize >= SEG_ROOM / 8;
-    while segs().marks.last().is_some_and(|x| !room(x)) { let m = segs().marks.pop().unwrap(); mark_close(&m) }
-    if let Some(&Mark { save, top }) = segs().marks.last() {
-        mem().set_st(super::mem::S_REGS_TOP, W::uint(top.payload() + 8));
-        let sp = seg_frame((unsafe { *(save as *const u64) } - 256) & !15);
+    let word = |a: u64| unsafe { *(a as *const u64) };
+    let room = |m: u64| word(m + 8) as usize - lo >= SEG_ROOM && hi - m as usize >= SEG_ROOM / 8;
+    let mut m = mem().st(super::mem::S_MARK).payload();
+    while W(word(m + 16)) != W::ZERO && !room(m) {
+        unsafe { *(mem().st(super::mem::S_REGS_LO).payload() as *mut u64) = word(m) };
+        m = W(word(m + 16)).payload();
+        mem().set_st(super::mem::S_MARK, W::uint(m));
+    }
+    if W(word(m + 16)) != W::ZERO {
+        mem().set_st(super::mem::S_REGS_TOP, W::uint(m + 24));
+        let sp = seg_frame((word(m + 8) - 256) & !15);
         seg_with(id, |s| s.f = h.0);
         unsafe { seg_switch(&mut 0u64, sp, 0) };
     }
@@ -641,18 +627,17 @@ fn seg_guard() {
 fn seg_enter(id: usize, v: u64) -> u64 {
     let m = mem();
     let parent = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
-    let (lo, top) = seg_with(id, |s| { s.parent = parent; s.regs });
+    let (lo, top) = seg_with(id, |s| s.regs);
     unsafe { *((lo.payload() - 16) as *mut u64) = parent.0.0; *((lo.payload() - 8) as *mut u64) = parent.1.0 };
     m.set_st(super::mem::S_REGS_LO, lo);
     m.set_st(super::mem::S_REGS_TOP, top);
-    let st = segs();
-    st.cur.push(id);
-    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    let (save, to) = (&raw mut st.all[id].parent_sp, st.all[id].sp);
-    let r = unsafe { seg_switch(save, to, v) };
-    let st = segs();
-    std::mem::swap(&mut st.marks, &mut st.all[id].marks);
-    st.cur.pop();
+    let mark = m.st(super::mem::S_MARK);
+    m.set_st(super::mem::S_MARK, seg_with(id, |s| s.mark));
+    segs().cur.push(id);
+    let r = unsafe { seg_switch((cell(id) + 8) as *mut u64, seg_with(id, |s| s.sp), v) };
+    seg_with(id, |s| s.mark = m.st(super::mem::S_MARK));
+    m.set_st(super::mem::S_MARK, mark);
+    segs().cur.pop();
     m.set_st(super::mem::S_REGS_LO, parent.0);
     m.set_st(super::mem::S_REGS_TOP, parent.1);
     match seg_with(id, |s| s.out.take()) {
@@ -672,15 +657,6 @@ pub fn seg_bind(v: W, f: W) -> W {
     W(seg_enter(id, 0))
 }
 
-// An exit gives g's value to the innermost mark of the running segment; with none it leaves the segment with it.
-pub fn seg_exit(g: W) -> ! {
-    let r = apply1(g.0, W::NIL.0);
-    let Some(m) = segs().marks.pop() else { seg_leave(seg_cur(), r) };
-    mark_close(&m);
-    unsafe { seg_switch(&mut 0u64, *(m.save as *const u64), r) };
-    unreachable!()
-}
-
 pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     let id = seg_cur();
     let regs = (m.st(super::mem::S_REGS_LO), m.st(super::mem::S_REGS_TOP));
@@ -688,8 +664,8 @@ pub fn seg_suspend(m: &Mem, g: W) -> Result<W, Fault> {
     super::mem::set(k, 1, regs.0);
     super::mem::set(k, 2, regs.1);
     super::mem::set(k, 3, W::uint(id as u64));
-    let gcs = m.st(super::mem::S_GCS).payload();
-    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Some((g.0, k.0)); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, s.parent_sp, std::mem::replace(&mut s.queued, true)) });
+    let (gcs, c) = (m.st(super::mem::S_GCS).payload(), cell(id));
+    let (save, to, queued) = seg_with(id, |s| { s.regs = regs; s.out = Some((g.0, k.0)); s.k = k.0; s.gcs = gcs; (&mut s.sp as *mut u64, unsafe { *((c + 8) as *const u64) }, std::mem::replace(&mut s.queued, true)) });
     if !queued { segs().susp.push(id) }
     Ok(W(unsafe { seg_switch(save, to, 0) }))
 }
