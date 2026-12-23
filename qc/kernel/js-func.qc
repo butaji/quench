@@ -292,7 +292,7 @@
   (if legacy (fn (run cb) (fn (this n a b c more nt) (match cb ((SelfCell f _) (if (%null? f) (run this n a b c more nt) (call-legacy f (args-list n a b c more) (fn () (run this n a b c more nt))))))))
       (fn (run cb) (let ((go (wrap-kind kind run))) (fn (this n a b c more nt) (call-as NULL (fn () (go this n a b c more nt))))))))
 (define (call-as f thunk) (-> ((or JSObject Sentinel) (-> () JSValue)) JSValue)
-  (match (guarded-in (run-rec (cur-realm) f (home-realm) (cur-world)) thunk) ((RawEnded v) v) ((RawFailed why) (rethrow why)) ((RawAsked _ _) (throw-type (quote cannot-block)))))
+  (match (guarded-in (run-as (cur-realm) f) thunk) ((RawEnded v) v) ((RawFailed why) (rethrow why)) ((RawAsked _ _) (throw-type (quote cannot-block)))))
 (define (call-legacy f args thunk) (-> (JSObject (seq JSValue) (-> () JSValue)) JSValue)
   (let* ((c0 (legacy-swap f (quote caller) (cur-caller))) (a0 (legacy-swap f (quote arguments) (make-arguments (function-realm f) args (SelfCell f (quote ())))))
          (back (fn () (begin (legacy-swap f (quote caller) c0) (legacy-swap f (quote arguments) a0)))))
