@@ -20,7 +20,7 @@
 
 (define EMPTY-SLOT 0)
 (cells NCTR CK NSYMS NFOBJ IN-MAIN OPEN TYPED PAUSES STATE TABLE LOOP-FRAMED LOOP-KEPT LOOP-ROOM NUMS-SIZE)
-(cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG NAMES-SIZE)
+(cells FMARK CUR-TOP CUR-SELF LOOP-HEAD LOOP-NAME INIT-NAME KEEP IMG CUR-LET NAMES-SIZE)
 (cells FUNCS BLOCKS CUR CUR-HEAD CODES SYMS CODES-SIZE)
 (cells GORDER FNAMES GNAMES LOOP-RAWN LOOP-PARAMS NEXT-CALLS LISTS-SIZE)
 (cells SLOTTED GBASE FOBJ TOPS CTRS SHARED LIVE RAWS WORD-FACTS SLOTS DROPPED COUNTS-SIZE)
@@ -37,7 +37,9 @@
 
 (define (base-name x) (let ((t (%sys-text x))) (let ((i (%find t (%symbytes (quote (37))) 0))) (if (%lt i 0) x (%slice t 0 i)))))
 (define (origin cx x) (let ((e (tab-get (words-in cx ORIGIN) x))) (if e (%cdr e) x)))
-(define (fresh cx base) (begin (num! NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat (name-at cx FMARK) (%sys-text (num-at cx NCTR))))))
+(define (fresh cx base) (fresh-as cx base (name-at cx FMARK)))
+(define (anf-temp cx base) (fresh-as cx base (quote %q)))
+(define (fresh-as cx base m) (begin (num! NCTR (%add (num-at cx NCTR) 1)) (%symcat base (%symcat m (%sys-text (num-at cx NCTR))))))
 (define (dec k) (%symbytes (dec-codes k (quote ()))))
 (sig dec-codes (-> (int (seq int)) (seq int)))
 (define (dec-codes k ds) (if (%lt k 10) (%cons (%add 48 k) ds) (dec-codes (%div k 10) (%cons (%add 48 (%rem k 10)) ds))))
