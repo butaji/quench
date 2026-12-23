@@ -1,8 +1,9 @@
+(define (lf-supported-of t a b) (intl-supported-of (intl-avail) a b))
 (define (install-intl-list r I)
   (let* ((lfp (plain-object-in r)) (F (ctor I (quote ListFormat) 0 lfp lf-ctor)))
     (begin
       (%store r (R-LFP) lfp)
-      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
+      (def-builtins F (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) lf-supported-of)))
       (def-builtins lfp (list (bi (quote format) 1 (quote any) (quote (any)) lf-format)
                               (bi (quote formatToParts) 1 (quote any) (quote (any)) lf-format-to-parts)
                               (bi (quote resolvedOptions) 0 (quote any) (quote ()) lf-resolved-options)))

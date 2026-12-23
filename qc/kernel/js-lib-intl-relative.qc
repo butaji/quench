@@ -1,10 +1,11 @@
+(define (rtf-supported-of t a b) (intl-supported-of (intl-avail) a b))
 (define (install-intl-relative r I)
   (let* ((P (plain-object-in r))
          (C (ctor I (quote RelativeTimeFormat) 0 P rtf-ctor)))
     (begin
       (%store r (R-RTFP) P)
       (def-data P SYM-TOSTRINGTAG "Intl.RelativeTimeFormat" 4)
-      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) (fn (t a b) (intl-supported-of (intl-avail) a b)))))
+      (def-builtins C (list (bi (quote supportedLocalesOf) 1 (quote any) (quote (any any)) rtf-supported-of)))
       (def-builtins P (list (bi (quote format) 2 (quote any) (quote (any any)) rtf-format)
                             (bi (quote formatToParts) 2 (quote any) (quote (any any)) rtf-format-to-parts)
                             (bi (quote resolvedOptions) 0 (quote any) (quote ()) rtf-resolved)))
