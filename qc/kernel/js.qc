@@ -134,10 +134,7 @@
 (define (mksym desc) (%cons (quote symbol) desc))
 
 (define (js-throw v) (raise v))
-(define (throw-error proto msg) (throw-boxed proto (boxed-text msg)))
-(data (ErrorText (made boxed-text)) (ErrorText (text (or sym nil))))
-(define (boxed-text msg) (let ((b (%alloc 1))) (begin (%store b 0 msg) b)))
-(define (throw-boxed proto b) (js-throw (make-error proto (%load b 0))))
+(define (throw-error proto msg) (js-throw (make-error proto msg)))
 (define (throw-type key) (throw-error (%load (cur-realm) (R-TYPEERRP)) (js-error-text key)))
 (define (nullish-at v k verb doing)
   (throw-type (tjoin (list "Cannot " verb " properties of " (to-string v) " (" doing " '" (if (jsym? k) "Symbol()" (to-string k)) "')") EMPTY)))
