@@ -150,6 +150,8 @@ extern "C" fn closure(k: usize, caps: usize) -> W {
     if c != FAULT { mem::set(c, CLO_CODE, W::uint(&raw const p.entries[k] as u64)); for j in 0..caps { mem::set(c, CLO_CAPS + j, W::NIL) } }
     c
 }
+/// Writes a capture of a closure that may have outlived a collection since it was made.
+extern "C" fn patched(f: W, i: usize, v: W) -> W { ctx().1.put(f, i, v); v }
 extern "C" fn misfit(f: W, n: usize) -> W { fault(super::native::fault_text(mem::layout("F-FN") | (n as u64) << 4, f)) }
 extern "C" fn unbound(x: W) -> W { fault(format!("unbound {}", show(x))) }
 /// The code of the function in F, printed now that it is called.
@@ -311,7 +313,7 @@ impl Print<'_> {
 
     /// Puts names bound with functions into those functions, once each has its value.
     fn patch<'a>(&mut self, first: usize, ps: impl Iterator<Item = &'a (usize, usize, usize)>) {
-        for &(c, j, s) in ps { let (f, v) = (self.slot(&N::L(first + c)), self.slot(&N::L(s))); self.s(&format!("store {FLAGS} v{v}, v{f}+{}", 8 * (CLO_CAPS + j))) }
+        for &(c, j, s) in ps { let (f, v) = (self.slot(&N::L(first + c)), self.slot(&N::L(s))); let j = self.k((CLO_CAPS + j) as i64); self.call(3, patched as *const () as usize, &format!("v{f}, v{j}, v{v}")); }
     }
 
     fn branch(&mut self, c: &N, d: usize, yes: usize, no: usize) {

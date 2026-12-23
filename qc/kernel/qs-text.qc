@@ -52,7 +52,7 @@
 (define (fn-decl! c s name) (-> (Ct data sym) sym) (fills c) (let ((sg (sig-ref! c s))) (cat-all (list (quote u0:) (dec (name-ix! c name)) CT-SP sg))))
 (define (fn-ref! c s name) (-> (Ct data sym) sym) (fills c) (ref-once! c (quote fn) (fn-decl! c s name) CT-NFN))
 (define (gv-ref! c name off) (-> (Ct sym int) sym) (fills c)
-  (ref-new! c (quote gv) (cat-all (list CT-SYMBOL (dec (name-ix! c name)) CT-SP (if (%lt off 0) (int-text off) (%symcat (quote +) (dec off))))) CT-NGV))
+  (ref-once! c (quote gv) (cat-all (list CT-SYMBOL (dec (name-ix! c name)) CT-SP (if (%lt off 0) (int-text off) (%symcat (quote +) (dec off))))) CT-NGV))
 (define (new-val! c) (-> (Ct) sym) (fills c) (%symbytes (%cons 118 (digit-codes (ct-next! c CT-NV) (quote ())))))
 (define (def-val! c x) (-> (Ct sym) sym) (fills c) (tab-put! (ct-vals c) x (new-val! c)))
 (define (inst! c parts) (-> (Ct (seq sym)) int) (fills c)

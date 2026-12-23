@@ -1,0 +1,429 @@
+{
+ "flags": [
+  {
+   "key": "new-editor",
+   "on": true,
+   "salt": "s1",
+   "rules": [
+    {
+     "when": [
+      {
+       "attr": "plan",
+       "op": "in",
+       "values": [
+        "pro",
+        "team"
+       ]
+      },
+      {
+       "attr": "version",
+       "op": "gte",
+       "values": [
+        12
+       ]
+      }
+     ],
+     "rollout": 50
+    }
+   ],
+   "fallback": 5
+  },
+  {
+   "key": "eu-billing",
+   "on": true,
+   "salt": "s2",
+   "rules": [
+    {
+     "when": [
+      {
+       "attr": "country",
+       "op": "in",
+       "values": [
+        "DE",
+        "FR"
+       ]
+      }
+     ],
+     "rollout": 100
+    }
+   ],
+   "fallback": 0
+  },
+  {
+   "key": "dark-mode",
+   "on": true,
+   "salt": "s3",
+   "rules": [],
+   "fallback": 30
+  },
+  {
+   "key": "old",
+   "on": false,
+   "salt": "s4",
+   "rules": [],
+   "fallback": 100
+  }
+ ],
+ "users": [
+  {
+   "id": "u0",
+   "country": "FR",
+   "plan": "pro",
+   "version": 1
+  },
+  {
+   "id": "u1",
+   "country": "US",
+   "plan": "team",
+   "version": 10
+  },
+  {
+   "id": "u2",
+   "country": "BR",
+   "plan": "pro",
+   "version": 24
+  },
+  {
+   "id": "u3",
+   "country": "US",
+   "plan": "pro",
+   "version": 18
+  },
+  {
+   "id": "u4",
+   "country": "FR",
+   "plan": "free",
+   "version": 7
+  },
+  {
+   "id": "u5",
+   "country": "BR",
+   "plan": "team",
+   "version": 5
+  },
+  {
+   "id": "u6",
+   "country": "DE",
+   "plan": "free",
+   "version": 3
+  },
+  {
+   "id": "u7",
+   "country": "FR",
+   "plan": "team",
+   "version": 23
+  },
+  {
+   "id": "u8",
+   "country": "BR",
+   "plan": "free",
+   "version": 7
+  },
+  {
+   "id": "u9",
+   "country": "US",
+   "plan": "pro",
+   "version": 24
+  },
+  {
+   "id": "u10",
+   "country": "DE",
+   "plan": "free",
+   "version": 2
+  },
+  {
+   "id": "u11",
+   "country": "BR",
+   "plan": "team",
+   "version": 2
+  },
+  {
+   "id": "u12",
+   "country": "FR",
+   "plan": "pro",
+   "version": 27
+  },
+  {
+   "id": "u13",
+   "country": "DE",
+   "plan": "team",
+   "version": 20
+  },
+  {
+   "id": "u14",
+   "country": "BR",
+   "plan": "pro",
+   "version": 26
+  },
+  {
+   "id": "u15",
+   "country": "US",
+   "plan": "pro",
+   "version": 6
+  },
+  {
+   "id": "u16",
+   "country": "BR",
+   "plan": "pro",
+   "version": 14
+  },
+  {
+   "id": "u17",
+   "country": "FR",
+   "plan": "team",
+   "version": 17
+  },
+  {
+   "id": "u18",
+   "country": "US",
+   "plan": "team",
+   "version": 14
+  },
+  {
+   "id": "u19",
+   "country": "DE",
+   "plan": "free",
+   "version": 9
+  },
+  {
+   "id": "u20",
+   "country": "US",
+   "plan": "team",
+   "version": 4
+  },
+  {
+   "id": "u21",
+   "country": "FR",
+   "plan": "team",
+   "version": 25
+  },
+  {
+   "id": "u22",
+   "country": "BR",
+   "plan": "pro",
+   "version": 29
+  },
+  {
+   "id": "u23",
+   "country": "BR",
+   "plan": "team",
+   "version": 21
+  },
+  {
+   "id": "u24",
+   "country": "FR",
+   "plan": "team",
+   "version": 18
+  },
+  {
+   "id": "u25",
+   "country": "DE",
+   "plan": "team",
+   "version": 22
+  },
+  {
+   "id": "u26",
+   "country": "DE",
+   "plan": "pro",
+   "version": 16
+  },
+  {
+   "id": "u27",
+   "country": "FR",
+   "plan": "team",
+   "version": 21
+  },
+  {
+   "id": "u28",
+   "country": "DE",
+   "plan": "free",
+   "version": 9
+  },
+  {
+   "id": "u29",
+   "country": "US",
+   "plan": "free",
+   "version": 12
+  },
+  {
+   "id": "u30",
+   "country": "US",
+   "plan": "free",
+   "version": 19
+  },
+  {
+   "id": "u31",
+   "country": "DE",
+   "plan": "pro",
+   "version": 27
+  },
+  {
+   "id": "u32",
+   "country": "FR",
+   "plan": "pro",
+   "version": 29
+  },
+  {
+   "id": "u33",
+   "country": "FR",
+   "plan": "free",
+   "version": 22
+  },
+  {
+   "id": "u34",
+   "country": "FR",
+   "plan": "free",
+   "version": 5
+  },
+  {
+   "id": "u35",
+   "country": "FR",
+   "plan": "pro",
+   "version": 2
+  },
+  {
+   "id": "u36",
+   "country": "DE",
+   "plan": "team",
+   "version": 15
+  },
+  {
+   "id": "u37",
+   "country": "US",
+   "plan": "pro",
+   "version": 20
+  },
+  {
+   "id": "u38",
+   "country": "BR",
+   "plan": "free",
+   "version": 24
+  },
+  {
+   "id": "u39",
+   "country": "DE",
+   "plan": "team",
+   "version": 5
+  },
+  {
+   "id": "u40",
+   "country": "US",
+   "plan": "team",
+   "version": 6
+  },
+  {
+   "id": "u41",
+   "country": "US",
+   "plan": "free",
+   "version": 21
+  },
+  {
+   "id": "u42",
+   "country": "BR",
+   "plan": "team",
+   "version": 20
+  },
+  {
+   "id": "u43",
+   "country": "DE",
+   "plan": "team",
+   "version": 28
+  },
+  {
+   "id": "u44",
+   "country": "FR",
+   "plan": "pro",
+   "version": 13
+  },
+  {
+   "id": "u45",
+   "country": "DE",
+   "plan": "free",
+   "version": 17
+  },
+  {
+   "id": "u46",
+   "country": "US",
+   "plan": "team",
+   "version": 3
+  },
+  {
+   "id": "u47",
+   "country": "US",
+   "plan": "pro",
+   "version": 16
+  },
+  {
+   "id": "u48",
+   "country": "US",
+   "plan": "team",
+   "version": 17
+  },
+  {
+   "id": "u49",
+   "country": "FR",
+   "plan": "team",
+   "version": 13
+  },
+  {
+   "id": "u50",
+   "country": "BR",
+   "plan": "pro",
+   "version": 5
+  },
+  {
+   "id": "u51",
+   "country": "FR",
+   "plan": "team",
+   "version": 14
+  },
+  {
+   "id": "u52",
+   "country": "DE",
+   "plan": "free",
+   "version": 6
+  },
+  {
+   "id": "u53",
+   "country": "BR",
+   "plan": "free",
+   "version": 5
+  },
+  {
+   "id": "u54",
+   "country": "BR",
+   "plan": "free",
+   "version": 19
+  },
+  {
+   "id": "u55",
+   "country": "FR",
+   "plan": "team",
+   "version": 24
+  },
+  {
+   "id": "u56",
+   "country": "FR",
+   "plan": "pro",
+   "version": 23
+  },
+  {
+   "id": "u57",
+   "country": "BR",
+   "plan": "pro",
+   "version": 20
+  },
+  {
+   "id": "u58",
+   "country": "FR",
+   "plan": "free",
+   "version": 25
+  },
+  {
+   "id": "u59",
+   "country": "US",
+   "plan": "team",
+   "version": 29
+  }
+ ]
+}

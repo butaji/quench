@@ -186,13 +186,17 @@ impl Unit {
         id
     }
 
-    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>) -> Result<Linked, String> {
-        let mut offs = Vec::with_capacity(self.bodies.len());
-        let mut size = STUB * self.shims.len();
-        for (b, _) in &self.bodies {
-            size = size.next_multiple_of(FUNC_ALIGN);
-            offs.push(size);
-            size += b.bytes.len();
+    /// In a RANKED image the functions that programs execute most come first and together, so a run touches few pages.
+    pub fn link(self, mem: &mut Arena, data: &HashMap<String, usize>, ranked: bool) -> Result<Linked, String> {
+        let mut order: Vec<usize> = (0..self.bodies.len()).collect();
+        if ranked {
+            let rank: HashMap<&str, usize> = include_str!("../image.order").lines().zip(0..).collect();
+            order.sort_by_key(|&i| rank.get(&*self.decls[i]).copied().unwrap_or(usize::MAX));
+        }
+        let (mut offs, mut size) = (vec![0usize; self.bodies.len()], STUB * self.shims.len());
+        for i in order {
+            offs[i] = size.next_multiple_of(FUNC_ALIGN);
+            size = offs[i] + self.bodies[i].0.bytes.len();
         }
         let base = mem.alloc(size).map_err(|e| format!("code: {e}"))?;
         let at = |name: &str| self.names.get(name).map(|&f| base + offs[f as usize]).or_else(|| self.shims.iter().position(|s| s.0 == name).map(|k| base + STUB * k)).or_else(|| data.get(name).copied()).unwrap_or(0);

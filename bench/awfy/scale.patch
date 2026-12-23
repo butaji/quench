@@ -1,0 +1,164 @@
+--- a/bounce.lua
++++ b/bounce.lua
+@@ -74 +74 @@
+-    local ball_count = 100
++    local ball_count = 100 * self.scale
+--- a/cd.lua
++++ b/cd.lua
+@@ -906 +906,2 @@
+-    return self:verify_result(self:benchmark(inner_iterations), inner_iterations)
++    local num_aircrafts = inner_iterations * self.scale
++    return self:verify_result(self:benchmark(num_aircrafts), num_aircrafts)
+--- a/deltablue.lua
++++ b/deltablue.lua
+@@ -744,2 +744,2 @@
+-    Planner.chain_test(inner_iterations)
+-    Planner.projection_test(inner_iterations)
++    Planner.chain_test(inner_iterations * self.scale)
++    Planner.projection_test(inner_iterations * self.scale)
+--- a/hashindextable-53.lua
++++ b/hashindextable-53.lua
+@@ -0,0 +1,2 @@
++-- Parse the 5.3 operators only when this module is requested.
++return assert(load([==[
+@@ -42,0 +45 @@
++]==]))()
+--- a/havlak.lua
++++ b/havlak.lua
+@@ -623 +623 @@
+-    local result = LoopTesterApp.new():main(inner_iterations, 50, 10, 10, 5)
++    local result = LoopTesterApp.new():main(inner_iterations, 50 * self.scale, 10, 10, 5)
+--- a/json.lua
++++ b/json.lua
+@@ -568 +568,5 @@
+-    return Parser.new(RAP_BENCHMARK_MINIFIED):parse()
++    local result
++    for _ = 1, self.scale do
++        result = Parser.new(RAP_BENCHMARK_MINIFIED):parse()
++    end
++    return result
+@@ -587 +590,0 @@
+-
+--- a/list.lua
++++ b/list.lua
+@@ -44,3 +44,3 @@
+-    local result = self:tail(self:make_list(15),
+-                             self:make_list(10),
+-                             self:make_list(6))
++    local result = self:tail(self:make_list(15 * self.scale),
++                             self:make_list(10 * self.scale),
++                             self:make_list(6 * self.scale))
+--- a/mandelbrot-fn-53.lua
++++ b/mandelbrot-fn-53.lua
+@@ -0,0 +1,2 @@
++-- Parse the 5.3 operators only when this module is requested.
++return assert(load([==[
+@@ -71,0 +74 @@
++]==]))()
+--- a/mandelbrot.lua
++++ b/mandelbrot.lua
+@@ -56 +56,2 @@
+-    return self:verify_result(_mandelbrot(inner_iterations), inner_iterations)
++    local size = inner_iterations * self.scale
++    return self:verify_result(_mandelbrot(size), size)
+--- a/nbody.lua
++++ b/nbody.lua
+@@ -169 +169,2 @@
+-    for _ = 1, inner_iterations do
++    local steps = inner_iterations * self.scale
++    for _ = 1, steps do
+@@ -172 +173 @@
+-    return self:verify_result(system:energy(), inner_iterations)
++    return self:verify_result(system:energy(), steps)
+--- a/permute.lua
++++ b/permute.lua
+@@ -26,0 +27 @@
++    local size = 6 * self.scale
+@@ -28,2 +29,5 @@
+-    self.v = {0, 0, 0, 0, 0, 0}
+-    self:permute(6)
++    self.v = {}
++    for i = 1, size do
++        self.v[i] = 0
++    end
++    self:permute(size)
+--- a/queens.lua
++++ b/queens.lua
+@@ -26,0 +27 @@
++    self.board_size = 8 * self.scale
+@@ -39,6 +40,13 @@
+-    self.free_rows  = {true, true, true, true, true, true, true, true}
+-    self.free_maxs  = {true, true, true, true, true, true, true, true,
+-                       true, true, true, true, true, true, true, true}
+-    self.free_mins  = {true, true, true, true, true, true, true, true,
+-                       true, true, true, true, true, true, true, true}
+-    self.queen_rows = {-1,   -1,   -1,   -1,   -1,   -1,   -1,   -1}
++    local n = self.board_size
++    self.free_rows  = {}
++    self.free_maxs  = {}
++    self.free_mins  = {}
++    self.queen_rows = {}
++    for i = 1, n do
++        self.free_rows[i]  = true
++        self.queen_rows[i] = -1
++    end
++    for i = 1, 2 * n do
++        self.free_maxs[i] = true
++        self.free_mins[i] = true
++    end
+@@ -49 +57,2 @@
+-    for r = 1, 8 do
++    local n = self.board_size
++    for r = 1, n do
+@@ -53 +62 @@
+-            if c == 8 then
++            if c == n then
+@@ -66 +75 @@
+-    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + 8]
++    return self.free_rows[r] and self.free_maxs[c + r] and self.free_mins[c - r + self.board_size]
+@@ -72 +81 @@
+-    self.free_mins[c - r + 8] = v
++    self.free_mins[c - r + self.board_size] = v
+--- a/richards.lua
++++ b/richards.lua
+@@ -107 +107 @@
+-function IdleTaskDataRecord.new ()
++function IdleTaskDataRecord.new (count)
+@@ -110 +110 @@
+-        count   = 10000,
++        count   = count,
+@@ -280 +280 @@
+-function Scheduler.new ()
++function Scheduler.new (idle_count)
+@@ -281,0 +282 @@
++        idle_count = idle_count,
+@@ -356 +357 @@
+-                     IdleTaskDataRecord.new(),
++                     IdleTaskDataRecord.new(self.idle_count),
+@@ -508 +509 @@
+-    return Scheduler.new():start()
++    return Scheduler.new(10000 * self.scale):start()
+--- a/sieve.lua
++++ b/sieve.lua
+@@ -26,0 +27 @@
++    local size = 5000 * self.scale
+@@ -28 +29 @@
+-    for i = 1, 5000 do
++    for i = 1, size do
+@@ -31 +32 @@
+-    return self.sieve(flags, 5000)
++    return self.sieve(flags, size)
+--- a/storage.lua
++++ b/storage.lua
+@@ -29,0 +30 @@
++    random.seed = 74755 * self.scale
+--- a/towers.lua
++++ b/towers.lua
+@@ -30,0 +31 @@
++    local disks = 13 * self.scale
+@@ -32 +33 @@
+-    self:build_tower_at(1, 13)
++    self:build_tower_at(1, disks)
+@@ -34 +35 @@
+-    self:move_disks(13, 1, 2)
++    self:move_disks(disks, 1, 2)

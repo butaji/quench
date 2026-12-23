@@ -31,3 +31,6 @@ PASS intl402/Locale/constructor-options-numeric-undefined.js
 PASS staging/Temporal/removed-methods.js
 PASS staging/sm/Map/iterator-thisv-error.js
 PASS staging/sm/class/superPropStrictAssign.js
+PASS annexB/language/function-code/block-decl-func-skip-arguments.js
+PASS staging/sm/lexical-environment/block-scoped-functions-annex-b-arguments.js
+PASS staging/sm/regress/regress-602621.js
