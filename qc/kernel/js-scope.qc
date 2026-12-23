@@ -9,7 +9,7 @@
 (define (tree-any-list? p stop? xs) (if (%null? xs) #f (if (tree-find? p stop? (%car xs)) #t (if (pair? (%cdr xs)) (tree-any-list? p stop? (%cdr xs)) #f))))
 (define (str-node? x) (-> (Tree) Truth) (if (pair? x) (%eq? (%car x) (quote str)) #f))
 (define (tree-node? e) (if (sym? (%car e)) (not (%eq? (%car e) (quote str))) #f))
-(define (own-fn-node? e) (if (tree-node? e) (let ((t (tag e))) (if (%eq? t (quote FuncExpr)) #t (%eq? t (quote FuncDecl)))) #f))
+(define (own-fn-node? e) (if (tree-node? e) (fn-tag? (%car e)) #f))
 (define (tree-any-own? p e) (tree-find? p own-fn-node? e))
 
 (define (cx-var name sc) (-> (sym Scope) (-> (Env) JSValue)) (cx-var-of name sc (strict? sc) #f))
