@@ -17,6 +17,7 @@
         (begin (if (if proven #t (in-made? cx o n)) 0 (check! cx (vl cx (list (quote icmp) (quote ult) n (header-size cx o))) (F-INDEX)))
                (let ((a (if near o (vl cx (list (quote iadd) o (if (int? n) (k! (%mul 8 (%add n 1))) (vl cx (list (quote ishl) n (k! 3)))))))))
                  (begin (fact! cx CHECKED-SLOTS at a) (place-in near n a)))))))
+(data SlotAt (SlotAt (base (or sym int)) (off int)))
 (define (near? cx w n) (if (if (%eq (num-at cx LOOPS) 1) #t (if (tab-get (words-in cx FETCHED) w) #t #f)) #f (if (int? n) (if (%lt -1 n) (%lt n 65536) #f) #f)))
 (define (place-in near n a) (if (int? n) (SlotAt a (if near (%mul 8 (%add n 1)) 0)) (SlotAt a 8)))
 (define (slot-load cx b i proven)
