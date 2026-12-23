@@ -1,6 +1,6 @@
 (define AWFY-DIR (begin (%sys-run (quote (("bench/awfy/bundle"))) 60000) (quote target/awfy/)))
 (define (AWFY) (quote (bounce list mandelbrot nbody permute queens richards sieve storage towers)))
-(define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list utf math num-text re-vset re-item re rx-tree sort table text u16 ucd uni-index))) (quote (qc/kernel/laws-base.qc))))
+(define (LIB) (app (map (fn (n) (cat (list (quote qc/kernel/lib/) n (quote .qc)))) (quote (f64 list utf math num-text re-vset re-item re rx-tree sort table text u16 ucd-pack ucd uni-index))) (quote (qc/kernel/laws-base.qc))))
 (define (CORPORA)
   (list (Corpus (quote awfy) AWFY-DIR (quote lua) (AWFY) (WantFile) (quote (bin p1-value)) (quote (1 1 1)) (quote ()) (quote ()))
         (Corpus (quote awfy-slow) AWFY-DIR (quote lua) (quote (deltablue json)) (WantFile) (quote (bin p1-value)) (quote (1 1 1)) (quote ()) (quote ()))

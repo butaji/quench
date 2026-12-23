@@ -216,7 +216,7 @@
     (let ((acc2 (%cons (+ 48 (if (< r 0) (- 0 r) r)) acc)) (m (%div n 10)))
       (if (= m 0) acc2 (num-int-go m acc2)))))
 (define (num-int-codes n) (-> (int) (seq int)) (if (< n 0) (%cons 45 (num-int-go n (quote ()))) (num-int-go n (quote ()))))
-(define (int-text n) (-> (int) sym) (%symbytes (num-int-codes n)))
+(define (int-text n) (-> (int) sym) (%sys-text n))
 (define (num-exp-codes X pad) (-> (int int) (seq int))
   (let ((a (if (< X 0) (- 0 X) X)))
     (%cons (if (< X 0) 45 43) (if (if pad (< a 10) 0) (%cons 48 (num-int-codes a)) (num-int-codes a)))))
