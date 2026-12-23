@@ -116,7 +116,7 @@
 (fills val! c)
 (define (val! c r)
   (cond ((%eq? (%kind r) (quote int)) (const-val! c (nt r)))
-        ((head-is? r (quote %sym)) (let* ((g (gv-ref! c (nm (kid r 1)) (nt (kid r 2)))) (v (new-val! c))) (begin (inst! c (list v CT-EQS (quote symbol_value.i64) CT-SP g)) v)))
+        ((head? r (quote %sym)) (let* ((g (gv-ref! c (nm (kid r 1)) (nt (kid r 2)))) (v (new-val! c))) (begin (inst! c (list v CT-EQS (quote symbol_value.i64) CT-SP g)) v)))
         ((pair? r) (const-val! c (nt (resolve (ct-cx c) r))))
         (else (label-of (ct-vals c) (nm r)))))
 (sig const-val! (-> (Ct int) sym))

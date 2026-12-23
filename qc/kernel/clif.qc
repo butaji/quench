@@ -14,7 +14,7 @@
 (define (tab-of ys) (tab-fill (tab-new (len ys)) ys))
 (fills tab-fill t)
 (define (tab-fill t xs) (if (%null? xs) t (begin (tab-set t (%car xs) 1) (tab-fill t (%cdr xs)))))
-(define (head-is? t s) (if (pair? t) (%eq? (%car t) s) 0))
+(define (head? t s) (if (pair? t) (%eq? (%car t) s) 0))
 (define (op? s) (if (sym? s) (%eq (%symbyte s 0) 37) 0))
 
 (define EMPTY-SLOT 0)
@@ -101,10 +101,9 @@
   (shared-emit! cx (%symcat (quote kq.fault) (%symcat (dec code) (if (%null? as) (quote -) (quote +)))) code as))
 (define (fault-body cx code) (fn (ps a b c) (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! code) (if (%null? ps) (k! 0) a))) (k! 0))))
 (define (unbound cx a)
-  (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! 8) (sym-index cx a)))
+  (begin (emit! cx (list (quote call) (quote (system (i64 i64) ())) (quote kq_fault) (k! (F-UNBOUND)) (sym-index cx a)))
          (k! (NIL-WORD))))
 (define (KIND-MASK) 127)
-(define (F-BLOCK) 3) (define (F-INDEX) 4) (define (F-DIV) 5) (define (F-PAIR) 6) (define (F-FN) 7)
 
 (define (int-of cx w)
   (if (raw? cx w) w
@@ -351,9 +350,9 @@
 (sig resolve (-> (PCx data) data))
 (define (resolve cx v)
   (cond ((not (pair? v)) v)
-        ((head-is? v (quote %slot)) (%add (tab-base cx (name-in-term (kid v 1))) (int-in-term (kid v 2))))
-        ((head-is? v (quote %fidx)) (%add (num-at cx NSYMS) (%mul 2 (fobj-index cx (name-in-term (kid v 1))))))
-        ((head-is? v (quote %stt)) (num-at cx STATE))
+        ((head? v (quote %slot)) (%add (tab-base cx (name-in-term (kid v 1))) (int-in-term (kid v 2))))
+        ((head? v (quote %fidx)) (%add (num-at cx NSYMS) (%mul 2 (fobj-index cx (name-in-term (kid v 1))))))
+        ((head? v (quote %stt)) (num-at cx STATE))
         (else (resolve-items cx v))))
 (sig resolve-items (-> (PCx data) data))
 (define (resolve-items cx xs)
