@@ -21,6 +21,11 @@ rustflags = [
     "-Z", "threads=8",
 ]
 
+# The start of every compiled program (`quench aot`): the runtime alone, with a std that aborts at once instead of telling where it was. On Linux it is
+# for musl, whose own start reads neither the environment nor the CPU's tables: 370 KB against 1450, and a third of the instructions.
+[alias]
+seed = ["build", "-q", "--profile", "seed", "--no-default-features", "--bin", "quench", "-Z", "build-std=std,panic_abort", "-Z", "build-std-features=", "-Z", "panic-immediate-abort", "--config", "profile.seed.panic='immediate-abort'", "-Z", "unstable-options"]
+
 [env]
 # `src/lib.rs` uses `#![feature(explicit_tail_calls, rust_preserve_none_cc, thread_local)]`.
 RUSTC_BOOTSTRAP = "1"

@@ -359,7 +359,7 @@
 (define (aot-term lua js) (list (list (quote fn) (quote (lua-parser-fn js-front)) (ex (in-roots (FILES (quote aot))) (quote ()))) lua js))
 (define (aot-image) (image-in (PROGRAM-SLOTS) "aot" (aot-term (parser-ex (quote lua) (ROOT)) (parser-ex (quote js-front) (ROOT))) (quote host)))
 (define (seed!)
-  (begin (%sys-run (list (list "cargo" "build" "-q" "--manifest-path" (in-root "Cargo.toml") "--profile" "seed" "--no-default-features" "--bin" "quench")) 600000)
+  (begin (%sys-run (list (list "sh" "-c" "cd \"$0\"; [ $(uname) = Linux ] && set -- --target $(uname -m)-unknown-linux-musl; RUSTC_BOOTSTRAP=1 exec cargo seed --artifact-dir target/seed \"$@\"" (ROOT))) 600000)
          (if (= (%sys-result 0 0) 0) (in-root "target/seed/quench") (fail (%sys-result 0 3)))))
 (define (aot-parts)
   (app (list (list "aot" (aot-image)) (list "aot.lower" (lowerer!)) (list "aot.seed" (seed!)))
