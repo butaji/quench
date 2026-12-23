@@ -9,7 +9,6 @@
 (data (GenState state) (GenState (status sym) (k (-> ((pair sym JSValue)) RawStep)) (queue (or sym AgQueue))))
 (class generator GenState)
 (sig guarded (-> ((-> () JSValue)) RawStep))
-(define (slot-empty) (let ((b (%alloc 1))) (begin (%store b 0 (quote ())) b)))
 (define (attempt go won lost) (let ((r (%seg-mark (%seg-ask) (fn (u) (%cons OK (go)))))) (if (%eq? (%car r) OK) (won (%cdr r)) (lost (%cdr r)))))
 (define ITER-SITE (site))
 (define NEXT-SITE (site))
