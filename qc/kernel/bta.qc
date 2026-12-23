@@ -71,7 +71,7 @@
 (define (top-fn? fx x) (if (%eq (%load (%load fx NUMS) EXTERN) 0) 0 (if (%eq (%load (%load (%load fx COLS) ENCL) x) 0) (if (%eq? (%kind (%load (%load fx NAMEOF) x)) (quote sym)) (let ((a (rd fx (%load (%load fx AVS) A1) x))) (if (dyn? a) 0 (if (%null? (cadr a)) 0 1))) 0) 0)))
 
 (define (static-op? h)
-  (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %neg %lt %le %eq %fadd %fsub
+  (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
            %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
