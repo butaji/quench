@@ -458,7 +458,7 @@
 (define (chunk-fn-at body name lines text strs src envarg fx env?)
   (let ((names (%cons name src)))
     (if (not-null? envarg) (env-chunk-fn body lines text strs names (%car envarg) fx) (chunk-plain-fn body lines text strs names fx env?))))
-(define (facts-stripped fx) (match fx ((LuaFacts _ _ _ _ _ s) s)))
+(define (facts-stripped fx) (match fx ((LuaFacts _ _ _ _ _ s _) s)))
 (define (chunk-root strs fx names) (Scope (list1 (Border)) (ChunkRoot fx strs names)))
 (define (env-chunk-fn body lines text strs names e fx)
   (let ((info (chunk-record (facts-stripped fx) names (list1 (%cons ENV-NAME (%cons 0 0))) lines text))
@@ -477,7 +477,7 @@
 (sig chunk-closure (-> (LuaFacts FnInfo Frame Routine) Value))
 (define (chunk-closure fx info ev run)
   (match fx
-    ((LuaFacts _ _ self registered _ _)
+    ((LuaFacts _ _ self registered _ _ _)
      (cond (self (self-fn info run ev))
            (registered (fn-reg! (fn (this n a b c more) (ret-vals (run ev this n a b c more))) info ev))
            (else (fn (this n a b c more) (ret-vals (run ev this n a b c more))))))))

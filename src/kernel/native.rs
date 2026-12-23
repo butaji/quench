@@ -1,6 +1,5 @@
 
 use std::cell::Cell;
-use std::fs::File;
 
 use super::image::{Span, View};
 use super::mem::{Fault, Mem, STATE_WORDS, W};
@@ -13,6 +12,8 @@ thread_local! {
     static TABLE: Cell<u64> = const { Cell::new(0) };
     static OPS: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
     static APPLY1: Cell<usize> = const { Cell::new(0) };
+    static CODE_NEXT: Cell<usize> = const { Cell::new(0) };
+    static REST: Cell<Option<Span>> = const { Cell::new(None) };
     static KEY: Cell<u64> = const { Cell::new(0) };
     static HOST: Cell<u64> = const { Cell::new(0) };
 }
@@ -160,7 +161,7 @@ fn lowerer() -> Result<Option<std::path::PathBuf>, String> {
         let text = super::text(&super::run_source(expansion.as_bytes())?);
         let arg = |i: usize| format!("(%car {})", (0..i).fold("(%cdr (%sys-args))".to_string(), |a, _| format!("(%cdr {a})")));
         let program = format!(
-            "(let ((lower {text})) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
+            "(let ((lower {text}) (room (heap-budget! 268435456))) (%sys-write {} (%sys-show (%cons (quote quote) (%cons (lower (%car (%sys-parse (%sys-read {}))) (%car (%sys-parse {})) (%car (%sys-parse {})) (%car (%sys-args))) (quote ()))))))",
             arg(3), arg(0), arg(1), arg(2)
         );
         MAKING.set(true);
@@ -223,15 +224,54 @@ const ENTRIES: usize = 2;
 const HEAD: usize = 72;
 const PAGE: usize = crate::clif::code::PAGE;
 
-fn literals(m: &mut Mem, low: &Lowered, at: u64) -> W {
+/// A program in memory: its literal table and where its functions are.
+struct Placed { table: W, ids: Vec<u16>, printed: Vec<(String, code::FuncId)>, linked: code::Linked }
+
+impl Placed {
+    fn addr(&self, name: &str) -> Result<usize, String> {
+        self.printed.iter().find(|(n, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("clif: no {name}"))
+    }
+}
+
+/// Puts the literals of LOW at the next static address and its code into ARENA.
+fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path::PathBuf>) -> Result<Placed, String> {
     let table = m.alloc_static(super::mem::K_BLOCK, low.data.len());
-    assert_eq!(table.payload(), at, "the static table is the first literal after the lowering");
     let mut labels = std::collections::HashMap::new();
     for (i, v) in low.data.iter().enumerate() {
         let w = super::lower(m, v, &mut labels);
         super::mem::set(table, i + 1, w);
     }
-    table
+    let ids = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(0, |k| k as u16 + 1)).collect();
+    let mut module = code::Unit::new(print::isa()?, shims(), keep);
+    let printed = print::print(&low.unit, &mut module)?;
+    let linked = module.link(arena, &low.syms)?;
+    let placed = Placed { table, ids, printed, linked };
+    for (i, name) in &low.codes {
+        super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
+        super::mem::set(table, i + 2, W::uint(placed.addr(name)? as u64));
+    }
+    Ok(placed)
+}
+
+/// Prints LOWERED, a program linked to the running image whose table is the next static address, into the running process and returns what it evaluates to.
+pub fn emit(m: &Mem, lowered: &Value) -> Result<W, String> {
+    let low = decode(lowered)?;
+    let mut arena = code::Arena::fixed(CODE_NEXT.get(), crate::clif::image::IMAGE_CAPACITY, 0).map_err(|e| e.to_string())?;
+    let placed = place(m, &low, &mut arena, None)?;
+    know_ops(placed.table.payload(), placed.ids.iter().copied());
+    CODE_NEXT.set(arena.seal().map_err(|e| e.to_string())?);
+    let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(placed.addr("main")?) };
+    Ok(W(main()))
+}
+
+/// The op names a program's literal table holds, found by their place in it.
+fn know_ops(table: u64, ids: impl ExactSizeIterator<Item = u16>) {
+    OPS.with(|o| {
+        let (mut o, first) = (o.borrow_mut(), ((table - TABLE.get()) / 8) as usize);
+        o.truncate(first);
+        o.resize(first, 0);
+        o.extend(ids);
+    });
 }
 
 /// WORLD is () for a closed program, `host` for a closed program that builds and runs images, `open` for a runtime that programs link to, or (IMPORTS CODE STATICS KEY) for a program linked to a runtime.
@@ -239,7 +279,7 @@ pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), Str
     lowerer()?;
     let host = matches!(world, Value::Sym(s) if &**s == "host");
     let base = if !host { CODE_BASE } else if HOST.get() == HOST_BASES[0] { HOST_BASES[1] } else { HOST_BASES[0] };
-    let mut m = Mem::at(base + STATICS_AFTER);
+    let m = Mem::at(base + STATICS_AFTER);
     let (imports, code_base, key) = match items(world).as_slice() {
         [imports, Value::Int(code), Value::Int(statics), Value::Int(key)] => { m.static_from(*statics as u64); (imports.clone(), *code as u64, *key as u64) }
         _ if host => (Value::Nil, base, 0),
@@ -247,36 +287,25 @@ pub fn image(src: &[u8], world: &Value) -> Result<(Vec<u8>, String, String), Str
     };
     let at = m.static_next();
     let low = lower_for(src, m.state_addr(), at, &imports)?;
-    let table = literals(&mut m, &low, at);
-    let mut closures = Vec::new();
-    let (mut map, mut rows) = (String::new(), Vec::new());
+    let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
     let code = crate::clif::image::emit(code_base as usize, ENTRIES, |arena| {
-        let mut module = code::Unit::new(print::isa()?, shims());
-        let printed = print::print(&low.unit, &mut module)?;
-        let id = |name: &str| printed.iter().find(|(n, _)| n == name).map(|f| f.1).ok_or_else(|| format!("clif: no {name}"));
-        let entries = [id("main")?, id("kq.apply1")?];
-        let codes = low.codes.iter().map(|(i, n)| Ok((*i, id(n)?))).collect::<Result<Vec<_>, String>>()?;
-        let linked = module.link(arena, &low.syms)?;
-        map = printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
+        let placed = place(&m, &low, arena, Some(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("qx-fn")))?;
+        let linked = &placed.linked;
+        map = placed.printed.iter().map(|(n, f)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|&(at, op)| format!("{at:x} {n} {}\n", linked.ops[op as usize])).collect::<String>()).collect();
         rows = low.exports.iter().map(|row| {
             let mut row = items(row);
             let addr = |s: String| low.syms.get(&s).map(|&a| Value::Int(a as i64)).ok_or_else(|| format!("clif: no address for {s}"));
             let label = super::text(&row[2]);
             match super::text(&row[1]).as_str() {
-                "fn" => row.insert(2, super::list([addr(format!("fobj:{label}"))?, Value::Int(linked.addr(id(&label)?) as i64)])),
+                "fn" => row.insert(2, super::list([addr(format!("fobj:{label}"))?, Value::Int(placed.addr(&label)? as i64)])),
                 "value" => row.insert(2, addr(format!("g:{label}"))?),
                 _ => {}
             }
             Ok(super::list(row))
         }).collect::<Result<_, String>>()?;
-        closures = codes.into_iter().map(|(i, f)| (i, linked.addr(f))).collect();
-        Ok((entries.iter().map(|&f| linked.addr(f)).collect(), linked.shims))
+        ids = placed.ids.clone();
+        Ok((vec![placed.addr("main")?, placed.addr("kq.apply1")?], placed.linked.shims))
     })?;
-    for (i, addr) in closures {
-        super::mem::set(table, i + 1, super::mem::header(super::mem::K_CLO, 1));
-        super::mem::set(table, i + 2, W::uint(addr as u64));
-    }
-    let ids: Vec<u16> = low.data.iter().map(|v| super::ops::find(&super::text(v)).map_or(0, |k| k as u16 + 1)).collect();
     let first = if code_base == base { m.state_addr() + STATE_WORDS as u64 * 8 } else { at };
     let statics = m.statics_bytes(first);
     // Code and statics each start on a page boundary, so the loader maps them from the file.
@@ -303,11 +332,7 @@ unsafe impl Send for Done {}
 
 const STACK_BYTES: usize = 1 << 32;
 
-pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> {
-    let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
-    let len = file.metadata().map_err(|e| e.to_string())?.len();
-    run_image(Span { file, at: 0, len }, args)
-}
+pub fn run_file(path: &str, args: Vec<String>) -> Result<Value, String> { run_image(Span::whole(path)?, args) }
 
 pub fn run_image(image: Span, args: Vec<String>) -> Result<Value, String> {
     let run = std::thread::Builder::new()
@@ -346,23 +371,23 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         let code_at = (HEAD + ids).next_multiple_of(PAGE);
         let st_at = code_at.checked_add(usize::try_from(code_len).ok()?)?.next_multiple_of(PAGE);
         let end = st_at.checked_add(lead)?.checked_add(usize::try_from(statics_len).ok()?)?.next_multiple_of(PAGE);
-        (end == img.len()).then_some((ids, code_at, st_at))
+        (end <= img.len()).then_some((ids, code_at, st_at, end))
     })();
-    let Some((ids, code_at, st_at)) = layout else { return Err("not a native image".into()) };
-    if runtime.is_some() { TABLE.set(table); KEY.set(word(8)); }
-    OPS.with(|o| {
-        let (mut o, first) = (o.borrow_mut(), ((table - TABLE.get()) / 8) as usize);
-        if runtime.is_some() { o.clear() }
-        let mut all = vec![0u16; first + n as usize];
-        all[..o.len()].copy_from_slice(&o);
-        all[first..].iter_mut().zip(img[HEAD..HEAD + ids].as_chunks::<2>().0).for_each(|(k, &c)| *k = u16::from_le_bytes(c));
-        *o = all;
-    });
+    let Some((ids, code_at, st_at, end)) = layout else { return Err("not a native image".into()) };
+    if runtime.is_some() {
+        TABLE.set(table);
+        KEY.set(word(8));
+        let rest = Span { file: span.file.try_clone().map_err(|e| e.to_string())?, at: span.at + end as u64, len: span.len - end as u64 };
+        REST.set((rest.len > 0).then_some(rest));
+    }
+    know_ops(table, img[HEAD..HEAD + ids].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)));
+    CODE_NEXT.set((word(6) + code_len).next_multiple_of(PAGE as u64) as usize);
     let arena = crate::clif::image::map_image(&span.file, span.at + code_at as u64, word(6) as usize, code_len as usize)?;
     if let Some(m) = runtime {
         m.map_statics(&span.file, span.at + st_at as u64, statics_len as usize)?;
     } else {
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
     let shims = shims();
     unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }
@@ -382,11 +407,10 @@ fn run_here(span: Span) -> Result<Done, String> {
     Ok(Done(m, w))
 }
 
-/// Maps a program that was linked to the running image and returns what it evaluates to.
+/// Maps a program that was linked to the running image and returns what it evaluates to: the image file at PATH, or with no path the image that follows the running one, if there is one.
 pub fn link(path: &str) -> Result<W, String> {
-    let file = File::open(path).map_err(|e| format!("{path}: {e}"))?;
-    let len = file.metadata().map_err(|e| e.to_string())?.len();
-    let code = std::mem::ManuallyDrop::new(map_in(&Span { file, at: 0, len }, None)?);
+    let Some(span) = (if path.is_empty() { REST.take() } else { Some(Span::whole(path)?) }) else { return Ok(W::NIL) };
+    let code = std::mem::ManuallyDrop::new(map_in(&span, None)?);
     let main: extern "C" fn() -> u64 = unsafe { std::mem::transmute(code.entry(0)) };
     Ok(W(main()))
 }

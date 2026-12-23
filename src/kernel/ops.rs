@@ -112,6 +112,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-allocated", 0, |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", 1, super::sys::lock),
     ("%sys-link", 1, |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
+    ("%sys-emit", 1, |m, a| super::native::emit(m, &super::lift(a[0])).map_err(Fault::Error)),
     ("%sys-rename", 2, |_, a| Ok(if std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
     ("%peek", 1, |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
