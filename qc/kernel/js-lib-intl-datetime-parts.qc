@@ -118,7 +118,7 @@
           (else (dtf-one (quote dayPeriod) (dtf-day-period-word o dp f))))))
 (define (dtf-fraction o f)
   (let ((fs (dtf-s-fractionalSecondDigits o)))
-    (if (%null? fs) (quote ()) (dtf-one (quote fractionalSecond) (%symbytes (dtf-take-codes (str-codes (dtf-pad (to-string (dtf-f-ms f)) 3) 0) fs))))))
+    (if (%null? fs) (quote ()) (dtf-one (quote fractionalSecond) (%symbytes (dtf-take-codes (codes-from (dtf-pad (to-string (dtf-f-ms f)) 3) 0) fs))))))
 (sig dtf-layout (-> (DtfSlots DtfFields) (seq DtfPart)))
 (define (dtf-layout o f0)
   (dtf-ns-parts o (dtf-layout-fields o (dtf-cal-fields o f0))))

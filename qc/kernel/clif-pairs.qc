@@ -166,7 +166,7 @@
 (sig tops-apart (-> (PCx Split Expr) Expr))
 (define (tops-apart cx s e)
   (match e
-    ((Let bs b) (Let (over (fn (c acc) (binds-apart cx s c acc)) (quote ()) (reverse bs)) (tops-apart cx s b)))
+    ((Let bs b) (Let (over (fn (c acc) (binds-apart cx s c acc)) (quote ()) (rev bs)) (tops-apart cx s b)))
     ((If c a o) (If c (tops-apart cx s a) (tops-apart cx s o)))
     (else e)))
 (sig binds-apart (-> (PCx Split Bind (seq Bind)) (seq Bind)))
