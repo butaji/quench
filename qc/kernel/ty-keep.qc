@@ -90,7 +90,7 @@
     (match (net-of us ws first) ((Net _ users mates seeds n)
       (let* ((new (reached-in n seeds (fn (i) (app (ints-at users i) (ints-at mates i))))) (uses (%alloc n)))
         (begin (each (fn (u) (match u ((Unit _ _ _ ds i) (%store uses i ds)))) us)
-               (each (fn (b) (if (bind-closed? st b) (known! st (bind-name b) (declared-fn! st (bind-name b) (bind-value b) (raised! (for-fn st (bind-name b))))) 0)) bs)
+               (each (fn (b) (if (bind-closed? st b) (known! st (bind-name b) (declared-fn! st (bind-name b) (bind-value b) (own-raises! st (bind-name b) (fn () (raised! st))))) 0)) bs)
                (let* ((run (reached-in n (marked new n) (fn (i) (app (ints-at uses i) (ints-at mates i)))))
                       (said (map fault-text (rev (%load (%load st S-COUNTS) C-FAULTS))))
                       (ks (map (fn (u) (match u ((Unit x _ k _ i)

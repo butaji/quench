@@ -21,7 +21,7 @@
 
 (define E-OUTER 0) (define E-TOP 1) (define NO-SLOT -1)
 (sig tops-of (-> ((seq Entry)) Tops))
-(define (tops-of es) (fill-list (%alloc (len es)) es 0))
+(define (tops-of es) (block-from es))
 (sig env-root (-> (Tops) Env))
 (define (env-root t) (let ((e (%alloc 2))) (begin (%store e 0 e) (%store e 1 t) e)))
 (sig env-at (-> (int Env Tops) Env))
