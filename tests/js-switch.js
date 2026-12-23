@@ -19,6 +19,10 @@ function fall(x) {
   return r;
 }
 same(["p", "q", "r", "s", "t"].map(fall).join(), "pq,q,rs,s,drs");
+function number(x) { switch (x) { case 5.0: return 1; case 1e3: return 2; case 0x10: return 3; case 4294967296: return 4; case 1.5: return 5; case -1: return 6; } return 0; }
+same([5, 1000, 16, 2 ** 32, 3 / 2, -1, 10 / 2, 8].map(number).join(), "1,2,3,4,5,6,1,0");
+function whole(x) { switch (x) { case 5.0: return 1; case 1e3: return 2; case 0x10: return 3; case 4294967296: return 4; case 1.5: return 5; } return 0; }
+same([5, 1000, 16, 2 ** 32, 3 / 2, 10 / 2, 0.5 * 2000, 8].map(whole).join(), "1,2,3,4,5,1,2,0");
 // A long text is joined late; a case still finds it.
 const half = "z".repeat(300);
 switch (half + half) { case 1: case 2: case 3: case "x": throw new Error("wrong case"); default: }
