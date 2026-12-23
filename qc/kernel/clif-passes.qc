@@ -15,7 +15,7 @@
                     (begin (rn-pushes! cx xs nxs) (fixed-names! cx nxs bs)
                            (let ((res (Let (binds-zip nxs (map (fn (c) (rename cx (bind-value c))) bs)) (rename cx b))))
                              (begin (rn-pops! cx xs) res))))))
-    ((If c a o) (let ((c2 (rename cx c))) (let ((a2 (rename cx a))) (If c2 a2 (rename cx o)))))
+    ((If c a o) (let ((c2 (rename cx c))) (let ((a2 (rename cx a))) (sized-if cx c2 a2 (rename cx o)))))
     ((Do es) (Apply (Name (quote begin)) (rename-es cx es)))
     ((Op op es) (rename-op cx op es))
     ((Apply f es) (let ((f2 (rename cx f))) (Apply f2 (rename-es cx es))))
@@ -37,11 +37,32 @@
     (rename-named cx op es)))
 (define (fixed-names! cx xs bs) (-> (PCx (seq sym) (seq Bind)) int)
   (if (if (%null? xs) #t (%null? bs)) 0 (begin (fixed-name! cx (%car xs) (bind-value (%car bs))) (fixed-names! cx (%cdr xs) (%cdr bs)))))
-(define (fixed-name! cx x e) (-> (PCx sym Expr) int) (if (fixed-index? cx e) (begin (count! FIXED x 1) 0) 0))
+(define (fixed-name! cx x e) (-> (PCx sym Expr) int) (if (fixed-index? cx e) (begin (count! FIXED x (fixed-value cx e)) 0) 0))
 (define (fixed-index? cx e) (-> (PCx Expr) truth)
   (match e
     ((Lit v) (%eq? (%kind v) (quote int)))
     ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) #f (if (tab-get (counts-in cx FIXED) (%car st)) #t #f))))
+    (else #f)))
+(define (fixed-value cx e) (-> (PCx Expr) int)
+  (match e
+    ((Lit v) (match v ((Number i) i) (else -1)))
+    ((Name x) (let ((st (rn-stack cx x))) (if (%null? st) -1 (fixed-now cx (%car st)))))
+    (else -1)))
+(define (fixed-now cx x) (-> (PCx sym) int) (let ((t (tab-get (counts-in cx FIXED) x))) (if t (%cdr t) -1)))
+; "x is a block of n words" is one load and one compare: the literal of %kindeq is then the low word of the header.
+(define (sized-if cx c a o) (-> (PCx Expr Expr Expr) Expr)
+  (match c
+    ((Op op es) (let ((n (if (%eq? op (quote %kindeq)) (if (lit-is? o #f) (if (word-lit? (nth-expr es 1) (quote ptr)) (sized-by cx (nth-expr es 0) a) -1) -1) -1)))
+                  (if (if (%lt 0 n) (%lt n 32768) #f) (Op (quote %kindeq) (list (nth-expr es 0) (Lit (Number (%or (%shl n (HDR-SIZE-SHIFT)) (K-BLOCK)))))) (If c a o))))
+    (else (If c a o))))
+(define (word-lit? e k) (match e ((Lit v) (match v ((Word-of s) (%eq? s k)) (else #f))) (else #f)))
+(define (sized-by cx x a) (-> (PCx Expr Expr) int)
+  (match a
+    ((Op op es) (if (if (%eq? op (quote %eq?)) #t (%eq? op (quote %eq))) (if (len-of? x (nth-expr es 0)) (match (nth-expr es 1) ((Name n) (fixed-now cx n)) (else (fixed-value cx (nth-expr es 1)))) -1) -1))
+    (else -1)))
+(define (len-of? x e)
+  (match x
+    ((Name a) (match e ((Op op es) (if (%eq? op (quote %len)) (match (nth-expr es 0) ((Name b) (%eq? a b)) (else #f)) #f)) (else #f)))
     (else #f)))
 (define (proven-op op) (cond ((%eq? op (quote %load)) (quote %at)) ((%eq? op (quote %store)) (quote %at!)) (else (tested-op op))))
 (define (tested-op op) (cond ((%eq? op (quote %slot)) (quote %load)) ((%eq? op (quote %slot!)) (quote %store)) (else op)))

@@ -30,9 +30,8 @@
     (else (FloatNo))))
 (define (float-asked? x e) (-> (sym Expr) truth)
   (match e
-    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (float-lit? (nth-expr es 1)) #f)) (else #f)) #f))
+    ((Op o es) (if (%eq? o (quote %kindeq)) (match (nth-expr es 0) ((Name y) (if (%eq? x y) (word-lit? (nth-expr es 1) (quote float)) #f)) (else #f)) #f))
     (else #f)))
-(define (float-lit? e) (-> (Expr) truth) (match e ((Lit v) (match v ((Word-of s) (%eq? s (quote float))) (else #f))) (else #f)))
 (define (float-if v body) (-> (sym Expr) FloatT)
   (match body
     ((If c a o) (match c ((Name y) (if (if (%eq? y v) (if (uses-name? v a) #f (not (uses-name? v o))) #f) (FloatIf a o) (FloatNo))) (else (FloatNo))))
@@ -179,7 +178,7 @@
   (match e
     ((Lit v) (match v ((Word-of x) (if (mem? x (quote (#t #f))) 0 1)) ((Number i) (if (wide? i) 0 1)) ((Real _) 1) ((Nothing _) 1) ((Both _) 0)))
     (else 0)))
-(define (quoted-kind-e e) (-> (Expr) int) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) (else 0))) (else 0)))
+(define (quoted-kind-e e) (-> (Expr) int) (match e ((Lit v) (match v ((Word-of s) (if (%eq? s (quote int)) (K-INT64) (kind-code s))) ((Number i) i) (else 0))) (else 0)))
 (define (noalloc-fn? cx x) (quiet? (%load cx FACTS) x))
 (define (op-collects? h) (if (quiet-op? h) 0 1))
 (define (direct-code cx f n) (-> (PCx Expr int) (or sym (lits 0)))
