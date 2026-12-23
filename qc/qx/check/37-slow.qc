@@ -63,7 +63,7 @@
   (let ((rule (nth c 1)) (st (int-in (nth r 0))))
     (if (%null? rule) (if (= st 0) #t (shorten (nth r 3)))
         (if (if (= st 0) #f (has-text? (%symcat rule (quote " ")) (nth r 3))) #t (cat (list (quote "want ") rule (quote ", got ") (shorten (nth r 3))))))))
-(define (slow-job c) (list (qx) (quote run) (%symcat (quote qc/kernel/slow-tests/) (%car c))))
+(define (slow-job c) (list (qx) (quote show) (quote value) (%symcat (quote qc/kernel/slow-tests/) (%car c))))
 (define (KEPT-CASES) (quote ((45-marker-ok.qc "") (46-kept-in-block.qc "(kept make START)") (47-given-by-value.qc "(kept function-value START)") (48-text-kept-ok.qc ""))))
 (define (kept-job c) (list (qx) (quote show) (quote types) (%symcat (quote qc/kernel/slow-tests/) (%car c))))
 (define (kept-verdict c r)

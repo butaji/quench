@@ -2,7 +2,7 @@
                              (forms qc/qx/check/prof/one.qc) (value qc/qx/check/prof/sum.lua) (value qc/qx/check/prof/one.qc) (image qc/qx/check/prof/sum.lua) (native qc/qx/check/prof/one.qc))))
 (define (SMOKE-JOBS) (app (list (list (qx) (quote prof) (quote qc/qx/check/prof/sum.lua))
                                    (list (qx) (quote prof) (quote p1) (quote qc/qx/check/prof/sum.lua))
-                                   (list (qx) (quote run) (quote qc/qx/check/prof/sum.lua))
+                                   (list "sh" "-c" (cat (list (dir-of (qx)) "quench $(" (qx) " show image x.lua) qc/qx/check/prof/sum.lua")))
                                    (list (qx) (quote check) (quote test262) (quote built-ins/Array/prototype/map/length.js))
                                    (list "sh" "-c" (cat (list (dir-of (qx)) "quench $(" (qx) " show native qc/qx/check/prof/wide.qc)"))))
                              (map (fn (w) (list (qx) (quote show) (%car w) (nth w 1))) (SHOW-WORDS))))
