@@ -336,7 +336,7 @@
     ((LuaFacts hooks cells self registered temps _ hot)
      (LuaFacts (or2 hooks (bit-on? b 1)) (or2 cells (bit-on? b 2)) (or2 self (bit-on? b 4)) (or2 registered (bit-on? b 16)) (or2 temps (bit-on? b 32)) strip (if (%null? hot) hot (%cons (%car hot) source))))))
 (define (or2 a b) (if a #t b))
-(define (facts-of sc) (match (scope-root sc) ((ChunkRoot fx _ _ _ _) fx)))
+(define (facts-of sc) (match (scope-root sc) ((ChunkRoot fx _ _ _ _ _) fx)))
 (define (hooked? sc) (match (facts-of sc) ((LuaFacts h _ _ _ _ _ _) h)))
 (define (cells-on? sc) (match (facts-of sc) ((LuaFacts _ c _ _ _ _ _) c)))
 (define (self-on? sc) (match (facts-of sc) ((LuaFacts _ _ s _ _ _ _) s)))
@@ -395,7 +395,7 @@
 (define (fixed-args xs k) (if (%lt k 1) (quote ()) (%cons (nth xs 0) (fixed-args (drop xs 1) (%sub k 1)))))
 (define (ret-start) (let ((fs (frames))) (if (%null? fs) 1 (%add 1 (named-count (%load (%car fs) 1))))))
 (define (maybe-traced run start ps sc) (if (hooked? sc) (traced run (pos-at start sc) (len ps)) run))
-(define (func-end f) (match f ((Func _ _ _ _ end _ _ _ _ _) end) (else 0)))
+(define (func-end f) (match f ((Func _ _ _ _ end _ _ _ _) end) (else 0)))
 (define (stmt-pos s sc)
   (match s
     ((LocalFn _ f _) (pos-at (func-end f) sc))
@@ -427,7 +427,7 @@
   (match e
     ((Call _ _ line) line)
     ((Method _ _ _ line) line)
-    ((Func _ _ _ _ end _ _ _ _ _) end)
+    ((Func _ _ _ _ end _ _ _ _) end)
     ((Bin _ a _ _ line) (first-line a line))
     (else dflt)))
 (define (assign-first es line) (if (%null? es) line (first-line (%car es) line)))
