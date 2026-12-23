@@ -46,5 +46,5 @@
 (define (facts-lost e) (-> (data) (seq sym))
   (match (lost-in "main" (quote ()) e (quote ()) (Lost (quote ()) (quote ()) (quote ())))
     ((Lost tests passes again)
-      (let ((asked (tbl-set-of tests)))
-        (app again (concat-map (fn (p) (if (tbl-has? asked (%car p)) (list1 (cat (list (%cdr p) " passes what " (%car p) " asks again"))) (quote ()))) passes))))))
+      (let ((asked (tbl-set-of tests)) (by (tbl-of passes)))
+        (app again (map (fn (k) (cat (list (tbl-get by k "") " passes what " k " asks again"))) (keep (fn (k) (tbl-has? asked k)) (tbl-keys by))))))))
