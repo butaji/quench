@@ -42,6 +42,7 @@
        (%or (if (mem? 118 fl) 2 0)
             (%or (if (mem? 105 fl) 4 0) (%or (if (mem? 109 fl) 8 0) (if (mem? 115 fl) 16 0))))))
 (define (rx-no-dup? fs) (if (%null? fs) 1 (if (mem? (%car fs) (%cdr fs)) 0 (rx-no-dup? (%cdr fs)))))
+(sig js-regex-parse (-> (sym (seq int)) (pair Rx int)))
 (define (js-regex-parse pat fl)
   (if (if (mem? 117 fl) (mem? 118 fl) 0) (rx-err) 0)
   (if (rx-no-dup? fl) 0 (rx-err))
