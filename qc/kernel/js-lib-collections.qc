@@ -3,7 +3,7 @@
 (data OmH (OmH (current OmG)))
 (data OmKey (Key (v any)) (Tomb (owner OmG)))
 (define (om-new) (OmH (om-gen 8)))
-(define (om-gen cap) (OmGen (new-dict) (%alloc (%mul 2 cap)) 0 0 (Current)))
+(define (om-gen cap) (OmGen (new-dict 2) (%alloc (%mul 2 cap)) 0 0 (Current)))
 (define (om-cur h) (match h ((OmH g) g)))
 (define (om-size h) (match (om-cur h) ((OmGen _ _ _ n _) n)))
 (define (om-cap g) (match g ((OmGen _ ents _ _ _) (%shr (%len ents) 1))))
