@@ -11,12 +11,12 @@
 (define (dtf-temporal-text v loc opts)
   (let ((kind (dtf-temporal-kind v)))
     (case kind
-      ((zoned) (dtf-zoned-text (dtf-plain loc opts (quote any) (quote all) (zdt-id v)) v))
+      ((zoned) (dtf-zoned-text (dtf-plain loc opts (quote any) (quote all) (match (zoned-slots v) ((ZonedDateTime _ zone _) zone))) v))
       ((both instant) (dtf-format (dtf-plain loc opts (quote any) (quote all) (quote ())) v))
       ((time) (dtf-format (dtf-plain loc opts (quote time) (quote time) (quote ())) v))
       (else (dtf-format (dtf-plain loc opts (quote date) (quote date) (quote ())) v)))))
 (define (dtf-zoned-text o v)
-  (let ((ms (dtf-inst-ms-of (zdt-ns v))))
+  (let ((ms (dtf-inst-ms-of (match (zoned-slots v) ((ZonedDateTime ns _ _) ns)))))
     (begin
       (dtf-check-cal o v (quote zoned))
       (if (if (dtf-has? o (quote defaulted)) (not (dtf-has? o (quote timeZoneName))) #f)

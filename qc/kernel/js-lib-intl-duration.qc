@@ -91,7 +91,7 @@
         (df-fill-units o U (%add i 1)))))
 
 (define (df-record v)
-  (cond ((cls? v DUR-CLASS) (df-record-read v (%load v 3)))
+  (cond ((cls? v (quote temporal-duration)) (df-record-read v (dur-slots v)))
         ((str? v) (df-record-read v (parse-dur-string v)))
         ((obj? v) (df-record-read v (df-read-values v (%alloc 10) 0)))
         (else (throw-type (quote duration-not-object)))))
