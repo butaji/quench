@@ -113,19 +113,9 @@ extern "C" fn kq_op(name: u64, a: u64, b: u64, c: u64) -> u64 { op(name, &[a, b,
 extern "C" fn kq_seg_suspend(g: u64) -> u64 { retry(|m| seg_suspend(m, W(g))).0 }
 
 fn shims() -> [(&'static str, usize); 11] {
-    [
-        ("kq_fault", kq_fault as *const () as usize),
-        ("kq_unbox64", kq_unbox64 as *const () as usize),
-        ("kq_box64", kq_box64 as *const () as usize),
-        ("kq_box_last", kq_box_last as *const () as usize),
-        ("kq_alloc", kq_alloc as *const () as usize),
-        ("kq_op0", kq_op as *const () as usize),
-        ("kq_op1", kq_op as *const () as usize),
-        ("kq_op2", kq_op as *const () as usize),
-        ("kq_op3", kq_op as *const () as usize),
-        ("kq_seg_suspend", kq_seg_suspend as *const () as usize),
-        ("kq_seg_resume", seg_resume as *const () as usize),
-    ]
+    macro_rules! shims { ($($name:ident: $f:ident),*) => { [$((stringify!($name), $f as *const () as usize)),*] } }
+    shims!(kq_fault: kq_fault, kq_unbox64: kq_unbox64, kq_box64: kq_box64, kq_box_last: kq_box_last, kq_alloc: kq_alloc,
+        kq_op0: kq_op, kq_op1: kq_op, kq_op2: kq_op, kq_op3: kq_op, kq_seg_suspend: kq_seg_suspend, kq_seg_resume: seg_resume)
 }
 
 /// What the lowerer gives, as words of the scratch memory it was read into.
