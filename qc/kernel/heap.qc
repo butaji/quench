@@ -86,6 +86,7 @@
          (e0 (%add (gc-st S-EPOCH) 1))
          (e (if (%lt EPOCH-MAX e0) 1 e0))
          (cl (gc-zero lines (gc-line fr)))
+         (hp (%madvise fr 0))
          (z (gc-set S-LIVE 0))
          (se (gc-set S-EPOCH e))
          (ms0 (gc-st S-MARKS))

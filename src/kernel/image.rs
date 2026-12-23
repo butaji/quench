@@ -28,16 +28,17 @@ impl Span {
     }
 }
 
-/// The entry with the name EXT in the archive at the end of WHOLE: a program for files that end so, or the "data" archive of files by path.
-pub fn program(mut whole: Span, ext: &str) -> Result<Option<Span>, String> {
+/// The entry of the first of the names WANTED that the archive at the end of WHOLE holds, and which name it was: a program for files that end so, or the "data" archive of files by path.
+pub fn program(mut whole: Span, wanted: &[&str]) -> Result<Option<(usize, Span)>, String> {
     let before = |end: usize, n: usize| (whole.len as usize).checked_sub(end + n).and_then(|at| whole.read(at, n).ok());
     let Some(tail) = before(0, TAIL).filter(|t| t.ends_with(MAGIC)) else { return Ok(None) };
     let index = tail.first_chunk().and_then(|&n| before(TAIL, usize::from_le_bytes(n))).ok_or("image: invalid archive length")?;
-    for line in String::from_utf8_lossy(&index).lines() {
-        if let [names, at, len] = line.split('\t').collect::<Vec<_>>()[..] && names.split(' ').any(|w| w == ext) {
-            (whole.at, whole.len) = (whole.at + at.parse::<u64>().map_err(|_| "image: a bad place")?, len.parse().map_err(|_| "image: a bad length")?);
-            return Ok(Some(whole));
-        }
+    for (i, name) in wanted.iter().enumerate() {
+        let Some(line) = index.split(|&b| b == b'\n').find(|l| l.split(|&b| b == b'\t').next().is_some_and(|names| names.split(|&b| b == b' ').any(|w| w == name.as_bytes()))) else { continue };
+        let mut places = line.split(|&b| b == b'\t').skip(1).map(|n| std::str::from_utf8(n).ok()?.parse::<u64>().ok());
+        let (Some(Some(at)), Some(Some(len))) = (places.next(), places.next()) else { return Err("image: a bad place".into()) };
+        (whole.at, whole.len) = (whole.at + at, len);
+        return Ok(Some((i, whole)));
     }
     Ok(None)
 }
