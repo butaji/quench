@@ -19,7 +19,7 @@
 (sig nf-bound-run (-> (NumberSlots) (-> (JSValue (seq JSValue) (or JSObject nil)) JSValue)))
 (define (nf-bound-run o) (fn (t a nt) (nf-text (nf-parts o (arg a 0)))))
 (sig nf-num-of (-> ((or int float)) int))
-(define (nf-num-of v) (cond ((%eq? (%kind v) (quote int)) v) (else (%f2i v))))
+(define (nf-num-of v) (intl-clamp-length v))
 (sig nf-num-int (-> (JSObject sym int int int) int))
 (define (nf-num-int o name mn mx dflt) (nf-num-of (intl-get-number-option o name mn mx dflt)))
 (sig nf-num-opt (-> (JSObject sym int int (or int nil)) (or int nil)))
