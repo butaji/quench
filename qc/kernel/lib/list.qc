@@ -18,6 +18,7 @@
 (define (concat-map f xs) (if (pair? xs) (app (f (%car xs)) (concat-map f (%cdr xs))) (quote ())))
 (define (keep p xs) (if (pair? xs) (let ((x (%car xs))) (if (p x) (%cons x (keep p (%cdr xs))) (keep p (%cdr xs)))) (quote ())))
 (define (each f xs) (if (pair? xs) (begin (f (%car xs)) (each f (%cdr xs))) 0))
+(define (gather f xs acc) (if (pair? xs) (f (%car xs) (gather f (%cdr xs) acc)) acc))
 (define (fold f acc xs) (if (pair? xs) (fold f (f (%car xs) acc) (%cdr xs)) acc))
 (define (any? p xs) (if (%null? xs) #f (if (p (%car xs)) #t (any? p (%cdr xs)))))
 (define (all? p xs) (if (%null? xs) #t (if (p (%car xs)) (all? p (%cdr xs)) #f)))
