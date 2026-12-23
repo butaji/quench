@@ -415,7 +415,7 @@
 (define (program-of name)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
-    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
+    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-late.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
     ((printer) (list (quote let) (append (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))

@@ -2,7 +2,7 @@
 use std::io::Write;
 
 use super::mem::{self, Fault, K_BLOCK, K_CLO, K_PAIR, K_STR, Mem, STR_HASH, STR_LEN, W};
-use super::show_w;
+use super::show;
 
 pub type OpFn = fn(&Mem, &[W]) -> Result<W, Fault>;
 
@@ -83,7 +83,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%cdr", 1, |m, a| Ok(mem::get(pair(m, a[0])?, mem::PAIR_CDR))),
     ("%cons", 2, |m, a| { let p = m.alloc(K_PAIR, 2)?; mem::set(p, mem::PAIR_CAR, a[0]); mem::set(p, mem::PAIR_CDR, a[1]); Ok(p) }),
     ("%null?", 1, |_, a| Ok(W::bool(a[0] == W::NIL))),
-    ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show_w(a[1])) } else { println!("{}", show_w(a[1])) } Ok(W::ZERO) }),
+    ("%write", 2, |m, a| { if int(m, a[0])? == 2 { eprintln!("{}", show(a[1])) } else { println!("{}", show(a[1])) } Ok(W::ZERO) }),
     ("%exit", 1, |m, a| { let _ = std::io::stdout().flush(); std::process::exit(int(m, a[0])? as i32) }),
     ("%sys-read", 1, |m, a| std::fs::read(super::sys::arg(a, 0)).map_or(Ok(W::NIL), |b| m.alloc_str(&b))),
     ("%sys-write", 2, |m, a| std::fs::write(super::sys::arg(a, 0), super::sys::bytes(m, a[1])).map_or_else(|e| m.alloc_str(e.to_string().as_bytes()), |()| Ok(W::ZERO))),
@@ -97,13 +97,13 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-pack", 3, super::sys::pack),
     ("%sys-eval", 3, super::sys::eval),
     ("%sys-value", 1, super::sys::value),
-    ("%sys-text", 1, |m, a| m.alloc_str(super::text(&super::lift(a[0])).as_bytes())),
+    ("%sys-text", 1, |m, a| m.alloc_str(super::show(a[0]).as_bytes())),
     ("%sys-set-args", 1, |_, a| {
-        super::sys::set_args(&super::sys::items(&super::lift(a[0])).iter().map(super::text).collect::<Vec<_>>());
+        super::sys::set_args(&super::items(a[0]).into_iter().map(super::show).collect::<Vec<_>>());
         Ok(W::ZERO)
     }),
     ("%sys-cd", 1, |_, a| Ok(if std::env::set_current_dir(super::sys::arg(a, 0)).is_ok() { W::TRUE } else { W::FALSE })),
-    ("%sys-env", 1, |m, a| std::env::var(super::text(&super::lift(a[0]))).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
+    ("%sys-env", 1, |m, a| std::env::var(super::show(a[0])).map_or(Ok(W::NIL), |v| m.alloc_str(v.as_bytes()))),
     ("%sys-out", 2, super::sys::out),
     ("%sys-load", 3, super::sys::load),
     ("%sys-mtime", 1, |m, a| m.mk_int(std::fs::metadata(super::sys::arg(a, 0)).and_then(|md| md.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(-1, |d| d.as_millis() as i64))),
@@ -112,7 +112,7 @@ pub const OPS: &[(&str, usize, OpFn)] = &[
     ("%sys-allocated", 0, |m, _| m.mk_int(super::allocated_words() as i64)),
     ("%sys-lock", 1, super::sys::lock),
     ("%sys-link", 1, |_, a| super::native::link(&super::sys::arg(a, 0)).map_err(Fault::Error)),
-    ("%sys-emit", 1, |m, a| super::native::emit(m, &super::lift(a[0])).map_err(Fault::Error)),
+    ("%sys-emit", 1, |m, a| super::native::emit(m, a[0]).map_err(Fault::Error)),
     ("%sys-keep", 1, |m, a| { m.keep_str(a[0]); Ok(a[0]) }),
     ("%sys-rename", 2, |_, a| Ok(if std::fs::rename(super::sys::arg(a, 0), super::sys::arg(a, 1)).is_ok() { W::TRUE } else { W::FALSE })),
     ("%clock", 0, |_, _| Ok(W::float(clock_start().elapsed().as_secs_f64()))),
@@ -140,17 +140,17 @@ pub fn find(name: &str) -> Option<usize> {
 }
 
 fn int(m: &Mem, w: W) -> Result<i64, String> {
-    m.int(w).ok_or_else(|| format!("expected an int, got {}", show_w(w)))
+    m.int(w).ok_or_else(|| format!("expected an int, got {}", show(w)))
 }
 
 fn addr(m: &Mem, w: W) -> Result<u64, String> { Ok(int(m, w)? as u64) }
 
 fn flt(w: W) -> Result<f64, String> {
-    if w.is_float() { Ok(w.as_float()) } else { Err(format!("expected a float, got {}", show_w(w))) }
+    if w.is_float() { Ok(w.as_float()) } else { Err(format!("expected a float, got {}", show(w))) }
 }
 
 fn block(m: &Mem, w: W) -> Result<W, String> {
-    if m.is(w, K_BLOCK) { Ok(w) } else { Err(format!("expected a heap block, got {}", show_w(w))) }
+    if m.is(w, K_BLOCK) { Ok(w) } else { Err(format!("expected a heap block, got {}", show(w))) }
 }
 
 #[inline(always)]
@@ -160,7 +160,7 @@ pub fn cell(m: &Mem, p: W, i: W) -> Result<usize, String> {
 }
 
 fn pair(m: &Mem, w: W) -> Result<W, String> {
-    if m.is(w, K_PAIR) { Ok(w) } else { Err(format!("expected a pair, got {}", show_w(w))) }
+    if m.is(w, K_PAIR) { Ok(w) } else { Err(format!("expected a pair, got {}", show(w))) }
 }
 
 fn bytes_text(m: &Mem, mut w: W) -> Result<Vec<u8>, String> {
@@ -178,7 +178,7 @@ fn sym<'a>(m: &Mem, w: W) -> Result<&'a [u8], String> {
         _ if m.is(w, K_STR) => Ok(mem::str_bytes(w)),
         W::TRUE => Ok(b"#t"),
         W::FALSE => Ok(b"#f"),
-        _ => Err(format!("expected a symbol, got {}", show_w(w))),
+        _ => Err(format!("expected a symbol, got {}", show(w))),
     }
 }
 

@@ -1,5 +1,5 @@
 
-use ql::kernel::{Value, list, read, run_source, source, text, write};
+use ql::kernel::{Mem, outcome, read, run_source, show, source, write};
 
 const BIG_STACK: usize = 256 << 20;
 
@@ -36,16 +36,17 @@ fn drive(args: Vec<String>) -> Result<(), String> {
     if !std::path::Path::new(&image).exists() {
         let seed = vec![args[0].clone(), args[1].clone(), "seed".into(), name];
         match std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with(&same) && n.ends_with(".img")) {
-            Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed)?)?,
+            Some(older) => done(ql::kernel::native::run_file(&format!("{dir}/{older}"), seed, outcome)?)?,
             None => {
                 ql::kernel::sys::set_args(&seed);
-                let forms = files.iter().zip(&texts).map(|(f, t)| read(t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
-                let expansion = format!("((fn (expand) (expand (quote {}))) {})", write(&list(forms)), source(SURFACE)?);
-                done(run_source(write(&run_source(expansion.as_bytes())?).as_bytes())?)?
+                let m = Mem::new();
+                let forms = files.iter().zip(&texts).map(|(f, t)| read(&m, t.as_bytes()).map_err(|e| format!("{f}: {e}"))).collect::<Result<Vec<_>, String>>()?.concat();
+                let expansion = format!("((fn (expand) (expand (quote ({})))) {})", forms.into_iter().map(write).collect::<Vec<_>>().join(" "), source(SURFACE)?);
+                done(run_source(run_source(expansion.as_bytes(), write)?.as_bytes(), show)?)?
             }
         }
     }
-    done(ql::kernel::native::run_file(&image, args)?)
+    done(ql::kernel::native::run_file(&image, args, outcome)?)
 }
 
-fn done(v: Value) -> Result<(), String> { if let Value::Int(0) = v { Ok(()) } else { Err(text(&v)) } }
+fn done(said: String) -> Result<(), String> { if said == "0" { Ok(()) } else { Err(said) } }
