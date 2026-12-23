@@ -6,7 +6,7 @@
 (data (Row2 (made row2-new)) (Row2 (rest runs (-> (JSValue JSValue) JSValue))))
 (data (Row3 (made row3-new)) (Row3 (rest runs (-> (JSValue JSValue JSValue) JSValue))))
 (data (FixedNames bare) (FixedAre (v (or nil (pair (pair int (pair sym Fixed)) (pair FixedNames FixedNames))))))
-(data (Fixed list) ((Fixed = fixed) (name sym) (params int) (at int) (top int)))
+(data (Fixed list) ((Fixed = fixed) (name sym) (params int) (at int)))
 (data GlobalLex (GlobalLex (kind sym) (env Env) (slot int)))
 (data Room (Room (size int) (from int) (starts (seq JSValue))))
 (data (VarKind bare) (KindWord (v sym)) (KindImport (v Imp)))
