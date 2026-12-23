@@ -67,7 +67,8 @@
   (if (%null? pins) 0
       (let ((h (hkey-by (%car (%car pins)) 0 31 1000000007)))
         (begin (ask! (list (quote const-keys) (memo-put h (%car (%car pins)) (cadr (%car pins)) (%load st R-CONST-KEYS)))) (pinned st (%cdr pins))))))
-(define (const-of st x) (let ((e (hm-get (%load st R-CONSTS) x))) (if e (%cdr e) 0)))
+(define CONST-MARK (%symbyte "c" 0))
+(define (const-of st x) (if (%eq (%symbyte x 0) CONST-MARK) (let ((e (hm-get (%load st R-CONSTS) x))) (if e (%cdr e) 0)) 0))
 (define (text-len v i) (let ((c (%symbyte v i))) (if (%lt c 0) i (if (%lt c 128) (text-len v (%add i 1)) -1))))
 (define (sym-bytes v i) (if (%lt (%symbyte v i) 0) (quote ()) (%cons (%symbyte v i) (sym-bytes v (%add i 1)))))
 (define (raw v) (if (%eq? (%car v) (quote S)) (%car (%cdr v)) (fail (list (quote not-static) v))))

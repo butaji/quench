@@ -19,8 +19,8 @@
 (define (arg-kin st c i)
   (let ((r (root st c)))
     (if (%eq r OUT) r
-        (let* ((row (kin-at st r)) (up (%load row K-UP)) (as (%load row K-ARGS)) (q (%load row K-RES)) (ss (%load row K-SHAPES)) (s (%load row K-SHAPE)) (key (%load row K-KEY)) (n (%load row K-SIZE))) (if (%lt i (len as)) (item as i)
-                (let ((bs (more-args st as i))) (begin (kin-put! r (kin-row up bs q ss s key n)) (item bs i))))))))
+        (let* ((row (kin-at st r)) (up (%load row K-UP)) (as (%load row K-ARGS)) (q (%load row K-RES)) (ss (%load row K-SHAPES)) (s (%load row K-SHAPE)) (key (%load row K-KEY)) (n (%load row K-SIZE))) (let ((rest (drop as i))) (if (pair? rest) (%car rest)
+                (let ((bs (more-args st as i))) (begin (kin-put! r (kin-row up bs q ss s key n)) (item bs i)))))))))
 (define (more-args st as i) (if (%null? as) (if (%lt i 0) as (%cons (new-kin st) (more-args st as (%sub i 1)))) (%cons (%car as) (more-args st (%cdr as) (%sub i 1)))))
 (define (res-kin st c)
   (let ((r (root st c)))
