@@ -16,7 +16,7 @@
               (else (lua-raise (quote "invalid key to 'next'")))))))
 (define (next-from t p)
   (if (%lt p (%load t T-N))
-      (let ((v (%load (%load t T-ARRAY) p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
+      (let ((v (array-at t p))) (if (%null? v) (next-from t (%add p 1)) (%cons (%add p 1) (list1 v))))
       (let ((e (hash-from t (if (%lt p (ta-cap t)) 0 (%sub p (ta-cap t)))))) (if (%null? e) (list1 (quote ())) e))))
 (define (lib-pairs xs this)
   (let ((h (meta-of (want-any xs 0 "pairs" this) (quote __pairs))))

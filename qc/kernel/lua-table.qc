@@ -27,6 +27,7 @@
     (begin (%store t T-N m) (ta-tomb b m (%add i 1)))))
 (define (ta-trim b m) (if (if (%lt 0 m) (%null? (%load b (%sub m 1))) #f) (ta-trim b (%sub m 1)) m))
 (define (ta-tomb b from to) (if (%lt from to) (begin (%store b from TOMB) (ta-tomb b (%add from 1) to)) 0))
+(define (array-at t i) (%load (%load t T-ARRAY) i))
 (define (front-remove? t pos size)
   (if (%eq? pos 1)
       (if (%lt 0 size) (if (%eq? (%load t T-N) size) (if (%null? (%load t T-META)) (not (%null? (%load t T-ARRAY))) #f) #f) #f)

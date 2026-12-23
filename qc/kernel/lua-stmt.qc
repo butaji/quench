@@ -4,7 +4,7 @@
   (cond ((%null? sc) #f)
         ((if (%eq? (%kind (%car sc)) (quote list)) (mark-is? (%car (%car sc)) RMARK) #f) (%car (%cdr (%car sc))))
         (else (cells-mark (%cdr sc)))))
-(define (cells-now sc) (if (nth (%car (%cdr (scope-root sc))) 1) #t (cells-mark sc)))
+(define (cells-now sc) (if (cells-on? sc) #t (cells-mark sc)))
 (define (mark-cells v sc) (%cons (%cons RMARK (%cons v (scope-root sc))) sc))
 (define (cblock ss sc)
   (let* ((scs (block-scopes ss sc)) (run (cblock-end ss scs END)))

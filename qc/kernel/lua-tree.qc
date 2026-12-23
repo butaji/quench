@@ -35,7 +35,7 @@
   ((ForNum = fornum) (name sym) (from Expr) (to Expr) (step (or nil Expr)) (body Block) (line int))
   ((ForIn = forin) (names Names) (values Exprs) (body Block) (before int) (line int))
   ((Jump = goto label break endline) (name sym) (line int)))
-(data (Chunk list) ((Error = error) (rest message any)) ((Chunk = chunk) (body Block) (name sym) (lines (seq int)) (text (pair sym (pair int int)))))
+(data (Chunk list) ((Error = error) (rest message sym)) ((Chunk = chunk) (body Block) (name sym) (lines (seq int)) (text (pair sym (pair int int)))))
 (define (exprs-in es) (match es ((Exprs xs) xs)))
 (define (names-in ns) (match ns ((Names xs) xs)))
 (define (stmts-in b) (match b ((Block ss) ss)))
