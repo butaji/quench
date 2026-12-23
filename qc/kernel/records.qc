@@ -190,3 +190,8 @@
             ((%eq (len (b-gets b)) (len (b-takes a))) (begin (reach! cx b) (grow-all! cx (b-gets b) (map (fn (t) (stated-or t TOP)) (b-takes a))) (if (mem? (b-gives a) (%load (b-gives b) 3)) 0 (cell-in! cx (b-gives b) (b-gives a)))))
             (else (report! cx v o i)))
       0))
+(define (sig-rows ds all)
+  (if (pair? ds) (if (%eq? (part (%car ds) 0) (quote sig)) (sig-row (part (%car ds) 1) (part (%car ds) 2) all (sig-rows (%cdr ds) all)) (sig-rows (%cdr ds) all)) (quote ())))
+(define (sig-row name t all more)
+  (%cons (%cons (quote takes) (%cons name (map (fn (a) (sig-shape a all)) (terms-in (part t 1))))) (if (%eq? (part t 2) (quote any)) more (%cons (list (quote gives) name (sig-shape (part t 2) all)) more))))
+(define (sig-shape t all) (if (%eq? t (quote any)) (quote _) (list (quote typed) t all)))
