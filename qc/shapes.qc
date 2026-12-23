@@ -55,7 +55,7 @@
  (takes free-p term _) (gives free-p names) (takes free-list-p terms _) (gives free-list-p names)
  (takes minus names names) (gives minus names) (takes minus-tab names _) (gives minus-tab names) (takes tab-of (seq (or int sym)))
  (takes keep-in names _) (gives keep-in names)
- (takes value _ term) (takes value-form _ term) (takes tail _ term) (takes tail-form _ term) (takes kind-value _ kindof) (takes anf-list _ terms _) (gives anf-list term) (takes anf-atom _ term _) (gives anf-atom term) (takes anf-op _ opterm _) (gives anf-op term)
+ (takes value _ term) (takes value-form _ term) (takes tail _ term) (takes tail-form _ term) (takes kind-value _ kindof) (takes anf-list _ terms _) (gives anf-list term) (takes anf-atom _ term _) (gives anf-atom term)
  (takes block-new _ names term _) (gives b-params names) (gives b-body term) (takes block _ term) (takes block-vals _ binds term) (takes block-lets _ binds term) (takes block-val _ sym term binds term)
  (takes picks _ term _) (gives picks picks) (takes pick _ term picks picks _) (gives pick picks) (takes chosen picks quoted) (gives chosen value) (takes not-chosen picks) (gives not-chosen value) (takes selected! _ picks _) (gives selector picks) (takes is-pick _ _ picks picks) (gives is-pick picks) (takes below-pick _ _ picks picks) (gives below-pick picks) (takes asked picks (seq quoted)) (gives asked (seq quoted)) (gives rename-form term) (gives kind-eq term) (takes kind-eq term term) (takes seg-shift _ sym term) (gives seg-shift term)
  (type fnbinds (seq (pair sym (pair fnterm nil)))) (gives keep-fns fnbinds) (gives minus-fns binds) (takes minus-fns binds)

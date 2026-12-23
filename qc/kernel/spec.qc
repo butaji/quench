@@ -426,6 +426,7 @@
   (cond ((sym? t) (let ((b (hash-slot m t))) (%store m b (hm-more (hm-bucket m b) t d))))
         ((not (pair? t)) 0) ((%eq? (%car t) (quote quote)) 0)
         (else (begin (tally-in m (%car t) d) (tally-in m (%cdr t) d)))))
+(define (name-counts t) (let ((m (hm-new 1024))) (begin (tally-in m t 1) m)))
 (define (counts-at st f) (cond ((%eq f R-WAITING) (%load st R-WAITING)) ((%eq f R-VARKIN) (%load st R-VARKIN)) ((%eq f R-LAMKIN) (%load st R-LAMKIN)) (else (%load st R-RESKIN))))
 (define (terms-at st f) (if (%eq f R-SUBS) (%load st R-SUBS) (%load st R-DONE)))
 (define (shapes-at st f) (if (%eq f R-SHAPES) (%load st R-SHAPES) (%load st R-RESULTS)))
