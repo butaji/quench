@@ -114,7 +114,7 @@
     ((%poke %poke8) (if (pair? fs) (if (pair? (%cdr fs)) (%car (%cdr fs)) SN-ANY) SN-ANY))
     ((%alloc) (if (pair? fs) (if (sn-closed? (%car fs)) (sn-room (max-int 0 (sn-lo (%car fs)))) SN-REST) SN-REST))
     (else (row-fact h))))
-(define (row-fact h) (sn-in OP-FACTS h SN-ANY))
+(define (row-fact h) (names-or OP-FACTS h SN-ANY))
 (define (sn-small? f) (if (sn-closed? f) (if (%le (%sub -1 SN-WORD) (sn-lo f)) (%le (sn-hi f) SN-WORD) #f) #f))
 (define (sn-near? f) (if (%le -2147483648 (sn-lo f)) (%le (sn-hi f) 2147483647) #f))
 (define (sn-times a b)
