@@ -16,4 +16,7 @@
         (else (let ((part (map-two a b (%shr j 1) (%shr k 1)))) (if (%eq (%and j 1) 0) (%cons part (quote ())) (%cons (quote ()) part))))))
 (define (name-key x) (%and (%hash x) 1099511627775))
 (define (names-get m x) (assoc-name x (map-get m (name-key x) (quote ()))))
+(define (found-or e none) (if (pair? e) (%cdr e) none))
+(define (names-or m x none) (found-or (names-get m x) none))
+(define (found-at m x) (if (sym? x) (names-or m x (quote ())) (quote ())))
 (define (names-put m x v) (let ((k (name-key x))) (map-put m k (%cons (%cons x v) (map-get m k (quote ()))))))
