@@ -119,6 +119,7 @@
                  (let ((h (if (shaped? mt over) (%load (%load mt T-SLOTS) i) (quote ())))) (if (if (block? h) (shaped? h shape) #f) (found-up j (%cdr hops) h) (quote ())))))))
         v)))
 (define (own-slot? h) (match h ((SiteFact _ _ _ slot _ _) (%le 0 slot))))
+(define (always-own? h) (match h ((SiteFact _ _ _ slot hops _) (if (%le 0 slot) (%null? hops) #f))))
 (define (field-of h c t k d) (-> (SiteFact Cache Value Value Site) Value)
   (match h
     ((SiteFact _ _ shape slot _ _)
