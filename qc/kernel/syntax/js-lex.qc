@@ -131,7 +131,7 @@
 (define (uni-escape s p)
   (if (%eq (byte s p) 123) (brace-escape s (%add p 1) 0 0)
       (let ((v (hex4 s p))) (if (%lt v 0) (lex-error) (%cons (%add p 4) v)))))
-(define (hex4 s p) (match s ((Source base size _ _ _ _) (if (%lt size (%add p 4)) -1 (hex4-at (%add base p) 0 0)))))
+(define (hex4 s p) (match s ((Source base size _ _ _) (if (%lt size (%add p 4)) -1 (hex4-at (%add base p) 0 0)))))
 (define (hex4-at a i v) (if (%eq i 4) v (let ((c (%peek8 (%add a i)))) (if (xdigit? c) (hex4-at a (%add i 1) (%add (%mul v 16) (xvalue c))) -1))))
 (define (brace-escape s p v n)
   (let ((c (byte s p)))
