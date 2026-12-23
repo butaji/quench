@@ -498,10 +498,11 @@
 (define (merge le a b) (if (%null? a) b (if (%null? b) a (if (le (%car a) (%car b)) (%cons (%car a) (merge le (%cdr a) b)) (%cons (%car b) (merge le a (%cdr b)))))))
 (define (dispatch ws)
   (if (%null? ws) (fail "usage: qx build|check|run|prof|show ...")
-      (let ((c (%car ws)) (r (%cdr ws)))
+      (let* ((c (%car ws)) (r (%cdr ws)) (ps (command-programs c r)))
+        (begin (if (%null? ps) 0 (judged-all! ps (quote ())))
         (case c
           ((build) (cmd-build r)) ((check) (cmd-check r)) ((run) (cmd-run r)) ((prof) (cmd-prof r)) ((show) (cmd-show r)) ((seed) (cmd-seed r))
-          (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show"))))))))
+          (else (fail (cat (list "unknown command " c ": qx build|check|run|prof|show")))))))))
 (define (files-of g rows) (if (pair? rows) (let ((r (%car rows))) (if (if (pair? r) (%eq? (%car r) g) #f) (%cdr r) (files-of g (%cdr rows)))) (fail (cat (list "no file group " g)))))
 (define (FILES g) (files-of (%sys-text g) (groups-in (one-in (%sys-read (in-root "qc/files.qc"))))))
 (define (DRIVER) (in-roots (FILES (quote driver))))
