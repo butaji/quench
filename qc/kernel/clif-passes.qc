@@ -210,7 +210,7 @@
 (define (emit! cx i) (code! CUR (%cons i (code-at cx CUR))))
 (define (at! cx name) (if (%eq (%byte-len (name-at cx KEEP)) 0) 0 (emit! cx (list (quote at) name (name-at cx CUR-LET)))))
 (define (vl cx xs) (let ((v (fresh cx (quote v)))) (begin (emit! cx (%cons (quote =) (%cons v xs))) v)))
-(define (close! cx) (code! BLOCKS (%cons (app (code-at cx CUR-HEAD) (reverse (code-at cx CUR))) (code-at cx BLOCKS))))
+(define (close! cx) (code! BLOCKS (%cons (app (code-at cx CUR-HEAD) (rev (code-at cx CUR))) (code-at cx BLOCKS))))
 (define INLINE-COST 9)
 (define FEW-COST 16)
 (define GROWTH 48)
