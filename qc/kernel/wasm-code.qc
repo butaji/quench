@@ -93,7 +93,7 @@
        (begin
          (case code
            ((2) (emit v (WBlock body)))
-           ((3) (emit v (WLoop body)))
+           ((3) (emit v (WLoop (WTypes (app (rev (map ent-type (%load v V-STACK))) starts)) body)))
            ((4) (if (same-types? starts ends) (emit v (WIf test (WArm body) (WArm (quote ())))) (wasm-bad "type mismatch")))
            ((5) (emit v (WIf test (WArm yes) (WArm body))))
            (else (emit v (WTry (WCatches catches) (WArm body)))))

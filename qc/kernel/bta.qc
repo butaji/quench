@@ -45,7 +45,7 @@
           (else (let ((new (join fx old a)))
                   (begin (if (dyn? new) (int-at! WHY id (%load (%load fx NUMS) CUR)) 0) (av-at! f id new) (each (fn (u) (enq fx u)) (%load (%load (%load fx ROWS) DEPS) id)) new))))))
 (define (to-dyn fx id) (upd fx A1 id DYN))
-(define (unbounded? fx id) (let ((a (rd fx (%load (%load fx AVS) A1) id))) (if (dyn? a) 0 (%eq (cadddr a) 0))))
+(define (unbounded? fx id) (if (%eq (%load (%load (%load fx COLS) ENCL) id) 0) 0 (let ((a (rd fx (%load (%load fx AVS) A1) id))) (if (dyn? a) 0 (%eq (cadddr a) 0)))))
 (define (gen-unbounded fx ids) (map (fn (x) (if (unbounded? fx x) (if (top-fn? fx x) 0 (to-dyn fx x)) 0)) ids))
 (define (grown fx ps nodes) (if (if (%null? ps) 1 (%null? nodes)) (quote ()) (if (sel-of-var? fx (%car nodes)) (grown fx (%cdr ps) (%cdr nodes)) (%cons (%car ps) (grown fx (%cdr ps) (%cdr nodes))))))
 (define (sel-of-var? fx t)

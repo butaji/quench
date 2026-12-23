@@ -32,7 +32,7 @@
 (define (const-val home b)
   (match b
     ((WBody size _ at _ last ss)
-     (let ((env (frame-new size (inst-of home)))) (begin ((css ss (NoHot)) env) (if (%null? last) (slot env at) ((cx last) env)))))))
+     (let ((out (if (%null? last) (results-code 1 at) (cx last)))) ((css ss (Make (cold-how (NoHot)) #f size NIL) out (list1 out)) (frame-new size (inst-of home)))))))
 (sig own-funcs (-> (WModule Frame Hot (seq int) (seq (pair int int))) (seq Obj)))
 (define (own-funcs m home h ids codes)
   (if (if (%null? ids) #t (%null? codes)) (quote ())
