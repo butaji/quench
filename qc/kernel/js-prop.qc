@@ -5,7 +5,7 @@
 (define (accessor-desc? d) (if (desc-has? d 32) #t (desc-has? d 64)))
 (define (data-desc? d) (if (desc-has? d 16) #t (desc-has? d 128)))
 (define (js-define o k d)
-  (cond ((%eq? (%load o 2) (quote proxy)) (px-define o k d))
+  (cond ((%eq? (%load o 2) (quote proxy)) (px-define (%load o 3) k d))
         ((%eq? (%load o 2) (quote margs)) (margs-define o k d))
         ((%eq? (%load o 2) (quote module)) (module-define o k d))
         ((typed-absorbs? o k) (typed-define o k d))
