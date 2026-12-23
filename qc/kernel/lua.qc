@@ -496,6 +496,7 @@
            (set-own g (quote package) pkg)
            (set-own g (quote _G) g)
            (set-own g (quote arg) argt))))
+(changes main-chunk prog)
 (define (main-chunk tree src envarg seen strip)
   (let* ((bs (tree-bits tree NO-BITS)) (b (%car bs)) (fx (facts-with seen b strip)))
     (begin (%store (prog) S-FACTS fx)

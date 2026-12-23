@@ -59,6 +59,7 @@
 (sig af-invoke (-> (IterRec sym (seq JSValue) (class promise)) (or JSObject nil)))
 (sig af-continue (-> (JSObject IterRec (class promise) bool) any))
 (define AWAITM (%cons (quote awaitm) 0)) (define YSTARM (%cons (quote ystarm) 0))
+(changes pm-enqueue cur-world)
 (define (pm-enqueue r go)
   (let ((w (cur-world)) (a (%load r (R-AGENT))) (job (fn () (begin (go) (quote ())))))
     (begin (%store w (W-JOBS) (%cons (if (%null? a) job (fn () (begin (ag-step w a (fn () (RawEnded (job)))) (quote ())))) (%load w (W-JOBS)))) 0)))

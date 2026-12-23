@@ -116,7 +116,7 @@
          (checked (begin (global-fn-check fns root r) (global-var-check (script-vars ss) r)))
          (code (script-code ss names (top-names lex held sc))) (entries (begin (global-lex-check lex r) (declare-vars held r)))
          (env (top-env room (tops-of entries))))
-    (begin (declare-global-fns fns root #f r) (note-global-lex lex 0 env r) (code (env-in room2 env)))))
+    (begin (declare-global-fns fns root #f r) (note-global-lex lex env r) (code (env-in room2 env)))))
 (sig top-env (-> (Room Tops) Env))
 (define (top-env room top) (match room ((Room n from starts) (put-starts (env-at n (no-env) top) from starts))))
 (sig script-code (-> ((seq Tree) (seq sym) Scope) (-> (Env) JSValue)))

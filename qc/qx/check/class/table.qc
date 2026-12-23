@@ -1,3 +1,5 @@
+(fills use h)
+(fills put! t)
 (data (Tab bare) (InTab (words (block (rest (or (lits 0) (seq (pair sym int))))))))
 (data Holder (Holder (tab Tab) (n int)))
 (define (get t k) (let ((b (%load t (%and (%hash k) 7)))) (if (%eq? (%kind b) (quote list)) (at k b) -1)))
