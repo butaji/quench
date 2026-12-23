@@ -10,8 +10,7 @@
     (list (quote whole-size) WHOLE-SIZE (quote endless) ENDLESS
           (quote (name size mark parameters))
           (map (fn (e) (list (e-name e) (%load sizes (%car e)) (e-whole? e) (e-pdyn e))) named))))
-(fills serve fx)
-(define (serve fx r0)
+(define (serve fx r0) (fills fx)
   (let go ((r r0))
     (case (%car r)
       ((settled) (cadr r))
