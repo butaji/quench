@@ -1,7 +1,7 @@
 use crate::clif::R;
 use crate::clif::code::{FuncId, Unit};
 use crate::kernel::{Mem, W, items, name, write};
-use cranelift_codegen::ir::{ExternalName, SourceLoc, UserExternalName};
+use cranelift_codegen::ir::{SourceLoc, UserExternalName};
 use cranelift_codegen::isa::CallConv;
 
 pub fn isa() -> R<cranelift_codegen::isa::OwnedTargetIsa> {
@@ -44,12 +44,9 @@ pub fn print(unit: W, module: &mut Unit) -> R<Vec<(String, FuncId, Vec<String>)>
         for s in func.dfg.signatures.values_mut() { if s.call_conv == CallConv::SystemV { s.call_conv = own } }
         for (r, n) in func.params.user_named_funcs().clone() {
             let name = &names[n.index as usize];
-            func.params.reset_user_func_name(r, UserExternalName::new(n.namespace, if n.namespace == 0 { module.callee(name) } else { module.op_id(name) }));
+            func.params.reset_user_func_name(r, UserExternalName::new(n.namespace, if n.namespace == 0 { module.declare(name) } else { module.op_id(name) }));
         }
-        let named = func.params.user_named_funcs().clone();
-        for f in func.dfg.ext_funcs.values_mut() {
-            if let ExternalName::User(r) = f.name { f.colocated = module.colocated(named[r].index) }
-        }
+        for f in func.dfg.ext_funcs.values_mut() { f.colocated = true }
         for b in func.layout.blocks().collect::<Vec<_>>() {
             for i in func.layout.block_insts(b).collect::<Vec<_>>() {
                 let at = func.srcloc(i);

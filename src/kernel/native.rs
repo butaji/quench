@@ -239,7 +239,7 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, keep: Option<std::path
         super::mem::set(table, i + 1, w);
     }
     let ids = low.data.iter().map(|&v| super::ops::find(&show(v)).map_or(0, |k| k as u16 + 1)).collect();
-    let mut module = code::Unit::new(print::isa()?, shims().map(|(n, a)| (n.to_string(), a)), keep);
+    let mut module = code::Unit::new(print::isa()?, shims(), keep);
     let printed = print::print(low.unit, &mut module)?;
     let linked = module.link(arena, &low.syms)?;
     let placed = Placed { table, ids, printed, linked };
@@ -302,7 +302,7 @@ pub fn image(src: &[u8], world: W) -> Result<(Vec<u8>, String, String), String> 
             Ok(format!("({})", texts.join(" ")))
         }).collect::<Result<Vec<String>, String>>()?;
         ids = placed.ids.clone();
-        Ok((vec![placed.addr("main")?, placed.addr("kq.apply1")?], placed.linked.shims))
+        Ok(vec![placed.addr("main")?, placed.addr("kq.apply1")?])
     })?;
     let first = if code_base == base { m.state_addr() + STATE_WORDS as u64 * 8 } else { at };
     let statics = m.statics_bytes(first);
@@ -347,9 +347,9 @@ pub fn run_image(image: Span, args: Vec<String>, say: fn(W) -> Result<String, St
     v
 }
 
-pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().flat_map(|o| o.0.bytes()).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
+pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(0, |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
 
-/// Maps an image over its addresses and links its shims. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
+/// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
 fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
     let view = View::of(span)?;
     let img: &[u8] = &view;
@@ -388,8 +388,7 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
-    let shims = shims();
-    unsafe { crate::clif::image::link_shims(arena, ENTRIES, |n| shims.iter().find(|s| s.0 == n).map(|s| s.1)) }
+    unsafe { crate::clif::image::start(arena, ENTRIES, shims().into_iter().map(|s| s.1)) }
 }
 
 fn run_here(span: Span) -> Result<Done, String> {

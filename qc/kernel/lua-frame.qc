@@ -156,7 +156,7 @@
 (define (own-slots b closed k) (if (if closed #t (makes-closure? b)) 0 (%add k (block-size (stmts-in b) 0 0))))
 
 (sig native (-> ((-> ((seq Level) (seq Value)) (seq Value) Answer)) Value))
-(define (native f) (fn (this n a b c more) (f this (args-list n a b c more))))
+(define (native f) (fn (this n a b c more) (results (f this (args-list n a b c more)))))
 (sig put-args (-> (Frame int Value Value Value (seq Value)) int))
 (define (put-args f k a b c more)
   (begin (if (%lt 0 k) (frame-put f 0 a) (quote ())) (if (%lt 1 k) (frame-put f 1 b) (quote ())) (if (%lt 2 k) (frame-put f 2 c) (quote ()))
