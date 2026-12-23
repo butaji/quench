@@ -4,7 +4,7 @@ use std::cell::Cell;
 use super::image::Span;
 use super::mem::{Fault, Mem, W};
 use super::{items, show, write};
-use crate::clif::{code, print};
+use crate::qs::{code, print};
 
 thread_local! {
     static MEM: Cell<*const Mem> = const { Cell::new(std::ptr::null()) };
@@ -141,7 +141,7 @@ fn lower_for(src: &[u8], state: u64, table: u64, world: W, by: W) -> Result<(Mem
         None => format!("(quote {})", super::run_source(format!("(let ((lower {})) (lower (quote {whole}\n) {state} {table} \"\"))", write(by)).as_bytes(), write)?),
     };
     let m = Mem::new();
-    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("clif: the lowerer wrote nothing".into()) };
+    let Some(out) = super::read(&m, text.as_bytes())?.last().map(|&q| super::car(super::cdr(q))) else { return Err("qs: the lowerer wrote nothing".into()) };
     let low = decode(out)?;
     Ok((m, low))
 }
@@ -161,21 +161,21 @@ fn lower_native(image: &std::path::Path, whole: &str, state: u64, table: u64) ->
     let run = std::process::Command::new(quench).arg(image).arg(&input).arg(state.to_string()).arg(table.to_string()).arg(&output).output().map_err(|e| e.to_string())?;
     let text = std::fs::read(&output);
     let _ = std::fs::remove_dir_all(&dir);
-    let text = text.map_err(|_| format!("clif: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
+    let text = text.map_err(|_| format!("qs: the lowerer failed ({}): {}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr)))?;
     String::from_utf8(text).map_err(|e| e.to_string())
 }
 
 fn decode(out: W) -> Result<Lowered, String> {
     let parts = items(out);
-    let &[data, codes, syms, unit, ref exports @ ..] = parts.as_slice() else { return Err(format!("clif: {}", show(out))) };
-    if super::name(data) == Some("clif-error") { return Err(format!("clif: {}", show(out))) }
+    let &[data, codes, syms, unit, ref exports @ ..] = parts.as_slice() else { return Err(format!("qs: {}", show(out))) };
+    if super::name(data) == Some("qs-error") { return Err(format!("qs: {}", show(out))) }
     let codes = items(codes).into_iter().map(|c| match (super::int(super::car(c)), &items(super::cdr(c))[..]) {
         (Some(i), &[n]) => Ok((i as usize, show(n))),
-        _ => Err("clif: a code entry".to_string()),
+        _ => Err("qs: a code entry".to_string()),
     }).collect::<Result<_, _>>()?;
     let syms = items(syms).into_iter().map(|s| match &items(s)[..] {
         &[n, a] if let Some(a) = super::int(a) => Ok((show(n), a as usize)),
-        _ => Err(format!("clif: a symbol entry {}", show(s))),
+        _ => Err(format!("qs: a symbol entry {}", show(s))),
     }).collect::<Result<_, String>>()?;
     Ok(Lowered { data: items(data), codes, syms, unit, exports: exports.first().map_or_else(Vec::new, |&e| items(e)) })
 }
@@ -190,17 +190,17 @@ const CODE_BASE: u64 = super::mem::layout("CODE-BASE");
 /// A host builds the next host at the other of the two bases, so qx's driver image can print its successor.
 const HOST_BASES: [u64; 2] = [0x6000_0000_0000, 0x6400_0000_0000];
 const STATICS_AFTER: u64 = 0x0800_0000_0000;
-const MAGIC: &[u8; 8] = b"QKNATIV4";
+const MAGIC: &[u8; 8] = b"QKNATIV5";
 /// Header bytes: magic, then table, code length, static length, entry count, ops fingerprint, code address, static address, runtime key, heap length, line marks length, and the function to start with, 0 for the main entry, or the length of an answer of `emit`.
 const HEAD: usize = 96;
-const PAGE: usize = crate::clif::code::PAGE;
+const PAGE: usize = crate::qs::code::PAGE;
 
 /// A program in memory: the ops its literal table names and where its functions are.
 struct Placed { ids: Vec<u16>, printed: Vec<(String, code::FuncId, Vec<String>)>, linked: code::Linked }
 
 impl Placed {
     fn addr(&self, name: &str) -> Result<usize, String> {
-        self.printed.iter().find(|(n, _, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("clif: no {name}"))
+        self.printed.iter().find(|(n, _, _)| n == name).map(|f| self.linked.addr(f.1)).ok_or_else(|| format!("qs: no {name}"))
     }
 }
 
@@ -228,10 +228,10 @@ fn place(m: &Mem, low: &Lowered, arena: &mut code::Arena, wide: bool) -> Result<
 pub fn emit(m: &Mem, lowered: W) -> Result<W, String> {
     use std::io::Write;
     let (at, code_at, mut ids) = (m.static_next(), CODE_NEXT.get(), Vec::new());
-    let code = decode(lowered).and_then(|low| crate::clif::image::emit(code_at, |arena| {
+    let code = decode(lowered).and_then(|low| crate::qs::image::emit(code_at, |arena| {
         let placed = place(m, &low, arena, false)?;
         ids.clone_from(&placed.ids);
-        Ok([placed.addr("main")?; crate::clif::image::ENTRIES])
+        Ok([placed.addr("main")?; crate::qs::image::ENTRIES])
     }));
     let mut out = vec![0; PAGE];
     if let Ok(code) = &code {
@@ -307,13 +307,13 @@ pub fn image(src: &[u8], world: W, by: W) -> Result<(Vec<u8>, String, String), S
     let at = m.static_next();
     let (_scratch, low) = lower_for(src, m.state_addr(), at, imports, by)?;
     let (mut map, mut rows, mut ids) = (String::new(), Vec::new(), Vec::new());
-    let code = crate::clif::image::emit(code_base as usize, |arena| {
+    let code = crate::qs::image::emit(code_base as usize, |arena| {
         let placed = place(&m, &low, arena, true)?;
         let linked = &placed.linked;
         map = placed.printed.iter().map(|(n, f, lets)| format!("{:x} {n}\n", linked.addr(*f)) + &linked.runs[*f as usize].iter().map(|(at, op)| match op.split_once('#') { Some((op, k)) => format!("{at:x} {n} {op} {}\n", k.parse::<usize>().ok().and_then(|k| lets.get(k - 1)).map_or("", |s| s)), None => format!("{at:x} {n} {op}\n") }).collect::<String>()).collect();
         rows = low.exports.iter().map(|&row| {
             let row = items(row);
-            let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("clif: no address for {s}"));
+            let addr = |s: String| low.syms.get(&s).ok_or_else(|| format!("qs: no address for {s}"));
             let label = show(row[2]);
             let mut texts: Vec<String> = row.iter().map(|&w| write(w)).collect();
             match show(row[1]).as_str() {
@@ -369,7 +369,7 @@ fn run_with(args: Vec<String>, run: impl FnOnce() -> Result<Done, String> + Send
         .stack_size(STACK_BYTES.min(super::mem::room() as usize))
         .spawn(move || { super::sys::set_args(&args); run() })
         .map_err(|e| e.to_string())?;
-    run.join().map_err(|_| "clif: the run panicked".to_string())?
+    run.join().map_err(|_| "qs: the run panicked".to_string())?
 }
 
 pub fn ops_fingerprint() -> u64 { super::ops::OPS.iter().map(|o| o.0).chain(shims().map(|s| s.0)).flat_map(str::bytes).fold(u64::from_le_bytes(*MAGIC), |h, b| h.wrapping_mul(31) ^ u64::from(b)) }
@@ -381,7 +381,7 @@ fn head(span: &Span) -> Option<[u64; HEAD / 8]> {
 }
 
 /// Maps an image over its addresses and tells it where the host is. A runtime brings the memory it starts; a linked program joins the running one, and its key names the runtime it belongs to.
-fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::Executable, String> {
+fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::qs::image::Executable, String> {
     let head = head(span).ok_or("not a native image")?;
     let word = |i: usize| head[i];
     let (table, code_len, statics_len, n) = (word(1), word(2), word(3), word(4));
@@ -412,10 +412,10 @@ fn map_in(span: &Span, runtime: Option<&mut Mem>) -> Result<crate::clif::image::
         m.map_made(&span.file, span.at + st_at as u64, [statics_len as usize, word(9) as usize, word(10) as usize])?;
         START.set(word(11));
     } else {
-        crate::clif::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
+        crate::qs::code::map_file(word(7) as usize, &span.file, span.at + st_at as u64, (statics_len as usize).next_multiple_of(PAGE), true).map_err(|e| e.to_string())?;
         mem().static_from((word(7) + statics_len).next_multiple_of(PAGE as u64));
     }
-    unsafe { crate::clif::image::start(arena, shims().into_iter().map(|s| s.1)) }
+    unsafe { crate::qs::image::start(arena, shims().into_iter().map(|s| s.1)) }
 }
 
 #[inline(never)]

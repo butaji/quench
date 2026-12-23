@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 
-use crate::clif::Code;
+use crate::qs::Code;
 
 #[cfg(target_os = "macos")]
 pub const PAGE: usize = 1 << 14;

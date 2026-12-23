@@ -31,7 +31,7 @@
 (sig env-put! (-> (PCx sym EnvVal) int))
 (sig atom-val (-> (PCx Expr) (or sym int)))
 (data (PEdit list)
-  ((Done = done) (v data)) ((Failed = clif-error) (why data))
+  ((Done = done) (v data)) ((Failed = qs-error) (why data))
   ((NumPut = num) (i int) (v int) (then (-> (int) PEdit)))
   ((NamePut = name) (i int) (v sym) (then (-> (int) PEdit)))
   ((CodePut = code) (i int) (v (seq data)) (then (-> (int) PEdit)))

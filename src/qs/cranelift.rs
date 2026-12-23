@@ -1,5 +1,5 @@
 //! The printer for processors `x64` does not know: Cranelift.
-use crate::clif::{Code, R};
+use crate::qs::{Code, R};
 use cranelift_codegen::binemit::Reloc;
 use cranelift_codegen::ir::{ExternalName, SourceLoc};
 use cranelift_codegen::settings::{self, Configurable};

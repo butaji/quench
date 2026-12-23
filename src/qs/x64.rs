@@ -1,8 +1,9 @@
 //! Machine code for x86-64 from the simplified forms, in one pass over the blocks: each value's next use decides which register is given up,
 //! a value is stored where it first has to be (so an unlikely call costs the likely way nothing), and a frame exists only from the first block that needs one.
-//! r13 points at the machine's state, r14 holds the pointer tag and r15 the top of the roots.
-use crate::clif::{Code, R};
-use crate::clif::ir::{Conv, EQ, Func, Ins, NE, NO, Op::*, UGE, ULT, V};
+//! r13 points at the machine's state, r14 what untags a pointer when it is added and r15 the top of the roots.
+use crate::qs::{Code, R};
+use crate::kernel::layout;
+use crate::qs::ir::{Conv, EQ, Func, Ins, NE, NO, Op::*, UGE, ULT, UNTAG, V};
 
 const NONE: u8 = 0xff;
 const RAX: u8 = 0;
@@ -17,7 +18,8 @@ const TAG: u8 = 14;
 const PIN: u8 = 15;
 /// The state's register points this far into it, so most of its words are one byte away.
 const BIAS: i64 = 128;
-const POINTER: i64 = -1 << 50;
+/// Constants the state page holds, by word: `nil` and the tag of an int.
+const HELD: [(i64, i64); 2] = [(-6 << 48, layout("S-NIL-WORD") as i64), (-1 << 48, layout("S-INT-WORD") as i64)];
 /// Where a function finds its operands; the ones after these come in xmm0 and on.
 const ARGS: [u8; 10] = [RDI, RSI, RDX, RCX, 8, 9, 10, 11, 3, 12];
 const HOST_KEEPS: u32 = 1 << 3 | 1 << RBP | 1 << 12;
@@ -51,7 +53,7 @@ const ALWAYS: u8 = 16;
 pub fn compile(text: &str, state: i64) -> R<Code> {
     let f = Func::simplify(text, state)?;
     let n = f.ins.len();
-    let mut g = Gen { folded: vec![false; n], reg: vec![NONE; n], hint: vec![NONE; n], saved: vec![false; n], slot: vec![NO; n], head: vec![NO; n], last: vec![0; n], uses: Vec::new(), live: vec![Vec::new(); f.blocks.len()], in_loop: vec![None; f.order.len()],
+    let mut g = Gen { folded: vec![false; n], reg: vec![NONE; n], hint: vec![NONE; n], saved: vec![false; n], slot: vec![NO; n], head: vec![NO; n], last: vec![0; n], uses: Vec::new(), live: vec![Vec::new(); f.blocks.len()], ways: vec![Vec::new(); f.blocks.len()], in_loop: vec![None; f.order.len()],
         val: [NO; 32], busy: 0, clobbered: 0, allowed: INTS | FLOATS, pos: 0, off: 0, code: Code { bytes: Vec::with_capacity(4 * n), relocs: Vec::new(), runs: Vec::new() },
         slots: 0, spare: Vec::new(), dying: vec![Vec::new(); f.order.len()], entry: vec![Vec::new(); f.blocks.len()], exit: vec![Vec::new(); f.blocks.len()], need: vec![false; f.blocks.len()], here: 0, start: Vec::new(), state, f };
     g.fold();
@@ -69,6 +71,8 @@ struct Gen {
     /// The uses of each value still to come in this block, as a list in `uses`, and the last block that has it.
     head: Vec<u32>, uses: Vec<(u32, u32)>, last: Vec<u32>,
     live: Vec<Vec<(V, u32)>>,
+    /// The edges into each block from the blocks already done, and their arguments.
+    ways: Vec<Vec<(usize, (u32, u32))>>,
     /// For the first block of a loop, whether the loop calls on its likely way.
     in_loop: Vec<Option<bool>>,
     val: [V; 32], busy: u32, clobbered: u32, allowed: u32, pos: u32, off: i64,
@@ -105,7 +109,7 @@ impl Gen {
     fn reads(&self, v: V, go: &mut impl FnMut(V)) {
         let i = self.i(v);
         let mut one = |x: V| {
-            if x == NO || self.konst(x) == Some(POINTER) { return }
+            if x == NO || self.konst(x) == Some(UNTAG) { return }
             if self.folded[x as usize] { return self.reads(x, go) }
             go(x)
         };
@@ -176,11 +180,12 @@ impl Gen {
             let mut before = vec![Vec::new(); n];
             for k in 0..n { for e in &self.f.blocks[self.f.order[k] as usize].succ { before[self.f.at[e.to as usize] as usize].push(k) } }
             let hot = |g: &Gen, k: usize| { let b = &g.f.blocks[g.f.order[k] as usize]; !b.cold && b.body.iter().any(|&v| { let i = g.i(v); i.calls() && i.conv != Conv::Keep }) };
-            for &(h, end) in &heads {
-                let (mut seen, mut todo) = (vec![false; n], vec![end]);
-                seen[h] = true;
+            let mut seen = vec![usize::MAX; n];
+            for (l, &(h, end)) in heads.iter().enumerate() {
+                let mut todo = vec![end];
+                seen[h] = l;
                 let mut calls = hot(self, h);
-                while let Some(k) = todo.pop() { if !std::mem::replace(&mut seen[k], true) { calls |= hot(self, k); todo.extend(&before[k]) } }
+                while let Some(k) = todo.pop() { if std::mem::replace(&mut seen[k], l) != l { calls |= hot(self, k); todo.extend(&before[k]) } }
                 if calls { self.in_loop[h] = Some(true) }
             }
         }
@@ -260,6 +265,7 @@ impl Gen {
         }
         self.slot[v as usize]
     }
+    fn held_at(k: i64) -> Option<Mem> { HELD.iter().find(|h| h.0 == k).map(|h| Mem { base: STATE, index: NONE, scale: 0, disp: 8 * h.1 as i32 - BIAS as i32 }) }
     fn slot_mem(&self, s: u32) -> Mem { Mem { base: RSP, index: NONE, scale: 0, disp: 8 * s as i32 } }
 
     /// Stores V if memory does not have it yet.
@@ -309,7 +315,7 @@ impl Gen {
 
     /// The register that holds V, which it is loaded into if need be.
     fn get(&mut self, v: V) -> u8 {
-        if self.konst(v) == Some(POINTER) { return TAG }
+        if self.konst(v) == Some(UNTAG) { return TAG }
         let mut r = self.reg[v as usize];
         if r == NONE {
             r = self.grab(self.float(v), self.hint[v as usize]);
@@ -324,12 +330,13 @@ impl Gen {
     /// Where V can be read from now.
     fn home(&mut self, v: V) -> Loc {
         let r = self.reg[v as usize];
-        if r != NONE { Loc::Reg(r) } else if self.made(v) { Loc::Made(v) } else { assert!(self.saved[v as usize], "clif: v{v} is nowhere"); Loc::Slot(self.slot_of(v)) }
+        if r != NONE { Loc::Reg(r) } else if self.made(v) { Loc::Made(v) } else { assert!(self.saved[v as usize], "qs: v{v} is nowhere"); Loc::Slot(self.slot_of(v)) }
     }
 
     /// The second operand of I: a constant, a place in memory, or a register.
     fn second(&mut self, i: &Ins, x: V) -> Rm {
         if let Some(k) = self.imm(i, x) { return Rm::Imm(k) }
+        if let Some(m) = self.konst(x).and_then(Self::held_at) { return Rm::Mem(m) }
         if self.folded[x as usize] && self.i(x).op == Load { let l = self.i(x); return Rm::Mem(self.address(&l)) }
         if self.reg[x as usize] == NONE && !self.made(x) && self.saved[x as usize] {
             let h = self.head[x as usize];
@@ -347,7 +354,7 @@ impl Gen {
 
     /// The uses by V are over; a register whose value has no other is free, though not for this instruction's own operands.
     fn done(&mut self, v: V) {
-        let mut xs = [NO; 24];
+        let mut xs = [NO; crate::qs::ir::NEAR + 2];
         let mut n = 0;
         self.reads(v, &mut |x| { xs[n] = x; n += 1 });
         for &x in &xs[..n] {
@@ -384,8 +391,7 @@ impl Gen {
             }
             return
         }
-        let mut ways: Vec<(usize, (u32, u32))> = Vec::new();
-        for q in 0..k { let q = self.f.order[q] as usize; if self.f.blocks[q].succ.iter().any(|e| e.to as usize == b) { for e in &self.f.blocks[q].succ { if e.to as usize == b { ways.push((q, e.args)) } } } }
+        let ways = std::mem::take(&mut self.ways[b]);
         let cold = self.f.blocks[b].cold;
         let hot: Vec<usize> = ways.iter().map(|w| w.0).filter(|&q| cold || !self.f.blocks[q].cold).collect();
         let (from, args) = ways.iter().rev().copied().find(|w| hot.is_empty() || hot.contains(&w.0)).unwrap_or(ways[0]);
@@ -440,9 +446,8 @@ impl Gen {
         self.uses.clear();
         // The uses of this block and the first ones after it, last first.
         let len = self.length(&body);
-        let mut out: Vec<(V, u32)> = Vec::new();
-        self.live_out(b, &mut |v, d| match out.iter_mut().find(|o| o.0 == v) { Some(o) => o.1 = o.1.min(d), None => out.push((v, d)) });
-        for (v, d) in out { self.uses.push((len + d, NO)); self.head[v as usize] = self.uses.len() as u32 - 1 }
+        let (mut reads, mut heads) = (std::mem::take(&mut self.uses), std::mem::take(&mut self.head));
+        self.live_out(b, &mut |v, d| match heads[v as usize] { NO => { reads.push((len + d, NO)); heads[v as usize] = reads.len() as u32 - 1 }, h => reads[h as usize].0 = reads[h as usize].0.min(len + d) });
         for e in self.f.blocks[b].succ.clone() {
             for h in &self.entry[e.to as usize] {
                 let at = self.f.blocks[e.to as usize].params.iter().position(|&p| p == h.v);
@@ -452,8 +457,6 @@ impl Gen {
             if self.entry[e.to as usize].is_empty() { for (j, &p) in self.f.blocks[e.to as usize].params.iter().enumerate() { let v = self.f.pool[e.args.0 as usize + j]; if self.hint[p as usize] != NONE { self.hint[v as usize] = self.hint[p as usize] } } }
         }
         let mut at = len;
-        let mut reads = std::mem::take(&mut self.uses);
-        let mut heads = std::mem::take(&mut self.head);
         for &v in body.iter().rev() {
             at -= self.weight(v);
             if self.folded[v as usize] { continue }
@@ -485,6 +488,7 @@ impl Gen {
         self.live_out(b, &mut |v, _| out.push(v));
         for v in out { self.head[v as usize] = NO }
         for v in std::mem::take(&mut self.dying[k]) { self.spare.push(self.slot[v as usize]) }
+        for e in &self.f.blocks[b].succ { self.ways[e.to as usize].push((b, e.args)) }
         self.f.blocks[b].body = body;
         Ok(end)
     }
@@ -515,7 +519,7 @@ impl Gen {
             (_, Rm::Imm(k)) => if let Ok(k) = i8::try_from(k) { self.enc(0, wide, &[0x83], n, d, false); self.byte(k as u8) } else { self.enc(0, wide, &[0x81], n, d, false); self.word(k) },
             (Rm::Reg(d), s) => self.enc(0, wide, &[n << 3 | 3], d, s, false),
             (d, Rm::Reg(s)) => self.enc(0, wide, &[n << 3 | 1], s, d, false),
-            _ => unreachable!("clif: two places in memory"),
+            _ => unreachable!("qs: two places in memory"),
         }
     }
     fn lea(&mut self, d: u8, m: Mem) { if m.index == NONE && m.disp == 0 { self.mov(Loc::Reg(d), Loc::Reg(m.base)) } else { self.enc(0, true, &[0x8d], d, Rm::Mem(m), false) } }
@@ -535,12 +539,12 @@ impl Gen {
             (Loc::Slot(_), Loc::Slot(_)) => { self.mov(Loc::Reg(HOP), s); self.mov(d, Loc::Reg(HOP)) }
             (Loc::Reg(r), Loc::Made(v)) if r < 16 => self.make(r, v),
             (Loc::Slot(at), Loc::Made(v)) => match self.konst(v) {
-                Some(POINTER) => self.mov(d, Loc::Reg(TAG)),
+                Some(UNTAG) => self.mov(d, Loc::Reg(TAG)),
                 Some(k) if i32::try_from(k).is_ok() => { let m = Rm::Mem(self.slot_mem(at)); self.enc(0, true, &[0xc7], 0, m, false); self.word(k as i32) }
                 _ => self.by_rax(d, v),
             },
             (_, Loc::Made(v)) => self.by_rax(d, v),
-            (Loc::Made(_), _) => unreachable!("clif: a move into a constant"),
+            (Loc::Made(_), _) => unreachable!("qs: a move into a constant"),
         }
     }
     fn by_rax(&mut self, d: Loc, v: V) { self.mov(Loc::Reg(HOP), Loc::Reg(RAX)); self.make(RAX, v); self.mov(d, Loc::Reg(RAX)); self.mov(Loc::Reg(RAX), Loc::Reg(HOP)) }
@@ -558,7 +562,8 @@ impl Gen {
     fn big(&mut self, d: u8, k: i64) { self.byte(0x48 | d >> 3); self.byte(0xb8 | d & 7); self.code.bytes.extend(k.to_le_bytes()) }
     fn int(&mut self, d: u8, k: i64) {
         if k == 0 { self.enc(0, false, &[0x33], d, Rm::Reg(d), false) }
-        else if k == POINTER { self.mov(Loc::Reg(d), Loc::Reg(TAG)) }
+        else if let Some(m) = Self::held_at(k) { self.enc(0, true, &[0x8b], d, Rm::Mem(m), false) }
+        else if k == UNTAG { self.mov(Loc::Reg(d), Loc::Reg(TAG)) }
         else if u32::try_from(k).is_ok() { if d >= 8 { self.byte(0x41) } self.byte(0xb8 | d & 7); self.word(k as i32) }
         else if i32::try_from(k).is_ok() { self.enc(0, true, &[0xc7], 0, Rm::Reg(d), false); self.word(k as i32) }
         else if let Ok(disp) = i32::try_from(k.wrapping_sub(self.state).wrapping_sub(BIAS)) { self.lea(d, Mem { base: STATE, index: NONE, scale: 0, disp }) }
@@ -635,7 +640,7 @@ impl Gen {
                     self.mov(Loc::Reg(d), Loc::Reg(HOP));
                     self.alu(4, false, Rm::Reg(d), Rm::Imm(1))
                 } else {
-                    let Cond::One(cc) = self.test(v, v) else { return Err("clif: a test".into()) };
+                    let Cond::One(cc) = self.test(v, v) else { return Err("qs: a test".into()) };
                     self.busy = 0;
                     let d = self.give(v, NONE);
                     self.enc(0, false, &[0x0f, 0x90 | cc], 0, Rm::Reg(d), d >= 4);
@@ -687,7 +692,7 @@ impl Gen {
                     (Rm::Reg(r), 1) => self.enc(0, false, &[0x88], r, m, r >= 4),
                     (Rm::Reg(r), _) if r >= 16 => self.enc(0xf2, false, &[0x0f, 0x11], r, m, false),
                     (Rm::Reg(r), _) => self.enc(0, true, &[0x89], r, m, false),
-                    _ => return Err("clif: a store".into()),
+                    _ => return Err("qs: a store".into()),
                 }
             }
             Pin => { let d = self.give(v, NONE); self.mov(Loc::Reg(d), Loc::Reg(PIN)) }
@@ -717,7 +722,7 @@ impl Gen {
                 return Ok(Some(End::Branch(Cond::One(NE))))
             }
             Trap => { self.byte(0x0f); self.byte(0x0b); return Ok(Some(End::Stop)) }
-            Param | Const | Sym | Func | Same => return Err(format!("clif: {:?} in a block", i.op)),
+            Param | Const | Sym | Func | Same => return Err(format!("qs: {:?} in a block", i.op)),
         }
         // A result nobody reads.
         if self.reg[v as usize] != NONE && self.next(v) == NEVER { self.drop_reg(self.reg[v as usize]) }
@@ -741,6 +746,13 @@ impl Gen {
                 _ => { if d != a { self.enc(0, false, &[0x8b], d, Rm::Reg(a), false) } self.alu(4, false, Rm::Reg(d), Rm::Imm(k as i32)) }
             }
             return
+        }
+        if i.op == Add && self.konst(i.b) == Some(-UNTAG) {
+            let a = self.get(i.a);
+            self.done(v);
+            let d = self.give(v, a);
+            self.mov(Loc::Reg(d), Loc::Reg(a));
+            return self.alu(5, true, Rm::Reg(d), Rm::Reg(TAG))
         }
         let mut y = self.second(&i, i.b);
         let mut a = self.get(i.a);
@@ -803,7 +815,7 @@ impl Gen {
                 (Some(k), x, _) => { self.enc(0, false, &[0xf7], 0, x, false); self.word(k as i32) }
                 (_, x, Rm::Imm(k)) => { self.enc(0, true, &[0xf7], 0, x, false); self.word(k) }
                 (_, Rm::Reg(x), y) => self.enc(0, true, &[0x85], x, y, false),
-                _ => unreachable!("clif: a test of memory"),
+                _ => unreachable!("qs: a test of memory"),
             }
             return Cond::One(i.cc)
         }
@@ -903,7 +915,7 @@ impl Gen {
         if framed[to] && !framed[p] { self.alu(5, true, Rm::Reg(RSP), Rm::Imm(frame)) }
         self.off = self.f.pins.as_ref().map_or(0, |p| p[to]);
         let was = |g: &Gen, v: V| g.exit[p].iter().copied().find(|h| h.v == v);
-        let at = |g: &Gen, v: V| if let Some(h) = was(g, v) { Loc::Reg(h.reg) } else if g.made(v) { Loc::Made(v) } else { assert!(g.slot[v as usize] != NO, "clif: v{v} is nowhere"); Loc::Slot(g.slot[v as usize]) };
+        let at = |g: &Gen, v: V| if let Some(h) = was(g, v) { Loc::Reg(h.reg) } else if g.made(v) { Loc::Made(v) } else { assert!(g.slot[v as usize] != NO, "qs: v{v} is nowhere"); Loc::Slot(g.slot[v as usize]) };
         let mut moves = Vec::new();
         for (j, &p) in self.f.blocks[to].params.iter().enumerate() {
             let x = self.f.pool[e.args.0 as usize + j];
@@ -939,7 +951,7 @@ impl Gen {
         let (conv, state) = (self.f.conv, self.state);
         parts.push(bit(&mut self, &mut |g| {
             for &r in &saves { push(g, r) }
-            if conv == Conv::Host { g.big(STATE, state + BIAS); g.big(TAG, POINTER) }
+            if conv == Conv::Host { g.big(STATE, state + BIAS); g.big(TAG, UNTAG) }
             // Its callers do not keep the stack aligned: where it was is kept above the frame.
             if conv == Conv::Keep && !leaf { g.mov(Loc::Reg(RBP), Loc::Reg(RSP)); g.alu(4, true, Rm::Reg(RSP), Rm::Imm(-16)); g.alu(5, true, Rm::Reg(RSP), Rm::Imm(frame + 16)); g.mov(Loc::Slot(frame as u32 / 8), Loc::Reg(RBP)) }
             else if framed[order[0] as usize] && frame > 0 { g.alu(5, true, Rm::Reg(RSP), Rm::Imm(frame)) }

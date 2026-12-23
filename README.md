@@ -24,14 +24,14 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 
 ## Two programs
 
-- **`qx`** is the developer tool: QC goes through `mix` and the Cranelift printer to the `quench` binary. No Cargo and no tests in that path.
+- **`qx`** is the developer tool: QC goes through `mix` and QS, our own machine code printer, to the `quench` binary. No Cargo and no tests in that path.
 - **`quench`** is the runtime that `qx build` writes.
 
 ## Rules
 
 - **Less is more.** Of two designs that do one job, the one with fewer concepts and lines wins.
-- **Rust is small.** It holds the seed, the VM core and a thin Cranelift binding. QC never generates Rust.
-- **Shared, not copied.** One `mix`, one analysis engine, one Cranelift printer, one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
+- **Rust is small.** It holds the seed, the VM core and QS, the machine code printer. QC never generates Rust.
+- **Shared, not copied.** One `mix`, one analysis engine, one machine code printer (QS), one definition of objects, calls, closures, exceptions and coroutines for JS and Lua.
 - **Facts at the edge.** A fact is proven where a value is written and trusted after that. A write that breaks it retires the code that relied on it. No checks while running.
 - **No slow QC.** `qx` refuses any QC its analysis finds slow ([qc/kernel/LAWS.md](qc/kernel/LAWS.md)).
 - **Size limits, shrink only.** About 24,000 lines: Rust 2,000, QC about 22,000 (of it the language-neutral core 3,500). Binary size, startup and memory limits are laws in [qc/qx/quench-limits.qc](qc/qx/quench-limits.kq).
@@ -85,9 +85,9 @@ target/quench --no-jit app.lua                # the second mode: no machine code
 
 | Path | What it is |
 | ---- | ---------- |
-| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`clif.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
+| [`qc/kernel/`](qc/kernel) | The QC kernel: expander, `mix` (`bta.qc`, `spec.qc`, `clean.qc`), analysis (`facts.qc`, `slow.qc`), printer (`qs.qc`), heap, the shared JS and Lua core (`lang.qc`), the languages, grammars in `syntax/` |
 | [`qc/qx/`](qc/qx) | `qx` in QC: driver, build, checks, limits |
-| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), the Cranelift binding |
+| [`src/`](src) | Rust: the seeds, the kernel (reader, bytecode VM, memory, system calls), QS (machine code) |
 | [`tests/`](tests) | The Lua suite and test262 |
 | [`bench/`](bench) | AWFY in Lua, primitives, the JetStream harness |
 

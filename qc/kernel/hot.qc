@@ -7,7 +7,7 @@
 (define (refused? r why) (if (pair? r) (%eq? (%car r) why) #f))
 (define (entered lower program next at)
   (let ((low (lower program (%state) at "")))
-    (cond ((refused? low (quote clif-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next (next))))))
+    (cond ((refused? low (quote qs-error)) (quote ())) ((%eq at (next)) (%sys-emit low)) (else (entered lower program next (next))))))
 (define LINKS 4096)
 (define (link-slot x) (%and (%hash x) (%sub LINKS 1)))
 (sig links-of (-> ((seq (seq data))) (block (rest (seq (pair sym (seq data)))))))

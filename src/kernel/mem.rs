@@ -153,6 +153,9 @@ impl Mem {
             m.set_st(s as usize, W::uint(v));
         }
         unsafe { *(regs as *mut u64) = W::uint(0).0; *(regs as *mut u64).add(1) = W::uint(0).0 }
+        // Two constants compiled code compares with, where it can name them in one byte.
+        m.set_st(const { layout("S-NIL-WORD") } as usize, W::NIL);
+        m.set_st(const { layout("S-INT-WORD") } as usize, W::uint(0));
         m.set_st(S_REFILL, W::NIL);
         m.set_st(S_OVERFLOW, W::NIL);
         unsafe { *(regs as *mut W).add(2) = W::NIL };
@@ -222,8 +225,8 @@ impl Mem {
     pub fn map_made(&self, file: &std::fs::File, mut at: u64, lens: [usize; 3]) -> Result<(), String> {
         let end = self.st(S_HEAP_HI);
         for ((to, _), len) in self.made().into_iter().zip(lens) {
-            crate::clif::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
-            at += len.next_multiple_of(crate::clif::code::PAGE) as u64;
+            crate::qs::code::map_file(to as usize, file, at, len, true).map_err(|e| e.to_string())?;
+            at += len.next_multiple_of(crate::qs::code::PAGE) as u64;
         }
         self.set_st(S_HEAP_HI, end);
         Ok(())

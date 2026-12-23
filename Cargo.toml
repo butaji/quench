@@ -17,7 +17,7 @@ path = "src/lib.rs"
 [dependencies]
 libc = "0.2"
 
-# The printer (src/clif/x64.rs) knows x86-64; elsewhere Cranelift makes machine code of its forms.
+# The printer (src/qs/x64.rs) knows x86-64; elsewhere Cranelift makes machine code of its forms.
 [target.'cfg(not(target_arch = "x86_64"))'.dependencies]
 cranelift-codegen = "0.137"
 cranelift-native = "0.137"

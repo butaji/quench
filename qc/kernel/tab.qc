@@ -1,6 +1,6 @@
 (define TAB-MIN 8)
 (define (lookup x al) (if (%null? al) 0 (if (%eq? (%car (%car al)) x) (%car al) (lookup x (%cdr al)))))
-(define (fail msg) (shift abort (list (quote clif-error) msg)))
+(define (fail msg) (shift abort (list (quote qs-error) msg)))
 (define (pow2-ge n k) (if (%lt k n) (pow2-ge n (%mul k 2)) k))
 (define (tab-new n) (%alloc (pow2-ge (%mul 2 n) TAB-MIN)))
 (define (tab-slot t x) (%and (%hash x) (%sub (%len t) 1)))

@@ -1,2 +1,2 @@
-pub mod clif;
+pub mod qs;
 pub mod kernel;

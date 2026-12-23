@@ -1,9 +1,11 @@
 //! The machine forms of one function: read from the printer's text, then simplified over the dominator tree.
-use crate::clif::R;
+use crate::qs::R;
 use std::collections::HashMap;
 
 pub type V = u32;
 pub const NO: V = u32::MAX;
+/// What takes the tag off a pointer when it is added; a register holds it, so an address can add it for free.
+pub const UNTAG: i64 = 1 << 50;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Op {
@@ -131,6 +133,7 @@ pub fn read(text: &str) -> R<Func> {
         }
         t.line();
     }
+    f.wide();
     Ok(f)
 }
 
@@ -223,7 +226,43 @@ pub type Map<K, T> = HashMap<K, T, std::hash::BuildHasherDefault<Quick>>;
 /// Why the pinned register cannot be followed through a function: it is then read and written as it stands.
 struct Untracked;
 
+/// How many operands of a call come in registers.
+pub const NEAR: usize = 24;
+
 impl Func {
+    /// Sends the operands after the registers' ones through the free places above the roots: the caller stores them there last, and the function reads them first.
+    fn wide(&mut self) {
+        for b in 0..self.blocks.len() {
+            let mut k = 0;
+            while k < self.blocks[b].body.len() {
+                let v = self.blocks[b].body[k] as usize;
+                let (from, to) = self.ins[v].args;
+                if (to - from) as usize > NEAR {
+                    let pin = self.ins.len() as V;
+                    self.ins.push(Ins::new(Pin, NO, NO, 0));
+                    let first = from as usize + NEAR;
+                    for j in first..to as usize { let c = self.pool[j]; self.ins.push(Ins { c, fixed: true, ..Ins::new(Store, pin, NO, 8 * (j - first) as i64) }) }
+                    self.blocks[b].body.splice(k..k, pin..self.ins.len() as V);
+                    self.ins[v].args.1 = first as u32;
+                    k += self.ins.len() - pin as usize;
+                }
+                k += 1;
+            }
+        }
+        if let Some(b) = self.blocks.first_mut() && b.params.len() > NEAR {
+            let pin = self.ins.len() as V;
+            self.ins.push(Ins::new(Pin, NO, NO, 0));
+            let mut first = vec![pin];
+            for (j, p) in b.params.split_off(NEAR).into_iter().enumerate() {
+                let float = self.ins[p as usize].cc == 1;
+                let load = Ins::new(Load, pin, NO, 8 * j as i64);
+                if float { first.push(self.ins.len() as V); self.ins[p as usize] = Ins::new(ToF, self.ins.len() as V, NO, 0); self.ins.push(load) } else { self.ins[p as usize] = load }
+                first.push(p);
+            }
+            b.body.splice(0..0, first);
+        }
+    }
+
     /// Simplifies the function; STATE is where the machine's state lives.
     pub fn simplify(text: &str, state: i64) -> R<Func> {
         let mut f = read(text)?;
@@ -259,7 +298,7 @@ impl Func {
                 let mut kept = Vec::new();
                 for &v in body.iter().rev() {
                     let i = self.ins[v as usize];
-                    if i.op != Brif && uses[v as usize] == 0 { for x in ops(&i) { if x != NO { uses[x as usize] -= 1 } } continue }
+                    if !i.acts() && uses[v as usize] == 0 { for x in ops(&i) { if x != NO { uses[x as usize] -= 1 } } continue }
                     if !matches!(i.op, Icmp | Fcmp | Same | And | Or | Xor | Brif | Const) { kept.clear(); break }
                     for x in ops(&i) { if x != NO { *own.entry(x).or_default() += 1 } }
                     kept.push(v);
@@ -338,8 +377,107 @@ impl Func {
         o.lone_params();
         o.run()?;
         o.finish();
+        self.roots();
         self.sweep();
         Ok(())
+    }
+
+    /// The place among this function's roots that V reads or writes.
+    fn root(&self, v: V) -> Option<u32> {
+        let i = self.ins[v as usize];
+        if matches!(i.op, Load | Store) && i.a != NO && i.b == NO && i.imm >= 0 && self.ins[i.a as usize].op == Pin { Some(i.imm as u32 / 8) } else { None }
+    }
+
+    /// Writes a root only where someone can look: before a call that is made while the place is below the top. Until then its value stays where it is.
+    fn roots(&mut self) {
+        let Some(pins) = self.pins.clone() else { return };
+        self.walk();
+        let (n, preds, order) = (self.blocks.len(), self.preds(), self.order.clone());
+        let below = |cur: i64| if cur >= 512 { !0u64 } else { (1u64 << (cur.max(0) / 8)) - 1 };
+        let mut pin = NO;
+        for &b in &order {
+            for &v in &self.blocks[b as usize].body {
+                let i = self.ins[v as usize];
+                if !matches!(i.op, Load | Store) || i.a == NO { continue }
+                let a = self.ins[i.a as usize];
+                if a.op == Pin && i.b == NO { pin = i.a; if i.imm >= 512 || i.imm % 8 != 0 || i.size != 8 { return } } else if a.op == Pin || a.op == Add && self.ins[a.a as usize].op == Pin { return }
+            }
+        }
+        if pin == NO { return }
+        // Which places are read before they are written again, from the start of each block.
+        let mut live = vec![0u64; n];
+        loop {
+            let mut changed = false;
+            for &b in order.iter().rev() {
+                let b = b as usize;
+                let (mut kills, mut reads, mut cur) = (0u64, 0u64, pins[b]);
+                for &v in &self.blocks[b].body {
+                    let i = self.ins[v as usize];
+                    if i.calls() { reads |= below(cur) & !kills }
+                    if i.op == SetPin { cur = i.imm }
+                    if let Some(s) = self.root(v) { if i.op == Store { kills |= 1 << s } else { reads |= 1 << s & !kills } }
+                }
+                let now = reads | self.blocks[b].succ.iter().fold(0, |l, e| l | live[e.to as usize]) & !kills;
+                if now != live[b] { live[b] = now; changed = true }
+            }
+            if !changed { break }
+        }
+        // What each place should hold, and whether memory is behind.
+        type State = Vec<(u32, V, bool)>;
+        let (mut at_in, mut at_out): (Vec<State>, Vec<Option<State>>) = (vec![Vec::new(); n], vec![None; n]);
+        let write = |f: &mut Func, s: u32, c: V| { f.ins.push(Ins { c, ..Ins::new(Store, pin, NO, 8 * s as i64) }); f.ins.len() as V - 1 };
+        for (k, &b) in order.iter().enumerate() {
+            let b = b as usize;
+            let ways: Vec<usize> = preds[b].iter().map(|e| e.0 as usize).filter(|&p| self.at[p] != NO).collect();
+            let mut now: State = ways.iter().find(|&&p| (self.at[p] as usize) < k).and_then(|&p| at_out[p].clone()).unwrap_or_default();
+            now.retain(|h| live[b] >> h.0 & 1 == 1);
+            for &p in ways.iter().filter(|&&p| (self.at[p] as usize) < k) {
+                let o = at_out[p].as_deref().unwrap_or_default();
+                now.retain_mut(|h| o.iter().any(|x| x.0 == h.0 && x.1 == h.1 && { h.2 |= x.2; true }));
+            }
+            if let Some(last) = ways.iter().map(|&p| self.at[p] as usize).filter(|&a| a >= k).max() {
+                for &q in &order[k..=last] {
+                    let mut cur = pins[q as usize];
+                    now.retain(|h| below(cur) >> h.0 & 1 == 1);
+                    for &v in &self.blocks[q as usize].body {
+                        let i = self.ins[v as usize];
+                        if i.op == SetPin { cur = i.imm; now.retain(|h| below(cur) >> h.0 & 1 == 1) }
+                        if i.op == Store && let Some(s) = self.root(v) { now.retain(|h| h.0 != s || h.1 == i.c && !i.fixed) }
+                    }
+                }
+            }
+            for &p in &ways { if (self.at[p] as usize) < k { self.settle(p, &mut at_out, &now, live[b], &write) } }
+            at_in[b].clone_from(&now);
+            let mut cur = pins[b];
+            let mut out = Vec::with_capacity(self.blocks[b].body.len());
+            for v in std::mem::take(&mut self.blocks[b].body) {
+                let i = self.ins[v as usize];
+                match (self.root(v), i.op) {
+                    (Some(s), Store) if !i.fixed => {
+                        if !now.iter().any(|h| (h.0, h.1) == (s, i.c)) { now.retain(|h| h.0 != s); now.push((s, i.c, true)) }
+                        continue
+                    }
+                    (Some(s), Store) => now.retain(|h| h.0 != s),
+                    (Some(s), _) => for h in &mut now { if h.0 == s && h.2 { h.2 = false; let w = write(self, s, h.1); out.push(w) } },
+                    _ if i.calls() => {
+                        now.retain(|h| below(cur) >> h.0 & 1 == 1);
+                        for h in &mut now { if h.2 { h.2 = false; let w = write(self, h.0, h.1); out.push(w) } }
+                    }
+                    (_, SetPin) => { cur = i.imm; now.retain(|h| below(cur) >> h.0 & 1 == 1) }
+                    _ => {}
+                }
+                out.push(v);
+            }
+            self.blocks[b].body = out;
+            at_out[b] = Some(now);
+            for e in self.blocks[b].succ.clone() { let to = e.to as usize; if self.at[to] as usize <= k { let want = at_in[to].clone(); self.settle(b, &mut at_out, &want, live[to], &write) } }
+        }
+    }
+
+    /// Writes at the end of block P what the next one, which expects WANT, may read and does not know to be behind.
+    fn settle(&mut self, p: usize, out: &mut [Option<Vec<(u32, V, bool)>>], want: &[(u32, V, bool)], live: u64, write: &impl Fn(&mut Func, u32, V) -> V) {
+        let Some(o) = &mut out[p] else { return };
+        for h in o { if h.2 && live >> h.0 & 1 == 1 && !want.iter().any(|w| w.0 == h.0) { h.2 = false; let w = write(self, h.0, h.1); let at = self.blocks[p].body.len() - 1; self.blocks[p].body.insert(at, w) } }
     }
 
     /// Keeps what is read, directly or not, by a form that acts, and counts the reads.
@@ -372,6 +510,27 @@ impl Func {
             if from_cold || k > 0 && self.blocks[b].body.last().is_some_and(|&v| self.ins[v as usize].op == Trap) { self.blocks[b].cold = true }
         }
         self.uses = uses;
+        self.tests();
+    }
+
+    /// A comparison that is also read elsewhere is made again right before its branch, which needs no register for it.
+    fn tests(&mut self) {
+        for k in 0..self.order.len() {
+            let b = self.order[k] as usize;
+            let Some(&end) = self.blocks[b].body.last() else { continue };
+            let t = self.ins[end as usize].a;
+            if self.ins[end as usize].op != Brif || !matches!(self.ins[t as usize].op, Icmp | Fcmp) || self.uses[t as usize] == 1 { continue }
+            let i = self.ins[t as usize];
+            if !self.blocks[b].body.contains(&t) && (i.op == Fcmp || self.ins[i.b as usize].op != Const) { continue }
+            let new = self.ins.len() as V;
+            self.ins.push(i);
+            self.uses.push(1);
+            self.uses[t as usize] -= 1;
+            for x in [i.a, i.b] { self.uses[x as usize] += 1 }
+            self.ins[end as usize].a = new;
+            let at = self.blocks[b].body.len() - 1;
+            self.blocks[b].body.insert(at, new);
+        }
     }
 }
 
@@ -385,8 +544,10 @@ struct Values<'a> {
     /// What a value was replaced with, and its number: equal values that were made twice on purpose have one number.
     rep: Vec<V>, num: Vec<V>,
     seen: Map<(Op, u8, V, V, i64), V>, consts: Map<i64, V>, held: Vec<Held>,
-    /// The tests and equalities a block was entered with.
-    truth: Map<V, (bool, u32)>, equal: Map<V, (V, u32)>,
+    /// The tests and equalities a block was entered with, and the cut numbers that turned out whole.
+    truth: Map<V, (bool, u32)>, equal: Map<V, (V, u32)>, whole: Map<V, (V, u32)>,
+    /// The least and the greatest a value can be, as an unsigned number, from a block on.
+    range: Map<V, Vec<(u64, u64, u32)>>,
     /// The calls made so far, and before each value, in the order of the blocks.
     calls: u32, before: Vec<u32>,
     here: u32, live: Vec<bool>, pin: V, pins: Vec<Option<i64>>,
@@ -416,7 +577,7 @@ impl<'a> Values<'a> {
             if !changed { break }
         }
         Values { rep: (0..n as V).collect(), num: (0..n as V).collect(), home: vec![0; n], before: vec![0; n], live: vec![false; m], pins: vec![None; m], f, state, track, preds, idom, seen: Map::default(), consts: Map::default(),
-            held: Vec::new(), truth: Map::default(), equal: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
+            held: Vec::new(), truth: Map::default(), equal: Map::default(), whole: Map::default(), range: Map::default(), calls: 0, here: 0, pin: NO, out: Vec::new() }
     }
 
     fn rep(&self, mut v: V) -> V { while v != NO && self.rep[v as usize] != v { v = self.rep[v as usize] } v }
@@ -506,7 +667,16 @@ impl<'a> Values<'a> {
         let i = self.ins(v);
         self.truth.insert(self.number(v), (yes, self.here));
         if i.op == Icmp {
-            if yes == (i.cc == EQ) && matches!(i.cc, EQ | NE) && self.konst(i.b).is_some() { self.equal.insert(self.number(i.a), (i.b, self.here)); }
+            if yes == (i.cc == EQ) && matches!(i.cc, EQ | NE) {
+                if self.konst(i.b).is_some() { self.equal.insert(self.number(i.a), (i.b, self.here)); }
+                // A number that was cut short and is still the same: the cut one is the number itself.
+                for (cut, x) in [(i.a, i.b), (i.b, i.a)] { let (c, k) = (self.ins(cut), self.ins(self.ins(cut).a.min(self.rep.len() as V - 1))); if c.op == Sar && k.op == Shl && k.a == x { self.whole.insert(self.number(cut), (x, self.here)); } }
+            }
+            if let Some(k) = self.konst(i.b).map(|k| k as u64) {
+                let (lo, hi) = self.bounds(i.a);
+                let (from, to) = match (if yes { i.cc } else { i.cc ^ 1 }, k) { (ULT, 1..) => (0, k - 1), (ULE, _) => (0, k), (UGE, _) => (k, !0), (UGT, _) => (k.saturating_add(1), !0), (NE, 0) => (1, !0), (EQ, _) => (k, k), _ => (0, !0) };
+                if from > lo || to < hi { let n = self.number(i.a); self.range.entry(n).or_default().push((from.max(lo), to.min(hi), self.here)) }
+            }
             if let Some(&w) = self.seen.get(&(Icmp, i.cc ^ 1, self.number(i.a), self.number(i.b), 0)) { self.truth.insert(self.number(w), (!yes, self.here)); }
         }
     }
@@ -587,6 +757,13 @@ impl<'a> Values<'a> {
             }
             if a.op != Add { return }
             if let Some(n) = self.konst(a.b) {
+                // A tagged word is an address with the untagging register as its index.
+                let rest = n.wrapping_sub(UNTAG);
+                if i32::try_from(rest).is_ok() && let Some(sum) = rest.checked_add(i.imm).filter(|&n| i32::try_from(n).is_ok()) {
+                    if i.b == NO { (i.a, i.b, i.cc, i.imm) = (a.a, self.int(UNTAG), 0, sum); return }
+                    if rest != 0 { let k = self.int(UNTAG); (i.a, i.imm) = (self.pure(Ins::new(Add, a.a, k, 0), i.loc), sum) }
+                    return
+                }
                 let Some(sum) = n.checked_add(i.imm).filter(|&n| i32::try_from(n).is_ok_and(|n| n < i32::MAX - 4096 && n > i32::MIN + 4096)) else { return };
                 (i.a, i.imm) = (a.a, sum);
                 continue
@@ -609,6 +786,13 @@ impl<'a> Values<'a> {
             Shr => self.konst(i.b).map_or(!0, |k| !0 >> (k & 63)),
             _ => !0,
         }
+    }
+
+    /// The least and the greatest value V can have here.
+    fn bounds(&self, v: V) -> (u64, u64) {
+        let i = self.ins(v);
+        let own = (match i.op { Const => i.imm as u64, Or => self.konst(i.b).unwrap_or(0) as u64, _ => 0 }, self.mask(v));
+        self.range.get(&self.number(v)).and_then(|r| r.iter().rev().find(|r| self.over(r.2))).map_or(own, |r| (own.0.max(r.0), own.1.min(r.1)))
     }
 
     /// The value of a form without effects, made anew only when no equal one is at hand.
@@ -657,12 +841,16 @@ impl<'a> Values<'a> {
                         // A tag over a value that has no bit of it.
                         if a.op == Or && let Some(c) = inner && self.mask(a.a) & c as u64 == 0 { if k & c != c { int!((i.cc == NE) as i64) } i.a = a.a; i.b = self.int(k ^ c); return self.pure(i, loc) }
                     }
-                    if i.cc == ULT && mask < k as u64 { int!(1) }
-                    if i.cc == ULE && mask <= k as u64 { int!(1) }
+                    if matches!(i.cc, ULT | UGE | ULE | UGT) {
+                        let ((lo, hi), k) = (self.bounds(i.a), k as u64);
+                        let (all, none) = if matches!(i.cc, ULT | UGE) { (hi < k, lo >= k) } else { (hi <= k, lo > k) };
+                        if all || none { int!((all == matches!(i.cc, ULT | ULE)) as i64) }
+                    }
                 }
                 _ => {}
             }
         }
+        if i.op == Icmp && matches!(i.cc, EQ | NE) && a.op == Add && inner.is_some() && let y = self.ins(i.b) && y.op == Add && self.konst(y.b) == inner { return self.pure(Ins { a: a.a, b: y.a, ..i }, loc) }
         if i.a == i.b { match i.op { Sub | Xor => int!(0), And | Or => return i.a, Icmp => int!(matches!(i.cc, EQ | UGE | ULE | 13 | 14) as i64), _ => {} } }
         match (i.op, a.op) { (ToF, ToI) | (ToI, ToF) => return a.a, _ => {} }
         let key = (i.op, i.cc, self.number(i.a), if i.op == Sym { i.b } else { self.number(i.b) }, i.imm);
@@ -670,6 +858,7 @@ impl<'a> Values<'a> {
         // A step from one value and a constant is made again after a call rather than kept over it.
         let cheap = matches!(i.op, Add | And | Or | Xor | Shl | Shr | Sar | Icmp) && kb.is_some() && i.a != self.pin;
         if let Some(w) = old {
+            if i.op == Sar && let Some(&(x, at)) = self.whole.get(&self.number(w)) && self.over(at) { return x }
             if !cheap || self.before[w as usize] == self.calls || matches!(i.op, Sym | Func) { return w }
             if i.op == Icmp && let Some(yes) = self.known(w) { int!(yes as i64) }
         }
