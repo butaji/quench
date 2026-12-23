@@ -25,9 +25,8 @@
 (define (reheated sc source) (let ((hot (heated sc))) (if (%null? hot) sc (match hot ((Heated heat _) (heated-sc heat source sc)) (else sc)))))
 (sig unit-sc (-> (Scope Tree) Scope))
 (define (unit-sc sc t)
-  (let* ((cold (keep (fn (x) (match x ((Heated _ _) #f) (else #t))) sc)))
-    (if (has-direct-eval? t) cold
-        (let* ((used (words-in t (quote ()))) (wanted? (fn (n) (if (nm-has? used n) #t (own-word? n))))) (map (fn (x) (item-of x wanted?)) cold)))))
+  (let* ((cold (keep (fn (x) (match x ((Heated _ _) #f) (else #t))) sc)) (used (words-in t (quote ()))) (wanted? (fn (n) (if (nm-has? used n) #t (own-word? n)))))
+    (if (nm-has? used (quote eval)) cold (map (fn (x) (item-of x wanted?)) cold))))
 (sig own-word? (-> (sym) truth))
 (define (own-word? n) (if (%eq? (%symbyte n 0) 37) #t (mem? n (quote (this arguments)))))
 (sig words-in (-> (Tree WordSet) WordSet))

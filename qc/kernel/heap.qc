@@ -24,13 +24,15 @@
 (heap-refill
  (fn (n)
    (let ((busy (gc-set S-IN-REFILL 1))
-         (early (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (gc-allowed)))
-         (first (if (%eq early 0) (gc-room n) 0))
-         (late (if (%eq first 0) (if (%eq early 0) (gc-allowed) 0) 0))
-         (ok (if (%eq first 0) (gc-room n) first)))
-     (if (%eq ok 0) (gc-spent n) (let ((r (gc-set S-IN-REFILL 0))) (gc-ready (%or early late)))))))
-(gc-allowed (fn () (if (%eq (gc-st S-QUIET) 0) (let ((c (gc-collect))) 1) 0)))
-(gc-room (fn (n) (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr (gc-st S-HEAP-LO) LINE-SHIFT)))))
+         (due (if (%lt (gc-st S-SPENT) (gc-st S-BUDGET)) 0 (if (%eq (gc-st S-QUIET) 0) (let ((c (gc-collect))) 1) 0)))
+         (lo (gc-st S-HEAP-LO))
+         (ok (gc-find n (gc-st S-SCAN) (gc-st S-FRONTIER) (%sub (gc-st S-LINES) (%shr lo LINE-SHIFT)))))
+     (if ok (let ((r (gc-set S-IN-REFILL 0))) (gc-ready due)) (gc-short n due)))))
+(gc-short
+ (fn (n due)
+   (if (if (%eq due 0) (%eq (gc-st S-QUIET) 0) #f)
+       (let ((r (gc-set S-SPENT (gc-st S-BUDGET)))) (heap-refill n))
+       (gc-spent n))))
 (gc-ready (fn (due) (let ((p (if (%eq (gc-st S-PROBED) 1) (let ((x (gc-set S-PROBED 2))) (gc-run (gc-on-probe))) 0))) (if (if (%eq due 0) (%null? (gc-fins)) #f) 0 (gc-run (gc-hook))))))
 (gc-run (fn (h) (if (%ptr? h) (h) 0)))
 (gc-spent
