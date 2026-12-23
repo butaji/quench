@@ -123,4 +123,4 @@
           (fscale (%i2f (big-to-int (if (big-round-up? q r k) (big-add q (quote (1))) q))) (+ k MIN-SUBNORMAL-EXP))))))
 (define (big-round-up? q r k)
   (let ((c (big-cmp (big-shl r 1) (big-shl (quote (1)) k))))
-    (if (= c 0) (= (%and (big-limb q) 1) 1) (> c 0))))
+    (if (= c 0) (= (%and (iq-head q) 1) 1) (> c 0))))

@@ -91,15 +91,10 @@
   (if (if (%eq? (tag p) (quote PropTarget)) (not (%null? (kid p 4))) #f)
       (dst-elem (kid p 2) (kid p 4) sc mode)
       (dst-elem-node (kid p 2) sc mode)))
-(define (dst-copy-props o v skip)
-  (if (nullish? v) 0
-      (let ((s (to-object v)) (ss (tbl-set-of skip)))
-        (each (fn (k) (if (tbl-has? ss k) 0
-                      (if (enumerable-own? s k) (def-data o k (js-get s k) 7) 0))) (own-keys s)))))
 (define (dst-obj-rest rest sc mode)
   (if (%null? rest) #f
       (let ((rf (dst-ref rest sc mode)) (pf (dst-put rest sc mode)))
-        (fn (env v skip) (let* ((r (rf env)) (o (plain-object))) (begin (dst-copy-props o v skip) (pf env r o)))))))
+        (fn (env v skip) (let* ((r (rf env)) (o (plain-object))) (begin (copy-data-props o v skip) (pf env r o)))))))
 (define (dst-obj-props ps rs env v skip)
   (if (%null? ps)
       (if rs (rs env v skip) (quote ()))
