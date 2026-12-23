@@ -4,7 +4,7 @@
   (%lt 2 (int int) bit total none slt) (%le 2 (int int) bit total none sle) (%eq 2 (int int) bit total none eq) (%eq? 2 () bit total none) (%kindeq 2 () bit acts none) (%null? 1 () bit total none) (%ptr? 1 () bit acts none)
   (%flt 2 (float float) bit total none lt) (%fle 2 (float float) bit total none) (%feq 2 (float float) bit total none eq)
   (%fadd 2 (float float) float total none fadd) (%fsub 2 (float float) float total none fsub) (%fmul 2 (float float) float total none fmul) (%fdiv 2 (float float) float total none fdiv)
-  (%fpow 2 (float float) float quiet none) (%frem 2 (float float) left quiet none) (%fsqrt 1 (float) float quiet none) (%ffloor 1 (float) same quiet none) (%i2f 1 (int) from-int total none) (%f2i 1 (float) int total none)
+  (%fpow 2 (float float) float quiet none) (%frem 2 (float float) left quiet none) (%fsqrt 1 (float) float total none) (%ffloor 1 (float) same total none) (%i2f 1 (int) from-int total none) (%f2i 1 (float) int total none)
   (%len 1 (ptr) size quiet none) (%byte-len 1 (sym) size quiet none) (%symbyte 2 (sym int) byte total none) (%car 1 (list) field quiet none) (%cdr 1 (list) field quiet none) (%load 2 (ptr int) field quiet none) (%store 3 (ptr int) field acts none) (%slot 2 (ptr int) field quiet none) (%slot! 3 (ptr int) field acts none)
   (%peek 1 (int) any acts none) (%word 1 (int) fits acts none) (%poke 2 (int) raw acts none) (%peek8 1 (int) byte acts none) (%poke8 2 (int int) int acts none) (%addr 1 () raw acts none) (%state 0 () raw acts none) (%madvise 2 (int int) bit acts none)
   (%seg-run 1 () seg runs none) (%seg-bind 2 () seg runs none) (%seg-ask 0 () seg runs none) (%seg-exit 1 () seg runs none) (%seg-suspend 1 () seg runs none) (%seg-resume 2 () seg runs none) (%seg-mark 2 () seg runs none)
