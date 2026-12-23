@@ -89,11 +89,9 @@
 (sig intl-digit-go (-> (sym int int int) sym))
 (define (intl-digit-go ds k i n)
   (if (< i n)
-      (let ((e (+ i (intl-char-width (tcode ds i)))))
+      (let ((e (+ i (utf8-width (tcode ds i)))))
         (if (= k 0) (tsub ds i e) (intl-digit-go ds (- k 1) e n)))
       ""))
-(sig intl-char-width (-> (int) int))
-(define (intl-char-width c) (cond ((< c 128) 1) ((< c 224) 2) ((< c 240) 3) (else 4)))
 
 (sig intl-legacy (-> (JSKey JSValue (or JSObject nil) JSObject JSObject) JSObject))
 (define (intl-legacy fallback this nt P made)

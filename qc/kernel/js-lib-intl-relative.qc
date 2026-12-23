@@ -58,7 +58,7 @@
            (rtf-build s n sing))))
 (define (rtf-unit-of s)
   (let* ((n (%byte-len s))
-         (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (intl-drop-last (codes-from s 0))) s)))
+         (sing (if (if (%lt 0 n) (%eq? (%symbyte s (%sub n 1)) 115) #f) (%symbytes (butlast (codes-from s 0))) s)))
     (case sing ((second minute hour day week month quarter year) sing) (else (throw-range (quote invalid-unit))))))
 (sig rtf-build (-> (RelSlots (or int float) sym) (seq RelPart)))
 (define (rtf-build s n sing)

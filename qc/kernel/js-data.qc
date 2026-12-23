@@ -202,7 +202,6 @@
 (sig ty-int-arg (-> (JSValue) int))
 (sig ty-rel (-> (JSValue int int) int))
 (sig ty-span (-> (JSValue JSValue int) (pair int int)))
-(sig ty-min (-> (int int) int))
 (sig ty-loop (-> (int int (-> (int) any)) int))
 (sig ty-loop-down (-> (int (-> (int) any)) int))
 (sig ty-copy (-> (sym int sym int int) int))

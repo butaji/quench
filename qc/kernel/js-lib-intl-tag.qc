@@ -1,6 +1,6 @@
 (define (intl-after-ext subs) (if (%null? subs) (quote ()) (if (%eq? (%byte-len (%car subs)) 1) subs (intl-after-ext (%cdr subs)))))
 (define (intl-tkey? t)
-  (if (%eq? (%byte-len t) 2) (if (intl-alpha? (%symbyte t 0)) (intl-digit? (%symbyte t 1)) #f) #f))
+  (if (%eq? (%byte-len t) 2) (if (cldr-alpha? (%symbyte t 0)) (intl-digit? (%symbyte t 1)) #f) #f))
 
 (define (intl-t-ok? r)
   (cond ((%null? r) #t)
@@ -42,7 +42,7 @@
         (else (intl-u-ok? (%cdr r)))))
 (define (intl-u-keys-ok? vs)
   (cond ((%null? vs) #t)
-        ((%eq? (%byte-len (%car vs)) 2) (if (intl-alpha? (%symbyte (%car vs) 1)) (intl-u-keys-ok? (%cdr vs)) #f))
+        ((%eq? (%byte-len (%car vs)) 2) (if (cldr-alpha? (%symbyte (%car vs) 1)) (intl-u-keys-ok? (%cdr vs)) #f))
         (else (intl-u-keys-ok? (%cdr vs)))))
 
 (define (intl-ext-valid? r) (if (intl-t-ok? r) (intl-u-ok? r) #f))
