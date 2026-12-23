@@ -558,7 +558,7 @@
            (match tree
              ((Error m) (lua-raise m))
              (else (let ((chunk (main-chunk tree (quote ()) (quote ()) fx #f)))
-                     (begin (heap-budget! (%mul 16 BLOCK-BYTES))
+                     (begin (heap-budget! (min-int (gc-st S-FLOOR) (%mul 16 BLOCK-BYTES)))
                             (call-value chunk (quote ()) (quote ()))
                             (fin-drain!) (fin-close-from (%load (prog) S-FIN-LAST))
                             (quote ()))))))))
