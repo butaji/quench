@@ -401,6 +401,7 @@
 (define (dir-of p) (let cut ((i (- (%byte-len p) 1))) (if (< i 0) "" (if (= (%symbyte p i) 47) (%slice p 0 (+ i 1)) (cut (- i 1))))))
 (define (cmd-show ws)
   (cond ((%null? ws) (show-program ws)) ((%eq? (%car ws) "zero") (show-zero))
+        ((%eq? (%car ws) "sources") (say (concat (map (fn (w) (concat (map (fn (f) (list w " " f (nl))) (program-sources w)))) (%cdr ws)))))
         (else (show-program ws))))
 (define (show-program ws)
   (let* ((step (text-in ws 0)) (pre (if (%eq? (text-in ws 1) "-e") (text-in ws 2) #f)) (r (nth-tail ws (if pre 3 1))))
@@ -412,7 +413,10 @@
     ((lua) (lua-run-term (if pre (file-tree-pre! (quote lua) file pre 2) (file-tree! (quote lua) file 2)) (if (%null? args) (LUA-ARGS) args)))
     (else (js-term (file-tree! (quote js) file 2) file))))
 (define (show-data v) (say (list (%sys-show v))))
-(define (show-step step pre file args) (if (%eq? step "alone") (out (typed-list file)) (show-file step pre file args)))
+(define (show-step step pre file args)
+  (cond ((%eq? step "alone") (out (typed-list file))) ((if (%eq? step "native") (program-of file) #f) (say (list (tool-image file)))) (else (show-file step pre file args))))
+(define (tool-image name)
+  (cached-image name (list (quote let) (list (list (quote f) (program-of name)) (quote (a (%sys-args)))) (list (quote begin) (list (quote %sys-out) 1 (list (quote %sys-show) (list (quote f) (READ-IN)))) (quote (%exit 0))))))
 (define (show-file step pre file args)
   (let ((lang (lang-of file)))
     (case step
@@ -440,7 +444,7 @@
 (define (program-of name)
   (case name
     ((mix) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (MIX-FILES)) (quote (mix))))) (quote (fn (x) (mix x (quote ()))))))
-    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-late.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc"))) (quote (mix-watched))))) (quote (fn (x) (mix x (quote ()))))))
+    ((agree) (list (quote let) (list (list (quote mix) (ex-raw (in-roots (append (MIX-FILES) (list "qc/kernel/agree-run.qc" "qc/kernel/agree-shape.qc" "qc/kernel/agree-flat.qc" "qc/kernel/agree-live.qc" "qc/kernel/agree-plain.qc" "qc/kernel/agree-learn.qc" "qc/kernel/agree-late.qc" "qc/kernel/agree-out.qc" "qc/kernel/agree.qc" "qc/kernel/mix-calls.qc"))) (quote (mix-call))))) (quote (fn (x) (mix x)))))
     ((printer) (list (quote let) (append (layout-fns) (list (list (quote unit-compiler) (UNIT-MAKER)))) (ex-raw (in-roots (FILES (quote printer))) (quote ((fn (x) (lower x 8 8 (%symbytes (quote ())))))))))
     ((slow) (ex-raw (in-roots (RULE-FILES)) (quote (slow-check))))
     ((surface) (form-of "qc/kernel/surface.qc"))
