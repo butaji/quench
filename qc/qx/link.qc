@@ -181,8 +181,8 @@
     (image-in (PROGRAM-SLOTS) name term (list (rows-used rows (tbl-set-of (names-in term (quote ()))) 0) (+ (int-in (part-in links 1)) APART) (+ (int-in (part-in links 2)) APART) (part-in links 3)))))
 (define (AT-ONCE lang)
   (case lang
-    ((js) (quote (fn () (ran (js-args (quote (policy 0.0 0.0 2)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args (quote (policy 0.0 0.0 2)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))))
+    ((js) (quote (fn () (ran (js-moded (quote (policy 0.0 0.0 2)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
+    (else (quote (fn () (ran (lua-moded (quote (policy 0.0 0.0 2)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (unit-compiler-image lang)
   (let* ((links (part-in (datum-of (%symcat (main-image (%sys-text lang)) ".links")) 1)) (rows (part-in links 0))
