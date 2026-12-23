@@ -62,10 +62,12 @@
 (define (moved-in cx t) (-> (PCx data) data)
   (let ((homes (homes-in t (quote ()))))
     (let ((copiers (over (fn (h acc) (match h ((Home d _ c) (if (%eq c 1) (%cons (fn-name d) acc) acc)))) (quote ()) homes)))
-      (if (%null? copiers) t
+      (if (if (%null? copiers) (if (copies? t) #f #t) #f) t
           (let ((w (Ways (fn-table (map (fn (h) (match h ((Home d _ _) d))) homes)) homes (quote ()))))
             (match (wanting w copiers (quote ())) ((Wanted w2 sites)
-              (placed t (twins cx w2 (map (fn (f) (Want f 0)) sites) (quote ()) (quote ()))))))))))
+              (match (taking w2 (quote ()) nothing-left t (map (fn (f) (Want f 0)) sites)) ((Taken t2 more)
+                (placed t2 (twins cx w2 more (quote ()) (quote ()))))))))))))
+(define (fn-name d) (-> (FnAt) sym) (match d ((FnAt f _ _) f)))
 (define (homes-in t acc) (-> (data (seq Home)) (seq Home))
   (if (head-is? t (quote let))
       (homes-in (kid t 2) (over (fn (b out) (let ((e (kid b 1))) (if (head-is? e (quote fn)) (over (fn (f more) (%cons (home-of f e) more)) out (one-name (kid b 0))) out))) acc (binds t)))
@@ -111,8 +113,7 @@
 
 (define (known-fn w t) (-> (Ways data) (seq FnAt))
   (over (fn (f acc) (over (fn (d out) (match d ((FnAt _ ps _) (if (%eq (len-from ps 0) (wide-of (args-of t))) (%cons d out) out)))) acc (fn-of w f))) (quote ()) (callee-of t)))
-(define (only-reads? h) (-> (data) truth)
-  (case h ((%load %slot %len %kind %kindeq %null? %ptr? %eq? %symbyte %byte-len %byte-set %slice %symcat %copy) #t) (else #f)))
+(define (only-reads? h) (-> (data) truth) (case h ((%load %at %slot %len %kind %kindeq %null? %ptr? %eq? %symbyte %byte-len %byte-set %slice %symcat %copy) #t) (else #f)))
 (data Held (Kept) (Loose (seen (seq sym))))
 (define (held-all w x ts h) (-> (Ways sym (seq data) Held) Held) (over (fn (e acc) (match acc ((Kept) acc) ((Loose seen) (held-in w x e seen)))) h ts))
 (define (held-if yes seen) (-> (truth (seq sym)) Held) (if yes (Kept) (Loose seen)))
@@ -123,7 +124,7 @@
         ((%eq? (%car t) (quote if)) (held-all w x (items-from t 2) (Loose seen)))
         ((%eq? (%car t) (quote fn)) (held-if (names? x t) seen))
         ((%eq? (%car t) (quote call)) (if (%eq? (kid t 1) x) (Kept) (held-by-callee w x t seen)))
-        ((case (%car t) ((%store %slot!) #t) (else #f)) (held-if (%eq? (kid t 3) x) seen))
+        ((case (%car t) ((%store %at! %slot!) #t) (else #f)) (held-if (%eq? (kid t 3) x) seen))
         (else (held-if (if (only-reads? (%car t)) #f (any? (fn (a) (%eq? a x)) (items-from t 1))) seen))))
 (define (held-by-callee w x t seen) (-> (Ways sym data (seq sym)) Held)
   (let ((ds (known-fn w t)))

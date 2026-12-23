@@ -14,7 +14,7 @@
         (begin (%sys-write stamp "")
                (trim-images! (in-root "target/qx-image/") now img-kind (TRIM-KEPT))
                (trim-images! (dir-of (EXE)) now img-kind 1)
-               (%sys-run (list (list "sh" "-c" (cat (list "find " (keep-dir "lower") " target/qx-row-memo -type f -mmin +" (itos (/ (KEEP-AGE) 60000)) " -delete >/dev/null 2>&1 &")))) 10000)))))
+               (%sys-run (list (list "sh" "-c" (cat (list "find " (keep-dir "lower") " target/qx-row-memo target/qx-hashed -type f -mmin +" (itos (/ (KEEP-AGE) 60000)) " -delete >/dev/null 2>&1 &")))) 10000)))))
 (define (img-base n) (let ((i (%find n ".img" 0))) (if (< i 0) n (%sys-text (%slice n 0 (+ i 4))))))
 (define (img-kind n) (let ((i (%find n "." 0))) (if (< i 0) n (%sys-text (%slice n 0 i)))))
 (define (trim-images! dir now kind-of kept)
