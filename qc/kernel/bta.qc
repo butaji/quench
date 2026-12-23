@@ -72,7 +72,7 @@
 
 (define (static-op? h)
   (case h ((%cons %rec %car %cdr %null? %kind %eq? %add %sub %mul %div %rem %and %or %xor %shl %shr %lt %le %eq %fadd %fsub
-           %fmul %fdiv %flt %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
+           %fmul %fdiv %flt %fle %feq %fpow %frem %ffloor %i2f %f2i %fbits %f2sym %sym2f %symcat %symbytes %symbyte %hash) 1)
           (else 0)))
 (define (ae fx t ctx)
   (let ((h (%car t)))
@@ -132,7 +132,7 @@
 (define (ae-flat fx h s as)
   (cond ((case h ((%null? %kind %eq?) 1) (else 0)) DAT)
         ((if (%eq? h (quote %symbytes)) (begin (int! WALK (%add (%load (%load fx NUMS) WALK) 1)) (%eq (statics? fx as) 0)) 0) (dop fx s as))
-        ((case h ((%lt %le %eq %flt %feq %symbyte) 1) (else 0)) DAT)
+        ((case h ((%lt %le %eq %flt %fle %feq %symbyte) 1) (else 0)) DAT)
         (else NUM)))
 (define (statics? fx as)
   (if (%null? as) 1

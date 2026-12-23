@@ -63,7 +63,7 @@
             (keep-residuals! names (quote qc) selves)
             (keep-residuals! names (quote lua) (take (drop rs (+ 2 n)) n))
             (keep-residuals! names (quote js) (drop rs (+ 2 (* 2 n))))
-            (let ((certs (run-all (map (fn (p) (match p ((Proof _ _ residual twin) (lean-job (list "--run" "proof/Cert.lean" residual twin))))) ps))))
+            (let ((certs (run-all (map (fn (p) (match p ((Proof lang _ residual twin) (lean-job (app (list "--run" "proof/Cert.lean" residual twin) (if (%eq? lang (quote js)) (list "doubles") (quote ()))))))) ps))))
               (begin
                 (each (fn (p) (match (%car p) ((Proof lang name _ _) (keep-out! (proof-path name lang ".lean") (%cdr p))))) (zip ps certs))
                 (let* ((checks (run-all (map (fn (p) (match p ((Proof lang name _ _) (lean-job (list (proof-path name lang ".lean")))))) ps)))

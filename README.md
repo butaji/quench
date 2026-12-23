@@ -20,7 +20,7 @@ Quench runs JavaScript and Lua from definitions written in **QuenchCode (QC)**, 
 - **P2:** `mix(mix, interpreter)` is a compiler.
 - **P3:** `mix(mix, mix)` is a compiler generator.
 
-All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Lua and JS programs do not reach that yet.
+All three pass as laws today (`qx check law`). Done means **typed Jones optimal**: a compiled program keeps no interpreter dispatch and no boxing its types rule out. Small programs on numbers reach it in QC, Lua and JS, with a proof for each (below); most Lua and JS programs do not yet.
 
 ### What is proven
 
@@ -29,12 +29,21 @@ All three pass as laws today (`qx check law`). Done means **typed Jones optimal*
 | Front end | Proven | Slack |
 | --- | --- | --- |
 | QC (`mix` of the self-interpreter `eval.qc`) | 8 of 8 | none: Jones's own criterion |
-| Lua | 6 of 8 | none for calls; for loops 4, and 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
-| JavaScript | 1 of 8 | 1 for the loop (its answer is left in a slot) |
+| Lua | 8 of 8 | none for calls; for loops 8 for each 16,384 of the twin's cost (the collector's safepoint every 4096 passes) |
+| JavaScript | 8 of 8 | none |
 
-The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`. For the rest the check says what the residual keeps. In Lua a call nested in a tail call (`ack`) keeps kind tests and argument lists, and a loop that carries two values hands them over in a list at each safepoint. In JavaScript functions and most loops still test kinds and box.
+The programs are those of `qc/qx/check/jones/` and `qc/qx/check/proof/`: calls, mutual and nested recursion, and loops over one and two values. There are two rules, the same for all front ends: two programs in step (`in_step`), and a counted loop with safepoints (`counted`).
 
-What this does not say: it is a proof for each program checked, not for all programs of a language, since `mix` itself is not verified. It is about the function that does the program's work; startup, `print` and the collector's own work are outside it, and so is the machine code the printer makes. Trusted are Lean, the semantics in `proof/Jones.lean`, and `read` and `term` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
+**The twin of a JavaScript program is read over doubles.** Doubles are the only numbers JavaScript has, so `n` in the source is a double, and the twin's `%add`, `%le` and `2` become `%fadd`, `%fle` and `2.0`. It is not a proof against the twin on 64-bit integers, which is another program: it gives other answers past 2^53. QC and Lua are compared with the twin as it is written.
+
+What this does not say:
+
+- It is a proof for each program checked, not for all programs of a language, since `mix` itself is not verified. A program with tables, objects or strings in its kernel is outside it, and other programs may keep kind tests.
+- It is about the program specialized ahead of time (`qx show p1`), not about what `quench app.js` compiles while it runs.
+- It is about the function that does the program's work. Startup, the call from outside (converting its arguments and result, and at most one call that only hands them on), `print`, the collector's own work and the machine code the printer makes are outside it.
+- JavaScript gets there only in a script that cannot make or change code behind the compiler's back (no classes, `new`, object literals, `this`, `import()` or computed members, and no standard global but `console`, `Math` and `print`), and only for functions and loops on numbers alone ([js-number.qc](qc/kernel/js-number.qc)). Everything else runs as before.
+
+Trusted are Lean, the semantics in `proof/Jones.lean`, and `read`, `term` and `doubles` in [proof/Cert.lean](proof/Cert.lean), which turn QC text into Lean terms. The rest of `Cert.lean` only guesses, and Lean refuses a wrong guess.
 
 ## Two programs
 

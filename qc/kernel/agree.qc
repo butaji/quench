@@ -396,7 +396,7 @@
 (define (ag-both-end a b) (match a ((Only _) a) ((Either _ _) (match b ((Only _) b) (else a))) ((OfKind _) (match b ((Only _) b) ((Either _ _) b) ((Halfway _ _) b) (else a))) ((Halfway _ _) (match b ((Only _) b) (else a))) (else b)))
 (sig ag-op-kind (-> (sym) sym))
 (define (ag-op-kind h)
-  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %flt %feq %f2i %hash %len) (quote int)) ((%fadd %fsub %fmul %fdiv %frem %i2f) (quote float)) ((%cons) (quote list)) ((%alloc) (quote ptr)) ((%symcat %kind %symbytes) (quote sym)) (else (quote none))))
+  (case h ((%add %sub %mul %and %or %xor %shl %shr %lt %le %eq %eq? %null? %flt %fle %feq %f2i %hash %len) (quote int)) ((%fadd %fsub %fmul %fdiv %frem %i2f) (quote float)) ((%cons) (quote list)) ((%alloc) (quote ptr)) ((%symcat %kind %symbytes) (quote sym)) (else (quote none))))
 (sig ag-or (-> (Judge Met Stop Stop (seq Told) Tree) Met))
 (define (ag-or j r a b known m)
   (match a

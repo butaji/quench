@@ -411,8 +411,11 @@
     (cond ((ref-with? r)
            (let ((ref (cx-call-ref n sc)) (send (cx-send es sc)))
              (fn (env) (let* ((p (ref env)) (this (%cdr p))) (send env (%car p) this)))))
-          ((if (%eq? (ref-kind r) (quote entry)) (not (any-spread? es)) #f) (let ((f (fixed-of n sc))) (if (%null? f) (cx-call-entry (ref-slot r) es sc) (cx-call-fixed f (ref-slot r) es sc))))
+          ((if (%eq? (ref-kind r) (quote entry)) (not (any-spread? es)) #f) (let ((f (fixed-of n sc))) (if (%null? f) (cx-call-entry (ref-slot r) es sc) (cx-call-known f (num-fn-of n (numbers-of sc)) (ref-slot r) es sc))))
           (else (let ((f (cx-var n sc)) (send (cx-send es sc))) (fn (env) (let ((fv (f env))) (send env fv (quote ())))))))))
+(sig cx-call-known (-> (Fixed (or NumFn nil) int (seq Tree) Scope) (-> (Env) JSValue)))
+(define (cx-call-known f g i es sc)
+  (match f ((Fixed _ p at _) (if (if (%null? g) #f (%eq p (len es))) (match g ((NumFn n _ _) (cx-call-number n (blocks-of (program-of sc)) at es sc))) (cx-call-fixed f i es sc)))))
 (define (cx-call-fixed f i es sc)
   (match f
     ((Fixed _ p at _)

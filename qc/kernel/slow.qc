@@ -196,11 +196,11 @@
         (else (list (name-of fx (call-head x))))))
 
 (define INT-OPS (tbl-set-of (quote (%lt %le %eq %add %sub %mul %div %rem))))
-(define FLOAT-OPS (tbl-set-of (quote (%fadd %fsub %fmul %fdiv %frem %ffloor %fpow %fsqrt %flt %feq))))
+(define FLOAT-OPS (tbl-set-of (quote (%fadd %fsub %fmul %fdiv %frem %ffloor %fpow %fsqrt %flt %fle %feq))))
 (define (float-arg? n)
   (if (tag? n (quote K)) (%eq? (%kind (cadr n)) (quote float)) (if (tag? n (quote O)) (tbl-has? FLOAT-OPS (op-name n)) #f)))
 (define (int-on-float fx s ws)
-  (map (fn (n) (violation fx s (quote int-on-float) (list (op-name n) (quote "is an int op on a float argument, which fails at run time")) (quote "use the float op: %fadd %fsub %fmul %fdiv %frem %flt %feq")))
+  (map (fn (n) (violation fx s (quote int-on-float) (list (op-name n) (quote "is an int op on a float argument, which fails at run time")) (quote "use the float op: %fadd %fsub %fmul %fdiv %frem %flt %fle %feq")))
        (keep (fn (n) (if (tag? n (quote O)) (if (tbl-has? INT-OPS (op-name n)) (any? float-arg? (args-of n)) #f) #f)) (sum-nodes s))))
 
 (define (RULES fx) (list (fn (s ws) (append-in-loop fx s ws)) (fn (s ws) (copy-in-loop fx s ws)) (fn (s ws) (search-in-loop fx s ws)) (fn (s ws) (search-in-callback fx s ws)) (fn (s ws) (fixed-table-search fx s ws)) (fn (s ws) (int-on-float fx s ws))))

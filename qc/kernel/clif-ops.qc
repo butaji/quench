@@ -227,6 +227,7 @@
     (%cons (quote %le) (fn (cx a b as name) (cmp cx (quote sle) a b)))
     (%cons (quote %eq) (fn (cx a b as name) (cmp cx (quote eq) a b)))
     (%cons (quote %flt) (fn (cx a b as name) (fcmp cx (quote lt) a b)))
+    (%cons (quote %fle) (fn (cx a b as name) (fcmp cx (quote le) a b)))
     (%cons (quote %feq) (fn (cx a b as name) (fcmp cx (quote eq) a b)))
     (%cons (quote %eq?) (fn (cx a b as name) (bool->word cx (eq-bit cx (bx cx a) (bx cx b)))))
     (%cons (quote %kindeq) (fn (cx a b as name) (kind-op cx (bx cx a) b)))
@@ -379,4 +380,5 @@
     ((kq.unbox) (host-body cx (quote kq_unbox64)))
     ((kq.box) (host-body cx (quote kq_box64)))
     ((kq.refill) (host-body cx (quote kq_alloc)))
+    ((kq.point) (fn (ps a b c) (vl cx (list (quote call) (sig-of 0) (quote gc-point) (k! (NIL-WORD))))))
     (else (if (%eq code BOXES-LAST) (fn (ps a b c) (rooted-body cx (rest-of ps) (list (quote call) (quote (system (i64) (i64))) (quote kq_box_last) a))) (fault-body cx code)))))

@@ -18,6 +18,7 @@
   ((Level = level) (names Names) (binds (seq Bind)))
   ((TopLevel = top) (names Names) (fixed FixedNames))
   ((LeanAt = lean) (fixed Fixed))
+  ((Numbers = numbers) (fns NumFns) (program NumProg) (words WordTally))
   ((Live = live) (names Names))
   ((WithObj = with) (what sym))
   ((Marked = flag) (what sym))

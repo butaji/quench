@@ -27,6 +27,7 @@
   ((Border = border))
   ((Private = private))
   ((KnownFn = knownfn) (name sym) (at int))
+  ((Takes = takes) (name sym) (most int))
   ((Dots = dots))
   ((AllCells = cells) (on bool))
   ((Labels = labels) (rest of (seq (pair sym int))))

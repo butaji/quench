@@ -26,6 +26,7 @@ pub const OPS: &[(&str, OpFn)] = &[
     ("%fmul", |_, a| Ok(W::float(flt(a[0])? * flt(a[1])?))),
     ("%fdiv", |_, a| Ok(W::float(flt(a[0])? / flt(a[1])?))),
     ("%flt", |_, a| Ok(W::bool(flt(a[0])? < flt(a[1])?))),
+    ("%fle", |_, a| Ok(W::bool(flt(a[0])? <= flt(a[1])?))),
     ("%feq", |_, a| Ok(W::bool(flt(a[0])? == flt(a[1])?))),
     ("%i2f", |m, a| Ok(W::float(int(m, a[0])? as f64))),
     ("%f2i", |m, a| m.mk_int(flt(a[0])? as i64)),

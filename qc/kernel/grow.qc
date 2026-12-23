@@ -16,7 +16,7 @@
   (case h
     ((%car %cdr) (pass fx (item as 0) v w acc))
     ((%store) (pass fx (item as 2) v w acc))
-    ((%null? %kind %eq? %lt %le %eq %flt %feq %symbyte %alloc %load %len) acc)
+    ((%null? %kind %eq? %lt %le %eq %flt %fle %feq %symbyte %alloc %load %len) acc)
     (else (gather (fn (a acc) (pass fx a v 1 acc)) as acc))))
 (define (passes-in fx ts acc) (gather (fn (t acc) (passes fx t acc)) ts acc))
 (define (passes fx t acc)

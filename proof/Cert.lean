@@ -1,10 +1,11 @@
 import Std.Data.HashMap
 import Std.Data.HashSet
 /-!
-Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN` reads what `mix` left of the
+Writes the certificate of one program: `lean --run proof/Cert.lean RESIDUAL TWIN [doubles]` reads what `mix` left of the
 program and the typed program it was made from, finds the function that does the program's work, and prints a
 Lean file that states and proves `Jones` about the two. Nothing here is trusted: a wrong guess is a proof
-that Lean refuses. What is trusted is `term`, which reads QC into `E`, and the semantics in `Jones.lean`.
+that Lean refuses. What is trusted is `term`, which reads QC into `E`, `doubles`, which reads the program over
+JavaScript's numbers, and the semantics in `Jones.lean`.
 When no function of the residual is the program's, it says what stands in the way and exits with 2.
 -/
 inductive S | atom (s : String) | list (xs : List S) deriving Inhabited, BEq
@@ -138,33 +139,63 @@ partial def closed (fns : Fns) (f : String) (seen : Array (String × T) := #[]) 
 def kept (P : Array (String × T)) (k : Nat) : Bool :=
   P.size == 1 && (P[0]!.2.over ((List.range 9).map T.var)).calls.all fun c => c.2[k]? == some (.var k)
 
-structure Match where
-  rows : Array (String × String) := #[]
-  slot : Option (Nat × Int) := none
+/-- What Rule 1 has found so far: for a function of the residual and one of the program, what each is called
+    with, over shared variables. `slot` is where the residual leaves its answer, when it does. -/
+structure Steps where
+  rows : Array ((String × String) × List T × List T) := #[]
+  slot : Option (T × Int) := none
+  seen : Nat := 0
 
-/-- Do the two bodies do the same, with the residual's answer handed back or left in a slot? `rs` and `ts` are
-    the arguments that change from call to call. -/
-partial def same (rs ts : List Nat) (R P : Array (String × T)) (r t : T) : StateT Match Option Unit := do
-  let one (f g : String) : StateT Match Option Unit := do
-    unless (← get).rows.contains (f, g) do
-      modify fun m => { m with rows := m.rows.push (f, g) }
+/-- What two calls have in common: a literal both hand over stays, anything else is a variable, and it is the
+    same variable wherever the two calls agree in the same way. -/
+def common (xs ys : List T) : List T :=
+  let cols := xs.zip ys
+  let free := (cols.filter fun (x, y) => !(x == y && (match x with | .lit _ | .real _ => true | _ => false))).eraseDups
+  cols.map fun c => match free.idxOf? c with | some i => .var i | none => c.1
+
+/-- Do the two bodies do the same? Each pair of calls met on the way widens the row of the two functions. -/
+partial def same (r t : T) : StateT Steps Option Unit := do
+  match r, t with
+  | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same a b else failure
+  | .ite c a b, .ite c' a' b' => same c c'; same a a'; same b b'
+  | .call f as, .call g bs => do
+    -- arguments that are calls themselves go in step too, and are one unknown value after that
+    let calls (xs : List T) := (List.range xs.length).filter fun k => !(xs[k]!).calls.isEmpty
+    let inner := (calls as).zip (calls bs)
+    if (calls as).length != (calls bs).length then failure
+    let mut as := as; let mut bs := bs
+    for (i, j) in inner do
+      same as[i]! bs[j]!
+      let n := (← get).seen
+      modify fun m => { m with seen := n + 1 }
+      as := as.set i (.var (3000 + n)); bs := bs.set j (.var (3000 + n))
+    let m ← get
+    match m.rows.findIdx? (·.1 == (f, g)) with
+    | none =>
+      let all := common (as ++ bs) (as ++ bs)
+      set { m with rows := m.rows.push ((f, g), all.take as.length, all.drop as.length) }
+    | some k =>
+      let (key, as', bs') := m.rows[k]!
+      let all := common (as' ++ bs') (as ++ bs)
+      set { m with rows := m.rows.set! k (key, all.take as.length, all.drop as.length) }
+  | .lete (.store p i v) (.lit "(.int 0)"), t => do
+    if ((← get).slot.getD (p, i)) != (p, i) then failure
+    modify fun m => { m with slot := some (p, i) }
+    same v t
+  | r, t => if r == t then pure () else failure
+
+/-- Goes through the bodies of all rows until no call widens a row. -/
+partial def settle (R P : Array (String × T)) (m : Steps) (rounds : Nat) : Option Steps := do
+  guard (rounds > 0)
+  let (_, next) ← ((do
+    let mut k := 0
+    while k < (← get).rows.size do
+      let ((f, g), as, bs) := (← get).rows[k]!
       let some a := R.toList.lookup f | failure
       let some b := P.toList.lookup g | failure
-      if R.size == 1 && P.size == 1 then return
-      same rs ts R P a b
-  match r, t with
-  | .op o as, .op p bs => if o == p && as.length == bs.length then (as.zip bs).forM fun (a, b) => same rs ts R P a b else failure
-  | .ite c a b, .ite c' a' b' => same rs ts R P c c'; same rs ts R P a a'; same rs ts R P b b'
-  | .call f as, .call g bs => do
-    one f g
-    -- by now both sides name parameters alike; what only one side carries was put in place already
-    let as := rs.filterMap (as[·]?); let bs := ts.filterMap (bs[·]?)
-    if as.length == bs.length then (as.zip bs).forM fun (a, b) => same rs ts R P a b else failure
-  | .lete (.store (.var c) i v) (.lit "(.int 0)"), t => do
-    if ((← get).slot.getD (c, i)) != (c, i) then failure
-    modify fun m => { m with slot := some (c, i) }
-    same rs ts R P v t
-  | r, t => if r == t then pure () else failure
+      same (a.over as) (b.over bs)
+      k := k + 1) : StateT Steps Option Unit).run { m with slot := none, seen := 0 }
+  if next.rows.map (·.2) == m.rows.map (·.2) then some next else settle R P next (rounds - 1)
 
 def preamble (name : String) : String :=
   s!"import Jones\nset_option linter.unusedVariables false\nopen Jones\n-- {name}\n"
@@ -177,73 +208,111 @@ def given : S → String
   | .atom a => match number? a with | some (.lit v) => v | some (.real s) => s!"(M.real \"{s}\")" | _ => "x"
   | _ => "x"
 
-/-- Rule 2: is `f` a loop in pieces? -/
+/-- All orders of a list. -/
+def orders : List Nat → List (List Nat)
+  | [] => [[]]
+  | x :: xs => (orders xs).flatMap fun ys => (List.range (ys.length + 1)).map fun k => ys.take k ++ x :: ys.drop k
+
+/-- Rule 2: is `f` a counted loop with a safepoint after each strip? -/
 def counted (R P : Array (String × T)) (as bs : List S) : Option String := do
-  let #[(f, whole), (piece, part)] := R | none
-  let .lete (.op "eq" [.op "and" [.op "sub" [.lit n, .var 0], _], _]) _ := whole | none
-  let .lete b (.ite (.op "eq" [.var 1, .var 2]) _ _) := part | none
+  let #[(_, body)] := R | none
   let #[(_, loop)] := P | none
-  let [.atom i, _] := as | none
-  let i ← i.toInt?
-  let lits := bs.map fun | .atom a => a.toInt? | _ => none
-  -- the parameter that counts, and the one the loop carries
+  let vars := (List.range 9).map T.var
+  let .ite (.op "eq" [.var i, .var e]) (.ite (.op "eq" [_, .lit n]) end_ _) (.call _ again) := body.over vars | none
+  guard (again[i]? == some (.op "add" [.var i, int 1]) && again[e]? == some (.var e))
+  let steps (k : Nat) := (loop.over vars).calls.all fun c => c.2[k]? == some (.op "add" [.var k, int 1])
+  -- the parameter that counts, and those the loop carries, on both sides
   let moving := (List.range bs.length).filter fun k => !kept P k
-  let steps (k : Nat) := (loop.over ((List.range 9).map T.var)).calls.all fun c => c.2[k]? == some (.op "add" [.var k, int 1])
-  let count ← moving.find? steps
-  let [carried] := moving.filter (· != count) | none
-  let first ← (lits[count]?).join
-  let off := first - i
-  let arg (k : Nat) := if k == count then (if off == 0 then ".int i" else s!".int (i + {if off < 0 then s!"({off})" else s!"{off}"})")
-    else if k == carried then "s" else ((bs[k]?).map given).getD "s"
-  let args := ", ".intercalate ((List.range bs.length).map arg)
+  let carried := (List.range as.length).filter fun k => k != i && k != e
+  let fixed := (List.range bs.length).map fun k => match bs[k]? with | some (.atom a) => number? a | _ => none
+  let tries := (moving.filter steps).flatMap fun count => (orders carried).map fun order => (count, (moving.filter (· != count)).zip order)
+  -- pairs are (the program's parameter, the residual's)
+  let start (xs : List S) (k : Nat) : Option Int := do match xs[k]? with | some (.atom a) => a.toInt? | _ => none
+  let shift (count : Nat) : Int := ((start bs count).getD 0) - ((start as i).getD 0)
+  let (count, pairs) ← tries.find? fun (count, pairs) =>
+    let env := (List.range bs.length).map fun k => if k == count then T.var (if shift count == 0 then i else 1999) else match pairs.lookup k with
+      | some r => .var r | none => (fixed[k]?.join).getD (.var (2000 + k))
+    pairs.length == carried.length && moving.length == pairs.length + 1 && (start as i).isSome && (start bs count).isSome && match loop.over env with
+    | .ite _ (.call _ next) (.var last) => pairs.all (fun (k, r) => next[k]? == again[r]?) &&
+        pairs.any fun (_, r) => r == last && end_ == (again[r]?).getD .poll
+    | _ => false
+  let .ite _ _ (.var last) := loop.over vars | none
+  let part (j : Nat) := if pairs.length == 1 then "s" else "s" ++ String.join (List.replicate j ".2") ++ (if j + 1 == pairs.length then "" else ".1")
+  let place (k : Nat) (side : Nat × Nat → Nat) := (pairs.findIdx? (side · == k)).map part
+  let counts := if shift count == 0 then ".int i" else s!".int (i + ({shift count}))"
+  let atArgs := (List.range bs.length).map fun k => if k == count then counts else (place k (·.1)).getD (((bs[k]?).map given).getD "s")
+  let args := (List.range as.length).map fun k => if k == i then ".int i" else if k == e then ".int e" else (place k (·.2)).getD "s"
+  let tuple (xs : List String) := match xs with | [x] => x | xs => s!"({", ".intercalate xs})"
+  let σ := " × ".intercalate (pairs.map fun _ => "Val")
   let n := (n.drop 6).dropEnd 1
-  some <| s!"/-- One pass; parameters: the pass, the last pass of the piece, what the loop carries. -/\ndef body : E := {b.text (index R)}\n" ++
-    s!"def R : Prog := [pieces 0 1 {n}, piece 1 body]\n-- 0 is {f}, 1 is {piece}\n" ++
-    s!"-- the same terms as mix left them:\nexample : R = [\n  {whole.text (index R)},\n  {part.text (index R)}] := rfl\n" ++
-    prog "T" P (·.text (index P)) ++
-    s!"def at_ (i : Int) (s : Val) : List Val := [{args}]\n" ++
-    s!"def row : Row := \{ f := 0, g := 0, args := loopArgs {i} {n} at_ }\n" ++
-    s!"theorem optimal : Jones R T row \{ once := 4, per := 8, every := 16384 } := by by_counting T body at_\n" ++
-    s!"theorem starts (M : Model) (x : Val) : row.args [{", ".intercalate (as.map given)}] [{", ".intercalate (bs.map given)}] :=\n  ⟨{i}, _, by decide, by decide, rfl, rfl⟩\n"
+  let first ← as[i]?.map S.show
+  let strip ← as[e]?.map S.show
+  some <| prog "R" R (·.text (index R)) ++ prog "T" P (·.text (index P)) ++
+    s!"-- how the program's loop is called in pass i, how the residual's is, and what both answer\n" ++
+    s!"def at_ (i : Int) (s : {σ}) : List Val := [{", ".intercalate atArgs}]\n" ++
+    s!"def arg (i e : Int) (s : {σ}) : List Val := [{", ".intercalate args}]\n" ++
+    s!"def ans (s : {σ}) : Val := {(place last (·.1)).getD "s"}\n" ++
+    s!"def row : Row := \{ f := 0, g := 0, args := fun _ => loopArgs {first} {n} at_ arg }\n" ++
+    s!"theorem optimal : Jones R T row \{ per := 8, every := 16384 } := by by_counting R T at_ arg ans {first} {n} {tuple (pairs.map fun _ => "?_")}\n" ++
+    s!"theorem starts (M : Model) (x : Val) : row.args M [{", ".intercalate (as.map given)}] [{", ".intercalate (bs.map given)}] :=\n" ++
+    s!"  ⟨{first}, {strip}, {tuple (pairs.map fun (k, _) => ((bs[k]?).map given).getD "x")}, by decide, by decide, by decide, by decide, rfl, rfl⟩\n"
 
 /-- Rule 1: do `f` and `g` go in step? -/
 def inStep (R P : Array (String × T)) (f g : String) (as bs : List S) : Option String := do
-  let rs := (List.range as.length).filter fun k => !kept R k
-  let ts := (List.range bs.length).filter fun k => !kept P k
-  guard (rs.length == ts.length)
-  let pairs := rs.zip ts
-  -- both sides over the residual's parameters; what the program keeps is the number it was given
-  let fixed ← (List.range bs.length).mapM fun (k : Nat) => match (pairs.find? (·.2 == k)) with
-    | some (r, _) => some (T.var r)
-    | none => match bs[k]? with | some (.atom a) => number? a | _ => none
-  let vars := (List.range 9).map T.var
-  let R' := R.map fun (f, t) => (f, t.over vars)
-  let P' := P.map fun (g, t) => (g, t.over (if P.size == 1 then fixed else vars))
-  let (_, m) ← (do
-    modify fun (m : Match) => { m with rows := #[(f, g)] }
-    same rs ts R' P' R'[0]!.2 P'[0]!.2 : StateT Match Option Unit).run {}
-  let spare := (List.range as.length).filter fun k => !rs.contains k
-  guard (spare.all fun k => (m.slot.map (·.1)) == some k)
-  let nameR (k : Nat) := if spare.contains k then ".ref l" else s!"a{k}"
-  let row (f g : String) := 
-    let nf := as.length; let ng := bs.length
-    let ras := (List.range nf).map nameR
-    let tas := (List.range ng).map fun k => match pairs.find? (·.2 == k) with
-      | some (r, _) => s!"a{r}" | none => ((bs[k]?).map given).getD "x"
-    let ex := (List.range nf).map fun k => if spare.contains k then "l" else s!"a{k}"
+  let names := ((as ++ bs).filterMap fun | .atom a => if (number? a).isNone then some a else none | _ => none).eraseDups
+  let arg : S → T
+    | .atom a => (number? a).getD (.var (2000 + (names.idxOf? a).getD 0))
+    | t => .lit t.show
+  let all := common ((as ++ bs).map arg) ((as ++ bs).map arg)
+  let m ← settle R P { rows := #[((f, g), all.take as.length, all.drop as.length)] } 20
+  guard (m.slot.isNone || m.rows.size == 1)
+  let isSlot (x : T) := (m.slot.map (·.1)) == some x
+  let shown : T → String
+    | .lit v => v
+    | .real s => s!"M.real \"{s}\""
+    | x@(.var i) => if isSlot x then ".ref l" else s!"a{i}"
+    | _ => "?"
+  let row : (String × String) × List T × List T → String := fun ((f, g), as, bs) =>
+    let free := (as ++ bs).filterMap (fun | x@(.var i) => some (if isSlot x then "l" else s!"a{i}") | _ => none) |>.eraseDups
     let ans := match m.slot with
-      | some (k, i) => s!", ans := fun as v h _ h' => ∃ l, as[{k}]? = some (.ref l) ∧ h' = h.put l {i} v, once := 1"
+      | some (p, i) => s!", ans := fun as v h _ h' => ∃ l, as[{(as.idxOf? p).getD 0}]? = some (.ref l) ∧ h' = h.put l {i} v, once := 1"
       | none => ""
-    s!"\{ f := {index R f}, g := {index P g}, args := fun as bs => ∃ {" ".intercalate ex}, as = [{", ".intercalate ras}] ∧ bs = [{", ".intercalate tas}]{ans} }"
-  -- a function called with other arities than the first one is left to a later rule
-  guard (R.size == 1 || R.all fun (_, t) => t.calls.all fun c => c.2.length == as.length)
-  let rows := m.rows.toList.map fun (f, g) => row f g
-  let given' (k : Nat) (a : S) := if spare.contains k then "(.ref l)" else given a
+    let ex := if free.isEmpty then "" else s!"∃ {" ".intercalate free}, "
+    s!"\{ f := {index R f}, g := {index P g}, args := fun M as bs => {ex}as = [{", ".intercalate (as.map shown)}] ∧ bs = [{", ".intercalate (bs.map shown)}]{ans} }"
+  let (_, as', _) ← m.rows[0]?
   let once := if m.slot.isSome then "{ once := 1 }" else "{}"
   some <| prog "R" R (·.text (index R)) ++ prog "T" P (·.text (index P)) ++
-    s!"def rows : List Row := [\n  {",\n  ".intercalate rows}]\n" ++
+    s!"def rows : List Row := [\n  {",\n  ".intercalate (m.rows.toList.map row)}]\n" ++
     s!"theorem optimal : Jones R T rows[0] {once} := by by_steps rows R T\n" ++
-    s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args [{", ".intercalate (as.zipIdx.map fun (a, k) => given' k a)}] [{", ".intercalate (bs.map given)}] := by\n  simp [rows]\n"
+    s!"theorem starts (M : Model) (x : Val) (l : Nat) : rows[0].args M [{", ".intercalate ((as.zip as').map fun (a, p) => if isSlot p then "(.ref l)" else given a)}] [{", ".intercalate (bs.map given)}] := by\n  first | exact ⟨rfl, rfl⟩ | {" | ".intercalate ((List.range 6).map fun n => "exact ⟨" ++ String.join (List.replicate (n + 1) "_, ") ++ "rfl, rfl⟩")}\n"
+
+/-- The typed program read over doubles, the only numbers JavaScript has: every number and every operation on
+    numbers becomes the one on doubles. `none` when it uses what doubles do not have. -/
+partial def doubles : S → Option S
+  | .atom a => match a.toInt? with | some n => some (.atom s!"{n}.0") | none => some (.atom a)
+  | t@(.list (.atom "quote" :: _)) => some t
+  | .list [.atom "if", c, a, b] => do
+    let c ← doubles c
+    match c with
+    | .list (.atom h :: _) => guard (["%flt", "%fle", "%feq"].contains h)
+    | _ => failure
+    return .list [.atom "if", c, ← doubles a, ← doubles b]
+  | .list (.atom h :: as) => do
+    let to := [("%add", "%fadd"), ("%sub", "%fsub"), ("%mul", "%fmul"), ("%lt", "%flt"), ("%le", "%fle"), ("%eq", "%feq")]
+    let as' ← as.mapM doubles
+    match to.lookup h with
+    | some h => return .list (.atom h :: as')
+    | none => guard (!h.startsWith "%" || ["%fadd", "%fsub", "%fmul", "%fdiv", "%flt", "%fle", "%feq"].contains h || h == "%f2i"); return .list (.atom h :: as')
+  | .list xs => return .list (← xs.mapM doubles)
+
+/-- The function a call ends in when the one it names only hands its arguments on. -/
+partial def through (fns : Fns) (f : String) (as : List S) : String × List S :=
+  match fns[f]? with
+  | some ⟨ps, .list (.atom g :: xs)⟩ =>
+    if fns.contains g && g != f && ps.length == as.length && xs.all (fun | .atom x => ps.contains x | _ => false) then
+      through fns g (xs.map fun x => ((ps.zip as).lookup x.show).getD x)
+    else (f, as)
+  | _ => (f, as)
 
 partial def words : S → List String
   | .atom a => [a]
@@ -268,9 +337,10 @@ def whyNot (fns : Fns) (twin : S) : String := Id.run do
   return s!"{f} keeps " ++ ", ".intercalate (marks.filterMap fun (w, what) => if n w == 0 then none else some s!"{n w} {what}")
 
 def main (args : List String) : IO UInt32 := do
-  let [residual, twin] := args | IO.eprintln "usage: Cert RESIDUAL TWIN"; return 1
+  let (residual :: twin :: over) := args | IO.eprintln "usage: Cert RESIDUAL TWIN [doubles]"; return 1
   let r := read (← IO.FS.readBinFile residual)
-  let t := read (← IO.FS.readBinFile twin)
+  let some t := (if over == ["doubles"] then doubles else some) (read (← IO.FS.readBinFile twin))
+    | IO.println "the program does with its numbers what doubles do not have"; return 2
   let tf := (gather t ({}, #[])).1
   let .list [_, defs, tmain] := t | IO.eprintln "the program is no let"; return 1
   let some (g, bs) := (gather tmain ({}, #[])).2.find? (fun c => tf.contains c.1) | IO.eprintln "the program calls nothing of its own"; return 1
@@ -278,6 +348,7 @@ def main (args : List String) : IO UInt32 := do
   let (rf, rcalls) := gather r ({}, #[])
   let mut tried : Std.HashSet String := {}
   for (f, as) in rcalls do
+    let (f, as) := through rf f as
     -- the program's call hands over numbers and inputs, not what a function computes for itself
     if !rf.contains f || tried.contains f then continue
     if as.all (fun | .atom a => (number? a).isNone && a != "x" | _ => true) then continue

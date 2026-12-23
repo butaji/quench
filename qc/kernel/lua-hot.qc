@@ -65,7 +65,7 @@
 (define (steps-routine b known)
   (fn (env this n i last st more)
     (let ((by (if (int? known) known st)))
-      (if (ints? i last) (if (int? by) (int-strips i last by b env) NORMAL) NORMAL))))
+      (if (ints? i last) (if (int? by) (unbroken (int-strips i last by b env)) NORMAL) NORMAL))))
 
 (fills entered p)
 (sig entered (-> (Spot Routine) int))

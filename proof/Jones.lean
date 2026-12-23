@@ -107,7 +107,7 @@ def run (M : Model) (P : Prog) : Nat → Calls
 structure Row where
   f : Nat
   g : Nat
-  args : List Val → List Val → Prop                              -- arguments of `f`, arguments of `g`
+  args : Model → List Val → List Val → Prop                      -- arguments of `f`, arguments of `g`
   ans : List Val → Val → Heap → Val → Heap → Prop := fun _ v h w h' => w = v ∧ h' = h
   once : Nat := 0                                                -- what one call from outside may cost more
 
@@ -122,7 +122,7 @@ def Slack.over (s : Slack) (c : Nat) : Nat := s.once + s.per * (c / s.every)
 /-- Typed Jones optimality of the residual `R` against the typed program `T` it was made from. -/
 def Jones (R T : Prog) (row : Row) (s : Slack) : Prop :=
   ∀ (M : Model) (as bs : List Val) (h : Heap) (n : Nat) (v : Val) (h₁ : Heap) (c : Nat),
-    row.args as bs → run M T n row.g bs h = some (v, h₁, c) →
+    row.args M as bs → run M T n row.g bs h = some (v, h₁, c) →
     ∃ m w h₂ c', run M R m row.f as h = some (w, h₂, c') ∧ row.ans as v h₁ w h₂ ∧ c' ≤ c + s.over c
 
 /-! ## More depth never changes an answer -/
@@ -181,16 +181,16 @@ theorem run_le {M P n m} (h : n ≤ m) : Below (run M P n) (run M P m) := by
 
 /-! ## Rule 1: two programs in step -/
 
-def Meets (rows : List Row) (CR CT : Calls) : Prop :=
-  ∀ row ∈ rows, ∀ as bs h v h₁ c, row.args as bs → CT row.g bs h = some (v, h₁, c) →
+def Meets (M : Model) (rows : List Row) (CR CT : Calls) : Prop :=
+  ∀ row ∈ rows, ∀ as bs h v h₁ c, row.args M as bs → CT row.g bs h = some (v, h₁, c) →
     ∃ w h₂ c', CR row.f as h = some (w, h₂, c') ∧ row.ans as v h₁ w h₂ ∧ c' ≤ c + row.once
 
 /-- When each body meets its row under calls that meet theirs, the programs meet at every depth. -/
 theorem in_step {R T} (rows : List Row)
-    (step : ∀ M CR CT, Meets rows CR CT →
-      Meets rows (fun f as h => R[f]?.bind fun b => ev M CR b as h) (fun f as h => T[f]?.bind fun b => ev M CT b as h)) :
+    (step : ∀ M CR CT, Meets M rows CR CT →
+      Meets M rows (fun f as h => R[f]?.bind fun b => ev M CR b as h) (fun f as h => T[f]?.bind fun b => ev M CT b as h)) :
     ∀ row ∈ rows, Jones R T row { once := row.once } := by
-  have all (M) : ∀ n, Meets rows (run M R n) (run M T n) := by
+  have all (M) : ∀ n, Meets M rows (run M R n) (run M T n) := by
     intro n
     induction n with
     | zero => exact fun _ _ _ _ _ _ _ _ _ h => by simp [run] at h
@@ -199,17 +199,7 @@ theorem in_step {R T} (rows : List Row)
   obtain ⟨w, h₂, c', hw, hans, hc⟩ := all M n row hr as bs h v h₁ c ha ht
   exact ⟨n, w, h₂, c', hw, hans, by simp [Slack.over]; omega⟩
 
-/-! ## Rule 2: a counted loop cut into pieces of 4096 passes, with a safepoint between them -/
-
-/-- `piece g b` runs passes `i` to `e` of body `b`; parameters `i e s`. -/
-def piece (g : Nat) (b : E) : E :=
-  .lete b (.ite (.op .eq [.var 1, .var 2]) (.var 0) (.call g [.op .add [.var 1, .lit (.int 1)], .var 2, .var 0]))
-/-- `pieces f g n` runs passes `i` to `n`; parameters `i s`. -/
-def pieces (f g : Nat) (n : Int) : E :=
-  .lete (.op .eq [.op .and [.op .sub [.lit (.int n), .var 0], .lit (.int (-4096))], .lit (.int 0)])
-  (.lete (.ite (.var 0) (.lit (.int n)) (.op .add [.var 1, .lit (.int 4095)]))
-  (.lete (.call g [.var 2, .var 0, .var 3])
-  (.ite (.var 2) (.var 0) (.lete .poll (.call f [.op .add [.var 2, .lit (.int 1)], .var 1])))))
+/-! ## Rule 2: a counted loop with a safepoint after each strip of 4096 passes -/
 
 theorem wrap_id {n : Int} (h : -2 ^ 62 ≤ n) (h' : n ≤ 2 ^ 62) : wrap n = n := by
   unfold wrap; rw [Int.bmod_def]; omega
@@ -235,110 +225,63 @@ theorem last_piece {n : Int} (h : 0 ≤ n) (h' : n ≤ 2 ^ 62) :
   simp only [BitVec.toNat_ofNat]
   omega
 
-/-- What rule 2 asks of the program: the loop `w` on `at i s` is pass `i` with `s` carried in. -/
-structure Counted (M : Model) (T : Prog) (w : Nat) (b : E) (lo n : Int) (at_ : Int → Val → List Val) : Prop where
+/-- What rule 2 asks. The program's loop is `w`, on `at_ i s` in pass `i` with `s` carried in; the residual's is
+    `f`, on `arg i e s` where `e` is the last pass before the next safepoint. A pass of the residual costs what
+    the program's costs; the pass that ends a strip costs up to 8 more, and the last pass nothing more. -/
+structure Counted {σ : Type} (M : Model) (R T : Prog) (f w : Nat) (lo n : Int)
+    (at_ : Int → σ → List Val) (arg : Int → Int → σ → List Val) (ans : σ → Val) : Prop where
   low : 0 ≤ lo
   high : n ≤ 2 ^ 61
   pass : ∀ CT i s h r, lo ≤ i → i ≤ n → (T[w]?.bind fun t => ev M CT t (at_ i s) h) = some r →
-    ∃ s' cb v h' c c', (∀ CR e, ev M CR b [.int i, .int e, s] h = some (s', h, cb)) ∧
-      CT w (at_ (i + 1) s') h = some (v, h', c) ∧ r = (v, h', c') ∧ c + cb + 4 ≤ c'
-  stop : ∀ CT s h r, (T[w]?.bind fun t => ev M CT t (at_ (n + 1) s) h) = some r → ∃ c, r = (s, h, c)
+    ∃ s' v h' c c', CT w (at_ (i + 1) s') h = some (v, h', c) ∧ r = (v, h', c') ∧ c + 4 ≤ c' ∧
+      ∀ CR e, i ≤ e → e ≤ n →
+        (i ≠ e → ∀ x hx cx, CR f (arg (i + 1) e s') h = some (x, hx, cx) →
+          (R[f]?.bind fun t => ev M CR t (arg i e s) h) = some (x, hx, cx + (c' - c))) ∧
+        (i = e → e ≠ n → ∀ x hx cx, CR f (arg (i + 1) (if n - (i + 1) < 4096 then n else i + 1 + 4095) s') h = some (x, hx, cx) →
+          ∃ k, k ≤ 8 ∧ (R[f]?.bind fun t => ev M CR t (arg i e s) h) = some (x, hx, cx + (c' - c) + k)) ∧
+        (i = e → e = n → (R[f]?.bind fun t => ev M CR t (arg i e s) h) = some (ans s', h, c' - c))
+  stop : ∀ CT s h r, (T[w]?.bind fun t => ev M CT t (at_ (n + 1) s) h) = some r → ∃ c, r = (ans s, h, c)
 
-section
-variable {M : Model} {R T : Prog} {f g w : Nat} {b : E} {lo n : Int} {at_ : Int → Val → List Val}
+/-- The arguments of a loop entered at any pass from `lo` to `n`, with the strip that starts there. -/
+def loopArgs {σ : Type} (lo n : Int) (at_ : Int → σ → List Val) (arg : Int → Int → σ → List Val) (as bs : List Val) : Prop :=
+  ∃ i e s, lo ≤ i ∧ i ≤ e ∧ e ≤ n ∧ (e = n ∨ e = i + 4095) ∧ as = arg i e s ∧ bs = at_ i s
 
-theorem one_piece (hg : R[g]? = some (piece g b)) (k : Counted M T w b lo n at_) (e : Int) (he : e ≤ n) :
-    ∀ (d : Nat) (i : Int) (s : Val) (h : Heap) (m : Nat) v h' c, e - i = d → lo ≤ i →
+theorem counted {σ : Type} {R T : Prog} {f w : Nat} {lo n : Int}
+    {at_ : Int → σ → List Val} {arg : Int → Int → σ → List Val} {ans : σ → Val}
+    (k : ∀ M, Counted M R T f w lo n at_ arg ans) :
+    Jones R T { f, g := w, args := fun _ => loopArgs lo n at_ arg } { per := 8, every := 16384 } := by
+  have all (M : Model) : ∀ (m : Nat) (i e : Int) (s : σ) (h : Heap) v h' c, lo ≤ i → i ≤ e → e ≤ n →
       run M T m w (at_ i s) h = some (v, h', c) →
-      ∃ s' c₂ m', m' < m ∧ run M T m' w (at_ (e + 1) s') h = some (v, h', c₂) ∧
-        ∃ N cg, run M R N g [.int i, .int e, s] h = some (s', h, cg) ∧ cg + 2 + c₂ ≤ c ∧ 4 * (d + 1) + c₂ ≤ c := by
-  intro d
-  induction d with
-  | zero =>
-    intro i s h m v h' c hd hi hr
-    cases m with
-    | zero => simp [run] at hr
-    | succ m =>
-      obtain ⟨s', cb, v', h₂, c₂, ct, hb, hc, hv, hct⟩ := k.pass _ i s h _ hi (by omega) hr
-      cases hv
-      have : i = e := by omega
-      subst this
-      refine ⟨s', c₂, m, by omega, hc, 1, cb + 2, ?_, by omega, by omega⟩
-      simp [run, hg, piece, ev, evs, hb, apply, bit, truthy]
-  | succ d ih =>
-    intro i s h m v h' c hd hi hr
-    cases m with
-    | zero => simp [run] at hr
-    | succ m =>
-      obtain ⟨s', cb, v', h₂, c₂, ct, hb, hc, hv, hct⟩ := k.pass _ i s h _ hi (by omega) hr
-      cases hv
-      obtain ⟨s'', c₃, m', hm, hr', N, cg, hg', h1, h2⟩ := ih (i + 1) s' h m _ _ _ (by omega) (by omega) hc
-      refine ⟨s'', c₃, m', by omega, hr', N + 1, cb + 4 + cg, ?_, by omega, by omega⟩
-      have ne : ¬ i = e := by omega
-      have hl := k.low; have hh := k.high
-      have hw : wrap (i + 1) = i + 1 := wrap_id (by omega) (by omega)
-      simp [run, hg, piece, ev, evs, hb, apply, bit, truthy, ne, hw, hg']
-      omega
-
-theorem all_pieces (hf : R[f]? = some (pieces f g n)) (hg : R[g]? = some (piece g b))
-    (k : Counted M T w b lo n at_) : ∀ (m : Nat) (i : Int) (s : Val) (h : Heap) v h' c, lo ≤ i → i ≤ n →
-      run M T m w (at_ i s) h = some (v, h', c) →
-      ∃ N c', run M R N f [.int i, s] h = some (v, h, c') ∧ c' ≤ c + 4 + 8 * (c / 16384) := by
-  intro m
-  induction m using Nat.strongRecOn with
-  | ind m ih =>
-  intro i s h v h' c hi hn hr
-  have hl := k.low; have hh := k.high
-  have hw : wrap (n - i) = n - i := wrap_id (by omega) (by omega)
-  have hlast := last_piece (n := n - i) (by omega) (by omega)
-  by_cases q : n - i < 4096
-  · obtain ⟨s', c₂, m', hm, hr', N, cg, hg', h1, h2⟩ :=
-      one_piece hg k n (by omega) (n - i).toNat i s h m v h' c (by omega) hi hr
-    cases m' with
-    | zero => simp [run] at hr'
-    | succ m' =>
-      obtain ⟨cx, hx⟩ := k.stop _ _ _ _ hr'
-      cases hx
-      refine ⟨N + 1, cg + 6, ?_, by omega⟩
-      simp [run, hf, pieces, ev, evs, apply, bit, truthy, hw, hlast.mpr q, hg']
-      omega
-  · obtain ⟨s', c₂, m', hm, hr', N, cg, hg', h1, h2⟩ :=
-      one_piece hg k (i + 4095) (by omega) 4095 i s h m v h' c (by omega) hi hr
-    obtain ⟨N', c', hf', hc'⟩ := ih m' hm (i + 4095 + 1) s' h _ _ _ (by omega) (by omega) hr'
-    have hg'' := run_le (Nat.le_max_left N N') _ _ _ _ hg'
-    have hf'' := run_le (Nat.le_max_right N N') _ _ _ _ hf'
-    have w1 : wrap (i + 4095) = i + 4095 := wrap_id (by omega) (by omega)
-    have w2 : wrap (i + 4095 + 1) = i + 4095 + 1 := wrap_id (by omega) (by omega)
-    have nl : ¬ band (n - i) (-4096) = 0 := fun z => q (hlast.mp z)
-    refine ⟨max N N' + 1, cg + c' + 10, ?_, by omega⟩
-    simp [run, hf, pieces, ev, evs, apply, bit, truthy, hw, nl, w1, w2, hg'', hf'']
-    omega
-
-end
-
-/-- The arguments of a loop entered at any pass from `lo` to `n`. -/
-def loopArgs (lo n : Int) (at_ : Int → Val → List Val) (as bs : List Val) : Prop :=
-  ∃ i s, lo ≤ i ∧ i ≤ n ∧ as = [.int i, s] ∧ bs = at_ i s
-
-theorem counted {R T : Prog} {f g w : Nat} {b : E} {lo n : Int} {at_ : Int → Val → List Val}
-    (hf : R[f]? = some (pieces f g n)) (hg : R[g]? = some (piece g b)) (k : ∀ M, Counted M T w b lo n at_) :
-    Jones R T { f, g := w, args := loopArgs lo n at_ } { once := 4, per := 8, every := 16384 } := by
-  rintro M as bs h m v h₁ c ⟨i, s, hi, hn, rfl, rfl⟩ hr
-  obtain ⟨N, c', hR, hc⟩ := all_pieces hf hg (k M) m i s h v h₁ c hi hn hr
-  -- the loop of the program leaves the heap alone too
-  have hh : h₁ = h := by
-    clear hR hc
-    induction m generalizing i s c with
-    | zero => simp [run] at hr
+      h' = h ∧ 4 * (n - i + 1) ≤ c ∧ ∃ N c', run M R N f (arg i e s) h = some (v, h, c') ∧ (c' : Int) ≤ c + 8 * ((n - e + 4095) / 4096) := by
+    intro m
+    induction m with
+    | zero => intro i e s h v h' c _ _ _ hr; simp [run] at hr
     | succ m ih =>
-      obtain ⟨s', cb, v', h₂, c₂, ct, hb, hc, hv, hct⟩ := (k M).pass _ i s h _ hi hn hr
+      intro i e s h v h' c hi he hn hr
+      obtain ⟨s', v', h₂, c₂, c₃, hc, hv, hle, hR⟩ := (k M).pass _ i s h _ hi (by omega) hr
       cases hv
-      by_cases q : i = n
-      · subst q
-        cases m with
-        | zero => simp [run] at hc
-        | succ m => obtain ⟨cx, hx⟩ := (k M).stop _ _ _ _ hc; cases hx; rfl
-      · exact ih (i := i + 1) (s := s') (c := c₂) (by omega) (by omega) hc
+      by_cases q : i = e
+      · by_cases z : e = n
+        · -- the last pass: the program goes round once more, only to stop
+          cases m with
+          | zero => simp [run] at hc
+          | succ m =>
+            have hin : i = n := by omega
+            rw [hin] at hc
+            obtain ⟨cx, hx⟩ := (k M).stop _ _ _ _ hc
+            cases hx
+            exact ⟨rfl, by omega, 1, _, (hR (run M R 0) e he hn).2.2 q z, by omega⟩
+        · obtain ⟨hh, hlow, N, c', hN, hc'⟩ := ih (i + 1) (if n - (i + 1) < 4096 then n else i + 1 + 4095) s' h _ _ _
+            (by omega) (by split <;> omega) (by split <;> omega) hc
+          subst hh
+          obtain ⟨j, hj, hrun⟩ := (hR (run M R N) e he hn).2.1 q z _ _ _ hN
+          refine ⟨rfl, by omega, N + 1, c' + (c - c₂) + j, hrun, ?_⟩
+          split at hc' <;> omega
+      · obtain ⟨hh, hlow, N, c', hN, hc'⟩ := ih (i + 1) e s' h _ _ _ (by omega) (by omega) hn hc
+        subst hh
+        exact ⟨rfl, by omega, N + 1, c' + (c - c₂), (hR (run M R N) e he hn).1 q _ _ _ hN, by omega⟩
+  rintro M as bs h m v h₁ c ⟨i, e, s, hi, he, hn, hs, rfl, rfl⟩ hr
+  obtain ⟨hh, hlow, N, c', hR, hc⟩ := all M m i e s h v h₁ c hi he hn hr
   exact ⟨N, v, h, c', hR, ⟨rfl, hh.symm⟩, by simp [Slack.over]; omega⟩
 
 /-! ## The tactics: one for each rule, the same for every front end -/
@@ -378,11 +321,15 @@ elab_rules : tactic | `(tactic| run_residual) => do
       let as ← Term.exprToSyntax (e.getArg! 1)
       for d in ← getLCtx do
         if d.isImplementationDetail || !d.type.isForall || (d.type.find? (· == e.appFn!.appFn!)).isNone then continue
+        -- only a row of a function the program has called here
+        let callOf (ty : Expr) := ty.find? fun c => c.getAppFn.isFVar && c.getAppNumArgs == 3 && c.getAppFn != e.getAppFn
+        let some theirs := callOf d.type | continue
+        unless (← getLCtx).any fun d' => !d'.type.isForall && (callOf d'.type).any (·.appFn!.appFn! == theirs.appFn!.appFn!) do continue
         let row ← Term.exprToSyntax d.toExpr
         let saved ← saveState
         try
           withoutRecover do
-            evalTactic (← `(tactic| obtain ⟨_, _, _, hr, hans, _⟩ := $row $as _ _ _ _ _ (by first | exact ⟨_, rfl, rfl⟩ | exact ⟨_, _, rfl, rfl⟩ | exact ⟨_, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, rfl, rfl⟩) (by assumption)))
+            evalTactic (← `(tactic| obtain ⟨_, _, _, hr, hans, _⟩ := $row $as _ _ _ _ _ (by first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩ | exact ⟨_, _, rfl, rfl⟩ | exact ⟨_, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, _, rfl, rfl⟩ | exact ⟨_, _, _, _, _, _, rfl, rfl⟩) (by assumption)))
             evalTactic (← `(tactic| first | (obtain ⟨ha, hb⟩ := hans; subst ha hb) | (obtain ⟨_, ha, hb⟩ := hans; cases ha; subst hb)))
             evalTactic (← `(tactic| run_residual))
           return
@@ -406,26 +353,56 @@ macro "by_steps" rows:ident R:ident T:ident : tactic => `(tactic| (
     run_program ht
     all_goals (cases ht; run_residual; refine ⟨_, _, _, rfl, ?_, by omega⟩; first | exact ⟨rfl, rfl⟩ | exact ⟨_, rfl, rfl⟩)))
 
-/-- Rule 2. `body` is one pass of the residual's loop, `at_` how the program's loop is called at pass `i`. -/
-macro "by_counting" T:ident body:ident at_:ident : tactic => `(tactic| (
-  refine counted rfl rfl fun M => ⟨by decide, by decide, ?_, ?_⟩
+/-- Rule 2. `at_` is how the program's loop is called in pass `i`, `arg` how the residual's is, `ans` what both
+    answer, `next` the shape of what a pass carries on, `lo` and `n` the first and the last pass. -/
+macro "by_counting" R:ident T:ident at_:ident arg:ident ans:ident lo:term:max n:term:max next:term:max : tactic => `(tactic| (
+  refine counted (ans := $ans) fun M => ⟨by decide, by decide, ?_, ?_⟩
   · intro CT i s h r hi hn ht
     simp only [$T:ident, $at_:ident, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some] at ht
     run_program ht
     all_goals first
       | (exfalso; have := @wrap_id; grind [apply, bit, truthy])
       | (cases ht
-         iterate 6 apply Exists.intro
-         refine ⟨fun CR e => ?_, ?_, rfl, ?_⟩
-         · simp only [$body:ident]; run_residual; rfl
-         · simp only [$at_:ident]
-           refine Eq.trans ?_ (by assumption)
-           have := @wrap_id
-           grind [apply]
-         · omega)
+         have w1 : wrap (i + 1) = i + 1 := wrap_id (by omega) (by omega)
+         have up : ∀ v, apply M .add [.int i, .int 1] = some v → v = .int (i + 1) := by
+           intro v hv; simp only [apply, w1, Option.some.injEq] at hv; exact hv.symm
+         have shifted : ∀ k v, apply M .add [.int (i + k), .int 1] = some v → 0 ≤ k + $lo → k ≤ 4096 → v = .int (i + 1 + k) := by
+           intro k v hv _ _
+           have w : wrap (i + k + 1) = i + 1 + k := by rw [wrap_id (by omega) (by omega)]; omega
+           simp only [apply, w, Option.some.injEq] at hv; exact hv.symm
+         first
+           | (have := up _ (by assumption); subst this)
+           | (have := shifted _ _ (by assumption) (by decide) (by decide); subst this)
+         refine ⟨$next, ?_, ?_, ?_, ?_, ?called, ?same, ?cost, ?left⟩
+         case called => simp only [$at_:ident]; assumption
+         case same => rfl
+         case cost => omega
+         case left =>
+           intro CR e he hen
+           refine ⟨fun ne x hx cx hc => ?_, fun eq ne x hx cx hc => ?_, fun eq en => ?_⟩
+           · simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
+             run_residual
+             simp [apply, bit, truthy, ne, w1, hc]
+             try omega
+           · subst eq
+             simp only [$arg:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some] at hc ⊢
+             have w2 : wrap ($n - (i + 1)) = $n - (i + 1) := wrap_id (by omega) (by omega)
+             have w3 : wrap (i + 1 + 4095) = i + 1 + 4095 := wrap_id (by omega) (by omega)
+             have w4 := last_piece (n := $n - (i + 1)) (by omega) (by omega)
+             run_residual
+             by_cases q : $n - (i + 1) < 4096
+             · rw [ite_eq_left q] at hc
+               exact ⟨7, by omega, by simp [apply, bit, truthy, ne, w1, w2, w4.mpr q, hc]; try omega⟩
+             · rw [ite_eq_right q] at hc
+               exact ⟨8, by omega, by simp [apply, bit, truthy, ne, w1, w2, w3, mt w4.mp q, hc]; try omega⟩
+           · subst eq en
+             simp only [$arg:ident, $ans:ident, $R:ident, List.getElem?_cons_zero, Option.bind_some]
+             run_residual
+             simp [apply, bit, truthy]
+             try omega)
   · intro CT s h r ht
     simp only [$T:ident, $at_:ident, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.bind_some] at ht
     simp [ev, evs, apply, bit, truthy] at ht
-    exact ⟨_, ht.symm⟩))
+    first | exact ⟨_, ht.symm⟩ | (simp only [$ans:ident]; exact ⟨_, ht.symm⟩)))
 
 end Jones

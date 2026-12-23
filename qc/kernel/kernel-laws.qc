@@ -80,7 +80,7 @@
     (law (quote float-round-trip) (lq-each (fn (i) (= (%f2i (%i2f i)) i))))
     (law (quote float-quarters) (lq-each (fn (i) (= (f->int (%fmul (%fdiv (%i2f i) 4.0) 4.0)) i))))
     (law (quote float-fixed) (and (= (f->int (%fmul (%fadd 1.5 2.25) 4.0)) 15) (= (f->int (%fmul (%i2f 7) 2.5)) 17)))
-    (law (quote float-compare) (lq-each (fn (i) (and (%flt (%i2f i) (%i2f (+ i 1))) (%flt (%i2f i) (%fadd (%i2f i) 0.5))))))
+    (law (quote float-compare) (lq-each (fn (i) (and (%flt (%i2f i) (%i2f (+ i 1))) (%flt (%i2f i) (%fadd (%i2f i) 0.5)) (%fle (%i2f i) (%i2f i)) (%fle (%i2f i) (%i2f (+ i 1))) (not (%fle (%i2f (+ i 1)) (%i2f i))) (not (%fle (%fdiv 0.0 0.0) (%i2f i)))))))
     (law (quote float-kind) (lq-each (fn (i) (%eq? (%kind (%i2f i)) (quote float)))))
     (law (quote if-truth) (lq-each (fn (i) (= (if (- i 0) 1 2) (if (= i 0) 2 1)))))
     (law (quote if-symbols) (and (= (if (quote ()) 1 2) 1) (= (if (quote #f) 1 2) 2))))))
