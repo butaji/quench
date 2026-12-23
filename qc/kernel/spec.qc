@@ -84,7 +84,7 @@
         (if (%eq? t (quote R)) (fail (quote dynamic-test)) 1))))
 (define (entry l lt)
   (cond ((%null? lt) (fail (list (quote no-lambda) l)))
-        ((%eq? (%car lt) (quote N)) (entry (%shr l 1) (if (%eq (%and l 1) 0) (cadr lt) (caddr lt))))
+        ((%eq? (%car lt) (quote N)) (let ((ways (%cdr lt))) (entry (%shr l 1) (%car (if (%eq (%and l 1) 0) ways (%cdr ways))))))
         (else lt)))
 (define (cell-of st id env) (let ((e (assoc-name id env))) (if e (%cdr e) (let ((c (hm-get (%load st R-TOPC) id))) (if c (%cdr c) (fail (list (quote unbound) id)))))))
 (define (own-cells st ids env)
