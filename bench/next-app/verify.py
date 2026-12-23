@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks that a host gives the replies Next gives: same status, headers and body for random visitors, queries and every built file.
-Usage: verify.py [quench|node-host|bun-host]   (needs `npm run build`)"""
+Usage: verify.py [quench|node-host|bun-host]   (needs an `npm run build` younger than 15 minutes: after that Next draws the product pages again, and the hosts do not)"""
 import http.client, json, os, random, re, sys
 from bench import HERE, commands, start, stop
 

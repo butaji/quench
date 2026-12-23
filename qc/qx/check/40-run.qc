@@ -82,7 +82,7 @@
   (if (%null? (keep (fn (c) (match c ((Cell name _ _) (on? name ch)))) (CELLS)))
       (if (picked? (quote law) (quote law)) (if (any-group? ch) #f #t) #t)
       #f))
-(define (GROUPS) (list (CheckGroup (quote residual-laws) (quote residual) (quote residual-laws)) (CheckGroup (quote jones) (quote jones) (quote jones-group)) (CheckGroup (quote shape) (quote shape) (quote shape-group)) (CheckGroup (quote slow) (quote slow) (quote slow-laws)) (CheckGroup (quote class-tags) (quote class) (quote class-laws)) (CheckGroup (quote untyped) (quote slow) (quote types)) (CheckGroup (quote qx-cache) (quote cache) (quote cache-laws))))
+(define (GROUPS) (list (CheckGroup (quote residual-laws) (quote residual) (quote residual-laws)) (CheckGroup (quote jones) (quote jones) (quote jones-group)) (CheckGroup (quote shape) (quote shape) (quote shape-group)) (CheckGroup (quote slow) (quote slow) (quote slow-laws)) (CheckGroup (quote class-tags) (quote class) (quote class-laws)) (CheckGroup (quote ts-types) (quote ts) (quote ts-laws)) (CheckGroup (quote untyped) (quote slow) (quote types)) (CheckGroup (quote qx-cache) (quote cache) (quote cache-laws))))
 (define (GROUPS-ON ch) (keep (fn (g) (match g ((CheckGroup key _ _) (on? key ch)))) (GROUPS)))
 (define (GROUP-JOBS ch) (map (fn (g) (match g ((CheckGroup _ _ word) (app (list (qx) (quote check) word) (if (%eq? ch (quote all)) (quote (all)) (quote ())))))) (GROUPS-ON ch)))
 (define (before-quench ch) (+ (len (SMOKE-OF ch)) (+ (if (on? (quote mix) ch) (len (MIX-JOBS)) 0) (len (GROUPS-ON ch)))))

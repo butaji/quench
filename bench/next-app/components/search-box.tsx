@@ -1,9 +1,7 @@
 "use client";
 import { useDeferredValue, useEffect, useState } from "react";
 import type { Hit, Page } from "@/lib/catalog";
-import type { ApiPath } from "@/lib/handlers";
-
-const SEARCH: ApiPath = "/api/search";
+import { SEARCH } from "@/lib/paths";
 
 export default function SearchBox() {
   const [text, setText] = useState("");

@@ -150,7 +150,7 @@
   (let ((k (tkind t)))
     (if (%lt 0 (bin-prio cx k)) 1 (if (assign-op? k) 1 (if (%eq? k LP) 1 (if (%eq? k COMMA) 1 (case k ((? ?. [ <template>) 1) (else (%eq? k (quote .))))))))))
 (define (stmts-until cx t end)
-  (let ((r (stmts-go cx t end (%eq? end (quote <eof>)) (quote ())))) (%cons (rev (%car r)) (%cdr r))))
+  (let ((r (if (typed? t) (ts-stmts-go cx t end (%eq? end (quote <eof>)) (quote ())) (stmts-go cx t end (%eq? end (quote <eof>)) (quote ()))))) (%cons (rev (%car r)) (%cdr r))))
 (define (stmts-go cx t end top xs)
   (if (tk? t end) (%cons xs t)
       (let ((r (statement-of cx t top))) (stmts-go cx (%cdr r) end top (%cons (%car r) xs)))))

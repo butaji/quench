@@ -21,5 +21,4 @@ function lines(visitor: Visitor): Tree {
   ];
 }
 
-export const HOLES = { "/": greeting, "/cart": lines };
-export type HolePath = keyof typeof HOLES;
+export const HOLES: ReadonlyMap<string, (visitor: Visitor) => Tree> = new Map([["/", greeting], ["/cart", lines]]);

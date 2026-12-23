@@ -1,0 +1,227 @@
+// What the checker knows of the library: the one place it is stated, and the checker trusts every line.
+// It is stricter than TypeScript's own lib.d.ts where that one says more than a program can count on:
+//  - out marks a parameter that only comes out of a value. One without a mark must be the same type on both sides.
+//  - Array.isArray gives readonly unknown[]: writing to it could break the array's owner.
+//  - Object.entries needs a type that names all keys to say anything of the values: a type may leave out keys the object has.
+//  - JSON.stringify gives undefined for some objects (toJSON), JSON.parse gives unknown.
+// The operators are functions like any other. == and != are left out: they convert.
+interface Operators {
+  "typeof"(value: unknown): string;
+  "void"(value: unknown): undefined;
+  "!"(value: unknown): boolean;
+  "+"(value: number): number;
+  "-"(value: number): number;
+  "~"(value: number): number;
+  "++"(value: number): number;
+  "--"(value: number): number;
+  "==="(left: unknown, right: unknown): boolean;
+  "!=="(left: unknown, right: unknown): boolean;
+  "+"(left: number, right: number): number;
+  "+"(left: string, right: Printed): string;
+  "+"(left: Printed, right: string): string;
+  "-"(left: number, right: number): number;
+  "*"(left: number, right: number): number;
+  "/"(left: number, right: number): number;
+  "%"(left: number, right: number): number;
+  "**"(left: number, right: number): number;
+  "&"(left: number, right: number): number;
+  "|"(left: number, right: number): number;
+  "^"(left: number, right: number): number;
+  "<<"(left: number, right: number): number;
+  ">>"(left: number, right: number): number;
+  ">>>"(left: number, right: number): number;
+  "<"(left: number, right: number): boolean;
+  "<"(left: string, right: string): boolean;
+  ">"(left: number, right: number): boolean;
+  ">"(left: string, right: string): boolean;
+  "<="(left: number, right: number): boolean;
+  "<="(left: string, right: string): boolean;
+  ">="(left: number, right: number): boolean;
+  ">="(left: string, right: string): boolean;
+}
+// What + and a template turn into text without calling a method of the value.
+type Printed = string | number | boolean | bigint | null | undefined;
+
+interface Iterable<out T> {}
+
+interface ReadonlyArray<out T> extends Iterable<T> {
+  readonly length: number;
+  at(index: number): T | undefined;
+  concat<U>(other: readonly U[]): (T | U)[];
+  entries(): Iterable<readonly [number, T]>;
+  every(test: (item: T, index: number) => boolean): boolean;
+  filter<S extends T>(test: (item: T, index: number) => item is S): S[];
+  filter(test: (item: T, index: number) => boolean): T[];
+  find(test: (item: T, index: number) => boolean): T | undefined;
+  findIndex(test: (item: T, index: number) => boolean): number;
+  flatMap<U>(make: (item: T, index: number) => readonly U[]): U[];
+  forEach(use: (item: T, index: number) => void): void;
+  includes(item: unknown): boolean;
+  indexOf(item: unknown): number;
+  join(between?: string): string;
+  keys(): Iterable<number>;
+  map<U>(make: (item: T, index: number) => U): U[];
+  reduce<U>(step: (sum: U, item: T, index: number) => U, from: U): U;
+  slice(from?: number, to?: number): T[];
+  some(test: (item: T, index: number) => boolean): boolean;
+  values(): Iterable<T>;
+}
+interface Array<T> extends ReadonlyArray<T> {
+  pop(): T | undefined;
+  push(...items: T[]): number;
+  reverse(): T[];
+  shift(): T | undefined;
+  sort(order?: (a: T, b: T) => number): T[];
+  splice(from: number, count?: number): T[];
+  unshift(...items: T[]): number;
+}
+interface ArrayConstructor {
+  from<T>(items: Iterable<T>): T[];
+  isArray(value: unknown): value is readonly unknown[];
+}
+declare const Array: ArrayConstructor;
+
+interface ReadonlyMap<K, out V> extends Iterable<readonly [K, V]> {
+  readonly size: number;
+  entries(): Iterable<readonly [K, V]>;
+  forEach(use: (value: V, key: K) => void): void;
+  get(key: K): V | undefined;
+  has(key: K): boolean;
+  keys(): Iterable<K>;
+  values(): Iterable<V>;
+}
+interface Map<K, V> extends ReadonlyMap<K, V> {
+  clear(): void;
+  delete(key: K): boolean;
+  set(key: K, value: V): Map<K, V>;
+}
+interface MapConstructor {
+  new <K, V>(entries?: Iterable<readonly [K, V]>): Map<K, V>;
+}
+declare const Map: MapConstructor;
+
+interface ReadonlySet<T> extends Iterable<T> {
+  readonly size: number;
+  forEach(use: (item: T) => void): void;
+  has(item: T): boolean;
+  values(): Iterable<T>;
+}
+interface Set<T> extends ReadonlySet<T> {
+  add(item: T): Set<T>;
+  clear(): void;
+  delete(item: T): boolean;
+}
+interface SetConstructor {
+  new <T>(items?: Iterable<T>): Set<T>;
+}
+declare const Set: SetConstructor;
+
+interface RegExpMatch extends ReadonlyArray<string | undefined> {
+  readonly index: number;
+}
+interface RegExp {
+  exec(text: string): RegExpMatch | null;
+  test(text: string): boolean;
+}
+interface RegExpConstructor {
+  new (source: string, flags?: string): RegExp;
+}
+declare const RegExp: RegExpConstructor;
+
+interface String extends Iterable<string> {
+  readonly length: number;
+  at(index: number): string | undefined;
+  charAt(index: number): string;
+  charCodeAt(index: number): number;
+  codePointAt(index: number): number | undefined;
+  endsWith(end: string): boolean;
+  includes(part: string): boolean;
+  indexOf(part: string, from?: number): number;
+  lastIndexOf(part: string): number;
+  padEnd(length: number, fill?: string): string;
+  padStart(length: number, fill?: string): string;
+  repeat(times: number): string;
+  replace(what: string | RegExp, by: string): string;
+  replace(what: string | RegExp, by: (match: string) => string): string;
+  replaceAll(what: string | RegExp, by: string): string;
+  slice(from?: number, to?: number): string;
+  split(at: string): string[];
+  startsWith(start: string): boolean;
+  toLowerCase(): string;
+  toString(): string;
+  toUpperCase(): string;
+  trim(): string;
+}
+interface StringConstructor {
+  (value?: string | number | boolean | null | undefined): string;
+  fromCharCode(...codes: number[]): string;
+  fromCodePoint(...codes: number[]): string;
+}
+declare const String: StringConstructor;
+
+interface Number {
+  toFixed(digits?: number): string;
+  toString(radix?: number): string;
+}
+interface NumberConstructor {
+  (value?: string | number | boolean | null | undefined): number;
+  isFinite(value: unknown): boolean;
+  isInteger(value: unknown): boolean;
+  isNaN(value: unknown): boolean;
+}
+declare const Number: NumberConstructor;
+interface Boolean {
+  toString(): string;
+}
+
+interface Error {
+  readonly message: string;
+  readonly name: string;
+  readonly stack: string | undefined;
+}
+interface ErrorConstructor {
+  new (message?: string): Error;
+}
+declare const Error: ErrorConstructor;
+declare const TypeError: ErrorConstructor;
+declare const RangeError: ErrorConstructor;
+
+interface Math {
+  abs(x: number): number;
+  ceil(x: number): number;
+  floor(x: number): number;
+  max(...values: number[]): number;
+  min(...values: number[]): number;
+  random(): number;
+  round(x: number): number;
+  sqrt(x: number): number;
+  trunc(x: number): number;
+}
+declare const Math: Math;
+
+interface JSON {
+  parse(text: string): unknown;
+  stringify(value: string | number | boolean | null): string;
+  stringify(value: unknown): string | undefined;
+}
+declare const JSON: JSON;
+
+interface ObjectConstructor {
+  entries<T>(of: Readonly<Record<string, T>>): (readonly [string, T])[];
+  entries(of: object): (readonly [string, unknown])[];
+  keys(of: object): string[];
+}
+declare const Object: ObjectConstructor;
+
+interface Console {
+  error(...values: unknown[]): void;
+  log(...values: unknown[]): void;
+}
+declare const console: Console;
+interface Performance {
+  now(): number;
+}
+declare const performance: Performance;
+
+declare function decodeURIComponent(text: string): string;
+declare function encodeURIComponent(text: string): string;

@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { added, CART } from "./lib/cart.ts";
 import { html, inScript, model, utf8Length } from "./lib/element.ts";
 import { filled } from "./lib/host.ts";
-import { type HolePath, HOLES } from "./lib/holes.ts";
-import type { ApiPath } from "./lib/handlers.ts";
+import { HOLES } from "./lib/holes.ts";
+import { SEARCH } from "./lib/paths.ts";
 import { fileKey, type HoleKind } from "./lib/record.ts";
 
 const PORT = 3458;
@@ -45,11 +45,10 @@ async function file(reply: Response, disk: string): Promise<Kept> {
   return [headers(reply), etag, disk];
 }
 
-const isHole = (path: string): path is HolePath => path in HOLES;
-
 function record(path: string, reply: Response, body: string) {
-  if (!isHole(path)) throw new Error(`${path} completes per request, and lib/holes.ts does not know how`);
-  const tree = HOLES[path]({ language: "en", cart: undefined });
+  const hole = HOLES.get(path);
+  if (hole === undefined) throw new Error(`${path} completes per request, and lib/holes.ts does not know how`);
+  const tree = hole({ language: "en", cart: undefined });
   const row = model(tree);
   const id = requestIdOf(body);
   const total = [...body.matchAll(/\\n\w+:\[(\d+)\]\\n/g)].at(-1);
@@ -128,12 +127,11 @@ try {
   const act = await ask("/products/1", { accept: "text/x-component", "content-type": "text/plain;charset=UTF-8", "next-action": id }, "[1]");
   const [before, after] = (act.headers.get("set-cookie") ?? "").split(`=${added(undefined, 1).text};`);
   if (before !== CART || after === undefined) throw new Error("addToCart sets no cart");
-  const search: ApiPath = "/api/search";
   writeFileSync(new URL(".next/quench.json", import.meta.url), JSON.stringify({
     build: read(".next/BUILD_ID"),
     // Of the page Next draws again after an action, which the hosts leave out.
     action: { id, headers: headers(act, ["x-action-revalidated", "x-nextjs-cache", "x-nextjs-prerender"]), before: `${before}=`, after: `;${after}` },
-    api: headers(await ask(`${search}?q=lamp`)),
+    api: headers(await ask(`${SEARCH}?q=lamp`)),
     missing: await file(await ask("/no-such-page"), `${app}/_not-found.html`),
     dynamic,
     files,

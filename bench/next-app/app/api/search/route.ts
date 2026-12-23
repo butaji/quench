@@ -1,3 +1,4 @@
+import { SEARCH } from "@/lib/paths";
 import { route } from "@/lib/route";
 
-export const GET = route("/api/search");
+export const GET = route(SEARCH);

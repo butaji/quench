@@ -1,5 +1,6 @@
 // The route handlers without the framework around them, by path: app/api and the host both serve these.
 import { page, search } from "./catalog.ts";
+import { PRODUCTS, SEARCH } from "./paths.ts";
 
 export interface Reply {
   readonly status: number;
@@ -14,15 +15,20 @@ function whole(text: string | null, fallback: number, max: number): number {
   return Number.isInteger(n) && n >= 0 ? Math.min(n, max) : fallback;
 }
 
+function json(status: number, value: object): Reply {
+  const body = JSON.stringify(value);
+  if (body === undefined) throw new TypeError("a reply needs a value JSON has");
+  return { status, body };
+}
+
 function searched(query: Query): Reply {
   const q = query("q");
-  if (q === null || q.length > 100) return { status: 400, body: JSON.stringify({ error: "q is required, at most 100 characters" }) };
-  return { status: 200, body: JSON.stringify(search(q, whole(query("limit"), 20, 100))) };
+  if (q === null || q.length > 100) return json(400, { error: "q is required, at most 100 characters" });
+  return json(200, search(q, whole(query("limit"), 20, 100)));
 }
 
 function listed(query: Query): Reply {
-  return { status: 200, body: JSON.stringify(page(whole(query("from"), 0, 1_000_000), whole(query("size"), 24, 100))) };
+  return json(200, page(whole(query("from"), 0, 1_000_000), whole(query("size"), 24, 100)));
 }
 
-export const API = { "/api/search": searched, "/api/products": listed };
-export type ApiPath = keyof typeof API;
+export const API: ReadonlyMap<string, Handler> = new Map([[SEARCH, searched], [PRODUCTS, listed]]);
