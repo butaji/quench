@@ -14,7 +14,7 @@
 (define (cr-first s f e ps at)
   (if (pair? ps) (let ((w (cr-plan s f (%car ps) at (caddr e)))) (if (cr-turns? w (caddr e)) w (cr-first s f e (%cdr ps) (%add at 1)))) (quote ())))
 (define (cr-plan s f p at b)
-  (let ((room (sn-in (sn-facts s) p SN-NONE)))
+  (let ((room (names-or (sn-facts s) p SN-NONE)))
     (let ((out (cr-bits (fold cr-add (quote ()) (ls-stored p b (quote ()))))) (ks (if (%eq (%car room) 4) (keep (fn (k) (%lt k (min-int CR-SLOTS (sn-lo room)))) (ls-uniq (cr-used p b (quote ())))) (quote ()))))
       (cr-loop f p at ks (keep (fn (k) (cr-bit? out k)) ks)))))
 (define (cr-used p t acc)
