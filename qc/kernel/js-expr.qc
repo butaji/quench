@@ -7,7 +7,7 @@
 (sig num-out (-> (JSValue) JSValue))
 (define (num-out v) (if (flt? v) (float-out v) v))
 (sig float-out (-> (float) (or int float)))
-(define (float-out f) (let ((i (%f2i f))) (if (%feq (%i2f i) f) (whole-out i f) f)))
+(define (float-out f) (if (%feq (%ffloor f) f) (whole-out (%f2i f) f) f))
 (define (whole-out i f) (let ((w (%shr (%shl i 16) 16))) (if (%eq w i) (if (%eq w 0) (if (%flt (%fdiv 1.0 f) 0.0) f 0) w) f)))
 (define (js-math m)
   (let* ((op (%load m 0)) (add (%eq? op (quote add))) (l (num-out (%load m 1))) (r (num-out (%load m 2))) (a (if add (to-default l) l)) (b (if add (to-default r) r)))

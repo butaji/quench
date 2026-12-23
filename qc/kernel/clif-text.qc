@@ -175,7 +175,7 @@
     ((bitcast uextend fcvt_from_sint fcvt_to_sint_sat fdemote fpromote) (let ((x (val! c (item a 1)))) (list op (quote .) (nm (item a 0)) CT-SP x)))
     ((iconst) (list (quote iconst.) (nm (item a 0)) CT-SP (int-text (nt (item a 1)))))
     ((f64const) (let ((x (item a 0))) (list (quote f64const) CT-SP (f64-text (if (%eq? (%kind x) (quote float)) (%fbits x) (nt x))))))
-    ((ineg) (let ((x (val! c (item a 0)))) (list op CT-SP x)))
+    ((ineg floor sqrt) (let ((x (val! c (item a 0)))) (list op CT-SP x)))
     ((icmp fcmp) (let* ((x (val! c (item a 1))) (y (val! c (item a 2)))) (list op CT-SP (nm (item a 0)) CT-SP x CT-CM y)))
     ((load) (let ((p (val! c (item a 2)))) (list (quote load.) (nm (item a 0)) CT-SP (flags-text (item a 1)) CT-SP (at-text p (item a 3)))))
     ((uload8) (let ((p (val! c (item a 1)))) (list (quote uload8.i64) CT-SP (flags-text (item a 0)) CT-SP (at-text p (item a 2)))))
