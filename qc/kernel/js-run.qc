@@ -82,7 +82,7 @@
 (define (js-script-by ready parse parsed path tree top) (-> (RunRec (-> (sym sym Goal) ParseOut) ParseOut sym (-> () ParseOut) Scope) Said)
   (let* ((body (body-of parsed)) (vars (first-vars body)) (callers (callers-of parsed))
          (fixed (if (%eq? callers 0) (fixed-fns body top) (quote ())))
-         (rows (rows-new fixed)))
+         (rows (if (%null? fixed) (run-rows (run-program ready)) (rows-new fixed))))
     (js-run-with ready (JSProgram rows (callers-parse callers parse) path)
       (fn () (begin (script-run (run-prim ready) top (body-of (tree)) (quote ()) callers vars fixed rows #t) (quote ()))))))
 (define (js-ready parse) (-> ((-> (sym sym Goal) ParseOut)) RunRec)
