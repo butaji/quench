@@ -210,7 +210,7 @@
 (define (name-text k)
   (cond ((priv-key? k) (%cdr k))
         ((jsym? k) (let ((d (%cdr k))) (if (%null? d) EMPTY (%symcat (%symcat (%symbytes (quote (91))) d) (%symbytes (quote (93)))))))
-        (else (key-text k))))
+        (else (if (int? k) (%symbytes (int-codes k)) k))))
 
 (define (class-entries privs cname)
   (app privs (app (if (%null? cname) (quote ()) (list1 (%cons cname (quote const)))) (list (quote %ctor) (quote %fields)))))
