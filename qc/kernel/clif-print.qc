@@ -6,7 +6,7 @@
   (if (raw? cx v) (vl cx (list (quote icmp) (quote ne) v (k! 0)))
       (vl cx (list (quote band) (vl cx (list (quote icmp) (quote ne) v (k! (tag-word (TAG-INT))))) (vl cx (list (quote icmp) (quote ne) v (k! (FALSE-WORD))))))))
 (define (call-code cx x f n) (let ((d (direct-code cx x n))) (if d (begin (want! cx d) (vl cx (list (quote func_addr) (sig-of n) d))) (fn-code cx f n))))
-(define (fn-code cx f n) (payload cx (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE))))))
+(define (fn-code cx f n) (vl cx (list (quote load) (quote i64) (TRUSTED) (object-of cx f (K-CLO) (%add (F-FN) (%mul 16 n))) (%mul 8 (CLO-CODE)))))
 
 (sig kind-expr (-> (Expr) KindT))
 (define (kind-expr e)
@@ -196,7 +196,7 @@
     (begin (spawn! cx (Job name t caps))
            (if (%null? caps) (static-closure cx name)
            (let ((p (begin (at! cx (quote closure)) (alloc-words cx (k! (%add 1 (len caps))) (K-CLO)))))
-             (begin (emit! cx (list (quote store) (TRUSTED) (box cx (TAG-INT) (vl cx (list (quote func_addr) (sig-of (len (params-of t))) name))) p (%mul 8 (CLO-CODE))))
+             (begin (emit! cx (list (quote store) (TRUSTED) (vl cx (list (quote func_addr) (sig-of (len (params-of t))) name)) p (%mul 8 (CLO-CODE))))
                     (map-i (fn (c i) (let ((off (%mul 8 (%add (CLO-CAPS) i))))
                                        (begin (emit! cx (list (quote store) (TRUSTED) (sym-val cx c) p off)) (if (unset? cx c) (hole! cx c (%cons p off)) 0))))
                            caps 0)
@@ -622,8 +622,7 @@
           (app (list (quote block) (quote entry) (quote (c x))
                      (list (quote =) (quote m) (quote iconst) (quote i64) m)
                      (quote (= p band c m))
-                     (list (quote =) (quote w) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE)))
-                     (quote (= code band w m)))
+                     (list (quote =) (quote code) (quote load) (quote i64) (TRUSTED) (quote p) (%mul 8 (CLO-CODE))))
                (app (call-closure) (quote ((return r)))))))))
 (define (call-closure) (list (list (quote =) (quote r) (quote call_indirect) (sig-of 1) (quote code) (quote c) (quote x))))
 lower
