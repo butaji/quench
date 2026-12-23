@@ -1,7 +1,8 @@
 // What record.ts at the root keeps of a build, and its reader. A field that is missing or of another type fails the start.
 const KINDS = ["html", "model", "id", "size", "total"] as const;
 export type HoleKind = (typeof KINDS)[number];
-export type Headers = Readonly<Record<string, string>>;
+/** Names and values, in the order they are sent. */
+export type Headers = readonly (readonly [string, string])[];
 
 /** A page Next completes per request: its recorded reply is FIXED[0] HOLES[0] FIXED[1] HOLES[1] ... */
 export interface PageRecord {
@@ -75,9 +76,7 @@ function mapped<T>(value: unknown, read: (item: unknown) => T): ReadonlyMap<stri
 }
 
 function headersOf(value: unknown): Headers {
-  const out: Record<string, string> = {};
-  for (const [name, text] of mapped(value, string)) out[name] = text;
-  return out;
+  return [...mapped(value, string)];
 }
 
 export function siteRecord(text: string): SiteRecord {
@@ -93,7 +92,7 @@ export function siteRecord(text: string): SiteRecord {
   const file = (item: unknown): FileRecord => {
     const [set, tag, disk] = list(item);
     const etag = tag === null ? undefined : string(tag);
-    return { headers: etag === undefined ? headers(set) : { ...headers(set), ETag: etag }, etag, disk: string(disk) };
+    return { headers: etag === undefined ? headers(set) : [...headers(set), ["ETag", etag]], etag, disk: string(disk) };
   };
   const page = (item: unknown): PageRecord => {
     const of = fields(item);

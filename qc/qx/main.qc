@@ -336,7 +336,7 @@
 (define (say-failed v) (if (%eq? v 0) 0 (fail (%sys-text v))))
 (define (CHECK-FILES) (app (FILES (quote check)) (program-files "qc/qx/check/")))
 (define (TYPES-FILES) (in-roots (FILES (quote types))))
-(define (cmd-types ws) (if (%null? ws) (fail "usage: qx types FILE.ts...") (say-failed (qc-value (TYPES-FILES) (app (in-roots (quote ("qc/types/lib.d.ts" "qc/types/quench.d.ts"))) ws)))))
+(define (cmd-types ws) (if (%null? ws) (fail "usage: qx types FILE.ts...") (say-failed (qc-value (TYPES-FILES) (app (in-roots (quote ("qc/types/lib.d.ts"))) ws)))))
 (define (cmd-check ws) (begin (if (%sys-cd (ROOT)) 0 (fail "cannot enter the tree")) (trim-caches!) (say-failed (qc-value (CHECK-FILES) ws))))
 (define (LANGS) (quote ((lua "lua") (js "js" "mjs" "ts" "mts") (node "node") (qc "qc"))))
 (define (langs-of f) (keep (fn (l) (any? (fn (e) (ends? (%symcat "." e) f)) (%cdr l))) (LANGS)))

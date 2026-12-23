@@ -3,7 +3,7 @@
 (define (join-path base spec) (-> (sym sym) sym) (if (hosted?) (to-string (host-ask (quote resolve) (list base spec))) (path-joined base spec)))
 (define (path-joined base spec) (-> (sym sym) sym)
   (let ((c0 (%symbyte spec 0)))
-    (if (if (%eq? c0 47) #t (%eq? c0 60)) spec
+    (if (if (%eq? c0 47) #t (if (%eq? c0 60) #t (built-in? spec))) spec
         (let* ((k (tfind-last base "/" (tlen base))) (skip (if (%eq? c0 46) (if (%eq? (%symbyte spec 1) 47) 2 0) 0)))
           (tcat (tsub base 0 (%add k 1)) (tsub spec skip (tlen spec)))))))
 (define (mod-block w path ns deps) (-> (World sym JSObject (seq sym)) ModRec)
@@ -24,6 +24,7 @@
 (define (mod-new w key) (-> (World sym) ModRec)
   (cond ((%eq? key MODSRC-PATH) (mod-source-rec w))
     ((hosted?) (let ((v (host-ask (quote load) (list key)))) (if (str? v) (mod-parse w key (to-string v)) (mod-of-object w key (to-object v)))))
+    ((built-in? key) (mod-of-object w key (built-in-module (home-realm) key)))
     (else (let* ((parts (key-split key)) (src (%sys-read (%car parts))))
         (cond ((%null? src) (throw-type (quote module-not-found)))
               ((%null? (%cdr parts)) (mod-parse w (%car parts) src))

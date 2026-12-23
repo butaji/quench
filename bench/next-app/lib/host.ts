@@ -6,17 +6,20 @@ import { API } from "./handlers.ts";
 import { HOLES } from "./holes.ts";
 import { fileKey, type FileRecord, type Headers, type PageRecord, type SiteRecord } from "./record.ts";
 
+/** The headers of a request by lower-case name, as node:http gives them. */
+export type Asked = Readonly<Record<string, string | readonly string[] | undefined>>;
+
 export interface Ask {
   readonly method: string;
   readonly url: string;
   readonly body: string;
-  header(name: string): string | undefined;
+  readonly headers: Asked;
 }
 
-/** What an engine gives the host: a reader of files under the build, and how it holds a reply. */
-export interface Engine<Bytes, Reply> {
-  bytes(path: string): Bytes;
-  reply(status: number, headers: Headers, body: string | Bytes): Reply;
+export interface Reply {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly body: string | Uint8Array;
 }
 
 function decoded(value: string): string {
@@ -37,7 +40,8 @@ function query(search: string, name: string): string | null {
   return null;
 }
 
-function cookie(header: string | undefined, name: string): string | undefined {
+function cookie(headers: Asked, name: string): string | undefined {
+  const header = headers["cookie"]?.toString();
   if (header === undefined) return undefined;
   for (const pair of header.split(";")) {
     const eq = pair.indexOf("=");
@@ -55,10 +59,10 @@ function requestId(): string {
   return out;
 }
 
-export function filled(path: string, page: Omit<PageRecord, "headers">, ask: Pick<Ask, "header">, id: string): string {
+export function filled(path: string, page: Omit<PageRecord, "headers">, headers: Asked, id: string): string {
   const hole = HOLES.get(path);
   if (hole === undefined) throw new RangeError("no hole is known for " + path);
-  const tree = hole({ language: ask.header("accept-language"), cart: cookie(ask.header("cookie"), CART) });
+  const tree = hole({ language: headers["accept-language"]?.toString(), cart: cookie(headers, CART) });
   const row = model(tree);
   const size = utf8Length(row);
   let out = page.fixed[0] ?? "";
@@ -69,13 +73,14 @@ export function filled(path: string, page: Omit<PageRecord, "headers">, ask: Pic
   return out;
 }
 
-export function host<Bytes, Reply>(site: SiteRecord, engine: Engine<Bytes, Reply>): (ask: Ask) => Reply {
+/** Answers from SITE; READ gives the bytes of a file under the build. */
+export function host(site: SiteRecord, read: (path: string) => Uint8Array): (ask: Ask) => Reply {
   const made = new Map<FileRecord, Reply>();
 
   function kept(status: number, file: FileRecord): Reply {
     const known = made.get(file);
     if (known !== undefined) return known;
-    const reply = engine.reply(status, file.headers, engine.bytes(file.disk));
+    const reply = { status, headers: file.headers, body: read(file.disk) };
     made.set(file, reply);
     return reply;
   }
@@ -83,30 +88,31 @@ export function host<Bytes, Reply>(site: SiteRecord, engine: Engine<Bytes, Reply
   // Next's reply also has the page the visitor is on, drawn again; this one has only what the action returns.
   function action(ask: Ask): Reply {
     const { id, headers, before, after } = site.action;
-    if (ask.header("next-action") !== id) return engine.reply(501, {}, "Not Implemented");
+    if (ask.headers["next-action"] !== id) return { status: 501, headers: [], body: "Not Implemented" };
     const match = /^\[(\d{1,9})\]$/.exec(ask.body);
-    if (match === null) return engine.reply(400, {}, "Bad Request");
-    const cart = added(cookie(ask.header("cookie"), CART), Number(match[1]));
-    return engine.reply(200, { ...headers, "Set-Cookie": before + cart.text + after }, '0:{"a":"$@1","q":"","i":false,"b":' + JSON.stringify(site.build) + "}\n1:" + String(cart.count) + "\n");
+    if (match === null) return { status: 400, headers: [], body: "Bad Request" };
+    const cart = added(cookie(ask.headers, CART), Number(match[1]));
+    const body = '0:{"a":"$@1","q":"","i":false,"b":' + JSON.stringify(site.build) + "}\n1:" + String(cart.count) + "\n";
+    return { status: 200, headers: [...headers, ["Set-Cookie", before + cart.text + after]], body };
   }
 
-  return (ask) => {
+  return (ask): Reply => {
     const mark = ask.url.indexOf("?");
     const path = mark < 0 ? ask.url : ask.url.slice(0, mark);
     if (ask.method === "POST") return action(ask);
-    if (ask.method !== "GET" && ask.method !== "HEAD") return engine.reply(405, { Allow: "GET, HEAD, POST" }, "Method Not Allowed");
+    if (ask.method !== "GET" && ask.method !== "HEAD") return { status: 405, headers: [["Allow", "GET, HEAD, POST"]], body: "Method Not Allowed" };
     const handler = API.get(path);
     if (handler !== undefined) {
       const search = mark < 0 ? "" : ask.url.slice(mark + 1);
       const { status, body } = handler((name) => query(search, name));
-      return engine.reply(status, site.api, body);
+      return { status, headers: site.api, body };
     }
-    const rsc = ask.header("rsc") !== undefined;
+    const rsc = ask.headers["rsc"] !== undefined;
     const page = rsc ? undefined : site.dynamic.get(path);
-    if (page !== undefined) return engine.reply(200, page.headers, filled(path, page, ask, requestId()));
-    const file = site.files.get(fileKey(path, rsc, ask.header("next-router-segment-prefetch")));
+    if (page !== undefined) return { status: 200, headers: page.headers, body: filled(path, page, ask.headers, requestId()) };
+    const file = site.files.get(fileKey(path, rsc, ask.headers["next-router-segment-prefetch"]?.toString()));
     if (file === undefined) return kept(404, site.missing);
     const { etag } = file;
-    return etag !== undefined && ask.header("if-none-match") === etag ? engine.reply(304, { ETag: etag }, "") : kept(200, file);
+    return etag !== undefined && ask.headers["if-none-match"] === etag ? { status: 304, headers: [["ETag", etag]], body: "" } : kept(200, file);
   };
 }

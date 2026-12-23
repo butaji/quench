@@ -103,8 +103,7 @@ try {
       dynamic[path] = page;
       for (const visitor of VISITORS) {
         const said = await (await ask(path, visitor)).text();
-        const header = (name: string): string | undefined => new Map(Object.entries(visitor)).get(name) ;
-        if (filled(path, page, { header }, requestIdOf(said) ?? "") !== said) throw new Error(`${path}: the filled record is not Next's reply for ${JSON.stringify(visitor)}`);
+        if (filled(path, page, visitor, requestIdOf(said) ?? "") !== said) throw new Error(`${path}: the filled record is not Next's reply for ${JSON.stringify(visitor)}`);
       }
     } else {
       files[path] = await file(await ask(path), `${app}${path}.html`);

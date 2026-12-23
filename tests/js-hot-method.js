@@ -26,9 +26,9 @@ for (let i = 0; i < 40000; i++) {
 }
 same([sum, strict, sloppy], "599990,40000,0");
 function time(f) { const t = Date.now(); f(); return Date.now() - t; }
-// The loop above may have compiled Base's and plain's methods already, so the timed ones are new.
-class Timed { up(n) { return n < 2 ? n : this.up(n - 1) + this.up(n - 2); } }
-for (const x of [new Timed(), { up(n) { return n < 2 ? n : this.up(n - 1) + this.up(n - 2); } }]) {
+// A class of its own: `super.up` above has made Base's method hot already.
+const fresh = new (class { up(n) { return n < 2 ? n : this.up(n - 1) + this.up(n - 2); } })();
+for (const x of [fresh, plain]) {
   const first = Math.max(time(() => same(x.up(24), 46368)), time(() => same(x.up(24), 46368)));
   let rounds = 0;
   while (time(() => x.up(24)) * 2 > first) if (++rounds === 400) throw new Error("a method was not compiled");

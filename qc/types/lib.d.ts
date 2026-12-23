@@ -45,6 +45,7 @@ type Printed = string | number | boolean | bigint | null | undefined;
 interface Iterable<out T> {}
 
 interface ReadonlyArray<out T> extends Iterable<T> {
+  toString(): string;
   readonly length: number;
   at(index: number): T | undefined;
   concat<U>(other: readonly U[]): (T | U)[];
@@ -119,6 +120,11 @@ declare const Set: SetConstructor;
 interface RegExpMatch extends ReadonlyArray<string | undefined> {
   readonly index: number;
 }
+interface Uint8Array extends Iterable<number> {
+  readonly byteLength: number;
+  readonly length: number;
+}
+
 interface RegExp {
   exec(text: string): RegExpMatch | null;
   test(text: string): boolean;
