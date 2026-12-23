@@ -3,7 +3,6 @@
 (define (TBL-LOAD-NUM) 3)
 (define (TBL-LOAD-DEN) 4)
 (define (TBL-NIL-HASH) 1)
-(define (TBL-FIRST) 6)
 
 (define (tbl-mask b) (%sub (%len b) 1))
 (define (tbl-body cap) (let ((b (%alloc cap))) (let blank ((i 0)) (if (%lt i cap) (begin (%store b i (quote ())) (blank (%add i 1))) b))))
@@ -53,8 +52,6 @@
 (define (tbl-filled rows put)
   (let* ((t (tbl-new 0)) (go (fn (rs) (if (%null? rs) t (begin (put t (%car rs)) (go (%cdr rs))))))) (go rows)))
 (define (tbl-of rows) (tbl-filled rows (fn (t r) (tbl-put! t (%car r) (%cdr r)))))
-(define (tbl-groups rows)
-  (tbl-filled (rev-onto rows (quote ())) (fn (t r) (tbl-put! t (%car r) (%cons (%cdr r) (tbl-get t (%car r) (quote ())))))))
 (define (tbl-set-of xs) (tbl-filled xs (fn (t x) (tbl-put! t x #t))))
 
 (define (tbl-tally rows hash eq)
