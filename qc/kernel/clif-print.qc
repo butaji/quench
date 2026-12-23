@@ -528,7 +528,7 @@
           (let ((gs (lsort (names-at cx GORDER) sym-less?)))
           (begin (place! cx (%add (num-at cx NSYMS) (%mul 2 (num-at cx NFOBJ))) gs)
           (list (app (reverse (code-at cx SYMS)) (app (pads (%mul 2 (num-at cx NFOBJ))) (block-data cx gs)))
-                (lsort (resolve cx (code-at cx CODES)) code-less?)
+                (lsort (map (fn (c) (resolve cx c)) (code-at cx CODES)) code-less?)
                 (app (import-entries imports) (symtab cx gs))
                 (%cons (quote unit)
                        (%cons
