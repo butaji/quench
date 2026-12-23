@@ -206,7 +206,7 @@
         ((%eq? (%car e) (quote let)) (fresh-value? w (bound-env w env gone e busy) gone (item-of e 2) busy))
         ((%eq? (%car e) (quote if)) (if (fresh-value? w env gone (item-of e 2) busy) (fresh-value? w env gone (item-of e 3) busy) #f))
         ((%eq? (%car e) (quote call)) (over (fn (d _) (fresh-result? w d (given-mask w env gone (quote ()) (args-of e) -1 0) busy)) #f (known-fn w e)))
-        (else (case (%car e) ((%alloc %bytes-new %copy) #t) (else #f)))))
+        (else (head-fresh? (%car e)))))
 (sig fresh-result? (-> (Ways FnAt int (seq sym)) truth))
 (define (fresh-result? w d m busy)
   (match d ((FnAt g ps body)
