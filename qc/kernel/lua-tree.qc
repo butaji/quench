@@ -42,8 +42,6 @@
 (define (tbc-name marks) (if (%null? marks) marks (match (%car marks) ((At _) (quote ())) ((Closes t) (match t ((Tbc n) n))))))
 (define (marks-line marks) (if (%null? marks) 0 (match (%car marks) ((At line) line) ((Closes _) (marks-line (%cdr marks))))))
 (define (int-lit e) (match e ((Num _ v) (if (%eq? (%kind v) (quote int)) v (quote ()))) (else (quote ()))))
-(define (one? xs) (if (%null? xs) #f (%null? (%cdr xs))))
 (define (scalar-literal? e) (match e ((Num _ _) #t) ((Const k) (case k ((true false) #t) (else #f))) (else #f)))
 (define (scalar-value e) (match e ((Num _ v) v) ((Const k) (case k ((true) #t) (else #f))) (else (quote ()))))
 (define (chunk-tree t) (case (%car t) ((chunk error) t) (else (%cons (quote error) "not a program"))))
-(define (parse-error? t) (if (%eq? (%kind t) (quote list)) (if (%null? t) #f (%eq? (%car t) (quote error))) #f))

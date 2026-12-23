@@ -77,7 +77,6 @@
 (sig land (-> (sym int (seq Goto) int (seq Bind) int Source) (seq Goto)))
 (sig drop-goto (-> (sym (seq Goto)) (seq Goto)))
 (sig early-goto (-> (sym (seq Goto) int) (or nil Goto)))
-(sig last-goto (-> (Goto (seq Goto)) Goto))
 (sig bind-at (-> ((seq Bind) int) Bind))
 (sig check-jumps (-> (Block (seq Bind) Token) int))
 (define (stmts-jumps ss active nact start labels pend until? s)
@@ -125,7 +124,6 @@
     (if (%null? bad) (drop-goto n gs)
         (fail (at-line s line (cat (list "<goto " n "> at line " (int-text (goto-line bad)) " jumps into the scope of local "
                                          (quoted (decl-name (bind-at active (%sub (%sub nact 1) (goto-nact bad))))))))))))
-(define (last-goto g gs) (if (%null? gs) g (last-goto (%car gs) (%cdr gs))))
 (define (bind-at xs i) (if (%null? xs) (fail "local out of range") (if (%eq? i 0) (%car xs) (bind-at (%cdr xs) (%sub i 1)))))
 (define (drop-goto n gs)
   (if (%null? gs) gs
@@ -136,7 +134,7 @@
 (define (check-jumps b vars t)
   (let* ((n (len vars)) (left (stmts-jumps (stmts-in b) (rev-onto vars (quote ())) n n (quote ()) (quote ()) #f (tsrc t))))
     (if (%null? left) 0
-        (let ((g (last-goto (%car left) (%cdr left)))) (ps-error-line t (cat (list "no visible label " (quoted (goto-name g)) " for <goto> at line " (int-text (goto-line g)))))))))
+        (let ((g (last-from (%car left) (%cdr left)))) (ps-error-line t (cat (list "no visible label " (quoted (goto-name g)) " for <goto> at line " (int-text (goto-line g)))))))))
 
 (define (check-ups f cx t)
   (if (if (%lt MAX-UPVALS (cx-all cx)) (%lt MAX-UPVALS (outer-count f (nm-set-of (map decl-name (cx-active cx))))) #f)
