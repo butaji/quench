@@ -219,3 +219,6 @@
 (sig create-absent (-> (JSObject JSKey JSValue) Truth))
 (sig set-existing (-> (JSObject JSKey Entry JSValue) Truth))
 (sig px-fn? (-> (JSValue) Truth))
+(sig obj-shape-put (-> (JSObject Shape) Shape))
+(sig obj-slots-put (-> (JSObject Slots) Slots))
+(sig slot-put (-> (Slots int JSValue) JSValue))

@@ -246,3 +246,6 @@
 (sig dbg-level-fn-at (-> (Pos (seq CallFrame) int (or nil Level)) Value))
 (sig dbg-level-fn (-> ((seq CallFrame) int) Value))
 (sig replace-nth (-> ((seq Value) int Value) (seq Value)))
+(sig obj-shape-put (-> (LuaTable Shape) Shape))
+(sig obj-slots-put (-> (LuaTable Slots) Slots))
+(sig slot-put (-> (Slots int Value) Value))
