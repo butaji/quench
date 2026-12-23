@@ -177,9 +177,10 @@
   (let* ((links (kid (datum-of (%symcat (main-image (%sys-text lang)) ".links")) 1)) (rows (map (fn (r) r) (kid links 0))))
     (image-in (PROGRAM-SLOTS) name term (list (rows-used rows (tbl-set-of (names-in term (quote ()))) 0) (+ (int-in (kid links 1)) APART) (+ (int-in (kid links 2)) APART) (kid links 3)))))
 (define (AT-ONCE lang)
-  (case lang
-    ((js) (quote (fn () (ran (js-args js-start (quote (policy 1 0.0)) js-parser-fn (%cdr (%cdr (%sys-args))))))))
-    (else (quote (fn () (ran (lua-args lua-ready (quote (policy 1 0.0)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))))
+  (let ((policy (quote (let ((way (%car (%cdr (%cdr (%sys-args)))))) (if (%eq? way (quote once)) (quote (policy 1 0.0)) (if (%eq? way (quote watched)) (quote (policy 1000 1.0e300)) (quote ())))))) (rest (quote (%cdr (%cdr (%cdr (%sys-args)))))))
+    (case lang
+      ((js) (list (quote fn) (quote ()) (list (quote ran) (list (quote js-args) (quote js-start) policy (quote js-parser-fn) rest))))
+      (else (list (quote fn) (quote ()) (list (quote ran) (list (quote lua-args) (quote lua-ready) policy (quote lua-parser-fn) rest)))))))
 (define (at-once-image lang) (linked-apart lang (cat (list (%sys-text lang) "-at-once")) (AT-ONCE lang)))
 (define (rows-by-name rows m)
   (if (%null? rows) m
