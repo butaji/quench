@@ -42,7 +42,7 @@
   (let ((r (object-from o))) (begin (add-data r (quote value) (quote ()) 7) (add-data r (quote done) #t 7) r)))
 (sig realm-new (-> ((-> (sym sym Goal) ParseOut) sym (or Cell nil)) Realm))
 (define (realm-new parse path agent)
-  (let* ((o (object-proto)) (f (mkobj o (quote function) (fn (this args nt) (quote ())))) (e (object-from o))
+  (let* ((o (object-proto)) (f (mkobj o (quote function) (listed (fn (this args nt) (quote ()))))) (e (object-from o))
          (ai (object-from o)) (it (object-from o)) (ta (object-from o)))
     (Realm (object-from o) (tbl-new 0) (quote ()) (quote ()) (quote ()) (quote ()) (quote ()) parse path agent
       o f (array-proto o) e (object-from e) (object-from e) (object-from e) (object-from e) (object-from e) (object-from e)
