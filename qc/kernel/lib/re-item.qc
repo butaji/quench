@@ -33,8 +33,6 @@
   ((ReBalance = balance) (open int) (close int))
   ((ReFrontier = frontier) (set ReNode))
   ((ReTrieAt = trie) (canon ReCanon) (tree ReTrie)))
-(sig re-item? (-> (ReItem int) truth))
-(sig re-set-in (-> ((seq ReItem) int) truth))
 (sig re-seq (-> ((seq ReNode) sym int int ReCaps ReNext) ReEnd))
 (sig re-match (-> (ReNode sym int int ReCaps ReNext) ReEnd))
 (sig re-gen (-> (ReNode int int (or bool int) sym int int ReCaps ReNext int ReMemo) ReEnd))
@@ -94,7 +92,7 @@
     ((graph) (re-in? c 33 126))
     ((punct) (if (re-class? (quote alnum) c) 0 (re-class? (quote graph) c)))
     (else 0)))
-(define (re-item? it c)
+(define (re-item? it c) (-> (ReItem int) truth)
   (cond ((%eq? (%kind it) (quote sym)) (re-class? it c))
         ((%eq? (%kind (%car it)) (quote int)) (re-in? c (%car it) (%cdr it)))
         (else
@@ -107,7 +105,7 @@
             (else (if (re-class? (%cdr it) c) 0 1))))))
 (define (re-item-diff ab c) (if (re-set-in (%car ab) c) (if (re-set-in (%cdr ab) c) 0 1) 0))
 (define (re-all-sets ls c) (cond ((%null? ls) 1) ((re-set-in (%car ls) c) (re-all-sets (%cdr ls) c)) (else 0)))
-(define (re-set-in items c) (cond ((%null? items) 0) ((re-item? (%car items) c) 1) (else (re-set-in (%cdr items) c))))
+(define (re-set-in items c) (-> ((seq ReItem) int) truth) (cond ((%null? items) 0) ((re-item? (%car items) c) 1) (else (re-set-in (%cdr items) c))))
 (define (re-set-neg neg items c) (if neg (if (re-set-in items c) 0 1) (re-set-in items c)))
 (define (re-set-match set c)
   (match set
