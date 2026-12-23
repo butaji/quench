@@ -30,7 +30,7 @@
   (let* ((hot (heated sc)) (was (hot-pace hot #t (quote ()))) (shell (cfn kind home params body expr? name sc)) (pace (hot-pace hot #f was)))
     (if (if (%null? hot) #t (%null? text)) (shell (quote ()))
         (match hot
-          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn () (fn-unit (node-with (again) text) kind home name (cold-sc sc))))))))
+          ((Heated heat again) (if (%null? heat) (shell (quote ())) (shell (pace-set pace (warmed heat (shell (quote ())) (fn () (kept-none (fn-unit (node-with (again) text) kind home name (cold-sc sc)))))))))
           (else (shell (quote ())))))))
 (sig hot-pace (-> ((or ScopeItem nil) bool (or Pace nil)) (or Pace nil)))
 (define (hot-pace hot open? p)
@@ -53,6 +53,8 @@
 (sig node-text (-> (Tree) (or sym nil)))
 (define (node-text t)
   (case (tag t) ((FuncDecl) (sym-or-none (kid t 7))) ((FuncExpr) (sym-or-none (kid t 6))) ((Arrow) (sym-or-none (kid t 5))) (else (quote ()))))
+(sig kept-none (-> ((seq any)) (seq any)))
+(define (kept-none u) (if (%null? u) u (%cons (quote ()) u)))
 (sig fn-unit (-> ((or Tree nil) sym sym (or sym nil) Scope) (seq any)))
 (define (fn-unit t kind home name sc)
   (cond ((%null? t) (quote ())) ((%eq? (tag t) (quote Arrow)) (list sc kind home (kids t 1) (arrow-body t) (flag? (kid t 3)) name)) (else (list sc kind home (kids t 2) (kid t 3) #f name))))
