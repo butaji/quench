@@ -95,7 +95,7 @@
 (define (js-module parse seen path tree) (js-run-with (first-realm (callers-parse seen parse) path) (fn () (mod-run-entry path (tree)))))
 (sig js-script-by (-> ((-> (sym sym Goal) ParseOut) Tree sym (-> () Tree) Scope) Said))
 (define (js-script-by parse seen path tree top)
-  (js-run-with (first-realm (callers-parse seen parse) path) (fn () (begin (watched top) (first-script (tree) top) (quote ())))))
+  (js-run-with (first-realm (callers-parse seen parse) path) (fn () (begin (first-script (tree) top) (quote ())))))
 (sig first-script (-> (Tree Scope) JSValue))
 (define (first-script tree top) (script-run (quote primary) top (kids tree 1) (quote ()) (kid tree 2) (first-vars (kids tree 1))))
 (define (first-realm parse path) (realm-new parse path (quote ())))
