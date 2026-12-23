@@ -54,7 +54,7 @@
   (let ((g (%load st S-G)) (strs (string-table)) (loaded (%load st S-LOADED)) (pkg (%load st S-PKG)) (lib (make-lib st strs)))
     (begin (set-own (%load st S-TYPE-MTS) TM-STR (mk-table (list (%cons (quote __index) strs))))
            (fill-kv g lib)
-           (fill-kv loaded (%cons (%cons (quote _G) g) (keep (fn (x) (table? (%cdr x))) lib)))
+           (fill-kv loaded (%cons (%cons (quote _G) g) (keep (fn (x) (block? (%cdr x))) lib)))
            (fill-package pkg)
            (set-own pkg (quote loaded) loaded)
            (set-own loaded (quote package) pkg)
