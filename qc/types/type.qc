@@ -53,7 +53,7 @@
 (define (mod-in g path) (let ((m (nm-get (gl-mods g) path (quote ())))) (if (%null? m) (fail (err-text path 0 "is not part of the program")) m)))
 (define (gl-mods g) (match g ((Gl mods _) mods)))
 (define (gl-doing g) (match g ((Gl _ ds) ds)))
-(define (mems-in t) (map (fn (r) (%cdr r)) (nm-rows t (quote ()))))
+(define (mems-in t) (nm-rows (fn (r) (%cdr r)) t (quote ())))
 (define (mems-of ms) (mems-with (quote ()) ms))
 (define (mems-with t ms) (fold (fn (m t) (match m ((SMem n _ _ _) (nm-put t n m)))) t ms))
 (define (mems-map f t) (mems-of (map f (mems-in t))))

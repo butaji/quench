@@ -548,7 +548,7 @@
     (map (fn (k) (%cons k (fn () (js-get ns (to-key k)))))
          (keep (fn (k) (star-key? (to-key k) seen)) (mod-names rec (quote ()))))))
 (sig tree-names (-> (RowTree) (seq sym)))
-(define (tree-names t) (map (fn (r) (%car r)) (nm-rows t (quote ()))))
+(define (tree-names t) (nm-rows (fn (r) (%car r)) t (quote ())))
 (define (mod-names rec vis)
   (if (mem? rec vis) (quote ())
       (app (tree-names (%load rec 8)) (star-names rec (%load rec 9) (%cons rec vis)))))
