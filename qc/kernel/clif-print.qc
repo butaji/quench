@@ -234,7 +234,7 @@
     (let ((names (keep-in (%cons self ps) sl)))
       (begin (put! ENV (tab-new (%add (len all) (len caps))))
              (put! LOOP-RAWN (raw-params cx name ps (caddr t)))
-             (put! LOOP-FLAGS (map (fn (p) (mem? p (%load cx LOOP-RAWN))) ps))
+             (put! LOOP-FLAGS (map (fn (p) (if (mem? p (%load cx LOOP-RAWN)) 1 0)) ps))
              (put! CUR-HEAD (list (quote block) (quote entry) (map (fn (base) (fresh cx base)) (%cons self cps))))
              (words-have! cx (%cdr (caddr (%load cx CUR-HEAD))) (param-facts cx ps)) (put! FRAME (quote ())) (put! CUR-SELF self)
              (if (loops? cx (caddr t) name (len ps)) (frame-open! cx names (minus (%cons self ps) (%load cx LOOP-RAWN)) (caddr t)) 0)
