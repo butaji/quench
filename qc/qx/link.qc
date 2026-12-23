@@ -175,7 +175,7 @@
 (define (linked-apart name term)
   (let* ((links (part-in (datum-of (%symcat (main-image "lua") ".links")) 1)) (rows (items-in (fn (r) r) (part-in links 0))))
     (image-in (PROGRAM-SLOTS) name term (list (rows-used rows (tbl-set-of (names-in term (quote ()))) 0) (+ (int-in (part-in links 1)) APART) (+ (int-in (part-in links 2)) APART) (part-in links 3)))))
-(define (AT-ONCE) (quote (fn () (ran (lua-args (quote (policy 0.0 0.0 2)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))
+(define (AT-ONCE) (quote (fn () (ran (lua-args lua-ready (quote (policy 0.0 0.0 2)) lua-parser-fn (%cdr (%cdr (%sys-args))))))))
 (define (at-once-image) (linked-apart "at-once" (AT-ONCE)))
 (define (unit-compiler-image)
   (let* ((links (part-in (datum-of (%symcat (main-image "lua") ".links")) 1)) (rows (part-in links 0))
