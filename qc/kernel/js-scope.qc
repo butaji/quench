@@ -14,7 +14,6 @@
 
 (define (cx-var name sc) (-> (sym Scope) (-> (Env) JSValue)) (cx-var-of name sc (strict? sc) #f))
 (define (cx-var-of name sc strict soft) (-> (sym Scope Truth Truth) (-> (Env) JSValue)) (cx-var-at (resolve name sc) name sc strict soft))
-(define (get-global-once x rm) (-> (OnceName Realm) JSValue) (match x ((OnceName k) (get-global (if (%eq? (%kind k) (quote sym)) k (quote undefined)) rm))))
 (define (cx-var-at r name sc strict soft) (-> ((or VarRef nil) sym Scope Truth Truth) (-> (Env) JSValue))
   (let ((c (cx-slot-at r name sc strict soft))) (if (soft-kind? (ref-kind r)) (fn (env) (num-out (c env))) c)))
 (define (cx-slot-at r name sc strict soft) (-> ((or VarRef nil) sym Scope Truth Truth) (-> (Env) JSValue))
@@ -22,7 +21,7 @@
     (cond ((pair? k) (import-read k))
           ((tdz-kind? k) (fn (env) (late-get (env-up env h) i)))
           ((%eq? k (quote entry)) (fn (env) (%load (top-get env i) 1)))
-          ((%eq? k (quote global)) (if soft (fn (env) (get-global-soft name (realm-here rm) (fn (n) (quote ())))) (if (once? sc) (fn (env) (get-global-once (%copy (OnceName name)) (realm-here rm))) (fn (env) (get-global name (realm-here rm))))))
+          ((%eq? k (quote global)) (if soft (fn (env) (get-global-soft name (realm-here rm) (fn (n) (quote ())))) (fn (env) (get-global name (realm-here rm)))))
           ((with-kind? k)
            (let ((outer (cx-var-of name (slot-sc sc h) strict soft)))
              (fn (env) (let* ((w (env-up env h)) (o (env-get w i))) (if (with-has? o name) (with-get o name strict) (outer (env-out w)))))))
