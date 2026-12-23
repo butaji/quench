@@ -346,10 +346,10 @@
   (let ((cur (own-entry o k))) (if (%null? cur) #f (if (accessor-desc? d) #f (module-desc-same? cur d)))))
 (define (module-desc-same? cur d)
   (if (if (desc-has? d 16) (not (same-value (%load d 0) (%load cur 1))) #f) #f
-      (if (desc-has? d 128) (if (%eq? (desc-flag? d 1) (has-flag? cur 1)) (module-desc-enum? cur d) #f) (module-desc-enum? cur d))))
+      (if (desc-has? d 128) (if (%eq? (desc-has? d 1) (has-flag? cur 1)) (module-desc-enum? cur d) #f) (module-desc-enum? cur d))))
 (define (module-desc-enum? cur d)
-  (if (desc-has? d 256) (if (%eq? (desc-flag? d 2) (has-flag? cur 2)) (module-desc-conf? cur d) #f) (module-desc-conf? cur d)))
-(define (module-desc-conf? cur d) (if (desc-has? d 512) (%eq? (desc-flag? d 4) (has-flag? cur 4)) #t))
+  (if (desc-has? d 256) (if (%eq? (desc-has? d 2) (has-flag? cur 2)) (module-desc-conf? cur d) #f) (module-desc-conf? cur d)))
+(define (module-desc-conf? cur d) (if (desc-has? d 512) (%eq? (desc-has? d 4) (has-flag? cur 4)) #t))
 (define (mod-eval rec up)
   (let ((st (%load rec 1)))
     (cond ((%eq? st (quote new)) (mod-eval-new rec up))
